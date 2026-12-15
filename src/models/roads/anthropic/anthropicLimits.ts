@@ -151,17 +151,11 @@ function currentAnthropicOwner(now: () => number = Date.now): string {
   return owner
 }
 
-let ownerOverrideForTest: (() => string) | null = null
-let accountNameOverrideForTest: (() => string) | null = null
-function resolveOwner(): string {
-  return ownerOverrideForTest !== null ? ownerOverrideForTest() : currentAnthropicOwner()
-}
 export function anthropicUsageOwner(): string {
-  return resolveOwner()
+  return currentAnthropicOwner()
 }
 function currentAnthropicAccountName(): string {
   if (!accountIdentityShown()) return 'the signed-in account'
-  if (accountNameOverrideForTest !== null) return accountNameOverrideForTest()
   try {
     const { activeWalletEntry } = require('../../wallet/wallet.js') as typeof import('../../wallet/wallet.js')
     const entry = activeWalletEntry('anthropic')
@@ -190,7 +184,7 @@ function recomputeRawUtilization(headers: Headers): RawUtilization | undefined {
     stated[window] = { utilization, resets_at, source: 'headers', observedAtMs }
   }
   if (mergeUsageWindows(stated)) {
-    observedOwner = resolveOwner()
+    observedOwner = currentAnthropicOwner()
     noteUsageRecordChanged()
   }
   return stated
@@ -215,13 +209,13 @@ function mergeUsageWindows(stated: RawUtilization, fullAtMs?: number): boolean {
 }
 
 export function anthropicWindowsRead(): boolean {
-  return observedOwner === resolveOwner() && (windowsAtMs !== undefined || Object.keys(rawUtilization).length > 0)
+  return observedOwner === currentAnthropicOwner() && (windowsAtMs !== undefined || Object.keys(rawUtilization).length > 0)
 }
 
 export function anthropicWarningWithdrawn(claim: string | undefined, observedAtMs: number | undefined): boolean {
   if (claim === undefined || observedAtMs === undefined) return false
   const omittedAtMs = localOmissions.get(claim)
-  return omittedAtMs !== undefined && omittedAtMs > observedAtMs && observedOwner === resolveOwner()
+  return omittedAtMs !== undefined && omittedAtMs > observedAtMs && observedOwner === currentAnthropicOwner()
 }
 
 function remainingVerdict(limits: AnthropicLimits, at: number): AnthropicLimits {
@@ -318,7 +312,7 @@ function decodeAnthropicExtraUsage(body: unknown, observedAtMs: number): Anthrop
 }
 
 export function getEndpointExtraUsage(): AnthropicExtraUsageRecord | null {
-  const ownerStands = observedOwner === null || observedOwner === resolveOwner()
+  const ownerStands = observedOwner === null || observedOwner === currentAnthropicOwner()
   return ownerStands ? endpointExtraUsage : null
 }
 
@@ -406,7 +400,7 @@ export function foldUtilizationFromEndpoint(
   if (WINDOW_CLAIMS.some(key => u[key] != null && !next[key] && !(u[key].utilization === null && u[key].resets_at === null))) return
   mergeUsageWindows(next, observedAtMs)
   endpointExtraUsage = decodeAnthropicExtraUsage(u, observedAtMs)
-  observedOwner = resolveOwner()
+  observedOwner = currentAnthropicOwner()
   for (const key of WINDOW_CLAIMS) {
     if (!next[key] && !u[key]) localOmissions.set(key, observedAtMs)
   }
@@ -422,7 +416,7 @@ export function foldUtilizationFromEndpoint(
 const DEFAULT_WINDOW_TTL_SECONDS = 2820
 
 export function getRawUtilization(): RawUtilization {
-  const ownerStands = observedOwner === null || observedOwner === resolveOwner()
+  const ownerStands = observedOwner === null || observedOwner === currentAnthropicOwner()
   return ownerStands ? rawUtilization : {}
 }
 
@@ -518,24 +512,24 @@ let verdictObservedAtMs: number | null = null
 let lastWindowReadKey: string | null = null
 
 function stampVerdictOwner(observedAtMs: number = Date.now()): void {
-  verdictOwner = resolveOwner()
+  verdictOwner = currentAnthropicOwner()
   verdictObservedAtMs = observedAtMs
   logForDebugging(`[limits] window observed · ${currentLimits.status} · owner ${verdictOwner}`)
 }
 function verdictOwnerStands(): boolean {
-  return verdictOwner === null || verdictOwner === resolveOwner()
+  return verdictOwner === null || verdictOwner === currentAnthropicOwner()
 }
 
 export function anthropicWindowObserved(): boolean {
   const stands = verdictOwnerStands()
-  const key = windowObserved ? (stands ? 'observed' : `drift ${verdictOwner} ${resolveOwner()}`) : 'unobserved'
+  const key = windowObserved ? (stands ? 'observed' : `drift ${verdictOwner} ${currentAnthropicOwner()}`) : 'unobserved'
   if (key !== lastWindowReadKey) {
     lastWindowReadKey = key
     logForDebugging(
       windowObserved
         ? stands
           ? `[limits] window read: observed · owner ${verdictOwner}`
-          : `[limits] window read: unobserved · the verdict is stamped for ${verdictOwner} and the active slot is ${resolveOwner()}`
+          : `[limits] window read: unobserved · the verdict is stamped for ${verdictOwner} and the active slot is ${currentAnthropicOwner()}`
         : '[limits] window read: unobserved · no response has spoken since the last credential change',
     )
   }
@@ -613,7 +607,7 @@ export function adoptAnthropicWindowFact(fact: unknown): boolean {
   if (f.status !== 'allowed' && f.status !== 'allowed_warning' && f.status !== 'rejected') return false
   if (typeof f.observedAtMs !== 'number' || !Number.isFinite(f.observedAtMs) || f.observedAtMs <= 0) return false
   if (typeof f.owner !== 'string' || f.owner === '' || f.owner === 'none') return false
-  if (f.owner !== resolveOwner()) return false
+  if (f.owner !== currentAnthropicOwner()) return false
   if (verdictObservedAtMs !== null && f.observedAtMs <= verdictObservedAtMs) return false
   const resetsAtMs = typeof f.resetsAtMs === 'number' && Number.isFinite(f.resetsAtMs) && f.resetsAtMs > 0 ? f.resetsAtMs : undefined
   if (f.overageStatus !== undefined && !isOneOf(['allowed', 'allowed_warning', 'rejected'], f.overageStatus)) return false
@@ -651,7 +645,7 @@ function observedWindowOf(window: unknown): RawWindow | undefined {
 }
 
 export function anthropicObservedUsage(): AnthropicObservedUsageV1 | undefined {
-  if (observedOwner === null || observedOwner !== resolveOwner()) return undefined
+  if (observedOwner === null || observedOwner !== currentAnthropicOwner()) return undefined
   const fact: AnthropicObservedUsageV1 = { owner: observedOwner, ...(windowsAtMs !== undefined ? { windowsAtMs } : {}) }
   let stated = windowsAtMs !== undefined
   for (const key of WINDOW_CLAIMS) {
@@ -670,7 +664,7 @@ export function adoptAnthropicObservedUsage(fact: unknown): boolean {
   if (typeof fact !== 'object' || fact === null || Array.isArray(fact)) return false
   const f = fact as Partial<AnthropicObservedUsageV1>
   if (typeof f.owner !== 'string' || f.owner === '' || f.owner === 'none') return false
-  if (f.owner !== resolveOwner()) return false
+  if (f.owner !== currentAnthropicOwner()) return false
   const stamp = f.windowsAtMs
   if (stamp !== undefined && (!Number.isFinite(stamp) || stamp <= 0)) return false
   const next: RawUtilization = {}

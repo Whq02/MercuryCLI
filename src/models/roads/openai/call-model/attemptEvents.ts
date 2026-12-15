@@ -31,26 +31,24 @@ export function openAttemptEvents(ctx: OpenaiAttemptCtx): AsyncIterable<OpenaiSt
   const idleTimeoutMs = streamIdleTimeoutMsForRoute('openai')
   const cold = coldPrefixOf(ctx.messages, modelId)
   const promptTokens = estimateRequestTokens(request)
-  const events =
-    ctx._eventsForTesting ??
-    streamOpenaiResponsesRoad({
-      baseUrl: auth.baseUrl,
-      headers: { ...auth.headers, ...openaiConversationHeaders(auth.account.kind, options.agentId) },
-      request,
-      signal,
-      ...(auth.account.kind === 'api-key' && openaiSocketRoadChosen()
-        ? { socket: { owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) } }
-        : {}),
-      idleTimeoutMs,
-      silentAfterHeadersMs: silentAfterHeadersWindowMs({ route: 'openai', cold, promptTokens, idleMs: idleTimeoutMs }),
-      ...(options.onStreamActivity ? { onStreamActivity: options.onStreamActivity } : {}),
-      firstByte: {
-        cold,
-        promptTokens,
-        model: getPublicModelDisplayName(modelId) ?? modelId,
-        ...(ctx.attempt !== undefined ? { attempt: ctx.attempt } : {}),
-        ...(options.onWait ? { onWait: options.onWait } : {}),
-      },
-    })
+  const events = streamOpenaiResponsesRoad({
+    baseUrl: auth.baseUrl,
+    headers: { ...auth.headers, ...openaiConversationHeaders(auth.account.kind, options.agentId) },
+    request,
+    signal,
+    ...(auth.account.kind === 'api-key' && openaiSocketRoadChosen()
+      ? { socket: { owner: options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)) } }
+      : {}),
+    idleTimeoutMs,
+    silentAfterHeadersMs: silentAfterHeadersWindowMs({ route: 'openai', cold, promptTokens, idleMs: idleTimeoutMs }),
+    ...(options.onStreamActivity ? { onStreamActivity: options.onStreamActivity } : {}),
+    firstByte: {
+      cold,
+      promptTokens,
+      model: getPublicModelDisplayName(modelId) ?? modelId,
+      ...(ctx.attempt !== undefined ? { attempt: ctx.attempt } : {}),
+      ...(options.onWait ? { onWait: options.onWait } : {}),
+    },
+  })
   return events
 }

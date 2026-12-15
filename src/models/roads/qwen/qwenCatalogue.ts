@@ -289,7 +289,3 @@ export function forgetQwenCatalogue(): void {
   cache.clear()
   inFlight.clear()
 }
-
-export function __resetQwenCatalogueForTest(): void {
-  forgetQwenCatalogue()
-}

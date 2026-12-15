@@ -69,8 +69,6 @@ const road = compatRoadCatalogue({
 export const getCachedMistralCatalogue = road.getCached
 export const refreshMistralCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export const __resetMistralCatalogueForTest = road.reset
-
 export function mistralListedModel(snapshot: MistralCatalogueSnapshot | null, id: string): MistralLiveModel | undefined {
   const wanted = id.trim().toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted || row.aliases.some(alias => alias.toLowerCase() === wanted))

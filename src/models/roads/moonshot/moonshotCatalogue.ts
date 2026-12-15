@@ -347,8 +347,3 @@ export async function qualifyMoonshotModel(modelId: string): Promise<
     note: `[moonshot] the live model catalogue is unavailable${snapshot?.lastError ? ` (${snapshot.lastError})` : ''} — proceeding with '${modelId}'; the provider validates it at dispatch.`,
   }
 }
-
-export function __resetMoonshotCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
-}

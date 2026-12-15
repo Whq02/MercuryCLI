@@ -27,7 +27,6 @@ import type {
   OpenaiFault,
   OpenaiInputItem,
   OpenaiResponsesRequest,
-  OpenaiStreamEvent,
   OpenaiUsage,
 } from '../openaiWire.js'
 import { inputTransformationsLine } from '../openaiWire.js'
@@ -44,7 +43,6 @@ export type AttemptOutcome =
   | { kind: 'fault'; fault: OpenaiFault; retryEligible: boolean; discardPartial?: boolean }
 
 export type OpenaiAttemptCtx = {
-  _eventsForTesting?: AsyncIterable<OpenaiStreamEvent>
   request: OpenaiResponsesRequest
   auth: OpenaiRequestAuth
   signal: AbortSignal

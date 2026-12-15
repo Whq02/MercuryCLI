@@ -75,8 +75,6 @@ const road = compatRoadCatalogue({
 export const getCachedMinimaxCatalogue = road.getCached
 export const refreshMinimaxCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export const __resetMinimaxCatalogueForTest = road.reset
-
 export function minimaxListedModel(snapshot: MinimaxCatalogueSnapshot | null, id: string): MinimaxLiveModel | undefined {
   const wanted = id.trim().toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)

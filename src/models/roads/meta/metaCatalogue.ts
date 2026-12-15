@@ -49,8 +49,6 @@ const road = compatRoadCatalogue({
 export const getCachedMetaCatalogue = road.getCached
 export const refreshMetaCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export const __resetMetaCatalogueForTest = road.reset
-
 export function kickMetaCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
   const env = opts?.env ?? hostEnv()
   if (!catalogueTrafficVerdict('meta', env).allowed) return false

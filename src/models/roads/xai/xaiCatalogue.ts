@@ -218,11 +218,6 @@ export function xaiCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: Xa
   })
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
-export function __resetXaiCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
-}
-
 export function xaiModelFacts(id: string, env: NodeJS.ProcessEnv = hostEnv()): XaiDisplayPin | undefined {
   const lowered = id.trim().toLowerCase().replace(/\[(?:[0-9]+m|served)\]/gi, '')
   const snapshot = getCachedXaiCatalogue(env)

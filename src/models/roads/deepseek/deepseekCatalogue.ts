@@ -272,8 +272,3 @@ export function deepseekCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv())
   if (source.kind !== 'live') return undefined
   return `${source.count} ${source.count === 1 ? 'model' : 'models'} live`
 }
-
-export function __resetDeepseekCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
-}

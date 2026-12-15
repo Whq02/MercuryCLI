@@ -525,9 +525,3 @@ export function readOpenaiAccountAgain(env: NodeJS.ProcessEnv = hostEnv()): { fo
   if (account) void refreshOpenaiCatalogue(account.kind, { env }).catch(passedOver)
   return { forgotten, dropped }
 }
-
-export function __resetOpenaiCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
-  servedEffortCatalogues.clear()
-}

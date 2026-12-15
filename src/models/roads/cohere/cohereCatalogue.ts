@@ -53,8 +53,6 @@ const road = compatRoadCatalogue({
 export const getCachedCohereCatalogue = road.getCached
 export const refreshCohereCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
-export const __resetCohereCatalogueForTest = road.reset
-
 export function cohereListedModel(snapshot: CohereCatalogueSnapshot | null, id: string): CohereLiveModel | undefined {
   const wanted = id.trim().toLowerCase()
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)

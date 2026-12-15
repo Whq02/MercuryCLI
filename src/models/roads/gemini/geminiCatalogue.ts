@@ -695,8 +695,3 @@ export function getGeminiModelOptions(env: NodeJS.ProcessEnv = hostEnv()): Model
     }
   }), ...disabledRows]
 }
-
-export function __resetGeminiCatalogueForTest(): void {
-  catalogueCache.clear()
-  catalogueInFlight.clear()
-}
