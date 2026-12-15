@@ -48,16 +48,13 @@ export async function vouchOf(door: SiblingDoor, phone: string): Promise<Vouch |
   return null
 }
 
-export async function tellUnpaired(doors: readonly SiblingDoor[], phone: string, at: string): Promise<readonly SiblingDoor[]> {
-  const told = await Promise.all(doors.filter(door => door.online).map(async door => {
-    try {
-      const response = await ask(door, UNPAIR_PATH, { node: phone, at } satisfies z.infer<typeof unpairAsked>)
-      await response.body?.cancel()
-      if (response.status === 204) return [door]
-    } catch (error) {
-      passedOver(error)
-    }
-    return []
-  }))
-  return told.flat()
+export async function tellUnpaired(door: SiblingDoor, phone: string, at: string): Promise<boolean> {
+  try {
+    const response = await ask(door, UNPAIR_PATH, { node: phone, at } satisfies z.infer<typeof unpairAsked>)
+    await response.body?.cancel()
+    return response.status === 204
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
 }

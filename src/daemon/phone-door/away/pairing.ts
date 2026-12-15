@@ -10,7 +10,7 @@ import { readJson } from '../wire/shape.ts'
 import { rememberedDoors } from './machines.ts'
 import { loginDigest, serveReach, tailscaleRunning } from './reach.ts'
 import { tellUnpaired, unpairAsked, unpairedNodes, type Vouch, vouchAsked, vouchOf } from './siblingPairing.ts'
-import { type SiblingDoor, siblingDoors } from './siblings.ts'
+import { answeredWithin, patienceFor, type SiblingDoor, siblingDoors } from './siblings.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
 
@@ -59,8 +59,12 @@ type Told = { readonly told: readonly string[]; readonly missed: readonly string
 
 async function tellSiblings(folder: string, port: number, login: string, node: string, at: string): Promise<Told> {
   const siblings = (await siblingDoors(port, login)).filter(sibling => nodeOf(sibling.id) !== node)
-  const told = await tellUnpaired(siblings, node, at)
   const doors = rememberedDoors(folder, login)
+  const told = (await Promise.all(siblings.filter(sibling => sibling.online).map(async sibling => {
+    const answered = tellUnpaired(sibling, node, at)
+    const wait = patienceFor(login, sibling, doors.has(sibling.id))
+    return await Promise.race([answered, sleep(wait, undefined, { unref: true })]) === true ? [sibling] : []
+  }))).flat()
   const name = (sibling: SiblingDoor) => doors.get(sibling.id) ?? new URL(sibling.origin).hostname.split('.')[0]!
   const read = await tailscaleRunning()
   const stillHis = (id: string) => !read || siblings.some(sibling => sibling.id === id)
@@ -109,7 +113,6 @@ type Opening = Invitation & ({ paired: false; digest: Buffer; wrong: number } | 
 const usedBy = ({ expires, setup }: Invitation, device: DeviceId): Opening => ({ expires, setup, paired: true, device })
 const setupRead = z.strictObject({ setup: z.string().length(32) })
 const AFTER_PAIR_MS = 5 * 60_000
-const STRANGERS_ANSWER_WITHIN_MS = 1000
 const refused: Answer = { status: 403 }
 const notAdmitted: Admission = { admit: false, answer: refused }
 const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { pair } })
@@ -264,38 +267,50 @@ export function pairPhones(door: Door, port = 443) {
     return { device: read.data, pairedAt: vouch.pairedAt }
   }
 
-  const asking = new Map<string, Promise<Standing | null>>()
-  function siblingsSay(who: Named, peer: string): Promise<Standing | null> {
-    const node = who.node.id
-    const begun = asking.get(node)
-    if (begun) return begun
-    const said = (async () => {
-      const siblings = (await siblingDoors(port, who.login)).filter(sibling => sibling.online && sibling.id !== peer)
-      const met = rememberedDoors(door.folder, who.login)
-      const hear = (sibling: SiblingDoor): Promise<Vouch | null> => vouchOf(sibling, node).then(vouch => {
-        heardUnpaired(node, vouch)
-        return vouch
-      }).catch(passedOverAs(null))
-      const heard = siblings.map(sibling => ({ met: met.has(sibling.id), vouch: hear(sibling) }))
-      const doors = Promise.all(heard.filter(one => one.met).map(one => one.vouch))
-      const stranger = firstNotNull(heard.filter(one => !one.met).map(async one => {
-        const vouch = await one.vouch
-        await doors
-        return standing(node, vouch)
-      }))
-      const patience = sleep(STRANGERS_ANSWER_WITHIN_MS, undefined, { unref: true }).then(() => null)
-      return (await doors).map(vouch => standing(node, vouch)).find(vouch => vouch !== null) ?? Promise.race([stranger, patience])
-    })().finally(() => asking.delete(node))
-    asking.set(node, said)
-    return said
-  }
-
   function adopt(who: Named, vouched: Standing): Phone {
     const taken = saved.get().some(phone => phone.device === vouched.device)
     const phone: Phone = { device: taken ? randomUUID() as DeviceId : vouched.device, ...who, pairedAt: vouched.pairedAt, digest: randomBytes(32).toString('hex') }
     saved.set([...saved.get(), phone])
     door.paired(saved.get().length)
     return phone
+  }
+
+  const asking = new Map<string, Promise<Phone | null>>()
+  function bySiblings(who: Named, peer: string): Promise<Phone | null> {
+    const node = who.node.id
+    const begun = asking.get(node)
+    if (begun) return begun
+    const said = (async () => {
+      const siblings = (await siblingDoors(port, who.login)).filter(sibling => sibling.online && sibling.id !== peer)
+      const met = rememberedDoors(door.folder, who.login)
+      const taken = (vouch: Vouch | null): Phone | null => {
+        const stands = standing(node, vouch)
+        return stands && (pairedNode(who) ?? adopt(who, stands))
+      }
+      const heard = siblings.map(sibling => ({
+        sibling,
+        known: met.has(sibling.id),
+        vouch: vouchOf(sibling, node).then(vouch => {
+          answeredWithin(who.login, sibling, vouch !== null)
+          heardUnpaired(node, vouch)
+          return vouch
+        }).catch(passedOverAs(null)),
+      }))
+      const doors = Promise.all(heard.filter(one => one.known).map(one => one.vouch))
+      const strangers = heard.filter(one => !one.known).map(async ({ sibling, vouch }) => {
+        const wait = patienceFor(who.login, sibling, false)
+        const phone = vouch.then(async said => {
+          await doors
+          return taken(said)
+        }).catch(passedOverAs(null))
+        const waited = await Promise.race([phone, sleep(wait, undefined, { unref: true })])
+        if (waited === undefined && wait > 0) answeredWithin(who.login, sibling, false)
+        return waited ?? null
+      })
+      return (await doors).map(taken).find(phone => phone !== null) ?? firstNotNull(strangers)
+    })().finally(() => asking.delete(node))
+    asking.set(node, said)
+    return said
   }
 
   async function authenticated(asked: Asked): Promise<Phone | Answer> {
@@ -305,11 +320,10 @@ export function pairPhones(door: Door, port = 443) {
     const peer = asked.device
     if (!peer || !named(who)) return found ?? missing()
     if (found) {
-      void siblingsSay(who, peer.id).catch(passedOver)
+      void bySiblings(who, peer.id).catch(passedOver)
       return found
     }
-    const vouched = await siblingsSay(who, peer.id)
-    return vouched ? pairedNode(who) ?? adopt(who, vouched) : missing()
+    return await bySiblings(who, peer.id) ?? missing()
   }
 
   async function fromSiblingPage(asked: Asked): Promise<Admission> {
@@ -323,7 +337,7 @@ export function pairPhones(door: Door, port = 443) {
     const vouched = standing(who.node.id, vouch)
     if (!vouched) return notAdmitted
     const phone = pairedNode(who) ?? adopt(who, vouched)
-    void siblingsSay(who, peer.id).catch(passedOver)
+    void bySiblings(who, peer.id).catch(passedOver)
     return { admit: true, paired: phone.device, helloDevice: vouched.device }
   }
 
