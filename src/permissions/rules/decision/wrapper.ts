@@ -172,21 +172,6 @@ async function askWithCoveringGrant(
   return bare
 }
 
-interface WrapperPorts {
-  runHeadlessHooks(
-    tool: Tool,
-    input: { [key: string]: unknown },
-    toolUseID: string,
-    context: ToolUseContext,
-    permissionMode: string | undefined,
-    suggestions: PermissionUpdate[] | undefined,
-  ): Promise<PermissionDecision | null>
-}
-
-const defaultWrapperPorts: WrapperPorts = {
-  runHeadlessHooks: consultHeadlessPermissionHooks,
-}
-
 interface FullDecisionOutcome {
   decision: PermissionDecision
   engineTrace: DecisionTrace
@@ -200,9 +185,7 @@ export async function decideToolPermissionWithModes(
   context: ToolUseContext,
   _assistantMessage: AssistantMessage,
   toolUseID: string,
-  ports?: WrapperPorts,
 ): Promise<FullDecisionOutcome> {
-  const effectivePorts = ports ?? defaultWrapperPorts
   const { decision: engineDecision, trace: engineTrace } = await decideToolPermission(
     tool,
     input,
@@ -289,7 +272,7 @@ export async function decideToolPermissionWithModes(
   }
 
   if (permissionContext.shouldAvoidPermissionPrompts) {
-    const hookDecision = await effectivePorts.runHeadlessHooks(
+    const hookDecision = await consultHeadlessPermissionHooks(
       tool,
       input,
       toolUseID,

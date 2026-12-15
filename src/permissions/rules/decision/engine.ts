@@ -26,28 +26,16 @@ import {
 } from './rules.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
-type DecisionPorts = {
-  isToolKilled: (tool: Tool, agentType?: string) => boolean
-  resolveToolVerdict: (
-    tool: Tool,
-    input: Record<string, unknown>,
-    context: ToolUseContext,
-  ) => Promise<PermissionResult>
-}
-
-const defaultDecisionPorts: DecisionPorts = {
-  isToolKilled,
-  resolveToolVerdict: async (tool, input, context) => {
-    const parsed = tool.inputSchema.safeParse(input)
-    if (parsed.success) {
-      return tool.checkPermissions(parsed.data, context)
-    }
-    const verdict = await tool.checkPermissions(input, context)
-    if (verdict.behavior === 'ask' || verdict.behavior === 'deny') {
-      return verdict
-    }
-    throw parsed.error
-  },
+async function resolveToolVerdict(tool: Tool, input: Record<string, unknown>, context: ToolUseContext): Promise<PermissionResult> {
+  const parsed = tool.inputSchema.safeParse(input)
+  if (parsed.success) {
+    return tool.checkPermissions(parsed.data, context)
+  }
+  const verdict = await tool.checkPermissions(input, context)
+  if (verdict.behavior === 'ask' || verdict.behavior === 'deny') {
+    return verdict
+  }
+  throw parsed.error
 }
 
 interface DecisionOutcome<D> {
@@ -80,14 +68,12 @@ export async function decideToolPermission(
   tool: Tool,
   input: Record<string, unknown>,
   context: ToolUseContext,
-  ports: DecisionPorts = defaultDecisionPorts,
 ): Promise<DecisionOutcome<PermissionDecision>> {
   const { decision, trace } = await runDecisionChain(
     'full',
     tool,
     input,
     context,
-    ports,
   )
   return {
     decision: decision!,
@@ -99,7 +85,6 @@ export async function decideRuleBasedPermissions(
   tool: Tool,
   input: Record<string, unknown>,
   context: ToolUseContext,
-  ports: DecisionPorts = defaultDecisionPorts,
 ): Promise<
   DecisionOutcome<PermissionAskDecision | PermissionDenyDecision | null>
 > {
@@ -108,7 +93,6 @@ export async function decideRuleBasedPermissions(
     tool,
     input,
     context,
-    ports,
   )
   return {
     decision: decision as PermissionAskDecision | PermissionDenyDecision | null,
@@ -121,7 +105,6 @@ async function runDecisionChain(
   tool: Tool,
   input: Record<string, unknown>,
   context: ToolUseContext,
-  ports: DecisionPorts,
 ): Promise<{ decision: PermissionDecision | null; trace: DecisionTrace }> {
   const initialAppState = context.getAppState()
   const initialPermissionContext = initialAppState.toolPermissionContext
@@ -154,7 +137,7 @@ async function runDecisionChain(
     if (context.abortController.signal.aborted) {
       throw new AbortError()
     }
-    if (ports.isToolKilled(tool, context.agentType)) {
+    if (isToolKilled(tool, context.agentType)) {
       return decideAt('killSwitch', {
         behavior: 'deny',
         message: `Permission to use ${tool.name} has been denied: capability switched off by operator.`,
@@ -199,7 +182,7 @@ async function runDecisionChain(
     if (importsReady !== undefined) {
       await importsReady
     }
-    permissionResult = await ports.resolveToolVerdict(tool, input, context)
+    permissionResult = await resolveToolVerdict(tool, input, context)
   } catch (error) {
     if (error instanceof AbortError || error instanceof APIUserAbortError) {
       throw error
