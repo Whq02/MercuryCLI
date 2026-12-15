@@ -318,8 +318,8 @@ same vendored files. `bundleSha256` names the exact bundle bytes.
 
 ## Build time
 
-The build stamp resolves `MERCURY_BUILD_TIME` (ISO string), then
-`SOURCE_DATE_EPOCH` (seconds), then the wall clock.
+The build stamp resolves `SOURCE_DATE_EPOCH` (seconds), then the wall
+clock.
 
 ## Packaging and launchers
 

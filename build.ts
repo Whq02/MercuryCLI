@@ -16,7 +16,6 @@ const SRC = resolve(ROOT, 'src');
 const OUT = resolve(ROOT, process.env.MERCURY_BUILD_OUTDIR ?? 'dist');
 
 const resolveBuildTime = (): string => {
-  if (process.env.MERCURY_BUILD_TIME) return process.env.MERCURY_BUILD_TIME;
   const epoch = Number(process.env.SOURCE_DATE_EPOCH);
   if (process.env.SOURCE_DATE_EPOCH && Number.isFinite(epoch)) {
     return new Date(epoch * 1000).toISOString();
