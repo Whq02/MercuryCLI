@@ -31,7 +31,7 @@ export function getRuntimeFacts(): RuntimeFacts {
   return runtimeFacts
 }
 
-export function computeActiveSet(input: { cwd?: string; sessionPaths?: string[] } = {}): ActiveSet {
+export function computeActiveSet(input: { cwd?: string } = {}): ActiveSet {
   const roster = computeRoster(input)
   const healthById = new Map<string, Health | null>()
   const active: ActiveExtension[] = []

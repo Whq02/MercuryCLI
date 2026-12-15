@@ -16,7 +16,6 @@ interface WorkspaceCompiler {
   args?: string[]
   list?: string[]
   deadlineMs?: number
-  lookEveryMs?: number
   relistEveryMs?: number
 }
 
@@ -214,7 +213,6 @@ function lookAt(project: Project, known: Looked | undefined, program: Iterable<s
 
 export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string }, root: string, state: SidecarState, log: (line: string) => void): CompilerDoor {
   const deadlineMs = compiler.deadlineMs ?? ANSWER_DEADLINE_MS
-  const lookEveryMs = compiler.lookEveryMs ?? LOOK_EVERY_MS
   const relistEveryMs = compiler.relistEveryMs ?? RELIST_EVERY_MS
   const toDisk = new Set<string>()
   const programs = new Map<string, Set<string>>()
@@ -365,7 +363,7 @@ export function openCompilerDoor(compiler: WorkspaceCompiler & { command: string
     }
     for (const project of projectsBehind(state, shown)) {
       const known = to.looked.get(project.key)
-      if (known && now - known.at < lookEveryMs) continue
+      if (known && now - known.at < LOOK_EVERY_MS) continue
       const found = new Map<string, number>()
       const next = lookAt(project, known, programs.get(project.key) ?? [], dependencyMarks(project.rootDir, root), now, relistEveryMs, found)
       to.looked.set(project.key, next)

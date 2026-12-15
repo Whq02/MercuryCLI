@@ -266,17 +266,7 @@ type AddOutcome =
 
 type AddOptions = {
   label?: string
-  onCollision?: 'refuse' | 'suffix'
   progress?: (line: string) => void
-}
-
-function nextFreeLabel(label: string, taken: Set<string>): string {
-  if (!taken.has(label)) return label
-  for (let n = 2; n < 1000; n++) {
-    const candidate = `${label}-${n}`
-    if (!taken.has(candidate)) return candidate
-  }
-  return `${label}-${Date.now()}`
 }
 
 function whereOf(input: Exclude<SourceInput, { kind: 'refused' }>): string {
@@ -333,11 +323,8 @@ export async function addSource(raw: string, options: AddOptions = {}): Promise<
   }
   const taken = new Set(Object.keys(existing))
   if (taken.has(label)) {
-    if (options.onCollision === 'suffix') label = nextFreeLabel(label, taken)
-    else {
-      if (input.kind !== 'folder') rmSync(staging, { recursive: true, force: true })
-      return { ok: false, step: 'label', reason: `label "${label}" is taken — add with --label <another>` }
-    }
+    if (input.kind !== 'folder') rmSync(staging, { recursive: true, force: true })
+    return { ok: false, step: 'label', reason: `label "${label}" is taken — add with --label <another>` }
   }
 
   if (input.kind !== 'folder') {

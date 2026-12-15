@@ -27,8 +27,6 @@ export function setActiveSnapshot(snapshot: ActiveSnapshot | null): void {
 
 type RosterInput = {
   cwd?: string
-  sessionPaths?: string[]
-  skipDriftHash?: boolean
 }
 
 export type RosterResult = {
@@ -164,7 +162,7 @@ const HOME_RANK: Record<RosterEntry['home'], number> = { session: 0, project: 1,
 
 export function computeRoster(input: RosterInput = {}): RosterResult {
   const cwd = input.cwd ?? getOriginalCwd()
-  const sessionPaths = input.sessionPaths ?? getSessionExtensions()
+  const sessionPaths = getSessionExtensions()
   const problems: string[] = []
   const entries: RosterEntry[] = []
 
@@ -211,7 +209,7 @@ export function computeRoster(input: RosterInput = {}): RosterResult {
         const update = updates.find(u => u.id === id)
         if (update) entry.availableVersion = update.to
         if (delisted.includes(id)) entry.noLongerOffered = true
-        if (!input.skipDriftHash && source.kind === 'folder' && !update && !entry.noLongerOffered) {
+        if (source.kind === 'folder' && !update && !entry.noLongerOffered) {
           const catalogueEntry = read.catalogue.extensions.find(e => e.name === record.name)
           if (catalogueEntry?.path !== undefined) {
             const dir = resolve(read.root, catalogueEntry.path)
