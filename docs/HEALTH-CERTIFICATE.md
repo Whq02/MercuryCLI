@@ -182,9 +182,7 @@ been read in this process or no signed-in family has a live list, and
 `unknown` only when a cached list could not be read. A headless
 `mercury health` is a fresh process, so its row reads what that process has
 read, which is nothing, and never rolls the certificate to caution for a list
-nobody asked for; the release-day check
-(`bun scripts/ops/check-typed-model-ids.ts`) fetches every list live and
-uses the same comparison.
+nobody asked for.
 
 AUTH carries the `Provider slots` row (`provider-slots`): every engine family
 either reads configured or names one of its unavailable codes

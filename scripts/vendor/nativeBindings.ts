@@ -82,13 +82,3 @@ export function renderNativeExports(table: Record<NativeSystem, NativeExportName
   out.push(`} as const satisfies Record<${NATIVE_SYSTEMS.map(system => `'${system}'`).join(' | ')}, Declared>`, '')
   return out.join('\n')
 }
-
-export function nativeNamesDrift(held: NativeExportNames, built: Partial<NativeExportNames>): string[] {
-  return NATIVE_PACKS.flatMap(pack => {
-    const names = built[pack]
-    if (names === undefined) return []
-    const added = names.filter(name => !held[pack].includes(name))
-    const gone = held[pack].filter(name => !names.includes(name))
-    return added.length + gone.length === 0 ? [] : [`${pack}: built and not held ${added.join(', ') || 'none'} · held and not built ${gone.join(', ') || 'none'}`]
-  })
-}

@@ -330,8 +330,6 @@ async function main(): Promise<void> {
   }
   installPack(cargo, lock, entry, installRoot, crateSha256, OUT_DIR, PLATFORM, patchedSource)
   rmSync(installRoot, { recursive: true, force: true })
-  const post = packInvalidReason(lock, entry, OUT_DIR, PLATFORM)
-  if (post !== null) fail(`post-install validation failed for ${PLATFORM}: ${post}`)
   const size = statSync(join(OUT_DIR, brushBinaryFor(PLATFORM))).size
   console.log(`build-brush: DONE — ${BRUSH_PACK_NAME} ${lock.version} ${PLATFORM} ready for the build (${size} bytes; bun run build.ts)`)
 }

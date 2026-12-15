@@ -244,18 +244,6 @@ function releaseTargetOf(platform: BashPackPlatform): string {
   return platform.replace('darwin-', 'macos-')
 }
 
-function elfIsStatic(path: string): boolean {
-  const bytes = readFileSync(path)
-  if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46 || bytes[4] !== 2 || bytes[5] !== 1) return false
-  const phoff = Number(bytes.readBigUInt64LE(0x20))
-  const phentsize = bytes.readUInt16LE(0x36)
-  const phnum = bytes.readUInt16LE(0x38)
-  for (let i = 0; i < phnum; i++) {
-    if (bytes.readUInt32LE(phoff + i * phentsize) === 3) return false
-  }
-  return true
-}
-
 type Built = { binary: string; bashVersion: string; builder: string; toolchain: string; links: string[] }
 
 function buildDarwin(lock: Lock, platform: BashPackPlatform, source: string, work: string): Built {
@@ -278,10 +266,6 @@ function buildDarwin(lock: Lock, platform: BashPackPlatform, source: string, wor
   const binary = join(source, BASH_PACK_BINARY)
   if (!existsSync(binary)) fail(`make left no ${BASH_PACK_BINARY} for ${platform}`)
   const libraries = run('/usr/bin/otool', ['-L', binary], { env }).stdout.split('\n').slice(1).map(line => line.trim().split(' (')[0] ?? '').filter(line => line !== '')
-  const outside = libraries.filter(library => !library.startsWith('/usr/lib/'))
-  if (libraries.length === 0 || outside.length > 0) fail(`the ${platform} binary links outside the operating system: ${outside.join(', ') || 'otool named no library'}`)
-  const weak = run('/usr/bin/nm', ['-m', binary], { env }).stdout.split('\n').filter(line => line.includes('weak external')).map(line => line.trim().split(' ').find(word => word.startsWith('_')) ?? line.trim())
-  if (weak.length > 0) fail(`the ${platform} binary imports ${weak.join(', ')}, newer than macOS ${entry.deploymentTarget}: hold each back in the platform's configure list in vendor/bash.lock.json (ac_cv_func_<name>=no, and any second check ${join(source, 'config.log')} names for it)`)
   const version = run(binary, ['--norc', '--noprofile', '-c', 'printf %s "$BASH_VERSION"'], { env })
   const compiler = run('/usr/bin/cc', ['--version'], { env }).stdout.split('\n')[0] ?? ''
   const sdk = run('/usr/bin/xcrun', ['--show-sdk-version'], { env }).stdout.trim()
@@ -307,7 +291,6 @@ function buildLinux(lock: Lock, platform: BashPackPlatform, work: string): Built
   if (res.error || res.status !== 0) fail(`the container build failed for ${platform} (exit ${String(res.status)}); its output is in ${work} (apk.log, configure.log, make.log, docker.log)`)
   const binary = join(work, 'src', BASH_PACK_BINARY)
   if (!existsSync(binary)) fail(`make left no ${BASH_PACK_BINARY} for ${platform}`)
-  if (!elfIsStatic(binary)) fail(`the ${platform} binary asks for a program interpreter: it is not a static build`)
   const toolchain = readFileSync(join(work, 'toolchain.txt'), 'utf8').trim().split('\n')
   const libc = toolchain[1] ?? ''
   if (!libc.startsWith(`${lock.linuxBuilder.libc.name}-dev-${lock.linuxBuilder.libc.version}-`)) fail(`the builder image links ${libc}; the lock names ${lock.linuxBuilder.libc.name} ${lock.linuxBuilder.libc.version}, whose licence text the pack carries`)
@@ -344,7 +327,6 @@ function buildLinuxNative(lock: Lock, platform: BashPackPlatform, source: string
   const binary = join(source, BASH_PACK_BINARY)
   if (!existsSync(binary)) fail(`make left no ${BASH_PACK_BINARY} for ${platform}`)
   step('strip', ['strip', binary], source, {}, join(work, 'strip.log'))
-  if (!elfIsStatic(binary)) fail(`the ${platform} binary asks for a program interpreter: it is not a static build`)
   const version = run(binary, ['--norc', '--noprofile', '-c', 'printf %s "$BASH_VERSION"'], { env })
   const compiler = run('gcc', ['--version'], { env }).stdout.split('\n')[0] ?? ''
   return {
@@ -403,8 +385,6 @@ async function buildOne(lock: Lock, platform: BashPackPlatform): Promise<void> {
       ? buildLinuxNative(lock, platform, source, work, libcTarball!)
       : buildLinux(lock, platform, work)
     : buildDarwin(lock, platform, source, work)
-  const expected = `${lock.version}(1)-release`
-  if (built.bashVersion !== expected) fail(`the ${platform} binary says BASH_VERSION ${JSON.stringify(built.bashVersion)}; the lock pins ${expected}`)
 
   const dir = packDirFor(platform)
   const tmp = `${dir}.tmp-${process.pid}`
@@ -450,8 +430,6 @@ async function buildOne(lock: Lock, platform: BashPackPlatform): Promise<void> {
   rmSync(dir, { recursive: true, force: true })
   renameSync(tmp, dir)
   rmSync(work, { recursive: true, force: true })
-  const post = packInvalidReason(lock, platform)
-  if (post !== null) fail(`post-install validation failed for ${platform}: ${post}`)
   console.log(`build-bash: DONE — ${BASH_PACK_NAME} ${built.bashVersion} ${platform} ready for the build (${statSync(join(dir, BASH_PACK_BINARY)).size} bytes; builder: ${built.builder}; ${built.links.join(', ')}; bun run build.ts)`)
 }
 

@@ -32,12 +32,8 @@ Build, run and check as [AGENTS.md](AGENTS.md) says: `bun run setup` once
 - TypeScript strict with zero diagnostics: the build does not type-check, so
   `bun run typecheck` is the floor.
 - One concern per commit, with a message that says why.
-- The repository holds no test suites and none is added: a change is verified
-  by running the built CLI as a user would.
 - Generated files (the third-party notices, the bundled skills) are
-  regenerated from their sources, never edited by hand. Every generator
-  registers its output in `scripts/gate/generated-assets.tsv` when it runs
-  (`<generator> --register` writes the row alone).
+  regenerated from their sources, never edited by hand.
 - A `MERCURY_*` switch has a row in the registry and is named at the
   environment only through `src/platform/substrate/flagRegistry.ts`:
   `flagEnabled(name)` answers a default-on or opt-in switch;

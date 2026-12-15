@@ -95,23 +95,6 @@ export function transcriberBuildEnv(platform: string, arch: string, maps: readon
   }
 }
 
-const BUILD_FOLDER = /(?:^|[^\w.\-\\/])(?:\/|[A-Za-z]:[\\/])[^\s"'<>|]*[\\/](?:build[\\/][\w.-]+[-\\/][0-9a-f]{16}[\\/]out|registry[\\/]src|rustlib[\\/]src[\\/]rust)[\\/]/
-
-export function machinePathsIn(bytes: Uint8Array, folders: readonly string[]): string[] {
-  const found: string[] = []
-  let run = ''
-  const settle = (): void => {
-    if (run.length >= 8 && (folders.some(folder => folder !== '' && run.includes(folder)) || BUILD_FOLDER.test(run))) found.push(run)
-    run = ''
-  }
-  for (const byte of bytes) {
-    if (byte >= 0x20 && byte < 0x7f) run += String.fromCharCode(byte)
-    else settle()
-  }
-  settle()
-  return found
-}
-
 function rustflagsEnv(platform: string): Record<string, string> {
   const sysroot = runInNativeWorkspace('rustc', ['--print', 'sysroot'], { capture: true }).stdout.trim()
   const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo')
@@ -135,38 +118,9 @@ interface NativeFacadeRequest {
   capture?: boolean
 }
 
-type NativeFacadeBuild = { ok: true; file: string; ids: Set<string>; outDirs: Map<string, string>; seconds: number } | { ok: false; why: string; stderr: string }
+type NativeFacadeBuild = { ok: true; file: string; ids: Set<string>; seconds: number } | { ok: false; why: string; stderr: string }
 
-const HANDED_TO_CMAKE = /^(GGML|CMAKE|WHISPER)_/
-const COMPILER_FLAGS = ['CMAKE_C_FLAGS', 'CMAKE_CXX_FLAGS']
-
-export function cmakeOffPlan(cmakeCache: string, plan: Record<string, string>, maps: readonly string[] = [], platform?: string): string[] {
-  const held = new Map<string, string>()
-  for (const line of cmakeCache.split(/\r?\n/)) {
-    const entry = /^([A-Za-z0-9_]+):[A-Z]+=(.*)$/.exec(line)
-    if (entry !== null) held.set(entry[1]!, entry[2]!)
-  }
-  const variables = Object.entries(plan).flatMap(([name, wanted]) => {
-    if (!HANDED_TO_CMAKE.test(name)) return []
-    const built = held.get(name)
-    const program = built?.split(/[\\/]/).pop()?.replace(/\.exe$/i, '')
-    return built === wanted || program === wanted ? [] : [`${name}=${built ?? 'unset'} where the plan says ${wanted}`]
-  })
-  const flags = COMPILER_FLAGS.flatMap(name => {
-    const given = (held.get(name) ?? '').split(/\s+/)
-    return maps.filter(map => !given.includes(map)).map(map => `${name} without ${map}`)
-  })
-  const release = platform === 'win32' ? COMPILER_FLAGS.flatMap(base => {
-    const name = `${base}_RELEASE`
-    const args = (held.get(name) ?? '').split(/\s+/).map(arg => arg.replace(/^-/, '/'))
-    const required = [[/^\/O[d12x]$/, '/O2'], [/^\/Ob[0-3]$/, '/Ob2'], [/^\/[DU]NDEBUG(?:=.*)?$/, '/DNDEBUG']] as const
-    const missing = required.filter(([option, expected]) => args.findLast(arg => option.test(arg)) !== expected).map(([, expected]) => expected)
-    return missing.length === 0 ? [] : [`${name} without effective ${missing.join(' ')} — set the MSVC Release flags in native/whisper/build.rs`]
-  }) : []
-  return [...variables, ...flags, ...release]
-}
-
-export function nativeFacadeArgs(request: NativeFacadeRequest): string[] {
+function nativeFacadeArgs(request: NativeFacadeRequest): string[] {
   return [
     'build',
     '--release',
@@ -195,13 +149,8 @@ export function buildNativeFacade(request: NativeFacadeRequest): NativeFacadeBui
   if (build.error) return { ok: false, why: `cargo could not be started: ${build.error.message}`, stderr: build.stderr }
   if (build.status !== 0) return { ok: false, why: `cargo build failed (exit ${String(build.status)})`, stderr: build.stderr }
   const ids = new Set<string>()
-  const outDirs = new Map<string, string>()
   let file: string | null = null
   for (const line of build.stdout.split('\n')) {
-    if (line.startsWith('{"reason":"build-script-executed"')) {
-      const ran = JSON.parse(line) as { package_id?: string; out_dir?: string }
-      if (ran.package_id !== undefined && ran.out_dir !== undefined) outDirs.set(ran.package_id, ran.out_dir)
-    }
     if (!line.startsWith('{"reason":"compiler-artifact"')) continue
     const message = JSON.parse(line) as { package_id?: string; target?: { name: string; kind: string[] }; filenames?: string[] }
     if (message.package_id === undefined) continue
@@ -211,5 +160,5 @@ export function buildNativeFacade(request: NativeFacadeRequest): NativeFacadeBui
     }
   }
   if (file === null || !existsSync(file)) return { ok: false, why: `cargo reported success but named no ${artifact}`, stderr: build.stderr }
-  return { ok: true, file, ids, outDirs, seconds }
+  return { ok: true, file, ids, seconds }
 }

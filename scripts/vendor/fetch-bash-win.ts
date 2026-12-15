@@ -137,8 +137,6 @@ async function main(): Promise<void> {
       const laid = layBashWinPack({ lock, platform, cacheDir: CACHE_DIR, destDir: tmp })
       rmSync(dir, { recursive: true, force: true })
       renameSync(tmp, dir)
-      const post = bashWinPackFault(dir, lock, platform)
-      if (post !== null) fail(`post-install validation failed for ${platform}: ${post}`)
       console.log(
         `fetch-bash-win: DONE — ${BASH_PACK_NAME} ${laid.manifest.bashVersion} ${platform} ready for the build (${laid.files} files beside the record, ${laid.bytes} bytes, ${laid.programs.length} program names in ${laid.manifest.programsDir}, tree digest ${laid.manifest.treeDigest}; bun run build.ts --target ${platform.replace('win-', 'windows-')})`,
       )

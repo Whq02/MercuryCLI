@@ -154,7 +154,6 @@ const GENERATED_PATHS: GeneratedPath[] = [
   { pattern: '^(?:mercury-skills|src/integrations/skills/bundled)/extension-maker/references/CONTRACT\\.md$', generator: 'bun scripts/extensions/gen-contract.ts', sources: 'src/integrations/extensions/manifest.ts src/integrations/extensions/catalogue.ts' },
   { pattern: '^src/integrations/skills/bundled/[^/.]+(?:/.*)?$', generator: 'bun scripts/skills/gen-bundled.ts', sources: 'mercury-skills/**' },
   { pattern: BUNDLED_SKILL_MODULES, generator: 'bun scripts/skills/gen-bundled.ts', sources: 'mercury-skills/**' },
-  { pattern: '^scripts/ui/lib/emojiProperties\\.ts$', generator: 'bun scripts/ui/lib/gen-emoji-properties.ts <path/to/emoji-data.txt>', sources: "a local copy of Unicode's emoji-data.txt (UTS #51)" },
   { pattern: '^src/integrations/blender/bridgeFiles\\.generated\\.ts$', generator: 'node scripts/blender-bridge/regen-bridge.mjs', sources: 'assets/blender/bridge/**' },
   { pattern: '^src/integrations/unity/bridgeFiles\\.generated\\.ts$', generator: 'node scripts/unity-bridge/regen-bridge.mjs', sources: 'assets/unity/bridge/**' },
   { pattern: '^src/integrations/vulcan/addonFiles\\.generated\\.ts$', generator: 'node scripts/vulcan/regen-addon.mjs', sources: 'assets/vulcan/addon/**' },
