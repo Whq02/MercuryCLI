@@ -121,10 +121,6 @@ function guardKeyFileMode(path: string): void {
   }
 }
 
-function pauseMs(ms: number): void {
-  sleepSync(ms)
-}
-
 function readOrBirthKey(path: string): OperatorKey {
   let lastCause: unknown = null
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -140,7 +136,7 @@ function readOrBirthKey(path: string): OperatorKey {
         return parseKeyFile(path, raw)
       } catch (e) {
         lastCause = e
-        pauseMs(30)
+        sleepSync(30)
         continue
       }
     }
