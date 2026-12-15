@@ -1,4 +1,4 @@
-import { getPlatform, type Platform } from '../environment/platform.js'
+import { getPlatform } from '../environment/platform.js'
 
 export function loginRunGetsOwnProcessGroup(login: boolean): boolean {
   const platform = getPlatform()

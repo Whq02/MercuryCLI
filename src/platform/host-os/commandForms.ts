@@ -1,4 +1,4 @@
-import { getPlatform, type Platform } from '../environment/platform.js'
+import { getPlatform } from '../environment/platform.js'
 import { win32ToPosixPath } from './paths.js'
 
 export function isCmdDriveSwitchCd(operands: readonly string[]): boolean {
