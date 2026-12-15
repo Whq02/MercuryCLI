@@ -96,31 +96,23 @@ function godotWellKnownRoots(platform: CensusPlatform, env: NodeJS.ProcessEnv = 
   return godotWellKnownRootsForPlatform(platform, env)
 }
 
-interface RootWalkFs {
-  list(dir: string): string[]
-  isDir(p: string): boolean
-  executable(p: string): boolean
+function listDir(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+  } catch (error) {
+    passedOver(error)
+    return []
+  }
 }
 
-const realRootWalkFs: RootWalkFs = {
-  list(dir) {
-    try {
-      return readdirSync(dir)
-    } catch (error) {
-      passedOver(error)
-      return []
-    }
-  },
-  isDir: isDirectory,
-  executable(p) {
-    try {
-      accessSync(p, constants.X_OK)
-      return statSync(p).isFile()
-    } catch (error) {
-      passedOver(error)
-      return false
-    }
-  },
+function executableFile(p: string): boolean {
+  try {
+    accessSync(p, constants.X_OK)
+    return statSync(p).isFile()
+  } catch (error) {
+    passedOver(error)
+    return false
+  }
 }
 
 function candidateTier(name: string): number {
@@ -136,26 +128,26 @@ function compareCandidates(a: { name: string }, b: { name: string }): number {
   return b.name.toLowerCase().localeCompare(a.name.toLowerCase())
 }
 
-function findGodotInRoot(root: string, platform: CensusPlatform, fs: RootWalkFs = realRootWalkFs): string | undefined {
+function findGodotInRoot(root: string, platform: CensusPlatform): string | undefined {
   const candidates: Array<{ name: string; path: string }> = []
   const joinPath = joinerFor(platform)
-  for (const name of fs.list(root)) {
+  for (const name of listDir(root)) {
     const full = joinPath(root, name)
     const lower = name.toLowerCase()
     if (platform === 'darwin' && lower.startsWith('godot') && lower.endsWith('.app')) {
       const bin = joinPath(full, 'Contents', 'MacOS', 'Godot')
-      if (fs.executable(bin)) candidates.push({ name, path: bin })
+      if (executableFile(bin)) candidates.push({ name, path: bin })
       continue
     }
-    if (isWinGetGodotPackageDir(lower, platform) && fs.isDir(full)) {
-      const inner = findGodotInRoot(full, platform, fs)
+    if (isWinGetGodotPackageDir(lower, platform) && isDirectory(full)) {
+      const inner = findGodotInRoot(full, platform)
       if (inner) candidates.push({ name, path: inner })
       continue
     }
     if (!isGodotExecutable(name)) continue
     if (godotBinaryNeedsExeSuffix(lower, platform)) continue
-    if (fs.isDir(full)) continue
-    if (fs.executable(full)) candidates.push({ name, path: full })
+    if (isDirectory(full)) continue
+    if (executableFile(full)) candidates.push({ name, path: full })
   }
   candidates.sort(compareCandidates)
   return candidates[0]?.path
@@ -168,20 +160,20 @@ interface ResolveGodotOptions {
 
 let lastExecutableReceipt: ExecutableReceipt | null = null
 
-function pinnedGodotExecutable(pinned: string | undefined, fs: RootWalkFs, probed: string[]): ExecutableReceipt | null {
+function pinnedGodotExecutable(pinned: string | undefined, probed: string[]): ExecutableReceipt | null {
   const pin = (pinned ?? '').trim()
   if (pin === '') return null
-  if (fs.executable(pin)) return { resolved: pin, source: 'pin', note: 'pinned by MERCURY_GODOT_EXECUTABLE', probed }
+  if (executableFile(pin)) return { resolved: pin, source: 'pin', note: 'pinned by MERCURY_GODOT_EXECUTABLE', probed }
   return { source: 'not-found', note: `MERCURY_GODOT_EXECUTABLE names ${pin}, which is not an executable file — fix or unset the pin`, probed }
 }
 
-function godotOnPath(platform: CensusPlatform, env: NodeJS.ProcessEnv, fs: RootWalkFs): { path: string; note: string } | undefined {
+function godotOnPath(platform: CensusPlatform, env: NodeJS.ProcessEnv): { path: string; note: string } | undefined {
   const names = ['godot', 'godot4'].map(name => executableName(name, platform))
   const joinPath = joinerFor(platform)
   for (const dir of (env.PATH ?? '').split(hostPathDelimiter(platform)).filter(Boolean)) {
     for (const name of names) {
       const candidate = joinPath(dir, name)
-      if (fs.executable(candidate)) return { path: candidate, note: `resolved via PATH (${dir})` }
+      if (executableFile(candidate)) return { path: candidate, note: `resolved via PATH (${dir})` }
     }
   }
   return undefined
@@ -196,9 +188,8 @@ export async function resolveGodotExecutable(opts: ResolveGodotOptions = {}): Pr
 async function resolveGodotExecutableNow(opts: ResolveGodotOptions): Promise<ExecutableReceipt> {
   const platform = censusPlatform()
   const env = hostEnv()
-  const fs = realRootWalkFs
   const probed = godotWellKnownRoots(platform, env)
-  const pinned = pinnedGodotExecutable(flagEnv('MERCURY_GODOT_EXECUTABLE'), fs, probed)
+  const pinned = pinnedGodotExecutable(flagEnv('MERCURY_GODOT_EXECUTABLE'), probed)
   if (pinned !== null) return pinned
   let census: GodotProcess[] = []
   let censusError: string | undefined
@@ -217,10 +208,10 @@ async function resolveGodotExecutableNow(opts: ResolveGodotOptions): Promise<Exe
   if (mine[0]) {
     return { resolved: mine[0].executable, source: 'running-editor', note: `the running editor's own executable (pid ${mine[0].pid}, this project)`, probed }
   }
-  const onPath = godotOnPath(platform, env, fs)
+  const onPath = godotOnPath(platform, env)
   if (onPath !== undefined) return { resolved: onPath.path, source: 'PATH', note: onPath.note, probed, ...(censusError ? { censusError } : {}) }
   for (const root of probed) {
-    const found = findGodotInRoot(root, platform, fs)
+    const found = findGodotInRoot(root, platform)
     if (found) return { resolved: found, source: 'well-known-location', note: `resolved under ${root}`, probed, ...(censusError ? { censusError } : {}) }
   }
   const any = census.find(p => p.editor) ?? census[0]
@@ -251,18 +242,17 @@ let presenceMemo: { key: string; at: number; value: GodotExecutablePresence } | 
 
 function godotExecutablePresenceNow(): GodotExecutablePresence {
   const platform = censusPlatform()
-  const fs = realRootWalkFs
   const probed = godotWellKnownRoots(platform, hostEnv())
-  const pinned = pinnedGodotExecutable(flagEnv('MERCURY_GODOT_EXECUTABLE'), fs, probed)
+  const pinned = pinnedGodotExecutable(flagEnv('MERCURY_GODOT_EXECUTABLE'), probed)
   if (pinned !== null) {
     return pinned.resolved !== undefined
       ? { present: true, path: pinned.resolved, source: pinned.source, note: pinned.note }
       : { present: false, note: pinned.note, remedy: 'point MERCURY_GODOT_EXECUTABLE at the Godot binary, or unset it' }
   }
-  const onPath = godotOnPath(platform, hostEnv(), fs)
+  const onPath = godotOnPath(platform, hostEnv())
   if (onPath !== undefined) return { present: true, path: onPath.path, source: 'PATH', note: onPath.note }
   for (const root of probed) {
-    const found = findGodotInRoot(root, platform, fs)
+    const found = findGodotInRoot(root, platform)
     if (found) return { present: true, path: found, source: 'well-known-location', note: `resolved under ${root}` }
   }
   if (lastExecutableReceipt?.resolved !== undefined) {
