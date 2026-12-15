@@ -1,5 +1,3 @@
-import type { TxContribution } from '../../integrations/ide/ideTransaction.js'
-import type { CombinedRun } from './combined.js'
 import { basename } from 'node:path'
 import type { LeaseHolder } from '../leases/door.js'
 import type { MergeVerdictFact } from '../payloads/observed.js'
@@ -85,11 +83,7 @@ export type CombinedDiscovery = {
 
 export type FoldPorts = {
   recordRoot?: string
-  members?: TxContribution[]
-  beforeCombined?: () => Promise<TxContribution[]>
   checked?: (result: FoldVerification) => void
-  runChecks?: CombinedRun
-  discovery?: CombinedDiscovery
   onWaiting?: (waiting: FoldWaiting) => void
   reconcile?: (request: ReconcileRequest) => Promise<void>
   structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>

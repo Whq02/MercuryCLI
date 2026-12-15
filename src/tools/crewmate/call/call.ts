@@ -37,9 +37,8 @@ import { resolveCrewmateTools, runAsyncCrewmateLifecycle } from '../crewmateLife
 import { getSchemaBoundStructuredOutputTool } from '../../structured-output/schemaBound.js'
 import { resolveStructuredContract, type StructuredContract } from '../../structured-output/contract.js'
 import { outcomeDrawingOf } from '../../../crew/crewmates/crewmateTranscriptReader.js'
-import { combinedRunner, foldReconcilerOf } from '../../../crew/fold/door.js'
+import { foldReconcilerOf } from '../../../crew/fold/door.js'
 import { foldLaneAtSettle, laneAskOf } from '../laneSettle.js'
-import { foldDiscovery } from '../../lsp/workspace/foldDiscovery.js'
 import { briefWithPayloads } from '../../resume-crewmate/crewAddress.js'
 import { buildFrozenWorktreeNotice } from '../frozenWorktreeNotice.js'
 import { buildWorktreePrepareNotice } from '../worktreePrepareNotice.js'
@@ -313,8 +312,6 @@ export const crewmateCall: ToolCall<CrewmateToolInput, CrewmateToolOutput, Progr
       const folded = await foldLaneAtSettle(
         { agentId: earlyAgentId, worktreePath: worktreeInfo.worktreePath, completed: settledAs === 'completed', name: input.name ?? input.description, ...(lane !== undefined ? { ask: lane } : {}) },
         {
-          runChecks: combinedRunner(context, canUseTool),
-          discovery: foldDiscovery(context),
           reconcile: foldReconcilerOf(context, canUseTool, parentAssistantMessage),
         },
       )

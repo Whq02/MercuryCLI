@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { lstatSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import { toPosixSeparators } from '../../platform/host-os/paths.js'
 import { getCwd, runWithCwdOverride } from '../../platform/files/cwd.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
@@ -28,21 +28,6 @@ export function sharedFiles(members: readonly TxContribution[]): string[] {
     seen.add(file)
   }
   return [...common]
-}
-
-export function repairFiles(root: string, members: readonly TxContribution[], failure: FoldVerification): string[] {
-  const paths = new Set(sharedFiles(members))
-  const tail = failure.outputTail ?? ''
-  for (const member of members) for (const check of member.checks) {
-    for (const word of check.command.match(/[\w./-]+(?:\.test|\.spec|_test)\.[\w]+/g) ?? []) {
-      if (!tail.includes(word) || isAbsolute(word)) continue
-      const file = resolve(root, check.dir, word)
-      const local = relative(root, file)
-      if (local.startsWith('..') || isAbsolute(local) || !lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue
-      if (realpathSync(file) === file) paths.add(toPosixSeparators(local))
-    }
-  }
-  return [...paths]
 }
 
 function pairedTests(files: string[], members: readonly TxContribution[]): string[] {

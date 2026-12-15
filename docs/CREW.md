@@ -256,13 +256,6 @@ that names the path and says to update git to 2.38 or later (2.43 for a merge
 attribute). Below git 2.30 the fold is refused at its start, naming both
 versions.
 
-Without `fold.verifyCmd`, a fold can find a file that uses two lanes' changes
-even when neither lane edited that file. For example, if `total.ts` imports
-`price.ts` and `tax.ts`, the fold can check a test that imports `total.ts`,
-directly or through other files.
-The result names the shared dependency and reports gaps in the search.
-See [What was checked](CHANGE-TRANSACTIONS.md#what-was-checked).
-
 When `fold.verifyCmd` is set ([SETTINGS.md](SETTINGS.md#fold-queue)), up to
 `fold.batchSize` (default `5`; `1` verifies one lane at a time) waiting lanes
 are merged in order and verified together in a single command run; if a batch

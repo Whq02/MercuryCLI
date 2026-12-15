@@ -26,9 +26,7 @@ import {
   type CrewmateContext,
 } from '../../crew/agents/crewmateContext.js'
 import { runWithCwdOverride } from '../../platform/files/cwd.js'
-import { combinedRunner, type FoldPorts } from '../../crew/fold/door.js'
 import { foldLaneAtSettle } from './laneSettle.js'
-import { foldDiscovery } from '../lsp/workspace/foldDiscovery.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import {
   filterOrphanedThinkingOnlyMessages,
@@ -564,10 +562,7 @@ function startResumedLifecycle(input: {
         replyTarget,
         getWorktreeResult: async () => {
           if (worktreePath === undefined) return {}
-          await foldResumedLane({ agentId: typedAgentId, worktreePath, name: meta?.name ?? description, ...(meta?.lane !== undefined ? { ask: meta.lane } : {}) }, rootSetAppState, canUseTool ? {
-            runChecks: combinedRunner(toolUseContext, canUseTool),
-            discovery: foldDiscovery(toolUseContext),
-          } : {})
+          await foldResumedLane({ agentId: typedAgentId, worktreePath, name: meta?.name ?? description, ...(meta?.lane !== undefined ? { ask: meta.lane } : {}) }, rootSetAppState)
           return { worktreePath }
         },
         canUseTool,
@@ -576,14 +571,14 @@ function startResumedLifecycle(input: {
   ))
 }
 
-async function foldResumedLane(lane: Omit<Parameters<typeof foldLaneAtSettle>[0], 'completed'>, rootSetAppState: ToolUseContext['setAppState'], ports: FoldPorts): Promise<void> {
+async function foldResumedLane(lane: Omit<Parameters<typeof foldLaneAtSettle>[0], 'completed'>, rootSetAppState: ToolUseContext['setAppState']): Promise<void> {
   let settledAs: string | undefined
   rootSetAppState(prev => {
     settledAs = prev.tasks?.[lane.agentId]?.status
     return prev
   })
   try {
-    await foldLaneAtSettle({ ...lane, completed: settledAs === 'completed' }, ports)
+    await foldLaneAtSettle({ ...lane, completed: settledAs === 'completed' }, {})
   } catch (error) {
     logForDebugging(`resume: the fold of lane ${lane.agentId} could not run: ${errorMessage(error)}`)
   }

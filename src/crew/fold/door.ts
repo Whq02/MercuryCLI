@@ -5,7 +5,7 @@ import { observeToolTerminal } from '../../engine/run-owner/effectObserver.js'
 import { captureStep, currentTx, inTxCaptureLane, txAutoCaptureEnabled } from '../../integrations/ide/txAutoCapture.js'
 import { latestTransaction, resolveRoot, type TxContribution } from '../../integrations/ide/ideTransaction.js'
 import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
-import { describeCheck, sharedFiles, type CombinedPlan, type CombinedRun } from './combined.js'
+import { sharedFiles } from './combined.js'
 import { worktreeFacts } from './git.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
@@ -19,7 +19,6 @@ import { foldLane } from './queue.js'
 
 export { type FoldPorts, type FoldRequest, type FoldVerdict, type FoldWaiting } from './contracts.js'
 export { foldLane, foldQueueRows, foldRecover } from './queue.js'
-export { combinedRunner } from './combined.js'
 export { foldReconcilerOf } from './reconcilerLaunch.js'
 export { sessionLeaseDoor } from './leases.js'
 
@@ -65,15 +64,6 @@ export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath'
     members = [...prior.filter(c => c.paths.length && c.lane !== source!.lane), source]
     return members
   }
-  let covered: string[] | undefined
-  let planned: CombinedPlan | undefined
-  const { runChecks } = ports
-  const rememberChecks: CombinedRun | undefined = runChecks && (async (cwd, plan, limitMs) => {
-    const answer = await runChecks(cwd, plan, limitMs)
-    covered = answer.state === 'verified' ? plan.checks.map(check => describeCheck(cwd, check)) : undefined
-    planned = plan
-    return answer
-  })
   const verdict = await foldLane(
     {
       ...request,
@@ -82,37 +72,37 @@ export async function foldWithSettings(request: Pick<FoldRequest, 'worktreePath'
       autoReconcile: settings.autoReconcile,
       ...(source && settings.autoReconcile ? { batchSize: 1 } : settings.batchSize !== undefined ? { batchSize: settings.batchSize } : {}),
     },
-    { ...ports, ...(rememberChecks ? { runChecks: rememberChecks } : {}), beforeCombined: refresh, checked: result => { checked = result } },
+    { ...ports, checked: result => { checked = result } },
   )
   if (source) {
     const target = await worktreeFacts(root)
     if (target && verdict.target === target.branch) {
       if (!members.length) await refresh()
-      await recordFold(root, source, members, verdict, checked ?? verdict.verification, covered, planned)
+      await recordFold(root, source, members, verdict, checked ?? verdict.verification)
     }
   }
   return verdict
 }
 
-async function recordFold(root: string, source: TxContribution, members: TxContribution[], verdict: FoldVerdict, verification: FoldVerdict['verification'], covered: string[] | undefined, planned: CombinedPlan | undefined): Promise<void> {
+async function recordFold(root: string, source: TxContribution, members: TxContribution[], verdict: FoldVerdict, verification: FoldVerdict['verification']): Promise<void> {
   const landed = verdict.status === 'landed'
   if (!landed && verification?.state !== 'failed' && verification?.state !== 'timed_out') return
   const owner = processMainOwner()
   const now = Date.now()
   const id = `fold:${randomUUID()}`
   const names = members.map(member => member.lane).join(' + ')
-  const command = verification?.command ?? 'fold diagnostics'
+  const command = verification?.command ?? 'fold'
   if (landed) observeToolTerminal({
     owner, cwd: root, toolName: 'Fold', toolUseId: id, input: { lane: verdict.laneId }, ok: true, durationMs: verification?.durationMs,
     effect: { operation: 'fold.land', outcome: 'succeeded', changedPaths: source.paths, evidence: `${names} at ${verdict.commitSha}`, startedAt: now, completedAt: now },
   })
-  const files = planned?.files ?? sharedFiles(members)
+  const files = sharedFiles(members)
   const problem = `Combined ${names} failed: ${command}\n${verification?.outputTail ?? verification?.state}\nFiles to take: ${(files.length ? files : source.paths).join(', ')}. Repair and fold ${verdict.laneId} again.`
   await inTxCaptureLane(root, () => captureStep(root, owner, {
     kind: 'verify', at: now, refs: [], auto: { toolUseId: id }, summary: `[auto] ${names}: ${command} — ${verification?.state}`,
     outcome: !landed ? 'failed' : verification?.state === 'verified' ? 'ok' : 'info',
     ...(landed ? { adopted: source } : {}),
-    check: { scope: source.lane, command, ...(covered ? { covered } : {}), dir: root, tree: computeWorkingTreeDigest(root, { fresh: true }), ...(!landed ? { problem } : {}) },
+    check: { scope: source.lane, command, dir: root, tree: computeWorkingTreeDigest(root, { fresh: true }), ...(!landed ? { problem } : {}) },
   }))
 }
 
