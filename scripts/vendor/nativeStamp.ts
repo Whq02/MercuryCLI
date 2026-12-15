@@ -10,15 +10,6 @@ function slotsOf(bytes: Buffer): number[] {
   return at
 }
 
-export function readNativeStamp(file: string): string | null {
-  const bytes = readFileSync(file)
-  const slots = slotsOf(bytes)
-  if (slots.length !== 1) return null
-  const body = bytes.subarray(slots[0]! + MARK.length, slots[0]! + MARK.length + ROOM)
-  const end = body.indexOf(0)
-  return body.subarray(0, end === -1 ? body.length : end).toString('utf8')
-}
-
 type Stamped = { ok: true } | { ok: false; why: string }
 
 export function stampNativeFile(file: string, version: string, platform: string = process.platform): Stamped {

@@ -2,7 +2,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
-  EMBED_DEFAULT_MODEL,
   EMBED_MODELS,
   EMBED_MODELS_VENDOR_PATH,
   checkEmbedModel,
@@ -26,13 +25,6 @@ function fail(msg: string): never {
   process.exit(1)
 }
 
-function proverPair(): EmbedModelRow[] {
-  const rows = [embedModelByName(EMBED_DEFAULT_MODEL)]
-  const smallest = [...EMBED_MODELS].sort((a, b) => a.bytes - b.bytes)[0] ?? null
-  if (smallest && !rows.some(r => r?.name === smallest.name)) rows.push(smallest)
-  return rows.filter((r): r is EmbedModelRow => r !== null)
-}
-
 function selectRows(): EmbedModelRow[] {
   if (all) return [...EMBED_MODELS]
   if (defaultOnly) return [embedDefaultModel()]
@@ -45,7 +37,7 @@ function selectRows(): EmbedModelRow[] {
     if (!named.some(r => r.name === row.name)) named.push(row)
     i++
   }
-  return named.length > 0 ? named : proverPair()
+  return named.length > 0 ? named : [embedDefaultModel()]
 }
 
 function cacheInvalidReason(row: EmbedModelRow): string | null {

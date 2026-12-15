@@ -25,13 +25,6 @@ function fail(msg: string): never {
   process.exit(1)
 }
 
-function proverPair(): WhisperModelRow[] {
-  const rows = [whisperModelByName(WHISPER_DEFAULT_MODEL)]
-  const smallest = [...WHISPER_MODELS].filter(r => r.language === 'en').sort((a, b) => a.bytes - b.bytes)[0] ?? null
-  if (smallest && !rows.some(r => r?.name === smallest.name)) rows.push(smallest)
-  return rows.filter((r): r is WhisperModelRow => r !== null)
-}
-
 function selectRows(): WhisperModelRow[] {
   if (all) return [...WHISPER_MODELS]
   const named: WhisperModelRow[] = []
@@ -43,7 +36,7 @@ function selectRows(): WhisperModelRow[] {
     if (!named.some(r => r.name === row.name)) named.push(row)
     i++
   }
-  return named.length > 0 ? named : proverPair()
+  return named.length > 0 ? named : [whisperModelByName(WHISPER_DEFAULT_MODEL)!]
 }
 
 function cacheInvalidReason(row: WhisperModelRow): string | null {
