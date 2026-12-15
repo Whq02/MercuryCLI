@@ -255,28 +255,7 @@ A timed wait without `until` does not ask. Targeted mouse actions
 keep their existing act permission class. The access types and sovereign mode
 work identically for individual acts and sequences.
 
-## Operator typing and human verification
-
-Before acting, Mercury waits for 1400 ms without recent keyboard activity.
-Typing that goes on through 3000 ms of that wait refuses the act with
-“the operator is typing — nothing done; try again in a moment”. Just before
-the act, after its target is checked, Mercury waits again by the same rule.
-This typing pause is a safety check that applies in every access type,
-including sovereign mode, and is separate from permission prompts. It checks
-composer activity in the current process. On macOS and Windows the current
-native driver also checks for typing delivered to other applications. A
-host's own text field counts as typing in another application. Where
-that check is unavailable, Mercury uses the keyboard activity the system can
-report, or just the composer if the system reports none.
-
-Opening the message bar (below) with its shortcut and typing in it do not
-hold an act, even if you hold a key down or keep typing through a sequence.
-Mercury checks typing after the bar has taken its keys. It does not wait for
-a message from the bar to decide whether you typed somewhere else. A key
-typed in another application still holds the next input, even if you start
-typing into the bar right afterwards. The driver's typing check uses elapsed
-time, not the words you type. Mercury's own posted keys do not count as your
-typing.
+## Human verification
 
 A human-verification challenge asks you; it does not refuse. A reCAPTCHA,
 hCaptcha or Turnstile widget named in the accessibility tree is a note on
@@ -288,7 +267,7 @@ edge strip of something scrolled out of view, or in the window title) makes
 the next act a question on the Computer card: complete it yourself and
 Mercury carries on, or let Mercury try it. Yes holds for that window until
 the tree no longer shows the challenge, at most an hour; the act then runs
-after the typing pause and a fresh read of its target. No leaves the act
+after a fresh read of its target. No leaves the act
 undone with the words
 “the operator will complete it themselves — wait until it is gone, then re-issue”
 and the turn goes on, so Mercury waits and re-issues. When the question
