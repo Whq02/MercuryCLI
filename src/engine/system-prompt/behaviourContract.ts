@@ -92,22 +92,6 @@ export function findSharedPrefixViolations(
   return violations
 }
 
-function strictPrefixCheckActive(): boolean {
-  return process.env.NODE_ENV === 'test' || process.env.MERCURY_STRICT_PREFIX_CHECK === '1'
-}
-
-export function assertSharedPrefixClean(
-  sections: readonly BehaviourSection[],
-  sessionId?: string,
-): void {
-  const violations = findSharedPrefixViolations(sections, sessionId)
-  if (violations.length === 0) return
-  const detail = violations
-    .map(v => `section "${v.name}" declared as "${v.cacheClass}" ${v.reason}; declare it as "session" instead`)
-    .join('; ')
-  throw new Error(`Shared prompt prefix violation: ${detail}`)
-}
-
 export interface BehaviourContract {
   sections: readonly BehaviourSection[]
   digest: string
@@ -232,7 +216,6 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
   let sections = [...raw].sort((a, b) => CACHE_CLASS_ORDER[a.cacheClass] - CACHE_CLASS_ORDER[b.cacheClass])
   const violations = findSharedPrefixViolations(sections)
   if (violations.length > 0) {
-    if (strictPrefixCheckActive()) assertSharedPrefixClean(sections)
     const badNames = new Set(violations.map(v => v.name))
     logForDebugging(
       `shared prompt prefix: demoted ${[...badNames].join(', ')} to session (${violations.map(v => `${v.name}: ${v.reason}`).join('; ')})`,

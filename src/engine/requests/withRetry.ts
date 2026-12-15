@@ -29,7 +29,7 @@ import { isClientContractRefusalError } from '../request-parts/clientContractGat
 import { cacheDiagnosticsRefusal, isCacheDiagnosticsRefusal, refuseCacheDiagnostics } from '../../models/roads/anthropic/cacheDiagnostics.js'
 import { healClientContractRefusal, noteClientContractHeal, type ClientContractHeal } from './clientContractLearned.js'
 import { REPEATED_529_ERROR_MESSAGE } from './apiErrorRows.js'
-import { isSdkConnectionError as isConnectionErrorLike, NetworkOutageError, nextReconnect, openReconnectLadder, outageCauseOf, ReconnectBudgetSpentError, reconnectScale, type OutageCause, type ReconnectLadder } from './reconnectLadder.js'
+import { isSdkConnectionError as isConnectionErrorLike, NetworkOutageError, nextReconnect, openReconnectLadder, outageCauseOf, ReconnectBudgetSpentError, type OutageCause, type ReconnectLadder } from './reconnectLadder.js'
 import { isSpentUsageWindowAnswer, providerAskedWaitMs, providerWaitIsWindow, retrySeconds } from './recoveryBudget.js'
 import { errorHeaders, headerValue, providerRetryMs, retryBeyondClock } from './retryAfter.js'
 import { jitterRetryDelay } from './retryJitter.js'
@@ -606,7 +606,7 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
       case 'transport-cut': {
         if (classified.staleSocket) resetApiConnectionPool()
         const now = Date.now()
-        const ladder = cutLadder ?? openStreamCutLadder(reconnectScale())
+        const ladder = cutLadder ?? openStreamCutLadder()
         cutLadder = ladder
         const step = nextStreamCutStep(ladder, waitClock, now)
         if (step === null) return { kind: 'stream-reconnect-spent' }
@@ -624,7 +624,7 @@ export function openTurnRetries<F extends RetryFault>(road: TurnRetryRoad): Turn
       case 'after-headers-cut': {
         if (classified.staleSocket) resetApiConnectionPool()
         const now = Date.now()
-        const ladder = afterHeadersLadder ?? openAfterHeadersCutLadder(reconnectScale())
+        const ladder = afterHeadersLadder ?? openAfterHeadersCutLadder()
         afterHeadersLadder = ladder
         const step = nextStreamCutStep(ladder, waitClock, now)
         if (step === null) return { kind: 'stream-reconnect-spent' }

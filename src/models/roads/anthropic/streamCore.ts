@@ -46,7 +46,6 @@ import type { SystemPrompt } from '../../../engine/system-prompt/systemPromptTyp
 import { API_ERROR_MESSAGE_PREFIX, getErrorMessageIfRefusal, malformedStreamFrameText } from '../../../engine/requests/apiErrorRows.js'
 import { EMPTY_USAGE } from '../../../engine/requests/apiCallLogging.js'
 import { CannotRetryError, FallbackTriggeredError, is529Error, retryEmptyStream } from '../../../engine/requests/withRetry.js'
-import { reconnectScale } from '../../../engine/requests/reconnectLadder.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import type { HeldBusyRetryWait } from '../busyRetry.js'
 import { EMPTY_STREAM_TRIES, emptyStreamSpentWords } from '../emptyStreamRetry.js'
@@ -590,7 +589,7 @@ async function* runStreamPass(
       ) {
         resetApiConnectionPool()
         if (hasInvisibleBlocks) ctx.options.onStreamingFallback?.()
-        const ladder = call.afterHeadersLadder ?? openAfterHeadersCutLadder(reconnectScale())
+        const ladder = call.afterHeadersLadder ?? openAfterHeadersCutLadder()
         call.afterHeadersLadder = ladder
         const step = nextStreamCutStep(ladder, call.waitClock)
         if (step === null) {

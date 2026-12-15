@@ -1,4 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { crewmateWaitElapsed } from '../../engine/tasks/local-agent/crewmateWait.js'
 import type { TaskState } from '../../engine/tasks/taskState.js'
 import { taskOwnerGone } from '../../engine/task-framework/taskRegistry.js'
@@ -14,16 +13,8 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
 
-const NOTICE_DEADLINE_DEFAULT_MS = 180_000
-const NOTICE_DEADLINE_FLOOR_MS = 1_000
+const NOTICE_DEADLINE_MS = 180_000
 const SWEEP_FLOOR_MS = 25
-
-export function noticeDeadlineMs(): number {
-  const raw = flagEnv('MERCURY_NOTICE_DEADLINE_MS')
-  if (raw === undefined || !/^\d+$/.test(raw.trim())) return NOTICE_DEADLINE_DEFAULT_MS
-  const parsed = Number(raw.trim())
-  return parsed >= NOTICE_DEADLINE_FLOOR_MS ? parsed : NOTICE_DEADLINE_DEFAULT_MS
-}
 
 export type NoticeRecipientState = { state: 'idle' } | { state: 'busy' } | { state: 'gone'; why: string }
 
@@ -60,10 +51,6 @@ export interface IdleNudgePorts {
   recipient(agentId: string): NoticeRecipientState
   wake(agentId: string, notices: readonly NoticeRecord[]): boolean
   discard?(notices: readonly NoticeRecord[]): void
-  now?(): number
-  deadlineMs?(): number
-  setTimer?(fn: () => void, ms: number): TimerHandle
-  clearTimer?(handle: TimerHandle): void
 }
 
 interface NudgeSweepReceipt {
@@ -97,25 +84,22 @@ export function nudgeWords(notices: readonly NoticeRecord[], waitedMs: number, b
 }
 
 export function startIdleNudge(ports: IdleNudgePorts): IdleNudge {
-  const now = (): number => ports.now?.() ?? Date.now()
-  const deadline = (): number => ports.deadlineMs?.() ?? noticeDeadlineMs()
-  const setTimer = ports.setTimer ?? ((fn, ms) => {
+  const setTimer = (fn: () => void, ms: number): TimerHandle => {
     const handle = startTimeout(fn, ms)
     handle.unref?.()
     return handle
-  })
-  const clearTimer = ports.clearTimer ?? stopTimeout
+  }
   let timer: TimerHandle | null = null
   let stopped = false
 
   const disarm = (): void => {
-    if (timer !== null) clearTimer(timer)
+    if (timer !== null) stopTimeout(timer)
     timer = null
   }
 
   const nextInMs = (): number | null => {
-    const at = now()
-    const limit = deadline()
+    const at = Date.now()
+    const limit = NOTICE_DEADLINE_MS
     let soonest: number | null = null
     for (const notice of openNotices()) {
       if (notice.nudgedAtMs !== undefined) continue
@@ -138,8 +122,8 @@ export function startIdleNudge(ports: IdleNudgePorts): IdleNudge {
   }
 
   const sweep = (): NudgeSweepReceipt => {
-    const at = now()
-    const limit = deadline()
+    const at = Date.now()
+    const limit = NOTICE_DEADLINE_MS
     const due = new Map<string, NoticeRecord[]>()
     for (const notice of openNotices()) {
       if (notice.nudgedAtMs !== undefined || at - notice.deliveredAtMs < limit) continue

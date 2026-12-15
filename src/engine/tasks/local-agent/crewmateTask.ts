@@ -445,7 +445,7 @@ export function overloadPauseOf(messages: readonly Message[], model: string | nu
   if (last.busyRefusal === undefined && !isOverloadAnswerText(text)) return null
   const status = last.busyRefusal !== undefined ? (last.busyRefusal.status ?? null) : 529
   const who = pauseModelWords(model)
-  return { pause: { why: 'provider overloaded', words: overloadPauseWords(who, undefined, status) }, who, status }
+  return { pause: { why: 'provider overloaded', words: overloadPauseWords(who, status) }, who, status }
 }
 
 const CREWMATE_STOPPED_WHILE_PAUSED = 'stopped while paused'

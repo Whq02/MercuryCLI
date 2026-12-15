@@ -1192,7 +1192,7 @@ function completionNoticeOf(
     ...(overload !== null
       ? {
           statusWord: 'paused',
-          summary: overloadNoticeWords(description, overload.who, undefined, overload.status),
+          summary: overloadNoticeWords(description, overload.who, overload.status),
         }
       : {}),
     setAppState: rootSetAppState,
@@ -1239,7 +1239,7 @@ function failedNoticeOf(args: AsyncCrewmateLifecycleArgs, { errMsg, overload, pa
     description,
     status: 'failed',
     error: errMsg,
-    ...(overload !== null ? { statusWord: 'paused', summary: overloadNoticeWords(description, overload.who, undefined, overload.status) } : {}),
+    ...(overload !== null ? { statusWord: 'paused', summary: overloadNoticeWords(description, overload.who, overload.status) } : {}),
     finalMessage: partialResult,
     usage,
     landedWrites: landedWritesOf(accumulated),

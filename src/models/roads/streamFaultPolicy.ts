@@ -348,13 +348,13 @@ export interface StreamCutLadder {
   attempts: number
 }
 
-export function openStreamCutLadder(scale: number): StreamCutLadder {
-  const rungsMs = STREAM_CUT_RUNGS_MS.map(ms => Math.max(1, Math.round(ms * scale)))
+export function openStreamCutLadder(): StreamCutLadder {
+  const rungsMs = [...STREAM_CUT_RUNGS_MS]
   return { rungsMs, ceilingMs: rungsMs.at(-1)!, attempts: 0 }
 }
 
-export function openAfterHeadersCutLadder(scale: number): StreamCutLadder {
-  const rungsMs = AFTER_HEADERS_CUT_RUNGS_MS.map(ms => Math.max(1, Math.round(ms * scale)))
+export function openAfterHeadersCutLadder(): StreamCutLadder {
+  const rungsMs = [...AFTER_HEADERS_CUT_RUNGS_MS]
   return { rungsMs, ceilingMs: rungsMs.at(-1)!, attempts: 0 }
 }
 

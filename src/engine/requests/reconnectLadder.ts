@@ -1,4 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { extractConnectionErrorDetails } from './apiErrorDetails.js'
 import { outageSpentLine, outageWaitWords, type OutageWaitFacts } from './recoveryBudget.js'
 import { APIConnectionError, APIConnectionTimeoutError } from '../request-parts/sdkErrors.js'
@@ -11,12 +10,6 @@ const CONNECT_TIMEOUT_RING_WINDOW_MS = 2_000
 
 export function reconnectBudgetMs(): number {
   return turnWaitBudgetMs()
-}
-
-export function reconnectScale(): number {
-  const raw = flagEnv('MERCURY_RECONNECT_SCALE')
-  const parsed = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1
 }
 
 const OUTAGE_WORDS: ReadonlyMap<string, string> = new Map([
@@ -109,12 +102,12 @@ export interface ReconnectLadder {
   cause: OutageCause
 }
 
-export function openReconnectLadder(nowMs: number, cause: OutageCause, capMs: number = reconnectBudgetMs(), scale: number = reconnectScale()): ReconnectLadder {
+export function openReconnectLadder(nowMs: number, cause: OutageCause, capMs: number = reconnectBudgetMs()): ReconnectLadder {
   return {
     capMs,
     startedAtMs: nowMs,
-    firstWaitMs: Math.max(1, Math.round(RECONNECT_FIRST_WAIT_MS * scale)),
-    ceilingMs: Math.max(1, Math.round(RECONNECT_WAIT_CEILING_MS * scale)),
+    firstWaitMs: RECONNECT_FIRST_WAIT_MS,
+    ceilingMs: RECONNECT_WAIT_CEILING_MS,
     reconnects: 0,
     spent: false,
     cause,

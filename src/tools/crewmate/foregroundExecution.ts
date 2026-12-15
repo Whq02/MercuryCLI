@@ -662,7 +662,7 @@ async function runDetachedContinuation(
         ...(overload !== null
           ? {
               statusWord: 'paused',
-              summary: overloadNoticeWords(description, overload.who, undefined, overload.status),
+              summary: overloadNoticeWords(description, overload.who, overload.status),
             }
           : {}),
         setAppState: rootSetAppState,
@@ -759,7 +759,7 @@ async function runDetachedContinuation(
         ...(overload !== null
           ? {
               statusWord: 'paused',
-              summary: overloadNoticeWords(description, overload.who, undefined, overload.status),
+              summary: overloadNoticeWords(description, overload.who, overload.status),
             }
           : {}),
         finalMessage: partialResult,
