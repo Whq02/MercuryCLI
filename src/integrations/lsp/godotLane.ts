@@ -65,19 +65,14 @@ export function godotBridgeCommand(
   port: number,
   hint: string,
 ): { command: string; args: string[] } | { reason: string } {
-  const entry = resolveMercuryRespawnEntry(
-    flagEnv('MERCURY_TCP_BRIDGE_ENTRY'),
-    'MERCURY_TCP_BRIDGE_ENTRY',
-  )
+  const entry = resolveMercuryRespawnEntry()
   if (!entry.script) {
     return { reason: entry.reason ?? 'no bridge entry script' }
   }
   const target = `127.0.0.1:${port}`
   return {
     command: process.execPath,
-    args: entry.direct
-      ? [entry.script, target, '--hint', hint]
-      : [entry.script, '--mercury-tcp-bridge', target, '--hint', hint],
+    args: [entry.script, '--mercury-tcp-bridge', target, '--hint', hint],
   }
 }
 

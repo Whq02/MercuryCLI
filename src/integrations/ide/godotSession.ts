@@ -253,8 +253,7 @@ function collectDapState(owner: OwnerKey): GodotDapState {
         adapterRegistered: false,
         port,
         detail:
-          'the godot adapter row is unresolvable (no bridge entry — set ' +
-          'MERCURY_TCP_BRIDGE_ENTRY in embedder/proof contexts)',
+          'the godot adapter row is unresolvable (no bridge entry)',
         sessions,
       }
 }

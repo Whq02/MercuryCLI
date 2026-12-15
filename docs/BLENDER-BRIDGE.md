@@ -25,10 +25,9 @@ Foundation's folder under Program Files), so a project can make its first
 `.blend` file. Armed with neither, a project without `.blend` files or a
 located Blender stays clean.
 
-Three value knobs: `MERCURY_BLENDER_BRIDGE_PORT` (default 6012; the
+Two value knobs: `MERCURY_BLENDER_BRIDGE_PORT` (default 6012; the
 loopback dev-lane family is Godot LSP 6005 · Godot DAP 6006 · VULCAN on a port per instance ·
-Unity 6011 · this bridge 6012), `MERCURY_BLENDER_BRIDGE_TOKEN` (a
-test/embedder override), and `MERCURY_BLENDER_BRIDGE_ADDON_DIR` (an
+Unity 6011 · this bridge 6012) and `MERCURY_BLENDER_BRIDGE_ADDON_DIR` (an
 authoritative install-home pin for nonstandard layouts).
 
 ## Install and manual enablement

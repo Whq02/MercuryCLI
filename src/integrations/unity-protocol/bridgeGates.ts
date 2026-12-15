@@ -22,7 +22,3 @@ export function unityBridgePort(): number {
   return UNITY_BRIDGE_DEFAULT_PORT
 }
 
-export function unityBridgeTokenOverride(): string | undefined {
-  const raw = flagEnv('MERCURY_UNITY_BRIDGE_TOKEN')
-  return raw && raw.trim().length > 0 ? raw.trim() : undefined
-}

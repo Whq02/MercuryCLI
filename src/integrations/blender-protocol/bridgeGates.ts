@@ -58,11 +58,6 @@ export function blenderBridgePort(): number {
   return BLENDER_BRIDGE_DEFAULT_PORT
 }
 
-export function blenderBridgeTokenOverride(): string | undefined {
-  const raw = flagEnv('MERCURY_BLENDER_BRIDGE_TOKEN')
-  return raw && raw.trim().length > 0 ? raw.trim() : undefined
-}
-
 export function blenderBridgeAddonDirOverride(): string | undefined {
   const raw = flagEnv('MERCURY_BLENDER_BRIDGE_ADDON_DIR')
   return raw && raw.trim().length > 0 ? raw.trim() : undefined

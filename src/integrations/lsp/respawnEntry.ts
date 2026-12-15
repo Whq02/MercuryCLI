@@ -6,20 +6,10 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 interface RespawnEntryResolution {
   script?: string
-  direct?: boolean
   reason?: string
 }
 
-export function resolveMercuryRespawnEntry(
-  override: string | undefined,
-  overrideName: string,
-): RespawnEntryResolution {
-  if (override && override.trim().length > 0) {
-    if (!existsSync(override)) {
-      return { reason: `${overrideName} does not exist: ${override}` }
-    }
-    return { script: override, direct: true }
-  }
+export function resolveMercuryRespawnEntry(): RespawnEntryResolution {
   const self = (() => {
     try {
       return fileURLToPath(import.meta.url)
@@ -41,7 +31,7 @@ export function resolveMercuryRespawnEntry(
       base === 'mercury'
     if (looksLikeMercuryEntry) return { script: argv1 }
     return {
-      reason: `argv[1] (${base}) is not a Mercury entry — refusing to respawn it (set ${overrideName} to override)`,
+      reason: `argv[1] (${base}) is not a Mercury entry — refusing to respawn it`,
     }
   }
   return { reason: 'no runnable entry script found for the respawn' }

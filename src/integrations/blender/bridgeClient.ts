@@ -13,7 +13,6 @@ import {
 } from '../blender-protocol/bridgeProtocol.js'
 import { resolveBlenderAddonHome } from './addonHome.js'
 import { readBlenderBridgeToken } from './bridgeToken.js'
-import { blenderBridgeTokenOverride } from '../blender-protocol/bridgeGates.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
 
 export type { BlenderBridgeResult } from '../blender-protocol/bridgeProtocol.js'
@@ -429,24 +428,17 @@ export function getBlenderBridgeClient(): BlenderBridgeClient | null {
     return null
   }
   const port = blenderBridgePort()
-  const override = blenderBridgeTokenOverride()
-  let token: string
-  if (override) {
-    token = override
-  } else {
-    const census = resolveBlenderAddonHome()
-    if (!census.home) {
-      singleton?.client.close()
-      singleton = null
-      return null
-    }
-    const onDisk = readBlenderBridgeToken(census.home.path)
-    if (onDisk === undefined) {
-      singleton?.client.close()
-      singleton = null
-      return null
-    }
-    token = onDisk
+  const census = resolveBlenderAddonHome()
+  if (!census.home) {
+    singleton?.client.close()
+    singleton = null
+    return null
+  }
+  const token = readBlenderBridgeToken(census.home.path)
+  if (token === undefined) {
+    singleton?.client.close()
+    singleton = null
+    return null
   }
   const key = `${port}:${token}`
   if (singleton && singleton.key === key) return singleton.client

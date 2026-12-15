@@ -8,8 +8,7 @@ export type HexTokenOutcome =
   | { state: 'absent' }
   | { state: 'unreadable'; path: string; error: string }
 
-export function ensureHexTokenFile(file: string, override: string | undefined): string {
-  if (override) return override
+export function ensureHexTokenFile(file: string): string {
   if (existsSync(file)) {
     const existing = readFileSync(file, 'utf8').trim()
     if (/^[0-9a-f]{64}$/.test(existing)) return existing
@@ -21,8 +20,7 @@ export function ensureHexTokenFile(file: string, override: string | undefined): 
   return token
 }
 
-export function readHexTokenFileOutcome(file: string, override: string | undefined): HexTokenOutcome {
-  if (override) return { state: 'present', token: override }
+export function readHexTokenFileOutcome(file: string): HexTokenOutcome {
   try {
     const existing = readFileSync(file, 'utf8').trim()
     return /^[0-9a-f]{64}$/.test(existing) ? { state: 'present', token: existing } : { state: 'absent' }

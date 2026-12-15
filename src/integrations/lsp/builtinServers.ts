@@ -1,7 +1,7 @@
 
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { resolvePackagedTypescript } from '../../tools/engines/structure/tsFacility.js'
@@ -36,11 +36,8 @@ const TS_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   '.cjs': 'javascript',
 }
 
-function sidecarEntryScript(): { script?: string; direct?: boolean; reason?: string } {
-  return resolveMercuryRespawnEntry(
-    flagEnv('MERCURY_LSP_SIDECAR_ENTRY'),
-    'MERCURY_LSP_SIDECAR_ENTRY',
-  )
+function sidecarEntryScript(): { script?: string; reason?: string } {
+  return resolveMercuryRespawnEntry()
 }
 
 export function probeBuiltinTsServer(): {
@@ -50,7 +47,6 @@ export function probeBuiltinTsServer(): {
   typescriptVersion?: string
   projectCompiler?: { version: string; executable: boolean }
   entryScript?: string
-  directEntry?: boolean
   reason?: string
 } {
   const workspacePath = resolveWorkspaceTypescript(getCwd())
@@ -97,14 +93,12 @@ export function probeBuiltinTsServer(): {
     typescriptVersion?: string
     projectCompiler?: { version: string; executable: boolean }
     entryScript?: string
-    directEntry?: boolean
     reason?: string
   } = { available: true, typescriptPath, entryScript: entry.script }
   if (typescriptSource) probe.typescriptSource = typescriptSource
   if (typescriptVersion) probe.typescriptVersion = typescriptVersion
   const projectCompiler = resolveWorkspaceCompiler(getCwd())
   if (projectCompiler) probe.projectCompiler = { version: projectCompiler.version, executable: projectCompiler.command !== undefined }
-  if (entry.direct) probe.directEntry = true
   return probe
 }
 
@@ -136,9 +130,7 @@ function builtinTsServer(): Record<string, ScopedLspServerConfig> {
   return {
     [MERCURY_TS_SERVER_NAME]: {
       command: process.execPath,
-      args: probe.directEntry
-        ? [probe.entryScript]
-        : [probe.entryScript, '--lsp-ts-sidecar'],
+      args: [probe.entryScript, '--lsp-ts-sidecar'],
       extensionToLanguage: TS_EXTENSION_TO_LANGUAGE,
       transport: 'stdio',
       initializationOptions: { typescriptPath: probe.typescriptPath },
@@ -171,11 +163,8 @@ function mercuryLspWebEnabled(): boolean {
   return mercuryLspEnabled() && flagEnabled('MERCURY_LSP_WEB')
 }
 
-function webSidecarEntryScript(): { script?: string; direct?: boolean; reason?: string } {
-  return resolveMercuryRespawnEntry(
-    flagEnv('MERCURY_LSP_WEB_SIDECAR_ENTRY'),
-    'MERCURY_LSP_WEB_SIDECAR_ENTRY',
-  )
+function webSidecarEntryScript(): { script?: string; reason?: string } {
+  return resolveMercuryRespawnEntry()
 }
 
 function builtinWebServer(): Record<string, ScopedLspServerConfig> {
@@ -188,7 +177,7 @@ function builtinWebServer(): Record<string, ScopedLspServerConfig> {
   return {
     [MERCURY_WEB_SERVER_NAME]: {
       command: process.execPath,
-      args: entry.direct ? [entry.script] : [entry.script, '--lsp-web-sidecar'],
+      args: [entry.script, '--lsp-web-sidecar'],
       extensionToLanguage: WEB_EXTENSION_TO_LANGUAGE,
       transport: 'stdio',
       workspaceFolder: getCwd(),

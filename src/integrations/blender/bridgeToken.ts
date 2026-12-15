@@ -1,5 +1,4 @@
 import * as path from 'node:path'
-import { blenderBridgeTokenOverride } from '../blender-protocol/bridgeGates.js'
 import { BLENDER_ADDON_MODULE } from './addonHome.js'
 import { ensureHexTokenFile, presentHexToken, readHexTokenFileOutcome, type HexTokenOutcome } from '../../platform/files/hexTokenFile.js'
 
@@ -8,11 +7,11 @@ function blenderBridgeTokenPath(addonHome: string): string {
 }
 
 export function ensureBlenderBridgeToken(addonHome: string): string {
-  return ensureHexTokenFile(blenderBridgeTokenPath(addonHome), blenderBridgeTokenOverride())
+  return ensureHexTokenFile(blenderBridgeTokenPath(addonHome))
 }
 
 export function readBlenderBridgeTokenOutcome(addonHome: string): HexTokenOutcome {
-  return readHexTokenFileOutcome(blenderBridgeTokenPath(addonHome), blenderBridgeTokenOverride())
+  return readHexTokenFileOutcome(blenderBridgeTokenPath(addonHome))
 }
 
 export function readBlenderBridgeToken(addonHome: string): string | undefined {

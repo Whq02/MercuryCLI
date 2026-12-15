@@ -1,5 +1,4 @@
 import * as path from 'node:path'
-import { unityBridgeTokenOverride } from '../unity-protocol/bridgeGates.js'
 import { ensureHexTokenFile, presentHexToken, readHexTokenFileOutcome, type HexTokenOutcome } from '../../platform/files/hexTokenFile.js'
 
 export function unityBridgeTokenPath(projectRoot: string): string {
@@ -7,11 +6,11 @@ export function unityBridgeTokenPath(projectRoot: string): string {
 }
 
 export function ensureUnityBridgeToken(projectRoot: string): string {
-  return ensureHexTokenFile(unityBridgeTokenPath(projectRoot), unityBridgeTokenOverride())
+  return ensureHexTokenFile(unityBridgeTokenPath(projectRoot))
 }
 
 export function readUnityBridgeTokenOutcome(projectRoot: string): HexTokenOutcome {
-  return readHexTokenFileOutcome(unityBridgeTokenPath(projectRoot), unityBridgeTokenOverride())
+  return readHexTokenFileOutcome(unityBridgeTokenPath(projectRoot))
 }
 
 export function readUnityBridgeToken(projectRoot: string): string | undefined {
