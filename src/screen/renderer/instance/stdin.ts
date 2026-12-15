@@ -74,7 +74,7 @@ export function suspendStdin(this: Pick<ScreenInstance, 'options' | 'storedReada
 
 type ResumeStdinReads = Pick<
   ScreenInstance,
-  | 'options' | 'storedReadableListeners' | 'wasRawMode' | 'consoleReadHeld' | 'reconcileSize' | 'reassertScreenState' | 'armScreenWatchdog'
+  | 'options' | 'storedReadableListeners' | 'wasRawMode' | 'consoleReadHeld' | 'reconcileSize' | 'reassertScreenState'
 >
 
 export function resumeStdin(this: ResumeStdinReads): void {
@@ -98,7 +98,6 @@ export function resumeStdin(this: ResumeStdinReads): void {
     this.wasRawMode = false
   }
   this.reconcileSize()
-  this.armScreenWatchdog()
 }
 
 export function returnPressedWhileLent(this: Pick<ScreenInstance, 'options'>, onResize: () => void): Promise<void> {

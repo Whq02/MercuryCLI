@@ -72,16 +72,6 @@ export function syncOutputStatusNow(): { armed: boolean; why: string } {
   return { armed: false, why: 'no terminal sniff match and no DECRQM 2026 probe reply' }
 }
 
-let syncProbeOutstanding = false
-
-export function markSyncProbeOutstanding(outstanding: boolean): void {
-  syncProbeOutstanding = outstanding
-}
-
-export function shouldHoldFirstPaintForSyncProbe(): boolean {
-  return syncProbeOutstanding && !syncOutputSupportedNow()
-}
-
 let xtversionName: string | undefined
 
 export function setXtversionName(name: string): void {

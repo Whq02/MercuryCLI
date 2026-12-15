@@ -1,6 +1,5 @@
 import { flushInteractionTime } from '../../../boot/process-state/processState.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { logError } from '../../../platform/logs/errorLog.js'
 import { noteFrameWire, noteFrameCost } from '../../cockpit/motionGovernor.js'
 import type { CursorDeclaration } from '../elements/CursorDeclarationContext.js'
 import { findOwnerChainAtRow, type DOMElement } from '../dom.js'
@@ -18,17 +17,11 @@ import { applyOverlayPass } from '../root/overlay-pass.js'
 import { syncOutputSupportedNow, regionScrollTrustedNow } from '../terminal-session/capabilities.js'
 import { writeDiffToTerminal } from '../terminal-session/frameDelivery.js'
 import { ERASE_SCREEN } from '../../../platform/terminal/csi.js'
-import { liveSize, resetFramesForAltScreen } from './frames.js'
-import { consoleBufferOutlivesWindow, settleResize, settleHoldPaints, applySize } from './resize.js'
+import { liveSize } from './frames.js'
+import { resizeScreen } from './resize.js'
 import type ScreenInstance from '../screenInstance.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 import { consoleSizeNeedsPolling } from '../../../platform/host-os/terminal.js'
-
-const RENDER_FAULT_RETRY_BUDGET = 3
-
-function renderFaultRecoveryPlan(streak: number, budget: number = RENDER_FAULT_RETRY_BUDGET): 'repaint' | 'loud' {
-  return streak > budget ? 'loud' : 'repaint'
-}
 
 const POOL_RESET_INTERVAL_MS = 5 * 60_000
 
@@ -38,74 +31,39 @@ type OnRenderReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters' | 'currentTree' | 'isUnmounted'
-  | 'isPaused' | 'isRendering' | 'lastRenderTime' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
-  | 'resizeSettleTimer' | 'resizeSettleBy' | 'watchdogCommitsRemaining' | 'zeroByteRenderStreak' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
-  | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'applySettledResize' | 'calculateLayout'
-  | 'scheduleRender' | 'renderFaultStreak' | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'reassertScreenState' | 'render'
+  | 'isPaused' | 'isRendering' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
+  | 'fittingConsoleBuffer' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
+  | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'calculateLayout'
+  | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'render'
 >
 
 export function onRender(this: OnRenderReads): void {
   if (this.isUnmounted || this.isPaused || this.isRendering) return
-  const settling = this.resizeSettleTimer !== null
-  if (settling && !settleHoldPaints.call(this)) return
   this.isRendering = true
   try {
-    if (!settling) {
-      if (this.isTTY && consoleSizeNeedsPolling()) refreshConsoleSize(this.options.stdout)
-      const { columns, rows } = liveSize.call(this)
-      if (columns !== this.cachedColumns || rows !== this.cachedRows) {
-        if (reconciler.isAlreadyRendering()) {
-          startMicrotask(this.onRender)
-          return
-        }
-        if (consoleBufferOutlivesWindow.call(this)) {
-          settleResize.call(this)
-          return
-        }
-        applySize.call(this, columns, rows)
-        if (this.currentTree !== null) this.render(this.currentTree)
-        this.calculateLayout()
+    if (this.isTTY && consoleSizeNeedsPolling()) refreshConsoleSize(this.options.stdout)
+    const { columns, rows } = liveSize.call(this)
+    if (columns !== this.cachedColumns || rows !== this.cachedRows) {
+      if (reconciler.isAlreadyRendering()) {
+        startMicrotask(this.onRender)
+        return
       }
+      resizeScreen.call(this)
+      this.calculateLayout()
     }
     renderFrame.call(this)
-    this.renderFaultStreak = 0
-  } catch (error) {
-    recoverFromRenderFault.call(this, error)
   } finally {
     this.isRendering = false
   }
 }
 
-type RecoverFromRenderFaultReads = Pick<
-  ScreenInstance,
-  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'altScreenActive'
-  | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'scheduleRender' | 'renderFaultStreak'
->
-
-function recoverFromRenderFault(this: RecoverFromRenderFaultReads, error: unknown): void {
-  this.renderFaultStreak += 1
-  const message = error instanceof Error ? error.message : String(error)
-  logForDebugging(`[ink] render fault ${this.renderFaultStreak}/${RENDER_FAULT_RETRY_BUDGET}: ${message}`, { level: 'warn' })
-  if (renderFaultRecoveryPlan(this.renderFaultStreak) === 'loud') {
-    this.renderFaultStreak = 0
-    throw error
-  }
-  logError(error instanceof Error ? error : new Error(message))
-  if (this.altScreenActive) {
-    resetFramesForAltScreen.call(this)
-    this.wholeFrameDue = true
-  }
-  this.ledger.contaminate('self-heal')
-  this.scheduleRender()
-}
-
 type RenderFrameReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
-  | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters' | 'lastRenderTime'
-  | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt' | 'resizeSettleTimer' | 'watchdogCommitsRemaining' | 'zeroByteRenderStreak' | 'selection'
+  | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters'
+  | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt' | 'selection'
   | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools'
-  | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'reassertScreenState'
+  | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame'
 >
 
 function renderFrame(this: RenderFrameReads): void {
@@ -113,27 +71,10 @@ function renderFrame(this: RenderFrameReads): void {
   this.scheduler.onRenderEntry()
   flushInteractionTime()
 
-  const now = Date.now()
-  if (
-    this.altScreenActive &&
-    this.lastRenderTime !== null &&
-    now - this.lastRenderTime > 30_000
-  ) {
-    resetFramesForAltScreen.call(this)
-    this.wholeFrameDue = true
-    this.ledger.contaminate('self-heal');
-  }
-  this.lastRenderTime = now
-
-  const live = liveSize.call(this)
-  const settling = this.resizeSettleTimer !== null
-  const columns = settling ? this.cachedColumns : live.columns
-  const rows = settling ? this.cachedRows : live.rows
-  const reach = { width: Math.min(columns, live.columns), height: Math.min(rows, live.rows) }
-  const held = (shown: Frame): Frame => (settling ? { ...shown, viewport: reach } : shown)
+  const { columns, rows } = liveSize.call(this)
   const wasContaminated = this.ledger.isContaminated()
   const regionScrollUsable =
-    this.altScreenActive && !settling && syncOutputSupportedNow() && regionScrollTrustedNow()
+    this.altScreenActive && syncOutputSupportedNow() && regionScrollTrustedNow()
   const rendererStart = performance.now()
   const glassOverlay = this.glassOverlay
   if (glassOverlay) glassOverlay.revert(this.frontFrame.screen)
@@ -196,7 +137,7 @@ function renderFrame(this: RenderFrameReads): void {
 
 
   const baseFrame: Frame = this.altScreenActive
-    ? held({ ...this.frontFrame, cursor: HOME_CURSOR })
+    ? { ...this.frontFrame, cursor: HOME_CURSOR }
     : this.frontFrame
 
 
@@ -204,8 +145,8 @@ function renderFrame(this: RenderFrameReads): void {
   const diffStart = performance.now()
   const whole = this.wholeFrameDue && this.altScreenActive
   const patches = whole
-    ? this.writer.overwriteAlt(held(frame), caret)
-    : this.writer.render(baseFrame, held(frame), this.altScreenActive, regionScrollUsable, caret)
+    ? this.writer.overwriteAlt(frame, caret)
+    : this.writer.render(baseFrame, frame, this.altScreenActive, regionScrollUsable, caret)
   if (whole) {
     this.wholeFrameDue = false
     this.wholeFrameAt = performance.now()
@@ -250,8 +191,8 @@ function renderFrame(this: RenderFrameReads): void {
     parked: this.displayCursor,
     prevCursor: { x: baseFrame.cursor.x, y: baseFrame.cursor.y },
     frameCursor: { x: frame.cursor.x, y: frame.cursor.y },
-    rows: reach.height,
-    cols: reach.width,
+    rows,
+    cols: columns,
   })
   this.displayCursor = plan.nextParked
   const finalPatches = [...plan.prelude, ...optimized, ...plan.postlude]
@@ -278,21 +219,6 @@ function renderFrame(this: RenderFrameReads): void {
       { level: 'warn' },
     )
     if (this.altScreenActive) this.wholeFrameDue = true
-  }
-
-  if (this.watchdogCommitsRemaining > 0) {
-    this.watchdogCommitsRemaining -= 1;
-    if (this.altScreenActive && !hasDiff) {
-      this.zeroByteRenderStreak += 1;
-      if (this.zeroByteRenderStreak >= 5) {
-        this.zeroByteRenderStreak = 0;
-        this.watchdogCommitsRemaining = 0;
-        this.reassertScreenState('zero-byte-watchdog', { repaint: false })
-        startMicrotask(this.onRender)
-      }
-    } else {
-      this.zeroByteRenderStreak = 0;
-    }
   }
 
   if (frame.scrollDrainPending) this.scheduler.requestDrain()

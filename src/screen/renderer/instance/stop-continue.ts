@@ -61,7 +61,7 @@ type ResumeAfterContinueReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger'
   | 'isUnmounted' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'rawModeOffForStop'
-  | 'stopListenersAttached' | 'scheduleRender' | 'armScreenWatchdog' | 'stopForSignal'
+  | 'stopListenersAttached' | 'scheduleRender' | 'stopForSignal'
 >
 
 export function resumeAfterContinue(this: ResumeAfterContinueReads): void {
@@ -90,7 +90,6 @@ export function resumeAfterContinue(this: ResumeAfterContinueReads): void {
   }
   if (this.altScreenActive) {
     reenterAltScreen.call(this);
-    this.armScreenWatchdog();
     this.wholeFrameDue = true
     this.scheduleRender()
     return

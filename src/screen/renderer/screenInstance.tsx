@@ -29,13 +29,12 @@ import { FrameLedger } from './root/frame-ledger.js'
 import type { SearchPositions } from './root/overlay-pass.js'
 import { RenderScheduler } from './root/render-scheduler.js'
 import { termWrite } from './terminalOut.js'
-import { shouldHoldFirstPaintForSyncProbe } from './terminal-session/capabilities.js'
 import { TerminalWriteProvider } from './terminalWrite.js'
 import { DEFAULT_COLUMNS, DEFAULT_ROWS, buildParkPatch, newEmptyFrame, resetLineCount, resetPools } from './instance/frames.js'
-import { handleResize, handleWinch, applySettledResize, reconcileSize } from './instance/resize.js'
+import { handleResize, handleWinch, reconcileSize } from './instance/resize.js'
 import { calculateLayout, layoutAfterCommit, subscribeLayout } from './instance/layout.js'
 import { onRender, subscribeFrame, setCursorDeclaration } from './instance/frame-loop.js'
-import { setAltScreenActive, registerArrowKeyOwner, arrowKeysOwned, setMouseTrackingEnabled, awaitTerminalQueries, enterAlternateScreen, exitAlternateScreen, reassertScreenState, armScreenWatchdog, reassertTerminalModes, repaintAfterNestedAltScreenClose, armAltScreenTakeover, armAltScreenEntry, forceRedraw, repaintAltScreen, overwriteScreen, repaint, pause, resume } from './instance/alt-screen.js'
+import { setAltScreenActive, registerArrowKeyOwner, arrowKeysOwned, setMouseTrackingEnabled, awaitTerminalQueries, enterAlternateScreen, exitAlternateScreen, reassertScreenState, reassertTerminalModes, repaintAfterNestedAltScreenClose, armAltScreenTakeover, armAltScreenEntry, forceRedraw, repaintAltScreen, overwriteScreen, repaint, pause, resume } from './instance/alt-screen.js'
 import { attachStopListeners, detachStopListeners, stopForSignal, resumeAfterContinue } from './instance/stop-continue.js'
 import { notifySelectionChange, subscribeToSelectionChange, handleSelectionStart, handleMultiClick, handleSelectionDrag, handleSelectionRelease, moveSelectionFocus, copySelectionNoClear, copySelection, copyText, clearTextSelection, setSelectionBgColor } from './instance/selection.js'
 import { setSearchHighlight, setSearchPositions, scanElementSubtree } from './instance/search.js'
@@ -84,7 +83,6 @@ export default class ScreenInstance {
   isUnmounted: boolean = false
   isPaused: boolean = false
   isRendering: boolean = false
-  lastRenderTime: number | null = null
   restoreConsole: (() => void) | null = null
   removeTtySubscriptions: (() => void) | null = null
   exitPromise: Promise<void> | null = null
@@ -99,10 +97,6 @@ export default class ScreenInstance {
   resizeEraseDue: boolean = false
   wholeFrameAt = Number.NEGATIVE_INFINITY
   overwriteTimer: ReturnType<typeof setTimeout> | null = null
-  resizeSettleTimer: ReturnType<typeof setTimeout> | null = null
-  resizeSettleBy = 0
-  watchdogCommitsRemaining: number = 0
-  zeroByteRenderStreak: number = 0
   readonly selection: SelectionState = createSelectionState()
   textGesture: { handler: TextGestureHandler; rect: CachedLayout } | null = null
   readonly selectionListeners: Set<() => void> = new Set()
@@ -143,7 +137,7 @@ export default class ScreenInstance {
     this.mouseTracking = mouseTrackingEnabledByEnvironment()
     this.mouseTrackingPref = this.mouseTracking && isMouseCaptureEnabled()
     this.writer = new FrameWriter({ isTTY: this.isTTY, stylePool: this.stylePool })
-    this.scheduler = new RenderScheduler(this.onRender, undefined, shouldHoldFirstPaintForSyncProbe)
+    this.scheduler = new RenderScheduler(this.onRender)
     this.unsubscribeExit = onExit(this.unmount)
     if (this.isTTY) {
       options.stdout.on('resize', this.handleResize)
@@ -191,13 +185,11 @@ export default class ScreenInstance {
   resetPools(): void { return resetPools.call(this) }
   handleResize = (): void => handleResize.call(this)
   private handleWinch = (): void => handleWinch.call(this)
-  applySettledResize = (): void => applySettledResize.call(this)
   reconcileSize(): void { return reconcileSize.call(this) }
   calculateLayout = (): void => calculateLayout.call(this)
   private layoutAfterCommit = (): void => layoutAfterCommit.call(this)
   subscribeLayout(listener: () => void): () => void { return subscribeLayout.call(this, listener) }
   scheduleRender = (): void => this.scheduler.requestFrame()
-  renderFaultStreak: number = 0
   firstFrameStamped: boolean = false
   onRender = (): void => onRender.call(this)
   stampFirstFrame(): void {
@@ -223,7 +215,6 @@ export default class ScreenInstance {
   enterAlternateScreen(): void { return enterAlternateScreen.call(this) }
   exitAlternateScreen(): void { return exitAlternateScreen.call(this) }
   reassertScreenState(reason: string, opts: { repaint?: boolean } = {}): void { return reassertScreenState.call(this, reason, opts) }
-  armScreenWatchdog(): void { return armScreenWatchdog.call(this) }
   stopForSignal = (signal: NodeJS.Signals): void => stopForSignal.call(this, signal)
   private resumeAfterContinue = (): void => resumeAfterContinue.call(this)
   reassertTerminalModes(includeAltScreen = false): void { return reassertTerminalModes.call(this, includeAltScreen) }

@@ -1,6 +1,5 @@
 
 import type { TextPhase } from './wire.js'
-import { registerFlushProbe } from '../../screen/renderer/root/flush-registry.js'
 import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
 const TAIL_INTERVAL_MS = 32
@@ -49,10 +48,6 @@ export function createStreamingTailStore(
   let lastPublishAt = -Infinity
   let disposed = false
   const listeners = new Set<() => void>()
-  const unregisterProbe = registerFlushProbe({
-    name: 'streaming-tail',
-    pending: () => (timer !== null ? 1 : 0),
-  })
 
   function publishNow(): void {
     if (timer !== null) {
@@ -135,7 +130,6 @@ export function createStreamingTailStore(
         timer = null
       }
       listeners.clear()
-      unregisterProbe()
     },
   }
 }

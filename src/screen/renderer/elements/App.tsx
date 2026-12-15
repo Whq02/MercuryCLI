@@ -39,7 +39,6 @@ import {
   isDecrqmProbeSafe,
   isExtendedCsiSafe,
   isXtermJs,
-  markSyncProbeOutstanding,
   setXtversionName,
   upgradeExtendedKeysSupport,
   upgradeSyncOutputSupport,
@@ -312,7 +311,6 @@ export default class App extends PureComponent<Props, State> {
         markOriginalGroundQuerySent()
         backgroundQuery = this.querier.send(oscColor(OSC_BACKGROUND_COLOR))
       }
-      if (isDecrqmProbeSafe()) markSyncProbeOutstanding(true)
       const syncQuery = isDecrqmProbeSafe() ? this.querier.send(decrqm(2026)) : Promise.resolve(undefined)
       const kittyQuery = isExtendedCsiSafe() ? this.querier.send(kittyKeyboard()) : Promise.resolve(undefined)
       const instance = instances.get(this.props.stdout)
@@ -358,7 +356,6 @@ export default class App extends PureComponent<Props, State> {
         upgradeSyncOutputSupport()
         logForDebugging('Synchronized output (DEC 2026) recognised by the terminal probe')
       }
-      markSyncProbeOutstanding(false)
       if (kitty !== undefined) {
         const wasActive = extendedKeysSupportedNow()
         upgradeExtendedKeysSupport()
@@ -371,7 +368,6 @@ export default class App extends PureComponent<Props, State> {
         )
       }
     } catch (error) {
-      markSyncProbeOutstanding(false)
       logError(error)
     } finally {
       finishWidthProbe?.()

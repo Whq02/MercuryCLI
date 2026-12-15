@@ -3,7 +3,6 @@ import { optimizePatches } from '../patch-stream.js'
 import reconciler from '../reconciler.js'
 import { runTeardownSuite } from '../root/runTeardown.js'
 import { writeDiffToTerminal } from '../terminal-session/frameDelivery.js'
-import { clearResizeSettle } from './resize.js'
 import { teardownHost } from './stop-continue.js'
 import { drainStdin } from './stdin.js'
 import type ScreenInstance from '../screenInstance.js'
@@ -13,7 +12,7 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 type UnmountReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'frontFrame' | 'rootNode' | 'container' | 'writer' | 'scheduler' | 'isUnmounted' | 'restoreConsole' | 'removeTtySubscriptions'
-  | 'exitOutcomeLatch' | 'altScreenActive' | 'resizeSettleTimer' | 'exitOutcome' | 'unsubscribeExit' | 'resolveExitPromise' | 'rejectExitPromise'
+  | 'exitOutcomeLatch' | 'altScreenActive' | 'exitOutcome' | 'unsubscribeExit' | 'resolveExitPromise' | 'rejectExitPromise'
   | 'onRender'
 >
 
@@ -40,7 +39,6 @@ export function unmount(this: UnmountReads, error?: Error | number | null): void
   }
 
   this.isUnmounted = true
-  clearResizeSettle.call(this)
   this.scheduler.cancel()
   reconciler.updateContainerSync(null, this.container, null, null)
   reconciler.flushSyncWork()
@@ -73,9 +71,8 @@ export function waitUntilExit(this: Pick<ScreenInstance, 'options' | 'exitPromis
   return this.exitPromise
 }
 
-export function detachForShutdown(this: Pick<ScreenInstance, 'options' | 'scheduler' | 'isUnmounted' | 'resizeSettleTimer'>): void {
+export function detachForShutdown(this: Pick<ScreenInstance, 'options' | 'scheduler' | 'isUnmounted'>): void {
   this.isUnmounted = true
-  clearResizeSettle.call(this)
   this.scheduler.cancel()
   drainStdin(this.options.stdin)
   const { stdin } = this.options

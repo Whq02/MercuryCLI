@@ -14,7 +14,6 @@ import { drainStdin } from './stdin.js'
 import type ScreenInstance from '../screenInstance.js'
 import { startTimeout } from '../../../platform/async/timers.js'
 
-const WATCHDOG_COMMIT_BUDGET = 12
 
 const OVERWRITE_MIN_GAP_MS = 250
 
@@ -133,11 +132,6 @@ export function reassertScreenState(this: ReassertScreenStateReads, reason: stri
   }
   this.ledger.contaminate('self-heal');
   if (opts.repaint !== false) this.repaint();
-}
-
-export function armScreenWatchdog(this: Pick<ScreenInstance, 'watchdogCommitsRemaining' | 'zeroByteRenderStreak'>): void {
-  this.watchdogCommitsRemaining = WATCHDOG_COMMIT_BUDGET
-  this.zeroByteRenderStreak = 0
 }
 
 type ReenterAltScreenReads = Pick<
