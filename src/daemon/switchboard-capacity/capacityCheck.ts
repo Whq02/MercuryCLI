@@ -105,8 +105,6 @@ const SAMPLE_TTL_MS = 5_000
 
 let held: { seats: number; sample: SeatReadingSample | null } | null = null
 let lastSampledAt = 0
-let fixture: { seats: number; sample: SeatReadingSample | null } | null = null
-let sampler: (() => { cores: number; availableBytes: number; read: MemoryRead }) | null = null
 
 let pendingSample: Promise<void> | null = null
 
@@ -155,8 +153,8 @@ export function lastMemorySample(now: number = Date.now()): { sample: MemorySamp
 function refreshHeldReadingAsync(): Promise<void> {
   pendingSample ??= (async () => {
     await nextMicrotask()
-    const memory = sampler === null ? await refreshMemorySample() : sampler()
-    const sample: SeatReadingSample = { cores: 'cores' in memory ? memory.cores : availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: Date.now() }
+    const memory = await refreshMemorySample()
+    const sample: SeatReadingSample = { cores: availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: Date.now() }
     lastSampledAt = sample.sampledAt
     const seats = machineSeatReading(sample.cores, sample.availableBytes)
     if (held === null || seats >= held.seats) held = { seats, sample }
@@ -165,7 +163,7 @@ function refreshHeldReadingAsync(): Promise<void> {
 }
 
 export async function seatCeilingFactsAsync(): Promise<SeatCeilingFacts> {
-  if (fixture === null && stampedSeats() === null && (held === null || Date.now() - lastSampledAt >= SAMPLE_TTL_MS)) {
+  if (stampedSeats() === null && (held === null || Date.now() - lastSampledAt >= SAMPLE_TTL_MS)) {
     await refreshHeldReadingAsync()
   }
   return seatCeilingFacts()
@@ -179,7 +177,6 @@ export function serveHeldReadingFromBackground(): () => void {
 }
 
 function freshSample(): SeatReadingSample {
-  if (sampler !== null) return { ...sampler(), sampledAt: Date.now() }
   const memory = sampleAvailableMemory()
   return { cores: availableCores(), availableBytes: memory.availableBytes, read: memory.read, sampledAt: Date.now() }
 }
@@ -189,7 +186,6 @@ function heldMachineSeatReading(): number {
 }
 
 function heldMachineSeatFacts(): { seats: number; sample: SeatReadingSample | null } {
-  if (fixture !== null) return fixture
   const now = Date.now()
   if (held === null || now - lastSampledAt >= SAMPLE_TTL_MS) {
     if (heldReadingServedFromBackground && held !== null) {
