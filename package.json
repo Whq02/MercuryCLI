@@ -91,7 +91,6 @@
   },
   "devDependencies": {
     "@napi-rs/cli": "3.11.1",
-    "@oxlint/plugins": "1.96.0",
     "@types/bun": "1.4.5",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^26.0.0",
@@ -104,7 +103,6 @@
     "@typescript/native": "npm:typescript@7.1.0-beta",
     "@vscode/ripgrep": "^1.18.0",
     "@vscode/tree-sitter-wasm": "0.3.1",
-    "fast-check": "4.9.0",
     "oxlint": "1.96.0",
     "typescript": "^6.0.3"
   },
