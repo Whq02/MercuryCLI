@@ -73,7 +73,6 @@ function buildSections(): { sections: SubstrateSection[]; activeKills: string[] 
 
 
   const cronOn = isSaturnSchedulingEnabled()
-  const breakerFails = (flagEnv('MERCURY_DAEMON_BREAKER_FAILS') ?? '').trim() || '5'
   const daemon = daemonSnapshot()
   const daemonLive = daemon.state === 'live'
   const autonomy: SubstrateSection = {
@@ -81,7 +80,6 @@ function buildSections(): { sections: SubstrateSection[]; activeKills: string[] 
     rows: [
       { name: 'Saturn scheduling', on: cronOn, hint: cronOn ? 'enabled' : 'MERCURY_SATURN_DISABLE set' },
       { name: 'Scheduler daemon', on: daemonLive, hint: daemonLive ? (daemon.reason ?? 'live') : `opt-in: ${thisMercuryCommand()} daemon` },
-      { name: 'Daemon circuit-breaker', on: cronOn, hint: `daemon · trips at ${breakerFails} fails` },
     ],
   }
 

@@ -1,4 +1,3 @@
-import type { DaemonBreaker } from '../control/daemonBreaker.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import type { ControlServerHandle } from '../control/controlServer.js'
@@ -14,7 +13,6 @@ interface DaemonRunBootFacts {
   dir: string
   bootBuildTree: string | null
   foreground: boolean
-  breaker: DaemonBreaker
   maxInflight: number
   controlEnabled: boolean
 }

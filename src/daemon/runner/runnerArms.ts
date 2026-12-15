@@ -37,7 +37,7 @@ import { startTimeout } from '../../platform/async/timers.js'
 const SEAT_VERB_AT = (held: boolean): 'now' | 'turn_end' => (held ? 'turn_end' : 'now')
 
 export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
-  const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, enqueueRow, getAppState, getReadFileCache, io, landSpawnSwitch, live, liveScope, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
+  const { acceptInputRow, applySeatEffort, applySeatModel, asks, canUseTool, enqueueRow, getAppState, getReadFileCache, landSpawnSwitch, live, messages, options, quiescence, relaunchContext, requestShellBackground, setAppState } = ports
   return {
     [SESSION_VERBS.projectQuery.runner.name]: async params => {
       const { projectQuery } = await import('./projectQuery.js')

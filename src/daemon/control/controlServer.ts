@@ -10,7 +10,6 @@ import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { errorMessage, isENOENT } from '../../platform/errors/errors.js'
 import { DurablePublishError } from '../../platform/substrate/durablePublish.js'
 import { durablePublishHealth } from '../../platform/substrate/fileStore.js'
-import type { DaemonBreaker } from './daemonBreaker.js'
 import {
   CONTROL_FRAME_CAP,
   MERCURY_DAEMON_PROTO,
@@ -70,7 +69,6 @@ type ShutdownReceipt = {
 
 export interface ControlServerDeps {
   roster: TaskRoster
-  breaker: DaemonBreaker
   dir: string
   startedAt: number
   maxInflight: number
@@ -869,7 +867,6 @@ function answerStatus(deps: ControlServerDeps, leases: Map<net.Socket, LeaseClie
         deps.roster.totalCount() - (deps.warmRunnerCount !== undefined ? deps.warmRunnerCount() : 0),
       ),
       maxInflight: deps.maxInflight,
-      breakerOpen: deps.breaker.shouldSuppressFire(),
       leaseCount: leases.size,
       proto: MERCURY_DAEMON_PROTO,
       degraded: sup.degraded,

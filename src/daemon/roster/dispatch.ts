@@ -1,7 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { DaemonBreaker } from '../control/daemonBreaker.js'
 import { runTaskHeadless, buildHeadlessPrompt } from '../runner-link/headlessRun.js'
 import { resolveWorkerReconAllow } from '../concourse-workers/workerRecon.js'
 import { currentVersion } from '../control/controlSocket.js'
@@ -59,15 +58,6 @@ export class DispatchPart {
       workflow: d.workflow,
     })
     const allowedTools = resolveWorkerReconAllow()
-    const settle = this.opts.breaker.reserveDispatch()
-    if (settle === null) {
-      return {
-        ok: false,
-        short,
-        code: 'ENOCONN',
-        error: 'circuit-breaker OPEN — dispatch suppressed (cooling down)',
-      }
-    }
     this.inFlight++
     const run = runTaskHeadless(
       { id: short, prompt: headlessPrompt, allowedTools },
@@ -79,20 +69,14 @@ export class DispatchPart {
       },
     )
       .then(res => {
-        const failed = DaemonBreaker.isFailureExit(res.code)
+        const failed = res.code !== 0
         entry.outcome = res.code === null ? 'killed' : failed ? 'failed' : 'ok'
         entry.state = failed ? (res.code === null ? 'retiring' : 'crashed') : 'settled'
-        if (res.timedOut === true && !DaemonBreaker.timeoutIsFleetFailure()) {
-          settle('timeout')
-        } else {
-          settle(failed ? 'failed' : 'ok')
-        }
       })
       .catch(e => {
         logForDebugging(`[daemon] dispatch ${short} run error: ${e}`)
         entry.outcome = 'crashed'
         entry.state = 'crashed'
-        settle('failed')
       })
       .finally(() => {
         this.inFlight = Math.max(0, this.inFlight - 1)

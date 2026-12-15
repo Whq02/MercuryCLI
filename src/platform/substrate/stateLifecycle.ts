@@ -1,5 +1,5 @@
 
-import { readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from 'fs/promises'
+import { readdir, readFile, rm, rmdir, stat, unlink, writeFile } from 'fs/promises'
 import { join, resolve, sep } from 'path'
 import { MERCURY_VERSION } from '../product/product.js'
 import { getMercuryHome } from '../environment/envUtils.js'

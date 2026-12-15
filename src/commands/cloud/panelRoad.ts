@@ -28,7 +28,6 @@ import { approxMoney, cloudLogLines, inferRunnerKind, readRelayLedger, reasonWor
 import { CLOUD_WORDS as words } from './words.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
-type Emit = Parameters<LlmHostRoad>[1]
 type Rented = CiProvider
 type Machine = { target: string; capUsd?: number; vast?: { askId?: number; maxHourlyUsd?: number; maxNetworkUsd?: number } }
 type Standing = 'running' | 'clear' | 'ended'

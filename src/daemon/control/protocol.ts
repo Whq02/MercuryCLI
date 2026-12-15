@@ -511,7 +511,6 @@ export interface WireStatus {
   workersLive: number
   workersTotal: number
   maxInflight: number
-  breakerOpen: boolean
   leaseCount: number
   proto: number
   degraded?: boolean

@@ -39,7 +39,7 @@ interface ControlServerNeeds {
 }
 
 export function controlServerDeps(state: DaemonRunState, { roster, handover, handoverRef, controlKey, countBirth, concourseAdmitHandler, concourseDispatchHandler, warmDeps, liveWorkers, requestShutdown, restartNeeds, bootStartInstant }: ControlServerNeeds): ControlServerDeps {
-  const { breaker, dir, startedAt, maxInflight: MAX_INFLIGHT, readyPromise, foreground, bootBuildTree } = state
+  const { dir, startedAt, maxInflight: MAX_INFLIGHT, readyPromise, foreground, bootBuildTree } = state
   const relayToPredecessors = (row: { op: string; bornAt: number }, fields: Record<string, unknown> = {}) => {
     const frame = JSON.stringify({ ...fields, op: row.op, proto: row.bornAt, auth: controlKey, forwarded: true })
     return Promise.all((handover?.predecessorPids() ?? []).map(pid => forwardFrame(predecessorSockPath(pid), frame, PREDECESSOR_RELAY_MS)))
@@ -55,7 +55,6 @@ export function controlServerDeps(state: DaemonRunState, { roster, handover, han
         }
       : {}),
     roster,
-    breaker,
     dir,
     startedAt,
     maxInflight: MAX_INFLIGHT,

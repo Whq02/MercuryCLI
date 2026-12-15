@@ -37,7 +37,6 @@ export interface MercuryDaemonStatus {
   controlError?: string
   workersLive: number | null
   workersTotal: number | null
-  breakerOpen: boolean | null
   maxInflight: number | null
   leaseCount: number | null
   proto: number | null
@@ -102,7 +101,6 @@ export async function getMercuryDaemonStatus(): Promise<MercuryDaemonStatus> {
     controlError: ping.ok ? undefined : ping.error,
     workersLive: null,
     workersTotal: null,
-    breakerOpen: null,
     maxInflight: null,
     leaseCount: null,
     proto: null,
@@ -141,7 +139,6 @@ export async function getMercuryDaemonStatus(): Promise<MercuryDaemonStatus> {
     const s: WireStatus = statusReply.status
     snapshot.workersLive = s.workersLive
     snapshot.workersTotal = s.workersTotal
-    snapshot.breakerOpen = s.breakerOpen
     snapshot.maxInflight = s.maxInflight
     snapshot.leaseCount = s.leaseCount
     snapshot.proto = s.proto
@@ -273,9 +270,6 @@ export function formatMercuryDaemonStatus(status: MercuryDaemonStatus): string {
     for (const helper of status.helpers) lines.push(`    pid ${helper.pid}: ${helper.live ?? 'unknown'} live workers`)
   }
 
-  if (status.breakerOpen !== null) {
-    lines.push(`  breaker:      ${status.breakerOpen ? 'OPEN (dispatch suppressed)' : 'closed'}`)
-  }
   if (status.warmRunners !== null && status.warmRunners > 0) {
     const boundDir = status.daemon?.dir
     const fold = (p: string): string => foldPathCase(toPosixSeparators(p))

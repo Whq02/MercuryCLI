@@ -7,7 +7,6 @@ import { join, resolve } from 'path'
 import { MERCURY_VERSION } from '../../platform/product/product.js'
 import { describeArtifactIdentity } from '../../platform/product/artifactIdentity.js'
 import { MERCURY_DAEMON_PROTO } from './protocol.js'
-import { DaemonBreaker } from './daemonBreaker.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { sendPassedOverToDebugLog } from '../../platform/errors/passedOverSink.js'
@@ -219,8 +218,6 @@ async function daemonRun(args: string[]): Promise<void> {
   }
   const lockIdentity = `daemon-${randomUUID()}`
 
-  const breaker = new DaemonBreaker()
-
   {
     const { runBootRecovery } = await import('../../platform/substrate/recoveryOrchestrator.js')
     const rec = await runBootRecovery({ scope: 'daemon', projectDir: dir })
@@ -236,10 +233,7 @@ async function daemonRun(args: string[]): Promise<void> {
   }
   console.error(
     `[daemon] starting daemon for ${dir} ` +
-      `(per-run cap ${formatTimeLimit(getRunTimeoutMs(), { whole: 'minutes' })}; ` +
-      `circuit-breaker trips at ${breaker.getConsecutiveFailThreshold()} ` +
-      `consecutive failures, ${formatTimeLimit(breaker.getCooldownMs())} cooldown; ` +
-      `Ctrl-C to stop)`,
+      `(per-run cap ${formatTimeLimit(getRunTimeoutMs(), { whole: 'minutes' })}; Ctrl-C to stop)`,
   )
   logForDebugging(`[daemon] starting — dir=${dir}, lockIdentity=${lockIdentity}`)
   sendPassedOverToDebugLog()
@@ -255,7 +249,7 @@ async function daemonRun(args: string[]): Promise<void> {
   let handoverPredecessor: number | null = null
   let handover: HandoverStateV1 | null = null
   let roster: TaskRoster | null = null
-  const state = makeDaemonRunState({ dir, bootBuildTree, foreground, breaker, maxInflight: MAX_INFLIGHT, controlEnabled })
+  const state = makeDaemonRunState({ dir, bootBuildTree, foreground, maxInflight: MAX_INFLIGHT, controlEnabled })
   const { persist, startedAt } = state
   const noteHosted = (): void => markHosted(state)
   const armPeriodic = periodicArmer(state)

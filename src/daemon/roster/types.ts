@@ -2,7 +2,6 @@ import type { ChildProcess } from 'node:child_process'
 import type { LooseRow } from '../../engine/rows/read.js'
 import type { PermissionRequestParams, SessionAppliedParams } from '../runner-wire/methods.js'
 import type { HeldAsk, RunnerConnection } from '../runner-link/runnerConnection.js'
-import type { DaemonBreaker } from '../control/daemonBreaker.js'
 import type { RunnerChildSpec } from '../runner-link/headlessRun.js'
 import type { LongLivedRespawnConfig } from './longLivedRespawn.js'
 import type { DispatchSource } from '../control/protocol.js'
@@ -72,7 +71,6 @@ export interface WorkerHandle {
 
 export interface RosterOptions {
   dir: string
-  breaker: DaemonBreaker
   maxInflight: number
   onDegraded?: (reason: string, short?: string) => void
   onIdle?: (short: string) => void

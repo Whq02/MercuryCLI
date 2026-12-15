@@ -9,10 +9,9 @@ import { recoverRunnerAsks } from './sweep.js'
 import type { DaemonRunState } from './state.js'
 
 export function makeDaemonRoster(state: DaemonRunState): TaskRoster {
-  const { dir, breaker, maxInflight: MAX_INFLIGHT } = state
+  const { dir, maxInflight: MAX_INFLIGHT } = state
   return new TaskRoster({
     dir,
-    breaker,
     maxInflight: MAX_INFLIGHT,
     onAsk: (short, params) => holdWorkerAsk(short, params),
     onRow: (short, row) => {

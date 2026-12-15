@@ -52,7 +52,7 @@ export function advisorRoadOf(ports: RunnerPorts): AdvisorRoad {
 }
 
 export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
-  const { advisorRoad, bootReady, disarmAgentFreshness, enqueueRow, executeTurn, getAppState, idleTimeout, io, isConcourseWorker, isLocalShellTask, isMainThreadCommand, live, liveScope, maxTime, messages, rateLimitListener, settleIdle, stopDrainedNotificationFrames, takeMainThread, writeLine } = ports
+  const { advisorRoad, bootReady, disarmAgentFreshness, enqueueRow, executeTurn, getAppState, idleTimeout, io, isLocalShellTask, isMainThreadCommand, live, maxTime, messages, rateLimitListener, settleIdle, stopDrainedNotificationFrames, takeMainThread, writeLine } = ports
   const runningAgents = (): number => getRunningTasks(getAppState()).filter(task => task.type === 'local_agent').length
   return {
     dequeue: takeMainThread,

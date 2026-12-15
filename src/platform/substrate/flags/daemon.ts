@@ -2,10 +2,6 @@ import type { FlagSpec } from './spec.js'
 
 export const DAEMON_FLAGS: readonly FlagSpec[] = [
   { env: 'MERCURY_CONCOURSE_WORKER', kind: 'value', summary: 'Session Manager worker role marker: stamped =1 by the daemon on Session Manager session-worker children (buildConcourseWorkerSpec → the one-role stamp in buildRunnerInvocation); joins the role-hygiene scrub; opens per-turn file checkpoint capture in the seat runner (utils/fileHistory.ts fileHistoryEnabled — the interactive law for the process that runs the operator\'s tools; a headless run keeps the headless contract)', off: 'not a Session Manager worker' },
-  { env: 'MERCURY_DAEMON_BREAKER_COOLDOWN_MS', kind: 'value', summary: 'breaker cooldown before half-open retry (ctor intEnv read)', off: 'default cooldown' },
-  { env: 'MERCURY_DAEMON_BREAKER_RATE', kind: 'value', summary: 'breaker failure-rate trip threshold (ctor rateEnv read)', off: 'default rate' },
-  { env: 'MERCURY_DAEMON_BREAKER_TIMEOUT_OK', kind: 'value', summary: 'read by daemonBreaker', off: 'see src/daemon/control/daemonBreaker.ts' },
-  { env: 'MERCURY_DAEMON_BREAKER_WINDOW', kind: 'value', summary: 'breaker rolling failure window size (ctor intEnv read)', off: 'default window' },
   { env: 'MERCURY_DAEMON_CATCHUP', kind: 'default-on', summary: "SATURN's catch-up window: a due fire inside the window runs late with a fired-late receipt; beyond it a missed-expired receipt rows — nothing is silently dropped", off: "'0' ⇒ never fires late; every late fire rows missed-expired" },
   { env: 'MERCURY_DAEMON_CATCHUP_MINUTES', kind: 'value', summary: 'catch-up window override in minutes (default 360 = 6h)', off: 'default 6h window' },
   { env: 'MERCURY_DAEMON_CONTROL', kind: 'value', summary: 'read by verbs', off: 'see src/daemon/control/verbs.ts' },

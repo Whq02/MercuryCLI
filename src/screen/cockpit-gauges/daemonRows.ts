@@ -26,8 +26,6 @@ interface DaemonRows {
   degraded: string | null
   orphanWarning: string | null
   workers: DaemonWorkerRow[]
-  breaker: string | null
-  breakerOpen: boolean
   leases: number | null
   fireLine: string | null
   recentLine: string | null
@@ -48,7 +46,6 @@ const OUTCOME_ORDER = [
   'useful',
   'no_op',
   'failed',
-  'suppressed_breaker',
   'skipped_inflight',
   'loop_stopped',
 ]
@@ -63,8 +60,6 @@ export function deriveDaemonRows(status: MercuryDaemonStatus | null): DaemonRows
       degraded: null,
       orphanWarning: null,
       workers: [],
-      breaker: null,
-      breakerOpen: false,
       leases: null,
       fireLine: null,
       recentLine: null,
@@ -119,9 +114,6 @@ export function deriveDaemonRows(status: MercuryDaemonStatus | null): DaemonRows
       ? null
       : `daemon record present but control socket unreachable — run \`${thisMercuryCommand()} daemon stop\` to clear it`,
     workers,
-    breaker:
-      status.breakerOpen === null ? null : status.breakerOpen ? 'OPEN · dispatch suppressed' : 'closed',
-    breakerOpen: status.breakerOpen === true,
     leases: status.leaseCount,
     fireLine,
     recentLine,

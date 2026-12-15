@@ -39,7 +39,6 @@ const EMPTY_STATUS: MercuryDaemonStatus = {
   controlReachable: false,
   workersLive: null,
   workersTotal: null,
-  breakerOpen: null,
   maxInflight: null,
   leaseCount: null,
   proto: null,
@@ -264,16 +263,14 @@ export function DaemonView({ onClose }: { onClose: () => void }): React.ReactNod
           {hiddenBelow > 0 ? <Text color={FAINT}>{`  +${hiddenBelow} more`}</Text> : null}
 
           {}
-          <Box marginTop={1}>
-            <Text color={FAINT}>{'  breaker  '}</Text>
-            <Text color={v.breakerOpen ? AMBER : SECOND}>{v.breaker ?? '—'}</Text>
-            {v.leases !== null ? (
+          {v.leases !== null ? (
+            <Box marginTop={1}>
               <Text>
-                <Text color={FAINT}>{'   ·  leases '}</Text>
+                <Text color={FAINT}>{'  leases '}</Text>
                 <Text color={SECOND}>{v.leases}</Text>
               </Text>
-            ) : null}
-          </Box>
+            </Box>
+          ) : null}
 
           {}
           {v.fireLine ? (
