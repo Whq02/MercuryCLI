@@ -23,7 +23,7 @@ import { useInteractiveList } from '../widgets/useInteractiveList.js';
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js';
 import { splashCoreFor, useSplashCoreAccent } from '../widgets/useSplashCoreAccent.js';
 import { useBootComposition } from './useBootComposition.js';
-import { loginsSwitchableFamily, type LoginsScreenFactsV1, loginsSortedArms, collectLoginsScreenFacts, type LoginsArmV1 } from './logins/facts.js';
+import { loginsSwitchableFamily, loginsSortedArms, collectLoginsScreenFacts, type LoginsArmV1 } from './logins/facts.js';
 import { loginsPickOptions, type FaceKeyLegId, type LoginsPickId } from './logins/pickLines.js';
 import { loginsFlowCopyUnconfirmed, loginsFlowAddressOf, loginsAddressRows, type OpenFlowState, type FaceDeviceFamily, type HandlesLegId } from './logins/flowLines.js';
 import { loginsMenuModelOf, loginsFlowPaneOf } from './logins/menuModel.js';
@@ -41,10 +41,9 @@ interface BootLoginsScreenProps {
   onSignedIn?: () => void;
   family?: string;
   fullScene?: { columns: number; rows: number };
-  facts?: LoginsScreenFactsV1;
 }
 
-export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts: given }: BootLoginsScreenProps = {}): React.ReactNode {
+export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene }: BootLoginsScreenProps = {}): React.ReactNode {
   const t = useMercuryTokens();
   const { columns: termCols, rows: termRows } = useTerminalSize();
   const columns = fullScene?.columns ?? termCols;
@@ -53,9 +52,9 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   const [factsTick, setFactsTick] = useState(0);
   const signInEpoch = useSignInEpoch();
   const catalogueEpoch = useCatalogueEpoch();
-  const facts = useMemo<LoginsScreenFactsV1>(
-    () => given ?? collectLoginsScreenFacts(),
-    [given, signInEpoch, catalogueEpoch, factsTick],
+  const facts = useMemo(
+    () => collectLoginsScreenFacts(),
+    [signInEpoch, catalogueEpoch, factsTick],
   );
   const search = useLoginsSearch(() => arms[list.selectedIndex]?.row.value);
   const arms = useMemo(() => loginsSortedArms(facts).filter(arm => loginRowMatches(arm.row, search.filter)), [facts, search.filter]);
@@ -79,12 +78,11 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   const anthropicKeyRequest = useRef<AbortController | null>(null);
   useClaim(() => () => { anthropicKeyRequest.current?.abort(); anthropicKeyDraft.current = ''; if (flowRef.current?.kind === 'signin') flowRef.current.card.stop(); }, []);
   const refreshFacts = (): void => {
-    if (given === undefined) setFactsTick(n => n + 1);
+    setFactsTick(n => n + 1);
   };
   useLoad(() => {
-    if (given !== undefined) return;
     resolveProviderUsability(undefined, { fetchCatalogues: true });
-  }, [given]);
+  }, []);
 
   const setAppStateMaybe = useSetAppStateMaybe();
   const postLoginSettle = (): void => postLoginSettleOf(ctx);
@@ -137,7 +135,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   const submitKey = (leg: FaceKeyLegId, raw: string): void => submitKeyOf(ctx, leg, raw);
 
   const keyEscape = (leg: FaceKeyLegId): void => keyEscapeOf(ctx, leg);
-  const ctx: LoginsFlowContext = { given, setAppStateMaybe, flowRef, draftRef, deviceRunRef, handlesRef, anthropicKeyDraft, anthropicKeyRequest, xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, refreshFacts, closeFlow, settleSignedIn, discloseLateSettle, startDeviceRun, openGuideStep, startHandlesRun, startOpenaiDeviceRun, model, openPick, submitKey, keyEscape };
+  const ctx: LoginsFlowContext = { setAppStateMaybe, flowRef, draftRef, deviceRunRef, handlesRef, anthropicKeyDraft, anthropicKeyRequest, xaiApiReceipt, mistralApiReceipt, setFlow, setNotice, setDraft, refreshFacts, closeFlow, settleSignedIn, discloseLateSettle, startDeviceRun, openGuideStep, startHandlesRun, startOpenaiDeviceRun, model, openPick, submitKey, keyEscape };
 
   const recordedFocus = loginFamilyFocusFor(mostRecentSignInFamily());
   const initialFocus = loginFamilyInitialFocus(arms.map(arm => arm.row), recordedFocus, loginFamilyFocusFor(family));
@@ -145,7 +143,7 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
   useInput(
     (input, key, event) => {
       const focused = arms[list.selectedIndex];
-      search.onKey(input, key, event, input === 's' && given === undefined && focused !== undefined && loginsSwitchableFamily(focused, facts) !== null);
+      search.onKey(input, key, event, input === 's' && focused !== undefined && loginsSwitchableFamily(focused, facts) !== null);
     },
     { isActive: flow === null },
   );
@@ -170,9 +168,9 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
       {
         key: 's',
         hint: 'switch active slot',
-        when: a => given === undefined && loginsSwitchableFamily(a, facts) !== null,
+        when: a => loginsSwitchableFamily(a, facts) !== null,
         run: a => {
-          if (a === null || given !== undefined) return null;
+          if (a === null) return null;
           const family = loginsSwitchableFamily(a, facts);
           if (family === null) return null;
           const { switchActiveSlot } =

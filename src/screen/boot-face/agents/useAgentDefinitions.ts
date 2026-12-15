@@ -8,26 +8,21 @@ import { startAgentWatch, subscribeAgentsChanged } from '../../../crew/agents/wa
 import { buildStudioRows, type StudioRow } from '../../agents/studio/studioData.js';
 import { passedOver } from '../../../platform/errors/passedOver.js';
 
-export function useAgentDefinitions({ given, workspaceDir, setAppStateMaybe }: { given: AgentDefinitionsResult | undefined; workspaceDir: string; setAppStateMaybe: ReturnType<typeof useSetAppStateMaybe> }) {
-  const [defs, setDefs] = useState<AgentDefinitionsResult | null>(given ?? null);
+export function useAgentDefinitions({ workspaceDir, setAppStateMaybe }: { workspaceDir: string; setAppStateMaybe: ReturnType<typeof useSetAppStateMaybe> }) {
+  const [defs, setDefs] = useState<AgentDefinitionsResult | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const reload = useCallback((): void => {
-    if (given !== undefined) {
-      setDefs(given);
-      return;
-    }
     clearAgentDefinitionsCache();
     void getAgentDefinitionsWithOverrides(workspaceDir)
       .then(fresh => setDefs(fresh))
       .catch(e => setNote(`definitions unreadable — ${String(e)}`));
-  }, [given, workspaceDir]);
+  }, [workspaceDir]);
   useLoad(() => {
     reload();
-    if (given !== undefined) return;
     void startAgentWatch(workspaceDir).catch(passedOver);
     const unsubscribe = subscribeAgentsChanged(reload);
     return unsubscribe;
-  }, [given, reload, workspaceDir]);
+  }, [reload, workspaceDir]);
 
   const refreshEverywhere = useCallback((): void => {
     reload();

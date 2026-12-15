@@ -7,7 +7,7 @@ import { useLoad } from '../effects/effects.js';
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js';
 import { enumerateKitCatalogueFresh } from '../kit-menu-model/kitCatalogue.js';
 import { skillChangeDetector } from '../../integrations/skill-watch/skillChangeDetector.js';
-import { deltasFromStates, kitMenuStore, type KitMenuStore } from '../kit-menu-model/menuStore.js';
+import { deltasFromStates, kitMenuStore } from '../kit-menu-model/menuStore.js';
 import { PRESET_NAME_MAX, kitPresetHook, presetNameProblem, type KitPresetSnapshot } from '../kit-menu-model/presetHook.js';
 import { deleteKitPreset, kitPresetDeltas, listKitPresets, presetDeltaCount } from '../../integrations/mcp/presetStore.js';
 import { disarmWornPreset, wearPresetForNextSession } from '../kit-menu-model/presetWear.js';
@@ -46,9 +46,6 @@ import { afterMicrotask } from '../../platform/async/timers.js';
 interface KitMenuScreenProps {
   onClose?: () => void;
   fullScene?: { columns: number; rows: number };
-  catalogue?: KitCatalogue;
-  store?: KitMenuStore;
-  workspaceDir?: string;
 }
 
 const KIT_LEGEND_PRESET = '↑↓ move · pgup/pgdn page · ↵ change (saved) · ⌫ default · p save as preset… · w presets… · esc back';
@@ -203,19 +200,15 @@ export function kitEntryOf(row: KitRow, view: KitRowView = DEFAULT_VIEW): KitEnt
   }
 }
 
-export function KitMenuScreen({ onClose, fullScene, catalogue: given, store = kitMenuStore, workspaceDir: givenWorkspace }: KitMenuScreenProps = {}): React.ReactNode {
+export function KitMenuScreen({ onClose, fullScene }: KitMenuScreenProps = {}): React.ReactNode {
   const t = useMercuryTokens();
   const { columns: termCols, rows: termRows } = useTerminalSize();
   const columns = fullScene?.columns ?? termCols;
   const rows = fullScene?.rows ?? termRows;
-  const [workspaceDir] = useState(() => givenWorkspace ?? process.cwd());
+  const [workspaceDir] = useState(() => process.cwd());
 
-  const [catalogue, setCatalogue] = useState<KitCatalogue>(() => given ?? LOADING_KIT_CATALOGUE);
+  const [catalogue, setCatalogue] = useState<KitCatalogue>(() => LOADING_KIT_CATALOGUE);
   useLoad(signal => {
-    if (given !== undefined) {
-      setCatalogue(given);
-      return;
-    }
     const enumerate = (): void => {
       void enumerateKitCatalogueFresh(process.cwd())
         .then(read => {
@@ -231,18 +224,18 @@ export function KitMenuScreen({ onClose, fullScene, catalogue: given, store = ki
     return () => {
       unsubscribe();
     };
-  }, [given]);
+  }, []);
 
   const listRows = useMemo(() => sectionRows(catalogue), [catalogue]);
 
-  const [states, setStates] = useState<KitStates>(() => store.read(workspaceDir));
+  const [states, setStates] = useState<KitStates>(() => kitMenuStore.read(workspaceDir));
   const [lastReceipt, setLastReceipt] = useState<string | null>(null);
   const commitRow = (row: KitRow, next: KitRowState): string => {
     if (kitStateKey(row) === null) return '';
-    const res = store.write(workspaceDir, row, next);
+    const res = kitMenuStore.write(workspaceDir, row, next);
     if (!res.ok) return `save refused — ${res.reason}`;
-    setStates(store.read(workspaceDir));
-    const carry = carryNextSessionKit(listRows, store.read(workspaceDir));
+    setStates(kitMenuStore.read(workspaceDir));
+    const carry = carryNextSessionKit(listRows, kitMenuStore.read(workspaceDir));
     if (!carry.carried) {
       const note = `${res.receipt} · not carried (${carry.reason}) — the birth derives from the record`;
       setLastReceipt(note);

@@ -5,7 +5,6 @@ import { passedOver } from '../../platform/errors/passedOver.js';
 import { useLoad } from '../effects/effects.js';
 import { useInput } from '../themedRenderer.js';
 import { bootMenuAsks, fmtAge, WORD_W } from '../../../assets/splash/splash-core.mjs';
-import { isProjectSession } from '../session-chooser/sessionFilter.js';
 import type { BootProjectFact } from './bootCardFacts.js';
 import { getSessionId } from '../../boot/process-state/processState.js';
 import { useAppStateMaybeOutsideOfProvider } from '../app-state/AppState.js';
@@ -36,17 +35,9 @@ import { useBootComposition } from './useBootComposition.js';
 import { resumeView, type SelectableRow } from './resume/resumeView.js';
 
 
-interface BootResumePickerModel {
-  flat: SessionPickerFlatRow[];
-  elsewhereCount: number;
-  pendingMore: number;
-  readNotice?: string | null;
-}
-
 interface BootResumeScreenProps {
   onClose?: () => void;
   fullScene?: { columns: number; rows: number };
-  model?: BootResumePickerModel;
   initialScope?: SessionScope;
   projects?: ReadonlyArray<BootProjectFact & { running?: number }>;
   openProject?: (p: BootProjectFact) => AsyncListNote;
@@ -259,7 +250,7 @@ function selectableIdOf(row: SelectableRow): string {
   return `project:${row.project.dir}`;
 }
 
-export function BootResumeScreen({ onClose, fullScene, model: given, initialScope, projects, openProject }: BootResumeScreenProps = {}): React.ReactNode {
+export function BootResumeScreen({ onClose, fullScene, initialScope, projects, openProject }: BootResumeScreenProps = {}): React.ReactNode {
   const t = useMercuryTokens();
   const { columns: termCols, rows: termRows } = useTerminalSize();
   const columns = fullScene?.columns ?? termCols;
@@ -269,22 +260,10 @@ export function BootResumeScreen({ onClose, fullScene, model: given, initialScop
   const [projectFilter, setProjectFilter] = useState<(BootProjectFact & { running?: number }) | null>(null);
 
   const live = useSessionPickerModel(scope, {
-    enabled: given === undefined,
     ...(projectFilter !== null ? { filterDir: projectFilter.dir } : {}),
   });
-  const flat = useMemo(
-    () =>
-      given === undefined
-        ? live.flat
-        : projectFilter === null
-          ? given.flat
-          : given.flat.filter(f => isProjectSession(f.row.log, projectFilter.dir)),
-    [given, live.flat, projectFilter],
-  );
-  const elsewhereCount = given?.elsewhereCount ?? live.elsewhereCount;
-  const pendingMore = given?.pendingMore ?? live.pendingMore;
-  const readNotice = given?.readNotice ?? live.readNotice;
-  const loading = given === undefined && live.logs === null;
+  const { flat, elsewhereCount, pendingMore, readNotice } = live;
+  const loading = live.logs === null;
 
   const selectable: SelectableRow[] = useMemo(
     () => [

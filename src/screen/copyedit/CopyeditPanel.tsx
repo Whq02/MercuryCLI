@@ -1,7 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
-import type { SendReceiptV1 } from '../../engine/connector/types.js'
 import { modelPickerCentred } from '../../commands/model/picker/MercuryModelPicker.js'
 import { MODEL_PICKER_PANEL } from '../../models/facts/modelPickerGroups.js'
 import { errorMessage } from '../../platform/errors/errors.js'
@@ -30,16 +29,9 @@ import { useOpenEventGate } from '../widgets/useOpenEventGate.js'
 import { readCopyeditFacts, type CopyeditFacts } from './copyeditFacts.js'
 import { COPYEDIT_WORDS as W, copyeditAdvice, copyeditAskWords, copyeditReadFailure, copyeditCard, copyeditCells, copyeditLabelWidth, copyeditLanding, copyeditMachineWords, copyeditMemoryHint, copyeditStateWords } from './copyeditRows.js'
 
-interface CopyeditPanelIo {
-  facts?: () => Promise<CopyeditFacts>
-  install?: (row: CopyeditEngineRow, progress: (words: string) => void, signal: AbortSignal) => Promise<void>
-  send?: (words: string) => Promise<SendReceiptV1>
-  remember?: (id: string) => void
-}
-
 const COMPACT_ROWS = 18
 
-export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) => void; io?: CopyeditPanelIo }): React.ReactNode {
+export function CopyeditPanel({ onDone }: { onDone: (words?: string) => void }): React.ReactNode {
   const surfaceRef = useElevatedSurface()
   const accent = useSessionAccent().accent
   const tokens = useMercuryTokens()
@@ -53,7 +45,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
   const alive = React.useRef(true)
   const read = async (): Promise<void> => {
     try {
-      const next = await (io.facts ?? readCopyeditFacts)()
+      const next = await readCopyeditFacts()
       if (alive.current) setFacts(next)
     } catch (error) {
       if (alive.current) setFailure(copyeditReadFailure(errorMessage(error)))
@@ -82,7 +74,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
     setNotice(null)
   }
   const sendThenClose = async (words: string): Promise<void> => {
-    const receipt = await (io.send ?? (said => getFocusedSessionConnector().sendWords(said)))(words)
+    const receipt = await getFocusedSessionConnector().sendWords(words)
     if (!alive.current) return
     if (receipt.state === 'refused') {
       setNotice(receipt.detail)
@@ -112,7 +104,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
       life.current = control
       setBusy(true)
       try {
-        await (io.install ?? ((row, progress, signal) => installCopyeditFile(row, { signal, progress })))(picked.row, words => alive.current && setNotice(words), control.signal)
+      await installCopyeditFile(picked.row, { signal: control.signal, progress: words => alive.current && setNotice(words) })
       } catch (error) {
         if (!alive.current) return
         setBusy(false)
@@ -124,7 +116,7 @@ export function CopyeditPanel({ onDone, io = {} }: { onDone: (words?: string) =>
       setBusy(false)
       setNotice(null)
     }
-    ;(io.remember ?? (id => saveGlobalConfig(current => ({ ...current, copyeditEngine: id }))))(picked.row.id)
+      saveGlobalConfig(current => ({ ...current, copyeditEngine: picked.row.id }))
     await sendThenClose(`/copyedit use ${picked.row.id}`)
   }
   useInput((input, key, event) => {

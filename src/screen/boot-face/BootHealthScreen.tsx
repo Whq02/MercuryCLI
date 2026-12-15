@@ -28,7 +28,6 @@ import { useBootComposition } from './useBootComposition.js';
 interface BootHealthScreenProps {
   onClose?: () => void;
   fullScene?: { columns: number; rows: number };
-  certificate?: Cert;
 }
 
 function healthLegendOf(state: { fixable: boolean; trailOpen: boolean; fixPhase: 'confirm' | 'running' | 'done' | null }): string {
@@ -224,20 +223,19 @@ function healthVerdictLine(verdict: Cert['verdict']): string {
       : 'do not trust until the failing checks are fixed';
 }
 
-export function BootHealthScreen({ onClose, fullScene, certificate: given }: BootHealthScreenProps = {}): React.ReactNode {
+export function BootHealthScreen({ onClose, fullScene }: BootHealthScreenProps = {}): React.ReactNode {
   const t = useMercuryTokens();
   const { columns: termCols, rows: termRows } = useTerminalSize();
   const columns = fullScene?.columns ?? termCols;
   const rows = fullScene?.rows ?? termRows;
 
-  const [cert, setCert] = useState<Cert | null>(() => given ?? null);
+  const [cert, setCert] = useState<Cert | null>(null);
   const [liveSections, setLiveSections] = useState<HealthSection[]>([]);
   const [progress, setProgress] = useState<{ done: number; total: number; current: string } | null>(null);
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
   const [runToken, setRunToken] = useState(0);
   const depthRef = useRef<'fast' | 'deep'>('fast');
   useLoad(signal => {
-    if (given !== undefined) return;
     const acc = new Map<string, HealthSection>();
     runAndRecordHealthReport({
       depth: depthRef.current,
@@ -263,9 +261,8 @@ export function BootHealthScreen({ onClose, fullScene, certificate: given }: Boo
       .finally(() => {
         if (!signal.aborted) setProgress(null);
       });
-  }, [runToken, given]);
+  }, [runToken]);
   const rerun = (depth: 'fast' | 'deep'): void => {
-    if (given !== undefined) return;
     depthRef.current = depth;
     setCert(null);
     setLiveSections([]);

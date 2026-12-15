@@ -4,7 +4,7 @@ import { WORD_W } from '../../../assets/splash/splash-core.mjs';
 import { useEngineModel } from '../model-picker/useEngineModel.js';
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js';
 import { useSetAppStateMaybe } from '../app-state/AppState.js';
-import type { AgentDefinition, AgentDefinitionsResult } from '../../crew/agents/agentDefinition.js';
+import type { AgentDefinition } from '../../crew/agents/agentDefinition.js';
 import { AgentStoreError, listAgentTrash, restoreAgentFromTrash, type AgentTrashEntry } from '../../crew/agents/store.js';
 import { isFileBacked, type StudioRow } from '../agents/studio/studioData.js';
 import type { FieldId } from '../agents/studio/studioEditorModel.js';
@@ -31,9 +31,6 @@ interface BootAgentsScreenProps {
   suspended?: boolean;
   onOpenLogins?: () => void;
   fullScene?: { columns: number; rows: number };
-  definitions?: AgentDefinitionsResult;
-  workspaceDir?: string;
-  toolsOf?: () => Tools;
 }
 
 export function BootAgentsScreen({
@@ -41,20 +38,17 @@ export function BootAgentsScreen({
   suspended = false,
   onOpenLogins,
   fullScene,
-  definitions: given,
-  workspaceDir: givenWorkspace,
-  toolsOf,
 }: BootAgentsScreenProps = {}): React.ReactNode {
   const t = useMercuryTokens();
   const { columns: termCols, rows: termRows } = useTerminalSize();
   const columns = fullScene?.columns ?? termCols;
   const rows = fullScene?.rows ?? termRows;
-  const [workspaceDir] = useState(() => givenWorkspace ?? process.cwd());
-  const faceTools = useMemo(() => (toolsOf ?? getAllBaseTools)(), [toolsOf]);
+  const [workspaceDir] = useState(() => process.cwd());
+  const faceTools = useMemo(() => getAllBaseTools(), []);
   const mainModel = useEngineModel();
   const setAppStateMaybe = useSetAppStateMaybe();
 
-  const { defs, note, setNote, refreshEverywhere, built, listRows, counts } = useAgentDefinitions({ given, workspaceDir, setAppStateMaybe });
+  const { defs, note, setNote, refreshEverywhere, built, listRows, counts } = useAgentDefinitions({ workspaceDir, setAppStateMaybe });
 
   const { confirm, setConfirm, trash, setTrash, modelPick, setModelPick, form, formSnap, formPrompt, setFormPrompt, formPick, setFormPick, formRef, formPromptRef, closeForm, openForm } = useAgentFormState({ defs, workspaceDir, mainModel, setNote, refreshEverywhere });
 

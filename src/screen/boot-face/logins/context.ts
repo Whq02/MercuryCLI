@@ -2,11 +2,9 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { useSetAppStateMaybe } from '../../app-state/AppState.js';
 import type { useAnthropicLoginModel } from '../../widgets/faces/anthropicLoginModel.js';
 import type { KimiRegion } from '../../../models/roads/moonshot/moonshotAccounts.js';
-import type { LoginsScreenFactsV1 } from './facts.js';
 import type { FaceKeyLegId, LoginsPickId } from './pickLines.js';
 import type { FaceDeviceFamily, HandlesLegId, OpenFlowState } from './flowLines.js';
 export type LoginsFlowContext = {
-  given: LoginsScreenFactsV1 | undefined;
   setAppStateMaybe: ReturnType<typeof useSetAppStateMaybe>;
   flowRef: RefObject<OpenFlowState | null>;
   draftRef: RefObject<string>;

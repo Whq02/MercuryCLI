@@ -24,8 +24,7 @@ import { logError } from '../../../platform/logs/errorLog.js';
 import { signInCard } from '../../../models/sign-in/slot/card.js';
 import type { SignIn } from '../../../models/sign-in/slot/signIn.js';
 export function postLoginSettleOf(ctx: LoginsFlowContext): void {
-  const { given, setAppStateMaybe } = ctx;
-  if (given !== undefined) return;
+  const { setAppStateMaybe } = ctx;
   void (async () => {
     try {
       const [user, killswitch] = await Promise.all([
