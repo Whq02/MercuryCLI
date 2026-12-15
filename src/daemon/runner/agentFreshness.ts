@@ -9,7 +9,6 @@ export function armRunnerAgentFreshness(args: {
   cwd: () => string
   getActive: () => AgentDefinition[]
   setActive: (next: AgentDefinition[]) => void
-  armDelayMs?: number
 }): () => void {
   let disposed = false
   let unsubscribe: (() => void) | null = null
@@ -41,7 +40,7 @@ export function armRunnerAgentFreshness(args: {
         logForDebugging(`runner agent watch failed to arm: ${String(error)}`)
       }
     })()
-  }, args.armDelayMs ?? RUNNER_AGENT_WATCH_ARM_DELAY_MS)
+  }, RUNNER_AGENT_WATCH_ARM_DELAY_MS)
   arm.unref?.()
   return () => {
     disposed = true
