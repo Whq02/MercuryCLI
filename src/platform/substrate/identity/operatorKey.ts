@@ -144,12 +144,11 @@ function readOrBirthKey(path: string): OperatorKey {
         continue
       }
     }
-    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const { privateKey } = generateKeyPairSync('ed25519')
     const jwk = privateKey.export({ format: 'jwk' }) as { x?: string; d?: string }
     if (typeof jwk.x !== 'string' || typeof jwk.d !== 'string') {
       throw new Error('[identity] Ed25519 keygen produced no JWK material (runtime defect)')
     }
-    void publicKey
     const file: OperatorKeyFileV1 = {
       v: OPERATOR_KEY_VERSION,
       alg: 'Ed25519',

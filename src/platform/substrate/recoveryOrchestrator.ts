@@ -93,11 +93,7 @@ export function bootRecoveryStatusLine(
   }
 }
 
-async function collectSweepDirs(
-  scope: BootRecoveryScope,
-  errors: string[],
-  notes: string[],
-): Promise<string[]> {
+async function collectSweepDirs(errors: string[], notes: string[]): Promise<string[]> {
   const dirs: string[] = []
   let candidates = 0
   const push = (d: string) => {
@@ -145,16 +141,11 @@ async function collectSweepDirs(
       `orphan sweep bounded to ${SWEEP_DIR_CAP}/${candidates} dirs this boot — coverage is partial`,
     )
   }
-  void scope
   return dirs
 }
 
-async function sweepOrphanTemps(
-  scope: BootRecoveryScope,
-  errors: string[],
-  notes: string[],
-): Promise<{ dirsSwept: number; removed: number }> {
-  const dirs = await collectSweepDirs(scope, errors, notes)
+async function sweepOrphanTemps(errors: string[], notes: string[]): Promise<{ dirsSwept: number; removed: number }> {
+  const dirs = await collectSweepDirs(errors, notes)
   const removedPerDir = await Promise.all(dirs.map(dir => cleanupOrphanDurableTemps(dir)))
   const removed = removedPerDir.reduce((sum, r) => sum + r.length, 0)
   return { dirsSwept: dirs.length, removed }
@@ -228,7 +219,7 @@ export async function runBootRecovery(opts: {
     setState({ phase: 'running', report: null })
 
     try {
-      report.orphanTemps = await sweepOrphanTemps(opts.scope, errors, notes)
+      report.orphanTemps = await sweepOrphanTemps(errors, notes)
     } catch (e) {
       errors.push(`orphan sweep failed: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -280,7 +271,7 @@ export async function runBootRecovery(opts: {
 export async function countOrphanDurableTemps(): Promise<{ dirs: number; stale: number }> {
   const { stat } = await import('node:fs/promises')
   const { isDurableTempName } = await import('./durablePublish.js')
-  const dirs = await collectSweepDirs('session', [], [])
+  const dirs = await collectSweepDirs([], [])
   let stale = 0
   const cutoff = Date.now() - 10 * 60_000
   for (const dir of dirs) {

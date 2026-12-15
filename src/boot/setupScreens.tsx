@@ -44,7 +44,6 @@ import { getExternalInstructionIncludes, getInstructionFiles, shouldShowExternal
 import { getSettingsWithAllErrors } from '../platform/settings-faults/allErrors.js'
 import { nonAnthropicBootNotice } from '../models/roads/providerUsability.js'
 import { addBootNote } from '../platform/substrate/bootNotes.js'
-import { applySafeConfigEnvironmentVariables } from '../platform/environment/settingsEnv.js'
 import { applyConfigEnvironmentVariables } from '../platform/environment/settingsEnv.js'
 import { supportedTerminalHintSuffix } from '../platform/host-os/words.js'
 import { updateGithubRepoPathMapping } from './githubRepoPathMapping.js'
@@ -306,7 +305,6 @@ export async function showSetupScreens(
   } catch (error) {
     logError(error)
   }
-  void applySafeConfigEnvironmentVariables
 
   const apiKey = hostEnv().ANTHROPIC_API_KEY
   if (apiKey && apiKey.length > 0) {
