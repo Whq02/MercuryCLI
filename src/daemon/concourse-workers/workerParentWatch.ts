@@ -20,34 +20,25 @@ export function parseWorkerParentPid(env: NodeJS.ProcessEnv = hostEnv()): number
 
 const WORKER_ORPHAN_CLEANUP_CAP_MS = 1_500
 
-async function orphanExit(opts: {
-  exit: (code: number) => void
-  cleanup: () => Promise<void>
-  capMs?: number
-}): Promise<void> {
-  const capMs = opts.capMs ?? WORKER_ORPHAN_CLEANUP_CAP_MS
+async function orphanExit(cleanup: () => Promise<void>): Promise<void> {
   try {
-    await withDeadline(opts.cleanup().catch(passedOverAs(undefined)), capMs, () => undefined)
+    await withDeadline(cleanup().catch(passedOverAs(undefined)), WORKER_ORPHAN_CLEANUP_CAP_MS, () => undefined)
   } catch (error) {
     passedOver(error)
   }
-  opts.exit(0)
+  process.exit(0)
 }
 
 let armed = false
 
-export function armWorkerParentWatch(
-  opts: { exit?: (code: number) => void; alive?: (pid: number) => boolean } = {},
-): boolean {
+export function armWorkerParentWatch(): boolean {
   if (armed) return false
   const parentPid = parseWorkerParentPid()
   if (parentPid === null) return false
   armed = true
-  const exit = opts.exit ?? ((c: number) => process.exit(c))
-  const alive = opts.alive ?? isProcessAlive
   let deadStreak = 0
   const timer = startInterval(() => {
-    const parentAlive = alive(parentPid)
+    const parentAlive = isProcessAlive(parentPid)
     deadStreak = parentAlive ? 0 : deadStreak + 1
     if (
       decideOrphanShutdown({
@@ -58,7 +49,7 @@ export function armWorkerParentWatch(
         persist: false,
       })
     ) {
-      void orphanExit({ exit, cleanup: runCleanupFunctions })
+      void orphanExit(runCleanupFunctions)
     }
   }, WORKER_WATCH_INTERVAL_MS)
   timer.unref?.()

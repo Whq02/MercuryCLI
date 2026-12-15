@@ -72,16 +72,8 @@ function scheduleTailPublish(seat: SeatState, dir?: string): void {
 
 const LIVENESS_PUBLISH_MS = 1000
 
-export function noteSeatEvent(seat: SeatState, dir: string | undefined, opts?: { now?: boolean }): void {
+export function noteSeatEvent(seat: SeatState, dir: string | undefined): void {
   seat.lastEventAtMs = Date.now()
-  if (opts?.now === true) {
-    if (seat.livenessTimer !== null) {
-      stopTimeout(seat.livenessTimer)
-      seat.livenessTimer = null
-    }
-    publishTailNow(seat, dir)
-    return
-  }
   seat.livenessDirty = true
   if (seat.livenessTimer !== null) return
   const t = startTimeout(() => {

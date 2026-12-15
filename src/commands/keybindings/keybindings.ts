@@ -6,13 +6,13 @@ import type { LocalCommandResult } from '../catalogue/command.js'
 import { getErrnoCode } from '../../platform/errors/errors.js'
 import { toTildePath } from '../../platform/files/path.js'
 import { editFileInEditor } from '../../screen/composer/promptEditor.js'
-import { editorDisplayName, editorRefusalLine, resolveExternalEditor, shownEditorValue, type EditorResolution } from '../../platform/editor/externalEditor.js'
+import { editorDisplayName, editorRefusalLine, resolveExternalEditor, shownEditorValue } from '../../platform/editor/externalEditor.js'
 
 export async function call(): Promise<LocalCommandResult> {
-  return openKeybindings({})
+  return openKeybindings()
 }
 
-export async function openKeybindings(io: { edit?: typeof editFileInEditor; editor?: () => EditorResolution }): Promise<LocalCommandResult> {
+export async function openKeybindings(): Promise<LocalCommandResult> {
   const path = getKeybindingsPath()
   mkdirSync(dirname(path), { recursive: true })
 
@@ -23,7 +23,7 @@ export async function openKeybindings(io: { edit?: typeof editFileInEditor; edit
   }
 
   const shown = toTildePath(path)
-  const resolved = (io.editor ?? resolveExternalEditor)()
+  const resolved = resolveExternalEditor()
   if (!resolved.ok) {
     if (resolved.reason === 'none') return { type: 'text', value: `EDITOR is unset — edit ${shown} by hand` }
     return { type: 'text', value: editorRefusalLine(resolved) }
@@ -31,7 +31,7 @@ export async function openKeybindings(io: { edit?: typeof editFileInEditor; edit
   const named = resolved.variable === 'default' ? editorDisplayName(resolved.executable) : `${resolved.variable}=${shownEditorValue(resolved.editor, QUICK_RETURN_SHOWN_MAX)}`
   const before = readFileSync(path, 'utf8')
   const startedAt = Date.now()
-  const result = await (io.edit ?? editFileInEditor)(path)
+  const result = await editFileInEditor(path)
   if (result.content === null && result.error) {
     return { type: 'text', value: result.error }
   }
