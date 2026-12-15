@@ -1,4 +1,5 @@
-import { resolveSetupIo, seconds, shellArgv, type ResolvedSetupIo } from './setupIo.js'
+import { existsSync } from 'node:fs'
+import { realpathOf, resolveSetupIo, runSetupCommand, seconds, shellArgv, whichOnPath, type ResolvedSetupIo } from './setupIo.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, SETUP_INSTALL_WAIT_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
 import { ollamaFixedPlaces, ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
@@ -42,9 +43,9 @@ export function windowsAppExe(env: NodeJS.ProcessEnv): string {
 }
 
 async function brewListing(io: ResolvedSetupIo): Promise<string | undefined> {
-  const brew = await io.which('brew')
+  const brew = whichOnPath('brew', io.env)
   if (!brew) return undefined
-  const listed = await io.exec(brew, ['list', '--formula', 'ollama'], { timeoutMs: 20_000 })
+  const listed = await runSetupCommand(brew, ['list', '--formula', 'ollama'], { timeoutMs: 20_000 })
   if (listed.rc !== 0) return undefined
   const bin = listed.stdout
     .split(/\r?\n/)
@@ -54,7 +55,7 @@ async function brewListing(io: ResolvedSetupIo): Promise<string | undefined> {
 }
 
 function classifyPathHit(io: ResolvedSetupIo, where: string): OllamaInstallFound['found'] {
-  const real = io.realpath(where) ?? where
+  const real = realpathOf(where) ?? where
   if (io.platform === 'darwin' && /\/Ollama\.app\//.test(real)) return 'app'
   if (/\/Cellar\/ollama\//.test(real) || /^\/opt\/homebrew\//.test(real) || /^\/usr\/local\/Cellar\//.test(real) || /^\/home\/linuxbrew\//.test(real)) return 'brew'
   return 'path'
@@ -65,10 +66,10 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
   const looked: string[] = []
   const done = (found: OllamaInstallFound['found'], where: string, words: string): OllamaInstallFound => ({ found, where, looked, words })
   looked.push('ollama on PATH')
-  const onPath = await io.which('ollama')
+  const onPath = whichOnPath('ollama', io.env)
   if (onPath) {
     const form = classifyPathHit(io, onPath)
-    const real = io.realpath(onPath)
+    const real = realpathOf(onPath)
     const app = form === 'app' && real ? real.replace(/\/Contents\/Resources\/ollama.*$/, '') : undefined
     return done(form, app ?? onPath, `found ollama on PATH at ${onPath}${form === 'app' ? ` (the app ${app})` : form === 'brew' ? ' (Homebrew)' : ''}`)
   }
@@ -76,7 +77,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
   if (io.platform === 'darwin') {
     for (const app of places.apps) {
       looked.push(app)
-      if (io.exists(app)) return done('app', app, `found the app at ${app}`)
+      if (existsSync(app)) return done('app', app, `found the app at ${app}`)
     }
     looked.push('brew list --formula ollama')
     const brewBin = await brewListing(io)
@@ -84,14 +85,14 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
   }
   if (io.platform === 'linux') {
     looked.push('systemctl status ollama')
-    const systemctl = await io.which('systemctl')
+    const systemctl = whichOnPath('systemctl', io.env)
     if (systemctl) {
-      const status = await io.exec(systemctl, ['status', 'ollama'], { timeoutMs: 10_000 })
+      const status = await runSetupCommand(systemctl, ['status', 'ollama'], { timeoutMs: 10_000 })
       if (status.rc === 0 || status.rc === 3) return done('systemd', 'ollama.service', `found the systemd unit ollama.service (${status.rc === 0 ? 'active' : 'inactive'})`)
     }
     for (const bin of places.bins) {
       looked.push(bin)
-      if (io.exists(bin)) return done('path', bin, `found ${bin}`)
+      if (existsSync(bin)) return done('path', bin, `found ${bin}`)
     }
     looked.push('brew list --formula ollama')
     const brewBin = await brewListing(io)
@@ -100,7 +101,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
   const exe = ollamaWindowsExeCandidate(windowsAppExe(io.env), io.platform)
   if (exe !== null) {
     looked.push(exe)
-    if (io.exists(exe)) return done('windows', exe, `found ${exe}`)
+    if (existsSync(exe)) return done('windows', exe, `found ${exe}`)
   }
   return done('none', '', `ollama not found (looked: ${looked.join(', ')})`)
 }
@@ -109,7 +110,7 @@ export async function planInstall(platform: SetupPlatform, seam: SetupIo = {}): 
   const io = resolveSetupIo(seam)
   const doc = (via: InstallVia): InstallDoc => INSTALL_DOCS.find(d => d.platform === platform && d.via === via)!
   if (platform === 'darwin') {
-    const brew = await io.which('brew')
+    const brew = whichOnPath('brew', io.env)
     if (brew) {
       const d = doc('brew')
       return {
@@ -160,7 +161,7 @@ export async function planInstall(platform: SetupPlatform, seam: SetupIo = {}): 
 export async function runInstall(plan: InstallPlan, seam: SetupIo = {}): Promise<ExecResult> {
   const io = resolveSetupIo(seam)
   const argv = shellArgv(io.platform, plan.command)
-  return io.exec(argv[0]!, argv.slice(1), { timeoutMs: SETUP_EXEC_TIMEOUT_MS })
+  return runSetupCommand(argv[0]!, argv.slice(1), { timeoutMs: SETUP_EXEC_TIMEOUT_MS })
 }
 
 export async function waitForInstall(plan: InstallPlan, seam: SetupIo = {}, onWait?: (line: string) => void): Promise<OllamaInstallFound> {

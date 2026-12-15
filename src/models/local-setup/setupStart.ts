@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { ollamaRootOf } from './setupDetect.js'
-import { readJson, rec, resolveSetupIo, seconds, shellArgv, str } from './setupIo.js'
+import { readJson, rec, resolveSetupIo, runSetupCommand, seconds, shellArgv, str, whichOnPath } from './setupIo.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { SETUP_SERVE_LOG, SETUP_START_POLL_MS, SETUP_START_WAIT_MS, type OllamaInstallFound, type SetupIo, type StartPlan, type StartResult } from './setupTypes.js'
@@ -44,7 +44,7 @@ export async function planStart(found: OllamaInstallFound, seam: SetupIo = {}): 
     case 'app':
       return { form: 'app', command: 'open -a Ollama', argv: ['open', '-a', 'Ollama'], says: ['opens the Ollama app; it serves on 11434 from the menu bar', wait], needsSudo: false, detached: false, root, waitUrl, ...up }
     case 'brew': {
-      const brew = await io.which('brew')
+      const brew = whichOnPath('brew', io.env)
       if (brew) {
         return { form: 'brew', command: 'brew services start ollama', argv: [brew, 'services', 'start', 'ollama'], says: ['starts the Homebrew service now and at login (its plist under ~/Library/LaunchAgents)', wait], needsSudo: false, detached: false, root, waitUrl, ...up }
       }
@@ -85,7 +85,7 @@ export async function startServer(plan: StartPlan, seam: SetupIo = {}, onWait?: 
   if (plan.argv.length === 0) {
     return { rc: 1, lastLine: 'nothing to start: ollama was not found', up: false, waitedMs: 0, words: 'nothing to start: ollama was not found' }
   }
-  const ran = await io.exec(plan.argv[0]!, plan.argv.slice(1), { ...(plan.detached ? { detached: true } : {}), ...(plan.logPath ? { logPath: plan.logPath } : {}), timeoutMs: SETUP_START_WAIT_MS })
+  const ran = await runSetupCommand(plan.argv[0]!, plan.argv.slice(1), { ...(plan.detached ? { detached: true } : {}), ...(plan.logPath ? { logPath: plan.logPath } : {}), timeoutMs: SETUP_START_WAIT_MS })
   if (ran.rc !== 0) {
     return { rc: ran.rc, lastLine: ran.lastLine, up: false, waitedMs: 0, words: `${plan.command} failed: rc ${ran.rc}${ran.lastLine ? ` · ${ran.lastLine}` : ''}` }
   }

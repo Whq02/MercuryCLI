@@ -11,7 +11,7 @@ import { GGUF_ROOM, ggufOptionOf, ggufProjectedFit, ggufStartsNow, type GgufLine
 import { ggufCarriesDraftHead, ggufShardPaths, ggufSized, type GgufModel } from './ggufModels.js'
 import { ggufServerArgs, type GgufServerIo } from './ggufServer.js'
 import type { LlamaEngine } from './llamaEngine.js'
-import { resolveSetupIo } from './setupIo.js'
+import { resolveSetupIo, runSetupCommand } from './setupIo.js'
 
 const GGUF_ASKS_AT_ONCE = 4
 const HOLE_PROBE_BYTES = 64 * 1024 ** 2
@@ -72,7 +72,7 @@ export async function stubGgufModel(model: GgufModel, repo: string, revision: st
   const holed = async (path: string, head: Uint8Array, bytes: number): Promise<boolean> => {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, head)
-    if (hostOsFamily(io.platform) === 'windows' && (await io.exec('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
+    if (hostOsFamily(io.platform) === 'windows' && (await runSetupCommand('fsutil', ['sparse', 'setflag', path], { timeoutMs: 5000 })).rc !== 0) return false
     truncateSync(path, Math.max(bytes, head.length))
     return statSync(path).blocks * 512 <= head.length + HOLE_SLACK_BYTES
   }

@@ -3,7 +3,7 @@ import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCata
 import { chooseKeysLine, otherServerChoice, pickLocalModel, pullCandidateOf, readModelChoice, setupModelIdOf } from './setupChoose.js'
 import { detectLocalServers, ollamaRootOf, probeWords } from './setupDetect.js'
 import { findOllamaInstall, planInstall, runInstall, waitForInstall, windowsAppExe } from './setupInstall.js'
-import { currentSessionModel, resolveSetupIo, seconds, type ResolvedSetupIo } from './setupIo.js'
+import { currentSessionModel, resolveSetupIo, seconds, whichOnPath, type ResolvedSetupIo } from './setupIo.js'
 import { modelListed, pullModel } from './setupPull.js'
 import { planStart, readOllamaVersion, startServer } from './setupStart.js'
 import { normalizedOsPlatform } from '../../platform/host-os/programs.js'
@@ -72,7 +72,7 @@ function platformOf(platform: NodeJS.Platform): SetupPlatform {
 }
 
 async function findLine(io: ResolvedSetupIo): Promise<string> {
-  const brew = io.platform === 'darwin' || io.platform === 'linux' ? await io.which('brew') : undefined
+  const brew = io.platform === 'darwin' || io.platform === 'linux' ? whichOnPath('brew', io.env) : undefined
   const brewWords = brew ? ` · ${brew} list --formula ollama` : ''
   return ollamaProbeCommandWords(io.platform, ollamaFixedPlaces(io.home, io.platform), brewWords, windowsAppExe(io.env))
 }

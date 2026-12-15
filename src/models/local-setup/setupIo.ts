@@ -1,6 +1,6 @@
 import { formatSecondsShort } from '../../platform/text/format.js'
 import { execFile, spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { localFetch } from '../roads/local/localFetch.js'
@@ -29,10 +29,6 @@ export interface ResolvedSetupIo {
   signal?: AbortSignal
   fetchImpl: typeof fetch
   timeoutMs: number
-  which: (name: string) => Promise<string | undefined>
-  exists: (path: string) => boolean
-  realpath: (path: string) => string | undefined
-  exec: (file: string, args: string[], opts?: ExecOptions) => Promise<ExecResult>
   totalMemoryBytes: number
   parallelSlots?: number
   setAppState?: SessionModelSetter
@@ -59,9 +55,9 @@ export function shellArgv(platform: NodeJS.Platform, command: string): string[] 
   return commandShellArgv(command, platform)
 }
 
-function whichOnPath(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
-  const dirs = envPathDirs(env, platform)
-  const exts = pathLookupExtensions(env, platform)
+export function whichOnPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  const dirs = envPathDirs(env, process.platform)
+  const exts = pathLookupExtensions(env, process.platform)
   for (const dir of dirs) {
     for (const ext of exts) {
       const candidate = join(dir, `${name}${ext}`)
@@ -71,7 +67,7 @@ function whichOnPath(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Plat
   return undefined
 }
 
-function defaultRealpath(path: string): string | undefined {
+export function realpathOf(path: string): string | undefined {
   try {
     return realpathSync(path)
   } catch (error) {
@@ -80,7 +76,7 @@ function defaultRealpath(path: string): string | undefined {
   }
 }
 
-function defaultExec(file: string, args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
+export function runSetupCommand(file: string, args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
   if (opts.detached) {
     return new Promise(resolve => {
       try {
@@ -136,10 +132,6 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     fetchImpl: localFetch,
     timeoutMs: SETUP_READ_TIMEOUT_MS,
-    which: async name => whichOnPath(name, env, platform),
-    exists: (path: string) => existsSync(path),
-    realpath: defaultRealpath,
-    exec: defaultExec,
     totalMemoryBytes: totalmem(),
     ...(parallelSlots !== undefined ? { parallelSlots } : {}),
     ...(io.setAppState !== undefined ? { setAppState: io.setAppState } : {}),

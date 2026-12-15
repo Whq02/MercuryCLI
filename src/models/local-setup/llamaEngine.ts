@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
@@ -12,7 +12,7 @@ import { fetchLlamaRelease, keptLlamaServer, llamaGpuOf, LlamaInstallError, llam
 import type { EngineGpu } from '../local-engine/server/models.js'
 import type { GgufHeader, GgufMachine } from './ggufFit.js'
 import { ggufLazyOnCpu } from './ggufModels.js'
-import { resolveSetupIo, type ResolvedSetupIo } from './setupIo.js'
+import { resolveSetupIo, runSetupCommand, whichOnPath, type ResolvedSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
 export interface LlamaEngine { path: string; where: 'named' | 'mercury' | 'path' | 'homebrew'; build?: number; commit?: string; flags: ReadonlySet<string>; card?: EngineGpu; unstartable?: string }
@@ -68,16 +68,16 @@ async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: 
   const key = path + '\0' + stamp + '\0'
   const known = read.get(key)
   if (known !== undefined) return { ...known, where }
-  const version = await io.exec(path, ['--version'], { timeoutMs: 15_000 })
+  const version = await runSetupCommand(path, ['--version'], { timeoutMs: 15_000 })
   const said = llamaBuildOf(version.stdout + '\n' + version.stderr)
   if (said.build === undefined && said.commit === undefined) {
     const loader = version.stderr.trim().split('\n')[0]!
     const unstartable = llamaServerStartsOutcome({ code: version.rc, ...(loader !== '' ? { failed: loader } : {}) }, io.platform, retry)
     return unstartable === undefined ? undefined : { path, where, flags: new Set(), unstartable }
   }
-  const help = await io.exec(path, ['--help'], { timeoutMs: 15_000 })
+  const help = await runSetupCommand(path, ['--help'], { timeoutMs: 15_000 })
   const flags = llamaFlagsOf(help.stdout + '\n' + help.stderr)
-  const devices = hostOsFamily(io.platform) !== 'darwin' && flags.has(LLAMA_DEVICES_FLAG) ? await io.exec(path, [LLAMA_DEVICES_FLAG], { timeoutMs: 15_000 }) : undefined
+  const devices = hostOsFamily(io.platform) !== 'darwin' && flags.has(LLAMA_DEVICES_FLAG) ? await runSetupCommand(path, [LLAMA_DEVICES_FLAG], { timeoutMs: 15_000 }) : undefined
   const card = devices !== undefined ? llamaGpuOf(devices.stdout + '\n' + devices.stderr) : undefined
   const engine: LlamaEngine = { path, where, ...said, flags, ...(card !== undefined ? { card } : {}) }
   read.set(key, engine)
@@ -87,7 +87,7 @@ async function readLlamaEngine(path: string, where: LlamaEngine['where'], seam: 
 export async function nameLlamaServer(path: string, seam: SetupIo = {}): Promise<LlamaEngine> {
   const io = resolveSetupIo(seam)
   const file = path.trim()
-  if (file === '' || !io.exists(file)) throw new Error(`No file at ${file || 'that path'}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.`)
+  if (file === '' || !existsSync(file)) throw new Error(`No file at ${file || 'that path'}: type the full path of a llama-server, such as /opt/llama.cpp/build/bin/llama-server.`)
   const engine = await readLlamaEngine(file, 'named', seam, 'name it again')
   if (engine?.unstartable !== undefined) throw new Error(`${file}: ${engine.unstartable}`)
   if (engine === undefined) throw new Error(`${file} did not answer --version as llama.cpp's llama-server does: name the llama-server of a llama.cpp build.`)
@@ -100,13 +100,13 @@ export async function llamaServerPaths(seam: SetupIo = {}): Promise<{ path: stri
   const found: { path: string; where: LlamaEngine['where'] }[] = []
   const add = (path: string | undefined, where: LlamaEngine['where']): void => { if (path !== undefined && !found.some(row => row.path === path)) found.push({ path, where }) }
   const remembered = namedLlamaServer()
-  if (remembered !== undefined && io.exists(remembered)) add(remembered, 'named')
+  if (remembered !== undefined && existsSync(remembered)) add(remembered, 'named')
   for (const bin of llamaRuntimeBins(io.home, io.env)) {
     const built = join(bin, executableName('llama-server', io.platform))
-    if (io.exists(built)) add(built, 'mercury')
+    if (existsSync(built)) add(built, 'mercury')
   }
-  add(await io.which('llama-server'), 'path')
-  if (io.platform === 'darwin') for (const path of ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server']) if (io.exists(path)) add(path, 'homebrew')
+  add(whichOnPath('llama-server', io.env), 'path')
+  if (io.platform === 'darwin') for (const path of ['/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server']) if (existsSync(path)) add(path, 'homebrew')
   return found
 }
 

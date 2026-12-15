@@ -2,7 +2,7 @@ import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
 import { findLlamaServer } from '../../../../models/local-setup/ggufServer.js'
-import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
+import { runSetupCommand } from '../../../../models/local-setup/setupIo.js'
 import { sleep } from '../../../../platform/async/sleep.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 import { getCwd } from '../../../../platform/files/cwd.js'
@@ -114,7 +114,7 @@ function servedFile(props: string): string | undefined {
 
 async function buildOf(command: string): Promise<{ version: string; build: number } | undefined> {
   try {
-    const ran = await resolveSetupIo().exec(command, ['--version'], { timeoutMs: 5000 })
+    const ran = await runSetupCommand(command, ['--version'], { timeoutMs: 5000 })
     const found = /version:\s*(\S+)\s*\(build (\d+)/.exec(ran.stdout + '\n' + ran.stderr)
     return found === null ? undefined : { version: found[1]!, build: Number(found[2]) }
   } catch (error) {
