@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { formatTimeLimit } from '../../platform/text/format.js'
 
-import type { LSPServerInstance, LspStartFailure } from './LSPServerInstance.js'
+import type { LSPServerInstance } from './LSPServerInstance.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const LANGUAGE_LABELS: Record<string, string> = {

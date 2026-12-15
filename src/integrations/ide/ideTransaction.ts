@@ -486,7 +486,7 @@ function shortStep(step: TxStep): string {
   return text.length > 100 ? `${text.slice(0, 99)}…` : text
 }
 
-function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
+function evidenceGapOf(check: TxStep): string | null {
   if (check.outcome === 'failed') {
     return `the newest check since the last change failed (${shortStep(check)}) — fix the cause and run it again, or finish with verdict "failed"`
   }
@@ -508,7 +508,7 @@ function updateFailures(record: Pick<TxRecord, 'steps' | 'outstanding'>, step: T
   const { outstanding, resolved } = reconcileChecks(record.outstanding ?? [], step, () => {
     const last = lastLandedChangeIndex(record.steps)
     const start = step.check?.startedAt ?? step.at
-    return (last < 0 || start >= record.steps[last]!.at) && evidenceGapOf(step, record.steps.slice(last + 1)) === null
+    return (last < 0 || start >= record.steps[last]!.at) && evidenceGapOf(step) === null
   })
   record.outstanding = outstanding
   const selection = selectionNote(step.check)
