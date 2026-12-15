@@ -1,9 +1,9 @@
-
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as TS from 'typescript'
+import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -14,7 +14,7 @@ export type TsModule = typeof TS
 export interface TsResolution {
   state: 'ok'
   modulePath: string
-  source: 'workspace' | 'vendored'
+  source: 'override' | 'workspace' | 'vendored'
 }
 
 export interface TsResolutionFailure {
@@ -71,6 +71,17 @@ export function resolvePackagedTypescript(): { modulePath: string; version?: str
 }
 
 export function resolveStructureTypescript(root: string): TsResolution | TsResolutionFailure {
+  const override = flagEnv('MERCURY_TYPESCRIPT_VENDOR_DIR')
+  if (override && override !== '') {
+    const candidate = path.join(override, 'typescript.js')
+    if (existsSync(candidate) && tryLoad(candidate)) {
+      return { state: 'ok', modulePath: candidate, source: 'override' }
+    }
+    return {
+      state: 'unavailable',
+      note: `MERCURY_TYPESCRIPT_VENDOR_DIR (${candidate}) is missing or not a compiler`,
+    }
+  }
   const workspace = resolveWorkspace(root)
   if (workspace && tryLoad(workspace)) {
     return { state: 'ok', modulePath: workspace, source: 'workspace' }

@@ -1,3 +1,4 @@
+import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { readStoredBraveSearchApiKey } from '../../../models/sign-in/account-ledger/providerSecrets.js'
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
@@ -19,6 +20,10 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 const BRAVE_WEB_SEARCH_URL = 'https://api.search.brave.com/res/v1/web/search'
 const REQUEST_TIMEOUT_MS = 15_000
 const BRAVE_MAX_COUNT = 20
+
+function braveSearchUrl(): string {
+  return flagEnv('MERCURY_SEARCH_BRAVE_URL')?.trim() || BRAVE_WEB_SEARCH_URL
+}
 
 export type SearchKeySource = 'env' | 'stored'
 
@@ -78,7 +83,7 @@ async function requestBraveSearch(request: SearchRequest, io: KeyedSearchIo): Pr
   if (!key) return searchFailure('no-backend', 'brave', 'no Brave Search key (set BRAVE_API_KEY)')
   const fetchImpl = io.fetchImpl ?? getApiFetch()
   const proxyOptions = io.fetchImpl ? {} : getProxyFetchOptions()
-  const url = new URL(BRAVE_WEB_SEARCH_URL)
+  const url = new URL(braveSearchUrl())
   url.searchParams.set('q', operatorSearchQuery(request))
   url.searchParams.set('count', String(Math.min(BRAVE_MAX_COUNT, Math.max(1, request.maxResults ?? DEFAULT_MAX_RESULTS))))
   url.searchParams.set('text_decorations', '0')
