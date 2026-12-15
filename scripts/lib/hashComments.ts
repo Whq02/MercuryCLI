@@ -1,5 +1,5 @@
 import { isMap, isScalar, isSeq, Lexer, parseDocument, Scalar } from 'yaml'
-import { scriptComments } from './commentBytes.mjs'
+import { commentRanges } from './commentBytes.mjs'
 
 type HashKind =
   | 'shell'
@@ -21,11 +21,7 @@ type HashKind =
   | 'ini'
   | 'ignore'
   | 'dockerfile'
-type HashComment = { pos: number; end: number; keep: string | null; embedded: boolean }
-type Form = 'comment' | 'module docstring' | 'docstring' | 'statement'
-type Found = { pos: number; end: number; kind: HashKind; form: Form; embedded: boolean; kept?: string }
-type Place = { path: string; text: string; pos: number; line: number; column: number; before: string; form: Form; embedded: boolean }
-type KeepRule = { name: string; reader: string; kinds: HashKind[]; prose?: true; test: (comment: string, at: Place) => boolean }
+type Found = { pos: number; end: number; kind: HashKind; embedded: boolean }
 
 const HASH_KINDS: [kind: HashKind, extensions: string[]][] = [
   ['typescript', ['ts', 'tsx', 'mts', 'cts']],
@@ -46,62 +42,8 @@ const HASH_KINDS: [kind: HashKind, extensions: string[]][] = [
   ['nix', ['nix']],
   ['ini', ['cfg', 'godot', 'tscn', 'tres', 'import']],
 ]
-export const PLAIN_EXTENSIONS = [
-  'md', 'txt', 'patch', 'tsv', 'html', 'xml', 'svg', 'lock', 'sse', 'png', 'jsonl', 'sig', 'sha256', 'zip', 'xlsx', 'wav', 'typed', 'tgz', 'bin', 'tar', 'tap', 'sqlite', 'rtf', 'pptx', 'pdf', 'odt', 'license', 'gif', 'epub', 'docx',
-]
-export const PLAIN_NAMES = ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES', 'COPYING.RUNTIME', '.node-version', 'media-memory']
 const IGNORE_NAMES = ['.gitignore', '.gitattributes', '.dockerignore', '.npmignore']
 const KIND_BY_EXTENSION = new Map<string, HashKind>(HASH_KINDS.flatMap(([kind, extensions]) => extensions.map((extension): [string, HashKind] => [extension, kind])))
-const HASH_STYLE: HashKind[] = ['shell', 'fish', 'python', 'yaml', 'gdscript', 'powershell', 'toml', 'sed', 'nix', 'ignore', 'dockerfile']
-
-export const HASH_KEEP_RULES: KeepRule[] = [
-  { name: 'shebang', reader: 'the kernel', kinds: ['shell', 'fish', 'python', 'sed'], test: (c, at) => !at.embedded && at.pos === 0 && /^#!\s*\/\S+( \S+)*$/.test(c) },
-  {
-    name: 'action pin',
-    reader: 'the person who moves the pin',
-    kinds: ['yaml'],
-    test: (c, at) => !at.embedded && /\buses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} $/.test(at.before) && /^# (v\d+(\.\d+){0,2}|stable)$/.test(c),
-  },
-  {
-    name: 'requires',
-    reader: 'PowerShell',
-    kinds: ['powershell'],
-    test: (c, at) => at.before.trim() === '' && /^#requires -(version \d+(\.\d+){0,3}|psedition (core|desktop)|runasadministrator)$/i.test(c),
-  },
-  {
-    name: 'generated marker',
-    reader: "the product's generated-file ward (GENERATED_MARKER)",
-    kinds: HASH_STYLE,
-    test: (c, at) => !at.embedded && /^# (generated|composed|managed) by (bun run |bun |node |bash |sh |python3? )?([A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(ts|tsx|mts|mjs|cjs|js|sh|py)( — do not hand-edit)?$/.test(c),
-  },
-  {
-    name: 'encoding',
-    reader: 'CPython',
-    kinds: ['python'],
-    test: (c, at) => !at.embedded && at.line < 2 && /^# (-\*- coding: [-\w.]+ -\*-|coding[:=] ?[-\w.]+|vim: set fileencoding=[-\w.]+ :)$/.test(c),
-  },
-  { name: 'quiet', reader: 'sed', kinds: ['sed'], test: (c, at) => at.pos === 0 && c === '#n' },
-  { name: 'compdef', reader: 'zsh compinit', kinds: ['shell'], test: (c, at) => !at.embedded && at.pos === 0 && /^#compdef( [\w.-]+)+$/.test(c) },
-  {
-    name: 'read docstring',
-    reader: 'the module itself, through __doc__',
-    kinds: ['python'],
-    prose: true,
-    test: (_c, at) => !at.embedded && at.form === 'module docstring' && /(^|[^\w.])__doc__\b/.test(at.text),
-  },
-  {
-    name: 'sdk docstring',
-    reader: "an SDK user's editor and help()",
-    kinds: ['python'],
-    prose: true,
-    test: (_c, at) => !at.embedded && at.path.startsWith('sdk-py/src/') && (at.form === 'docstring' || at.form === 'module docstring'),
-  },
-]
-
-export const SCRIPT_KEEP_READERS: [name: string, reader: string][] = [
-  ['reference', 'the TypeScript compiler'],
-  ['ts directive', 'the TypeScript compiler'],
-]
 
 function lineEndOf(text: string, from: number): number {
   const n = text.indexOf('\n', from)
@@ -117,24 +59,23 @@ function nameOf(path: string): { name: string; extension: string | null } {
 export function hashCandidate(path: string): boolean {
   const { name, extension } = nameOf(path)
   if (IGNORE_NAMES.includes(name) || /\.dockerignore$/.test(name) || /^Dockerfile(\.|$)/.test(name)) return true
-  if (extension === null) return !PLAIN_NAMES.includes(name)
-  return KIND_BY_EXTENSION.has(extension)
+  return extension === null || KIND_BY_EXTENSION.has(extension)
 }
 
-export function hashKindOf(path: string, text: string): HashKind | null {
+function hashKindOf(path: string, text: string): HashKind | null {
   const { name, extension } = nameOf(path)
   if (IGNORE_NAMES.includes(name) || /\.dockerignore$/.test(name)) return 'ignore'
   if (/^Dockerfile(\.|$)/.test(name)) return 'dockerfile'
   if (extension !== null) return KIND_BY_EXTENSION.get(extension) ?? null
-  if (PLAIN_NAMES.includes(name) || text.includes('\u0000')) return null
   const first = text.slice(0, lineEndOf(text, 0))
   if (first.startsWith('#!')) {
     if (/\bpython[0-9.]*\b/.test(first)) return 'python'
     if (/\b(node|bun|deno)\b/.test(first)) return 'javascript'
     if (/\bfish\b/.test(first)) return 'fish'
     if (/\b(pwsh|powershell)\b/.test(first)) return 'powershell'
+    return 'shell'
   }
-  return 'shell'
+  return null
 }
 
 type Frame = { kind: 'cmd' | 'paren' | 'sub' | 'tick' | 'dq' | 'param' | 'arith'; depth: number; cases: number; quoted: boolean }
@@ -236,7 +177,7 @@ function shellFound(text: string, offset = 0, embedded = false): Found[] {
   const body = (doc: HereDocument, from: number, to: number): void => {
     if (to <= from || doc.command === null) return
     const inner = text.slice(from, to)
-    if (doc.command === ':' || doc.command === 'true') out.push({ pos: offset + from, end: offset + to - (inner.endsWith('\n') ? 1 : 0), kind: 'shell', form: 'comment', embedded: true })
+    if (doc.command === ':' || doc.command === 'true') out.push({ pos: offset + from, end: offset + to - (inner.endsWith('\n') ? 1 : 0), kind: 'shell', embedded: true })
     else if (/^python[0-9.]*$/.test(doc.command)) out.push(...pythonFound(inner, 'python', offset + from, true))
     else if (/^(ba|da|z)?sh$/.test(doc.command)) out.push(...shellFound(inner, offset + from, true))
   }
@@ -322,7 +263,7 @@ function shellFound(text: string, offset = 0, embedded = false): Found[] {
         const tick = text.indexOf('`', i)
         if (tick !== -1 && tick < end) end = tick
       }
-      out.push({ pos: offset + i, end: offset + end, kind: 'shell', form: 'comment', embedded })
+      out.push({ pos: offset + i, end: offset + end, kind: 'shell', embedded })
       i = end
       continue
     }
@@ -435,7 +376,7 @@ function fishFound(text: string): Found[] {
     const c = text[i]!
     if (c === '#' && tokenStart) {
       const end = lineEndOf(text, i)
-      out.push({ pos: i, end, kind: 'fish', form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind: 'fish', embedded: false })
       i = end
     } else if (c === "'" || c === '"') {
       i++
@@ -454,22 +395,12 @@ function fishFound(text: string): Found[] {
 }
 
 const STRING_PREFIX = /^(?:[rRuUbB]|[bB][rR]|[rR][bB])?(?=['"])/
-const FORMAT_PREFIX = /^(?:[fF]|[fF][rR]|[rR][fF])(?=['"])/
 
 function pythonFound(text: string, kind: 'python' | 'gdscript', offset = 0, embedded = false): Found[] {
   const out: Found[] = []
   const n = text.length
   const multiline = kind === 'gdscript'
   let i = 0
-  let depth = 0
-  let code = false
-  let onlyStrings = true
-  let firstString = -1
-  let lastString = -1
-  let keyword = ''
-  let colon = false
-  let first = true
-  let header = false
   const skipString = (from: number): number => {
     const quote = text[from]!
     const triple = text.startsWith(quote.repeat(3), from)
@@ -483,77 +414,21 @@ function pythonFound(text: string, kind: 'python' | 'gdscript', offset = 0, embe
     }
     return n
   }
-  const endLine = (): void => {
-    if (code && onlyStrings && firstString !== -1) out.push({ pos: offset + firstString, end: offset + lastString, kind, form: kind === 'gdscript' ? 'statement' : first ? 'module docstring' : header ? 'docstring' : 'statement', embedded })
-    if (code) {
-      header = colon && (keyword === 'def' || keyword === 'class')
-      first = false
-    }
-    code = false
-    onlyStrings = true
-    firstString = -1
-    lastString = -1
-    keyword = ''
-    colon = false
-  }
   while (i < n) {
     const c = text[i]!
     if (c === '#') {
       const end = lineEndOf(text, i)
-      out.push({ pos: offset + i, end: offset + end, kind, form: 'comment', embedded })
+      out.push({ pos: offset + i, end: offset + end, kind, embedded })
       i = end
-      continue
-    }
-    if (c === '\n') {
-      if (depth === 0) endLine()
-      i++
-      continue
-    }
-    if (c === '\\' && text[i + 1] === '\n') {
-      i += 2
-      continue
-    }
-    if (c === ' ' || c === '\t' || c === '\r' || c === '\f') {
-      i++
       continue
     }
     const prefix = c === '"' || c === "'" ? '' : STRING_PREFIX.exec(text.slice(i, i + 3))?.[0]
     if (prefix !== undefined && (prefix === '' || !/[\w.]/.test(text[i - 1] ?? ''))) {
-      const start = i
       i = skipString(i + prefix.length)
-      if (depth === 0) {
-        if (!code) firstString = start
-        if (onlyStrings) lastString = i
-        code = true
-        colon = false
-      }
       continue
     }
-    const format = FORMAT_PREFIX.exec(text.slice(i, i + 3))?.[0]
-    if (format !== undefined && !/[\w.]/.test(text[i - 1] ?? '')) {
-      i = skipString(i + format.length)
-      code = true
-      onlyStrings = false
-      colon = false
-      continue
-    }
-    if (depth === 0 && !code && /[A-Za-z_]/.test(c)) {
-      const word = /^[A-Za-z_]\w*/.exec(text.slice(i, i + 40))![0]
-      keyword = word === 'async' ? (/^async\s+def\b/.test(text.slice(i, i + 40)) ? 'def' : word) : word
-      code = true
-      onlyStrings = false
-      colon = false
-      i += word.length
-      continue
-    }
-    if (c === '(' || c === '[' || c === '{') depth++
-    else if (c === ')' || c === ']' || c === '}') depth = Math.max(0, depth - 1)
-    code = true
-    onlyStrings = false
-    colon = depth === 0 && c === ':'
     i++
   }
-  if (depth === 0) endLine()
   return out
 }
 
@@ -567,7 +442,7 @@ function quotedFound(text: string, kind: HashKind, rules: QuoteRules): Found[] {
     const c = text[i]!
     if (c === '#') {
       const end = lineEndOf(text, i)
-      out.push({ pos: i, end, kind, form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind, embedded: false })
       i = end
       continue
     }
@@ -600,14 +475,14 @@ function powershellFound(text: string, offset = 0, embedded = false): Found[] {
     if (c === '<' && text[i + 1] === '#') {
       const close = text.indexOf('#>', i + 2)
       const end = close === -1 ? n : close + 2
-      out.push({ pos: offset + i, end: offset + end, kind: 'powershell', form: 'comment', embedded })
+      out.push({ pos: offset + i, end: offset + end, kind: 'powershell', embedded })
       i = end
     } else if (c === '@' && (text[i + 1] === '"' || text[i + 1] === "'") && /^[ \t]*\r?\n/.test(text.slice(i + 2, i + 80))) {
       const close = text.indexOf(`\n${text[i + 1]}@`, i + 2)
       i = close === -1 ? n : close + 3
     } else if (c === '#' && (i === 0 || !/[\w.:\\$#`@~-]/.test(text[i - 1]!))) {
       const end = lineEndOf(text, i)
-      out.push({ pos: offset + i, end: offset + end, kind: 'powershell', form: 'comment', embedded })
+      out.push({ pos: offset + i, end: offset + end, kind: 'powershell', embedded })
       i = end
     } else if (c === "'") {
       i++
@@ -661,7 +536,7 @@ function sedFound(text: string): Found[] {
     if (i >= n) break
     if (text[i] === '#') {
       const end = lineEndOf(text, i)
-      out.push({ pos: i, end, kind: 'sed', form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind: 'sed', embedded: false })
       i = end
       continue
     }
@@ -686,7 +561,7 @@ function sedFound(text: string): Found[] {
     else if ('btT'.includes(command)) while (i < n && !/[;\n}]/.test(text[i]!)) i++
     else if (command === '#') {
       const end = lineEndOf(text, i - 1)
-      out.push({ pos: i - 1, end, kind: 'sed', form: 'comment', embedded: false })
+      out.push({ pos: i - 1, end, kind: 'sed', embedded: false })
       i = end
     }
   }
@@ -708,7 +583,7 @@ function slashFound(text: string, kind: HashKind, rules: SlashRules): Found[] {
     const c = text[i]!
     if (c === '/' && text[i + 1] === '/') {
       const end = lineEndOf(text, i)
-      out.push({ pos: i, end, kind, form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind, embedded: false })
       i = end
     } else if (c === '/' && text[i + 1] === '*') {
       let depth = 1
@@ -722,7 +597,7 @@ function slashFound(text: string, kind: HashKind, rules: SlashRules): Found[] {
           j += 2
         } else j++
       }
-      out.push({ pos: i, end: j, kind, form: 'comment', embedded: false })
+      out.push({ pos: i, end: j, kind, embedded: false })
       i = j
     } else if (rules.verbatim && (c === '@' || c === '$') && /^[@$]{1,2}"/.test(text.slice(i, i + 3)) && text.slice(i, i + 3).includes('@')) {
       let j = text.indexOf('"', i) + 1
@@ -761,12 +636,12 @@ function nixFound(text: string): Found[] {
     const c = text[i]!
     if (c === '#') {
       const end = lineEndOf(text, i)
-      out.push({ pos: i, end, kind: 'nix', form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind: 'nix', embedded: false })
       i = end
     } else if (c === '/' && text[i + 1] === '*') {
       const close = text.indexOf('*/', i + 2)
       const end = close === -1 ? n : close + 2
-      out.push({ pos: i, end, kind: 'nix', form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind: 'nix', embedded: false })
       i = end
     } else if (c === "'" && text[i + 1] === "'") {
       let j = i + 2
@@ -787,7 +662,7 @@ function lineFound(text: string, kind: HashKind, mark: string): Found[] {
   while (i < text.length) {
     const end = lineEndOf(text, i)
     const indent = /^[ \t]*/.exec(text.slice(i, end))![0].length
-    if (text[i + indent] === mark) out.push({ pos: i + indent, end, kind, form: 'comment', embedded: false })
+    if (text[i + indent] === mark) out.push({ pos: i + indent, end, kind, embedded: false })
     i = end + 1
   }
   return out
@@ -805,12 +680,12 @@ function jsonFound(text: string): Found[] {
       i++
     } else if (c === '/' && text[i + 1] === '/') {
       const end = lineEndOf(text, i)
-      out.push({ pos: i, end, kind: 'json', form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind: 'json', embedded: false })
       i = end
     } else if (c === '/' && text[i + 1] === '*') {
       const close = text.indexOf('*/', i + 2)
       const end = close === -1 ? n : close + 2
-      out.push({ pos: i, end, kind: 'json', form: 'comment', embedded: false })
+      out.push({ pos: i, end, kind: 'json', embedded: false })
       i = end
     } else i++
   }
@@ -818,7 +693,7 @@ function jsonFound(text: string): Found[] {
 }
 
 function scriptFound(path: string, text: string, kind: 'typescript' | 'javascript', offset = 0, embedded = false): Found[] {
-  return scriptComments(path, text).map(range => ({ pos: offset + range.pos, end: offset + range.end, kind, form: 'comment' as const, embedded, ...(range.keep === null ? {} : { kept: range.keep }) }))
+  return commentRanges(path, text).map(range => ({ pos: offset + range.pos, end: offset + range.end, kind, embedded }))
 }
 
 function yamlFound(text: string): Found[] {
@@ -830,7 +705,7 @@ function yamlFound(text: string): Found[] {
       scalar = token === '\u001f'
       continue
     }
-    if (!scalar && token.startsWith('#')) out.push({ pos: offset, end: offset + token.length, kind: 'yaml', form: 'comment', embedded: false })
+    if (!scalar && token.startsWith('#')) out.push({ pos: offset, end: offset + token.length, kind: 'yaml', embedded: false })
     scalar = false
     offset += token.length
   }
@@ -963,16 +838,14 @@ function found(path: string, text: string, kind: HashKind): Found[] {
   }
 }
 
-export function hashComments(path: string, text: string): HashComment[] {
+export function hashComments(path: string, text: string): Found[] {
   const kind = hashKindOf(path, text)
   if (kind === null) return []
-  return found(path, text, kind).map(range => {
-    const lineStart = text.lastIndexOf('\n', range.pos - 1) + 1
-    let line = 0
-    for (let at = text.indexOf('\n'); at !== -1 && at < range.pos; at = text.indexOf('\n', at + 1)) line++
-    const comment = text.slice(range.pos, range.end).replace(/\r$/, '')
-    const place: Place = { path, text, pos: range.pos, line, column: range.pos - lineStart, before: text.slice(lineStart, range.pos), form: range.form, embedded: range.embedded }
-    const kept = range.kept ?? HASH_KEEP_RULES.find(rule => rule.kinds.includes(range.kind) && rule.test(comment, place))?.name
-    return { pos: range.pos, end: range.end, keep: kept ?? null, embedded: range.embedded }
+  return found(path, text, kind).filter(range => {
+    const body = text.slice(range.pos, range.end).trimEnd()
+    if (!range.embedded && range.pos === 0 && /^#!|^#compdef |^#n$/.test(body)) return false
+    if (range.kind === 'powershell' && /^#requires -/i.test(body)) return false
+    if (range.kind === 'python' && /^# (-\*- )?coding[:=]/.test(body)) return false
+    return range.embedded || !/^# (generated|composed|managed) by /.test(body)
   })
 }
