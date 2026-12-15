@@ -30,11 +30,7 @@ function codexDeclaredCapabilities(): Partial<
   }
 }
 
-interface CodexSeatOptions {
-  cwd?: string
-}
-
-export function codexSeatTransport(opts: CodexSeatOptions = {}): ExternalSeatTransport {
+export function codexSeatTransport(): ExternalSeatTransport {
   let child: NdjsonChildLike | null = null
   const eventListeners = new Set<(evt: SeatEvent) => void>()
   const lifecycleListeners = new Set<(s: 'connected' | 'disconnected' | 'exited') => void>()
@@ -42,7 +38,7 @@ export function codexSeatTransport(opts: CodexSeatOptions = {}): ExternalSeatTra
 
   const ensureChild = (): NdjsonChildLike => {
     if (child) return child
-    const c = realNdjsonChild('codex', ['app-server'], { cwd: opts.cwd })
+    const c = realNdjsonChild('codex', ['app-server'], {})
     child = c
     c.onLine(line => {
       let parsed: Record<string, unknown>

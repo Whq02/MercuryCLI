@@ -12,7 +12,7 @@ const call: LocalCommandCall = async (args: string, context) => {
     const { attachExternalSeat } = await import('../../crew/crewmates/seatBridge.js')
     if (kind === 'codex') {
       const { codexSeatTransport } = await import('../../crew/crewmates/adapters/codex.js')
-      const seat = await attachExternalSeat(codexSeatTransport({}))
+      const seat = await attachExternalSeat(codexSeatTransport())
       return {
         type: 'text',
         value: `· attached ${seat.displayName} — seat ${seat.seatId} · agent ${seat.agentId} · ${seat.protocol} · ${seat.revision}`,

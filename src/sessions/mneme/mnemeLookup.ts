@@ -98,7 +98,6 @@ interface RankingOptions {
   dir?: string
   exclude?: ReadonlySet<string>
   usage?: Record<string, UsageRecord>
-  now?: number
 }
 
 export function candidates(dir: string): LookupCandidate[] {
@@ -190,7 +189,7 @@ export function scoreCandidates(query: string, pool: readonly LookupCandidate[],
 
 function scoredForRanking(query: string, pool: readonly LookupCandidate[], opts: RankingOptions): ScoredCandidate[] {
   const scoredPool = opts.usage ? pool.map(candidate => ({ ...candidate, useCount: candidate.seq !== undefined ? usageOf(candidate.seq, opts.usage!).count : candidate.useCount })) : pool
-  const scored = scoreCandidates(query, scoredPool, opts.now).filter(hit => !opts.exclude?.has(hit.id))
+  const scored = scoreCandidates(query, scoredPool).filter(hit => !opts.exclude?.has(hit.id))
   noteMemoryScores(query, scored, opts.dir)
   return scored
 }
