@@ -96,22 +96,19 @@ async function sameInstallation(local: Pick<Serving, 'buildTree' | 'version'>, k
   return sameManagedInstallation(ours, { script, node, tree: keeper.buildTree, version: keeper.version }, argv[1])
 }
 
-export function pipeKeeperArguments(read: typeof processArgv) {
-  let held: (PeerProcess & { reading: ReturnType<typeof processArgv> }) | undefined
-  return async ({ pid, startedAtMs }: PeerProcess): ReturnType<typeof processArgv> => {
-    if (held?.pid !== pid || held.startedAtMs !== startedAtMs) held = { pid, startedAtMs, reading: read(pid) }
-    const entry = held
-    let argv: readonly string[] | null = null
-    try {
-      argv = await entry.reading
-      return held === entry && argv?.length ? argv : null
-    } finally {
-      if (held === entry && !argv?.length) held = undefined
-    }
+let held: (PeerProcess & { reading: ReturnType<typeof processArgv> }) | undefined
+
+async function pipeArguments({ pid, startedAtMs }: PeerProcess): ReturnType<typeof processArgv> {
+  if (held?.pid !== pid || held.startedAtMs !== startedAtMs) held = { pid, startedAtMs, reading: processArgv(pid) }
+  const entry = held
+  let argv: readonly string[] | null = null
+  try {
+    argv = await entry.reading
+    return held === entry && argv?.length ? argv : null
+  } finally {
+    if (held === entry && !argv?.length) held = undefined
   }
 }
-
-const pipeArguments = pipeKeeperArguments(processArgv)
 
 export type KeeperEpoch = { readonly id: string; readonly releases: number; readonly pid: number }
 
