@@ -34,9 +34,7 @@ export const SUB_MODEL_CONTAINERS: readonly SubModelContainer[] = ['advisor']
 
 export const SUB_MODEL_UNSET_HINT = 'use /submodels to pin one of the available model catalogues'
 
-export function subModelEnvVar(_container: SubModelContainer): string {
-  return 'MERCURY_ADVISOR_MODEL'
-}
+export const SUB_MODEL_ENV_VAR = 'MERCURY_ADVISOR_MODEL'
 
 function canonicalSubModelId(value: string): string {
   return stripContext1m(parseUserSpecifiedModel(stripContext1m(value.trim())))
@@ -61,7 +59,7 @@ function savedSubModels(): ReturnType<typeof getGlobalConfig>['subModels'] {
 }
 
 export function resolveSubModel(container: SubModelContainer): SubModelResolution {
-  const envVar = subModelEnvVar(container)
+  const envVar = SUB_MODEL_ENV_VAR
   const envRaw = flagEnv(envVar)
   if (envRaw !== undefined && envRaw.trim() !== '') {
     const model = canonicalSubModelId(envRaw)
@@ -270,7 +268,7 @@ export function setSubModel(
   container: SubModelContainer,
   modelId: string | null,
 ): SubModelSetResult {
-  const envVar = subModelEnvVar(container)
+  const envVar = SUB_MODEL_ENV_VAR
   const envRaw = flagEnv(envVar)
   if (envRaw !== undefined && envRaw.trim() !== '') {
     return {
@@ -278,7 +276,7 @@ export function setSubModel(
       reason: `${container} is pinned by ${envVar} this session — unset it to pick here`,
     }
   }
-  const label = containerLabel(container)
+  const label = CONTAINER_LABEL
   if (modelId === null) {
     const had = getGlobalConfig().subModels?.[container] !== undefined
     if (had) {
@@ -321,13 +319,8 @@ export function setSubModel(
 }
 
 
-function containerLabel(_container: SubModelContainer): string {
-  return 'Advisor'
-}
-
-function subModelEffortContext(_container: SubModelContainer): EffortTruthContext {
-  return { thinkingEnabled: false }
-}
+const CONTAINER_LABEL = 'Advisor'
+const SUB_MODEL_EFFORT_CONTEXT: EffortTruthContext = { thinkingEnabled: false }
 
 function resolveSubModelEffort(container: SubModelContainer): EffortLevel | undefined {
   const stored = savedSubModels()?.effort?.[container]
@@ -339,20 +332,20 @@ export type SubModelEffortStrip =
   | { kind: 'none'; receipt: string }
 
 export function subModelEffortStrip(container: SubModelContainer, model: string): SubModelEffortStrip {
-  const truth = resolveEffortTruth(model, undefined, subModelEffortContext(container))
+  const truth = resolveEffortTruth(model, undefined, SUB_MODEL_EFFORT_CONTEXT)
   if (!truth.supportsEffort) {
     return { kind: 'none', receipt: `${model} has ${NO_EFFORT_CONTROL_LABEL}` }
   }
   if (truth.suppressedBy === 'thinking-off') {
     return {
       kind: 'none',
-      receipt: `${model}: its effort dial is its reasoning dial, and ${containerLabel(container)} calls with thinking off — no level applies`,
+      receipt: `${model}: its effort dial is its reasoning dial, and ${CONTAINER_LABEL} calls with thinking off — no level applies`,
     }
   }
   if (truth.flooredBy === 'thinking-off') {
     return {
       kind: 'none',
-      receipt: `${model}: its effort dial is its reasoning dial, and ${containerLabel(container)} calls with thinking off — it sends ${truth.wire}, the lowest it serves`,
+      receipt: `${model}: its effort dial is its reasoning dial, and ${CONTAINER_LABEL} calls with thinking off — it sends ${truth.wire}, the lowest it serves`,
     }
   }
   const levels = truth.selectable
@@ -377,8 +370,8 @@ export interface SubModelEffortDispatch {
 export function subModelDispatchEffort(container: SubModelContainer, model: string): SubModelEffortDispatch {
   const chosen = resolveSubModelEffort(container)
   if (chosen === undefined) return { effortValue: undefined, chosen }
-  const truth = resolveEffortTruth(model, chosen, subModelEffortContext(container))
-  const label = containerLabel(container)
+  const truth = resolveEffortTruth(model, chosen, SUB_MODEL_EFFORT_CONTEXT)
+  const label = CONTAINER_LABEL
   if (!truth.supportsEffort) {
     return {
       effortValue: undefined,
@@ -401,7 +394,7 @@ export function subModelDispatchEffort(container: SubModelContainer, model: stri
     }
   }
   if (!truth.selectable.includes(chosen)) {
-    const runs = resolveEffortTruth(model, undefined, subModelEffortContext(container)).label
+    const runs = resolveEffortTruth(model, undefined, SUB_MODEL_EFFORT_CONTEXT).label
     return {
       effortValue: undefined,
       chosen,
@@ -414,7 +407,7 @@ export function subModelDispatchEffort(container: SubModelContainer, model: stri
 export function subModelEffortClause(container: SubModelContainer, model: string): string {
   const dispatch = subModelDispatchEffort(container, model)
   if (dispatch.fallback !== undefined) return dispatch.fallback
-  const truth = resolveEffortTruth(model, dispatch.effortValue, subModelEffortContext(container))
+  const truth = resolveEffortTruth(model, dispatch.effortValue, SUB_MODEL_EFFORT_CONTEXT)
   if (!truth.supportsEffort) return NO_EFFORT_CONTROL_LABEL
   if (truth.requestedSource === 'env') return `runs @${truth.label} (pinned by MERCURY_EFFORT_LEVEL)`
   if (dispatch.chosen === undefined) return `runs @${truth.label} (the model default)`
@@ -424,7 +417,7 @@ export function subModelEffortClause(container: SubModelContainer, model: string
 }
 
 export function setSubModelEffort(container: SubModelContainer, effortWord: string | null): SubModelSetResult {
-  const label = containerLabel(container)
+  const label = CONTAINER_LABEL
   if (effortWord === null) {
     const had = getGlobalConfig().subModels?.effort?.[container] !== undefined
     if (had) {

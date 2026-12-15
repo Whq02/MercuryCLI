@@ -21,7 +21,7 @@ import {
   setSubModelEffort,
   subModelEffortClause,
   subModelEffortStrip,
-  subModelEnvVar,
+  SUB_MODEL_ENV_VAR,
   SUB_MODEL_CONTAINERS,
   SUB_MODEL_UNSET_HINT,
   type SubModelContainer,
@@ -70,7 +70,7 @@ export interface SubModelRoutePick {
 
 function containerOriginWords(container: SubModelContainer, resolved: ReturnType<typeof resolveSubModel>): string {
   return resolved.origin === 'env'
-    ? `pinned by ${resolved.envVar ?? subModelEnvVar(container)} — LOCKED`
+    ? `pinned by ${resolved.envVar ?? SUB_MODEL_ENV_VAR} — LOCKED`
     : resolved.origin === 'saved'
       ? 'saved pick'
       : 'no model pinned'

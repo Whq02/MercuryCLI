@@ -19,10 +19,9 @@ export function LoginAccountCard({ family, onSignIn, onBack, onChanged }: { fami
   const { compact } = usePopupCompact()
   const { rows, columns } = useTerminalSize()
   const setAppState = useSetAppStateMaybe()
-  const [version, setVersion] = useState(0)
+  const [, setVersion] = useState(0)
   const [note, setNote] = useState('')
   const armed = useRef<{ id: string; at: number } | null>(null)
-  void version
   const facts = collectLoginsScreenFacts()
   const arm = loginsCatalogue().find(candidate => candidate.row.value === family)!
   const slots = loginsArmSlots(arm, facts.groups.find(group => group.family.id === arm.familyId))

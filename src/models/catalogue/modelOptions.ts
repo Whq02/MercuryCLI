@@ -34,8 +34,6 @@ import { operatorModelFacts } from './modelOverrides.js'
 import { isProviderDisabled } from '../roads/disabledProviders.js'
 import { declaredRouteOf, isCompatModelId } from '../roads/routeLaw.js'
 import {
-  getBestModel,
-  getMarketingNameForModel,
   normalizeModelStringForAPI,
   parseUserSpecifiedModel,
   parseUserSpecifiedModelRaw,
@@ -1272,5 +1270,3 @@ export function focusedOptionSupports1m(value: string): boolean {
   return generation === 'claude-opus-4-6' || generation === 'claude-sonnet-4-6'
 }
 
-void getBestModel
-void getMarketingNameForModel
