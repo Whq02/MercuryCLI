@@ -52,7 +52,7 @@ export interface GoalVerdict {
   road: GoalJudgeRoad
 }
 
-export type GoalJudge = (goal: GoalStatement, evidence: GoalEvidence, signal?: AbortSignal) => Promise<GoalVerdict | null>
+type GoalJudge = (goal: GoalStatement, evidence: GoalEvidence, signal?: AbortSignal) => Promise<GoalVerdict | null>
 
 const GOAL_QUESTION: JevChoiceQuestion = {
   type: 'choice',
@@ -233,16 +233,13 @@ function judgeByClaim(evidence: GoalEvidence): GoalVerdict {
 export async function judgeGoal(
   goal: GoalStatement,
   evidence: GoalEvidence,
-  io: { judge?: GoalJudge | null; signal?: AbortSignal } = {},
+  io: { signal?: AbortSignal } = {},
 ): Promise<GoalVerdict> {
-  const helper = io.judge !== undefined ? io.judge : judgeWithModel
   let answered: GoalVerdict | null = null
-  if (helper !== null) {
-    try {
-      answered = await helper(goal, evidence, io.signal)
-    } catch (error) {
-      logForDebugging(`[mission] the goal judge failed — ${error instanceof Error ? error.message : String(error)}`)
-    }
+  try {
+    answered = await judgeWithModel(goal, evidence, io.signal)
+  } catch (error) {
+    logForDebugging(`[mission] the goal judge failed — ${error instanceof Error ? error.message : String(error)}`)
   }
   if (goalJudgeOpen()) {
     try {

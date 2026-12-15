@@ -262,7 +262,7 @@ function jevJudgeOpen(): boolean {
   return jevStatus(agent, Date.now(), settings).kind === 'ready'
 }
 
-export type ContradictionJudge = (pairs: ReadonlyArray<{ existing: string; candidate: string }>, signal?: AbortSignal) => Promise<Array<number | null>>
+type ContradictionJudge = (pairs: ReadonlyArray<{ existing: string; candidate: string }>, signal?: AbortSignal) => Promise<Array<number | null>>
 
 const judgeWithJev: ContradictionJudge = async (pairs, signal) => {
   const settings = readJevSettings()
@@ -296,7 +296,7 @@ function contradictionHolds(verdict: ContradictionVerdict): boolean {
 export async function judgeContradictions(
   texts: ReadonlyArray<string | null>,
   dir: string,
-  io: { judge?: ContradictionJudge | null; signal?: AbortSignal; exclude?: ReadonlySet<string> } = {},
+  io: { signal?: AbortSignal; exclude?: ReadonlySet<string> } = {},
 ): Promise<Map<number, ContradictionVerdict[]>> {
   const found = new Map<number, ContradictionCandidate[]>()
   texts.forEach((text, index) => {
@@ -304,7 +304,7 @@ export async function judgeContradictions(
     const candidates = contradictionCandidates(text, dir, io.exclude === undefined ? {} : { exclude: io.exclude })
     if (candidates.length > 0) found.set(index, candidates)
   })
-  const judge = io.judge === undefined ? (jevJudgeOpen() ? judgeWithJev : null) : io.judge
+  const judge = jevJudgeOpen() ? judgeWithJev : null
   const verdicts = new Map<number, ContradictionVerdict[]>()
   if (judge === null || found.size === 0) {
     for (const [index, candidates] of found) verdicts.set(index, candidates.map(candidate => ({ candidate, judged: null })))
