@@ -27,7 +27,8 @@ function inputsClause(facts: SeatCeilingFacts): string {
 
 const RUNNER_MB = Math.round(SEAT_COST_BYTES.runner / 2 ** 20)
 
-export function seatsStatus(facts: SeatCeilingFacts = seatCeilingFacts()): string {
+export function seatsStatus(): string {
+  const facts: SeatCeilingFacts = seatCeilingFacts()
   const head =
     facts.source === 'machine'
       ? `Seats: ${seatCeilingValueWords(facts)}${inputsClause(facts)}`

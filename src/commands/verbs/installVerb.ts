@@ -58,7 +58,8 @@ function describePathOutcome(path: PathEntryOutcome, isWindows: boolean, home: s
   return 'note' in path && path.note ? `${line}\n${path.note}` : line
 }
 
-function describePathRemoval(path: PathRemovalOutcome, isWindows: boolean, home: string = homedir()): string | null {
+function describePathRemoval(path: PathRemovalOutcome, isWindows: boolean): string | null {
+  const home: string = homedir()
   switch (path.state) {
     case 'removed':
       return isWindows ? `removed: ${path.dir} from your user PATH` : `removed: the PATH line in ${path.targets.map(t => describePathTarget(t, home)).join(' and ')}`

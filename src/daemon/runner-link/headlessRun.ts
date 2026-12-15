@@ -188,16 +188,16 @@ export function runnerSessionHome(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'
   return typeof pinned === 'string' && pinned !== '' ? pinned : getProjectDir(spec.cwd)
 }
 
-function identityArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>, argv: readonly string[], transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
+function identityArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>, argv: readonly string[]): readonly string[] {
   const at = argv.indexOf('--resume')
   if (at === -1 || at + 1 >= argv.length) return argv
   const sessionId = argv[at + 1]!
-  if (transcriptExists(join(runnerSessionHome(spec), `${sessionId}.jsonl`))) return argv
+  if (existsSync(join(runnerSessionHome(spec), `${sessionId}.jsonl`))) return argv
   return [...argv.slice(0, at), '--session-id', sessionId, ...argv.slice(at + 2)]
 }
 
-function respawnArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv' | 'extraArgv' | 'respawnExtraArgv'>, transcriptExists: (path: string) => boolean = existsSync): readonly string[] {
-  return identityArgvOf(spec, spec.respawnExtraArgv ?? spec.extraArgv ?? [], transcriptExists)
+function respawnArgvOf(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv' | 'extraArgv' | 'respawnExtraArgv'>): readonly string[] {
+  return identityArgvOf(spec, spec.respawnExtraArgv ?? spec.extraArgv ?? [])
 }
 
 export function buildRunnerInvocation(

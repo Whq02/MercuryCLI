@@ -68,10 +68,11 @@ function lstartWords(at: Date): string {
   return `${WEEKDAYS[at.getDay()]} ${MONTH_NAMES[at.getMonth()]} ${String(at.getDate()).padStart(2, ' ')} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())} ${at.getFullYear()}`
 }
 
-function linuxProcessStartToken(pid: number, read: (path: string) => string = path => readFileSync(path, 'utf8'), bootSeconds: number | null = linuxBootTime()): string | null {
+function linuxProcessStartToken(pid: number): string | null {
+  const bootSeconds = linuxBootTime()
   let stat: string
   try {
-    stat = read(`/proc/${pid}/stat`)
+    stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ESRCH' ? '' : null

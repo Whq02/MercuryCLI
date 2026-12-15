@@ -73,7 +73,9 @@ function unknownAuthFamilyMessage(raw: string): string {
   return `Unknown provider family '${raw.trim()}'. Known families: ${validTerminalAuthFamilies().join(', ')}.`
 }
 
-async function promptSecretWithoutEcho(promptText: string, input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stderr): Promise<string> {
+async function promptSecretWithoutEcho(promptText: string): Promise<string> {
+  const input: NodeJS.ReadableStream = process.stdin
+  const output: NodeJS.WritableStream = process.stderr
   if (!(input as { isTTY?: boolean }).isTTY) {
     const chunks: Buffer[] = []
     for await (const chunk of input) {

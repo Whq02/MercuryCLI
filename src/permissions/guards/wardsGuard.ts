@@ -71,7 +71,6 @@ export const TARGET_PATH_MAX = 4096
 function deepestExisting(
   path: string,
   work?: WardWork,
-  resolveReal: (candidate: string) => string = realpathSync,
 ): { real: string; tail: string[] } {
   if (work) countWardWork(work, 'characters', path.length)
   const { root, segments, sep: pathSep } = splitPathFromRoot(path)
@@ -82,7 +81,7 @@ function deepestExisting(
         countWardWork(work, 'characters', candidate.length)
         countWardWork(work, 'realpathCalls')
       }
-      return resolveReal(candidate)
+      return realpathSync(candidate)
     } catch (error) {
       const code = getErrnoCode(error)
       if (code !== 'ENOENT' && code !== 'ENOTDIR') logForDebugging(`wards: ${candidate} could not be resolved (${code ?? errorMessage(error)}), so it is judged as a path not made yet`)
@@ -116,9 +115,9 @@ function deepestExisting(
   return { real: real ?? realAt(0) ?? root, tail: segments.slice(found) }
 }
 
-export function realTargetPath(path: string, resolveReal: (candidate: string) => string = realpathSync): string {
+export function realTargetPath(path: string): string {
   if (!isAbsolute(path) || path.length > TARGET_PATH_MAX) return path
-  const { real, tail } = deepestExisting(path, undefined, resolveReal)
+  const { real, tail } = deepestExisting(path)
   return tail.length === 0 ? real : join(real, ...tail)
 }
 

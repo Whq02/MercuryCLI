@@ -137,7 +137,8 @@ function relativePath(from: string, to: string, platform: ReturnType<typeof getP
   return [...up, ...down].join('/')
 }
 
-function relativePathEscapes(relative: string, platform: ReturnType<typeof getPlatform> = getPlatform()): boolean {
+function relativePathEscapes(relative: string): boolean {
+  const platform: ReturnType<typeof getPlatform> = getPlatform()
   return isEscapingRelativePath(relative, platform)
 }
 
@@ -245,7 +246,8 @@ function isDangerousFileOrDirectory(expandedPath: string): boolean {
 
 const PROJECT_TEMP_NAME_BOUND = 48
 
-function projectTempName(cwd: string, platform: Platform = getPlatform()): string {
+function projectTempName(cwd: string): string {
+  const platform: Platform = getPlatform()
   return boundedProjectTempName(sanitizePath(cwd), shortProjectHash(cwd), PROJECT_TEMP_NAME_BOUND, platform)
 }
 
