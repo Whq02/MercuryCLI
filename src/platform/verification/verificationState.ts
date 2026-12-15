@@ -92,8 +92,6 @@ export interface VerificationSnapshot {
 const EVIDENCE_SCHEMA = 1
 const MAX_RECORDS = 20
 
-type LineSpan = { start: number; end: number }
-type UnreadChange = { generation: string | null; total: number | null; shown: LineSpan[] }
 
 interface OwnerVerificationState {
   mutationSeq: number
@@ -101,7 +99,6 @@ interface OwnerVerificationState {
   sessionRecords: EvidenceRecord[]
   progress?: CheckProgress
   persistedLoaded: boolean
-  unreadChanges: Map<string, UnreadChange>
   pendingUnknownMutation: boolean
 }
 
@@ -112,7 +109,6 @@ const ownerStates = new OwnerScopedStore<OwnerVerificationState>({
     lastMutationAt: null,
     sessionRecords: [],
     persistedLoaded: false,
-    unreadChanges: new Map(),
     pendingUnknownMutation: false,
   }),
 })
@@ -747,15 +743,6 @@ function isMutationToolCall(toolName: string, _input: unknown): boolean {
   return MUTATION_TOOLS.has(toolName)
 }
 
-function canonicalEvidencePath(p: string): string {
-  const resolved = path.resolve(p)
-  try {
-    return realpathSync(resolved)
-  } catch {
-    return resolved
-  }
-}
-
 export function markMutation(
   owner?: OwnerKey,
   changedPaths?: readonly string[],
@@ -764,11 +751,7 @@ export function markMutation(
   const state = ownerStates.get(effectiveOwner(owner))
   state.mutationSeq++
   state.lastMutationAt = Date.now()
-  if (changedPaths && changedPaths.length > 0) {
-    for (const p of changedPaths) state.unreadChanges.set(canonicalEvidencePath(p), { generation: null, total: null, shown: [] })
-  } else {
-    state.pendingUnknownMutation = true
-  }
+  if (!changedPaths || changedPaths.length === 0) state.pendingUnknownMutation = true
   if (cwd !== undefined) digestCache.delete(cwd)
   else digestCache.clear()
   if (cwd !== undefined && treeScanRecords.get(cwd) === null) treeScanRecords.delete(cwd)
@@ -872,73 +855,6 @@ export function workspaceVerifiable(cwd: string, owner?: OwnerKey): boolean {
   verifiableCache.set(cwd, { verdict, at: Date.now() })
   return verdict
 }
-
-export type LinesShown = { generation: string | null; start: number; rows: readonly string[]; widest: number; total: number }
-
-function unshownLines(shown: readonly LineSpan[], total: number): LineSpan[] {
-  const missing: LineSpan[] = []
-  let next = 1
-  for (const span of [...shown].sort((a, b) => a.start - b.start)) {
-    if (span.start > next) missing.push({ start: next, end: Math.min(span.start - 1, total) })
-    next = Math.max(next, span.end + 1)
-    if (next > total) break
-  }
-  if (next <= total) missing.push({ start: next, end: total })
-  return missing
-}
-
-function shownWhole(start: number, rows: readonly string[], widest: number): LineSpan[] {
-  const spans: LineSpan[] = []
-  rows.forEach((row, i) => {
-    if (row.length > widest) return
-    const line = start + i
-    const last = spans.at(-1)
-    if (last !== undefined && last.end === line - 1) last.end = line
-    else spans.push({ start: line, end: line })
-  })
-  return spans
-}
-
-function readBack(cwd: string, filePath: string, owner: OwnerKey | undefined, whole: (unread: UnreadChange) => boolean): void {
-  if (!verifyEvidenceEnabled()) return
-  const state = ownerStates.get(effectiveOwner(owner))
-  const abs = canonicalEvidencePath(filePath)
-  const unread = state.unreadChanges.get(abs)
-  if (unread === undefined || !whole(unread)) return
-  state.unreadChanges.delete(abs)
-  if (
-    state.unreadChanges.size === 0 &&
-    !state.pendingUnknownMutation &&
-    state.mutationSeq > (state.sessionRecords.at(-1)?.seq ?? 0) &&
-    !workspaceVerifiable(cwd, owner)
-  ) {
-    recordEvidence(
-      cwd,
-      {
-        command: '(read-back)',
-        ok: true,
-        scope: 'read-back',
-        coverage: 'changed files read back (no verification machinery in this workspace)',
-      },
-      owner,
-    )
-  }
-}
-
-export function noteWholeReadBack(cwd: string, filePath: string, owner?: OwnerKey): void {
-  readBack(cwd, filePath, owner, () => true)
-}
-
-export function noteLinesReadBack(cwd: string, filePath: string, lines: LinesShown, owner?: OwnerKey): void {
-  readBack(cwd, filePath, owner, unread => {
-    if (unread.generation !== lines.generation) unread.shown = []
-    unread.generation = lines.generation
-    unread.total = lines.total
-    unread.shown.push(...shownWhole(lines.start, lines.rows, lines.widest))
-    return unshownLines(unread.shown, lines.total).length === 0
-  })
-}
-
 
 
 export function stripQuotedShellArgs(text: string): string {
@@ -1313,7 +1229,6 @@ function recordEvidence(
     treeDigest: start ? start.treeDigest : computeWorkingTreeDigest(cwd, { fresh: true }),
     seq: start?.mutationSeq ?? state.mutationSeq,
   }
-  state.unreadChanges.clear()
   state.pendingUnknownMutation = false
   state.sessionRecords.push(record)
   if (state.sessionRecords.length > MAX_RECORDS) {

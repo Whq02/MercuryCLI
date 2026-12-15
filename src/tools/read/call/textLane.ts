@@ -9,8 +9,6 @@ import { fileGeneration, recordDisplayedLines } from '../../engines/change-trans
 import { rememberAnchoredSnapshot } from '../../engines/change-transaction/snapshotRing.js'
 import { mintFileAnchor, mintRangeAnchor } from '../../engines/change-transaction/snapshotAnchor.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
-import { getCwd } from '../../../platform/files/cwd.js'
-import { noteLinesReadBack } from '../../../platform/verification/verificationState.js'
 import { isRemotePath } from '../../../platform/remote-file-target/target.js'
 import { isMnemeFile } from '../../../sessions/memory-shapes/memoryFileDetection.js'
 import { FileTooLargeError, readFileInRange, type ReadFileRangeResult } from '../../../platform/files/readFileInRange.js'
@@ -191,7 +189,6 @@ export async function readTextLane(
   if (outlineBody === null) {
     const owner = ownerFromToolUseContext(context)
     const generation = fileGeneration(resolvedPath)
-    noteLinesReadBack(getCwd(), resolvedPath, { generation, start: lineOffset + 1, rows, widest, total: totalLines }, owner)
     if (shown.count > 0) {
       if (generation !== null) recordDisplayedLines(owner, resolvedPath, generation, lineOffset + 1, shown.content, widest)
       if (anchor !== undefined && (anchorPatchEnabled() || staleEditRecoveryEnabled())) rememberAnchoredSnapshot(owner, anchor, anchoredContent, resolvedPath)

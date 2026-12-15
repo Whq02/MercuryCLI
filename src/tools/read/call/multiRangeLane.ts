@@ -9,8 +9,6 @@ import { fileGeneration, recordDisplayedLines } from '../../engines/change-trans
 import { rememberAnchoredSnapshot } from '../../engines/change-transaction/snapshotRing.js'
 import { mintFileAnchor } from '../../engines/change-transaction/snapshotAnchor.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
-import { getCwd } from '../../../platform/files/cwd.js'
-import { noteLinesReadBack } from '../../../platform/verification/verificationState.js'
 import { ideReadTextAvailable } from '../../../integrations/acp/ideToolBridge.js'
 import { isRemotePath } from '../../../platform/remote-file-target/target.js'
 import { readFileInRange, type ReadFileRangeResult } from '../../../platform/files/readFileInRange.js'
@@ -179,7 +177,6 @@ export async function readMultiRangeTextLane(
   if (overCap === undefined) {
     const widest = input.lossless ? Infinity : MAX_DISPLAY_LINE_CHARS
     for (const shown of displayed) {
-      noteLinesReadBack(getCwd(), resolvedPath, { generation, start: shown.start, rows: shown.content.split('\n'), widest, total: totalLines }, owner)
       if (generation !== null) recordDisplayedLines(owner, resolvedPath, generation, shown.start, shown.content, widest)
     }
   }
