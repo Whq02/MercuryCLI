@@ -19,7 +19,6 @@ export const COMPANION_REST_DEFAULT: CompanionRest = { edge: 'bottom', fraction:
 
 const COMPANION_MAX_FRAME_BYTES = wire.maxFrameBytes
 const COMPANION_MAX_TEXT_BYTES = wire.maxTextBytes
-export const COMPANION_MARK = wire.mark
 
 const FROM_BAR: Record<string, Record<string, unknown>> = wire.fromBar
 

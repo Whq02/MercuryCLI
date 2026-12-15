@@ -31,7 +31,7 @@ export interface CompanionHostNeeds extends CompanionScreen {
   keepRest(rest: CompanionRest): void
 }
 
-type Phase = 'starting' | 'marking' | 'protecting' | 'shown'
+type Phase = 'starting' | 'shown'
 type Answer = 'accepted' | 'pending' | 'refused'
 
 interface Line {
@@ -210,26 +210,17 @@ export class CompanionHost {
   }
 
   private async take(live: Live, frame: FromBar): Promise<void> {
-    if (live.phase !== 'shown' && frame.type !== 'ready' && frame.type !== 'probe') {
-      logForDebugging(`computer companion: ${frame.type} came before it was shown — it is closed`, { level: 'warn' })
-      return this.notStarted()
-    }
     switch (frame.type) {
       case 'ready': {
-        if (live.phase !== 'starting') return this.notStarted()
-        live.phase = 'marking'
-        this.tell({ type: 'mark' })
+        live.phase = 'shown'
+        this.sendLines()
+        if (this.work !== null && this.work !== live.hint) this.told({ type: 'avoid', x: this.work.x, y: this.work.y })
         const displays = await this.needs.driver.displays()
         if (this.live !== live || !displays.ok) return
         live.display = displays.value.displays.find(d => frame.x >= d.originX && frame.x < d.originX + d.width && frame.y >= d.originY && frame.y < d.originY + d.height)?.id ?? null
+        if (this.work !== null && this.work !== live.hint) void this.follow(live, this.work)
         return
       }
-      case 'visible':
-        return
-      case 'probe':
-        return this.probe(live, frame.protected)
-      case 'took':
-        return
       case 'invalidated':
         this.end(null)
         return
@@ -243,22 +234,6 @@ export class CompanionHost {
       case 'rest':
         this.needs.keepRest({ edge: frame.edge as CompanionRest['edge'], fraction: frame.fraction })
         return
-    }
-  }
-
-  private probe(live: Live, protectedPane: boolean): void {
-    if (live.phase !== (protectedPane ? 'protecting' : 'marking')) return this.notStarted()
-    if (!protectedPane) {
-      live.phase = 'protecting'
-      this.tell({ type: 'protect' })
-      return
-    }
-    live.phase = 'shown'
-    this.tell({ type: 'show' })
-    this.sendLines()
-    if (this.work !== null && this.work !== live.hint) {
-      this.told({ type: 'avoid', x: this.work.x, y: this.work.y })
-      void this.follow(live, this.work)
     }
   }
 

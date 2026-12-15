@@ -1,14 +1,9 @@
 {
-  "version": 4,
-  "keyMatchMs": 5,
+  "version": 5,
   "maxFrameBytes": 65536,
   "maxTextBytes": 4096,
-  "mark": { "cell": 1, "columns": 4, "rows": 2, "minimum": 24, "first": "#a054a0", "second": "#348334" },
   "toBar": {
     "hello": { "edge": "bottom", "fraction": 0.5, "work?": { "x": 0, "y": 0 }, "shortcut?": "" },
-    "mark": {},
-    "protect": {},
-    "show": {},
     "lines": { "items": [{ "mine": false, "text": "" }] },
     "avoid": { "x": 0, "y": 0 },
     "pending": { "id": 0 },
@@ -21,9 +16,6 @@
   },
   "fromBar": {
     "ready": { "input": false, "x": 0, "y": 0 },
-    "visible": {},
-    "probe": { "protected": false, "x": 0, "y": 0 },
-    "took": { "at": 0 },
     "invalidated": {},
     "send": { "id": 0, "text": "" },
     "stop": {},

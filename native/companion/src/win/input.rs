@@ -14,7 +14,6 @@ use windows::Win32::{
         DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
         LibraryLoader::GetModuleHandleW,
         Memory::{GlobalLock, GlobalSize, GlobalUnlock},
-        SystemInformation::GetTickCount,
     },
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
@@ -74,10 +73,6 @@ impl<'s> Target<'s> {
             edge,
             trigger,
             now,
-            || {
-                let age = unsafe { GetTickCount() }.wrapping_sub(event.time);
-                crate::epoch_ms() - age as f64
-            },
             || key_input(code, control, shift, system, paste, || translated(event, shift, altgr)),
         )
     }

@@ -765,7 +765,6 @@ impl Keys {
         edge: Edge,
         modifier: Option<Trigger>,
         now: f64,
-        at: impl FnOnce() -> f64,
         map: impl FnOnce() -> Input,
     ) -> bool {
         if !scene.life.valid() {
@@ -774,7 +773,7 @@ impl Keys {
         let Some(owner) = self.owners.get_mut(code) else {
             return scene.input(true, Input::Leave, now);
         };
-        let taken = if edge == Edge::Up {
+        if edge == Edge::Up {
             let before = owner.take();
             if let Some(which) = modifier
                 && before.is_some()
@@ -805,13 +804,6 @@ impl Keys {
             let taken = scene.input(true, event, now);
             *owner = Some(if taken { Owner::Field } else { Owner::App });
             taken
-        };
-        if taken {
-            let at = at();
-            if at.is_finite() && at > 0. {
-                scene.events.push(Event::Took { at });
-            }
         }
-        taken
     }
 }

@@ -51,30 +51,6 @@ struct Frame {
     pixels: Vec<u32>,
 }
 
-impl Frame {
-    fn probe(scale: usize) -> Self {
-        const {
-            let first = if FIRST >> 16 < FIRST & 255 { FIRST >> 16 } else { FIRST & 255 };
-            let second = if SECOND >> 16 > SECOND & 255 { SECOND >> 16 } else { SECOND & 255 };
-            assert!(first >= ((FIRST >> 8) & 255) + MINIMUM && ((SECOND >> 8) & 255) >= second + MINIMUM);
-        }
-        let cell = CELL * scale;
-        let width = cell * COLUMNS;
-        let height = cell * ROWS;
-        let pixels = (0..width * height)
-            .map(|index| {
-                let parity = (index / width / cell + index % width / cell) % 2;
-                0xff000000 | if parity == 0 { FIRST as u32 } else { SECOND as u32 }
-            })
-            .collect();
-        Self { width, height, pixels }
-    }
-}
-
-fn epoch_ms() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |t| t.as_secs_f64() * 1000.)
-}
-
 #[derive(Default, Clone)]
 struct DisplayLife(std::sync::Arc<std::sync::atomic::AtomicBool>);
 impl DisplayLife {
@@ -164,38 +140,9 @@ fn start() -> io::Result<()> {
 
 fn present(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Requests) -> io::Result<()> {
     let (left, top) = pane.origin();
-    let scale = (pane.display().2 / pane.unit()).round().max(1.) as usize;
-    let probe = Frame::probe(scale);
-    let x = left + ((scene.x.value + 220.) * pane.unit() - (probe.width / scale) as f64 / 2.).round();
-    let y = top + ((scene.y.value + 22.) * pane.unit() - (probe.height / scale) as f64 / 2.).round();
+    let x = left + ((scene.x.value + 220.) * pane.unit()).round();
+    let y = top + ((scene.y.value + 22.) * pane.unit()).round();
     send(Event::Ready { input: scene.access, x, y })?;
-    while scene.life.valid() {
-        match rx.try_recv() {
-            Ok(Request::Mark {}) => break,
-            Err(std::sync::mpsc::TryRecvError::Empty) => wake.wait(None),
-            _ => return Ok(()),
-        }
-    }
-    for protected in [false, true] {
-        if !scene.life.valid() {
-            return Ok(());
-        }
-        pane.check(&probe, x, y, protected)?;
-        send(Event::Probe { protected, x, y })?;
-        loop {
-            if !scene.life.valid() {
-                return Ok(());
-            }
-            match (protected, rx.try_recv()) {
-                (false, Ok(Request::Protect {})) | (true, Ok(Request::Show {})) => break,
-                (_, Err(std::sync::mpsc::TryRecvError::Empty)) => wake.wait(None),
-                _ => return Ok(()),
-            }
-        }
-    }
-    if !scene.life.valid() {
-        return Ok(());
-    }
     live(pane, scene, wake, rx)
 }
 
@@ -224,7 +171,6 @@ fn live(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Req
         state.borrow_mut().input_lost();
     }
     let mut due = Some(0.);
-    let mut visible = false;
     loop {
         let now = clock.elapsed().as_secs_f64();
         let mut scene = state.borrow_mut();
@@ -261,10 +207,6 @@ fn live(pane: &mut platform::Pane, scene: Scene, wake: &platform::Wake, rx: &Req
             }
             drop(scene);
             platform::frame(|| pane.present_bar(&picture))?;
-            if !visible && !fading {
-                send(Event::Visible {})?;
-                visible = true;
-            }
         } else {
             drop(scene);
         }

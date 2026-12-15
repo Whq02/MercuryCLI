@@ -32,10 +32,6 @@ fn main() {
     for (key, name) in [("version", "VERSION"), ("maxFrameBytes", "FRAME_LIMIT"), ("maxTextBytes", "TEXT_LIMIT")] {
         rust.push_str(&format!("const {name}: usize = {};\n", spec[key]));
     }
-    for (key, val) in spec["mark"].as_object().unwrap() {
-        let number = val.as_str().map_or_else(|| val.to_string(), |rgb| rgb.replace('#', "0x"));
-        rust.push_str(&format!("const {}: usize = {number};\n", key.to_uppercase()));
-    }
     rust.push_str(&format!("#[derive(Debug,Deserialize)] #[serde(deny_unknown_fields)] struct Line {{ {} }}\n", fields(&spec["toBar"]["lines"]["items"][0])));
     rust.push_str(&format!("#[derive(Debug,Deserialize)] #[serde(deny_unknown_fields)] struct Work {{ {} }}\n", fields(&spec["toBar"]["hello"]["work?"])));
     for (key, name, derive) in [("toBar", "Request", "Deserialize"), ("fromBar", "Event", "Serialize")] {

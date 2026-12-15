@@ -33,8 +33,6 @@ unsafe extern "C" {
     fn CGEventGetIntegerValueField(event: Ref, field: u32) -> i64;
     fn CGEventGetLocation(event: Ref) -> CGPoint;
     fn CGEventGetFlags(event: Ref) -> u64;
-    fn CGEventGetTimestamp(event: Ref) -> u64;
-    fn clock_gettime_nsec_np(clock: u32) -> u64;
     fn CGEventKeyboardGetUnicodeString(event: Ref, size: usize, length: *mut usize, data: *mut u16);
     fn CFMachPortInvalidate(port: Ref);
     fn CFMachPortCreateRunLoopSource(allocator: Ref, port: Ref, order: isize) -> Ref;
@@ -114,14 +112,6 @@ fn modifier(code: usize, flags: u64) -> (Edge, Trigger) {
     (if down { Edge::Down } else { Edge::Up }, which)
 }
 
-fn timestamp(event: Ref) -> f64 {
-    unsafe {
-        let stamp = CGEventGetTimestamp(event);
-        let elapsed = clock_gettime_nsec_np(8).saturating_sub(stamp);
-        crate::epoch_ms() - elapsed as f64 / 1_000_000.
-    }
-}
-
 pub struct Target<'a> {
     pub scene: &'a RefCell<Scene>,
     pub clock: Instant,
@@ -178,7 +168,6 @@ impl<'a> Target<'a> {
                     edge,
                     key,
                     now,
-                    || timestamp(event),
                     || {
                         key_input(code, flags, paste, || {
                             let mut chars = [0u16; 32];

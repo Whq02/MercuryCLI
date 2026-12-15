@@ -129,8 +129,10 @@ impl Pane {
             let _: () = msg_send![panel, setAccessibilityElement: false];
             let _: () = msg_send![panel, setLevel: 3isize];
             let _: () = msg_send![panel, setCollectionBehavior: 1usize | 16 | 64 | 256];
+            let _: () = msg_send![panel, setSharingType: 0usize];
             let _: () = msg_send![&*view, setAccessibilityElement: false];
             let _: () = msg_send![&*view, setImageScaling: 2usize];
+            let _: () = msg_send![panel, orderWindow: 1isize, relativeTo: 0isize];
             let space = Owned::new(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))?;
             Ok(Self { window, view, space, origin, primary_height: primary.size.height, display: (screen.size.width, screen.size.height, scale) })
         }
@@ -152,29 +154,7 @@ impl Pane {
         unsafe { CGPreflightListenEventAccess() && CGPreflightPostEventAccess() && AXIsProcessTrusted() }
     }
 
-    pub fn check(&mut self, frame: &Frame, x: f64, y: f64, protected: bool) -> io::Result<()> {
-        unsafe {
-            let panel = &*self.window;
-            let _: () = msg_send![panel, setSharingType: usize::from(!protected)];
-            let mode: usize = msg_send![panel, sharingType];
-            if (mode == 0) != protected {
-                return Err(io::Error::other("the system did not change window sharing"));
-            }
-            if !protected {
-                self.present(frame, x, y, self.display.2)?;
-                let _: () = msg_send![panel, orderWindow: 1isize, relativeTo: 0isize];
-            }
-            let _: () = msg_send![panel, display];
-            let _: () = msg_send![class!(CATransaction), flush];
-            Ok(())
-        }
-    }
-
     pub fn present_bar(&self, image: &crate::paint::Painting) -> io::Result<()> {
-        let sharing: usize = unsafe { msg_send![&*self.window, sharingType] };
-        if sharing != 0 {
-            return Err(io::Error::other("the bar is no longer excluded from capture"));
-        }
         self.present(&image.frame, image.x + self.origin.0, image.y + self.origin.1, image.scale)?;
         unsafe {
             let _: () = msg_send![class!(CATransaction), flush];
