@@ -358,13 +358,7 @@ for (const [content, carriers] of byText) {
   lines.push('')
 }
 
-const outFlag = process.argv.indexOf('--out')
-const outPath = outFlag !== -1 ? process.argv[outFlag + 1] : undefined
-if (outFlag !== -1 && !outPath) throw new Error('--out requires a file path')
-const destination = outPath ?? join(ROOT, 'THIRD_PARTY_NOTICES.md')
-writeFileSync(destination, lines.join('\n'))
-if (outPath === undefined) {
-  console.log(
-    `THIRD_PARTY_NOTICES.md written — ${rows.length} bundled packages across ${byLicense.size} licence identifiers + vendor payloads + source attributions`,
-  )
-}
+writeFileSync(join(ROOT, 'THIRD_PARTY_NOTICES.md'), lines.join('\n'))
+console.log(
+  `THIRD_PARTY_NOTICES.md written — ${rows.length} bundled packages across ${byLicense.size} licence identifiers + vendor payloads + source attributions`,
+)
