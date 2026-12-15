@@ -1,4 +1,3 @@
-import { notifyCommandLifecycle } from '../daemon/runner/commandLifecycle.js'
 import {
   observeTurnEnd,
   observeTurnStart,
@@ -19,15 +18,11 @@ export async function* turnDoorEvents(
   params: TurnParams,
 ): AsyncGenerator<RunEvent, Terminal> {
   observeTurnStart(params)
-  const consumedCommandUuids: string[] = []
   let terminal: Terminal | undefined
   try {
     terminal = params.toolUseContext.agentId === undefined && isAgyModel(params.toolUseContext.options.engineModel)
       ? yield* agyTurnEvents(params)
-      : yield* runEventCore(params, consumedCommandUuids)
-    for (const uuid of consumedCommandUuids) {
-      notifyCommandLifecycle(uuid, 'completed')
-    }
+      : yield* runEventCore(params)
     return terminal
   } finally {
     await observeTurnEnd({

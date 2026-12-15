@@ -4,7 +4,6 @@ import { createAttachmentMessage, getAttachmentMessages } from '../../attachment
 import { createSystemMessage, createUserInterruptionMessage, createUserMessage } from '../../messages/messages.js'
 import { SLEEP_TOOL_NAME } from '../../../tools/sleep/prompt.js'
 import type { ToolUseContext } from '../../../tools/kit/tool.js'
-import { notifyCommandLifecycle } from '../../../daemon/runner/commandLifecycle.js'
 import { getDrainableCommands, isSlashCommand, markDraining, remove } from '../../../daemon/runner/messageQueueManager.js'
 import { holderLeftOf, interruptedToolsLine, turnCutOf } from '../../message-shapes/rejectionText.js'
 import { consumeDrainedCommands, replyMarkOf, selectDrainableCommands } from '../attachment-drain.js'
@@ -45,7 +44,7 @@ async function* drainQueuedCommands(run: RunCtx, iter: IterationState, toolUseCo
       drained = true
     } finally {
       const consumable = drained ? selected : selected.filter(command => command.uuid !== undefined && delivered.has(command.uuid))
-      run.consumedCommandUuids.push(...consumeDrainedCommands(consumable, { notifyStarted: uuid => notifyCommandLifecycle(uuid, 'started'), removeFromQueue: remove }))
+      consumeDrainedCommands(consumable, remove)
     }
   } finally {
     markDraining([])

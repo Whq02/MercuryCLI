@@ -46,7 +46,6 @@ export type TurnDriverPorts = {
   dequeue(): QueuedCommand | undefined
   dequeueCommand(command: QueuedCommand): QueuedCommand | undefined
   peek(): QueuedCommand | undefined
-  notifyLifecycle(uuid: string, event: 'started' | 'completed'): void
 
   enqueueOutput(message: RowDraft): void
   writeDirect(message: RowDraft): Promise<void>
@@ -152,10 +151,6 @@ async function runDriverTurn(
     ports.enqueueOutput(ports.openTurnRow(batchUuids))
   }
 
-  for (const uuid of batchUuids) {
-    ports.notifyLifecycle(uuid, 'started')
-  }
-
   let answered = false
   const deliver = (message: RowDraft): void => {
     const row = message as LooseRow
@@ -183,10 +178,6 @@ async function runDriverTurn(
     if (answered) throw error
     deliver(ports.onCycleError(error, ports.turnIdOf()))
   })
-
-  for (const uuid of batchUuids) {
-    ports.notifyLifecycle(uuid, 'completed')
-  }
 
   ports.onTurnSettled(command)
 }

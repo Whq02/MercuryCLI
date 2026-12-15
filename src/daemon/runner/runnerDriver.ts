@@ -7,7 +7,6 @@ import { createAdvisorQuietMessage, type AdvisorRoad, advisorMainTurnSettled } f
 import { recordTranscript } from '../../sessions/transcripts/writer.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { dequeue, peek, getCommandQueue, enqueue, endNoticeOwed } from './messageQueueManager.js'
-import { notifyCommandLifecycle } from './commandLifecycle.js'
 import { isOutcome } from '../../engine/rows/read.js'
 import { OUTCOME_SENTENCES } from '../../engine/rows/vocabulary.js'
 import { type RowDraft, turnStartedRow, turnWaitingRow, outcomeRow } from '../../engine/rows/project.js'
@@ -59,7 +58,6 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
     dequeue: takeMainThread,
     dequeueCommand: command => dequeue(queued => queued === command),
     peek: () => peek(isMainThreadCommand),
-    notifyLifecycle: notifyCommandLifecycle,
     enqueueOutput: message => {
       if (isOutcome(message) && message.status === 'completed' && maxTime !== undefined && Date.now() >= maxTime.at) {
         io.outbound.enqueue({ ...message, status: 'time_limit', error: { class: 'time_limit', message: OUTCOME_SENTENCES.time_limit({ maxTimeMs: maxTime.limitMs }) } } as RowDraft)

@@ -54,25 +54,7 @@ export function selectDrainableCommands<C extends DrainableCommand>(
   })
 }
 
-export function consumeDrainedCommands<C extends DrainableCommand>(
-  snapshot: C[],
-  effects: {
-    notifyStarted: (uuid: string) => void
-    removeFromQueue: (commands: C[]) => void
-  },
-): string[] {
-  const consumed = snapshot.filter(
-    cmd => cmd.mode === 'prompt' || cmd.mode === 'task-notification',
-  )
-  const uuids: string[] = []
-  if (consumed.length > 0) {
-    for (const cmd of consumed) {
-      if (cmd.uuid) {
-        uuids.push(cmd.uuid)
-        effects.notifyStarted(cmd.uuid)
-      }
-    }
-    effects.removeFromQueue(consumed)
-  }
-  return uuids
+export function consumeDrainedCommands<C extends DrainableCommand>(snapshot: C[], removeFromQueue: (commands: C[]) => void): void {
+  const consumed = snapshot.filter(cmd => cmd.mode === 'prompt' || cmd.mode === 'task-notification')
+  if (consumed.length > 0) removeFromQueue(consumed)
 }

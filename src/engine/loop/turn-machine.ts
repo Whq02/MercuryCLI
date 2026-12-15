@@ -46,11 +46,8 @@ export type TurnParams = {
   repliedAnswer?: (response: readonly AssistantMessage[], results: readonly Message[]) => string | null
 }
 
-export async function* runEventCore(
-  params: TurnParams,
-  consumedCommandUuids: string[],
-): AsyncGenerator<RunEvent, Terminal> {
-  return yield* memorySignalScope(runTurns(params, consumedCommandUuids))
+export async function* runEventCore(params: TurnParams): AsyncGenerator<RunEvent, Terminal> {
+  return yield* memorySignalScope(runTurns(params))
 }
 
 const STEPS_BEFORE_THE_LAST: readonly TurnStep[] = [modelReply, noToolReply, runToolCalls]
@@ -63,13 +60,12 @@ async function* settleTurn(run: RunCtx, iter: IterationState): AsyncGenerator<Ru
   return yield* afterTools(run, iter)
 }
 
-function createRunCtx(params: TurnParams, consumedCommandUuids: string[]): RunCtx {
+function createRunCtx(params: TurnParams): RunCtx {
   const run: RunCtx = {
     params,
     querySource: params.querySource,
     fallbackModel: params.fallbackModel,
     skipCacheWrite: params.skipCacheWrite,
-    consumedCommandUuids,
     systemPrompt: params.systemPrompt,
     systemContext: params.systemContext,
     userContext: params.userContext,
@@ -118,8 +114,8 @@ async function* runTurn(run: RunCtx, state: TurnState, ordinal: number): AsyncGe
   return request.kind === 'go_on' ? yield* settleTurn(run, request.iter) : request
 }
 
-async function* runTurns(params: TurnParams, consumedCommandUuids: string[]): AsyncGenerator<RunEvent, Terminal> {
-  const run = createRunCtx(params, consumedCommandUuids)
+async function* runTurns(params: TurnParams): AsyncGenerator<RunEvent, Terminal> {
+  const run = createRunCtx(params)
   return yield* runAgentLoop({
     emit: run.emit,
     querySource: params.querySource,

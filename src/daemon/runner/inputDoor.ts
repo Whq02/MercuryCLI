@@ -13,7 +13,6 @@ import type { Base64ImageSource, ContentBlockParam } from '../../engine/message-
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { doesMessageExistInSession } from '../../sessions/transcripts/sessionStorage.js'
 import { type UUID, randomUUID } from 'node:crypto'
-import { notifyCommandLifecycle } from './commandLifecycle.js'
 import { enqueue, remove as removeQueuedCommands } from './messageQueueManager.js'
 import { operatorPauseGate } from '../../engine/loop/pauseGate.js'
 import { saturnQueueStamp, screenCommandQueueStamp } from '../../engine/message-shapes/noticeRows.js'
@@ -86,9 +85,6 @@ export async function acceptInput(input: AcceptedInput, ports: RunnerPorts): Pro
     })
     const runtime = receivedUuids.has(uuid)
     if (historical || runtime) {
-      if (historical && !runtime) {
-        notifyCommandLifecycle(uuid, 'completed')
-      }
       return { accepted: false, reason: 'duplicate' }
     }
     receivedUuids.add(uuid)
@@ -124,7 +120,6 @@ export async function acceptInput(input: AcceptedInput, ports: RunnerPorts): Pro
   const missionWords = input.kind === 'prompt' ? missionLineOf(input.content, missionSync.MISSION_CONDITION_MAX_LENGTH) : null
   if (missionWords !== null && missionSync.isMissionClearKeyword(missionWords)) {
     missionSync.clearActiveMission(String(getSessionId()))
-    if (uuid !== undefined) notifyCommandLifecycle(uuid, 'completed')
     return { accepted: true }
   }
   const missionSet = missionWords !== null && missionWords !== ''

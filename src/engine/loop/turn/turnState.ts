@@ -58,7 +58,6 @@ export type RunCtx = {
   querySource: QuerySource
   fallbackModel: string | undefined
   skipCacheWrite: boolean | undefined
-  consumedCommandUuids: string[]
   systemPrompt: SystemPrompt
   systemContext: { [k: string]: string }
   userContext: { [k: string]: string }
