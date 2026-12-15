@@ -189,12 +189,9 @@ export function mountedVolumeRoots(): readonly string[] {
   return platform === 'win32' ? [] : ['/Volumes', '/mnt']
 }
 
-export function userConfigRoot(
-  home: string = homedir(),
-  platform: NodeJS.Platform = process.platform,
-): string {
-  if (platform === 'win32') return join(home, 'AppData', 'Roaming')
-  if (platform === 'darwin') return join(home, 'Library', 'Application Support')
+export function userConfigRoot(home: string = homedir()): string {
+  if (process.platform === 'win32') return join(home, 'AppData', 'Roaming')
+  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support')
   return join(home, '.config')
 }
 
@@ -207,11 +204,8 @@ export function xdgAndRoamingConfigRoots(): string[] {
   return roots
 }
 
-export function platformTempRoots(
-  includePrivateTmp: boolean = false,
-  platform: NodeJS.Platform = process.platform,
-): string[] {
-  if (platform === 'win32') return [tmpdir()]
+export function platformTempRoots(includePrivateTmp: boolean = false): string[] {
+  if (process.platform === 'win32') return [tmpdir()]
   return includePrivateTmp ? [tmpdir(), '/tmp', '/private/tmp'] : [tmpdir(), '/tmp']
 }
 

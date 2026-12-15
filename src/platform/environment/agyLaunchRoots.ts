@@ -9,13 +9,13 @@ import { hostEnv } from './hostEnv.js'
 
 const ROOTS_ENV = 'MERCURY_AGY_LAUNCH_ROOTS'
 
-function agyLaunchPath(path: string, platform: NodeJS.Platform = process.platform, cwd?: string): string {
-  const paths = pathModuleFor(platform)
+function agyLaunchPath(path: string): string {
+  const paths = pathModuleFor()
   if (!path) return ''
-  return programSearchDirs(path, platform).flatMap(dir => {
+  return programSearchDirs(path, process.platform).flatMap(dir => {
     if (paths.isAbsolute(dir)) return [dir]
     try {
-      return [paths.resolve(cwd ?? '.', dir)]
+      return [paths.resolve(dir)]
     } catch (error) {
       passedOver(error)
       return []

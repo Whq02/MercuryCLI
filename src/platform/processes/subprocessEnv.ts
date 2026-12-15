@@ -96,15 +96,14 @@ const TOOL_SHELL_DEFAULTS: Readonly<Record<string, string>> = {
 export function toolShellEnv(
   env: NodeJS.ProcessEnv,
   overrides: NodeJS.ProcessEnv = {},
-  platform: string = process.platform,
 ): NodeJS.ProcessEnv {
-  const keyOf = (key: string): string => toolShellEnvKey(key, platform)
+  const keyOf = (key: string): string => toolShellEnvKey(key)
   const dropped = new Set([keyOf('OLDPWD'), keyOf('CDPATH')])
   const child: NodeJS.ProcessEnv = {}
   const names = new Map<string, string>()
   for (const [key, value] of Object.entries(env)) {
     const folded = keyOf(key)
-    if (value === undefined || dropped.has(folded) || isPlatformAskpassVar(key, value, platform)) continue
+    if (value === undefined || dropped.has(folded) || isPlatformAskpassVar(key, value)) continue
     const previous = names.get(folded)
     if (previous !== undefined && previous !== key) delete child[previous]
     child[key] = value
@@ -118,7 +117,7 @@ export function toolShellEnv(
     child[key] = value
     names.set(folded, key)
   }
-  const defaults = { ...TOOL_SHELL_DEFAULTS, ...extraToolShellDefaults(platform) }
+  const defaults = { ...TOOL_SHELL_DEFAULTS, ...extraToolShellDefaults() }
   for (const [key, value] of Object.entries(defaults)) {
     if (!names.has(keyOf(key))) child[key] = value
   }

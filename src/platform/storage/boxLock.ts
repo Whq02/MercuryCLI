@@ -91,7 +91,7 @@ function slotNumber(name: string): number | null {
   return match ? Number(match[1]) : null
 }
 
-export function readBoxLockState(dir: string, now: number = Date.now(), alive: (pid: number) => boolean = pidAlive): BoxLockState | null {
+export function readBoxLockState(dir: string, now: number = Date.now()): BoxLockState | null {
   if (!existsSync(dir)) return null
   const holders: BoxLockHolder[] = []
   const waiters: BoxLockWaiter[] = []
@@ -116,7 +116,7 @@ export function readBoxLockState(dir: string, now: number = Date.now(), alive: (
     const [pidWord, label = '', since = ''] = line.split(/\s+/)
     const pid = Number(pidWord)
     if (!Number.isInteger(pid) || pid <= 0) continue
-    holders.push({ slot, pid, label, since, alive: alive(pid) })
+    holders.push({ slot, pid, label, since, alive: pidAlive(pid) })
   }
   try {
     for (const ticket of readdirSync(join(dir, 'box.queue'))) {
@@ -174,7 +174,8 @@ export function commandNamesBoxLock(command: string): boolean {
   return words !== null && boxLockScriptOf(words) !== null
 }
 
-export function boxReading(now: number = Date.now()): BoxReadingV1 {
+export function boxReading(): BoxReadingV1 {
+  const now = Date.now()
   const dir = boxLockDir()
   let lock: BoxLockState | null = null
   let unreadable = false

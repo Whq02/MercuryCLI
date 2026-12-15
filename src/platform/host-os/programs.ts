@@ -97,8 +97,8 @@ export function resolveProgramInPath(command: string, pathValue: string, platfor
   return null
 }
 
-export function pathExtensions(env: NodeJS.ProcessEnv = hostEnv(), platform: string = process.platform): string[] {
-  return platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';') : ['']
+export function pathExtensions(env: NodeJS.ProcessEnv = hostEnv()): string[] {
+  return process.platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM').split(';') : ['']
 }
 
 export function executableSuffixes(win32Suffixes: readonly string[]): readonly string[] {
@@ -207,11 +207,9 @@ function win32SpawnTarget(command: string, env: NodeJS.ProcessEnv, cwd: string):
 export function storePythonInstallerAlias(
   command: string,
   env: NodeJS.ProcessEnv = hostEnv(),
-  cwd: string = process.cwd(),
-  platform: string = process.platform,
 ): string | null {
-  if (platform !== 'win32') return null
-  const program = win32SpawnTarget(command, env, cwd)
+  if (process.platform !== 'win32') return null
+  const program = win32SpawnTarget(command, env, process.cwd())
   if (program === null) return null
   try {
     return lstatSync(program).isSymbolicLink() && path.win32.basename(readlinkSync(program)).toLowerCase() === STORE_PYTHON_INSTALLER ? program : null

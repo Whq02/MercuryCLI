@@ -146,28 +146,24 @@ export function godotBinaryNeedsExeSuffix(
   return platform === 'win32' && !lowerName.endsWith('.exe')
 }
 
-export function asepriteSteamInstallCandidates(
-  platform: NodeJS.Platform = process.platform,
-  home: string = os.homedir(),
-  env: NodeJS.ProcessEnv = hostEnv(),
-): string[] {
+export function asepriteSteamInstallCandidates(platform: NodeJS.Platform = process.platform): string[] {
   const tail = ['steamapps', 'common', 'Aseprite']
   if (platform === 'darwin') {
     return [
-      path.join(home, 'Library', 'Application Support', 'Steam', ...tail, 'Aseprite.app', 'Contents', 'MacOS', 'aseprite'),
+      path.join(os.homedir(), 'Library', 'Application Support', 'Steam', ...tail, 'Aseprite.app', 'Contents', 'MacOS', 'aseprite'),
     ]
   }
   if (platform === 'win32') {
-    const pf86 = env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
-    const pf = env.ProgramFiles ?? 'C:\\Program Files'
+    const pf86 = hostEnv()['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
+    const pf = hostEnv().ProgramFiles ?? 'C:\\Program Files'
     return [
       path.join(pf86, 'Steam', ...tail, 'Aseprite.exe'),
       path.join(pf, 'Steam', ...tail, 'Aseprite.exe'),
     ]
   }
   return [
-    path.join(home, '.steam', 'steam', ...tail, 'aseprite'),
-    path.join(home, '.local', 'share', 'Steam', ...tail, 'aseprite'),
+    path.join(os.homedir(), '.steam', 'steam', ...tail, 'aseprite'),
+    path.join(os.homedir(), '.local', 'share', 'Steam', ...tail, 'aseprite'),
   ]
 }
 
@@ -176,15 +172,11 @@ interface AsepriteWindowsInstallCandidate {
   source: 'program-files' | 'itch'
 }
 
-export function asepriteWindowsInstallCandidates(
-  platform: NodeJS.Platform = process.platform,
-  home: string = os.homedir(),
-  env: NodeJS.ProcessEnv = hostEnv(),
-): readonly AsepriteWindowsInstallCandidate[] {
+export function asepriteWindowsInstallCandidates(platform: NodeJS.Platform = process.platform): readonly AsepriteWindowsInstallCandidate[] {
   if (platform !== 'win32') return []
-  const pf = env.ProgramFiles ?? 'C:\\Program Files'
-  const pf86 = env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
-  const localAppData = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local')
+  const pf = hostEnv().ProgramFiles ?? 'C:\\Program Files'
+  const pf86 = hostEnv()['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
+  const localAppData = hostEnv().LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')
   return [
     { candidate: path.join(pf, 'Aseprite', 'Aseprite.exe'), source: 'program-files' },
     { candidate: path.join(pf86, 'Aseprite', 'Aseprite.exe'), source: 'program-files' },
@@ -192,25 +184,18 @@ export function asepriteWindowsInstallCandidates(
   ]
 }
 
-export function blenderProgramFilesRoot(
-  platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = hostEnv(),
-): string | null {
+export function blenderProgramFilesRoot(platform: NodeJS.Platform = process.platform): string | null {
   if (platform !== 'win32') return null
-  return path.join(env.ProgramFiles ?? 'C:\\Program Files', 'Blender Foundation')
+  return path.join(hostEnv().ProgramFiles ?? 'C:\\Program Files', 'Blender Foundation')
 }
 
-export function unityHubEditorRoots(
-  platform: NodeJS.Platform = process.platform,
-  home: string = os.homedir(),
-  env: NodeJS.ProcessEnv = hostEnv(),
-): string[] {
+export function unityHubEditorRoots(platform: NodeJS.Platform = process.platform): string[] {
   if (platform === 'darwin') return ['/Applications/Unity/Hub/Editor']
   if (platform === 'win32') {
-    const programFiles = env.ProgramFiles ?? 'C:\\Program Files'
+    const programFiles = hostEnv().ProgramFiles ?? 'C:\\Program Files'
     return [path.join(programFiles, 'Unity', 'Hub', 'Editor')]
   }
-  return [path.join(home, 'Unity', 'Hub', 'Editor')]
+  return [path.join(os.homedir(), 'Unity', 'Hub', 'Editor')]
 }
 
 export function unityEditorExecutablePath(
