@@ -84,9 +84,9 @@ export interface CockpitRegistrationHandle {
   clear: () => Promise<void>
 }
 
-export async function registerCockpit(options: { terminal: string | null; home?: string; daemonDirPath?: string; nowMs?: () => number }): Promise<CockpitRegistrationHandle | null> {
-  const home = options.home ?? getMercuryHome()
-  const now = options.nowMs ?? Date.now
+export async function registerCockpit(options: { terminal: string | null }): Promise<CockpitRegistrationHandle | null> {
+  const home = getMercuryHome()
+  const now = Date.now
   const id = randomUUID()
   const path = registrationPath(home, process.pid, id)
   const record: ProcessSweepRegistration & { schema: number; exe: string; bundle: string; buildTree: string | null } = {
@@ -98,7 +98,7 @@ export async function registerCockpit(options: { terminal: string | null; home?:
     bundle: process.argv[1] ?? '',
     buildTree: runningBuildTree(),
     configHome: home,
-    daemonDir: options.daemonDirPath ?? daemonDir(),
+    daemonDir: daemonDir(),
     terminal: options.terminal,
     bornAt: now(),
     heartbeatAt: now(),
@@ -237,17 +237,9 @@ async function readCensusMemory(home: string): Promise<Record<string, number> | 
 }
 
 export interface ProcessSweepDeps {
-  home?: string
-  ownDaemonDir?: string
-  nowMs?: () => number
-  waitMs?: number
-  collect?: (recordedPids: readonly number[]) => Promise<ProcessSweepTable>
   rpc?: (request: DaemonRequest) => Promise<DaemonReply>
-  signal?: (pid: number, signal: NodeJS.Signals) => boolean
   abortSignal?: AbortSignal
-  sleep?: (ms: number) => Promise<void>
   record?: boolean
-  bundle?: string
 }
 
 function platformCollector(waitMs: number, nowMs: number, abortSignal?: AbortSignal): (recordedPids: readonly number[]) => Promise<ProcessSweepTable> {
@@ -258,9 +250,9 @@ function platformCollector(waitMs: number, nowMs: number, abortSignal?: AbortSig
 }
 
 async function gather(deps: ProcessSweepDeps): Promise<{ table: ProcessSweepTable; records: ProcessSweepRecords }> {
-  const home = deps.home ?? getMercuryHome()
-  const own = deps.ownDaemonDir ?? daemonDir()
-  const waitMs = deps.waitMs ?? processSweepWaitMs()
+  const home = getMercuryHome()
+  const own = daemonDir()
+  const waitMs = processSweepWaitMs()
   const rpc = deps.rpc ?? (request => daemonControlRpc(request, { timeoutMs: waitMs }))
   const registrations = await readCockpitRegistrations(home, 'strict')
   const dirs = [own, join(home, 'daemon'), ...(registrations ?? []).filter(entry => entry.configHome === home).map(entry => entry.daemonDir)]
@@ -275,8 +267,8 @@ async function gather(deps: ProcessSweepDeps): Promise<{ table: ProcessSweepTabl
     for (const runner of plane.answer?.runners ?? plane.runners ?? []) if (typeof runner.pid === 'number') recordedPids.add(runner.pid)
   }
   for (const registration of registrations ?? []) recordedPids.add(registration.pid)
-  const nowMs = (deps.nowMs ?? Date.now)()
-  const table = await (deps.collect ?? platformCollector(waitMs, nowMs, deps.abortSignal))([...recordedPids])
+  const nowMs = Date.now()
+  const table = await platformCollector(waitMs, nowMs, deps.abortSignal)([...recordedPids])
   const records: ProcessSweepRecords = {
     nowMs,
     platform: process.platform,
@@ -290,7 +282,7 @@ async function gather(deps: ProcessSweepDeps): Promise<{ table: ProcessSweepTabl
     planes,
     registrations,
     memory: await readCensusMemory(home),
-    bundle: ownBundlePath(deps.bundle),
+    bundle: ownBundlePath(),
     resolvePath,
   }
   return { table, records }
@@ -305,7 +297,8 @@ export function resolvePath(path: string): string | null {
   }
 }
 
-function ownBundlePath(bundle: string | undefined = process.argv[1]): string | null {
+function ownBundlePath(): string | null {
+  const bundle = process.argv[1]
   if (typeof bundle !== 'string' || bundleArgOf([bundle]) === null) return null
   return resolvePath(bundle) ?? bundle
 }
@@ -350,12 +343,12 @@ function freshEntry(entry: ProcessSweepEntry, table: ProcessSweepTable, records:
 }
 
 export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[], deps: ProcessSweepDeps = {}): Promise<ProcessSweepCensus> {
-  const home = deps.home ?? getMercuryHome()
-  const own = deps.ownDaemonDir ?? daemonDir()
-  const waitMs = deps.waitMs ?? processSweepWaitMs()
-  const now = deps.nowMs ?? Date.now
+  const home = getMercuryHome()
+  const own = daemonDir()
+  const waitMs = processSweepWaitMs()
+  const now = Date.now
   const rpc = deps.rpc ?? (request => daemonControlRpc(request, { timeoutMs: waitMs }))
-  const signal = deps.signal ?? ((pid: number, name: NodeJS.Signals): boolean => {
+  const signal = ((pid: number, name: NodeJS.Signals): boolean => {
     try {
       process.kill(pid, name)
       return true
@@ -364,7 +357,7 @@ export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[], 
       return false
     }
   })
-  const pause = deps.sleep ?? sleep
+  const pause = sleep
   const endings: ProcessSweepEnding[] = []
   const record = (entry: ProcessSweepEntry, outcome: ProcessSweepEnding['outcome'], road: ProcessSweepEnding['road'], reason: string): void => {
     endings.push({ entry, outcome, road, reason, at: now() })

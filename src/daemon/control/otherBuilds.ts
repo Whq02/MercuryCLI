@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { bundleArgOf, bundleDirOf, sameBundlePath, tokenBinding, type ProcessSweepCensus, type ProcessSweepEntry } from '../process-sweep/processSweep.js'
-import { resolvePath, type ProcessSweepDeps } from '../process-sweep/processSweepRun.js'
+import { resolvePath } from '../process-sweep/processSweepRun.js'
 import { runningBuildTree } from '../../platform/product/artifactIdentity.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -16,11 +16,6 @@ interface OwnBuild {
   bundle: string
   putInPlaceMs: number
   buildTree: string | null
-}
-
-export interface OtherBuildsDeps extends ProcessSweepDeps {
-  ownBuildTree?: string | null
-  realpath?: (path: string) => string | null
 }
 
 function ownBundleAtLoad(): string | null {
@@ -122,9 +117,9 @@ function recordsOf(home: string, ownDaemonDir: string): OwnRecord[] | null {
   return records
 }
 
-export async function otherBuildAlive(deps: OtherBuildsDeps = {}): Promise<string | null> {
+export async function otherBuildAlive(): Promise<string | null> {
   try {
-    const bundle = deps.bundle === undefined ? BUNDLE_AT_LOAD : bundleArgOf([deps.bundle]) === null ? null : resolvePath(deps.bundle)
+    const bundle = BUNDLE_AT_LOAD
     if (bundle === null) return NO_OWN_BUNDLE
     let putInPlaceMs: number
     try {
@@ -135,15 +130,13 @@ export async function otherBuildAlive(deps: OtherBuildsDeps = {}): Promise<strin
     }
     const { readMercuryProcesses } = await import('../process-sweep/processSweepRun.js')
     const { daemonDir } = await import('./daemonState.js')
-    const home = deps.home ?? getMercuryHome()
-    const records = recordsOf(home, deps.ownDaemonDir ?? daemonDir())
+    const records = recordsOf(getMercuryHome(), daemonDir())
     if (records === null) return 'the records of this home\'s windows could not be read'
     const census = await readMercuryProcesses({
       rpc: async () => ({ ok: false, code: 'ENOTSUP', error: 'the credential store reads command lines only' }),
-      ...deps,
     })
-    const own: OwnBuild = { bundle, putInPlaceMs, buildTree: deps.ownBuildTree === undefined ? runningBuildTree() : deps.ownBuildTree }
-    return otherBuildIn(census, process.pid, own, records, deps.realpath ?? resolvePath)
+    const own: OwnBuild = { bundle, putInPlaceMs, buildTree: runningBuildTree() }
+    return otherBuildIn(census, process.pid, own, records, resolvePath)
   } catch (error) {
     return `the Mercury processes could not be read (${error instanceof Error ? error.message : String(error)})`
   }
