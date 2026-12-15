@@ -75,11 +75,10 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   let identify: IdentifyForwarder | undefined
   let setUpFragment: () => string | null | Promise<string | null> = () => null
 
-  const identity = { id: needs.id as MachineId, name: hostname().split('.')[0] || 'This computer' }
   const requests = doorRequests({
     get appDir() { return needs.appDir },
     localOrigin,
-    machines: machineList(needs.folder, identity),
+    machines: asked => machines(asked),
   })
   let firstDirectoryReady = (): void => undefined
   let muted: ((device: DeviceId) => readonly string[] | undefined) | undefined
@@ -110,7 +109,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   })
 
   const door: Door = {
-    machine: identity,
+    machine: { id: needs.id as MachineId, name: hostname().split('.')[0] || 'This computer' },
     localOrigin,
     folder: needs.folder,
     hear: (kind, handler) => machine.hear(kind, handler),
@@ -148,6 +147,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
     paired: phones => needs.paired(phones),
     onEnd: then => void enders.push(then),
   }
+  const machines = machineList(door)
   const listener = await openListener({
     port: needs.port,
     judge: async (port, remotePort) => {

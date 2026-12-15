@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { DOOR_PATH } from '../requests.ts'
+import { DOOR_PATH, namedPeer } from '../requests.ts'
 import type { Asked, Door } from '../seam.ts'
 import type { MachineId, PairedMachine } from '../wire/pairing.ts'
 import { loginDigest } from './reach.ts'
@@ -35,14 +35,18 @@ async function askMachine(peer: SiblingDoor): Promise<Door['machine'] | null> {
   }
 }
 
-export function machineList(folder: string, here: Door['machine']) {
-  const local = { ...here, door: DOOR_PATH, reachable: true }
-  const saved = rememberedMachines(folder)
+export function machineList(door: Door) {
+  const local = { ...door.machine, door: DOOR_PATH, reachable: true }
+  const saved = rememberedMachines(door.folder)
   const known = new Map(Object.entries(saved?.get() ?? {}))
 
+  door.route('GET', MACHINE_PATH, asked => namedPeer(asked) && asked.origin === null
+    ? { status: 200, json: door.machine }
+    : { status: 403 })
+
   return async (asked: Asked): Promise<readonly ListedMachine[]> => {
+    if (!namedPeer(asked)) return [local]
     const phone = asked.device
-    if (asked.via !== 'serve' || !phone?.login) return [local]
     const owner = loginDigest(phone.login)
     const siblings = await siblingDoors(443, owner)
     const others = siblings.filter(peer => peer.id !== phone.id)
