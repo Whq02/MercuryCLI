@@ -98,25 +98,22 @@ function clangdInstallWords(): string {
   return 'apt install clangd'
 }
 
-export function probeBuiltinClangd(testOpts?: {
-  skipSystemFallbacks?: boolean
-}): ClangdProbe {
+export function probeBuiltinClangd(): ClangdProbe {
   const now = Date.now()
-  if (!testOpts && probeCache && now - probeCache.at < PROBE_CACHE_TTL_MS) {
+  if (probeCache && now - probeCache.at < PROBE_CACHE_TTL_MS) {
     return probeCache.result
   }
   const resolved =
     findOnPath(['clangd', ...VERSIONED_CLANGD_NAMES]) ??
-    (testOpts?.skipSystemFallbacks
-      ? undefined
-      : (xcrunFindClangd() ?? BREW_LLVM_CANDIDATES.find(isExecutable)))
+    xcrunFindClangd() ??
+    BREW_LLVM_CANDIDATES.find(isExecutable)
   const result: ClangdProbe = resolved
     ? { available: true, clangdPath: resolved }
     : {
         available: false,
         reason: `no clangd on PATH (install: ${clangdInstallWords()})`,
       }
-  if (!testOpts) probeCache = { at: now, result }
+  probeCache = { at: now, result }
   return result
 }
 

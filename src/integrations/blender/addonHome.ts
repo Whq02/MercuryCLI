@@ -23,12 +23,7 @@ export function blenderVersionDir(version: string): string | undefined {
   return m ? `${m[1]}.${m[2]}` : undefined
 }
 
-export function resolveBlenderAddonHome(testOpts?: {
-  platform?: NodeJS.Platform
-  home?: string
-  env?: Record<string, string | undefined>
-  version?: string
-}): BlenderAddonHomeCensus {
+export function resolveBlenderAddonHome(known?: { version?: string }): BlenderAddonHomeCensus {
   const pin = blenderBridgeAddonDirOverride()
   if (pin) {
     if (isDirectory(pin)) return { home: { path: pin, source: 'pin' } }
@@ -37,7 +32,7 @@ export function resolveBlenderAddonHome(testOpts?: {
       reason: `MERCURY_BLENDER_BRIDGE_ADDON_DIR is set but ${pin} is not an existing directory`,
     }
   }
-  const env = testOpts?.env ?? hostEnv()
+  const env = hostEnv()
   const userScripts = env.BLENDER_USER_SCRIPTS
   if (userScripts && userScripts.trim() !== '') {
     return { home: { path: path.join(userScripts, 'addons'), source: 'blender-user-scripts' } }
@@ -48,7 +43,7 @@ export function resolveBlenderAddonHome(testOpts?: {
       home: { path: path.join(userResources, 'scripts', 'addons'), source: 'blender-user-resources' },
     }
   }
-  let version = testOpts?.version
+  let version = known?.version
   if (version === undefined) {
     const census = locateBlender()
     if (census.pinError) {
@@ -74,8 +69,6 @@ export function resolveBlenderAddonHome(testOpts?: {
       reason: `unparseable Blender version '${version}' — pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or BLENDER_USER_SCRIPTS) to name the addon directory explicitly`,
     }
   }
-  const platform = testOpts?.platform ?? process.platform
-  const home = testOpts?.home ?? homedir()
-  const base = blenderUserConfigBase(ver, home, env, platform)
+  const base = blenderUserConfigBase(ver, homedir(), env, process.platform)
   return { home: { path: path.join(base, 'scripts', 'addons'), source: 'default' } }
 }
