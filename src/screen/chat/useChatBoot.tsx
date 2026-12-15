@@ -5,7 +5,7 @@ import type { useNotifications } from '../notifications/notifications.js';
 import { splitWayOut } from '../../engine/notifications/notificationQueue.js';
 import { useFpsMetrics } from '../frame-rate/fpsMetrics.js';
 import { useCostSummary } from '../../models/usage/useCostSummary.js';
-import { useClaim, useLoad, useMount, usePublish, useTimer } from '../effects/effects.js';
+import { useClaim, useLoad, useMount, usePublish } from '../effects/effects.js';
 import { useModelDeprecationNotice } from '../notifications/useModelDeprecationNotice.js';
 import { useLspFailureNotice } from '../notifications/useLspFailureNotice.js';
 import { useRateLimitWarningNotice } from '../notifications/useRateLimitWarningNotice.js';
@@ -30,7 +30,6 @@ import { getCwd } from '../../platform/files/cwd.js';
 import { logForDebugging } from '../../platform/logs/debugLog.js';
 import { maybeGetTmuxMouseHint } from '../fullscreen-layout/fullscreen.js';
 import { mercuryBootPreflightEnabled, runAndRecordPreflight } from '../../platform/health/healthPreflight.js';
-import { recordBootInteractive } from '../../platform/observability/frictionStopwatch.js';
 import { useKickOffCheckAndDisableSovereignIfNeeded } from './useSovereignKillswitch.js';
 import { clearedSessionAt } from '../../sessions/transcripts/clearedSessions.js';
 import { subscribeTranscriptLoadDegradation, transcriptLoadDegradation } from '../../sessions/transcripts/loading.js';
@@ -43,7 +42,6 @@ import type { FocusedInputDialog } from './focusedDialog.js';
 import { RECEIPT_TIMEOUT_MS } from './limits.js';
 import { passedOver } from '../../platform/errors/passedOver.js';
 import { refreshLocalDiscovery } from '../../models/roads/local/localDiscovery.js';
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js';
 
 const loadHopIntoSession = () => import('../../daemon/switchboard/hopIntoSession.js');
 const loadEnsureDaemon = () => import('../../daemon/switchboard/ensureDaemon.js');
@@ -51,7 +49,6 @@ const loadDaemonHandshake = () => import('../../daemon/control/handshake.js');
 const loadProjectSnapshot = () => import('../../sessions/project-intel/snapshot.js');
 
 const WORKTREE_TIP_SECONDS = 15;
-const BOOT_WARMUP_MS = 150;
 
 export function useChatCrashResume() {
   const [crashResumeStaged, setCrashResumeStaged] = useState<CrashResumeStaged | null>(null);
@@ -133,18 +130,13 @@ export function useChatBootStart({
   useExtensions({ enabled: true });
   useCostSummary(useFpsMetrics());
 
-  useTimer(() => {
-    recordBootInteractive();
-    startTimeout(() => {
-      void loadEnsureDaemon()
-        .then(async m => {
-          if (await m.ensureOwnedDaemon()) await m.warmSessionRunner(getCwd());
-        })
-        .catch(passedOver);
-    }, 0);
-    startTimeout(() => {
-      void refreshLocalDiscovery().catch(passedOver);
-    }, 0);
+  useLoad(() => {
+    void loadEnsureDaemon()
+      .then(async m => {
+        if (await m.ensureOwnedDaemon()) await m.warmSessionRunner(getCwd());
+      })
+      .catch(passedOver);
+    void refreshLocalDiscovery().catch(passedOver);
   }, []);
 
   useClaim(() => {
@@ -394,13 +386,10 @@ export function useChatBootNotices({
     void apiKeyVerification.reverify({ probe: false }).catch(passedOver);
   }, []);
 
-  useTimer(() => {
-    const timer = startTimeout(() => {
-      void loadProjectSnapshot()
-        .then(m => m.getProjectSnapshotAsync(getOriginalCwd(), { maxStaleMs: 120_000 }))
-        .catch(passedOver);
-    }, BOOT_WARMUP_MS);
-    return () => stopTimeout(timer);
+  useLoad(() => {
+    void loadProjectSnapshot()
+      .then(m => m.getProjectSnapshotAsync(getOriginalCwd(), { maxStaleMs: 120_000 }))
+      .catch(passedOver);
   }, []);
 
   useSettingsErrors();

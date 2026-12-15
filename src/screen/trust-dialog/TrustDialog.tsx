@@ -1,7 +1,7 @@
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js';
 import { exitChordNoticeText } from '../composer/ExitChordNotice.js'
 import React from 'react';
-import { useTimer } from '../effects/effects.js';
+import { usePublish } from '../effects/effects.js';
 import { useExitChord } from '../keys/useExitChord.js';
 import { Box, Text } from '../themedRenderer.js';
 import { useKeybinding } from '../keys/useKeybinding.js';
@@ -13,7 +13,6 @@ import { normalizePathForConfigKey } from '../../platform/files/path.js';
 import { Select } from '../select/index.js';
 import { PermissionDialog } from '../../permissions/cards/PermissionDialog.js';
 import { useFirstRunCardsCentred } from '../../boot/first-run/MercurySetupFrame.js';
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js';
 
 type Props = {
   onDone(): void;
@@ -32,12 +31,8 @@ export function TrustDialog({ onDone }: Props): React.ReactNode {
   const tone = useFirstRunCardsCentred() ? 'cardBrown' : 'warning';
   const alreadyTrusted = checkHasTrustDialogAccepted();
 
-  useTimer(() => {
-    if (!alreadyTrusted) return;
-    const handle = startTimeout(onDone, 0);
-    return () => {
-      stopTimeout(handle);
-    };
+  usePublish(() => {
+    if (alreadyTrusted) onDone();
   }, [alreadyTrusted, onDone]);
 
   const exitState = useExitChord({ onExit: exit });

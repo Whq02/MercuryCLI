@@ -8,15 +8,6 @@ import { concourseEnabled } from '../concourse-model/concourseEnabled.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-function stampRouteReady(): void {
-  try {
-    const { recordLaunchMilestone } = require('../../platform/substrate/launchMilestones.js') as typeof import('../../platform/substrate/launchMilestones.js')
-    recordLaunchMilestone('route-ready')
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
 export type SurfaceKind = 'repl' | 'boot-settings' | 'concourse' | 'session'
 
 type SurfaceTransitionVerb = 'PUSH' | 'RETURN' | 'HOME' | 'INIT'
@@ -408,12 +399,10 @@ export async function resolveInitialSurface(
     const { isFullscreenEnvEnabled } = await import('../fullscreen-layout/fullscreen.js')
     const intent = handover.consumeBootSurfaceIntent()
     if (intent === 'repl') {
-      stampRouteReady()
       return { requested: ROOT_CHAT_ROUTE, effective: ROOT_CHAT_ROUTE, policy, reason: 'splash-intent' }
     }
     if (intent === 'concourse' && isFullscreenEnvEnabled()) {
       const requested: SurfaceRoute = { kind: 'concourse' }
-      stampRouteReady()
       if (!routeSurfaceRegistered('concourse')) {
         return { requested, effective: ROOT_CHAT_ROUTE, policy, reason: 'concourse-surface-unregistered' }
       }
@@ -421,7 +410,6 @@ export async function resolveInitialSurface(
     }
     if (handover.peekFaceDoorDeepLink() !== null && isFullscreenEnvEnabled() && routeSurfaceRegistered('boot-settings')) {
       const requested: SurfaceRoute = { kind: 'boot-settings' }
-      stampRouteReady()
       return { requested, effective: requested, policy, reason: 'face-door-intent' }
     }
     bootMenuArmed = !handover.bootJourneyIsExplicit() && isFullscreenEnvEnabled() && routeSurfaceRegistered('boot-settings')
@@ -430,17 +418,14 @@ export async function resolveInitialSurface(
   }
   const bootMenuLanding = (): InitialSurfaceResolution => {
     const requested: SurfaceRoute = { kind: 'boot-settings' }
-    stampRouteReady()
     return { requested, effective: requested, policy, reason: 'boot-menu-landing' }
   }
   if (policy === 'off') {
     if (bootMenuArmed) return bootMenuLanding()
-    stampRouteReady()
     return { requested: ROOT_CHAT_ROUTE, effective: ROOT_CHAT_ROUTE, policy, reason: 'concourse-off' }
   }
   const concourse: SurfaceRoute = { kind: 'concourse' }
   const settle = (requested: SurfaceRoute, reason: InitialSurfaceResolution['reason'], liveWorkers?: number): InitialSurfaceResolution => {
-    stampRouteReady()
     if (requested.kind !== 'repl' && !routeSurfaceRegistered(requested.kind)) {
       return {
         requested,

@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useTimer } from '../effects/effects.js'
+import { useSubscription } from '../effects/effects.js'
 import {
   startAgentWatch,
   subscribeAgentsChanged,
@@ -13,7 +13,6 @@ import {
 } from '../../tools/crewmate/loadAgentsDir.js'
 import { toError } from '../../platform/errors/errors.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 export async function reloadAgentDefinitionsIntoAppState(
   cwd: string,
@@ -52,18 +51,11 @@ export function useAgentsChange(cwd: string | undefined): void {
     }
   }, [cwd, setAppState])
 
-  useTimer(() => {
+  useSubscription(() => {
     if (!cwd) return
-    const arm = startTimeout(() => {
-      void startAgentWatch(cwd).catch(error => logError(toError(error)))
-    }, 1500)
-    arm.unref?.()
-    const unsubscribe = subscribeAgentsChanged(() => {
+    void startAgentWatch(cwd).catch(error => logError(toError(error)))
+    return subscribeAgentsChanged(() => {
       void reload()
     })
-    return () => {
-      stopTimeout(arm)
-      unsubscribe()
-    }
   }, [cwd, reload])
 }

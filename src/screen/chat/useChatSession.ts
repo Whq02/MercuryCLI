@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useLoad, usePublish, useTimer } from '../effects/effects.js';
+import { useLoad, usePublish } from '../effects/effects.js';
 import type { CompactWorkControls } from '../tasks/CompactWorkSummary.js';
-import { currentSurfaceRoute, settleAbsentChat } from '../routes/surfaceRoute.js';
+import { settleAbsentChat } from '../routes/surfaceRoute.js';
 import { rekeyCommandQueueToSession } from '../../engine/command-queue/commandQueue.js';
 import * as pendingInput from '../composer/input-core/pending-input.js';
 import {
@@ -13,17 +13,12 @@ import {
   settleEntryWarmth,
   subscribeSessionWarmth,
 } from '../concourse-model/sessionWarmth.js';
-import { hasFocusedSession, landingInFlight, subscribeFocusedSessionConnector } from '../../engine/connector/focusedConnector.js';
+import { hasFocusedSession, subscribeFocusedSessionConnector } from '../../engine/connector/focusedConnector.js';
 import type { EngineConnectorV1 } from '../../engine/connector/types.js';
 import type { AppState } from '../app-state/AppStateStore.js';
 import type { SetToolJSXFn } from '../../tools/kit/tool.js';
 import type { Message } from '../../engine/message-shapes/message.js';
 import { isFullscreenEnvEnabled } from '../fullscreen-layout/fullscreen.js';
-import type { ToolJSXState } from './useChatDialogs.js';
-import { startTimeout, stopTimeout } from '../../platform/async/timers.js';
-
-const NO_CHAT_SETTLE_MS = 150;
-
 export function useChatConversation(focusedConnector: EngineConnectorV1) {
   const [conversationId, setConversationId] = useState<string>(() => focusedConnector.sessionId());
   return { conversationId, setConversationId };
@@ -37,7 +32,6 @@ export function useChatSession({
   repinToBottom,
   setConversationId,
   setToolJSX,
-  toolJSXRef,
   localJsx,
   landing,
   armedMessage,
@@ -52,7 +46,6 @@ export function useChatSession({
   repinToBottom: () => void;
   setConversationId: (id: string) => void;
   setToolJSX: SetToolJSXFn;
-  toolJSXRef: { current: ToolJSXState };
   localJsx: boolean;
   landing: boolean;
   armedMessage: AppState['initialMessage'];
@@ -95,17 +88,10 @@ export function useChatSession({
     }
   }, [focusedSessionId]);
   const slotHasSession = useSyncExternalStore(subscribeFocusedSessionConnector, hasFocusedSession, hasFocusedSession);
-  const armedMessageRef = useRef(armedMessage);
-  armedMessageRef.current = armedMessage;
-  useTimer(() => {
+  usePublish(() => {
     if (slotHasSession || landing || chatSurfaceCovered || localJsx || armedMessage !== null) return;
     if (!isFullscreenEnvEnabled()) return;
-    const settle = startTimeout(() => {
-      if (hasFocusedSession() || landingInFlight() || currentSurfaceRoute().kind !== 'repl') return;
-      if (toolJSXRef.current?.isLocalJSXCommand === true || armedMessageRef.current !== null) return;
-      settleAbsentChat();
-    }, NO_CHAT_SETTLE_MS);
-    return () => stopTimeout(settle);
+    settleAbsentChat();
   }, [slotHasSession, landing, chatSurfaceCovered, localJsx, armedMessage]);
   return { warmthVersion, paintedMessages, entryLoadingLine, displayedMessages, slotHasSession };
 }

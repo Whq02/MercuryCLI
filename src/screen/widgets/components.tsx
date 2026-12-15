@@ -1,6 +1,6 @@
 
 import * as React from 'react'
-import { useLayoutClaim, useMount } from '../effects/effects.js'
+import { useLayoutClaim } from '../effects/effects.js'
 import { isTopOverlayNow, useRegisterOverlay } from '../overlays/overlayHooks.js'
 import { useElevatedSurface } from './useElevatedSurface.js'
 import { Box, MotionParkContext, Text, useInput, useTheme, wrapText } from '../themedRenderer.js'
@@ -8,7 +8,6 @@ import { useCwdState } from '../focused-session/useCwdState.js'
 import { formatFreshness, freshnessTone } from '../cockpit/freshness.js'
 import { lastClockTick, subscribeClock } from '../../platform/async/cadence.js'
 import { useMercuryTokens } from './useMercuryTokens.js'
-import { markTransitionEnd } from '../../platform/observability/frictionStopwatch.js'
 import { resolveMercuryTokens, spectralRampFor } from '../theme/mercuryTokens.js'
 import { Wordmark } from './assets.js'
 import { rampSegments } from './focalRamp.js'
@@ -109,9 +108,6 @@ export function CommandCenter({
   const t = useMercuryTokens()
   const embedded = embeddedProp || React.useContext(CockpitEmbeddedContext)
   const elevatedRef = useElevatedSurface()
-  useMount(() => {
-    if (!embedded) markTransitionEnd('screen-switch')
-  })
   const closable = closeKeys !== 'none'
   const overlayToken = useRegisterOverlay(`center:${view}`, captureInput && !embedded && closable)
   useInput(

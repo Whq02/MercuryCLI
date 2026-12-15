@@ -29,7 +29,6 @@ import {
 } from './chatStore.js';
 import type { FocusedInputDialog } from './focusedDialog.js';
 import { RECEIPT_TIMEOUT_MS } from './limits.js';
-import { startTimeout } from '../../platform/async/timers.js';
 
 const subscribeFocusedAsks = subscribeThroughFocused((connector, listener) => connector.subscribeAsks(listener));
 const getFocusedAsks = (): readonly SessionAskV1[] => getFocusedSessionConnector().asks();
@@ -121,9 +120,7 @@ export function useChatAsks({
             });
           });
       }
-      startTimeout(() => {
-        for (const entry of getFocusedSessionConnector().asks()) entry.confirm.recheckPermission?.();
-      }, 0);
+      for (const entry of getFocusedSessionConnector().asks()) entry.confirm.recheckPermission?.();
     },
     [setAppState, adoptRunnerMode, addNotification],
   );

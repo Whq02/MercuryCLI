@@ -30,7 +30,6 @@ import { projectDisplayName, scanBootFaceFacts, workedInProjects, type BootProje
 import { plainWorldWhy, stripFacts, type PlainWorldWhy } from '../routes/surfaceRoute.js';
 import { consumeFaceDoorDeepLink, consumeKitManagerDeepLink, peekFaceDoorOpener } from '../../platform/substrate/splashHandover.js';
 import { enterBootSettings, settleAbsentChat } from '../routes/surfaceRoute.js';
-import { recordLaunchMilestone } from '../../platform/substrate/launchMilestones.js';
 import { hasQueuedWarningReceipt, latestWarningSnapshot, mintImmediateReceipt, recentWarningReceipt, subscribeWarningReceipts } from '../../models/facts/seatReceipts.js';
 import { loginsGlance } from './BootLoginsScreen.js';
 import { SESSION_DEFAULTS_KEY_HINT, sessionDefaultsKeyOn } from '../../daemon/switchboard/sessionDefaultsKey.js';
@@ -92,17 +91,14 @@ async function flipFirstBirth(start: (bornSession: BornSessionFn) => ReturnType<
   const { bornSession } = await import('../../daemon/switchboard/bornSession.js');
   const birth = start(bornSession);
   const flipped = enterRootChat().ok;
-  if (flipped) recordLaunchMilestone('chat-flipped');
   const born = await birth;
   if (!born.ok) {
-    recordLaunchMilestone('birth-refused');
     if (flipped) {
       if (!settleAbsentChat().ok) enterBootSettings();
-      startTimeout(() => mintImmediateReceipt(`▲ the chat could not start — ${born.reason}`, 'warning'), 0);
+      mintImmediateReceipt(`▲ the chat could not start — ${born.reason}`, 'warning');
     }
     return born.reason;
   }
-  recordLaunchMilestone('birth-landed');
   if (!flipped) enterRootChat();
   return null;
 }
@@ -140,16 +136,10 @@ export function BootSplashScreen(): React.ReactNode {
   const signInEpoch = useSignInEpoch();
 
   const [facts, setFacts] = useState(() => scanBootFaceFacts(getCwd(), getSessionId()));
-  useLoad(signal => {
+  useLoad(() => {
     const cwd = getCwd();
-    const sessionId = getSessionId();
-    const timer = startTimeout(() => {
-      if (signal.aborted) return;
-      const seen = workedInProjects(sessionId);
-      if (signal.aborted) return;
-      setFacts(prev => ({ ...prev, pickerProjects: seen.filter(s => s.dir !== cwd) }));
-    }, 0);
-    return () => stopTimeout(timer);
+    const seen = workedInProjects(getSessionId());
+    setFacts(prev => ({ ...prev, pickerProjects: seen.filter(s => s.dir !== cwd) }));
   }, []);
   const [updateLine, setUpdateLine] = useState(() => takeFaceUpdateNotice());
   useTimer(() => {

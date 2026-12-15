@@ -1,4 +1,3 @@
-import { startTimeout } from '../../../platform/async/timers.js'
 import { markConsoleLent, markConsoleReturned } from '../../../platform/processes/process.js'
 import { drainStdin, returnPressedWhileLent } from '../../renderer/instance/stdin.js'
 import { CURSOR_HOME, ERASE_SCREEN } from '../../../platform/terminal/csi.js'
@@ -28,9 +27,6 @@ export async function showSignInAddressLine(address: string, streams: LentStream
     return true
   } finally {
     instance.exitAlternateScreen()
-    const release = startTimeout(() => {
-      markConsoleReturned()
-    }, 100)
-    release.unref?.()
+    markConsoleReturned()
   }
 }

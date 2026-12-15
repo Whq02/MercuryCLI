@@ -175,8 +175,6 @@ export function useChatDialogsView({
     if (focused.identity().consoleBilling) setShowCostThreshold(true);
   }, [messages.length]);
   const centredModalUp = (localJsx && fullscreen) || compactDetailUp;
-  const toolJSXRef = useRef(toolJSX);
-  toolJSXRef.current = toolJSX;
 
   const dialogSlot: React.ReactNode = toolJSX?.jsx ? (
     <Box ref={dialogSlotRef} width="100%" flexDirection="column">
@@ -234,5 +232,5 @@ export function useChatDialogsView({
         }}
       />
     ) : null;
-  return { centredModalUp, toolJSXRef, centredModal, bottomImmediateJsx, inlineToolJsx, focusedBottomDialog };
+  return { centredModalUp, centredModal, bottomImmediateJsx, inlineToolJsx, focusedBottomDialog };
 }
