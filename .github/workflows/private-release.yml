@@ -82,6 +82,9 @@ jobs:
       - name: Fetch the pinned shell engine pack (hash-verified)
         if: runner.os != 'Windows'
         run: bun run scripts/vendor/fetch-brush.ts --platform ${{ matrix.node_pack }}
+      - name: Install Rosetta for the Intel Bash build
+        if: matrix.target == 'macos-x64'
+        run: sudo softwareupdate --install-rosetta --agree-to-license
       - name: Build the bash pack from the pinned GNU tarball (hash-verified; macOS and Linux)
         if: runner.os != 'Windows'
         run: bun run scripts/vendor/build-bash.ts --target ${{ matrix.target }}
