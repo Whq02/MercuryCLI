@@ -33,7 +33,6 @@ type ComposerDraftInput = {
 }
 
 type ComposerDraft = {
-  editGen: number
   input: string
   mode: InputMode
   pastedContents: Record<number, PastedContent>
@@ -64,7 +63,7 @@ export function useComposerDraft({
   addNotification,
   removeNotification,
 }: ComposerDraftInput): ComposerDraft {
-  const editGen = useSyncExternalStore(
+  useSyncExternalStore(
     pendingInput.subscribePendingInput,
     pendingInput.editGeneration,
     pendingInput.editGeneration,
@@ -327,7 +326,6 @@ export function useComposerDraft({
   bindLiveInputState(onChange, readLiveState)
 
   return {
-    editGen,
     input,
     mode,
     pastedContents,

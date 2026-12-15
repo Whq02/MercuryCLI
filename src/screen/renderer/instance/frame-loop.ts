@@ -97,7 +97,7 @@ function renderFrame(this: RenderFrameReads): void {
   const rendererMs = performance.now() - rendererStart
 
   const overlayRecord = new OverlayRecord(frame.screen.width)
-  const overlay = applyOverlayPass({
+  applyOverlayPass({
     altScreen: this.altScreenActive,
     scrollTranslation: signals.consumeScrollTranslation(),
     selection: this.selection,

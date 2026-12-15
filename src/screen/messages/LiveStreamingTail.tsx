@@ -39,14 +39,11 @@ function foldFenceRange(text: string, from: number, to: number, open: OpenFence 
   while (at < to) {
     let end = text.indexOf('\n', at)
     if (end === -1 || end > to) end = to
-    fenceFoldCensus.lines++
     if (canOpenFence(text, at, end)) open = foldFenceLine(open, text.slice(at, end))
     at = end + 1
   }
   return open
 }
-
-const fenceFoldCensus = { lines: 0, carries: 0, resets: 0 }
 
 const fenceCarry: { text: string; cut: number; open: OpenFence | null } = { text: '', cut: 0, open: null }
 
@@ -56,9 +53,6 @@ function openFenceBefore(text: string, cut: number): string | null {
   if (cut >= fenceCarry.cut && text.startsWith(fenceCarry.text)) {
     from = fenceCarry.cut
     open = fenceCarry.open
-    fenceFoldCensus.carries++
-  } else {
-    fenceFoldCensus.resets++
   }
   open = foldFenceRange(text, from, cut, open)
   fenceCarry.text = text

@@ -32,9 +32,7 @@ type OverlayPassInput = {
   record?: OverlayRecord
 }
 
-type OverlayPassResult = { selActive: boolean; hlActive: boolean }
-
-export function applyOverlayPass(input: OverlayPassInput): OverlayPassResult {
+export function applyOverlayPass(input: OverlayPassInput): void {
   const { scrollTranslation, selection } = input
 
   if (
@@ -65,19 +63,15 @@ export function applyOverlayPass(input: OverlayPassInput): OverlayPassResult {
     }
   }
 
-  let selActive = false
-  let hlActive = false
   if (input.altScreen) {
-    selActive = hasSelection(selection)
-    if (selActive) {
+    if (hasSelection(selection)) {
       applySelectionOverlay(input.screen, selection, input.stylePool, input.record)
     }
-    hlActive = applySearchHighlight(input.screen, input.searchQuery, input.stylePool, input.record)
+    applySearchHighlight(input.screen, input.searchQuery, input.stylePool, input.record)
     if (input.searchPositions) {
       const sp = input.searchPositions
-      const posApplied = applyPositionedHighlight(input.screen, input.stylePool, sp.positions, sp.rowOffset, sp.colOffset, sp.currentIdx, input.record)
-      hlActive = hlActive || posApplied
+      applyPositionedHighlight(input.screen, input.stylePool, sp.positions, sp.rowOffset, sp.colOffset, sp.currentIdx, input.record)
+
     }
   }
-  return { selActive, hlActive }
 }

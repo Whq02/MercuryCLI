@@ -55,11 +55,6 @@ export function useComposerState({
     s.viewingCrewmateTaskId !== undefined ? s.tasks[s.viewingCrewmateTaskId] : undefined,
   )
   const footerSelection = useAppState((s: AppState) => s.footerSelection)
-  const viewSelectionMode = useAppState((s: AppState) => s.viewSelectionMode)
-  const viewingCrewmateTaskId = useAppState((s: AppState) => s.viewingCrewmateTaskId)
-  const promptSuggestionEnabled = useAppState(
-    (s: AppState) => s.promptSuggestionEnabled,
-  )
   const speculationActive = useAppState(
     (s: AppState) =>
       (s as { speculation?: { status?: string } }).speculation?.status === 'active',
@@ -77,7 +72,6 @@ export function useComposerState({
     removeNotification,
   })
   const {
-    editGen,
     input,
     mode,
     pastedContents,
