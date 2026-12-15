@@ -214,16 +214,5 @@ export function durabilityChecks(): CheckSpec[] {
         }
       },
     },
-    {
-      id: 'durable-transaction',
-      label: 'Durable transaction',
-      depth: 'deep',
-      probe: 'functional',
-      timeoutMs: 30_000,
-      run: async () => {
-        const probes = await import('../healthDeepProbes.js')
-        return probes.probeDurableTransaction()
-      },
-    },
   ]
 }

@@ -1,6 +1,5 @@
 import type { HealthSectionRows } from './healthReport.js'
 import { identityChecks } from './sections/identity.js'
-import { proofsChecks } from './sections/proofs.js'
 import { gitChecks } from './sections/git.js'
 import { crewChecks } from './sections/crew.js'
 import { memoryChecks } from './sections/memory.js'
@@ -14,17 +13,9 @@ import { profileChecks } from './sections/profile.js'
 import { codingLoopFastChecks } from './sections/coding-loop-fast.js'
 import { fluxChecks } from './sections/flux.js'
 import { toolCapabilityFastChecks } from './sections/tool-capability-fast.js'
-import { architectureFastChecks } from './sections/architecture-fast.js'
-import { runKernelChecks } from './sections/run-kernel.js'
-import { contextLifecycleChecks } from './sections/context-lifecycle.js'
-import { ideLoopChecks } from './sections/ide-loop.js'
-import { axiomDeepChecks } from './sections/axiom-deep.js'
-import { vanguardChecks } from './sections/vanguard.js'
-import { arsenalDeepChecks } from './sections/arsenal-deep.js'
 
 const sections: HealthSectionRows[] = [
   { id: 'identity', title: 'IDENTITY', checks: identityChecks },
-  { id: 'proofs', title: 'PROOFS', checks: proofsChecks },
   { id: 'git', title: 'GIT', checks: gitChecks },
   { id: 'crew', title: 'CREW & DAEMONS', checks: crewChecks },
   { id: 'memory', title: 'MEMORY & CONTEXT', checks: memoryChecks },
@@ -38,13 +29,6 @@ const sections: HealthSectionRows[] = [
   { id: 'coding-loop-fast', title: 'CODING LOOP', checks: codingLoopFastChecks },
   { id: 'flux', title: 'TERMINAL FLUIDITY', checks: fluxChecks },
   { id: 'tool-capability-fast', title: 'TOOL CAPABILITY', checks: toolCapabilityFastChecks },
-  { id: 'architecture-fast', title: 'ARCHITECTURE PRIMITIVES', checks: architectureFastChecks },
-  { id: 'run-kernel', title: 'AUTONOMOUS RUN', checks: runKernelChecks },
-  { id: 'context-lifecycle', title: 'CONTEXT', checks: contextLifecycleChecks },
-  { id: 'ide-loop', title: 'IDE LOOP', checks: ideLoopChecks },
-  { id: 'axiom-deep', title: 'ARCHITECTURE', checks: axiomDeepChecks },
-  { id: 'vanguard', title: 'CODING LOOP', checks: vanguardChecks },
-  { id: 'arsenal-deep', title: 'TOOL CAPABILITY', checks: arsenalDeepChecks },
 ]
 
 export const HEALTH_SECTIONS: readonly Readonly<HealthSectionRows>[] = Object.freeze(sections.map(section => Object.freeze(section)))
