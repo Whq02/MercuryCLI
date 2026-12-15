@@ -221,11 +221,8 @@ export function fsyncEnabled(): boolean {
 
 const sweptDirs = new Set<string>()
 
-export async function cleanupOrphanDurableTemps(
-  dir: string,
-  opts?: { olderThanMs?: number },
-): Promise<string[]> {
-  const minAge = opts?.olderThanMs ?? ORPHAN_TEMP_MIN_AGE_MS
+export async function cleanupOrphanDurableTemps(dir: string): Promise<string[]> {
+  const minAge = ORPHAN_TEMP_MIN_AGE_MS
   const removed: string[] = []
   let names: string[]
   try {

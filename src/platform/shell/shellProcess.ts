@@ -436,15 +436,12 @@ export function wrapSpawn(
   return handle
 }
 
-export function createAbortedCommand(
-  backgroundTaskId?: string,
-  opts?: { stderr?: string; code?: number },
-): ShellCommand {
+export function createAbortedCommand(backgroundTaskId?: string): ShellCommand {
   const taskOutput = new TaskOutput(generateTaskId('local_bash'), null)
   const result: ExecResult = {
     stdout: '',
-    stderr: opts?.stderr ?? 'Command was aborted before execution',
-    code: opts?.code ?? 145,
+    stderr: 'Command was aborted before execution',
+    code: 145,
     interrupted: true,
     ...(backgroundTaskId !== undefined ? { backgroundTaskId } : {}),
   }

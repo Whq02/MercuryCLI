@@ -7,13 +7,8 @@ import { supportsHyperlinks } from '../../screen/renderer/terminal-session/capab
 const OSC8_START = '\u001b]8;;'
 const OSC8_END = '\u0007'
 
-export function createHyperlink(
-  url: string,
-  content?: string,
-  options?: { supportsHyperlinks?: boolean },
-): string {
-  const supported = options?.supportsHyperlinks ?? supportsHyperlinks()
-  if (!supported) return url
+export function createHyperlink(url: string, content?: string): string {
+  if (!supportsHyperlinks()) return url
   const text = colorStripped() ? (content ?? url) : chalk.blue(content ?? url)
   return `${OSC8_START}${url}${OSC8_END}${text}${OSC8_START}${OSC8_END}`
 }

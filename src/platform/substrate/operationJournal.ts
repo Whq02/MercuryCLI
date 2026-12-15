@@ -459,11 +459,8 @@ export async function recoverJournalDir(
   return summary
 }
 
-export async function compactJournalDir(
-  dir: string,
-  opts?: { keepTerminal?: number },
-): Promise<number> {
-  const keep = opts?.keepTerminal ?? KEEP_TERMINAL_OPS
+export async function compactJournalDir(dir: string): Promise<number> {
+  const keep = KEEP_TERMINAL_OPS
   const { records } = await scanJournalDir(dir)
   const terminal = records.filter(record => isTerminal(record.op.state))
   const excess = Math.max(0, terminal.length - keep)
