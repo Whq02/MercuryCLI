@@ -123,7 +123,6 @@ export type LocalCommandCall = (args: string, context: LocalJSXCommandContext) =
 
 export type CommandDoneOptions = {
   display?: CommandResultDisplay
-  metaMessages?: string[]
   shouldStartTurn?: boolean
   nextInput?: string
   submitNextInput?: boolean

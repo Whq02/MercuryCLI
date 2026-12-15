@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CommandDoneOptions, LocalJSXCommandOnDone } from '../../../commands/catalogue/command.js';
+import type { LocalJSXCommandOnDone } from '../../../commands/catalogue/command.js';
 import { getCommandName, type Command } from '../../../commands/catalogue/commands.js';
 import * as pendingInput from '../../composer/input-core/pending-input.js';
 import { createAbortController } from '../../../platform/async/abortController.js';
@@ -36,19 +36,6 @@ function releaseDialogSlot({ dialogInFlightRef, drainQueuedDialogCommand }: Subm
   if (!slot.mounted) drainQueuedDialogCommand();
 }
 
-function sendAfterDialog({ addNotification }: SubmitDeps, { focusedNow }: SubmitLine, seatCommand: DialogCommand, dialogName: string, doneOptions: CommandDoneOptions): void {
-  const metaRows = (doneOptions.metaMessages ?? []).filter(words => words.trim() !== '');
-  void (async () => {
-    for (const words of metaRows) {
-      const receipt = await focusedNow.sendWords(words, { metaFrom: { command: seatCommand.name } });
-      if (receipt.state === 'refused') {
-        addNotification({ key: `command-${seatCommand.name}-query`, text: `/${dialogName} could not start the turn — ${receipt.detail}`, priority: 'high', color: 'error' as const, timeoutMs: RECEIPT_TIMEOUT_MS });
-        return;
-      }
-    }
-  })();
-}
-
 export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatCommand: DialogCommand, dialogName: string, { args }: CommandArgs) {
   const { addNotification, setInputValue, authWallHold, setToolJSX, getToolUseContext, paintScreenCommandReceipt, dialogInFlightRef, onSubmitRef } = deps;
   const { input, submittedAt, focusedNow } = line;
@@ -71,9 +58,6 @@ export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatComman
       const resultLines = result.split(/\r?\n/).filter(line => line.trim() !== '').length;
       if (resultLines > 1) paintScreenCommandReceipt(dialogName, args, result, submittedAt, doneOptions?.markdown === true);
       else addNotification({ key: `command-${seatCommand.name}`, text: result, priority: 'immediate' });
-    }
-    if (doneOptions?.shouldStartTurn === true) {
-      sendAfterDialog(deps, line, seatCommand, dialogName, doneOptions);
     }
     if (doneOptions?.nextInput) {
       if (doneOptions.submitNextInput) void onSubmitRef.current(doneOptions.nextInput, INERT_PROMPT_HELPERS);

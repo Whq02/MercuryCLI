@@ -622,9 +622,6 @@ async function runLocalJsxCommand(
         return
       }
       const display = options?.display ?? 'user'
-      const metaMessages = (options?.metaMessages ?? []).map(text =>
-        createUserMessage({ content: text, isMeta: true }),
-      )
       const forwarded: Pick<ProcessUserInputBaseResult, 'shouldStartTurn' | 'nextInput' | 'submitNextInput'> = {
         shouldStartTurn: options?.shouldStartTurn ?? false,
         ...(options?.nextInput !== undefined ? { nextInput: options.nextInput } : {}),
@@ -640,14 +637,13 @@ async function runLocalJsxCommand(
         const isDismissal =
           typeof resultText === 'string' && /closed|dismissed|cancelled/i.test(resultText)
         if (isFullscreenEnvEnabled() && isDismissal) {
-          finish({ messages: [...metaMessages], ...forwarded })
+          finish({ messages: [], ...forwarded })
           return
         }
         finish({
           messages: [
             { ...createCommandInputMessage(echoed.message.content as string), uuid: echoed.uuid, timestamp: echoed.timestamp },
             createCommandInputMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE), options?.markdown === true),
-            ...metaMessages,
           ],
           ...forwarded,
           ...(resultText ? { resultText } : {}),
@@ -658,7 +654,6 @@ async function runLocalJsxCommand(
         messages: [
           echoed,
           createCommandAnswerMessage(stdoutWrapped(resultText ?? NO_CONTENT_MESSAGE), options?.markdown === true),
-          ...metaMessages,
         ],
         ...forwarded,
         ...(resultText ? { resultText } : {}),
