@@ -86,7 +86,7 @@ export function markOriginalGroundQuerySent(): void {
 
 export function noteOriginalGroundReply(
   spec: string,
-  write: (s: string) => void = s => process.stdout.write(s),
+  write: (s: string) => void,
 ): void {
   if (!spec || shouldHonorNoColor() || /^(dumb|linux)$/.test(hostEnv().TERM || '') || concreteTheme() === 'mono') return
   if (paintedAtQuerySend !== false) return
@@ -104,7 +104,6 @@ export function noteOriginalGroundReply(
 
 export function syncOasisBgToTheme(
   theme: ThemeName,
-  write: (s: string) => void = s => process.stdout.write(s),
 ): void {
   if (isDarkThemeFamily(theme)) {
     if (!oasisBgEnabled(Boolean(process.stdout.isTTY), theme)) return
@@ -113,11 +112,11 @@ export function syncOasisBgToTheme(
       painted = true
       paintedBy = 'oasis'
       paintedSpec = spec
-      write(oasisBgSet(spec))
+      process.stdout.write(oasisBgSet(spec))
       groundChanged()
     } else if (paintedBy === 'oasis' && paintedSpec !== spec) {
       paintedSpec = spec
-      write(oasisBgSet(spec))
+      process.stdout.write(oasisBgSet(spec))
       groundChanged()
     }
   } else if (painted && paintedBy === 'oasis') {
@@ -125,23 +124,21 @@ export function syncOasisBgToTheme(
     paintedBy = null
     paintedSpec = undefined
     channelHealed = true
-    write(exactOriginal !== undefined ? oasisBgSet(exactOriginal) : oasisBgExit())
+    process.stdout.write(exactOriginal !== undefined ? oasisBgSet(exactOriginal) : oasisBgExit())
     groundChanged()
   }
 }
 
-export function exitOasisBg(write?: (s: string) => void): void {
+export function exitOasisBg(): void {
   if (exitRestored) return
-  const w =
-    write ??
-    ((s: string) => {
-      try {
-        if (process.stdout.isTTY) writeSync(1, s)
-        else if (process.stderr.isTTY) writeSync(2, s)
-      } catch (error) {
-        passedOver(error)
-      }
-    })
+  const w = (s: string) => {
+  try {
+    if (process.stdout.isTTY) writeSync(1, s)
+    else if (process.stderr.isTTY) writeSync(2, s)
+  } catch (error) {
+    passedOver(error)
+  }
+  }
   if (painted) {
     exitRestored = true
     painted = false
