@@ -15,9 +15,9 @@ const opt = name => {
 }
 const expect = opt('--expect')
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const version = opt('--version') ?? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
+const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 const usage = () => {
-  console.error('usage: node scripts/release/verifyArchive.mjs (--target <release target> | --archive <file>) --expect signed|unsigned [--version <v>]')
+  console.error('usage: node scripts/release/verifyArchive.mjs (--target <release target> | --archive <file>) --expect signed|unsigned')
   process.exit(2)
 }
 if (!['signed', 'unsigned'].includes(expect)) usage()
