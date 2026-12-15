@@ -480,19 +480,16 @@ let rgSourceLabel = '';
   rmSync(resolve(OUT, 'vendor', 'ripgrep'), { recursive: true, force: true });
 
   let rgSource: string | null = null;
-  const forceNoRg = process.env.MERCURY_BUILD_NO_VENDOR_RG === '1';
   const rgPackage = ripgrepPackageFor(SHIP.platform, SHIP.arch);
 
-  if (!forceNoRg) {
-    const pkg = resolvePlatformPackage(ROOT, SHIP.platform, SHIP.arch, rgPackage);
-    const candidate = pkg ? resolve(pkg.dir, 'bin', SHIP.platform === 'win32' ? 'rg.exe' : 'rg') : null;
-    if (pkg && candidate && statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
-      rgSource = candidate;
-      rgSourceLabel = pkg.source === 'node_modules' ? '@vscode/ripgrep' : `${rgPackage} (vendor/platform-packages, bun.lock-pinned)`;
-    }
+  const pkg = resolvePlatformPackage(ROOT, SHIP.platform, SHIP.arch, rgPackage);
+  const candidate = pkg ? resolve(pkg.dir, 'bin', SHIP.platform === 'win32' ? 'rg.exe' : 'rg') : null;
+  if (pkg && candidate && statSync(candidate, { throwIfNoEntry: false })?.isFile()) {
+    rgSource = candidate;
+    rgSourceLabel = pkg.source === 'node_modules' ? '@vscode/ripgrep' : `${rgPackage} (vendor/platform-packages, bun.lock-pinned)`;
   }
 
-  if (!rgSource && !forceNoRg && !CROSS) {
+  if (!rgSource && !CROSS) {
     const systemCandidates: string[] = ['/opt/homebrew/bin/rg'];
     try {
       const whichCmd = process.platform === 'win32' ? 'where' : 'which';
@@ -569,11 +566,10 @@ let debugpyMeta: { version: string; wheel: string; sha256: string } | null = nul
 {
   const debugpyDest = resolve(OUT, debugpyRelPath);
   rmSync(debugpyDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_DEBUGPY === '1';
   const lockPath = resolve(ROOT, 'vendor', 'debugpy.lock.json');
   const extractedDir = resolve(ROOT, 'vendor', 'debugpy', 'extracted');
   const vendorManifestPath = resolve(extractedDir, '.vendor-manifest.json');
-  if (!forceNo && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
+  if (statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
       const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; wheel: string; sha256: string; adapterEntry: string };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; wheelSha256: string };
@@ -600,8 +596,6 @@ let debugpyMeta: { version: string; wheel: string; sha256: string } | null = nul
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_DEBUGPY=1 — debugpy NOT vendored (degraded: python-debugger).');
   } else {
     console.warn('no debugpy vendor cache — the artifact ships WITHOUT the bundled Python debug adapter (degraded: python-debugger; runtime falls back to an installed debugpy). Prepare it: bun run scripts/vendor/fetch-debugpy.ts');
   }
@@ -615,11 +609,10 @@ let pyrightLauncherModules: string[] = [];
 {
   const pyrightDest = resolve(OUT, pyrightRelPath);
   rmSync(pyrightDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_PYRIGHT === '1';
   const lockPath = resolve(ROOT, 'vendor', 'pyright.lock.json');
   const extractedDir = resolve(ROOT, 'vendor', 'pyright', 'extracted');
   const vendorManifestPath = resolve(extractedDir, '.vendor-manifest.json');
-  if (!forceNo && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
+  if (statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
       const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; tarball: string; sha512: string; serverEntry: string };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; tarballSha512: string };
@@ -646,8 +639,6 @@ let pyrightLauncherModules: string[] = [];
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_PYRIGHT=1 — pyright NOT vendored (degraded: python-intelligence).');
   } else {
     console.warn('no pyright vendor cache — the artifact ships WITHOUT the bundled Python language server (degraded: python-intelligence; runtime falls back to a PATH pyright-langserver). Prepare it: bun run scripts/vendor/fetch-pyright.ts');
   }
@@ -659,11 +650,10 @@ let jsDebugMeta: { version: string; tarball: string; sha512: string } | null = n
 {
   const jsDebugDest = resolve(OUT, jsDebugRelPath);
   rmSync(jsDebugDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_JSDEBUG === '1';
   const lockPath = resolve(ROOT, 'vendor', 'js-debug.lock.json');
   const extractedDir = resolve(ROOT, 'vendor', 'js-debug', 'extracted');
   const vendorManifestPath = resolve(extractedDir, '.vendor-manifest.json');
-  if (!forceNo && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
+  if (statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
       const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; tarball: string; sha512: string; serverEntry: string };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; tarballSha512: string };
@@ -690,8 +680,6 @@ let jsDebugMeta: { version: string; tarball: string; sha512: string } | null = n
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_JSDEBUG=1 — js-debug NOT vendored (degraded: js-debugger).');
   } else {
     console.warn('no js-debug vendor cache — the artifact ships WITHOUT the bundled Node/TS debug adapter (degraded: js-debugger; runtime falls back to MERCURY_JS_DEBUG_DAP or the ~/.js-debug unpack). Prepare it: bun run scripts/vendor/fetch-js-debug.ts');
   }
@@ -703,12 +691,11 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
 {
   const nodeDest = resolve(OUT, nodeRelPath);
   rmSync(nodeDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_NODE === '1';
   const packPlatform = nodePackPlatform(SHIP.platform, SHIP.arch);
   const lockPath = resolve(ROOT, 'vendor', 'node.lock.json');
   const extractedDir = packPlatform ? resolve(ROOT, 'vendor', 'node', 'extracted', packPlatform) : null;
   const vendorManifestPath = extractedDir ? resolve(extractedDir, '.vendor-manifest.json') : null;
-  if (!forceNo && packPlatform && extractedDir && vendorManifestPath && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
+  if (packPlatform && extractedDir && vendorManifestPath && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
       const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; license: string; platforms: Record<string, { sha256: string; binary?: { sha256: string } }>; libraries: Record<string, { platforms: Record<string, { sha256: string } | undefined> }> };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; platform: string; archiveSha256: string; binary: string };
@@ -755,8 +742,6 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_NODE=1 — node runtime NOT vendored (degraded: runtime).');
   } else if (!packPlatform) {
     console.warn(`nodejs.org publishes no runtime archive Mercury vendors for ${SHIP_KEY} — the artifact ships WITHOUT a bundled Node runtime (degraded: runtime; the launchers run MERCURY_NODE or a PATH node inside the supported range).`);
   } else {
@@ -770,12 +755,11 @@ let pythonMeta: { version: string; release: string; platform: string; license: s
 {
   const pythonDest = resolve(OUT, pythonRelPath);
   rmSync(pythonDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_PYTHON === '1';
   const packPlatform = pythonPackPlatform(SHIP.platform, SHIP.arch);
   const lockPath = resolve(ROOT, 'vendor', 'python.lock.json');
   const extractedDir = packPlatform ? resolve(ROOT, 'vendor', 'python', 'extracted', packPlatform) : null;
   const vendorManifestPath = extractedDir ? resolve(extractedDir, '.vendor-manifest.json') : null;
-  if (!forceNo && packPlatform && extractedDir && vendorManifestPath && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
+  if (packPlatform && extractedDir && vendorManifestPath && statSync(lockPath, { throwIfNoEntry: false })?.isFile() && statSync(vendorManifestPath, { throwIfNoEntry: false })?.isFile()) {
     try {
       const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as { version: string; release: string; license: string; platforms: Record<string, { sha256: string }> };
       const vman = JSON.parse(readFileSync(vendorManifestPath, 'utf8')) as { version: string; release: string; platform: string; archiveSha256: string; binary: string };
@@ -814,8 +798,6 @@ let pythonMeta: { version: string; release: string; platform: string; license: s
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_PYTHON=1 — python runtime NOT vendored (degraded: python-runtime).');
   } else if (!packPlatform) {
     console.warn(`python-build-standalone publishes no interpreter archive Mercury vendors for ${SHIP_KEY} — the artifact ships WITHOUT a bundled Python (degraded: python-runtime; the Python debugger runs on a PATH python3).`);
   } else {
@@ -836,14 +818,13 @@ const nativeMeta: Partial<Record<NativePackKey, NativePackMeta>> = {};
   const workspaceDir = resolve(ROOT, nativeWorkspacePath);
   const targetWords = CROSS ? ` --target ${TARGET_ARG}` : '';
   const needs = (tools: string): string => `(needs ${tools}${CROSS ? ' and the rustup target it names' : ''})`;
-  const ROWS: Array<{ pack: NativePackKey; seam: string | null; withheld: string; absent: string }> = [
-    { pack: 'tty', seam: null, withheld: '', absent: `no terminal hand-back for ${packPlatform} — the artifact ships WITHOUT the native terminal hand-back (a killed editor or panel shell leaves a job-control stop, and fg resumes). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
-    { pack: 'voice', seam: 'MERCURY_BUILD_NO_VENDOR_VOICE', withheld: 'MERCURY_BUILD_NO_VENDOR_VOICE=1 — voice pack NOT vendored (degraded: voice-input).', absent: `no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: ${nativeBuildCommand} --pack voice${targetWords} ${needs('cargo')}` },
-    { pack: 'whisper', seam: 'MERCURY_BUILD_NO_VENDOR_WHISPER', withheld: 'MERCURY_BUILD_NO_VENDOR_WHISPER=1 — on-device transcriber pack NOT vendored (degraded: on-device-transcriber).', absent: `no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: ${nativeBuildCommand} --pack whisper${targetWords} ${needs('cargo and cmake')}` },
-    { pack: 'desktop', seam: 'MERCURY_BUILD_NO_VENDOR_DESKTOP', withheld: 'MERCURY_BUILD_NO_VENDOR_DESKTOP=1 — desktop driver pack NOT vendored (degraded: desktop-driver).', absent: `no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: ${nativeBuildCommand} --pack desktop${targetWords} ${needs('cargo')}` },
-    { pack: 'embed', seam: 'MERCURY_BUILD_NO_VENDOR_EMBED', withheld: 'MERCURY_BUILD_NO_VENDOR_EMBED=1 — semantic embedder pack NOT vendored (degraded: semantic-embedder).', absent: `no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
+  const ROWS: Array<{ pack: NativePackKey; absent: string }> = [
+    { pack: 'tty', absent: `no terminal hand-back for ${packPlatform} — the artifact ships WITHOUT the native terminal hand-back (a killed editor or panel shell leaves a job-control stop, and fg resumes). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
+    { pack: 'voice', absent: `no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: ${nativeBuildCommand} --pack voice${targetWords} ${needs('cargo')}` },
+    { pack: 'whisper', absent: `no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: ${nativeBuildCommand} --pack whisper${targetWords} ${needs('cargo and cmake')}` },
+    { pack: 'desktop', absent: `no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: ${nativeBuildCommand} --pack desktop${targetWords} ${needs('cargo')}` },
+    { pack: 'embed', absent: `no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
   ];
-  const withheld = new Set(ROWS.filter(row => row.seam !== null && process.env[row.seam] === '1').map(row => row.pack));
   if (statSync(resolve(packDir, nativeManifestFile), { throwIfNoEntry: false })?.isFile()) {
     const check = checkNativePackDir(packDir, { digest: true, platform: packPlatform });
     const sourcesNow = statSync(workspaceDir, { throwIfNoEntry: false })?.isDirectory() ? nativeSourceTreeDigest(workspaceDir) : null;
@@ -861,8 +842,7 @@ const nativeMeta: Partial<Record<NativePackKey, NativePackMeta>> = {};
     mkdirSync(dest, { recursive: true });
     const files: Array<{ file: string; sha256: string; packs: NativePackKey[] }> = [];
     for (const entry of check.manifest.files) {
-      const packs = entry.packs.filter(pack => !withheld.has(pack));
-      if (packs.length === 0) continue;
+      const packs = entry.packs;
       const copy = resolve(dest, entry.file);
       copyFileSync(resolve(packDir, entry.file), copy);
       const stamped = stampNativeFile(copy, MACRO_VERSION, SHIP.platform);
@@ -884,7 +864,7 @@ const nativeMeta: Partial<Record<NativePackKey, NativePackMeta>> = {};
     console.log(`VENDORED native pack ${MACRO_VERSION} ${packPlatform} (${files.map(file => file.packs.join('+')).join(', ')}; built from ${nativeWorkspacePath}, ${check.manifest.crates.length} crate licences)\n  -> ${dest}`);
   }
   for (const row of ROWS) {
-    if (nativeMeta[row.pack] === undefined) console.warn(withheld.has(row.pack) ? row.withheld : row.absent);
+    if (nativeMeta[row.pack] === undefined) console.warn(row.absent);
   }
 }
 
@@ -895,11 +875,10 @@ let brushMeta: { source: string; version: string; platform: string; target: stri
 {
   const brushDest = resolve(OUT, brushRelPath);
   rmSync(brushDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_BRUSH === '1';
   const packPlatform = brushPackPlatform(SHIP.platform, SHIP.arch);
   const packDir = packPlatform ? resolve(ROOT, brushRelPath, packPlatform) : null;
   const brushPrepare = packPlatform ? brushPrepareCommand(brushLockKindFor(resolve(ROOT, 'vendor', 'brush.lock.json'), packPlatform), packPlatform, CROSS, TARGET_ARG) : '';
-  if (!forceNo && packPlatform && packDir && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
+  if (packPlatform && packDir && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
     const check = checkBrushPackDir(packDir, { digest: true, platform: packPlatform });
     let lockWhy: string | null = null;
     if (check.state === 'ok') {
@@ -943,8 +922,6 @@ let brushMeta: { source: string; version: string; platform: string; target: stri
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_BRUSH=1 — shell engine NOT vendored (degraded: shell-engine).');
   } else if (!packPlatform) {
     console.warn(`no shell-engine pack layout for ${SHIP_KEY} — the artifact ships WITHOUT the vendored shell engine (degraded: shell-engine; the Bash tool keeps the system bash).`);
   } else {
@@ -960,13 +937,12 @@ let bashMeta: ({ version: string; bashVersion: string; platform: string; target:
 {
   const bashDest = resolve(OUT, bashRelPath);
   rmSync(bashDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_BASH === '1';
   const packPlatform = bashPackPlatform(SHIP.platform, SHIP.arch);
   const packDir = packPlatform ? resolve(ROOT, bashRelPath, packPlatform) : null;
   const bashPrepare = packPlatform ? bashPrepareCommand(packPlatform, CROSS) : '';
   bashOwed = packPlatform !== null;
   bashFetched = packPlatform !== null && bashPackIsFetched(packPlatform);
-  if (!forceNo && packPlatform && packDir && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
+  if (packPlatform && packDir && statSync(resolve(packDir, '.vendor-manifest.json'), { throwIfNoEntry: false })?.isFile()) {
     const check = checkBashPackDir(packDir, { digest: true, tree: bashFetched, platform: packPlatform });
     let lockWhy: string | null = null;
     if (check.state === 'ok') {
@@ -1030,8 +1006,6 @@ let bashMeta: ({ version: string; bashVersion: string; platform: string; target:
       );
       process.exit(1);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_BASH=1 — bash NOT vendored (degraded: shell-bash).');
   } else if (!packPlatform) {
     console.warn(`no bash pack is built for ${SHIP_KEY} — the artifact ships without it; the Bash tool's road on that platform is its own.`);
   } else {
@@ -1071,11 +1045,10 @@ let typescriptVersion: string | null = null;
 {
   const tsDest = resolve(OUT, typescriptRelPath);
   rmSync(tsDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_TYPESCRIPT === '1';
   const tsLib = resolve(ROOT, 'node_modules', 'typescript', 'lib', 'typescript.js');
   const tsPkg = resolve(ROOT, 'node_modules', 'typescript', 'package.json');
   const tsLicense = resolve(ROOT, 'node_modules', 'typescript', 'LICENSE.txt');
-  if (!forceNo && statSync(tsLib, { throwIfNoEntry: false })?.isFile()) {
+  if (statSync(tsLib, { throwIfNoEntry: false })?.isFile()) {
     try {
       const { mkdirSync: mkd, copyFileSync, readdirSync: readDir } = await import('node:fs');
       mkd(tsDest, { recursive: true });
@@ -1101,8 +1074,6 @@ let typescriptVersion: string | null = null;
     } catch (e) {
       console.warn(`typescript vendor copy failed — SKIPPED (degraded: structural-intelligence): ${String(e)}`);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_TYPESCRIPT=1 — typescript NOT vendored (degraded: structural-intelligence).');
   } else {
     console.warn('node_modules/typescript missing — the artifact ships WITHOUT the vendored compiler (degraded: structural-intelligence; the runtime still uses any WORKSPACE typescript).');
   }
@@ -1115,13 +1086,12 @@ let imagePackMeta: { platform: string; packages: string[]; sharp: string; libvip
   const packPlatform = imagePackPlatform(SHIP.platform, SHIP.arch);
   const packDest = resolve(OUT, imagePackRelPath, packPlatform);
   rmSync(resolve(OUT, imagePackRelPath), { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_IMAGE === '1';
   const packages = imagePackPackages(packPlatform);
   const resolved = packages.map((name) => resolvePlatformPackage(ROOT, SHIP.platform, SHIP.arch, name));
   const sources = resolved.map((r) => r?.dir ?? '');
   const present = resolved.every((r) => r !== null);
   const fromModules = resolved.every((r) => r?.source === 'node_modules');
-  if (!forceNo && present) {
+  if (present) {
     try {
       const { cpSync } = await import('node:fs');
       for (const [index, name] of packages.entries()) {
@@ -1135,8 +1105,6 @@ let imagePackMeta: { platform: string; packages: string[]; sharp: string; libvip
     } catch (e) {
       console.warn(`image processor vendor copy failed — SKIPPED (degraded: image-processing): ${String(e)}`);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_IMAGE=1 — image processor NOT vendored (degraded: image-processing).');
   } else {
     console.warn(`no prebuilt image processor for ${packPlatform} under node_modules/@img${CROSS ? ` or vendor/platform-packages (prepare it: bun run scripts/vendor/fetch-platform-packages.ts --target ${TARGET_ARG})` : ''} — the artifact ships WITHOUT it (degraded: image-processing; the runtime takes the pure-JavaScript image road: PNG/BMP shrink, other formats pass through unshrunk).`);
   }
@@ -1161,7 +1129,6 @@ let grammarPackMissing: string[] = [];
 {
   const tsitDest = resolve(OUT, treesitterRelPath);
   rmSync(tsitDest, { recursive: true, force: true });
-  const forceNo = process.env.MERCURY_BUILD_NO_VENDOR_TREESITTER === '1';
   const srcDir = resolve(ROOT, 'node_modules', '@vscode', 'tree-sitter-wasm');
   const wasmDir = resolve(srcDir, 'wasm');
   const { GRAMMAR_REGISTRY, GRAMMAR_ENGINE_RUNTIME_FILES } = await import('./src/platform/grammars/grammarRegistry.ts');
@@ -1170,7 +1137,7 @@ let grammarPackMissing: string[] = [];
   const runtimeFiles = [...GRAMMAR_ENGINE_RUNTIME_FILES];
   const packDir = resolve(ROOT, 'vendor', 'grammars', 'extracted');
   const packLockPath = resolve(ROOT, 'vendor', 'grammars.lock.json');
-  if (!forceNo && statSync(resolve(wasmDir, 'tree-sitter.js'), { throwIfNoEntry: false })?.isFile()) {
+  if (statSync(resolve(wasmDir, 'tree-sitter.js'), { throwIfNoEntry: false })?.isFile()) {
     try {
       const { mkdirSync: mkd, copyFileSync } = await import('node:fs');
       mkd(tsitDest, { recursive: true });
@@ -1187,8 +1154,7 @@ let grammarPackMissing: string[] = [];
         throw new Error(`the pinned @vscode/tree-sitter-wasm is missing: ${missing.join(', ')}`);
       }
       const shippedPack: string[] = [];
-      const forceNoPack = process.env.MERCURY_BUILD_NO_VENDOR_GRAMMARPACK === '1';
-      const packLock = !forceNoPack && statSync(packLockPath, { throwIfNoEntry: false })?.isFile()
+      const packLock = statSync(packLockPath, { throwIfNoEntry: false })?.isFile()
         ? (JSON.parse(readFileSync(packLockPath, 'utf8')) as {
             version: string;
             grammars: Array<{
@@ -1317,8 +1283,6 @@ let grammarPackMissing: string[] = [];
       rmSync(tsitDest, { recursive: true, force: true });
       console.warn(`tree-sitter vendor copy failed — SKIPPED (degraded: structure-polyglot): ${String(e)}`);
     }
-  } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_TREESITTER=1 — tree-sitter NOT vendored (degraded: structure-polyglot).');
   } else {
     console.warn('node_modules/@vscode/tree-sitter-wasm missing — the artifact ships WITHOUT the polyglot grammar engine (degraded: structure-polyglot; the JS/TS select lane is unaffected).');
   }

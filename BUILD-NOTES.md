@@ -154,8 +154,7 @@ against their checked-in lock files before a byte is consumed.
   `MERCURY_BUILD_ALLOW_NO_RG=1` is the explicit degraded-developer-build
   opt-in: loud warning, `search.vendored: false` in the manifest, and the
   runtime suppresses Glob/Grep from the tool catalog until an rg appears
-  (a live probe). `MERCURY_BUILD_NO_VENDOR_RG=1` forces the no-binary
-  condition.
+  (a live probe).
 - **Node runtime** (optional at build, carried by every release archive). The
   host platform's official nodejs.org build — the runtime binary and its
   LICENSE — at the fixed path `dist/vendor/node/` (`bin/node`; `node.exe` on
@@ -174,7 +173,7 @@ against their checked-in lock files before a byte is consumed.
   shipped binary's digest; the launchers resolve `MERCURY_NODE`, then this
   directory, then a PATH node. Absent ⇒ degraded `runtime` (the launchers fall
   back); a PRESENT cache that mismatches the lock fails the build and names
-  the fetch command. `MERCURY_BUILD_NO_VENDOR_NODE=1` forces the degraded arm.
+  the fetch command.
 - **Native library** (optional at build; BUILT, never fetched). Node-API
   files compiled from the `native/` cargo workspace (the `native/crates/napi`
   facade over `native/voice`, `native/whisper`, `native/desktop` and
@@ -203,10 +202,7 @@ against their checked-in lock files before a byte is consumed.
   `desktop-driver` (the Computer tool refuses by name) or
   `semantic-embedder` (memory runs word match only); a PRESENT pack whose
   manifest disagrees with its bytes or with the current `native/` sources
-  fails the build and names the build command.
-  `MERCURY_BUILD_NO_VENDOR_VOICE=1`, `MERCURY_BUILD_NO_VENDOR_WHISPER=1`,
-  `MERCURY_BUILD_NO_VENDOR_DESKTOP=1` and `MERCURY_BUILD_NO_VENDOR_EMBED=1`
-  force those arms. The release packager treats `voice-input` and
+  fails the build and names the build command. The release packager treats `voice-input` and
   `desktop-driver` as publishable degradations: an archive whose packaging
   host could not build those files still ships, honest.
 - **Bash pack** (optional at build on macOS and Linux; BUILT, never fetched
@@ -250,14 +246,13 @@ against their checked-in lock files before a byte is consumed.
   (version · wheel · sha256 · adapter entry); the local cache is reproduced with
   `bun run scripts/vendor/fetch-debugpy.ts`. No cache ⇒ the build succeeds degraded
   (`python-debugger`) and the runtime falls back to an installed debugpy
-  module. `MERCURY_BUILD_NO_VENDOR_DEBUGPY=1` forces the degraded arm.
+  module.
 - **Pyright** (optional). The Python language server, an extracted npm
   tarball under `dist/vendor/pyright/` (pure JS under Mercury's node
   prerequisite — it analyses the operator's selected Python environment; no
   Python runtime is bundled). Truth is `vendor/pyright.lock.json` (sha512);
   cache via `bun run scripts/vendor/fetch-pyright.ts`. Absent ⇒ degraded `python-intelligence` with a PATH
-  `pyright-langserver` fallback. `MERCURY_BUILD_NO_VENDOR_PYRIGHT=1` forces
-  it.
+  `pyright-langserver` fallback.
 - **js-debug** (optional). The Node/TypeScript debug adapter
   (vscode-js-debug's DAP server), an extracted release tarball under
   `dist/vendor/js-debug/` (pure JS under Mercury's node prerequisite; a
@@ -269,7 +264,6 @@ against their checked-in lock files before a byte is consumed.
   scope. Absent ⇒ degraded `js-debugger`, and the runtime falls back to
   `MERCURY_JS_DEBUG_DAP` or a `~/.js-debug` unpack; a PRESENT cache that
   mismatches the lock fails the build and names the fetch command.
-  `MERCURY_BUILD_NO_VENDOR_JSDEBUG=1` forces the degraded arm.
 - **TypeScript compiler** (optional). `dist/vendor/typescript/` — the
   single-file compiler from the repo's own pinned devDependency, with
   LICENSE, a `vendor.json` stamp, and a `{"type":"commonjs"}` `package.json`
@@ -277,7 +271,6 @@ against their checked-in lock files before a byte is consumed.
   make `require()` read the CJS compiler as an empty ESM namespace). Serves
   projects that carry no `typescript` of their own; the runtime prefers the
   workspace compiler. Absent ⇒ degraded `structural-intelligence`.
-  `MERCURY_BUILD_NO_VENDOR_TYPESCRIPT=1` forces it.
 - **tree-sitter grammar engine** (optional). `dist/vendor/treesitter/` —
   the WASM loader, runtime, and exactly the grammar files the declarative
   registry names (`src/platform/grammars/grammarRegistry.ts` — the same
@@ -290,8 +283,7 @@ against their checked-in lock files before a byte is consumed.
   (`structure-polyglot-extended`) while the devDependency grammars still
   ship; a failed copy removes the whole directory rather than leaving a torn
   engine. WASM is platform-independent — one asset set serves every
-  platform. `MERCURY_BUILD_NO_VENDOR_TREESITTER=1` and
-  `MERCURY_BUILD_NO_VENDOR_GRAMMARPACK=1` force the degraded arms.
+  platform.
 - **Image-processor pack** (optional at build; from the repo dependency,
   never fetched). sharp's prebuilt binding and the libvips library it links
   arrive with `bun install` as the platform's `node_modules/@img/*`
