@@ -94,7 +94,7 @@ function saturnFireOrigin(envelope: SaturnFireEnvelopeV1, nowMs: number, facts: 
 export interface SaturnTickerPortsV1 {
   now(): number
   records(): ConcourseWorkerRecordV1[]
-  liveFacts(account: ScheduleAccountV1, sessionId?: string): LiveAccountFactsV1
+  liveFacts(account: ScheduleAccountV1): LiveAccountFactsV1
   deriveAccount(modelKey: string): { ok: true; account: ScheduleAccountV1 } | { ok: false; reason: string; code?: 'unreachable' }
   deliver(d: SaturnDeliveryV1): Promise<{ ok: boolean; detail?: string }>
   birth(spec: SaturnBirthSpecV1, opts: { scheduleId: string; dueAt: number; by: string; owner: string }): Promise<{ ok: boolean; sessionId?: string; detail?: string }>
@@ -215,7 +215,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
     const { heldList, scheduleList } = sessionScheduleListsOf(rec, sessionId, report, ports)
 
     if (heldList.length > 0) {
-      const { releasable, refreshOnRelease } = releasableSessionHoldsOf(heldList, scheduleList, rec, sessionId, parked, now, ports)
+      const { releasable, refreshOnRelease } = releasableSessionHoldsOf(heldList, scheduleList, rec, parked, now, ports)
       if (releasable.length > 0) {
         const taken = takeSaturnHeldFires(sessionId, releasable, ports.dir)
         for (const h of taken) {
@@ -349,7 +349,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         }
         continue
       }
-      const verdict = scheduleAccountVerdict({ account: fireAccount, nextFireMs: dueAt, live: ports.liveFacts(fireAccount, sessionId) })
+      const verdict = scheduleAccountVerdict({ account: fireAccount, nextFireMs: dueAt, live: ports.liveFacts(fireAccount) })
       const holdState =
         verdict.state === 'signed-out' || verdict.state === 'unreachable' || verdict.state === 'expired' || verdict.state === 'rate-limited'
           ? verdict.state
@@ -513,7 +513,7 @@ function sessionScheduleListsOf(rec: ConcourseWorkerRecordV1, sessionId: string,
   return { heldList, scheduleList }
 }
 
-function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnScheduleV1[], rec: ConcourseWorkerRecordV1, sessionId: string, parked: boolean, now: number, ports: SaturnTickerPortsV1) {
+function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnScheduleV1[], rec: ConcourseWorkerRecordV1, parked: boolean, now: number, ports: SaturnTickerPortsV1) {
   const releasable: Array<{ scheduleId: string; dueAt: number }> = []
   const refreshOnRelease = new Map<string, { account: ScheduleAccountV1; modelKey?: string }>()
   for (const h of heldList) {
@@ -531,7 +531,7 @@ function releasableSessionHoldsOf(heldList: HeldFireV1[], scheduleList: SaturnSc
     if (schedule === undefined) continue
     const resolvedHold = resolveFireTimeAccount(ports, schedule, rec.modelKey)
     if (resolvedHold.kind === 'no-credential') continue
-    const verdict = scheduleAccountVerdict({ account: resolvedHold.account, nextFireMs: now, live: ports.liveFacts(resolvedHold.account, sessionId) })
+    const verdict = scheduleAccountVerdict({ account: resolvedHold.account, nextFireMs: now, live: ports.liveFacts(resolvedHold.account) })
     if (verdict.state !== 'ready') continue
     if (h.reason === 'account-mismatch') {
       if (resolvedHold.identityMismatch !== true) {

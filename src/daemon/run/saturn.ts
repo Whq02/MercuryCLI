@@ -22,7 +22,7 @@ export function armSaturn(state: DaemonRunState, { concourseDispatchHandler, war
         const superseded = state.planeServedByOther !== null && isProcessAlive(state.planeServedByOther.pid)
         return Object.values(readSessionWorkers()).filter(r => r.endedAt === undefined && (superseded ? (state.roster?.has(r.runnerId).alive ?? false) : !(state.handover?.holds(r.runnerId) ?? false)))
       },
-      liveFacts: (account, sessionId) => {
+      liveFacts: account => {
         refreshSignInReads()
         return liveFactsForSessionFire(account)
       },

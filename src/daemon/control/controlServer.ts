@@ -650,7 +650,7 @@ async function routeControlRequest(
     }
 
     case 'dispatch': {
-      const read = readDispatch(deps, sock, raw)
+      const read = readDispatch(sock, raw)
       if (read === undefined) return
       return await answerDispatch(deps, sock, read)
     }
@@ -873,7 +873,7 @@ function answerStatus(deps: ControlServerDeps, leases: Map<net.Socket, LeaseClie
   })
 }
 
-function readDispatch(deps: ControlServerDeps, sock: net.Socket, raw: ControlRequestRaw) {
+function readDispatch(sock: net.Socket, raw: ControlRequestRaw) {
   const body = raw.d
   if (!body || typeof body !== 'object' || typeof (body as { prompt?: unknown }).prompt !== 'string') {
     return answer(sock, { ok: false, code: 'EUNKNOWN', error: 'dispatch requires { d: { prompt } }' })

@@ -191,7 +191,7 @@ async function clearRegistrationById(home: string, id: string): Promise<void> {
   }
 }
 
-async function readPlane(dir: string, own: boolean, rpc: (request: DaemonRequest) => Promise<DaemonReply>, waitMs: number): Promise<ProcessSweepPlane> {
+async function readPlane(dir: string, own: boolean, rpc: (request: DaemonRequest) => Promise<DaemonReply>): Promise<ProcessSweepPlane> {
   let daemon: ProcessSweepDaemonRecord | null = null
   let daemonReadable = true
   try {
@@ -259,7 +259,7 @@ async function gather(deps: ProcessSweepDeps): Promise<{ table: ProcessSweepTabl
   const planes: ProcessSweepPlane[] = []
   for (const dir of dirs) {
     if (planes.some(plane => plane.daemonDir === dir)) continue
-    planes.push(await readPlane(dir, dir === own, rpc, waitMs))
+    planes.push(await readPlane(dir, dir === own, rpc))
   }
   const recordedPids = new Set<number>()
   for (const plane of planes) {

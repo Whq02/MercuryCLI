@@ -122,7 +122,7 @@ function birthModelForSignedInFamily(resolved: string | undefined, screenRoad: b
     const family = declaredRouteOf(resolved)
     const considered = family !== null ? decision.considered.find(c => c.family === family) : undefined
     const refusal = considered === undefined || family === null ? null : settledCatalogueRefusal(family)
-    const swap = birthFallbackModel(resolved, {
+    const swap = birthFallbackModel({
       family,
       familyWord: family ?? resolved,
       hasCredential: considered !== undefined,

@@ -112,7 +112,7 @@ const WAY_OUT_AT_ONCE: readonly WayOutStep[] = [
   },
   {
     name: 'reap every rostered worker',
-    run: (state, _needs, signal) => {
+    run: state => {
       if (state.roster) {
         for (const j of state.roster.list()) {
           if (!j.outcome) {

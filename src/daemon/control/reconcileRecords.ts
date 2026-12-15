@@ -22,9 +22,7 @@ interface DaemonRecordsReconcile {
   reason: string
 }
 
-export async function reconcileDaemonRecords(opts?: {
-  projectDir?: string
-}): Promise<DaemonRecordsReconcile> {
+export async function reconcileDaemonRecords(): Promise<DaemonRecordsReconcile> {
   const dir = daemonDir()
   const supPath = daemonStatePath()
   const lockPath = join(dir, 'daemon.lock')

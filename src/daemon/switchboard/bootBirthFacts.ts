@@ -75,7 +75,7 @@ interface BirthFallbackInput {
   providerName: (family: string) => string
 }
 
-export function birthFallbackModel(resolved: string, input: BirthFallbackInput): { setting: string; receipt: string } | undefined {
+export function birthFallbackModel(input: BirthFallbackInput): { setting: string; receipt: string } | undefined {
   if (input.fallback === null) return undefined
   if (input.family !== null && input.family === input.fallback.family) return undefined
   if (input.hasCredential && (input.refusal === null || input.refusal.trim() === '')) return undefined

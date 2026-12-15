@@ -248,7 +248,7 @@ export async function runBootRecovery(opts: {
 
     try {
       const { reconcileDaemonRecords } = await import('../../daemon/control/reconcileRecords.js')
-      const rec = await reconcileDaemonRecords({ projectDir: opts.projectDir })
+      const rec = await reconcileDaemonRecords()
       report.daemonRecords = { state: rec.state, cleaned: rec.cleaned }
     } catch (e) {
       errors.push(
