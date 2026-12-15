@@ -10,8 +10,8 @@ export async function dispatch(
 ): Promise<void> {
   const { profileCheckpoint } = await startDispatch(args, invocation, consoleWantsUtf8, splashLeft)
   profileCheckpoint('route_daemon')
-  const { daemonControlEnabled, parseDaemonVerb } = await import('../../daemon/control/verbs.js')
-  if (parseDaemonVerb(args.slice(1)).kind === 'run' && daemonControlEnabled()) {
+  const { parseDaemonVerb } = await import('../../daemon/control/verbs.js')
+  if (parseDaemonVerb(args.slice(1)).kind === 'run') {
     const { getProcessStartTokenAsync } = await import('../../daemon/control/ownerWatch.js')
     void getProcessStartTokenAsync(process.pid)
   }

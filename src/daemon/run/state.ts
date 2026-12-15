@@ -14,7 +14,6 @@ interface DaemonRunBootFacts {
   bootBuildTree: string | null
   foreground: boolean
   maxInflight: number
-  controlEnabled: boolean
 }
 
 export interface DaemonRunState extends Readonly<DaemonRunBootFacts> {

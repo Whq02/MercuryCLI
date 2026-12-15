@@ -85,8 +85,8 @@ const WAY_OUT_AT_ONCE: readonly WayOutStep[] = [
   },
   {
     name: 'mark the record stopping',
-    run: state => {
-      if (state.controlEnabled) markDaemonStoppingSync()
+    run: () => {
+      markDaemonStoppingSync()
     },
   },
   {
@@ -161,11 +161,11 @@ const WAY_OUT_THEN: readonly WayOutStep[] = [
   },
   {
     name: 'clear the control key',
-    run: state => (state.controlEnabled ? clearControlKey().catch(passedOver) : undefined),
+    run: () => clearControlKey().catch(passedOver),
   },
   {
     name: 'clear the daemon record',
-    run: state => (state.controlEnabled ? clearDaemonState().catch(passedOver) : undefined),
+    run: () => clearDaemonState().catch(passedOver),
   },
   {
     name: 'release the daemon lock',
@@ -182,12 +182,12 @@ function finishShutdown(state: DaemonRunState, needs: ShutdownNeeds, signal: str
     state.roster?.endRemainingNow()
   }
   const reason = `shutdown:${signal}${forced ? ':forced' : ''}`
-  if (forced && state.controlEnabled) daemonExitTeardownSync(reason)
+  if (forced) daemonExitTeardownSync(reason)
   state.daemonLock = null
   state.releaseHeldReading()
   state.teardownComplete = true
   if (state.restartAfterTeardown) {
-    const supersededBy = state.controlEnabled ? supersededByLivePlaneOwnerSync() : null
+    const supersededBy = supersededByLivePlaneOwnerSync()
     if (supersededBy === null) needs.spawnSuccessorDaemon()
     else console.error(`[daemon] pid ${supersededBy.pid} (build ${supersededBy.buildTree ?? 'unstamped'}) is already serving; exiting without spawning a successor`)
   }

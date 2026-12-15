@@ -46,7 +46,7 @@ import {
   getProcessStartTokenAsync,
 } from './ownerWatch.js'
 import { startControlServer } from './controlServer.js'
-import { DAEMON_USAGE, daemonControlEnabled, parseDaemonVerb, daemonRecordIdentity } from './verbs.js'
+import { DAEMON_USAGE, parseDaemonVerb, daemonRecordIdentity } from './verbs.js'
 import { hostedCallerOf, hostedCallerRefusalLine, restartEndsHostedCaller } from './hostedCaller.js'
 import {
   acquireDaemonLock,
@@ -244,199 +244,93 @@ async function daemonRun(args: string[]): Promise<void> {
     return Number.isFinite(n) && n > 0 ? n : 4
   })()
 
-  const controlEnabled = daemonControlEnabled()
-
   let handoverPredecessor: number | null = null
   let handover: HandoverStateV1 | null = null
   let roster: TaskRoster | null = null
-  const state = makeDaemonRunState({ dir, bootBuildTree, foreground, maxInflight: MAX_INFLIGHT, controlEnabled })
+  const state = makeDaemonRunState({ dir, bootBuildTree, foreground, maxInflight: MAX_INFLIGHT })
   const { persist, startedAt } = state
   const noteHosted = (): void => markHosted(state)
   const armPeriodic = periodicArmer(state)
   let requestShutdown: (signal: string) => void = signal => void (state.askedToLeave ??= signal)
 
-  if (controlEnabled) {
-    const ownStartToken = getProcessStartTokenAsync(process.pid)
-    void signInStoreOpened()
-    const seatCeiling = seatCeilingFactsAsync()
-    const successorOf = parseHandoverFrom(flagEnv('MERCURY_DAEMON_SUCCESSOR_OF'))
-    const handoverFrom = parseHandoverFrom(flagEnv('MERCURY_DAEMON_HANDOVER_FROM'))
-    const stamp = successorOf !== null ? `successor of pid ${successorOf}` : handoverFrom !== null ? `handover from pid ${handoverFrom}` : 'boot'
-    const stamps = { selfBuildTree: bootBuildTree, successorOf, handoverFrom }
-    const refuse = (why: string): void => {
-      process.exitCode = 1
-      console.error(`[daemon] ${stamp}: ${why} (${daemonDir()}) — refusing to start so the live one is not clobbered · ${FREE_THE_PLANE_WORDS}`)
-    }
-    let waitingFor = ''
-    const decision = await pollUntil(
-      async () => {
-        let next = decidePlaneBoot(await planeBootFacts(stamps))
+  const ownStartToken = getProcessStartTokenAsync(process.pid)
+  void signInStoreOpened()
+  const seatCeiling = seatCeilingFactsAsync()
+  const successorOf = parseHandoverFrom(flagEnv('MERCURY_DAEMON_SUCCESSOR_OF'))
+  const handoverFrom = parseHandoverFrom(flagEnv('MERCURY_DAEMON_HANDOVER_FROM'))
+  const stamp = successorOf !== null ? `successor of pid ${successorOf}` : handoverFrom !== null ? `handover from pid ${handoverFrom}` : 'boot'
+  const stamps = { selfBuildTree: bootBuildTree, successorOf, handoverFrom }
+  const refuse = (why: string): void => {
+    process.exitCode = 1
+    console.error(`[daemon] ${stamp}: ${why} (${daemonDir()}) — refusing to start so the live one is not clobbered · ${FREE_THE_PLANE_WORDS}`)
+  }
+  let waitingFor = ''
+  const decision = await pollUntil(
+    async () => {
+      let next = decidePlaneBoot(await planeBootFacts(stamps))
+      if (next.road === 'serve') {
+        state.daemonLock = await acquireDaemonLock()
+        if (state.daemonLock !== null) return next
+        next = decidePlaneBoot(await planeBootFacts(stamps))
         if (next.road === 'serve') {
-          state.daemonLock = await acquireDaemonLock()
-          if (state.daemonLock !== null) return next
-          next = decidePlaneBoot(await planeBootFacts(stamps))
-          if (next.road === 'serve') {
-            const why = 'the daemon lock could not be taken though no live holder was found'
-            if (successorOf === null) return { road: 'refuse' as const, why }
-            if (waitingFor !== why) console.error(`[daemon] ${stamp}: ${why} — checking the home again`)
-            waitingFor = why
-            return undefined
-          }
+          const why = 'the daemon lock could not be taken though no live holder was found'
+          if (successorOf === null) return { road: 'refuse' as const, why }
+          if (waitingFor !== why) console.error(`[daemon] ${stamp}: ${why} — checking the home again`)
+          waitingFor = why
+          return undefined
         }
-        if (next.road !== 'wait-lock') return next
-        waitingFor = next.why
-        return undefined
-      },
-      100,
-      SUCCESSOR_LOCK_WAIT_MS,
-      () => ({ road: 'refuse' as const, why: `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` }),
-    )
-    if (decision.road === 'handover') {
-      handoverPredecessor = decision.from
-      state.daemonLock = await acquireDaemonLock()
-      console.error(`[daemon] ${stamp}: ${decision.why} — taking the plane${state.daemonLock ? '' : `; the daemon lock is taken when its holder leaves`}`)
-    } else if (decision.road === 'serve') {
-      if (successorOf !== null) {
-        console.error(`[daemon] successor of pid ${successorOf} took the plane over (v${currentVersion()} proto ${MERCURY_DAEMON_PROTO})`)
       }
-    } else if (decision.road === 'stand-down') {
-      console.error(`[daemon] ${stamp}: ${decision.why} — standing down`)
-      return
-    } else {
-      return refuse(decision.why)
+      if (next.road !== 'wait-lock') return next
+      waitingFor = next.why
+      return undefined
+    },
+    100,
+    SUCCESSOR_LOCK_WAIT_MS,
+    () => ({ road: 'refuse' as const, why: `after ${SUCCESSOR_LOCK_WAIT_MS / 1000}s: ${waitingFor}` }),
+  )
+  if (decision.road === 'handover') {
+    handoverPredecessor = decision.from
+    state.daemonLock = await acquireDaemonLock()
+    console.error(`[daemon] ${stamp}: ${decision.why} — taking the plane${state.daemonLock ? '' : `; the daemon lock is taken when its holder leaves`}`)
+  } else if (decision.road === 'serve') {
+    if (successorOf !== null) {
+      console.error(`[daemon] successor of pid ${successorOf} took the plane over (v${currentVersion()} proto ${MERCURY_DAEMON_PROTO})`)
     }
-    registerSyncExit(code => {
-      if (!state.shuttingDown && !state.teardownComplete) daemonExitTeardownSync('exit-before-teardown', code)
-    })
-    const unadopted = adoptOrphans()
-    if (unadopted !== null) console.error(`[daemon] processes its sessions leave behind are not adopted, so on leaving its tree they can no longer be told apart from the operator's: ${unadopted}`)
-    try {
-      await atBootStep(state, 'the seat ceiling')(seatCeiling)
-      state.releaseHeldReading = serveHeldReadingFromBackground()
-      roster = atBootStep(state, 'the roster')(makeDaemonRoster(state))
-      state.roster = roster
-      if (handoverPredecessor === null) resetSeatProjections(dir)
-      const controlKey = atBootStep(state, 'the control key')(handoverPredecessor === null ? await mintControlKey() : ((await readLiveControlKey()) ?? (await mintControlKey())))
-      const warmDeps = {
-        availableMemory: availableHostMemory,
-        roster: () => roster ?? undefined,
-        onWarmSpawned: (short: string, workspaceId: string, pid: number | undefined) => {
-          console.error(
-            `[daemon] warm runner pre-spawned: ${short} (pid ${pid}) for ${workspaceId} — unclaimed, model-agnostic, no record`,
-          )
-        },
-      }
-      const warmAdmitDoors = {
-        claimWarm: (args: Parameters<typeof claimWarmRunner>[0]) => claimWarmRunner(args, warmDeps),
-        ensureWarm: (workspaceDir: string, kit: NonNullable<Parameters<typeof ensureWarmRunner>[0]['kit']>, bypassConsent: boolean, spareDefault?: string) => {
-          void ensureWarmRunner({ workspaceDir, kit, bypassConsent }, { ...warmDeps, spareDefault }).catch(passedOver)
-        },
-      }
-      const concourseDispatchHandler = makeConcourseDispatchHandler({
-        admit: makeConcourseAdmitHandler({
-          roster: () => roster ?? undefined,
-          ...warmAdmitDoors,
-          onSpawned: (runnerId, spec, pid) => {
-            console.error(
-              `[daemon] concourse worker admitted: ${runnerId} (pid ${pid}) — ${spec.model}@${spec.effort}, cwd ${spec.cwd}`,
-            )
-            noteHosted()
-            if (roster !== null) onSeatSpawned(runnerId, roster)
-          },
-        }),
-        deliver: async (runnerId, prompt) => {
-          if (!roster) return { accepted: false, reason: 'the daemon roster is not ready' }
-          const delivered = await roster.reply(runnerId, prompt, 'confirm-written')
-          if (delivered.accepted && runnerId.startsWith('concourse-w')) requestSessionFacts(runnerId, roster, { immediate: true })
-          return delivered
-        },
-        revive: async sessionId => {
-          const out = reviveConcourseWorker(sessionId, 'auto-revive', roster ?? undefined)
-          if (out.outcome === 'applied' && roster !== null) onSeatSpawned(out.runnerId, roster)
-          return out.outcome === 'applied' || out.outcome === 'noop'
-            ? { ok: true }
-            : { ok: false, error: out.detail ?? out.reason, reason: out.reason }
-        },
-      })
-      const liveWorkers = (): { live: number; liveSessions: number } => {
-        if (!roster) return { live: 0, liveSessions: 0 }
-        const warm = new Set(warmRunnerShorts())
-        let live = 0
-        let liveSessions = 0
-        for (const w of roster.liveWorkerFacts()) {
-          if (warm.has(w.short)) continue
-          live++
-          if (w.short.startsWith('concourse-w')) liveSessions++
-        }
-        return { live, liveSessions }
-      }
-      const askLiveSessionsForFacts = (): number => {
-        if (!roster) return 0
-        const warm = new Set(warmRunnerShorts())
-        let asked = 0
-        for (const w of roster.liveWorkerFacts()) {
-          if (warm.has(w.short) || !w.short.startsWith('concourse-w')) continue
-          requestSessionFacts(w.short, roster, { immediate: true })
-          asked++
-        }
-        return asked
-      }
-      const restartNeeds = { liveWorkers, askLiveSessionsForFacts, requestShutdown: (signal: string) => requestShutdown(signal) }
-      const bootStartInstant = await atBootStep(state, 'the start token')(ownStartToken)
-      const persistDaemonRecord = (owner: number | null): Promise<void> =>
-        writeDaemonState({
-          pid: process.pid,
-          version: currentVersion(),
-          origin: 'transient',
-          startedAt,
-          dir,
-          controlSock: controlSockPath(),
-          proto: MERCURY_DAEMON_PROTO,
-          buildTree: bootBuildTree,
-          script: invokedScriptPath(),
-          ownerPid: owner,
-          foreground,
-          startToken: bootStartInstant,
-          persist,
-        })
-      if (handoverPredecessor !== null) {
-        const rosterRef = roster
-        handover = handoverState(
-          handoverPredecessor,
-          (short, id) => rosterRef !== null && (rosterRef.has(short).present || rosterRef.holdsSession(id)),
-          () => Object.values(readSessionWorkersSnapshot().state === 'known' ? readSessionWorkers() : {}),
-          await atBootStep(state, 'the handover take')(readHandoverHosts(handoverPredecessor, controlKey)),
+  } else if (decision.road === 'stand-down') {
+    console.error(`[daemon] ${stamp}: ${decision.why} — standing down`)
+    return
+  } else {
+    return refuse(decision.why)
+  }
+  registerSyncExit(code => {
+    if (!state.shuttingDown && !state.teardownComplete) daemonExitTeardownSync('exit-before-teardown', code)
+  })
+  const unadopted = adoptOrphans()
+  if (unadopted !== null) console.error(`[daemon] processes its sessions leave behind are not adopted, so on leaving its tree they can no longer be told apart from the operator's: ${unadopted}`)
+  try {
+    await atBootStep(state, 'the seat ceiling')(seatCeiling)
+    state.releaseHeldReading = serveHeldReadingFromBackground()
+    roster = atBootStep(state, 'the roster')(makeDaemonRoster(state))
+    state.roster = roster
+    if (handoverPredecessor === null) resetSeatProjections(dir)
+    const controlKey = atBootStep(state, 'the control key')(handoverPredecessor === null ? await mintControlKey() : ((await readLiveControlKey()) ?? (await mintControlKey())))
+    const warmDeps = {
+      availableMemory: availableHostMemory,
+      roster: () => roster ?? undefined,
+      onWarmSpawned: (short: string, workspaceId: string, pid: number | undefined) => {
+        console.error(
+          `[daemon] warm runner pre-spawned: ${short} (pid ${pid}) for ${workspaceId} — unclaimed, model-agnostic, no record`,
         )
-        state.handover = handover
-        await persistDaemonRecord(state.currentOwnerPid)
-        const moved = renameSocketForPredecessor(handoverPredecessor)
-        handover.notePlaneMoved()
-        const held = handover.heldRunners(handoverPredecessor).size
-        console.error(`[daemon] handover from pid ${handoverPredecessor}: took the plane (v${currentVersion()} proto ${MERCURY_DAEMON_PROTO}); its socket ${moved ? `serves on at ${handover.sockPath}` : 'was not on the path'}; ${held > 0 ? `it keeps ${held} live session(s) until they finish` : 'it holds no live session — it leaves on its own, or is asked to once it reads idle'}`)
-      }
-      const handoverRef = handover
-      {
-        const rosterRef = roster
-        const left = await atBootStep(state, 'the runners left without a host')(endRunnersLeftWithoutHost(short => (rosterRef?.has(short).present ?? false) || (handoverRef?.holds(short) ?? false)))
-        if (left.length > 0) {
-          console.error(`[daemon] ${left.length} runner${left.length === 1 ? '' : 's'} left by a daemon that died ${left.length === 1 ? 'was' : 'were'} ended: ${left.map(r => `${r.runnerId} (pid ${r.pid})`).join(', ')}; each session answers its next message on a fresh runner`)
-          try {
-            reconcileWorkingDispatches()
-          } catch (e) {
-            logForDebugging(`[daemon] working-dispatch reconcile after the left runners failed (non-fatal): ${e}`)
-          }
-        }
-      }
-      for (const session of withdrawAsksNoRunnerHolds(sessionId => handoverRef?.runnerOfSession(sessionId) !== undefined)) state.asksToWithdraw.add(session)
-      const countBirth = async <T>(door: () => Promise<T>): Promise<T> => {
-        state.birthsInFlight++
-        try {
-          return await door()
-        } finally {
-          state.birthsInFlight--
-        }
-      }
-      const concourseAdmitHandler = makeConcourseAdmitHandler({
+      },
+    }
+    const warmAdmitDoors = {
+      claimWarm: (args: Parameters<typeof claimWarmRunner>[0]) => claimWarmRunner(args, warmDeps),
+      ensureWarm: (workspaceDir: string, kit: NonNullable<Parameters<typeof ensureWarmRunner>[0]['kit']>, bypassConsent: boolean, spareDefault?: string) => {
+        void ensureWarmRunner({ workspaceDir, kit, bypassConsent }, { ...warmDeps, spareDefault }).catch(passedOver)
+      },
+    }
+    const concourseDispatchHandler = makeConcourseDispatchHandler({
+      admit: makeConcourseAdmitHandler({
         roster: () => roster ?? undefined,
         ...warmAdmitDoors,
         onSpawned: (runnerId, spec, pid) => {
@@ -446,39 +340,141 @@ async function daemonRun(args: string[]): Promise<void> {
           noteHosted()
           if (roster !== null) onSeatSpawned(runnerId, roster)
         },
-      })
-      state.controlServer = await atBootStep(state, 'the control server')(startControlServer(controlServerDeps(state, { roster, handover, handoverRef, controlKey, countBirth, concourseAdmitHandler, concourseDispatchHandler, warmDeps, liveWorkers, requestShutdown: (signal: string) => requestShutdown(signal), restartNeeds, bootStartInstant }), { socketPath: ownControlSockPath() }))
-      await atBootStep(state, 'the daemon record')(persistDaemonRecord(state.currentOwnerPid))
-      armPlaneHeal(state, {
-        controlKey,
-        persistDaemonRecord,
-        askLiveSessionsForFacts,
-        armPeriodic,
-      })
-      armPeriodic('the armed-restart beat', () => armedRestartBeat(state, restartNeeds))
-      armPeriodic('the sessionless beat', makeSessionlessBeat(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal) }))
-      armHandoverBeats(state, { handoverPredecessor, armPeriodic })
-      const { startHostJobSweep } = await atBootStep(state, 'the host job sweep')(import('../../models/hosting/jobs.js'))
-      state.stopHostJobs = startHostJobSweep()
-      markDaemonReady(state)
-      console.error('[daemon] control socket up — RPC: list/has/status/dispatch/reply/kill/shutdown')
-      armSaturn(state, { concourseDispatchHandler, warmAdmitDoors })
-      void phoneDoorOf(state, signal => requestShutdown(signal)).follow()
-      if (parseOwnerPid() !== null && flagEnv('MERCURY_DAEMON_NO_SELF_WARM') !== '1') {
-        void ensureWarmRunner({ workspaceDir: dir, ...(flagEnv('MERCURY_DAEMON_SELF_WARM_CONSENT') === '1' ? { bypassConsent: true } : {}) }, warmDeps)
-          .then(w => {
-            if (w.state === 'refused') {
-              console.error(`[daemon] boot self-warm refused — ${w.detail ?? 'unspecified'} (the first dispatch spawns cold)`)
-            }
-          })
-          .catch(e => logForDebugging(`[daemon] boot self-warm failed (the first dispatch spawns cold): ${e}`))
+      }),
+      deliver: async (runnerId, prompt) => {
+        if (!roster) return { accepted: false, reason: 'the daemon roster is not ready' }
+        const delivered = await roster.reply(runnerId, prompt, 'confirm-written')
+        if (delivered.accepted && runnerId.startsWith('concourse-w')) requestSessionFacts(runnerId, roster, { immediate: true })
+        return delivered
+      },
+      revive: async sessionId => {
+        const out = reviveConcourseWorker(sessionId, 'auto-revive', roster ?? undefined)
+        if (out.outcome === 'applied' && roster !== null) onSeatSpawned(out.runnerId, roster)
+        return out.outcome === 'applied' || out.outcome === 'noop'
+          ? { ok: true }
+          : { ok: false, error: out.detail ?? out.reason, reason: out.reason }
+      },
+    })
+    const liveWorkers = (): { live: number; liveSessions: number } => {
+      if (!roster) return { live: 0, liveSessions: 0 }
+      const warm = new Set(warmRunnerShorts())
+      let live = 0
+      let liveSessions = 0
+      for (const w of roster.liveWorkerFacts()) {
+        if (warm.has(w.short)) continue
+        live++
+        if (w.short.startsWith('concourse-w')) liveSessions++
       }
-      armReconcile(state, { warmDeps, armPeriodic })
-    } catch (e) {
-      roster = null
-      state.roster = roster
-      await giveHomeBack(state, { planeAnswer, planeHeldLine }, e)
+      return { live, liveSessions }
     }
+    const askLiveSessionsForFacts = (): number => {
+      if (!roster) return 0
+      const warm = new Set(warmRunnerShorts())
+      let asked = 0
+      for (const w of roster.liveWorkerFacts()) {
+        if (warm.has(w.short) || !w.short.startsWith('concourse-w')) continue
+        requestSessionFacts(w.short, roster, { immediate: true })
+        asked++
+      }
+      return asked
+    }
+    const restartNeeds = { liveWorkers, askLiveSessionsForFacts, requestShutdown: (signal: string) => requestShutdown(signal) }
+    const bootStartInstant = await atBootStep(state, 'the start token')(ownStartToken)
+    const persistDaemonRecord = (owner: number | null): Promise<void> =>
+      writeDaemonState({
+        pid: process.pid,
+        version: currentVersion(),
+        origin: 'transient',
+        startedAt,
+        dir,
+        controlSock: controlSockPath(),
+        proto: MERCURY_DAEMON_PROTO,
+        buildTree: bootBuildTree,
+        script: invokedScriptPath(),
+        ownerPid: owner,
+        foreground,
+        startToken: bootStartInstant,
+        persist,
+      })
+    if (handoverPredecessor !== null) {
+      const rosterRef = roster
+      handover = handoverState(
+        handoverPredecessor,
+        (short, id) => rosterRef !== null && (rosterRef.has(short).present || rosterRef.holdsSession(id)),
+        () => Object.values(readSessionWorkersSnapshot().state === 'known' ? readSessionWorkers() : {}),
+        await atBootStep(state, 'the handover take')(readHandoverHosts(handoverPredecessor, controlKey)),
+      )
+      state.handover = handover
+      await persistDaemonRecord(state.currentOwnerPid)
+      const moved = renameSocketForPredecessor(handoverPredecessor)
+      handover.notePlaneMoved()
+      const held = handover.heldRunners(handoverPredecessor).size
+      console.error(`[daemon] handover from pid ${handoverPredecessor}: took the plane (v${currentVersion()} proto ${MERCURY_DAEMON_PROTO}); its socket ${moved ? `serves on at ${handover.sockPath}` : 'was not on the path'}; ${held > 0 ? `it keeps ${held} live session(s) until they finish` : 'it holds no live session — it leaves on its own, or is asked to once it reads idle'}`)
+    }
+    const handoverRef = handover
+    {
+      const rosterRef = roster
+      const left = await atBootStep(state, 'the runners left without a host')(endRunnersLeftWithoutHost(short => (rosterRef?.has(short).present ?? false) || (handoverRef?.holds(short) ?? false)))
+      if (left.length > 0) {
+        console.error(`[daemon] ${left.length} runner${left.length === 1 ? '' : 's'} left by a daemon that died ${left.length === 1 ? 'was' : 'were'} ended: ${left.map(r => `${r.runnerId} (pid ${r.pid})`).join(', ')}; each session answers its next message on a fresh runner`)
+        try {
+          reconcileWorkingDispatches()
+        } catch (e) {
+          logForDebugging(`[daemon] working-dispatch reconcile after the left runners failed (non-fatal): ${e}`)
+        }
+      }
+    }
+    for (const session of withdrawAsksNoRunnerHolds(sessionId => handoverRef?.runnerOfSession(sessionId) !== undefined)) state.asksToWithdraw.add(session)
+    const countBirth = async <T>(door: () => Promise<T>): Promise<T> => {
+      state.birthsInFlight++
+      try {
+        return await door()
+      } finally {
+        state.birthsInFlight--
+      }
+    }
+    const concourseAdmitHandler = makeConcourseAdmitHandler({
+      roster: () => roster ?? undefined,
+      ...warmAdmitDoors,
+      onSpawned: (runnerId, spec, pid) => {
+        console.error(
+          `[daemon] concourse worker admitted: ${runnerId} (pid ${pid}) — ${spec.model}@${spec.effort}, cwd ${spec.cwd}`,
+        )
+        noteHosted()
+        if (roster !== null) onSeatSpawned(runnerId, roster)
+      },
+    })
+    state.controlServer = await atBootStep(state, 'the control server')(startControlServer(controlServerDeps(state, { roster, handover, handoverRef, controlKey, countBirth, concourseAdmitHandler, concourseDispatchHandler, warmDeps, liveWorkers, requestShutdown: (signal: string) => requestShutdown(signal), restartNeeds, bootStartInstant }), { socketPath: ownControlSockPath() }))
+    await atBootStep(state, 'the daemon record')(persistDaemonRecord(state.currentOwnerPid))
+    armPlaneHeal(state, {
+      controlKey,
+      persistDaemonRecord,
+      askLiveSessionsForFacts,
+      armPeriodic,
+    })
+    armPeriodic('the armed-restart beat', () => armedRestartBeat(state, restartNeeds))
+    armPeriodic('the sessionless beat', makeSessionlessBeat(state, { liveWorkers, requestShutdown: signal => requestShutdown(signal) }))
+    armHandoverBeats(state, { handoverPredecessor, armPeriodic })
+    const { startHostJobSweep } = await atBootStep(state, 'the host job sweep')(import('../../models/hosting/jobs.js'))
+    state.stopHostJobs = startHostJobSweep()
+    markDaemonReady(state)
+    console.error('[daemon] control socket up — RPC: list/has/status/dispatch/reply/kill/shutdown')
+    armSaturn(state, { concourseDispatchHandler, warmAdmitDoors })
+    void phoneDoorOf(state, signal => requestShutdown(signal)).follow()
+    if (parseOwnerPid() !== null && flagEnv('MERCURY_DAEMON_NO_SELF_WARM') !== '1') {
+      void ensureWarmRunner({ workspaceDir: dir, ...(flagEnv('MERCURY_DAEMON_SELF_WARM_CONSENT') === '1' ? { bypassConsent: true } : {}) }, warmDeps)
+        .then(w => {
+          if (w.state === 'refused') {
+            console.error(`[daemon] boot self-warm refused — ${w.detail ?? 'unspecified'} (the first dispatch spawns cold)`)
+          }
+        })
+        .catch(e => logForDebugging(`[daemon] boot self-warm failed (the first dispatch spawns cold): ${e}`))
+    }
+    armReconcile(state, { warmDeps, armPeriodic })
+  } catch (e) {
+    roster = null
+    state.roster = roster
+    await giveHomeBack(state, { planeAnswer, planeHeldLine }, e)
   }
 
   return new Promise<void>(resolveShutdown => {
