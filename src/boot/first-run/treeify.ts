@@ -7,8 +7,6 @@ export type TreeNode = { [key: string]: unknown }
 
 type TreeifyOptions = {
   showValues?: boolean
-  hideFunctions?: boolean
-  useColors?: boolean
   themeName?: ThemeName
   treeCharColors?: {
     treeChar?: keyof Theme
@@ -29,24 +27,18 @@ function makePainter(role: keyof Theme | undefined, theme: ThemeName): Painter {
   return color(role, theme)
 }
 
-function entriesOf(node: object, hideFunctions: boolean): Array<[string, unknown]> {
-  const entries: Array<[string, unknown]> = []
-  for (const [key, value] of Object.entries(node)) {
-    if (hideFunctions && typeof value === 'function') continue
-    entries.push([key, value])
-  }
-  return entries
+function entriesOf(node: object): Array<[string, unknown]> {
+  return Object.entries(node)
 }
 
 export function treeify(obj: TreeNode, options?: TreeifyOptions): string {
   const showValues = options?.showValues ?? true
-  const hideFunctions = options?.hideFunctions ?? false
   const themeName = options?.themeName ?? DEFAULT_THEME_SETTING
   const paintTree = makePainter(options?.treeCharColors?.treeChar, themeName)
   const paintKey = makePainter(options?.treeCharColors?.key, themeName)
   const paintValue = makePainter(options?.treeCharColors?.value, themeName)
 
-  const rootEntries = entriesOf(obj, hideFunctions)
+  const rootEntries = entriesOf(obj)
   if (rootEntries.length === 0) return '(empty)'
 
   const lines: string[] = []
@@ -85,7 +77,7 @@ export function treeify(obj: TreeNode, options?: TreeifyOptions): string {
 
   const walk = (node: object, prefix: string): void => {
     visited.add(node)
-    const entries = entriesOf(node, hideFunctions)
+    const entries = entriesOf(node)
     for (let i = 0; i < entries.length; i++) {
       const [key, value] = entries[i]!
       const isLast = i === entries.length - 1
