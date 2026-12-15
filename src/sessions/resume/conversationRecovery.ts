@@ -46,7 +46,6 @@ import { electConversationEnd } from '../transcripts/conversationEnd.js'
 import { resumeFactsOf, type ResumeFacts } from '../transcripts/sessionListings.js'
 import {
   buildConversationChain,
-  checkResumeConsistency,
   lastSession,
   sessionIdOfListing,
   isLiteListing,
@@ -602,7 +601,6 @@ export async function loadConversationForResume(
       sessionId = sessionIdOfListing(hydrated)
       void copyFileHistoryForResume(hydrated)
       rawMessages = hydrated.messages
-      checkResumeConsistency(rawMessages)
       fullPath = hydrated.fullPath
       facts = listingFactsOf(hydrated)
     } else if (sourceJsonlFile !== undefined) {
@@ -625,7 +623,6 @@ export async function loadConversationForResume(
       sessionId = suppliedId ?? sessionIdOfListing(hydrated)
       void copyFileHistoryForResume(hydrated)
       rawMessages = hydrated.messages
-      checkResumeConsistency(rawMessages)
       fullPath = hydrated.fullPath
       facts = listingFactsOf(hydrated)
     }

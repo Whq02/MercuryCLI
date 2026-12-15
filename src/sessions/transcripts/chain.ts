@@ -13,7 +13,6 @@ import type {
   SystemMessage,
   UserMessage,
 } from '../../engine/message-shapes/message.js'
-import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
 import { extractTag } from '../../engine/message-shapes/text.js'
 import { stripTerminalControls } from '../../platform/text/strings.js'
@@ -111,29 +110,6 @@ export function buildScreenConversation(
   messages: Map<UUID, TranscriptMessage>,
 ): TranscriptMessage[] {
   return electConversationEnd(messages)?.screenRows ?? []
-}
-
-export function checkResumeConsistency(chain: Message[]): void {
-  let checkpointIndex = -1
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const entry = chain[i]!
-    if (entry.type === 'system' && entry.subtype === 'turn_duration') {
-      checkpointIndex = i
-      break
-    }
-  }
-  if (checkpointIndex === -1) return
-  const checkpoint = chain[checkpointIndex]!
-  if (checkpoint.type !== 'system' || checkpoint.subtype !== 'turn_duration') return
-  const expected = checkpoint.messageCount
-  if (expected === undefined) return
-  const drift = checkpointIndex - expected
-  if (drift === 0) return
-  const signed = drift > 0 ? `+${drift}` : `${drift}`
-  logForDebugging(
-    `resume round-trip drift: turn_duration checkpoint expected ${expected} prior message(s), chain has ${checkpointIndex} (drift ${signed})`,
-    { level: 'warn' },
-  )
 }
 
 export function buildFileHistorySnapshotChain(

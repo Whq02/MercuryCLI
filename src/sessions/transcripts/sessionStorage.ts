@@ -24,7 +24,6 @@ export {
 
 export {
   buildConversationChain,
-  checkResumeConsistency,
   removeExtraFields,
   writtenChainTail,
 } from './chain.js'

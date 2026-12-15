@@ -381,7 +381,6 @@ export type SystemTurnDurationMessage = {
   budgetTokens?: number
   budgetLimit?: number
   budgetNudges?: number
-  messageCount?: number
   timestamp: string
   uuid: UUID
   isMeta?: boolean
