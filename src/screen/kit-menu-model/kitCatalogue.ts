@@ -1,4 +1,4 @@
-import { getActiveSet, publishActiveSet, type ActiveExtension } from '../../integrations/extensions/active.js'
+import { getActiveSet, publishActiveSet } from '../../integrations/extensions/active.js'
 import { clearExtensionCommandCaches, getExtensionSkills } from '../../integrations/extensions/load/commands.js'
 import { contributionCounts, parseServerRuntimeName, type ExtensionManifest } from '../../integrations/extensions/manifest.js'
 import { clearSkillCaches, getSkillDirCommands, getSkillLoadRefusals, type SkillLoadRefusal } from '../../integrations/skills/loadSkillsDir.js'
@@ -7,26 +7,9 @@ import { getSettingSourceName, type SettingSource } from '../../platform/setting
 import { getDisplayPath } from '../../platform/files/file.js'
 import { clearAnthropicConnectorsCache } from '../../integrations/mcp/anthropicConnectors.js'
 import { getAllMcpConfigs } from '../../integrations/mcp/serverConfigs.js'
-import type { ScopedMcpServerConfig } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import type { KitCatalogue, KitRow } from './kitTypes.js'
 
 const MCP_SKILLS_NOTE = 'skills from MCP servers appear once a session connects them'
-
-interface KitDoors {
-  mcpConfigs: () => Promise<{ servers: Record<string, ScopedMcpServerConfig> }>
-  dirSkills: (cwd: string) => Promise<readonly Command[]>
-  extensionSkills: () => readonly Command[]
-  activeExtensions: () => ReadonlyArray<Pick<ActiveExtension, 'manifest'>>
-  skillRefusals?: () => readonly SkillLoadRefusal[]
-}
-
-const REAL_KIT_DOORS: KitDoors = {
-  mcpConfigs: () => getAllMcpConfigs(),
-  dirSkills: cwd => getSkillDirCommands(cwd),
-  extensionSkills: () => getExtensionSkills(),
-  activeExtensions: () => getActiveSet().active,
-  skillRefusals: () => getSkillLoadRefusals(),
-}
 
 function refusedSkillNote(refusal: SkillLoadRefusal, cwd: string): string {
   const file = refusal.path.startsWith(cwd) ? refusal.path.slice(cwd.length).replace(/^[\\/]/, '') : refusal.path
@@ -52,9 +35,9 @@ function refreshKitCatalogueDoors(): void {
   publishActiveSet(null)
 }
 
-export async function enumerateKitCatalogueFresh(cwd: string, doors: KitDoors = REAL_KIT_DOORS): Promise<KitCatalogue> {
-  if (doors === REAL_KIT_DOORS) refreshKitCatalogueDoors()
-  return enumerateKitCatalogue(cwd, doors)
+export async function enumerateKitCatalogueFresh(cwd: string): Promise<KitCatalogue> {
+  refreshKitCatalogueDoors()
+  return enumerateKitCatalogue(cwd)
 }
 
 function contributesWords(manifest: ExtensionManifest): string {
@@ -91,10 +74,10 @@ function skillSourceWords(command: Command): string {
   }
 }
 
-async function enumerateKitCatalogue(cwd: string, doors: KitDoors = REAL_KIT_DOORS): Promise<KitCatalogue> {
-  const [{ servers }, dirSkills] = await Promise.all([doors.mcpConfigs(), doors.dirSkills(cwd)])
-  const extensionSkills = doors.extensionSkills()
-  const extensions = doors.activeExtensions()
+async function enumerateKitCatalogue(cwd: string): Promise<KitCatalogue> {
+  const [{ servers }, dirSkills] = await Promise.all([getAllMcpConfigs(), getSkillDirCommands(cwd)])
+  const extensionSkills = getExtensionSkills()
+  const extensions = getActiveSet().active
 
   const mcpPlain: KitRow[] = []
   const mcpByExtension = new Map<string, KitRow[]>()
@@ -124,7 +107,7 @@ async function enumerateKitCatalogue(cwd: string, doors: KitDoors = REAL_KIT_DOO
   for (const [name, { winner, losers }] of shadowed) {
     if (losers.length > 0) skillNotes.push({ kind: 'note', section: 'skill', text: shadowedSkillNote(name, winner, losers) })
   }
-  for (const refusal of doors.skillRefusals?.() ?? []) {
+  for (const refusal of getSkillLoadRefusals()) {
     skillNotes.push({ kind: 'note', section: 'skill', text: refusedSkillNote(refusal, cwd) })
   }
   const skillByExtension = new Map<string, KitRow[]>()
