@@ -189,10 +189,10 @@ export function mountedVolumeRoots(): readonly string[] {
   return platform === 'win32' ? [] : ['/Volumes', '/mnt']
 }
 
-export function userConfigRoot(home: string = homedir()): string {
-  if (process.platform === 'win32') return join(home, 'AppData', 'Roaming')
-  if (process.platform === 'darwin') return join(home, 'Library', 'Application Support')
-  return join(home, '.config')
+export function userConfigRoot(): string {
+  if (process.platform === 'win32') return join(homedir(), 'AppData', 'Roaming')
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support')
+  return join(homedir(), '.config')
 }
 
 export function xdgAndRoamingConfigRoots(): string[] {

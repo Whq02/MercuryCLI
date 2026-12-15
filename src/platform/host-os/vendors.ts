@@ -40,12 +40,11 @@ export function blenderUserConfigBase(
   version: string,
   home: string,
   env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform = process.platform,
 ): string {
-  if (platform === 'darwin') {
+  if (process.platform === 'darwin') {
     return path.join(home, 'Library', 'Application Support', 'Blender', version)
   }
-  if (platform === 'win32') {
+  if (process.platform === 'win32') {
     return path.join(env.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'Blender Foundation', 'Blender', version)
   }
   return path.join(env.XDG_CONFIG_HOME ?? path.join(home, '.config'), 'blender', version)

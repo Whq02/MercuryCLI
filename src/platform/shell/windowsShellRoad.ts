@@ -201,8 +201,8 @@ function withProgramsFirst(env: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessE
 const SHELL_START_FILE_VARIABLES = ['BASH_ENV', 'ENV']
 const ENGINE_REFUSES = ['BASH_ENV']
 
-export function withoutShellStartFiles(env: NodeJS.ProcessEnv, platform: string = process.platform, names: readonly string[] = SHELL_START_FILE_VARIABLES): NodeJS.ProcessEnv {
-  const named = Object.keys(env).filter(name => names.includes(envVarKey(name, platform)))
+export function withoutShellStartFiles(env: NodeJS.ProcessEnv, names: readonly string[] = SHELL_START_FILE_VARIABLES): NodeJS.ProcessEnv {
+  const named = Object.keys(env).filter(name => names.includes(envVarKey(name)))
   if (named.length === 0) return env
   const kept = { ...env }
   for (const name of named) delete kept[name]
@@ -227,7 +227,7 @@ function programsReach(bashPath: string): boolean {
 }
 
 export function withoutWhatTheEngineRefuses(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return withoutShellStartFiles(env, process.platform, ENGINE_REFUSES)
+  return withoutShellStartFiles(env, ENGINE_REFUSES)
 }
 
 function withoutEmptyPathConversionSwitch(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

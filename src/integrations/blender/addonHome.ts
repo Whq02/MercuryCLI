@@ -69,6 +69,6 @@ export function resolveBlenderAddonHome(known?: { version?: string }): BlenderAd
       reason: `unparseable Blender version '${version}' — pin MERCURY_BLENDER_BRIDGE_ADDON_DIR (or BLENDER_USER_SCRIPTS) to name the addon directory explicitly`,
     }
   }
-  const base = blenderUserConfigBase(ver, homedir(), env, process.platform)
+  const base = blenderUserConfigBase(ver, homedir(), env)
   return { home: { path: path.join(base, 'scripts', 'addons'), source: 'default' } }
 }

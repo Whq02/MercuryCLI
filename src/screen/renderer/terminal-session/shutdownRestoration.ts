@@ -150,7 +150,7 @@ export function resumeHintArgument(
   sessionId: string,
 ): string {
   if (!title) return sessionId
-  return quoteResumeTitleForShell(title, process.platform)
+  return quoteResumeTitleForShell(title)
 }
 
 export function printResumeHint(): void {

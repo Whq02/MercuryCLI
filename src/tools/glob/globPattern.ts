@@ -4,7 +4,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { ensureDriveRootSeparator, toPosixSeparators } from '../../platform/host-os/paths.js'
 
 export function normalizeGlobPattern(pattern: string): string {
-  return toPosixSeparators(pattern, process.platform)
+  return toPosixSeparators(pattern)
 }
 
 export function splitGrepGlobField(field: string): string[] {

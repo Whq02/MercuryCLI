@@ -36,7 +36,7 @@ export const INITIAL_STATE: KeyParseState = {
 }
 
 function burstCrIsLineBreak(): boolean {
-  return isLegacyWindowsConsole(hostEnv(), process.platform)
+  return isLegacyWindowsConsole(hostEnv())
 }
 
 function splitTextRuns(text: string): string[] {

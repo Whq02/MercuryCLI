@@ -54,9 +54,9 @@ function isWin32SpawnCandidate(candidate: string): boolean {
   }
 }
 
-export function isExecutablePath(candidate: string, platform: string = process.platform): boolean {
+export function isExecutablePath(candidate: string): boolean {
   try {
-    if (platform === 'win32') return existsSync(candidate)
+    if (process.platform === 'win32') return existsSync(candidate)
     accessSync(candidate, constants.X_OK)
     return true
   } catch (error) {

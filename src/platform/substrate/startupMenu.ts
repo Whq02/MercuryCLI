@@ -556,11 +556,10 @@ export function applyBootMenuEnv(): BootEnvApplyResult | null {
   return surfaced(result, path)
 }
 
-export function applyLiveBootMenuEnv(
-  path: string = bootEnvPath(),
-  env: NodeJS.ProcessEnv = hostEnv(),
-): LiveBootEnvApplyResult | null {
+export function applyLiveBootMenuEnv(): LiveBootEnvApplyResult | null {
   if (!flagEnabled('MERCURY_ENTER_MENU')) return null
+  const path = bootEnvPath()
+  const env = hostEnv()
   const fp = statFingerprint(path)
   if (fp !== null && rememberedStat(env, path) === fp) return null
   const prevSelf = bootEnvSelfApplied(env)

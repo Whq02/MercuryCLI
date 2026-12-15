@@ -130,7 +130,7 @@ async function setupVscodeFamily(terminal: string, paint: Paint): Promise<Termin
       }
     }
 
-    const filePath = join(userConfigRoot(homedir()), folder, 'User', 'keybindings.json')
+    const filePath = join(userConfigRoot(), folder, 'User', 'keybindings.json')
     await mkdir(dirname(filePath), { recursive: true })
     const raw = await readExistingText(filePath)
     const existed = raw !== null

@@ -58,8 +58,8 @@ export function stripExtendedLengthPrefixForPlatform(filePath: string, platform:
   return filePath
 }
 
-export function toPosixSeparators(filePath: string, platform: NodeJS.Platform = process.platform): string {
-  return platform === 'win32' ? filePath.replace(/\\/g, '/') : filePath
+export function toPosixSeparators(filePath: string): string {
+  return process.platform === 'win32' ? filePath.replace(/\\/g, '/') : filePath
 }
 
 export function relativeKey(root: string, path: string): string {

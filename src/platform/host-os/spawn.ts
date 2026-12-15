@@ -240,9 +240,8 @@ export function promptEditorSpawnSpec(
   args: readonly string[],
   filePath: string,
   comSpec: string | undefined,
-  platform: NodeJS.Platform = process.platform,
 ): PromptEditorSpawnSpec {
-  if (platform === 'win32') {
+  if (process.platform === 'win32') {
     const interpreter = (comSpec ?? 'cmd.exe').trim().replace(/^"+|"+$/g, '') || 'cmd.exe'
     if (/(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$/i.test(interpreter)) {
       const psQuote = (s: string): string => `'${s.replaceAll("'", "''")}'`
@@ -266,7 +265,7 @@ export function promptEditorSpawnSpec(
   }
   return {
     shell: true,
-    commandLine: editorShellCommandLine(editorExe, args, filePath, platform),
+    commandLine: editorShellCommandLine(editorExe, args, filePath),
   }
 }
 
@@ -357,8 +356,8 @@ export function toolShellEnvKey(key: string, platform: string = process.platform
   return platform === 'win32' || /^(?:npm|pnpm)_config_/i.test(key) ? key.toUpperCase() : key
 }
 
-export function extraToolShellDefaults(platform: string = process.platform): Readonly<Record<string, string>> {
-  return platform === 'win32' ? WINDOWS_TOOL_SHELL_DEFAULTS : EMPTY_ENV_DEFAULTS
+export function extraToolShellDefaults(): Readonly<Record<string, string>> {
+  return process.platform === 'win32' ? WINDOWS_TOOL_SHELL_DEFAULTS : EMPTY_ENV_DEFAULTS
 }
 
 export function headlessGitDefaults(platform: string = process.platform): Readonly<Record<string, string>> {

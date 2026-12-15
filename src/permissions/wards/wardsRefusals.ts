@@ -1113,7 +1113,7 @@ function worldOf(pending: PendingToolCall, cwd: string): RefusalWorld {
     ownNames: ownHomeNames(),
     platform,
     homes,
-    windowsHome: wardWindowsHomeEnv(hostEnv(), platform),
+    windowsHome: wardWindowsHomeEnv(platform),
     startingFolder: pending.startingFolder,
     resolvePath: pending.resolvePath,
     toolName: pending.toolName,

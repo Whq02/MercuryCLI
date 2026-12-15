@@ -3,7 +3,7 @@ import { pathModuleFor, toPosixSeparators } from '../../../platform/host-os/path
 
 export function posixRelative(root: string, full: string): string {
   const rel = pathModuleFor(process.platform).relative(root, full)
-  return toPosixSeparators(rel, process.platform)
+  return toPosixSeparators(rel)
 }
 
 export function normalizeFileGlobs(globs: readonly string[] | undefined): string[] | undefined {

@@ -156,7 +156,7 @@ export function supportsHyperlinks(): boolean {
 const CURSOR_HOME_WINDOWS = csi(0, 'f')
 
 export function isModernWindowsTerminal(): boolean {
-  return isModernWindowsTerminalHost(hostEnv(), process.platform)
+  return isModernWindowsTerminalHost(hostEnv())
 }
 
 export function getClearTerminalSequence(): string {

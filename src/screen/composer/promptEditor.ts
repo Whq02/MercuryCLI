@@ -87,7 +87,6 @@ async function editFileInEditorInner(filePath: string): Promise<EditorResult> {
       invocation.args,
       filePath,
       comSpec,
-      process.platform,
     )
     const child = spec.shell
       ? spawn(spec.commandLine, {

@@ -13,15 +13,11 @@ type Win32Utf8Decision =
   | { engage: false; reason: 'not-win32' | 'no-tty' | 'opted-out' | 'launcher-preset' }
   | { engage: true }
 
-function decideWin32ConsoleUtf8(
-  platform: string,
-  stdoutIsTTY: boolean,
-  env: Record<string, string | undefined>,
-): Win32Utf8Decision {
-  if (!consoleNeedsUtf8Codepage(platform)) return { engage: false, reason: 'not-win32' }
-  if (!stdoutIsTTY) return { engage: false, reason: 'no-tty' }
-  if (flagReadsOff(flagEnv('MERCURY_WIN32_UTF8', env))) return { engage: false, reason: 'opted-out' }
-  if (flagEnv('MERCURY_WIN32_UTF8_PRESET', env) === '1') return { engage: false, reason: 'launcher-preset' }
+function decideWin32ConsoleUtf8(): Win32Utf8Decision {
+  if (!consoleNeedsUtf8Codepage()) return { engage: false, reason: 'not-win32' }
+  if (!process.stdout.isTTY) return { engage: false, reason: 'no-tty' }
+  if (flagReadsOff(flagEnv('MERCURY_WIN32_UTF8'))) return { engage: false, reason: 'opted-out' }
+  if (flagEnv('MERCURY_WIN32_UTF8_PRESET') === '1') return { engage: false, reason: 'launcher-preset' }
   return { engage: true }
 }
 
@@ -31,10 +27,6 @@ function parseChcpCodepage(output: string | null): number | null {
   if (!m) return null
   const cp = Number(m[1])
   return Number.isFinite(cp) && cp > 0 ? cp : null
-}
-
-interface Win32ConsoleSyscalls {
-  chcp: (arg?: string) => string | null
 }
 
 function chcpSpawnShape(): {
@@ -49,18 +41,16 @@ function chcpSpawnShape(): {
   }
 }
 
-const defaultSyscalls: Win32ConsoleSyscalls = {
-  chcp: arg => {
-    try {
-      const { exe, options } = chcpSpawnShape()
-      const r = spawnSync(exe, arg === undefined ? [] : [arg], options)
-      if (r.error || r.status !== 0) return null
-      return r.stdout ?? ''
-    } catch (error) {
-      passedOver(error)
-      return null
-    }
-  },
+function chcp(arg?: string): string | null {
+  try {
+    const { exe, options } = chcpSpawnShape()
+    const r = spawnSync(exe, arg === undefined ? [] : [arg], options)
+    if (r.error || r.status !== 0) return null
+    return r.stdout ?? ''
+  } catch (error) {
+    passedOver(error)
+    return null
+  }
 }
 
 interface Win32Utf8Outcome {
@@ -73,56 +63,40 @@ interface Win32Utf8Outcome {
 let outcome: Win32Utf8Outcome | null = null
 let restored = false
 
-export function ensureWin32ConsoleUtf8(
-  syscalls: Win32ConsoleSyscalls = defaultSyscalls,
-  probe: {
-    platform?: string
-    stdoutIsTTY?: boolean
-    env?: Record<string, string | undefined>
-    registerExit?: (fn: () => void) => void
-  } = {},
-): Win32Utf8Outcome {
+export function ensureWin32ConsoleUtf8(): Win32Utf8Outcome {
   if (outcome) return outcome
-  const decision = decideWin32ConsoleUtf8(
-    probe.platform ?? process.platform,
-    probe.stdoutIsTTY ?? Boolean(process.stdout.isTTY),
-    probe.env ?? hostEnv(),
-  )
+  const decision = decideWin32ConsoleUtf8()
   if (!decision.engage) {
     outcome = { engaged: false, previous: null, changed: false, restoreArmed: false }
     return outcome
   }
-  const previous = parseChcpCodepage(syscalls.chcp())
+  const previous = parseChcpCodepage(chcp())
   if (previous === UTF8_CODEPAGE) {
-    syscalls.chcp(String(UTF8_CODEPAGE))
+    chcp(String(UTF8_CODEPAGE))
     outcome = { engaged: true, previous, changed: false, restoreArmed: false }
     return outcome
   }
-  const set = syscalls.chcp(String(UTF8_CODEPAGE))
+  const set = chcp(String(UTF8_CODEPAGE))
   const changed = parseChcpCodepage(set) === UTF8_CODEPAGE
   const restoreArmed = changed && previous !== null
   if (restoreArmed) {
-    const registerExit = probe.registerExit ?? registerSyncExit
-    registerExit(() => restoreWin32ConsoleNow(syscalls))
+    registerSyncExit(() => restoreWin32ConsoleNow())
   }
   outcome = { engaged: true, previous, changed, restoreArmed }
   return outcome
 }
 
-export function consolePageFound(
-  env: Record<string, string | undefined> = hostEnv(),
-  syscalls: Win32ConsoleSyscalls = defaultSyscalls,
-): number | null {
-  const handed = parseChcpCodepage(flagEnv('MERCURY_WIN32_CONSOLE_PAGE', env) ?? null)
+export function consolePageFound(): number | null {
+  const handed = parseChcpCodepage(flagEnv('MERCURY_WIN32_CONSOLE_PAGE') ?? null)
   if (handed !== null) return handed
-  if (flagEnv('MERCURY_WIN32_UTF8_PRESET', env) === '1') return null
+  if (flagEnv('MERCURY_WIN32_UTF8_PRESET') === '1') return null
   if (outcome?.engaged) return outcome.previous
-  return parseChcpCodepage(syscalls.chcp())
+  return parseChcpCodepage(chcp())
 }
 
-function restoreWin32ConsoleNow(syscalls: Win32ConsoleSyscalls = defaultSyscalls): void {
+function restoreWin32ConsoleNow(): void {
   if (restored) return
   if (!outcome || !outcome.restoreArmed || outcome.previous === null) return
   restored = true
-  syscalls.chcp(String(outcome.previous))
+  chcp(String(outcome.previous))
 }

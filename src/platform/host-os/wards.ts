@@ -14,7 +14,8 @@ export function wardEnvHomePath(): string | undefined {
   return platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE
 }
 
-export function wardWindowsHomeEnv(env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): string | undefined {
+export function wardWindowsHomeEnv(platform: NodeJS.Platform = process.platform): string | undefined {
+  const env = hostEnv()
   return env.USERPROFILE || (platform === 'win32' ? env.HOME : undefined) || undefined
 }
 

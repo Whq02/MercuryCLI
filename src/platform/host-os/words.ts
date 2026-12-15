@@ -57,8 +57,8 @@ export function homeRepoRemovalCommands(
   return { inspect: `git -C ${folder} log --oneline`, remove: `rm -rf ${folder.slice(0, -1)}/.git"` }
 }
 
-export function quoteResumeTitleForShell(title: string, platform: NodeJS.Platform = process.platform): string {
-  return platform === 'win32'
+export function quoteResumeTitleForShell(title: string): string {
+  return process.platform === 'win32'
     ? `'${escapeForPowershellSingleQuotes(title)}'`
     : `"${title.replace(POSIX_BACKSLASHED, '\\$&').replace(POSIX_SPLICED, "\"'$&'\"")}"`
 }
