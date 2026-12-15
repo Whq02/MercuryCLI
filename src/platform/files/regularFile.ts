@@ -53,8 +53,8 @@ export async function openRegularFile(path: string, early?: Stats): Promise<{ ha
   }
 }
 
-export function readRegularFileSync(path: string, early?: Stats): Buffer {
-  const { fd } = openRegularFileSync(path, early)
+export function readRegularFileSync(path: string): Buffer {
+  const { fd } = openRegularFileSync(path)
   try {
     return readFileSync(fd)
   } finally {

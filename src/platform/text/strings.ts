@@ -77,13 +77,13 @@ export function normalizeFullWidthSpace(input: string): string {
   return input.replaceAll('\u3000', ' ')
 }
 
-export function safeJoinLines(lines: string[], delimiter = ',', maxSize = MAX_CONTENT_SIZE): string {
+export function safeJoinLines(lines: string[], delimiter = ','): string {
   let content = ''
   for (const line of lines) {
     const joiner = content ? delimiter : ''
     const length = content.length + joiner.length
-    if (length + line.length > maxSize) {
-      const room = maxSize - length - TRUNCATION_MARK.length
+    if (length + line.length > MAX_CONTENT_SIZE) {
+      const room = MAX_CONTENT_SIZE - length - TRUNCATION_MARK.length
       return content + (room > 0 ? joiner + line.slice(0, room) : '') + TRUNCATION_MARK
     }
     content += joiner + line

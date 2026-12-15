@@ -6,11 +6,8 @@ export function createAbortController(maxListeners = 50): AbortController {
   return controller
 }
 
-export function createChildAbortController(
-  parent: AbortController,
-  maxListeners?: number,
-): AbortController {
-  const child = createAbortController(maxListeners)
+export function createChildAbortController(parent: AbortController): AbortController {
+  const child = createAbortController()
   const signal = parent.signal
   if (signal.aborted) {
     child.abort(signal.reason)

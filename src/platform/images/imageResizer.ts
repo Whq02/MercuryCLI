@@ -4,7 +4,6 @@ import {
   type ImageLimitFamily,
   type ImageLimits,
 } from '../../models/roads/mediaLimits.js'
-import type { CallModelRoute } from '../../models/facts/providerRoute.js'
 import { providerCapabilities } from '../../models/facts/capabilityRegistry.js'
 import { parseFirstPartyGeneration } from '../../models/facts/builtInModelTable.js'
 import { getImageProcessor, imageProcessorState, type SharpFunction } from './imageProcessor.js'
@@ -58,8 +57,7 @@ function imageLimitFamilyForRoute(route: string | undefined): ImageLimitFamily {
   return 'generic'
 }
 
-export function imageLimitsForModel(model: string | undefined, route?: CallModelRoute): ImageLimits {
-  if (route !== undefined) return IMAGE_LIMITS_BY_FAMILY[imageLimitFamilyForRoute(route)]
+export function imageLimitsForModel(model: string | undefined): ImageLimits {
   if (model === undefined || model.trim() === '') return IMAGE_LIMITS_BY_FAMILY.generic
   const verdict = providerCapabilities().classifyModelRoute(model)
   return IMAGE_LIMITS_BY_FAMILY[imageLimitFamilyForRoute(verdict.kind === 'route' ? verdict.route : undefined)]

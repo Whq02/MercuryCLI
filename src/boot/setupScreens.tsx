@@ -164,15 +164,10 @@ async function exitWithMessage(
   return new Promise<never>(() => {})
 }
 
-export function exitWithError(
-  root: Promise<Root>,
-  message: string,
-  beforeExit?: () => void | Promise<void>,
-): Promise<never> {
+export function exitWithError(root: Promise<Root>, message: string): Promise<never> {
   return exitWithMessage(root, message, {
     color: 'red',
     exitCode: 1,
-    beforeExit,
   })
 }
 

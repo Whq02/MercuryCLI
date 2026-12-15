@@ -186,7 +186,6 @@ export function wrapSpawn(
   timeout: number,
   taskOutput: TaskOutput,
   shouldAutoBackground?: boolean,
-  maxOutputBytes?: number,
 ): ShellCommand {
   let status: ShellCommand['status'] = 'running'
   let settled = false
@@ -205,7 +204,7 @@ export function wrapSpawn(
   let signalRef: AbortSignal | null = abortSignal
 
   const isFileMode = childProcess.stdout === null
-  const sizeCap: number = maxOutputBytes ?? MAX_TASK_OUTPUT_BYTES
+  const sizeCap = MAX_TASK_OUTPUT_BYTES
 
   let stdoutWrapper: StreamWrapper | null = childProcess.stdout
     ? wrapOutputStream(childProcess.stdout, data => taskOutput.writeStdout(data))
@@ -436,14 +435,13 @@ export function wrapSpawn(
   return handle
 }
 
-export function createAbortedCommand(backgroundTaskId?: string): ShellCommand {
+export function createAbortedCommand(): ShellCommand {
   const taskOutput = new TaskOutput(generateTaskId('local_bash'), null)
   const result: ExecResult = {
     stdout: '',
     stderr: 'Command was aborted before execution',
     code: 145,
     interrupted: true,
-    ...(backgroundTaskId !== undefined ? { backgroundTaskId } : {}),
   }
   return {
     background: () => false,
