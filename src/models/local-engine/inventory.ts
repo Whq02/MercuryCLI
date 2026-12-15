@@ -11,13 +11,12 @@ import { hostEnv } from '../../platform/environment/hostEnv.js'
 export type EngineServedRow = Pick<EngineServed, 'repo' | 'window' | 'port' | 'promptCacheGib'> & { host?: string }
 
 export type InventoryIo = EngineIo & {
-  cacheRoot?: string
   machine?: EngineMachine
   served?: readonly EngineServedRow[]
-  lastWindow?: (repo: string) => number | undefined
 }
 
-export function hfCacheWords(root: string, home: string = homedir()): string {
+export function hfCacheWords(root: string): string {
+  const home = homedir()
   return root.startsWith(home) ? `~${root.slice(home.length)}` : root
 }
 
@@ -43,11 +42,10 @@ function rowOfCheckpoint(point: EngineCheckpoint, machine: EngineMachine, disk: 
 }
 
 export function readEngineInventory(io: InventoryIo = {}): EngineModelRow[] {
-  const root = io.cacheRoot ?? hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
+  const root = hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
   const machine = io.machine ?? readEngineMachine(io)
   const served = io.served ?? servedByEngine()
-  const lastWindowOf = io.lastWindow ?? rememberedEngineWindow
-  const rows = ENGINE_CHECKPOINTS.map(point => rowOfCheckpoint(point, machine, ggufOnDisk(root, point.gguf), served.find(row => row.repo.toLowerCase() === point.repo.toLowerCase()), lastWindowOf(point.repo)))
+  const rows = ENGINE_CHECKPOINTS.map(point => rowOfCheckpoint(point, machine, ggufOnDisk(root, point.gguf), served.find(row => row.repo.toLowerCase() === point.repo.toLowerCase()), rememberedEngineWindow(point.repo)))
   const serving = rows.filter(row => row.state === 'serving')
   const rest = rows.filter(row => row.state !== 'serving')
   const best = bestEngineFit(rest)

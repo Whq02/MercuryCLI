@@ -14,7 +14,6 @@ import { engineVerdicts } from './server/serve.js'
 export type EngineIo = MachineIo & {
   env?: NodeJS.ProcessEnv
   home?: string
-  entry?: string
   signal?: AbortSignal
   onAsk?: (asked: string) => void
 }
@@ -67,5 +66,5 @@ export async function findLocalEngine(io: EngineIo = {}): Promise<LocalEngine> {
   const readsSystem = llama.gpu === undefined && !llama.found && !io.signal?.aborted
   if (readsSystem) io.onAsk?.("the system's own list of this machine's graphics")
   const gpu = llama.gpu ?? (readsSystem ? await systemEngineGpu() : undefined)
-  return { entry: io.entry ?? engineEntry(), llamacpp: { ...llama, ...(gpu !== undefined ? { gpu } : {}), words: llamaCppWords(llama) } }
+  return { entry: engineEntry(), llamacpp: { ...llama, ...(gpu !== undefined ? { gpu } : {}), words: llamaCppWords(llama) } }
 }

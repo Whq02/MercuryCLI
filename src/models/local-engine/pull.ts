@@ -63,7 +63,7 @@ export async function pullCheckpoint(repo: string, onProgress: (progress: Engine
   const logDir = join(getMercuryHome(), 'local-engine')
   mkdirSync(logDir, { recursive: true })
   const logFd = openSync(join(logDir, `pull-${cacheDirOfRepo(point.repo)}.log`), 'a')
-  const { command, args } = engineCommand(io.entry ?? engineEntry())
+  const { command, args } = engineCommand(engineEntry())
   let child: ChildProcess
   try {
     child = spawn(command, [...args, 'pull', point.repo], { env: { ...(io.env === undefined ? subprocessEnv() : io.env) }, stdio: ['ignore', logFd, logFd], windowsHide: true })

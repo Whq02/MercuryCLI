@@ -1,5 +1,4 @@
 import { statfsSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { bytesWords } from '../../../models/hosting/bank.js'
 import { gibWords, tokensWords } from '../../../models/local-server/localServerMemory.js'
 import { readAvailableRamBytes } from '../../../models/local-fit/index.js'
@@ -110,7 +109,7 @@ export async function readEngineFacts(io: { engine?: LocalEngine } = {}, acts: R
     outsideAt: outside.map(({ host, port }) => ({ host, port })),
     acts,
     port: taken === undefined ? { next: preferred } : { next: preferred + 1, busy: { port: preferred, answersAs: localServerName(taken) } },
-    ...(freeBytes !== undefined ? { disk: { freeBytes, cacheWords: hfCacheWords(root, homedir()) } } : {}),
+    ...(freeBytes !== undefined ? { disk: { freeBytes, cacheWords: hfCacheWords(root) } } : {}),
   }
 }
 

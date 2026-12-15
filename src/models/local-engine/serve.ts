@@ -243,7 +243,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   const role = request.role ?? io.role ?? 'session'
   const scoped: ServeIo = { ...io, role }
   const service = ENGINE_SERVICES[role]
-  const entry = io.entry ?? engineEntry()
+  const entry = engineEntry()
   const checkpoint = engineCheckpointOf(request.repo)
   if (checkpoint === undefined) throw new EngineStartError(`Mercury's engine has no checkpoint named ${request.repo}`, null)
   const point = { ...checkpoint, ...(request.promptCacheGib !== undefined ? { promptCacheGib: request.promptCacheGib } : {}) }
