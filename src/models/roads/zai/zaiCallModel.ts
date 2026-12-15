@@ -87,7 +87,6 @@ import {
 import type { RefusedToolCall } from '../../../engine/message-shapes/message.js'
 import { gateToolCalls, refusalAnswersAsToolResult, refusedCallInput, toolCallRefusalNote } from '../toolCallGate.js'
 import { planToolPayload, renderAdmissionRecordsAsText, rosterSeatOf } from '../toolEconomy.js'
-import { noteZaiLiveProof } from './zaiLiveProof.js'
 
 const ZAI_MAX_OUTPUT_TOKENS = 131_072
 
@@ -331,7 +330,6 @@ export async function* zaiCallModel(params: CallModelParams): CallModelStream {
     if (outcome.kind === 'done') {
       observeSignInResponse(signInRequest, 200)
       if (dispatch.planSource === 'assumed' || dispatch.planSource === 'learned') rememberZaiKeyPlan(dispatch.key, dispatch.plan)
-      noteZaiLiveProof(modelId)
       recordLaneTurnSettled('zai')
       try {
         const { logAPISuccessAndDuration } = await import('../../../engine/requests/apiCallLogging.js')

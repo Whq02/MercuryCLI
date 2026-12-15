@@ -1,4 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { extractConnectionErrorDetails } from '../../engine/requests/apiErrorDetails.js'
 import { recoveryBudgetMs } from '../../engine/requests/recoveryBudget.js'
 import { jitterRetryDelay } from '../../engine/requests/retryJitter.js'
@@ -299,23 +298,6 @@ export function classifyStreamArrival(facts: {
 
 const STREAM_CUT_RUNGS_MS: readonly number[] = Object.freeze([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000])
 const AFTER_HEADERS_CUT_RUNGS_MS: readonly number[] = Object.freeze([1_000, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000])
-const TEST_RECONNECT_BUDGET_MAX_MINUTES = 24 * 60
-
-function testReconnectBudgetOverrideMs(): number | undefined {
-  const raw = flagEnv('MERCURY_RECONNECT_BUDGET_MINUTES')
-  const parsed = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
-  if (!Number.isFinite(parsed) || parsed < 0) return undefined
-  const minutes = Math.min(parsed, TEST_RECONNECT_BUDGET_MAX_MINUTES)
-  return minutes === 0 ? Infinity : minutes * 60_000
-}
-
-export function turnWaitBudgetMs(): number {
-  const patienceCap = recoveryBudgetMs()
-  const testCap = testReconnectBudgetOverrideMs()
-  if (testCap === undefined) return patienceCap
-  return Math.min(patienceCap, testCap)
-}
-
 export interface TurnWaitClock {
   readonly capMs: number
   startedAtMs: number | undefined
@@ -323,7 +305,7 @@ export interface TurnWaitClock {
   bound(waitMs: number, nowMs?: number): number
 }
 
-export function openTurnWaitClock(capMs: number = turnWaitBudgetMs()): TurnWaitClock {
+export function openTurnWaitClock(capMs: number = recoveryBudgetMs()): TurnWaitClock {
   const clock: TurnWaitClock = {
     capMs,
     startedAtMs: undefined,

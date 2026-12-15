@@ -7,7 +7,6 @@ import { activeWalletEntry } from '../wallet/wallet.js'
 import { resolveOpenrouterApiKey } from './openrouter/openrouterAccounts.js'
 import { resolveGeminiAccount } from './gemini/geminiAccounts.js'
 import { openaiLiveProofState } from './openai/call-model/turnSettled.js'
-import { zaiLiveProofState } from './zai/zaiLiveProof.js'
 import { moonshotDispatchSource } from './moonshot/moonshotAccounts.js'
 import { resolveDeepseekApiKey } from './deepseek/deepseekAccounts.js'
 import { resolveXaiCredentialSnapshot } from './xai/xaiAccounts.js'
@@ -171,13 +170,7 @@ const zaiBackend: PrimaryAgentBackend = {
   label: 'Z.AI GLM (native, in-process)',
   readiness: (): BackendReadiness => {
     if (!resolveZaiApiKey()) return { state: 'unavailable', reason: 'no API key (/logins zai, or ZAI_API_KEY)' }
-    const proof = zaiLiveProofState()
-    return proof
-      ? { state: 'ready', detail: `live turn settled this session (${proof.model})` }
-      : {
-          state: 'configured',
-          detail: 'key present · native runtime landed · no live turn proven this session',
-        }
+    return { state: 'ready', detail: 'API key configured' }
   },
 }
 

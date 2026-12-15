@@ -4,7 +4,7 @@ import { configuredCompatEndpoints } from '../../../platform/settings/compatEndp
 import { recordSignIn } from '../account-ledger/signInLedger.js'
 import { signInFlows, type SignInLanding } from './flows.js'
 import { signInIo } from './io.js'
-import { addressRefusal, rooted } from './reach.js'
+import { addressRefusal } from './reach.js'
 import { scrubber } from './scrub.js'
 import { SignInStopped, type SignIn, type SignInField, type SignInUi } from './signIn.js'
 import { loginOf, writeSignIn } from './store.js'
@@ -52,7 +52,7 @@ export async function runSignIn(signIn: SignIn, surface: SignInUi): Promise<Sign
       const elsewhere = addressRefusal(signIn, answers, page.url)
       if (elsewhere !== undefined) throw new Error(elsewhere)
       if (page.code !== undefined) secrets.hold(page.code)
-      surface.open({ ...page, url: rooted(page.url) })
+      surface.open(page)
     },
     ask: async (field, withdrawn) => {
       const answer = await asked(field, withdrawn)

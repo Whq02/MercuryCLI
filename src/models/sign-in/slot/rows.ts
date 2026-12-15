@@ -1,7 +1,6 @@
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { configuredCompatEndpoints } from '../../../platform/settings/compatEndpoints.js'
 import { signInOf, signIns } from './list.js'
-import { standInWords } from './reach.js'
 import type { SignIn } from './signIn.js'
 
 export { signInOf } from './list.js'
@@ -16,10 +15,9 @@ export function signInRows(): readonly { label: string; value: `compat/${string}
   } catch (error) {
     passedOver(error)
   }
-  const standIn = standInWords()
   return signIns()
     .filter(signIn => signIn.into === undefined && (signIn.wire === undefined || (!besideUnnamed && !own.includes(signIn.id))))
-    .map(signIn => ({ label: `${signIn.label} — ${signIn.how}${standIn === undefined ? '' : ` · ${standIn}`}`, value: `compat/${signIn.id}` as const }))
+    .map(signIn => ({ label: `${signIn.label} — ${signIn.how}`, value: `compat/${signIn.id}` as const }))
     .toSorted((a, b) => a.label.localeCompare(b.label))
 }
 

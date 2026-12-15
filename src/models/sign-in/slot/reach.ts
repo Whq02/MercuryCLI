@@ -1,12 +1,9 @@
 import { noteRequestHeaders } from '../../../engine/run-owner/ownerContext.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
 import { getApiFetch, getProxyFetchOptions, getWebSocketProxyAgent } from '../../../platform/network/proxy.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getUserAgent } from '../../roads/requestHeaders.js'
-import { SignInSocketRefused, type SignIn, type SignInEnv, type SignInRequest, type SignInSocket } from './signIn.js'
+import { SignInSocketRefused, type SignIn, type SignInRequest, type SignInSocket } from './signIn.js'
 
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost'])
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
 const REDIRECT_CEILING = 5
 const CARRIED_TO_ANOTHER_ORIGIN: ReadonlySet<string> = new Set(['accept', 'accept-language', 'user-agent'])
@@ -15,28 +12,6 @@ const SOCKET_CEILING_BYTES = 16 * 1024 * 1024
 
 type Fields = Readonly<Record<string, string>>
 type Guarded = Pick<SignIn, 'label' | 'hosts'>
-
-export function signInStandIn(env: SignInEnv = hostEnv()): { origin: string; host: string } | { refused: string } | undefined {
-  const raw = flagEnv('MERCURY_SIGN_IN_STAND_IN', env)?.trim()
-  if (!raw) return undefined
-  const url = URL.canParse(raw) ? new URL(raw) : undefined
-  if (url === undefined || url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname) || url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
-    return { refused: 'MERCURY_SIGN_IN_STAND_IN is set to an address that is not http on 127.0.0.1, [::1] or localhost with no path, so it is not used: every sign-in reaches its provider. Unset it, or set it to a loopback address such as http://127.0.0.1:4010.' }
-  }
-  return { origin: url.origin, host: url.host }
-}
-
-export function standInWords(env: SignInEnv = hostEnv()): string | undefined {
-  const standIn = signInStandIn(env)
-  return standIn !== undefined && 'host' in standIn ? `stand-in at ${standIn.host}` : undefined
-}
-
-export function rooted(address: string, env: SignInEnv = hostEnv()): string {
-  const standIn = signInStandIn(env)
-  if (standIn === undefined || 'refused' in standIn) return address
-  const url = new URL(address)
-  return `${standIn.origin}/${url.host}${url.pathname}${url.search}`
-}
 
 const HOST_PATTERN = /^(?:\*\.(?=[^.]+\.))?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/
 
@@ -80,7 +55,7 @@ export function signInFetch(signIn: Guarded, fields: () => Fields, send?: typeof
       if (refusal !== undefined) throw new Error(refusal)
       const headers = new Headers(asked.headers)
       if (!headers.has('user-agent')) headers.set('user-agent', getUserAgent())
-      const response = await carrier(rooted(address), { ...(send === undefined ? getProxyFetchOptions() : {}), ...asked, headers: Object.fromEntries(headers), redirect: 'manual' } as RequestInit)
+      const response = await carrier(address, { ...(send === undefined ? getProxyFetchOptions() : {}), ...asked, headers: Object.fromEntries(headers), redirect: 'manual' } as RequestInit)
       const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get('location') : null
       if (location === null || init.redirect === 'manual') return response
       await response.body?.cancel()
@@ -111,7 +86,7 @@ export async function signInSocket(
   if (refusal !== undefined) throw new Error(refusal)
   const host = new URL(address).host
   for (const signal of [init.signal, init.handshake]) if (signal?.aborted) throw stopped(signal, signIn.label, host)
-  const target = rooted(address).replace(/^http/, 'ws')
+  const target = address.replace(/^http/, 'ws')
   const headers = new Headers(init.headers)
   noteRequestHeaders(headers)
   if (!headers.has('user-agent')) headers.set('user-agent', getUserAgent())

@@ -2,7 +2,6 @@ import { getAnthropicApiKeyWithSource, getAuthTokenSource } from '../../../model
 import { buildProviderSnapshot } from '../../../models/roads/modelRegistry.js'
 import { getEngineModel, getUserSpecifiedModelSetting } from '../../../models/catalogue/engineModel.js'
 import { computedDefault, mostRecentSignInFamily } from '../../../models/catalogue/computedDefault.js'
-import { signInStandIn } from '../../../models/sign-in/slot/reach.js'
 import { LOCAL_NO_SERVER_ANSWERING, LOCAL_SETUP_WORDS } from '../../../models/roads/local/localAccounts.js'
 import { helperModelHealthChecks, localEngineHealthChecks, unresolvedDefaultRow, type CheckSpec } from '../healthReport.js'
 import { passedOver } from '../../errors/passedOver.js'
@@ -366,23 +365,7 @@ function extraCaCertsCheck(): CheckSpec {
   }
 }
 
-function signInStandInChecks(): CheckSpec[] {
-  const standIn = signInStandIn()
-  if (standIn === undefined) return []
-  return [{
-    id: 'sign-in-stand-in',
-    label: 'Sign-in stand-in',
-    run: () => 'refused' in standIn
-      ? { status: 'warn' as const, evidence: standIn.refused }
-      : {
-          status: 'warn' as const,
-          evidence: `MERCURY_SIGN_IN_STAND_IN is set — every sign-in of /logins that Mercury ships as a module talks to the stand-in at ${standIn.host}, not to its provider`,
-          fix: 'Unset MERCURY_SIGN_IN_STAND_IN to reach the providers.',
-        },
-  }]
-}
-
 export async function authChecks(): Promise<CheckSpec[]> {
   const [engineChecks, helperChecks] = await Promise.all([localEngineHealthChecks(), helperModelHealthChecks()])
-  return [...providerAuthChecks(), ...signInStandInChecks(), ...providerUsageChecks(), ...engineChecks, ...helperChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
+  return [...providerAuthChecks(), ...providerUsageChecks(), ...engineChecks, ...helperChecks, providerSlotsCheck(), modelListsCheck(), webSearchDoorCheck(), extraCaCertsCheck()]
 }

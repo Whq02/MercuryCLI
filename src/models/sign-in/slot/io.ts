@@ -6,12 +6,11 @@ import { userHomeDir } from '../../../platform/host-os/files.js'
 import { hostOsFamily } from '../../../platform/host-os/programs.js'
 import { deadlineBreachLine, isDeadlineBreach } from '../../roads/fetchDeadline.js'
 import { keeper } from './keeper.js'
-import { signInFetch, signInSocket, standInWords } from './reach.js'
+import { signInFetch, signInSocket } from './reach.js'
 import { SignInStopped, type SignIn, type SignInIo, type SignInKeeper } from './signIn.js'
 import { declaredEnv } from './store.js'
 
 const REQUEST_DEADLINE_MS = 15_000
-const STAND_IN_WAIT_MS = 50
 
 export function signInIo(
   signIn: SignIn,
@@ -23,14 +22,13 @@ export function signInIo(
   const env = declaredEnv(signIn, hostEnv())
   const home = userHomeDir()
   const windows = hostOsFamily() === 'windows'
-  const longestWait = standInWords() === undefined ? Number.POSITIVE_INFINITY : STAND_IN_WAIT_MS
   return {
     env,
     home,
     windows,
     kept: run.kept ?? keeper(),
     now: () => Date.now(),
-    sleep: ms => sleep(Math.min(ms, longestWait), run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
+    sleep: ms => sleep(ms, run.signal, run.turn === true ? { throwOnAbort: true } : { abortError: () => new SignInStopped() }),
     secret: run.hold,
     field: (name, value) => {
       if (run.learn === undefined) learned[name] = value

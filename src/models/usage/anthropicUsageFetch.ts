@@ -47,22 +47,6 @@ export async function fetchUtilization(): Promise<Utilization | null> {
     return {}
   }
 
-  let mocked: Utilization | null = null
-  try {
-    const { mockUtilizationPayload } = require('../roads/anthropic/mockRateLimits.js') as typeof import('../roads/anthropic/mockRateLimits.js')
-    mocked = mockUtilizationPayload()
-  } catch (error) {
-    logError(new Error(`fetchUtilization mockUtilizationPayload: ${errorMessage(error)}`))
-  }
-  if (mocked !== null) {
-    try {
-      const { foldUtilizationFromEndpoint } = require('../roads/anthropic/anthropicLimits.js') as typeof import('../roads/anthropic/anthropicLimits.js')
-      foldUtilizationFromEndpoint(mocked, undefined)
-    } catch (error) {
-      logError(new Error(`fetchUtilization mock foldUtilizationFromEndpoint: ${errorMessage(error)}`))
-    }
-    return mocked
-  }
 
   const tokens = getClaudeAIOAuthTokens()
   if (tokens && isOAuthTokenExpired(tokens.expiresAt)) {

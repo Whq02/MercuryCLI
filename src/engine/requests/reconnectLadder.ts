@@ -1,15 +1,14 @@
 import { extractConnectionErrorDetails } from './apiErrorDetails.js'
-import { outageSpentLine, outageWaitWords, type OutageWaitFacts } from './recoveryBudget.js'
+import { outageSpentLine, outageWaitWords, recoveryBudgetMs, type OutageWaitFacts } from './recoveryBudget.js'
 import { APIConnectionError, APIConnectionTimeoutError } from '../request-parts/sdkErrors.js'
 import { deepestErrorDetail, isStaleSocketCode, recentTransportFailure } from '../request-parts/transportEvidence.js'
-import { turnWaitBudgetMs } from '../../models/roads/streamFaultPolicy.js'
 
 const RECONNECT_FIRST_WAIT_MS = 5_000
 const RECONNECT_WAIT_CEILING_MS = 60_000
 const CONNECT_TIMEOUT_RING_WINDOW_MS = 2_000
 
 export function reconnectBudgetMs(): number {
-  return turnWaitBudgetMs()
+  return recoveryBudgetMs()
 }
 
 const OUTAGE_WORDS: ReadonlyMap<string, string> = new Map([
