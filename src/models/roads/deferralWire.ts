@@ -52,9 +52,6 @@ const DEFERRAL_WIRE_CAPABILITY: Readonly<Record<CallModelRoute, DeferralWireCapa
 
 export interface DeferralWireReads {
   localThinkingOff?: boolean
-  firstPartyBaseUrl?: () => boolean
-  env?: Record<string, string | undefined>
-  probeVerdict?: (host: string) => DeferralWireForm | undefined
 }
 
 export interface DeferralWireVerdict {
@@ -71,8 +68,8 @@ export interface DeferralWireVerdict {
     | 'self-hosted-engine'
 }
 
-export function gatewayHost(env: Record<string, string | undefined> = hostEnv()): string | null {
-  const baseUrl = env.ANTHROPIC_BASE_URL
+export function gatewayHost(): string | null {
+  const baseUrl = hostEnv().ANTHROPIC_BASE_URL
   if (!baseUrl) return null
   try {
     const host = new URL(baseUrl).host
@@ -83,36 +80,36 @@ export function gatewayHost(env: Record<string, string | undefined> = hostEnv())
   }
 }
 
-export function homeLaneWireForm(reads: DeferralWireReads = {}): DeferralWireVerdict {
-  const env = reads.env ?? hostEnv()
-  const firstParty = reads.firstPartyBaseUrl ? reads.firstPartyBaseUrl() : isFirstPartyAnthropicBaseUrl()
+export function homeLaneWireForm(): DeferralWireVerdict {
+  const env = hostEnv()
+  const firstParty = isFirstPartyAnthropicBaseUrl()
   if (firstParty) return { form: 'block', why: 'first-party-contract' }
   const asserted = flagEnv('MERCURY_TOOL_SEARCH', env)
   if (asserted !== undefined && asserted !== '') return { form: 'block', why: 'gateway-asserted' }
-  const host = gatewayHost(env)
+  const host = gatewayHost()
   if (host === null) return { form: 'text', why: 'gateway-unprobed' }
-  const verdict = reads.probeVerdict ? reads.probeVerdict(host) : readGatewayProbeVerdict(host)
+  const verdict = readGatewayProbeVerdict(host)
   if (verdict === 'block') return { form: 'block', why: 'gateway-probed-block' }
   if (verdict === 'text') return { form: 'text', why: 'gateway-probed-text' }
   return { form: 'text', why: 'gateway-unprobed' }
 }
 
 export function deferralWireFormFor(model: string, reads: DeferralWireReads = {}): DeferralWireVerdict {
-  const verdict = classifyModelRoute(model, reads.env)
+  const verdict = classifyModelRoute(model)
   if (verdict.kind === 'absence') return { form: 'text', why: 'no-route' }
-  if (verdict.kind === 'unrecognised') return homeLaneWireForm(reads)
+  if (verdict.kind === 'unrecognised') return homeLaneWireForm()
   const capability = DEFERRAL_WIRE_CAPABILITY[verdict.route]
-  if (capability === 'gateway-evidence') return homeLaneWireForm(reads)
+  if (capability === 'gateway-evidence') return homeLaneWireForm()
   if (verdict.route === 'openai') {
     const gpt = parseGptModelId(model)
     if (gpt && (gpt.major > 5 || (gpt.major === 5 && gpt.minor >= 4))) return { form: 'text-late', why: 'route-table' }
   }
-  if (verdict.route === 'gemini' && geminiKeyInteractionsRoad(model, reads.env) !== undefined) return { form: 'gemini-native', why: 'first-party-contract' }
+  if (verdict.route === 'gemini' && geminiKeyInteractionsRoad(model) !== undefined) return { form: 'gemini-native', why: 'first-party-contract' }
   if (capability === 'text-append' && !textAppendAccepted(verdict.route, model, reads)) {
     return { form: 'text', why: 'model-without-dynamic-tools' }
   }
   if (verdict.route === 'openai-compat') {
-    const endpoint = compatEndpointOf(model, reads.env)
+    const endpoint = compatEndpointOf(model)
     if (endpoint?.dialect === 'llamacpp') return { form: 'text', why: 'model-without-dynamic-tools' }
     if (endpoint !== undefined && (endpoint.hostPodId !== undefined || (endpoint.dialect !== undefined && SELF_HOSTED_DIALECTS.has(endpoint.dialect)))) return { form: 'text-append', why: 'self-hosted-engine' }
   }
@@ -127,23 +124,23 @@ function textAppendAccepted(route: CallModelRoute, model: string, reads: Deferra
 
 const SELF_HOSTED_DIALECTS: ReadonlySet<string> = new Set(['vllm', 'sglang', 'llamacpp', 'ollama', 'lmstudio'])
 
-function compatEndpointOf(model: string, env?: Record<string, string | undefined>): { hostPodId?: string; dialect?: string } | undefined {
+function compatEndpointOf(model: string): { hostPodId?: string; dialect?: string } | undefined {
   try {
     const { compatModelEndpoint } = require('./openaicompat/compatAccounts.js') as typeof import('./openaicompat/compatAccounts.js')
-    return compatModelEndpoint(model, env as NodeJS.ProcessEnv | undefined)?.endpoint
+    return compatModelEndpoint(model)?.endpoint
   } catch (error) {
     passedOver(error)
     return undefined
   }
 }
 
-export function compatEndpointIsSelfHosted(model: string, env?: Record<string, string | undefined>): boolean {
-  const endpoint = compatEndpointOf(model, env)
+export function compatEndpointIsSelfHosted(model: string): boolean {
+  const endpoint = compatEndpointOf(model)
   return endpoint !== undefined && (endpoint.hostPodId !== undefined || (endpoint.dialect !== undefined && SELF_HOSTED_DIALECTS.has(endpoint.dialect)))
 }
 
-export function toolReferenceWireAccepted(reads: DeferralWireReads = {}): boolean {
-  return homeLaneWireForm(reads).form === 'block'
+export function toolReferenceWireAccepted(): boolean {
+  return homeLaneWireForm().form === 'block'
 }
 
 const SERVER_SEARCH_FORMS: ReadonlySet<DeferralWireForm> = new Set<DeferralWireForm>(['openrouter-native', 'gemini-native'])

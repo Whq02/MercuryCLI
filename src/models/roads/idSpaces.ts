@@ -53,7 +53,7 @@ export type LiveListFamily = 'moonshot' | 'deepseek' | 'xai' | 'meta' | 'openai'
 
 export const LIVE_LIST_FAMILIES: readonly LiveListFamily[] = ['moonshot', 'deepseek', 'xai', 'meta', 'openai', 'gemini', 'mistral', 'minimax', 'cohere', 'qwen']
 
-type LiveIdsReader = { cachedLiveIds?: (env?: NodeJS.ProcessEnv) => ReadonlySet<string> }
+type LiveIdsReader = { cachedLiveIds?: () => ReadonlySet<string> }
 
 function liveIdsReaderOf(family: LiveListFamily): LiveIdsReader {
   switch (family) {
@@ -80,31 +80,28 @@ function liveIdsReaderOf(family: LiveListFamily): LiveIdsReader {
   }
 }
 
-function cachedLiveIdsOf(family: LiveListFamily, env: Record<string, string | undefined> = hostEnv()): ReadonlySet<string> | undefined {
+function cachedLiveIdsOf(family: LiveListFamily): ReadonlySet<string> | undefined {
   try {
-    return liveIdsReaderOf(family).cachedLiveIds?.(env as NodeJS.ProcessEnv)
+    return liveIdsReaderOf(family).cachedLiveIds?.()
   } catch (error) {
     passedOver(error)
     return undefined
   }
 }
 
-export function liveListedRouteOf(
-  model: string,
-  env: Record<string, string | undefined> = hostEnv(),
-): LiveListFamily | undefined {
+export function liveListedRouteOf(model: string): LiveListFamily | undefined {
   const lowered = model.trim().replace(ANNOTATION_RE, '').toLowerCase()
   if (lowered === '' || lowered.includes('/')) return undefined
   for (const family of LIVE_LIST_FAMILIES) {
-    if (cachedLiveIdsOf(family, env)?.has(lowered)) return family
+    if (cachedLiveIdsOf(family)?.has(lowered)) return family
   }
   return undefined
 }
 
-export function qualifiedIdSpaceOf(model: string, env: Record<string, string | undefined> = hostEnv()): ProviderIdSpace | undefined {
+export function qualifiedIdSpaceOf(model: string): ProviderIdSpace | undefined {
   const lowered = model.trim().toLowerCase()
   return PROVIDER_ID_SPACES.find(
-    space => space.qualifiedPrefix !== undefined && lowered.startsWith(space.qualifiedPrefix) && (space.heldIds === undefined || space.heldIds.includes(lowered.replace(ANNOTATION_RE, '')) || isFirstPartyAnthropicBaseUrl(env)),
+    space => space.qualifiedPrefix !== undefined && lowered.startsWith(space.qualifiedPrefix) && (space.heldIds === undefined || space.heldIds.includes(lowered.replace(ANNOTATION_RE, '')) || isFirstPartyAnthropicBaseUrl()),
   )
 }
 
@@ -141,17 +138,14 @@ export type ModelIdRecognition =
   | { kind: 'carrier-shaped' }
   | { kind: 'unrecognised' }
 
-export function recognizeModelId(
-  model: string,
-  env: Record<string, string | undefined> = hostEnv(),
-): ModelIdRecognition {
+export function recognizeModelId(model: string): ModelIdRecognition {
   const bare = model.trim().replace(ANNOTATION_RE, '')
   const lowered = bare.toLowerCase()
-  const qualified = qualifiedIdSpaceOf(lowered, env)
+  const qualified = qualifiedIdSpaceOf(lowered)
   if (qualified !== undefined) return { kind: 'declared', route: qualified.route }
   const exact = PROVIDER_ID_SPACES.find(space => space.bareModelIds?.includes(lowered))
   if (exact !== undefined) return { kind: 'declared', route: exact.route }
-  const listed = liveListedRouteOf(lowered, env)
+  const listed = liveListedRouteOf(lowered)
   if (listed !== undefined) return { kind: 'declared', route: listed }
   for (const space of PROVIDER_ID_SPACES) {
     if (space.bareAliases?.includes(lowered)) return { kind: 'declared', route: space.route }
@@ -161,7 +155,7 @@ export function recognizeModelId(
   }
   if (lowered.includes('/')) return { kind: 'carrier-shaped' }
   for (const pin of FIRST_PARTY_MODEL_ENV_PINS) {
-    const value = flagEnv(pin, env)?.trim().replace(ANNOTATION_RE, '').toLowerCase()
+    const value = flagEnv(pin, hostEnv())?.trim().replace(ANNOTATION_RE, '').toLowerCase()
     if (value !== undefined && value !== '' && value === lowered) {
       return { kind: 'first-party', why: 'env-pin', envPin: pin }
     }
@@ -179,10 +173,9 @@ export type ModelRouteVerdict =
 
 export function classifyModelRoute(
   model: string | undefined,
-  env: Record<string, string | undefined> = hostEnv(),
 ): ModelRouteVerdict {
   if (model === undefined || model.trim() === '') return { kind: 'absence' }
-  const recognition = recognizeModelId(model, env)
+  const recognition = recognizeModelId(model)
   switch (recognition.kind) {
     case 'declared':
       return { kind: 'route', route: recognition.route }

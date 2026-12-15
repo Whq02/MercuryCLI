@@ -90,10 +90,8 @@ function probeOpenai(env: NodeJS.ProcessEnv): OpenaiDiscovery {
   }
 }
 
-export function resolveZaiApiKey(
-  env: Record<string, string | undefined> = hostEnv(),
-): string | undefined {
-  return resolveZaiDispatch(env)?.key
+export function resolveZaiApiKey(): string | undefined {
+  return resolveZaiDispatch()?.key
 }
 
 export function resolveZaiDispatch(

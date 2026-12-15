@@ -50,11 +50,8 @@ export function providerDisplayName(route: string): string {
   return (PROVIDER_DISPLAY_NAMES as Record<string, string>)[route] ?? route
 }
 
-export function declaredRouteOf(
-  model: string,
-  env?: Record<string, string | undefined>,
-): CallModelRoute | null {
-  const verdict = classifyModelRoute(model, env)
+export function declaredRouteOf(model: string): CallModelRoute | null {
+  const verdict = classifyModelRoute(model)
   return verdict.kind === 'route' ? verdict.route : null
 }
 

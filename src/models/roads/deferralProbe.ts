@@ -91,11 +91,11 @@ function writeStore(file: ProbeStoreFile): void {
   cache = { path, file }
 }
 
-export function readGatewayProbeVerdict(host: string, now: () => number = Date.now): GatewayProbeVerdict | undefined {
+export function readGatewayProbeVerdict(host: string): GatewayProbeVerdict | undefined {
   const record = readStore().hosts[host]
   if (!record) return undefined
   const at = Date.parse(record.probedAt)
-  if (Number.isFinite(at) && now() - at > REPROBE_AFTER_MS) return undefined
+  if (Number.isFinite(at) && Date.now() - at > REPROBE_AFTER_MS) return undefined
   return record.verdict
 }
 
@@ -149,9 +149,9 @@ function classifyGatewayProbe(answer: GatewayProbeAnswer): GatewayProbeClassific
 }
 
 
-export function gatewayProbePolicyAllows(env: Record<string, string | undefined> = hostEnv()): boolean {
+export function gatewayProbePolicyAllows(): boolean {
   if (flagEnv('MERCURY_TOOL_DEFER_PROBE') !== '1') return false
-  const traffic = flagEnv('MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', env)
+  const traffic = flagEnv('MERCURY_DISABLE_NONESSENTIAL_TRAFFIC', hostEnv())
   if (traffic !== undefined && traffic !== '' && traffic !== '0' && traffic.toLowerCase() !== 'false') return false
   return true
 }
