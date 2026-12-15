@@ -176,10 +176,10 @@ export function desktopAbortedAnswer<T>(): DesktopAnswer<T> {
 }
 
 export interface DesktopDriverFacts {
-  kind: 'native' | 'fake'
+  kind: 'native'
   version: string
   platform: string
-  source: 'override' | 'vendored' | 'workspace' | 'fake'
+  source: 'override' | 'vendored' | 'workspace'
 }
 
 export interface DesktopCompanionLaunch {
