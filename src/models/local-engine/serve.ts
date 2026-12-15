@@ -288,7 +288,9 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
         }
   const raw = await readAvailableRamBytes()
   const freeBytes = Math.max(0, raw + heldBytesOf(live, LIVE_STATES, 'memory') - heldBytesOf(other, ['starting'], 'memory'))
-  const placed = placeEngine(point, request.window, engineLimits({ ...machine, freeBytes: raw > 0 ? freeBytes : machine.freeBytes, ...(shared !== undefined ? { gpu: shared } : {}) }, line))
+  const placedOn = (at: EngineMachine): ReturnType<typeof placeEngine> =>
+    placeEngine(point, request.window, engineLimits({ ...at, freeBytes: raw > 0 ? freeBytes : at.freeBytes, ...(shared !== undefined ? { gpu: shared } : {}) }, line))
+  const placed = placedOn(machine)
   const servedPoint = { ...point, promptCacheGib: request.promptCacheGib ?? placed.promptCacheGib }
   if (live !== null) warnings.push(...(await stopEngine(live.name, scoped)).warnings)
   const preferred = request.port ?? rememberedEnginePort(scoped) ?? ENGINE_DEFAULT_PORT
@@ -364,6 +366,13 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
       logForDebugging(`local-engine: ${detail}`, { level: 'error' })
       warnings.push(`the window for ${name} could not be saved — the next start may offer the earlier window`)
     }
+  }
+  const settled = llama !== undefined ? placedOn(engineMachineOf(io, llama)) : placed
+  if (settled.fits && (settled.backend !== record.backend || settled.placement !== record.placement || settled.kv !== record.kv)) {
+    record.backend = settled.backend
+    record.placement = settled.placement
+    record.kv = settled.kv
+    writeServedRecord(record, scoped)
   }
   const { project: _project, busy: _busy, ...served } = record
   return { ...served, pid: readRecord(cwd, service)?.pid ?? record.pid, warnings }
