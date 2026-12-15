@@ -337,11 +337,9 @@ const LETTERS = 'abcdefghijklmnopqrstuvwxyz'
 export function suggestFreeChords(
   bindings: readonly ParsedBinding[],
   context: KeybindingContextName,
-  {
-    limit = 5,
-    reserved = getReservedShortcuts(),
-  }: { limit?: number; reserved?: readonly ReservedShortcut[] } = {},
+  { limit = 5 }: { limit?: number } = {},
 ): string[] {
+  const reserved = getReservedShortcuts()
   const taken = new Set<string>()
   for (const binding of bindings) {
     if (binding.context !== context && binding.context !== 'Global') continue
