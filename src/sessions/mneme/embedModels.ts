@@ -121,8 +121,8 @@ function configuredModelSpec(): string {
   return own.some(value => value.trim() === spec) ? spec : ''
 }
 
-export function resolveEmbedModelPin(specOverride?: string): EmbedModelPin {
-  const raw = (specOverride ?? configuredModelSpec()).trim()
+export function resolveEmbedModelPin(): EmbedModelPin {
+  const raw = configuredModelSpec().trim()
   if (raw === '' || raw === 'default') return { kind: 'catalogue', row: embedDefaultModel(), pinned: false }
   const row = embedModelByName(raw)
   if (row !== null) return { kind: 'catalogue', row, pinned: true }
