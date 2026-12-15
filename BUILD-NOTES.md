@@ -302,8 +302,7 @@ Both `mercury.mjs` and `verify-artifact.mjs` receive a composed NOTICE head (`sr
 product identity, the named text slots (absent until written — never
 placeholdered), and the third-party attribution pointer. Stamped
 before the manifest is written so `bundleBytes`/`bundleSha256` describe the
-shipped bytes; self-checked in-build (`BUILD OK` is impossible with a stale
-or missing stamp). Version-only — no dates — so
+shipped bytes. Version-only — no dates — so
 reproducible-build comparisons are unaffected.
 
 ## The artifact manifest
