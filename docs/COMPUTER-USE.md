@@ -473,15 +473,9 @@ that file.
 The bar is shown while Mercury holds your screen in a turn begun in that
 window, and leaves three seconds after Mercury lets go of the screen. A turn
 begun from your phone, another window or a schedule shows no bar. It carries
-the last four lines of the turns begun there, yours and Mercury's. Before it
-appears, Mercury checks with its own screenshots that the bar is left out of
-them. Mercury samples a few pixels where the bar will appear, checks for a
-tiny mark there, then asks the system to exclude the panel and checks that
-the original pixels are back. If the mark is still there, the terminal
-says “Computer Pilot is not shown in this session:
-Mercury could see it in its screenshots here.”; if the check cannot be made,
-“Computer Pilot is not shown in this session: Mercury could not check that its
-screenshots leave it out.” The session then goes on without the bar. When
+the last four lines of the turns begun there, yours and Mercury's. The bar
+asks the system to leave it out of screenshots and recordings before it
+appears. When
 Mercury acts at a point under the bar, the bar moves out of the way. Drag it
 along any edge and it comes back there.
 

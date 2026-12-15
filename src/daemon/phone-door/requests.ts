@@ -139,9 +139,11 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const elsewhere = `The phone’s door answers only at ${needs.localOrigin}.`
 
   let approach: ((host: string) => Promise<void>) | undefined
-  const refusedRoad = (peer: Forwarder) => {
+  const unnamed = 'The computer’s Tailscale did not tell Mercury which device is calling. Tailscale before 1.106 cannot: update Tailscale on the computer, then open this address again.'
+  const refusedRoad = (peer: Forwarder, host: string | null) => {
     if (peer === 'self') return OPEN_ON_PHONE
     if (peer === 'refused' || typeof peer === 'object') return 'This address is for the computer owner’s devices. Sign this device in to the same Tailscale account as the computer, then open the address again.'
+    if (peer === undefined && host !== null && host !== localHost && [...origins.keys()].some(origin => new URL(origin).host === host)) return unnamed
     return elsewhere
   }
   const roadOf = async (request: IncomingMessage, admitted: Admitted): Promise<Via | null> => {
@@ -222,7 +224,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
   const answer = async (request: IncomingMessage, response: ServerResponse, admitted: Admitted): Promise<void> => {
     if (admitted.forwarder === 'retry') return tryAgain(request, response)
     const via = await roadOf(request, admitted)
-    if (via === null) return words(response, 403, refusedRoad(admitted.forwarder))
+    if (via === null) return words(response, 403, refusedRoad(admitted.forwarder, one(request, 'host')))
     const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname, admitted)
     const reads = asked.method === 'GET' || asked.method === 'HEAD'
     const refusal = refusalOf(asked, admitted, reads)
@@ -277,7 +279,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
           return null
         }
         const via = await roadOf(request, admitted)
-        if (via === null) return refuse(403, refusedRoad(admitted.forwarder))
+        if (via === null) return refuse(403, refusedRoad(admitted.forwarder, one(request, 'host')))
         const asked = askedOf(request, via, new URL(request.url ?? '/', needs.localOrigin).pathname, admitted)
         const refusal = refusalOf(asked, admitted, false)
         if (refusal !== null) return refuse(403, refusal)
