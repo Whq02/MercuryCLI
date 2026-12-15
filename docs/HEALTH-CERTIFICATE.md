@@ -32,7 +32,6 @@ A fast run certifies these sections (section id · title):
 | id | title |
 | --- | --- |
 | `identity` | IDENTITY |
-| `proofs` | PROOFS |
 | `git` | GIT |
 | `crew` | CREW & DAEMONS |
 | `memory` | MEMORY & CONTEXT |
@@ -44,9 +43,7 @@ A fast run certifies these sections (section id · title):
 | `native-ownership` | TERMINAL RUNTIME |
 | `profile` | PROFILE |
 | `coding-loop-fast` | CODING LOOP |
-| `flux` | TERMINAL FLUIDITY |
 | `tool-capability-fast` | TOOL CAPABILITY |
-| `architecture-fast` | ARCHITECTURE PRIMITIVES |
 
 IDENTITY's `Mercury constitution` (`wrapper`) row reports the built-in
 constitution and crewmate contract sizes.
@@ -324,17 +321,12 @@ Certificate files live beside the project's transcripts under
   a payload fault found at depth is never hidden behind a later fast
   caution; the next deep run replaces them. Skipped entirely when the
   certificate surface is gated off.
-- `health/last-preflight.json`: the boot preflight's summary. The preflight
-  (`MERCURY_BOOT_PREFLIGHT`) runs a cheap subset of `/health` after the UI
-  mounts and notifies only on a fault; it is not a certificate and never
-  writes `last-cert.json`.
 
 ## Gates
 
-The certificate surface, the fix engine, and the boot preflight are default-on
-and individually killable: `MERCURY_HEALTH_CERT=0` restores a plain
-install-diagnostics screen with no certificate and no artifact writes,
-`MERCURY_HEALTH_FIX=0` makes `/health` diagnose-only (no remedy offered
-anywhere), and `MERCURY_BOOT_PREFLIGHT=0` skips the boot preflight entirely.
-All three rows live in the in-code registry (`src/platform/substrate/flagRegistry.ts`;
-rendered on demand to an untracked path).
+The certificate surface and the fix engine are default-on and individually
+killable: `MERCURY_HEALTH_CERT=0` restores a plain install-diagnostics screen
+with no certificate and no artifact writes, and `MERCURY_HEALTH_FIX=0` makes
+`/health` diagnose-only (no remedy offered anywhere). Both rows live in the
+in-code registry (`src/platform/substrate/flagRegistry.ts`; rendered on demand
+to an untracked path).
