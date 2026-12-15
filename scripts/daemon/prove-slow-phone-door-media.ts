@@ -125,9 +125,22 @@ const send = (glass: DoorPhone, chat: string, prompt: Prompt): string => {
 }
 const said = (glass: DoorPhone, chat: string, line: Line, within = WAIT_MS): Promise<Receipt | undefined> => receiptOf(glass, send(glass, chat, line.prompt), within)
 const saidUntilTold = async (glass: DoorPhone, chat: string, line: Line): Promise<Receipt | undefined> => {
+  const attempts = new Set<string>()
+  let at = glass.frames.length
+  let received: Receipt | undefined
+  const answered = (): boolean => {
+    while (at < glass.frames.length) {
+      const frame = glass.frames[at++]!
+      if (frame.kind === 'receipt' && attempts.has(frame.op)) {
+        received = frame.receipt
+        return true
+      }
+    }
+    return false
+  }
   for (let sending = 0; sending < 4; sending++) {
-    const receipt = await said(glass, chat, line, RESEND_AFTER_MS)
-    if (receipt !== undefined) return receipt
+    attempts.add(send(glass, chat, line.prompt))
+    if (await untilAsync(answered, RESEND_AFTER_MS, 25)) return received
   }
   return undefined
 }

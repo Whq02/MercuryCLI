@@ -8,6 +8,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { startFixtureApi, handoffTurn, isHandoffRequest, type FixtureApi, type ScriptedTurn } from '../lib/fixtureApi.ts'
 import { FIXTURE_API_KEY, seedFirstRun } from '../lib/firstRunSeed.ts'
 import { hostRunner } from '../lib/runnerHost.ts'
+import { scratchProfile } from '../lib/scratchProfile.ts'
 import { PYTHON } from '../sdk/runtime.ts'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 
@@ -36,7 +37,7 @@ async function world(name: string, turns: ScriptedTurn[]): Promise<World> {
   writeFileSync(join(cwd, 'work.mjs'), WORK)
   const api = await startFixtureApi([...turns, handoffTurn(), handoffTurn(), handoffTurn()])
   const env = {
-    HOME: home, PATH: process.env.PATH ?? '', TERM: 'dumb', TMPDIR: join(home, 'tmp'), MERCURY_TMPDIR: join(home, 'tmp'), MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
+    ...scratchProfile(home), PATH: process.env.PATH ?? '', TERM: 'dumb', MERCURY_TMPDIR: join(home, 'tmp'), MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file',
     MERCURY_LOCAL_PROBE_TARGETS: 'none', MERCURY_DAEMON_DIR: join(home, 'daemon'), ANTHROPIC_API_KEY: FIXTURE_API_KEY, ANTHROPIC_BASE_URL: api.url,
   }
   return { home, cwd, env, api, close: async () => { await api.close(); rmSync(home, { recursive: true, force: true }) } }
@@ -203,13 +204,13 @@ try {
 
   console.log('\n§6 the Python package reads the same')
   {
-    const pythonEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(import.meta.dir, '../../sdk-py/src') }
-    const importable = spawnSync(PYTHON, ['-c', 'import mercury_cli_sdk'], { env: pythonEnv, encoding: 'utf8', timeout: 60_000 })
-    if (importable.status !== 0) {
-      noteProofSkip('run-speaks-its-outcome-when-the-store-fails', `${PYTHON} cannot import the Python package on this machine: ${(importable.stderr ?? '').trim().split('\n').at(-1) ?? ''}`)
-    } else {
-      const w = await world('python', toolTurns)
-      try {
+  const w = await world('python', toolTurns)
+  try {
+      const pythonEnv = { ...w.env, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}), PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: join(import.meta.dir, '../../sdk-py/src') }
+      const importable = spawnSync(PYTHON, ['-c', 'import mercury_cli_sdk'], { env: pythonEnv, encoding: 'utf8', timeout: 60_000 })
+      if (importable.status !== 0) {
+        noteProofSkip('run-speaks-its-outcome-when-the-store-fails', `${PYTHON} cannot import the Python package on this machine: ${(importable.stderr ?? '').trim().split('\n').at(-1) ?? ''}`)
+      } else {
         const script = [
           'import asyncio, json, sys',
           'from mercury_cli_sdk import run',
@@ -245,10 +246,10 @@ try {
         try { read = JSON.parse(out.trim().split('\n').at(-1) ?? '') as typeof read } catch { read = {} }
         check('its outcome resolves with the outcome row, completed, the answer and the notice, and nothing is raised', swapped && read.raised === null && read.outcome?.status === 'completed' && read.outcome?.answer === REPLY && carries(read.outcome, record), `${JSON.stringify(read).slice(0, 300)} · ${err.slice(-300)}`)
         check("its exit carries code 1 and the store's sentence in its stderr", read.code === 1 && storeLines(read.stderr ?? '').length === 1, `exit ${read.code} · ${(read.stderr ?? '').slice(0, 200)}`)
-      } finally {
-        await w.close()
-      }
     }
+  } finally {
+    await w.close()
+  }
   }
 
   console.log('\n§7 the runner door, a session of several turns: the store fails under one turn and answers again before the next')

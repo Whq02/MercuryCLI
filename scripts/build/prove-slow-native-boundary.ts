@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { RUNTIME_PACK_PATH, nodePackPlatform, runtimeBinaryFor } from '../../src/platform/update-channel/vendoredRuntime.ts'
+import { nodeBinPath } from '../lib/nodeBin.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 import { buildNativeFacade, NATIVE_WORKSPACE_MANIFEST, nativeToolVersion, runInNativeWorkspace } from '../vendor/nativeCargo.ts'
 import { skipProof } from '../lib/captureDriver.ts'
@@ -50,13 +52,8 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'native-boundary-')))
 const library = join(scratch, 'probe.node')
 copyFileSync(built.file, library)
 
-const vendoredNode = (): string | null => {
-  for (const rel of [join('bin', 'node'), 'node.exe', 'node']) {
-    const candidate = join(ROOT, 'vendor', 'node', 'extracted', `${process.platform}-${process.arch}`, rel)
-    if (existsSync(candidate)) return candidate
-  }
-  return null
-}
+const host = nodePackPlatform(process.platform, process.arch)
+const packaged = host && join(ROOT, RUNTIME_PACK_PATH, 'extracted', host, runtimeBinaryFor(host))
 const script = [
   'const m = { exports: {} }',
   'process.dlopen(m, process.argv[1])',
@@ -65,7 +62,7 @@ const script = [
   "try { m.exports.probe.panics(); say('call', 'returned') } catch (error) { say('call', String(error && error.message)) }",
   "m.exports.probe.panicsLater().then(() => say('task', 'resolved'), error => say('task', String(error && error.message))).then(() => { m.exports.probe.panicsOutside(); say('alive', m.exports.packs()) })",
 ].join('\n')
-const exe = vendoredNode() ?? 'node'
+const exe = packaged && existsSync(packaged) ? packaged : nodeBinPath()
 const child = spawnSync(exe, ['-e', script, library], { encoding: 'utf8', timeout: 60_000 })
 const said = new Map<string, unknown>()
 for (const line of (child.stdout ?? '').split('\n')) {

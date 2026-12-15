@@ -5,6 +5,7 @@ import net from 'node:net'
 import { join } from 'node:path'
 import { builtDist } from './builtProduct.ts'
 import { nodeBinPath } from './nodeBin.ts'
+import { scratchProfile } from './scratchProfile.ts'
 
 const { reapDaemonFoldersSync, spawnScratchDaemon } = createRequire(import.meta.url)('./proofScratch.cjs') as {
   reapDaemonFoldersSync: (folders: string[]) => void
@@ -73,22 +74,29 @@ export async function startGateDaemon(root: string, extra: Record<string, string
   const cwd = join(root, 'work')
   mkdirSync(home, { recursive: true })
   mkdirSync(cwd, { recursive: true })
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra }
+  const temp = join(root, 'tmp')
+  mkdirSync(temp, { recursive: true })
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, ...scratchProfile(root, temp), MERCURY_TMPDIR: temp, MERCURY_CONFIG_DIR: home, MERCURY_CREDENTIAL_STORE: 'file', MERCURY_LOCAL_PROBE_TARGETS: 'none', ...extra }
   const child = spawnScratchDaemon(node, [bundle, 'daemon', 'run', cwd], { cwd, env, stdio: 'ignore', detached: true })
   child.unref()
-  const until = Date.now() + 60_000
-  for (;;) {
-    if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon in ${home} exited before it was ready (${child.exitCode ?? child.signalCode})`)
-    const statePath = join(home, 'daemon', 'daemon.json')
-    if (existsSync(statePath) && existsSync(join(home, 'daemon', 'control.key'))) {
-      const { pid, controlSock: sock } = JSON.parse(readFileSync(statePath, 'utf8')) as { pid: number; controlSock: string }
-      if (child.pid !== undefined && pid === child.pid) {
-        const hello = await ask(sock, { op: 'hello' })
-        if (hello.ready === true && hello.pid === pid) return { home, cwd, env, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim(), sock }
+  try {
+    const until = Date.now() + 60_000
+    for (;;) {
+      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the daemon in ${home} exited before it was ready (${child.exitCode ?? child.signalCode})`)
+      const statePath = join(home, 'daemon', 'daemon.json')
+      if (existsSync(statePath) && existsSync(join(home, 'daemon', 'control.key'))) {
+        const { pid, controlSock: sock } = JSON.parse(readFileSync(statePath, 'utf8')) as { pid: number; controlSock: string }
+        if (child.pid !== undefined && pid === child.pid) {
+          const hello = await ask(sock, { op: 'hello' })
+          if (hello.ready === true && hello.pid === pid) return { home, cwd, env, key: readFileSync(join(home, 'daemon', 'control.key'), 'utf8').trim(), sock }
+        }
       }
+      if (Date.now() > until) throw new Error(`the daemon in ${home} did not come up`)
+      await Bun.sleep(100)
     }
-    if (Date.now() > until) throw new Error(`the daemon in ${home} did not come up`)
-    await Bun.sleep(100)
+  } catch (error) {
+    reapDaemonFoldersSync([home])
+    throw error
   }
 }
 

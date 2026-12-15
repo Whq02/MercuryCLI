@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DIST, GATE_HINT, NODE, ask, frameOf, passedTheGate, startGateDaemon, stopGateDaemon, type GateDaemon } from '../lib/controlGateDaemon.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
+import { getProcessStartInstant } from '../../src/daemon/control/ownerWatch.ts'
 import { judgePeer } from '../../src/platform/processes/operatorCaller.ts'
 
 let failures = 0
@@ -73,17 +75,33 @@ try {
   mkdirSync(join(serviceRoot, 'home', 'host', 'pods'), { recursive: true })
   writeFileSync(join(serviceRoot, 'probe.cjs'), SERVICE_PROBE)
   writeFileSync(join(serviceRoot, 'home', 'host', 'pods', 'probe.json'), JSON.stringify({ id: 'probe', name: 'probe', vendor: 'runpod', price: 0, jobKind: 'setup', jobState: 'queued', generation: 'g1', sessionId: S, step: 'waiting for SSH', jobStartedAt: Date.now(), advancedAt: Date.now() }))
-  const [plain, bare, servicing] = await Promise.all([startGateDaemon(join(scratch, 'plain')), startGateDaemon(join(scratch, 'no-native'), { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') }), startGateDaemon(serviceRoot, { NODE_OPTIONS: `--require ${join(serviceRoot, 'probe.cjs')}` })])
-  daemons.push(plain, bare, servicing)
+  const started = await Promise.allSettled([startGateDaemon(join(scratch, 'plain')), startGateDaemon(join(scratch, 'no-native'), { MERCURY_NATIVE_PACK_DIR: join(scratch, 'no-such-pack') }), startGateDaemon(serviceRoot, { NODE_OPTIONS: `--require ${join(serviceRoot, 'probe.cjs')}` })])
+  for (const outcome of started) if (outcome.status === 'fulfilled') daemons.push(outcome.value)
+  const ready = (outcome: PromiseSettledResult<GateDaemon>): GateDaemon => {
+    if (outcome.status === 'rejected') throw outcome.reason
+    return outcome.value
+  }
+  const plain = ready(started[0])
+  const bare = ready(started[1])
+  const servicing = ready(started[2])
   const health = Promise.all([doorRow(plain), doorRow(bare)])
 
-  const stand = spawn('/bin/sleep', ['30'], { stdio: 'ignore' })
-  const standStartedAt = Date.now()
-  await Bun.sleep(300)
-  const asItself = await judgePeer({ pid: stand.pid!, startedAtMs: standStartedAt }, () => undefined)
-  const asReused = await judgePeer({ pid: stand.pid!, startedAtMs: standStartedAt + 10_000 }, () => undefined)
-  stand.kill()
-  check('a caller whose process number now names a process that started at another time is refused', !/its number now names another process/.test(asItself.inside ?? '') && /is not the process that connected: its number now names another process/.test(asReused.inside ?? ''), JSON.stringify({ asItself, asReused }))
+  const stand = spawn(NODE, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true })
+  const gone = new Promise<void>(resolve => stand.once('close', () => resolve()))
+  try {
+    await once(stand, 'spawn')
+    const pid = stand.pid
+    if (pid === undefined) throw new Error('the stand-in has no process number')
+    const startedAtMs = Date.parse(getProcessStartInstant(pid) ?? '')
+    if (!Number.isFinite(startedAtMs)) throw new Error('the start of the stand-in could not be read')
+    const asItself = await judgePeer({ pid, startedAtMs }, () => undefined)
+    const asReused = await judgePeer({ pid, startedAtMs: startedAtMs + 10_000 }, () => undefined)
+    const mismatch = process.platform === 'win32' ? /is not the process that was asked about: its number now names another process/ : /is not the process that connected: its number now names another process/
+    check('a caller whose process number now names a process that started at another time is refused', !/its number now names another process/.test(asItself.inside ?? '') && mismatch.test(asReused.inside ?? ''), JSON.stringify({ asItself, asReused }))
+  } finally {
+    if (stand.exitCode === null && stand.signalCode === null) stand.kill()
+    await gone
+  }
 
   const unreadOperator = await ask(bare.sock, frameOf(bare, 'sessionControl', 'answer-permission'))
   const unreadRead = await ask(bare.sock, frameOf(bare, 'status'))

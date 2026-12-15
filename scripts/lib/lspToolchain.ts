@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
+import { scratchProfile } from './scratchProfile.ts'
 import { basename, delimiter, isAbsolute, join } from 'node:path'
 
 export function goProofEnvironment(home: string, cacheRoot: string, temp: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT,
-    HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'),
-    TEMP: temp, TMP: temp, TMPDIR: temp,
+    ...scratchProfile(home, temp),
     GOCACHE: join(cacheRoot, 'build'), GOPATH: join(cacheRoot, 'path'), GOMODCACHE: join(cacheRoot, 'modules'),
     GOENV: 'off', GOTOOLCHAIN: 'local', GOPROXY: 'off',
   }

@@ -59,6 +59,15 @@ export function listedCommandLines(env?: NodeJS.ProcessEnv): string[] {
 }
 
 export function listedCommandLine(pid: number): string {
+  if (process.platform === 'linux') {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0$/, '').replaceAll('\0', ' ')
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ESRCH') return ''
+      throw error
+    }
+  }
   return listedCommandLines().find(line => line.startsWith(`${pid} `))?.slice(String(pid).length + 1) ?? ''
 }
 
