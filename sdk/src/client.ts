@@ -150,7 +150,8 @@ type Listener = (payload: never) => void
 const USAGE_KEYS = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens'] as const
 const INTERRUPT_GRACE_MS = 5000
 
-export function interruptedOutcome(rows: readonly StreamRow[], startedAt: number, now = Date.now()): OutcomeRow {
+export function interruptedOutcome(rows: readonly StreamRow[], startedAt: number): OutcomeRow {
+  const now = Date.now()
   const opened = rows.filter((row): row is TurnRow => turnOpened(row) && isMainThread(row))
   const turn = opened.at(-1)
   const steps = rows.filter(mainThreadStep).filter(step => turn === undefined || step.seq > turn.seq)
