@@ -460,6 +460,5 @@ export const rewindOutcomeFromWire = SESSION_WIRE_CODECS.rewindOutcome.fromWire
 export const sessionKitToWire = SESSION_WIRE_CODECS.sessionKit.toWire
 export const sessionKitFromWire = SESSION_WIRE_CODECS.sessionKit.fromWire
 export const scheduleRosterToWire = SESSION_WIRE_CODECS.scheduleRoster.toWire
-export const scheduleRosterFromWire = SESSION_WIRE_CODECS.scheduleRoster.fromWire
 export const openaiCatalogueToWire = SESSION_WIRE_CODECS.openaiCatalogue.toWire
 export const openaiCatalogueFromWire = SESSION_WIRE_CODECS.openaiCatalogue.fromWire

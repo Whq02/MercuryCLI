@@ -1,5 +1,5 @@
 
-import { readFile, unlink } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import * as path from 'node:path'
 import { durableAtomicPublish } from '../../platform/substrate/durablePublish.js'
@@ -215,14 +215,3 @@ export async function loadRunSidecar(owner: OwnerKey): Promise<RunSidecarLoad> {
   return { state: 'loaded', snapshot: snap }
 }
 
-export async function deleteRunSidecar(owner: OwnerKey): Promise<void> {
-  try {
-    await unlink(runSidecarPath(owner))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
-      passedOver(error)
-      return
-    }
-    throw error
-  }
-}

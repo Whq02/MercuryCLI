@@ -66,10 +66,6 @@ export function stripPromptXMLTags(content: string): string {
   return stripPromptXMLTagsKeepEdges(content).trim()
 }
 
-export function isEmptyMessageText(text: string): boolean {
-  return !hasWords(stripPromptXMLTags(text)) || text.trim() === NO_CONTENT_MESSAGE
-}
-
 const PLACEHOLDER_TEXTS: ReadonlySet<string> = new Set([NO_CONTENT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE])
 
 const ALWAYS_SHOWN_KINDS: ReadonlySet<Message['type']> = new Set(['progress', 'attachment', 'system'])

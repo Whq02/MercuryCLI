@@ -93,12 +93,4 @@ async function disposeAllOwnersForShutdown(): Promise<void> {
   }
 }
 
-export function ownerLifecycleCounts(): { stores: Record<string, number>; adhoc: number } {
-  const byStore: Record<string, number> = {}
-  for (const store of stores) byStore[store.name] = store.size
-  let adhocCount = 0
-  for (const [, byId] of adhoc) adhocCount += byId.size
-  return { stores: byStore, adhoc: adhocCount }
-}
-
 registerCleanup(() => disposeAllOwnersForShutdown())

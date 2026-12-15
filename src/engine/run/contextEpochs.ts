@@ -87,8 +87,3 @@ export function advanceContextEpoch(
   return s.epoch
 }
 
-export function ifEpochCurrent(owner: OwnerKey, capturedEpoch: number, fn: () => void): boolean {
-  if (epochs.get(owner).epoch !== capturedEpoch) return false
-  fn()
-  return true
-}

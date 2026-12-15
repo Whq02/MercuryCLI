@@ -367,11 +367,6 @@ export async function redirectObligation(
   })
 }
 
-export async function listObligations(opts?: { dir?: string; scope?: ObligationStoreScope }): Promise<ObligationV1[]> {
-  const file = await obligationStore(opts?.dir, opts?.scope).read()
-  return Object.values(file.obligations).sort((a, b) => a.createdOrdinal - b.createdOrdinal)
-}
-
 export function subscribeObligations(cb: () => void, opts?: { dir?: string; scope?: ObligationStoreScope }): () => void {
   return obligationStore(opts?.dir, opts?.scope).subscribe(() => cb(), { immediate: false })
 }

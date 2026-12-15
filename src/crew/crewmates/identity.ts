@@ -297,23 +297,6 @@ export async function bindAgent(
   })
 }
 
-export async function renameAgent(
-  agentId: CrewAgentId,
-  displayName: string,
-  opts?: { dir?: string },
-): Promise<AgentIdentityV1 | null> {
-  const store = crewIdentityStore(opts?.dir)
-  return store.update<AgentIdentityV1 | null>(current => {
-    const existing = current.agents[agentId]
-    if (!existing) return { next: current, result: null }
-    const renamed: AgentIdentityV1 = { ...existing, displayName, updatedAt: Date.now() }
-    return {
-      next: { ...current, agents: { ...current.agents, [agentId]: renamed } },
-      result: renamed,
-    }
-  })
-}
-
 export async function linkAgentRole(
   agentId: CrewAgentId,
   role: AgentRole,
@@ -348,24 +331,6 @@ export async function linkAgentRole(
       roles = roles.filter(l => !dropSet.has(l))
     }
     return { next: { ...current, roles }, result: link }
-  })
-}
-
-export async function endAgentRole(
-  agentId: CrewAgentId,
-  role: AgentRole,
-  ownerRef: string,
-  opts?: { dir?: string },
-): Promise<void> {
-  const store = crewIdentityStore(opts?.dir)
-  await store.mutate(current => {
-    const ix = current.roles.findIndex(
-      l => l.agentId === agentId && l.role === role && l.ownerRef === ownerRef && l.activeUntil === undefined,
-    )
-    if (ix < 0) return current
-    const roles = [...current.roles]
-    roles[ix] = { ...roles[ix]!, activeUntil: Date.now() }
-    return { ...current, roles }
   })
 }
 
@@ -524,13 +489,6 @@ export async function migrateLegacyIdentities(opts?: {
   return receipt
 }
 
-export async function readIdentityMigrationReceipt(opts?: {
-  dir?: string
-}): Promise<IdentityMigrationReceiptV1 | null> {
-  const state = await crewIdentityStore(opts?.dir).read()
-  return state.migration ?? null
-}
-
 let bootPromise: Promise<void> | null = null
 
 async function refreshCrewSessionRegistration(args: {
@@ -603,9 +561,5 @@ export async function bootCrewIdentity(args: {
     bootPromise = null
   })
   return bootPromise
-}
-
-export function subscribeCrewIdentity(cb: () => void, opts?: { dir?: string }): () => void {
-  return crewIdentityStore(opts?.dir).subscribe(() => cb(), { immediate: false })
 }
 

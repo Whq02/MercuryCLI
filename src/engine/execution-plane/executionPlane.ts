@@ -40,7 +40,6 @@ const store = new OwnerScopedStore<OwnerExecutions>({
 })
 registerOwnerScopedStore(store)
 
-
 interface OrderedExecutionEvent {
   owner: OwnerKey
   seq: number
@@ -69,7 +68,6 @@ function emit(owner: OwnerKey, event: ExecutionEvent): void {
   }
 }
 
-
 type ExecutionStopHandler = (record: ExecutionRecord) => void
 
 interface DomainHooks {
@@ -84,11 +82,6 @@ function domainHooks(): Map<ExecutionKind, DomainHooks> {
 export function registerExecutionDomain(kind: ExecutionKind, hooks: DomainHooks): void {
   domainHooks().set(kind, hooks)
 }
-
-export function executionDomainKinds(): ExecutionKind[] {
-  return [...domainHooks().keys()].sort()
-}
-
 
 class ExecutionRegistrationError extends Error {
   constructor(id: string, state: ExecutionState) {
@@ -256,7 +249,6 @@ export function settleExecution(
   return transitionExecution(owner, id, state, opts)
 }
 
-
 export function getExecution(owner: OwnerKey, id: string): ExecutionRecord | undefined {
   return store.peek(owner)?.records.get(id)
 }
@@ -285,20 +277,6 @@ export function listExecutions(
     .filter(r => (opts.liveOnly ? !isTerminalExecutionState(r.state) : true))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, limit)
-}
-
-export function executionPlaneCounts(): { owners: number; records: number; live: number } {
-  let records = 0
-  let live = 0
-  for (const owner of store.owners()) {
-    const owned = store.peek(owner)
-    if (!owned) continue
-    records += owned.records.size
-    for (const r of owned.records.values()) {
-      if (!isTerminalExecutionState(r.state)) live++
-    }
-  }
-  return { owners: store.size, records, live }
 }
 
 function pruneSettled(owned: OwnerExecutions): void {
