@@ -361,7 +361,7 @@ async function cloneCheckoutDirectories(sourceRoot: string, worktreePath: string
   if (before === null || (before !== undefined && !before.isDirectory())) return null
   let checked: Promise<boolean> | undefined
   const stillHere = before === undefined ? undefined : (): Promise<boolean> => checked ??= lstat(worktreePath).then(after => after.isDirectory() && after.dev === before.dev && after.ino === before.ino, passedOverAs(false))
-  const outcomes = await cloneIntoWorktree(relPaths.map(relPath => ({ source: join(sourceRoot, relPath), target: join(worktreePath, relPath) })), sourceRoot, worktreePath, undefined, held, stillHere)
+  const outcomes = await cloneIntoWorktree(relPaths.map(relPath => ({ source: join(sourceRoot, relPath), target: join(worktreePath, relPath) })), sourceRoot, worktreePath, held, stillHere)
   if (stillHere !== undefined && !(await stillHere())) return null
   return relPaths.filter((_, index) => outcomes[index] === 'cloned')
 }

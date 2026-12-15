@@ -97,8 +97,8 @@ export function darwinDebuggerAuthorisationHint(): string | null {
   return authorisationHintFromText(devToolsSecurityStatus())
 }
 
-export async function darwinDebuggerAuthorisationHintAsync(status?: () => string | null, signal?: AbortSignal): Promise<string | null> {
-  return authorisationHintFromText(status ? status() : await devToolsSecurityStatusAsync(signal))
+export async function darwinDebuggerAuthorisationHintAsync(signal?: AbortSignal): Promise<string | null> {
+  return authorisationHintFromText(await devToolsSecurityStatusAsync(signal))
 }
 
 export function adapterSilenceMessage(base: string, adapterKey: string): string {

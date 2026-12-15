@@ -17,7 +17,6 @@ interface SealedStoreStart {
   custody: KeyCustody
   otherBuildAlive: () => Promise<string | null>
   seals?: boolean
-  clocks?: () => Clocks
 }
 
 const QUIET_OUTCOMES: ReadonlySet<string> = new Set(['sealed', 'sealed already', 'no store to seal', 'nothing in the store to seal'])
@@ -88,21 +87,20 @@ async function sealAtStart(start: SealedStoreStart, home: string, stored: Stored
     done = 'sealed'
   }
   const { oauthRefreshLockSite } = await import('../../models/sign-in/credentials/auth.js')
-  const clocks = start.clocks ?? clocksNow
   return withAuthScope(home, () => {
     const prepared = start.file.prepare?.(next as SecureStorageData)
     if (prepared === undefined) return 'left as it is: this store cannot write in two steps'
     if (!prepared.ok) return `left as it is: the temporary file could not be written${prepared.code === undefined ? '' : ` (${prepared.code})`}`
     try {
       const site = oauthRefreshLockSite()
-      const asked = clocks()
+      const asked = clocksNow()
       const lock = lockAt(site)
       if ('why' in lock) return `left as it is until the next start: ${lock.why}`
       try {
         if (JSON.stringify(start.file.read()) !== JSON.stringify(stored)) {
           return `left as it is until the next start: the file changed while ${seals ? 'the key was made' : 'it was opened'}`
         }
-        const now = clocks()
+        const now = clocksNow()
         const held = Math.max(now.wall - asked.wall, now.mono - asked.mono)
         if (held > site.options.stale / 2) {
           return `left as it is until the next start: the refresh lock had been held for ${Math.round(held)} ms before the write, past half its lease of ${site.options.stale} ms`

@@ -167,10 +167,8 @@ const pathKeyOf = (env: NodeJS.ProcessEnv, platform: string): string => Object.k
 
 const pathLedBy = (dir: string, rest: string, platform: string): string => (rest === '' ? dir : `${dir}${pathDelimiter(platform)}${rest}`)
 
-function toolPrograms(
-  env: NodeJS.ProcessEnv,
-  world: ProgramsWorld | null = windowsShellRoadActive() ? { platform: process.platform, gitBash: locateGitBash(), packDir: shippedWindowsBash()?.programsDir ?? null } : null,
-): ToolPrograms {
+function toolPrograms(env: NodeJS.ProcessEnv): ToolPrograms {
+  const world: ProgramsWorld | null = windowsShellRoadActive() ? { platform: process.platform, gitBash: locateGitBash(), packDir: shippedWindowsBash()?.programsDir ?? null } : null
   if (world === null) return { from: 'path' }
   const key = pathKeyOf(env, world.platform)
   const rest = env[key] ?? ''
@@ -184,8 +182,8 @@ function toolPrograms(
   return { from: 'nowhere' }
 }
 
-export function withGitPrograms(env: NodeJS.ProcessEnv, world?: ProgramsWorld | null): NodeJS.ProcessEnv {
-  const programs = toolPrograms(env, world)
+export function withGitPrograms(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const programs = toolPrograms(env)
   return programs.from === 'git' || programs.from === 'pack' ? { ...env, [programs.key]: programs.path } : env
 }
 

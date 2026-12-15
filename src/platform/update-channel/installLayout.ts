@@ -117,7 +117,6 @@ export function windowsScriptPolicyNotice(readings: readonly WindowsScriptPolicy
 
 type ShimWriteOptions = {
   force?: boolean
-  readScriptPolicies?: () => WindowsScriptPolicy[]
   onNotice?: (lines: string[]) => void
   silent?: boolean
   beforeRetire?: () => void
@@ -1001,11 +1000,7 @@ type NativeView = { state: NativeCommandState; bytes: Buffer | null; standing: B
 
 type NativeLook = NativeView | { unread: string }
 
-type NativeTrialRun = (exe: string, env: NodeJS.ProcessEnv) => Promise<{ code: number | null; stdout: string }>
-
 type NativeTrial = { sight: NativeSight; bytes: Buffer } & ({ file: string } | { file: null; why: string })
-
-type ShimSettleOptions = ShimWriteOptions & { run?: NativeTrialRun }
 
 export type SettledShimSet = { shim: ShimOutcome & { set: ShimSetOutcome }; native: NativeCommandState }
 
@@ -1246,13 +1241,13 @@ function dropTrial(file: string, isWindows: boolean): void {
   }
 }
 
-async function tryNativeCommand(roots: LayoutRoots, run: NativeTrialRun): Promise<NativeTrial | null> {
+async function tryNativeCommand(roots: LayoutRoots): Promise<NativeTrial | null> {
   const { state, bytes } = viewNativeCommand(roots)
   if (state.state !== 'untried' || bytes === null) return null
   const file = trialCopy(state.path)
   try {
     writeFileSync(file, bytes)
-    const answer = await run(file, { LOCALAPPDATA: dirname(dirname(roots.binDir)), MERCURY_VERSIONS_DIR: roots.versionsDir })
+    const answer = await runNativeTrial(file, { LOCALAPPDATA: dirname(dirname(roots.binDir)), MERCURY_VERSIONS_DIR: roots.versionsDir })
     const said = answer.stdout.trim()
     if (answer.code === 0 && said === `Mercury ${state.version}`) return { sight: state, bytes, file }
     dropTrial(file, roots.isWindows)
@@ -1340,7 +1335,7 @@ function sayShimNotices(roots: LayoutRoots, look: NativeLook, members: readonly 
   if (!roots.isWindows || opts.silent === true || 'unread' in look) return
   const say = opts.onNotice ?? ((lines: string[]) => console.error(lines.join('\n')))
   if (look.state.state !== 'kept' && members.some(member => member.state === 'written')) {
-    const notice = windowsScriptPolicyNotice((opts.readScriptPolicies ?? readWindowsScriptPolicies)())
+    const notice = windowsScriptPolicyNotice(readWindowsScriptPolicies())
     if (notice.length > 0) say(notice)
   }
   try {
@@ -1380,16 +1375,16 @@ function shimSetHolds(roots: LayoutRoots, view: NativeView, silent: boolean): bo
   })
 }
 
-export function settleShimSet(roots: LayoutRoots, opts: ShimSettleOptions & { lock: 'held' }): Promise<SettledShimSet>
-export function settleShimSet(roots: LayoutRoots, opts: ShimSettleOptions & { lock: 'take' }): Promise<SettledShimSet | null>
-export async function settleShimSet(roots: LayoutRoots, opts: ShimSettleOptions & { lock: 'held' | 'take' }): Promise<SettledShimSet | null> {
+export function settleShimSet(roots: LayoutRoots, opts: ShimWriteOptions & { lock: 'held' }): Promise<SettledShimSet>
+export function settleShimSet(roots: LayoutRoots, opts: ShimWriteOptions & { lock: 'take' }): Promise<SettledShimSet | null>
+export async function settleShimSet(roots: LayoutRoots, opts: ShimWriteOptions & { lock: 'held' | 'take' }): Promise<SettledShimSet | null> {
   mkdirSync(roots.binDir, { recursive: true })
   if (roots.isWindows) for (const path of shimSetPathsOf(roots)) sweepLeftovers(path)
   if (opts.lock === 'take' && shimSetHolds(roots, viewNativeCommand(roots), opts.silent === true)) return null
   const first = opts.lock === 'held' ? writeShimMembers(roots, lookNative(roots), opts) : []
   let trial: NativeTrial | null = null
   try {
-    trial = await tryNativeCommand(roots, opts.run ?? runNativeTrial)
+    trial = await tryNativeCommand(roots)
   } catch (error) {
     logError(new Error(`${nativeCommandPath(roots)} could not be tried (${errorMessage(error)}); the folder stays as it is until a later run tries it`))
   }

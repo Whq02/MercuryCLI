@@ -530,7 +530,7 @@ async function moveIntoCopy(pair: AdmittedPair): Promise<CloneOutcome> {
   }
 }
 
-export async function cloneIntoWorktree(pairs: readonly ClonePair[], checkoutRoot: string, worktreeRoot: string, answerBoundMs: number = CLONE_ANSWER_BOUND_MS, heldUnder?: (root: string) => HeldBack, stillHere?: () => Promise<boolean>): Promise<CloneOutcome[]> {
+export async function cloneIntoWorktree(pairs: readonly ClonePair[], checkoutRoot: string, worktreeRoot: string, heldUnder?: (root: string) => HeldBack, stillHere?: () => Promise<boolean>): Promise<CloneOutcome[]> {
   if (pairs.length === 0) return []
   const road = cloneRoad()
   if (road === null) return pairs.map(() => 'unsupported')
@@ -566,8 +566,8 @@ export async function cloneIntoWorktree(pairs: readonly ClonePair[], checkoutRoo
   }
   let callsUnanswered = false
   try {
-    if (road === 'clonefile') await clonefileAdmitted(admitted, outcomes, scope, answerBoundMs, held)
-    else callsUnanswered = await reflinkAdmitted(admitted, outcomes, scope, road, answerBoundMs, held)
+    if (road === 'clonefile') await clonefileAdmitted(admitted, outcomes, scope, CLONE_ANSWER_BOUND_MS, held)
+    else callsUnanswered = await reflinkAdmitted(admitted, outcomes, scope, road, CLONE_ANSWER_BOUND_MS, held)
     const publish = stillHere === undefined || await stillHere()
     await eachAtOnce(admitted, PAIRS_AT_ONCE, async pair => {
       if (outcomes[pair.index] === 'cloned') outcomes[pair.index] = publish ? await moveIntoCopy(pair) : 'failed'
@@ -641,7 +641,7 @@ export async function carryEntries(relPaths: readonly string[], checkoutRoot: st
     else if (entry.isDirectory()) folders.push(rel)
     else if (entry.isFile()) files.push(rel)
   })
-  const outcomes = await cloneIntoWorktree(folders.map(rel => ({ source: join(checkout, rel), target: join(worktree, rel), leaveOut: true })), checkoutRoot, worktreeRoot, CLONE_ANSWER_BOUND_MS, heldUnder)
+  const outcomes = await cloneIntoWorktree(folders.map(rel => ({ source: join(checkout, rel), target: join(worktree, rel), leaveOut: true })), checkoutRoot, worktreeRoot, heldUnder)
   const carried = folders.filter((_, index) => outcomes[index] === 'cloned')
   if (await cloneRefusedBetween(checkout, worktree)) return carried
   for (const rel of links) {

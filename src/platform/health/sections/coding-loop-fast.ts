@@ -6,7 +6,7 @@ async function settleToolList(): Promise<void> {
   await import('../../../tools/kit/toolList.js')
 }
 
-function idePlaneFastCheck(devToolsSecurity?: () => string | null): CheckSpec {
+function idePlaneFastCheck(): CheckSpec {
   return {
     id: 'ide-plane-fast',
     label: 'IDE plane',
@@ -25,7 +25,7 @@ function idePlaneFastCheck(devToolsSecurity?: () => string | null): CheckSpec {
       const [py, debugpy, debugAuth] = await Promise.all([
         selectPythonInterpreterAsync(undefined, signal),
         projectPythonDebuggerProvenanceAsync(undefined, signal),
-        darwinDebuggerAuthorisationHintAsync(devToolsSecurity, signal),
+        darwinDebuggerAuthorisationHintAsync(signal),
       ])
       const pyright = probeBuiltinPyright()
       const ruff = probeRuff()
