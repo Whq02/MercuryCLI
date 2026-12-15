@@ -21,7 +21,6 @@ const SYNC_PROGRAMS = new Set([
 function sniffSynchronizedOutput(): boolean {
   const env = hostEnv()
   if (env.TMUX) return false
-  if (isEnvTruthy(flagEnv('MERCURY_FORCE_SYNC_OUTPUT', env))) return true
   if (SYNC_PROGRAMS.has(env.TERM_PROGRAM ?? '')) return true
   const term = env.TERM ?? ''
   const namedTerm = term.includes('kitty') || term === 'xterm-ghostty' || term.startsWith('foot') || term.includes('alacritty')
