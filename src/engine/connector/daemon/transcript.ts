@@ -129,10 +129,6 @@ export class TranscriptPart {
     return this.clearModelReceipt !== undefined && this.clearNoteReceipt !== undefined
   }
 
-  heartbeatMs(): number {
-    return this.feed.heartbeatMs()
-  }
-
   detached(): void {
     this.feed.stop()
     this.releaseTranscript?.()

@@ -9,7 +9,6 @@ export interface ProjectionFeedHandle {
   armWatcher(): void
   armTimer(): void
   hasWatcher(): boolean
-  heartbeatMs(): number
   forgetKey(): void
   stop(): void
 }
@@ -95,9 +94,6 @@ export class ProjectionFeed {
     }, Math.max(1, Math.ceil(this.settleUntilMs - performance.now())))
     revert.unref?.()
     this.revert = revert
-  }
-  heartbeatMs(): number {
-    return this.timer === null ? 0 : this.timerMs
   }
   armWatcher(): void {
     if (this.watcher !== null) return
