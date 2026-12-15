@@ -6,7 +6,9 @@ import { flagEnv } from '../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import { getMercuryHome } from '../platform/environment/envUtils.js'
 import { passedOver } from '../platform/errors/passedOver.js'
-import { formatMs, formatTimelineLine, getPerformance, type MemorySnapshot } from '../platform/logs/profiling.js'
+import { formatFileSize } from '../platform/text/format.js'
+
+type MemorySnapshot = { heapUsed: number; rss: number }
 
 const DETAILED_PROFILING = flagEnv('MERCURY_PROFILE_STARTUP') === '1'
 const BANNER = '='.repeat(64)
@@ -17,9 +19,20 @@ profileCheckpoint('profiler_initialized')
 
 export function profileCheckpoint(name: string): void {
   if (!DETAILED_PROFILING) return
-  getPerformance().mark(name)
+  performance.mark(name)
   const { rss, heapUsed } = process.memoryUsage()
   memorySnapshots.push({ rss, heapUsed })
+}
+
+function formatMs(ms: number): string {
+  return ms.toFixed(3)
+}
+
+function formatTimelineLine(totalMs: number, deltaMs: number, name: string, memory: MemorySnapshot | undefined): string {
+  const total = `+${formatMs(totalMs)}ms`.padStart(8)
+  const delta = `+${formatMs(deltaMs)}ms`.padStart(7)
+  const sizes = memory ? `  [rss ${formatFileSize(memory.rss)}, heap ${formatFileSize(memory.heapUsed)}]` : ''
+  return `[${total}] (${delta}) ${name}${sizes}`
 }
 
 function getStartupPerfLogPath(): string {
@@ -27,14 +40,14 @@ function getStartupPerfLogPath(): string {
 }
 
 function reportText(): string {
-  const marks = getPerformance().getEntriesByType('mark')
+  const marks = performance.getEntriesByType('mark')
   const lines = [BANNER, 'STARTUP PROFILING REPORT', BANNER, '']
   if (marks.length === 0) {
     lines.push('No checkpoints were recorded.')
   } else {
     let before = 0
     for (const [index, mark] of marks.entries()) {
-      lines.push(formatTimelineLine(mark.startTime, mark.startTime - before, mark.name, memorySnapshots[index], 8, 7))
+      lines.push(formatTimelineLine(mark.startTime, mark.startTime - before, mark.name, memorySnapshots[index]))
       before = mark.startTime
     }
     lines.push('', `Total startup time: ${formatMs(before)}ms`)
