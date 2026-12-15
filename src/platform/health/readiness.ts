@@ -1015,8 +1015,6 @@ function backendRecords(): ReadinessRecord[] {
     }
     if (receipt.state === 'ready') {
       records.push({ ...base, state: 'ready', detail: collapseAndClip(receipt.detail, 200) })
-    } else if (receipt.state === 'configured') {
-      records.push({ ...base, state: 'configured', detail: collapseAndClip(receipt.detail, 200) })
     } else {
       const remedy = backendRemedy(backend.id)
       records.push({

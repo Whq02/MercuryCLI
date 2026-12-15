@@ -26,7 +26,7 @@ import { compatImageRefusalWords, refreshCompatModelImageReading } from './compa
 import {
   type CompatFault,
 } from './compatChatClient.js'
-import { compatDispatchModelId, credentialNotes, type CompatCallModelParams, type CompatLaneId, type CompatLaneProfile } from './chat-call-model/lane.js'
+import { compatDispatchModelId, credentialNotes, type CompatCallModelParams, type CompatLaneProfile } from './chat-call-model/lane.js'
 import { apiErrorMessage, compatFaultToTypedError, compatTerminalFaultText, overflowOf } from './chat-call-model/faults.js'
 import { openCompatTurn, prepareCompatTurn } from './chat-call-model/prepare.js'
 import { streamOneCompatAttempt } from './chat-call-model/attempt.js'
@@ -37,11 +37,6 @@ export { compatFaultToTypedError, compatTerminalFaultText } from './chat-call-mo
 
 const COMPAT_MAX_ATTEMPTS = 2
 const COMPAT_RETRY_BACKOFF_MS = 400
-
-const liveProof = new Map<CompatLaneId, { at: number; model: string }>()
-export function compatLaneLiveProofState(lane: CompatLaneId): { at: number; model: string } | null {
-  return liveProof.get(lane) ?? null
-}
 
 export async function* compatChatCallModel(
   profile: CompatLaneProfile,
@@ -134,7 +129,6 @@ export async function* compatChatCallModel(
     })
     if (outcome.kind === 'done') {
       observeSignInResponse(signInRequest, 200)
-      liveProof.set(profile.lane, { at: Date.now(), model: modelId })
       if (outcome.served !== undefined) profile.noteServedModel?.(modelId, outcome.served, credential)
       recordLaneTurnSettled(profile.lane)
       try {

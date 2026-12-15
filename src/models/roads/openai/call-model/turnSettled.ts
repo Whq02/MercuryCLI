@@ -10,11 +10,6 @@ import { priorConversation4xx } from './resumeTrim.js'
 import type { OpenaiTurn } from './turnState.js'
 import { passedOver } from '../../../../platform/errors/passedOver.js'
 
-let openaiLiveProof: { at: number; model: string } | null = null
-export function openaiLiveProofState(): { at: number; model: string } | null {
-  return openaiLiveProof
-}
-
 function activeApexRole(options: Options): ApexGptRole {
   if (options.agentId || String(options.querySource ?? '').startsWith('agent')) {
     return 'specialist'
@@ -37,7 +32,6 @@ export async function settleOpenaiTurn(
   } catch (error) {
     passedOver(error)
   }
-  openaiLiveProof = { at: Date.now(), model: modelId }
   recordLaneTurnSettled('openai')
   recordLiveQualification({
     modelId,
