@@ -45,7 +45,6 @@ export function compatRoadCatalogue<Model extends { id: string }, Tally extends 
   getCached: (env?: NodeJS.ProcessEnv) => CompatRoadSnapshot<Model, Tally, Source> | null
   refresh: (opts?: RefreshOptions) => Promise<CompatRoadSnapshot<Model, Tally, Source> | null>
   liveIds: (env?: NodeJS.ProcessEnv) => ReadonlySet<string>
-  reset: () => void
 } {
   type Snapshot = CompatRoadSnapshot<Model, Tally, Source>
   const cache = new Map<string, Snapshot>()
@@ -103,10 +102,6 @@ export function compatRoadCatalogue<Model extends { id: string }, Tally extends 
         liveIdSets.set(snapshot, ids)
       }
       return ids
-    },
-    reset: () => {
-      cache.clear()
-      inFlight.clear()
     },
   }
 }

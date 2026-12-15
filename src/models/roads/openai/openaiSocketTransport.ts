@@ -3,7 +3,7 @@ import { noteRequestHeaders } from '../../../engine/run-owner/ownerContext.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
-import { getWebSocketProxyAgent, getWebSocketProxyUrl } from '../../../platform/network/proxy.js'
+import { getWebSocketProxyAgent } from '../../../platform/network/proxy.js'
 import { getInitialSettings } from '../../../platform/settings/settings.js'
 import type { SettingsJson } from '../../../platform/settings/settingsSchema.js'
 import {
@@ -118,14 +118,6 @@ function incrementalInput(heldInput: readonly OpenaiInputItem[] | null, nextInpu
 async function openSocket(url: string, headers: Record<string, string>, opener: SocketOpener | undefined = openerOverride): Promise<SocketLike> {
   if (opener !== undefined) return opener(url, headers)
   const tlsOptions = getWebSocketTLSOptions()
-  if (typeof Bun !== 'undefined') {
-    const proxyUrl = getWebSocketProxyUrl(url)
-    return new WebSocket(url, {
-      headers,
-      ...(tlsOptions ? { tls: tlsOptions } : {}),
-      ...(proxyUrl ? { proxy: proxyUrl } : {}),
-    } as never)
-  }
   const proxyAgent = getWebSocketProxyAgent(url)
   const { default: NodeWebSocket } = await import('ws')
   return new NodeWebSocket(url, { headers, ...(tlsOptions ?? {}), ...(proxyAgent ? { agent: proxyAgent } : {}) })
