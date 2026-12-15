@@ -3,6 +3,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, Sender};
 use std::thread;
 
+use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
 #[derive(Clone)]
@@ -11,14 +13,14 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn start(name: &str, init: impl FnOnce() -> Result<(), String> + Send + 'static) -> Result<Worker, String> {
+    pub fn start() -> Result<Worker, String> {
         let (jobs, inbox) = channel::<Job>();
         let (ready, started) = channel::<Result<(), String>>();
         thread::Builder::new()
-            .name(name.to_string())
+            .name("mercury-ocr".to_string())
             .spawn(move || {
-                if let Err(reason) = init() {
-                    let _ = ready.send(Err(reason));
+                if let Err(reason) = unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
+                    let _ = ready.send(Err(reason.to_string()));
                     return;
                 }
                 let _ = ready.send(Ok(()));
@@ -26,8 +28,8 @@ impl Worker {
                     job();
                 }
             })
-            .map_err(|e| format!("the {name} thread could not start: {e}"))?;
-        started.recv().map_err(|_| format!("the {name} thread stopped before it was ready"))??;
+            .map_err(|e| format!("the mercury-ocr thread could not start: {e}"))?;
+        started.recv().map_err(|_| "the mercury-ocr thread stopped before it was ready".to_string())??;
         Ok(Worker { jobs })
     }
 

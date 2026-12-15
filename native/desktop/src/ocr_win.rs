@@ -4,7 +4,6 @@ use windows::Data::Pdf::PdfDocument;
 use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, BitmapAlphaMode, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
-use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
 use crate::ocr_worker::Worker;
 
@@ -13,7 +12,7 @@ static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 fn worker() -> Result<Worker, String> {
     let mut slot = WORKER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(worker) = slot.as_ref() { return Ok(worker.clone()); }
-    let started = Worker::start("mercury-ocr", || unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|e| e.to_string()))
+    let started = Worker::start()
         .map_err(|reason| format!("Windows OCR is unavailable: {reason}"))?;
     *slot = Some(started.clone());
     Ok(started)
