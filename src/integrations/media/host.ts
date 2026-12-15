@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import nodeLock from '../../../vendor/node.lock.json' with { type: 'json' }
 import { hostDirectory, hostRecords, readHostRecord, type HostRecord } from '../../models/hosting/store.js'
-import { hostRunner, openHostTunnel, sshArguments, scpArguments, type HostRunner } from '../../models/hosting/ssh.js'
+import { hostRunner, openHostTunnel, sshArguments, scpArguments } from '../../models/hosting/ssh.js'
 import { shQuote } from '../../models/hosting/boxExecution.js'
 import { hostMachineName, LLM_HOST_WORDS } from '../../commands/llmhost/words.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
@@ -55,7 +55,7 @@ function saveState(state: MediaHostState): void {
 }
 const headers = (state: MediaHostState): Record<string, string> => ({ authorization: 'Bearer ' + state.token })
 const connecting = new Map<string, Promise<MediaHostState>>()
-export async function connectMediaHost(id: string, signal: AbortSignal, runner: HostRunner = hostRunner): Promise<MediaHostState> {
+export async function connectMediaHost(id: string, signal: AbortSignal): Promise<MediaHostState> {
   const record = requireMediaHost(id)
   const state = readState(id)
   if (!state) throw new Error('Media runtime missing · /imagesetup')
@@ -66,7 +66,7 @@ export async function connectMediaHost(id: string, signal: AbortSignal, runner: 
   let pending = connecting.get(id)
   if (!pending) {
     pending = (async () => {
-      const port = await openHostTunnel('media-' + id, record.target, runner, signal, undefined, { port: state.port, path: '/health', headers: headers(state) })
+      const port = await openHostTunnel('media-' + id, record.target, hostRunner, signal, undefined, { port: state.port, path: '/health', headers: headers(state) })
       const next = { ...state, url: 'http://127.0.0.1:' + port }
       saveState(next)
       return next
@@ -92,7 +92,7 @@ cd ${shQuote(REMOTE_DIR)}
     + 'node/bin/node --input-type=module -e ' + shQuote('import {readFileSync} from "node:fs"; import {createHash} from "node:crypto"; const dir=process.argv[1]; const m=JSON.parse(readFileSync(dir+"/manifest.json")); for(const [file,hash] of Object.entries(m.files)) { if(!/^[a-zA-Z0-9._-]+$/.test(file)||createHash("sha256").update(readFileSync(dir+"/"+file)).digest("hex")!==hash) throw Error("digest mismatch"); }') + ' ' + shQuote(bundle) + '\n'
     + 'if test -s server.pid && kill -0 "$(cat server.pid)" 2>/dev/null; then exit 0; fi\nprintf %s ' + shQuote(config) + ' > server.json\nprintf %s ' + shQuote(start) + ' > server.sh\nnohup setsid sh server.sh > server.log 2>&1 < /dev/null & echo $! > server.pid\n'
 }
-async function installMediaHost(settings: MediaSettings, signal: AbortSignal, runner: HostRunner = hostRunner): Promise<MediaHostState> {
+async function installMediaHost(settings: MediaSettings, signal: AbortSignal): Promise<MediaHostState> {
   const record = requireMediaHost(settings.host!)
   const dir = dirname(await mediaServerPath(settings))
   const manifest = readFileSync(join(dir, 'manifest.json'))
@@ -106,12 +106,12 @@ async function installMediaHost(settings: MediaSettings, signal: AbortSignal, ru
   const state = readState(record.id) ?? { id: record.id, name: hostMachineName(record.vendor ?? 'runpod', record.id), token: randomBytes(32).toString('hex'), port: REMOTE_PORT }
   mkdirSync(dirname(mediaHostStatePath(record.id)), { recursive: true, mode: 0o700 })
   publishAtomicSync(join(dirname(mediaHostStatePath(record.id)), 'activity.json'), JSON.stringify({ at: Date.now() }), { mode: 0o600 })
-  await runner.run('ssh', [...args, 'umask 077; mkdir -p ' + shQuote(bundle)], signal)
+  await hostRunner.run('ssh', [...args, 'umask 077; mkdir -p ' + shQuote(bundle)], signal)
   const scp = scpArguments(record.target)
-  await runner.run('scp', [...scp, ...Object.keys(files).map(file => join(dir, file)), join(dir, 'manifest.json'), (record.target.user ? record.target.user + '@' : '') + record.target.host + ':' + bundle + '/'], signal, 300000)
-  await runner.run('ssh', [...args, mediaHostInstallScript(bundle, state.token)], signal, 600000)
+  await hostRunner.run('scp', [...scp, ...Object.keys(files).map(file => join(dir, file)), join(dir, 'manifest.json'), (record.target.user ? record.target.user + '@' : '') + record.target.host + ':' + bundle + '/'], signal, 300000)
+  await hostRunner.run('ssh', [...args, mediaHostInstallScript(bundle, state.token)], signal, 600000)
   saveState(state)
-  return connectMediaHost(record.id, signal, runner)
+  return connectMediaHost(record.id, signal)
 }
 async function hostFetch(state: MediaHostState, path: string, signal: AbortSignal, init?: RequestInit): Promise<Response> {
   const response = await fetch(state.url + path, { ...init, headers: { ...headers(state), ...init?.headers }, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]) })
@@ -124,7 +124,7 @@ export async function readMediaHostSnapshot(settings: MediaSettings): Promise<Me
   const root = mediaRoot(settings)
   let snapshot: RemoteSnapshot
   if (readState(record.id)) {
-    const state = await connectMediaHost(record.id, signal, hostRunner)
+    const state = await connectMediaHost(record.id, signal)
     snapshot = await (await hostFetch(state, '/snapshot', signal)).json() as RemoteSnapshot
   } else {
     const script = 'import json, os, shutil, subprocess\np="/workspace"\ngpu=subprocess.check_output(["nvidia-smi","--query-gpu=memory.free","--format=csv,noheader,nounits"],text=True)\nprint(json.dumps({"totalMemoryBytes":os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),"usableMemoryBytes":max(float(v)*1024**2 for v in gpu.splitlines()),"freeBytes":shutil.disk_usage(p).free}))'
@@ -145,8 +145,8 @@ export async function readMediaHostSnapshot(settings: MediaSettings): Promise<Me
   const runtime = mediaRuntimeChoice(selected ? { ...catalogue, runtime: { ...catalogue.runtime, platforms: { 'linux-x64': [selected] } } } : catalogue, 'linux', 'x64', 'nvidia')
   return { root, location: hostMachineName(record.vendor ?? 'runpod', record.id), host: record.id, catalogue, config, runtime, runtimeInstalled: snapshot.runtime.installed, totalMemoryBytes: snapshot.totalMemoryBytes, usableMemoryBytes: snapshot.usableMemoryBytes, freeBytes: snapshot.freeBytes, rows: mediaRows(catalogue, root, snapshot, snapshot.freeBytes, (_root, file) => installed.get(file.path)?.installed === true, (_root, _data, model) => installed.get(`${model.control ? 'controlnet' : 'checkpoints'}/${model.id}.safetensors`)?.installed === true) }
 }
-export async function runMediaHostSetup(args: string[], progress: (event: MediaProgress) => void, signal = new AbortController().signal, settings: MediaSettings, runner: HostRunner = hostRunner): Promise<void> {
-  const state = await installMediaHost(settings, signal, runner)
+export async function runMediaHostSetup(args: string[], progress: (event: MediaProgress) => void, signal = new AbortController().signal, settings: MediaSettings): Promise<void> {
+  const state = await installMediaHost(settings, signal)
   if (args[0] === 'add-model' && args[1] && !/^https?:\/\//i.test(args[1])) {
     const path = join(dirname(await mediaServerPath(settings)), 'remote-client.js')
     const module = await import(pathToFileURL(path).href) as { RemoteMediaClient: new (root: string, state: string) => { upload(path: string, cwd?: string, signal?: AbortSignal): Promise<string> } }
