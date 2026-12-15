@@ -31,7 +31,7 @@ import {
 } from '../messages/messageActions.js'
 import { JUMP_HEADROOM_ROWS, newEngineState, type JumpHandle, type SearchEngineState } from './engine.js'
 import { cursorNavHandleOf, jumpHandleOf } from './handles.js'
-import { advanceOf, settleOnMessageOf } from './search.js'
+import { advanceOf, highlightMessage } from './search.js'
 
 export type { JumpHandle } from './engine.js'
 
@@ -57,8 +57,6 @@ type VirtualMessageListProps = {
 }
 
 let instanceCounter = 0
-const ALIGN_WHEN_MOUNTED_RENDERS = 4
-
 
 function VirtualItem({
   hoverId,
@@ -155,7 +153,9 @@ function useVirtualListSearch({
     onMatchChangeRef.current?.(engine.total, current)
   }, [])
 
+  const [highlight, setHighlight] = useState<{ index: number; ordinal: number } | null>(null)
   const clearHighlight = useCallback((): void => {
+    setHighlight(null)
     setPositionsRef.current?.(null)
   }, [])
 
@@ -173,11 +173,15 @@ function useVirtualListSearch({
     [scrollRef, vsRef],
   )
 
-  const stepRef = useRef<(direction: 1 | -1) => void>(() => {})
-  const advanceRef = useRef<(direction: 1 | -1) => void>(() => {})
+  const [start, end] = vsRef.current.range
+  useMeasure(() => {
+    if (highlight) {
+      highlightMessage({ scrollRef, vsRef, scanElementRef, setPositionsRef }, highlight.index, highlight.ordinal)
+    }
+  }, [highlight, start, end, scrollRef, vsRef])
 
   const seekToMessage = useCallback(
-    (index: number, direction: 1 | -1, ordinal: number): void => {
+    (index: number, ordinal: number): void => {
       if (index < 0 || index >= messagesRef.current.length) return
       clearHighlight()
       const engine = engineRef.current
@@ -185,23 +189,9 @@ function useVirtualListSearch({
       engine.ordinal = ordinal
       reportBadge()
       scrollMessageIntoView(index)
-      settleOnMessageOf(
-        {
-          engineRef,
-          stepRef,
-          advanceRef,
-          scrollRef,
-          vsRef,
-          scanElementRef,
-          setPositionsRef,
-          scrollMessageIntoView,
-          reportBadge,
-        },
-        index,
-        direction,
-      )
+      setHighlight({ index, ordinal })
     },
-    [clearHighlight, messagesRef, reportBadge, scrollMessageIntoView, scrollRef, vsRef],
+    [clearHighlight, messagesRef, reportBadge, scrollMessageIntoView],
   )
 
   const advance = useCallback(
@@ -218,30 +208,22 @@ function useVirtualListSearch({
     },
     [clearHighlight, messagesRef, seekToMessage],
   )
-  advanceRef.current = advance
 
   const step = useCallback(
     (direction: 1 | -1): void => {
       const engine = engineRef.current
       if (engine.total === 0) return
-      if (engine.seekInFlight) {
-        engine.queuedStep = direction
-        return
-      }
       const pointer = engine.messagePointer
       const count = pointer >= 0 ? (engine.counts[pointer] ?? 0) : 0
       const nextOrdinal = engine.ordinal + direction
       if (pointer >= 0 && nextOrdinal >= 0 && nextOrdinal < count) {
-        engine.wrapStart = pointer
-        seekToMessage(pointer, direction, nextOrdinal)
+        seekToMessage(pointer, nextOrdinal)
         return
       }
-      engine.wrapStart = pointer
       advance(direction)
     },
     [seekToMessage, advance],
   )
-  stepRef.current = step
 
   useImperativeHandle(
     jumpRef,
@@ -351,9 +333,7 @@ export function VirtualMessageList({
     index: number | undefined
     expanded: boolean
   }>({ index: selectedIndex, expanded: selectedExpanded })
-  const alignWhenMountedRef = useRef<{ index: number; remaining: number } | null>(
-    null,
-  )
+  const alignWhenMountedRef = useRef<number | null>(null)
 
   useLayoutPublish(() => {
     alignWhenMountedRef.current = null
@@ -364,6 +344,7 @@ export function VirtualMessageList({
     if (el) {
       handle.scrollToElement(el, 1)
     } else {
+      alignWhenMountedRef.current = selectedIndex
       vsRef.current.scrollToIndex(selectedIndex)
     }
   }, [selectedIndex, scrollRef])
@@ -375,18 +356,10 @@ export function VirtualMessageList({
 
     const pending = alignWhenMountedRef.current
     if (pending !== null) {
-      if (selectedIndex !== pending.index || !handle) {
+      const el = vsRef.current.getItemElement(pending)
+      if (el && handle) {
+        handle.scrollToElement(el, 1)
         alignWhenMountedRef.current = null
-      } else {
-        const el = vsRef.current.getItemElement(pending.index)
-        if (el) {
-          handle.scrollToElement(el, 1)
-          alignWhenMountedRef.current = null
-        } else if (pending.remaining <= 1) {
-          alignWhenMountedRef.current = null
-        } else {
-          pending.remaining -= 1
-        }
       }
     }
 
@@ -400,10 +373,7 @@ export function VirtualMessageList({
     if (!handle) return
     const el = vsRef.current.getItemElement(selectedIndex)
     if (!el) {
-      alignWhenMountedRef.current = {
-        index: selectedIndex,
-        remaining: ALIGN_WHEN_MOUNTED_RENDERS,
-      }
+      alignWhenMountedRef.current = selectedIndex
       vsRef.current.scrollToIndex(selectedIndex)
       return
     }

@@ -5,7 +5,6 @@ import type { RenderableMessage } from '../../engine/message-shapes/message.js'
 import { facetsSatisfy, parseSearchQuery, type TranscriptFacets } from './transcriptSearch.js'
 import type { MessageActionsNav } from '../messages/messageActions.js'
 import { countOccurrences, type JumpHandle, type SearchEngineState } from './engine.js'
-import { stopTimeout } from '../../platform/async/timers.js'
 
 type CursorNavArgs = {
   messagesRef: { current: readonly RenderableMessage[] }
@@ -98,7 +97,7 @@ type JumpArgs = {
   onMatchChangeRef: { current: ((total: number, current: number) => void) | undefined }
   scrollMessageIntoView: (index: number) => void
   clearHighlight: () => void
-  seekToMessage: (index: number, direction: 1 | -1, ordinal: number) => void
+  seekToMessage: (index: number, ordinal: number) => void
   step: (direction: 1 | -1) => void
   searchTextOf: (msg: RenderableMessage) => string
 }
@@ -111,12 +110,6 @@ export function jumpHandleOf({ messagesRef, engineRef, scrollRef, vsRef, getFace
     },
     setSearchQuery: (raw: string): void => {
       const engine = engineRef.current
-      if (engine.pendingTimer !== null) stopTimeout(engine.pendingTimer)
-      engine.seekInFlight = false
-      engine.queuedStep = null
-      engine.wrapStart = -1
-      engine.phantomRun = 0
-      engine.mountAttempts = 0
       clearHighlight()
 
       const query = parseSearchQuery(raw)
@@ -174,8 +167,7 @@ export function jumpHandleOf({ messagesRef, engineRef, scrollRef, vsRef, getFace
         }
       }
       if (best === -1) return
-      engine.wrapStart = best
-      seekToMessage(best, 1, Math.max(0, (counts[best] ?? 1) - 1))
+      seekToMessage(best, Math.max(0, (counts[best] ?? 1) - 1))
     },
     nextMatch: (): void => {
       step(1)
@@ -187,10 +179,6 @@ export function jumpHandleOf({ messagesRef, engineRef, scrollRef, vsRef, getFace
       engineRef.current.anchor = scrollRef.current?.getScrollTop() ?? null
     },
     disarmSearch: (): void => {
-      const engine = engineRef.current
-      if (engine.pendingTimer !== null) stopTimeout(engine.pendingTimer)
-      engine.seekInFlight = false
-      engine.queuedStep = null
       clearHighlight()
     },
   }

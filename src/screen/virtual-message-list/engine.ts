@@ -1,8 +1,6 @@
 import type { SearchQuery } from './transcriptSearch.js'
 
 export const JUMP_HEADROOM_ROWS = 3
-export const PHANTOM_LIMIT = 20
-export const MOUNT_ATTEMPT_LIMIT = 3
 
 export type JumpHandle = {
   jumpToIndex: (index: number) => void
@@ -20,13 +18,7 @@ export type SearchEngineState = {
   total: number
   messagePointer: number
   ordinal: number
-  wrapStart: number
-  phantomRun: number
-  mountAttempts: number
-  seekInFlight: boolean
-  queuedStep: 1 | -1 | null
   anchor: number | null
-  pendingTimer: ReturnType<typeof setTimeout> | null
 }
 
 export function newEngineState(): SearchEngineState {
@@ -37,13 +29,7 @@ export function newEngineState(): SearchEngineState {
     total: 0,
     messagePointer: -1,
     ordinal: 0,
-    wrapStart: -1,
-    phantomRun: 0,
-    mountAttempts: 0,
-    seekInFlight: false,
-    queuedStep: null,
     anchor: null,
-    pendingTimer: null,
   }
 }
 
