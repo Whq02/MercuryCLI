@@ -53,13 +53,6 @@ fn arrow(signature: &[TokenTree]) -> Option<usize> {
     })
 }
 
-fn unguarded_task(returns: &[TokenTree]) -> bool {
-    returns.iter().enumerate().any(|(at, token)| {
-        matches!(token, TokenTree::Ident(ident) if ident.to_string() == "AsyncTask")
-            && !matches!(returns.get(at + 2), Some(TokenTree::Ident(inner)) if inner.to_string() == "Guarded")
-    })
-}
-
 #[proc_macro_attribute]
 pub fn export(args: TokenStream, item: TokenStream) -> TokenStream {
     let args: Vec<TokenTree> = args.into_iter().collect();
@@ -77,12 +70,6 @@ pub fn export(args: TokenStream, item: TokenStream) -> TokenStream {
         Some(at) => (tokens[..at].to_vec(), tokens[at + 2..].to_vec()),
         None => (tokens, fixed("()")),
     };
-    if named(&returns, "where") {
-        return refuse("#[export] takes no where clause: an exported function has no type parameters");
-    }
-    if unguarded_task(&returns) {
-        return refuse("an exported task crosses the boundary guarded: write AsyncTask<Guarded<…>> and AsyncTask::new(Guarded(…))");
-    }
     let fallible = matches!(returns.first(), Some(TokenTree::Ident(first)) if first.to_string() == "Result");
     let closure = |answers: &[TokenTree], block: TokenTree| -> Vec<TokenTree> {
         let mut tokens = fixed("move || ->");
