@@ -157,11 +157,10 @@ function parseSkillFrontmatterFields(
   frontmatter: Record<string, unknown>,
   markdownContent: string,
   resolvedName: string,
-  fallbackLabel: 'skill' | 'custom command' = SKILL_FALLBACK_LABEL,
 ): ParsedSkillFrontmatterFields {
   const userDescription = coerceDescriptionToString(frontmatter['description'])
   const description =
-    userDescription ?? extractDescriptionFromMarkdown(markdownContent, fallbackLabel)
+    userDescription ?? extractDescriptionFromMarkdown(markdownContent, SKILL_FALLBACK_LABEL)
 
   const displayName =
     frontmatter['name'] !== undefined ? String(frontmatter['name']) : undefined
@@ -426,7 +425,6 @@ async function loadSkillsFromDir(
           parsed.frontmatter,
           parsed.content,
           entry.name,
-          SKILL_FALLBACK_LABEL,
         )
         const pathFilters = parseSkillPathFilters(parsed.frontmatter)
         const command = createSkillCommand({
