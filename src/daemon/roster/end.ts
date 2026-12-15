@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { killProcessGroup } from '../../platform/processes/processGroup.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import type { RosterOptions, WorkerHandle } from './types.js'
+import type { WorkerHandle } from './types.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { supportsGracefulSigterm } from '../../platform/host-os/processes.js'
 
@@ -23,8 +23,6 @@ function decideRunnerEnd(facts: {
 export class EndPart {
   private readonly asked = new Map<ChildProcess, ReturnType<typeof setTimeout>>()
   private readonly settledWaiters: Array<() => void> = []
-
-  constructor(private readonly opts: RosterOptions) {}
 
   private dropAsked(child: ChildProcess): void {
     this.asked.delete(child)

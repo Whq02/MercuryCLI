@@ -85,7 +85,7 @@ export class TaskRoster {
   private readonly dispatchPart: DispatchPart
 
   constructor(private readonly opts: RosterOptions) {
-    this.endPart = new EndPart(this.opts)
+    this.endPart = new EndPart()
     this.lifePart = new LifePart(this.opts, this.degradedSeats, {
       spawnLongLived: short => this.spawnPart.spawnLongLived(short),
       notifyExit: short => notifyListeners(this.exitListeners, short, false),
