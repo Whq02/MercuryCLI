@@ -46,7 +46,6 @@ interface ModelDoorDeps {
   vendors?: readonly DoorVendor[]
   rentVendor?: (vendor: DoorVendor, offer: HostOffer, ask: Ask, emit: Emit, signal: AbortSignal) => Promise<LlmHostResult>
   startBox?: (box: DoorBox, boxRecipe: string, ask: Ask, emit: Emit, signal: AbortSignal) => Promise<LlmHostResult>
-  budgetLines?: typeof budgetLines
   confirmRental?: Ask
   initialModel?: string
   watch?: (recipe: HostRecipe) => Promise<LlmHostResult | undefined>
@@ -72,9 +71,6 @@ const tokens = (value?: number): string => value === undefined ? 'engine default
 const conversationWords = (recipe: HostRecipe): string => {
   const count = positive(Number(flag(recipe, '--parallel')))
   return count ? count + ' × ' + tokens(context(recipe)) : tokens(context(recipe))
-}
-function budgetLines(_recipe: HostRecipe, _gpuMemoryGb: number): readonly string[] {
-  return []
 }
 function qualityWords(recipe: HostRecipe): string {
   const variant = recipe.label.split(' · ').slice(1).join(' · ').replace(/^found on Hugging Face · not booted by Mercury · /, '').replace(/^(?:GGUF|safetensors) /, '')

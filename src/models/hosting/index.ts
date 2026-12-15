@@ -85,7 +85,6 @@ function createHostRoad(options: HostOptions = {}): LlmHostRoad {
     const { cancelWatch, watchRoad } = hostRoadWatches(run, ports, reads, controls)
     try {
       const { runModelDoor, rentDoorVendor, isHostDoorReentry, initialDoorModel, modelTitle, sameModelTitle } = await import('./door.js')
-      const { tuneBudget } = await import('./tune.js')
       const { listBoxes } = await import('./boxes.js')
       const { BOX_RECIPES } = await import('./boxRecipes.js')
       if (!isHostDoorReentry(ask)) return await runModelDoor(question, emit, signal, {
@@ -115,7 +114,6 @@ function createHostRoad(options: HostOptions = {}): LlmHostRoad {
           const preset: Record<string, string | undefined> = { boxes: box.name, 'box-controls': 'model', 'box-recipes': boxRecipe }
           return createBoxRoad(runner)(plan => { const answer = preset[plan.step]; if (answer !== undefined && (!plan.rows || plan.rows.some(row => row.value === answer))) { delete preset[plan.step]; return Promise.resolve(answer) } return boxAsk(plan) }, boxEmit, boxSignal)
         },
-        budgetLines: (recipe, gpuMemoryGb) => { const budget = tuneBudget(recipe, gpuMemoryGb / Math.max(1, recipe.count), recipe.count); return [budget.words, ...budget.candidates.filter(row => row.fits).slice(0, 4).map(row => row.label)] },
         connect: () => connect('runpod'),
         watch: async recipe => { const watched = await watchRoad(recipe, HOST_VENDORS.filter(id => vendorKey(id))); return watched === 'models' ? undefined : watched },
         bank: async (action, recipe) => {
