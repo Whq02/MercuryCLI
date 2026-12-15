@@ -2,6 +2,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { agentLane, MAIN_LANE, makeOwnerKey, type OwnerKey } from '../../src/engine/run-owner/ownerKey.ts'
 import { fileGeneration, holdShownRows, openShownRows, recordSeenLines, seenLinesOf, settleHandedRows, type ShownRows } from '../../src/tools/engines/change-transaction/seenLines.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
@@ -179,75 +180,94 @@ function schedule(seed: number, events: number): string | null {
 try {
   const SCHEDULES = 600
   const EVENTS = 120
-  let broken: string | null = null
-  for (let seed = 1; seed <= SCHEDULES && broken === null; seed++) broken = schedule(seed, EVENTS)
-  check(`in ${SCHEDULES} orders of ${EVENTS} events (calls of two owners that open, reuse an id, hold rows early, late and after their end, are delivered at once or handed on to the turn, whole, in part, without their heading row, as a pointer to an earlier result or not at all, and end; requests that carry each result as it was, with words added after it, cut to its first lines, with lines missing, replaced or not at all, and are answered or replaced before any answer; reads; files that change) a line counts as read exactly when it was read, or a text that reached its reader showed its row while the file was still the one searched`, broken === null, broken ?? '')
+  const lanes = 4
+  if (!isMainThread) {
+    const lane = Number(workerData)
+    if (!Number.isInteger(lane) || lane < 0 || lane >= lanes) throw new Error('Invalid search schedule partition')
+    for (let seed = lane + 1; seed <= SCHEDULES; seed += lanes) {
+      const problem = schedule(seed, EVENTS)
+      if (problem !== null) throw new Error(problem)
+    }
+    parentPort!.postMessage(true)
+  } else {
+    const outcomes = await Promise.all(Array.from({ length: lanes }, (_, lane) => new Promise<string | null>(resolve => {
+      const worker = new Worker(import.meta.path, { workerData: lane })
+      let finished = false
+      worker.once('message', ok => { finished = ok === true })
+      worker.once('error', error => resolve(String(error)))
+      worker.once('exit', code => resolve(code === 0 && finished ? null : 'partition ' + lane + ' exited ' + code + ' without completing'))
+    })))
+    const broken = outcomes.find(value => value !== null) ?? null
+    check(`in ${SCHEDULES} orders of ${EVENTS} events (calls of two owners that open, reuse an id, hold rows early, late and after their end, are delivered at once or handed on to the turn, whole, in part, without their heading row, as a pointer to an earlier result or not at all, and end; requests that carry each result as it was, with words added after it, cut to its first lines, with lines missing, replaced or not at all, and are answered or replaced before any answer; reads; files that change) a line counts as read exactly when it was read, or a text that reached its reader showed its row while the file was still the one searched`, broken === null, broken ?? '')
 
-  const [owner] = owners
-  const [path] = paths
-  write(path!)
-  const generation = generations.get(path!)!
-  const row = (use: string, line: number): ShownRows => ({ path: path!, generation, rows: [`${use}:${line}`], lines: [{ row: 0, line }] })
-  const many = openShownRows(owner!, 'many')
-  for (let line = 1; line <= 5000; line++) holdShownRows({ toolUseId: 'many' }, owner!, row('many', line))
-  many.delivered(() => Array.from({ length: 5000 }, (_, i) => `many:${i + 1}`).join('\n'))
-  many.close()
-  const counted = seenLinesOf(owner!, path!, generation)?.ranges ?? []
-  check('a call holds 4,096 rows at most: of 5,000 delivered the first 4,096 count', counted.length === 1 && counted[0]!.start === 1 && counted[0]!.end === 4096, JSON.stringify(counted))
+    const [owner] = owners
+    const [path] = paths
+    write(path!)
+    const generation = generations.get(path!)!
+    const row = (use: string, line: number): ShownRows => ({ path: path!, generation, rows: [`${use}:${line}`], lines: [{ row: 0, line }] })
+    const many = openShownRows(owner!, 'many')
+    for (let line = 1; line <= 5000; line++) holdShownRows({ toolUseId: 'many' }, owner!, row('many', line))
+    many.delivered(() => Array.from({ length: 5000 }, (_, i) => `many:${i + 1}`).join('\n'))
+    many.close()
+    const counted = seenLinesOf(owner!, path!, generation)?.ranges ?? []
+    check('a call holds 4,096 rows at most: of 5,000 delivered the first 4,096 count', counted.length === 1 && counted[0]!.start === 1 && counted[0]!.end === 4096, JSON.stringify(counted))
 
-  write(path!)
-  const fresh = generations.get(path!)!
-  const first = openShownRows(owner!, 'first')
-  const others = Array.from({ length: 1024 }, (_, i) => openShownRows(owner!, `other-${i}`))
-  holdShownRows({ toolUseId: 'first' }, owner!, { path: path!, generation: fresh, rows: ['first:3'], lines: [{ row: 0, line: 3 }] })
-  holdShownRows({ toolUseId: 'other-1023' }, owner!, { path: path!, generation: fresh, rows: ['last:5'], lines: [{ row: 0, line: 5 }] })
-  first.delivered(() => 'first:3')
-  others[1023]!.delivered(() => 'last:5')
-  first.close()
-  for (const other of others) other.close()
-  check('1,024 calls at most hold rows at once: the oldest of 1,025 holds none, the newest still counts', ledgerLines(owner!, path!).join(',') === '5', ledgerLines(owner!, path!).join(','))
+    write(path!)
+    const fresh = generations.get(path!)!
+    const first = openShownRows(owner!, 'first')
+    const others = Array.from({ length: 1024 }, (_, i) => openShownRows(owner!, `other-${i}`))
+    holdShownRows({ toolUseId: 'first' }, owner!, { path: path!, generation: fresh, rows: ['first:3'], lines: [{ row: 0, line: 3 }] })
+    holdShownRows({ toolUseId: 'other-1023' }, owner!, { path: path!, generation: fresh, rows: ['last:5'], lines: [{ row: 0, line: 5 }] })
+    first.delivered(() => 'first:3')
+    others[1023]!.delivered(() => 'last:5')
+    first.close()
+    for (const other of others) other.close()
+    check('1,024 calls at most hold rows at once: the oldest of 1,025 holds none, the newest still counts', ledgerLines(owner!, path!).join(',') === '5', ledgerLines(owner!, path!).join(','))
 
-  write(path!)
-  const again = generations.get(path!)!
-  const asked = {}
-  const dropped = openShownRows(owner!, 'reused')
-  holdShownRows({ toolUseId: 'reused' }, owner!, { path: path!, generation: again, rows: ['reused:7'], lines: [{ row: 0, line: 7 }] })
-  dropped.handedOn(() => 'reused:7', null, asked)
-  dropped.close()
-  let worded = 0
-  const second = openShownRows(owner!, 'reused')
-  second.handedOn(() => {
-    worded++
-    return 'a call that showed nothing'
-  }, null, asked)
-  second.close()
-  let lookedUp = 0
-  settleHandedRows(owner!, {}, ids => {
-    lookedUp += ids.size
-    return new Map([['reused', 'reused:7']])
-  })
-  check('an id used again starts with nothing: what an abandoned call of that id showed does not count; and where no row waits, no result is put into words and none is looked up', ledgerLines(owner!, path!).join(',') === '' && worded === 0 && lookedUp === 0, `${ledgerLines(owner!, path!).join(',')} ${worded} ${lookedUp}`)
+    write(path!)
+    const again = generations.get(path!)!
+    const asked = {}
+    const dropped = openShownRows(owner!, 'reused')
+    holdShownRows({ toolUseId: 'reused' }, owner!, { path: path!, generation: again, rows: ['reused:7'], lines: [{ row: 0, line: 7 }] })
+    dropped.handedOn(() => 'reused:7', null, asked)
+    dropped.close()
+    let worded = 0
+    const second = openShownRows(owner!, 'reused')
+    second.handedOn(() => {
+      worded++
+      return 'a call that showed nothing'
+    }, null, asked)
+    second.close()
+    let lookedUp = 0
+    settleHandedRows(owner!, {}, ids => {
+      lookedUp += ids.size
+      return new Map([['reused', 'reused:7']])
+    })
+    check('an id used again starts with nothing: what an abandoned call of that id showed does not count; and where no row waits, no result is put into words and none is looked up', ledgerLines(owner!, path!).join(',') === '' && worded === 0 && lookedUp === 0, `${ledgerLines(owner!, path!).join(',')} ${worded} ${lookedUp}`)
 
-  write(path!)
-  const twice = generations.get(path!)!
-  const found = [3, 9].map(line => ({ path: path!, generation: twice, rows: [`a.ts:${line}:line ${line}`], lines: [{ row: 0, line }] }))
-  const whole = found.map(each => each.rows[0]!).join('\n')
-  const pointer = 'Identical result: the same characters as call earlier'
-  const sent = {}
-  const earlier = openShownRows(owner!, 'earlier')
-  const repeated = openShownRows(owner!, 'repeated')
-  for (const each of found) {
-    holdShownRows({ toolUseId: 'earlier' }, owner!, each)
-    holdShownRows({ toolUseId: 'repeated' }, owner!, each)
+    write(path!)
+    const twice = generations.get(path!)!
+    const found = [3, 9].map(line => ({ path: path!, generation: twice, rows: [`a.ts:${line}:line ${line}`], lines: [{ row: 0, line }] }))
+    const whole = found.map(each => each.rows[0]!).join('\n')
+    const pointer = 'Identical result: the same characters as call earlier'
+    const sent = {}
+    const earlier = openShownRows(owner!, 'earlier')
+    const repeated = openShownRows(owner!, 'repeated')
+    for (const each of found) {
+      holdShownRows({ toolUseId: 'earlier' }, owner!, each)
+      holdShownRows({ toolUseId: 'repeated' }, owner!, each)
+    }
+    earlier.handedOn(() => whole, null, sent)
+    repeated.handedOn(() => whole, { words: pointer, earlier: 'earlier' }, sent)
+    earlier.close()
+    repeated.close()
+    settleHandedRows(owner!, {}, () => new Map([['earlier', `<persisted-output>\n${found[0]!.rows[0]!}`], ['repeated', `${pointer}\n\nwords the request added`]]))
+    check('a result answered with a pointer to an earlier one counts by what the request shows of the earlier one: of two identical searches in one message whose first result the request cut to a preview, the line the preview leaves out does not count', ledgerLines(owner!, path!).join(',') === '3', ledgerLines(owner!, path!).join(','))
   }
-  earlier.handedOn(() => whole, null, sent)
-  repeated.handedOn(() => whole, { words: pointer, earlier: 'earlier' }, sent)
-  earlier.close()
-  repeated.close()
-  settleHandedRows(owner!, {}, () => new Map([['earlier', `<persisted-output>\n${found[0]!.rows[0]!}`], ['repeated', `${pointer}\n\nwords the request added`]]))
-  check('a result answered with a pointer to an earlier one counts by what the request shows of the earlier one: of two identical searches in one message whose first result the request cut to a preview, the line the preview leaves out does not count', ledgerLines(owner!, path!).join(',') === '3', ledgerLines(owner!, path!).join(','))
 } finally {
   removeScratch(scratch)
 }
-console.log(`search lines count when delivered: ${failures} failed`)
-process.exit(failures ? 1 : 0)
+if (isMainThread) {
+  console.log(`search lines count when delivered: ${failures} failed`)
+  process.exit(failures ? 1 : 0)
+}

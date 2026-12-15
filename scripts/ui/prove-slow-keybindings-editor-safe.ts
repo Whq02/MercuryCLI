@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { posixPtyDriverOrSkip } from '../lib/captureDriver.ts'
 import { grabScreens, nodeBinPath, requireDist, runArtifactArena, type ArenaRun } from '../streaming/artifactArena.ts'
 import { searchPath } from '../lib/platformPath.ts'
+import { keyHintLabel } from '../../src/screen/widgets/keyHintLabel.ts'
 
 posixPtyDriverOrSkip('keybindings-editor-safe')
 requireDist()
@@ -74,8 +75,10 @@ async function leg(title: string, tag: string, env: Record<string, string>, rece
     check(`${tag}: the drive delivered every send (the receipt painted, the prompt was typed, the answer landed)`, sent === (refusedBeforeSpawn ? 5 : 6), `${sent} sends · ${run.driverOut.slice(-300)}`)
     const afterReceipt = run.sendLog[2]?.screen
     const receiptRow = (afterReceipt ?? []).find(r => r.includes(receipt.slice(0, 24)))
-    const wholeRow = receiptRow !== undefined && receiptRow.includes(receipt) && receiptRow.slice(receiptRow.indexOf(receipt) + receipt.length).trim() === ''
-    check(`${tag}: the receipt stands whole on one row at ${COLS} columns, nothing cut after it — "${receipt}"`, wholeRow, flat(afterReceipt))
+    const start = receiptRow?.indexOf(receipt) ?? -1
+    const after = start < 0 ? null : receiptRow!.slice(start + receipt.length).trimEnd()
+    const wholeRow = after === '' || (after !== null && after.startsWith(' ') && after.trimStart() === keyHintLabel('⇧← sessions'))
+    check(`${tag}: the receipt stands whole on one row at ${COLS} columns, followed only by the optional sessions hint — "${receipt}"`, wholeRow, flat(afterReceipt))
     check(`${tag}: the receipt fits the footer toast at ${COLS} columns (${receipt.length} ≤ ${TOAST_BUDGET})`, receipt.length <= TOAST_BUDGET)
     const [final] = grabScreens(run, COLS, ROWS, [-1])
     check(`${tag}: the session is alive afterwards — a prompt still answers (${ANSWER})`, words(final!.rows).includes(ANSWER) && words(final!.rows).includes('say hello'), flat(final!.rows))

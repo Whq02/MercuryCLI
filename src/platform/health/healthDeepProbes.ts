@@ -26,6 +26,7 @@ function sweepProbeDir(
 }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { logForDebugging } from '../logs/debugLog.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { isTransientWin32FsCode } from '../substrate/durablePublish.js'
@@ -267,7 +268,8 @@ export async function probeLspEngine(): Promise<CheckResult> {
     revalidateOpenDocuments: async () => ({ checked: 0, resynced: [], closed: [], failed: [] }),
   }
   const before = _publishListenerCountForTesting()
-  const pending = awaitDiagnosticStabilization(fakeManager, '/tmp/health-push/probe.py', {
+  const probe = join(tmpdir(), 'health-push', 'probe.py')
+  const pending = awaitDiagnosticStabilization(fakeManager, probe, {
     deadlineMs: 1_200,
     quietWindowMs: 80,
   })
@@ -276,7 +278,7 @@ export async function probeLspEngine(): Promise<CheckResult> {
       serverName: 'probe',
       files: [
         {
-          uri: 'file:///tmp/health-push/probe.py',
+          uri: pathToFileURL(probe).href,
           diagnostics: [
             {
               severity: 'Error',
