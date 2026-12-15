@@ -419,6 +419,19 @@ function lspLaneRecords(): ReadinessRecord[] {
     })
     return records
   }
+  if (facts.manager === 'not-started' && facts.startError !== undefined) {
+    records.push({
+      id: 'lane:lsp',
+      kind: 'lane',
+      label: 'LSP bridge',
+      state: 'failed',
+      detail: `manager not started — last start failed: ${collapseAndClip(facts.startError, 160)}`,
+      remedy: 'the next use that needs the language servers starts the manager again',
+      source: 'LSP manager',
+      lastCheckedAt: Date.now(),
+    })
+    return records
+  }
   if (facts.manager === 'not-started') {
     records.push({
       id: 'lane:lsp',

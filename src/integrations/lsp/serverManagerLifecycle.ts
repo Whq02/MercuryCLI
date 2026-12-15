@@ -10,6 +10,7 @@ type InitState = 'not-started' | 'pending' | 'success'
 let instance: LSPServerManager | undefined
 let initState: InitState = 'not-started'
 let requested = false
+let lastFailure: Error | undefined
 let initGeneration = 0
 let initPromise: Promise<Error | undefined> | undefined
 let restartPromise: Promise<{ stopped: LSPShutdownResult | undefined; failure: Error | undefined }> | undefined
@@ -27,6 +28,7 @@ export function initializeLspServerManager(): void {
     .then(() => {
       if (generation !== initGeneration) return undefined
       initState = 'success'
+      lastFailure = undefined
       logForDebugging('LSP manager initialised')
       registerLSPNotificationHandlers(manager)
       return undefined
@@ -36,6 +38,7 @@ export function initializeLspServerManager(): void {
       const error = err instanceof Error ? err : new Error(String(err))
       initState = 'not-started'
       instance = undefined
+      lastFailure = error
       logError(error)
       logForDebugging(`LSP manager initialisation failed: ${error.message}`)
       return error
@@ -49,6 +52,10 @@ export function getLspServerManager(): LSPServerManager | undefined {
 
 export function getInitializationStatus(): { status: InitState } {
   return { status: initState }
+}
+
+export function lastLspStartFailure(): Error | undefined {
+  return lastFailure
 }
 
 export async function waitForInitialization(): Promise<Error | undefined> {
@@ -76,6 +83,7 @@ export function reinitializeLspServerManager(): Promise<{ stopped: LSPShutdownRe
     const failure = err instanceof Error ? err : new Error(String(err))
     if (generation === initGeneration) {
       initState = 'not-started'
+      lastFailure = failure
       logError(failure)
       logForDebugging(`LSP manager restart failed: ${failure.message}`)
     }
@@ -94,6 +102,7 @@ export async function shutdownLspServerManager(): Promise<void> {
   instance = undefined
   initState = 'not-started'
   requested = false
+  lastFailure = undefined
   initPromise = undefined
   try {
     await initializing

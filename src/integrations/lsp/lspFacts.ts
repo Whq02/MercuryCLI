@@ -1,11 +1,12 @@
 import { getFocusedSessionConnector, hasFocusedSession } from '../../engine/connector/focusedConnector.js'
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
 import type { LspFactsV1 } from '../../engine/connector/types.js'
-import { getInitializationStatus, getLspServerManager } from './serverManagerLifecycle.js'
+import { getInitializationStatus, getLspServerManager, lastLspStartFailure } from './serverManagerLifecycle.js'
 
 export function processLspFacts(): LspFactsV1 {
   const init = getInitializationStatus()
   const manager = init.status === 'not-started' ? undefined : getLspServerManager()
+  const startError = lastLspStartFailure()?.message
   return {
     manager: init.status,
     servers: manager === undefined ? [] : [...manager.getAllServers()].map(([name, server]) => ({
@@ -15,6 +16,7 @@ export function processLspFacts(): LspFactsV1 {
       restarts: server.restartCount,
       generation: server.generation,
     })),
+    ...(startError !== undefined ? { startError } : {}),
   }
 }
 

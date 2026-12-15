@@ -182,7 +182,7 @@ export type LspServerFactV1 = {
 
 export type LspFactsV1 =
   | { manager: 'failed'; error: string }
-  | { manager: 'not-started' | 'pending' | 'success'; servers: LspServerFactV1[] }
+  | { manager: 'not-started' | 'pending' | 'success'; servers: LspServerFactV1[]; startError?: string }
 
 export type JevFactsV1 = {
   road?: 'official' | 'openrouter'

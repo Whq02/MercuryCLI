@@ -8,6 +8,7 @@ import { GLYPH } from '../theme/glyphs.js'
 import { sessionLspFacts } from '../../integrations/lsp/lspFacts.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { pollUntil } from '../../platform/async/deadline.js'
+import { collapseAndClip } from '../../platform/text/strings.js'
 
 const POLL_INTERVAL_MS = 5000
 const NOTIFICATION_TIMEOUT_MS = 8000
@@ -15,13 +16,11 @@ const NOTIFICATION_TIMEOUT_MS = 8000
 export function useLspFailureNotice(): void {
   const { addNotification } = useNotifications()
   const reportedRef = useRef<Set<string>>(new Set())
+  const managerToldRef = useRef<string | undefined>(undefined)
   const [shouldPoll, setShouldPoll] = useState(true)
 
-  const reportError = useCallback(
-    (source: string, message: string) => {
-      const dedupeKey = `${source}\0${message}`
-      if (reportedRef.current.has(dedupeKey)) return
-      reportedRef.current.add(dedupeKey)
+  const notify = useCallback(
+    (source: string, message: string, withReason: boolean) => {
       logForDebugging(`LSP error from ${source}: ${message}`)
       const displaySource = source.startsWith('ext:') ? source.slice(4) : source
       addNotification({
@@ -31,7 +30,7 @@ export function useLspFailureNotice(): void {
         jsx: (
           <Text>
             <Text color="error">{GLYPH.fail}</Text>
-            {` LSP failed for ${displaySource}`}
+            {` LSP failed for ${displaySource}${withReason ? `: ${collapseAndClip(message, 120)}` : ''}`}
             <Text dimColor>{' — /health for details'}</Text>
           </Text>
         ),
@@ -40,22 +39,37 @@ export function useLspFailureNotice(): void {
     [addNotification],
   )
 
+  const reportError = useCallback(
+    (source: string, message: string) => {
+      const dedupeKey = `${source}\0${message}`
+      if (reportedRef.current.has(dedupeKey)) return
+      reportedRef.current.add(dedupeKey)
+      notify(source, message, false)
+    },
+    [notify],
+  )
+
   const checkForErrors = useCallback((): boolean => {
     if (getIsRemoteMode() || getIsScrollDraining()) return false
     const facts = sessionLspFacts()
-    if (facts.manager === 'pending' || facts.manager === 'not-started') return false
     if (facts.manager === 'failed') {
       reportError('lsp-manager', facts.error)
       setShouldPoll(false)
       return true
     }
+    if (facts.startError === undefined) managerToldRef.current = undefined
+    else if (managerToldRef.current !== facts.startError) {
+      managerToldRef.current = facts.startError
+      notify('lsp-manager', facts.startError, true)
+    }
+    if (facts.manager === 'pending' || facts.manager === 'not-started') return false
     for (const server of facts.servers) {
       if (server.state === 'error' && server.error !== undefined) {
         reportError(server.name, server.error)
       }
     }
     return false
-  }, [reportError])
+  }, [notify, reportError])
 
   useTimer(signal => {
     if (!shouldPoll) return

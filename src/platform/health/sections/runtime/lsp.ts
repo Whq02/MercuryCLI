@@ -61,6 +61,13 @@ export function lspCheck(): CheckSpec {
           fix: 'Check extension language-server configs / MERCURY_LSP_SERVERS JSON; /extensions reload re-inits.',
         }
       }
+      if (facts.manager === 'not-started' && facts.startError !== undefined) {
+        return {
+          status: 'fail',
+          evidence: `manager not started · last start failed: ${facts.startError.slice(0, 120)}`,
+          fix: 'Check extension language-server configs / MERCURY_LSP_SERVERS JSON; the next use that needs the language servers starts the manager again.',
+        }
+      }
       if (facts.manager === 'not-started' || facts.manager === 'pending') {
         return {
           status: invalidEnv ? 'warn' : 'info',
