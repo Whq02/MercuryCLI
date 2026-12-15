@@ -100,6 +100,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 node "$repo/scripts/release/windowsLauncher.mjs" --target "$launcher_target" >/dev/null || { echo "deploy-runtime: the $launcher_target launcher did not build (node scripts/release/windowsLauncher.mjs --target $launcher_target)" >&2; exit 65; }
 
+actual_bundle_sha="$(shasum -a 256 "$dist/mercury.mjs" | awk '{print $1}')"
 builds="$runtime/builds"
 mkdir -p "$builds"
 name="${build_tree:-nogit}"
