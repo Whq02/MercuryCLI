@@ -1,6 +1,5 @@
 import type { ToolCall } from '../kit/tool.js'
 import { isRecord } from '../../platform/primitives/isRecord.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { PeerClosed, PeerDeadline } from '../../daemon/runner-wire/peer.js'
 import { RPC_METHOD_NOT_FOUND } from '../../daemon/runner-wire/errors.js'
 import {
@@ -22,13 +21,11 @@ const CRON_CREATE_ANSWER_DEADLINE_MS = 10_000
 async function askSchedule(edit: ScheduleOpRequestV1, signal: AbortSignal | undefined): Promise<ScheduleEditAnswer> {
   signal?.throwIfAborted()
   const controller = new AbortController()
-  const seam = Number(flagEnv('MERCURY_SCHEDULE_ANSWER_DEADLINE_MS'))
-  const ms = Number.isFinite(seam) && seam > 0 ? seam : CRON_CREATE_ANSWER_DEADLINE_MS
   return withDeadline(
     scheduleEditDoor()!(edit, controller.signal),
-    ms,
+    CRON_CREATE_ANSWER_DEADLINE_MS,
     () => {
-      const error = new PeerDeadline('schedule/edit', 0, ms)
+      const error = new PeerDeadline('schedule/edit', 0, CRON_CREATE_ANSWER_DEADLINE_MS)
       controller.abort(error)
       throw error
     },

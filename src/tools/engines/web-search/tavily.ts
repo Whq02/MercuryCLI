@@ -1,4 +1,3 @@
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { readStoredTavilyApiKey } from '../../../models/sign-in/account-ledger/providerSecrets.js'
 import { fetchWithProviderDeadline } from '../../../models/roads/fetchDeadline.js'
@@ -17,10 +16,6 @@ import {
 const TAVILY_SEARCH_URL = 'https://api.tavily.com/search'
 const REQUEST_TIMEOUT_MS = 15_000
 const TAVILY_MAX_RESULTS = 20
-
-function tavilySearchUrl(): string {
-  return flagEnv('MERCURY_SEARCH_TAVILY_URL')?.trim() || TAVILY_SEARCH_URL
-}
 
 export function resolveTavilyApiKey(
   env: Record<string, string | undefined> = hostEnv(),
@@ -86,7 +81,7 @@ async function requestTavilySearch(request: SearchRequest, io: KeyedSearchIo): P
   const proxyOptions = io.fetchImpl ? {} : getProxyFetchOptions()
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'Tavily', REQUEST_TIMEOUT_MS, tavilySearchUrl(), {
+    response = await fetchWithProviderDeadline(fetchImpl, 'Tavily', REQUEST_TIMEOUT_MS, TAVILY_SEARCH_URL, {
       ...proxyOptions,
       method: 'POST',
       headers: {

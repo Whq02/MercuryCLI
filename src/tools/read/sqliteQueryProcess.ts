@@ -3,20 +3,12 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { vendoredNodeBeside, selfScriptPath } from '../../daemon/control/daemonBuild.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { withNodeLibraries } from '../../platform/node-runtime/nodeLibraries.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const QUERY_BOUND_MS = 10 * 60_000
 const OWN_BOUND_MARGIN_MS = 5000
-
-function queryBoundMs(): number {
-  const raw = (flagEnv('MERCURY_SQLITE_QUERY_BOUND_MS') ?? '').trim()
-  if (!/^\d+$/.test(raw)) return QUERY_BOUND_MS
-  const ms = Number(raw)
-  return ms > 0 && ms <= QUERY_BOUND_MS ? ms : QUERY_BOUND_MS
-}
 
 interface SqliteQueryJob {
   file: string
@@ -167,7 +159,7 @@ export async function runSqliteQuery(job: SqliteQueryJob, signal: AbortSignal): 
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   let output = '', diagnostic = '', completed = false, late = false
   const kill = () => { child.kill('SIGKILL') }
-  const bound = queryBoundMs()
+  const bound = QUERY_BOUND_MS
   const timer = startTimeout(() => { late = true; kill() }, bound)
   const unregisterExit = registerSyncExit(kill)
   signal.addEventListener('abort', kill, { once: true })

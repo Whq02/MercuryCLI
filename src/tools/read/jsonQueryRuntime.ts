@@ -4,20 +4,12 @@ import { existsSync, read } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { nodePackPlatform, runtimeBinaryFor } from '../../platform/update-channel/vendoredRuntime.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { withNodeLibraries } from '../../platform/node-runtime/nodeLibraries.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { vendoredNodeRelativePath } from '../../platform/host-os/programs.js'
 
 const QUERY_BOUND_MS = 10 * 60_000
-
-function queryBoundMs(): number {
-  const raw = (flagEnv('MERCURY_JSON_QUERY_BOUND_MS') ?? '').trim()
-  if (!/^\d+$/.test(raw)) return QUERY_BOUND_MS
-  const ms = Number(raw)
-  return ms > 0 && ms <= QUERY_BOUND_MS ? ms : QUERY_BOUND_MS
-}
 
 interface JsonQueryRun {
   outputPath: string
@@ -110,7 +102,7 @@ export async function runJsonQuery(
       let reply: { result?: JsonQueryRun; error?: string } | undefined
       const aborted = (): void => { kill(); reject(signal.reason ?? new Error('JSON query cancelled.')) }
       signal.addEventListener('abort', aborted, { once: true })
-      const bound = queryBoundMs()
+      const bound = QUERY_BOUND_MS
       const late = startTimeout(() => { kill(); reject(new Error(`The query did not finish within ${bound / 60_000} minutes and was ended. Narrow the filter, or run jq in Bash with a timeout of its own.`)) }, bound)
       const cleanup = (): void => { stopTimeout(late); signal.removeEventListener('abort', aborted) }
       child.on('message', message => {
