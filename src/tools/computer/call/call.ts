@@ -6,7 +6,7 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import type { OwnerKey } from '../../../engine/run-owner/ownerKey.js'
 import { rememberDesktopPermissions, resolveDesktopDriver } from '../../../integrations/desktop/resolveDriver.js'
-import type { DesktopApplication, DesktopBounds, DesktopTree } from '../../../integrations/desktop/driver.js'
+import type { DesktopApplication, DesktopTree } from '../../../integrations/desktop/driver.js'
 import {
   type DesktopJudgedApp,
   approveApp,
@@ -80,8 +80,8 @@ export async function computerAnswer(ComputerTool: ComputerDoor, given: Input, c
     if (permissions.ok) rememberDesktopPermissions(permissions.value)
   }
   const kept = input.action === 'screenshot' ? null : keptFrame(owner, input)
-  const takeShot = (wanted: number | undefined, label: string | undefined, settleMs = 0, observe?: DesktopBounds): Promise<Shot> =>
-    takeScreenshot(owner, driver, context, toolUseId, wanted, label, signal, input.region, settleMs, observe, input.full, input.scale, true, sameMessage, undefined, kept)
+  const takeShot = (wanted: number | undefined, label: string | undefined, settleMs = 0): Promise<Shot> =>
+    takeScreenshot(owner, driver, context, toolUseId, wanted, label, signal, input.region, settleMs, input.full, input.scale, true, sameMessage, undefined, kept)
   const shotLines = new Set<string>()
   const omittedShots: Array<{ line: string; imagePath: string }> = []
   let activeShotLine: string | undefined

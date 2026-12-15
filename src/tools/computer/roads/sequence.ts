@@ -113,7 +113,7 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
         completed++
         continue
       }
-      const shot = await takeScreenshot(owner, driver, context, toolUseId, step.display, step.label, signal, step.region ?? input.region, 0, undefined, step.full ?? input.full, step.scale ?? input.scale, false, sameMessage, lastShotScreen)
+      const shot = await takeScreenshot(owner, driver, context, toolUseId, step.display, step.label, signal, step.region ?? input.region, 0, step.full ?? input.full, step.scale ?? input.scale, false, sameMessage, lastShotScreen)
       if (!shot.ok) {
         run.result = `sequence ${completed}/${steps.length} completed${lines.length ? `\n${lines.join('\n')}` : ''}\n${shot.aborted ? interruptedText('screenshot') : shot.text}`
         run.outcome = 'failed'
@@ -151,7 +151,7 @@ export async function sequenceRoad({ run, input, context, owner, signal, toolUse
   const closing = owed === null ? undefined : await driver.frontmostApplication()
   await settle(closing)
   if (captures) {
-    const shot = await takeScreenshot(owner, driver, context, toolUseId, undefined, input.label, signal, input.region, 0, undefined, input.full, input.scale, false, sameMessage, lastShotScreen, keptFrame(owner, input))
+    const shot = await takeScreenshot(owner, driver, context, toolUseId, undefined, input.label, signal, input.region, 0, input.full, input.scale, false, sameMessage, lastShotScreen, keptFrame(owner, input))
     if (shot.ok) {
       adoptShot(shot)
       lastShotScreen = shot.screen

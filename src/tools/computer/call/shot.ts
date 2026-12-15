@@ -79,7 +79,6 @@ export async function takeScreenshot(
   signal: AbortSignal,
   region?: CaptureRegion,
   settleMs = 0,
-  observe?: DesktopBounds,
   full = false,
   requestedScale?: number,
   publish = true,
@@ -128,8 +127,8 @@ export async function takeScreenshot(
   }
   let captured: Awaited<ReturnType<typeof settledCapture>>
   try {
-    const acted = observe === undefined && settleMs > 0 && held !== undefined ? await driver.frontmostApplication() : null
-    captured = await settledCapture(driver, display, signal, settleMs, region, zoomed, observe ?? (acted?.ok ? acted.value.bounds ?? undefined : undefined), window)
+    const acted = settleMs > 0 && held !== undefined ? await driver.frontmostApplication() : null
+    captured = await settledCapture(driver, display, signal, settleMs, region, zoomed, acted?.ok ? acted.value.bounds ?? undefined : undefined, window)
     if (front?.ok) {
       const after = await driver.frontmostApplication()
       if (!after.ok || !sameWindow(front.value, after.value)) return { ok: false, aborted: false, text: 'screenshot failed: the front window changed during capture — re-issue' }
