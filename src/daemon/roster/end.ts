@@ -8,7 +8,6 @@ import { supportsGracefulSigterm } from '../../platform/host-os/processes.js'
 const RUNNER_ASK_BOUND_MS = 5_000
 
 function decideRunnerEnd(facts: {
-  platform: NodeJS.Platform
   signal: NodeJS.Signals
   longLived: boolean
   turnActive: boolean
@@ -16,7 +15,7 @@ function decideRunnerEnd(facts: {
   inputOpen: boolean
 }): 'close-input' | 'term' | 'kill' {
   if (!facts.longLived || facts.signal !== 'SIGTERM') return 'kill'
-  if (supportsGracefulSigterm(facts.platform)) return 'term'
+  if (supportsGracefulSigterm(process.platform)) return 'term'
   return !facts.turnActive && facts.waitingOnAgents === 0 && facts.inputOpen ? 'close-input' : 'kill'
 }
 
@@ -40,7 +39,6 @@ export class EndPart {
     }
     const input = child.stdin
     const verdict = decideRunnerEnd({
-      platform: process.platform,
       longLived: h.longLived !== undefined,
       signal,
       turnActive: h.longLived?.turnActive === true,

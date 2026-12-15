@@ -7,8 +7,8 @@ import { foldPathCase } from '../../platform/host-os/paths.js'
 
 const READ_WAIT_MS = 4_000
 
-async function commandLineOf(pid: number, platform: NodeJS.Platform): Promise<string | null> {
-  const cim = platform === 'win32'
+async function commandLineOf(pid: number): Promise<string | null> {
+  const cim = process.platform === 'win32'
   const file = cim ? powerShellPath() ?? 'powershell.exe' : 'ps'
   return new Promise(done => {
     const args = cim
@@ -45,9 +45,8 @@ export function sameScript(a: string | null, b: string | null): boolean {
 }
 
 export async function runnerScriptOf(pid: number | undefined): Promise<string | null> {
-  const platform = process.platform
   if (pid === undefined || !Number.isInteger(pid) || pid <= 0) return null
-  const line = await commandLineOf(pid, platform)
+  const line = await commandLineOf(pid)
   if (line === null) return null
   return bundleArgumentOf(line)
 }
