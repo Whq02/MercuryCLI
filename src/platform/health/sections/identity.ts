@@ -17,13 +17,13 @@ import { assessDeployedAssets, LAUNCHER_REDEPLOY } from '../healthDeployedAssets
 import { MERCURY_CONSTITUTION, MERCURY_CREWMATE_CONTRACT } from '../../../engine/system-prompt/mercuryContract.js'
 import { clientContractCheck, modelRefusalsCheck, runRemedyCmd, type CheckSpec, type HealthContext } from '../healthReport.js'
 
-async function execGit(args: string[], cwd: string, timeoutMs = 1500, signal?: AbortSignal): Promise<string | null> {
+async function execGit(args: string[], cwd: string, signal?: AbortSignal): Promise<string | null> {
   if (signal?.aborted) return null
   const argv = await gitArgsAsync(args, cwd)
   if (signal?.aborted) return null
   return new Promise(resolve => {
     try {
-      const child = execFile('git', argv, { windowsHide: true, cwd, timeout: timeoutMs, env: { ...subprocessEnv() } }, (err, stdout) => {
+      const child = execFile('git', argv, { windowsHide: true, cwd, timeout: 1500, env: { ...subprocessEnv() } }, (err, stdout) => {
         resolve(err ? null : stdout.trim())
       })
       killChildOnAbort(child, signal)
@@ -185,7 +185,7 @@ export function identityChecks(context: HealthContext): CheckSpec[] {
             evidence: `running ${basename(entry)} from an installed location (no source checkout above it) — build freshness n/a`,
           }
         }
-        const ct = await execGit(['log', '-1', '--format=%ct', '--', 'src', 'build.ts'], root, 1500, signal)
+        const ct = await execGit(['log', '-1', '--format=%ct', '--', 'src', 'build.ts'], root, signal)
         const commitSec = ct ? Number.parseInt(ct, 10) : Number.NaN
         if (!Number.isFinite(commitSec)) {
           return {

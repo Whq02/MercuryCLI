@@ -107,7 +107,7 @@ async function attachTmux(tmuxSessionName: string, worktreePath: string): Promis
 
 async function enterSessionWorktree(cwd: string, ask: WorktreeAsk): Promise<string> {
   const root = await groundAtRepositoryRoot(cwd)
-  const slug = ask.prNumber !== undefined ? `pr-${ask.prNumber}` : ask.name || getPlanSlug(getSessionId())
+  const slug = ask.prNumber !== undefined ? `pr-${ask.prNumber}` : ask.name || getPlanSlug()
   const tmuxSessionName = ask.tmux ? generateTmuxSessionName(root, worktreeBranchName(slug)) : undefined
   const worktreeSession = await carveWorktree(slug, tmuxSessionName, ask.prNumber, ask.rules)
   if (tmuxSessionName) await attachTmux(tmuxSessionName, worktreeSession.worktreePath)

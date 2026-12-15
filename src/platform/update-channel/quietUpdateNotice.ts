@@ -39,11 +39,10 @@ function decideQuietCheck(
   cache: UpdateNoticeCacheV1 | null,
   nowMs: number,
   runningVersion: string,
-  dailyMs: number = UPDATE_NOTICE_DAILY_MS,
   installedVersion: string | null = null,
 ): QuietCheckDecision {
   if (cache === null || cache.runningVersion !== runningVersion) return { action: 'check' }
-  const fresh = nowMs - cache.checkedAtMs >= 0 && nowMs - cache.checkedAtMs < dailyMs
+  const fresh = nowMs - cache.checkedAtMs >= 0 && nowMs - cache.checkedAtMs < UPDATE_NOTICE_DAILY_MS
   if (!fresh) return { action: 'check' }
   if (cache.available !== undefined && updateVersionStillAvailable(cache.available.version, runningVersion, installedVersion)) {
     return { action: 'notify-from-cache', available: cache.available }
@@ -160,7 +159,7 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
   const cache = deps.readCache()
   const installed = deps.installedVersion ?? null
   const carried = cache?.faceAnnounced ? { faceAnnounced: cache.faceAnnounced } : {}
-  const decision = decideQuietCheck(cache, Date.now(), deps.runningVersion, UPDATE_NOTICE_DAILY_MS, installed)
+  const decision = decideQuietCheck(cache, Date.now(), deps.runningVersion, installed)
   if (decision.action === 'skip') return 'skipped'
   if (decision.action === 'notify-from-cache') {
     deps.notify(updateNoticeText(decision.available.version), decision.available.version)

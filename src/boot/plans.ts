@@ -4,7 +4,8 @@ import { generateWordSlug } from './words.js'
 
 const slugBySession = new Map<string, string>()
 
-export function getPlanSlug(sessionId: string = getSessionId()): string {
+export function getPlanSlug(): string {
+  const sessionId = getSessionId()
   const cached = slugBySession.get(sessionId)
   if (cached) return cached
   const slug = generateWordSlug()

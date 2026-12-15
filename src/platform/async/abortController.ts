@@ -1,8 +1,8 @@
 import { setMaxListeners } from 'node:events'
 
-export function createAbortController(maxListeners = 50): AbortController {
+export function createAbortController(): AbortController {
   const controller = new AbortController()
-  setMaxListeners(maxListeners, controller.signal)
+  setMaxListeners(50, controller.signal)
   return controller
 }
 
