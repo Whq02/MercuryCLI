@@ -315,8 +315,6 @@ the verdict. The document carries:
 
 Certificate files live beside the project's transcripts under
 `<config home>/projects/<project>/`, in the `health` store.
-`MERCURY_HEALTH_STATE_DIR` selects the project root used to resolve the
-store; it is not a direct certificate-directory override:
 
 - `health/last-cert.json`: an atomic, best-effort summary written after each
   certificate; the certificate chip in the session chrome folds it in (a
