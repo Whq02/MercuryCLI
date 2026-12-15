@@ -1,6 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
-
 export const RETIRED_SEAT_ENV_VARS: readonly string[] = [
   'MERCURY_TANK',
   'MERCURY_HEALER',
@@ -10,15 +7,3 @@ export const RETIRED_SEAT_ENV_VARS: readonly string[] = [
 ]
 
 export const LIVE_ROLE_ENV_VARS: readonly string[] = ['MERCURY_CONCOURSE_WORKER']
-
-export function assertSingleRole(): void {
-  const liveSet = LIVE_ROLE_ENV_VARS.filter(v => flagEnv(v) === '1')
-  const retiredSet = RETIRED_SEAT_ENV_VARS.filter(v => hostEnv()[v] === '1')
-  const set = [...liveSet, ...retiredSet]
-  if (set.length > 1) {
-    throw new Error(
-      `a process must carry exactly ONE role env, but ${set.length} are set ` +
-        `(${set.join(', ')}). Each spawned worker is a single role.`,
-    )
-  }
-}

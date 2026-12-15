@@ -1,7 +1,7 @@
 import { getSdkBetas } from '../../boot/process-state/processState.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 import { getContextWindowForModel, getModelInputCeiling, getModelMaxOutputTokens } from '../../models/facts/capabilities.js'
-import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 
 const MIN_AUTO_FOLD_WINDOW = 100_000
 const MAX_AUTO_FOLD_WINDOW = 1_000_000
@@ -69,13 +69,9 @@ export function foldWindowLimits(model: string, window = resolveAutoFoldWindow(m
   const turnReserve = Math.min(upper, AUTO_FOLD_BUFFER_TOKENS, eighth)
   const manualReserve = Math.min(MANUAL_FOLD_BUFFER_TOKENS, eighth)
   const effective = window - summaryReserve
-  const override = Number.parseInt(flagEnv('MERCURY_BLOCKING_LIMIT_OVERRIDE') ?? '', 10)
-  const blockingLimit = Number.isFinite(override) && override > 0 ? override : Math.max(1, effective - manualReserve)
-  const pct = pctOverride()
+  const blockingLimit = Math.max(1, effective - manualReserve)
   const fixedFloor = Math.ceil(Math.max(0, fixedTokens)) + Math.ceil(blockingLimit / 4)
-  const foldLine = pct === undefined
-    ? Math.max(1, blockingLimit - turnReserve, fixedFloor)
-    : Math.min(Math.max(1, Math.floor((effective * pct) / 100)), blockingLimit)
+  const foldLine = Math.max(1, blockingLimit - turnReserve, fixedFloor)
   return { summaryReserve, turnReserve, manualReserve, effective, blockingLimit, foldLine }
 }
 
@@ -93,19 +89,6 @@ export function getTurnReserveTokens(model: string): number {
 
 export function getAutoFoldThreshold(model: string): number {
   return foldWindowLimits(model).foldLine
-}
-
-function pctOverride(): number | undefined {
-  const pctRaw = flagEnv('MERCURY_AUTOCOMPACT_PCT_OVERRIDE')
-  if (pctRaw === undefined || pctRaw === '') return undefined
-  const pct = Number.parseFloat(pctRaw)
-  return Number.isFinite(pct) && pct > 0 && pct <= 100 ? pct : undefined
-}
-
-export function thresholdOverridden(): boolean {
-  const limitRaw = flagEnv('MERCURY_BLOCKING_LIMIT_OVERRIDE')
-  if (limitRaw !== undefined && limitRaw !== '') return true
-  return pctOverride() !== undefined
 }
 
 export function getAutoFoldThresholdWithFixed(model: string, fixedTokens: number): number {

@@ -12,7 +12,7 @@ import { withoutRetractedReplies, type CommittedTextRow } from '../midTurnText.j
 import { mergeRecordsContentKeyed } from '../recordIdentity.js'
 import type { SessionFactsV1 } from '../seatProjections.js'
 import { createProjectionFeed, HEARTBEAT_MS, type ProjectionFeedHandle } from '../projectionFeed.js'
-import { connectorTrace, emitAll, type Listeners } from './shared.js'
+import { emitAll, type Listeners } from './shared.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const IDLE_TRANSCRIPT_FLOOR_MS = 2000
@@ -156,7 +156,6 @@ export class TranscriptPart {
       row.type === 'system' && subtype === 'away_summary'
         ? this.displayRows.filter(d => !(d.row.type === 'system' && (d.row as { subtype?: string }).subtype === 'away_summary'))
         : this.displayRows
-    connectorTrace({ ev: 'display-row', sid: this.needs.record().sessionId, anchor: this.rawRecords.length, subtype: subtype ?? row.type, display: kept.length + 1 })
     this.displayRows = [...kept, { row, anchor: this.rawRecords.length }]
     this.paint()
   }
@@ -164,7 +163,6 @@ export class TranscriptPart {
   private releaseDisplayRowsPast(since: number): void {
     const kept = this.displayRows.filter(d => d.anchor <= since)
     if (kept.length === this.displayRows.length) return
-    connectorTrace({ ev: 'display-release', sid: this.needs.record().sessionId, since, released: this.displayRows.length - kept.length, display: kept.length })
     this.displayRows = kept
   }
 
@@ -203,7 +201,6 @@ export class TranscriptPart {
       } catch {
         sizeNow = -1
       }
-      connectorTrace({ ev: 'tick', sid: this.needs.record().sessionId, sizeNow, lastSize: this.lastSize, lastLen: this.lastLen })
       if (sizeNow === this.lastSize && this.lastLen >= 0) return
       if (sizeNow !== -1 && !this.feed.hasWatcher()) {
         this.armTranscriptWatcher()
@@ -229,7 +226,6 @@ export class TranscriptPart {
         since,
       )
       this.recordSigs = merge.sigs
-      connectorTrace({ ev: 'load', sid: this.needs.record().sessionId, rawLen: raw.length, reusedAll: merge.reusedAll, prevLen: this.rawRecords.length, since: chain.since, rewound: chain.rewound })
       if (merge.reusedAll) {
         this.needs.recomputeLive()
         return
@@ -249,7 +245,6 @@ export class TranscriptPart {
     } catch (error) {
       this.feed.forgetKey()
       if (fpNow !== null) this.transcriptUnreadableFp = fpNow
-      connectorTrace({ ev: 'tick-error', sid: this.needs.record().sessionId, message: error instanceof Error ? error.message : String(error) })
       if (this.needs.attached()) this.needs.recomputeLive()
     }
   }
@@ -309,7 +304,6 @@ export class TranscriptPart {
     if (atBirth.length > 0) this.painted = [...atBirth, ...this.painted]
     const waiting = held.filter(entry => (entry.row as { queued?: true }).queued === true)
     this.painted = placeEarlierArrivals(placeLocalCommandRows(this.needs.placeDelivered(this.painted)), waiting, this.needs.landingsAfter(waiting[0]?.seq ?? null))
-    connectorTrace({ ev: 'paint', sid: this.needs.record().sessionId, raw: this.rawRecords.length, display: this.displayRows.length, echoes: echoes.length, painted: this.painted.length, listeners: this.recordListeners.size })
     emitAll(this.recordListeners, 'records')
   }
 

@@ -6,7 +6,7 @@ import type { ContentBlockParam } from '../../message-shapes/wire.js'
 import type { PastedContent } from '../../../platform/config/schema.js'
 import { createUserMessage } from '../../message-shapes/factories.js'
 import type { SendReceiptV1, SendWordsOptions, WithdrawReceiptV1 } from '../types.js'
-import { connectorTrace, REFUSED_EMPTY, type SeatSend } from './shared.js'
+import { REFUSED_EMPTY, type SeatSend } from './shared.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { controlFrame } from './controlCarrier.js'
 
@@ -124,7 +124,6 @@ export class DeliveryPart {
       } else {
         const queuedNow = this.needs.factsBusy() || this.needs.folding()
         this.needs.dress(clientMessageId, queuedNow ? 'queued' : 'delivered')
-        connectorTrace({ ev: 'send', sid: this.needs.sessionId(), state: queuedNow ? 'queued' : 'delivered' })
       }
       this.retainedSend = state === 'held' || state === 'failed' ? { draftKey, id: clientMessageId, sentAtMs: send.sentAtMs } : null
       if (state === 'delivered') this.needs.sendDelivered()
@@ -238,10 +237,8 @@ export class DeliveryPart {
       if (send.state === 'taken') return taken
     }
     this.needs.markWithdrawing(clientMessageId, true)
-    connectorTrace({ ev: 'withdraw', sid: this.needs.sessionId(), state: send.state })
     const refuse = (detail: string): WithdrawReceiptV1 => {
       this.needs.markWithdrawing(clientMessageId, false)
-      connectorTrace({ ev: 'withdrawn', sid: this.needs.sessionId(), withdrawn: false, reason: 'refused' })
       return { withdrawn: false, reason: 'refused', detail }
     }
     try {
@@ -251,7 +248,6 @@ export class DeliveryPart {
         this.needs.withdrawn(clientMessageId)
         this.needs.paint()
         this.needs.wakeLive()
-        connectorTrace({ ev: 'withdrawn', sid: this.needs.sessionId(), withdrawn: true })
         const source = send.source
         return {
           withdrawn: true,
@@ -264,7 +260,6 @@ export class DeliveryPart {
         return refuse(typeof reply.detail === 'string' && reply.detail !== '' ? reply.detail : 'the daemon refused the withdraw')
       }
       this.needs.markWithdrawing(clientMessageId, false)
-      connectorTrace({ ev: 'withdrawn', sid: this.needs.sessionId(), withdrawn: false, reason: reply.reason })
       if (reply.reason === 'taken') {
         this.needs.dress(clientMessageId, 'taken')
         return taken

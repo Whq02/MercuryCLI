@@ -46,7 +46,7 @@ import { estimateMessageTokens } from './pruneToolResults.js'
 import { runPostFoldCleanup } from './postFoldCleanup.js'
 import { trySessionNotesFold, shouldUseSessionNotesFold } from './sessionNotesFold.js'
 import { APIUserAbortError } from '../request-parts/sdkErrors.js'
-import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, getModelFoldThreshold, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, thresholdOverridden, windowHolding } from '../compaction-window/autoFoldWindow.js'
+import { calculateTokenWarningState, getAutoFoldThreshold, getAutoFoldThresholdWithFixed, getBlockingLimit, getEffectiveContextWindowSize, getModelFoldThreshold, isAutoFoldEnabled, SUMMARY_RESERVE_MAX_WINDOW_DIVISOR, windowHolding } from '../compaction-window/autoFoldWindow.js'
 import { workingWindow, type WindowHolder } from './windowHold.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -534,7 +534,7 @@ export async function autoFoldIfNeeded(
     if (shouldFold && messages.length === 0) {
       return notFolded({ measuredRawTokenCount })
     }
-    if (shouldFold && !thresholdOverridden()) {
+    if (shouldFold) {
       fixedTokens =
         readRequestGauge(messages, model)?.fixed.tokens ??
         (await estimateFixedRequestTokens(toolUseContext, cacheSafeParams))
@@ -598,7 +598,7 @@ export async function autoFoldIfNeeded(
 
   const fixedOverflow = detectFixedPrefixOverflow(messages, model, snipTokensFreed, fixedTokens)
   if (fixedOverflow !== null) {
-    if (!forced && !asked && !thresholdOverridden()) {
+    if (!forced && !asked) {
       if (queuedFold?.fresh === true) {
         asked = true
         logForDebugging(

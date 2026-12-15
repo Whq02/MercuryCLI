@@ -12,7 +12,7 @@ import { IDLE_LIVE, type LiveTurnFactsV1, type SeatStatusV1, type SessionLiveV1 
 import { progressStarts, readSessionProgress, type SessionProgressEntryV1, type SessionTailV1 } from '../seatProjections.js'
 import type { WorkRowV1 } from '../types.js'
 import { workChipLine, workCounts } from '../workCounts.js'
-import { connectorTrace, emitAll, type Listeners } from './shared.js'
+import { emitAll, type Listeners } from './shared.js'
 import { startInterval, stopInterval } from '../../../platform/async/timers.js'
 
 const LIVENESS_TICK_MS = 1000
@@ -386,7 +386,6 @@ export class LivePart {
         { inFlight, turnStartedAtMs: this.needs.transcriptLive().turnStartedAtMs },
       )
       if (release !== null) {
-        connectorTrace({ ev: 'latch-release', sid: this.needs.sessionId(), road: release })
         this.interruptPressedAtMs = null
         this.interrupting = false
         this.hardStopping = false
@@ -433,7 +432,6 @@ export class LivePart {
       this.needs.tailInterrupted(this.interruptPressedAtMs)
     }
     emitAll(this.liveListeners, 'live')
-    connectorTrace({ ev: 'interrupt', sid: this.needs.sessionId(), hard, turnStartedAtMs: this.needs.transcriptLive().turnStartedAtMs })
     const undo = (): void => {
       if (hard) this.hardStopping = false
       else {

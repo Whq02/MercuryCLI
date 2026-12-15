@@ -3,7 +3,7 @@ import { createStreamingTailStore, type StreamingTailStore } from '../../message
 import { computeTailRelease } from '../../message-shapes/tailRetirement.js'
 import { createTextRow, textRowLanded, type CommittedTextRow } from '../midTurnText.js'
 import type { SessionTailV1 } from '../seatProjections.js'
-import { connectorTrace, ECHO_RETIRE_MS } from './shared.js'
+import { ECHO_RETIRE_MS } from './shared.js'
 
 interface TailNeeds {
   sessionId(): string
@@ -83,7 +83,6 @@ export class TailPart {
     this.interruptedMessageId = this.tailStore.readIds().current ?? this.tailMessageId
     if (this.interruptedMessageId !== null) {
       if (this.textRows.length > 0) {
-        connectorTrace({ ev: 'interrupted-rows-dropped', sid: this.needs.sessionId(), count: this.textRows.length })
         this.textRows = []
         this.needs.paint()
       }
@@ -101,7 +100,6 @@ export class TailPart {
       this.withdrawnMessageId = withdrawn
       const kept = this.textRows.filter(committed => committed.messageId !== withdrawn)
       if (kept.length !== this.textRows.length) {
-        connectorTrace({ ev: 'withdrawn-rows-dropped', sid: this.needs.sessionId(), count: this.textRows.length - kept.length })
         this.textRows = kept
         this.needs.paint()
       }
@@ -142,7 +140,6 @@ export class TailPart {
     if (id === null) return 'unidentified'
     if (id === this.interruptedMessageId || id === this.withdrawnMessageId) {
       this.tailSeq = null
-      connectorTrace({ ev: id === this.withdrawnMessageId ? 'withdrawn-text-dropped' : 'interrupted-text-dropped', sid: this.needs.sessionId(), chars: text.length })
       return 'dropped'
     }
     if (computeTailRelease(this.needs.rows(), { current: id, settled: null }).publishedShown) {
@@ -153,7 +150,6 @@ export class TailPart {
     const row = createTextRow({ messageId: id, text, phase: this.tailStore.readPhase(), atMs, model: this.needs.model() })
     this.textRows = [...this.textRows, { seq, sinceMs: this.tailSinceMs, atMs, messageId: id, text, row }]
     this.tailSeq = null
-    connectorTrace({ ev: 'text-row', sid: this.needs.sessionId(), seq, chars: text.length })
     return 'committed'
   }
 
@@ -162,14 +158,12 @@ export class TailPart {
     const now = Date.now()
     const kept = this.textRows.filter(committed => now - committed.atMs <= ECHO_RETIRE_MS && !this.landedAt(committed.messageId, committed.text, committed.seq))
     if (kept.length === this.textRows.length) return false
-    connectorTrace({ ev: 'text-row-landed', sid: this.needs.sessionId(), count: this.textRows.length - kept.length })
     this.textRows = kept
     return true
   }
 
   retireTextRowsWithRunner(): void {
     if (this.textRows.length === 0) return
-    connectorTrace({ ev: 'lost', sid: this.needs.sessionId(), reason: 'runner-relaunched-text', count: this.textRows.length })
     this.textRows = []
     this.needs.paint()
   }

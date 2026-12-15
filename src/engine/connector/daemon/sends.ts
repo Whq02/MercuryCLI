@@ -4,7 +4,7 @@ import { createNoticeRow, deliveredNoticeRow, foldClockOf, isNoticeFact, isNotic
 import type { LostLineV1 } from '../seatLive.js'
 import type { SessionFactsV1 } from '../seatProjections.js'
 import type { RecallableSendV1 } from '../types.js'
-import { connectorTrace, ECHO_RETIRE_MS, type SeatSend } from './shared.js'
+import { ECHO_RETIRE_MS, type SeatSend } from './shared.js'
 
 const UUID_SHAPE = Object.freeze(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
 
@@ -98,7 +98,6 @@ export class SendsPart {
       this.sends = [...this.sends, { clientMessageId: key, text: entry.value, sentAtMs: atMs, state: 'queued', mode: 'prompt' }]
       this.stampArrival(key, atMs)
       this.echoRows.set(key, createNoticeRow(entry.value, atMs, entry.origin))
-      connectorTrace({ ev: 'notice', sid: this.needs.sessionId(), state: 'queued' })
       born = true
     }
     if (this.sends.length === 0) return
@@ -184,7 +183,6 @@ export class SendsPart {
     this.sends = this.sends.filter(s => !gone.has(s.clientMessageId))
     if (this.sends.length === 0) this.textRetiredRowUuids.clear()
     this.lostLineNotice = { text: this.needs.lostWithRunnerLine(lost.map(s => s.source?.text ?? s.text)), atMs: Date.now() }
-    connectorTrace({ ev: 'lost', sid: this.needs.sessionId(), reason: 'runner-relaunched', count: lost.length })
     this.needs.paint()
     this.needs.wakeLive()
   }
@@ -193,7 +191,6 @@ export class SendsPart {
     this.sends = this.sends.filter(s => s.clientMessageId !== clientMessageId)
     this.echoRows.delete(clientMessageId)
     if (this.sends.length === 0) this.textRetiredRowUuids.clear()
-    connectorTrace({ ev: 'lost', sid: this.needs.sessionId(), reason: 'unknown' })
     this.needs.paint()
     this.needs.wakeLive()
   }
@@ -270,7 +267,6 @@ export class SendsPart {
       return !this.needs.factsBusy() && (s.state === 'pending' || s.state === 'delivered')
     })
     if (retired === 0 && this.sends.length === before) return false
-    connectorTrace({ ev: 'send-landed', sid: this.needs.sessionId(), count: Math.max(retired, before - this.sends.length) })
     if (this.sends.length === 0) this.textRetiredRowUuids.clear()
     return true
   }

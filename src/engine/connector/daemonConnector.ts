@@ -76,7 +76,6 @@ import { DeliveryPart } from './daemon/delivery.js'
 import { FactsPart } from './daemon/facts.js'
 import { FoldPart } from './daemon/fold.js'
 import { SendsPart } from './daemon/sends.js'
-import { connectorTrace } from './daemon/shared.js'
 import { TailPart } from './daemon/tail.js'
 import { LivePart } from './daemon/live.js'
 import { WorkPart } from './daemon/work.js'
@@ -516,7 +515,6 @@ abstract class ConnectorOwnWork extends ConnectorHandOffs {
   attach(): Promise<void> {
     if (this.attached) return Promise.resolve()
     this.attached = true
-    connectorTrace({ ev: 'attach', sid: this.record.sessionId, raw: this.transcriptPart.rows().length, display: this.transcriptPart.displayCount() })
     this.transcriptPart.armTranscriptWatcher()
     this.transcriptPart.armTranscriptTimer()
     this.factsFeed.start()
@@ -534,7 +532,6 @@ abstract class ConnectorOwnWork extends ConnectorHandOffs {
     if (!this.attached) return
     this.attached = false
     this.livePart.syncLivenessTicker(false)
-    connectorTrace({ ev: 'detach', sid: this.record.sessionId, raw: this.transcriptPart.rows().length, display: this.transcriptPart.displayCount() })
     this.transcriptPart.detached()
     this.factsFeed.stop()
     this.asksFeed.stop()
@@ -634,7 +631,6 @@ abstract class ConnectorOwnWork extends ConnectorHandOffs {
     this.sendsPart.reconcileQueuedSends(next)
     this.completionPart.refreshWorkerTurnMarks()
     this.recomputeLive()
-    connectorTrace({ ev: 'facts', sid: this.record.sessionId, busy: next.busy, atMs: next.atMs, queue: next.queue?.length ?? 0, sends: this.sendsPart.states(), inFlight: this.livePart.live().inFlight, ...this.livePart.pressed() })
     this.factsPart.wake(modelMoved, modeMoved)
     const answered = endedRunResults(this.transcriptPart.kept(), this.factsPart.read(), this.carrierPart.gone())
     const answeredMoved = answered.length !== this.transcriptPart.answered().length || answered.some((row, at) => row !== this.transcriptPart.answered()[at])
