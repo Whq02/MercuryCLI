@@ -399,7 +399,7 @@ function noteChipFailure(chip, err) {
 }
 process.on('exit', () => {
   try {
-    if (ONESHOT || chipReadFailures.length === 0) return
+    if (chipReadFailures.length === 0) return
     process.stderr.write(
       'mercury splash: chip read failure(s) — ' + chipReadFailures.join(' · ') + '\n',
     )
@@ -715,7 +715,7 @@ function projectHomeDir(root) {
 }
 function computeCertInfo() {
   try {
-    const o = JSON.parse(readFileSync(join(projectHomeDir(ENV.MERCURY_HEALTH_STATE_DIR || process.cwd()), 'health', 'last-cert.json'), 'utf8'))
+    const o = JSON.parse(readFileSync(join(projectHomeDir(process.cwd()), 'health', 'last-cert.json'), 'utf8'))
     if (o && typeof o.verdict === 'string') {
       const t = Date.parse(o.ranAt)
       return { verdict: o.verdict, age: Number.isFinite(t) ? fmtAge(Date.now() - t) : null }
@@ -731,7 +731,6 @@ const LAUNCH_ID = process.env.MERCURY_LAUNCH_ID || null
 function writeSplashAction(action, dir) {
   lastSplashAction = action
   lastSplashActionDir = dir || null
-  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return
   try {
     mkdirSync(CONFIG_HOME, { recursive: true })
     writeFileSync(
@@ -749,7 +748,6 @@ function writeSplashAction(action, dir) {
 }
 
 function writeScreenReceipt(screen) {
-  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return
   try {
     mkdirSync(CONFIG_HOME, { recursive: true })
     writeFileSync(
@@ -764,23 +762,6 @@ function writeScreenReceipt(screen) {
         screen,
       }) + '\n',
     )
-  } catch { }
-}
-
-function stampBootAttempt() {
-  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return
-  try {
-    const p = join(CONFIG_HOME, 'boot-attempts.json')
-    let attempts = []
-    try {
-      const o = JSON.parse(readFileSync(p, 'utf8'))
-      if (o && o.version === 1 && Array.isArray(o.attempts)) {
-        attempts = o.attempts.filter(t => typeof t === 'number')
-      }
-    } catch { }
-    attempts.push(Date.now())
-    if (attempts.length > 20) attempts = attempts.slice(-20)
-    writeFileSync(p, JSON.stringify({ version: 1, attempts }) + '\n')
   } catch { }
 }
 
@@ -886,7 +867,6 @@ function composeMenu(cols) {
 
 let gitProbe = null
 function gitEnvTail() {
-  if (ENV.MERCURY_SPLASH_ONESHOT === '1') return ''
   if (gitProbe === null) {
     try {
       const b = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
@@ -917,13 +897,11 @@ let rowsAvail = Math.max(8, out.rows || 24)
 const computeMenuAvailable = () => MENU.length > 0 && cols >= 64 && rowsAvail >= 13
 let menuAvailable = computeMenuAvailable()
 
-const ONESHOT = ENV.MERCURY_SPLASH_ONESHOT === '1'
-let view = ENV.MERCURY_SPLASH_VIEW === 'menu' && menuAvailable ? 'menu' : 'lockup'
+let view = 'lockup'
 
 const _fsRaw = String(ENV.MERCURY_FULLSCREEN ?? '').toLowerCase().trim()
-const HOLD_ALT_FOR_HANDOFF = _fsRaw === '' || !['0', 'false', 'no', 'off'].includes(_fsRaw)
-const CINEMATIC = HOLD_ALT_FOR_HANDOFF && !ENV.MERCURY_SPLASH_VIEW
-if (CINEMATIC && !ONESHOT) tellParent('\x06')
+const CINEMATIC = _fsRaw === '' || !['0', 'false', 'no', 'off'].includes(_fsRaw)
+if (CINEMATIC) tellParent('\x06')
 
 const OSC11_GROUND =
   TRUECOLOR && ENV.MERCURY_OASIS_BG !== '0'
@@ -952,7 +930,6 @@ function composeCinematicHero(C, Rw) {
 
 const glowEnabled = () =>
   TRUECOLOR &&
-  !ONESHOT &&
   !CINEMATIC &&
   ENV.MERCURY_REDUCED_MOTION !== '1'
 let glowTimer = null
@@ -1039,7 +1016,7 @@ function paintView() {
   out.write(framed(viewRows()))
 }
 function rowsEveryContinueTargetKeeps(firstRows) {
-  if (!CINEMATIC || ONESHOT || view !== 'lockup' || askedTruecolor !== null) return null
+  if (!CINEMATIC || view !== 'lockup' || askedTruecolor !== null) return null
   const tried = [null, { base: 'a', ageMs: 0, cross: false }, { base: 'b', ageMs: 0, cross: true }, { base: 'b'.repeat(200), ageMs: 0, cross: true }].map(target => {
     continueTargetTried = target
     return viewRows()
@@ -1113,8 +1090,8 @@ if (frameInputs.recording) {
   frameInputs.recording = false
   settleLaunchFrame(firstRows)
 }
-const provenance = ONESHOT ? null : startProvenance()
-if (CINEMATIC && !ONESHOT) {
+const provenance = startProvenance()
+if (CINEMATIC) {
   setImmediate(() => {
     if (leaving || exiting) return
     leaving = true
@@ -1192,7 +1169,7 @@ function sayOnMainScreen(leave, after) {
   out.write(after)
 }
 function restoreAndBrand() {
-  if (HOLD_ALT_FOR_HANDOFF && !cancelled) {
+  if (CINEMATIC && !cancelled) {
     const C = Math.max(24, out.columns || 80)
     const Rw = Math.max(8, out.rows || 24)
     const parkInk = TRUECOLOR
@@ -1208,7 +1185,6 @@ function restoreAndBrand() {
     )
     screenAtExit = 'held'
     writeScreenReceipt('held')
-    stampBootAttempt()
   } else {
     if (OSC11_GROUND) out.write('\x1b]111\x07')
     out.write('\x1b[?1007l')
@@ -1216,9 +1192,8 @@ function restoreAndBrand() {
     out.write('\x1b[?25h')
     screenAtExit = 'restored'
     writeScreenReceipt('restored')
-    if (!cancelled) stampBootAttempt()
   }
-  if (!(HOLD_ALT_FOR_HANDOFF && !cancelled && Number.isInteger(TELL_FD) && TELL_FD >= 3)) {
+  if (!(CINEMATIC && !cancelled && Number.isInteger(TELL_FD) && TELL_FD >= 3)) {
     try { process.stdin.setRawMode(false) } catch { }
   }
 }
@@ -1301,16 +1276,11 @@ out.on('resize', () => {
   }, 60)
 })
 
-if (ONESHOT) {
-  setTimeout(() => process.exit(0), 2000)
-  out.write('\x1b[?25h', () => process.exit(0))
-} else {
-  for (const f of ['splash-action.json', 'splash-action.txt']) {
-    try {
-      const p = join(CONFIG_HOME, f)
-      if (Date.now() - statSync(p).mtimeMs > 10 * 60 * 1000) unlinkSync(p)
-    } catch { }
-  }
+for (const f of ['splash-action.json', 'splash-action.txt']) {
+  try {
+    const p = join(CONFIG_HOME, f)
+    if (Date.now() - statSync(p).mtimeMs > 10 * 60 * 1000) unlinkSync(p)
+  } catch { }
 }
 
 let mercuryReady = false
@@ -1334,7 +1304,7 @@ function watchReadiness() {
   channel.on('end', onReady)
   channel.on('error', onReady)
 }
-if (CINEMATIC && !ONESHOT) watchReadiness()
+if (CINEMATIC) watchReadiness()
 
 function launch() {
   if (sweepEnabled()) void sweep()
@@ -1395,7 +1365,7 @@ process.stdin.on('data', buf => {
   if (stripped.text !== '') feedInput(stripped.text)
   if (replyPending === '' && pendingExit) finishPendingExit()
 })
-if (!ONESHOT && queuedBeforePaint !== '') {
+if (queuedBeforePaint !== '') {
   const early = queuedBeforePaint
   queuedBeforePaint = ''
   feedInput(early)
@@ -1447,6 +1417,3 @@ function handleKey(s) {
 }
 process.on('SIGINT', cancelExit)
 process.on('SIGTERM', cancelExit)
-const idleRaw = Number(ENV.MERCURY_SPLASH_IDLE_MS)
-const IDLE_MS = Number.isFinite(idleRaw) && idleRaw >= 500 ? idleRaw : 30 * 60 * 1000
-if (!CINEMATIC) setTimeout(cancelExit, IDLE_MS).unref?.()

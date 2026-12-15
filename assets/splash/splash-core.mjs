@@ -266,7 +266,7 @@ export function truecolorEchoOf(setting) {
   return /(?:^|;)48[:;]2[:;](?:\d*[:;])?1[:;]2[:;]3(?:;|m|$)/.test(setting)
 }
 export function truecolorAskableOf(env, platform = process.platform) {
-  if (platform === 'win32' || env.MERCURY_SPLASH_ONESHOT === '1') return false
+  if (platform === 'win32') return false
   const fc = env.FORCE_COLOR
   if (Boolean(env.NO_COLOR) && (fc === undefined || !['', '1', '2', '3', 'true'].includes(fc))) return false
   if (fc !== undefined || env.TMUX || env.STY || env.TERM_PROGRAM === 'Apple_Terminal' || env.MERCURY_TRUECOLOR !== undefined) return false
