@@ -7,15 +7,15 @@ import { localServerName } from '../../../models/roads/local/localCatalogue.js'
 import { cachedLocalModels, type LocalModelRecord } from '../../../models/roads/local/localDiscovery.js'
 import { isLoopbackUrl } from '../../../models/roads/privacyLevel.js'
 import type { EngineModelRow, EngineServed } from '../../../models/local-engine/contracts.js'
-import { engineMachineOf, findLocalEngine, type EngineIo, type LocalEngine } from '../../../models/local-engine/engine.js'
+import { engineMachineOf, findLocalEngine, type LocalEngine } from '../../../models/local-engine/engine.js'
 import type { EngineMachine } from '../../../models/local-engine/fit.js'
 import { hfCacheRoot } from '../../../models/local-engine/hfCache.js'
 import { llamaCppInstallPlan, type LlamaCppInstallPlan } from '../../../models/local-engine/install.js'
-import { bestEngineFit, hfCacheWords, readEngineInventory, type EngineServedRow, type InventoryIo } from '../../../models/local-engine/inventory.js'
+import { bestEngineFit, hfCacheWords, readEngineInventory, type EngineServedRow } from '../../../models/local-engine/inventory.js'
 import { pullPercent, type PullPace } from '../../../models/local-engine/pull.js'
 import type { EngineRefusal } from '../../../models/local-engine/refusal.js'
-import { ENGINE_DEFAULT_PORT, ENGINE_HOST, engineHeldBytes, rememberedEnginePort, servedByEngine, type EngineAddress, type ServeIo } from '../../../models/local-engine/serve.js'
-import { ENGINE_WORDS, type GraphicsDrivers } from '../../../models/local-engine/server/identity.js'
+import { ENGINE_DEFAULT_PORT, ENGINE_HOST, engineHeldBytes, rememberedEnginePort, servedByEngine, type EngineAddress } from '../../../models/local-engine/serve.js'
+import { ENGINE_WORDS } from '../../../models/local-engine/server/identity.js'
 import { engineCheckpointOf } from '../../../models/local-engine/server/models.js'
 import type { EnginePickerFacts, EngineRowAct } from '../../../screen/local-engine/engineRows.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -39,16 +39,6 @@ export type EngineFacts = {
   acts: Readonly<Record<string, EngineRoadAct>>
   port: { next: number; busy?: { port: number; answersAs: string } }
   disk?: { freeBytes: number; cacheWords: string }
-}
-
-type FactsIo = EngineIo & Omit<InventoryIo, 'served'> & Pick<ServeIo, 'servedFile' | 'helperFile'> & {
-  served?: readonly EngineServed[]
-  engine?: LocalEngine
-  arch?: string
-  drivers?: () => Promise<GraphicsDrivers>
-  glibc?: () => Promise<string | undefined>
-  localModels?: () => readonly LocalModelRecord[]
-  diskFreeBytes?: (path: string) => number | undefined
 }
 
 function defaultDiskFree(path: string): number | undefined {
@@ -76,9 +66,9 @@ export function loopbackPortOf(baseUrl: string): number | undefined {
   return loopbackAddressOf(baseUrl)?.port
 }
 
-function helperServed(io: FactsIo): readonly EngineServed[] {
+function helperServed(): readonly EngineServed[] {
   try {
-    return servedByEngine({ ...io, role: 'helper' })
+    return servedByEngine({ role: 'helper' })
   } catch (error) {
     passedOver(error)
     return []
@@ -95,32 +85,32 @@ function servedOutside(records: readonly LocalModelRecord[], served: readonly En
   })
 }
 
-export async function readEngineFacts(io: FactsIo = {}, acts: Readonly<Record<string, EngineRoadAct>> = {}): Promise<EngineFacts> {
-  const platform = io.platform ?? process.platform
-  const engine = io.engine ?? (await findLocalEngine(io))
-  const served = io.served ?? servedByEngine(io)
+export async function readEngineFacts(io: { engine?: LocalEngine } = {}, acts: Readonly<Record<string, EngineRoadAct>> = {}): Promise<EngineFacts> {
+  const platform = process.platform
+  const engine = io.engine ?? (await findLocalEngine())
+  const served = servedByEngine()
   const free = await readAvailableRamBytes()
-  const machine = io.machine ?? { ...engineMachineOf(io, engine.llamacpp), ...(free > 0 ? { freeBytes: free + served.reduce((sum, row) => sum + engineHeldBytes(row, 'memory'), 0) } : {}) }
-  const records = io.localModels?.() ?? cachedLocalModels()
-  const own = [...served, ...helperServed(io)].map(row => row.port)
+  const machine = { ...engineMachineOf({}, engine.llamacpp), ...(free > 0 ? { freeBytes: free + served.reduce((sum, row) => sum + engineHeldBytes(row, 'memory'), 0) } : {}) }
+  const records = cachedLocalModels()
+  const own = [...served, ...helperServed()].map(row => row.port)
   const outside = servedOutside(records, served, own)
-  const rows = readEngineInventory({ ...io, machine, served: [...served, ...outside] }).map(row => (outside.some(live => live.repo === row.repo) ? { ...row, outside: true as const } : row))
-  const preferred = served[0]?.port ?? rememberedEnginePort(io) ?? ENGINE_DEFAULT_PORT
+  const rows = readEngineInventory({ machine, served: [...served, ...outside] }).map(row => (outside.some(live => live.repo === row.repo) ? { ...row, outside: true as const } : row))
+  const preferred = served[0]?.port ?? rememberedEnginePort() ?? ENGINE_DEFAULT_PORT
   const taken = served.length > 0 ? undefined : records.find(record => loopbackPortOf(record.baseUrl) === preferred)
-  const root = io.cacheRoot ?? hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
-  const freeBytes = (io.diskFreeBytes ?? defaultDiskFree)(root)
+  const root = hfCacheRoot()
+  const freeBytes = defaultDiskFree(root)
   return {
     platform,
     engine,
     machine,
-    install: await llamaCppInstallPlan(engine, { platform, ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.env !== undefined ? { env: io.env } : {}), ...(io.drivers !== undefined ? { drivers: io.drivers } : {}), ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) }),
+    install: await llamaCppInstallPlan(engine, { platform }),
     rows,
     served,
     ownPorts: [...own, ...outside.map(row => row.port)],
     outsideAt: outside.map(({ host, port }) => ({ host, port })),
     acts,
     port: taken === undefined ? { next: preferred } : { next: preferred + 1, busy: { port: preferred, answersAs: localServerName(taken) } },
-    ...(freeBytes !== undefined ? { disk: { freeBytes, cacheWords: hfCacheWords(root, io.home ?? homedir()) } } : {}),
+    ...(freeBytes !== undefined ? { disk: { freeBytes, cacheWords: hfCacheWords(root, homedir()) } } : {}),
   }
 }
 
