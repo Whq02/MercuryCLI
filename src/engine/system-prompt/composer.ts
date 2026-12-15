@@ -16,8 +16,7 @@ export interface ComposerStaticSection {
 
 interface ComposerDynamicSpec {
   name: string
-  cacheClass: PromptSectionClass | 'turn'
-  cacheBreak: boolean
+  cacheClass: PromptSectionClass
 }
 
 export interface PromptParts {
@@ -38,12 +37,7 @@ export function composeSystemPrompt(parts: PromptParts): string[] {
   const absentDynamic = parts.dynamicSpecs
     .map((spec, i) => ({ spec, resolved: parts.dynamicResolved[i] }))
     .filter(x => x.resolved == null)
-    .map(x => ({
-      name: x.spec.name,
-      reason: x.spec.cacheBreak
-        ? 'computed null this turn (uncached section)'
-        : 'computed null (capability gated off or nothing to say)',
-    }))
+    .map(x => ({ name: x.spec.name, reason: 'computed null (capability gated off or nothing to say)' }))
   recordPromptComposition({ contract, composedSegments: composed, absentDynamic })
 
   return composed

@@ -6,10 +6,6 @@ type McpInstructionsDelta = { addedNames: string[]; addedBlocks: string[]; remov
 
 type ClientSideInstruction = { serverName: string; block: string }
 
-export function isMcpInstructionsDeltaEnabled(): boolean {
-  return true
-}
-
 type DeltaAttachmentMessage = {
   type: 'attachment'
   attachment: { type: 'mcp_instructions_delta'; addedNames: string[]; removedNames: string[] }

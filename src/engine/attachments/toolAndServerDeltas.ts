@@ -6,7 +6,6 @@ import { conversationRosterKey, engineRosterSeat, heldToolsAtLastPlan, planToolP
 import { isDeferredToolFor } from '../../tools/tool-search/prompt.js'
 import {
   getMcpInstructionsDelta,
-  isMcpInstructionsDeltaEnabled,
 } from '../../integrations/mcp/mcpInstructionsDelta.js'
 import { mcpServerFailedWords, mcpServersFailed } from '../../integrations/mcp/utils.js'
 import {
@@ -119,7 +118,6 @@ export function getMcpInstructionsDeltaAttachment(
   _model: string,
   messages: Message[] | undefined,
 ): Attachment[] {
-  if (!isMcpInstructionsDeltaEnabled()) return []
   const delta = getMcpInstructionsDelta(mcpClients, messages ?? [], [])
   return delta ? [{ type: 'mcp_instructions_delta', ...delta }] : []
 }

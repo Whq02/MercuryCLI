@@ -196,7 +196,7 @@ export function buildBehaviourContract(parts: PromptParts): BehaviourContract {
     push(
       'dynamic',
       spec?.name ?? `dynamic-${index}`,
-      spec?.cacheBreak ? 'turn' : (spec?.cacheClass ?? 'session'),
+      spec?.cacheClass ?? 'session',
       text,
     )
   })

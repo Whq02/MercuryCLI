@@ -42,7 +42,7 @@ export async function fetchSystemPromptParts(input: PromptInputs): Promise<Promp
     return { defaultSystemPrompt: [], userContext: await getUserContext(), systemContext: {} }
   }
   const pending = {
-    defaultSystemPrompt: getSystemPrompt(input.tools, input.engineModel, input.mcpClients, input.permissionMode, input.memoryTask),
+    defaultSystemPrompt: getSystemPrompt(input.tools, input.engineModel, input.permissionMode, input.memoryTask),
     userContext: getUserContext(), systemContext: getSystemContext(),
   }
   const [prompt, user, system] = await Promise.all([pending.defaultSystemPrompt, pending.userContext, pending.systemContext])

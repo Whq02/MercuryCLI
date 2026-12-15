@@ -385,7 +385,7 @@ async function countSystemPrompt(
   requestSystem: TextBlockParam[]
 }> {
   const options = toolUseContext?.options
-  const defaultSystemPrompt = await getSystemPrompt(tools, model, options?.mcpClients)
+  const defaultSystemPrompt = await getSystemPrompt(tools, model)
   const effectiveSystemPrompt = buildEffectiveSystemPrompt({
     mainThreadAgentDefinition,
     toolUseContext: toolUseContext ?? ({ options: {} } as Pick<ToolUseContext, 'options'>),

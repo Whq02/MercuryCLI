@@ -18,7 +18,6 @@ import {
 } from './mercuryContract.js'
 import { getAntiSycophancyAlwaysOnSection } from './antiSycophancy.js'
 import { isEnvTruthy } from '../../platform/environment/envUtils.js'
-import { isMcpInstructionsDeltaEnabled } from '../../integrations/mcp/mcpInstructionsDelta.js'
 import { getVulcanSection } from '../../integrations/vulcan/vulcanGates.js'
 import { getModelKnowledgeCutoff } from '../../models/facts/capabilities.js'
 import { declaredRouteOf } from '../../models/roads/routeLaw.js'
@@ -35,7 +34,6 @@ import { noteSessionEngine } from '../../sessions/mneme/lineageSession.js'
 import { mnemeEnabled } from '../../sessions/mneme/mnemeGates.js'
 import { mnemeProjectKey } from '../../sessions/mneme/paths.js'
 import {
-  DANGEROUS_uncachedSystemPromptSection,
   keyedSystemPromptSection,
   onSystemPromptSectionsCleared,
   resolveSystemPromptSections,
@@ -62,7 +60,6 @@ import {
 import { getHarnessMapSection } from '../../screen/cockpit-gauges/harnessMap.js'
 import { missionSection, missionSectionKey, type ServedMission } from '../../sessions/mission/served.js'
 import type { Tools } from '../../tools/kit/tool.js'
-import type { MCPServerConnection } from '../../integrations/mcp-shapes/mcpServerRecords.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { mainSeatLaw, promptTierOf } from './promptTier.js'
 import { buildScoutPrompt, searchToolGuidance } from '../../tools/crewmate/built-in/mercuryScoutAgent.js'
@@ -273,14 +270,6 @@ function missionSpec() {
   return keyedSystemPromptSection('mission', () => missionSectionKey(servedMissionHere()), () => missionSection(servedMissionHere()), 'project')
 }
 
-function mcpInstructionsSpec(mcpClients: MCPServerConnection[] | undefined) {
-  return DANGEROUS_uncachedSystemPromptSection(
-    'mcp_instructions',
-    () => (isMcpInstructionsDeltaEnabled() ? null : buildMcpInstructionsSection(mcpClients ?? [])),
-    'servers connect and disconnect between turns',
-  )
-}
-
 async function closingSections(): Promise<{ modeSections: NamedSection[]; wrapperSections: NamedSection[]; antiSycSections: string[] }> {
   const modeSections: NamedSection[] = []
   const [vulcan] = await resolveSystemPromptSections([
@@ -357,7 +346,6 @@ function languageSpec() {
 export async function getSystemPrompt(
   tools: Tools,
   model: string,
-  mcpClients?: MCPServerConnection[],
   permissionMode?: import('../../permissions/rules/permissions.js').InternalPermissionMode,
   memoryTask?: import('../../sessions/mneme/entryKnapsack.js').StartTask,
 ): Promise<string[]> {
@@ -405,7 +393,6 @@ export async function getSystemPrompt(
       memoryAtStartSpec(localStartTask(memoryTask)),
       entryPageSpec(),
       systemPromptSection('local_scratchpad', () => scratchpadLineFor(), 'session'),
-      mcpInstructionsSpec(mcpClients),
     ]
     const [dynamicResolved, closing] = await Promise.all([
       resolveSystemPromptSections(dynamicSpecs),
@@ -417,7 +404,7 @@ export async function getSystemPrompt(
         { name: 'head', cacheClass: 'project', text: frozenHead ?? liveHead },
       ],
       dynamicBoundary: [],
-      dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheClass: spec.sectionClass, cacheBreak: spec.cacheBreaking })),
+      dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheClass: spec.sectionClass })),
       dynamicResolved,
       wrapperSections: closing.wrapperSections,
       modeSections: closing.modeSections,
@@ -457,7 +444,6 @@ export async function getSystemPrompt(
     memoryAtStartSpec(memoryTask),
     entryPageSpec(),
     systemPromptSection('scratchpad', () => scratchpadLineFor(), 'session'),
-    mcpInstructionsSpec(mcpClients),
   ]
   const [dynamicResolved, closing] = await Promise.all([
     resolveSystemPromptSections(dynamicSpecs),
@@ -469,22 +455,10 @@ export async function getSystemPrompt(
       { name: 'head', cacheClass: 'project', text: frozenHead ?? liveHead },
     ],
     dynamicBoundary: [],
-    dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheClass: spec.sectionClass, cacheBreak: spec.cacheBreaking })),
+    dynamicSpecs: dynamicSpecs.map(spec => ({ name: spec.name, cacheClass: spec.sectionClass })),
     dynamicResolved,
     wrapperSections: closing.wrapperSections,
     modeSections: closing.modeSections,
     antiSycSections: closing.antiSycSections,
   })
-}
-
-function buildMcpInstructionsSection(clients: MCPServerConnection[]): string | null {
-  const blocks: string[] = []
-  for (const client of clients) {
-    if (client.type !== 'connected') continue
-    if (client.instructions !== undefined && client.instructions !== '') {
-      blocks.push(`## ${client.name}\n${client.instructions}`)
-    }
-  }
-  if (blocks.length === 0) return null
-  return `# MCP server instructions\n\nEach server below says how its tools and resources are used:\n\n${blocks.join('\n\n')}`
 }
