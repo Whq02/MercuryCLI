@@ -1,4 +1,2 @@
-preload = ["./scripts/lib/proofGuard.cjs", "./scripts/lib/proofHomePreload.ts"]
-
 [install]
 auto = "disable"
