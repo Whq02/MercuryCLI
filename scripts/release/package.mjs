@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { packReleaseTar } from './releaseTar.mjs'
-import { execFileSync, execSync } from 'node:child_process'
+import { extractReleaseTar, packReleaseTar } from './releaseTar.mjs'
+import { execFileSync, execSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, readdirSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cmdLauncher, installingDoc, parseEnginesNode, posixLauncher, ps1Launcher, readmeFirst, updatingDoc } from './launcherTemplates.mjs'
 import { cliChunksOf, nativeLauncherFor, PORTABLE_POWERSHELL, releaseLayoutSection, unsignedArchiveName } from './payloadContract.mjs'
 import { preparedLauncher } from './windowsLauncher.mjs'
-import { POWERSHELLS, startsPowerShell, zipFolder } from './windowsZip.mjs'
+import { expandArchive, POWERSHELLS, startsPowerShell, zipFolder } from './windowsZip.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const fail = (msg) => {
@@ -194,5 +194,40 @@ if (process.env.MERCURY_SIGNING_KEY_FILE) {
   if (own.state !== shippedSignatureState) fail(`the archive's own signature verifies as ${own.state} where its payload's verifies as ${shippedSignatureState} — the signing step is broken; nothing was published`)
   writeFileSync(`${archive}.sig`, signatureText)
   ok(`archive signature: ${ARCHIVE_NAME}.sig (key ${own.keyId}, over the archive's name and SHA-256)`)
+}
+const sizeMb = (statSync(archive).size / 1024 / 1024).toFixed(1)
+const HOST = `${process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}`
+const unstartable = HOST === TARGET || (HOST === 'windows-arm64' && TARGET === 'windows-x64')
+  ? null
+  : HOST === 'macos-arm64' && TARGET === 'macos-x64'
+    ? spawnSync('arch', ['-x86_64', '/usr/bin/true']).status === 0 ? null : 'this Mac has no Rosetta 2 to run an x86_64 archive (softwareupdate --install-rosetta --agree-to-license)'
+    : `a ${TARGET} archive does not run on this ${HOST} host`
+if (unstartable !== null) {
+  console.log(`${ARCHIVE_NAME} packaged (${sizeMb} MiB) and not started: ${unstartable}`)
+} else {
+  const smoke = mkdtempSync(join(tmpdir(), 'mercury smoke '))
+  if (IS_WIN) {
+    const powershell = resolvePowerShell()
+    const failed = expandArchive(powershell, archive, smoke)
+    if (failed !== null) fail(`smoke: ${powershell} did not expand ${ARCHIVE_NAME}: ${failed}`)
+  } else {
+    extractReleaseTar(archive, smoke)
+  }
+  const smokeHome = join(smoke, 'home')
+  const smokeEnv = { ...process.env, MERCURY_CONFIG_DIR: smokeHome, HOME: smokeHome, LOCALAPPDATA: join(smokeHome, 'AppData', 'Local') }
+  delete smokeEnv.MERCURY_HOME
+  const versionOf = (file) => {
+    const ran = spawnSync(file, ['--version'], { encoding: 'utf8', env: smokeEnv, timeout: 120_000 })
+    const out = (ran.stdout ?? '').trim()
+    if (ran.error || ran.status !== 0 || !out.includes(VERSION)) {
+      const said = ran.error ? `did not start: ${ran.error.message}` : `printed "${out}" and exited ${ran.status ?? ran.signal} (expected ${VERSION})`
+      fail(`smoke: ${file.slice(smoke.length + 1)} --version ${said}${ran.stderr?.trim() ? ` — ${ran.stderr.trim().slice(0, 300)}` : ''}`)
+    }
+    return out
+  }
+  ok(`--version → ${versionOf(join(smoke, 'mercury', nativeLauncherFor(TARGET)))} (from a spaced path, clean home, no repo)`)
+  if (TARGET.startsWith('macos-')) ok(`the mercury script beside the native launcher → ${versionOf(join(smoke, 'mercury', 'mercury'))}`)
+  rmSync(smoke, { recursive: true, force: true })
+  console.log(`✓ ${ARCHIVE_NAME} packaged + friend-path smoked (${sizeMb} MiB)`)
 }
 rmSync(stage, { recursive: true, force: true })

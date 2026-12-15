@@ -40,6 +40,14 @@ const ZIP_FOLDER = [
   ...SAY_FAILURE,
 ].join('\n')
 
+const EXPAND_ARCHIVE = [
+  "$ErrorActionPreference = 'Stop'",
+  "$ProgressPreference = 'SilentlyContinue'",
+  'try {',
+  '  Expand-Archive -LiteralPath $env:MERCURY_ZIP_ARCHIVE -DestinationPath $env:MERCURY_ZIP_DESTINATION -Force',
+  ...SAY_FAILURE,
+].join('\n')
+
 const runScript = (powershell, script, handed, timeout) => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PSMODULEPATH'))
   const ran = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...env, ...handed }, timeout, windowsHide: true })
@@ -57,3 +65,6 @@ export function zipFolder(powershell, folder, archive) {
   if (left) rmSync(archive)
   return failed ?? `${powershell} ended with exit code 0 and left no ${archive}`
 }
+
+export const expandArchive = (powershell, archive, destination) =>
+  runScript(powershell, EXPAND_ARCHIVE, { MERCURY_ZIP_ARCHIVE: resolve(archive), MERCURY_ZIP_DESTINATION: resolve(destination) })

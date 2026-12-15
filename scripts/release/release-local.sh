@@ -111,6 +111,7 @@ bun run scripts/vendor/fetch-embed-models.ts --default
 bun run build.ts --target "$TARGET"
 node scripts/release/windowsLauncher.mjs --target "$TARGET"
 node scripts/release/package.mjs --target "$TARGET" "${PACKAGER_FLAGS[@]}"
+echo "step package rc=0"
 ARCHIVE="$ROOT/release-out/$(archive_name)"
 node scripts/release/verifyArchive.mjs --archive "$ARCHIVE" --expect "$EXPECT"
 collect_step "$ARCHIVE"
