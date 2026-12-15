@@ -122,8 +122,8 @@ export function executableName(name: string, platform: string = process.platform
   return platform === 'win32' ? `${name}.exe` : name
 }
 
-export function vendoredNodeRelativePath(platform: string = process.platform): string {
-  return platform === 'win32' ? 'node.exe' : 'bin/node'
+export function vendoredNodeRelativePath(): string {
+  return process.platform === 'win32' ? 'node.exe' : 'bin/node'
 }
 
 export function venvPythonPath(venvDir: string, platform: string = process.platform): string {

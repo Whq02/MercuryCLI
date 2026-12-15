@@ -29,7 +29,7 @@ export function llamaRuntimeBin(home: string = homedir(), env: NodeJS.ProcessEnv
 }
 
 export function llamaRuntimeBins(home: string = homedir(), env: NodeJS.ProcessEnv = hostEnv()): string[] {
-  return localAppDataFolders(home, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, env, process.platform)
+  return localAppDataFolders(home, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, env)
 }
 
 function llamaServerCandidates(io: LlamaIo = {}): string[] {

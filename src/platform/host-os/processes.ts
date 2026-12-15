@@ -77,8 +77,8 @@ export function killSignalForChild(signal: NodeJS.Signals): NodeJS.Signals | und
   return platform === 'win32' ? undefined : signal
 }
 
-export function supportsGracefulSigterm(platform: NodeJS.Platform = process.platform): boolean {
-  return platform !== 'win32'
+export function supportsGracefulSigterm(): boolean {
+  return process.platform !== 'win32'
 }
 
 type ProcessTreeEndMethod = 'win32-taskkill' | 'posix-group'

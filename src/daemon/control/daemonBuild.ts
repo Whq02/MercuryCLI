@@ -39,7 +39,7 @@ function selfBuildDir(): string {
 
 export function vendoredNodeBeside(buildDir: string): string | null {
   if (buildDir === '') return null
-  const candidate = join(buildDir, 'vendor', 'node', vendoredNodeRelativePath(process.platform))
+  const candidate = join(buildDir, 'vendor', 'node', vendoredNodeRelativePath())
   try {
     return existsSync(candidate) ? nixInstallRoot(join(buildDir, 'mercury.mjs'), process.platform === 'win32') === null ? realpathSync(candidate) : candidate : null
   } catch (error) {

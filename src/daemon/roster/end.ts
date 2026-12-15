@@ -15,7 +15,7 @@ function decideRunnerEnd(facts: {
   inputOpen: boolean
 }): 'close-input' | 'term' | 'kill' {
   if (!facts.longLived || facts.signal !== 'SIGTERM') return 'kill'
-  if (supportsGracefulSigterm(process.platform)) return 'term'
+  if (supportsGracefulSigterm()) return 'term'
   return !facts.turnActive && facts.waitingOnAgents === 0 && facts.inputOpen ? 'close-input' : 'kill'
 }
 

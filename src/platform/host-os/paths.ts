@@ -286,9 +286,9 @@ function homeDisplayPath(segments: readonly string[], platform: NodeJS.Platform 
   return platform === 'win32' ? `~\\${segments.join('\\')}` : `~/${segments.join('/')}`
 }
 
-export function localAppDataFolders(home: string, segments: readonly string[], win32Segments: readonly string[], env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string[] {
+export function localAppDataFolders(home: string, segments: readonly string[], win32Segments: readonly string[], env: NodeJS.ProcessEnv): string[] {
   const homeFolder = hostPath.join(home, ...segments)
-  if (platform !== 'win32') return [homeFolder]
+  if (process.platform !== 'win32') return [homeFolder]
   return [hostPath.join((home === homedir() && env.LOCALAPPDATA) || hostPath.join(home, 'AppData', 'Local'), ...win32Segments), homeFolder]
 }
 
