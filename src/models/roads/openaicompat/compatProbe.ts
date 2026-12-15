@@ -93,7 +93,7 @@ export function invalidateLlamacppTotalSlots(endpoint: CompatEndpointSettings & 
 
 export async function resolveLlamacppTotalSlots(
   endpoint: CompatEndpointSettings & { name?: string; baseUrl: string },
-  opts: { key?: string; fetchImpl?: typeof fetch; signal?: AbortSignal; model?: string } = {},
+  opts: { key?: string; signal?: AbortSignal; model?: string } = {},
 ): Promise<number | undefined> {
   let cacheKey: string
   try { cacheKey = llamacppEndpointKey(endpoint) + (opts.model === undefined ? '' : '?model=' + encodeURIComponent(opts.model)) } catch (error) { passedOver(error); return undefined }
@@ -108,7 +108,7 @@ export async function resolveLlamacppTotalSlots(
     timer.unref?.()
     try {
       const root = compatServerBase(endpoint.baseUrl).replace(/\/v1$/, '')
-      const response = await (opts.fetchImpl ?? getApiFetch())(`${root}${llamacppPropsPath(opts.model)}`, {
+      const response = await getApiFetch()(`${root}${llamacppPropsPath(opts.model)}`, {
         ...getProxyFetchOptions(),
         method: 'GET',
         headers: {
@@ -155,7 +155,7 @@ export async function readSelfHostedLiveness(
   endpoint: CompatEndpointSettings & { baseUrl: string },
   dialect: string,
   pinnedSlot: number | undefined,
-  opts: { key?: string; fetchImpl?: typeof fetch; signal?: AbortSignal; model?: string } = {},
+  opts: { key?: string; signal?: AbortSignal; model?: string } = {},
 ): Promise<CompatLivenessReading> {
   const name = `the ${SELF_HOSTED_NAMES[dialect] ?? 'self-hosted'} server`
   let base: string
@@ -172,7 +172,7 @@ export async function readSelfHostedLiveness(
     const timer = startTimeout(() => controller.abort(), LLAMACPP_SLOT_PROBE_MS)
     timer.unref?.()
     try {
-      const response = await (opts.fetchImpl ?? getApiFetch())(url, {
+      const response = await getApiFetch()(url, {
         ...getProxyFetchOptions(),
         method: 'GET',
         headers: {

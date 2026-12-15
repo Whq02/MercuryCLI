@@ -37,7 +37,7 @@ function prefillSpeedFromMetrics(dialect: string, text: string, model: string): 
 export async function readCompatPrefillSpeed(
   endpoint: CompatEndpointSettings & { baseUrl: string },
   model: string,
-  opts: { key?: string; signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+  opts: { key?: string; signal?: AbortSignal } = {},
 ): Promise<number | undefined> {
   const dialect = endpoint.dialect
   if (dialect !== 'llamacpp' && dialect !== 'sglang' || opts.signal?.aborted) return undefined
@@ -50,7 +50,7 @@ export async function readCompatPrefillSpeed(
   const timer = startTimeout(() => controller.abort(), 1000)
   timer.unref?.()
   const read = async (path: string): Promise<string | undefined> => {
-    const response = await (opts.fetchImpl ?? getApiFetch())(`${root}${path}`, {
+    const response = await getApiFetch()(`${root}${path}`, {
       ...getProxyFetchOptions(), method: 'GET', redirect: 'error', signal,
       headers: { ...endpoint.headers, accept: 'text/plain, application/json', 'user-agent': getUserAgent(), ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}) },
     } as RequestInit)

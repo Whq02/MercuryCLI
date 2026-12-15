@@ -71,8 +71,8 @@ export function rememberCompatCatalogue(endpoint: CompatEndpoint, reading: Compa
   bumpCatalogueEpoch()
 }
 
-export async function refreshCompatCatalogues(opts: { force?: boolean; env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; name?: string; signal?: AbortSignal } = {}): Promise<void> {
-  const env = opts.env ?? hostEnv()
+export async function refreshCompatCatalogues(opts: { force?: boolean; name?: string; signal?: AbortSignal } = {}): Promise<void> {
+  const env = hostEnv()
   await Promise.all(configuredCompatEndpoints(env).map(async endpoint => {
     if (!endpoint.named || (opts.name !== undefined && endpoint.name !== opts.name) || !catalogueTrafficVerdict('openai-compat', env).allowed) return
     const id = identity(endpoint, env)
@@ -88,8 +88,8 @@ export async function refreshCompatCatalogues(opts: { force?: boolean; env?: Nod
       try {
         const signIn = host === undefined && endpoint.builtIn ? wiredSignIn(endpoint.name) : undefined
         const listed = signIn !== undefined
-          ? await signInReading(signIn, { ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}), ...(opts.signal ? { signal: opts.signal } : {}) })
-          : host !== undefined && !host.liveList ? { models: [], contextWindows: {} } : await inspectCompatServer(endpoint, { key, fetchImpl: opts.fetchImpl, signal: opts.signal })
+          ? await signInReading(signIn, { ...(opts.signal ? { signal: opts.signal } : {}) })
+          : host !== undefined && !host.liveList ? { models: [], contextWindows: {} } : await inspectCompatServer(endpoint, { key, signal: opts.signal })
         const reading = host === undefined ? listed : keyHostReading(host, listed)
         const result = { ...reading, fetchedAtMs: Date.now(), attemptedAtMs: Date.now() }
         cache.set(id, result)

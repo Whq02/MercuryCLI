@@ -66,8 +66,8 @@ export function configuredCompatEndpoints(env: NodeJS.ProcessEnv = hostEnv()): C
   return hosts.length === 0 && chosen.size === 0 && signedIn.length === 0 ? configured : [...configured.filter(endpoint => !chosen.has(endpoint.name)), ...hosts, ...signedIn]
 }
 
-export function resolveCompatSlotConfig(env: NodeJS.ProcessEnv = hostEnv(), name = 'default'): { baseUrl: string; label: string; models: string[] } | undefined {
-  const endpoint = configuredCompatEndpoints(env).find(entry => entry.name === name)
+export function resolveCompatSlotConfig(name = 'default'): { baseUrl: string; label: string; models: string[] } | undefined {
+  const endpoint = configuredCompatEndpoints().find(entry => entry.name === name)
   return endpoint ? { baseUrl: endpoint.baseUrl, label: endpoint.label, models: endpoint.models } : undefined
 }
 
@@ -90,8 +90,8 @@ export function compatModelEndpoint(model: string, env: NodeJS.ProcessEnv = host
   return slot && inner ? { endpoint: slot, wireId: inner } : undefined
 }
 
-export function compatChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv(), name = 'default'): string | undefined {
-  const config = resolveCompatSlotConfig(env, name)
+export function compatChatCompletionsUrl(name = 'default'): string | undefined {
+  const config = resolveCompatSlotConfig(name)
   return config ? `${config.baseUrl}/chat/completions` : undefined
 }
 
@@ -164,9 +164,9 @@ export function compatOnSharedVariable(env: NodeJS.ProcessEnv = hostEnv()): { al
   }
 }
 
-export function compatSharedVariableSignIn(model: string, env: NodeJS.ProcessEnv = hostEnv()): { id: string; label: string; variable(at: Record<string, string | undefined>): string | undefined } | undefined {
+export function compatSharedVariableSignIn(model: string): { id: string; label: string; variable(at: Record<string, string | undefined>): string | undefined } | undefined {
   const named = compatModelNames(model)?.named
-  const signIn = named === undefined ? undefined : builtInSignIn(named.name, env)
+  const signIn = named === undefined ? undefined : builtInSignIn(named.name, hostEnv())
   return signIn === undefined || (signIn.sharedEnv ?? []).length === 0 ? undefined : { id: signIn.id, label: signIn.label, variable: at => sharedVariableAlone(signIn, at) }
 }
 
@@ -174,7 +174,8 @@ export function isCompatEndpointCredentialed(endpoint: CompatEndpoint, env: Node
   return compatEndpointAccount(endpoint, env) !== undefined
 }
 
-export function compatCredentialReader(env: NodeJS.ProcessEnv = hostEnv()): { credentialed(model: string): boolean; refusalEndpoint(model?: string): string | undefined } {
+export function compatCredentialReader(): { credentialed(model: string): boolean; refusalEndpoint(model?: string): string | undefined } {
+  const env = hostEnv()
   const endpoints = configuredCompatEndpoints(env)
   const verdicts = new Map<string, boolean>()
   const endpointCredentialed = (endpoint: CompatEndpoint): boolean => {
@@ -201,13 +202,13 @@ export function compatCredentialReader(env: NodeJS.ProcessEnv = hostEnv()): { cr
   }
 }
 
-export function isCompatModelCredentialed(model: string, env: NodeJS.ProcessEnv = hostEnv()): boolean {
-  return compatCredentialReader(env).credentialed(model)
+export function isCompatModelCredentialed(model: string): boolean {
+  return compatCredentialReader().credentialed(model)
 }
 
-export function compatSlotModelIds(env: NodeJS.ProcessEnv = hostEnv()): string[] {
+export function compatSlotModelIds(): string[] {
   const { compatEndpointModelIds } = require('./compatCatalogue.js') as typeof import('./compatCatalogue.js')
-  return configuredCompatEndpoints(env).flatMap(endpoint => compatEndpointModelIds(endpoint, env).map(id => `${COMPAT_MODEL_PREFIX}${endpoint.named ? `${endpoint.name}/` : ''}${id}`))
+  return configuredCompatEndpoints().flatMap(endpoint => compatEndpointModelIds(endpoint).map(id => `${COMPAT_MODEL_PREFIX}${endpoint.named ? `${endpoint.name}/` : ''}${id}`))
 }
 
 export function compatModelRefusal(model: string): string | undefined {
