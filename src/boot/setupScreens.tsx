@@ -9,10 +9,6 @@ import { isFullscreenEnvEnabled, isMouseTrackingEnabled } from '../screen/fullsc
 import { GroundFill } from '../screen/widgets/GroundFill.js'
 import { ExitChordNotice } from '../screen/composer/ExitChordNotice.js'
 import { ExitChordHeldAbove, useExitChordHold } from '../screen/keys/useExitChord.js'
-import {
-  TerminalProfileCard,
-} from './first-run/TerminalProfileCard.js'
-import { resolveTerminalProfile } from '../screen/renderer/terminal-session/terminalProfile.js'
 import { Onboarding } from './first-run/Onboarding.js'
 import { TrustDialog } from '../screen/trust-dialog/TrustDialog.js'
 import { MercurySetupFrame, type SetupRailStep } from './first-run/MercurySetupFrame.js'
@@ -45,7 +41,6 @@ import { getSettingsWithAllErrors } from '../platform/settings-faults/allErrors.
 import { nonAnthropicBootNotice } from '../models/roads/providerUsability.js'
 import { addBootNote } from '../platform/substrate/bootNotes.js'
 import { applyConfigEnvironmentVariables } from '../platform/environment/settingsEnv.js'
-import { supportedTerminalHintSuffix } from '../platform/host-os/words.js'
 import { updateGithubRepoPathMapping } from './githubRepoPathMapping.js'
 import { getCwd } from '../platform/files/cwd.js'
 import {
@@ -73,13 +68,6 @@ function completeOnboarding(): void {
     lastOnboardingVersion:
       typeof MACRO !== 'undefined' && MACRO.VERSION ? MACRO.VERSION : 'unknown',
   }))
-}
-function keepTerminalCheckContinued(kind: string): void {
-  saveGlobalConfig(current =>
-    current.terminalChecksContinued?.[kind]
-      ? current
-      : { ...current, terminalChecksContinued: { ...current.terminalChecksContinued, [kind]: true } },
-  )
 }
 
 const START_CARD_APP = { exit: (): void => gracefulShutdownSync(0) }
@@ -132,42 +120,17 @@ export async function showSetupDialog<T>(
   })
 }
 
-async function exitWithMessage(
-  ours: Promise<Root>,
-  message: string,
-  options?: {
-    color?: string
-    exitCode?: number
-    beforeExit?: () => void | Promise<void>
-    plainLines?: boolean
-  },
-): Promise<never> {
+export async function exitWithError(ours: Promise<Root>, message: string): Promise<never> {
   const root = await ours
   releaseLauncherAltHoldNow()
-  const { color, exitCode = 1, beforeExit, plainLines } = options ?? {}
-  if (plainLines) {
-    root.unmount()
-    process.stdout.write(`\n${message}\n`)
-  } else {
-    root.render(
-      <Box>
-        <Text color={color}>{message}</Text>
-      </Box>,
-    )
-    root.unmount()
-  }
-  if (beforeExit) {
-    await beforeExit()
-  }
-  gracefulShutdownSync(exitCode)
+  root.render(
+    <Box>
+      <Text color="red">{message}</Text>
+    </Box>,
+  )
+  root.unmount()
+  gracefulShutdownSync(1)
   return new Promise<never>(() => {})
-}
-
-export function exitWithError(root: Promise<Root>, message: string): Promise<never> {
-  return exitWithMessage(root, message, {
-    color: 'red',
-    exitCode: 1,
-  })
 }
 
 export async function renderAndRun(
@@ -191,27 +154,6 @@ export async function showSetupScreens(
   if (flagEnv('MERCURY_DEMO')) return false
 
   let onboardingShown = false
-
-  const resolution = resolveTerminalProfile()
-  if (resolution.verdict === 'unsupported' && !getGlobalConfig().terminalChecksContinued?.[resolution.kind]) {
-    const choice = await showSetupDialog<'exit' | 'continue'>(root, done => (
-      <TerminalProfileCard resolution={resolution} onDone={done} />
-    ))
-    if (choice === 'exit') {
-      const found = resolution.checks
-        .filter(row => row.requirement === 'required' && !row.ok)
-        .map(row => row.evidence)
-        .join('; ')
-      await exitWithMessage(
-        root,
-        `This window cannot show Mercury the way it is designed: ${found}.\n` +
-          `Use a supported terminal${supportedTerminalHintSuffix()}.\n` +
-          'Non-interactive use works anywhere via mercury run.',
-        { exitCode: 1, plainLines: true },
-      )
-    }
-    if (resolveTerminalProfile().verdict === 'unsupported') keepTerminalCheckContinued(resolution.kind)
-  }
 
   try {
     const notice = nonAnthropicBootNotice()

@@ -79,11 +79,6 @@ export function mercuryInstallUpdateCommand(invokedPath: string, platform: strin
     : 'curl -fsSL https://mercury-cli.ai/install.sh | sh'
 }
 
-export function supportedTerminalHintSuffix(): string {
-  const platform = process.platform
-  return platform === 'win32' ? ' (the stable Windows Terminal or your editor’s integrated terminal; PowerShell 7 preferred)' : ''
-}
-
 export function gdbInstallHintWords(platform: string = process.platform): string {
   return platform === 'win32'
     ? 'install gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) — the first release with the native -i=dap interpreter'

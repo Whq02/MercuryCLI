@@ -12,6 +12,7 @@ import {
 } from './capabilities.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { getGlobalConfig, saveGlobalConfig } from '../../../platform/settings/config.js'
 
 const TERMINAL_PROFILE_VERSION = 1
 
@@ -166,4 +167,11 @@ export function resolveTerminalProfile(): TerminalProfileResolution {
     kind: [`v${TERMINAL_PROFILE_VERSION}`, `TERM=${term ?? '(unset)'}`, fingerprints, ...requiredFailed.map(c => c.id)].join(', '),
     checks,
   }
+}
+
+export function unrecognisedTerminalNotice(): string | null {
+  const { verdict, kind } = resolveTerminalProfile()
+  if (verdict !== 'unsupported' || getGlobalConfig().terminalChecksContinued?.[kind]) return null
+  saveGlobalConfig(current => ({ ...current, terminalChecksContinued: { ...current.terminalChecksContinued, [kind]: true } }))
+  return 'This window cannot show Mercury the way it is designed: the screen will not be the complete design · /health'
 }

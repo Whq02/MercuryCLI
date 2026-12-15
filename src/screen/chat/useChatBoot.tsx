@@ -35,6 +35,7 @@ import { subscribeTranscriptLoadDegradation, transcriptLoadDegradation } from '.
 import { subscribeTranscriptStoreHealth, transcriptStoreHealth } from '../../sessions/transcripts/writer.js';
 import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable.js';
 import { windowsShellRoadNotice } from '../../platform/shell/windowsShellRoad.js';
+import { unrecognisedTerminalNotice } from '../renderer/terminal-session/terminalProfile.js';
 import { getCurrentWorktreeSession } from '../../platform/git/worktree/worktree.js';
 import type { CrashResumeStaged } from './crashResume.js';
 import type { FocusedInputDialog } from './focusedDialog.js';
@@ -276,6 +277,12 @@ export function useChatBootNotices({
       priority: 'high',
       timeoutMs: 60_000,
     });
+  });
+
+  useMount(() => {
+    const notice = unrecognisedTerminalNotice();
+    if (notice === null) return;
+    addNotification({ key: 'terminal-profile', text: notice, priority: 'high', timeoutMs: 60_000 });
   });
 
   useMount(() => {
