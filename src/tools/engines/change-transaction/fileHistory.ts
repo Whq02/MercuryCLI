@@ -29,26 +29,12 @@ const MAX_FAILURES_LISTED = 10
 
 const RACY_MTIME_WINDOW_MS = 2_000
 
-const fileHistoryIoCensus = { stats: 0, reads: 0, copies: 0 }
-type StatResult = Stats
-const statCounted = (path: string): Promise<StatResult> => {
-  fileHistoryIoCensus.stats++
-  return stat(path)
-}
-const readCounted = (path: string): Promise<Buffer> => {
-  fileHistoryIoCensus.reads++
-  return readFile(path)
-}
-const copyCounted = async (source: string, target: string): Promise<void> => {
-  await copyFile(source, target)
-  fileHistoryIoCensus.copies++
-}
 type SourceHint = Pick<FileHistoryBackup, 'sourceSize' | 'sourceMtimeMs' | 'sourceMode'>
-function sourceHint(stats: StatResult): SourceHint {
+function sourceHint(stats: Stats): SourceHint {
   if (Date.now() - stats.mtimeMs < RACY_MTIME_WINDOW_MS) return {}
   return { sourceSize: stats.size, sourceMtimeMs: stats.mtimeMs, sourceMode: stats.mode }
 }
-function hintMatches(prior: FileHistoryBackup, stats: StatResult): boolean {
+function hintMatches(prior: FileHistoryBackup, stats: Stats): boolean {
   return prior.sourceSize === stats.size && prior.sourceMtimeMs === stats.mtimeMs && prior.sourceMode === stats.mode
 }
 
@@ -105,9 +91,9 @@ function backupPath(backupName: string, sessionId?: string): string {
 }
 
 async function createBackup(filePath: string, version: number): Promise<FileHistoryBackup> {
-  let stats: StatResult
+  let stats: Stats
   try {
-    stats = await statCounted(filePath)
+    stats = await stat(filePath)
   } catch (error) {
     if (isENOENT(error)) {
       return { backupFileName: null, version, backupTime: new Date() }
@@ -117,11 +103,11 @@ async function createBackup(filePath: string, version: number): Promise<FileHist
   const name = backupFileName(filePath, version)
   const target = backupPath(name)
   try {
-    await copyCounted(filePath, target)
+    await copyFile(filePath, target)
   } catch (error) {
     if (isENOENT(error)) {
       await mkdir(backupDirectory(), { recursive: true })
-      await copyCounted(filePath, target)
+      await copyFile(filePath, target)
     } else {
       throw error
     }
@@ -137,9 +123,9 @@ async function createBackup(filePath: string, version: number): Promise<FileHist
 
 async function statOrMissing(
   path: string,
-): Promise<{ status: 'ok'; stats: StatResult } | { status: 'missing' } | { status: 'error' }> {
+): Promise<{ status: 'ok'; stats: Stats } | { status: 'missing' } | { status: 'error' }> {
   try {
-    return { status: 'ok', stats: await statCounted(path) }
+    return { status: 'ok', stats: await stat(path) }
   } catch (error) {
     if (isENOENT(error)) return { status: 'missing' }
     passedOver(error)
@@ -150,7 +136,7 @@ async function statOrMissing(
 async function filesMatch(
   sourcePath: string,
   targetPath: string,
-  sourceStats?: StatResult,
+  sourceStats?: Stats,
 ): Promise<boolean> {
   const [src, dst] = await Promise.all([
     sourceStats !== undefined
@@ -162,7 +148,7 @@ async function filesMatch(
   if (src.status !== 'ok' || dst.status !== 'ok') return false
   if (src.stats.mode !== dst.stats.mode || src.stats.size !== dst.stats.size) return false
   try {
-    const [a, b] = await Promise.all([readCounted(sourcePath), readCounted(targetPath)])
+    const [a, b] = await Promise.all([readFile(sourcePath), readFile(targetPath)])
     return a.equals(b)
   } catch (error) {
     passedOver(error)
@@ -240,9 +226,9 @@ export async function fileHistoryMakeSnapshot(updateState: StateUpdater, message
             const prior = previous.trackedFileBackups[key]
             const nextVersion = prior ? prior.version + 1 : 1
             const fullPath = maybeExpandFilePath(key)
-            let sourceStats: StatResult | null
+            let sourceStats: Stats | null
             try {
-              sourceStats = await statCounted(fullPath)
+              sourceStats = await stat(fullPath)
             } catch (error) {
               if (isENOENT(error)) {
                 sourceStats = null
