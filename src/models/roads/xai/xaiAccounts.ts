@@ -1,7 +1,7 @@
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { readStoredXaiApiKey, readStoredXaiManagementApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { resolveProviderKeyCommand } from '../providerKeyCommand.js'
-import { readPreferredXaiSource, refreshXaiTokens, xaiStoredTokens, type XaiOauthIo } from './xaiOauth.js'
+import { readPreferredXaiSource, refreshXaiTokens, xaiStoredTokens } from './xaiOauth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const XAI_API_BASE_URL = 'https://api.x.ai/v1'
@@ -22,8 +22,8 @@ export function xaiInferenceBase(source: XaiCredentialSource, env: NodeJS.Proces
   return source === 'oauth' ? xaiGrokProxyBase(env) : xaiApiBase(env)
 }
 
-export function xaiChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv(), source: XaiCredentialSource = 'stored'): string {
-  return `${xaiInferenceBase(source, env)}/chat/completions`
+export function xaiChatCompletionsUrl(source: XaiCredentialSource = 'stored'): string {
+  return `${xaiInferenceBase(source)}/chat/completions`
 }
 
 const XAI_GROK_PROXY_TOKEN_AUTH = 'xai-grok-cli'
@@ -40,14 +40,12 @@ export function xaiGrokProxyBillingHeaders(): Record<string, string> {
   return { 'X-XAI-Token-Auth': XAI_GROK_PROXY_TOKEN_AUTH, 'x-grok-client-mode': 'cli', 'x-grok-client-version': XAI_GROK_PROXY_CLIENT_VERSION }
 }
 
-export function xaiManagementBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return (flagEnv('MERCURY_XAI_MANAGEMENT_API_BASE', env)?.trim() || 'https://management-api.x.ai').replace(/\/+$/, '')
+export function xaiManagementBase(): string {
+  return (flagEnv('MERCURY_XAI_MANAGEMENT_API_BASE')?.trim() || 'https://management-api.x.ai').replace(/\/+$/, '')
 }
 
-export function resolveXaiManagementApiKey(
-  env: Record<string, string | undefined> = hostEnv(),
-): { key: string; source: 'env' | 'stored' } | undefined {
-  const key = env.XAI_MANAGEMENT_API_KEY?.trim()
+export function resolveXaiManagementApiKey(): { key: string; source: 'env' | 'stored' } | undefined {
+  const key = hostEnv().XAI_MANAGEMENT_API_KEY?.trim()
   if (key) return { key, source: 'env' }
   const stored = readStoredXaiManagementApiKey()
   return stored ? { key: stored, source: 'stored' } : undefined
@@ -78,21 +76,21 @@ export function resolveXaiCredentialSnapshot(env: NodeJS.ProcessEnv = hostEnv())
   }
   return resolveXaiApiKey(env)
 }
-async function refreshedOrStillGood(io?: XaiOauthIo): ReturnType<typeof refreshXaiTokens> {
+async function refreshedOrStillGood(): ReturnType<typeof refreshXaiTokens> {
   try {
-    return await refreshXaiTokens(io)
+    return await refreshXaiTokens()
   } catch (error) {
     const stored = xaiStoredTokens()
-    if (stored?.refreshToken && stored.expiresAtMs !== undefined && stored.expiresAtMs > (io?.now?.() ?? Date.now())) return stored
+    if (stored?.refreshToken && stored.expiresAtMs !== undefined && stored.expiresAtMs > Date.now()) return stored
     throw error
   }
 }
-export async function resolveXaiCredential(io?: XaiOauthIo): Promise<{ key: string; source: 'env' | 'stored' | 'oauth' } | undefined> {
-  if (resolveXaiAccount(io?.env)?.kind === 'grok-subscription') {
-    const tokens = await refreshedOrStillGood(io)
+export async function resolveXaiCredential(): Promise<{ key: string; source: 'env' | 'stored' | 'oauth' } | undefined> {
+  if (resolveXaiAccount()?.kind === 'grok-subscription') {
+    const tokens = await refreshedOrStillGood()
     return tokens?.refreshToken ? { key: tokens.accessToken, source: 'oauth' } : undefined
   }
-  return resolveXaiApiKey(io?.env)
+  return resolveXaiApiKey()
 }
 export function resolveXaiAccount(env: NodeJS.ProcessEnv = hostEnv()): XaiAccountRef | undefined {
   const key = resolveXaiApiKey(env)

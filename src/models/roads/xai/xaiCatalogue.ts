@@ -74,7 +74,6 @@ export class XaiCatalogueHttpError extends Error {
 export function fetchXaiLiveModels(opts: {
   baseUrl: string
   key: string
-  fetchImpl?: typeof fetch
 }): Promise<{ models: XaiLiveModel[]; fetchedAtMs: number }> {
   return listXaiModels(opts, {})
 }
@@ -82,18 +81,17 @@ export function fetchXaiLiveModels(opts: {
 export function fetchXaiSubscriptionModels(opts: {
   baseUrl: string
   key: string
-  fetchImpl?: typeof fetch
 }): Promise<{ models: XaiLiveModel[]; fetchedAtMs: number }> {
   return listXaiModels(opts, xaiGrokProxyListHeaders())
 }
 
-async function listXaiModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }, roadHeaders: Record<string, string>): Promise<{ models: XaiLiveModel[]; fetchedAtMs: number }> {
+async function listXaiModels(opts: { baseUrl: string; key: string }, roadHeaders: Record<string, string>): Promise<{ models: XaiLiveModel[]; fetchedAtMs: number }> {
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'xai', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'xai', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
       method: 'GET',
       headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent(), ...roadHeaders },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) {
     throw modelsEndpointUnreachable(error) ?? error
@@ -131,9 +129,9 @@ export function getCachedXaiCatalogue(env: NodeJS.ProcessEnv = hostEnv()): XaiCa
 }
 const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set()
 const liveIdSets = new WeakMap<XaiCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
+export function cachedLiveIds(): ReadonlySet<string> {
   if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const snapshot = getCachedXaiCatalogue(env)
+  const snapshot = getCachedXaiCatalogue()
   if (!snapshot || snapshot.fetchedAtMs === 0) return EMPTY_LIVE_IDS
   let ids = liveIdSets.get(snapshot)
   if (!ids) {
@@ -142,31 +140,25 @@ export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<s
   }
   return ids
 }
-export function refreshXaiCatalogue(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<XaiCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
+export function refreshXaiCatalogue(opts?: { force?: boolean }): Promise<XaiCatalogueSnapshot | null> {
+  const env = hostEnv()
   const key = resolveXaiCredentialSnapshot(env)
   const identity = catalogueIdentity(env)
   const cached = key ? catalogueCache.get(identity) ?? null : null
   if (!key || !catalogueTrafficVerdict('xai', env).allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < XAI_CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < XAI_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<XaiCatalogueSnapshot | null> => {
     let resolvedKey = key
     try {
-      const credential = await resolveXaiCredential({ ...opts, env })
+      const credential = await resolveXaiCredential()
       if (!credential) throw new Error('Grok sign-in expired — /logins xai reconnects it')
       resolvedKey = credential
-      const result = await (credential.source === 'oauth' ? fetchXaiSubscriptionModels : fetchXaiLiveModels)({ baseUrl: xaiInferenceBase(credential.source, env), key: credential.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
+      const result = await (credential.source === 'oauth' ? fetchXaiSubscriptionModels : fetchXaiLiveModels)({ baseUrl: xaiInferenceBase(credential.source, env), key: credential.key })
       if (resolveXaiCredentialSnapshot(env)?.key !== credential.key) return null
-      const snapshot: XaiCatalogueSnapshot = { keySource: credential.source, models: result.models, fetchedAtMs: now() }
+      const snapshot: XaiCatalogueSnapshot = { keySource: credential.source, models: result.models, fetchedAtMs: Date.now() }
       catalogueCache.set(catalogueIdentity(env), snapshot)
       return snapshot
     } catch (error) {
@@ -174,7 +166,7 @@ export function refreshXaiCatalogue(opts?: {
       const refused = error instanceof XaiCatalogueHttpError && error.refused
       const snapshot: XaiCatalogueSnapshot = {
         keySource: resolvedKey.source, models: refused ? [] : cached?.models ?? [],
-        fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now(),
+        fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0, lastAttemptAtMs: Date.now(),
         lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]').split(resolvedKey.key).join('[redacted]'),
       }
       catalogueCache.set(catalogueIdentity(env), snapshot)
@@ -187,12 +179,12 @@ export function refreshXaiCatalogue(opts?: {
   catalogueInFlight.set(identity, work)
   return work
 }
-export function kickXaiCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
+export function kickXaiCatalogue(): boolean {
+  const env = hostEnv()
   if (!catalogueTrafficVerdict('xai', env).allowed) return false
   const cached = getCachedXaiCatalogue(env)
   if (cached && cached.lastError === undefined) return false
-  void refreshXaiCatalogue(opts).catch(passedOverAs(null))
+  void refreshXaiCatalogue().catch(passedOverAs(null))
   return true
 }
 export interface XaiCatalogueRow {
@@ -206,8 +198,8 @@ export type XaiCatalogueSource =
   | { kind: 'live'; count: number; fetchedAtMs: number }
   | { kind: 'pin'; observedAt: string }
 
-export function xaiCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: XaiCatalogueRow[]; source: XaiCatalogueSource } {
-  const snapshot = getCachedXaiCatalogue(env)
+export function xaiCatalogueRows(): { rows: XaiCatalogueRow[]; source: XaiCatalogueSource } {
+  const snapshot = getCachedXaiCatalogue()
   if (!snapshot || snapshot.fetchedAtMs === 0) return { rows: [], source: { kind: 'pin', observedAt: '' } }
   const rows = snapshot.models.map(model => {
     const pin = xaiDisplayPin(model.id)
@@ -218,9 +210,9 @@ export function xaiCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: Xa
   })
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
-export function xaiModelFacts(id: string, env: NodeJS.ProcessEnv = hostEnv()): XaiDisplayPin | undefined {
+export function xaiModelFacts(id: string): XaiDisplayPin | undefined {
   const lowered = id.trim().toLowerCase().replace(/\[(?:[0-9]+m|served)\]/gi, '')
-  const snapshot = getCachedXaiCatalogue(env)
+  const snapshot = getCachedXaiCatalogue()
   const model = snapshot?.models.find(row => row.id.toLowerCase() === lowered || row.aliases?.some(alias => alias.toLowerCase() === lowered))
   const pin = xaiDisplayPin(model?.id ?? lowered)
   if (!model) return pin

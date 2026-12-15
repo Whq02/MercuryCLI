@@ -21,12 +21,12 @@ const xaiLaneProfile: CompatLaneProfile = {
   providerLabel: 'xAI',
   resolveCredential: async () => {
     const key = await resolveXaiCredential()
-    return key ? { apiKey: key.key, requestUrl: xaiChatCompletionsUrl(undefined, key.source) } : undefined
+    return key ? { apiKey: key.key, requestUrl: xaiChatCompletionsUrl(key.source) } : undefined
   },
   recoverCredential: async () => {
     if (!configuredProviderKeyCommand('xai')) return null
     const fresh = recoverProviderKeyCommand('xai')
-    return fresh ? { apiKey: fresh, requestUrl: xaiChatCompletionsUrl(undefined, 'stored') } : undefined
+    return fresh ? { apiKey: fresh, requestUrl: xaiChatCompletionsUrl('stored') } : undefined
   },
   get credentialHint(): string {
     const failure = providerKeyCommandFailure('xai')
@@ -76,8 +76,8 @@ export async function* xaiCallModel(params: CallModelParams): CallModelStream {
       recoverCredential: async () => {
         if (resolveXaiAccount()?.kind !== 'grok-subscription') return undefined
         try {
-          const tokens = await refreshXaiTokens(undefined, true)
-          return tokens ? { apiKey: tokens.accessToken, requestUrl: xaiChatCompletionsUrl(undefined, 'oauth') } : undefined
+          const tokens = await refreshXaiTokens(true)
+          return tokens ? { apiKey: tokens.accessToken, requestUrl: xaiChatCompletionsUrl('oauth') } : undefined
         } catch (error) {
           if (xaiStoredTokens()?.refreshToken) {
             refreshFailure = errorMessage(error)

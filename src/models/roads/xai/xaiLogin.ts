@@ -1,10 +1,10 @@
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { credentialFileRestorer, writeStoredXaiApiKey, writeStoredXaiManagementApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { resolveXaiApiKey, xaiApiBase, xaiInferenceBase } from './xaiAccounts.js'
-import { startXaiDeviceAuth, pollXaiDeviceToken, writeXaiTokens, writePreferredXaiSource, xaiAuthPathForDisplay, type XaiDeviceAuthStart, type XaiOauthIo } from './xaiOauth.js'
+import { startXaiDeviceAuth, pollXaiDeviceToken, writeXaiTokens, writePreferredXaiSource, xaiAuthPathForDisplay, type XaiDeviceAuthStart } from './xaiOauth.js'
 import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { sleep } from '../../../platform/async/sleep.js'
-import { fetchXaiUsage, xaiUsageFailureWords, type XaiUsageIo } from './xaiUsageState.js'
+import { fetchXaiUsage, xaiUsageFailureWords } from './xaiUsageState.js'
 import { fetchXaiLiveModels, fetchXaiSubscriptionModels, XaiCatalogueHttpError } from './xaiCatalogue.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -13,17 +13,14 @@ export interface XaiKeyLoginOutcome {
   stored: boolean
   receipt: string
 }
-export async function storeXaiApiKeyLogin(
-  key: string,
-  io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
-): Promise<XaiKeyLoginOutcome> {
+export async function storeXaiApiKeyLogin(key: string): Promise<XaiKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty xAI API key.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
   let note: string
   try {
-    const result = await fetchXaiLiveModels({ baseUrl: xaiApiBase(env), key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+    const result = await fetchXaiLiveModels({ baseUrl: xaiApiBase(env), key })
     note = `${result.models.length} chat ${result.models.length === 1 ? 'model' : 'models'} listed`
   } catch (error) {
     if (error instanceof XaiCatalogueHttpError && error.refused) {
@@ -46,13 +43,13 @@ export async function storeXaiApiKeyLogin(
   const shadow = env.XAI_API_KEY?.trim() ? ' (XAI_API_KEY is set and overrides this stored key.)' : ''
   return { ok: true, stored: true, receipt: `xAI API key stored (auth-scoped, mode 600) · ${note}. Requests use api.x.ai under usage-based billing.${shadow}` }
 }
-export async function storeXaiManagementKeyLogin(key: string, io?: XaiUsageIo): Promise<XaiKeyLoginOutcome> {
+export async function storeXaiManagementKeyLogin(key: string): Promise<XaiKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste an xAI management key, or leave it blank to skip.' }
-  const env = io?.env ?? hostEnv()
+  const env = hostEnv()
   const apiKey = resolveXaiApiKey(env)?.key
   if (!apiKey) return { ok: false, stored: false, receipt: 'Add the xAI API key first — its metadata identifies the team whose usage is read.' }
-  const probe = await fetchXaiUsage(apiKey, key, io)
+  const probe = await fetchXaiUsage(apiKey, key)
   if (probe.state === 'failed' && probe.failure.kind === 'refused') {
     return { ok: false, stored: false, receipt: `${xaiUsageFailureWords(probe.failure)} — management key not stored.` }
   }
@@ -73,25 +70,23 @@ export type XaiDeviceLoginEvent =
   | { phase: 'starting' | 'finishing' }
   | { phase: 'waiting'; start: XaiDeviceAuthStart; polls: number; note?: string }
 export async function runXaiDeviceLogin(args: {
-  io?: XaiOauthIo
   cancelled?: () => boolean
   onEvent?: (event: XaiDeviceLoginEvent) => void
 } = {}): Promise<{ ok: boolean; receipt: string; settledAfterCancel?: true }> {
   const cancelled = args.cancelled ?? (() => false)
-  const now = args.io?.now ?? Date.now
   args.onEvent?.({ phase: 'starting' })
   let start: XaiDeviceAuthStart
-  try { start = await startXaiDeviceAuth(args.io) } catch (error) {
+  try { start = await startXaiDeviceAuth() } catch (error) {
     return { ok: false, receipt: errorMessageWithCause(error) }
   }
   let polls = 0
   let interval = start.intervalSec
   args.onEvent?.({ phase: 'waiting', start, polls })
-  while (!cancelled() && now() < start.expiresAtMs) {
-    await sleep(Math.min(interval * 1000, start.expiresAtMs - now()))
-    if (cancelled() || now() >= start.expiresAtMs) break
+  while (!cancelled() && Date.now() < start.expiresAtMs) {
+    await sleep(Math.min(interval * 1000, start.expiresAtMs - Date.now()))
+    if (cancelled() || Date.now() >= start.expiresAtMs) break
     let result: Awaited<ReturnType<typeof pollXaiDeviceToken>>
-    try { result = await pollXaiDeviceToken(start, args.io) } catch {
+    try { result = await pollXaiDeviceToken(start) } catch {
       args.onEvent?.({ phase: 'waiting', start, polls: ++polls, note: 'xAI did not return a token answer — waiting until the code expires.' })
       continue
     }
@@ -112,7 +107,7 @@ export async function runXaiDeviceLogin(args: {
     if (cancelled()) return late()
     let note = 'UNVERIFIED — the model list did not answer; the first turn proves access'
     try {
-      const list = await fetchXaiSubscriptionModels({ baseUrl: xaiInferenceBase('oauth', args.io?.env), key: result.tokens.accessToken, fetchImpl: args.io?.fetchImpl })
+      const list = await fetchXaiSubscriptionModels({ baseUrl: xaiInferenceBase('oauth'), key: result.tokens.accessToken })
       note = `${list.models.length} chat models listed; inference is not yet verified`
     } catch (error) {
       if (error instanceof XaiCatalogueHttpError) note = `UNVERIFIED — model list HTTP ${error.status}; xAI decides subscription eligibility`

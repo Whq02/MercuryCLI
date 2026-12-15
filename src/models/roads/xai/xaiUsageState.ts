@@ -7,17 +7,13 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { quietBodyJson, serviceWordsOf, wordsNameTheKey } from '../catalogueBody.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveXaiAccount, resolveXaiApiKey, resolveXaiCredential, resolveXaiManagementApiKey, xaiApiBase, xaiGrokProxyBase, xaiGrokProxyBillingHeaders, xaiManagementBase } from './xaiAccounts.js'
-import { xaiStoredTokens, type XaiOauthIo } from './xaiOauth.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
+import { xaiStoredTokens } from './xaiOauth.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
 export const XAI_MANAGEMENT_KEY_HINT = "add a management key from the console's settings page to read usage — /logins xai"
 export const XAI_MANAGEMENT_KEY_PAGE = "Optional management key from console.x.ai's settings page unlocks the team usage meter."
 
-export interface XaiUsageIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
+interface XaiUsageOptions {
   force?: boolean
   reason?: 'open' | 'operator' | 'sign-in'
 }
@@ -175,15 +171,14 @@ function decodeXaiSubscriptionCredits(body: unknown, observedAtMs: number): XaiS
   }
 }
 
-async function fetchXaiSubscriptionCredits(token: string, io?: XaiUsageIo): Promise<XaiSubscriptionProbe> {
-  const env = io?.env ?? hostEnv()
-  const now = io?.now?.() ?? Date.now()
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxy = io?.fetchImpl ? {} : getProxyFetchOptions()
+async function fetchXaiSubscriptionCredits(token: string): Promise<XaiSubscriptionProbe> {
+  const now = Date.now()
+  const fetchImpl = getApiFetch()
+  const proxy = getProxyFetchOptions()
   const failed = (kind: XaiUsageFailure['kind'], status?: number, said?: string): XaiSubscriptionProbe => ({ state: 'failed', failure: { kind, endpoint: 'subscription', atMs: now, ...(status !== undefined ? { status } : {}), ...(said ? { said } : {}) } })
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'xai', 10_000, `${xaiGrokProxyBase(env)}/billing?format=credits`, {
+    response = await fetchWithProviderDeadline(fetchImpl, 'xai', 10_000, `${xaiGrokProxyBase()}/billing?format=credits`, {
       method: 'GET',
       redirect: 'error',
       headers: { accept: 'application/json', authorization: `Bearer ${token}`, 'user-agent': getUserAgent(), ...xaiGrokProxyBillingHeaders() },
@@ -204,11 +199,10 @@ class UsageReadError extends Error {
   constructor(readonly failure: XaiUsageFailure) { super('xAI usage read failed') }
 }
 
-export async function fetchXaiUsage(apiKey: string, managementKey: string, io?: XaiUsageIo): Promise<XaiUsageProbe> {
-  const env = io?.env ?? hostEnv()
-  const now = io?.now?.() ?? Date.now()
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxy = io?.fetchImpl ? {} : getProxyFetchOptions()
+export async function fetchXaiUsage(apiKey: string, managementKey: string): Promise<XaiUsageProbe> {
+  const now = Date.now()
+  const fetchImpl = getApiFetch()
+  const proxy = getProxyFetchOptions()
   let endpoint: XaiUsageFailure['endpoint'] = 'inference'
   const invalid = (): never => { throw new UsageReadError({ kind: 'invalid', endpoint, atMs: now }) }
   const read = async (url: string, key: string, body?: object): Promise<unknown> => {
@@ -226,11 +220,11 @@ export async function fetchXaiUsage(apiKey: string, managementKey: string, io?: 
     try { return await response.json() } catch { return invalid() }
   }
   try {
-    const metadata = object(await read(`${xaiApiBase(env)}/api-key`, apiKey))
+    const metadata = object(await read(`${xaiApiBase()}/api-key`, apiKey))
     const teamId = metadata?.team_id
     if (typeof teamId !== 'string' || !teamId.trim()) return invalid()
     endpoint = 'management'
-    const base = `${xaiManagementBase(env)}/v1/billing/teams/${encodeURIComponent(teamId)}`
+    const base = `${xaiManagementBase()}/v1/billing/teams/${encodeURIComponent(teamId)}`
     const balance = decodeXaiPrepaidBalance(await read(`${base}/prepaid/balance`, managementKey))
     if (balance === undefined) return invalid()
     const preview = object(await read(`${base}/postpaid/invoice/preview`, managementKey))
@@ -251,7 +245,7 @@ export async function fetchXaiUsage(apiKey: string, managementKey: string, io?: 
     return {
       state: 'confirmed',
       usage: {
-        observedAtMs: io?.now?.() ?? Date.now(),
+        observedAtMs: Date.now(),
         prepaidBalanceUsd: balance,
         cycle,
         usageUsd: series.usd,
@@ -272,12 +266,12 @@ let lastAttempt: number | undefined
 let generation = 0
 let inFlight: { identity: string; work: Promise<XaiObservedUsage | null> } | null = null
 
-function activeIdentity(env: NodeJS.ProcessEnv): string {
-  return [credentialFingerprint(resolveXaiApiKey(env)?.key), credentialFingerprint(resolveXaiManagementApiKey(env)?.key), xaiApiBase(env), xaiManagementBase(env), signInLedgerEpoch()].join('|')
+function activeIdentity(): string {
+  return [credentialFingerprint(resolveXaiApiKey()?.key), credentialFingerprint(resolveXaiManagementApiKey()?.key), xaiApiBase(), xaiManagementBase(), signInLedgerEpoch()].join('|')
 }
 
-function syncIdentity(env: NodeJS.ProcessEnv): string {
-  const next = activeIdentity(env)
+function syncIdentity(): string {
+  const next = activeIdentity()
   if (next !== identity) {
     identity = next
     generation += 1
@@ -290,27 +284,26 @@ function syncIdentity(env: NodeJS.ProcessEnv): string {
   return next
 }
 
-export function xaiObservedUsage(env: NodeJS.ProcessEnv = hostEnv()): { usage: XaiObservedUsage | null; failure: XaiUsageFailure | null } {
-  syncIdentity(env)
+export function xaiObservedUsage(): { usage: XaiObservedUsage | null; failure: XaiUsageFailure | null } {
+  syncIdentity()
   return { usage: observed, failure }
 }
 
-export function refreshXaiUsage(io?: XaiUsageIo): Promise<XaiObservedUsage | null> {
-  const env = io?.env ?? hostEnv()
-  const id = syncIdentity(env)
-  const apiKey = resolveXaiApiKey(env)?.key
-  const managementKey = resolveXaiManagementApiKey(env)?.key
+export function refreshXaiUsage(opts?: XaiUsageOptions): Promise<XaiObservedUsage | null> {
+  const id = syncIdentity()
+  const apiKey = resolveXaiApiKey()?.key
+  const managementKey = resolveXaiManagementApiKey()?.key
   if (!apiKey || !managementKey) return Promise.resolve(null)
   if (inFlight?.identity === id) return inFlight.work
-  const now = io?.now?.() ?? Date.now()
-  if (!io?.force && io?.reason !== 'operator' && lastAttempt !== undefined && now - lastAttempt < USAGE_POLL_TTL_MS) return Promise.resolve(observed)
+  const now = Date.now()
+  if (!opts?.force && opts?.reason !== 'operator' && lastAttempt !== undefined && now - lastAttempt < USAGE_POLL_TTL_MS) return Promise.resolve(observed)
   const epoch = generation
   lastAttempt = now
   const work = (async (): Promise<XaiObservedUsage | null> => {
     await nextMicrotask()
     try {
-      const result = await fetchXaiUsage(apiKey, managementKey, io)
-      if (epoch !== generation || activeIdentity(env) !== id) return null
+      const result = await fetchXaiUsage(apiKey, managementKey)
+      if (epoch !== generation || activeIdentity() !== id) return null
       if (result.state === 'confirmed') { observed = result.usage; failure = null }
       else failure = result.failure
       noteUsageRecordChanged()
@@ -330,13 +323,13 @@ let poolLastAttempt: number | undefined
 let poolGeneration = 0
 let poolInFlight: { identity: string; work: Promise<XaiSubscriptionCredits | null> } | null = null
 
-function poolIdentityOf(env: NodeJS.ProcessEnv): string {
+function poolIdentityOf(): string {
   const tokens = xaiStoredTokens()
-  return [tokens ? 'grok-subscription' : 'none', tokens?.email ?? '', xaiGrokProxyBase(env)].join('|')
+  return [tokens ? 'grok-subscription' : 'none', tokens?.email ?? '', xaiGrokProxyBase()].join('|')
 }
 
-function syncPoolIdentity(env: NodeJS.ProcessEnv): string {
-  const next = poolIdentityOf(env)
+function syncPoolIdentity(): string {
+  const next = poolIdentityOf()
   if (next !== poolIdentity) {
     poolIdentity = next
     poolGeneration += 1
@@ -349,18 +342,17 @@ function syncPoolIdentity(env: NodeJS.ProcessEnv): string {
   return next
 }
 
-export function xaiObservedSubscriptionCredits(env: NodeJS.ProcessEnv = hostEnv()): { credits: XaiSubscriptionCredits | null; failure: XaiUsageFailure | null } {
-  syncPoolIdentity(env)
+export function xaiObservedSubscriptionCredits(): { credits: XaiSubscriptionCredits | null; failure: XaiUsageFailure | null } {
+  syncPoolIdentity()
   return { credits: poolObserved, failure: poolFailure }
 }
 
-export function refreshXaiSubscriptionCredits(io?: XaiUsageIo & XaiOauthIo): Promise<XaiSubscriptionCredits | null> {
-  const env = io?.env ?? hostEnv()
-  const id = syncPoolIdentity(env)
-  if (resolveXaiAccount(env)?.kind !== 'grok-subscription') return Promise.resolve(null)
+export function refreshXaiSubscriptionCredits(opts?: XaiUsageOptions): Promise<XaiSubscriptionCredits | null> {
+  const id = syncPoolIdentity()
+  if (resolveXaiAccount()?.kind !== 'grok-subscription') return Promise.resolve(null)
   if (poolInFlight?.identity === id) return poolInFlight.work
-  const now = io?.now?.() ?? Date.now()
-  if (!io?.force && io?.reason !== 'operator' && io?.reason !== 'sign-in' && poolLastAttempt !== undefined && now - poolLastAttempt < USAGE_POLL_TTL_MS) return Promise.resolve(poolObserved)
+  const now = Date.now()
+  if (!opts?.force && opts?.reason !== 'operator' && opts?.reason !== 'sign-in' && poolLastAttempt !== undefined && now - poolLastAttempt < USAGE_POLL_TTL_MS) return Promise.resolve(poolObserved)
   const epoch = poolGeneration
   poolLastAttempt = now
   const work = (async (): Promise<XaiSubscriptionCredits | null> => {
@@ -368,14 +360,14 @@ export function refreshXaiSubscriptionCredits(io?: XaiUsageIo & XaiOauthIo): Pro
     try {
       let result: XaiSubscriptionProbe
       try {
-        const credential = await resolveXaiCredential(io)
+        const credential = await resolveXaiCredential()
         result = credential?.source === 'oauth'
-          ? await fetchXaiSubscriptionCredits(credential.key, io)
+          ? await fetchXaiSubscriptionCredits(credential.key)
           : { state: 'failed', failure: { kind: 'refused', endpoint: 'subscription', atMs: now } }
       } catch {
         result = { state: 'failed', failure: { kind: 'unreachable', endpoint: 'subscription', atMs: now } }
       }
-      if (epoch !== poolGeneration || poolIdentityOf(env) !== id) return null
+      if (epoch !== poolGeneration || poolIdentityOf() !== id) return null
       if (result.state === 'confirmed') { poolObserved = result.credits; poolFailure = null }
       else poolFailure = result.failure
       noteUsageRecordChanged()
