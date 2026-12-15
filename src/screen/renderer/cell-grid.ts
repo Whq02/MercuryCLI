@@ -540,10 +540,6 @@ function decodeInto(grid: Screen, at: number, view: Cell): void {
   view.hyperlink = linkId === 0 ? undefined : grid.hyperlinkPool.get(linkId)
 }
 
-export function charInCellAt(grid: Screen, column: number, row: number): string | undefined {
-  return outside(grid, column, row) ? undefined : grid.charPool.get(grid.cells[(row * grid.width + column) << 1]!)
-}
-
 const emptyAt = (grid: Screen, index: number): boolean => grid.cells[index << 1] === 0 && grid.cells[(index << 1) + 1] === 0
 
 export function isEmptyCellAt(grid: Screen, column: number, row: number): boolean {

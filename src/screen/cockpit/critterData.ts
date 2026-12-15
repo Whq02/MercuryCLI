@@ -1,6 +1,5 @@
 import { CLAW, IVORY, OASIS, TERRA } from '../theme/mercuryPalette.js'
 
-
 export type ArtForm = 'mini' | 'square'
 
 type CoreArtForm = 'mini'
@@ -20,9 +19,7 @@ export type CritterDef = {
   sleepGlyphs?: string
 }
 
-
 export const CR_COLS = 13
-
 
 export const EYE_BG = '#EDE8DD'
 export const PUPIL = OASIS
@@ -73,7 +70,6 @@ export function cellColor(def: CritterDef, ch: string | undefined): string | und
   }
 }
 
-
 export const SLEEP_CELL = 'z'
 
 export const SLEEP_PHASES = 3
@@ -100,7 +96,6 @@ export function sleepGlyphAt(def: Pick<CritterDef, 'sleepGlyphs'>, slots: readon
   const i = slots.indexOf(c)
   return ladder[i >= 0 ? i : ladder.length - 1]!
 }
-
 
 const CRAB_MINI: string[] = [
   '...MMMMM...',
@@ -262,7 +257,6 @@ const CLAM: CritterDef = {
   sleepGlyphs: CLAM_SLEEP_GLYPHS,
 }
 
-
 export const CRITTERS: CritterDef[] = [CRAB, OCTOPUS, JELLYFISH, CLAM]
 
 export const CRITTER_COUNT = CRITTERS.length
@@ -285,48 +279,15 @@ export function critterDefForKey(key: string | undefined | null): CritterDef {
   return BY_KEY[resolvePoolKey(key)]!
 }
 
-export function isPoolCritterKey(key: string | undefined | null): boolean {
-  return Object.hasOwn(BY_KEY, (key ?? '').trim().toLowerCase())
-}
-
-export function miniArtFor(key: string | undefined | null): string[] {
-  return BY_KEY[resolvePoolKey(key)]!.mini
-}
-
-export function squareDockArtFor(key: string | undefined | null): string[] {
-  return BY_KEY[resolvePoolKey(key)]!.squareDock
-}
-
 export function sleepPoseFor(def: Pick<CritterDef, 'name'>, form: ArtForm): SleepPose | null {
   return BY_KEY[def.name]?.sleep[form] ?? null
 }
 
 
-const BOUNDS_BY_GRID = new WeakMap<readonly string[], [number, number]>()
-
-export function heroContentBounds(art: string[]): [number, number] {
-  const known = BOUNDS_BY_GRID.get(art)
-  if (known !== undefined) return known
-  let start = Number.MAX_SAFE_INTEGER
-  let end = 0
-  for (const row of art) {
-    for (let i = 0; i < row.length; i++) {
-      if (row[i] !== '.') {
-        if (i < start) start = i
-        if (i + 1 > end) end = i + 1
-      }
-    }
-  }
-  const bounds: [number, number] = start >= end ? [0, Math.max(...art.map(r => r.length), 0)] : [start, end]
-  BOUNDS_BY_GRID.set(art, bounds)
-  return bounds
-}
-
 export const SQUARE_DOCK_ART_LINES: number = CRITTERS.reduce(
   (max, def) => Math.max(max, Math.ceil(def.squareDock.length / 2)),
   0,
 )
-
 
 export function heroBlinkRows(art: string[]): string[] {
   return art.map((row, i) =>
@@ -336,10 +297,8 @@ export function heroBlinkRows(art: string[]): string[] {
   )
 }
 
-
 const SWAY_OFFSETS: readonly number[] = [0, 0, 1, 1, 0, 0, -1, -1]
 export const SWAY_PHASES = SWAY_OFFSETS.length
-
 
 function shiftRowLossless(row: string, off: number): string {
   if (off === 0) return row
@@ -366,7 +325,6 @@ export function swayRows(art: string[], depth: number, phase: number): string[] 
 export function flowDepthFor(def: CritterDef, form: ArtForm): number {
   return def.flow?.[form] ?? 0
 }
-
 
 export function settleDepthFor(def: CritterDef, form: ArtForm): number {
   return def.settle?.[form] ?? 0
@@ -398,7 +356,6 @@ export function effectiveSwayPhase(def: CritterDef, form: ArtForm, asleep: boole
   if (settleDepthFor(def, form) > 0) return SWAY_OFFSETS[p]! > 0 ? SETTLE_PHASE : 0
   return 0
 }
-
 
 export function sleepZzzSlots(art: string[], count: number = SLEEP_PHASES): number[] {
   const top = art[0]

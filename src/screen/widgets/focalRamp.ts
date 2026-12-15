@@ -62,11 +62,6 @@ function sampleAt(stops: string[], parsed: Rgb[] | null, u: number): string {
   return `#${ch(a[0], b[0])}${ch(a[1], b[1])}${ch(a[2], b[2])}`
 }
 
-export function rampSampleAt(stops: string[], u: number): string {
-  if (stops.length <= 1) return stops[0] ?? ''
-  return sampleAt(stops, parsedStops(stops), u)
-}
-
 export function rampSegments(
   text: string,
   stops: string[],

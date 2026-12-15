@@ -278,11 +278,6 @@ export function reportCursor(offset: number): void {
 }
 
 
-export function setStash(next: StashedPrompt | undefined): void {
-  stash = next
-  commit()
-}
-
 export function stashDraft(cursorOffset: number = draft.cursorOffset): void {
   stash = {
     text: draft.text,
@@ -310,14 +305,6 @@ export function popStash(): StashedPrompt | undefined {
 
 
 let staged: { text: string; at: number } | null = null
-
-export function stagedSubmit(): { text: string; at: number } | null {
-  return staged
-}
-
-export function clearStaged(): void {
-  staged = null
-}
 
 export function restoreStaged(expectedText?: string): { text: string } | null {
   const record = staged

@@ -1,10 +1,9 @@
 
 import type * as React from 'react'
 import figures, { fallbackSymbols } from 'figures'
-import { FAINT, SECOND } from '../theme/mercuryPalette.js'
 import { GLYPH } from '../theme/glyphs.js'
 import { useMercuryTokens } from './useMercuryTokens.js'
-import { STATE_STYLE, stateStyleOf } from './theme.js'
+import { stateStyleOf } from './theme.js'
 import type { SnapshotState } from '../cockpit/types.js'
 import type { MercuryThemeTokens } from '../theme/mercuryTokens.js'
 
@@ -34,14 +33,6 @@ const CARD_TO_SPINE: Record<string, SnapshotState> = {
   busy: 'gated',
   expired: 'stale',
   unavailable: 'unavailable',
-}
-
-export function cardTone(state: string | undefined): CardTone {
-  if (state === 'indeterminate') return { glyph: '?', tone: SECOND }
-  const spine = state !== undefined ? CARD_TO_SPINE[state] : undefined
-  if (spine === undefined) return { glyph: '·', tone: FAINT }
-  const s = STATE_STYLE[spine]
-  return { glyph: spine === 'ready' ? SUCCESS_MARK : s.glyph, tone: s.color }
 }
 
 export function cardToneOf(t: MercuryThemeTokens, state: string | undefined): CardTone {

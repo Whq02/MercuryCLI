@@ -163,10 +163,6 @@ const REGISTERED_VIEWS: readonly ToolView[] = [
 ]
 const TOOL_VIEW_INDEX = buildToolViewIndex(REGISTERED_VIEWS)
 
-export function registeredToolViews(): readonly ToolView[] {
-  return REGISTERED_VIEWS
-}
-
 export function findRegisteredToolView(name: string): ToolView | undefined {
   return TOOL_VIEW_INDEX.exact.get(name) ?? TOOL_VIEW_INDEX.folded.get(name.toLowerCase())
 }
