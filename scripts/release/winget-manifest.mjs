@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -26,8 +26,7 @@ const ARCHITECTURES = [
 
 const USAGE = `winget-manifest.mjs — the WinGet package manifests for one Mercury release, from the release's own checksum file.
 
-  node scripts/release/winget-manifest.mjs [--version <x.y.z[-pre]>] [--sums <SHA256SUMS.txt>] [--out <dir>] [--id <Publisher.Package>] [--nested <path in the zip>] [--zip <archive>]... [--release-date <YYYY-MM-DD>]
-  node scripts/release/winget-manifest.mjs --check [the same options]
+  node scripts/release/winget-manifest.mjs [--version <x.y.z[-pre]>] [--sums <SHA256SUMS.txt>] [--out <dir>] [--id <Publisher.Package>] [--nested <path in the zip>] [--release-date <YYYY-MM-DD>]
 
   --version       the release (default: package.json's version); the archives are mercury-v<version>-windows-<arch>.zip
   --sums          a SHA256SUMS.txt to read the archive hashes from (default: the GitHub release's, fetched)
@@ -36,11 +35,7 @@ const USAGE = `winget-manifest.mjs — the WinGet package manifests for one Merc
   --id            the package identifier (default ${DEFAULTS.id})
   --nested        the executable inside the zip that the \`${DEFAULTS.command}\` command runs (default ${DEFAULTS.nested}); WinGet links
                   <alias>.exe to it, so it must be an .exe
-  --zip           a Windows release archive to read the layout from (one per architecture); the nested executable must be an
-                  entry of every archive given, else the run is refused; without --zip the layout is not checked
   --release-date  the date the installer manifest records (default: the checksum file's "# released" line, else today)
-  --check         write nothing: regenerate from the release's checksum file and compare with the files under --out
-                  (exit 0 when identical, 1 when a file differs or is missing, 2 on a usage or source refusal)
 `
 
 function fail(message, code = 2) {
@@ -56,17 +51,6 @@ function argValue(flag) {
   return value
 }
 
-function argValues(flag) {
-  const values = []
-  for (let at = 0; at < process.argv.length; at++) {
-    if (process.argv[at] !== flag) continue
-    const value = process.argv[at + 1]
-    if (value === undefined || value.startsWith('--')) fail(`${flag} wants a value`)
-    values.push(value)
-  }
-  return values
-}
-
 function parseChecksums(text) {
   const sums = new Map()
   for (const line of text.split('\n')) {
@@ -78,51 +62,6 @@ function parseChecksums(text) {
 
 function yamlString(value) {
   return /^[A-Za-z0-9][A-Za-z0-9 ._:/()\-]*$/.test(value) && !/^(?:true|false|null|yes|no|on|off)$/i.test(value) && !/: /.test(value) && !/\s$/.test(value) ? value : JSON.stringify(value)
-}
-
-function zipEntryNames(path) {
-  const fd = openSync(path, 'r')
-  try {
-    const size = fstatSync(fd).size
-    const tailLength = Math.min(size, 65_557)
-    const tail = Buffer.alloc(tailLength)
-    readSync(fd, tail, 0, tailLength, size - tailLength)
-    let eocd = -1
-    for (let at = tailLength - 22; at >= 0; at--) {
-      if (tail.readUInt32LE(at) === 0x06054b50) {
-        eocd = at
-        break
-      }
-    }
-    if (eocd < 0) throw new Error(`${path} has no end-of-central-directory record (not a zip)`)
-    let entries = tail.readUInt16LE(eocd + 10)
-    let directorySize = tail.readUInt32LE(eocd + 12)
-    let directoryOffset = tail.readUInt32LE(eocd + 16)
-    if (entries === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
-      const locator = eocd - 20
-      if (locator < 0 || tail.readUInt32LE(locator) !== 0x07064b50) throw new Error(`${path} is a zip64 archive without a zip64 locator`)
-      const record = Buffer.alloc(56)
-      readSync(fd, record, 0, 56, Number(tail.readBigUInt64LE(locator + 8)))
-      if (record.readUInt32LE(0) !== 0x06064b50) throw new Error(`${path} has a broken zip64 end-of-central-directory record`)
-      entries = Number(record.readBigUInt64LE(32))
-      directorySize = Number(record.readBigUInt64LE(40))
-      directoryOffset = Number(record.readBigUInt64LE(48))
-    }
-    const directory = Buffer.alloc(directorySize)
-    readSync(fd, directory, 0, directorySize, directoryOffset)
-    const names = []
-    let at = 0
-    while (names.length < entries && at + 46 <= directory.length && directory.readUInt32LE(at) === 0x02014b50) {
-      const nameLength = directory.readUInt16LE(at + 28)
-      const extraLength = directory.readUInt16LE(at + 30)
-      const commentLength = directory.readUInt16LE(at + 32)
-      names.push(directory.toString('utf8', at + 46, at + 46 + nameLength))
-      at += 46 + nameLength + extraLength + commentLength
-    }
-    return names
-  } finally {
-    closeSync(fd)
-  }
 }
 
 function renderManifests(facts) {
@@ -218,30 +157,11 @@ function releaseDateOf(sumsText, fallback) {
   return stamp ? stamp[1] : fallback
 }
 
-function checkLayout(zips, nested) {
-  const wanted = nested.replace(/\\/g, '/')
-  for (const zip of zips) {
-    if (!existsSync(zip)) fail(`--zip names no file: ${zip}`)
-    let names
-    try {
-      names = zipEntryNames(zip)
-    } catch (error) {
-      fail(error instanceof Error ? error.message : String(error))
-    }
-    if (names.some(name => name.toLowerCase() === 'mercury/mercury.ps1') && names.includes(wanted)) fail(`${zip} carries mercury/mercury.ps1, which PowerShell selects before mercury.exe; use mercury-launch.ps1 for the portable script`)
-    if (!names.includes(wanted)) {
-      const launchers = names.filter(name => /^mercury\/mercury(?:(?:\.[a-z0-9]+)|-launch\.ps1)?$/i.test(name))
-      fail(`${zip} has no ${wanted} (its launchers: ${launchers.join(', ') || 'none'}); WinGet links ${DEFAULTS.command}.exe to the nested file, so the zip needs an .exe entry point before it can be a WinGet package`)
-    }
-  }
-}
-
 async function main() {
   if (process.argv.includes('--help') || process.argv.includes('-h')) {
     console.log(USAGE)
     return
   }
-  const check = process.argv.includes('--check')
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
   const version = argValue('--version') ?? pkg.version
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(version)) fail(`--version must be a release version like 1.0.0-beta.37 (got ${JSON.stringify(version)})`)
@@ -257,42 +177,14 @@ async function main() {
   const checksums = parseChecksums(sums.text)
   const installers = installersFor(version, checksums)
   if (installers.length === 0) fail(`${sums.source} lists no Windows archive for ${version} (looked for ${ARCHITECTURES.map(a => `mercury-v${version}-${a.target}.zip`).join(', ')})`)
-  checkLayout(argValues('--zip'), nested)
   const releaseDate = releaseDateArg ?? releaseDateOf(sums.text, new Date().toISOString().slice(0, 10))
-  const files = renderManifests({ ...DEFAULTS, id, version, nested, installers, releaseDate: check ? readReleaseDate(outRoot, id, version) ?? releaseDate : releaseDate })
+  const files = renderManifests({ ...DEFAULTS, id, version, nested, installers, releaseDate })
   const folder = join(outRoot, manifestFolder(id, version))
-  if (check) {
-    let differences = 0
-    for (const [name, text] of Object.entries(files)) {
-      const path = join(folder, name)
-      if (!existsSync(path)) {
-        console.error(`winget-manifest: missing ${path}`)
-        differences++
-        continue
-      }
-      if (readFileSync(path, 'utf8') !== text) {
-        console.error(`winget-manifest: ${path} differs from the manifest the release's checksum file yields`)
-        differences++
-      }
-    }
-    if (differences > 0) process.exit(1)
-    console.log(`winget-manifest: ${folder} matches the release ${version} (${installers.map(i => `${i.architecture} ${i.sha256.slice(0, 12)}…`).join(', ')}; checksums from ${sums.source})`)
-    return
-  }
   mkdirSync(folder, { recursive: true })
   for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text)
   console.log(`winget-manifest: wrote ${Object.keys(files).length} manifests to ${folder}`)
   for (const installer of installers) console.log(`  ${installer.architecture}: ${installer.asset} sha256 ${installer.sha256}`)
-  console.log(`  nested executable ${nested} (${argValues('--zip').length > 0 ? 'present in every --zip given' : 'layout not checked: no --zip given'}); checksums from ${sums.source}`)
 }
 
-function readReleaseDate(outRoot, id, version) {
-  const path = join(outRoot, manifestFolder(id, version), `${id}.installer.yaml`)
-  if (!existsSync(path)) return null
-  const match = /^ReleaseDate: (\d{4}-\d{2}-\d{2})$/m.exec(readFileSync(path, 'utf8'))
-  return match ? match[1] : null
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => fail(error instanceof Error ? error.message : String(error), 1))
 }

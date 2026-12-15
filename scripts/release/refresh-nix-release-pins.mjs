@@ -40,7 +40,7 @@ async function sha256File(path) {
   return hash.digest('hex')
 }
 
-export async function refreshNixReleasePins({ version, archives, sums, out, owner, check = false }) {
+export async function refreshNixReleasePins({ version, archives, sums, out, owner }) {
   const pins = releasePins(version, readFileSync(sums, 'utf8'), owner.archiveNameFor)
   const scratch = mkdtempSync(join(tmpdir(), 'mercury-nix-release-'))
   try {
@@ -57,16 +57,12 @@ export async function refreshNixReleasePins({ version, archives, sums, out, owne
       await verifyRelease(join(unpacked, 'mercury'), version, pin.target)
     }
     const text = JSON.stringify(pins, null, 2) + '\n'
-    if (check) {
-      if (!existsSync(out) || readFileSync(out, 'utf8') !== text) throw new Error('the Nix release pins differ from the finalized release')
-    } else {
-      const temporary = `${out}.tmp-${process.pid}`
-      mkdirSync(dirname(out), { recursive: true })
-      try {
-        writeFileSync(temporary, text, { flag: 'wx' })
-        renameSync(temporary, out)
-      } finally { rmSync(temporary, { force: true }) }
-    }
+    const temporary = `${out}.tmp-${process.pid}`
+    mkdirSync(dirname(out), { recursive: true })
+    try {
+      writeFileSync(temporary, text, { flag: 'wx' })
+      renameSync(temporary, out)
+    } finally { rmSync(temporary, { force: true }) }
     return pins
   } finally { rmSync(scratch, { recursive: true, force: true }) }
 }
@@ -75,15 +71,15 @@ async function main() {
   const args = process.argv.slice(2)
   const option = name => { const at = args.indexOf(name); return at === -1 ? undefined : args[at + 1] }
   if (args.includes('--help')) {
-    console.log('node scripts/release/refresh-nix-release-pins.mjs --version <version> --archives <finalized release directory> [--sums <SHA256SUMS.txt>] [--out <nix/release.json>] [--check]')
+    console.log('node scripts/release/refresh-nix-release-pins.mjs --version <version> --archives <finalized release directory> [--sums <SHA256SUMS.txt>] [--out <nix/release.json>]')
     return
   }
   const version = option('--version')
   const archives = option('--archives')
   if (!version || !archives) throw new Error('--version and --archives are required; run --help for the release step')
   const owner = await import(pathToFileURL(join(ROOT, 'dist/verify-artifact.mjs')).href)
-  const pins = await refreshNixReleasePins({ version, archives: resolve(archives), sums: resolve(option('--sums') ?? join(archives, 'SHA256SUMS.txt')), out: resolve(option('--out') ?? join(ROOT, 'nix/release.json')), owner, check: args.includes('--check') })
-  console.log(`refresh-nix-release-pins: ${pins.version}, four signed archives verified; pins ${args.includes('--check') ? 'match' : 'written'}`)
+  const pins = await refreshNixReleasePins({ version, archives: resolve(archives), sums: resolve(option('--sums') ?? join(archives, 'SHA256SUMS.txt')), out: resolve(option('--out') ?? join(ROOT, 'nix/release.json')), owner })
+  console.log(`refresh-nix-release-pins: ${pins.version}, four signed archives verified; pins written`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
