@@ -3,6 +3,7 @@ import { mercuryLspServersInvalidNote, probeBuiltinTsServer, projectCompilerEvid
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../../../integrations/lsp/clangdLane.js'
 import { probeGodotEditorReachable, probeGodotLane } from '../../../../integrations/lsp/godotLane.js'
 import { sessionLspFacts } from '../../../../integrations/lsp/lspFacts.js'
+import { startFailureCause } from '../../../../integrations/lsp/failureWords.js'
 import { flagAsSet, type CheckSpec } from '../../healthReport.js'
 
 export function lspCheck(): CheckSpec {
@@ -89,7 +90,7 @@ export function lspCheck(): CheckSpec {
       if (errored.length > 0) {
         return {
           status: 'warn',
-          evidence: `${invalidEnv ? `${invalidEnv} · ` : ''}${roster} — ${errored[0]!.name}: ${errored[0]!.error?.slice(0, 100) ?? 'error'}`,
+          evidence: `${invalidEnv ? `${invalidEnv} · ` : ''}${roster} — ${errored[0]!.name}: ${errored[0]!.error !== undefined ? startFailureCause(errored[0]!.name, errored[0]!.error).slice(0, 160) : 'error'}`,
           fix: 'Server errored; it restarts on next use up to maxRestarts. MERCURY_LSP_DEBUG=1 for sidecar stderr.',
           link: '/trace',
         }

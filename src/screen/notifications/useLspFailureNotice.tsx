@@ -9,6 +9,7 @@ import { sessionLspFacts } from '../../integrations/lsp/lspFacts.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { pollUntil } from '../../platform/async/deadline.js'
 import { collapseAndClip } from '../../platform/text/strings.js'
+import { startFailureCause } from '../../integrations/lsp/failureWords.js'
 
 const POLL_INTERVAL_MS = 5000
 const NOTIFICATION_TIMEOUT_MS = 8000
@@ -17,6 +18,7 @@ export function useLspFailureNotice(): void {
   const { addNotification } = useNotifications()
   const reportedRef = useRef<Set<string>>(new Set())
   const managerToldRef = useRef<string | undefined>(undefined)
+  const serverToldRef = useRef<Map<string, string>>(new Map())
   const [shouldPoll, setShouldPoll] = useState(true)
 
   const notify = useCallback(
@@ -64,9 +66,12 @@ export function useLspFailureNotice(): void {
     }
     if (facts.manager === 'pending' || facts.manager === 'not-started') return false
     for (const server of facts.servers) {
-      if (server.state === 'error' && server.error !== undefined) {
-        reportError(server.name, server.error)
-      }
+      if (server.state === 'running') serverToldRef.current.delete(server.name)
+      if (server.state !== 'error' || server.error === undefined) continue
+      const reason = startFailureCause(server.name, server.error)
+      if (serverToldRef.current.get(server.name) === reason) continue
+      serverToldRef.current.set(server.name, reason)
+      notify(server.name, reason, true)
     }
     return false
   }, [notify, reportError])

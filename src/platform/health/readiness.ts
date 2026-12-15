@@ -24,6 +24,7 @@ import { projectPythonDebugAdapter, selectPythonInterpreter } from '../../integr
 import { latestRun } from '../../integrations/ide/pythonTests.js'
 import { compileDbRemedy, mercuryLspCppEnabled, probeBuiltinClangd, probeCompileDb } from '../../integrations/lsp/clangdLane.js'
 import { sessionLspFacts } from '../../integrations/lsp/lspFacts.js'
+import { startFailureCause } from '../../integrations/lsp/failureWords.js'
 import { mercuryLspEnabled } from '../../integrations/lsp/mercuryLsp.js'
 import { mercuryLspPythonEnabled, probeBuiltinPyright } from '../../integrations/lsp/pyrightLane.js'
 import { probeRuff } from '../../integrations/lsp/ruffLane.js'
@@ -489,7 +490,7 @@ function lspLaneRecords(): ReadinessRecord[] {
       records.push({
         ...base,
         state: 'failed',
-        detail: `server errored${server.error !== undefined ? `: ${collapseAndClip(server.error, 120)}` : ''} (${server.restarts} restart(s))`,
+        detail: `server errored${server.error !== undefined ? `: ${collapseAndClip(startFailureCause(server.name, server.error), 160)}` : ''} (${server.restarts} restart(s))`,
         remedy: 'reload extensions to re-initialize, or fix the server binary/config it names',
       })
     } else {
