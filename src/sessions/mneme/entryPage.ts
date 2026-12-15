@@ -1,6 +1,6 @@
 import { dirname } from 'node:path'
 import { INTERRUPTED_OUTCOME, lastThatAsked, ledgerEntryOf, liveSessions, noteGivenBy, readLedger } from './ledger.js'
-import { lastSessionFacts, lastSessionLines, type LastSessionFacts } from './lastSession.js'
+import { lastSessionFacts, lastSessionLines } from './lastSession.js'
 import { lineageKept } from './lineageSession.js'
 import { mnemeEnabled, mnemeLibraryDir } from './mnemeGates.js'
 import { readPinnedStatus } from './mnemeFrontPage.js'
@@ -34,7 +34,6 @@ export function stampToday(iso: string, now: Date = new Date()): string {
 
 export interface EntryPageOptions {
   journal?: () => { at: string; text: string } | null
-  lastSession?: (sessionId: string) => LastSessionFacts
   leftForThisOne?: string | null
 }
 
@@ -96,7 +95,7 @@ export function composeEntryPage(projectKey: string, sessionId?: string, options
   const last = lastThatAsked(entries, sessionId)
   const journal = options.journal?.() ?? null
   const journalSession = journal !== null ? sessionOfJournalEntry(previous, journal.at) : null
-  if (last !== null) lines.push(...lastSessionLines(last, (options.lastSession ?? lastSessionFacts)(last.sessionId), stampLocal, last.sessionId === left))
+  if (last !== null) lines.push(...lastSessionLines(last, lastSessionFacts(last.sessionId), stampLocal, last.sessionId === left))
   const note = noteGivenBy(last)
   if (last !== null && note !== null) {
     lines.push('', `## The note the last session left (session ${last.ordinal}, written ${stampLocal(note.at)})`, gradeLines(note.text, handoffGrade()))
