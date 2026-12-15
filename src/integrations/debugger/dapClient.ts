@@ -430,7 +430,7 @@ export async function createDapSession(options: {
     )
   }
   const listener = listenerAttachTarget(resolved, options)
-  const dial = listener !== null ? await dialListener(listener, REQUEST_TIMEOUT_MS, options.signal) : null
+  const dial = listener !== null ? await dialListener(listener, options.signal) : null
   if (dial !== null && 'refused' in dial) throw new Error(listenerRefusedLine(listener!, dial.refused, options.adapterKey))
   const dialed = dial !== null && 'socket' in dial ? dial.socket : null
   if (resolved.preflightError && dialed === null) {

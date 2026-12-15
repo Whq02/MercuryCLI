@@ -20,7 +20,7 @@ export function listenerRefusedLine(target: DapListenerTarget, refused: string, 
   return `nothing is listening at ${where} (${refused}) — ${start}`
 }
 
-export function dialListener(target: DapListenerTarget, deadlineMs = REQUEST_TIMEOUT_MS, signal?: AbortSignal): Promise<DapListenerDial> {
+export function dialListener(target: DapListenerTarget, signal?: AbortSignal): Promise<DapListenerDial> {
   throwIfDapAborted(signal)
   return new Promise((resolve, reject) => {
     let settled = false
@@ -39,14 +39,14 @@ export function dialListener(target: DapListenerTarget, deadlineMs = REQUEST_TIM
       reject(new DapCancelledError())
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-    socket.setTimeout(deadlineMs)
+    socket.setTimeout(REQUEST_TIMEOUT_MS)
     socket.once('connect', () => {
       socket.setTimeout(0)
       settle({ socket })
     })
     socket.once('timeout', () => {
       socket.destroy()
-      settle({ refused: `no answer from ${target.host}:${target.port} within ${deadlineMs}ms` })
+      settle({ refused: `no answer from ${target.host}:${target.port} within ${REQUEST_TIMEOUT_MS}ms` })
     })
     socket.once('error', (error: NodeJS.ErrnoException) => {
       settle({ refused: error.code ?? error.message })

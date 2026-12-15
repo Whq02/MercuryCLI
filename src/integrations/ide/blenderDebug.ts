@@ -3,10 +3,7 @@ import { debugpyVendorRoot } from '../debugger/debugpyResolver.js'
 
 const BLENDER_DEBUG_DEFAULT_PORT = 5678
 
-function blenderDebugListenExpr(
-  port: number = BLENDER_DEBUG_DEFAULT_PORT,
-  vendorRoot: string | null = debugpyVendorRoot(),
-): string {
+function blenderDebugListenExpr(port: number, vendorRoot: string | null): string {
   const pathArm = vendorRoot
     ? `import sys; sys.path.insert(0, ${JSON.stringify(vendorRoot)}); `
     : ''
@@ -23,9 +20,7 @@ interface BlenderDebugRecipe {
   steps: string[]
 }
 
-export function blenderDebugRecipe(
-  blenderSpelling: string = '<blender>',
-): BlenderDebugRecipe {
+export function blenderDebugRecipe(blenderSpelling: string): BlenderDebugRecipe {
   const port = BLENDER_DEBUG_DEFAULT_PORT
   const vendorRoot = debugpyVendorRoot()
   const expr = blenderDebugListenExpr(port, vendorRoot)
