@@ -39,9 +39,9 @@ async function readAgyVersion(path: string, signal?: AbortSignal): Promise<strin
   return VERSION_PATTERN.exec(`${run.stdout}\n${run.stderr}`)?.[1] ?? null
 }
 
-export async function findAgy(candidates?: readonly string[], signal?: AbortSignal): Promise<AgyFound | null> {
+export async function findAgy(signal?: AbortSignal): Promise<AgyFound | null> {
   if (signal?.aborted) throw abortedError(signal)
-  for (const path of candidates ?? agyCandidates()) {
+  for (const path of agyCandidates()) {
     const version = await readAgyVersion(path, signal)
     if (signal?.aborted) throw abortedError(signal)
     if (version !== null) return { path, version }
