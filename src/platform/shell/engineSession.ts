@@ -765,21 +765,3 @@ function registerEngineCleanup(): void {
   cleanupRegistered = true
   registerCleanup(endEngineSession)
 }
-
-export function engineChildForTest(owner: string = MAIN_OWNER): ChildProcess | null {
-  return sessions.get(owner)?.live?.child ?? null
-}
-
-export function engineWaitingOwnersForTest(): string[] {
-  return [...waitingOwners]
-}
-
-export function resetEngineSessionForTest(): void {
-  for (const owned of sessions.values()) {
-    if (owned.live) void killSession(owned.live)
-  }
-  sessions.clear()
-  announceRelease()
-  snapshotPromise = null
-  packResolution = null
-}
