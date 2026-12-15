@@ -120,11 +120,11 @@ function buildDevinAuthorizeUrl(challenge: string, state: string, callbackPort?:
   return `${DEVIN_SIGN_IN_PAGE}?${params.toString()}`
 }
 
-async function exchangeDevinCode(code: string, verifier: string): Promise<string> {
+async function exchangeDevinCode(code: string, verifier: string, fetchImpl: typeof fetch): Promise<string> {
   const url = `${DEVIN_API_BASE}/auth/cli/token`
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(getApiFetch(), 'devin', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
+    response = await fetchWithProviderDeadline(fetchImpl, 'devin', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'user-agent': getProductUserAgent() },
       body: JSON.stringify({ code, code_verifier: verifier }),
@@ -152,6 +152,7 @@ export function beginDevinConnect(opts?: {
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
   const state = randomUUID()
+  const fetchImpl = getApiFetch()
   let authorizeUrl = ''
 
   let settle!: (ref: DevinAccountRef) => void
@@ -179,7 +180,7 @@ export function beginDevinConnect(opts?: {
   const signIn = async (code: string): Promise<void> => {
     exchangeInFlight = true
     try {
-      const token = await exchangeDevinCode(code, verifier)
+      const token = await exchangeDevinCode(code, verifier, fetchImpl)
       writeAuthFile({ token, signedInAtMs: Date.now() })
       recordSignIn('devin', 'subscription')
       const ref: DevinAccountRef = { provider: 'devin', kind: 'sign-in', label: DEVIN_SIGN_IN_LABEL, source: 'sign-in' }

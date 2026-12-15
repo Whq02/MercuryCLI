@@ -45,8 +45,8 @@ function qwenWorkspaceId(env: NodeJS.ProcessEnv = hostEnv()): string | undefined
 }
 
 export function qwenEndpointBase(endpoint: QwenEndpoint, env: NodeJS.ProcessEnv = hostEnv()): string {
-  const base = flagEnv('MERCURY_QWEN_API_BASE', env)?.trim()
-  return base ? `${base.replace(/\/+$/, '')}/${endpoint.id}` : endpoint.baseUrl
+  const base = flagEnv('MERCURY_QWEN_API_BASE', env)?.trim().replace(/\/+$/, '')
+  return base ? `${base}/${endpoint.id}` : endpoint.baseUrl
 }
 
 function qwenProbeEndpoints(env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint[] {
