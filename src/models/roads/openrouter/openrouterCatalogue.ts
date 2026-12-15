@@ -135,7 +135,7 @@ function decodeModel(raw: unknown): OpenrouterLiveModel | undefined {
 const OPENROUTER_PAGE_LIMIT = 1000
 const OPENROUTER_MAX_PAGES = 5
 
-export async function fetchOpenrouterLiveModels(opts: {
+async function fetchOpenrouterLiveModels(opts: {
   baseUrl: string
   headers: Record<string, string>
 }): Promise<{ models: OpenrouterLiveModel[]; fetchedAtMs: number; incomplete?: string }> {

@@ -463,24 +463,7 @@ export function liveGptListedEffortWords(modelId: string): readonly string[] | u
   return row === undefined ? undefined : [...row.supportedReasoningEfforts]
 }
 
-const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
-const liveIdSets = new WeakMap<OpenaiCatalogueSnapshot, ReadonlySet<string>>()
-
-export function cachedLiveIds(): ReadonlySet<string> {
-  if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const account = resolveOpenaiAccount()
-  if (!account) return EMPTY_LIVE_IDS
-  const snapshot = getCachedOpenaiCatalogue(account.kind)
-  if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (ids === undefined) {
-    ids = new Set(snapshot.models.map(m => m.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
-
-export function forgetDepartedOpenaiCatalogues(): number {
+function forgetDepartedOpenaiCatalogues(): number {
   const current = new Set<string>()
   for (const kind of ['chatgpt-subscription', 'api-key'] as const) current.add(catalogueIdentity(kind))
   let dropped = 0

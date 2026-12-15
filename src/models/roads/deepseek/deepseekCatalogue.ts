@@ -38,7 +38,7 @@ function str(v: unknown): string | undefined {
 function capacity(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
-export function decodeDeepseekModel(raw: unknown): DeepseekLiveModel | undefined {
+function decodeDeepseekModel(raw: unknown): DeepseekLiveModel | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
   const r = raw as Record<string, unknown>
   const id = str(r.id)
@@ -68,7 +68,7 @@ export function decodeDeepseekModel(raw: unknown): DeepseekLiveModel | undefined
   }
 }
 
-export async function fetchDeepseekLiveModels(opts: {
+async function fetchDeepseekLiveModels(opts: {
   baseUrl: string
   key: string
 }): Promise<{ models: DeepseekLiveModel[]; fetchedAtMs: number }> {
@@ -137,20 +137,6 @@ export function deepseekModelFacts(id: string): DeepseekLiveModel | undefined {
   const live = deepseekLiveModel(id)
   const pin = deepseekDisplayPin(id)
   return live ? { ...pin, ...live } : pin
-}
-const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
-const liveIdSets = new WeakMap<DeepseekCatalogueSnapshot, ReadonlySet<string>>()
-
-export function cachedLiveIds(): ReadonlySet<string> {
-  if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const snapshot = getCachedDeepseekCatalogue()
-  if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (ids === undefined) {
-    ids = new Set(snapshot.models.map(m => deepseekCurrentModelId(m.id.trim().toLowerCase())))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
 }
 
 function nothingUsable(snapshot: DeepseekCatalogueSnapshot | null): boolean {
