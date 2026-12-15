@@ -47,15 +47,16 @@ function mutate(update: (cache: CacheFile) => void): Promise<void> {
 
 export async function readEraVerdict(
   serverKey: string,
-  now: number = Date.now(),
 ): Promise<{ kind: 'legacy' } | undefined> {
+  const now = Date.now()
   const entry = (await readCache())[fileKey(serverKey)]
   if (entry === undefined || entry.era !== 'legacy') return undefined
   if (now - entry.at > ERA_VERDICT_TTL_MS) return undefined
   return { kind: 'legacy' }
 }
 
-export function recordEraVerdict(serverKey: string, era: ProtocolEra, now: number = Date.now()): Promise<void> {
+export function recordEraVerdict(serverKey: string, era: ProtocolEra): Promise<void> {
+  const now = Date.now()
   return mutate(cache => {
     if (era === 'legacy') cache[fileKey(serverKey)] = { era, at: now }
     else delete cache[fileKey(serverKey)]

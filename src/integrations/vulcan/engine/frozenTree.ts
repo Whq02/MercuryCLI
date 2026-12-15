@@ -146,16 +146,15 @@ export async function materializeEngineTree(
   projectRoot: string,
   spec: EngineTreeSpec,
   dest: string,
-  git: GitRunner = runGit,
 ): Promise<EngineTreeFacts | { error: string }> {
-  const rev = await git(projectRoot, ['rev-parse', '--verify', '--quiet', `${spec.ref}^{commit}`])
+  const rev = await runGit(projectRoot, ['rev-parse', '--verify', '--quiet', `${spec.ref}^{commit}`])
   if (rev.code !== 0 || rev.stdout.trim().length === 0) {
     return { error: `git cannot resolve "${spec.ref}" as a commit in ${projectRoot}${rev.stderr.trim() ? `: ${rev.stderr.trim()}` : ''}` }
   }
   const commit = rev.stdout.trim()
   let files = spec.files
   if (spec.working) {
-    const st = await git(projectRoot, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames'])
+    const st = await runGit(projectRoot, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames'])
     if (st.code !== 0) return { error: `git status failed in ${projectRoot}: ${st.stderr.trim()}` }
     files = [...spec.files, ...parsePorcelainZ(st.stdout)]
   }
@@ -164,16 +163,16 @@ export async function materializeEngineTree(
   const indexFile = `${dest}.index`
   rmSync(indexFile, { force: true })
   const env = { GIT_INDEX_FILE: indexFile }
-  const rt = await git(projectRoot, ['read-tree', commit], env)
+  const rt = await runGit(projectRoot, ['read-tree', commit], env)
   if (rt.code !== 0) {
     rmSync(indexFile, { force: true })
     return { error: `git read-tree ${commit.slice(0, 12)} failed: ${rt.stderr.trim()}` }
   }
   const prefix = dest.replace(/\\/g, '/').replace(/\/+$/, '') + '/'
-  const co = await git(projectRoot, ['checkout-index', '-a', '-f', `--prefix=${prefix}`], env)
+  const co = await runGit(projectRoot, ['checkout-index', '-a', '-f', `--prefix=${prefix}`], env)
   rmSync(indexFile, { force: true })
   if (co.code !== 0) return { error: `git checkout-index into ${dest} failed: ${co.stderr.trim()}` }
-  const ls = await git(projectRoot, ['ls-tree', '-r', '-z', commit])
+  const ls = await runGit(projectRoot, ['ls-tree', '-r', '-z', commit])
   if (ls.code !== 0) return { error: `git ls-tree ${commit.slice(0, 12)} failed: ${ls.stderr.trim()}` }
   const baseBlobs = parseLsTreeZ(ls.stdout)
   const overlay = new Map<string, string | null>()
@@ -292,29 +291,28 @@ export async function engineFileAttribution(
   projectRoot: string,
   facts: Pick<EngineTreeFacts, 'commit' | 'baseBlobs' | 'overlay'>,
   file: string,
-  git: GitRunner = runGit,
 ): Promise<EngineChangeAttribution> {
   const norm = normalizeTreeFile(file)
   if (norm === null) return { kind: 'unknown' }
   if (facts.overlay.has(norm) && facts.overlay.get(norm) !== facts.baseBlobs.get(norm)) return { kind: 'uncommitted' }
   if (!facts.baseBlobs.has(norm)) return { kind: 'unknown' }
-  const r = await git(projectRoot, ['log', '-1', '--format=%H%x1f%an%x1f%aI', facts.commit, '--', norm])
+  const r = await runGit(projectRoot, ['log', '-1', '--format=%H%x1f%an%x1f%aI', facts.commit, '--', norm])
   if (r.code !== 0) return { kind: 'unknown' }
   const [commit, author, date] = r.stdout.trim().split('\x1f')
   if (!commit) return { kind: 'unknown' }
   return { kind: 'commit', commit, author: author ?? '', date: date ?? '' }
 }
 
-export async function liveTreeFacts(projectRoot: string, git: GitRunner = runGit): Promise<Pick<EngineTreeFacts, 'commit' | 'baseBlobs' | 'overlay'>> {
+export async function liveTreeFacts(projectRoot: string): Promise<Pick<EngineTreeFacts, 'commit' | 'baseBlobs' | 'overlay'>> {
   const empty = { commit: '', baseBlobs: new Map<string, string>(), overlay: new Map<string, string | null>() }
-  const rev = await git(projectRoot, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
+  const rev = await runGit(projectRoot, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
   if (rev.code !== 0 || rev.stdout.trim().length === 0) return empty
   const commit = rev.stdout.trim()
-  const ls = await git(projectRoot, ['ls-tree', '-r', '-z', commit])
+  const ls = await runGit(projectRoot, ['ls-tree', '-r', '-z', commit])
   if (ls.code !== 0) return empty
   const baseBlobs = parseLsTreeZ(ls.stdout)
   const overlay = new Map<string, string | null>()
-  const st = await git(projectRoot, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames'])
+  const st = await runGit(projectRoot, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames'])
   if (st.code === 0) {
     for (const rel of parsePorcelainZ(st.stdout)) {
       const norm = normalizeTreeFile(rel)

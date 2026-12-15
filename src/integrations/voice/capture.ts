@@ -142,7 +142,8 @@ interface RawCapture {
   streamErrors?(): CaptureStreamErrors
 }
 
-export function microphonePermissionHint(platform: string = process.platform): string {
+export function microphonePermissionHint(): string {
+  const platform = process.platform
   if (platform === 'darwin') {
     return 'if macOS never asked, allow your terminal under System Settings → Privacy & Security → Microphone'
   }

@@ -116,7 +116,8 @@ export function ensureEngineEstate(projectRoot: string): string {
   return dir
 }
 
-export function isEnginePath(projectRoot: string, candidate: string, platform: NodeJS.Platform = process.platform): boolean {
+export function isEnginePath(projectRoot: string, candidate: string): boolean {
+  const platform = process.platform
   const norm = (p: string): string => foldPathCase(p.replace(/\\/g, '/').replace(/\/+$/, ''), platform)
   const spellings = [projectRoot]
   try {

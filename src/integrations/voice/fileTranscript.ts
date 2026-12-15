@@ -159,7 +159,7 @@ function renderTranscript(result: MediaTranscript, downloaded?: { file: string; 
   return [`Transcript · ${timestamp(result.durationMs)} · ${result.engine === null ? '' : `${engineWords(result.engine)} `}${result.model}${download}`, ...result.segments.map(segment => `[${timestamp(segment.startMs)}] ${segment.text}`), ...(result.segments.length ? [] : ['No speech found.'])].join('\n')
 }
 
-export async function extractMediaTranscript(path: string, format: string, signal: AbortSignal, decode: typeof transcribeWav = transcribeWav): Promise<string> {
+export async function extractMediaTranscript(path: string, format: string, signal: AbortSignal): Promise<string> {
   signal.throwIfAborted()
   const before = await stat(path)
   if (!before.isFile()) throw new Error(`${path}: not a regular file.`)
@@ -188,7 +188,7 @@ export async function extractMediaTranscript(path: string, format: string, signa
     signal.throwIfAborted()
     prepared ??= await prepareLocalTranscriber()
     signal.throwIfAborted()
-    const answer = await decode(encodeWav(pcm), { choice: { kind: 'local', label: prepared.local.label, model: prepared.local.model }, signal })
+    const answer = await transcribeWav(encodeWav(pcm), { choice: { kind: 'local', label: prepared.local.label, model: prepared.local.model }, signal })
     if (answer.model !== prepared.local.model) throw new Error('The speech model changed during transcription; Read the file again.')
     engine ??= answer.engine
     if (!answer.segments) throw new Error('The Whisper driver has no segment timestamps; update Mercury or rebuild it with `bun run scripts/vendor/build-native.ts --pack whisper`.')

@@ -20,7 +20,8 @@ export function computerAccessPinnedToAsk(): boolean {
   return access.source === 'saved' && access.value !== 'full'
 }
 
-export function computerAccessWords(access: ComputerAccessResolution = computerAccessNow()): string {
+export function computerAccessWords(): string {
+  const access = computerAccessNow()
   if (access.source === 'sovereign mode') return 'access full (by sovereign mode)'
   if (access.source === 'saved' && access.value === 'full') return 'access full (saved)'
   return `access ${access.value}`

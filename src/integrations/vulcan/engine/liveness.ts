@@ -47,7 +47,8 @@ function projectSpellings(projectRoot: string): string[] {
   return out
 }
 
-export function engineEstateEntry(projectRoot: string, candidate: string, platform: NodeJS.Platform = process.platform): EngineEstateEntry | null {
+export function engineEstateEntry(projectRoot: string, candidate: string): EngineEstateEntry | null {
+  const platform = process.platform
   for (const root of projectSpellings(projectRoot)) {
     for (const [kind, dir] of [['tree', engineTreesDir(root)], ['check', engineChecksDir(root)]] as const) {
       const prefix = normalized(dir, platform) + '/'
@@ -73,7 +74,8 @@ function mtimeOf(file: string): { kind: 'ok'; mtimeMs: number } | { kind: 'absen
   }
 }
 
-export function engineTreeLiveness(projectRoot: string, candidate: string, now: number = Date.now()): EngineTreeLiveness {
+export function engineTreeLiveness(projectRoot: string, candidate: string): EngineTreeLiveness {
+  const now = Date.now()
   const entry = engineEstateEntry(projectRoot, candidate)
   if (!entry) return { alive: false, why: 'absent' }
   const roots = entry.kind === 'tree' ? [entry.path] : [engineCheckTreeDir(entry.path)]

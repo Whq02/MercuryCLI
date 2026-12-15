@@ -58,9 +58,9 @@ function profileId(parts: string[]): string {
 
 export function resolveRunnerBinary(
   bin: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
-  platform: string = process.platform,
 ): string | null {
+  const env = hostEnv()
+  const platform = process.platform
   const explicit = path.isAbsolute(bin) || bin.includes('/') || bin.includes('\\')
   const paths = explicit ? [path.dirname(bin)] : (env.PATH ?? '').split(path.delimiter)
   const name = explicit ? path.basename(bin) : bin

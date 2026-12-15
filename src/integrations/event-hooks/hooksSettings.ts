@@ -9,7 +9,8 @@ import { dedupeHooks, hooksFor, type MatchedHook } from './matching.js'
 
 export type HookRow = MatchedHook & { match: string }
 
-export function listHooks(appState: AppState, sessionId: string = getSessionId()): HookRow[] {
+export function listHooks(appState: AppState): HookRow[] {
+  const sessionId = getSessionId()
   const rows: HookRow[] = []
   for (const event of HOOK_EVENTS) {
     for (const hook of dedupeHooks(hooksFor(event, { sessionId }, appState))) {

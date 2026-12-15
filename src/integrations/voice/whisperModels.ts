@@ -128,7 +128,8 @@ type WhisperModelCheck =
   | { state: 'mismatch'; path: string; note: string }
   | { state: 'broken'; note: string }
 
-export function whisperDownloadDoor(row: WhisperModelRow = whisperDefaultModel(), home: string = getMercuryHome()): string {
+export function whisperDownloadDoor(row: WhisperModelRow = whisperDefaultModel()): string {
+  const home = getMercuryHome()
   return `on-device transcription needs a one-time ${mbWords(row.bytes)} download — ${row.words} (${row.license}) into ${whisperModelsDir(home)} — /voice on starts it`
 }
 

@@ -98,7 +98,8 @@ const QUERY_PLATFORMS: Record<DesktopQuery, readonly string[]> = {
   clickablePoint: ['win32'],
 }
 
-export function desktopGrantWords(platform: string = process.platform): string {
+export function desktopGrantWords(): string {
+  const platform = process.platform
   return desktopGrantWordsForPlatform(platform)
 }
 

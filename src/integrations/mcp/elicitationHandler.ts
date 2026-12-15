@@ -75,22 +75,22 @@ export type ElicitationPausedClock = {
   release: () => void
 }
 
-export function elicitationPausedClock(client: Client, base: () => number = Date.now): ElicitationPausedClock {
+export function elicitationPausedClock(client: Client): ElicitationPausedClock {
   const open = new Set<symbol>()
   let pausedAt: number | null = null
   let pausedTotal = 0
   const unwatch = watchElicitations(client, (phase, question) => {
     if (phase === 'entered') {
       open.add(question)
-      if (pausedAt === null) pausedAt = base()
+      if (pausedAt === null) pausedAt = Date.now()
       return
     }
     if (!open.delete(question) || open.size > 0 || pausedAt === null) return
-    pausedTotal += base() - pausedAt
+    pausedTotal += Date.now() - pausedAt
     pausedAt = null
   })
   return {
-    now: () => (pausedAt ?? base()) - pausedTotal,
+    now: () => (pausedAt ?? Date.now()) - pausedTotal,
     get paused() {
       return pausedAt !== null
     },

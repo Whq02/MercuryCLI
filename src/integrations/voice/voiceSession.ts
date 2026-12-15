@@ -258,7 +258,8 @@ function onDeviceMemoryWords(model: string): string {
   return `about ${mb} MB more memory while the model is loaded${row ? ` (the file is ${mbWords(row.bytes)})` : ''}`
 }
 
-export function describeVoiceStatus(env: NodeJS.ProcessEnv = hostEnv()): string {
+export function describeVoiceStatus(): string {
+  const env = hostEnv()
   const on = voiceInputEnabled()
   const transcriber = resolveTranscriber()
   const door = downloadDoorWords(transcriber)
@@ -273,7 +274,8 @@ export function describeVoiceStatus(env: NodeJS.ProcessEnv = hostEnv()): string 
 }
 
 interface VoiceReadiness { ready: boolean; line: string; detail: string }
-export function describeVoiceReadiness(env: NodeJS.ProcessEnv = hostEnv()): VoiceReadiness {
+export function describeVoiceReadiness(): VoiceReadiness {
+  const env = hostEnv()
   const backend = resolveCaptureBackend(env)
   const transcriber = resolveTranscriber()
   const on = voiceInputEnabled()

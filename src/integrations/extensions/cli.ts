@@ -172,7 +172,8 @@ function pad(text: string, width: number): string {
 }
 
 
-export async function listVerb(options: { json?: boolean; source?: string }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function listVerb(options: { json?: boolean; source?: string }): Promise<CliResult> {
+  const io = defaultIo
   if (options.source) {
     const rows = sourceRows().find(r => r.label === options.source)
     if (!rows) {
@@ -201,7 +202,8 @@ export async function listVerb(options: { json?: boolean; source?: string }, io:
   return { exit: 0 }
 }
 
-export async function sourcesVerb(options: { json?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function sourcesVerb(options: { json?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const rows = sourceRows()
   if (options.json) {
     io.out(machineJsonText({ sources: rows }, 2))
@@ -218,7 +220,8 @@ export async function sourcesVerb(options: { json?: boolean }, io: CliIo = defau
   return { exit: 0 }
 }
 
-export async function addVerb(text: string, options: { label?: string; json?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function addVerb(text: string, options: { label?: string; json?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const outcome = await addSource(text, { label: options.label, progress: line => io.err(line) })
   if (!outcome.ok) {
     io.err(`add failed at ${outcome.step}: ${outcome.reason}`)
@@ -234,7 +237,8 @@ export async function addVerb(text: string, options: { label?: string; json?: bo
   return { exit: 0 }
 }
 
-export async function removeVerb(label: string, options: { andExtensions?: boolean; yes?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function removeVerb(label: string, options: { andExtensions?: boolean; yes?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const sources = sourcesOrEmpty()
   if (!sources[label]) {
     io.err(`no source named ${label}`)
@@ -259,7 +263,8 @@ export async function removeVerb(label: string, options: { andExtensions?: boole
   return { exit: 0 }
 }
 
-export async function checkVerb(label: string | undefined, options: { json?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function checkVerb(label: string | undefined, options: { json?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const labels = label ? [label] : Object.keys(sourcesOrEmpty())
   if (labels.length === 0) {
     io.out('no sources to check')
@@ -308,7 +313,8 @@ async function consent(io: CliIo, card: string[], yes: boolean | undefined): Pro
   return io.ask('approve?')
 }
 
-export async function installVerb(target: string, options: { yes?: boolean; project?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function installVerb(target: string, options: { yes?: boolean; project?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const { name, label: givenLabel } = parseTarget(target)
   let label = givenLabel
   if (!label) {
@@ -348,7 +354,8 @@ export async function installVerb(target: string, options: { yes?: boolean; proj
   return { exit: 0 }
 }
 
-export async function approveVerb(target: string, options: { yes?: boolean; project?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function approveVerb(target: string, options: { yes?: boolean; project?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const set = computeActiveSet()
   publishActiveSet(null)
   const entry = findEntry(set.roster.entries, target)
@@ -409,7 +416,8 @@ export async function approveVerb(target: string, options: { yes?: boolean; proj
   return { exit: 0 }
 }
 
-export async function enableVerb(id: string, options: { project?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function enableVerb(id: string, options: { project?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const outcome = setSwitch(id, true, options.project ? 'project' : 'everywhere', 'shell')
   if (!outcome.ok) {
     io.err(outcome.reason)
@@ -421,7 +429,8 @@ export async function enableVerb(id: string, options: { project?: boolean }, io:
   return { exit: 0 }
 }
 
-export async function disableVerb(id: string, options: { project?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function disableVerb(id: string, options: { project?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const outcome = setSwitch(id, false, options.project ? 'project' : 'everywhere')
   if (!outcome.ok) {
     io.err(outcome.reason)
@@ -431,7 +440,8 @@ export async function disableVerb(id: string, options: { project?: boolean }, io
   return { exit: 0 }
 }
 
-export async function updateVerb(target: string | undefined, options: { all?: boolean; yes?: boolean; previous?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function updateVerb(target: string | undefined, options: { all?: boolean; yes?: boolean; previous?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   if (options.previous) {
     if (!target) {
       io.err('--previous needs an id')
@@ -497,7 +507,8 @@ export async function updateVerb(target: string | undefined, options: { all?: bo
   return { exit }
 }
 
-export async function uninstallVerb(id: string, options: { keepData?: boolean; yes?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function uninstallVerb(id: string, options: { keepData?: boolean; yes?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const preview = uninstallPreview(id)
   if (!preview) {
     io.err(`${id} is not installed`)
@@ -518,7 +529,8 @@ export async function uninstallVerb(id: string, options: { keepData?: boolean; y
   return { exit: 0 }
 }
 
-export async function blockVerb(entry: string, io: CliIo = defaultIo): Promise<CliResult> {
+export async function blockVerb(entry: string): Promise<CliResult> {
+  const io = defaultIo
   const outcome = block(entry)
   if (!outcome.ok) {
     io.err(outcome.error)
@@ -528,7 +540,8 @@ export async function blockVerb(entry: string, io: CliIo = defaultIo): Promise<C
   return { exit: 0 }
 }
 
-export async function unblockVerb(entry: string, io: CliIo = defaultIo): Promise<CliResult> {
+export async function unblockVerb(entry: string): Promise<CliResult> {
+  const io = defaultIo
   const outcome = unblock(entry)
   if (!outcome.ok) {
     io.err(outcome.error)
@@ -538,7 +551,8 @@ export async function unblockVerb(entry: string, io: CliIo = defaultIo): Promise
   return { exit: 0 }
 }
 
-export async function validateVerb(path: string, options: { json?: boolean }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function validateVerb(path: string, options: { json?: boolean }): Promise<CliResult> {
+  const io = defaultIo
   const report = validatePath(resolve(path))
   if (options.json) {
     io.out(machineJsonText(report, 2))
@@ -566,7 +580,8 @@ function fillReadmeTemplate(values: { name: string; url: string; extensions: str
     .replaceAll('{{LICENSE}}', values.license)
 }
 
-export async function initVerb(name: string, options: { source?: boolean; dir?: string }, io: CliIo = defaultIo): Promise<CliResult> {
+export async function initVerb(name: string, options: { source?: boolean; dir?: string }): Promise<CliResult> {
+  const io = defaultIo
   if (!NAME_PATTERN.test(name)) {
     io.err(`"${name}" — lowercase letters, digits and hyphens, 1–40 characters`)
     return { exit: 1 }

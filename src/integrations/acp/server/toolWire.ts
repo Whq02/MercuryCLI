@@ -79,7 +79,6 @@ interface AcpDiff {
 export function toolDiffsOf(
   name: string,
   input: unknown,
-  readFile: (path: string) => string | null = readFileOrNull,
 ): AcpDiff[] {
   const i = (input ?? {}) as Record<string, unknown>
   if (name === 'Edit' && typeof i.file_path === 'string' && typeof i.new_string === 'string') {
@@ -92,7 +91,7 @@ export function toolDiffsOf(
     ]
   }
   if (name === 'Write' && typeof i.file_path === 'string' && typeof i.content === 'string') {
-    const before = readFile(i.file_path)
+    const before = readFileOrNull(i.file_path)
     if (before === i.content) return []
     return [{ path: i.file_path, oldText: before, newText: i.content }]
   }

@@ -209,7 +209,8 @@ function priorityRank(p: EnginePriority): number {
   return ENGINE_PRIORITIES.indexOf(p)
 }
 
-export function newEngineJobId(now: number = Date.now()): string {
+export function newEngineJobId(): string {
+  const now = Date.now()
   return `${now}-${randomBytes(2).toString('hex')}`
 }
 

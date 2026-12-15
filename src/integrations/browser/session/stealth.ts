@@ -24,9 +24,9 @@ export function resolveHostLanguages(localeOverride?: string): {
 
 export function resolveNavigatorPlatform(
   cleanUa: string,
-  platform: string = process.platform,
-  arch: string = process.arch,
 ): string {
+  const platform = process.platform
+  const arch = process.arch
   const isMac = cleanUa.includes('Macintosh') || platform === 'darwin'
   if (isMac) return 'MacIntel'
   const isWin = cleanUa.includes('Windows') || platform === 'win32'

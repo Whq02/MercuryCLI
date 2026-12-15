@@ -19,7 +19,8 @@ export interface GodotProcess {
 
 const TABLE_TIMEOUT_MS = 8_000
 
-export function censusPlatform(platform: NodeJS.Platform = process.platform): CensusPlatform {
+export function censusPlatform(): CensusPlatform {
+  const platform = process.platform
   return normalizedOsPlatform(platform)
 }
 

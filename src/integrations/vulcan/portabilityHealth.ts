@@ -275,7 +275,8 @@ function godotExecutablePresenceNow(): GodotExecutablePresence {
   }
 }
 
-export function godotExecutablePresence(now: number = Date.now()): GodotExecutablePresence {
+export function godotExecutablePresence(): GodotExecutablePresence {
+  const now = Date.now()
   const key = [flagEnv('MERCURY_GODOT_EXECUTABLE') ?? '', hostEnv().PATH ?? '', hostEnv().HOME ?? '', hostEnv().USERPROFILE ?? '', lastExecutableReceipt?.resolved ?? ''].join('\u0000')
   if (presenceMemo !== null && presenceMemo.key === key && now - presenceMemo.at < PRESENCE_MEMO_MS) return presenceMemo.value
   const value = godotExecutablePresenceNow()

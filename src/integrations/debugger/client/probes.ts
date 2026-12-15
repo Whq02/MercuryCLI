@@ -25,7 +25,7 @@ function searchWorld(): string {
   return JSON.stringify([process.cwd(), hostEnv().PATH ?? '', process.platform])
 }
 
-export function adapterProgramSearch(available: (file: string) => boolean = isExecutablePath) {
+export function adapterProgramSearch() {
   let world: string | undefined
   const paths = new Map<string, string | undefined>()
   function find(name: string, read: 'live' | 'memo'): string | undefined {
@@ -39,7 +39,7 @@ export function adapterProgramSearch(available: (file: string) => boolean = isEx
     for (const dir of (hostEnv().PATH ?? '').split(path.delimiter).filter(Boolean)) {
       for (const spelling of spellings) {
         const candidate = path.join(dir, spelling)
-        if (!available(candidate)) continue
+        if (!isExecutablePath(candidate)) continue
         paths.set(name, candidate)
         return candidate
       }
@@ -93,8 +93,8 @@ function authorisationHintFromText(text: string | null): string | null {
     : null
 }
 
-export function darwinDebuggerAuthorisationHint(status: () => string | null = devToolsSecurityStatus): string | null {
-  return authorisationHintFromText(status())
+export function darwinDebuggerAuthorisationHint(): string | null {
+  return authorisationHintFromText(devToolsSecurityStatus())
 }
 
 export async function darwinDebuggerAuthorisationHintAsync(status?: () => string | null, signal?: AbortSignal): Promise<string | null> {
@@ -262,7 +262,8 @@ export function gdbProbePending(): boolean {
   return bin !== undefined && gdbProbeCache?.key !== gdbKey(bin)
 }
 
-export function lldbDapInstallHint(platform: string = process.platform): string {
+export function lldbDapInstallHint(): string {
+  const platform = process.platform
   switch (platform) {
     case 'darwin':
       return 'install the Xcode CommandLineTools (xcode-select --install) — they ship lldb-dap; older toolchains name it lldb-vscode'
@@ -273,7 +274,8 @@ export function lldbDapInstallHint(platform: string = process.platform): string 
   }
 }
 
-export function netcoredbgInstallHint(platform: string = process.platform): string {
+export function netcoredbgInstallHint(): string {
+  const platform = process.platform
   return platform === 'darwin'
     ? 'brew install netcoredbg (or the Samsung/netcoredbg releases)'
     : 'download netcoredbg from github.com/Samsung/netcoredbg/releases (the Windows and Linux archives ship the netcoredbg binary) and put it on PATH'
@@ -288,11 +290,13 @@ export function findElixirDebugAdapter(read: 'live' | 'memo' = 'live'): { name: 
   }
   return null
 }
-export function elixirDebugAdapterHint(platform: string = process.platform): string {
+export function elixirDebugAdapterHint(): string {
+  const platform = process.platform
   if (platform === 'darwin') return 'brew install elixir-ls (ships elixir-ls-debugger) or unpack the elixir-ls release (debug_adapter.sh) onto PATH'
   return `unpack the elixir-ls release (github.com/elixir-lsp/elixir-ls/releases) and put its folder (${platform === 'win32' ? 'debug_adapter.bat' : 'debug_adapter.sh'}) on PATH`
 }
 
-export function gdbInstallHint(platform: string = process.platform): string {
+export function gdbInstallHint(): string {
+  const platform = process.platform
   return gdbInstallHintWords(platform)
 }

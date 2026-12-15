@@ -118,16 +118,17 @@ async function hostFetch(state: MediaHostState, path: string, signal: AbortSigna
   if (!response.ok) throw new Error(await response.text() || LLM_HOST_WORDS.manage)
   return response
 }
-export async function readMediaHostSnapshot(settings: MediaSettings, runner: HostRunner = hostRunner, signal = new AbortController().signal): Promise<MediaSnapshot> {
+export async function readMediaHostSnapshot(settings: MediaSettings): Promise<MediaSnapshot> {
+  const signal = new AbortController().signal
   const record = requireMediaHost(settings.host!)
   const root = mediaRoot(settings)
   let snapshot: RemoteSnapshot
   if (readState(record.id)) {
-    const state = await connectMediaHost(record.id, signal, runner)
+    const state = await connectMediaHost(record.id, signal, hostRunner)
     snapshot = await (await hostFetch(state, '/snapshot', signal)).json() as RemoteSnapshot
   } else {
     const script = 'import json, os, shutil, subprocess\np="/workspace"\ngpu=subprocess.check_output(["nvidia-smi","--query-gpu=memory.free","--format=csv,noheader,nounits"],text=True)\nprint(json.dumps({"totalMemoryBytes":os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES"),"usableMemoryBytes":max(float(v)*1024**2 for v in gpu.splitlines()),"freeBytes":shutil.disk_usage(p).free}))'
-    const facts = JSON.parse(await runner.run('ssh', [...sshArguments(record.target), 'python3 -c ' + shQuote(script)], signal)) as Pick<RemoteSnapshot, 'totalMemoryBytes' | 'usableMemoryBytes' | 'freeBytes'>
+    const facts = JSON.parse(await hostRunner.run('ssh', [...sshArguments(record.target), 'python3 -c ' + shQuote(script)], signal)) as Pick<RemoteSnapshot, 'totalMemoryBytes' | 'usableMemoryBytes' | 'freeBytes'>
     const catalogue = JSON.parse(readFileSync(join(dirname(await mediaServerPath(settings)), 'catalog.json'), 'utf8')) as MediaCatalogue
     snapshot = { ...facts, catalogue, config: {}, runtime: { installed: false }, files: [] }
   }

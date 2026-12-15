@@ -54,7 +54,8 @@ export function stripJsonc(text: string): string {
   return out.replace(/,(\s*[}\]])/g, '$1')
 }
 
-export function expandVsCodeVar(value: string, root: string, env: NodeJS.ProcessEnv = hostEnv()): string | null {
+export function expandVsCodeVar(value: string, root: string): string | null {
+  const env = hostEnv()
   const expanded = value.replaceAll('${workspaceFolder}', root).replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, name: string) => env[name] ?? '')
   return expanded.includes('${') ? null : expanded
 }

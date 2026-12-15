@@ -31,7 +31,8 @@ export function sessionComputerGrant(now: number = Date.now()): ComputerGrantRec
   return { version: 1, kind: 'session', grantedAt: now }
 }
 
-export function writeComputerGrant(sessionId: string, record: ComputerGrantRecord, home: string = getMercuryHome()): void {
+export function writeComputerGrant(sessionId: string, record: ComputerGrantRecord): void {
+  const home = getMercuryHome()
   const path = computerGrantPath(sessionId, home)
   mkdirSync(dirname(path), { recursive: true })
   const temporary = `${path}.${process.pid}.tmp`
@@ -69,7 +70,9 @@ function recordOf(raw: string): ComputerGrantRecord | null {
   return null
 }
 
-export function readComputerGrant(sessionId: string, now: number = Date.now(), home: string = getMercuryHome()): ComputerGrantRecord | null {
+export function readComputerGrant(sessionId: string): ComputerGrantRecord | null {
+  const now = Date.now()
+  const home = getMercuryHome()
   let raw: string
   try {
     raw = readFileSync(computerGrantPath(sessionId, home), 'utf8')
@@ -107,7 +110,8 @@ function challengeKey(sessionId: string, app: ChallengeWindow): string {
   return `${sessionId}\n${challengeWindow(app)}`
 }
 
-export function grantChallenge(sessionId: string, app: ChallengeWindow, seen: boolean, now: number = Date.now()): ChallengeGrant {
+export function grantChallenge(sessionId: string, app: ChallengeWindow, seen: boolean): ChallengeGrant {
+  const now = Date.now()
   const grant: ChallengeGrant = { window: challengeWindow(app), seen, until: now + HOUR_MS }
   challengeGrants.set(challengeKey(sessionId, app), grant)
   return grant
@@ -123,7 +127,8 @@ export function challengeGranted(sessionId: string, app: ChallengeWindow, now: n
   return grant
 }
 
-export function settleChallenge(sessionId: string, app: ChallengeWindow, visible: boolean, now: number = Date.now()): void {
+export function settleChallenge(sessionId: string, app: ChallengeWindow, visible: boolean): void {
+  const now = Date.now()
   const grant = challengeGranted(sessionId, app, now)
   if (grant !== null && grant.seen && !visible) challengeGrants.delete(challengeKey(sessionId, app))
 }

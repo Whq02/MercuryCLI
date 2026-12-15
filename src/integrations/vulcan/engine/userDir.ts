@@ -6,7 +6,8 @@ function engineUserPlatform(platform: NodeJS.Platform = process.platform): Engin
   return normalizedOsPlatform(platform)
 }
 
-export function engineUserEnv(dir: string, platform: NodeJS.Platform = process.platform): Record<string, string> {
+export function engineUserEnv(dir: string): Record<string, string> {
+  const platform = process.platform
   switch (engineUserPlatform(platform)) {
     case 'win32':
       return { APPDATA: dir }
