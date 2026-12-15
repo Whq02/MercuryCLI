@@ -198,7 +198,7 @@ function untarInto(archive: string, into: string, env: NodeJS.ProcessEnv): Promi
 let machineDrivers: Promise<GraphicsDrivers> | undefined
 let machineGlibc: Promise<string | undefined> | undefined
 
-export async function pickLlamaRelease(io: LlamaIo = {}): Promise<LlamaReleasePick> {
+export async function pickLlamaRelease(): Promise<LlamaReleasePick> {
   const platform = process.platform
   const drivers = platform === 'darwin' ? {} : await (machineDrivers ??= readGraphicsDrivers())
   const glibc = platform === 'linux' ? await (machineGlibc ??= readGlibcVersion()) : undefined
@@ -318,7 +318,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
 
 export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<LlamaServerFound> {
   const platform = process.platform
-  const pick: LlamaReleasePick = await pickLlamaRelease(io)
+  const pick: LlamaReleasePick = await pickLlamaRelease()
   if (pick.asset === undefined) throw new LlamaInstallError(llamaNoFetchWords(pick, platform, process.arch))
   const asset = pick.asset
   const say = io.onLine ?? (() => undefined)

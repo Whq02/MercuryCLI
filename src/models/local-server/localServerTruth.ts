@@ -189,7 +189,7 @@ function resolveLocalServerIo(io: LocalServerIo) {
 
 type Io = ReturnType<typeof resolveLocalServerIo>
 
-async function readJson(io: Io, url: string, body?: unknown): Promise<unknown | undefined> {
+async function readJson(url: string, body?: unknown): Promise<unknown | undefined> {
   try {
     const response = await fetchWithProviderDeadline(localFetch, 'local', LOCAL_SERVER_READ_TIMEOUT_MS, url, {
       method: body === undefined ? 'GET' : 'POST',
@@ -344,7 +344,7 @@ function findServerProcess(rows: ProcessRow[], kind: LocalServerKind | undefined
   return { server, runners }
 }
 
-async function readProcessTruth(io: Io, kind: LocalServerKind | undefined): Promise<{ process?: ServerProcessTruth; runners: RunnerTruth[] }> {
+async function readProcessTruth(kind: LocalServerKind | undefined): Promise<{ process?: ServerProcessTruth; runners: RunnerTruth[] }> {
   if (!posixProcessTableSupported(process.platform)) return { runners: [] }
   const table = await runForText('ps', ['-axo', 'pid=,ppid=,command='])
   if (table === undefined) return { runners: [] }
@@ -440,7 +440,7 @@ function plistMentionsOllama(facts: PlistFacts, text: string): boolean {
 
 const APP_FORM_NOTE = 'the Ollama app: each variable is set with launchctl setenv, then the app is quit and opened again (its FAQ road)'
 
-async function readAppForm(io: Io): Promise<LaunchFormTruth> {
+async function readAppForm(): Promise<LaunchFormTruth> {
   const env: Record<string, string> = {}
   for (const name of APP_KNOB_NAMES) {
     const value = (await runForText('launchctl', ['getenv', name]))?.trim()
@@ -454,7 +454,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
     return { kind: 'unknown', note: 'the knobs are start-up flags on this server; set them where it is started' }
   }
   if (process.platform === 'darwin') {
-    if (serverProcess && /\.app\//.test(serverProcess.command)) return readAppForm(io)
+    if (serverProcess && /\.app\//.test(serverProcess.command)) return readAppForm()
     const agents = join(homedir(), 'Library', 'LaunchAgents')
     const names = listDir(agents).filter(name => name.endsWith('.plist'))
     const homebrew = names.find(name => name === HOMEBREW_OLLAMA_PLIST)
@@ -489,7 +489,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
           : 'launch agent: the environment is written into its EnvironmentVariables and the agent is restarted',
       }
     }
-    if (ollamaFixedPlaces(homedir(), process.platform).apps.some(app => existsSync(app))) return readAppForm(io)
+    if (ollamaFixedPlaces(homedir(), process.platform).apps.some(app => existsSync(app))) return readAppForm()
     return { kind: 'unknown', note: 'no launch agent or app found: set the variables where ollama serve is started' }
   }
   if (process.platform === 'linux') {
@@ -520,8 +520,8 @@ function windowsServerLog(io: Io): string {
   return join(local, 'Ollama', 'server.log')
 }
 
-async function readOllama(io: Io, root: string): Promise<Pick<LocalServerTruth, 'server' | 'loaded' | 'listed'> | undefined> {
-  const [version, ps, tags] = await Promise.all([readJson(io, `${root}/api/version`), readJson(io, `${root}/api/ps`), readJson(io, `${root}/api/tags`)])
+async function readOllama(root: string): Promise<Pick<LocalServerTruth, 'server' | 'loaded' | 'listed'> | undefined> {
+  const [version, ps, tags] = await Promise.all([readJson(`${root}/api/version`), readJson(`${root}/api/ps`), readJson(`${root}/api/tags`)])
   if (version === undefined && ps === undefined && tags === undefined) return undefined
   const v = str(rec(version)?.version)
   const listed = parseOllamaTags(tags)
@@ -530,7 +530,7 @@ async function readOllama(io: Io, root: string): Promise<Pick<LocalServerTruth, 
   const ordered = [...listed.filter(m => loadedNames.has(m.name)), ...listed.filter(m => !loadedNames.has(m.name))].slice(0, LOCAL_SERVER_SHOW_BOUND)
   await Promise.all(
     ordered.map(async model => {
-      const show = rec(await readJson(io, `${root}/api/show`, { model: model.name }))
+      const show = rec(await readJson(`${root}/api/show`, { model: model.name }))
       const info = rec(show?.model_info)
       if (!info) return
       const geometry = kvGeometryOf(info)
@@ -543,9 +543,9 @@ async function readOllama(io: Io, root: string): Promise<Pick<LocalServerTruth, 
   return { server: { kind: 'ollama', root, ...(v ? { version: v } : {}), label: v ? `Ollama ${v}` : 'Ollama' }, loaded, listed }
 }
 
-async function readOther(io: Io, kind: LocalServerKind, root: string): Promise<Pick<LocalServerTruth, 'server' | 'loaded' | 'listed'> | undefined> {
+async function readOther(kind: LocalServerKind, root: string): Promise<Pick<LocalServerTruth, 'server' | 'loaded' | 'listed'> | undefined> {
   if (kind === 'lmstudio') {
-    const body = rec(await readJson(io, `${root}/api/v1/models`))
+    const body = rec(await readJson(`${root}/api/v1/models`))
     if (!body) return undefined
     const loaded: LoadedModelTruth[] = []
     const listed: ListedModelTruth[] = []
@@ -561,14 +561,14 @@ async function readOther(io: Io, kind: LocalServerKind, root: string): Promise<P
     return { server: { kind, root, label: 'LM Studio' }, loaded, listed }
   }
   if (kind === 'vllm') {
-    const body = rec(await readJson(io, `${root}/v1/models`))
+    const body = rec(await readJson(`${root}/v1/models`))
     if (!body) return undefined
-    const version = str(rec(await readJson(io, `${root}/version`))?.version)
+    const version = str(rec(await readJson(`${root}/version`))?.version)
     const loaded = list(body.data).flatMap(m => (str(m.id) ? [{ name: str(m.id)!, ...(num(m.max_model_len) !== undefined ? { contextLength: num(m.max_model_len)! } : {}) }] : []))
     return { server: { kind, root, ...(version ? { version } : {}), label: version ? `vLLM ${version}` : 'vLLM' }, loaded, listed: loaded.map(m => ({ name: m.name })) }
   }
   if (kind === 'llamacpp') {
-    const props = rec(await readJson(io, `${root}/props`))
+    const props = rec(await readJson(`${root}/props`))
     if (!props) return undefined
     const build = str(props.build_info)
     const ctx = num(rec(props.default_generation_settings)?.n_ctx)
@@ -583,24 +583,24 @@ export function localServerProbingOff(): boolean {
   return localProbeTargets(hostEnv()).length === 0
 }
 
-function probingOffTruth(io: Io): LocalServerTruth {
+function probingOffTruth(): LocalServerTruth {
   return { loaded: [], listed: [], runners: [], launchForm: { kind: 'unknown', note: 'probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing read' }, machine: { platform: process.platform, totalMemoryBytes: totalmem(), usableMemoryBytes: totalmem(), usableSource: 'total memory (probing off)' }, readAtMs: Date.now() }
 }
 
 export async function readLocalMachineTruth(seam: LocalServerIo = {}, kind?: LocalServerKind): Promise<LocalServerTruth> {
   const io = resolveLocalServerIo(seam)
-  if (localProbeTargets(io.env).length === 0) return probingOffTruth(io)
+  if (localProbeTargets(io.env).length === 0) return probingOffTruth()
   return { loaded: [], listed: [], ...(await readMachineSide(io, kind)), readAtMs: Date.now() }
 }
 
 async function readLocalServerTruth(): Promise<LocalServerTruth> {
   const io = resolveLocalServerIo({})
   const targets = localProbeTargets(io.env)
-  if (targets.length === 0) return probingOffTruth(io)
+  if (targets.length === 0) return probingOffTruth()
   let facts: Pick<LocalServerTruth, 'server' | 'loaded' | 'listed'> | undefined
   for (const target of targets) {
     try {
-      facts = target.kind === 'ollama' || target.kind === 'openai-compatible' ? await readOllama(io, target.root) : await readOther(io, target.kind, target.root)
+      facts = target.kind === 'ollama' || target.kind === 'openai-compatible' ? await readOllama(target.root) : await readOther(target.kind, target.root)
     } catch {
       facts = undefined
     }
@@ -619,7 +619,7 @@ async function readLocalServerTruth(): Promise<LocalServerTruth> {
 async function readMachineSide(io: Io, kind: LocalServerKind | undefined): Promise<Pick<LocalServerTruth, 'process' | 'runners' | 'launchForm' | 'machine'>> {
   let processTruth: { process?: ServerProcessTruth; runners: RunnerTruth[] } = { runners: [] }
   try {
-    processTruth = await readProcessTruth(io, kind)
+    processTruth = await readProcessTruth(kind)
   } catch {
     processTruth = { runners: [] }
   }
@@ -631,7 +631,7 @@ async function readMachineSide(io: Io, kind: LocalServerKind | undefined): Promi
   }
   let machine = defaultMachineTruth(process.platform, totalmem(), freemem())
   try {
-    machine = await readMachineTruth(io, launchForm)
+    machine = await readMachineTruth(launchForm)
   } catch {
     machine = defaultMachineTruth(process.platform, totalmem(), freemem())
   }
@@ -651,7 +651,7 @@ export function defaultMachineTruth(platform: NodeJS.Platform, totalMemoryBytes:
   return { ...base, usableMemoryBytes: machine.ramUsableBytes, usableSource: 'usable memory (no GPU reading)' }
 }
 
-async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<MachineTruth> {
+async function readMachineTruth(launchForm: LaunchFormTruth): Promise<MachineTruth> {
   const local = await readLocalMachineHardware()
   const gpuVendor = local.gpu?.kind === 'discrete' ? (local.gpu.backend === 'cuda' ? 'nvidia' as const : 'amd' as const) : undefined
   const base = { platform: local.platform, totalMemoryBytes: local.ramBytes, ...(gpuVendor !== undefined ? { gpu: gpuVendor } : {}) }

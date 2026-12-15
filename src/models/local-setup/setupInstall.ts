@@ -55,7 +55,7 @@ async function brewListing(io: ResolvedSetupIo): Promise<string | undefined> {
   return bin ?? `${brew.replace(/[\\/]bin[\\/]brew$/, '')}/opt/ollama/bin/ollama`
 }
 
-function classifyPathHit(io: ResolvedSetupIo, where: string): OllamaInstallFound['found'] {
+function classifyPathHit(where: string): OllamaInstallFound['found'] {
   const real = realpathOf(where) ?? where
   if (process.platform === 'darwin' && /\/Ollama\.app\//.test(real)) return 'app'
   if (/\/Cellar\/ollama\//.test(real) || /^\/opt\/homebrew\//.test(real) || /^\/usr\/local\/Cellar\//.test(real) || /^\/home\/linuxbrew\//.test(real)) return 'brew'
@@ -69,7 +69,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
   looked.push('ollama on PATH')
   const onPath = whichOnPath('ollama', io.env)
   if (onPath) {
-    const form = classifyPathHit(io, onPath)
+    const form = classifyPathHit(onPath)
     const real = realpathOf(onPath)
     const app = form === 'app' && real ? real.replace(/\/Contents\/Resources\/ollama.*$/, '') : undefined
     return done(form, app ?? onPath, `found ollama on PATH at ${onPath}${form === 'app' ? ` (the app ${app})` : form === 'brew' ? ' (Homebrew)' : ''}`)
