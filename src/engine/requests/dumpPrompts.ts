@@ -109,8 +109,8 @@ function wireDumpDir(): string | null {
   return raw.trim()
 }
 
-function wireDumpPath(dir: string, sessionId: string = getSessionId()): string {
-  return join(dir, `${sessionId}.jsonl`)
+function wireDumpPath(dir: string): string {
+  return join(dir, `${getSessionId()}.jsonl`)
 }
 
 function scrubCredentials(text: string): string {

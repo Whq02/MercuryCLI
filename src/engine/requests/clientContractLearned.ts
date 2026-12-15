@@ -168,7 +168,7 @@ function decodeRecord(value: unknown): ClientContractRecord | null {
   return record
 }
 
-function clientContractRecordPath(home: string = getMercuryHome()): string {
+function clientContractRecordPath(home: string): string {
   return join(home, CLIENT_CONTRACT_RECORD_FILE)
 }
 

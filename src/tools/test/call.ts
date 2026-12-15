@@ -976,10 +976,10 @@ function anchorOf(input: Pick<Input, 'path'>): Anchor {
   return { from: dir, root, selection: resolve(target) === resolve(root) ? undefined : target, outside: true }
 }
 
-function isPathShapedNode(node: string, cwd: string = getCwd()): boolean {
+function isPathShapedNode(node: string): boolean {
   if (node.includes('::')) return false
   if (/^(?:[A-Za-z]:)?[\\/]/.test(node) || /^\.\.?[\\/]/.test(node) || /\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|cs)$/.test(node)) return true
-  return /[\\/]/.test(node) && existsSync(resolve(cwd, node))
+  return /[\\/]/.test(node) && existsSync(resolve(getCwd(), node))
 }
 
 export const testChecks = {

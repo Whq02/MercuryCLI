@@ -10,13 +10,13 @@ import type { LedgerEntry } from './types.js'
 import { gradeLines, handoffGrade } from './memoryEvidence.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export function confirmCitedFacts(text: string, dir: string = mnemeLibraryDir(), now: Date = new Date()): number[] {
+export function confirmCitedFacts(text: string): number[] {
   if (!mnemeEnabled()) return []
   const cited = new Set([...text.matchAll(/\[seq[ :]+(\d+)\]/g)].map(m => Number(m[1])))
   if (cited.size === 0) return []
-  const live = [...listTopicDocs(dir), ...listArchiveDocs(dir)].flatMap(doc => doc.sections.flatMap(section => section.entries.map(entry => entry.seq)))
+  const live = [...listTopicDocs(), ...listArchiveDocs()].flatMap(doc => doc.sections.flatMap(section => section.entries.map(entry => entry.seq)))
   const confirmed = [...new Set(live.filter(seq => cited.has(seq)))]
-  bumpUsage(confirmed, dir, now, false)
+  bumpUsage(confirmed, mnemeLibraryDir(), new Date(), false)
   return confirmed
 }
 
