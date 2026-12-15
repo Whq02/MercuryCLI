@@ -1,7 +1,5 @@
 import {
   useCallback,
-  useDeferredValue,
-  useMemo,
   useReducer,
   useRef,
   useSyncExternalStore,
@@ -20,15 +18,6 @@ function scaleHeightForWidth(height: number, ratio: number): number {
   return Math.max(1, Math.round(height * ratio))
 }
 const MAX_MOUNTED_ITEMS = 300
-const SLIDE_BUDGET_MS = 8
-const SLIDE_MIN_ITEMS = 8
-const SLIDE_MAX_ITEMS = 60
-const INITIAL_MS_PER_ITEM = SLIDE_BUDGET_MS / 25
-const MOUNT_COST_SAMPLE_MIN = 3
-const MOUNT_COST_CLAMP_MIN_MS = 0.02
-const MOUNT_COST_CLAMP_MAX_MS = 20
-const MOUNT_COST_EMA_WEIGHT = 0.2
-
 type VirtualScrollResult = {
   range: readonly [number, number]
   topSpacer: number
@@ -40,10 +29,6 @@ type VirtualScrollResult = {
   getItemTop: (index: number) => number
   getItemHeight: (index: number) => number | undefined
   scrollToIndex: (index: number) => void
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
 }
 
 type ContentPin = { key: string; inner: number }
@@ -69,10 +54,6 @@ type VirtualScrollView = {
   spacerElementRef: { current: DOMElement | null }
   prevColumnsRef: { current: number }
   prevItemKeysRef: { current: readonly string[] }
-  measurementSkipRef: { current: boolean }
-  freezeRendersRef: { current: number }
-  prevScrollAtCommitRef: { current: number }
-  msPerItemEmaRef: { current: number }
   contentPinRef: { current: ContentPin | null }
   lastWrittenTopRef: { current: number | null }
   keyIndexRef: { current: { keys: readonly string[] | null; map: Map<string, number>; indexed: number } }
@@ -138,9 +119,9 @@ function recordHeight(view: HeightRecord, key: string, element: DOMElement): voi
   heights.paintedFrom = view.paintedRef.current.keys === keys ? Math.min(heights.paintedFrom, index) : 0
 }
 
-function recordDetachedHeight(view: HeightRecord & Pick<VirtualScrollView, 'elementsRef' | 'measurementSkipRef'>, key: string): void {
+function recordDetachedHeight(view: HeightRecord & Pick<VirtualScrollView, 'elementsRef'>, key: string): void {
   const prev = view.elementsRef.current.get(key)
-  if (prev && !view.measurementSkipRef.current) recordHeight(view, key, prev)
+  if (prev) recordHeight(view, key, prev)
   view.elementsRef.current.delete(key)
 }
 
@@ -181,8 +162,6 @@ function applyDimensionAndKeyChanges(
     view.heightCacheRef.current.builtFrom = 0
     view.heightCacheRef.current.paintedFrom = 0
     view.prevColumnsRef.current = columns
-    view.measurementSkipRef.current = true
-    view.freezeRendersRef.current = 2
     view.reflowHoldRef.current = true
   }
   if (view.prevItemKeysRef.current !== itemKeys) {
@@ -206,31 +185,6 @@ function applyDimensionAndKeyChanges(
   }
 }
 
-function recordMountCostEma(
-  prevCommittedRangeRef: { current: readonly [number, number] | null },
-  msPerItemEmaRef: { current: number },
-  effectiveStart: number,
-  effectiveEnd: number,
-  renderStart: number,
-): void {
-  const prevCommitted = prevCommittedRangeRef.current
-  const added =
-    prevCommitted === null
-      ? effectiveEnd - effectiveStart
-      : Math.max(0, prevCommitted[0] - effectiveStart) +
-        Math.max(0, effectiveEnd - prevCommitted[1])
-  prevCommittedRangeRef.current = [effectiveStart, effectiveEnd]
-  if (added >= MOUNT_COST_SAMPLE_MIN) {
-    const sample = clampNumber(
-      (performance.now() - renderStart) / added,
-      MOUNT_COST_CLAMP_MIN_MS,
-      MOUNT_COST_CLAMP_MAX_MS,
-    )
-    msPerItemEmaRef.current =
-      msPerItemEmaRef.current * (1 - MOUNT_COST_EMA_WEIGHT) + sample * MOUNT_COST_EMA_WEIGHT
-  }
-}
-
 function measureCommittedList(
   view: VirtualScrollView,
   tools: VirtualScrollTools,
@@ -251,19 +205,11 @@ function measureCommittedList(
     view.reflowHoldRef.current = true
   }
 
-  if (view.freezeRendersRef.current > 0) view.freezeRendersRef.current -= 1
-
-  if (view.measurementSkipRef.current) {
-    view.measurementSkipRef.current = false
-    if (view.reflowHoldRef.current) view.forceResolve()
-    return
-  }
-
   tools.recordMountedHeights()
   const heightsMoved = tools.renderIfHeightsMovedThePane(effectiveStart, effectiveEnd)
 
   if (view.reflowHoldRef.current) {
-    if (view.freezeRendersRef.current > 0 || heightsMoved) {
+    if (heightsMoved) {
       view.forceResolve()
     } else if (!view.outOfLayoutRef.current) {
       view.reflowHoldRef.current = false
@@ -289,10 +235,6 @@ export function useVirtualScroll(
   const prevRangeRef = useRef<readonly [number, number] | null>(null)
   const prevColumnsRef = useRef(columns)
   const prevItemKeysRef = useRef<readonly string[]>(itemKeys)
-  const measurementSkipRef = useRef(false)
-  const freezeRendersRef = useRef(0)
-  const prevScrollAtCommitRef = useRef(0)
-  const msPerItemEmaRef = useRef(INITIAL_MS_PER_ITEM)
   const contentPinRef = useRef<ContentPin | null>(null)
   const lastWrittenTopRef = useRef<number | null>(null)
   const keyIndexRef = useRef<{ keys: readonly string[] | null; map: Map<string, number>; indexed: number }>({
@@ -331,7 +273,7 @@ export function useVirtualScroll(
   const view: VirtualScrollView = {
     scrollRef, itemKeys, forceResolve, heightCacheRef, elementsRef, refCallbacksRef, offsetsVersionRef, offsetsBufferRef,
     offsetsBuiltVersionRef, offsetsBuiltCountRef, offsetsBuiltKeysRef, listOriginRef, spacerElementRef, prevColumnsRef,
-    prevItemKeysRef, measurementSkipRef, freezeRendersRef, prevScrollAtCommitRef, msPerItemEmaRef, contentPinRef,
+    prevItemKeysRef, contentPinRef,
     lastWrittenTopRef, keyIndexRef, minChangedIndexRef, reflowHoldRef, outOfLayoutRef, laidOutRef, paintedRef,
   }
   const tools = virtualScrollTools(view)
@@ -347,28 +289,13 @@ export function useVirtualScroll(
   const pane: VirtualScrollPane = { box, viewportHeight, pendingDelta, sticky, itemCount }
   const scrollTop = scrollTopHeldByThePin(view, tools, pane, box ? box.getScrollTop() : Number.NaN)
   const offsets = tools.ensureOffsets()
-  const frozen = freezeRendersRef.current > 0
-  const { start, end, movedDown } = rangeToMount(
-    view, tools, pane, scrollTop, offsets, frozen, prevRangeRef.current,
-  )
-
-  const immediateRange = useMemo<readonly [number, number]>(() => [start, end], [start, end])
-  if (!frozen) prevRangeRef.current = immediateRange
-  const deferredRange = useDeferredValue(immediateRange)
-  const prevCommittedRangeRef = useRef<readonly [number, number] | null>(null)
-  const renderStart = performance.now()
-
-  const [effectiveStart, effectiveEnd] = rangeToShow(
-    view, tools, pane, scrollTop, offsets, immediateRange, deferredRange, movedDown,
-  )
+  const range = rangeToMount(view, tools, pane, scrollTop, offsets, prevRangeRef.current)
+  prevRangeRef.current = range
+  const [effectiveStart, effectiveEnd] = range
 
   const totalHeight = offsets[itemCount] ?? 0
   const topSpacer = offsets[effectiveStart] ?? 0
   const bottomSpacer = totalHeight - (offsets[effectiveEnd] ?? 0)
-
-  useLayoutPublish(() => {
-    recordMountCostEma(prevCommittedRangeRef, msPerItemEmaRef, effectiveStart, effectiveEnd, renderStart)
-  })
 
   useLayoutPublish(() => {
     const handle = scrollRef.current
@@ -390,8 +317,6 @@ export function useVirtualScroll(
     afterLayoutRef.current = () => {
       if (
         listCommittingRef.current ||
-        measurementSkipRef.current ||
-        freezeRendersRef.current > 0 ||
         reflowHoldRef.current
       ) {
         return
@@ -414,7 +339,7 @@ export function useVirtualScroll(
     if (!cb) {
       cb = (el: DOMElement | null) => {
         if (el) elementsRef.current.set(key, el)
-        else recordDetachedHeight({ elementsRef, measurementSkipRef, heightCacheRef, offsetsVersionRef, offsetsBuiltKeysRef, keyIndexRef, prevItemKeysRef, minChangedIndexRef, paintedRef }, key)
+        else recordDetachedHeight({ elementsRef, heightCacheRef, offsetsVersionRef, offsetsBuiltKeysRef, keyIndexRef, prevItemKeysRef, minChangedIndexRef, paintedRef }, key)
       }
       refCallbacksRef.current.set(key, cb)
     }
@@ -464,7 +389,7 @@ export function useVirtualScroll(
   )
 
   return {
-    range: [effectiveStart, effectiveEnd],
+    range,
     topSpacer,
     bottomSpacer,
     offsets,
@@ -587,7 +512,7 @@ function virtualScrollTools(view: VirtualScrollView) {
     return heightsMoved
   }
 
-  return { indexByKey, pinWhereTheViewStands, ensureOffsets, bestKnownHeight, realHeight, mountedCoversPane, recordMountedHeights, renderIfHeightsMovedThePane }
+  return { indexByKey, pinWhereTheViewStands, ensureOffsets, bestKnownHeight, realHeight, recordMountedHeights, renderIfHeightsMovedThePane }
 }
 
 function scrollTopHeldByThePin(
@@ -668,22 +593,16 @@ function scrollTopHeldByThePin(
 }
 
 function rangeToMount(
-  { itemKeys, heightCacheRef, elementsRef, listOriginRef, prevScrollAtCommitRef, msPerItemEmaRef }: VirtualScrollView,
+  { itemKeys, heightCacheRef, elementsRef, listOriginRef }: VirtualScrollView,
   { bestKnownHeight, realHeight }: VirtualScrollTools,
   { viewportHeight, pendingDelta, sticky, itemCount }: VirtualScrollPane,
   scrollTop: number,
   offsets: Float64Array,
-  frozen: boolean,
   prevRange: readonly [number, number] | null,
-): { start: number; end: number; movedDown: boolean } {
+): readonly [number, number] {
   let start: number
   let end: number
-  let movedDown = false
-
-  if (frozen && prevRange) {
-    start = Math.min(prevRange[0], itemCount)
-    end = Math.min(prevRange[1], itemCount)
-  } else if (viewportHeight <= 0 || Number.isNaN(scrollTop)) {
+  if (viewportHeight <= 0 || Number.isNaN(scrollTop)) {
     start = Math.max(0, itemCount - COLD_START_COUNT)
     end = itemCount
   } else if (sticky) {
@@ -704,7 +623,6 @@ function rangeToMount(
       start--
       coverage += realHeight(start)
     }
-    prevScrollAtCommitRef.current = Number.isNaN(scrollTop) ? 0 : scrollTop
   } else {
     const origin = listOriginRef.current
     const committed = scrollTop
@@ -766,68 +684,18 @@ function rangeToMount(
       coverage += realHeight(start)
     }
 
-    const velocity =
-      Math.abs(committed - prevScrollAtCommitRef.current) +
-      Math.abs(pendingDelta)
-    movedDown = committed > prevScrollAtCommitRef.current
-    if (prevRange && velocity > 2 * viewportHeight) {
-      const slide = clampNumber(
-        Math.round(SLIDE_BUDGET_MS / msPerItemEmaRef.current),
-        SLIDE_MIN_ITEMS,
-        SLIDE_MAX_ITEMS,
-      )
-      const overlaps =
-        start <= prevRange[1] + slide && end >= prevRange[0] - slide
-      if (overlaps) {
-        const cappedStart = Math.max(start, prevRange[0] - slide)
-        let cappedEnd = Math.min(end, prevRange[1] + slide)
-        if (cappedEnd <= cappedStart) {
-          cappedEnd = Math.min(itemCount, cappedStart + slide)
-        }
-        start = cappedStart
-        end = cappedEnd
-      }
-    }
-    prevScrollAtCommitRef.current = committed
   }
-  return { start, end, movedDown }
-}
-
-function rangeToShow(
-  { listOriginRef }: VirtualScrollView,
-  { mountedCoversPane }: VirtualScrollTools,
-  { viewportHeight, pendingDelta, sticky }: VirtualScrollPane,
-  scrollTop: number,
-  offsets: Float64Array,
-  immediateRange: readonly [number, number],
-  deferredRange: readonly [number, number],
-  movedDown: boolean,
-): readonly [number, number] {
-  let effectiveStart = Math.max(immediateRange[0], deferredRange[0])
-  let effectiveEnd = Math.min(immediateRange[1], deferredRange[1])
-  const inverted = effectiveStart > effectiveEnd
-  if (inverted || sticky) {
-    effectiveStart = immediateRange[0]
-    effectiveEnd = immediateRange[1]
-  } else {
-    if (pendingDelta > 0 || movedDown) effectiveEnd = immediateRange[1]
-    if (pendingDelta === 0 && !mountedCoversPane(effectiveStart, effectiveEnd)) {
-      effectiveStart = immediateRange[0]
-      effectiveEnd = immediateRange[1]
-    }
-  }
-
-  if (effectiveEnd - effectiveStart > MAX_MOUNTED_ITEMS) {
+  if (end - start > MAX_MOUNTED_ITEMS) {
     const viewportCenter = Number.isNaN(scrollTop)
-      ? offsets[effectiveEnd]!
+      ? offsets[end]!
       : scrollTop - listOriginRef.current + viewportHeight / 2
-    const distanceToStart = Math.abs(viewportCenter - offsets[effectiveStart]!)
-    const distanceToEnd = Math.abs(offsets[effectiveEnd]! - viewportCenter)
+    const distanceToStart = Math.abs(viewportCenter - offsets[start]!)
+    const distanceToEnd = Math.abs(offsets[end]! - viewportCenter)
     if (distanceToStart <= distanceToEnd) {
-      effectiveEnd = effectiveStart + MAX_MOUNTED_ITEMS
+      end = start + MAX_MOUNTED_ITEMS
     } else {
-      effectiveStart = effectiveEnd - MAX_MOUNTED_ITEMS
+      start = end - MAX_MOUNTED_ITEMS
     }
   }
-  return [effectiveStart, effectiveEnd]
+  return [start, end]
 }
