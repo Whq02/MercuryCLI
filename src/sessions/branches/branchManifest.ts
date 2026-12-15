@@ -59,9 +59,7 @@ export function createBranchSession(args: {
   cwd: string
   worktree?: string
   providerOrigin: string
-  now?: () => number
 }): BranchResult {
-  const now = args.now ?? Date.now
   const fold = emptyFoldState()
   let prefixEnd = 0, needsNewline = false, total = 0, first = true
   let head: ReturnType<typeof historyHead>
@@ -129,7 +127,7 @@ export function createBranchSession(args: {
     sourceSnapshotDigest: digest,
     project: { cwd: args.cwd, ...(args.worktree ? { worktree: args.worktree } : {}) },
     providerOrigin: args.providerOrigin,
-    createdAt: now(),
+    createdAt: Date.now(),
     receipt,
   }
   const manifestPath = branchManifestPathFor(branchTranscriptPath)

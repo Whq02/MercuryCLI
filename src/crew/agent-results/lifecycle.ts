@@ -13,14 +13,12 @@ interface CrewmateLifecycleFacts {
   taskStatus?: string
   finishedAtMs?: number
   transcriptExists: boolean
-  now?: number
 }
 
 const TERMINAL_ABORTED = new Set(['killed', 'failed'])
 const LIVE = new Set(['pending', 'running'])
 
 export function deriveCrewmateLifecycle(facts: CrewmateLifecycleFacts): CrewmateLifecycle {
-  const now = facts.now ?? Date.now()
   if (facts.taskStatus !== undefined && LIVE.has(facts.taskStatus)) {
     return {
       state: 'running',
@@ -44,7 +42,7 @@ export function deriveCrewmateLifecycle(facts: CrewmateLifecycleFacts): Crewmate
       basis: 'no transcript persisted; nothing to revive',
     }
   }
-  const age = facts.finishedAtMs !== undefined ? now - facts.finishedAtMs : Number.POSITIVE_INFINITY
+  const age = facts.finishedAtMs !== undefined ? Date.now() - facts.finishedAtMs : Number.POSITIVE_INFINITY
   if (age <= IDLE_TTL_MS) {
     return {
       state: 'idle',
