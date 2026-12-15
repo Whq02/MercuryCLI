@@ -14,13 +14,6 @@ export interface HoldEditor {
   splice(deleteBefore: number, insert: string): void
 }
 
-interface HoldClock {
-  now(): number
-  setTimeout(fn: () => void, ms: number): TimerHandle
-  clearTimeout(handle: TimerHandle): void
-  defer(fn: () => void): void
-}
-
 type HoldPhase = 'holding' | 'opening' | 'recording' | 'spent'
 
 interface Hold {
@@ -34,22 +27,21 @@ interface Hold {
   timer: TimerHandle | null
 }
 
-const realClock: HoldClock = {
+const clock = {
   now: () => Date.now(),
-  setTimeout: (fn, ms) => {
+  setTimeout: (fn: () => void, ms: number): TimerHandle => {
     const handle = startTimeout(fn, ms)
     handle.unref?.()
     return handle
   },
-  clearTimeout: handle => {
+  clearTimeout: (handle: TimerHandle): void => {
     stopTimeout(handle)
   },
-  defer: fn => {
+  defer: (fn: () => void): void => {
     startImmediate(fn)
   },
 }
 
-let clock: HoldClock = realClock
 let editor: HoldEditor | null = null
 let hold: Hold | null = null
 

@@ -16,14 +16,6 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 
-type TimingOverrides = {
-  stabilityThresholdMs?: number
-  pollIntervalMs?: number
-  debounceMs?: number
-  bunPollIntervalMs?: number
-  watcherFactory?: WatcherFactory
-}
-
 type SkillWatcher = {
   on(event: 'add' | 'addDir' | 'change' | 'unlink', cb: (path: string) => void): unknown
   on(event: 'error', cb: (error: unknown) => void): unknown
@@ -31,17 +23,16 @@ type SkillWatcher = {
 }
 type WatcherFactory = (paths: string[], options: Parameters<typeof chokidar.watch>[1]) => SkillWatcher
 
-const defaultWatcherFactory: WatcherFactory = (paths, options) =>
+const watch: WatcherFactory = (paths, options) =>
   chokidar.watch(paths, options)
 
-let stabilityThresholdMs = 1000
-let pollIntervalMs = 500
-let debounceMs = 300
-let bunPollIntervalMs = 2000
+const stabilityThresholdMs = 1000
+const pollIntervalMs = 500
+const debounceMs = 300
+const bunPollIntervalMs = 2000
 
 let initialized = false
 let disposed = false
-let watcherFactory: WatcherFactory = defaultWatcherFactory
 let watcherGeneration = 0
 let watcher: SkillWatcher | null = null
 let birthWatcher: SkillWatcher | null = null
@@ -105,7 +96,7 @@ function armWatchers(generation: number): string[] {
       const candidate = resolve(path)
       return missing.some(root => candidate === root || root.startsWith(candidate + sep) || candidate.startsWith(root + sep))
     }
-    const birth = watcherFactory([...ancestors].map(resolveWatchRoot), {
+    const birth = watch([...ancestors].map(resolveWatchRoot), {
       persistent: true, ignoreInitial: true, depth: 1, ignorePermissionErrors: true, atomic: true,
       ...polling, ignored: ignoringSpecialFiles(path => !onChain(path)),
     })
@@ -125,7 +116,7 @@ function armWatchers(generation: number): string[] {
     birthWatcher = birth
   }
   if (targets.length) {
-    const target = watcherFactory(targets.map(resolveWatchRoot), {
+    const target = watch(targets.map(resolveWatchRoot), {
       persistent: true, ignoreInitial: true, depth: SKILL_WALK_MAX_DEPTH,
       awaitWriteFinish: { stabilityThreshold: stabilityThresholdMs, pollInterval: pollIntervalMs },
       ignorePermissionErrors: true, atomic: true, ...polling,
@@ -206,25 +197,4 @@ async function dispose(): Promise<void> {
   await closeWatchers()
 }
 
-async function resetForTesting(overrides?: TimingOverrides): Promise<void> {
-  if (reloadTimer !== null) {
-    stopTimeout(reloadTimer)
-    reloadTimer = null
-  }
-  pendingPaths = new Set()
-  changeSignal.clear()
-  initialized = false
-  disposed = false
-  watcherGeneration++
-  watcherFactory = overrides?.watcherFactory ?? defaultWatcherFactory
-  if (overrides?.stabilityThresholdMs !== undefined) stabilityThresholdMs = overrides.stabilityThresholdMs
-  if (overrides?.pollIntervalMs !== undefined) pollIntervalMs = overrides.pollIntervalMs
-  if (overrides?.debounceMs !== undefined) debounceMs = overrides.debounceMs
-  if (overrides?.bunPollIntervalMs !== undefined) bunPollIntervalMs = overrides.bunPollIntervalMs
-  const closing = Promise.all([watcher?.close() ?? Promise.resolve(), birthWatcher?.close() ?? Promise.resolve()])
-  watcher = null
-  birthWatcher = null
-  await closing
-}
-
-export const skillChangeDetector = { initialize, dispose, subscribe, rearmWatchRoots, resetForTesting }
+export const skillChangeDetector = { initialize, dispose, subscribe, rearmWatchRoots }

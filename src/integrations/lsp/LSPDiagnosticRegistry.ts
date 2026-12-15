@@ -514,10 +514,6 @@ export function noteOutOfBandWrite(path: string, versions: ReadonlyArray<{ serve
   logForDebugging(`LSP diagnostics: baseline for ${fileKey} pinned at a write outside the tools (${[...next.keys()].join(', ')}; document version ${versions.map(row => row.docVersion).join('/')})`)
 }
 
-export function _publishListenerCountForTesting(): number {
-  return publishListeners.size
-}
-
 function dedupe(files: DiagnosticFile[], lane: Lane): DiagnosticFile[] {
   const byFile = new Map<string, { file: DiagnosticFile; seen: Set<string>; kept: Diagnostic[] }>()
   for (const file of files) {

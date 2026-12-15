@@ -325,13 +325,6 @@ export class DapSession extends DapSessionPublicLayer {
     this.#stateWaiters.clear()
   }
 
-  _pendingRequestCountForTesting(): number {
-    return this.#wire.pending().size
-  }
-
-  _stateWaiterCountForTesting(): number {
-    return this.#stateWaiters.size
-  }
 }
 
 
