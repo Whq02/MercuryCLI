@@ -582,7 +582,7 @@ export async function endProcessTreeSurvivors(
   return { ended, survivors: [...new Set([...walked.survivors, ...still])] }
 }
 
-async function reapRemainingPids(pids: readonly number[]): Promise<number[]> {
+export async function reapRemainingPids(pids: readonly number[]): Promise<number[]> {
   let remaining = pids.filter(pidAlive)
   if (remaining.length === 0) return remaining
   return pollUntil(

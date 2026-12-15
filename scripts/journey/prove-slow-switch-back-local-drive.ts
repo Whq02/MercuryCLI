@@ -29,6 +29,7 @@ const NOTE_CHARS = 40_000
 const NOTE_WORDS = ['one', 'two', 'three', 'four', 'five', 'six']
 const PICKUP_ASK = 'carry on from the notes'
 const LOCAL_REPLY = 'the local model carries on from the notes'
+const LOCAL_READY = `ready · local/${LOCAL_TAG}`
 const HOLD_MS = 20_000
 
 let failures = 0
@@ -49,7 +50,7 @@ if (!existsSync(DIST)) {
 
 type Capture = { kind: string; n?: number; at: number; count?: number; summary?: boolean; note?: boolean; numCtx?: number; numPredict?: number; pickup?: boolean; tools?: number }
 type Grid = Array<Array<{ c: string }>>
-type Payload = { grid: Grid; marks?: Array<{ label: string; atTick: number; grid: Grid }>; endReason?: string }
+type Payload = { grid: Grid; marks?: Array<{ label: string; atTick: number; grid: Grid }>; endReason?: string; readyAt?: number | null; endedAtTick?: number; lastOutputTick?: number }
 type Boundary = { trigger?: string; preTokens?: number; postTokens?: number; recentRounds?: { budget?: number; kept?: number; tokens?: number; reason?: string } }
 type Arm = 'applied' | 'queued'
 type Run = { wire: Capture[]; payload: Payload | null; home: string; folds: Boundary[]; foldRows: number[]; seatRows: number[] }
@@ -132,7 +133,7 @@ async function runArm(arm: Arm): Promise<Run> {
       ...(arm === 'queued' ? [{ atTick: 260 + NOTES * 60, minTick: 8, requireAwait: true, awaitText: 'Model switch queued', awaitSettleTicks: 1, data: '', mark: 'queued' }] : []),
       { atTick: 420 + NOTES * 60, minTick: 10, requireAwait: true, awaitText: 'Compacted —', awaitStableTicks: 15, data: `${PICKUP_ASK}\r`, mark: 'pickup-sent' },
     ],
-    readyText: [LOCAL_REPLY],
+    readyText: [LOCAL_REPLY, LOCAL_READY],
     readySettleTicks: 6,
     stableTicks: 4,
     total: 1100 + NOTES * 60 + (arm === 'queued' ? Math.ceil(HOLD_MS / 200) : 0),
@@ -147,6 +148,7 @@ async function runArm(arm: Arm): Promise<Run> {
     ...process.env,
     MERCURY_CONFIG_DIR: RUN_HOME,
     MERCURY_CREDENTIAL_STORE: 'file',
+    MERCURY_CONNECTOR_TRACE: path.join(RUN_HOME, 'connector-trace.jsonl'),
     ANTHROPIC_API_KEY: PROBE_KEY,
     ANTHROPIC_BASE_URL: base,
     MERCURY_LOCAL_PROBE_TARGETS: `ollama=${base}`,
@@ -177,7 +179,7 @@ async function runArm(arm: Arm): Promise<Run> {
   } catch {
   }
   const payload: Payload | null = existsSync(out) ? (JSON.parse(readFileSync(out, 'utf8')) as Payload) : null
-  console.log(`  [record] vshot rc=${res.status} end=${payload?.endReason ?? '?'}${res.status === 0 ? '' : ` — ${String(res.stderr ?? '').trim().slice(-800)}`}`)
+  console.log(`  [record] vshot rc=${res.status} end=${payload?.endReason ?? '?'} pickup=${payload?.marks?.find(m => m.label === 'pickup-sent')?.atTick ?? '-'} ready=${payload?.readyAt ?? '-'} lastOutput=${payload?.lastOutputTick ?? '-'} endTick=${payload?.endedAtTick ?? '-'}${res.status === 0 ? '' : ` — ${String(res.stderr ?? '').trim().slice(-800)}`}`)
   const wire: Capture[] = readFileSync(captureFile, 'utf8')
     .split('\n')
     .filter(l => l.trim() !== '')
@@ -226,7 +228,15 @@ for (const arm of (['applied', 'queued'] as const).filter(name => ARM === 'both'
     const queuedFrame = markText('queued')
     check('the confirm came while the sixth reply was still open: the seat answered queued, and nothing was folded before that reply ended', queuedFrame.includes('Model switch queued') && !card.includes(`design note ${NOTES} ends here`) && released !== undefined && summaries.every(s => s.at >= released.at), `released=${JSON.stringify(released)} summaries=${JSON.stringify(summaries.map(s => s.at))} · ${tail(queuedFrame, 8)}`)
   }
-  check('the switch landed and the local reply painted', finalText.includes(`ready · local/${LOCAL_TAG}`) && painted.includes(LOCAL_REPLY) && firstLocal !== undefined, tail(finalText, 12))
+  const landed = typeof r.payload?.readyAt === 'number' && finalText.includes(LOCAL_READY) && painted.includes(LOCAL_REPLY) && firstLocal !== undefined
+  if (!landed) {
+    const trace = path.join(r.home, 'connector-trace.jsonl')
+    if (existsSync(trace)) {
+      const edges = readFileSync(trace, 'utf8').split('\n').filter(line => /"ev":"(?:send|send-landed|facts)"/.test(line))
+      console.log(`  [record] last send and facts edges: ${edges.slice(-10).join(' → ')}`)
+    }
+  }
+  check('the switch landed and the local reply painted', landed, tail(finalText, 12))
   check('the first local request carried the Modelfile window as num_ctx', firstLocal?.numCtx === NUM_CTX, JSON.stringify(firstLocal))
   const manual = r.folds.find(f => f.trigger === 'manual')
   check(`the fold the preview started is sized by the incoming model: it lands under half its window of ${NUM_CTX.toLocaleString('en-US')} (red on the parent's applied road: sized for the outgoing model it landed above the whole window)`, manual?.postTokens !== undefined && manual.postTokens < NUM_CTX / 2, JSON.stringify(manual))

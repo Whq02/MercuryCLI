@@ -69,7 +69,10 @@ async function commandSession<T>(server: LSPServerInstance, root: string, start:
     } })
   } finally {
     capture = undefined
-    try { await client.stop(folder === 'none' ? { gracefulTimeoutMs: server.config.shutdownTimeout } : 'killTree') }
+    try {
+      const stopped = await client.stop(folder === 'none' ? { gracefulTimeoutMs: server.config.shutdownTimeout } : 'killTree')
+      if (folder !== 'none' && stopped?.survivors.length) throw new Error(`The language worker did not stop: ${stopped.survivors.join(', ')}`)
+    }
     finally { if (cache) await rm(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
   }
 }

@@ -16,6 +16,7 @@ export interface SeatSend {
   state: 'pending' | 'unconfirmed' | 'delivered' | 'queued' | 'taken'
   heldFor?: 'compaction'
   crossedRunner?: true
+  runnerAtEnlist?: number
   mode: 'prompt' | 'bash'
   source?: { text: string; mode: 'prompt' | 'bash'; pastedContents: Record<number, PastedContent> }
   withdrawing?: true

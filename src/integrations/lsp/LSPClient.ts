@@ -15,7 +15,7 @@ import type { InitializeParams, InitializeResult, ServerCapabilities } from 'vsc
 
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { endProcessTree, endProcessTreeSurvivors } from '../../platform/processes/processGroup.js'
+import { endProcessTree, endProcessTreeSurvivors, reapRemainingPids } from '../../platform/processes/processGroup.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { wasEndedByProcessTreeKill } from '../../platform/host-os/processes.js'
@@ -338,7 +338,9 @@ async function stopClient(
           const second = await endProcessTreeSurvivors(proc.pid, survivors, 'SIGKILL')
           survivors = second.survivors
         }
-        if (await workerExited(proc)) survivors = survivors.filter(pid => pid !== proc.pid)
+        const exited = await workerExited(proc)
+        const released = exited && (options !== 'killTree' || (await reapRemainingPids([proc.pid])).length === 0)
+        if (released) survivors = survivors.filter(pid => pid !== proc.pid)
         else if (!survivors.includes(proc.pid)) survivors.push(proc.pid)
       }
 

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import type { ConcourseWorkerRecordV1 as WorkerRecord } from '../../src/daemon/concourse-workers/record.ts'
 import { MERCURY_DAEMON_PROTO } from '../../src/daemon/control/protocol.ts'
 import { PAIRING_PATH } from '../../src/daemon/phone-door/wire/pairing.ts'
 import { builtDist } from '../lib/builtProduct.ts'
@@ -158,7 +159,6 @@ function commandLines(): string[] {
 const running = (mark: string): number => commandLines().filter(line => line.includes(mark)).length
 const until = (what: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => untilAsync(what, vshotBudgetMs(ms), 300)
 
-type WorkerRecord = { sessionId: string; pid?: number; parkedAt?: number; parkedBy?: string; parkReason?: string; endedAt?: number; permissionMode?: string; lastTurnSettledAt?: number }
 function readJson<T>(path: string, absent: T): T {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as T
@@ -380,7 +380,10 @@ try {
   check('no card is shown for the session whose runner is gone', cell.frame('manager').includes('needs you · 0'), `${cell.engine} · ${tail(cell.frame('manager') || cell.frame())}`)
   check('the cell ran and the turn ended', cell.frame('idle').includes(CELL_DONE), tail(cell.frame('idle') || cell.frame()))
   check('/handoff keeps the note exactly as the model wrote it, with the session that wrote it', ledgerRow(cellSession)?.handoff?.text === NOTE && ledgerRow(cellSession)?.handoff?.workedAfter === undefined, JSON.stringify(ledgerRow(cellSession)?.handoff ?? null))
-  check(`and ends that session for a fresh one, whose first line reads "${STARTED_FROM}<the time> (${NOTE.length} characters)."`, new RegExp(`${STARTED_FROM}\\d\\d:\\d\\d \\(${NOTE.length} characters\\)\\.`).test(cell.frame('born')) && bornSession !== null && bornSession !== cellSession && recordOf(cellSession)?.parkedAt !== undefined, `${tail(cell.frame('born') || cell.frame())} · the first session: ${parkOf(cellSession)}`)
+  const leaving = recordOf(cellSession)
+  const bornLine = cell.frame('born').split('\n').find(line => line.includes(STARTED_FROM))
+  check(`and starts a fresh session, whose first line reads "${STARTED_FROM}<the time> (${NOTE.length} characters)."`, new RegExp(`${STARTED_FROM}\\d\\d:\\d\\d \\(${NOTE.length} characters\\)\\.`).test(bornLine ?? '') && cellSession !== null && bornSession !== null && bornSession !== cellSession, bornLine ?? tail(cell.frame('born') || cell.frame()))
+  check('the first session is parked or its park is under way when the window leaves', leaving !== undefined && (leaving.parkedAt !== undefined || leaving.parkIntent !== undefined || leaving.parkRequestedAt !== undefined), JSON.stringify(leaving?.parkRefused ?? parkOf(cellSession)))
   check(`the fresh session keeps the mode the first was put in by shift+tab three times: both footers read "${FLOW_ON}", and its record's permissionMode is flow`, cell.frame('flowed').includes(FLOW_ON) && cell.frame('born').includes(FLOW_ON) && recordOf(bornSession)?.permissionMode === 'flow', `before /handoff: ${tail(cell.frame('flowed'))} · after: ${tail(cell.frame('born'))} · record: ${String(recordOf(bornSession)?.permissionMode)}`)
   check(`in a session that has asked the model nothing, /handoff keeps nothing and says "${NOTHING_ASKED}"`, cell.frame('unasked').includes(NOTHING_ASKED), tail(cell.frame('unasked')))
   const afterTheNote = requestSaying('after note')
@@ -389,7 +392,8 @@ try {
   check(`Esc while the note is asked for keeps nothing, says "${STOPPED_BEFORE}", and the session stays`, cell.frame('stopped').includes(STOPPED_BEFORE) && ledgerRow(bornSession)?.handoff === null, `${tail(cell.frame('stopped') || cell.frame())} · asking: ${tail(cell.frame('asking'))}`)
   check('/exit leaves at once with its plain farewell: nothing of a working session, nothing of a note', cell.endReason === 'eof' && cell.frame().includes(PLAIN_FAREWELL) && !cell.frame().includes('working session') && !/note kept|for the next session/i.test(cell.frame().split('\n').slice(-4).join('\n')), `endReason ${cell.endReason} · ${tail(cell.frame())}`)
   check('no close, no ctrl+c and no /exit of this proof asked the model for a note: the two asks it saw are the two /handoff made', api.requests.filter(request => isHandoffRequest(request)).length === 2, `${api.requests.filter(request => isHandoffRequest(request)).length} note request(s)`)
-  check('within fifteen seconds nothing of it lives, whatever the session still held', await nothingOfItLives([recordOf(bornSession)?.pid, daemonPid()]), commandLines().filter(line => line.includes(SCRATCH)).join(' | ').slice(0, 400))
+  check('within fifteen seconds nothing of it lives, whatever the session still held', await nothingOfItLives([leaving?.pid, recordOf(bornSession)?.pid, daemonPid()]), commandLines().filter(line => line.includes(SCRATCH)).join(' | ').slice(0, 400))
+  check('the session that left the note is parked', recordOf(cellSession)?.parkedAt !== undefined, parkOf(cellSession))
   check('its record reads parked, with no reason', recordOf(bornSession)?.parkedAt !== undefined && recordOf(bornSession)?.parkReason === undefined, parkOf(bornSession))
 
   console.log('§10 a session that starts after work was done')

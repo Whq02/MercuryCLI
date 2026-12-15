@@ -39,6 +39,11 @@ export class CompletionPart {
     return this.completedTurnAtMs
   }
 
+  settledDeliverySince(sentAtMs: number): boolean {
+    const delivery = this.workerTurnDeliveryAtMs
+    return delivery !== null && delivery >= sentAtMs && this.workerTurnSettledAtMs !== null && this.workerTurnSettledAtMs >= delivery
+  }
+
   refreshWorkerTurnMarks(): void {
     const snap = readSessionWorkersSnapshot()
     if (snap.state !== 'known') return

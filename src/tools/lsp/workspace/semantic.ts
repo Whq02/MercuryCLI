@@ -1,11 +1,11 @@
 import { extname, isAbsolute } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { getSessionId } from '../../../boot/process-state/processState.js'
 import type { ToolUseContext } from '../../kit/tool.js'
 import type { LSPServerManager } from '../../../integrations/lsp/LSPServerManager.js'
 import { runWithLspAbortSignal } from '../../../integrations/lsp/lspAbort.js'
 import type { ProjectUseReport } from '../../../integrations/lsp/ts-sidecar/sidecar/requests/navigation.js'
-import { relativeKey } from '../../../platform/host-os/paths.js'
+import { documentUri, foldDriveCase, relativeKey } from '../../../platform/host-os/paths.js'
 import { controlCharacterPathRefusal } from '../../../platform/files/path.js'
 import type { DocumentSymbol, IncomingCall, Location, SymbolInformation } from '../formatters.js'
 import { syncFileFromDisk } from '../mercury-ops/shared.js'
@@ -56,12 +56,6 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
   const signal = AbortSignal.any([scope.signal, AbortSignal.timeout(20_000)])
   const measure = await measuring(graph, files.filter(scope.allow), scope, signal)
   const pass = passOf<Use>(JSON.stringify([getSessionId(), context.agentId ?? null, graph.root, files, position ?? null]))
-  const decided = new Map<string, boolean>()
-  const allow = (file: string): boolean => {
-    let allowed = decided.get(file)
-    if (allowed === undefined) decided.set(file, allowed = scope.allow(file))
-    return allowed
-  }
   let checked = 0
   let symbols = 0
   let outside = 0
@@ -74,9 +68,9 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
     const sink = { found: [] as Found[], outside: 0, withheld: false }
     const add = (uri: string, at: Position | undefined, caller?: string): void => {
       if (!uri || !at || !Number.isInteger(at.line) || !Number.isInteger(at.character)) return
-      const file = uri.startsWith('file://') ? fileURLToPath(uri) : uri
+      const file = uri.startsWith('file://') ? foldDriveCase(fileURLToPath(uri)) : uri
       if (!isAbsolute(file) || !inside(graph.root, file) || controlCharacterPathRefusal(file)) sink.outside++
-      else if (!allow(file)) {
+      else if (!scope.allow(file)) {
         sink.outside++
         sink.withheld = true
       } else sink.found.push(caller ? [file, at.line, at.character, caller] : [file, at.line, at.character])
@@ -85,9 +79,10 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
   }
   const include = (id: string, found: Found[], omitted: number, source: string, declared: Set<string>): void => {
     const group = pass.group(id)
+    const own = foldDriveCase(source)
     outside += omitted
     for (const [file, line, character, caller] of found) {
-      if (!caller && file === source && declared.has(`${line}:${character}`)) continue
+      if (!caller && file === own && declared.has(`${line}:${character}`)) continue
       const key = `${file}:${line}:${character}`
       const row = uses.get(key) ?? { file, line: line + 1, character: character + 1, caller }
       if (caller) row.caller = caller
@@ -101,8 +96,8 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
       return 'capped'
     }
     planned++
-    const earlier = paged && key && await pass.earlier(id, key, measure, allow)
-    const reused = key && await recall<T>(id, key, measure, allow)
+    const earlier = paged && key && await pass.earlier(id, key, measure, scope.allow)
+    const reused = key && await recall<T>(id, key, measure, scope.allow)
     if (reused !== undefined) {
       chunks.reused++
       return { hit: reused }
@@ -153,7 +148,7 @@ export async function semanticReach(graph: Graph, files: string[], position: Pos
       try {
         if (!inside(graph.root, file) || !scope.allow(file)) throw new Error('not a readable workspace file')
         if (!server || !manager) throw new Error(remedyForUnclaimedExtension(extname(file), graph.root))
-        const textDocument = { uri: pathToFileURL(file).href }
+        const textDocument = { uri: documentUri(file) }
         const sealed = (...inputs: Inputs[]) => (): Key | undefined => {
           const toolchain = toolchainOf(server)
           return toolchain === undefined ? undefined : seal(toolchain, ...inputs)

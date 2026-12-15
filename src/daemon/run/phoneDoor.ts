@@ -132,6 +132,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
   let standingBy: { readonly host: DoorHost; readonly conn: net.Socket } | null = null
   let unheard: number | null = null
   let unreachable: number | null = null
+  let lastDisconnect: { pid: number; until: number } | undefined
   let unopenedWhy: string | null = null
   let counting = Promise.resolve()
   const waiting: Array<() => void> = []
@@ -476,6 +477,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
         say(`the phone’s door is kept by ${whose(host)}, which does not say when it ends (${heard.trim().slice(0, 200)}): this daemon opens it when the family’s door record changes`)
         return
       }
+      lastDisconnect = { pid: host.pid, until: Date.now() + PORT_MOVES_WITHIN_MS }
       void resettle()
     })
     standingBy = { host, conn }
@@ -541,10 +543,11 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
       const now = readDoorRecord(folder)
       const silent = now?.host ?? null
       if (silent !== null && silent.pid === unreachable) {
-        if (daemonOfItsHome(silent)) {
+        if (isProcessAlive(silent.pid) && daemonOfItsHome(silent)) {
           say(`the phone’s door is kept by ${whose(silent)}, which does not answer: this daemon asks it again in a moment`)
           unreachable = null
-          again = startTimeout(() => void resettle(), TRIES_AGAIN_EVERY_MS)
+          const moving = lastDisconnect?.pid === silent.pid && Date.now() < lastDisconnect.until
+          again = startTimeout(() => void resettle(), moving ? PORT_POLL_MS : TRIES_AGAIN_EVERY_MS)
           again.unref?.()
           return
         }

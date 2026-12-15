@@ -560,6 +560,7 @@ rows.push(async check => {
     rows: () => seat.session.sessionRows(),
     paint: () => undefined,
     factsBusy: () => false,
+    settledDeliverySince: () => false,
     folding: () => false,
     wakeLive: () => undefined,
     arrivalSeqFor: () => 0,

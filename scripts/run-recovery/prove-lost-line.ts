@@ -3,7 +3,7 @@
 
 import { SendsPart } from '../../src/engine/connector/daemon/sends.ts'
 import type { SessionFactsV1 } from '../../src/engine/connector/seatProjections.ts'
-import { createUserMessage } from '../../src/engine/message-shapes/factories.ts'
+import { createAssistantMessage, createUserMessage } from '../../src/engine/message-shapes/factories.ts'
 import { createCommandInputMessage } from '../../src/engine/message-shapes/systemMessages.ts'
 import type { Message } from '../../src/engine/message-shapes/message.ts'
 import { queueLogRows, undeliveredLines } from '../../src/engine/tasks/local-agent/launchReceipts.ts'
@@ -46,11 +46,12 @@ check('a line taken no longer waits, and one said after it does', j(takenThenSai
 
 console.log('§2 the window is told of a line its runner did not carry')
 const told: string[][] = []
-const windowSends = (rows: Message[]): SendsPart => new SendsPart({
+const windowSends = (rows: Message[], settledDeliverySince: (sentAtMs: number) => boolean = () => false): SendsPart => new SendsPart({
   sessionId: () => SESSION,
   rows: () => rows,
   paint: () => undefined,
   factsBusy: () => false,
+  settledDeliverySince,
   folding: () => false,
   wakeLive: () => undefined,
   arrivalSeqFor: () => 0,
@@ -84,13 +85,18 @@ clock = Date.now()
 const command = createUserMessage({ uuid: A, content: '<command-message>codemode</command-message><command-name>/codemode</command-name>' })
 const answer = createCommandInputMessage('<local-command-stdout>Code mode is on for this session.</local-command-stdout>')
 type Event = 'receipt' | 'idle' | 'output'
-const delivery = (order: readonly Event[], transcript: Message[]): SendsPart => {
+const delivery = (order: readonly Event[], transcript: Message[], settled = false): SendsPart => {
   const rows: Message[] = []
-  const window = windowSends(rows)
+  let settledAt: number | null = null
+  const window = windowSends(rows, sentAtMs => settledAt !== null && settledAt >= sentAtMs)
+  window.reconcileQueuedSends(facts(1, []))
   window.enlist({ clientMessageId: A, text: '/codemode', sentAtMs: clock, state: 'pending', mode: 'prompt' })
   for (const event of order) {
     if (event === 'receipt') window.dressSend(A, 'delivered')
-    if (event === 'idle') window.reconcileQueuedSends(facts(1, []))
+    if (event === 'idle') {
+      if (settled) settledAt = clock
+      window.reconcileQueuedSends(facts(1, []))
+    }
     if (event === 'output') rows.push(...transcript)
     if (event !== 'receipt') window.reconcileSends()
   }
@@ -111,5 +117,32 @@ const different = delivery(['receipt', 'output'], [{ ...command, uuid: B }, answ
 check('a different command’s result cannot clear the outstanding turn', different.deliveredSinceMs() !== null, different.states())
 const rejected = delivery(['output', 'receipt'], [command, createCommandInputMessage('<local-command-stderr>refused</local-command-stderr>')])
 check('a command that answered with an error is also complete', rejected.sendOf(A) === undefined, rejected.states())
+
+console.log('§4 a settled model turn stays complete even when its delivery receipt comes last')
+const prompt = createUserMessage({ uuid: A, content: 'carry on from the notes' })
+const reply = createAssistantMessage({ content: 'the local model carries on from the notes' })
+for (const order of orders) {
+  const window = delivery(order, [prompt, reply], true)
+  check(`the settled turn leaves no active send after ${order.join(' → ')}`, window.sendOf(A) === undefined, window.states())
+}
+for (const order of orders) {
+  const combined = delivery(order, [{ ...prompt, uuid: B, batchUuids: [A] }, reply], true)
+  check(`the secondary prompt in a settled batch retires after ${order.join(' → ')}`, combined.sendOf(A) === undefined, combined.states())
+}
+for (const next of [{ ...facts(1, []), queueReady: false }, facts(2, [])]) {
+  const rows: Message[] = []
+  const window = windowSends(rows, () => true)
+  window.reconcileQueuedSends(facts(1, []))
+  window.enlist({ clientMessageId: A, text: 'carry on from the notes', sentAtMs: clock, state: 'pending', mode: 'prompt' })
+  rows.push(prompt, reply)
+  window.reconcileQueuedSends(next)
+  window.reconcileSends()
+  window.dressSend(A, 'delivered')
+  check(`an unavailable or replaced runner cannot spend an old settlement: generation ${next.runnerGeneration}, ready ${next.queueReady}`, window.deliveredSinceMs() !== null, window.states())
+}
+const noSettlement = delivery(['idle', 'output', 'receipt'], [prompt, reply])
+check('an idle snapshot alone does not establish settlement of a pending delivery', noSettlement.deliveredSinceMs() !== null, noSettlement.states())
+const otherPrompt = delivery(['output', 'idle', 'receipt'], [{ ...prompt, uuid: B }, reply], true)
+check('a different prompt with the same words cannot clear the delivery', otherPrompt.deliveredSinceMs() !== null, otherPrompt.states())
 console.log(`\nprove-lost-line: ${failures === 0 ? 'ALL LAWS HOLD' : `${failures} FAILURE(S)`}`)
 process.exit(failures === 0 ? 0 : 1)

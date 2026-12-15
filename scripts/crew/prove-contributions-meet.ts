@@ -3,6 +3,7 @@ import fc from 'fast-check'
 import { mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { relativeKey } from '../../src/platform/host-os/paths.ts'
 import { combinedPlan, meetings, sharedFiles } from '../../src/crew/fold/combined.ts'
 import type { Reached } from '../../src/crew/fold/contracts.ts'
 import type { TxContribution } from '../../src/integrations/ide/ideTransaction.ts'
@@ -222,8 +223,8 @@ async function read(root: string, sets: string[][], refuse: readonly string[] = 
   const seen = new Set<string>()
   const scope = {
     allow: (file: string): boolean => {
-      if (/\.(?:cjs|mjs|ts|py)$/.test(file) && statSync(file, { throwIfNoEntry: false })?.isFile()) seen.add(file.slice(root.length + 1))
-      return !refuse.includes(file.slice(root.length + 1))
+      if (/\.(?:cjs|mjs|ts|py)$/.test(file) && statSync(file, { throwIfNoEntry: false })?.isFile()) seen.add(relativeKey(root, file))
+      return !refuse.includes(relativeKey(root, file))
     },
     signal: new AbortController().signal,
   }
@@ -342,8 +343,8 @@ async function selected(): Promise<void> {
     const seen: string[] = []
     const scope = (refuse: readonly string[] = []) => ({
       allow: (file: string): boolean => {
-        seen.push(file.slice(root.length + 1))
-        return !refuse.includes(file.slice(root.length + 1))
+        seen.push(relativeKey(root, file))
+        return !refuse.includes(relativeKey(root, file))
       },
       signal: new AbortController().signal,
     })

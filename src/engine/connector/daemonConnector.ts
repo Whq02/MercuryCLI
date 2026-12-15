@@ -708,6 +708,7 @@ export class DaemonSessionConnector extends ConnectorOwnWork implements EngineCo
     rows: () => this.transcriptPart.rows(),
     paint: () => this.paint(),
     factsBusy: () => this.factsPart.busy(),
+    settledDeliverySince: sentAtMs => this.completionPart.settledDeliverySince(sentAtMs),
     folding: () => this.liveStateWord === 'compacting',
     wakeLive: () => this.livePart.wake(),
     arrivalSeqFor: seenAtMs => this.tailPart.arrivalSeqFor(seenAtMs),

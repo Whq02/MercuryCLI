@@ -45,6 +45,7 @@ interface SendsNeeds {
   rows(): readonly Message[]
   paint(): void
   factsBusy(): boolean
+  settledDeliverySince(sentAtMs: number): boolean
   folding(): boolean
   wakeLive(): void
   arrivalSeqFor(seenAtMs?: number): number
@@ -70,12 +71,14 @@ export class SendsPart {
   private sendSeq = new Map<string, number>()
   private textRetiredRowUuids = new Set<string>()
   private runnerGeneration: number | null = null
+  private queueReady = false
   private lostLineNotice: LostLineV1 | null = null
 
   constructor(private readonly needs: SendsNeeds) {}
 
   reconcileQueuedSends(facts: SessionFactsV1): void {
-    if (facts.queueReady === false) return
+    this.queueReady = facts.queueReady !== false
+    if (!this.queueReady) return
     const queue = facts.queue ?? []
     if (typeof facts.runnerGeneration === 'number') {
       const moved = this.runnerGeneration !== null && facts.runnerGeneration !== this.runnerGeneration
@@ -208,15 +211,19 @@ export class SendsPart {
     const now = Date.now()
     const rows = this.needs.rows()
     const landed = new Set<string>(), finished = new Set<string>()
-    const identityKeys = new Set(this.sends.filter(s => UUID_SHAPE.test(s.clientMessageId)).map(s => s.clientMessageId))
-    for (let i = rows.length - 1; i >= 0 && landed.size < identityKeys.size; i--) {
+    const identified = new Map(this.sends.filter(s => UUID_SHAPE.test(s.clientMessageId)).map(s => [s.clientMessageId, s] as const))
+    for (let i = rows.length - 1; i >= 0 && landed.size < identified.size; i--) {
       const row = rows[i]!
-      const ids = rowIdentities(row).filter(id => identityKeys.has(id))
+      const ids = rowIdentities(row).filter(id => identified.has(id))
       if (ids.length === 0) continue
       for (const id of ids) landed.add(id)
       if (row.type === 'user') {
         this.textRetiredRowUuids.add(row.uuid)
         if (isAnsweredLocalCommand(row, rows[i + 1])) finished.add(row.uuid)
+        if (this.queueReady && this.runnerGeneration !== null) for (const id of ids) {
+          const send = identified.get(id)!
+          if (send.crossedRunner !== true && send.runnerAtEnlist === this.runnerGeneration && this.needs.settledDeliverySince(send.sentAtMs)) finished.add(id)
+        }
       }
     }
     for (const s of this.sends) {
@@ -283,7 +290,8 @@ export class SendsPart {
   }
 
   enlist(send: SeatSend): void {
-    this.sends = [...this.sends.filter(s => s.clientMessageId !== send.clientMessageId), send]
+    const tracked = this.queueReady && this.runnerGeneration !== null ? { ...send, runnerAtEnlist: this.runnerGeneration } : send
+    this.sends = [...this.sends.filter(s => s.clientMessageId !== send.clientMessageId), tracked]
     this.stampArrival(send.clientMessageId)
   }
 
