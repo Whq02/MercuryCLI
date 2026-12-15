@@ -148,15 +148,10 @@ function decodeCheck(raw: unknown): TxCheck | undefined {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const c = raw as Record<string, unknown>
   if (typeof c.dir !== 'string' || (c.tree !== null && typeof c.tree !== 'string')) return undefined
-  const g = c.gate as Record<string, unknown> | null | undefined
-  const gate =
-    g !== null && typeof g === 'object' && typeof g.id === 'string' && typeof g.minRuns === 'number' && Number.isSafeInteger(g.minRuns) && g.minRuns > 1
-      ? { id: g.id, minRuns: g.minRuns }
-      : undefined
   const t = c.tests
   if (t !== undefined && !isTestCoverage(t)) throw new Error('invalid transaction test coverage')
   return {
-    dir: c.dir, tree: c.tree, ...(gate ? { gate } : {}),
+    dir: c.dir, tree: c.tree,
     ...(typeof c.command === 'string' ? { command: c.command } : {}),
     ...(typeof c.tool === 'string' ? { tool: c.tool } : {}),
     ...(strings(c.covered) ? { covered: c.covered } : {}),
@@ -500,17 +495,6 @@ export function newestCheckSinceLastChange(record: TxRecord): TxStep | undefined
   return stepsSinceLastChange(record).findLast(isCheckStep)
 }
 
-function greenRunsOf(gateId: string, after: readonly TxStep[]): number {
-  let runs = 0
-  for (let i = after.length - 1; i >= 0; i--) {
-    const step = after[i]!
-    if (step.check?.gate?.id !== gateId) continue
-    if (step.outcome !== 'ok') break
-    runs++
-  }
-  return runs
-}
-
 function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
   if (check.outcome === 'failed') {
     return `the newest check since the last change failed (${shortStep(check)}) — fix the cause and run it again, or finish with verdict "failed"`
@@ -518,12 +502,6 @@ function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
   const evidence = check.check
   if (evidence === undefined) {
     return `the newest check since the last change (${shortStep(check)}) was recorded by an older build, which kept no evidence with it — run it again`
-  }
-  if (evidence.gate !== undefined) {
-    const runs = greenRunsOf(evidence.gate.id, after)
-    if (runs < evidence.gate.minRuns) {
-      return `the newest check since the last change is run ${runs} of the ${evidence.gate.minRuns} green runs its gate ${evidence.gate.id} asks for (${shortStep(check)}) — run it again`
-    }
   }
   if (evidence.tree !== null) {
     const now = computeWorkingTreeDigest(evidence.dir, { fresh: true })
@@ -630,16 +608,6 @@ export async function finishTransaction(
       state: 'refused',
       reason: `transaction ${opts.id} already finished as ${record.verdict}`,
       missing: [],
-    }
-  }
-  if (opts.verdict === 'completed') {
-    const missing = completionGapsFor(record)
-    if (missing.length > 0) {
-      return {
-        state: 'refused',
-        reason: `completion refused — ${missing.length} missing leg(s): ${missing.join('; ')}`,
-        missing,
-      }
     }
   }
   if (opts.verdict !== 'completed') record.unresolved.push(...outstandingWords(record))

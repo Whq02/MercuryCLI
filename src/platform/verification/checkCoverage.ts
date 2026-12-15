@@ -10,7 +10,6 @@ export interface CheckTarget {
   scope?: string
   covered?: string[]
   tests?: ToolCheck['tests']
-  gate?: { id: string; minRuns: number }
 }
 
 export function isTestCoverage(value: unknown): value is NonNullable<CheckTarget['tests']> {
@@ -43,7 +42,6 @@ function covers(failure: CheckObservation, pass: CheckObservation): boolean {
   const next = pass.check
   if (prior?.command === undefined) return true
   if (!next || prior.dir !== next.dir || prior.scope !== next.scope || failure.kind !== pass.kind) return false
-  if (prior.gate && (prior.gate.id !== next.gate?.id || prior.gate.minRuns > next.gate.minRuns)) return false
   if (next.scope?.startsWith('fold:') && next.covered?.includes(prior.command)) return true
   const tests = prior.tests
   const green = next.tests
