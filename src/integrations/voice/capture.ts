@@ -19,7 +19,8 @@ export const CAPTURE_BOUND_MS = 5 * 60_000
 const NO_BACKEND_RECEIPT =
   'no microphone backend — the voice pack is absent on this install; run `bun run setup` (needs cargo) or put sox/ffmpeg on PATH'
 
-function recorderInstallHint(platform: string = process.platform): string {
+function recorderInstallHint(): string {
+  const platform = process.platform
   if (platform === 'darwin') return 'brew install ffmpeg'
   if (platform === 'win32') return 'winget install ffmpeg'
   return 'apt install ffmpeg, or your package manager'
@@ -30,8 +31,7 @@ const NO_BACKEND_RECEIPT_RELEASE =
 
 function noBackendReceipt(): string {
   const checkoutRoot = nativeCheckoutRoot()
-  const platform = process.platform
-  return checkoutRoot !== null ? NO_BACKEND_RECEIPT : `${NO_BACKEND_RECEIPT_RELEASE} (${recorderInstallHint(platform)})`
+  return checkoutRoot !== null ? NO_BACKEND_RECEIPT : `${NO_BACKEND_RECEIPT_RELEASE} (${recorderInstallHint()})`
 }
 
 export type CaptureBackendKind = 'vendored' | 'sox' | 'arecord' | 'ffmpeg'

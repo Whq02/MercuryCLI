@@ -12,7 +12,7 @@ import {
   type StopReason,
 } from '@agentclientprotocol/sdk'
 import { isValidStopReason, streamOfNdjsonChild, validateInitialize } from '../../crew/crewmates/adapters/acpProfile.js'
-import { realNdjsonChild, type NdjsonChildLike, type SpawnImpl } from '../../crew/crewmates/adapters/ndjsonChild.js'
+import { realNdjsonChild, type NdjsonChildLike } from '../../crew/crewmates/adapters/ndjsonChild.js'
 import { abortedError } from '../../platform/async/sleep.js'
 import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -65,7 +65,6 @@ interface AgyStartOptions {
   onUpdate: (sessionId: string, update: SessionUpdate) => void
   onPermission: (req: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>
   onExit?: (code: number | null, reason?: string) => void
-  spawnImpl?: SpawnImpl
 }
 
 export interface AgyClient {
@@ -149,8 +148,7 @@ function deadline<T>(work: Promise<T>, limitMs: number, what: string, signal?: A
 export async function startAgy(opts: AgyStartOptions): Promise<AgyClient> {
   if (opts.signal?.aborted) throw abortedError(opts.signal)
   refuseWhenSuspended()
-  const spawnImpl = opts.spawnImpl ?? realNdjsonChild
-  const child: NdjsonChildLike = spawnImpl(opts.path, agyArgs(opts.mcpServers), { cwd: opts.cwd, env: subprocessEnv() })
+  const child: NdjsonChildLike = realNdjsonChild(opts.path, agyArgs(opts.mcpServers), { cwd: opts.cwd, env: subprocessEnv() })
   const sessions = new Set<string>()
   const turnText = new Map<string, string>()
   const asks = new Map<string, Set<AbortController>>()

@@ -160,8 +160,6 @@ interface RetiredScreenshots<M extends Message> {
 }
 
 interface RetirementMoment {
-  coldPrefix?: boolean
-  now?: number
   maxRequestBytes?: number
 }
 
@@ -177,10 +175,10 @@ function lastAssistantTimestamp(messages: readonly Message[]): number | null {
   return null
 }
 
-function prefixIsCold(messages: readonly Message[], now: number = Date.now()): boolean {
+function prefixIsCold(messages: readonly Message[]): boolean {
   const lastCompletion = Math.max(getLastApiCompletionTimestamp() ?? -Infinity, lastAssistantTimestamp(messages) ?? -Infinity)
   const ttl = cacheClockSnapshot().ttl ?? '5m'
-  return now - lastCompletion > TTL_MS[ttl]
+  return Date.now() - lastCompletion > TTL_MS[ttl]
 }
 
 function stringBytes(value: unknown): number {
@@ -199,8 +197,6 @@ function batchFrees(sent: number, freed: number, ceiling: number): boolean {
 
 export function retireOlderScreenshots<M extends Message>(
   messages: M[],
-  keep: number = SCREENSHOT_KEEP_RECENT,
-  highWater: number = SCREENSHOT_WIRE_HIGH_WATER,
   owner?: string,
   moment?: RetirementMoment,
 ): RetiredScreenshots<M> {
@@ -217,16 +213,16 @@ export function retireOlderScreenshots<M extends Message>(
   const liveIds = new Set(live.map(entry => entry.toolUseId))
   const held = new Set([...remembered].filter(id => liveIds.has(id)))
   const unretired = live.filter(entry => !held.has(entry.toolUseId))
-  const cold = moment?.coldPrefix ?? prefixIsCold(messages, moment?.now)
+  const cold = prefixIsCold(messages)
   const ceilingReached = unretired.length > SCREENSHOT_WIRE_CEILING
-  const batch = live.slice(0, Math.max(0, live.length - Math.max(0, keep))).filter(entry => !held.has(entry.toolUseId) && !screenshotInUse(entry.toolUseId))
+  const batch = live.slice(0, Math.max(0, live.length - SCREENSHOT_KEEP_RECENT)).filter(entry => !held.has(entry.toolUseId) && !screenshotInUse(entry.toolUseId))
   const byteCeiling = moment?.maxRequestBytes
   const sentBytes = (): number =>
     messages.reduce((bytes, message) => bytes + (message.type === 'user' || message.type === 'assistant' ? stringBytes(message.message.content) : 0), 0) -
     live.reduce((bytes, entry) => bytes + (held.has(entry.toolUseId) ? entry.bytes : 0), 0)
   const bytesReached = byteCeiling !== undefined && batch.length > 0 && batchFrees(sentBytes(), batch.reduce((bytes, entry) => bytes + entry.bytes, 0), byteCeiling)
   const retiring = new Set(held)
-  if ((live.length > Math.max(0, highWater) && (cold || ceilingReached)) || bytesReached) {
+  if ((live.length > SCREENSHOT_WIRE_HIGH_WATER && (cold || ceilingReached)) || bytesReached) {
     for (const entry of batch) retiring.add(entry.toolUseId)
   }
   if (conversation !== null && retiring.size > 0) retiredByConversation.set(conversation, new Set(retiring))

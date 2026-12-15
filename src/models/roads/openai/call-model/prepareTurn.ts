@@ -169,7 +169,7 @@ export async function prepareOpenaiTurn(opening: TurnOpening): Promise<PreparedO
   }
   if (resumeTrimReissued !== undefined) settlementNotes.push(resumeTrimReissued)
 
-  const retiredScreenshots = retireOlderScreenshots(wireMessages, undefined, undefined, options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)))
+  const retiredScreenshots = retireOlderScreenshots(wireMessages, options.ownerKey ?? String(processOwnerForLane(options.agentId ?? null)))
   const retiredMessages =
     retiredScreenshots.firstEdited === -1
       ? retiredScreenshots.messages

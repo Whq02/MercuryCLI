@@ -164,7 +164,7 @@ export function messagesBeforeImages(
 
   messagesForAPI = stripUnsignedThinkingBlocks(messagesForAPI)
 
-  const retiredScreenshots = retireOlderScreenshots(messagesForAPI, undefined, undefined, rosterOwnerKey)
+  const retiredScreenshots = retireOlderScreenshots(messagesForAPI, rosterOwnerKey)
   messagesForAPI =
     retiredScreenshots.firstEdited === -1
       ? retiredScreenshots.messages

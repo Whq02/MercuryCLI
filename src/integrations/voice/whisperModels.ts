@@ -133,7 +133,7 @@ export function whisperDownloadDoor(row: WhisperModelRow = whisperDefaultModel()
   return `on-device transcription needs a one-time ${mbWords(row.bytes)} download — ${row.words} (${row.license}) into ${whisperModelsDir(home)} — /voice on starts it`
 }
 
-export function checkWhisperModel(pin: WhisperModelPin = resolveWhisperModelPin(), opts: { home?: string; dir?: string; digest?: boolean } = {}): WhisperModelCheck {
+export function checkWhisperModel(pin: WhisperModelPin = resolveWhisperModelPin(), opts: { dir?: string; digest?: boolean } = {}): WhisperModelCheck {
   if (pin.kind === 'broken') return { state: 'broken', note: pin.note }
   if (pin.kind === 'path') {
     let size = 0
@@ -146,7 +146,7 @@ export function checkWhisperModel(pin: WhisperModelPin = resolveWhisperModelPin(
     return { state: 'present', path: pin.path, name: pin.name, bytes: size, language: /\.en\b/.test(pin.name) ? 'en' : 'multilingual', pinned: true }
   }
   const row = pin.row
-  const path = join(opts.dir ?? whisperModelsDir(opts.home ?? getMercuryHome()), row.file)
+  const path = join(opts.dir ?? whisperModelsDir(getMercuryHome()), row.file)
   if (!existsSync(path)) {
     return { state: 'absent', path, row, note: `pack present, model missing — /voice on fetches ${row.file} (${mbWords(row.bytes)})` }
   }

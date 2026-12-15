@@ -586,8 +586,8 @@ async function readOther(io: Io, kind: LocalServerKind, root: string): Promise<P
   return undefined
 }
 
-export function localServerProbingOff(env: NodeJS.ProcessEnv = hostEnv()): boolean {
-  return localProbeTargets(env).length === 0
+export function localServerProbingOff(): boolean {
+  return localProbeTargets(hostEnv()).length === 0
 }
 
 function probingOffTruth(io: Io): LocalServerTruth {
