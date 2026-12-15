@@ -9,7 +9,6 @@ import type { MessageLookups } from '../../engine/messages/lookups.js'
 import { isFullscreenEnvEnabled } from '../fullscreen-layout/fullscreen.js'
 import { plural } from '../../platform/text/strings.js'
 import { toTildePath } from '../../platform/files/path.js'
-import { useFluxMountMark } from './useFluxMountMark.js'
 import {
   getEphemeralProgressFrame,
   useEphemeralProgressVersion,
@@ -258,7 +257,6 @@ export function CollapsedReadSearchContent({
   lookups: MessageLookups
   isActiveGroup?: boolean
 }): React.ReactNode {
-  useFluxMountMark('read-group')
   const selectedBg = useSelectedMessageBg()
 
   const memberEntries = extractMemberEntries(message)

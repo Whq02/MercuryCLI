@@ -1,4 +1,4 @@
-import { appendFileSync, writeSync } from 'node:fs'
+import { writeSync } from 'node:fs'
 import type { Writable } from 'stream'
 import { getClearTerminalSequence } from './capabilities.js'
 import type { Diff } from '../frame.js'
@@ -7,27 +7,11 @@ import { BSU, ESU, HIDE_CURSOR, SHOW_CURSOR } from '../../../platform/terminal/d
 import { link } from '../termio/osc.js'
 import { noteTerminalWriteHeld } from '../terminalOut.js'
 import { sleepSync } from '../../../platform/async/timers.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 
 type TerminalStream = Writable & { isTTY?: boolean; fd?: number }
 
 export type Terminal = { stdout: TerminalStream; stderr: TerminalStream }
-
-export type DeliverySyscalls = {
-  writeSync: (fd: number, data: Buffer, offset: number) => number
-  sleep: (ms: number) => void
-}
-
-const defaultSyscalls: DeliverySyscalls = {
-  writeSync: (fd, data, offset) => writeSync(fd, data, offset),
-  sleep: ms => {
-    sleepSync(ms)
-  },
-}
-
-let lastWriteSpins = 0
 
 const SPIN_LIMIT = 400
 const SPIN_QUANTUM_MS = 2.5
@@ -49,27 +33,26 @@ export function lastFrameDelivery(): FrameDelivery | null {
 export function writeAllSync(
   fd: number,
   data: Buffer,
-  syscalls: DeliverySyscalls = defaultSyscalls,
 ): boolean {
   const startedAt = performance.now()
   try {
-    return writeWhole(fd, data, syscalls)
+    return writeWhole(fd, data)
   } finally {
     noteTerminalWriteHeld(performance.now() - startedAt)
   }
 }
 
-function writeWhole(fd: number, data: Buffer, syscalls: DeliverySyscalls): boolean {
+function writeWhole(fd: number, data: Buffer): boolean {
   let offset = 0
-  lastWriteSpins = 0
+  let spins = 0
   while (offset < data.length) {
     try {
-      offset += syscalls.writeSync(fd, data, offset)
+      offset += writeSync(fd, data, offset)
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code
       if (code === 'EAGAIN' || code === 'EWOULDBLOCK') {
-        if (++lastWriteSpins > SPIN_LIMIT) return false
-        syscalls.sleep(SPIN_QUANTUM_MS)
+        if (++spins > SPIN_LIMIT) return false
+        sleepSync(SPIN_QUANTUM_MS)
         continue
       }
       if (code === 'EPIPE' || code === 'EIO') return true
@@ -110,30 +93,10 @@ function patchBytes(patch: Diff[number]): string {
   }
 }
 
-function teeWrite(text: string, path: string, delivered: boolean, spins?: number): void {
-  const file = hostEnv().INK_WRITE_TEE
-  if (!file) return
-  try {
-    const record = {
-      ts: Date.now(),
-      len: text.length,
-      path,
-      delivered,
-      ...(spins === undefined ? {} : { spins, waitMs: Math.round(spins * SPIN_QUANTUM_MS) }),
-      ...(hostEnv().INK_WRITE_TEE_FULL ? { content: text } : { sample: text.slice(0, 40) }),
-    }
-    appendFileSync(file, `${JSON.stringify(record)}\n`)
-    appendFileSync(`${file}.raw`, text)
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
 export function writeDiffToTerminal(
   terminal: Terminal,
   diff: Diff,
   skipSyncMarkers = false,
-  syscalls?: DeliverySyscalls,
 ): boolean {
   const body = diff.map(patchBytes).join('')
   if (body === '') return true
@@ -143,14 +106,12 @@ export function writeDiffToTerminal(
   lastDelivery = delivery
   const { stdout } = terminal
   if (stdout.isTTY === true && stdout.fd !== undefined) {
-    const delivered = writeAllSync(stdout.fd, bytes, syscalls)
+    const delivered = writeAllSync(stdout.fd, bytes)
     delivery.drainedAt = performance.now()
-    teeWrite(text, `fd${stdout.fd}`, delivered, lastWriteSpins)
     return delivered
   }
   stdout.write(text, () => {
     delivery.drainedAt = performance.now()
   })
-  teeWrite(text, 'stream', true)
   return true
 }

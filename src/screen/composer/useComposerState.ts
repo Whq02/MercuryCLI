@@ -10,7 +10,6 @@ import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engin
 import { useAppState, useAppStateStore, useSetAppState, type AppState } from '../app-state/AppState.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import { isFullscreenEnvEnabled } from '../fullscreen-layout/fullscreen.js'
-import { fluxWhy } from '../../integrations/media-flux/fluxProbe.js'
 import { getTheme } from '../theme/theme.js'
 import { useTheme } from '../theme/ThemeProvider.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
@@ -108,31 +107,6 @@ export function useComposerState({
   const sentEffort = useFocusedSentEffort()
   const bornEffort = useFocusedBornEffort()
   const voice = useComposerVoiceReceipt(addNotification)
-  const composerWhyRef = useRef<Record<string, unknown> | null>(null)
-  fluxWhy('composer', composerWhyRef, () => ({
-    ...props,
-    messages,
-    editGen,
-    focusedMainModel,
-    tokens,
-    themeName,
-    columns,
-    rows,
-    engineModel,
-    engineModelForSession,
-    effortValue,
-    viewedTask,
-    footerSelection,
-    viewSelectionMode,
-    viewingAgentTaskId: viewingCrewmateTaskId,
-    promptSuggestionEnabled,
-    speculationActive,
-    cockpitActive,
-    addNotification,
-    removeNotification,
-    setAppState,
-    appStateStore,
-  }))
   const selection = useComposerSelectionState()
   const { inputSelectionRangeRef, inputBoxRef, selectionApi, clearOwnSelection } = selection
 

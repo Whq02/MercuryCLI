@@ -1,5 +1,4 @@
 import indentString from 'indent-string'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { applyTextStyles, paintState } from './colorize.js'
 import { expandTabsWithColumn } from './tabstops.js'
 import type { DOMElement as FrameNode } from './dom.js'
@@ -10,12 +9,11 @@ import { type CachedLayout, consumeChildRemoved, hasNestedScroll, hasReachingChi
 import type ComposeBuffer from './compose-buffer.js'
 import renderBorder from './render-border.js'
 import type { Screen } from './cell-grid.js'
-import squashTextNodes, { type StyledSegment, squashTextNodesToSegments } from './squash-text-nodes.js'
+import { type StyledSegment, squashTextNodesToSegments } from './squash-text-nodes.js'
 import type { Color, TextStyles } from './styles.js'
 import { isXtermJs } from './terminal-session/capabilities.js'
 import { widestLine } from './widest-line.js'
 import wrapText, { truncateParts } from './wrap-text.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 
@@ -23,15 +21,10 @@ export type ScrollHint = { delta: number; top: number; bottom: number }
 export type ScrollTranslation = { delta: number; viewportTop: number; viewportBottom: number }
 export type AbsoluteEntry = { node: FrameNode; rect: CachedLayout }
 
-const SHIFT_LOG_CAP = 48
-const shiftForensicsOn = !!hostEnv().INK_COMPOSED_TEE
-
 export class ComposeSignals {
   layoutShifted: boolean = false
   private shiftMinRow: number | null = null
   private shiftRowUnknown = false
-  shiftReason: string | null = null
-  shiftLog: string[] = []
   scrollHint: ScrollHint | null = null
   scrollDrainNode: FrameNode | null = null
   scrollTranslation: ScrollTranslation | null = null
@@ -39,12 +32,7 @@ export class ComposeSignals {
   readonly absoluteEntriesCur: AbsoluteEntry[] = []
   readonly reachRectsCur: Rectangle[] = []
 
-  markLayoutShift(reason: () => string, divergentRow?: number): void {
-    if (shiftForensicsOn && this.shiftLog.length < SHIFT_LOG_CAP) {
-      const words = reason()
-      if (!this.layoutShifted) this.shiftReason = words
-      this.shiftLog.push(words)
-    }
+  markLayoutShift(divergentRow?: number): void {
     if (divergentRow === undefined || !Number.isFinite(divergentRow)) this.shiftRowUnknown = true
     else this.shiftMinRow = this.shiftMinRow === null ? divergentRow : Math.min(this.shiftMinRow, divergentRow)
     this.layoutShifted = true
@@ -387,7 +375,7 @@ function clearHidden(hidden: FrameNode, walk: Walk): boolean {
   const cached = nodeCache.get(hidden)
   if (cached !== undefined) {
     walk.buffer.clear(floorRect(cached.reach ?? cached))
-    walk.signals.markLayoutShift(() => `display-none-clear:${hidden.nodeName}`, Math.floor(cached.y))
+    walk.signals.markLayoutShift(Math.floor(cached.y))
   }
   clearHiddenSubtree(hidden)
   return cached !== undefined
@@ -438,31 +426,18 @@ function reuseNode(node: FrameNode, cached: CachedLayout, walk: Walk, prevScreen
   blitEscapingAbsoluteDescendants(node, walk, prevScreen, left, top, columns, rows)
 }
 
-function movedForensics(node: FrameNode, cached: CachedLayout, x: number, y: number, width: number, height: number): string {
-  const style = node.style as Record<string, unknown>
-  const flexFacts = ` w=${JSON.stringify(style['width'])},mw=${JSON.stringify(style['minWidth'])},fg=${JSON.stringify(style['flexGrow'])},fs=${JSON.stringify(style['flexShrink'])},fb=${JSON.stringify(style['flexBasis'])},as=${JSON.stringify(style['alignSelf'])}`
-  let words = ''
-  if (node.nodeName === 'ink-text') {
-    try {
-      words = ` "${squashTextNodes(node).replace(/\n/g, '\\n').slice(0, 28)}"`
-    } catch (error) { passedOver(error) }
-  }
-  const owners = node.debugOwnerChain ? ` [${node.debugOwnerChain.slice(0, 5).join('<')}]` : ''
-  return `moved:${node.nodeName}@${Math.floor(x)},${Math.floor(y)} ${cached.x},${cached.y},${cached.width}x${cached.height}→${x},${y},${width}x${height}${flexFacts}${words}${owners}`
-}
-
 const firstDivergentRow = (cached: CachedLayout, y: number, height: number): number =>
   cached.y !== y ? Math.floor(Math.min(cached.y, y)) : cached.height !== height ? Math.floor(y + Math.min(cached.height, height)) : Math.floor(y)
 
 function repaintNode(node: FrameNode, layoutNode: LayoutNode, walk: Walk, placement: Placement, cached: CachedLayout | undefined, rectHeld: boolean, floating: boolean, x: number, y: number, width: number, height: number): void {
   const { buffer, signals } = walk
   const moved = cached !== undefined && !rectHeld
-  if (moved) signals.markLayoutShift(() => movedForensics(node, cached, x, y, width, height), firstDivergentRow(cached, y, height))
+  if (moved) signals.markLayoutShift(firstDivergentRow(cached, y, height))
   if (cached && (node.dirty || moved)) buffer.clear(floorRect(cached.reach ?? cached), floating)
   const vacated = vacatedRects(node)
   const hasRemovedChild = vacated !== undefined
   if (vacated !== undefined) {
-    signals.markLayoutShift(() => `removed-child:${node.nodeName}`, vacated.length > 0 ? Math.min(...vacated.map(rect => Math.floor(rect.y))) : undefined)
+    signals.markLayoutShift(vacated.length > 0 ? Math.min(...vacated.map(rect => Math.floor(rect.y))) : undefined)
     for (const rect of vacated) buffer.clear(floorRect(rect))
   }
   const placed: CachedLayout = { x, y, width, height }
@@ -730,7 +705,6 @@ function resolveScrollPosition(node: FrameNode, walk: Walk, isNested: boolean, c
   const maxScroll = Math.max(0, contentHeight - viewportHeight)
   const prevMaxScroll = Math.max(0, prevContentHeight - prevViewportHeight)
   const contentShrank = contentHeight < prevContentHeight
-  fluxMark('scroll:compose', contentHeight * 100_000 + (scroll.scrollTop ?? 0))
 
   let anchorApplied = false
   if (scroll.scrollAnchor !== undefined) {
@@ -752,7 +726,6 @@ function resolveScrollPosition(node: FrameNode, walk: Walk, isNested: boolean, c
     scroll.pendingScrollDelta = undefined
     if (scroll.stickyScroll === false && atPrevBottom) {
       scroll.stickyScroll = true
-      fluxMark('scroll:restick', viewportHeight)
     }
   }
 
@@ -784,7 +757,6 @@ function resolveScrollPosition(node: FrameNode, walk: Walk, isNested: boolean, c
     const atBottom = held === maxScroll
     if (scroll.lastStableAtBottom !== atBottom) {
       scroll.lastStableAtBottom = atBottom
-      fluxMark('scroll:bit', atBottom ? 1 : 0)
     }
   }
   let paintedTop = held
@@ -935,8 +907,6 @@ function composeScrollBox(node: FrameNode, walk: Walk, prevScreen: Screen | unde
     const regionTop = Math.floor(y + contentLayout.getComputedTop() - paddingTop)
     const regionBottom = regionTop + paddingTop + viewportHeight + paddingBottom - 1
     walk.signals.scrollTranslation = { delta, viewportTop: regionTop, viewportBottom: regionBottom }
-    if (delta > 0) fluxMark('scroll:follow', viewportHeight)
-    fluxMark('scroll:xlate', regionTop * 1000 + delta + 500)
 
     if (rowSampler === undefined) {
       const steady = boxSameRect && viewportHeight > 0 && Math.abs(delta) < viewportHeight
@@ -949,7 +919,7 @@ function composeScrollBox(node: FrameNode, walk: Walk, prevScreen: Screen | unde
           blockPlan = { top: regionTop, bottom: regionBottom, delta, x0: leftCol, x1: leftCol + colWidth }
         }
       } else {
-        walk.signals.markLayoutShift(() => `scroll-no-hint:${node.nodeName}`)
+        walk.signals.markLayoutShift()
       }
     }
 
@@ -959,7 +929,7 @@ function composeScrollBox(node: FrameNode, walk: Walk, prevScreen: Screen | unde
       const safe = isScrollPlanSafe(content, walk, anyRemovedChild, isNested, leftCol, colWidth, planTop, planBottom, delta, contentLeft, contentTop, contentHeight, contentCached)
       if (!safe) {
         if (blockPlan !== null) {
-          walk.signals.markLayoutShift(() => `scroll-rect-unsafe:${node.nodeName}`)
+          walk.signals.markLayoutShift()
         }
         walk.signals.scrollHint = null
         rowPlan = null

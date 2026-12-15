@@ -1,7 +1,6 @@
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { getCellLayoutCounters } from '../layout/cellLayout.js'
 import { recordLayoutMs, noteSlowLayout } from '../reconciler.js'
-import { COMMIT_TEE_PATH, teeCommitGeometry } from './tees.js'
 import type ScreenInstance from '../screenInstance.js'
 
 type CalculateLayoutReads = Pick<
@@ -28,7 +27,6 @@ export function calculateLayout(this: CalculateLayoutReads): void {
   recordLayoutMs(elapsed)
   this.layoutCounters = getCellLayoutCounters()
   noteSlowLayout(elapsed, this.layoutCounters)
-  if (COMMIT_TEE_PATH) teeCommitGeometry.call(this, elapsed)
 }
 
 export function layoutAfterCommit(this: Pick<ScreenInstance, 'isUnmounted' | 'layoutListeners' | 'calculateLayout'>): void {

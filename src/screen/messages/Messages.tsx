@@ -17,7 +17,6 @@ import { TranscriptScope } from './TranscriptScope.js'
 import { VirtualMessageList } from '../virtual-message-list/VirtualMessageList.js'
 import { CockpitActiveContext } from '../cockpit/cockpitActiveContext.js'
 import { useLayoutChrome } from '../fullscreen-layout/layoutChromeContext.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { useTranscriptRows } from '../messages-list/useTranscriptRows.js'
 import { useVisibleRows } from '../messages-list/useVisibleRows.js'
 import { useRowExpansion } from '../messages-list/useRowExpansion.js'
@@ -69,7 +68,6 @@ function MessagesInner({
   cursorNavRef,
   renderRange,
 }: MessagesProps): React.ReactNode {
-  fluxMark('render:messages')
 
   const { columns } = useTerminalSize()
   const inCockpit = React.useContext(CockpitActiveContext)

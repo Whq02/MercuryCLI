@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs'
 import {
   type LayoutAlign,
   LayoutDisplay,
@@ -18,8 +17,6 @@ import { clampH, clampW, crossGapOf, hasMeasureFuncInSubtree, isReverse, mainAxi
 import { axisReusable, markSubtreeDirty, type SizingEntry, storeSizing, zeroSubtree } from './cell-layout/sizing.js'
 import { resolveFlexibleLengths } from './cell-layout/flex.js'
 import { type FinalRect, roundPass } from './cell-layout/rounding.js'
-import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 let _visited = 0
 let _measured = 0
@@ -356,7 +353,6 @@ function layoutInternal(
     const hit = (e: SizingEntry): { width: number; height: number } => {
       _cacheHits++
       self.final = { ...self.final, width: e.resultW, height: e.resultH }
-      if (performLayout) traceContamination(self, e.resultW, e.resultH)
       return { width: e.resultW, height: e.resultH }
     }
     if (
@@ -743,29 +739,3 @@ export function createCellLayoutNode(): LayoutNode {
   return new CellLayoutNode()
 }
 
-
-let _traceFile: string | undefined | null = null
-function traceContamination(node: CellLayoutNode, w: number, h: number): void {
-  if (_traceFile === null) {
-    _traceFile =
-      typeof process !== 'undefined' ? hostEnv()['INK_YOGA_TRACE'] : undefined
-  }
-  if (!_traceFile) return
-  for (const c of node.children) {
-    if (c.final.left + c.final.width > w + 1e-6 || c.final.top + c.final.height > h + 1e-6) {
-      try {
-        appendFileSync(
-          _traceFile,
-          JSON.stringify({
-            kind: 'skip-restore',
-            restored: { w, h },
-            child: c.final,
-          }) + '\n',
-        )
-      } catch (error) {
-        passedOver(error)
-      }
-      break
-    }
-  }
-}

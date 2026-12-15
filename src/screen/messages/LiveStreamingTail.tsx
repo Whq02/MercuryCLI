@@ -1,14 +1,12 @@
 
 import React, { useCallback, useState, useSyncExternalStore } from 'react'
 import { usePublish, useTimer } from '../effects/effects.js'
-import { useFluxMountMark } from './useFluxMountMark.js'
 import { Box, Text, flushPendingSyncWork } from '../themedRenderer.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
 import { isFullscreenActive } from '../fullscreen-layout/fullscreen.js'
 import type { StreamingTailStore } from '../../engine/message-shapes/streamingTailStore.js'
 import { StreamingMarkdown } from './Markdown.js'
 import { MercuryStreamingNameplate } from './ChatLine.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 type OpenFence = { char: string; len: number; line: string }
@@ -105,8 +103,6 @@ export function LiveStreamingTail({
   store: StreamingTailStore
   textSuppressed?: boolean
 }): React.ReactNode {
-  fluxMark('render:tail')
-  useFluxMountMark('tail')
   const subscribe = useCallback(
     (cb: () => void) =>
       store.subscribe(() => {

@@ -31,7 +31,6 @@ import { RenderScheduler } from './root/render-scheduler.js'
 import { termWrite } from './terminalOut.js'
 import { shouldHoldFirstPaintForSyncProbe } from './terminal-session/capabilities.js'
 import { TerminalWriteProvider } from './terminalWrite.js'
-import { TREE_DUMP_PATH, TREE_DUMP_BUDGET } from './instance/tees.js'
 import { DEFAULT_COLUMNS, DEFAULT_ROWS, buildParkPatch, newEmptyFrame, resetLineCount, resetPools } from './instance/frames.js'
 import { handleResize, handleWinch, applySettledResize, reconcileSize } from './instance/resize.js'
 import { calculateLayout, layoutAfterCommit, subscribeLayout } from './instance/layout.js'
@@ -124,7 +123,6 @@ export default class ScreenInstance {
   stdinRecoveryArmed: boolean = false
   rawModeOffForStop: boolean = false
   stopListenersAttached: boolean = false
-  treeDumpBudget = TREE_DUMP_PATH ? TREE_DUMP_BUDGET : 0
   readonly focusManager: FocusManager
   screenReassertCount: number = 0
   exitOutcome: ExitOutcome | null = null

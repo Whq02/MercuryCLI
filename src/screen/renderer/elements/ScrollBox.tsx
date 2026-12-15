@@ -15,7 +15,6 @@ import { LayoutEdge } from '../layout/node.js'
 import { markCommitStart } from '../reconciler.js'
 import type { Styles } from '../styles.js'
 import { markScrollActivity } from '../../../platform/async/scrollActivity.js'
-import { fluxMark } from '../../../integrations/media-flux/fluxProbe.js'
 import useStdin from '../bindings/use-stdin.js'
 import type { InputEvent } from '../events/input-event.js'
 import { elevatedSurfaceOwnsNode } from '../recessLayer.js'
@@ -23,7 +22,6 @@ import { ScreenInstanceContext } from './ScreenInstanceContext.js'
 import { startMicrotask } from '../../../platform/async/timers.js'
 
 function markUnstick(scroll: { stickyScroll?: boolean }): void {
-  if (scroll.stickyScroll !== false) fluxMark('scroll:unstick')
 }
 
 type ScrollBoxProps = PropsWithChildren<

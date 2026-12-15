@@ -15,7 +15,6 @@ import { isSchemaValidationRefusal } from '../../tools/kit/toolErrors.js'
 import { summarizeToolResult } from './toolResultSummary.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { getSettingsSnapshot, settingsRevision } from '../../platform/settings/snapshot.js'
-import { useFluxMountMark } from './useFluxMountMark.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
 import { useTerminalFocus } from '../renderer/bindings/use-terminal-focus.js'
 import { useActionAffordance } from '../keys/useShortcutDisplay.js'
@@ -224,7 +223,6 @@ export function AssistantToolUseMessage({
   lookups: MessageLookups
   isTranscriptMode?: boolean
 }): React.ReactNode {
-  useFluxMountMark(`tool-row:${param.id}`)
   const { columns, rows } = useTerminalSize()
   const selectedBg = useSelectedMessageBg()
 

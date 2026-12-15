@@ -21,7 +21,6 @@ import { useComposerRawKeys } from './useComposerRawKeys.js'
 import { useComposerKeybindings } from './useComposerKeybindings.js'
 import { useComposerSelectionRoad } from './useComposerSelection.js'
 import { popupOwnsKeys, subscribePopupOwnsKeys } from '../cockpit/popupOwnsKeys.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { useComposerHoldToTalk } from './useComposerVoice.js'
 import { useComposerCompactFocus } from './useComposerCompactFocus.js'
 import { useComposerHistory } from './useComposerHistory.js'
@@ -89,7 +88,6 @@ export type ComposerProps = {
 }
 
 function ComposerInner(props: ComposerProps): React.ReactNode {
-  fluxMark('render:composer')
   const {
     toolPermissionContext, setToolPermissionContext, apiKeyStatus, commands, agents,
     mcpClients, getToolUseContext, isLoading, submitCount, verbose, debug,

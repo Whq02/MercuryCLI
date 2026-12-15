@@ -1,6 +1,5 @@
 import { flushInteractionTime } from '../../../boot/process-state/processState.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { fluxMark, fluxFrame } from '../../../integrations/media-flux/fluxProbe.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { noteFrameWire, noteFrameCost } from '../../cockpit/motionGovernor.js'
 import type { CursorDeclaration } from '../elements/CursorDeclarationContext.js'
@@ -19,7 +18,6 @@ import { applyOverlayPass } from '../root/overlay-pass.js'
 import { syncOutputSupportedNow, regionScrollTrustedNow } from '../terminal-session/capabilities.js'
 import { writeDiffToTerminal } from '../terminal-session/frameDelivery.js'
 import { ERASE_SCREEN } from '../../../platform/terminal/csi.js'
-import { COMPOSED_TEE_PATH, safeAppend, WRITE_TEE_PATH, dumpTree, teeBeforeDiff, teeAfterDiff } from './tees.js'
 import { liveSize, resetFramesForAltScreen } from './frames.js'
 import { consoleBufferOutlivesWindow, settleResize, settleHoldPaints, applySize } from './resize.js'
 import type ScreenInstance from '../screenInstance.js'
@@ -42,7 +40,7 @@ type OnRenderReads = Pick<
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters' | 'currentTree' | 'isUnmounted'
   | 'isPaused' | 'isRendering' | 'lastRenderTime' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
   | 'resizeSettleTimer' | 'resizeSettleBy' | 'watchdogCommitsRemaining' | 'zeroByteRenderStreak' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
-  | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'treeDumpBudget' | 'resetPools' | 'applySettledResize' | 'calculateLayout'
+  | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'applySettledResize' | 'calculateLayout'
   | 'scheduleRender' | 'renderFaultStreak' | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'reassertScreenState' | 'render'
 >
 
@@ -106,13 +104,12 @@ type RenderFrameReads = Pick<
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters' | 'lastRenderTime'
   | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt' | 'resizeSettleTimer' | 'watchdogCommitsRemaining' | 'zeroByteRenderStreak' | 'selection'
-  | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'treeDumpBudget' | 'resetPools'
+  | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools'
   | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'reassertScreenState'
 >
 
 function renderFrame(this: RenderFrameReads): void {
   const frameStart = performance.now()
-  fluxMark('paint:entry')
   this.scheduler.onRenderEntry()
   flushInteractionTime()
 
@@ -195,30 +192,13 @@ function renderFrame(this: RenderFrameReads): void {
     } else {
       screen.damage = { x: 0, y: 0, width: screen.width, height: screen.height }
     }
-    if (this.treeDumpBudget > 0 && signals.layoutShifted) dumpTree.call(this, signals.shiftReason)
-    if (COMPOSED_TEE_PATH && this.altScreenActive) {
-      safeAppend(
-        COMPOSED_TEE_PATH,
-        `${JSON.stringify({
-          fullDamage: true,
-          layoutShift: signals.layoutShifted,
-          shiftReason: signals.shiftReason,
-          shiftLog: signals.shiftLog,
-          selection: overlay.selActive,
-          highlight: overlay.hlActive,
-          contaminated: wasContaminated,
-        })}\n`,
-      )
-    }
   }
 
-  this.ledger.assertBaseDeliverable()
 
   const baseFrame: Frame = this.altScreenActive
     ? held({ ...this.frontFrame, cursor: HOME_CURSOR })
     : this.frontFrame
 
-  if (WRITE_TEE_PATH) teeBeforeDiff(baseFrame, frame)
 
   const caret = resolveCursorTarget.call(this)
   const diffStart = performance.now()
@@ -289,7 +269,6 @@ function renderFrame(this: RenderFrameReads): void {
     !syncOutputSupportedNow(),
   )
   const writeMs = performance.now() - writeStart
-  if (WRITE_TEE_PATH) teeAfterDiff(finalPatches)
 
   this.ledger.settle(delivered, null)
 
@@ -319,7 +298,6 @@ function renderFrame(this: RenderFrameReads): void {
   if (frame.scrollDrainPending) this.scheduler.requestDrain()
 
   const durationMs = performance.now() - frameStart
-  fluxFrame(durationMs, patches.length)
   const commitMs = getLastCommitMs()
   const yogaMs = getLastYogaMs()
   resetProfileCounters()

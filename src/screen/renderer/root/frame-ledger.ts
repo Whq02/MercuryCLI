@@ -1,5 +1,3 @@
-import { logForDebugging } from 'src/platform/logs/debugLog.js'
-import { fluxCount } from '../../../integrations/media-flux/fluxProbe.js'
 
 type ContaminationReason =
   | 'selection-overlay'
@@ -17,24 +15,8 @@ export class FrameLedger {
   private frontFrameSeq = 0
   private deliveredSeq = 0
   private contamination: ContaminationReason | null = null
-  private staleWarned = false
-
-  assertBaseDeliverable(): void {
-    if (this.frontFrameSeq !== this.deliveredSeq && this.contamination === null) {
-      fluxCount('stale-frame-risk')
-      if (!this.staleWarned) {
-        this.staleWarned = true
-        logForDebugging(
-          '[ink] S8 integrity: diff base was never delivered and contamination is unset (stale-paint risk)',
-          { level: 'warn' },
-        )
-      }
-    }
-  }
-
   commitFrame(changed = true): void {
     if (!changed) {
-      fluxCount('frame-recommit')
       return
     }
     this.frontFrameSeq = ++this.frameSeq

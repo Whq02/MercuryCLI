@@ -1,16 +1,14 @@
-import { appendFileSync } from 'node:fs'
 import {
   blitRegion,
   CellWidth,
   cellAt,
-  charInCellAt,
   clearRegion,
   createScreen,
   migrateScreenPools,
   type Screen,
   type StylePool,
 } from './cell-grid.js'
-import ComposeBuffer, { lastComposeCounts } from './compose-buffer.js'
+import ComposeBuffer from './compose-buffer.js'
 import composeTree, {
   type AbsoluteEntry,
   ComposeSignals,
@@ -23,8 +21,6 @@ import type { Rectangle } from './layout/geometry.js'
 import { consumeAbsoluteRemovedFlag } from './node-cache.js'
 import { applyRecessPass } from './recessLayer.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 type RenderOptions = {
   frontFrame: Frame
@@ -43,34 +39,6 @@ export type RenderResult = {
 }
 
 export type Renderer = (options: RenderOptions) => RenderResult
-
-const COMPOSED_TEE = hostEnv().INK_COMPOSED_TEE
-let teeFrameNumber = 0
-
-function teeComposedFrame(screen: Screen, signals: ComposeSignals): void {
-  if (!COMPOSED_TEE) return
-  try {
-    const rows: string[] = []
-    for (let y = 0; y < screen.height; y++) {
-      let text = ''
-      for (let x = 0; x < screen.width; x++) {
-        text += charInCellAt(screen, x, y) ?? ' '
-      }
-      rows.push(text.trimEnd())
-    }
-    const record = {
-      f: ++teeFrameNumber,
-      ts: Date.now(),
-      damage: screen.damage ?? null,
-      counts: { ...lastComposeCounts },
-      shiftReason: signals.shiftReason,
-      rows,
-    }
-    appendFileSync(COMPOSED_TEE, `${JSON.stringify(record)}\n`)
-  } catch (error) {
-    passedOver(error)
-  }
-}
 
 function isCellCount(value: number | undefined): value is number {
   return value !== undefined && Number.isFinite(value) && value >= 0
@@ -161,7 +129,6 @@ export default function createRenderer(
     lastAbsoluteEntries = signals.absoluteEntriesCur
     lastOverpaintRects = [...signals.absoluteRectsCur, ...signals.reachRectsCur]
     if (signals.scrollDrainNode) markDirty(signals.scrollDrainNode)
-    if (options.altScreen) teeComposedFrame(screen, signals)
     return {
       frame: frameOf(screen, options, options.altScreen ? signals.scrollHint : null, signals.scrollDrainNode !== null),
       signals,
