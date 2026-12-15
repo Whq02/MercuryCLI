@@ -29,7 +29,7 @@ function uuidOf(seed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
 
-function devinMetadata(token: string, identity: 'cli' | 'catalogue', platform: NodeJS.Platform = process.platform): Buffer {
+function devinMetadata(token: string, identity: 'cli' | 'catalogue'): Buffer {
   const cli = identity === 'cli'
   const version = cli ? DEVIN_CLI_VERSION : DEVIN_CATALOGUE_VERSION
   return Buffer.concat([
@@ -37,7 +37,7 @@ function devinMetadata(token: string, identity: 'cli' | 'catalogue', platform: N
     protoString(2, version),
     protoString(3, devinWireCredential(token)),
     protoString(4, 'en'),
-    protoString(5, hostOsFamily(platform)),
+    protoString(5, hostOsFamily(process.platform)),
     protoString(7, version),
     protoString(12, DEVIN_CLIENT),
     cli ? protoString(28, DEVIN_CLIENT) : protoPackedVarints(30, DEVIN_CATALOGUE_DISPLAYS),
