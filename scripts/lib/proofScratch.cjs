@@ -6,6 +6,7 @@ if (fs.existsSync(path.join(__dirname, 'proofGuard.cjs'))) require('./proofGuard
 
 const RUN_ROOT_PREFIX = 'mercury-proof-run.'
 const SINGLE_RUN_OWNER = 'MERCURY_SUITE_OF_ONE'
+const SOCKET_PATH_BOUND = 100
 const PROCESS_LEDGER = 'process-ledger'
 const SIGNAL_EXITS = [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]
 const folders = new Set()
@@ -31,15 +32,10 @@ function keepProofScratch(folder) {
 function runRootBase(inherited, ownHome) {
   if (process.platform === 'win32') return ''
   const home = ownHome ? 'mercury-proof-home-XXXXXX' : 'config-home'
-  let bound = NaN
-  try {
-    bound = Number(/^suite_socket_bound=(\d+)$/m.exec(fs.readFileSync(path.join(__dirname, 'suite-env.sh'), 'utf8'))?.[1])
-  } catch {}
-  if (!Number.isInteger(bound)) return ''
   for (const candidate of [inherited, '/tmp']) {
     try {
       const canon = fs.realpathSync(candidate)
-      if (Buffer.byteLength(`${canon}/${RUN_ROOT_PREFIX}XXXXXX/${home}/daemon/control.sock`) <= bound) return canon
+      if (Buffer.byteLength(`${canon}/${RUN_ROOT_PREFIX}XXXXXX/${home}/daemon/control.sock`) <= SOCKET_PATH_BOUND) return canon
     } catch {}
   }
   return ''
