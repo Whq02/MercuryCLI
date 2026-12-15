@@ -8,7 +8,6 @@ export function isMercuryEphemeralLanePath(relPath: string): boolean {
 }
 
 type WorktreeDelta = {
-  commitsAhead: number
   tracked: string[]
   untrackedAuthored: string[]
   mercuryEphemeral: string[]
@@ -46,11 +45,10 @@ function classifyPorcelainRecords(zOutput: string): {
   return { tracked, untrackedAuthored, mercuryEphemeral }
 }
 
-export async function readWorktreeDelta(worktreePath: string, headCommit?: string): Promise<WorktreeDelta> {
+export async function readWorktreeDelta(worktreePath: string): Promise<WorktreeDelta> {
   const status = await runGit(['--no-optional-locks', 'status', '--porcelain=v1', '-uall', '-z'], worktreePath)
   if (status.code !== 0) {
     return {
-      commitsAhead: 0,
       tracked: [],
       untrackedAuthored: [],
       mercuryEphemeral: [],
@@ -58,25 +56,12 @@ export async function readWorktreeDelta(worktreePath: string, headCommit?: strin
     }
   }
   const classified = classifyPorcelainRecords(status.stdout)
-  let commitsAhead = 0
-  let uncertainty: string | null = null
-  if (headCommit !== undefined) {
-    const revList = await runGit(['rev-list', '--count', `${headCommit}..HEAD`], worktreePath)
-    if (revList.code !== 0) {
-      uncertainty = `git rev-list exited ${revList.code}`
-    } else {
-      const parsed = parseInt(revList.stdout.trim(), 10)
-      if (Number.isNaN(parsed)) uncertainty = 'git rev-list output was malformed'
-      else commitsAhead = parsed
-    }
-  }
-  return { commitsAhead, ...classified, uncertainty }
+  return { ...classified, uncertainty: null }
 }
 
 export function deltaBlocksSettlement(delta: WorktreeDelta): boolean {
   return (
     delta.uncertainty !== null ||
-    delta.commitsAhead > 0 ||
     delta.tracked.length > 0 ||
     delta.untrackedAuthored.length > 0
   )
