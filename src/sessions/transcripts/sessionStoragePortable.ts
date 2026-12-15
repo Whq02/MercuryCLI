@@ -275,7 +275,7 @@ export function sanitizePath(name: string): string {
 
 export function capSanitizedName(sanitized: string, original: string): string {
   if (sanitized.length <= MAX_SANITIZED_LENGTH) return sanitized
-  const hash = typeof Bun !== 'undefined' ? Bun.hash(original) : Math.abs(djb2Hash(original))
+  const hash = Math.abs(djb2Hash(original))
   return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${hash.toString(36)}`
 }
 

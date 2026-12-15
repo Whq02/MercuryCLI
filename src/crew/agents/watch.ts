@@ -14,21 +14,14 @@ import { subscribeClock } from '../../platform/async/cadence.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-const USE_POLLING = typeof Bun !== 'undefined'
-
-const DEFAULTS = {
+const TIMING = {
   stabilityThreshold: 700,
   pollInterval: 250,
   reloadDebounce: 300,
-  chokidarInterval: 2000,
   selfWriteWindowMs: 2500,
   rootProbeIntervalMs: 30_000,
 }
 
-let overrides: Partial<typeof DEFAULTS> | null = null
-function timing(): typeof DEFAULTS {
-  return { ...DEFAULTS, ...(overrides ?? {}) }
-}
 
 let watcher: FSWatcher | null = null
 let watchedCwd: string | null = null
@@ -56,7 +49,7 @@ function selfWriteKey(path: string): string {
 export function noteSelfWrite(path: string): void {
   selfWrites.set(selfWriteKey(path), Date.now())
   if (selfWrites.size > 64) {
-    const cutoff = Date.now() - timing().selfWriteWindowMs
+    const cutoff = Date.now() - TIMING.selfWriteWindowMs
     for (const [p, at] of selfWrites) {
       if (at < cutoff) selfWrites.delete(p)
     }
@@ -65,7 +58,7 @@ export function noteSelfWrite(path: string): void {
 
 function isRecentSelfWrite(path: string): boolean {
   const at = selfWrites.get(selfWriteKey(path))
-  return at !== undefined && Date.now() - at < timing().selfWriteWindowMs
+  return at !== undefined && Date.now() - at < TIMING.selfWriteWindowMs
 }
 
 function agentWatchRoots(cwd: string): string[] {
@@ -86,7 +79,7 @@ function agentWatchRoots(cwd: string): string[] {
 }
 
 function scheduleEmit(): void {
-  const t = timing()
+  const t = TIMING
   if (reloadTimer) stopTimeout(reloadTimer)
   reloadTimer = startTimeout(() => {
     reloadTimer = null
@@ -205,7 +198,7 @@ export async function startAgentWatch(cwd: string): Promise<void> {
   if (watcher && watchedCwd === cwd) return
   await stopAgentWatch()
   watchedCwd = cwd
-  const t = timing()
+  const t = TIMING
   const allRoots = agentWatchRoots(cwd)
   const roots = allRoots.filter(r => existsSync(r))
   missingRoots = allRoots.filter(r => !existsSync(r))
@@ -231,8 +224,6 @@ export async function startAgentWatch(cwd: string): Promise<void> {
         .some(dir => dir === '.git' || dir === 'node_modules')
     }),
     ignorePermissionErrors: true,
-    usePolling: USE_POLLING,
-    interval: t.chokidarInterval,
     atomic: true,
   })
   watcher.on('add', handleChange)
