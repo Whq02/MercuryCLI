@@ -342,12 +342,12 @@ function freshEntry(entry: ProcessSweepEntry, table: ProcessSweepTable, records:
   return facts === undefined ? null : classifyMercuryProcess(facts)
 }
 
-export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[], deps: ProcessSweepDeps = {}): Promise<ProcessSweepCensus> {
+export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[]): Promise<ProcessSweepCensus> {
   const home = getMercuryHome()
   const own = daemonDir()
   const waitMs = processSweepWaitMs()
   const now = Date.now
-  const rpc = deps.rpc ?? (request => daemonControlRpc(request, { timeoutMs: waitMs }))
+  const rpc = (request: DaemonRequest): Promise<DaemonReply> => daemonControlRpc(request, { timeoutMs: waitMs })
   const signal = ((pid: number, name: NodeJS.Signals): boolean => {
     try {
       process.kill(pid, name)
@@ -363,7 +363,7 @@ export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[], 
     endings.push({ entry, outcome, road, reason, at: now() })
   }
   const stillPresent = async (entry: ProcessSweepEntry): Promise<{ present: boolean; fresh: ProcessSweepEntry | null; table: ProcessSweepTable; records: ProcessSweepRecords }> => {
-    const { table, records } = await gather({ ...deps, record: false })
+    const { table, records } = await gather({ record: false })
     const fresh = freshEntry(entry, table, records)
     const present = table.complete ? table.observations.some(row => row.process.pid === entry.process.pid && !row.state.startsWith('Z')) : true
     return { present, fresh, table, records }
@@ -437,8 +437,8 @@ export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[], 
       }
       record(entry, 'survived', 'signal', PROCESS_SWEEP_WORDS.unkillable)
     }
-    const census = { ...(await readMercuryProcesses({ ...deps, record: false })), endings }
-    if (deps.record !== false) await recordCensus(home, census)
+    const census = { ...(await readMercuryProcesses({ record: false })), endings }
+    await recordCensus(home, census)
     return census
   }
   for (const entry of reviewed) {
@@ -529,9 +529,9 @@ export async function endStaleProcesses(reviewed: readonly ProcessSweepEntry[], 
     const after = await stillPresent(entry)
     record(entry, 'survived', 'signal', `${PROCESS_SWEEP_WORDS.unkillable} (state ${after.fresh?.state ?? entry.state} after the kill signal)`)
   }
-  const census = await readMercuryProcesses(deps)
+  const census = await readMercuryProcesses()
   const withEndings = { ...census, endings }
-  if (deps.record !== false) await recordCensus(home, withEndings)
+  await recordCensus(home, withEndings)
   return withEndings
 }
 

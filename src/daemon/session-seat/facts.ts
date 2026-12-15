@@ -206,7 +206,6 @@ export function answerSeatScheduleEdit(
   short: string,
   params: ParamsOf<typeof SESSION_VERBS.scheduleEdit.runner.name>,
   roster: SeatRosterPort,
-  deps = seatScheduleDeps(),
 ): ResultOf<typeof SESSION_VERBS.scheduleEdit.runner.name> {
   const rec = liveRecordByShort(short)
   if (!rec) return { outcome: 'refused', detail: 'unknown-session: no live worker record owns this session' }
@@ -216,7 +215,7 @@ export function answerSeatScheduleEdit(
     return { outcome: 'refused', detail: 'schedule refused — op must be add|remove|pause|resume' }
   }
   refreshSignInReads()
-  const out = applyConcourseScheduleOp(rec.sessionId, raw as import('../saturn/saturn.js').ScheduleOpRequestV1, `model:${rec.sessionId}`, deps)
+  const out = applyConcourseScheduleOp(rec.sessionId, raw as import('../saturn/saturn.js').ScheduleOpRequestV1, `model:${rec.sessionId}`, seatScheduleDeps())
   logForDebugging(`[daemon] schedule edit (${op}) from ${short}: ${out.outcome}${out.detail !== undefined ? ` — ${out.detail}` : ''}`)
   pushScheduleRoster(short, roster)
   requestSessionFacts(short, roster, { immediate: true })
@@ -241,10 +240,9 @@ export function applySeatScheduleControl(
   edit: import('../saturn/saturn.js').ScheduleOpRequestV1,
   by: string,
   roster: SeatRosterPort | null,
-  deps = seatScheduleDeps(),
 ): ReturnType<typeof applyConcourseScheduleOp> {
   refreshSignInReads()
-  const out = applyConcourseScheduleOp(sessionId, edit, by, deps)
+  const out = applyConcourseScheduleOp(sessionId, edit, by, seatScheduleDeps())
   const rec = out.outcome === 'applied' && roster !== null ? liveRecordBySession(sessionId) : undefined
   if (rec !== undefined && roster !== null) {
     pushScheduleRoster(rec.runnerId, roster)
