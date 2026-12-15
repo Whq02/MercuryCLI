@@ -95,13 +95,11 @@ export interface ProviderUsabilityReads {
   carryWords?: (lane: ProviderId) => string | undefined
 }
 
-function anthropicLimitReads(
-  clock: () => number = Date.now,
-): Pick<ProviderUsabilityReads, 'anthropicLimitStatus' | 'anthropicLimitObservation'> {
+function anthropicLimitReads(): Pick<ProviderUsabilityReads, 'anthropicLimitStatus' | 'anthropicLimitObservation'> {
   return {
-    anthropicLimitStatus: () => anthropicLimitVerdict(clock()).status,
+    anthropicLimitStatus: () => anthropicLimitVerdict().status,
     anthropicLimitObservation: () => {
-      const verdict = anthropicLimitVerdict(clock())
+      const verdict = anthropicLimitVerdict()
       if (verdict.observedAtMs === undefined || verdict.account === undefined) return undefined
       return {
         account: verdict.account,

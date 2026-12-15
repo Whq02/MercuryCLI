@@ -94,16 +94,15 @@ export function geminiPlanQuotaFoldWords(count: number, expanded: boolean): stri
 }
 
 export async function refreshGeminiPlanQuota(io?: UsageRefreshIo): Promise<void> {
-  const env = io?.env ?? hostEnv()
-  const now = io?.now ?? Date.now
+  const env = hostEnv()
   if (resolveGeminiAccount(env)?.kind !== 'plan') return
   const reason = io?.reason ?? 'open'
   if (reason === 'open' && io?.force !== true) {
     const cached = getCachedGeminiCatalogue('plan', env)
     const attemptedAtMs = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-    if (cached !== null && now() - attemptedAtMs < USAGE_POLL_TTL_MS) return
+    if (cached !== null && Date.now() - attemptedAtMs < USAGE_POLL_TTL_MS) return
   }
-  await refreshGeminiCatalogue('plan', { force: true, env, now, ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
+  await refreshGeminiCatalogue('plan', { force: true, env })
   noteUsageRecordChanged()
 }
 

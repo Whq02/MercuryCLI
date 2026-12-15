@@ -25,22 +25,21 @@ function number(value: unknown): number | undefined {
 }
 
 export async function refreshOrcarouterUsage(io: UsageRefreshIo = {}): Promise<void> {
-  const env = io.env ?? hostEnv()
+  const env = hostEnv()
   const key = resolveOrcarouterApiKey(env)
   if (!key || !catalogueTrafficVerdict('orcarouter', env).allowed) return
   const base = orcarouterApiBase(env)
   const id = identity(key.key, base)
-  const now = io.now ?? Date.now
   const previous = cache.get(id)
-  if (!io.force && previous && now() - previous.attemptedAtMs < USAGE_POLL_TTL_MS) return
+  if (!io.force && previous && Date.now() - previous.attemptedAtMs < USAGE_POLL_TTL_MS) return
   const running = inFlight.get(id)
   if (running) return running
   const work = (async () => {
     try {
       const read = async (path: string): Promise<Record<string, unknown>> => {
-        const response = await fetchWithProviderDeadline(io.fetchImpl ?? getApiFetch(), 'orcarouter', 15_000, `${base}/dashboard/billing/${path}`, {
+        const response = await fetchWithProviderDeadline(getApiFetch(), 'orcarouter', 15_000, `${base}/dashboard/billing/${path}`, {
           headers: { accept: 'application/json', authorization: `Bearer ${key.key}`, 'user-agent': getProductUserAgent() },
-          ...(io.fetchImpl ? {} : getProxyFetchOptions()),
+          ...getProxyFetchOptions(),
         } as RequestInit)
         if (!response.ok) throw new Error(`OrcaRouter billing ${path} returned HTTP ${response.status}`)
         const body = await response.json()
@@ -52,13 +51,13 @@ export async function refreshOrcarouterUsage(io: UsageRefreshIo = {}): Promise<v
       const limit = number(subscription.hard_limit_usd) ?? number(subscription.soft_limit_usd) ?? number(subscription.system_hard_limit_usd)
       const expiry = number(subscription.access_until)
       if (cents === undefined && limit === undefined) throw new Error('OrcaRouter billing endpoints stated no usage or credit limit')
-      cache.set(id, { observedAtMs: now(), attemptedAtMs: now(),
+      cache.set(id, { observedAtMs: Date.now(), attemptedAtMs: Date.now(),
         ...(cents !== undefined ? { usedUSD: cents / 100 } : {}),
         ...(limit === 100_000_000 ? { unlimited: true } : limit !== undefined ? { limitUSD: limit } : {}),
         ...(expiry !== undefined && expiry > 0 ? { expiresAtMs: expiry * 1000 } : {}),
       })
     } catch (error) {
-      cache.set(id, { ...previous, observedAtMs: previous?.observedAtMs ?? 0, attemptedAtMs: now(), error: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]') })
+      cache.set(id, { ...previous, observedAtMs: previous?.observedAtMs ?? 0, attemptedAtMs: Date.now(), error: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]') })
     } finally { inFlight.delete(id) }
   })()
   inFlight.set(id, work)

@@ -137,7 +137,7 @@ function rememberedLocalPace(wireModel: string): LocalPaceRecord | null {
   return record === undefined ? null : { ...record }
 }
 
-function recordLocalIngestPace(args: { wireModel: string; promptTokens: number; cachedTokens?: number; ingestMs: number; nowMs?: number }): LocalPaceRecord | null {
+function recordLocalIngestPace(args: { wireModel: string; promptTokens: number; cachedTokens?: number; ingestMs: number }): LocalPaceRecord | null {
   const uncached = Math.max(0, (Number.isFinite(args.promptTokens) ? args.promptTokens : 0) - (args.cachedTokens ?? 0))
   if (uncached < LOCAL_PACE_MIN_TOKENS || !Number.isFinite(args.ingestMs) || args.ingestMs < LOCAL_PACE_MIN_INGEST_MS) return null
   const measured = uncached / (args.ingestMs / 1000)
@@ -149,18 +149,18 @@ function recordLocalIngestPace(args: { wireModel: string; promptTokens: number; 
     paceTokensPerSec: Math.round(pace * 10) / 10,
     samples: (previous?.samples ?? 0) + 1,
     lastPromptTokens: Math.max(1, Math.round(args.promptTokens)),
-    updatedAtMs: args.nowMs ?? Date.now(),
+    updatedAtMs: Date.now(),
   }
   writeStore({ version: 2, models: { ...store.models, [args.wireModel]: next } })
   return { ...next }
 }
 
-function noteLocalPromptSize(wireModel: string, promptTokens: number, nowMs: number = Date.now()): void {
+function noteLocalPromptSize(wireModel: string, promptTokens: number): void {
   if (!Number.isFinite(promptTokens) || promptTokens <= 0) return
   const store = readStore()
   const previous = store.models[wireModel]
   if (previous === undefined) return
-  writeStore({ version: 2, models: { ...store.models, [wireModel]: { ...previous, lastPromptTokens: Math.round(promptTokens), updatedAtMs: nowMs } } })
+  writeStore({ version: 2, models: { ...store.models, [wireModel]: { ...previous, lastPromptTokens: Math.round(promptTokens), updatedAtMs: Date.now() } } })
 }
 
 function localUncachedEstimate(args: { cold: boolean; promptTokens: number; remembered: LocalPaceRecord | null }): number {
@@ -264,16 +264,13 @@ function localSizeGbFromTags(body: unknown, wireModel: string): number | undefin
 }
 
 export interface LocalProbeIo {
-  fetchImpl?: typeof fetch
   timeoutMs?: number
-  env?: NodeJS.ProcessEnv
 }
 
-export async function probeAnswer(url: string, io: LocalProbeIo): Promise<{ status: number; body: unknown } | null> {
-  const fetchImpl = io.fetchImpl ?? localFetch
-  const key = resolveLocalApiKey(io.env ?? hostEnv())
+export async function probeAnswer(url: string, io: LocalProbeIo = {}): Promise<{ status: number; body: unknown } | null> {
+  const key = resolveLocalApiKey(hostEnv())
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'local', io.timeoutMs ?? LOCAL_LIVENESS_PROBE_TIMEOUT_MS, url, {
+    const response = await fetchWithProviderDeadline(localFetch, 'local', io.timeoutMs ?? LOCAL_LIVENESS_PROBE_TIMEOUT_MS, url, {
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -300,21 +297,21 @@ interface LocalLivenessSeam {
   sizeGb(): Promise<number | undefined>
 }
 
-function localLivenessSeamFor(record: Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl'>, io: LocalProbeIo = {}): LocalLivenessSeam {
+function localLivenessSeamFor(record: Pick<LocalModelRecord, 'id' | 'server' | 'baseUrl'>): LocalLivenessSeam {
   return {
     async probe() {
-      return (await probeAnswer(localLivenessProbeUrl(record.server, record.baseUrl), io)) !== null
+      return (await probeAnswer(localLivenessProbeUrl(record.server, record.baseUrl))) !== null
     },
     async loaded() {
       const url = localLoadedProbeUrl(record.server, record.baseUrl)
       if (url === null) return null
-      const answer = await probeAnswer(url, io)
+      const answer = await probeAnswer(url)
       if (answer === null) return null
       return localLoadedFromAnswer(record.server, record.id, answer.status, answer.body)
     },
     async sizeGb() {
       if (record.server !== 'ollama') return undefined
-      const answer = await probeAnswer(`${localServerRoot(record.baseUrl)}/api/tags`, io)
+      const answer = await probeAnswer(`${localServerRoot(record.baseUrl)}/api/tags`)
       return answer === null ? undefined : localSizeGbFromTags(answer.body, record.id)
     },
   }
@@ -338,8 +335,6 @@ export function localStreamLawFor(args: {
   cold: boolean
   promptTokens: number
   record?: LocalModelRecord
-  io?: LocalProbeIo
-  nowMs?: number
 }): LocalStreamLaw | undefined {
   const record = args.record ?? localModelRecord(args.wireModel)
   if (record === undefined) return undefined
@@ -357,13 +352,13 @@ export function localStreamLawFor(args: {
     uncachedTokens: uncached,
     loadedAtSend: record.loaded,
     capMs: LOCAL_REQUEST_CAP_MS,
-    seam: localLivenessSeamFor(record, args.io),
+    seam: localLivenessSeamFor(record),
     noteTurn(measured) {
       if (cold) {
-        const recorded = recordLocalIngestPace({ wireModel, promptTokens: measured.promptTokens, cachedTokens: measured.cachedTokens, ingestMs: measured.ingestMs, nowMs: args.nowMs })
+        const recorded = recordLocalIngestPace({ wireModel, promptTokens: measured.promptTokens, cachedTokens: measured.cachedTokens, ingestMs: measured.ingestMs })
         if (recorded !== null) return
       }
-      noteLocalPromptSize(wireModel, measured.promptTokens, args.nowMs)
+      noteLocalPromptSize(wireModel, measured.promptTokens)
     },
   }
 }

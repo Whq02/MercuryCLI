@@ -558,9 +558,6 @@ export interface MinimaxPlanObservationView {
 }
 
 export interface UsageRefreshIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
   force?: boolean
   reason?: 'open' | 'operator' | 'sign-in'
 }
@@ -604,7 +601,7 @@ export async function refreshProviderUsage(provider: ProviderFamilyId, io?: Usag
           require('./moonshot/moonshotUsageState.js') as typeof import('./moonshot/moonshotUsageState.js')
         const { resolveMoonshotAccount } =
           require('./moonshot/moonshotAccounts.js') as typeof import('./moonshot/moonshotAccounts.js')
-        const account = resolveMoonshotAccount(io?.env)
+        const account = resolveMoonshotAccount()
         if (account?.kind === 'kimi-oauth') await refreshKimiManagedUsage(io)
         else if (account?.kind === 'api-key') await refreshMoonshotBalance(io)
         return
@@ -619,7 +616,6 @@ export async function refreshProviderUsage(provider: ProviderFamilyId, io?: Usag
           require('./anthropic/anthropicUsageState.js') as typeof import('./anthropic/anthropicUsageState.js')
         await refreshAnthropicUsage({
           ...(io?.reason !== undefined ? { reason: io.reason } : {}),
-          ...(io?.now !== undefined ? { now: io.now } : {}),
         })
         return
       }
@@ -630,17 +626,11 @@ export async function refreshProviderUsage(provider: ProviderFamilyId, io?: Usag
       }
       case 'local':
         await refreshLocalDiscovery({
-          ...(io?.env !== undefined ? { env: io.env } : {}),
-          ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}),
-          ...(io?.now !== undefined ? { now: io.now } : {}),
           ...(io?.force !== undefined ? { force: io.force } : {}),
         })
         return
       case 'huggingface':
         await refreshHuggingfaceAccountFacts({
-          ...(io?.env !== undefined ? { env: io.env } : {}),
-          ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}),
-          ...(io?.now !== undefined ? { now: io.now } : {}),
           ...(io?.force !== undefined ? { force: io.force } : {}),
         })
         return
@@ -669,9 +659,6 @@ export async function refreshProviderUsage(provider: ProviderFamilyId, io?: Usag
         await refreshGeminiPlanQuota(io)
         const { rereadGeminiPlanTierOnShow } = require('./gemini/geminiAccounts.js') as typeof import('./gemini/geminiAccounts.js')
         await rereadGeminiPlanTierOnShow({
-          ...(io?.env !== undefined ? { env: io.env } : {}),
-          ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}),
-          ...(io?.now !== undefined ? { now: io.now } : {}),
           ...(io?.force !== undefined ? { force: io.force } : {}),
         })
         return
