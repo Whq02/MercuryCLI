@@ -81,8 +81,8 @@ function geminiSessionModelUsage(): Readonly<Record<string, { lastUsedAtMs?: num
   return usage
 }
 
-export function geminiLaneModelsByLastUse(usage: Readonly<Record<string, { lastUsedAtMs?: number }>> = geminiSessionModelUsage()): string[] {
-  return Object.entries(usage)
+export function geminiLaneModelsByLastUse(): string[] {
+  return Object.entries(geminiSessionModelUsage())
     .filter(([model]) => declaredRouteOf(model) === 'gemini')
     .map(([model, record], index) => ({ model, at: record.lastUsedAtMs ?? 0, index }))
     .sort((a, b) => b.at - a.at || a.index - b.index)

@@ -44,7 +44,6 @@ export interface GeminiPlanWire extends GeminiPlanEnvelope {
 type GeminiStreamOptions = CompatStreamOptions & {
   fetchOwnsRedirects?: boolean
   messages: readonly Message[]
-  stream?: boolean
   plan?: GeminiPlanWire
   apiKeyHeader?: boolean
   onTurn(item: GeminiTurnItem): void
@@ -215,9 +214,8 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
       yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'gemini-request-codec', message: safe(error instanceof Error ? error.message : String(error)), retryable: false } }
       return
     }
-    const stream = options.stream !== false
     const plan = options.plan
-    const urls = plan ? plan.bases.map(base => geminiPlanStreamUrl(base, stream)) : [options.url.replace(/:streamGenerateContent(?:\?alt=sse)?$/, stream ? ':streamGenerateContent?alt=sse' : ':generateContent')]
+    const urls = plan ? plan.bases.map(base => geminiPlanStreamUrl(base, true)) : [options.url.replace(/:streamGenerateContent(?:\?alt=sse)?$/, ':streamGenerateContent?alt=sse')]
     const fitted = fitWireImages(plan ? buildGeminiPlanRequest(request, options.request.model, plan) : request, GEMINI_IMAGE_LIMITS)
     const body = JSON.stringify(responseMedia !== undefined && fitted.removed > 0 ? hoistElidedResponseMedia(fitted.request as GeminiRequest) : fitted.request)
     dumpGeminiWire(urls[0]!, options.request.model, body)
@@ -229,7 +227,7 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
       const last = attempt === urls.length - 1
       try {
         response = await (options.fetchImpl ?? getApiFetch())(urls[attempt]!, {
-          method: 'POST', headers: { 'content-type': 'application/json', accept: stream ? 'text/event-stream' : 'application/json', ...(options.apiKeyHeader ? { 'x-goog-api-key': options.apiKey ?? '' } : { authorization: `Bearer ${options.apiKey}` }), 'user-agent': plan?.userAgent ?? getUserAgent() },
+          method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...(options.apiKeyHeader ? { 'x-goog-api-key': options.apiKey ?? '' } : { authorization: `Bearer ${options.apiKey}` }), 'user-agent': plan?.userAgent ?? getUserAgent() },
           body, signal: controller.signal,
           ...(!options.fetchOwnsRedirects ? { redirect: 'manual' as const } : {}),
           ...(options.fetchImpl ? {} : getProxyFetchOptions()),
@@ -247,14 +245,14 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
     }
     headersReceived = true
     stopTimeout(firstTimer)
-    options.firstByte?.onWait?.(response.ok && stream ? { ...wait, phase: 'tokens' } : null)
+    options.firstByte?.onWait?.(response.ok ? { ...wait, phase: 'tokens' } : null)
     options.onResponseHeaders?.(response.headers, response.status)
     if (isGoogleRedirect(response.status)) {
       await response.body?.cancel().catch(passedOver)
       yield { type: 'stream-fault', fault: { kind: 'http-error', status: response.status, code: `http-${response.status}`, retryable: false, classification: 'invalid_request', message: googleRedirectWords(response.status, plan ? 'MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE' : 'MERCURY_GEMINI_API_BASE') } }
       return
     }
-    watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: response.ok && stream ? options.silentAfterHeadersMs ?? null : null })
+    watchdog = createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: response.ok ? options.silentAfterHeadersMs ?? null : null })
     if (!response.ok) {
       const text = safe(await watchdog.guard(response.text()))
       let body: unknown
@@ -263,47 +261,43 @@ export async function* streamGeminiContent(options: GeminiStreamOptions): AsyncG
       yield { type: 'stream-fault', fault: { ...fault, message: safe(fault.message) } }
       return
     }
-    if (!stream) {
-      yield* decode(await watchdog.guard(response.json()))
-    } else {
-      if (!response.body) {
-        yield { type: 'stream-fault', fault: { kind: 'transport-error', code: 'no-body', message: 'response had no body', retryable: true } }
-        return
-      }
-      reader = response.body.getReader()
-      const decoder = new SseDecoder()
-      const relay = createStreamActivityRelay(at => options.onStreamActivity?.(at))
-      for (;;) {
-        const chunk = await watchdog.guard(reader.read())
-        if (!chunk.done && chunk.value.byteLength > 0) watchdog.noteActivity()
-        const events = chunk.done ? decoder.flush() : decoder.push(Buffer.from(chunk.value))
-        if (events.some(event => event.kind === 'event')) relay.noteEvent()
-        else relay.noteChunk()
-        for (const event of events) {
-          if (event.kind === 'fault') {
-            providerFailed = true
-            if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
-            yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'sse-dangling-event', message: 'Gemini ended with an incomplete stream event', retryable: false }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
-            continue
-          }
-          let value: unknown
-          try { value = JSON.parse(event.event.data) }
-          catch {
-            providerFailed = true
-            if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
-            yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'bad-json-chunk', message: 'Gemini returned an invalid JSON stream event', retryable: false }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
-            continue
-          }
-          for (const decoded of decode(value)) {
-            if (tokenWait && (decoded.type === 'text-delta' || decoded.type === 'reasoning-delta' || decoded.type === 'reasoning-withheld' || decoded.type === 'tool-call-fragment')) {
-              tokenWait = false
-              options.firstByte?.onWait?.(null)
-            }
-            yield decoded
-          }
+    if (!response.body) {
+      yield { type: 'stream-fault', fault: { kind: 'transport-error', code: 'no-body', message: 'response had no body', retryable: true } }
+      return
+    }
+    reader = response.body.getReader()
+    const decoder = new SseDecoder()
+    const relay = createStreamActivityRelay(at => options.onStreamActivity?.(at))
+    for (;;) {
+      const chunk = await watchdog.guard(reader.read())
+      if (!chunk.done && chunk.value.byteLength > 0) watchdog.noteActivity()
+      const events = chunk.done ? decoder.flush() : decoder.push(Buffer.from(chunk.value))
+      if (events.some(event => event.kind === 'event')) relay.noteEvent()
+      else relay.noteChunk()
+      for (const event of events) {
+        if (event.kind === 'fault') {
+          providerFailed = true
+          if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
+          yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'sse-dangling-event', message: 'Gemini ended with an incomplete stream event', retryable: false }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
+          continue
         }
-        if (chunk.done) break
+        let value: unknown
+        try { value = JSON.parse(event.event.data) }
+        catch {
+          providerFailed = true
+          if (calls.length > 0) options.onTurn({ model: options.request.model, parts, calls: nativeCalls, projection: '' })
+          yield { type: 'stream-fault', fault: { kind: 'truncated-stream', code: 'bad-json-chunk', message: 'Gemini returned an invalid JSON stream event', retryable: false }, ...(calls.length > 0 ? { settledToolCalls: [...calls] } : {}) }
+          continue
+        }
+        for (const decoded of decode(value)) {
+          if (tokenWait && (decoded.type === 'text-delta' || decoded.type === 'reasoning-delta' || decoded.type === 'reasoning-withheld' || decoded.type === 'tool-call-fragment')) {
+            tokenWait = false
+            options.firstByte?.onWait?.(null)
+          }
+          yield decoded
+        }
       }
+      if (chunk.done) break
     }
     if (providerFailed) return
     if (!finish) {

@@ -96,12 +96,7 @@ interface GeminiKeyLoginOutcome {
   receipt: string
 }
 
-export async function storeGeminiApiKeyLogin(
-  key: string,
-  io?: { refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string; lastStatus?: number; lastSaid?: string } | null> },
-): Promise<GeminiKeyLoginOutcome> {
-  const refresh =
-    io?.refreshCatalogue ?? (() => refreshGeminiCatalogue('api-key', { force: true }).catch(passedOverAs(null)))
+export async function storeGeminiApiKeyLogin(key: string): Promise<GeminiKeyLoginOutcome> {
   const previousKey = readStoredGeminiApiKey() ?? null
   const previousSource = readPreferredGeminiSource()
   const authFileStood = probeCredentialJson(geminiAuthPathForDisplay()).state !== 'absent'
@@ -122,7 +117,7 @@ export async function storeGeminiApiKeyLogin(
       receipt: `Could not store the key: ${String((error as Error).message ?? error)}`,
     }
   }
-  const snapshot = await refresh()
+  const snapshot = await refreshGeminiCatalogue('api-key', { force: true }).catch(passedOverAs(null))
   if (snapshot?.lastError?.includes('refused the credential')) {
     writeStoredGeminiApiKey(previousKey)
     writePreferredGeminiSource(previousSource ?? null)
@@ -146,12 +141,8 @@ export async function storeGeminiApiKeyLogin(
   }
 }
 
-export async function finishGeminiOauthConnect(io?: {
-  refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null>
-}): Promise<{ ok: true; receipt: string }> {
-  const refresh =
-    io?.refreshCatalogue ?? (() => refreshGeminiCatalogue('oauth', { force: true }).catch(passedOverAs(null)))
-  const snapshot = await refresh()
+export async function finishGeminiOauthConnect(): Promise<{ ok: true; receipt: string }> {
+  const snapshot = await refreshGeminiCatalogue('oauth', { force: true }).catch(passedOverAs(null))
   const catalogueNote = snapshot?.lastError
     ? ` · catalogue: unavailable (${snapshot.lastError})`
     : snapshot && snapshot.models.length > 0
@@ -163,12 +154,8 @@ export async function finishGeminiOauthConnect(io?: {
   }
 }
 
-export async function finishGeminiPlanConnect(io?: {
-  refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null>
-}): Promise<{ ok: true; receipt: string }> {
-  const refresh =
-    io?.refreshCatalogue ?? (() => refreshGeminiCatalogue('plan', { force: true }).catch(passedOverAs(null)))
-  const snapshot = await refresh()
+export async function finishGeminiPlanConnect(): Promise<{ ok: true; receipt: string }> {
+  const snapshot = await refreshGeminiCatalogue('plan', { force: true }).catch(passedOverAs(null))
   const facts = geminiPlanFacts()
   const chat = snapshot && !snapshot.lastError ? geminiGenerateModels(snapshot as GeminiCatalogueSnapshot).length : 0
   const rosterNote = snapshot?.lastError

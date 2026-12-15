@@ -143,7 +143,8 @@ export function geminiAiPlanModelNotServedWords(model: string): string {
 const dailyLimits = new Map<string, { resetsAtMs?: number; observedAtMs: number }>()
 const UNSTATED_RESET_HOLD_MS = 24 * 60 * 60 * 1000
 
-export function recordGeminiAiPlanDailyLimit(model: string, resetsInMs: number | undefined, now: number = Date.now()): void {
+export function recordGeminiAiPlanDailyLimit(model: string, resetsInMs: number | undefined): void {
+  const now = Date.now()
   dailyLimits.set(model, { ...(resetsInMs !== undefined ? { resetsAtMs: now + resetsInMs } : {}), observedAtMs: now })
 }
 
@@ -151,7 +152,8 @@ export function noteGeminiAiPlanServed(model: string): void {
   dailyLimits.delete(model)
 }
 
-export function geminiAiPlanDailyLimits(now: number = Date.now()): Array<{ model: string; resetsAtMs?: number; observedAtMs: number }> {
+export function geminiAiPlanDailyLimits(): Array<{ model: string; resetsAtMs?: number; observedAtMs: number }> {
+  const now = Date.now()
   for (const [model, limit] of dailyLimits) if ((limit.resetsAtMs ?? limit.observedAtMs + UNSTATED_RESET_HOLD_MS) <= now) dailyLimits.delete(model)
   return [...dailyLimits].map(([model, limit]) => ({ model, ...limit }))
 }

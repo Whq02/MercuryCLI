@@ -36,8 +36,8 @@ export function geminiKeyInteractionsUrl(base: string): string {
   return `${base.replace(/\/+$/, '')}/interactions`
 }
 
-function geminiAiPlanUserAgent(version: string = MACRO.VERSION): string {
-  return `mercury/${/^\d+\.\d+\.\d+/.exec(version)?.[0] ?? '0.0.0'}`
+function geminiAiPlanUserAgent(): string {
+  return `mercury/${/^\d+\.\d+\.\d+/.exec(MACRO.VERSION)?.[0] ?? '0.0.0'}`
 }
 
 type GeminiInteractionsStreamOptions = CompatStreamOptions & {

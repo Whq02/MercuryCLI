@@ -17,21 +17,20 @@ let observed: { resetsAtMs: number; observedAtMs: number } | null = null
 
 export function recordGeminiRateHeaders(
   headers: Headers | undefined,
-  now: () => number = Date.now,
 ): void {
   if (!headers || typeof headers.get !== 'function') return
   try {
     const retryAfter = Number(headers.get('retry-after') ?? '')
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      observed = { resetsAtMs: now() + retryAfter * 1000, observedAtMs: now() }
+      observed = { resetsAtMs: Date.now() + retryAfter * 1000, observedAtMs: Date.now() }
     }
   } catch (error) {
     passedOver(error)
   }
 }
 
-export function geminiLimitWindow(now: () => number = Date.now): GeminiLimitWindow {
-  if (observed === null || observed.resetsAtMs <= now()) return { state: 'clear' }
+export function geminiLimitWindow(): GeminiLimitWindow {
+  if (observed === null || observed.resetsAtMs <= Date.now()) return { state: 'clear' }
   return { state: 'limited', resetsAtMs: observed.resetsAtMs, observedAtMs: observed.observedAtMs }
 }
 
