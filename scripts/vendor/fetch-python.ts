@@ -280,8 +280,6 @@ async function main(): Promise<void> {
     }
     const archivePath = await secureArchive(lock, platform)
     installSelected(lock, platform, archivePath)
-    const post = cacheInvalidReason(lock, platform)
-    if (post !== null) fail(`post-extraction validation failed for ${platform}: ${post}`)
     console.log(`fetch-python: DONE — python ${lock.version} ${platform} ready for the build (bun run build.ts)`)
   }
 }

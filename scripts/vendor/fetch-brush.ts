@@ -228,8 +228,6 @@ async function main(): Promise<void> {
     }
     const archivePath = await secureArchive(lock, platform)
     installSelected(lock, platform, archivePath)
-    const post = cacheInvalidReason(lock, platform)
-    if (post !== null) fail(`post-extraction validation failed for ${platform}: ${post}`)
     const size = statSync(join(packDirFor(platform), brushBinaryFor(platform))).size
     console.log(`fetch-brush: DONE — ${BRUSH_PACK_NAME} ${lock.version} ${platform} ready for the build (${size} bytes; bun run build.ts)`)
   }

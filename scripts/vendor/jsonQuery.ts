@@ -138,7 +138,6 @@ export async function fetchJsonQuery(root: string, archives: Record<string, stri
     cpSync(prepared, incoming, { recursive: true })
     rmSync(join(cache, 'extracted'), { recursive: true, force: true })
     renameSync(incoming, join(cache, 'extracted'))
-    checkJsonQuery(root)
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }

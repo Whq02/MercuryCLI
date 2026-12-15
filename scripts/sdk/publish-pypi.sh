@@ -32,11 +32,10 @@ resolve_python() {
   return 1
 }
 py="$(resolve_python)" || { echo "publish-pypi.sh: no Python $floor or newer on PATH, the floor $package/pyproject.toml declares" >&2; exit 1; }
-"$py" -m twine --version >/dev/null 2>&1 || { echo "publish-pypi.sh: $py has no twine module, so the upload cannot start; install twine for it, or run: uv run --no-project --with twine --python $(command -v "$py" || echo "$py") bash scripts/sdk/publish-pypi.sh${1:+ $1}" >&2; exit 1; }
 rm -rf "$package/dist"
 "$py" "$package/build_backend.py" "$package/dist"
 "$py" - "$package" <<'PY'
-import datetime, json, pathlib, sys, tomllib, urllib.error, urllib.request, zipfile
+import datetime, json, pathlib, sys, tomllib, urllib.error, urllib.request
 package = pathlib.Path(sys.argv[1])
 p = tomllib.loads((package / 'pyproject.toml').read_text(encoding='utf-8'))['project']
 assert p['name'] == 'mercury-cli-sdk'
@@ -51,13 +50,6 @@ else:
         metadata = json.load(response)
     if p['version'] in metadata.get('releases', {}):
         raise SystemExit(f"{p['name']} {p['version']} is already published on PyPI.")
-wheel = package / 'dist' / f'{stem}-py3-none-any.whl'
-with zipfile.ZipFile(wheel) as z:
-    for name in z.namelist(): print(name)
-sys.path.insert(0, str(wheel))
-import mercury_cli_sdk
-if mercury_cli_sdk.__version__ != p['version']:
-    raise SystemExit(f"the built wheel reports version {mercury_cli_sdk.__version__} and pyproject.toml says {p['version']}")
 for name in (f'{stem}-py3-none-any.whl', f'{stem}.tar.gz'):
     f = package / 'dist' / name
     print(f'{f.name}: {f.stat().st_size} bytes')

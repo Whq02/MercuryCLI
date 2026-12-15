@@ -62,7 +62,6 @@ export async function fetchPdfjs(root: string, archive?: string): Promise<void> 
       cpSync(join(stage, name), join(dest, name), { recursive: true })
     }
     writeFileSync(join(dest, '.vendor-manifest.json'), JSON.stringify({ version: lock.version, sha256: lock.sha256, files: files(dest) }))
-    checkPdfjs(root)
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }

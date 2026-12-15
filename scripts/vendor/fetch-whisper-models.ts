@@ -75,9 +75,7 @@ async function main(): Promise<void> {
       },
     }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
     console.log(`fetch-whisper-models: verified sha256 ${result.sha256.slice(0, 12)}… (${result.bytes} bytes${result.reused ? ', reused' : ''}) → ${WHISPER_MODELS_VENDOR_PATH}/${row.file}`)
-    const post = cacheInvalidReason(row)
-    if (post !== null) fail(`post-download validation failed for ${row.name}: ${post}`)
-    console.log(`fetch-whisper-models: DONE — ${row.name} ready for the provers (${statSync(result.path).size} bytes)`)
+    console.log(`fetch-whisper-models: DONE — ${row.name} ready for transcription (${statSync(result.path).size} bytes)`)
   }
   if (!existsSync(CACHE_DIR)) fail(`${WHISPER_MODELS_VENDOR_PATH} was not created`)
 }

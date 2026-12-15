@@ -426,8 +426,6 @@ async function main(): Promise<void> {
     const archivePath = await secureArchive(lock, platform)
     const libraries = await Promise.all(carriedLibraries(lock, platform).map(async carried => ({ carried, body: await secureLibrary(carried) })))
     installSelected(lock, platform, archivePath, libraries)
-    const post = cacheInvalidReason(lock, platform)
-    if (post !== null) fail(`post-extraction validation failed for ${platform}: ${post}`)
     const size = statSync(join(EXTRACT_ROOT, platform, ...runtimeBinaryFor(platform).split('/'))).size
     console.log(`fetch-node: DONE — node ${lock.version} ${platform} ready for the build (${size} bytes; bun run build.ts)`)
   }

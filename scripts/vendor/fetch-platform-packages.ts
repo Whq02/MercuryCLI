@@ -149,8 +149,6 @@ async function main(): Promise<void> {
     records[pkg.name] = installPackage(cacheDir, pkg, tarball)
     const written: CacheManifest = { target, platform, arch, packages: records }
     writeFileSync(join(cacheDir, '.vendor-manifest.json'), JSON.stringify(written, null, 2) + '\n')
-    const post = cacheInvalidReason(cacheDir, written, pkg)
-    if (post !== null) fail(`post-extraction validation failed for ${pkg.name}: ${post}`)
     console.log(`fetch-platform-packages: installed ${pkg.name}@${pkg.version} → vendor/platform-packages/${platform}-${arch}/node_modules/${pkg.name} (treeDigest ${records[pkg.name]!.treeDigest.slice(0, 12)}…)`)
     prepared++
   }

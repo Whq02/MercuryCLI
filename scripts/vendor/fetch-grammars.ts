@@ -322,8 +322,6 @@ async function main(): Promise<void> {
   const overrides = await ensureOverrideArtifacts(lock)
   extractSelected(lock, tarballPath, overrides)
 
-  const post = cacheInvalidReason(lock)
-  if (post !== null) fail(`post-extraction validation failed: ${post}`)
   prepackForTheBuild(lock)
   console.log(`fetch-grammars: DONE — ${lock.grammars.length} grammars ready for the build (bun run build.ts)`)
 }

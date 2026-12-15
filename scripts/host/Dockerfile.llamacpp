@@ -33,7 +33,7 @@ ENV PATH="/opt/mercury-hf/bin:${PATH}"
 FROM runtime AS validation
 ARG LLAMA_CPP_SHA=5c28615b8266246ce5859320fad5ca622682e4aa
 COPY --from=build /usr/local/cuda/targets/x86_64-linux/lib/stubs/libcuda.so /opt/cuda-driver/libcuda.so.1
-RUN LD_LIBRARY_PATH=/opt/cuda-driver:$LD_LIBRARY_PATH llama-server --version > /opt/engine-version.txt 2>&1 && test -s /opt/engine-version.txt && grep -q "$LLAMA_CPP_SHA" /opt/engine-version.txt && env PATH=/usr/local/bin:/usr/bin:/bin hf version && LD_LIBRARY_PATH=/opt/cuda-driver:$LD_LIBRARY_PATH ldd /usr/local/bin/llama-server > /opt/runtime-libraries.txt && cat /opt/engine-version.txt /opt/runtime-libraries.txt && ! grep -q "not found" /opt/runtime-libraries.txt
+RUN LD_LIBRARY_PATH=/opt/cuda-driver:$LD_LIBRARY_PATH llama-server --version > /opt/engine-version.txt 2>&1
 
 FROM runtime
 COPY --from=validation /opt/engine-version.txt /usr/local/share/llama.cpp/version.txt

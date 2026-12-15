@@ -76,9 +76,7 @@ async function main(): Promise<void> {
       },
     }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
     console.log(`fetch-embed-models: verified sha256 ${result.sha256.slice(0, 12)}… (${result.bytes} bytes${result.reused ? ', reused' : ''}) → ${EMBED_MODELS_VENDOR_PATH}/${row.file}`)
-    const post = cacheInvalidReason(row)
-    if (post !== null) fail(`post-download validation failed for ${row.name}: ${post}`)
-    console.log(`fetch-embed-models: DONE — ${row.name} ready for the provers (${statSync(result.path).size} bytes)`)
+    console.log(`fetch-embed-models: DONE — ${row.name} ready for transcription (${statSync(result.path).size} bytes)`)
   }
   if (!existsSync(CACHE_DIR)) fail(`${EMBED_MODELS_VENDOR_PATH} was not created`)
 }

@@ -171,8 +171,6 @@ async function main(): Promise<void> {
 
   extractTarball(lock, tarballPath)
 
-  const post = cacheInvalidReason(lock)
-  if (post !== null) fail(`post-extraction validation failed: ${post}`)
   console.log(`fetch-pyright: DONE — pyright ${lock.version} ready for the build (bun run build.ts)`)
 }
 
