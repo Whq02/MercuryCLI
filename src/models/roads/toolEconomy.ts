@@ -37,7 +37,6 @@ interface ToolPayloadPlanInput {
   hasPendingMcpServers?: boolean
   source?: string
   seat?: RosterSeat
-  alsoDefer?: (tool: Tool) => boolean
 }
 
 interface RosterLatch {
@@ -264,7 +263,7 @@ async function planRoster(input: ToolPayloadPlanInput, decides: boolean): Promis
   }
 
   const lateOnly = wire.form === 'text-late'
-  const defers = (t: Tool): boolean => deferredAtStart(t, model, wire.form) || input.alsoDefer?.(t) === true
+  const defers = (t: Tool): boolean => deferredAtStart(t, model, wire.form)
 
   const deferredNames = new Set<string>()
   if (latched !== undefined) {

@@ -26,9 +26,8 @@ import { localSlots } from './account-slots/local.js'
 import { genericSlots } from './account-slots/generic.js'
 export { credentialStoreLeftWords, executeSlotRemoval, familiesRefusedIn, signOutAccountFileNoSlotReads, signOutEveryEngineCredential } from './account-slots/removal.js'
 
-export function deriveFamilySlotGroups(
-  providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers,
-): FamilySlotGroup[] {
+export function deriveFamilySlotGroups(): FamilySlotGroup[] {
+  const providers = buildProviderSnapshot().providers
   return providerFamilyPresences(providers).map(family => ({ family, slots: slotsOfFamily(family, providers) }))
 }
 

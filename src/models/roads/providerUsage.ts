@@ -372,7 +372,8 @@ export function savedDefaultWithdrawn(setting: string): boolean {
   return counted !== undefined && signedOutSinceChoice(counted, defaultPickCount(counted.name), env)
 }
 
-export function namedOnlyFamilies(providers: ProviderSnapshot['providers'] = snapshotProviders()): ReadonlySet<string> {
+export function namedOnlyFamilies(): ReadonlySet<string> {
+  const providers = snapshotProviders()
   const env = hostEnv()
   return new Set(providerFamilyPresences(providers).filter(presence => presence.credentialed && !presenceSignedIn(presence, env)).map(presence => presence.id))
 }

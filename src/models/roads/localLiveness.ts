@@ -389,10 +389,8 @@ export function startLocalLivenessLoop(args: {
   probe(): Promise<boolean>
   onAlive(elapsedMs: number): number | null
   onDead(elapsedMs: number, unansweredMs: number): void
-  retryGapMs?: number
 }): LocalLivenessLoop {
   const startedAt = Date.now()
-  const gap = args.retryGapMs ?? LOCAL_LIVENESS_RETRY_GAP_MS
   let stopped = false
   let handle: TimerHandle | null = null
   let inFlight = false
@@ -414,7 +412,7 @@ export function startLocalLivenessLoop(args: {
       }
       if (!answered && !stopped) {
         await new Promise<void>(resolve => {
-          handle = startTimeout(resolve, gap)
+          handle = startTimeout(resolve, LOCAL_LIVENESS_RETRY_GAP_MS)
         })
         handle = null
         if (!stopped) {
