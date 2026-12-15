@@ -25,23 +25,15 @@ type HandbackReceipt = {
 }
 
 
-let addonForTest: TtyAddon | null | undefined = undefined
-
-let descriptorForTest: number | 'none' | undefined = undefined
-
 type AddonLookup = { addon: TtyAddon } | { addon: null; note: string }
 
 function ttyAddon(): AddonLookup {
-  if (addonForTest !== undefined) {
-    return addonForTest === null ? { addon: null, note: 'no native pack (proof stand-in)' } : { addon: addonForTest }
-  }
   const load = loadNativePack('tty')
   if (load.state !== 'ok') return { addon: null, note: load.note }
   return { addon: load.addon }
 }
 
 function terminalDescriptor(): { fd: number; release: () => void } | null {
-  if (descriptorForTest !== undefined) return descriptorForTest === 'none' ? null : { fd: descriptorForTest, release: () => {} }
   if (process.stdout.isTTY) return { fd: 1, release: () => {} }
   if (process.stdin.isTTY) return { fd: 0, release: () => {} }
   try {
@@ -124,11 +116,6 @@ export function describeTerminalHandback(): HandbackDescription {
   const stopRoad = 'a killed editor or panel shell leaves a clean job-control stop; fg resumes'
   if (!terminalSupportsJobControl()) {
     return { native: false, line: 'Terminal hand-back: not applicable — no POSIX job control on this platform' }
-  }
-  if (addonForTest !== undefined) {
-    return addonForTest === null
-      ? { native: false, line: `Terminal hand-back: pack absent ⇒ stop + fg — ${stopRoad}` }
-      : { native: true, line: 'Terminal hand-back: native reclaim available (proof stand-in)' }
   }
   const load = loadNativePack('tty')
   if (load.state !== 'ok') {

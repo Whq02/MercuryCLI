@@ -30,7 +30,6 @@ export {
   checkHasTrustDialogAccepted,
   isHomeDirectory,
   isPathTrusted,
-  resetTrustDialogAcceptedCacheForTesting,
   setPathTrusted,
   untrustedWorkspaceHeadless,
 } from '../config/trust.js'

@@ -13,10 +13,6 @@ import { getProjectPathForConfig, saveCurrentProjectConfigDeferred, unseenProjec
 
 let _trustAccepted = false
 
-export function resetTrustDialogAcceptedCacheForTesting(): void {
-  _trustAccepted = false
-}
-
 export function isHomeDirectory(dir: string): boolean {
   if (normalizePathForConfigKey(resolve(dir)) === normalizePathForConfigKey(homedir())) return true
   try {
