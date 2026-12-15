@@ -103,16 +103,6 @@ export function formatChangeSetRefusal(r: ChangeSetRefusal): string {
   return lines.join('\n')
 }
 
-export function changeSetRefusalCodeOfResult(result: string): ChangeSetRefusal['code'] | null {
-  const m = /^ChangeSet refused \(([a-z-]+)\):/.exec(result)
-  return m ? (m[1] as ChangeSetRefusal['code']) : null
-}
-
-export function anchorPatchCodeOfResult(result: string): string | null {
-  const m = /^patch (?:parse failed|rejected) \[([a-z-]+)\]/.exec(result)
-  return m ? m[1]! : null
-}
-
 interface EditPlacement {
   edit: number
   at: number
