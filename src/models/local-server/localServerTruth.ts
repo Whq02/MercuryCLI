@@ -30,18 +30,9 @@ export interface LocalServerIo {
   env?: NodeJS.ProcessEnv
   fetchImpl?: typeof fetch
   timeoutMs?: number
-  now?: () => number
   platform?: NodeJS.Platform
   home?: string
-  uid?: number
   totalMemoryBytes?: number
-  availableMemoryBytes?: number
-  readText?: (path: string) => string | undefined
-  readTail?: (path: string, bytes: number) => string | undefined
-  listDir?: (path: string) => string[]
-  pathExists?: (path: string) => boolean
-  writable?: (path: string) => boolean
-  run?: (file: string, args: string[]) => Promise<string | undefined>
 }
 
 interface LoadedModelTruth {
@@ -135,7 +126,7 @@ function list(v: unknown): Record<string, unknown>[] {
   return Array.isArray(v) ? v.map(rec).filter((m): m is Record<string, unknown> => m !== undefined) : []
 }
 
-function defaultRun(file: string, args: string[]): Promise<string | undefined> {
+export function runForText(file: string, args: string[]): Promise<string | undefined> {
   return new Promise(resolve => {
     try {
       execFile(file, args, { timeout: LOCAL_SERVER_EXEC_TIMEOUT_MS, maxBuffer: 1 << 22, windowsHide: true, env: { ...subprocessEnv() } }, (error, stdout) => {
@@ -146,7 +137,7 @@ function defaultRun(file: string, args: string[]): Promise<string | undefined> {
     }
   })
 }
-export function defaultReadText(path: string): string | undefined {
+export function readText(path: string): string | undefined {
   try {
     return readFileSync(path, 'utf8')
   } catch (error) {
@@ -154,7 +145,7 @@ export function defaultReadText(path: string): string | undefined {
     return undefined
   }
 }
-function defaultReadTail(path: string, bytes: number): string | undefined {
+function readTail(path: string, bytes: number): string | undefined {
   let fd: number | undefined
   try {
     const size = statSync(path).size
@@ -170,7 +161,7 @@ function defaultReadTail(path: string, bytes: number): string | undefined {
     if (fd !== undefined) closeSync(fd)
   }
 }
-function defaultListDir(path: string): string[] {
+function listDir(path: string): string[] {
   try {
     return readdirSync(path)
   } catch (error) {
@@ -178,7 +169,7 @@ function defaultListDir(path: string): string[] {
     throw error
   }
 }
-function defaultWritable(path: string): boolean {
+function writable(path: string): boolean {
   try {
     accessSync(existsSync(path) ? path : dirname(path), constants.W_OK)
     return true
@@ -187,7 +178,7 @@ function defaultWritable(path: string): boolean {
     return false
   }
 }
-function defaultUid(): number | undefined {
+export function localUid(): number | undefined {
   try {
     const uid = userInfo().uid
     return uid >= 0 ? uid : undefined
@@ -197,23 +188,14 @@ function defaultUid(): number | undefined {
   }
 }
 
-export function resolveLocalServerIo(io: LocalServerIo): Required<Omit<LocalServerIo, 'uid'>> & { uid?: number } {
+export function resolveLocalServerIo(io: LocalServerIo): Required<LocalServerIo> {
   return {
     env: io.env ?? hostEnv(),
     fetchImpl: io.fetchImpl ?? localFetch,
     timeoutMs: io.timeoutMs ?? LOCAL_SERVER_READ_TIMEOUT_MS,
-    now: io.now ?? Date.now,
     platform: io.platform ?? process.platform,
     home: io.home ?? homedir(),
-    uid: io.uid ?? defaultUid(),
     totalMemoryBytes: io.totalMemoryBytes ?? totalmem(),
-    availableMemoryBytes: io.availableMemoryBytes ?? freemem(),
-    readText: io.readText ?? defaultReadText,
-    readTail: io.readTail ?? defaultReadTail,
-    listDir: io.listDir ?? defaultListDir,
-    pathExists: io.pathExists ?? (path => existsSync(path)),
-    writable: io.writable ?? defaultWritable,
-    run: io.run ?? defaultRun,
   }
 }
 
@@ -376,7 +358,7 @@ function findServerProcess(rows: ProcessRow[], kind: LocalServerKind | undefined
 
 async function readProcessTruth(io: Io, kind: LocalServerKind | undefined): Promise<{ process?: ServerProcessTruth; runners: RunnerTruth[] }> {
   if (!posixProcessTableSupported(io.platform)) return { runners: [] }
-  const table = await io.run('ps', ['-axo', 'pid=,ppid=,command='])
+  const table = await runForText('ps', ['-axo', 'pid=,ppid=,command='])
   if (table === undefined) return { runners: [] }
   const found = findServerProcess(parseProcessTable(table), kind)
   const runners = found.runners.map(row => parseRunnerCommand(row.command, row.pid)).filter((r): r is RunnerTruth => r !== undefined)
@@ -384,13 +366,13 @@ async function readProcessTruth(io: Io, kind: LocalServerKind | undefined): Prom
   let env: Record<string, string> = {}
   let envReadable = false
   if (io.platform === 'linux') {
-    const environ = io.readText(`/proc/${found.server.pid}/environ`)
+    const environ = readText(`/proc/${found.server.pid}/environ`)
     if (environ !== undefined) {
       env = parseEnvironBlock(environ)
       envReadable = true
     }
   } else {
-    const line = await io.run('ps', ['-Eo', 'command=', '-p', String(found.server.pid)])
+    const line = await runForText('ps', ['-Eo', 'command=', '-p', String(found.server.pid)])
     if (line !== undefined) {
       env = parseOllamaEnvLine(line)
       envReadable = Object.keys(env).length > 0 || /\s[A-Za-z_][A-Za-z0-9_]*=/.test(line.replace(found.server.command, ''))
@@ -473,7 +455,7 @@ const APP_FORM_NOTE = 'the Ollama app: each variable is set with launchctl seten
 async function readAppForm(io: Io): Promise<LaunchFormTruth> {
   const env: Record<string, string> = {}
   for (const name of APP_KNOB_NAMES) {
-    const value = (await io.run('launchctl', ['getenv', name]))?.trim()
+    const value = (await runForText('launchctl', ['getenv', name]))?.trim()
     if (value) env[name] = value
   }
   return { kind: 'app', env, writable: true, logPath: join(io.home, APP_SERVER_LOG), note: APP_FORM_NOTE }
@@ -486,12 +468,12 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
   if (io.platform === 'darwin') {
     if (serverProcess && /\.app\//.test(serverProcess.command)) return readAppForm(io)
     const agents = join(io.home, 'Library', 'LaunchAgents')
-    const names = io.listDir(agents).filter(name => name.endsWith('.plist'))
+    const names = listDir(agents).filter(name => name.endsWith('.plist'))
     const homebrew = names.find(name => name === HOMEBREW_OLLAMA_PLIST)
     const candidates = homebrew ? [homebrew, ...names.filter(name => name !== homebrew)] : names
     for (const name of candidates) {
       const path = join(agents, name)
-      const text = io.readText(path)
+      const text = readText(path)
       if (text === undefined) {
         if (/ollama/i.test(name)) throw new Error(`${path} could not be read`)
         continue
@@ -500,8 +482,9 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
       if (!plistMentionsOllama(facts, text)) continue
       const isHomebrew = name === HOMEBREW_OLLAMA_PLIST
       let confirmed: boolean | undefined
-      if (facts.label && io.uid !== undefined && serverProcess) {
-        const printed = await io.run('launchctl', ['print', `gui/${io.uid}/${facts.label}`])
+      const uid = localUid()
+      if (facts.label && uid !== undefined && serverProcess) {
+        const printed = await runForText('launchctl', ['print', `gui/${uid}/${facts.label}`])
         if (printed !== undefined) confirmed = new RegExp(`\\bpid = ${serverProcess.pid}\\b`).test(printed)
       }
       const logPath = facts.stdoutPath ?? (isHomebrew ? HOMEBREW_SERVER_LOG : undefined)
@@ -510,7 +493,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
         path,
         ...(facts.label ? { label: facts.label } : {}),
         env: facts.env,
-        writable: io.writable(path),
+        writable: writable(path),
         ...(confirmed !== undefined ? { confirmed } : {}),
         ...(logPath ? { logPath } : {}),
         note: isHomebrew
@@ -518,13 +501,13 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
           : 'launch agent: the environment is written into its EnvironmentVariables and the agent is restarted',
       }
     }
-    if (ollamaFixedPlaces(io.home, io.platform).apps.some(app => io.pathExists(app))) return readAppForm(io)
+    if (ollamaFixedPlaces(io.home, io.platform).apps.some(app => existsSync(app))) return readAppForm(io)
     return { kind: 'unknown', note: 'no launch agent or app found: set the variables where ollama serve is started' }
   }
   if (io.platform === 'linux') {
-    if (SYSTEMD_OLLAMA_UNITS.some(path => io.pathExists(path))) {
-      const text = io.readText(SYSTEMD_OLLAMA_OVERRIDE)
-      if (text === undefined && io.pathExists(SYSTEMD_OLLAMA_OVERRIDE)) {
+    if (SYSTEMD_OLLAMA_UNITS.some(path => existsSync(path))) {
+      const text = readText(SYSTEMD_OLLAMA_OVERRIDE)
+      if (text === undefined && existsSync(SYSTEMD_OLLAMA_OVERRIDE)) {
         throw new Error(`${SYSTEMD_OLLAMA_OVERRIDE} could not be read`)
       }
       return {
@@ -532,7 +515,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
         path: SYSTEMD_OLLAMA_OVERRIDE,
         label: 'ollama.service',
         env: text === undefined ? {} : parseSystemdOverride(text),
-        writable: io.writable(SYSTEMD_OLLAMA_OVERRIDE),
+        writable: writable(SYSTEMD_OLLAMA_OVERRIDE),
         note: 'systemd service: Environment= lines in the override, then daemon-reload and a restart',
       }
     }
@@ -613,17 +596,17 @@ export function localServerProbingOff(env: NodeJS.ProcessEnv = hostEnv()): boole
 }
 
 function probingOffTruth(io: Io): LocalServerTruth {
-  return { loaded: [], listed: [], runners: [], launchForm: { kind: 'unknown', note: 'probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing read' }, machine: { platform: io.platform, totalMemoryBytes: io.totalMemoryBytes, usableMemoryBytes: io.totalMemoryBytes, usableSource: 'total memory (probing off)' }, readAtMs: io.now() }
+  return { loaded: [], listed: [], runners: [], launchForm: { kind: 'unknown', note: 'probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing read' }, machine: { platform: io.platform, totalMemoryBytes: io.totalMemoryBytes, usableMemoryBytes: io.totalMemoryBytes, usableSource: 'total memory (probing off)' }, readAtMs: Date.now() }
 }
 
 export async function readLocalMachineTruth(seam: LocalServerIo = {}, kind?: LocalServerKind): Promise<LocalServerTruth> {
   const io = resolveLocalServerIo(seam)
   if (localProbeTargets(io.env).length === 0) return probingOffTruth(io)
-  return { loaded: [], listed: [], ...(await readMachineSide(io, kind)), readAtMs: io.now() }
+  return { loaded: [], listed: [], ...(await readMachineSide(io, kind)), readAtMs: Date.now() }
 }
 
-async function readLocalServerTruth(seam: LocalServerIo = {}): Promise<LocalServerTruth> {
-  const io = resolveLocalServerIo(seam)
+async function readLocalServerTruth(): Promise<LocalServerTruth> {
+  const io = resolveLocalServerIo({})
   const targets = localProbeTargets(io.env)
   if (targets.length === 0) return probingOffTruth(io)
   let facts: Pick<LocalServerTruth, 'server' | 'loaded' | 'listed'> | undefined
@@ -641,7 +624,7 @@ async function readLocalServerTruth(seam: LocalServerIo = {}): Promise<LocalServ
     loaded: facts?.loaded ?? [],
     listed: facts?.listed ?? [],
     ...side,
-    readAtMs: io.now(),
+    readAtMs: Date.now(),
   }
 }
 
@@ -658,11 +641,11 @@ async function readMachineSide(io: Io, kind: LocalServerKind | undefined): Promi
   } catch {
     launchForm = { kind: 'unknown', note: 'the launch form could not be read' }
   }
-  let machine = defaultMachineTruth(io.platform, io.totalMemoryBytes, io.availableMemoryBytes)
+  let machine = defaultMachineTruth(io.platform, io.totalMemoryBytes, freemem())
   try {
     machine = await readMachineTruth(io, launchForm)
   } catch {
-    machine = defaultMachineTruth(io.platform, io.totalMemoryBytes, io.availableMemoryBytes)
+    machine = defaultMachineTruth(io.platform, io.totalMemoryBytes, freemem())
   }
   return {
     ...(processTruth.process ? { process: processTruth.process } : {}),
@@ -685,15 +668,15 @@ async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<Ma
   const gpuVendor = local.gpu?.kind === 'discrete' ? (local.gpu.backend === 'cuda' ? 'nvidia' as const : 'amd' as const) : undefined
   const base = { platform: local.platform, totalMemoryBytes: local.ramBytes, ...(gpuVendor !== undefined ? { gpu: gpuVendor } : {}) }
   if (launchForm.logPath) {
-    const tail = io.readTail(launchForm.logPath, LOG_TAIL_BYTES)
+    const tail = readTail(launchForm.logPath, LOG_TAIL_BYTES)
     if (tail !== undefined) {
       const logged = parseServerLogMemory(tail)
       if (logged.availableBytes !== undefined) return { ...base, usableMemoryBytes: logged.availableBytes, usableSource: `the server's own gpu memory line in ${launchForm.logPath}${logged.library ? ` (${logged.library})` : ''}` }
     }
   }
   if (local.gpu !== undefined) return { ...base, usableMemoryBytes: local.gpu.usableBytes, usableSource: local.gpu.source }
-  if (local.platform === 'linux') return { ...base, usableMemoryBytes: io.availableMemoryBytes, usableSource: 'MemAvailable in /proc/meminfo', usableIsAvailable: true }
-  return defaultMachineTruth(local.platform, local.ramBytes, io.availableMemoryBytes)
+  if (local.platform === 'linux') return { ...base, usableMemoryBytes: freemem(), usableSource: 'MemAvailable in /proc/meminfo', usableIsAvailable: true }
+  return defaultMachineTruth(local.platform, local.ramBytes, freemem())
 }
 
 const LOCAL_SERVER_TRUTH_TTL_MS = 15_000
@@ -715,17 +698,12 @@ export function subscribeLocalServerTruth(listener: () => void): () => void {
   return listeners.subscribe(listener)
 }
 
-let pinned: LocalServerTruth | null = null
-
-export function refreshLocalServerTruth(opts?: LocalServerIo & { force?: boolean }): Promise<LocalServerTruth> {
-  const now = opts?.now ?? Date.now
-  if (pinned) return Promise.resolve(pinned)
-  if (!opts?.force && cached && now() - cached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) return Promise.resolve(cached)
+export function refreshLocalServerTruth(opts?: { force?: boolean }): Promise<LocalServerTruth> {
+  if (!opts?.force && cached && Date.now() - cached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) return Promise.resolve(cached)
   if (inFlight) return inFlight
-  const { force: _force, ...io } = opts ?? {}
   inFlight = (async (): Promise<LocalServerTruth> => {
     try {
-      const truth = await readLocalServerTruth(io)
+      const truth = await readLocalServerTruth()
       cached = truth
       stamp++
       listeners.emit()
@@ -741,19 +719,16 @@ let machineCached: LocalServerTruth | null = null
 let machineInFlight: Promise<LocalServerTruth> | null = null
 
 export function cachedLocalMachineTruth(): LocalServerTruth | null {
-  return pinned ?? cached ?? machineCached
+  return cached ?? machineCached
 }
 
-export function refreshLocalMachineTruth(kind?: LocalServerKind, opts?: LocalServerIo & { force?: boolean }): Promise<LocalServerTruth> {
-  const now = opts?.now ?? Date.now
-  if (pinned) return Promise.resolve(pinned)
-  if (!opts?.force && cached && now() - cached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) return Promise.resolve(cached)
-  if (!opts?.force && machineCached && now() - machineCached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) return Promise.resolve(machineCached)
+export function refreshLocalMachineTruth(kind?: LocalServerKind): Promise<LocalServerTruth> {
+  if (cached && Date.now() - cached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) return Promise.resolve(cached)
+  if (machineCached && Date.now() - machineCached.readAtMs < LOCAL_SERVER_TRUTH_TTL_MS) return Promise.resolve(machineCached)
   if (machineInFlight) return machineInFlight
-  const { force: _force, ...io } = opts ?? {}
   machineInFlight = (async (): Promise<LocalServerTruth> => {
     try {
-      const truth = await readLocalMachineTruth(io, kind)
+      const truth = await readLocalMachineTruth({}, kind)
       machineCached = truth
       stamp++
       listeners.emit()

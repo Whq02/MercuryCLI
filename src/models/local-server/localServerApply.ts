@@ -2,7 +2,8 @@ import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { FIT_REMEDY, LOCAL_SERVER_KNOBS, chosenKnobs, fitVerdict, memoryFactsOf, settingsAsEnv, type FitVerdict, type LocalServerSettings } from './localServerKnobs.js'
 import { fetchWithProviderDeadline } from '../roads/fetchDeadline.js'
-import { defaultReadText, resolveLocalServerIo, type LaunchFormKind, type LocalServerIo, type LocalServerTruth } from './localServerTruth.js'
+import { localUid, readText, runForText, type LaunchFormKind, type LocalServerTruth } from './localServerTruth.js'
+import { localFetch } from '../roads/local/localFetch.js'
 import { sleep } from '../../platform/async/sleep.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -185,8 +186,8 @@ function appRevertLines(previous: Record<string, string | undefined>): string[] 
     .map(name => (previous[name] === undefined ? `launchctl unsetenv ${name}` : `launchctl setenv ${name} ${previous[name]!}`))
 }
 
-export function planLocalServerApply(truth: LocalServerTruth, settings: LocalServerSettings, seam: LocalServerIo = {}): LocalServerApplyPlan {
-  const io = resolveLocalServerIo(seam)
+export function planLocalServerApply(truth: LocalServerTruth, settings: LocalServerSettings): LocalServerApplyPlan {
+  const uid = localUid()
   const desired = settingsAsEnv(settings)
   const form = truth.launchForm
   const runningEnv = truth.process?.env ?? {}
@@ -225,14 +226,14 @@ export function planLocalServerApply(truth: LocalServerTruth, settings: LocalSer
     if (!form.path) return { kind: 'by-hand', form: form.kind, changes: fileChanges, lines: byHandLines(form.kind, desired), note: form.note }
     const label = form.label ?? ''
     const restart: LocalServerRestart = {
-      argv: io.uid !== undefined && label ? [['launchctl', 'bootout', `gui/${io.uid}/${label}`], ['launchctl', 'bootstrap', `gui/${io.uid}`, form.path]] : [],
-      words: io.uid !== undefined && label ? `launchctl bootout gui/${io.uid}/${label} && launchctl bootstrap gui/${io.uid} ${form.path}` : 'restart the agent by hand (no label read)',
+      argv: uid !== undefined && label ? [['launchctl', 'bootout', `gui/${uid}/${label}`], ['launchctl', 'bootstrap', `gui/${uid}`, form.path]] : [],
+      words: uid !== undefined && label ? `launchctl bootout gui/${uid}/${label} && launchctl bootstrap gui/${uid} ${form.path}` : 'restart the agent by hand (no label read)',
     }
     if (fileChanges.length === 0) {
       if (runningChanges.length === 0 || !truth.process) return { kind: 'nothing', form: form.kind, changes: [], note: `${form.path} already carries every set value${truth.process ? ' and the running server has them' : ''}` }
       return { kind: 'restart', form: form.kind, path: form.path, changes: runningChanges, restart, note: `${form.path} already carries the values; the running server does not — a restart applies them` }
     }
-    const before = io.readText(form.path)
+    const before = readText(form.path)
     if (before === undefined || form.writable === false) return { kind: 'by-hand', form: form.kind, changes: fileChanges, lines: byHandLines(form.kind, desired), note: `${form.path} is not writable by Mercury; put these inside its EnvironmentVariables dict, then ${restart.words}` }
     const rewrite = rewritePlistEnvironment(before, desired)
     if (rewrite.lines.length === 0 || rewrite.text === before) return { kind: 'by-hand', form: form.kind, changes: fileChanges, lines: byHandLines(form.kind, desired), note: `${form.path} has no EnvironmentVariables dict Mercury can edit; add these by hand, then ${restart.words}` }
@@ -240,7 +241,7 @@ export function planLocalServerApply(truth: LocalServerTruth, settings: LocalSer
       kind: 'write',
       form: form.kind,
       path: form.path,
-      backupPath: backupPathFor(form.path, io.pathExists),
+      backupPath: backupPathFor(form.path, existsSync),
       before,
       after: rewrite.text,
       changes: fileChanges,
@@ -257,34 +258,23 @@ export function planLocalServerApply(truth: LocalServerTruth, settings: LocalSer
       return { kind: 'restart', form: form.kind, path, changes: runningChanges, restart, note: `${path} already carries the values; the running server does not — a restart applies them` }
     }
     if (form.writable === false) return { kind: 'by-hand', form: form.kind, changes: fileChanges, lines: byHandLines('systemd', desired), note: `${path} needs root; run these by hand` }
-    const read = io.readText(path)
-    if (read === undefined && io.pathExists(path)) return { kind: 'by-hand', form: form.kind, changes: fileChanges, lines: byHandLines('systemd', desired), note: `${path} needs root; run these by hand` }
+    const read = readText(path)
+    if (read === undefined && existsSync(path)) return { kind: 'by-hand', form: form.kind, changes: fileChanges, lines: byHandLines('systemd', desired), note: `${path} needs root; run these by hand` }
     const before = read ?? ''
     const rewrite = rewriteSystemdOverride(before, desired)
-    return { kind: 'write', form: form.kind, path, backupPath: backupPathFor(path, io.pathExists), before, after: rewrite.text, changes: fileChanges, lines: rewrite.lines, restart, note: 'the loaded models unload on the restart' }
+    return { kind: 'write', form: form.kind, path, backupPath: backupPathFor(path, existsSync), before, after: rewrite.text, changes: fileChanges, lines: rewrite.lines, restart, note: 'the loaded models unload on the restart' }
   }
   return { kind: 'by-hand', form: form.kind, changes: runningChanges.length ? runningChanges : fileChanges, lines: byHandLines(form.kind, desired), note: form.note }
 }
 
-export interface LocalServerApplyIo {
-  readText?: (path: string) => string | undefined
-  pathExists?: (path: string) => boolean
-  writeText?: (path: string, text: string) => void
-  copyFile?: (from: string, to: string) => void
-  run?: (file: string, args: string[]) => Promise<string | undefined>
-  sleep?: (ms: number) => Promise<void>
-  probe?: (url: string) => Promise<boolean>
-  now?: () => number
-}
-
-function defaultWriteText(path: string, text: string): void {
+function writeText(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text)
 }
 
-async function defaultProbe(url: string): Promise<boolean> {
+async function answers(url: string): Promise<boolean> {
   try {
-    const response = await fetchWithProviderDeadline(resolveLocalServerIo({}).fetchImpl, 'local', 900, url, { method: 'GET' })
+    const response = await fetchWithProviderDeadline(localFetch, 'local', 900, url, { method: 'GET' })
     return response.ok
   } catch (error) {
     passedOver(error)
@@ -295,64 +285,52 @@ async function defaultProbe(url: string): Promise<boolean> {
 const RESTART_ATTEMPTS = 4
 const RESTART_RETRY_MS = 1_500
 
-async function waitUntil(io: { sleep: (ms: number) => Promise<void>; now: () => number }, condition: () => Promise<boolean>, budgetMs: number): Promise<boolean> {
-  const deadline = io.now() + budgetMs
+async function waitUntil(condition: () => Promise<boolean>, budgetMs: number): Promise<boolean> {
+  const deadline = Date.now() + budgetMs
   while (true) {
     if (await condition()) return true
-    if (io.now() >= deadline) return false
-    await io.sleep(APP_POLL_MS)
+    if (Date.now() >= deadline) return false
+    await sleep(APP_POLL_MS)
   }
 }
 
-type ApplyRuntime = { run: (file: string, args: string[]) => Promise<string | undefined>; sleep: (ms: number) => Promise<void>; probe: (url: string) => Promise<boolean>; now: () => number }
-
-async function restartApp(io: ApplyRuntime, root: string, words: string): Promise<{ restarted: boolean; restartWords: string }> {
+async function restartApp(root: string, words: string): Promise<{ restarted: boolean; restartWords: string }> {
   const version = `${root}/api/version`
-  const quit = await io.run(APP_QUIT_ARGV[0]!, APP_QUIT_ARGV.slice(1))
+  const quit = await runForText(APP_QUIT_ARGV[0]!, APP_QUIT_ARGV.slice(1))
   if (quit === undefined) return { restarted: false, restartWords: `the variables are set; quitting ${APP_NAME} failed — quit and open the app by hand` }
-  const closed = await waitUntil(io, async () => !(await io.probe(version)), APP_CLOSE_WAIT_MS)
+  const closed = await waitUntil(async () => !(await answers(version)), APP_CLOSE_WAIT_MS)
   if (!closed) return { restarted: false, restartWords: `the variables are set; ${APP_NAME} did not close within ${APP_CLOSE_WAIT_MS / 1000} s — quit and open the app by hand` }
-  const opened = await io.run(APP_OPEN_ARGV[0]!, APP_OPEN_ARGV.slice(1))
+  const opened = await runForText(APP_OPEN_ARGV[0]!, APP_OPEN_ARGV.slice(1))
   if (opened === undefined) return { restarted: false, restartWords: `the variables are set and ${APP_NAME} quit; open -a ${APP_NAME} failed — open the app by hand` }
-  const up = await waitUntil(io, () => io.probe(version), APP_UP_WAIT_MS)
+  const up = await waitUntil(() => answers(version), APP_UP_WAIT_MS)
   return { restarted: up, restartWords: up ? words : `the variables are set and ${APP_NAME} was opened; /api/version has not answered within ${APP_UP_WAIT_MS / 1000} s — it may still be starting` }
 }
 
-async function applyAppPlan(plan: Extract<LocalServerApplyPlan, { kind: 'app' }>, io: ApplyRuntime): Promise<LocalServerApplyOutcome> {
+async function applyAppPlan(plan: Extract<LocalServerApplyPlan, { kind: 'app' }>): Promise<LocalServerApplyOutcome> {
   for (const change of plan.changes) {
-    const set = await io.run('launchctl', ['setenv', change.name, change.after])
+    const set = await runForText('launchctl', ['setenv', change.name, change.after])
     if (set === undefined) return { outcome: 'failed', reason: `launchctl setenv ${change.name} failed; nothing restarted`, revert: plan.revert }
   }
-  return { outcome: 'applied', ...(await restartApp(io, plan.root, plan.restart.words)), revert: plan.revert }
+  return { outcome: 'applied', ...(await restartApp(plan.root, plan.restart.words)), revert: plan.revert }
 }
 
-export async function applyLocalServerPlan(plan: LocalServerApplyPlan, confirmation: { confirmed: boolean }, seam: LocalServerApplyIo = {}): Promise<LocalServerApplyOutcome> {
+export async function applyLocalServerPlan(plan: LocalServerApplyPlan, confirmation: { confirmed: boolean }): Promise<LocalServerApplyOutcome> {
   if (plan.kind === 'refused') return { outcome: 'refused', reason: plan.fit.words }
   if (confirmation.confirmed !== true) return { outcome: 'refused', reason: 'not confirmed: nothing was written and nothing restarted' }
   if (plan.kind === 'nothing') return { outcome: 'refused', reason: plan.note }
   if (plan.kind === 'by-hand') return { outcome: 'refused', reason: `Mercury cannot write this launch form: ${plan.note}` }
-  const io = {
-    readText: seam.readText ?? defaultReadText,
-    pathExists: seam.pathExists ?? ((path: string) => existsSync(path)),
-    writeText: seam.writeText ?? defaultWriteText,
-    copyFile: seam.copyFile ?? ((from: string, to: string) => copyFileSync(from, to)),
-    run: seam.run ?? resolveLocalServerIo({}).run,
-    sleep: seam.sleep ?? sleep,
-    probe: seam.probe ?? defaultProbe,
-    now: seam.now ?? Date.now,
-  }
-  if (plan.kind === 'app') return applyAppPlan(plan, io)
-  if (plan.kind === 'restart' && plan.form === 'app') return { outcome: 'applied', ...(await restartApp(io, plan.root ?? 'http://127.0.0.1:11434', plan.restart.words)) }
+  if (plan.kind === 'app') return applyAppPlan(plan)
+  if (plan.kind === 'restart' && plan.form === 'app') return { outcome: 'applied', ...(await restartApp(plan.root ?? 'http://127.0.0.1:11434', plan.restart.words)) }
   let backupPath: string | undefined
   if (plan.kind === 'write') {
-    const onDisk = io.readText(plan.path)
-    if (onDisk !== plan.before && !(onDisk === undefined && plan.before === '' && !io.pathExists(plan.path))) return { outcome: 'stale', reason: `${plan.path} changed since the plan was made; review it again` }
+    const onDisk = readText(plan.path)
+    if (onDisk !== plan.before && !(onDisk === undefined && plan.before === '' && !existsSync(plan.path))) return { outcome: 'stale', reason: `${plan.path} changed since the plan was made; review it again` }
     try {
       if (onDisk !== undefined) {
-        io.copyFile(plan.path, plan.backupPath)
+        copyFileSync(plan.path, plan.backupPath)
         backupPath = plan.backupPath
       }
-      io.writeText(plan.path, plan.after)
+      writeText(plan.path, plan.after)
     } catch (error) {
       return { outcome: 'failed', reason: `writing ${plan.path} failed: ${error instanceof Error ? error.message : String(error)}`, ...(backupPath ? { backupPath } : {}) }
     }
@@ -363,9 +341,9 @@ export async function applyLocalServerPlan(plan: LocalServerApplyPlan, confirmat
     let output: string | undefined
     const attempts = index === plan.restart.argv.length - 1 ? RESTART_ATTEMPTS : 1
     for (let attempt = 0; attempt < attempts; attempt++) {
-      output = await io.run(command[0]!, command.slice(1))
+      output = await runForText(command[0]!, command.slice(1))
       if (output !== undefined) break
-      if (attempt < attempts - 1) await io.sleep(RESTART_RETRY_MS)
+      if (attempt < attempts - 1) await sleep(RESTART_RETRY_MS)
     }
     if (output === undefined) {
       restarted = false
