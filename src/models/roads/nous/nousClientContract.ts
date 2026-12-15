@@ -51,7 +51,7 @@ type NousClientSourceAnswer = { ok: true; facts: NousClientFacts; from: string }
 
 export type NousClientPeek =
   | { kind: 'read'; answer: NousClientSourceAnswer; learned: boolean }
-  | { kind: 'skipped'; why: 'traffic-off' | 'today' | 'in-flight' | 'proof-shape' }
+  | { kind: 'skipped'; why: 'traffic-off' | 'today' }
 
 function isoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)

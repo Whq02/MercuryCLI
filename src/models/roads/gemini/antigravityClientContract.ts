@@ -8,7 +8,6 @@ import { isENOENT } from '../../../platform/errors/errors.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getEssentialTrafficOnlyReason } from '../privacyLevel.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
-import { sleep } from '../../../platform/async/sleep.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { compareClientContractVersions, readAnswerText } from '../../../engine/requests/clientContractLearned.js'
 
@@ -55,7 +54,7 @@ type AntigravityManifestAnswer = { ok: true; version: string; from: string } | {
 
 type AntigravityClientPeek =
   | { kind: 'read'; answer: AntigravityManifestAnswer; learned: boolean }
-  | { kind: 'skipped'; why: 'traffic-off' | 'today' | 'in-flight' | 'proof-shape' }
+  | { kind: 'skipped'; why: 'traffic-off' | 'today' }
 
 function antigravityIsoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
@@ -247,5 +246,5 @@ export function peekAntigravityClient(): Promise<AntigravityClientPeek> {
 export async function startAntigravityClientPeek(): Promise<AntigravityClientPeek | undefined> {
   const { geminiPlanConnected } = await import('./geminiAccounts.js')
   if (!geminiPlanConnected()) return undefined
-  return sleep(0, undefined, { unref: true }).then(() => peekAntigravityClient())
+  return peekAntigravityClient()
 }
