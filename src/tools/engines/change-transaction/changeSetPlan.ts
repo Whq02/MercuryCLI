@@ -50,7 +50,6 @@ interface ChangeSetPlanContext {
     target: { canonicalPath: string; requestedPath: string },
     spans: readonly import('./hunks.js').HunkSpan[],
   ) => { ok: true } | { ok: false; message: string }
-  now?: number
 }
 
 export function canonicalPathKey(canonical: string): string {
@@ -462,7 +461,7 @@ export function planChangeSet(
   members: ChangeSetMemberInput[],
   ctx: ChangeSetPlanContext,
 ): ChangeSetPlanResult {
-  const now = ctx.now ?? Date.now()
+  const now = Date.now()
 
   const bounds = memberBoundsRefusal(members)
   if (bounds !== null) return bounds

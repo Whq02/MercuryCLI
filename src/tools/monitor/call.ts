@@ -8,7 +8,6 @@ import { enqueuePendingNotification } from '../../daemon/runner/messageQueueMana
 import { exec } from '../../platform/shell/shellExec.js'
 import { ShellError } from '../../platform/errors/errors.js'
 import { clampWait } from '../kit/waitCeiling.js'
-import { sessionLaneWall } from './laneWall.js'
 import { createWatchMailbox } from './watchMailbox.js'
 import { monitorNoticeBlock } from './watchReceipts.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
@@ -43,8 +42,6 @@ export const monitorCall: ToolCall<z.infer<InputSchema>, Output> = async (input,
   let expiryTimer: ReturnType<typeof startTimeout> | null = null
 
   const mailbox = createWatchMailbox({
-    now: () => Date.now(),
-    wall: () => sessionLaneWall(),
     outputPath: () => shellCommand?.taskOutput.path,
     deliver: (text, summary) => {
       enqueuePendingNotification({
@@ -53,14 +50,6 @@ export const monitorCall: ToolCall<z.infer<InputSchema>, Output> = async (input,
         priority: 'next',
         agentId: context.agentId,
       })
-    },
-    setTimer: (fn, ms) => {
-      const handle = startTimeout(fn, ms)
-      handle.unref?.()
-      return handle
-    },
-    clearTimer: handle => {
-      stopTimeout(handle)
     },
   })
   const requestStop = (reason: 'timeout' | 'overflow'): void => {

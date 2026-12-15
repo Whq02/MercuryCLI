@@ -77,9 +77,9 @@ function displayPath(abs: string): string {
 function changeViewOf(
   plan: ChangeSetPlan,
   state: InlineChangeViewData['state'],
-  opts: { nextAction?: string; refs?: string[]; now?: number } = {},
+  opts: { nextAction?: string; refs?: string[] } = {},
 ): InlineChangeViewData {
-  const now = opts.now ?? Date.now()
+  const now = Date.now()
   return {
     state,
     action: 'changeset',

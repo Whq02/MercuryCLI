@@ -638,14 +638,6 @@ export function armBudgetCutResume(args: {
   pause?: CrewmatePauseV1
   prompt?: string
   summary?: string
-  resume?: (resumeArgs: {
-    agentId: string
-    prompt: string
-    toolUseContext: ToolUseContext
-    canUseTool?: CanUseToolFn
-    invokingRequestId?: string
-    automatic: true
-  }) => Promise<{ note?: string } | void>
 }): ReturnType<typeof setTimeout> | null {
   if (args.automaticResume === true) return null
   if (pendingAutomaticResumes.has(args.taskId)) return null
@@ -669,10 +661,10 @@ export function armBudgetCutResume(args: {
     if (!isCrewmateTask(row) || row.status !== 'failed' || row.registration !== args.registration) return
     const { liveCrewmateOwner, resumeCrewmateBackground } = await import('./resumeCrewmate.js')
     if (liveCrewmateOwner(args.taskId, tasksNow) !== null) return
-    const resume = args.resume ?? resumeCrewmateBackground
+
     let resumed: { note?: string } | void
     try {
-      resumed = await resume({
+      resumed = await resumeCrewmateBackground({
         agentId: args.taskId,
         prompt: accountChanged ? CREW_ACCOUNT_RESUME_NOTE : (args.prompt ?? CREWMATE_BUDGET_RESUME_NOTE),
         toolUseContext: { ...args.toolUseContext, abortController: new AbortController() },
@@ -787,15 +779,6 @@ export function armOverloadProbe(args: {
   pause: CrewmatePauseV1
   afterDeath: boolean
   recorded?: boolean
-  probe?: (model: string) => Promise<boolean>
-  resume?: (resumeArgs: {
-    agentId: string
-    prompt: string
-    toolUseContext: ToolUseContext
-    canUseTool?: CanUseToolFn
-    invokingRequestId?: string
-    automatic: true
-  }) => Promise<{ note?: string } | void>
 }): ReturnType<typeof setTimeout> | null {
   if (pendingAutomaticResumes.has(args.taskId)) return null
   const nowMs = Date.now()
@@ -821,7 +804,7 @@ export function armOverloadProbe(args: {
     pendingAutomaticResumes.delete(args.taskId)
     if (!stillThisRow()) return
     episode.probes += 1
-    const answered = await (args.probe ?? probeProviderAnswers)(args.model)
+    const answered = await probeProviderAnswers(args.model)
     if (!stillThisRow()) return
     if (!answered) {
       armOverloadProbe({ ...args, afterDeath: false, recorded: true })
@@ -835,9 +818,9 @@ export function armOverloadProbe(args: {
       return prev
     })
     if (liveCrewmateOwner(args.taskId, tasksNow) !== null) return
-    const resume = args.resume ?? resumeCrewmateBackground
+
     try {
-      const resumed = await resume({
+      const resumed = await resumeCrewmateBackground({
         agentId: args.taskId,
         prompt: CREWMATE_OVERLOAD_RESUME_NOTE,
         toolUseContext: { ...args.toolUseContext, abortController: new AbortController() },

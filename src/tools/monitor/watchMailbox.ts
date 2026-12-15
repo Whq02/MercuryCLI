@@ -1,4 +1,5 @@
-import type { TimerHandle } from '../../platform/async/timers.js'
+import { sessionLaneWall } from './laneWall.js'
+import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 import {
   cutForModel,
   formatCutMarker,
@@ -18,11 +19,7 @@ const HELD_LINES_CAP = 400
 export type WatchWall = { closed: boolean; reopensAtMs?: number }
 
 type WatchMailboxDeps = {
-  now: () => number
-  wall: () => WatchWall
   deliver: (text: string, summary: { count: number; last: string }) => void
-  setTimer: (fn: () => void, ms: number) => TimerHandle
-  clearTimer: (handle: TimerHandle) => void
   outputPath?: () => string | undefined
 }
 
@@ -115,7 +112,7 @@ export function createWatchMailbox(deps: WatchMailboxDeps): WatchMailbox {
     deliveredTotal += batchCount
     const summary = { count: batchCount, last: fresh.at(-1) ?? lastHeld }
     lastHeld = ''
-    lastDeliveredAt = deps.now()
+    lastDeliveredAt = Date.now()
     const path = deps.outputPath?.()
     if (waited.length === 0) {
       deps.deliver(listLines(fresh, 0, startOffset, path), summary)
@@ -126,41 +123,41 @@ export function createWatchMailbox(deps: WatchMailboxDeps): WatchMailbox {
 
   const deliverWhenDue = (lines: string[]): void => {
     pending.push(...lines)
-    const delay = lastDeliveredAt === null ? 0 : Math.max(0, lastDeliveredAt + DELIVERY_INTERVAL_MS - deps.now())
+    const delay = lastDeliveredAt === null ? 0 : Math.max(0, lastDeliveredAt + DELIVERY_INTERVAL_MS - Date.now())
     if (delay > 0) {
-      if (deliveryTimer === null) deliveryTimer = deps.setTimer(() => { deliveryTimer = null; deliverWhenDue([]) }, delay)
+      if (deliveryTimer === null) deliveryTimer = startTimeout(() => { deliveryTimer = null; deliverWhenDue([]) }, delay).unref()
       return
     }
     const fresh = pending
     pending = []
-    const wall = deps.wall()
+    const wall = sessionLaneWall()
     if (wall.closed) { hold(fresh); armRecheck(wall); return }
     deliverAll(fresh)
   }
 
   const armRecheck = (wall: WatchWall): void => {
     if (recheckTimer !== null || disposed) return
-    const wait = wallRecheckDelayMs(wall, deps.now())
-    recheckTimer = deps.setTimer(() => {
+    const wait = wallRecheckDelayMs(wall, Date.now())
+    recheckTimer = startTimeout(() => {
       recheckTimer = null
-      const now = deps.wall()
+      const now = sessionLaneWall()
       if (now.closed) {
         armRecheck(now)
         return
       }
       deliverWhenDue([])
-    }, wait)
+    }, wait).unref()
   }
 
   const flushBurst = (): void => {
     burstTimer = null
     let lines = burst
     burst = []
-    const wall = deps.wall()
+    const wall = sessionLaneWall()
     if (wall.closed) {
       lines = [...pending, ...lines]
       pending = []
-      if (deliveryTimer !== null) deps.clearTimer(deliveryTimer)
+      if (deliveryTimer !== null) stopTimeout(deliveryTimer)
       deliveryTimer = null
       hold(lines)
       armRecheck(wall)
@@ -175,14 +172,14 @@ export function createWatchMailbox(deps: WatchMailboxDeps): WatchMailbox {
       const lines = linesOf(text)
       if (lines.length === 0) return
       burst.push(...lines)
-      if (burstTimer === null) burstTimer = deps.setTimer(flushBurst, BURST_WINDOW_MS)
+      if (burstTimer === null) burstTimer = startTimeout(flushBurst, BURST_WINDOW_MS).unref()
     },
     heldCount: () => held.length + dropped,
     dispose() {
       disposed = true
-      if (burstTimer !== null) deps.clearTimer(burstTimer)
-      if (recheckTimer !== null) deps.clearTimer(recheckTimer)
-      if (deliveryTimer !== null) deps.clearTimer(deliveryTimer)
+      if (burstTimer !== null) stopTimeout(burstTimer)
+      if (recheckTimer !== null) stopTimeout(recheckTimer)
+      if (deliveryTimer !== null) stopTimeout(deliveryTimer)
       pending = []
       burstTimer = null
       recheckTimer = null
