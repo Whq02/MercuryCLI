@@ -24,8 +24,8 @@ function selectTipWithLongestTimeSinceShown(tips: Tip[]): Tip | undefined {
 
 export type TurnTip = (now: number, context: TipContext, show: (content: string) => boolean) => Promise<void>
 
-export function tipPacing(startedAt: number, random: () => number = Math.random): TurnTip {
-  const drawWait = (): number => SHORTEST_TIP_WAIT_MS + random() * (LONGEST_TIP_WAIT_MS - SHORTEST_TIP_WAIT_MS)
+export function tipPacing(startedAt: number): TurnTip {
+  const drawWait = (): number => SHORTEST_TIP_WAIT_MS + Math.random() * (LONGEST_TIP_WAIT_MS - SHORTEST_TIP_WAIT_MS)
   let waitEndsAt = startedAt + drawWait()
   return async (now, context, show) => {
     if (now < waitEndsAt || getInitialSettings().activity?.tips?.enabled === false) return

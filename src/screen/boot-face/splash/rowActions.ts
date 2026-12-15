@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { getCwd } from '../../../platform/files/cwd.js';
 import { enterConcourse, enterRootChat } from '../../routes/surfaceRoute.js';
-import type { scanBootCardFacts, BootProjectFact } from '../bootCardFacts.js';
+import type { scanBootFaceFacts, BootProjectFact } from '../bootCardFacts.js';
 import type { AsyncListNote } from '../../widgets/useInteractiveList.js';
 import type { AppState } from '../../app-state/AppStateStore.js';
 import type { bornSession } from '../../../daemon/switchboard/bornSession.js';
@@ -54,7 +54,7 @@ export function openProjectOf({ flipFirstBirth }: { flipFirstBirth: (start: (bor
   };
 }
 
-export function runRowOf({ flipFirstBirth, facts, permissionModeRef, setSettingsOpen, setLoginsOpen, setProfilesOpen }: { flipFirstBirth: (start: (born: typeof bornSession) => ReturnType<typeof bornSession>) => Promise<string | null>; facts: ReturnType<typeof scanBootCardFacts>; permissionModeRef: RefObject<AppState['toolPermissionContext']['mode'] | undefined>; setSettingsOpen: Dispatch<SetStateAction<boolean>>; setLoginsOpen: Dispatch<SetStateAction<boolean>>; setProfilesOpen: Dispatch<SetStateAction<boolean>> }, row: BootRow | null): AsyncListNote | null {
+export function runRowOf({ flipFirstBirth, facts, permissionModeRef, setSettingsOpen, setLoginsOpen, setProfilesOpen }: { flipFirstBirth: (start: (born: typeof bornSession) => ReturnType<typeof bornSession>) => Promise<string | null>; facts: ReturnType<typeof scanBootFaceFacts>; permissionModeRef: RefObject<AppState['toolPermissionContext']['mode'] | undefined>; setSettingsOpen: Dispatch<SetStateAction<boolean>>; setLoginsOpen: Dispatch<SetStateAction<boolean>>; setProfilesOpen: Dispatch<SetStateAction<boolean>> }, row: BootRow | null): AsyncListNote | null {
   if (row == null || row.dim) return null;
   switch (row.key) {
     case 'new': {

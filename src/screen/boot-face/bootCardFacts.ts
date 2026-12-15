@@ -90,22 +90,7 @@ export function workedInProjects(excludeSessionId?: string): BootProjectFact[] {
   }
 }
 
-export function scanBootCardFacts(cwd: string = process.cwd(), excludeSessionId?: string): BootCardFacts {
-  const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
-  try {
-    const seen = scanWorkedInProjects(excludeSessionId)
-    const resumable = seen.filter(s => s.sessionId !== null)
-    return {
-      cwdProject: resumable.find(s => s.dir === cwd) ?? null,
-      recentLast: resumable[0] ?? null,
-      pickerProjects: seen.filter(s => s.dir !== cwd),
-    }
-  } catch {
-    return empty
-  }
-}
-
-export function scanBootFaceFacts(cwd: string = process.cwd(), excludeSessionId?: string): BootCardFacts {
+export function scanBootFaceFacts(cwd: string, excludeSessionId?: string): BootCardFacts {
   const empty: BootCardFacts = { cwdProject: null, recentLast: null, pickerProjects: [] }
   try {
     const skip = excludeSessionId ? `${excludeSessionId}.jsonl` : null

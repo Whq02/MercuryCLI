@@ -14,7 +14,8 @@ export function configPopupLine(folder: string, settings: number, setByYou: numb
   return `${folder} · ${settings} setting${settings === 1 ? '' : 's'} · ${setByYou} set by you`
 }
 
-export function configPopupFolder(cwd: string = getFocusedWorkspaceCwd()): string {
+export function configPopupFolder(): string {
+  const cwd = getFocusedWorkspaceCwd()
   const name = basename(cwd)
   return name === '' ? cwd : name
 }

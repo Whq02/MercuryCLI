@@ -56,7 +56,8 @@ function homePath(): string {
   return hostEnv().HOME || hostEnv().USERPROFILE || homedir()
 }
 
-function tildePath(path: string, home: string = homePath()): string {
+function tildePath(path: string): string {
+  const home = homePath()
   return home !== '' && path.startsWith(home) ? `~${path.slice(home.length)}` : path
 }
 
@@ -95,11 +96,11 @@ function runnerRowWords(truth: LocalServerTruth | null): string {
   return parts.length ? `${parts.join(' · ')}${truth.runners.length > 1 ? ` · +${truth.runners.length - 1} more` : ''}` : 'runner flags not readable'
 }
 
-function formRowWords(truth: LocalServerTruth | null, home: string = homePath()): string {
+function formRowWords(truth: LocalServerTruth | null): string {
   if (truth === null || !truth.server) return '—'
   const form = truth.launchForm
   const envWords = truth.process?.envReadable ? 'env read from the running server' : 'env not readable from the process'
-  if (form.path) return `${tildePath(form.path, home)}${form.confirmed === false ? ' (not the running agent)' : ''} · ${envWords}`
+  if (form.path) return `${tildePath(form.path)}${form.confirmed === false ? ' (not the running agent)' : ''} · ${envWords}`
   return `${form.note} · ${envWords}`
 }
 
@@ -201,24 +202,25 @@ export function localServerConfigItems(args: {
   return items
 }
 
-function applyOutcomeWords(outcome: LocalServerApplyOutcome, after: LocalServerTruth | null, home: string = homePath()): string {
+function applyOutcomeWords(outcome: LocalServerApplyOutcome, after: LocalServerTruth | null): string {
   if (outcome.outcome === 'refused') return `nothing written — ${outcome.reason}`
   if (outcome.outcome === 'stale') return `nothing written — ${outcome.reason}`
-  if (outcome.outcome === 'failed') return `failed — ${outcome.reason}${outcome.backupPath ? ` · backup at ${tildePath(outcome.backupPath, home)}` : ''}${outcome.revert ? ` · revert: ${outcome.revert.join(' · ')}` : ''}`
+  if (outcome.outcome === 'failed') return `failed — ${outcome.reason}${outcome.backupPath ? ` · backup at ${tildePath(outcome.backupPath)}` : ''}${outcome.revert ? ` · revert: ${outcome.revert.join(' · ')}` : ''}`
   const server = after?.server ? `the server answers: ${after.server.label}, ${after.loaded.length} loaded` : 'the server is not answering yet — it may still be starting'
-  return `applied${outcome.backupPath ? ` · backup at ${tildePath(outcome.backupPath, home)}` : ''} · ${outcome.restarted ? `restarted (${outcome.restartWords})` : outcome.restartWords} · ${server}${outcome.revert ? ` · revert: ${outcome.revert.join(' · ')}` : ''}`
+  return `applied${outcome.backupPath ? ` · backup at ${tildePath(outcome.backupPath)}` : ''} · ${outcome.restarted ? `restarted (${outcome.restartWords})` : outcome.restartWords} · ${server}${outcome.revert ? ` · revert: ${outcome.revert.join(' · ')}` : ''}`
 }
 
-function planLines(plan: LocalServerApplyPlan, home: string = homePath()): string[] {
+function planLines(plan: LocalServerApplyPlan): string[] {
   const show = (line: string): string => line.replace(/\t/g, '  ')
   if (plan.kind === 'nothing') return [plan.note]
   if (plan.kind === 'refused') return [plan.fit.words, ...plan.fit.models.map(model => `  ${model.name}  ${gibWords(model.bytes)} projected at the chosen window and slots`), 'nothing is applied until the choice fits']
   if (plan.kind === 'by-hand') return [`Mercury cannot write this launch form (${plan.form}) — set the values by hand:`, ...plan.lines.map(line => `  ${show(line)}`), plan.note]
   if (plan.kind === 'app') return [...plan.lines.map((line, index) => `  ${line}  (was ${plan.previous[plan.changes[index]?.name ?? ''] ?? 'unset'})`), `then ${plan.restart.words}`, `revert: ${plan.revert.join(' · ')}`, plan.note]
+  const home = homePath()
   const restart = home === '' ? plan.restart.words : plan.restart.words.split(home).join('~')
-  if (plan.kind === 'restart') return [`${tildePath(plan.path, home)} already carries the values; the running server has:`, ...plan.changes.map(change => `  ${change.name}  ${change.before ?? '(unset)'} → ${change.after}`), `then ${restart}`, plan.note]
-  const backup = plan.backupPath.startsWith(`${plan.path}.`) ? plan.backupPath.slice(plan.path.lastIndexOf('/') + 1) : tildePath(plan.backupPath, home)
-  return [`${tildePath(plan.path, home)} · backup beside it: ${backup}`, ...plan.lines.map(line => `  ${show(line)}`), `then ${restart}`, plan.note]
+  if (plan.kind === 'restart') return [`${tildePath(plan.path)} already carries the values; the running server has:`, ...plan.changes.map(change => `  ${change.name}  ${change.before ?? '(unset)'} → ${change.after}`), `then ${restart}`, plan.note]
+  const backup = plan.backupPath.startsWith(`${plan.path}.`) ? plan.backupPath.slice(plan.path.lastIndexOf('/') + 1) : tildePath(plan.backupPath)
+  return [`${tildePath(plan.path)} · backup beside it: ${backup}`, ...plan.lines.map(line => `  ${show(line)}`), `then ${restart}`, plan.note]
 }
 
 function clipRows(lines: string[], width: number, budget: number): string[] {
