@@ -350,17 +350,6 @@ export function isReservedLabel(label: string): boolean {
 
 export const HOOK_EVENT_NAMES: ReadonlySet<string> = new Set(HOOK_EVENTS)
 
-export function declaredKinds(manifest: ExtensionManifest): ContributionKind[] {
-  const c = manifest.contributes ?? {}
-  const out: ContributionKind[] = []
-  for (const kind of CONTRIBUTION_KINDS) {
-    const value = c[kind]
-    if (value === undefined) continue
-    if (Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0) out.push(kind)
-  }
-  return out
-}
-
 export function contributionCounts(manifest: ExtensionManifest): Partial<Record<ContributionKind, number>> {
   const c = manifest.contributes ?? {}
   const counts: Partial<Record<ContributionKind, number>> = {}

@@ -899,11 +899,6 @@ function shownWhole(start: number, rows: readonly string[], widest: number): Lin
   return spans
 }
 
-export function unreadChangesOf(owner?: OwnerKey): Array<{ path: string; missing: LineSpan[] | null }> {
-  const state = ownerStates.peek(effectiveOwner(owner))
-  return state === undefined ? [] : [...state.unreadChanges].map(([path, unread]) => ({ path, missing: unread.total === null ? null : unshownLines(unread.shown, unread.total) }))
-}
-
 function readBack(cwd: string, filePath: string, owner: OwnerKey | undefined, whole: (unread: UnreadChange) => boolean): void {
   if (!verifyEvidenceEnabled()) return
   const state = ownerStates.get(effectiveOwner(owner))

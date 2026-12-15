@@ -8,7 +8,7 @@ import { isTestCoverage, reconcileChecks, resolutionNote, selectionNote, type Ch
 import { getCwd } from '../../platform/files/cwd.js'
 import { projectHomeStore } from '../../platform/storage/projectHomeStores.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
-import { computeWorkingTreeDigest, unreadChangesOf, workspaceVerifiable } from '../../platform/verification/verificationState.js'
+import { computeWorkingTreeDigest } from '../../platform/verification/verificationState.js'
 import { findPythonProjectRoot } from './pythonProject.js'
 
 export function ideLoopEnabled(): boolean {
@@ -101,7 +101,6 @@ const STEP_CAP = 100
 const SUMMARY_MAX = 300
 const LIST_MAX = 50
 const INTENT_ROW_MAX = 120
-const RECEIPT_REF_PREFIX = 'mercury://receipt'
 const ID_PATTERN = /^[a-z][a-z0-9-]{2,79}$/
 
 function isRecordId(id: string): boolean {
@@ -487,14 +486,6 @@ function shortStep(step: TxStep): string {
   return text.length > 100 ? `${text.slice(0, 99)}…` : text
 }
 
-function stepsSinceLastChange(record: TxRecord): TxStep[] {
-  return record.steps.slice(lastLandedChangeIndex(record.steps) + 1)
-}
-
-export function newestCheckSinceLastChange(record: TxRecord): TxStep | undefined {
-  return stepsSinceLastChange(record).findLast(isCheckStep)
-}
-
 function evidenceGapOf(check: TxStep, after: readonly TxStep[]): string | null {
   if (check.outcome === 'failed') {
     return `the newest check since the last change failed (${shortStep(check)}) — fix the cause and run it again, or finish with verdict "failed"`
@@ -538,48 +529,6 @@ export function outstandingWords(record: TxRecord): string[] {
     const again = check.tests?.complete && failed.length ? 'rerun this selection or a suite covering it' : 'the same command must pass'
     return `${label}${who}: ${how} — ${again}`
   })
-}
-
-function unreadWords(record: TxRecord): string {
-  const spell = (span: { start: number; end: number }): string => (span.start === span.end ? `${span.start}` : `${span.start}-${span.end}`)
-  const rows = unreadChangesOf(record.owner).map(({ path: file, missing }) => {
-    const local = path.relative(record.projectRoot, file)
-    const name = local.startsWith('..') || path.isAbsolute(local) ? file : local
-    return missing === null ? name : `${name} lines ${missing.slice(0, 4).map(spell).join(', ')}${missing.length > 4 ? ', …' : ''}`
-  })
-  return rows.length === 0 ? '' : `; not read back since it changed: ${rows.slice(0, 5).join('; ')}${rows.length > 5 ? `; and ${rows.length - 5} more` : ''}`
-}
-
-export function completionGapsFor(record: TxRecord): string[] {
-  const last = lastLandedChangeIndex(record.steps)
-  if (last === -1) {
-    return [...outstandingWords(record), 'no change has landed on this record — finish it with verdict "abandoned"; the next change starts a new record']
-  }
-  const anchor = record.steps[last]!
-  const after = stepsSinceLastChange(record)
-  const gaps = outstandingWords(record)
-  if (!anchor.refs.some(ref => ref.startsWith(`${RECEIPT_REF_PREFIX}/`))) {
-    gaps.push('the last change carries no mercury://receipt ref (a record from an older build) — finish it with verdict "abandoned"; the next change starts a new record')
-  }
-  const contributors = (record.contributors ?? []).filter(c => c.paths.length)
-  if (contributors.length > 1 && contributors.some(c => c.checks.length) && !after.some(step => step.outcome === 'ok' && (step.check?.scope === 'combined' || step.check?.scope?.startsWith('fold:')))) {
-    gaps.push('run finish with verdict "completed" to check the contributors together')
-  }
-  const check = after.findLast(isCheckStep)
-  if (!check) {
-    const next = workspaceVerifiable(record.projectRoot, record.owner)
-      ? "run the project's tests or build through Bash or Test; the result is recorded here by itself"
-      : `Mercury finds no test or build setup here, so read each changed file back in full (Read without offset or limit, and the rest of a file too long for one Read), or run a check through Bash or Test; either is recorded here by itself${unreadWords(record)}`
-    gaps.push(`no check has run since the last change (${shortStep(anchor)}) — ${next}`)
-  } else {
-    const gap = evidenceGapOf(check, after)
-    if (gap !== null) gaps.push(gap)
-  }
-  const failed = after.find(step => step.kind === 'apply' && (step.outcome === 'failed' || step.outcome === 'indeterminate'))
-  if (failed) {
-    gaps.push(`a change after the last landed one ended ${failed.outcome} (${shortStep(failed)}) — re-read the file, then redo or undo that change`)
-  }
-  return gaps
 }
 
 

@@ -159,10 +159,6 @@ function resolveRepoRoot(cwd: string): string {
   }
 }
 
-export function projectCiProfilePath(cwd: string): string {
-  return projectLocalPath(resolveRepoRoot(cwd), 'cloud-ci.json')
-}
-
 function findWorkflowFiles(root: string): string[] {
   const dir = join(root, '.github', 'workflows')
   if (!existsSync(dir)) return []

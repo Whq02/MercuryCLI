@@ -5,7 +5,6 @@ import {
   parseMercuryRef,
   type ParsedRef,
   type ResourceAdapter,
-  type ResourceChild,
   type ResourceContext,
   type ResourceResult,
 } from './contracts.js'
@@ -88,18 +87,3 @@ export async function resolveResource(
   }
 }
 
-export async function listResourceKind(
-  kind: string,
-  ctx: ResourceContext,
-): Promise<{ state: 'ok'; children: ResourceChild[] } | { state: 'unavailable'; note: string }> {
-  const adapter = (await adapters()).get(kind)
-  if (!adapter?.list) {
-    return { state: 'unavailable', note: `kind '${kind}' has no listing` }
-  }
-  try {
-    return { state: 'ok', children: await adapter.list(ctx) }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return { state: 'unavailable', note: `listing '${kind}' failed: ${msg.slice(0, 200)}` }
-  }
-}
