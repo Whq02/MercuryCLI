@@ -97,34 +97,17 @@ function decideFaceNotice(
   return version
 }
 
-interface FaceNoticeDeps {
-  readCache: () => UpdateNoticeCacheV1 | null
-  writeCache: (cache: UpdateNoticeCacheV1) => void
-  runningVersion: string
-  installedVersion?: () => string | null
-  enabled: () => boolean
-}
-
 export function takeFaceUpdateNotice(): string | null {
-  const deps: FaceNoticeDeps = {
-    readCache: () => readUpdateNoticeCache(),
-    writeCache: cache => writeUpdateNoticeCache(cache),
-    runningVersion: MACRO.VERSION,
-    installedVersion: () => installedVersionFor(resolveLayoutRoots()),
-    enabled: () => flagEnabled('MERCURY_UPDATE_NOTICE'),
-  }
-  if (!deps.enabled() || nixInstallRoot() !== null) return null
-  const cache = deps.readCache()
-  const installed = deps.installedVersion ? deps.installedVersion() : null
-  const version = decideFaceNotice(cache, deps.runningVersion, installed)
+  if (!flagEnabled('MERCURY_UPDATE_NOTICE') || nixInstallRoot() !== null) return null
+  const cache = readUpdateNoticeCache()
+  const version = decideFaceNotice(cache, MACRO.VERSION, installedVersionFor(resolveLayoutRoots()))
   if (version === null || cache === null) return null
-  deps.writeCache({ ...cache, faceAnnounced: version })
+  writeUpdateNoticeCache({ ...cache, faceAnnounced: version })
   return faceUpdateNoticeText(version)
 }
 
 function updateNoticeCachePath(): string {
-  const home: string = getMercuryHome()
-  return join(home, UPDATE_NOTICE_CACHE_FILE)
+  return join(getMercuryHome(), UPDATE_NOTICE_CACHE_FILE)
 }
 
 function readUpdateNoticeCache(): UpdateNoticeCacheV1 | null {
