@@ -4,7 +4,6 @@ import { type Command } from '../../commands/catalogue/commands.js';
 import { useLayoutChrome } from '../fullscreen-layout/layoutChromeContext.js';
 import { useCompactWorkControls } from '../tasks/CompactWorkSummary.js';
 import { useAgentNeedsYou } from '../attention/useAgentNeedsYou.js';
-import { useMercuryTokens } from '../widgets/useMercuryTokens.js';
 import { useNotifications } from '../notifications/notifications.js';
 import { currentSurfaceRoute, subscribeSurfaceRoute } from '../routes/surfaceRoute.js';
 import { useEngineModel } from '../model-picker/useEngineModel.js';
@@ -114,7 +113,6 @@ export function Chat({ commands: initialCommands, initialTools, debug = false, d
   const { columns } = useTerminalSize();
   const { isCompact } = useLayoutChrome();
   const [themeName] = useTheme();
-  const tokens = useMercuryTokens();
   const store = useAppStateStore();
   const setAppState = useSetAppState();
   const { addNotification, removeNotification } = useNotifications();
@@ -127,7 +125,7 @@ export function Chat({ commands: initialCommands, initialTools, debug = false, d
   const chatStore = useChatScreenStore();
   const { controls: compactWork, focus: compactFocus } = useCompactWorkControls();
 
-  const { focusedConnector, seatLive, focusedEffectiveModel, textActive, interruptingKey, isStopping, sendingSinceMs, focusedTail, isLoading, isLoadingRef } = useChatFocusedSeat();
+  const { focusedConnector, seatLive, focusedEffectiveModel, textActive, isStopping, sendingSinceMs, focusedTail, isLoading, isLoadingRef } = useChatFocusedSeat();
   const messages = useFocusedTranscript();
   const tailAnchor = useFocusedTailAnchor();
   const { conversationId, setConversationId } = useChatConversation(focusedConnector);
