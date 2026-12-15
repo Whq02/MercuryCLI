@@ -10,24 +10,9 @@ type Clock = {
   setInterval: (ms: number) => void
 }
 
-type ClockTimers = {
-  now: () => number
-  setInterval: (fn: () => void, ms: number) => TimerHandle
-  clearInterval: (handle: TimerHandle) => void
-}
-
 const FRAME_INTERVAL_MS = 16
 
-const REAL_CLOCK_TIMERS: ClockTimers = {
-  now: () => performance.now(),
-  setInterval: (fn, ms) => startInterval(fn, ms),
-  clearInterval: stopInterval,
-}
-
-function createClock(
-  intervalMs: number,
-  timers: ClockTimers = REAL_CLOCK_TIMERS,
-): Clock {
+function createClock(intervalMs: number): Clock {
   const subscribers = new Map<() => void, boolean>()
   let period = intervalMs
   let timer: TimerHandle | undefined = undefined
@@ -35,13 +20,13 @@ function createClock(
   let latestTickTime = 0
 
   const ensureOrigin = (): number => {
-    if (origin === null) origin = timers.now()
+    if (origin === null) origin = performance.now()
     return origin
   }
 
   const elapsed = (): number => {
     const began = ensureOrigin()
-    return timers.now() - began
+    return performance.now() - began
   }
 
   const tick = (): void => {
@@ -60,12 +45,12 @@ function createClock(
 
   const settle = (): void => {
     if (timer !== undefined) {
-      timers.clearInterval(timer)
+      stopInterval(timer)
       timer = undefined
     }
     if (hasKeepAlive()) {
       ensureOrigin()
-      timer = timers.setInterval(tick, period)
+      timer = startInterval(tick, period)
     }
   }
 

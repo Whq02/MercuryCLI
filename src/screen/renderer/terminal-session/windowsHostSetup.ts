@@ -28,28 +28,24 @@ type PresenceEntry = {
 const presenceCache = new Map<string, PresenceEntry>()
 const MISSING_RECHECK_MS = 30_000
 
-function cachedPresenceProbe(
-  exe: string,
-  probeFn: (exe: string) => Promise<PresenceState>,
-  now: () => number = Date.now,
-): Promise<PresenceState> {
+function whereExists(exe: string): Promise<PresenceState> {
   const entry = presenceCache.get(exe)
   if (entry !== undefined) {
     const missingExpired =
-      entry.settled === 'missing' && now() - entry.at > MISSING_RECHECK_MS
+      entry.settled === 'missing' && Date.now() - entry.at > MISSING_RECHECK_MS
     if (!missingExpired) return entry.probe
     presenceCache.delete(exe)
   }
   const record: PresenceEntry = {
     probe: Promise.resolve('unknown'),
     settled: null,
-    at: now(),
+    at: Date.now(),
   }
-  record.probe = probeFn(exe).then(state => {
+  record.probe = rawWhereExists(exe).then(state => {
     if (state === 'unknown') presenceCache.delete(exe)
     else {
       record.settled = state
-      record.at = now()
+      record.at = Date.now()
     }
     return state
   })
@@ -80,27 +76,15 @@ function rawWhereExists(exe: string): Promise<PresenceState> {
   })
 }
 
-function whereExists(exe: string): Promise<PresenceState> {
-  return cachedPresenceProbe(exe, rawWhereExists)
-}
-
-interface HostInventoryProbe {
-  platform?: NodeJS.Platform
-  which?: (exe: string) => Promise<PresenceState>
-}
-
-export async function detectWindowsHostInventory(
-  probe: HostInventoryProbe = {},
-): Promise<WindowsHostInventory> {
-  const platform = probe.platform ?? process.platform
+export async function detectWindowsHostInventory(): Promise<WindowsHostInventory> {
+  const platform = process.platform
   if (platform !== 'win32') {
     return { windowsTerminal: 'unknown', pwsh7: 'unknown', winget: 'unknown' }
   }
-  const which = probe.which ?? whereExists
   const [windowsTerminal, pwsh7, winget] = await Promise.all([
-    which('wt.exe'),
-    which('pwsh.exe'),
-    which('winget.exe'),
+    whereExists('wt.exe'),
+    whereExists('pwsh.exe'),
+    whereExists('winget.exe'),
   ])
   return { windowsTerminal, pwsh7, winget }
 }

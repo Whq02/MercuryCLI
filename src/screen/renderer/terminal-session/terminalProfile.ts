@@ -33,18 +33,6 @@ export interface TerminalProfileResolution {
   checks: ProfileCheckResult[]
 }
 
-interface ProfileProbe {
-  env?: Record<string, string | undefined>
-  platform?: NodeJS.Platform
-  isTTY?: boolean
-  syncOutput?: boolean
-  extendedKeys?: boolean
-  hyperlinks?: boolean
-  progress?: boolean
-  modernWindowsHost?: boolean
-  osRelease?: string
-}
-
 const CONPTY_MIN_BUILD = 17763
 
 function isConptyEraBuild(release: string): boolean {
@@ -56,10 +44,10 @@ function isConptyEraBuild(release: string): boolean {
   return Number(m[3]) >= CONPTY_MIN_BUILD
 }
 
-export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfileResolution {
-  const env = probe.env ?? hostEnv()
-  const platform = probe.platform ?? process.platform
-  const isTTY = probe.isTTY ?? Boolean(process.stdout.isTTY)
+export function resolveTerminalProfile(): TerminalProfileResolution {
+  const env = hostEnv()
+  const platform = process.platform
+  const isTTY = Boolean(process.stdout.isTTY)
   const checks: ProfileCheckResult[] = []
 
   checks.push({
@@ -81,7 +69,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
     remediation: 'Use a VT-capable terminal (TERM=dumb has no cursor addressing).',
   })
 
-  const release = platform !== 'win32' ? '' : probe.osRelease ?? (() => {
+  const release = platform !== 'win32' ? '' : (() => {
     try {
       return (require('node:os') as typeof import('node:os')).release()
     } catch (error) {
@@ -92,7 +80,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
   const conptyEra = platform === 'win32' && isConptyEraBuild(release)
   const fingerprints = `WT_SESSION=${env.WT_SESSION ? 'set' : 'unset'} TERM_PROGRAM=${env.TERM_PROGRAM ?? '(unset)'}${env.MSYSTEM ? ` MSYSTEM=${env.MSYSTEM}` : ''}`
   if (platform === 'win32') {
-    const modern = probe.modernWindowsHost ?? isModernWindowsTerminal()
+    const modern = isModernWindowsTerminal()
     checks.push({
       id: 'win32-conpty-host',
       label: 'ConPTY-era console',
@@ -101,7 +89,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
       evidence: `os=${release || '(unknown)'} · ${fingerprints}`,
       remediation: 'Run Mercury on Windows 10 1809+ — every console there is ConPTY-era.',
     })
-    const sync = probe.syncOutput ?? syncOutputCapabilityNow()
+    const sync = syncOutputCapabilityNow()
     const fingerprinted = Boolean(env.WT_SESSION) || env.TERM_PROGRAM === 'vscode'
     const minttyLike = env.TERM_PROGRAM === 'mintty' || Boolean(env.MSYSTEM)
     const firstClass = fingerprinted || (sync && !minttyLike)
@@ -122,7 +110,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
 
   const colorterm = env.COLORTERM
   const fingerprint = truecolorFingerprint(env)
-  const answered = probe.env === undefined && truecolorAnswered()
+  const answered = truecolorAnswered()
   checks.push({
     id: 'truecolor',
     label: '24-bit color',
@@ -132,8 +120,8 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
     remediation:
       'This terminal advertises no 24-bit color, so Mercury paints in 256 colors unless MERCURY_TRUECOLOR=1 forces the full depth. The exact palette needs a terminal with 24-bit color: iTerm2, Ghostty, WezTerm, Kitty or Windows Terminal.',
   })
-  const sync = probe.syncOutput ?? syncOutputSupportedNow()
-  const syncWhy = probe.syncOutput !== undefined ? 'probe injection' : syncOutputStatusNow().why
+  const sync = syncOutputSupportedNow()
+  const syncWhy = syncOutputStatusNow().why
   checks.push({
     id: 'synchronized-output',
     label: 'atomic frames (DEC 2026)',
@@ -142,7 +130,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
     evidence: `${sync ? 'armed' : 'off'} — ${syncWhy}`,
     remediation: 'A synchronized-output terminal paints frames atomically (no tearing under load). MERCURY_NO_SYNC_OUTPUT=1 forces wrapping off on terminals with broken DEC 2026 implementations.',
   })
-  const extKeys = probe.extendedKeys ?? extendedKeysSupportedNow()
+  const extKeys = extendedKeysSupportedNow()
   checks.push({
     id: 'extended-keys',
     label: 'extended key reporting',
@@ -151,7 +139,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
     evidence: `terminal=${detectedEnv.terminal ?? 'unknown'}`,
     remediation: 'Extended-key terminals distinguish more chords (shift+enter, super bindings).',
   })
-  const links = probe.hyperlinks ?? supportsHyperlinks()
+  const links = supportsHyperlinks()
   checks.push({
     id: 'hyperlinks',
     label: 'OSC 8 hyperlinks',
@@ -160,7 +148,7 @@ export function resolveTerminalProfile(probe: ProfileProbe = {}): TerminalProfil
     evidence: links ? 'supported' : 'unsupported',
     remediation: 'Hyperlink-capable terminals make file/evidence references clickable.',
   })
-  const progress = probe.progress ?? isProgressReportingAvailable()
+  const progress = isProgressReportingAvailable()
   checks.push({
     id: 'progress-reporting',
     label: 'OSC 9;4 progress',
