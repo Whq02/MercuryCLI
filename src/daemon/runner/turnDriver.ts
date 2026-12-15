@@ -6,6 +6,7 @@ import type { RowDraft } from '../../engine/rows/project.js'
 import { wallRecheckDelayMs, type WatchWall } from '../../tools/monitor/watchMailbox.js'
 import { driverQueue, isTaskNotification } from './turn-driver/queue.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { sleep } from '../../platform/async/sleep.js'
 
 type PromptValue = string | ContentBlockParam[]
 
@@ -77,7 +78,6 @@ export type TurnDriverPorts = {
   idleTimerStart(): void
   onCycleError(error: unknown, turnId: string): RowDraft
   shutdown(code: number): void
-  clock: { sleep(ms: number, signal?: AbortSignal): Promise<void> }
   queuedMainThread?(): readonly QueuedCommand[]
   settleWindowMs?: number
   completionOwed?(): boolean
@@ -230,7 +230,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
   const armWallRecheck = (): void => {
     if (wallTimerArmed || wall === null || !wall.closed) return
     wallTimerArmed = true
-    void ports.clock.sleep(Math.max(0, wall.recheckAtMs - now())).then(() => {
+    void sleep(Math.max(0, wall.recheckAtMs - now())).then(() => {
       wallTimerArmed = false
       kick()
     })
@@ -332,7 +332,7 @@ export function createTurnDriver(ports: TurnDriverPorts): TurnDriver {
             const tick = new AbortController()
             await new Promise<void>(resolve => {
               wakeWorkWait = resolve
-              void ports.clock.sleep(WORK_WAIT_TICK_MS, tick.signal).then(resolve)
+              void sleep(WORK_WAIT_TICK_MS, tick.signal).then(resolve)
             })
             wakeWorkWait = undefined
             tick.abort()

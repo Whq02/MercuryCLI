@@ -32,7 +32,6 @@ export interface StoreContext {
   captainId: (team: string | undefined) => string | undefined
   events: (rows: Record<string, unknown>[]) => BoardEvent[]
   resolveMentions: (names: string[]) => { mentions: string[]; unknownMentions: string[] }
-  now: () => number
   boardId: string
   waveId: string
   appendEvent: (event: BoardEvent) => void

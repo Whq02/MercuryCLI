@@ -15,7 +15,6 @@ import { randomUUID } from 'node:crypto'
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { getRunningTasks } from '../../engine/task-framework/taskRegistry.js'
-import { sleep } from '../../platform/async/sleep.js'
 import { skillChangeDetector } from '../../integrations/skill-watch/skillChangeDetector.js'
 import { statusListeners } from '../../models/roads/anthropic/anthropicLimits.js'
 import { isShuttingDown, gracefulShutdown } from '../../platform/processes/gracefulShutdown.js'
@@ -123,7 +122,6 @@ export function runnerDriverPorts(ports: RunnerPorts): TurnDriverPorts {
         },
       ),
     shutdown: code => void gracefulShutdown(code),
-    clock: { sleep: (ms, signal) => sleep(ms, signal) },
     queuedMainThread: () => getCommandQueue().filter(isMainThreadCommand),
     settleWindowMs: SETTLE_WINDOW_MS,
     completionOwed: () => getRunningTasks(getAppState()).length > 0 || endNoticeOwed(),

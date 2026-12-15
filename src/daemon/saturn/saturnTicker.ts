@@ -92,7 +92,6 @@ function saturnFireOrigin(envelope: SaturnFireEnvelopeV1, nowMs: number, facts: 
 }
 
 export interface SaturnTickerPortsV1 {
-  now(): number
   records(): ConcourseWorkerRecordV1[]
   liveFacts(account: ScheduleAccountV1): LiveAccountFactsV1
   deriveAccount(modelKey: string): { ok: true; account: ScheduleAccountV1 } | { ok: false; reason: string; code?: 'unreachable' }
@@ -196,7 +195,7 @@ interface SaturnTickReportV1 {
 async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickReportV1> {
   const report: SaturnTickReportV1 = { fired: 0, held: 0, missed: 0, replayed: 0, dropped: 0, pending: 0 }
   if (isSaturnDisabled()) return report
-  const now = ports.now()
+  const now = Date.now()
   const windowMs = saturnCatchupWindowMs()
   const records = ports.records()
   const box = readBoxSchedules(ports.dir)

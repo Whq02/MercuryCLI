@@ -79,7 +79,7 @@ function prepareBoard(db: Database, sessionId: string, readOnly: boolean) {
   return { waveId: String(prior.wave), wakes: createWakeState(db, readOnly) }
 }
 
-export function open(path: string, sessionId: string, now: () => number = Date.now, readOnly = false, live: (agent: string) => boolean = () => true): BoardStore {
+export function open(path: string, sessionId: string, readOnly = false, live: (agent: string) => boolean = () => true): BoardStore {
   if (!readOnly) mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const sqlite = requireRuntime(process.versions.bun ? 'bun:sqlite' : 'node:sqlite')
   const file = asSqliteOpens(path)
@@ -285,7 +285,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
   const lifecycleEvent = (p: BoardPrincipal, lifecycle: CrewChatLifecycle, text: string): void => {
     const post = normalize({ clientOpId: `lifecycle:${lifecycle.kind}`, kind: 'notice', text })
     const team = teamOf(p.author.agentId)
-    const event: BoardEvent = { ...post, mentions: [], addresses: [], authorRole: 'system', lifecycle, ...(team === undefined ? {} : { team }), ...(captainId(team) === p.author.agentId ? { captain: true } : {}), schema: 1, boardId, waveId, seq: 0, eventId: randomUUID(), author: p.author, authorName: p.name, createdAt: new Date(now()).toISOString(), payloadDigest: digest(JSON.stringify(post)), threadId: randomUUID(), policyRevision: 1 }
+    const event: BoardEvent = { ...post, mentions: [], addresses: [], authorRole: 'system', lifecycle, ...(team === undefined ? {} : { team }), ...(captainId(team) === p.author.agentId ? { captain: true } : {}), schema: 1, boardId, waveId, seq: 0, eventId: randomUUID(), author: p.author, authorName: p.name, createdAt: new Date().toISOString(), payloadDigest: digest(JSON.stringify(post)), threadId: randomUUID(), policyRevision: 1 }
     appendEvent(event)
     db.prepare('INSERT INTO mirror_events VALUES (?)').run(event.eventId)
   }
@@ -411,7 +411,7 @@ export function open(path: string, sessionId: string, now: () => number = Date.n
     },
     close() { if (closed) return; for (const hook of [...closeHooks]) { try { hook() } catch (error) { passedOver(error) } } closeHooks.clear(); closed = true; unwatch?.(); listeners.clear(); feeds.get(feedKey)?.delete(emit); if (!feeds.get(feedKey)?.size) feeds.delete(feedKey); if (process.versions.bun) db.close(true); else db.close() },
   }
-  const ctx: StoreContext = { transaction, checkPrincipal, db, wakes, latest, publish, seats, member, store, sessionId, notice, appoint, canonicalTeam, takeName, checkEnrollment, reinstate, teamOf, succeed, lifecycleEvent, roster, captainId, events, resolveMentions, now, boardId, waveId, appendEvent, eventLabels, readOnly, packetText, markSeen, advance, hasCloudTables, isCloudSeat, cloudTargetOf, cloudJoinNoticeText, onStoreClose, isClosed: () => closed }
+  const ctx: StoreContext = { transaction, checkPrincipal, db, wakes, latest, publish, seats, member, store, sessionId, notice, appoint, canonicalTeam, takeName, checkEnrollment, reinstate, teamOf, succeed, lifecycleEvent, roster, captainId, events, resolveMentions, boardId, waveId, appendEvent, eventLabels, readOnly, packetText, markSeen, advance, hasCloudTables, isCloudSeat, cloudTargetOf, cloudJoinNoticeText, onStoreClose, isClosed: () => closed }
   registerStoreContext(store, ctx)
   return store
 }

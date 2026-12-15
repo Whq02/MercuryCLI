@@ -81,7 +81,7 @@ export function swarmStore(create = true): BoardStore | null {
   if (!create && !existsSync(path)) return null
   const module = create ? loadSwarm() : implementationModule()
   if (module === null) return null
-  const store = module.open(path, sessionId, undefined, false, agent => {
+  const store = module.open(path, sessionId, false, agent => {
     const id = `${sessionId}:${agent}`
     const road = roads.get(id)
     if (road === undefined) return pendingLaunches.has(id) && pendingLaunches.get(id)?.aborted !== true

@@ -13,7 +13,7 @@ function seatsNamed(seats: readonly BoardSeat[]): string {
 }
 
 export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, delivery?: 'mirror'): BoardReceipt {
-  const { transaction, sessionId, db, checkPrincipal, resolveMentions, teamOf, now, seats, captainId, boardId, waveId, appendEvent, wakes, roster, publish, isCloudSeat } = ctx
+  const { transaction, sessionId, db, checkPrincipal, resolveMentions, teamOf, seats, captainId, boardId, waveId, appendEvent, wakes, roster, publish, isCloudSeat } = ctx
   let result: BoardReceipt
   try {
     result = transaction(() => {
@@ -48,7 +48,7 @@ export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, del
       const addressing = resolveMentions(post.mentions)
       const team = teamOf(p.author.agentId)
       if (!mirrored && addressing.unknownMentions.length > 0 && addressing.mentions.length === 0 && team === undefined && !post.mentions.some(name => name.toLowerCase() === 'main')) return { ok: false, reason: `no seat named ${addressing.unknownMentions.join(', ')} — ${seatsNamed(seats().filter(seat => seat.agent !== 'main' && seat.agent !== p.author.agentId))}a seat exists once Crewmate launches it` }
-      const time = now()
+      const time = Date.now()
       const own = seats().find(seat => seat.agent === p.author.agentId)
       const declared = !mirrored && own ? parseBoardWait(post, own, seats()) : null
       const eventId = randomUUID()
@@ -101,7 +101,7 @@ export function post(ctx: StoreContext, p: BoardPrincipal, input: BoardPost, del
 }
 
 export function postOwner(ctx: StoreContext, p: BoardPrincipal, input: OwnerPostInput): OwnerPostReceipt {
-  const { transaction, checkPrincipal, db, seats, captainId, boardId, waveId, now, appendEvent, wakes, publish } = ctx
+  const { transaction, checkPrincipal, db, seats, captainId, boardId, waveId, appendEvent, wakes, publish } = ctx
   let result: ReturnType<BoardStore['postOwner']>
   try {
     result = transaction(() => {
@@ -134,7 +134,7 @@ export function postOwner(ctx: StoreContext, p: BoardPrincipal, input: OwnerPost
         if (recipients.length !== 1) return { ok: false, reason: 'Name one enrolled crewmate.', candidates: (recipients.length ? recipients : roster).map(seat => roster.filter(other => other.name.toLowerCase() === seat.name.toLowerCase()).length > 1 ? `${seat.name} (${seat.agent})` : seat.name) }
         channel = { kind: 'whisper', target: recipients[0]!.name }; address = recipients[0]!.name
       } else return { ok: false, reason: 'Use general, team or whisper.' }
-      const event: BoardEvent = { schema: 1, boardId, waveId, seq: 0, eventId: randomUUID(), author: { ...p.author, agentId: 'owner' }, authorName: 'owner', authorRole: 'owner', kind: 'ask', text: input.text, clientOpId: input.clientOpId, channel, addresses: [address, 'main'], mentions: [...new Set(['main', ...recipients.map(seat => seat.agent)])], recipients: seats().filter(seat => seat.agent === 'main' || recipients.some(recipient => recipient.agent === seat.agent)), relatedTasks: [], files: [], refs: [], createdAt: new Date(now()).toISOString(), payloadDigest: hash, threadId: randomUUID(), policyRevision: 1 }
+      const event: BoardEvent = { schema: 1, boardId, waveId, seq: 0, eventId: randomUUID(), author: { ...p.author, agentId: 'owner' }, authorName: 'owner', authorRole: 'owner', kind: 'ask', text: input.text, clientOpId: input.clientOpId, channel, addresses: [address, 'main'], mentions: [...new Set(['main', ...recipients.map(seat => seat.agent)])], recipients: seats().filter(seat => seat.agent === 'main' || recipients.some(recipient => recipient.agent === seat.agent)), relatedTasks: [], files: [], refs: [], createdAt: new Date().toISOString(), payloadDigest: hash, threadId: randomUUID(), policyRevision: 1 }
       appendEvent(event)
       const waiting = wakes.posted(event, seats().filter(seat => seat.cloud === undefined))
       for (const recipient of new Set([...event.mentions, ...waiting])) db.prepare('INSERT INTO deliveries (recipient, event, mode) VALUES (?, ?, ?)').run(recipient, event.eventId, recipient === 'main' || waiting.includes(recipient) ? 'mention-wake-body' : 'mention-body')

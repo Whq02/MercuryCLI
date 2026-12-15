@@ -32,7 +32,7 @@ function urgentSeats(seats: readonly BoardSeat[], principal: BoardPrincipal, pos
 
 export const tail: BoardModule['tail'] = record => {
   if (!existsSync(record.path)) throw new Error('The saved board is no longer available.')
-  return open(record.path, record.sessionId, Date.now, true)
+  return open(record.path, record.sessionId, true)
 }
 
 export const page: BoardModule['page'] = (record, before, thread, team) => {

@@ -182,7 +182,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
       }
       ctx.db.prepare('DELETE FROM enrollments WHERE agent = ?').run(agent)
       const held = ctx.db.prepare("SELECT 1 FROM deliveries d JOIN events e ON e.id = d.event WHERE e.author = ? AND d.mode = 'mention-held' AND d.state = 'pending' LIMIT 1").get(agent)
-      if (held != null) pendingHeldDelay = Math.max(0, Number(existingCloud.next_wake_at) - ctx.now())
+      if (held != null) pendingHeldDelay = Math.max(0, Number(existingCloud.next_wake_at) - Date.now())
       return
     }
 
@@ -252,7 +252,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
         if (!leaseMatches()) return
         const row = ctx.db.prepare('SELECT next_wake_at FROM cloud_seats WHERE agent = ?').get(agent)
         if (row == null) return
-        const now = ctx.now()
+        const now = Date.now()
         const nextWakeAt = Number(row.next_wake_at)
         if (now < nextWakeAt) {
           rearmMs = nextWakeAt - now
@@ -340,7 +340,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
 
   const opTimes: number[] = []
   const withinOpRate = (): boolean => {
-    const now = ctx.now()
+    const now = Date.now()
     const cutoff = now - CLOUD_OPS_WINDOW_MS
     while (opTimes.length > 0 && opTimes[0]! <= cutoff) opTimes.shift()
     if (opTimes.length >= CLOUD_OPS_PER_SECOND) return false
@@ -520,7 +520,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
 
       if (resolved.size === 0) return { ok: false, reason: ADDRESS_REFUSAL }
 
-      const time = ctx.now()
+      const time = Date.now()
       const cloudRow = ctx.db.prepare('SELECT target, posts_run, next_wake_at, muted_window_until, muted_run FROM cloud_seats WHERE agent = ?').get(agent)!
       const postsRun = Number(cloudRow.posts_run)
       if (postsRun >= CLOUD_RUN_POSTS) {

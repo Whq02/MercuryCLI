@@ -17,7 +17,6 @@ interface SaturnNeeds {
 export function armSaturn(state: DaemonRunState, { concourseDispatchHandler, warmAdmitDoors }: SaturnNeeds): void {
   state.stopSaturnTicker = atBootStep(state, 'the Saturn ticker')(startSaturnTicker(
     {
-      now: () => Date.now(),
       records: () => {
         const superseded = state.planeServedByOther !== null && isProcessAlive(state.planeServedByOther.pid)
         return Object.values(readSessionWorkers()).filter(r => r.endedAt === undefined && (superseded ? (state.roster?.has(r.runnerId).alive ?? false) : !(state.handover?.holds(r.runnerId) ?? false)))
