@@ -192,7 +192,6 @@ function UrlElicitationDialog({
         {phase === 'prompt' ? (
           <>
             <UrlWithBoldHost url={url} />
-            {event.riskPosture ? <Text dimColor>{event.riskPosture}</Text> : null}
             <Box gap={2}>
               <Text inverse={promptButton === 0}> Open and accept </Text>
               <Text inverse={promptButton === 1}> Decline </Text>

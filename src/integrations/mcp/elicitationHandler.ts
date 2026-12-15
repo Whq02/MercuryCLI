@@ -23,7 +23,6 @@ export type ElicitationRequestEvent = {
     actionLabel?: string
   }
   completed?: boolean
-  riskPosture?: string
 }
 
 type ElicitationPhase = 'entered' | 'left'
