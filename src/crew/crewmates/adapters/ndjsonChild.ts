@@ -19,7 +19,6 @@ export interface NdjsonChildLike {
   killAndWait?(graceMs?: number): Promise<void>
 }
 
-export type SpawnImpl = (cmd: string, args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv }) => NdjsonChildLike
 
 export function realNdjsonChild(
   cmd: string,
