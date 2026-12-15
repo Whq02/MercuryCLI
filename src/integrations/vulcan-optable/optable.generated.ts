@@ -8,7 +8,7 @@ export interface VulcanOp {
   args: Readonly<Record<string, string>>
 }
 
-export const VULCAN_OPTABLE_DIGEST = 'aca17ef38cf900db07471f207ba3d632d57fc859fa98c6b8385576e194afc586'
+export const VULCAN_OPTABLE_DIGEST = 'ea32ebe92d2ed05ed3c84987354fa9a277955c5793f58c2d2dbd7ce3f9046905'
 
 export const VULCAN_STEP_WALL_MS_PER_FRAME = 50
 
