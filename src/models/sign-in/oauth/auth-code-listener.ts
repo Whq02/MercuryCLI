@@ -10,15 +10,10 @@ const TAB_FETCH_MS = 1_000
 export class AuthCodeListener {
   private answers: SignInResultSlot | null = null
   private port = 0
-  private readonly callbackPath: string
   private pendingVerdict: ((verdict: SignInVerdict) => void) | null = null
   private pendingResolve: ((code: string) => void) | null = null
   private pendingReject: ((error: Error) => void) | null = null
   private expectedState: string | null = null
-
-  constructor(callbackPath: string = '/callback') {
-    this.callbackPath = callbackPath
-  }
 
   start(): Promise<number> {
     return new Promise<number>((resolvePromise, rejectPromise) => {
@@ -26,7 +21,7 @@ export class AuthCodeListener {
         roadKind: 'sign-in',
         look: signInPageLook(),
         providerName: 'Anthropic',
-        callbackPath: this.callbackPath,
+        callbackPath: '/callback',
         expectedState: () => this.expectedState,
         redeem: code =>
           new Promise<SignInVerdict>(show => {
