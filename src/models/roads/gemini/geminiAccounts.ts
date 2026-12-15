@@ -55,7 +55,6 @@ import { geminiKeyRoad, type GeminiInteractionsRoad } from './geminiInteractions
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { startTimeout } from '../../../platform/async/timers.js'
 
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta'
@@ -781,8 +780,8 @@ export interface GeminiConnectHandles {
   cancel(reason?: string): void
 }
 
-export function geminiOauthClientMissingCopy(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  if (geminiOauthClientConfig(env)) return undefined
+export function geminiOauthClientMissingCopy(): string | undefined {
+  if (geminiOauthClientConfig()) return undefined
   return 'Google OAuth needs your own OAuth client (Google Cloud Console → Credentials → OAuth client ID, type "Desktop app"): set MERCURY_GEMINI_OAUTH_CLIENT_ID (+_SECRET) or store it from this screen. API-key sign-in needs no client.'
 }
 
@@ -1019,9 +1018,7 @@ export function beginGeminiBrowserConnect(opts?: GeminiConnectOptions): GeminiCo
   const fetchImpl = getApiFetch()
 
   if (!client) {
-    const result = new Promise<GeminiAccountRef>((_resolve, reject) => {
-      startTimeout(() => reject(new Error(geminiOauthClientMissingCopy(env)!)), 0)
-    })
+    const result = Promise.reject<GeminiAccountRef>(new Error(geminiOauthClientMissingCopy()!))
     return {
       authorizeUrl: '',
       result,
@@ -1178,9 +1175,7 @@ export function beginGeminiAiPlanBrowserConnect(opts?: GeminiConnectOptions): Ge
   const tokenUrl = geminiAiPlanAddress('token', googleOauthTokenBase(env))
   const refused = !client ? `No OAuth client is set for the ${GEMINI_AI_PLAN_LABEL}.` : authUrl === undefined ? geminiAiPlanAddressRefusedWords('authorize') : tokenUrl === undefined ? geminiAiPlanAddressRefusedWords('token') : undefined
   if (!client || authUrl === undefined || tokenUrl === undefined) {
-    const result = new Promise<GeminiAccountRef>((_resolve, reject) => {
-      startTimeout(() => reject(new Error(refused)), 0)
-    })
+    const result = Promise.reject<GeminiAccountRef>(new Error(refused))
     return { authorizeUrl: '', result, completeWithRedirect: () => {}, cancel: () => {} }
   }
   const verifier = generateCodeVerifier()
