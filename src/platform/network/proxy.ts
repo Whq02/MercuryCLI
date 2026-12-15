@@ -262,7 +262,7 @@ export function getWebSocketProxyAgent(url: string): HttpsProxyAgent<string> | u
   return proxy ? getTunnelAgent(proxy) : undefined
 }
 
-export function getWebSocketProxyUrl(url: string): string | undefined {
+function getWebSocketProxyUrl(url: string): string | undefined {
   const proxy = getProxyUrl()
   return proxy && !shouldBypassProxy(url) ? proxy : undefined
 }
