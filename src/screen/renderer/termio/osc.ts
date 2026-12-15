@@ -318,10 +318,3 @@ export function link(url: string, params?: Record<string, string>): string {
 }
 
 export const LINK_END = osc(OSC.HYPERLINK, '', '')
-
-
-export const CLEAR_TAB_STATUS = osc(OSC.TAB_STATUS, 'indicator=', 'status=', 'status-color=')
-
-export function supportsTabStatus(): boolean {
-  return false
-}

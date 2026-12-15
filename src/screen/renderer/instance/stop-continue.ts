@@ -7,7 +7,6 @@ import { shutdownReleaseObligations } from '../root/terminalModeLedger.js'
 import { extendedKeysSupportedNow } from '../terminal-session/capabilities.js'
 import { writeAllSync, streamTakesWrites } from '../terminal-session/frameDelivery.js'
 import { HIDE_CURSOR } from '../../../platform/terminal/dec.js'
-import { supportsTabStatus } from '../termio/osc.js'
 import { reenterAltScreen } from './alt-screen.js'
 import { drainStdin } from './stdin.js'
 import type ScreenInstance from '../screenInstance.js'
@@ -28,7 +27,6 @@ export function detachStopListeners(this: Pick<ScreenInstance, 'stopListenersAtt
 export function teardownHost(this: Pick<ScreenInstance, 'options' | 'altScreenActive'>): TeardownHost {
   return {
     altScreenActive: this.altScreenActive,
-    tabStatusSupported: supportsTabStatus(),
     write: bytes => {
       writeAllSync(1, Buffer.from(bytes, 'utf8'))
     },

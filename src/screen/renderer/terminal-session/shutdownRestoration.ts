@@ -10,7 +10,6 @@ import { resolveTerminalExperience } from './terminalExperience.js'
 import { terminalTextCells } from './terminalTextCells.js'
 import { BIDI_IMPLICIT, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS } from '../../../platform/terminal/csi.js'
 import { DBP, DFE, DISABLE_ALTERNATE_SCROLL, DISABLE_MOUSE_TRACKING, EXIT_ALT_SCREEN, SHOW_CURSOR } from '../../../platform/terminal/dec.js'
-import { CLEAR_TAB_STATUS, supportsTabStatus, wrapForMultiplexer } from '../termio/osc.js'
 import { CLEAR_ITERM2_PROGRESS, CLEAR_TERMINAL_TITLE } from '../../../platform/terminal/oscCodes.js'
 import { binaryName } from '../../../platform/settings/config.js'
 import { getCurrentSessionTitle, sessionIdExists } from '../../../sessions/transcripts/sessionStorage.js'
@@ -122,13 +121,6 @@ export function cleanupTerminalModes(): void {
     if (owed.has('progress-ring')) {
       tail += CLEAR_ITERM2_PROGRESS
       noteModeSettledEverywhere('progress-ring')
-    }
-    try {
-      if (supportsTabStatus()) {
-        tail += wrapForMultiplexer(CLEAR_TAB_STATUS)
-      }
-    } catch (error) {
-      passedOver(error)
     }
     if (owed.has('terminal-title')) {
       try {

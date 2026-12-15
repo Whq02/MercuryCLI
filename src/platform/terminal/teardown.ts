@@ -3,7 +3,7 @@ import { BIDI_IMPLICIT, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS } from
 import { CLEAR_ITERM2_PROGRESS } from './oscCodes.js'
 
 type TeardownStep =
-  | { kind: 'bytes'; when: 'alt-only' | 'always' | 'tab-status' | 'extended-csi' | 'explicit-bidi'; bytes: string; why: string }
+  | { kind: 'bytes'; when: 'alt-only' | 'always' | 'extended-csi' | 'explicit-bidi'; bytes: string; why: string }
   | { kind: 'pointer-reset'; why: string }
   | { kind: 'drain-stdin'; why: string }
 
@@ -36,10 +36,4 @@ export const TEARDOWN_SUITE: readonly TeardownStep[] = Object.freeze([
   { kind: 'bytes', when: 'always', bytes: DBP, why: 'bracketed paste off' },
   { kind: 'bytes', when: 'always', bytes: SHOW_CURSOR, why: 'the cursor back' },
   { kind: 'bytes', when: 'always', bytes: CLEAR_ITERM2_PROGRESS, why: 'iTerm2 progress bar clear' },
-  {
-    kind: 'bytes',
-    when: 'tab-status',
-    bytes: '',
-    why: "tab status (OSC 21337) clear so a stale dot doesn't linger",
-  },
 ])
