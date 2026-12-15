@@ -36,20 +36,17 @@ disappears.
 
 ## The four words
 
-`/phone` alone tells you whether the door is on, which address Tailscale
-publishes for it and whether Mercury has answered there. It lists the paired
+`/phone` alone tells you whether the door is on and which address Tailscale
+publishes for it. It lists the paired
 phones and the four commands below. It does not change your settings or
 issue a pairing code.
 
 **`/phone on`** starts Mercury’s daemon if needed, opens the door and asks
-Tailscale to publish a private HTTPS address for it. Mercury checks that
-address from this computer before saying it is ready.
+Tailscale to publish a private HTTPS address for it.
 
-The first time, Tailscale may need a minute to get a certificate. If the
-address is published but not yet answering, **leave the door on**. Mercury
-checks again in the background. Type `/phone` to see what it knows now.
-Once Mercury gets an answer, the next `/phone` says so. You don’t need to
-turn the door off and on again.
+The first time, Tailscale may need a minute to get a certificate before your
+phone can open the address. Leave the door on; you don’t need to turn it off
+and on again.
 
 Mercury opens the set-up page in your browser or gives you a link to open
 on this computer. It also shows a pairing code in groups of four. If you
@@ -255,7 +252,6 @@ only `/phone on` publishes it again. To use another account, type
 
 If the door was off and Tailscale **could not publish** the address, the
 door stays off. Follow the instruction below, then type `/phone on` again.
-This is different from a published address waiting for its first answer.
 
 | What you see | What to do |
 | --- | --- |
