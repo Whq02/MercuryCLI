@@ -85,7 +85,6 @@ function isHomeOrAbove(dir: string): boolean {
 }
 
 function heapCrowded(): boolean {
-  if (process.versions.bun !== undefined) return false
   const heap = getHeapStatistics()
   return heap.used_heap_size > heap.heap_size_limit / 2
 }
