@@ -1545,11 +1545,7 @@ Run `/accounts` to see every connected account and API key across all providers:
   secret is optional; the id is kept for good, so the next sign-in starts at
   step 6); 6. Sign in with Google in the browser (Continue past "Google
   hasn't verified this app", then Allow). A sign-in Google refuses with
-  `access_denied` returns the card to step 3 with its page open. The Console
-  addresses are dated facts (observed 2026-09-20) kept beside the words; the
-  release-day check fetches each one and refuses a dead host, and a page that
-  moved still shows its words and its address on the card. The scopes stay
-  Google's two.
+  `access_denied` returns the card to step 3 with its page open. The scopes stay Google's two.
   Google-account chats use the native generation endpoint and preserve signed
   response parts across tool rounds and resume, as Google returned
   them (a signature that streams in after the text rides the text part it

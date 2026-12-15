@@ -63,8 +63,7 @@ live:
 - **Synchronized output** starts from the environment (known hosts; `tmux`
   answers no) and is upgraded by a boot-time probe of mode 2026, so a
   frame painted after the probe sees the truth even when the boot-time read
-  could not. `MERCURY_FORCE_SYNC_OUTPUT` (opt-in) forces it on for paint
-  captures; tmux still wins.
+  could not.
 - **The terminal's name**, asked of the terminal itself (XTVERSION), which
   survives SSH where `TERM_PROGRAM` does not.
 

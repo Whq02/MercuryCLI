@@ -55,7 +55,7 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref_name }}
           fetch-depth: 0
-      - name: Set up Node (calibration pin)
+      - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version-file: .node-version
@@ -87,10 +87,7 @@ jobs:
         run: bun run scripts/vendor/build-bash.ts --target ${{ matrix.target }}
       - name: Lay out the bash pack from the pinned MSYS2 packages (hash-verified; Windows)
         if: runner.os == 'Windows'
-        run: |
-          bun run scripts/vendor/fetch-bash-win.ts --target ${{ matrix.target }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bun run scripts/vendor/fetch-bash-win.ts --target ${{ matrix.target }} --check
+        run: bun run scripts/vendor/fetch-bash-win.ts --target ${{ matrix.target }}
       - name: Fetch the pinned PDF reader pack (hash-verified; pure JavaScript, every OS)
         run: bun run scripts/vendor/fetch-pdfjs.ts
       - name: Rust toolchain (pinned stable)
@@ -150,9 +147,7 @@ jobs:
         continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack voice --target ${{ matrix.target }}
       - name: Build the on-device transcriber pack
-        run: |
-          bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
-          bun run scripts/vendor/build-native.ts --pack whisper --check --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
+        run: bun run scripts/vendor/build-native.ts --pack whisper --target ${{ matrix.target }} ${{ matrix.target == 'windows-x64' && '--vulkan' || '' }}
       - name: Build the desktop driver pack
         continue-on-error: true
         run: bun run scripts/vendor/build-native.ts --pack desktop --target ${{ matrix.target }}

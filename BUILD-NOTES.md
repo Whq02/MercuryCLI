@@ -170,7 +170,7 @@ against their checked-in lock files before a byte is consumed.
   digest from that version's `SHASUMS256.txt`; the version equals
   `.node-version`); the cache is reproduced by
   `bun run scripts/vendor/fetch-node.ts` (use
-  `--platform <p>` / `--all` prepare other platforms' caches). The manifest's
+  `--platform <p>` or `--all` to prepare other platforms' caches). The manifest's
   `runtime` record carries version · platform · the archive digest · the
   shipped binary's digest; the launchers resolve `MERCURY_NODE`, then this
   directory, then a PATH node. Absent ⇒ degraded `runtime` (the launchers fall
@@ -248,7 +248,7 @@ against their checked-in lock files before a byte is consumed.
   bundled engine).
 - **debugpy** (optional). The Python debug adapter, an extracted wheel under
   `dist/vendor/debugpy/`. Truth is `vendor/debugpy.lock.json`
-  (version · wheel · sha256 · adapter entry); the local cache is reproduced
+  (version · wheel · sha256 · adapter entry); the local cache is reproduced with
   `bun run scripts/vendor/fetch-debugpy.ts`. No cache ⇒ the build succeeds degraded
   (`python-debugger`) and the runtime falls back to an installed debugpy
   module. `MERCURY_BUILD_NO_VENDOR_DEBUGPY=1` forces the degraded arm.
@@ -263,7 +263,7 @@ against their checked-in lock files before a byte is consumed.
   (vscode-js-debug's DAP server), an extracted release tarball under
   `dist/vendor/js-debug/` (pure JS under Mercury's node prerequisite; a
   multi-session adapter — the debugger's child-session road drives it).
-  Truth is `vendor/js-debug.lock.json` (version · tarball · sha512); cache
+  Truth is `vendor/js-debug.lock.json` (version · tarball · sha512); cache via
   `bun run scripts/vendor/fetch-js-debug.ts`. The
   build writes a one-line `{"type":"commonjs"}` `package.json` into the
   vendored tree so node classes the CJS server correctly under any ancestor
@@ -324,7 +324,7 @@ runtime, pythonRuntime, splash, voiceInput, desktopDriver, shellEngine,
 bash, onDeviceTranscriber, semanticEmbedder, typescript, treeSitter,
 imageProcessing, documentLibraries, degraded}`. The runtime tool catalog does not read it — it probes the real
 binary state live, which agrees by construction since both derive from the
-same vendored files. `bundleSha256` names the exact bundle bytes;
+same vendored files. `bundleSha256` names the exact bundle bytes.
 
 ## Build time
 
