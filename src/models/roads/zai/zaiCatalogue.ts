@@ -99,33 +99,29 @@ async function fetchZaiLiveModels(opts: {
 
 type ZaiPlanLearning =
   | { plan: ZaiKeyPlanWord; models: ZaiLiveModel[]; fetchedAtMs: number }
-  | { plan: undefined; refused: boolean; error: Error }
+  | { plan: undefined; error: Error }
 
 export async function learnZaiKeyPlan(key: string): Promise<ZaiPlanLearning> {
   const env = hostEnv()
-  const asked = new Set<string>()
-  let refusal: ZaiCatalogueHttpError | undefined
-  for (const plan of ['general', 'coding'] as const) {
-    const baseUrl = zaiApiBase(env, plan)
-    if (asked.has(baseUrl)) continue
-    asked.add(baseUrl)
+  const readPlan = async (plan: ZaiKeyPlanWord, baseUrl: string): Promise<ZaiPlanLearning> => {
     try {
       const result = await fetchZaiLiveModels({ baseUrl, key })
       rememberZaiKeyPlan(key, plan)
       return { plan, models: result.models, fetchedAtMs: result.fetchedAtMs }
     } catch (error) {
-      if (error instanceof ZaiCatalogueHttpError && error.refused) {
-        refusal ??= error
-        continue
-      }
-      return { plan: undefined, refused: false, error: error instanceof Error ? error : new Error(String(error).split(key).join('[redacted]')) }
+      return { plan: undefined, error: error instanceof Error ? error : new Error(String(error).split(key).join('[redacted]')) }
     }
   }
-  const first = refusal ?? new ZaiCatalogueHttpError(401)
+  const general = zaiApiBase(env, 'general')
+  const first = await readPlan('general', general)
+  if (first.plan !== undefined || !(first.error instanceof ZaiCatalogueHttpError && first.error.refused)) return first
+  const coding = zaiApiBase(env, 'coding')
+  if (coding === general) return first
+  const second = await readPlan('coding', coding)
+  if (second.plan !== undefined || !(second.error instanceof ZaiCatalogueHttpError && second.error.refused)) return second
   return {
     plan: undefined,
-    refused: true,
-    error: asked.size > 1 ? new ZaiCatalogueHttpError(first.status, first.said !== undefined ? { message: first.said } : {}, '', ' on the general base and on the Coding Plan base') : first,
+    error: new ZaiCatalogueHttpError(first.error.status, first.error.said !== undefined ? { message: first.error.said } : {}, '', ' on the general base and on the Coding Plan base'),
   }
 }
 
