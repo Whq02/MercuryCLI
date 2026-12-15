@@ -29,7 +29,6 @@ import { useSignInEpoch } from '../../models/sign-in/account-ledger/useSignInEpo
 import { useCatalogueEpoch } from '../model-picker/useCatalogueEpoch.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { formatDuration, formatNumber } from '../../platform/text/format.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { useShortcutDisplay } from '../keys/useShortcutDisplay.js'
 import { calculateTokenWarningState } from '../../engine/compaction-window/autoFoldWindow.js'
 import { foldLineOfView } from '../../engine/context-window/contextFill.js'
@@ -112,13 +111,6 @@ const LOGIN_COMMAND = '/logins'
 
 const subscribeFocusedModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
 const getFocusedModel = (): string => getFocusedSessionConnector().modelFacts().effective
-
-function FaultInjector(): React.ReactNode {
-  if (flagEnv('MERCURY_RENDER_FAULT') === 'message') {
-    throw new Error('MERCURY_RENDER_FAULT: injected notifications fault')
-  }
-  return null
-}
 
 const EXTRA_USAGE_TEXT = 'Anthropic says this account is on extra usage'
 
@@ -247,7 +239,6 @@ function NotificationsColumn({
       alignItems={alignStart ? 'flex-start' : 'flex-end'}
       overflow="hidden"
     >
-      <FaultInjector />
       {showExtraUsage ? (
         <Text dimColor wrap="truncate-end">
           {EXTRA_USAGE_TEXT}

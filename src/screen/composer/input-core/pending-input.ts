@@ -216,24 +216,6 @@ export function registerInterceptors(next: EditInterceptors): () => void {
   }
 }
 
-export function resetPendingInputForTests(): void {
-  draft = { text: '', cursorOffset: 0, mode: 'prompt', pastedContents: {} }
-  stash = undefined
-  restoredPrompt = undefined
-  staged = null
-  interceptors = {}
-  initialized = false
-  owningSessionId = null
-  editSeq = 0
-  commitSeq = 0
-  typedIn = false
-  if (suppressionTimer !== null) {
-    stopTimeout(suppressionTimer)
-    suppressionTimer = null
-  }
-}
-
-
 function armSuppressionTimer(nonempty: boolean): void {
   if (suppressionTimer !== null) {
     stopTimeout(suppressionTimer)

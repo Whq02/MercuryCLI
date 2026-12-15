@@ -1,7 +1,5 @@
 import React, { useRef, useState, useSyncExternalStore } from 'react'
 import { usePublish } from '../effects/effects.js'
-import { appendFileSync } from 'node:fs'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { AppState } from '../app-state/AppState.js'
@@ -59,15 +57,6 @@ import { formatResetTime } from '../../platform/text/format.js'
 import { useNowTick } from '../widgets/components.js'
 import type { OverlaySurface } from './composerOverlay.js'
 import { applyModelSelectionOf, modelDoorsSurfaceOf } from './composerModelDoorsParts.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
-
-function traceCapHandoff(ev: string, fields: Record<string, unknown>): void {
-  const path = flagEnv('MERCURY_CONNECTOR_TRACE')
-  if (!path) return
-  try {
-    appendFileSync(path, `${JSON.stringify({ t: Date.now(), ev, ...fields })}\n`)
-  } catch (error) { passedOver(error) }
-}
 
 type ComposerModelDoorsInput = {
   overlay: OverlaySurface
@@ -139,7 +128,6 @@ export function useComposerModelDoors({
     const intent = capHandoffIntentRef.current
     capHandoffIntentRef.current = null
     if (intent !== null && landed) noteCapHandoff(intent.homeModel, intent.homeFamily)
-    if (intent !== null && landed) traceCapHandoff('cap-handoff-noted', { ...intent })
   }
   useSyncExternalStore(subscribeUsageRecord, getUsageRecordVersion, getUsageRecordVersion)
   useSyncExternalStore(subscribeOpenaiObserved, getOpenaiObservedVersion, getOpenaiObservedVersion)
@@ -267,7 +255,6 @@ export function useComposerModelDoors({
     const liveRoute = declaredRouteOf(effective)
     const noted = capHandoffState()
     if (noted !== null && liveRoute === noted.homeFamily && modelFactsNow.pendingSwitch === null && appStateStore.getState().pendingModelSwitch === null) {
-      traceCapHandoff('cap-handoff-self-heal', { ...noted, effective, pendingSwitch: modelFactsNow.pendingSwitch })
       noteCapReturn()
       return
     }

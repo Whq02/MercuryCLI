@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve } from 'node:path'
 import { execa } from 'execa'
 import { execFileNoThrow } from '../../platform/processes/execFileNoThrow.js'
@@ -53,13 +53,6 @@ function nextPasteArtifactPath(): string {
   return join(pasteArtifactDir(), `paste-${pasteSequence}-${randomBytes(4).toString('hex')}.png`)
 }
 
-
-function fixtureClipboardFile(): string | null {
-  const file = flagEnv('MERCURY_CLIPBOARD_IMAGE_FILE')
-  return file !== undefined && file.trim() !== '' ? file : null
-}
-
-
 export async function hasImageInClipboard(): Promise<boolean> {
   try {
     return await checkClipboardImage(clipboardPlatform())
@@ -71,8 +64,6 @@ export async function hasImageInClipboard(): Promise<boolean> {
 
 
 async function checkClipboardImage(platform: ClipboardPlatform): Promise<boolean> {
-  const fixture = fixtureClipboardFile()
-  if (fixture !== null) return getFsImplementation().existsSync(fixture)
   if (platform === 'darwin') {
     return (await execFileNoThrow('osascript', ['-e', 'the clipboard as «class PNGf»'])).code === 0
   }
@@ -87,16 +78,6 @@ async function checkClipboardImage(platform: ClipboardPlatform): Promise<boolean
 }
 
 async function saveClipboardImage(platform: ClipboardPlatform, path: string): Promise<boolean> {
-  const fixture = fixtureClipboardFile()
-  if (fixture !== null) {
-    try {
-      await copyFile(fixture, path)
-      return true
-    } catch (error) {
-      passedOver(error)
-      return false
-    }
-  }
   if (platform === 'darwin') {
     return (await execFileNoThrow('osascript', [
       '-e', `set theFile to open for access POSIX file "${path}" with write permission`,

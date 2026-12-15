@@ -6,8 +6,6 @@ import { basename } from 'node:path'
 import instances from '../renderer/instances.js'
 import { expandPastedTextRefs, formatPastedTextRef, getPastedTextRefNumLines } from '../../sessions/promptHistory.js'
 import type { PastedContent } from '../../platform/config/schema.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { classifyGuiEditor, editorDisplayName, editorRefusalLine, resolveExternalEditor, shownEditorValue, type EditorVariable } from '../../platform/editor/externalEditor.js'
 import { editorInvocationOf, promptEditorSpawnSpec } from '../../platform/host-os/spawn.js'
@@ -146,7 +144,6 @@ async function editFileInEditorInner(filePath: string): Promise<EditorResult> {
     } else {
       instance.exitAlternateScreen()
     }
-    simulateConsoleFaultAfterHandback()
   }
 }
 
@@ -154,21 +151,8 @@ function editorNamed(variable: EditorVariable, value: string, executable: string
   return variable === 'default' ? editorDisplayName(basename(executable)) : `${variable}=${shownEditorValue(value)}`
 }
 
-const EDITOR_HANDOVER_FAULT_FLAG = 'MERCURY_EDITOR_HANDOVER_FAULT'
-
-function simulateConsoleFaultAfterHandback(): void {
-  const shape = flagEnv(EDITOR_HANDOVER_FAULT_FLAG)?.trim()
-  if (shape !== 'read' && shape !== 'mode') return
-  const syscall = shape === 'read' ? 'read' : 'setRawMode'
-  const fault = Object.assign(new Error(`${syscall} EIO: simulated console fault after the editor hand-back`), { code: 'EIO', syscall })
-  logForDebugging(`${EDITOR_HANDOVER_FAULT_FLAG}=${shape}: raising a simulated stdin ${syscall} fault after the editor hand-back`, { level: 'warn' })
-  if (shape === 'read') process.stdin.destroy(fault)
-  else process.stdin.emit('error', fault)
-}
-
 function collapseUnmodifiedPastes(
   editedText: string,
-  _originalPrompt: string,
   pastedContents: Record<number, PastedContent>,
 ): string {
   let result = editedText
@@ -202,7 +186,7 @@ export async function editPromptInEditor(
       edited = edited.slice(0, -1)
     }
     if (pastedContents) {
-      edited = collapseUnmodifiedPastes(edited, currentPrompt, pastedContents)
+      edited = collapseUnmodifiedPastes(edited, pastedContents)
     }
     return { content: edited }
   } finally {

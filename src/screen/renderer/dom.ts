@@ -48,10 +48,8 @@ export type DOMElement = {
   _eventHandlers?: Record<string, unknown>
   debugOwnerChain?: string[]
   onRender?: () => void
-  onImmediateRender?: () => void
   onComputeLayout?: () => void
   focusManager?: FocusManager
-  hasRenderedContent?: boolean
   __prevOwnBg?: Color
   __prevUniformBg?: Color
   __prevOpaque?: boolean

@@ -169,7 +169,6 @@ export default class ScreenInstance {
     this.rootNode.focusManager = this.focusManager
     this.renderer = createRenderer(this.rootNode, this.stylePool)
     this.rootNode.onRender = this.scheduleRender
-    this.rootNode.onImmediateRender = this.onRender
     this.rootNode.onComputeLayout = this.layoutAfterCommit
     const tell =
       (prefix: string) =>

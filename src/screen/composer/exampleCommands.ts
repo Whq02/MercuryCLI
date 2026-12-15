@@ -54,7 +54,7 @@ function chooseFiles(paths: string[], count: number): string[] {
 
 async function gatherFiles(): Promise<string[]> {
   try {
-    if (process.env.NODE_ENV === 'test' || env.platform === 'win32' || !(await getIsGit())) return []
+    if (env.platform === 'win32' || !(await getIsGit())) return []
     const counts = new Map<string, number>()
     const email = await getGitEmail()
     const flags = ['--pretty=format:', '--name-only', '--diff-filter=M']

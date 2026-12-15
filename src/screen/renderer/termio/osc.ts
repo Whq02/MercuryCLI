@@ -1,4 +1,3 @@
-import { CLIPBOARD_FILE_ROUTE, writeClipboardFile } from './clipboardFile.js'
 import { env } from '../../../platform/environment/env.js'
 import { execFileNoThrow } from '../../../platform/processes/execFileNoThrow.js'
 import { BEL, ESC, SEP } from '../../../platform/terminal/ansi.js'
@@ -162,7 +161,7 @@ function terminalDropsOsc52(env: NodeJS.ProcessEnv = hostEnv()): boolean {
 
 export interface ClipboardReceipt {
   sequence: string
-  settled: Array<NativeRoute | 'tmux-buffer' | typeof CLIPBOARD_FILE_ROUTE>
+  settled: Array<NativeRoute | 'tmux-buffer'>
   osc52Emitted: boolean
   noRoad: boolean
   confirmation: string
@@ -189,17 +188,6 @@ function publishClipboardReceipt(receipt: ClipboardReceipt): ClipboardReceipt {
 }
 
 async function copyByRoads(text: string): Promise<ClipboardReceipt> {
-  const written = writeClipboardFile(text)
-  if (written !== null) {
-    const failed = written === 'failed'
-    return {
-      sequence: '',
-      settled: failed ? [] : [CLIPBOARD_FILE_ROUTE],
-      osc52Emitted: false,
-      noRoad: failed,
-      confirmation: failed ? 'the clipboard file could not be written' : `copied (${CLIPBOARD_FILE_ROUTE})`,
-    }
-  }
   const native = hostEnv().SSH_CONNECTION ? null : copyNative(text)
   const tmuxLoaded = await tmuxLoadBuffer(text)
   const nativeRoute = await native

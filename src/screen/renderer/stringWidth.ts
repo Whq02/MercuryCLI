@@ -139,8 +139,6 @@ function correctedWidth(text: string): number {
   return cells
 }
 
-export const __correctedWidthForTest = correctedWidth
-
 export function stringWidth(input: string): number {
   if (typeof input !== 'string' || input === '') return 0
   let cells = 0

@@ -270,13 +270,7 @@ const reconciler = createReconciler<
     noteCommit(lastCommitMs)
     instanceCreations = 0
     container.onComputeLayout?.()
-    if (process.env.NODE_ENV !== 'test') {
-      container.onRender?.()
-      return
-    }
-    if (container.childNodes.length === 0 && container.hasRenderedContent) return
-    if (container.childNodes.length > 0) container.hasRenderedContent = true
-    container.onImmediateRender?.()
+    container.onRender?.()
   },
   preparePortalMount() {},
   appendChild: appendChildNode,
