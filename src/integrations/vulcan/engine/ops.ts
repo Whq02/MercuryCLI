@@ -197,7 +197,6 @@ async function engineCheck(a: Args, projectRoot: string): Promise<string> {
     tree: a.tree,
     shaders: a.shaders === undefined ? undefined : boolArg(a.shaders, true),
     parallel: intArg(a.parallel) ?? undefined,
-    run: typeof a.run === 'string' ? a.run : undefined,
   }
   return json(await runEngineCheck(projectRoot, checkArgs, { executable: exe.resolved }))
 }

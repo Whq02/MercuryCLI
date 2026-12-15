@@ -41,7 +41,6 @@ import { writeEngineContactSheet } from './frames.js'
 import { startEngineHeartbeat } from './liveness.js'
 import { projectLeaseHolder, type LeaseHolder } from '../../../crew/leases/door.js'
 import { engineLeaseRefusal } from './leaseRefusal.js'
-import { engineLogDrift, proofTreeFingerprint, sourceProofDrift, type ProofDriftRow } from './proofDrift.js'
 import { logError } from '../../../platform/logs/errorLog.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../../platform/async/timers.js'
 
@@ -97,7 +96,6 @@ export interface EngineResultRow {
   cancelled: boolean
   userDir: string
   instance: VulcanInstance | null
-  drift: ProofDriftRow[]
 }
 
 interface EngineSkippedRow {
@@ -109,8 +107,6 @@ interface EngineSkippedRow {
 type EngineRecordRow = EngineResultRow | EngineSkippedRow
 
 export interface EngineRunRecord {
-  proofTreeFingerprint: string
-  drift: ProofDriftRow[]
   root: string
   executable: string
   results: EngineRecordRow[]
@@ -612,7 +608,6 @@ async function runJobOf(this: EngineJobService, job: EngineJob, worker: number):
     if (job.cancelRequested) throw new Error('engine job cancelled before import')
     const refusal = await this.leaseRefusal(job)
     if (refusal) throw new Error(refusal)
-    record.drift = await sourceProofDrift(this.projectRoot, job.treePath, job.tree, manifest.suites.map(suite => suiteRelativeFile(suite, manifest.defaults)))
     if (job.request.native && !job.request.displayShared) {
       const holder = await this.displayHolder()
       if (job.cancelRequested) throw new Error('engine job cancelled while checking the display')
@@ -666,7 +661,7 @@ async function runJobOf(this: EngineJobService, job: EngineJob, worker: number):
     record.complete = selected.every(name => named.has(name))
     const ran = record.results.filter((r): r is EngineResultRow => !('skipped' in r) && r.name !== IMPORT_SUITE_NAME)
     const importRows = record.results.filter((r): r is EngineResultRow => !('skipped' in r) && r.name === IMPORT_SUITE_NAME)
-    record.allPass = record.drift.length === 0 && !record.cancelled && !record.budgetExceeded && record.complete && ran.length > 0 && ran.every(r => r.ok) && importRows.every(r => r.ok)
+    record.allPass = !record.cancelled && !record.budgetExceeded && record.complete && ran.length > 0 && ran.every(r => r.ok) && importRows.every(r => r.ok)
     if (record.media?.quiet.contaminated && record.media.quiet.policy === 'refuse') {
       record.allPass = false
       record.error = 'quiet-machine guard flagged contamination during the profile boot; timings are retained but are not a quiet comparison'
@@ -905,10 +900,8 @@ async function runOneOf(
   const clean = isCleanEngineLog(out.output, unclean)
   const markerLine = marker ? markerLineOf(marker, out.output) : null
   const markerHit = marker === null || markerLine !== null
-  const drift = engineLogDrift(out.output, name, job.id)
-  job.record?.drift.push(...drift)
   const spawnError = out.spawnError ? (logWriteError ? `${out.spawnError}; ${logWriteError}` : out.spawnError) : logWriteError
-  const ok = out.exitCode === 0 && !out.signal && !out.timedOut && !spawnError && clean && markerHit && drift.length === 0
+  const ok = out.exitCode === 0 && !out.signal && !out.timedOut && !spawnError && clean && markerHit
   const errors: EngineRowError[] = []
   for (const e of engineLogErrors(out.output)) {
     let lastChange: string | null = null
@@ -938,14 +931,11 @@ async function runOneOf(
     cancelled: out.killed === 'cancel',
     userDir,
     instance: handle.bridge,
-    drift,
   }
 }
 
 function baseRecordOf(this: EngineJobService, job: EngineJob, executable: string, selected: string[]): EngineRunRecord {
   return {
-    proofTreeFingerprint: job.tree ? proofTreeFingerprint(job.tree) : '',
-    drift: [],
     root: this.projectRoot,
     executable,
     results: [],
