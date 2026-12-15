@@ -4,7 +4,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import { resolveZaiDispatch } from './zaiAccounts.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { usagePollTtlMs } from '../usageFreshness.js'
+import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { wireInstant } from '../moonshot/moonshotUsageState.js'
 import { zaiApiBase } from './zaiClient.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -298,7 +298,7 @@ export function refreshZaiQuota(io?: ZaiUsageIo): Promise<ZaiObservedQuota | nul
   const now = io?.now?.() ?? Date.now()
   const env = io?.env ?? hostEnv()
   dropStale(env)
-  if (!io?.force && observed !== null && now - observed.observedAtMs < usagePollTtlMs()) {
+  if (!io?.force && observed !== null && now - observed.observedAtMs < USAGE_POLL_TTL_MS) {
     return Promise.resolve(observed)
   }
   if (inFlight) return inFlight

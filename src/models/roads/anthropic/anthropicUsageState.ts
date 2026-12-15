@@ -10,7 +10,7 @@ import { fetchUtilization, usageEndpointBase } from '../../usage/anthropicUsageF
 import { noteUsageRecordChanged, resetLimitsForCredentialSwitch, usagePayloadShapeWords } from './anthropicLimits.js'
 import { isOAuthTokenExpired } from '../../sign-in/oauth/client.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
-import { formatUsageAge, formatUsageAgeShort, usagePollTtlMs } from '../usageFreshness.js'
+import { formatUsageAge, formatUsageAgeShort, USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 type AnthropicUsageReadFailure = {
@@ -264,7 +264,7 @@ let currentEpisode: UsageReaderEpisodeRecord | undefined
 let operatorAdmitted = false
 
 function noteFailure(next: AnthropicUsageReadFailure, now: number): void {
-  const ttl = usagePollTtlMs()
+  const ttl = USAGE_POLL_TTL_MS
   const fresh = !sameEpisode(failure, next)
   if (fresh) operatorAdmitted = false
   failure = next
@@ -360,7 +360,7 @@ export function refreshAnthropicUsage(opts?: { reason?: 'open' | 'operator' | 's
   }
   if (reason !== 'operator' && reason !== 'sign-in') {
     if (retryAtMs !== undefined && at < retryAtMs) return Promise.resolve(anthropicUsageReadStatus())
-    if (lastAttemptAtMs !== undefined && at - lastAttemptAtMs < usagePollTtlMs()) return Promise.resolve(anthropicUsageReadStatus())
+    if (lastAttemptAtMs !== undefined && at - lastAttemptAtMs < USAGE_POLL_TTL_MS) return Promise.resolve(anthropicUsageReadStatus())
   }
   const issued = generation
   observedCredential = currentCredential()

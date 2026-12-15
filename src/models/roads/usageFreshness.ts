@@ -1,17 +1,10 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 
 export type UsageFeed = 'endpoint' | 'headers' | 'seed'
 
 export const USAGE_POLL_TTL_MS = 60_000
 
-export function usagePollTtlMs(): number {
-  const raw = flagEnv('MERCURY_USAGE_POLL_MS')
-  const ms = raw === undefined || raw === '' ? Number.NaN : Number(raw)
-  return Number.isFinite(ms) && ms >= 1_000 && ms <= 3_600_000 ? ms : USAGE_POLL_TTL_MS
-}
-
 export function usageStaleAfterMs(): number {
-  return 2 * usagePollTtlMs()
+  return 2 * USAGE_POLL_TTL_MS
 }
 
 const USAGE_RESPONSE_FRESH_MS = 5 * 60_000

@@ -2,12 +2,12 @@ import { EMPTY_STREAM_END_MARKER, retrySeconds } from '../../engine/requests/rec
 import { jitterRetryDelay } from '../../engine/requests/retryJitter.js'
 import { createSystemAPIErrorMessage } from '../../engine/message-shapes/systemMessages.js'
 import type { SystemAPIErrorMessage } from '../../engine/message-shapes/message.js'
-import { BUSY_RETRY_RUNGS_MS, busyRetryScale } from './busyRetry.js'
+import { BUSY_RETRY_RUNGS_MS } from './busyRetry.js'
 
 export const EMPTY_STREAM_TRIES = 3
 
-export function emptyStreamRetryWaitMs(scale: number = busyRetryScale()): number {
-  const rungMs = Math.max(1, Math.round(BUSY_RETRY_RUNGS_MS[0]! * scale))
+export function emptyStreamRetryWaitMs(): number {
+  const rungMs = BUSY_RETRY_RUNGS_MS[0]!
   const floorMs = Math.max(1, Math.ceil(rungMs * 0.75))
   return Math.min(Math.max(floorMs, Math.round(jitterRetryDelay(rungMs, 'symmetric'))), Math.ceil(rungMs * 1.25))
 }

@@ -4,7 +4,6 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { getSessionId, isSessionPersistenceDisabled } from '../../../boot/process-state/processState.js'
 import { renameWithWin32Retry } from '../../../platform/substrate/durablePublish.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { registerCleanup } from '../../../platform/processes/cleanupRegistry.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { logError } from '../../../platform/logs/errorLog.js'
@@ -498,43 +497,4 @@ export function takePrefixVerdict(owner: string): PrefixVerdict | null {
 
 export function pendingPrefixVerdict(owner: string): PrefixVerdict | null {
   return verdicts.get(owner) ?? null
-}
-
-export type InducedPrefixEdit = { kind: 'system' } | { kind: 'tools' } | { kind: 'turn'; index: number }
-
-export function resolveInducedPrefixEdit(raw: string | undefined = flagEnv('MERCURY_PREFIX_INDUCE_EDIT')): InducedPrefixEdit | null {
-  if (raw === undefined) return null
-  const value = raw.trim().toLowerCase()
-  if (value === '') return null
-  if (value === 'system') return { kind: 'system' }
-  if (value === 'tools') return { kind: 'tools' }
-  const turn = /^turn:(\d+)$/.exec(value)
-  if (turn !== null) return { kind: 'turn', index: Number(turn[1]) }
-  logForDebugging(`MERCURY_PREFIX_INDUCE_EDIT=${raw}: not a known value (system · tools · turn:N) — no edit induced`, { level: 'warn' })
-  return null
-}
-
-export function inducedEditApplies(messages: readonly { type?: string }[]): boolean {
-  return messages.some(message => message.type === 'assistant')
-}
-
-export function applyInducedPrefixEdit(parts: WirePrefixParts, edit: InducedPrefixEdit): WirePrefixParts {
-  if (edit.kind === 'system') {
-    if (typeof parts.system === 'string') return { ...parts, system: `${parts.system}\n\n[induced edit]` }
-    if (!Array.isArray(parts.system) || parts.system.length === 0) return parts
-    const blocks = [...(parts.system as Array<Record<string, unknown>>)]
-    const last = blocks[blocks.length - 1]!
-    blocks[blocks.length - 1] = { ...last, text: `${String(last.text ?? '')}\n\n[induced edit]` }
-    return { ...parts, system: blocks }
-  }
-  if (edit.kind === 'tools') {
-    if (parts.tools.length === 0) return parts
-    return { ...parts, tools: parts.tools.slice(0, -1) }
-  }
-  const target = parts.messages[edit.index] as { role?: unknown; content?: unknown } | undefined
-  if (target === undefined) return parts
-  const content = Array.isArray(target.content) ? [...target.content, { type: 'text', text: '[induced edit]' }] : [{ type: 'text', text: String(target.content ?? '') }, { type: 'text', text: '[induced edit]' }]
-  const messages = [...parts.messages]
-  messages[edit.index] = { ...target, content }
-  return { ...parts, messages }
 }

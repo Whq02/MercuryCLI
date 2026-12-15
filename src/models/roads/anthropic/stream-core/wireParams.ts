@@ -11,7 +11,7 @@ import { settleToolChoice } from '../../toolRules.js'
 import { ANTHROPIC_IMAGE_LIMITS } from '../../mediaLimits.js'
 import { getAttributionHeader } from '../../attributionHeader.js'
 import { declareLawfulPrefixChange } from '../../lawfulPrefixChange.js'
-import { applyInducedPrefixEdit, inducedEditApplies, judgeAndRecordPrefix, resolveInducedPrefixEdit, type WirePrefixParts } from '../prefixLedger.js'
+import { judgeAndRecordPrefix, type WirePrefixParts } from '../prefixLedger.js'
 import { withStrictTool } from '../strictTools.js'
 import { cacheDiagnosticsParam } from '../cacheDiagnostics.js'
 import type { Message } from '../../../../engine/message-shapes/message.js'
@@ -148,16 +148,12 @@ export function wireParamsFor(call: CallState, wire: WireInputs): (context: Retr
 
     call.cacheRequest = enablePromptCaching ? startCacheRequest(wire.rosterOwnerKey, wire.planned.turnOwning ? wire.planned.prefixKey : undefined, context.model) : undefined
     const cacheControl = getCacheControl(call.cacheRequest?.ttl)
-    let wirePrefix: WirePrefixParts = {
+    const wirePrefix: WirePrefixParts = {
       system: cacheControl.ttl ? system.map(block => block.cache_control ? { ...block, cache_control: cacheControl } : block) : system,
       tools: withStrictTool(wire.planned.allTools as Array<{ name?: string }>, requestBetas, wire.options.model, wire.options.strictTool, plain) as typeof wire.planned.allTools,
       messages: addCacheBreakpoints(wire.planned.messagesForAPI, enablePromptCaching, wire.options.skipCacheWrite, cacheControl),
     }
     const emitBetas = requestBetas.length > 0
-    const inducedEdit = resolveInducedPrefixEdit()
-    if (inducedEdit !== null && inducedEditApplies(wire.messages)) {
-      wirePrefix = applyInducedPrefixEdit(wirePrefix, inducedEdit)
-    }
 
     const wireMessages = withMessageEffort<unknown>(
       wirePrefix.messages,

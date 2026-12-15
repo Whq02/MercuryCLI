@@ -299,7 +299,7 @@ const modalClient = (runner: HostRunner) => {
   return { token, api: new ModalClient(token, {}, runner) }
 }
 
-function vastLoopbackProofBase(explicit?: string): string | undefined {
+function vastApiBase(explicit?: string): string | undefined {
   if (explicit !== undefined) return explicit
   const raw = flagEnv('MERCURY_VAST_API_BASE')?.trim()
   if (!raw) return undefined
@@ -310,32 +310,11 @@ function vastLoopbackProofBase(explicit?: string): string | undefined {
   return undefined
 }
 
-function vastWatchTimings(baseUrl?: string): { pollMs: number; blindMs: number; readyPollMs?: number; timing?: VendorTiming } {
-  const base = vastLoopbackProofBase(baseUrl)
-  if (base === undefined) return { pollMs: VAST_NETWORK_POLL_MS, blindMs: VAST_NETWORK_BLIND_MS }
-  let loopback = false
-  try {
-    const parsed = new URL(base)
-    loopback = parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
-  } catch {}
-  if (!loopback) return { pollMs: VAST_NETWORK_POLL_MS, blindMs: VAST_NETWORK_BLIND_MS }
-  const rawScale = flagEnv('MERCURY_VAST_WATCH_SCALE')?.trim()
-  const scale = rawScale ? Number(rawScale) : NaN
-  if (!Number.isFinite(scale) || scale <= 0 || scale > 1) return { pollMs: VAST_NETWORK_POLL_MS, blindMs: VAST_NETWORK_BLIND_MS }
-  return {
-    pollMs: Math.max(20, Math.round(VAST_NETWORK_POLL_MS * scale)),
-    blindMs: Math.max(100, Math.round(VAST_NETWORK_BLIND_MS * scale)),
-    readyPollMs: 50,
-    timing: { pollMs: 50 },
-  }
-}
-
 const vastClient = (options: VastClientOptions = {}) => {
   const key = readStoredVastApiKey()
   if (!key) throw new Error(NO_VAST_KEY)
-  const base = vastLoopbackProofBase(options.vastBaseUrl)
-  const timings = vastWatchTimings(options.vastBaseUrl)
-  return new VastClient(key, base, options.timing ?? timings.timing)
+  const base = vastApiBase(options.vastBaseUrl)
+  return new VastClient(key, base, options.timing)
 }
 
 export function startVastNetworkWatch(
@@ -348,15 +327,14 @@ export function startVastNetworkWatch(
   options: VastClientOptions = {},
 ): Promise<void> {
   const client = vastClient(options)
-  const timings = vastWatchTimings(options.vastBaseUrl)
   const sinceEpochSec = Math.floor(startedAtMs / 1000)
   return watchVastNetworkCharges({
     targetLabel,
     maxNetworkUsd,
     readCharges: readSignal => client.instanceNetworkCharges(instanceId, sinceEpochSec, readSignal),
     signal,
-    pollMs: timings.pollMs,
-    blindMs: timings.blindMs,
+    pollMs: VAST_NETWORK_POLL_MS,
+    blindMs: VAST_NETWORK_BLIND_MS,
     onWarning: hooks.onWarning,
     onExceeded: hooks.onExceeded,
   })
@@ -593,7 +571,7 @@ export async function rentVast(
         }
         return undefined
       },
-      options.readyPollMs ?? vastWatchTimings(options.vastBaseUrl).readyPollMs ?? 2000,
+      options.readyPollMs ?? 2000,
       readyTimeoutMs,
       () => {
         const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)

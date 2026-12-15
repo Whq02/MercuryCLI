@@ -3,7 +3,7 @@ import { getProductUserAgent } from '../requestHeaders.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { catalogueTrafficVerdict } from '../catalogueGate.js'
-import { usagePollTtlMs, usageStaleAfterMs } from '../usageFreshness.js'
+import { USAGE_POLL_TTL_MS, usageStaleAfterMs } from '../usageFreshness.js'
 import type { ActiveSourceUsage, ProviderSessionSpend, UsageRefreshIo } from '../providerUsage.js'
 import { orcarouterApiBase, resolveOrcarouterApiKey } from './orcarouterAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -32,7 +32,7 @@ export async function refreshOrcarouterUsage(io: UsageRefreshIo = {}): Promise<v
   const id = identity(key.key, base)
   const now = io.now ?? Date.now
   const previous = cache.get(id)
-  if (!io.force && previous && now() - previous.attemptedAtMs < usagePollTtlMs()) return
+  if (!io.force && previous && now() - previous.attemptedAtMs < USAGE_POLL_TTL_MS) return
   const running = inFlight.get(id)
   if (running) return running
   const work = (async () => {

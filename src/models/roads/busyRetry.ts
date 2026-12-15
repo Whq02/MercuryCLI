@@ -1,4 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { retrySeconds } from '../../engine/requests/recoveryBudget.js'
 import { jitterRetryDelay } from '../../engine/requests/retryJitter.js'
 import { isTemporaryStreamFault } from './temporaryStreamError.js'
@@ -7,12 +6,6 @@ import type { RequestWaitV1 } from './streamIdleBudget.js'
 
 export const BUSY_RETRY_RUNGS_MS: readonly number[] = Object.freeze([1_000, 2_000, 4_000, 8_000, 16_000, 30_000])
 const BUSY_RETRY_QUIET_MS = 30_000
-
-export function busyRetryScale(): number {
-  const raw = flagEnv('MERCURY_BUSY_RETRY_SCALE')
-  const parsed = raw === undefined || raw.trim() === '' ? Number.NaN : Number.parseFloat(raw)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1
-}
 
 const BUSY_STATUSES: ReadonlySet<number> = new Set([503, 529])
 const BUSY_CODES: ReadonlySet<string> = new Set(['api-UNAVAILABLE', 'openai-service_unavailable', 'openai-overloaded', 'zai-1305'])
@@ -40,13 +33,13 @@ export interface BusyRetryLadder {
   readonly waitsMs: number[]
 }
 
-export function openBusyRetryLadder(nowMs: number, scale: number = busyRetryScale(), capMs?: number): BusyRetryLadder {
-  const rungsMs = BUSY_RETRY_RUNGS_MS.map(ms => Math.max(1, Math.round(ms * scale)))
+export function openBusyRetryLadder(nowMs: number, capMs?: number): BusyRetryLadder {
+  const rungsMs = BUSY_RETRY_RUNGS_MS
   const wholeMs = rungsMs.reduce((sum, ms) => sum + ms, 0)
-  const budgetMs = capMs === undefined || !Number.isFinite(capMs) ? wholeMs : Math.min(wholeMs, Math.max(1, Math.round(capMs * scale)))
+  const budgetMs = capMs === undefined || !Number.isFinite(capMs) ? wholeMs : Math.min(wholeMs, Math.max(1, Math.round(capMs)))
   return {
     rungsMs,
-    quietMs: Math.round(BUSY_RETRY_QUIET_MS * scale),
+    quietMs: BUSY_RETRY_QUIET_MS,
     budgetMs,
     startedAtMs: nowMs,
     rung: 0,

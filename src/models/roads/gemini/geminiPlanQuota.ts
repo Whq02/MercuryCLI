@@ -4,7 +4,7 @@ import { hasSeatLive } from '../../../engine/connector/seatLive.js'
 import { noteUsageRecordChanged } from '../anthropic/anthropicLimits.js'
 import { declaredRouteOf } from '../routeLaw.js'
 import type { UsageFigureView, UsageRefreshIo, UsageWindowView } from '../providerUsage.js'
-import { usagePollTtlMs } from '../usageFreshness.js'
+import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveGeminiAccount } from './geminiAccounts.js'
 import { geminiPlanEffortOrder, geminiPlanEffortSuffix, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiCatalogueSnapshot } from './geminiCatalogue.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -101,7 +101,7 @@ export async function refreshGeminiPlanQuota(io?: UsageRefreshIo): Promise<void>
   if (reason === 'open' && io?.force !== true) {
     const cached = getCachedGeminiCatalogue('plan', env)
     const attemptedAtMs = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-    if (cached !== null && now() - attemptedAtMs < usagePollTtlMs()) return
+    if (cached !== null && now() - attemptedAtMs < USAGE_POLL_TTL_MS) return
   }
   await refreshGeminiCatalogue('plan', { force: true, env, now, ...(io?.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
   noteUsageRecordChanged()
@@ -115,9 +115,9 @@ export function watchGeminiPlanQuotaThroughTurns(shown: () => boolean): () => vo
     const turning = active || wasActive
     wasActive = active
     const now = Date.now()
-    if (!turning || now - askedAtMs < usagePollTtlMs() || !shown()) return
+    if (!turning || now - askedAtMs < USAGE_POLL_TTL_MS || !shown()) return
     const held = getCachedGeminiCatalogue('plan')
-    if (held !== null && now - (held.lastAttemptAtMs ?? held.fetchedAtMs) < usagePollTtlMs()) return
+    if (held !== null && now - (held.lastAttemptAtMs ?? held.fetchedAtMs) < USAGE_POLL_TTL_MS) return
     askedAtMs = now
     void refreshGeminiPlanQuota().catch(passedOver)
   })

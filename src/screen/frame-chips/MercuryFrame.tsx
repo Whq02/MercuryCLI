@@ -36,7 +36,7 @@ import { stringWidth } from '../renderer/stringWidth.js'
 import { compactBandForm, shedToFit } from '../widgets/geometry.js'
 import { compactModeChip } from '../widgets/compactModeChip.js'
 import { useProviderUsageOnShow } from '../model-picker/useProviderUsageOnShow.js'
-import { usagePollTtlMs } from '../../models/roads/usageFreshness.js'
+import { USAGE_POLL_TTL_MS } from '../../models/roads/usageFreshness.js'
 import { getUsageRecordVersion, subscribeUsageRecord } from '../../models/roads/anthropic/anthropicLimits.js'
 import screenInstances from '../renderer/instances.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
@@ -204,7 +204,7 @@ function MercuryFrameImpl({ model, routeSurface = false }: Props): React.ReactNo
   const cost = usageFacts.totalCostUSD
   const unpricedTurns = usageFacts.unpricedTurns ?? 0
   useProviderUsageOnShow(!isCompact && tier.showFrameQuota)
-  const usageNow = useNowTick(!isCompact && tier.showFrameQuota ? Math.min(30_000, usagePollTtlMs()) : null)
+  const usageNow = useNowTick(!isCompact && tier.showFrameQuota ? Math.min(30_000, USAGE_POLL_TTL_MS) : null)
   const costNode =
     (cost > 0 || unpricedTurns > 0) && getFocusedSessionConnector().identity().consoleBilling ? (
       <Text>

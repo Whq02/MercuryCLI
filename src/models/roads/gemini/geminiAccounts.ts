@@ -53,7 +53,7 @@ import {
 } from './geminiAiPlan.js'
 import { geminiAiPlanDpopKeyOf, makeGeminiAiPlanDpopKey, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
 import { geminiKeyRoad, type GeminiInteractionsRoad } from './geminiInteractionsCodec.js'
-import { usagePollTtlMs } from '../usageFreshness.js'
+import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout } from '../../../platform/async/timers.js'
@@ -1293,6 +1293,6 @@ export async function rereadGeminiPlanTierOnShow(opts?: { fetchImpl?: typeof fet
   const before = planOf(readAuthFile())
   if (!before) return undefined
   const now = (opts?.now ?? Date.now)()
-  if (opts?.force !== true && before.tierReadAtMs !== undefined && now - before.tierReadAtMs < usagePollTtlMs()) return geminiPlanFacts()
+  if (opts?.force !== true && before.tierReadAtMs !== undefined && now - before.tierReadAtMs < USAGE_POLL_TTL_MS) return geminiPlanFacts()
   return rereadGeminiPlanTier(opts)
 }

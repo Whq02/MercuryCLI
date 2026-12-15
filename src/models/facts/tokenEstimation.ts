@@ -17,7 +17,7 @@ import { outageCauseOf, outageCauseWords } from '../../engine/requests/reconnect
 import { isSpentUsageWindowAnswer, providerAskedWaitMs, providerWaitIsWindow, retrySeconds } from '../../engine/requests/recoveryBudget.js'
 import { APIConnectionError, APIConnectionTimeoutError } from '../../engine/request-parts/sdkErrors.js'
 import { is529Error, isRetryableError, isStaleConnectionError } from '../../engine/requests/withRetry.js'
-import { busyRetryScale, nextBusyRetryWithinBudget, openBusyRetryLadder } from '../roads/busyRetry.js'
+import { nextBusyRetryWithinBudget, openBusyRetryLadder } from '../roads/busyRetry.js'
 import { declaredRouteOf } from '../roads/routeLaw.js'
 export { roughTokenCountEstimation, bytesPerTokenForFileType, roughTokenCountEstimationForFileType, estimateContentTokens, roughTokenCountEstimationForMessages, estimateRequestTokens } from '../../engine/context-window/roughTokenEstimation.js'
 
@@ -58,7 +58,7 @@ function countRetryRefusal(error: unknown, askedMs: number | undefined): string 
 }
 
 async function countWithBusyRetry<T>(road: string, run: () => Promise<T>): Promise<T> {
-  const ladder = openBusyRetryLadder(Date.now(), busyRetryScale(), COUNT_RETRY_BUDGET_MS)
+  const ladder = openBusyRetryLadder(Date.now(), COUNT_RETRY_BUDGET_MS)
   for (;;) {
     try {
       return await run()

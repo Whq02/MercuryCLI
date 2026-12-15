@@ -13,7 +13,7 @@ import {
 import { getLiveContextUsage, getLiveContextUsageVersion, subscribeLiveContextUsage } from '../cockpit-gauges/index.js'
 import { ctxForecastEnabled, ctxGrowthHistory, estimateTurnsToFold } from '../cockpit-gauges/ctxForecast.js'
 import { windowSourceUsages } from '../../models/roads/providerUsage.js'
-import { usagePollTtlMs } from '../../models/roads/usageFreshness.js'
+import { USAGE_POLL_TTL_MS } from '../../models/roads/usageFreshness.js'
 import { useProviderUsageOnShow } from '../model-picker/useProviderUsageOnShow.js'
 import { getUsageRecordVersion, subscribeUsageRecord } from '../../models/roads/anthropic/anthropicLimits.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engine/connector/focusedConnector.js'
@@ -111,7 +111,7 @@ function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: n
   const { primary: usage, others: otherUsages } = windowSourceUsages({ model: sessionModel })
   const workRoster = useFocusedWorkRoster()
   const { rows: termRows } = useTerminalSize()
-  const now = useNowTick(Math.min(30_000, usagePollTtlMs()))
+  const now = useNowTick(Math.min(30_000, USAGE_POLL_TTL_MS))
   const readNow = Date.now()
   useSyncExternalStore(subscribeLiveContextUsage, getLiveContextUsageVersion, getLiveContextUsageVersion)
   const ctx = getLiveContextUsage()

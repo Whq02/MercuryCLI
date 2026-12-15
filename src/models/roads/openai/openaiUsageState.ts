@@ -1,7 +1,7 @@
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
-import { usagePollTtlMs } from '../usageFreshness.js'
+import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { openaiSourceIdentity, openaiSubscriptionRef, resolveOpenaiRequestAuth } from './openaiAccounts.js'
 import { noteOpenaiSourceIdentity, openaiObservedUsage, openaiSubscriptionRevision, recordOpenaiUsageResponse } from './openaiLimitState.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -59,7 +59,7 @@ export function refreshOpenaiUsage(io?: {
       inFlight = work
       if (!auth) {
         readerNote = 'usage read unavailable — /logins openai reconnects'
-        nextReadAtMs = now() + usagePollTtlMs()
+        nextReadAtMs = now() + USAGE_POLL_TTL_MS
         return
       }
       const identity = openaiSourceIdentity('chatgpt-subscription', env)
@@ -71,7 +71,7 @@ export function refreshOpenaiUsage(io?: {
         ...(io?.fetchImpl ? {} : getProxyFetchOptions()),
       })
       if (generation !== openaiSubscriptionRevision() || identity !== openaiSourceIdentity('chatgpt-subscription', env)) return
-      nextReadAtMs = now() + usagePollTtlMs()
+      nextReadAtMs = now() + USAGE_POLL_TTL_MS
       if (!response.ok) {
         const retry = response.headers.get('retry-after')
         const seconds = retry === null ? Number.NaN : Number(retry)
@@ -94,7 +94,7 @@ export function refreshOpenaiUsage(io?: {
       if (generation !== openaiSubscriptionRevision()) return
       readerNote = 'usage read failed · endpoint unreachable'
       readerWait = false
-      nextReadAtMs = now() + usagePollTtlMs()
+      nextReadAtMs = now() + USAGE_POLL_TTL_MS
     } finally {
       if (inFlight === work) inFlight = undefined
     }
