@@ -247,10 +247,13 @@ async function unpaired(device: string): Promise<string> {
   if (unanswered !== null) return unanswered
   const reply = await askTheDoor({ do: 'unpair', device: selected.device })
   if (!reply.ok) return refusedSaying(reply)
-  if ((reply.result as { removed?: unknown } | undefined)?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`
-  return reply.door.state === 'open'
+  const result = reply.result as { removed?: unknown; told?: unknown } | undefined
+  if (result?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`
+  const told = Array.isArray(result.told) ? result.told.filter((name): name is string => typeof name === 'string') : []
+  const here = reply.door.state === 'open'
     ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.`
     : `Unpaired ${device}: it can no longer reach Mercury.`
+  return told.length === 0 ? here : `${here}\nIt is unpaired on ${told.join(', ')} as well.`
 }
 
 function reachLeftFor(folder: string): string {

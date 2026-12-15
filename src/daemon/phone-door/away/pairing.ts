@@ -1,16 +1,21 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import type { Answer, Asked, Door, Via } from '../seam.ts'
+import { passedOver } from '../../../platform/errors/passedOver.js'
+import { DOOR_PATH, UNPAIR_PATH, VOUCH_PATH } from '../requests.ts'
+import type { Admission, Answer, Asked, Door, Via } from '../seam.ts'
 import { pairByCode, PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
 import { REACH_PATH } from '../wire/reach.ts'
 import { readJson } from '../wire/shape.ts'
 import { loginDigest, serveReach } from './reach.ts'
+import { heardAt, tellUnpaired, unpairAsked, unpairedNodes, type Vouch, vouchAsked, vouchOf } from './siblingPairing.ts'
+import { siblingDoors } from './siblings.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
 
 const cookieName = (via: Via) => via === 'serve' ? '__Host-mercury-phone' : 'mercury-phone-local'
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const hash = (value: string) => createHash('sha256').update(value).digest()
+const nodeOf = (id: string): string => hash(id).toString('hex')
 const device = z.custom<DeviceId>(value => typeof value === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(value))
 const phones = z.array(z.object({
   device,
@@ -40,24 +45,52 @@ export function pairedPhonesIn(folder: string): readonly PairedPhone[] {
   return listed(phonesIn(folder).get())
 }
 
-export function unpairIn(folder: string, device: string): boolean {
-  const saved = phonesIn(folder)
-  const kept = saved.get().filter(phone => phone.device !== device)
-  if (kept.length === saved.get().length) return false
-  saved.set(kept)
-  return true
+function withoutNode(saved: ReturnType<typeof phonesIn>, node: string, at: string): readonly Phone[] {
+  const gone = saved.get().filter(phone => phone.node?.id === node && !(Date.parse(phone.pairedAt) > Date.parse(at)))
+  if (gone.length > 0) saved.set(saved.get().filter(phone => !gone.includes(phone)))
+  return gone
 }
+
+async function tellSiblings(port: number, login: string, node: string, at: string): Promise<readonly string[]> {
+  return tellUnpaired((await siblingDoors(port, login)).filter(sibling => nodeOf(sibling.id) !== node), node, at)
+}
+
+export async function unpairIn(folder: string, device: string, port = 443): Promise<{ removed: boolean; told?: readonly string[] }> {
+  const saved = phonesIn(folder)
+  const found = saved.get().find(phone => phone.device === device)
+  if (!found) return { removed: false }
+  saved.set(saved.get().filter(phone => phone !== found))
+  if (!found.node || found.login === null) return { removed: true }
+  const at = new Date().toISOString()
+  withoutNode(saved, found.node.id, unpairedNodes(folder).mark(found.node.id, at))
+  return { removed: true, told: await tellSiblings(port, found.login, found.node.id, at) }
+}
+
+function sent<T>(shape: z.ZodType<T>, body: string): T | null {
+  try {
+    const read = shape.safeParse(JSON.parse(body))
+    return read.success ? read.data : null
+  } catch {
+    return null
+  }
+}
+
 type Identity = Pick<Phone, 'origin' | 'login' | 'node'>
+type Named = Identity & { readonly login: string; readonly node: NonNullable<Phone['node']> }
+type Standing = { readonly device: DeviceId; readonly pairedAt: string }
+const named = (who: Identity): who is Named => who.node !== undefined && who.login !== null
 type Invitation = { expires: number; setup: Buffer }
 type Opening = Invitation & ({ paired: false; digest: Buffer; wrong: number } | { paired: true; device: DeviceId })
 const usedBy = ({ expires, setup }: Invitation, device: DeviceId): Opening => ({ expires, setup, paired: true, device })
 const setupRead = z.strictObject({ setup: z.string().length(32) })
 const AFTER_PAIR_MS = 5 * 60_000
 const refused: Answer = { status: 403 }
+const notAdmitted: Admission = { admit: false, answer: refused }
 const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { pair } })
 
 export function pairPhones(door: Door, port = 443) {
   const saved = phonesIn(door.folder)
+  const unpaired = unpairedNodes(door.folder)
   door.paired(saved.get().length)
   const serving = serveReach(door, () => {
     for (const phone of saved.get()) if (phone.origin !== door.localOrigin) door.cut(phone.device)
@@ -97,14 +130,14 @@ export function pairPhones(door: Door, port = 443) {
       : { status: 200, json: { reach, paired, expires: new Date(current.expires).toISOString() } }
   })
 
-  function identity(asked: Asked): Identity | null {
+  function caller(asked: Asked): Identity | null {
     const serve = serving.current()
     const origin = asked.via === 'local' ? door.localOrigin : serve?.address
-    if (!origin || asked.host !== new URL(origin).host || (asked.origin !== null && asked.origin !== origin)) return null
+    if (!origin || asked.host !== new URL(origin).host) return null
     if (asked.via === 'serve' && serve?.kind === 'tcp') {
       const peer = asked.device
       if (!peer || peer.id === serve.id || (peer.login !== null && peer.login !== serve.login)) return null
-      return { origin, login: peer.login === null ? null : loginDigest(peer.login), node: { id: hash(peer.id).toString('hex'), name: peer.name } }
+      return { origin, login: peer.login === null ? null : loginDigest(peer.login), node: { id: nodeOf(peer.id), name: peer.name } }
     }
     if (asked.device) return null
     if (asked.via === 'serve') {
@@ -118,7 +151,13 @@ export function pairPhones(door: Door, port = 443) {
     return { origin, login: loginDigest(login) }
   }
 
-  const pairedNode = (who: Identity) => who.node && saved.get().find(phone => phone.origin === who.origin && phone.login === who.login && phone.node?.id === who.node?.id)
+  function identity(asked: Asked): Identity | null {
+    const who = caller(asked)
+    return who && (asked.origin === null || asked.origin === who.origin) ? who : null
+  }
+
+  const nodePhone = (origin: string, login: string | null, node: string) => saved.get().find(phone => phone.origin === origin && phone.login === login && phone.node?.id === node)
+  const pairedNode = (who: Identity) => who.node && nodePhone(who.origin, who.login, who.node.id)
 
   function missing(): Answer {
     if (!opening || opening.paired || Date.now() >= opening.expires) return challenge('closed')
@@ -158,15 +197,13 @@ export function pairPhones(door: Door, port = 443) {
     return { status: 204, headers: { 'Set-Cookie': `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via === 'serve' ? '; Secure' : ''}` } }
   })
 
-  function authenticated(asked: Asked): Phone | Answer {
-    const who = identity(asked)
-    if (!who) return refused
+  function recognised(who: Identity, asked: Asked): Phone | undefined {
     const known = pairedNode(who)
     const secret = asked.cookie(cookieName(asked.via))
-    if (!secret) return known ?? missing()
+    if (!secret) return known
     const digest = hash(secret)
     const previous = saved.get().find(phone => !phone.node && phone.origin === who.origin && phone.login === who.login && timingSafeEqual(digest, Buffer.from(phone.digest, 'hex')))
-    if (!previous) return known ?? missing()
+    if (!previous) return known
     if (!who.node) return previous
     if (known) {
       saved.set(saved.get().filter(phone => phone !== previous))
@@ -179,12 +216,114 @@ export function pairPhones(door: Door, port = 443) {
     saved.set(saved.get().map(phone => phone === previous ? bound : phone))
     return bound
   }
-  door.gate(asked => {
-    const found = authenticated(asked)
+
+  function left(gone: readonly Phone[]): void {
+    for (const phone of gone) {
+      if (opening?.paired && opening.device === phone.device) opening = null
+      door.cut(phone.device)
+    }
+    if (gone.length > 0) door.paired(saved.get().length)
+  }
+  const unpairNode = (node: string, at: string): void => left(withoutNode(saved, node, unpaired.mark(node, at)))
+
+  function heardUnpaired(node: string, vouch: Vouch | null): void {
+    if (vouch?.device === null && vouch.unpaired !== null) unpairNode(node, heardAt(vouch.unpaired))
+  }
+
+  function standing(node: string, vouch: Vouch | null): Standing | null {
+    if (!vouch || vouch.device === null) return null
+    const read = device.safeParse(vouch.device)
+    const since = unpaired.at(node)
+    if (!read.success || (since !== undefined && !(Date.parse(vouch.pairedAt) > Date.parse(since)))) return null
+    return { device: read.data, pairedAt: heardAt(vouch.pairedAt) }
+  }
+
+  const asking = new Map<string, Promise<Standing | null>>()
+  function siblingsSay(who: Named, peer: string): Promise<Standing | null> {
+    const node = who.node.id
+    const begun = asking.get(node)
+    if (begun) return begun
+    const said = (async () => {
+      const doors = (await siblingDoors(port, who.login)).filter(sibling => sibling.online && sibling.id !== peer)
+      const vouches = await Promise.all(doors.map(sibling => vouchOf(sibling, node)))
+      for (const vouch of vouches) heardUnpaired(node, vouch)
+      return vouches.map(vouch => standing(node, vouch)).find(vouch => vouch !== null) ?? null
+    })().finally(() => asking.delete(node))
+    asking.set(node, said)
+    return said
+  }
+
+  function adopt(who: Named, vouched: Standing): Phone {
+    const taken = saved.get().some(phone => phone.device === vouched.device)
+    const phone: Phone = { device: taken ? randomUUID() as DeviceId : vouched.device, ...who, pairedAt: vouched.pairedAt, digest: randomBytes(32).toString('hex') }
+    saved.set([...saved.get(), phone])
+    door.paired(saved.get().length)
+    return phone
+  }
+
+  async function authenticated(asked: Asked): Promise<Phone | Answer> {
+    const who = identity(asked)
+    if (!who) return refused
+    const found = recognised(who, asked)
+    const peer = asked.device
+    if (!peer || !named(who)) return found ?? missing()
+    if (found) {
+      void siblingsSay(who, peer.id).catch(passedOver)
+      return found
+    }
+    const vouched = await siblingsSay(who, peer.id)
+    return vouched ? pairedNode(who) ?? adopt(who, vouched) : missing()
+  }
+
+  async function fromSiblingPage(asked: Asked): Promise<Admission> {
+    const peer = asked.device
+    const who = caller(asked)
+    if (serving.current()?.kind !== 'tcp' || asked.path !== DOOR_PATH || asked.origin === null || !peer || !who || !named(who)) return notAdmitted
+    const page = (await siblingDoors(port, who.login)).find(sibling => sibling.origin === asked.origin)
+    if (!page || page.id === peer.id) return notAdmitted
+    const vouch = await vouchOf(page, who.node.id)
+    heardUnpaired(who.node.id, vouch)
+    const vouched = standing(who.node.id, vouch)
+    if (!vouched) return notAdmitted
+    const phone = pairedNode(who) ?? adopt(who, vouched)
+    void siblingsSay(who, peer.id).catch(passedOver)
+    return { admit: true, paired: phone.device, helloDevice: vouched.device }
+  }
+
+  door.gate(async asked => {
+    if (asked.via === 'serve' && asked.origin !== null && asked.origin !== serving.current()?.address) return fromSiblingPage(asked)
+    const found = await authenticated(asked)
     return 'device' in found ? { admit: true, paired: found.device } : { admit: false, answer: found }
   })
-  door.route('GET', REACH_PATH, asked => {
-    const found = authenticated(asked)
+
+  function sibling(asked: Asked): { readonly address: string; readonly login: string; readonly node: string } | null {
+    const serve = serving.current()
+    const peer = asked.device
+    if (asked.via !== 'serve' || serve?.kind !== 'tcp' || asked.origin !== null || asked.host !== new URL(serve.address).host) return null
+    if (!peer || peer.id === serve.id || peer.login !== serve.login) return null
+    return { address: serve.address, login: loginDigest(serve.login), node: nodeOf(peer.id) }
+  }
+
+  door.route('POST', VOUCH_PATH, (asked, body) => {
+    const from = sibling(asked)
+    if (!from) return refused
+    const read = sent(vouchAsked, body)
+    if (!read) return { status: 400 }
+    if (read.node === from.node) return refused
+    const known = nodePhone(from.address, from.login, read.node)
+    return { status: 200, json: (known ? { device: known.device, pairedAt: known.pairedAt } : { device: null, unpaired: unpaired.at(read.node) ?? null }) satisfies Vouch }
+  })
+
+  door.route('POST', UNPAIR_PATH, (asked, body) => {
+    if (!sibling(asked)) return refused
+    const read = sent(unpairAsked, body)
+    if (!read) return { status: 400 }
+    unpairNode(read.node, heardAt(read.at))
+    return { status: 204 }
+  })
+
+  door.route('GET', REACH_PATH, async asked => {
+    const found = await authenticated(asked)
     if (!('device' in found)) return found
     const addresses: string[] = []
     const serve = serving.current()
@@ -193,14 +332,15 @@ export function pairPhones(door: Door, port = 443) {
     return { status: 200, json: { addresses } }
   })
   door.operatorAct('phones', () => ({ phones: listed(saved.get()) }))
-  door.operatorAct('unpair', ({ device }) => {
+  door.operatorAct('unpair', async ({ device }) => {
     const found = saved.get().find(phone => phone.device === device)
     if (!found) return { removed: false }
     saved.set(saved.get().filter(phone => phone !== found))
-    if (opening?.paired && opening.device === found.device) opening = null
-    door.cut(found.device)
-    door.paired(saved.get().length)
-    return { removed: true }
+    left([found])
+    if (!found.node || found.login === null) return { removed: true }
+    const at = new Date().toISOString()
+    unpairNode(found.node.id, at)
+    return { removed: true, told: await tellSiblings(port, found.login, found.node.id, at) }
   })
   return { saved, authenticated }
 }

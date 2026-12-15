@@ -18,8 +18,8 @@ export function sendNotices(door: Door, { saved, authenticated }: ReturnType<typ
     if (saved.get().includes(phone)) saved.set(saved.get().map(row => row === phone ? { ...row, push } : row))
   }
   for (const verb of ['GET', 'POST', 'DELETE'] as const) {
-    door.route(verb, PATH, (asked, body) => {
-      const phone = authenticated(asked)
+    door.route(verb, PATH, async (asked, body) => {
+      const phone = await authenticated(asked)
       if (!('device' in phone)) return phone
       if (verb === 'GET') return { status: 200, json: { key: push().publicKey } }
       if (asked.origin !== phone.origin) return { status: 403 }

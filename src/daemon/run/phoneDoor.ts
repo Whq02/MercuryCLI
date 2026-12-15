@@ -739,7 +739,7 @@ function phoneDoorHost(state: DaemonRunState, letGo: (why: PhoneLetGo, sessions:
           case 'pair':
             return door === null ? { refused: (knownRecord()?.on === true && unopenedWhy) || DOOR_IS_CLOSED } : { door: { ...openAt(door), setUp: await door.setUpAddress() } }
           case 'unpair': {
-            if (door === null) return { door: standing(), result: { removed: unpairIn(folder, request.device) } }
+            if (door === null) return { door: standing(), result: await unpairIn(folder, request.device) }
             const answer = await door.operatorAct('unpair', { device: request.device })
             return answer.done ? { door: standing(), result: answer.result } : { refused: answer.why }
           }
