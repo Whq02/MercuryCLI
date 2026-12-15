@@ -183,22 +183,15 @@ export function localUid(): number | undefined {
   }
 }
 
-export function resolveLocalServerIo(io: LocalServerIo) {
-  return {
-    env: io.env ?? hostEnv(),
-    fetchImpl: localFetch,
-    timeoutMs: LOCAL_SERVER_READ_TIMEOUT_MS,
-    platform: process.platform,
-    home: homedir(),
-    totalMemoryBytes: totalmem(),
-  }
+function resolveLocalServerIo(io: LocalServerIo) {
+  return { env: io.env ?? hostEnv() }
 }
 
 type Io = ReturnType<typeof resolveLocalServerIo>
 
 async function readJson(io: Io, url: string, body?: unknown): Promise<unknown | undefined> {
   try {
-    const response = await fetchWithProviderDeadline(io.fetchImpl, 'local', io.timeoutMs, url, {
+    const response = await fetchWithProviderDeadline(localFetch, 'local', LOCAL_SERVER_READ_TIMEOUT_MS, url, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { accept: 'application/json', 'user-agent': getUserAgent(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -352,7 +345,7 @@ function findServerProcess(rows: ProcessRow[], kind: LocalServerKind | undefined
 }
 
 async function readProcessTruth(io: Io, kind: LocalServerKind | undefined): Promise<{ process?: ServerProcessTruth; runners: RunnerTruth[] }> {
-  if (!posixProcessTableSupported(io.platform)) return { runners: [] }
+  if (!posixProcessTableSupported(process.platform)) return { runners: [] }
   const table = await runForText('ps', ['-axo', 'pid=,ppid=,command='])
   if (table === undefined) return { runners: [] }
   const found = findServerProcess(parseProcessTable(table), kind)
@@ -360,7 +353,7 @@ async function readProcessTruth(io: Io, kind: LocalServerKind | undefined): Prom
   if (!found.server) return { runners }
   let env: Record<string, string> = {}
   let envReadable = false
-  if (io.platform === 'linux') {
+  if (process.platform === 'linux') {
     const environ = readText(`/proc/${found.server.pid}/environ`)
     if (environ !== undefined) {
       env = parseEnvironBlock(environ)
@@ -453,16 +446,16 @@ async function readAppForm(io: Io): Promise<LaunchFormTruth> {
     const value = (await runForText('launchctl', ['getenv', name]))?.trim()
     if (value) env[name] = value
   }
-  return { kind: 'app', env, writable: true, logPath: join(io.home, APP_SERVER_LOG), note: APP_FORM_NOTE }
+  return { kind: 'app', env, writable: true, logPath: join(homedir(), APP_SERVER_LOG), note: APP_FORM_NOTE }
 }
 
 async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverProcess: ServerProcessTruth | undefined): Promise<LaunchFormTruth> {
   if (kind !== undefined && kind !== 'ollama') {
     return { kind: 'unknown', note: 'the knobs are start-up flags on this server; set them where it is started' }
   }
-  if (io.platform === 'darwin') {
+  if (process.platform === 'darwin') {
     if (serverProcess && /\.app\//.test(serverProcess.command)) return readAppForm(io)
-    const agents = join(io.home, 'Library', 'LaunchAgents')
+    const agents = join(homedir(), 'Library', 'LaunchAgents')
     const names = listDir(agents).filter(name => name.endsWith('.plist'))
     const homebrew = names.find(name => name === HOMEBREW_OLLAMA_PLIST)
     const candidates = homebrew ? [homebrew, ...names.filter(name => name !== homebrew)] : names
@@ -496,10 +489,10 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
           : 'launch agent: the environment is written into its EnvironmentVariables and the agent is restarted',
       }
     }
-    if (ollamaFixedPlaces(io.home, io.platform).apps.some(app => existsSync(app))) return readAppForm(io)
+    if (ollamaFixedPlaces(homedir(), process.platform).apps.some(app => existsSync(app))) return readAppForm(io)
     return { kind: 'unknown', note: 'no launch agent or app found: set the variables where ollama serve is started' }
   }
-  if (io.platform === 'linux') {
+  if (process.platform === 'linux') {
     if (SYSTEMD_OLLAMA_UNITS.some(path => existsSync(path))) {
       const text = readText(SYSTEMD_OLLAMA_OVERRIDE)
       if (text === undefined && existsSync(SYSTEMD_OLLAMA_OVERRIDE)) {
@@ -516,14 +509,14 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
     }
     return { kind: 'unknown', note: 'no systemd unit found: set the variables where ollama serve is started' }
   }
-  if (io.platform === 'win32') {
+  if (process.platform === 'win32') {
     return { kind: 'windows', logPath: windowsServerLog(io), note: 'Windows: set each variable as a user environment variable, then quit Ollama from the tray and start it again' }
   }
   return { kind: 'unknown', note: 'set the variables where ollama serve is started' }
 }
 
-function windowsServerLog(io: Pick<Io, 'env' | 'home'>): string {
-  const local = str(io.env.LOCALAPPDATA) ?? join(io.home, 'AppData', 'Local')
+function windowsServerLog(io: Io): string {
+  const local = str(io.env.LOCALAPPDATA) ?? join(homedir(), 'AppData', 'Local')
   return join(local, 'Ollama', 'server.log')
 }
 
@@ -591,7 +584,7 @@ export function localServerProbingOff(): boolean {
 }
 
 function probingOffTruth(io: Io): LocalServerTruth {
-  return { loaded: [], listed: [], runners: [], launchForm: { kind: 'unknown', note: 'probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing read' }, machine: { platform: io.platform, totalMemoryBytes: io.totalMemoryBytes, usableMemoryBytes: io.totalMemoryBytes, usableSource: 'total memory (probing off)' }, readAtMs: Date.now() }
+  return { loaded: [], listed: [], runners: [], launchForm: { kind: 'unknown', note: 'probing is off (MERCURY_LOCAL_PROBE_TARGETS=none): nothing read' }, machine: { platform: process.platform, totalMemoryBytes: totalmem(), usableMemoryBytes: totalmem(), usableSource: 'total memory (probing off)' }, readAtMs: Date.now() }
 }
 
 export async function readLocalMachineTruth(seam: LocalServerIo = {}, kind?: LocalServerKind): Promise<LocalServerTruth> {
@@ -636,11 +629,11 @@ async function readMachineSide(io: Io, kind: LocalServerKind | undefined): Promi
   } catch {
     launchForm = { kind: 'unknown', note: 'the launch form could not be read' }
   }
-  let machine = defaultMachineTruth(io.platform, io.totalMemoryBytes, freemem())
+  let machine = defaultMachineTruth(process.platform, totalmem(), freemem())
   try {
     machine = await readMachineTruth(io, launchForm)
   } catch {
-    machine = defaultMachineTruth(io.platform, io.totalMemoryBytes, freemem())
+    machine = defaultMachineTruth(process.platform, totalmem(), freemem())
   }
   return {
     ...(processTruth.process ? { process: processTruth.process } : {}),
