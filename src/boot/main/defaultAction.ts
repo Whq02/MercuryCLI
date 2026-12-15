@@ -173,13 +173,11 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
   const setupPromise = sessionSetup(
     cwd,
     permissionMode,
-    allowDangerousSkip,
     worktreeEnabled,
     worktreeName,
     tmuxEnabled,
     sessionIdOpt ?? null,
     worktreePRNumber,
-    undefined,
     toolPermissionContext,
   )
   let commandsPromise: Promise<import('../../commands/catalogue/commands.js').Command[]>

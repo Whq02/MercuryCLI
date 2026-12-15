@@ -138,13 +138,11 @@ async function readActivityWhenNotesAreUnseen(): Promise<void> {
 export async function sessionSetup(
   cwd: string,
   permissionMode: PermissionMode,
-  _allowDangerousSkip: boolean,
   worktreeEnabled: boolean,
   worktreeName: string | undefined,
   tmuxEnabled: boolean,
   customSessionId?: string | null,
   worktreePRNumber?: number,
-  _messagingSocketPath?: string,
   worktreeRules?: ToolPermissionContext,
 ): Promise<void> {
   if (customSessionId) {

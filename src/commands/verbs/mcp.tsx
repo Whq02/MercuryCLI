@@ -125,7 +125,7 @@ export async function mcpServeHandler(options: {
   }
   try {
     const { sessionSetup } = await import('../../boot/sessionSetup.js')
-    await sessionSetup(cwd, 'default', false, false, undefined, false)
+    await sessionSetup(cwd, 'default', false, undefined, false)
     const { startMCPServer } = await import('../../integrations/mcp/mcpServer.js')
     await startMCPServer(cwd, options.debug === true)
   } catch (error) {
