@@ -19,8 +19,6 @@ mod job;
 mod pipe;
 #[cfg(feature = "tty")]
 mod process_start;
-#[cfg(feature = "probe")]
-mod probe;
 mod stamp;
 #[cfg(all(feature = "tty", any(target_os = "macos", target_os = "linux")))]
 mod peer;

@@ -7,9 +7,6 @@ publish.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
-test = false
-bench = false
-doctest = false
 
 [features]
 default = ["tty", "desktop", "embed", "voice", "whisper"]
@@ -19,7 +16,6 @@ embed = ["dep:mercury_embed"]
 voice = ["dep:mercury_voice"]
 whisper = ["dep:mercury_whisper"]
 vulkan = ["whisper", "mercury_whisper/vulkan"]
-probe = []
 
 [dependencies]
 napi.workspace = true

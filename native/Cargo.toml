@@ -9,7 +9,6 @@ members = [
   "crates/boundary",
   "crates/boundary-macros",
   "crates/napi",
-  "crates/vt-harness",
 ]
 exclude = ["windows-launcher"]
 
