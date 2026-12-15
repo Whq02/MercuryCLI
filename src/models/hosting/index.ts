@@ -35,7 +35,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 type VendorReadState = { credential: string; tail: Promise<void>; failure?: { summary: string; detail: string; parked: boolean; permission: boolean; operation: string; status: number } }
 const vendorReadSessions = new Map<string, Map<string, VendorReadState>>()
 const decoratedQuestions = new WeakSet<object>()
-type HostOptions = { apiBaseUrl?: string; vendorApiBaseUrls?: Partial<Record<HostVendorId, string>>; runner?: HostRunner; pauseMs?: number; readyTimeoutMs?: number; screenReadMs?: number; startJob?: (record: HostRecord) => void; sessionId?: string; rental?: { client: HostVendor; offer: HostOffer } }
+type HostOptions = { rental?: { client: HostVendor; offer: HostOffer } }
 type VendorPod = HostPod & { vendor: HostVendorId; stateWords?: { readonly words: string }; spent?: HostSpend }
 const paidValue = (pod: VendorPod): string => pod.vendor === 'runpod' ? pod.id : pod.vendor + ':' + pod.id
 const paidWords = (pod: VendorPod, api: HostVendor): string => api.paidRow?.(pod) ?? (pod.family ? 'Runpod cluster ' + pod.id + ' · ' + hostResourceLabel(pod) + ' · ' + pod.status + ' · ' + price(pod.cost) : hostPaidPodWords(pod, readHostRecord(pod.id)))
@@ -72,14 +72,14 @@ async function forgetEndedPods(live: readonly HostPod[]): Promise<string[]> {
 function createHostRoad(options: HostOptions = {}): LlmHostRoad {
   return async (ask, emit, lifetimeSignal) => {
     const signal = lifetimeSignal
-    const sessionId = options.sessionId ?? (getFocusedSessionConnector().sessionId() || getSessionId())
-    const runner = options.runner ?? hostRunner
-    const pauseMs = options.pauseMs ?? 5000
-    const timeoutMs = options.readyTimeoutMs ?? 90 * 60_000
+    const sessionId = getFocusedSessionConnector().sessionId() || getSessionId()
+    const runner = hostRunner
+    const pauseMs = 5000
+    const timeoutMs = 90 * 60_000
     const run = hostRoadRun(options)
-    const ports = { options, ask, emit, lifetimeSignal, signal, sessionId, runner, pauseMs }
+    const ports = { ask, emit, lifetimeSignal, signal, sessionId, runner, pauseMs }
     const reads = hostRoadReads(run, ports, id => connect(id))
-    const { baseFor, failedRead, readVendor, clients, clientFor, vastClient, modalClient, bankOptionsFor, vastVolumeRows, modalVolumeRows } = reads
+    const { failedRead, readVendor, clients, clientFor, vastClient, modalClient, bankOptionsFor, vastVolumeRows, modalVolumeRows } = reads
     const controls = hostRoadControls(run, ports, reads)
     const { stopped, question, connect, paidPods, paidCount, paidSummary, mark, finish } = controls
     const { cancelWatch, watchRoad } = hostRoadWatches(run, ports, reads, controls)
@@ -90,7 +90,6 @@ function createHostRoad(options: HostOptions = {}): LlmHostRoad {
       const { BOX_RECIPES } = await import('./boxRecipes.js')
       if (!isHostDoorReentry(ask)) return await runModelDoor(question, emit, signal, {
         initialModel: initialDoorModel(ask),
-        ...(options.screenReadMs === undefined ? {} : { readMs: options.screenReadMs }),
         stock: async (id, readSignal) => {
           const client = clientFor(id)
           const offers = await readVendor(id, async () => { await client.checkKey?.(readSignal); return client.offers(readSignal) }, 'stock')
@@ -106,9 +105,9 @@ function createHostRoad(options: HostOptions = {}): LlmHostRoad {
         forgetEnded: async pods => hostRecords().every(row => vendorKey(row.vendor ?? 'runpod')) ? forgetEndedPods(pods) : [],
         get vendors() { return HOST_VENDORS.filter(id => id !== 'runpod' && vendorKey(id)).map(id => { const client = clientFor(id); return new Proxy(client, { get(target, property) { if (property === 'offers') return (abort: AbortSignal) => readVendor(id, () => target.offers(abort), 'stock'); const value = Reflect.get(target, property); return typeof value === 'function' ? value.bind(target) : value } }) }) },
         connectVendor: connect,
-        manageKey: id => manageVendorKey(id, question, emit, signal, { apiBaseUrl: baseFor(id), changed: () => { clients.delete(id); if (id === run.vendor) { run.key = vendorKey(id); run.api = undefined } } }),
+        manageKey: id => manageVendorKey(id, question, emit, signal, { changed: () => { clients.delete(id); if (id === run.vendor) { run.key = vendorKey(id); run.api = undefined } } }),
         confirmRental: question,
-        rentVendor: (client, offer, rentAsk, rentEmit, rentSignal) => rentDoorVendor(createHostRoad({ ...options, rental: { client: clientFor(client.vendor as HostVendorId), offer } }), client, offer, rentAsk, rentEmit, rentSignal),
+        rentVendor: (client, offer, rentAsk, rentEmit, rentSignal) => rentDoorVendor(createHostRoad({ rental: { client: clientFor(client.vendor as HostVendorId), offer } }), client, offer, rentAsk, rentEmit, rentSignal),
         records: hostRecords,
         road: createHostRoad(options),
         boxes: () => listBoxes().map(box => ({ ...box, models: currentHostRecipes().filter(recipe => BOX_RECIPES.some(row => sameModelTitle(row.label.split(' · ')[0]!, modelTitle(recipe)))).map(modelTitle) })),
@@ -298,7 +297,7 @@ function createHostRoad(options: HostOptions = {}): LlmHostRoad {
           const source = sources.get(offer.recipe.id) ?? weightsSourceDefault(await sourceContext(offer))
           const volume: KeptVolume | undefined = source.kind === 'volume' ? readKeptVolume(source.volumeId) : undefined
           if (source.kind === 'volume' && !volume) throw new Error('The chosen weights volume ' + source.volumeId + ' can no longer be read; no ' + hostResourceKind(offer.recipe) + ' was created.')
-          if (!options.startJob) await requireHostJobOwner()
+          await requireHostJobOwner()
           recipe = offer.recipe
           emit({ title: run.api.capabilities.managed ? vendorResourceWord(run.vendor) : words.publicKey, words: vendorKeyNotice(run.vendor) })
           const sshKey = run.api.capabilities.managed ? undefined : await ensureHostKey(runner, signal)
@@ -323,10 +322,9 @@ function createHostRoad(options: HostOptions = {}): LlmHostRoad {
             forceShapeList = true
             continue
           }
-          run.record = queueHostSetup({ ...hostClusterRecord(run.pod), vendor: run.vendor, id: run.pod.id, machineId: hostMachineOf(run.vendor, offer), name: run.pod.name, recipe: recipe.id, weightsSource: source, ...(run.api.capabilities.managed ? { recipeRow: recipe } : {}), volumeId: volume?.id, price: offer.price, startedAt: run.pod.startedAt ?? run.pod.createdAt, status: run.pod.status, sessionId, workspace: process.cwd(), sshKey: sshKey?.path, ...(baseFor(run.vendor) ? { apiBaseUrl: baseFor(run.vendor) } : {}) })
+          run.record = queueHostSetup({ ...hostClusterRecord(run.pod), vendor: run.vendor, id: run.pod.id, machineId: hostMachineOf(run.vendor, offer), name: run.pod.name, recipe: recipe.id, weightsSource: source, ...(run.api.capabilities.managed ? { recipeRow: recipe } : {}), volumeId: volume?.id, price: offer.price, startedAt: run.pod.startedAt ?? run.pod.createdAt, status: run.pod.status, sessionId, workspace: process.cwd(), sshKey: sshKey?.path })
           break
         }
-        options.startJob?.(run.record)
         mark()
         return finish()
       } else if (door === 'ssh') {
@@ -382,7 +380,6 @@ interface HostRoadRun {
 }
 
 interface HostRoadPorts {
-  options: HostOptions
   ask: Parameters<LlmHostRoad>[0]
   emit: Parameters<LlmHostRoad>[1]
   lifetimeSignal: AbortSignal
@@ -400,12 +397,11 @@ function hostRoadRun(options: HostOptions): HostRoadRun {
   return { vendor, key, api, selectedRental, pod: undefined, record: undefined, saved: undefined, pendingName: '', listsComplete: true, listErrors: [] }
 }
 
-function hostRoadReads(run: HostRoadRun, { options, signal, sessionId, runner }: HostRoadPorts, connect: (id: HostVendorId) => Promise<boolean>) {
-  const baseFor = (id: HostVendorId): string | undefined => options.vendorApiBaseUrls?.[id] ?? (id === 'runpod' ? options.apiBaseUrl : undefined)
+function hostRoadReads(run: HostRoadRun, { signal, sessionId, runner }: HostRoadPorts, connect: (id: HostVendorId) => Promise<boolean>) {
   const states = vendorReadSessions.get(sessionId) ?? new Map<string, VendorReadState>()
   vendorReadSessions.set(sessionId, states)
   const stateFor = (id: HostVendorId, operation = 'machines'): VendorReadState => {
-    const identity = id + ':' + (baseFor(id) ?? '') + ':' + operation
+    const identity = id + '::' + operation
     const credential = createHash('sha256').update(vendorKey(id) ?? '').digest('hex')
     let state = states.get(identity)
     if (!state || state.credential !== credential) { state = { credential, tail: Promise.resolve() }; states.set(identity, state) }
@@ -450,11 +446,11 @@ function hostRoadReads(run: HostRoadRun, { options, signal, sessionId, runner }:
   if (run.api) clients.set(run.vendor, run.api)
   const clientFor = (id: HostVendorId): HostVendor => {
     let client = clients.get(id)
-    if (!client) { client = vendorClient(id, { apiBaseUrl: baseFor(id) }); clients.set(id, client) }
+    if (!client) { client = vendorClient(id); clients.set(id, client) }
     return client
   }
   const vastClient = (): VastClient | undefined => { if (!vendorKey('vast')) return; const client = clientFor('vast'); return client instanceof VastClient ? client : undefined }
-  const bankOptionsFor = () => ({ runner, sessionId, apiBaseUrl: baseFor('runpod'), vastApiBaseUrl: baseFor('vast'), startJob: options.startJob, api: () => vendorKey('runpod') ? runpodOnly(clientFor('runpod'), 'Fast-load weights disks') : undefined, vast: vastClient, connect: () => connect('runpod'), refreshVolumes: async () => {
+  const bankOptionsFor = () => ({ runner, sessionId, api: () => vendorKey('runpod') ? runpodOnly(clientFor('runpod'), 'Fast-load weights disks') : undefined, vast: vastClient, connect: () => connect('runpod'), refreshVolumes: async () => {
     if (vendorKey('runpod')) await readVendor('runpod', () => reconcileVolumes(runpodOnly(clientFor('runpod'), 'Fast-load weights disks'), signal), 'volumes').catch(passedOverAs(undefined))
     const vast = vastClient()
     if (vast) await readVendor('vast', () => reconcileVastVolumes(vast, signal), 'volumes').catch(passedOverAs(undefined))
@@ -473,10 +469,10 @@ function hostRoadReads(run: HostRoadRun, { options, signal, sessionId, runner }:
   }
   const modalClient = (): ModalClient | undefined => { if (!vendorKey('modal')) return; const client = clientFor('modal'); return client instanceof ModalClient ? client : undefined }
   const modalVolumeRows = async (): Promise<{ value: string; label: string }[]> => { const client = modalClient(); return client ? readVendor('modal', () => listModalVolumes(client, signal), 'volumes').catch(passedOverAs([])) : [] }
-  return { baseFor, stateFor, failedRead, readVendor, clients, clientFor, vastClient, modalClient, bankOptionsFor, vastVolumeRows, modalVolumeRows }
+  return { stateFor, failedRead, readVendor, clients, clientFor, vastClient, modalClient, bankOptionsFor, vastVolumeRows, modalVolumeRows }
 }
 
-function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal, signal, runner, pauseMs }: HostRoadPorts, { baseFor, stateFor, failedRead, readVendor, clients, clientFor, vastClient }: ReturnType<typeof hostRoadReads>) {
+function hostRoadControls(run: HostRoadRun, { ask, emit, lifetimeSignal, signal, runner, pauseMs }: HostRoadPorts, { stateFor, failedRead, readVendor, clients, clientFor, vastClient }: ReturnType<typeof hostRoadReads>) {
   const stopped = (): LlmHostResult => ({ ok: false, words: run.pod ? keepWords(run.pod, run.vendor, run.api) : run.pendingName ? run.pendingName + ' · creation may still be running. /llmhost → Machines I’m paying for; no retry was sent.' : words.stopped })
   const question: Parameters<LlmHostRoad>[0] = async plan => {
     if (decoratedQuestions.has(plan)) return ask(plan)
@@ -519,7 +515,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       }
       const savedKey = vendorKey(id)
       if (!savedKey) { emit({ title: 'Hugging Face', words: 'No Hugging Face sign-in is saved. Connect with /logins huggingface, then return to /llmhost.' }); return false }
-      const client = vendorClient(id, { apiBaseUrl: baseFor(id) })
+      const client = vendorClient(id)
       try { await readVendor(id, () => client.pods(signal)) } catch (error) { passedOver(error); return false }
       clients.set(id, client)
       if (id === run.vendor) { run.key = savedKey; run.api = client }
@@ -527,9 +523,9 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
     }
     if (!await setupVendorTool(id, question, emit, signal)) return false
     const saved = vendorKey(id)
-    const held = saved ? await checkVendorKey(id, saved, baseFor(id), signal) : undefined
+    const held = saved ? await checkVendorKey(id, saved, undefined, signal) : undefined
     if (held !== undefined && typeof held !== 'string') return true
-    const entered = await askVendorKey(id, question, signal, { ...(baseFor(id) ? { apiBaseUrl: baseFor(id) } : {}), ...(held ? { refused: held } : {}) })
+    const entered = await askVendorKey(id, question, signal, held ? { refused: held } : {})
     if (!entered) return saved !== undefined
     saveVendorKey(id, entered.key); clients.set(id, entered.client)
     if (id === run.vendor) { run.key = entered.key; run.api = entered.client }
@@ -591,7 +587,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
         runpodOnly(run.api, 'Tune reload')
         const { runTune } = await import('./tune.js')
         const recipe = currentHostRecipes().find(row => row.id === run.record!.recipe)
-        if (recipe) await runTune(modelTitle(recipe), { recipes: currentHostRecipes(), pod: run.record, runner, signal, pauseMs, timeoutMs: options.readyTimeoutMs }, question, emit)
+        if (recipe) await runTune(modelTitle(recipe), { recipes: currentHostRecipes(), pod: run.record, runner, signal, pauseMs }, question, emit)
         continue
       }
       if (action === 'resume') {
@@ -602,9 +598,8 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
           run.pod = await run.api.resume(run.pod.id)
         }
         if (run.record) {
-          if (!options.startJob) await requireHostJobOwner()
+          await requireHostJobOwner()
           run.record = queueHostSetup({ ...run.record, status: run.pod.status })
-          options.startJob?.(run.record)
         }
         continue
       }
@@ -616,7 +611,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
       if (!weightsChoice) continue
       if (run.record) { await stopHostSetup(run.pod.id); run.record = readHostRecord(run.pod.id) }
       const progress = (step: string): void => emit({ title: words.manage, words: run.pod!.id + ' · ' + step, host: { id: run.pod!.id, price: run.pod!.cost, startedAt: run.pod!.startedAt ?? run.pod!.createdAt, status: run.pod!.status, step } })
-      const confirming = hostJobReadOnly({ label: run.api.label, pauseMs, timeoutMs: options.readyTimeoutMs ?? 4 * 60_000, signal, mark: progress })
+      const confirming = hostJobReadOnly({ label: run.api.label, pauseMs, timeoutMs: 4 * 60_000, signal, mark: progress })
       const plain = (error: unknown): string => { const text = error instanceof Error ? error.message : String(error); return run.key ? text.split(run.key).join('[redacted]') : text }
       if (action === 'terminate') {
         progress('terminating')
@@ -675,7 +670,7 @@ function hostRoadControls(run: HostRoadRun, { options, ask, emit, lifetimeSignal
   return { stopped, question, connect, paidPods, paidCount, paidSummary, mark, finish }
 }
 
-function hostRoadWatches(run: HostRoadRun, { options, emit, signal, sessionId, runner }: HostRoadPorts, { baseFor, readVendor, clientFor }: ReturnType<typeof hostRoadReads>, { stopped, question, finish }: ReturnType<typeof hostRoadControls>) {
+function hostRoadWatches(run: HostRoadRun, { emit, signal, sessionId, runner }: HostRoadPorts, { readVendor, clientFor }: ReturnType<typeof hostRoadReads>, { stopped, question, finish }: ReturnType<typeof hostRoadControls>) {
   const adoptRented = async (rented: HostRecord): Promise<LlmHostResult> => {
     run.vendor = rented.vendor ?? 'runpod'
     if (!vendorKey(run.vendor)) return { ok: true, words: rented.id + ' · rented by the stock watch on ' + vendorLabel(run.vendor) + ' · /llmhost → Machines I’m paying for' }
@@ -765,15 +760,14 @@ function hostRoadWatches(run: HostRoadRun, { options, emit, signal, sessionId, r
         continue
       }
       if (confirmWatch === 'watch' && ceiling !== undefined) {
-        if (!options.startJob) await requireHostJobOwner()
+        await requireHostJobOwner()
         const needsSsh = connected.some(id => !clientFor(id).capabilities.managed)
         if (needsSsh) emit({ title: words.publicKey, words: '' })
         const sshKey = needsSsh ? await ensureHostKey(runner, signal) : undefined
         signal.throwIfAborted()
         const id = 'watch-' + randomUUID().slice(0, 12)
-        run.record = queueHostWatch({ id, name: watchRecipe.label, recipe: watchRecipe.id, price: ceiling, maxPrice: ceiling, watchVendors: connected, weightsSource: watchSource, ...(options.pauseMs ? { pollIntervalMs: options.pauseMs } : {}), startedAt: new Date().toISOString(), status: 'WATCHING', sessionId, workspace: process.cwd(), sshKey: sshKey?.path, ...(baseFor('runpod') ? { apiBaseUrl: baseFor('runpod') } : {}) })
+        run.record = queueHostWatch({ id, name: watchRecipe.label, recipe: watchRecipe.id, price: ceiling, maxPrice: ceiling, watchVendors: connected, weightsSource: watchSource, startedAt: new Date().toISOString(), status: 'WATCHING', sessionId, workspace: process.cwd(), sshKey: sshKey?.path })
         if (run.record.id !== id) emit({ title: words.paid, words: 'A stock watch for ' + chosenModel + ' is already running · ' + run.record.id })
-        else options.startJob?.(run.record)
         return finishWatch(run.record.id)
       }
     }

@@ -138,7 +138,7 @@ export function tunedRecipe(recipe: HostRecipe, prefs: HostTunePreferences): Hos
   return { ...recipe, flags, context: prefs.contextPerConversation, contextPerSlot: prefs.contextPerConversation }
 }
 
-export async function runTune(modelTitle: string, options: { recipes: readonly HostRecipe[]; offers?: readonly HostOffer[]; initial?: HostTunePreferences; pod?: HostRecord; runner?: HostRunner; signal?: AbortSignal; pauseMs?: number; timeoutMs?: number; engineGraceMs?: number }, ask: Ask, emit: Emit): Promise<HostTunePreferences | undefined> {
+export async function runTune(modelTitle: string, options: { recipes: readonly HostRecipe[]; offers?: readonly HostOffer[]; initial?: HostTunePreferences; pod?: HostRecord; runner?: HostRunner; signal?: AbortSignal; pauseMs?: number }, ask: Ask, emit: Emit): Promise<HostTunePreferences | undefined> {
   if (options.pod?.vendor && options.pod.vendor !== 'runpod') { emit({ title: 'Tune', words: 'Tune reload is Runpod-only. Nothing was changed on this instance.' }); return }
   const recipes = options.recipes.filter(row => titleOf(row) === modelTitle)
   if (!recipes.length) throw new Error('No recipes for ' + modelTitle)
@@ -175,7 +175,7 @@ export async function runTune(modelTitle: string, options: { recipes: readonly H
   const confirm = await question({ step: 'tune-confirm', title: 'Confirm tune · ' + modelTitle, found: budget.words, willRun: tuneSummary(prefs, recipe), rows: [{ value: 'confirm', label: inPlace ? 'Confirm · reload in place, no download or new pod' : pod ? 'Confirm · applies at the next rental · no download now' : 'Confirm · save for the next rental' }, { value: 'cancel', label: words.cancel }] })
   if (confirm !== 'confirm' || signal.aborted) return
   if (inPlace) {
-    const result = await retuneHostEngine(pod!, prefs, options.runner ?? hostRunner, { signal, pauseMs: options.pauseMs, timeoutMs: options.timeoutMs, engineGraceMs: options.engineGraceMs, emit })
+    const result = await retuneHostEngine(pod!, prefs, options.runner ?? hostRunner, { signal, pauseMs: options.pauseMs, emit })
     if (!result.ok) { emit({ title: 'Tune failed', words: result.words }); return }
   }
   saveTunePreferences(modelTitle, prefs)
@@ -258,7 +258,7 @@ export async function reconcileHostTune(id: string, runner: HostRunner, signal: 
   return patchHostRecord(id, { retuning: undefined, tune, step: 'ready', error: undefined })
 }
 
-async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, runner: HostRunner, options: { signal?: AbortSignal; pauseMs?: number; timeoutMs?: number; engineGraceMs?: number; emit?: Emit } = {}): Promise<{ ok: boolean; words: string }> {
+async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, runner: HostRunner, options: { signal?: AbortSignal; pauseMs?: number; emit?: Emit } = {}): Promise<{ ok: boolean; words: string }> {
   const signal = options.signal ?? new AbortController().signal
   if (record.vendor && record.vendor !== 'runpod') return { ok: false, words: 'Tune reload is Runpod-only. Nothing was changed on this instance.' }
   const busy = { ok: false, words: 'This pod is already reloading its engine; no change made.' }
@@ -275,7 +275,7 @@ async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, 
   if (!endpoint) return { ok: false, words: 'The registered provider no longer exists; no change made.' }
   try { await inspectCompatServer(endpoint, { signal }) } catch (error) { return { ok: false, words: 'The pod does not answer through its tunnel (' + String(error) + '); Resume setup reconnects it. No change made.' } }
   const pause = options.pauseMs ?? 3000
-  const deadline = options.timeoutMs ?? RELOAD_TIMEOUT_MS
+  const deadline = RELOAD_TIMEOUT_MS
   const oldPrefs = current.tune ?? defaultTune(recipe)
   const claim: HostRetune = { pid: process.pid, at: Date.now(), from: oldPrefs, to: prefs }
   const before = current.step
@@ -293,7 +293,7 @@ async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, 
       throw error
     }
     changed = true
-    await waitHostEngine(target, next, runner, signal, pause, deadline, undefined, options.engineGraceMs)
+    await waitHostEngine(target, next, runner, signal, pause, deadline)
     const props = JSON.parse(await runner.run('ssh', [...sshArguments(target), 'curl -fsS --max-time 10 http://127.0.0.1:30000/props'], signal)) as { default_generation_settings?: { n_ctx?: number }; total_slots?: number }
     if (props.default_generation_settings?.n_ctx !== prefs.contextPerConversation || props.total_slots !== prefs.conversations) throw new Error('The engine returned a different context or conversation count.')
     invalidateLlamacppTotalSlots(endpoint)
@@ -312,7 +312,7 @@ async function retuneHostEngine(record: HostRecord, prefs: HostTunePreferences, 
       const recovery = new AbortController().signal
       try {
         try { await restartHostScript(target, recipe, runner, recovery, { restore: true, token }); restored = true } catch (failure) { if (!(failure instanceof HostTuneUnchanged)) throw failure; untouched = true }
-        await waitHostEngine(target, recipe, runner, recovery, pause, deadline, undefined, options.engineGraceMs)
+        await waitHostEngine(target, recipe, runner, recovery, pause, deadline)
         healthy = true
         invalidateLlamacppTotalSlots(endpoint)
         const reading = await inspectCompatServer(endpoint, { signal: recovery })

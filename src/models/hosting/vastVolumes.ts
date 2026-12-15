@@ -17,7 +17,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
-interface VastFastLoadOptions { runner: HostRunner; sessionId: string; vastApiBaseUrl?: string; startJob?: (record: HostRecord) => void }
+interface VastFastLoadOptions { runner: HostRunner; sessionId: string }
 export const VAST_VOLUME_DOOR = 'Vast.ai volume'
 const modelTitle = (recipe: HostRecipe): string => recipe.label.split(' · ')[0]!
 const hourly = (price: number): string => '$' + price.toFixed(2) + '/hr'
@@ -106,7 +106,7 @@ export async function vastVolumeDeleteDoor(api: VastClient, id: string, ask: Ask
   return { ok: true, words: 'Vast.ai volume deleted · verified absent from the volume list · the next rental downloads the weights again.' }
 }
 async function prepareVastVolume(api: VastClient, volume: KeptVolume, offer: HostOffer, options: VastFastLoadOptions, signal: AbortSignal, fully = false): Promise<HostRecord> {
-  if (!options.startJob) await requireHostJobOwner()
+  await requireHostJobOwner()
   const sshKey = await ensureHostKey(options.runner, signal)
   signal.throwIfAborted()
   const name = 'mercury-fill-' + randomUUID().slice(0, 12)
@@ -115,8 +115,7 @@ async function prepareVastVolume(api: VastClient, volume: KeptVolume, offer: Hos
     const pod = await api.create(offer, sshKey.publicKey, name, { id: volume.id, kind: 'vast', machineId: volume.machineId })
     created = pod.id
     writeKeptVolume({ ...volume, state: 'preparing', preparingPod: pod.id, error: undefined })
-    const record = queueHostSetup({ vendor: 'vast', id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: options.sessionId, workspace: process.cwd(), sshKey: sshKey.path, apiBaseUrl: options.vastApiBaseUrl, volumeId: volume.id, prepareWeightsOnly: true, verifyWeightsFully: fully })
-    options.startJob?.(record)
+    const record = queueHostSetup({ vendor: 'vast', id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: options.sessionId, workspace: process.cwd(), sshKey: sshKey.path, volumeId: volume.id, prepareWeightsOnly: true, verifyWeightsFully: fully })
     return record
   } catch (error) {
     const detail = created ? created + ' exists and may still bill; Machines I’m paying for → Terminate. ' : error instanceof HostCreateError && error.outcome === 'refused' ? 'Vast.ai refused the temporary instance. ' : name + ' may exist and bill; check Machines I’m paying for before retrying. '
@@ -163,7 +162,7 @@ export async function mirrorToVastVolume(api: VastClient, recipe: HostRecipe, as
   const billing = vastVolumeBilling({ price: Math.round(chosen.offer.storageCost * sizeGb * 100) / 100, size: sizeGb, storageCost: chosen.offer.storageCost })
   const confirm = await ask({ step: 'vast-volume-confirm', title: 'Confirm Vast.ai volume · $' + (chosen.offer.storageCost * sizeGb).toFixed(2) + '/month', found: recipe.label + ' · ' + sizeGb + ' GB on machine ' + chosen.offer.machineId + ' (' + chosen.offer.hostingType + ') · ' + billing, willRun: 'Vast.ai bills the volume per GB-month at that machine’s rate from creation, with or without an instance, until you delete it.' + (fill ? ' Prepare now: ' + fillWords(fill) + ' until the download verifies; then Mercury terminates it and verifies it is gone. The instance downloads from Hugging Face onto the volume and verifies every file next to the GPUs; nothing is uploaded from your drive. A stalled download (' + keptStallWords + ') or one past ' + keptDownloadMinutes(recipe) + ' min pauses the instance, which keeps billing; the partial volume is kept.' : ' No instance now; your next rental on that machine downloads the weights from Hugging Face onto the volume and verifies them there; nothing is uploaded from your drive.'), rows: [{ value: 'confirm', label: 'Confirm $' + (chosen.offer.storageCost * sizeGb).toFixed(2) + '/month' + (fill ? ' + temporary instance ' + hostShape(fill.recipe) + ' ' + hourly(fill.price) : '') }, { value: 'cancel', label: 'Cancel' }] })
   if (confirm !== 'confirm' || signal.aborted) return
-  if (fill && !options.startJob) await requireHostJobOwner()
+  if (fill) await requireHostJobOwner()
   const volume = await createVastKeptVolume(api, pinned, chosen.offer, sizeGb, signal)
   if (fill) {
     try { await prepareVastVolume(api, volume, fill, options, signal) } catch (error) {

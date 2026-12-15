@@ -20,7 +20,7 @@ const OLLAMA_BOX_RELEASE = {
   },
 } as const
 
-interface BoxStartOptions { runner?: HostRunner; signal?: AbortSignal; timeoutMs?: number; pauseMs?: number; port?: number; bank: boolean; destination: string; confirmed: boolean; onStep?: (words: string) => void }
+interface BoxStartOptions { runner?: HostRunner; signal?: AbortSignal; port?: number; bank: boolean; destination: string; confirmed: boolean; onStep?: (words: string) => void }
 function boxEngineScript(box: HostBox, recipe: BoxRecipe, executable: string, destination: string, port: number, loadModel = true): string {
   const env: Record<string, string> = recipe.engine === 'ollama' ? { OLLAMA_HOST: '127.0.0.1:' + port, OLLAMA_MODELS: destination, OLLAMA_KEEP_ALIVE: '-1', ...(recipe.contextPerSlot ? { OLLAMA_CONTEXT_LENGTH: String(recipe.contextPerSlot) } : {}) } : {}
   const args = recipe.engine === 'ollama' ? ['serve'] : ['--model', boxJoin(box, destination, recipe.files![0]!), '--alias', recipe.model, '--host', '127.0.0.1', '--port', String(port), '--jinja', '--n-gpu-layers', 'all', '--ctx-size', String(recipe.contextPerSlot! * (recipe.slots ?? 1)), '--parallel', String(recipe.slots ?? 1), '--flash-attn', 'on', '--cache-type-k', 'q8_0', '--cache-type-v', 'q8_0', '--metrics']
@@ -107,8 +107,8 @@ export async function startBoxEngine(box: HostBox, recipe: BoxRecipe, options: B
       let lastError: unknown
       await pollUntil(
         async () => { try { await boxHttp(box, port, '/api/tags', runner, signal); return true } catch (error) { lastError = error } },
-        options.pauseMs ?? 1000,
-        options.timeoutMs ?? 120_000,
+        1000,
+        120_000,
         () => { throw lastError },
         { signal },
       )
@@ -117,7 +117,7 @@ export async function startBoxEngine(box: HostBox, recipe: BoxRecipe, options: B
       await runBoxScript(box, script, runner, signal, 12 * 3600_000)
       await installBoxService(box, boxEngineScript(box, recipe, executable, destination, port), runner, signal)
     }
-    const readyBudgetMs = options.timeoutMs ?? 30 * 60_000
+    const readyBudgetMs = 30 * 60_000
     step('waiting for the engine to load ' + recipe.model + ' (up to ' + Math.max(1, Math.round(readyBudgetMs / 60_000)) + ' min) · mercury host logs ' + box.name + ' shows the engine output')
     let last = ''
     const served = await pollUntil(
@@ -132,7 +132,7 @@ export async function startBoxEngine(box: HostBox, recipe: BoxRecipe, options: B
           return context
         } catch (error) { last = String(error); return undefined }
       },
-      options.pauseMs ?? 1000,
+      1000,
       readyBudgetMs,
       () => { throw new Error('Engine not ready: ' + last) },
       { signal },

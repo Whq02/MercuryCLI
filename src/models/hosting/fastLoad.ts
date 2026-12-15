@@ -22,7 +22,7 @@ export { BANK_DOOR }
 const FAST_LOAD_DOOR = 'Fast-load volume'
 type Ask = Parameters<LlmHostRoad>[0]
 type Emit = Parameters<LlmHostRoad>[1]
-interface FastLoadOptions { runner: HostRunner; sessionId: string; apiBaseUrl?: string; vastApiBaseUrl?: string; startJob?: (record: HostRecord) => void; vast?: () => VastClient | undefined }
+interface FastLoadOptions { runner: HostRunner; sessionId: string; vast?: () => VastClient | undefined }
 interface BankDoorOptions extends FastLoadOptions { api: () => RunpodClient | undefined; connect: () => Promise<boolean>; refreshVolumes?: () => Promise<void> }
 const cancelled = (): LlmHostResult => ({ ok: true, words: 'Bank closed. Existing weights disks keep billing until deleted.' })
 const modelTitle = (recipe: HostRecipe): string => recipe.label.split(' · ')[0]!
@@ -78,7 +78,7 @@ function fillOffer(offers: HostOffer[], recipe: HostRecipe, kind: KeptVolume['ki
 }
 const fillPodWords = (offer: HostOffer): string => 'a temporary ' + hostShape(offer.recipe) + ' pod at $' + offer.price.toFixed(2) + '/hr'
 async function prepareVolume(api: RunpodClient, volume: KeptVolume, offer: HostOffer, options: FastLoadOptions, signal: AbortSignal, fully = false): Promise<HostRecord> {
-  if (!options.startJob) await requireHostJobOwner()
+  await requireHostJobOwner()
   const sshKey = await ensureHostKey(options.runner, signal)
   signal.throwIfAborted()
   const name = 'mercury-fill-' + randomUUID().slice(0, 12)
@@ -87,8 +87,7 @@ async function prepareVolume(api: RunpodClient, volume: KeptVolume, offer: HostO
     const pod = await api.create(offer, sshKey.publicKey, name, volume)
     created = pod.id
     writeKeptVolume({ ...volume, state: 'preparing', preparingPod: pod.id, error: undefined })
-    const record = queueHostSetup({ id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: options.sessionId, workspace: process.cwd(), sshKey: sshKey.path, apiBaseUrl: options.apiBaseUrl, volumeId: volume.id, prepareWeightsOnly: true, verifyWeightsFully: fully })
-    options.startJob?.(record)
+    const record = queueHostSetup({ id: pod.id, name: pod.name, recipe: offer.recipe.id, recipeRow: offer.recipe, price: offer.price, startedAt: pod.startedAt ?? pod.createdAt, status: pod.status, sessionId: options.sessionId, workspace: process.cwd(), sshKey: sshKey.path, volumeId: volume.id, prepareWeightsOnly: true, verifyWeightsFully: fully })
     return record
   } catch (error) {
     const detail = created ? created + ' exists and may still bill; Machines I’m paying for → Terminate. ' : createRefusal(error) ? 'Runpod refused the preparation pod. ' : name + ' may exist and bill; inspect Machines I’m paying for before retrying. '
@@ -150,7 +149,7 @@ async function mirrorToVolume(api: RunpodClient | undefined, recipe: HostRecipe,
   const amount = volumePrice({ kind: how, price: how === 'global' ? recipe.weightsGb * 0.09 : networkMonthly(recipe.diskGb) })
   const confirm = await ask({ step: 'fast-load-confirm', title: 'Confirm weights disk · ' + amount, found: recipe.label + ' · ' + (how === 'network' ? recipe.diskGb + ' GB disk' : recipe.weightsGb.toFixed(2) + ' GB estimated usage') + ' · ' + dataCenter, willRun: 'Disk bills whether or not a pod exists.' + (offer ? ' Prepare now: ' + fillPodWords(offer) + ' (the cheapest in stock in ' + dataCenter + ' with room for the weights; filling a disk needs no particular GPU) until the download verifies; then terminate. A temporary pod fills the volume from Hugging Face and verifies the same files next to the GPUs; nothing is uploaded from your drive. A stalled download (' + keptStallWords + ') or one past ' + keptDownloadMinutes(recipe) + ' min pauses the pod, which keeps billing; the partial disk is kept.' : ' No pod now; the next rental downloads the weights from Hugging Face onto the disk and verifies them there; nothing is uploaded from your drive.'), rows: [{ value: 'confirm', label: 'Confirm ' + amount + (offer ? ' + temporary pod ' + hostShape(offer.recipe) + ' $' + offer.price.toFixed(2) + '/hr' : '') }, { value: 'cancel', label: 'Cancel' }] })
   if (confirm !== 'confirm' || signal.aborted) return
-  if (offer && !options.startJob) await requireHostJobOwner()
+  if (offer) await requireHostJobOwner()
   const volume = await createKeptVolume(api, pinned, how, dataCenter, signal)
   if (offer) {
     try { await prepareVolume(api, volume, offer, options, signal) } catch (error) {
@@ -268,9 +267,8 @@ export async function bankDoor(ask: Ask, emit: Emit, signal: AbortSignal, option
   }
 }
 async function bankDoorQueue(recipe: HostRecipe, task: 'bank' | 'verify', folder: string, emit: Emit, options: BankDoorOptions): Promise<void> {
-  if (!options.startJob) await requireHostJobOwner()
+  await requireHostJobOwner()
   const id = (task === 'verify' ? 'verify-' : 'bank-') + randomUUID().slice(0, 12)
   const record = queueHostBank({ id, name: modelTitle(recipe), recipe: recipe.id, price: 0, startedAt: new Date().toISOString(), status: task === 'verify' ? 'VERIFYING' : 'BANKING', sessionId: options.sessionId, workspace: process.cwd(), bankTask: task, bankFolder: folder })
-  if (record.id === id) options.startJob?.(record)
   emit({ title: modelTitle(recipe), words: (record.id === id ? (task === 'verify' ? 'Checking ' : 'Downloading to ') + shortFolder(folder) : 'Already running') })
 }

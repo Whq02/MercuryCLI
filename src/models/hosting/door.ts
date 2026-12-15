@@ -37,7 +37,6 @@ interface ModelDoorDeps {
   stock: (vendor: HostVendorId, signal: AbortSignal) => Promise<{ offers: readonly HostOffer[]; shapes: readonly HostOffer[] }>
   machines?: (vendor: HostVendorId, signal: AbortSignal) => Promise<{ pods: readonly Omit<DoorPod, 'vendor'>[]; complete: boolean; volumes?: DoorMachines['volumes'] }>
   forgetEnded?: (pods: readonly DoorPod[]) => Promise<readonly string[]>
-  readMs?: number
   records: () => readonly HostRecord[]
   road: LlmHostRoad
   connect?: () => Promise<boolean>
@@ -48,16 +47,12 @@ interface ModelDoorDeps {
   rentVendor?: (vendor: DoorVendor, offer: HostOffer, ask: Ask, emit: Emit, signal: AbortSignal) => Promise<LlmHostResult>
   startBox?: (box: DoorBox, boxRecipe: string, ask: Ask, emit: Emit, signal: AbortSignal) => Promise<LlmHostResult>
   budgetLines?: typeof budgetLines
-  qualityWords?: (recipe: HostRecipe) => string
-  thinkingWords?: (recipe: HostRecipe) => string
   confirmRental?: Ask
   initialModel?: string
-  hfSearch?: (query: string, signal: AbortSignal) => Promise<HfSearchOutcome>
-  hfPick?: (model: HfModel, signal: AbortSignal) => Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }>
   watch?: (recipe: HostRecipe) => Promise<LlmHostResult | undefined>
   bank?: (action: 'open' | BankActionKind, recipe: HostRecipe) => Promise<LlmHostResult | undefined>
 }
-type RoadDeps = Pick<ModelDoorDeps, 'road' | 'confirmRental' | 'thinkingWords'>
+type RoadDeps = Pick<ModelDoorDeps, 'road' | 'confirmRental'>
 type RecipeFacts = HostRecipe & { weightsGb?: number; setup?: { engineMinutes?: number; weightsMinutes?: number; loadMinutes?: number } }
 const legacyAsks = new WeakSet<Ask>()
 const initialModels = new WeakMap<Ask, string>()
@@ -101,21 +96,21 @@ const requiredMemory = (recipe: HostRecipe): number => positive((recipe as Recip
 const fits = (box: DoorBox, recipe: HostRecipe): boolean => (box.models === undefined || box.models.includes(modelTitle(recipe))) && box.memoryGb >= requiredMemory(recipe)
 const boxName = (box: DoorBox): string => box.kind === 'this-computer' ? 'this computer' : box.name
 type HfLookup = HfSearchOutcome | { state: 'fetching'; settled: Promise<void> }
-function hfSearchMemory(deps: ModelDoorDeps, signal: AbortSignal): { lookup: (query: string) => HfLookup | undefined; pick: (model: HfModel) => Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }> } {
+function hfSearchMemory(signal: AbortSignal): { lookup: (query: string) => HfLookup | undefined; pick: (model: HfModel) => Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }> } {
   const results = new Map<string, HfSearchOutcome>()
   const inflight = new Map<string, Promise<void>>()
-  const search = deps.hfSearch ?? (async (query: string, abort: AbortSignal) => {
+  const search = async (query: string, abort: AbortSignal): Promise<HfSearchOutcome> => {
     const tokenRead = huggingFaceTokenRead()
     const outcome = await searchHuggingFace(query, { signal: abort, base: huggingFaceHubBase(), token: tokenRead.state === 'ok' ? tokenRead.token : undefined })
     if (outcome.state === 'offline' && tokenRead.state === 'unread') return { state: 'offline', words: outcome.words + ' · ' + huggingFaceTokenUnreadNote(tokenRead.error) }
     return outcome
-  })
-  const pick = deps.hfPick ?? (async (model: HfModel, abort: AbortSignal) => {
+  }
+  const pick = async (model: HfModel, abort: AbortSignal): Promise<{ ok: true; row: DerivedHfRecipe } | { ok: false; words: string }> => {
     const tokenRead = huggingFaceTokenRead()
     const outcome = await pickHuggingFaceModel(model, { signal: abort, base: huggingFaceHubBase(), token: tokenRead.state === 'ok' ? tokenRead.token : undefined })
     if (!outcome.ok && tokenRead.state === 'unread') return { ok: false, words: outcome.words + ' · ' + huggingFaceTokenUnreadNote(tokenRead.error) }
     return outcome
-  })
+  }
   return {
     lookup: query => {
       if (query.length < LLM_HOST_SEARCH_MIN_CHARS) return undefined
@@ -227,7 +222,7 @@ async function enterRoad(deps: RoadDeps, ask: Ask, emit: Emit, signal: AbortSign
       const picked = chosenOffer
       selecting = false
       chosenOffer = undefined
-      const disclosure = vendor ? vendor.label + ' · ' + modelTitle(picked.recipe) + ' · ' + shape(picked.recipe) + ' · ' + hourly(picked.price) + (picked.dataCenter ? ' · ' + picked.dataCenter : '') + (picked.hostingType ? ' · ' + picked.hostingType : '') + '\n' + qualityWords(picked.recipe) + ' · ' + conversationWords(picked.recipe) + ' · thinking ' + (deps.thinkingWords ?? thinkingWords)(picked.recipe) + '\n' + vendorStorage(vendor.vendor as HostVendorId) + '\n' + vendorKeyNotice(vendor.vendor as HostVendorId) + '\nBilling starts now and continues after closing. Setup failures pause; Resume or Terminate.' : rentalSentence(picked, (deps.thinkingWords ?? thinkingWords)(picked.recipe))
+      const disclosure = vendor ? vendor.label + ' · ' + modelTitle(picked.recipe) + ' · ' + shape(picked.recipe) + ' · ' + hourly(picked.price) + (picked.dataCenter ? ' · ' + picked.dataCenter : '') + (picked.hostingType ? ' · ' + picked.hostingType : '') + '\n' + qualityWords(picked.recipe) + ' · ' + conversationWords(picked.recipe) + ' · thinking ' + thinkingWords(picked.recipe) + '\n' + vendorStorage(vendor.vendor as HostVendorId) + '\n' + vendorKeyNotice(vendor.vendor as HostVendorId) + '\nBilling starts now and continues after closing. Setup failures pause; Resume or Terminate.' : rentalSentence(picked)
       return ask({ step: 'door-confirm', title: 'Confirm the rental', found: disclosure, willRun: '', rows: [{ value: 'rent', label: 'Confirm ' + hourly(picked.price) + (vendor ? '' : ' + storage') }, { value: 'cancel', label: 'Cancel' }] })
     }
     if (selecting && plan.step === 'rent-confirm') selecting = false
@@ -256,7 +251,7 @@ function scrubbed(vendor: HostVendorId, error: unknown): string {
 }
 
 function doorReads(deps: ModelDoorDeps, signal: AbortSignal, emit: Emit) {
-  const readMs = deps.readMs ?? HOST_SCREEN_READ_MS
+  const readMs = HOST_SCREEN_READ_MS
   const reads = new Map<HostVendorId, ScreenRead>()
   const machines = new Map<HostVendorId, DoorMachines>()
   const keys = new Map<HostVendorId, string>()
@@ -355,7 +350,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
   let landing: string | undefined
   let returnTo: string | undefined
   let awaiting: HostVendorId | undefined
-  const search = hfSearchMemory(deps, signal)
+  const search = hfSearchMemory(signal)
   let query = ''
   let notice = ''
   let reread = true
@@ -372,7 +367,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         const changed = screen.changed()
         const live = search.lookup(query)
         const found: DoorSearch | undefined = live === undefined ? undefined : live.state === 'fetching' ? { query, state: 'fetching', models: [] } : live.state === 'ready' ? { query, state: 'ready', models: live.models } : { query, state: 'offline', models: [], words: live.words }
-        const list = doorList({ reads: screen.reads, machines: screen.machines, watches: activeHostWatches(), records: deps.records(), providers: new Set(configuredCompatEndpoints().map(endpoint => endpoint.name)), recipes, boxes, kept: keptVolumes(), privateFile, search: found, readMs: deps.readMs ?? HOST_SCREEN_READ_MS, ...(landing ? { landing } : {}) })
+        const list = doorList({ reads: screen.reads, machines: screen.machines, watches: activeHostWatches(), records: deps.records(), providers: new Set(configuredCompatEndpoints().map(endpoint => endpoint.name)), recipes, boxes, kept: keptVolumes(), privateFile, search: found, readMs: HOST_SCREEN_READ_MS, ...(landing ? { landing } : {}) })
         const note = [notice, ...screen.notices(), searchNote(found)].filter(Boolean).join(' · ')
         const question: LlmHostQuestion = { step: 'door-models', title: 'Which model?', found: '', willRun: '', search: { placeholder: LLM_HOST_WORDS.listSearch, query, ...(note ? { note } : {}) }, list }
         const choice = await asked(question, changed, ...(live?.state === 'fetching' ? [live.settled] : []))
@@ -534,11 +529,10 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
         .sort((a, b) => a.trouble.rank - b.trouble.rank || a.offer.price - b.offer.price)
       const rentals = sorted.map((row, i) => { const id = row.vendor?.vendor ?? 'runpod'; return { ...row, value: 'rent:' + id + ':' + sorted.slice(0, i).filter(other => (other.vendor?.vendor ?? 'runpod') === id).length } })
       const live = runningFor(model)
-      const quality = deps.qualityWords ?? qualityWords
       const bank = bankState(picked)
       const reading = [...screen.reads].filter(([, read]) => doorReading(read)).map(([id]) => vendorLabel(id))
       const connecting = awaiting !== undefined && returnTo?.startsWith('connect') === true && screen.reads.get(awaiting)?.state === 'reading' ? awaiting : undefined
-      const facts = ['QUALITY · ' + quality(picked) + ' · ' + shape(picked), 'CONVERSATIONS × CONTEXT · ' + conversationWords(picked), 'THINKING · ' + (deps.thinkingWords ?? thinkingWords)(picked) + ' · /effort', 'WEIGHTS · ' + weightsLine(picked, bank), ...(reading.length ? ['reading ' + reading.join(', ') + '…'] : [])].join('\n')
+      const facts = ['QUALITY · ' + qualityWords(picked) + ' · ' + shape(picked), 'CONVERSATIONS × CONTEXT · ' + conversationWords(picked), 'THINKING · ' + thinkingWords(picked) + ' · /effort', 'WEIGHTS · ' + weightsLine(picked, bank), ...(reading.length ? ['reading ' + reading.join(', ') + '…'] : [])].join('\n')
       const connected = offers !== undefined || vendors.length > 0
       const rows = [
         ...live.map((record, i) => ({ value: 'running:' + i, label: 'Already running · ' + record.id + ' · switch' })),
@@ -576,7 +570,7 @@ async function modelDoor(ask: Ask, emit: Emit, signal: AbortSignal, deps: ModelD
       if (choice.startsWith('connect:') && deps.connectVendor) { const id = choice.slice(8) as HostVendorId; returnTo = choice; if (await deps.connectVendor(id)) { readAgain(id); break } continue }
       if (choice.startsWith('retry:')) { returnTo = choice; readAgain(choice.slice(6) as HostVendorId); break }
       if (choice === 'quality') {
-        const selected = await ask({ step: 'door-quality', title: 'Choose quality · ' + model, found: '', willRun: '', initial: picked.id, rows: variants.map(row => ({ value: row.id, label: quality(row) + ' · ' + shape(row) + ' · ' + tokens(context(row)) })) })
+        const selected = await ask({ step: 'door-quality', title: 'Choose quality · ' + model, found: '', willRun: '', initial: picked.id, rows: variants.map(row => ({ value: row.id, label: qualityWords(row) + ' · ' + shape(row) + ' · ' + tokens(context(row)) })) })
         if (!selected) return stopped()
         recipe = variants.find(row => row.id === selected) ?? picked
         continue
