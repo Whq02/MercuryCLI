@@ -454,7 +454,8 @@ function searchWords(query: string): string[] {
   return query.toLowerCase().split(/\s+/).map(w => w.trim()).filter(w => w.length >= 2)
 }
 
-export function conventionHits(query: string, files: readonly { path: string; text: string }[], max = 8): ConventionHit[] {
+export function conventionHits(query: string, files: readonly { path: string; text: string }[]): ConventionHit[] {
+  const max = 8
   const words = searchWords(query)
   if (words.length === 0) return []
   const out: ConventionHit[] = []

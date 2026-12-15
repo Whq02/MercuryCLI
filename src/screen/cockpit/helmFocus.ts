@@ -153,8 +153,8 @@ export function getHelmFocus(): HelmPane {
 
 let railEnteredAt = 0
 
-export function helmRailPastEntryBuffer(ms = 150): boolean {
-  return Date.now() - railEnteredAt >= ms
+export function helmRailPastEntryBuffer(): boolean {
+  return Date.now() - railEnteredAt >= 150
 }
 
 export function setHelmFocus(p: HelmPane): void {

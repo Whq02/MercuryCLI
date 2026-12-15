@@ -1,10 +1,11 @@
 import { createScanner, type ScanToken } from './input/scanner.js'
 import { stringWidth } from './stringWidth.js'
 
+const TAB_INTERVAL = 8
+
 export function expandTabsWithColumn(
   text: string,
   startColumn: number,
-  interval = 8,
 ): { text: string; column: number } {
   if (!text.includes('\t')) {
     const lineFeed = text.lastIndexOf('\n')
@@ -21,7 +22,7 @@ export function expandTabsWithColumn(
     }
     for (const run of token.value.split(/(\t|\n)/)) {
       if (run === '\t') {
-        const spaces = interval - (column % interval)
+        const spaces = TAB_INTERVAL - (column % TAB_INTERVAL)
         expanded += ' '.repeat(spaces)
         column += spaces
       } else if (run === '\n') {
@@ -36,6 +37,6 @@ export function expandTabsWithColumn(
   return { text: expanded, column }
 }
 
-export function expandTabs(text: string, interval = 8): string {
-  return expandTabsWithColumn(text, 0, interval).text
+export function expandTabs(text: string): string {
+  return expandTabsWithColumn(text, 0).text
 }
