@@ -56,10 +56,6 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 export function isAnthropicAuthEnabled(): boolean {
   if (isBareMode()) return false
 
-  if (flagEnv('MERCURY_API_UNIX_SOCKET')) {
-    return Boolean(flagEnv('MERCURY_OAUTH_TOKEN'))
-  }
-
   if (hostEnv().ANTHROPIC_AUTH_TOKEN) return false
   if (getInitialSettings().credentials?.keyCommand || getInitialSettings().credentials?.keyCommands?.anthropic) return false
   if (flagEnv('MERCURY_API_KEY_FILE_DESCRIPTOR')) return false

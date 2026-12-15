@@ -274,7 +274,6 @@ function anthropicSignInEmailLazily(): string | undefined {
 type OrgValidationResult = { valid: true } | { valid: false; message: string }
 
 export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
-  if (flagEnv('MERCURY_API_UNIX_SOCKET')) return { valid: true }
   if (!isAnthropicAuthEnabled()) return { valid: true }
   const requiredOrg = getSettingsForSource('policySettings')?.credentials?.organisation
   if (!requiredOrg) return { valid: true }

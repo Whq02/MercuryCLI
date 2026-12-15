@@ -13,21 +13,6 @@ import { logForDebugging } from '../logs/debugLog.js'
 type EnvObject = Record<string, string>
 
 
-const TUNNEL_PROTECTED_KEYS = [
-  'MERCURY_API_UNIX_SOCKET',
-  'ANTHROPIC_BASE_URL',
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN',
-  'MERCURY_OAUTH_TOKEN',
-] as const
-
-function filterTunnelProtected(env: EnvObject): EnvObject {
-  if (flagEnv('MERCURY_API_UNIX_SOCKET') === undefined) return env
-  const out: EnvObject = { ...env }
-  for (const key of TUNNEL_PROTECTED_KEYS) delete out[key]
-  return out
-}
-
 function filterProviderManaged(env: EnvObject): EnvObject {
   if (!isEnvTruthy(flagEnv('MERCURY_PROVIDER_MANAGED_BY_HOST'))) return env
   return Object.fromEntries(Object.entries(env).filter(([key]) => !isProviderManagedEnvVar(key)))
@@ -35,7 +20,7 @@ function filterProviderManaged(env: EnvObject): EnvObject {
 
 function applyFiltered(env: EnvObject | undefined): void {
   if (!env) return
-  const filtered = filterProviderManaged(filterTunnelProtected(env))
+  const filtered = filterProviderManaged(env)
   for (const [key, value] of Object.entries(filtered)) {
     hostEnv()[key] = value
   }
