@@ -46,7 +46,7 @@ writeFileSync(server, [
   'let buf = Buffer.alloc(0)',
   "const send = msg => { const body = Buffer.from(JSON.stringify(msg)); fs.writeSync(1, 'Content-Length: ' + body.length + '\\r\\n\\r\\n'); fs.writeSync(1, body) }",
   "const textOf = uri => texts.has(uri) ? texts.get(uri) : fs.readFileSync(fileURLToPath(uri), 'utf8')",
-  "const listed = dir => { try { return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] } }",
+  "const listed = dir => { try { const hidden = named(mark('blocked-listing')); if (hidden && path.relative(hidden, dir) === '') return []; return fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] } }",
   "const sources = dir => listed(dir).flatMap(entry => entry.isDirectory() ? (entry.name === 'node_modules' || entry.name.startsWith('.') ? [] : sources(path.join(dir, entry.name))) : entry.name.endsWith('.py') ? [path.join(dir, entry.name)] : [])",
   "const symbols = uri => textOf(uri).split('\\n').flatMap((line, at) => { const hit = /^def (\\w+)\\(/.exec(line); const bound = /^(\\w+) = [A-Za-z_]\\w*$/.exec(line); return hit ? [{ name: hit[1], kind: 12, range: { start: { line: at, character: 0 }, end: { line: at, character: line.length } }, selectionRange: { start: { line: at, character: 4 }, end: { line: at, character: 4 + hit[1].length } } }] : bound ? [{ name: bound[1], kind: 13, range: { start: { line: at, character: 0 }, end: { line: at, character: line.length } }, selectionRange: { start: { line: at, character: 0 }, end: { line: at, character: bound[1].length } } }] : [] })",
   "const wordAt = (uri, at) => { const line = textOf(uri).split('\\n')[at.line] || ''; for (const hit of line.matchAll(/\\w+/g)) if (hit.index <= at.character && at.character <= hit.index + hit[0].length) return hit[0]; return '' }",
@@ -164,6 +164,29 @@ const wideNames = names.map(name => name.replace('m', 'wide'))
 const wide = put('many/wide.py', wideNames.map(name => 'def ' + name + '(x):\n    return x\n').join(''))
 const wideCalls = put('many/use_wide.py', wideNames.map(name => (name + '(1)\n').repeat(9)).join(''))
 
+const blockedListing = join(marks, 'blocked-listing')
+const simulateListing = process.platform === 'win32' || process.getuid?.() === 0
+const listingLoader = join(scratch, 'listing.mjs')
+if (simulateListing) writeFileSync(listingLoader, [
+  "import { existsSync } from 'node:fs'",
+  "import fs from 'node:fs/promises'",
+  "import { syncBuiltinESMExports } from 'node:module'",
+  "import { relative } from 'node:path'",
+  `const locked = ${JSON.stringify(locked)}`,
+  `const blocked = ${JSON.stringify(blockedListing)}`,
+  'const list = fs.readdir',
+  'fs.readdir = async (dir, ...args) => {',
+  "  if (typeof dir === 'string' && relative(locked, dir) === '' && existsSync(blocked)) throw Object.assign(new Error('cannot list fixture directory'), { code: 'EACCES' })",
+  '  return list(dir, ...args)',
+  '}',
+  'syncBuiltinESMExports()',
+].join('\n'))
+const blockListing = (blocked: boolean): void => {
+  if (!simulateListing) chmodSync(locked, blocked ? 0o000 : 0o755)
+  else if (blocked) writeFileSync(blockedListing, locked)
+  else rmSync(blockedListing, { force: true })
+}
+
 const env = {
   MERCURY_LSP_SERVERS: JSON.stringify({ 'stand-in': { command: 'node', args: [server, serverLog, version, marks], extensionToLanguage: { '.py': 'python' } } }),
   MERCURY_LSP_PYTHON: '0',
@@ -188,7 +211,7 @@ function textOf(content: unknown): string {
   return Array.isArray(content) ? content.map(block => String((block as { text?: unknown }).text ?? '')).join('') : ''
 }
 
-async function session<T>(use: (ask: Ask) => Promise<T>, world = builtWorld()): Promise<T> {
+async function session<T>(use: (ask: Ask) => Promise<T>, world = builtWorld(), extra: Record<string, string> = {}): Promise<T> {
   const scripted = Array.from({ length: ROUNDS }, (_, r) => ({
     call: { kind: 'stream', blocks: [], gapMs: 0, tools: [] as Tools, whenSaid: `Impact round ${r}.` },
     done: { kind: 'text', text: `Impact round ${r} is done.`, whenBody: `toolu_impact_r${r}_c0` },
@@ -220,7 +243,7 @@ async function session<T>(use: (ask: Ask) => Promise<T>, world = builtWorld()): 
     }
     await run({ name: 'ToolSearch', input: { query: 'select:LspRead' } })
     return use((target, during) => run({ name: 'LspRead', input: { operation: 'impact', ...(Array.isArray(target) ? { paths: target } : target) } }, during))
-  }, { world, cwd: repo, env })
+  }, { world, cwd: repo, env: { ...env, ...extra } })
 }
 
 const linesOf = (file: string): string[] => readFileSync(file, 'utf8').split('\n').filter(Boolean)
@@ -358,8 +381,22 @@ try {
     check('hard cap: repeats read the left chunks one call at a time while the capped count stays', seen[1]!.reused === 227 && seen[1]!.read === 24 && seen[1]!.left === 5 && seen[1]!.capped === 24 && seen[2]!.reused === 251 && seen[2]!.read === 5 && seen[2]!.left === 0 && seen[2]!.capped === 24 && !capRuns[2]!.said.includes('not read yet') && capRuns[2]!.said.includes('past the 256-chunk cap'), seen.map(row => row.line).join('\n'))
     check('hard cap: no request ever names a file past the cap', !capRows.some(row => /\bd[4-8](?:\.py|_\d)|\bd3_(?:[6-9]|1\d|2[0-4])\b/.test(row)) && asked(capRows, 'documentSymbol').length === 203 && asked(capRows, 'references').length === 53, `${asked(capRows, 'documentSymbol').length} outlines, ${asked(capRows, 'references').length} references`)
 
-    const filled = await ask(more)
-    check('store bound: a second 256-chunk investigation is read and kept', evidence(filled.said).read === 256 && evidence(filled.said).capped === 4, evidence(filled.said).line)
+    const fillLog = watch(serverLog)
+    const fillRows: string[] = []
+    let filled = 0
+    for (let pass = 0; pass < 4 && filled < 256; pass++) {
+      const answer = await ask(more)
+      const row = evidence(answer.said)
+      fillRows.push(`${answer.ms} ms: ${row.line}`)
+      const progress = row.total === 256 && row.capped === 4 && row.reused === filled && row.read > 0 && row.reused + row.read + row.left === 256
+      if (!progress || (row.left > 0 && !answer.said.includes('repeat this request in this session to continue'))) {
+        fillRows.push(answer.said.slice(0, 1200))
+        break
+      }
+      filled += row.read
+    }
+    const filledNames = asked(fillLog(), 'documentSymbol')
+    check('store bound: a second investigation reads and keeps all 256 outlines, resuming after a deadline without rereading completed outlines', filled === 256 && filledNames.length >= 256 && new Set(filledNames).size === 256 && !filledNames.some(name => !more.slice(0, 256).some(file => file.endsWith(name))), fillRows.join('\n'))
     server = watch(serverLog)
     const evicted = await ask([many])
     check('store bound: chunks pushed out of the 512-chunk store are read again, never trusted from memory', asked(server(), 'documentSymbol').join() === 'many.py' && asked(server(), 'references').length === 24 && evidence(evicted.said).reused === 0 && evidence(evicted.said).read === 25 && evidence(evicted.said).left === 6, `${server().join('\n')}\n${evicted.said}`)
@@ -422,20 +459,20 @@ try {
     return { runs, rows, seen: runs.map(run => evidence(run.said)) }
   }
   const refsOf = (from: number, to?: number): string => names.slice(from, to).map(name => `many.py ${name}`).join()
-  chmodSync(locked, 0o000)
+  blockListing(true)
   try {
     await session(async ask => {
       quiet()
       const { runs, rows, seen } = await repeated(ask)
-      check('unlistable folder: with a chmod 000 folder in the workspace the first call reads and keeps 25 chunks, leaves six and names the folder', seen[0]!.read === 25 && seen[0]!.left === 6 && runs[0]!.said.includes('could not list locked'), runs[0]!.said)
+      check('unlistable folder: with a folder that cannot be listed in the workspace the first call reads and keeps 25 chunks, leaves six and names the folder', seen[0]!.read === 25 && seen[0]!.left === 6 && runs[0]!.said.includes('could not list locked'), runs[0]!.said)
       check('unlistable folder: the repeat reuses them and reads only the last six symbols, and the next repeat reuses all 31', seen[1]!.reused === 25 && seen[1]!.read === 6 && seen[1]!.left === 0 && rows[1]!.join() === refsOf(24) && seen[2]!.reused === 31 && seen[2]!.read === 0, seen.map(row => row.line).join('\n'))
-      chmodSync(locked, 0o755)
+      blockListing(false)
       quiet()
       const reopened = await ask([many])
       check('unlistable folder: once it can be listed again the references are read again and the use inside it is shown', evidence(reopened.said).reused === 1 && evidence(reopened.said).read === 24 && reopened.said.includes('locked/hidden.py:2:1'), reopened.said)
-    })
+    }, builtWorld(), simulateListing ? { NODE_OPTIONS: '--import=' + pathToFileURL(listingLoader).href } : {})
   } finally {
-    chmodSync(locked, 0o755)
+    blockListing(false)
   }
 
   const deniedWorld = builtWorld()
@@ -497,7 +534,7 @@ try {
     check('16 MB in UTF-8: an oversize chunk with a Unicode path is read again and only its next locations are shown', first.said.includes('70000 location(s)') && first.said.includes('界.py:1:1') && evidence(againWide.said).read === 1 && asked(calls(), 'references').join() === 'big.py b1' && againWide.said.includes('界.py:101:1') && !againWide.said.includes('界.py:1:1'), evidence(first.said).line + '\n' + evidence(againWide.said).line)
   })
 } finally {
-  chmodSync(locked, 0o755)
+  blockListing(false)
   removeScratch(scratch)
 }
 console.log(`impact resumes: ${failures} failed`)

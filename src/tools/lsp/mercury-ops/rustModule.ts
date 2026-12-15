@@ -1,6 +1,7 @@
 import { access, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { foldDriveCase } from '../../../platform/host-os/paths.js'
 import type { LspRangeLike, LspTextEditLike, WorkspaceEditLike } from '../../../integrations/lsp/workspaceEditApply.js'
 import type { TSNode } from '../../../platform/grammars/grammarFacility.js'
 import { checkReadPermissionForTool } from '../../../permissions/rules/filesystem.js'
@@ -400,18 +401,20 @@ function readItem(root: TSNode, text: string, offset: number) {
   return { start, end: node.endIndex, name: name.text, nameAt: name.startIndex, visibility: modifier(visibilityOf(node), node.startIndex), fields, words, relative, macros, members, items, imports, children }
 }
 
-export function rustMove(env: OpEnv, target: string) {
+export function rustMove(env: OpEnv, destination: string) {
+  const sourcePath = foldDriveCase(env.absolutePath)
+  const target = foldDriveCase(destination)
   const show = (file: string) => displayPathFor(env.cwd, file)
   const request = <T>(file: string, method: string, params: unknown) => env.manager.sendRequest<T>(file, method, params)
   const links = (found: Link | Link[] | null | undefined) => found == null ? [] : Array.isArray(found) ? found : [found]
-  const fileOf = (link: Link | undefined) => link ? uriToFilePath(link.targetUri ?? link.uri ?? '') : ''
+  const fileOf = (link: Link | undefined) => link ? foldDriveCase(uriToFilePath(link.targetUri ?? link.uri ?? '')) : ''
   const startOf = (link: Link) => (link.targetSelectionRange ?? link.range ?? link.targetRange)!.start
   return async (snapshots: ReadonlyMap<string, string>): Promise<WorkspaceEditLike> => {
-    const texts = new Map(snapshots)
+    const texts = new Map(Array.from(snapshots, ([file, text]) => [foldDriveCase(file), text] as const))
     const permissions = env.context.getAppState().toolPermissionContext
     const readable = (file: string) => {
       const { behavior } = checkReadPermissionForTool(env.tool, { filePath: file }, permissions)
-      return behavior === 'allow' || (behavior === 'ask' && file === env.absolutePath)
+      return behavior === 'allow' || (behavior === 'ask' && file === sourcePath)
     }
     const text = async (file: string) => {
       if (!readable(file)) throw new Error(`the move must read ${show(file)}, and permission to read it was not granted`)
@@ -441,8 +444,7 @@ export function rustMove(env: OpEnv, target: string) {
 
     const modules = new Map<string, ReturnType<typeof readModule>>()
     const moduleOf = (file: string) => modules.get(file) ?? modules.set(file, readModule(file)).get(file)!
-    await env.manager.getServerForFile(env.absolutePath)?.waitForIndex?.()
-    const sourcePath = env.absolutePath
+    await env.manager.getServerForFile(sourcePath)?.waitForIndex?.()
     const source = await text(sourcePath)
     const item = await withSyntax('rust', source, root => readItem(root, source, offsetAt(source, { line: (env.input.line ?? 1) - 1, character: (env.input.character ?? 1) - 1 })))
     const from = await moduleOf(sourcePath)
@@ -488,7 +490,7 @@ export function rustMove(env: OpEnv, target: string) {
     const unreadable: string[] = []
     const unexpanded: string[] = []
     const carried: Array<[string, Edit]> = []
-    const workspace = new Set(await rustFiles(env.manager.getServerForFile(sourcePath)?.config.workspaceFolder ?? env.cwd))
+    const workspace = new Set(await rustFiles(foldDriveCase(env.manager.getServerForFile(sourcePath)?.config.workspaceFolder ?? env.cwd)))
     for (const file of workspace) {
       if (!readable(file)) {
         unreadable.push(show(file))

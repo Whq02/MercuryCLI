@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import React from 'react'
 import stripAnsi from 'strip-ansi'
 import ts from 'typescript'
@@ -12,7 +12,7 @@ import { projectUseInput, type ProjectUseReport } from '../../src/integrations/l
 import { SidecarState } from '../../src/integrations/lsp/ts-sidecar/sidecar/state.ts'
 import { withDeadline } from '../../src/platform/async/deadline.ts'
 import { builtDist } from '../lib/builtProduct.ts'
-import { lspToolchain } from '../lib/lspToolchain.ts'
+import { goProofEnvironment, lspToolchain } from '../lib/lspToolchain.ts'
 import { nodeBinPath } from '../lib/nodeBin.ts'
 import { listedCommandLine, processGone } from '../lib/seatForensics.ts'
 import { untilAsync } from '../lib/untilAsync.ts'
@@ -189,7 +189,7 @@ try {
   const impact = (input: Record<string, unknown> = {}): ToolCall => ({ name: 'LspRead', input: { operation: 'impact', ...input } })
   const checkProject = (path: string): ToolCall => ({ name: 'LspRead', input: { operation: 'check', paths: [path] } })
   const search = { name: 'ToolSearch', input: { query: 'select:LspRead,Transaction,ChangeSet' } }
-  const localBin = resolve(import.meta.dir, '../../node_modules/.bin')
+  const localBin = resolve(dirname(fileURLToPath(import.meta.url)), '../../node_modules/.bin')
   const toolchain = lspToolchain(scratch, localBin + delimiter + (process.env.PATH ?? ''))
   const checkEnv = toolchain.env
   if (existsSync(join(localBin, process.platform === 'win32' ? 'tsc.cmd' : 'tsc'))) {
@@ -286,7 +286,7 @@ try {
     { calls: [{ name: 'Write', input: { file_path: join(project, 'other.txt'), content: 'new' } }, ...(cmake ? [{ name: 'Bash', input: { command: 'cmake -S cpp -B cpp/build' } }] : [])] },
     { calls: [{ name: 'LspRead', input: { operation: 'check', paths: roots } }] },
     { calls: [{ name: 'Transaction', input: { op: 'status' } }] },
-  ], { cwd: project, argv: ['--sovereign'], env: { ...checkEnv, GOENV: 'off', GOPROXY: 'off', GOTOOLCHAIN: 'local', GOMAXPROCS: '2' } })
+  ], { cwd: project, argv: ['--sovereign'], env: { ...goProofEnvironment(scratch, join(scratch, 'go-cache'), scratch), ...checkEnv, GOMAXPROCS: '2' } })
   const said = multiple?.said ?? ''
   check('Pyright JSON becomes a one-based diagnostic from a bundled or installed checker', /error: python\/wrong.py:1:\d+ Pyright reportAssignmentType/.test(said), said)
   check('the transaction records the Python type check', !!checks && /pyright/i.test(checks.said) && /RED|failed/.test(checks.said), checks?.said)

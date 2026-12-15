@@ -2,14 +2,16 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, relative, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { noteProofSkip } from '../lib/captureDriver.ts'
 import { seedFirstRun } from '../lib/firstRunSeed.ts'
 import { lspToolchain } from '../lib/lspToolchain.ts'
+import { relativeSlashed } from '../lib/platformPath.ts'
 import { endProcessGroup, spawnInOwnGroup } from '../lib/processGroup.ts'
 import { removeScratch } from '../lib/removeScratch.ts'
 
-const root = resolve(import.meta.dir, '../..')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const arg = (name: string): string | undefined => {
   const at = process.argv.indexOf(name)
   return at < 0 ? undefined : process.argv[at + 1]
@@ -313,7 +315,7 @@ const files = (cwd: string): Map<string, string> => {
       const path = join(dir, name)
       if (statSync(path).isDirectory()) {
         if (name !== 'target') walk(path)
-      } else if (name !== 'Cargo.lock') found.set(relative(cwd, path), readFileSync(path, 'utf8'))
+      } else if (name !== 'Cargo.lock') found.set(relativeSlashed(cwd, path), readFileSync(path, 'utf8'))
     }
   }
   walk(cwd)
