@@ -22,7 +22,7 @@ type FetchTool = 'curl' | 'wget'
 type NotFetched = { readonly why: 'no-tool' } | { readonly tool: FetchTool; readonly from: string } & ({ readonly why: 'digest' } | { readonly why: 'timeout'; readonly seconds: number } | { readonly why: 'failed'; readonly exit: number })
 type NodeArrival = { readonly road: 'fetched'; readonly tool: FetchTool; readonly from: string } | { readonly road: 'sent'; readonly bytes: number } & NotFetched
 
-type PayloadOptions = { readonly cacheRoot?: string; readonly fetchImpl?: typeof fetch; readonly onNode?: (arrival: NodeArrival) => void }
+type PayloadOptions = { readonly cacheRoot?: string; readonly onNode?: (arrival: NodeArrival) => void }
 
 const TAR_BLOCK = 512
 const NODE_FETCH_SECONDS = 60
@@ -41,7 +41,7 @@ async function sha256Of(path: string): Promise<string> {
   return hash.digest('hex')
 }
 
-async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<string> {
+async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal): Promise<string> {
   const pin = nodeLock.platforms[platform]
   const dir = join(hostDirectory(), 'runner-runtime')
   const path = join(dir, pin.archive)
@@ -49,7 +49,7 @@ async function runnerNodeArchive(platform: LinuxNode, signal: AbortSignal, fetch
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const part = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.part`
   try {
-    const response = await fetchImpl(pin.url, { signal, redirect: 'follow' })
+    const response = await fetch(pin.url, { signal, redirect: 'follow' })
     if (!response.ok || response.body === null) throw new Error(`The download of ${pin.archive} failed: HTTP ${response.status}.`)
     const hash = createHash('sha256')
     const out = createWriteStream(part, { mode: 0o600 })
@@ -160,7 +160,7 @@ function debMember(deb: Buffer, member: string): Buffer | undefined {
   return undefined
 }
 
-async function carriedLibraryBytes(name: string, pin: { readonly urls: readonly string[]; readonly packageSha256: string; readonly member: string; readonly sha256: string }, platform: LinuxNode, signal: AbortSignal, fetchImpl: typeof fetch): Promise<Buffer> {
+async function carriedLibraryBytes(name: string, pin: { readonly urls: readonly string[]; readonly packageSha256: string; readonly member: string; readonly sha256: string }, platform: LinuxNode, signal: AbortSignal): Promise<Buffer> {
   const dir = join(hostDirectory(), 'runner-runtime')
   const path = join(dir, `${name}-${platform}-${pin.sha256.slice(0, 16)}`)
   if (existsSync(path)) {
@@ -171,7 +171,7 @@ async function carriedLibraryBytes(name: string, pin: { readonly urls: readonly 
   for (const url of pin.urls) {
     let deb: Buffer
     try {
-      const response = await fetchImpl(url, { signal, redirect: 'follow' })
+      const response = await fetch(url, { signal, redirect: 'follow' })
       if (!response.ok) { refused.push(`${url}: HTTP ${response.status}`); continue }
       deb = Buffer.from(await response.arrayBuffer())
     } catch (error) {
@@ -191,7 +191,7 @@ async function carriedLibraryBytes(name: string, pin: { readonly urls: readonly 
   throw new Error(`No address gave the pinned ${name} package the runner's Node needs (${refused.join('; ')}); nothing was sent to the runner.`)
 }
 
-async function carriedLibraries(platform: LinuxNode, signal: AbortSignal, fetchImpl: typeof fetch): Promise<CarriedLibrary[]> {
+async function carriedLibraries(platform: LinuxNode, signal: AbortSignal): Promise<CarriedLibrary[]> {
   const dist = runningBundlePayloadDir()
   const carried: CarriedLibrary[] = []
   for (const [path, library] of Object.entries(nodeLock.libraries)) {
@@ -206,7 +206,7 @@ async function carriedLibraries(platform: LinuxNode, signal: AbortSignal, fetchI
     carried.push({
       path,
       sha256: pin.sha256,
-      files: [{ name: path, bytes: await carriedLibraryBytes(library.name, pin, platform, signal, fetchImpl) }, ...licences, { name: `licenses/${library.name}/SOURCE`, bytes: Buffer.from(source) }],
+      files: [{ name: path, bytes: await carriedLibraryBytes(library.name, pin, platform, signal) }, ...licences, { name: `licenses/${library.name}/SOURCE`, bytes: Buffer.from(source) }],
     })
   }
   return carried
@@ -308,9 +308,9 @@ export async function stageRunnerPayload(target: SshTarget, signal: AbortSignal,
   if (root === undefined || !root.startsWith('/')) throw new Error('The runner did not name its cache folder.')
   const pin = nodeLock.platforms[platform]
   const node = pin.archive.replace(/\.tar\.gz$/, '')
-  const archive = await runnerNodeArchive(platform, signal, options.fetchImpl)
+  const archive = await runnerNodeArchive(platform, signal)
   const nodeBinSha = await tarMemberSha256(archive, `${node}/bin/node`, pin.sha256)
-  const libraries = await carriedLibraries(platform, signal, options.fetchImpl ?? fetch)
+  const libraries = await carriedLibraries(platform, signal)
   const heldFile = (path: string, digest: string): string => `[ -f "$root/${node}/${path}" ] && [ ! -L "$root/${node}/${path}" ] && printf '%s  %s\\n' ${digest} "$root/${node}/${path}" | sha256sum -c - >/dev/null 2>&1`
   const nodeFiles = 2 + libraries.reduce((count, library) => count + library.files.length, 0)
   const verifyNode = [`[ -d "$root/${node}" ] && [ ! -L "$root/${node}" ] && [ -z "$(find "$root/${node}" -type l 2>/dev/null)" ] && [ "$(find "$root/${node}" -type f 2>/dev/null | wc -l)" -eq ${nodeFiles} ]`, heldFile('bin/node', nodeBinSha), ...libraries.map(library => heldFile(library.path, library.sha256))].join(' && ')

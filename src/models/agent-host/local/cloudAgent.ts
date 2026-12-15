@@ -47,7 +47,7 @@ export type AgentPlan = {
   callsInFlight: number
 }
 
-export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; fetchImpl?: typeof fetch; confirm?: (plan: AgentPlan) => Promise<boolean>; onProgress?: (event: CloudRentalProgress) => void }
+export interface AgentIo { cwd: string; signal: AbortSignal; write(line: string): void; confirm?: (plan: AgentPlan) => Promise<boolean>; onProgress?: (event: CloudRentalProgress) => void }
 type AgentRecord = {
   capability: string
   models: [string, ...string[]]
@@ -278,7 +278,7 @@ export async function runCloudAgent(args: string[], io: AgentIo): Promise<number
       })
       const { worktree, commit } = await syncCommit(lease, { repo, commit: 'HEAD' }, lease.signal)
       if (stoppedByOperator(lease.id)) throw new Error('operator')
-      const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, fetchImpl: io.fetchImpl, onNode: arrival => { event({ type: 'node', ...arrival }) } })
+      const payload = await stageRunnerPayload(lease.target, lease.signal, { cacheRoot: plan.spec.vendor === 'modal' && plan.spec.cacheVolume ? '/mercury-cache/mercury-runner' : undefined, onNode: arrival => { event({ type: 'node', ...arrival }) } })
       if (stoppedByOperator(lease.id)) throw new Error('operator')
       event({ type: 'staged', commit, uploaded: payload.uploaded, uploadedBytes: payload.uploadedBytes, node: payload.nodeArrival })
       const record: AgentRecord = { capability: randomBytes(32).toString('hex'), models: plan.models, maxUsd: plan.maxUsd, maxCalls: plan.maxCalls, calls: 0, spentUsd: 0, repo, base: commit, worktree, offset: 0, pulled: commit, runtime: { node: payload.node, ...(payload.libraries === undefined ? {} : { libraries: payload.libraries }) } }

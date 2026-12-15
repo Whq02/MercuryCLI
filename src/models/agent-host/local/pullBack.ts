@@ -220,14 +220,14 @@ function assertBundleHeader(bundle: string): void {
   }
 }
 
-async function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, signal: AbortSignal, options: { readonly since?: string; readonly maxInspectBytes?: number } = {}): Promise<PulledBack> {
+async function fetchRunnerBundle(repo: string, bundle: string, lease: string, base: string, signal: AbortSignal, options: { readonly since?: string } = {}): Promise<PulledBack> {
   assertBundleHeader(bundle)
   const ref = pullBackRef(lease)
   await checked('git', ['-c', 'fetch.fsckObjects=true', '-c', 'transfer.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--end-of-options', bundle, `+HEAD:${ref}`], { cwd: repo, signal })
   const head = await checked('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { cwd: repo, signal })
   const commits = Number(await checked('git', ['rev-list', '--count', '--end-of-options', `${base}..${ref}`], { cwd: repo, signal }))
   try {
-    const inspected = await inspectPulled(repo, base, ref, signal, options.since ?? base, options.maxInspectBytes ?? MAX_INSPECT_BYTES)
+    const inspected = await inspectPulled(repo, base, ref, signal, options.since ?? base, MAX_INSPECT_BYTES)
     return { ref, head, commits, ...inspected }
   } catch (error) {
     if (signal.aborted) throw error
