@@ -165,7 +165,7 @@ export function redirectSession({ noteControl, noteResident, redirectIdRef, refr
         redirectIdRef.current.delete(sessionId)
       control.noteBoardControl(receipt)
       const held = (receipt.detail ?? '').startsWith('session-paused') || receipt.outcome === 'failed'
-      noteResident(receipt.outcome === 'applied' ? 'wink' : held ? 'held' : 'refused', receipt.detail)
+      noteResident(receipt.detail)
       noteControl(
         'strip:composer',
         held
@@ -174,7 +174,7 @@ export function redirectSession({ noteControl, noteResident, redirectIdRef, refr
       )
     } catch (e) {
       logForDebugging(`[concourse] redirect failed: ${e}`)
-      noteResident('held', 'the daemon was unreachable')
+      noteResident('the daemon was unreachable')
       noteControl('strip:composer', { state: 'failed', reason: 'the daemon was unreachable', next: '↵ retries' })
     }
     refresh()

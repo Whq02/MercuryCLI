@@ -39,13 +39,12 @@ export function useConcourseSnapshot(): {
   snapshot: ConcourseSnapshotV1 | null
   failing: boolean
   setPeek: (sessionId: string) => void
-  noteResident: (state: 'wink' | 'refused' | 'held', reason?: string) => void
+  noteResident: (reason?: string) => void
   refresh: () => void
 } {
   const [snapshot, setSnapshot] = useState<ConcourseSnapshotV1 | null>(lastCoherentSnapshot)
   const [failing, setFailing] = useState(false)
   const peekRef = useRef<string | undefined>(undefined)
-  const residentRef = useRef<'wink' | 'refused' | 'held' | undefined>(undefined)
   const residentReasonRef = useRef<string | undefined>(undefined)
   const alive = useRef(true)
   const buildSeq = useRef(0)
@@ -54,10 +53,7 @@ export function useConcourseSnapshot(): {
       makeCoalescedRebuild(async () => {
         const seq = ++buildSeq.current
         try {
-          const s = await buildConcourseSnapshot({
-            ...(peekRef.current !== undefined ? { peekSessionId: peekRef.current } : {}),
-            ...(residentRef.current !== undefined ? { residentOverride: residentRef.current } : {}),
-          })
+          const s = await buildConcourseSnapshot(peekRef.current !== undefined ? { peekSessionId: peekRef.current } : {})
           if (!alive.current || seq !== buildSeq.current) return
           const reason = residentReasonRef.current
           const next =
@@ -104,12 +100,10 @@ export function useConcourseSnapshot(): {
     snapshot,
     setPeek: (sessionId: string) => {
       peekRef.current = sessionId
-      residentRef.current = undefined
       residentReasonRef.current = undefined
       rebuild()
     },
-    noteResident: (state: 'wink' | 'refused' | 'held', reason?: string) => {
-      residentRef.current = state
+    noteResident: (reason?: string) => {
       residentReasonRef.current = reason
       rebuild()
     },

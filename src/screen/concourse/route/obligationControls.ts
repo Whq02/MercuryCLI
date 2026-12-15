@@ -11,7 +11,7 @@ export function answerObligation({ noteControl, noteResident, refresh }: RouteCo
       const o = await import('../../../crew/crewmates/obligations.js')
       const row = await o.obligationOf(obligationId, { scope: 'switchboard' })
       if (!row || row.status !== 'open') {
-        noteResident('refused', 'this question already settled elsewhere')
+        noteResident('this question already settled elsewhere')
         noteControl('strip:composer', {
           state: 'refused',
           reason: 'this question already settled elsewhere',
@@ -30,12 +30,12 @@ export function answerObligation({ noteControl, noteResident, refresh }: RouteCo
         by: 'operator',
       })
       control.noteBoardControl(receipt)
-      if (receipt.outcome === 'refused') noteResident('refused', receipt.detail)
-      else if (receipt.outcome === 'failed') noteResident('held', receipt.detail)
+      if (receipt.outcome === 'refused') noteResident(receipt.detail)
+      else if (receipt.outcome === 'failed') noteResident(receipt.detail)
       noteControl('strip:composer', noteFromReceipt(receipt as { outcome?: string; detail?: string }))
     } catch (e) {
       logForDebugging(`[concourse] answer failed: ${e}`)
-      noteResident('held', 'the delivery failed — ↵ retries the same delivery')
+      noteResident('the delivery failed — ↵ retries the same delivery')
       noteControl('strip:composer', { state: 'failed', reason: 'the delivery failed', next: '↵ retries the same delivery' })
     }
     refresh()

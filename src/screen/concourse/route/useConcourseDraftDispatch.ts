@@ -16,7 +16,7 @@ export function useConcourseDraftDispatch({
   noteControl,
 }: {
   snapshotRef: { current: ConcourseSnapshotV1 | null }
-  noteResident: (state: 'wink' | 'refused' | 'held', reason?: string) => void
+  noteResident: (reason?: string) => void
   refresh: () => void
   noteControl: (control: string, state: ControlNoteState) => void
 }) {
@@ -73,7 +73,7 @@ export function useConcourseDraftDispatch({
             submitIdRef.current = null
             await snapshotStore.writeConcourseHeldDispatch(null)
             await writeConcourseDraft('')
-            noteResident('wink')
+            noteResident()
             const okr = reply as { branchName?: string; mainHolderTitle?: string }
             const landedIn = basename(si.workspaceDir) || si.workspaceDir
             noteControl(
@@ -103,7 +103,7 @@ export function useConcourseDraftDispatch({
                 op: opInputs,
               })
               const waitCopy = concourseWaitCopy(r.heldReason, r.heldByTitle)
-              noteResident('held', waitCopy)
+              noteResident(waitCopy)
               noteControl('strip:composer', {
                 state: 'held',
                 reason: waitCopy,
@@ -118,14 +118,14 @@ export function useConcourseDraftDispatch({
               })
               if (r.code === 'ENOCONN') {
                 daemonOfferRef.current = { draft }
-                noteResident('held', 'the daemon that hosts background sessions is not running')
+                noteResident('the daemon that hosts background sessions is not running')
                 noteControl('strip:composer', {
                   state: 'failed',
                   reason: 'the daemon that hosts background sessions is not running',
                   next: 'y starts it · n keeps your draft',
                 })
               } else {
-                noteResident('held', 'the daemon did not answer')
+                noteResident('the daemon did not answer')
                 noteControl('strip:composer', {
                   state: 'failed',
                   reason: 'the daemon did not answer',
@@ -136,7 +136,7 @@ export function useConcourseDraftDispatch({
               submitIdRef.current = null
               await snapshotStore.writeConcourseHeldDispatch(null)
               const reason = r.detail ?? r.error ?? 'the dispatch was refused'
-              noteResident('refused', reason)
+              noteResident(reason)
               noteControl('strip:composer', {
                 state: 'refused',
                 reason,
@@ -146,7 +146,7 @@ export function useConcourseDraftDispatch({
           }
         } catch (e) {
           logForDebugging(`[concourse] dispatch failed: ${e}`)
-          noteResident('held', 'the daemon was unreachable')
+          noteResident('the daemon was unreachable')
           noteControl('strip:composer', { state: 'failed', reason: 'the daemon was unreachable', next: '↵ retries' })
         } finally {
           submitInFlight.current = false
