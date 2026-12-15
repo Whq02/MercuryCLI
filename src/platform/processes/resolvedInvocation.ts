@@ -2,10 +2,9 @@
 interface ResolvedInvocation {
   executablePath: string
   args: string[]
-  cwd?: string
 }
 
-export function parseLegacyCommandString(raw: string, cwd?: string): ResolvedInvocation {
+export function parseLegacyCommandString(raw: string): ResolvedInvocation {
   const tokens: string[] = []
   let cur = ''
   let started = false
@@ -47,6 +46,5 @@ export function parseLegacyCommandString(raw: string, cwd?: string): ResolvedInv
   return {
     executablePath: tokens[0] ?? '',
     args: tokens.slice(1),
-    ...(cwd !== undefined ? { cwd } : {}),
   }
 }

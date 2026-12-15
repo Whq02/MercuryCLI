@@ -28,9 +28,9 @@ async function resolveGlobalIgnoreFile(cwd: string): Promise<string> {
   return join(xdgAndRoamingConfigRoots()[0]!, 'git', 'ignore')
 }
 
-export async function addFileGlobRuleToGitignore(filename: string, cwd?: string): Promise<void> {
+export async function addFileGlobRuleToGitignore(filename: string): Promise<void> {
   try {
-    const dir = cwd ?? getCwd()
+    const dir = getCwd()
     if (findGitRoot(dir) === null) return
 
     const normalized = filename.replace(/\\/g, '/')

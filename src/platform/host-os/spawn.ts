@@ -282,11 +282,10 @@ export function guiEditorSpawnSpec(
   executable: string,
   args: readonly string[],
   targetArgs: readonly string[],
-  editorExistsOnDisk?: boolean,
 ): ExternalEditorSpawnSpec {
   const platform = process.platform
   if (platform === 'win32') {
-    const exists = editorExistsOnDisk ?? (editor.includes(' ') && existsSync(editor))
+    const exists = editor.includes(' ') && existsSync(editor)
     const command =
       editor.includes(' ') && exists
         ? [quoteForWindowsShell(editor), ...targetArgs.map(quoteForWindowsShell)].join(' ')

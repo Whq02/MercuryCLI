@@ -31,14 +31,13 @@ const RECENT_NOTES_CAP = 5
 export function getRecentReleaseNotes(
   currentVersion: string,
   previousVersion: string | null | undefined,
-  changelogContent?: string,
 ): string[] {
   try {
     const current = coerce(currentVersion)?.version
     const previous = coerce(previousVersion)?.version
     if (previous && (!current || current === previous)) return []
     const reset = previous && current && gt(previous, current)
-    return Object.entries(parseChangelog(changelogContent ?? getStoredChangelogFromMemory()))
+    return Object.entries(parseChangelog(getStoredChangelogFromMemory()))
       .filter(([version]) => {
         if (!previous || reset) return true
         try {

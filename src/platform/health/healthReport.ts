@@ -379,7 +379,7 @@ export async function localEngineHealthChecks(): Promise<CheckSpec[]> {
   }
 }
 
-export function ocrReadinessCheck(reads?: Parameters<typeof import('../../tools/kit/ocr.js').resolveOcrEngine>[0]): CheckSpec {
+export function ocrReadinessCheck(): CheckSpec {
   return {
     id: 'iface-ocr',
     label: 'OCR',
@@ -388,7 +388,7 @@ export function ocrReadinessCheck(reads?: Parameters<typeof import('../../tools/
     timeoutMs: 11_000,
     run: async probeCtx => {
       const { resolveOcrEngine } = await import('../../tools/kit/ocr.js')
-      const engine = await resolveOcrEngine({ ...reads, ...(probeCtx?.signal !== undefined ? { signal: probeCtx.signal } : {}) })
+      const engine = await resolveOcrEngine(probeCtx?.signal !== undefined ? { signal: probeCtx.signal } : {})
       return engine.kind === 'unavailable'
         ? { status: 'info', evidence: `unavailable — ${engine.message}`, fix: engine.message }
         : { status: 'ok', evidence: engine.name, detail: `Languages: ${engine.languages.join(', ')}` }
@@ -396,7 +396,7 @@ export function ocrReadinessCheck(reads?: Parameters<typeof import('../../tools/
   }
 }
 
-export function browserReadinessCheck(reads?: import('../../integrations/browser/browserResolver.js').BrowserResolverReads): CheckSpec {
+export function browserReadinessCheck(): CheckSpec {
   return {
     id: 'iface-browser',
     label: 'Browser',
@@ -404,7 +404,7 @@ export function browserReadinessCheck(reads?: import('../../integrations/browser
     probe: 'configuration',
     run: async () => {
       const { describeBrowserReadiness } = await import('../../integrations/browser/browserResolver.js')
-      const facts = describeBrowserReadiness(reads)
+      const facts = describeBrowserReadiness()
       return { status: facts.ready ? 'ok' : 'info', evidence: facts.line, detail: facts.detail, ...(facts.fix !== undefined ? { fix: facts.fix } : {}) }
     },
   }
@@ -518,12 +518,12 @@ async function healthContext(): Promise<HealthContext> {
   return { cwd, version, git, repo, head }
 }
 
-export async function runHealthReport(opts?: RunHealthReportOptions, list?: readonly HealthSectionRows[]): Promise<HealthCertificate> {
+export async function runHealthReport(opts?: RunHealthReportOptions): Promise<HealthCertificate> {
   const t0 = Date.now()
   const depth = opts?.depth ?? 'fast'
   const context = await healthContext()
   const { head, version } = context
-  const listed = list ?? (await import('./sections.js')).HEALTH_SECTIONS
+  const listed = (await import('./sections.js')).HEALTH_SECTIONS
   const specs: SectionSpec[] = await Promise.all(
     listed.map(async section => ({ id: section.id, title: section.title, checks: await section.checks(context) })),
   )

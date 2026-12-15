@@ -78,9 +78,8 @@ export function toNativeSeparators(filePath: string, platform: NodeJS.Platform =
 export function isWindowsShareRooted(
   filePath: string,
   allowMixed = true,
-  platform: Platform = getPlatform(),
 ): boolean {
-  return platform === 'windows' && (allowMixed ? /^[\\/]{2}/ : /^(\\\\|\/\/)/).test(filePath)
+  return getPlatform() === 'windows' && (allowMixed ? /^[\\/]{2}/ : /^(\\\\|\/\/)/).test(filePath)
 }
 
 export function picomatchPathOptions(): { dot: true; nocase: boolean } {

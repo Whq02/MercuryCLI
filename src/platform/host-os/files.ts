@@ -67,9 +67,8 @@ export function exclusiveCreateNoFollowFlags(
 
 export function appendNoFollowFlags(
   win32Flag: 'a' | 'w' = 'a',
-  platform: Platform = getPlatform(),
 ): string | number {
-  if (platform === 'windows') return win32Flag
+  if (getPlatform() === 'windows') return win32Flag
   return fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | (fsConstants.O_NOFOLLOW ?? 0)
 }
 
