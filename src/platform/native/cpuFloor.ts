@@ -20,8 +20,8 @@ export type CpuFloorProbe =
   | { state: 'unmet'; via: CpuFloorRoad; missing: string[]; faulted?: boolean }
   | { state: 'unknown'; via: CpuFloorRoad; note: string }
 
-export function cpuFloorRefusal(probe: Exclude<CpuFloorProbe, { state: 'met' }>, arch: string = process.arch): string {
-  const floor = cpuFloorWords(arch)
+export function cpuFloorRefusal(probe: Exclude<CpuFloorProbe, { state: 'met' }>): string {
+  const floor = cpuFloorWords()
   if (probe.state === 'unknown') return `the on-device transcriber is held back: ${probe.note} — it needs ${floor}, and whether this CPU has that could not be read`
   if (probe.faulted) return `this CPU cannot run the on-device transcriber: loading it in a helper process faulted — it needs ${floor}`
   return `this CPU lacks ${probe.missing.map(f => f.toUpperCase()).join(', ')} — the on-device transcriber needs ${floor}`
@@ -30,7 +30,7 @@ export function cpuFloorRefusal(probe: Exclude<CpuFloorProbe, { state: 'met' }>,
 export function cpuFloorRoadWords(probe: CpuFloorProbe): string {
   const arch = process.arch
   const floor = cpuFloorWords(arch)
-  if (probe.state !== 'met') return cpuFloorRefusal(probe, arch)
+  if (probe.state !== 'met') return cpuFloorRefusal(probe)
   if (probe.via === 'architecture') return `${floor} — met by the architecture`
   if (probe.via === 'flags') return `${floor} — met, from the operating system's flag list`
   if (probe.via === 'library') return `${floor} — met, read from the CPU by the native library`

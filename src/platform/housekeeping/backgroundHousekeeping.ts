@@ -66,13 +66,10 @@ function resetCycle(): void {
   cycle = { legacyDone: false, legacyErrors: 0 }
 }
 
-export async function runLifecycleVerbOpportunity(
-  verb: 'health' | 'update',
-  opts?: { budgetMs?: number },
-): Promise<void> {
+export async function runLifecycleVerbOpportunity(verb: 'health' | 'update'): Promise<void> {
   try {
     if (await isLastCleanupSentinelFresh()) return
-    const outcome = await runCleanupCycleStep({ budgetMs: opts?.budgetMs ?? 1200 })
+    const outcome = await runCleanupCycleStep({ budgetMs: 1200 })
     if (outcome === 'cycle-complete') {
       await stampSentinel()
       resetCycle()

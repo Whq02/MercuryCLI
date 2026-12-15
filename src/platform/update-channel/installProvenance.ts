@@ -200,7 +200,7 @@ function containedIn(root: string, p: string, isWindows: boolean): boolean {
 const pathSegments = (p: string, isWindows = false): string[] =>
   (isWindows && winDriveOrUnc(p) ? pathWin32.resolve(p) : resolve(p)).split(/[/\\]/)
 
-function homebrewKegOf(invokedPath: string, env: NodeJS.ProcessEnv = hostEnv(), isWindows = false): string | null {
+function homebrewKegOf(invokedPath: string, isWindows = false): string | null {
   if (!invokedPath) return null
   const clean = isWindows ? stripExtendedLengthPrefix(invokedPath) : invokedPath
   const parts = pathSegments(clean, isWindows)
@@ -208,6 +208,7 @@ function homebrewKegOf(invokedPath: string, env: NodeJS.ProcessEnv = hostEnv(), 
   for (let i = 0; i + 3 < parts.length; i++) {
     if (parts[i] === 'Cellar' && parts[i + 1] === 'mercury' && parts[i + 2]) return parts.slice(0, i + 3).join(s)
   }
+  const env = hostEnv()
   const cellars = [env.HOMEBREW_CELLAR, env.HOMEBREW_PREFIX ? join(env.HOMEBREW_PREFIX, 'Cellar') : undefined]
   for (const cellar of cellars) {
     if (!cellar) continue
@@ -249,11 +250,10 @@ function gatherInstallProbeFacts(): InstallProbeFacts {
   const isWindows = platform === 'win32'
   const strip = (p: string): string => (isWindows ? stripExtendedLengthPrefix(p) : p)
   const dirOf = isWindows ? pathWin32.dirname : dirname
-  const env = hostEnv()
   const rawInvoked = strip(process.argv[1] ?? '')
   const invokedPath = rawInvoked ? strip(realpathSafe(rawInvoked)) : ''
   const entryDir = invokedPath ? dirOf(invokedPath) : ''
-  const homebrewKeg = invokedPath ? homebrewKegOf(invokedPath, env, isWindows) : null
+  const homebrewKeg = invokedPath ? homebrewKegOf(invokedPath, isWindows) : null
   const npmPackageDir = invokedPath ? npmPackageDirOf(invokedPath, isWindows) : null
 
   const version =
