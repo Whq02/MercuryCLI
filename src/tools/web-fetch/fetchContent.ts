@@ -242,13 +242,6 @@ export async function getURLMarkdownContent(
   return result
 }
 
-interface FetchSummariseReads {
-  utility?: typeof callUtilityModel
-  withModel?: typeof callWithModel
-  utilityModelId?: () => string
-  mainModelId?: () => string
-}
-
 function readSummariserReply(
   reply: { isApiErrorMessage?: boolean; message: { content: readonly { readonly type: string }[] } },
 ): { ok: true; text: string } | { ok: false; reason: string } {
@@ -286,11 +279,8 @@ export async function applyPromptToMarkdown(
   signal: AbortSignal,
   isNonInteractive: boolean,
   isPreapprovedDomain: boolean,
-  reads?: FetchSummariseReads,
 ): Promise<string> {
   const userPrompt = makeSecondaryModelPrompt(markdown, prompt, isPreapprovedDomain)
-  const utility = reads?.utility ?? callUtilityModel
-  const withModel = reads?.withModel ?? callWithModel
   const options = {
     querySource: 'web_fetch_apply' as const,
     agents: [],
@@ -298,11 +288,11 @@ export async function applyPromptToMarkdown(
     hasAppendSystemPrompt: false,
     mcpTools: [],
   }
-  const primaryModel = modelIdOf(() => (reads?.utilityModelId ? reads.utilityModelId() : utilityCallFor().model))
+  const primaryModel = modelIdOf(() => utilityCallFor().model)
 
   let primaryReason = ''
   try {
-    const reply = await utility({ systemPrompt: asSystemPrompt([]), userPrompt, signal, options })
+    const reply = await callUtilityModel({ systemPrompt: asSystemPrompt([]), userPrompt, signal, options })
     if (signal.aborted) throw new AbortError()
     const outcome = readSummariserReply(reply)
     if (outcome.ok) {
@@ -314,13 +304,13 @@ export async function applyPromptToMarkdown(
     primaryReason = reasonOf(error)
   }
 
-  const mainModel = modelIdOf(() => (reads?.mainModelId ? reads.mainModelId() : getEngineModel()))
+  const mainModel = modelIdOf(getEngineModel)
   let roadDetails = `tried the utility model ${modelWord(primaryModel)} (${primaryReason}); the session model is the same, so there was no second road`
   if (mainModel !== '' && mainModel !== primaryModel) {
     let fallbackReason = ''
     try {
       const { thinkingConfig, ...call } = utilityCallFor(mainModel, { named: true })
-      const reply = await withModel({ systemPrompt: asSystemPrompt([]), userPrompt, signal, thinkingConfig, options: { ...options, ...call } })
+      const reply = await callWithModel({ systemPrompt: asSystemPrompt([]), userPrompt, signal, thinkingConfig, options: { ...options, ...call } })
       if (signal.aborted) throw new AbortError()
       const outcome = readSummariserReply(reply)
       if (outcome.ok) {
