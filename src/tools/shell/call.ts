@@ -21,7 +21,6 @@ import { registerShellRun } from './backgroundRequest.js'
 import { ShellError, errorMessage } from '../../platform/errors/errors.js'
 import { EndTruncatingAccumulator } from '../../platform/text/strings.js'
 import { formatTimeLimit } from '../../platform/text/format.js'
-import { recordBashAudit } from '../../daemon/roster/spawnLedger.js'
 import { trackGitOperations } from '../kit/gitOperationTracking.js'
 import { sessionEnvNoticeForResult } from '../kit/sessionEnvNotice.js'
 import { fileHistoryEnabled, fileHistoryTrackEdit } from '../engines/change-transaction/fileHistory.js'
@@ -270,10 +269,6 @@ async function postProcess(result: ExecResult, { input, closing, root, creations
     } else {
       out = resized
     }
-  }
-
-  if (result.backgroundTaskId === undefined) {
-    recordBashAudit(input.command, result.code, result.interrupted)
   }
 
   const formatted = formatOutput(out, { preExcerpted: result.outputFilePath !== undefined, maxLength: budget.effective })

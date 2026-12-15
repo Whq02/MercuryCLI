@@ -382,66 +382,6 @@ async function collectBundledExtensionFolders(budget: LifecycleBudget): Promise<
   return receipt
 }
 
-const BASH_AUDIT_ROTATE_BYTES = 16 * 1024 * 1024
-const BASH_AUDIT_KEEP_ROTATED = 4
-const BASH_AUDIT_ROTATED_BYTES = 256 * 1024 * 1024
-const BASH_AUDIT_ROTATED = /^bash-audit\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.jsonl$/
-
-function bashAuditRotatedName(atMs: number): string {
-  return `bash-audit.${new Date(atMs).toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/:/g, '-')}.jsonl`
-}
-
-async function collectBashAuditLedger(budget: LifecycleBudget): Promise<LifecycleClassReceipt> {
-  const receipt = emptyReceipt('bash-audit-ledger')
-  let live: string
-  try {
-    const { bashAuditPath } = await import('../../daemon/roster/spawnLedger.js')
-    live = bashAuditPath()
-  } catch {
-    receipt.done = true
-    return receipt
-  }
-  const dir = resolve(live, '..')
-  try {
-    const size = (await stat(live)).size
-    receipt.visited++
-    if (size >= BASH_AUDIT_ROTATE_BYTES) {
-      await rename(live, join(dir, bashAuditRotatedName(budget.now())))
-    } else {
-      receipt.retained++
-    }
-  } catch (e) {
-    const code = getErrnoCode(e)
-    if (code !== 'ENOENT') receipt.failures.push({ path: live, ...(code ? { code } : {}) })
-  }
-  const rotated: Array<{ path: string; size: number }> = []
-  for (const entry of await listDir(dir)) {
-    if (entry.isDir || !BASH_AUDIT_ROTATED.test(entry.name)) continue
-    const p = join(dir, entry.name)
-    try {
-      rotated.push({ path: p, size: (await stat(p)).size })
-    } catch (error) {
-      passedOver(error)
-    }
-  }
-  rotated.sort((a, b) => (a.path < b.path ? 1 : a.path > b.path ? -1 : 0))
-  let kept = 0
-  let bytes = 0
-  for (const file of rotated) {
-    if (overBudget(budget)) return receipt
-    receipt.visited++
-    bytes += file.size
-    if (kept < BASH_AUDIT_KEEP_ROTATED && bytes <= BASH_AUDIT_ROTATED_BYTES) {
-      kept++
-      receipt.retained++
-      continue
-    }
-    await removePath(dir, file.path, 'file', receipt, budget)
-  }
-  receipt.done = true
-  return receipt
-}
-
 async function collectIdleScratchpads(budget: LifecycleBudget): Promise<LifecycleClassReceipt> {
   const receipt = emptyReceipt('session-scratchpads')
   const { readScratchpadCensus, forgetStaleOwnerRecords, scratchpadFootprint, SCRATCHPAD_WALK_ENTRIES } = await import('../../daemon/control/scratchpadRetention.js')
@@ -651,18 +591,6 @@ const LIFECYCLE_MANIFEST: readonly LifecycleClassDecl[] = [
     retention: 'removed whole; the current build re-materialises its own folder on demand',
     action: 'remove',
     collect: collectBundledExtensionFolders,
-  },
-  {
-    id: 'bash-audit-ledger',
-    lane: 'mechanical-debris',
-    owner: 'src/daemon/roster/spawnLedger.ts',
-    root: '<daemon dir>/bash-audit.jsonl · bash-audit.<stamp>.jsonl',
-    kind: 'log',
-    liveReference: 'the live file under 16 MB; the newest four rotated files within 256 MB together',
-    terminal: 'the live file at 16 MB is renamed whole to its stamped sibling; rotated files past the four or the 256 MB',
-    retention: 'size-rotated, same JSONL rows; the live file is never truncated',
-    action: 'rotate',
-    collect: collectBashAuditLedger,
   },
   {
     id: 'task-lists',

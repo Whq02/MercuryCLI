@@ -5,7 +5,6 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { localIpcDoorKind } from '../../platform/host-os/files.js'
 import { treeEndsSettled } from '../../platform/processes/processGroup.js'
 import { registerSyncExit } from '../../platform/processes/syncExit.js'
-import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { drainActivityTimes } from '../concourse-workers/store.js'
 import { drainDispatchWrites } from '../concourse-workers/concourseDispatch.js'
 import { clearControlKey, clearDaemonState, controlKeyPath, controlSockPath, daemonDir, daemonExitTeardownSync, markDaemonStoppingSync, predecessorSockPath } from '../control/controlSocket.js'
@@ -117,13 +116,6 @@ const WAY_OUT_AT_ONCE: readonly WayOutStep[] = [
       if (state.roster) {
         for (const j of state.roster.list()) {
           if (!j.outcome) {
-            recordSpawnExit({
-              kind: j.via === 'runner' ? 'long-lived' : 'headless',
-              event: 'reap',
-              id: j.short,
-              pid: j.pid,
-              reason: `daemon-shutdown:${signal}`,
-            })
             state.roster.kill(j.short)
           }
         }
@@ -191,7 +183,6 @@ function finishShutdown(state: DaemonRunState, needs: ShutdownNeeds, signal: str
   }
   const reason = `shutdown:${signal}${forced ? ':forced' : ''}`
   if (forced && state.controlEnabled) daemonExitTeardownSync(reason)
-  else recordSpawnExit({ kind: 'daemon', event: 'exit', id: 'daemon', pid: process.pid, reason })
   state.daemonLock = null
   state.releaseHeldReading()
   state.teardownComplete = true

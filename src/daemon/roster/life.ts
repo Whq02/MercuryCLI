@@ -1,6 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { recordSpawnExit } from './spawnLedger.js'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
 import {
   decideRespawn,
@@ -77,17 +76,6 @@ export class LifePart {
           .then(sup => sup.markConcourseWorkerTurnSettled(short))
           .catch(passedOver)
       }
-      const ledgerExit = (outcome: string, reason?: string): void =>
-        recordSpawnExit({
-          kind: 'long-lived',
-          event: 'exit',
-          id: ll.spec.agentId,
-          pid: h.entry.pid,
-          code,
-          signal,
-          outcome,
-          ...(reason ? { reason } : {}),
-        })
       const keptText = ll.lastErrorText || lastStderrLine(ll.stderrTail)
       const tellCrashed = (): void => {
         try {
@@ -112,7 +100,6 @@ export class LifePart {
         h.entry.state = 'crashed'
         h.entry.outcome = 'degraded'
         this.needs.notifyExit(short)
-        ledgerExit('degraded', reason)
         stampCrash(false, `crashed — respawns exhausted (${reason})`)
         logForDebugging(`[daemon] ${GLYPH.warn} DEGRADED — ${degradedReason}`)
         tellCrashed()
@@ -129,7 +116,6 @@ export class LifePart {
         h.entry.state = 'settled'
         h.entry.outcome = 'killed'
         this.needs.notifyExit(short)
-        ledgerExit('killed')
         done.resolve(this.completeIntentionalStop(short))
         return
       }
@@ -140,7 +126,6 @@ export class LifePart {
         logForDebugging(
           `[daemon] long-lived ${short} reconfiguring → immediate respawn (${ll.spec.model}@${ll.spec.effort}, no ceiling increment)`,
         )
-        ledgerExit('reconfigure-respawn')
         h.entry.state = 'spawning'
         ll.respawnTimer = startTimeout(respawn, 0)
         ll.respawnTimer.unref?.()
@@ -171,7 +156,6 @@ export class LifePart {
       if (ll.respawns === 2 && !ll.stormNotified) {
         ll.stormNotified = true
       }
-      ledgerExit('crash-respawn')
       stampCrash(true)
       ll.spec = { ...ll.spec, extraEnv: { ...(ll.spec.extraEnv ?? {}), ...flagPair('MERCURY_RUNNER_RESTART_REASON', 'crash') } }
       h.entry.state = 'spawning'

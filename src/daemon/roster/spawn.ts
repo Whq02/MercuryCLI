@@ -7,7 +7,7 @@ import { RunnerConnection, type HeldAsk } from '../runner-link/runnerConnection.
 import { UNANSWERED_ASK_REJECT_MESSAGE } from '../../engine/message-shapes/rejectionText.js'
 import { killProcessGroup } from '../../platform/processes/processGroup.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { assertSpawnCwd, recordSpawn } from './spawnLedger.js'
+import { assertSpawnCwd } from './spawnedBy.js'
 import { spawnRunnerChild, type RunnerChildSpec } from '../runner-link/headlessRun.js'
 import {
   occupancyOfRow,
@@ -94,13 +94,6 @@ export class SpawnPart {
       logForDebugging(`[daemon] long-lived ${short} REFUSED — ${cwdGate.reason}`)
       h.entry.outcome = 'degraded'
       this.degradedSeats.set(short, cwdGate.reason)
-      recordSpawn({
-        kind: 'long-lived-refused',
-        id: ll.spec.agentId,
-        cwd: ll.spec.cwd,
-        reason: cwdGate.reason,
-        role: ll.spec.role,
-      })
       return undefined
     }
     let spawned: ReturnType<typeof spawnRunnerChild>

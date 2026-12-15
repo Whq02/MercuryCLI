@@ -21,7 +21,6 @@ import { availableCores } from '../../platform/processes/availableCores.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { defaultMercuryTempBase, localIpcDoorKind, mercuryTempDirName, posixFileModesApply } from '../../platform/host-os/files.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
-import { recordSpawnExit } from '../roster/spawnLedger.js'
 import { daemonHomeStands, ensureDaemonHomeDir, publishInDaemonHome } from './daemonHome.js'
 import {
   MERCURY_DAEMON_PROTO,
@@ -232,13 +231,6 @@ export function daemonExitTeardownSync(reason: string, exitCode?: number): void 
       }
     }
   }
-  recordSpawnExit({
-    kind: 'daemon',
-    event: 'exit',
-    id: 'daemon',
-    pid: process.pid,
-    reason: keptFiles.length > 0 ? `${reason} (sweep-failed: ${keptFiles.join(', ')})` : reason,
-  })
   if (reason === 'exit-before-teardown') {
     try {
       process.stderr.write(

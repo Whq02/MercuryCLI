@@ -8,13 +8,7 @@ import { join } from 'node:path'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { killProcessGroup } from '../../platform/processes/processGroup.js'
 import { getProjectDir } from '../../sessions/transcripts/sessionStoragePortable.js'
-import {
-  assertSpawnCwd,
-  recordSpawn,
-  recordSpawnExit,
-  spawnedByStamp,
-  SPAWNED_BY_ENV,
-} from '../roster/spawnLedger.js'
+import { assertSpawnCwd, spawnedByStamp, SPAWNED_BY_ENV } from '../roster/spawnedBy.js'
 import { WORKER_PARENT_PID_ENV } from '../concourse-workers/workerParentWatch.js'
 import { selfScriptPath } from '../control/daemonBuild.js'
 import type { Capabilities } from '../runner-wire/methods.js'
@@ -273,12 +267,6 @@ export function spawnRunnerChild(
   stampFlagOnEnv(env, WORKER_PARENT_PID_ENV, String(process.pid))
   stampFlagOnEnv(env, SPAWNED_BY_ENV, spawnedByStamp(`daemon-${spec.role.toLowerCase()}`, spec.agentId))
   stampSpawnReceipt(env, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
-  recordSpawn({
-    kind: 'long-lived',
-    id: spec.agentId,
-    cwd: spec.cwd,
-    role: spec.role,
-  })
   const heapArgv = runnerHeapArgv(env.NODE_OPTIONS)
   logForDebugging(
     `[daemon] spawning long-lived child role=${spec.role} model=${spec.model} effort=${spec.effort} heap=${heapArgv[0] ?? 'default'}`,
@@ -317,12 +305,10 @@ export function runTaskHeadless(
       stampSpawnReceipt(oneShotEnv, [WORKER_PARENT_PID_ENV, SPAWNED_BY_ENV])
       const cwdGate = assertSpawnCwd(dir)
       if (!cwdGate.ok) {
-        recordSpawn({ kind: 'headless-refused', id: spec.id, cwd: dir, reason: cwdGate.reason })
         logForDebugging(`[daemon] REFUSED headless fire for ${spec.id}: ${cwdGate.reason}`)
         resolvePromise({ stdout: `refused: ${cwdGate.reason}`, code: 1 })
         return
       }
-      recordSpawn({ kind: 'headless', id: spec.id, cwd: dir })
       child = spawn(
         node,
         [
@@ -346,14 +332,6 @@ export function runTaskHeadless(
       })
     } catch (e) {
       logForDebugging(`[daemon] spawn failed for ${spec.id}: ${e}`)
-      recordSpawnExit({
-        kind: 'headless',
-        event: 'exit',
-        id: spec.id,
-        code: 1,
-        outcome: 'spawn-failed',
-        reason: String(e),
-      })
       resolvePromise({ stdout: '', code: 1 })
       return
     }
@@ -371,14 +349,6 @@ export function runTaskHeadless(
       stopTimeout(timer)
       if (killTimer) stopTimeout(killTimer)
       if (killCloseBackstop) stopTimeout(killCloseBackstop)
-      recordSpawnExit({
-        kind: 'headless',
-        event: 'exit',
-        id: spec.id,
-        pid: child.pid,
-        code,
-        outcome: wasTimedOut ? 'timeout' : code === 0 ? 'ok' : code === null ? 'killed' : 'failed',
-      })
       resolvePromise({
         stdout,
         code,
