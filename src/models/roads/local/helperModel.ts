@@ -10,10 +10,9 @@ import { projectOfService, type ServiceSpec } from '../../../tools/engines/proje
 import { registerOwnerDisposer, unregisterOwnerDisposer } from '../../../engine/run-owner/ownerLifecycle.js'
 import { processMainOwner } from '../../../engine/run-owner/resolveOwner.js'
 import type { EngineServeRequest, EngineServeRole, EngineServed, HelperModelSize, HelperModelState } from '../../local-engine/contracts.js'
-import type { ServeIo } from '../../local-engine/serve.js'
 import { LOCAL_MODEL_PREFIX, dedicatedHelperModelId, localModelIdOf, localRecordFor, localServerName } from './localCatalogue.js'
 import { cachedLocalModels, getCachedLocalDiscovery, localModelName, refreshLocalDiscovery, type LocalModelRecord } from './localDiscovery.js'
-import { ENGINE_WORDS, LLAMACPP_RELEASE, type GraphicsDrivers } from '../../local-engine/server/identity.js'
+import { ENGINE_WORDS, LLAMACPP_RELEASE } from '../../local-engine/server/identity.js'
 import { ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, QWEN_2B_GGUF, type EngineCheckpoint } from '../../local-engine/server/models.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
@@ -45,28 +44,22 @@ export const HELPER_JOB_WORDS = {
 const HELPER_NO_SESSION_LOCAL_REASON = 'the session is not on a local model'
 const HELPER_2B_NOT_PULLED_REASON = 'pull the 2B in /model'
 
-let pinnedTwoBOnDisk: boolean | undefined
-
 type HelperEngineRead = { found: boolean; reason?: string }
 const HELPER_2B_NEEDS_LLAMACPP_REASON = 'install llama.cpp in /model'
-let pinnedEngine: HelperEngineRead | undefined
 let helperEngine: HelperEngineRead | undefined
 let helperEngineReading: Promise<void> | undefined
-let helperEngineWorld = 0
 
 function refreshHelperEngine(): Promise<void> {
-  const world = helperEngineWorld
   helperEngineReading ??= (async () => {
     try {
       const { findLocalEngine } = await import('../../local-engine/engine.js')
       const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
-      const seam = { ...(serveIo?.env !== undefined ? { env: serveIo.env } : {}), ...(serveIo?.home !== undefined ? { home: serveIo.home } : {}) }
-      const plan = await llamaCppInstallPlan(await findLocalEngine(seam), seam)
-      if (world === helperEngineWorld) helperEngine = plan === null ? { found: true } : { found: false, reason: plan.kind === 'fetch' ? HELPER_2B_NEEDS_LLAMACPP_REASON : `needs ${plan.needs}` }
+      const plan = await llamaCppInstallPlan(await findLocalEngine())
+      helperEngine = plan === null ? { found: true } : { found: false, reason: plan.kind === 'fetch' ? HELPER_2B_NEEDS_LLAMACPP_REASON : `needs ${plan.needs}` }
     } catch (error) {
       passedOver(error)
     } finally {
-      if (world === helperEngineWorld) helperEngineReading = undefined
+      helperEngineReading = undefined
     }
   })()
   return helperEngineReading
@@ -121,13 +114,8 @@ export function nextHelperModelSetting(current: HelperModelSetting, direction: 1
   return current
 }
 
-function helperMachineOf(usable?: number): LocalMachine {
+function helperMachineOf(): LocalMachine {
   const base = localMachineFrom({})
-  if (usable !== undefined) {
-    return process.platform === 'darwin'
-      ? localMachineFrom({ ramBytes: base.ramBytes, ramUsableBytes: usable, gpu: unifiedGpuOf(base.chip, usable, 'machine') })
-      : localMachineFrom({ ramBytes: base.ramBytes, ramUsableBytes: usable, gpuState: 'none' })
-  }
   if (process.platform === 'darwin') {
     return localMachineFrom({ ramBytes: base.ramBytes, gpu: unifiedGpuOf(base.chip, base.ramUsableBytes, 'machine') })
   }
@@ -171,13 +159,13 @@ function banked4b(): { model: string; weightsGb: number } | undefined {
   }
 }
 
-export function helperModelChoices(reads: { usable?: number; machine?: LocalMachine; session?: LocalModelRecord | null; banked4b?: boolean; twoBOnDisk?: boolean; engine?: HelperEngineRead } = {}): HelperModelChoice[] {
-  const machine = reads.machine ?? helperMachineOf(reads.usable)
+export function helperModelChoices(reads: { session?: LocalModelRecord | null } = {}): HelperModelChoice[] {
+  const machine = helperMachineOf()
   const session = reads.session === undefined ? sessionLocalRecord() : reads.session ?? undefined
   const reserved = session?.servedBytes ?? 0
-  const has4b = reads.banked4b ?? banked4b() !== undefined
-  const twoBOnDisk = reads.twoBOnDisk ?? pinnedTwoBOnDisk ?? readHelper2bOnDisk()
-  const engine = reads.engine ?? pinnedEngine ?? helperEngine
+  const has4b = banked4b() !== undefined
+  const twoBOnDisk = readHelper2bOnDisk()
+  const engine = helperEngine
   if (engine?.found !== true) void refreshHelperEngine()
   const twoBResult = helperCheckpointFit(QWEN_2B_GGUF, HELPER_2B_WINDOW, machine, reserved)
   const fourBResult = helperCheckpointFit(HELPER_4B_CHECKPOINT, HELPER_4B_WINDOW, machine, reserved)
@@ -224,8 +212,7 @@ let helperProcess: { size: HelperModelSize; port: number; modelId: string; pid?:
 let helperStarting: Promise<void> | undefined
 
 function helperFailureFile(): string {
-  const serve = require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
-  return serve.helperFailureFile()
+  return helperEngineService().helperFailureFile()
 }
 
 function readHelperFailure(size: HelperModelSize): string | undefined {
@@ -311,7 +298,7 @@ export const HELPER_HEALTH_LABEL = 'Helper model'
 export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string } | undefined> {
   const setting = readHelperModelSetting()
   if (setting.size === 'off') return undefined
-  if (setting.size === '2b' && pinnedEngine === undefined) await refreshHelperEngine()
+  if (setting.size === '2b') await refreshHelperEngine()
   const choice = helperModelChoices().find(row => row.size === setting.size)
   if (choice === undefined) return undefined
   if (!choice.available) return { status: 'warn', evidence: `${helperChoiceWords(choice)} · not running`, fix: '/config → Helper model' }
@@ -330,16 +317,13 @@ export async function readHelperHealth(): Promise<{ status: 'ok' | 'warn' | 'inf
 export const ENGINE_HEALTH_LABEL = ENGINE_WORDS
 const ENGINE_HEALTH_WAIT_MS = 8_000
 
-type EngineHealthIo = Pick<ServeIo, 'env' | 'home' | 'platform' | 'signal'> & { arch?: string; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined>; served?: readonly EngineServed[]; fetchImpl?: typeof fetch }
-
 type RunningEngineHealth = { backend?: keyof typeof ENGINE_BACKEND_WORDS; device?: string; words?: string }
 
-async function readRunningEngineHealth(port: number, io: Pick<EngineHealthIo, 'signal' | 'fetchImpl'>): Promise<RunningEngineHealth | null> {
-  if (io.signal?.aborted) return null
+async function readRunningEngineHealth(port: number, signal?: AbortSignal): Promise<RunningEngineHealth | null> {
+  if (signal?.aborted) return null
   const timer = AbortSignal.timeout(1_500)
-  const signal = io.signal !== undefined ? AbortSignal.any([io.signal, timer]) : timer
   try {
-    const response = await (io.fetchImpl ?? fetch)(`http://127.0.0.1:${port}/health`, { signal })
+    const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: signal !== undefined ? AbortSignal.any([signal, timer]) : timer })
     if (!response.ok) return null
     const body = (await response.json()) as { backend?: unknown; device?: unknown; engine?: { words?: unknown } }
     if (body === null || typeof body !== 'object') return null
@@ -353,11 +337,11 @@ async function readRunningEngineHealth(port: number, io: Pick<EngineHealthIo, 's
   }
 }
 
-export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string }> {
+export async function readEngineHealth({ signal }: { signal?: AbortSignal } = {}): Promise<{ status: 'ok' | 'warn' | 'info'; evidence: string; fix?: string }> {
   const { servedByEngine } = await import('../../local-engine/serve.js')
-  const served = io.served ?? [...servedByEngine(), ...servedByEngine({ ...io, role: HELPER_ROLE })]
+  const served = [...servedByEngine(), ...servedByEngine({ role: HELPER_ROLE })]
   if (served.length > 0) {
-    const live = await Promise.all(served.map(row => readRunningEngineHealth(row.port, io)))
+    const live = await Promise.all(served.map(row => readRunningEngineHealth(row.port, signal)))
     const wordsList = [...new Set(live.map(info => info?.words).filter((w): w is string => w !== undefined))]
     const words = wordsList.length > 0 ? wordsList.join(' and ') : 'llama.cpp'
     const runsOn = [...new Set(served.map((row, index) => {
@@ -371,7 +355,7 @@ export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Prom
   const waiting = new AbortController()
   let asked = 'llama.cpp'
   const engine = await withDeadline(
-    findLocalEngine({ ...io, signal: io.signal !== undefined ? AbortSignal.any([io.signal, waiting.signal]) : waiting.signal, onAsk: words => { asked = words } }),
+    findLocalEngine({ signal: signal !== undefined ? AbortSignal.any([signal, waiting.signal]) : waiting.signal, onAsk: words => { asked = words } }),
     ENGINE_HEALTH_WAIT_MS,
     () => {
       waiting.abort()
@@ -382,11 +366,11 @@ export async function readEngineHealth(io: EngineHealthIo = serveIo ?? {}): Prom
   if (engine === undefined) return { status: 'info', evidence: `no answer from ${asked} in ${ENGINE_HEALTH_WAIT_MS / 1000} s, which the system's own check of a program on its first run can cause · nothing served`, fix: '/model' }
   if (!engine.llamacpp.found) {
     const { ggufOnDisk, hfCacheRoot } = await import('../../local-engine/hfCache.js')
-    const root = hfCacheRoot(io.env, io.home)
+    const root = hfCacheRoot()
     const evidence = engine.llamacpp.refused ?? 'llama.cpp is not installed'
     if (!ENGINE_CHECKPOINTS.some(point => ggufOnDisk(root, point.gguf).complete)) return { status: 'info', evidence, fix: '/model' }
     const { llamaCppInstallPlan } = await import('../../local-engine/install.js')
-    const plan = await llamaCppInstallPlan(engine, io)
+    const plan = await llamaCppInstallPlan(engine)
     return { status: 'warn', evidence, ...(plan !== null ? { fix: plan.kind === 'fetch' ? `/model installs release ${LLAMACPP_RELEASE.build}` : `needs ${plan.needs}` } : {}) }
   }
   const runsOn = ENGINE_BACKEND_WORDS[engine.llamacpp.gpu?.backend ?? 'cpu']
@@ -405,32 +389,10 @@ function freePort(): Promise<number> {
   })
 }
 
-type HelperServeSeam = {
-  start: (request: EngineServeRequest) => Promise<EngineServed>
-  stop: (name: string) => Promise<void>
-  served: () => readonly EngineServed[]
-}
-
 const HELPER_ROLE: EngineServeRole = 'helper'
 
-let serveIo: ServeIo | undefined
-
-function defaultServeSeam(): HelperServeSeam {
-  const serve = require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
-  const roleIo = { ...serveIo, role: HELPER_ROLE, forgetPort: () => undefined }
-  return {
-    start: request => serve.startEngine(request, { ...serveIo, owner: processMainOwner(), rememberPort: () => undefined }),
-    stop: async name => {
-      await serve.stopEngine(name, roleIo)
-    },
-    served: () => serve.servedByEngine(roleIo),
-  }
-}
-
-let serveSeam: (() => HelperServeSeam) | undefined
-
-function helperSeam(): HelperServeSeam {
-  return (serveSeam ?? defaultServeSeam)()
+function helperEngineService(): typeof import('../../local-engine/serve.js') {
+  return require('../../local-engine/serve.js') as typeof import('../../local-engine/serve.js')
 }
 
 function helper2bRequest(port: number): EngineServeRequest {
@@ -438,14 +400,13 @@ function helper2bRequest(port: number): EngineServeRequest {
 }
 
 async function start2b(): Promise<void> {
-  const seam = helperSeam()
   const port = await freePort()
-  const served = await seam.start(helper2bRequest(port))
+  const served = await helperEngineService().startEngine(helper2bRequest(port), { owner: processMainOwner(), rememberPort: () => undefined })
   helperProcess = { size: '2b', port: served.port, modelId: `${LOCAL_MODEL_PREFIX}${served.name}` }
 }
 
 function helperServedRecord(): EngineServed | undefined {
-  return helperSeam().served().find(record => record.name === HELPER_2B_NAME)
+  return helperEngineService().servedByEngine({ role: HELPER_ROLE }).find(record => record.name === HELPER_2B_NAME)
 }
 
 function adopt2b(): boolean {
@@ -488,7 +449,7 @@ async function ensureHelperServing(): Promise<void> {
   if (helperStarting !== undefined) return helperStarting
   helperStarting = (async () => {
     try {
-      if (size === '2b' && pinnedEngine === undefined) {
+      if (size === '2b') {
         await refreshHelperEngine()
         if (helperEngine?.found === false) return
       }
@@ -516,7 +477,7 @@ async function stopHelperServing(): Promise<void> {
   if (running.stop !== undefined) {
     const { liveServiceChildren } = await import('../../../tools/engines/project-services/serviceManager.js')
     if (liveServiceChildren().some(child => child.pid === running.pid)) await running.stop()
-  } else if (helperServedRecord()?.port === running.port) await helperSeam().stop(HELPER_2B_NAME)
+  } else if (helperServedRecord()?.port === running.port) await helperEngineService().stopEngine(HELPER_2B_NAME, { role: HELPER_ROLE, forgetPort: () => undefined })
   if (helperProcess === running) helperProcess = undefined
   clearHelperFailure()
 }
