@@ -106,7 +106,6 @@ export interface DevinConnectHandles {
   result: Promise<DevinAccountRef>
   completeWithRedirect(pasted: string): void
   cancel(reason?: string): void
-  boundLoopbackPort(): number | undefined
 }
 
 function buildDevinAuthorizeUrl(challenge: string, state: string, callbackPort?: number): string {
@@ -297,6 +296,5 @@ export function beginDevinConnect(opts?: {
       closeListener()
       doFail(new Error(reason ?? 'devin connect cancelled'))
     },
-    boundLoopbackPort: () => portOf(server),
   }
 }
