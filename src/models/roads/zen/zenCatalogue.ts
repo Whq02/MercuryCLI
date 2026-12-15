@@ -56,13 +56,13 @@ class ZenCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchZenLiveModels(opts: { baseUrl: string; key?: string; fetchImpl?: typeof fetch }): Promise<{ models: ZenLiveModel[]; fetchedAtMs: number }> {
+export async function fetchZenLiveModels(opts: { baseUrl: string; key?: string }): Promise<{ models: ZenLiveModel[]; fetchedAtMs: number }> {
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(zenFetch(opts.fetchImpl ?? getApiFetch()), 'zen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
+    response = await fetchWithProviderDeadline(zenFetch(getApiFetch()), 'zen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
       method: 'GET',
       headers: { accept: 'application/json', 'user-agent': getProductUserAgent(), ...(opts.key ? { authorization: `Bearer ${opts.key}` } : {}) },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) {
     throw modelsEndpointUnreachable(error) ?? error
@@ -92,21 +92,20 @@ export const getCachedZenCatalogue = road.getCached
 export const refreshZenCatalogue = road.refresh
 export const cachedLiveIds = road.liveIds
 
-export function zenListedPrice(model: string, env: NodeJS.ProcessEnv = hostEnv()): ZenLivePrice | undefined {
+export function zenListedPrice(model: string): ZenLivePrice | undefined {
   const wire = zenWireId(model).toLowerCase()
-  return getCachedZenCatalogue(env)?.models.find(row => row.id.toLowerCase() === wire)?.price
+  return getCachedZenCatalogue()?.models.find(row => row.id.toLowerCase() === wire)?.price
 }
 
 function dispatchableZenModels(snapshot: ZenCatalogueSnapshot | null): ZenLiveModel[] {
   return (snapshot?.models ?? []).filter(model => model.shape === 'chat' || model.shape === 'responses')
 }
 
-export function kickZenCatalogue(opts?: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch }): boolean {
-  const env = opts?.env ?? hostEnv()
-  if (!catalogueTrafficVerdict('zen', env).allowed) return false
-  const snapshot = getCachedZenCatalogue(env)
+export function kickZenCatalogue(): boolean {
+  if (!catalogueTrafficVerdict('zen', hostEnv()).allowed) return false
+  const snapshot = getCachedZenCatalogue()
   if (snapshot && !snapshot.lastError) return false
-  void refreshZenCatalogue(opts).catch(passedOverAs(null))
+  void refreshZenCatalogue().catch(passedOverAs(null))
   return true
 }
 

@@ -40,19 +40,19 @@ interface ZenGoObservation {
 let observation: ZenGoObservation = { usage: null, plan: 'unknown', failure: null }
 let observedIdentity = 'none'
 
-function activeIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return credentialFingerprint(resolveZenApiKey(env)?.key)
+function activeIdentity(): string {
+  return credentialFingerprint(resolveZenApiKey()?.key)
 }
 
-function dropIfStale(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedIdentity !== activeIdentity(env)) {
+function dropIfStale(): void {
+  if (observedIdentity !== activeIdentity()) {
     observation = { usage: null, plan: 'unknown', failure: null }
     observedIdentity = 'none'
   }
 }
 
-export function zenObservedGoUsage(env: NodeJS.ProcessEnv = hostEnv()): ZenGoObservation {
-  dropIfStale(env)
+export function zenObservedGoUsage(): ZenGoObservation {
+  dropIfStale()
   return observation
 }
 
@@ -99,16 +99,13 @@ function zenGoErrorMessage(body: unknown): string | undefined {
 
 const PROBE_TIMEOUT_MS = 10_000
 
-export async function fetchZenGoUsage(
-  key: string,
-  io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
-): Promise<ZenGoProbe> {
-  const fetchImpl = zenFetch(io?.fetchImpl ?? getApiFetch())
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
-  const nowMs = io?.now?.() ?? Date.now()
+export async function fetchZenGoUsage(key: string): Promise<ZenGoProbe> {
+  const fetchImpl = zenFetch(getApiFetch())
+  const proxyOptions = getProxyFetchOptions()
+  const nowMs = Date.now()
   let probe: ZenGoProbe
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'zen', PROBE_TIMEOUT_MS, zenGoUsageUrl(io?.env ?? hostEnv()), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'zen', PROBE_TIMEOUT_MS, zenGoUsageUrl(), {
       method: 'GET',
       headers: { accept: 'application/json', authorization: `Bearer ${key}`, 'user-agent': getProductUserAgent() },
       ...(proxyOptions as Record<string, unknown>),
@@ -163,17 +160,12 @@ export function zenGoWindowLine(window: ZenGoWindow): string {
 let inFlight: Promise<ZenGoObservation> | null = null
 let lastAttemptAtMs = 0
 
-export function refreshZenGoUsage(io?: {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-  force?: boolean
-}): Promise<ZenGoObservation> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropIfStale(env)
+export function refreshZenGoUsage(opts?: { force?: boolean }): Promise<ZenGoObservation> {
+  const now = Date.now()
+  const env = hostEnv()
+  dropIfStale()
   const fresh = observation.usage !== null ? now - observation.usage.observedAtMs < USAGE_POLL_TTL_MS : observation.plan === 'none' && now - lastAttemptAtMs < USAGE_POLL_TTL_MS
-  if (!io?.force && fresh) return Promise.resolve(observation)
+  if (!opts?.force && fresh) return Promise.resolve(observation)
   if (inFlight) return inFlight
   const work = (async (): Promise<ZenGoObservation> => {
     await nextMicrotask()
@@ -181,7 +173,7 @@ export function refreshZenGoUsage(io?: {
       const key = resolveZenApiKey(env)
       if (!key) return observation
       lastAttemptAtMs = now
-      await fetchZenGoUsage(key.key, io)
+      await fetchZenGoUsage(key.key)
       return observation
     } finally {
       inFlight = null

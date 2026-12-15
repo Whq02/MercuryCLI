@@ -23,8 +23,8 @@ export function zenApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
   return zenServingBase((flagEnv('MERCURY_ZEN_API_BASE', env)?.trim() || ZEN_API_BASE_URL).replace(/\/+$/, ''))
 }
 
-export function zenGoApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return zenServingBase((flagEnv('MERCURY_ZEN_GO_API_BASE', env)?.trim() || ZEN_GO_API_BASE_URL).replace(/\/+$/, ''))
+export function zenGoApiBase(): string {
+  return zenServingBase((flagEnv('MERCURY_ZEN_GO_API_BASE')?.trim() || ZEN_GO_API_BASE_URL).replace(/\/+$/, ''))
 }
 
 export function zenFetch(fetchImpl: typeof fetch): typeof fetch {
@@ -47,12 +47,12 @@ export function zenFetch(fetchImpl: typeof fetch): typeof fetch {
   }) as typeof fetch
 }
 
-export function zenChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${zenApiBase(env)}/chat/completions`
+export function zenChatCompletionsUrl(): string {
+  return `${zenApiBase()}/chat/completions`
 }
 
-export function zenGoUsageUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${zenGoApiBase(env)}/usage`
+export function zenGoUsageUrl(): string {
+  return `${zenGoApiBase()}/usage`
 }
 
 export function resolveZenApiKey(env: NodeJS.ProcessEnv = hostEnv()): { key: string; source: 'env' | 'stored' } | undefined {
