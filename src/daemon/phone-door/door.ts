@@ -4,13 +4,14 @@ import { sleep } from '../../platform/async/sleep.js'
 import { startTimeout } from '../../platform/async/timers.js'
 import { errorMessage } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
+import { machineList } from './away/machines.ts'
 import { doorDirectory } from './directory.ts'
 import type { Judge } from './fence.ts'
 import { openListener } from './listener.ts'
 import { doorMachine } from './machine.ts'
 import { DOOR_HOST } from './place.ts'
 import { type Revs, SET_UP_PAGE } from './record.ts'
-import { DOOR_PATH, doorRequests } from './requests.ts'
+import { doorRequests } from './requests.ts'
 import type { ChatLogs, ChatName, Door, DoorEnd, DoorPart, IdentifyForwarder, Offered, OperatorAct, PhoneLine, PhoneStart, ServedProfile } from './seam.ts'
 import type { Login } from './wire/directory.ts'
 import type { DeviceId, MachineId } from './wire/pairing.ts'
@@ -78,7 +79,7 @@ export async function openPhoneDoor(needs: PhoneDoorNeeds): Promise<PhoneDoor> {
   const requests = doorRequests({
     get appDir() { return needs.appDir },
     localOrigin,
-    machines: () => [{ ...identity, door: DOOR_PATH }],
+    machines: machineList(needs.folder, identity),
   })
   let firstDirectoryReady = (): void => undefined
   let muted: ((device: DeviceId) => readonly string[] | undefined) | undefined
