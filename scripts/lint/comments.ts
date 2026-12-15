@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hashCandidate, hashComments } from '../lib/hashComments.ts'
 
-const root = join(import.meta.dir, '..', '..')
+const root = join(import.meta.dirname, '..', '..')
 const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 for (const path of files.split('\0')) {
   if (!path || !hashCandidate(path)) continue
