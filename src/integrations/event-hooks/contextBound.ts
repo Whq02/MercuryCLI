@@ -57,6 +57,6 @@ export function boundSeamContext(text: string | null | undefined, fileLabel: str
   return shapeBoundedContext(whole, cap, spillSeamContext(whole, fileLabel))
 }
 
-export function boundHookContext(text: string | null | undefined, label: string, cap: number = HOOK_CONTEXT_CAP_CHARS): BoundedHookContext {
-  return boundSeamContext(text, `hook-${label}`, cap)
+export function boundHookContext(text: string | null | undefined, label: string): BoundedHookContext {
+  return boundSeamContext(text, `hook-${label}`, HOOK_CONTEXT_CAP_CHARS)
 }

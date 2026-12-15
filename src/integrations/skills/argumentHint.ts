@@ -29,13 +29,12 @@ function cutWithEllipsis(text: string, budget: number): string {
 
 export function bareUsageLine(
   command: Pick<Command, 'type' | 'name' | 'description' | 'menuDescription' | 'argumentHint' | 'userFacingName'>,
-  columns: number = BARE_USAGE_ROW_COLUMNS,
 ): string {
   const name = getCommandName(command as Command)
   const hint = argumentHintOf(command) ?? ''
   const head = `/${name} — `
   const tail = ` · usage: /${name}${hint === '' ? '' : ` ${hint}`}`
   const description = collapseWhitespace(command.menuDescription ?? command.description)
-  const budget = Math.max(BARE_USAGE_DESCRIPTION_FLOOR, columns - head.length - tail.length)
+  const budget = Math.max(BARE_USAGE_DESCRIPTION_FLOOR, BARE_USAGE_ROW_COLUMNS - head.length - tail.length)
   return `${head}${cutWithEllipsis(description, budget)}${tail}`
 }

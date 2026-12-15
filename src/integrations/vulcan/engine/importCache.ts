@@ -80,9 +80,9 @@ export function storeEngineCache(projectRoot: string, treeRoot: string, key: str
   return { stored: true, dir, reason: null }
 }
 
-function pruneEngineCache(projectRoot: string, keep: number = ENGINE_CACHE_KEEP): string[] {
+function pruneEngineCache(projectRoot: string): string[] {
   const removed: string[] = []
-  for (const entry of engineCacheEntries(projectRoot).slice(keep)) {
+  for (const entry of engineCacheEntries(projectRoot).slice(ENGINE_CACHE_KEEP)) {
     rmSync(path.dirname(entry.dir), { recursive: true, force: true })
     removed.push(entry.key)
   }

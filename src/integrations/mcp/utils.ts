@@ -126,9 +126,9 @@ interface McpConnectFailureContext {
   stderrTail?: string
 }
 
-function errnoCodeInChain(error: unknown, maxDepth = 4): string | undefined {
+function errnoCodeInChain(error: unknown): string | undefined {
   let cursor: unknown = error
-  for (let depth = 0; depth <= maxDepth && cursor !== undefined && cursor !== null; depth++) {
+  for (let depth = 0; depth <= 4 && cursor !== undefined && cursor !== null; depth++) {
     const code = getErrnoCode(cursor)
     if (code !== undefined) return code
     cursor = cursor instanceof Error ? cursor.cause : undefined

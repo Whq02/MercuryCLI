@@ -19,7 +19,7 @@ type McpToolFacts = {
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8')
 
-export function mcpToolsAnswerOf(server: string, tools: readonly McpToolFacts[], budget: number = MCP_TOOLS_ANSWER_BYTES): McpToolsWireAnswer {
+export function mcpToolsAnswerOf(server: string, tools: readonly McpToolFacts[]): McpToolsWireAnswer {
   const entries: McpToolsWireEntry[] = []
   let used = bytesOf({ server, state: 'connected', tools: [], omitted: tools.length })
   for (const tool of tools) {
@@ -34,7 +34,7 @@ export function mcpToolsAnswerOf(server: string, tools: readonly McpToolFacts[],
       loading: tool.loading,
     }
     const size = bytesOf(entry) + 1 + WITHHELD_MARK_BYTES
-    if (used + size > budget) break
+    if (used + size > MCP_TOOLS_ANSWER_BYTES) break
     used += size
     entries.push(entry)
   }
@@ -42,7 +42,7 @@ export function mcpToolsAnswerOf(server: string, tools: readonly McpToolFacts[],
   const smallestFirst = entries.map((_, index) => index).sort((a, b) => schemaBytes[a]! - schemaBytes[b]! || a - b)
   for (const index of smallestFirst) {
     const grows = schemaBytes[index]! - 2 - WITHHELD_MARK_BYTES
-    if (used + grows <= budget) {
+    if (used + grows <= MCP_TOOLS_ANSWER_BYTES) {
       entries[index] = { ...entries[index]!, input_schema: tools[index]!.inputSchema }
       used += grows
     } else {

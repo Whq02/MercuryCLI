@@ -24,9 +24,9 @@ import { readCrewmateResultFile, type CrewmateResultFile } from '../../../tools/
 
 const AGENT_TAIL_READ_CAP_BYTES = 512 * 1024
 
-function readTailWindow(path: string, cap: number = AGENT_TAIL_READ_CAP_BYTES): { text: string; total: number; cut: boolean } {
+function readTailWindow(path: string): { text: string; total: number; cut: boolean } {
   const resolved = realpathSync(path)
-  const { bytes, skipped } = historyTail(resolved, cap)
+  const { bytes, skipped } = historyTail(resolved, AGENT_TAIL_READ_CAP_BYTES)
   const total = skipped + bytes.length
   let text = bytes.toString('utf8')
   if (skipped > 0) {
