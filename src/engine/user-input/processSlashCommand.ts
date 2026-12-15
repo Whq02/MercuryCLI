@@ -1,5 +1,3 @@
-import { featureReached } from '../../platform/substrate/featureReached.js'
-
 import type { UUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import type { CanUseToolFn, SetToolJSXFn, ToolUseContext } from '../../tools/kit/tool.js'
@@ -241,7 +239,6 @@ async function executePromptCommand(
   canUseToolForFork?: CanUseToolFn,
 ): Promise<ProcessUserInputBaseResult> {
   try {
-    featureReached('command', command.name)
     const hookMessages: Message[] = []
 
     if (command.context === 'fork') {
@@ -482,7 +479,6 @@ export async function processSlashCommand(
         }
         try {
           const module = await builtin.load()
-          featureReached('command', builtin.name)
           const result = await module.call(args, context)
           const text = result.type === 'text' ? result.value : ''
           return {
@@ -673,7 +669,6 @@ async function runLocalJsxCommand(
       try {
         markTransitionStart(getCommandName(command) === 'model' ? 'picker-open' : 'screen-switch')
         const module = await command.load()
-        featureReached('command', command.name)
         const element = await module.call(done, context, args, commandName)
         if ((context as { options?: { isNonInteractiveSession?: boolean } }).options
           ?.isNonInteractiveSession === true && element) {
@@ -742,7 +737,6 @@ async function runLocalCommand(
   })
   try {
     const module = await command.load()
-    featureReached('command', command.name)
     const result = await module.call(args, context)
     if (command.userPrivate === true) {
       const text = result.type === 'text' ? result.value : ''

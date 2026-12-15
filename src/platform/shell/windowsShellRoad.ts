@@ -3,7 +3,6 @@ import { basename, dirname, join } from 'node:path'
 
 import memoize from 'lodash-es/memoize.js'
 
-import { flagEnv } from '../substrate/flagRegistry.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { getPlatform } from '../environment/platform.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
@@ -41,13 +40,8 @@ export const PIN_WAYS_OUT = 'Name a bash.exe in MERCURY_GIT_BASH_PATH or unset i
 
 const pinWords = (path: string): string => `${path}, named by MERCURY_GIT_BASH_PATH`
 
-function roadProbe(): 'no-bash' | 'pack' | 'locate' | null {
-  const value = flagEnv('MERCURY_WINDOWS_SHELL_ROAD')
-  return value === 'no-bash' || value === 'pack' || value === 'locate' ? value : null
-}
-
 export function windowsShellRoadActive(): boolean {
-  return getPlatform() === 'windows' || roadProbe() !== null
+  return getPlatform() === 'windows'
 }
 
 function composeWindowsBashRoad(gitBash: GitBashLocation, shipped: ShippedBash | null, engine: ShellEngineBinary): WindowsBashRoad {
@@ -58,18 +52,14 @@ function composeWindowsBashRoad(gitBash: GitBashLocation, shipped: ShippedBash |
   return { kind: 'absent', remedy: GIT_BASH_REMEDY }
 }
 
-const installedBashHidden = (): boolean => roadProbe() === 'no-bash' || roadProbe() === 'pack'
-
-const locatedWindowsBash = (): GitBashLocation => installedBashHidden() ? { absent: true } : locateGitBash()
-
 function shellRecordDoor(): typeof import('./shellRecord.js') {
   return require('./shellRecord.js') as typeof import('./shellRecord.js')
 }
 
-export const shippedWindowsBash = memoize((): ShippedBash | null => (roadProbe() === 'no-bash' ? null : shellRecordDoor().shippedBashOnDisk()))
+export const shippedWindowsBash = memoize((): ShippedBash | null => shellRecordDoor().shippedBashOnDisk())
 
 export function windowsBashAbsent(): boolean {
-  return windowsShellRoadActive() && !('path' in locatedWindowsBash()) && shippedWindowsBash() === null
+  return windowsShellRoadActive() && !('path' in locateGitBash()) && shippedWindowsBash() === null
 }
 
 const BASH_COMPANION_PROGRAMS = ['grep', 'head', 'cat', 'sed', 'tail', 'ls', 'cut', 'find', 'wc', 'bash', 'env', 'rm', 'date'] as const
@@ -154,7 +144,6 @@ function describeBashCandidate(path: string, fileExists: (file: string) => boole
 }
 
 export function windowsBashCandidates(): { pinned: string | null; installed: () => BashCandidate[] } {
-  if (installedBashHidden()) return { pinned: null, installed: () => [] }
   return { pinned: pinnedGitBash(), installed: () => installedGitBashes().map(path => describeBashCandidate(path)) }
 }
 
@@ -179,7 +168,7 @@ const pathLedBy = (dir: string, rest: string, platform: string): string => (rest
 
 function toolPrograms(
   env: NodeJS.ProcessEnv,
-  world: ProgramsWorld | null = windowsShellRoadActive() ? { platform: process.platform, gitBash: locatedWindowsBash(), packDir: shippedWindowsBash()?.programsDir ?? null } : null,
+  world: ProgramsWorld | null = windowsShellRoadActive() ? { platform: process.platform, gitBash: locateGitBash(), packDir: shippedWindowsBash()?.programsDir ?? null } : null,
 ): ToolPrograms {
   if (world === null) return { from: 'path' }
   const key = pathKeyOf(env, world.platform)
@@ -270,7 +259,7 @@ export function engineMayServe(): boolean {
 }
 
 const initialShellEngine = memoize(armedShellEngine)
-const firstWindowsBashRoad = (): WindowsBashRoad => composeWindowsBashRoad(locatedWindowsBash(), shippedWindowsBash(), initialShellEngine())
+const firstWindowsBashRoad = (): WindowsBashRoad => composeWindowsBashRoad(locateGitBash(), shippedWindowsBash(), initialShellEngine())
 
 function roadOfRecord(first: WindowsBashRoad, settled: ShellRecord | null, noneStarts = false): WindowsBashRoad {
   if (first.kind === 'engine' || first.kind === 'absent') return first
@@ -404,9 +393,9 @@ function exportShell(shell: string): void {
 
 export function armWindowsShellRoad(): void {
   if (!windowsShellRoadActive()) return
-  if (!installedBashHidden()) checkGitBashPinAtBoot()
+  checkGitBashPinAtBoot()
   const road = firstWindowsBashRoad()
-  const shell = shellEnvForRoad(road, locatedWindowsBash())
+  const shell = shellEnvForRoad(road, locateGitBash())
   if (shell !== null) {
     armedShell = { before: subprocessEnv().SHELL, set: shell }
     exportShell(shell)

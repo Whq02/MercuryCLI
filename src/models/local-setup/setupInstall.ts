@@ -71,7 +71,7 @@ export async function findOllamaInstall(seam: SetupIo = {}): Promise<OllamaInsta
     const app = form === 'app' && real ? real.replace(/\/Contents\/Resources\/ollama.*$/, '') : undefined
     return done(form, app ?? onPath, `found ollama on PATH at ${onPath}${form === 'app' ? ` (the app ${app})` : form === 'brew' ? ' (Homebrew)' : ''}`)
   }
-  const places = ollamaFixedPlaces(io.env, io.home, io.platform)
+  const places = ollamaFixedPlaces(io.home, io.platform)
   if (io.platform === 'darwin') {
     for (const app of places.apps) {
       looked.push(app)
@@ -128,7 +128,7 @@ export async function planInstall(platform: SetupPlatform, seam: SetupIo = {}): 
       command: d.command,
       says: ['downloads the app image to ~/Downloads and opens it; drag Ollama to Applications when the window shows', `the docs: ${d.excerpt}`],
       needsSudo: false,
-      waitsFor: ollamaFixedPlaces(io.env, io.home, platform).apps[0]!,
+      waitsFor: ollamaFixedPlaces(io.home, platform).apps[0]!,
       source: { url: d.url, excerpt: d.excerpt },
     }
   }

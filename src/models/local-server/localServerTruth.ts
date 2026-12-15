@@ -518,7 +518,7 @@ async function readLaunchForm(io: Io, kind: LocalServerKind | undefined, serverP
           : 'launch agent: the environment is written into its EnvironmentVariables and the agent is restarted',
       }
     }
-    if (ollamaFixedPlaces(io.env, io.home, io.platform).apps.some(app => io.pathExists(app))) return readAppForm(io)
+    if (ollamaFixedPlaces(io.home, io.platform).apps.some(app => io.pathExists(app))) return readAppForm(io)
     return { kind: 'unknown', note: 'no launch agent or app found: set the variables where ollama serve is started' }
   }
   if (io.platform === 'linux') {

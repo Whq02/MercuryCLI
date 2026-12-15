@@ -1,5 +1,3 @@
-import { featureReached } from '../../platform/substrate/featureReached.js'
-
 import { flagSpellings } from '../../platform/substrate/flagRegistry.js'
 import { currentInputEventSeq, markInputConsumedThroughCurrentSeq } from '../renderer/events/input-event.js'
 import { isFullscreenEnvEnabled } from '../fullscreen-layout/fullscreen.js'
@@ -84,7 +82,6 @@ let lastTransition: SurfaceTransitionRecord = {
 const listeners = new Set<() => void>()
 
 function commitTransition(verb: SurfaceTransitionVerb, from: SurfaceRoute, to: SurfaceRoute): void {
-  featureReached('screen', to.kind)
   generation += 1
   lastTransition = {
     verb,

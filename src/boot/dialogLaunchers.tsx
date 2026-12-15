@@ -3,7 +3,6 @@ import type { StatsStore } from '../platform/observability/stats.js'
 import type { Root } from '../screen/themedRenderer.js'
 import { showSetupDialog } from './setupScreens.js'
 import type { AppState } from '../screen/app-state/AppStateStore.js'
-import { featureReached } from '../platform/substrate/featureReached.js'
 import type { Tool } from '../tools/kit/tool.js'
 import { errorMessage } from '../platform/errors/errors.js'
 import type { FpsMetrics } from '../screen/frame-rate/fpsTracker.js'
@@ -90,7 +89,6 @@ export async function launchResumeChooser(
       return []
     }),
   ])
-  featureReached('screen', 'ResumeConversation')
   root.render(
     <App {...appProps}>
       <KeybindingSetup>

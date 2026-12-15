@@ -1,4 +1,3 @@
-import { featureReached } from '../../platform/substrate/featureReached.js'
 import type {
   CanUseToolFn,
   AnyObject,
@@ -736,7 +735,6 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
   try {
     observeToolStart({ owner, toolName: tool.name, toolUseId: toolUseID, ...(toolUseContext.calledByProgram === true ? { parentToolUseId: toolUseContext.toolUseId } : {}) })
     executed = true
-    if (tool.isMcp !== true) featureReached('tool', tool.name)
 
     let abandoned = false
     const answered = await settleUnderAbort(

@@ -1,4 +1,3 @@
-import { featureReached } from '../../platform/substrate/featureReached.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 import type { inspectSessionArgs } from '../sessionArgs.js'
 import { configsOn, startDispatch, tellTheBuiltInCommands } from './dispatchStart.js'
@@ -18,7 +17,6 @@ export async function dispatch(
   }
   await configsOn()
   await tellTheBuiltInCommands()
-  featureReached('verb', 'daemon')
   const { daemonMain } = await import('../../daemon/control/main.js')
   return daemonMain(args.slice(1))
 }

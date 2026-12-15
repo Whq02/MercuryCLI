@@ -1,4 +1,3 @@
-import { featureReached } from '../../platform/substrate/featureReached.js'
 import { ReadStream } from 'node:tty'
 import { useContext, useRef } from 'react'
 import { useClaim, useLayoutClaim, usePublish } from '../../screen/effects/effects.js'
@@ -17,7 +16,6 @@ export function usePermissionRequestLogging(toolUseConfirm: ToolUseConfirm, scre
   usePublish(() => {
     if (lastLoggedId.current === toolUseConfirm.toolUseID) return
     lastLoggedId.current = toolUseConfirm.toolUseID
-    if (screen) featureReached('screen', screen)
   }, [toolUseConfirm.toolUseID, screen])
 }
 

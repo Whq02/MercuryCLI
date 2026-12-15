@@ -1,12 +1,7 @@
-import { channel } from 'node:diagnostics_channel'
-import { flagEnabled } from '../substrate/flagRegistry.js'
 import { logForDebugging } from '../logs/debugLog.js'
 import { sleep } from '../async/sleep.js'
 import { withDeadline } from '../async/deadline.js'
 import { afterMicrotask } from '../async/timers.js'
-
-const EXIT_CLIFF_DRAIN_CHANNEL = 'mercury:exit-cliff-drain'
-const drainChannel = channel(EXIT_CLIFF_DRAIN_CHANNEL)
 
 export type ExitCliffSeam = {
   name: string
@@ -15,7 +10,6 @@ export type ExitCliffSeam = {
 }
 
 type ExitCliffDrainReport = {
-  skipped: boolean
   settled: string[]
   failed: string[]
   abandoned: string[]
@@ -37,8 +31,8 @@ function listExitCliffSeams(): readonly ExitCliffSeam[] {
   return [...seams]
 }
 
-function emptyReport(skipped: boolean): ExitCliffDrainReport {
-  return { skipped, settled: [], failed: [], abandoned: [], elapsedMs: 0 }
+function emptyReport(): ExitCliffDrainReport {
+  return { settled: [], failed: [], abandoned: [], elapsedMs: 0 }
 }
 
 type ExitCliffGrace = {
@@ -108,16 +102,8 @@ async function turnLoopForTeardown(grace: ExitCliffGrace): Promise<void> {
 export async function drainExitCliffSeams(
   graceMs: number = EXIT_CLIFF_DRAIN_MS,
 ): Promise<ExitCliffDrainReport> {
-  const skipped = !flagEnabled('MERCURY_EXIT_CLIFF_DRAIN')
-  const seams = listExitCliffSeams().map(seam => seam.name)
-  drainChannel.publish({ phase: 'before', seams, skipped })
-  if (skipped) {
-    const report = emptyReport(true)
-    drainChannel.publish({ phase: 'after', report })
-    return report
-  }
   const grace = armGrace(graceMs)
-  const report = emptyReport(false)
+  const report = emptyReport()
   await drainSeamsUnder(listExitCliffSeams(), grace, report)
   await turnLoopForTeardown(grace)
   report.elapsedMs = grace.elapsedMs()
@@ -126,6 +112,5 @@ export async function drainExitCliffSeams(
       `exit-cliff drain: settled=[${report.settled.join(',')}] failed=[${report.failed.join(',')}] abandoned=[${report.abandoned.join(',')}] in ${report.elapsedMs}ms`,
     )
   }
-  drainChannel.publish({ phase: 'after', report })
   return report
 }

@@ -1,4 +1,3 @@
-import { featureReached } from '../../../platform/substrate/featureReached.js'
 import React, { useRef } from 'react'
 import { escapeFromOutsidePress } from '../../renderer/recessLayer.js'
 import type { AppState } from '../../app-state/AppState.js'
@@ -151,7 +150,6 @@ export function useConfigExits({
     const item = filtered[index]
     if (item === undefined) return
     if (item.kind === 'managed-enum' && item.open !== undefined) {
-      if (item.open === 'media-root' || item.open === 'media-image' || item.open === 'media-video') featureReached('screen', 'MediaConfigPicker')
       setSubMenu(item.open)
     } else item.change?.(1)
   }

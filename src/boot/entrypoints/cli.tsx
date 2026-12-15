@@ -38,8 +38,6 @@ async function main(): Promise<void> {
         passedOver(error)
       }
     }
-    const { featureReached } = await import('../../platform/substrate/featureReached.js')
-    featureReached('verb', args[0] === 'version' ? 'version' : '--version')
     console.log(`Mercury ${MACRO.VERSION}`)
     return
   }

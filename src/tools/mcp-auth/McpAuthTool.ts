@@ -1,4 +1,3 @@
-import { featureReached } from '../../platform/substrate/featureReached.js'
 import { z } from 'zod/v4'
 
 import { buildTool, type ToolDef, type ToolUseContext } from '../kit/tool.js'
@@ -96,7 +95,6 @@ export function createMcpAuthTool(serverName: string, config: ScopedMcpServerCon
       content: output.message,
     }),
     call: async (_input, context: ToolUseContext) => {
-      featureReached('tool', 'mcp__<server>__authenticate')
       const configType = config.type ?? 'stdio'
       if (configType === 'claudeai-proxy') {
         return {

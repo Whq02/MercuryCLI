@@ -1,6 +1,5 @@
 import { registerSyncExit } from '../platform/processes/syncExit.js'
-import { existsSync, writeFileSync } from 'node:fs'
-import { featureReached } from '../platform/substrate/featureReached.js'
+import { existsSync } from 'node:fs'
 import type { Command as CommanderCommand } from 'commander'
 import {
   getIsInteractive,
@@ -10,7 +9,6 @@ import {
   setIsInteractive,
   setQuestionPreviewFormat,
 } from './process-state/processState.js'
-import { surfaceDumpDocument } from '../commands/catalogue/effectiveCatalogue.js'
 import { addBootNote, collectLauncherNotes } from '../platform/substrate/bootNotes.js'
 import { flagEnv, setFlagEnv } from '../platform/substrate/flagRegistry.js'
 import { applyBootMenuEnv, recordBootAdmissionSnapshot, resolveEffectiveSettingsSnapshot } from '../platform/substrate/startupMenu.js'
@@ -76,12 +74,6 @@ export async function main(): Promise<void> {
     addBootNote('warn', error instanceof Error ? error.message : String(error));
   }
   collectLauncherNotes();
-
-  const surfaceDumpPath = flagEnv('MERCURY_SURFACE_DUMP')
-  if (surfaceDumpPath) {
-    writeFileSync(surfaceDumpPath, JSON.stringify(surfaceDumpDocument(), null, 2))
-    process.exit(0)
-  }
 
   const { initializeWarningHandler } = await import('./warningHandler.js')
   initializeWarningHandler()
@@ -205,7 +197,6 @@ async function run(): Promise<void> {
     }
   })
 
-  program.hook('preAction', (_, action) => featureReached('verb', action === program ? 'interactive' : action.parent === program ? action.name() : `${action.parent!.name()} ${action.name()}`))
 
   const parseProgram = () => program.parseAsync(process.argv)
 

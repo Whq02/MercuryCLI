@@ -1,5 +1,4 @@
 import { writeSync } from 'node:fs'
-import { featureReached } from '../../platform/substrate/featureReached.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import type { SplashLeft } from '../../platform/substrate/directSplash.js'
 import { processDoorFlag, type inspectSessionArgs, type ProcessDoorFlag } from '../sessionArgs.js'
@@ -55,7 +54,6 @@ export async function dispatch(
   if (args[0] === 'host') {
     await configsOn()
     await tellTheBuiltInCommands()
-    featureReached('verb', 'host')
     const { hostCommand } = await import('../../commands/host/index.js')
     process.exitCode = await hostCommand(args.slice(1))
     return
@@ -65,7 +63,6 @@ export async function dispatch(
     const cloudArgs = takeSettingsFlags(args.slice(1))
     await configsOn()
     await tellTheBuiltInCommands()
-    featureReached('verb', 'cloud')
     const { cloudCommand } = await import('../../commands/cloud/index.js')
     process.exitCode = await cloudCommand(cloudArgs)
     return
@@ -76,13 +73,11 @@ export async function dispatch(
     if (given.length === 0) {
       await configsOn()
       await tellTheBuiltInCommands()
-      featureReached('verb', 'acp')
       const { runAcpServer } = await import('../../integrations/acp/acpServer.js')
       return runAcpServer()
     }
     if (given.length === 1 && given[0] === '--login') {
       await configsOn()
-      featureReached('verb', 'acp --login')
       const { runAcpLoginScreen } = await import('../../integrations/acp/acpLoginScreen.js')
       return runAcpLoginScreen()
     }

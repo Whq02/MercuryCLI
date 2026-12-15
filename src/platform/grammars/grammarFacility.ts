@@ -91,7 +91,7 @@ export function languageByName(name: string): PolyglotLanguage | null {
 interface EngineResolution {
   state: 'ok'
   dir: string
-  source: 'override' | 'vendored' | 'workspace'
+  source: 'vendored' | 'workspace'
 }
 
 interface EngineUnavailable {
@@ -117,14 +117,6 @@ function isEngineDir(dir: string): boolean {
 }
 
 export function resolveGrammarEngineDir(): EngineResolution | EngineUnavailable {
-  const override = flagEnv('MERCURY_TREESITTER_VENDOR_DIR')
-  if (override && override !== '') {
-    if (isEngineDir(override)) return { state: 'ok', dir: override, source: 'override' }
-    return {
-      state: 'unavailable',
-      note: `MERCURY_TREESITTER_VENDOR_DIR (${override}) has no tree-sitter.js + tree-sitter.wasm`,
-    }
-  }
   const vendored = path.resolve(__dirname, 'vendor', 'treesitter')
   if (isEngineDir(vendored)) return { state: 'ok', dir: vendored, source: 'vendored' }
   let dir = path.resolve(__dirname)

@@ -88,7 +88,7 @@ async function proveWillRunFor(tag: string, root: string, server: LocalServerKin
 async function findLine(io: ResolvedSetupIo): Promise<string> {
   const brew = io.platform === 'darwin' || io.platform === 'linux' ? await io.which('brew') : undefined
   const brewWords = brew ? ` · ${brew} list --formula ollama` : ''
-  return ollamaProbeCommandWords(io.platform, ollamaFixedPlaces(io.env, io.home, io.platform), brewWords, windowsAppExe(io.env))
+  return ollamaProbeCommandWords(io.platform, ollamaFixedPlaces(io.home, io.platform), brewWords, windowsAppExe(io.env))
 }
 
 export async function* streamed<T, R>(run: (emit: (item: T) => void) => Promise<R>): AsyncGenerator<T, R, void> {

@@ -1,5 +1,3 @@
-import { featureReached } from '../../../platform/substrate/featureReached.js'
-
 import { useCallback, useReducer, useRef } from 'react'
 import { loadHistoryCorpus, makeHistoryReaderOver, type HistoryCorpus, type HistoryRecord } from '../../../sessions/promptHistory.js'
 import type { HistoryEntry, PastedContent } from '../../../platform/settings/config.js'
@@ -237,7 +235,6 @@ export function useHistorySearch(
     queryRef.current = ''
     matchRef.current = undefined
     failedRef.current = false
-    featureReached('screen', 'HistorySearchInput')
     latestRef.current.setIsSearching(true)
     force()
   }, [currentInput, currentCursorOffset, currentMode, currentPastedContents, cancelDebounce, closeReader])

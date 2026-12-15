@@ -1,7 +1,6 @@
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { hostEnv } from '../environment/hostEnv.js'
-import { flagEnv } from '../substrate/flagRegistry.js'
 import { pathModuleFor } from './paths.js'
 
 export const EDITOR_CLIS = ['code', 'code-insiders', 'cursor', 'codium', 'windsurf'] as const
@@ -75,11 +74,10 @@ export function chromeForTestingRelativePaths(platform: NodeJS.Platform = os.pla
   return ['chrome-linux64/chrome', 'chrome-linux-arm64/chrome']
 }
 
-export function ollamaFixedPlaces(env: Readonly<Record<string, string | undefined>>, home: string, platform: NodeJS.Platform): { apps: readonly string[]; bins: readonly string[] } {
-  const root = (flagEnv('MERCURY_PROOF_HOST_ROOT', env) ?? '').replace(/\/+$/, '')
+export function ollamaFixedPlaces(home: string, platform: NodeJS.Platform): { apps: readonly string[]; bins: readonly string[] } {
   return {
-    apps: [`${root}/Applications/Ollama.app`, pathModuleFor(platform).join(home, 'Applications', 'Ollama.app')],
-    bins: [`${root}/usr/local/bin/ollama`, `${root}/usr/bin/ollama`],
+    apps: ['/Applications/Ollama.app', pathModuleFor(platform).join(home, 'Applications', 'Ollama.app')],
+    bins: ['/usr/local/bin/ollama', '/usr/bin/ollama'],
   }
 }
 
