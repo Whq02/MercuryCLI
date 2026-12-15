@@ -6,7 +6,7 @@
 
 Built and tested with Mercury 1.1.8.
 
-- The published 0.4.0 notes incorrectly said that reporting key times with `session/screen_companion` prevents typing in a host’s message bar from pausing Computer actions. On macOS and Windows, that typing can still pause an action. The request reports timestamps, not the keys themselves. Mercury’s built-in Computer Pilot handles its bar’s keys before this check.
+- The 0.4.0 notes overstated what `session/screen_companion` does. It reports timestamps, not keystrokes, and does not control when Computer actions run.
 - Updated the help for `codeMode`. With Mercury 1.1.8, `/codemode` can switch Code mode between turns, and a resumed chat keeps the last choice. The SDK wire format is unchanged.
 
 ## 0.4.0
@@ -29,7 +29,7 @@ Built and tested with Mercury 1.1.7.
 - With Mercury 1.1.7 each call a cell makes appears as a `tool_call` row and a `tool_result` row under the Eval call (`parent_call_id` is the Eval call's `call_id`); the result row's `output` is cut to the first and last of its text around a mark when it is long, and `input` is whole.
 - `nullable: true` beside `type` in a caller's schema takes `null`, as Mercury does.
 - With Mercury 1.1.7 a `permission/request` carries `request_id`, the ask's own id (a UUID that the session's rows for the ask carry), for an ask of the main thread about a call the session records, and `virtual: true` for an ask about a call the session records nowhere (a tool an Eval cell calls, a project check). An answer may carry `by`, who answered: `phone:<device>` for a paired phone, `timeout` when nobody answered in time, `nobody` when the ask was withdrawn unanswered; any other value, or none, is an answer at the terminal. Mercury writes it into the session's row for the ask's leaving.
-- With Mercury 1.1.7 a host that shows the person a message bar of its own while the Computer tool works tells the session, with `session/screen_companion`, when that bar took a key: `took` lists the times, in milliseconds since 1970 UTC, at which a key went down, came up or changed a modifier in the bar, and nothing of the keys themselves. On macOS and Windows, typing delivered to a host's own bar can pause Computer actions. Reporting those times does not exempt the keys on the current native driver. Mercury's built-in Computer Pilot takes its keys before that check. The runner accepts times up to one second old and treats them as current for five seconds from the key event. It does not persist them. The result is empty.
+- With Mercury 1.1.7 a host that shows the person a message bar of its own while the Computer tool works tells the session, with `session/screen_companion`, when that bar took a key: `took` lists the times, in milliseconds since 1970 UTC, at which a key went down, came up or changed a modifier in the bar, and nothing of the keys themselves. The result is empty.
 
 ### Fixed
 
