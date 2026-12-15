@@ -10,7 +10,6 @@ the guides by task; each page describes the installed product.
 - [NIX.md](NIX.md): Mercury through its flake: `nix run`, a profile install, the overlay, the Home Manager and NixOS modules and the development shell, how a Nix install is updated, and the release's pin step.
 - [AGENTS.md](../AGENTS.md): build, run and check a source checkout.
 - [INSTALL-WINDOWS-FROM-SOURCE.md](INSTALL-WINDOWS-FROM-SOURCE.md): the release route on Windows is one line in PowerShell 7 (`irm … | iex` in the README's Install section) and needs Git and nothing else; this guide builds Mercury from source on Windows with a check after each step.
-- [WINDOWS-GLYPH-FIELD-CHECK.md](WINDOWS-GLYPH-FIELD-CHECK.md): what to look at on Windows after updating, and what to report if a mark looks wrong.
 - [SESSIONS.md](SESSIONS.md): a session owns its conversation, model, permission mode, workspace and running work, hosted by the background daemon across the home screen, chat and Session Manager.
 - [PHONE.md](PHONE.md): pair your phone through Tailscale with `/phone on`, send a line or answer a request in any profile, and mute or archive chats.
 - [SETTINGS.md](SETTINGS.md): Mercury stores settings in JSON files, edited in `/config` or through `/model`, `/effort`, `/permissions`, `/memory` and the MCPs & Skills menu.
@@ -36,7 +35,6 @@ reply to the clipboard (`/copy`).
 - [DEBUGGER.md](DEBUGGER.md): launch, attach, breakpoints and test debugging through Debug Adapter Protocol adapters.
 - [APOLLO-MODE.md](APOLLO-MODE.md): the specification interview and review that lead into a prototype build.
 - [MNEME.md](MNEME.md): Mneme is Mercury's project memory, on by default, storing facts in plain markdown topic pages under the config home, managed through four tools and the `/memory` centre.
-- [MEMORY-FINDINGS.md](MEMORY-FINDINGS.md): what the handoff note does and what it costs, measured on 1.0.0-beta.32 over 250 sessions in chains of five, with a control.
 - [VOICE.md](VOICE.md): on-device Whisper dictation with `/voice on` and `/voice off`, hold-to-talk capture, model selection and microphone setup.
 - [COMPUTER-USE.md](COMPUTER-USE.md): screen and input tools, the `/computerpilot` message bar, application consent, desktop ownership and platform requirements.
 - [BROWSER.md](BROWSER.md): the `Browser` tool: a browser session per agent with named tabs, origin approvals, the idle lease and the session cap, device and network emulation, downloads and uploads, frames and covered targets, and attaching to a browser you started.
