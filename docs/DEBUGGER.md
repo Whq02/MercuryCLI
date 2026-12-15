@@ -204,9 +204,8 @@ its next `/clear` or compaction. The census that decides it reads the
 filesystem only (the vendored packs, PATH, the adapter tables) and a memo
 for the two toolchain probes, `xcrun -f lldb-dap` on macOS and
 `gdb --version`, which run once per process in the background; a catalog
-built before they answer withholds the tool with words saying the probe
-has not answered yet, and the next build reads the answer. The health check
-waits for the probes before it writes its row.
+built before they answer carries the tool. The health check waits for the
+probes before it writes its row.
 `MERCURY_DAP_ADAPTERS`,
 `MERCURY_JS_DEBUG_DAP`, `MERCURY_DEBUGPY_VENDOR_DIR` and `MERCURY_PYTHON_VENDOR_DIR` tune the
 adapter table and the vendored payload roots, all registered rows of the in-code

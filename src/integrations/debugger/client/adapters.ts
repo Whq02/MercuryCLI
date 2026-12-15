@@ -102,7 +102,7 @@ export function mercuryDapEnabled(): boolean {
 }
 
 export function isDapToolCatalogEnabled(): boolean {
-  return mercuryDapEnabled() && reachableDapAdapterKeys().length > 0
+  return mercuryDapEnabled() && (reachableDapAdapterKeys().length > 0 || dapAdapterProbePending())
 }
 
 export function dapAdapterProbePending(): boolean {
@@ -119,18 +119,14 @@ export function settleDapAdapterProbes(signal?: AbortSignal): Promise<void> {
 
 export function debugToolWithholding(): { withheld: false } | { withheld: true; why: string; remedy: string } {
   if (!mercuryDapEnabled()) return { withheld: false }
-  const reachable = reachableDapAdapterKeys()
-  if (reachable.length > 0) return { withheld: false }
+  if (reachableDapAdapterKeys().length > 0 || dapAdapterProbePending()) return { withheld: false }
   const hints = [
     'python: pip install debugpy beside a python on PATH (or a build carrying the vendored adapter)',
     `lldb: ${lldbDapInstallHint()}`,
     ...dormantBuiltinAdapterHints('memo').map(h => `${h.key}: ${h.hint}`),
   ]
-  const waiting = [lldbDapProbePending() ? 'xcrun -f lldb-dap' : null, gdbProbePending() ? 'gdb --version' : null].filter((w): w is string => w !== null)
   const baseWhy =
-    waiting.length > 0
-      ? `no debug adapter is reachable on this machine yet — none of debugpy beside a python, lldb-dap on PATH, dlv, js-debug, rdbg, netcoredbg, dart, flutter, codelldb, php-debug, bash-debug-adapter or a configured adapter table, and the toolchain probe (${waiting.join(', ')}) has not answered — the tool joins at the next catalog build if it finds one`
-      : 'no debug adapter is reachable on this machine — none of debugpy beside a python, lldb-dap, gdb, dlv, js-debug, rdbg, netcoredbg, dart, flutter, codelldb, php-debug, bash-debug-adapter or a configured adapter table — so no launch could work'
+    'no debug adapter is reachable on this machine — none of debugpy beside a python, lldb-dap, gdb, dlv, js-debug, rdbg, netcoredbg, dart, flutter, codelldb, php-debug, bash-debug-adapter or a configured adapter table — so no launch could work'
   const envError = envAdapterTableError()
   return {
     withheld: true,
