@@ -146,7 +146,7 @@ at once), `waitMs` (how long to wait for the record; the default is the
 selected suites' timeouts plus the import's, times the jobs ahead, plus
 a minute), `tailChars` (the log tail per failed suite), `label`.
 
-## The compile gate
+## Compile changed scripts
 
 ```json
 { "op": "engine_check", "args": {} }
@@ -219,13 +219,13 @@ answered by the session that owns the job; a fresh process owns no
 queue, so there the instance id is the road.
 
 ```json
-{ "op": "engine_node_get", "args": { "instance": "worker-id", "node": "/root/RuntimeFixture", "properties": ["score"] } }
+{ "op": "engine_node_get", "args": { "instance": "worker-id", "node": "/root/Game", "properties": ["score"] } }
 ```
 
-Returns named properties as JSON. The fixture's `score` is `42`.
+Returns named properties as JSON.
 
 ```json
-{ "op": "engine_node_call", "args": { "instance": "worker-id", "node": "/root/RuntimeFixture", "method": "describe", "args": [7] } }
+{ "op": "engine_node_call", "args": { "instance": "worker-id", "node": "/root/Game", "method": "describe", "args": [7] } }
 ```
 
 Returns the method's JSON result. This operation runs code and has the
@@ -233,7 +233,7 @@ same ask-always permission class as editor method calls. Tree, property
 and signal queries are read-only by default.
 
 ```json
-{ "op": "engine_signal_wait", "args": { "instance": "worker-id", "node": "/root/RuntimeFixture", "signal": "never", "timeout_ms": 100 } }
+{ "op": "engine_signal_wait", "args": { "instance": "worker-id", "node": "/root/Game", "signal": "never", "timeout_ms": 100 } }
 ```
 
 Returns the signal name and wait duration when it fires, or a timeout
@@ -300,7 +300,7 @@ job id it finds running there.
 ## Capture jobs and named tours
 
 ```json
-{ "op": "engine_capture", "args": { "tour": "fixture", "clock": { "simulationTime": 2, "shaderTime": 3, "seed": 1234, "fps": 60 }, "pair": { "switch": "feature", "a": false, "b": true } } }
+{ "op": "engine_capture", "args": { "tour": "courtyard", "clock": { "simulationTime": 2, "shaderTime": 3, "seed": 1234, "fps": 60 }, "pair": { "switch": "feature", "a": false, "b": true } } }
 ```
 
 A capture uses the service's queue, frozen project, import cache and process
@@ -317,8 +317,8 @@ Register tours in the top-level `tours` map of `.mercury/engine-suites.json`:
 {
   "version": 1,
   "tours": {
-    "fixture": {
-      "script": "res://tests/media_fixture.gd",
+    "courtyard": {
+      "script": "res://tours/courtyard.gd",
       "steps": [
         { "name": "front", "timeOfDay": 12,
           "camera": { "node": "Camera", "position": [0, 2, 4],
@@ -368,24 +368,24 @@ must be applied by the project hook. Built-in shader `TIME`, wall clocks,
 autoload initialization and independent RNGs are not intercepted. The result
 records these limits and the hook's acknowledgement.
 
-`mercury godot capture fixture --request capture.json` runs the same op,
+`mercury godot capture courtyard --request capture.json` runs the same op,
 where `capture.json` is an object of operation arguments. Common CLI flags
 include `--tree`, `--budget-ms`, `--priority`, `--display`,
 `--display-shared`, `--keep-tree`, and `--label`. The CLI waits for completion;
 `wait: false` is available only through the Godot tool, for a queued job the
 session owns.
 
-`mercury godot tour fixture --tree HEAD` runs the named tour on its own
+`mercury godot tour courtyard --tree HEAD` runs the named tour on its own
 frozen instance and returns the same record with `media.contactSheet.path`.
 It does not touch your editor or game.
 
 ## Settled profile jobs
 
 ```json
-{ "op": "engine_profile", "args": { "tour": "fixture", "settleFrames": 30, "sampleFrames": 60, "pair": { "switch": "feature", "a": false, "b": true }, "baseline": { "save": true } } }
+{ "op": "engine_profile", "args": { "tour": "courtyard", "settleFrames": 30, "sampleFrames": 60, "pair": { "switch": "feature", "a": false, "b": true }, "baseline": { "save": true } } }
 ```
 
-`mercury godot profile fixture --request profile.json` prints the profile
+`mercury godot profile courtyard --request profile.json` prints the profile
 record. A profile uses one boot for both A/B halves. Each variant visits
 every tour step and settles for `settleFrames` (default 60), then measures
 `sampleFrames` (default 120). `media.phases` retains each variant and step.
@@ -394,7 +394,7 @@ Every timing summary has `samples`, `median`, and nearest-rank `p95`.
 Select the engine's own profiler without adding project instrumentation:
 
 ```sh
-mercury godot profile fixture --source engine --request profile.json
+mercury godot profile courtyard --source engine --request profile.json
 ```
 
 The operation argument is `source: "engine"`; `source: "project"` selects

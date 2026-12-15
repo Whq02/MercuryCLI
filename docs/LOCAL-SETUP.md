@@ -20,7 +20,7 @@ keeps partly off a card is left for it to answer. A row that does not fit says
 what it needs and what it was measured against.
 
 - **RUNNING HERE**: models a server on this machine is serving now. Enter on a
-  row proves it with one turn and selects it; on a server `/localsetup` started,
+  row selects it. On a server `/localsetup` started,
   it can also stop it. A model a server lists by its GGUF file's path (a
   llama.cpp server started with no alias) is named by the file,
   `local/<GGUF filename without .gguf>`; the full path still selects it, and two
@@ -107,10 +107,7 @@ there is a real choice:
   free then still holds it. If it still fails, the line says what the window
   you picked needs and that memory must be freed for it, and names the next
   smaller window for you to choose; nothing starts a smaller window on its own.
-- **prove it**: one turn that reads `notes.txt` with a tool. A model that
-  answers without calling the tool stays selectable, and the line says Mercury's
-  tools may not work with it. The model is then selected as
-  `local/<GGUF filename without .gguf>`.
+- Select `local/<GGUF filename without .gguf>`.
 
 The server remains running as the `local-gguf` project service, for later
 Mercury sessions too; the **Service** tool shows its logs or stops it. It runs
@@ -148,8 +145,7 @@ step says what it will run, Enter runs it, `s` skips it, and Escape stops:
   shown before the pull; its progress updates in the dialog.
 - Set the chosen model's window from its cache geometry and available model memory,
   the largest of 32k, 64k and 128k that fits (256k only when you pin it in
-  `/config`), then select it and prove it with one turn that reads a file with
-  a tool.
+  `/config`), then select it.
 
 The window setting is the same one used by `/config` → Local model window and
 the model picker's `w` key. Ollama retains its own model store and server

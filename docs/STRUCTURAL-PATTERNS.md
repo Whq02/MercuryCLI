@@ -321,7 +321,7 @@ parse speed for the held ones, at the memory of the "free" column. The hold
 is also off when Mercury runs on an engine other than V8, and when node was
 started with WebAssembly tiering flags of your own.
 
-## Gate
+## Availability
 
 `MERCURY_STRUCTURE_POLYGLOT` (default-on; `=0` removes both tools from the
 catalog).

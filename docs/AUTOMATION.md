@@ -749,7 +749,7 @@ Available commands include:
 - **`mercury godot run|check|capture|frames|profile|tour|jobs|cancel|result`**:
   manage engine jobs for the Godot project in the current directory. Mercury
   runs suites on its own headless workers from a frozen project copy. The
-  service includes a compilation gate, captures, frame statistics, settled
+  service includes compilation, captures, frame statistics, settled
   profiles, job queue access, cancellation and results by ID. See
   [VULCAN-GODOT-TOOLS.md](VULCAN-GODOT-TOOLS.md).
 - **`mercury image <image>`**: display an image in the terminal.

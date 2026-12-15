@@ -18,8 +18,7 @@ bun run build.ts     # -> dist/mercury.mjs + manifest.json + vendor payloads
 node dist/mercury.mjs --version    # "Mercury <package.json version>"
 ```
 
-`MERCURY_BUILD_OUTDIR` redirects the output directory, so a harness can
-build into scratch space without touching the live `dist/`.
+`MERCURY_BUILD_OUTDIR` selects a directory other than `dist/`.
 
 The build does not type-check. The type floor is `bun run typecheck`,
 documented below.

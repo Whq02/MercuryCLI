@@ -168,7 +168,7 @@ is recorded as `missed-expired` (a one-shot is spent, and a recurrence re-arms).
 (every late fire is recorded as `missed-expired`) and `MERCURY_DAEMON_CATCHUP_MINUTES`
 resizes the window.
 
-## Gates
+## Settings
 
 `MERCURY_SATURN_DISABLE` is the kill switch: a truthy value ends every tick before
 any effect, so nothing fires, holds, or replays; the schedule store is

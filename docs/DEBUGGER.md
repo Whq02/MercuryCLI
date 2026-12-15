@@ -193,7 +193,7 @@ not compare skipped or absent cases, and tells you if a test file changed
 or its contents were not recorded. A comparison runs nothing and does not
 count as a new check.
 
-## Gates
+## Availability
 
 `MERCURY_DAP` (default-on) carries the tool; `=0` removes it from the
 catalog. So does a machine on which no debug adapter is reachable: the

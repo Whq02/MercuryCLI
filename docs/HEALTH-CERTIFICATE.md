@@ -6,13 +6,10 @@ live, rolled into one verdict. The same certificate runs headless as
 
 Configured MCP servers are validated without being started.
 
-Every check carries an `evidence` string naming the artifact, probe or value
-consulted; a check without evidence reads `unknown`. Evidence older than what
-it certifies (a verification run from before the latest edit, a certificate
-from before a resume) reads `stale`. The checks roll up into one verdict,
+The report names the source of each result. The overall verdict is
 `certified`, `caution` or `fault`, with fixes ranked worst-first.
 
-The report reads gate helpers, snapshots, small local artifacts and OS
+The report reads snapshots, small local artifacts and OS
 metrics. It runs no session, changes no state and prints no credential; its
 only write is the last-certificate summary described below. Running `mercury
 health` or `mercury health --json` never creates crew-board files (the board
@@ -317,14 +314,9 @@ Certificate files live beside the project's transcripts under
   A fast certificate written after a deep one keeps the deep-only rows'
   last reading (each with its own time) and the worse verdict of the two, so
   a payload fault found at depth is never hidden behind a later fast
-  caution; the next deep run replaces them. Skipped entirely when the
-  certificate surface is gated off.
+  caution; the next deep run replaces them.
 
-## Gates
+## Settings
 
-The certificate surface and the fix engine are default-on and individually
-killable: `MERCURY_HEALTH_CERT=0` restores a plain install-diagnostics screen
-with no certificate and no artifact writes, and `MERCURY_HEALTH_FIX=0` makes
-`/health` diagnose-only (no remedy offered anywhere). Both rows live in the
-in-code registry (`src/platform/substrate/flagRegistry.ts`; rendered on demand
-to an untracked path).
+`MERCURY_HEALTH_CERT=0` shows install diagnostics without writing a
+certificate. `MERCURY_HEALTH_FIX=0` leaves `/health` in diagnose-only mode.
