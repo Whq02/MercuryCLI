@@ -30,7 +30,7 @@ const HOME_CURSOR = Object.freeze({ x: 0, y: 0, visible: false })
 type OnRenderReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
-  | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters' | 'currentTree' | 'isUnmounted'
+  | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'prevFrameContaminated' | 'layoutCounters' | 'currentTree' | 'isUnmounted'
   | 'isPaused' | 'isRendering' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
   | 'fittingConsoleBuffer' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
   | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'calculateLayout'
@@ -60,7 +60,7 @@ export function onRender(this: OnRenderReads): void {
 type RenderFrameReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
-  | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'ledger' | 'layoutCounters'
+  | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'prevFrameContaminated' | 'layoutCounters'
   | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt' | 'selection'
   | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools'
   | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame'
@@ -72,7 +72,7 @@ function renderFrame(this: RenderFrameReads): void {
   flushInteractionTime()
 
   const { columns, rows } = liveSize.call(this)
-  const wasContaminated = this.ledger.isContaminated()
+  const wasContaminated = this.prevFrameContaminated
   const regionScrollUsable =
     this.altScreenActive && syncOutputSupportedNow() && regionScrollTrustedNow()
   const rendererStart = performance.now()
@@ -157,7 +157,6 @@ function renderFrame(this: RenderFrameReads): void {
   this.backFrame = this.frontFrame
   this.frontFrame = frame
   this.glassOverlay = overlayRecord.size > 0 ? overlayRecord : null
-  this.ledger.commitFrame(patches.length > 0)
 
   if (Date.now() - this.lastPoolReset > POOL_RESET_INTERVAL_MS || this.stylePool.crowded || this.hyperlinkPool.crowded) this.resetPools()
 
@@ -211,7 +210,7 @@ function renderFrame(this: RenderFrameReads): void {
   )
   const writeMs = performance.now() - writeStart
 
-  this.ledger.settle(delivered, null)
+  this.prevFrameContaminated = !delivered
 
   if (!delivered) {
     logForDebugging(

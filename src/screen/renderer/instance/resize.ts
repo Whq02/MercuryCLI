@@ -41,7 +41,7 @@ function fitConsoleBufferToWindow(this: Pick<ScreenInstance, 'options' | 'isTTY'
 type ResizeScreenReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
-  | 'ledger' | 'currentTree' | 'isPaused' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue'
+  | 'prevFrameContaminated' | 'currentTree' | 'isPaused' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue'
   | 'glassOverlay' | 'resizeEraseDue' | 'fittingConsoleBuffer' | 'render'
 >
 
@@ -55,7 +55,7 @@ export function resizeScreen(this: ResizeScreenReads): void {
 type ApplySizeReads = Pick<
   ScreenInstance,
   | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'parkPatch'
-  | 'ledger' | 'isPaused' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'currentTree' | 'glassOverlay'
+  | 'prevFrameContaminated' | 'isPaused' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'currentTree' | 'glassOverlay'
 >
 
 function applySize(this: ApplySizeReads, columns: number, rows: number): void {

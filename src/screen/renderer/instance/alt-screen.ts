@@ -21,7 +21,7 @@ const ALT_SCREEN_SESSION_OWNER = 'alt-screen-session'
 
 type SetAltScreenActiveReads = Pick<
   ScreenInstance,
-  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'pendingAltEntry' | 'ledger'
+  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'pendingAltEntry' | 'prevFrameContaminated'
   | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'glassOverlay'
 >
 
@@ -35,7 +35,7 @@ export function setAltScreenActive(this: SetAltScreenActiveReads, active: boolea
     this.pendingAltEntry = null
     resetPointerShape(s => termWrite(this.options.stdout, s))
     repaintMainScreen.call(this)
-    this.ledger.contaminate('blank-reset')
+    this.prevFrameContaminated = true
   }
 }
 
@@ -86,7 +86,7 @@ export function enterAlternateScreen(this: Pick<ScreenInstance, 'options' | 'edi
 
 type ExitAlternateScreenReads = Pick<
   ScreenInstance,
-  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger'
+  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated'
   | 'editorHandoverDepth' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'reassertScreenState' | 'resume'
   | 'resumeStdin'
 >
@@ -107,7 +107,7 @@ export function exitAlternateScreen(this: ExitAlternateScreenReads): void {
     this.wholeFrameDue = true;
   } else {
     repaintMainScreen.call(this)
-    this.ledger.contaminate('blank-reset')
+    this.prevFrameContaminated = true
   }
   this.resume()
   termWrite(this.options.stdout, exitEditorRearmBytes(extendedKeysSupportedNow()))
@@ -115,7 +115,7 @@ export function exitAlternateScreen(this: ExitAlternateScreenReads): void {
 
 type ReassertScreenStateReads = Pick<
   ScreenInstance,
-  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'isUnmounted'
+  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated' | 'isUnmounted'
   | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'screenReassertCount' | 'repaint'
 >
 
@@ -130,13 +130,13 @@ export function reassertScreenState(this: ReassertScreenStateReads, reason: stri
     resetFramesForAltScreen.call(this);
     this.wholeFrameDue = true;
   }
-  this.ledger.contaminate('self-heal');
+  this.prevFrameContaminated = true
   if (opts.repaint !== false) this.repaint();
 }
 
 type ReenterAltScreenReads = Pick<
   ScreenInstance,
-  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'mouseTracking'
+  | 'options' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated' | 'mouseTracking'
   | 'displayCursor' | 'glassOverlay'
 >
 
@@ -147,7 +147,7 @@ export function reenterAltScreen(this: ReenterAltScreenReads): void {
 
 type ReassertTerminalModesReads = Pick<
   ScreenInstance,
-  | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger'
+  | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated'
   | 'isUnmounted' | 'isPaused' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'scheduleRender'
 >
 
@@ -173,7 +173,7 @@ export function reassertTerminalModes(this: ReassertTerminalModesReads, includeA
 
 type RepaintAfterNestedAltScreenCloseReads = Pick<
   ScreenInstance,
-  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'altScreenActive'
+  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated' | 'altScreenActive'
   | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'scheduleRender'
 >
 
@@ -184,19 +184,19 @@ export function repaintAfterNestedAltScreenClose(this: RepaintAfterNestedAltScre
   this.scheduleRender()
 }
 
-export function armAltScreenTakeover(this: Pick<ScreenInstance, 'ledger' | 'wholeFrameDue'>): void {
+export function armAltScreenTakeover(this: Pick<ScreenInstance, 'prevFrameContaminated' | 'wholeFrameDue'>): void {
   this.wholeFrameDue = true;
-  this.ledger.contaminate('takeover')
+  this.prevFrameContaminated = true
 }
 
-export function armAltScreenEntry(this: Pick<ScreenInstance, 'pendingAltEntry' | 'ledger'>, bytes: string): void {
+export function armAltScreenEntry(this: Pick<ScreenInstance, 'pendingAltEntry' | 'prevFrameContaminated'>, bytes: string): void {
   this.pendingAltEntry = bytes
-  this.ledger.contaminate('takeover')
+  this.prevFrameContaminated = true
 }
 
 type ForceRedrawReads = Pick<
   ScreenInstance,
-  | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger'
+  | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated'
   | 'isUnmounted' | 'isPaused' | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'onRender'
 >
 
@@ -209,13 +209,13 @@ export function forceRedraw(this: ForceRedrawReads): void {
     termWrite(this.options.stdout, ERASE_SCREEN + CURSOR_HOME)
     repaintMainScreen.call(this)
   }
-  this.ledger.contaminate('force-redraw')
+  this.prevFrameContaminated = true
   this.onRender()
 }
 
 type RepaintAltScreenReads = Pick<
   ScreenInstance,
-  | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'isUnmounted'
+  | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated' | 'isUnmounted'
   | 'isPaused' | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'onRender' | 'forceRedraw'
 >
 
@@ -252,7 +252,7 @@ export function overwriteScreen(this: OverwriteScreenReads): void {
 
 type RepaintReads = Pick<
   ScreenInstance,
-  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'altScreenActive'
+  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated' | 'altScreenActive'
   | 'displayCursor' | 'glassOverlay' | 'onRender'
 >
 
@@ -261,7 +261,7 @@ export function repaint(this: RepaintReads): void {
     resetFramesForAltScreen.call(this)
   } else {
     repaintMainScreen.call(this)
-    this.ledger.contaminate('blank-reset')
+    this.prevFrameContaminated = true
   }
   this.onRender()
 }

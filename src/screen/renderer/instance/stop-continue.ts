@@ -59,7 +59,7 @@ export function stopForSignal(this: StopForSignalReads, signal: NodeJS.Signals):
 
 type ResumeAfterContinueReads = Pick<
   ScreenInstance,
-  | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger'
+  | 'options' | 'isTTY' | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated'
   | 'isUnmounted' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'glassOverlay' | 'rawModeOffForStop'
   | 'stopListenersAttached' | 'scheduleRender' | 'stopForSignal'
 >
@@ -108,8 +108,7 @@ export function resumeAfterContinue(this: ResumeAfterContinueReads): void {
     this.charPool,
     this.hyperlinkPool,
   )
-  this.ledger.syncAfterDeliberateReset()
   this.displayCursor = null
-  this.ledger.contaminate('blank-reset')
+  this.prevFrameContaminated = true
   this.scheduleRender()
 }

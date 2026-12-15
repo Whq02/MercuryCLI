@@ -25,7 +25,6 @@ import reconciler, { dispatcher } from './reconciler.js'
 import type { MatchPosition } from './matchPositions.js'
 import createRenderer, { type Renderer } from './renderer.js'
 import type { CursorPoint } from './root/cursor-park.js'
-import { FrameLedger } from './root/frame-ledger.js'
 import type { SearchPositions } from './root/overlay-pass.js'
 import { RenderScheduler } from './root/render-scheduler.js'
 import { termWrite } from './terminalOut.js'
@@ -75,7 +74,7 @@ export default class ScreenInstance {
   readonly container: unknown
   readonly writer: FrameWriter
   readonly scheduler: RenderScheduler
-  readonly ledger = new FrameLedger()
+  prevFrameContaminated = false
   lastAssignedWidth: number | null = null
   lastAssignedMaxHeight: number | null = null
   layoutCounters = getCellLayoutCounters()
@@ -225,7 +224,7 @@ export default class ScreenInstance {
   forceRedraw(): void { return forceRedraw.call(this) }
   repaintAltScreen(): void { return repaintAltScreen.call(this) }
   overwriteScreen(): void { return overwriteScreen.call(this) }
-  invalidatePrevFrame(): void { return this.ledger.contaminate('overlay-unmount') }
+  invalidatePrevFrame(): void { this.prevFrameContaminated = true }
   repaint(): void { return repaint.call(this) }
   pause(): void {
     this.resizeEraseDue = false

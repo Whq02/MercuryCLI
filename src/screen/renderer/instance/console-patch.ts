@@ -38,7 +38,7 @@ function patchMethod<K extends ConsoleMethod>(
   })
 }
 
-export function patchConsole(this: Pick<ScreenInstance, 'options' | 'ledger' | 'isUnmounted' | 'isPaused' | 'altScreenActive' | 'scheduleRender'>): () => void {
+export function patchConsole(this: Pick<ScreenInstance, 'options' | 'prevFrameContaminated' | 'isUnmounted' | 'isPaused' | 'altScreenActive' | 'scheduleRender'>): () => void {
   const restorers: Array<() => void> = []
   for (const method of CONSOLE_DEBUG_METHODS) {
     patchMethod(restorers, method, (...args: unknown[]) => {
@@ -63,7 +63,7 @@ export function patchConsole(this: Pick<ScreenInstance, 'options' | 'ledger' | '
   }
 }
 
-function interceptStderr(this: Pick<ScreenInstance, 'options' | 'ledger' | 'isUnmounted' | 'isPaused' | 'altScreenActive' | 'scheduleRender'>): () => void {
+function interceptStderr(this: Pick<ScreenInstance, 'options' | 'prevFrameContaminated' | 'isUnmounted' | 'isPaused' | 'altScreenActive' | 'scheduleRender'>): () => void {
   const stream = this.options.stderr
   const originalWrite = stream.write.bind(stream)
   let reentered = false
@@ -88,7 +88,7 @@ function interceptStderr(this: Pick<ScreenInstance, 'options' | 'ledger' | 'isUn
       const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
       logForDebugging(`[stderr] ${text}`, { level: 'warn' })
       if (this.altScreenActive && !this.isUnmounted && !this.isPaused) {
-        this.ledger.contaminate('stderr-leak')
+        this.prevFrameContaminated = true
         this.scheduleRender()
       }
     } catch (error) {

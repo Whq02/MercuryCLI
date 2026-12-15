@@ -30,7 +30,7 @@ export function liveSize(this: Pick<ScreenInstance, 'options'>): { columns: numb
 
 type ResetFramesForAltScreenReads = Pick<
   ScreenInstance,
-  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'ledger' | 'displayCursor'
+  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'cachedColumns' | 'cachedRows' | 'prevFrameContaminated' | 'displayCursor'
   | 'glassOverlay'
 >
 
@@ -49,14 +49,13 @@ export function resetFramesForAltScreen(this: ResetFramesForAltScreenReads): voi
   this.frontFrame = make()
   this.backFrame = make()
   this.glassOverlay = null
-  this.ledger.syncAfterDeliberateReset()
   this.displayCursor = null
-  this.ledger.contaminate('blank-reset')
+  this.prevFrameContaminated = true
 }
 
 type RepaintMainScreenReads = Pick<
   ScreenInstance,
-  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'ledger' | 'displayCursor' | 'glassOverlay'
+  | 'stylePool' | 'charPool' | 'hyperlinkPool' | 'frontFrame' | 'backFrame' | 'prevFrameContaminated' | 'displayCursor' | 'glassOverlay'
 >
 
 export function repaintMainScreen(this: RepaintMainScreenReads): void {
@@ -71,7 +70,6 @@ export function repaintMainScreen(this: RepaintMainScreenReads): void {
   this.frontFrame = rebuild(this.frontFrame)
   this.backFrame = rebuild(this.backFrame)
   this.glassOverlay = null
-  this.ledger.syncAfterDeliberateReset()
   this.displayCursor = null
 }
 
