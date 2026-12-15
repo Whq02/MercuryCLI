@@ -16,7 +16,6 @@ import { asSystemPrompt } from '../../engine/system-prompt/systemPromptType.js'
 import { goalCriteria, goalWords, type GoalStatement } from './goal.js'
 import { MISSION_MET_SENTINEL } from './sentinel.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 const GOAL_VERDICT_FLOOR = 0.6
 const MISSION_JUDGE_TIMEOUT_MS = 20_000
@@ -69,7 +68,7 @@ const GOAL_QUESTION: JevChoiceQuestion = {
 
 function goalJudgeOpen(): boolean {
   const settings = readJevSettings()
-  if (!settings.enabled || !jevKeyPresence(hostEnv(), settings.road).present) return false
+  if (!settings.enabled || !jevKeyPresence(settings.road).present) return false
   const agent = jevAgentIdentity()
   if (agent !== undefined && !settings.subagents) return false
   return jevStatus(agent, Date.now(), settings).kind === 'ready'
@@ -188,7 +187,7 @@ const judgeWithModel: GoalJudge = async (goal, evidence, signal) => {
 const judgeWithJev: GoalJudge = async (goal, evidence, signal) => {
   const settings = readJevSettings()
   const road = settings.road
-  const key = resolveJevApiKey(hostEnv(), road)
+  const key = resolveJevApiKey(road)
   if (key === undefined) return null
   const agent = jevAgentIdentity()
   const at = Date.now()
@@ -205,7 +204,7 @@ const judgeWithJev: GoalJudge = async (goal, evidence, signal) => {
   const outcome = await jevSystemOne({ state, questions: { goal: GOAL_QUESTION } }, key.key, { road, ...(signal ? { signal } : {}) })
   const now = Date.now()
   if (!outcome.ok) {
-    noteJevWireFailure(outcome.failure, now, Math.random, road)
+    noteJevWireFailure(outcome.failure, now, road)
     logForDebugging(`[mission] Jev gave no verdict — ${outcome.failure.kind}: ${outcome.failure.detail}`)
     return null
   }

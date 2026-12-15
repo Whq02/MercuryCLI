@@ -71,10 +71,10 @@ export function jevLedgerSnapshot(now: number = Date.now(), road: JevRoad = read
   }
 }
 
-function jevCoolDownWindowMs(refusals: number, random: () => number): number {
+function jevCoolDownWindowMs(refusals: number): number {
   const streak = Math.max(1, refusals)
   const nominal = Math.min(JEV_COOL_DOWN_CAP_MS, JEV_COOL_DOWN_BASE_MS * 2 ** (streak - 1))
-  const jitter = 1 + (random() * 2 - 1) * JEV_COOL_DOWN_JITTER
+  const jitter = 1 + (Math.random() * 2 - 1) * JEV_COOL_DOWN_JITTER
   return Math.round(nominal * jitter)
 }
 
@@ -146,7 +146,7 @@ export function jevCreditHold(failure: JevWireFailure, road: JevRoad): boolean {
   return failure.kind === 'provider-credit' || failure.kind === 'key-limit' || (road === 'official' && failure.kind === 'provider-refused' && jevRefusalNamesCredit(failure.detail))
 }
 
-export function noteJevWireFailure(failure: JevWireFailure, now: number = Date.now(), random: () => number = Math.random, road: JevRoad = readJevSettings().road): number {
+export function noteJevWireFailure(failure: JevWireFailure, now: number = Date.now(), road: JevRoad = readJevSettings().road): number {
   const state = states[road]
   state.lastWire = { ...failure, at: now }
   if (failure.kind === 'parse-failed' || failure.kind === 'aborted') {
@@ -160,7 +160,7 @@ export function noteJevWireFailure(failure: JevWireFailure, now: number = Date.n
   }
   state.refusals = now - state.lastRefusalAt <= STREAK_DECAY_MS ? state.refusals + 1 : 1
   state.lastRefusalAt = now
-  const ladder = jevCoolDownWindowMs(state.refusals, random)
+  const ladder = jevCoolDownWindowMs(state.refusals)
   const window = Math.min(JEV_HOLD_CEILING_MS, failure.kind === 'in-flight-budget' ? failure.retryAfterMs ?? ladder : Math.max(ladder, failure.retryAfterMs ?? 0))
   state.holdUntil = now + window
   return window

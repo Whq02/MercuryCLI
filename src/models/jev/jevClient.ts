@@ -32,9 +32,7 @@ type JevRequestInput = Pick<JevRequest, 'state' | 'questions'>
 
 interface JevClientIo {
   road?: JevRoad
-  fetchImpl?: typeof fetch
   signal?: AbortSignal
-  timeoutMs?: number
 }
 
 type JevDecode = { ok: true; response: JevResponse } | { ok: false; path: string; reason: string }
@@ -166,23 +164,23 @@ function jevFailureDetail(text: string): string {
   return words.length > JEV_DETAIL_CLIP ? `${words.slice(0, JEV_DETAIL_CLIP - 3)}...` : words
 }
 
-function jevRetryAfterMs(headers: Headers, nowMs: number = Date.now()): number | undefined {
+function jevRetryAfterMs(headers: Headers): number | undefined {
   const ms = headers.get(JEV_RETRY_AFTER_MS_HEADER)
   if (ms !== null && ms.trim() !== '') {
     const parsed = Number(ms.trim())
     if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed)
   }
-  return retryAfterHeaderMs(headers.get(JEV_RETRY_AFTER_HEADER), nowMs)
+  return retryAfterHeaderMs(headers.get(JEV_RETRY_AFTER_HEADER), Date.now())
 }
 
 export async function jevSystemOne(input: JevRequestInput, key: string, io: JevClientIo = {}): Promise<JevWireOutcome> {
   const road = io.road ?? 'official'
   const request = jevWireRequest(input, road)
-  const timeoutMs = io.timeoutMs ?? JEV_TIMEOUT_MS
+  const timeoutMs = JEV_TIMEOUT_MS
   const deadline = AbortSignal.timeout(timeoutMs)
   const signal = io.signal ? AbortSignal.any([io.signal, deadline]) : deadline
-  const fetchImpl = io.fetchImpl ?? getApiFetch()
-  const transport = io.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const transport = getProxyFetchOptions()
   const scrub = (text: string): string => (key.length >= 8 ? text.split(key).join('<key>') : text)
   const failed = (error: unknown): JevWireOutcome => {
     if (io.signal?.aborted) return { ok: false, failure: { kind: 'aborted', detail: 'cancelled before an answer arrived' } }

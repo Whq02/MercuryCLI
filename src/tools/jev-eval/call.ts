@@ -18,7 +18,6 @@ import {
   jevEvalUnavailableText,
 } from './jevEvalResult.js'
 import type { JevEvalInput, JevEvalKind } from './jevEvalSchema.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 import type { JevEvalOutput } from './JevEvalTool.js'
 import { checkReadPermissionForTool } from '../../permissions/rules/filesystem.js'
 import { JEV_EVAL_TOOL_NAME } from '../kit/names/jevEval.js'
@@ -36,7 +35,7 @@ async function jevEvalAnswer(input: JevEvalInput, signal?: AbortSignal): Promise
   if (before.kind !== 'ready') return unavailable(before, road)
   const assembled = assembleJevEvalRequest(input, road)
   if (!assembled.ok) return { status: 'refused', text: jevEvalRefusedText(assembled.reason) }
-  const key = resolveJevApiKey(hostEnv(), road)
+  const key = resolveJevApiKey(road)
   if (key === undefined) return unavailable(jevStatus(agent, Date.now(), settings), road)
   const rows: JevEvalRow[] = []
   const flights: Promise<void>[] = []
@@ -73,7 +72,7 @@ async function jevEvalAnswer(input: JevEvalInput, signal?: AbortSignal): Promise
     const failure = row.outcome.failure
     if (failure.kind !== 'parse-failed' && failure.kind !== 'aborted' && noted.has(failure.kind)) continue
     noted.add(failure.kind)
-    noteJevWireFailure(failure, now, Math.random, road)
+    noteJevWireFailure(failure, now, road)
   }
   const answered = rows.filter(row => row.outcome.kind === 'answered').length
   const after = jevStatus(agent, now, settings)

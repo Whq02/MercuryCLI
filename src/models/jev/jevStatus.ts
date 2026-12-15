@@ -2,7 +2,6 @@ import { type JevStatus, type JevStatusKind, jevClockLabel, jevRoadWords, jevWai
 import { type JevKeyPresence, jevKeyPresence } from './jevKey.js'
 import { type JevLedgerSnapshot, jevAdmission, jevCreditHold, jevLedgerSnapshot } from './jevLedger.js'
 import { type JevSettings, readJevSettings } from './jevSetting.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 import { getCrewmateContext } from '../../crew/agents/crewmateContext.js'
 
 interface JevAgentIdentity {
@@ -90,7 +89,7 @@ function resolveJevStatus(inputs: JevStatusInputs): JevStatus {
 }
 
 export function jevStatus(agent?: JevAgentIdentity, now: number = Date.now(), settings: JevSettings = readJevSettings()): JevStatus {
-  const key = jevKeyPresence(hostEnv(), settings.road)
+  const key = jevKeyPresence(settings.road)
   return resolveJevStatus({ settings, key, ledger: jevLedgerSnapshot(now, settings.road), now, agent })
 }
 

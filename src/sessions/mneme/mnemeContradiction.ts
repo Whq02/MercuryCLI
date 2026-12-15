@@ -12,7 +12,6 @@ import { listArchiveDocs, listTopicDocs } from './mnemeLibrary.js'
 import { POLARITY_WORDS, flippedPolarity, polaritySides, type PolaritySides } from './mnemePolarity.js'
 import { clausesOf, containment, contentStems, firstWords, isNumberWord, jaccard, normalisedText, sentencesOf, wordsOf } from './mnemeText.js'
 import { readPins } from './mnemeUsage.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 const CONTRADICTION_OVERLAP_SHARE = 0.75
 const CONTRADICTION_CONFIDENCE = 0.6
@@ -256,7 +255,7 @@ const CONTRADICTION_QUESTION: JevQuestion = {
 
 function jevJudgeOpen(): boolean {
   const settings = readJevSettings()
-  if (!settings.enabled || !jevKeyPresence(hostEnv(), settings.road).present) return false
+  if (!settings.enabled || !jevKeyPresence(settings.road).present) return false
   const context = getCrewmateContext()
   const agent = context === undefined ? undefined : { id: context.agentId, subagent: true }
   if (agent !== undefined && !settings.subagents) return false
@@ -268,7 +267,7 @@ export type ContradictionJudge = (pairs: ReadonlyArray<{ existing: string; candi
 const judgeWithJev: ContradictionJudge = async (pairs, signal) => {
   const settings = readJevSettings()
   const road = settings.road
-  const key = resolveJevApiKey(hostEnv(), road)
+  const key = resolveJevApiKey(road)
   if (key === undefined) return pairs.map(() => null)
   const context = getCrewmateContext()
   const agent = context === undefined ? undefined : { id: context.agentId, subagent: true }
@@ -279,7 +278,7 @@ const judgeWithJev: ContradictionJudge = async (pairs, signal) => {
     const outcome = await jevSystemOne({ state: { existing: pair.existing, candidate: pair.candidate }, questions: { contradicts: CONTRADICTION_QUESTION } }, key.key, { road, ...(signal ? { signal } : {}) })
     const now = Date.now()
     if (!outcome.ok) {
-      noteJevWireFailure(outcome.failure, now, Math.random, road)
+      noteJevWireFailure(outcome.failure, now, road)
       logForDebugging(`memory write guard: Jev gave no verdict — ${outcome.failure.kind}: ${outcome.failure.detail}`)
       return null
     }

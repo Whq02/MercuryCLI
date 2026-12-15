@@ -11,7 +11,8 @@ type JevKeySource = 'env' | 'stored' | 'oauth'
 export type JevKeyPresence = { present: true; source: JevKeySource } | { present: false }
 const identities = new Map<JevRoad, string>()
 
-export function resolveJevApiKey(env: Record<string, string | undefined> = hostEnv(), road: JevRoad = readJevSettings().road): { key: string; source: JevKeySource } | undefined {
+export function resolveJevApiKey(road: JevRoad = readJevSettings().road): { key: string; source: JevKeySource } | undefined {
+  const env = hostEnv()
   const official = (): { key: string; source: JevKeySource } | undefined => {
     const pinned = env[JEV_KEY_ENV]?.trim()
     if (pinned) return { key: pinned, source: 'env' }
@@ -25,8 +26,8 @@ export function resolveJevApiKey(env: Record<string, string | undefined> = hostE
   return resolved
 }
 
-export function jevKeyPresence(env: Record<string, string | undefined> = hostEnv(), road: JevRoad = readJevSettings().road): JevKeyPresence {
-  const resolved = resolveJevApiKey(env, road)
+export function jevKeyPresence(road: JevRoad = readJevSettings().road): JevKeyPresence {
+  const resolved = resolveJevApiKey(road)
   return resolved ? { present: true, source: resolved.source } : { present: false }
 }
 
