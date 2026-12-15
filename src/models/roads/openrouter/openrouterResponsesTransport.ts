@@ -338,7 +338,6 @@ export async function* streamOpenrouterResponses(options: CompatStreamOptions, b
       options.onResponseHeaders?.(response.headers, response.status)
     } catch (error) {
       passedOver(error)
-      void error
     }
     if (!response.ok) {
       let errorBody: unknown

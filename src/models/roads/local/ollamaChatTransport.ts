@@ -452,7 +452,6 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       options.onResponseHeaders?.(response.headers, response.status)
     } catch (error) {
       passedOver(error)
-      void 0
     }
     if (firstByteTimer !== null) stopTimeout(firstByteTimer)
     ingestWatch?.stop()
