@@ -8,7 +8,7 @@ import { gitExe, markGitTreeSuspect } from '../git/git.js'
 import { subprocessEnv } from '../processes/subprocessEnv.js'
 import { gitArgs, gitArgsAsync } from '../git/spawnArgs.js'
 import { logForDebugging } from '../logs/debugLog.js'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, mkdtempSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { durableAtomicPublishSync } from '../substrate/durablePublish.js'
 import * as path from 'node:path'
@@ -857,7 +857,7 @@ export function workspaceVerifiable(cwd: string, owner?: OwnerKey): boolean {
 }
 
 
-export function stripQuotedShellArgs(text: string): string {
+function stripQuotedShellArgs(text: string): string {
   return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""')
 }
 
@@ -904,7 +904,7 @@ interface ShellCommandSegment {
   opBefore: ShellChainOp | 'start'
 }
 
-export function splitShellControlOps(command: string): ShellCommandSegment[] {
+function splitShellControlOps(command: string): ShellCommandSegment[] {
   return splitRawShellControlOps(command).map(segment => ({
     ...segment,
     text: stripQuotedShellArgs(segment.text).replace(/\d*>&\d*/g, '>').replace(/&>>?/g, '>'),
@@ -928,7 +928,7 @@ function splitRawShellControlOps(command: string): ShellCommandSegment[] {
   return segments
 }
 
-export function pipefailActiveBefore(
+function pipefailActiveBefore(
   segments: readonly ShellCommandSegment[],
   i: number,
 ): boolean {
@@ -1072,10 +1072,6 @@ function classifyVerifySegment(
   const extra = projectVerifyPattern()
   if (extra?.test(c)) return { scope: 'check', coverage: 'project verify pattern (MERCURY_VERIFY_PATTERN)' }
   return null
-}
-
-export function isVerifySegment(segment: string, cwd?: string): boolean {
-  return classifyVerifySegment(stripQuotedShellArgs(segment), cwd) !== null
 }
 
 export function classifyDeclaredCheck(command: string): { scope: VerificationScope; coverage: string } | null {
