@@ -16,7 +16,6 @@ import { permissionRuleValueFromString } from '../../permissions/rules/permissio
 import { parseToolListFromCLI } from '../../permissions/rules/permissionSetup.js'
 import { ensureLocalSettingsSchema } from '../../platform/settings/localSchema.js'
 import { getGithubRepo } from '../../platform/git/git.js'
-import { restoreGatewayAuth } from './gatewayTrust.js'
 import { populateOAuthAccountInfoIfNeeded } from '../../models/sign-in/oauth/client.js'
 import { shutdownLspServerManager } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { ConfigParseError, ConfigReadError } from '../../platform/errors/errors.js'
@@ -70,7 +69,6 @@ export const init: () => Promise<void> = memoize(async (): Promise<void> => {
     void populateOAuthAccountInfoIfNeeded().catch(error => {
       logForDebugging(`init: oauth account populate failed: ${String(error)}`)
     })
-    void restoreGatewayAuth().catch(passedOver)
     void getGithubRepo().catch(passedOver)
     startImmediate(() => {
       try {

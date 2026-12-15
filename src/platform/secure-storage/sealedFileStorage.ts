@@ -6,7 +6,7 @@ type Stored = Record<string, unknown>
 
 const REMOVED_FIELD = 'mercurySealedRemoved'
 
-const ENTRY_MAPS: ReadonlySet<string> = new Set(['mcpOAuth', 'mcpOAuthClientConfig', 'gatewayTrust'])
+const ENTRY_MAPS: ReadonlySet<string> = new Set(['mcpOAuth', 'mcpOAuthClientConfig'])
 const MAPS_OF_ENTRY_MAPS: ReadonlySet<string> = new Set(['extensionSecrets'])
 
 function isRecord(value: unknown): value is Stored {

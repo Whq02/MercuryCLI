@@ -1,10 +1,7 @@
-import type { EnterpriseGateway } from '../../boot/entrypoints/gatewayTrust.js'
 import type { OAuthTokens } from '../../models/sign-in/oauth-shapes/types.js'
 
 export interface SecureStorageData {
   claudeAiOauth?: OAuthTokens
-  enterpriseGateway?: EnterpriseGateway
-  gatewayTrust?: Record<string, string>
   mcpOAuth?: Record<string, unknown>
   mcpOAuthClientConfig?: Record<string, unknown>
   extensionSecrets?: Record<string, Record<string, string>>
