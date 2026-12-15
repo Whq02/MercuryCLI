@@ -510,20 +510,6 @@ export function geminiPlanRosterKinWords(kin: GeminiPlanRosterKin): string {
 const EMPTY_LIVE_IDS: ReadonlySet<string> = new Set<string>()
 const liveIdSets = new WeakMap<GeminiCatalogueSnapshot, ReadonlySet<string>>()
 
-export function cachedLiveIds(): ReadonlySet<string> {
-  if (catalogueCache.size === 0) return EMPTY_LIVE_IDS
-  const account = resolveGeminiAccount()
-  if (!account) return EMPTY_LIVE_IDS
-  const snapshot = getCachedGeminiCatalogue(account.kind)
-  if (!snapshot || snapshot.fetchedAtMs === 0 || snapshot.models.length === 0) return EMPTY_LIVE_IDS
-  let ids = liveIdSets.get(snapshot)
-  if (ids === undefined) {
-    ids = new Set(geminiGenerateModels(snapshot).map(m => m.id.toLowerCase()))
-    liveIdSets.set(snapshot, ids)
-  }
-  return ids
-}
-
 export function geminiCredentialRefusedReason(account: Pick<GeminiAccountRef, 'kind' | 'keySource'>, status: number | undefined, said?: string): string {
   const http = status === undefined ? '' : ` (HTTP ${status}${said ? `: ${said}` : ''})`
   if (account.kind === 'plan') return `the Google sign-in was refused by Google's Code Assist endpoint${http} · /logins signs in with Google again`

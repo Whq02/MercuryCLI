@@ -20,7 +20,7 @@ type HuggingfaceDeviceLoginEvent =
   | { phase: 'waiting'; start: HuggingfaceDeviceAuthStart; polls: number; note?: string }
   | { phase: 'finishing' }
 
-export interface HuggingfaceDeviceLoginArgs {
+interface HuggingfaceDeviceLoginArgs {
   cancelled?: () => boolean
   onEvent?: (event: HuggingfaceDeviceLoginEvent) => void
 }
