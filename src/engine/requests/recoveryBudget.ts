@@ -26,8 +26,8 @@ export function isSpentUsageWindowAnswer(error: unknown): boolean {
   return headerValue(errorHeaders(error), 'anthropic-ratelimit-unified-status') === 'rejected'
 }
 
-export function stampProviderWait<T extends object>(row: T, askedMs: number | undefined, nowMs: number = Date.now()): T & { providerWaitEndsAtMs?: number } {
-  return askedMs === undefined || !Number.isFinite(askedMs) || askedMs <= 0 ? row : { ...row, providerWaitEndsAtMs: nowMs + askedMs }
+export function stampProviderWait<T extends object>(row: T, askedMs: number | undefined): T & { providerWaitEndsAtMs?: number } {
+  return askedMs === undefined || !Number.isFinite(askedMs) || askedMs <= 0 ? row : { ...row, providerWaitEndsAtMs: Date.now() + askedMs }
 }
 
 type RecoveryWaitClass = 'throttle' | 'fault' | 'recovery' | 'outage'

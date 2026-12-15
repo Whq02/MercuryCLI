@@ -44,8 +44,8 @@ function missionCardPath(sessionId: string, store: string): string {
   return join(missionCardsDir(store), `${sanitizePathComponent(sessionId)}.json`)
 }
 
-function persistMissionCard(card: MissionCard, cwd?: string): void {
-  const store = missionStore(cwd)
+function persistMissionCard(card: MissionCard): void {
+  const store = missionStore()
   mkdirSync(missionCardsDir(store), { recursive: true })
   durableAtomicPublishSync(missionCardPath(card.sessionId, store), JSON.stringify(card, null, 1))
 }
@@ -59,10 +59,10 @@ export function missionCardUnwrittenWords(path: string, error: string): string {
   return 'the goal could not be saved, so it will not survive this session'
 }
 
-export function writeMissionCard(card: MissionCard, cwd?: string): MissionCardWriteResult {
-  const path = missionCardPath(card.sessionId, missionStore(cwd))
+export function writeMissionCard(card: MissionCard): MissionCardWriteResult {
+  const path = missionCardPath(card.sessionId, missionStore())
   try {
-    persistMissionCard(card, cwd)
+    persistMissionCard(card)
     return { ok: true, path }
   } catch (error) {
     passedOver(error)
@@ -111,8 +111,8 @@ export function missionGoalBeside(transcriptPath: string): string | null {
   return read.state === 'ok' && (missionCardStands(read.card.state) || read.card.state === 'met') ? read.card.goal : null
 }
 
-export function readMissionCard(sessionId: string, cwd?: string): MissionCard | null {
-  const inspected = inspectMissionCard(sessionId, cwd)
+export function readMissionCard(sessionId: string): MissionCard | null {
+  const inspected = inspectMissionCard(sessionId)
   if (inspected.state === 'ok') return inspected.card
   if (inspected.state === 'unreadable') {
     passedOver(inspected.error)
@@ -121,22 +121,22 @@ export function readMissionCard(sessionId: string, cwd?: string): MissionCard | 
   return null
 }
 
-export function migrateOrphanedMissionCard(conversationId: string, cwd?: string): boolean {
+export function migrateOrphanedMissionCard(conversationId: string): boolean {
   try {
-    const existing = inspectMissionCard(conversationId, cwd)
+    const existing = inspectMissionCard(conversationId)
     if (existing.state !== 'absent') {
       if (existing.state === 'unreadable') {
         logForDebugging(`missionCard: skipping migration over unreadable card for ${conversationId}: ${String(existing.error)}`)
       }
       return false
     }
-    const projectDir = missionStore(cwd)
+    const projectDir = missionStore()
     const dir = missionCardsDir(projectDir)
     if (!existsSync(dir)) return false
     const orphans: MissionCard[] = []
     for (const name of readdirSync(dir)) {
       if (!name.endsWith('.json')) continue
-      const card = readMissionCard(name.slice(0, -'.json'.length), cwd)
+      const card = readMissionCard(name.slice(0, -'.json'.length))
       if (card === null || !missionCardStands(card.state)) continue
       if (existsSync(join(projectDir, `${card.sessionId}.jsonl`))) continue
       orphans.push(card)
@@ -144,8 +144,8 @@ export function migrateOrphanedMissionCard(conversationId: string, cwd?: string)
     if (orphans.length !== 1) return false
     const orphan = orphans[0]!
     const now = new Date().toISOString()
-    persistMissionCard({ ...orphan, sessionId: conversationId, updatedAt: now }, cwd)
-    persistMissionCard({ ...orphan, state: 'continued', nextStep: `continued in session ${conversationId}`, updatedAt: now }, cwd)
+    persistMissionCard({ ...orphan, sessionId: conversationId, updatedAt: now })
+    persistMissionCard({ ...orphan, state: 'continued', nextStep: `continued in session ${conversationId}`, updatedAt: now })
     logForDebugging(`[mission] migrated the card keyed by a process id (${orphan.sessionId}) to the conversation ${conversationId}`)
     return true
   } catch (error) {

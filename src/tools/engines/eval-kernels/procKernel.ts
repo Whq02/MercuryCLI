@@ -254,12 +254,12 @@ export class ProcKernel {
 
   readyResolve: (() => void) | null = null
 
-  async handshake(cwd: string, timeoutMs = 15_000): Promise<boolean> {
+  async handshake(cwd: string): Promise<boolean> {
     const ready = new Promise<boolean>(resolve => {
       const timer = startTimeout(() => {
         this.readyResolve = null
         resolve(false)
-      }, timeoutMs)
+      }, 15_000)
       timer.unref?.()
       this.readyResolve = () => {
         stopTimeout(timer)

@@ -78,12 +78,12 @@ export function retryAfterSaysNow(header: string | null | undefined, nowMs: numb
   const at = Date.parse(text)
   return Number.isFinite(at) && at <= nowMs
 }
-function rateLimitResetDelayMs(value: string | null | undefined, nowMs = Date.now()): number | undefined {
+function rateLimitResetDelayMs(value: string | null | undefined): number | undefined {
   if (!value?.trim()) return undefined
   const text = value.trim()
   const numeric = Number(text)
   if (Number.isFinite(numeric)) {
-    const ms = numeric > 1e12 ? numeric - nowMs : numeric > 1e9 ? numeric * 1000 - nowMs : numeric * 1000
+    const ms = numeric > 1e12 ? numeric - Date.now() : numeric > 1e9 ? numeric * 1000 - Date.now() : numeric * 1000
     return ms > 0 ? ms : undefined
   }
   if (!/^(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+$/.test(text)) return undefined
