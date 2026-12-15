@@ -9,8 +9,6 @@ use napi::Task;
 use mercury_boundary::{Guarded, export};
 
 mod keys;
-#[cfg(any(target_os = "macos", windows))]
-mod operator;
 mod png;
 #[cfg(target_os = "macos")]
 mod ocr_mac;
@@ -438,13 +436,6 @@ pub fn run_companion() -> Result<()> {
     mercury_companion::run().map_err(reason)
 }
 
-#[export]
-pub fn keyboard_idle_ms() -> Option<f64> {
-    #[cfg(any(target_os = "macos", windows))]
-    { operator::idle_ms().or_else(imp::initial_idle_ms) }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    { None }
-}
 #[export]
 pub fn pack_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
