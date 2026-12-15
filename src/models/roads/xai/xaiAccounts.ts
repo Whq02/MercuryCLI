@@ -40,12 +40,14 @@ export function xaiGrokProxyBillingHeaders(): Record<string, string> {
   return { 'X-XAI-Token-Auth': XAI_GROK_PROXY_TOKEN_AUTH, 'x-grok-client-mode': 'cli', 'x-grok-client-version': XAI_GROK_PROXY_CLIENT_VERSION }
 }
 
-export function xaiManagementBase(): string {
-  return (flagEnv('MERCURY_XAI_MANAGEMENT_API_BASE')?.trim() || 'https://management-api.x.ai').replace(/\/+$/, '')
+export function xaiManagementBase(env: NodeJS.ProcessEnv = hostEnv()): string {
+  return (flagEnv('MERCURY_XAI_MANAGEMENT_API_BASE', env)?.trim() || 'https://management-api.x.ai').replace(/\/+$/, '')
 }
 
-export function resolveXaiManagementApiKey(): { key: string; source: 'env' | 'stored' } | undefined {
-  const key = hostEnv().XAI_MANAGEMENT_API_KEY?.trim()
+export function resolveXaiManagementApiKey(
+  env: Record<string, string | undefined> = hostEnv(),
+): { key: string; source: 'env' | 'stored' } | undefined {
+  const key = env.XAI_MANAGEMENT_API_KEY?.trim()
   if (key) return { key, source: 'env' }
   const stored = readStoredXaiManagementApiKey()
   return stored ? { key: stored, source: 'stored' } : undefined

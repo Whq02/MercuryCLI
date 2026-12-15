@@ -8,6 +8,7 @@ import { quietBodyJson, serviceWordsOf, wordsNameTheKey } from '../catalogueBody
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveXaiAccount, resolveXaiApiKey, resolveXaiCredential, resolveXaiManagementApiKey, xaiApiBase, xaiGrokProxyBase, xaiGrokProxyBillingHeaders, xaiManagementBase } from './xaiAccounts.js'
 import { xaiStoredTokens } from './xaiOauth.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
 export const XAI_MANAGEMENT_KEY_HINT = "add a management key from the console's settings page to read usage — /logins xai"
@@ -200,6 +201,7 @@ class UsageReadError extends Error {
 }
 
 export async function fetchXaiUsage(apiKey: string, managementKey: string): Promise<XaiUsageProbe> {
+  const env = hostEnv()
   const now = Date.now()
   const fetchImpl = getApiFetch()
   const proxy = getProxyFetchOptions()
@@ -220,11 +222,11 @@ export async function fetchXaiUsage(apiKey: string, managementKey: string): Prom
     try { return await response.json() } catch { return invalid() }
   }
   try {
-    const metadata = object(await read(`${xaiApiBase()}/api-key`, apiKey))
+    const metadata = object(await read(`${xaiApiBase(env)}/api-key`, apiKey))
     const teamId = metadata?.team_id
     if (typeof teamId !== 'string' || !teamId.trim()) return invalid()
     endpoint = 'management'
-    const base = `${xaiManagementBase()}/v1/billing/teams/${encodeURIComponent(teamId)}`
+    const base = `${xaiManagementBase(env)}/v1/billing/teams/${encodeURIComponent(teamId)}`
     const balance = decodeXaiPrepaidBalance(await read(`${base}/prepaid/balance`, managementKey))
     if (balance === undefined) return invalid()
     const preview = object(await read(`${base}/postpaid/invoice/preview`, managementKey))
@@ -266,12 +268,12 @@ let lastAttempt: number | undefined
 let generation = 0
 let inFlight: { identity: string; work: Promise<XaiObservedUsage | null> } | null = null
 
-function activeIdentity(): string {
-  return [credentialFingerprint(resolveXaiApiKey()?.key), credentialFingerprint(resolveXaiManagementApiKey()?.key), xaiApiBase(), xaiManagementBase(), signInLedgerEpoch()].join('|')
+function activeIdentity(env: NodeJS.ProcessEnv): string {
+  return [credentialFingerprint(resolveXaiApiKey(env)?.key), credentialFingerprint(resolveXaiManagementApiKey(env)?.key), xaiApiBase(env), xaiManagementBase(env), signInLedgerEpoch()].join('|')
 }
 
-function syncIdentity(): string {
-  const next = activeIdentity()
+function syncIdentity(env: NodeJS.ProcessEnv): string {
+  const next = activeIdentity(env)
   if (next !== identity) {
     identity = next
     generation += 1
@@ -285,14 +287,15 @@ function syncIdentity(): string {
 }
 
 export function xaiObservedUsage(): { usage: XaiObservedUsage | null; failure: XaiUsageFailure | null } {
-  syncIdentity()
+  syncIdentity(hostEnv())
   return { usage: observed, failure }
 }
 
 export function refreshXaiUsage(opts?: XaiUsageOptions): Promise<XaiObservedUsage | null> {
-  const id = syncIdentity()
-  const apiKey = resolveXaiApiKey()?.key
-  const managementKey = resolveXaiManagementApiKey()?.key
+  const env = hostEnv()
+  const id = syncIdentity(env)
+  const apiKey = resolveXaiApiKey(env)?.key
+  const managementKey = resolveXaiManagementApiKey(env)?.key
   if (!apiKey || !managementKey) return Promise.resolve(null)
   if (inFlight?.identity === id) return inFlight.work
   const now = Date.now()
@@ -303,7 +306,7 @@ export function refreshXaiUsage(opts?: XaiUsageOptions): Promise<XaiObservedUsag
     await nextMicrotask()
     try {
       const result = await fetchXaiUsage(apiKey, managementKey)
-      if (epoch !== generation || activeIdentity() !== id) return null
+      if (epoch !== generation || activeIdentity(env) !== id) return null
       if (result.state === 'confirmed') { observed = result.usage; failure = null }
       else failure = result.failure
       noteUsageRecordChanged()
@@ -323,13 +326,13 @@ let poolLastAttempt: number | undefined
 let poolGeneration = 0
 let poolInFlight: { identity: string; work: Promise<XaiSubscriptionCredits | null> } | null = null
 
-function poolIdentityOf(): string {
+function poolIdentityOf(env: NodeJS.ProcessEnv): string {
   const tokens = xaiStoredTokens()
-  return [tokens ? 'grok-subscription' : 'none', tokens?.email ?? '', xaiGrokProxyBase()].join('|')
+  return [tokens ? 'grok-subscription' : 'none', tokens?.email ?? '', xaiGrokProxyBase(env)].join('|')
 }
 
-function syncPoolIdentity(): string {
-  const next = poolIdentityOf()
+function syncPoolIdentity(env: NodeJS.ProcessEnv): string {
+  const next = poolIdentityOf(env)
   if (next !== poolIdentity) {
     poolIdentity = next
     poolGeneration += 1
@@ -343,13 +346,14 @@ function syncPoolIdentity(): string {
 }
 
 export function xaiObservedSubscriptionCredits(): { credits: XaiSubscriptionCredits | null; failure: XaiUsageFailure | null } {
-  syncPoolIdentity()
+  syncPoolIdentity(hostEnv())
   return { credits: poolObserved, failure: poolFailure }
 }
 
 export function refreshXaiSubscriptionCredits(opts?: XaiUsageOptions): Promise<XaiSubscriptionCredits | null> {
-  const id = syncPoolIdentity()
-  if (resolveXaiAccount()?.kind !== 'grok-subscription') return Promise.resolve(null)
+  const env = hostEnv()
+  const id = syncPoolIdentity(env)
+  if (resolveXaiAccount(env)?.kind !== 'grok-subscription') return Promise.resolve(null)
   if (poolInFlight?.identity === id) return poolInFlight.work
   const now = Date.now()
   if (!opts?.force && opts?.reason !== 'operator' && opts?.reason !== 'sign-in' && poolLastAttempt !== undefined && now - poolLastAttempt < USAGE_POLL_TTL_MS) return Promise.resolve(poolObserved)
@@ -367,7 +371,7 @@ export function refreshXaiSubscriptionCredits(opts?: XaiUsageOptions): Promise<X
       } catch {
         result = { state: 'failed', failure: { kind: 'unreachable', endpoint: 'subscription', atMs: now } }
       }
-      if (epoch !== poolGeneration || poolIdentityOf() !== id) return null
+      if (epoch !== poolGeneration || poolIdentityOf(env) !== id) return null
       if (result.state === 'confirmed') { poolObserved = result.credits; poolFailure = null }
       else poolFailure = result.failure
       noteUsageRecordChanged()
