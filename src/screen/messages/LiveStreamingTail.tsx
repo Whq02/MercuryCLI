@@ -1,11 +1,13 @@
 
-import React, { useCallback, useSyncExternalStore } from 'react'
+import React, { useCallback, useState, useSyncExternalStore } from 'react'
+import { usePublish, useTimer } from '../effects/effects.js'
 import { Box, Text, flushPendingSyncWork } from '../themedRenderer.js'
 import { useTerminalSize } from '../fullscreen-layout/useTerminalSize.js'
 import { isFullscreenActive } from '../fullscreen-layout/fullscreen.js'
 import type { StreamingTailStore } from '../../engine/message-shapes/streamingTailStore.js'
 import { StreamingMarkdown } from './Markdown.js'
 import { MercuryStreamingNameplate } from './ChatLine.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 type OpenFence = { char: string; len: number; line: string }
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/
@@ -82,6 +84,8 @@ function boundTailForInline(
   return { text: text.slice(cut), truncated: true, openFence: openFenceBefore(text, cut) }
 }
 
+const SETTLE_LINGER_MS = 2000
+
 const NAMEPLATE = <MercuryStreamingNameplate />
 
 const TEXT_FLOWING = 'text-flowing'
@@ -107,7 +111,23 @@ export function LiveStreamingTail({
   )
   const published = useSyncExternalStore(subscribe, textSuppressed ? readPhase : store.getSnapshot)
   const { rows, columns } = useTerminalSize()
-  const rawText = textSuppressed ? null : published
+  const settled = !textSuppressed && published === null ? store.readSettled() : null
+  const settledSince = settled !== null ? store.readSettledSinceMs() : null
+  const [lingerExpired, setLingerExpired] = useState(false)
+  useTimer(() => {
+    if (settled === null) {
+      setLingerExpired(false)
+      return
+    }
+    const age = settledSince === null ? 0 : Math.max(0, performance.now() - settledSince)
+    const timer = startTimeout(() => setLingerExpired(true), Math.max(0, SETTLE_LINGER_MS - age))
+    return () => stopTimeout(timer)
+  }, [settled, settledSince])
+  const ghost = settled !== null && !lingerExpired
+  const rawText = textSuppressed ? null : (published ?? (ghost ? settled : null))
+  usePublish(() => {
+    if (settled !== null && lingerExpired) store.dropSettled()
+  }, [store, settled, lingerExpired])
   const bounded =
     rawText && !isFullscreenActive()
       ? boundTailForInline(rawText, rows, columns)
