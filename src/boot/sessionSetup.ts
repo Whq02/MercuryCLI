@@ -171,7 +171,7 @@ export async function sessionSetup(
   profileCheckpoint('setup_after_prefetch')
   initSinks()
   if (checkHasTrustDialogAccepted()) {
-    prefetchApiKeyFromApiKeyHelperIfSafe(getIsNonInteractiveSession())
+    prefetchApiKeyFromApiKeyHelperIfSafe()
   }
   if (getIsInteractive() && !getIsNonInteractiveSession()) {
     void signInsCheckedAtOpen()

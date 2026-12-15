@@ -42,7 +42,7 @@ const faulted = (thrown: unknown): Verdict => ({
 
 async function resolvedVerdict(opts?: { probe?: boolean }): Promise<Verdict> {
   const nonInteractive = getIsNonInteractiveSession()
-  await getApiKeyFromApiKeyHelper(nonInteractive).catch(passedOverAs(null))
+  await getApiKeyFromApiKeyHelper().catch(passedOverAs(null))
   let resolved: ReturnType<typeof getAnthropicApiKeyWithSource>
   try {
     resolved = getAnthropicApiKeyWithSource()

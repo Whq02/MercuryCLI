@@ -365,10 +365,7 @@ function helperBlockedByTrust(): boolean {
   return !checkHasTrustDialogAccepted()
 }
 
-export async function getApiKeyFromApiKeyHelper(
-  isNonInteractiveSession: boolean,
-): Promise<string | null> {
-  void isNonInteractiveSession
+export async function getApiKeyFromApiKeyHelper(): Promise<string | null> {
   const helper = getConfiguredApiKeyHelper()
   if (!helper) return null
 
@@ -431,10 +428,10 @@ function startHelperExecution(helper: string, isBackground: boolean): void {
   helperCache.inFlight = { promise, isBackground, startedAt: Date.now() }
 }
 
-export function prefetchApiKeyFromApiKeyHelperIfSafe(isNonInteractiveSession: boolean): void {
+export function prefetchApiKeyFromApiKeyHelperIfSafe(): void {
   if (!getConfiguredApiKeyHelper()) return
   if (helperBlockedByTrust()) return
-  void getApiKeyFromApiKeyHelper(isNonInteractiveSession)
+  void getApiKeyFromApiKeyHelper()
 }
 
 

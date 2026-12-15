@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { getIsNonInteractiveSession, getSessionId } from '../../../boot/process-state/processState.js'
+import { getSessionId } from '../../../boot/process-state/processState.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { recordTransportFailure } from '../../../engine/request-parts/transportEvidence.js'
 import {
@@ -146,7 +146,7 @@ export async function getAnthropicClient(options: GetClientOptions): Promise<Ant
     const bearerToken =
       envAuthToken && envAuthToken.length > 0
         ? envAuthToken
-        : await getApiKeyFromApiKeyHelper(getIsNonInteractiveSession())
+        : await getApiKeyFromApiKeyHelper()
     if (bearerToken) {
       defaultHeaders['Authorization'] = `Bearer ${bearerToken}`
     }
