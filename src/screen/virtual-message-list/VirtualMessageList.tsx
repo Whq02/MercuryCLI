@@ -22,8 +22,6 @@ import {
   type TranscriptFacets,
 } from './transcriptSearch.js'
 import { TextHoverColorContext } from '../theme/ThemedText.js'
-import { appendFileSync } from 'node:fs'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { reconcileItemKeys, type ItemKeyState } from './virtualListKeys.js'
 import {
   isNavigableMessage,
@@ -34,7 +32,6 @@ import {
 import { JUMP_HEADROOM_ROWS, newEngineState, type JumpHandle, type SearchEngineState } from './engine.js'
 import { cursorNavHandleOf, jumpHandleOf } from './handles.js'
 import { advanceOf, settleOnMessageOf } from './search.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 
 export type { JumpHandle } from './engine.js'
 
@@ -99,77 +96,6 @@ function VirtualItem({
       </TextHoverColorContext.Provider>
     </InteractiveDisclosure>
   )
-}
-
-
-function traceListRender(
-  messages: readonly RenderableMessage[],
-  itemKeys: readonly string[],
-  itemKey: (msg: RenderableMessage, index: number) => string,
-  range: readonly [number, number],
-  handle: ScrollBoxHandle | null,
-): void {
-  const tracePath = flagEnv('MERCURY_CONNECTOR_TRACE')
-  if (!tracePath) return
-  try {
-    const [start, end] = range
-    let stale = 0
-    const seen = new Set<string>()
-    const dupSet = new Set<string>()
-    const dupKeys: string[] = []
-    for (let i = start; i < end; i++) {
-      const msg = messages[i]
-      const key = itemKeys[i]
-      if (msg && key !== undefined && key !== itemKey(msg, i)) {
-        stale += 1
-      }
-      if (key !== undefined) {
-        if (seen.has(key)) {
-          if (!dupSet.has(key)) {
-            dupSet.add(key)
-            if (dupKeys.length < 12) dupKeys.push(key)
-          }
-        } else {
-          seen.add(key)
-        }
-      }
-    }
-    const tail: string[] = []
-    const tailStart = Math.max(start, end - 4)
-    for (let i = tailStart; i < end; i++) {
-      const msg = messages[i]
-      if (!msg) continue
-      const key = itemKeys[i]
-      tail.push(
-        `${msg.type}:${msg.uuid.slice(0, 8)}/${key !== undefined ? key.slice(0, 8) : '?'}`,
-      )
-    }
-    const scroll = handle
-      ? {
-          top: handle.getScrollTop(),
-          pending: handle.getPendingDelta(),
-          sticky: handle.isSticky(),
-          viewport: handle.getViewportHeight(),
-          height: handle.getScrollHeight(),
-        }
-      : null
-    appendFileSync(
-      tracePath,
-      `${JSON.stringify({
-        t: Date.now(),
-        ev: 'list-render',
-        range: [start, end],
-        messages: messages.length,
-        keys: itemKeys.length,
-        stale,
-        dupKeys,
-        tail,
-        scroll,
-      })}\n`,
-    )
-  } catch (error) {
-    passedOver(error)
-  }
 }
 
 function useVirtualListSearch({
@@ -510,8 +436,6 @@ export function VirtualMessageList({
     scanElement,
     setPositions,
   })
-
-  traceListRender(messages, itemKeys, itemKey, vs.range, scrollRef.current)
 
   const [start, end] = vs.range
   const items: React.ReactNode[] = []

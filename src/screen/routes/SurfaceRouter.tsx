@@ -12,7 +12,6 @@ import {
   surfaceRouteId,
   surfaceRouteVersion,
 } from './surfaceRoute.js';
-import { flagEnv } from '../../platform/substrate/flagRegistry.js';
 import { logError } from '../../platform/logs/errorLog.js';
 import { crashReportDirDisplay, persistCrashReport } from '../../platform/logs/crashReport.js';
 import { FAINT } from '../theme/mercuryPalette.js';
@@ -57,13 +56,6 @@ class SurfaceErrorBoundary extends React.Component<
   }
 }
 
-export function SurfaceFaultInjection({ kind }: { kind: string }): React.ReactNode {
-  if (flagEnv('MERCURY_FAULT_INJECT_SURFACE') === kind) {
-    throw new Error(`fault injection: surface '${kind}' (MERCURY_FAULT_INJECT_SURFACE)`)
-  }
-  return null
-}
-
 function SurfaceCrashCard({ kind }: { kind: string }): React.ReactElement {
   const moves = [stripKeyMapHint(), EXIT_CHORD_HINT].filter(s => s !== '').join(' · ');
   return (
@@ -101,7 +93,6 @@ export function SurfaceRouter({ children }: { children: React.ReactNode }): Reac
           <RouteSurfaceScopeContext.Provider value={route.kind}>
             <KeybindingSetup>
               <SurfaceErrorBoundary kind={route.kind}>
-                <SurfaceFaultInjection kind={route.kind} />
                 <MotionParkContext.Provider value={false}>{entry.render(route)}</MotionParkContext.Provider>
               </SurfaceErrorBoundary>
             </KeybindingSetup>

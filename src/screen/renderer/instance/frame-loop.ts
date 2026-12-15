@@ -2,7 +2,7 @@ import { flushInteractionTime } from '../../../boot/process-state/processState.j
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { fluxMark, fluxFrame } from '../../../integrations/media-flux/fluxProbe.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { burnFrameCostPad, noteFrameWire, noteFrameCost } from '../../cockpit/motionGovernor.js'
+import { noteFrameWire, noteFrameCost } from '../../cockpit/motionGovernor.js'
 import type { CursorDeclaration } from '../elements/CursorDeclarationContext.js'
 import { findOwnerChainAtRow, type DOMElement } from '../dom.js'
 import type { Frame, FlickerRecord } from '../frame.js'
@@ -112,7 +112,6 @@ type RenderFrameReads = Pick<
 
 function renderFrame(this: RenderFrameReads): void {
   const frameStart = performance.now()
-  burnFrameCostPad()
   fluxMark('paint:entry')
   this.scheduler.onRenderEntry()
   flushInteractionTime()

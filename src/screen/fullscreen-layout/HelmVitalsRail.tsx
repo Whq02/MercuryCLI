@@ -30,7 +30,6 @@ import { fitPointerRows } from '../cockpit-gauges/helmLanesModel.js'
 import { Sparkline, UsageMeter, useNowTick } from '../widgets/components.js'
 import { ValueGlow } from '../widgets/LiveGlyphs.js'
 import { useTerminalSize } from './useTerminalSize.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { buildVitalsModel, type VitalsInput, type VitalsRowSpec, type VitalsSectionSpec } from '../cockpit-gauges/helmVitalsModel.js'
 
 const subscribeFocusedRailModel = subscribeThroughFocused((connector, listener) => connector.subscribeModel(listener))
@@ -99,7 +98,6 @@ function EmptyHint({
 export const HelmVitalsRail = React.memo(HelmVitalsRailImpl)
 
 function HelmVitalsRailImpl({ width, availRows }: { width: number; availRows?: number }): React.ReactNode {
-  fluxMark('render:rail-vitals')
   const tok = useMercuryTokens()
   useSyncExternalStore(subscribeHelmFocus, getHelmVitalsVersion, getHelmVitalsVersion)
   const focused = getHelmFocus() === 'vitals'

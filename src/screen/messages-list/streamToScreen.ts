@@ -1,7 +1,6 @@
 import type { ToolUseBlock } from '../../engine/message-shapes/wire.js'
 import type { SpinnerMode } from '../spinner/spinnerMode.js'
 import type { Message, RequestStartEvent, StreamEvent, TombstoneMessage } from '../../engine/message-shapes/message.js'
-import { fluxCount, fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 
 export type StreamingThinking = { thinking: string; isStreaming: boolean; streamingEndedAt?: number }
 type StreamingToolUseUpdateOpts = { silent?: boolean; flushSilent?: boolean }
@@ -42,8 +41,6 @@ function publishDelta(event: Extract<StreamEvent['event'], { type: 'content_bloc
   }
   if (delta.type === 'text_delta') {
     const chunk = delta.text
-    fluxCount('text-delta')
-    fluxMark('delta:text', chunk.length)
     length(chunk)
     text?.(before => (before ?? '') + chunk)
     return
@@ -51,7 +48,6 @@ function publishDelta(event: Extract<StreamEvent['event'], { type: 'content_bloc
   if (delta.type === 'input_json_delta') {
     const chunk = delta.partial_json
     const index = event.index
-    fluxCount('tool-delta')
     length(chunk)
     tools(appendInput(index, chunk), { silent: true })
   }

@@ -12,7 +12,6 @@ import {
   noteOwnInputSelectionSettled,
   registerInputSelectionOwner,
 } from '../cockpit/inputSelectionBridge.js'
-import { submitTrace } from '../chat/submitTrace.js'
 import { isVimModeEnabled } from './composerConfig.js'
 
 type OwnSelection = { start: number; end: number; of: string }
@@ -121,28 +120,13 @@ export function useComposerSelectionRoad(
     if (!state || !state.anchor || !state.focus) return null
     const box = inputBoxRef.current
     const rect = selectionGestureRectRef.current ?? (box ? nodeCache.get(box) : undefined)
-    const trace = (why: string, start = -1, end = -1): void =>
-      submitTrace('input-selection', '', {
-        why,
-        rx: rect?.x ?? -1, ry: rect?.y ?? -1, rw: rect?.width ?? -1, rh: rect?.height ?? -1,
-        ac: state.anchor!.col, ar: state.anchor!.row, fc: state.focus!.col, fr: state.focus!.row,
-        start, end, len: input.length,
-      })
-    if (!box) {
-      trace('no-box')
-      return null
-    }
-    if (!rect) {
-      trace('no-rect')
-      return null
-    }
+    if (!box || !rect) return null
     const inside = (p: { col: number; row: number }): boolean =>
       p.col >= rect.x &&
       p.col < rect.x + rect.width &&
       p.row >= rect.y &&
       p.row < rect.y + rect.height
     if (!inside(state.anchor) || !inside(state.focus)) {
-      trace('outside')
       return null
     }
     const [first, last] =
@@ -155,7 +139,6 @@ export function useComposerSelectionRoad(
       input.length,
       cellSpanAt(last.col - rect.x, last.row - rect.y).end,
     )
-    trace(start >= end ? 'degenerate' : 'ok', start, end)
     if (start >= end) return null
     return { start, end }
   }

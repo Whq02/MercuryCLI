@@ -5,7 +5,6 @@ import * as pendingInput from '../../composer/input-core/pending-input.js';
 import { createAbortController } from '../../../platform/async/abortController.js';
 import { isSettingsPopupOpen } from '../../cockpit/settingsPopup.js';
 import { logForDebugging } from '../../../platform/logs/debugLog.js';
-import { submitTrace } from '../submitTrace.js';
 import { RECEIPT_TIMEOUT_MS } from '../limits.js';
 import type { CommandArgs } from './screenCommand.js';
 import { INERT_PROMPT_HELPERS, takeComposer, type SubmitDeps, type SubmitLine } from './submitLine.js';
@@ -20,7 +19,6 @@ export function queueBehindDialog(deps: SubmitDeps, line: SubmitLine, dialogName
   if (inFlight !== null) {
     takeComposer(deps, line);
     queuedDialogCommandsRef.current.push({ input, name: dialogName, submittedAt, pastedContents: seatPastes });
-    submitTrace('repl-dialog-queued', input, { name: dialogName, behind: inFlight.name });
     addNotification({
       key: 'dialog-command-queued',
       text: `/${dialogName} queued — runs when /${inFlight.name} settles`,
@@ -38,9 +36,8 @@ function releaseDialogSlot({ dialogInFlightRef, drainQueuedDialogCommand }: Subm
   if (!slot.mounted) drainQueuedDialogCommand();
 }
 
-function sendAfterDialog({ addNotification }: SubmitDeps, { input, focusedNow }: SubmitLine, seatCommand: DialogCommand, dialogName: string, doneOptions: CommandDoneOptions): void {
+function sendAfterDialog({ addNotification }: SubmitDeps, { focusedNow }: SubmitLine, seatCommand: DialogCommand, dialogName: string, doneOptions: CommandDoneOptions): void {
   const metaRows = (doneOptions.metaMessages ?? []).filter(words => words.trim() !== '');
-  submitTrace('repl-dialog-query', input, { name: dialogName, metaRows: metaRows.length });
   void (async () => {
     for (const words of metaRows) {
       const receipt = await focusedNow.sendWords(words, { metaFrom: { command: seatCommand.name } });
@@ -54,10 +51,9 @@ function sendAfterDialog({ addNotification }: SubmitDeps, { input, focusedNow }:
 
 export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatCommand: DialogCommand, dialogName: string, { args }: CommandArgs) {
   const { addNotification, setInputValue, authWallHold, setToolJSX, getToolUseContext, paintScreenCommandReceipt, dialogInFlightRef, onSubmitRef } = deps;
-  const { input, options, submittedAt, focusedNow } = line;
+  const { input, submittedAt, focusedNow } = line;
   const slot = { name: dialogName, mounted: false };
   dialogInFlightRef.current = slot;
-  submitTrace('repl-dialog-dispatch', input, { name: dialogName, rearmed: options?.rearmed === true });
   if (pendingInput.text().replace(/\s+$/, '') === input) {
     pendingInput.clearForSubmit(input);
     setInputValue('');
@@ -67,7 +63,6 @@ export function openDialogCommand(deps: SubmitDeps, line: SubmitLine, seatComman
   const onDone: LocalJSXCommandOnDone = (result, options) => {
     completed = true;
     const doneOptions = options?.display === 'receipt' ? undefined : options;
-    submitTrace('repl-dialog-done', input, { name: dialogName, ...(options?.display === 'receipt' ? {} : { result: (result ?? '').slice(0, 80) }), display: options?.display ?? 'user', shouldQuery: doneOptions?.shouldStartTurn === true });
     releaseDialogSlot(deps, slot);
     setToolJSX(null);
     if (options?.display === 'receipt') {

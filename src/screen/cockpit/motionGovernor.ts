@@ -1,5 +1,4 @@
 import { performance as perf, type EventLoopUtilization } from 'node:perf_hooks'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { FRAME_INTERVAL_MS } from '../renderer/constants.js'
 import { getTerminalFocusState, subscribeTerminalFocus } from '../renderer/terminal-session/terminalFocusStore.js'
 import { critterIdleEnabled } from './critterIdle.js'
@@ -221,19 +220,5 @@ export function motionGovernorFacts(): {
     effective: governedMotionLevel('clock'),
     reducedPeriodMs: S.reducedPeriodMs,
     framesSeen: S.framesSeen,
-  }
-}
-
-
-let padMs: number | null = null
-
-export function burnFrameCostPad(): void {
-  if (padMs === null) {
-    const raw = Number(flagEnv('MERCURY_FRAME_COST_PAD_MS') ?? '0')
-    padMs = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 5000) : 0
-  }
-  if (padMs === 0) return
-  const until = perf.now() + padMs
-  while (perf.now() < until) {
   }
 }

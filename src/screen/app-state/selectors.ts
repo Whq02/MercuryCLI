@@ -1,5 +1,4 @@
 import type { TaskState } from '../../engine/tasks/taskState.js'
-import type { TaskType } from '../../engine/tasks/taskBase.js'
 import {
   isPanelCrewmateTask,
 } from '../../engine/tasks/local-agent/crewmateTask.js'
@@ -10,28 +9,6 @@ export function composerTargetTaskId(
 ): string | undefined {
   return appState.mainChatTaskId ?? appState.viewingCrewmateTaskId
 }
-
-const VIEWABLE_TASK_TYPES = ['local_agent'] as const
-
-const NON_VIEWABLE_TASK_TYPES = [
-  'local_bash',
-  'remote_agent',
-  'monitor_mcp',
-] as const
-
-type ClassifiedTaskType =
-  | (typeof VIEWABLE_TASK_TYPES)[number]
-  | (typeof NON_VIEWABLE_TASK_TYPES)[number]
-type IsEqual<A, B> =
-  (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2
-    ? true
-    : false
-type Assert<T extends true> = T
-
-
-type EveryTaskTypeClassified = Assert<IsEqual<TaskType, ClassifiedTaskType>>
-
-void (true satisfies EveryTaskTypeClassified)
 
 type ViewedCrewmate = {
   kind: 'local_agent'

@@ -1,5 +1,4 @@
 
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { refuseGestureWhileModal } from '../../permissions/rules/permissionFocus.js'
 
 export type HelmPane = 'prompt' | 'lanes' | 'vitals'
@@ -65,14 +64,12 @@ function notify(): void {
 
 function notifyPane(pane: RailPane): void {
   paneVersion[pane]++
-  fluxMark(`helm:pane:${pane}`)
   notify()
 }
 
 function notifyFocus(): void {
   paneVersion.lanes++
   paneVersion.vitals++
-  fluxMark('helm:focus')
   notify()
 }
 

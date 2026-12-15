@@ -8,7 +8,7 @@ import { workerTranscriptPath } from './workerTranscript.js'
 import { shouldMintTitle } from './sessionNaming.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { startInterval, startTimeout, stopInterval, stopTimeout } from '../../platform/async/timers.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 import { getFocusedSessionConnector, subscribeThroughFocused } from '../../engine/connector/focusedConnector.js'
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
 import { getEngineModel } from '../../models/catalogue/engineModel.js'
@@ -102,12 +102,7 @@ async function mintOne(rec: ConcourseWorkerRecordV1, description: string, signal
   }
 }
 
-interface TitleMintHandle {
-  dispose(): void
-  _attemptedForTesting(): ReadonlyMap<string, number>
-}
-
-export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?: number } = {}): TitleMintHandle {
+export function startSessionTitleMintWatch(): { dispose(): void } {
   const attempted = new Map<string, number>()
   const abort = new AbortController()
   let alive = true
@@ -142,7 +137,7 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
         if (nextRetryAt === null || at < nextRetryAt) nextRetryAt = at
       }
       try {
-        const recs = Object.values(readSessionWorkers(opts.recordsDir))
+        const recs = Object.values(readSessionWorkers())
           .filter(r => r.endedAt === undefined)
           .slice(0, SWEEP_CAP)
         for (const rec of recs) {
@@ -196,22 +191,18 @@ export function startSessionTitleMintWatch(opts: { recordsDir?: string; tickMs?:
       }
     })()
   }
-  const unsubDelta = subscribeConcourseDelta(beat, opts.recordsDir)
+  const unsubDelta = subscribeConcourseDelta(beat)
   const unsubTurns = subscribeThroughFocused((connector, listener) => (hasSeatLive(connector) ? connector.subscribeLive(listener) : () => {}))(() => {
     if (getFocusedSessionConnector().turnActive()) closeLocalTitleAsk('a turn of the session takes its local server')
   })
-  const timer = startInterval(beat, opts.tickMs ?? 20_000)
-  timer.unref?.()
   beat()
   return {
     dispose: () => {
       alive = false
       abort.abort()
-      stopInterval(timer)
       clearRetryTimer()
       unsubDelta()
       unsubTurns()
     },
-    _attemptedForTesting: () => attempted,
   }
 }

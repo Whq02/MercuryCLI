@@ -1,7 +1,6 @@
 
 import { useSyncExternalStore } from 'react'
 import { hasSeatLive } from '../../engine/connector/seatLive.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { serialCoalescer, type SerialCoalescer } from '../workbench/serialCoalescer.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { jsonStringify } from '../../platform/logs/slowOperations.js'
@@ -70,7 +69,6 @@ let unsubTrace: (() => void) | null = null
 let coalescer: SerialCoalescer | null = null
 
 function emit(): void {
-  fluxMark('vitals:emit')
   for (const l of listeners) {
     try {
       l()

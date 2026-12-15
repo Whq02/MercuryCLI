@@ -66,7 +66,6 @@ import { FailoverMark } from '../widgets/FailoverMark.js'
 import { TrimChip } from '../widgets/TrimChip.js'
 import { GLYPH, truncateToWidth, branchChip } from '../theme/glyphs.js'
 import { ValueGlow } from '../widgets/LiveGlyphs.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import { ctxChip, healthChipNode, usageChip } from './chips.js'
 
 registerObligationsAttentionGatherer()
@@ -93,7 +92,6 @@ const getFocusedThinkingKey = (): string => {
 }
 
 function MercuryFrameImpl({ model, routeSurface = false }: Props): React.ReactNode {
-  fluxMark('render:frame')
   const tok = useMercuryTokens()
   const messages = useFocusedTranscript()
   const { cwd, folder: dir, branch } = useFocusedWorkspaceBranch()

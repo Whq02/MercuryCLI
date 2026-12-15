@@ -1,6 +1,3 @@
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
-
 type HoverState = {
   owner: string | null
   pointerDown: boolean
@@ -14,19 +11,6 @@ const S: HoverState = ((globalThis as Record<string, unknown>).__mercuryHoverOwn
   listeners: new Set(),
 }) as HoverState
 
-function trace(ev: string, id: string | null): void {
-  const p = flagEnv('MERCURY_HOVER_DEBUG')
-  if (!p) return
-  try {
-    ;(require('node:fs') as typeof import('node:fs')).appendFileSync(
-      p,
-      JSON.stringify({ ev, id, owner: S.owner, down: S.pointerDown }) + '\n',
-    )
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
 function notify(): void {
   S.version++
   for (const l of S.listeners) l()
@@ -35,17 +19,12 @@ function notify(): void {
 export function claimHover(id: string): void {
   if (S.pointerDown || S.owner === id) return
   S.owner = id
-  trace('claim', id)
   notify()
 }
 
 export function releaseHover(id: string): void {
-  if (S.owner !== id) {
-    trace('release-miss', id)
-    return
-  }
+  if (S.owner !== id) return
   S.owner = null
-  trace('release', id)
   notify()
 }
 

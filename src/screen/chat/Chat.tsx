@@ -1,10 +1,9 @@
 import { join } from 'node:path';
-import React, { useRef, useState, useSyncExternalStore } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { type Command } from '../../commands/catalogue/commands.js';
 import { useLayoutChrome } from '../fullscreen-layout/layoutChromeContext.js';
 import { useCompactWorkControls } from '../tasks/CompactWorkSummary.js';
 import { useAgentNeedsYou } from '../attention/useAgentNeedsYou.js';
-import { fluxMark, fluxWhy } from '../../integrations/media-flux/fluxProbe.js';
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js';
 import { useNotifications } from '../notifications/notifications.js';
 import { currentSurfaceRoute, subscribeSurfaceRoute } from '../routes/surfaceRoute.js';
@@ -106,18 +105,13 @@ function selectFocusedInputDialog({
 }
 
 export function Chat({ commands: initialCommands, initialTools, debug = false, disabled = false, disableSlashCommands = false }: Props): React.ReactNode {
-  if (flagEnv('MERCURY_RENDER_FAULT') === 'chat') {
-    throw new Error('deterministic Chat render fault (MERCURY_RENDER_FAULT=chat)');
-  }
-
-  fluxMark('render:chat-root');
 
   const [fullscreen] = useState(() => isFullscreenEnvEnabled());
   const [terminalExperience] = useState(() => resolveTerminalExperience());
   const virtualScrollEnabled = terminalExperience.virtualScroll.effective;
   const terminalTitleEnabled = terminalExperience.terminalTitle.effective;
 
-  const { columns, rows } = useTerminalSize();
+  const { columns } = useTerminalSize();
   const { isCompact } = useLayoutChrome();
   const [themeName] = useTheme();
   const tokens = useMercuryTokens();
@@ -187,13 +181,6 @@ export function Chat({ commands: initialCommands, initialTools, debug = false, d
   useChatBootStart({ submitCount, addNotification, removeNotification });
   useChatBootNotices({ focusedConnector, addNotification, removeNotification, focusedInputDialog, setCrashResumeStaged, crashNoticeLatchedRef, apiKeyVerification, engineModel });
   useChatBootTips({ fullscreen, addNotification });
-
-  const whyRef = useRef<Record<string, unknown> | null>(null);
-  fluxWhy('repl-root', whyRef, () => ({
-    focusedConnector, seatLive, columns, rows, themeName, tokens, focusedEffectiveModel,
-    toolPermissionContext, focusedInputDialog, toolJSX, isLoading, isStopping, textActive,
-    interruptingKey, viewStreamMode, messages, displayedMessages, screen, fullscreen, isCompact, chatSurfaceCovered,
-  }));
 
   const bottomSlot = chatBottomSlot({
     isExiting, showExitFlow, toolJSX, showBashesDialog, setShowBashesDialog, handleExit,

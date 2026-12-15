@@ -5,7 +5,6 @@ import type { Message } from '../../message-shapes/message.js'
 import type { ContentBlockParam } from '../../message-shapes/wire.js'
 import type { PastedContent } from '../../../platform/config/schema.js'
 import { createUserMessage } from '../../message-shapes/factories.js'
-import { submitTrace } from '../../../screen/chat/submitTrace.js'
 import type { SendReceiptV1, SendWordsOptions, WithdrawReceiptV1 } from '../types.js'
 import { connectorTrace, REFUSED_EMPTY, type SeatSend } from './shared.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -113,7 +112,6 @@ export class DeliveryPart {
     const answering = meta || named !== undefined || unconfirmed !== undefined ? null : await this.needs.openQuestion()
     const clientMessageId = answering !== null ? `obl-answer:${answering}` : provisionalId
     if (clientMessageId !== provisionalId) this.needs.rekeyEcho(provisionalId, clientMessageId)
-    submitTrace('connector-deliver', expanded, { mode, clientMessageId, ...(meta ? { metaFrom: opts.metaFrom!.command } : {}) })
     const send: SeatSend = { clientMessageId, draftKey, text: expanded, sentAtMs: unconfirmed?.sentAtMs ?? retained?.sentAtMs ?? Date.now(), state: 'pending', mode, ...(meta ? {} : { source: { text, mode, pastedContents: pastes } }) }
     this.needs.enlist(send)
     this.needs.paint()

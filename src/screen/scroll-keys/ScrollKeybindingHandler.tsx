@@ -24,11 +24,8 @@ import {
   peekOwnInputSelection,
 } from '../cockpit/inputSelectionBridge.js'
 import { isXtermJs } from '../renderer/terminal-session/capabilities.js'
-import { appendFileSync } from 'node:fs'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { subscribeClock } from '../../platform/async/cadence.js'
 import { scrollKeyHandlersOf } from './scrollKeyHandlers.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 
@@ -233,32 +230,6 @@ const AUTOSCROLL_TICK_MS = 50
 const AUTOSCROLL_MAX_TICKS = 200
 const COPY_TOAST_KEY = 'selection-copy'
 
-function traceScrollRequest(
-  delta: number,
-  handle: ScrollBoxHandle,
-  max: number,
-): void {
-  const tracePath = flagEnv('MERCURY_CONNECTOR_TRACE')
-  if (!tracePath) return
-  try {
-    appendFileSync(
-      tracePath,
-      `${JSON.stringify({
-        t: Date.now(),
-        ev: 'scroll-request',
-        delta,
-        top: handle.getScrollTop(),
-        pending: handle.getPendingDelta(),
-        max,
-        viewport: handle.getViewportHeight(),
-        sticky: handle.isSticky(),
-      })}\n`,
-    )
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
 export function ScrollKeybindingHandler({
   scrollRef,
   isActive,
@@ -368,7 +339,6 @@ export function ScrollKeybindingHandler({
       } else {
         handle.scrollTo(target)
       }
-      traceScrollRequest(delta, handle, max)
       notifyScroll(handle)
       return true
     },
@@ -428,7 +398,6 @@ export function ScrollKeybindingHandler({
         } else {
           handle.scrollBy(delta)
         }
-        traceScrollRequest(delta, handle, max)
         notifyScroll(handle)
         return
       }

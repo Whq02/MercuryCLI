@@ -6,23 +6,9 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react'
-import { appendFileSync } from 'node:fs'
 import type { DOMElement } from '../themedRenderer.js'
 import type { ScrollBoxHandle } from '../renderer/elements/ScrollBox.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { useLayoutClaim, useLayoutPublish, useMeasure, useSubscription } from '../effects/effects.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
-
-function pinTrace(entry: Record<string, unknown>): void {
-  const path = flagEnv('MERCURY_CONNECTOR_TRACE')
-  if (!path) return
-  try {
-    appendFileSync(path, `${JSON.stringify({ t: Date.now(), ev: 'pin', ...entry })}\n`)
-  } catch (error) {
-    passedOver(error)
-  }
-}
-
 const UNMEASURED_ESTIMATE_ROWS = 3
 const OVERSCAN_ROWS = 80
 const COLD_START_COUNT = 30
@@ -530,7 +516,6 @@ function virtualScrollTools(view: VirtualScrollView) {
     const height = offs[idx + 1]! - offs[idx]!
     contentPinRef.current = { key: keys[idx]!, inner: Math.min(Math.max(0, pos - offs[idx]!), Math.max(0, height - 1)) }
     lastWrittenTopRef.current = committedTop
-    pinTrace({ act: 'follow', committed: committedTop, origin, idx, off: offs[idx], h: height, pin: contentPinRef.current })
   }
 
   function keepPaintedGeometry(): void {
@@ -626,7 +611,6 @@ function scrollTopHeldByThePin(
       committedTop !== lastWrittenTopRef.current &&
       !reflowHoldRef.current
     ) {
-      pinTrace({ act: 'cancel', committed: committedTop, lastWritten: lastWrittenTopRef.current, pin: contentPinRef.current, origin })
       contentPinRef.current = null
       lastWrittenTopRef.current = null
     }
@@ -658,7 +642,6 @@ function scrollTopHeldByThePin(
             inner: Math.min(Math.max(0, pos - offs[idx]!), Math.max(0, h - 1)),
           }
           lastWrittenTopRef.current = committedTop
-          pinTrace({ act: 'capture', committed: committedTop, origin, idx, off: offs[idx], h, pin: contentPinRef.current, hold: reflowHoldRef.current, out: outOfLayoutRef.current })
         } else {
           const idx = indexByKey(itemKeys, pin.key)
           if (idx === undefined) {
@@ -670,7 +653,6 @@ function scrollTopHeldByThePin(
             if (inner !== pin.inner && !reflowHoldRef.current) contentPinRef.current = { key: pin.key, inner }
             const target = Math.max(0, Math.floor(origin + offs[idx]! + inner))
             if (target !== committedTop) {
-              pinTrace({ act: 'write', committed: committedTop, target, origin, idx, off: offs[idx], inner, h, vp: viewportHeight, hold: reflowHoldRef.current, out: outOfLayoutRef.current })
               box.pinScrollTop(target)
               lastWrittenTopRef.current = target
               scrollTop = target

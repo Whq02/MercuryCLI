@@ -1,5 +1,4 @@
 
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../../engine/run-owner/ownerLifecycle.js'
 import { OwnerScopedStore } from '../../engine/run-owner/ownerScopedStore.js'
@@ -75,7 +74,6 @@ export function publishContextUsage(
   if (ctxForecastEnabled()) recordCtxSample(usedPct, key)
   if (changed) {
     version += 1
-    fluxMark('ctxusage:publish')
     for (const listener of listeners) {
       try {
         listener()

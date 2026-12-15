@@ -33,7 +33,6 @@ import { subscribeClock } from '../../platform/async/cadence.js'
 import { useSessionAccent } from '../widgets/sessionAccent.js'
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js'
 import { useVitals } from '../app-state/vitalsBus.js'
-import { fluxMark, fluxWhy } from '../../integrations/media-flux/fluxProbe.js'
 import { basename } from 'node:path'
 import { getRunSnapshot, subscribeRuns } from '../../engine/run/runCoordinator.js'
 import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
@@ -358,12 +357,11 @@ function useWakeGlance(): SaturnWakeGlanceV1 | null {
 export const HelmLanesRail = React.memo(HelmLanesRailImpl)
 
 function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: number; mergedVitals?: boolean; availRows?: number }): React.ReactNode {
-  fluxMark('render:rail-lanes')
   const tok = useMercuryTokens()
   const { accent } = useSessionAccent()
   const activity = useCockpitActivity()
-  const ctxUsageVersion = useSyncExternalStore(subscribeLiveContextUsage, getLiveContextUsageVersion, getLiveContextUsageVersion)
-  const lanesVersion = useSyncExternalStore(subscribeHelmFocus, getHelmLanesVersion, getHelmLanesVersion)
+  useSyncExternalStore(subscribeLiveContextUsage, getLiveContextUsageVersion, getLiveContextUsageVersion)
+  useSyncExternalStore(subscribeHelmFocus, getHelmLanesVersion, getHelmLanesVersion)
   const focused = getHelmFocus() === 'lanes'
   const cur = getHelmCursor('lanes')
   const focusedRecords = useSyncExternalStore(
@@ -391,25 +389,6 @@ function HelmLanesRailImpl({ width, mergedVitals = false, availRows }: { width: 
   const [phone, setPhone] = useState<LanesInput['phone']>(null)
   const solo = soloOf({ sessionCrew, viewingCrewmateTaskId: viewingCrewmateTaskId, mainChatTaskId, tasks, roster })
   const recent = useRecentSessions(solo)
-  const railWhyRef = React.useRef<Record<string, unknown> | null>(null)
-  fluxWhy('rail-lanes', railWhyRef, () => ({
-    width,
-    mergedVitals,
-    availRows,
-    tok,
-    activity,
-    ctxUsageVersion,
-    lanesVersion,
-    missionCard,
-    accent,
-    focusedRecords,
-    workRunSnap,
-    tasks,
-    roster,
-    viewingAgentTaskId: viewingCrewmateTaskId,
-    mainChatTaskId,
-    vitals: ledger,
-  }))
   const nowMs = Date.now()
   const published = getHelmRows('lanes')
   const input: LanesInput = {

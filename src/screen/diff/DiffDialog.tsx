@@ -1,4 +1,3 @@
-import { appendFileSync } from 'fs'
 import { isAbsolute, relative, resolve } from 'path'
 import * as React from 'react'
 import { useMemo, useRef, useState } from 'react'
@@ -11,7 +10,6 @@ import { useTurnDiffs, type TurnDiff } from './useTurnDiffs.js'
 import { useDiffData } from './useDiffData.js'
 import type { DiffData, DiffFile } from './useDiffData.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import type { Message } from '../../engine/message-shapes/message.js'
 import type { LocalJSXCommandOnDone } from '../../commands/catalogue/command.js'
 import type { StructuredPatchHunk } from '../../platform/text/diff.js'
@@ -51,24 +49,6 @@ function displayPathFor(filePath: string): string {
   if (!isAbsolute(filePath)) return filePath
   const rel = relative(getCwd(), filePath)
   return rel.startsWith('..') ? filePath : rel
-}
-
-function traceAction(
-  action: string,
-  viewMode: string,
-  selectedIndex: number,
-  hunkIndex: number,
-): void {
-  const path = flagEnv('MERCURY_DIFF_DEBUG')
-  if (!path) return
-  try {
-    appendFileSync(
-      path,
-      JSON.stringify({ action, viewMode, selectedIndex, hunkIndex }) + '\n',
-    )
-  } catch (error) {
-    passedOver(error)
-  }
 }
 
 const SUMMARY_SIDE_BY_SIDE_MIN_COLS = 100
@@ -160,10 +140,7 @@ function useDiffDialogBindings(args: DiffBindingArgs): void {
   const bind = (action: string, handler: () => void, active = true): void => {
     useKeybinding(
       action,
-      () => {
-        traceAction(action, viewMode, selectedIndex, clampedHunkIndex)
-        handler()
-      },
+      handler,
       { context: 'DiffDialog', isActive: keyActive && active },
     )
   }

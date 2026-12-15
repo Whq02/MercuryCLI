@@ -26,7 +26,6 @@ import type { PastedContent } from '../../platform/config/schema.js';
 import { logForDebugging } from '../../platform/logs/debugLog.js';
 import { createFileStateCacheWithSizeLimit, READ_FILE_STATE_CACHE_SIZE, type FileStateCache } from '../../platform/files/fileStateCache.js';
 import { createCommandInputMessage, createUserMessage, formatCommandInputTags, getUserMessageText } from '../../engine/messages/messages.js';
-import { submitTrace } from './submitTrace.js';
 import { RECEIPT_TIMEOUT_MS, SWITCH_STATUS_TIMEOUT_MS } from './limits.js';
 import type { ResumableListing } from './sessionShapes.js';
 import { openDialogCommand, queueBehindDialog } from './submit/dialogCommand.js';
@@ -209,7 +208,6 @@ export function useChatSubmit({ addNotification, removeNotification, setAppState
     const submittedAt = options?.submittedAt ?? new Date().toISOString();
     const text = input.trim();
     if (text === '') return;
-    submitTrace('repl-onSubmit', input, { fromKeybinding: options?.fromKeybinding === true, speculation: false, guardActive: isLoadingRef.current });
     const deps: SubmitDeps = { addNotification, removeNotification, setAppState, setInputValue, setInputMode, setPastedContents, authWallHold, repinToBottom, setToolJSX, getToolUseContext, paintScreenCommandReceipt, setSubmitCount, commandsRef, isLoadingRef, dialogInFlightRef, armedHandedBackRef, queuedDialogCommandsRef, getFocusedSeatLive, drainQueuedDialogCommand, onSubmitRef };
     const line = readSubmitLine(deps, input, helpers, options, submittedAt, text);
     const { seatCommand } = line;

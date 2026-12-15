@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { SESSION_VERBS } from '../../../daemon/runner-wire/sessionVerbs.js'
-import { submitTrace } from '../../../screen/chat/submitTrace.js'
 import type {
   CrewmateControlReceiptV1,
   BoardPostReceiptV1,
@@ -73,7 +72,6 @@ export class VerbsPart {
     const trimmed = text.trim()
     if (trimmed === '' || agentId === '') return REFUSED_EMPTY
     const clientMessageId = randomUUID()
-    submitTrace('connector-agent-note', trimmed, { agentId, clientMessageId })
     try {
       const { ensureOwnedDaemonWithOutcome } = await import('../../../daemon/switchboard/ensureDaemon.js')
       const ensured = await ensureOwnedDaemonWithOutcome({ allowRetry: true })

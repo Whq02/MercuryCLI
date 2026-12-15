@@ -2,7 +2,6 @@ import * as React from 'react'
 import { useCallback, useContext, useMemo, useRef } from 'react'
 import { useClaim, useMount } from '../effects/effects.js'
 import { createStore } from '../../platform/primitives/store.js'
-import { fluxMark } from '../../integrations/media-flux/fluxProbe.js'
 import {
   getDefaultAppState,
   type AppState,
@@ -48,7 +47,6 @@ export function AppStateProvider({
     storeRef.current = createStore<AppState>(
       initialState ?? getDefaultAppState(),
       change => {
-        fluxMark('appstate:set')
         onChangeAppState(change)
       },
     )
