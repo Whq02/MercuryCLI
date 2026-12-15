@@ -259,7 +259,6 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
 
   const toolAcc = new Map<number, ToolCallAccumulator>()
   const activeSlotByRawIndex = new Map<number, number>()
-  let usageSeen: ZaiUsage | undefined
   let finished = false
 
   try {
@@ -422,7 +421,6 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
           continue
         }
         for (const event of decodeChunk(parsed, toolAcc, activeSlotByRawIndex)) {
-          if (event.type === 'usage') usageSeen = event.usage
           if (event.type === 'finish') {
             finished = true
             const failureReasons: ZaiFinishReason[] = [
@@ -469,7 +467,6 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
     controller.abort()
   }
 
-  void usageSeen
 }
 
 
