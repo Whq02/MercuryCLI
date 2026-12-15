@@ -213,7 +213,7 @@ const notedOps: string[] = []
 
 export function noteBoardControl(
   outcome: BoardControlOutcomeV1,
-  opts: { opId?: string; atMs?: number } = {},
+  opts: { opId?: string } = {},
 ): AgentActivityV1[] {
   if (opts.opId !== undefined) {
     const key = `${outcome.verb} ${outcome.objectRef} ${opts.opId} ${outcome.outcome}`
@@ -221,7 +221,7 @@ export function noteBoardControl(
     notedOps.push(key)
     if (notedOps.length > 200) notedOps.splice(0, notedOps.length - 200)
   }
-  const atMs = opts.atMs ?? Date.now()
+  const atMs = Date.now()
   return ingestActivity({
     event: {
       sourceEventId: `board-control-${atMs}-${noteSeq++}`,

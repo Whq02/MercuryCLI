@@ -8,7 +8,7 @@ interface CloseChordStageSnapshot {
 }
 
 export interface CloseChordStage {
-  arm(sessionId: string, now?: number): void
+  arm(sessionId: string): void
   clear(): void
   standsFor(sessionId: string | null | undefined): boolean
   read(): CloseChordStageSnapshot | null
@@ -16,7 +16,7 @@ export interface CloseChordStage {
   dispose(): void
 }
 
-export function createCloseChordStage(windowMs: number = CLOSE_CHORD_STAGE_WINDOW_MS): CloseChordStage {
+export function createCloseChordStage(): CloseChordStage {
   let stage: CloseChordStageSnapshot | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   const listeners = new Set<() => void>()
@@ -38,13 +38,13 @@ export function createCloseChordStage(windowMs: number = CLOSE_CHORD_STAGE_WINDO
         if (stage !== next) return
         stage = null
         notify()
-      }, windowMs)
+      }, CLOSE_CHORD_STAGE_WINDOW_MS)
       timer.unref?.()
     }
     notify()
   }
   return {
-    arm: (sessionId, now = Date.now()) => set({ sessionId, at: now }),
+    arm: sessionId => set({ sessionId, at: Date.now() }),
     clear: () => {
       if (stage !== null) set(null)
     },

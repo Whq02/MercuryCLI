@@ -747,23 +747,19 @@ async function peekSettingsOf(
 }
 
 export interface BuildConcourseSnapshotOpts {
-  recordsDir?: string
-  draftDir?: string
   peekSessionId?: string
-  nowMs?: number
-  project?: ProjectIdentity
 }
 
 export async function buildConcourseSnapshot(
   opts: BuildConcourseSnapshotOpts = {},
 ): Promise<ConcourseSnapshotV1> {
-  const nowMs = opts.nowMs ?? Date.now()
+  const nowMs = Date.now()
   const workers = await import('../../daemon/concourse-workers/concourseWorkers.js')
   const obligations = await import('../../crew/crewmates/obligations.js')
   const { isProcessAlive } = await import('../../daemon/control/ownerWatch.js')
 
-  const project = opts.project ?? currentProject()
-  const allRecords = workers.listConcourseWorkers(null, opts.recordsDir)
+  const project = currentProject()
+  const allRecords = workers.listConcourseWorkers(null)
   const records = allRecords.filter(r => inProject(project, r.workspaceId))
   await obligations
     .foldLegacyObligationsIntoSwitchboardScope()
@@ -790,13 +786,13 @@ export async function buildConcourseSnapshot(
 
   const aliveById = new Map<string, boolean>()
   const workspaceOfRow = new Map<string, string>()
-  const seenAt = await readSessionSeenAt(opts.draftDir)
+  const seenAt = await readSessionSeenAt()
   const allRows: ConcourseRowV1[] = allRecords.map(rec => recordRowOf(rec, nowMs, seenAt, needsYouSessions, aliveById, workspaceOfRow, isProcessAlive))
 
   const sectionNotices: string[] = []
   try {
     const { readConcourseDispatchesStrict, normalizeHoldReason } = await import('../../daemon/concourse-workers/concourseDispatch.js')
-    const heldRows = Object.values(readConcourseDispatchesStrict(opts.recordsDir))
+    const heldRows = Object.values(readConcourseDispatchesStrict())
       .filter(d => d.state === 'queued' && d.sessionId === undefined && d.heldReason !== undefined)
       .filter(d => d.workspaceId === undefined || inProject(project, d.workspaceId))
       .map(d => {
@@ -838,7 +834,7 @@ export async function buildConcourseSnapshot(
 
   try {
     const { readCollisionEvidenceStrict } = await import('../../daemon/concourse-workers/collisions.js')
-    const retainedRows = readCollisionEvidenceStrict(opts.recordsDir)
+    const retainedRows = readCollisionEvidenceStrict()
       .filter(e => e.kind === 'authored-work-retained' && e.consumedAt === undefined && e.branchName !== undefined)
       .filter(e => inProject(project, e.workspaceId))
       .slice(-6)
@@ -877,10 +873,10 @@ export async function buildConcourseSnapshot(
 
   const { liveAll, peekRecord, scopeClear } = peekOf(rows, allRows, records, allRecords, aliveById, opts)
 
-  const draftFile = await draftStore(opts.draftDir).read()
+  const draftFile = await draftStore().read()
   const draft = draftFile.draft
   const draftCaret = Math.max(0, Math.min(draft.length, draftFile.draftCaret ?? draft.length))
-  const seedOverrides = await readConcourseSeedOverrides(opts.draftDir)
+  const seedOverrides = await readConcourseSeedOverrides()
   const projectLabel = project.name
   let hostSessionId: string | undefined
   try {
@@ -939,7 +935,7 @@ export async function buildConcourseSnapshot(
         isolation?: 'worktree-isolated' | 'read-only' | 'exclusive'
       } = { ...dispatchSeedInputs(seedOverrides, getCwd()) }
       if (seedOverrides.isolation === undefined) delete previewReq.isolation
-      const pf = await preflightConcourseDispatch(previewReq, opts.recordsDir)
+      const pf = await preflightConcourseDispatch(previewReq)
       preflight = pf.ok ? { ok: true, refusals: [] } : { ok: false, refusals: pf.refusals.map(r => r.reason).slice(0, 3) }
     } catch {
       preflight = undefined
@@ -1224,7 +1220,7 @@ function scopeDetailOf(
   if (!scopeClear && peekRecord !== null) {
     try {
       const evidence = workers
-        .readCollisionEvidence(opts.recordsDir)
+        .readCollisionEvidence()
         .filter(e => e.workspaceId === peekRecord.workspaceId && e.kind === 'exclusive-overlap')
       const latest = evidence[evidence.length - 1]
       if (latest !== undefined) {

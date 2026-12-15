@@ -360,7 +360,8 @@ export function cycleSurface(dir: 1 | -1): StripOutcome {
 
 type ConcoursePolicy = 'off' | 'auto' | 'always'
 
-export function resolveConcoursePolicy(env: NodeJS.ProcessEnv = hostEnv()): ConcoursePolicy {
+export function resolveConcoursePolicy(): ConcoursePolicy {
+  const env = hostEnv()
   let raw: string | undefined
   for (const spelling of flagSpellings('MERCURY_CONCOURSE')) {
     raw = env[spelling]
@@ -386,10 +387,8 @@ export interface InitialSurfaceResolution {
   liveWorkers?: number
 }
 
-export async function resolveInitialSurface(
-  opts: { env?: NodeJS.ProcessEnv; recordsDir?: string } = {},
-): Promise<InitialSurfaceResolution> {
-  const policy = stripStops(stripFacts()).includes('concourse') ? resolveConcoursePolicy(opts.env) : 'off'
+export async function resolveInitialSurface(): Promise<InitialSurfaceResolution> {
+  const policy = stripStops(stripFacts()).includes('concourse') ? resolveConcoursePolicy() : 'off'
   let bootMenuArmed = false
   try {
     const handover = await import('../../platform/substrate/splashHandover.js')
@@ -438,7 +437,7 @@ export async function resolveInitialSurface(
   let live = 0
   try {
     const workers = await import('../../daemon/concourse-workers/concourseWorkers.js')
-    live = workers.countLiveConcourseWorkers(opts.recordsDir)
+    live = workers.countLiveConcourseWorkers()
   } catch {
     live = 0
   }
