@@ -15,9 +15,9 @@ function readAnthropicApiKey(): { key: string | null; source: ApiKeySource } {
 
 export function anthropicSlots(reads: AccountSlotReads): AccountSlot[] {
   const scopes = (reads.scanScopes ?? scanAccountScopes)()
-  const subscriberSeat = reads.familyReads?.claudeSubscriber?.() ?? isClaudeAISubscriber()
+  const subscriberSeat = isClaudeAISubscriber()
   const signInEmail = (scope: AccountScope): string | undefined =>
-    scope.isCurrent ? anthropicSignInEmail(reads.familyReads) : undefined
+    scope.isCurrent ? anthropicSignInEmail() : undefined
   const signInExpired = (scope: AccountScope): boolean =>
     scope.isCurrent && scope.authed && !scope.foreignHarness && (reads.anthropicSignInExpired ?? isAnthropicOAuthSignInExpired)()
   const slots: AccountSlot[] = scopes

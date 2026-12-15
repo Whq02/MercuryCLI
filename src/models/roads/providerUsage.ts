@@ -152,11 +152,7 @@ export interface ProviderFamilyPresence {
 
 export interface ProviderFamilyReads {
   claudeSubscriber?: () => boolean
-  subscriptionType?: () => string | null
   anthropicApiKeyPresent?: () => boolean
-  bearerTokenSource?: () => { source: string; hasToken: boolean }
-  anthropicEmail?: () => string | undefined
-  engineIdentity?: (id: ProviderFamilyId) => string | undefined
 }
 
 export function presenceIdentityWords(
@@ -199,11 +195,11 @@ export function anthropicCredentialPresence(
 ): { credentialed: boolean; credentialLabel?: string; identity?: string; expired?: boolean } {
   if (reads === undefined) invalidateOnDiskChange()
   const subscriber = reads?.claudeSubscriber?.() ?? isClaudeAISubscriber()
-  const plan = reads?.subscriptionType?.() ?? getSubscriptionType()
+  const plan = getSubscriptionType()
   const keyPresent =
     reads?.anthropicApiKeyPresent?.() ??
     hasResolvableApiKey()
-  const bearer = reads?.bearerTokenSource?.() ?? readBearerTokenSource()
+  const bearer = readBearerTokenSource()
   const envBearer =
     bearer.hasToken && bearer.source !== 'claude.ai' && bearer.source !== 'credentials.keyCommand' && bearer.source !== 'none'
   const credentialLabel = subscriber
@@ -221,7 +217,7 @@ export function anthropicCredentialPresence(
       return false
     }
   })()
-  const identity = subscriber ? anthropicSignInEmail(reads) : undefined
+  const identity = subscriber ? anthropicSignInEmail() : undefined
   return {
     credentialed: credentialLabel !== undefined,
     ...(credentialLabel !== undefined ? { credentialLabel } : {}),
@@ -230,9 +226,9 @@ export function anthropicCredentialPresence(
   }
 }
 
-export function anthropicSignInEmail(reads?: ProviderFamilyReads): string | undefined {
+export function anthropicSignInEmail(): string | undefined {
   try {
-    const email = reads?.anthropicEmail ? reads.anthropicEmail() : anthropicCredentialAccount(getClaudeAIOAuthTokens())?.email
+    const email = anthropicCredentialAccount(getClaudeAIOAuthTokens())?.email
     return typeof email === 'string' && email.trim() !== '' ? email.trim() : undefined
   } catch (error) {
     passedOver(error)
@@ -256,7 +252,6 @@ function snapshotProviders(): ProviderSnapshot['providers'] {
 
 export function providerFamilyPresences(
   providers: ProviderSnapshot['providers'] = snapshotProviders(),
-  reads?: ProviderFamilyReads,
 ): ProviderFamilyPresence[] {
   return providers.map((provider): ProviderFamilyPresence => {
     if (provider.id === 'anthropic') {
@@ -264,11 +259,11 @@ export function providerFamilyPresences(
         id: provider.id,
         available: provider.available,
         ...(provider.reason !== undefined ? { reason: provider.reason } : {}),
-        ...anthropicCredentialPresence(reads),
+        ...anthropicCredentialPresence(),
       }
     }
     const account = provider.description.account
-    const identity = account.kind !== 'none' ? (reads?.engineIdentity ?? engineIdentityLive)(provider.id) : undefined
+    const identity = account.kind !== 'none' ? engineIdentityLive(provider.id) : undefined
     return {
       id: provider.id,
       available: provider.available,
@@ -853,7 +848,7 @@ function extraUsageDisabledWords(reason: string | undefined): string {
 
 export function anthropicExtraUsageCarry(reads?: ActiveUsageReads): UsageCarryView {
   const record = (reads?.anthropicExtraUsage ?? getEndpointExtraUsage)()
-  const limits = reads?.anthropicLimits?.() ?? (reads === undefined ? currentLimits : undefined)
+  const limits = (reads === undefined ? currentLimits : undefined)
   const stamp = record !== null ? { source: record.source, observedAtMs: record.observedAtMs, freshForMs: usageStaleAfterMs() } : {}
   if (record !== null && record.stated && record.enabled && record.limitReached === true) {
     return { state: 'nothing', display: `extra usage limit reached — ${CARRY_NOTHING_TAIL}`, compact: 'extra usage limit reached', ...stamp }

@@ -2,7 +2,7 @@ import { signInLedgerEpoch } from '../sign-in/account-ledger/signInLedger.js'
 import { credentialEnvNames } from '../sign-in/account-ledger/providerSecrets.js'
 import { accountIdentityShown, familyAccountWord } from '../wallet/identityWords.js'
 import { catalogueEpoch } from './catalogueEpoch.js'
-import { deriveFamilySlotGroups, deriveOneFamilySlotGroup, type AccountSlot, type AccountSlotReads, type FamilySlotGroup } from './accountSlots.js'
+import { deriveFamilySlotGroups, deriveOneFamilySlotGroup, type AccountSlot, type FamilySlotGroup } from './accountSlots.js'
 import { credentialGeneration } from '../wallet/wallet.js'
 import { presenceIdentityWords, providerFamilyPresences, type ProviderFamilyPresence } from './providerUsage.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -85,8 +85,7 @@ function memoKey(): string {
   return `${signInLedgerEpoch()}:${catalogueEpoch()}:${env}:${presenceDigest()}`
 }
 
-function familyGroups(reads?: AccountSlotReads): FamilySlotGroup[] {
-  if (reads !== undefined) return deriveFamilySlotGroups(undefined, reads)
+function familyGroups(): FamilySlotGroup[] {
   const key = memoKey()
   const now = Date.now()
   if (memo !== null && memo.key === key && now - memo.at < IDENTITY_MEMO_MS) return memo.groups
@@ -101,8 +100,8 @@ function familyGroups(reads?: AccountSlotReads): FamilySlotGroup[] {
   return groups
 }
 
-export function providerIdentityLine(family: string, reads?: AccountSlotReads): ProviderIdentityLine {
-  const group = familyGroups(reads).find(candidate => candidate.family.id === family)
+export function providerIdentityLine(family: string): ProviderIdentityLine {
+  const group = familyGroups().find(candidate => candidate.family.id === family)
   if (group === undefined) return { kind: 'none', text: NO_ACCOUNT_WORDS }
   return providerIdentityLineOf(group.family, group.slots)
 }
@@ -142,10 +141,10 @@ export function credentialOfSentSecrets(family: string, fingerprints: readonly s
   return slots.some(slot => slot.keyFingerprint === undefined) ? 'sign-in' : undefined
 }
 
-export function shownIdentityWords(family: string, words: string, shown: boolean = accountIdentityShown(), reads?: AccountSlotReads): string {
+export function shownIdentityWords(family: string, words: string, shown: boolean = accountIdentityShown()): string {
   if (shown) return words
   const bare = words.replace(/\s*…\S+$/, '')
-  const identity = familyGroups(reads).find(candidate => candidate.family.id === family)?.family.identity?.trim()
+  const identity = familyGroups().find(candidate => candidate.family.id === family)?.family.identity?.trim()
   const carries = bare.includes('@') || (identity !== undefined && identity !== '' && bare.includes(identity))
   return carries ? (familyAccountWord(family) ?? 'signed in') : bare
 }

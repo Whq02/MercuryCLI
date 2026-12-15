@@ -1,5 +1,5 @@
 import type { AccountScope } from '../../sign-in/account-ledger/scopeScan.js'
-import type { ProviderFamilyPresence, ProviderFamilyReads } from '../providerUsage.js'
+import type { ProviderFamilyPresence } from '../providerUsage.js'
 import type { ApiKeySource } from '../../sign-in/credentials/auth.js'
 import type { OpenaiAccountRef } from '../openai/openaiAccounts.js'
 import type { OpenrouterMintedKey } from '../openrouter/openrouterAccounts.js'
@@ -84,7 +84,6 @@ export interface FamilySlotGroup {
 }
 
 export interface AccountSlotReads {
-  familyReads?: ProviderFamilyReads
   scanScopes?: () => AccountScope[]
   anthropicSignInExpired?: () => boolean
   anthropicApiKey?: () => { key: string | null; source: ApiKeySource }

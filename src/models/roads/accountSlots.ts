@@ -5,7 +5,7 @@ import {
 import {
   providerFamilyPresences,
 } from './providerUsage.js'
-import type { FamilySlotGroup, AccountSlotReads } from './account-slots/shapes.js'
+import type { FamilySlotGroup } from './account-slots/shapes.js'
 export type { AccountSlot, FamilySlotGroup, AccountSlotReads } from './account-slots/shapes.js'
 export { familyDisplayName, familySigninCeiling, type SlotIdentities, slotSigninState, scopeSlotTail, familyRouteWords, familyAbsentWords, familySigninSummary } from './account-slots/signin.js'
 export { mainLoopIdentity } from './account-slots/mainLoopIdentity.js'
@@ -28,71 +28,70 @@ export { credentialStoreLeftWords, executeSlotRemoval, familiesRefusedIn, signOu
 
 export function deriveFamilySlotGroups(
   providers: ProviderSnapshot['providers'] = buildProviderSnapshot().providers,
-  reads: AccountSlotReads = {},
 ): FamilySlotGroup[] {
-  return providerFamilyPresences(providers, reads.familyReads).map(family => ({ family, slots: slotsOfFamily(family, providers, reads) }))
+  return providerFamilyPresences(providers).map(family => ({ family, slots: slotsOfFamily(family, providers) }))
 }
 
 export function deriveOneFamilySlotGroup(familyId: string): FamilySlotGroup | undefined {
   const providers = buildProviderSnapshot().providers
   const family = providerFamilyPresences(providers).find(candidate => candidate.id === familyId)
-  return family === undefined ? undefined : { family, slots: slotsOfFamily(family, providers, {}) }
+  return family === undefined ? undefined : { family, slots: slotsOfFamily(family, providers) }
 }
 
-function slotsOfFamily(family: FamilySlotGroup['family'], providers: ProviderSnapshot['providers'], reads: AccountSlotReads): FamilySlotGroup['slots'] {
+function slotsOfFamily(family: FamilySlotGroup['family'], providers: ProviderSnapshot['providers']): FamilySlotGroup['slots'] {
   return (
         family.id === 'anthropic'
-          ? anthropicSlots(reads)
+          ? anthropicSlots({})
           : family.id === 'openai'
-            ? openaiSlots(reads)
+            ? openaiSlots({})
             : family.id === 'zai'
-              ? zaiSlots(reads)
+              ? zaiSlots({})
               : family.id === 'openrouter'
-                ? openrouterSlots(reads)
+                ? openrouterSlots({})
                 : family.id === 'gemini'
-                  ? geminiSlots(reads)
+                  ? geminiSlots({})
                   : family.id === 'moonshot'
-                    ? moonshotSlots(reads)
+                    ? moonshotSlots({})
                     : family.id === 'deepseek'
-                      ? deepseekSlots(reads)
+                      ? deepseekSlots({})
                       : family.id === 'xai'
-                        ? xaiSlots(reads)
+                        ? xaiSlots({})
                         : family.id === 'meta'
-                          ? metaSlots(reads)
+                          ? metaSlots({})
                           : family.id === 'zen'
-                            ? zenSlots(reads)
+                            ? zenSlots({})
                           : family.id === 'minimax'
-                            ? minimaxSlots(reads)
+                            ? minimaxSlots({})
                           : family.id === 'together'
-                            ? togetherSlots(reads)
+                            ? togetherSlots({})
                           : family.id === 'cohere'
-                            ? cohereSlots(reads)
+                            ? cohereSlots({})
                           : family.id === 'groq'
-                            ? groqSlots(reads)
+                            ? groqSlots({})
                           : family.id === 'melious'
-                            ? meliousSlots(reads)
+                            ? meliousSlots({})
                           : family.id === 'orcarouter'
-                            ? orcarouterSlots(reads)
+                            ? orcarouterSlots({})
                           : family.id === 'cerebras'
-                            ? cerebrasSlots(reads)
+                            ? cerebrasSlots({})
                           : family.id === 'fireworks'
-                            ? fireworksSlots(reads)
+                            ? fireworksSlots({})
                           : family.id === 'qwen'
-                            ? qwenSlots(reads)
+                            ? qwenSlots({})
                           : family.id === 'devin'
-                            ? devinSlots(reads)
+                            ? devinSlots({})
                           : family.id === 'bedrock'
-                            ? bedrockSlots(reads)
+                            ? bedrockSlots({})
                           : family.id === 'openai-compat'
-                            ? compatSlots(reads)
+                            ? compatSlots({})
                             : family.id === 'huggingface'
-                              ? huggingfaceSlots(reads)
+                              ? huggingfaceSlots({})
                               : family.id === 'local'
-                                ? localSlots(reads)
+                                ? localSlots({})
                                 : family.id === 'mistral'
-                                  ? mistralSlots(reads)
+                                  ? mistralSlots({})
                                   : family.id === 'nous'
-                                    ? nousSlots(reads)
+                                    ? nousSlots({})
                                     : genericSlots(
                                     family,
                                     providers.find(provider => provider.id === family.id),
