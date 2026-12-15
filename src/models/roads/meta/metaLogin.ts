@@ -168,7 +168,6 @@ export type MetaDeviceLoginEvent =
 
 export interface MetaDeviceLoginArgs {
   io?: MetaOauthIo
-  sleep?: (ms: number) => Promise<void>
   cancelled?: () => boolean
   onEvent?: (event: MetaDeviceLoginEvent) => void
 }
@@ -202,7 +201,6 @@ function metaMuseCodeUsageReceiptLine(usage?: MetaSubsUsageRecord): string | und
 
 export async function runMetaDeviceLogin(args: MetaDeviceLoginArgs = {}): Promise<MetaDeviceLoginOutcome> {
   const { io, onEvent } = args
-  const pause = args.sleep ?? sleep
   const cancelled = args.cancelled ?? (() => false)
   const env = io?.env ?? hostEnv()
   const now = (): number => io?.now?.() ?? Date.now()
@@ -230,7 +228,7 @@ export async function runMetaDeviceLogin(args: MetaDeviceLoginArgs = {}): Promis
         receipt: 'Meta sign-in expired before the code was entered — retry from /logins meta.',
       }
     }
-    await pause(intervalSec * 1000)
+    await sleep(intervalSec * 1000)
     if (cancelled()) return { ok: false, code: 'cancelled', receipt: 'Meta sign-in cancelled — nothing stored.' }
     polls += 1
     const result = await pollMetaDeviceToken(start, io)

@@ -149,9 +149,9 @@ function armIdleClose(entry: HeldSocket): void {
   entry.idleTimer.unref?.()
 }
 
-async function connectHeld(key: string, url: string, headers: Record<string, string>, now: () => number): Promise<HeldSocket> {
+async function connectHeld(key: string, url: string, headers: Record<string, string>): Promise<HeldSocket> {
   const socket = await openSocket(url, { 'user-agent': getUserAgent(), ...headers })
-  const entry: HeldSocket = { key, socket, openedAtMs: now(), lastResponseId: undefined, heldInput: null, inFlight: false, closed: false, queue: [], waiter: null, idleTimer: null }
+  const entry: HeldSocket = { key, socket, openedAtMs: Date.now(), lastResponseId: undefined, heldInput: null, inFlight: false, closed: false, queue: [], waiter: null, idleTimer: null }
   await new Promise<void>((resolve, reject) => {
     let settled = false
     const timer = startTimeout(() => {
@@ -206,7 +206,6 @@ export interface OpenaiSocketOptions {
   idleTimeoutMs?: number
   onStreamActivity?: (atMs: number) => void
   firstByte?: { cold: boolean; promptTokens: number; model: string; attempt?: number; onWait?: (wait: RequestWaitV1 | null) => void }
-  now?: () => number
 }
 
 export type SocketRoadOutcome = { kind: 'served' } | { kind: 'fell-back'; why: string }
@@ -223,24 +222,23 @@ function socketCreateFrame(request: OpenaiResponsesRequest, previousResponseId: 
 
 export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOptions): AsyncGenerator<OpenaiStreamEvent, SocketRoadOutcome> {
   noteRequestHeaders(new Headers(options.headers))
-  const now = options.now ?? Date.now
   const key = socketRoadKey(options.baseUrl, options.headers, options.owner)
   const ledger = ledgerOf(key)
-  if (ledger.restUntilMs > now()) return { kind: 'fell-back', why: `the socket road rests after ${SOCKET_FAULTS_BEFORE_REST} faults in a row` }
+  if (ledger.restUntilMs > Date.now()) return { kind: 'fell-back', why: `the socket road rests after ${SOCKET_FAULTS_BEFORE_REST} faults in a row` }
   const url = responsesSocketUrl(options.baseUrl)
 
   let entry = held.get(key)
-  if (entry !== undefined && (entry.closed || entry.inFlight || now() - entry.openedAtMs >= SOCKET_ROTATION_MS)) {
+  if (entry !== undefined && (entry.closed || entry.inFlight || Date.now() - entry.openedAtMs >= SOCKET_ROTATION_MS)) {
     if (!entry.inFlight) dropHeld(entry)
     entry = undefined
   }
   if (entry === undefined) {
     try {
-      entry = await connectHeld(key, url, options.headers, now)
+      entry = await connectHeld(key, url, options.headers)
       ledger.opened += 1
     } catch (error) {
       ledger.faults += 1
-      if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = now() + SOCKET_REST_MS
+      if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = Date.now() + SOCKET_REST_MS
       ledger.fellBack += 1
       return { kind: 'fell-back', why: `connect: ${error instanceof Error ? error.message : String(error)}` }
     }
@@ -260,7 +258,7 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
     promptTokens: options.firstByte?.promptTokens ?? 0,
     model: options.firstByte?.model ?? 'the model',
     budgetMs: firstByteBudgetMs({ cold: options.firstByte?.cold === true, promptTokens: options.firstByte?.promptTokens ?? 0, idleMs }),
-    sinceMs: now(),
+    sinceMs: Date.now(),
     attempt: options.firstByte?.attempt ?? 1,
   }
 
@@ -319,7 +317,7 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
         options.firstByte?.onWait?.(null)
       }
       framesSeen += 1
-      options.onStreamActivity?.(now())
+      options.onStreamActivity?.(Date.now())
 
       if (frame.kind === 'close' || frame.kind === 'error') {
         const cancelled = options.signal?.aborted === true
@@ -334,7 +332,7 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
         }
         if (!outputStarted) {
           ledger.faults += 1
-          if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = now() + SOCKET_REST_MS
+          if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = Date.now() + SOCKET_REST_MS
           ledger.fellBack += 1
           const why = frame.kind === 'close' ? `the socket closed before the response began (${frame.code ?? 'no code'}${frame.code === SOCKET_MESSAGE_TOO_LARGE_CLOSE ? ', message too large' : ''})` : `socket error before the response began: ${frame.message}`
           return { kind: 'fell-back', why }
@@ -375,7 +373,7 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
         }
         dropHeld(socket)
         ledger.faults += 1
-        if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = now() + SOCKET_REST_MS
+        if (ledger.faults >= SOCKET_FAULTS_BEFORE_REST) ledger.restUntilMs = Date.now() + SOCKET_REST_MS
         ledger.fellBack += 1
         return { kind: 'fell-back', why: `the socket answered an error before the response began (${String(inner.code ?? record.status ?? 'no code')})` }
       }

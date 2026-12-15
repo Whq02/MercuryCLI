@@ -78,13 +78,11 @@ export type NousDeviceLoginEvent =
 
 export async function runNousDeviceLogin(args: {
   io?: NousOauthIo
-  sleep?: (ms: number) => Promise<void>
   cancelled?: () => boolean
   onEvent?: (event: NousDeviceLoginEvent) => void
 } = {}): Promise<{ ok: boolean; receipt: string; settledAfterCancel?: true }> {
   const cancelled = args.cancelled ?? (() => false)
   const now = args.io?.now ?? Date.now
-  const pause = args.sleep ?? sleep
   const fail = (what: string): { ok: false; receipt: string } => ({ ok: false, receipt: `${what} — nothing stored. ${NOUS_KEY_LEG_OFFER}` })
   args.onEvent?.({ phase: 'starting' })
   await peekNousClient(args.io).catch(passedOverAs(undefined))
@@ -99,7 +97,7 @@ export async function runNousDeviceLogin(args: {
   let interval = start.intervalSec
   args.onEvent?.({ phase: 'waiting', start, polls })
   while (!cancelled() && now() < start.expiresAtMs) {
-    await pause(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - now())))
+    await sleep(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - now())))
     if (cancelled() || now() >= start.expiresAtMs) break
     let result: Awaited<ReturnType<typeof pollNousDeviceToken>>
     try {

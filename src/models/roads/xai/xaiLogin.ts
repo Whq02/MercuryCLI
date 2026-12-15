@@ -74,13 +74,11 @@ export type XaiDeviceLoginEvent =
   | { phase: 'waiting'; start: XaiDeviceAuthStart; polls: number; note?: string }
 export async function runXaiDeviceLogin(args: {
   io?: XaiOauthIo
-  sleep?: (ms: number) => Promise<void>
   cancelled?: () => boolean
   onEvent?: (event: XaiDeviceLoginEvent) => void
 } = {}): Promise<{ ok: boolean; receipt: string; settledAfterCancel?: true }> {
   const cancelled = args.cancelled ?? (() => false)
   const now = args.io?.now ?? Date.now
-  const pause = args.sleep ?? sleep
   args.onEvent?.({ phase: 'starting' })
   let start: XaiDeviceAuthStart
   try { start = await startXaiDeviceAuth(args.io) } catch (error) {
@@ -90,7 +88,7 @@ export async function runXaiDeviceLogin(args: {
   let interval = start.intervalSec
   args.onEvent?.({ phase: 'waiting', start, polls })
   while (!cancelled() && now() < start.expiresAtMs) {
-    await pause(Math.min(interval * 1000, start.expiresAtMs - now()))
+    await sleep(Math.min(interval * 1000, start.expiresAtMs - now()))
     if (cancelled() || now() >= start.expiresAtMs) break
     let result: Awaited<ReturnType<typeof pollXaiDeviceToken>>
     try { result = await pollXaiDeviceToken(start, args.io) } catch {

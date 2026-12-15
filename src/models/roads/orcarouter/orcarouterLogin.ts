@@ -60,14 +60,12 @@ function trustedUrl(raw: unknown, origin: string): string {
 
 export async function runOrcarouterDeviceLogin(args: {
   io?: LoginIo
-  sleep?: (ms: number) => Promise<void>
   cancelled?: () => boolean
   onEvent?: (event: OrcarouterDeviceLoginEvent) => void
 } = {}): Promise<{ ok: boolean; receipt: string; settledAfterCancel?: true }> {
   const io = args.io ?? {}
   const now = io.now ?? Date.now
   const cancelled = args.cancelled ?? (() => false)
-  const pause = args.sleep ?? sleep
   const fail = (message: string): { ok: false; receipt: string } => ({ ok: false, receipt: `${message} — /logins orcarouter retries or stores an API key.` })
   const request = async (url: string, body?: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> => {
     const response = await fetchWithProviderDeadline(io.fetchImpl ?? getApiFetch(), 'orcarouter', 15_000, url, {
@@ -108,7 +106,7 @@ export async function runOrcarouterDeviceLogin(args: {
   let polls = 0
   args.onEvent?.({ phase: 'waiting', start, polls })
   while (!cancelled() && now() < start.expiresAtMs) {
-    await pause(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - now())))
+    await sleep(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - now())))
     if (cancelled() || now() >= start.expiresAtMs) break
     let result: Awaited<ReturnType<typeof request>>
     try { result = await request(`${issuer}/api/v1/auth/device/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: start.deviceCode }) }

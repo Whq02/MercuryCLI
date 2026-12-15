@@ -23,7 +23,6 @@ type HuggingfaceDeviceLoginEvent =
 
 export interface HuggingfaceDeviceLoginArgs {
   io?: HuggingfaceOauthIo
-  sleep?: (ms: number) => Promise<void>
   cancelled?: () => boolean
   onEvent?: (event: HuggingfaceDeviceLoginEvent) => void
   refreshCatalogue?: () => Promise<{ models: unknown[]; lastError?: string } | null>
@@ -62,7 +61,6 @@ export async function runHuggingfaceDeviceLogin(
   args: HuggingfaceDeviceLoginArgs = {},
 ): Promise<HuggingfaceDeviceLoginOutcome> {
   const { io, onEvent } = args
-  const pause = args.sleep ?? sleep
   const cancelled = args.cancelled ?? (() => false)
   const refresh = args.refreshCatalogue ?? (() => refreshHuggingfaceCatalogue({ force: true }).catch(passedOverAs(null)))
   const now = (): number => io?.now?.() ?? Date.now()
@@ -91,7 +89,7 @@ export async function runHuggingfaceDeviceLogin(
         receipt: 'Hugging Face sign-in expired before the code was entered — retry from /logins.',
       }
     }
-    await pause(intervalSec * 1000)
+    await sleep(intervalSec * 1000)
     if (cancelled())
       return { ok: false, code: 'cancelled', receipt: 'Hugging Face sign-in cancelled — nothing stored.' }
     polls += 1

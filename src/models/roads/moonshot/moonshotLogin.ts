@@ -31,7 +31,6 @@ type KimiDeviceLoginEvent =
 export interface KimiDeviceLoginArgs {
   region: KimiRegion
   io?: MoonshotOauthIo & MoonshotUsageIo
-  sleep?: (ms: number) => Promise<void>
   cancelled?: () => boolean
   onEvent?: (event: KimiDeviceLoginEvent) => void
 }
@@ -70,7 +69,6 @@ function kimiUsageReceiptLine(usage: KimiManagedUsage): string {
 
 export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<KimiDeviceLoginOutcome> {
   const { region, io, onEvent } = args
-  const pause = args.sleep ?? sleep
   const cancelled = args.cancelled ?? (() => false)
   const env = io?.env ?? hostEnv()
   const now = (): number => io?.now?.() ?? Date.now()
@@ -103,7 +101,7 @@ export async function runKimiDeviceLogin(args: KimiDeviceLoginArgs): Promise<Kim
         receipt: 'Kimi sign-in expired before the code was entered — retry from /logins moonshot.',
       }
     }
-    await pause(intervalSec * 1000)
+    await sleep(intervalSec * 1000)
     if (cancelled()) return { ok: false, code: 'cancelled', receipt: 'Kimi sign-in cancelled — nothing stored.' }
     polls += 1
     const result = await pollMoonshotDeviceToken(start, { ...io, region })
