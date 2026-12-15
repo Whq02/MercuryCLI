@@ -127,7 +127,7 @@ of the session tells you once why and which shell serves instead.
 
 ## 3. Install Node 26
 
-Mercury runs on Node **26.x** (`>=26.14.0 <27`). Proof suites run on the exact patch in `.node-version` (currently `26.14.0`), first on PATH.
+Mercury runs on Node **26.x** (`>=26.14.0 <27`).
 
 Check:
 

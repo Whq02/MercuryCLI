@@ -64,7 +64,7 @@ does not carry lists them:
   third party's builds, named as such in the lock; and
   emacs-lisp from the `tree-sitter-wasms` pack. There is no postinstall:
   you prepare the cache with `bun run scripts/vendor/fetch-grammars.ts`
-  (the one network step; `--check` validates the cache offline) and
+  (the one network step) and
   rebuild. Release archives carry all 57. A local build without the cache
   says so at build time (`vendored WITHOUT them`), the manifest records
   `degraded: structure-polyglot-extended` and `mercury health` names it; the

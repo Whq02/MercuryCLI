@@ -71,6 +71,6 @@ After the four POSIX archives have been finalized, signed, checksummed and publi
 node scripts/release/refresh-nix-release-pins.mjs --version 1.0.11 --archives release-out
 ```
 
-The script reads that directory's `SHA256SUMS.txt`, verifies each archive's hash and deep signed version/target, checks the complete declared payload, and atomically writes `nix/release.json`. A missing archive, unsigned name, incomplete record or mismatched identity leaves the previous pins untouched. `--check` performs the same verification and compares the pins without writing them; `--sums` and `--out` select other input/output paths.
+The script reads that directory's `SHA256SUMS.txt`, verifies each archive's hash and deep signed version/target, checks the complete declared payload, and atomically writes `nix/release.json`. A missing archive, unsigned name, incomplete record or mismatched identity leaves the previous pins untouched. `--sums` and `--out` select other input/output paths.
 
 The pin update rides the existing post-release documentation commit, after the asset URLs exist. It never rebuilds an archive, changes signed bytes or pushes a commit. Do not edit the four hashes by hand.

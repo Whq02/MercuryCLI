@@ -162,14 +162,6 @@ A mapped test that also changed, uses a changed symbol or imports the change
 keeps that reason and is listed once. A mapped test that otherwise only shares
 a package with the change is listed as declared.
 
-The combined check of `finish` and of a fold selects tests for the files both
-contributors changed and for the files where their changes meet. It also takes
-the mapped tests of those files: at most eight, in the order the map lists
-them, and only those collected by a main Jest, Vitest, `node --test` or pytest
-run that the Test tool can repeat. A configured `fold.verifyCmd` takes
-precedence. Mercury does not build the product first. A mapped test must
-build or find what it needs, as it does under the project's own test command.
-
 `impact` says under `Limits` what the map could not give:
 
 - the file is not JSON or not of the shape above; it then declares nothing;

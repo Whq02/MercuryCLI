@@ -292,23 +292,6 @@ It names the passing check and the unresolved checkout failure, even after
 you resume. A passing check gives a receipt for that check, not for the
 whole project. `selected tests only` means the test run covered a selection.
 
-`finish` with `verdict: "completed"` checks the contributors' work together.
-The latest check must have passed on the current files after the last
-change. In a project with no test or build setup, reading every changed
-file back in full counts as a check. If anything is missing, the record
-stays open and names what remains.
-
-When contributors change different files, the combined check looks for
-JavaScript, TypeScript and Python files that import both changes. It follows
-direct imports, one intervening file and workspace package names. Up to
-eight of the nearest matches join the files both contributors changed for
-test selection. A test is selected when it imports one of those files,
-directly or through other files; a shared package name or file name alone
-selects nothing. Of the tests that reach a file only through other files,
-the eight nearest are run and the result counts the rest. It also says when
-it found no such test for a match or when it could not read all the
-imports. It does not start a language server.
-
 ## Flags
 
 All rows live in the in-code registry (`src/platform/substrate/flagRegistry.ts`;

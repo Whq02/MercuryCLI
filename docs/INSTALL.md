@@ -154,9 +154,6 @@ To build from source, you need:
   VS Code terminal. See
   [INSTALL-WINDOWS-FROM-SOURCE.md](INSTALL-WINDOWS-FROM-SOURCE.md).
 
-Proof suites run on the Node first on PATH, which must be the patch in
-`.node-version`; `bun run setup` puts it in `vendor/node/extracted/<platform>/bin`.
-
 Launchers select Node in this order: the explicit `MERCURY_NODE` binary, the
 bundled runtime, then a compatible Node installation on PATH. If the runtime
 is missing, the launcher reports an error.
@@ -277,7 +274,7 @@ first run. On Windows, run `node dist\mercury.mjs` directly.
 
 ### Installing a source build as a command
 
-`scripts/ops/deploy-runtime.sh` publishes a clean-tree build to a fresh
+`scripts/ops/deploy-runtime.sh` publishes the build to a fresh
 `<config home>/runtime/builds/<build>` folder, with the native launcher built
 for this machine beside it (this needs a Rust toolchain, `cargo`), and points
 `runtime/current` at it (`runtime/dist` is the older name for the same link).
