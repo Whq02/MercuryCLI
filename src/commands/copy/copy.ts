@@ -9,7 +9,7 @@ import { stripPromptXMLTags } from '../../engine/messages/messages.js'
 
 const LOOK_BACK_CAP = 20
 
-export const COPY_WORDS = {
+const COPY_WORDS = {
   copied: (characters: number) => `copied · ${characters} characters`,
   copiedThroughTerminal: (characters: number) =>
     `copied through the terminal · ${characters} characters (if nothing pastes, allow clipboard writes in your terminal)`,
@@ -21,7 +21,7 @@ export const COPY_WORDS = {
   usage: (received: string) => `/copy takes a whole number (1 is the last reply) or code; received: ${received}`,
 } as const
 
-export function collectReplies(messages: readonly Message[]): string[] {
+function collectReplies(messages: readonly Message[]): string[] {
   const replies: string[] = []
   let open: { id: string; parts: string[] } | null = null
   const close = (): void => {
@@ -57,7 +57,7 @@ export function collectReplies(messages: readonly Message[]): string[] {
   return replies
 }
 
-export function fencedCodeBlocks(text: string): string[] {
+function fencedCodeBlocks(text: string): string[] {
   const tokens = marked.lexer(stripPromptXMLTags(text))
   const blocks: string[] = []
   for (const token of tokens) {
@@ -68,7 +68,7 @@ export function fencedCodeBlocks(text: string): string[] {
   return blocks
 }
 
-export function lastFencedCodeBlock(replies: readonly string[]): string | null {
+function lastFencedCodeBlock(replies: readonly string[]): string | null {
   for (const reply of replies) {
     const blocks = fencedCodeBlocks(reply)
     if (blocks.length > 0) return blocks[blocks.length - 1]!
@@ -76,7 +76,7 @@ export function lastFencedCodeBlock(replies: readonly string[]): string | null {
   return null
 }
 
-export function copyResultLine(receipt: ClipboardReceipt, text: string): string {
+function copyResultLine(receipt: ClipboardReceipt, text: string): string {
   const characters = [...text].length
   if (receipt.settled.length > 0) return COPY_WORDS.copied(characters)
   if (receipt.noRoad) return COPY_WORDS.noRoad

@@ -23,7 +23,7 @@ type ListenerNeeds = {
   readonly onLost: (why: string) => void
 }
 
-export function refusalBytes(status: string, words: string): string {
+function refusalBytes(status: string, words: string): string {
   if (status === '503 Service Unavailable') return `HTTP/1.1 ${status}\r\nRetry-After: 1\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n`
   const body = `${words}\n`
   return `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${body}`

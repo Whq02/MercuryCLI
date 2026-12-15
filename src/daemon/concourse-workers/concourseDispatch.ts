@@ -46,7 +46,7 @@ import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { rideOutHeldFile } from '../../platform/host-os/files.js'
 import { DurablePublishError, prepareDurablePublish } from '../../platform/substrate/durablePublish.js'
 
-export interface ConcourseDispatchRecordV1 {
+interface ConcourseDispatchRecordV1 {
   schema: 1
   clientMessageId: string
   promptDigest: string
@@ -124,7 +124,7 @@ export function subscribeConcourseDispatches(cb: () => void, dir?: string): () =
   return concourseDispatchesStore(dir).subscribe(() => cb(), { immediate: false })
 }
 
-export type ConcourseHoldReason =
+type ConcourseHoldReason =
   | 'seat'
   | 'repo-held'
   | 'session-paused'
@@ -382,7 +382,7 @@ function promptDigestOf(prompt: string): string {
 }
 
 
-export interface ConcourseControlOpRecordV1 {
+interface ConcourseControlOpRecordV1 {
   clientOpId: string
   action: string
   sessionId: string
@@ -571,7 +571,7 @@ async function inputBlocksOf(raw: unknown): Promise<InputBlock[]> {
   return []
 }
 
-export interface ConcoursePromptExtras {
+interface ConcoursePromptExtras {
   mode?: 'prompt' | 'bash' | 'task-notification'
   agentId?: string
   priority?: 'now' | 'next' | 'later'
@@ -617,7 +617,7 @@ interface ConcoursePreflightRefusal {
   moves?: ConcourseMoveV1[]
 }
 
-export type ConcoursePreflightResult = { ok: true } | { ok: false; refusals: ConcoursePreflightRefusal[] }
+type ConcoursePreflightResult = { ok: true } | { ok: false; refusals: ConcoursePreflightRefusal[] }
 
 export async function preflightConcourseDispatch(
   req: ConcourseAdmitRequest,
@@ -693,7 +693,7 @@ export async function preflightConcourseDispatch(
   return refusals.length === 0 ? { ok: true } : { ok: false, refusals }
 }
 
-export interface DefaultedLaunchPreviewV1 {
+interface DefaultedLaunchPreviewV1 {
   workspaceId: string
   forks: boolean
   mainHolderTitle?: string
@@ -717,7 +717,7 @@ export function previewDefaultedLaunch(workspaceDir: string, dir?: string): Defa
   return { workspaceId, forks, ...(mainHolderTitle !== undefined ? { mainHolderTitle } : {}) }
 }
 
-export interface ConcourseDispatchRequest extends ConcourseAdmitRequest {
+interface ConcourseDispatchRequest extends ConcourseAdmitRequest {
   clientMessageId: string
   prompt: string
   by?: string
@@ -753,7 +753,7 @@ export type ConcourseDispatchResult = {
   presetNote?: string
 }
 
-export interface ConcourseDispatchDeps {
+interface ConcourseDispatchDeps {
   admit: (req: ConcourseAdmitRequest) => Promise<ConcourseAdmitResult>
   deliver: (runnerId: string, row: InputRow) => Promise<QueueAck>
   revive?: (sessionId: string) => Promise<{ ok: boolean; error?: string; reason?: ConcourseReviveRefusal }>
@@ -763,7 +763,7 @@ export interface ConcourseDispatchDeps {
 type Attending = (session: string) => PhoneLine
 type Delivery = ConcourseDispatchDeps & { readonly attending?: Attending }
 
-export interface ConcourseDispatchHandler {
+interface ConcourseDispatchHandler {
   (req: ConcourseDispatchRequest, attending?: Attending): Promise<DispatchAttempt>
   withdraw(clientMessageId: string): Promise<boolean>
 }

@@ -3,7 +3,7 @@ import { parseForSecurityFromAst } from './exactParse.js'
 import type { ParseForSecurityResult } from './reading.js'
 import { asNode } from './shellViews.js'
 
-export type CommandSpan = {
+type CommandSpan = {
   declaration: boolean
   start: number
   end: number

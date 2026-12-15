@@ -16,7 +16,7 @@ import { clearToolSchemaCache } from '../../models/roads/toolSchemaCache.js'
 import { resetUserCache } from '../../platform/environment/user.js'
 import { startTimeout } from '../../platform/async/timers.js'
 
-export async function performLogout(options: { clearOnboarding?: boolean } = {}): Promise<string[]> {
+async function performLogout(options: { clearOnboarding?: boolean } = {}): Promise<string[]> {
   try {
     const { resetLimitsForCredentialSwitch } = await import('../../models/roads/anthropic/anthropicLimits.js')
     resetLimitsForCredentialSwitch()

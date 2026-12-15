@@ -2,7 +2,7 @@ import { startTimeout } from '../../platform/async/timers.js'
 
 type HealthOutputMode = 'rich' | 'text' | 'json'
 
-export interface HealthPresentation {
+interface HealthPresentation {
   output: HealthOutputMode
   depth: 'fast' | 'deep'
 }

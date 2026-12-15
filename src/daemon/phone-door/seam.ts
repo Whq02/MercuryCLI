@@ -103,7 +103,7 @@ export type ChatLogs = {
 }
 
 export type Via = 'local' | 'serve'
-export type TailDevice = { readonly id: string; readonly name: string; readonly login: string | null }
+type TailDevice = { readonly id: string; readonly name: string; readonly login: string | null }
 export const OPEN_ON_PHONE = 'Open this address on your phone.'
 export type Forwarder = 'web' | 'self' | 'retry' | 'refused' | TailDevice | undefined
 export type IdentifyForwarder = (sourcePort: number) => Promise<Forwarder>

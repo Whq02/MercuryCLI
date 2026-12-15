@@ -79,7 +79,7 @@ function LoginReceipt({ receipt, onDone }: { receipt: string; onDone: () => void
   return <Box flexDirection="column" gap={compact ? 0 : 1}><Text>{receipt}</Text><Text dimColor>press Enter to continue</Text></Box>
 }
 
-export function parseFamilyFocus(token: string | undefined): LoginFamilyFocus | undefined {
+function parseFamilyFocus(token: string | undefined): LoginFamilyFocus | undefined {
   if (token?.startsWith('compat/')) return loginFamilyFocusFor(token)
   return familyOfWord((token ?? '').toLowerCase())
 }

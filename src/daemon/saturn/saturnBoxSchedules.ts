@@ -22,7 +22,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { isDirAbsentOnRmdirError, pathEntryKindSync, rideOutHeldFile } from '../../platform/host-os/files.js'
 import { DurablePublishError } from '../../platform/substrate/durablePublish.js'
 
-export interface SaturnBoxFileV1 {
+interface SaturnBoxFileV1 {
   version: 1
   schedules: SaturnScheduleV1[]
   heldFires: HeldFireV1[]
@@ -213,7 +213,7 @@ export function holdBoxFire(held: HeldFireV1, dir?: string, requireSchedule = fa
 }
 
 
-export type BoxWriteOutcome = { ok: true; id: string } | { ok: false; reason: string }
+type BoxWriteOutcome = { ok: true; id: string } | { ok: false; reason: string }
 
 export function addBoxSchedule(
   submission: SaturnScheduleSubmissionV1 | unknown,

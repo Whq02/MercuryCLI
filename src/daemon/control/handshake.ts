@@ -16,14 +16,14 @@ import { MERCURY_DAEMON_PROTO, MIN_PROTO, type DaemonReply } from './protocol.js
 import { pollUntil } from '../../platform/async/deadline.js'
 import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 
-export interface ClientVersionFacts {
+interface ClientVersionFacts {
   proto: number
   version: string
   buildTree: string | null
   nix: boolean
 }
 
-export interface DaemonVersionFacts {
+interface DaemonVersionFacts {
   proto: number
   version: string
   buildTree: string | null
@@ -37,9 +37,9 @@ export interface DaemonVersionFacts {
   preHandshake: boolean
 }
 
-export type HandshakeState = 'absent' | 'starting' | 'matched' | 'rebuilt' | 'older' | 'newer'
-export type HandshakeHeal = 'none' | 'wait' | 'spawn' | 'restart-when-idle' | 'operator' | 'reopen'
-export type HealState = 'none' | 'restarting' | 'armed' | 'refused' | 'operator'
+type HandshakeState = 'absent' | 'starting' | 'matched' | 'rebuilt' | 'older' | 'newer'
+type HandshakeHeal = 'none' | 'wait' | 'spawn' | 'restart-when-idle' | 'operator' | 'reopen'
+type HealState = 'none' | 'restarting' | 'armed' | 'refused' | 'operator'
 
 export interface DaemonHandshakeVerdict {
   state: HandshakeState
@@ -65,7 +65,7 @@ export function installedBuildFacts(runtime: { buildTree: string | null; version
   return runtime === null ? null : { buildTree: runtime.buildTree, version: runtime.version }
 }
 
-export function versionIsNewer(candidate: string, than: string): boolean {
+function versionIsNewer(candidate: string, than: string): boolean {
   const a = parsePrivateVersion(candidate)
   const b = parsePrivateVersion(than)
   return a !== null && b !== null && comparePrivateVersions(a, b) > 0
@@ -75,12 +75,12 @@ function isInstalledBuild(tree: string | null, installed: InstalledBuildFacts | 
   return installed !== null && installed.buildTree !== null && tree === installed.buildTree
 }
 
-export function screenIsOlder(daemon: { buildTree: string | null; version: string }, client: ClientVersionFacts, installed: InstalledBuildFacts | null): boolean {
+function screenIsOlder(daemon: { buildTree: string | null; version: string }, client: ClientVersionFacts, installed: InstalledBuildFacts | null): boolean {
   if (isInstalledBuild(client.buildTree, installed)) return false
   return versionIsNewer(daemon.version, client.version) || isInstalledBuild(daemon.buildTree, installed)
 }
 
-export type HelloOutcome =
+type HelloOutcome =
   | { kind: 'absent' }
   | { kind: 'starting' }
   | {
@@ -97,7 +97,7 @@ export type HelloOutcome =
 
 let clientMemo: ClientVersionFacts | null = null
 
-export function clientVersionFacts(): ClientVersionFacts {
+function clientVersionFacts(): ClientVersionFacts {
   if (clientMemo === null) {
     const version = currentVersion()
     let buildTree: string | null = null
@@ -112,7 +112,7 @@ export function clientVersionFacts(): ClientVersionFacts {
 }
 
 
-export function decideHandshake(outcome: HelloOutcome, client: ClientVersionFacts, now = Date.now(), installed: InstalledBuildFacts | null = null): DaemonHandshakeVerdict {
+function decideHandshake(outcome: HelloOutcome, client: ClientVersionFacts, now = Date.now(), installed: InstalledBuildFacts | null = null): DaemonHandshakeVerdict {
   const base = { client, healState: 'none' as const, at: now }
   if (outcome.kind === 'absent') {
     return { ...base, state: 'absent', daemon: null, live: 0, liveSessions: 0, heal: 'spawn', line: null }
@@ -187,7 +187,7 @@ export function decideHandshake(outcome: HelloOutcome, client: ClientVersionFact
   return { ...v, line: honestLine(v) }
 }
 
-export function applyHeal(
+function applyHeal(
   v: DaemonHandshakeVerdict,
   outcome: { state: HealState; live: number; detail?: string },
   now = Date.now(),
@@ -212,7 +212,7 @@ export function finishVerb(live: number): string {
   return live === 1 ? 'finishes' : 'finish'
 }
 
-export function untilFinished(live: number): string {
+function untilFinished(live: number): string {
   return live === 1 ? 'until it finishes' : 'until they finish'
 }
 
@@ -222,7 +222,7 @@ function onlyAStopMovesIt(v: DaemonHandshakeVerdict): boolean {
   return v.client.nix && v.heal === 'restart-when-idle' && v.daemon !== null && !v.daemon.foreground
 }
 
-export function honestLine(v: DaemonHandshakeVerdict): string | null {
+function honestLine(v: DaemonHandshakeVerdict): string | null {
   const d = v.daemon
   if (d === null) return null
   if (v.state === 'rebuilt') {
@@ -283,7 +283,7 @@ function rebuiltWho(v: DaemonHandshakeVerdict): string {
 
 export const OTHER_BUILD_WAY_OUT = 'to run on the installed build, close this window and open Mercury again; to run this build, `mercury daemon stop`, then open this Mercury again and it starts its own daemon'
 
-export function reopenLine(v: DaemonHandshakeVerdict): string {
+function reopenLine(v: DaemonHandshakeVerdict): string {
   const d = v.daemon
   if (d !== null && d.version === v.client.version) {
     return `chat engine: the installed build ${d.buildTree ?? '?'}, not this Mercury's · /daemon`
@@ -524,7 +524,7 @@ export function handoverInFlightFor(pid: number | null): boolean {
   return pid !== null && handoverInFlight === pid
 }
 
-export async function handoverDaemonVersion(
+async function handoverDaemonVersion(
   v: DaemonHandshakeVerdict,
   heal: { state: HealState; live: number },
   opts: { runtime?: () => import('./handover.js').DeployedRuntimeV1 | null } = {},
@@ -563,12 +563,12 @@ export async function handoverDaemonVersion(
 }
 
 
-export interface RestartReceipt {
+interface RestartReceipt {
   state: 'restarted' | 'restarting' | 'armed' | 'refused' | 'absent'
   line: string
 }
 
-export type DaemonPosture = 'owned' | 'persistent'
+type DaemonPosture = 'owned' | 'persistent'
 
 export async function restartDaemon(opts: {
   by: string
@@ -635,9 +635,9 @@ export async function restartDaemon(opts: {
     : { state: 'restarting', line: `daemon v${d.version} is restarting — not back yet` }
 }
 
-export type DaemonMoveState = 'absent' | 'current' | 'moved' | 'moving' | 'when-idle' | 'stop' | 'unknown'
+type DaemonMoveState = 'absent' | 'current' | 'moved' | 'moving' | 'when-idle' | 'stop' | 'unknown'
 
-export interface DaemonMoveReceipt {
+interface DaemonMoveReceipt {
   state: DaemonMoveState
   line: string
 }

@@ -102,14 +102,14 @@ function cloneEnvWithoutRoles(): NodeJS.ProcessEnv {
   return env
 }
 
-export interface HeadlessResult {
+interface HeadlessResult {
   stdout: string
   code: number | null
   pid?: number
   timedOut?: boolean
 }
 
-export interface HeadlessSpec {
+interface HeadlessSpec {
   id: string
   prompt: string
   permissionMode?: HeadlessPermissionMode
@@ -183,7 +183,7 @@ function sessionPinArgv(pin: { sessionId: string; cwd: string } | undefined): st
   return existsSync(sessionPinTranscriptPath(pin)) ? ['--resume', pin.sessionId] : ['--session-id', pin.sessionId]
 }
 
-export function runnerSessionHome(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>): string {
+function runnerSessionHome(spec: Pick<RunnerChildSpec, 'cwd' | 'extraEnv'>): string {
   const pinned = flagEnv('MERCURY_SESSION_HOME', spec.extraEnv ?? {})
   return typeof pinned === 'string' && pinned !== '' ? pinned : getProjectDir(spec.cwd)
 }

@@ -103,7 +103,7 @@ function isDangerousTaskPermission(toolName: string, _ruleContent?: string): boo
   return toolName === CREWMATE_TOOL_NAME
 }
 
-export type DangerousPermissionInfo = {
+type DangerousPermissionInfo = {
   ruleValue: PermissionRuleValue
   source: PermissionRuleSource
   ruleDisplay: string
@@ -233,7 +233,7 @@ export function transitionPermissionMode(
 }
 
 
-export type SetPermissionModeResult = { ok: true; mode: PermissionMode } | { ok: false; error: string }
+type SetPermissionModeResult = { ok: true; mode: PermissionMode } | { ok: false; error: string }
 
 type UpdateAppState = (
   updater: (context: ToolPermissionContext) => ToolPermissionContext,
@@ -360,7 +360,7 @@ export function initialPermissionModeFromCLI({
     : { mode: resolution.mode, notification: resolution.notification }
 }
 
-export type SessionPermissionModeSource =
+type SessionPermissionModeSource =
   | 'launch-flag'
   | 'mode-argument'
   | 'saved-settings'

@@ -97,19 +97,19 @@ function hydrateMethods(): MethodsMap {
 
 export const METHODS: MethodsMap = hydrateMethods()
 
-export const CapabilitiesSchema = lazySchema(() => capabilitiesShape(SCHEMA_KIT))
+const CapabilitiesSchema = lazySchema(() => capabilitiesShape(SCHEMA_KIT))
 export type Capabilities = z.infer<ReturnType<typeof CapabilitiesSchema>>
 
-export const InitializeParamsSchema = METHODS.initialize.params
+const InitializeParamsSchema = METHODS.initialize.params
 export type InitializeParams = z.infer<ReturnType<typeof InitializeParamsSchema>>
 
-export const FileCheckpointsFactSchema = lazySchema(() => fileCheckpointsFactShape(SCHEMA_KIT))
+const FileCheckpointsFactSchema = lazySchema(() => fileCheckpointsFactShape(SCHEMA_KIT))
 export type FileCheckpointsFact = z.infer<ReturnType<typeof FileCheckpointsFactSchema>>
 
 export const InitializeResultSchema = METHODS.initialize.result
 export type InitializeResult = z.infer<ReturnType<typeof InitializeResultSchema>>
 
-export const PermissionRequestParamsSchema = METHODS[SESSION_VERBS.answerAsk.runner.name].params
+const PermissionRequestParamsSchema = METHODS[SESSION_VERBS.answerAsk.runner.name].params
 export type PermissionRequestParams = z.infer<ReturnType<typeof PermissionRequestParamsSchema>>
 
 export type PermissionAnswer = z.infer<ReturnType<(typeof METHODS)[typeof SESSION_VERBS.answerAsk.runner.name]['result']>>
@@ -130,7 +130,7 @@ type NamesWhere<F extends Sender, K extends MethodKind> = {
 export type HostRequestName = NamesWhere<'host', 'request'>
 export type HostNotificationName = NamesWhere<'host', 'notification'>
 
-export const METHOD_NAMES: MethodName[] = keysOf(METHODS)
+const METHOD_NAMES: MethodName[] = keysOf(METHODS)
 
 export function isMethodName(name: string): name is MethodName {
   return Object.prototype.hasOwnProperty.call(METHODS, name)

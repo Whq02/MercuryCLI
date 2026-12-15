@@ -74,7 +74,7 @@ async function keptElsewhereWords(): Promise<string | null> {
   return keptWords(await whoKeepsThePort(port), port)
 }
 
-export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
+function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>): string {
   const stopped = door.stopped ?? []
   const unanswered = door.unanswered ?? []
   const named = stopped.map(title => `“${title}”`).join(', ')
@@ -92,7 +92,7 @@ export function closedWords(door: Extract<PhoneDoorStateV1, { state: 'closed' }>
   ].join('\n')
 }
 
-export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
+function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
   switch (lack.lacks) {
     case 'consent':
       return shown
@@ -114,7 +114,7 @@ export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
   }
 }
 
-export function codeWords(setUp: string): string {
+function codeWords(setUp: string): string {
   const now: number = Date.now()
   const opening = new URLSearchParams(new URL(setUp).hash.slice(1))
   const code = opening.get('pair') ?? ''
@@ -289,7 +289,7 @@ async function offWithoutTheDaemon(why: string): Promise<string> {
   return `The phone’s door is turned off and stays closed when Mercury’s daemon next starts, but that daemon did not answer (${why}) and something still listens on port ${port}: /health says why.${reach}`
 }
 
-export async function phoneAnswer(rawArg: string, agreed = false): Promise<string | typeof ASK_FIRST> {
+async function phoneAnswer(rawArg: string, agreed = false): Promise<string | typeof ASK_FIRST> {
   const [word = '', ...rest] = rawArg.trim().split(/\s+/)
   const members = familyWithoutThisHome()
   switch (word.toLowerCase()) {
@@ -352,7 +352,7 @@ function TurnOnFirst({ onAnswer }: { onAnswer: (yes: boolean) => void }): React.
   )
 }
 
-export async function afterTheCard(rawArg: string, yes: boolean): Promise<string> {
+async function afterTheCard(rawArg: string, yes: boolean): Promise<string> {
   const answered = yes ? await phoneAnswer(rawArg, true) : LEFT_OFF
   return answered === ASK_FIRST ? LEFT_OFF : answered
 }

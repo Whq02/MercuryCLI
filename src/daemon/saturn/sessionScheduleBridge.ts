@@ -40,7 +40,7 @@ export function scheduleSeatObserved(): boolean {
   return seatObserved
 }
 
-export type ScheduleSubmitOutcome =
+type ScheduleSubmitOutcome =
   | { road: 'seat' }
   | { road: 'refused'; reason: string }
 

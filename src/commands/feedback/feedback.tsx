@@ -7,7 +7,7 @@ import type {
 } from '../catalogue/command.js'
 import type { IssueKind } from './issueForms.js'
 
-export type BugReportBackgroundTasks = {
+type BugReportBackgroundTasks = {
   [taskId: string]: { type: string; identity?: { agentId: string }; messages?: Message[] }
 }
 

@@ -3,14 +3,14 @@ import type { LocalJSXCommandContext, LocalJSXCommandOnDone } from '../catalogue
 import { setZenMode, zenModeOn } from '../../screen/cockpit/zenMode.js'
 import { isOneOf } from '../../platform/primitives/isOneOf.js'
 
-export const ZEN_WORDS = ['on', 'off'] as const
+const ZEN_WORDS = ['on', 'off'] as const
 
-export type ZenCommandResult = {
+type ZenCommandResult = {
   message: string
   zen?: boolean
 }
 
-export function executeZen(args: string): ZenCommandResult {
+function executeZen(args: string): ZenCommandResult {
   const word = args.trim()
   const token = word.toLowerCase()
   const on = zenModeOn()

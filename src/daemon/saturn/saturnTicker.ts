@@ -45,7 +45,7 @@ import { startInterval, stopInterval } from '../../platform/async/timers.js'
 
 const DEFAULT_SATURN_CATCHUP_WINDOW_MS = 6 * 60 * 60 * 1000
 
-export function saturnCatchupWindowMs(): number {
+function saturnCatchupWindowMs(): number {
   if (!flagEnabled('MERCURY_DAEMON_CATCHUP')) return 0
   const raw = flagEnv('MERCURY_DAEMON_CATCHUP_MINUTES')
   const n = parseInt(raw ?? '', 10)
@@ -53,7 +53,7 @@ export function saturnCatchupWindowMs(): number {
   return DEFAULT_SATURN_CATCHUP_WINDOW_MS
 }
 
-export function isSaturnDisabled(): boolean {
+function isSaturnDisabled(): boolean {
   return isEnvTruthy(flagEnv('MERCURY_SATURN_DISABLE'))
 }
 

@@ -14,7 +14,7 @@ import { nextMicrotask, startTimeout, stopTimeout } from '../../platform/async/t
 import { availableMemoryReader, processListCommand, type AvailableMemoryReader } from '../../platform/host-os/processes.js'
 import { parseDarwinVmStat, parseLinuxMemAvailable } from '../../models/local-fit/index.js'
 
-export type SeatKind = 'agent' | 'runner'
+type SeatKind = 'agent' | 'runner'
 export const SEAT_COST_BYTES: Readonly<Record<SeatKind, number>> = {
   agent: 32 * 2 ** 20,
   runner: 384 * 2 ** 20,

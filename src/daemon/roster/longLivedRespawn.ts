@@ -28,7 +28,7 @@ function longLivedBackoffMs(
   return Math.min(cfg.backoffCapMs, cfg.backoffBaseMs * 2 ** (n - 1))
 }
 
-export type RespawnDecision =
+type RespawnDecision =
   | { action: 'respawn'; delayMs: number; respawns: number }
   | { action: 'degrade'; reason: string; respawns: number }
 
@@ -66,7 +66,7 @@ function workerIsIdle(
   return lastDeliveredAt === undefined || now - lastDeliveredAt > idleMs
 }
 
-export type RowUsage = {
+type RowUsage = {
   input_tokens: number
   cache_creation_input_tokens: number
   cache_read_input_tokens: number
@@ -89,7 +89,7 @@ export function occupancyOfRow(row: LooseRow | null): RowUsage | null {
 }
 
 
-export type WireSpecView = {
+type WireSpecView = {
   model: string
   effort: string
   pendingModel?: string
@@ -158,7 +158,7 @@ export function lastStderrLine(tail: Buffer | undefined): string | undefined {
   return undefined
 }
 
-export type WorkerBusyDecision = { busy: boolean; basis: 'turn' | 'turn-capped' | 'delivery-clock' }
+type WorkerBusyDecision = { busy: boolean; basis: 'turn' | 'turn-capped' | 'delivery-clock' }
 
 export function decideWorkerBusy(args: {
   turnActive: boolean | undefined

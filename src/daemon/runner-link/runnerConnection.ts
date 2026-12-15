@@ -34,7 +34,7 @@ export type Verb = Exclude<HostRequestName, typeof SESSION_VERBS.initialize.runn
 
 export type HeldAsk = { answer: Promise<PermissionAnswer>; withdraw: (cause?: string) => void }
 
-export type RunnerConnectionHooks = {
+type RunnerConnectionHooks = {
   onRow: (row: LooseRow) => void
   onAsk: (params: PermissionRequestParams) => HeldAsk
   onApplied: (params: SessionAppliedParams) => void

@@ -123,7 +123,7 @@ export interface SaturnScheduleSubmissionV1 {
   title?: string
 }
 
-export type SaturnValidation =
+type SaturnValidation =
   | { ok: true; submission: SaturnScheduleSubmissionV1 }
   | { ok: false; reason: string }
 
@@ -280,7 +280,7 @@ export function mintUnusedId(mint: () => string, standing: ReadonlyArray<{ id: s
   return null
 }
 
-export type ScheduleOpOutcome = {
+type ScheduleOpOutcome = {
   outcome: 'applied' | 'noop' | 'refused'
   detail?: string
   scheduleId?: string
@@ -691,7 +691,7 @@ export function saturnSoonestFireMs(
   return next
 }
 
-export interface SaturnStandingV1 {
+interface SaturnStandingV1 {
   nextFireMs: number | null
   held: number
   paused: boolean

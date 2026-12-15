@@ -6,7 +6,7 @@ import { keepOwnRecordUntil } from '../../sessions/transcripts/concurrentSession
 const SEAT_BY = `operator:${process.pid}`
 const TELL_BUDGET_MS = 1500
 
-export type DaemonToldOfLeaving = 'daemon-decides' | 'not-understood' | 'unanswered'
+type DaemonToldOfLeaving = 'daemon-decides' | 'not-understood' | 'unanswered'
 
 let told: Promise<DaemonToldOfLeaving> | undefined
 
@@ -25,7 +25,7 @@ async function tell(): Promise<DaemonToldOfLeaving> {
   }
 }
 
-export function tellDaemonTheWindowLeaves(): Promise<DaemonToldOfLeaving> {
+function tellDaemonTheWindowLeaves(): Promise<DaemonToldOfLeaving> {
   told ??= tell()
   return told
 }

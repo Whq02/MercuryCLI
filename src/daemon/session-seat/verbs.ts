@@ -72,7 +72,7 @@ export async function rewindSession(
 
 const CREWMATE_VERB_ANSWER_DEADLINE_MS = SESSION_VERBS.stopAgent.runner.deadlineMs
 
-export type SessionCrewmateVerb = typeof SESSION_VERBS.stopAgent.daemon.action | typeof SESSION_VERBS.resumeAgent.daemon.action
+type SessionCrewmateVerb = typeof SESSION_VERBS.stopAgent.daemon.action | typeof SESSION_VERBS.resumeAgent.daemon.action
 
 function crewVerbRefusal(failure: DoorFailure, older: string): SeatVerbOutcome {
   if (failure.kind === 'older') return { outcome: 'refused', detail: older }
@@ -250,7 +250,7 @@ export async function quiesceSessionRunner(
 
 const WITHDRAW_ANSWER_DEADLINE_MS = SESSION_VERBS.withdrawSend.runner.deadlineMs
 
-export type SeatWithdrawOutcome = SeatVerbOutcome & { withdrawn?: boolean; text?: string; reason?: 'taken' | 'unknown' }
+type SeatWithdrawOutcome = SeatVerbOutcome & { withdrawn?: boolean; text?: string; reason?: 'taken' | 'unknown' }
 
 export async function withdrawSessionSend(
   sessionId: string,

@@ -19,14 +19,14 @@ import { historyHead, historyRange } from '../../sessions/transcripts/historyPar
 
 const DEFAULT_CONCOURSE_IDLE_RETIRE_MINUTES = 10
 
-export function concourseIdleRetireMs(): number {
+function concourseIdleRetireMs(): number {
   return minutesKnobToMs(
     flagEnv('MERCURY_SESSION_IDLE_RETIRE_MINUTES'),
     DEFAULT_CONCOURSE_IDLE_RETIRE_MINUTES,
   )
 }
 
-export function concourseNewbornGraceMs(): number {
+function concourseNewbornGraceMs(): number {
   return minutesKnobToMs(
     flagEnv('MERCURY_SESSION_NEWBORN_GRACE_MINUTES'),
     0,

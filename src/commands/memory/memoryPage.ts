@@ -5,7 +5,7 @@ import { keepSample } from '../../integrations/samples/bridge.js'
 import { SAMPLE_HTML_CAP_BYTES, samplesEnabled, type SampleItem } from '../../integrations/sample-contracts/contracts.js'
 import { openSampleUrl } from '../../integrations/samples/open.js'
 
-export const MEMORY_PAGE_OFF_SENTENCE =
+const MEMORY_PAGE_OFF_SENTENCE =
   "/memory page draws the library through Samples, which are off — MERCURY_SAMPLES=1 turns them on (the Boot Menu's Samples row saves it for new sessions)"
 
 const MEMORY_PAGE_MEMORY_OFF_SENTENCE = 'memory is off (memory.enabled is false in settings) — there is no library to draw.'

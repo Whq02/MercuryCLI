@@ -34,11 +34,11 @@ import { toRelativePath, toTildePath } from '../../platform/files/path.js'
 import { editFileInEditor } from '../../screen/composer/promptEditor.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
 
-export type MemoryRoute = 'centre' | 'files'
+type MemoryRoute = 'centre' | 'files'
 
-export const INSTRUCTION_FILES_CLOSED = 'Closed memory files'
+const INSTRUCTION_FILES_CLOSED = 'Closed memory files'
 
-export function profileStatusLine(): string {
+function profileStatusLine(): string {
   const { resolution } = getInstructionCompositionState()
   return resolution.resolved === 'native'
     ? 'profile native: MERCURY.md only · every file here loads every session'
@@ -104,7 +104,7 @@ function InstructionFilesRoute({ direct, onPick, onCancel, held, attached, width
   )
 }
 
-export function MemoryPopupBody({
+function MemoryPopupBody({
   geometry,
   initialRoute,
   settle,
@@ -168,11 +168,11 @@ export function MemoryPopupBody({
   )
 }
 
-export function memoryPopupLineNow(): string {
+function memoryPopupLineNow(): string {
   return memoryPopupLine(getProjectRoot(), toTildePath(getMnemeHome()))
 }
 
-export function memoryPopupRequest(initialRoute: MemoryRoute, onDone: LocalJSXCommandOnDone, held: Held = () => false, attached?: readonly AttachedInstruction[]): SettingsPopupRequest {
+function memoryPopupRequest(initialRoute: MemoryRoute, onDone: LocalJSXCommandOnDone, held: Held = () => false, attached?: readonly AttachedInstruction[]): SettingsPopupRequest {
   let settled = false
   const settle: Settle = (text, options) => {
     if (settled) return

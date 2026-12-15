@@ -5,12 +5,12 @@ import { useSettingsPopupFrame } from '../../screen/settings/Settings.js'
 import type { LocalCommandResult, LocalJSXCommandContext } from '../catalogue/command.js'
 import { openSettingsPopup, type SettingsPopupGeometry, type SettingsPopupRequest } from '../../screen/cockpit/settingsPopup.js'
 
-export function JevPopupBody({ geometry }: { geometry: SettingsPopupGeometry }): React.ReactNode {
+function JevPopupBody({ geometry }: { geometry: SettingsPopupGeometry }): React.ReactNode {
   const frame = useSettingsPopupFrame()
   return <Jev width={geometry.inner} rowBudget={geometry.rowBudget} onLine={frame.setLine} onOwnsEscape={frame.setOwnsEscape} />
 }
 
-export function jevPopupRequest(): SettingsPopupRequest {
+function jevPopupRequest(): SettingsPopupRequest {
   return {
     view: 'jev',
     width: JEV_POPUP_WIDTH,

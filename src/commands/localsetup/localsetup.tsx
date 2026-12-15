@@ -27,11 +27,11 @@ import { useSetAppStateMaybe } from '../../screen/app-state/AppState.js'
 import type { LocalCommandResult, LocalJSXCommandContext } from '../catalogue/command.js'
 import { openSettingsPopup, type SettingsPopupGeometry, type SettingsPopupRequest } from '../../screen/cockpit/settingsPopup.js'
 
-export type SetupRoadRow = { tag: string; words: string; on?: string; current?: boolean; tested?: boolean }
-export type SetupRoadPlan = { label: string; title?: string; found: string; willRun: string; needsSudo?: boolean; keys?: string; rows?: readonly SetupRoadRow[]; input?: string }
-export type SetupRoadResult = { label: string; outcome: 'ran' | 'skipped' | 'failed'; rc?: number; lastLine: string; detail?: object | undefined }
-export type SetupRoadReady = { model: string; ok?: boolean; window?: number; words?: string }
-export type SetupRoadSummary = {
+type SetupRoadRow = { tag: string; words: string; on?: string; current?: boolean; tested?: boolean }
+type SetupRoadPlan = { label: string; title?: string; found: string; willRun: string; needsSudo?: boolean; keys?: string; rows?: readonly SetupRoadRow[]; input?: string }
+type SetupRoadResult = { label: string; outcome: 'ran' | 'skipped' | 'failed'; rc?: number; lastLine: string; detail?: object | undefined }
+type SetupRoadReady = { model: string; ok?: boolean; window?: number; words?: string }
+type SetupRoadSummary = {
   ran: readonly string[]
   skipped: readonly string[]
   failed: readonly string[]
@@ -41,21 +41,21 @@ export type SetupRoadSummary = {
   kept?: string | undefined
   words: string
 }
-export type SetupRoadEvent =
+type SetupRoadEvent =
   | { type: 'step'; plan: SetupRoadPlan }
   | { type: 'progress'; label: string; line: string }
   | { type: 'result'; result: SetupRoadResult }
   | { type: 'done'; summary: SetupRoadSummary }
-export type SetupRoadConsent = (plan: SetupRoadPlan) => Promise<LocalSetupConsent>
-export type SetupRoadRunner = (consent: SetupRoadConsent, signal?: AbortSignal) => AsyncIterable<SetupRoadEvent>
+type SetupRoadConsent = (plan: SetupRoadPlan) => Promise<LocalSetupConsent>
+type SetupRoadRunner = (consent: SetupRoadConsent, signal?: AbortSignal) => AsyncIterable<SetupRoadEvent>
 
 const LABEL_ORDER: readonly string[] = ['1', '2', '2b', '3', '4', '4b', '5', '6']
 
-export function setupRowOf(row: SetupRoadRow): LocalSetupChoiceRow {
+function setupRowOf(row: SetupRoadRow): LocalSetupChoiceRow {
   return { tag: row.tag, words: row.words, ...(row.on !== undefined ? { on: row.on } : {}), ...(row.current === true ? { current: true } : {}), ...(row.tested === true ? { tested: true } : {}) }
 }
 
-export function setupAskOf(plan: SetupRoadPlan): LocalSetupAsk {
+function setupAskOf(plan: SetupRoadPlan): LocalSetupAsk {
   return {
     step: plan.label,
     found: plan.found,
@@ -68,7 +68,7 @@ export function setupAskOf(plan: SetupRoadPlan): LocalSetupAsk {
   }
 }
 
-export const SETUP_SETTLED_WORDS: Readonly<Record<string, string>> = {
+const SETUP_SETTLED_WORDS: Readonly<Record<string, string>> = {
   applied: 'session model switched',
   queued: "model switch queued for the turn's end",
   'no-op': "already the session's model",
@@ -77,17 +77,17 @@ export const SETUP_SETTLED_WORDS: Readonly<Record<string, string>> = {
   refused: 'model switch refused',
 }
 
-export function setupSettledOf(detail: object | undefined): string | undefined {
+function setupSettledOf(detail: object | undefined): string | undefined {
   if (detail === undefined || !('settled' in detail)) return undefined
   const settled = (detail as { settled: unknown }).settled
   return typeof settled === 'string' && settled !== '' ? settled : undefined
 }
 
-export function setupSettledWords(settled: string): string {
+function setupSettledWords(settled: string): string {
   return SETUP_SETTLED_WORDS[settled] ?? `session switch: ${settled}`
 }
 
-export function setupResultWords(result: SetupRoadResult): string {
+function setupResultWords(result: SetupRoadResult): string {
   const line = result.lastLine.trim()
   const settled = setupSettledOf(result.detail)
   const tail = settled === undefined ? '' : ` · ${setupSettledWords(settled)}`
@@ -95,7 +95,7 @@ export function setupResultWords(result: SetupRoadResult): string {
   return `${line === '' ? `rc ${result.rc}` : `rc ${result.rc} · ${line}`}${tail}`
 }
 
-export function setupWindowWords(window: number | undefined): string {
+function setupWindowWords(window: number | undefined): string {
   if (window === undefined) return 'auto'
   return window >= 1024 ? `${Math.round(window / 1024)}k` : String(window)
 }
@@ -105,7 +105,7 @@ function inLabelOrder(labels: readonly string[]): string[] {
   return unique.sort((a, b) => LABEL_ORDER.indexOf(a) - LABEL_ORDER.indexOf(b))
 }
 
-export function setupSummaryOf(summary: SetupRoadSummary): LocalSetupSummary {
+function setupSummaryOf(summary: SetupRoadSummary): LocalSetupSummary {
   const ready = summary.ready !== undefined && summary.ready.ok !== false ? summary.ready : undefined
   const readyWords = ready?.words?.trim() ?? ''
   const words = summary.reason === 'stopped' ? '' : summary.words.trim()
@@ -123,7 +123,7 @@ export function setupSummaryOf(summary: SetupRoadSummary): LocalSetupSummary {
   }
 }
 
-export function setupDialogEventOf(event: SetupRoadEvent): LocalSetupEvent {
+function setupDialogEventOf(event: SetupRoadEvent): LocalSetupEvent {
   switch (event.type) {
     case 'step':
       return { kind: 'ask', ask: setupAskOf(event.plan) }
@@ -136,28 +136,28 @@ export function setupDialogEventOf(event: SetupRoadEvent): LocalSetupEvent {
   }
 }
 
-export function dialogRoadFrom(run: SetupRoadRunner): LocalSetupRoad {
+function dialogRoadFrom(run: SetupRoadRunner): LocalSetupRoad {
   return (consent, signal) =>
     (async function* (): AsyncGenerator<LocalSetupEvent> {
       for await (const event of run(plan => consent(setupAskOf(plan)), signal)) yield setupDialogEventOf(event)
     })()
 }
 
-export type LocalSetupRoadIo = { setAppState?: SessionModelSetter | undefined; repo?: string; seam?: GgufSetupIo }
+type LocalSetupRoadIo = { setAppState?: SessionModelSetter | undefined; repo?: string; seam?: GgufSetupIo }
 
-export function localSetupRoadOf(io: LocalSetupRoadIo): LocalSetupRoad {
+function localSetupRoadOf(io: LocalSetupRoadIo): LocalSetupRoad {
   const setAppState = io.setAppState
   return dialogRoadFrom((consent, signal) => runSetupRoad(consent, { ...io.seam, ...(setAppState === undefined ? {} : { setAppState }), ...(signal !== undefined ? { signal } : {}) }))
 }
 
 type Phase = { kind: 'list' } | { kind: 'checklist'; pick: GgufPick; title: string } | { kind: 'ollama' } | { kind: 'input'; act: 'folder' | 'address'; said: string }
 
-export function setupPickTitle(row: SetupRow | undefined, pick: GgufPick): string {
+function setupPickTitle(row: SetupRow | undefined, pick: GgufPick): string {
   const from = pick.kind === 'bank' || pick.kind === 'found' ? 'from the Bank' : pick.kind === 'hub' ? 'from Hugging Face' : `on ${pick.label}`
   return `${row?.name ?? (pick.kind === 'server' ? pick.wireId : '')} · ${from}`
 }
 
-export function LocalSetupPopupBody({ geometry, road, io }: { geometry: SettingsPopupGeometry; road?: LocalSetupRoad; io?: LocalSetupRoadIo }): React.ReactNode {
+function LocalSetupPopupBody({ geometry, road, io }: { geometry: SettingsPopupGeometry; road?: LocalSetupRoad; io?: LocalSetupRoadIo }): React.ReactNode {
   const frame = useSettingsPopupFrame()
   const screenSetter = useSetAppStateMaybe()
   const setAppState = io?.setAppState ?? screenSetter ?? undefined
@@ -198,7 +198,7 @@ export function LocalSetupPopupBody({ geometry, road, io }: { geometry: Settings
   return <SetupList key={listKey} io={seam} width={geometry.inner} rowBudget={geometry.rowBudget} onLegend={frame.setHint} onLine={frame.setLine} onPick={pick} onClose={() => frame.close()} {...(io?.repo !== undefined ? { query: io.repo } : {})} />
 }
 
-export function localSetupPopupRequest(road?: LocalSetupRoad, io: LocalSetupRoadIo = {}): SettingsPopupRequest {
+function localSetupPopupRequest(road?: LocalSetupRoad, io: LocalSetupRoadIo = {}): SettingsPopupRequest {
   return {
     view: 'localsetup',
     width: hostColumns => Math.min(LOCAL_SETUP_POPUP_WIDTH, hostColumns),
@@ -209,7 +209,7 @@ export function localSetupPopupRequest(road?: LocalSetupRoad, io: LocalSetupRoad
   }
 }
 
-export function openLocalSetupPopup(io: LocalSetupRoadIo = {}): void {
+function openLocalSetupPopup(io: LocalSetupRoadIo = {}): void {
   openSettingsPopup(localSetupPopupRequest(undefined, io))
 }
 

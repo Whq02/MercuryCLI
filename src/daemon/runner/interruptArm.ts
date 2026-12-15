@@ -5,7 +5,7 @@ import type { SESSION_VERBS } from '../runner-wire/sessionVerbs.js'
 
 const INTERRUPT_DEDUPE_CAP = 200
 
-export type InterruptPorts = Pick<RunnerPorts, 'driver' | 'getAppState' | 'interruptOutcomes' | 'isConcourseWorker' | 'isLocalShellTask' | 'killTask' | 'live' | 'setAppState'>
+type InterruptPorts = Pick<RunnerPorts, 'driver' | 'getAppState' | 'interruptOutcomes' | 'isConcourseWorker' | 'isLocalShellTask' | 'killTask' | 'live' | 'setAppState'>
 
 export function interruptArm({ driver, getAppState, interruptOutcomes, isConcourseWorker, isLocalShellTask, killTask, live, setAppState }: InterruptPorts): RunnerArms[typeof SESSION_VERBS.interrupt.runner.name] {
   return params => {

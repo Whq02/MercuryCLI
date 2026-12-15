@@ -74,7 +74,7 @@ function linuxExecutableName(pid: number, args: readonly string[], commandName: 
   return commandName
 }
 
-export interface PosixProcessTableOptions {
+interface PosixProcessTableOptions {
   waitMs: number
   recordedPids: readonly number[]
   nowMs?: number

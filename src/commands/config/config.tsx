@@ -10,7 +10,7 @@ import { useSettingsPopupFrame } from '../../screen/settings/Settings.js'
 import type { LocalCommandResult, LocalJSXCommandContext } from '../catalogue/command.js'
 import { openSettingsPopup, type SettingsPopupGeometry, type SettingsPopupRequest } from '../../screen/cockpit/settingsPopup.js'
 
-export function ConfigPopupBody({ geometry, context }: { geometry: SettingsPopupGeometry; context: LocalJSXCommandContext }): React.ReactNode {
+function ConfigPopupBody({ geometry, context }: { geometry: SettingsPopupGeometry; context: LocalJSXCommandContext }): React.ReactNode {
   const frame = useSettingsPopupFrame()
   return (
     <Config
@@ -25,7 +25,7 @@ export function ConfigPopupBody({ geometry, context }: { geometry: SettingsPopup
   )
 }
 
-export function configPopupRequest(context: LocalJSXCommandContext): SettingsPopupRequest {
+function configPopupRequest(context: LocalJSXCommandContext): SettingsPopupRequest {
   return {
     view: 'config',
     width: CONFIG_POPUP_WIDTH,

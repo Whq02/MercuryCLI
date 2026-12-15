@@ -39,7 +39,7 @@ export const COCKPIT_HEARTBEAT_MS = 20_000
 const COCKPIT_HEARTBEAT_ALLOWANCE_MS = 90_000
 const REGISTRATION_SCHEMA = 1
 
-export function processSweepWaitMs(): number {
+function processSweepWaitMs(): number {
   const raw = Number(flagEnv('MERCURY_PROCESS_SWEEP_WAIT_MS') ?? 4000)
   return Number.isFinite(raw) && raw >= 100 && raw <= 30_000 ? Math.floor(raw) : 4000
 }
@@ -77,7 +77,7 @@ async function writeAtomic(path: string, body: string): Promise<void> {
   await renameWithWin32Retry(temp, path)
 }
 
-export interface CockpitRegistrationHandle {
+interface CockpitRegistrationHandle {
   id: string
   path: string
   heartbeat: () => Promise<boolean>
@@ -236,7 +236,7 @@ async function readCensusMemory(home: string): Promise<Record<string, number> | 
   }
 }
 
-export interface ProcessSweepDeps {
+interface ProcessSweepDeps {
   rpc?: (request: DaemonRequest) => Promise<DaemonReply>
   abortSignal?: AbortSignal
   record?: boolean

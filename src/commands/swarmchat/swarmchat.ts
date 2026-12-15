@@ -9,7 +9,7 @@ function hiddenWords(): string {
   return swarmSessionEnabled() ? '' : ' — hidden while Swarm is off; /swarm on shows it.'
 }
 
-export function runSwarmchatCommand(raw: string): string {
+function runSwarmchatCommand(raw: string): string {
   const words = raw.trim().split(/\s+/).filter(Boolean)
   const verb = words[0] ?? ''
   if (!['', 'on', 'off', 'all', 'team', 'main'].includes(verb) || words.length > (verb === 'team' ? 2 : 1) || (verb === 'team' && words.length < 2)) return USAGE

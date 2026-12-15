@@ -94,7 +94,7 @@ function expiredAskDenialMessage(toolName: string, limitMs: number, cause: 'expi
 
 const NO_CLIENT_ATTACHED_CAUSE = 'no operator client is attached to the switchboard'
 
-export type OperatorClientPresence = 'attached' | 'absent' | 'unknown'
+type OperatorClientPresence = 'attached' | 'absent' | 'unknown'
 
 function operatorClientPresence(dir?: string, now: number = Date.now()): OperatorClientPresence {
   const beat = clientPresenceVerdict(now)
@@ -298,7 +298,7 @@ function publishAsksFor(sessionId: string, dir?: string, left: readonly SessionA
   noteSessionAsking(sessionId, asks.length > 0 || cloudSeatAsks.length > 0, readSessionWorkers(dir))
 }
 
-export interface SeatAskAnswerV1 {
+interface SeatAskAnswerV1 {
   updatedInput?: Record<string, unknown>
   permissionUpdates?: PermissionUpdate[]
   feedback?: string

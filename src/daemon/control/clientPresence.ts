@@ -4,12 +4,12 @@ import { isProcessAlive } from './ownerWatch.js'
 export const CLIENT_PRESENCE_BEAT_MS = 10_000
 const CLIENT_PRESENCE_STALE_MS = 3 * CLIENT_PRESENCE_BEAT_MS
 
-export type ClientPresenceKind = 'screen' | 'client'
+type ClientPresenceKind = 'screen' | 'client'
 
 export function clientPresenceKindOf(raw: unknown): ClientPresenceKind | undefined {
   return raw === 'screen' || raw === 'client' ? raw : undefined
 }
-export type ClientPresenceVerdict = 'attached' | 'absent' | 'unknown'
+type ClientPresenceVerdict = 'attached' | 'absent' | 'unknown'
 
 interface ClientPresenceRow {
   pid: number
@@ -29,7 +29,7 @@ function lookAgainIn(ms: number | null): void {
   nextLook?.unref()
 }
 
-export function clientPresenceLooksAgain(now: number = Date.now()): void {
+function clientPresenceLooksAgain(now: number = Date.now()): void {
   const unknownFor = everNoted ? 0 : tableSince + CLIENT_PRESENCE_STALE_MS - now
   if (unknownFor > 0) return lookAgainIn(waitingToKnow.length > 0 ? unknownFor : null)
   const unjudged = waitingToKnow.splice(0).filter(judged => !judged(now))

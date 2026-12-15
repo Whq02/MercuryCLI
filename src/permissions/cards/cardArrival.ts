@@ -8,7 +8,7 @@ import { trySeedComposer } from '../../screen/cockpit/composerSeed.js'
 import type { ToolUseConfirm } from './PermissionRequest.js'
 import { startImmediate, startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export const CARD_KEY_HOLD_MS = 400
+const CARD_KEY_HOLD_MS = 400
 
 export function usePermissionRequestLogging(toolUseConfirm: ToolUseConfirm, screen?: 'ChangeSetPermissionRequest' | 'MediaPermissionRequest'): void {
   const lastLoggedId = useRef<string | null>(null)

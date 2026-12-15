@@ -15,7 +15,7 @@ export type CloudSeatCardPlan = {
   readonly legend: string
 }
 
-export type CloudSeatCardInput = {
+type CloudSeatCardInput = {
   readonly seat: string
   readonly target: string
   readonly vendor: 'box' | 'modal' | 'vast'
@@ -30,7 +30,7 @@ export type CloudSeatCardInput = {
   readonly resume?: { readonly lastRef?: string; readonly leftUsd: number; readonly lost?: boolean }
 }
 
-export type CloudSeatAskOutcome =
+type CloudSeatAskOutcome =
   | { readonly outcome: 'approved' }
   | { readonly outcome: 'declined'; readonly reason: string }
   | { readonly outcome: 'no-screen'; readonly reason: string }

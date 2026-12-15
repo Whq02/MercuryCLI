@@ -19,14 +19,14 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 type Handshake = typeof import('../control/handshake.js')
 type Pause = (ms: number) => Promise<void>
 
-export const DAEMON_START_LIMIT_MS = 60_000
+const DAEMON_START_LIMIT_MS = 60_000
 const DAEMON_POLL_MS = 250
 const DAEMON_WAIT_NOTICE_AFTER_MS = 2_000
 const STALLED_TERMINATE_GRACE_MS = 2_000
 
-export type DaemonStartWaitKind = 'starting' | 'waiting-other' | 'stopping' | 'restarting'
+type DaemonStartWaitKind = 'starting' | 'waiting-other' | 'stopping' | 'restarting'
 
-export interface DaemonStartWaitStatus {
+interface DaemonStartWaitStatus {
   readonly kind: DaemonStartWaitKind
   readonly pid: number | null
   readonly startedAt: number
@@ -34,7 +34,7 @@ export interface DaemonStartWaitStatus {
   readonly line: string
 }
 
-export type DaemonStartFailure =
+type DaemonStartFailure =
   | {
       readonly kind: 'exited'
       readonly pid: number
@@ -67,11 +67,11 @@ export type DaemonStartFailure =
       readonly logPath?: string
     }
 
-export type EnsureDaemonOutcome =
+type EnsureDaemonOutcome =
   | { readonly ok: true; readonly pid: number | null }
   | { readonly ok: false; readonly failure: DaemonStartFailure; readonly reason: string }
 
-export interface EnsureDaemonOptions {
+interface EnsureDaemonOptions {
   limitMs?: number
   allowRetry?: boolean
   onWait?: (status: DaemonStartWaitStatus) => void
@@ -118,7 +118,7 @@ function formatDaemonStartWaitLine(kind: DaemonStartWaitKind, pid: number | null
   }
 }
 
-export function formatDaemonStartFailure(failure: DaemonStartFailure): string {
+function formatDaemonStartFailure(failure: DaemonStartFailure): string {
   switch (failure.kind) {
     case 'exited': {
       const how = failure.error

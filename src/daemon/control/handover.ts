@@ -101,14 +101,14 @@ export function deployedRuntime(): DeployedRuntimeV1 | null {
   return source ?? release
 }
 
-export interface HandoverDecisionInput {
+interface HandoverDecisionInput {
   daemonBuildTree: string | null
   deployedBuildTree: string | null
   healState: 'none' | 'restarting' | 'armed' | 'refused' | 'operator'
   live: number
 }
 
-export type HandoverDecision = { handover: true; why: string } | { handover: false; why: string }
+type HandoverDecision = { handover: true; why: string } | { handover: false; why: string }
 
 export function pipeHeldWords(live: number): string {
   return `on Windows the installed build's daemon cannot take the control pipe while this daemon serves ${live} live session${live === 1 ? '' : 's'} — it takes over once they close`
@@ -179,7 +179,7 @@ export function forwardFrame(sockPath: string, line: string, timeoutMs: number =
   })
 }
 
-export interface HeldRecordV1 {
+interface HeldRecordV1 {
   runnerId: string
   sessionId: string
   pid?: number
@@ -187,7 +187,7 @@ export interface HeldRecordV1 {
   spawnedAt?: number
 }
 
-export interface HandoverHost {
+interface HandoverHost {
   pid: number
   proto: number | null
   runners: string[] | null

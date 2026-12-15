@@ -9,7 +9,7 @@ const STOP_SETTLE_MS = 20_000
 
 const INSTALLED_DAEMON_WAIT_ROUNDS = 40
 
-export async function startInstalledDaemon(installed: import('../../daemon/control/handover.js').DeployedRuntimeV1): Promise<import('../../daemon/control/handshake.js').DaemonHandshakeVerdict> {
+async function startInstalledDaemon(installed: import('../../daemon/control/handover.js').DeployedRuntimeV1): Promise<import('../../daemon/control/handshake.js').DaemonHandshakeVerdict> {
   const { handshakeDaemon } = await import('../../daemon/control/handshake.js')
   const { spawnOwnedDaemon } = await import('../../daemon/control/ownedDaemon.js')
   const { getCwd } = await import('../../platform/files/cwd.js')
@@ -31,7 +31,7 @@ export async function startInstalledDaemon(installed: import('../../daemon/contr
   )
 }
 
-export async function restartSessionOnInstalledBuild(args: {
+async function restartSessionOnInstalledBuild(args: {
   sessionId: string
   turnActive: boolean
   work: readonly WorkRowV1[]

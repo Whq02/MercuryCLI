@@ -139,7 +139,7 @@ function unchangedSuccessorDetail(ageSeconds: number): string {
   return `${still}: the deployed build is still this one — deploy a new build first`
 }
 
-export function sameCommandFor(words: readonly string[], named: string | undefined, workspace: string): string[] {
+function sameCommandFor(words: readonly string[], named: string | undefined, workspace: string): string[] {
   const at = named === undefined ? -1 : words.lastIndexOf(named)
   return at < 0 ? [...words, workspace] : words.map((word, i) => (i === at ? workspace : word))
 }

@@ -3,7 +3,7 @@ import { isProcessStartInstant } from '../control/ownerWatch.js'
 import { foldPathCase } from '../../platform/host-os/paths.js'
 import { posixProcessTableSupported } from '../../platform/host-os/processes.js'
 
-export type ProcessSweepClass = 'running' | 'stale' | 'cannot-end' | 'not-ours'
+type ProcessSweepClass = 'running' | 'stale' | 'cannot-end' | 'not-ours'
 export type ProcessSweepRead = boolean | null
 type ProcessSweepKind = 'window' | 'daemon' | 'runner' | 'command' | 'unknown'
 
@@ -30,7 +30,7 @@ export interface ProcessSweepTable {
   error?: string
 }
 
-export interface ProcessSweepFacts {
+interface ProcessSweepFacts {
   process: ProcessSweepRow
   platform: NodeJS.Platform
   kind: ProcessSweepKind

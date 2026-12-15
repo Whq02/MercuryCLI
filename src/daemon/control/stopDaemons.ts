@@ -1,7 +1,7 @@
 import { daemonControlRpc, predecessorSockPath } from './controlSocket.js'
 import type { DaemonReplyTo } from './protocol.js'
 
-export type DaemonsStopped = { readonly reply: DaemonReplyTo<'shutdown'>; readonly stayed: readonly string[] }
+type DaemonsStopped = { readonly reply: DaemonReplyTo<'shutdown'>; readonly stayed: readonly string[] }
 
 export async function stopEveryDaemon(timeoutMs: number): Promise<DaemonsStopped> {
   const hello = await daemonControlRpc({ op: 'hello' }, { timeoutMs: Math.min(timeoutMs, 1500) })

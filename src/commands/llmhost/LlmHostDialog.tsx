@@ -42,7 +42,7 @@ function hostListRows(list: LlmHostList, searching: boolean): { models: ModelCho
   return { models, headings, groups: list.groups.map(group => group.id), folded: list.groups.filter(group => group.folded).map(group => group.id) }
 }
 
-export type HostDialogFace = { reading: string; ended: string; searching: string; refresh: string }
+type HostDialogFace = { reading: string; ended: string; searching: string; refresh: string }
 const LLM_HOST_FACE: HostDialogFace = { reading: 'Reading models and prices…', ended: words.ended, searching: words.listSearching, refresh: words.listRefresh }
 
 export function LlmHostDialog({ width, rowBudget, road = runLlmHost, face = LLM_HOST_FACE, onLine, onHint, onOwnsEscape, onClose }: {

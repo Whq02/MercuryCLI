@@ -267,7 +267,7 @@ export async function mintControlKey(): Promise<string> {
   return key
 }
 
-export async function readControlKey(): Promise<string | null> {
+async function readControlKey(): Promise<string | null> {
   try {
     return (await readFile(controlKeyPath(), 'utf8')).trim() || null
   } catch (error) {
@@ -286,7 +286,7 @@ export async function readLiveControlKey(): Promise<string | null> {
 }
 
 let controlKeyMemo: string | null = null
-export function clearControlKeyMemo(): void {
+function clearControlKeyMemo(): void {
   controlKeyMemo = null
 }
 async function controlKeyForStamp(): Promise<string | null> {
@@ -345,7 +345,7 @@ export const SESSION_OP_ALIASES: Readonly<Record<string, string>> = Object.fromE
   ALIASED_SESSION_ROWS.map(row => [row.daemon.legacyOp, row.daemon.op]),
 )
 
-export function sessionOpWireFrame<T extends { op: string; proto?: number }>(outbound: T): T {
+function sessionOpWireFrame<T extends { op: string; proto?: number }>(outbound: T): T {
   const proto = outbound.proto ?? MERCURY_DAEMON_PROTO
   const downgrade = Object.hasOwn(SESSION_OP_DOWNGRADES, outbound.op) ? SESSION_OP_DOWNGRADES[outbound.op] : undefined
   const old = downgrade !== undefined && proto < downgrade.bornAt ? downgrade.legacyOp : undefined
@@ -358,7 +358,7 @@ export function sessionOpWireFrame<T extends { op: string; proto?: number }>(out
   return frame
 }
 
-export function normalizeSessionOpReply(reply: DaemonReply): DaemonReply {
+function normalizeSessionOpReply(reply: DaemonReply): DaemonReply {
   if (!('op' in reply) || typeof reply.op !== 'string') return reply
   let out: DaemonReply & { op: string } = reply
   if (Object.hasOwn(SESSION_OP_ALIASES, out.op)) {
@@ -465,7 +465,7 @@ function isUnknownVerbShape(error: string, action?: string): boolean {
   return action !== undefined && /requires \{ action:/.test(error) && !error.includes(`|${action}|`) && !error.includes(`|${action},`) && !error.includes(`action: ${action}`)
 }
 
-export function olderDaemonRefusalLine(verb: string, needs: number, daemon: { proto: number; version: string | null } | null): string {
+function olderDaemonRefusalLine(verb: string, needs: number, daemon: { proto: number; version: string | null } | null): string {
   const who =
     daemon === null
       ? 'the daemon is an older build'
@@ -623,7 +623,7 @@ function rpcOnce(outbound: DaemonRpcRequest & { proto?: number; auth?: string },
 }
 
 
-export function mintDaemonIdentity(): string {
+function mintDaemonIdentity(): string {
   return `hermes-daemon-${randomUUID()}`
 }
 

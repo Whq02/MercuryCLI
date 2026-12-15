@@ -1,7 +1,7 @@
 import type { SessionTailV1 } from '../../../engine/connector/seatProjections.js'
 import type { PartialRow } from '../wire/session.ts'
 
-export type LiveText = {
+type LiveText = {
   readonly message: string
   readonly block: number
   readonly text: string

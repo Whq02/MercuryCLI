@@ -38,7 +38,7 @@ const OPTION_LIST = `${EFFORT_LEVELS.join('|')}|auto`
 
 const EFFORT_ENV_VAR = 'MERCURY_EFFORT_LEVEL'
 
-export type EffortCommandResult = {
+type EffortCommandResult = {
   message: string
   effortUpdate?: { value: EffortValue | undefined }
 }
@@ -88,7 +88,7 @@ function appliedTruth(
   return {}
 }
 
-export function executeEffort(args: string, model: string): EffortCommandResult {
+function executeEffort(args: string, model: string): EffortCommandResult {
   const lower = args.toLowerCase()
   if (lower === 'auto' || lower === 'unset') {
     const cleared = updateSettingsForSource('userSettings', { engine: { effort: undefined } })
@@ -155,7 +155,7 @@ export function executeEffort(args: string, model: string): EffortCommandResult 
   }
 }
 
-export function showSeatEffort(word: string | null | undefined, sent: string | null | undefined, model: string): string {
+function showSeatEffort(word: string | null | undefined, sent: string | null | undefined, model: string): string {
   if (!modelSupportsEffort(model)) return `Effort is automatic — ${model} takes no effort setting.`
   const value = word === null || word === undefined ? undefined : parseEffortValue(word)
   if (value === undefined) {
@@ -174,7 +174,7 @@ export function showSeatEffort(word: string | null | undefined, sent: string | n
   return `Effort is ${String(value)}${clause} — ${getEffortValueDescription(value, model)}.`
 }
 
-export function showCurrentEffort(
+function showCurrentEffort(
   storedEffortValue: EffortValue | undefined,
   model: string,
 ): EffortCommandResult {

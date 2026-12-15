@@ -12,7 +12,7 @@ import { passedOver, passedOverAs } from '../../platform/errors/passedOver.js'
 import { errorMessage, getErrnoCode } from '../../platform/errors/errors.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 
-export function liveTitleDeriverFor(
+function liveTitleDeriverFor(
   workers: {
     readSessionWorkers: (dir?: string) => Record<string, { sessionId: string; title?: string }>
     concourseWorkersPath: (dir?: string) => string
@@ -400,7 +400,7 @@ async function paintReactivationScheduleWarn(sessionId: string): Promise<void> {
   }
 }
 
-export async function waitForConnectorRecords(
+async function waitForConnectorRecords(
   connector: { records(): readonly unknown[]; subscribeRecords(listener: () => void): () => void },
   limitMs = 3_000,
 ): Promise<boolean> {

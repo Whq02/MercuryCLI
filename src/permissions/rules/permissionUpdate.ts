@@ -145,7 +145,7 @@ export function applyPermissionUpdates(
   return current
 }
 
-export type PersistVerdict = { error: Error | null }
+type PersistVerdict = { error: Error | null }
 const LANDED: PersistVerdict = { error: null }
 
 function rawPermissionArray(base: Record<string, unknown>, key: string): string[] {

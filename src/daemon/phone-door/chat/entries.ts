@@ -40,7 +40,7 @@ export type PromptPlace = RecordPlace & { readonly first: boolean }
 export type Said = ReplyPlace | PromptPlace
 export type Entered = { readonly at: string; readonly entry: Entry; readonly said?: Said }
 
-export type Projection = {
+type Projection = {
   take(record: StoredRecord): readonly Entered[]
   turn(): string | null
   holdsCall(call: string): boolean

@@ -6,7 +6,7 @@ import { BASH_TOOL_NAME } from '../../tools/kit/names/bash.js'
 import { permissionRuleValueFromString, permissionRuleValueToString } from './permissionRuleParser.js'
 import { isCheckoutSourceHeldForTrust } from '../../platform/settings/settingSources.js'
 
-export type RuleReasonCarrier = {
+type RuleReasonCarrier = {
   readonly ruleReasons?: { readonly [K in PermissionRuleSource]?: { readonly [spelling: string]: string } }
 }
 

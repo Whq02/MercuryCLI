@@ -15,7 +15,7 @@ import { stampedTerminalPid, terminalStampsOf, turnInFlightOf, type ConcourseWor
 import { readSessionWorkers } from './store.js'
 import { workerPidAlive } from './workerIdentity.js'
 
-export type OpenWindow = { pid: number; folder: string }
+type OpenWindow = { pid: number; folder: string }
 
 const START_CLOCK_SLACK_MS = 2000
 
@@ -68,12 +68,12 @@ export function heldByThePhone(rec: Pick<ConcourseWorkerRecordV1, 'phoneHold'>):
 
 type Working = Pick<ConcourseWorkerRecordV1, 'lastDeliveryAt' | 'lastTurnSettledAt' | 'activity'>
 
-export function runsWork(rec: Working, facts: Pick<SessionFactsV1, 'busy' | 'work'> | null): boolean {
+function runsWork(rec: Working, facts: Pick<SessionFactsV1, 'busy' | 'work'> | null): boolean {
   if (turnInFlightOf(rec) || (rec.activity !== undefined && rec.activity.state !== 'idle')) return true
   return facts !== null && (facts.busy || (facts.work ?? []).some(workRowRuns))
 }
 
-export function restsWithNothingDue(
+function restsWithNothingDue(
   rec: Working & Pick<ConcourseWorkerRecordV1, 'schedules' | 'heldFires'>,
   facts: Pick<SessionFactsV1, 'busy' | 'queue' | 'work' | 'notices'> | null,
   asksStanding: number,

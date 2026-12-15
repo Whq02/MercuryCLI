@@ -3,8 +3,8 @@ export const RPC_INVALID_REQUEST = -32600
 export const RPC_METHOD_NOT_FOUND = -32601
 export const RPC_INVALID_PARAMS = -32602
 const RPC_INTERNAL_ERROR = -32603
-export const RPC_NOT_INITIALIZED = -32002
-export const RPC_REFUSED = -32010
+const RPC_NOT_INITIALIZED = -32002
+const RPC_REFUSED = -32010
 export const RPC_CANCELLED = -32800
 
 export const REFUSAL_KINDS = [

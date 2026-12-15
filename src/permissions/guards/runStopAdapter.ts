@@ -44,14 +44,14 @@ function turnBoundaryUserText(messages: readonly Message[]): string {
     .trim()
 }
 
-export interface RunStopAdapterOptions {
+interface RunStopAdapterOptions {
   maxBlocks: number
   wordingUnfinished: boolean
   owner?: OwnerKey
   signal?: AbortSignal
 }
 
-export interface RunStopVerdict {
+interface RunStopVerdict {
   decision: StopDecision
   allowStop: boolean
 }

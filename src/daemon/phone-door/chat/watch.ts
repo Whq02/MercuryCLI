@@ -42,7 +42,7 @@ type OpenChat = {
   partials: number
 }
 
-export type Spoke = { readonly held: LineFate } | ({ readonly held: null } & ReadSpan)
+type Spoke = { readonly held: LineFate } | ({ readonly held: null } & ReadSpan)
 
 export type Watches = {
   watch(from: Connection, frame: Heard<'watch'>): void

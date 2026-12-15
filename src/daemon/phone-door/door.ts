@@ -21,7 +21,7 @@ const LOGINS_HOLD_MS = 30_000
 const FIRST_DIRECTORY_WITHIN_MS = 3000
 const NOT_FINISHED = 'A part of the phone’s door did not finish closing.'
 
-export type OperatorActAnswer = { readonly done: true; readonly result: unknown } | { readonly done: false; readonly why: string }
+type OperatorActAnswer = { readonly done: true; readonly result: unknown } | { readonly done: false; readonly why: string }
 
 export type PhoneDoor = {
   readonly port: number

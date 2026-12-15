@@ -170,7 +170,7 @@ type AgentRow =
 type ReplaySeed = { target: string; vendor: CloudVendor; id: string; expires: string; rate?: number }
 type AnyRunnerRecord = RunnerRecord | { id: string; vendor: 'vast'; workdir: string; startedAt: string; expiresAt: string; pricePerHour: number; resourceId?: string; providerSeconds: number; status: 'opening' | 'running' | 'released' | 'unconfirmed'; reason?: string; targetLabel?: string; endedAt?: string }
 
-export interface CloudSessionPresentation {
+interface CloudSessionPresentation {
   readonly write: (line: string) => void
   readonly print: (text: string) => void
   confirmCi?(plan: CiPlan, ask?: (question: string) => Promise<boolean>): Promise<boolean>

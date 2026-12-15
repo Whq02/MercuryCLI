@@ -78,7 +78,7 @@ type DirectoryNeeds = {
 type Faces = Readonly<Record<string, Deity>>
 type Watched = { asks: FSWatcher | null; attended: FSWatcher[] }
 
-export type DoorDirectory = {
+type DoorDirectory = {
   frame(): MachineFrame
   place(chat: ChatName): ChatPlace | null
   workspaceOf(folder: FolderId): ListedFolder | null

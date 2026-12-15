@@ -262,7 +262,7 @@ function removeCopy(dir: string): void {
 
 const POINT_AT_THE_BUILT_FILES = "point phone.app at the folder of the phone app's built files."
 
-export type AppTake = { readonly unfit: string } | { readonly taken: boolean }
+type AppTake = { readonly unfit: string } | { readonly taken: boolean }
 
 export function takeApp(folder: string, from: string): AppTake {
   const missing = missingPage(from)

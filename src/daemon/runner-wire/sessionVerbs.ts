@@ -48,7 +48,7 @@ export interface RunnerSchemaKit {
   readonly row: typeof RowSchema
 }
 
-export const DAEMON_CALLERS = ['anyone', 'keyholder', 'operator', 'operator-or-own-runner', 'operator-or-own-session-report'] as const
+const DAEMON_CALLERS = ['anyone', 'keyholder', 'operator', 'operator-or-own-runner', 'operator-or-own-session-report'] as const
 export type DaemonCaller = (typeof DAEMON_CALLERS)[number]
 
 interface DaemonFaceSpec {

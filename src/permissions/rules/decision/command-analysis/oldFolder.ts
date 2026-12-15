@@ -5,7 +5,7 @@ const WRITES_OLD_FOLDER = /(?<![$\w{])OLDPWD\b|\$\{OLDPWD:?=/
 const NAMES_OLD_FOLDER = /\bOLDPWD\b|~-/
 const WRITTEN_WORD = /(?<![$\w{])OLDPWD=(['"]?)([^\s;|&()<>`$'"\\*?[\]{}!]+)\1(?=[\s;|&)]|$)/g
 
-export type OldFolderReturn = { from: number; written: readonly string[] | undefined }
+type OldFolderReturn = { from: number; written: readonly string[] | undefined }
 
 export function oldFolderReturn(commands: ReadonlyArray<Pick<ReadCommand, 'argv' | 'dialect' | 'text'>>, text: string): OldFolderReturn | undefined {
   const writes = WRITES_OLD_FOLDER.test(text)

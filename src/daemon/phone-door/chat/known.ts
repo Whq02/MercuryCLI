@@ -23,7 +23,7 @@ export type Known = { readonly mark: number; readonly seen: ReplyPlace | null; r
 
 export type Moved = { readonly seen: ReplyPlace | null }
 
-export type KnownFacts = {
+type KnownFacts = {
   readonly since: string
   of(chat: ChatId): Known | undefined
   moved(chat: ChatId): Moved | undefined

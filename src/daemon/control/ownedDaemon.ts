@@ -120,7 +120,7 @@ function isMercuryEntry(script: string): boolean {
   return /\/src\/entrypoints\/[^/]+\.(?:m?[jt]sx?|cjs)$/.test(normalized)
 }
 
-export interface DaemonSpawnExit {
+interface DaemonSpawnExit {
   readonly code: number | null
   readonly signal: NodeJS.Signals | null
   readonly error?: string
@@ -135,7 +135,7 @@ export interface SpawnedDaemonHandle {
   readonly terminate: (signal?: NodeJS.Signals) => void
 }
 
-export type SpawnOwnedDaemonResult =
+type SpawnOwnedDaemonResult =
   | { readonly ok: true; readonly handle: SpawnedDaemonHandle }
   | {
       readonly ok: false
@@ -182,7 +182,7 @@ export function readDaemonLogTail(logPath: string, offset = 0): string {
   }
 }
 
-export interface SpawnOwnedDaemonOptions {
+interface SpawnOwnedDaemonOptions {
   label?: string
   extraEnv?: Record<string, string | undefined>
   script?: string

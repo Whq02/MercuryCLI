@@ -19,8 +19,8 @@ import { reloadExtensions, noteReloaded } from '../../integrations/extensions/bo
 import { extensionsStateFrom } from '../../screen/extensions/useExtensions.js'
 import type { LocalCommandResult, LocalJSXCommandContext } from '../catalogue/command.js'
 
-export const IMAGE_SETUP_HINT = '↑↓ select · p pull · d default · t test image · esc closes'
-export type ImageSetupIo = {
+const IMAGE_SETUP_HINT = '↑↓ select · p pull · d default · t test image · esc closes'
+type ImageSetupIo = {
   read: () => Promise<MediaSnapshot>
   places?: () => { id: string; words: string }[]
   choose?: (id: string) => Promise<void>
@@ -29,7 +29,7 @@ export type ImageSetupIo = {
   test: (model: string, controller: AbortController, onStart?: () => void) => Promise<MediaTestImage>
 }
 
-export function imageSetupIo(context: LocalJSXCommandContext): ImageSetupIo {
+function imageSetupIo(context: LocalJSXCommandContext): ImageSetupIo {
   const refresh = async (): Promise<void> => {
     if (!readMediaSettings().enabled) return
     const pending = reloadExtensions({ onServersChanged: () => context.setAppState(prev => ({ ...prev, mcp: { ...prev.mcp, extensionReconnectKey: prev.mcp.extensionReconnectKey + 1 } })) })
@@ -52,7 +52,7 @@ export function imageSetupIo(context: LocalJSXCommandContext): ImageSetupIo {
   }
 }
 
-export function ImageSetupBody({ geometry, io, preview, initialError, initialSource }: { geometry: SettingsPopupGeometry; io: ImageSetupIo; preview?: MediaTestImage; initialError?: string; initialSource?: string }): React.ReactNode {
+function ImageSetupBody({ geometry, io, preview, initialError, initialSource }: { geometry: SettingsPopupGeometry; io: ImageSetupIo; preview?: MediaTestImage; initialError?: string; initialSource?: string }): React.ReactNode {
   const frame = useSettingsPopupFrame()
   const tokens = useMercuryTokens()
   const pastOpen = useOpenEventGate()
@@ -209,7 +209,7 @@ function ImageTestProgress({ model, controller }: { model: string; controller: A
   return <Box flexDirection="column"><Text>{model} · 256×256</Text><Text>A red apple on a wooden table, soft daylight</Text></Box>
 }
 
-export function imageSetupPopupRequest(io: ImageSetupIo, preview?: MediaTestImage, initialError?: string, initialSource?: string): SettingsPopupRequest {
+function imageSetupPopupRequest(io: ImageSetupIo, preview?: MediaTestImage, initialError?: string, initialSource?: string): SettingsPopupRequest {
   return { view: 'imagesetup', width: columns => Math.min(110, columns), rows: 30, line: 'Local images and video', hint: IMAGE_SETUP_HINT, bodyOwnsEscape: true, body: geometry => <ImageSetupBody geometry={geometry} io={io} {...(preview ? { preview } : {})} {...(initialError ? { initialError } : {})} {...(initialSource ? { initialSource } : {})} /> }
 }
 

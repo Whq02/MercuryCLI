@@ -2,7 +2,7 @@ import type { LeaseRefusal } from '../../crew/leases/door.js'
 import type { ContentBlockParam } from '../../engine/message-shapes/wire.js'
 
 export const EXTERNAL_PERMISSION_MODES = ['default', 'dontAsk', 'implement', 'sovereign'] as const
-export const INTERNAL_PERMISSION_MODES = [...EXTERNAL_PERMISSION_MODES, 'flow', 'bubble', 'apollo'] as const
+const INTERNAL_PERMISSION_MODES = [...EXTERNAL_PERMISSION_MODES, 'flow', 'bubble', 'apollo'] as const
 export const PERMISSION_MODES = [...EXTERNAL_PERMISSION_MODES, 'flow', 'apollo'] as const
 
 export type ExternalPermissionMode = (typeof EXTERNAL_PERMISSION_MODES)[number]
@@ -28,8 +28,8 @@ export type PermissionUpdate =
   | RuleListUpdate<'addRules' | 'replaceRules' | 'removeRules'>
   | { type: 'setMode'; mode: ExternalPermissionMode; destination: PermissionUpdateDestination }
 
-export type PermissionCommandMetadata = { name: string; description?: string; [key: string]: unknown }
-export type PermissionMetadata = { command: PermissionCommandMetadata } | undefined
+type PermissionCommandMetadata = { name: string; description?: string; [key: string]: unknown }
+type PermissionMetadata = { command: PermissionCommandMetadata } | undefined
 
 export type BypassedAskRoad = 'toolAskRule' | 'contentAskRule' | 'orgAskCeiling' | 'safetyCheckAsk'
 
@@ -85,7 +85,7 @@ export type PermissionResult<ToolInput = Record<string, unknown>> =
 export type PermissionExplanation = { risk: RiskLevel; explanation: string; reasoning: string; riskStatement: string }
 
 export type ToolPermissionRulesBySource = Partial<Record<PermissionRuleSource, string[]>>
-export type PermissionRuleReasonsBySource = Partial<Record<PermissionRuleSource, Record<string, string>>>
+type PermissionRuleReasonsBySource = Partial<Record<PermissionRuleSource, Record<string, string>>>
 
 export type ToolPermissionContext = {
   mode: InternalPermissionMode

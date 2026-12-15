@@ -34,7 +34,7 @@ import { startTimeout } from '../../platform/async/timers.js'
 
 const duplicateUnreadNotified = new WeakSet<RunnerPorts['live']>()
 
-export const taskNotificationPayloads = (command: QueuedCommand): string[] => {
+const taskNotificationPayloads = (command: QueuedCommand): string[] => {
   if (command.origin?.kind === 'outside-report') return []
   const texts =
     typeof command.value === 'string'

@@ -29,7 +29,7 @@ interface ProcessSweepNeeds {
   bootStartInstant: string | null
 }
 
-export async function withdrawAfterExit(session: string, hosted: (short: string) => boolean, dir?: string): Promise<boolean> {
+async function withdrawAfterExit(session: string, hosted: (short: string) => boolean, dir?: string): Promise<boolean> {
   const snapshot = readSessionWorkersSnapshot(dir)
   if (snapshot.state !== 'known') return false
   const gone = Object.values(snapshot.workers).find(rec => rec.sessionId === session)

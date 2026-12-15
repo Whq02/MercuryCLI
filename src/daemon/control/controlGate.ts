@@ -14,8 +14,8 @@ export type GateNeeds = {
   readonly gatedHostOf: (raw: Record<string, unknown>) => number | null
 }
 
-export type GatePassage = { readonly pid: number; readonly session: string | null } | null
-export type GateVerdict =
+type GatePassage = { readonly pid: number; readonly session: string | null } | null
+type GateVerdict =
   | { readonly admit: true; readonly passage: GatePassage; readonly phone?: KeeperEpoch }
   | { readonly admit: false; readonly code: 'EAUTH' | 'EOPERATOR'; readonly error: string }
   | { readonly admit: false; readonly code: 'EREDIRECT'; readonly error: string; readonly host: number }

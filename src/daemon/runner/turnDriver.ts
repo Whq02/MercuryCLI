@@ -7,7 +7,7 @@ import { wallRecheckDelayMs, type WatchWall } from '../../tools/monitor/watchMai
 import { driverQueue, isTaskNotification } from './turn-driver/queue.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type PromptValue = string | ContentBlockParam[]
+type PromptValue = string | ContentBlockParam[]
 
 const WORK_WAIT_TICK_MS = 100
 

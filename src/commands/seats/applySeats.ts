@@ -11,7 +11,7 @@ import {
 } from '../../daemon/switchboard-capacity/capacityCheck.js'
 
 
-export function parseSeatsArg(input: string): number | 'auto' | undefined {
+function parseSeatsArg(input: string): number | 'auto' | undefined {
   const s = input.trim().toLowerCase()
   if (s === '') return undefined
   if (s === 'auto' || s === 'reset' || s === 'unset' || s === 'default') return 'auto'
@@ -27,7 +27,7 @@ function inputsClause(facts: SeatCeilingFacts): string {
 
 const RUNNER_MB = Math.round(SEAT_COST_BYTES.runner / 2 ** 20)
 
-export function seatsStatus(): string {
+function seatsStatus(): string {
   const facts: SeatCeilingFacts = seatCeilingFacts()
   const head =
     facts.source === 'machine'

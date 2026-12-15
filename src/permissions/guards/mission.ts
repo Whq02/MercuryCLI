@@ -43,22 +43,22 @@ import { engageTurnGuard, disengageTurnGuard, type TurnNote } from './guards.js'
 
 
 export const MISSION_CONDITION_MAX_LENGTH = 4000
-export const MISSION_IDLE_TURNS = 3
+const MISSION_IDLE_TURNS = 3
 
 const GOAL_CLOSING_CLIP = 4000
 
 export { MISSION_MET_SENTINEL, withoutMissionMetSentinel } from '../../sessions/mission/sentinel.js'
 export { MISSION_HOLD_HEAD, MISSION_SECTION_HEADING, MISSION_STATUS_HEAD, missionSection, missionSectionKey, missionStatusLine } from '../../sessions/mission/served.js'
 
-export const MISSION_DIRECTIVE_HEADER = 'A standing goal is now active for this session:'
-export const MISSION_COMPLETED_HEAD = 'Mission completed:'
+const MISSION_DIRECTIVE_HEADER = 'A standing goal is now active for this session:'
+const MISSION_COMPLETED_HEAD = 'Mission completed:'
 
-export interface MissionPause {
+interface MissionPause {
   why: string
   boundary: string | null
 }
 
-export interface ActiveMission {
+interface ActiveMission {
   condition: string
   goal: GoalStatement
   iterations: number
@@ -193,7 +193,7 @@ function indented(words: string): string {
     .join('\n')
 }
 
-export function buildMissionDirective(condition: string): string {
+function buildMissionDirective(condition: string): string {
   return [
     MISSION_DIRECTIVE_HEADER,
     ``,
@@ -255,7 +255,7 @@ function endsOnSentinel(text: string): boolean {
   return false
 }
 
-export function sawMissionMetSentinel(messages: Message[]): boolean {
+function sawMissionMetSentinel(messages: Message[]): boolean {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
     const text = textOf(m)
@@ -284,7 +284,7 @@ function closingQuestion(closing: string): string {
   return lines[lines.length - 1] ?? closing
 }
 
-export function closingAsksOperator(closing: string): boolean {
+function closingAsksOperator(closing: string): boolean {
   return /[?？]['"”’)*_~\]]*\s*$/.test(closingQuestion(closing))
 }
 
@@ -295,7 +295,7 @@ function boundsToolWindow(row: Message & { toolUseResult?: unknown }): boolean {
   return text.startsWith(MISSION_HOLD_HEAD) || text.includes(MISSION_DIRECTIVE_HEADER)
 }
 
-export function toolCallsSinceLastStop(messages: Message[]): string[] {
+function toolCallsSinceLastStop(messages: Message[]): string[] {
   const names: string[] = []
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]! as Message & { toolUseResult?: unknown }

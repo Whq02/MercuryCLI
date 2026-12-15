@@ -97,7 +97,7 @@ const NO_UPDATES: PermissionUpdate[] = []
 
 const SOVEREIGN_MODE_DISABLED = 'Sovereign Mode is disabled by settings or organisation policy.'
 
-export function applyComputerAskChoice(choice: ComputerAskChoice, sessionId: string, now: number = Date.now(), once = false): ComputerAskEffect {
+function applyComputerAskChoice(choice: ComputerAskChoice, sessionId: string, now: number = Date.now(), once = false): ComputerAskEffect {
   switch (choice) {
     case 'yes': {
       if (once) return { allow: true, grant: null, saved: null, savedError: null, permissionUpdates: NO_UPDATES }

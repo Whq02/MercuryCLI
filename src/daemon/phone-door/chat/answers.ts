@@ -10,7 +10,7 @@ const DECISIONS = ['build', 'build-ask-first', 'more-questions']
 type Fields = Readonly<Record<string, unknown>>
 
 export type AskAnswer = { readonly updatedInput?: Record<string, unknown>; readonly permissionUpdates?: unknown[]; readonly feedback?: string; readonly interrupt?: true }
-export type BuiltAnswer = { readonly ok: true; readonly answer: AskAnswer } | { readonly ok: false; readonly words: string }
+type BuiltAnswer = { readonly ok: true; readonly answer: AskAnswer } | { readonly ok: false; readonly words: string }
 
 function refused(words: string): BuiltAnswer {
   return { ok: false, words }

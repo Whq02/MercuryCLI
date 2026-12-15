@@ -15,7 +15,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { renderToAnsiString, staticPrintColumns } from '../../screen/renderer/staticRender.js'
 import { buildContextInspectionPlan } from './contextHeadless.js'
 
-export const CONTEXT_CARD_WORDS = {
+const CONTEXT_CARD_WORDS = {
   counting: 'counting the context window… · esc closes',
   closedWhileCounting: '/context closed — the chart was not counted',
   failed: (reason: string): string => `the chart could not be built — ${reason}`,

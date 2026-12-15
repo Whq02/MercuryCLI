@@ -24,14 +24,14 @@ import type {
 } from '../catalogue/command.js'
 
 
-export function parseDefaultProviderWord(token: string | undefined): string | undefined {
+function parseDefaultProviderWord(token: string | undefined): string | undefined {
   const word = (token ?? '').toLowerCase()
   if (word === 'local') return 'local'
   if (word === 'compat' || word === 'openai-compat' || word === 'custom') return 'openai-compat'
   return familyOfWord(word)
 }
 
-export function defaultProviderRowWords(id: string, presence: ProviderFamilyPresence | undefined): string {
+function defaultProviderRowWords(id: string, presence: ProviderFamilyPresence | undefined): string {
   if (presence?.credentialed !== true) return `not connected — /logins ${defaultProviderWord(id)} signs it in first`
   if (!presenceSignedIn(presence)) return `${presence.credentialLabel ?? 'a key'} is set, not a sign-in until you pick it here`
   return presenceIdentityWords(presence) ?? 'signed in'

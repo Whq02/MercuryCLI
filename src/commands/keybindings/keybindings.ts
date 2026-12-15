@@ -12,7 +12,7 @@ export async function call(): Promise<LocalCommandResult> {
   return openKeybindings()
 }
 
-export async function openKeybindings(): Promise<LocalCommandResult> {
+async function openKeybindings(): Promise<LocalCommandResult> {
   const path = getKeybindingsPath()
   mkdirSync(dirname(path), { recursive: true })
 

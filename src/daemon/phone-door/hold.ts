@@ -2,12 +2,12 @@ import type { PhoneLine } from './seam.ts'
 
 const RESTS_AFTER_LOOKS = 3
 
-export type HoldEnd = 'idle' | 'door-closed' | 'unpaired'
+type HoldEnd = 'idle' | 'door-closed' | 'unpaired'
 export type HoldSeen = 'works' | 'rests' | 'gone' | Exclude<HoldEnd, 'idle'>
 
 export type Settled = { readonly stopped: readonly string[]; readonly unanswered: readonly string[] }
 
-export type HoldNeeds = {
+type HoldNeeds = {
   readonly markAsOurs: (session: string, unlessHeldElsewhere: boolean, asOfRelease: number) => boolean
   readonly unmark: (session: string) => void
   readonly seen: (session: string) => HoldSeen
@@ -23,7 +23,7 @@ export type Released = Settled & { readonly heldElsewhere: number }
 
 type ReleasedByKeeper = () => Exclude<HoldEnd, 'idle'> | null
 
-export type PhoneHolds = {
+type PhoneHolds = {
   line(session: string, releasedByKeeper?: ReleasedByKeeper): PhoneLine
   servingKeeper(): boolean
   begin(): (session: string) => void

@@ -27,7 +27,7 @@ export function availableHostMemory(): number {
   return process.availableMemory?.() ?? freemem()
 }
 
-export function warmRunnerPoolEnabled(): boolean {
+function warmRunnerPoolEnabled(): boolean {
   return flagEnabled('MERCURY_WARM_RUNNER')
 }
 
@@ -89,7 +89,7 @@ export interface WarmRunnerDeps {
   onWarmSpawned?: (short: string, workspaceId: string, pid: number | undefined) => void
 }
 
-export type WarmEnsureOutcome = { state: 'warmed' | 'kept' | 'refused'; detail?: string; short?: string }
+type WarmEnsureOutcome = { state: 'warmed' | 'kept' | 'refused'; detail?: string; short?: string }
 
 function liveSeatCount(dir: string | undefined, roster: WarmRosterPort): number {
   const records = readSessionWorkers(dir)
@@ -325,7 +325,7 @@ async function ensureWarmRunnerFlight(
   return { state: 'warmed', detail: short, short }
 }
 
-export type WarmClaimOutcome =
+type WarmClaimOutcome =
   | { claimed: true; short: string; pid?: number; spec: RunnerChildSpec; startInstant?: Promise<string | null> }
   | { claimed: false; reason: string }
 

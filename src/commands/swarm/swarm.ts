@@ -13,7 +13,7 @@ function swarmChatOn(): boolean {
   try { return swarmStore(false)?.chat().on ?? true } catch (error) { passedOver(error); return true }
 }
 
-export function runSwarmCommand(raw: string): string {
+function runSwarmCommand(raw: string): string {
   const op = raw.trim().toLowerCase()
   if (!['', 'on', 'off', 'status'].includes(op)) return 'usage: /swarm on|off|status — /swarm opens Crew chat'
   if (op === 'on' || op === 'off') saveSwarmSwitch(op === 'on')

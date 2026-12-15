@@ -105,7 +105,7 @@ function productionAnthropicDetail(): AnthropicOauthDetailV1 | null {
   }
 }
 
-export type ScheduleAccountDerivation =
+type ScheduleAccountDerivation =
   | { ok: true; account: ScheduleAccountV1 }
   | { ok: false; reason: string; code?: 'unreachable' }
 

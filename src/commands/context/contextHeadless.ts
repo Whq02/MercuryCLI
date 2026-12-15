@@ -55,7 +55,7 @@ export async function buildContextInspectionPlan(params: {
   )
 }
 
-export type CollectContextDataInput = {
+type CollectContextDataInput = {
   messages: Message[]
   owner?: OwnerKey
   agentId?: string
@@ -71,7 +71,7 @@ export type CollectContextDataInput = {
   }
 }
 
-export async function collectContextData(input: CollectContextDataInput): Promise<ContextData> {
+async function collectContextData(input: CollectContextDataInput): Promise<ContextData> {
   const { options } = input
   const owner = input.owner ?? processMainOwner()
   const plan = await buildContextInspectionPlan({
@@ -132,7 +132,7 @@ function formatSkillSource(source: string): string {
   }
 }
 
-export function renderContextUsageMarkdown(data: ContextData): string {
+function renderContextUsageMarkdown(data: ContextData): string {
   const lines: string[] = [
     '## Context Usage',
     '',

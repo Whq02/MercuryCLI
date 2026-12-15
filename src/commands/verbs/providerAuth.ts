@@ -96,7 +96,7 @@ async function promptSecretWithoutEcho(promptText: string): Promise<string> {
   })
 }
 
-export interface ProviderAuthIo {
+interface ProviderAuthIo {
   exit?: (code: number) => void
 }
 

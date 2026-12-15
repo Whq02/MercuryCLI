@@ -30,7 +30,7 @@ import {
 import { refusalOfShellCommand } from '../wards/wardsRefusals.js'
 import { engageToolGuard } from './guards.js'
 
-export const WARDS_HOOK_ID = 'wards-content-rules'
+const WARDS_HOOK_ID = 'wards-content-rules'
 
 const TARGET_HEAD_BYTES = 2048
 
@@ -41,7 +41,7 @@ function headUnread(path: string, error: unknown): undefined {
   return undefined
 }
 
-export function readTargetHead(path: string, work?: WardWork, bytes = TARGET_HEAD_BYTES): string | undefined {
+function readTargetHead(path: string, work?: WardWork, bytes = TARGET_HEAD_BYTES): string | undefined {
   let fd: number
   try {
     if (work) countWardWork(work, 'nonblockingOpens')
@@ -66,7 +66,7 @@ export function readTargetHead(path: string, work?: WardWork, bytes = TARGET_HEA
   return head.includes(0) ? undefined : head.toString('utf8')
 }
 
-export const TARGET_PATH_MAX = 4096
+const TARGET_PATH_MAX = 4096
 
 function deepestExisting(
   path: string,
@@ -115,7 +115,7 @@ function deepestExisting(
   return { real: real ?? realAt(0) ?? root, tail: segments.slice(found) }
 }
 
-export function realTargetPath(path: string): string {
+function realTargetPath(path: string): string {
   if (!isAbsolute(path) || path.length > TARGET_PATH_MAX) return path
   const { real, tail } = deepestExisting(path)
   return tail.length === 0 ? real : join(real, ...tail)
@@ -144,7 +144,7 @@ export function homeSpellings(): string[] {
 
 setHomeSpellings(homeSpellings)
 
-export function makeTargetResolver(fallbackRoot: string, work?: WardWork): (path: string) => ResolvedPath {
+function makeTargetResolver(fallbackRoot: string, work?: WardWork): (path: string) => ResolvedPath {
   const fallback = realTargetPath(fallbackRoot)
   return (path: string): ResolvedPath => {
     let expanded: string
@@ -169,9 +169,9 @@ export function makeTargetResolver(fallbackRoot: string, work?: WardWork): (path
   }
 }
 
-export type WardsLevel = 'off' | 'warn' | 'enforce'
+type WardsLevel = 'off' | 'warn' | 'enforce'
 
-export function wardsLevel(): WardsLevel {
+function wardsLevel(): WardsLevel {
   if (!flagEnabled('MERCURY_WARDS')) return 'off'
   const raw = flagEnv('MERCURY_WARDS')
   const folded = typeof raw === 'string' ? raw.replace(/^["']+|["']+$/g, '').trim().toLowerCase() : ''
@@ -182,7 +182,7 @@ export function wardsEnabled(): boolean {
   return wardsLevel() !== 'off'
 }
 
-export function deleteWardActive(): boolean {
+function deleteWardActive(): boolean {
   return (
     flagEnv('MERCURY_SPAWNED_BY') !== undefined &&
     flagEnabled('MERCURY_DELETE_WARD')

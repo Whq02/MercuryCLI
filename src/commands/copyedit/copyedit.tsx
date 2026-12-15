@@ -40,7 +40,7 @@ function voiceVerb(words: string): string {
   return `Copyedit now writes in the voice of ${toTildePath(path)}, from its ${voice.pairs.length} example${voice.pairs.length === 1 ? '' : 's'}: /copyedit voice off clears it.`
 }
 
-export async function runCopyeditVerb(raw: string): Promise<string> {
+async function runCopyeditVerb(raw: string): Promise<string> {
   const [verb = '', id = '', ...rest] = raw.trim().split(/\s+/)
   if (verb === 'voice') return voiceVerb(raw.trim().slice('voice'.length).trim())
   if (verb === 'status' && id === '') return statusWords()

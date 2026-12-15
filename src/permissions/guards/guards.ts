@@ -6,7 +6,7 @@ import { errorMessage } from '../../platform/errors/errors.js'
 import { createSystemMessage } from '../../engine/message-shapes/systemMessages.js'
 import { afterMicrotask } from '../../platform/async/timers.js'
 
-export type ToolCallUnderGuard = {
+type ToolCallUnderGuard = {
   tool: string
   input: Record<string, unknown>
   callId: string

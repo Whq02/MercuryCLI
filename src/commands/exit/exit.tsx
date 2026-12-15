@@ -31,7 +31,7 @@ function readHostedWorkKey(): string {
   return `${hosted.shells}:${hosted.agents}`
 }
 
-export function liveWorkAtExit(tasks: Record<string, TaskState> | undefined): LiveWorkCounts {
+function liveWorkAtExit(tasks: Record<string, TaskState> | undefined): LiveWorkCounts {
   const counts = liveBackgroundCounts(tasks)
   if (!hasFocusedSession()) return counts
   const hosted = workCounts(getFocusedSessionConnector().workRoster().rows)

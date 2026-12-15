@@ -6,7 +6,7 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 import { loadNativePack } from '../../platform/native/loader.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 
-export type OtherEnd = { readonly holders: readonly PeerProcess[] } | { readonly unread: string }
+type OtherEnd = { readonly holders: readonly PeerProcess[] } | { readonly unread: string }
 
 const LSOF = '/usr/sbin/lsof'
 const READ_WITHIN_MS = 3000
