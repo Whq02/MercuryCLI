@@ -10,7 +10,7 @@ import { focusedSessionModelFacts } from '../../../engine/connector/focusedConne
 import { providerIdentityLine, providerIdentitySentence } from '../../../models/roads/providerIdentityLine.js'
 import { jevRoadWords, jevUsdLabel } from '../../../models/jev/jevContract.js'
 import { jevCreditsWords } from '../Jev.js'
-import { type JevKeyPresence, jevKeyPresence } from '../../../models/jev/jevKey.js'
+import { jevKeyPresence } from '../../../models/jev/jevKey.js'
 import { type JevSessionFacts, jevSessionAbsenceWords, jevSessionFacts, jevSessionFactsStamp, jevSessionStatus, subscribeJevSessionFacts } from '../../../models/jev/jevSessionFacts.js'
 import { readJevSettings } from '../../../models/jev/jevSetting.js'
 import { JEV_STATUS_HEADWORDS } from '../../../models/jev/jevStatus.js'
@@ -83,11 +83,14 @@ export function usageWindow(bands: ReadonlyArray<{ height: number; count: number
 
 const JEV_USAGE_LABEL = 'Jev'
 
-export function jevUsageRowShown(session: JevSessionFacts = jevSessionFacts(), key: JevKeyPresence = jevKeyPresence()): boolean {
+export function jevUsageRowShown(): boolean {
+  const session = jevSessionFacts()
+  const key = jevKeyPresence()
   return key.present || (session.state === 'reported' && (session.facts.calls > 0 || session.facts.attempts > 0))
 }
 
-export function jevUsageRow(session: JevSessionFacts = jevSessionFacts()): string {
+export function jevUsageRow(): string {
+  const session = jevSessionFacts()
   const settings = readJevSettings()
   const headword = JEV_STATUS_HEADWORDS[jevSessionStatus(session, settings).kind]
   const allowance = jevUsdLabel(settings.allowanceUsd)

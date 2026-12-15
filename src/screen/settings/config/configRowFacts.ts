@@ -56,11 +56,8 @@ export function configRowApplicability(
   }
 }
 
-export function thinkingRowApplicability(
-  model: string,
-  reads?: { locked?: (id: string) => boolean; routeOf?: (id: string) => string | null; alwaysOn?: (id: string) => boolean; nameOf?: (id: string) => string },
-): { applies: true } | { applies: false; naText: string; refuseNote: string } {
-  const route = reads?.routeOf?.(model) ?? declaredRouteOf(model)
+export function thinkingRowApplicability(model: string): { applies: true } | { applies: false; naText: string; refuseNote: string } {
+  const route = declaredRouteOf(model)
   if (route === 'openai') {
     return {
       applies: false,
@@ -68,30 +65,27 @@ export function thinkingRowApplicability(
       refuseNote: 'GPT reasoning is the effort level; /effort sets it, and /model switches provider.',
     }
   }
-  if (route === 'zai' && (reads?.locked ?? glmThinkingLocked)(model)) {
+  if (route === 'zai' && glmThinkingLocked(model)) {
     return {
       applies: false,
       naText: `n/a — ${model} keeps thinking on`,
       refuseNote: 'This model locks thinking on at the provider; the setting cannot turn it off.',
     }
   }
-  if ((reads?.alwaysOn ?? modelThinkingAlwaysOn)(model) && !modelThinkingOffIsBetweenTools(model, {})) {
+  if (modelThinkingAlwaysOn(model) && !modelThinkingOffIsBetweenTools(model, {})) {
     return {
       applies: false,
-      naText: `n/a — ${(reads?.nameOf ?? renderModelName)(model)} keeps thinking on`,
+      naText: `n/a — ${renderModelName(model)} keeps thinking on`,
       refuseNote: 'This model thinks on every request; the setting cannot turn it off — /effort is the lever.',
     }
   }
   return { applies: true }
 }
 
-export function mainLoopPointerText(
-  effective: string | null,
-  reads?: { resolvedModel?: () => string; routeOf?: (model: string) => string },
-): string {
-  const resolved = reads?.resolvedModel?.() ?? getEngineModel()
+export function mainLoopPointerText(effective: string | null): string {
+  const resolved = getEngineModel()
   const model = effective ?? resolved
-  const route = reads?.routeOf?.(model) ?? declaredRouteOf(model) ?? 'unrecognised'
+  const route = declaredRouteOf(model) ?? 'unrecognised'
   const providerLabel = CONFIG_PROVIDER_PRESENTATION[route]?.label ?? route
   const modelText =
     effective !== null ? modelDisplayString(effective) : `default (${modelDisplayString(resolved)})`

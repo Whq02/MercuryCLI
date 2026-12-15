@@ -126,7 +126,8 @@ const JEV_ROW_LABELS: Readonly<Record<JevRowId, string>> = {
 
 export type JevFacts = { settings: JevSettings; key: JevKeyPresence; session: JevSessionFacts; status: JevStatus }
 
-function jevFacts(session: JevSessionFacts = jevSessionFacts()): JevFacts {
+function jevFacts(): JevFacts {
+  const session = jevSessionFacts()
   const settings = readJevSettings()
   const key = jevKeyPresence()
   return { settings, key, session, status: jevSessionStatus(session, settings, key) }
