@@ -601,7 +601,7 @@ let debugpyMeta: { version: string; wheel: string; sha256: string } | null = nul
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_DEBUGPY=1 — debugpy NOT vendored (degraded: python-debugger; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_DEBUGPY=1 — debugpy NOT vendored (degraded: python-debugger).');
   } else {
     console.warn('no debugpy vendor cache — the artifact ships WITHOUT the bundled Python debug adapter (degraded: python-debugger; runtime falls back to an installed debugpy). Prepare it: bun run scripts/vendor/fetch-debugpy.ts');
   }
@@ -647,7 +647,7 @@ let pyrightLauncherModules: string[] = [];
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_PYRIGHT=1 — pyright NOT vendored (degraded: python-intelligence; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_PYRIGHT=1 — pyright NOT vendored (degraded: python-intelligence).');
   } else {
     console.warn('no pyright vendor cache — the artifact ships WITHOUT the bundled Python language server (degraded: python-intelligence; runtime falls back to a PATH pyright-langserver). Prepare it: bun run scripts/vendor/fetch-pyright.ts');
   }
@@ -691,7 +691,7 @@ let jsDebugMeta: { version: string; tarball: string; sha512: string } | null = n
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_JSDEBUG=1 — js-debug NOT vendored (degraded: js-debugger; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_JSDEBUG=1 — js-debug NOT vendored (degraded: js-debugger).');
   } else {
     console.warn('no js-debug vendor cache — the artifact ships WITHOUT the bundled Node/TS debug adapter (degraded: js-debugger; runtime falls back to MERCURY_JS_DEBUG_DAP or the ~/.js-debug unpack). Prepare it: bun run scripts/vendor/fetch-js-debug.ts');
   }
@@ -756,7 +756,7 @@ let nodeMeta: { version: string; platform: string; license: string; archiveSha25
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_NODE=1 — node runtime NOT vendored (degraded: runtime; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_NODE=1 — node runtime NOT vendored (degraded: runtime).');
   } else if (!packPlatform) {
     console.warn(`nodejs.org publishes no runtime archive Mercury vendors for ${SHIP_KEY} — the artifact ships WITHOUT a bundled Node runtime (degraded: runtime; the launchers run MERCURY_NODE or a PATH node inside the supported range).`);
   } else {
@@ -815,7 +815,7 @@ let pythonMeta: { version: string; release: string; platform: string; license: s
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_PYTHON=1 — python runtime NOT vendored (degraded: python-runtime; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_PYTHON=1 — python runtime NOT vendored (degraded: python-runtime).');
   } else if (!packPlatform) {
     console.warn(`python-build-standalone publishes no interpreter archive Mercury vendors for ${SHIP_KEY} — the artifact ships WITHOUT a bundled Python (degraded: python-runtime; the Python debugger runs on a PATH python3).`);
   } else {
@@ -838,10 +838,10 @@ const nativeMeta: Partial<Record<NativePackKey, NativePackMeta>> = {};
   const needs = (tools: string): string => `(needs ${tools}${CROSS ? ' and the rustup target it names' : ''})`;
   const ROWS: Array<{ pack: NativePackKey; seam: string | null; withheld: string; absent: string }> = [
     { pack: 'tty', seam: null, withheld: '', absent: `no terminal hand-back for ${packPlatform} — the artifact ships WITHOUT the native terminal hand-back (a killed editor or panel shell leaves a job-control stop, and fg resumes). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
-    { pack: 'voice', seam: 'MERCURY_BUILD_NO_VENDOR_VOICE', withheld: 'MERCURY_BUILD_NO_VENDOR_VOICE=1 — voice pack NOT vendored (degraded: voice-input; proof seam).', absent: `no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: ${nativeBuildCommand} --pack voice${targetWords} ${needs('cargo')}` },
-    { pack: 'whisper', seam: 'MERCURY_BUILD_NO_VENDOR_WHISPER', withheld: 'MERCURY_BUILD_NO_VENDOR_WHISPER=1 — on-device transcriber pack NOT vendored (degraded: on-device-transcriber; proof seam).', absent: `no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: ${nativeBuildCommand} --pack whisper${targetWords} ${needs('cargo and cmake')}` },
-    { pack: 'desktop', seam: 'MERCURY_BUILD_NO_VENDOR_DESKTOP', withheld: 'MERCURY_BUILD_NO_VENDOR_DESKTOP=1 — desktop driver pack NOT vendored (degraded: desktop-driver; proof seam).', absent: `no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: ${nativeBuildCommand} --pack desktop${targetWords} ${needs('cargo')}` },
-    { pack: 'embed', seam: 'MERCURY_BUILD_NO_VENDOR_EMBED', withheld: 'MERCURY_BUILD_NO_VENDOR_EMBED=1 — semantic embedder pack NOT vendored (degraded: semantic-embedder; proof seam).', absent: `no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
+    { pack: 'voice', seam: 'MERCURY_BUILD_NO_VENDOR_VOICE', withheld: 'MERCURY_BUILD_NO_VENDOR_VOICE=1 — voice pack NOT vendored (degraded: voice-input).', absent: `no voice pack for ${packPlatform} — the artifact ships WITHOUT the voice capture addon (degraded: voice-input; the runtime falls back to sox/arecord/ffmpeg on PATH, else the no-backend receipt). Prepare it: ${nativeBuildCommand} --pack voice${targetWords} ${needs('cargo')}` },
+    { pack: 'whisper', seam: 'MERCURY_BUILD_NO_VENDOR_WHISPER', withheld: 'MERCURY_BUILD_NO_VENDOR_WHISPER=1 — on-device transcriber pack NOT vendored (degraded: on-device-transcriber).', absent: `no on-device transcriber pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: on-device-transcriber; voice is unavailable). Prepare it: ${nativeBuildCommand} --pack whisper${targetWords} ${needs('cargo and cmake')}` },
+    { pack: 'desktop', seam: 'MERCURY_BUILD_NO_VENDOR_DESKTOP', withheld: 'MERCURY_BUILD_NO_VENDOR_DESKTOP=1 — desktop driver pack NOT vendored (degraded: desktop-driver).', absent: `no desktop driver pack for ${packPlatform} — the artifact ships WITHOUT the desktop driver (degraded: desktop-driver; the Computer tool refuses by name). Prepare it: ${nativeBuildCommand} --pack desktop${targetWords} ${needs('cargo')}` },
+    { pack: 'embed', seam: 'MERCURY_BUILD_NO_VENDOR_EMBED', withheld: 'MERCURY_BUILD_NO_VENDOR_EMBED=1 — semantic embedder pack NOT vendored (degraded: semantic-embedder).', absent: `no semantic embedder pack for ${packPlatform} — the artifact ships WITHOUT it (degraded: semantic-embedder; memory runs word match only). Prepare it: ${nativeBuildCommand} --pack embed${targetWords} ${needs('cargo')}` },
   ];
   const withheld = new Set(ROWS.filter(row => row.seam !== null && process.env[row.seam] === '1').map(row => row.pack));
   if (statSync(resolve(packDir, nativeManifestFile), { throwIfNoEntry: false })?.isFile()) {
@@ -944,7 +944,7 @@ let brushMeta: { source: string; version: string; platform: string; target: stri
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_BRUSH=1 — shell engine NOT vendored (degraded: shell-engine; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_BRUSH=1 — shell engine NOT vendored (degraded: shell-engine).');
   } else if (!packPlatform) {
     console.warn(`no shell-engine pack layout for ${SHIP_KEY} — the artifact ships WITHOUT the vendored shell engine (degraded: shell-engine; the Bash tool keeps the system bash).`);
   } else {
@@ -1031,7 +1031,7 @@ let bashMeta: ({ version: string; bashVersion: string; platform: string; target:
       process.exit(1);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_BASH=1 — bash NOT vendored (degraded: shell-bash; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_BASH=1 — bash NOT vendored (degraded: shell-bash).');
   } else if (!packPlatform) {
     console.warn(`no bash pack is built for ${SHIP_KEY} — the artifact ships without it; the Bash tool's road on that platform is its own.`);
   } else {
@@ -1102,7 +1102,7 @@ let typescriptVersion: string | null = null;
       console.warn(`typescript vendor copy failed — SKIPPED (degraded: structural-intelligence): ${String(e)}`);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_TYPESCRIPT=1 — typescript NOT vendored (degraded: structural-intelligence; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_TYPESCRIPT=1 — typescript NOT vendored (degraded: structural-intelligence).');
   } else {
     console.warn('node_modules/typescript missing — the artifact ships WITHOUT the vendored compiler (degraded: structural-intelligence; the runtime still uses any WORKSPACE typescript).');
   }
@@ -1136,7 +1136,7 @@ let imagePackMeta: { platform: string; packages: string[]; sharp: string; libvip
       console.warn(`image processor vendor copy failed — SKIPPED (degraded: image-processing): ${String(e)}`);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_IMAGE=1 — image processor NOT vendored (degraded: image-processing; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_IMAGE=1 — image processor NOT vendored (degraded: image-processing).');
   } else {
     console.warn(`no prebuilt image processor for ${packPlatform} under node_modules/@img${CROSS ? ` or vendor/platform-packages (prepare it: bun run scripts/vendor/fetch-platform-packages.ts --target ${TARGET_ARG})` : ''} — the artifact ships WITHOUT it (degraded: image-processing; the runtime takes the pure-JavaScript image road: PNG/BMP shrink, other formats pass through unshrunk).`);
   }
@@ -1318,7 +1318,7 @@ let grammarPackMissing: string[] = [];
       console.warn(`tree-sitter vendor copy failed — SKIPPED (degraded: structure-polyglot): ${String(e)}`);
     }
   } else if (forceNo) {
-    console.warn('MERCURY_BUILD_NO_VENDOR_TREESITTER=1 — tree-sitter NOT vendored (degraded: structure-polyglot; proof seam).');
+    console.warn('MERCURY_BUILD_NO_VENDOR_TREESITTER=1 — tree-sitter NOT vendored (degraded: structure-polyglot).');
   } else {
     console.warn('node_modules/@vscode/tree-sitter-wasm missing — the artifact ships WITHOUT the polyglot grammar engine (degraded: structure-polyglot; the JS/TS select lane is unaffected).');
   }
