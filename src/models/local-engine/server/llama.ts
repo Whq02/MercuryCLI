@@ -24,12 +24,12 @@ export type LlamaServerVersion = { version?: string; build?: string; commit?: st
 
 type LlamaServerFound = { binary: string } & LlamaServerVersion
 
-export function llamaRuntimeBin(home: string = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = hostEnv()): string {
-  return llamaRuntimeBins(home, platform, env)[0]!
+export function llamaRuntimeBin(home: string = homedir(), env: NodeJS.ProcessEnv = hostEnv()): string {
+  return llamaRuntimeBins(home, env)[0]!
 }
 
-export function llamaRuntimeBins(home: string = homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = hostEnv()): string[] {
-  return localAppDataFolders(home, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, env, platform)
+export function llamaRuntimeBins(home: string = homedir(), env: NodeJS.ProcessEnv = hostEnv()): string[] {
+  return localAppDataFolders(home, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, env, process.platform)
 }
 
 function llamaServerCandidates(io: LlamaIo = {}): string[] {
@@ -38,7 +38,7 @@ function llamaServerCandidates(io: LlamaIo = {}): string[] {
   const home = io.home ?? homedir()
   const name = executableName('llama-server', platform)
   const pathDirs = envPathDirs(env, platform)
-  const dirs = [...llamaRuntimeBins(home, platform, env), ...pathDirs]
+  const dirs = [...llamaRuntimeBins(home, env), ...pathDirs]
   return [...new Set(dirs.map(dir => join(dir, name)))]
 }
 
@@ -93,7 +93,7 @@ export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNe
   const env = io.env ?? hostEnv()
   const platform = process.platform
   const signal = io.signal
-  const runtimes = llamaRuntimeBins(io.home ?? homedir(), platform, env)
+  const runtimes = llamaRuntimeBins(io.home ?? homedir(), env)
   const refusals: LlamaRefusal[] = []
   for (const binary of llamaServerCandidates(io).filter(executable)) {
     if (signal?.aborted) break
@@ -212,7 +212,7 @@ const keptDay = (ms: number): string => {
 
 export async function keptLlamaServer(io: LlamaIo = {}): Promise<{ server: string; kept: string; already: boolean } | undefined> {
   const platform = process.platform
-  const bin = llamaRuntimeBin(io.home ?? homedir(), platform, io.env ?? hostEnv())
+  const bin = llamaRuntimeBin(io.home ?? homedir(), io.env ?? hostEnv())
   const server = join(bin, executableName('llama-server', platform))
   const stat = statSync(server, { throwIfNoEntry: false })
   if (stat === undefined || !stat.isFile()) return undefined
@@ -231,7 +231,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
   const env = io.env ?? hostEnv()
   const fetchImpl = io.fetchImpl ?? fetch
   const step = io.onStep ?? (() => undefined)
-  const bin = llamaRuntimeBin(io.home ?? homedir(), platform, env)
+  const bin = llamaRuntimeBin(io.home ?? homedir(), env)
   const stage = `${join(bin, '..', '..')}.fetch-${process.pid}`
   const files = llamaReleaseFiles(asset)
   const of = files.reduce((sum, file) => sum + file.bytes, 0)
@@ -329,7 +329,7 @@ export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<Llama
     else if (step.step === 'bytes') say(`downloading ${megabytes(step.got)} of ${megabytes(step.of)} MB`)
     else say(`sha256 verified · ${step.file.sha256.slice(0, 12)}…`)
   }
-  const bin = llamaRuntimeBin(io.home ?? homedir(), platform, env)
+  const bin = llamaRuntimeBin(io.home ?? homedir(), env)
   let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
   try {
     fetched = await fetchLlamaRelease(asset, { ...io, onStep })

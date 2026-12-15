@@ -101,7 +101,7 @@ export async function llamaServerPaths(seam: SetupIo = {}): Promise<{ path: stri
   const add = (path: string | undefined, where: LlamaEngine['where']): void => { if (path !== undefined && !found.some(row => row.path === path)) found.push({ path, where }) }
   const remembered = namedLlamaServer()
   if (remembered !== undefined && io.exists(remembered)) add(remembered, 'named')
-  for (const bin of llamaRuntimeBins(io.home, io.platform, io.env)) {
+  for (const bin of llamaRuntimeBins(io.home, io.env)) {
     const built = join(bin, executableName('llama-server', io.platform))
     if (io.exists(built)) add(built, 'mercury')
   }
@@ -170,19 +170,19 @@ const llamaFetchBytes = (asset: LlamaReleaseAsset): number => llamaReleaseFiles(
 const llamaFetchNames = (asset: LlamaReleaseAsset): string => llamaReleaseFiles(asset).map(file => file.name).join(' and ')
 
 export function llamaFetchWords(asset: LlamaReleaseAsset, io: Pick<ResolvedSetupIo, 'home' | 'platform' | 'env'>): string {
-  return `fetches ${llamaFetchNames(asset)} (${bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.platform, io.env))}`
+  return `fetches ${llamaFetchNames(asset)} (${bytesWords(llamaFetchBytes(asset))}) ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.env))}`
 }
 
 export async function llamaFetchChoice(asset: LlamaReleaseAsset, seam: SetupIo): Promise<{ words: string; note: string }> {
   const io = resolveSetupIo(seam)
   const keep = await keptLlamaServer({ home: io.home, env: io.env })
-  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.platform, io.env))}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
+  return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.env))}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
 }
 
 export async function fetchLlamaEngine(asset: LlamaReleaseAsset, seam: SetupIo & { onLine?: (line: string) => void } = {}): Promise<LlamaFetched> {
   const io = resolveSetupIo(seam)
   const say = seam.onLine ?? (() => {})
-  const bin = llamaRuntimeBin(io.home, io.platform, io.env)
+  const bin = llamaRuntimeBin(io.home, io.env)
   let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
   try {
     fetched = await fetchLlamaRelease(asset, {
