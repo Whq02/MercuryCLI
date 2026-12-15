@@ -113,8 +113,9 @@ type `/phone on` first.
 **`/phone unpair`** lists the paired phones by their Tailscale names.
 `/phone unpair <name>` removes the whole phone. All of its open connections
 close at once, and every browser on it needs the phone to be paired again.
-An unused code you made for another phone still works. `/phone off`
-cancels it.
+Your other computers unpair it too; see [More than one
+computer](#more-than-one-computer). An unused code you made for another
+phone still works. `/phone off` cancels it.
 
 Mercury does not put the pairing code in your chat history or send it to a
 model.
@@ -126,9 +127,10 @@ too. Each computer needs its door on (`/phone on`) and Tailscale signed in
 to the same account as the phone.
 
 The phone lists every one of your computers that runs Mercury, by name.
-Choose one to read and drive its chats. A computer that is asleep or out of
-reach stays in the list, marked as not answering. The computer whose
-address you opened has to stay reachable while you use another one.
+Choose one to read and drive its chats. A computer it has listed before
+that is asleep or out of reach stays in the list, marked as not answering.
+The computer whose address you opened has to stay reachable while you use
+another one.
 
 You need no second code. A computer that has not seen the phone asks your
 other computers whether one of them paired it. Tailscale tells each computer
