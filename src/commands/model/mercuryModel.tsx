@@ -6,7 +6,6 @@ import type { CommandResultDisplay } from '../catalogue/commands.js'
 import { MercuryModelPicker, type ModelChoice } from './picker/MercuryModelPicker.js'
 import { ModelPickerPopupLease } from '../../screen/overlays/ModelPickerPopupSlot.js'
 import { claimModelPickerPopup } from '../../screen/cockpit/modelPickerPopup.js'
-import { MercuryModelLandingGate } from './modelPickerLandingGate.js'
 import { getSdkBetas } from '../../boot/process-state/processState.js'
 import { useAppState, useSetAppState, useAppStateStore } from '../../screen/app-state/AppState.js'
 import type { LocalJSXCommandCall } from '../catalogue/command.js'
@@ -338,9 +337,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   return (
     <ModelPickerPopupLease>
       <PickerSeatScope seat={seat} onDone={onDone}>
-        <MercuryModelLandingGate>
-          <MercuryModelWrapper seat={seat} messages={context.messages ?? []} onDone={onDone} {...(ask !== undefined ? { ask } : {})} />
-        </MercuryModelLandingGate>
+        <MercuryModelWrapper seat={seat} messages={context.messages ?? []} onDone={onDone} {...(ask !== undefined ? { ask } : {})} />
       </PickerSeatScope>
     </ModelPickerPopupLease>
   )
