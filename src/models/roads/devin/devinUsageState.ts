@@ -8,7 +8,8 @@ function quotaWindow(key: string, label: string, quota: DevinQuotaWindow | undef
   return [{ key, label, state: 'live', usedPct: Math.min(100, Math.max(0, 100 - quota.remainingPercent)), resetsAtMs: quota.resetsAtMs, observedAtMs, source: 'endpoint', freshForMs: 300_000 }]
 }
 
-export function devinUsageView(spend: ProviderSessionSpend, credentialed = resolveDevinAccount() !== undefined): ActiveSourceUsage {
+export function devinUsageView(spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = resolveDevinAccount() !== undefined
   if (!credentialed) return { provider: 'devin', sourceKind: 'none', label: 'Devin usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins devin signs in' }
   const account = resolveDevinAccount()
   const snapshot = getCachedDevinCatalogue()

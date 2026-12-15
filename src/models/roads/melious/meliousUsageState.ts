@@ -19,7 +19,8 @@ const object = (value: unknown): Record<string, unknown> | undefined => typeof v
 const number = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 const decimal = (value: unknown): string | undefined => typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value) ? value : undefined
 
-export function meliousRecordHeaders(headers: Headers, key: string, base: string, now = Date.now()): void {
+export function meliousRecordHeaders(headers: Headers, key: string, base: string): void {
+  const now = Date.now()
   const numeric = (name: string): number | undefined => {
     const value = headers.get(name)
     return value === null || value.trim() === '' ? undefined : number(Number(value))
@@ -39,7 +40,8 @@ export function meliousRecordHeaders(headers: Headers, key: string, base: string
   })
 }
 
-export function meliousRecordChunk(raw: unknown, key: string, base: string, now = Date.now()): void {
+export function meliousRecordChunk(raw: unknown, key: string, base: string): void {
+  const now = Date.now()
   const chunk = object(raw)
   if (!object(chunk?.usage)) return
   const cost = object(chunk?.billing_cost)
@@ -66,7 +68,8 @@ function meliousObservedUsage(): MeliousObservation | null {
   const key = resolveMeliousApiKey()
   return key ? readings.get(identity(key.key, meliousApiBase())) ?? null : null
 }
-export function meliousUsageView(spend: ProviderSessionSpend, credentialed = resolveMeliousApiKey() !== undefined): ActiveSourceUsage {
+export function meliousUsageView(spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = resolveMeliousApiKey() !== undefined
   if (!credentialed) return { provider: 'melious', sourceKind: 'none', label: 'Melious AI usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins melious adds a key' }
   const observed = meliousObservedUsage()
   const stamp = { source: 'headers' as const, observedAtMs: observed?.observedAtMs, freshForMs: 60_000 }

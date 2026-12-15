@@ -25,7 +25,8 @@ export function fireworksRecordHeaders(headers: Headers, status: number | undefi
   if (figures.length > 0 || status === 429 || (status !== undefined && status >= 200 && status < 300)) readings.set(identity(key, url), { at, figures, limited: status === 429 })
 }
 
-export function fireworksUsageView(spend: ProviderSessionSpend, credentialed = resolveFireworksApiKey() !== undefined): ActiveSourceUsage {
+export function fireworksUsageView(spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = resolveFireworksApiKey() !== undefined
   if (!credentialed) return { provider: 'fireworks', sourceKind: 'none', label: 'Fireworks usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins fireworks adds a key' }
   const key = resolveFireworksApiKey()
   const reading = key ? readings.get(identity(key.key, fireworksChatCompletionsUrl())) : undefined

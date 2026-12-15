@@ -13,7 +13,8 @@ export function cerebrasRecordHeaders(headers: Headers, status: number | undefin
   if (status === 429 || (status !== undefined && status >= 200 && status < 300)) readings.set(identity(key, url), { at, limited: status === 429, ...(wait !== undefined ? { retryAt: at + wait } : {}) })
 }
 
-export function cerebrasUsageView(spend: ProviderSessionSpend, credentialed = resolveCerebrasApiKey() !== undefined): ActiveSourceUsage {
+export function cerebrasUsageView(spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = resolveCerebrasApiKey() !== undefined
   if (!credentialed) return { provider: 'cerebras', sourceKind: 'none', label: 'Cerebras usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins cerebras adds a key' }
   const key = resolveCerebrasApiKey()
   const reading = key ? readings.get(identity(key.key, cerebrasChatCompletionsUrl())) : undefined

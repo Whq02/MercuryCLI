@@ -8,13 +8,12 @@ import { geminiPlanQuotaReadNote } from '../gemini/geminiPlanQuota.js'
 import { geminiPlanTierWords } from '../gemini/geminiPlanAccess.js'
 import { getCachedGeminiCatalogue } from '../gemini/geminiCatalogue.js'
 import { usageStaleAfterMs } from '../usageFreshness.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
-export function geminiPlanUsageFigures(plan: NonNullable<ReturnType<typeof geminiPlanFacts>>, env: NodeJS.ProcessEnv = hostEnv()): UsageFigureView[] {
+export function geminiPlanUsageFigures(plan: NonNullable<ReturnType<typeof geminiPlanFacts>>): UsageFigureView[] {
   const figures: UsageFigureView[] = [
     { key: 'plan-tier', label: 'tier Google reports', value: geminiPlanTierWords(plan.tier), ...(plan.tierReadAtMs !== undefined ? { observedAtMs: plan.tierReadAtMs } : {}), source: 'endpoint', freshForMs: 24 * 60 * 60 * 1000 },
   ]
-  const roster = getCachedGeminiCatalogue('plan', env)
+  const roster = getCachedGeminiCatalogue('plan')
   if (roster && roster.fetchedAtMs > 0) {
     for (const model of roster.models) {
       if (!model.quota || model.quota.remainingFraction === undefined) continue

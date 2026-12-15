@@ -2,7 +2,8 @@ import { QWEN_CONSOLES, qwenBoundConsole, qwenBoundEndpointLabel, qwenBoundPlanL
 
 const qwenUsageAbsence = (page: string): string => `QwenCloud and Model Studio document no usage, balance or quota endpoint an API key can read (the key was the one credential checked) — the session ledger counts this key's tokens and spend; ${page} shows the account's balance and plan windows`
 
-export function qwenUsageView(spend: import('../providerUsage.js').ProviderSessionSpend, credentialed = resolveQwenCredentialSnapshot() !== undefined): import('../providerUsage.js').ActiveSourceUsage {
+export function qwenUsageView(spend: import('../providerUsage.js').ProviderSessionSpend): import('../providerUsage.js').ActiveSourceUsage {
+  const credentialed = resolveQwenCredentialSnapshot() !== undefined
   if (!credentialed) return { provider: 'qwen', sourceKind: 'none', label: 'Qwen usage', shape: 'none', windows: [], pools: [], spend, whyNot: `not connected — /logins qwen adds a ${QWEN_CONSOLES} key` }
   const plan = qwenBoundPlanLabel()
   if (plan?.kind === 'QwenCloud Token Plan') return { provider: 'qwen', sourceKind: 'api-key', label: 'QwenCloud Token Plan usage', shape: 'api-spend', windows: [], pools: [], spend, tier: plan.kind,

@@ -34,7 +34,8 @@ function numberHeader(headers: Headers, name: string): number | undefined {
   return Number.isFinite(number) && number >= 0 ? number : undefined
 }
 
-export function groqRecordHeaders(headers: Headers, key: string, base: string, now = Date.now()): void {
+export function groqRecordHeaders(headers: Headers, key: string, base: string): void {
+  const now = Date.now()
   const windows: GroqRateWindow[] = []
   for (const name of ['requests', 'tokens'] as const) {
     const limit = numberHeader(headers, `x-ratelimit-limit-${name}`)
@@ -62,7 +63,8 @@ export function groqHeaderWaitMs(headers: Headers): number | undefined {
   return waits.length > 0 ? Math.max(...waits) : undefined
 }
 
-export function groqUsageView(spend: import('../providerUsage.js').ProviderSessionSpend, credentialed = resolveGroqApiKey() !== undefined): import('../providerUsage.js').ActiveSourceUsage {
+export function groqUsageView(spend: import('../providerUsage.js').ProviderSessionSpend): import('../providerUsage.js').ActiveSourceUsage {
+  const credentialed = resolveGroqApiKey() !== undefined
   if (!credentialed) return { provider: 'groq', sourceKind: 'none', label: 'Groq usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins groq adds a key' }
   const observation = groqObservedLimits()
   const windows = (observation?.windows ?? []).map(window => ({ key: window.key, label: window.label, state: 'live' as const,

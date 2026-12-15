@@ -2,15 +2,14 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { readStoredBedrockApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { isLoopbackUrl } from '../privacyLevel.js'
 
 const BEDROCK_DEFAULT_REGION = 'us-west-2'
 const BEDROCK_ENV_KEY = 'AWS_BEARER_TOKEN_BEDROCK'
 const BEDROCK_REGION_NAMES = ['MERCURY_BEDROCK_REGION', 'AWS_REGION', 'AWS_DEFAULT_REGION'] as const
 
-export function bedrockRegion(env: NodeJS.ProcessEnv = hostEnv()): { region: string } | { refusal: string } {
+export function bedrockRegion(): { region: string } | { refusal: string } {
   for (const name of BEDROCK_REGION_NAMES) {
-    const value = (name === 'MERCURY_BEDROCK_REGION' ? flagEnv(name, env) : env[name])?.trim().toLowerCase()
+    const value = (name === 'MERCURY_BEDROCK_REGION' ? flagEnv(name) : hostEnv()[name])?.trim().toLowerCase()
     if (!value) continue
     if (/^[a-z]{2,}(?:-[a-z]+)+-\d+$/.test(value)) return { region: value }
     return { refusal: `${name} is '${value}', which is no AWS Region name such as ${BEDROCK_DEFAULT_REGION}: correct it, or set MERCURY_BEDROCK_REGION to the Region the Amazon Bedrock key works in.` }
@@ -18,13 +17,8 @@ export function bedrockRegion(env: NodeJS.ProcessEnv = hostEnv()): { region: str
   return { region: BEDROCK_DEFAULT_REGION }
 }
 
-function bedrockApiBase(region: string, env: NodeJS.ProcessEnv): string {
-  const seam = flagEnv('MERCURY_BEDROCK_API_BASE', env)?.trim()
-  return (seam && isLoopbackUrl(seam) ? seam : `https://bedrock-runtime.${region}.amazonaws.com/openai/v1`).replace(/\/+$/, '')
-}
-
-export function bedrockChatCompletionsUrl(region: string, env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${bedrockApiBase(region, env)}/chat/completions`
+export function bedrockChatCompletionsUrl(region: string): string {
+  return `https://bedrock-runtime.${region}.amazonaws.com/openai/v1/chat/completions`
 }
 
 export function withoutKey(text: string, key: string): string {
@@ -51,7 +45,7 @@ interface BedrockAccountRef {
   keySource: 'env' | 'stored'
 }
 
-export function resolveBedrockAccount(env: NodeJS.ProcessEnv = hostEnv()): BedrockAccountRef | undefined {
-  const key = resolveBedrockApiKey(env)
+export function resolveBedrockAccount(): BedrockAccountRef | undefined {
+  const key = resolveBedrockApiKey()
   return key ? { kind: 'api-key', label: key.source === 'env' ? `${BEDROCK_ENV_KEY} (env)` : 'Amazon Bedrock API key (stored, auth-scoped)', keySource: key.source } : undefined
 }

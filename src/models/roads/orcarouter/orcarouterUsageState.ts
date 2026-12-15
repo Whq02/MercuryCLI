@@ -64,7 +64,8 @@ export async function refreshOrcarouterUsage(io: UsageRefreshIo = {}): Promise<v
   return work
 }
 
-export function orcarouterUsageView(spend: ProviderSessionSpend, credentialed = resolveOrcarouterApiKey() !== undefined): ActiveSourceUsage {
+export function orcarouterUsageView(spend: ProviderSessionSpend): ActiveSourceUsage {
+  const credentialed = resolveOrcarouterApiKey() !== undefined
   if (!credentialed) return { provider: 'orcarouter', sourceKind: 'none', label: 'OrcaRouter usage', shape: 'none', windows: [], pools: [], spend, whyNot: 'not connected — /logins orcarouter adds a key' }
   const key = resolveOrcarouterApiKey()
   const reading = key ? cache.get(identity(key.key, orcarouterApiBase())) : undefined
