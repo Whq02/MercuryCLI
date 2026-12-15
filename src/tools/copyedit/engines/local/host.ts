@@ -1,7 +1,6 @@
 import { Agent, request } from 'node:http'
 import { createServer } from 'node:net'
 import { getSessionId } from '../../../../boot/process-state/processState.js'
-import { admitLocalEngineStart, startLocalEngineService } from '../../../../models/local-fit/index.js'
 import { findLlamaServer, type GgufServerIo } from '../../../../models/local-setup/ggufServer.js'
 import { resolveSetupIo } from '../../../../models/local-setup/setupIo.js'
 import { sleep } from '../../../../platform/async/sleep.js'
@@ -10,12 +9,12 @@ import { getCwd } from '../../../../platform/files/cwd.js'
 import { logForDebugging } from '../../../../platform/logs/debugLog.js'
 import { pidAlive } from '../../../../platform/processes/pidAlive.js'
 import type { ServiceSpec } from '../../../engines/project-services/contracts.js'
-import { listRecords, readRecord, reconcileRecord, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
+import { listRecords, readRecord, reconcileRecord, startService, stopService, waitForReady } from '../../../engines/project-services/serviceManager.js'
 import { copyeditFaults, copyeditKeepNames, copyeditPutBack, type CopyeditFault } from '../../check.js'
 import type { CopyeditEngine, CopyeditEngineRow, CopyeditReply, CopyeditSample } from '../../engine.js'
 import { proseParts } from '../../prose.js'
 import { copyeditFilePath, copyeditFileRefusal, locateCopyeditFile } from './files.js'
-import { COPYEDIT_WINDOW, copyeditFit, copyeditShortWords, copyeditStartNeed, readCopyeditMachine, type CopyeditMachine } from './fit.js'
+import { COPYEDIT_WINDOW, copyeditFit, readCopyeditMachine, type CopyeditMachine } from './fit.js'
 
 export interface CopyeditHostIo extends GgufServerIo {
   machine?: CopyeditMachine
@@ -177,11 +176,6 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
     if (command === undefined) return { sentence: 'Copyedit runs its local engines on llama.cpp and none is installed: install it (macOS: brew install llama.cpp; Windows: winget install llama.cpp), then run Copyedit again.' }
     const cwd = io.cwd ?? getCwd()
     await stopOrphanedCopyeditEngines(cwd)
-    const gate = await admitLocalEngineStart(copyeditStartNeed(fit))
-    if (!gate.ok) {
-      const why = gate.reason === 'critical-pressure' ? `was not started: ${gate.sentence} — run Copyedit again then` : `${copyeditShortWords(fit.neededBytes, gate.freeBytes)} — close other apps and run Copyedit again`
-      return { sentence: `${row.label} ${why}, or use /paraphrase, which sends the text to Scribbr's site (enable paraphrase in /extensions).` }
-    }
     signal.throwIfAborted()
     const port = io.port ?? (await freePort())
     const file = copyeditFilePath(row, place.folder)
@@ -202,7 +196,7 @@ export function localCopyeditEngine(row: CopyeditEngineRow, io: CopyeditHostIo =
       restart: 'never',
     }
     if (readRecord(spec.cwd, spec.name) !== null) await stopService(spec.cwd, spec.name)
-    const started = await startLocalEngineService(gate.pass, { spec, sessionId: getSessionId(), ...(io.owner !== undefined ? { owner: io.owner } : {}) })
+    const started = await startService({ spec, sessionId: getSessionId(), ...(io.owner !== undefined ? { owner: io.owner } : {}) })
     if ('error' in started) return { sentence: `llama-server did not start (${started.error.replace(/[.\s]+$/, '')}): run Copyedit again.` }
     const agent = new Agent({ keepAlive: true, maxSockets: 1 })
     spawned = { spec, agent }

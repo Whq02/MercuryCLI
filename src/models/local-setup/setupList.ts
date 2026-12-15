@@ -4,7 +4,7 @@ import { BOX_RECIPES } from '../hosting/boxRecipes.js'
 import { fetchHuggingFaceRepo, huggingFaceTokenRead, huggingFaceTokenUnreadNote, huggingFaceTokenUnreadWords, searchHuggingFace } from '../hosting/hfRecipes.js'
 import { HOST_RECIPES, type HostRecipe } from '../hosting/recipes.js'
 import { gibWords } from '../local-server/localServerMemory.js'
-import { readStandInLocalMachine } from '../local-fit/index.js'
+import { readAvailableRamBytes } from '../local-fit/index.js'
 import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
 import { discoverLocalServers, localModelName, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
 import { flagPair } from '../../platform/substrate/flagRegistry.js'
@@ -14,7 +14,7 @@ import { ggufWindowWords, readGgufMachine, type GgufMachine } from './ggufFit.js
 import { foundGgufs, GGUF_FOUND_WORDS } from './ggufFound.js'
 import { folderGgufModel, ggufChoices, ggufDraftHeadOnly, ggufFitWords, ggufHubOptions, ggufLocalRecipe, ggufModelName, ggufPlanOf, ggufRowName, ggufSizeWords, ggufTooLargeWords, hubGgufModel, listGgufModels, type GgufModel, type GgufSizing } from './ggufModels.js'
 import type { GgufPick, GgufSetupIo } from './ggufRoad.js'
-import { availableGgufMemory, GGUF_IDLE_SECONDS } from './ggufServer.js'
+import { GGUF_IDLE_SECONDS } from './ggufServer.js'
 import { ggufServiceOf, rememberedServers, rememberServerAddress } from './ggufServers.js'
 import { sizeGgufModel } from './ggufSizing.js'
 import { pickLlamaRelease } from '../local-engine/server/llama.js'
@@ -52,11 +52,9 @@ const sum = (rows: readonly { recipe: HostRecipe }[]): number => rows.reduce((to
 
 export async function readSetupMachine(seam: GgufSetupIo = {}): Promise<SetupMachine> {
   const io = resolveSetupIo(seam)
-  const standIn = readStandInLocalMachine()
-  const platform = standIn?.platform ?? io.platform
-  const totalMemoryBytes = standIn?.ramBytes ?? io.totalMemoryBytes
-  const available = await availableGgufMemory(seam)
-  const machine = seam.machine ?? (await readGgufMachine(platform, totalMemoryBytes))
+  const { platform, totalMemoryBytes } = io
+  const available = await readAvailableRamBytes()
+  const machine = await readGgufMachine()
   const engines = await llamaEngineCandidates(seam)
   const ollama = await findOllamaInstall(seam)
   const first = engines.find(engine => engine.unstartable === undefined)

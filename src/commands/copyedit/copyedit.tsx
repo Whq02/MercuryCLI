@@ -8,9 +8,8 @@ import { claimModelPickerPopup } from '../../screen/cockpit/modelPickerPopup.js'
 import { CopyeditPanel } from '../../screen/copyedit/CopyeditPanel.js'
 import { ModelPickerPopupLease } from '../../screen/overlays/ModelPickerPopupSlot.js'
 import { copyeditFileRefusal, installCopyeditFile, locateCopyeditFile } from '../../tools/copyedit/engines/local/files.js'
-import { copyeditFit, copyeditShortWords, copyeditStartNeed } from '../../tools/copyedit/engines/local/fit.js'
-import { availableGgufMemory } from '../../models/local-setup/ggufServer.js'
-import { localStartShort } from '../../models/local-fit/index.js'
+import { copyeditFit, copyeditShortWords } from '../../tools/copyedit/engines/local/fit.js'
+import { readAvailableRamBytes } from '../../models/local-fit/index.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { copyeditRow } from '../../tools/copyedit/engines/table.js'
 import { copyeditEngineOfSession, copyeditMachine, copyeditRows, turnCopyeditOff, turnCopyeditOn } from '../../tools/copyedit/session.js'
@@ -62,8 +61,8 @@ export async function runCopyeditVerb(raw: string): Promise<string> {
     return errorMessage(error)
   }
   turnCopyeditOn(row.id)
-  const available = await availableGgufMemory({}).catch(passedOverAs(undefined))
-  const hint = available !== undefined && localStartShort(copyeditStartNeed(fit), available) ? ` ${row.label} ${copyeditShortWords(fit.neededBytes, available)} — close other apps before a rewrite.` : ''
+  const available = await readAvailableRamBytes().catch(passedOverAs(undefined))
+  const hint = available !== undefined && available < fit.neededBytes ? ` ${row.label} ${copyeditShortWords(fit.neededBytes, available)} — close other apps before a rewrite.` : ''
   return `${statusWords()}${hint}`
 }
 

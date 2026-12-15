@@ -1,8 +1,6 @@
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { withDeadline } from '../../platform/async/deadline.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { readLogs, readRecord, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
-import { admitLocalEngineStart, startLocalEngineService, type LocalStartNeed } from '../local-fit/index.js'
+import { readLogs, readRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import { engineServiceOf } from '../local-engine/serve.js'
 import { ggufServiceOf } from './ggufServers.js'
 import { GGUF_GPU_MEMORY_LOG, isComputeError } from './ggufFault.js'
@@ -12,7 +10,7 @@ import type { SetupIo } from './setupTypes.js'
 interface GgufRestartIo extends SetupIo { readyWaitMs?: number }
 type GgufRestart = { ok: true; gpuMemory: boolean } | { ok: false; gpuMemory: boolean; words: string }
 
-export function startedServiceOf(root: string): { cwd: string; name: string; startNeed?: LocalStartNeed } | undefined {
+export function startedServiceOf(root: string): { cwd: string; name: string } | undefined {
   return ggufServiceOf(root) ?? engineServiceOf(root)
 }
 
@@ -35,21 +33,17 @@ export async function ggufGpuMemorySaid(root: string): Promise<boolean> {
   return !('error' in logs) && logs.lines.some(line => GGUF_GPU_MEMORY_LOG.test(line))
 }
 
-export async function restartGgufServer(root: string, waitMs: number, seam: GgufRestartIo = {}): Promise<GgufRestart> {
+export async function restartGgufServer(root: string, seam: GgufRestartIo = {}): Promise<GgufRestart> {
   const io = resolveSetupIo(seam)
   const service = startedServiceOf(root)
   const gpuMemory = await ggufGpuMemorySaid(root)
   const spec = service === undefined ? undefined : readRecord(service.cwd, service.name)?.spec
-  const startNeed = service?.startNeed
-  if (service === undefined || spec === undefined || startNeed === undefined) return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
+  if (service === undefined || spec === undefined) return { ok: false, gpuMemory, words: `Mercury no longer holds how it started the server at ${root}: start it again from /localsetup.` }
   if (io.signal?.aborted) return { ok: true, gpuMemory }
   const stopped = await stopService(service.cwd, service.name)
   if ('error' in stopped) return { ok: false, gpuMemory, words: 'Stop ' + service.name + ' with Service: ' + stopped.error }
   const afterStop = (words: string): GgufRestart => ({ ok: false, gpuMemory, words: `Mercury stopped the server it started at ${root} to start it again: ${words}` })
-  await withDeadline(io.sleep(waitMs), Infinity, () => undefined, { ...(io.signal !== undefined ? { signal: io.signal } : {}), onAbort: () => undefined })
-  const gate = await admitLocalEngineStart(startNeed)
-  if (!gate.ok) return afterStop(gate.sentence)
-  const started = await startLocalEngineService(gate.pass, { spec, sessionId: getSessionId() })
+  const started = await startService({ spec, sessionId: getSessionId() })
   if ('error' in started) return afterStop(started.error)
   const deadline = io.now() + (seam.readyWaitMs ?? 10 * 60_000)
   while (io.now() < deadline) {

@@ -1,8 +1,7 @@
 import type { parseGgufHeader } from '../hosting/ggufHeader.js'
 import { llamaProjectionNeeds, llamaProjectionRefuses, type LlamaProjection } from '../local-engine/server/projection.js'
 import { gibWords } from '../local-server/localServerMemory.js'
-import type { AcceleratorIo } from '../local-server/acceleratorTruth.js'
-import { freeMemoryGapWords, localMachineFrom, localStartShort, readLocalMachineHardware, readStandInLocalMachine } from '../local-fit/index.js'
+import { freeMemoryGapWords, readLocalMachineHardware } from '../local-fit/index.js'
 
 export type GgufHeader = Extract<ReturnType<typeof parseGgufHeader>, { state: 'ok' }>['header']
 
@@ -25,7 +24,7 @@ export interface GgufFitOption extends GgufLine { needBytes: number; takesBytes:
 export interface GgufFit { trainedWindow: number; limitBytes: number; chosen?: GgufFitOption; next?: GgufFitOption; options: GgufFitOption[]; drafted: GgufFitOption[]; smallest?: GgufFitOption; short?: { needBytes: number; freeBytes: number } }
 
 export function ggufStartsNow(option: GgufFitOption, freeBytes: number | undefined): boolean {
-  return option.fits && (freeBytes === undefined || !localStartShort({ needBytes: option.takesBytes, onDiscreteCard: false }, freeBytes))
+  return option.fits && (freeBytes === undefined || freeBytes >= option.takesBytes)
 }
 
 export function ggufOptionOf(line: GgufLine, projection: LlamaProjection): GgufFitOption {
@@ -101,15 +100,9 @@ export function ggufFitRowWords(fit: GgufFit): string {
   return `fits at ${window} ${GGUF_CACHE_WORDS[fit.chosen.cache]} · ${ggufWindowWords(fit.next.window)} needs ${gibWords(fit.next.needBytes - fit.limitBytes)} more`
 }
 
-export async function readGgufMachine(platform: NodeJS.Platform, totalBytes: number, io: AcceleratorIo = {}): Promise<GgufMachine> {
-  const standIn = readStandInLocalMachine()
-  if (standIn !== undefined) {
-    if (standIn.gpu !== undefined) return { limitBytes: standIn.gpu.usableBytes, source: standIn.gpu.source }
-    return { limitBytes: standIn.ramBytes, source: 'total memory', system: true }
-  }
-  const machine = await readLocalMachineHardware({ ...io, platform, ramBytes: totalBytes })
+export async function readGgufMachine(): Promise<GgufMachine> {
+  const machine = await readLocalMachineHardware()
   if (machine.gpu !== undefined) return { limitBytes: machine.gpu.usableBytes, source: machine.gpu.source, ...(machine.gpu.kind === 'discrete' ? { system: true } : {}) }
-  if (platform !== 'darwin') return { limitBytes: totalBytes, source: 'total memory', system: true }
-  const fallback = localMachineFrom({ platform, ramBytes: totalBytes })
-  return { limitBytes: fallback.gpu?.usableBytes ?? fallback.ramUsableBytes, source: fallback.gpu?.source ?? 'usable memory' }
+  if (machine.platform !== 'darwin') return { limitBytes: machine.ramBytes, source: 'total memory', system: true }
+  return { limitBytes: machine.ramUsableBytes, source: 'usable memory' }
 }

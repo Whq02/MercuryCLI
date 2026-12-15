@@ -48,11 +48,8 @@ export type LocalEngine = {
   llamacpp: EngineLlamaFacts & { words: string }
 }
 
-async function systemEngineGpu(io: Pick<EngineIo, 'platform' | 'ramBytes'>): Promise<EngineGpu | undefined> {
-  const machine = await readLocalMachineHardware({
-    ...(io.platform !== undefined ? { platform: io.platform } : {}),
-    ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}),
-  })
+async function systemEngineGpu(): Promise<EngineGpu | undefined> {
+  const machine = await readLocalMachineHardware()
   if (machine.gpu === undefined) return undefined
   return {
     backend: machine.gpu.backend,
@@ -69,6 +66,6 @@ export async function findLocalEngine(io: EngineIo = {}): Promise<LocalEngine> {
   const llama = await readLlamaFacts({ ...(io.env !== undefined ? { env: io.env } : {}), ...(io.home !== undefined ? { home: io.home } : {}), ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
   const readsSystem = llama.gpu === undefined && !llama.found && !io.signal?.aborted
   if (readsSystem) io.onAsk?.("the system's own list of this machine's graphics")
-  const gpu = llama.gpu ?? (readsSystem ? await systemEngineGpu(io) : undefined)
+  const gpu = llama.gpu ?? (readsSystem ? await systemEngineGpu() : undefined)
   return { entry: io.entry ?? engineEntry(), llamacpp: { ...llama, ...(gpu !== undefined ? { gpu } : {}), words: llamaCppWords(llama) } }
 }

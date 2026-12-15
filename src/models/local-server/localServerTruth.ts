@@ -681,7 +681,7 @@ export function defaultMachineTruth(platform: NodeJS.Platform, totalMemoryBytes:
 }
 
 async function readMachineTruth(io: Io, launchForm: LaunchFormTruth): Promise<MachineTruth> {
-  const local = await readLocalMachineHardware({ platform: io.platform, ramBytes: io.totalMemoryBytes, run: io.run })
+  const local = await readLocalMachineHardware()
   const gpuVendor = local.gpu?.kind === 'discrete' ? (local.gpu.backend === 'cuda' ? 'nvidia' as const : 'amd' as const) : undefined
   const base = { platform: local.platform, totalMemoryBytes: local.ramBytes, ...(gpuVendor !== undefined ? { gpu: gpuVendor } : {}) }
   if (launchForm.logPath) {

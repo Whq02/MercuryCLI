@@ -50,12 +50,8 @@ export async function readGlibcVersion(io: Pick<AcceleratorIo, 'run'> = {}): Pro
   return /^glibc (\d+(?:\.\d+)+)\s*$/.exec((await (io.run ?? runForOutput)('getconf', ['GNU_LIBC_VERSION'])) ?? '')?.[1]
 }
 
-export async function readAcceleratorTruth(io: AcceleratorIo = {}): Promise<AcceleratorTruth> {
-  const machine = await readLocalMachineHardware({
-    ...(io.platform !== undefined ? { platform: io.platform } : {}),
-    ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}),
-    ...(io.run !== undefined ? { run: io.run } : {}),
-  })
+export async function readAcceleratorTruth(): Promise<AcceleratorTruth> {
+  const machine = await readLocalMachineHardware()
   if (machine.gpu !== undefined) {
     if (machine.gpu.kind === 'unified') {
       const usableSource: AcceleratorUsableSource = machine.gpu.source === 'iogpu.wired_limit_mb' ? 'wired-limit' : 'metal'

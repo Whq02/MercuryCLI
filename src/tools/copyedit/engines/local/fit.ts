@@ -1,18 +1,14 @@
 import {
-  START_REFUSED_WORDS,
   discreteGpuOf,
   evaluateLocalFit,
   freeMemoryGapWords,
   localMachineFrom,
   readLocalMachineHardware,
-  readStandInLocalMachine,
   unifiedGpuOf,
   type LocalFitLoad,
   type LocalGpuState,
   type LocalMachine,
-  type LocalMachineIo,
   type LocalPlacement,
-  type LocalStartNeed,
 } from '../../../../models/local-fit/index.js'
 import { readLlamaFacts } from '../../../../models/local-engine/server/main.js'
 import { gibWords } from '../../../../models/local-server/localServerMemory.js'
@@ -45,8 +41,6 @@ export interface CopyeditFit {
   sentence: string
 }
 
-type CopyeditMachineIo = Pick<LocalMachineIo, 'platform' | 'ramBytes' | 'run' | 'adapters'>
-
 function toLocalMachine(machine: CopyeditMachine): LocalMachine {
   if (machine.local !== undefined) return machine.local
   const isUnified = machine.gpuBytes !== undefined && machine.gpuUsableBytes !== undefined && machine.gpuBytes === machine.gpuUsableBytes && machine.gpuUsableBytes === machine.usableBytes
@@ -74,11 +68,10 @@ function copyeditLoad(row: CopyeditEngineRow): LocalFitLoad {
   }
 }
 
-export async function readCopyeditMachine(io: CopyeditMachineIo = {}): Promise<CopyeditMachine> {
-  const platform = io.platform ?? process.platform
-  const hasStub = io.run !== undefined || io.adapters !== undefined
-  const llama = !hasStub && readStandInLocalMachine() === undefined && platform !== 'darwin' ? await readLlamaFacts({ platform }) : undefined
-  const local = await readLocalMachineHardware({ ...io, ...(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {}) })
+export async function readCopyeditMachine(): Promise<CopyeditMachine> {
+  const platform = process.platform
+  const llama = platform !== 'darwin' ? await readLlamaFacts({ platform }) : undefined
+  const local = await readLocalMachineHardware(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {})
   const usableBytes =
     local.gpu === undefined
       ? local.ramUsableBytes
@@ -120,12 +113,8 @@ export function copyeditFit(row: CopyeditEngineRow, machine: CopyeditMachine): C
   return { fits, onCpu, placement, ...(res.fitTargetMib !== undefined ? { fitTargetMib: res.fitTargetMib } : {}), neededBytes, promptCacheMib: res.promptCacheMib, sentence }
 }
 
-export function copyeditStartNeed(fit: Pick<CopyeditFit, 'neededBytes'>): LocalStartNeed {
-  return { needBytes: fit.neededBytes, onDiscreteCard: false }
-}
-
 export function copyeditShortWords(neededBytes: number, freeBytes: number): string {
-  return `needs ${gibWords(neededBytes)} free and ${gibWords(freeBytes)} is free right now (${freeMemoryGapWords(neededBytes, freeBytes)}): ${START_REFUSED_WORDS}`
+  return `needs ${gibWords(neededBytes)} free and ${gibWords(freeBytes)} is free right now (${freeMemoryGapWords(neededBytes, freeBytes)})`
 }
 
 export function bestCopyeditFit(rows: readonly CopyeditEngineRow[], machine: CopyeditMachine): string | undefined {

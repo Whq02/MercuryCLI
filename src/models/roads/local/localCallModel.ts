@@ -36,7 +36,7 @@ import { estimateRequestTokens } from '../../facts/tokenEstimation.js'
 import { localTurnTakesTheServer } from './localTurn.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { localServerRoot } from '../localLiveness.js'
-import { GGUF_COMPUTE_ERROR_WORDS, GGUF_RECOVERY_PAUSES_MS, ggufForeignComputeErrorWords, ggufStillFailingWords, ggufTurnRestartWords, isComputeError } from '../../local-setup/ggufFault.js'
+import { GGUF_COMPUTE_ERROR_WORDS, ggufForeignComputeErrorWords, ggufStillFailingWords, ggufTurnRestartWords, isComputeError } from '../../local-setup/ggufFault.js'
 import { createSystemAPIErrorMessage } from '../../../engine/message-shapes/systemMessages.js'
 import { getAssistantMessageText } from '../../../engine/message-shapes/text.js'
 import { ENGINE_WORDS } from '../../local-engine/server/identity.js'
@@ -432,9 +432,8 @@ async function* llamaCppTurn(root: string, windows: string, profile: CompatLaneP
     else yield row
   }
   if (held === undefined || params.signal.aborted) return
-  const pause = GGUF_RECOVERY_PAUSES_MS[0]!
-  yield createSystemAPIErrorMessage(new Error(ggufTurnRestartWords(root, pause, await ggufGpuMemorySaid(root))), pause, 1, 1)
-  const restarted = await restartGgufServer(root, pause, { signal: params.signal })
+  yield createSystemAPIErrorMessage(new Error(ggufTurnRestartWords(root, await ggufGpuMemorySaid(root))), 0, 1, 1)
+  const restarted = await restartGgufServer(root, { signal: params.signal })
   if (!restarted.ok) {
     yield { ...held, message: { ...held.message, content: [{ type: 'text', text: `${getAssistantMessageText(held) ?? GGUF_COMPUTE_ERROR_WORDS} ${restarted.words}` }] } }
     return

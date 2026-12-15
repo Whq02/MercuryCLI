@@ -1,5 +1,5 @@
 import { conversationIdHere } from '../../engine/connector/focusedConnector.js'
-import { availableGgufMemory } from '../../models/local-setup/ggufServer.js'
+import { readAvailableRamBytes } from '../../models/local-fit/index.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { getGlobalConfig } from '../../platform/settings/config.js'
 import type { CopyeditEngineRow } from '../../tools/copyedit/engine.js'
@@ -41,7 +41,7 @@ interface CopyeditFactsIo {
 
 async function availableNow(): Promise<number | undefined> {
   try {
-    return await availableGgufMemory({})
+    return await readAvailableRamBytes()
   } catch (error) {
     passedOver(error)
     return undefined

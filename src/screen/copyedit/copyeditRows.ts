@@ -1,9 +1,8 @@
 import { dirname } from 'node:path'
 import { bytesWords, shortFolder } from '../../models/hosting/bank.js'
 import { gibWords } from '../../models/local-server/localServerMemory.js'
-import { localStartShort } from '../../models/local-fit/index.js'
 import { copyeditFilePath } from '../../tools/copyedit/engines/local/files.js'
-import { copyeditShortWords, copyeditStartNeed } from '../../tools/copyedit/engines/local/fit.js'
+import { copyeditShortWords } from '../../tools/copyedit/engines/local/fit.js'
 import { displayWidth, padTo } from '../theme/glyphs.js'
 import type { CopyeditFacts, CopyeditRowFacts } from './copyeditFacts.js'
 
@@ -93,7 +92,7 @@ export function copyeditCard(facts: CopyeditFacts, row: CopyeditRowFacts): strin
 }
 
 function copyeditShortBytes(facts: CopyeditFacts, row: CopyeditRowFacts): number | undefined {
-  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || !localStartShort(copyeditStartNeed(row.fit), facts.available)) return undefined
+  if (!row.fit.fits || facts.on === row.row.id || facts.available === undefined || facts.available >= row.fit.neededBytes) return undefined
   return row.fit.neededBytes - facts.available
 }
 

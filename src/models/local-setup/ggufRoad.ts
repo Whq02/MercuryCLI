@@ -16,7 +16,8 @@ import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, gguf
 import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
 import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
 import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
-import { availableGgufMemory, GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
+import { readAvailableRamBytes } from '../local-fit/index.js'
+import { GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
 import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaSizeLimit, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
@@ -119,7 +120,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     }
     for (const at of SETUP_LINES) yield line(at, 'waiting', waiting[at])
     const folder = bankFolder() ?? join(io.home, 'mercury-model-bank')
-    const machine = seam.machine ?? (await readGgufMachine(io.platform, io.totalMemoryBytes))
+    const machine = await readGgufMachine()
     let recipe: HostRecipe = pick.kind === 'bank' ? pick.recipe : pick.kind === 'found' ? pick.found.recipe : pick.model.recipe
     if (pick.kind === 'hub' && pick.projectors.length > 1) {
       const choices = pick.projectors.map(file => ({ value: file.path, words: `${file.path} · ${bytesWords(file.size)}` }))
@@ -254,7 +255,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       yield line('model', 'done', words)
     }
     current = 'window'
-    const free = engine.card === undefined ? await availableGgufMemory(seam).catch(passedOverAs(undefined)) : undefined
+    const free = engine.card === undefined ? await readAvailableRamBytes().catch(passedOverAs(undefined)) : undefined
     model = await sizeGgufModel(model, folder, engine, device.limitBytes, serverSeam, 'server', free)
     signal.throwIfAborted()
     const choices = ggufChoices(model)

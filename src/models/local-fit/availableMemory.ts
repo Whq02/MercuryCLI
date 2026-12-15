@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import { freemem } from 'node:os'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
-import { readStandInAvailableRamBytes } from './standIn.js'
 
 export function runProbeOutput(file: string, args: string[]): Promise<string | undefined> {
   return new Promise(resolve => {
@@ -41,32 +40,23 @@ export function parseLinuxMemAvailable(text: string | undefined): number | undef
   return Number.isFinite(kib) && kib >= 0 ? kib * 1024 : undefined
 }
 
-export function readLinuxMemAvailableBytes(readText?: (path: string) => string | undefined): number | undefined {
+export function readLinuxMemAvailableBytes(): number | undefined {
   try {
-    const text = readText !== undefined ? readText('/proc/meminfo') : readFileSync('/proc/meminfo', 'utf8')
-    return parseLinuxMemAvailable(text)
+    return parseLinuxMemAvailable(readFileSync('/proc/meminfo', 'utf8'))
   } catch (error) {
     passedOver(error)
     return undefined
   }
 }
 
-export type AvailableRamIo = {
-  platform?: NodeJS.Platform
-  run?: (file: string, args: string[]) => Promise<string | undefined>
-  readText?: (path: string) => string | undefined
-}
-
-export async function readAvailableRamBytes(io: AvailableRamIo = {}): Promise<number> {
-  const standIn = readStandInAvailableRamBytes()
-  if (standIn !== undefined) return standIn
-  const platform = io.platform ?? process.platform
+export async function readAvailableRamBytes(): Promise<number> {
+  const platform = process.platform
   if (platform === 'darwin') {
-    const text = (await (io.run ?? runProbeOutput)('/usr/bin/vm_stat', [])) ?? ''
+    const text = (await runProbeOutput('/usr/bin/vm_stat', [])) ?? ''
     return parseDarwinVmStat(text) ?? freemem()
   }
   if (platform === 'linux') {
-    return readLinuxMemAvailableBytes(io.readText) ?? freemem()
+    return readLinuxMemAvailableBytes() ?? freemem()
   }
   return freemem()
 }

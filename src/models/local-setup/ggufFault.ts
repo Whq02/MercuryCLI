@@ -26,8 +26,8 @@ export function ggufGaveUpWords(picked: string, needBytes: number, starts: numbe
   return `${picked} needs ${gibWords(needBytes)}: free memory for it by closing apps that use the GPU, then try again${smaller !== undefined ? `, or choose ${smaller} in /localsetup` : ''} · llama.cpp could not get its GPU memory ${starts} times in a row`
 }
 
-export function ggufTurnRestartWords(root: string, waitMs: number, gpuMemory: boolean): string {
-  return `${said(gpuMemory)} · Mercury starts the server it started at ${root} again in ${seconds(waitMs)} s and sends the turn once more · ${GGUF_FREE_MEMORY_WORDS}`
+export function ggufTurnRestartWords(root: string, gpuMemory: boolean): string {
+  return `${said(gpuMemory)} · Mercury starts the server it started at ${root} again and sends the turn once more · ${GGUF_FREE_MEMORY_WORDS}`
 }
 
 export function ggufStillFailingWords(root: string, windows: string): string {
