@@ -96,10 +96,6 @@ export class TranscriptPart {
     return this.rawRecords
   }
 
-  displayCount(): number {
-    return this.displayRows.length
-  }
-
   live(): LiveTurnState {
     return this.liveState
   }

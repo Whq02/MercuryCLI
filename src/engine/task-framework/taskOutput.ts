@@ -21,7 +21,6 @@ type ProgressCallback = (
 ) => void
 const POLL_SAMPLE_BYTES = 4096
 const DEFAULT_MAX_MEMORY_BYTES = 8 * 1024 * 1024
-const DECISION_TAIL_BYTES = 1024 * 1024
 const POLL_INTERVAL_MS = 1000
 const HARVEST_BUDGET_UNITS = 4096
 const HARVEST_MAX_SEGMENTS = 100
@@ -260,19 +259,6 @@ export class TaskOutput {
       return tail === '' ? marker : `${tail}\n${marker}`
     }
     return this.stdoutChunks.join('')
-  }
-
-  async getStdoutForDecision(maxBytes: number = DECISION_TAIL_BYTES): Promise<string> {
-    if (!this.stdoutToFile && this.spilled) {
-      await this.flush()
-      try {
-        return (await tailFile(this.path, maxBytes)).content
-      } catch (error) {
-        passedOver(error)
-        return this.getStdout()
-      }
-    }
-    return this.getStdout()
   }
 
   getStderr(): string {
