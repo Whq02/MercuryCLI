@@ -44,6 +44,6 @@ child.on('exit', code => {
   clearTimeout(timer)
   if (!late) process.exit(code ?? 1)
   end('SIGKILL')
-  process.stderr.write(`over the ${limit} s limit: make it faster, or name the file prove-slow-… if it is slow by nature (bash scripts/test.sh --slow runs those)\n`)
+  process.stderr.write(`over the ${limit} s limit: make it faster\n`)
   process.exit(124)
 })

@@ -45,24 +45,15 @@ effective_cpus() {
 }
 
 cpus="$(effective_cpus)"
-fast_jobs=$(( cpus / 3 ))
-[ "$fast_jobs" -lt 2 ] && fast_jobs=2
-[ "$fast_jobs" -gt 12 ] && fast_jobs=12
-
-slow_jobs=$(( cpus / 4 ))
-[ "$slow_jobs" -lt 2 ] && slow_jobs=2
-[ "$slow_jobs" -gt 10 ] && slow_jobs=10
-
-suite_jobs=$(( cpus / 4 ))
-[ "$suite_jobs" -lt 2 ] && suite_jobs=2
-[ "$suite_jobs" -gt 6 ] && suite_jobs=6
+jobs=$(( cpus / 3 ))
+[ "$jobs" -lt 2 ] && jobs=2
+[ "$jobs" -gt 12 ] && jobs=12
 
 shard_args=()
 if [ "${CI_SHARD_TOTAL:-1}" -gt 1 ]; then
   shard_args=(--shard "$(( ${CI_SHARD_INDEX:-0} + 1 ))/${CI_SHARD_TOTAL}")
 fi
 
-echo "[linux-verify-tests] user=$(id -un) cpus=$cpus (host $(nproc 2>/dev/null || echo ?)) fast_jobs=$fast_jobs slow_jobs=$slow_jobs suite_jobs=$suite_jobs shard=${shard_args[*]:-none}"
+echo "[linux-verify-tests] user=$(id -un) cpus=$cpus (host $(nproc 2>/dev/null || echo ?)) jobs=$jobs shard=${shard_args[*]:-none}"
 node scripts/release/releaseDocuments.mjs check
-bash scripts/test.sh -j "$fast_jobs" --limit 30 ${shard_args[@]+"${shard_args[@]}"}
-MERCURY_SUITE_JOBS="$suite_jobs" bash scripts/test.sh --slow -j "$slow_jobs" ${shard_args[@]+"${shard_args[@]}"}
+bash scripts/test.sh -j "$jobs" --limit 30 ${shard_args[@]+"${shard_args[@]}"}

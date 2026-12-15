@@ -58,14 +58,14 @@ try {
   const whole = windows ? 2 : 1
   const tail = `rc=${run.status} ${said.slice(-900)}`
 
-  console.log('one tier of three fixture suites through scripts/test.sh: a member that runs, one that leaves a leg out, one that skips, one that skips on Windows alone, one that says skip and then fails')
-  check('the tier ends red on the suite whose member failed, and the other two are ok', run.status === 1 && /^ok +runs /m.test(said) && /^ok +skips /m.test(said) && /^FAIL +fails rc=1 /m.test(said), tail)
-  check(`the tier's last line keeps "N failed" where it stood and gives the skipped figure after it: "1 failed · ${whole} proofs skipped, 1 more left a part out"`, new RegExp(`^fast tier · 3 suites · 1 failed · ${whole} proofs skipped, 1 more left a part out · \\d+ min \\d+ s · logs in .+$`).test(last), JSON.stringify(last))
+  console.log('one run of three fixture suites through scripts/test.sh: a member that runs, one that leaves a leg out, one that skips, one that skips on Windows alone, one that says skip and then fails')
+  check('the run ends red on the suite whose member failed, and the other two are ok', run.status === 1 && /^ok +runs /m.test(said) && /^ok +skips /m.test(said) && /^FAIL +fails rc=1 /m.test(said), tail)
+  check(`the run's last line keeps "N failed" where it stood and gives the skipped figure after it: "1 failed · ${whole} proofs skipped, 1 more left a part out"`, new RegExp(`^tests · 3 suites · 1 failed · ${whole} proofs skipped, 1 more left a part out · \\d+ min \\d+ s · logs in .+$`).test(last), JSON.stringify(last))
   check('a member that skips is counted, with its reason in one line', row('scripts/skips/prove-skips.ts')?.[0] === 'whole' && row('scripts/skips/prove-skips.ts')?.[2] === `prove-skips (${process.platform}): ${WHY}`, JSON.stringify(counted))
   check('the runner says so under the member, in the words the member gave', read('skips.log').includes(`__SUITE_SKIPPED prove-skips (${process.platform}): ${WHY}`) && read('skips.log').includes(`scripts/skips/prove-skips.ts skipped — prove-skips (${process.platform}): ${WHY}`), read('skips.log').slice(-900))
   check('a member that runs is not counted', read('runs.log').includes('[PASS] it ran') && row('scripts/runs/prove-runs.ts') === undefined, JSON.stringify(counted))
   check('a member that leaves a leg out and passes is counted apart, as a part left out', row('scripts/runs/prove-leaves-a-part-out.ts')?.[0] === 'part' && read('runs.log').includes('scripts/runs/prove-leaves-a-part-out.ts left a part out — '), JSON.stringify(counted))
-  check('the tier prints the failing row even when many passing rows follow it', said.includes('[FAIL] the other leg is red'), tail)
+  check('the run prints the failing row even when many passing rows follow it', said.includes('[FAIL] the other leg is red'), tail)
   check('a member that says skip and then fails is a failure and no skip', read('fails.log').includes('__SUITE_SKIPPED prove-says-skip-then-fails') && /prove-says-skip-then-fails\.ts {2}\d+s rc=1/.test(read('fails.log')) && row('scripts/fails/prove-says-skip-then-fails.ts') === undefined, `${JSON.stringify(counted)} ${read('fails.log').slice(-500)}`)
   if (windows) check('the Python helper is counted the same way on Windows', row('scripts/skips/prove-skips-on-windows.py')?.[0] === 'whole', JSON.stringify(counted))
   else check('the member that skips on Windows alone ran here and is not counted', read('skips.log').includes('[PASS] it ran') && row('scripts/skips/prove-skips-on-windows.py') === undefined, JSON.stringify(counted))

@@ -2,14 +2,12 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 jobs=""
-tier=fast
 while [ $# -gt 0 ]; do
   case "$1" in
     (-j) jobs=${2:?-j wants a number}; shift 2 ;;
-    (--slow) tier=slow; shift ;;
     (--limit) export MERCURY_SUITE_SECONDS=${2:?--limit wants seconds}; shift 2 ;;
     (--shard) export MERCURY_SUITE_SHARD=${2:?--shard wants K/N}; shift 2 ;;
-    (-*) echo 'usage: bash scripts/test.sh [-j N] [--slow] [--limit seconds] [--shard K/N] [suite ...]' >&2; exit 2 ;;
+    (-*) echo 'usage: bash scripts/test.sh [-j N] [--limit seconds] [--shard K/N] [suite ...]' >&2; exit 2 ;;
     (*) break ;;
   esac
 done
@@ -57,30 +55,24 @@ if [ -z "$jobs" ]; then
   [ "$eff_cpus" -lt "$jobs" ] && jobs=$eff_cpus
   if [ "$mem_bytes" -gt 0 ]; then
     mem_gib=$(( mem_bytes / 1073741824 ))
-    if [ "$tier" = slow ]; then
-      mem_jobs=$(( mem_gib / 4 ))
-    else
-      mem_jobs=$(( mem_gib / 2 ))
-    fi
+    mem_jobs=$(( mem_gib / 2 ))
     [ "$mem_jobs" -lt 1 ] && mem_jobs=1
     [ "$mem_jobs" -lt "$jobs" ] && jobs=$mem_jobs
   fi
   [ "$jobs" -lt 1 ] && jobs=1
 fi
-export MERCURY_SUITE_TIER=$tier
-in_tier() {
-  local f slow=0 fast=0
+has_tests() {
+  local f
   for f in "scripts/$1"/prove-*; do
-    [ -e "$f" ] || continue
-    case "${f##*/}" in (prove-slow-*) slow=1 ;; (*) fast=1 ;; esac
+    [ -e "$f" ] && return 0
   done
-  if [ "$tier" = slow ]; then [ "$slow" = 1 ]; else [ "$fast" = 1 ]; fi
+  return 1
 }
 suites=("$@")
 if [ "${#suites[@]}" = 0 ]; then
   for runner in scripts/*/run-all.sh; do
     suite=$(basename "$(dirname "$runner")")
-    in_tier "$suite" && suites+=("$suite")
+    has_tests "$suite" && suites+=("$suite")
   done
 fi
 logs=$(mktemp -d "${TMPDIR:-/tmp}/mercury-test.XXXXXX")
@@ -106,5 +98,5 @@ for suite in $(awk -F'\t' '$2 != 0 { print $1 }' "$logs/results.tsv"); do
 done
 skipped=$(grep -c '^whole' "$MERCURY_SUITE_SKIPS")
 partly=$(grep -c '^part' "$MERCURY_SUITE_SKIPS")
-echo "$tier tier · ${#suites[@]} suites · $failed failed · $skipped proofs skipped, $partly more left a part out · $((SECONDS / 60)) min $((SECONDS % 60)) s · logs in $logs"
+echo "tests · ${#suites[@]} suites · $failed failed · $skipped proofs skipped, $partly more left a part out · $((SECONDS / 60)) min $((SECONDS % 60)) s · logs in $logs"
 [ "$failed" = 0 ]

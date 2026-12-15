@@ -39,10 +39,10 @@ const CUT_BY_THE_PHONES_DOOR = said('[Request cut off during tool use: the phone
 const CUT_BY_THE_UNPAIRING = said('[Request cut off: the phone was unpaired]')
 
 console.log('§1 the two lines a new session is given of the last one')
-const whole = lastSessionLines(ended, facts([meta('custom-title', { customTitle: 'Proof guard on Windows' }), meta('last-prompt', { lastPrompt: 'run the slow tier' }), ...turn('completed')], 'a title the daemon made'), stamp)
+const whole = lastSessionLines(ended, facts([meta('custom-title', { customTitle: 'Proof guard on Windows' }), meta('last-prompt', { lastPrompt: 'run the tests' }), ...turn('completed')], 'a title the daemon made'), stamp)
 check(
   'a session that ended on a finished turn reads done, with the title a person gave it before the one the daemon made, and its last request',
-  whole.join('\n') === 'The last session (5) ended <2026-12-05T10:00:00.000Z>, done.\nIt was titled "Proof guard on Windows" and its last request was "run the slow tier".',
+  whole.join('\n') === 'The last session (5) ended <2026-12-05T10:00:00.000Z>, done.\nIt was titled "Proof guard on Windows" and its last request was "run the tests".',
   JSON.stringify(whole),
 )
 check('a session nobody named carries the title the daemon keeps for it', facts(turn('completed'), 'a title the daemon made').title === 'a title the daemon made' && facts(turn('completed')).title === null, JSON.stringify(facts(turn('completed'), 'a title the daemon made')))

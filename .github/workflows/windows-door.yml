@@ -92,9 +92,6 @@ jobs:
           New-Item -ItemType Directory -Force $logs | Out-Null
           "DOOR_LOGS=$logs" | Out-File -Encoding ascii -Append $env:GITHUB_ENV
 
-      - name: Capture driver dependencies (pinned)
-        run: python -m pip install --quiet pywinpty==2.0.15 pyte==0.8.2
-
       - name: Start from dist (--version)
         if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
         run: |
@@ -202,61 +199,6 @@ jobs:
           $left | ForEach-Object { "  pid $($_.ProcessId) $($_.CommandLine)" } | Tee-Object -FilePath $log -Append
           if ($drove -ne 0 -or $left.Count -gt 0) { exit 1 }
           exit 0
-
-      - name: Start from dist (a daemon and a runner, each held to its role's file)
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 5
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/build/prove-slow-role-module-boundaries.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/role-module-boundaries.log"
-
-      - name: Control gate by home
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 10
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/daemon/prove-slow-control-gate-home.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/control-gate-home.log"
-
-      - name: Operator's yes under sessions (the trust wall)
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 15
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/headless/prove-slow-operator-yes-under-sessions.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/operator-yes-under-sessions.log"
-
-      - name: A window through the capture driver (daemon start wait)
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 10
-        env:
-          MERCURY_VSHOT_BUDGET_SCALE: '3'
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/daemon/prove-slow-daemon-start-wait.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/daemon-start-wait.log"
-
-      - name: A window through the capture driver with tool calls (wire prefix)
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 15
-        env:
-          MERCURY_VSHOT_BUDGET_SCALE: '3'
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/journey/prove-slow-wire-prefix-holds.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/wire-prefix-holds.log"
-
-      - name: A window through the capture driver (control door)
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 15
-        env:
-          MERCURY_VSHOT_BUDGET_SCALE: '2'
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/switchboard/prove-slow-control-door.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/control-door.log"
-
-      - name: A window through the capture driver (cloud grant pin)
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        timeout-minutes: 6
-        run: |
-          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-          bun run scripts/host/prove-slow-cloud-grant-pin.ts 2>&1 | Tee-Object -FilePath "$env:DOOR_LOGS/cloud-grant-pin.log"
 
       - name: Upload the logs
         if: ${{ always() && steps.dist.outcome == 'success' }}

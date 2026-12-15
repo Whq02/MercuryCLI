@@ -25,7 +25,7 @@ be read.
 Build, run and check as [AGENTS.md](AGENTS.md) says: `bun run setup` once
 (bun install plus the vendored packs), `bun run build.ts`, then
 `bun run typecheck`, `bun run lint` and `bash scripts/test.sh`, which runs the
-fast tests. `bash scripts/test.sh --slow` runs the slow ones before a release.
+tests.
 [BUILD-NOTES.md](BUILD-NOTES.md) covers the build itself.
 
 ## Conventions

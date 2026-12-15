@@ -12,7 +12,6 @@ Set a fresh scratch `MERCURY_CONFIG_DIR` and `TMPDIR`, unset `MERCURY_HOME`, use
 |---|---|
 | Messages requests, auth recovery, stream cuts | `scripts/lib/fixtureApi.ts`, `scripts/api/authRetryFixture.ts`, `scripts/api/streamCutFixture.mjs` |
 | OpenAI starting tools, late lookup, replay and prompt cache TTL | `scripts/provider-compat/prove-openai-cache-ttl.ts` |
-| HTTP/1.1 dispatcher | `scripts/api/prove-slow-node-transport-lane.ts` |
 | xAI account fixtures | `scripts/providers/lib/xai-auth-fixture.ts`, `scripts/providers/lib/xai-usage-fixture.ts` |
 | Context overflow | `scripts/compact/overflowFixture.ts` |
 

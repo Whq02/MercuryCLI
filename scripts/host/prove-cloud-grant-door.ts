@@ -51,7 +51,7 @@ const check = (label: string, ok: boolean, detail: unknown = ''): void => {
 }
 
 if (process.platform === 'win32') {
-  noteProofSkip('cloud-grant-door', 'its askers take the place of a program’s start through NODE_OPTIONS and a unix socket in a scratch folder; on Windows the door is a pipe and the same judgement is held by the words of scripts/host/prove-slow-cloud-grant-pin.ts where its drive runs')
+  noteProofSkip('cloud-grant-door', 'its askers take the place of a program’s start through NODE_OPTIONS and a unix socket in a scratch folder; on Windows the door is a pipe')
   process.exit(0)
 }
 

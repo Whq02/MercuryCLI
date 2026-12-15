@@ -78,7 +78,7 @@ bundled changelog is the one source; the page points at it.
 | v1.1.9 | queued | [1.1.9.md](1.1.9.md) |
 
 How a version moves: work lands on `working`; a release folds `working` into
-`main` and runs `bash scripts/test.sh` and `bash scripts/test.sh --slow`;
+`main` and runs `bash scripts/test.sh`;
 the tag is cut on the release home
 (github.com/Whq02/MercuryCLI) and the release workflow builds and publishes
 the archives. Before the tag, `bun scripts/ops/check-typed-model-ids.ts` runs
