@@ -30,14 +30,13 @@ function hostedCallerVerdict(daemonPids: HelperPids, facts: HostedCallerFacts): 
 
 export async function hostedCallerOf(
   daemonPids: HelperPids,
-  opts: { pid?: number; env?: NodeJS.ProcessEnv; ancestors?: (pid: number) => Promise<number[]> } = {},
 ): Promise<HostedCallerVerdict> {
   const pids = usablePids(daemonPids)
   if (pids.length === 0) return { hosted: false }
-  const workerParentPid = parseWorkerParentPid(opts.env ?? hostEnv())
+  const workerParentPid = parseWorkerParentPid(hostEnv())
   const stamped = pids.find(pid => workerParentPid === pid)
   if (stamped !== undefined) return { hosted: true, daemonPid: stamped, road: 'stamp' }
-  const ancestors = await (opts.ancestors ?? getAncestorPidsAsync)(opts.pid ?? process.pid)
+  const ancestors = await getAncestorPidsAsync(process.pid)
   return hostedCallerVerdict(pids, { ancestors, workerParentPid })
 }
 

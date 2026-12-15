@@ -82,8 +82,6 @@ export interface RosterOptions {
   onChildRelaunched?: (short: string, pid: number) => void
   onChildReady?: (short: string) => void
   onChildCrashed?: (short: string) => void
-  platform?: NodeJS.Platform
-  runnerAskBoundMs?: number
 }
 
 export interface DispatchOutcome {

@@ -529,7 +529,7 @@ export function handoverInFlightFor(pid: number | null): boolean {
 export async function handoverDaemonVersion(
   v: DaemonHandshakeVerdict,
   heal: { state: HealState; live: number },
-  opts: { runtime?: () => import('./handover.js').DeployedRuntimeV1 | null; spawn?: (script: string, dir: string, env: Record<string, string | undefined>, ownerPipe: boolean, node?: string | null) => number | undefined } = {},
+  opts: { runtime?: () => import('./handover.js').DeployedRuntimeV1 | null } = {},
 ): Promise<string | null> {
   const d = v.daemon
   if (d === null || d.pid === null) return null
@@ -553,7 +553,6 @@ export async function handoverDaemonVersion(
     ...(d.ownerPid === null ? { [OWNER_PID_ENV]: undefined, ...flagPair('MERCURY_DAEMON_PERSIST', '1') } : { ...flagPair(OWNER_PID_ENV, String(d.ownerPid)) }),
   }
   const spawn =
-    opts.spawn ??
     (async (script: string, projectDir: string, extraEnv: Record<string, string | undefined>, ownerPipe: boolean, node?: string | null) => {
       const { spawnOwnedDaemon } = await import('./ownedDaemon.js')
       return spawnOwnedDaemon(projectDir, { label: 'daemon-handover', script, extraEnv, ownerPipe, ...(node ? { node } : {}) })
@@ -577,9 +576,6 @@ export async function restartDaemon(opts: {
   by: string
   posture: DaemonPosture
   dir?: string
-  spawn?: (dir: string, posture: DaemonPosture) => Promise<number | undefined>
-  pollMs?: number
-  tries?: number
 }): Promise<RestartReceipt> {
   const first = await handshakeDaemon()
   if (first.state === 'absent') return { state: 'absent', line: 'no daemon is running — the next session starts one' }
@@ -598,8 +594,8 @@ export async function restartDaemon(opts: {
     const bye = await stopEveryDaemon(3000)
     if (!bye.reply.ok) return { state: 'refused', line: `daemon v${d.version} did not stop — ${bye.reply.error}` }
     if (bye.stayed.length > 0) return { state: 'refused', line: `daemon v${d.version} stopped, but ${bye.stayed.join('; ')}` }
-    await waitForHandshake(v => v.state === 'absent', opts)
-    const pid = await (opts.spawn ?? spawnSuccessorHere)(dir, opts.posture)
+    await waitForHandshake(v => v.state === 'absent')
+    const pid = await spawnSuccessorHere(dir, opts.posture)
     if (pid === undefined) {
       return { state: 'refused', line: `daemon v${d.version} stopped, but the new one could not be started — the next session starts it` }
     }
@@ -607,7 +603,7 @@ export async function restartDaemon(opts: {
       opts.posture === 'owned'
         ? "this Mercury's own daemon — it stops when this Mercury exits; a `mercury daemon` you had started yourself for cron needs starting again"
         : 'persistent — `mercury daemon stop` ends it'
-    const back = await waitForHandshake(v => v.state === 'matched', opts)
+    const back = await waitForHandshake(v => v.state === 'matched')
     return back
       ? { state: 'restarted', line: `daemon restarted as v${first.client.version} · protocol ${first.client.proto} (${posture})` }
       : { state: 'restarting', line: `daemon v${d.version} stopped; the new one (pid ${pid}) is still starting (${posture})` }
@@ -623,7 +619,7 @@ export async function restartDaemon(opts: {
   if (reply.state === 'armed' || reply.state === 'refused') {
     const handedOver = await handoverDaemonVersion(first, reply)
     if (handedOver !== null) {
-      const successor = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== d.pid && v.state !== 'starting', opts)
+      const successor = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== d.pid && v.state !== 'starting')
       return successor
         ? { state: 'restarted', line: `daemon handed over — v${successor.daemon!.version} · protocol ${successor.daemon!.proto} (pid ${successor.daemon!.pid}) takes new sessions; daemon v${d.version} (pid ${d.pid}) keeps its ${liveNoun({ live: reply.live, liveSessions: Math.min(first.liveSessions, reply.live) })} ${untilFinished(reply.live)}` }
         : { state: 'restarting', line: `${handedOver} — the successor is not answering yet` }
@@ -635,7 +631,7 @@ export async function restartDaemon(opts: {
   }
   if (reply.state === 'refused') return { state: 'refused', line: `daemon v${d.version} — ${onlyAStopMovesIt(first) ? NIX_DAEMON_WAY_OUT : reply.detail ?? 'restart refused'}` }
   const oldPid = d.pid
-  const back = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== oldPid && v.state !== 'starting', opts)
+  const back = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== oldPid && v.state !== 'starting')
   return back
     ? { state: 'restarted', line: `daemon restarted — v${back.daemon!.version} · protocol ${back.daemon!.proto} (pid ${back.daemon!.pid})` }
     : { state: 'restarting', line: `daemon v${d.version} is restarting — not back yet` }
@@ -656,9 +652,6 @@ export async function moveDaemonToDeployedBuild(opts: {
   by: string
   runtime?: import('./handover.js').DeployedRuntimeV1 | null
   hosted?: boolean
-  spawn?: (script: string, dir: string, env: Record<string, string | undefined>, ownerPipe: boolean, node?: string | null) => number | undefined
-  pollMs?: number
-  tries?: number
 }): Promise<DaemonMoveReceipt> {
   const { deployedRuntime } = await import('./handover.js')
   const { sameBuildTree } = await import('./planeBoot.js')
@@ -686,9 +679,9 @@ export async function moveDaemonToDeployedBuild(opts: {
   if (first.heal === 'operator') return stopLine('it predates the version handshake and cannot restart itself')
   const liveWords = (live: number): string => liveNoun({ live, liveSessions: Math.min(first.liveSessions, live) })
   const settled = async (verdict: DaemonHandshakeVerdict, reply: { state: HealState; live: number }): Promise<DaemonMoveReceipt | null> => {
-    const handedOver = await handoverDaemonVersion(verdict, reply, { runtime: () => runtime, ...(opts.spawn !== undefined ? { spawn: opts.spawn } : {}) })
+    const handedOver = await handoverDaemonVersion(verdict, reply, { runtime: () => runtime })
     if (handedOver === null) return null
-    const successor = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== verdict.daemon?.pid && v.state !== 'starting', opts)
+    const successor = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== verdict.daemon?.pid && v.state !== 'starting')
     if (successor === null || successor.daemon === null) return { state: 'moving', line: `background daemon: ${handedOver} — the successor is not answering yet` }
     const next = `v${successor.daemon.version} (pid ${successor.daemon.pid})`
     return {
@@ -709,7 +702,7 @@ export async function moveDaemonToDeployedBuild(opts: {
       }
     }
     if (reply.state === 'refused') return (await settled(verdict, reply)) ?? stopLine(reply.detail ?? 'the restart was refused')
-    const back = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== verdict.daemon?.pid && v.state !== 'starting', opts)
+    const back = await waitForHandshake(v => v.daemon !== null && v.daemon.pid !== verdict.daemon?.pid && v.state !== 'starting')
     if (back === null || back.daemon === null) return { state: 'moving', line: `background daemon: ${old} is restarting as ${to} — not back yet; the next session finds it` }
     if (sameBuildTree(back.daemon.buildTree, runtime.buildTree)) {
       return { state: 'moved', line: `background daemon: moved to v${back.daemon.version} (pid ${back.daemon.pid}) — new sessions run on it` }
@@ -726,25 +719,19 @@ export async function moveDaemonToDeployedBuild(opts: {
   return second ?? stopLine(`it restarted on its old build (v${back.daemon.version}) and would not hand over`)
 }
 
-export const SUCCESSOR_WAIT_TRIES = 80
-export const SUCCESSOR_WAIT_POLL_MS = 250
+const SUCCESSOR_WAIT_TRIES = 80
+const SUCCESSOR_WAIT_POLL_MS = 250
 
-async function waitForHandshake(
-  done: (v: DaemonHandshakeVerdict) => boolean,
-  opts: { pollMs?: number; tries?: number },
-): Promise<DaemonHandshakeVerdict | null> {
-  const tries = opts.tries ?? SUCCESSOR_WAIT_TRIES
-  const pollMs = opts.pollMs ?? SUCCESSOR_WAIT_POLL_MS
-  if (tries <= 0) return null
+async function waitForHandshake(done: (v: DaemonHandshakeVerdict) => boolean): Promise<DaemonHandshakeVerdict | null> {
   let attempts = 0
   return pollUntil(
     async () => {
       const v = await handshakeDaemon({ timeoutMs: 500 })
       if (done(v)) return v
-      if (++attempts >= tries) return null
+      if (++attempts >= SUCCESSOR_WAIT_TRIES) return null
       return undefined
     },
-    pollMs,
+    SUCCESSOR_WAIT_POLL_MS,
     Infinity,
     () => null,
   )

@@ -42,7 +42,7 @@ export class EndPart {
     }
     const input = child.stdin
     const verdict = decideRunnerEnd({
-      platform: this.opts.platform ?? process.platform,
+      platform: process.platform,
       longLived: h.longLived !== undefined,
       signal,
       turnActive: h.longLived?.turnActive === true,
@@ -53,7 +53,7 @@ export class EndPart {
     const bound = startTimeout(() => {
       this.dropAsked(child)
       if (child.exitCode === null && child.signalCode === null) killProcessGroup(child, 'SIGKILL')
-    }, this.opts.runnerAskBoundMs ?? RUNNER_ASK_BOUND_MS)
+    }, RUNNER_ASK_BOUND_MS)
     bound.unref?.()
     this.asked.set(child, bound)
     child.once('exit', () => {

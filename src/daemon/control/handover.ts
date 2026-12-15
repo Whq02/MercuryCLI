@@ -39,11 +39,6 @@ export interface DeployedRuntimeV1 {
 
 const RUNTIME_POINTER_NAMES = ['current', 'dist'] as const
 
-export interface DeployedRuntimeOptions {
-  platform?: NodeJS.Platform
-  runningScript?: string
-}
-
 function manifestFacts(dir: string): { buildTree: string | null; version: string | null } {
   try {
     const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { buildTree?: unknown; version?: unknown }
@@ -95,11 +90,11 @@ function pathWithin(parent: string, child: string, platform: NodeJS.Platform): b
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-export function deployedRuntime(home: string = firstProfileHome(), opts: DeployedRuntimeOptions = {}): DeployedRuntimeV1 | null {
-  const platform = opts.platform ?? process.platform
+export function deployedRuntime(home: string = firstProfileHome()): DeployedRuntimeV1 | null {
+  const platform = process.platform
   const source = sourceDeployedRuntime(home, platform)
   const release = releaseDeployedRuntime(home, platform)
-  const running = opts.runningScript ?? selfScriptPath()
+  const running = selfScriptPath()
   if (release !== null && pathWithin(releaseVersionsDir(home), running, platform)) return release
   if (source !== null && pathWithin(join(home, 'runtime'), running, platform)) return source
   return source ?? release
@@ -110,7 +105,6 @@ export interface HandoverDecisionInput {
   deployedBuildTree: string | null
   healState: 'none' | 'restarting' | 'armed' | 'refused' | 'operator'
   live: number
-  platform?: NodeJS.Platform
 }
 
 export type HandoverDecision = { handover: true; why: string } | { handover: false; why: string }
@@ -125,7 +119,7 @@ export function decideHandover(input: HandoverDecisionInput): HandoverDecision {
   if (input.daemonBuildTree === input.deployedBuildTree) return { handover: false, why: 'the daemon already runs the deployed build' }
   if (input.healState === 'restarting') return { handover: false, why: 'the daemon is restarting itself as the deployed build' }
   if (input.healState === 'none') return { handover: false, why: 'no heal was asked' }
-  if ((input.platform ?? process.platform) === 'win32' && input.live > 0) return { handover: false, why: pipeHeldWords(input.live) }
+  if (process.platform === 'win32' && input.live > 0) return { handover: false, why: pipeHeldWords(input.live) }
   return {
     handover: true,
     why: `the daemon's build ${input.daemonBuildTree} is not the deployed ${input.deployedBuildTree} and its restart ${input.healState === 'armed' ? `waits on ${input.live} live worker(s)` : `was refused`} — a successor on the deployed build takes the plane and the old daemon keeps what it holds`,

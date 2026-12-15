@@ -53,22 +53,15 @@ export const spawnedDaemonLives = (pid: number): boolean => livingSpawned.has(pi
 let envKeptAuthAtSpawn = false
 let freshSigninRestartAsked = false
 
-export async function restartOwnedDaemonForFreshSignin(opts?: {
-  rpc?: (req: { op: 'restart-when-idle'; proto: number; by: string }, o: { timeoutMs: number }) => Promise<unknown>
-}): Promise<'asked' | 'not-applicable'> {
+export async function restartOwnedDaemonForFreshSignin(): Promise<'asked' | 'not-applicable'> {
   if (!envKeptAuthAtSpawn || freshSigninRestartAsked) return 'not-applicable'
   if (ownedSpawnLabelThisProcess === null) return 'not-applicable'
   if (!hasStoredOAuthToken()) return 'not-applicable'
   freshSigninRestartAsked = true
-  const rpc =
-    opts?.rpc ??
-    (async (req, o) => {
-      const { daemonControlRpc } = await import('./controlSocket.js')
-      return daemonControlRpc(req, o)
-    })
+  const { daemonControlRpc } = await import('./controlSocket.js')
   const { MERCURY_DAEMON_PROTO } = await import('./protocol.js')
   try {
-    const reply = (await rpc(
+    const reply = (await daemonControlRpc(
       {
         op: 'restart-when-idle',
         proto: MERCURY_DAEMON_PROTO,
@@ -85,16 +78,10 @@ export async function restartOwnedDaemonForFreshSignin(opts?: {
 }
 
 type DaemonPoke = { op: 'signIns'; refresh: true } | { op: typeof SESSION_VERBS.extensionsChanged.daemon.op }
-type PokeRoad = { rpc?: (req: DaemonPoke, o: { timeoutMs: number }) => Promise<unknown> }
 
-function pokeDaemon(req: DaemonPoke, opts?: PokeRoad): Promise<void> {
-  const rpc =
-    opts?.rpc ??
-    (async (asked, o) => {
-      const { daemonControlRpc } = await import('./controlSocket.js')
-      return daemonControlRpc(asked, o)
-    })
-  return rpc(req, { timeoutMs: 3000 }).then(
+async function pokeDaemon(req: DaemonPoke): Promise<void> {
+  const { daemonControlRpc } = await import('./controlSocket.js')
+  return daemonControlRpc(req, { timeoutMs: 3000 }).then(
     () => undefined,
     passedOverAs(undefined),
   )
@@ -102,22 +89,22 @@ function pokeDaemon(req: DaemonPoke, opts?: PokeRoad): Promise<void> {
 
 let signInPokeArmed = false
 
-export function armDaemonSignInPoke(opts?: PokeRoad): void {
+export function armDaemonSignInPoke(): void {
   if (signInPokeArmed) return
   signInPokeArmed = true
   subscribeSignInEpoch(() => {
-    void pokeDaemon({ op: 'signIns', refresh: true }, opts)
+    void pokeDaemon({ op: 'signIns', refresh: true })
   })
 }
 
 let extensionsPokeArmed = false
 
-export function armDaemonExtensionsPoke(opts?: PokeRoad): void {
+export function armDaemonExtensionsPoke(): void {
   if (extensionsPokeArmed) return
   extensionsPokeArmed = true
   void import('../../integrations/extensions/boot.js').then(boot => {
     boot.onExtensionsReloaded(() => {
-      void pokeDaemon({ op: SESSION_VERBS.extensionsChanged.daemon.op }, opts)
+      void pokeDaemon({ op: SESSION_VERBS.extensionsChanged.daemon.op })
     })
   }, passedOver)
 }

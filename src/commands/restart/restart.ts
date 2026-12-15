@@ -38,7 +38,6 @@ export async function restartSessionOnInstalledBuild(args: {
   tell: (line: string) => void
   resume: (sessionId: string, reason?: 'update') => Promise<string | null>
   clear?: () => Promise<{ ok: true } | { ok: false; reason: string }>
-  platform?: NodeJS.Platform
 }): Promise<RestartOutcome> {
   if (args.turnActive) return { ok: false, reason: RESTART_DURING_TURN }
   const { readSessionFacts } = await import('../../engine/connector/seatProjections.js')
@@ -56,14 +55,14 @@ export async function restartSessionOnInstalledBuild(args: {
   const rec = standing()
   const { sameBuildTree } = await import('../../daemon/control/planeBoot.js')
   const { runnerScriptOf, sameScript } = await import('../../daemon/runner-link/runnerScript.js')
-  const runnerScript = rec === undefined ? null : await runnerScriptOf(rec.pid, args.platform)
-  if (sameScript(runnerScript, installed.script, args.platform)) return { ok: false, reason: restartAlreadyCurrentWords(tree) }
+  const runnerScript = rec === undefined ? null : await runnerScriptOf(rec.pid)
+  if (sameScript(runnerScript, installed.script)) return { ok: false, reason: restartAlreadyCurrentWords(tree) }
   const recordedTree = facts?.buildTree ?? rec?.buildTree
   if (runnerScript === null && typeof recordedTree === 'string' && sameBuildTree(recordedTree, tree)) return { ok: false, reason: restartAlreadyCurrentWords(tree) }
   if (rec === undefined) return { ok: false, reason: 'no daemon record owns this chat, so there is no runner to move' }
   if (runnerScript === null && recordedTree == null) return { ok: false, reason: 'this session runs a source build; /restart moves installed builds only' }
   const { moveDaemonToDeployedBuild, handshakeDaemon } = await import('../../daemon/control/handshake.js')
-  if ((args.platform ?? process.platform) === 'win32') {
+  if (process.platform === 'win32') {
     const plane = await handshakeDaemon({ timeoutMs: 1500 })
     const others = plane.daemon === null ? 0 : Math.max(0, plane.liveSessions - 1)
     if (others > 0) {
