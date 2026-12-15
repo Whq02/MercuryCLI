@@ -140,7 +140,7 @@ const saidUntilTold = async (glass: DoorPhone, chat: string, line: Line): Promis
   }
   for (let sending = 0; sending < 4; sending++) {
     attempts.add(send(glass, chat, line.prompt))
-    if (await untilAsync(answered, RESEND_AFTER_MS, 25)) return received
+    if ((await untilAsync(answered, RESEND_AFTER_MS, 25)) || answered()) return received
   }
   return undefined
 }

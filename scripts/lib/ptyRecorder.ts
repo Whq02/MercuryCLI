@@ -1,4 +1,5 @@
 import { appendFileSync, writeFileSync } from 'node:fs'
+import { scratchDaemonEnv } from './proofScratch.cjs'
 
 export type PtyRecord = { direction: 'input' | 'output'; atMs: number; bytes: Buffer }
 type PtyRecording = {
@@ -34,7 +35,7 @@ export function recordPty(options: {
   }
   const child = Bun.spawn(options.argv, {
     cwd: options.cwd,
-    env: options.env,
+    env: scratchDaemonEnv(options.env),
     terminal: {
       cols: options.cols,
       rows: options.rows,

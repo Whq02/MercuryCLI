@@ -277,16 +277,20 @@ function pidAlive(pid) {
   return true
 }
 const launched = new Map()
-function spawnScratchDaemon(node, args, options) {
-  const env = { ...options.env }
-  const dir = daemonFolder(env)
-  if (!dir) throw new Error('a scratch daemon needs its own config home')
+function scratchDaemonEnv(source) {
+  const env = { ...source }
   const run = processRun()
   if (run) {
     env.MERCURY_PROCESS_LEDGER_DIR = run.ledger
     env.MERCURY_SUITE_RUNNER_PID = run.runner
     carryScratch(env)
   }
+  return env
+}
+function spawnScratchDaemon(node, args, options) {
+  const env = scratchDaemonEnv(options.env)
+  const dir = daemonFolder(env)
+  if (!dir) throw new Error('a scratch daemon needs its own config home')
   const child = require('node:child_process').spawn(node, args, { ...options, env })
   if (child.pid !== undefined) {
     launched.set(child, dir)
@@ -407,7 +411,7 @@ function removeScratchFolder(folder, maxRetries = 10, retryDelayMs = 100) {
 function singleRunRootMadeHere() {
   return madeRoot ? ownRoot : ''
 }
-module.exports = { installProofScratch, processStartedAt, registerProofScratch, keepProofScratch, removeScratchFolder, spawnScratchDaemon, reapDaemonFoldersSync, singleRunRootMadeHere, SINGLE_RUN_OWNER }
+module.exports = { installProofScratch, processStartedAt, registerProofScratch, keepProofScratch, removeScratchFolder, scratchDaemonEnv, spawnScratchDaemon, reapDaemonFoldersSync, singleRunRootMadeHere, SINGLE_RUN_OWNER }
 if (process.env.MERCURY_SUITE_TMPDIR) {
   try {
     installProofScratch()
