@@ -115,8 +115,6 @@ type MachineFloorDetails = {
   toolCalls: { edits: number; writes: number; shell: number; other: number; total: number }
   filesTouched: string[]
   filesTouchedMore: number
-  checks: Array<{ command: string; ok: boolean }>
-  checksMore: number
   gitCommitCalls: number
   unreadLines?: number
   tailBytesSkipped?: number
@@ -133,14 +131,9 @@ const EDIT_TOOL_NAMES: ReadonlySet<string> = new Set([EDIT_TOOL_NAME, NOTEBOOK_E
 const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([WRITE_TOOL_NAME])
 const SHELL_TOOL_NAME_SET: ReadonlySet<string> = new Set(SHELL_TOOL_NAMES)
 
-const CHECK_COMMAND_PATTERN =
-  /\b(?:typecheck|tsc|lint|eslint|verify|vitest|jest|pytest|playwright|run-all|smoke)\b|\b(?:bun|npm|pnpm|yarn|deno)\s+(?:run\s+)?tests?\b|\b(?:cargo|go)\s+test\b/i
-
 const GIT_COMMIT_PATTERN = /\bgit\s+commit\b/
 
 const FILES_TOUCHED_CAP = 12
-const CHECKS_CAP = 8
-const CHECK_COMMAND_CLIP = 160
 const AGENT_CLOSE_MAX_CHARS = 2000
 
 function clip(text: string, max: number): { text: string; clippedFromChars?: number } {
@@ -277,8 +270,6 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
   const files: string[] = []
   const seenFiles = new Set<string>()
   let filesTouchedMore = 0
-  const checks: MachineFloorDetails['checks'] = []
-  let checksMore = 0
   let gitCommitCalls = 0
   for (const [callId, call] of toolCalls) {
     const settledOk = settlements.get(callId) === true
@@ -294,10 +285,6 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
     if (SHELL_TOOL_NAME_SET.has(call.name) && settlements.has(callId)) {
       const command = (call.input as { command?: unknown } | undefined)?.command
       if (typeof command === 'string') {
-        if (CHECK_COMMAND_PATTERN.test(command)) {
-          if (checks.length < CHECKS_CAP) checks.push({ command: clip(command, CHECK_COMMAND_CLIP).text, ok: settledOk })
-          else checksMore++
-        }
         if (settledOk && GIT_COMMIT_PATTERN.test(command)) gitCommitCalls++
       }
     }
@@ -313,8 +300,6 @@ function deriveSessionFloor(home: string, sessionId: string, closedBy: SessionCl
     toolCalls: { ...families, total },
     filesTouched: files,
     filesTouchedMore,
-    checks,
-    checksMore,
     gitCommitCalls,
     ...(unreadLines > 0 ? { unreadLines } : {}),
     ...(tailBytesSkipped > 0 ? { tailBytesSkipped } : {}),
@@ -340,11 +325,6 @@ function machineFloorSummaryOf(d: MachineFloorDetails): string {
   }
   const nFiles = d.filesTouched.length + d.filesTouchedMore
   if (nFiles > 0) parts.push(`${nFiles} file${nFiles === 1 ? '' : 's'} touched`)
-  const okChecks = d.checks.filter(c => c.ok).length
-  const failedChecks = d.checks.length - okChecks
-  if (d.checks.length + d.checksMore > 0) {
-    parts.push(`checks: ${okChecks} ok${failedChecks > 0 ? ` · ${failedChecks} failed` : ''}${d.checksMore > 0 ? ` +${d.checksMore} more` : ''}`)
-  }
   if (d.gitCommitCalls > 0) parts.push(`${d.gitCommitCalls} git commit call${d.gitCommitCalls === 1 ? '' : 's'}`)
   if (d.tailBytesSkipped !== undefined) parts.push('derived from the tail window')
   return parts.join(' · ')
