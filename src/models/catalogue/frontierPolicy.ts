@@ -163,10 +163,6 @@ export function newestPermittedFallback(): string | null {
   )
 }
 
-export function isDefaultOpusNatively1M(): boolean {
-  return getContextWindowForModel(normalizeModelStringForAPI(getDefaultOpusModel())) >= 1_000_000
-}
-
 export function gatherFrontierFacts(): FrontierFacts {
   const settings = getInitialSettings() || {}
   const allowlist = settings.engine?.roster

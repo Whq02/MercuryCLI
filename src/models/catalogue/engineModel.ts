@@ -24,7 +24,7 @@ import { tellHowAModelSettingResolves } from '../facts/settingResolution.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export { firstPartyNameToCanonical, getCanonicalName, getDefaultFableModel, getDefaultHaikuModel, getDefaultOpusModel, getDefaultSonnetModel, normalizeModelStringForAPI } from '../facts/modelNames.js'
-export { isDefaultOpusNatively1M, newestPermittedFallback } from './frontierPolicy.js'
+export { newestPermittedFallback } from './frontierPolicy.js'
 
 export type ModelShortName = string
 export type ModelName = string
