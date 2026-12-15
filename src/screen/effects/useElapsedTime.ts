@@ -9,7 +9,6 @@ const noopSubscribe = (): (() => void) => () => {}
 export function useElapsedTime(
   startTime: number,
   isRunning: boolean,
-  ms: number = DEFAULT_CADENCE_MS,
   pausedMs: number = 0,
   endTime?: number | undefined,
 ): string {
@@ -17,12 +16,12 @@ export function useElapsedTime(
   const active = endTime === undefined && isRunning
 
   const subscribe = useCallback(
-    (listener: () => void) => subscribeClock(ms, listener),
-    [ms],
+    (listener: () => void) => subscribeClock(DEFAULT_CADENCE_MS, listener),
+    [],
   )
   const getSnapshot = useCallback(
-    () => (active ? lastClockTick(ms) : 0),
-    [active, ms],
+    () => (active ? lastClockTick(DEFAULT_CADENCE_MS) : 0),
+    [active],
   )
   const tickNow = useSyncExternalStore(
     active ? subscribe : noopSubscribe,

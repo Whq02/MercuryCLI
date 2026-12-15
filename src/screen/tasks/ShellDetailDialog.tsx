@@ -167,7 +167,7 @@ export function ShellDetailDialog({
   const { columns, rows } = useTerminalSize()
   const running = shell.status === 'running' || shell.status === 'pending'
   const isMonitor = shell.kind === 'monitor'
-  const elapsed = useElapsedTime(shell.startTime, running, 1000, shell.totalPausedMs, shell.endTime)
+  const elapsed = useElapsedTime(shell.startTime, running, shell.totalPausedMs, shell.endTime)
   const exitState = useExitChord()
 
   const lineCountRef = useRef<LineCount>(freshLineCount(shell.outputFile))

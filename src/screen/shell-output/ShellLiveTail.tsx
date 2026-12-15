@@ -27,7 +27,7 @@ function RunningShellTail({ shell }: { shell: WorkRowV1 }): React.ReactNode {
   const { columns } = useRealTerminalSize()
   const { rows } = useTerminalSize()
   const [output, setOutput] = useState(() => readOutput(shell.outputFile))
-  const elapsed = useElapsedTime(shell.startTime, true, 1000)
+  const elapsed = useElapsedTime(shell.startTime, true)
   useTimer(() => {
     const path = shell.outputFile
     if (path === undefined) {

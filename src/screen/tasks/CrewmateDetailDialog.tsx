@@ -50,7 +50,7 @@ export function CrewmateDetailDialog({
   const facts = ledgerRow?.facts ?? null
   const isRunning = facts !== null ? facts.running : (agent.status === 'running' || agent.status === 'pending')
   const now = useNowTick(facts !== null && facts.running ? 1000 : null)
-  const elapsed = useElapsedTime(agent.startTime, isRunning && facts === null, undefined, undefined, agent.endTime)
+  const elapsed = useElapsedTime(agent.startTime, isRunning && facts === null, undefined, agent.endTime)
 
   useKeybinding('confirm:yes', onDone, { context: 'Confirmation' })
 
