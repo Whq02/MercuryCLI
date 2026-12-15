@@ -29,7 +29,7 @@ export const JevEvalTool = listedTool({
     intents: [
       'rank hypotheses against the evidence with a second opinion',
       'get a probability on a yes/no judgement',
-      'make a qualitative call after the numbers are measured',
+      'make a qualitative call',
       'check a proposal against recorded rulings',
     ],
     units: ['web-access'],
