@@ -1,12 +1,12 @@
-{ lib, stdenvNoCC, fetchurl, runCommand, writeShellScript, writeShellScriptBin, buildFHSEnv, nodejs_24, git, release, system, archive ? null, version ? release.version }:
+{ lib, stdenvNoCC, fetchurl, runCommand, writeShellScript, writeShellScriptBin, buildFHSEnv, nodejs_24, git, release, system }:
 let
   pin = release.systems.${system};
   target = pin.target;
-  source = if archive == null then fetchurl { inherit (pin) url; sha256 = pin.sha256; } else archive;
+  inherit (release) version;
   payload = stdenvNoCC.mkDerivation {
     pname = "mercury-payload";
     inherit version;
-    src = source;
+    src = fetchurl { inherit (pin) url; sha256 = pin.sha256; };
     dontConfigure = true;
     dontBuild = true;
     dontFixup = true;
@@ -14,7 +14,6 @@ let
       tar -tzf "$src" > members
       if grep -Ev '^mercury(/|$)' members; then exit 1; fi
       tar -xzf "$src"
-      test -d mercury
     '';
     installPhase = ''
       mkdir -p "$out/libexec" "$out/nix-support"

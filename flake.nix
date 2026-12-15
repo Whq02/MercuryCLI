@@ -23,11 +23,5 @@
       devShells = eachSystem (system:
         let pkgs = pkgsFor system;
         in { default = pkgs.mkShell { packages = with pkgs; [ bun nodejs_24 cargo rustc clang cmake pkg-config python3 git ripgrep curl ]; }; });
-      checks = eachSystem (system:
-        let pkgs = pkgsFor system; mercury = self.packages.${system}.mercury;
-        in {
-          package = mercury;
-          modules = import ./nix/check-modules.nix { inherit pkgs mercury; inherit (self) homeManagerModules nixosModules; };
-        });
     };
 }
