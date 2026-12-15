@@ -311,23 +311,25 @@ export async function getProcessStartTokensAsync(holders: readonly { pid: number
   return result
 }
 
-export function refreshProcessStartTokens(holders: readonly { pid: number; procStart?: string }[], maxAgeMs = 10_000): void {
-  if (processStartProbeKind() !== 'win32-native' && holders.length > 0) void getProcessStartTokensAsync(holders.map(({ pid }) => ({ pid })), maxAgeMs)
+const START_TOKEN_FRESH_MS = 10_000
+
+export function refreshProcessStartTokens(holders: readonly { pid: number; procStart?: string }[]): void {
+  if (processStartProbeKind() !== 'win32-native' && holders.length > 0) void getProcessStartTokensAsync(holders.map(({ pid }) => ({ pid })), START_TOKEN_FRESH_MS)
 }
 
-export function getProcessStartInstantCachedOrRefresh(pid: number, maxAgeMs = 10_000): string | null {
-  return getProcessStartTokenCachedOrRefresh(pid, maxAgeMs)
+export function getProcessStartInstantCachedOrRefresh(pid: number): string | null {
+  return getProcessStartTokenCachedOrRefresh(pid)
 }
 
-export function getProcessStartTokenCachedOrRefresh(pid: number, maxAgeMs = 10_000, like?: string | null): string | null {
+export function getProcessStartTokenCachedOrRefresh(pid: number, like?: string | null): string | null {
   if (processStartProbeKind() === 'win32-native') return windowsStart(pid, like)
   if (!isProcessAlive(pid)) {
     forgetStartTokens(pid)
     return ''
   }
   const hit = startTokenCache.get(pid)
-  if (hit && (pid === process.pid || Date.now() - hit.at < maxAgeMs)) return hit.token
-  void getProcessStartTokensAsync([{ pid }], maxAgeMs)
+  if (hit && (pid === process.pid || Date.now() - hit.at < START_TOKEN_FRESH_MS)) return hit.token
+  void getProcessStartTokensAsync([{ pid }], START_TOKEN_FRESH_MS)
   return hit ? hit.token : null
 }
 

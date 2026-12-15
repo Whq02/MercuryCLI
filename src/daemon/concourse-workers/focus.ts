@@ -71,7 +71,7 @@ export type ConcourseFocusOutcome =
   | { outcome: 'noop'; reason: 'already-focused' | 'not-focused' }
   | { outcome: 'refused'; reason: 'unknown-session' }
 
-export function nextLiveCockpitOwner(exceptPid: number | null, dir?: string, since = 0): number | undefined {
+export function nextLiveCockpitOwner(exceptPid: number | null, dir?: string): number | undefined {
   let best: { pid: number; at: number } | undefined
   for (const rec of Object.values(readSessionWorkers(dir))) {
     if (rec.endedAt !== undefined || rec.parkedAt !== undefined) continue
@@ -83,7 +83,6 @@ export function nextLiveCockpitOwner(exceptPid: number | null, dir?: string, sin
       const pid = stampedTerminalPid(by)
       if (pid === undefined || pid === exceptPid || !isProcessAlive(pid)) continue
       const stampedAt = at ?? 0
-      if (stampedAt < since) continue
       if (best === undefined || stampedAt < best.at) best = { pid, at: stampedAt }
     }
   }

@@ -65,7 +65,7 @@ function breathe(): Promise<void> {
   return new Promise(resolve => startImmediate(resolve))
 }
 
-export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile' | 'folder'>, lines: Lines, knownWithinMs = KNOWN_WITHIN_MS): Watches {
+export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profile' | 'folder'>, lines: Lines): Watches {
   const chats = new Map<ChatId, OpenChat>()
   const watching = new Map<Connection, OpenChat>()
   const intents = new WeakMap<Connection, number>()
@@ -375,7 +375,7 @@ export function createWatches(door: Pick<Door, 'place' | 'chatChanged' | 'profil
       await readFromItsTranscript(id)
     },
     async spoke(id, line) {
-      const until = Date.now() + knownWithinMs
+      const until = Date.now() + KNOWN_WITHIN_MS
       for (;;) {
         const chat = await Promise.race([readFromItsTranscript(id), sleep(Math.max(0, until - Date.now())).then(() => undefined)])
         const fate = chat?.log.line(line) ?? null

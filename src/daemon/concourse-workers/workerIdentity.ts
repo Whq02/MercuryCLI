@@ -10,7 +10,7 @@ export function askWorkerPidStarts(recs: readonly { pid?: number; procStart?: st
 export function workerPidAlive(rec: { pid?: number; procStart?: string }): boolean {
   if (rec.pid === undefined || !isProcessAlive(rec.pid)) return false
   if (rec.procStart !== undefined) {
-    const current = getProcessStartTokenCachedOrRefresh(rec.pid, undefined, rec.procStart)
+    const current = getProcessStartTokenCachedOrRefresh(rec.pid, rec.procStart)
     if (current === '') return false
     if (current !== null && tokenBinding(rec.procStart, current) === 'stranger') return false
   }

@@ -103,7 +103,7 @@ export function holderAlive(
   }
   if (holder.procStart) {
     const current =
-      liveToken !== undefined ? liveToken : (procStartToken(holder.pid) ?? getProcessStartTokenCachedOrRefresh(holder.pid, undefined, holder.procStart))
+      liveToken !== undefined ? liveToken : (procStartToken(holder.pid) ?? getProcessStartTokenCachedOrRefresh(holder.pid, holder.procStart))
     if (current === '') return false
     if (current !== null && current !== undefined && current !== holder.procStart) return false
   }

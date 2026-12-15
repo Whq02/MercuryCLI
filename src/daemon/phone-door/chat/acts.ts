@@ -64,7 +64,7 @@ function picturesOf(prompt: SentPrompt) {
   return typeof prompt.content === 'string' ? [] : prompt.content.flatMap(block => (block.type === 'image' ? [block] : []))
 }
 
-export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput' | 'shownChildCall' | 'read' | 'spoke' | 'begunBy'>, listedWithinMs = LISTED_WITHIN_MS): Acts {
+export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' | 'chatChanged' | 'phoneLine' | 'phoneStart'>, lines: Lines, watches: Pick<Watches, 'missingInput' | 'shownChildCall' | 'read' | 'spoke' | 'begunBy'>): Acts {
   const reach = (chat: ChatId): Reached | null => {
     const name = chatNameOf(chat)
     const profile = name === null ? null : door.profile(name.profile)
@@ -147,7 +147,7 @@ export function createActs(door: Pick<Door, 'place' | 'profile' | 'workspaceOf' 
   }
 
   const listed = async (name: ChatName): Promise<boolean> => {
-    const until = Date.now() + listedWithinMs
+    const until = Date.now() + LISTED_WITHIN_MS
     while (door.place(name) === null && Date.now() < until) await sleep(LISTED_LOOK_MS)
     return door.place(name) !== null
   }

@@ -49,7 +49,7 @@ export function otherProcessHolderAlive(holder: LeaseHolder): boolean {
   if (!holder.procStart) return holderAlive(record, 'assume-alive')
   const read = procStartToken(holder.pid)
   if (read !== undefined) return holderAlive(record, 'assume-alive', read)
-  const remembered = getProcessStartTokenCachedOrRefresh(holder.pid, undefined, holder.procStart)
+  const remembered = getProcessStartTokenCachedOrRefresh(holder.pid, holder.procStart)
   if (remembered !== null && !holderAlive(record, 'assume-alive', remembered)) return false
   return holderAlive(record, 'assume-alive', getProcessStartToken(holder.pid, holder.procStart))
 }

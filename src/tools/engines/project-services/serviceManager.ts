@@ -182,7 +182,7 @@ function processAlive(pid: number | null, startToken: string | null): boolean {
     if ((error as NodeJS.ErrnoException).code !== 'EPERM') return false
   }
   if (startToken) {
-    const current = getProcessStartTokenCachedOrRefresh(pid, undefined, startToken)
+    const current = getProcessStartTokenCachedOrRefresh(pid, startToken)
     if (current !== null && current !== startToken) return false
   }
   return true
