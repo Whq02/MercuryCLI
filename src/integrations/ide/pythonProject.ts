@@ -233,7 +233,6 @@ function selectionKey(root: string): string {
   return [
     root,
     flagEnv('MERCURY_PYTHON') ?? '',
-    flagEnv('MERCURY_PYTHON_VENDOR_DIR') ?? '',
     hostEnv().VIRTUAL_ENV ?? '',
     hostEnv().CONDA_PREFIX ?? '',
     hostEnv().PATH ?? '',

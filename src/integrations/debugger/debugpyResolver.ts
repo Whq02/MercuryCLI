@@ -106,8 +106,7 @@ export function debugpyVendorRoot(): string | null {
 export function bundledPythonInterpreter(): string | null {
   const host = pythonPackPlatform(process.platform, process.arch)
   if (host === null) return null
-  const override = flagEnv('MERCURY_PYTHON_VENDOR_DIR')
-  const root = override && override !== '' ? override : path.resolve(__dirname, 'vendor', 'python')
+  const root = path.resolve(__dirname, 'vendor', 'python')
   const binary = path.join(root, ...lockPathParts(pythonBinaryFor(host)))
   return existsSync(binary) ? binary : null
 }

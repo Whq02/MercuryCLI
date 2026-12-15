@@ -207,7 +207,7 @@ for the two toolchain probes, `xcrun -f lldb-dap` on macOS and
 built before they answer carries the tool. The health check waits for the
 probes before it writes its row.
 `MERCURY_DAP_ADAPTERS`,
-`MERCURY_JS_DEBUG_DAP`, `MERCURY_DEBUGPY_VENDOR_DIR` and `MERCURY_PYTHON_VENDOR_DIR` tune the
+`MERCURY_JS_DEBUG_DAP` and `MERCURY_DEBUGPY_VENDOR_DIR` tune the
 adapter table and the vendored payload roots, all registered rows of the in-code
 registry (`src/platform/substrate/flagRegistry.ts`; rendered on demand to an
 untracked path).

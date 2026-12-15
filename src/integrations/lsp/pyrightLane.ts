@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { flagEnabled, flagEnv } from '../../platform/substrate/flagRegistry.js'
+import { flagEnabled } from '../../platform/substrate/flagRegistry.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { whichSync } from '../../platform/processes/which.js'
@@ -40,8 +40,7 @@ interface PyrightProbe {
 }
 
 function pyrightVendorServer(): { root: string; entry: string; entryArgs?: string[] } | null {
-  const override = flagEnv('MERCURY_PYRIGHT_VENDOR_DIR')
-  const root = override && override !== '' ? override : path.resolve(__dirname, 'vendor', 'pyright')
+  const root = path.resolve(__dirname, 'vendor', 'pyright')
   if (existsSync(path.join(root, 'langserver.index.js'))) return { root, entry: path.join(root, 'langserver.index.js') }
   const pack = path.join(root, vendorPackFile('pyright'))
   const launcher = path.join(root, VENDOR_PACK_LAUNCHER)
@@ -80,40 +79,12 @@ let probeCache: { at: number; key: string; result: PyrightProbe } | undefined
 const PROBE_CACHE_TTL_MS = 30_000
 
 export function probeBuiltinPyright(): PyrightProbe {
-  const key = `${flagEnv('MERCURY_PYRIGHT_VENDOR_DIR') ?? ''}::${getCwd()}`
+  const key = getCwd()
   const now = Date.now()
   if (probeCache && probeCache.key === key && now - probeCache.at < PROBE_CACHE_TTL_MS) {
     return probeCache.result
   }
   let result: PyrightProbe
-  const pin = flagEnv('MERCURY_PYRIGHT_VENDOR_DIR')
-  if (pin && pin !== '') {
-    const pinned = pyrightVendorServer()
-    if (!pinned) {
-      result = {
-        available: false,
-        reason: `MERCURY_PYRIGHT_VENDOR_DIR (${pin}) has no langserver.index.js`,
-      }
-      probeCache = { at: now, key, result }
-      return result
-    }
-    let version: string | undefined
-    try {
-      const vman = JSON.parse(readFileSync(path.join(pinned.root, '.vendor-manifest.json'), 'utf8')) as { version?: string }
-      version = typeof vman.version === 'string' ? vman.version : undefined
-    } catch (error) {
-      passedOver(error)
-    }
-    result = {
-      available: true,
-      source: 'bundled',
-      entry: pinned.entry,
-      ...(pinned.entryArgs ? { entryArgs: pinned.entryArgs } : {}),
-      ...(version ? { version } : {}),
-    }
-    probeCache = { at: now, key, result }
-    return result
-  }
   const workspace = resolveWorkspacePyright(getCwd())
   const vendored = workspace ? null : pyrightVendorServer()
   if (workspace) {
