@@ -112,7 +112,7 @@ export async function reloadExtensions(options: ReloadOptions = {}): Promise<Rel
       else broken++
     }
     for (const ext of set.active) {
-      keybindings += ext.switches.keybindings ? ext.resolution.keybindings.filter(k => !k.taken).length : 0
+      keybindings += ext.switches.keybindings ? ext.resolution.keybindings.length : 0
     }
     const agents = (await import('./load/agents.js')).getExtensionAgents().length
     const counts: ReloadCounts = {

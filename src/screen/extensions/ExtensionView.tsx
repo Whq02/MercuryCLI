@@ -149,7 +149,7 @@ export function ExtensionView({
       addLines.push({ kind: 'language', what: `${language.key}  →  ${shortRoot(line, entry.root)}` })
     }
     for (const binding of resolution.keybindings) {
-      addLines.push({ kind: 'keybindings', what: `${binding.chord}  →  ${binding.target}  ·  ${binding.taken ? 'chord is taken — inert' : 'chord is yours'}` })
+      addLines.push({ kind: 'keybindings', what: `${binding.chord}  →  ${binding.target}` })
     }
   }
 

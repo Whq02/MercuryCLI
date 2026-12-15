@@ -29,7 +29,7 @@ type ResolvedHook = {
 }
 type ResolvedServer = { key: string; runtimeName: string; config: ManifestServer; transport: 'stdio' | 'http' | 'sse' }
 type ResolvedLanguage = { key: string; runtimeName: string; config: NonNullable<ExtensionManifest['contributes']>['language'] extends Record<string, infer T> | undefined ? T : never }
-type ResolvedKeybinding = { chord: string; target: string; taken: boolean }
+type ResolvedKeybinding = { chord: string; target: string }
 
 export type Resolution = {
   skills: ResolvedSkill[]
@@ -48,7 +48,6 @@ export type ShippedFiles = Readonly<Record<string, string | { base64: string; ex
 type Probes = {
   onPath: (binary: string) => boolean
   envSet: (name: string) => boolean
-  chordTaken: (chord: string) => boolean
   optionSet: (key: string) => boolean
   shipped?: ShippedFiles
 }
@@ -77,7 +76,6 @@ export function realProbes(overrides: Partial<Probes> = {}): Probes {
   return {
     onPath: isOnPath,
     envSet: isEnvSet,
-    chordTaken: () => false,
     optionSet: () => false,
     ...overrides,
   }
@@ -470,9 +468,7 @@ export function resolveContributions(
       defects.push(`keybinding ${chord}: ${target} is not declared by this extension`)
       continue
     }
-    const taken = probes.chordTaken(chord)
-    if (taken) notes.push(`keybinding ${chord}: already bound — left alone`)
-    result.keybindings.push({ chord, target, taken })
+    result.keybindings.push({ chord, target })
   }
 
   return result
