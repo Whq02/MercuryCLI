@@ -58,22 +58,17 @@ function reservedFor(
 
 type BuildAtlasOptions = {
   defaultCount: number
-  reserved?: readonly ReservedShortcut[]
-  platform?: DisplayPlatform
-  extendedKeys?: boolean
 }
 
 type DisplayPlatform = 'macos' | 'windows' | 'linux' | 'wsl' | 'unknown'
 
 export function buildAtlas(
   bindings: readonly ParsedBinding[],
-  {
-    defaultCount,
-    reserved = getReservedShortcuts(),
-    platform = getPlatform() as DisplayPlatform,
-    extendedKeys = extendedKeysSupportedNow(),
-  }: BuildAtlasOptions,
+  { defaultCount }: BuildAtlasOptions,
 ): AtlasRow[] {
+  const reserved = getReservedShortcuts()
+  const platform = getPlatform() as DisplayPlatform
+  const extendedKeys = extendedKeysSupportedNow()
   type Entry = { index: number; binding: ParsedBinding; chord: string; canonical: string }
   const groups = new Map<string, Entry[]>()
   bindings.forEach((binding, index) => {
@@ -234,8 +229,6 @@ export type LookupReport = {
 
 type ExplainOptions = {
   defaultCount: number
-  reserved?: readonly ReservedShortcut[]
-  platform?: DisplayPlatform
   passesThroughToEditor: boolean
 }
 
@@ -246,13 +239,10 @@ export function explainResolution(
   bindings: readonly ParsedBinding[],
   pending: ParsedKeystroke[] | null,
   result: { type: LookupOutcome; action?: string; pending?: ParsedKeystroke[] },
-  {
-    defaultCount,
-    reserved = getReservedShortcuts(),
-    platform = getPlatform() as DisplayPlatform,
-    passesThroughToEditor,
-  }: ExplainOptions,
+  { defaultCount, passesThroughToEditor }: ExplainOptions,
 ): LookupReport {
+  const reserved = getReservedShortcuts()
+  const platform = getPlatform() as DisplayPlatform
   const matched = matchingBindings(
     input,
     key,
