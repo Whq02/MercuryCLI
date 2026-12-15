@@ -103,7 +103,6 @@ interface OwnerVerificationState {
   persistedLoaded: boolean
   unreadChanges: Map<string, UnreadChange>
   pendingUnknownMutation: boolean
-  unscoredVerification?: string
 }
 
 const ownerStates = new OwnerScopedStore<OwnerVerificationState>({
@@ -1229,46 +1228,6 @@ function recordedPipelineExit(
   return undefined
 }
 
-function verificationInvocation(segment: string): string {
-  return segment.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d*(?:>>?|<)\s*(?:&\d+|[^\s;&|]+)/g, part => /^["']/.test(part) ? part : '').trim()
-}
-
-function printsShellStatus(segment: string): boolean {
-  if (!/^(echo|printf)$/.test(leadingShellCommandToken(segment))) return false
-  let quote: string | undefined
-  for (let i = 0; i < segment.length; i++) {
-    const char = segment[i]
-    if (char === '\\' && quote !== "'") { i++; continue }
-    if (char === quote) { quote = undefined; continue }
-    if ((char === '"' || char === "'") && quote === undefined) { quote = char; continue }
-    if (quote !== "'" && char === '$' && (segment[i + 1] === '?' || segment.slice(i + 1, i + 4) === '{?}')) return true
-  }
-  return false
-}
-
-function hasMaskedVerification(
-  command: string,
-  cwd: string,
-  pipelineStatus?: number[],
-): boolean {
-  const segments = splitShellControlOps(command)
-  const raw = splitRawShellControlOps(command)
-  return segments.some((segment, i) => {
-    if (segment.opBefore === 'pipe' || !classifyVerifySegment(segment.text, cwd)) return false
-    if (segments.slice(0, i + 1).some(prior => prior.opBefore === 'or' || /^(sleep|wait)$/.test(leadingShellCommandToken(prior.text)))) return false
-    const nextOp = segments[i + 1]?.opBefore
-    if (nextOp !== 'pipe' && nextOp !== 'or') return false
-    if (nextOp === 'pipe' && (pipefailActiveBefore(segments, i) || recordedPipelineExit(segments, i, { pipelineStatus }) !== undefined)) return false
-    if (nextOp === 'or' && printsShellStatus(raw[i + 1]!.text)) return false
-    const invocation = verificationInvocation(raw[i]!.text)
-    for (let j = i + 1; j < raw.length - 1; j++) {
-      if (/^(cd|pushd|popd)$/.test(leadingShellCommandToken(raw[j]!.text))) break
-      if (raw[j]!.opBefore !== 'pipe' && raw[j]!.opBefore !== 'or' && verificationInvocation(raw[j]!.text) === invocation && raw[j + 1]!.opBefore === 'break' && printsShellStatus(raw[j + 1]!.text)) return false
-    }
-    return true
-  })
-}
-
 function verifyExitPropagates(
   segments: readonly ShellCommandSegment[],
   i: number,
@@ -1359,7 +1318,6 @@ function recordEvidence(
     treeDigest: start ? start.treeDigest : computeWorkingTreeDigest(cwd, { fresh: true }),
     seq: start?.mutationSeq ?? state.mutationSeq,
   }
-  delete state.unscoredVerification
   state.unreadChanges.clear()
   state.pendingUnknownMutation = false
   state.sessionRecords.push(record)
@@ -1379,13 +1337,6 @@ function recordEvidence(
   notify()
 }
 
-export function takeUnscoredVerification(owner?: OwnerKey): string | undefined {
-  const state = ownerStates.peek(effectiveOwner(owner))
-  const command = state?.unscoredVerification
-  if (state) delete state.unscoredVerification
-  return command === undefined ? undefined : `The check \`${command}\` did not count: its runner's exit status was hidden by the shell command. Run it without the pipe or masking tail.`
-}
-
 export function recordShellCommandOutcome(
   command: string,
   exitCode: number,
@@ -1398,9 +1349,6 @@ export function recordShellCommandOutcome(
     if (!verifyEvidenceEnabled()) return
     const cls = classifyVerificationCommand(command, cwd, { code: exitCode, pipelineStatus })
     if (cls) recordEvidence(cwd, { command, ok: (cls.exitCode ?? exitCode) === 0, ...cls }, owner, start)
-    else if (hasMaskedVerification(command, cwd, pipelineStatus)) {
-      ownerStates.get(effectiveOwner(owner)).unscoredVerification = command.replace(/\s+/g, ' ').slice(0, 240)
-    }
   } catch (error) {
     logForDebugging(`[verify] recordShellCommandOutcome failed: ${String(error)}`, { level: 'error' })
     passedOver(error)

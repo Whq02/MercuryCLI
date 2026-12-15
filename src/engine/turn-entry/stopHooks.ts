@@ -8,10 +8,8 @@ import type { QuerySource } from '../requests/querySource.js'
 import type { TurnAnswerContext } from './turnAnswerContext.js'
 import type { SystemPrompt } from '../system-prompt/systemPromptType.js'
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { ownerFromToolUseContext } from '../run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { takeFailureReminder } from '../../integrations/ide/txAutoCapture.js'
-import { takeUnscoredVerification } from '../../platform/verification/verificationState.js'
 import { judgeTurnEnd, takeTurnNotes } from '../../permissions/guards/guards.js'
 import { createAttachmentMessage } from '../attachments/attachments.js'
 import { settleWriterDiagnosticsAtTurnEnd } from '../attachments/diagnostics.js'
@@ -72,11 +70,6 @@ export async function* handleStopHooks(
   }
 
   const settlement: Message[] = []
-  const owner = ownerFromToolUseContext(toolUseContext)
-  const pendingVerification = takeUnscoredVerification(owner)
-  if (pendingVerification !== undefined) {
-    yield createUserMessage({ content: wrapInSystemReminder(pendingVerification), isMeta: true })
-  }
 
   const failure = await takeFailureReminder(getCwd())
   if (failure) yield createUserMessage({ content: wrapInSystemReminder(failure), isMeta: true })

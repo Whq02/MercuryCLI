@@ -830,7 +830,6 @@ export async function cleanupWorktree(): Promise<void> {
     restoreWorktreeSession(null)
     persistWorktreeSession(null)
     if (session.worktreeBranch !== undefined) {
-      await sleep(100)
       const deleted = await runGit(['branch', '-D', session.worktreeBranch], repoCwd)
       if (deleted.code !== 0) logForDebugging(`worktree branch delete failed: ${deleted.stderr.trim()}`, { level: 'warn' })
     }
