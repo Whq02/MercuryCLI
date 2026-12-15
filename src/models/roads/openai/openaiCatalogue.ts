@@ -174,12 +174,6 @@ export function adoptOpenaiCatalogueFact(fact: unknown, ): boolean {
   }
 }
 
-export const APEX_GPT_ROLES = [
-  'primary',
-  'specialist',
-] as const
-export type ApexGptRole = (typeof APEX_GPT_ROLES)[number]
-
 export type GptCandidateIdentity = GptModelIdentity | { family: 'gpt'; canonicalId: string; unparsed: true }
 
 export interface GptCandidate {
@@ -244,7 +238,6 @@ export function evaluateGptCandidate(
 }
 
 export function qualifiedGptCandidates(
-  role: ApexGptRole,
   sourceKind: OpenaiAccountSourceKind,
 ): GptCandidate[] {
   const snapshot = getCachedOpenaiCatalogue(sourceKind)
@@ -261,7 +254,6 @@ export function qualifiedGptCandidates(
       (a.live.priority ?? Number.POSITIVE_INFINITY) -
       (b.live.priority ?? Number.POSITIVE_INFINITY),
   )
-  void role
   return out
 }
 
@@ -327,7 +319,7 @@ export function getGptSeatAvailability(opts?: { fetch?: boolean }): GptSeatAvail
       reason: `live catalogue unreachable (${snapshot.lastError})`,
     }
   }
-  const ids = qualifiedGptCandidates('primary', account.kind).map(c => c.identity.canonicalId)
+  const ids = qualifiedGptCandidates(account.kind).map(c => c.identity.canonicalId)
   if (ids.length === 0) {
     return {
       state: 'disabled',

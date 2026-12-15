@@ -138,7 +138,7 @@ export async function validateOpenaiModel(trimmed: string): Promise<ValidateMode
     case 'not-in-live-catalogue':
       return {
         valid: false,
-        error: modelNotOfferedByCatalogue(trimmed, account.label, qualifiedGptCandidates('specialist', account.kind).map(candidate => candidate.identity.canonicalId)),
+        error: modelNotOfferedByCatalogue(trimmed, account.label, qualifiedGptCandidates(account.kind).map(candidate => candidate.identity.canonicalId)),
       }
     case 'hidden-or-retired':
       return {

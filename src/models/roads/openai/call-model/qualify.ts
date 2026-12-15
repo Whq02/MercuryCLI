@@ -23,7 +23,7 @@ export async function qualifyRequestedModel(
   const sourceKind = auth.account.kind
   const snapshot = await withDeadline(refreshOpenaiCatalogue(sourceKind), Number.POSITIVE_INFINITY, () => null, { signal, onAbort: () => null })
   if (requestedId === 'gpt') {
-    const candidates = qualifiedGptCandidates('specialist', sourceKind)
+    const candidates = qualifiedGptCandidates(sourceKind)
     const head = candidates[0]
     if (head) return { kind: 'ok', modelId: head.identity.canonicalId, candidate: head }
     return {
@@ -45,7 +45,7 @@ export async function qualifyRequestedModel(
       note: `[openai] the live model catalogue is unavailable${why.detail ? ` (${why.detail})` : ''} — proceeding with '${requestedId}' on the provider's default reasoning effort (no live effort vocabulary to resolve against).`,
     }
   }
-  const qualified = qualifiedGptCandidates('specialist', sourceKind)
+  const qualified = qualifiedGptCandidates(sourceKind)
     .map(c => c.identity.canonicalId)
     .join(', ')
   if (why.reason === 'not-in-live-catalogue') {

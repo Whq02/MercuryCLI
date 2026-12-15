@@ -249,7 +249,7 @@ async function resolveGptClassDispatch(): Promise<EngineDispatch> {
     )
   }
   const snapshot = await refreshOpenaiCatalogue(account.kind)
-  const head = qualifiedGptCandidates('specialist', account.kind)[0]
+  const head = qualifiedGptCandidates(account.kind)[0]
   if (!head) {
     throw new Error(
       snapshot?.lastError
@@ -298,7 +298,7 @@ async function resolveGptExactModel(id: string): Promise<EngineDispatch> {
       displayLabel: `${pinned.displayName} (static-pin validated)`,
     }
   }
-  const offered = qualifiedGptCandidates('specialist', account.kind)
+  const offered = qualifiedGptCandidates(account.kind)
     .map(c => c.identity.canonicalId)
     .join(', ')
   throw new Error(

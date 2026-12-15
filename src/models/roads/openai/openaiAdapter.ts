@@ -53,7 +53,7 @@ function liveCatalogue(): { entries: ProviderCatalogueEntry[]; fetchedAtMs: numb
   const snapshot = getCachedOpenaiCatalogue(account.kind)
   if (!snapshot || snapshot.fetchedAtMs === 0) return null
   const entries: ProviderCatalogueEntry[] = []
-  for (const candidate of qualifiedGptCandidates('specialist', account.kind)) {
+  for (const candidate of qualifiedGptCandidates(account.kind)) {
     entries.push({
       id: candidate.identity.canonicalId,
       displayLabel: candidate.displayName,
@@ -125,7 +125,7 @@ function resolveOpenaiModel(
   if (!openaiStatus().available) return null
   const account = activeAccount()
   if (!account) return null
-  const head = qualifiedGptCandidates('specialist', account.kind)[0]
+  const head = qualifiedGptCandidates(account.kind)[0]
   if (!head) return null
   return {
     provider: 'openai',

@@ -507,7 +507,7 @@ function getQualifiedGptOptions(): ModelOption[] {
     availability.sourceKind === 'chatgpt-subscription' ? 'ChatGPT subscription' : 'OpenAI API key'
   const out: ModelOption[] = []
   const listed = new Set<string>()
-  for (const candidate of qualifiedGptCandidates('primary', availability.sourceKind)) {
+  for (const candidate of qualifiedGptCandidates(availability.sourceKind)) {
     const id = candidate.identity.canonicalId
     listed.add(id)
     const label = gptDisplayName(id) ?? candidate.displayName

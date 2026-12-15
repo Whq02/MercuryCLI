@@ -157,7 +157,7 @@ function openaiServedIds(): string[] | undefined {
     require('../roads/openai/openaiCatalogue.js') as typeof import('../roads/openai/openaiCatalogue.js')
   const account = resolveOpenaiAccount()
   if (!account) return undefined
-  return qualifiedGptCandidates('specialist', account.kind).map(candidate => candidate.identity.canonicalId)
+  return qualifiedGptCandidates(account.kind).map(candidate => candidate.identity.canonicalId)
 }
 
 function openaiLightChoice(served: readonly string[], ceiling: { major: number; minor: number } | undefined): string | undefined {
