@@ -5,7 +5,6 @@ import { launchChat } from '../chatLauncher.js'
 import { clearBootAttempts } from '../../platform/substrate/bootBeacon.js'
 import { addBootNote } from '../../platform/substrate/bootNotes.js'
 import { recordInvocation } from '../../platform/substrate/invocationRecord.js'
-import { markLaunchBegun } from '../../platform/substrate/launchMilestones.js'
 import { markExplicitBootJourney, retractExplicitBootJourney } from '../../platform/substrate/splashHandover.js'
 import { getCwd } from '../../platform/files/cwd.js'
 import { getTools } from '../../tools/kit/toolList.js'
@@ -224,7 +223,6 @@ export async function interactiveLaunch(args: InteractiveLaunchArgs): Promise<vo
   if (!getIsInteractive()) return
 
   armBackgroundDiscovery();
-  markLaunchBegun();
 
   try {
     if (!(await routeBootJourney({ args, opts, root, appProps, chatProps, inputPrompt, effectiveContext }))) return

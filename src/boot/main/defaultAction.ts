@@ -6,7 +6,6 @@ import { initBundledSkills } from '../../integrations/skills/bundled/index.js'
 import { getInstructionFiles } from '../../sessions/instructions/instructionFiles.js'
 import { addBootNote } from '../../platform/substrate/bootNotes.js'
 import { flagEnv, setFlagEnv } from '../../platform/substrate/flagRegistry.js'
-import { recordLaunchMilestone } from '../../platform/substrate/launchMilestones.js'
 import { getAgentDefinitionsWithOverrides } from '../../tools/crewmate/loadAgentsDir.js'
 import { binaryName } from '../../platform/settings/config.js'
 import { startCapturingEarlyInput } from '../earlyInput.js'
@@ -27,11 +26,6 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
   if ((opts as { version?: boolean }).version) {
     console.log(`Mercury ${MACRO.VERSION}`)
     process.exit(0)
-  }
-  try {
-    recordLaunchMilestone('runtime-entry', { boot: getIsInteractive() ? 'interactive' : 'headless' })
-  } catch (error) {
-    passedOver(error)
   }
   liftAgySuspensionAtStart()
   const cliName = binaryName()

@@ -34,7 +34,7 @@ type OnRenderReads = Pick<
   | 'isPaused' | 'isRendering' | 'altScreenActive' | 'mouseTracking' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt'
   | 'fittingConsoleBuffer' | 'selection' | 'selectionListeners' | 'glassOverlay' | 'searchQuery'
   | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools' | 'calculateLayout'
-  | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame' | 'render'
+  | 'onRender' | 'render'
 >
 
 export function onRender(this: OnRenderReads): void {
@@ -63,7 +63,7 @@ type RenderFrameReads = Pick<
   | 'pendingAltEntry' | 'lastPoolReset' | 'rootNode' | 'renderer' | 'writer' | 'scheduler' | 'prevFrameContaminated' | 'layoutCounters'
   | 'altScreenActive' | 'displayCursor' | 'wholeFrameDue' | 'resizeEraseDue' | 'wholeFrameAt' | 'selection'
   | 'selectionListeners' | 'glassOverlay' | 'searchQuery' | 'searchPositions' | 'cursorDeclaration' | 'frameListeners' | 'resetPools'
-  | 'firstFrameStamped' | 'onRender' | 'stampFirstFrame'
+  | 'onRender'
 >
 
 function renderFrame(this: RenderFrameReads): void {
@@ -152,7 +152,6 @@ function renderFrame(this: RenderFrameReads): void {
     this.wholeFrameAt = performance.now()
   }
   const diffMs = performance.now() - diffStart
-  if (!this.firstFrameStamped) this.stampFirstFrame()
 
   this.backFrame = this.frontFrame
   this.frontFrame = frame

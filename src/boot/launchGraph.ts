@@ -1,7 +1,6 @@
 import { logForDebugging } from '../platform/logs/debugLog.js'
 import { withDeadline } from '../platform/async/deadline.js'
 import { sleep } from '../platform/async/sleep.js'
-import { passedOver } from '../platform/errors/passedOver.js'
 
 
 let inputLive = false
@@ -14,12 +13,6 @@ export function signalInputLive(): void {
   if (inputLive) return
   inputLive = true
   resolveInputLive()
-  try {
-    const { recordLaunchMilestone } = require('../platform/substrate/launchMilestones.js') as typeof import('../platform/substrate/launchMilestones.js')
-    recordLaunchMilestone('input-live')
-  } catch (error) {
-    passedOver(error)
-  }
 }
 
 interface BackgroundNode {

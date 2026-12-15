@@ -189,16 +189,7 @@ export default class ScreenInstance {
   private layoutAfterCommit = (): void => layoutAfterCommit.call(this)
   subscribeLayout(listener: () => void): () => void { return subscribeLayout.call(this, listener) }
   scheduleRender = (): void => this.scheduler.requestFrame()
-  firstFrameStamped: boolean = false
   onRender = (): void => onRender.call(this)
-  stampFirstFrame(): void {
-    this.firstFrameStamped = true
-    void import('../../platform/substrate/launchMilestones.js')
-      .then(loaded => {
-        loaded.recordLaunchMilestone('first-frame')
-      })
-      .catch(passedOver)
-  }
   subscribeFrame(listener: () => void): () => void { return subscribeFrame.call(this, listener) }
   get isAltScreenActive(): boolean { return this.altScreenActive }
   setAltScreenActive(active: boolean, mouseTracking = true): void {

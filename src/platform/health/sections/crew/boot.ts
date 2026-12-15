@@ -27,43 +27,6 @@ export function bootBeaconCheck(): CheckSpec {
   }
 }
 
-export function launchSpineCheck(): CheckSpec {
-  return {
-    id: 'launch-spine',
-    label: 'Boot milestones',
-    run: async () => {
-      const { lastBootReachedInputLive, lastInteractiveBootSpine } = await import(
-        '../../../substrate/launchMilestones.js'
-      )
-      const reached = lastBootReachedInputLive({ strict: true })
-      if (reached === null) return { status: 'off', evidence: 'no interactive boot recorded yet' }
-      const RANK: Record<string, number> = { 'runtime-entry': 0, 'route-ready': 1, 'first-frame': 2, 'input-live': 3 }
-      const rungRows = lastInteractiveBootSpine({ strict: true }).filter(r => r.milestone in RANK)
-      const lastRungs = rungRows.map(r => r.milestone)
-      const spine = lastRungs.join(' → ')
-      const setupScreenFirst = rungRows.some(r => r.milestone === 'first-frame' && r.beforeLaunch === true)
-      const routeAt = lastRungs.indexOf('route-ready')
-      const setupRoute = setupScreenFirst && lastRungs[0] === 'runtime-entry' && routeAt > 0 && routeAt === lastRungs.lastIndexOf('route-ready')
-      const ranks = lastRungs.filter((_, i) => !setupRoute || i !== routeAt).map(m => RANK[m] ?? -1)
-      const inOrder = ranks.every((r, i) => r >= 0 && (i === 0 || r > ranks[i - 1]!))
-      if (reached && !inOrder) {
-        return {
-          status: 'warn',
-          evidence: `last boot's spine fired OUT OF ORDER: ${spine}`,
-          fix: 'The rungs must fire runtime-entry → route-ready → first-frame → input-live; an inverted spine means a stamp moved — include `mercury health --json` when reporting.',
-        }
-      }
-      return reached
-        ? { status: 'ok', evidence: `last boot: ${spine}` }
-        : {
-            status: 'warn',
-            evidence: `last boot's spine truncated: ${spine || '(empty)'} — the process never reached input-live`,
-            fix: 'A boot that exits 0 before input is live is a launcher defect — include `mercury health --json` when reporting.',
-          }
-    },
-  }
-}
-
 export function invocationRecordCheck(): CheckSpec {
   return {
     id: 'invocation-record',
