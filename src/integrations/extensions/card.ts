@@ -62,7 +62,7 @@ function reachLines(manifest: ExtensionManifest, resolution: Resolution): Line[]
   return lines
 }
 
-function needsLines(manifest: ExtensionManifest, resolution: Resolution, optionSet: (key: string) => boolean): Line[] {
+function needsLines(manifest: ExtensionManifest, optionSet: (key: string) => boolean): Line[] {
   const lines: Line[] = []
   const needs = manifest.needs ?? {}
   const probes = realProbes()
@@ -72,7 +72,6 @@ function needsLines(manifest: ExtensionManifest, resolution: Resolution, optionS
   for (const [key, option] of Object.entries(needs.options ?? {})) {
     lines.push({ text: `option    ${key}${option.sensitive ? ' (sensitive)' : ''}${option.required ? ' required' : ''} ${optionSet(key) ? '✓ set' : '· unset'}` })
   }
-  void resolution
   return lines
 }
 
@@ -101,12 +100,12 @@ export function approvalCardLines(input: CardInput): string[] {
 
   let runs = runsLines(manifest, input.root, resolution)
   let reach = reachLines(manifest, resolution)
-  let needs = needsLines(manifest, resolution, optionSet)
+  let needs = needsLines(manifest, optionSet)
   if (input.kind === 'update' && input.previous) {
     const prevResolution = resolveContributions(input.previous.manifest, input.previous.root, `${manifest.name}@${input.from.label}`, realProbes({ optionSet }))
     const prevRuns = runsLines(input.previous.manifest, input.previous.root, prevResolution)
     const prevReach = reachLines(input.previous.manifest, prevResolution)
-    const prevNeeds = needsLines(input.previous.manifest, prevResolution, optionSet)
+    const prevNeeds = needsLines(input.previous.manifest, optionSet)
     const changes: string[] = []
     const count = (lines: Line[], word: string): void => {
       const added = lines.filter(l => l.mark === '+').length

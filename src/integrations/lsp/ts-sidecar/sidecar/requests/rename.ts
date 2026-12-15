@@ -27,10 +27,9 @@ export function willRenameFilesRequest(params: unknown, requireState: RequireSta
 }
 
 export function prepareRenameRequest(params: unknown, docContext: DocContext): unknown {
-  const { st, project, file, text, offset } = docContext(params)
+  const { project, file, text, offset } = docContext(params)
   const info = project.service.getRenameInfo(file, offset, {})
   if (!info.canRename) return null
-  void st
   return {
     range: spanToRange(
       text,

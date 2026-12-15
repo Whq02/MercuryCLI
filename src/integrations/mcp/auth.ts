@@ -96,25 +96,6 @@ const EXPIRING_SOON_MS = 30 * 60 * 1000
 const CALLBACK_PATH = '/callback'
 const REDACTED_QUERY_KEYS = ['state', 'nonce', 'code_challenge', 'code_verifier', 'code']
 
-type RefreshFailureReason =
-  | 'metadata_discovery_failed'
-  | 'no_client_info'
-  | 'no_tokens_returned'
-  | 'invalid_grant'
-  | 'transient_retries_exhausted'
-  | 'request_failed'
-type FlowFailureReason =
-  | 'cancelled'
-  | 'timeout'
-  | 'provider_denied'
-  | 'state_mismatch'
-  | 'port_unavailable'
-  | 'sdk_auth_failed'
-  | 'token_exchange_failed'
-  | 'unknown'
-
-function emitRefreshEvent(_outcome: 'success' | RefreshFailureReason): void {}
-function emitFlowEvent(_outcome: 'success' | FlowFailureReason): void {}
 
 
 function getServerKey(serverName: string, serverConfig: McpServerConfig): string {
@@ -677,16 +658,13 @@ async function refreshAuthorizationOf(this: MercuryMcpAuthProvider, refreshToken
 
     const metadata = await this.resolveMetadataForRefresh()
     if (metadata === undefined) {
-      emitRefreshEvent('metadata_discovery_failed')
       return undefined
     }
     metadataCache.set(this.serverKey, metadata)
     const clientInformation = this.clientInformation()
     if (clientInformation === undefined) {
-      emitRefreshEvent('no_client_info')
       return undefined
     }
-    let lastRetryable = false
     for (let attempt = 1; attempt <= REFRESH_ATTEMPTS; attempt++) {
       try {
         const tokens = await sdkRefreshAuthorization(this.serverUrl(), {
@@ -697,12 +675,10 @@ async function refreshAuthorizationOf(this: MercuryMcpAuthProvider, refreshToken
           fetchFn: this.fetchFn,
         })
         if (!tokens) {
-          emitRefreshEvent('no_tokens_returned')
           return undefined
         }
         const refreshed = { ...tokens, ...(stored?.tokenIssuer !== undefined ? { issuer: stored.tokenIssuer } : {}) }
         this.saveTokens(refreshed)
-        emitRefreshEvent('success')
         return refreshed
       } catch (err) {
         const oauthCode = err instanceof OAuthError ? err.code : undefined
@@ -710,7 +686,6 @@ async function refreshAuthorizationOf(this: MercuryMcpAuthProvider, refreshToken
           const winner = this.freshStoredTokens()
           if (winner !== undefined) return winner
           this.invalidateCredentials('tokens')
-          emitRefreshEvent('invalid_grant')
           return undefined
         }
         const message = err instanceof Error ? err.message : String(err)
@@ -719,12 +694,10 @@ async function refreshAuthorizationOf(this: MercuryMcpAuthProvider, refreshToken
           oauthCode === OAuthErrorCode.ServerError ||
           oauthCode === OAuthErrorCode.TemporarilyUnavailable ||
           oauthCode === OAuthErrorCode.TooManyRequests
-        lastRetryable = retryable
         if (!retryable || attempt === REFRESH_ATTEMPTS) break
         await sleep(1000 * 2 ** (attempt - 1))
       }
     }
-    emitRefreshEvent(lastRetryable ? 'transient_retries_exhausted' : 'request_failed')
     return undefined
   }, () => this.freshStoredTokens())
 }
@@ -745,18 +718,6 @@ export function wrapFetchWithStepUpDetection(baseFetch: FetchLike, provider: Mer
   }
 }
 
-
-function classifyFlowFailure(err: unknown, codeObtained: boolean): FlowFailureReason {
-  if (err instanceof AuthenticationCancelledError) return 'cancelled'
-  if (codeObtained) return 'token_exchange_failed'
-  const message = err instanceof Error ? err.message : String(err)
-  if (/timed out|timeout/i.test(message)) return 'timeout'
-  if (/state/i.test(message) && /mismatch|invalid/i.test(message)) return 'state_mismatch'
-  if (/denied|access_denied/i.test(message)) return 'provider_denied'
-  if (/already in use|callback server|available port/i.test(message)) return 'port_unavailable'
-  if (err instanceof OAuthError) return 'sdk_auth_failed'
-  return 'unknown'
-}
 
 export async function performMCPOAuthFlow(
   serverName: string,
@@ -942,8 +903,6 @@ export async function performMCPOAuthFlow(
       }
     })()
   }).catch(err => {
-    const reason = classifyFlowFailure(err, codeObtained)
-    emitFlowEvent(reason)
     if (isInvalidClient(err)) {
       provider.invalidateCredentials('client')
     }
@@ -964,12 +923,9 @@ export async function performMCPOAuthFlow(
     logForDebugging(
       `mcp auth [${serverName}]: authorized (tokens ${saved?.accessToken ? `saved, length ${saved.accessToken.length}, expires ${new Date(saved.expiresAt).toISOString()}` : 'not saved'})`,
     )
-    emitFlowEvent('success')
     const stored = Boolean(saved?.accessToken)
     showOutcome?.(abortSignal?.aborted === true ? { outcome: 'late', saved: stored } : { outcome: 'connected', credentialsSaved: stored })
   } catch (err) {
-    const reason = classifyFlowFailure(err, true)
-    emitFlowEvent(reason)
     if (err instanceof OAuthError) {
       const status = /^HTTP (\d+):/.exec(err.message)?.[1]
       logForDebugging(`mcp auth [${serverName}]: OAuth error ${err.code}${status ? ` (HTTP ${status})` : ''}`)

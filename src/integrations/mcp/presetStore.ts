@@ -2,13 +2,6 @@ import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/confi
 import type { GlobalConfig } from '../../platform/config/schema.js'
 import type { KitDeltasV1 } from './kitStore.js'
 
-type SchemaPresetValue = NonNullable<GlobalConfig['kitPresets']>[string]
-const _schemaPresetValueIsKitDeltasV1: SchemaPresetValue extends KitDeltasV1
-  ? KitDeltasV1 extends SchemaPresetValue
-    ? true
-    : never
-  : never = true
-void _schemaPresetValueIsKitDeltasV1
 
 export const PRESET_NAME_MAX = 40
 const PRESET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/
