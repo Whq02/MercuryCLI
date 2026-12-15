@@ -1,4 +1,5 @@
-import { coolDownWindowMs, liveSearchClock, type SearchClock } from '../engines/web-search/searchPacing.js'
+import { sleep } from '../../platform/async/sleep.js'
+import { coolDownWindowMs } from '../engines/web-search/searchPacing.js'
 import { AbortError } from '../../platform/errors/errors.js'
 
 export class FetchPacing {
@@ -8,20 +9,18 @@ export class FetchPacing {
   private lastRefusal = 0
   private turn: Promise<void> = Promise.resolve()
 
-  constructor(readonly clock: SearchClock = liveSearchClock) {}
-
   remaining(): number {
-    return Math.max(0, this.until - this.clock.now())
+    return Math.max(0, this.until - Date.now())
   }
 
   refuse(retryAfter: unknown): number {
-    const now = this.clock.now()
+    const now = Date.now()
     this.refusals = now - this.lastRefusal > 1_200_000 ? 1 : this.refusals + 1
     this.lastRefusal = now
     const value = typeof retryAfter === 'string' ? retryAfter : ''
     const seconds = value.trim() === '' ? NaN : Number(value)
     const asked = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Math.max(0, Date.parse(value) - now) || 0
-    this.until = Math.max(this.until, now + Math.max(asked, coolDownWindowMs(this.refusals, this.clock.random)))
+    this.until = Math.max(this.until, now + Math.max(asked, coolDownWindowMs(this.refusals)))
     return this.remaining()
   }
 
@@ -40,10 +39,10 @@ export class FetchPacing {
       holdsTurn = true
       if (signal?.aborted) throw new AbortError()
       if (this.remaining() > 0) return await request(this.remaining())
-      await this.clock.sleep(Math.max(0, this.next - this.clock.now()), signal)
+      await sleep(Math.max(0, this.next - Date.now()), signal)
       if (signal?.aborted) throw new AbortError()
       if (this.remaining() > 0) return await request(this.remaining())
-      this.next = this.clock.now() + intervalMs
+      this.next = Date.now() + intervalMs
       return await request(0)
     } finally {
       if (holdsTurn) release()

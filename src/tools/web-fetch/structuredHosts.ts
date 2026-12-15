@@ -304,7 +304,7 @@ async function fetchApiEndpoint(
       const resetHeader = headers['x-ratelimit-reset']
       let retryArg: unknown = retryAfter
       if (retryArg === undefined && typeof resetHeader === 'string' && /^\d+$/.test(resetHeader)) {
-        const waitSec = Math.max(1, Number(resetHeader) - Math.floor(pace.clock.now() / 1000))
+        const waitSec = Math.max(1, Number(resetHeader) - Math.floor(Date.now() / 1000))
         retryArg = String(waitSec)
       }
       const delay = pace.refuse(retryArg)

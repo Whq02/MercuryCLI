@@ -19,7 +19,7 @@ interface CoolDown {
 
 const coolDowns = new Map<PacedDoor, CoolDown>()
 
-function coolDownWindowMs(refusals: number): number {
+export function coolDownWindowMs(refusals: number): number {
   const streak = Math.max(1, refusals)
   const nominal = Math.min(COOL_DOWN_CAP_MS, COOL_DOWN_BASE_MS * 2 ** (streak - 1))
   const jitter = 1 + (Math.random() * 2 - 1) * COOL_DOWN_JITTER
