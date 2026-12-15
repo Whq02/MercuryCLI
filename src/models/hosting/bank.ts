@@ -7,7 +7,6 @@ import { readBundledAsset } from '../../platform/product/bundledAsset.js'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { isProofShapeRun } from '../roads/privacyLevel.js'
 import { hostSetupEstimate } from '../../commands/llmhost/words.js'
 import { parseBankSums } from './boxBank.js'
 import { bankManifest, bytesMatchRecipe, manifestBytes, type BankManifest } from './bankManifest.js'
@@ -90,7 +89,7 @@ export function forgetBankEntry(key: string): void {
 }
 export function bankCandidates(): string[] {
   const home = homeDirectory()
-  const roots = isProofShapeRun() ? [] : mountedVolumeRoots()
+  const roots = mountedVolumeRoots()
   const mounted = (root: string): string[] => { try { return readdirSync(root).sort().map(name => join(root, name, 'mercury-model-bank')) } catch (error) { passedOver(error); return [] } }
   return [join(home, 'mercury-model-bank'), join(home, 'models'), ...roots.flatMap(mounted)]
 }

@@ -5,7 +5,7 @@ import shippedRecipesFile from '../../../assets/host/recipes.json' with { type: 
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { isEssentialTrafficOnly, isProofShapeRun } from '../roads/privacyLevel.js'
+import { isEssentialTrafficOnly } from '../roads/privacyLevel.js'
 import { PUBLIC_HOME_SLUG, repoSlugFromUrl } from '../../platform/update-channel/channelCore.js'
 import { HOST_RECIPES, type HostRecipe } from './recipes.js'
 import { hostDirectory } from './store.js'
@@ -314,7 +314,7 @@ async function fetchHostRecipes(url: string, cachePath: string, previous: unknow
 
 export async function refreshHostRecipes(options: HostRecipesOptions = {}): Promise<void> {
   try {
-    if (options.url === undefined && (isProofShapeRun() || isEssentialTrafficOnly())) return
+    if (options.url === undefined && isEssentialTrafficOnly()) return
     const url = options.url ?? HOST_RECIPES_URL
     const cachePath = hostRecipesCachePath()
     const now = options.now ?? Date.now()

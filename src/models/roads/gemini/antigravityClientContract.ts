@@ -6,7 +6,7 @@ import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { isENOENT } from '../../../platform/errors/errors.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getEssentialTrafficOnlyReason, isLoopbackUrl, isProofShapeRun, proofShapeReason } from '../privacyLevel.js'
+import { getEssentialTrafficOnlyReason } from '../privacyLevel.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { sleep } from '../../../platform/async/sleep.js'
@@ -177,7 +177,6 @@ function decodeAntigravityManifestVersion(text: string): string | undefined {
 async function readAntigravityVersionFromManifest(io?: AntigravityClientIo): Promise<AntigravityManifestAnswer> {
   const env = io?.env ?? hostEnv()
   const url = antigravityManifestUrl(env)
-  if (isProofShapeRun() && !isLoopbackUrl(url)) return { ok: false, words: proofShapeReason() }
   const controller = new AbortController()
   const timer = startTimeout(() => controller.abort(), ANTIGRAVITY_MANIFEST_DEADLINE_MS)
   timer.unref?.()
@@ -218,7 +217,6 @@ export function peekAntigravityClient(io?: AntigravityClientIo & { force?: boole
   const env = io?.env ?? hostEnv()
   const now = io?.now ?? Date.now
   if (getEssentialTrafficOnlyReason(env) !== null) return Promise.resolve({ kind: 'skipped', why: 'traffic-off' })
-  if (isProofShapeRun() && !isLoopbackUrl(antigravityManifestUrl(env))) return Promise.resolve({ kind: 'skipped', why: 'proof-shape' })
   const before = readAntigravityClientRecord()
   const at = now()
   if (!io?.force && before.lastPeekAtMs !== undefined && at - before.lastPeekAtMs >= 0 && at - before.lastPeekAtMs < ANTIGRAVITY_CLIENT_PEEK_EVERY_MS) {

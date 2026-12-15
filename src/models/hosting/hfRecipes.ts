@@ -1,6 +1,5 @@
 import { z } from 'zod/v4'
 import { flagEnv } from '../../platform/substrate/flagRegistry.js'
-import { isProofShapeRun, proofShapeFact } from '../roads/privacyLevel.js'
 import { huggingfaceAuthPathForDisplay, resolveHuggingfaceApiKey } from '../roads/huggingface/huggingfaceAccounts.js'
 import { providerKeyCommandFailure } from '../roads/providerKeyCommand.js'
 import { probeCredentialJson, probeProviderSecretsFile } from '../sign-in/account-ledger/providerSecrets.js'
@@ -11,7 +10,6 @@ import { passedOver } from '../../platform/errors/passedOver.js'
 
 const HF_SEARCH_LIMIT = 20
 export const HF_OFFLINE_WORDS = 'Hugging Face is unreachable'
-const HF_PROOF_WORDS = `Hugging Face search is off while ${proofShapeFact()}`
 const HF_GATED_WORDS = 'gated · sign in with /logins huggingface'
 const HF_RATE_LIMIT_WORDS = 'Hugging Face rate limit reached'
 export const HF_NOT_CHAT_WORDS = '— not a chat model'
@@ -105,7 +103,6 @@ export function huggingFaceTokenRead(): HuggingFaceTokenRead {
     return { state: 'unread', error: error instanceof Error ? error.message : String(error) }
   }
 }
-const darkInProof = (options: HfHubOptions): boolean => !options.base && isProofShapeRun()
 const timeoutSignal = (options: HfHubOptions): AbortSignal => {
   const deadline = AbortSignal.timeout(options.timeoutMs ?? HF_TIMEOUT_MS)
   return options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
@@ -138,7 +135,6 @@ function hfModel(row: z.infer<typeof modelSchema>): HfModel {
 }
 
 export async function searchHuggingFace(query: string, options: HfHubOptions & { gguf?: true } = {}): Promise<HfSearchOutcome> {
-  if (darkInProof(options)) return { state: 'offline', words: HF_PROOF_WORDS }
   const params = new URLSearchParams([['search', query], options.gguf === true ? ['filter', 'gguf'] : ['pipeline_tag', 'text-generation'], ['sort', 'downloads'], ['limit', String(HF_SEARCH_LIMIT)], ...EXPAND.map(key => ['expand', key])])
   try {
     const response = await hubGet('/api/models?' + params.toString(), options)
@@ -153,7 +149,6 @@ export async function searchHuggingFace(query: string, options: HfHubOptions & {
 }
 
 export async function fetchHuggingFaceRepo(id: string, options: HfHubOptions = {}): Promise<HfRepoOutcome> {
-  if (darkInProof(options)) return { ok: false, words: HF_PROOF_WORDS }
   const repoPath = id.split('/').map(encodeURIComponent).join('/')
   try {
     const info = await hubGet('/api/models/' + repoPath + '?expand=sha', options)
@@ -348,7 +343,6 @@ export async function pickHuggingFaceModel(model: HfModel, options: HfHubOptions
   let engineCheck: string | undefined
   if (recipe.engine === 'llamacpp' && recipe.weightFile) {
     const check = options.checkEngine ? await options.checkEngine(options.base ?? HF_HUB, model.id, repo.revision ?? 'main', recipe.weightFile, { token: options.token, signal: options.signal })
-      : darkInProof(options) ? { state: 'unread' as const, words: 'engine check skipped · ' + HF_PROOF_WORDS }
       : await checkGgufAgainstEngine(options.base ?? HF_HUB, model.id, repo.revision ?? 'main', recipe.weightFile, { token: options.token, signal: options.signal })
     if (check.state === 'unknown') return { ok: false, words: model.id + ' · ' + check.words }
     engineCheck = check.words

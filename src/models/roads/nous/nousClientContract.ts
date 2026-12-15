@@ -5,7 +5,7 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
-import { getEssentialTrafficOnlyReason, isLoopbackUrl, isProofShapeRun, proofShapeReason } from '../privacyLevel.js'
+import { getEssentialTrafficOnlyReason } from '../privacyLevel.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
@@ -204,7 +204,6 @@ async function readSource(url: string, accept: string, io: NousClientIo | undefi
 
 async function readNousClientFromSource(io?: NousClientIo): Promise<NousClientSourceAnswer> {
   const env = io?.env ?? hostEnv()
-  if (isProofShapeRun() && !isLoopbackUrl(nousClientSourceBase(env))) return { ok: false, words: proofShapeReason() }
   const controller = new AbortController()
   const timer = startTimeout(() => controller.abort(), NOUS_CLIENT_SOURCE_DEADLINE_MS)
   timer.unref?.()
@@ -236,7 +235,6 @@ export function peekNousClient(io?: NousClientIo & { force?: boolean }): Promise
   const env = io?.env ?? hostEnv()
   const now = io?.now ?? Date.now
   if (getEssentialTrafficOnlyReason(env) !== null) return Promise.resolve({ kind: 'skipped', why: 'traffic-off' })
-  if (isProofShapeRun() && !isLoopbackUrl(nousClientSourceBase(env))) return Promise.resolve({ kind: 'skipped', why: 'proof-shape' })
   const before = readNousClientRecord()
   const at = now()
   if (!io?.force && before.lastPeekAtMs !== undefined && at - before.lastPeekAtMs >= 0 && at - before.lastPeekAtMs < NOUS_CLIENT_PEEK_EVERY_MS) {

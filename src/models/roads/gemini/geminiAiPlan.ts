@@ -5,7 +5,6 @@ import { passedOver } from '../../../platform/errors/passedOver.js'
 import { getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { getUserAgent } from '../requestHeaders.js'
-import { isProofShapeRun } from '../privacyLevel.js'
 import { geminiAiPlanCodeJti, geminiAiPlanRandomJti, signGeminiAiPlanDpopProof, type GeminiAiPlanDpopKey } from './geminiAiPlanDpop.js'
 
 export const GEMINI_AI_PLAN_LABEL = 'Google AI Ultra plan'
@@ -19,25 +18,9 @@ const GEMINI_AI_PLAN_ADDRESSES = {
 
 type GeminiAiPlanAddressKind = keyof typeof GEMINI_AI_PLAN_ADDRESSES
 
-function canonicalLoopback(configured: string): boolean {
-  const url = URL.parse(configured)
-  if (url === null) return false
-  return (
-    url.protocol === 'http:' &&
-    (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
-    url.port !== '' &&
-    url.username === '' &&
-    url.password === '' &&
-    url.search === '' &&
-    url.hash === '' &&
-    `${url.origin}${url.pathname}` === configured
-  )
-}
-
 export function geminiAiPlanAddress(kind: GeminiAiPlanAddressKind, configured: string): string | undefined {
   const { official } = GEMINI_AI_PLAN_ADDRESSES[kind]
-  if (configured === official) return official
-  return isProofShapeRun() && canonicalLoopback(configured) ? configured : undefined
+  return configured === official ? official : undefined
 }
 
 export function geminiAiPlanAddressRefusedWords(kind: GeminiAiPlanAddressKind): string {
