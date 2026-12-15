@@ -271,7 +271,7 @@ async function leg(name: 'law' | 'tight'): Promise<void> {
           { data: '\r', afterPrevTicks: 2, mark: 'first-enter' },
           { data: `/model ${SECOND}`, afterPrevTicks: gap },
           { data: '\r', afterPrevTicks: 1, mark: 'second-enter' },
-          { data: '', afterPrevTicks: 3, mark: 'after-second' },
+          { data: '', atTick: 999, awaitText: '/model queued', requireAwait: true, minTick: 1, mark: 'after-second' },
           { data: '', afterPrevTicks: Math.ceil(PROBE_HOLD_MS / 200) + 4, mark: 'first-landed' },
           { data: '', afterPrevTicks: 40, mark: 'settled' },
         ],
