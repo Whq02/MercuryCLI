@@ -213,7 +213,6 @@ interface ZaiStreamOptions {
     cold: boolean
     promptTokens: number
     model: string
-    attempt?: number
     onWait?: (wait: RequestWaitV1 | null) => void
   }
   baseUrl?: string
@@ -275,7 +274,7 @@ export async function* streamZaiChat(options: ZaiStreamOptions): AsyncGenerator<
       model: options.firstByte?.model ?? 'the model',
       budgetMs: firstByteBudget,
       sinceMs: Date.now(),
-      attempt: options.firstByte?.attempt ?? 1,
+      attempt: 1,
     }
     options.firstByte?.onWait?.(wait)
     let firstByteFired = false
