@@ -81,7 +81,6 @@ message shows how to install one. On macOS the terminal needs
 microphone permission in System Settings → Privacy & Security → Microphone.
 Windows controls it in Settings → Privacy & security → Microphone.
 
-Audio stays in memory during capture and decoding. Cancelling drops the take.
-Set `MERCURY_VOICE_DEBUG_WAV_DIR` to save debug WAV files; `/health` lists that
-directory when set, along with the capture backend, Whisper driver, speech
-model, CPU floor and microphone permission status.
+Audio stays in memory during capture and decoding and is never written to disk.
+Cancelling drops the take. `/health` lists the capture backend, Whisper driver,
+speech model, CPU floor and microphone permission status.

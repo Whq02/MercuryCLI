@@ -2,7 +2,7 @@ import * as pendingInput from '../../screen/composer/input-core/pending-input.js
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../platform/settings/config.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
-import { captureBoundMs, microphonePermissionHint, resolveCaptureBackend, startCapture, voiceDebugWavDir, type CaptureBackendKind, type CaptureStreamErrors, type CaptureBackendResolution, type CaptureHandle } from './capture.js'
+import { CAPTURE_BOUND_MS, microphonePermissionHint, resolveCaptureBackend, startCapture, type CaptureBackendKind, type CaptureStreamErrors, type CaptureBackendResolution, type CaptureHandle } from './capture.js'
 import { localDecodesInFlight, openLocalStream, resolveTranscriber, type LocalStream, type TranscriberResolution } from './transcribe.js'
 import { mbWords, whisperDownloadDoor, whisperModelByName } from './whisperModels.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
@@ -113,7 +113,7 @@ async function finishCapture(reason: 'key' | 'bound'): Promise<void> {
   if (take === null || take.capture.settled) return
   active = null
   publish({ phase: 'transcribing' })
-  if (reason === 'bound') receipt(`capture stopped at the ${boundLabel(captureBoundMs())} bound — transcribing`, 'info')
+  if (reason === 'bound') receipt(`capture stopped at the ${boundLabel(CAPTURE_BOUND_MS)} bound — transcribing`, 'info')
   try {
     let result
     try { result = await take.capture.stop() } catch (error) {
@@ -281,10 +281,8 @@ export function describeVoiceReadiness(env: NodeJS.ProcessEnv = hostEnv()): Voic
     ? 'microphone permission: macOS asks for the terminal on the first capture — not knowable before it'
     : 'microphone permission: the operating system decides at the first capture'
   const line = `backend: ${backendWords(backend)} · transcriber: ${transcriberWords(transcriber)} · /voice ${on ? 'on' : 'off'}`
-  const debugDir = voiceDebugWavDir()
   const cost = onDeviceCostWords(transcriber)
   const door = downloadDoorWords(transcriber)
-  const disk = debugDir === null ? 'nothing is written to disk' : `a debug copy of every take is written to ${debugDir} (MERCURY_VOICE_DEBUG_WAV_DIR)`
   const local = transcriber.local
   const detail = [
     backend.state === 'ok' ? `capture: ${backend.detail}${backend.pinned ? ' (MERCURY_VOICE_BACKEND)' : ''}` : `capture: ${backend.note}`,
@@ -293,7 +291,7 @@ export function describeVoiceReadiness(env: NodeJS.ProcessEnv = hostEnv()): Voic
     ...(cost !== null ? [cost] : []),
     ...(door !== null ? [door] : []),
     permission,
-    `audio never leaves the box: the take is transcribed on this machine; ${disk}`,
+    `audio never leaves the box: the take is transcribed on this machine; nothing is written to disk`,
   ].join('\n')
   return { ready: backend.state === 'ok' && transcriber.state === 'ok', line, detail }
 }
