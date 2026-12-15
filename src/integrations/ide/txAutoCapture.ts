@@ -95,9 +95,9 @@ export async function saveTxJournal(from: string, owner: OwnerKey): Promise<TxRe
   return record
 }
 
-export async function captureStep(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {
+export async function captureStep(root: string, owner: OwnerKey, step: TxStep): Promise<void> {
   if (isCheckKind(step.kind)) recordToolCheck(root, owner, step)
-  await captureIntoJournal(root, owner, step, paths)
+  await captureIntoJournal(root, owner, step)
 }
 
 async function captureIntoJournal(root: string, owner: OwnerKey, step: TxStep, paths: string[] = []): Promise<void> {

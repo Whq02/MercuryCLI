@@ -25,9 +25,9 @@ interface BlenderDebugRecipe {
 
 export function blenderDebugRecipe(
   blenderSpelling: string = '<blender>',
-  port: number = BLENDER_DEBUG_DEFAULT_PORT,
-  vendorRoot: string | null = debugpyVendorRoot(),
 ): BlenderDebugRecipe {
+  const port = BLENDER_DEBUG_DEFAULT_PORT
+  const vendorRoot = debugpyVendorRoot()
   const expr = blenderDebugListenExpr(port, vendorRoot)
   return {
     port,

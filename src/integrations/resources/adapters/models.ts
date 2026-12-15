@@ -231,9 +231,9 @@ function rowOf(option: ModelOption, displayName: string, current: string | undef
   }
 }
 
-export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineModel'>, opts?: { boundMs?: number; env?: NodeJS.ProcessEnv }): Promise<LiveModelsReference> {
-  const env = opts?.env ?? hostEnv()
-  await readCataloguesForOtherFamilies(null, { boundMs: opts?.boundMs ?? 5_000 })
+export async function liveModelsReference(ctx: Pick<ResourceContext, 'engineModel'>): Promise<LiveModelsReference> {
+  const env = hostEnv()
+  await readCataloguesForOtherFamilies(null, { boundMs: 5_000 })
   const presences = providerFamilyPresences().filter(presence => !isProviderDisabled(presence.id))
   const options = getModelOptions().filter(option => !isProviderActionRow(option.value))
   const { pickerNameOf } = await import('../../../commands/model/picker/rows.js')

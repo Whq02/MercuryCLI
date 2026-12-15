@@ -100,7 +100,8 @@ function skillFrontmatterProblem(frontmatter: Record<string, unknown>): string |
 }
 
 
-export function getProjectSkillsWatchPaths(cwd: string = process.cwd()): string[] {
+export function getProjectSkillsWatchPaths(): string[] {
+  const cwd = process.cwd()
   return skillDirsIn(cwd)
 }
 

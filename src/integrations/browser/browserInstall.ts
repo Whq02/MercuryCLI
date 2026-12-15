@@ -115,14 +115,6 @@ interface InstallResult {
   sizeBytes: number
 }
 
-type BrowserInstaller = (options: {
-  browser: Browser
-  buildId: string
-  cacheDir: string
-  platform: NonNullable<ReturnType<typeof detectBrowserPlatform>>
-  downloadProgressCallback?: (downloadedBytes: number, totalBytes: number) => void
-}) => Promise<unknown>
-
 function removeIfEmptyDir(dir: string): void {
   try {
     fs.rmdirSync(dir)
@@ -133,8 +125,6 @@ function removeIfEmptyDir(dir: string): void {
 
 export async function installManagedBrowser(
   buildId: string,
-  onProgress?: (downloadedBytes: number, totalBytes: number) => void,
-  installer: BrowserInstaller = install,
 ): Promise<InstallResult> {
   const platform = requirePlatform()
   const cacheDir = browserCacheDir()
@@ -147,12 +137,11 @@ export async function installManagedBrowser(
     )
   }
   try {
-    await installer({
+    await install({
       browser: Browser.CHROME,
       buildId,
       cacheDir,
       platform,
-      downloadProgressCallback: onProgress,
     })
   } catch (error) {
     removeIfEmptyDir(buildDir)

@@ -62,17 +62,10 @@ export function addSessionHooks(
   return hooks.length
 }
 
-export function removeSessionHooks(setAppState: SetAppState, scope: HookScope, source?: SessionHookSource): void {
+export function removeSessionHooks(setAppState: SetAppState, scope: HookScope): void {
   const key = hookScopeKey(scope)
   setAppState(prevState => {
-    if (source === undefined) {
-      prevState.sessionHooks.delete(key)
-      return prevState
-    }
-    const store = prevState.sessionHooks.get(key)
-    if (store === undefined) return prevState
-    store.sets = store.sets.filter(set => !sameSource(set.source, source))
-    if (store.sets.length === 0) prevState.sessionHooks.delete(key)
+    prevState.sessionHooks.delete(key)
     return prevState
   })
 }

@@ -2,14 +2,14 @@ import type { CDPSession, Page } from 'puppeteer-core'
 import type { PageKit } from './shapes.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 
-export function resolveHostLanguages(localeOverride?: string): {
+export function resolveHostLanguages(): {
   primary: string
   languages: string[]
   acceptLanguage: string
 } {
   let raw = 'en-US'
   try {
-    const resolved = localeOverride ?? Intl.DateTimeFormat().resolvedOptions().locale
+    const resolved = Intl.DateTimeFormat().resolvedOptions().locale
     if (resolved && /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(resolved) && resolved !== 'C' && resolved !== 'POSIX') {
       const parts = resolved.split('-')
       const lang = parts[0]!.toLowerCase()

@@ -104,8 +104,8 @@ export function probeGodotLane(): GodotLaneProbe {
 
 export function probeGodotEditorReachable(
   port: number,
-  timeoutMs = 400,
 ): Promise<boolean> {
+  const timeoutMs = 400
   return new Promise(resolve => {
     const socket = net.connect({ host: '127.0.0.1', port })
     const done = (ok: boolean) => {

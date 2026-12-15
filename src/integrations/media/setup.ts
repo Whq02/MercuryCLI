@@ -75,7 +75,8 @@ function freeDisk(root: string): number {
   return stat.bavail * stat.bsize
 }
 
-export async function readMediaSnapshot(settings: MediaSettings = readMediaSettings()): Promise<MediaSnapshot> {
+export async function readMediaSnapshot(): Promise<MediaSnapshot> {
+  const settings = readMediaSettings()
   if (settings.host) return (await import('./host.js')).readMediaHostSnapshot(settings)
   const root = mediaRoot(settings)
   const [catalogue, config, truth] = await Promise.all([

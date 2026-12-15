@@ -209,11 +209,8 @@ function listCMakePresets(from: string = getCwd()): CMakePresetListing {
   }
 }
 
-export async function configurePreset(
-  name: string,
-  from: string = getCwd(),
-  opts?: { timeoutMs?: number },
-): Promise<CppBuildRun> {
+export async function configurePreset(name: string): Promise<CppBuildRun> {
+  const from = getCwd()
   const profile = buildCppProjectProfile(from)
   const listing = listCMakePresets(from)
   const preset = listing.configurePresets.find(p => p.name === name)
@@ -237,14 +234,11 @@ export async function configurePreset(
     ...(preset.binaryDir && !preset.binaryDir.includes('${')
       ? { expectDbDir: preset.binaryDir }
       : { expectDbDir: path.join(profile.projectRoot, 'build') }),
-    ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
   })
 }
 
-export async function configureConventional(
-  from: string = getCwd(),
-  opts?: { timeoutMs?: number },
-): Promise<CppBuildRun> {
+export async function configureConventional(): Promise<CppBuildRun> {
+  const from = getCwd()
   const profile = buildCppProjectProfile(from)
   const listing = listCMakePresets(from)
   if (listing.configurePresets.length > 0) {
@@ -268,7 +262,6 @@ export async function configureConventional(
     cwd: profile.projectRoot,
     from,
     expectDbDir: path.join(profile.projectRoot, 'build'),
-    ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
   })
   return process.platform === 'win32' && run.ok && run.compileDb === undefined
     ? { ...run, detail: `${run.detail} — ${compileDbRemedy({ cmakeLists: profile.cmake.lists })}` }

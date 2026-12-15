@@ -786,7 +786,6 @@ function suppressionNotices(suppressed: Array<{ name: string; duplicateOf: strin
 
 export async function getMercuryMcpConfigs(
   dynamicServers?: Record<string, ScopedMcpServerConfig>,
-  extraDedupTargets?: Promise<Record<string, ScopedMcpServerConfig>>,
 ): Promise<{ servers: Record<string, ScopedMcpServerConfig>; errors: McpResolutionNotice[] }> {
   if (doesEnterpriseMcpConfigExist()) {
     const enterprise = getEnterpriseMcpConfigs()
@@ -813,14 +812,11 @@ export async function getMercuryMcpConfigs(
     if (getProjectMcpServerStatus(name, config) === 'approved') approvedProject[name] = config
   }
 
-  const extraTargets = extraDedupTargets === undefined ? {} : await extraDedupTargets
-
   const dedupTargets: Record<string, ScopedMcpServerConfig> = {
     ...user.servers,
     ...approvedProject,
     ...local.servers,
     ...(dynamicServers ?? {}),
-    ...extraTargets,
   }
   const { servers: dedupedExtensions, suppressed } = dedupExtensionMcpServers(
     extensionServers,

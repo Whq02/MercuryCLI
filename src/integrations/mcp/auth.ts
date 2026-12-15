@@ -1030,7 +1030,6 @@ async function revokeOne(
 export async function revokeServerTokens(
   serverName: string,
   serverConfig: McpServerConfig,
-  opts?: { preserveStepUpState?: boolean },
 ): Promise<void> {
   const serverKey = getServerKey(serverName, serverConfig)
   const entry = readEntry(serverKey)
@@ -1075,15 +1074,7 @@ export async function revokeServerTokens(
   } else {
     logForDebugging(`mcp auth [${serverName}]: nothing to revoke`)
   }
-  if (opts?.preserveStepUpState && entry) {
-    const fresh = newEntry(serverName, entry.serverUrl)
-    if (entry.stepUpScope) fresh.stepUpScope = entry.stepUpScope
-    const stripped = stripDiscoveryState(entry.discoveryState)
-    if (stripped) fresh.discoveryState = stripped
-    writeEntry(serverKey, fresh)
-  } else {
-    writeEntry(serverKey, undefined)
-  }
+  writeEntry(serverKey, undefined)
 }
 
 export function clearServerTokensFromLocalStorage(serverName: string, serverConfig: McpServerConfig): void {
