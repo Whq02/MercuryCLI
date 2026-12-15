@@ -420,10 +420,6 @@ const OPENROUTER_EXPAND_OPTION_VALUE = '__mercury_openrouter_expand__'
 
 const OPENROUTER_PICKER_ROW_BOUND = 24
 
-function openrouterDispatchReady(): boolean {
-  return declaredRouteOf('openrouter/auto') === 'openrouter'
-}
-
 export function getOpenrouterModelOptions(): ModelOption[] {
   const availability = getOpenrouterAvailability()
   if (availability.state === 'disabled') {
@@ -459,11 +455,10 @@ export function getOpenrouterModelOptions(): ModelOption[] {
         group: OPENROUTER_MODEL_GROUP,
       },
       ...(refusedSource !== undefined && refusedModels.length > 0
-        ? openrouterCatalogueRows(refusedModels, refusedSource.label, openrouterDispatchReady(), OPENROUTER_PICKER_ROW_BOUND).map(row => ({ ...row, unavailable: availability.reason }))
+        ? openrouterCatalogueRows(refusedModels, refusedSource.label, OPENROUTER_PICKER_ROW_BOUND).map(row => ({ ...row, unavailable: availability.reason }))
         : []),
     ]
   }
-  const wireReady = openrouterDispatchReady()
   const rows: ModelOption[] = []
   const snapshot = getCachedOpenrouterCatalogue(availability.keySource)
   const models = snapshot?.models ?? []
@@ -477,7 +472,7 @@ export function getOpenrouterModelOptions(): ModelOption[] {
       group: OPENROUTER_MODEL_GROUP,
     })
   }
-  rows.push(...openrouterCatalogueRows(models, availability.source, wireReady, OPENROUTER_PICKER_ROW_BOUND))
+  rows.push(...openrouterCatalogueRows(models, availability.source, OPENROUTER_PICKER_ROW_BOUND))
   if (availability.modelCount > OPENROUTER_PICKER_ROW_BOUND) {
     rows.push({
       value: OPENROUTER_EXPAND_OPTION_VALUE,
@@ -495,17 +490,15 @@ export function getOpenrouterFullModelOptions(): ModelOption[] {
   const availability = getOpenrouterAvailability()
   if (availability.state !== 'ready') return []
   const models = getCachedOpenrouterCatalogue(availability.keySource)?.models ?? []
-  return openrouterCatalogueRows(models, availability.source, openrouterDispatchReady(), models.length)
+  return openrouterCatalogueRows(models, availability.source, models.length)
 }
 
 function openrouterCatalogueRows(
   models: OpenrouterLiveModel[],
   source: string,
-  wireReady: boolean,
   bound: number,
 ): ModelOption[] {
   const rows: ModelOption[] = []
-  const pendingReason = 'dispatch wire pending — the provider-wire fold routes OpenRouter turns'
   const listedIds = new Set(models.map(m => m.id))
   const byId = new Map(models.map(m => [m.id, m]))
   const emitted = new Set<string>()
@@ -523,7 +516,6 @@ function openrouterCatalogueRows(
         description: '',
         descriptionForModel: `${twin.name ?? healed} (${healed}) — served through the connected ${source}, live-listed by the OpenRouter catalogue (most-popular order); persisted as openrouter/${healed}.`,
         group: OPENROUTER_MODEL_GROUP,
-        ...(wireReady ? {} : { unavailable: pendingReason }),
         ...(twin.contextLength !== undefined ? { statedContextWindow: twin.contextLength } : {}),
       })
       continue
@@ -549,7 +541,6 @@ function openrouterCatalogueRows(
       description: '',
       descriptionForModel: `${model.name ?? model.id} (${model.id}) — served through the connected ${source}, live-listed by the OpenRouter catalogue (most-popular order); persisted as openrouter/${model.id}.`,
       group: OPENROUTER_MODEL_GROUP,
-      ...(wireReady ? {} : { unavailable: pendingReason }),
       ...(model.contextLength !== undefined ? { statedContextWindow: model.contextLength } : {}),
     })
   }
