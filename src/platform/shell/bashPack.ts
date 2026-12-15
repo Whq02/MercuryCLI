@@ -259,7 +259,8 @@ function restoringInstallCommand(): string | null {
   return mercuryInstallUpdateCommand(identity.entry)
 }
 
-export function resolveBashPackDir(moduleDir: string = path.dirname(fileURLToPath(import.meta.url))): BashPackResolution {
+export function resolveBashPackDir(): BashPackResolution {
+  const moduleDir: string = path.dirname(fileURLToPath(import.meta.url))
   const platform = bashPackPlatform()
   if (platform === null) {
     return { state: 'unavailable', note: `no bash pack exists for ${process.platform}/${process.arch}` }

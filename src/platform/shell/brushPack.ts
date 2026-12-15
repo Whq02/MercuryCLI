@@ -173,7 +173,8 @@ export type BrushPackResolution =
   | { state: 'ok'; dir: string; binaryPath: string; manifest: BrushPackManifest; source: 'vendored' | 'workspace' }
   | { state: 'unavailable'; note: string }
 
-export function resolveBrushPackDir(moduleDir: string = path.dirname(fileURLToPath(import.meta.url))): BrushPackResolution {
+export function resolveBrushPackDir(): BrushPackResolution {
+  const moduleDir: string = path.dirname(fileURLToPath(import.meta.url))
   const platform = brushPackPlatform()
   if (platform === null) {
     return { state: 'unavailable', note: `no shell-engine pack exists for ${process.platform}/${process.arch}` }

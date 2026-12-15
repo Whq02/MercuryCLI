@@ -343,16 +343,13 @@ function runBounded(
 const defaultSnapshotPathExecutor: SnapshotPathExecutor = (file, args, timeoutMs) =>
   runBounded(file, args, { ...withOwnPrograms(withShippedPrograms(subprocessEnv(), file), file) }, timeoutMs, false)
 
-async function resolveSnapshotPathValue(
-  shellPath: string,
-  options?: { platform?: string; exec?: SnapshotPathExecutor; probeTimeoutMs?: number },
-): Promise<string> {
+async function resolveSnapshotPathValue(shellPath: string): Promise<string> {
   const fallback = hostEnv().PATH ?? ''
-  if (!snapshotPathNeedsShellProbe(options?.platform) || !isPosixSnapshotShell(shellPath)) {
+  if (!snapshotPathNeedsShellProbe() || !isPosixSnapshotShell(shellPath)) {
     return fallback
   }
-  const exec = options?.exec ?? defaultSnapshotPathExecutor
-  const timeoutMs = options?.probeTimeoutMs ?? SNAPSHOT_PATH_PROBE_TIMEOUT_MS
+  const exec = defaultSnapshotPathExecutor
+  const timeoutMs = SNAPSHOT_PATH_PROBE_TIMEOUT_MS
   try {
     const result = await exec(shellPath, ['-c', 'echo $PATH'], timeoutMs)
     const trimmed = result.stdout?.trim() ?? ''

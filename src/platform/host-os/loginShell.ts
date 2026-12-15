@@ -10,7 +10,8 @@ export function loginRunUsesProcessTreeCleanup(login: boolean): boolean {
   return login && platform === 'windows'
 }
 
-export function snapshotPathNeedsShellProbe(platform: string = getPlatform()): boolean {
+export function snapshotPathNeedsShellProbe(): boolean {
+  const platform: string = getPlatform()
   return platform === 'windows'
 }
 

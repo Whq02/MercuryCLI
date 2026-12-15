@@ -336,9 +336,9 @@ function atomicWriteRemedy(code: string | undefined): string {
 
 function classifyAtomicWriteFailure(
   code: string | undefined,
-  facts: { platform?: NodeJS.Platform; isNewFile: boolean; phase: AtomicWritePhase; attempt: number },
+  facts: { isNewFile: boolean; phase: AtomicWritePhase; attempt: number },
 ): AtomicWriteFallback {
-  const platform = facts.platform ?? process.platform
+  const platform = process.platform
   if (code !== undefined && STRUCTURAL_WRITE_CODES.has(code)) return 'refuse'
   if (isTransientWin32FsCode(code)) {
     if (isTransientHeldFileCode(code, platform) && facts.attempt < ATOMIC_FRESH_TEMP_ATTEMPTS) return 'retry-atomic'

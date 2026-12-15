@@ -166,7 +166,6 @@ export function isInvocationTraceEnabled(): boolean {
 function buildInvocationTrace(
   tool: Tool,
   opts: {
-    nowISO?: string
     killed?: boolean
     durationMs?: number
     ok?: boolean
@@ -186,7 +185,7 @@ function buildInvocationTrace(
   }
 
   const trace: InvocationTrace = {
-    ts: typeof opts.nowISO === 'string' ? opts.nowISO : new Date().toISOString(),
+    ts: new Date().toISOString(),
     tool: descriptor.name,
     surface: descriptor.provenance,
     risk: opts.callReadOnly === true ? 'low' : descriptor.risk,
@@ -224,7 +223,6 @@ export function getInvocationTracePath(): string {
 export function emitInvocationTrace(
   tool: Tool,
   opts: {
-    nowISO?: string
     killed?: boolean
     durationMs?: number
     ok?: boolean
@@ -265,14 +263,13 @@ function isFoldTraceEnabled(): boolean {
 function buildFoldTrace(
   event: FoldEvent,
   opts: {
-    nowISO?: string
     tokensFreed?: number
     messagesBefore?: number
     messagesAfter?: number
   } = {},
 ): FoldTrace {
   const rec: FoldTrace = {
-    ts: typeof opts.nowISO === 'string' ? opts.nowISO : new Date().toISOString(),
+    ts: new Date().toISOString(),
     kind: 'compaction',
     event,
   }
@@ -297,7 +294,6 @@ function buildFoldTrace(
 export function emitFoldTrace(
   event: FoldEvent,
   opts: {
-    nowISO?: string
     tokensFreed?: number
     messagesBefore?: number
     messagesAfter?: number

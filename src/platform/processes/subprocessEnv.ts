@@ -147,8 +147,8 @@ function deleteNames(env: NodeJS.ProcessEnv, names: readonly string[], platform:
   }
 }
 
-export function subprocessEnv(options: { stripProviderCredentials?: boolean; platform?: string } = {}): NodeJS.ProcessEnv {
-  const platform = options.platform ?? process.platform
+export function subprocessEnv(options: { stripProviderCredentials?: boolean } = {}): NodeJS.ProcessEnv {
+  const platform = process.platform
   const env = hostEnv()
   const scrubForCI = isEnvTruthy(flagEnv('MERCURY_SUBPROCESS_ENV_SCRUB'))
   const isolateCredentials = options.stripProviderCredentials === true || isEnvTruthy(flagEnv('MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION'))

@@ -244,18 +244,13 @@ function readPointer(path: string): { value: string | null; state: 'ok' | 'missi
   }
 }
 
-function gatherInstallProbeFacts(overrides?: {
-  invokedPath?: string
-  platform?: NodeJS.Platform
-  versionsDir?: string
-  env?: NodeJS.ProcessEnv
-}): InstallProbeFacts {
-  const platform = overrides?.platform ?? process.platform
+function gatherInstallProbeFacts(): InstallProbeFacts {
+  const platform = process.platform
   const isWindows = platform === 'win32'
   const strip = (p: string): string => (isWindows ? stripExtendedLengthPrefix(p) : p)
   const dirOf = isWindows ? pathWin32.dirname : dirname
-  const env = overrides?.env ?? hostEnv()
-  const rawInvoked = strip(overrides?.invokedPath ?? process.argv[1] ?? '')
+  const env = hostEnv()
+  const rawInvoked = strip(process.argv[1] ?? '')
   const invokedPath = rawInvoked ? strip(realpathSafe(rawInvoked)) : ''
   const entryDir = invokedPath ? dirOf(invokedPath) : ''
   const homebrewKeg = invokedPath ? homebrewKegOf(invokedPath, env, isWindows) : null
@@ -268,7 +263,7 @@ function gatherInstallProbeFacts(overrides?: {
       ? (MACRO as { BUILD_SHA?: string }).BUILD_SHA
       : undefined
 
-  const rawVersionsDir = strip(overrides?.versionsDir ?? resolveLayoutRoots(platform).versionsDir)
+  const rawVersionsDir = strip(resolveLayoutRoots(platform).versionsDir)
   const versionsDir = strip(realpathSafe(rawVersionsDir))
 
   let entryVersionDir: string | null = null

@@ -64,14 +64,8 @@ function marksAnEndOnOne(endedOnOnePath: string, id: number | string): string {
   return `{ for ${other} in \${?#1}; do ${leaves}; done 2>/dev/null && ! { ${RUNS_NOTHING} 2>/dev/null >| ${quote([endedOnOnePath])} || ${RUNS_NOTHING}; }; }`
 }
 
-export async function createBashShellProvider(
-  record: ShellRecord,
-  options?: { skipSnapshot?: boolean },
-): Promise<ShellProvider> {
-  let snapshotFilePath: string | undefined
-  if (!options?.skipSnapshot) {
-    snapshotFilePath = await createAndSaveSnapshot(record).catch(passedOverAs(undefined))
-  }
+export async function createBashShellProvider(record: ShellRecord): Promise<ShellProvider> {
+  let snapshotFilePath: string | undefined = await createAndSaveSnapshot(record).catch(passedOverAs(undefined))
   let lastUsedSnapshot = snapshotFilePath !== undefined
 
   return {

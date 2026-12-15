@@ -195,9 +195,8 @@ export function describeRunningRuntime(facts: {
   execPath: string
   execVersion: string
   explicitNode: string | null
-  isWindows?: boolean
 }): RunningRuntime {
-  const isWindows = facts.isWindows ?? process.platform === 'win32'
+  const isWindows = process.platform === 'win32'
   const carried = facts.payloadDir === null ? null : payloadVendoredRuntime(facts.payloadDir)
   const vendored =
     carried === null

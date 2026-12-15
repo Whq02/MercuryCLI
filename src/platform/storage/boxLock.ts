@@ -225,7 +225,7 @@ function boxLockWaitLine(wait: BoxLockWait, reading: BoxReadingV1): string {
   return `Waited ${wait.waitedS} s for the box lock (${wait.label} took ${wait.slot}): ${state}; ${boxLoadWords(reading)}`
 }
 
-export function boxLockLineForCommand(command: string, output: string, options: { cwd: string; now?: number }): string | null {
+export function boxLockLineForCommand(command: string, output: string, options: { cwd: string }): string | null {
   const words = commandWords(command)
   const script = words === null ? null : boxLockScriptOf(words)
   if (script === null) return null
@@ -233,5 +233,5 @@ export function boxLockLineForCommand(command: string, output: string, options: 
   if (dir !== null) rememberBoxLockDir(dir)
   const wait = boxLockWaitOf(output)
   if (wait === null || wait.waitedS === 0) return null
-  return boxLockWaitLine(wait, boxReading(options.now))
+  return boxLockWaitLine(wait, boxReading())
 }

@@ -232,7 +232,8 @@ export function checkNativePackDir(dir: string, opts: { digest?: boolean; platfo
   return { state: 'ok', manifest }
 }
 
-export function nativeCheckoutRoot(moduleDir: string = path.dirname(fileURLToPath(import.meta.url))): string | null {
+export function nativeCheckoutRoot(): string | null {
+  const moduleDir: string = path.dirname(fileURLToPath(import.meta.url))
   let dir = moduleDir
   for (let i = 0; i < 6; i++) {
     if (existsSync(path.join(dir, 'package.json')) || existsSync(path.join(dir, '.git'))) return dir

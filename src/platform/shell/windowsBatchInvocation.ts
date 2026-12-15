@@ -52,9 +52,9 @@ function resolveBatchProgram(word: string, world: WindowsBatchWorld, cwd: string
 
 export async function planWindowsBatchInvocation(
   command: string,
-  options: { world?: WindowsBatchWorld; cwd?: string } = {},
+  options: { cwd?: string } = {},
 ): Promise<WindowsBatchInvocation> {
-  const world: WindowsBatchWorld = options.world ?? {
+  const world: WindowsBatchWorld = {
     platform: process.platform,
     path: hostEnv().PATH ?? '',
     comSpec: hostEnv().ComSpec,

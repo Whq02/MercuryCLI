@@ -218,7 +218,7 @@ const POINTER_WATCH_COALESCE_MS = 100
 
 export function scheduleQuietUpdateNotice(
   notify: (text: string) => void,
-  opts: { delayMs?: number; onDismiss?: () => void } = {},
+  opts: { onDismiss?: () => void } = {},
 ): () => void {
   if (!quietUpdateCheckArmed() || nixInstallRoot() !== null) return () => {}
   let disposed = false
@@ -280,7 +280,7 @@ export function scheduleQuietUpdateNotice(
       runningVersion: MACRO.VERSION,
       installedVersion: installedVersionFor(roots),
     }).catch(error => logForDebugging(`update notice: ${error}`))
-  }, opts.delayMs ?? UPDATE_NOTICE_FIRST_DELAY_MS)
+  }, UPDATE_NOTICE_FIRST_DELAY_MS)
   timer.unref?.()
   return () => {
     disposed = true
