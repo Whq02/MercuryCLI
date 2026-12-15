@@ -9,7 +9,6 @@ export const SETUP_MODEL_LIBRARY = 'ollama.com/library/qwen3.5'
 export const SETUP_KEYS_LINE = '↵ run · s skip · esc stop'
 export const SETUP_STOP = 'stop'
 export const SETUP_CHOOSE_KEYS = '↑↓ choose · ↵ pick'
-export const SETUP_TESTED_WORDS = 'the tested one'
 export const SETUP_CURRENT_WORDS = 'current'
 export const SETUP_SHOW_BOUND = 32
 export const SETUP_START_WAIT_MS = 60_000
@@ -37,7 +36,6 @@ export interface SetupPullCandidate {
   sizeBytes: number
   trainedMax: number
   geometry: KvGeometry
-  tested?: boolean
   note?: string
 }
 
@@ -46,7 +44,6 @@ export interface SetupModelRow {
   on: 'server' | 'pull'
   words: string
   current?: boolean
-  tested?: boolean
   sizeBytes?: number
   trainedMax?: number
   fit?: { window: number; fits: boolean }

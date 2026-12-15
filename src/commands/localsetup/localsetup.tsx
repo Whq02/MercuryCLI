@@ -27,7 +27,7 @@ import { useSetAppStateMaybe } from '../../screen/app-state/AppState.js'
 import type { LocalCommandResult, LocalJSXCommandContext } from '../catalogue/command.js'
 import { openSettingsPopup, type SettingsPopupGeometry, type SettingsPopupRequest } from '../../screen/cockpit/settingsPopup.js'
 
-type SetupRoadRow = { tag: string; words: string; on?: string; current?: boolean; tested?: boolean }
+type SetupRoadRow = { tag: string; words: string; on?: string; current?: boolean }
 type SetupRoadPlan = { label: string; title?: string; found: string; willRun: string; needsSudo?: boolean; keys?: string; rows?: readonly SetupRoadRow[]; input?: string }
 type SetupRoadResult = { label: string; outcome: 'ran' | 'skipped' | 'failed'; rc?: number; lastLine: string; detail?: object | undefined }
 type SetupRoadReady = { model: string; ok?: boolean; window?: number; words?: string }
@@ -52,7 +52,7 @@ type SetupRoadRunner = (consent: SetupRoadConsent, signal?: AbortSignal) => Asyn
 const LABEL_ORDER: readonly string[] = ['1', '2', '2b', '3', '4', '4b', '5', '6']
 
 function setupRowOf(row: SetupRoadRow): LocalSetupChoiceRow {
-  return { tag: row.tag, words: row.words, ...(row.on !== undefined ? { on: row.on } : {}), ...(row.current === true ? { current: true } : {}), ...(row.tested === true ? { tested: true } : {}) }
+  return { tag: row.tag, words: row.words, ...(row.on !== undefined ? { on: row.on } : {}), ...(row.current === true ? { current: true } : {}) }
 }
 
 function setupAskOf(plan: SetupRoadPlan): LocalSetupAsk {

@@ -8,12 +8,6 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const GEMINI_SIGNIN_EXPIRED_NOTE = 'sign-in expired — /logins gemini signs in again'
 
-function geminiStoredNote(storedKey: string, shadowed: boolean): string | undefined {
-  const notes: string[] = []
-  if (shadowed) notes.push('shadowed — an environment variable wins')
-  return notes.length > 0 ? notes.join(' · ') : undefined
-}
-
 export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
   const oauthConnected = (reads.geminiOauthConnected ?? geminiOauthConnected)()
   const plan = (reads.geminiPlanFacts ?? geminiPlanFacts)()
@@ -122,9 +116,7 @@ export function geminiSlots(reads: AccountSlotReads): AccountSlot[] {
       active: active?.kind === 'api-key' && active.keySource === 'stored',
       envPinned: false,
       signedIn: true,
-      ...(geminiStoredNote(storedKey, Boolean(envGoogle || envGemini)) !== undefined
-        ? { stateNote: geminiStoredNote(storedKey, Boolean(envGoogle || envGemini))! }
-        : {}),
+      ...(envGoogle || envGemini ? { stateNote: 'shadowed — an environment variable wins' } : {}),
       removal: { route: 'gemini-stored-key' },
     })
   }

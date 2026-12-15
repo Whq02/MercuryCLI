@@ -45,7 +45,6 @@ export type LocalSetupChoiceRow = {
   words: string
   on?: string
   current?: boolean
-  tested?: boolean
 }
 
 export type LocalSetupAsk = {

@@ -7,7 +7,7 @@ import { parseOllamaTags, type LocalServerTruth } from '../local-server/localSer
 import { fitLocalWindowOn } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
 import { num, readJson, rec, resolveSetupIo, str, type ResolvedSetupIo } from './setupIo.js'
-import { SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, SETUP_TESTED_WORDS, type DetectedServer, type LocalSelection, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
+import { SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, type DetectedServer, type LocalSelection, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
 
 const QWEN35_TRAINED_MAX = 262_144
 
@@ -19,7 +19,7 @@ const SETUP_PULL_CANDIDATES: readonly SetupPullCandidate[] = [
   { tag: 'qwen3.5:0.8b', sizeWords: '1.2 GB', sizeBytes: 1.2e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(24, 6, 2) },
   { tag: 'qwen3.5:2b', sizeWords: '3.1 GB', sizeBytes: 3.1e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(24, 6, 2) },
   { tag: 'qwen3.5:4b', sizeWords: '4.0 GB', sizeBytes: 4e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(32, 8, 4) },
-  { tag: SETUP_MODEL_TAG, sizeWords: '7.6 GB', sizeBytes: 7.6e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(32, 8, 4), tested: true },
+  { tag: SETUP_MODEL_TAG, sizeWords: '7.6 GB', sizeBytes: 7.6e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(32, 8, 4) },
   { tag: 'qwen3.5:27b', sizeWords: '20 GB', sizeBytes: 20e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(64, 16, 4) },
   { tag: 'qwen3.5:35b', sizeWords: '22 GB', sizeBytes: 22e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(40, 10, 2) },
   { tag: 'qwen3.6:35b-a3b-coding', sizeWords: '24 GB', sizeBytes: 24e9, trainedMax: QWEN35_TRAINED_MAX, geometry: qwen35(41, 10, 2), note: '35B-A3B MoE · 3B active · coding' },
@@ -44,7 +44,7 @@ export function otherServerChoice(server: Pick<DetectedServer, 'models' | 'loade
   const serverRows: SetupModelRow[] = server.models.map(tag => ({ tag, on: 'server', words: loaded.has(tag) ? 'on the server · loaded now' : 'on the server' }))
   const currentTag = currentWireTag(current)
   const nothingLocal = currentTag === undefined
-  const rows = markRows(serverRows, currentTag, false)
+  const rows = markRows(serverRows, currentTag)
   const session = current === undefined || current === null ? 'no local model is set up yet' : currentTag === undefined ? `no local model is set up yet (the session is on ${current})` : rows.some(r => r.current === true) ? `the session is on ${current}` : `the session is on ${current}, not on this server`
   return {
     rows,
@@ -68,19 +68,15 @@ function pullCandidateRows(truth: LocalServerTruth, listed: ReadonlySet<string>,
     if (listed.has(candidate.tag)) continue
     const fit = cappedLocalWindowFit(fitLocalWindowOn(truth, { name: candidate.tag, weightsBytes: candidate.sizeBytes, geometry: candidate.geometry, trainedMax: candidate.trainedMax }, slots, cacheType))
     const summary = { window: fit.window, fits: fit.fits }
-    rows.push({ tag: candidate.tag, on: 'pull', words: pullRowWords(candidate, summary), sizeBytes: candidate.sizeBytes, trainedMax: candidate.trainedMax, fit: summary, ...(candidate.tested === true ? { tested: true } : {}) })
+    rows.push({ tag: candidate.tag, on: 'pull', words: pullRowWords(candidate, summary), sizeBytes: candidate.sizeBytes, trainedMax: candidate.trainedMax, fit: summary })
   }
   return rows
 }
 
-function markRows(rows: SetupModelRow[], currentTag: string | undefined, nothingLocal: boolean): SetupModelRow[] {
+function markRows(rows: SetupModelRow[], currentTag: string | undefined): SetupModelRow[] {
   return rows.map(row => {
     const current = currentTag !== undefined && row.tag === currentTag
-    const tested = row.tested === true && nothingLocal
-    const marks = [...(current ? [SETUP_CURRENT_WORDS] : []), ...(tested ? [SETUP_TESTED_WORDS] : [])]
-    const words = marks.length > 0 ? `${row.words} · ${marks.join(' · ')}` : row.words
-    const { tested: _tested, ...rest } = row
-    return { ...rest, words, ...(current ? { current: true } : {}), ...(tested ? { tested: true } : {}) }
+    return current ? { ...row, words: `${row.words} · ${SETUP_CURRENT_WORDS}`, current: true } : row
   })
 }
 
@@ -94,9 +90,9 @@ function choiceWords(label: string, root: string, rows: SetupModelRow[], truth: 
   const box = `pulls sized for this box: ${gibWords(truth.machine.usableMemoryBytes)} usable of ${gibWords(truth.machine.totalMemoryBytes)} (${SETUP_MODEL_LIBRARY})`
   const session =
     current === undefined
-      ? `no local model is set up yet · ${SETUP_MODEL_TAG} is ${SETUP_TESTED_WORDS}`
+      ? `no local model is set up yet`
       : currentTag === undefined
-        ? `no local model is set up yet (the session is on ${current}) · ${SETUP_MODEL_TAG} is ${SETUP_TESTED_WORDS}`
+        ? `no local model is set up yet (the session is on ${current})`
         : rows.some(r => r.current === true && r.on === 'server')
           ? `the session is on ${current}`
           : `the session is on ${current}, not on this server`
@@ -117,13 +113,13 @@ export async function readModelChoice(root: string, label: string, seam: SetupIo
       const arch = info ? str(info['general.architecture']) : undefined
       trainedMax = info && arch ? num(info[`${arch}.context_length`]) : undefined
     }
-    serverRows.push({ tag: model.name, on: 'server', words: serverRowWords(model.sizeBytes, trainedMax), ...(model.sizeBytes !== undefined ? { sizeBytes: model.sizeBytes } : {}), ...(trainedMax !== undefined ? { trainedMax } : {}), ...(pullCandidateOf(model.name)?.tested === true ? { tested: true } : {}) })
+    serverRows.push({ tag: model.name, on: 'server', words: serverRowWords(model.sizeBytes, trainedMax), ...(model.sizeBytes !== undefined ? { sizeBytes: model.sizeBytes } : {}), ...(trainedMax !== undefined ? { trainedMax } : {}) })
   }
   const names = new Set(listed.map(m => m.name))
   const current = io.currentModel() ?? undefined
   const currentTag = currentWireTag(current)
   const nothingLocal = currentTag === undefined
-  const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, io.parallelSlots, io.cacheType)], currentTag, nothingLocal)
+  const rows = markRows([...serverRows, ...pullCandidateRows(truth, names, io.parallelSlots, io.cacheType)], currentTag)
   return {
     rows,
     ...(current !== undefined ? { current } : {}),
