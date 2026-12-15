@@ -5,8 +5,8 @@ loopback connections served by the `mercury_vulcan` addon. Each editor,
 headless worker and native worker has its own port and token. Editor
 operations edit scenes, nodes, scripts and resources; runtime queries
 read a running worker directly. The engine job service runs workers in
-parallel, each on a frozen copy of the project, with a compile and
-proof-drift gate, and returns every result as data. Project file leases stop a
+parallel, each on a frozen copy of the project, with a compile check, and returns
+every result as data. Project file leases stop a
 run from using changed files held by another session or agent.
 
 ## Arming
@@ -174,36 +174,6 @@ autoload; such a suite fails with that identifier when it runs. The gate runs
 only when called; a turn-end hook can call it where the file tools settle a
 batch of edits.
 
-## Proof drift on every gate
-
-Every `engine_check` compares the selected tree's changed test
-assertions against that tree's own commit (`HEAD` for the live tree,
-`working` and `HEAD+files`; a git ref carries no overlay and so no drift),
-even when `files` narrows the compile checks. `tree` compares the
-selected frozen content, leaving unrelated live edits out. The result's `drift` array
-names the file, line, kind, before/after assertion and any fallen count.
-Removed assertions, weaker numeric bounds, fewer assertions and lower
-check counts make `ok` false. Multiline `expect(...)` and `assert(...)`
-calls are compared as logical statements, ignoring formatting and
-comments. Clearly stronger numeric bounds are accepted; other changed
-assertions are flagged for review.
-
-A suite that prints `PASS` and `SCRIPT ERROR` fails whatever its exit code or
-a custom clean-log expression says. `engine_run` carries the
-named drift rows in its record. `engine_check` also reads the newest
-completed run whose source fingerprint matches the selected tree; pass
-`run` to require a specific run. Mismatched or incomplete named evidence
-is refused. A compile check without matching suite evidence does not report
-the suite as run.
-
-```json
-{ "op": "engine_check", "args": { "files": ["tests/drift_checks.gd"], "run": "run-id" } }
-```
-
-The script equivalent is `mercury godot check tests/drift_checks.gd
---run run-id`. Both carry the drift rows as JSON and the command exits 1
-when drift is present.
-
 ## Runtime queries on a named instance
 
 `engine_jobs` lists discovered instances. Pass the returned id as
@@ -318,12 +288,11 @@ job's whole engine tree; `engine_result {id}` reads one record by id.
 The same service is available to scripts, on the project in the working
 directory: `mercury godot run [suites…] [--tree <spec>] [--native]
 [--capture] [--priority <p>] [--budget-ms <n>] [--label <s>]`, `mercury
-godot check [files…] [--all] [--tree <spec>] [--no-shaders] [--parallel <n>]
-[--run <id>]`, `mercury godot jobs`, `mercury godot cancel <id>`,
+godot check [files…] [--all] [--tree <spec>] [--no-shaders] [--parallel <n>]`, `mercury godot jobs`, `mercury godot cancel <id>`,
 `mercury godot result <id>`, and for the media jobs below `mercury godot
 capture|profile|tour` and `mercury godot frames diff|stats|contact-sheet`.
 Each prints its record as JSON; `run` exits 0 on `allPass`, `check` only
-when diagnostics, failed probes and proof drift are all absent. A fresh
+when diagnostics and failed probes are both absent. A fresh
 process owns no queue of its own: `jobs` lists the runs on disk and the
 engines alive under the project, and `cancel` ends the engine tree of a
 job id it finds running there.

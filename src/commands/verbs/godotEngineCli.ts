@@ -46,7 +46,7 @@ function godotCliUsage(cliName: string): string {
   return [
     `Usage: ${cliName} godot <verb> …  — the engine job service for the Godot project in the working directory (or --project <dir>)`,
     `  ${cliName} godot run [suite …] [--tree <HEAD|ref|working|ref+a,b>] [--native] [--capture] [--priority <verifier|fold-gate|lane-gate|profile>] [--budget-ms <n>] [--display-shared] [--keep-tree] [--label <s>] [--no-wait] [--tail-chars <n>]`,
-    `  ${cliName} godot check [file …] [--all] [--tree <spec>] [--no-shaders] [--parallel <n>] [--run <id>]`,
+    `  ${cliName} godot check [file …] [--all] [--tree <spec>] [--no-shaders] [--parallel <n>]`,
     `  ${cliName} godot jobs`,
     `  ${cliName} godot cancel <id>`,
     `  ${cliName} godot result <id> [--tail <n>]`,
@@ -145,7 +145,6 @@ export async function godotEngineCli(argv: readonly string[]): Promise<number> {
           tree: flags.tree,
           shaders: flags['no-shaders'] === true ? false : undefined,
           parallel: num(flags.parallel),
-          run: typeof flags.run === 'string' ? flags.run : undefined,
         },
         root,
       )

@@ -119,18 +119,9 @@ A diagnostics result says whether a server checked the files. A failed start,
 an unanswered request or an uncovered file is not a clean report: the answer
 names the cause and what helps. Finding zero symbols is a normal result.
 
-After three consecutive server faults for the same call in the same situation,
-Mercury pauses that call. A changed named file or server state sends it again
-at once; otherwise the answer gives the retry time. The pause starts at 60
-seconds after the third failure and grows to at most five minutes. Argument,
-path and apply refusals do not count, nor does an interruption. A successful,
-unchanged or indeterminate answer clears the call's fault count.
-
-A failed server start has its own 15-second to five-minute backoff. Calls during
-that backoff do not count as new starts or extend it. An explicit restart or `/extensions reload` allows a fresh start; when
-`rust-analyzer` cannot start because its `rustup` component is missing, the
-failure names `rustup component add rust-analyzer` and the next call tries again
-without waiting for the 15-second backoff.
+A failed server start is tried again on the next call. When `rust-analyzer`
+cannot start because its `rustup` component is missing, the failure names
+`rustup component add rust-analyzer`.
 
 From the composer, `/lsp status` prints the `serverStatus` rows and `/lsp
 restart <server>` stops and starts one server at once; `/lsp restart` alone
