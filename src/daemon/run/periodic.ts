@@ -24,13 +24,9 @@ const PERIODIC = [
 ] as const satisfies readonly PeriodicRow[]
 
 export function periodicArmer(state: DaemonRunState): (name: (typeof PERIODIC)[number]['name'], work: () => void, alsoStops?: () => void) => ReturnType<typeof setInterval> {
-  let next = 0
   return (name, work, alsoStops) => {
-    const at = PERIODIC.findIndex(row => row.name === name)
-    if (at < next) throw new Error(`the daemon's periodic work is armed in the order of its list: "${name}" was asked after "${PERIODIC[next - 1]?.name ?? 'nothing'}"`)
-    next = at + 1
     state.bootStep = name
-    const row = PERIODIC[at]!
+    const row = PERIODIC.find(row => row.name === name)!
     const timer = startInterval(work, row.everyMs)
     const stoppedBy = row.stoppedBy
     if (stoppedBy !== null) {
