@@ -5,7 +5,6 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { isBareMode } from '../../platform/environment/envUtils.js'
 import { startEventLoopStallDetector } from './eventLoopStallDetector.js'
 import { logError } from '../../platform/logs/errorLog.js'
-import { getEngineModel } from '../../models/catalogue/engineModel.js'
 import { settingsChangeDetector } from '../../platform/settings/changeDetector.js'
 import { skillChangeDetector } from '../../integrations/skill-watch/skillChangeDetector.js'
 import { countFilesRoundedRg } from '../../platform/shell/ripgrep.js'
@@ -30,10 +29,6 @@ export function startDeferredPrefetches(): void {
       }
       await import('../../engine/messages/apiSystemAndToolSchema.js')
       if (getIsInteractive()) void countFilesRoundedRg(process.cwd(), AbortSignal.timeout(3000)).catch(passedOver)
-      const { getModelCapability } = (await import('../../models/facts/capabilities.js')) as {
-        getModelCapability?: (model: string) => unknown
-      }
-      getModelCapability?.(getEngineModel())
       settingsChangeDetector.initialize()
       skillChangeDetector.initialize()
     } catch (error) {
