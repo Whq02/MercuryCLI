@@ -108,18 +108,14 @@ export function seatsCheck(): CheckSpec {
     label: 'Seats',
     run: async () => {
       const { seatCeilingFacts, seatCeilingValueWords, seatCostWarning } = await import('../../../../daemon/switchboard-capacity/capacityCheck.js')
-      const { liveCeilingFacts, composeGovernorCeilings, composeProvenance } = await import('../../../../crew/capacity/composeCeilings.js')
-      const { seatNarrowingWords } = await import('../../../../crew/capacity/seatWords.js')
+      const { liveSeats } = await import('../../../../crew/capacity/composeCeilings.js')
       const facts = seatCeilingFacts()
-      const live = liveCeilingFacts(null)
-      const composed = composeGovernorCeilings(live)
-      const provenance = composeProvenance(live, composed)
-      const narrowed = seatNarrowingWords(provenance.narrowing)
+      const seats = liveSeats()
       const warning = seatCostWarning(facts)
-      const lanes = `${composed.delegationLanes} delegated lane${composed.delegationLanes === 1 ? '' : 's'} for the crew`
+      const lanes = `${seats} delegated lane${seats === 1 ? '' : 's'} for the crew`
       return {
-        status: narrowed !== null || warning !== null ? 'info' : 'ok',
-        evidence: `${seatCeilingValueWords(facts)} · ${facts.readingSentence} · ${lanes}${narrowed !== null ? ` — ${narrowed}` : ' (the seats)'}`,
+        status: warning !== null ? 'info' : 'ok',
+        evidence: `${seatCeilingValueWords(facts)} · ${facts.readingSentence} · ${lanes} (the seats)`,
         detail: `Sessions and crewmates all run under this one number; a seat is held only while a model call is in flight, and a call past the ceiling waits with its row saying so.${warning !== null ? ` ${warning}.` : ''} Setting: ${facts.lever}.`,
       }
     },

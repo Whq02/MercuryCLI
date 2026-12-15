@@ -84,7 +84,7 @@ async function* waitForModelPermit(run: RunCtx, iter: IterationState, emit: Even
   }
   const callId = `${iter.turnId}.c${++iter.callOrdinal}`
   const permitKey = `${iter.callChain.key}:${callId}`
-  refreshGovernorCeilings(iter.currentModel, iter.appState.effortValue)
+  refreshGovernorCeilings()
   let permit: Awaited<ReturnType<typeof acquireModelPermit>>
   try {
     permit = await acquireModelPermit({

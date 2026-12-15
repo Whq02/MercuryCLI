@@ -275,7 +275,7 @@ export function makeEvalBridgeServer(deps: EvalBridgeDeps): BridgeServer {
           return { ok: true, value: await handleSampleCall(deps.owner ?? ownerFromToolUseContext(context), frame.payload) }
         }
         case 'width': {
-          return { ok: true, value: governorCeilings().delegationLanes }
+          return { ok: true, value: governorCeilings().modelLanes }
         }
         case 'tool': {
           const parsed = toolPayload.safeParse(frame.payload)

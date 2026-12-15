@@ -1,5 +1,5 @@
 import { APIUserAbortError } from '../../engine/request-parts/sdkErrors.js'
-import { CHAT_HOLDER, seatWaitWords, type SeatNarrowing, type SeatWaitFacts } from './seatWords.js'
+import { CHAT_HOLDER, seatWaitWords, type SeatWaitFacts } from './seatWords.js'
 
 type PermitLane = 'foreground' | 'background-session' | 'service'
 
@@ -31,31 +31,19 @@ interface Waiter {
 
 export interface GovernorCeilings {
   modelLanes: number
-  delegationLanes: number
 }
 
-const DEFAULT_CEILINGS: GovernorCeilings = { modelLanes: 16, delegationLanes: 16 }
-
-export interface CeilingProvenance {
-  seats: number
-  seatSource: 'operator' | 'consented' | 'machine' | 'inherited' | 'default'
-  narrowing: SeatNarrowing
-}
-
-const DEFAULT_PROVENANCE: CeilingProvenance = { seats: DEFAULT_CEILINGS.modelLanes, seatSource: 'default', narrowing: null }
+const DEFAULT_CEILINGS: GovernorCeilings = { modelLanes: 16 }
 
 let ceilings: GovernorCeilings = { ...DEFAULT_CEILINGS }
-let provenance: CeilingProvenance = { ...DEFAULT_PROVENANCE }
 const held = new Map<string, PermitGrant>()
 const heldByCall = new Map<string, string>()
 const waiters: Waiter[] = []
 let permitSeq = 0
 
-export function setGovernorCeilings(next: Partial<GovernorCeilings>, from?: CeilingProvenance): void {
+export function setGovernorCeilings(next: Partial<GovernorCeilings>): void {
   const lanes = Math.max(1, Math.floor(next.modelLanes ?? ceilings.modelLanes))
-  const delegation = Math.max(1, Math.floor(next.delegationLanes ?? ceilings.delegationLanes))
-  ceilings = { modelLanes: lanes, delegationLanes: delegation }
-  provenance = from !== undefined ? { ...from } : { seats: lanes, seatSource: 'default', narrowing: null }
+  ceilings = { modelLanes: lanes }
   drainWaiters()
 }
 
@@ -63,19 +51,8 @@ export function governorCeilings(): GovernorCeilings {
   return { ...ceilings }
 }
 
-function laneWidth(lane: PermitLane): number {
-  return lane === 'background-session' ? Math.min(ceilings.modelLanes, ceilings.delegationLanes) : ceilings.modelLanes
-}
-
-export function seatWaitFacts(lane: PermitLane): SeatWaitFacts {
-  const width = laneWidth(lane)
-  const narrowed = lane === 'background-session' && ceilings.delegationLanes < ceilings.modelLanes
-  const holders: string[] = []
-  for (const g of held.values()) {
-    if (narrowed && g.lane !== 'background-session') continue
-    holders.push(g.holder)
-  }
-  return { width, holders, narrowing: narrowed ? provenance.narrowing : null }
+export function seatWaitFacts(): SeatWaitFacts {
+  return { width: ceilings.modelLanes, holders: [...held.values()].map(g => g.holder) }
 }
 
 function holderLabel(req: PermitRequest): string {
@@ -83,22 +60,8 @@ function holderLabel(req: PermitRequest): string {
   return req.lane === 'foreground' ? CHAT_HOLDER : req.lane === 'background-session' ? 'a crewmate' : req.lane
 }
 
-function backgroundAllowance(): number {
-  return ceilings.modelLanes
-}
-
-function heldDelegated(): number {
-  let n = 0
-  for (const g of held.values()) if (g.lane === 'background-session') n++
-  return n
-}
-
-function mayAdmit(lane: PermitLane): boolean {
-  const heldCount = held.size
-  if (lane === 'foreground') return heldCount < ceilings.modelLanes
-  if (heldCount >= backgroundAllowance()) return false
-  if (lane === 'background-session') return heldDelegated() < ceilings.delegationLanes
-  return true
+function mayAdmit(): boolean {
+  return held.size < ceilings.modelLanes
 }
 
 function admit(req: PermitRequest, waitedMs: number): PermitGrant {
@@ -120,8 +83,8 @@ function drainWaiters(): void {
   for (;;) {
     const idx = (() => {
       const fg = waiters.findIndex(w => w.req.lane === 'foreground')
-      if (fg !== -1 && mayAdmit('foreground')) return fg
-      const any = waiters.findIndex(w => mayAdmit(w.req.lane))
+      if (fg !== -1 && mayAdmit()) return fg
+      const any = waiters.findIndex(w => mayAdmit())
       return any
     })()
     if (idx === -1) return
@@ -133,7 +96,7 @@ function drainWaiters(): void {
 }
 
 function respeakWaits(): void {
-  for (const w of waiters) w.req.onWait?.(seatWaitWords(seatWaitFacts(w.req.lane)))
+  for (const w of waiters) w.req.onWait?.(seatWaitWords(seatWaitFacts()))
 }
 
 export function acquireModelPermit(req: PermitRequest): Promise<PermitGrant> {
@@ -143,7 +106,7 @@ export function acquireModelPermit(req: PermitRequest): Promise<PermitGrant> {
     if (grant) return Promise.resolve({ ...grant, reacquired: true })
   }
   if (req.signal?.aborted) return Promise.reject(new APIUserAbortError())
-  if (mayAdmit(req.lane)) {
+  if (mayAdmit()) {
     return Promise.resolve(admit(req, 0))
   }
   return new Promise<PermitGrant>((resolve, reject) => {
@@ -158,7 +121,7 @@ export function acquireModelPermit(req: PermitRequest): Promise<PermitGrant> {
       req.signal.addEventListener('abort', waiter.onAbort, { once: true })
     }
     waiters.push(waiter)
-    req.onWait?.(seatWaitWords(seatWaitFacts(req.lane)))
+    req.onWait?.(seatWaitWords(seatWaitFacts()))
   })
 }
 
