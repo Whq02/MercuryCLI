@@ -8,7 +8,6 @@ import { COMPUTER_PROMPT } from './prompt.js'
 import {
   ACTIONS,
   type Input,
-  type Output,
   type SchemaType,
   computerToolEnabled,
   inputSchema,
