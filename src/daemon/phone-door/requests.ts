@@ -8,9 +8,11 @@ import { logForDebugging } from '../../platform/logs/debugLog.js'
 import type { Admitted } from './fence.ts'
 import { APP_PAGE } from './record.ts'
 import { type Admission, type Answer, type Asked, type Forwarder, type Gate, OPEN_ON_PHONE, type Route, type Via } from './seam.ts'
-import { PAIRING_PATH, type DeviceId, type Pairing } from './wire/pairing.ts'
+import { PAIRING_PATH, type Pairing } from './wire/pairing.ts'
 
 export const DOOR_PATH = '/door'
+export const VOUCH_PATH = '/phone/vouch'
+export const UNPAIR_PATH = '/phone/unpair'
 
 const DOORS_OWN_PATHS = '/phone/'
 const BODY_CAP_BYTES = 64 * 1024
@@ -45,7 +47,7 @@ type RouteMethod = 'GET' | 'POST' | 'DELETE'
 type RequestsNeeds = {
   readonly appDir: string | null
   readonly localOrigin: string
-  readonly machines: () => Pairing['machines']
+  readonly machines: (asked: Asked) => Pairing['machines'] | Promise<Pairing['machines']>
 }
 
 export type Requests = {
@@ -54,7 +56,7 @@ export type Requests = {
   onApproach(look: (host: string) => Promise<void>): void
   ownOrigin(origin: string, admits?: (peer: Forwarder) => boolean): () => void
   serve(request: IncomingMessage, response: ServerResponse, admitted: Admitted): void
-  admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<{ readonly paired: DeviceId | null } | null>
+  admitUpgrade(request: IncomingMessage, socket: Duplex, admitted: Admitted): Promise<Extract<Admission, { admit: true }> | null>
 }
 
 function one(request: IncomingMessage, name: string): string | null {
@@ -238,7 +240,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
     if (!reads) return words(response, 405, 'The phone’s door has nothing to do with this request.', { Allow: 'GET, HEAD' })
     if (asked.path === PAIRING_PATH) {
       const admission = await admit(asked)
-      return send(response, admission.admit ? { status: 200, json: { device: admission.paired, machines: needs.machines() } satisfies Pairing } : admission.answer)
+      return send(response, admission.admit ? { status: 200, json: { device: admission.paired, machines: await needs.machines(asked) } satisfies Pairing } : admission.answer)
     }
     return file(request, response, asked.path)
   }
@@ -285,7 +287,7 @@ export function doorRequests(needs: RequestsNeeds): Requests {
         if (refusal !== null) return refuse(403, refusal)
         if (asked.path !== DOOR_PATH) return refuse(404, `The phone’s door has its socket at ${DOOR_PATH}.`)
         const admission = await admit(asked)
-        if (admission.admit) return { paired: admission.paired }
+        if (admission.admit) return admission
         const body = admission.answer.json === undefined ? '' : JSON.stringify(admission.answer.json)
         socket.end(`${headOf(admission.answer.status, { ...(admission.answer.json === undefined ? {} : { 'Content-Type': 'application/json; charset=utf-8' }), ...admission.answer.headers, 'Content-Length': Buffer.byteLength(body) })}${body}`)
         return null
