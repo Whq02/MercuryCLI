@@ -5,10 +5,9 @@ import type { LocalCommandCall } from '../catalogue/command.js'
 
 const USAGE = 'Usage: `/lsp status` lists the language servers of this workspace · `/lsp restart [<server>]` restarts one of them, or all of them.'
 
-function notRunning(): string {
-  const status = getInitializationStatus()
-  if (status.status === 'failed') return `The language servers did not start in this session: ${status.error.message}`
-  if (status.status === 'pending') return 'The language servers are still starting — ask again in a moment.'
+function notRunning(failure: Error | undefined): string {
+  if (failure !== undefined) return `The language servers did not start: ${failure.message}`
+  if (getInitializationStatus().status === 'pending') return 'The language servers are still starting — ask again in a moment.'
   return 'The language servers are not running in this session.'
 }
 
@@ -23,18 +22,19 @@ export const call: LocalCommandCall = async args => {
     return { type: 'text', value: verb === '' ? USAGE : `\`/lsp ${args.trim()}\` is not a verb here. ${USAGE}` }
   }
   const { NO_LSP_SERVERS_CONFIGURED, serverStatusLines } = await import('../../tools/lsp/mercuryOps.js')
-  const manager = getLspServerManager()
+  const failure = await waitForInitialization()
+  const manager = failure === undefined ? getLspServerManager() : undefined
   if (verb === 'status') {
-    if (manager === undefined) return { type: 'text', value: notRunning() }
+    if (manager === undefined) return { type: 'text', value: notRunning(failure) }
     const lines = serverStatusLines(manager)
     return { type: 'text', value: lines.length === 0 ? NO_LSP_SERVERS_CONFIGURED : lines.join('\n') }
   }
-  if (manager === undefined || getInitializationStatus().status === 'not-started') return { type: 'text', value: notRunning() }
+  if (manager === undefined || getInitializationStatus().status === 'not-started') return { type: 'text', value: notRunning(failure) }
   if (target === '') {
-    const stopped = await reinitializeLspServerManager()
-    await waitForInitialization()
-    const fresh = getLspServerManager()
-    if (fresh === undefined) return { type: 'text', value: notRunning() }
+    const { stopped, failure: restartFailure } = await reinitializeLspServerManager()
+    const settled = restartFailure ?? await waitForInitialization()
+    const fresh = settled === undefined ? getLspServerManager() : undefined
+    if (fresh === undefined) return { type: 'text', value: notRunning(settled) }
     const outcomes = stopped?.flatMap(({ serverName, stop }) => stop ? [`${serverName} ${stopWords(stop)}`] : []) ?? []
     if (outcomes.length > 0) return { type: 'text', value: `Language services restarted — ${outcomes.join('; ')}. Servers start on the next request.` }
     const names = [...fresh.getAllServers().keys()]

@@ -3,26 +3,21 @@ import { isBareMode } from '../../platform/environment/envUtils.js'
 import { logError } from '../../platform/logs/errorLog.js'
 import { createLSPServerManager, type LSPServerManager, type LSPShutdownResult } from './LSPServerManager.js'
 import { registerLSPNotificationHandlers } from './publishedDiagnostics.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 
 
-type InitState = 'not-started' | 'pending' | 'success' | 'failed'
+type InitState = 'not-started' | 'pending' | 'success'
 
 let instance: LSPServerManager | undefined
 let initState: InitState = 'not-started'
-let initError: Error | undefined
+let requested = false
 let initGeneration = 0
-let initPromise: Promise<void> | undefined
-let restartPromise: Promise<LSPShutdownResult | undefined> | undefined
+let initPromise: Promise<Error | undefined> | undefined
+let restartPromise: Promise<{ stopped: LSPShutdownResult | undefined; failure: Error | undefined }> | undefined
 
 export function initializeLspServerManager(): void {
   if (isBareMode()) return
-  if (initState === 'pending') return
-  if (initState !== 'failed' && instance !== undefined) return
-  if (initState === 'failed') {
-    instance = undefined
-    initError = undefined
-  }
+  requested = true
+  if (initState !== 'not-started') return
   const manager = createLSPServerManager()
   const generation = ++initGeneration
   instance = manager
@@ -30,76 +25,65 @@ export function initializeLspServerManager(): void {
   initPromise = manager
     .initialize()
     .then(() => {
-      if (generation !== initGeneration) return
+      if (generation !== initGeneration) return undefined
       initState = 'success'
       logForDebugging('LSP manager initialised')
       registerLSPNotificationHandlers(manager)
+      return undefined
     })
     .catch((err: unknown) => {
-      if (generation !== initGeneration) return
+      if (generation !== initGeneration) return undefined
       const error = err instanceof Error ? err : new Error(String(err))
-      initState = 'failed'
-      initError = error
+      initState = 'not-started'
       instance = undefined
       logError(error)
       logForDebugging(`LSP manager initialisation failed: ${error.message}`)
+      return error
     })
 }
 
 export function getLspServerManager(): LSPServerManager | undefined {
-  if (initState === 'failed') return undefined
+  if (requested && initState === 'not-started') initializeLspServerManager()
   return instance
 }
 
-export function getInitializationStatus():
-  | { status: 'not-started' }
-  | { status: 'pending' }
-  | { status: 'success' }
-  | { status: 'failed'; error: Error } {
-  if (initState === 'failed') {
-    return { status: 'failed', error: initError ?? new Error('LSP initialisation failed') }
-  }
+export function getInitializationStatus(): { status: InitState } {
   return { status: initState }
 }
 
-export async function waitForInitialization(): Promise<void> {
-  if (initState !== 'pending' || initPromise === undefined) return
-  try {
-    await initPromise
-  } catch (err) {
-    passedOver(err)
-  }
+export async function waitForInitialization(): Promise<Error | undefined> {
+  if (requested && initState === 'not-started') initializeLspServerManager()
+  if (initState !== 'pending' || initPromise === undefined) return undefined
+  return initPromise
 }
 
-export function reinitializeLspServerManager(): Promise<LSPShutdownResult | undefined> {
+export function reinitializeLspServerManager(): Promise<{ stopped: LSPShutdownResult | undefined; failure: Error | undefined }> {
   if (restartPromise !== undefined) return restartPromise
-  if (initState === 'not-started') return Promise.resolve(undefined)
+  if (!requested) return Promise.resolve({ stopped: undefined, failure: undefined })
   const old = instance
   const initializing = initPromise
   const generation = ++initGeneration
   instance = undefined
   initState = 'pending'
-  initError = undefined
   restartPromise = (async () => {
     await initializing
     const stopped = await old?.shutdown()
-    if (generation !== initGeneration) return stopped
+    if (generation !== initGeneration) return { stopped, failure: undefined }
     initState = 'not-started'
     initializeLspServerManager()
-    await waitForInitialization()
-    return stopped
+    return { stopped, failure: await waitForInitialization() }
   })().catch((err: unknown) => {
+    const failure = err instanceof Error ? err : new Error(String(err))
     if (generation === initGeneration) {
-      initState = 'failed'
-      initError = err instanceof Error ? err : new Error(String(err))
-      logError(initError)
-      logForDebugging(`LSP manager restart failed: ${initError.message}`)
+      initState = 'not-started'
+      logError(failure)
+      logForDebugging(`LSP manager restart failed: ${failure.message}`)
     }
-    return undefined
+    return { stopped: undefined, failure }
   }).finally(() => {
     restartPromise = undefined
   })
-  initPromise = restartPromise.then(() => {})
+  initPromise = restartPromise.then(({ failure }) => failure)
   return restartPromise
 }
 
@@ -109,7 +93,7 @@ export async function shutdownLspServerManager(): Promise<void> {
   initGeneration++
   instance = undefined
   initState = 'not-started'
-  initError = undefined
+  requested = false
   initPromise = undefined
   try {
     await initializing
@@ -122,7 +106,7 @@ export async function shutdownLspServerManager(): Promise<void> {
 }
 
 export async function releaseLspDocumentsForContext(reason: string): Promise<number> {
-  const manager = getLspServerManager()
+  const manager = instance
   if (manager === undefined) return 0
   let closed = 0
   try {

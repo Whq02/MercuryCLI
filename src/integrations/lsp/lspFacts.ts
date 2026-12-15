@@ -5,8 +5,7 @@ import { getInitializationStatus, getLspServerManager } from './serverManagerLif
 
 export function processLspFacts(): LspFactsV1 {
   const init = getInitializationStatus()
-  if (init.status === 'failed') return { manager: 'failed', error: init.error.message }
-  const manager = getLspServerManager()
+  const manager = init.status === 'not-started' ? undefined : getLspServerManager()
   return {
     manager: init.status,
     servers: manager === undefined ? [] : [...manager.getAllServers()].map(([name, server]) => ({

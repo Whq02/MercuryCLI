@@ -4,7 +4,7 @@ import { basename, extname, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import type { Tool, ToolCall, ToolChecks, ToolEffect, ToolUseContext } from '../kit/tool.js'
-import { getInitializationStatus, getLspServerManager, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
+import { getLspServerManager, waitForInitialization } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { claimDiagnosticsLook } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { remedyForLanguageServer, serverTitle, unclaimedCause } from '../../integrations/lsp/failureWords.js'
@@ -84,7 +84,7 @@ function documentSymbolCounts(result: unknown[]): { resultCount: number; fileCou
 }
 
 async function runLspToolCall(name: LspToolName, input: LspInput, tool: Tool, context: ToolUseContext, messageId: UUID | undefined, requestWritePermission?: (path: string) => Promise<boolean>): Promise<Settled> {
-  if (getInitializationStatus().status === 'pending') await waitForInitialization()
+  const failure = await waitForInitialization()
   const operation = lspEngineOperation(name, input)
   const engineInput: Input = { ...input, operation }
   if (name === 'LspFormat' && operation === 'formatRange') {
@@ -92,7 +92,7 @@ async function runLspToolCall(name: LspToolName, input: LspInput, tool: Tool, co
     engineInput.character = 1
     engineInput.endCharacter = (text.split(/\r?\n/)[input.endLine! - 1]?.length ?? 0) + 1
   }
-  const settled = await runLspOperation(engineInput, tool, context, messageId, requestWritePermission)
+  const settled = await runLspOperation(engineInput, tool, context, messageId, failure, requestWritePermission)
   if (name === 'LspRead') settled.data.operation = input.operation!
   return settled
 }
@@ -379,6 +379,7 @@ async function runLspOperation(
   tool: Tool,
   context: ToolUseContext,
   messageId: UUID | undefined,
+  failure: Error | undefined,
   requestWritePermission?: (path: string) => Promise<boolean>,
 ): Promise<Settled> {
   const startedAt = Date.now()
@@ -386,10 +387,11 @@ async function runLspOperation(
   const filePath = input.filePath ?? ''
   const absolutePath = filePath ? foldDriveCase(expandPath(filePath)) : ''
 
-  const manager = getLspServerManager()
+  const manager = failure === undefined ? getLspServerManager() : undefined
   if (!manager) {
-    const result =
-      'The language-server manager is not initialised. This may indicate a startup issue; language features are unavailable.'
+    const result = failure !== undefined
+      ? `The language servers did not start: ${failure.message}`
+      : 'The language-server manager is not initialised. This may indicate a startup issue; language features are unavailable.'
     return {
       data: { operation: input.operation, result, filePath, outcome: 'failed' },
       effect: makeEffect(input.operation, 'failed', result, startedAt),
@@ -636,9 +638,9 @@ function lspCall(name: LspToolName): ToolCall<LspInput, Output> {
     const own = scopedLspInput(name, input)
     if (name === 'LspRead' && own.operation === 'impact') {
       const startedAt = Date.now()
-      if (getInitializationStatus().status === 'pending') await waitForInitialization()
+      const failure = await waitForInitialization()
       const { projectImpact } = await import('./workspace/impact.js')
-      const answer = await projectImpact(own, callTargets(own), getCwd(), getLspServerManager(), context)
+      const answer = await projectImpact(own, callTargets(own), getCwd(), failure === undefined ? getLspServerManager() : undefined, context)
       return { data: { operation: 'impact', filePath: own.filePath ?? '', ...answer }, effect: makeEffect('impact', answer.outcome, answer.result, startedAt) }
     }
     if (name === 'LspRead' && own.operation === 'check') {
