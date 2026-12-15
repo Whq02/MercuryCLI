@@ -226,7 +226,7 @@ export const editCall: ToolCall<FileEditInput, Output> = async (input, context, 
   const replaceAll = input.replace_all ?? false
 
   if (rawUpdated === null ? updatedFile === freshContent : rawUpdated === rawBefore) {
-    return noChangeAnswer({ context, input, usingHunks, mode, reportedOldString, reportedNewString, replaceAll, expandedPath, freshContent, userModified, readThrough, startedAt, anchorChecked })
+    return noChangeAnswer({ usingHunks, mode, reportedOldString, reportedNewString, replaceAll, expandedPath, freshContent, userModified, readThrough, startedAt, anchorChecked })
   }
 
   const reconciled = rawUpdated ?? (fileExists

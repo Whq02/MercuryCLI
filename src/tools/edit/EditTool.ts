@@ -100,14 +100,13 @@ export const EditTool = listedTool({
   },
   validateInput: listedCheck(EDIT_TOOL_NAME, 'validateInput'),
   mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
-    if (output.noChange !== undefined) {
-      let content = `No changes made to ${output.filePath}: the computed result is byte-identical to the current file content, so nothing was written. ${output.noChange.guidance}`
+    if (output.noChange) {
+      let content = `No changes made to ${output.filePath}: the computed result is byte-identical to the current file content, so nothing was written.`
       if (output.readThrough) content += `\n\n${output.readThrough}`
       return {
         tool_use_id: toolUseID,
         type: 'tool_result',
         content,
-        ...(output.noChange.stop ? { is_error: true } : {}),
       }
     }
     const modifiedClause = output.userModified ? ' (the user modified the change before accepting it)' : ''
@@ -150,7 +149,7 @@ export const EditTool = listedTool({
     }
   },
   extractSearchText(output: Output): string {
-    if (output.noChange !== undefined) return ''
+    if (output.noChange) return ''
     return output.structuredPatch
       .flatMap(hunk => hunk.lines.map(line => line.replace(/^[ +-]/, '')))
       .join('\n')

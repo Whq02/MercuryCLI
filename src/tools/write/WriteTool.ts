@@ -69,12 +69,11 @@ export const WriteTool = listedTool({
     }
     if (output.type === 'no-change') {
       const content =
-        `No changes were made to ${output.filePath}: the file content already matches what was provided, so nothing was written. ${output.noChange?.guidance ?? ''}`.trimEnd()
+        `No changes were made to ${output.filePath}: the file content already matches what was provided, so nothing was written.`
       return {
         tool_use_id: toolUseID,
         type: 'tool_result',
         content,
-        ...(output.noChange?.stop ? { is_error: true } : {}),
       }
     }
     let content =

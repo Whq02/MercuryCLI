@@ -100,7 +100,6 @@ export type Output = {
   changeView?: InlineChangeViewData
   creations?: string[]
   parseErrors?: string[]
-  repetitionStop?: boolean
 }
 
 
@@ -162,7 +161,6 @@ export const ChangeSetTool = listedTool({
       tool_use_id: toolUseId,
       type: 'tool_result' as const,
       content: output.result,
-      ...(output.repetitionStop === true && { is_error: true }),
     }
   },
   extractSearchText({ result, changeView }) {

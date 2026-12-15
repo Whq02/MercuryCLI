@@ -115,14 +115,6 @@ export const gitDiffSchema = lazySchema(() =>
   }),
 )
 
-const noChangeSchema = lazySchema(() =>
-  z.object({
-    streak: z.number(),
-    stop: z.boolean(),
-    guidance: z.string(),
-  }),
-)
-
 const editedLinesSchema = lazySchema(() =>
   z.object({
     what: z.string(),
@@ -166,7 +158,7 @@ export const outputSchema = lazySchema(() =>
     userModified: z.boolean(),
     replaceAll: z.boolean(),
     gitDiff: gitDiffSchema().optional(),
-    noChange: noChangeSchema().optional(),
+    noChange: z.literal(true).optional(),
     freshLineAnchors: z.string().optional(),
     staleRecovery: z.string().optional(),
     readThrough: z.string().optional(),

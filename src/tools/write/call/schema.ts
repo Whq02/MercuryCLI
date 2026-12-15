@@ -18,7 +18,6 @@ export type Output = {
   structuredPatch: FileEditOutput['structuredPatch']
   originalFile: string | null
   gitDiff?: FileEditOutput['gitDiff']
-  noChange?: FileEditOutput['noChange']
   parseError?: string
   diverged?: boolean
 }
@@ -30,13 +29,6 @@ export const outputSchema = z.object({
   structuredPatch: z.array(hunkSchema()),
   originalFile: z.string().nullable(),
   gitDiff: gitDiffSchema().optional(),
-  noChange: z
-    .object({
-      streak: z.number(),
-      stop: z.boolean(),
-      guidance: z.string(),
-    })
-    .optional(),
   parseError: z.string().optional(),
   diverged: z.boolean().optional(),
 })

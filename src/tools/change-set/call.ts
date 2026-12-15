@@ -41,10 +41,6 @@ import {
   rememberChangeSetPlan,
   setChangeSetPlanState,
 } from '../engines/change-transaction/changeSetStore.js'
-import {
-  recordNoChangeOutcome,
-  type RepetitionVerdict,
-} from '../engines/change-transaction/repetitionPolicy.js'
 import { mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
 import { getLspServerManager } from '../../integrations/lsp/serverManagerLifecycle.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
@@ -127,7 +123,6 @@ interface OpResult {
   changedPaths: string[]
   details?: Record<string, unknown>
   intent?: ChangeIntentProjection
-  repetitionStop?: boolean
   parseErrors?: string[]
 }
 
@@ -751,29 +746,14 @@ function storedPlanRoad(input: Input, owner: ReturnType<typeof ownerFromToolUseC
 
 function noChangeAnswer(owner: ReturnType<typeof ownerFromToolUseContext>, plan: ChangeSetPlan): OpResult {
   setChangeSetPlanState(owner, plan.id, 'no-change')
-  let verdict: RepetitionVerdict | null = null
-  for (const t of plan.targets) {
-    if (t.observedAnchor === null) continue
-    const v = recordNoChangeOutcome(owner, {
-      operation: 'file.changeSet',
-      path: t.canonicalPath,
-      revision: t.observedAnchor,
-      intentDigest: plan.digest.slice(0, 16),
-      displayPath: displayPath(t.canonicalPath),
-    })
-    if (verdict === null || v.streak < verdict.streak) verdict = v
-  }
-  const repetitionNote =
-    verdict && verdict.streak >= 2 ? ` ${verdict.guidance}` : ''
   return {
     op: 'apply',
-    result: `No changes needed — every member of plan ${plan.id} is already satisfied (${plan.noChangePaths.map(displayPath).join(', ')}). Nothing was written.${repetitionNote}`,
+    result: `No changes needed — every member of plan ${plan.id} is already satisfied (${plan.noChangePaths.map(displayPath).join(', ')}). Nothing was written.`,
     outcome: 'no-change',
     planId: plan.id,
     changeView: changeViewOf(plan, 'no-change'),
     effectOperation: 'file.changeSet',
     changedPaths: [],
-    ...(verdict?.atCeiling ? { repetitionStop: true } : {}),
     details: {
       planId: plan.id,
       planDigest: plan.digest.slice(0, 12),
@@ -1078,7 +1058,6 @@ export const changeSetCall: ToolCall<Input, Output> = async (input, context, _ca
     outcome: op.outcome,
     ...(op.planId !== undefined && { planId: op.planId }),
     ...(op.changeView !== undefined && { changeView: op.changeView }),
-    ...(op.repetitionStop === true && { repetitionStop: true }),
   }
   return {
     data: output,

@@ -1,12 +1,7 @@
 import { dirname } from 'node:path'
 
 import type { ToolCall } from '../../kit/tool.js'
-import {
-  recordNoChangeOutcome,
-  serializeIntentDigest,
-} from '../../engines/change-transaction/repetitionPolicy.js'
 import { checkSeenLines, clippedLinesRefusal, fileGeneration, generationOfWrittenBytes, recordWholeFileSeen, wholeFileSeen } from '../../engines/change-transaction/seenLines.js'
-import { mintFileAnchor } from '../../engines/change-transaction/snapshotAnchor.js'
 import { clearDeliveredDiagnosticsForFile, snapshotDiagnosticsBeforeWrite } from '../../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { getLspServerManager } from '../../../integrations/lsp/serverManagerLifecycle.js'
 import { runtimeKernel } from '../../../engine/runtime-kernel/runtimeKernel.js'
@@ -176,21 +171,12 @@ export const writeCall: ToolCall<Input, Output> = async (input, context, canUseT
   const producedBytes = Buffer.byteLength(producedContent, 'utf8')
 
   if (fileExists && rawContent === producedContent) {
-    const owner = ownerFromToolUseContext(context)
-    const verdict = recordNoChangeOutcome(owner, {
-      operation: 'file.write',
-      path: expandedPath,
-      revision: mintFileAnchor(normalizedContent),
-      intentDigest: serializeIntentDigest([input.content]),
-      displayPath: input.file_path,
-    })
     const data: Output = {
       type: 'no-change',
       filePath: expandedPath,
       content: input.content,
       structuredPatch: [],
       originalFile: normalizedContent,
-      noChange: { streak: verdict.streak, stop: verdict.atCeiling, guidance: verdict.guidance },
     }
     return {
       data,

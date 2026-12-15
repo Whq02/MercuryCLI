@@ -2,16 +2,11 @@ import type { ToolUseContext } from '../../kit/tool.js'
 import { applyHunks, formatHunkOutcomes, hunkEndingChanges, planApplyRegions, planHunks, spanText, type EditHunkInput } from '../../engines/change-transaction/hunks.js'
 import { fileGeneration } from '../../engines/change-transaction/seenLines.js'
 import {
-  recordNoChangeOutcome,
-} from '../../engines/change-transaction/repetitionPolicy.js'
-import {
   anchorDomainLines,
   formatFreshAnchorBlocks,
   lineAnchorsEnabled,
   parseHashedLinesSpelling,
 } from '../../engines/change-transaction/lineAnchors.js'
-import { mintFileAnchor } from '../../engines/change-transaction/snapshotAnchor.js'
-import { serializeIntentDigest } from '../../engines/change-transaction/repetitionPolicy.js'
 import { ownerFromToolUseContext } from '../../../engine/run-owner/resolveOwner.js'
 import { remoteMovedSinceRead } from '../../../platform/remote-file-target/target.js'
 import { plural } from '../../../platform/text/strings.js'
@@ -155,8 +150,6 @@ export function carriageReturnEdit(rawBefore: string, freshContent: string, inpu
 }
 
 type NoChangeFacts = {
-  context: ToolUseContext
-  input: FileEditInput
   usingHunks: boolean
   mode: EditMode
   reportedOldString: string
@@ -170,29 +163,7 @@ type NoChangeFacts = {
   anchorChecked: boolean
 }
 
-export function noChangeAnswer({ context, input, usingHunks, mode, reportedOldString, reportedNewString, replaceAll, expandedPath, freshContent, userModified, readThrough, startedAt, anchorChecked }: NoChangeFacts) {
-  const owner = ownerFromToolUseContext(context)
-  const intentDigest = serializeIntentDigest(
-    usingHunks
-      ? [
-          input.expected_anchor ?? '',
-          ...(input.hunks as EditHunkInput[]).flatMap(hunk => [
-            hunk.lines,
-            hunk.replace,
-            hunk.insert ?? '',
-          ]),
-        ]
-      : mode === 'exact'
-        ? [reportedOldString, reportedNewString, replaceAll]
-        : [mode, input.section ?? '', input.append ?? '', input.new_string ?? ''],
-  )
-  const verdict = recordNoChangeOutcome(owner, {
-    operation: 'file.edit',
-    path: expandedPath,
-    revision: mintFileAnchor(freshContent),
-    intentDigest,
-    displayPath: input.file_path,
-  })
+export function noChangeAnswer({ usingHunks, mode, reportedOldString, reportedNewString, replaceAll, expandedPath, freshContent, userModified, readThrough, startedAt, anchorChecked }: NoChangeFacts) {
   const data: Output = {
     filePath: expandedPath,
     oldString: reportedOldString,
@@ -201,7 +172,7 @@ export function noChangeAnswer({ context, input, usingHunks, mode, reportedOldSt
     structuredPatch: [],
     userModified,
     replaceAll,
-    noChange: { streak: verdict.streak, stop: verdict.atCeiling, guidance: verdict.guidance },
+    noChange: true as const,
     ...(readThrough !== undefined ? { readThrough } : {}),
   }
   return {

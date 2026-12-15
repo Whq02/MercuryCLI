@@ -5,8 +5,6 @@ import { pathToFileURL } from 'node:url'
 import { crc32, deflateRawSync } from 'node:zlib'
 
 import { assertLeaseAllowsWrite, writeUnderLease } from '../../crew/leases/door.js'
-import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
-import { recordNoChangeOutcome, serializeIntentDigest } from '../engines/change-transaction/repetitionPolicy.js'
 import { checkAnchor, mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
 import { runtimeKernel } from '../../engine/runtime-kernel/runtimeKernel.js'
 import { countLinesChanged, getPatchForDisplay, getPatchFromContents } from '../../platform/text/diff.js'
@@ -631,20 +629,12 @@ type WriteEffect = {
 }
 
 function noChangeWrite(
-  context: ToolUseContext,
   target: WritableTarget,
   currentText: string,
   content: string,
   startedAt: number,
   evidence: string,
 ): { data: FileWriteOutput; effect: WriteEffect } {
-  const verdict = recordNoChangeOutcome(ownerFromToolUseContext(context), {
-    operation: 'file.write',
-    path: target.canonicalPath,
-    revision: mintFileAnchor(currentText),
-    intentDigest: serializeIntentDigest([content]),
-    displayPath: target.rawPath,
-  })
   return {
     data: {
       type: 'no-change',
@@ -652,7 +642,6 @@ function noChangeWrite(
       content,
       structuredPatch: [],
       originalFile: currentText,
-      noChange: { streak: verdict.streak, stop: verdict.atCeiling, guidance: verdict.guidance },
     },
     effect: { outcome: 'no-change', operation: 'file.write', changedPaths: [], evidence, startedAt, completedAt: Date.now() },
   }
@@ -821,7 +810,7 @@ export async function callStructuredWriteTarget(
   if (target.kind === 'zip-entry') {
     const state = readZipEntryState(target.hostPath, target.entryName)
     if (state.exists && state.text === content) {
-      return noChangeWrite(context, target, state.text, content, startedAt, 'the zip entry already holds the exact bytes; nothing was written')
+      return noChangeWrite(target, state.text, content, startedAt, 'the zip entry already holds the exact bytes; nothing was written')
     }
     if (state.exists) {
       const evidence = structuredReadEvidence(context, target, state.text, null, 'write')
@@ -846,7 +835,7 @@ export async function callStructuredWriteTarget(
   return withSqliteRow(target, async (db, state) => {
     const changes = plannedRowChanges(state, target.table, wanted)
     if (state.row !== null && changes.length === 0) {
-      return noChangeWrite(context, target, state.text, content, startedAt, 'the row already holds these column values; nothing was written')
+      return noChangeWrite(target, state.text, content, startedAt, 'the row already holds these column values; nothing was written')
     }
     if (state.row !== null) {
       const evidence = structuredReadEvidence(context, target, state.text, null, 'write')
@@ -991,13 +980,6 @@ export async function callStructuredEditTarget(
     return { ...planned, occurrences: replaceAll ? freshContent.split(actualOld).length - 1 : 1 }
   }
   const noChange = (freshContent: string, evidence: string): { data: FileEditOutput; effect: EditEffect } => {
-    const verdict = recordNoChangeOutcome(ownerFromToolUseContext(context), {
-      operation: 'file.edit',
-      path: target.canonicalPath,
-      revision: mintFileAnchor(freshContent),
-      intentDigest: serializeIntentDigest([oldString, newString, replaceAll]),
-      displayPath: target.rawPath,
-    })
     return {
       data: {
         filePath: target.canonicalPath,
@@ -1007,7 +989,7 @@ export async function callStructuredEditTarget(
         structuredPatch: [],
         userModified: Boolean(context.userModifiedInput),
         replaceAll,
-        noChange: { streak: verdict.streak, stop: verdict.atCeiling, guidance: verdict.guidance },
+        noChange: true,
       },
       effect: {
         outcome: 'no-change',
