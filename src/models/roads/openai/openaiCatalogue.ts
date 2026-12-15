@@ -12,10 +12,6 @@ import { catalogueTrafficVerdict, connectToBrowseReason } from '../catalogueGate
 import { fetchOpenaiLiveModels, type OpenaiLiveModel } from './openaiClient.js'
 import { noteOpenaiSourceIdentity } from './openaiLimitState.js'
 
-
-export const APEX_ARCHITECTURE_EPOCH = 'apex-1'
-export const OPENAI_ADAPTER_DIGEST = 'openai-responses-adapter@1:sse-fold@1:stateless-replay'
-
 import {
   gptDisplayPin,
   gptOtherEndpointOf,
@@ -43,7 +39,6 @@ export {
 } from '../../facts/pins/gptPins.js'
 export type { GptDisplayPin, GptModelIdentity } from '../../facts/pins/gptPins.js'
 
-
 const OPENAI_CATALOGUE_TTL_MS = 5 * 60_000
 
 export interface OpenaiCatalogueSnapshot {
@@ -59,7 +54,6 @@ const catalogueInFlight = new Map<string, Promise<OpenaiCatalogueSnapshot | null
 function storeSnapshot(identity: string, snapshot: OpenaiCatalogueSnapshot): void {
   catalogueCache.set(identity, snapshot)
 }
-
 
 function catalogueIdentity(sourceKind: OpenaiAccountSourceKind, env?: NodeJS.ProcessEnv): string {
   return `${sourceKind}:${openaiSourceIdentity(sourceKind, env)}`
@@ -179,7 +173,6 @@ export function adoptOpenaiCatalogueFact(fact: unknown, ): boolean {
     return false
   }
 }
-
 
 export const APEX_GPT_ROLES = [
   'primary',
@@ -344,8 +337,6 @@ export function getGptSeatAvailability(opts?: { fetch?: boolean }): GptSeatAvail
   }
   return { state: 'ready', ids, source: account.label, sourceKind: account.kind }
 }
-
-
 
 export interface GptReasoningProfile {
   wireEffort?: string

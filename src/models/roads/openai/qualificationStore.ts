@@ -1,134 +1,41 @@
-import { createHash } from 'crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
-import {
-  APEX_ARCHITECTURE_EPOCH,
-  OPENAI_ADAPTER_DIGEST,
-  type ApexGptRole,
-} from './openaiCatalogue.js'
 import type { OpenaiAccountSourceKind } from './openaiAccounts.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
-
-const ROLE_CAPABILITIES: Record<ApexGptRole, readonly string[]> = {
-  primary: [
-    'persistent-foreground-conversation',
-    'per-turn-model-selection',
-    'per-turn-live-effort',
-    'streamed-assistant-text',
-    'cancellation-exactly-once-settlement',
-    'project-cwd+instructions',
-    'behaviour-contract-delivery',
-    'session-persist+resume',
-    'transport-interruption-recovery',
-    'usage-projection',
-    'compaction+branch-continuity',
-    'tool-projection',
-    'headless+interactive-output',
-    'switch-transition-receipts',
-    'no-lost-input+no-duplicate-events',
-  ],
-  specialist: ['bounded-job-execution', 'structured-result-return', 'worktree-law', 'role-tool-denials'],
-}
-
-function roleCapabilityDigest(role: ApexGptRole): string {
-  const capabilities = (ROLE_CAPABILITIES as Partial<Record<string, readonly string[]>>)[role]
-  if (capabilities === undefined) return 'rc1-retired-role'
-  const hash = createHash('sha256')
-  for (const capability of capabilities) {
-    hash.update(capability)
-    hash.update('')
-  }
-  return `rc1-${hash.digest('hex').slice(0, 16)}`
-}
-
-
-interface StoredQualificationReceipt {
-  modelId: string
-  role: ApexGptRole
-  sourceKind: OpenaiAccountSourceKind
-  adapterDigest: string
-  architectureEpoch: string
-  roleCapabilityDigest: string
-  behaviourContractDigest?: string
-  liveEffort?: string
-  responseId?: string
-  displayName?: string
-  qualifiedAtMs: number
-}
-
-interface QualificationFile {
+interface WireEffortFile {
   version: number
-  receipts: StoredQualificationReceipt[]
   wireEfforts?: StoredWireEffortVocabulary[]
   [k: string]: unknown
 }
 
 const FILE_VERSION = 1
 const FILE_NAME = '.apex-qualification.json'
-const MAX_RECEIPTS = 64
 
 function filePath(): string {
   return join(getAuthConfigHomeDir(), FILE_NAME)
 }
 
-function readFile(): QualificationFile {
+function readFile(): WireEffortFile {
   let raw: string
   try {
     raw = readFileSync(filePath(), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { version: FILE_VERSION, receipts: [] }
+      return { version: FILE_VERSION }
     }
     throw error
   }
   try {
     const parsed = JSON.parse(raw) as unknown
-    if (typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as QualificationFile).receipts)) {
-      return parsed as QualificationFile
+    if (typeof parsed === 'object' && parsed !== null) {
+      return parsed as WireEffortFile
     }
   } catch (error) {
     passedOver(error)
   }
-  return { version: FILE_VERSION, receipts: [] }
-}
-
-export function recordLiveQualification(i: {
-  modelId: string
-  role: ApexGptRole
-  sourceKind: OpenaiAccountSourceKind
-  behaviourContractDigest?: string
-  liveEffort?: string
-  responseId?: string
-  displayName?: string
-}): StoredQualificationReceipt | undefined {
-  const receipt: StoredQualificationReceipt = {
-    modelId: i.modelId.toLowerCase(),
-    role: i.role,
-    sourceKind: i.sourceKind,
-    adapterDigest: OPENAI_ADAPTER_DIGEST,
-    architectureEpoch: APEX_ARCHITECTURE_EPOCH,
-    roleCapabilityDigest: roleCapabilityDigest(i.role),
-    ...(i.behaviourContractDigest ? { behaviourContractDigest: i.behaviourContractDigest } : {}),
-    ...(i.liveEffort ? { liveEffort: i.liveEffort } : {}),
-    ...(i.responseId ? { responseId: i.responseId } : {}),
-    ...(i.displayName ? { displayName: i.displayName } : {}),
-    qualifiedAtMs: Date.now(),
-  }
-  try {
-    const file = readFile()
-    const kept = file.receipts.filter(
-      r => !(r.modelId === receipt.modelId && r.role === receipt.role && r.sourceKind === receipt.sourceKind),
-    )
-    kept.push(receipt)
-    while (kept.length > MAX_RECEIPTS) kept.shift()
-    writeFileSync(filePath(), JSON.stringify({ ...file, version: FILE_VERSION, receipts: kept }, null, 2) + '\n', 'utf8')
-    return receipt
-  } catch (error) {
-    passedOver(error)
-    return undefined
-  }
+  return { version: FILE_VERSION }
 }
 
 const WIRE_EFFORT_MEMORY_PROBE_MS = 24 * 60 * 60 * 1000
