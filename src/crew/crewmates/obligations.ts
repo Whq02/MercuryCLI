@@ -69,10 +69,10 @@ function projectKey(): string {
 
 export type ObligationStoreScope = 'switchboard'
 
-const obligationStore = defineStore<ObligationFileV1, [dir?: string, scope?: ObligationStoreScope]>({
+const obligationStore = defineStore<ObligationFileV1, [scope?: ObligationStoreScope]>({
   name: 'crew-obligations',
-  path: (dir?: string, scope?: ObligationStoreScope) =>
-    join(crewStoreRoot(dir), scope === 'switchboard' ? 'obligations-switchboard.json' : `obligations-${projectKey()}.json`),
+  path: (scope?: ObligationStoreScope) =>
+    join(crewStoreRoot(), scope === 'switchboard' ? 'obligations-switchboard.json' : `obligations-${projectKey()}.json`),
   schemaVersion: 1,
   decode: raw => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -105,7 +105,6 @@ export interface UpsertObligationArgs {
   answerShape?: string
   urgency?: 'normal' | 'high'
   expiresAtMs?: number
-  dir?: string
   scope?: ObligationStoreScope
 }
 
@@ -124,7 +123,7 @@ function retainBounded(obligations: Record<string, ObligationV1>): Record<string
 export async function upsertObligation(
   args: UpsertObligationArgs,
 ): Promise<{ obligationId: string; revision: number; reraised: boolean }> {
-  const store = obligationStore(args.dir, args.scope)
+  const store = obligationStore(args.scope)
   return store.update<{ obligationId: string; revision: number; reraised: boolean }>(current => {
     const now = Date.now()
     const existing = Object.values(current.obligations).find(
@@ -201,7 +200,7 @@ export interface RecordSettledObligationArgs extends UpsertObligationArgs {
 export async function recordSettledObligation(
   args: RecordSettledObligationArgs,
 ): Promise<{ obligationId: string; revision: number; minted: boolean }> {
-  const store = obligationStore(args.dir, args.scope)
+  const store = obligationStore(args.scope)
   return store.update<{ obligationId: string; revision: number; minted: boolean }>(current => {
     const now = Date.now()
     const by = args.settlement.by !== undefined ? { by: args.settlement.by } : {}
@@ -246,12 +245,11 @@ export interface OpenObligationsScope {
   sessionId?: string
   owner?: string
   principal?: string
-  dir?: string
   scope?: ObligationStoreScope
 }
 
 export async function openObligations(scope?: OpenObligationsScope): Promise<ObligationV1[]> {
-  const file = await obligationStore(scope?.dir, scope?.scope).read()
+  const file = await obligationStore(scope?.scope).read()
   return Object.values(file.obligations)
     .filter(o => o.status === 'open')
     .filter(o => (scope?.sessionId !== undefined ? o.sessionId === scope.sessionId : true))
@@ -266,9 +264,9 @@ export async function openObligations(scope?: OpenObligationsScope): Promise<Obl
 
 export async function obligationOf(
   obligationId: string,
-  opts?: { dir?: string; scope?: ObligationStoreScope },
+  opts?: { scope?: ObligationStoreScope },
 ): Promise<ObligationV1 | null> {
-  const file = await obligationStore(opts?.dir, opts?.scope).read()
+  const file = await obligationStore(opts?.scope).read()
   return file.obligations[obligationId] ?? null
 }
 
@@ -279,7 +277,6 @@ export interface ResolveObligationOutcome {
   resumptionRef?: string
   supersededBy?: string
   stillDue?: () => boolean
-  dir?: string
   scope?: ObligationStoreScope
 }
 
@@ -287,7 +284,7 @@ export async function resolveObligation(
   obligationId: string,
   outcome: ResolveObligationOutcome,
 ): Promise<{ settled: boolean; status: ObligationStatus | 'unknown' }> {
-  const store = obligationStore(outcome.dir, outcome.scope)
+  const store = obligationStore(outcome.scope)
   return store.update<{ settled: boolean; status: ObligationStatus | 'unknown' }>(current => {
     const row = current.obligations[obligationId]
     if (!row) return { next: current, result: { settled: false, status: 'unknown' } }
@@ -336,7 +333,7 @@ export async function resolveObligationByRef(
   ref: string,
   outcome: ResolveObligationOutcome,
 ): Promise<{ settled: boolean; status: ObligationStatus | 'unknown' }> {
-  const store = obligationStore(outcome.dir, outcome.scope)
+  const store = obligationStore(outcome.scope)
   const open = await store.read().then(f =>
     Object.values(f.obligations).find(o => o.ref === ref && o.status === 'open'),
   )
@@ -347,9 +344,9 @@ export async function resolveObligationByRef(
 export async function redirectObligation(
   obligationId: string,
   toOwner: string,
-  opts?: { by?: string; dir?: string; scope?: ObligationStoreScope },
+  opts?: { by?: string; scope?: ObligationStoreScope },
 ): Promise<{ redirected: boolean; status: ObligationStatus | 'unknown' }> {
-  const store = obligationStore(opts?.dir, opts?.scope)
+  const store = obligationStore(opts?.scope)
   return store.update<{ redirected: boolean; status: ObligationStatus | 'unknown' }>(current => {
     const row = current.obligations[obligationId]
     if (!row) return { next: current, result: { redirected: false, status: 'unknown' } }
@@ -367,14 +364,14 @@ export async function redirectObligation(
   })
 }
 
-export function subscribeObligations(cb: () => void, opts?: { dir?: string; scope?: ObligationStoreScope }): () => void {
-  return obligationStore(opts?.dir, opts?.scope).subscribe(() => cb(), { immediate: false })
+export function subscribeObligations(cb: () => void, opts?: { scope?: ObligationStoreScope }): () => void {
+  return obligationStore(opts?.scope).subscribe(() => cb(), { immediate: false })
 }
 
 let legacyFoldDone = false
-export async function foldLegacyObligationsIntoSwitchboardScope(dir?: string): Promise<number> {
+export async function foldLegacyObligationsIntoSwitchboardScope(): Promise<number> {
   if (legacyFoldDone) return 0
-  const ambient = await obligationStore(dir).read()
+  const ambient = await obligationStore().read()
   const open = Object.values(ambient.obligations).filter(o => o.status === 'open')
   let moved = 0
   for (const row of open) {
@@ -386,13 +383,11 @@ export async function foldLegacyObligationsIntoSwitchboardScope(dir?: string): P
       ...(row.principals.length > 0 ? { principals: row.principals } : {}),
       ...(row.urgency !== undefined ? { urgency: row.urgency } : {}),
       ...(row.expiresAtMs !== undefined ? { expiresAtMs: row.expiresAtMs } : {}),
-      ...(dir !== undefined ? { dir } : {}),
       scope: 'switchboard',
     })
     await resolveObligation(row.obligationId, {
       kind: 'superseded',
       by: 'switchboard-scope-fold',
-      ...(dir !== undefined ? { dir } : {}),
     })
     moved += 1
   }

@@ -28,13 +28,8 @@ interface BoardControlOutcomeV1 {
   detail?: string
 }
 
-interface BoardControlDeps {
-  crewDir?: string
-}
-
 export async function executeBoardControl(
   decision: BoardControlV1,
-  deps: BoardControlDeps = {},
 ): Promise<BoardControlOutcomeV1> {
   switch (decision.verb) {
     case 'session.pause':
@@ -169,7 +164,6 @@ export async function executeBoardControl(
         by: decision.by,
         resumptionRef: decision.clientMessageId,
         scope: 'switchboard',
-        ...(deps.crewDir !== undefined ? { dir: deps.crewDir } : {}),
       } as Parameters<typeof obligations.resolveObligation>[1])
       return {
         verb: decision.verb,

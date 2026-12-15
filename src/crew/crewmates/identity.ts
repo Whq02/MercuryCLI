@@ -86,14 +86,13 @@ function projectKey(): string {
   return createHash('sha256').update(getCwd()).digest('hex').slice(0, 16)
 }
 
-export function crewStoreRoot(dir?: string): string {
-  if (dir !== undefined) return dir
+export function crewStoreRoot(): string {
   return join(getMercuryHome(), 'crew')
 }
 
-const crewIdentityStore = defineStore<CrewIdentityFile, [dir?: string]>({
+const crewIdentityStore = defineStore<CrewIdentityFile, []>({
   name: 'crew-identity',
-  path: (dir?: string) => join(crewStoreRoot(dir), `${projectKey()}.json`),
+  path: () => join(crewStoreRoot(), `${projectKey()}.json`),
   schemaVersion: AGENT_IDENTITY_SCHEMA,
   decode: raw => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -173,12 +172,11 @@ export interface EnsureAgentArgs {
     observedRevision?: string
   }
   visualToken?: string
-  dir?: string
 }
 
 export async function ensureAgentIdentity(args: EnsureAgentArgs): Promise<AgentIdentityV1> {
   assertBindablePrincipal(args.binding.bindingKind, args.binding.bindingId)
-  const store = crewIdentityStore(args.dir)
+  const store = crewIdentityStore()
   return store.update(current => {
     const key = bindingKeyOf(args.binding.bindingKind, args.binding.bindingId)
     const bound = current.bindings[key]
@@ -231,7 +229,6 @@ export async function ensureAgentIdentity(args: EnsureAgentArgs): Promise<AgentI
 
 export async function resolveAgent(
   ref: string | { bindingKind: AgentBindingKind; bindingId: string },
-  opts?: { dir?: string },
 ): Promise<CrewAgentId | null> {
   let key: string
   if (typeof ref === 'string') {
@@ -243,7 +240,7 @@ export async function resolveAgent(
   } else {
     key = bindingKeyOf(ref.bindingKind, ref.bindingId)
   }
-  const state = await crewIdentityStore(opts?.dir).read()
+  const state = await crewIdentityStore().read()
   const bound = state.bindings[key]
   return bound ? (bound.agentId as CrewAgentId) : null
 }
@@ -260,10 +257,9 @@ export async function bindAgent(
     adapterKind?: string
     observedRevision?: string
   },
-  opts?: { dir?: string },
 ): Promise<BindReceipt> {
   assertBindablePrincipal(binding.bindingKind, binding.bindingId)
-  const store = crewIdentityStore(opts?.dir)
+  const store = crewIdentityStore()
   return store.update<BindReceipt>(current => {
     if (!current.agents[agentId]) {
       return { next: current, result: { ok: false as const, reason: 'unknown-agent' as const } }
@@ -301,9 +297,8 @@ export async function linkAgentRole(
   agentId: CrewAgentId,
   role: AgentRole,
   ownerRef: string,
-  opts?: { dir?: string },
 ): Promise<AgentRoleLinkV1> {
-  const store = crewIdentityStore(opts?.dir)
+  const store = crewIdentityStore()
   return store.update(current => {
     const active = current.roles.find(
       l => l.agentId === agentId && l.role === role && l.ownerRef === ownerRef && l.activeUntil === undefined,
@@ -342,9 +337,8 @@ export async function registerAgentSession(
     worktreeRef?: string
     parentSessionId?: string
   },
-  opts?: { dir?: string },
 ): Promise<AgentSessionV1> {
-  const store = crewIdentityStore(opts?.dir)
+  const store = crewIdentityStore()
   return store.update(current => {
     const existing = current.sessions[args.sessionId]
     if (existing) {
@@ -395,8 +389,8 @@ export async function registerAgentSession(
   })
 }
 
-export async function endAgentSession(sessionId: string, opts?: { dir?: string }): Promise<void> {
-  const store = crewIdentityStore(opts?.dir)
+export async function endAgentSession(sessionId: string): Promise<void> {
+  const store = crewIdentityStore()
   await store.mutate(current => {
     const s = current.sessions[sessionId]
     if (!s || s.endedAt !== undefined) return current
@@ -409,35 +403,32 @@ export async function endAgentSession(sessionId: string, opts?: { dir?: string }
 
 export async function agentOf(
   agentId: CrewAgentId,
-  opts?: { dir?: string },
 ): Promise<AgentIdentityV1 | null> {
-  const state = await crewIdentityStore(opts?.dir).read()
+  const state = await crewIdentityStore().read()
   return state.agents[agentId] ?? null
 }
 
-export async function listAgents(opts?: { dir?: string }): Promise<AgentIdentityV1[]> {
-  const state = await crewIdentityStore(opts?.dir).read()
+export async function listAgents(): Promise<AgentIdentityV1[]> {
+  const state = await crewIdentityStore().read()
   return Object.values(state.agents)
 }
 
 export async function listAgentBindings(
   agentId: CrewAgentId,
-  opts?: { dir?: string },
 ): Promise<AgentBindingV1[]> {
-  const state = await crewIdentityStore(opts?.dir).read()
+  const state = await crewIdentityStore().read()
   return Object.values(state.bindings).filter(b => b.agentId === agentId)
 }
 
 export async function listAgentRoles(
   agentId: CrewAgentId,
-  opts?: { dir?: string },
 ): Promise<AgentRoleLinkV1[]> {
-  const state = await crewIdentityStore(opts?.dir).read()
+  const state = await crewIdentityStore().read()
   return state.roles.filter(l => l.agentId === agentId)
 }
 
-export async function listAgentSessions(opts?: { dir?: string }): Promise<AgentSessionV1[]> {
-  const state = await crewIdentityStore(opts?.dir).read()
+export async function listAgentSessions(): Promise<AgentSessionV1[]> {
+  const state = await crewIdentityStore().read()
   return Object.values(state.sessions)
 }
 
@@ -460,7 +451,6 @@ export function displayLabelsOf(agents: readonly AgentIdentityV1[]): Map<CrewAge
 }
 
 export async function migrateLegacyIdentities(opts?: {
-  dir?: string
 }): Promise<IdentityMigrationReceiptV1> {
   const sources: Record<string, number> = {}
   const notes: string[] = []
@@ -470,9 +460,8 @@ export async function migrateLegacyIdentities(opts?: {
   const main = await ensureAgentIdentity({
     displayName: assistant.name ?? 'Mercury',
     binding: { bindingKind: 'principal', bindingId: assistant.id },
-    ...(opts?.dir !== undefined ? { dir: opts.dir } : {}),
   })
-  await linkAgentRole(main.agentId, 'main', 'session:main', opts)
+  await linkAgentRole(main.agentId, 'main', 'session:main')
   sources['assistant-principal'] = 1
 
   notes.push(
@@ -485,7 +474,7 @@ export async function migrateLegacyIdentities(opts?: {
     sources,
     notes,
   }
-  await crewIdentityStore(opts?.dir).mutate(current => ({ ...current, migration: receipt }))
+  await crewIdentityStore().mutate(current => ({ ...current, migration: receipt }))
   return receipt
 }
 

@@ -110,7 +110,6 @@ interface AttachedSeat {
 
 interface LiveSeat extends AttachedSeat {
   transport: ExternalSeatTransport
-  dir?: string
   eventUnsub?: () => void
   lifecycleUnsub?: () => void
   sessionIdentityUnsub?: () => void
@@ -200,7 +199,7 @@ export function lastSeatTurn(seatId: string): SeatTurnSettlement | null {
   return seats.lastTurns.get(seatId) ?? null
 }
 
-function wireSeatSubscriptions(live: LiveSeat, dirOpt: { dir: string } | undefined): void {
+function wireSeatSubscriptions(live: LiveSeat): void {
   const { transport, seatId } = live
   transport.bindSeat?.({
     seatId,
@@ -235,14 +234,13 @@ function wireSeatSubscriptions(live: LiveSeat, dirOpt: { dir: string } | undefin
       if (state !== 'connected') {
         seats.withdrawSeatAsks(seatId)
         invalidateCapabilities(seatId, `lifecycle:${state}`)
-        void endAgentSession(live.externalSessionId ?? live.seatId, live.dir !== undefined ? { dir: live.dir } : undefined).catch(e =>
+        void endAgentSession(live.externalSessionId ?? live.seatId).catch(e =>
           logForDebugging(`[crew/seatBridge] session close on lifecycle loss failed (ignored): ${e}`),
         )
         void import('./descriptor.js')
           .then(d =>
             d.retireSessionDescriptor(
               live.externalSessionId ?? live.seatId,
-              live.dir !== undefined ? { dir: live.dir } : undefined,
             ),
           )
           .catch(e =>
@@ -256,7 +254,7 @@ function wireSeatSubscriptions(live: LiveSeat, dirOpt: { dir: string } | undefin
       void (async () => {
         if (live.externalSessionId === externalSessionId) return
         const provenId = `${transport.adapterKind}:${externalSessionId}`
-        const existing = await resolveAgent({ bindingKind: 'adapter', bindingId: provenId }, dirOpt)
+        const existing = await resolveAgent({ bindingKind: 'adapter', bindingId: provenId })
         if (existing) {
           live.agentId = existing
         } else {
@@ -268,7 +266,6 @@ function wireSeatSubscriptions(live: LiveSeat, dirOpt: { dir: string } | undefin
               adapterKind: transport.adapterKind,
               observedRevision: live.revision,
             },
-            dirOpt,
           )
           if (!receipt.ok) {
             logForDebugging(
@@ -277,13 +274,13 @@ function wireSeatSubscriptions(live: LiveSeat, dirOpt: { dir: string } | undefin
             return
           }
         }
-        await registerAgentSession({ sessionId: externalSessionId, agentId: live.agentId }, dirOpt)
+        await registerAgentSession({ sessionId: externalSessionId, agentId: live.agentId })
         const placeholderSessionId = live.externalSessionId ?? live.seatId
         live.externalSessionId = externalSessionId
         const d = await import('./descriptor.js')
-        await d.publishSessionDescriptor({ agentId: live.agentId, sessionId: externalSessionId }, dirOpt)
+        await d.publishSessionDescriptor({ agentId: live.agentId, sessionId: externalSessionId })
         if (placeholderSessionId !== externalSessionId) {
-          await d.retireSessionDescriptor(placeholderSessionId, dirOpt)
+          await d.retireSessionDescriptor(placeholderSessionId)
         }
       })().catch(e => logForDebugging(`[crew/seatBridge] session identity bind failed (ignored): ${e}`))
     })
@@ -297,14 +294,13 @@ function wireSeatSubscriptions(live: LiveSeat, dirOpt: { dir: string } | undefin
 
 export async function attachExternalSeat(
   transport: ExternalSeatTransport,
-  opts?: { displayName?: string; dir?: string },
+  opts?: { displayName?: string },
 ): Promise<AttachedSeat> {
   if (!crewDirectoryEnabled()) {
     throw new Error('the crew directory is disabled (MERCURY_CREW_DIRECTORY=0)')
   }
   const handshake = await transport.handshake()
   const seatId = `seat-${randomUUID().replace(/-/g, '').slice(0, 12)}`
-  const dirOpt = opts?.dir !== undefined ? { dir: opts.dir } : undefined
   try {
     const stableId = handshake.externalSessionId
       ? `${transport.adapterKind}:${handshake.externalSessionId}`
@@ -318,7 +314,6 @@ export async function attachExternalSeat(
         adapterKind: transport.adapterKind,
         observedRevision: handshake.revision,
       },
-      ...(opts?.dir !== undefined ? { dir: opts.dir } : {}),
     })
     await bindAgent(
       identity.agentId,
@@ -328,20 +323,17 @@ export async function attachExternalSeat(
         adapterKind: transport.adapterKind,
         observedRevision: handshake.revision,
       },
-      dirOpt,
     )
     await registerAgentSession(
       {
         sessionId: handshake.externalSessionId ?? seatId,
         agentId: identity.agentId,
       },
-      dirOpt,
     )
     void import('./descriptor.js')
       .then(d =>
         d.publishSessionDescriptor(
           { agentId: identity.agentId, sessionId: handshake.externalSessionId ?? seatId },
-          opts?.dir !== undefined ? { dir: opts.dir } : undefined,
         ),
       )
       .catch(e => logForDebugging(`[crew/seatBridge] descriptor publish failed (ignored): ${e}`))
@@ -365,10 +357,9 @@ export async function attachExternalSeat(
       attachedAt: Date.now(),
       lifecycle: 'connected',
       declaresIdempotentDelivery: transport.declaresIdempotentDelivery === true,
-      ...(opts?.dir !== undefined ? { dir: opts.dir } : {}),
       transport,
     }
-    wireSeatSubscriptions(live, dirOpt)
+    wireSeatSubscriptions(live)
     seats.live.set(seatId, live)
     return toView(live)
   } catch (e) {
@@ -465,15 +456,14 @@ export async function detachExternalSeat(seatId: string): Promise<boolean> {
   forgetCapabilities(seatId)
   seats.live.delete(seatId)
   const sessionId = live.externalSessionId ?? live.seatId
-  const dirOpt = live.dir !== undefined ? { dir: live.dir } : undefined
   try {
-    await endAgentSession(sessionId, dirOpt)
+    await endAgentSession(sessionId)
   } catch (e) {
     logForDebugging(`[crew/seatBridge] session close on detach failed (ignored): ${e}`)
   }
   try {
     const d = await import('./descriptor.js')
-    await d.retireSessionDescriptor(sessionId, dirOpt)
+    await d.retireSessionDescriptor(sessionId)
   } catch (e) {
     logForDebugging(`[crew/seatBridge] descriptor retire on detach failed, the seat stays listed as live: ${e}`)
   }

@@ -26,10 +26,10 @@ function projectKey(): string {
   return createHash('sha256').update(getCwd()).digest('hex').slice(0, 16)
 }
 
-const descriptorStore = defineStore<DescriptorFile, [dir?: string]>({
+const descriptorStore = defineStore<DescriptorFile, []>({
   name: 'crew-session-descriptors',
-  path: (dir?: string) =>
-    join(crewStoreRoot(dir), `descriptors-${projectKey()}.json`),
+  path: () =>
+    join(crewStoreRoot(), `descriptors-${projectKey()}.json`),
   schemaVersion: 1,
   decode: raw => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -55,9 +55,8 @@ export async function publishSessionDescriptor(
     missionRef?: string
     worktreeRef?: string
   },
-  opts?: { dir?: string },
 ): Promise<SessionDescriptorV1> {
-  const store = descriptorStore(opts?.dir)
+  const store = descriptorStore()
   return store.update<SessionDescriptorV1>(current => {
     const existing = current.descriptors[args.sessionId]
     if (
@@ -110,9 +109,8 @@ export async function publishSessionDescriptor(
 
 export async function retireSessionDescriptor(
   sessionId: string,
-  opts?: { dir?: string },
 ): Promise<void> {
-  const store = descriptorStore(opts?.dir)
+  const store = descriptorStore()
   await store.mutate(current => {
     const d = current.descriptors[sessionId]
     if (!d || d.retiredAt !== undefined) return current
@@ -124,9 +122,8 @@ export async function retireSessionDescriptor(
 }
 
 export async function listSessionDescriptors(opts?: {
-  dir?: string
 }): Promise<SessionDescriptorV1[]> {
-  const file = await descriptorStore(opts?.dir).read()
+  const file = await descriptorStore().read()
   return Object.values(file.descriptors)
 }
 

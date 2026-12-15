@@ -104,10 +104,10 @@ function isDeliveryReceipt(v: unknown): v is DeliveryReceiptV1 {
 
 const droppedReceiptRowsNamed = new Set<string>()
 
-const receiptStore = defineStore<ReceiptFile, [dir?: string]>({
+const receiptStore = defineStore<ReceiptFile, []>({
   name: 'crew-dispatch-receipts',
-  path: (dir?: string) =>
-    join(crewStoreRoot(dir), `receipts-${projectKey()}.json`),
+  path: () =>
+    join(crewStoreRoot(), `receipts-${projectKey()}.json`),
   schemaVersion: 1,
   decode: (raw, path) => {
     if (!isRecord(raw)) return null
@@ -151,12 +151,12 @@ const DISPOSITION_CAPABILITY: Record<DispatchDisposition, CapabilityKind> = {
   'start-turn': 'start-turn',
 }
 
-export async function listDeliveryReceipts(opts?: { dir?: string }): Promise<DeliveryReceiptV1[]> {
-  return (await receiptStore(opts?.dir).read()).receipts
+export async function listDeliveryReceipts(): Promise<DeliveryReceiptV1[]> {
+  return (await receiptStore().read()).receipts
 }
 
-async function persistReceipt(receipt: DeliveryReceiptV1, dir?: string): Promise<DeliveryReceiptV1> {
-  await receiptStore(dir).mutate(current =>
+async function persistReceipt(receipt: DeliveryReceiptV1): Promise<DeliveryReceiptV1> {
+  await receiptStore().mutate(current =>
     boundReceiptFile({
       receipts: [...current.receipts.filter(r => r.clientMessageId !== receipt.clientMessageId), receipt],
       settledIds: current.settledIds,
@@ -171,7 +171,6 @@ function localMainDispositionSupported(disposition: DispatchDisposition): boolea
 
 export interface DispatchOptions {
   retryDeclaredIdempotent?: boolean
-  dir?: string
 }
 
 const pendingDispatches = new Map<string, Promise<DeliveryReceiptV1>>()
@@ -197,7 +196,7 @@ export async function dispatchToAgent(
       observedAt: Date.now(),
     }
   }
-  const pendingKey = `${opts?.dir ?? ''}|${draft.clientMessageId}`
+  const pendingKey = draft.clientMessageId
   const pending = pendingDispatches.get(pendingKey)
   if (pending) return pending
   const run = runDispatchTransaction(draft, opts)
@@ -213,7 +212,6 @@ async function runDispatchTransaction(
   draft: DispatchDraftV1,
   opts?: DispatchOptions,
 ): Promise<DeliveryReceiptV1> {
-  const dir = opts?.dir
 
   const base = {
     schema: 1 as const,
@@ -241,7 +239,7 @@ async function runDispatchTransaction(
     | { kind: 'existing'; receipt: DeliveryReceiptV1 }
     | { kind: 'settled-evicted' }
     | { kind: 'reserved' }
-  const reservation = await receiptStore(dir).update<Reservation>(current => {
+  const reservation = await receiptStore().update<Reservation>(current => {
     const found = current.receipts.find(r => r.clientMessageId === draft.clientMessageId)
     if (found) return { next: current, result: { kind: 'existing' as const, receipt: found } }
     if (current.settledIds.includes(draft.clientMessageId)) {
@@ -281,7 +279,7 @@ async function runDispatchTransaction(
 
   let receipt: DeliveryReceiptV1
   try {
-    receipt = await performDispatch(draft, base, retryingUnknown, dir)
+    receipt = await performDispatch(draft, base, retryingUnknown)
   } catch (e) {
     receipt = await persistReceipt(
       {
@@ -294,7 +292,6 @@ async function runDispatchTransaction(
         })),
         reason: `transaction failed mid-flight (${String(e).slice(0, 120)}) — outcome not observed`,
       },
-      dir,
     )
   }
   const ranTransaction =
@@ -311,13 +308,11 @@ async function runDispatchTransaction(
             ref,
             label: `delivered · ${receipt.disposition ?? 'accepted'}`,
           },
-          dir !== undefined ? { dir } : undefined,
         )
         await conversations.resolveEventByRef(
           draft.sourceConversationId,
           'failure',
           ref,
-          dir !== undefined ? { dir } : undefined,
         )
       } else {
         await conversations.upsertUnresolvedEvent(
@@ -327,7 +322,6 @@ async function runDispatchTransaction(
             ref,
             label: `${receipt.state}${receipt.reason ? ` — ${receipt.reason.slice(0, 80)}` : ''}`,
           },
-          dir !== undefined ? { dir } : undefined,
         )
       }
     } catch (error) {
@@ -341,7 +335,6 @@ async function runDispatchTransaction(
           kind: 'resolved',
           answerRef: ref,
           scope: 'switchboard',
-          ...(dir !== undefined ? { dir } : {}),
         })
       } else {
         const { getSessionId } = await import('../../boot/process-state/processState.js')
@@ -359,7 +352,6 @@ async function runDispatchTransaction(
           question: `dispatch to ${draft.requestedAddress.agentId} was ${receipt.state}${receipt.reason ? ` — ${receipt.reason.slice(0, 80)}` : ''}; retry or withdraw?`,
           owner: 'operator',
           scope: 'switchboard',
-          ...(dir !== undefined ? { dir } : {}),
         })
       }
     } catch (error) {
@@ -374,9 +366,8 @@ async function performDispatch(
   draft: DispatchDraftV1,
   base: Omit<DeliveryReceiptV1, 'state' | 'instructionOutcome' | 'attachmentOutcomes'>,
   retryingUnknown: DeliveryReceiptV1 | null,
-  dir?: string,
 ): Promise<DeliveryReceiptV1> {
-  const agent = await agentOf(draft.requestedAddress.agentId, dir !== undefined ? { dir } : undefined)
+  const agent = await agentOf(draft.requestedAddress.agentId)
   if (!agent) {
     return persistReceipt(
       {
@@ -390,7 +381,6 @@ async function performDispatch(
         })),
         reason: `no registry agent '${draft.requestedAddress.agentId}'`,
       },
-      dir,
     )
   }
 
@@ -410,7 +400,6 @@ async function performDispatch(
         })),
         reason: `no attached seat '${addressedSeatId}' for '${agent.displayName}'`,
       },
-      dir,
     )
   }
   if (seat) {
@@ -433,7 +422,6 @@ async function performDispatch(
           reason: auth.reason,
           route: `seat:${seat.adapterKind}`,
         },
-        dir,
       )
     }
     const attachmentAuth = draft.attachments.map(a => {
@@ -485,7 +473,6 @@ async function performDispatch(
           ...(outcome.adapterOutcome !== undefined ? { adapterOutcome: outcome.adapterOutcome } : {}),
           route: `seat:${seat.adapterKind}`,
         },
-        dir,
       )
     }
     if (outcome.result === 'rejected') {
@@ -502,7 +489,6 @@ async function performDispatch(
           reason: outcome.reason,
           route: `seat:${seat.adapterKind}`,
         },
-        dir,
       )
     }
     return persistReceipt(
@@ -518,11 +504,10 @@ async function performDispatch(
         reason: outcome.reason,
         route: `seat:${seat.adapterKind}`,
       },
-      dir,
     )
   }
 
-  const bindings = await listAgentBindings(agent.agentId, dir !== undefined ? { dir } : undefined)
+  const bindings = await listAgentBindings(agent.agentId)
   const isMain = bindings.some(b => b.bindingKind === 'principal' && b.bindingId === 'agent-mercury')
   if (isMain) {
     if (retryingUnknown) {
@@ -543,7 +528,6 @@ async function performDispatch(
             "the local queue holds next and starts turns; a Mercury-local queue is never advertised as current-turn steering — use the composer's own steer grammar",
           route: 'local:command-queue',
         },
-        dir,
       )
     }
     const { submitDispatch, mintIntentId } = await import('../../screen/attention/actions.js')
@@ -568,7 +552,6 @@ async function performDispatch(
           adapterOutcome: 'session-delivery-accepted',
           route: 'local:session-delivery',
         },
-        dir,
       )
     }
     return persistReceipt(
@@ -584,7 +567,6 @@ async function performDispatch(
         reason: receipt.reason,
         route: 'local:session-delivery',
       },
-      dir,
     )
   }
 
@@ -600,6 +582,5 @@ async function performDispatch(
       })),
       reason: `no active endpoint for '${agent.displayName}' — no live seat, no local route`,
     },
-    dir,
   )
 }

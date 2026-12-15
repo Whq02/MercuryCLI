@@ -78,10 +78,10 @@ function projectKey(): string {
   return createHash('sha256').update(getCwd()).digest('hex').slice(0, 16)
 }
 
-const conversationStore = defineStore<ConversationFile, [dir?: string]>({
+const conversationStore = defineStore<ConversationFile, []>({
   name: 'crew-conversations',
-  path: (dir?: string) =>
-    join(crewStoreRoot(dir), `conversations-${projectKey()}.json`),
+  path: () =>
+    join(crewStoreRoot(), `conversations-${projectKey()}.json`),
   schemaVersion: 1,
   decode: raw => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -116,11 +116,10 @@ export interface MintConversationArgs {
   workItemRefs?: string[]
   artifactRefs?: string[]
   adoptId?: CrewConversationId
-  dir?: string
 }
 
 export async function mintConversation(args: MintConversationArgs): Promise<ConversationV1> {
-  const store = conversationStore(args.dir)
+  const store = conversationStore()
   return store.update<ConversationV1>(current => {
     if (args.adoptId && current.conversations[args.adoptId]) {
       return { next: current, result: current.conversations[args.adoptId]! }
@@ -202,8 +201,8 @@ export async function mintConversation(args: MintConversationArgs): Promise<Conv
   })
 }
 
-export async function listConversations(opts?: { dir?: string }): Promise<ConversationV1[]> {
-  const file = await conversationStore(opts?.dir).read()
+export async function listConversations(): Promise<ConversationV1[]> {
+  const file = await conversationStore().read()
   return Object.values(file.conversations)
 }
 
@@ -231,9 +230,8 @@ function trimEventRing(events: ConversationEventV1[]): ConversationEventV1[] {
 export async function appendConversationEvent(
   conversationId: CrewConversationId,
   event: Omit<ConversationEventV1, 'seq' | 'atMs'> & { atMs?: number },
-  opts?: { dir?: string },
 ): Promise<number | null> {
-  const store = conversationStore(opts?.dir)
+  const store = conversationStore()
   return store.update<number | null>(current => {
     const c = current.conversations[conversationId]
     if (!c) return { next: current, result: null }
@@ -256,9 +254,8 @@ export async function appendConversationEvent(
 export async function upsertUnresolvedEvent(
   conversationId: CrewConversationId,
   event: Omit<ConversationEventV1, 'seq' | 'atMs' | 'requiresResolution'> & { atMs?: number },
-  opts?: { dir?: string },
 ): Promise<number | null> {
-  const store = conversationStore(opts?.dir)
+  const store = conversationStore()
   return store.update<number | null>(current => {
     const c = current.conversations[conversationId]
     if (!c) return { next: current, result: null }
@@ -286,9 +283,8 @@ export async function resolveEventByRef(
   conversationId: CrewConversationId,
   kind: ConversationEventKind,
   ref: string,
-  opts?: { dir?: string },
 ): Promise<number | null> {
-  const store = conversationStore(opts?.dir)
+  const store = conversationStore()
   return store.update<number | null>(current => {
     const c = current.conversations[conversationId]
     if (!c) return { next: current, result: null }
@@ -313,9 +309,8 @@ export async function resolveEventByRef(
 
 export async function listReadCursors(
   operatorId: string,
-  opts?: { dir?: string },
 ): Promise<Map<CrewConversationId, number>> {
-  const file = await conversationStore(opts?.dir).read()
+  const file = await conversationStore().read()
   const out = new Map<CrewConversationId, number>()
   const prefix = `${operatorId}|`
   for (const [key, v] of Object.entries(file.cursors)) {

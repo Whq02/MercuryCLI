@@ -748,7 +748,6 @@ async function peekSettingsOf(
 
 export interface BuildConcourseSnapshotOpts {
   recordsDir?: string
-  crewDir?: string
   draftDir?: string
   peekSessionId?: string
   residentOverride?: 'wink' | 'refused' | 'held'
@@ -768,11 +767,10 @@ export async function buildConcourseSnapshot(
   const allRecords = workers.listConcourseWorkers(null, opts.recordsDir)
   const records = allRecords.filter(r => inProject(project, r.workspaceId))
   await obligations
-    .foldLegacyObligationsIntoSwitchboardScope(opts.crewDir)
+    .foldLegacyObligationsIntoSwitchboardScope()
     .catch(passedOverAs(0))
   const openObl = await obligations.openObligations({
     scope: 'switchboard',
-    ...(opts.crewDir !== undefined ? { dir: opts.crewDir } : {}),
   })
   const needsYouSessions = new Set(openObl.map(o => o.sessionId))
 
