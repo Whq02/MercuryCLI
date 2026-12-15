@@ -7,9 +7,9 @@ interface UsagePulse {
 
 const pulses: UsagePulse[] = []
 
-export function recordUsagePulse(costUSD: number, atMs: number = Date.now()): void {
-  if (!(costUSD >= 0) || !Number.isFinite(atMs)) return
-  pulses.push({ atMs, costUSD })
+export function recordUsagePulse(costUSD: number): void {
+  if (!(costUSD >= 0)) return
+  pulses.push({ atMs: Date.now(), costUSD })
   if (pulses.length > MAX_PULSES) pulses.splice(0, pulses.length - MAX_PULSES)
 }
 

@@ -106,8 +106,8 @@ function activeRoute(pin: GeminiPricePin | undefined, today: string) {
   return routed !== undefined && today >= routed.effectiveOn ? routed : undefined
 }
 
-export function geminiKeyRoute(model: string, at = Date.now()): { id: string; notice: string } | undefined {
-  const routed = activeRoute(geminiPricePin(model), new Date(at).toISOString().slice(0, 10))
+export function geminiKeyRoute(model: string): { id: string; notice: string } | undefined {
+  const routed = activeRoute(geminiPricePin(model), new Date(Date.now()).toISOString().slice(0, 10))
   if (!routed) return undefined
   return { id: routed.id, notice: `Google routes ${model.trim().toLowerCase()} to ${routed.id} since ${routed.effectiveOn} and bills that model's rates (${GEMINI_DEPRECATIONS_PAGE}); /model ${routed.id} names it directly.` }
 }

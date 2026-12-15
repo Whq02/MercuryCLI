@@ -253,8 +253,8 @@ function scanFile(file: { path: string; session: string; project: string }): Cac
   return { signature: '', pricing: pricingKey(rows), rows, skipped }
 }
 
-export async function readUsageHistory(opts: { days?: number; project?: string; now?: number } = {}): Promise<UsageHistoryReport> {
-  const now = opts.now ?? Date.now()
+export async function readUsageHistory(opts: { days?: number; project?: string } = {}): Promise<UsageHistoryReport> {
+  const now = Date.now()
   const since = opts.days === undefined ? -Infinity : Date.parse(new Date(now).toISOString().slice(0, 10)) - (opts.days - 1) * 24 * HOUR_MS
   const warnings: string[] = []
   const root = join(getMercuryHome(), 'projects')

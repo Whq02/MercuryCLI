@@ -36,13 +36,13 @@ const ledgerStore = defineStore<ModelUseLedger, [string]>({
   decode: decodeLedger,
 })
 
-function modelUseLedgerPath(home: string = getMercuryHome()): string {
-  return join(home, MODEL_USE_LEDGER_FILE)
+function modelUseLedgerPath(): string {
+  return join(getMercuryHome(), MODEL_USE_LEDGER_FILE)
 }
 
-export function readModelUseLedger(home: string = getMercuryHome()): Record<string, ModelUseRecord> {
+export function readModelUseLedger(): Record<string, ModelUseRecord> {
   try {
-    return decodeLedger(JSON.parse(readFileSync(modelUseLedgerPath(home), 'utf8')) as unknown)?.uses ?? {}
+    return decodeLedger(JSON.parse(readFileSync(modelUseLedgerPath(), 'utf8')) as unknown)?.uses ?? {}
   } catch (error) {
     passedOver(error)
     return {}
@@ -52,12 +52,12 @@ export function readModelUseLedger(home: string = getMercuryHome()): Record<stri
 export function recordModelUse(
   family: string,
   model: string,
-  opts: { door?: string; home?: string; now?: () => number } = {},
+  opts: { door?: string } = {},
 ): Promise<boolean> {
   const name = family.trim().toLowerCase()
   if (!FAMILY_RE.test(name) || model.trim() === '') return Promise.resolve(false)
-  const record: ModelUseRecord = { at: opts.now?.() ?? Date.now(), model, ...(opts.door !== undefined && opts.door !== '' ? { door: opts.door } : {}) }
-  return ledgerStore(opts.home ?? getMercuryHome())
+  const record: ModelUseRecord = { at: Date.now(), model, ...(opts.door !== undefined && opts.door !== '' ? { door: opts.door } : {}) }
+  return ledgerStore(getMercuryHome())
     .mutate(current => ({ uses: { ...current.uses, [name]: record } }))
     .then(() => true, passedOverAs(false))
 }
