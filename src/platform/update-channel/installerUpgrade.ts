@@ -24,13 +24,9 @@ export function installerRoadWords(installer: ForeignInstaller, action: 'update'
   return `\`mercury update\` runs \`${installer.updateCommand}\``
 }
 
-export function askYesNo(
-  question: string,
-  input: NodeJS.ReadableStream = process.stdin,
-  output: NodeJS.WritableStream = process.stderr,
-): Promise<boolean> {
+export function askYesNo(question: string): Promise<boolean> {
   return new Promise(resolve => {
-    const rl = createInterface({ input, output })
+    const rl = createInterface({ input: process.stdin, output: process.stderr })
     let settled = false
     const settle = (answer: boolean): void => {
       if (settled) return
