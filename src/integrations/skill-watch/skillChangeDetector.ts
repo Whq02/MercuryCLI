@@ -29,7 +29,6 @@ const watch: WatcherFactory = (paths, options) =>
 const stabilityThresholdMs = 1000
 const pollIntervalMs = 500
 const debounceMs = 300
-const bunPollIntervalMs = 2000
 
 let initialized = false
 let disposed = false
@@ -90,7 +89,6 @@ function armWatchers(generation: number): string[] {
   }
   const stale = () => disposed || generation !== watcherGeneration
   if ((!targets.length && !ancestors.size) || stale()) return []
-  const polling = typeof Bun === 'undefined' ? {} : { usePolling: true, interval: bunPollIntervalMs }
   if (ancestors.size) {
     const onChain = (path: string) => {
       const candidate = resolve(path)
@@ -98,7 +96,7 @@ function armWatchers(generation: number): string[] {
     }
     const birth = watch([...ancestors].map(resolveWatchRoot), {
       persistent: true, ignoreInitial: true, depth: 1, ignorePermissionErrors: true, atomic: true,
-      ...polling, ignored: ignoringSpecialFiles(path => !onChain(path)),
+      ignored: ignoringSpecialFiles(path => !onChain(path)),
     })
     const added = (path: string) => {
       if (onChain(path)) {
@@ -119,7 +117,7 @@ function armWatchers(generation: number): string[] {
     const target = watch(targets.map(resolveWatchRoot), {
       persistent: true, ignoreInitial: true, depth: SKILL_WALK_MAX_DEPTH,
       awaitWriteFinish: { stabilityThreshold: stabilityThresholdMs, pollInterval: pollIntervalMs },
-      ignorePermissionErrors: true, atomic: true, ...polling,
+      ignorePermissionErrors: true, atomic: true,
       ignored: ignoringSpecialFiles(path => {
         if (resolve(path).split(sep).includes('.git')) return true
         try {

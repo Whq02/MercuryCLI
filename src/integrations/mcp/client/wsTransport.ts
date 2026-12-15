@@ -1,7 +1,7 @@
 import type * as tls from 'node:tls'
 import type { Transport, JSONRPCMessage } from '../../mcp-shapes/sdk.js'
 import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
-import { getWebSocketProxyAgent, getWebSocketProxyUrl } from '../../../platform/network/proxy.js'
+import { getWebSocketProxyAgent } from '../../../platform/network/proxy.js'
 
 type WsEvent = 'open' | 'error' | 'close' | 'message'
 
@@ -48,22 +48,6 @@ function messageText(payload: unknown): string {
 
 async function openWs(url: string, headers: Record<string, string>): Promise<WsLike> {
   const tlsOptions: tls.SecureContextOptions | undefined = getWebSocketTLSOptions()
-  if (typeof Bun !== 'undefined') {
-    const proxyUrl = getWebSocketProxyUrl(url)
-    const options: {
-      protocols: string[]
-      headers: Record<string, string>
-      tls?: tls.SecureContextOptions
-      proxy?: string
-    } = {
-      protocols: ['mcp'],
-      headers,
-      ...(tlsOptions ? { tls: tlsOptions } : {}),
-      ...(proxyUrl ? { proxy: proxyUrl } : {}),
-    }
-    const ws: WsLike = Reflect.construct(WebSocket, [url, options])
-    return ws
-  }
   const proxyAgent = getWebSocketProxyAgent(url)
   const { default: NodeWebSocket } = await import('ws')
   return new NodeWebSocket(url, 'mcp', {
