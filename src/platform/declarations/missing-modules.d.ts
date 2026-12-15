@@ -19,4 +19,3 @@ declare module 'cli-highlight' {
   export const highlight: any;
   export const supportsLanguage: any;
 }
-declare module 'bun:ffi' { const m: any; export = m; }
