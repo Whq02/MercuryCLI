@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import { usePublish } from '../effects/effects.js';
 import { armFaceDoorDeepLink } from '../../platform/substrate/splashHandover.js';
 import {
@@ -21,7 +21,7 @@ import { keyHintLabel } from '../widgets/keyHintLabel.js';
 import { ConcourseScreen } from './ConcourseScreen.js';
 import { SessionWaitingRoom } from './SessionWaitingRoom.js';
 import { ConcourseAssemblingShell } from './route/Assembling.js';
-import { readFixtureSnapshot, useConcourseSnapshot } from './route/useConcourseSnapshot.js';
+import { useConcourseSnapshot } from './route/useConcourseSnapshot.js';
 import { useConcourseAdmissionPump } from './route/useConcourseAdmissionPump.js';
 import { useConcourseControlNotes } from './route/useConcourseControlNotes.js';
 import { useConcourseDraftDispatch } from './route/useConcourseDraftDispatch.js';
@@ -36,11 +36,10 @@ import { errorMessage } from '../../platform/errors/errors.js';
 async function applySeedProjectGround(
   projectDir: unknown,
   noteControl: (control: string, state: ControlNoteState) => void,
-  applyGround?: (dir: string | null) => Promise<string>,
 ): Promise<void> {
   const target = typeof projectDir === 'string' && projectDir.length > 0 ? projectDir : null
   try {
-    const apply = applyGround ?? (await import('../../daemon/switchboard/harnessGround.js')).applyHarnessGround
+    const apply = (await import('../../daemon/switchboard/harnessGround.js')).applyHarnessGround
     const applied = await apply(target)
     if (target !== null && applied !== target) {
       noteControl('strip:composer', {
@@ -57,8 +56,7 @@ async function applySeedProjectGround(
   }
 }
 function LiveConcourse(): React.ReactNode {
-  const fixture = useMemo(() => readFixtureSnapshot(), [])
-  const { snapshot: liveSnapshot, failing, setPeek, noteResident: noteLiveResident, refresh } = useConcourseSnapshot()
+  const { snapshot, failing, setPeek, noteResident, refresh } = useConcourseSnapshot()
   const { columns: termCols, rows: termRows } = useTerminalSize()
   const termColsRef = useRef(termCols)
   termColsRef.current = termCols
@@ -79,29 +77,6 @@ function LiveConcourse(): React.ReactNode {
     return id
   }, [])
   const peekOpInFlight = useRef<Set<string>>(new Set())
-  const [residentNote, setResidentNote] = useState<
-    { state: 'wink' | 'refused' | 'held'; reason?: string } | undefined
-  >(undefined)
-  const noteResident = useCallback(
-    (state: 'wink' | 'refused' | 'held', reason?: string): void => {
-      setResidentNote({ state, ...(reason !== undefined ? { reason } : {}) })
-      noteLiveResident(state, reason)
-    },
-    [noteLiveResident],
-  )
-  const snapshot =
-    fixture !== null
-      ? residentNote !== undefined && fixture.peek !== null
-        ? {
-            ...fixture,
-            peek: {
-              ...fixture.peek,
-              residentState: residentNote.state,
-              ...(residentNote.reason !== undefined ? { residentReason: residentNote.reason } : {}),
-            },
-          }
-        : fixture
-      : liveSnapshot
   const snapshotRef = useRef<typeof snapshot>(null)
   snapshotRef.current = snapshot
   const stopAwaitingStampRef = useRef<Set<string>>(new Set())
@@ -138,10 +113,7 @@ function LiveConcourse(): React.ReactNode {
           project: row?.projectLabel ?? '',
         })
       },
-      peekSession: sessionId => {
-        setResidentNote(undefined)
-        setPeek(sessionId)
-      },
+      peekSession: setPeek,
       answerObligation: (obligationId, answer) => answerObligation(controls, obligationId, answer),
       answerPermission: (requestId, allow, obligationId) => answerPermission(controls, requestId, allow, obligationId),
       stopSession: sessionId => stopSession(controls, sessionId),
@@ -179,7 +151,7 @@ function LiveConcourse(): React.ReactNode {
     [setPeek, noteResident, refresh, noteControl, attachAndEnter],
   )
   const { seedWriteChain, birthInFlightRef, daemonOfferRef, submitDraft, answerDaemonOffer } = useConcourseDraftDispatch({ snapshotRef, noteResident, refresh, noteControl })
-  useConcourseAdmissionPump({ fixture, liveSnapshot, refresh, drainQueuedStack, noteControl })
+  useConcourseAdmissionPump({ liveSnapshot: snapshot, refresh, drainQueuedStack, noteControl })
   if (!snapshot) return <ConcourseAssemblingShell failing={failing} onRetry={refresh} />
   if (waitingRoom !== null) {
     return (

@@ -7,13 +7,11 @@ import type { ConcourseSnapshotV1, ControlNoteState } from '../contracts.js';
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js';
 
 export function useConcourseAdmissionPump({
-  fixture,
   liveSnapshot,
   refresh,
   drainQueuedStack,
   noteControl,
 }: {
-  fixture: ConcourseSnapshotV1 | null
   liveSnapshot: ConcourseSnapshotV1 | null
   refresh: () => void
   drainQueuedStack: (dispatchId: string, sessionId: string) => Promise<void>
@@ -21,7 +19,7 @@ export function useConcourseAdmissionPump({
 }): void {
   const bootGroundApplied = useRef(false)
   useLoad(() => {
-    if (fixture !== null || bootGroundApplied.current) return
+    if (bootGroundApplied.current) return
     bootGroundApplied.current = true
     void (async () => {
       try {
@@ -34,10 +32,9 @@ export function useConcourseAdmissionPump({
         passedOver(error)
       }
     })()
-  }, [fixture, refresh])
+  }, [refresh])
   const pumpBusyRef = useRef(false)
   useLoad(() => {
-    if (fixture !== null) return
     if (pumpBusyRef.current) return
     const snap = liveSnapshot
     if (!snap) return
@@ -194,5 +191,5 @@ export function useConcourseAdmissionPump({
         pumpBusyRef.current = false
       }
     })()
-  }, [liveSnapshot, fixture, drainQueuedStack, noteControl, refresh])
+  }, [liveSnapshot, drainQueuedStack, noteControl, refresh])
 }

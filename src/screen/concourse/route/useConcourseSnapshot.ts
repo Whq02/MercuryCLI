@@ -1,17 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import { useTimer } from '../../effects/effects.js';
-import { readFileSync } from 'node:fs';
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js';
 import { logForDebugging } from '../../../platform/logs/debugLog.js';
 import { subscribeConcourseDispatches } from '../../../daemon/concourse-workers/concourseDispatch.js';
 import { subscribeConcourseDelta } from '../../../daemon/concourse-workers/store.js';
-import { buildConcourseSnapshot, sanitizeLabel, subscribeConcourseDraft } from '../../concourse-model/concourseSnapshot.js';
+import { buildConcourseSnapshot, subscribeConcourseDraft } from '../../concourse-model/concourseSnapshot.js';
 import { subscribeObligations } from '../../../crew/crewmates/obligations.js';
 import { subscribeCurrentProject } from '../../boot-face/bootCardFacts.js';
 import { subscribeFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js';
 import type { ConcourseSnapshotV1 } from '../contracts.js';
-import { passedOver } from '../../../platform/errors/passedOver.js';
-import { subscribeClock } from '../../../platform/async/cadence.js';
 
 let lastCoherentSnapshot: ConcourseSnapshotV1 | null = null
 
@@ -91,7 +87,6 @@ export function useConcourseSnapshot(): {
     const unsubSlot = subscribeFocusedSessionConnector(() => rebuild())
     const unsubDelta = subscribeConcourseDelta(rebuild)
     const unsubDispatches = subscribeConcourseDispatches(rebuild)
-    const unsubFloor = subscribeClock(15_000, rebuild)
     return () => {
       alive.current = false
       unsubObl()
@@ -100,7 +95,6 @@ export function useConcourseSnapshot(): {
       unsubSlot()
       unsubDelta()
       unsubDispatches()
-      unsubFloor()
     }
   }, [rebuild])
   return {
@@ -108,6 +102,7 @@ export function useConcourseSnapshot(): {
     setPeek: (sessionId: string) => {
       peekRef.current = sessionId
       residentRef.current = undefined
+      residentReasonRef.current = undefined
       rebuild()
     },
     noteResident: (state: 'wink' | 'refused' | 'held', reason?: string) => {
@@ -117,24 +112,5 @@ export function useConcourseSnapshot(): {
     },
     refresh: rebuild,
     failing,
-  }
-}
-
-export function readFixtureSnapshot(): ConcourseSnapshotV1 | null {
-  try {
-    const path = flagEnv('MERCURY_CONCOURSE_FIXTURE')
-    if (!path) return null
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as ConcourseSnapshotV1
-    if (parsed.schema !== 1) return null
-    const floor = <T extends { title: string }>(r: T): T => ({ ...r, title: sanitizeLabel(r.title) })
-    return {
-      ...parsed,
-      needsYou: parsed.needsYou.map(o => ({ ...floor(o), question: sanitizeLabel(o.question) })),
-      groups: parsed.groups.map(g => ({ ...g, rows: g.rows.map(floor) })),
-      peek: parsed.peek ? floor(parsed.peek) : null,
-    }
-  } catch (error) {
-    passedOver(error)
-    return null
   }
 }
