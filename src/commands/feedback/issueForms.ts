@@ -25,6 +25,7 @@ export interface IssueForm {
 
 export const ISSUE_KINDS: readonly IssueKind[] = ['tester', 'bug', 'provider', 'feature']
 
+const REPORT_TEMPLATE = 'bug_report.yml'
 const NOT_STATED = '(not stated)'
 
 const VERSION_FIELD: IssueField = { id: 'version', label: 'Version', source: 'auto' }
@@ -34,7 +35,7 @@ const HEALTH_FIELD: IssueField = { id: 'health', label: 'health --json', source:
 export const ISSUE_FORMS: Readonly<Record<IssueKind, IssueForm>> = {
   tester: {
     kind: 'tester',
-    template: 'tester_report.yml',
+    template: REPORT_TEMPLATE,
     name: 'Tester report',
     description: 'A short report of what you tried and what broke.',
     titlePrefix: '[tester] ',
@@ -47,23 +48,23 @@ export const ISSUE_FORMS: Readonly<Record<IssueKind, IssueForm>> = {
   },
   bug: {
     kind: 'bug',
-    template: 'bug_report.yml',
+    template: REPORT_TEMPLATE,
     name: 'Bug report',
     description: 'Something behaves wrongly.',
     titlePrefix: '[bug] ',
     fields: [
       VERSION_FIELD,
-      PLATFORM_FIELD,
+      { ...PLATFORM_FIELD, id: 'os' },
       { id: 'install', label: 'How Mercury was installed', source: 'auto' },
       {
-        id: 'steps',
+        id: 'tried',
         label: 'Steps to reproduce',
         source: 'words',
         prompt: 'Exactly what you did, from boot to the failure, one step per line.',
       },
       { id: 'expected', label: 'What you expected', source: 'ask' },
       {
-        id: 'actual',
+        id: 'broke',
         label: 'What happened instead',
         source: 'ask',
         prompt: 'A pasted transcript of the failing screen helps; prefer text over an image when you can.',

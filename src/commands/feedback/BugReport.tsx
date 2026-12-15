@@ -243,14 +243,13 @@ async function generateTitle(
   }
 }
 
-function autoFieldValue(fieldId: string): string {
+function autoFieldValue(fieldId: string, kind: IssueKind): string {
   switch (fieldId) {
     case 'version':
       return `Mercury ${productVersion()}`
     case 'platform':
-      return redactSensitiveInfo(platformLine())
     case 'os':
-      return platformDisplayName()
+      return kind === 'tester' ? platformDisplayName() : redactSensitiveInfo(platformLine())
     case 'install':
       return redactSensitiveInfo(installLine())
     case 'family':
@@ -456,7 +455,7 @@ function buildFormValues(
     } else if (f.source === 'health') {
       values[f.id] = redactSensitiveInfo(healthText ?? '')
     } else {
-      values[f.id] = autoFieldValue(f.id)
+      values[f.id] = autoFieldValue(f.id, activeForm.kind)
     }
   }
   return values
