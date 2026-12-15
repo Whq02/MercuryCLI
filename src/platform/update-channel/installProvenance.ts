@@ -263,7 +263,7 @@ function gatherInstallProbeFacts(): InstallProbeFacts {
       ? (MACRO as { BUILD_SHA?: string }).BUILD_SHA
       : undefined
 
-  const rawVersionsDir = strip(resolveLayoutRoots(platform).versionsDir)
+  const rawVersionsDir = strip(resolveLayoutRoots().versionsDir)
   const versionsDir = strip(realpathSafe(rawVersionsDir))
 
   let entryVersionDir: string | null = null

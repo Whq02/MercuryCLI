@@ -122,8 +122,8 @@ type ShimWriteOptions = {
   beforeRetire?: () => void
 }
 
-export function resolveLayoutRoots(platform: string = process.platform): LayoutRoots {
-  const isWindows = platform === 'win32'
+export function resolveLayoutRoots(): LayoutRoots {
+  const isWindows = process.platform === 'win32'
   const strip = (p: string): string => (isWindows ? stripExtendedLengthPrefix(p) : p)
   const versionsDir = strip(flagEnv('MERCURY_VERSIONS_DIR') || join(getMercuryHome(), 'versions'))
   const binDir = strip(
