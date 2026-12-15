@@ -23,7 +23,7 @@ import { useInteractiveList } from '../widgets/useInteractiveList.js';
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js';
 import { splashCoreFor, useSplashCoreAccent } from '../widgets/useSplashCoreAccent.js';
 import { useBootComposition } from './useBootComposition.js';
-import { loginsSwitchableFamily, loginsFlowReady, type LoginsScreenFactsV1, loginsSortedArms, collectLoginsScreenFacts, type LoginsArmV1 } from './logins/facts.js';
+import { loginsSwitchableFamily, type LoginsScreenFactsV1, loginsSortedArms, collectLoginsScreenFacts, type LoginsArmV1 } from './logins/facts.js';
 import { loginsPickOptions, type FaceKeyLegId, type LoginsPickId } from './logins/pickLines.js';
 import { loginsFlowCopyUnconfirmed, loginsFlowAddressOf, loginsAddressRows, type OpenFlowState, type FaceDeviceFamily, type HandlesLegId } from './logins/flowLines.js';
 import { loginsMenuModelOf, loginsFlowPaneOf } from './logins/menuModel.js';
@@ -161,9 +161,9 @@ export function BootLoginsScreen({ onClose, onSignedIn, family, fullScene, facts
       {
         key: 'return',
         hint: 'sign in',
-        when: a => loginsFlowReady(a.row.value),
+
         run: a => {
-          if (a !== null && loginsFlowReady(a.row.value)) openFlow(a);
+          if (a !== null) openFlow(a);
           return null;
         },
       },

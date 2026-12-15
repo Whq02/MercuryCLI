@@ -21,7 +21,6 @@ function getSessionIdSafe(): string | null {
 
 let crewVerdict: { workersActive: boolean; at: number } | null = null
 let crewRefreshInFlight = false
-let crewProofOverride: DaemonCrewLiveness | null = null
 
 function kickCrewRefresh(): void {
   if (crewRefreshInFlight) return
@@ -44,7 +43,6 @@ function kickCrewRefresh(): void {
 }
 
 export function daemonCrewLivenessSync(): DaemonCrewLiveness {
-  if (crewProofOverride) return crewProofOverride
   if (daemonSnapshot().state === 'off') {
     return { engaged: false, workersActive: false }
   }

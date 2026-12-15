@@ -300,10 +300,6 @@ export function loginsStatusLine(facts: LoginsScreenFactsV1): string {
     : `${signed} of ${familyIds.length} families signed in · ${ready} ready`;
 }
 
-export function loginsFlowReady(_value: LoginFamilyRow['value']): boolean {
-  return true;
-}
-
 export function loginsLegendOf(switchable = false, search: Pick<LoginsSearch, 'filter' | 'filterFocus'> = { filter: '', filterFocus: false }, width?: number): string {
   return loginsSearchLegend(search, { action: '↵ sign in', keys: switchable ? ['s switch slot'] : [], exit: 'esc back', ...(width !== undefined ? { width } : {}) });
 }
