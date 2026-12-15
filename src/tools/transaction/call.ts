@@ -3,7 +3,7 @@ import {
   finishTransaction, getTransaction, isCheckKind, isCheckStep, lastLandedChangeIndex,
   latestTransaction, outstandingWords, openTransactionIdFor, type TxRecord, type TxStep,
 } from '../../integrations/ide/ideTransaction.js'
-import { currentTx, clearTxJournal, inTxCaptureLane, saveTxJournal, txJournalFor } from '../../integrations/ide/txAutoCapture.js'
+import { clearTxJournal, inTxCaptureLane, saveTxJournal, txJournalFor } from '../../integrations/ide/txAutoCapture.js'
 import type { OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { ownerFromToolUseContext } from '../../engine/run-owner/resolveOwner.js'
 import { getCwd } from '../../platform/files/cwd.js'

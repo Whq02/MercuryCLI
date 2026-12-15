@@ -1,7 +1,6 @@
 import {
   evaluateLocalFit,
   freeMemoryGapWords,
-  localMachineFrom,
   readLocalMachineHardware,
   type LocalFitLoad,
   type LocalGpuState,

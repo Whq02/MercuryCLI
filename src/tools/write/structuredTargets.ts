@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { crc32, deflateRawSync } from 'node:zlib'
 
 import { assertLeaseAllowsWrite, writeUnderLease } from '../../crew/leases/door.js'
-import { checkAnchor, mintFileAnchor } from '../engines/change-transaction/snapshotAnchor.js'
+import { checkAnchor } from '../engines/change-transaction/snapshotAnchor.js'
 import { runtimeKernel } from '../../engine/runtime-kernel/runtimeKernel.js'
 import { countLinesChanged, getPatchForDisplay, getPatchFromContents } from '../../platform/text/diff.js'
 import { isENOENT } from '../../platform/errors/errors.js'
