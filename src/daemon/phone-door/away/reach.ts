@@ -68,6 +68,8 @@ async function status(args: string[]): Promise<unknown> {
 
 export const tailscaleStatus = (): Promise<unknown> => status([])
 
+export const tailscaleRunning = (): Promise<boolean> => tailscaleStatus().then(read => typeof read === 'object' && read !== null && (read as { BackendState?: unknown }).BackendState === 'Running', () => false)
+
 async function self(port: number): Promise<Self> {
   const read = await tailscaleStatus()
   const backend = typeof read === 'object' && read !== null ? (read as { BackendState?: unknown }).BackendState : undefined

@@ -7,7 +7,7 @@ import { pairByCode, PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
 import { REACH_PATH } from '../wire/reach.ts'
 import { readJson } from '../wire/shape.ts'
 import { rememberedDoors } from './machines.ts'
-import { loginDigest, serveReach } from './reach.ts'
+import { loginDigest, serveReach, tailscaleRunning } from './reach.ts'
 import { heardAt, tellUnpaired, unpairAsked, unpairedNodes, type Vouch, vouchAsked, vouchOf } from './siblingPairing.ts'
 import { type SiblingDoor, siblingDoors } from './siblings.ts'
 import { phoneFile } from './state.ts'
@@ -59,7 +59,9 @@ async function tellSiblings(folder: string, port: number, login: string, node: s
   const told = await tellUnpaired(siblings, node, at)
   const doors = rememberedDoors(folder, login)
   const name = (sibling: SiblingDoor) => doors.get(sibling.id) ?? new URL(sibling.origin).hostname.split('.')[0]!
-  return { told: told.map(name), missed: siblings.filter(sibling => doors.has(sibling.id) && !told.includes(sibling)).map(name) }
+  const read = await tailscaleRunning()
+  const stillHis = (id: string) => !read || siblings.some(sibling => sibling.id === id)
+  return { told: told.map(name), missed: [...doors].filter(([id]) => stillHis(id) && !told.some(sibling => sibling.id === id)).map(([, door]) => door) }
 }
 
 export async function unpairIn(folder: string, device: string, port = 443): Promise<{ readonly removed: boolean } & Partial<Told>> {
