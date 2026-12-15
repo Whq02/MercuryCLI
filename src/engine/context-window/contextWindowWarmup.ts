@@ -7,7 +7,6 @@ const SOURCE_WAIT_MS = 3_000
 const LOCAL_WINDOW_WAIT_MS = 10_000
 
 interface ContextWindowSourceWait {
-  timeoutMs?: number
   estTokens?: number
 }
 
@@ -98,7 +97,6 @@ async function awaitLocalWindow(model: string, estTokens: number, timeoutMs: num
 }
 
 export async function awaitContextWindowSource(model: string, wait: ContextWindowSourceWait = {}): Promise<boolean> {
-  const timeoutMs = wait.timeoutMs ?? SOURCE_WAIT_MS
   try {
     if (await contextWindowSourceReady(model)) return true
     switch (declaredRouteOf(model)) {
@@ -106,35 +104,35 @@ export async function awaitContextWindowSource(model: string, wait: ContextWindo
         const { resolveOpenrouterAccount } = await import('../../models/roads/openrouter/openrouterAccounts.js')
         const { refreshOpenrouterCatalogue } = await import('../../models/roads/openrouter/openrouterCatalogue.js')
         const account = resolveOpenrouterAccount()
-        if (account) await withDeadline(refreshOpenrouterCatalogue(account.keySource), timeoutMs, () => undefined, { unref: true })
+        if (account) await withDeadline(refreshOpenrouterCatalogue(account.keySource), SOURCE_WAIT_MS, () => undefined, { unref: true })
         return true
       }
       case 'gemini': {
         const { resolveGeminiAccount } = await import('../../models/roads/gemini/geminiAccounts.js')
         const { refreshGeminiCatalogue } = await import('../../models/roads/gemini/geminiCatalogue.js')
         const account = resolveGeminiAccount()
-        if (account) await withDeadline(refreshGeminiCatalogue(account.kind), timeoutMs, () => undefined, { unref: true })
+        if (account) await withDeadline(refreshGeminiCatalogue(account.kind), SOURCE_WAIT_MS, () => undefined, { unref: true })
         return true
       }
       case 'huggingface': {
         const { refreshHuggingfaceCatalogue } = await import('../../models/roads/huggingface/huggingfaceCatalogue.js')
-        await withDeadline(refreshHuggingfaceCatalogue(), timeoutMs, () => undefined, { unref: true })
+        await withDeadline(refreshHuggingfaceCatalogue(), SOURCE_WAIT_MS, () => undefined, { unref: true })
         return true
       }
       case 'nous': {
         const { refreshNousCatalogue } = await import('../../models/roads/nous/nousCatalogue.js')
-        await withDeadline(refreshNousCatalogue(), timeoutMs, () => undefined, { unref: true })
+        await withDeadline(refreshNousCatalogue(), SOURCE_WAIT_MS, () => undefined, { unref: true })
         return true
       }
       case 'openai': {
         const { resolveOpenaiAccount } = await import('../../models/roads/openai/openaiAccounts.js')
         const { refreshOpenaiCatalogue } = await import('../../models/roads/openai/openaiCatalogue.js')
         const account = resolveOpenaiAccount()
-        if (account) await withDeadline(refreshOpenaiCatalogue(account.kind), timeoutMs, () => undefined, { unref: true })
+        if (account) await withDeadline(refreshOpenaiCatalogue(account.kind), SOURCE_WAIT_MS, () => undefined, { unref: true })
         return true
       }
       case 'local':
-        return await awaitLocalWindow(model, wait.estTokens ?? 0, wait.timeoutMs ?? LOCAL_WINDOW_WAIT_MS)
+        return await awaitLocalWindow(model, wait.estTokens ?? 0, LOCAL_WINDOW_WAIT_MS)
       default:
         return true
     }
