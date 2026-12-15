@@ -109,7 +109,6 @@ export function lackWords(lack: PhoneReachLackV1, shown: boolean): string {
     case 'names':
       return `Tailscale is running, but it gives this computer no name your phone can reach. Turn on MagicDNS at ${MAGIC_DNS}, ${AGAIN}`
     case 'busy':
-    case 'fenced':
     case 'unpublished':
       return lack.why
   }

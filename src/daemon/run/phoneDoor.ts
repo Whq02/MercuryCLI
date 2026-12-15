@@ -77,7 +77,7 @@ type Reach = { state?: unknown; address?: unknown; answered?: unknown; consent?:
 function lackOf(reach: Reach | undefined, why: string | undefined): PhoneReachLackV1 {
   if (reach?.state === 'consent' && typeof reach.consent === 'string') return { lacks: 'consent', link: reach.consent }
   const said = typeof reach?.reason === 'string' ? reach.reason : (why ?? TAILSCALE_SAID_NOTHING)
-  if (reach?.state === 'lacking' && (reach.lacks === 'app' || reach.lacks === 'running' || reach.lacks === 'sign-in' || reach.lacks === 'approval' || reach.lacks === 'names' || reach.lacks === 'fenced')) return { lacks: reach.lacks, why: said }
+  if (reach?.state === 'lacking' && (reach.lacks === 'app' || reach.lacks === 'running' || reach.lacks === 'sign-in' || reach.lacks === 'approval' || reach.lacks === 'names')) return { lacks: reach.lacks, why: said }
   if (reach?.state === 'busy') return { lacks: 'busy', why: said }
   return { lacks: 'unpublished', why: said }
 }

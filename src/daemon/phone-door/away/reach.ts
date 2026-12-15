@@ -3,13 +3,11 @@ import { get } from 'node:https'
 import { isIP } from 'node:net'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { isProofShapeRun, proofShapeReason } from '../../../models/roads/privacyLevel.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { execFileNoThrowWithCwd } from '../../../platform/processes/execFileNoThrow.js'
 import { resolveExecutable } from '../../../platform/processes/which.js'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { PHONE_GLANCE_MS, PHONE_IDLE_MS, type PhoneGlance } from '../glance.ts'
 import { DOOR_HOST, listensAt } from '../place.ts'
 import { type Door, type Forwarder, OPEN_ON_PHONE } from '../seam.ts'
@@ -18,7 +16,7 @@ import { phoneFile } from './state.ts'
 type Handler = 'web' | 'tcp'
 type Self = { address: string; login: string; addresses: readonly string[]; id?: string }
 type Serve = Self & { kind: Handler; answer?: true | Promise<boolean> }
-export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'approval' | 'names' | 'fenced'
+export type TailscaleLack = 'app' | 'running' | 'sign-in' | 'approval' | 'names'
 type Status = { state: 'off' | 'on' | 'busy' | 'unavailable' | 'consent' | 'lacking' | 'lost'; address?: string; answered?: boolean; reason?: string; consent?: string; lacks?: TailscaleLack }
 
 const ANSWER_WITHIN_MS = 4000
@@ -80,30 +78,14 @@ function installedCli(): string | null {
   return null
 }
 
-function tailscaleArgv(): string[] {
-  const pinned = flagEnv('MERCURY_TAILSCALE_CMD')
-  if (pinned !== undefined) {
-    let argv: unknown
-    try {
-      argv = JSON.parse(pinned)
-    } catch (error) {
-      passedOver(error)
-    }
-    if (!Array.isArray(argv) || argv.length === 0 || !argv.every(part => typeof part === 'string' && part !== '')) throw new TailscaleLacking('fenced', 'MERCURY_TAILSCALE_CMD is not a JSON list of strings, so no Tailscale was started.')
-    const [program, ...prefix] = argv as string[]
-    const found = resolveExecutable(program!)
-    if (found === null) throw new TailscaleLacking('app', `${program} is not there.`)
-    return [found, ...prefix]
-  }
-  if (isProofShapeRun()) throw new TailscaleLacking('fenced', `No Tailscale was started: ${proofShapeReason()}, and MERCURY_TAILSCALE_CMD names no stand-in for it.`)
+function tailscaleProgram(): string {
   const found = resolveExecutable('tailscale') ?? installedCli()
   if (found === null) throw new TailscaleLacking('app', 'Tailscale is not installed.')
-  return [found]
+  return found
 }
 
 async function run(args: string[], timeout = 900) {
-  const [program, ...prefix] = tailscaleArgv()
-  return execFileNoThrowWithCwd(program!, [...prefix, ...args], { env: { TAILSCALE_BE_CLI: '1' }, stdin: 'ignore', timeout, maxBuffer: 4 * 1024 * 1024 })
+  return execFileNoThrowWithCwd(tailscaleProgram(), args, { env: { TAILSCALE_BE_CLI: '1' }, stdin: 'ignore', timeout, maxBuffer: 4 * 1024 * 1024 })
 }
 
 async function status(args: string[]): Promise<unknown> {

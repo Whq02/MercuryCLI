@@ -330,7 +330,7 @@ export type DaemonRequest =
       sessionId: string
     }
 export type PhoneReachLackV1 =
-  | { lacks: 'app' | 'running' | 'sign-in' | 'approval' | 'names' | 'fenced' | 'busy' | 'unpublished'; why: string }
+  | { lacks: 'app' | 'running' | 'sign-in' | 'approval' | 'names' | 'busy' | 'unpublished'; why: string }
   | { lacks: 'consent'; link: string }
 
 export type PhoneDoorStateV1 =
