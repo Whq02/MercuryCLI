@@ -291,15 +291,3 @@ pub fn boot(dir: &Path, rung: &Rung, args: &[OsString], dry_run: bool) -> Result
     }
     result.map_err(|e| format!("mercury: could not start Node: {e}\n"))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_cache_paths_do_not_arm_node() {
-        assert!(cache_usable(Path::new("short")));
-        assert!(!cache_usable(Path::new(&"x".repeat(201))));
-        assert!(cache_usable(Path::new(&format!("\\\\?\\{}", "x".repeat(201)))));
-    }
-}

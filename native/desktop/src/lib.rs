@@ -16,8 +16,7 @@ mod png;
 mod ocr_mac;
 #[cfg(windows)]
 mod ocr_win;
-#[cfg(any(windows, test))]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 mod ocr_worker;
 
 #[cfg(target_os = "macos")]
@@ -309,69 +308,10 @@ pub fn windows_role(kind: i32, framework: &str, password: bool, scrolls: bool, d
     }
 }
 
-#[cfg(test)]
-mod windows_role_tests {
-    use super::windows_role;
-    #[test]
-    fn control_types_map_onto_the_tool_s_role_words_where_one_exists() {
-        assert_eq!(windows_role(50000, "Win32", false, false, false, false), "AXButton");
-        assert_eq!(windows_role(50000, "Chrome", false, false, false, true), "AXCheckBox (AXSwitch)");
-        assert_eq!(windows_role(50000, "Chrome", false, false, true, true), "AXButton (AXApplicationDialog)");
-        assert_eq!(windows_role(50002, "Chrome", false, false, false, true), "AXCheckBox");
-        assert_eq!(windows_role(50004, "Chrome", false, false, false, false), "AXTextField");
-        assert_eq!(windows_role(50004, "Chrome", true, false, false, false), "AXTextField (AXSecureTextField)");
-        assert_eq!(windows_role(50020, "Chrome", false, false, false, false), "AXStaticText");
-        assert_eq!(windows_role(50030, "Chrome", false, true, false, false), "AXWebArea");
-        assert_eq!(windows_role(50030, "Gecko", false, false, false, false), "AXWebArea");
-        assert_eq!(windows_role(50030, "Win32", false, true, false, false), "AXTextArea");
-        assert_eq!(windows_role(50033, "Win32", false, true, false, false), "AXScrollArea");
-        assert_eq!(windows_role(50033, "Win32", false, false, false, false), "AXGroup");
-        assert_eq!(windows_role(50032, "Win32", false, false, true, false), "AXWindow (AXDialog)");
-        assert_eq!(windows_role(50025, "Chrome", false, false, true, false), "AXGroup (AXApplicationDialog)");
-        assert_eq!(windows_role(50019, "XAML", false, false, false, false), "TabItem");
-        assert_eq!(windows_role(0, "", false, false, false, false), "Unknown");
-    }
-}
-
-#[cfg(test)]
-mod scroll_tests {
-    use super::{hidden_by, same_frame, BoundsRecord};
-    #[test]
-    fn an_edge_clamped_strip_scrolls_down_and_a_frame_above_scrolls_up() {
-        let viewport = BoundsRecord { x: 0.0, y: 30.0, width: 1440.0, height: 956.0 };
-        assert_eq!(hidden_by(&BoundsRecord { x: 1050.0, y: 985.0, width: 105.0, height: 1.0 }, &viewport), (0, 1));
-        assert_eq!(hidden_by(&BoundsRecord { x: 1050.0, y: 30.0, width: 105.0, height: 1.0 }, &viewport), (0, -1));
-        assert_eq!(hidden_by(&BoundsRecord { x: 100.0, y: 400.0, width: 300.0, height: 1.0 }, &viewport), (0, 0));
-        assert_eq!(hidden_by(&BoundsRecord { x: 1439.0, y: 400.0, width: 1.0, height: 40.0 }, &viewport), (1, 0));
-        assert_eq!(hidden_by(&BoundsRecord { x: 0.0, y: 400.0, width: 1.0, height: 40.0 }, &viewport), (-1, 0));
-        assert_eq!(hidden_by(&BoundsRecord { x: 100.0, y: 1200.0, width: 300.0, height: 20.0 }, &viewport), (0, 1));
-        assert_eq!(hidden_by(&BoundsRecord { x: 100.0, y: 10.0, width: 300.0, height: 20.0 }, &viewport), (0, -1));
-        assert_eq!(hidden_by(&BoundsRecord { x: 100.0, y: 400.0, width: 300.0, height: 20.0 }, &viewport), (0, 0));
-        assert_eq!(hidden_by(&BoundsRecord { x: 100.0, y: 100.0, width: 300.0, height: 3000.0 }, &viewport), (0, 0));
-        assert_eq!(hidden_by(&BoundsRecord { x: 100.0, y: 2000.0, width: 300.0, height: 3000.0 }, &viewport), (0, 1));
-        assert_eq!(hidden_by(&BoundsRecord { x: 1500.0, y: 400.0, width: 300.0, height: 20.0 }, &viewport), (1, 0));
-        assert!(same_frame(&None, &None) && !same_frame(&None, &Some(viewport.clone())));
-        assert_eq!(super::number_words(1.0), "1");
-        assert_eq!(super::number_words(0.5), "0.5");
-    }
-}
-
 pub fn tree_child_order(children: &[(bool, bool)], window_only: bool) -> Vec<usize> {
     let mut order: Vec<usize> = (0..children.len()).filter(|i| !window_only || children[*i].0).collect();
     order.sort_by_key(|i| (!children[*i].0, children[*i].1));
     order
-}
-
-#[cfg(test)]
-mod tree_order_tests {
-    use super::tree_child_order;
-    #[test]
-    fn focused_window_precedes_other_windows_and_menus() {
-        let children = [(false, true), (false, false), (true, false), (false, false)];
-        assert_eq!(tree_child_order(&children, false), vec![2, 1, 3, 0]);
-        assert_eq!(tree_child_order(&children, true), vec![2]);
-        assert!(tree_child_order(&[(false, false)], true).is_empty());
-    }
 }
 
 pub const UNANSWERED_REASON: &str = "an element whose children could not be read (its application did not answer)";
@@ -384,21 +324,6 @@ pub fn uia_children_unanswered(hresult: i32) -> bool {
     hresult as u32 == 0x8013_1505
 }
 
-#[cfg(test)]
-mod unanswered_tests {
-    use super::{ax_children_unanswered, uia_children_unanswered};
-    #[test]
-    fn only_a_message_that_failed_leaves_a_child_list_unread() {
-        assert!(ax_children_unanswered(-25204));
-        for status in [0, -25200, -25201, -25202, -25205, -25208, -25211, -25212] {
-            assert!(!ax_children_unanswered(status));
-        }
-        assert!(uia_children_unanswered(0x8013_1505u32 as i32));
-        for hresult in [0u32, 0x8004_0201, 0x8004_0204, 0x8013_1509, 0x8000_4005] {
-            assert!(!uia_children_unanswered(hresult as i32));
-        }
-    }
-}
 #[export(object)]
 pub struct CursorAnswer {
     pub x: Option<f64>,

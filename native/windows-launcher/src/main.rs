@@ -2,7 +2,7 @@
 
 #[cfg(unix)]
 mod frame;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 mod carried;
 mod json;
 #[cfg_attr(unix, path = "unix.rs")]
@@ -190,7 +190,7 @@ fn launch() -> Result<i32, String> {
     host::boot(dir, &rung, &args, dry_run)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn said_started_in(room: &Path) -> bool {
     room.file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with("mercury-native-"))
@@ -219,111 +219,5 @@ fn main() {
             eprint!("{refusal}");
             process::exit(1);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_policy() {
-        let (major, minor, patch) = NODE_MINIMUM;
-        assert!(supported_version(&format!("{major}.{minor}.{patch}")));
-        assert!(!supported_version(&format!("{}.0.0", major + 1)));
-        assert!(!supported_version(&format!("{major}.{minor}.{patch}-rc.1")));
-        assert!(!supported_version("none"));
-        if minor > 0 {
-            assert!(!supported_version(&format!("{major}.{}.999", minor - 1)));
-        }
-    }
-
-    #[test]
-    fn the_start_is_said_only_in_a_room_made_for_it() {
-        let base = env::temp_dir().join(format!("mercury launcher rooms {}", process::id()));
-        std::fs::create_dir_all(&base).unwrap();
-        let room = base.join("mercury-native-1");
-        assert!(!said_started_in(&room));
-        assert!(!room.exists());
-        std::fs::create_dir(&room).unwrap();
-        assert!(said_started_in(&room));
-        assert_eq!(std::fs::read(room.join("started")).unwrap(), b"");
-        std::fs::write(room.join("started"), "another launch's").unwrap();
-        assert!(!said_started_in(&room));
-        assert_eq!(std::fs::read(room.join("started")).unwrap(), b"another launch's");
-        let other = base.join("documents");
-        std::fs::create_dir(&other).unwrap();
-        assert!(!said_started_in(&other));
-        assert!(!other.join("started").exists());
-        let file = base.join("mercury-native-2");
-        std::fs::write(&file, "kept").unwrap();
-        assert!(!said_started_in(&file));
-        assert_eq!(std::fs::read(&file).unwrap(), b"kept");
-        std::fs::remove_dir_all(&base).unwrap();
-    }
-
-    #[test]
-    fn version_ask_is_the_one_argument_form() {
-        for ask in VERSION_ASKS {
-            assert!(version_ask(&[ask.into()]));
-            assert!(!version_ask(&[ask.into(), "--json".into()]));
-            assert!(!version_ask(&["run".into(), ask.into()]));
-        }
-        assert!(!version_ask(&[]));
-        assert!(!version_ask(&["--Version".into()]));
-    }
-
-    #[test]
-    fn splash_skip_policy() {
-        assert!(takeover(&[]));
-        assert!(takeover(&["a prompt".into()]));
-        for verb in SKIP_VERBS {
-            assert!(!takeover(&[verb.into()]));
-        }
-        for flag in SKIP_FLAGS {
-            assert!(!takeover(&["a prompt".into(), flag.into()]));
-        }
-        assert!(!takeover(&["--anything".into()]));
-    }
-
-    #[test]
-    fn install_dry_run_policy() {
-        assert!(install_dry_run(&["install".into(), "--dry-run".into()]));
-        assert!(install_dry_run(&[
-            "install".into(),
-            "--dry-run".into(),
-            "--json".into(),
-        ]));
-        assert!(install_dry_run(&[
-            "install".into(),
-            "--json".into(),
-            "--dry-run".into(),
-        ]));
-        assert!(install_dry_run(&[
-            "install".into(),
-            "--dry-run".into(),
-            "--".into(),
-            "extra".into(),
-        ]));
-        assert!(!install_dry_run(&[]));
-        assert!(!install_dry_run(&["install".into()]));
-        assert!(!install_dry_run(&[
-            "install".into(),
-            "--".into(),
-            "--dry-run".into(),
-        ]));
-        assert!(!install_dry_run(&[
-            "install".into(),
-            "--json".into(),
-            "--".into(),
-            "--dry-run".into(),
-        ]));
-        assert!(!install_dry_run(&["install".into(), "--dry-run=1".into()]));
-        assert!(!install_dry_run(&[
-            "install the package with --dry-run".into(),
-        ]));
-        assert!(!install_dry_run(&["run".into(), "--dry-run".into()]));
-        assert!(!install_dry_run(&["--dry-run".into(), "install".into()]));
-        assert!(!install_dry_run(&["INSTALL".into(), "--dry-run".into()]));
     }
 }

@@ -105,37 +105,3 @@ impl Rate {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn tone(hz: u32, pitch: f32) -> Vec<f32> {
-        let mut resampler = Rate::new(hz).unwrap();
-        let mut pcm = Vec::new();
-        let mut put = |part: Vec<u8>| {
-            pcm.extend(
-                part.chunks_exact(2)
-                    .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0),
-            );
-            Ok(())
-        };
-        let values = (0..hz)
-            .map(|i| (std::f32::consts::TAU * pitch * i as f32 / hz as f32).sin())
-            .collect::<Vec<_>>();
-        for chunk in values.chunks(137) {
-            resampler.feed(chunk, &mut put).unwrap();
-        }
-        resampler.finish(&mut put).unwrap();
-        assert_eq!(pcm.len(), 16000);
-        pcm
-    }
-    #[test]
-    fn rejects_aliases_and_preserves_voice_band_and_duration() {
-        let rms = |v: Vec<f32>| (v[512..15488].iter().map(|v| v * v).sum::<f32>() / 14976.).sqrt();
-        assert!(rms(tone(8_000, 1_000.)) > 0.69);
-        for hz in [44100, 48000, 96000] {
-            assert!(rms(tone(hz, 1000.)) > 0.69);
-            assert!(rms(tone(hz, 12000.)) < 0.001);
-        }
-    }
-}

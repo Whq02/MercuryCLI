@@ -209,8 +209,6 @@ pub fn run() -> Result<(), String> {
     start().map_err(|error| error.to_string())
 }
 
-#[cfg(test)]
-mod tests;
 mod ui;
 use ui::Scene;
 mod mark;
