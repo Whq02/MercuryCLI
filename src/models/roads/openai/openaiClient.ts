@@ -46,7 +46,6 @@ interface OpenaiStreamOptions {
   headers: Record<string, string>
   request: OpenaiResponsesRequest
   signal?: AbortSignal
-  fetchImpl?: typeof fetch
   idleTimeoutMs?: number
   silentAfterHeadersMs?: number | null
   onStreamActivity?: (atMs: number) => void
@@ -67,7 +66,7 @@ export async function* streamOpenaiResponses(
   const startedAtMs = Date.now()
   const body = JSON.stringify(options.request)
   const requestBytes = Buffer.byteLength(body)
-  const protocol = dispatcherProtocolWords(options.fetchImpl !== undefined)
+  const protocol = dispatcherProtocolWords()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
@@ -104,8 +103,8 @@ export async function* streamOpenaiResponses(
     firstByteTimer.unref?.()
     try {
       options.signal?.throwIfAborted()
-      const fetchImpl = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'openai')
-      const proxyOptions = options.fetchImpl ? {} : getProxyFetchOptions()
+      const fetchImpl = wrapFetchWithWireDump(getApiFetch(), 'openai')
+      const proxyOptions = getProxyFetchOptions()
       response = await fetchImpl(url, {
         method: 'POST',
         headers: {
@@ -424,11 +423,10 @@ function openaiClientVersionParam(): string {
 export async function fetchOpenaiLiveModels(options: {
   baseUrl: string
   headers: Record<string, string>
-  fetchImpl?: typeof fetch
   signal?: AbortSignal
 }): Promise<OpenaiCatalogueResult> {
-  const fetchImpl = options.fetchImpl ?? wrapFetchWithWireDump(getApiFetch(), 'openai')
-  const proxyOptions = options.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = wrapFetchWithWireDump(getApiFetch(), 'openai')
+  const proxyOptions = getProxyFetchOptions()
   const response = await fetchWithProviderDeadline(
     fetchImpl,
     'openai',

@@ -47,8 +47,7 @@ function requestSizeClassOf(bytes: number): string {
   return 'very large (512 KB or more)'
 }
 
-export function dispatcherProtocolWords(fetchInjected: boolean): string {
-  if (fetchInjected) return 'unknown (an injected fetch)'
+export function dispatcherProtocolWords(): string {
   if (typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined') return 'unknown (the platform fetch)'
   const options = buildApiAgentOptions() as Record<string, unknown>
   return options.allowH2 === false ? 'HTTP/1.1 (the dispatcher allows no HTTP/2)' : 'HTTP/2 allowed by the dispatcher'

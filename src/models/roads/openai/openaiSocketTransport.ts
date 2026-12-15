@@ -5,7 +5,6 @@ import { getUserAgent } from '../requestHeaders.js'
 import { getWebSocketTLSOptions } from '../../../platform/network/mtls.js'
 import { getWebSocketProxyAgent } from '../../../platform/network/proxy.js'
 import { getInitialSettings } from '../../../platform/settings/settings.js'
-import type { SettingsJson } from '../../../platform/settings/settingsSchema.js'
 import {
   createStreamIdleWatchdog,
   firstByteBudgetMs,
@@ -25,8 +24,8 @@ const SOCKET_FAULTS_BEFORE_REST = 3
 const SOCKET_REST_MS = 10 * 60_000
 const SOCKET_MESSAGE_TOO_LARGE_CLOSE = 1009
 
-export function openaiSocketRoadChosen(settings: SettingsJson = getInitialSettings()): boolean {
-  return settings.routing?.openai?.transport === 'websocket'
+export function openaiSocketRoadChosen(): boolean {
+  return getInitialSettings().routing?.openai?.transport === 'websocket'
 }
 
 function responsesSocketUrl(baseUrl: string): string {
