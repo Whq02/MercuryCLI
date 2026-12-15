@@ -74,6 +74,18 @@ export function doorMachine(needs: MachineNeeds): Machine {
     return { kind: 'directory', directory: { ...frame.directory, profiles } }
   }
 
+  const inItsOwnName = (phone: Phone, frame: MachineFrame): MachineFrame => {
+    const { paired, helloDevice } = phone
+    if (frame.kind !== 'entry' || paired === null || helloDevice === null || helloDevice === paired) return frame
+    const { entry } = frame
+    const itself = { kind: 'phone', device: helloDevice } as const
+    if ((entry.is === 'queued' || entry.is === 'prompt') && entry.prompt.origin?.kind === 'phone' && entry.prompt.origin.device === paired) {
+      return { ...frame, entry: { ...entry, prompt: { ...entry.prompt, origin: itself } } }
+    }
+    if (entry.is === 'settled' && entry.by.kind === 'phone' && entry.by.device === paired) return { ...frame, entry: { ...entry, by: itself } }
+    return frame
+  }
+
   const direct = (phone: Phone): void => {
     phone.directed = true
     tell(phone, forPhone(phone, needs.directory()))
@@ -107,7 +119,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
   }
 
   const tell = (phone: Phone, frame: MachineFrame): void => {
-    if (phone.socket.readyState === phone.socket.OPEN) phone.socket.send(JSON.stringify(frame))
+    if (phone.socket.readyState === phone.socket.OPEN) phone.socket.send(JSON.stringify(inItsOwnName(phone, frame)))
   }
 
   const greet = (phone: Phone, helloDevice: DeviceId, life: string): void => {
@@ -206,7 +218,7 @@ export function doorMachine(needs: MachineNeeds): Machine {
       const data = JSON.stringify(frame)
       for (const phone of phones) {
         if (phone.greeted === null || !phone.directed || phone.socket.readyState !== phone.socket.OPEN) continue
-        const personal = forPhone(phone, frame)
+        const personal = inItsOwnName(phone, forPhone(phone, frame))
         phone.socket.send(personal === frame ? data : JSON.stringify(personal))
       }
     },
