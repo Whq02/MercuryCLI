@@ -118,13 +118,13 @@ export async function startGgufServer(model: GgufModel, spec: ServiceSpec, seam:
     forgetGgufServer(root)
   }
   try {
-    const deadline = io.now() + 10 * 60_000
+    const deadline = Date.now() + 10 * 60_000
     for (;;) {
       io.signal?.throwIfAborted()
       const ready = await waitForReady(project, spec.name, 500)
       if (ready.ready) break
       if (!ready.record || ['failed', 'stopped'].includes(ready.record.state)) throw new Error('llama-server exited. Open Service logs for ' + spec.name + '.')
-      if (io.now() >= deadline) throw new Error('llama-server has not loaded the model. Open Service logs for ' + spec.name + '.')
+      if (Date.now() >= deadline) throw new Error('llama-server has not loaded the model. Open Service logs for ' + spec.name + '.')
     }
     const server = await probeLlamaCpp(root, { fetchImpl: io.fetchImpl, signal: io.signal })
     const served = server?.models.find(row => row.id === ggufModelName(model.recipe))

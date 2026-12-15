@@ -36,7 +36,6 @@ export interface ResolvedSetupIo {
   platform: NodeJS.Platform
   home: string
   configHome: string
-  now: () => number
   sleep: (ms: number) => Promise<void>
   signal?: AbortSignal
   fetchImpl: typeof fetch
@@ -158,7 +157,6 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     platform,
     home: homedir(),
     configHome: getMercuryHome(),
-    now: Date.now,
     sleep: defaultSleep,
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     fetchImpl: localFetch,

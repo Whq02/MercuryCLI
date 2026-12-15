@@ -31,8 +31,8 @@ export async function restartGgufServer(root: string, seam: SetupIo = {}): Promi
   const afterStop = (words: string): GgufRestart => ({ ok: false, gpuMemory, words: `Mercury stopped the server it started at ${root} to start it again: ${words}` })
   const started = await startService({ spec, sessionId: getSessionId() })
   if ('error' in started) return afterStop(started.error)
-  const deadline = io.now() + 10 * 60_000
-  while (io.now() < deadline) {
+  const deadline = Date.now() + 10 * 60_000
+  while (Date.now() < deadline) {
     if (io.signal?.aborted) return { ok: true, gpuMemory }
     const state = await waitForReady(service.cwd, service.name, 500)
     if (state.ready) return { ok: true, gpuMemory }

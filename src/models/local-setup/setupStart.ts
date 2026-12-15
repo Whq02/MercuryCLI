@@ -63,10 +63,10 @@ export async function planStart(found: OllamaInstallFound, seam: SetupIo = {}): 
 
 async function waitForOllama(root: string, seam: SetupIo = {}, onWait?: (line: string) => void): Promise<StartResult> {
   const io = resolveSetupIo(seam)
-  const started = io.now()
+  const started = Date.now()
   for (;;) {
     const version = await readOllamaVersion(root, seam)
-    const waitedMs = io.now() - started
+    const waitedMs = Date.now() - started
     if (version !== undefined) {
       return { rc: 0, lastLine: `{"version":"${version}"}`, up: true, version, waitedMs, words: `Ollama ${version} answers at ${root} after ${seconds(waitedMs)}` }
     }

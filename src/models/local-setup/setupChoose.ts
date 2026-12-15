@@ -165,7 +165,7 @@ async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'focu
 
 export async function pickLocalModel(tag: string, seam: SetupIo & { root: string; server: LocalServerKind }): Promise<LocalSelection> {
   const io = resolveSetupIo(seam)
-  await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, timeoutMs: io.timeoutMs, now: io.now, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, timeoutMs: io.timeoutMs, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
   const baseUrl = seam.root.replace(/\/+$/, '') + '/v1'
   const record = cachedLocalModels().find(m => m.id === tag && m.server === seam.server && m.baseUrl === baseUrl)
   const model = localModelIdOf(record ?? { id: tag, server: seam.server, baseUrl })

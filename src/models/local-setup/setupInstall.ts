@@ -164,10 +164,10 @@ export async function runInstall(plan: InstallPlan, seam: SetupIo = {}): Promise
 
 export async function waitForInstall(plan: InstallPlan, seam: SetupIo = {}, onWait?: (line: string) => void): Promise<OllamaInstallFound> {
   const io = resolveSetupIo(seam)
-  const started = io.now()
+  const started = Date.now()
   let last: OllamaInstallFound = await findOllamaInstall(seam)
-  while (last.found === 'none' && io.now() - started < io.installWaitMs && io.signal?.aborted !== true) {
-    onWait?.(`waiting for ${plan.waitsFor} · ${seconds(io.now() - started)}`)
+  while (last.found === 'none' && Date.now() - started < io.installWaitMs && io.signal?.aborted !== true) {
+    onWait?.(`waiting for ${plan.waitsFor} · ${seconds(Date.now() - started)}`)
     await io.sleep(SETUP_INSTALL_POLL_MS)
     last = await findOllamaInstall(seam)
   }
