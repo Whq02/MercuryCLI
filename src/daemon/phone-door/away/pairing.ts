@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { passedOver } from '../../../platform/errors/passedOver.js'
+import { sleep } from '../../../platform/async/sleep.js'
+import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
 import { DOOR_PATH, UNPAIR_PATH, VOUCH_PATH } from '../requests.ts'
 import type { Admission, Answer, Asked, Door, Via } from '../seam.ts'
 import { pairByCode, PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
@@ -77,6 +78,19 @@ export async function unpairIn(folder: string, device: string, port = 443): Prom
   return { removed: true, ...await tellSiblings(folder, port, found.login, found.node.id, at) }
 }
 
+function firstNotNull<T>(answers: readonly Promise<T | null>[]): Promise<T | null> {
+  return new Promise(resolve => {
+    let waiting = answers.length
+    if (waiting === 0) resolve(null)
+    for (const answer of answers) {
+      void answer.then(value => {
+        if (value !== null) resolve(value)
+        else if (--waiting === 0) resolve(null)
+      })
+    }
+  })
+}
+
 function sent<T>(shape: z.ZodType<T>, body: string): T | null {
   try {
     const read = shape.safeParse(JSON.parse(body))
@@ -95,6 +109,7 @@ type Opening = Invitation & ({ paired: false; digest: Buffer; wrong: number } | 
 const usedBy = ({ expires, setup }: Invitation, device: DeviceId): Opening => ({ expires, setup, paired: true, device })
 const setupRead = z.strictObject({ setup: z.string().length(32) })
 const AFTER_PAIR_MS = 5 * 60_000
+const STRANGERS_ANSWER_WITHIN_MS = 1000
 const refused: Answer = { status: 403 }
 const notAdmitted: Admission = { admit: false, answer: refused }
 const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { pair } })
@@ -255,10 +270,21 @@ export function pairPhones(door: Door, port = 443) {
     const begun = asking.get(node)
     if (begun) return begun
     const said = (async () => {
-      const doors = (await siblingDoors(port, who.login)).filter(sibling => sibling.online && sibling.id !== peer)
-      const vouches = await Promise.all(doors.map(sibling => vouchOf(sibling, node)))
-      for (const vouch of vouches) heardUnpaired(node, vouch)
-      return vouches.map(vouch => standing(node, vouch)).find(vouch => vouch !== null) ?? null
+      const siblings = (await siblingDoors(port, who.login)).filter(sibling => sibling.online && sibling.id !== peer)
+      const met = rememberedDoors(door.folder, who.login)
+      const hear = (sibling: SiblingDoor): Promise<Vouch | null> => vouchOf(sibling, node).then(vouch => {
+        heardUnpaired(node, vouch)
+        return vouch
+      }).catch(passedOverAs(null))
+      const heard = siblings.map(sibling => ({ met: met.has(sibling.id), vouch: hear(sibling) }))
+      const doors = Promise.all(heard.filter(one => one.met).map(one => one.vouch))
+      const stranger = firstNotNull(heard.filter(one => !one.met).map(async one => {
+        const vouch = await one.vouch
+        await doors
+        return standing(node, vouch)
+      }))
+      const patience = sleep(STRANGERS_ANSWER_WITHIN_MS, undefined, { unref: true }).then(() => null)
+      return (await doors).map(vouch => standing(node, vouch)).find(vouch => vouch !== null) ?? Promise.race([stranger, patience])
     })().finally(() => asking.delete(node))
     asking.set(node, said)
     return said
