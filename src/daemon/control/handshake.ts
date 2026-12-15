@@ -97,7 +97,7 @@ export type HelloOutcome =
 
 let clientMemo: ClientVersionFacts | null = null
 
-export function clientVersionFacts(override?: Partial<ClientVersionFacts>): ClientVersionFacts {
+export function clientVersionFacts(): ClientVersionFacts {
   if (clientMemo === null) {
     const version = currentVersion()
     let buildTree: string | null = null
@@ -108,7 +108,7 @@ export function clientVersionFacts(override?: Partial<ClientVersionFacts>): Clie
     }
     clientMemo = { proto: MERCURY_DAEMON_PROTO, version, buildTree, nix: nixInstallRoot() !== null }
   }
-  return override ? { ...clientMemo, ...override } : clientMemo
+  return clientMemo
 }
 
 
@@ -378,9 +378,9 @@ export function subscribeDaemonHandshake(cb: () => void): () => void {
 
 
 export async function handshakeDaemon(
-  opts: { timeoutMs?: number; client?: Partial<ClientVersionFacts> } = {},
+  opts: { timeoutMs?: number } = {},
 ): Promise<DaemonHandshakeVerdict> {
-  const client = clientVersionFacts(opts.client)
+  const client = clientVersionFacts()
   const reply = await daemonControlRpc(
     { op: 'hello', proto: client.proto, clientVersion: client.version, clientBuildTree: client.buildTree },
     { timeoutMs: opts.timeoutMs ?? 1500, protoRetry: false },
