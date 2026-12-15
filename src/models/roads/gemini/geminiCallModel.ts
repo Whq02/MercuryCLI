@@ -7,7 +7,7 @@ import { buildGeminiExtras } from '../openaicompat/compatWire.js'
 import { createHash } from 'node:crypto'
 import { geminiApiBase, geminiKeyInteractionsRoad, maskGeminiSecrets, noteGeminiAiPlanConsentNeeded, activeGeminiSource, GEMINI_PLAN_ENDED_WORDS, resolveGeminiRequestAuth } from './geminiAccounts.js'
 import { configuredProviderKeyCommand, providerKeyCommandFailure, recoverProviderKeyCommand } from '../providerKeyCommand.js'
-import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue, type GeminiPlanRosterKin } from './geminiCatalogue.js'
+import { geminiEffortVocabularyFor, geminiOutputTokenLimitFor, geminiPlanRosterKin, geminiPlanRosterKinWords, geminiPlanWireModel, getCachedGeminiCatalogue, refreshGeminiCatalogue } from './geminiCatalogue.js'
 import { geminiLaneModelsByLastUse } from './geminiPlanQuota.js'
 import { clearGeminiUsageLimit, recordGeminiRateHeaders } from './geminiUsageState.js'
 import type { CompatStreamEvent } from '../openaicompat/compatChatClient.js'
@@ -104,7 +104,8 @@ function geminiPlanInvalidArgumentWords(facts: GeminiPlanRefusalFacts): string {
   return `${API_ERROR_MESSAGE_PREFIX}: Google refused the request on '${facts.model}' — ${geminiPlanRefusalPlaceWords(facts)} (INVALID_ARGUMENT, no detail); ${attempts}. Send again, or /model picks another roster row meanwhile.${facts.wireSaid === undefined ? '' : ` The wire said: ${facts.wireSaid}`}`
 }
 
-function geminiPlanModelMissingWords(model: string, status: number | undefined, wireSaid: string | undefined, kin: GeminiPlanRosterKin = geminiPlanRosterKin(model)): string {
+function geminiPlanModelMissingWords(model: string, status: number | undefined, wireSaid: string | undefined): string {
+  const kin = geminiPlanRosterKin(model)
   return `${API_ERROR_MESSAGE_PREFIX}: Google serves no model '${model}' to this Google sign-in${status === undefined ? '' : ` (HTTP ${status})`}${geminiPlanRosterKinWords(kin)} · /model lists the roster Google serves it; /logins → Sign in with Google reads the roster again if the plan changed.${wireSaid === undefined ? '' : ` The wire said: ${wireSaid}`}`
 }
 

@@ -40,7 +40,7 @@ function geminiAiPlanUserAgent(): string {
   return `mercury/${/^\d+\.\d+\.\d+/.exec(MACRO.VERSION)?.[0] ?? '0.0.0'}`
 }
 
-type GeminiInteractionsStreamOptions = CompatStreamOptions & {
+type GeminiInteractionsStreamOptions = Omit<CompatStreamOptions, 'fetchImpl'> & {
   messages: readonly Message[]
   road: GeminiInteractionsRoad
   onTurn(turn: GeminiInteractionsTurn): void
@@ -294,20 +294,20 @@ export async function* streamGeminiInteractions(options: GeminiInteractionsStrea
       yield { type: 'stream-fault', fault: { kind: 'api-error', code: 'gemini-request-codec', message: safe(error instanceof Error ? error.message : String(error)), retryable: false } }
       return
     }
-    const pinned = options.apiKeyHeader ? await pinGeminiFiles(request, { interactionsUrl: options.url, apiKey: options.apiKey ?? '', signal: controller.signal, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) }) : { request, pinnedSources: new Map<string, string>() }
+    const pinned = options.apiKeyHeader ? await pinGeminiFiles(request, { interactionsUrl: options.url, apiKey: options.apiKey ?? '', signal: controller.signal }) : { request, pinnedSources: new Map<string, string>() }
     const fitted = fitWireImages(pinned.request, GEMINI_IMAGE_LIMITS).request
     const body = JSON.stringify(options.road.responseMedia === undefined ? fitted : nestGeminiResultMedia(fitted, options.messages, options.road.responseMedia, pinned.pinnedSources))
     if (options.apiKeyHeader) dumpGeminiWire(options.url, options.request.model, body)
     options.firstByte?.onWait?.(wait)
     firstTimer = startTimeout(() => { firstByteFired = true; controller.abort() }, budgetMs)
     firstTimer.unref?.()
-    const response = await (options.fetchImpl ?? getApiFetch())(options.url, {
+    const response = await getApiFetch()(options.url, {
       method: 'POST',
       headers: options.apiKeyHeader
         ? { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': options.apiKey ?? '', 'user-agent': getUserAgent() }
         : { 'content-type': 'application/json', accept: 'text/event-stream', authorization: `Bearer ${options.apiKey ?? ''}`, 'user-agent': geminiAiPlanUserAgent() },
       body, signal: controller.signal, redirect: options.apiKeyHeader ? 'manual' : 'error',
-      ...(options.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     })
     headersReceived = true
     stopTimeout(firstTimer)

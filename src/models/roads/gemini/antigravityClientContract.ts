@@ -144,7 +144,8 @@ function presentedAntigravityClient(): AntigravityClientPresented {
   return { version: ANTIGRAVITY_CLIENT_CONTRACT_VERSION, changelist: ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST, source: 'constant', asOf: ANTIGRAVITY_CLIENT_CONTRACT_AS_OF }
 }
 
-export function antigravityUserAgent(presented: AntigravityClientPresented = presentedAntigravityClient()): string {
+export function antigravityUserAgent(): string {
+  const presented = presentedAntigravityClient()
   return `antigravity/hub/${presented.version} (aidev_client; os_type=${ANTIGRAVITY_CLIENT_OS}; arch=${ANTIGRAVITY_CLIENT_ARCH}; cl=${presented.changelist})`
 }
 

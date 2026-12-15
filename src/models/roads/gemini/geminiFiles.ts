@@ -24,7 +24,6 @@ interface GeminiFilesRoad {
   interactionsUrl: string
   apiKey: string
   signal: AbortSignal
-  fetchImpl?: typeof fetch
 }
 
 type FilesAt = { origin: string; upload: string; api: string }
@@ -44,8 +43,8 @@ function pinnable(item: GeminiInteractionsContent): item is GeminiInteractionsIn
 }
 
 async function upload(bytes: Uint8Array<ArrayBuffer>, mime: string, sha: string, at: FilesAt, road: GeminiFilesRoad, signal: AbortSignal): Promise<FilePin> {
-  const fetchOf = road.fetchImpl ?? getApiFetch()
-  const proxy = road.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchOf = getApiFetch()
+  const proxy = getProxyFetchOptions()
   const agent = getUserAgent()
   const started = await fetchOf(at.upload, {
     method: 'POST', redirect: 'manual', signal, ...proxy,
