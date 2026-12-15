@@ -109,18 +109,16 @@ function projectSessionPickerRows(
 
 const ENRICH_BATCH = 50
 
-function useResumableSessionListings(opts: { enabled?: boolean } = {}): {
+function useResumableSessionListings(): {
   listings: SessionListing[] | null
   pendingMore: number
   readNotice: string | null
   dropSessions: (sessionIds: ReadonlySet<string>) => void
 } {
-  const enabled = opts.enabled !== false
   const [listings, setLogs] = useState<SessionListing[] | null>(null)
   const [pendingMore, setPendingMore] = useState(0)
   const [readFailures, setReadFailures] = useState<SessionReadFailures | undefined>(undefined)
   useLoad(signal => {
-    if (!enabled) return
     void (async () => {
       try {
         const first = await listSessionsAcrossProjectsProgressive()
@@ -155,7 +153,7 @@ function useResumableSessionListings(opts: { enabled?: boolean } = {}): {
         }
       }
     })()
-  }, [enabled])
+  }, [])
   const dropSessions = (sessionIds: ReadonlySet<string>): void => {
     setLogs(prev => (prev === null ? prev : prev.filter(l => !sessionIds.has(sessionIdOfListing(l) ?? ''))))
   }
@@ -164,7 +162,7 @@ function useResumableSessionListings(opts: { enabled?: boolean } = {}): {
 
 export function useSessionPickerModel(
   scope: SessionScope,
-  opts: { enabled?: boolean; filterDir?: string } = {},
+  opts: { filterDir?: string } = {},
 ): {
   logs: SessionListing[] | null
   pendingMore: number
@@ -174,7 +172,7 @@ export function useSessionPickerModel(
   elsewhereCount: number
   dropSessions: (sessionIds: ReadonlySet<string>) => void
 } {
-  const { listings, pendingMore, readNotice, dropSessions } = useResumableSessionListings(opts)
+  const { listings, pendingMore, readNotice, dropSessions } = useResumableSessionListings()
   const projectKey = useSyncExternalStore(subscribeCurrentProject, () => currentProject().key, () => currentProject().key)
   const nowTick = useNowTick(30_000)
   const { flat, elsewhereCount } = useMemo(
