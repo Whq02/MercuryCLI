@@ -15,7 +15,7 @@ import type { AccountId, Login, UsageMeter, UsageWindow } from './wire/directory
 const NOTHING_SPENT: ProviderSessionSpend = { inputTokens: 0, outputTokens: 0, costUSD: 0, models: 0 }
 const PLAN_SEEN_BY_ITS_WINDOWS: readonly string[] = ['minimax', 'zen']
 const POOLS: readonly string[] = WEEKLY_POOL_CLAIMS
-const FEEDS: readonly string[] = ['endpoint', 'headers', 'seed'] satisfies readonly UsageFeed[]
+const FEEDS: readonly string[] = ['endpoint', 'headers'] satisfies readonly UsageFeed[]
 const HISTORY_HELD_MS = 30_000
 const LAST_INSTANT_MS = 8.64e15
 const WINDOW = 'window:'

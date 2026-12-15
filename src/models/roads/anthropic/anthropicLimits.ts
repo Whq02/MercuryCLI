@@ -1,4 +1,3 @@
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { isClaudeAISubscriber } from '../../sign-in/credentials/auth.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
 import { logError } from '../../../platform/logs/errorLog.js'
@@ -9,7 +8,6 @@ import type { AnthropicObservedUsageV1, AnthropicWindowFactV1 } from '../../../e
 import { providerAskedWaitMs, providerWaitIsWindow } from '../../../engine/requests/recoveryBudget.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { isOneOf } from '../../../platform/primitives/isOneOf.js'
-
 
 export type RateLimitType = 'five_hour' | 'seven_day' | 'seven_day_opus' | 'seven_day_sonnet' | 'seven_day_fable' | 'overage'
 
@@ -84,7 +82,6 @@ export function getRateLimitDisplayName(type: string): string {
 export function rateLimitTypeOfClaim(claim: string): RateLimitType {
   return claim === 'seven_day_overage_included' ? 'seven_day_fable' : (claim as RateLimitType)
 }
-
 
 type RawWindow = { utilization: number; resets_at: number; source?: UsageFeed; observedAtMs?: number }
 export type WeeklyPoolClaim = 'seven_day_fable' | 'seven_day_opus' | 'seven_day_sonnet'
@@ -198,8 +195,6 @@ function recomputeRawUtilization(headers: Headers): RawUtilization | undefined {
   }
   return stated
 }
-
-const SEED_DEFAULT_TTL_SECONDS = 2820
 
 function mergeUsageWindows(stated: RawUtilization, fullAtMs?: number): boolean {
   const previous = windowsAtMs ?? -Infinity
@@ -424,26 +419,12 @@ export function foldUtilizationFromEndpoint(
   noteUsageRecordChanged()
 }
 
+const DEFAULT_WINDOW_TTL_SECONDS = 2820
+
 export function getRawUtilization(): RawUtilization {
   const ownerStands = observedOwner === null || observedOwner === resolveOwner()
-  const live = ownerStands ? rawUtilization : {}
-  const seed = flagEnv('MERCURY_USAGE_SEED')
-  if (seed === undefined) return live
-  const copy = { ...live }
-  for (const entry of seed.split(',')) {
-    const match = /^\s*(5h|7d)=([0-9.]+)(?:@(\d+))?\s*$/.exec(entry)
-    if (!match) continue
-    const key = match[1] === '5h' ? 'five_hour' : 'seven_day'
-    if (copy[key] !== undefined) continue
-    copy[key] = {
-      utilization: Number(match[2]),
-      resets_at: match[3] !== undefined ? Number(match[3]) : Math.floor(Date.now() / 1000) + SEED_DEFAULT_TTL_SECONDS,
-      source: 'seed',
-    }
-  }
-  return copy
+  return ownerStands ? rawUtilization : {}
 }
-
 
 function headerValue(headers: Headers, name: string): string | undefined {
   const value = headers.get(name)
@@ -525,7 +506,6 @@ function limitsEqual(a: unknown, b: unknown): boolean {
   )
 }
 
-
 let usageCredentialEpoch = 0
 
 export function getUsageCredentialEpoch(): number {
@@ -584,7 +564,7 @@ export function anthropicLimitVerdict(nowMs: number = Date.now()): AnthropicLimi
   if (!verdictOwnerStands()) return { status: 'unknown' }
   if (verdictObservedAtMs === null) return { status: laneQuotaStatus(currentLimits) }
   const resetsAtMs = statedResetMs(currentLimits.resetsAt)
-  const lapsesAtMs = resetsAtMs ?? verdictObservedAtMs + SEED_DEFAULT_TTL_SECONDS * 1000
+  const lapsesAtMs = resetsAtMs ?? verdictObservedAtMs + DEFAULT_WINDOW_TTL_SECONDS * 1000
   if (lapsesAtMs <= nowMs) return { status: 'unknown' }
   return {
     status: laneQuotaStatus(currentLimits),
@@ -623,7 +603,7 @@ export function anthropicWindowFact(): AnthropicWindowFact | undefined {
 export function anthropicWindowClosedUntil(fact: { status: string; observedAtMs: number; resetsAtMs?: number; onExtraUsage?: boolean } | undefined, nowMs: number): number | undefined {
   if (fact === undefined || fact.status !== 'rejected' || fact.onExtraUsage === true) return undefined
   const stated = fact.resetsAtMs !== undefined && Number.isFinite(fact.resetsAtMs) && fact.resetsAtMs > 0 ? fact.resetsAtMs : undefined
-  const until = stated ?? fact.observedAtMs + SEED_DEFAULT_TTL_SECONDS * 1000
+  const until = stated ?? fact.observedAtMs + DEFAULT_WINDOW_TTL_SECONDS * 1000
   return until > nowMs ? until : undefined
 }
 
@@ -771,7 +751,6 @@ export function extractQuotaStatusFromError(error: unknown): void {
     logError(failure)
   }
 }
-
 
 export function resetLimitsForCredentialSwitch(): void {
   usageCredentialEpoch++

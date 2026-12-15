@@ -1,5 +1,4 @@
-
-export type UsageFeed = 'endpoint' | 'headers' | 'seed'
+export type UsageFeed = 'endpoint' | 'headers'
 
 export const USAGE_POLL_TTL_MS = 60_000
 
@@ -21,7 +20,6 @@ export type UsageFreshness =
   | { state: 'unstamped' }
 
 export function usageFreshHorizonMs(source: UsageFeed | undefined): number {
-  if (source === 'seed') return Number.POSITIVE_INFINITY
   if (source === 'endpoint') return usageStaleAfterMs()
   return USAGE_RESPONSE_FRESH_MS
 }
@@ -36,7 +34,6 @@ export function usageFreshness(facts: UsageFreshnessFacts, now: number = Date.no
 function usageFeedWord(source: UsageFeed | undefined): string | undefined {
   if (source === 'endpoint') return 'endpoint-fed'
   if (source === 'headers') return 'header-fed'
-  if (source === 'seed') return 'seeded'
   return undefined
 }
 
@@ -65,10 +62,8 @@ export function usageSourceWords(facts: UsageFreshnessFacts, now: number = Date.
   const fresh = usageFreshness(facts, now)
   const parts: string[] = []
   if (feed !== undefined) parts.push(feed)
-  if (facts.source !== 'seed') {
-    if (fresh.state === 'live') parts.push(`read ${formatUsageAge(fresh.ageMs)} ago`)
-    else if (fresh.state === 'stale') parts.push(`stale · last read ${formatUsageAge(fresh.ageMs)} ago`)
-  }
+  if (fresh.state === 'live') parts.push(`read ${formatUsageAge(fresh.ageMs)} ago`)
+  else if (fresh.state === 'stale') parts.push(`stale · last read ${formatUsageAge(fresh.ageMs)} ago`)
   return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
@@ -79,14 +74,14 @@ export function usageStaleTail(facts: UsageFreshnessFacts, now: number = Date.no
 
 export function usageAgeTail(facts: UsageFreshnessFacts, now: number = Date.now()): string | undefined {
   const fresh = usageFreshness(facts, now)
-  if (fresh.state === 'unstamped' || facts.source === 'seed') return undefined
+  if (fresh.state === 'unstamped') return undefined
   const age = `↻${formatUsageAgeShort(fresh.ageMs)}`
   return fresh.state === 'stale' ? `stale ${age}` : age
 }
 
 export function usageAgeWords(facts: UsageFreshnessFacts, now: number = Date.now()): string | undefined {
   const fresh = usageFreshness(facts, now)
-  if (fresh.state === 'unstamped' || facts.source === 'seed') return undefined
+  if (fresh.state === 'unstamped') return undefined
   return fresh.state === 'stale' ? `stale · last read ${formatUsageAge(fresh.ageMs)} ago` : `read ${formatUsageAge(fresh.ageMs)} ago`
 }
 
