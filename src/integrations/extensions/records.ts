@@ -140,18 +140,18 @@ function withChannelsSwitch(record: InstalledRecord): InstalledRecord {
   return typeof record.switches.channels === 'boolean' ? record : { ...record, switches: { ...record.switches, channels: true } }
 }
 
-function writeInstalled(data: InstalledFile, publish = writeDurable): void {
+function writeInstalled(data: InstalledFile): void {
   const records = Object.fromEntries(Object.entries(data).map(([id, record]) => [id, withChannelsSwitch(record)]))
-  publish(getInstalledFile(), JSON.stringify(records, null, 2) + '\n')
+  writeDurable(getInstalledFile(), JSON.stringify(records, null, 2) + '\n')
 }
 
-export function readRosterInstalled(reconcile: (installed: InstalledFile) => InstalledFile, publish = writeDurable): RecordsRead<InstalledFile> & { problem?: string } {
+export function readRosterInstalled(reconcile: (installed: InstalledFile) => InstalledFile): RecordsRead<InstalledFile> & { problem?: string } {
   const current = readInstalled()
   if (!current.ok) return current
   const data = reconcile(current.data)
   if (data === current.data && !Object.values(data).some(record => withChannelsSwitch(record) !== record)) return current
   try {
-    writeInstalled(data, publish)
+    writeInstalled(data)
     return { ok: true, data, exists: true }
   } catch (error) {
     const unchanged = Object.fromEntries(Object.entries(current.data).filter(([id, record]) => data[id] === record))

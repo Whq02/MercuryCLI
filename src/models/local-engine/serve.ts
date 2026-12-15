@@ -197,9 +197,9 @@ export function engineAddressHeld(at: EngineAddress, waitMs: number): Promise<bo
   })
 }
 
-async function pickEnginePort(preferred: number, free: (port: number) => Promise<boolean> = portFree, lost: readonly number[] = []): Promise<EnginePortPick> {
+async function pickEnginePort(preferred: number, lost: readonly number[] = []): Promise<EnginePortPick> {
   for (let port = preferred; port < preferred + 50; port += 1) {
-    if (!lost.includes(port) && (await free(port))) return port === preferred ? { port } : { port, busy: { port: preferred } }
+    if (!lost.includes(port) && (await portFree(port))) return port === preferred ? { port } : { port, busy: { port: preferred } }
   }
   throw new EngineStartError(`no free port from ${preferred} on`, null)
 }
@@ -291,7 +291,7 @@ export async function startEngine(request: EngineServeRequest, io: ServeIo = {})
   let pick: EnginePortPick
   let record: EngineServedRecord
   for (;;) {
-    pick = await pickEnginePort(preferred, portFree, lost)
+    pick = await pickEnginePort(preferred, lost)
     io.onPort?.(pick)
     const spec = engineServiceSpec(entry, servedPoint, request.window, pick.port, cwd, name, role, held)
     const started = await startService({ spec, sessionId, ...(io.owner !== undefined ? { owner: io.owner } : {}) })

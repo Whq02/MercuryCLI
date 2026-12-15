@@ -102,7 +102,7 @@ export class SidecarState {
   private docVersionCounter = 0
   settled: ((file: string) => void) | undefined
 
-  constructor(ts: TsModule, workspaceRoot: string, private readonly crowded: () => boolean = heapCrowded) {
+  constructor(ts: TsModule, workspaceRoot: string) {
     this.ts = ts
     this.workspaceRoot = workspaceRoot
   }
@@ -116,7 +116,7 @@ export class SidecarState {
   }
 
   private hold(project: Project): Project {
-    if (this.crowded()) {
+    if (heapCrowded()) {
       const oldest = this.projects.keys().next()
       if (!oldest.done) this.projects.delete(oldest.value)
     }
