@@ -1,25 +1,25 @@
 {
-  "version": "1.1.7",
+  "version": "1.1.8",
   "systems": {
     "x86_64-linux": {
       "target": "linux-x64",
-      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.7/mercury-v1.1.7-linux-x64.tar.gz",
-      "sha256": "23e644f58f3d47402a6f00ab21cea69dae7c048ec7ca3ac05e61e5023fdc702b"
+      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.8/mercury-v1.1.8-linux-x64.tar.gz",
+      "sha256": "9f328c3af3caddfe3b2689cfb2816cde191948b73c23c36e952a5d2dfb219cc4"
     },
     "aarch64-linux": {
       "target": "linux-arm64",
-      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.7/mercury-v1.1.7-linux-arm64.tar.gz",
-      "sha256": "beb4057d1f767f15fcf6b685fcd4267e9941e79376c6a875d9362e4a74cad45b"
+      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.8/mercury-v1.1.8-linux-arm64.tar.gz",
+      "sha256": "87fb779d39c15f088f51e4fbdc5a832039ac4da2c0c5aa0fefc9b634d09b7bf5"
     },
     "x86_64-darwin": {
       "target": "macos-x64",
-      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.7/mercury-v1.1.7-macos-x64.tar.gz",
-      "sha256": "3bf9953e8058a51c05c06518d44812a0b5ffe83f6fbd04779469a9ce824c8a56"
+      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.8/mercury-v1.1.8-macos-x64.tar.gz",
+      "sha256": "8711b96847ba69499f4c634687398aa5150232b2a16c54f746af97525a81f0c8"
     },
     "aarch64-darwin": {
       "target": "macos-arm64",
-      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.7/mercury-v1.1.7-macos-arm64.tar.gz",
-      "sha256": "aea09bfc0c55aac000383f1d46bb62e921ae69d27c43d20a92f27d964a967e35"
+      "url": "https://github.com/Whq02/MercuryCLI/releases/download/v1.1.8/mercury-v1.1.8-macos-arm64.tar.gz",
+      "sha256": "d3c09ec7d11a59c24874c6211b0412a14234c595418c4082896e380cd15a74a9"
     }
   }
 }
