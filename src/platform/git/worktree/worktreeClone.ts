@@ -92,10 +92,7 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 }
 
 function cloneRoad(): CloneRoad | null {
-  const seam = flagEnv('MERCURY_WORKTREE_CLONE')
-  if (seam === 'off') return null
-  if (seam === 'files') return 'walk'
-  if (seam === 'cp') return 'cp'
+  if (flagEnv('MERCURY_WORKTREE_CLONE') === 'off') return null
   if (process.platform === 'darwin') return 'clonefile'
   if (process.platform === 'linux') return 'cp'
   return null

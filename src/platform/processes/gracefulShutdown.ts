@@ -119,11 +119,11 @@ function forceExit(exitCode: number): void {
   try {
     process.exit(exitCode)
   } catch (error) {
-    if (process.env.NODE_ENV === 'test') throw error
+    passedOver(error)
     process.kill(process.pid, 'SIGKILL')
     return
   }
-  if (process.env.NODE_ENV !== 'test') throw new Error('forceExit: process.exit returned control')
+  throw new Error('forceExit: process.exit returned control')
 }
 
 function restoreThenForceExit(exitCode: number): void {

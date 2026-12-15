@@ -413,7 +413,7 @@ export function healthCertEnabled(): boolean {
 }
 
 export function healthStateRoot(): string {
-  return flagEnv('MERCURY_HEALTH_STATE_DIR') || getProjectRootSafe()
+  return getProjectRootSafe()
 }
 
 function getProjectRootSafe(): string {

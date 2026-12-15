@@ -165,7 +165,7 @@ async function readRawSymref(gitDir: string, refPath: string, branchPrefix: stri
 }
 
 
-const POLL_INTERVAL_MS = process.env.NODE_ENV === 'test' ? 10 : 1000
+const POLL_INTERVAL_MS = 1000
 
 type WatchListener = StatsListener
 

@@ -441,11 +441,6 @@ export function isLiveEnvRow(row: Pick<MenuRow, 'env' | 'applicationClass'>): bo
 }
 
 const liveStatCache = new WeakMap<object, Map<string, string>>()
-let liveFileReads = 0
-
-export function __liveBootEnvFileReadsForTests(): number {
-  return liveFileReads
-}
 
 export function statFingerprint(path: string): string | null {
   try {
@@ -586,7 +581,6 @@ export function applyLiveBootMenuEnv(
   }
   let raw: string
   try {
-    liveFileReads += 1
     raw = readFileSync(path, 'utf8')
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
@@ -962,10 +956,6 @@ export function recordBootAdmissionSnapshot(snapshot: SessionEffectiveSettingsSn
 export function bootAdmissionSnapshot(): SessionEffectiveSettingsSnapshotV1 | null {
   return admissionSnapshot
 }
-export function __resetBootAdmissionSnapshotForTests(): void {
-  admissionSnapshot = null
-}
-
 
 export type ExplicitApplyOutcome = 'applied' | 'queued' | 'refused' | 'no-change'
 

@@ -22,20 +22,11 @@ import { resetSettingsCache } from './settingsCache.js'
 import { passedOver } from '../errors/passedOver.js'
 import { startInterval, startTimeout, stopInterval, stopTimeout } from '../async/timers.js'
 
-
-type TimingOverrides = {
-  stabilityThresholdMs?: number
-  pollIntervalMs?: number
-  internalWriteWindowMs?: number
-  mdmPollIntervalMs?: number
-  bunPollIntervalMs?: number
-}
-
-let stabilityThresholdMs = 1000
-let pollIntervalMs = 500
-let internalWriteWindowMs = 5000
-let mdmPollIntervalMs = 30 * 60 * 1000
-let bunPollIntervalMs = 1000
+const stabilityThresholdMs = 1000
+const pollIntervalMs = 500
+const internalWriteWindowMs = 5000
+const mdmPollIntervalMs = 30 * 60 * 1000
+const bunPollIntervalMs = 1000
 
 let initialized: boolean = false
 let disposed: boolean = false
@@ -268,28 +259,6 @@ async function dispose(): Promise<void> {
   if (closing !== undefined) await closing
 }
 
-async function resetForTesting(overrides?: TimingOverrides): Promise<void> {
-  if (mdmPollTimer !== null) {
-    stopInterval(mdmPollTimer)
-    mdmPollTimer = null
-  }
-  for (const timer of pendingDeletions.values()) stopTimeout(timer)
-  pendingDeletions.clear()
-  mdmSnapshot = null
-  initialized = false
-  disposed = false
-  if (overrides !== undefined) {
-    if (overrides.stabilityThresholdMs !== undefined) stabilityThresholdMs = overrides.stabilityThresholdMs
-    if (overrides.pollIntervalMs !== undefined) pollIntervalMs = overrides.pollIntervalMs
-    if (overrides.internalWriteWindowMs !== undefined) internalWriteWindowMs = overrides.internalWriteWindowMs
-    if (overrides.mdmPollIntervalMs !== undefined) mdmPollIntervalMs = overrides.mdmPollIntervalMs
-    if (overrides.bunPollIntervalMs !== undefined) bunPollIntervalMs = overrides.bunPollIntervalMs
-  }
-  const closing = watcher?.close()
-  watcher = null
-  if (closing !== undefined) await closing
-}
-
 async function reground(): Promise<void> {
   if (!initialized || disposed) return
   if (mdmPollTimer !== null) {
@@ -312,5 +281,4 @@ export const settingsChangeDetector = {
   subscribe,
   notifyChange,
   reground,
-  resetForTesting,
 }

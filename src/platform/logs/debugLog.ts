@@ -215,7 +215,6 @@ function getWriter(): BufferedWriter {
 export function logForDebugging(message: string, opts?: { level: DebugLogLevel }): void {
   const level = opts?.level ?? 'debug'
   if (LEVEL_ORDER.indexOf(level) < LEVEL_ORDER.indexOf(getMinDebugLogLevel())) return
-  if (process.env.NODE_ENV === 'test' && !isDebugToStdErr()) return
   if (!isDebugMode()) return
   if (typeof process === 'undefined' || !process.versions) return
   if (!shouldShowDebugMessage(message, getDebugFilter())) return

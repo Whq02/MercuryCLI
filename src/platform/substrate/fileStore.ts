@@ -160,19 +160,6 @@ interface StoreHandle<T> {
     listener: (change: StoreChange<T>) => void,
     opts?: { immediate?: boolean },
   ): () => void
-  _statsForProofs(): {
-    listeners: number
-    watcher: boolean
-    watcherStarting: boolean
-    pollTimer: boolean
-    pollFloorTimer: boolean
-    debounceTimer: boolean
-    emissionSeq: number
-    publishEpoch: number
-    lastSeenRevision: number | null
-    lastEmittedOpId: string | null
-    lastStatKey: string | null
-  }
 }
 
 type Runtime = {
@@ -211,9 +198,6 @@ interface StoreFactory<T, A extends unknown[]> {
   readResultAt: (path: string, rt: Runtime | null) => Promise<{ result: StoreReadResult<T>; raw: string | null }>
   readAt: (path: string) => Promise<T>
 }
-
-let emitReadGateForProofs: (() => Promise<void>) | null = null
-
 
 export function defineStore<T, A extends unknown[] = []>(
   cfg: StoreConfig<T, A>,
@@ -510,7 +494,6 @@ async function emitOnceOf<T, A extends unknown[]>(ctx: StoreFactory<T, A>, path:
     if (raw === rt.lastEmittedRaw && raw !== null) return
   }
   if (statKey !== '' && rt.publishEpoch === epochAtRead) rt.lastStatKey = statKey
-  if (emitReadGateForProofs) await emitReadGateForProofs()
   if (rt.publishEpoch !== epochAtRead) {
     rt.emitDirty = true
     return
@@ -797,18 +780,5 @@ function makeHandleOf<T, A extends unknown[]>(ctx: StoreFactory<T, A>, path: str
     subscribe: (listener, opts) =>
       subscribeChanges(chg => listener(chg.value), opts),
     subscribeChanges,
-    _statsForProofs: () => ({
-      listeners: rt.listeners.size,
-      watcher: rt.watcher !== null,
-      watcherStarting: rt.watcherStarting !== null,
-      pollTimer: rt.pollTimer !== null || rt.pollLadderStop !== null,
-      pollFloorTimer: rt.pollFloorStop !== null,
-      debounceTimer: rt.debounceTimer !== null,
-      emissionSeq: rt.emissionSeq,
-      publishEpoch: rt.publishEpoch,
-      lastSeenRevision: rt.lastSeenRevision,
-      lastEmittedOpId: rt.lastEmittedOpId,
-      lastStatKey: rt.lastStatKey,
-    }),
   }
 }

@@ -1,5 +1,4 @@
 import React from 'react'
-import { appendFileSync } from 'fs'
 import { Box, Text } from '../screen/themedRenderer.js'
 import type { Root } from '../screen/themedRenderer.js'
 import type { FrameEvent } from '../screen/renderer/frame.js'
@@ -10,7 +9,6 @@ import { isFullscreenEnvEnabled, isMouseTrackingEnabled } from '../screen/fullsc
 import { GroundFill } from '../screen/widgets/GroundFill.js'
 import { ExitChordNotice } from '../screen/composer/ExitChordNotice.js'
 import { ExitChordHeldAbove, useExitChordHold } from '../screen/keys/useExitChord.js'
-import { syncOutputSupportedNow } from '../screen/renderer/terminal-session/capabilities.js'
 import {
   TerminalProfileCard,
 } from './first-run/TerminalProfileCard.js'
@@ -197,7 +195,6 @@ export async function showSetupScreens(
   allowDangerouslySkipPermissions: boolean,
   commands?: Command[],
 ): Promise<boolean> {
-  if (process.env.NODE_ENV === 'test') return false
   if (flagEnv('MERCURY_DEMO')) return false
 
   let onboardingShown = false
@@ -350,9 +347,6 @@ export async function showSetupScreens(
   return onboardingShown
 }
 
-
-const FLICKER_GATE_MS = 1000
-
 export function getRenderContext(exitOnCtrlC: boolean): {
   renderOptions: { exitOnCtrlC: boolean; onFrame: (event: FrameEvent) => void }
   getFpsMetrics: () => FpsMetrics | undefined
@@ -361,8 +355,6 @@ export function getRenderContext(exitOnCtrlC: boolean): {
   const fpsTracker = new FpsTracker()
   const stats = createStatsStore()
   setStatsStore(stats)
-  const frameTimingLogPath = flagEnv('MERCURY_FRAME_TIMING_LOG')
-  let lastFlickerAt = 0
   logForDebugging('render context created')
 
   const onFrame = (event: FrameEvent): void => {
@@ -373,28 +365,6 @@ export function getRenderContext(exitOnCtrlC: boolean): {
       phases: event.phases,
       flickers: event.flickers,
     })
-    if (frameTimingLogPath) {
-      try {
-        const line = JSON.stringify({
-          durationMs: event.durationMs,
-          phases: event.phases,
-          rss: process.memoryUsage().rss,
-          cpu: process.cpuUsage(),
-        })
-        appendFileSync(frameTimingLogPath, `${line}\n`)
-      } catch (error) {
-        passedOver(error)
-      }
-    }
-    if (!syncOutputSupportedNow() && event.flickers.length > 0) {
-      const realFlicker = event.flickers.some(f => f.reason !== 'resize')
-      if (realFlicker) {
-        const now = Date.now()
-        if (now - lastFlickerAt >= FLICKER_GATE_MS) {
-          lastFlickerAt = now
-        }
-      }
-    }
   }
 
   return {

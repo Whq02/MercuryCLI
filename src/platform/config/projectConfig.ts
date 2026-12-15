@@ -33,10 +33,6 @@ import {
 
 type SliceUpdater = (currentConfig: ProjectConfig) => ProjectConfig
 
-const underTest = (): boolean => process.env.NODE_ENV === 'test'
-
-const TEST_PROJECT_CONFIG_FOR_TESTING: ProjectConfig = { ...DEFAULT_PROJECT_CONFIG }
-
 function projectConfigKeyOf(dir: string): string {
   return normalizePathForConfigKey(findCanonicalGitRoot(dir) ?? resolve(dir))
 }
@@ -78,16 +74,11 @@ function readProjectRecord(key: string): ProjectConfig {
 }
 
 export function getCurrentProjectConfig(): ProjectConfig {
-  return underTest() ? TEST_PROJECT_CONFIG_FOR_TESTING : readProjectRecord(getProjectPathForConfig())
+  return readProjectRecord(getProjectPathForConfig())
 }
 
 export function getProjectConfigForWorkspace(workspaceDir: string): ProjectConfig {
-  return underTest() ? TEST_PROJECT_CONFIG_FOR_TESTING : readProjectRecord(projectConfigKeyForWorkspace(workspaceDir))
-}
-
-function saveTestProjectSlice(updater: SliceUpdater): void {
-  const next = updater(TEST_PROJECT_CONFIG_FOR_TESTING)
-  if (next !== TEST_PROJECT_CONFIG_FOR_TESTING) Object.assign(TEST_PROJECT_CONFIG_FOR_TESTING, next)
+  return readProjectRecord(projectConfigKeyForWorkspace(workspaceDir))
 }
 
 const refuse = (why: string): void => logForDebugging(why, { level: 'error' })
@@ -149,26 +140,14 @@ function writeProjectSlice(absolutePath: string, updater: SliceUpdater): void {
 }
 
 export function saveCurrentProjectConfigDeferred(updater: SliceUpdater): void {
-  if (underTest()) {
-    saveTestProjectSlice(updater)
-    return
-  }
   const key = getProjectPathForConfig()
   saveGlobalConfigDeferred(config => withRecordReplaced(config, key, updater) ?? config)
 }
 
 export function saveCurrentProjectConfig(updater: SliceUpdater): void {
-  if (underTest()) {
-    saveTestProjectSlice(updater)
-    return
-  }
   writeProjectSlice(getProjectPathForConfig(), updater)
 }
 
 export function saveProjectConfigForWorkspace(workspaceDir: string, updater: SliceUpdater): void {
-  if (underTest()) {
-    saveTestProjectSlice(updater)
-    return
-  }
   writeProjectSlice(projectConfigKeyForWorkspace(workspaceDir), updater)
 }

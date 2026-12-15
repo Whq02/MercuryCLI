@@ -25,10 +25,6 @@ import { sleep } from '../async/sleep.js'
 import { passedOver } from '../errors/passedOver.js'
 import { sleepSync } from '../async/timers.js'
 
-const TEST_GLOBAL_CONFIG_FOR_TESTING: GlobalConfig = {
-  ...DEFAULT_GLOBAL_CONFIG,
-}
-
 type AuthStateView = { oauthAccount?: unknown; hasCompletedOnboarding?: boolean }
 
 const authStateLosses: ReadonlyArray<(cached: AuthStateView, fresh: AuthStateView) => boolean> = [
@@ -106,10 +102,6 @@ export function saveGlobalConfigDeferred(
   updater: (currentConfig: GlobalConfig) => GlobalConfig,
 ): void {
   if (isReadOnlyDiagnostic()) return
-  if (process.env.NODE_ENV === 'test') {
-    saveGlobalConfig(updater)
-    return
-  }
   const current = getGlobalConfig()
   const next = updater(current)
   if (next === current) return
@@ -143,11 +135,6 @@ function saveGlobalConfigOutcome(
   updater: (currentConfig: GlobalConfig) => GlobalConfig,
 ): GlobalConfigSaveRefusal | null {
   if (isReadOnlyDiagnostic()) return null
-  if (process.env.NODE_ENV === 'test') {
-    const next = updater(TEST_GLOBAL_CONFIG_FOR_TESTING)
-    if (next !== TEST_GLOBAL_CONFIG_FOR_TESTING) Object.assign(TEST_GLOBAL_CONFIG_FOR_TESTING, next)
-    return null
-  }
   const file = getGlobalMercuryFile()
   try {
     const saved = saveConfigUnderLock(file, createDefaultGlobalConfig, updater, true)
@@ -381,7 +368,7 @@ async function takeNewerGlobalConfig(file: string, mtime: number): Promise<void>
 }
 
 function startFreshnessWatcher(file: string): void {
-  if (freshnessWatcherStarted || process.env.NODE_ENV === 'test') return
+  if (freshnessWatcherStarted) return
   freshnessWatcherStarted = true
   const poll = (current: { mtimeMs: number }): void => {
     if (current.mtimeMs > globalConfigCache.mtime) void takeNewerGlobalConfig(file, current.mtimeMs)
@@ -394,7 +381,6 @@ function startFreshnessWatcher(file: string): void {
 }
 
 export function getGlobalConfig(): GlobalConfig {
-  if (process.env.NODE_ENV === 'test') return TEST_GLOBAL_CONFIG_FOR_TESTING
   if (globalConfigCache.config) return globalConfigCache.config
   const file = getGlobalMercuryFile()
   try {
@@ -583,7 +569,7 @@ export function saveConfigWithLock<A extends object>(
 let configReadingAllowed = false
 
 export function isConfigReadingAllowed(): boolean {
-  return configReadingAllowed || process.env.NODE_ENV === 'test'
+  return configReadingAllowed
 }
 
 export function enableConfigs(): void {
@@ -704,7 +690,7 @@ export class ConfigAccessBeforeAllowedError extends Error {
 }
 
 export function getConfig<A>(file: string, createDefault: () => A, throwOnInvalid?: boolean): A {
-  if (!configReadingAllowed && process.env.NODE_ENV !== 'test') throw new ConfigAccessBeforeAllowedError()
+  if (!configReadingAllowed) throw new ConfigAccessBeforeAllowedError()
   const disk = getFsImplementation()
   try {
     return decodeConfigRead(file, disk.readFileSync(file, { encoding: 'utf-8' }), createDefault)
