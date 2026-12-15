@@ -96,13 +96,11 @@ export class EndTruncatingAccumulator {
   private hasTruncated = false
   private totalReceived = 0
 
-  constructor(private readonly maxSize = MAX_CONTENT_SIZE) {}
-
   append(data: string | Buffer): void {
     const text = data.toString()
     this.totalReceived += text.length
     if (this.hasTruncated) return
-    const room = this.maxSize - this.content.length
+    const room = MAX_CONTENT_SIZE - this.content.length
     if (text.length <= room) this.content += text
     else {
       this.content += text.slice(0, Math.max(0, room))
@@ -112,7 +110,7 @@ export class EndTruncatingAccumulator {
 
   toString(): string {
     if (!this.hasTruncated) return this.content
-    const kb = Math.round((this.totalReceived - this.maxSize) / 1024)
+    const kb = Math.round((this.totalReceived - MAX_CONTENT_SIZE) / 1024)
     return `${this.content}\n[${kb}KB truncated from the end of the output]`
   }
 
