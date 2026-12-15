@@ -149,7 +149,6 @@ export function peekProject(): Project | null {
   return project
 }
 
-let transcriptMessagesVisited = 0
 
 function recordedBoundary(row: TranscriptMessage, recorded: ReadonlySet<string>): TranscriptMessage {
   if (!isFoldBoundaryMessage(row)) return row
@@ -196,7 +195,6 @@ export async function recordTranscript(
   startingParentUuidHint?: UUID,
   allMessages?: readonly Message[],
 ): Promise<UUID | null> {
-  transcriptMessagesVisited += messages.length
   const cleaned = cleanForTranscript(messages, allMessages)
   const onDisk = await getSessionMessages(getSessionId())
   const { unwritten, parent } = partitionUnwritten(

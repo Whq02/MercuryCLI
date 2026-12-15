@@ -8,7 +8,6 @@ import { parseOwnerKey, type OwnerKey } from '../run-owner/ownerKey.js'
 import { registerOwnerScopedStore } from '../run-owner/ownerLifecycle.js'
 import { OwnerScopedStore } from '../run-owner/ownerScopedStore.js'
 import { ownerPersistence, type OwnerPersistence } from './persistenceActor.js'
-import type { LaneSettlement } from '../../platform/substrate/serialGeneration.js'
 import {
   emptyRunSnapshot,
   isTerminalLifecycle,
@@ -49,10 +48,9 @@ const runs = new OwnerScopedStore<CoordinatorState>({
         saveRunSidecar(o, snapshot, { epoch: ctx.epoch, writerId: ctx.writerId }),
     }),
   }),
-  dispose: (state, owner) =>
-    state.persistence.drain().then(settlement => {
-      rememberDegraded(owner, settlement)
-    }),
+  dispose: async state => {
+    await state.persistence.drain()
+  },
   retain: state => state.persistence.hasUncommittedWork(),
 })
 registerOwnerScopedStore(runs)
@@ -96,24 +94,7 @@ function acceptGeneration(owner: OwnerKey, state: CoordinatorState, immediate: b
 export async function flushRun(owner: OwnerKey): Promise<void> {
   const state = runs.peek(owner)
   if (!state) return
-  rememberDegraded(owner, await state.persistence.flush())
-}
-
-const DEGRADED_RECEIPT_CAP = 32
-const degradedReceipts = new Map<OwnerKey, LaneSettlement>()
-
-function rememberDegraded(owner: OwnerKey, settlement: LaneSettlement): void {
-  if (settlement.state !== 'degraded') {
-    if (settlement.state === 'settled') degradedReceipts.delete(owner)
-    return
-  }
-  degradedReceipts.delete(owner)
-  degradedReceipts.set(owner, settlement)
-  while (degradedReceipts.size > DEGRADED_RECEIPT_CAP) {
-    const oldest = degradedReceipts.keys().next().value as OwnerKey | undefined
-    if (oldest === undefined) break
-    degradedReceipts.delete(oldest)
-  }
+  await state.persistence.flush()
 }
 
 const LIFECYCLE_EVENT_TYPES = new Set<RunEvent['type']>([
