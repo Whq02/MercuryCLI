@@ -66,8 +66,10 @@ async function status(args: string[]): Promise<unknown> {
   return JSON.parse(result.stdout)
 }
 
+export const tailscaleStatus = (): Promise<unknown> => status([])
+
 async function self(port: number): Promise<Self> {
-  const read = await status([])
+  const read = await tailscaleStatus()
   const backend = typeof read === 'object' && read !== null ? (read as { BackendState?: unknown }).BackendState : undefined
   if (backend === 'NeedsMachineAuth') throw new TailscaleLacking('approval', 'Tailscale needs approval for this computer.')
   if (backend === 'NeedsLogin') throw new TailscaleLacking('sign-in', 'Tailscale is not signed in.')
