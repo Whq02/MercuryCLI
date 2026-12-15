@@ -20,7 +20,6 @@ function commandWords(command: string): string[] | null {
   return words
 }
 
-
 interface BoxLockHolder {
   slot: number
   pid: number

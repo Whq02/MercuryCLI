@@ -302,7 +302,6 @@ export function daemonLastUnreachableAt(): number {
   return lastUnreachableAt
 }
 
-
 function answerCeilingMs(timeoutMs: number): number {
   const load1 = loadavg()[0] ?? 0
   const cores = availableCores()
