@@ -57,8 +57,8 @@ let observedIdentity = 'none'
 const KEY_USAGE_TTL_MS = USAGE_POLL_TTL_MS
 const KEY_USAGE_FAILURE_RETRY_MS = 10_000
 
-function activeIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  const auth = resolveOpenrouterRequestAuth(env)
+function activeIdentity(): string {
+  const auth = resolveOpenrouterRequestAuth()
   if (!auth) return 'none'
   return requestIdentity(auth)
 }
@@ -68,8 +68,8 @@ function requestIdentity(auth: OpenrouterRequestAuth): string {
   return `${openrouterAuthPathForDisplay()}:${auth.account.keySource}:${mint}:${credentialFingerprint(auth.headers.authorization)}:${auth.baseUrl}`
 }
 
-function dropIfStale(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedIdentity !== activeIdentity(env)) {
+function dropIfStale(): void {
+  if (observedIdentity !== activeIdentity()) {
     observedKeyUsage = null
     lastError = undefined
     lastErrorSource = undefined
@@ -123,7 +123,7 @@ function decodeFreeRequests(value: unknown): OpenrouterFreeRequests | undefined 
   return used !== undefined && limit !== undefined && remaining !== undefined ? { used, limit, remaining } : undefined
 }
 
-function decodeKeyPayload(parsed: unknown, now: () => number): OpenrouterKeyUsage | undefined {
+function decodeKeyPayload(parsed: unknown): OpenrouterKeyUsage | undefined {
   if (typeof parsed !== 'object' || parsed === null) return undefined
   const data = (parsed as Record<string, unknown>).data
   if (typeof data !== 'object' || data === null) return undefined
@@ -147,19 +147,19 @@ function decodeKeyPayload(parsed: unknown, now: () => number): OpenrouterKeyUsag
     ...(effectiveBudget !== undefined ? { effectiveBudget } : {}),
     ...(freeModelDailyRequests !== undefined ? { freeModelDailyRequests } : {}),
     ...(typeof d.is_free_tier === 'boolean' ? { isFreeTier: d.is_free_tier } : {}),
-    observedAtMs: now(),
+    observedAtMs: Date.now(),
   }
 }
 
-export function openrouterObservedKeyUsage(env: NodeJS.ProcessEnv = hostEnv()): {
+export function openrouterObservedKeyUsage(): {
   usage: OpenrouterKeyUsage | null
   lastError?: string
   errorSource?: OpenrouterKeySource
   errorStatus?: number
 } {
-  dropIfStale(env)
+  dropIfStale()
   if (lastError === undefined) {
-    const refused = openrouterKeyRefusal(env)
+    const refused = openrouterKeyRefusal()
     if (refused !== undefined) {
       return { usage: observedKeyUsage, lastError: refused.message, errorSource: refused.source, errorStatus: refused.status }
     }
@@ -187,16 +187,14 @@ export type OpenrouterKeyProbe =
   | { state: 'refused'; status: number; message: string }
   | { state: 'unreachable'; message: string }
 
-export async function probeOpenrouterKey(key: string, opts?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<OpenrouterKeyProbe> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const fetchImpl = opts?.fetchImpl ?? getApiFetch()
+export async function probeOpenrouterKey(key: string): Promise<OpenrouterKeyProbe> {
+  const fetchImpl = getApiFetch()
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'openrouter', KEY_PROBE_TIMEOUT_MS, `${openrouterApiBase(env)}/key`, {
+    response = await fetchWithProviderDeadline(fetchImpl, 'openrouter', KEY_PROBE_TIMEOUT_MS, `${openrouterApiBase()}/key`, {
       method: 'GET',
       headers: { authorization: `Bearer ${key}`, 'user-agent': getProductUserAgent() },
-      ...(opts?.fetchImpl ? {} : (getProxyFetchOptions() as Record<string, unknown>)),
+      ...(getProxyFetchOptions() as Record<string, unknown>),
     } as RequestInit)
   } catch (error) {
     return { state: 'unreachable', message: (error instanceof Error ? error.message : String(error)).split(key).join('[redacted]') }
@@ -206,40 +204,33 @@ export async function probeOpenrouterKey(key: string, opts?: { fetchImpl?: typeo
     const refused = response.status === 401 || response.status === 403 || (response.status === 400 && wordsNameTheKey({ message }))
     return refused ? { state: 'refused', status: response.status, message } : { state: 'unreachable', message: `the key endpoint returned HTTP ${response.status}: ${message}` }
   }
-  const usage = decodeKeyPayload(await response.json().catch(passedOverAs(undefined)), now)
+  const usage = decodeKeyPayload(await response.json().catch(passedOverAs(undefined)))
   return usage ? { state: 'accepted', usage } : { state: 'unreachable', message: 'key endpoint payload undecodable' }
 }
 
-export function refreshOpenrouterKeyUsage(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<OpenrouterKeyUsage | null> {
-  const now = opts?.now ?? Date.now
-  const env = opts?.env ?? hostEnv()
-  dropIfStale(env)
-  if (!catalogueTrafficVerdict('openrouter', env).allowed) {
+export function refreshOpenrouterKeyUsage(opts?: { force?: boolean }): Promise<OpenrouterKeyUsage | null> {
+  dropIfStale()
+  if (!catalogueTrafficVerdict('openrouter', hostEnv()).allowed) {
     return Promise.resolve(observedKeyUsage)
   }
   const window = observedKeyUsage === null && lastError ? KEY_USAGE_FAILURE_RETRY_MS : KEY_USAGE_TTL_MS
-  if (!opts?.force && lastAttemptAtMs !== 0 && now() - lastAttemptAtMs < window) {
+  if (!opts?.force && lastAttemptAtMs !== 0 && Date.now() - lastAttemptAtMs < window) {
     return Promise.resolve(observedKeyUsage)
   }
-  const startIdentity = activeIdentity(env)
+  const startIdentity = activeIdentity()
   const running = inFlight.get(startIdentity)
   if (running) return running
-  const fetchImpl = opts?.fetchImpl ?? getApiFetch()
+  const fetchImpl = getApiFetch()
   const work = (async (): Promise<OpenrouterKeyUsage | null> => {
-    let auth = resolveOpenrouterRequestAuth(env)
+    let auth = resolveOpenrouterRequestAuth()
     let identity = auth ? requestIdentity(auth) : 'none'
     try {
       for (let attempt = 0; auth && attempt < 2; attempt++) {
         const source = auth.account.keySource
         const minted = source === 'oauth' ? readMintedOpenrouterKey() : undefined
-        const probed = resolveOpenrouterApiKey(env)
+        const probed = resolveOpenrouterApiKey()
         identity = requestIdentity(auth)
-        lastAttemptAtMs = now()
+        lastAttemptAtMs = Date.now()
         observedIdentity = identity
         const response = await fetchWithProviderDeadline(fetchImpl, 'openrouter', KEY_PROBE_TIMEOUT_MS, `${auth.baseUrl}/key`, {
           method: 'GET',
@@ -247,9 +238,9 @@ export function refreshOpenrouterKeyUsage(opts?: {
           ...(getProxyFetchOptions() as Record<string, unknown>),
         } as RequestInit)
         const error = response.ok ? undefined : await keyErrorMessage(response)
-        const decoded = response.ok ? decodeKeyPayload(await response.json(), now) : undefined
-        if (activeIdentity(env) !== identity) {
-          dropIfStale(env)
+        const decoded = response.ok ? decodeKeyPayload(await response.json()) : undefined
+        if (activeIdentity() !== identity) {
+          dropIfStale()
           return observedKeyUsage
         }
         if (!response.ok) {
@@ -257,10 +248,10 @@ export function refreshOpenrouterKeyUsage(opts?: {
           lastError = error
           lastErrorSource = source
           lastErrorStatus = response.status
-          if (refusal && probed !== undefined && probed.source === source) markOpenrouterKeyRefused(probed, response.status, error!, now)
+          if (refusal && probed !== undefined && probed.source === source) markOpenrouterKeyRefused(probed, response.status, error!)
           if (response.status === 401 && minted && markOpenrouterMintedKeyExpired(minted, error!)) {
             observedKeyUsage = null
-            auth = resolveOpenrouterRequestAuth(env)
+            auth = resolveOpenrouterRequestAuth()
             observedIdentity = auth ? requestIdentity(auth) : 'none'
             if (auth?.account.keySource === 'stored') continue
           }
@@ -281,8 +272,8 @@ export function refreshOpenrouterKeyUsage(opts?: {
       }
       return observedKeyUsage
     } catch (error) {
-      if (activeIdentity(env) !== identity) {
-        dropIfStale(env)
+      if (activeIdentity() !== identity) {
+        dropIfStale()
         return observedKeyUsage
       }
       lastError = error instanceof Error ? error.message : String(error)
@@ -306,29 +297,28 @@ let observedLimit: { resetsAtMs: number; observedAtMs: number } | null = null
 
 export function recordOpenrouterRateHeaders(
   headers: Headers | undefined,
-  now: () => number = Date.now,
 ): void {
   if (!headers || typeof headers.get !== 'function') return
   try {
     const retryAfter = Number(headers.get('retry-after') ?? '')
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      observedLimit = { resetsAtMs: now() + retryAfter * 1000, observedAtMs: now() }
+      observedLimit = { resetsAtMs: Date.now() + retryAfter * 1000, observedAtMs: Date.now() }
       return
     }
     const reset = Number(headers.get('x-ratelimit-reset') ?? '')
     if (!Number.isFinite(reset) || reset <= 0) return
     if (reset > 1e12) {
-      observedLimit = { resetsAtMs: reset, observedAtMs: now() }
+      observedLimit = { resetsAtMs: reset, observedAtMs: Date.now() }
     } else if (reset > 1e9) {
-      observedLimit = { resetsAtMs: reset * 1000, observedAtMs: now() }
+      observedLimit = { resetsAtMs: reset * 1000, observedAtMs: Date.now() }
     }
   } catch (error) {
     passedOver(error)
   }
 }
 
-export function openrouterLimitWindow(now: () => number = Date.now): OpenrouterLimitWindow {
-  if (observedLimit === null || observedLimit.resetsAtMs <= now()) return { state: 'clear' }
+export function openrouterLimitWindow(): OpenrouterLimitWindow {
+  if (observedLimit === null || observedLimit.resetsAtMs <= Date.now()) return { state: 'clear' }
   return {
     state: 'limited',
     resetsAtMs: observedLimit.resetsAtMs,

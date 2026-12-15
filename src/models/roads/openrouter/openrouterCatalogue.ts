@@ -138,9 +138,8 @@ const OPENROUTER_MAX_PAGES = 5
 export async function fetchOpenrouterLiveModels(opts: {
   baseUrl: string
   headers: Record<string, string>
-  fetchImpl?: typeof fetch
 }): Promise<{ models: OpenrouterLiveModel[]; fetchedAtMs: number; incomplete?: string }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
+  const fetchImpl = getApiFetch()
   const models: OpenrouterLiveModel[] = []
   let incomplete: string | undefined
   let url = `${opts.baseUrl}/models?limit=${OPENROUTER_PAGE_LIMIT}&sort=most-popular`
@@ -226,29 +225,28 @@ export function getCachedOpenrouterCatalogue(
 
 export function refreshOpenrouterCatalogue(
   keySource: OpenrouterKeySource,
-  opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number },
+  opts?: { force?: boolean },
 ): Promise<OpenrouterCatalogueSnapshot | null> {
-  const now = opts?.now ?? Date.now
-  const identity = catalogueIdentity(keySource, opts?.env)
+  const identity = catalogueIdentity(keySource)
   const cached = catalogueCache.get(identity)
-  if (!catalogueTrafficVerdict('openrouter', opts?.env ?? hostEnv()).allowed) {
+  if (!catalogueTrafficVerdict('openrouter', hostEnv()).allowed) {
     return Promise.resolve(cached ?? null)
   }
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < OPENROUTER_CATALOGUE_TTL_MS) {
+  if (!opts?.force && cached && Date.now() - anchor < OPENROUTER_CATALOGUE_TTL_MS) {
     return Promise.resolve(cached)
   }
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<OpenrouterCatalogueSnapshot | null> => {
     try {
-      const auth = resolveOpenrouterRequestAuth(opts?.env ?? hostEnv())
+      const auth = resolveOpenrouterRequestAuth()
       if (!auth || auth.account.keySource !== keySource) {
         const snapshot: OpenrouterCatalogueSnapshot = {
           keySource,
           models: cached?.models ?? [],
           fetchedAtMs: cached?.fetchedAtMs ?? 0,
-          lastAttemptAtMs: now(),
+          lastAttemptAtMs: Date.now(),
           lastError: 'account-source-unavailable',
         }
         storeSnapshot(identity, snapshot)
@@ -257,7 +255,6 @@ export function refreshOpenrouterCatalogue(
       const result = await fetchOpenrouterLiveModels({
         baseUrl: auth.baseUrl,
         headers: auth.headers,
-        ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       })
       const snapshot: OpenrouterCatalogueSnapshot = {
         keySource,
@@ -272,7 +269,7 @@ export function refreshOpenrouterCatalogue(
         keySource,
         models: cached?.models ?? [],
         fetchedAtMs: cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: error instanceof Error ? error.message : String(error),
       }
       storeSnapshot(identity, snapshot)
@@ -309,10 +306,8 @@ export type OpenrouterAvailability =
       fetchedAtMs: number
     }
 
-export function getOpenrouterAvailability(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): OpenrouterAvailability {
-  const auth = resolveOpenrouterRequestAuth(env)
+export function getOpenrouterAvailability(): OpenrouterAvailability {
+  const auth = resolveOpenrouterRequestAuth()
   if (!auth) {
     return {
       state: 'disabled',
@@ -320,13 +315,13 @@ export function getOpenrouterAvailability(
       reason: `${connectToBrowseReason('openrouter')} — /logins connects`,
     }
   }
-  const refused = openrouterKeyRefusal(env)
+  const refused = openrouterKeyRefusal()
   if (refused !== undefined) {
     return { state: 'disabled', why: 'auth-invalid', reason: openrouterRefusalNote(refused) }
   }
   const keySource = auth.account.keySource
   const snapshot = getCachedOpenrouterCatalogue(keySource)
-  const verdict = catalogueTrafficVerdict('openrouter', env)
+  const verdict = catalogueTrafficVerdict('openrouter', hostEnv())
   if (!verdict.allowed && (!snapshot || snapshot.models.length === 0)) {
     return { state: 'disabled', why: 'traffic-off', reason: verdict.reason }
   }
@@ -347,7 +342,7 @@ export function getOpenrouterAvailability(
         reason: 'the OpenRouter credential was refused — /logins re-connects',
       }
     }
-    const overrideBase = flagEnv('MERCURY_OPENROUTER_API_BASE', env)?.trim()
+    const overrideBase = flagEnv('MERCURY_OPENROUTER_API_BASE', hostEnv())?.trim()
     return {
       state: 'disabled',
       why: 'catalogue-error',
@@ -361,7 +356,7 @@ export function getOpenrouterAvailability(
       reason: 'the live catalogue listed no models for this credential',
     }
   }
-  const overrideBase = flagEnv('MERCURY_OPENROUTER_API_BASE', env)?.trim()
+  const overrideBase = flagEnv('MERCURY_OPENROUTER_API_BASE', hostEnv())?.trim()
   return {
     state: 'ready',
     ids: snapshot.models.map(m => m.id),
@@ -377,12 +372,11 @@ export function getOpenrouterAvailability(
 
 export function openrouterListedModel(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): OpenrouterLiveModel | undefined {
   if (declaredRouteOf(model) !== 'openrouter') return undefined
-  const auth = resolveOpenrouterRequestAuth(env)
+  const auth = resolveOpenrouterRequestAuth()
   if (!auth) return undefined
-  const snapshot = getCachedOpenrouterCatalogue(auth.account.keySource, env)
+  const snapshot = getCachedOpenrouterCatalogue(auth.account.keySource)
   if (!snapshot || snapshot.models.length === 0) return undefined
   const verdict = canonicalWireModelId(model)
   const slug = (verdict.ok ? verdict.wireId : qualifiedWireId(model)).toLowerCase()
@@ -391,9 +385,8 @@ export function openrouterListedModel(
 
 export function openrouterContextWindowFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): { window: number; source: 'live-current' } | undefined {
-  const listed = openrouterListedModel(model, env)
+  const listed = openrouterListedModel(model)
   return listed?.contextLength !== undefined && listed.contextLength > 0
     ? { window: listed.contextLength, source: 'live-current' }
     : undefined
@@ -401,9 +394,8 @@ export function openrouterContextWindowFor(
 
 export function openrouterMaxCompletionTokensFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): number | undefined {
-  const listed = openrouterListedModel(model, env)
+  const listed = openrouterListedModel(model)
   return listed?.maxCompletionTokens !== undefined && listed.maxCompletionTokens > 0
     ? listed.maxCompletionTokens
     : undefined
@@ -411,9 +403,8 @@ export function openrouterMaxCompletionTokensFor(
 
 export function openrouterEffortVocabularyFor(
   model: string,
-  env: NodeJS.ProcessEnv = hostEnv(),
 ): readonly string[] {
-  const listed = openrouterListedModel(model, env)
+  const listed = openrouterListedModel(model)
   if (!listed) return []
   const stated = listed.reasoning?.supportedEfforts
   if (stated !== undefined) {
@@ -429,21 +420,17 @@ const OPENROUTER_EXPAND_OPTION_VALUE = '__mercury_openrouter_expand__'
 
 const OPENROUTER_PICKER_ROW_BOUND = 24
 
-function openrouterDispatchReady(
-  route: (model: string) => string | null = declaredRouteOf,
-): boolean {
-  return route('openrouter/auto') === 'openrouter'
+function openrouterDispatchReady(): boolean {
+  return declaredRouteOf('openrouter/auto') === 'openrouter'
 }
 
-export function getOpenrouterModelOptions(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): ModelOption[] {
-  const availability = getOpenrouterAvailability(env)
+export function getOpenrouterModelOptions(): ModelOption[] {
+  const availability = getOpenrouterAvailability()
   if (availability.state === 'disabled') {
     const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid'
     const refused = availability.why === 'auth-invalid'
-    const refusedSource = refused ? resolveOpenrouterAccount(env) : undefined
-    const refusedModels = refusedSource !== undefined ? (getCachedOpenrouterCatalogue(refusedSource.keySource, env)?.models ?? []) : []
+    const refusedSource = refused ? resolveOpenrouterAccount() : undefined
+    const refusedModels = refusedSource !== undefined ? (getCachedOpenrouterCatalogue(refusedSource.keySource)?.models ?? []) : []
     return [
       {
         value: OPENROUTER_CONNECT_OPTION_VALUE,
@@ -478,7 +465,7 @@ export function getOpenrouterModelOptions(
   }
   const wireReady = openrouterDispatchReady()
   const rows: ModelOption[] = []
-  const snapshot = getCachedOpenrouterCatalogue(availability.keySource, env)
+  const snapshot = getCachedOpenrouterCatalogue(availability.keySource)
   const models = snapshot?.models ?? []
   if (snapshot?.lastError && snapshot.fetchedAtMs > 0) {
     const ageMin = Math.max(1, Math.round((Date.now() - snapshot.fetchedAtMs) / 60_000))
@@ -504,12 +491,10 @@ export function getOpenrouterModelOptions(
   return rows
 }
 
-export function getOpenrouterFullModelOptions(
-  env: NodeJS.ProcessEnv = hostEnv(),
-): ModelOption[] {
-  const availability = getOpenrouterAvailability(env)
+export function getOpenrouterFullModelOptions(): ModelOption[] {
+  const availability = getOpenrouterAvailability()
   if (availability.state !== 'ready') return []
-  const models = getCachedOpenrouterCatalogue(availability.keySource, env)?.models ?? []
+  const models = getCachedOpenrouterCatalogue(availability.keySource)?.models ?? []
   return openrouterCatalogueRows(models, availability.source, openrouterDispatchReady(), models.length)
 }
 

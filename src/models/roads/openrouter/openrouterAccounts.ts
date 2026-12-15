@@ -30,8 +30,8 @@ const openrouterRedirectUri = (port: number): string =>
   `http://127.0.0.1:${port}/auth/callback`
 const OPENROUTER_KEY_LABEL = 'Mercury'
 
-function openrouterAuthPage(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return flagEnv('MERCURY_OPENROUTER_AUTH_BASE', env)?.trim() || OPENROUTER_AUTH_PAGE
+function openrouterAuthPage(): string {
+  return flagEnv('MERCURY_OPENROUTER_AUTH_BASE', hostEnv())?.trim() || OPENROUTER_AUTH_PAGE
 }
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15_000
 
@@ -151,14 +151,13 @@ export function markOpenrouterKeyRefused(
   key: { key: string; source: OpenrouterKeySource },
   status: number,
   message: string,
-  now: () => number = Date.now,
 ): void {
   const refused: OpenrouterKeyRefusal = {
     fingerprint: credentialFingerprint(key.key),
     source: key.source,
     status,
     message: message.trim() || `HTTP ${status}`,
-    observedAtMs: now(),
+    observedAtMs: Date.now(),
   }
   try {
     writeAuthFile(file => ({ ...file, refused }))
@@ -184,8 +183,8 @@ export function forgetOpenrouterKeyRefusal(): void {
   })
 }
 
-export function openrouterKeyRefusal(env: NodeJS.ProcessEnv = hostEnv()): OpenrouterKeyRefusal | undefined {
-  const active = resolveOpenrouterApiKey(env)
+export function openrouterKeyRefusal(): OpenrouterKeyRefusal | undefined {
+  const active = resolveOpenrouterApiKey()
   if (active === undefined) return undefined
   const current = refusalOf(readAuthFile())
   if (current === undefined || current.fingerprint !== credentialFingerprint(active.key)) return undefined
@@ -272,7 +271,6 @@ export interface OpenrouterConnectHandles {
 }
 
 function buildOpenrouterAuthorizeUrl(
-  env: NodeJS.ProcessEnv,
   challenge: string,
   callbackPort?: number,
 ): string {
@@ -282,19 +280,17 @@ function buildOpenrouterAuthorizeUrl(
     code_challenge: challenge,
     code_challenge_method: 'S256',
   })
-  return `${openrouterAuthPage(env)}?${params.toString()}`
+  return `${openrouterAuthPage()}?${params.toString()}`
 }
 
 async function exchangeOpenrouterCode(
   code: string,
   verifier: string,
-  fetchImpl: typeof fetch,
-  env: NodeJS.ProcessEnv,
 ): Promise<string> {
-  const url = `${openrouterApiBase(env)}/auth/keys`
+  const url = `${openrouterApiBase()}/auth/keys`
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(fetchImpl, 'openrouter', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'openrouter', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -326,20 +322,15 @@ async function exchangeOpenrouterCode(
 }
 
 export function beginOpenrouterConnect(opts?: {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
   mode?: 'browser' | 'headless'
-  skipBrowserOpen?: boolean
   onListenerIssue?: (message: string) => void
   onAuthorizeUrl?: (authorizeUrl: string) => void
   onSettledAfterCancel?: (ref: OpenrouterAccountRef) => void
 }): OpenrouterConnectHandles {
-  const env = opts?.env ?? hostEnv()
   const mode = opts?.mode ?? 'browser'
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
-  let authorizeUrl = mode === 'headless' ? buildOpenrouterAuthorizeUrl(env, challenge) : ''
-  const fetchImpl = opts?.fetchImpl ?? getApiFetch()
+  let authorizeUrl = mode === 'headless' ? buildOpenrouterAuthorizeUrl(challenge) : ''
 
   let settle!: (ref: OpenrouterAccountRef) => void
   let fail!: (error: Error) => void
@@ -371,7 +362,7 @@ export function beginOpenrouterConnect(opts?: {
   const mint = async (code: string): Promise<void> => {
     exchangeInFlight = true
     try {
-      const key = await exchangeOpenrouterCode(code, verifier, fetchImpl, env)
+      const key = await exchangeOpenrouterCode(code, verifier)
       writeAuthFile(file => {
         const next = { ...file, minted: { key, mintedAtMs: Date.now(), label: OPENROUTER_KEY_LABEL } }
         delete next.refused
@@ -443,9 +434,9 @@ export function beginOpenrouterConnect(opts?: {
     const openAt = (callbackPort: number): void => {
       if (done || opened) return
       opened = true
-      authorizeUrl = buildOpenrouterAuthorizeUrl(env, challenge, callbackPort)
+      authorizeUrl = buildOpenrouterAuthorizeUrl(challenge, callbackPort)
       opts?.onAuthorizeUrl?.(authorizeUrl)
-      if (!opts?.skipBrowserOpen) void openBrowser(authorizeUrl)
+      void openBrowser(authorizeUrl)
     }
     const answers = createSignInResultSlot({
       roadKind: 'sign-in',
@@ -471,7 +462,7 @@ export function beginOpenrouterConnect(opts?: {
     })
     listener.listen(0, '127.0.0.1', () => openAt(portOf(listener) ?? OPENROUTER_REDIRECT_PORT))
     listener.unref?.()
-  } else if (!opts?.skipBrowserOpen) {
+  } else {
     void openBrowser(authorizeUrl)
   }
 
