@@ -67,7 +67,7 @@ function decodeMoonshotBalance(
   }
 }
 
-export type MoonshotKeyProbe =
+type MoonshotKeyProbe =
   | { state: 'confirmed'; balance: MoonshotObservedBalance }
   | { state: 'refused'; status: number }
   | { state: 'unreachable'; message: string }
@@ -316,7 +316,7 @@ function decodeKimiManagedUsage(body: unknown, nowMs: number): KimiManagedUsage 
   return { observedAtMs: nowMs, ...(quota ? { quota } : {}), windows, ...(extraUsage ? { extraUsage } : {}) }
 }
 
-export type KimiUsageProbe =
+type KimiUsageProbe =
   | { state: 'confirmed'; usage: KimiManagedUsage }
   | { state: 'refused'; status: number }
   | { state: 'unreachable'; message: string }

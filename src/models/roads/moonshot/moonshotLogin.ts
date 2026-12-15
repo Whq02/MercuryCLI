@@ -26,7 +26,7 @@ type KimiDeviceLoginEvent =
   | { phase: 'waiting'; start: MoonshotDeviceAuthStart; polls: number; note?: string }
   | { phase: 'finishing' }
 
-export interface KimiDeviceLoginArgs {
+interface KimiDeviceLoginArgs {
   region: KimiRegion
   cancelled?: () => boolean
   onEvent?: (event: KimiDeviceLoginEvent) => void

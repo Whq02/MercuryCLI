@@ -39,7 +39,7 @@ export interface MoonshotLiveModel {
   supportsDynamicTools?: boolean
 }
 
-export function decodeMoonshotModel(raw: unknown): MoonshotLiveModel | undefined {
+function decodeMoonshotModel(raw: unknown): MoonshotLiveModel | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const r = raw as Record<string, unknown>
   if (typeof r.id !== 'string' || r.id.trim() === '') return undefined
@@ -56,7 +56,7 @@ export function decodeMoonshotModel(raw: unknown): MoonshotLiveModel | undefined
   }
 }
 
-export async function fetchMoonshotLiveModels(opts: {
+async function fetchMoonshotLiveModels(opts: {
   baseUrl: string
   key: string
 }): Promise<{ models: MoonshotLiveModel[]; fetchedAtMs: number }> {
@@ -156,7 +156,7 @@ function moonshotListedModel(model: string): MoonshotLiveModel | undefined {
   return undefined
 }
 
-export function moonshotLiveDynamicToolSupport(model: string): boolean | undefined {
+function moonshotLiveDynamicToolSupport(model: string): boolean | undefined {
   return moonshotListedModel(model)?.supportsDynamicTools
 }
 

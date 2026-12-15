@@ -51,7 +51,7 @@ class ZaiCatalogueHttpError extends Error {
   }
 }
 
-export type ZaiKeyProbe =
+type ZaiKeyProbe =
   | { state: 'accepted'; models: number }
   | { state: 'refused'; status: number; message?: string }
   | { state: 'unreachable'; message: string }

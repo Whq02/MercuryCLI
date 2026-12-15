@@ -11,7 +11,7 @@ export interface MetaLiveModel {
   ownedBy?: string
 }
 
-export function decodeMetaModel(raw: unknown): MetaLiveModel | undefined {
+function decodeMetaModel(raw: unknown): MetaLiveModel | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const row = raw as Record<string, unknown>
   if (typeof row.id !== 'string' || !isMetaChatModelId(row.id)) return undefined

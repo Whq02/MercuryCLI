@@ -56,7 +56,7 @@ type XaiSubscriptionProbe =
   | { state: 'confirmed'; credits: XaiSubscriptionCredits }
   | { state: 'failed'; failure: XaiUsageFailure }
 
-export type XaiUsageProbe =
+type XaiUsageProbe =
   | { state: 'confirmed'; usage: XaiObservedUsage }
   | { state: 'failed'; failure: XaiUsageFailure }
 

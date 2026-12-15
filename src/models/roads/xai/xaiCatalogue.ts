@@ -33,7 +33,7 @@ function proxyEfforts(value: unknown): string[] | undefined {
   return ids.filter((v): v is string => v !== undefined)
 }
 
-export function decodeXaiModel(raw: unknown): XaiLiveModel | undefined {
+function decodeXaiModel(raw: unknown): XaiLiveModel | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const r = raw as Record<string, unknown>
   const id = str(r.id)

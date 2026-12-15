@@ -156,7 +156,7 @@ export type MetaDeviceLoginEvent =
   | { phase: 'waiting'; start: MetaDeviceAuthStart; polls: number; note?: string }
   | { phase: 'finishing' }
 
-export interface MetaDeviceLoginArgs {
+interface MetaDeviceLoginArgs {
   cancelled?: () => boolean
   onEvent?: (event: MetaDeviceLoginEvent) => void
 }

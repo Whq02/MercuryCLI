@@ -56,7 +56,7 @@ export function metaChatCompletionsUrl(): string {
   return `${metaApiBase()}/chat/completions`
 }
 
-export function metaAuthBase(): string {
+function metaAuthBase(): string {
   const override = flagEnv('MERCURY_META_API_BASE')?.trim()
   return (override ? override.replace(/\/+$/, '').replace(/\/v1$/, '') : 'https://auth.meta.com').replace(/\/+$/, '')
 }
@@ -69,7 +69,7 @@ function metaDeviceTokenUrl(): string {
   return `${metaAuthBase()}/oidc/device/token/`
 }
 
-export function metaMuseCodeKeyUrl(): string {
+function metaMuseCodeKeyUrl(): string {
   const override = flagEnv('MERCURY_META_API_BASE')?.trim()
   const host = (override ? override.replace(/\/+$/, '').replace(/\/v1$/, '') : 'https://api.meta.ai').replace(/\/+$/, '')
   return `${host}/muse-code/key`

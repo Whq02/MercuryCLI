@@ -62,13 +62,13 @@ export function moonshotApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
 export function moonshotChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
   return `${moonshotApiBase(env)}/chat/completions`
 }
-export function moonshotOauthBase(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
+function moonshotOauthBase(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
   return (flagEnv('MERCURY_MOONSHOT_OAUTH_BASE', env)?.trim() || KIMI_REGION_PROFILES[region].oauthHost).replace(
     /\/+$/,
     '',
   )
 }
-export function moonshotOauthClientId(env: NodeJS.ProcessEnv = hostEnv()): string {
+function moonshotOauthClientId(env: NodeJS.ProcessEnv = hostEnv()): string {
   return flagEnv('MERCURY_MOONSHOT_OAUTH_CLIENT_ID', env)?.trim() || KIMI_OAUTH_CLIENT_ID
 }
 export function kimiCodingBase(region: KimiRegion, env: NodeJS.ProcessEnv = hostEnv()): string {
