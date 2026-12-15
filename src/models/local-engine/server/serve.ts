@@ -445,8 +445,8 @@ export async function reapStaleChild(port: number, platform: NodeJS.Platform, sa
   return stopped
 }
 
-async function rememberChild(port: number, pid: number, startToken: (pid: number) => Promise<string | null> = getProcessStartTokenAsync): Promise<void> {
-  const token = (await startToken(pid)) ?? ''
+async function rememberChild(port: number, pid: number): Promise<void> {
+  const token = (await getProcessStartTokenAsync(pid)) ?? ''
   writeChildRecords(port, [{ pid, token }, ...readChildRecords(port).filter(record => record.pid !== pid)])
 }
 

@@ -10,8 +10,7 @@ export function requireGodotDebuggerVersion(version: string): void {
   if (!/^4\.[67](?:\.|$)/.test(version)) throw new Error(`Godot debugger version ${version} is unsupported; the decoder carries Godot ${GODOT_DEBUGGER_VERSION}`)
 }
 
-function decodeGodotVariant(bytes: Buffer, version = DEFAULT_GODOT_DEBUGGER_VERSION): unknown {
-  requireGodotDebuggerVersion(version)
+function decodeGodotVariant(bytes: Buffer): unknown {
   if (bytes.length > MAX_PACKET) throw new Error('Godot debugger packet exceeds 8 MiB')
   let offset = 0
   let values = 0
@@ -43,7 +42,7 @@ function decodeGodotVariant(bytes: Buffer, version = DEFAULT_GODOT_DEBUGGER_VERS
     const type = header & 255
     const flags = header >>> 16
     const allowed = type === 27 ? 15 : type === 28 ? 3 : [2, 3, 35, 36, 38].includes(type) ? 1 : 0
-    if ((header & 0xff00) !== 0 || (flags & ~allowed) !== 0) throw new Error(`Godot debugger unsupported Variant header ${header} for Godot ${version}`)
+    if ((header & 0xff00) !== 0 || (flags & ~allowed) !== 0) throw new Error(`Godot debugger unsupported Variant header ${header} for Godot ${DEFAULT_GODOT_DEBUGGER_VERSION}`)
     if (type === 0) return null
     if (type === 1) return u32() !== 0
     if (type === 2) return flags ? int64() : bytes.readInt32LE(take(4))
@@ -74,7 +73,7 @@ function decodeGodotVariant(bytes: Buffer, version = DEFAULT_GODOT_DEBUGGER_VERS
       const component = (): number | bigint => type === 30 ? bytes.readInt32LE(take(4)) : type === 31 ? int64() : wide ? bytes.readDoubleLE(take(8)) : bytes.readFloatLE(take(4))
       return Array.from({ length: count }, () => dimensions === 1 ? component() : Array.from({ length: dimensions }, component))
     }
-    throw new Error(`Godot debugger unknown Variant type ${type}; the decoder carries Godot ${version}`)
+    throw new Error(`Godot debugger unknown Variant type ${type}; the decoder carries Godot ${DEFAULT_GODOT_DEBUGGER_VERSION}`)
   }
   const result = read(0)
   if (offset !== bytes.length) throw new Error('Godot debugger Variant has trailing bytes')

@@ -89,8 +89,9 @@ export async function readMediaSnapshot(): Promise<MediaSnapshot> {
   return { root, runtimeInstalled: mediaRuntimeInstalled(catalogue, root, runtime), ...(runtime ? { runtime } : {}), catalogue, config, totalMemoryBytes: truth.machine.totalMemoryBytes, usableMemoryBytes: truth.machine.usableMemoryBytes, freeBytes, rows: mediaRows(catalogue, root, truth.machine, freeBytes) }
 }
 
-function mediaRuntimeInstalled(catalogue: MediaCatalogue, root: string, runtime: MediaRuntimeChoice | undefined, record = runtimeRecord(root), health = mediaHealth({ root, enabled: true }).status): boolean {
-  if (health !== 'ok' || record?.tag !== catalogue.runtime.tag) return false
+function mediaRuntimeInstalled(catalogue: MediaCatalogue, root: string, runtime: MediaRuntimeChoice | undefined): boolean {
+  const record = runtimeRecord(root)
+  if (mediaHealth({ root, enabled: true }).status !== 'ok' || record?.tag !== catalogue.runtime.tag) return false
   if (!runtime) return true
   const installed = record.variant ?? catalogue.runtime.platforms[`${process.platform}-${process.arch}`]?.[0]?.variant
   return installed === runtime.variant
