@@ -17,7 +17,6 @@ import {
   createStreamIdleWatchdog,
   firstByteBudgetMs,
   firstByteTimeoutLine,
-  REAL_STREAM_TIMERS,
   SILENT_AFTER_HEADERS_CODE,
   silentAfterHeadersFaultWords,
   streamIdleTimeoutMs,
@@ -26,7 +25,6 @@ import {
   streamIdleWarningMsOf,
   type RequestWaitV1,
   type StreamIdleWatchdog,
-  type StreamTimers,
 } from '../streamIdleBudget.js'
 import {
   LOCAL_CAP_CODE,
@@ -43,7 +41,7 @@ import {
 import type { DeferralWireForm } from '../deferralWire.js'
 import { isBedrockThrottle } from '../../../engine/requests/bedrockThrottle.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
-import type { TimerHandle } from '../../../platform/async/timers.js'
+import { startTimeout, stopTimeout, type TimerHandle } from '../../../platform/async/timers.js'
 import { chatNamedToolChoice } from '../toolRules.js'
 
 const TOTAL_TIMEOUT_MS = 50 * 60_000
@@ -292,7 +290,6 @@ export interface CompatStreamOptions {
   }
   extraHeaders?: Record<string, string>
   onResponseHeaders?: (headers: Headers, status?: number) => void
-  timers?: StreamTimers
   local?: LocalStreamLaw
   localRoad?: boolean
   imagesSupported?: boolean
@@ -307,7 +304,6 @@ interface LocalSilenceWatch {
 }
 
 export function startLocalSilenceWatch(args: {
-  timers: StreamTimers
   idleMs: number
   probe(): Promise<boolean>
   onWarning(silentMs: number, sinceMs: number): void
@@ -315,9 +311,9 @@ export function startLocalSilenceWatch(args: {
   onResume(): void
   onDead(silentMs: number, unansweredMs: number): void
 }): LocalSilenceWatch {
-  const { timers, idleMs } = args
+  const { idleMs } = args
   const warnAtMs = streamIdleWarningMsOf(idleMs)
-  let lastActivityAt = timers.now()
+  let lastActivityAt = Date.now()
   let warned = false
   let stopped = false
   let handle: TimerHandle | null = null
@@ -325,12 +321,12 @@ export function startLocalSilenceWatch(args: {
   function arm(): void {
     if (stopped || handle !== null) return
     const nextAt = lastActivityAt + (!warned && warnAtMs < idleMs ? warnAtMs : idleMs)
-    handle = timers.setTimeout(onLocalSilenceDue, Math.max(0, nextAt - timers.now()))
+    handle = startTimeout(onLocalSilenceDue, Math.max(0, nextAt - Date.now()))
   }
   function onLocalSilenceDue(): void {
     handle = null
     if (stopped || loop !== null) return
-    const silent = timers.now() - lastActivityAt
+    const silent = Date.now() - lastActivityAt
     if (silent < idleMs) {
       if (!warned && silent >= warnAtMs) {
         warned = true
@@ -341,7 +337,6 @@ export function startLocalSilenceWatch(args: {
     }
     const sinceMs = lastActivityAt
     loop = startLocalLivenessLoop({
-      timers,
       dueMs: 0,
       probe: args.probe,
       onAlive: () => {
@@ -351,20 +346,20 @@ export function startLocalSilenceWatch(args: {
           arm()
           return null
         }
-        args.onAlive(timers.now() - lastActivityAt, lastActivityAt)
+        args.onAlive(Date.now() - lastActivityAt, lastActivityAt)
         return LOCAL_LIVENESS_RECHECK_MS
       },
       onDead: (_elapsed, unansweredMs) => {
         if (stopped) return
         stopped = true
-        args.onDead(timers.now() - lastActivityAt, unansweredMs)
+        args.onDead(Date.now() - lastActivityAt, unansweredMs)
       },
     })
   }
   arm()
   return {
     noteActivity() {
-      lastActivityAt = timers.now()
+      lastActivityAt = Date.now()
       if (warned || loop !== null) {
         warned = false
         loop?.stop()
@@ -378,15 +373,15 @@ export function startLocalSilenceWatch(args: {
       loop?.stop()
       loop = null
       if (handle !== null) {
-        timers.clearTimeout(handle)
+        stopTimeout(handle)
         handle = null
       }
     },
   }
 }
 
-export function startLocalIngestWatch(ingest: { ingestStartedAt: number }, law: LocalStreamLaw, needs: Pick<CompatStreamNeeds, 'timers' | 'publish' | 'wait' | 'cut' | 'controller'> & { askLoadedAtSend: boolean }): { stop(): void } {
-  const { timers, publish, wait, cut, controller } = needs
+export function startLocalIngestWatch(ingest: { ingestStartedAt: number }, law: LocalStreamLaw, needs: Pick<CompatStreamNeeds, 'publish' | 'wait' | 'cut' | 'controller'> & { askLoadedAtSend: boolean }): { stop(): void } {
+  const { publish, wait, cut, controller } = needs
   let stopped = false
   let promisedMs = law.promiseMs
   let promiseLoop: LocalLivenessLoop | null = null
@@ -395,19 +390,18 @@ export function startLocalIngestWatch(ingest: { ingestStartedAt: number }, law: 
     promiseLoop?.stop()
     promiseLoop = null
     if (loadingHandle !== null) {
-      timers.clearTimeout(loadingHandle)
+      stopTimeout(loadingHandle)
       loadingHandle = null
     }
   }
   const startPromiseLoop = (): void => {
     promiseLoop?.stop()
     promiseLoop = startLocalLivenessLoop({
-      timers,
-      dueMs: ingest.ingestStartedAt + promisedMs - timers.now(),
+      dueMs: ingest.ingestStartedAt + promisedMs - Date.now(),
       probe: () => law.seam.probe(),
       onAlive: () => {
         if (stopped) return null
-        const sinceIngest = timers.now() - ingest.ingestStartedAt
+        const sinceIngest = Date.now() - ingest.ingestStartedAt
         const extension = localPromiseExtensionMs(law.promiseMs)
         promisedMs = sinceIngest + extension
         publish({ ...wait, sinceMs: ingest.ingestStartedAt, budgetMs: promisedMs, checkedMs: sinceIngest })
@@ -429,14 +423,14 @@ export function startLocalIngestWatch(ingest: { ingestStartedAt: number }, law: 
     publish({ ...wait, phase: 'loading', ...(sizeGb !== undefined ? { sizeGb } : {}) })
     while (!stopped && isLoaded === false) {
       await new Promise<void>(resolve => {
-        loadingHandle = timers.setTimeout(resolve, LOCAL_LOADING_POLL_MS)
+        loadingHandle = startTimeout(resolve, LOCAL_LOADING_POLL_MS)
       })
       loadingHandle = null
       if (stopped) return
       isLoaded = await law.seam.loaded()
     }
     if (stopped) return
-    ingest.ingestStartedAt = timers.now()
+    ingest.ingestStartedAt = Date.now()
     promisedMs = law.promiseMs
     publish({ ...wait, sinceMs: ingest.ingestStartedAt, budgetMs: promisedMs })
     startPromiseLoop()
@@ -528,19 +522,18 @@ async function* streamCompatChatRaw(
   hop: LocalHop,
 ): AsyncGenerator<CompatStreamEvent> {
   const { request } = options
-  const timers = options.timers ?? REAL_STREAM_TIMERS
   let local = options.local
   const idleMs = options.idleTimeoutMs ?? streamIdleTimeoutMs()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
-  const requestStartedAt = timers.now()
+  const requestStartedAt = Date.now()
   const cut: { dead: { unansweredMs: number } | null; cap: boolean } = { dead: null, cap: false }
   const endTotal = (): void => {
     cut.cap = true
     controller.abort()
   }
-  let totalTimer = timers.setTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
+  let totalTimer = startTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
   unrefTimer(totalTimer)
   let idleWatchdog: StreamIdleWatchdog | null = null
   let silenceWatch: LocalSilenceWatch | null = null
@@ -556,23 +549,23 @@ async function* streamCompatChatRaw(
   try {
     let response: Response
     const publish = (next: RequestWaitV1 | null): void => options.firstByte?.onWait?.(next)
-    const ingestWatch = watchFirstByte(s, { local, timers, options, cut, controller, idleMs, publish })
+    const ingestWatch = watchFirstByte(s, { local, options, cut, controller, idleMs, publish })
     let { wait } = ingestWatch
     hop.onLeave = () => {
       if (local === undefined) return
       local = undefined
       wait = ingestWatch.leave()
-      timers.clearTimeout(totalTimer)
-      totalTimer = timers.setTimeout(endTotal, TOTAL_TIMEOUT_MS)
+      stopTimeout(totalTimer)
+      totalTimer = startTimeout(endTotal, TOTAL_TIMEOUT_MS)
       unrefTimer(totalTimer)
     }
     try {
       response = await sendCompatRequest(options, request, controller, hop)
     } catch (error) {
       s.headersLanded = true
-      if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
+      if (s.firstByteTimer !== null) stopTimeout(s.firstByteTimer)
       ingestWatch.stop()
-      yield fetchFailureEvent(s, { options: { ...options, url: hop.left ?? options.url }, local, cut, wait, timers, requestStartedAt, error })
+      yield fetchFailureEvent(s, { options: { ...options, url: hop.left ?? options.url }, local, cut, wait, requestStartedAt, error })
       return
     }
 
@@ -582,7 +575,7 @@ async function* streamCompatChatRaw(
     } catch (error) {
       passedOver(error)
     }
-    if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
+    if (s.firstByteTimer !== null) stopTimeout(s.firstByteTimer)
     ingestWatch.stop()
     publish(response.ok ? { ...wait, phase: 'tokens' } : null)
     let tokenWait = response.ok
@@ -615,14 +608,14 @@ async function* streamCompatChatRaw(
     let watchdog = local === undefined ? createStreamIdleWatchdog({ timeoutMs: idleMs, silentAfterHeadersMs: options.silentAfterHeadersMs ?? null }) : null
     idleWatchdog = watchdog
     if (local !== undefined) {
-      silenceWatch = watchLocalSilence(local, { timers, idleMs, publish, wait, cut, controller })
+      silenceWatch = watchLocalSilence(local, { idleMs, publish, wait, cut, controller })
     }
     const relay = createStreamActivityRelay(atMs => options.onStreamActivity?.(atMs))
     let pendingRead: Promise<ReadableStreamReadResult<Uint8Array>> | null = null
     s.quietSinceMs = Date.now()
     let quietExtended = false
     const fenceMs = local === undefined ? options.liveness?.fenceMs ?? null : null
-    const armLivenessProbe = livenessProbeOf(s, { fenceMs, options, timers, cut, controller, wait, publish })
+    const armLivenessProbe = livenessProbeOf(s, { fenceMs, options, cut, controller, wait, publish })
     armLivenessProbe()
 
     readLoop: for (;;) {
@@ -638,7 +631,7 @@ async function* streamCompatChatRaw(
           if (!s.sawBytes) {
             s.sawBytes = true
             if (s.livenessTimer !== null) {
-              timers.clearTimeout(s.livenessTimer)
+              stopTimeout(s.livenessTimer)
               s.livenessTimer = null
             }
             if (s.silencePublished) {
@@ -663,7 +656,7 @@ async function* streamCompatChatRaw(
           }
         }
         pendingRead = null
-        yield readFailureEvent(s, { options, local, cut, wait, timers, requestStartedAt, idleMs, error, reading, quietExtended })
+        yield readFailureEvent(s, { options, local, cut, wait, requestStartedAt, idleMs, error, reading, quietExtended })
         void reader.cancel().catch(passedOver)
         return
       }
@@ -721,7 +714,7 @@ async function* streamCompatChatRaw(
           if (event.type === 'text-delta' || event.type === 'reasoning-delta' || event.type === 'reasoning-withheld' || event.type === 'finish' || event.type === 'tool-call-fragment') {
             if (tokenWait) {
               tokenWait = false
-              ingestMs = timers.now() - s.ingestStartedAt
+              ingestMs = Date.now() - s.ingestStartedAt
               publish(null)
             }
             chunkNotedEvent = true
@@ -800,9 +793,9 @@ async function* streamCompatChatRaw(
       }
     }
   } finally {
-    timers.clearTimeout(totalTimer)
-    if (s.firstByteTimer !== null) timers.clearTimeout(s.firstByteTimer)
-    if (s.livenessTimer !== null) timers.clearTimeout(s.livenessTimer)
+    stopTimeout(totalTimer)
+    if (s.firstByteTimer !== null) stopTimeout(s.firstByteTimer)
+    if (s.livenessTimer !== null) stopTimeout(s.livenessTimer)
     idleWatchdog?.stop()
     silenceWatch?.stop()
     options.signal?.removeEventListener('abort', onOuterAbort)
@@ -827,7 +820,6 @@ type CompatStreamState = {
 type CompatStreamNeeds = {
   options: CompatStreamOptions
   local: LocalStreamLaw | undefined
-  timers: StreamTimers
   idleMs: number
   cut: { dead: { unansweredMs: number } | null; cap: boolean }
   controller: AbortController
@@ -838,8 +830,8 @@ type CompatStreamNeeds = {
   error: unknown
 }
 
-function firstByteWaitOf(needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'idleMs' | 'timers'>) {
-  const { options, local, idleMs, timers } = needs
+function firstByteWaitOf(needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'idleMs'>) {
+  const { options, local, idleMs } = needs
   const firstByteBudget =
     local !== undefined
       ? local.promiseMs
@@ -855,7 +847,7 @@ function firstByteWaitOf(needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'i
     promptTokens: options.firstByte?.promptTokens ?? 0,
     model: options.firstByte?.model ?? local?.wireModel ?? 'the model',
     budgetMs: firstByteBudget,
-    sinceMs: timers.now(),
+    sinceMs: Date.now(),
     attempt: options.firstByte?.attempt ?? 1,
     ...(options.firstByte?.prefillMs !== undefined ? { prefillMs: options.firstByte.prefillMs } : {}),
     ...(local !== undefined ? { promise: true } : {}),
@@ -863,13 +855,13 @@ function firstByteWaitOf(needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'i
   return { firstByteBudget, wait }
 }
 
-function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'local' | 'timers' | 'options' | 'cut' | 'controller' | 'idleMs' | 'publish'>): { wait: CompatStreamNeeds['wait']; stop(): void; leave(): CompatStreamNeeds['wait'] } {
-  const { local, timers, options, cut, controller, idleMs, publish } = needs
-  const { firstByteBudget, wait } = firstByteWaitOf({ options, local, idleMs, timers })
+function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'local' | 'options' | 'cut' | 'controller' | 'idleMs' | 'publish'>): { wait: CompatStreamNeeds['wait']; stop(): void; leave(): CompatStreamNeeds['wait'] } {
+  const { local, options, cut, controller, idleMs, publish } = needs
+  const { firstByteBudget, wait } = firstByteWaitOf({ options, local, idleMs })
   publish(wait)
-  s.ingestStartedAt = timers.now()
+  s.ingestStartedAt = Date.now()
   const armFirstByteTimer = (budgetMs: number): void => {
-    s.firstByteTimer = timers.setTimeout(() => {
+    s.firstByteTimer = startTimeout(() => {
       if (s.headersLanded || options.signal?.aborted || cut.cap) return
       const live = options.liveness
       if (live === undefined) {
@@ -895,16 +887,16 @@ function watchFirstByte(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'lo
     }, budgetMs)
     unrefTimer(s.firstByteTimer)
   }
-  const ingestWatch = local === undefined ? null : startLocalIngestWatch(s, local, { timers, publish, wait, cut, controller, askLoadedAtSend: true })
+  const ingestWatch = local === undefined ? null : startLocalIngestWatch(s, local, { publish, wait, cut, controller, askLoadedAtSend: true })
   if (local === undefined) armFirstByteTimer(firstByteBudget)
   return {
     wait,
     stop: () => ingestWatch?.stop(),
     leave: () => {
       ingestWatch?.stop()
-      const hosted = firstByteWaitOf({ options, local: undefined, idleMs, timers })
+      const hosted = firstByteWaitOf({ options, local: undefined, idleMs })
       publish(hosted.wait)
-      s.ingestStartedAt = timers.now()
+      s.ingestStartedAt = Date.now()
       armFirstByteTimer(hosted.firstByteBudget)
       return hosted.wait
     },
@@ -932,8 +924,8 @@ function sendCompatRequest(options: CompatStreamOptions, request: CompatChatRequ
   } as RequestInit))
 }
 
-function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'cut' | 'wait' | 'timers' | 'requestStartedAt' | 'error'>): CompatStreamEvent {
-  const { options, local, cut, wait, timers, requestStartedAt, error } = needs
+function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'cut' | 'wait' | 'requestStartedAt' | 'error'>): CompatStreamEvent {
+  const { options, local, cut, wait, requestStartedAt, error } = needs
   const cancelled = options.signal?.aborted === true
   if (!cancelled && local !== undefined && cut.dead !== null) {
     return {
@@ -944,11 +936,11 @@ function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 
   if (!cancelled && local !== undefined && cut.cap) {
     return {
       type: 'stream-fault',
-      fault: { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, timers.now() - requestStartedAt, 'ingesting'), retryable: false },
+      fault: { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, Date.now() - requestStartedAt, 'ingesting'), retryable: false },
     }
   }
   if (!cancelled && s.firstByteFired) {
-    const waited = firstByteTimeoutLine(s.firstByteExtended ? { ...wait, budgetMs: Math.max(wait.budgetMs, timers.now() - wait.sinceMs) } : wait)
+    const waited = firstByteTimeoutLine(s.firstByteExtended ? { ...wait, budgetMs: Math.max(wait.budgetMs, Date.now() - wait.sinceMs) } : wait)
     return {
       type: 'stream-fault',
       fault: { kind: 'timeout', code: 'first-byte-timeout', message: s.slotWords !== null ? `${waited} — ${s.slotWords}` : waited, retryable: true },
@@ -969,8 +961,8 @@ function fetchFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 
   }
 }
 
-function readFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'cut' | 'wait' | 'timers' | 'requestStartedAt' | 'idleMs' | 'error'> & { reading: CompatLivenessReading | null; quietExtended: boolean }): CompatStreamEvent {
-  const { options, local, cut, wait, timers, requestStartedAt, idleMs, error, reading, quietExtended } = needs
+function readFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'options' | 'local' | 'cut' | 'wait' | 'requestStartedAt' | 'idleMs' | 'error'> & { reading: CompatLivenessReading | null; quietExtended: boolean }): CompatStreamEvent {
+  const { options, local, cut, wait, requestStartedAt, idleMs, error, reading, quietExtended } = needs
   const isIdle = error instanceof StreamIdleTimeoutError
   const noBytes = isIdle && error.noBytes
   const cancelled = options.signal?.aborted === true
@@ -984,7 +976,7 @@ function readFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, '
       : local !== undefined && cut.dead !== null
         ? { kind: 'timeout', code: LOCAL_DEAD_SERVER_CODE, message: localDeadServerLine(local.serverWords, cut.dead.unansweredMs, 'writing'), retryable: false }
         : local !== undefined && cut.cap
-          ? { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, timers.now() - requestStartedAt, 'writing'), retryable: false }
+          ? { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, Date.now() - requestStartedAt, 'writing'), retryable: false }
           : noBytes
             ? { kind: 'timeout', code: SILENT_AFTER_HEADERS_CODE, silentMs: error.silentMs, message: `${silentAfterHeadersFaultWords(wait.model, error.silentMs, wait.promptTokens)}${slotNote}`, retryable: true }
             : isIdle
@@ -998,11 +990,10 @@ function readFailureEvent(s: CompatStreamState, needs: Pick<CompatStreamNeeds, '
   }
 }
 
-function watchLocalSilence(local: LocalStreamLaw, needs: Pick<CompatStreamNeeds, 'timers' | 'idleMs' | 'publish' | 'wait' | 'cut' | 'controller'>): LocalSilenceWatch {
-  const { timers, idleMs, publish, wait, cut, controller } = needs
+function watchLocalSilence(local: LocalStreamLaw, needs: Pick<CompatStreamNeeds, 'idleMs' | 'publish' | 'wait' | 'cut' | 'controller'>): LocalSilenceWatch {
+  const { idleMs, publish, wait, cut, controller } = needs
   const law = local
   return startLocalSilenceWatch({
-    timers,
     idleMs,
     probe: () => law.seam.probe(),
     onWarning: (silentMs, sinceMs) => publish({ kind: 'silence', model: wait.model, silentMs, sinceMs, answered: false, askAtMs: idleMs }),
@@ -1015,12 +1006,12 @@ function watchLocalSilence(local: LocalStreamLaw, needs: Pick<CompatStreamNeeds,
   })
 }
 
-function livenessProbeOf(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'fenceMs' | 'options' | 'timers' | 'cut' | 'controller' | 'wait' | 'publish'>): () => void {
-  const { fenceMs, options, timers, cut, controller, wait, publish } = needs
+function livenessProbeOf(s: CompatStreamState, needs: Pick<CompatStreamNeeds, 'fenceMs' | 'options' | 'cut' | 'controller' | 'wait' | 'publish'>): () => void {
+  const { fenceMs, options, cut, controller, wait, publish } = needs
   const armLivenessProbe = (): void => {
     const live = options.liveness
     if (fenceMs === null || live === undefined) return
-    s.livenessTimer = timers.setTimeout(() => {
+    s.livenessTimer = startTimeout(() => {
       s.livenessTimer = null
       if (s.sawBytes || options.signal?.aborted || cut.cap) return
       void live

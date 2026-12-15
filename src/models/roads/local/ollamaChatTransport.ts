@@ -13,7 +13,6 @@ import {
   createStreamIdleWatchdog,
   firstByteBudgetMs,
   firstByteTimeoutLine,
-  REAL_STREAM_TIMERS,
   streamIdleTimeoutMs,
   StreamIdleTimeoutError,
   streamIdleFaultWords,
@@ -44,7 +43,7 @@ import {
 } from '../openaicompat/compatChatClient.js'
 import type { ZaiContentPart } from '../zai/zaiClient.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import type { TimerHandle } from '../../../platform/async/timers.js'
+import { startTimeout, stopTimeout, type TimerHandle } from '../../../platform/async/timers.js'
 
 const TOTAL_TIMEOUT_MS = 50 * 60_000
 const OLLAMA_WIRE_DUMP_CHARS = 2_000
@@ -336,20 +335,19 @@ export function ollamaChatTransport(options: CompatStreamOptions, knobs: OllamaC
 }
 
 export async function* streamOllamaChat(options: CompatStreamOptions, knobs: OllamaChatKnobs, shape: OllamaStreamShape = newOllamaStreamShape()): AsyncGenerator<CompatStreamEvent> {
-  const timers = options.timers ?? REAL_STREAM_TIMERS
   let local = options.local
   const hop: LocalHop = {}
   const idleMs = options.idleTimeoutMs ?? streamIdleTimeoutMs()
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   options.signal?.addEventListener('abort', onOuterAbort, { once: true })
-  const requestStartedAt = timers.now()
+  const requestStartedAt = Date.now()
   const cut: { dead: { unansweredMs: number } | null; cap: boolean } = { dead: null, cap: false }
   const endTotal = (): void => {
     cut.cap = true
     controller.abort()
   }
-  let totalTimer = timers.setTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
+  let totalTimer = startTimeout(endTotal, local !== undefined ? local.capMs : TOTAL_TIMEOUT_MS)
   unrefTimer(totalTimer)
   let idleWatchdog: StreamIdleWatchdog | null = null
   let silenceWatch: ReturnType<typeof startLocalSilenceWatch> | null = null
@@ -378,7 +376,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       promptTokens: options.firstByte?.promptTokens ?? 0,
       model: options.firstByte?.model ?? law?.wireModel ?? 'the model',
       budgetMs: law !== undefined ? law.promiseMs : firstByteBudgetMs({ cold: options.firstByte?.cold === true, promptTokens: options.firstByte?.promptTokens ?? 0, idleMs }),
-      sinceMs: timers.now(),
+      sinceMs: Date.now(),
       attempt: options.firstByte?.attempt ?? 1,
       ...(law !== undefined ? { promise: true } : {}),
     })
@@ -386,15 +384,15 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
     const publish = (next: RequestWaitV1 | null): void => options.firstByte?.onWait?.(next)
     publish(wait)
     let firstByteFired = false
-    const ingest = { ingestStartedAt: timers.now() }
+    const ingest = { ingestStartedAt: Date.now() }
     const armFirstByte = (): void => {
-      firstByteTimer = timers.setTimeout(() => {
+      firstByteTimer = startTimeout(() => {
         firstByteFired = true
         controller.abort()
       }, wait.budgetMs)
       unrefTimer(firstByteTimer)
     }
-    ingestWatch = local === undefined ? null : startLocalIngestWatch(ingest, local, { timers, publish, wait, cut, controller, askLoadedAtSend: false })
+    ingestWatch = local === undefined ? null : startLocalIngestWatch(ingest, local, { publish, wait, cut, controller, askLoadedAtSend: false })
     if (local === undefined) armFirstByte()
     hop.onLeave = () => {
       if (local === undefined) return
@@ -402,10 +400,10 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       ingestWatch?.stop()
       wait = firstByteWait(local)
       publish(wait)
-      ingest.ingestStartedAt = timers.now()
+      ingest.ingestStartedAt = Date.now()
       armFirstByte()
-      timers.clearTimeout(totalTimer)
-      totalTimer = timers.setTimeout(endTotal, TOTAL_TIMEOUT_MS)
+      stopTimeout(totalTimer)
+      totalTimer = startTimeout(endTotal, TOTAL_TIMEOUT_MS)
       unrefTimer(totalTimer)
     }
     try {
@@ -426,7 +424,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
         ...fetchOptions,
       } as RequestInit)
     } catch (error) {
-      if (firstByteTimer !== null) timers.clearTimeout(firstByteTimer)
+      if (firstByteTimer !== null) stopTimeout(firstByteTimer)
       ingestWatch?.stop()
       const cancelled = options.signal?.aborted === true
       if (!cancelled && local !== undefined && cut.dead !== null) {
@@ -434,7 +432,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
         return
       }
       if (!cancelled && local !== undefined && cut.cap) {
-        yield fault({ kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, timers.now() - requestStartedAt, 'ingesting'), retryable: false })
+        yield fault({ kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, Date.now() - requestStartedAt, 'ingesting'), retryable: false })
         return
       }
       if (!cancelled && firstByteFired) {
@@ -449,14 +447,14 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       )
       return
     }
-    ingestMs = timers.now() - ingest.ingestStartedAt
+    ingestMs = Date.now() - ingest.ingestStartedAt
     try {
       options.onResponseHeaders?.(response.headers, response.status)
     } catch (error) {
       passedOver(error)
       void 0
     }
-    if (firstByteTimer !== null) timers.clearTimeout(firstByteTimer)
+    if (firstByteTimer !== null) stopTimeout(firstByteTimer)
     ingestWatch?.stop()
     publish(null)
     if (!response.ok) {
@@ -482,7 +480,6 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
     if (local !== undefined) {
       const law = local
       silenceWatch = startLocalSilenceWatch({
-        timers,
         idleMs,
         probe: () => law.seam.probe(),
         onWarning: (silentMs, sinceMs) => publish({ kind: 'silence', model: wait.model, silentMs, sinceMs, answered: false, askAtMs: idleMs }),
@@ -511,7 +508,7 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
             : local !== undefined && cut.dead !== null
               ? { kind: 'timeout', code: LOCAL_DEAD_SERVER_CODE, message: localDeadServerLine(local.serverWords, cut.dead.unansweredMs, 'writing'), retryable: false }
               : local !== undefined && cut.cap
-                ? { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, timers.now() - requestStartedAt, 'writing'), retryable: false }
+                ? { kind: 'timeout', code: LOCAL_CAP_CODE, message: localCapLine(wait.model, Date.now() - requestStartedAt, 'writing'), retryable: false }
                 : isIdle
                   ? { kind: 'timeout', code: 'idle-timeout', message: streamIdleFaultWords(idleMs), retryable: true }
                   : { kind: 'transport-error', code: 'read-failed', message: error instanceof Error ? error.message : String(error), retryable: true },
@@ -556,9 +553,9 @@ export async function* streamOllamaChat(options: CompatStreamOptions, knobs: Oll
       yield fault({ kind: 'truncated-stream', code: 'no-finish', message: 'stream ended without a done row', retryable: true })
     }
   } finally {
-    if (firstByteTimer !== null) timers.clearTimeout(firstByteTimer)
+    if (firstByteTimer !== null) stopTimeout(firstByteTimer)
     ingestWatch?.stop()
-    timers.clearTimeout(totalTimer)
+    stopTimeout(totalTimer)
     idleWatchdog?.stop()
     silenceWatch?.stop()
     options.signal?.removeEventListener('abort', onOuterAbort)

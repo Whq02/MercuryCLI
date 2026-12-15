@@ -305,9 +305,9 @@ export interface TurnWaitClock {
   bound(waitMs: number, nowMs?: number): number
 }
 
-export function openTurnWaitClock(capMs: number = recoveryBudgetMs()): TurnWaitClock {
+export function openTurnWaitClock(): TurnWaitClock {
   const clock: TurnWaitClock = {
-    capMs,
+    capMs: recoveryBudgetMs(),
     startedAtMs: undefined,
     remainingMs(nowMs: number = Date.now()): number {
       if (clock.capMs === Infinity) return Infinity

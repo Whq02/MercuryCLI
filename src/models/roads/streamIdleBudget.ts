@@ -4,7 +4,7 @@ import { EMPTY_STREAM_END_MARKER, EMPTY_STREAM_REASON_WORDS, outageCauseWordsOf 
 import type { SystemAPIErrorMessage } from '../../engine/message-shapes/message.js'
 import { currentPatience, PATIENCE_NORMAL } from './patience.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
-import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
+import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const STREAM_IDLE_DEFAULT_MS = 2 * 60_000
 
@@ -77,19 +77,6 @@ export function streamIdleTimeoutMsForRoute(route: string | null, dialect?: stri
   const setting = streamIdleSettingForRoute(route)
   return setting === null ? STREAM_IDLE_DEFAULT_MS : numbers[setting]
 }
-
-export interface StreamTimers {
-  now(): number
-  setTimeout(fn: () => void, ms: number): TimerHandle
-  clearTimeout(handle: TimerHandle): void
-}
-
-export const REAL_STREAM_TIMERS: StreamTimers = {
-  now: () => Date.now(),
-  setTimeout: (fn, ms) => startTimeout(fn, ms),
-  clearTimeout: handle => stopTimeout(handle),
-}
-
 
 export const COLD_INGEST_MS_PER_1K_TOKENS = 1_200
 const FIRST_BYTE_BUDGET_CEILING_MS = 300_000
@@ -395,11 +382,11 @@ export function streamReconnectSpentLine(route: string, silentMs?: number): stri
 export function streamReconnectWait(attempt: number, of: number, delayMs: number, silentMs?: number): Extract<RequestWaitV1, { kind: 'retry' }> {
   return { kind: 'retry', attempt, of, delayMs, sinceMs: Date.now(), reason: silentMs === undefined ? 'a dropped stream' : `no tokens for ${streamSilenceDuration(silentMs)}`, reconnecting: true, ...(silentMs !== undefined ? { silentMs } : {}) }
 }
-export function retryNoticeWait(notice: SystemAPIErrorMessage, nowMs: number = Date.now()): Extract<RequestWaitV1, { kind: 'retry' }> {
+export function retryNoticeWait(notice: SystemAPIErrorMessage): Extract<RequestWaitV1, { kind: 'retry' }> {
   const streamWait = decodeRequestWait((notice.error as Error & { streamWait?: unknown })?.streamWait)
   if (streamWait?.kind === 'retry') return streamWait
   const status = notice.errorDetail?.status ?? (notice.error as { status?: number | null } | undefined)?.status
-  return { kind: 'retry', attempt: notice.retryAttempt, of: notice.maxRetries, reason: retryReasonWords(status, notice.error?.message), delayMs: notice.retryInMs, sinceMs: nowMs }
+  return { kind: 'retry', attempt: notice.retryAttempt, of: notice.maxRetries, reason: retryReasonWords(status, notice.error?.message), delayMs: notice.retryInMs, sinceMs: Date.now() }
 }
 
 

@@ -31,11 +31,11 @@ export function isCacheDiagnosticsRefusal(error: unknown): boolean {
   return /diagnostics/i.test(message)
 }
 
-function cacheDiagnosticsEnabled(querySource: string | undefined, firstParty: () => boolean = isFirstPartyAnthropicBaseUrl): boolean {
+function cacheDiagnosticsEnabled(querySource: string | undefined): boolean {
   const setting = (flagEnv('MERCURY_CACHE_DIAGNOSTICS') ?? '').trim()
   if (setting === '0' || refusal !== null) return false
   if (!isTurnOwningQuerySource(querySource)) return false
-  return setting === '1' || firstParty()
+  return setting === '1' || isFirstPartyAnthropicBaseUrl()
 }
 
 function previousProviderMessageId(wireMessageIds: ReadonlyArray<string | null>): string | null {
@@ -46,8 +46,8 @@ function previousProviderMessageId(wireMessageIds: ReadonlyArray<string | null>)
   return null
 }
 
-export function cacheDiagnosticsParam(wireMessageIds: ReadonlyArray<string | null>, querySource: string | undefined, firstParty?: () => boolean): CacheDiagnosticsParam | null {
-  if (!cacheDiagnosticsEnabled(querySource, firstParty)) return null
+export function cacheDiagnosticsParam(wireMessageIds: ReadonlyArray<string | null>, querySource: string | undefined): CacheDiagnosticsParam | null {
+  if (!cacheDiagnosticsEnabled(querySource)) return null
   return { previous_message_id: previousProviderMessageId(wireMessageIds) }
 }
 

@@ -959,7 +959,8 @@ export function freshestUsageView(views: readonly UsageWindowView[]): UsageWindo
   return best
 }
 
-export function usageSummaryWords(view: ActiveSourceUsage, now: number = Date.now()): string {
+export function usageSummaryWords(view: ActiveSourceUsage): string {
+  const now = Date.now()
   if (view.sourceKind === 'none') return view.whyNot ?? 'not connected'
   const parts: string[] = []
   if (view.tier !== undefined) parts.push(view.tier)

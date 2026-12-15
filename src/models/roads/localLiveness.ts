@@ -7,10 +7,9 @@ import { fetchWithProviderDeadline } from './fetchDeadline.js'
 import { resolveLocalApiKey } from './local/localAccounts.js'
 import { localModelRecord, type LocalModelRecord, type LocalServerKind } from './local/localDiscovery.js'
 import { localServerName } from './local/localCatalogue.js'
-import { REAL_STREAM_TIMERS, type StreamTimers } from './streamIdleBudget.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { hostEnv } from '../../platform/environment/hostEnv.js'
-import type { TimerHandle } from '../../platform/async/timers.js'
+import { startTimeout, stopTimeout, type TimerHandle } from '../../platform/async/timers.js'
 
 export const LOCAL_FIRST_BYTE_CAP_MS = 2 * 60 * 60_000
 export const LOCAL_REQUEST_CAP_MS = LOCAL_FIRST_BYTE_CAP_MS
@@ -386,29 +385,27 @@ export interface LocalLivenessLoop {
 }
 
 export function startLocalLivenessLoop(args: {
-  timers?: StreamTimers
   dueMs: number
   probe(): Promise<boolean>
   onAlive(elapsedMs: number): number | null
   onDead(elapsedMs: number, unansweredMs: number): void
   retryGapMs?: number
 }): LocalLivenessLoop {
-  const timers = args.timers ?? REAL_STREAM_TIMERS
-  const startedAt = timers.now()
+  const startedAt = Date.now()
   const gap = args.retryGapMs ?? LOCAL_LIVENESS_RETRY_GAP_MS
   let stopped = false
   let handle: TimerHandle | null = null
   let inFlight = false
   function arm(ms: number): void {
     if (stopped) return
-    handle = timers.setTimeout(onLocalLivenessDue, Math.max(0, ms))
+    handle = startTimeout(onLocalLivenessDue, Math.max(0, ms))
   }
   function onLocalLivenessDue(): void {
     handle = null
     if (stopped || inFlight) return
     inFlight = true
     void (async () => {
-      const askedAt = timers.now()
+      const askedAt = Date.now()
       let answered = false
       try {
         answered = await args.probe()
@@ -417,7 +414,7 @@ export function startLocalLivenessLoop(args: {
       }
       if (!answered && !stopped) {
         await new Promise<void>(resolve => {
-          handle = timers.setTimeout(resolve, gap)
+          handle = startTimeout(resolve, gap)
         })
         handle = null
         if (!stopped) {
@@ -430,10 +427,10 @@ export function startLocalLivenessLoop(args: {
       }
       inFlight = false
       if (stopped) return
-      const elapsed = timers.now() - startedAt
+      const elapsed = Date.now() - startedAt
       if (!answered) {
         stopped = true
-        args.onDead(elapsed, timers.now() - askedAt)
+        args.onDead(elapsed, Date.now() - askedAt)
         return
       }
       const next = args.onAlive(elapsed)
@@ -449,7 +446,7 @@ export function startLocalLivenessLoop(args: {
     stop() {
       stopped = true
       if (handle !== null) {
-        timers.clearTimeout(handle)
+        stopTimeout(handle)
         handle = null
       }
     },

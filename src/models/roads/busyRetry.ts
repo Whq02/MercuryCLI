@@ -48,9 +48,9 @@ export function openBusyRetryLadder(nowMs: number, capMs?: number): BusyRetryLad
   }
 }
 
-export function busyRefusalFact(provider: string, ladder: BusyRetryLadder, fault: { code: string; status?: number; retryable: boolean }, nowMs: number = Date.now()): BusyRefusalV1 | null {
+export function busyRefusalFact(provider: string, ladder: BusyRetryLadder, fault: { code: string; status?: number; retryable: boolean }): BusyRefusalV1 | null {
   if (!isBusyRefusal(fault)) return null
-  return { provider, retries: ladder.waitsMs.length, elapsedMs: nowMs - ladder.startedAtMs, code: fault.code, ...(fault.status !== undefined ? { status: fault.status } : {}) }
+  return { provider, retries: ladder.waitsMs.length, elapsedMs: Date.now() - ladder.startedAtMs, code: fault.code, ...(fault.status !== undefined ? { status: fault.status } : {}) }
 }
 
 export interface BusyRetryStep {
