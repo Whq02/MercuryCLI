@@ -485,9 +485,9 @@ function formPromptCap(field: SaturnFormRowId): number {
   }
 }
 
-function runBoxRemoveNote(scheduleId: string, dir?: string): string {
+function runBoxRemoveNote(scheduleId: string): string {
   try {
-    const outcome = removeBoxSchedule(scheduleId, dir);
+    const outcome = removeBoxSchedule(scheduleId);
     return outcome === 'removed'
       ? `removed '${scheduleId}' — a box row; the next tick sees it`
       : `remove refused — no box schedule '${scheduleId}'`;
@@ -497,9 +497,9 @@ function runBoxRemoveNote(scheduleId: string, dir?: string): string {
   }
 }
 
-function runBoxPauseResumeNote(scheduleId: string, paused: boolean, dir?: string): string {
+function runBoxPauseResumeNote(scheduleId: string, paused: boolean): string {
   try {
-    const outcome = setBoxSchedulePaused(scheduleId, paused, dir);
+    const outcome = setBoxSchedulePaused(scheduleId, paused);
     return outcome === 'applied'
       ? `${paused ? 'paused' : 'resumed'} '${scheduleId}' — a box row; the next tick sees it`
       : outcome === 'noop'

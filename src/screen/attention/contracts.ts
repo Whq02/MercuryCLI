@@ -110,7 +110,7 @@ function attentionItems(state: AttentionState): AttentionItem[] {
   return [...state.items.values()]
 }
 
-function sortAttention(items: readonly AttentionItem[], _nowMs?: number): AttentionItem[] {
+function sortAttention(items: readonly AttentionItem[]): AttentionItem[] {
   return [...items].sort((a, b) => {
     if (a.urgency !== b.urgency) return a.urgency - b.urgency
     if (a.sinceMs !== b.sinceMs) return a.sinceMs - b.sinceMs
@@ -118,13 +118,6 @@ function sortAttention(items: readonly AttentionItem[], _nowMs?: number): Attent
   })
 }
 
-export function bucketItems(
-  state: AttentionState,
-  bucket: AttentionBucket,
-  nowMs?: number,
-): AttentionItem[] {
-  return sortAttention(
-    attentionItems(state).filter(i => i.bucket === bucket),
-    nowMs,
-  )
+export function bucketItems(state: AttentionState, bucket: AttentionBucket): AttentionItem[] {
+  return sortAttention(attentionItems(state).filter(i => i.bucket === bucket))
 }

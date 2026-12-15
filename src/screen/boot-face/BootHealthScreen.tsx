@@ -181,7 +181,7 @@ function healthFixCardLines(flow: HealthFixFlow): string[] {
   return lines;
 }
 
-function healthSummaryRows(cert: Cert | null, nowMs: number = Date.now()): Array<{ key: string; value: string; tone?: 'teal' | 'amber' | 'crimson' | 'faint' }> {
+function healthSummaryRows(cert: Cert | null): Array<{ key: string; value: string; tone?: 'teal' | 'amber' | 'crimson' | 'faint' }> {
   if (cert === null) {
     return [
       { key: 'Verdict', value: '… examining', tone: 'faint' },
@@ -206,7 +206,7 @@ function healthSummaryRows(cert: Cert | null, nowMs: number = Date.now()): Array
   return [
     { key: 'Verdict', value: `${meta.glyph} ${cert.verdict}`, tone: meta.tone },
     { key: 'Checks', value: `${checks.length} · ${countBits.join(' · ')}` },
-    { key: 'Issued', value: `${formatAge(nowMs - Date.parse(cert.ranAt))} · ${cert.durationMs}ms` },
+    { key: 'Issued', value: `${formatAge(Date.now() - Date.parse(cert.ranAt))} · ${cert.durationMs}ms` },
     {
       key: 'Build',
       value: cert.head.branch ? `${cert.version} · ${cert.head.branch} @ ${sha7(cert.head.sha)}${cert.head.dirty ? ' (dirty)' : ''}` : cert.version,

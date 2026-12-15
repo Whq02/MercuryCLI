@@ -183,10 +183,9 @@ function pruneScopeLabelOf(scope: SessionScope): string {
     : 'the full history (every project, cleared included)';
 }
 
-const agoShort = (d: Date, nowMs?: number): string =>
-  formatRelativeTimeAgo(d, { style: 'short', ...(nowMs !== undefined ? { now: new Date(nowMs) } : {}) });
+const agoShort = (d: Date): string => formatRelativeTimeAgo(d, { style: 'short' });
 
-function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes', nowMs?: number): string[] {
+function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes'): string[] {
   const lines: string[] = [
     'prune transcripts — the one deleting',
     'door · nothing is ever deleted',
@@ -199,7 +198,7 @@ function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes', nowMs?: number)
   if (offer.candidates.length > 0) {
     lines.push(
       `would delete: ${offer.candidates.length} transcript${offer.candidates.length === 1 ? '' : 's'} · total ${formatFileSize(offer.totalBytes)}`,
-      `age range: ${offer.oldestModified ? agoShort(offer.oldestModified, nowMs) : '—'} → ${offer.newestModified ? agoShort(offer.newestModified, nowMs) : '—'}`,
+      `age range: ${offer.oldestModified ? agoShort(offer.oldestModified) : '—'} → ${offer.newestModified ? agoShort(offer.newestModified) : '—'}`,
     );
   } else {
     lines.push(`nothing to prune — no listed chat is older than ${offer.windowDays} days`);
@@ -212,12 +211,12 @@ function pruneCardLines(offer: PruneOffer, answer: 'no' | 'yes', nowMs?: number)
   return lines;
 }
 
-function pruneReceiptLines(receipt: PruneReceipt, nowMs?: number): string[] {
+function pruneReceiptLines(receipt: PruneReceipt): string[] {
   return [
     "pruned · the operator's own act",
     '',
     `deleted ${receipt.deleted} transcript${receipt.deleted === 1 ? '' : 's'}`,
-    `freed ${formatFileSize(receipt.bytesFreed)} · ${agoShort(receipt.at, nowMs)} · by the operator`,
+    `freed ${formatFileSize(receipt.bytesFreed)} · ${agoShort(receipt.at)} · by the operator`,
     ...(receipt.failed > 0 ? [`${receipt.failed} could not be deleted — still listed`] : []),
   ];
 }

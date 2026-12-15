@@ -13,7 +13,8 @@ export function sendNowLive(facts: SendNowFactsV1): boolean {
 
 let armedAtMs: number | null = null
 
-export function pressSendNow(live: boolean, nowMs: number = Date.now()): boolean {
+export function pressSendNow(live: boolean): boolean {
+  const nowMs = Date.now()
   if (!live) {
     armedAtMs = null
     return false
