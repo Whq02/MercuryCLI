@@ -483,9 +483,6 @@ async function runTransactionBody(args: {
   const validation = await tool.validateInput?.(parsedInput, toolUseContext)
   if (validation?.result === false) {
     traceOnce({ ok: false })
-    if (tool.name === EDIT_TOOL_NAME && validation.errorCode !== undefined) {
-      await noteEditOutcome(toolUseContext, `error-${validation.errorCode}`)
-    }
     logForDebugging(`tool input validation failed for ${tool.name}: ${validation.message.slice(0, 200)}`)
     push(errorResultUpdate({ toolUseID, content: validation.message, toolUseResult: `Error: ${validation.message}`, sourceToolAssistantUUID: sourceUUID }))
     return
@@ -649,15 +646,6 @@ async function runTransactionBody(args: {
     hookNotes,
     stopReason,
   })
-}
-
-async function noteEditOutcome(toolUseContext: ToolUseContext, outcome: string): Promise<void> {
-  try {
-    const { recordEditOutcome } = await import('../../tools/engines/change-transaction/editOutcomeLedger.js')
-    recordEditOutcome(ownerFromToolUseContext(toolUseContext), toolUseContext.options.engineModel, 'edit', outcome)
-  } catch (error) {
-    passedOver(error)
-  }
 }
 
 type TraceOnce = (opts: { killed?: boolean; durationMs?: number; ok?: boolean}) => void
@@ -894,9 +882,6 @@ async function runAdmittedCall(needs: ToolCallNeeds): Promise<void> {
       for (const note of hookNotes) push({ message: note })
       traceOnce({ durationMs, ok: succeeded })
       const effect = result?.effect
-      if (tool.name === EDIT_TOOL_NAME && effect?.operation === 'file.edit') {
-        await noteEditOutcome(toolUseContext, effect.outcome === 'succeeded' ? 'applied' : effect.outcome === 'no-change' ? 'no-change' : `error-${effect.outcome}`)
-      }
       try {
         const shell = tool.name === BASH_TOOL_NAME || tool.name === POWERSHELL_TOOL_NAME
         observeToolTerminal({

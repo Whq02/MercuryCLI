@@ -32,9 +32,7 @@ import { projectWorkRoster } from '../../engine/connector/workRoster.js'
 import { operatorPauseGate } from '../../engine/loop/pauseGate.js'
 import { advisorFacts } from '../../models/advisor/index.js'
 import { swarmView } from '../../crew/board/seam.js'
-import { editOutcomeRows } from '../../tools/engines/change-transaction/editOutcomeLedger.js'
 import { processLspFacts } from '../../integrations/lsp/lspFacts.js'
-import { processMainOwner } from '../../engine/run-owner/resolveOwner.js'
 import { noticeRows } from '../../sessions/notices/unreadLedger.js'
 import { listSessionMission } from '../../engine/task-framework/tasks.js'
 import { sampleRowsOf } from '../../integrations/samples/facts.js'
@@ -159,7 +157,6 @@ export async function answerSessionFacts(ports: RunnerPorts): Promise<ResultOf<t
     pauseGate: { paused: operatorPauseGate.paused(), parked: operatorPauseGate.parked().length },
     advisor: advisorFacts(),
     swarm: swarmView(),
-    editOutcomes: editOutcomeRows(processMainOwner()),
     lsp: processLspFacts(),
     notices: noticeRows(),
     mission: await (async (): Promise<SessionFactsAnswerV1['mission']> => {

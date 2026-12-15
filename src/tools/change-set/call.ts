@@ -1068,29 +1068,6 @@ export const changeSetCall: ToolCall<Input, Output> = async (input, context, _ca
       changedPaths: [],
     }
   }
-  if (input.op === 'apply') {
-    try {
-      const { recordEditOutcome } = await import('../engines/change-transaction/editOutcomeLedger.js')
-      const { anchorPatchCodeOfResult, changeSetRefusalCodeOfResult } = await import(
-        '../engines/change-transaction/changeSetPlan.js'
-      )
-      const surface = input.patch !== undefined ? 'anchor-patch' : 'changeset'
-      const outcome =
-        op.outcome === 'succeeded'
-          ? 'applied'
-          : op.outcome === 'no-change'
-            ? 'no-change'
-            : (changeSetRefusalCodeOfResult(op.result) ?? anchorPatchCodeOfResult(op.result) ?? 'failed')
-      recordEditOutcome(
-        ownerFromToolUseContext(context),
-        context.options.engineModel,
-        surface,
-        outcome,
-      )
-    } catch (error) {
-      passedOver(error)
-    }
-  }
   const plan = op.planId && op.changeView ? getChangeSetPlan(ownerFromToolUseContext(context), op.planId) : undefined
   const creations = plan?.targets.filter(t => t.fileOp === 'create').map(targetLabel)
   const output: Output = {
