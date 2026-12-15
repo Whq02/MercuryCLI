@@ -787,10 +787,7 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
   } as Tool
 }
 
-type ToolDiscoveryFailure = { message: string; at: number; attempts: number; nextRetryAt: number }
-const toolDiscoveryFailures = new Map<string, ToolDiscoveryFailure>()
-const TOOL_DISCOVERY_RETRY_BASE_MS = 30_000
-const TOOL_DISCOVERY_RETRY_CAP_MS = 5 * 60_000
+const toolDiscoveryFailures = new Set<string>()
 
 const fetchToolsForClientMemo = memoize(
   async (client: MCPServerConnection): Promise<Tool[]> => {
@@ -810,13 +807,7 @@ const fetchToolsForClientMemo = memoize(
       })
     } catch (err) {
       logMCPError(client.name, err)
-      const attempts = (toolDiscoveryFailures.get(client.name)?.attempts ?? 0) + 1
-      toolDiscoveryFailures.set(client.name, {
-        message: errorMessage(err),
-        at: Date.now(),
-        attempts,
-        nextRetryAt: Date.now() + Math.min(TOOL_DISCOVERY_RETRY_BASE_MS * 2 ** (attempts - 1), TOOL_DISCOVERY_RETRY_CAP_MS),
-      })
+      toolDiscoveryFailures.add(client.name)
       return []
     }
   },
@@ -826,10 +817,7 @@ fetchToolsForClientMemo.cache = new LRUCache<string, Promise<Tool[]>>({ max: 20 
 
 export const fetchToolsForClient = Object.assign(
   (client: MCPServerConnection): Promise<Tool[]> => {
-    const failure = toolDiscoveryFailures.get(client.name)
-    if (failure !== undefined && Date.now() >= failure.nextRetryAt) {
-      fetchToolsForClientMemo.cache.delete(client.name)
-    }
+    if (toolDiscoveryFailures.has(client.name)) fetchToolsForClientMemo.cache.delete(client.name)
     return fetchToolsForClientMemo(client)
   },
   { cache: fetchToolsForClientMemo.cache },
