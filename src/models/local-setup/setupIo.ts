@@ -68,13 +68,13 @@ export function shellArgv(platform: NodeJS.Platform, command: string): string[] 
   return commandShellArgv(command, platform)
 }
 
-function whichOnPath(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform, exists: (path: string) => boolean = executable): string | undefined {
+function whichOnPath(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | undefined {
   const dirs = envPathDirs(env, platform)
   const exts = pathLookupExtensions(env, platform)
   for (const dir of dirs) {
     for (const ext of exts) {
       const candidate = join(dir, `${name}${ext}`)
-      if (exists(candidate)) return candidate
+      if (executable(candidate)) return candidate
     }
   }
   return undefined
@@ -145,7 +145,7 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     fetchImpl: localFetch,
     timeoutMs: SETUP_READ_TIMEOUT_MS,
-    which: async name => whichOnPath(name, env, platform, executable),
+    which: async name => whichOnPath(name, env, platform),
     exists: (path: string) => existsSync(path),
     realpath: defaultRealpath,
     exec: defaultExec,
@@ -160,9 +160,9 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
   }
 }
 
-export async function readJson(io: ResolvedSetupIo, url: string, body?: unknown, timeoutMs: number = io.timeoutMs): Promise<unknown | undefined> {
+export async function readJson(io: ResolvedSetupIo, url: string, body?: unknown): Promise<unknown | undefined> {
   const controller = new AbortController()
-  const timer = startTimeout(() => controller.abort(), timeoutMs)
+  const timer = startTimeout(() => controller.abort(), io.timeoutMs)
   timer.unref?.()
   const onOuterAbort = () => controller.abort()
   io.signal?.addEventListener('abort', onOuterAbort, { once: true })
