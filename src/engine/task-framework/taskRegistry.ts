@@ -145,10 +145,8 @@ export function liveWorkWords(counts: LiveWorkCounts): string {
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
-export function settleOwnerlessTasks(
-  setAppState: TaskAppStateSetter,
-  now: number = Date.now(),
-): Array<{ id: string; reason: string }> {
+export function settleOwnerlessTasks(setAppState: TaskAppStateSetter): Array<{ id: string; reason: string }> {
+  const now = Date.now()
   const settled: Array<{ id: string; reason: string }> = []
   setAppState(prev => {
     settled.length = 0

@@ -685,8 +685,8 @@ export function clientContractMoveOf(mismatch: { path?: string; before?: string;
 export async function clientContractRecordWords(
   contract: ClientContractPresented,
   ageOf: (ms: number) => string,
-  nowMs: number = Date.now(),
 ): Promise<string> {
+  const nowMs = Date.now()
   const home = getMercuryHome()
   const record = await storedRecord(home)
   const clauses: string[] = []

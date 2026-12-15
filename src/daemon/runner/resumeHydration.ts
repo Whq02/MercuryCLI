@@ -65,7 +65,7 @@ export async function hydrateResumedRun(ports: RunnerPorts): Promise<void> {
   }
   try {
     const { reconcileBackgroundLaunchesOnResume, coerceRestartReason } = await import('../../engine/tasks/local-agent/launchReceipts.js')
-    const settledLaunches = reconcileBackgroundLaunchesOnResume(messages, getAppState, setAppState, Date.now(), coerceRestartReason(live.runnerRestartReason))
+    const settledLaunches = reconcileBackgroundLaunchesOnResume(messages, getAppState, setAppState, coerceRestartReason(live.runnerRestartReason))
     if (settledLaunches.length > 0) {
       logForDebugging(`[session-runner] resume: ${settledLaunches.length} background launch(es) without a live record — stop notices written`)
     }

@@ -190,8 +190,8 @@ function decideHandshake(outcome: HelloOutcome, client: ClientVersionFacts, now 
 function applyHeal(
   v: DaemonHandshakeVerdict,
   outcome: { state: HealState; live: number; detail?: string },
-  now = Date.now(),
 ): DaemonHandshakeVerdict {
+  const now = Date.now()
   const next: DaemonHandshakeVerdict = {
     ...v,
     healState: outcome.state,

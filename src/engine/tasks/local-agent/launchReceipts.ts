@@ -277,9 +277,9 @@ export function reconcileBackgroundLaunchesOnResume(
   messages: readonly Message[],
   getAppState: () => AppState,
   setAppState: (updater: (prev: AppState) => AppState) => void,
-  now: number = Date.now(),
   reason?: RunnerRestartReason,
 ): BackgroundLaunchReceipt[] {
+  const now = Date.now()
   const live = new Set(Object.keys(getAppState().tasks ?? {}))
   const orphans = orphanedBackgroundLaunches(messages, live)
   if (orphans.length === 0) return []

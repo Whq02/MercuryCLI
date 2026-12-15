@@ -73,10 +73,8 @@ function lockView(dir: string): LockView {
   }
 }
 
-function dueForMaintenance(
-  dir: string = mnemeLibraryDir(),
-  now: Date = new Date(),
-): { due: boolean; reason: string | null } {
+function dueForMaintenance(dir: string = mnemeLibraryDir()): { due: boolean; reason: string | null } {
+  const now = new Date()
   if (!mnemeEnabled()) return { due: false, reason: null }
   const consuming = readConsumingRows(dir)
   if (consuming.length > 0) return { due: true, reason: `${consuming.length} row(s) stranded mid-consolidation` }
