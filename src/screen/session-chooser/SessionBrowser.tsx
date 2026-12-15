@@ -36,14 +36,13 @@ function commitListingRename(
   target: Pick<SessionListing, 'sessionId' | 'fullPath'>,
   trimmed: string,
   io: {
-    save?: typeof saveCustomTitle
     onRenamed: () => void
     onError: (sentence: string | null) => void
   },
 ): Promise<void> {
   if (trimmed === '' || target.sessionId === undefined) return Promise.resolve()
   io.onError(null)
-  return (io.save ?? saveCustomTitle)(target.sessionId as UUID, trimmed, target.fullPath)
+  return saveCustomTitle(target.sessionId as UUID, trimmed, target.fullPath)
     .then(() => {
       io.onRenamed()
     })

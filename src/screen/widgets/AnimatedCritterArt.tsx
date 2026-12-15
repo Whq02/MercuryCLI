@@ -22,7 +22,6 @@ import {
 } from '../cockpit/critterIdle.js'
 import {
   critterLiveFrameKey,
-  critterSleepMode,
   critterSleepSince,
   subscribeCritterSleep,
 } from '../cockpit-gauges/critterSleep.js'
@@ -53,7 +52,7 @@ type CritterFrameState = {
 }
 
 function asleepFor(specimen: boolean): boolean {
-  return critterSleepSince() !== 0 && (!specimen || critterSleepMode() === 'forced')
+  return !specimen && critterSleepSince() !== 0
 }
 
 function useCritterFrame(def: CritterDef, form: ArtForm, specimen: boolean): CritterFrameState {

@@ -18,11 +18,8 @@ const SLEEP_CHECK_MS = 30_000
 
 const CREWMATE_EXECUTION_KINDS: ReadonlySet<string> = new Set(['agent'])
 
-export function critterSleepMode(): 'off' | 'forced' | 'live' {
-  const env = flagEnv('MERCURY_CRITTER_SLEEP')
-  if (env === '0') return 'off'
-  if (env === '1') return 'forced'
-  return 'live'
+export function critterSleepMode(): 'off' | 'live' {
+  return flagEnv('MERCURY_CRITTER_SLEEP') === '0' ? 'off' : 'live'
 }
 
 interface CrewmateActivity {
@@ -115,7 +112,6 @@ function recompute(): void {
   const now = Date.now()
   let next: number
   if (mode === 'off') next = 0
-  else if (mode === 'forced') next = sleepSince || now
   else {
     const crewmates: CrewmateActivity = {
       liveNow: crewmatesActiveNow() || daemonCrewLivenessSync().workersActive,

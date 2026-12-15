@@ -22,18 +22,16 @@ import { instructionFileListLayout } from './memoryCentreLayout.js'
 
 function openMemoryFolder(
   dir: string,
-  ops: { mkdirSync: typeof mkdirSync; openPath: typeof openPath } = { mkdirSync, openPath },
   onOpenError?: (message: string) => void,
 ): string | null {
   try {
-    ops.mkdirSync(dir, { recursive: true })
+    mkdirSync(dir, { recursive: true })
   } catch (error) {
     logError(error)
     return `Could not open the memory folder at ${toTildePath(dir)} (${errorMessage(error)}) — check folder permissions.`
   }
   let reported = false
-  void ops
-    .openPath(dir, error => {
+  void openPath(dir, error => {
       reported = true
       onOpenError?.(`${toTildePath(dir)} could not be opened (${error}) — open it yourself`)
     })
@@ -221,7 +219,7 @@ export function InstructionFileSelector({
   const handleChange = (value: string): void => {
     lastSelectedPath = value
     if (value.startsWith('::open:')) {
-      setOpenError(openMemoryFolder(getMnemeHome(), undefined, setOpenError))
+      setOpenError(openMemoryFolder(getMnemeHome(), setOpenError))
       return
     }
     setOpenError(null)

@@ -16,7 +16,6 @@ export function interruptCrewmate(
   taskId: string,
   state: Pick<AppState, 'tasks'>,
   setAppState: SetAppState,
-  stopAgent: (agentId: string, note?: string) => Promise<unknown> = (agentId, note) => getFocusedSessionConnector().stopAgent(agentId, note),
   options: CrewmateInterruptOptions = {},
 ): CrewmateInterruptRoad {
   const task = state.tasks[taskId]
@@ -26,7 +25,7 @@ export function interruptCrewmate(
     return 'local'
   }
   if (options.facts !== undefined && options.facts !== null && !options.facts.running) return 'idle'
-  void stopAgent(taskId, CREWMATE_INTERRUPT_BY_OPERATOR).then(receipt => {
+  void getFocusedSessionConnector().stopAgent(taskId, CREWMATE_INTERRUPT_BY_OPERATOR).then(receipt => {
     const answer = receipt as { outcome?: string; detail?: string } | undefined
     if (answer?.outcome === 'refused') options.onRefused?.(answer.detail ?? 'no reason given')
   }, passedOver)

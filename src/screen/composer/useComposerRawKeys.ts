@@ -237,7 +237,6 @@ export function useComposerRawKeys(params: ComposerRawKeysInput): void {
           viewed.taskId,
           appStateStore.getState(),
           setAppState,
-          undefined,
           {
             facts: viewed.facts,
             onRefused: detail => {

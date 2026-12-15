@@ -48,7 +48,6 @@ function deliverSpawnSwitchReceipt(
   receipt: ExplicitApplyReceipt,
   kind: NonNullable<ReturnType<typeof spawnSwitchKindOfEnv>>,
   io: {
-    rpc?: typeof daemonControlRpc;
     isCancelled: () => boolean;
     setApply: (updater: (prev: ApplyState) => ApplyState) => void;
   },
@@ -67,7 +66,7 @@ function deliverSpawnSwitchReceipt(
           },
     );
   };
-  return (io.rpc ?? daemonControlRpc)(
+  return daemonControlRpc(
     {
       op: 'sessionControl',
       action: 'set-spawn-switch',
