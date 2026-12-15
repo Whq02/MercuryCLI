@@ -1,5 +1,5 @@
 import type { GgufSource } from '../hfCache.js'
-import { discreteGpuOf, discreteGpuRoomBytes, evaluateLocalFit, LOCAL_FIT_CPU_SHARE, localMachineFrom, unifiedGpuOf, type LocalFitLoad, type LocalPlacement } from '../../local-fit/index.js'
+import { discreteGpuOf, evaluateLocalFit, LOCAL_FIT_CPU_SHARE, localMachineFrom, unifiedGpuOf, type LocalFitLoad, type LocalPlacement } from '../../local-fit/index.js'
 import { llamaProjectionRefuses, type LlamaProjection } from './projection.js'
 
 export const GIB = 1024 ** 3
@@ -39,10 +39,6 @@ export type EnginePlacement = { backend: EngineBackend; placement: LocalPlacemen
 export const ENGINE_BACKEND_WORDS: Readonly<Record<EngineBackend, string>> = { metal: 'Metal', cuda: 'CUDA', vulkan: 'Vulkan', cpu: 'CPU' }
 
 export const onCard = (backend: EngineBackend | undefined): boolean => backend === 'cuda' || backend === 'vulkan'
-
-export function cardRoomBytes(gpu: Pick<EngineGpu, 'totalBytes' | 'freeBytes' | 'contextAllowanceBytes'>): number {
-  return discreteGpuRoomBytes(gpu.totalBytes, gpu.freeBytes, gpu.contextAllowanceBytes)
-}
 
 type EngineLoad = Pick<EngineCheckpoint, 'weightsBytes' | 'kvBytesPerToken' | 'onGpu' | 'kvCache' | 'promptCacheGib' | 'draft'>
 export type EngineSeat = { backend: EngineBackend; placement?: LocalPlacement; fitTargetMib?: number; kv: EngineKv; draft?: EngineDraft }

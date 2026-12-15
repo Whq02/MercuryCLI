@@ -1,16 +1,5 @@
 import type { GraphicsDrivers } from '../local-engine/server/identity.js'
-import { readLocalMachineHardware, runProbeOutput } from '../local-fit/index.js'
-
-type AcceleratorUsableSource = 'metal' | 'wired-limit' | 'seventy-percent' | 'cuda'
-
-type AcceleratorTruth = {
-  platform: NodeJS.Platform
-  ramBytes: number
-  usableBytes: number
-  usableSource: AcceleratorUsableSource
-  chip: string
-  gpu?: { name: string; memoryBytes: number; freeBytes?: number }
-}
+import { runProbeOutput } from '../local-fit/index.js'
 
 export function runForOutput(file: string, args: string[]): Promise<string | undefined> {
   return runProbeOutput(file, args)
@@ -43,27 +32,3 @@ export async function readGlibcVersion(): Promise<string | undefined> {
   return /^glibc (\d+(?:\.\d+)+)\s*$/.exec((await runForOutput('getconf', ['GNU_LIBC_VERSION'])) ?? '')?.[1]
 }
 
-export async function readAcceleratorTruth(): Promise<AcceleratorTruth> {
-  const machine = await readLocalMachineHardware()
-  if (machine.gpu !== undefined) {
-    if (machine.gpu.kind === 'unified') {
-      const usableSource: AcceleratorUsableSource = machine.gpu.source === 'iogpu.wired_limit_mb' ? 'wired-limit' : 'metal'
-      return { platform: machine.platform, ramBytes: machine.ramBytes, chip: machine.chip, usableBytes: machine.gpu.usableBytes, usableSource }
-    }
-    return {
-      platform: machine.platform,
-      ramBytes: machine.ramBytes,
-      chip: machine.gpu.name,
-      gpu: { name: machine.gpu.name, memoryBytes: machine.gpu.totalBytes, freeBytes: machine.gpu.freeBytes },
-      usableBytes: machine.gpu.usableBytes,
-      usableSource: 'cuda',
-    }
-  }
-  return {
-    platform: machine.platform,
-    ramBytes: machine.ramBytes,
-    chip: machine.chip,
-    usableBytes: machine.ramUsableBytes,
-    usableSource: 'seventy-percent',
-  }
-}

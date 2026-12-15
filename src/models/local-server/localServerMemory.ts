@@ -125,16 +125,3 @@ export function tokensWords(tokens: number): string {
   return String(tokens)
 }
 
-export interface LoadProjection {
-  name: string
-  weightsBytes: number
-  cacheBytes: number
-  totalBytes: number
-  window: number
-  slots: number
-}
-
-export function projectLoad(model: { name: string; weightsBytes: number; geometry: KvGeometry }, window: number, slots: number, cacheType?: string): LoadProjection {
-  const cacheBytes = kvCacheBytes(model.geometry, window, slots, cacheType)
-  return { name: model.name, weightsBytes: model.weightsBytes, cacheBytes, totalBytes: model.weightsBytes + cacheBytes, window, slots }
-}
