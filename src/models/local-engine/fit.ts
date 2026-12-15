@@ -19,13 +19,12 @@ export type EngineMachine = {
 
 export type MachineIo = {
   platform?: NodeJS.Platform
-  ramBytes?: number
   gpu?: EngineGpu
   llamaBuild?: number
 }
 
 export function readEngineMachine(io: MachineIo = {}): EngineMachine {
-  const base = localMachineFrom({ ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}) })
+  const base = localMachineFrom({ ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.gpu !== undefined ? { gpu: io.gpu } : {}) })
   const gpu: EngineGpu | undefined =
     io.gpu ??
     (base.gpu !== undefined

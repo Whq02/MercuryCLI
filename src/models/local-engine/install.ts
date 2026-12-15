@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process'
-import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, type LocalEngine } from './engine.js'
@@ -13,19 +12,19 @@ export type LlamaCppInstallPlan =
 
 export const LLAMACPP_INSTALL_WORDS = `llama.cpp release ${LLAMACPP_RELEASE.build} · checksum verified`
 
-export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string; env?: NodeJS.ProcessEnv } = {}): Promise<LlamaCppInstallPlan | null> {
+export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>): Promise<LlamaCppInstallPlan | null> {
   if (engine.llamacpp.found) return null
-  const platform = io.platform ?? process.platform
-  const { asset, short } = await pickLlamaRelease(io)
+  const platform = process.platform
+  const { asset, short } = await pickLlamaRelease()
   if (asset === undefined) {
-    const where = `on PATH, or in ${llamaRuntimeBin(io.home ?? homedir(), platform, io.env)}`
+    const where = `on PATH, or in ${llamaRuntimeBin()}`
     const needs = short !== undefined ? `a llama-server built from the tag ${LLAMACPP_RELEASE.build} ${where} · ${llamaGlibcWords(short)}` : `a llama-server ${where}`
     return { kind: 'needs-llamacpp', needs: `${needs} · then /model again` }
   }
   const files = llamaReleaseFiles(asset)
   const megabytes = (files.reduce((sum, file) => sum + file.bytes, 0) / 1e6).toFixed(0)
   const there = engine.llamacpp.refusals?.find(row => row.binary.startsWith(engine.llamacpp.runtime))
-  const keep = there === undefined ? undefined : await keptLlamaServer(io)
+  const keep = there === undefined ? undefined : await keptLlamaServer()
   return {
     kind: 'fetch',
     entry: engine.entry,

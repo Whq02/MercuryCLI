@@ -102,7 +102,7 @@ export async function readEngineFacts(io: { engine?: LocalEngine } = {}, acts: R
     platform,
     engine,
     machine,
-    install: await llamaCppInstallPlan(engine, { platform }),
+    install: await llamaCppInstallPlan(engine),
     rows,
     served,
     ownPorts: [...own, ...outside.map(row => row.port)],

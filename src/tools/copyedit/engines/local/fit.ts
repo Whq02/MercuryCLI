@@ -51,7 +51,7 @@ function copyeditLoad(row: CopyeditEngineRow): LocalFitLoad {
 
 export async function readCopyeditMachine(): Promise<CopyeditMachine> {
   const platform = process.platform
-  const llama = platform !== 'darwin' ? await readLlamaFacts({ platform }) : undefined
+  const llama = platform !== 'darwin' ? await readLlamaFacts() : undefined
   const local = await readLocalMachineHardware(llama?.gpu !== undefined ? { llamaGpu: llama.gpu } : {})
   const usableBytes =
     local.gpu === undefined
