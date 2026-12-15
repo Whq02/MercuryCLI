@@ -119,6 +119,30 @@ cancels it.
 Mercury does not put the pairing code in your chat history or send it to a
 model.
 
+## More than one computer
+
+Pair the phone with one of your computers and your other computers take it
+too. Each computer needs its door on (`/phone on`) and Tailscale signed in
+to the same account as the phone.
+
+The phone lists every one of your computers that runs Mercury, by name.
+Choose one to read and drive its chats. A computer that is asleep or out of
+reach stays in the list, marked as not answering. The computer whose
+address you opened has to stay reachable while you use another one.
+
+You need no second code. A computer that has not seen the phone asks your
+other computers whether one of them paired it. Tailscale tells each computer
+which device and which computer is calling, and only computers signed in to
+your Tailscale account are asked or answered. A device that none of them
+paired still needs a code.
+
+`/phone unpair <name>` on one computer unpairs the phone on all of them and
+names the computers that did. A computer that could not be reached is named
+too. It drops the phone when the phone next connects to it while a computer
+that unpaired it is on. Type `/phone unpair` on that computer as well to be
+sure. Pairing the phone again with a code on one computer brings it back on
+all of them.
+
 ## More than one profile
 
 This computer has one phone’s door, shared by every Mercury profile on it.

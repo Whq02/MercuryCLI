@@ -20,6 +20,15 @@ function rememberedMachines(folder: string) {
   }
 }
 
+export function rememberedDoors(folder: string, owner: string): ReadonlyMap<string, string> {
+  const prefix = `${owner}:`
+  const doors = new Map<string, string>()
+  for (const [key, door] of Object.entries(rememberedMachines(folder)?.get() ?? {})) {
+    if (key.startsWith(prefix)) doors.set(key.slice(prefix.length), door.name)
+  }
+  return doors
+}
+
 async function askMachine(peer: SiblingDoor): Promise<Door['machine'] | null> {
   if (!peer.online) return null
   try {

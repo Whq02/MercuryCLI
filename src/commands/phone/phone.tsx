@@ -238,6 +238,8 @@ async function paired(): Promise<string> {
   ].join('\n')
 }
 
+const computerNames = (value: unknown): string[] => (Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string') : [])
+
 async function unpaired(device: string): Promise<string> {
   const phones = pairedPhonesIn(doorFolder())
   if (device === '') return phones.length === 0 ? 'No phone is paired.' : `${phonesWords(phones)}\nType /phone unpair and a phone’s name to remove it, as in /phone unpair ${phones[0]!.name}.`
@@ -247,13 +249,17 @@ async function unpaired(device: string): Promise<string> {
   if (unanswered !== null) return unanswered
   const reply = await askTheDoor({ do: 'unpair', device: selected.device })
   if (!reply.ok) return refusedSaying(reply)
-  const result = reply.result as { removed?: unknown; told?: unknown } | undefined
+  const result = reply.result as { removed?: unknown; told?: unknown; missed?: unknown } | undefined
   if (result?.removed !== true) return `No phone named “${device}” is paired. ${phonesWords(pairedPhonesIn(doorFolder()))}`
-  const told = Array.isArray(result.told) ? result.told.filter((name): name is string => typeof name === 'string') : []
-  const here = reply.door.state === 'open'
-    ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.`
-    : `Unpaired ${device}: it can no longer reach Mercury.`
-  return told.length === 0 ? here : `${here}\nIt is unpaired on ${told.join(', ')} as well.`
+  const told = computerNames(result.told)
+  const missed = computerNames(result.missed)
+  return [
+    reply.door.state === 'open'
+      ? `Unpaired ${device}: it can no longer reach Mercury, and a connection it had open is closed now.`
+      : `Unpaired ${device}: it can no longer reach Mercury.`,
+    ...(told.length === 0 ? [] : [`Also unpaired on ${told.join(', ')}.`]),
+    ...(missed.length === 0 ? [] : [`Not reached: ${missed.join(', ')}. A computer that was not reached drops the phone when the phone next connects to it while one that unpaired it is on. Type /phone unpair there to be sure.`]),
+  ].join('\n')
 }
 
 function reachLeftFor(folder: string): string {

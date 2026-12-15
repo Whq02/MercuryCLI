@@ -6,9 +6,10 @@ import type { Admission, Answer, Asked, Door, Via } from '../seam.ts'
 import { pairByCode, PAIRING_PATH, type DeviceId } from '../wire/pairing.ts'
 import { REACH_PATH } from '../wire/reach.ts'
 import { readJson } from '../wire/shape.ts'
+import { rememberedDoors } from './machines.ts'
 import { loginDigest, serveReach } from './reach.ts'
 import { heardAt, tellUnpaired, unpairAsked, unpairedNodes, type Vouch, vouchAsked, vouchOf } from './siblingPairing.ts'
-import { siblingDoors } from './siblings.ts'
+import { type SiblingDoor, siblingDoors } from './siblings.ts'
 import { phoneFile } from './state.ts'
 import { subscription } from './webPush.ts'
 
@@ -51,11 +52,17 @@ function withoutNode(saved: ReturnType<typeof phonesIn>, node: string, at: strin
   return gone
 }
 
-async function tellSiblings(port: number, login: string, node: string, at: string): Promise<readonly string[]> {
-  return tellUnpaired((await siblingDoors(port, login)).filter(sibling => nodeOf(sibling.id) !== node), node, at)
+type Told = { readonly told: readonly string[]; readonly missed: readonly string[] }
+
+async function tellSiblings(folder: string, port: number, login: string, node: string, at: string): Promise<Told> {
+  const siblings = (await siblingDoors(port, login)).filter(sibling => nodeOf(sibling.id) !== node)
+  const told = await tellUnpaired(siblings, node, at)
+  const doors = rememberedDoors(folder, login)
+  const name = (sibling: SiblingDoor) => doors.get(sibling.id) ?? new URL(sibling.origin).hostname.split('.')[0]!
+  return { told: told.map(name), missed: siblings.filter(sibling => doors.has(sibling.id) && !told.includes(sibling)).map(name) }
 }
 
-export async function unpairIn(folder: string, device: string, port = 443): Promise<{ removed: boolean; told?: readonly string[] }> {
+export async function unpairIn(folder: string, device: string, port = 443): Promise<{ readonly removed: boolean } & Partial<Told>> {
   const saved = phonesIn(folder)
   const found = saved.get().find(phone => phone.device === device)
   if (!found) return { removed: false }
@@ -63,7 +70,7 @@ export async function unpairIn(folder: string, device: string, port = 443): Prom
   if (!found.node || found.login === null) return { removed: true }
   const at = new Date().toISOString()
   withoutNode(saved, found.node.id, unpairedNodes(folder).mark(found.node.id, at))
-  return { removed: true, told: await tellSiblings(port, found.login, found.node.id, at) }
+  return { removed: true, ...await tellSiblings(folder, port, found.login, found.node.id, at) }
 }
 
 function sent<T>(shape: z.ZodType<T>, body: string): T | null {
@@ -340,7 +347,7 @@ export function pairPhones(door: Door, port = 443) {
     if (!found.node || found.login === null) return { removed: true }
     const at = new Date().toISOString()
     unpairNode(found.node.id, at)
-    return { removed: true, told: await tellSiblings(port, found.login, found.node.id, at) }
+    return { removed: true, ...await tellSiblings(door.folder, port, found.login, found.node.id, at) }
   })
   return { saved, authenticated }
 }
