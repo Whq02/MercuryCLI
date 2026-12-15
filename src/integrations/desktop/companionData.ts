@@ -10,8 +10,8 @@ import { extensionId } from '../extensions/manifest.js'
 import { getExtensionDataDir } from '../extensions/paths.js'
 import { COMPANION_REST_DEFAULT, restOf, type CompanionRest } from './companionWire.js'
 
-export type CompanionSwitched = { state: 'switched' } | { state: 'refused'; reason: string } | { state: 'overridden'; on: boolean; where: string }
-export const COMPANION_SHORTCUTS = ['option', 'ctrl', 'none'] as const
+type CompanionSwitched = { state: 'switched' } | { state: 'refused'; reason: string } | { state: 'overridden'; on: boolean; where: string }
+const COMPANION_SHORTCUTS = ['option', 'ctrl', 'none'] as const
 export type CompanionShortcut = (typeof COMPANION_SHORTCUTS)[number]
 
 const REST_FILE = 'rest.json'

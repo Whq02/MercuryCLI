@@ -69,7 +69,7 @@ export async function withElicitationEntered<T>(client: Client, run: () => Promi
   }
 }
 
-export type ElicitationPausedClock = {
+type ElicitationPausedClock = {
   now: () => number
   readonly paused: boolean
   release: () => void

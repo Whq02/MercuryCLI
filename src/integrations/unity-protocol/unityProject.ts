@@ -89,7 +89,7 @@ export function compareUnityVersionsDesc(a: string, b: string): number {
   return 0
 }
 
-export function locateUnityEditors(): UnityEditorCensus {
+function locateUnityEditors(): UnityEditorCensus {
   const platform = process.platform
   const pin = flagEnv('MERCURY_UNITY_EDITOR')
   if (pin && pin.trim() !== '') {

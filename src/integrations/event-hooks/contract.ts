@@ -65,7 +65,7 @@ const cutShape = () =>
 
 type HookBudget = { ms: number; when: 'cut' | 'always' }
 
-export type HookEventRow = {
+type HookEventRow = {
   moment: string
   roads: readonly HookRoad[]
   payload: () => z.ZodObject<z.ZodRawShape>

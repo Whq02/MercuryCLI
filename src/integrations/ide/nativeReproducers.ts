@@ -3,7 +3,7 @@ import type { BehaviourExample } from './reproducers.js'
 
 export type NativeRunner = 'go' | 'cargo'
 
-export interface NativeReproducerInput {
+interface NativeReproducerInput {
   runner: NativeRunner
   example: BehaviourExample
   name: string

@@ -370,7 +370,7 @@ export function projectPythonDebugAdapter(from: string = getCwd()): PythonAdapte
   return resolvePythonDebugAdapter({ candidates })
 }
 
-export async function projectPythonDebugAdapterAsync(from: string = getCwd(), signal?: AbortSignal): Promise<PythonAdapterResolution> {
+async function projectPythonDebugAdapterAsync(from: string = getCwd(), signal?: AbortSignal): Promise<PythonAdapterResolution> {
   const pin = flagEnv('MERCURY_PYTHON')
   if (pin && pin !== '') {
     return resolvePythonDebugAdapterAsync({ candidates: [pin], exclusive: true, ...(signal !== undefined ? { signal } : {}) })
@@ -384,7 +384,7 @@ export async function projectPythonDebugAdapterAsync(from: string = getCwd(), si
   return resolvePythonDebugAdapterAsync({ candidates, ...(signal !== undefined ? { signal } : {}) })
 }
 
-export function projectPythonDebuggerProvenance(from: string = getCwd()): PythonDebuggerProvenance {
+function projectPythonDebuggerProvenance(from: string = getCwd()): PythonDebuggerProvenance {
   return projectPythonDebugAdapter(from).provenance
 }
 

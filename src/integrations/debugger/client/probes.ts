@@ -25,7 +25,7 @@ function searchWorld(): string {
   return JSON.stringify([process.cwd(), hostEnv().PATH ?? '', process.platform])
 }
 
-export function adapterProgramSearch() {
+function adapterProgramSearch() {
   let world: string | undefined
   const paths = new Map<string, string | undefined>()
   function find(name: string, read: 'live' | 'memo'): string | undefined {

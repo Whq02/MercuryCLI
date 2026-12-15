@@ -100,7 +100,7 @@ export function whisperModelsDir(home: string = getMercuryHome()): string {
   return join(home, ...WHISPER_MODELS_SEGMENTS)
 }
 
-export type WhisperModelPin =
+type WhisperModelPin =
   | { kind: 'catalogue'; row: WhisperModelRow; pinned: boolean }
   | { kind: 'path'; path: string; name: string }
   | { kind: 'broken'; note: string }

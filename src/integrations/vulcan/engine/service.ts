@@ -75,7 +75,7 @@ interface EngineRowError extends EngineLogError {
   lastChange: string | null
 }
 
-export interface EngineResultRow {
+interface EngineResultRow {
   name: string
   ok: boolean
   exitCode: number | null
@@ -133,7 +133,7 @@ export interface EngineRunRecord {
   frames?: EngineMediaRecord['frames']
 }
 
-export interface EngineJob {
+interface EngineJob {
   id: string
   request: EngineJobRequest
   state: EngineJobState

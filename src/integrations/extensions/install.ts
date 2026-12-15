@@ -24,7 +24,7 @@ import {
 import { cloneRepository, copyTree, readSourceCatalogue } from './sources.js'
 import { folderSize, hashTree } from './tree.js'
 
-export type SwitchScope = 'everywhere' | 'project'
+type SwitchScope = 'everywhere' | 'project'
 
 
 export type InstallOutcome =
@@ -137,7 +137,7 @@ export async function installFromSource(label: string, name: string, options: { 
 }
 
 
-export type ApproveOutcome = { ok: true; id: string; record: InstalledRecord } | { ok: false; reason: string }
+type ApproveOutcome = { ok: true; id: string; record: InstalledRecord } | { ok: false; reason: string }
 
 export function approve(id: string, options: { scope?: SwitchScope; root?: string; switchOn?: boolean } = {}): ApproveOutcome {
   const scope = options.scope ?? 'everywhere'
@@ -299,7 +299,7 @@ function removeSwitchFromKnownProjects(id: string): { touched: string[]; missed:
 }
 
 
-export type UninstallOutcome = { ok: true; steps: string[]; dataKept: boolean } | { ok: false; reason: string }
+type UninstallOutcome = { ok: true; steps: string[]; dataKept: boolean } | { ok: false; reason: string }
 
 export function uninstallPreview(id: string): { version: string; label: string; dataBytes: number; dataDir: string } | null {
   const record = installedOrEmpty()[id]

@@ -9,16 +9,16 @@ export type ToBar = Messages<Wire['toBar']>
 export type FromBar = Messages<Wire['fromBar']>
 export type CompanionLine = Shape<Wire['toBar']['lines']['items'][number]>
 
-export const COMPANION_EDGES = ['top', 'bottom', 'left', 'right'] as const
-export type CompanionEdge = (typeof COMPANION_EDGES)[number]
+const COMPANION_EDGES = ['top', 'bottom', 'left', 'right'] as const
+type CompanionEdge = (typeof COMPANION_EDGES)[number]
 export interface CompanionRest {
   edge: CompanionEdge
   fraction: number
 }
 export const COMPANION_REST_DEFAULT: CompanionRest = { edge: 'bottom', fraction: 0.5 }
 
-export const COMPANION_MAX_FRAME_BYTES = wire.maxFrameBytes
-export const COMPANION_MAX_TEXT_BYTES = wire.maxTextBytes
+const COMPANION_MAX_FRAME_BYTES = wire.maxFrameBytes
+const COMPANION_MAX_TEXT_BYTES = wire.maxTextBytes
 export const COMPANION_MARK = wire.mark
 
 const FROM_BAR: Record<string, Record<string, unknown>> = wire.fromBar

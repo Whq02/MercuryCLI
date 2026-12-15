@@ -19,7 +19,7 @@ export const RESERVED_LABELS = ['project', 'session', 'mercury'] as const
 export const RESERVED_MODULE_REASON = 'this build loads declarative extensions; `module` is reserved'
 export const DESCRIPTION_MAX = 200
 
-export const CONTRIBUTION_KINDS = [
+const CONTRIBUTION_KINDS = [
   'skills',
   'commands',
   'agents',
@@ -28,7 +28,7 @@ export const CONTRIBUTION_KINDS = [
   'language',
   'keybindings',
 ] as const
-export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number]
+type ContributionKind = (typeof CONTRIBUTION_KINDS)[number]
 
 export const SWITCH_KINDS = ['hooks', 'servers', 'language', 'agents', 'skills', 'keybindings'] as const
 export type SwitchKind = (typeof SWITCH_KINDS)[number]
@@ -98,7 +98,7 @@ const optionSchema = lazySchema(() =>
   }),
 )
 
-export const ContributesSchema = lazySchema(() =>
+const ContributesSchema = lazySchema(() =>
   z.strictObject({
     skills: z.array(relativeDirSchema()).optional().describe('Directories whose child directories each hold a SKILL.md — one skill each, registered as /<name>:<skill>.'),
     commands: z.array(relativeDirSchema()).optional().describe('Directories of <cmd>.md prompt files (one level deep; a subdirectory namespaces /<name>:<dir>:<cmd>), registered as /<name>:<cmd>.'),
@@ -122,7 +122,7 @@ export const ContributesSchema = lazySchema(() =>
   }),
 )
 
-export const NeedsSchema = lazySchema(() =>
+const NeedsSchema = lazySchema(() =>
   z.strictObject({
     binaries: z.array(z.string().min(1)).optional().describe('Executables that must be on PATH. Probed at health time; missing ⇒ partial with "x not on PATH".'),
     env: z.array(z.string().min(1)).optional().describe('Environment variables the extension reads. Probed; unset ⇒ partial with "X unset".'),
@@ -162,7 +162,7 @@ export const ExtensionManifestSchema = lazySchema(() =>
 
 export type ExtensionManifest = z.infer<ReturnType<typeof ExtensionManifestSchema>>
 
-export const COMPANION_KINDS = ['computer'] as const
+const COMPANION_KINDS = ['computer'] as const
 export type CompanionKind = (typeof COMPANION_KINDS)[number]
 const COMPANION_REFUSAL = 'contributes.companion: a companion for computer use comes only with an extension that ships inside Mercury, never with one that is installed'
 
@@ -182,7 +182,7 @@ export type ManifestOption = z.infer<ReturnType<typeof optionSchema>>
 export type ManifestHook = z.infer<ReturnType<typeof extensionHookSchema>>
 export type ManifestServer = z.infer<ReturnType<typeof serverSchema>>
 
-export const KNOWN_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
+const KNOWN_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
   'name',
   'version',
   'description',
@@ -196,7 +196,7 @@ export const KNOWN_TOP_LEVEL_KEYS: ReadonlySet<string> = new Set([
 ])
 
 
-export type ManifestParse =
+type ManifestParse =
   | { ok: true; manifest: ExtensionManifest; warnings: string[] }
   | { ok: false; errors: string[]; warnings: string[] }
 
@@ -204,7 +204,7 @@ export function issuePath(path: ReadonlyArray<PropertyKey>): string {
   return path.map(p => (typeof p === 'number' ? `[${p}]` : String(p))).join('.').replace(/\.\[/g, '[')
 }
 
-export function parseManifestText(text: string, options: { strict?: boolean } = {}): ManifestParse {
+function parseManifestText(text: string, options: { strict?: boolean } = {}): ManifestParse {
   let raw: unknown
   try {
     raw = JSON.parse(stripBOM(text))
@@ -214,7 +214,7 @@ export function parseManifestText(text: string, options: { strict?: boolean } = 
   return parseManifestValue(raw, options)
 }
 
-export function parseManifestValue(raw: unknown, options: { strict?: boolean } = {}): ManifestParse {
+function parseManifestValue(raw: unknown, options: { strict?: boolean } = {}): ManifestParse {
   const warnings: string[] = []
   const errors: string[] = []
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
@@ -245,7 +245,7 @@ export function parseManifestValue(raw: unknown, options: { strict?: boolean } =
   return { ok: true, manifest: parsed.success ? parsed.data : (record as ExtensionManifest), warnings }
 }
 
-export type ManifestRead =
+type ManifestRead =
   | { status: 'ok'; manifest: ExtensionManifest; warnings: string[]; path: string }
   | { status: 'missing'; path: string }
   | { status: 'invalid'; errors: string[]; warnings: string[]; path: string }
@@ -278,7 +278,7 @@ export function resolveInsideRoot(root: string, declared: string): string | null
   return candidate
 }
 
-export function manifestPathErrors(manifest: ExtensionManifest, root: string): string[] {
+function manifestPathErrors(manifest: ExtensionManifest, root: string): string[] {
   const errors: string[] = []
   const contributes = manifest.contributes ?? {}
   for (const kind of ['skills', 'commands', 'agents'] as const) {
@@ -330,7 +330,7 @@ export function parseExtensionId(id: string): { name: string; label: string } | 
   return { name: id.slice(0, at), label: id.slice(at + 1) }
 }
 
-export const SERVER_PREFIX = 'ext:'
+const SERVER_PREFIX = 'ext:'
 
 export function serverRuntimeName(name: string, server: string): string {
   return `${SERVER_PREFIX}${name}:${server}`

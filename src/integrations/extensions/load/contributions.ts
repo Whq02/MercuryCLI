@@ -45,7 +45,7 @@ export type Resolution = {
 
 export type ShippedFiles = Readonly<Record<string, string | { base64: string; executable: boolean }>>
 
-export type Probes = {
+type Probes = {
   onPath: (binary: string) => boolean
   envSet: (name: string) => boolean
   chordTaken: (chord: string) => boolean

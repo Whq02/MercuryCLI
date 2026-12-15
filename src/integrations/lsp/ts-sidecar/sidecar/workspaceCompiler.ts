@@ -10,7 +10,7 @@ import { type LSPClient, createLSPClient } from '../../LSPClient.js'
 import { type LspDiagnostic, type LspRange, offsetAt, toUri } from './lsp.js'
 import type { Project, SidecarState } from './state.js'
 
-export interface WorkspaceCompiler {
+interface WorkspaceCompiler {
   version: string
   command?: string
   args?: string[]

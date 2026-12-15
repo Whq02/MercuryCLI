@@ -260,11 +260,11 @@ async function materialise(input: Exclude<SourceInput, { kind: 'refused' }>, int
 }
 
 
-export type AddOutcome =
+type AddOutcome =
   | { ok: true; label: string; record: SourceRecord; catalogue: Catalogue; warnings: string[] }
   | { ok: false; step: string; reason: string }
 
-export type AddOptions = {
+type AddOptions = {
   label?: string
   onCollision?: 'refuse' | 'suffix'
   progress?: (line: string) => void

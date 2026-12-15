@@ -50,7 +50,7 @@ interface Pending {
   op: string
 }
 
-export class UnityBridgeClient {
+class UnityBridgeClient {
   private readonly port: number
   private readonly token: string
   socket: net.Socket | null = null

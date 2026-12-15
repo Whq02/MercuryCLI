@@ -4,7 +4,7 @@ import { realProbes, resolveContributions } from './load/contributions.js'
 
 export type CardKind = 'install' | 'update' | 'project folder' | 'session' | 'bundled'
 
-export type CardInput = {
+type CardInput = {
   manifest: ExtensionManifest
   root: string
   resolution?: Resolution

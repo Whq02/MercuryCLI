@@ -624,7 +624,7 @@ function parseRunnerCases(runner: RunnerFramework, out: string, root: string): T
 }
 
 
-export type ChangedSelection =
+type ChangedSelection =
   | { state: 'ok'; argv: string[]; label: string }
   | { state: 'unavailable'; reason: string; remedy: string }
 
@@ -703,7 +703,7 @@ export function changedRunnerSelection(profile: RunnerProfile): ChangedSelection
   }
 }
 
-export interface RunnerRunOptions {
+interface RunnerRunOptions {
   from?: string
   selection?: string
   selectionKind?: 'node' | 'path'
@@ -716,7 +716,7 @@ export interface RunnerRunOptions {
   provenance?: TestRunProvenance
 }
 
-export type RunnerRunOutcome =
+type RunnerRunOutcome =
   | { state: 'ok'; record: TestRunRecord }
   | { state: 'unavailable'; reason: string; remedy: string }
   | { state: 'stale-profile'; reason: string; profiles: RunnerProfile[] }
@@ -1100,7 +1100,7 @@ export async function rerunRunnerFailures(
 }
 
 
-export interface NodeTestDebugShim {
+interface NodeTestDebugShim {
   framework: 'node-test'
   program: string
   runtimeArgs: string[]

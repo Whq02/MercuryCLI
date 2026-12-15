@@ -5,7 +5,7 @@ import { classCacheReport, classCacheUnreadableNote, type StaleClass } from './c
 import { editorOnlySliceWords, staticCapsuleSource, type GodotEditorPresence } from './editorPresence.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export interface GodotStaticCapsule {
+interface GodotStaticCapsule {
   source: string
   engine: string
   project: string

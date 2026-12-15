@@ -41,7 +41,7 @@ interface TxStepAuto {
   lane?: string
 }
 
-export interface TxReplay {
+interface TxReplay {
   command: string
   dir: string
   tool: string
@@ -53,7 +53,7 @@ export interface TxContribution {
   checks: TxReplay[]
 }
 
-export interface TxCheck extends CheckTarget {
+interface TxCheck extends CheckTarget {
   tool?: string
   problem?: string
 }
@@ -86,7 +86,7 @@ export interface TxRecord {
   elided?: number
 }
 
-export interface TxListRow {
+interface TxListRow {
   id: string
   intent: string
   verdict: TxVerdict
@@ -320,7 +320,7 @@ async function persist(record: TxRecord, root: string): Promise<void> {
 }
 
 
-export interface OpenTransactionOptions {
+interface OpenTransactionOptions {
   owner: OwnerKey
   intent: string
   from?: string
@@ -355,7 +355,7 @@ export async function openTransaction(opts: OpenTransactionOptions): Promise<TxR
 }
 
 
-export interface NoteStepOptions {
+interface NoteStepOptions {
   id: string
   owner: OwnerKey
   kind: TxStepKind
@@ -371,7 +371,7 @@ export interface NoteStepOptions {
   getAppState?: () => unknown
 }
 
-export type NoteStepResult =
+type NoteStepResult =
   | { state: 'ok'; record: TxRecord }
   | { state: 'refused'; reason: string }
 
@@ -532,7 +532,7 @@ export function outstandingWords(record: TxRecord): string[] {
 }
 
 
-export interface FinishTransactionOptions {
+interface FinishTransactionOptions {
   id: string
   owner: OwnerKey
   verdict: Exclude<TxVerdict, 'open'>
@@ -540,7 +540,7 @@ export interface FinishTransactionOptions {
   from?: string
 }
 
-export type FinishTransactionResult =
+type FinishTransactionResult =
   | { state: 'ok'; record: TxRecord }
   | { state: 'refused'; reason: string; missing: string[] }
 

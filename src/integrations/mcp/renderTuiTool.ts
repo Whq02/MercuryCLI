@@ -18,7 +18,7 @@ type RenderTuiPrerequisites =
   | { ready: true; root: string; bun: string }
   | { ready: false; reason: string }
 
-export function renderTuiCheckoutRoot(): string | null {
+function renderTuiCheckoutRoot(): string | null {
   let dir = dirname(fileURLToPath(import.meta.url))
   for (let depth = 0; depth < CHECKOUT_WALK_DEPTH; depth++) {
     if (existsSync(join(dir, RENDER_TUI_SCRIPT)) && existsSync(join(dir, 'package.json'))) return dir

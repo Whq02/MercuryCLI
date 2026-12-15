@@ -3,7 +3,7 @@ import type { Writable } from 'node:stream'
 
 export type JsonRpcId = number | string | null
 
-export interface JsonRpcMessage {
+interface JsonRpcMessage {
   jsonrpc: '2.0'
   id?: JsonRpcId
   method?: string

@@ -21,7 +21,7 @@ import {
 } from '../unity-protocol/unityProject.js'
 import { readUnityTestResults } from './unityTests.js'
 
-export const UNITY_LANES_ARM_SURFACE =
+const UNITY_LANES_ARM_SURFACE =
   'arm via the boot menu (miscellaneous > "Unity dev lanes") or MERCURY_UNITY=1'
 
 const BRIDGE_OP_TIMEOUT_MS = 8_000

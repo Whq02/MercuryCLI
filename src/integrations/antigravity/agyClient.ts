@@ -57,7 +57,7 @@ interface AgyTurnEnd {
   failure: AgyFailure | null
 }
 
-export interface AgyStartOptions {
+interface AgyStartOptions {
   signal?: AbortSignal
   path: string
   cwd: string
@@ -87,7 +87,7 @@ function agyArgs(mcpServers: readonly McpServer[]): string[] {
   return mcpServers.some(server => 'type' in server && server.type === 'http') ? ['acp', '--process-per-session'] : ['acp']
 }
 
-export function agyClientInfo(): { name: string; title: string; version: string } {
+function agyClientInfo(): { name: string; title: string; version: string } {
   return { name: 'mercury', title: 'Mercury', version: MACRO.VERSION }
 }
 

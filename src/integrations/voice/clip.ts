@@ -6,11 +6,11 @@ import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { localTranscribeDeadlineMs, resolveTranscriber, SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES, stripNonSpeechMarkers } from './transcribe.js'
 import { isVoiceWavShape, pcmDurationMs, pcmIsSilent, readWav, RIFF_HEADER_BYTES, VOICE_SAMPLE_RATE } from './wav.js'
 
-export const VOICE_CLIP_TYPE = 'audio/wav'
+const VOICE_CLIP_TYPE = 'audio/wav'
 export const VOICE_CLIP_SECONDS = 120
 export const VOICE_CLIP_BYTES = RIFF_HEADER_BYTES + VOICE_CLIP_SECONDS * VOICE_SAMPLE_RATE * 2
 
-export type VoiceClipRefusal = 'too_large' | 'unsupported' | 'no_voice' | 'busy' | 'cancelled' | 'failed'
+type VoiceClipRefusal = 'too_large' | 'unsupported' | 'no_voice' | 'busy' | 'cancelled' | 'failed'
 export type VoiceClipAnswer = { text: string } | { refused: VoiceClipRefusal; words: string }
 
 const WORKER_ANSWER_BYTES = 65_536

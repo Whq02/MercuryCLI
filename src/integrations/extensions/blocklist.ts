@@ -1,7 +1,7 @@
 import { getSettingsForSource, updateSettingsForSource } from '../../platform/settings/settings.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type BlockMatch = { by: 'operator' | 'policy'; entry: string } | null
+type BlockMatch = { by: 'operator' | 'policy'; entry: string } | null
 
 function entriesFor(source: 'userSettings' | 'policySettings'): string[] {
   const list = getSettingsForSource(source)?.extensions?.blocked

@@ -38,7 +38,7 @@ function entriesOf(map: HooksSettings | undefined, layer: HookLayer): LayeredHoo
   return out
 }
 
-export type HookSettingsReadError = { path: string; error: string }
+type HookSettingsReadError = { path: string; error: string }
 
 function readErrorOf(errors: ReadonlyArray<{ file?: string; path: string; message: string }>, fallbackPath: string): HookSettingsReadError | undefined {
   const first = errors.find(e => e.path === '') ?? errors[0]

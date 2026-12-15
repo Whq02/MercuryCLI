@@ -26,7 +26,7 @@ export function chromeNetErrorFor(code: string): string {
   return CHROME_NET_ERRORS[code] ?? 'ERR_CONNECTION_FAILED'
 }
 
-export type UpstreamUnreachable = (target: string, code: string) => void
+type UpstreamUnreachable = (target: string, code: string) => void
 
 function dropBrowserSide(incoming: IncomingMessage, outgoing: ServerResponse): void {
   const socket = incoming.socket as Socket | undefined

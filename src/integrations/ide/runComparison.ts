@@ -3,15 +3,15 @@ import { CASE_CAP, type TestCaseResult, type TestRunRecord } from './pythonTests
 
 type ReproducerSight = 'reported' | 'other' | 'unexpected'
 
-export interface CaseSeen {
+interface CaseSeen {
   outcome: TestCaseResult['outcome']
   message?: string
   reproducer?: { saw: ReproducerSight; detail: string }
 }
 
-export type CaseTransition = 'now-passing' | 'now-failing' | 'same-failure' | 'other-failure' | 'passing' | 'not-compared'
+type CaseTransition = 'now-passing' | 'now-failing' | 'same-failure' | 'other-failure' | 'passing' | 'not-compared'
 
-export interface CaseComparison {
+interface CaseComparison {
   id: string
   transition: CaseTransition
   earlier?: CaseSeen
@@ -19,7 +19,7 @@ export interface CaseComparison {
   note?: string
 }
 
-export type ComparedRun = Pick<TestRunRecord, 'id' | 'framework' | 'selection' | 'counts'> & { tree: string | null }
+type ComparedRun = Pick<TestRunRecord, 'id' | 'framework' | 'selection' | 'counts'> & { tree: string | null }
 
 export type RunComparison =
   | { state: 'incomparable'; reason: string }

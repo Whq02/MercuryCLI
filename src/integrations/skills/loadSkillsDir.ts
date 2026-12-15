@@ -108,7 +108,7 @@ export function getUserSkillDirs(): string[] {
   return [getSkillsPath('userSettings', 'skills'), ...SHARED_SKILL_HOMES.map(home => join(homedir(), home, 'skills'))]
 }
 
-export function getProjectSkillDirs(cwd: string): string[] {
+function getProjectSkillDirs(cwd: string): string[] {
   return getProjectDirsUpToHome('skills', cwd, SKILL_HOMES)
 }
 
@@ -236,7 +236,7 @@ function parseSkillPathFilters(frontmatter: Record<string, unknown>): string[] |
 const SKILL_DIR_TOKEN = /\$\{MERCURY_SKILL_DIR\}/g
 const SESSION_ID_TOKEN = /\$\{MERCURY_SESSION_ID\}/g
 
-export function isSkillSelfAuthEnabled(): boolean {
+function isSkillSelfAuthEnabled(): boolean {
   return !isEnvDefinedFalsy(flagEnv('MERCURY_SKILL_SELF_AUTH'))
 }
 

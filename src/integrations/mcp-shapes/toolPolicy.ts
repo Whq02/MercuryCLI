@@ -16,7 +16,7 @@ function floorRisk(risk: McpRisk, floor: McpRisk): McpRisk {
 
 const UNTRUSTED_HARDENING_ENV = 'MERCURY_MCP_UNTRUSTED_HARDENING'
 
-export function isUntrustedMcpHardeningOn(): boolean {
+function isUntrustedMcpHardeningOn(): boolean {
   
   return flagEnv(UNTRUSTED_HARDENING_ENV) === '1'
 }

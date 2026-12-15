@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import * as path from 'node:path'
 
-export type Behaviour = { returns: unknown } | { throws: string }
+type Behaviour = { returns: unknown } | { throws: string }
 
 export interface BehaviourExample {
   module: string

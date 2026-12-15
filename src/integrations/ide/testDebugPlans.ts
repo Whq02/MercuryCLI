@@ -12,9 +12,9 @@ import { goAnchoredPattern, jsTestNamePattern } from './runnerReporters.js'
 import { discoverRunnerProfiles, findRunnerRoot, resolveRunnerBinary } from './projectRunners.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
-export type DebugPlanRefusal = { state: 'unavailable'; reason: string; remedy: string; debuggerMissing?: string }
+type DebugPlanRefusal = { state: 'unavailable'; reason: string; remedy: string; debuggerMissing?: string }
 
-export interface CargoTestDebugPlan {
+interface CargoTestDebugPlan {
   framework: 'cargo'
   adapterKey: 'lldb' | 'gdb'
   program: string
@@ -150,7 +150,7 @@ export async function buildCargoTestDebugPlan(nodeId: string, opts?: { from?: st
 
 const DLV_INSTALL_REMEDY = 'install delve: go install github.com/go-delve/delve/cmd/dlv@latest'
 
-export interface GoTestDebugPlan {
+interface GoTestDebugPlan {
   framework: 'go'
   program: string
   args: string[]
@@ -248,7 +248,7 @@ interface TestStop {
   column?: number
 }
 
-export interface NodeRunnerDebugShim {
+interface NodeRunnerDebugShim {
   framework: 'vitest' | 'jest'
   program: string
   args: string[]

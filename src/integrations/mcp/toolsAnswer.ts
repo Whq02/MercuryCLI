@@ -9,7 +9,7 @@ export const MCP_TOOL_DESCRIPTION_CHARS = 8192
 
 const WITHHELD_MARK_BYTES = ',"schema_withheld_bytes":'.length + 16
 
-export type McpToolFacts = {
+type McpToolFacts = {
   name: string
   registeredAs: string
   description: string

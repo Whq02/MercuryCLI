@@ -8,7 +8,7 @@ const RELEASE_GAP_FLOOR_MS = 150
 const RELEASE_GAP_CEILING_MS = 1_000
 const RELEASE_GAP_FACTOR = 2
 
-export interface HoldEditor {
+interface HoldEditor {
   text(): string
   cursor(): number
   splice(deleteBefore: number, insert: string): void

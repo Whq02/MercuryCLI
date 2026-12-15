@@ -11,7 +11,7 @@ export function vulcanToolCatalogEnabled(): boolean {
   return vulcanEnabled() && godotExecutablePresence().present
 }
 
-export type ToolWithholding = { withheld: false } | { withheld: true; why: string; remedy: string }
+type ToolWithholding = { withheld: false } | { withheld: true; why: string; remedy: string }
 
 export function godotToolWithholding(): ToolWithholding {
   if (!vulcanEnabled()) return { withheld: false }

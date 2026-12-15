@@ -728,7 +728,7 @@ function dedupAnthropicConnectors(
 }
 
 
-export type McpResolutionNotice = {
+type McpResolutionNotice = {
   kind: 'suppressed-duplicate'
   server: string
   extensionName: string

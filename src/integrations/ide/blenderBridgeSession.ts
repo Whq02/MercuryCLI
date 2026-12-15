@@ -20,7 +20,7 @@ import {
   type BlenderContextProfile,
 } from '../blender-protocol/blenderProject.js'
 
-export const BLENDER_LANES_ARM_SURFACE =
+const BLENDER_LANES_ARM_SURFACE =
   'arm via the boot menu (miscellaneous > "Blender dev lanes") or MERCURY_BLENDER=1'
 
 const BRIDGE_OP_TIMEOUT_MS = 8_000

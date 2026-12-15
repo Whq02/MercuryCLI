@@ -37,19 +37,19 @@ const INSTALL_CMD_RE = /\b(?:npm\s+(?:ci|install)|(?:bun|pnpm|yarn)\s+install|pi
 const BUILD_CMD_RE = /\b(?:(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build|cargo\s+build|go\s+build|make\s+build|tsc(?:\s|$)(?!.*--noEmit))\b/
 const PLACEHOLDER_TEST_RE = /no test specified/i
 
-export type CloudCiShardSpec = {
+type CloudCiShardSpec = {
   total: number
   parallel?: number
   indexBase: 0 | 1
 }
 
-export type CloudCiRuntimeSpec =
+type CloudCiRuntimeSpec =
   | { kind: 'devcontainer'; file: string; image?: string }
   | { kind: 'dockerfile'; file: string; baseImage?: string }
   | { kind: 'image'; image: string }
   | { kind: 'bare-ssh' }
 
-export type CloudCiLimits = {
+type CloudCiLimits = {
   timeoutMinutes: number | null
   maxSeconds: number
 }
@@ -70,7 +70,7 @@ export type CloudCiProfile = {
   unknown: string[]
 }
 
-export type CloudCiGrant = {
+type CloudCiGrant = {
   target: string
   capUsd?: number
   maxNetworkUsd?: number
@@ -78,14 +78,14 @@ export type CloudCiGrant = {
   maxShards: number
 }
 
-export type ComposedCloudCi = {
+type ComposedCloudCi = {
   args: string[]
   shards: number
   parallel: number
   maxSeconds: number
 }
 
-export type ProjectCiSkillResult = {
+type ProjectCiSkillResult = {
   status: 'loaded' | 'generated' | 'stale'
   needsApproval: boolean
   path: string
@@ -100,7 +100,7 @@ export type ProjectCiSkillResult = {
   save: () => Promise<void>
 }
 
-export type SavedCiProfile = {
+type SavedCiProfile = {
   profile: CloudCiProfile
   digest: string
   path: string

@@ -20,7 +20,7 @@ const CHARS_PER_TOKEN = 4
 const IMAGE_CHAR_CHARGE = IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN
 
 
-export function getMaxMcpOutputTokens(): number {
+function getMaxMcpOutputTokens(): number {
   const raw = flagEnv('MERCURY_MCP_OUTPUT_TOKENS')
   if (raw) {
     const parsed = Number.parseInt(raw, 10)

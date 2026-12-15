@@ -55,7 +55,7 @@ const InstalledRecordSchema = lazySchema(() =>
 )
 export type InstalledRecord = z.infer<ReturnType<typeof InstalledRecordSchema>>
 
-export type SourcesFile = Record<string, SourceRecord>
+type SourcesFile = Record<string, SourceRecord>
 export type InstalledFile = Record<string, InstalledRecord>
 
 export function defaultSwitches(): Switches {
@@ -63,7 +63,7 @@ export function defaultSwitches(): Switches {
 }
 
 
-export type RecordsRead<T> = { ok: true; data: T; exists: boolean } | { ok: false; error: string; path: string }
+type RecordsRead<T> = { ok: true; data: T; exists: boolean } | { ok: false; error: string; path: string }
 
 function readRecordsFile<T>(path: string, parse: (raw: unknown) => T): RecordsRead<T> {
   let text: string

@@ -63,7 +63,7 @@ interface Pending {
   op: string
 }
 
-export class BlenderBridgeClient {
+class BlenderBridgeClient {
   readonly port: number
   private readonly token: string
   private socket: net.Socket | null = null

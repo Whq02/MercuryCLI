@@ -52,7 +52,7 @@ function seatReference(ctx: ResourceContext): SeatReference | null {
 
 const SEAT_SWITCH_SENTENCE = 'The operator switches the model with /model and the effort with /effort, typed in the chat; a switch takes effect from the next message, and this page is read live, so it already shows it.'
 
-export const SEAT_EVIDENCE_SENTENCE =
+const SEAT_EVIDENCE_SENTENCE =
   'Asked which model runs you, answer from this reference: the id above is the one this turn dispatched on. The engines list is the record of switches in this session, in local time with the zone in brackets; a model named in an earlier reply, an environment variable such as MERCURY_MODEL, or a copy of the ledger read earlier is not evidence of the one running now.'
 
 function seatReferenceText(seat: SeatReference): string {
