@@ -10,14 +10,14 @@ import { validateUuid } from '../../sessions/transcripts/sessionStoragePortable.
 import { sliceHeadAtGrapheme } from '../../platform/text/textSegments.js'
 import { getErrnoCode, isENOENT } from '../../platform/errors/errors.js'
 
-export type SessionsCliIo = {
+type SessionsCliIo = {
   out: (line: string) => void
   err: (line: string) => void
   interactive: boolean
   ask: (question: string) => Promise<boolean>
 }
 
-const defaultIo: SessionsCliIo = {
+const io: SessionsCliIo = {
   out: line => process.stdout.write(`${line}\n`),
   err: line => process.stderr.write(`${line}\n`),
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
@@ -61,7 +61,6 @@ const kib = (bytes: number): string => `${Math.max(1, Math.round(bytes / 1024))}
 export async function sessionsDeleteCli(
   given: string,
   options: { yes?: boolean },
-  io: SessionsCliIo = defaultIo,
 ): Promise<number> {
   const cli = binaryName()
   const sessionId = validateUuid(given.trim())
@@ -106,7 +105,7 @@ export async function sessionsDeleteCli(
   return 0
 }
 
-export async function sessionsListCli(options: { all?: boolean; limit?: number }, io: SessionsCliIo = defaultIo): Promise<number> {
+export async function sessionsListCli(options: { all?: boolean; limit?: number }): Promise<number> {
   const cli = binaryName()
   const { listSessions, listSessionsAcrossProjectsProgressive } = await import('../../sessions/transcripts/sessionListings.js')
   const { listedSessionName, readListedSessions } = await import('../../sessions/transcripts/listedSessions.js')

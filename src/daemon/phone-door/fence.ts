@@ -1,7 +1,7 @@
 import type { Forwarder } from './seam.ts'
 import { standingOfPeer, type GateNeeds, type PeerStanding } from '../control/controlGate.js'
 import type { PeerProcess } from '../../platform/processes/operatorCaller.js'
-import { holdersOfOtherEnd, type OtherEndReader, SYSTEM_READER } from './otherEnd.ts'
+import { holdersOfOtherEnd } from './otherEnd.ts'
 
 export type Admitted = { readonly forwarder?: Forwarder; readonly holders: readonly PeerProcess[]; readonly unnamed: string | null }
 export type Judged = { readonly admit: true; readonly admitted: Admitted } | { readonly admit: false; readonly words: string }
@@ -28,9 +28,9 @@ function whyNot(standing: Exclude<PeerStanding, { stands: 'outside' }>): string 
 
 const notTaken = (why: string): string => `${NOT_TAKEN}: ${why}. ${REMEDY}.`
 
-export function fenceOf(needs: Pick<GateNeeds, 'runnerOf' | 'serviceOf'>, reader: OtherEndReader = SYSTEM_READER): Judge {
+export function fenceOf(needs: Pick<GateNeeds, 'runnerOf' | 'serviceOf'>): Judge {
   return async (doorPort, remotePort) => {
-    const end = await holdersOfOtherEnd(doorPort, remotePort, reader)
+    const end = await holdersOfOtherEnd(doorPort, remotePort)
     if ('unread' in end) return { admit: false, words: notTaken(whyNot({ stands: 'unread', why: end.unread })) }
     for (const holder of end.holders) {
       const standing = await standingOfPeer(needs, holder)

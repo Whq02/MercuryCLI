@@ -34,13 +34,10 @@ import {
 } from '../../sessions/transcripts/sessionStorage.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
-export async function crossProjectResumeNotice(
-  command: string,
-  copy: typeof setClipboard = setClipboard,
-): Promise<string> {
+export async function crossProjectResumeNotice(command: string): Promise<string> {
   let copied = false
   try {
-    const sequence = await copy(command)
+    const sequence = await setClipboard(command)
     if (sequence) process.stdout.write(sequence)
     copied = true
   } catch (thrown) {

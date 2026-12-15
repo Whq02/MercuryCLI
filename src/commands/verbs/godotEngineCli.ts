@@ -82,13 +82,13 @@ interface GodotCliIo {
   cliName: string
 }
 
-const defaultIo: GodotCliIo = {
+const io: GodotCliIo = {
   out: line => process.stdout.write(line + '\n'),
   err: line => process.stderr.write(line + '\n'),
   cliName: 'mercury',
 }
 
-export async function godotEngineCli(argv: readonly string[], io: GodotCliIo = defaultIo): Promise<number> {
+export async function godotEngineCli(argv: readonly string[]): Promise<number> {
   const { verb, positional, flags } = parseGodotCliArgs(argv)
   if (verb.length === 0 || verb === 'help' || flags.help === true) {
     io.out(godotCliUsage(io.cliName))

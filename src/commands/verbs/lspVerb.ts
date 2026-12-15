@@ -4,11 +4,11 @@ import { getOriginalCwd } from '../../boot/process-state/processState.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { SERVER_CATALOGUE, probeCatalogueEntry, remedyFor } from '../../integrations/lsp/serverCatalogue.js'
 import { binaryName } from '../../platform/config/derived.js'
-import { spawnPlanOf, type SpawnPlan, type SpawnWorld } from '../../platform/processes/spawnPlan.js'
+import { spawnPlanOf, type SpawnPlan } from '../../platform/processes/spawnPlan.js'
 
 type InstallSpawn = Exclude<SpawnPlan, { refused: string }>
 
-export type LspCliIo = {
+type LspCliIo = {
   out: (line: string) => void
   err: (line: string) => void
   interactive: boolean
@@ -16,7 +16,7 @@ export type LspCliIo = {
   run: (plan: InstallSpawn) => Promise<number | null>
 }
 
-const defaultIo: LspCliIo = {
+const io: LspCliIo = {
   out: line => process.stdout.write(`${line}\n`),
   err: line => process.stderr.write(`${line}\n`),
   interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
@@ -96,12 +96,12 @@ function lspListLines(cwd: string = getOriginalCwd(), platform: string = process
   return lines
 }
 
-export async function lspListCli(io: LspCliIo = defaultIo, platform: string = process.platform): Promise<number> {
-  for (const line of lspListLines(getOriginalCwd(), platform)) io.out(line)
+export async function lspListCli(): Promise<number> {
+  for (const line of lspListLines(getOriginalCwd(), process.platform)) io.out(line)
   return 0
 }
 
-export async function lspInstallCli(server: string, options: { yes: boolean; world?: SpawnWorld }, io: LspCliIo = defaultIo): Promise<number> {
+export async function lspInstallCli(server: string, options: { yes: boolean }): Promise<number> {
   const entry = catalogueRowNamed(server)
   if (entry === null) {
     io.err(`No language server named "${server}" in the catalogue. ${rosterLine()}`)
@@ -113,13 +113,13 @@ export async function lspInstallCli(server: string, options: { yes: boolean; wor
     io.out(`${entry.label} is already installed: ${present.binaryPath}${present.binarySource === 'project-local' ? ' (project-local)' : ''} — nothing to run`)
     return 0
   }
-  const remedy = remedyFor(entry, options.world?.platform ?? process.platform)
+  const remedy = remedyFor(entry, process.platform)
   const command = installCommandOf(remedy)
   if (command.kind === 'words') {
     io.err(`${entry.label} has no install command to run: ${command.words}`)
     return 2
   }
-  const plan: SpawnPlan = spawnPlanOf(command.argv, options.world)
+  const plan: SpawnPlan = spawnPlanOf(command.argv)
   if ('refused' in plan && plan.missing !== undefined) {
     io.err(`The install remedy for ${entry.label} needs ${plan.missing}, which is not on PATH: ${remedy}`)
     return 2

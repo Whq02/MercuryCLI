@@ -7,9 +7,9 @@ import { loadNativePack } from '../../platform/native/loader.js'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 
 export type OtherEnd = { readonly holders: readonly PeerProcess[] } | { readonly unread: string }
-export type OtherEndReader = { readonly lsof: string; readonly limitMs: number }
 
-export const SYSTEM_READER: OtherEndReader = { lsof: '/usr/sbin/lsof', limitMs: 3000 }
+const LSOF = '/usr/sbin/lsof'
+const READ_WITHIN_MS = 3000
 
 const PS = '/bin/ps'
 const LOOPBACK = '127.0.0.1'
@@ -32,8 +32,8 @@ function run(file: string, args: readonly string[], limitMs: number, env: NodeJS
   })
 }
 
-async function holdersOnDarwin(doorPort: number, remotePort: number, reader: OtherEndReader): Promise<OtherEnd> {
-  const listed = await run(reader.lsof, ['-nP', `-iTCP@${LOOPBACK}:${remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'], reader.limitMs)
+async function holdersOnDarwin(doorPort: number, remotePort: number): Promise<OtherEnd> {
+  const listed = await run(LSOF, ['-nP', `-iTCP@${LOOPBACK}:${remotePort}`, '-sTCP:ESTABLISHED', '-Fpn'], READ_WITHIN_MS)
   const theirs = `n${LOOPBACK}:${remotePort}->${LOOPBACK}:${doorPort}`
   const pids = new Set<number>()
   let pid: number | undefined
@@ -42,7 +42,7 @@ async function holdersOnDarwin(doorPort: number, remotePort: number, reader: Oth
     else if (line === theirs && pid !== undefined && Number.isInteger(pid) && pid > 0) pids.add(pid)
   }
   if (pids.size === 0) return listed.fault === null ? { holders: [] } : { unread: unnamed(listed.fault) }
-  const started = await run(PS, ['-o', 'pid=,lstart=', '-p', [...pids].join(',')], reader.limitMs, { LC_ALL: 'C', TZ: 'UTC' })
+  const started = await run(PS, ['-o', 'pid=,lstart=', '-p', [...pids].join(',')], READ_WITHIN_MS, { LC_ALL: 'C', TZ: 'UTC' })
   const holders: PeerProcess[] = []
   for (const line of started.said.split('\n')) {
     const read = /^\s*(\d+)\s+(.+?)\s*$/.exec(line)
@@ -109,8 +109,8 @@ function holdersOnWindows(doorPort: number, remotePort: number): OtherEnd {
   return { holders: made.pid === undefined || made.createdMs === undefined ? [] : [{ pid: made.pid, startedAtMs: made.createdMs }] }
 }
 
-async function listenerOnDarwin(port: number, reader: OtherEndReader): Promise<number | 'none' | null> {
-  const listed = await run(reader.lsof, ['-nP', `-iTCP@${LOOPBACK}:${port}`, '-sTCP:LISTEN', '-Fp'], reader.limitMs)
+async function listenerOnDarwin(port: number): Promise<number | 'none' | null> {
+  const listed = await run(LSOF, ['-nP', `-iTCP@${LOOPBACK}:${port}`, '-sTCP:LISTEN', '-Fp'], READ_WITHIN_MS)
   const pid = Number(/^p(\d+)$/m.exec(listed.said)?.[1])
   if (Number.isInteger(pid) && pid > 0) return pid
   return listed.fault === null ? 'none' : null
@@ -143,15 +143,15 @@ function listenerOnWindows(port: number): number | 'none' | null {
   return listening.pid ?? (listening.reason === undefined ? 'none' : null)
 }
 
-export function listenerOf(port: number, reader: OtherEndReader = SYSTEM_READER): Promise<number | 'none' | null> {
-  if (process.platform === 'darwin') return listenerOnDarwin(port, reader)
+export function listenerOf(port: number): Promise<number | 'none' | null> {
+  if (process.platform === 'darwin') return listenerOnDarwin(port)
   if (process.platform === 'linux') return listenerOnLinux(port)
   if (process.platform === 'win32') return Promise.resolve(listenerOnWindows(port))
   return Promise.resolve(null)
 }
 
-export async function holdersOfOtherEnd(doorPort: number, remotePort: number, reader: OtherEndReader = SYSTEM_READER): Promise<OtherEnd> {
-  if (process.platform === 'darwin') return holdersOnDarwin(doorPort, remotePort, reader)
+export async function holdersOfOtherEnd(doorPort: number, remotePort: number): Promise<OtherEnd> {
+  if (process.platform === 'darwin') return holdersOnDarwin(doorPort, remotePort)
   if (process.platform === 'linux') return holdersOnLinux(doorPort, remotePort)
   if (process.platform === 'win32') return holdersOnWindows(doorPort, remotePort)
   return { unread: `Mercury names the process on the other end of a TCP connection only on macOS, Linux and Windows, and this is ${process.platform}` }

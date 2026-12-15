@@ -56,7 +56,7 @@ const AFTER_PAIR_MS = 5 * 60_000
 const refused: Answer = { status: 403 }
 const challenge = (pair: 'code' | 'closed'): Answer => ({ status: 401, json: { pair } })
 
-export function pairPhones(door: Door, port = 443, now: () => number = Date.now) {
+export function pairPhones(door: Door, port = 443) {
   const saved = phonesIn(door.folder)
   door.paired(saved.get().length)
   const serving = serveReach(door, () => {
@@ -67,7 +67,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
     opening = null
     const serve = await serving.refresh()
     const code = Array.from(randomBytes(12), byte => ALPHABET[byte & 31]).join('')
-    const expires = now() + 10 * 60_000
+    const expires = Date.now() + 10 * 60_000
     const setup = randomBytes(24).toString('base64url')
     opening = { expires, setup: hash(setup), paired: false, digest: hash(code), wrong: 0 }
     const fragment = new URLSearchParams({ pair: code, expires: new Date(expires).toISOString() })
@@ -90,7 +90,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
     const current = opening
     if (!read.success || !current || !timingSafeEqual(hash(read.data.setup), current.setup)) return { status: 404 }
     const { paired } = current
-    if (now() >= current.expires + (paired ? AFTER_PAIR_MS : 0)) return { status: 404 }
+    if (Date.now() >= current.expires + (paired ? AFTER_PAIR_MS : 0)) return { status: 404 }
     const reach = serving.forSetup()
     return reach === undefined
       ? { status: 503, headers: { 'Retry-After': '1' } }
@@ -121,14 +121,14 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
   const pairedNode = (who: Identity) => who.node && saved.get().find(phone => phone.origin === who.origin && phone.login === who.login && phone.node?.id === who.node?.id)
 
   function missing(): Answer {
-    if (!opening || opening.paired || now() >= opening.expires) return challenge('closed')
+    if (!opening || opening.paired || Date.now() >= opening.expires) return challenge('closed')
     return challenge('code')
   }
 
   door.route('POST', PAIRING_PATH, async (asked, body) => {
     const who = identity(asked)
     if (!who || asked.origin !== who.origin) return refused
-    if (!opening || opening.paired || now() >= opening.expires) return challenge('closed')
+    if (!opening || opening.paired || Date.now() >= opening.expires) return challenge('closed')
     const attempt = opening
     if (asked.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return { status: 415 }
     const read = readJson(pairByCode, body, 'pairing')
@@ -142,7 +142,7 @@ export function pairPhones(door: Door, port = 443, now: () => number = Date.now)
       if (!await serving.confirmPairing()) return refused
       const fresh = identity(asked)
       if (!fresh || fresh.login !== who.login || fresh.origin !== who.origin || fresh.node?.id !== who.node?.id) return refused
-      if (attempt !== opening || now() >= attempt.expires) return missing()
+      if (attempt !== opening || Date.now() >= attempt.expires) return missing()
     }
     const known = pairedNode(who)
     if (known) {
