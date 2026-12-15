@@ -12,12 +12,6 @@ type AcceleratorTruth = {
   gpu?: { name: string; memoryBytes: number; freeBytes?: number }
 }
 
-export type AcceleratorIo = {
-  platform?: NodeJS.Platform
-  ramBytes?: number
-  run?: (file: string, args: string[]) => Promise<string | undefined>
-}
-
 export function runForOutput(file: string, args: string[]): Promise<string | undefined> {
   return runProbeOutput(file, args)
 }
@@ -35,19 +29,18 @@ function parseVulkanDevice(text: string | undefined): string | undefined {
   return undefined
 }
 
-export async function readGraphicsDrivers(io: Pick<AcceleratorIo, 'run'> = {}): Promise<GraphicsDrivers> {
-  const run = io.run ?? runForOutput
-  const cards = ((await run('nvidia-smi', ['--query-gpu=driver_version,compute_cap', '--format=csv,noheader'])) ?? '').split('\n').flatMap(row => {
+export async function readGraphicsDrivers(): Promise<GraphicsDrivers> {
+  const cards = ((await runForOutput('nvidia-smi', ['--query-gpu=driver_version,compute_cap', '--format=csv,noheader'])) ?? '').split('\n').flatMap(row => {
     const [driver, computeCap] = row.split(',').map(cell => cell.trim())
     return driver !== undefined && /^\d+(\.\d+)+$/.test(driver) && positive(computeCap) !== undefined ? [{ driver, computeCap: Number(computeCap) }] : []
   })
   const nvidia = cards.sort((a, b) => b.computeCap - a.computeCap)[0]
-  const vulkanDevice = parseVulkanDevice(await run('vulkaninfo', ['--summary']))
+  const vulkanDevice = parseVulkanDevice(await runForOutput('vulkaninfo', ['--summary']))
   return { ...(nvidia !== undefined ? { nvidia } : {}), ...(vulkanDevice !== undefined ? { vulkanDevice } : {}) }
 }
 
-export async function readGlibcVersion(io: Pick<AcceleratorIo, 'run'> = {}): Promise<string | undefined> {
-  return /^glibc (\d+(?:\.\d+)+)\s*$/.exec((await (io.run ?? runForOutput)('getconf', ['GNU_LIBC_VERSION'])) ?? '')?.[1]
+export async function readGlibcVersion(): Promise<string | undefined> {
+  return /^glibc (\d+(?:\.\d+)+)\s*$/.exec((await runForOutput('getconf', ['GNU_LIBC_VERSION'])) ?? '')?.[1]
 }
 
 export async function readAcceleratorTruth(): Promise<AcceleratorTruth> {

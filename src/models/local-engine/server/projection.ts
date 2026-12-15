@@ -151,7 +151,7 @@ function endWithProcess(child: ChildProcess): void {
   asking.add(child)
 }
 
-export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; waitMs?: number; env?: NodeJS.ProcessEnv; onChild?: (pid: number) => void } = {}): Promise<LlamaProjection | undefined> {
+export async function askLlamaProjection(command: string, args: readonly string[], io: { signal?: AbortSignal; env?: NodeJS.ProcessEnv; onChild?: (pid: number) => void } = {}): Promise<LlamaProjection | undefined> {
   const port = await freePort()
   const at = args.indexOf('--port')
   const asked = at < 0 || port === undefined ? [...args] : [...args.slice(0, at + 1), String(port), ...args.slice(at + 2)]
@@ -176,7 +176,7 @@ export async function askLlamaProjection(command: string, args: readonly string[
       end()
     }
     const answered = (): boolean => PAST_THE_FIT.test(said) || parseLlamaProjection(said)?.meetsTarget === true
-    const timer = startTimeout(cutShort, io.waitMs ?? LLAMA_PROJECTION_WAIT_MS)
+    const timer = startTimeout(cutShort, LLAMA_PROJECTION_WAIT_MS)
     const hear = (chunk: Buffer): void => {
       said += chunk.toString('utf8')
       if (answered()) end()

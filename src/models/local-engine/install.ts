@@ -37,15 +37,14 @@ export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'l
 
 type InstallOutcome = { ok: true } | { ok: false; step: string; line: string }
 
-export async function installLlamaCpp(plan: LlamaCppInstallPlan, onLine: (line: string) => void, io: { signal?: AbortSignal; spawnImpl?: typeof spawn; env?: NodeJS.ProcessEnv } = {}): Promise<InstallOutcome> {
+export async function installLlamaCpp(plan: LlamaCppInstallPlan, onLine: (line: string) => void, io: { signal?: AbortSignal } = {}): Promise<InstallOutcome> {
   if (plan.kind !== 'fetch') return { ok: false, step: 'install', line: plan.needs }
   const { command, args } = engineCommand(plan.entry)
-  const launch = io.spawnImpl ?? spawn
   return new Promise<InstallOutcome>(resolve => {
     let last = ''
     let child: ReturnType<typeof spawn>
     try {
-      child = launch(command, [...args, 'install'], { env: io.env ?? subprocessEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      child = spawn(command, [...args, 'install'], { env: subprocessEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     } catch (error) {
       resolve({ ok: false, step: command, line: error instanceof Error ? error.message : String(error) })
       return

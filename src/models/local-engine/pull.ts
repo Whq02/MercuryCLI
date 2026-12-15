@@ -14,11 +14,7 @@ import { startInterval, stopInterval } from '../../platform/async/timers.js'
 import { registerCleanup } from '../../platform/processes/cleanupRegistry.js'
 
 export type PullIo = EngineIo & {
-  cacheRoot?: string
   signal?: AbortSignal
-  pollMs?: number
-  spawnImpl?: typeof spawn
-  logDir?: string
 }
 
 function cacheBytesOf(root: string, repo: string): number {
@@ -63,15 +59,14 @@ export function stopEnginePull(repo: string): boolean {
 export async function pullCheckpoint(repo: string, onProgress: (progress: EnginePullProgress) => void, io: PullIo = {}): Promise<void> {
   const point = engineCheckpointOf(repo)
   if (point === undefined) throw new EnginePullError(`Mercury's engine has no checkpoint named ${repo}`, repo, false)
-  const root = io.cacheRoot ?? hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
-  const logDir = io.logDir ?? join(getMercuryHome(), 'local-engine')
+  const root = hfCacheRoot(io.env ?? hostEnv(), io.home ?? homedir())
+  const logDir = join(getMercuryHome(), 'local-engine')
   mkdirSync(logDir, { recursive: true })
   const logFd = openSync(join(logDir, `pull-${cacheDirOfRepo(point.repo)}.log`), 'a')
-  const launch = io.spawnImpl ?? spawn
   const { command, args } = engineCommand(io.entry ?? engineEntry())
   let child: ChildProcess
   try {
-    child = launch(command, [...args, 'pull', point.repo], { env: { ...(io.env === undefined ? subprocessEnv() : io.env), ...(io.cacheRoot !== undefined ? { HF_HUB_CACHE: io.cacheRoot } : {}) }, stdio: ['ignore', logFd, logFd], windowsHide: true })
+    child = spawn(command, [...args, 'pull', point.repo], { env: { ...(io.env === undefined ? subprocessEnv() : io.env) }, stdio: ['ignore', logFd, logFd], windowsHide: true })
   } finally {
     closeSync(logFd)
   }
@@ -83,7 +78,7 @@ export async function pullCheckpoint(repo: string, onProgress: (progress: Engine
   const unregister = registerCleanup(async () => abort())
   const report = (): void => onProgress({ repo, bytes: cacheBytesOf(root, point.repo), totalBytes: point.downloadBytes })
   report()
-  const poll = startInterval(report, io.pollMs ?? 500)
+  const poll = startInterval(report, 500)
   try {
     const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve => {
       child.once('error', () => resolve({ code: null, signal: null }))

@@ -32,7 +32,6 @@ type ServeIo = {
   platform?: NodeJS.Platform
   llamaServer?: string
   stderr?: (line: string) => void
-  readyPollMs?: number
   ramBytes?: number
   glibc?: () => Promise<string | undefined>
 }
@@ -421,14 +420,12 @@ function forgetChildren(port: number, gone: (record: ChildRecord) => boolean): v
   writeChildRecords(port, readChildRecords(port).filter(record => !gone(record)))
 }
 
-type StaleChildIo = { startToken?: (pid: number, like?: string | null) => Promise<string | null>; isLlamaServer?: (pid: number) => Promise<boolean> }
-
-async function settleStaleChild(stale: ChildRecord, platform: NodeJS.Platform, io: StaleChildIo): Promise<'gone' | 'stopped' | 'unread'> {
+async function settleStaleChild(stale: ChildRecord, platform: NodeJS.Platform): Promise<'gone' | 'stopped' | 'unread'> {
   if (stale.pid === process.pid || stale.token === '') return 'gone'
-  const live = await (io.startToken ?? getProcessStartTokenAsync)(stale.pid, stale.token)
+  const live = await getProcessStartTokenAsync(stale.pid, stale.token)
   if (live === null) return 'unread'
   if (live !== stale.token) return 'gone'
-  if (!(await (io.isLlamaServer ?? (pid => isLlamaServer(pid, platform)))(stale.pid))) return 'unread'
+  if (!(await isLlamaServer(stale.pid, platform))) return 'unread'
   try {
     process.kill(stale.pid)
   } catch (error) {
@@ -438,12 +435,12 @@ async function settleStaleChild(stale: ChildRecord, platform: NodeJS.Platform, i
   return 'stopped'
 }
 
-export async function reapStaleChild(port: number, platform: NodeJS.Platform, say: (line: string) => void, io: StaleChildIo = {}): Promise<boolean> {
+export async function reapStaleChild(port: number, platform: NodeJS.Platform, say: (line: string) => void): Promise<boolean> {
   const left = readChildRecords(port)
   if (left.length === 0) rmSync(engineChildPidFile(port), { force: true })
   let stopped = false
   for (const stale of left) {
-    const settled = await settleStaleChild(stale, platform, io)
+    const settled = await settleStaleChild(stale, platform)
     if (settled === 'unread') continue
     forgetChildren(port, record => record.pid === stale.pid && record.token === stale.token)
     if (settled !== 'stopped') continue
@@ -772,7 +769,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
     listening.close()
     process.exit(1)
   })
-  const poll = io.readyPollMs ?? 250
+  const poll = 250
   const exited = await pollUntil<number | null, number>(
     async () => {
       if (child.exitCode !== null || child.signalCode !== null) return exitCode ?? 1
