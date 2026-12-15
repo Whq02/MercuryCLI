@@ -11,7 +11,7 @@ import { ggufLaunchFile } from './pull.js'
 import { getProcessStartTokenAsync } from '../../../daemon/control/ownerWatch.js'
 import { subprocessEnv } from '../../../platform/processes/subprocessEnv.js'
 import { ENGINE_CHILD_PREFIX, ENGINE_FLAG, ENGINE_OWNER, ENGINE_PROMPT_CACHE_GIB, ENGINE_SERVED_BY, ENGINE_SPEAKER, ENGINE_VERSION, cpuModelWords, engineChildPidFile, llamaCppWords, llamaSeparatesToolTemplate } from './identity.js'
-import { llamaNoFetchWords, namedLlamaServer, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
+import { llamaNoFetchWords, pickLlamaRelease, resolveLlamaServer, type LlamaNeed, type LlamaServerVersion } from './llama.js'
 import { ENGINE_ADMISSION_SHARE, ENGINE_BACKEND_WORDS, ENGINE_CHECKPOINTS, GIB, engineCheckpointOf, engineDrafterOf, placeEngine, type EngineBackend, type EngineCheckpoint, type EngineDraft, type EngineGpu, type EngineKv, type EnginePlacement, type EngineSeat } from './models.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionNeeds, llamaProjectionRefuses, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from './projection.js'
 import { readAvailableRamBytes, type LocalPlacement } from '../../local-fit/index.js'
@@ -29,11 +29,6 @@ type ServeArgs = { repo: string; name?: string; window: number; port: number; ho
 type ServeIo = {
   env?: NodeJS.ProcessEnv
   home?: string
-  platform?: NodeJS.Platform
-  llamaServer?: string
-  stderr?: (line: string) => void
-  ramBytes?: number
-  glibc?: () => Promise<string | undefined>
 }
 
 const ENGINE_EFFORTS = ['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none'] as const
@@ -457,15 +452,15 @@ async function rememberChild(port: number, pid: number, startToken: (pid: number
 
 type FrontState = 'loading' | 'ready' | 'draining'
 
-async function noLlamaHint(platform: NodeJS.Platform, io: ServeIo): Promise<string> {
-  const pick = await pickLlamaRelease({ platform, ...(io.glibc !== undefined ? { glibc: io.glibc } : {}) })
+async function noLlamaHint(platform: NodeJS.Platform): Promise<string> {
+  const pick = await pickLlamaRelease({ platform })
   return pick.asset !== undefined ? '/model installs it' : llamaNoFetchWords(pick, platform, process.arch)
 }
 
 export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<number> {
   const env = io.env ?? hostEnv()
-  const platform = io.platform ?? process.platform
-  const say = io.stderr ?? ((line: string) => process.stderr.write(`${line}\n`))
+  const platform = process.platform
+  const say = (line: string) => process.stderr.write(`${line}\n`)
   const refusal = (line: string): ServeRefusal => new ServeRefusal(`${ENGINE_SPEAKER}: ${line}`)
   const point = engineCheckpointOf(args.repo)
   if (point === undefined) throw refusal(`no backend for ${args.repo} on Mercury's engine; it serves ${ENGINE_CHECKPOINTS.map(row => row.repo).join(', ')}`)
@@ -674,8 +669,8 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   await reapStaleChild(args.port, platform, say)
   const resolved = await (async () => {
-    const said = io.llamaServer !== undefined ? await namedLlamaServer(io.llamaServer, env, undefined, args.backend) : await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, backend: args.backend, ...(io.home !== undefined ? { home: io.home } : {}) })
-    if (!said.found) throw refusal(said.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform, io)}`)
+    const said = await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, backend: args.backend, ...(io.home !== undefined ? { home: io.home } : {}) })
+    if (!said.found) throw refusal(said.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform)}`)
     return said
   })().catch(unlisten)
   const llamaBinary = resolved.binary

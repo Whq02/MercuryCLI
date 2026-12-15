@@ -18,9 +18,6 @@ type LlamaIo = {
   arch?: string
   env?: NodeJS.ProcessEnv
   home?: string
-  exists?: (path: string) => boolean
-  drivers?: () => Promise<GraphicsDrivers>
-  glibc?: () => Promise<string | undefined>
   signal?: AbortSignal
   onAsk?: (asked: string) => void
 }
@@ -94,21 +91,19 @@ function notStartingWords(server: string, start: LlamaStart, asked: string, plat
   return `${server} does not start on this machine (${start.failed ?? `${asked} exited ${start.code ?? 'without a code'}`})`
 }
 
-export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[]; backend?: 'auto' | 'cpu'; help?: (binary: string, env: NodeJS.ProcessEnv) => Promise<{ said: string } & LlamaStart> }): Promise<LlamaResolution> {
-  const exists = io.exists ?? executable
+export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[]; backend?: 'auto' | 'cpu' }): Promise<LlamaResolution> {
   const env = io.env ?? hostEnv()
   const platform = io.platform ?? process.platform
   const signal = io.signal
-  const askHelp = io.help ?? ((binary, childEnv) => runLlamaServer(binary, ['--help'], childEnv, signal))
   const runtimes = llamaRuntimeBins(io.home ?? homedir(), platform, env)
   const refusals: LlamaRefusal[] = []
-  for (const binary of llamaServerCandidates(io).filter(exists)) {
+  for (const binary of llamaServerCandidates(io).filter(executable)) {
     if (signal?.aborted) break
     io.onAsk?.(`${binary} --version`)
     const version = await readLlamaServerVersion(binary, env, signal)
     const standing = llamaStanding(version)
     if (standing === 'not-stated') io.onAsk?.(`${binary} --help`)
-    const help = standing === 'not-stated' ? await askHelp(binary, env) : undefined
+    const help = standing === 'not-stated' ? await runLlamaServer(binary, ['--help'], env, signal) : undefined
     const lacks = help === undefined ? [] : llamaLacks(help.said, io.needs)
     if (standing !== 'old' && lacks.length === 0) {
       if (io.backend !== 'cpu') io.onAsk?.(`${binary} --list-devices`)
@@ -127,11 +122,6 @@ export function llamaGlibcWords(short: LlamaGlibcShort, release: string = `llama
 export function llamaNoFetchWords(pick: LlamaReleasePick, platform: NodeJS.Platform, arch: string): string {
   if (pick.short !== undefined) return `${llamaGlibcWords(pick.short)}; build llama-server from the tag ${LLAMACPP_RELEASE.build} and put it on PATH`
   return `llama.cpp publishes no build that Mercury installs on ${platform} ${arch}; put a llama-server on PATH (build ${LLAMACPP_BUILD_FLOOR} or newer)`
-}
-
-export async function namedLlamaServer(binary: string, env: NodeJS.ProcessEnv = hostEnv(), signal?: AbortSignal, backend: 'auto' | 'cpu' = 'auto'): Promise<Extract<LlamaResolution, { found: true }>> {
-  const gpu = backend === 'cpu' ? undefined : await readLlamaGpu(binary, env, signal)
-  return { found: true, binary, pinned: true, ...(await readLlamaServerVersion(binary, env, signal)), ...(gpu !== undefined ? { gpu } : {}) }
 }
 
 function parseLlamaServerVersion(text: string | undefined): LlamaServerVersion {
@@ -183,15 +173,12 @@ type LlamaFetchStep = { step: 'file'; file: LlamaReleaseFile } | { step: 'bytes'
 
 type LlamaFetchIo = LlamaIo & {
   fetchImpl?: typeof fetch
-  untar?: (archive: string, into: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>
   onStep?: (step: LlamaFetchStep) => void
   signal?: AbortSignal
 }
 
 type LlamaInstallIo = LlamaFetchIo & {
-  asset?: LlamaReleaseAsset
   onLine?: (line: string) => void
-  startCheck?: (binary: string, env: NodeJS.ProcessEnv) => Promise<LlamaStart>
 }
 
 export class LlamaInstallError extends Error {}
@@ -215,8 +202,8 @@ let machineGlibc: Promise<string | undefined> | undefined
 
 export async function pickLlamaRelease(io: LlamaIo = {}): Promise<LlamaReleasePick> {
   const platform = io.platform ?? process.platform
-  const drivers = platform === 'darwin' ? {} : await (io.drivers?.() ?? (machineDrivers ??= readGraphicsDrivers()))
-  const glibc = platform === 'linux' ? await (io.glibc?.() ?? (machineGlibc ??= readGlibcVersion())) : undefined
+  const drivers = platform === 'darwin' ? {} : await (machineDrivers ??= readGraphicsDrivers())
+  const glibc = platform === 'linux' ? await (machineGlibc ??= readGlibcVersion()) : undefined
   return llamaReleasePick(platform, io.arch ?? process.arch, { drivers, ...(glibc !== undefined ? { glibc } : {}) })
 }
 
@@ -321,7 +308,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
           placed += 1
         }
       } else {
-        const failed = await (io.untar ?? untarInto)(archive, bin, env)
+        const failed = await untarInto(archive, bin, env)
         if (failed !== undefined) throw new LlamaInstallError(`tar could not unpack ${file.name} (${failed})`)
       }
     }
@@ -333,7 +320,7 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
 
 export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<LlamaServerFound> {
   const platform = io.platform ?? process.platform
-  const pick: LlamaReleasePick = io.asset !== undefined ? { asset: io.asset } : await pickLlamaRelease(io)
+  const pick: LlamaReleasePick = await pickLlamaRelease(io)
   if (pick.asset === undefined) throw new LlamaInstallError(llamaNoFetchWords(pick, platform, io.arch ?? process.arch))
   const asset = pick.asset
   const say = io.onLine ?? (() => undefined)
@@ -353,9 +340,9 @@ export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<Llama
     throw error
   }
   const unpacked = fetched.placed === undefined ? 'unpacked' : `unpacked ${fetched.placed} files`
-  if (!(io.exists ?? executable)(fetched.binary)) throw new LlamaInstallError(`${asset.name} held no ${basename(fetched.binary)}; ${unpacked} into ${bin}`)
+  if (!executable(fetched.binary)) throw new LlamaInstallError(`${asset.name} held no ${basename(fetched.binary)}; ${unpacked} into ${bin}`)
   say(`${unpacked} into ${bin}`)
-  const outcome = llamaServerStartsOutcome(await (io.startCheck ?? ((binary, childEnv) => runLlamaServer(binary, ['--version'], childEnv)))(fetched.binary, env), platform)
+  const outcome = llamaServerStartsOutcome(await runLlamaServer(fetched.binary, ['--version'], env), platform)
   if (outcome !== undefined) throw new LlamaInstallError(outcome)
   return { binary: fetched.binary, ...(await readLlamaServerVersion(fetched.binary, env)) }
 }

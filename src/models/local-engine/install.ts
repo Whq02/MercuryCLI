@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import { subprocessEnv } from '../../platform/processes/subprocessEnv.js'
 import { ENGINE_COMMAND_WORDS, engineCommand, type LocalEngine } from './engine.js'
-import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, llamaReleaseFiles, type GraphicsDrivers } from './server/identity.js'
+import { LLAMACPP_RELEASE, LLAMACPP_RUNTIME_BIN, LLAMACPP_RUNTIME_BIN_WIN32, llamaReleaseFiles } from './server/identity.js'
 import { keptLlamaServer, llamaGlibcWords, llamaRefusalWords, llamaRuntimeBin, pickLlamaRelease } from './server/llama.js'
 import { localAppDataDisplayPath } from '../../platform/host-os/paths.js'
 
@@ -13,7 +13,7 @@ export type LlamaCppInstallPlan =
 
 export const LLAMACPP_INSTALL_WORDS = `llama.cpp release ${LLAMACPP_RELEASE.build} · checksum verified`
 
-export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string; env?: NodeJS.ProcessEnv; drivers?: () => Promise<GraphicsDrivers>; glibc?: () => Promise<string | undefined> } = {}): Promise<LlamaCppInstallPlan | null> {
+export async function llamaCppInstallPlan(engine: Pick<LocalEngine, 'entry' | 'llamacpp'>, io: { platform?: NodeJS.Platform; arch?: string; home?: string; env?: NodeJS.ProcessEnv } = {}): Promise<LlamaCppInstallPlan | null> {
   if (engine.llamacpp.found) return null
   const platform = io.platform ?? process.platform
   const { asset, short } = await pickLlamaRelease(io)

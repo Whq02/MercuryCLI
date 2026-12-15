@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { ggufOnDisk, hfCacheRoot } from '../hfCache.js'
 import { ENGINE_SERVED_BY, ENGINE_SPEAKER, LLAMACPP_RELEASE, engineVersionLine, llamaCppWords } from './identity.js'
-import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, namedLlamaServer, resolveLlamaServer, type LlamaRefusal, type LlamaServerVersion } from './llama.js'
+import { LlamaInstallError, installLlamaServer, llamaRuntimeBin, resolveLlamaServer, type LlamaRefusal, type LlamaServerVersion } from './llama.js'
 import { ENGINE_CHECKPOINTS, engineGgufOf, type EngineGpu } from './models.js'
 import { GgufPullError, pullGguf } from './pull.js'
 import { ENGINE_LINE_NEEDS, ServeRefusal, parseServeArgs, runServe } from './serve.js'
@@ -12,12 +12,6 @@ type EngineServerIo = {
   env?: NodeJS.ProcessEnv
   home?: string
   platform?: NodeJS.Platform
-  arch?: string
-  stdout?: (text: string) => void
-  stderr?: (text: string) => void
-  fetchImpl?: typeof fetch
-  llamaServer?: string
-  ramBytes?: number
   signal?: AbortSignal
   onAsk?: (asked: string) => void
 }
@@ -30,7 +24,6 @@ export async function readLlamaFacts(io: EngineServerIo = {}): Promise<EngineLla
   const env = io.env ?? hostEnv()
   const home = io.home ?? homedir()
   const runtime = llamaRuntimeBin(home, io.platform ?? process.platform, env)
-  if (io.llamaServer !== undefined) return { ...(await namedLlamaServer(io.llamaServer, env, io.signal)), runtime, release: LLAMACPP_RELEASE }
   const resolved = await resolveLlamaServer({ env, home, needs: ENGINE_LINE_NEEDS, ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.signal !== undefined ? { signal: io.signal } : {}), ...(io.onAsk !== undefined ? { onAsk: io.onAsk } : {}) })
   return { ...resolved, runtime, release: LLAMACPP_RELEASE }
 }
@@ -54,11 +47,11 @@ function modelsText(root: string): string {
   return `${rows.join('\n')}\n`
 }
 
-export async function runLocalEngine(argv: readonly string[], io: EngineServerIo = {}): Promise<number> {
-  const out = io.stdout ?? ((text: string) => process.stdout.write(text))
-  const err = io.stderr ?? ((text: string) => process.stderr.write(text))
-  const env = io.env ?? hostEnv()
-  const home = io.home ?? homedir()
+export async function runLocalEngine(argv: readonly string[]): Promise<number> {
+  const out = (text: string): void => void process.stdout.write(text)
+  const err = (text: string): void => void process.stderr.write(text)
+  const env = hostEnv()
+  const home = homedir()
   const [verb, ...rest] = argv
   try {
     if (verb === '--version' || verb === 'version') {
@@ -94,7 +87,7 @@ export async function runLocalEngine(argv: readonly string[], io: EngineServerIo
       process.once('SIGTERM', stop)
       process.once('SIGINT', stop)
       try {
-        const outcome = await pullGguf(root, gguf, { env, signal: controller.signal, onStart, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) })
+        const outcome = await pullGguf(root, gguf, { env, signal: controller.signal, onStart })
         out(`[${ENGINE_SPEAKER}] ${gguf.repo}: ${outcome.bytes} bytes on disk · sha256 verified${outcome.downloaded ? '' : ' · already in the cache'}\n`)
         return 0
       } catch (error) {
@@ -110,14 +103,14 @@ export async function runLocalEngine(argv: readonly string[], io: EngineServerIo
     }
     if (verb === 'serve') {
       const args = parseServeArgs(rest)
-      return await runServe(args, { env, home, ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.llamaServer !== undefined ? { llamaServer: io.llamaServer } : {}), ...(io.ramBytes !== undefined ? { ramBytes: io.ramBytes } : {}) })
+      return await runServe(args, { env, home })
     }
     if (verb === 'install') {
       if (rest.length !== 0) {
         err(`${USAGE}\n`)
         return 2
       }
-      const found = await installLlamaServer({ env, home, ...(io.platform !== undefined ? { platform: io.platform } : {}), ...(io.arch !== undefined ? { arch: io.arch } : {}), ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}), onLine: line => out(`[${ENGINE_SPEAKER}] ${line}\n`) })
+      const found = await installLlamaServer({ env, home, onLine: line => out(`[${ENGINE_SPEAKER}] ${line}\n`) })
       out(`[${ENGINE_SPEAKER}] ${llamaCppWords(found)} installed at ${found.binary}\n`)
       return 0
     }

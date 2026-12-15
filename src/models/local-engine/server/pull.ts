@@ -10,7 +10,6 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { acquirePidLock, noteLockRelease, releasePidLock } from '../../../platform/substrate/pidLock.js'
 
 type GgufPullIo = {
-  fetchImpl?: typeof fetch
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
   onStart?: (have: number) => void
@@ -96,7 +95,6 @@ export async function pullGguf(root: string, gguf: GgufSource, io: GgufPullIo = 
 
 async function downloadGguf(paths: ReturnType<typeof ggufPaths>, gguf: GgufSource, io: GgufPullIo): Promise<void> {
   const env = io.env ?? hostEnv()
-  const fetchImpl = io.fetchImpl ?? fetch
   let have = sizeOf(paths.incomplete)
   if (have > gguf.bytes) {
     rmSync(paths.incomplete, { force: true })
@@ -106,7 +104,7 @@ async function downloadGguf(paths: ReturnType<typeof ggufPaths>, gguf: GgufSourc
     const headers: Record<string, string> = { 'user-agent': ENGINE_USER_AGENT, ...(have > 0 ? { range: `bytes=${have}-` } : {}), ...(env.HF_TOKEN ? { authorization: `Bearer ${env.HF_TOKEN}` } : {}) }
     let response: Response
     try {
-      response = await fetchImpl(ggufDownloadUrl(gguf, env), { headers, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+      response = await fetch(ggufDownloadUrl(gguf, env), { headers, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
     } catch (error) {
       if (io.signal?.aborted) throw new GgufPullError('the download stopped; it resumes next time', true)
       throw new GgufPullError(`Hugging Face did not answer: ${error instanceof Error ? error.message : String(error)}`)
