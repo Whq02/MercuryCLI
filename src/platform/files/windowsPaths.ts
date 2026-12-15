@@ -94,17 +94,17 @@ export const GIT_BASH_REMEDY =
   'set MERCURY_GIT_BASH_PATH=<path to bash.exe> ' +
   '(for example C:\\Program Files\\Git\\bin\\bash.exe) if one is already installed, or turn the shell engine on.'
 
-export function gitBashDiscovery({ search = gitOnPath, exists = pathExists } = {}) {
+function gitBashDiscovery() {
   const pin = once(() => {
     const named = flagEnv('MERCURY_GIT_BASH_PATH')?.trim().replace(/^"(.*)"$/, '$1').trim()
     if (!named) return { path: null }
-    if (exists(named)) return { path: named }
-    if (exists(`${named}.exe`)) return { path: `${named}.exe` }
+    if (pathExists(named)) return { path: named }
+    if (pathExists(`${named}.exe`)) return { path: `${named}.exe` }
     return { path: null, missing: named }
   })
 
   const discover = memoizeWithLRU(
-    (env: NodeJS.ProcessEnv): readonly string[] => gitBashCandidatePaths(gitPaths(search(env), exists)).filter(exists),
+    (env: NodeJS.ProcessEnv): readonly string[] => gitBashCandidatePaths(gitPaths(gitOnPath(env), pathExists)).filter(pathExists),
     (env: NodeJS.ProcessEnv) => JSON.stringify([process.cwd(), env.PATH ?? env.Path, env.PATHEXT]),
     1,
   )
