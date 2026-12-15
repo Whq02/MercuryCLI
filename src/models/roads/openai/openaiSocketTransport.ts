@@ -43,8 +43,6 @@ interface SocketLike {
   on?(event: SocketEventName, handler: (payload?: unknown) => void): void
 }
 
-export type SocketOpener = (url: string, headers: Record<string, string>) => SocketLike | Promise<SocketLike>
-
 type Frame = { kind: 'message'; text: string } | { kind: 'close'; code?: number; reason?: string } | { kind: 'error'; message: string }
 
 type HeldSocket = {
@@ -80,7 +78,6 @@ function socketRoadKey(baseUrl: string, headers: Record<string, string>, owner: 
   return `${baseUrl}|${digest}|${owner}`
 }
 
-let openerOverride: SocketOpener | undefined
 
 function dropHeld(entry: HeldSocket): void {
   if (entry.idleTimer !== null) stopTimeout(entry.idleTimer)
@@ -115,8 +112,7 @@ function incrementalInput(heldInput: readonly OpenaiInputItem[] | null, nextInpu
   return nextInput.slice(heldInput.length)
 }
 
-async function openSocket(url: string, headers: Record<string, string>, opener: SocketOpener | undefined = openerOverride): Promise<SocketLike> {
-  if (opener !== undefined) return opener(url, headers)
+async function openSocket(url: string, headers: Record<string, string>): Promise<SocketLike> {
   const tlsOptions = getWebSocketTLSOptions()
   const proxyAgent = getWebSocketProxyAgent(url)
   const { default: NodeWebSocket } = await import('ws')
@@ -153,8 +149,8 @@ function armIdleClose(entry: HeldSocket): void {
   entry.idleTimer.unref?.()
 }
 
-async function connectHeld(key: string, url: string, headers: Record<string, string>, opener: SocketOpener | undefined, now: () => number): Promise<HeldSocket> {
-  const socket = await openSocket(url, { 'user-agent': getUserAgent(), ...headers }, opener)
+async function connectHeld(key: string, url: string, headers: Record<string, string>, now: () => number): Promise<HeldSocket> {
+  const socket = await openSocket(url, { 'user-agent': getUserAgent(), ...headers })
   const entry: HeldSocket = { key, socket, openedAtMs: now(), lastResponseId: undefined, heldInput: null, inFlight: false, closed: false, queue: [], waiter: null, idleTimer: null }
   await new Promise<void>((resolve, reject) => {
     let settled = false
@@ -210,7 +206,6 @@ export interface OpenaiSocketOptions {
   idleTimeoutMs?: number
   onStreamActivity?: (atMs: number) => void
   firstByte?: { cold: boolean; promptTokens: number; model: string; attempt?: number; onWait?: (wait: RequestWaitV1 | null) => void }
-  socketImpl?: SocketOpener
   now?: () => number
 }
 
@@ -241,7 +236,7 @@ export async function* streamOpenaiResponsesOverSocket(options: OpenaiSocketOpti
   }
   if (entry === undefined) {
     try {
-      entry = await connectHeld(key, url, options.headers, options.socketImpl ?? openerOverride, now)
+      entry = await connectHeld(key, url, options.headers, now)
       ledger.opened += 1
     } catch (error) {
       ledger.faults += 1

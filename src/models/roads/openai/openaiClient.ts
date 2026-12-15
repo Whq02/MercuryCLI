@@ -21,7 +21,7 @@ import {
 } from './streamCutForensics.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { logForDebugging } from '../../../platform/logs/debugLog.js'
-import { streamOpenaiResponsesOverSocket, type SocketOpener } from './openaiSocketTransport.js'
+import { streamOpenaiResponsesOverSocket } from './openaiSocketTransport.js'
 import {
   createStreamActivityRelay,
   createStreamIdleWatchdog,
@@ -324,7 +324,7 @@ export async function* streamOpenaiResponses(
 }
 
 export async function* streamOpenaiResponsesRoad(
-  options: OpenaiStreamOptions & { socket?: { owner: string; socketImpl?: SocketOpener } },
+  options: OpenaiStreamOptions & { socket?: { owner: string } },
 ): AsyncGenerator<OpenaiStreamEvent> {
   if (options.socket !== undefined) {
     const { socket, ...http } = options
@@ -337,7 +337,7 @@ export async function* streamOpenaiResponsesRoad(
       ...(http.idleTimeoutMs !== undefined ? { idleTimeoutMs: http.idleTimeoutMs } : {}),
       ...(http.onStreamActivity !== undefined ? { onStreamActivity: http.onStreamActivity } : {}),
       ...(http.firstByte !== undefined ? { firstByte: http.firstByte } : {}),
-      ...(socket.socketImpl !== undefined ? { socketImpl: socket.socketImpl } : {}),
+
     })
     if (outcome.kind === 'served') return
     logForDebugging(`[openai-socket] ${outcome.why} — the request rides HTTP`)
