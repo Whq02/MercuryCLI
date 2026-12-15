@@ -29,10 +29,10 @@ export function rememberedDoors(folder: string, owner: string): ReadonlyMap<stri
   return doors
 }
 
-async function askMachine(peer: SiblingDoor): Promise<Door['machine'] | null> {
+async function askMachine(peer: SiblingDoor, withinMs: number): Promise<Door['machine'] | null> {
   if (!peer.online) return null
   try {
-    const response = await fetch(peer.origin + MACHINE_PATH, { redirect: 'error', signal: AbortSignal.timeout(3000) })
+    const response = await fetch(peer.origin + MACHINE_PATH, { redirect: 'error', signal: AbortSignal.timeout(withinMs) })
     if (!response.ok || !response.headers.get('content-type')?.startsWith('application/json')) {
       await response.body?.cancel()
       return null
@@ -59,11 +59,14 @@ export function machineList(door: Door) {
     const owner = loginDigest(phone.login)
     const siblings = await siblingDoors(443, owner)
     const others = siblings.filter(peer => peer.id !== phone.id)
-    const answers = await Promise.all(others.map(async peer => ({ peer, answer: await askMachine(peer) })))
+    const answers = await Promise.all(others.map(async peer => {
+      const key = `${owner}:${peer.id}`
+      const answer = await askMachine(peer, known.has(key) ? 3000 : 1000)
+      return { peer, key, answer }
+    }))
     const listed = new Map<MachineId, ListedMachine>([[local.id, local]])
     let changed = false
-    for (const { peer, answer } of answers) {
-      const key = `${owner}:${peer.id}`
+    for (const { peer, key, answer } of answers) {
       const previous = known.get(key)
       const identity = answer ?? previous
       if (!identity || identity.id === local.id) continue
