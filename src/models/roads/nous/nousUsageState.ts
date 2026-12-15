@@ -4,7 +4,6 @@ import { credentialFingerprint } from '../../sign-in/account-ledger/credentialId
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { nousAccountIdentity, nousAccountUrl, resolveNousCredential, type NousCredentialSource } from './nousAccounts.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
 interface NousSubscriptionFacts {
@@ -50,25 +49,21 @@ let observed: NousObservedAccount | null = null
 let failure: NousAccountFailure | null = null
 let observedIdentity = 'none'
 
-function activeIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return nousAccountIdentity(env)
-}
-
-function dropIfStale(env: NodeJS.ProcessEnv = hostEnv()): void {
-  if (observedIdentity !== activeIdentity(env)) {
+function dropIfStale(): void {
+  if (observedIdentity !== nousAccountIdentity()) {
     observed = null
     failure = null
     observedIdentity = 'none'
   }
 }
 
-export function nousObservedAccount(env: NodeJS.ProcessEnv = hostEnv()): NousObservedAccount | null {
-  dropIfStale(env)
+export function nousObservedAccount(): NousObservedAccount | null {
+  dropIfStale()
   return observed
 }
 
-export function nousAccountFailure(env: NodeJS.ProcessEnv = hostEnv()): NousAccountFailure | null {
-  dropIfStale(env)
+export function nousAccountFailure(): NousAccountFailure | null {
+  dropIfStale()
   return failure
 }
 
@@ -140,19 +135,13 @@ type NousAccountProbe =
 
 const PROBE_TIMEOUT_MS = 10_000
 
-export interface NousUsageIo {
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}
-
-export async function fetchNousAccount(key: string, io?: NousUsageIo, source: NousCredentialSource = 'stored', identityOverride?: string): Promise<NousAccountProbe> {
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
-  const proxyOptions = io?.fetchImpl ? {} : getProxyFetchOptions()
-  const now = io?.now?.() ?? Date.now()
+export async function fetchNousAccount(key: string, source: NousCredentialSource = 'stored', identityOverride?: string): Promise<NousAccountProbe> {
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
+  const now = Date.now()
   const identity = identityOverride ?? credentialFingerprint(key)
   try {
-    const response = await fetchWithProviderDeadline(fetchImpl, 'nous', PROBE_TIMEOUT_MS, nousAccountUrl(io?.env ?? hostEnv()), {
+    const response = await fetchWithProviderDeadline(fetchImpl, 'nous', PROBE_TIMEOUT_MS, nousAccountUrl(), {
       method: 'GET',
       headers: { accept: 'application/json', authorization: `Bearer ${key}`, 'user-agent': getUserAgent() },
       ...(proxyOptions as Record<string, unknown>),
@@ -192,24 +181,23 @@ export async function fetchNousAccount(key: string, io?: NousUsageIo, source: No
 const REFRESH_TTL_MS = USAGE_POLL_TTL_MS
 let inFlight: Promise<NousObservedAccount | null> | null = null
 
-export function refreshNousAccount(io?: NousUsageIo & { force?: boolean }): Promise<NousObservedAccount | null> {
-  const now = io?.now?.() ?? Date.now()
-  const env = io?.env ?? hostEnv()
-  dropIfStale(env)
+export function refreshNousAccount(io?: { force?: boolean }): Promise<NousObservedAccount | null> {
+  const now = Date.now()
+  dropIfStale()
   const anchor = observed?.observedAtMs ?? failure?.atMs
   if (!io?.force && anchor !== undefined && now - anchor < REFRESH_TTL_MS) return Promise.resolve(observed)
   if (inFlight) return inFlight
   const work = (async (): Promise<NousObservedAccount | null> => {
     await nextMicrotask()
     try {
-      const credential = await resolveNousCredential(io)
+      const credential = await resolveNousCredential()
       if (!credential) return observed
-      await fetchNousAccount(credential.key, io, credential.source, activeIdentity(env))
+      await fetchNousAccount(credential.key, credential.source, nousAccountIdentity())
       return observed
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       failure = { kind: 'unreachable', atMs: now, message }
-      observedIdentity = activeIdentity(env)
+      observedIdentity = nousAccountIdentity()
       return observed
     } finally {
       inFlight = null

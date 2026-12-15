@@ -24,12 +24,12 @@ const nousLaneProfile: CompatLaneProfile = {
   providerLabel: 'Nous Portal',
   resolveCredential: async () => {
     const credential = await resolveNousCredential()
-    return credential ? { apiKey: credential.key, requestUrl: nousChatCompletionsUrl(undefined, credential.source) } : undefined
+    return credential ? { apiKey: credential.key, requestUrl: nousChatCompletionsUrl(credential.source) } : undefined
   },
   recoverCredential: async () => {
     if (!configuredProviderKeyCommand('nous')) return null
     const fresh = recoverProviderKeyCommand('nous')
-    return fresh ? { apiKey: fresh, requestUrl: nousChatCompletionsUrl(undefined, 'stored') } : undefined
+    return fresh ? { apiKey: fresh, requestUrl: nousChatCompletionsUrl('stored') } : undefined
   },
   get credentialHint(): string {
     const failure = providerKeyCommandFailure('nous')
@@ -63,8 +63,8 @@ const nousSigninLaneProfile: CompatLaneProfile = {
   recoverCredential: async () => {
     if (resolveNousAccount()?.kind !== 'signin') return undefined
     try {
-      const tokens = await refreshNousTokens(undefined, true)
-      return tokens?.refreshToken ? { apiKey: tokens.accessToken, requestUrl: nousChatCompletionsUrl(undefined, 'signin') } : undefined
+      const tokens = await refreshNousTokens(true)
+      return tokens?.refreshToken ? { apiKey: tokens.accessToken, requestUrl: nousChatCompletionsUrl('signin') } : undefined
     } catch (error) {
       passedOver(error)
       return undefined

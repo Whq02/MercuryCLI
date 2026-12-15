@@ -6,6 +6,7 @@ import type { ModelOption } from '../../catalogue/modelOptions.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { bumpCatalogueEpoch } from '../catalogueEpoch.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { catalogueTrafficVerdict, connectToBrowseReason } from '../catalogueGate.js'
 import { catalogueBodyJson, modelsEndpointUnreachable } from '../catalogueBody.js'
 import { canonicalWireModelId, declaredRouteOf, healListedCatalogueRowId, qualifiedWireId } from '../routeLaw.js'
@@ -13,7 +14,6 @@ import { OPENROUTER_REASONING_EFFORTS } from '../openaicompat/compatWire.js'
 import { nousApiBase, nousAccountIdentity, resolveNousAccount, resolveNousCredentialSnapshot, type NousCredentialSource } from './nousAccounts.js'
 import { NOUS_SIGNIN_EXPIRED_LINE } from './nousOauth.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const CATALOGUE_FETCH_TIMEOUT_MS = 15_000
 const NOUS_CATALOGUE_TTL_MS = 5 * 60_000
@@ -113,13 +113,12 @@ function decodeNousModel(raw: unknown): NousLiveModel | undefined {
   }
 }
 
-export async function fetchNousLiveModels(opts: {
+async function fetchNousLiveModels(opts: {
   baseUrl: string
   key: string
-  fetchImpl?: typeof fetch
 }): Promise<{ models: NousLiveModel[]; fetchedAtMs: number }> {
-  const fetchImpl = opts.fetchImpl ?? getApiFetch()
-  const proxyOptions = opts.fetchImpl ? {} : getProxyFetchOptions()
+  const fetchImpl = getApiFetch()
+  const proxyOptions = getProxyFetchOptions()
   let response: Response
   try {
     response = await fetchWithProviderDeadline(fetchImpl, 'nous', CATALOGUE_FETCH_TIMEOUT_MS, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
@@ -172,26 +171,19 @@ export function getCachedNousCatalogue(env: NodeJS.ProcessEnv = hostEnv()): Nous
   return catalogueCache.get(catalogueIdentity(env)) ?? null
 }
 
-export function refreshNousCatalogue(opts?: {
-  force?: boolean
-  fetchImpl?: typeof fetch
-  env?: NodeJS.ProcessEnv
-  now?: () => number
-}): Promise<NousCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
-  const key = resolveNousCredentialSnapshot(env)
-  const identity = catalogueIdentity(env)
+export function refreshNousCatalogue(opts?: { force?: boolean }): Promise<NousCatalogueSnapshot | null> {
+  const key = resolveNousCredentialSnapshot()
+  const identity = catalogueIdentity(hostEnv())
   const cached = key ? catalogueCache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('nous', env).allowed) return Promise.resolve(cached)
+  if (!key || !catalogueTrafficVerdict('nous').allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < NOUS_CATALOGUE_TTL_MS) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < NOUS_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<NousCatalogueSnapshot | null> => {
     try {
-      const result = await fetchNousLiveModels({ baseUrl: nousApiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-      const snapshot: NousCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: now() }
+      const result = await fetchNousLiveModels({ baseUrl: nousApiBase(), key: key.key })
+      const snapshot: NousCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: Date.now() }
       catalogueCache.set(identity, snapshot)
       return snapshot
     } catch (error) {
@@ -199,7 +191,7 @@ export function refreshNousCatalogue(opts?: {
         keySource: key.source,
         models: cached?.models ?? [],
         fetchedAtMs: cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(),
+        lastAttemptAtMs: Date.now(),
         lastError: error instanceof Error ? error.message : String(error),
       }
       catalogueCache.set(identity, snapshot)
@@ -220,27 +212,27 @@ type NousAvailability =
   | { state: 'disabled'; why: NousDisabledWhy; reason: string }
   | { state: 'ready'; ids: string[]; modelCount: number; source: string; keySource?: 'env' | 'stored'; fetchedAtMs: number }
 
-export function getNousAvailability(env: NodeJS.ProcessEnv = hostEnv()): NousAvailability {
-  const account = resolveNousAccount(env)
+export function getNousAvailability(): NousAvailability {
+  const account = resolveNousAccount()
   if (!account) return { state: 'disabled', why: 'no-account', reason: `${connectToBrowseReason('nous')} — /logins nous connects` }
   if (account.expired) return { state: 'disabled', why: 'auth-invalid', reason: NOUS_SIGNIN_EXPIRED_LINE }
-  const snapshot = getCachedNousCatalogue(env)
-  const verdict = catalogueTrafficVerdict('nous', env)
+  const snapshot = getCachedNousCatalogue()
+  const verdict = catalogueTrafficVerdict('nous')
   if (!verdict.allowed && (!snapshot || snapshot.models.length === 0)) return { state: 'disabled', why: 'traffic-off', reason: verdict.reason }
   if (!snapshot) {
-    void refreshNousCatalogue({ env }).catch(passedOver)
+    void refreshNousCatalogue().catch(passedOver)
     return { state: 'disabled', why: 'catalogue-pending', reason: 'live catalogue not fetched yet — retry shortly' }
   }
   if (snapshot.models.length === 0 && snapshot.lastError) {
-    void refreshNousCatalogue({ env }).catch(passedOver)
+    void refreshNousCatalogue().catch(passedOver)
     if (/refused the credential/.test(snapshot.lastError)) {
       return { state: 'disabled', why: 'auth-invalid', reason: 'the Nous Portal key was refused — /logins nous stores another' }
     }
-    const overrideBase = flagEnv('MERCURY_NOUS_API_BASE', env)?.trim()
+    const overrideBase = flagEnv('MERCURY_NOUS_API_BASE')?.trim()
     return { state: 'disabled', why: 'catalogue-error', reason: `live catalogue unreachable (${snapshot.lastError})${overrideBase ? ` · base override ${overrideBase}` : ''}` }
   }
   if (snapshot.models.length === 0) return { state: 'disabled', why: 'no-models', reason: 'the live catalogue listed no models for this key' }
-  const overrideBase = flagEnv('MERCURY_NOUS_API_BASE', env)?.trim()
+  const overrideBase = flagEnv('MERCURY_NOUS_API_BASE')?.trim()
   return {
     state: 'ready',
     ids: snapshot.models.map(m => m.id),
@@ -251,42 +243,42 @@ export function getNousAvailability(env: NodeJS.ProcessEnv = hostEnv()): NousAva
   }
 }
 
-export function nousListedModel(model: string, env: NodeJS.ProcessEnv = hostEnv()): NousLiveModel | undefined {
+export function nousListedModel(model: string): NousLiveModel | undefined {
   if (declaredRouteOf(model) !== 'nous') return undefined
-  const snapshot = getCachedNousCatalogue(env)
+  const snapshot = getCachedNousCatalogue()
   if (!snapshot || snapshot.models.length === 0) return undefined
   const verdict = canonicalWireModelId(model)
   const slug = (verdict.ok ? verdict.wireId : qualifiedWireId(model)).toLowerCase()
   return snapshot.models.find(m => m.id.toLowerCase() === slug)
 }
 
-export function nousContextWindowFor(model: string, env: NodeJS.ProcessEnv = hostEnv()): { window: number; source: 'live-current' } | undefined {
-  const listed = nousListedModel(model, env)
+export function nousContextWindowFor(model: string): { window: number; source: 'live-current' } | undefined {
+  const listed = nousListedModel(model)
   return listed?.contextLength !== undefined && listed.contextLength > 0 ? { window: listed.contextLength, source: 'live-current' } : undefined
 }
 
-export function nousMaxCompletionTokensFor(model: string, env: NodeJS.ProcessEnv = hostEnv()): number | undefined {
-  const listed = nousListedModel(model, env)
+export function nousMaxCompletionTokensFor(model: string): number | undefined {
+  const listed = nousListedModel(model)
   return listed?.maxCompletionTokens !== undefined && listed.maxCompletionTokens > 0 ? listed.maxCompletionTokens : undefined
 }
 
-export function nousEffortVocabularyFor(model: string, env: NodeJS.ProcessEnv = hostEnv()): readonly string[] {
-  const listed = nousListedModel(model, env)
+export function nousEffortVocabularyFor(model: string): readonly string[] {
+  const listed = nousListedModel(model)
   if (!listed) return []
   const stated = listed.reasoning?.supportedEfforts
   if (stated !== undefined) return stated.filter(level => OPENROUTER_REASONING_EFFORTS.includes(level))
   return listed.supportedParameters?.includes('reasoning') ? OPENROUTER_REASONING_EFFORTS : []
 }
 
-export function nousDeclaresTools(model: string, env: NodeJS.ProcessEnv = hostEnv()): boolean | undefined {
-  const listed = nousListedModel(model, env)
+export function nousDeclaresTools(model: string): boolean | undefined {
+  const listed = nousListedModel(model)
   if (!listed?.supportedParameters) return undefined
   return listed.supportedParameters.includes('tools')
 }
 
-export function nousWireModelId(modelId: string, env: NodeJS.ProcessEnv = hostEnv()): string {
+export function nousWireModelId(modelId: string): string {
   const slug = qualifiedWireId(modelId)
-  const snapshot = getCachedNousCatalogue(env)
+  const snapshot = getCachedNousCatalogue()
   if (!snapshot || snapshot.models.length === 0) return slug
   const listed = new Map(snapshot.models.map(m => [m.id.toLowerCase(), m.id]))
   const direct = listed.get(slug.trim().toLowerCase())
@@ -325,8 +317,8 @@ function headFirst(models: NousLiveModel[]): NousLiveModel[] {
   return [...head, ...plain, ...variants]
 }
 
-export function getNousModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
-  const availability = getNousAvailability(env)
+export function getNousModelOptions(): ModelOption[] {
+  const availability = getNousAvailability()
   if (availability.state === 'disabled') {
     const signIn = availability.why === 'no-account' || availability.why === 'auth-invalid'
     return [
@@ -355,7 +347,7 @@ export function getNousModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOp
     ]
   }
   const rows: ModelOption[] = []
-  const snapshot = getCachedNousCatalogue(env)
+  const snapshot = getCachedNousCatalogue()
   const models = snapshot?.models ?? []
   if (snapshot?.lastError && snapshot.fetchedAtMs > 0) {
     const ageMin = Math.max(1, Math.round((Date.now() - snapshot.fetchedAtMs) / 60_000))
@@ -381,10 +373,10 @@ export function getNousModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOp
   return rows
 }
 
-export function getNousFullModelOptions(env: NodeJS.ProcessEnv = hostEnv()): ModelOption[] {
-  const availability = getNousAvailability(env)
+export function getNousFullModelOptions(): ModelOption[] {
+  const availability = getNousAvailability()
   if (availability.state !== 'ready') return []
-  const models = getCachedNousCatalogue(env)?.models ?? []
+  const models = getCachedNousCatalogue()?.models ?? []
   return nousCatalogueRows(headFirst(models), availability.source, models.length)
 }
 

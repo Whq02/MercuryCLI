@@ -4,8 +4,8 @@ import { recordSignIn } from '../../sign-in/account-ledger/signInLedger.js'
 import { sleep } from '../../../platform/async/sleep.js'
 import { NOUS_API_KEY_ENV, nousApiBase, nousSigninIdentity } from './nousAccounts.js'
 import { peekNousClient } from './nousClientContract.js'
-import { nousAuthPathForDisplay, pollNousDeviceToken, startNousDeviceAuth, writeNousTokens, writePreferredNousSource, type NousDeviceAuthStart, type NousOauthIo, type NousTokens } from './nousOauth.js'
-import { fetchNousAccount, nousCreditsDisplay, type NousObservedAccount, type NousUsageIo } from './nousUsageState.js'
+import { nousAuthPathForDisplay, pollNousDeviceToken, startNousDeviceAuth, writeNousTokens, writePreferredNousSource, type NousDeviceAuthStart, type NousTokens } from './nousOauth.js'
+import { fetchNousAccount, nousCreditsDisplay, type NousObservedAccount } from './nousUsageState.js'
 import { passedOverAs } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
@@ -33,8 +33,7 @@ function nousAccountReceiptLine(account: NousObservedAccount): string {
   return parts.length > 0 ? parts.join(' · ') : 'the Portal account endpoint answered (no plan or credit figures stated)'
 }
 
-export async function storeNousApiKeyLogin(key: string, io?: NousUsageIo): Promise<NousKeyLoginOutcome> {
-  const env = io?.env ?? hostEnv()
+export async function storeNousApiKeyLogin(key: string): Promise<NousKeyLoginOutcome> {
   const restoreAuthFile = credentialFileRestorer(nousAuthPathForDisplay())
   try {
     writePreferredNousSource('api-key')
@@ -47,9 +46,9 @@ export async function storeNousApiKeyLogin(key: string, io?: NousUsageIo): Promi
   } catch (error) {
     return { ok: false, stored: false, receipt: `Could not store the key: ${errorMessageWithCause(error)}` }
   }
-  const shadowNote = env[NOUS_API_KEY_ENV]?.trim() ? ` NOTE: ${NOUS_API_KEY_ENV} is set in the environment and WINS over the store this session.` : ''
-  const ride = `Requests ride ${nousApiBase(env)} against the Portal credits or subscription behind the key (portal.nousresearch.com manages both); the Portal rows join /model.`
-  const probe = await fetchNousAccount(key, io)
+  const shadowNote = hostEnv()[NOUS_API_KEY_ENV]?.trim() ? ` NOTE: ${NOUS_API_KEY_ENV} is set in the environment and WINS over the store this session.` : ''
+  const ride = `Requests ride ${nousApiBase()} against the Portal credits or subscription behind the key (portal.nousresearch.com manages both); the Portal rows join /model.`
+  const probe = await fetchNousAccount(key)
   if (probe.state === 'confirmed') {
     return {
       ok: true,
@@ -77,31 +76,29 @@ export type NousDeviceLoginEvent =
   | { phase: 'waiting'; start: NousDeviceAuthStart; polls: number; note?: string }
 
 export async function runNousDeviceLogin(args: {
-  io?: NousOauthIo
   cancelled?: () => boolean
   onEvent?: (event: NousDeviceLoginEvent) => void
 } = {}): Promise<{ ok: boolean; receipt: string; settledAfterCancel?: true }> {
   const cancelled = args.cancelled ?? (() => false)
-  const now = args.io?.now ?? Date.now
   const fail = (what: string): { ok: false; receipt: string } => ({ ok: false, receipt: `${what} — nothing stored. ${NOUS_KEY_LEG_OFFER}` })
   args.onEvent?.({ phase: 'starting' })
-  await peekNousClient(args.io).catch(passedOverAs(undefined))
+  await peekNousClient().catch(passedOverAs(undefined))
   if (cancelled()) return { ok: false, receipt: `Nous Portal sign-in cancelled — nothing stored. ${NOUS_KEY_LEG_OFFER}` }
   let start: NousDeviceAuthStart
   try {
-    start = await startNousDeviceAuth(args.io)
+    start = await startNousDeviceAuth()
   } catch (error) {
     return fail(`Nous Portal sign-in could not start: ${errorMessageWithCause(error)}`)
   }
   let polls = 0
   let interval = start.intervalSec
   args.onEvent?.({ phase: 'waiting', start, polls })
-  while (!cancelled() && now() < start.expiresAtMs) {
-    await sleep(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - now())))
-    if (cancelled() || now() >= start.expiresAtMs) break
+  while (!cancelled() && Date.now() < start.expiresAtMs) {
+    await sleep(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - Date.now())))
+    if (cancelled() || Date.now() >= start.expiresAtMs) break
     let result: Awaited<ReturnType<typeof pollNousDeviceToken>>
     try {
-      result = await pollNousDeviceToken(start, args.io)
+      result = await pollNousDeviceToken(start)
     } catch {
       args.onEvent?.({ phase: 'waiting', start, polls: ++polls, note: 'the Portal did not answer the approval check — waiting until the code expires.' })
       continue
@@ -126,15 +123,15 @@ export async function runNousDeviceLogin(args: {
     }
     const late = (): { ok: boolean; receipt: string; settledAfterCancel: true } => ({ ok: true, settledAfterCancel: true, receipt: 'Nous Portal sign-in completed after cancel — the approved sign-in is stored; /accounts removes it.' })
     if (cancelled()) return late()
-    const probe = await fetchNousAccount(approved.accessToken, args.io as NousUsageIo | undefined, 'signin', nousSigninIdentity(approved))
+    const probe = await fetchNousAccount(approved.accessToken, 'signin', nousSigninIdentity(approved))
     if (cancelled()) return late()
     const note = probe.state === 'confirmed'
       ? nousAccountReceiptLine(probe.account)
       : probe.state === 'refused'
         ? `UNVERIFIED — the Portal account endpoint answered HTTP ${probe.status}; the first turn proves the sign-in`
         : 'UNVERIFIED — the Portal account endpoint did not answer; the first turn proves the sign-in'
-    const shadow = (args.io?.env ?? hostEnv())[NOUS_API_KEY_ENV]?.trim() ? ` NOTE: ${NOUS_API_KEY_ENV} is set and wins over this sign-in.` : ''
-    return { ok: true, receipt: `Nous Portal sign-in stored (auth-scoped, mode 600) · ${note}. Requests ride ${nousApiBase(args.io?.env ?? hostEnv(), approved)} on the account's credits or subscription; /usage reads the plan and credits; /accounts manages it.${shadow}` }
+    const shadow = hostEnv()[NOUS_API_KEY_ENV]?.trim() ? ` NOTE: ${NOUS_API_KEY_ENV} is set and wins over this sign-in.` : ''
+    return { ok: true, receipt: `Nous Portal sign-in stored (auth-scoped, mode 600) · ${note}. Requests ride ${nousApiBase(hostEnv(), approved)} on the account's credits or subscription; /usage reads the plan and credits; /accounts manages it.${shadow}` }
   }
   return cancelled() ? { ok: false, receipt: `Nous Portal sign-in cancelled — nothing stored. ${NOUS_KEY_LEG_OFFER}` } : fail('Nous Portal sign-in code expired before it was approved')
 }

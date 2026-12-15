@@ -2,7 +2,7 @@ import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { readStoredNousApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
 import { resolveProviderKeyCommand } from '../providerKeyCommand.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
-import { NousRefreshRefusedError, nousStoredTokens, nousSigninRefusal, readPreferredNousSource, refreshNousTokens, type NousOauthIo, type NousTokens } from './nousOauth.js'
+import { NousRefreshRefusedError, nousStoredTokens, nousSigninRefusal, readPreferredNousSource, refreshNousTokens, type NousTokens } from './nousOauth.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const NOUS_API_BASE_URL = 'https://inference-api.nousresearch.com/v1'
@@ -16,16 +16,16 @@ export function nousApiBase(env: NodeJS.ProcessEnv = hostEnv(), tokens?: NousTok
   return (flagEnv('MERCURY_NOUS_API_BASE', env)?.trim() || tokens?.inferenceBase || NOUS_API_BASE_URL).replace(/\/+$/, '')
 }
 
-export function nousChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv(), source: NousCredentialSource = 'stored'): string {
-  return `${nousApiBase(env, source === 'signin' ? nousStoredTokens() : undefined)}/chat/completions`
+export function nousChatCompletionsUrl(source: NousCredentialSource = 'stored'): string {
+  return `${nousApiBase(hostEnv(), source === 'signin' ? nousStoredTokens() : undefined)}/chat/completions`
 }
 
-export function nousPortalBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return (flagEnv('MERCURY_NOUS_PORTAL_BASE', env)?.trim() || NOUS_PORTAL_BASE_URL).replace(/\/+$/, '')
+export function nousPortalBase(): string {
+  return (flagEnv('MERCURY_NOUS_PORTAL_BASE')?.trim() || NOUS_PORTAL_BASE_URL).replace(/\/+$/, '')
 }
 
-export function nousAccountUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${nousPortalBase(env)}/api/oauth/account`
+export function nousAccountUrl(): string {
+  return `${nousPortalBase()}/api/oauth/account`
 }
 
 export function resolveNousApiKey(
@@ -82,22 +82,21 @@ export function resolveNousCredentialSnapshot(env: NodeJS.ProcessEnv = hostEnv()
   return resolveNousApiKey(env)
 }
 
-export async function resolveNousCredential(io?: NousOauthIo): Promise<{ key: string; source: NousCredentialSource } | undefined> {
-  const env = io?.env ?? hostEnv()
-  if (signinWins(env)) {
+export async function resolveNousCredential(): Promise<{ key: string; source: NousCredentialSource } | undefined> {
+  if (signinWins(hostEnv())) {
     if (nousSigninRefusal() !== undefined) return undefined
     let tokens: NousTokens | undefined
     try {
-      tokens = await refreshNousTokens(io)
+      tokens = await refreshNousTokens()
     } catch (error) {
       if (error instanceof NousRefreshRefusedError) return undefined
       const stored = nousStoredTokens()
-      const now = io?.now?.() ?? Date.now()
+      const now = Date.now()
       tokens = stored?.refreshToken && stored.expiresAtMs !== undefined && stored.expiresAtMs > now ? stored : undefined
     }
     return tokens?.refreshToken ? { key: tokens.accessToken, source: 'signin' } : undefined
   }
-  return resolveNousApiKey(env)
+  return resolveNousApiKey()
 }
 
 export function nousSigninIdentity(tokens: NousTokens | undefined): string {

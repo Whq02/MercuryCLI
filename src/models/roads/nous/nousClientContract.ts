@@ -7,7 +7,6 @@ import { getUserAgent } from '../requestHeaders.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getEssentialTrafficOnlyReason } from '../privacyLevel.js'
 import { passedOver, passedOverAs } from '../../../platform/errors/passedOver.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../../../platform/async/timers.js'
 import { compareClientContractVersions, readAnswerText } from '../../../engine/requests/clientContractLearned.js'
 
@@ -52,12 +51,6 @@ type NousClientSourceAnswer = { ok: true; facts: NousClientFacts; from: string }
 export type NousClientPeek =
   | { kind: 'read'; answer: NousClientSourceAnswer; learned: boolean }
   | { kind: 'skipped'; why: 'traffic-off' | 'today' | 'in-flight' | 'proof-shape' }
-
-export interface NousClientIo {
-  env?: NodeJS.ProcessEnv
-  fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
-  now?: () => number
-}
 
 function isoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10)
@@ -151,17 +144,17 @@ export function presentedNousClient(): NousClientPresented {
   return { clientId: NOUS_PORTAL_CLIENT_ID, scope: NOUS_PORTAL_SIGNIN_SCOPE, release: NOUS_CLIENT_CONTRACT_RELEASE, source: 'constant', asOf: NOUS_CLIENT_CONTRACT_AS_OF }
 }
 
-export function nousClientSourceBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  const pinned = (env === hostEnv() ? flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE') : flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE', env))?.trim()
+function nousClientSourceBase(): string {
+  const pinned = flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE')?.trim()
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : NOUS_CLIENT_SOURCE_DEFAULT_BASE
 }
 
-function nousClientReleaseUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${nousClientSourceBase(env)}/repos/${NOUS_CLIENT_SOURCE_REPO}/releases/latest`
+function nousClientReleaseUrl(): string {
+  return `${nousClientSourceBase()}/repos/${NOUS_CLIENT_SOURCE_REPO}/releases/latest`
 }
 
-function nousClientSourceUrl(tag: string, env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${nousClientSourceBase(env)}/repos/${NOUS_CLIENT_SOURCE_REPO}/contents/${NOUS_CLIENT_SOURCE_FILE}?ref=${encodeURIComponent(tag)}`
+function nousClientSourceUrl(tag: string): string {
+  return `${nousClientSourceBase()}/repos/${NOUS_CLIENT_SOURCE_REPO}/contents/${NOUS_CLIENT_SOURCE_FILE}?ref=${encodeURIComponent(tag)}`
 }
 
 function decodeNousClientFacts(text: string, release: string): NousClientFacts | undefined {
@@ -177,8 +170,8 @@ function releaseOfTag(tag: unknown): string | undefined {
   return isRelease(bare) ? bare : undefined
 }
 
-async function readSource(url: string, accept: string, io: NousClientIo | undefined, signal: AbortSignal): Promise<{ ok: true; text: string } | { ok: false; words: string }> {
-  const fetchImpl = io?.fetchImpl ?? getApiFetch()
+async function readSource(url: string, accept: string, signal: AbortSignal): Promise<{ ok: true; text: string } | { ok: false; words: string }> {
+  const fetchImpl = getApiFetch()
   let response: Response
   try {
     response = await fetchImpl(url, {
@@ -186,7 +179,7 @@ async function readSource(url: string, accept: string, io: NousClientIo | undefi
       headers: { accept, 'user-agent': getUserAgent() },
       redirect: 'follow',
       signal,
-      ...(io?.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) {
     if (signal.aborted) return { ok: false, words: `timeout after ${NOUS_CLIENT_SOURCE_DEADLINE_MS / 1000} s` }
@@ -202,13 +195,12 @@ async function readSource(url: string, accept: string, io: NousClientIo | undefi
   return { ok: true, text }
 }
 
-async function readNousClientFromSource(io?: NousClientIo): Promise<NousClientSourceAnswer> {
-  const env = io?.env ?? hostEnv()
+async function readNousClientFromSource(): Promise<NousClientSourceAnswer> {
   const controller = new AbortController()
   const timer = startTimeout(() => controller.abort(), NOUS_CLIENT_SOURCE_DEADLINE_MS)
   timer.unref?.()
   try {
-    const release = await readSource(nousClientReleaseUrl(env), 'application/vnd.github+json', io, controller.signal)
+    const release = await readSource(nousClientReleaseUrl(), 'application/vnd.github+json', controller.signal)
     if (!release.ok) return { ok: false, words: `the release list: ${release.words}` }
     let tag: unknown
     try {
@@ -218,11 +210,11 @@ async function readNousClientFromSource(io?: NousClientIo): Promise<NousClientSo
     }
     const version = releaseOfTag(tag)
     if (version === undefined) return { ok: false, words: 'the release list named no three-part release' }
-    const source = await readSource(nousClientSourceUrl(String(tag), env), 'application/vnd.github.raw+json', io, controller.signal)
+    const source = await readSource(nousClientSourceUrl(String(tag)), 'application/vnd.github.raw+json', controller.signal)
     if (!source.ok) return { ok: false, words: `the release's source: ${source.words}` }
     const facts = decodeNousClientFacts(source.text, version)
     if (facts === undefined) return { ok: false, words: `the release's source named no client id or scope` }
-    return { ok: true, facts, from: nousClientSourceUrl(String(tag), env) }
+    return { ok: true, facts, from: nousClientSourceUrl(String(tag)) }
   } finally {
     stopTimeout(timer)
   }
@@ -230,18 +222,16 @@ async function readNousClientFromSource(io?: NousClientIo): Promise<NousClientSo
 
 let peekInFlight: Promise<NousClientPeek> | null = null
 
-export function peekNousClient(io?: NousClientIo & { force?: boolean }): Promise<NousClientPeek> {
+export function peekNousClient(): Promise<NousClientPeek> {
   if (peekInFlight) return peekInFlight
-  const env = io?.env ?? hostEnv()
-  const now = io?.now ?? Date.now
-  if (getEssentialTrafficOnlyReason(env) !== null) return Promise.resolve({ kind: 'skipped', why: 'traffic-off' })
+  if (getEssentialTrafficOnlyReason() !== null) return Promise.resolve({ kind: 'skipped', why: 'traffic-off' })
   const before = readNousClientRecord()
-  const at = now()
-  if (!io?.force && before.lastPeekAtMs !== undefined && at - before.lastPeekAtMs >= 0 && at - before.lastPeekAtMs < NOUS_CLIENT_PEEK_EVERY_MS) {
+  const at = Date.now()
+  if (before.lastPeekAtMs !== undefined && at - before.lastPeekAtMs >= 0 && at - before.lastPeekAtMs < NOUS_CLIENT_PEEK_EVERY_MS) {
     return Promise.resolve({ kind: 'skipped', why: 'today' })
   }
   const work = (async (): Promise<NousClientPeek> => {
-    const answer = await readNousClientFromSource(io)
+    const answer = await readNousClientFromSource()
     const read = readNousClientRecordState()
     if (read.state === 'unreadable') {
       passedOver(read.error)
@@ -249,7 +239,7 @@ export function peekNousClient(io?: NousClientIo & { force?: boolean }): Promise
     }
     const fresh = read.record
     if (!answer.ok) {
-      try { writeNousClientRecord({ ...fresh, lastFailure: { atMs: now(), words: answer.words.slice(0, 256) } }) } catch (error) { passedOver(error) }
+      try { writeNousClientRecord({ ...fresh, lastFailure: { atMs: Date.now(), words: answer.words.slice(0, 256) } }) } catch (error) { passedOver(error) }
       return { kind: 'read', answer, learned: false }
     }
     const floor =
@@ -257,9 +247,9 @@ export function peekNousClient(io?: NousClientIo & { force?: boolean }): Promise
         ? fresh.learned.release
         : NOUS_CLIENT_CONTRACT_RELEASE
     const newest = compareClientContractVersions(answer.facts.release, floor) > 0
-    const next: NousClientRecord = { ...fresh, lastPeekAtMs: now() }
+    const next: NousClientRecord = { ...fresh, lastPeekAtMs: Date.now() }
     delete next.lastFailure
-    if (newest) next.learned = { ...answer.facts, learnedAtMs: now(), from: answer.from }
+    if (newest) next.learned = { ...answer.facts, learnedAtMs: Date.now(), from: answer.from }
     let persisted = false
     try {
       writeNousClientRecord(next)
