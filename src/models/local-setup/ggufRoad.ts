@@ -145,7 +145,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     let engine = choice.known?.engine
     let verdict = choice.known?.verdict.words
     while (engine === undefined) {
-      const { asset, short } = await pickLlamaRelease({ platform: io.platform })
+      const { asset, short } = await pickLlamaRelease()
       const judged = [...choice.refused, ...choice.unchecked].map(row => `${row.verdict.words} (${row.engine.path})`)
       const words = [said, ...judged].filter(Boolean).join(' · ') || 'no llama.cpp on this machine'
       const pinLoads = llamaPinLoads(headers)

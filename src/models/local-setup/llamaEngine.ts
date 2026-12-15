@@ -175,7 +175,7 @@ export function llamaFetchWords(asset: LlamaReleaseAsset, io: Pick<ResolvedSetup
 
 export async function llamaFetchChoice(asset: LlamaReleaseAsset, seam: SetupIo): Promise<{ words: string; note: string }> {
   const io = resolveSetupIo(seam)
-  const keep = await keptLlamaServer({ platform: io.platform, home: io.home, env: io.env })
+  const keep = await keptLlamaServer({ home: io.home, env: io.env })
   return { words: `fetch llama.cpp ${LLAMACPP_RELEASE.build} (${bytesWords(llamaFetchBytes(asset))}) to Mercury's own folder`, note: `${llamaFetchNames(asset)} ${llamaFetchSource(asset, llamaRuntimeBin(io.home, io.platform, io.env))}${keep !== undefined ? ` · the llama-server there is kept as ${basename(keep.kept)}` : ''}` }
 }
 
@@ -186,7 +186,6 @@ export async function fetchLlamaEngine(asset: LlamaReleaseAsset, seam: SetupIo &
   let fetched: Awaited<ReturnType<typeof fetchLlamaRelease>>
   try {
     fetched = await fetchLlamaRelease(asset, {
-      platform: io.platform,
       home: io.home,
       env: io.env,
       fetchImpl: io.fetchImpl,

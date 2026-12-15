@@ -453,7 +453,7 @@ async function rememberChild(port: number, pid: number, startToken: (pid: number
 type FrontState = 'loading' | 'ready' | 'draining'
 
 async function noLlamaHint(platform: NodeJS.Platform): Promise<string> {
-  const pick = await pickLlamaRelease({ platform })
+  const pick = await pickLlamaRelease()
   return pick.asset !== undefined ? '/model installs it' : llamaNoFetchWords(pick, platform, process.arch)
 }
 
@@ -669,7 +669,7 @@ export async function runServe(args: ServeArgs, io: ServeIo = {}): Promise<numbe
   }
   await reapStaleChild(args.port, platform, say)
   const resolved = await (async () => {
-    const said = await resolveLlamaServer({ env, platform, needs: ENGINE_LINE_NEEDS, backend: args.backend, ...(io.home !== undefined ? { home: io.home } : {}) })
+    const said = await resolveLlamaServer({ env, needs: ENGINE_LINE_NEEDS, backend: args.backend, ...(io.home !== undefined ? { home: io.home } : {}) })
     if (!said.found) throw refusal(said.refused ?? `llama.cpp is not installed on this machine; ${await noLlamaHint(platform)}`)
     return said
   })().catch(unlisten)

@@ -14,8 +14,6 @@ import { envPathDirs, executableName } from '../../../platform/host-os/programs.
 import { killChildOnAbort } from '../../../platform/processes/processGroup.js'
 
 type LlamaIo = {
-  platform?: NodeJS.Platform
-  arch?: string
   env?: NodeJS.ProcessEnv
   home?: string
   signal?: AbortSignal
@@ -35,7 +33,7 @@ export function llamaRuntimeBins(home: string = homedir(), platform: NodeJS.Plat
 }
 
 function llamaServerCandidates(io: LlamaIo = {}): string[] {
-  const platform = io.platform ?? process.platform
+  const platform = process.platform
   const env = io.env ?? hostEnv()
   const home = io.home ?? homedir()
   const name = executableName('llama-server', platform)
@@ -93,7 +91,7 @@ function notStartingWords(server: string, start: LlamaStart, asked: string, plat
 
 export async function resolveLlamaServer(io: LlamaIo & { needs: readonly LlamaNeed[]; backend?: 'auto' | 'cpu' }): Promise<LlamaResolution> {
   const env = io.env ?? hostEnv()
-  const platform = io.platform ?? process.platform
+  const platform = process.platform
   const signal = io.signal
   const runtimes = llamaRuntimeBins(io.home ?? homedir(), platform, env)
   const refusals: LlamaRefusal[] = []
@@ -201,10 +199,10 @@ let machineDrivers: Promise<GraphicsDrivers> | undefined
 let machineGlibc: Promise<string | undefined> | undefined
 
 export async function pickLlamaRelease(io: LlamaIo = {}): Promise<LlamaReleasePick> {
-  const platform = io.platform ?? process.platform
+  const platform = process.platform
   const drivers = platform === 'darwin' ? {} : await (machineDrivers ??= readGraphicsDrivers())
   const glibc = platform === 'linux' ? await (machineGlibc ??= readGlibcVersion()) : undefined
-  return llamaReleasePick(platform, io.arch ?? process.arch, { drivers, ...(glibc !== undefined ? { glibc } : {}) })
+  return llamaReleasePick(platform, process.arch, { drivers, ...(glibc !== undefined ? { glibc } : {}) })
 }
 
 const keptDay = (ms: number): string => {
@@ -213,7 +211,7 @@ const keptDay = (ms: number): string => {
 }
 
 export async function keptLlamaServer(io: LlamaIo = {}): Promise<{ server: string; kept: string; already: boolean } | undefined> {
-  const platform = io.platform ?? process.platform
+  const platform = process.platform
   const bin = llamaRuntimeBin(io.home ?? homedir(), platform, io.env ?? hostEnv())
   const server = join(bin, executableName('llama-server', platform))
   const stat = statSync(server, { throwIfNoEntry: false })
@@ -229,7 +227,7 @@ export async function keptLlamaServer(io: LlamaIo = {}): Promise<{ server: strin
 }
 
 export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetchIo = {}): Promise<{ binary: string; kept?: string; placed?: number }> {
-  const platform = io.platform ?? process.platform
+  const platform = process.platform
   const env = io.env ?? hostEnv()
   const fetchImpl = io.fetchImpl ?? fetch
   const step = io.onStep ?? (() => undefined)
@@ -319,9 +317,9 @@ export async function fetchLlamaRelease(asset: LlamaReleaseAsset, io: LlamaFetch
 }
 
 export async function installLlamaServer(io: LlamaInstallIo = {}): Promise<LlamaServerFound> {
-  const platform = io.platform ?? process.platform
+  const platform = process.platform
   const pick: LlamaReleasePick = await pickLlamaRelease(io)
-  if (pick.asset === undefined) throw new LlamaInstallError(llamaNoFetchWords(pick, platform, io.arch ?? process.arch))
+  if (pick.asset === undefined) throw new LlamaInstallError(llamaNoFetchWords(pick, platform, process.arch))
   const asset = pick.asset
   const say = io.onLine ?? (() => undefined)
   const env = io.env ?? hostEnv()
