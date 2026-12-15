@@ -6,7 +6,7 @@ import { appendObservation, observationOverflow, observationText, pendingRows } 
 import { listArchiveDocs, listTopicDocs } from './mnemeLibrary.js'
 import { grepAll, readDocLines, catalogDocs, pageFileForSlug, PENDING_SLUG } from './mnemeRetrieval.js'
 import { correctFact, pointFact, replacePendingRow, retireFact, strikePendingRow, userAskedRuleMessage, type MnemeCorrectResult, type PendingCorrectResult } from './mnemeCorrect.js'
-import { conflictReason, contradictionCandidates, firstConflict, judgeContradictions, type ContradictionCandidate, type ContradictionJudge, type ContradictionVerdict } from './mnemeContradiction.js'
+import { conflictReason, contradictionCandidates, firstConflict, judgeContradictions, type ContradictionCandidate, type ContradictionVerdict } from './mnemeContradiction.js'
 import { memorySecretRefusal } from './mnemeSecretGuard.js'
 import { ARCHIVE_PREFIX, isArchiveDoc, parseEntryLine, liveSeqs, serializeSignature, type MnemeTopicDoc } from './mnemeTopicDocs.js'
 import { bumpUsage, readPins, readUsage } from './mnemeUsage.js'
@@ -202,9 +202,9 @@ export function retainItems(
 export async function retainItemsJudged(
   items: RetainItemInput[],
   provenance: { session: string; agent?: string; source?: string; pin?: boolean; asked?: boolean; authority?: RuleAuthority; pinIntent?: PinIntent },
-  io: { dir?: string; judge?: ContradictionJudge | null; signal?: AbortSignal } = {},
+  io: { signal?: AbortSignal } = {},
 ): Promise<RetainItemOutcome[]> {
-  const dir = io.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const verdicts = new Map<number, ContradictionVerdict[]>()
   const groups = new Map<string, number[]>()
   items.forEach((item, index) => {
@@ -214,7 +214,6 @@ export async function retainItemsJudged(
   for (const [key, indexes] of groups) {
     const texts = items.map((item, index) => (indexes.includes(index) ? (item.content ?? '').trim() || null : null))
     const judged = await judgeContradictions(texts, dir, {
-      ...(io.judge === undefined ? {} : { judge: io.judge }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
       ...(key === '' ? {} : { exclude: new Set(key.split(',')) }),
     })
@@ -701,13 +700,12 @@ export function correctMemory(
 
 export async function correctMemoryJudged(
   input: Parameters<typeof correctMemory>[0],
-  io: { dir?: string; judge?: ContradictionJudge | null; signal?: AbortSignal } = {},
+  io: { signal?: AbortSignal } = {},
 ): Promise<CorrectOutcome> {
-  const dir = io.dir ?? mnemeLibraryDir()
+  const dir = mnemeLibraryDir()
   const content = (input.content ?? '').trim()
   if (input.op !== 'amend' || content === '') return correctMemory(input, dir)
   const verdicts = await judgeContradictions([content], dir, {
-    ...(io.judge === undefined ? {} : { judge: io.judge }),
     ...(io.signal === undefined ? {} : { signal: io.signal }),
     exclude: new Set([input.id]),
   })

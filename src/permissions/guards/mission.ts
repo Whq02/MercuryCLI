@@ -20,7 +20,6 @@ import {
   GOAL_CHECK_TIMEOUT_MS,
   judgeGoal,
   type GoalEvidence,
-  type GoalJudge,
   type GoalVerdict,
 } from '../../sessions/mission/goalJudge.js'
 import {
@@ -441,7 +440,7 @@ function declarePrefixMove(reason: string): void {
 
 export function setActiveMission(
   condition: string,
-  options?: { sessionId?: string; judge?: GoalJudge | null; setAt?: number },
+  options?: { sessionId?: string; setAt?: number },
 ): string {
   const sessionId = options?.sessionId ?? conversationIdHere()
 
@@ -473,7 +472,7 @@ export function setActiveMission(
         resumeMission(sessionId, mission, 'the operator spoke')
       }
       const evidence = gatherGoalEvidence(messages, mission)
-      const verdict = await judgeGoal(mission.goal, evidence, { ...(options?.judge === undefined ? {} : { judge: options.judge }), signal })
+      const verdict = await judgeGoal(mission.goal, evidence, { signal })
       if (missionsBySession.get(sessionId) !== mission) {
         logForDebugging(`[mission] the verdict for session ${sessionId} arrived after the record was replaced or cleared; it is discarded`)
         return { hold: false }
