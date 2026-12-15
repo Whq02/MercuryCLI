@@ -40,7 +40,11 @@ const FILE_TYPES: Readonly<Record<string, string>> = {
   '.mp4': 'video/mp4',
 }
 
-const EVERY_ANSWER = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' } as const
+const EVERY_ANSWER = {
+  'Content-Security-Policy': "frame-ancestors 'self'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+} as const
 
 type RequestsNeeds = {
   readonly appDir: string | null
