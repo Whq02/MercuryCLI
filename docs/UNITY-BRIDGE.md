@@ -12,9 +12,7 @@ source and installs on ask. Protocol version 1; the C# half ships under
 
 One switch: the **"Unity dev lanes"** Boot Menu row (`MERCURY_UNITY=1`),
 the same flag that arms the C# language lane, the `unity` attach-to-editor
-debug adapter, and the headless launch profiles. Off is byte-identical to a
-build without any of it: no tool, no client, no token file, no readiness
-row, no line in the harness map the model reads. The tool joins the catalog
+debug adapter, and the headless launch profiles. The tool joins the catalog
 only inside a Unity project (`Assets/` + `ProjectSettings/` at the root).
 
 One value knob: `MERCURY_UNITY_BRIDGE_PORT` (default 6011; the loopback

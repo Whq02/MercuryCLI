@@ -93,18 +93,13 @@ there is a real choice:
   and a release exists for the machine). A llama.cpp that gives no such answer
   leaves the file on the line it had before.
 - **start it**: the server listens only on `127.0.0.1:8080`, and an occupied
-  port is not replaced. When less memory is free than the window needs, the
-  start is refused and nothing is started: the line says how much it needs, how
-  much is free and how much more to free. On macOS the start is also refused
-  while the system reports critical memory pressure. A llama.cpp that serves on
-  a graphics card is not held against the machine's free memory. The prompt
-  cache is sized from what is left free, in 256 MiB steps up to 1 GiB. When the
+  port is not replaced. The prompt cache is sized from what is left free,
+  in 256 MiB steps up to 1 GiB. When the
   engine's `--help` lists the flags, the server sleeps after 15 minutes idle
   and gives its memory back, and starts with the sampling the file's own keys
   give. A model's draft head is loaded only where the fit holds it. If
   llama.cpp answers "Compute error", Mercury stops the server it started and
-  starts it again after 20, 40 and 60 seconds, each time only if the memory
-  free then still holds it. If it still fails, the line says what the window
+  starts it again. If it still fails, the line says what the window
   you picked needs and that memory must be freed for it, and names the next
   smaller window for you to choose; nothing starts a smaller window on its own.
 - Select `local/<GGUF filename without .gguf>`.
@@ -114,11 +109,8 @@ Mercury sessions too; the **Service** tool shows its logs or stops it. It runs
 from Mercury's own folder and not the project's, so the project folder can be
 renamed or removed while it serves. Escape
 before the end stops only the server this screen started and goes back to the
-list. If a later turn meets "Compute error", Mercury stops the server it
-started, starts it again after 20 seconds and sends the turn once more. Where
-the memory free then does not hold the server, it stays stopped and the turn
-says how much to free. A server Mercury did not start is not touched, and the
-turn says so.
+list. If a later turn meets "Compute error", Mercury restarts the server it
+started and sends the turn again. A server Mercury did not start is not touched.
 
 Downloads use the Bank's Hugging Face downloader, pinned to the repository
 revision and selected files. The downloader reuses a working virtual
@@ -201,9 +193,7 @@ the placement and the layers on the graphics card, and the engine's own
 that sits whole on the graphics card always ranks above a `GPU + CPU` one when
 Mercury picks the window to open on. A model less than half of which fits
 the graphics card runs on the processor and reads `CPU · slow`, and it never
-opens above 32k. Where less memory is free than a start needs, the `now` line
-of the row's card says what is needed, what is free and how much more to
-free, and the start is refused until that much is free.
+opens above 32k.
 
 While `llama.cpp` is absent, an `install llama.cpp` row
 (`llama.cpp release b13082 · checksum verified`) stands first. `↵` on it

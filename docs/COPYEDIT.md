@@ -77,8 +77,7 @@ Three kinds of machine get no best fit, and for the second and third the panel
 says why:
 
 - **8 GB of memory.** The smallest engine fits but leaves too little beside
-  it. When it needs more than is free right now, the line under it says so
-  and to close other apps first.
+  it.
 - **No graphics processor that can hold an engine.** A rewrite runs on the
   processor and is slow. On Windows this is read from the display adapters.
 - **A graphics processor Mercury cannot read.** On Linux with no answer from
@@ -92,10 +91,6 @@ On each of them the panel also names the paraphrase extension as the road for th
 machine and says how to enable it; that extension sends your text to Scribbr's
 site to rewrite it, so it is a separate choice. The rows stay pickable either
 way: the mark is a recommendation, never a refusal.
-
-Just before an engine is loaded, Mercury reads how much memory is free. When
-the engine needs more than that, it is not loaded: the tool answers with how
-much is needed, how much is free and what to do.
 
 ## What the model does with it
 
@@ -274,8 +269,6 @@ Each refusal is one sentence that says what to do:
   `/copyedit` and pick one.
 - The engine's file is not downloaded, or is in the Bank unchecked: press
   Enter on its row in `/copyedit`.
-- macOS reports critical memory pressure: run it again when the pressure has
-  eased.
 - llama.cpp is not installed: install it (`brew install llama.cpp` on macOS,
   `winget install llama.cpp` on Windows).
 - The installed llama.cpp is older than the engine needs: the sentence gives

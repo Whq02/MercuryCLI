@@ -10,9 +10,7 @@ port or token to install.
 ## Arming
 
 One switch: the **"Aseprite dev lanes"** Boot Menu row
-(`MERCURY_ASEPRITE=1`). Off is byte-identical to a build without any of it:
-no tool, no spawn, no line in the harness map the model reads. Armed, the
-tool joins the catalog
+When enabled, the tool joins the catalog
 beside sprite files (a bounded `.aseprite`/`.ase` walk where the sprite file
 is the unit of work) **or**
 wherever the application is installed, so creating a first sprite in an
