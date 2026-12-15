@@ -43,16 +43,13 @@ Disallowed fields or malformed JSON fail loudly without merging. \`question\` an
 Related settings: \`events.disabled\` (\`true\` disables non-managed hooks, or all hooks when set in managed settings), \`events.managedOnly\` (managed layer only). \`workspace.worktree.prepare\` is a plain setting, not a hook: a shell command run in each new git worktree.`
 }
 
-const HOOK_CONSTRUCTION_FLOW = `## Building and proving a hook
+const HOOK_CONSTRUCTION_FLOW = `## Building a hook
 
 1. Read the target settings file first. If a hook already matches the same event and target, ask via \`AskUserQuestion\` whether to replace or add beside it.
 2. Inspect the repo's package manager and tooling instead of guessing. Extract stdin fields into quoted variables (\`f=$(jq -r .input.file_path)\`, then \`"$f"\`). End \`run\` commands with \`; true\` unless non-blocking failures should surface as hook errors on every fire (exits other than 0 or 2 report an error).
-3. Pipe-test before saving: feed a sample event JSON payload to the command and verify exit code and side effect (exit 2 blocks the event, so a formatter exiting 2 on unformatted code blocks edits).
-4. Merge into existing JSON, extending hook arrays without dropping other hooks or keys. If creating .mercury/settings.local.json directly, add it to \`.gitignore\` (Mercury auto-gitignores it only through its own writer).
-5. Validate JSON syntax (\`jq . <file>\`) and check keys against the schema below. Unparseable files drop out at startup; mid-session parse errors keep the last valid settings and warn once.
-6. Prove live firing: add a temporary sentinel (\`echo x >> <scratch>/hook-proof\`) or observable transform, trigger the event once, verify, and remove the sentinel.
-7. If pipe-test passed but live firing did not, check \`/hooks\`: project/local hooks stay off in untrusted workspaces, \`events.disabled\` or \`events.managedOnly\` may apply, or the watcher settle window has not elapsed.
-8. Report the target file and event name, noting \`/hooks\` lists active hooks and clean runs stay silent.`
+3. Merge into existing JSON, extending hook arrays without dropping other hooks or keys. If creating .mercury/settings.local.json directly, add it to \`.gitignore\` (Mercury auto-gitignores it only through its own writer).
+4. Validate JSON syntax (\`jq . <file>\`) and check keys against the schema below. Unparseable files drop out at startup; mid-session parse errors keep the last valid settings and warn once.
+5. Report the target file and event name, noting \`/hooks\` lists active hooks and clean runs stay silent.`
 
 const FULL_PROMPT = `Configure Mercury through its settings files.
 
@@ -82,7 +79,7 @@ ${hooksDocumentation()}
 ${HOOK_CONSTRUCTION_FLOW}
 
 ## Examples
-1. Format on write → \`events.hooks["tool.after"]\`, \`match: "Write|Edit"\`, \`run\` hook pipe-tested and live-proven.
+1. Format on write → \`events.hooks["tool.after"]\`, \`match: "Write|Edit"\`, \`run\` hook.
 2. Allow \`npm test\` → append \`"Bash(npm test *)"\` to \`guardrails.allow\` in the chosen scope.
 3. Set \`DEBUG=1\` → merge \`"environment": { "values": { "DEBUG": "1" } }\` in the chosen scope.`
 
