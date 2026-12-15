@@ -3,7 +3,6 @@ import type { SearchQuery } from './transcriptSearch.js'
 export const JUMP_HEADROOM_ROWS = 3
 export const PHANTOM_LIMIT = 20
 export const MOUNT_ATTEMPT_LIMIT = 3
-export const WARM_CHUNK = 500
 
 export type JumpHandle = {
   jumpToIndex: (index: number) => void
@@ -11,7 +10,6 @@ export type JumpHandle = {
   nextMatch: () => void
   prevMatch: () => void
   setAnchor: () => void
-  warmSearchIndex: () => Promise<number>
   disarmSearch: () => void
 }
 
@@ -29,7 +27,6 @@ export type SearchEngineState = {
   queuedStep: 1 | -1 | null
   anchor: number | null
   pendingTimer: ReturnType<typeof setTimeout> | null
-  warm: boolean
 }
 
 export function newEngineState(): SearchEngineState {
@@ -47,7 +44,6 @@ export function newEngineState(): SearchEngineState {
     queuedStep: null,
     anchor: null,
     pendingTimer: null,
-    warm: false,
   }
 }
 

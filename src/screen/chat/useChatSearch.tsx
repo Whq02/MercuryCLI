@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { useLoad, usePublish, useTimer } from '../effects/effects.js';
+import { usePublish, useTimer } from '../effects/effects.js';
 import { packHints } from '../widgets/geometry.js';
 import { useMercuryTokens } from '../widgets/useMercuryTokens.js';
 import { currentSurfaceRoute } from '../routes/surfaceRoute.js';
@@ -29,8 +29,6 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js';
 import { openFileInExternalEditor } from '../../platform/editor/externalEditor.js';
 import { editorNotConfiguredWords } from '../../platform/host-os/words.js';
 
-const SEARCH_WARMUP_QUIET_MS = 20;
-const SEARCH_WARMUP_SHOW_MS = 2000;
 const EDITOR_STATUS_MS = 4000;
 
 type FrozenTranscriptState = { messageCount: number };
@@ -69,7 +67,6 @@ type UseChatSearchResult = {
   previewSearch: (query: string) => void;
   commitSearch: (query: string) => void;
   cancelSearch: () => void;
-  warmSearchIndex: () => Promise<number>;
   onSearchMatchesChange: (count: number, current: number) => void;
   onTranscriptScroll: (sticky: boolean, handle: ScrollBoxHandle) => void;
   onTranscriptPillClick: () => void;
@@ -87,7 +84,6 @@ export function TranscriptSearchBar({
   onQueryChange,
   onCommit,
   onCancel,
-  warmSearchIndex,
   matchCount,
   matchCurrent,
 }: {
@@ -95,13 +91,10 @@ export function TranscriptSearchBar({
   onQueryChange: (query: string) => void;
   onCommit: (query: string) => void;
   onCancel: () => void;
-  warmSearchIndex: () => Promise<number>;
   matchCount: number | null;
   matchCurrent: number;
 }): React.ReactNode {
   const tokens = useMercuryTokens();
-  const [warming, setWarming] = useState(true);
-  const [warmNotice, setWarmNotice] = useState<string | null>(null);
   const queryRef = useRef('');
 
   const handleExit = useCallback(() => {
@@ -116,44 +109,16 @@ export function TranscriptSearchBar({
   });
   queryRef.current = query;
 
-  useLoad(signal => {
-    let noticeTimer: ReturnType<typeof startTimeout> | null = null;
-    const startedAt = Date.now();
-    warmSearchIndex().then(
-      reportedMs => {
-        if (signal.aborted) return;
-        setWarming(false);
-        const elapsed = Number.isFinite(reportedMs) ? reportedMs : Date.now() - startedAt;
-        if (elapsed >= SEARCH_WARMUP_QUIET_MS) {
-          setWarmNotice(`indexed in ${Math.round(elapsed)}ms`);
-          noticeTimer = startTimeout(() => setWarmNotice(null), SEARCH_WARMUP_SHOW_MS);
-        }
-      },
-      () => {
-        if (signal.aborted) return;
-        setWarming(false);
-      },
-    );
-    return () => {
-      if (noticeTimer !== null) stopTimeout(noticeTimer);
-    };
-  }, [warmSearchIndex]);
-
   usePublish(() => {
-    if (warming) return;
     onQueryChange(query);
-  }, [warming, query, onQueryChange]);
+  }, [query, onQueryChange]);
 
   const before = query.slice(0, cursorOffset);
   const atCursor = cursorOffset < query.length ? query[cursorOffset] : ' ';
   const after = cursorOffset < query.length ? query.slice(cursorOffset + 1) : '';
 
   let rightNode: React.ReactNode = null;
-  if (warming) {
-    rightNode = <Text color={tokens.textSecondary}>indexing…</Text>;
-  } else if (warmNotice !== null) {
-    rightNode = <Text color={tokens.textSecondary}>{warmNotice}</Text>;
-  } else if (query.length > 0 && matchCount === 0) {
+  if (query.length > 0 && matchCount === 0) {
     rightNode = <Text color={tokens.failure}>no matches</Text>;
   } else if (matchCount !== null && matchCount > 0) {
     rightNode = <Text color={tokens.textSecondary}>{`${matchCurrent}/${matchCount}`}</Text>;
@@ -436,11 +401,6 @@ export function useChatSearch({
     }
   }, [setHighlightQuery, setPositions]);
 
-  const warmSearchIndex = useCallback(
-    () => jumpRef.current?.warmSearchIndex() ?? Promise.resolve(0),
-    [],
-  );
-
   const onSearchMatchesChange = useCallback((count: number, current: number) => {
     setSearchMatchCount(count);
     setSearchMatchCurrent(current);
@@ -538,7 +498,6 @@ export function useChatSearch({
     previewSearch,
     commitSearch,
     cancelSearch,
-    warmSearchIndex,
     onSearchMatchesChange,
     onTranscriptScroll,
     onTranscriptPillClick,

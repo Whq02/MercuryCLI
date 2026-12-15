@@ -156,7 +156,7 @@ export function Chat({ commands: initialCommands, initialTools, debug = false, d
   const { dialogSlotRef, dialogPaints, localJsx, compactDetailUp, dialogOwnsKeys } = useChatDialogPaints({ toolJSX, compactFocus, compactWork, fullscreen, chatSurfaceCovered, focusedInputDialog });
   const { unseen, captureScrollForFlip, setFlipGeneration, unseenDivider, newMessageCount, onScroll, onPillClick } = useChatScroll({ messages, fullscreen, scrollRef, scrollRestoreRef, noteUserScroll });
   useChatScrollFollow({ messages, repinToBottom });
-  const { screen, setScreen, showAllInTranscript, setShowAllInTranscript, dumpMode, searchBarOpen, committedSearchQuery, searchMatchCount, searchMatchCurrent, editorStatus, inVirtualTranscriptMode, inTranscript, inVirtualTranscript, legacyTranscript, handleEnterTranscript, handleExitTranscript, previewSearch, commitSearch, cancelSearch, warmSearchIndex, onSearchMatchesChange, onTranscriptScroll, onTranscriptPillClick, jumpRef, scanElement, setPositions, transcriptMessages } = useChatSearch({ fullscreen, virtualScrollEnabled, columns, mergedTools, messages, focusedInputDialog, captureScrollForFlip, setFlipGeneration, scrollRef, scrollRestoreRef, onScroll });
+  const { screen, setScreen, showAllInTranscript, setShowAllInTranscript, dumpMode, searchBarOpen, committedSearchQuery, searchMatchCount, searchMatchCurrent, editorStatus, inVirtualTranscriptMode, inTranscript, inVirtualTranscript, legacyTranscript, handleEnterTranscript, handleExitTranscript, previewSearch, commitSearch, cancelSearch, onSearchMatchesChange, onTranscriptScroll, onTranscriptPillClick, jumpRef, scanElement, setPositions, transcriptMessages } = useChatSearch({ fullscreen, virtualScrollEnabled, columns, mergedTools, messages, focusedInputDialog, captureScrollForFlip, setFlipGeneration, scrollRef, scrollRestoreRef, onScroll });
 
   const { paintScreenRow } = useChatReceipts({ addNotification });
   const { submitCount, setSubmitCount, getReadFileState, getToolUseContext, resume, paintScreenCommandReceipt, dialogInFlightRef, armedHandedBackRef, queuedDialogCommandsRef } = useChatSubmitTools({ store, setAppState, addNotification, removeNotification, debug, mergedTools, themeName, commandsRef, apiKeyVerification, paintScreenRow, setToolJSX, setShowRewindPicker, setConversationId });
@@ -189,7 +189,7 @@ export function Chat({ commands: initialCommands, initialTools, debug = false, d
     messageActionsDisabled, messageActions, messageCursorActive,
     vimMode, setVimMode, isSearchingHistory, setIsSearchingHistory, helpOpen, setHelpOpen, insertTextRef,
     onSubmit, dialogPaints, inTranscript, searchBarOpen, previewSearch, commitSearch, cancelSearch,
-    warmSearchIndex, searchMatchCount, searchMatchCurrent, committedSearchQuery,
+    searchMatchCount, searchMatchCurrent, committedSearchQuery,
     inVirtualTranscript, dumpMode, showAllInTranscript, editorStatus,
     disabled, debug, disableSlashCommands, focusedInputDialog, compactWork, compactFocus,
     isLoading, dialogsHiddenWhileTyping, columns,

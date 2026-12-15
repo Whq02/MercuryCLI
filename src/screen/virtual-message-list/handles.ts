@@ -4,8 +4,7 @@ import type { useVirtualScroll } from './useVirtualScroll.js'
 import type { RenderableMessage } from '../../engine/message-shapes/message.js'
 import { facetsSatisfy, parseSearchQuery, type TranscriptFacets } from './transcriptSearch.js'
 import type { MessageActionsNav } from '../messages/messageActions.js'
-import { sleep } from '../../platform/async/sleep.js'
-import { countOccurrences, WARM_CHUNK, type JumpHandle, type SearchEngineState } from './engine.js'
+import { countOccurrences, type JumpHandle, type SearchEngineState } from './engine.js'
 import { stopTimeout } from '../../platform/async/timers.js'
 
 type CursorNavArgs = {
@@ -186,21 +185,6 @@ export function jumpHandleOf({ messagesRef, engineRef, scrollRef, vsRef, getFace
     },
     setAnchor: (): void => {
       engineRef.current.anchor = scrollRef.current?.getScrollTop() ?? null
-    },
-    warmSearchIndex: async (): Promise<number> => {
-      const engine = engineRef.current
-      if (engine.warm) return 0
-      const list = messagesRef.current
-      let workMs = 0
-      for (let start = 0; start < list.length; start += WARM_CHUNK) {
-        await sleep(0)
-        const began = performance.now()
-        const end = Math.min(list.length, start + WARM_CHUNK)
-        for (let i = start; i < end; i++) searchTextOf(list[i]!)
-        workMs += performance.now() - began
-      }
-      engine.warm = true
-      return Math.round(workMs)
     },
     disarmSearch: (): void => {
       const engine = engineRef.current

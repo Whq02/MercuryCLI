@@ -24,7 +24,7 @@ type BottomSlotArgs = Pick<ReturnType<typeof useChatDialogs>, 'isExiting' | 'sho
   Pick<ReturnType<typeof useChatDraft>, 'vimMode' | 'setVimMode' | 'isSearchingHistory' | 'setIsSearchingHistory' | 'helpOpen' | 'setHelpOpen' | 'insertTextRef'> &
   Pick<ReturnType<typeof useChatSubmit>, 'onSubmit'> &
   Pick<ReturnType<typeof useChatDialogPaints>, 'dialogPaints'> &
-  Pick<ReturnType<typeof useChatSearch>, 'inTranscript' | 'searchBarOpen' | 'previewSearch' | 'commitSearch' | 'cancelSearch' | 'warmSearchIndex' | 'searchMatchCount' | 'searchMatchCurrent' | 'committedSearchQuery' | 'inVirtualTranscript' | 'dumpMode' | 'showAllInTranscript' | 'editorStatus'> & {
+  Pick<ReturnType<typeof useChatSearch>, 'inTranscript' | 'searchBarOpen' | 'previewSearch' | 'commitSearch' | 'cancelSearch' | 'searchMatchCount' | 'searchMatchCurrent' | 'committedSearchQuery' | 'inVirtualTranscript' | 'dumpMode' | 'showAllInTranscript' | 'editorStatus'> & {
     disabled: boolean;
     debug: boolean;
     disableSlashCommands: boolean;
@@ -36,7 +36,7 @@ type BottomSlotArgs = Pick<ReturnType<typeof useChatDialogs>, 'isExiting' | 'sho
     columns: number;
   };
 
-export function chatBottomSlot({ isExiting, showExitFlow, toolJSX, showBashesDialog, setShowBashesDialog, handleExit, toolPermissionContext, apiKeyVerification, commands, agentDefinitions, verbose, setToolPermissionContext, submitCount, getToolUseContext, openRewindPicker, messageActionsDisabled, messageActions, messageCursorActive, vimMode, setVimMode, isSearchingHistory, setIsSearchingHistory, helpOpen, setHelpOpen, insertTextRef, onSubmit, dialogPaints, inTranscript, searchBarOpen, previewSearch, commitSearch, cancelSearch, warmSearchIndex, searchMatchCount, searchMatchCurrent, committedSearchQuery, inVirtualTranscript, dumpMode, showAllInTranscript, editorStatus, disabled, debug, disableSlashCommands, focusedInputDialog, compactWork, compactFocus, isLoading, dialogsHiddenWhileTyping, columns }: BottomSlotArgs): React.ReactNode {
+export function chatBottomSlot({ isExiting, showExitFlow, toolJSX, showBashesDialog, setShowBashesDialog, handleExit, toolPermissionContext, apiKeyVerification, commands, agentDefinitions, verbose, setToolPermissionContext, submitCount, getToolUseContext, openRewindPicker, messageActionsDisabled, messageActions, messageCursorActive, vimMode, setVimMode, isSearchingHistory, setIsSearchingHistory, helpOpen, setHelpOpen, insertTextRef, onSubmit, dialogPaints, inTranscript, searchBarOpen, previewSearch, commitSearch, cancelSearch,  searchMatchCount, searchMatchCurrent, committedSearchQuery, inVirtualTranscript, dumpMode, showAllInTranscript, editorStatus, disabled, debug, disableSlashCommands, focusedInputDialog, compactWork, compactFocus, isLoading, dialogsHiddenWhileTyping, columns }: BottomSlotArgs): React.ReactNode {
   const composer = !disabled && !isExiting && !showExitFlow && !toolJSX?.shouldHideComposer && (focusedInputDialog === undefined || compactFocus === 'detail') ? (
     <Composer
       compactWork={compactWork}
@@ -83,7 +83,6 @@ export function chatBottomSlot({ isExiting, showExitFlow, toolJSX, showBashesDia
             onQueryChange={previewSearch}
             onCommit={commitSearch}
             onCancel={cancelSearch}
-            warmSearchIndex={warmSearchIndex}
             matchCount={searchMatchCount}
             matchCurrent={searchMatchCurrent}
           />
