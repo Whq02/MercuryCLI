@@ -15,16 +15,16 @@ export type CompatRoadSnapshot<Model, Tally extends string = never, Source exten
   lastError?: string
 } & Record<Tally, number>
 
-type RefreshOptions = { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }
+type RefreshOptions = { force?: boolean; env?: NodeJS.ProcessEnv }
 
 const NO_IDS: ReadonlySet<string> = new Set()
 
-export async function fetchRoadModelsBody(lane: CatalogueFamily, refusal: new (status: number) => Error, opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<unknown> {
+export async function fetchRoadModelsBody(lane: CatalogueFamily, refusal: new (status: number) => Error, opts: { baseUrl: string; key: string }): Promise<unknown> {
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), lane, 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
+    response = await fetchWithProviderDeadline(getApiFetch(), lane, 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
       method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) {
     throw modelsEndpointUnreachable(error) ?? error
@@ -37,14 +37,14 @@ export function compatRoadCatalogue<Model extends { id: string }, Tally extends 
   lane: CatalogueFamily
   apiBase: (env: NodeJS.ProcessEnv) => string
   resolveApiKey: (env: NodeJS.ProcessEnv) => { key: string; source: Source } | undefined
-  fetchLive: (opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }) => Promise<{ models: Model[] } & Record<NoInfer<Tally>, number>>
+  fetchLive: (opts: { baseUrl: string; key: string }) => Promise<{ models: Model[] } & Record<NoInfer<Tally>, number>>
   refusal: abstract new (...args: never[]) => { readonly status: number }
   tally?: Tally
   liveIds?: (snapshot: CompatRoadSnapshot<Model, Tally, Source>) => readonly string[]
 }): {
   getCached: (env?: NodeJS.ProcessEnv) => CompatRoadSnapshot<Model, Tally, Source> | null
   refresh: (opts?: RefreshOptions) => Promise<CompatRoadSnapshot<Model, Tally, Source> | null>
-  liveIds: (env?: NodeJS.ProcessEnv) => ReadonlySet<string>
+  liveIds: () => ReadonlySet<string>
 } {
   type Snapshot = CompatRoadSnapshot<Model, Tally, Source>
   const cache = new Map<string, Snapshot>()
@@ -61,26 +61,25 @@ export function compatRoadCatalogue<Model extends { id: string }, Tally extends 
     getCached,
     refresh: opts => {
       const env = opts?.env ?? hostEnv()
-      const now = opts?.now ?? Date.now
       const key = road.resolveApiKey(env)
       const identity = identityOf(env)
       const cached = key ? cache.get(identity) ?? null : null
       if (!key || !catalogueTrafficVerdict(road.lane, env).allowed) return Promise.resolve(cached)
       const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-      if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
+      if (!opts?.force && cached && Date.now() - anchor < 300_000) return Promise.resolve(cached)
       const running = inFlight.get(identity)
       if (running) return running
       const work = (async (): Promise<Snapshot | null> => {
         try {
-          const result = await road.fetchLive({ baseUrl: road.apiBase(env), key: key.key, ...(opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
-          const snapshot: Snapshot = { keySource: key.source, models: result.models, ...tallied(result), fetchedAtMs: now() }
+          const result = await road.fetchLive({ baseUrl: road.apiBase(env), key: key.key })
+          const snapshot: Snapshot = { keySource: key.source, models: result.models, ...tallied(result), fetchedAtMs: Date.now() }
           cache.set(identity, snapshot)
           return snapshot
         } catch (error) {
           const refused = error instanceof road.refusal && (error.status === 401 || error.status === 403)
           const snapshot: Snapshot = {
             keySource: key.source, models: refused ? [] : cached?.models ?? [], ...tallied(cached ?? undefined), fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-            lastAttemptAtMs: now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
+            lastAttemptAtMs: Date.now(), lastError: (error instanceof Error ? error.message : String(error)).split(key.key).join('[redacted]'),
           }
           cache.set(identity, snapshot)
           return snapshot
@@ -92,9 +91,9 @@ export function compatRoadCatalogue<Model extends { id: string }, Tally extends 
       inFlight.set(identity, work)
       return work
     },
-    liveIds: (env = hostEnv()) => {
+    liveIds: () => {
       if (cache.size === 0) return NO_IDS
-      const snapshot = getCached(env)
+      const snapshot = getCached()
       if (!snapshot?.fetchedAtMs) return NO_IDS
       let ids = liveIdSets.get(snapshot)
       if (!ids) {

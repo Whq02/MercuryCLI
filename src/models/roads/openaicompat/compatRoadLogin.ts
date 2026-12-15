@@ -9,23 +9,23 @@ interface CompatRoadLoginDescriptor<Listed extends { models: readonly unknown[] 
   receiptTail: string
   apiBase: (env: NodeJS.ProcessEnv) => string
   envKey: (env: NodeJS.ProcessEnv) => { name: string } | undefined
-  fetchLive: (opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }) => Promise<Listed>
+  fetchLive: (opts: { baseUrl: string; key: string }) => Promise<Listed>
   refusal: abstract new (...args: never[]) => { readonly status: number }
   setAside?: (listed: Listed) => string
   writeStored: (key: string) => void
 }
 
-type StoreKeyLogin = (key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }) => Promise<{ ok: boolean; stored: boolean; receipt: string }>
+type StoreKeyLogin = (key: string) => Promise<{ ok: boolean; stored: boolean; receipt: string }>
 
 export function compatRoadKeyLogin<Listed extends { models: readonly unknown[] }>(road: CompatRoadLoginDescriptor<Listed>): StoreKeyLogin {
-  return async (key, io) => {
+  return async key => {
     key = key.trim()
     if (!key) return { ok: false, stored: false, receipt: `Paste a non-empty ${road.keyOf} API key.` }
-    const env = io?.env ?? hostEnv()
+    const env = hostEnv()
     const safe = (message: string): string => message.split(key).join('[redacted]')
     let note: string
     try {
-      const result = await road.fetchLive({ baseUrl: road.apiBase(env), key, ...(io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}) })
+      const result = await road.fetchLive({ baseUrl: road.apiBase(env), key })
       note = `${result.models.length} chat ${result.models.length === 1 ? 'model' : 'models'} listed${road.setAside?.(result) ?? ''}`
     } catch (error) {
       if (error instanceof road.refusal && (error.status === 401 || error.status === 403)) {

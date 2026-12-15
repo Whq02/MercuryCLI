@@ -15,7 +15,7 @@ type RoadKey = { key: string; source: 'env' | 'stored' }
 
 export function compatRoadAccounts<const Name extends string>(road: CompatRoadDescriptor<Name>): {
   apiBase: (env?: NodeJS.ProcessEnv) => string
-  chatCompletionsUrl: (env?: NodeJS.ProcessEnv) => string
+  chatCompletionsUrl: () => string
   envKey: (env?: NodeJS.ProcessEnv) => { key: string; name: Name } | undefined
   resolveApiKey: (env?: NodeJS.ProcessEnv) => RoadKey | undefined
   resolveAccount: (env?: NodeJS.ProcessEnv) => { kind: 'api-key'; label: string; keySource: RoadKey['source'] } | undefined
@@ -36,7 +36,7 @@ export function compatRoadAccounts<const Name extends string>(road: CompatRoadDe
   }
   return {
     apiBase,
-    chatCompletionsUrl: (env = hostEnv()) => `${apiBase(env)}/chat/completions`,
+    chatCompletionsUrl: () => `${apiBase()}/chat/completions`,
     envKey,
     resolveApiKey,
     resolveAccount: (env = hostEnv()) => {
