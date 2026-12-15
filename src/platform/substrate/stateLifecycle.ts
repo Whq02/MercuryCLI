@@ -11,7 +11,6 @@ import { passedOver } from '../errors/passedOver.js'
 interface LifecycleBudget {
   deadlineMs: number
   removalsLeft: number
-  now: () => number
 }
 
 interface LifecycleClassReceipt {
@@ -61,7 +60,7 @@ function contained(root: string, p: string): boolean {
 }
 
 function overBudget(budget: LifecycleBudget): boolean {
-  return budget.now() >= budget.deadlineMs || budget.removalsLeft <= 0
+  return Date.now() >= budget.deadlineMs || budget.removalsLeft <= 0
 }
 
 async function listDir(dir: string, unlisted: 'empty' | 'throw' = 'empty'): Promise<Array<{ name: string; isDir: boolean }>> {
@@ -171,7 +170,7 @@ async function collectTaskLists(budget: LifecycleBudget): Promise<LifecycleClass
     receipt.visited++
     const dir = join(root, list.name)
     const newest = await newestMtimeMs(dir, 1)
-    if (budget.now() - newest <= SEMANTIC_RETENTION_MS) {
+    if (Date.now() - newest <= SEMANTIC_RETENTION_MS) {
       receipt.retained++
       continue
     }
@@ -206,7 +205,7 @@ async function collectCrewSkeletons(budget: LifecycleBudget): Promise<LifecycleC
         passedOver(error)
         continue
       }
-      if (budget.now() - mtime <= SKELETON_RETENTION_MS) {
+      if (Date.now() - mtime <= SKELETON_RETENTION_MS) {
         receipt.retained++
         continue
       }
@@ -243,7 +242,7 @@ async function collectShellSnapshots(budget: LifecycleBudget): Promise<Lifecycle
       passedOver(error)
       continue
     }
-    if (budget.now() - mtime <= SEMANTIC_RETENTION_MS) {
+    if (Date.now() - mtime <= SEMANTIC_RETENTION_MS) {
       receipt.retained++
       continue
     }
@@ -350,7 +349,7 @@ async function collectBundledExtensionFolders(budget: LifecycleBudget): Promise<
           passedOver(error)
           continue
         }
-        if (budget.now() - mtime <= DAY_MS) {
+        if (Date.now() - mtime <= DAY_MS) {
           receipt.retained++
           continue
         }
@@ -390,7 +389,7 @@ async function collectIdleScratchpads(budget: LifecycleBudget): Promise<Lifecycl
       return receipt
     }
     receipt.visited++
-    const seen = await scratchpadFootprint(dir, SCRATCHPAD_WALK_ENTRIES, read => read.newestMs > cutoff || budget.now() >= budget.deadlineMs)
+    const seen = await scratchpadFootprint(dir, SCRATCHPAD_WALK_ENTRIES, read => read.newestMs > cutoff || Date.now() >= budget.deadlineMs)
     if (!seen.whole || seen.newestMs > cutoff || !isSessionScratchpad(dir)) {
       receipt.retained++
       continue
@@ -490,7 +489,6 @@ export async function runLifecyclePass(opts?: { budgetMs?: number }): Promise<Li
   const budget: LifecycleBudget = {
     deadlineMs: Date.now() + (opts?.budgetMs ?? DEFAULT_PASS_BUDGET_MS),
     removalsLeft: DEFAULT_MAX_REMOVALS,
-    now: Date.now,
   }
   const collectible = LIFECYCLE_MANIFEST
   const cursor = await readCursor()

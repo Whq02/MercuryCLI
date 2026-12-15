@@ -86,7 +86,6 @@ function errnoOf(e: unknown): string | undefined {
 export interface DurablePublishOptions {
   mode?: number
   parent?: 'create' | 'must-stand'
-  platform?: NodeJS.Platform
 }
 
 const TEMP_PATTERN = /^\.(.+)\.(\d+)\.[0-9a-f]{8}\.tmp$/
@@ -116,12 +115,8 @@ export const WIN32_RENAME_RETRY_DELAYS_MS = HELD_FILE_RETRY_DELAYS_MS
 
 export const isTransientWin32FsCode = isHeldFileErrnoCode
 
-export function renameRetryDelayMs(
-  code: string | undefined,
-  attempt: number,
-  platform: NodeJS.Platform = process.platform,
-): number | null {
-  return heldFileRetryDelayMs(code, attempt, platform)
+export function renameRetryDelayMs(code: string | undefined, attempt: number): number | null {
+  return heldFileRetryDelayMs(code, attempt)
 }
 
 function isReadOnlyDestination(to: string): boolean {
@@ -304,7 +299,7 @@ export async function durableAtomicPublish(
         await rename(tmp, path)
         break
       } catch (e) {
-        const delay = heldFileRetryDelayMs(errnoOf(e), renameAttempts, opts?.platform, HELD_FILE_PATIENT_RETRY_DELAYS_MS)
+        const delay = heldFileRetryDelayMs(errnoOf(e), renameAttempts, process.platform, HELD_FILE_PATIENT_RETRY_DELAYS_MS)
         if (delay === null) throw e
         await sleep(delay)
       }
@@ -412,7 +407,7 @@ function finishSync(path: string, tmp: string, startedAt: number, opts?: Durable
         renameSync(tmp, path)
         break
       } catch (e) {
-        const delay = renameRetryDelayMs(errnoOf(e), renameAttempts, opts?.platform)
+        const delay = renameRetryDelayMs(errnoOf(e), renameAttempts)
         if (delay === null) throw e
         sleepSyncMs(delay)
       }

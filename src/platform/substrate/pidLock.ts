@@ -484,7 +484,7 @@ export async function releasePidLock(path: string, owner: string): Promise<PidLo
       }
       code = 'EBUSY'
     }
-    const delay = renameRetryDelayMs(code, attempt, process.platform)
+    const delay = renameRetryDelayMs(code, attempt)
     if (delay === null) {
       return settle({
         outcome: isTransientHeldFileCode(code, process.platform) ? 'deferred' : 'failed',

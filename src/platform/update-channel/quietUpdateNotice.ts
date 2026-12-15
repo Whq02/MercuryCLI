@@ -150,10 +150,8 @@ interface QuietCheckDeps {
   readCache: () => UpdateNoticeCacheV1 | null
   writeCache: (cache: UpdateNoticeCacheV1) => void
   notify: (text: string, version: string) => void
-  now: () => number
   runningVersion: string
   installedVersion?: string | null
-  limitMs?: number
 }
 
 type QuietCheckResult = 'notified' | 'notified-from-cache' | 'current' | 'skipped' | 'failed'
@@ -162,13 +160,13 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
   const cache = deps.readCache()
   const installed = deps.installedVersion ?? null
   const carried = cache?.faceAnnounced ? { faceAnnounced: cache.faceAnnounced } : {}
-  const decision = decideQuietCheck(cache, deps.now(), deps.runningVersion, UPDATE_NOTICE_DAILY_MS, installed)
+  const decision = decideQuietCheck(cache, Date.now(), deps.runningVersion, UPDATE_NOTICE_DAILY_MS, installed)
   if (decision.action === 'skip') return 'skipped'
   if (decision.action === 'notify-from-cache') {
     deps.notify(updateNoticeText(decision.available.version), decision.available.version)
     return 'notified-from-cache'
   }
-  const deadline = armInactivityDeadline({ seam: 'quiet update check', limitMs: deps.limitMs ?? UPDATE_NOTICE_CHECK_LIMIT_MS })
+  const deadline = armInactivityDeadline({ seam: 'quiet update check', limitMs: UPDATE_NOTICE_CHECK_LIMIT_MS })
   let outcome: CheckOutcome
   try {
     outcome = await deadline.within(deps.check())
@@ -178,7 +176,7 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
   } finally {
     deadline.cancel()
   }
-  const checkedAtMs = deps.now()
+  const checkedAtMs = Date.now()
   if (outcome.state === 'update-available' && updateVersionStillAvailable(outcome.version, deps.runningVersion, installed)) {
     deps.writeCache({ schema: 1, checkedAtMs, runningVersion: deps.runningVersion, available: { version: outcome.version, tag: outcome.tag }, ...carried })
     deps.notify(updateNoticeText(outcome.version), outcome.version)
@@ -259,7 +257,6 @@ export function scheduleQuietUpdateNotice(
         notify(text)
         armPointerWatch(roots)
       },
-      now: Date.now,
       runningVersion: MACRO.VERSION,
       installedVersion: installedVersionFor(roots),
     }).catch(error => logForDebugging(`update notice: ${error}`))

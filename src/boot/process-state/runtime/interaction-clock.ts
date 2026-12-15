@@ -3,8 +3,8 @@ export class InteractionClockOwner {
   private lastInteractionTime: number
   private dirty = false
 
-  constructor(private readonly now: () => number = () => Date.now()) {
-    this.lastInteractionTime = this.now()
+  constructor() {
+    this.lastInteractionTime = Date.now()
   }
 
   updateLastInteractionTime(immediate?: boolean): void {
@@ -22,7 +22,7 @@ export class InteractionClockOwner {
   }
 
   private flushInner(): void {
-    this.lastInteractionTime = this.now()
+    this.lastInteractionTime = Date.now()
     this.dirty = false
   }
 

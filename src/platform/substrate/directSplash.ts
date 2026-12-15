@@ -65,9 +65,7 @@ interface SplashAssetHit {
 
 export function resolveSplashAsset(f: {
   bundleDir: string | null
-  exists?: (path: string) => boolean
 }): SplashAssetHit | null {
-  const exists = f.exists ?? existsSync
   const rungs: Array<{ rung: SplashAssetRung; driver: string; core: string } | null> = [
     f.bundleDir
       ? { rung: 'payload', driver: join(f.bundleDir, SPLASH_DRIVER), core: join(f.bundleDir, SPLASH_CORE) }
@@ -82,7 +80,7 @@ export function resolveSplashAsset(f: {
   ]
   for (const candidate of rungs) {
     if (candidate === null) continue
-    if (exists(candidate.driver) && exists(candidate.core)) {
+    if (existsSync(candidate.driver) && existsSync(candidate.core)) {
       return { driver: candidate.driver, rung: candidate.rung }
     }
   }
