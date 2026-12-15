@@ -5,16 +5,16 @@ import type { SignIn, SignInField } from '../../models/sign-in/slot/signIn.js'
 export async function signInAuthLogin(
   signIn: SignIn,
   said: (text: string) => void,
-  input: NodeJS.ReadableStream = process.stdin,
-  output: NodeJS.WritableStream = process.stderr,
 ): Promise<{ ok: boolean; receipt: string }> {
+  const input = process.stdin
+  const output = process.stderr
   const stopper = new AbortController()
   const typedAhead: string[] = []
   let waiting: ((line: string) => void) | undefined
   let lines: Interface | undefined
   let hidden = false
   let inputEnded = false
-  const attended = (input as { isTTY?: boolean }).isTTY === true
+  const attended = input.isTTY === true
   const read = (): void => {
     if (lines !== undefined) return
     const made = createInterface({ input, output, prompt: '', terminal: attended })

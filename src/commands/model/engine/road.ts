@@ -65,7 +65,8 @@ function setNotice(notice: string | undefined): void {
   bump()
 }
 
-function discoveryEnvFor(root: string, env: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv {
+function discoveryEnvFor(root: string): NodeJS.ProcessEnv {
+  const env = hostEnv()
   if (cachedLocalModels().some(record => record.baseUrl === `${root}/v1`)) return env
   const pinned = flagEnv('MERCURY_LOCAL_PROBE_TARGETS', env)?.trim()
   const defaults = pinned === undefined || pinned === '' ? [...DEFAULT_LOCAL_PROBE_TARGETS.map(target => `${target.kind}=${target.root}`), ...ggufServerRoots().map(target => `llamacpp=${target}`)] : pinned.toLowerCase() === 'none' ? [] : pinned.split(',')
