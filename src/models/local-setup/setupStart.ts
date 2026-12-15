@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { ollamaRootOf } from './setupDetect.js'
 import { readJson, rec, resolveSetupIo, seconds, shellArgv, str, type ResolvedSetupIo } from './setupIo.js'
-import { SETUP_SERVE_LOG, SETUP_START_POLL_MS, type OllamaInstallFound, type SetupIo, type StartPlan, type StartResult } from './setupTypes.js'
+import { sleep } from '../../platform/async/sleep.js'
+import { SETUP_SERVE_LOG, SETUP_START_POLL_MS, SETUP_START_WAIT_MS, type OllamaInstallFound, type SetupIo, type StartPlan, type StartResult } from './setupTypes.js'
 
 export async function readOllamaVersion(root: string, seam: SetupIo = {}): Promise<string | undefined> {
   const io = resolveSetupIo(seam)
@@ -70,11 +71,11 @@ async function waitForOllama(root: string, seam: SetupIo = {}, onWait?: (line: s
     if (version !== undefined) {
       return { rc: 0, lastLine: `{"version":"${version}"}`, up: true, version, waitedMs, words: `Ollama ${version} answers at ${root} after ${seconds(waitedMs)}` }
     }
-    if (waitedMs >= io.startWaitMs || io.signal?.aborted === true) {
+    if (waitedMs >= SETUP_START_WAIT_MS || io.signal?.aborted === true) {
       return { rc: 1, lastLine: `no answer from GET ${root}/api/version`, up: false, waitedMs, words: `no answer from ${root}/api/version after ${seconds(waitedMs)}` }
     }
     onWait?.(`waiting for GET ${root}/api/version · ${seconds(waitedMs)}`)
-    await io.sleep(SETUP_START_POLL_MS)
+    await sleep(SETUP_START_POLL_MS, undefined, { unref: true })
   }
 }
 
@@ -83,7 +84,7 @@ export async function startServer(plan: StartPlan, seam: SetupIo = {}, onWait?: 
   if (plan.argv.length === 0) {
     return { rc: 1, lastLine: 'nothing to start: ollama was not found', up: false, waitedMs: 0, words: 'nothing to start: ollama was not found' }
   }
-  const ran = await io.exec(plan.argv[0]!, plan.argv.slice(1), { ...(plan.detached ? { detached: true } : {}), ...(plan.logPath ? { logPath: plan.logPath } : {}), timeoutMs: io.startWaitMs })
+  const ran = await io.exec(plan.argv[0]!, plan.argv.slice(1), { ...(plan.detached ? { detached: true } : {}), ...(plan.logPath ? { logPath: plan.logPath } : {}), timeoutMs: SETUP_START_WAIT_MS })
   if (ran.rc !== 0) {
     return { rc: ran.rc, lastLine: ran.lastLine, up: false, waitedMs: 0, words: `${plan.command} failed: rc ${ran.rc}${ran.lastLine ? ` · ${ran.lastLine}` : ''}` }
   }

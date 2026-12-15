@@ -1,7 +1,7 @@
 import { gbWords } from '../local-server/localServerMemory.js'
 import { parseOllamaTags } from '../local-server/localServerTruth.js'
 import { readJson, rec, resolveSetupIo, str } from './setupIo.js'
-import { type PullProgress, type PullResult, type SetupIo } from './setupTypes.js'
+import { SETUP_PULL_IDLE_MS, type PullProgress, type PullResult, type SetupIo } from './setupTypes.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
@@ -44,11 +44,11 @@ export async function pullModel(root: string, tag: string, onProgress: (p: PullP
   const controller = new AbortController()
   const onOuterAbort = () => controller.abort()
   io.signal?.addEventListener('abort', onOuterAbort, { once: true })
-  let idle = startTimeout(() => controller.abort(), io.pullIdleMs)
+  let idle = startTimeout(() => controller.abort(), SETUP_PULL_IDLE_MS)
   idle.unref?.()
   const touch = (): void => {
     stopTimeout(idle)
-    idle = startTimeout(() => controller.abort(), io.pullIdleMs)
+    idle = startTimeout(() => controller.abort(), SETUP_PULL_IDLE_MS)
     idle.unref?.()
   }
   let rows = 0
@@ -65,7 +65,7 @@ export async function pullModel(root: string, tag: string, onProgress: (p: PullP
         signal: controller.signal,
       })
     } catch (error) {
-      const why = io.signal?.aborted ? 'cancelled' : controller.signal.aborted ? `no row for ${Math.round(io.pullIdleMs / 1000)} s` : String(error instanceof Error ? error.message : error)
+      const why = io.signal?.aborted ? 'cancelled' : controller.signal.aborted ? `no row for ${Math.round(SETUP_PULL_IDLE_MS / 1000)} s` : String(error instanceof Error ? error.message : error)
       return { skipped: false, success: false, lastStatus, rows, error: why, words: words(`pull failed: ${why}`) }
     }
     if (!response.ok || !response.body) {
@@ -85,7 +85,7 @@ export async function pullModel(root: string, tag: string, onProgress: (p: PullP
       try {
         chunk = await reader.read()
       } catch (error) {
-        const why = io.signal?.aborted ? 'cancelled' : controller.signal.aborted ? `no row for ${Math.round(io.pullIdleMs / 1000)} s` : String(error instanceof Error ? error.message : error)
+        const why = io.signal?.aborted ? 'cancelled' : controller.signal.aborted ? `no row for ${Math.round(SETUP_PULL_IDLE_MS / 1000)} s` : String(error instanceof Error ? error.message : error)
         return { skipped: false, success: false, lastStatus, rows, ...(totalBytes !== undefined ? { totalBytes } : {}), error: why, words: words(`pull broke off after ${rows} rows: ${why}`) }
       }
       touch()

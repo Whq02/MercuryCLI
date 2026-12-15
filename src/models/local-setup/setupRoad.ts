@@ -31,6 +31,7 @@ import {
   type SetupSummary,
   type StartPlan,
   type WindowChoice,
+  SETUP_INSTALL_WAIT_MS,
 } from './setupTypes.js'
 import { chooseWindow } from './setupWindow.js'
 
@@ -261,7 +262,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
           return summary
         }
         found = yield* streamed<SetupEvent, OllamaInstallFound>(emit => waitForInstall(install, seam, line => emit(progress(step2b, line))))
-        yield result(step2b, found.found === 'none' ? 'failed' : 'ran', found.found === 'none' ? `rc 0 · ${found.words} after ${seconds(io.installWaitMs)}` : `rc 0${installed.lastLine ? ` · ${installed.lastLine}` : ''} · ${found.words}`, found, 0)
+        yield result(step2b, found.found === 'none' ? 'failed' : 'ran', found.found === 'none' ? `rc 0 · ${found.words} after ${seconds(SETUP_INSTALL_WAIT_MS)}` : `rc 0${installed.lastLine ? ` · ${installed.lastLine}` : ''} · ${found.words}`, found, 0)
       }
       if (found.found === 'none') {
         const summary = summarize('ended', '3', 'ollama is still not installed; run /localsetup again once it is')

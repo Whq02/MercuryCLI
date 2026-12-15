@@ -5,7 +5,6 @@ import { homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { localFetch } from '../roads/local/localFetch.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { sleep } from '../../platform/async/sleep.js'
 import { writeLocalWindowSetting } from '../roads/local/localWindow.js'
 import { readLocalServerSettings } from '../local-server/localServerKnobs.js'
 import { readLocalMachineTruth, type LocalServerTruth } from '../local-server/localServerTruth.js'
@@ -15,10 +14,7 @@ import { getEngineModel } from '../catalogue/engineModel.js'
 import { focusedSessionModelFacts, getFocusedSessionConnector } from '../../engine/connector/focusedConnector.js'
 import {
   SETUP_EXEC_TIMEOUT_MS,
-  SETUP_INSTALL_WAIT_MS,
-  SETUP_PULL_IDLE_MS,
   SETUP_READ_TIMEOUT_MS,
-  SETUP_START_WAIT_MS,
   type ExecOptions,
   type ExecResult,
   type SessionModelDoor,
@@ -36,13 +32,9 @@ export interface ResolvedSetupIo {
   platform: NodeJS.Platform
   home: string
   configHome: string
-  sleep: (ms: number) => Promise<void>
   signal?: AbortSignal
   fetchImpl: typeof fetch
   timeoutMs: number
-  startWaitMs: number
-  installWaitMs: number
-  pullIdleMs: number
   which: (name: string) => Promise<string | undefined>
   exists: (path: string) => boolean
   realpath: (path: string) => string | undefined
@@ -99,10 +91,6 @@ function defaultRealpath(path: string): string | undefined {
   }
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return sleep(ms, undefined, { unref: true })
-}
-
 function defaultExec(file: string, args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
   if (opts.detached) {
     return new Promise(resolve => {
@@ -157,13 +145,9 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     platform,
     home: homedir(),
     configHome: getMercuryHome(),
-    sleep: defaultSleep,
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     fetchImpl: localFetch,
     timeoutMs: SETUP_READ_TIMEOUT_MS,
-    startWaitMs: SETUP_START_WAIT_MS,
-    installWaitMs: SETUP_INSTALL_WAIT_MS,
-    pullIdleMs: SETUP_PULL_IDLE_MS,
     which: async name => whichOnPath(name, env, platform, executable),
     exists: (path: string) => existsSync(path),
     realpath: defaultRealpath,

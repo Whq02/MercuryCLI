@@ -1,5 +1,6 @@
 import { resolveSetupIo, seconds, shellArgv, type ResolvedSetupIo } from './setupIo.js'
-import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
+import { sleep } from '../../platform/async/sleep.js'
+import { SETUP_EXEC_TIMEOUT_MS, SETUP_INSTALL_POLL_MS, SETUP_INSTALL_WAIT_MS, type ExecResult, type InstallPlan, type InstallVia, type OllamaInstallFound, type SetupIo, type SetupPlatform } from './setupTypes.js'
 import { ollamaFixedPlaces, ollamaWindowsExeCandidate } from '../../platform/host-os/vendors.js'
 
 type InstallDoc = { platform: SetupPlatform; via: InstallVia; url: string; excerpt: string; command: string }
@@ -166,9 +167,9 @@ export async function waitForInstall(plan: InstallPlan, seam: SetupIo = {}, onWa
   const io = resolveSetupIo(seam)
   const started = Date.now()
   let last: OllamaInstallFound = await findOllamaInstall(seam)
-  while (last.found === 'none' && Date.now() - started < io.installWaitMs && io.signal?.aborted !== true) {
+  while (last.found === 'none' && Date.now() - started < SETUP_INSTALL_WAIT_MS && io.signal?.aborted !== true) {
     onWait?.(`waiting for ${plan.waitsFor} · ${seconds(Date.now() - started)}`)
-    await io.sleep(SETUP_INSTALL_POLL_MS)
+    await sleep(SETUP_INSTALL_POLL_MS, undefined, { unref: true })
     last = await findOllamaInstall(seam)
   }
   return last
