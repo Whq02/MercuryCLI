@@ -22,7 +22,7 @@ function canBatchWith(
 
 export function driverQueue(ports: TurnDriverPorts) {
   const settledAt = new Map<string, number>()
-  const now = (): number => ports.clock.now?.() ?? Date.now()
+  const now = (): number => Date.now()
   const queuedMainThread = (): readonly QueuedCommand[] => {
     if (ports.queuedMainThread !== undefined) return ports.queuedMainThread()
     const head = ports.peek()

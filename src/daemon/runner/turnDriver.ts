@@ -77,7 +77,7 @@ export type TurnDriverPorts = {
   idleTimerStart(): void
   onCycleError(error: unknown, turnId: string): RowDraft
   shutdown(code: number): void
-  clock: { sleep(ms: number, signal?: AbortSignal): Promise<void>; now?(): number }
+  clock: { sleep(ms: number, signal?: AbortSignal): Promise<void> }
   queuedMainThread?(): readonly QueuedCommand[]
   settleWindowMs?: number
   completionOwed?(): boolean

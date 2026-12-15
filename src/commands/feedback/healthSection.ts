@@ -18,8 +18,6 @@ const FRESH_CERT_MS = 10 * 60_000
 const ATTENTION: readonly HealthStatus[] = ['fail', 'stale', 'warn']
 
 interface HealthSectionOptions {
-  deadlineMs?: number
-  nowMs?: number
   signal?: AbortSignal
 }
 
@@ -49,7 +47,8 @@ function renderCertSection(cert: HealthCertificate): string {
   return [line, ...attentionRows(rows)].join('\n')
 }
 
-function readFreshLastCert(nowMs: number, freshMs = FRESH_CERT_MS): LastCertSummary | null {
+function readFreshLastCert(nowMs: number): LastCertSummary | null {
+  const freshMs = FRESH_CERT_MS
   try {
     const summary = decodeLastCertSummary(JSON.parse(readFileSync(lastCertPath(), 'utf8')))
     if (summary === null) return null
@@ -95,7 +94,7 @@ async function runHealthBounded(deadlineMs: number, signal?: AbortSignal): Promi
 }
 
 export async function gatherHealthSection(opts: HealthSectionOptions = {}): Promise<string> {
-  const fresh = readFreshLastCert(opts.nowMs ?? Date.now())
+  const fresh = readFreshLastCert(Date.now())
   if (fresh !== null) return renderLastCertSection(fresh)
-  return runHealthBounded(opts.deadlineMs ?? HEALTH_DEADLINE_MS, opts.signal)
+  return runHealthBounded(HEALTH_DEADLINE_MS, opts.signal)
 }

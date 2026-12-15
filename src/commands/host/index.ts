@@ -5,13 +5,13 @@ import { BOX_RECIPES, boxFitWords, boxWeightsWords, fitsBox } from '../../models
 import { boxEngineLogs, boxEngineStatus, restartBoxEngine, startBoxEngine, stopBoxEngine } from '../../models/hosting/boxEngine.js'
 import { boxServiceLifetimeWords } from '../../models/hosting/boxService.js'
 import { hostKeySavedWords } from '../../models/hosting/compute/firstContact.js'
-import { hostRunner, localKeyPath, type HostRunner } from '../../models/hosting/ssh.js'
+import { hostRunner, localKeyPath } from '../../models/hosting/ssh.js'
 
 const HOST_HELP = 'Usage: mercury host start <box|this-computer> <recipe> (--bank <folder> | --download <folder>) [--yes]\n       mercury host add <name> --ssh <host> --os darwin|linux|windows [--user <user>] [--port <port>] [--key <path>] [--replace]\n       mercury host remove <box>\n       mercury host status [box]\n       mercury host stop|restart|logs|uninstall <box>\n       mercury host recipes [box]\n\nBank paths belong to the selected computer. Without --yes, start prints the size and destination only. Uninstall removes the service, never weights. Remove forgets a saved SSH computer on this computer without touching the machine. A service runs while you are logged in on that computer and returns at login after a reboot; on Linux, loginctl enable-linger keeps it running without a login.\n'
-export async function hostCommand(args: string[], options: { runner?: HostRunner; signal?: AbortSignal; print?: (text: string) => void } = {}): Promise<number> {
-  const print = options.print ?? console.log
-  const runner = options.runner ?? hostRunner
-  const signal = options.signal ?? new AbortController().signal
+export async function hostCommand(args: string[]): Promise<number> {
+  const print = console.log
+  const runner = hostRunner
+  const signal = new AbortController().signal
   try {
     const parsed = parseArgs({ args, allowPositionals: true, strict: true, options: { bank: { type: 'string' }, download: { type: 'string' }, yes: { type: 'boolean' }, replace: { type: 'boolean' }, ssh: { type: 'string' }, user: { type: 'string' }, port: { type: 'string' }, key: { type: 'string' }, os: { type: 'string' }, help: { type: 'boolean', short: 'h' } } })
     const [action, name, recipeId, ...extra] = parsed.positionals

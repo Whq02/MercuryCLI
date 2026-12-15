@@ -385,8 +385,6 @@ export function holdWorkerAsk(
   short: string,
   params: PermissionRequestParams,
   dir?: string,
-  expiryMs?: number,
-  presence: (dir?: string, now?: number) => OperatorClientPresence = operatorClientPresence,
 ): HeldAsk {
   const toolName = params.tool_name
   if (!short.startsWith('concourse-w')) {
@@ -404,7 +402,7 @@ export function holdWorkerAsk(
     return answered({ outcome: 'deny', message: UNANSWERED_ASK_REJECT_MESSAGE(toolName, cause), by: ASK_LEFT_BY_NOBODY })
   }
   const requestId = named ?? randomUUID()
-  const stood = heldByThePhone(rec) ? 'held' : presence(dir)
+  const stood = heldByThePhone(rec) ? 'held' : operatorClientPresence(dir)
   if (stood === 'absent') return answered(denyUnattended(requestId, short, rec, toolName))
   if (pending.size >= MAX_PENDING) {
     for (const [oldestId, oldest] of pending) {
@@ -414,7 +412,7 @@ export function holdWorkerAsk(
     }
   }
   const askMode = params.mode !== undefined ? params.mode : rec.permissionMode
-  const limitMs = expiryMs ?? askLimitMs({ mode: askMode, crewmate: true, kind: rec.kind ?? 'headless' })
+  const limitMs = askLimitMs({ mode: askMode, crewmate: true, kind: rec.kind ?? 'headless' })
   const input = params.input
   const suggestions = params.suggestions as PermissionUpdate[] | undefined
   const ask: PendingAsk = {
@@ -469,7 +467,7 @@ export function holdWorkerAsk(
       logForDebugging(`[daemon] permission-ask obligation write failed: ${err}`)
       return undefined
     })
-  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(presence(dir, now), dir))
+  if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(operatorClientPresence(dir, now), dir))
   return { answer, withdraw: cause => onWorkerAskWithdrawn(requestId, dir, cause) }
 }
 
@@ -661,12 +659,11 @@ export function holdCloudSeatAsk(
   params: CloudSeatAskParams,
   signal: AbortSignal,
   dir?: string,
-  presence: (dir?: string, now?: number) => OperatorClientPresence = operatorClientPresence,
 ): Promise<CloudSeatAskResult> {
   const worker = readSessionWorkers(dir)[short]
   const sessionId = worker?.sessionId
   if (!sessionId) return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
-  const stood = presence(dir)
+  const stood = operatorClientPresence(dir)
   if (stood === 'absent') {
     return Promise.resolve({ outcome: 'no-screen', reason: CLOUD_SEAT_NO_SCREEN_REFUSAL })
   }
@@ -694,7 +691,7 @@ export function holdCloudSeatAsk(
       ...(stood === 'unknown' ? { heldUnknown: true as const } : {}),
     })
     publishAsksFor(sessionId, dir)
-    if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(presence(dir, now), dir))
+    if (stood === 'unknown') whenClientPresenceIsKnown(now => judgeAsksHeldUnknown(operatorClientPresence(dir, now), dir))
   })
 }
 
