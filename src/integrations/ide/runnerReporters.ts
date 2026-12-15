@@ -157,7 +157,7 @@ interface GoEvent {
 const GO_TEST_ACTIONS = new Set(['start', 'run', 'pause', 'cont', 'pass', 'fail', 'skip', 'output', 'bench', 'build-output', 'build-fail'])
 const GO_LOCATION = /^\s*([\w./\\-]+\.go):(\d+):\s*(.*)$/
 
-export function parseGoTestJson(text: string, _root: string): ReporterRead | null {
+export function parseGoTestJson(text: string): ReporterRead | null {
   const tests = new Map<string, { id: string; outcome: 'passed' | 'failed' | 'skipped' | null; output: string[] }>()
   const packages = new Map<string, { outcome: 'passed' | 'failed' | 'skipped' | null; output: string[]; failedTests: number }>()
   let events = 0

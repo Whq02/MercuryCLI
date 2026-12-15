@@ -141,7 +141,6 @@ export function describeUntrustedMcpHardening(): string {
 
 export function mcpToolAllowed(
   serverName: string,
-  _toolName: string,
   annotations: McpToolAnnotations,
 ): boolean {
   const risk = effectiveToolRisk(serverName, annotations)

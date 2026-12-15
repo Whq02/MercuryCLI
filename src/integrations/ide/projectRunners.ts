@@ -454,7 +454,7 @@ function readReporter(profile: RunnerProfile, reporterFile: string | null, combi
     }
     return parseJsonReporter(text, profile.root)
   }
-  if (profile.runner === 'go') return parseGoTestJson(combined, profile.root)
+  if (profile.runner === 'go') return parseGoTestJson(combined)
   return null
 }
 

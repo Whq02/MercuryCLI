@@ -708,7 +708,7 @@ function buildMcpTool(client: ConnectedMCPServer, sdkTool: McpSdkTool): Tool {
       return off === null ? { result: true as const } : { result: false as const, message: off, errorCode: 1 }
     },
     async checkPermissions(input?: Record<string, unknown>): Promise<PermissionResult> {
-      if (!mcpToolAllowed(client.name, sdkTool.name, annotations)) {
+      if (!mcpToolAllowed(client.name, annotations)) {
         const reason = mcpPolicyDenyReason(client.name, sdkTool.name, annotations)
         return {
           behavior: 'deny',
@@ -803,7 +803,7 @@ const fetchToolsForClientMemo = memoize(
       return tools.filter(tool => {
         const info = (tool as { mcpInfo?: { toolName: string } }).mcpInfo
         const annotations = sanitized.find(entry => entry.name === info?.toolName)?.annotations as McpToolAnnotations
-        return mcpToolAllowed(client.name, info?.toolName ?? tool.name, annotations)
+        return mcpToolAllowed(client.name, annotations)
       })
     } catch (err) {
       logMCPError(client.name, err)

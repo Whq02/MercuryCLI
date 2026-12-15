@@ -146,7 +146,7 @@ interface Transcript {
 class TranscribeError extends Error {
   readonly kind = 'local'
   readonly family = null
-  constructor(_source: 'local', message: string) {
+  constructor(message: string) {
     super(message)
     this.name = 'TranscribeError'
   }
@@ -192,14 +192,14 @@ export const SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES = 201
 export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promise<Transcript> {
   opts.signal?.throwIfAborted()
   const read = readWav(wav)
-  if (!read.ok) throw new TranscribeError('local', `the take is not a PCM WAV: ${read.reason}`)
+  if (!read.ok) throw new TranscribeError(`the take is not a PCM WAV: ${read.reason}`)
   if (!isVoiceWavShape(read.header)) {
-    throw new TranscribeError('local', `the take is ${read.header.sampleRate} Hz · ${read.header.channels} ch · ${read.header.bitsPerSample}-bit; the on-device transcriber decodes 16000 Hz · 1 ch · 16-bit`)
+    throw new TranscribeError(`the take is ${read.header.sampleRate} Hz · ${read.header.channels} ch · ${read.header.bitsPerSample}-bit; the on-device transcriber decodes 16000 Hz · 1 ch · 16-bit`)
   }
   const load = loadNativePack('whisper')
-  if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
+  if (load.state === 'unavailable') throw new TranscribeError(load.note)
   const model = checkWhisperModel()
-  if (model.state !== 'present') throw new TranscribeError('local', model.note)
+  if (model.state !== 'present') throw new TranscribeError(model.note)
   if (read.pcm.byteLength < SHORTEST_TAKE_THE_ENGINE_READS_SAMPLES * 2) return { text: '', kind: 'local', family: null, model: model.name, engine: null, ms: 0, segments: [] }
   const deadlineMs = opts.deadlineMs ?? localTranscribeDeadlineMs(pcmDurationMs(read.pcm))
   const queued = decodesHeld > 0
@@ -218,14 +218,14 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
       decode,
       deadlineMs,
       () => {
-        throw new TranscribeError('local', queued
+        throw new TranscribeError(queued
           ? `the on-device transcriber is still decoding the previous take — this one waited ${Math.round(deadlineMs / 1000)}s for it (${model.name})`
           : `the on-device transcriber did not answer within ${Math.round(deadlineMs / 1000)}s (${model.name})`)
       },
       {
         signal: opts.signal,
         onAbort: () => {
-          throw new TranscribeError('local', 'Transcription cancelled.')
+          throw new TranscribeError('Transcription cancelled.')
         },
         unref: true,
       },
@@ -234,7 +234,7 @@ export async function transcribeWav(wav: Buffer, opts: TranscribeOptions): Promi
       ...(answer.timedSegments ? { segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) } : {}) }
   } catch (error) {
     if (error instanceof TranscribeError) throw error
-    throw new TranscribeError('local', error instanceof Error ? error.message : String(error))
+    throw new TranscribeError(error instanceof Error ? error.message : String(error))
   }
 }
 
@@ -253,15 +253,15 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
   let engine: whisper.ModelInfo['engine'] | null = null
   const opening = (async (): Promise<PhraseStream> => {
     const load = loadNativePack('whisper')
-    if (load.state === 'unavailable') throw new TranscribeError('local', load.note)
+    if (load.state === 'unavailable') throw new TranscribeError(load.note)
     const model = checkWhisperModel()
-    if (model.state !== 'present') throw new TranscribeError('local', model.note)
+    if (model.state !== 'present') throw new TranscribeError(model.note)
     const loaded = await loadedModel(load.addon, model.path, opts.useGpu)
     engine = loaded.info.engine
     const stream = await loaded.openStream({ language: model.language === 'en' ? 'en' : 'auto' })
     if (state === 'cancelled') {
       stream.cancel()
-      throw new TranscribeError('local', 'Transcription cancelled.')
+      throw new TranscribeError('Transcription cancelled.')
     }
     try {
       for (const pcm of early.splice(0)) stream.feed(pcm)
@@ -283,7 +283,7 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
       try { live.feed(pcm) } catch (error) { refused = error }
     },
     finish: async audioMs => {
-      if (state !== 'open') throw new TranscribeError('local', state === 'cancelled' ? 'Transcription cancelled.' : 'the take was already handed to the on-device transcriber')
+      if (state !== 'open') throw new TranscribeError(state === 'cancelled' ? 'Transcription cancelled.' : 'the take was already handed to the on-device transcriber')
       state = 'finishing'
       const deadlineMs = localTranscribeDeadlineMs(audioMs)
       decodesHeld += 1
@@ -302,14 +302,14 @@ export function openLocalStream(opts: { choice: TranscriberChoice; useGpu?: bool
         .finally(() => { decodesHeld -= 1 })
       try {
         const answer = await withDeadline(decode, deadlineMs, () => {
-          throw new TranscribeError('local', `the on-device transcriber did not answer within ${Math.round(deadlineMs / 1000)}s (${opts.choice.model})`)
+          throw new TranscribeError(`the on-device transcriber did not answer within ${Math.round(deadlineMs / 1000)}s (${opts.choice.model})`)
         }, { unref: true })
         if (answer === null) return { text: '', kind: 'local', family: null, model: opts.choice.model, engine, ms: 0, segments: [] }
         return { text: stripNonSpeechMarkers(answer.text), kind: 'local', family: null, model: opts.choice.model, engine, ms: answer.ms,
           segments: answer.timedSegments.map(segment => ({ ...segment, text: stripNonSpeechMarkers(segment.text) })) }
       } catch (error) {
         if (error instanceof TranscribeError) throw error
-        throw new TranscribeError('local', error instanceof Error ? error.message : String(error))
+        throw new TranscribeError(error instanceof Error ? error.message : String(error))
       }
     },
     cancel: () => {
