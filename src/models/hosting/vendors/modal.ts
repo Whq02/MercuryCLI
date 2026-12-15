@@ -15,7 +15,7 @@ import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 import { hostEngineScript, hostRecipeFileWrites, hostRunner, type HostRunner } from '../ssh.js'
 import { hostDirectory, readHostRecord, type HostRecord } from '../store.js'
 import { defaultTune, readTunePreferences, tunedRecipe } from '../tune.js'
-import { HostCreateError, HostVendorHttpError, HostVendorNetworkError, HostVendorShapeError, type VendorTiming } from './http.js'
+import { HostCreateError, HostVendorHttpError, HostVendorNetworkError, HostVendorShapeError } from './http.js'
 import { HOST_VENDOR_INFO, type HostKeptVolume, type HostOffer, type HostPod, type HostSpend, type HostVendor, type HostVendorSetup } from './vendor.js'
 
 const MODAL_CLI_VERSION = '1.7.0'
@@ -146,7 +146,7 @@ export class ModalClient implements HostVendor {
   private readonly placements = new WeakMap<HostOffer, string>()
   private readonly errorsReadAt = new Map<string, number>()
   private lastShapes: HostOffer[] = []
-  constructor(key: string, private readonly timing: VendorTiming = {}, private readonly runner: HostRunner = hostRunner) {
+  constructor(key: string, private readonly runner: HostRunner = hostRunner) {
     const token = modalToken(key)
     const colon = token.indexOf(':')
     this.id = token.slice(0, colon)
@@ -176,7 +176,7 @@ export class ModalClient implements HostVendor {
     if (!installed()) throw new Error(WORDS.notInstalled)
     try { return await this.runner.run(venvPython(), ['-I', '-c', script, ...args], signal, timeoutMs, this.env()) } catch (error) { throw this.failure(error, 'sandbox control', timeoutMs) }
   }
-  private async call(command: string, args: readonly string[], what: string, signal?: AbortSignal, timeoutMs = this.timing.requestTimeoutMs ?? 60_000, outputChars?: number): Promise<string> {
+  private async call(command: string, args: readonly string[], what: string, signal?: AbortSignal, timeoutMs = 60_000, outputChars?: number): Promise<string> {
     if (!installed()) throw new Error(WORDS.notInstalled)
     try { return await this.runner.run(venvPython(), ['-I', '-m', 'modal', ...command.split(' '), ...args], signal ?? new AbortController().signal, timeoutMs, this.env(), undefined, outputChars) } catch (error) {
       if (signal?.aborted) throw error
@@ -191,7 +191,7 @@ export class ModalClient implements HostVendor {
     return parsed.data
   }
   async checkKey(signal: AbortSignal): Promise<void> {
-    try { await this.call('token info', [], 'check the token', signal, this.timing.requestTimeoutMs ?? 30_000) } catch (error) {
+    try { await this.call('token info', [], 'check the token', signal, 30_000) } catch (error) {
       if (signal.aborted) throw error
       if (error instanceof HostVendorNetworkError) throw new HostVendorNetworkError(WORDS.silent, error.reason)
       if (error instanceof HostVendorHttpError && error.status === 401) throw new HostVendorHttpError(WORDS.refused, 401)
@@ -248,7 +248,7 @@ export class ModalClient implements HostVendor {
     const origin = serverOrigin((await this.server(id, signal)).server_url)
     const bearer = this.bearer(id)
     let response: Response
-    try { response = await fetch(origin + '/v1/models', { headers: { Authorization: 'Bearer ' + bearer }, redirect: 'error', signal: AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(this.timing.requestTimeoutMs ?? 15_000)]) }) } catch (error) {
+    try { response = await fetch(origin + '/v1/models', { headers: { Authorization: 'Bearer ' + bearer }, redirect: 'error', signal: AbortSignal.any([signal ?? new AbortController().signal, AbortSignal.timeout(15_000)]) }) } catch (error) {
       if (signal?.aborted) throw error
       throw new HostVendorNetworkError('The Server of ' + id + ' did not answer · ' + this.scrub(messageOf(error)).slice(0, 160), 'no answer', { cause: error })
     }
@@ -257,7 +257,7 @@ export class ModalClient implements HostVendor {
     return response.status
   }
   private async containersFailed(id: string, signal?: AbortSignal): Promise<boolean> {
-    if (Date.now() - (this.errorsReadAt.get(id) ?? 0) < (this.timing.pollMs ?? 60_000)) return false
+    if (Date.now() - (this.errorsReadAt.get(id) ?? 0) < (60_000)) return false
     this.errorsReadAt.set(id, Date.now())
     const since = new Date(Date.parse(readHostRecord(id)?.startedAt ?? '') || Date.now() - 3600_000).toISOString()
     return this.read(await this.call('server stats', [id + '/Server', '--since', since, '--json'], 'read the Server stats of ' + id, signal), statsSchema, 'server stats').container_error_count > 0
@@ -364,8 +364,8 @@ export class ModalClient implements HostVendor {
         try { listed = (await (readOnly ? readOnly('app listing', signal => this.pods(signal)) : this.pods())).some(row => row.id === id) || Boolean(tokenId && (await (readOnly ? readOnly('proxy-token listing', signal => this.proxyTokens(signal)) : this.proxyTokens())).includes(tokenId)) } catch (error) { throw new HostTerminationUnconfirmed(this.label, error) }
         if (!listed) return true
       },
-      this.timing.pollMs ?? 2000,
-      this.timing.readyTimeoutMs ?? 120_000,
+      2000,
+      120_000,
       () => { throw new Error('Modal still lists ' + id + ' or its proxy token, so the stop is not confirmed and it may still bill. Check https://modal.com/apps and Terminate again.') },
     )
     forgetProxyBearer(id)

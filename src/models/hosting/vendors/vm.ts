@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { pollUntil } from '../../../platform/async/deadline.js'
 import type { HostOffer, HostPod } from './vendor.js'
-import { isOpenSshKey, keyMaterial, type VendorTiming } from './http.js'
+import { isOpenSshKey, keyMaterial } from './http.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 
 export const vmKeyName = (publicKey: string): string => 'mercury-host-' + createHash('sha256').update(keyMaterial(publicKey)).digest('hex').slice(0, 16)
@@ -19,7 +19,7 @@ export class VmPlacements<T> {
     return row.value
   }
 }
-export async function verifyVmAbsent(label: string, id: string, list: (signal?: AbortSignal) => Promise<HostPod[]>, timing: VendorTiming, readOnly?: HostReadOnly, storageGone?: (signal?: AbortSignal) => Promise<boolean>): Promise<void> {
+export async function verifyVmAbsent(label: string, id: string, list: (signal?: AbortSignal) => Promise<HostPod[]>, readOnly?: HostReadOnly, storageGone?: (signal?: AbortSignal) => Promise<boolean>): Promise<void> {
   let last = ''
   await pollUntil(
     async () => {
@@ -31,8 +31,8 @@ export async function verifyVmAbsent(label: string, id: string, list: (signal?: 
         last = ' ' + (error instanceof Error ? error.message : String(error))
       }
     },
-    timing.pollMs ?? 2000,
-    timing.readyTimeoutMs ?? 120000,
+    2000,
+    120000,
     () => { throw new Error(label + ' termination is not verified; the instance or its storage may still bill. Check the console.' + last) },
   )
 }

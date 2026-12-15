@@ -5,7 +5,7 @@ import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes } from '../recipesFile.js'
 import type { HostReadOnly } from '../retry.js'
 import { HOST_VENDOR_INFO, type HostVendor, type HostOffer, type HostPod } from './vendor.js'
-import { VendorApi, HostCreateError, HostVendorHttpError, HostVendorShapeError, keyMaterial, type VendorTiming } from './http.js'
+import { VendorApi, HostCreateError, HostVendorHttpError, HostVendorShapeError, keyMaterial } from './http.js'
 import { sortVmOffers, validateVmCreate, verifyVmAbsent, vmKeyName, VmPlacements } from './vm.js'
 
 const BASE = 'https://infrahub-api.nexgencloud.com/v1'
@@ -40,8 +40,8 @@ export class HyperstackClient implements HostVendor {
   private api: VendorApi
   private lastShapes: HostOffer[] = []
   private placements = new VmPlacements<{ flavor: string; region: string; image: number; ephemeral: boolean }>()
-  constructor(key: string, base = BASE, private timing: VendorTiming = {}) {
-    this.api = new VendorApi(this.label, key, base, BASE, [400, 401, 403, 404, 422, 429], timing, false, { headers: () => ({ api_key: key }) })
+  constructor(key: string, base = BASE) {
+    this.api = new VendorApi(this.label, key, base, BASE, [400, 401, 403, 404, 422, 429], false, { headers: () => ({ api_key: key }) })
   }
   rateLimitPolicy(): string { return this.api.policy() ?? 'Hyperstack read failures use bounded backoff. Creates are never retried.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
@@ -155,7 +155,7 @@ export class HyperstackClient implements HostVendor {
   async stop(_id: string): Promise<HostPod> { throw new Error('Hyperstack shutdown keeps compute billing. Use terminate to delete the instance and its local data.') }
   async terminate(id: string, readOnly?: HostReadOnly): Promise<void> {
     if (!/^[1-9]\d*$/.test(id)) throw new Error('Hyperstack requires a numeric VM ID.')
-    const limitMs = this.timing.readyTimeoutMs ?? 120000
+    const limitMs = 120000
     const deadline = Date.now() + limitMs
     let lastError: unknown
     await pollUntil(
@@ -168,22 +168,22 @@ export class HyperstackClient implements HostVendor {
           lastError = error
         }
       },
-      this.timing.pollMs ?? 2000,
+      2000,
       limitMs,
       () => { throw lastError },
     )
-    await verifyVmAbsent(this.label, id, signal => this.pods(signal), this.timing, readOnly)
+    await verifyVmAbsent(this.label, id, signal => this.pods(signal), readOnly)
   }
   async logs(id: string, signal?: AbortSignal): Promise<string> {
     if (!/^[1-9]\d*$/.test(id)) throw new Error('Hyperstack requires a numeric VM ID.')
-    const bounded = AbortSignal.any([AbortSignal.timeout(this.timing.requestTimeoutMs ?? 10000), ...(signal ? [signal] : [])])
+    const bounded = AbortSignal.any([AbortSignal.timeout(10000), ...(signal ? [signal] : [])])
     const request = await this.api.request('/core/virtual-machines/' + id + '/logs', z.object({ request_id: idSchema }), 'POST', { length: 12 }, bounded)
     return pollUntil(
       async () => {
         const result = await this.api.request('/core/virtual-machines/' + id + '/logs?request_id=' + request.request_id, z.object({ logs: z.string().nullable() }), 'GET', undefined, bounded)
         if (result.logs !== null) return this.api.redact(result.logs).split('\n').slice(-12).join('\n')
       },
-      this.timing.pollMs ?? 1000,
+      1000,
       Infinity,
       () => { throw bounded.reason ?? new Error('Hyperstack logs timed out') },
       { signal: bounded },

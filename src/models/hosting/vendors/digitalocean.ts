@@ -4,7 +4,7 @@ import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes } from '../recipesFile.js'
 import type { HostReadOnly } from '../retry.js'
 import { HOST_VENDOR_INFO, type HostVendor, type HostOffer, type HostPod } from './vendor.js'
-import { VendorApi, HostCreateError, HostVendorHttpError, HostVendorShapeError, keyMaterial, type VendorTiming } from './http.js'
+import { VendorApi, HostCreateError, HostVendorHttpError, HostVendorShapeError, keyMaterial } from './http.js'
 import { sortVmOffers, validateVmCreate, verifyVmAbsent, vmKeyName, VmPlacements } from './vm.js'
 
 const BASE = 'https://api.digitalocean.com/v2'
@@ -36,8 +36,8 @@ export class DigitalOceanClient implements HostVendor {
   private api: VendorApi
   private lastShapes: HostOffer[] = []
   private placements = new VmPlacements<{ size: string; region: string; scratch: boolean }>()
-  constructor(key: string, base = BASE, private timing: VendorTiming = {}) {
-    this.api = new VendorApi(this.label, key, base, BASE, [400, 401, 403, 404, 422, 429], timing, false, { textResponses: true })
+  constructor(key: string, base = BASE) {
+    this.api = new VendorApi(this.label, key, base, BASE, [400, 401, 403, 404, 422, 429], false, { textResponses: true })
   }
   rateLimitPolicy(): string { return this.api.policy() ?? 'DigitalOcean read failures use bounded backoff. Creates are never retried.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
@@ -141,7 +141,7 @@ export class DigitalOceanClient implements HostVendor {
   async terminate(id: string, readOnly?: HostReadOnly): Promise<void> {
     if (!/^[1-9]\d*$/.test(id)) throw new Error('DigitalOcean requires a numeric Droplet ID.')
     try { await this.api.request('/droplets/' + id, z.unknown(), 'DELETE') } catch (error) { if (!(error instanceof HostVendorHttpError && error.status === 404)) throw error }
-    await verifyVmAbsent(this.label, id, signal => this.pods(signal), this.timing, readOnly)
+    await verifyVmAbsent(this.label, id, signal => this.pods(signal), readOnly)
   }
   async logs(_id: string): Promise<string> { return 'DigitalOcean has no instance log-read API here. Use SSH to read /var/log/cloud-init-output.log and /workspace/mercury-host.' }
 }

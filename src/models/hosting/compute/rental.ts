@@ -12,12 +12,12 @@ import { modalComputeRate, runnerComputeSeconds } from '../costs.js'
 import { hostReadUnanswered } from '../retry.js'
 import { ensureHostKey, type HostRunner } from '../ssh.js'
 import { hostDirectory } from '../store.js'
-import { HostVendorHttpError, type VendorTiming } from '../vendors/http.js'
+import { HostVendorHttpError } from '../vendors/http.js'
 import { ModalClient, modalToken } from '../vendors/modal.js'
 import { VastClient, VAST_KEY_NOTICE, VAST_RUNNER_DISK_GB, type VastComputeOffer } from '../vendors/vast.js'
 import modalSandboxAction from './modalSandbox.py' with { type: 'text' }
 import type { RunnerRecord } from './lease.js'
-import { VAST_DEFAULT_MAX_NETWORK_USD, VAST_NETWORK_BLIND_MS, VAST_NETWORK_POLL_MS, watchVastNetworkCharges, type NetworkLimitError } from './vastNetworkWatch.js'
+import { VAST_DEFAULT_MAX_NETWORK_USD, watchVastNetworkCharges, type NetworkLimitError } from './vastNetworkWatch.js'
 const MODAL_DEFAULT_IMAGE_RECIPE = 'debian-slim-3.12:git,openssh-server,ca-certificates,procps,libatomic1,curl'
 const MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS = 60
 export type ModalRentSpec = {
@@ -95,21 +95,12 @@ export type CloudRentalProgress = ModalRentalProgress | VastRentalProgress
 
 export interface ModalRentOptions {
   readonly onProgress?: (event: ModalRentalProgress) => void
-  readonly now?: () => number
 }
 
-export interface VastClientOptions {
-  readonly vastBaseUrl?: string
-  readonly timing?: VendorTiming
-}
-
-export interface VastRentOptions extends VastClientOptions {
+export interface VastRentOptions {
   readonly onCreated?: (id: string, pricePerHour: number) => void
   readonly onProgress?: (event: VastRentalProgress) => void
-  readonly now?: () => number
   readonly prepared?: { readonly client: VastClient; readonly offer: VastComputeOffer; readonly facts: VastRentalCardFacts }
-  readonly readyPollMs?: number
-  readonly readyTimeoutMs?: number
 }
 
 export type VastEndRecord = {
@@ -295,14 +286,13 @@ export function unconfirmedVastRentalNotices(): string[] {
 const modalClient = (runner: HostRunner) => {
   const token = readStoredModalToken()
   if (!token) throw new Error(NO_MODAL_TOKEN)
-  return { token, api: new ModalClient(token, {}, runner) }
+  return { token, api: new ModalClient(token, runner) }
 }
 
-const vastClient = (options: VastClientOptions = {}) => {
+const vastClient = () => {
   const key = readStoredVastApiKey()
   if (!key) throw new Error(NO_VAST_KEY)
-  const base = options.vastBaseUrl
-  return new VastClient(key, base, options.timing)
+  return new VastClient(key)
 }
 
 export function startVastNetworkWatch(
@@ -312,17 +302,14 @@ export function startVastNetworkWatch(
   startedAtMs: number,
   signal: AbortSignal,
   hooks: { readonly onWarning: (words: string) => void; readonly onExceeded: (error: NetworkLimitError) => void },
-  options: VastClientOptions = {},
 ): Promise<void> {
-  const client = vastClient(options)
+  const client = vastClient()
   const sinceEpochSec = Math.floor(startedAtMs / 1000)
   return watchVastNetworkCharges({
     targetLabel,
     maxNetworkUsd,
     readCharges: readSignal => client.instanceNetworkCharges(instanceId, sinceEpochSec, readSignal),
     signal,
-    pollMs: VAST_NETWORK_POLL_MS,
-    blindMs: VAST_NETWORK_BLIND_MS,
     onWarning: hooks.onWarning,
     onExceeded: hooks.onExceeded,
   })
@@ -345,10 +332,9 @@ function freeNetworkOfferAmong(offers: readonly VastComputeOffer[]): NonNullable
 export async function prepareVastRental(
   spec: VastRentSpec,
   signal: AbortSignal,
-  options: VastClientOptions = {},
 ): Promise<{ readonly client: VastClient; readonly offer: VastComputeOffer; readonly facts: VastRentalCardFacts }> {
   const limitSeconds = runnerComputeSeconds(0, 0, spec.maxMs)
-  const client = vastClient(options)
+  const client = vastClient()
   const diskGb = spec.diskGb ?? VAST_RUNNER_DISK_GB
   const offers = await client.computeOffers({ diskGb, askId: spec.askId, maxHourlyUsd: spec.maxHourlyUsd }, signal)
   const offer = offers[0]
@@ -391,9 +377,8 @@ async function rentModal(
   options: ModalRentOptions = {},
 ) {
   const totalSeconds = runnerComputeSeconds(spec.capUsd, modalComputeRate, spec.maxMs)
-  const now = options.now ?? Date.now
-  const startedMs = now()
-  const remainingMs = () => Math.max(0, totalSeconds * 1000 - Math.max(0, now() - startedMs))
+  const startedMs = Date.now()
+  const remainingMs = () => Math.max(0, totalSeconds * 1000 - Math.max(0, Date.now() - startedMs))
   const remainingSeconds = () => Math.floor(remainingMs() / 1000)
   const { token, api } = modalClient(runner)
 
@@ -403,11 +388,11 @@ async function rentModal(
       throw new Error('The compute limit has no room left to build Mercury’s default image on Modal; no sandbox was started. Raise --cap-usd or --max-seconds and run again.')
     }
     options.onProgress?.({ type: 'image-build-start', estimatedSeconds: MODAL_DEFAULT_IMAGE_BUILD_ESTIMATE_SECONDS })
-    const buildStart = now()
+    const buildStart = Date.now()
     const buildSignal = AbortSignal.any([signal, AbortSignal.timeout(leftMs)])
     const builtText = await api.sandboxControl(modalSandboxAction, ['ensure-image'], buildSignal, Math.max(1000, Math.ceil(leftMs)))
     const { id: builtId } = ensureImageReplySchema.parse(JSON.parse(builtText.trim()))
-    const elapsedMs = Math.max(0, now() - buildStart)
+    const elapsedMs = Math.max(0, Date.now() - buildStart)
     writeCachedModalDefaultImage(token, builtId)
     options.onProgress?.({ type: 'image-build-done', imageId: builtId, elapsedMs })
     return { imageId: builtId, elapsedMs }
@@ -491,11 +476,10 @@ export async function rentVast(
 ) {
   signal.throwIfAborted()
   const seconds = runnerComputeSeconds(0, 0, spec.maxMs)
-  const now = options.now ?? Date.now
-  const startedMs = now()
+  const startedMs = Date.now()
   const deadlineMs = startedMs + seconds * 1000
   const deadlineEpochSec = Math.ceil(deadlineMs / 1000)
-  const prepared = options.prepared ?? await prepareVastRental(spec, signal, options)
+  const prepared = options.prepared ?? await prepareVastRental(spec, signal)
   const { client, offer, facts } = prepared
   const key = await ensureHostKey(runner, signal)
   signal.throwIfAborted()
@@ -509,7 +493,7 @@ export async function rentVast(
   const startedIso = new Date(startedMs).toISOString()
   const deadlineIso = new Date(deadlineMs).toISOString()
   const existedDuration = () => {
-    const elapsedMs = Math.max(0, now() - startedMs)
+    const elapsedMs = Math.max(0, Date.now() - startedMs)
     return elapsedMs < 1000 ? 'under 1s' : formatDuration(elapsedMs)
   }
   const rateText = `$${offer.dphTotal.toFixed(2)}/hr`
@@ -518,7 +502,7 @@ export async function rentVast(
   const destroyWithWords = async (confirmedWords: string, unconfirmedLead: string): Promise<never> => {
     rmSync(pinnedHostsFile, { force: true })
     try {
-      await endVastRental({ id, vendor: 'vast', resourceId: created.id, pricePerHour: offer.dphTotal, startedAt: startedIso, expiresAt: deadlineIso, targetLabel: facts.target }, options)
+      await endVastRental({ id, vendor: 'vast', resourceId: created.id, pricePerHour: offer.dphTotal, startedAt: startedIso, expiresAt: deadlineIso, targetLabel: facts.target })
     } catch (cleanup) {
       throw new Error(`${unconfirmedLead}\n${errorMessage(cleanup)}`)
     }
@@ -533,7 +517,7 @@ export async function rentVast(
   }
   const waiting = { type: 'vast-waiting-ssh', runner: id, instanceId: created.id, ratePerHourUsd: offer.dphTotal } as const
   options.onProgress?.(waiting)
-  const readyTimeoutMs = Math.min(options.readyTimeoutMs ?? 600_000, Math.max(1000, deadlineMs - now()))
+  const readyTimeoutMs = Math.min(600_000, Math.max(1000, deadlineMs - Date.now()))
   let ready: Awaited<ReturnType<VastClient['get']>>
   let unanswered: string | undefined
   try {
@@ -559,7 +543,7 @@ export async function rentVast(
         }
         return undefined
       },
-      options.readyPollMs ?? 2000,
+      2000,
       readyTimeoutMs,
       () => {
         const waitWords = readyTimeoutMs % 60_000 === 0 ? `${readyTimeoutMs / 60_000} min` : formatDuration(readyTimeoutMs)
@@ -591,7 +575,7 @@ export async function rentVast(
   const expectedDigest = createHash('sha256').update(`${rentalSecret}:${challenge}`).digest()
   const quotedKnownHosts = /[\s"']/.test(pinnedHostsFile) ? '"' + pinnedHostsFile.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"' : pinnedHostsFile
   const challengeScript = `set -eu; s="\${MERCURY_RENTAL_PROOF:-}"; [ -n "$s" ] || [ ! -r /run/mercury-rental-proof ] || s=$(cat /run/mercury-rental-proof); [ -n "$s" ] || exit 2; [ -f /run/mercury-onstart-ready ] || exit 3; printf 'mercury-rental-proof %s\\n' "$(printf '%s:%s' "$s" ${challenge} | sha256sum | cut -d' ' -f1)"`
-  const challengeBudgetMs = Math.min(300_000, Math.max(1000, deadlineMs - now()))
+  const challengeBudgetMs = Math.min(300_000, Math.max(1000, deadlineMs - Date.now()))
   const waitWords = challengeBudgetMs % 60_000 === 0 ? `${challengeBudgetMs / 60_000} min` : formatDuration(challengeBudgetMs)
   let notifiedChecking = false
   let notifiedInstalling = false
@@ -625,7 +609,7 @@ export async function rentVast(
           return undefined
         }
       },
-      options.readyPollMs ?? 2000,
+      2000,
       challengeBudgetMs,
       () => { throw new Error(`Vast.ai instance ${created.id} started but was not ready for a runner in ${waitWords}, so nothing was run.`) },
       { signal },
@@ -670,11 +654,11 @@ export async function rentVast(
   }
 }
 
-async function endVastRental(record: VastEndRecord, options: VastClientOptions = {}): Promise<string | undefined> {
+async function endVastRental(record: VastEndRecord): Promise<string | undefined> {
   const target = record.targetLabel ?? 'vast'
   let instanceId = record.resourceId
   try {
-    const api = vastClient(options)
+    const api = vastClient()
     if (!instanceId) {
       const pods = await api.pods(AbortSignal.timeout(30_000))
       const found = pods.find(pod => pod.name === record.id)
@@ -737,8 +721,8 @@ export async function rent(
   return rentModal(spec, id, runner, signal, beforeCreate, options as ModalRentOptions | undefined)
 }
 
-export async function endRental(record: RunnerRecord | VastEndRecord, runner: HostRunner, options: VastClientOptions = {}): Promise<string | undefined> {
-  if (record.vendor === 'vast') return endVastRental(record, options)
+export async function endRental(record: RunnerRecord | VastEndRecord, runner: HostRunner): Promise<string | undefined> {
+  if (record.vendor === 'vast') return endVastRental(record)
   if (record.vendor !== 'modal') throw new Error('Unknown rental provider: ' + record.vendor)
   try {
     await modalClient(runner).api.sandboxControl(modalSandboxAction, ['end', record.resourceId ?? record.id], AbortSignal.timeout(120_000))

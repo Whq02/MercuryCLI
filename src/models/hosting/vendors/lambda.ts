@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes } from '../recipesFile.js'
 import { HOST_VENDOR_INFO, type HostOffer, type HostPod, type HostVendor } from './vendor.js'
-import { HostCreateError, VendorApi, isOpenSshKey, keyMaterial, type VendorTiming } from './http.js'
+import { HostCreateError, VendorApi, isOpenSshKey, keyMaterial } from './http.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 
 export const LAMBDA_STORAGE_NOTICE = 'Root disk survives restart; Terminate deletes it. No Stop: compute bills until Terminate.'
@@ -43,8 +43,8 @@ export class LambdaClient implements HostVendor {
   private lastShapes: HostOffer[] = []
   private note = ''
   private placements = new WeakMap<HostOffer, { type: string; fingerprint: string }>()
-  constructor(key: string, base = 'https://cloud.lambda.ai/api/v1', private timing: VendorTiming = {}) {
-    this.api = new VendorApi(this.label, key, base, 'https://cloud.lambda.ai/api/v1', [400, 401, 403, 404, 429], timing, true)
+  constructor(key: string, base = 'https://cloud.lambda.ai/api/v1') {
+    this.api = new VendorApi(this.label, key, base, 'https://cloud.lambda.ai/api/v1', [400, 401, 403, 404, 429], true)
   }
   rateLimitPolicy(): string { return 'Lambda: one request per second (one-token bucket); one launch per 12 seconds. Retry-After delays subsequent requests; creates are never retried.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
@@ -162,8 +162,8 @@ export class LambdaClient implements HostVendor {
           if (!pod || pod.status === 'TERMINATED') return true
         } catch (error) { if (readOnly) throw new HostTerminationUnconfirmed(this.label, error); last = ' ' + (error instanceof Error ? error.message : String(error)) }
       },
-      this.timing.pollMs ?? 1000,
-      this.timing.readyTimeoutMs ?? 120000,
+      1000,
+      120000,
       () => { throw new Error('Lambda termination is not verified; check the instance list in the console.' + last) },
     )
   }

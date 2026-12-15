@@ -48,7 +48,7 @@ export function vendorClient(record: Pick<HostRecord, 'vendor' | 'apiBaseUrl' | 
   if (vendor === 'modal') return new ModalClient(key)
   if (vendor === 'huggingface') {
     const saved = options.key ? (typeof record === 'string' ? vendorKey(vendor) : savedRecordKey(record, vendor)) : key
-    return new HuggingfaceClient(key, base, {}, !options.key || options.key === saved ? refresh => hostHuggingfaceDispatchCredential(typeof record === 'string' ? undefined : record, refresh) : undefined)
+    return new HuggingfaceClient(key, base, !options.key || options.key === saved ? refresh => hostHuggingfaceDispatchCredential(typeof record === 'string' ? undefined : record, refresh) : undefined)
   }
   const raw = new RunpodClient(key, base)
   const client = runpodVendor(raw)

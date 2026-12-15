@@ -5,7 +5,7 @@ import { z } from 'zod/v4'
 import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes } from '../recipesFile.js'
 import { HOST_VENDOR_INFO, type HostOffer, type HostPod, type HostVendor } from './vendor.js'
-import { HostCreateError, HostVendorHttpError, VendorApi, isOpenSshKey, keyMaterial, retryAfterSeconds, type VendorTiming } from './http.js'
+import { HostCreateError, HostVendorHttpError, VendorApi, isOpenSshKey, keyMaterial, retryAfterSeconds } from './http.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 import { keptVolumes, matchesVolume } from '../volumes.js'
 import { shQuote } from '../boxExecution.js'
@@ -131,14 +131,14 @@ export class VastClient implements HostVendor {
   private note = ''
   private placements = new WeakMap<HostOffer, { id: number; fingerprint: string }>()
   private computePlacements = new WeakMap<VastComputeOffer, { id: number; fingerprint: string }>()
-  constructor(key: string, base = 'https://console.vast.ai/api/v0', private timing: VendorTiming = {}) {
-    this.api = new VendorApi(this.label, key, base, ['https://console.vast.ai/api/v0', 'https://console.vast.ai/api/v1'], [400, 401, 403, 404, 410, 429], timing)
+  constructor(key: string, base = 'https://console.vast.ai/api/v0') {
+    this.api = new VendorApi(this.label, key, base, ['https://console.vast.ai/api/v0', 'https://console.vast.ai/api/v1'], [400, 401, 403, 404, 410, 429])
   }
   rateLimitPolicy(): string { return this.api.policy() ?? 'Vast.ai limits requests per endpoint and identity; search backs off five seconds on HTTP 429 within its read deadline. Creates are never retried.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
   offersNote(): string { return this.note }
   private async searchPage(body: unknown, signal?: AbortSignal): Promise<z.infer<typeof offerSchema>[]> {
-    const deadline = AbortSignal.timeout(this.timing.requestTimeoutMs ?? 30000)
+    const deadline = AbortSignal.timeout(30000)
     const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline
     for (;;) {
       try {
@@ -299,7 +299,7 @@ export class VastClient implements HostVendor {
         if (found.length > 1) throw new HostCreateError('Vast.ai lists ' + found.length + ' volumes named ' + name + '; they bill. Check Storage in the Vast.ai console before creating another.', 'ambiguous')
         if (++attempt >= 3) throw new HostCreateError('Vast.ai accepted the volume' + (answer.volume_name ? ' (' + this.api.redact(answer.volume_name) + ')' : '') + ' but does not list it yet; it may bill. Check Storage in the Vast.ai console before creating another.', 'ambiguous')
       },
-      this.timing.pollMs ?? 2500,
+      2500,
       Infinity,
       () => { throw new HostCreateError('Vast.ai accepted the volume' + (answer.volume_name ? ' (' + this.api.redact(answer.volume_name) + ')' : '') + ' but does not list it yet; it may bill. Check Storage in the Vast.ai console before creating another.', 'ambiguous') },
       { signal },
@@ -313,8 +313,8 @@ export class VastClient implements HostVendor {
       async () => {
         try { if (!(await (readOnly ? readOnly('volume listing', signal => this.volumes(signal)) : this.volumes())).some(row => row.id === id)) return true } catch (error) { if (readOnly) throw new HostTerminationUnconfirmed(this.label, error); last = ' ' + (error instanceof Error ? error.message : String(error)) }
       },
-      this.timing.pollMs ?? 2000,
-      this.timing.readyTimeoutMs ?? 120000,
+      2000,
+      120000,
       () => { throw new Error('Vast.ai still lists volume ' + id + '; the deletion is not verified and it may still bill. Check Storage in the Vast.ai console.' + last) },
     )
   }
@@ -481,8 +481,8 @@ export class VastClient implements HostVendor {
       async () => {
         try { if (!(await (readOnly ? readOnly('pod listing', signal => this.pods(signal)) : this.pods())).some(row => row.id === id)) return true } catch (error) { if (readOnly) throw new HostTerminationUnconfirmed(this.label, error); last = ' ' + (error instanceof Error ? error.message : String(error)) }
       },
-      this.timing.pollMs ?? 2000,
-      this.timing.readyTimeoutMs ?? 120000,
+      2000,
+      120000,
       () => { throw new Error('Vast.ai termination is not verified; check the instance list in the console.' + last) },
     )
   }

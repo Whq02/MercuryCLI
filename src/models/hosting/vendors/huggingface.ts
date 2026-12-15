@@ -5,7 +5,7 @@ import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes } from '../recipesFile.js'
 import { defaultTune, readTunePreferences, tunedRecipe } from '../tune.js'
 import { HOST_VENDOR_INFO, type HostOffer, type HostPod, type HostVendor } from './vendor.js'
-import { HostCreateError, HostVendorHttpError, VendorApi, type VendorTiming } from './http.js'
+import { HostCreateError, HostVendorHttpError, VendorApi } from './http.js'
 import { HostTerminationUnconfirmed, type HostReadOnly } from '../retry.js'
 import { hostHuggingfaceDispatchCredential } from '../jobCredentials.js'
 import type { HostRecord } from '../store.js'
@@ -52,17 +52,17 @@ export class HuggingfaceClient implements HostVendor {
   private hardware?: Hardware[]
   private lastShapes: HostOffer[] = []
   private placements = new WeakMap<HostOffer, { hardware: Hardware; fingerprint: string }>()
-  constructor(private key: string, private base = official, private timing: VendorTiming = {}, private credential?: (refresh: boolean) => Promise<{ key: string } | undefined>) {
+  constructor(private key: string, private base = official, private credential?: (refresh: boolean) => Promise<{ key: string } | undefined>) {
     this.configure(key)
   }
   private configure(key: string): void {
     this.key = key
     this.namespace = undefined
-    this.api = new VendorApi(this.label, key, this.base, official, [400, 401, 403, 404, 409, 422, 429], this.timing)
+    this.api = new VendorApi(this.label, key, this.base, official, [400, 401, 403, 404, 409, 422, 429])
     const url = new URL(this.api.base)
     const fixture = url.protocol === 'http:'
-    this.hub = new VendorApi(this.label, key, (fixture ? url.origin : 'https://huggingface.co') + '/api', 'https://huggingface.co/api', [], this.timing)
-    this.logsApi = new VendorApi(this.label, key, url.origin + '/v3', 'https://api.endpoints.huggingface.cloud/v3', [], this.timing)
+    this.hub = new VendorApi(this.label, key, (fixture ? url.origin : 'https://huggingface.co') + '/api', 'https://huggingface.co/api', [])
+    this.logsApi = new VendorApi(this.label, key, url.origin + '/v3', 'https://api.endpoints.huggingface.cloud/v3', [])
   }
   rateLimitPolicy(): string { return this.api.policy() ?? 'HF does not publish a fixed endpoint API quota here. Reads honor Retry-After; creates are never retried.' }
   shapes(): readonly HostOffer[] { return this.lastShapes }
@@ -219,8 +219,8 @@ export class HuggingfaceClient implements HostVendor {
         try { rows = await (readOnly ? readOnly('pod listing', signal => this.pods(signal)) : this.pods()) } catch (error) { throw new HostTerminationUnconfirmed(this.label, error) }
         if (!rows.some(row => row.id === id)) return true
       },
-      this.timing.pollMs ?? 1000,
-      this.timing.readyTimeoutMs ?? 120000,
+      1000,
+      120000,
       () => { throw new Error('HF termination is not verified; the endpoint may still bill. Check the HF console.') },
     )
   }

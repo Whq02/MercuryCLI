@@ -47,33 +47,23 @@ export interface VastNetworkWatchOptions {
   readonly maxNetworkUsd: number
   readonly readCharges: (signal: AbortSignal) => Promise<VastNetworkCharges>
   readonly signal: AbortSignal
-  readonly pollMs?: number
-  readonly blindMs?: number
-  readonly warnMisses?: number
-  readonly now?: () => number
-  readonly sleepImpl?: (ms: number, signal: AbortSignal) => Promise<void>
   readonly onWarning: (words: string) => void
   readonly onExceeded: (error: NetworkLimitError) => void
 }
 
 export async function watchVastNetworkCharges(options: VastNetworkWatchOptions): Promise<void> {
-  const pollMs = options.pollMs ?? VAST_NETWORK_POLL_MS
-  const blindMs = options.blindMs ?? VAST_NETWORK_BLIND_MS
-  const warnMisses = options.warnMisses ?? VAST_NETWORK_WARN_MISSES
-  const now = options.now ?? Date.now
-  const wait = options.sleepImpl ?? ((ms: number, signal: AbortSignal) => sleep(ms, signal, { throwOnAbort: true }))
   let consecutiveMisses = 0
   let firstMissAt: number | undefined
   let warned = false
   while (!options.signal.aborted) {
     try {
-      await wait(pollMs, options.signal)
+      await sleep(VAST_NETWORK_POLL_MS, options.signal, { throwOnAbort: true })
     } catch {
       return
     }
     if (options.signal.aborted) return
     try {
-      const readSignal = AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(10_000, pollMs))])
+      const readSignal = AbortSignal.any([options.signal, AbortSignal.timeout(Math.max(10_000, VAST_NETWORK_POLL_MS))])
       const charges = await options.readCharges(readSignal)
       if (options.signal.aborted) return
       consecutiveMisses = 0
@@ -86,14 +76,14 @@ export async function watchVastNetworkCharges(options: VastNetworkWatchOptions):
     } catch (error) {
       if (options.signal.aborted) return
       consecutiveMisses++
-      const t = now()
+      const t = Date.now()
       if (firstMissAt === undefined) firstMissAt = t
       const cause = stripTerminalControls(errorMessage(error)).slice(0, 160) || 'no answer'
-      if (t - firstMissAt >= blindMs) {
+      if (t - firstMissAt >= VAST_NETWORK_BLIND_MS) {
         options.onExceeded(new NetworkLimitError('blind', vastNetworkBlindStopWords(options.targetLabel, cause)))
         return
       }
-      if (!warned && consecutiveMisses >= warnMisses) {
+      if (!warned && consecutiveMisses >= VAST_NETWORK_WARN_MISSES) {
         warned = true
         options.onWarning(vastNetworkBlindWarningWords(options.targetLabel, consecutiveMisses, cause))
       }

@@ -41,7 +41,6 @@ export function retryAfterSeconds(value: string | null): number | undefined {
   const wait = Number.isFinite(seconds) ? seconds : (Date.parse(value) - Date.now()) / 1000
   return Number.isFinite(wait) && wait > 0 ? wait : undefined
 }
-export interface VendorTiming { requestTimeoutMs?: number; readyTimeoutMs?: number; pollMs?: number; settleMs?: number }
 interface VendorWireOptions {
   headers?: (signal?: AbortSignal) => Record<string, string> | Promise<Record<string, string>>
   secrets?: () => readonly string[]
@@ -87,7 +86,7 @@ export class VendorApi {
   private readonly gate: RateGate | undefined
   private observedPolicy: string | undefined
   private readonly allowedPaths: readonly string[]
-  constructor(readonly label: string, private key: string, base: string, official: string | readonly string[], private refusals: readonly number[], private timing: VendorTiming, paced = false, private wire: VendorWireOptions = {}) {
+  constructor(readonly label: string, private key: string, base: string, official: string | readonly string[], private refusals: readonly number[], paced = false, private wire: VendorWireOptions = {}) {
     let url: URL
     try { url = new URL(base) } catch { throw new Error(label + ' needs a valid API URL.') }
     const allowed = (typeof official === 'string' ? [official] : official).map(value => new URL(value))
@@ -130,7 +129,7 @@ export class VendorApi {
         pending.delete(name)
         throw new HostCreateError(this.redact(this.label + ' created ' + name + ' (ID ' + found.id + ') from the earlier unanswered request; it is billing. No new rental was sent; manage that instance in the ' + this.label + ' instance list.'), 'refused')
       }
-      if (Date.now() - at < (this.timing.settleMs ?? 120000)) throw new HostCreateError(this.redact('The earlier ' + this.label + ' request for ' + name + ' got no clear answer and the instance list does not show it yet; no new rental was sent. Check the instance list again in a minute.'), 'refused')
+      if (Date.now() - at < (120000)) throw new HostCreateError(this.redact('The earlier ' + this.label + ' request for ' + name + ' got no clear answer and the instance list does not show it yet; no new rental was sent. Check the instance list again in a minute.'), 'refused')
       pending.delete(name)
     }
   }
@@ -142,13 +141,13 @@ export class VendorApi {
           if (++attempt >= 3) throw this.created(id, 'reading it back failed')
         }
       },
-      this.timing.pollMs ?? 2500,
+      2500,
       Infinity,
       () => { throw this.created(id, 'reading it back failed') },
     )
   }
   async request<T>(path: string, schema: z.ZodType<T>, method = 'GET', body?: unknown, signal?: AbortSignal, paid = false): Promise<T> {
-    const timeoutMs = this.timing.requestTimeoutMs ?? 30000
+    const timeoutMs = 30000
     let timeout: AbortSignal | undefined
     const networkFailure = (error: unknown): HostVendorNetworkError => {
       const reason = this.redact(timeout?.aborted ? 'timed out after ' + timeoutMs / 1000 + ' s (TimeoutError)' : networkReason(error)).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, 180)

@@ -5,7 +5,7 @@ import { recipeFits, type HostRecipe } from '../recipes.js'
 import { currentHostRecipes } from '../recipesFile.js'
 import type { HostReadOnly } from '../retry.js'
 import { HOST_VENDOR_INFO, type HostVendor, type HostOffer, type HostPod } from './vendor.js'
-import { VendorApi, HostCreateError, HostVendorHttpError, keyMaterial, type VendorTiming } from './http.js'
+import { VendorApi, HostCreateError, HostVendorHttpError, keyMaterial } from './http.js'
 import { sortVmOffers, validateVmCreate, verifyVmAbsent, vmKeyName, VmPlacements } from './vm.js'
 
 const BASE = 'https://api.verda.com/v1'
@@ -30,14 +30,14 @@ export class VerdaClient implements HostVendor {
   private lastShapes: HostOffer[] = []
   private placements = new VmPlacements<{ type: string; region: string; disk: number }>()
   private roots = new Map<string, string>()
-  constructor(key: string, base = BASE, private timing: VendorTiming = {}) {
+  constructor(key: string, base = BASE) {
     const colon = key.indexOf(':')
     if (colon <= 0 || colon === key.length - 1) throw new Error('Verda needs Client ID:Client Secret from Cloud API Credentials, not an inference key.')
     const clientId = key.slice(0, colon), clientSecret = key.slice(colon + 1)
     let token = '', expires = 0, pending: Promise<void> | undefined
     const secrets = () => [clientId, clientSecret, token]
-    const auth = new VendorApi(this.label, key, base, BASE, [], timing, false, { headers: () => ({}), secrets })
-    this.api = new VendorApi(this.label, key, base, BASE, [400, 401, 403, 404, 422, 429], timing, false, {
+    const auth = new VendorApi(this.label, key, base, BASE, [], false, { headers: () => ({}), secrets })
+    this.api = new VendorApi(this.label, key, base, BASE, [400, 401, 403, 404, 422, 429], false, {
       secrets, textResponses: true,
       headers: async signal => {
         if (Date.now() >= expires) {
@@ -144,7 +144,7 @@ export class VerdaClient implements HostVendor {
       for (const path of ['/volumes', '/volumes/trash']) if ((await this.api.request(path, z.array(z.object({ id: idSchema })), 'GET', undefined, signal)).some(row => row.id === root)) return false
       return true
     }
-    await verifyVmAbsent(this.label, id, signal => this.pods(signal), this.timing, readOnly, storageGone)
+    await verifyVmAbsent(this.label, id, signal => this.pods(signal), readOnly, storageGone)
   }
   async logs(_id: string): Promise<string> { return 'Verda has no instance log-read API here. Use SSH to read the startup output and /workspace/mercury-host.' }
 }
