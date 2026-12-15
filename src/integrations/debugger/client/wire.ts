@@ -31,7 +31,8 @@ export class WirePart {
     return this.#socket
   }
 
-  async connectTcp(port: number, host = '127.0.0.1', deadlineMs = 6_000): Promise<void> {
+  async connectTcp(port: number, host = '127.0.0.1'): Promise<void> {
+    const deadlineMs = 6_000
     const ended = (): Error => new Error(this.needs.exitDetail() || 'adapter exited before the tcp port opened')
     const socket = await pollUntil(
       async () => {
