@@ -79,8 +79,7 @@ export async function defaultAction(inputPromptArg: string | undefined, opts: Ro
       worktreeName = undefined
     }
   }
-  const { isWorktreeModeEnabled } = await import('./worktreeModeEnabled.js')
-  const worktreeEnabled = Boolean(worktreeOpt) && isWorktreeModeEnabled()
+  const worktreeEnabled = Boolean(worktreeOpt)
 
   const thinkingOpt = typedString(opts.reasoningMode)
   const { noteSessionThinkingConfig, shouldEnableThinkingByDefault } = await import('../../models/effort/thinking.js')
