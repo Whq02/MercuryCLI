@@ -69,7 +69,8 @@ function windowsPowershellInput(text: string): Buffer {
   return Buffer.from(text, 'utf8')
 }
 
-function windowsPowershellEnv(base: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv {
+function windowsPowershellEnv(): NodeJS.ProcessEnv {
+  const base = hostEnv()
   const overrides: NodeJS.ProcessEnv = {}
   for (const key of Object.keys(base)) if (key.toUpperCase() === 'PSMODULEPATH') overrides[key] = undefined
   return overrides
@@ -102,7 +103,8 @@ async function runNative(
   return result.code === 0
 }
 
-function pbcopyLocaleEnv(env: NodeJS.ProcessEnv = hostEnv()): NodeJS.ProcessEnv | undefined {
+function pbcopyLocaleEnv(): NodeJS.ProcessEnv | undefined {
+  const env = hostEnv()
   const effective = env.LC_ALL || env.LC_CTYPE || env.LANG || ''
   return /utf-?8/i.test(effective) ? undefined : { LC_ALL: 'en_US.UTF-8' }
 }
@@ -155,7 +157,8 @@ async function copyNative(text: string): Promise<NativeRoute | null> {
 
 const TERMINALS_WITHOUT_OSC52: ReadonlySet<string> = new Set(['Apple_Terminal'])
 
-function terminalDropsOsc52(env: NodeJS.ProcessEnv = hostEnv()): boolean {
+function terminalDropsOsc52(): boolean {
+  const env = hostEnv()
   return TERMINALS_WITHOUT_OSC52.has(env.TERM_PROGRAM ?? '')
 }
 

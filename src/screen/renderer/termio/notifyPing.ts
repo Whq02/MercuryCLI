@@ -1,4 +1,3 @@
-import { termWrite } from '../terminalOut.js'
 import { env } from '../../../platform/environment/env.js'
 import { BEL } from '../../../platform/terminal/ansi.js'
 import { osc, wrapForMultiplexer } from './osc.js'
@@ -25,12 +24,9 @@ function defaultPingMethod(terminalId: string | null = env.terminal): PingMethod
 
 export function postTerminalNotification(
   message: string,
-  opts: { method?: PingMethod; write?: (data: string) => void } = {},
+  { write }: { write: (data: string) => void },
 ): PingMethod {
-  const method = opts.method ?? defaultPingMethod()
-  const write =
-    opts.write ??
-    ((data: string) => termWrite(process.stdout, data))
+  const method = defaultPingMethod()
   if (method === 'osc9') {
     write(buildOsc9Notification(message))
     return method

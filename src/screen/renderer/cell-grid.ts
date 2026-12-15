@@ -443,10 +443,8 @@ export function remapStylesOutside(grid: Screen, rects: readonly Rectangle[], re
   return restyled
 }
 
-const wholeCells = (count: number, label: string): number => {
-  warn.ifNotInteger(count, label)
-  return Number.isInteger(count) && count >= 0 ? count : Math.max(0, Math.floor(count) || 0)
-}
+const wholeCells = (count: number): number =>
+  Number.isInteger(count) && count >= 0 ? count : Math.max(0, Math.floor(count) || 0)
 
 function cellPlanes(cellCount: number): CellPlanes {
   const bytes = new ArrayBuffer(cellCount << 3)
@@ -454,15 +452,15 @@ function cellPlanes(cellCount: number): CellPlanes {
 }
 
 export function createScreen(width: number, height: number, styles: StylePool, charPool: CharPool, hyperlinkPool: HyperlinkPool): Screen {
-  const columns = wholeCells(width, 'createScreen width')
-  const rows = wholeCells(height, 'createScreen height')
+  const columns = wholeCells(width)
+  const rows = wholeCells(height)
   const grid: Screen = { width: columns, height: rows, ...cellPlanes(columns * rows), charPool, hyperlinkPool, emptyStyleId: styles.none, damage: undefined, softWrap: new Int32Array(rows) }
   return grid
 }
 
 export function resetScreen(grid: Screen, width: number, height: number): void {
-  const columns = wholeCells(width, 'resetScreen width')
-  const rows = wholeCells(height, 'resetScreen height')
+  const columns = wholeCells(width)
+  const rows = wholeCells(height)
   const cellCount = columns * rows
   if (grid.cells64.length < cellCount) Object.assign(grid, cellPlanes(cellCount))
   if (grid.softWrap.length < rows) grid.softWrap = new Int32Array(rows)

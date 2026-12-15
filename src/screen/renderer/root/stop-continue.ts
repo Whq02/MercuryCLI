@@ -7,7 +7,8 @@ import { isOneOf } from '../../../platform/primitives/isOneOf.js'
 export const POSIX_STOP_SIGNALS = ['SIGTSTP', 'SIGTTIN', 'SIGTTOU'] as const
 export type StopSignal = (typeof POSIX_STOP_SIGNALS)[number]
 
-export function stopSignalsSupported(platform: NodeJS.Platform = process.platform): boolean {
+export function stopSignalsSupported(): boolean {
+  const platform = process.platform
   return terminalSupportsJobControl(platform)
 }
 
