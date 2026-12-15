@@ -10,6 +10,7 @@ options
                            (the Windows targets build on a Windows machine)
   --root <tree>            the checkout to build (default: the tree this script sits in)
   --out <dir>              copy the archive and its .sig there and refresh <dir>/SHA256SUMS.txt
+  --logs <dir>             also write this run's output to <dir>/release-local.log
   --unsigned               ship without the release key, by decision (the name says -unsigned)
   --packager-flag <flag>   handed to package.mjs as given (repeatable)
   --help
@@ -23,6 +24,7 @@ EOF
 TARGET=''
 ROOT=''
 OUT=''
+LOGS=''
 UNSIGNED=0
 PACKAGER_FLAGS=()
 while [ $# -gt 0 ]; do
@@ -30,6 +32,7 @@ while [ $# -gt 0 ]; do
     --target) TARGET=${2:-}; shift 2 ;;
     --root) ROOT=${2:-}; shift 2 ;;
     --out) OUT=${2:-}; shift 2 ;;
+    --logs) LOGS=${2:-}; shift 2 ;;
     --unsigned) UNSIGNED=1; shift ;;
     --packager-flag) PACKAGER_FLAGS+=("$2"); shift 2 ;;
     --help | -h) usage; exit 0 ;;
@@ -49,6 +52,7 @@ esac
 [ -n "$ROOT" ] || ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 ROOT=$(cd "$ROOT" && pwd) || { echo "release-local: --root $ROOT is not a directory" >&2; exit 2; }
 if [ -n "$OUT" ]; then mkdir -p "$OUT" || exit 2; OUT=$(cd "$OUT" && pwd); fi
+if [ -n "$LOGS" ]; then mkdir -p "$LOGS" || exit 2; exec > >(tee -a "$LOGS/release-local.log") 2>&1; fi
 case "$(uname -s)/$(uname -m)" in
   Darwin/arm64) HOST=macos-arm64 ;;
   Darwin/x86_64) HOST=macos-x64 ;;
@@ -110,3 +114,4 @@ node scripts/release/package.mjs --target "$TARGET" "${PACKAGER_FLAGS[@]}"
 ARCHIVE="$ROOT/release-out/$(archive_name)"
 node scripts/release/verifyArchive.mjs --archive "$ARCHIVE" --expect "$EXPECT"
 collect_step "$ARCHIVE"
+echo "TARGET $TARGET OK archive=$ARCHIVE sha256=$(if command -v sha256sum > /dev/null 2>&1; then sha256sum "$ARCHIVE"; else shasum -a 256 "$ARCHIVE"; fi | cut -d' ' -f1)"
