@@ -74,7 +74,7 @@ export interface ControlServerDeps {
   maxInflight: number
   controlKey: string
   isReady: () => boolean
-  whenReady?: () => Promise<void>
+  whenReady: () => Promise<void>
   onShutdown: (reapWorkers: boolean) => ShutdownReceipt | Promise<ShutdownReceipt>
   hello?: () => DaemonHelloFacts
   restartWhenIdle?: (by: string) => { state: 'restarting' | 'armed' | 'refused'; live: number; detail?: string }
@@ -500,11 +500,8 @@ const PROMPT_WHILE_STARTING = new Set([SESSION_VERBS.sessionList.daemon.op, 'lis
 
 async function awaitReadiness(deps: ControlServerDeps, holdMs: number): Promise<boolean> {
   if (deps.isReady()) return true
-  if (deps.whenReady) {
-    await withDeadline(deps.whenReady(), holdMs, () => undefined)
-    return deps.isReady()
-  }
-  return pollUntil(() => (deps.isReady() ? true : undefined), 25, holdMs, () => deps.isReady())
+  await withDeadline(deps.whenReady(), holdMs, () => undefined)
+  return deps.isReady()
 }
 
 async function routeControlRequest(
