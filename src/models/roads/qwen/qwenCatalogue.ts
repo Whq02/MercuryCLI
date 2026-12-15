@@ -41,14 +41,14 @@ export class QwenCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchQwenLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<{ models: QwenLiveModel[]; otherLines: number; fetchedAtMs: number }> {
+export async function fetchQwenLiveModels(opts: { baseUrl: string; key: string; env?: NodeJS.ProcessEnv }): Promise<{ models: QwenLiveModel[]; otherLines: number; fetchedAtMs: number }> {
   const env = opts.env ?? hostEnv()
   const label = qwenEndpointWhere(opts.baseUrl, env)
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'qwen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'qwen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models`, {
       method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) {
     throw modelsEndpointUnreachable(error) ?? error
@@ -79,7 +79,7 @@ export type QwenProbeOutcome =
   | { kind: 'refused'; words: string; tried: number }
   | { kind: 'unreachable' | 'needs-binding'; words: string; tried: number }
 
-export async function probeQwenEndpoints(opts: { key: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }, signIn?: typeof fetchQwenLiveModels): Promise<QwenProbeOutcome> {
+export async function probeQwenEndpoints(opts: { key: string; env?: NodeJS.ProcessEnv }, signIn?: typeof fetchQwenLiveModels): Promise<QwenProbeOutcome> {
   const env = opts.env ?? hostEnv()
   const endpoints = qwenProbeLane(opts.key, env)
   const faults: string[] = []
@@ -91,7 +91,7 @@ export async function probeQwenEndpoints(opts: { key: string; fetchImpl?: typeof
       return { kind: 'needs-binding', words: QWEN_BINDING_NOTICE, tried: faults.length + refusals }
     }
     try {
-      const result = await (signIn ?? fetchQwenLiveModels)({ baseUrl, key: opts.key, env, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) })
+      const result = await (signIn ?? fetchQwenLiveModels)({ baseUrl, key: opts.key, env })
       return { kind: 'bound', endpoint, baseUrl, models: result.models, otherLines: result.otherLines, tried: faults.length + refusals + 1 }
     } catch (error) {
       if (error instanceof QwenCatalogueHttpError && error.refused) {
@@ -122,8 +122,8 @@ export interface QwenCatalogueSnapshot {
 
 const cache = new Map<string, QwenCatalogueSnapshot>()
 const inFlight = new Map<string, Promise<QwenCatalogueSnapshot | null>>()
-export function qwenCatalogueIdentity(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const identity = identityOf(env)
+export function qwenCatalogueIdentity(): string | undefined {
+  const identity = identityOf(hostEnv())
   return identity === 'none' ? undefined : identity
 }
 
@@ -138,9 +138,9 @@ export function getCachedQwenCatalogue(env: NodeJS.ProcessEnv = hostEnv()): Qwen
 
 const EMPTY_IDS: ReadonlySet<string> = new Set()
 const liveIdSets = new WeakMap<QwenCatalogueSnapshot, ReadonlySet<string>>()
-export function cachedLiveIds(env: NodeJS.ProcessEnv = hostEnv()): ReadonlySet<string> {
+export function cachedLiveIds(): ReadonlySet<string> {
   if (cache.size === 0) return EMPTY_IDS
-  const snapshot = getCachedQwenCatalogue(env)
+  const snapshot = getCachedQwenCatalogue()
   if (!snapshot?.fetchedAtMs) return EMPTY_IDS
   let ids = liveIdSets.get(snapshot)
   if (!ids) {
@@ -155,36 +155,34 @@ export function qwenListedModel(snapshot: QwenCatalogueSnapshot | null, id: stri
   return snapshot?.models.find(row => row.id.toLowerCase() === wanted)
 }
 
-export function refreshQwenCatalogue(opts?: { force?: boolean; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; now?: () => number }): Promise<QwenCatalogueSnapshot | null> {
-  const env = opts?.env ?? hostEnv()
-  const now = opts?.now ?? Date.now
+export function refreshQwenCatalogue(opts?: { force?: boolean }): Promise<QwenCatalogueSnapshot | null> {
+  const env = hostEnv()
   const key = resolveQwenCredentialSnapshot(env)
   const identity = identityOf(env)
   const cached = key ? cache.get(identity) ?? null : null
   if (!key || !catalogueTrafficVerdict('qwen', env).allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
-  if (!opts?.force && cached && now() - anchor < 300_000) return Promise.resolve(cached)
+  if (!opts?.force && cached && Date.now() - anchor < 300_000) return Promise.resolve(cached)
   const running = inFlight.get(identity)
   if (running) return running
-  const fetchImpl = opts?.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}
   const work = (async (): Promise<QwenCatalogueSnapshot | null> => {
     try {
       const bound = qwenBoundBase(env)
       if (bound !== undefined) {
-        const result = await fetchQwenLiveModels({ baseUrl: bound, key: key.key, env, ...fetchImpl })
-        const snapshot: QwenCatalogueSnapshot = { keySource: key.source, baseUrl: bound, endpointLabel: qwenEndpointLabelOf(bound, env), models: result.models, otherLines: result.otherLines, fetchedAtMs: now() }
+        const result = await fetchQwenLiveModels({ baseUrl: bound, key: key.key, env })
+        const snapshot: QwenCatalogueSnapshot = { keySource: key.source, baseUrl: bound, endpointLabel: qwenEndpointLabelOf(bound, env), models: result.models, otherLines: result.otherLines, fetchedAtMs: Date.now() }
         cache.set(identity, snapshot)
         return snapshot
       }
-      const probe = await probeQwenEndpoints({ key: key.key, env, ...fetchImpl })
+      const probe = await probeQwenEndpoints({ key: key.key, env })
       if (probe.kind === 'bound') {
         rememberQwenBoundBase(key.key, probe.baseUrl)
-        const snapshot: QwenCatalogueSnapshot = { keySource: key.source, baseUrl: probe.baseUrl, endpointLabel: probe.endpoint.label, models: probe.models, otherLines: probe.otherLines, fetchedAtMs: now() }
+        const snapshot: QwenCatalogueSnapshot = { keySource: key.source, baseUrl: probe.baseUrl, endpointLabel: probe.endpoint.label, models: probe.models, otherLines: probe.otherLines, fetchedAtMs: Date.now() }
         cache.set(identity, snapshot)
         return snapshot
       }
       const snapshot: QwenCatalogueSnapshot = {
-        keySource: key.source, models: [], otherLines: 0, fetchedAtMs: 0, lastAttemptAtMs: now(),
+        keySource: key.source, models: [], otherLines: 0, fetchedAtMs: 0, lastAttemptAtMs: Date.now(),
         ...(probe.kind === 'needs-binding' ? { needsBinding: true } : {}),
         lastError: probe.kind === 'refused' ? `No ${QWEN_CONSOLES} endpoint accepted the credential: ${probe.words}` : probe.words,
       }
@@ -196,7 +194,7 @@ export function refreshQwenCatalogue(opts?: { force?: boolean; fetchImpl?: typeo
       const snapshot: QwenCatalogueSnapshot = {
         keySource: key.source, ...(cached?.baseUrl !== undefined ? { baseUrl: cached.baseUrl, endpointLabel: cached.endpointLabel } : {}),
         models: refused ? [] : cached?.models ?? [], otherLines: cached?.otherLines ?? 0, fetchedAtMs: refused ? 0 : cached?.fetchedAtMs ?? 0,
-        lastAttemptAtMs: now(), lastError: secret ? (error instanceof Error ? error.message : String(error)).split(secret).join('[redacted]') : (error instanceof Error ? error.message : String(error)),
+        lastAttemptAtMs: Date.now(), lastError: secret ? (error instanceof Error ? error.message : String(error)).split(secret).join('[redacted]') : (error instanceof Error ? error.message : String(error)),
       }
       cache.set(identity, snapshot)
       return snapshot
@@ -257,13 +255,13 @@ export function qwenCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: Q
   return { rows, source: { kind: 'live', count: live.length, otherLines: snapshot.otherLines, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function newestQwenModel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  return qwenCatalogueRows(env).rows[0]?.id
+export function newestQwenModel(): string | undefined {
+  return qwenCatalogueRows().rows[0]?.id
 }
 
-export function qwenWireId(model: string, env: NodeJS.ProcessEnv = hostEnv()): string {
+export function qwenWireId(model: string): string {
   const asked = model.trim().replace(/\[(?:[0-9]+m|served)\]/gi, '')
-  return qwenListedModel(getCachedQwenCatalogue(env), asked)?.id ?? (qwenDisplayPin(asked) ? qwenPinWireId(asked) : asked)
+  return qwenListedModel(getCachedQwenCatalogue(), asked)?.id ?? (qwenDisplayPin(asked) ? qwenPinWireId(asked) : asked)
 }
 
 export function qwenCatalogueSourceWords(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {

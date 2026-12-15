@@ -1,7 +1,6 @@
 import { qwenPricingRegion } from './qwenAccounts.js'
 import { qwenDisplayPin, qwenPriceTierFor } from '../../facts/pins/qwenPins.js'
 import type { ResolvedModelPricing } from '../../usage/modelCost.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 type Price = { costInPerMtok: number; costOutPerMtok: number; cachedInPerMtok?: number; cacheWritePerMtok?: number }
 type Tier = Price & { aboveInputTokens: number }
@@ -25,8 +24,8 @@ const PRICE_ALIASES: Readonly<Record<string, string>> = {
   'qwen3.6-flash-2026-04-16': 'qwen3.6-flash',
 }
 
-function qwenRegionalPrice(model: string, promptTokens?: number, env: NodeJS.ProcessEnv = hostEnv()): Price | undefined {
-  const region = qwenPricingRegion(env)
+function qwenRegionalPrice(model: string, promptTokens?: number): Price | undefined {
+  const region = qwenPricingRegion()
   if (region === undefined || promptTokens !== undefined && promptTokens > 1000000) return undefined
   const raw = model.trim().toLowerCase().replace(/\[(?:[0-9]+m|served)\]/gi, '')
   const id = PRICE_ALIASES[raw] ?? raw

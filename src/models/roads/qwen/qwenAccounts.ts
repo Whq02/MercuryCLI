@@ -8,7 +8,6 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 export const QWEN_ENV_KEY = 'DASHSCOPE_API_KEY'
 export const QWEN_BASE_OVERRIDE_ENV = 'DASHSCOPE_BASE_URL'
 const QWEN_WORKSPACE_ENV = 'DASHSCOPE_WORKSPACE_ID'
-const QWEN_PROBE_SEAM_ENV = 'MERCURY_QWEN_API_BASE'
 
 type QwenPlan = 'pay-as-you-go' | 'coding-plan' | 'token-plan'
 
@@ -45,14 +44,9 @@ function qwenWorkspaceId(env: NodeJS.ProcessEnv = hostEnv()): string | undefined
   return raw && /^[a-z0-9][a-z0-9-]{0,63}$/.test(raw) ? raw : undefined
 }
 
-function probeSeam(env: NodeJS.ProcessEnv): string | undefined {
-  const seam = flagEnv(QWEN_PROBE_SEAM_ENV, env)?.trim()
-  return seam ? seam.replace(/\/+$/, '') : undefined
-}
-
 export function qwenEndpointBase(endpoint: QwenEndpoint, env: NodeJS.ProcessEnv = hostEnv()): string {
-  const seam = probeSeam(env)
-  return seam ? `${seam}/${endpoint.id}` : endpoint.baseUrl
+  const base = flagEnv('MERCURY_QWEN_API_BASE', env)?.trim()
+  return base ? `${base.replace(/\/+$/, '')}/${endpoint.id}` : endpoint.baseUrl
 }
 
 function qwenProbeEndpoints(env: NodeJS.ProcessEnv = hostEnv()): QwenEndpoint[] {
@@ -181,17 +175,17 @@ export function qwenBoundBase(env: NodeJS.ProcessEnv = hostEnv()): string | unde
   return undefined
 }
 
-function qwenApiBase(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return qwenBoundBase(env) ?? qwenEndpointBase(QWEN_SHARED_ENDPOINTS[0]!, env)
+function qwenApiBase(): string {
+  return qwenBoundBase() ?? qwenEndpointBase(QWEN_SHARED_ENDPOINTS[0]!)
 }
 
-export function qwenChatCompletionsUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
-  return `${qwenApiBase(env)}/chat/completions`
+export function qwenChatCompletionsUrl(): string {
+  return `${qwenApiBase()}/chat/completions`
 }
 
-export function qwenPricingRegion(env: NodeJS.ProcessEnv = hostEnv()): 'singapore' | 'beijing' | 'hongkong' | 'frankfurt' | 'virginia' | 'tokyo' | undefined {
-  const base = qwenBoundBase(env)
-  const endpoint = base === undefined ? undefined : qwenEndpointForBase(base, env)
+export function qwenPricingRegion(): 'singapore' | 'beijing' | 'hongkong' | 'frankfurt' | 'virginia' | 'tokyo' | undefined {
+  const base = qwenBoundBase()
+  const endpoint = base === undefined ? undefined : qwenEndpointForBase(base)
   if (endpoint?.plan !== 'pay-as-you-go') return undefined
   const region = endpoint.id.replace(/^workspace-/, '')
   switch (region) {
@@ -207,9 +201,9 @@ export function qwenPricingRegion(env: NodeJS.ProcessEnv = hostEnv()): 'singapor
   }
 }
 
-export function qwenBoundEndpointLabel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  const base = qwenBoundBase(env)
-  return base === undefined ? undefined : qwenEndpointLabelOf(base, env)
+export function qwenBoundEndpointLabel(): string | undefined {
+  const base = qwenBoundBase()
+  return base === undefined ? undefined : qwenEndpointLabelOf(base)
 }
 
 export function qwenBoundConsole(env: NodeJS.ProcessEnv = hostEnv()): QwenConsole | undefined {
@@ -250,10 +244,9 @@ interface QwenDispatchCredential {
   requestUrl: string
 }
 
-export async function resolveQwenCredential(io?: { env?: NodeJS.ProcessEnv }): Promise<QwenDispatchCredential | undefined> {
-  const env = io?.env ?? hostEnv()
-  const key = resolveQwenApiKey(env)
-  return key ? { apiKey: key.key, source: key.source, requestUrl: qwenChatCompletionsUrl(env) } : undefined
+export async function resolveQwenCredential(): Promise<QwenDispatchCredential | undefined> {
+  const key = resolveQwenApiKey()
+  return key ? { apiKey: key.key, source: key.source, requestUrl: qwenChatCompletionsUrl() } : undefined
 }
 
 function qwenEndpointListWords(env: NodeJS.ProcessEnv = hostEnv(), key?: string): string {

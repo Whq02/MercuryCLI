@@ -11,15 +11,15 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 const QWEN_CODING_PLAN_FALLBACK_MODEL = 'qwen3.5-plus'
 
-async function authenticateQwenCodingKey(opts: { baseUrl: string; key: string; model: string | undefined; fetchImpl?: typeof fetch; env: NodeJS.ProcessEnv }): Promise<void> {
+async function authenticateQwenCodingKey(opts: { baseUrl: string; key: string; model: string | undefined; env: NodeJS.ProcessEnv }): Promise<void> {
   const label = qwenEndpointWhere(opts.baseUrl, opts.env)
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'qwen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'qwen', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
       body: JSON.stringify({ model: opts.model ?? QWEN_CODING_PLAN_FALLBACK_MODEL, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false }),
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) {
     throw new Error(`${label} chat endpoint could not be reached (${error instanceof Error ? error.message : String(error)})`)
@@ -52,18 +52,17 @@ function hostOf(baseUrl: string): string {
   return baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')
 }
 
-export async function storeQwenApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<QwenKeyLoginOutcome> {
+export async function storeQwenApiKeyLogin(key: string): Promise<QwenKeyLoginOutcome> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: `Paste a non-empty ${QWEN_CONSOLES} API key.` }
-  const env = io?.env ?? hostEnv()
-  const fetchImpl = io?.fetchImpl ? { fetchImpl: io.fetchImpl } : {}
+  const env = hostEnv()
   const safe = (message: string): string => message.split(key).join('[redacted]')
   let note: string
   let boundBase: string | undefined
   const override = qwenBaseOverride(env)
   if (override !== undefined) {
     try {
-      const result = await listForSignIn({ baseUrl: override, key, env, ...fetchImpl })
+      const result = await listForSignIn({ baseUrl: override, key, env })
       boundBase = override
       note = `bound to ${qwenEndpointLabelOf(override, env)} (${hostOf(override)}, from ${QWEN_BASE_OVERRIDE_ENV}) · ${result.models.length} text ${result.models.length === 1 ? 'model' : 'models'} listed${result.otherLines > 0 ? ` (${result.otherLines} non-text rows set aside)` : ''}`
     } catch (error) {
@@ -73,7 +72,7 @@ export async function storeQwenApiKeyLogin(key: string, io?: { fetchImpl?: typeo
       note = `UNVERIFIED — the model list at ${hostOf(override)} could not confirm the key (${safe(errorMessageWithCause(error))})`
     }
   } else {
-    const probe = await probeQwenEndpoints({ key, env, ...fetchImpl }, listForSignIn)
+    const probe = await probeQwenEndpoints({ key, env }, listForSignIn)
     if (probe.kind === 'refused') return { ok: false, stored: false, receipt: `No ${QWEN_CONSOLES} endpoint accepted this key — nothing stored; ${probe.words}. Keys are made at ${QWEN_KEY_PAGE_WORDS}.` }
     if (probe.kind === 'bound') {
       boundBase = probe.baseUrl
