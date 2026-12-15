@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Validate image inputs
+      - name: Set image inputs
         id: image
         env:
           UPSTREAM_SHA: ${{ inputs.upstream_sha || '5c28615b8266246ce5859320fad5ca622682e4aa' }}
@@ -68,23 +68,3 @@ jobs:
           cache-to: type=gha,mode=max,scope=engine-image
           provenance: mode=min
           sbom: true
-      - name: Record registry artifact
-        env:
-          IMAGE: ghcr.io/whq02/mercury-llamacpp
-          DIGEST: ${{ steps.build.outputs.digest }}
-          TAG: ${{ steps.image.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > image-index.json
-          MANIFEST=$(jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest' image-index.json)
-          docker buildx imagetools inspect "$IMAGE@$MANIFEST" --raw > image-manifest.json
-          BYTES=$(jq '[.layers[].size] | add' image-manifest.json)
-          printf 'Image: `%s:%s`\n\nDigest: `%s`\n\nCompressed layer bytes: %s\n' "$IMAGE" "$TAG" "$DIGEST" "$BYTES" | tee image-receipt.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: engine-image-receipt
-          path: |
-            image-index.json
-            image-manifest.json
-            image-receipt.md

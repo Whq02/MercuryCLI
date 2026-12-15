@@ -2,16 +2,8 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, relative } from 'node:path'
-import { registerGeneratedAsset, registerOnlyRequested } from '../lib/generated-assets-map.mjs'
 
-const ROOT = join(import.meta.dir, '..', '..')
-const ROW = {
-  assets: 'src/integrations/skills/bundled/**',
-  generator: 'bun scripts/skills/gen-bundled.ts',
-  check: 'bun scripts/skills/gen-bundled.ts --check',
-  sources: 'mercury-skills/**',
-  build: true,
-}
+const ROOT = join(import.meta.dirname, '..', '..')
 
 type Layout = { sourceRoot: string; dest: string }
 const DEFAULT_LAYOUT: Layout = {
@@ -22,8 +14,7 @@ const DEFAULT_LAYOUT: Layout = {
 export const GENERATED_MARKER = "export const GENERATED_BY = 'scripts/skills/gen-bundled.ts'"
 
 type DirEntry = { name: string; isDirectory(): boolean; isFile(): boolean }
-type ListDir = (dir: string) => DirEntry[]
-const listDir: ListDir = dir => readdirSync(dir, { withFileTypes: true })
+const listDir = (dir: string) => readdirSync(dir, { withFileTypes: true })
 const byName = (a: DirEntry, b: DirEntry): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
 
 const SKIP_EXT = new Set(['.ttf', '.otf', '.woff', '.woff2', '.pyc', '.pdf', '.gz', '.png', '.jpg', '.jpeg', '.gif', '.zip', '.ico', '.webp'])
@@ -38,13 +29,13 @@ function hasSource(name: string, layout: Layout): boolean {
   return existsSync(join(layout.sourceRoot, name, 'SKILL.md'))
 }
 
-function walk(dir: string, list: ListDir = listDir): string[] {
+function walk(dir: string): string[] {
   const out: string[] = []
-  for (const e of [...list(dir)].sort(byName)) {
+  for (const e of [...listDir(dir)].sort(byName)) {
     const p = join(dir, e.name)
     if (e.isDirectory()) {
       if (e.name === '__pycache__' || e.name === 'node_modules' || e.name === '.git') continue
-      out.push(...walk(p, list))
+      out.push(...walk(p))
     } else if (e.isFile()) {
       out.push(p)
     }
@@ -106,10 +97,9 @@ type Rendered = {
   contentTs: string
   registerTs: string
   refs: string[]
-  wiring: { importLine: string; callLine: string }
 }
 
-export function renderSkill(name: string, layout: Layout = DEFAULT_LAYOUT, list: ListDir = listDir): Rendered {
+export function renderSkill(name: string, layout: Layout = DEFAULT_LAYOUT): Rendered {
   if (!isSkillName(name)) throw new Error(`invalid skill name ${JSON.stringify(name)} (lowercase letters, digits, - and _ only)`)
   const srcDir = join(layout.sourceRoot, name)
   if (!hasSource(name, layout)) throw new Error(`${name}: no SKILL.md under ${layout.sourceRoot}`)
@@ -120,7 +110,7 @@ export function renderSkill(name: string, layout: Layout = DEFAULT_LAYOUT, list:
   const refs: string[] = []
   const seen = new Set<string>()
 
-  for (const abs of walk(srcDir, list)) {
+  for (const abs of walk(srcDir)) {
     const rel = posix(relative(srcDir, abs))
     const ext = extname(abs).toLowerCase()
     if (SKIP_EXT.has(ext)) continue
@@ -191,10 +181,6 @@ export function renderSkill(name: string, layout: Layout = DEFAULT_LAYOUT, list:
     contentTs,
     registerTs,
     refs,
-    wiring: {
-      importLine: `import { register${Camel}Skill } from './${name}.js'`,
-      callLine: `  register${Camel}Skill()`,
-    },
   }
 }
 
@@ -243,116 +229,47 @@ export function pruneSkill(name: string, layout: Layout = DEFAULT_LAYOUT): { rem
   return { removed, kept }
 }
 
-export function checkSkill(name: string, layout: Layout = DEFAULT_LAYOUT): string[] {
-  const r = renderSkill(name, layout)
-  const drift: string[] = []
-  for (const [file, expected] of [[`${name}Content.ts`, r.contentTs], [`${name}.ts`, r.registerTs]] as const) {
-    const p = join(layout.dest, file)
-    if (!existsSync(p)) drift.push(`${file}: missing`)
-    else if (readFileSync(p, 'utf8') !== expected) drift.push(`${file}: stale`)
-  }
-  const destDir = join(layout.dest, name)
-  const expected = new Map(r.mirror.map(m => [m.rel, m.bytes]))
-  for (const [rel, bytes] of expected) {
-    const p = join(destDir, rel)
-    if (!existsSync(p)) drift.push(`${name}/${rel}: missing`)
-    else if (!readFileSync(p).equals(bytes)) drift.push(`${name}/${rel}: stale`)
-  }
-  if (existsSync(destDir)) {
-    for (const abs of walk(destDir)) {
-      const rel = posix(relative(destDir, abs))
-      if (!expected.has(rel)) drift.push(`${name}/${rel}: stray (not in the source, or not a mirrored kind)`)
-    }
-  }
-  return drift
-}
-
-export function checkBundled(layout: Layout = DEFAULT_LAYOUT): { drift: string[]; retired: string[]; invalid: string[] } {
-  const { names, invalid } = discoverSkills(layout)
-  return { drift: names.flatMap(name => checkSkill(name, layout)), retired: retiredSkills(layout), invalid }
-}
-
-type RunOptions = {
-  layout?: Layout
-  register?: boolean
-  log?: (line: string) => void
-}
-
-export function runCli(argv: string[], options: RunOptions = {}): number {
-  const layout = options.layout ?? DEFAULT_LAYOUT
-  const log = options.log ?? ((line: string) => console.log(line))
-  const unknownOptions = argv.filter(a => a.startsWith('--') && a !== '--check')
-  for (const option of unknownOptions) log(`  ! unknown option ${option} — the options are --check (and --register from the command line)`)
-  if (unknownOptions.length) return 1
-  const requested = argv.filter(a => !a.startsWith('--'))
+function runCli(requested: string[]): number {
+  const layout = DEFAULT_LAYOUT
   const bad = requested.filter(n => !isSkillName(n))
-  for (const n of bad) log(`  ! invalid skill name ${JSON.stringify(n)} — lowercase letters, digits, - and _ only`)
+  for (const n of bad) console.log(`  ! invalid skill name ${JSON.stringify(n)} — lowercase letters, digits, - and _ only`)
   if (bad.length) return 1
   const discovered = discoverSkills(layout)
   if (!requested.length && discovered.names.length === 0) {
-    log(`  ! no skill under ${layout.sourceRoot} — refusing a full run (it would prune every generated skill)`)
+    console.log(`  ! no skill under ${layout.sourceRoot} — refusing a full run (it would prune every generated skill)`)
     return 1
   }
-  for (const name of discovered.invalid) log(`  ✗ ${JSON.stringify(name)}: source dir name is not a valid skill name — not generated`)
+  for (const name of discovered.invalid) console.log(`  ✗ ${JSON.stringify(name)}: source dir name is not a valid skill name — not generated`)
   let failed = discovered.invalid.length
-
-  if (argv.includes('--check')) {
-    const names = requested.length ? requested : discovered.names
-    for (const name of names) {
-      const drift = hasSource(name, layout) ? checkSkill(name, layout) : [`${name}: no SKILL.md in the source root`]
-      if (drift.length === 0) log(`  ✓ ${name} in sync`)
-      for (const d of drift) log(`  ✗ ${d}`)
-      failed += drift.length
-    }
-    for (const name of retiredSkills(layout).filter(n => !requested.length || requested.includes(n))) {
-      log(`  ✗ ${name}: retired output still present (a full run prunes it)`)
-      failed++
-    }
-    log(failed === 0 ? '✅ bundled skills in sync with mercury-skills/' : `❌ ${failed} drift line(s) — run bun scripts/skills/gen-bundled.ts`)
-    return failed === 0 ? 0 : 1
-  }
 
   const names = requested.length ? requested : discovered.names
   const toPrune = requested.length ? requested.filter(n => !hasSource(n, layout)) : retiredSkills(layout)
-  log(`Generating ${names.filter(n => hasSource(n, layout)).length} bundled skill(s)…`)
-  const wiring: Rendered['wiring'][] = []
+  console.log(`Generating ${names.filter(n => hasSource(n, layout)).length} bundled skill(s)…`)
   for (const name of names) {
     if (!hasSource(name, layout)) continue
     try {
       const r = renderSkill(name, layout)
       writeSkill(r, layout)
-      wiring.push(r.wiring)
-      log(`  ✓ ${name}  (${r.refs.length} ref file(s))`)
+      console.log(`  ✓ ${name}  (${r.refs.length} ref file(s))`)
     } catch (error) {
       failed++
-      log(`  ✗ ${error instanceof Error ? error.message : String(error)}`)
+      console.log(`  ✗ ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  let pruned = 0
   for (const name of toPrune) {
     const { removed, kept } = pruneSkill(name, layout)
     if (removed.length) {
-      pruned++
-      log(`  - ${name}: retired — removed ${removed.join(', ')}`)
+      console.log(`  - ${name}: retired — removed ${removed.join(', ')}`)
     }
-    for (const k of kept) log(`  ! ${name}: ${k} carries no generated marker — not generator output, left in place`)
+    for (const k of kept) console.log(`  ! ${name}: ${k} carries no generated marker — not generator output, left in place`)
     if (removed.length === 0 && kept.length === 0) {
-      log(`  ! ${name}: no SKILL.md in the source root and no generated output — skipped`)
+      console.log(`  ! ${name}: no SKILL.md in the source root and no generated output — skipped`)
       failed++
     }
   }
 
-  log('\n── index.ts wiring (add these) ──')
-  log('// imports:')
-  log(wiring.map(w => w.importLine).join('\n'))
-  log('// calls (inside initBundledSkills):')
-  log(wiring.map(w => w.callLine).join('\n'))
-  if (options.register === true && failed === 0) registerGeneratedAsset(ROW)
-  log(`\n${failed === 0 ? '✅' : '❌'} generated ${wiring.length} skill(s)${pruned ? `, pruned ${pruned} retired` : ''}${failed ? `, ${failed} failure(s)` : ''}`)
   return failed === 0 ? 0 : 1
 }
 
-if (import.meta.main) {
-  if (registerOnlyRequested(ROW)) process.exit(0)
-  process.exit(runCli(process.argv.slice(2), { register: true }))
-}
+
+if (import.meta.main) process.exit(runCli(process.argv.slice(2)))

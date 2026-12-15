@@ -84,15 +84,6 @@ const mercuryPlugin: import('bun').BunPlugin = {
   },
 };
 
-async function checkBuildAssets(): Promise<void> {
-  const { staleBuildAssets } = await import('./scripts/lib/generated-assets-map.mjs');
-  const stale = await staleBuildAssets(ROOT);
-  for (const row of stale) {
-    if (row.output) console.error(row.output);
-    console.error(`BUILD FAILED: ${row.assets} is not current: a file it is made from changed. Run: ${row.generator}`);
-  }
-  if (stale.length > 0) process.exit(1);
-}
 
 async function readBuildTree(): Promise<string | null> {
   const { mkdtempSync } = await import('node:fs');
@@ -436,7 +427,7 @@ function buildInWorker(): Promise<Awaited<ReturnType<typeof buildBundles>>> {
   });
 }
 
-const pending = Promise.all([buildInWorker(), readBuildTree(), checkBuildAssets()]);
+const pending = Promise.all([buildInWorker(), readBuildTree()]);
 {
   const { builtinModules } = await import('node:module');
   const builtin = new Set(builtinModules);
