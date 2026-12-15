@@ -131,13 +131,6 @@ type BootRecord = {
   hasHomeTrustDialogAccepted?: boolean
   projects?: Record<string, ProjectConfig>
   skillUsage?: Record<string, { usageCount: number; lastUsedAt: number }>
-  headlessActivity?: {
-    print: number
-    sdk: number
-    verbs: Record<string, number>
-    lastKind: string
-    lastAt: number
-  }
 }
 
 type Appearance = {

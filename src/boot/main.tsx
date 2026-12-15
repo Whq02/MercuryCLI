@@ -1,6 +1,5 @@
 import { registerSyncExit } from '../platform/processes/syncExit.js'
 import { existsSync } from 'node:fs'
-import type { Command as CommanderCommand } from 'commander'
 import {
   getIsInteractive,
   getSessionId,
@@ -28,7 +27,6 @@ import { takeSettingsFlags } from './settingsFlags.js'
 import { exitForCommanderError, failCli, PRINT_ONLY_VERBS, USAGE_ERROR_CODES, wantsOutcomeEnvelope } from './main/cli.js'
 import { commandLine } from './main/commandLine.js'
 import { registerSubcommands } from '../commands/verbs/subcommands.js'
-import { passedOver } from '../platform/errors/passedOver.js'
 import { hostEnv } from '../platform/environment/hostEnv.js'
 import { startTimeout, stopTimeout } from '../platform/async/timers.js'
 import { getProcessStartTokenAsync } from '../daemon/control/ownerWatch.js'
@@ -131,25 +129,6 @@ function noteMdmLoadFailure(error: unknown, where: 'at boot' | 'in the backgroun
 async function run(): Promise<void> {
   profileCheckpoint('run_function_start')
   const { program, runCommand, sessionOptions } = commandLine()
-  program.hook('preAction', async (_thisCommand, actionCommand) => {
-    if (actionCommand === program || actionCommand.name() === 'run' || PRINT_ONLY_VERBS.has(actionCommand.name()) || isInstallDryRunArgv()) return
-    try {
-      const names: string[] = []
-      let node: CommanderCommand | null = actionCommand
-      while (node !== null && node !== program) {
-        names.unshift(node.name())
-        node = node.parent
-      }
-      if (names.length > 0) {
-        const { enableConfigs } = await import('../platform/config/globalConfig.js')
-        enableConfigs()
-        const { noteHeadlessActivity } = await import('../platform/logs/activityLedger.js')
-        noteHeadlessActivity(`verb:${names.join(':')}`)
-      }
-    } catch (error) {
-      passedOver(error)
-    }
-  })
   profileCheckpoint('run_commander_initialized')
 
   profileCheckpoint('run_main_options_built')

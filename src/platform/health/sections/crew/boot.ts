@@ -67,21 +67,3 @@ export function invocationTraceCheck(): CheckSpec {
   }
 }
 
-export function activityCheck(): CheckSpec {
-  return {
-    id: 'activity',
-    label: 'Activity counts',
-    run: async () => {
-      const { getHeadlessActivity } = await import('../../../logs/activityLedger.js')
-      const { getGlobalConfig } = await import('../../../config/globalConfig.js')
-      const a = getHeadlessActivity()
-      const startups = getGlobalConfig().numStartups ?? 0
-      const last = a.lastAt > 0 ? `last headless ${new Date(a.lastAt).toISOString()} (${a.lastKind})` : 'no headless activity recorded'
-      const verbs = Object.values(a.verbs ?? {}).reduce((sum, n) => sum + n, 0)
-      return {
-        status: 'ok',
-        evidence: `interactive boots ${startups} · print ${a.print} · sdk ${a.sdk} · verbs ${verbs} · ${last}`,
-      }
-    },
-  }
-}

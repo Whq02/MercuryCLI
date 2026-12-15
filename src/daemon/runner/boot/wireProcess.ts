@@ -1,4 +1,3 @@
-import { noteHeadlessActivity } from '../../../platform/logs/activityLedger.js'
 import { settingsChangeDetector } from '../../../platform/settings/changeDetector.js'
 import { applySettingsChange } from '../../../platform/settings/applySettingsChange.js'
 import { noteRunPhase } from '../../../platform/logs/runPhases.js'
@@ -7,11 +6,8 @@ import type { BootMade, BootStep, RunnerPorts } from '../runnerPorts.js'
 import { startInterval } from '../../../platform/async/timers.js'
 
 function run(ports: RunnerPorts): BootMade<'streamingInput'> {
-  const { inputPrompt, options, setAppState } = ports
+  const { inputPrompt, setAppState } = ports
   const streamingInput = typeof inputPrompt !== 'string'
-  noteHeadlessActivity(
-    options.outputFormat === 'rows' && streamingInput ? 'sdk' : 'print',
-  )
   settingsChangeDetector.subscribe(source => {
     applySettingsChange(source, setAppState)
   })
