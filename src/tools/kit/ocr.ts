@@ -16,27 +16,22 @@ function ocrInstallHint(platform: string = process.platform): string {
   return 'Install Tesseract with your package manager (Debian/Ubuntu: `sudo apt-get install tesseract-ocr`) to read its text.'
 }
 
-export async function resolveOcrEngine(options: { platform?: string; native?: () => NativeOcr | undefined; probe?: () => Promise<boolean>; listLanguages?: () => Promise<string[]>; signal?: AbortSignal } = {}): Promise<OcrEngine> {
-  const platform = options.platform ?? process.platform
+export async function resolveOcrEngine(options: { signal?: AbortSignal } = {}): Promise<OcrEngine> {
+  const platform = process.platform
   if (platform === 'darwin' || platform === 'win32') {
     let native: NativeOcr | undefined
-    if (options.native) native = options.native()
-    else {
-      try {
-        const loaded = loadNativePack('desktop')
-        if (loaded.state === 'ok' && loaded.addon.recogniseText && loaded.addon.ocrLanguages) native = { recognise: loaded.addon.recogniseText.bind(loaded.addon), languages: loaded.addon.ocrLanguages() }
-      } catch (error) { passedOver(error) }
-    }
+    try {
+      const loaded = loadNativePack('desktop')
+      if (loaded.state === 'ok' && loaded.addon.recogniseText && loaded.addon.ocrLanguages) native = { recognise: loaded.addon.recogniseText.bind(loaded.addon), languages: loaded.addon.ocrLanguages() }
+    } catch (error) { passedOver(error) }
     if (native && native.languages.length) return { kind: 'native', name: platform === 'darwin' ? 'macOS Vision' : 'Windows OCR', ...native }
   }
   const killOpts = options.signal !== undefined ? { abortSignal: options.signal, killSignal: 'SIGKILL' as const } : {}
-  const available = options.probe ? await options.probe() : (await execFileNoThrow('tesseract', ['--version'], { timeout: 5000, useCwd: false, ...killOpts })).code === 0
+  const available = (await execFileNoThrow('tesseract', ['--version'], { timeout: 5000, useCwd: false, ...killOpts })).code === 0
   if (!available) return { kind: 'unavailable', message: ocrInstallHint(platform) }
-  const languages: string[] = options.listLanguages ? await options.listLanguages() : []
-  if (!options.listLanguages) {
-    const listed = await execFileNoThrow('tesseract', ['--list-langs'], { timeout: 5000, useCwd: false, ...killOpts })
-    if (listed.code === 0) languages.push(...listed.stdout.split(/\r?\n/).map(line => line.trim()).filter(line => /^[A-Za-z0-9_/.+-]+$/.test(line) && line !== 'osd'))
-  }
+  const languages: string[] = []
+  const listed = await execFileNoThrow('tesseract', ['--list-langs'], { timeout: 5000, useCwd: false, ...killOpts })
+  if (listed.code === 0) languages.push(...listed.stdout.split(/\r?\n/).map(line => line.trim()).filter(line => /^[A-Za-z0-9_/.+-]+$/.test(line) && line !== 'osd'))
   return languages.length ? { kind: 'tesseract', name: 'Tesseract', languages } : { kind: 'unavailable', message: 'OCR is unavailable: Tesseract has no installed recognition languages. Install the traineddata for the languages in the document.' }
 }
 
