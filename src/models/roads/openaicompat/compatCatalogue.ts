@@ -53,9 +53,9 @@ function builtInSeeds(endpoint: CompatEndpoint): CompatServerReading | undefined
   return signIn === undefined ? undefined : signInSeeds(signIn)
 }
 
-export function compatEndpointModelIds(endpoint: CompatEndpoint, env: NodeJS.ProcessEnv = hostEnv()): string[] {
+export function compatEndpointModelIds(endpoint: CompatEndpoint): string[] {
   if (endpoint.models.length > 0) return endpoint.models
-  const cached = cachedCompatCatalogue(endpoint, env)
+  const cached = cachedCompatCatalogue(endpoint)
   return cached?.models ?? builtInSeeds(endpoint)?.models ?? []
 }
 

@@ -11,7 +11,8 @@ const LOCAL_NO_MODEL_REMEDY = 'no model pulled yet — /localsetup pulls one'
 export const LOCAL_NO_SERVER_BLOCKER = `no local server discovered — ${LOCAL_SETUP_WORDS}, or start one and set MERCURY_LOCAL_BASE_URL`
 export const LOCAL_UNREACHABLE_REMEDY = `no local server discovered — start Ollama (:11434), LM Studio (:1234), vLLM (:8000) or llama.cpp-server (:8080), or set MERCURY_LOCAL_BASE_URL; then ${LOCAL_PULL_RECOMMENDATION}`
 
-export function localRoadBesideSignIn(account: LocalAccountRef | undefined = resolveLocalAccount()): string {
+export function localRoadBesideSignIn(): string {
+  const account = resolveLocalAccount()
   if (account !== undefined && account.modelCount > 0) return `or run a local model with --model local/<name> (${account.label})`
   return `or run a local model — ${LOCAL_SETUP_WORDS}`
 }
