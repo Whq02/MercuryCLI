@@ -101,7 +101,7 @@ export function signInSeeds(signIn: Wired): CompatServerReading | undefined {
   return standing.state === 'absent' ? undefined : withSeeds(signIn.wire(standing.login), { models: [], contextWindows: {} })
 }
 
-export async function signInReading(signIn: Wired, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}): Promise<CompatServerReading> {
+export async function signInReading(signIn: Wired, opts: { signal?: AbortSignal } = {}): Promise<CompatServerReading> {
   const fresh = await freshSignIn(signIn, opts.signal !== undefined ? { signal: opts.signal } : {})
   if ('refusal' in fresh) throw new Error(fresh.refusal)
   const wire = signIn.wire(fresh.login)
@@ -111,7 +111,7 @@ export async function signInReading(signIn: Wired, opts: { signal?: AbortSignal;
   const fields = (): Readonly<Record<string, string>> => fresh.login.fields ?? {}
   try {
     if (wire.list !== undefined) return withSeeds(wire, readingOf(await wire.list(signInIo(signIn, { fields, hold: secrets.hold, ...(opts.signal !== undefined ? { signal: opts.signal } : {}) }))))
-    const guarded = signInFetch(signIn, fields, opts.fetchImpl)
+    const guarded = signInFetch(signIn, fields)
     const { inspectCompatServer } = require('../../roads/openaicompat/compatProbe.js') as typeof import('../../roads/openaicompat/compatProbe.js')
     const listed = await inspectCompatServer(
       { baseUrl: wire.baseUrl, dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) },

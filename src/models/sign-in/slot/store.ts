@@ -165,8 +165,8 @@ function storedStandingOf(signIn: SignIn, now: number, present: Present): Stored
   return { state: spent ? 'ended' : 'signed-in', source: 'stored', ...stored }
 }
 
-export function storedStanding(signIn: SignIn, now: number = Date.now()): StoredStanding {
-  return storedStandingOf(signIn, now, presentStores())
+export function storedStanding(signIn: SignIn): StoredStanding {
+  return storedStandingOf(signIn, Date.now(), presentStores())
 }
 
 function standingOf(signIn: SignIn, env: SignInEnv, now: number, present: Present): StandingSignIn {
@@ -177,8 +177,8 @@ function standingOf(signIn: SignIn, env: SignInEnv, now: number, present: Presen
   return ambient === undefined ? stored : { ...stored, unused: ambient }
 }
 
-export function standingSignIn(signIn: SignIn, env: SignInEnv = hostEnv(), now: number = Date.now()): StandingSignIn {
-  return standingOf(signIn, env, now, presentStores())
+export function standingSignIn(signIn: SignIn, env: SignInEnv = hostEnv()): StandingSignIn {
+  return standingOf(signIn, env, Date.now(), presentStores())
 }
 
 export function sharedVariableAlone(signIn: SignIn, env: SignInEnv = hostEnv()): string | undefined {
@@ -200,9 +200,9 @@ function wireOf(signIn: SignIn, env: SignInEnv, present: Present): SignInWire | 
   return addressRefusal(signIn, standing.login.fields ?? {}, wire.baseUrl) === undefined ? wire : undefined
 }
 
-export function standingWire(id: string, env: SignInEnv = hostEnv()): SignInWire | undefined {
+export function standingWire(id: string): SignInWire | undefined {
   const signIn = signInOf(id)
-  return signIn === undefined ? undefined : wireOf(signIn, env, presentStores())
+  return signIn === undefined ? undefined : wireOf(signIn, hostEnv(), presentStores())
 }
 
 function endpointOf(signIn: SignIn, env: SignInEnv, present: Present): CompatEndpoint | undefined {
@@ -211,10 +211,10 @@ function endpointOf(signIn: SignIn, env: SignInEnv, present: Present): CompatEnd
   return { name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, ...(wire.headers ? { headers: { ...wire.headers } } : {}) }
 }
 
-export function signInEndpoints(env: SignInEnv, taken: (id: string) => boolean, among: readonly SignIn[] = signIns()): CompatEndpoint[] {
+export function signInEndpoints(env: SignInEnv, taken: (id: string) => boolean): CompatEndpoint[] {
   const present = presentStores()
   const endpoints: CompatEndpoint[] = []
-  for (const signIn of among) {
+  for (const signIn of signIns()) {
     if (!present.names.has(signInStoreName(signIn.id)) && !tokenNamed(signIn, env)) continue
     const endpoint = taken(signIn.id) ? undefined : endpointOf(signIn, env, present)
     if (endpoint !== undefined) endpoints.push(endpoint)
