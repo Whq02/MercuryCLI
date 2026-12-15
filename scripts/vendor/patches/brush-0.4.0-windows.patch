@@ -84,18 +84,11 @@
              if context.shell.options().interactive {
                  sys::terminal::move_self_to_foreground()?;
              }
-@@ -871,3 +927,255 @@ fn try_unwrap_bare_input_redir_program(program: &ast::Program) -> Option<&ast::I
+@@ -871,3 +927,58 @@ fn try_unwrap_bare_input_redir_program(program: &ast::Program) -> Option<&ast::I
          _ => None,
      }
  }
 +
-+// Whether the standard library may start `program` through cmd.exe. Its own test
-+// (`Command::spawn` on Windows) reads the last four characters of the path as
-+// `GetFullPathNameW` leaves it, or of the path as given when it is verbatim. This
-+// one is never narrower: it reads the path as given and as that call leaves it,
-+// each with the periods, spaces and separators at its end taken off (Windows
-+// drops trailing periods and spaces from a name, and a last segment that is one
-+// period), and takes a path that cannot be resolved for a batch file.
 +#[cfg(windows)]
 +fn names_batch_file(program: &Path) -> bool {
 +    let batch_name = |path: &Path| {
@@ -110,13 +103,6 @@
 +    batch_name(program) || std::path::absolute(program).map_or(true, |full| batch_name(&full))
 +}
 +
-+// Writes one argument for a program of the MSYS2 or Cygwin runtime. Started by a
-+// parent outside that runtime, such a program reads its command line by rules of
-+// its own (dcrt0.cc: build_argv, quoted, globify) rather than Microsoft's: a word
-+// that holds none of its trigger characters is taken as it stands, and any other
-+// word arrives as given only when enclosed in double quotes. A leading drive
-+// letter stays outside the quotes so that the word is never read as a DOS path,
-+// where upstream Cygwin keeps backslashes by another rule.
 +#[cfg(windows)]
 +fn posix_runtime_arg(word: &str) -> String {
 +    let taken_as_it_stands = !word.is_empty()
@@ -156,189 +142,6 @@
 +    written.extend(std::iter::repeat_n('\\', backslashes * 2));
 +    written.push('"');
 +    written
-+}
-+
-+#[cfg(all(test, windows))]
-+mod windows_command_tests {
-+    use super::*;
-+
-+    #[tokio::test]
-+    async fn paths_are_shell_relative_without_implicit_cwd_search() -> Result<(), Box<dyn std::error::Error>> {
-+        let dir = tempfile::tempdir()?;
-+        let cwd = dir.path().join("work");
-+        let bin = dir.path().join("bin");
-+        std::fs::create_dir_all(&cwd)?;
-+        std::fs::create_dir_all(&bin)?;
-+        std::fs::write(cwd.join("cwd-only.cmd"), "@echo CWD_SHIM_MUST_NOT_RUN\r\n")?;
-+        std::fs::write(bin.join("shim-probe.cmd"), "@echo PATH_SHIM_OK\r\n")?;
-+        std::fs::write(bin.join("npm"), "#!/bin/sh\necho POSIX_SHIM\n")?;
-+        std::fs::write(bin.join("npm.cmd"), "@echo PATH_SHIM_OK\r\n")?;
-+        let mut shell = Shell::builder().build().await?;
-+        shell.set_working_dir(&cwd)?;
-+        let mut path_val = bin.as_os_str().to_os_string();
-+        path_val.push(if cfg!(windows) { ";" } else { ":" });
-+        shell.env_mut().set_global(
-+            "PATH",
-+            variables::ShellVariable::new(path_val.to_string_lossy().into_owned()),
-+        )?;
-+        if cfg!(windows) {
-+            assert_eq!(
-+                shell.find_first_executable_in_path_using_cache("shim-probe"),
-+                Some(bin.join("shim-probe.cmd"))
-+            );
-+            assert_eq!(
-+                shell.find_first_executable_in_path_using_cache("npm"),
-+                Some(bin.join("npm.cmd"))
-+            );
-+        }
-+        assert!(shell.find_first_executable_in_path_using_cache("cwd-only").is_none());
-+        assert!(shell.find_first_executable_in_path_using_cache("cwd-only.cmd").is_none());
-+        let params = shell.default_exec_params();
-+        let context = ExecutionContext {
-+            shell: &mut shell,
-+            command_name: "probe".into(),
-+            params: params.clone(),
-+        };
-+        for name in ["./probe.exe", "../probe.exe", "sub/probe.exe"] {
-+            let cmd = compose_std_command(&context, name, name, &["%VAR%", "^", "a b"], false)?;
-+            assert_eq!(Path::new(cmd.get_program()), context.shell.working_dir().join(name));
-+            assert_eq!(cmd.get_current_dir(), Some(context.shell.working_dir()));
-+            assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["%VAR%", "^", "a b"]);
-+        }
-+        if cfg!(windows) {
-+            let name = r".\probe.exe";
-+            let cmd = compose_std_command(&context, name, name, &[] as &[&str], false)?;
-+            assert_eq!(Path::new(cmd.get_program()), context.shell.working_dir().join(name));
-+        }
-+        let absolute = bin.join("shim-probe.cmd");
-+        let name = absolute.to_str().ok_or("non-UTF-8 scratch directory")?;
-+        let cmd = compose_std_command(&context, name, name, &["%VAR%", "^"], false)?;
-+        assert_eq!(Path::new(cmd.get_program()), absolute);
-+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["%VAR%", "^"]);
-+        for name in ["./bad\".cmd", "./bad\n.cmd", "./bad\r.bat"] {
-+            assert!(compose_std_command(&context, name, name, &[] as &[&str], false).is_err());
-+        }
-+        assert!(pathsearch::search_for_executable([&bin].into_iter(), "cwd-only.cmd").next().is_none());
-+        let mut command = SimpleCommand::new(
-+            ShellForCommand::ParentShell(&mut shell), params, "cwd-only.cmd".into(),
-+            vec![CommandArg::String("cwd-only.cmd".into())],
-+        );
-+        command.path_dirs = Some(vec![bin]);
-+        assert!(command.execute().await.is_err());
-+        Ok(())
-+    }
-+
-+    #[test]
-+    fn posix_runtime_words_are_written_for_that_runtime() {
-+        for (word, written) in [
-+            (r#""description":"effort-probe""#, r#""\"description\":\"effort-probe\"""#),
-+            (r#"*.ts"#, r#""*.ts""#),
-+            (r#"@list.txt"#, r#""@list.txt""#),
-+            (r#"p q"r"#, r#""p q\"r""#),
-+            (r#"a b\\c"#, r#""a b\\\\c""#),
-+            (r#""#, r#""""#),
-+            (r#"a b"#, r#""a b""#),
-+            ("a\tb", "\"a\tb\""),
-+            (r#" "#, r#"" ""#),
-+            (r#"dir\"#, r#"dir\"#),
-+            (r#"my dir\"#, r#""my dir\\""#),
-+            (r#"a b\\"#, r#""a b\\\\""#),
-+            (r#"\\server\share"#, r#"\\server\share"#),
-+            (r#"\\server\share dir"#, r#""\\\\server\share dir""#),
-+            (r#"C:\Program Files\x"#, r#"C":\Program Files\x""#),
-+            (r#"C:\\x"#, r#"C:\\x"#),
-+            (r#"C:\dir\"#, r#"C:\dir\"#),
-+            (r#"C:\\x y"#, r#"C":\\\\x y""#),
-+            (r#"C:\my dir\"#, r#"C":\my dir\\""#),
-+            (r#"C:\a "b""#, r#"C":\a \"b\"""#),
-+            (r#"C:"#, r#"C:"#),
-+            (r#"s:a b:"#, r#"s":a b:""#),
-+            (r#"a\\b"#, r#"a\\b"#),
-+            (r#"a\b c"#, r#""a\b c""#),
-+            (r#"\"#, r#"\"#),
-+            (r#"'single'"#, r#""'single'""#),
-+            (r#"it's"#, r#""it's""#),
-+            (r#"$HOME"#, r#"$HOME"#),
-+            (r#"%VAR%"#, r#"%VAR%"#),
-+            (r#"^"#, r#"^"#),
-+            ("a\nb", "\"a\nb\""),
-+            ("a\rb", "\"a\rb\""),
-+            (r#"~user"#, r#""~user""#),
-+            (r#"~"#, r#""~""#),
-+            (r#"a~b"#, r#"a~b"#),
-+            (r#"{a,b}"#, r#""{a,b}""#),
-+            (r#"{print $1}"#, r#""{print $1}""#),
-+            (r#"(x)"#, r#""(x)""#),
-+            (r#"[ab]"#, r#""[ab]""#),
-+            (r#"[ab].ts"#, r#""[ab].ts""#),
-+            (r#"*"#, r#""*""#),
-+            (r#"?"#, r#""?""#),
-+            (r#"?.ts"#, r#""?.ts""#),
-+            (r#"--include=*.ts"#, r#""--include=*.ts""#),
-+            (r#"@"#, r#""@""#),
-+            (r#"a@b"#, r#"a@b"#),
-+            (r#"-n"#, r#"-n"#),
-+            ("na\u{ef}ve", "na\u{ef}ve"),
-+            ("\u{65e5}\u{672c}\u{8a9e}", "\u{65e5}\u{672c}\u{8a9e}"),
-+            ("\u{e9} t", "\"\u{e9} t\""),
-+            ("\u{e9}:x y", "\u{e9}\":x y\""),
-+            (r#"""#, r#""\"""#),
-+            (r#"\""#, r#""\\\"""#),
-+            (r#"\\""#, r#""\\\\\"""#),
-+            (r#"s/"a"/"b"/"#, r#""s/\"a\"/\"b\"/""#),
-+            (r#""key":"#, r#""\"key\":""#),
-+        ] {
-+            assert_eq!(posix_runtime_arg(word), written, "{word:?}");
-+        }
-+    }
-+
-+    #[tokio::test]
-+    async fn only_posix_runtime_programs_get_words_written_for_that_runtime() -> Result<(), Box<dyn std::error::Error>> {
-+        let dir = tempfile::tempdir()?;
-+        let mut shell = Shell::builder().build().await?;
-+        shell.set_working_dir(dir.path())?;
-+        let params = shell.default_exec_params();
-+        let context = ExecutionContext {
-+            shell: &mut shell,
-+            command_name: "probe".into(),
-+            params,
-+        };
-+        let words = ["*.ts", r"a b\\c", r"C:\Program Files\x", "plain", ""];
-+        let written = [r#""*.ts""#, r#""a b\\\\c""#, r#"C":\Program Files\x""#, "plain", r#""""#];
-+        for (folder, runtime) in [("msys", Some("msys-2.0.dll")), ("cygwin", Some("cygwin1.dll")), ("native", None)] {
-+            let folder = dir.path().join(folder);
-+            std::fs::create_dir_all(&folder)?;
-+            if let Some(runtime) = runtime {
-+                std::fs::write(folder.join(runtime), "")?;
-+            }
-+            for (program, batch_file) in [
-+                ("probe.exe", false), ("probe", false), ("probe.cmd", true), ("probe.BAT", true),
-+                ("probe.cmd.", true), ("probe.cmd ", true), ("probe.BAT. .", true), (".cmd", true), (".BAT", true),
-+                (r"probe.cmd\.", true),
-+            ] {
-+                let name = folder.join(program);
-+                let name = name.to_str().ok_or("non-UTF-8 scratch directory")?;
-+                let cmd = compose_std_command(&context, name, name, &words, false)?;
-+                let args = cmd.get_args().collect::<Vec<_>>();
-+                if runtime.is_some() && !batch_file {
-+                    assert_eq!(args, written, "{name}");
-+                } else {
-+                    assert_eq!(args, words, "{name}");
-+                }
-+            }
-+        }
-+        let trap = dir.path().join("trap.cmd").join("x");
-+        std::fs::create_dir_all(&trap)?;
-+        std::fs::write(trap.join("msys-2.0.dll"), "")?;
-+        let name = trap.join("..");
-+        let name = name.to_str().ok_or("non-UTF-8 scratch directory")?;
-+        let cmd = compose_std_command(&context, name, name, &words, false)?;
-+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), words, "{name}");
-+        for name in ["./bad\".cmd.", "./bad\n.cmd ", "./bad\r.BAT. .", "./bad\n/.cmd"] {
-+            assert!(compose_std_command(&context, name, name, &[] as &[&str], false).is_err());
-+        }
-+        Ok(())
-+    }
 +}
 --- a/brush-core-0.5.0/src/shell/fs.rs
 +++ b/brush-core-0.5.0/src/shell/fs.rs

@@ -190,10 +190,8 @@ async function prepareWindowsSource(entry: LockBuildEntry, installRoot: string):
   const checksumPath = join(core, '.cargo-checksum.json')
   const checksum = JSON.parse(readFileSync(checksumPath, 'utf8')) as { package: string; files: Record<string, string> }
   if (checksum.package !== '967a82f3b1bf090db686d5fb86424b19725073828532a42f960d5a13bff14ecb') fail('the Windows patch requires the pinned brush-core 0.5.0 archive')
-  for (const check of [true, false]) {
-    const applied = run('git', ['-c', 'core.autocrlf=false', 'apply', ...(check ? ['--check'] : []), '--directory', relative(ROOT, deps).replaceAll('\\', '/'), WINDOWS_PATCH], { capture: true })
-    if (applied.status !== 0) fail('Windows patch ' + (check ? 'check' : 'apply') + ' failed: ' + (applied.error?.message ?? applied.stderr))
-  }
+  const applied = run('git', ['-c', 'core.autocrlf=false', 'apply', '--directory', relative(ROOT, deps).replaceAll('\\', '/'), WINDOWS_PATCH], { capture: true })
+  if (applied.status !== 0) fail('Windows patch failed: ' + (applied.error?.message ?? applied.stderr))
   for (const rel of WINDOWS_PATCHED_FILES) {
     checksum.files[rel] = sha256(readFileSync(join(core, ...rel.split('/'))))
   }
