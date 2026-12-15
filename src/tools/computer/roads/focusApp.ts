@@ -2,7 +2,6 @@ import { sleep } from '../../../platform/async/sleep.js'
 import { approveApp, consumeCheckedAct, setDrivingApp } from '../../../integrations/desktop/desktopSession.js'
 import { claimDesktop, desktopClaimBusyNote } from '../../../integrations/desktop/desktopClaim.js'
 import { sameWindow } from '../fastRoad.js'
-import { OPERATOR_TYPING_REFUSAL, waitForOperatorPause } from '../operatorPause.js'
 import { SETTLE_CAP_MS, SETTLE_DEFAULT_MS, clamp } from '../call/schema.js'
 import { faultText } from '../call/act.js'
 import { applicationWords, interruptedAfterActText, interruptedText } from '../call/words.js'
@@ -25,17 +24,9 @@ export async function focusAppRoad({ run, input, owner, signal, takeShot, adoptS
     (target.value.windowId == null || front.value.windowId === target.value.windowId)
   let focused = front.value
   if (!alreadyFront) {
-    if (!(await waitForOperatorPause(driver, signal))) {
-      run.result = signal.aborted ? interruptedText('focusApp') : `focusApp refused: ${OPERATOR_TYPING_REFUSAL}`
-      return finish()
-    }
     const current = await driver.frontmostApplication()
     if (!current.ok || !sameWindow(current.value, front.value)) {
       run.result = 'focusApp refused: the front window changed before focus — re-issue'
-      return finish()
-    }
-    if (!(await waitForOperatorPause(driver, signal))) {
-      run.result = signal.aborted ? interruptedText('focusApp') : `focusApp refused: ${OPERATOR_TYPING_REFUSAL}`
       return finish()
     }
     const claim = await claimDesktop(signal, target.value)

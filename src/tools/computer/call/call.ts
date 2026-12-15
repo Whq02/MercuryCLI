@@ -26,7 +26,6 @@ import type { AssistantMessage } from '../../../engine/message-shapes/message.js
 import { regionRefusal, sameWindow } from '../fastRoad.js'
 import { waitConditionPassed } from '../waitCondition.js'
 import { settledInput, waitConditionWords } from '../../kit/meta/computer.js'
-import type { OwnKeys } from '../operatorPause.js'
 import {
   ACT_ACTIONS,
   type Input,
@@ -55,7 +54,7 @@ import { readRoad } from '../roads/read.js'
 import { treeRoad } from '../roads/tree.js'
 import { cursorRoad, displaysRoad, frontmostRoad } from '../roads/facts.js'
 
-export async function computerAnswer(ComputerTool: ComputerDoor, given: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage, inSequence = false, front?: DesktopApplication, ownKeys?: OwnKeys): Promise<{ data: Output; effect: ToolEffect }> {
+export async function computerAnswer(ComputerTool: ComputerDoor, given: Input, context: ToolUseContext, canUseTool?: CanUseToolFn, parentAssistantMessage?: AssistantMessage, inSequence = false, front?: DesktopApplication): Promise<{ data: Output; effect: ToolEffect }> {
   const { input, ignored } = settledInput(given)
   const startedAt = Date.now()
   const owner = ownerFromToolUseContext((context ?? {}) as { owner?: OwnerKey; agentId?: string })
@@ -97,8 +96,7 @@ export async function computerAnswer(ComputerTool: ComputerDoor, given: Input, c
     activeShotLine = shot.line
     shotLines.add(shot.line)
   }
-  const stepKeys: OwnKeys = { last: null }
-  const runStep = (step: Input, front?: DesktopApplication): Promise<ComputerAnswer> => computerAnswer(ComputerTool, step, context, canUseTool, parentAssistantMessage, true, front, stepKeys)
+  const runStep = (step: Input, front?: DesktopApplication): Promise<ComputerAnswer> => computerAnswer(ComputerTool, step, context, canUseTool, parentAssistantMessage, true, front)
   const needs: RoadNeeds = { run, input, context, owner, signal, toolUseId, sameMessage, driver, canUseTool, parentAssistantMessage, takeShot, adoptShot, shotLines, finish, runStep, ComputerTool }
   try {
     const invalid = inSequence ? null : tableRefusal(input, screenOf(owner) !== null)
@@ -137,7 +135,7 @@ export async function computerAnswer(ComputerTool: ComputerDoor, given: Input, c
       const checked = consumeCheckedAct(owner, challengeAnswered ? challengeAction(input.action) : input.action)
       const judged: DesktopJudgedApp | null = checked?.app ?? null
       const viaGrant = checked?.viaGrant === true
-      return await actRoad(needs, plan, challengeAnswered, checked, judged, viaGrant, inSequence, front, ownKeys)
+      return await actRoad(needs, plan, challengeAnswered, checked, judged, viaGrant, inSequence, front)
     }
     const turnFront = await driver.frontmostApplication()
     if (turnFront.ok) noteTurnHome(owner, turnKeyOf(context), { identity: turnFront.value.identity, name: turnFront.value.name })
