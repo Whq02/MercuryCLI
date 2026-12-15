@@ -36,8 +36,6 @@ const MAX_EVENTS = 500
 const HEARTBEAT_MS = 10_000
 const PONG_TIMEOUT_MS = 5_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
-const BACKOFF_START_MS = 1_000
-const BACKOFF_CAP_MS = 60_000
 const CONNECT_TIMEOUT_MS = 3_000
 const HELLO_TIMEOUT_MS = 5_000
 
@@ -77,14 +75,10 @@ class BlenderBridgeClient {
   private events: BlenderBridgeEvent[] = []
   private heartbeat: NodeJS.Timeout | null = null
   private pongTimer: NodeJS.Timeout | null = null
-  private backoffMs: number
-  private backoffUntil = 0
   private helloError: BlenderBridgeError | null = null
   private lastHello: BlenderBridgeHelloInfo | null = null
   private readonly heartbeatMs: number
   private readonly pongTimeoutMs: number
-  private readonly backoffStartMs: number
-  private readonly backoffCapMs: number
   private readonly connectTimeoutMs: number
   private readonly helloTimeoutMs: number
 
@@ -93,8 +87,6 @@ class BlenderBridgeClient {
     token: string
     heartbeatMs?: number
     pongTimeoutMs?: number
-    backoffStartMs?: number
-    backoffCapMs?: number
     connectTimeoutMs?: number
     helloTimeoutMs?: number
   }) {
@@ -102,11 +94,8 @@ class BlenderBridgeClient {
     this.token = opts.token
     this.heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_MS
     this.pongTimeoutMs = opts.pongTimeoutMs ?? PONG_TIMEOUT_MS
-    this.backoffStartMs = opts.backoffStartMs ?? BACKOFF_START_MS
-    this.backoffCapMs = opts.backoffCapMs ?? BACKOFF_CAP_MS
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.helloTimeoutMs = opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS
-    this.backoffMs = this.backoffStartMs
   }
 
   status(): 'disconnected' | 'connecting' | 'ready' {
@@ -117,13 +106,6 @@ class BlenderBridgeClient {
     return this.lastHello
   }
 
-  backoffRemainingMs(now: number = Date.now()): number {
-    return Math.max(0, this.backoffUntil - now)
-  }
-
-  nextDelayMs(): number {
-    return this.backoffMs
-  }
 
   drainEvents(): BlenderBridgeEvent[] {
     const out = this.events
@@ -222,8 +204,6 @@ class BlenderBridgeClient {
         }
         this.lastHello = info
         this.state = 'ready'
-        this.backoffMs = this.backoffStartMs
-        this.backoffUntil = 0
         this.armHeartbeat()
         const queued = this.queue.splice(0)
         for (const q of queued) {
@@ -337,8 +317,6 @@ class BlenderBridgeClient {
           'retry — the client reconnects on the next call',
         )
     this.teardown(reason)
-    this.backoffUntil = Date.now() + this.backoffMs
-    this.backoffMs = Math.min(this.backoffMs * 2, this.backoffCapMs)
   }
 
   private teardown(reason: BlenderBridgeResult): void {
@@ -373,14 +351,6 @@ async function requestOf(
   if (this.closed) return err('CLIENT_CLOSED', 'the Blender bridge client was closed')
   if (signal?.aborted) return abortedBeforeSending(op)
   if (this.state === 'ready') return this.send(op, args, timeoutMs, signal)
-  const remaining = this.backoffRemainingMs()
-  if (remaining > 0) {
-    return err(
-      'EDITOR_UNREACHABLE',
-      `the Blender bridge is not answering on 127.0.0.1:${this.port}`,
-      `${blenderBridgeHint(this.port)} — retrying in ${Math.ceil(remaining / 1000)}s`,
-    )
-  }
   return new Promise<BlenderBridgeResult>(resolve => {
     const onAbort = (): void => {
       const i = this.queue.indexOf(entry)

@@ -65,7 +65,7 @@ editor's script domain, which stops the editor-side listener, so those
 transitions **drop the bridge connection**. The package answers
 first (`willReload` tells you it is coming), re-arms itself after every
 reload from `[InitializeOnLoad]`, and Mercury's client reconnects on the
-next call through its backoff window. A `play_state` after the reconnect
+next call. A `play_state` after the reconnect
 confirms the transition. Test runs survive reloads editor-side
 (`SessionState` carries the pending results path), and the results file is the durable handoff.
 

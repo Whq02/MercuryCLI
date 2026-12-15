@@ -35,8 +35,6 @@ const MAX_EVENTS = 500
 const HEARTBEAT_MS = 10_000
 const PONG_TIMEOUT_MS = 5_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
-const BACKOFF_START_MS = 1_000
-const BACKOFF_CAP_MS = 60_000
 const CONNECT_TIMEOUT_MS = 3_000
 const HELLO_TIMEOUT_MS = 5_000
 
@@ -64,14 +62,10 @@ class UnityBridgeClient {
   events: UnityBridgeEvent[] = []
   private heartbeat: NodeJS.Timeout | null = null
   private pongTimer: NodeJS.Timeout | null = null
-  backoffMs: number
-  backoffUntil = 0
   helloError: UnityBridgeError | null = null
   lastHello: UnityBridgeHelloInfo | null = null
   private readonly heartbeatMs: number
   private readonly pongTimeoutMs: number
-  readonly backoffStartMs: number
-  private readonly backoffCapMs: number
   private readonly connectTimeoutMs: number
   private readonly helloTimeoutMs: number
 
@@ -80,8 +74,6 @@ class UnityBridgeClient {
     token: string
     heartbeatMs?: number
     pongTimeoutMs?: number
-    backoffStartMs?: number
-    backoffCapMs?: number
     connectTimeoutMs?: number
     helloTimeoutMs?: number
   }) {
@@ -89,11 +81,8 @@ class UnityBridgeClient {
     this.token = opts.token
     this.heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_MS
     this.pongTimeoutMs = opts.pongTimeoutMs ?? PONG_TIMEOUT_MS
-    this.backoffStartMs = opts.backoffStartMs ?? BACKOFF_START_MS
-    this.backoffCapMs = opts.backoffCapMs ?? BACKOFF_CAP_MS
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.helloTimeoutMs = opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS
-    this.backoffMs = this.backoffStartMs
   }
 
   status(): 'disconnected' | 'connecting' | 'ready' {
@@ -104,13 +93,6 @@ class UnityBridgeClient {
     return this.lastHello
   }
 
-  backoffRemainingMs(now: number = Date.now()): number {
-    return Math.max(0, this.backoffUntil - now)
-  }
-
-  nextDelayMs(): number {
-    return this.backoffMs
-  }
 
   drainEvents(): UnityBridgeEvent[] {
     const out = this.events
@@ -125,14 +107,6 @@ class UnityBridgeClient {
   ): Promise<UnityBridgeResult> {
     if (this.closed) return err('CLIENT_CLOSED', 'the Unity bridge client was closed')
     if (this.state === 'ready') return this.send(op, args, timeoutMs)
-    const remaining = this.backoffRemainingMs()
-    if (remaining > 0) {
-      return err(
-        'EDITOR_UNREACHABLE',
-        `the Unity bridge is not answering on 127.0.0.1:${this.port}`,
-        `${unityBridgeHint(this.port)} — retrying in ${Math.ceil(remaining / 1000)}s`,
-      )
-    }
     return new Promise<UnityBridgeResult>(resolve => {
       const entry = {
         op,
@@ -292,8 +266,6 @@ class UnityBridgeClient {
           'retry — the client reconnects on the next call',
         )
     this.teardown(reason)
-    this.backoffUntil = Date.now() + this.backoffMs
-    this.backoffMs = Math.min(this.backoffMs * 2, this.backoffCapMs)
   }
 
   private teardown(reason: UnityBridgeResult): void {
@@ -338,8 +310,6 @@ function onFrameOf(this: UnityBridgeClient, frame: Exclude<ReturnType<typeof par
       }
       this.lastHello = info
       this.state = 'ready'
-      this.backoffMs = this.backoffStartMs
-      this.backoffUntil = 0
       this.armHeartbeat()
       const queued = this.queue.splice(0)
       for (const q of queued) {

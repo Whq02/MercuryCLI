@@ -37,8 +37,6 @@ const MAX_EVENTS = 500
 const HEARTBEAT_MS = 10_000
 const PONG_TIMEOUT_MS = 5_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
-const BACKOFF_START_MS = 1_000
-const BACKOFF_CAP_MS = 60_000
 const CONNECT_TIMEOUT_MS = 3_000
 const HELLO_TIMEOUT_MS = 5_000
 
@@ -68,13 +66,9 @@ export class VulcanClient {
   events: VulcanEvent[] = []
   private heartbeat: NodeJS.Timeout | null = null
   private pongTimer: NodeJS.Timeout | null = null
-  backoffMs: number
-  backoffUntil = 0
   helloError: VulcanError | null = null
   private readonly heartbeatMs: number
   private readonly pongTimeoutMs: number
-  readonly backoffStartMs: number
-  private readonly backoffCapMs: number
   private readonly connectTimeoutMs: number
   private readonly helloTimeoutMs: number
 
@@ -84,8 +78,6 @@ export class VulcanClient {
     instance?: VulcanInstance
     heartbeatMs?: number
     pongTimeoutMs?: number
-    backoffStartMs?: number
-    backoffCapMs?: number
     connectTimeoutMs?: number
     helloTimeoutMs?: number
   }) {
@@ -94,24 +86,14 @@ export class VulcanClient {
     this.expectedInstance = opts.instance
     this.heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_MS
     this.pongTimeoutMs = opts.pongTimeoutMs ?? PONG_TIMEOUT_MS
-    this.backoffStartMs = opts.backoffStartMs ?? BACKOFF_START_MS
-    this.backoffCapMs = opts.backoffCapMs ?? BACKOFF_CAP_MS
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.helloTimeoutMs = opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS
-    this.backoffMs = this.backoffStartMs
   }
 
   status(): 'disconnected' | 'connecting' | 'ready' {
     return this.state
   }
 
-  backoffRemainingMs(now: number = Date.now()): number {
-    return Math.max(0, this.backoffUntil - now)
-  }
-
-  nextDelayMs(): number {
-    return this.backoffMs
-  }
 
   drainEvents(): VulcanEvent[] {
     const out = this.events
@@ -126,14 +108,6 @@ export class VulcanClient {
   ): Promise<VulcanResult> {
     if (this.closed) return err('CLIENT_CLOSED', 'the VULCAN client was closed')
     if (this.state === 'ready') return this.send(op, args, timeoutMs)
-    const remaining = this.backoffRemainingMs()
-    if (remaining > 0) {
-      return err(
-        'EDITOR_UNREACHABLE',
-        `the mercury_vulcan addon is not answering on 127.0.0.1:${this.port}`,
-        `${INSTANCE_HINT}; addon installed + enabled? (vulcan_install) — retrying in ${Math.ceil(remaining / 1000)}s`,
-      )
-    }
     return new Promise<VulcanResult>(resolve => {
       const entry = {
         op,
@@ -296,8 +270,6 @@ export class VulcanClient {
           )
       : err('CONNECTION_LOST', 'the editor connection dropped mid-flight', 'retry — the client reconnects on the next call')
     this.teardown(reason)
-    this.backoffUntil = Date.now() + this.backoffMs
-    this.backoffMs = Math.min(this.backoffMs * 2, this.backoffCapMs)
   }
 
   private teardown(reason: VulcanResult): void {
@@ -339,8 +311,6 @@ function onFrameOf(this: VulcanClient, frame: Record<string, unknown>): void {
       }
       this.reachedInstance = reached ?? undefined
       this.state = 'ready'
-      this.backoffMs = this.backoffStartMs
-      this.backoffUntil = 0
       this.armHeartbeat()
       const queued = this.queue.splice(0)
       for (const q of queued) {

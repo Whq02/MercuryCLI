@@ -324,7 +324,7 @@ async function reloadPluginOverBridge(projectRoot?: string, selector?: unknown):
     last = await client.request('editor_state', undefined, RELOAD_OP_TIMEOUT_MS)
     if (!last.ok) {
       dropped = true
-      await sleep(Math.max(150, Math.min(client.backoffRemainingMs() + 50, 1_500)))
+      await sleep(150)
       continue
     }
     if (serverStartedMs(last) !== startedBefore) {
