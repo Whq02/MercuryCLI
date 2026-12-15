@@ -91,7 +91,7 @@ export function commitPromptOf({ setForm }: { setForm: Dispatch<SetStateAction<S
   });
 }
 
-export function editFormRowOf({ form, setFormNote, setFormPrompt, setFormPick, modelOptionsOf, liveModelOptions, saturnWorkspacePickOptions, projectsOf, liveProjectDirs, setForm, presetsOf, livePresets, saturnOpeningPickOptions }: { form: SaturnFormStateV1 | null; setFormNote: Dispatch<SetStateAction<string | null>>; setFormPrompt: Dispatch<SetStateAction<{ field: SaturnFormRowId; draft: string } | null>>; setFormPick: Dispatch<SetStateAction<{ field: 'model' | 'kit' | 'workspace' | 'opening'; options: string[] } | null>>; modelOptionsOf: (() => string[]) | undefined; liveModelOptions: () => string[]; saturnWorkspacePickOptions: typeof saturnWorkspacePickOptionsDoor; projectsOf: (() => string[]) | undefined; liveProjectDirs: () => string[]; setForm: Dispatch<SetStateAction<SaturnFormStateV1 | null>>; presetsOf: (() => string[]) | undefined; livePresets: () => string[]; saturnOpeningPickOptions: typeof saturnOpeningPickOptionsDoor }, id: SaturnFormRowId): void {
+export function editFormRowOf({ form, setFormNote, setFormPrompt, setFormPick, liveModelOptions, saturnWorkspacePickOptions, liveProjectDirs, setForm, livePresets, saturnOpeningPickOptions }: { form: SaturnFormStateV1 | null; setFormNote: Dispatch<SetStateAction<string | null>>; setFormPrompt: Dispatch<SetStateAction<{ field: SaturnFormRowId; draft: string } | null>>; setFormPick: Dispatch<SetStateAction<{ field: 'model' | 'kit' | 'workspace' | 'opening'; options: string[] } | null>>; liveModelOptions: () => string[]; saturnWorkspacePickOptions: typeof saturnWorkspacePickOptionsDoor; liveProjectDirs: () => string[]; setForm: Dispatch<SetStateAction<SaturnFormStateV1 | null>>; livePresets: () => string[]; saturnOpeningPickOptions: typeof saturnOpeningPickOptionsDoor }, id: SaturnFormRowId): void {
   const f = form;
   if (f === null) return;
   setFormNote(null);
@@ -100,16 +100,16 @@ export function editFormRowOf({ form, setFormNote, setFormPrompt, setFormPick, m
       setFormPrompt({ field: 'when', draft: f.when });
       return;
     case 'model':
-      setFormPick({ field: 'model', options: (modelOptionsOf ?? liveModelOptions)() });
+      setFormPick({ field: 'model', options: liveModelOptions() });
       return;
     case 'workspace':
-      setFormPick({ field: 'workspace', options: saturnWorkspacePickOptions((projectsOf ?? liveProjectDirs)()) });
+      setFormPick({ field: 'workspace', options: saturnWorkspacePickOptions(liveProjectDirs()) });
       return;
     case 'presence':
       setForm({ ...f, presence: f.presence === 'headless' ? 'screen-present' : 'headless' });
       return;
     case 'kit':
-      setFormPick({ field: 'kit', options: ['none', ...(presetsOf ?? livePresets)()] });
+      setFormPick({ field: 'kit', options: ['none', ...livePresets()] });
       return;
     case 'opening':
       setFormPick({ field: 'opening', options: saturnOpeningPickOptions() });

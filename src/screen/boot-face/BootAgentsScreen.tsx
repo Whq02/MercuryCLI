@@ -9,7 +9,6 @@ import { AgentStoreError, listAgentTrash, restoreAgentFromTrash, type AgentTrash
 import { isFileBacked, type StudioRow } from '../agents/studio/studioData.js';
 import type { FieldId } from '../agents/studio/studioEditorModel.js';
 import { getAllBaseTools } from '../../tools/kit/toolList.js';
-import type { Tools } from '../../tools/kit/tool.js';
 import { getAgentModelPickerRows } from '../../models/catalogue/agentModelPicker.js';
 import { renderSceneLine } from '../widgets/SceneCanvas.js';
 import { useGreetingShimmer } from '../widgets/useGreetingShimmer.js';

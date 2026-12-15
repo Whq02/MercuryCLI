@@ -420,13 +420,6 @@ export function saturnFormLegendOf(state: { prompt: boolean; pick: boolean }): s
 interface BootSaturnScreenProps {
   onClose?: (value?: string) => void;
   fullScene?: { columns: number; rows: number };
-  facts?: SaturnScreenFactsV1;
-  nowMs?: number;
-  receiptsOf?: (row: SaturnScreenRowV1) => SessionReceiptEntry[];
-  modelOptionsOf?: () => string[];
-  presetsOf?: () => string[];
-  projectsOf?: () => string[];
-  preflightOf?: (modelKey: string, nextFireMs: number | null) => SaturnFormPreflightV1;
 }
 
 function liveReceiptsOf(row: SaturnScreenRowV1): SessionReceiptEntry[] {
@@ -518,15 +511,15 @@ function runBoxPauseResumeNote(scheduleId: string, paused: boolean, dir?: string
   }
 }
 
-export function useSaturnController({ onClose, facts: given, nowMs: givenNow, receiptsOf, modelOptionsOf, presetsOf, projectsOf, preflightOf, wordGlow = null }: Omit<BootSaturnScreenProps, 'fullScene'> & { wordGlow?: ReturnType<typeof useGreetingShimmer> } = {}) {
+export function useSaturnController({ onClose, wordGlow = null }: Omit<BootSaturnScreenProps, 'fullScene'> & { wordGlow?: ReturnType<typeof useGreetingShimmer> } = {}) {
   const [collected, setCollected] = useState<{ facts: SaturnScreenFactsV1; atMs: number }>(() => {
-    const atMs = givenNow ?? Date.now();
-    return { facts: given ?? collectSaturnScreenFacts(), atMs };
+    const atMs = Date.now();
+    return { facts: collectSaturnScreenFacts(), atMs };
   });
   const [note, setNote] = useState<string | null>(null);
   const busy = useRef(false);
-  const facts = given ?? collected.facts;
-  const nowMs = givenNow ?? collected.atMs;
+  const facts = collected.facts;
+  const nowMs = collected.atMs;
 
   const [form, setForm] = useState<SaturnFormStateV1 | null>(null);
   const [formNote, setFormNote] = useState<string | null>(null);
@@ -537,9 +530,9 @@ export function useSaturnController({ onClose, facts: given, nowMs: givenNow, re
   const mainModel = useEngineModel();
 
   const refresh = useCallback((): void => {
-    const atMs = givenNow ?? Date.now();
-    setCollected({ facts: given ?? collectSaturnScreenFacts(), atMs });
-  }, [given, givenNow]);
+    const atMs = Date.now();
+    setCollected({ facts: collectSaturnScreenFacts(), atMs });
+  }, []);
 
   const scheduleEditRpc = useCallback(
     (row: SaturnScreenRowV1, op: 'remove' | 'pause' | 'resume', pendingWord: string, doneWord: string): void => {
@@ -629,7 +622,7 @@ export function useSaturnController({ onClose, facts: given, nowMs: givenNow, re
 
   const editFormRow = (id: SaturnFormRowId): void => {
     runSaturnFormRowEdit(
-      () => editFormRowOf({ form, setFormNote, setFormPrompt, setFormPick, modelOptionsOf, liveModelOptions, saturnWorkspacePickOptions, projectsOf, liveProjectDirs, setForm, presetsOf, livePresets, saturnOpeningPickOptions }, id),
+      () => editFormRowOf({ form, setFormNote, setFormPrompt, setFormPick, liveModelOptions, saturnWorkspacePickOptions, liveProjectDirs, setForm, livePresets, saturnOpeningPickOptions }, id),
       setFormNote,
     );
   };
@@ -752,8 +745,8 @@ export function useSaturnController({ onClose, facts: given, nowMs: givenNow, re
   );
 
   const menuM = useMemo(() => {
-    return saturnMenuOf({ mainModel, saturnSummaryRows, facts, nowMs, wordGlow, form, givenNow, preflightOf, livePreflightOf, formPick, SATURN_WORKSPACE_CUSTOM_ROW, clampText, SATURN_OPENING_AUDIT_ROW, SATURN_AUDIT_MISSION, SATURN_OPENING_REVIEW_ROW, SATURN_REVIEW_MISSION, saturnOpeningRowIsCurrent, pickList, saturnFormLegendOf, saturnFormDetailLines, formPrompt, saturnFormEntries, formList, formNote, saturnEntryOf, list, note, saturnStatusLine, selected, saturnLegendOf, busy, saturnDetailLines, receiptsOf, liveReceiptsOf, saturnEmptyDetailLines });
-  }, [facts, nowMs, selected, list.selectedIndex, list.note, note, mainModel, receiptsOf, form, formNote, formPrompt, formPick, formList.selectedIndex, pickList.selectedIndex, givenNow, preflightOf, wordGlow?.peakCell, wordGlow?.gainLevel]);
+    return saturnMenuOf({ mainModel, saturnSummaryRows, facts, nowMs, wordGlow, form, livePreflightOf, formPick, SATURN_WORKSPACE_CUSTOM_ROW, clampText, SATURN_OPENING_AUDIT_ROW, SATURN_AUDIT_MISSION, SATURN_OPENING_REVIEW_ROW, SATURN_REVIEW_MISSION, saturnOpeningRowIsCurrent, pickList, saturnFormLegendOf, saturnFormDetailLines, formPrompt, saturnFormEntries, formList, formNote, saturnEntryOf, list, note, saturnStatusLine, selected, saturnLegendOf, busy, saturnDetailLines, liveReceiptsOf, saturnEmptyDetailLines });
+  }, [facts, nowMs, selected, list.selectedIndex, list.note, note, mainModel, form, formNote, formPrompt, formPick, formList.selectedIndex, pickList.selectedIndex, wordGlow?.peakCell, wordGlow?.gainLevel]);
 
   const rowPropsAt = (entryIdx: number): { props: ReturnType<typeof list.rowProps>; hoverLabel: string } | null => {
     if (form !== null) {
