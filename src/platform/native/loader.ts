@@ -3,7 +3,7 @@ import type * as bindings from './bindings.js'
 import { cpuFloorRefusal, probeCpuFloor, type CpuFloorAnswer, type CpuFloorProbe } from './cpuFloor.js'
 import { NATIVE_EXPORTS } from './exports.js'
 import { nativeOpenScript } from './open.js'
-import { nativeBuildCommandFor, nativeCheckoutRoot, type NativePack } from './pack.js'
+import { nativeBuildCommandFor, type NativePack } from './pack.js'
 import { NATIVE_PACK_DIR_FLAG, openNativePack, resolveNativePack, type Resolved, type Unavailable } from './resolve.js'
 
 export { NATIVE_PACK_DIR_FLAG, nativePackAbsentPrefix, resolveNativePack, type NativePackResolution } from './resolve.js'
@@ -59,14 +59,6 @@ function nativeExportsEverywhere(pack: NativePack): string[] {
   return darwin[pack].filter(name => (linux[pack] as readonly string[]).includes(name) && (win32[pack] as readonly string[]).includes(name))
 }
 
-function stampRefusal(pack: NativePack, resolved: Resolved, exports: Record<string, unknown>): string | null {
-  if (resolved.source !== 'vendored' || typeof MACRO === 'undefined' || typeof MACRO.VERSION !== 'string') return null
-  const stamp = typeof exports.version === 'function' ? String((exports.version as () => unknown)()) : ''
-  if (stamp === MACRO.VERSION) return null
-  const remedy = nativeCheckoutRoot() !== null ? 'rebuild the bundle: bun run build.ts' : 'install the complete Mercury archive for this platform'
-  return `the ${ADDON_WORDS[pack]} addon at ${resolved.file} is ${stamp === '' ? 'unstamped' : `stamped ${stamp}`} and this is Mercury ${MACRO.VERSION} — ${remedy}`
-}
-
 function exportRefusal(pack: NativePack, resolved: Resolved, exports: Record<string, unknown>): string | null {
   const namespace = exports[pack]
   if (typeof namespace !== 'object' || namespace === null) {
@@ -92,7 +84,7 @@ function openResolved(pack: NativePack, resolved: { state: 'ok' } & Resolved): N
   if (library.state === 'failed') {
     return { state: 'unavailable', note: `the ${ADDON_WORDS[pack]} addon at ${resolved.file} failed to load: ${library.message} — ${loadRemedy(pack, library.message)}` }
   }
-  const refusal = stampRefusal(pack, resolved, library.exports) ?? exportRefusal(pack, resolved, library.exports)
+  const refusal = exportRefusal(pack, resolved, library.exports)
   if (refusal !== null) return { state: 'unavailable', note: refusal }
   return { ...resolved, addon: library.exports[pack] as NativeAddon<NativePack> }
 }
