@@ -1,9 +1,8 @@
 import { getSessionId } from '../../boot/process-state/processState.js'
-import { passedOver } from '../../platform/errors/passedOver.js'
 import { readLogs, readRecord, startService, stopService, waitForReady } from '../../tools/engines/project-services/serviceManager.js'
 import { engineServiceOf } from '../local-engine/serve.js'
 import { ggufServiceOf } from './ggufServers.js'
-import { GGUF_GPU_MEMORY_LOG, isComputeError } from './ggufFault.js'
+import { GGUF_GPU_MEMORY_LOG } from './ggufFault.js'
 import { resolveSetupIo } from './setupIo.js'
 import type { SetupIo } from './setupTypes.js'
 
@@ -12,18 +11,6 @@ type GgufRestart = { ok: true; gpuMemory: boolean } | { ok: false; gpuMemory: bo
 
 export function startedServiceOf(root: string): { cwd: string; name: string } | undefined {
   return ggufServiceOf(root) ?? engineServiceOf(root)
-}
-
-export async function ggufComputeFault(root: string, alias: string, seam: SetupIo = {}): Promise<boolean> {
-  const io = resolveSetupIo(seam)
-  try {
-    const response = await io.fetchImpl(root + '/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: alias, messages: [{ role: 'user', content: 'ready' }], max_tokens: 1, stream: false }), ...(io.signal !== undefined ? { signal: io.signal } : {}) })
-    return !response.ok && isComputeError(await response.text())
-  } catch (error) {
-    passedOver(error)
-    io.signal?.throwIfAborted()
-    return false
-  }
 }
 
 export async function ggufGpuMemorySaid(root: string): Promise<boolean> {

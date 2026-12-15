@@ -14,20 +14,18 @@ import { GGUF_CACHE_WORDS, ggufCacheWords, ggufOptionWords, ggufRoomWords, readG
 import { adoptGgufOnDisk, GGUF_FOUND_WORDS, ggufOnDisk, type FoundGguf } from './ggufFound.js'
 import { bankGgufModel, folderGgufModel, ggufCarriesDraftHead, ggufChoices, ggufHubOptions, ggufLargestFirst, ggufModelName, ggufPlanOf, ggufRowName, ggufTooLargeWords, localGgufHeaders, withProjector, type GgufChoice, type GgufModel } from './ggufModels.js'
 import { sizeGgufModel, stubGgufModel } from './ggufSizing.js'
-import { GGUF_RECOVERY_PAUSES_MS, ggufGaveUpWords, ggufRestartedWords, ggufRestartWords } from './ggufFault.js'
-import { ggufComputeFault, ggufGpuMemorySaid } from './ggufRecover.js'
 import { readAvailableRamBytes } from '../local-fit/index.js'
 import { GGUF_IDLE_SECONDS, ggufServerPlan, startGgufServer, stopGgufServer, type GgufServerIo } from './ggufServer.js'
 import { ggufServiceOf } from './ggufServers.js'
 import { fetchLlamaEngine, LLAMA_SLEEP_FLAG, llamaDevice, llamaEngineCandidates, llamaEngineFor, llamaEngineWords, llamaFetchChoice, llamaFetchWords, llamaPinLoads, llamaSizeLimit, nameLlamaServer, type LlamaEngine, type LlamaFetched } from './llamaEngine.js'
 import { resolveSetupIo } from './setupIo.js'
-import { pickAndProve } from './setupProve.js'
+import { pickLocalModel } from './setupChoose.js'
 import { streamed } from './setupRoad.js'
-import { SETUP_STOP, type ProveResult } from './setupTypes.js'
+import { SETUP_STOP, type LocalSelection } from './setupTypes.js'
 
-export type SetupLine = 'model' | 'engine' | 'window' | 'start' | 'prove'
-export const SETUP_LINES: readonly SetupLine[] = ['model', 'engine', 'window', 'start', 'prove']
-export const SETUP_LINE_WORDS: Readonly<Record<SetupLine, string>> = { model: 'the model', engine: 'the engine', window: 'the window', start: 'start it', prove: 'prove it' }
+export type SetupLine = 'model' | 'engine' | 'window' | 'start' | 'pick'
+export const SETUP_LINES: readonly SetupLine[] = ['model', 'engine', 'window', 'start', 'pick']
+export const SETUP_LINE_WORDS: Readonly<Record<SetupLine, string>> = { model: 'the model', engine: 'the engine', window: 'the window', start: 'start it', pick: 'pick it' }
 export type SetupLineState = 'waiting' | 'running' | 'done' | 'failed'
 interface SetupChoice { value: string; words: string; short?: string; input?: string; note?: string }
 export interface SetupAsk { line: SetupLine; words: string; choices: SetupChoice[] }
@@ -36,7 +34,7 @@ type SetupAskFn = (ask: SetupAsk) => Promise<SetupAnswer>
 export type ChecklistEvent =
   | { type: 'line'; line: SetupLine; state: SetupLineState; words: string }
   | { type: 'note'; words: string }
-  | { type: 'done'; reason: 'finished' | 'stopped' | 'ended'; words: string; ready?: ProveResult }
+  | { type: 'done'; reason: 'finished' | 'stopped' | 'ended'; words: string; ready?: LocalSelection }
 export type GgufPick =
   | { kind: 'bank'; recipe: HostRecipe }
   | { kind: 'found'; found: FoundGguf }
@@ -58,7 +56,7 @@ const ownEngineWords = (short: LlamaGlibcShort | undefined): string =>
     : `install llama.cpp ${LLAMACPP_RELEASE.build} or newer from github.com/ggml-org/llama.cpp (it publishes no build that Mercury fetches for this machine), then look again`
 
 const idleWords = `sleeps after ${GGUF_IDLE_SECONDS / 60} minutes idle`
-const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', prove: 'one turn that reads a file with a tool' }
+const waiting: Readonly<Record<SetupLine, string>> = { model: 'reading the file', engine: 'finding a llama.cpp that loads it', window: 'from the fit', start: 'serves on 127.0.0.1', pick: 'selecting the model' }
 
 function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: string; short: string } {
   if (choice.kind === 'derived') return { words: `${choice.option.window.toLocaleString('en-US')} tokens ${ggufCacheWords(choice.option)}`, short: ggufOptionWords(choice.option) }
@@ -66,14 +64,6 @@ function windowChoiceWords(model: GgufModel, choice: GgufChoice): { words: strin
   const head = ggufCarriesDraftHead(model) ? ' with the draft head' : ''
   if (!ggufLargestFirst(model)) return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}`, short: `${window} ${GGUF_CACHE_WORDS.f16}${head}` }
   return { words: `${window} tokens ${GGUF_CACHE_WORDS.f16}${head}, as before`, short: `${window} as before` }
-}
-
-function nextChoiceWords(model: GgufModel, picked: GgufChoice): string | undefined {
-  if (picked.kind !== 'derived') return undefined
-  const option = picked.option
-  const rungs = model.derived![option.draft ? 'drafted' : 'options']
-  const next = (option.draft ? model.derived!.options.find(row => row.window === option.window) : undefined) ?? rungs[rungs.indexOf(option) + 1]
-  return next !== undefined ? windowChoiceWords(model, { kind: 'derived', option: next }).words : undefined
 }
 
 function choiceValue(choice: GgufChoice): string {
@@ -99,7 +89,7 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
       yield line('window', 'done', pick.window !== undefined ? `${tokensWords(pick.window)} window, set at the server` : 'the window the server set')
       const mine = ggufServiceOf(pick.root) !== undefined
       if (mine) {
-        const answer = await choose('start', 'serving', [{ value: SETUP_KEEP_VALUE, words: 'keep it serving · ↵ proves it' }, { value: SETUP_STOP_VALUE, words: 'stop it' }])
+        const answer = await choose('start', 'serving', [{ value: SETUP_KEEP_VALUE, words: 'keep it serving · ↵ picks it' }, { value: SETUP_STOP_VALUE, words: 'stop it' }])
         if (answer === SETUP_STOP) { yield stopped(); return }
         if (answer.value === SETUP_STOP_VALUE) {
           current = 'start'
@@ -111,11 +101,11 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
         }
       }
       yield line('start', 'done', `serving at ${pick.root}`)
-      current = 'prove'
-      yield line('prove', 'running', waiting.prove)
-      const ready = await pickAndProve(pick.wireId, { ...seam, signal, root: pick.root, server: pick.server })
+      current = 'pick'
+      yield line('pick', 'running', waiting.pick)
+      const ready = await pickLocalModel(pick.wireId, { ...seam, signal, root: pick.root, server: pick.server })
       signal.throwIfAborted()
-      yield* proved(ready)
+      yield* pickedModel(ready)
       return
     }
     for (const at of SETUP_LINES) yield line(at, 'waiting', waiting[at])
@@ -281,32 +271,16 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
     yield line('window', 'done', windowChoiceWords(model, picked).words)
     yield { type: 'note', words: noteOf(picked) }
     current = 'start'
-    let restarts = 0
-    let gpuMemory = false
-    for (;;) {
-      const start = await ggufServerPlan(model, folder, serverSeam, picked)
-      if (restarts === 0) yield line('start', 'running', `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
-      started = await startGgufServer(model, start, serverSeam, picked)
-      if (!(await ggufComputeFault(started.root, ggufModelName(recipe), seam))) break
-      gpuMemory = await ggufGpuMemorySaid(started.root)
-      await started.stop()
-      started = undefined
-      if (restarts === GGUF_RECOVERY_PAUSES_MS.length) {
-        throw new Error(ggufGaveUpWords(windowChoiceWords(model, picked).words, plan.needBytes, restarts + 1, nextChoiceWords(model, picked)))
-      }
-      const pause = GGUF_RECOVERY_PAUSES_MS[restarts]!
-      restarts++
-      yield line('start', 'running', ggufRestartWords(restarts, GGUF_RECOVERY_PAUSES_MS.length, pause, gpuMemory))
-      await io.sleep(pause)
-      signal.throwIfAborted()
-    }
-    yield line('start', 'done', `on ${started.root.replace(/^http:\/\//, '')}${idles ? ' · ' + idleWords : ''}${restarts > 0 ? ' · ' + ggufRestartedWords(restarts, gpuMemory) : ''}`)
-    current = 'prove'
-    yield line('prove', 'running', waiting.prove)
-    const ready = await pickAndProve(ggufModelName(recipe), { ...seam, signal, pickAfterReply: true, env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', 'llamacpp=' + started.root) }, root: started.root, server: 'llamacpp' })
+    const start = await ggufServerPlan(model, folder, serverSeam, picked)
+    yield line('start', 'running', `starting on 127.0.0.1:${port}${idles ? ', ' + idleWords : ''}`)
+    started = await startGgufServer(model, start, serverSeam, picked)
+    yield line('start', 'done', `on ${started.root.replace(/^http:\/\//, '')}${idles ? ' · ' + idleWords : ''}`)
+    current = 'pick'
+    yield line('pick', 'running', waiting.pick)
+    const ready = await pickLocalModel(ggufModelName(recipe), { ...seam, signal, env: { ...io.env, ...flagPair('MERCURY_LOCAL_PROBE_TARGETS', 'llamacpp=' + started.root) }, root: started.root, server: 'llamacpp' })
     signal.throwIfAborted()
     if (ready.ok) kept = true
-    yield* proved(ready, plan.window)
+    yield* pickedModel(ready, plan.window)
   } catch (error) {
     if (signal.aborted) yield stopped()
     else {
@@ -319,13 +293,13 @@ export async function* runGgufChecklist(pick: GgufPick, ask: SetupAskFn, seam: G
   }
 }
 
-function* proved(ready: ProveResult, window?: number): Generator<ChecklistEvent> {
+function* pickedModel(ready: LocalSelection, window?: number): Generator<ChecklistEvent> {
   if (!ready.ok || ['refused', 'unavailable'].includes(ready.settled)) {
     const words = ready.ok ? (ready.settledDetail ?? ready.words) : ready.words
-    yield { type: 'line', line: 'prove', state: 'failed', words }
+    yield { type: 'line', line: 'pick', state: 'failed', words }
     yield { type: 'done', reason: 'ended', words }
     return
   }
-  yield { type: 'line', line: 'prove', state: 'done', words: ready.words }
+  yield { type: 'line', line: 'pick', state: 'done', words: ready.words }
   yield { type: 'done', reason: 'finished', words: `ready · ${ready.model}${window !== undefined ? ` · ${tokensWords(window)} window` : ''}`, ready }
 }

@@ -29,7 +29,7 @@ const LOCAL_SETUP_STEP_TITLES: Readonly<Record<string, string>> = {
   '4': LOCAL_SETUP_CHOOSE_TITLE,
   '4b': LOCAL_SETUP_PULL_TITLE,
   '5': "set the window from this machine's memory",
-  '6': 'pick and prove',
+  '6': 'pick model',
 }
 const STEP_ORDER: readonly string[] = ['1', '2', '2b', '3', '4', '4b', '5', '6']
 const LETTERED: ReadonlySet<string> = new Set(['2b', '4b'])
@@ -62,7 +62,6 @@ export type LocalSetupAsk = {
 type LocalSetupReady = {
   model: string
   window: string
-  replySeconds: number
   words?: string
 }
 
@@ -136,7 +135,7 @@ function localSetupStepLabel(step: string, title?: string): string {
 
 function localSetupReadyRow(ready: LocalSetupReady): string {
   const words = ready.words?.trim()
-  return `${words ? words : `ready · ${ready.model} · ${ready.window} window · reply in ${ready.replySeconds} s`} · esc closes`
+  return `${words ? words : `ready · ${ready.model} · ${ready.window} window`} · esc closes`
 }
 
 function localSetupKeptRow(kept: string): string {

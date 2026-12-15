@@ -30,7 +30,7 @@ import { openSettingsPopup, type SettingsPopupGeometry, type SettingsPopupReques
 export type SetupRoadRow = { tag: string; words: string; on?: string; current?: boolean; tested?: boolean }
 export type SetupRoadPlan = { label: string; title?: string; found: string; willRun: string; needsSudo?: boolean; keys?: string; rows?: readonly SetupRoadRow[]; input?: string }
 export type SetupRoadResult = { label: string; outcome: 'ran' | 'skipped' | 'failed'; rc?: number; lastLine: string; detail?: object | undefined }
-export type SetupRoadReady = { model: string; ok?: boolean; window?: number; timings: { totalMs: number }; words?: string }
+export type SetupRoadReady = { model: string; ok?: boolean; window?: number; words?: string }
 export type SetupRoadSummary = {
   ran: readonly string[]
   skipped: readonly string[]
@@ -116,7 +116,7 @@ export function setupSummaryOf(summary: SetupRoadSummary): LocalSetupSummary {
     skipped: inLabelOrder(summary.skipped),
     notDone: inLabelOrder([...summary.failed, ...summary.notDone]),
     ...(ready !== undefined
-      ? { ready: { model: ready.model, window: setupWindowWords(ready.window), replySeconds: Math.max(0, Math.round(ready.timings.totalMs / 1000)), ...(readyWords !== '' ? { words: readyWords } : {}) } }
+      ? { ready: { model: ready.model, window: setupWindowWords(ready.window), ...(readyWords !== '' ? { words: readyWords } : {}) } }
       : {}),
     ...(kept !== '' ? { kept } : {}),
     ...(words !== '' ? { words } : {}),

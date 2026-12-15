@@ -1,10 +1,13 @@
-import { isLocalModelId, localWireId } from '../roads/local/localCatalogue.js'
+import { isLocalModelId, localWireId, LOCAL_MODEL_PREFIX, localModelIdOf } from '../roads/local/localCatalogue.js'
+import { cachedLocalModels, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
+import { decideLocalWindow, localWindowSettingOf } from '../roads/local/localWindow.js'
+import { settleModelSelection, type SettledSelection } from '../catalogue/modelTransition.js'
 import { gbWords, gibWords, tokensWords, type KvGeometry } from '../local-server/localServerMemory.js'
 import { parseOllamaTags, type LocalServerTruth } from '../local-server/localServerTruth.js'
 import { fitLocalWindowOn } from '../local-server/localWindowFit.js'
 import { cappedLocalWindowFit } from '../roads/local/localWindow.js'
-import { num, readJson, rec, resolveSetupIo, str } from './setupIo.js'
-import { SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, SETUP_TESTED_WORDS, type DetectedServer, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
+import { num, readJson, rec, resolveSetupIo, str, type ResolvedSetupIo } from './setupIo.js'
+import { SETUP_CHOOSE_KEYS, SETUP_CURRENT_WORDS, SETUP_MODEL_LIBRARY, SETUP_MODEL_TAG, SETUP_SHOW_BOUND, SETUP_TESTED_WORDS, type DetectedServer, type LocalSelection, type SessionModelDoor, type SessionModelSlice, type SessionSwitchReceipt, type SetupIo, type SetupModelChoice, type SetupModelRow, type SetupPullCandidate } from './setupTypes.js'
 
 const QWEN35_TRAINED_MAX = 262_144
 
@@ -128,4 +131,52 @@ export async function readModelChoice(root: string, label: string, seam: SetupIo
     nothingLocal,
     words: choiceWords(label, root, rows, truth, current, currentTag),
   }
+}
+
+export function setupModelIdOf(tag: string, server?: LocalServerKind): string {
+  const listing = cachedLocalModels().filter(m => m.id.toLowerCase() === tag.toLowerCase())
+  const collides = listing.length > 1
+  return collides && server !== undefined ? `${LOCAL_MODEL_PREFIX}${server}/${tag}` : `${LOCAL_MODEL_PREFIX}${tag}`
+}
+
+type SessionSwitch = Pick<LocalSelection, 'settled' | 'settledBy' | 'settledDetail'>
+
+async function switchSessionModel(model: string, io: Pick<ResolvedSetupIo, 'focusedConnector' | 'setAppState'>): Promise<SessionSwitch> {
+  let focused: SessionModelDoor | undefined
+  try {
+    focused = io.focusedConnector()
+  } catch (error) {
+    return { settled: 'refused', settledBy: 'none', settledDetail: `no session door: ${error instanceof Error ? error.message : String(error)}` }
+  }
+  if (focused.carrier === 'daemon') {
+    let receipt: SessionSwitchReceipt
+    try {
+      receipt = await focused.setModel(model)
+    } catch (error) {
+      return { settled: 'refused', settledBy: 'daemon', settledDetail: error instanceof Error ? error.message : String(error) }
+    }
+    if (receipt.state === 'refused') return { settled: 'refused', settledBy: 'daemon', settledDetail: receipt.detail }
+    return { settled: receipt.state, settledBy: 'daemon', ...(receipt.state === 'applied' && receipt.note !== undefined ? { settledDetail: receipt.note } : {}) }
+  }
+  if (!io.setAppState) return { settled: 'unavailable', settledBy: 'none', settledDetail: 'the in-process engine has no state setter here' }
+  let landed: SettledSelection = { kind: 'no-op', patch: null, receipt: null }
+  io.setAppState(<S extends SessionModelSlice>(prev: S): S => {
+    landed = settleModelSelection(prev, model, { turnActive: prev.foregroundTurnActive || prev.pendingModelSwitch !== null })
+    return landed.patch ? { ...prev, ...landed.patch } : prev
+  })
+  return { settled: landed.kind, settledBy: 'in-process' }
+}
+
+export async function pickLocalModel(tag: string, seam: SetupIo & { root: string; server: LocalServerKind }): Promise<LocalSelection> {
+  const io = resolveSetupIo(seam)
+  await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, timeoutMs: io.timeoutMs, now: io.now, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
+  const baseUrl = seam.root.replace(/\/+$/, '') + '/v1'
+  const record = cachedLocalModels().find(m => m.id === tag && m.server === seam.server && m.baseUrl === baseUrl)
+  const model = localModelIdOf(record ?? { id: tag, server: seam.server, baseUrl })
+  const switched = await switchSessionModel(model, io)
+  const saved = switched.settled === 'refused' ? '' : io.persist(model).sentence
+  const window = record?.server === 'ollama' ? decideLocalWindow(record, 64, localWindowSettingOf(record)).window : record?.contextWindow?.tokens
+  const ok = switched.settled !== 'refused'
+  const words = ok ? [model, window !== undefined ? tokensWords(window) + ' window' : undefined, switched.settledDetail].filter(Boolean).join(' · ') : switched.settledDetail ?? model
+  return { model, wireId: tag, server: seam.server, ...switched, saved, ok, ...(window !== undefined ? { window } : {}), words }
 }

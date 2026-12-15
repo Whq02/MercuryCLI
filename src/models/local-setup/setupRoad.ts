@@ -1,10 +1,9 @@
-import { localProbeTargets, refreshLocalDiscovery, type LocalServerKind } from '../roads/local/localDiscovery.js'
+import { localProbeTargets } from '../roads/local/localDiscovery.js'
 import { LOCAL_MODEL_PREFIX, LOCAL_SERVER_NAMES } from '../roads/local/localCatalogue.js'
-import { chooseKeysLine, otherServerChoice, pullCandidateOf, readModelChoice } from './setupChoose.js'
+import { chooseKeysLine, otherServerChoice, pickLocalModel, pullCandidateOf, readModelChoice, setupModelIdOf } from './setupChoose.js'
 import { detectLocalServers, ollamaRootOf, probeWords } from './setupDetect.js'
 import { findOllamaInstall, planInstall, runInstall, waitForInstall, windowsAppExe } from './setupInstall.js'
 import { resolveSetupIo, seconds, type ResolvedSetupIo } from './setupIo.js'
-import { pickAndProve, proveRecordFor, proveRequestOf, proveTimingWords, proveWillRun, setupModelIdOf } from './setupProve.js'
 import { modelListed, pullModel } from './setupPull.js'
 import { planStart, readOllamaVersion, startServer } from './setupStart.js'
 import { normalizedOsPlatform } from '../../platform/host-os/programs.js'
@@ -13,11 +12,10 @@ import { ollamaProbeCommandWords } from '../../platform/host-os/words.js'
 import {
   SETUP_KEYS_LINE,
   SETUP_MODEL_LIBRARY,
-  SETUP_PROVE_MAX_TOKENS,
   type DetectedServer,
   type InstallPlan,
   type OllamaInstallFound,
-  type ProveResult,
+  type LocalSelection,
   type PullProgress,
   type SetupConsent,
   type SetupConsentFn,
@@ -72,19 +70,6 @@ function platformOf(platform: NodeJS.Platform): SetupPlatform {
   return normalizedOsPlatform(platform)
 }
 
-async function proveWillRunFor(tag: string, root: string, server: LocalServerKind, seam: SetupIo): Promise<string> {
-  const io = resolveSetupIo(seam)
-  await refreshLocalDiscovery({ force: true, env: io.env, fetchImpl: io.fetchImpl, timeoutMs: io.timeoutMs, now: io.now, ...(io.signal !== undefined ? { signal: io.signal } : {}) })
-  const record = proveRecordFor(tag, root, server)
-  if (record) return proveWillRun(record)
-  const id = setupModelIdOf(tag, server)
-  const request = proveRequestOf({ id: tag })
-  const { extra, ...core } = request
-  return server === 'ollama'
-    ? `/model ${id} · POST ${root}/api/chat ${JSON.stringify({ model: tag, messages: core.messages, stream: true, truncate: false, options: { num_predict: SETUP_PROVE_MAX_TOKENS } })}`
-    : `/model ${id} · POST ${root}/v1/chat/completions ${JSON.stringify({ ...core, ...(extra ?? {}), stream: true })}`
-}
-
 async function findLine(io: ResolvedSetupIo): Promise<string> {
   const brew = io.platform === 'darwin' || io.platform === 'linux' ? await io.which('brew') : undefined
   const brewWords = brew ? ` · ${brew} list --formula ollama` : ''
@@ -134,7 +119,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
   const failed: SetupStepLabel[] = []
   let model: string | undefined
   let kept: string | undefined
-  let ready: ProveResult | undefined
+  let ready: LocalSelection | undefined
   const summarize = (reason: SetupSummary['reason'], stoppedAt?: SetupStepLabel, extra?: string): SetupSummary => {
     const seen = new Set<SetupStepLabel>([...ran, ...skipped, ...failed])
     const notDone = (stoppedAt !== undefined ? after(stoppedAt) : []).filter(l => !seen.has(l))
@@ -209,7 +194,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
         yield result(step4, 'ran', `${row.tag} · ${row.words}`, row)
         first = picked
       }
-      const step6 = plan('6', 'prove', 'Pick and prove', `${other.label} at ${other.root} serves ${first}; nothing is installed or started`, await proveWillRunFor(first, other.root, otherKind, seam))
+      const step6 = plan('6', 'pick', 'Pick model', `${other.label} at ${other.root} serves ${first}; nothing is installed or started`, `/model ${setupModelIdOf(first, otherKind)}`)
       yield { type: 'step', plan: step6 }
       const c6 = await ask(step6)
       if (c6 === 'stop') {
@@ -220,9 +205,9 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
       if (c6 === 'skip') {
         yield result(step6, 'skipped', `skipped: ${first} stays unpicked`)
       } else {
-        ready = await pickAndProve(first, { ...seam, root: other.root, server: otherKind })
+        ready = await pickLocalModel(first, { ...seam, root: other.root, server: otherKind })
         model = ready.model
-        yield result(step6, ready.ok ? 'ran' : 'failed', ready.ok ? proveTimingWords(ready.timings) : ready.words, ready)
+        yield result(step6, ready.ok ? 'ran' : 'failed', ready.words, ready)
       }
       const summary = summarize(ready?.ok === false ? 'ended' : 'finished')
       yield { type: 'done', summary }
@@ -371,7 +356,7 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
     }
   }
 
-  const step6 = plan('6', 'prove', 'Pick and prove', window !== undefined ? `window ${window.words}` : `${tag} at ${root}, the window setting as it is`, await proveWillRunFor(tag, root, 'ollama', seam))
+  const step6 = plan('6', 'pick', 'Pick model', window !== undefined ? `window ${window.words}` : `${tag} at ${root}, the window setting as it is`, `/model ${modelId}`)
   yield { type: 'step', plan: step6 }
   const c6 = await ask(step6)
   if (c6 === 'stop') {
@@ -382,9 +367,9 @@ export async function* runSetupRoad(consent: SetupConsentFn, seam: SetupIo = {})
   if (c6 === 'skip') {
     yield result(step6, 'skipped', `skipped: ${modelId} is not picked`)
   } else {
-    ready = await pickAndProve(tag, { ...seam, root, server: 'ollama' })
+    ready = await pickLocalModel(tag, { ...seam, root, server: 'ollama' })
     model = ready.model
-    yield result(step6, ready.ok ? 'ran' : 'failed', ready.ok ? proveTimingWords(ready.timings) : ready.words, ready)
+    yield result(step6, ready.ok ? 'ran' : 'failed', ready.words, ready)
   }
   const summary = summarize(ready?.ok === false ? 'ended' : 'finished')
   yield { type: 'done', summary }

@@ -1,6 +1,3 @@
-import { gibWords } from '../local-server/localServerMemory.js'
-
-export const GGUF_RECOVERY_PAUSES_MS: readonly number[] = [20_000, 40_000, 60_000]
 const GGUF_COMPUTE_ERROR = /\bCompute error\b/i
 export const GGUF_GPU_MEMORY_LOG = /kIOGPUCommandBufferCallbackErrorOutOfMemory|backend is in error state|Insufficient Memory/
 const GGUF_GPU_MEMORY_WORDS = 'llama.cpp could not get its GPU memory'
@@ -12,20 +9,6 @@ export function isComputeError(text: string | undefined): boolean {
 }
 
 const said = (gpuMemory: boolean): string => (gpuMemory ? GGUF_GPU_MEMORY_WORDS : GGUF_COMPUTE_ERROR_WORDS)
-const seconds = (ms: number): number => Math.round(ms / 1000)
-
-export function ggufRestartWords(attempt: number, of: number, waitMs: number, gpuMemory: boolean): string {
-  return `${said(gpuMemory)} · starting it again in ${seconds(waitMs)} s (${attempt} of ${of}) · ${GGUF_FREE_MEMORY_WORDS}`
-}
-
-export function ggufRestartedWords(attempts: number, gpuMemory: boolean): string {
-  return `started again ${attempts === 1 ? 'once' : attempts + ' times'} after ${gpuMemory ? 'it could not get its GPU memory' : 'a Compute error'}`
-}
-
-export function ggufGaveUpWords(picked: string, needBytes: number, starts: number, smaller?: string): string {
-  return `${picked} needs ${gibWords(needBytes)}: free memory for it by closing apps that use the GPU, then try again${smaller !== undefined ? `, or choose ${smaller} in /localsetup` : ''} · llama.cpp could not get its GPU memory ${starts} times in a row`
-}
-
 export function ggufTurnRestartWords(root: string, gpuMemory: boolean): string {
   return `${said(gpuMemory)} · Mercury starts the server it started at ${root} again and sends the turn once more · ${GGUF_FREE_MEMORY_WORDS}`
 }

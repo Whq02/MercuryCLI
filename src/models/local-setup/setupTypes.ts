@@ -3,15 +3,9 @@ import type { ModelTransitionReceipt } from '../catalogue/modelTransition.js'
 import type { LocalServerTruth } from '../local-server/localServerTruth.js'
 import { type LocalWindowFit } from '../local-server/localWindowFit.js'
 import type { KvGeometry } from '../local-server/localServerMemory.js'
-import type { CompatTool } from '../roads/openaicompat/compatChatClient.js'
 
 export const SETUP_MODEL_TAG = 'qwen3.5:9b'
 export const SETUP_MODEL_LIBRARY = 'ollama.com/library/qwen3.5'
-export const SETUP_PROVE_FILE = 'notes.txt'
-export const SETUP_PROVE_PROMPT = `Read the file ${SETUP_PROVE_FILE} with the read_file tool and reply with only its first word.`
-export const SETUP_PROVE_MAX_TOKENS = 2048
-export const SETUP_PROVE_NO_TOOL_WORDS = "answers, but did not call the tool: Mercury's tools may not work with this model"
-export const SETUP_PROVE_TOOL: CompatTool = { type: 'function', function: { name: 'read_file', description: 'Read a text file in the working folder and return its text.', parameters: { type: 'object', properties: { path: { type: 'string', description: `The file name, such as ${SETUP_PROVE_FILE}` } }, required: ['path'] } } }
 export const SETUP_KEYS_LINE = '↵ run · s skip · esc stop'
 export const SETUP_STOP = 'stop'
 export const SETUP_CHOOSE_KEYS = '↑↓ choose · ↵ pick'
@@ -33,7 +27,7 @@ type OllamaInstallForm = 'path' | 'app' | 'brew' | 'systemd' | 'windows' | 'none
 export type InstallVia = 'brew' | 'dmg' | 'script' | 'exe'
 export type SetupStepNumber = 1 | 2 | 3 | 4 | 5 | 6
 export type SetupStepLabel = '1' | '2' | '2b' | '3' | '4' | '4b' | '5' | '6'
-export type SetupStepKind = 'find-server' | 'find-ollama' | 'install' | 'start' | 'choose' | 'pull' | 'window' | 'prove'
+export type SetupStepKind = 'find-server' | 'find-ollama' | 'install' | 'start' | 'choose' | 'pull' | 'window' | 'pick'
 type SetupPick = { pick: string }
 export type SetupConsent = 'run' | 'skip' | 'stop' | SetupPick
 
@@ -199,17 +193,7 @@ export interface PullResult {
 
 export type WindowChoice = LocalWindowFit & { tag: string }
 
-export interface ProveTimings {
-  totalMs: number
-  firstByteMs?: number
-  loadMs?: number
-  promptTokens?: number
-  promptMs?: number
-  evalTokens?: number
-  evalMs?: number
-}
-
-export interface ProveResult {
+export interface LocalSelection {
   model: string
   wireId: string
   server: LocalServerKind
@@ -218,11 +202,7 @@ export interface ProveResult {
   settledDetail?: string
   saved: string
   ok: boolean
-  toolCalled: boolean
-  firstLine: string
-  fault?: string
   window?: number
-  timings: ProveTimings
   words: string
 }
 
@@ -247,7 +227,7 @@ export interface SetupStepResult {
   outcome: 'ran' | 'skipped' | 'failed'
   rc?: number
   lastLine: string
-  detail?: DetectedServer | OllamaInstallFound | ExecResult | StartResult | PullResult | WindowChoice | ProveResult | SetupModelRow
+  detail?: DetectedServer | OllamaInstallFound | ExecResult | StartResult | PullResult | WindowChoice | LocalSelection | SetupModelRow
 }
 
 export interface SetupSummary {
@@ -259,7 +239,7 @@ export interface SetupSummary {
   reason: 'stopped' | 'finished' | 'ended'
   model?: string
   kept?: string
-  ready?: ProveResult
+  ready?: LocalSelection
   words: string
 }
 

@@ -1,8 +1,7 @@
 import { flagEnv, flagPair } from '../../../platform/substrate/flagRegistry.js'
 import { hasFocusedSession } from '../../../engine/connector/focusedConnector.js'
 import { ggufServerRoots } from '../../../models/local-setup/ggufServers.js'
-import { persistModelChoice } from '../persistModelChoice.js'
-import { pickAndProve, type ProveIo } from '../../../models/local-setup/setupProve.js'
+import { pickLocalModel } from '../../../models/local-setup/setupChoose.js'
 import type { SessionModelSetter } from '../../../models/local-setup/setupTypes.js'
 import { DEFAULT_LOCAL_PROBE_TARGETS, cachedLocalModels, refreshLocalDiscovery } from '../../../models/roads/local/localDiscovery.js'
 import type { EngineModelRow, EnginePullProgress, EngineServed } from '../../../models/local-engine/contracts.js'
@@ -20,7 +19,6 @@ import { hostEnv } from '../../../platform/environment/hostEnv.js'
 type RoadIo = {
   serve?: ServeIo
   pull?: PullIo
-  prove?: ProveIo
   install?: (plan: LlamaCppInstallPlan, onLine: (line: string) => void) => ReturnType<typeof installLlamaCpp>
   setAppState?: SessionModelSetter
 }
@@ -83,12 +81,10 @@ type SwitchOutcome = { ok: boolean; switched: boolean; words: string }
 
 async function switchToEngine(served: EngineServed, io: RoadIo): Promise<SwitchOutcome> {
   const root = `http://${servedAddress(served.port)}`
-  const noSession = io.prove?.focusedConnector === undefined && !hasFocusedSession()
-  const prove: ProveIo = { ...io.prove, root, thinkingOff: true, env: discoveryEnvFor(root, io.prove?.env), ...(io.setAppState !== undefined ? { setAppState: io.setAppState } : {}), ...(noSession ? { pickAfterReply: true } : {}) }
-  const result = await pickAndProve(served.name, prove)
+  const noSession = !hasFocusedSession()
+  const result = await pickLocalModel(served.name, { root, server: 'mercury', env: discoveryEnvFor(root), ...(!noSession && io.setAppState !== undefined ? { setAppState: io.setAppState } : {}) })
   if (noSession && result.ok) {
-    const saved = (io.prove?.persist ?? persistModelChoice)(result.model)
-    return { ok: true, switched: false, words: `${result.model} is your default model${saved.sentence} · New Session starts on it` }
+    return { ok: true, switched: false, words: `${result.model} is your default model${result.saved} · New Session starts on it` }
   }
   return { ok: result.ok, switched: result.settled === 'applied' || result.settled === 'queued' || result.settled === 'no-op', words: result.words }
 }
@@ -140,7 +136,7 @@ async function serveEngineRow(row: EngineModelRow, window: number, io: RoadIo): 
         },
       )
     } catch (error) {
-      await refreshLocalDiscovery({ force: true, ...(io.prove?.env !== undefined ? { env: io.prove.env } : {}) }).catch(passedOverAs(undefined))
+      await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
       if (error instanceof EngineStartError && error.refusal !== null) {
         const refusal = error.refusal
         const before = state.acts[key]
@@ -182,7 +178,7 @@ async function stopEngineRow(row: Pick<EngineModelRow, 'repo'>, served: readonly
   setAct(row.repo, undefined)
   const { warnings, readError } = await stopEngine(mine.name, io.serve)
   if (readError !== undefined) return `the record of what is already serving could not be read (${readError}) · nothing was stopped`
-  await refreshLocalDiscovery({ force: true, ...(io.prove?.env !== undefined ? { env: io.prove.env } : {}) }).catch(passedOverAs(undefined))
+  await refreshLocalDiscovery({ force: true }).catch(passedOverAs(undefined))
   mintImmediateReceipt(FEED.stopped(mine.name))
   return warnings.length > 0 ? `stopped ${mine.name} · ${warnings.join(' · ')}` : `stopped ${mine.name}`
 }
