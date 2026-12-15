@@ -59,11 +59,11 @@ export function sweepRunnerRecord(record: ConcourseWorkerRecordV1 | undefined, p
   }
 }
 
-function processRecordsDir(home: string = getMercuryHome()): string {
+function processRecordsDir(home: string): string {
   return join(home, 'processes')
 }
 
-function processSweepCensusPath(home: string = getMercuryHome()): string {
+function processSweepCensusPath(home: string): string {
   return join(processRecordsDir(home), 'census.json')
 }
 
@@ -143,7 +143,7 @@ export async function beatCockpitRegistration(
   return landed ? current : register()
 }
 
-export async function readCockpitRegistrations(home: string = getMercuryHome(), read: 'strict' | 'loose' = 'loose'): Promise<ProcessSweepRegistration[] | null> {
+export async function readCockpitRegistrations(home: string, read: 'strict' | 'loose' = 'loose'): Promise<ProcessSweepRegistration[] | null> {
   let names: string[]
   try {
     names = await readdir(processRecordsDir(home))

@@ -22,10 +22,8 @@ function tavilySearchUrl(): string {
   return flagEnv('MERCURY_SEARCH_TAVILY_URL')?.trim() || TAVILY_SEARCH_URL
 }
 
-export function resolveTavilyApiKey(
-  env: Record<string, string | undefined> = hostEnv(),
-): { key: string; source: SearchKeySource } | undefined {
-  const envKey = env.TAVILY_API_KEY?.trim()
+export function resolveTavilyApiKey(): { key: string; source: SearchKeySource } | undefined {
+  const envKey = hostEnv().TAVILY_API_KEY?.trim()
   if (envKey) return { key: envKey, source: 'env' }
   const stored = readStoredTavilyApiKey()
   return stored ? { key: stored, source: 'stored' } : undefined
@@ -80,7 +78,7 @@ export async function tavilySearch(request: SearchRequest): Promise<SearchOutcom
 }
 
 async function requestTavilySearch(request: SearchRequest): Promise<SearchOutcome> {
-  const key = resolveTavilyApiKey(hostEnv())
+  const key = resolveTavilyApiKey()
   if (!key) return searchFailure('no-backend', 'tavily', 'no Tavily key (set TAVILY_API_KEY)')
   let response: Response
   try {

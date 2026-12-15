@@ -51,13 +51,13 @@ function manifestFacts(dir: string): { buildTree: string | null; version: string
   }
 }
 
-function sourceDeployedRuntime(home: string = firstProfileHome(), platform: NodeJS.Platform = process.platform): DeployedRuntimeV1 | null {
+function sourceDeployedRuntime(home: string): DeployedRuntimeV1 | null {
   for (const name of RUNTIME_POINTER_NAMES) {
     const dir = join(home, 'runtime', name)
     const script = join(dir, 'mercury.mjs')
     if (!existsSync(script)) continue
     const facts = manifestFacts(dir)
-    return { script, buildTree: facts.buildTree, dir, node: vendoredNodeBeside(dir, platform), layout: 'source', version: facts.version }
+    return { script, buildTree: facts.buildTree, dir, node: vendoredNodeBeside(dir), layout: 'source', version: facts.version }
   }
   return null
 }
@@ -66,8 +66,8 @@ export function releaseVersionsDir(home: string = firstProfileHome()): string {
   return flagEnv('MERCURY_VERSIONS_DIR') || join(home, 'versions')
 }
 
-function releaseDeployedRuntime(home: string = firstProfileHome(), platform: NodeJS.Platform = process.platform): DeployedRuntimeV1 | null {
-  const roots = { ...resolveLayoutRoots(platform), versionsDir: releaseVersionsDir(home) }
+function releaseDeployedRuntime(home: string): DeployedRuntimeV1 | null {
+  const roots = { ...resolveLayoutRoots(), versionsDir: releaseVersionsDir(home) }
   const version = readCurrentVersion(roots)
   if (version === null || /[\\/"]|\.\./.test(version)) return null
   const dir = join(roots.versionsDir, version)
@@ -80,24 +80,23 @@ function releaseDeployedRuntime(home: string = firstProfileHome(), platform: Nod
   } catch {
     node = null
   }
-  return { script, buildTree: facts.buildTree, dir, node: node ?? vendoredNodeBeside(dir, platform), layout: 'release', version: facts.version ?? version }
+  return { script, buildTree: facts.buildTree, dir, node: node ?? vendoredNodeBeside(dir), layout: 'release', version: facts.version ?? version }
 }
 
-function pathWithin(parent: string, child: string, platform: NodeJS.Platform): boolean {
+function pathWithin(parent: string, child: string): boolean {
   if (child === '') return false
-  const fold = (p: string): string => foldPathCase(realOrResolved(p), platform)
+  const fold = (p: string): string => foldPathCase(realOrResolved(p), process.platform)
   const rel = relative(fold(parent), fold(child))
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
 export function deployedRuntime(): DeployedRuntimeV1 | null {
   const home = firstProfileHome()
-  const platform = process.platform
-  const source = sourceDeployedRuntime(home, platform)
-  const release = releaseDeployedRuntime(home, platform)
+  const source = sourceDeployedRuntime(home)
+  const release = releaseDeployedRuntime(home)
   const running = selfScriptPath()
-  if (release !== null && pathWithin(releaseVersionsDir(home), running, platform)) return release
-  if (source !== null && pathWithin(join(home, 'runtime'), running, platform)) return source
+  if (release !== null && pathWithin(releaseVersionsDir(home), running)) return release
+  if (source !== null && pathWithin(join(home, 'runtime'), running)) return source
   return source ?? release
 }
 

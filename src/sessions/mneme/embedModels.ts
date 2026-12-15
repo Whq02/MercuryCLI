@@ -102,8 +102,8 @@ export function mbWords(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`
 }
 
-function embedModelsDir(home: string = getMercuryHome()): string {
-  return join(home, ...EMBED_MODELS_SEGMENTS)
+function embedModelsDir(): string {
+  return join(getMercuryHome(), ...EMBED_MODELS_SEGMENTS)
 }
 
 type EmbedModelPin =
@@ -165,10 +165,7 @@ type EmbedModelCheck =
   | { state: 'mismatch'; path: string; note: string }
   | { state: 'broken'; note: string }
 
-export function checkEmbedModel(
-  pin: EmbedModelPin = resolveEmbedModelPin(),
-  opts: { home?: string; dir?: string; digest?: boolean; homeOnly?: boolean } = {},
-): EmbedModelCheck {
+export function checkEmbedModel(pin: EmbedModelPin, opts: { dir?: string; digest?: boolean } = {}): EmbedModelCheck {
   if (pin.kind === 'broken') return { state: 'broken', note: pin.note }
   if (pin.kind === 'path') {
     let size = 0
@@ -181,9 +178,8 @@ export function checkEmbedModel(
     return { state: 'present', path: pin.path, name: pin.name, bytes: size, dimension: 768, license: 'custom', pinned: true }
   }
   const row = pin.row
-  const primaryDir = opts.dir ?? embedModelsDir(opts.home ?? getMercuryHome())
-  const primaryPath = join(primaryDir, row.file)
-  const vendoredPath = !opts.dir && !opts.homeOnly ? findVendoredModelFile(row.file) : null
+  const primaryPath = join(opts.dir ?? embedModelsDir(), row.file)
+  const vendoredPath = !opts.dir ? findVendoredModelFile(row.file) : null
   const path = existsSync(primaryPath) ? primaryPath : (vendoredPath ?? primaryPath)
   if (!existsSync(path)) {
     return { state: 'absent', path: primaryPath, row, note: `pack present, model missing (${row.file}, ${mbWords(row.bytes)}) — ${WORD_MATCH_ONLY_WORDS}` }
@@ -205,30 +201,30 @@ type SemanticReadiness =
   | { state: 'ok'; road: 'local'; model: string; path: string; dimension: number }
   | { state: 'word-only'; words: typeof WORD_MATCH_ONLY_WORDS; note: string }
 
-export function describeSemanticReadiness(opts: { home?: string; homeOnly?: boolean } = {}): SemanticReadiness {
+export function describeSemanticReadiness(): SemanticReadiness {
   const pin = resolveEmbedModelPin()
   const addon = loadNativePack('embed')
   if (addon.state === 'unavailable') {
     return { state: 'word-only', words: WORD_MATCH_ONLY_WORDS, note: addon.note }
   }
-  const modelCheck = checkEmbedModel(pin, opts)
+  const modelCheck = checkEmbedModel(pin)
   if (modelCheck.state === 'present') {
     return { state: 'ok', road: 'local', model: modelCheck.name, path: modelCheck.path, dimension: modelCheck.dimension }
   }
   return { state: 'word-only', words: WORD_MATCH_ONLY_WORDS, note: modelCheck.note }
 }
 
-export function servableEmbedModelNames(opts: { home?: string; homeOnly?: boolean } = {}): string[] {
+export function servableEmbedModelNames(): string[] {
   const out: string[] = []
   for (const row of EMBED_MODELS) {
-    const check = checkEmbedModel({ kind: 'catalogue', row, pinned: true }, opts)
+    const check = checkEmbedModel({ kind: 'catalogue', row, pinned: true })
     if (check.state === 'present') out.push(row.name)
   }
   return out
 }
 
-export function memoryRecallModeWords(opts: { home?: string; homeOnly?: boolean } = {}): string {
-  const ready = describeSemanticReadiness(opts)
+export function memoryRecallModeWords(): string {
+  const ready = describeSemanticReadiness()
   if (ready.state === 'word-only') return WORD_MATCH_ONLY_WORDS
   return `semantic + word match (${ready.model})`
 }

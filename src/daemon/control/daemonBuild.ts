@@ -37,11 +37,11 @@ function selfBuildDir(): string {
   return script === '' ? '' : dirname(script)
 }
 
-export function vendoredNodeBeside(buildDir: string, platform: NodeJS.Platform = process.platform): string | null {
+export function vendoredNodeBeside(buildDir: string): string | null {
   if (buildDir === '') return null
-  const candidate = join(buildDir, 'vendor', 'node', vendoredNodeRelativePath(platform))
+  const candidate = join(buildDir, 'vendor', 'node', vendoredNodeRelativePath(process.platform))
   try {
-    return existsSync(candidate) ? nixInstallRoot(join(buildDir, 'mercury.mjs'), platform === 'win32') === null ? realpathSync(candidate) : candidate : null
+    return existsSync(candidate) ? nixInstallRoot(join(buildDir, 'mercury.mjs'), process.platform === 'win32') === null ? realpathSync(candidate) : candidate : null
   } catch (error) {
     passedOver(error)
     return null

@@ -27,10 +27,8 @@ function braveSearchUrl(): string {
 
 export type SearchKeySource = 'env' | 'stored'
 
-export function resolveBraveSearchApiKey(
-  env: Record<string, string | undefined> = hostEnv(),
-): { key: string; source: SearchKeySource } | undefined {
-  const envKey = env.BRAVE_API_KEY?.trim()
+export function resolveBraveSearchApiKey(): { key: string; source: SearchKeySource } | undefined {
+  const envKey = hostEnv().BRAVE_API_KEY?.trim()
   if (envKey) return { key: envKey, source: 'env' }
   const stored = readStoredBraveSearchApiKey()
   return stored ? { key: stored, source: 'stored' } : undefined
@@ -73,7 +71,7 @@ export async function braveSearch(request: SearchRequest): Promise<SearchOutcome
 }
 
 async function requestBraveSearch(request: SearchRequest): Promise<SearchOutcome> {
-  const key = resolveBraveSearchApiKey(hostEnv())
+  const key = resolveBraveSearchApiKey()
   if (!key) return searchFailure('no-backend', 'brave', 'no Brave Search key (set BRAVE_API_KEY)')
   const url = new URL(braveSearchUrl())
   url.searchParams.set('q', operatorSearchQuery(request))

@@ -1,6 +1,5 @@
 import { getAncestorPidsAsync } from '../../platform/processes/processLiveness.js'
 import { parseWorkerParentPid } from '../concourse-workers/workerParentWatch.js'
-import { hostEnv } from '../../platform/environment/hostEnv.js'
 
 const HOSTED_CALLER_REFUSAL = 'run it from a plain shell; from inside a hosted session your own turn would end'
 
@@ -33,7 +32,7 @@ export async function hostedCallerOf(
 ): Promise<HostedCallerVerdict> {
   const pids = usablePids(daemonPids)
   if (pids.length === 0) return { hosted: false }
-  const workerParentPid = parseWorkerParentPid(hostEnv())
+  const workerParentPid = parseWorkerParentPid()
   const stamped = pids.find(pid => workerParentPid === pid)
   if (stamped !== undefined) return { hosted: true, daemonPid: stamped, road: 'stamp' }
   const ancestors = await getAncestorPidsAsync(process.pid)
