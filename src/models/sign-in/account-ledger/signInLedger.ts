@@ -28,11 +28,6 @@ interface SignInLedgerFile {
   [k: string]: unknown
 }
 
-export interface SignInLedgerIo {
-  home?: string
-  now?: () => number
-}
-
 const FAMILY_RE = /^[a-z][a-z0-9-]{0,31}$/
 const KINDS: ReadonlySet<string> = new Set<SignInKind>(['oauth', 'subscription', 'api-key', 'operator-switch'])
 
@@ -77,16 +72,15 @@ function normaliseFamily(family: string): string | undefined {
   return FAMILY_RE.test(trimmed) ? trimmed : undefined
 }
 
-function ledgerPath(io?: SignInLedgerIo): string {
-  if (io?.home !== undefined) return join(io.home, SIGN_IN_LEDGER_FILE)
+function ledgerPath(): string {
   const { signInLedgerPath } =
     require('./providerSecrets.js') as typeof import('./providerSecrets.js')
   return signInLedgerPath(SIGN_IN_LEDGER_FILE)
 }
 
-function readFile(io?: SignInLedgerIo): SignInLedgerFile | null {
+function readFile(): SignInLedgerFile | null {
   try {
-    const parsed = JSON.parse(readFileSync(ledgerPath(io), 'utf8')) as unknown
+    const parsed = JSON.parse(readFileSync(ledgerPath(), 'utf8')) as unknown
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
     return parsed as SignInLedgerFile
   } catch (error) {
@@ -95,9 +89,9 @@ function readFile(io?: SignInLedgerIo): SignInLedgerFile | null {
   }
 }
 
-export function readSignInLedger(io?: SignInLedgerIo): Record<string, SignInRecord> {
+export function readSignInLedger(): Record<string, SignInRecord> {
   const out: Record<string, SignInRecord> = {}
-  const raw = readFile(io)?.signIns
+  const raw = readFile()?.signIns
   if (typeof raw !== 'object' || raw === null) return out
   for (const [family, value] of Object.entries(raw)) {
     const name = normaliseFamily(family)
@@ -110,9 +104,9 @@ export function readSignInLedger(io?: SignInLedgerIo): Record<string, SignInReco
   return out
 }
 
-export function readSignInRecord(family: string, io?: SignInLedgerIo): SignInRecord | undefined {
+export function readSignInRecord(family: string): SignInRecord | undefined {
   const name = normaliseFamily(family)
-  return name === undefined ? undefined : readSignInLedger(io)[name]
+  return name === undefined ? undefined : readSignInLedger()[name]
 }
 
 export function publishSignInRecord(path: string, text: string): void {
@@ -123,9 +117,9 @@ export function signInRefusalPath(family: string, home: string): string | undefi
   return /^(?:[a-z][a-z0-9-]{0,31}|compat-[a-z0-9-]{1,32})$/.test(family) ? join(home, '.sign-in-refusals', `${family}.json`) : undefined
 }
 
-function clearSignInRefusal(family: string, home = getAuthConfigHomeDir()): void {
+function clearSignInRefusal(family: string): void {
   try {
-    const path = signInRefusalPath(family, home)
+    const path = signInRefusalPath(family, getAuthConfigHomeDir())
     if (!path) return
     publishSignInRecord(path, JSON.stringify({ version: 1, generation: randomUUID() }) + '\n')
   } catch (error) {
@@ -133,18 +127,18 @@ function clearSignInRefusal(family: string, home = getAuthConfigHomeDir()): void
   }
 }
 
-export function signInRecordRestorer(family: string, io?: SignInLedgerIo): () => void {
+export function signInRecordRestorer(family: string): () => void {
   const name = normaliseFamily(family)
-  const previous = name === undefined ? undefined : readFile(io)?.signIns?.[name]
+  const previous = name === undefined ? undefined : readFile()?.signIns?.[name]
   return () => {
     if (name === undefined) return
     try {
-      const existing = readFile(io)
+      const existing = readFile()
       if (existing === null || typeof existing.signIns !== 'object' || existing.signIns === null) return
       const signIns: Record<string, unknown> = { ...existing.signIns }
       if (previous === undefined) delete signIns[name]
       else signIns[name] = previous
-      durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...existing, version: SIGN_IN_LEDGER_VERSION, signIns }, null, 2) + '\n', { mode: 0o600 })
+      durableAtomicPublishSync(ledgerPath(), JSON.stringify({ ...existing, version: SIGN_IN_LEDGER_VERSION, signIns }, null, 2) + '\n', { mode: 0o600 })
       bumpEpoch()
     } catch (error) {
       logForDebugging(`[accounts] the sign-in of ${name} that was refused could not be taken out of the sign-in ledger: ${errorMessage(error)}`, { level: 'warn' })
@@ -175,16 +169,16 @@ function switchedFamilyOf(name: string): string {
   return endpointHasSharedVariable(name) ? 'openai-compat' : name
 }
 
-export function recordSignOut(families: readonly string[], io?: SignInLedgerIo): boolean {
-  const existing = readFile(io)
-  const records = readSignInLedger(io)
+export function recordSignOut(families: readonly string[]): boolean {
+  const existing = readFile()
+  const records = readSignInLedger()
   const counted = families.flatMap(family => normaliseFamily(family) ?? []).filter(countsSignOuts)
   const withdrawn = [...new Set(counted.map(switchedFamilyOf))].filter(name => records[name]?.kind === 'operator-switch' && records[name].at !== stampIn(existing, name))
   if (counted.length === 0) return false
   try {
     const signOuts: Record<string, unknown> = { ...tableOf(existing, 'signOuts'), ...Object.fromEntries(withdrawn.map(name => [name, records[name]!.at])) }
     const signOutCounts: Record<string, unknown> = { ...tableOf(existing, 'signOutCounts'), ...Object.fromEntries(counted.map(name => [name, countIn(existing, 'signOutCounts', name) + 1])) }
-    durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts, signOutCounts }, null, 2) + '\n', { mode: 0o600 })
+    durableAtomicPublishSync(ledgerPath(), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signOuts, signOutCounts }, null, 2) + '\n', { mode: 0o600 })
     return withdrawn.length > 0
   } catch (error) {
     logForDebugging(`[accounts] the sign-out of ${counted.join(', ')} could not be recorded in the sign-in ledger, so an earlier /defaultprovider switch and a model chosen before the sign-out still stand: ${errorMessage(error)}`, { level: 'warn' })
@@ -196,47 +190,47 @@ export function recordSignOutAndAnnounce(family: string): void {
   if (recordSignOut([family])) bumpEpoch()
 }
 
-export function withdrawnSwitchAt(family: string, io?: SignInLedgerIo): number {
+export function withdrawnSwitchAt(family: string): number {
   const name = normaliseFamily(family)
-  return name === undefined ? 0 : stampIn(readFile(io), name)
+  return name === undefined ? 0 : stampIn(readFile(), name)
 }
 
-export function signOutCount(family: string, io?: SignInLedgerIo): number {
+export function signOutCount(family: string): number {
   const name = normaliseFamily(family)
-  return name === undefined ? 0 : countIn(readFile(io), 'signOutCounts', name)
+  return name === undefined ? 0 : countIn(readFile(), 'signOutCounts', name)
 }
 
-export function defaultPickCount(family: string, io?: SignInLedgerIo): number {
+export function defaultPickCount(family: string): number {
   const name = normaliseFamily(family)
-  return name === undefined ? 0 : countIn(readFile(io), 'defaultPicks', name)
+  return name === undefined ? 0 : countIn(readFile(), 'defaultPicks', name)
 }
 
-export function recordDefaultPick(family: string, io?: SignInLedgerIo): void {
+export function recordDefaultPick(family: string): void {
   const name = normaliseFamily(family)
   if (name === undefined || !countsSignOuts(name)) return
   try {
-    const existing = readFile(io)
+    const existing = readFile()
     const defaultPicks: Record<string, unknown> = { ...tableOf(existing, 'defaultPicks'), [name]: countIn(existing, 'signOutCounts', name) }
-    durableAtomicPublishSync(ledgerPath(io), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, defaultPicks }, null, 2) + '\n', { mode: 0o600 })
+    durableAtomicPublishSync(ledgerPath(), JSON.stringify({ ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, defaultPicks }, null, 2) + '\n', { mode: 0o600 })
   } catch (error) {
     logForDebugging(`[accounts] the default saved with /model for ${name} could not be recorded in the sign-in ledger, so it reads as one saved before the last sign-out: ${errorMessage(error)}`, { level: 'warn' })
   }
 }
 
-export function recordSignIn(family: string, kind: SignInKind, io?: SignInLedgerIo): boolean {
+export function recordSignIn(family: string, kind: SignInKind): boolean {
   const name = normaliseFamily(family)
   if (name === undefined || !KINDS.has(kind)) return false
   try {
-    const existing = readFile(io)
+    const existing = readFile()
     const kept =
       existing !== null && typeof existing.signIns === 'object' && existing.signIns !== null
         ? existing.signIns
         : {}
-    const signIns: Record<string, unknown> = { ...kept, [name]: { at: io?.now?.() ?? Date.now(), kind } }
+    const signIns: Record<string, unknown> = { ...kept, [name]: { at: Date.now(), kind } }
     const next: SignInLedgerFile = { ...(existing ?? {}), version: SIGN_IN_LEDGER_VERSION, signIns }
-    durableAtomicPublishSync(ledgerPath(io), JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
+    durableAtomicPublishSync(ledgerPath(), JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
     if (kind !== 'operator-switch') {
-      clearSignInRefusal(name, io?.home)
+      clearSignInRefusal(name)
     }
     bumpEpoch()
     return true

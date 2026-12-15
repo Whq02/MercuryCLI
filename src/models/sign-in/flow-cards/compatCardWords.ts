@@ -71,9 +71,9 @@ function endpointAddressOf(raw: string): { baseUrl: string } | { refusal: string
 
 type EndpointReading = { kind: 'listed'; models: string[] } | { kind: 'needs-key'; status: number } | { kind: 'failed'; words: string }
 
-async function readEndpointModels(baseUrl: string, key: string, opts: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<EndpointReading> {
+async function readEndpointModels(baseUrl: string, key: string): Promise<EndpointReading> {
   try {
-    const reading = await inspectCompatServer({ baseUrl }, { ...(key ? { key } : {}), ...opts })
+    const reading = await inspectCompatServer({ baseUrl }, key ? { key } : {})
     return { kind: 'listed', models: reading.models }
   } catch (error) {
     if (error instanceof CompatProbeError && (error.status === 401 || error.status === 403)) return { kind: 'needs-key', status: error.status }
@@ -198,12 +198,12 @@ export function addEndpointBack(state: AddEndpointState): AddEndpointMove | null
   return { state, draft: '' }
 }
 
-export async function addEndpointRun(state: AddEndpointState, next: 'read' | 'write', opts: { fetchImpl?: typeof fetch } = {}): Promise<AddEndpointMove> {
+export async function addEndpointRun(state: AddEndpointState, next: 'read' | 'write'): Promise<AddEndpointMove> {
   if (next === 'write') {
     const outcome = await addCompatEndpoint({ baseUrl: state.baseUrl, name: state.name, key: state.key, ...(state.model ? { model: state.model } : {}) })
     return outcome.ok ? { state, draft: '', done: outcome } : { state: { ...state, step: 'address', note: outcome.receipt }, draft: state.baseUrl }
   }
-  const reading = await readEndpointModels(state.baseUrl, state.key, opts)
+  const reading = await readEndpointModels(state.baseUrl, state.key)
   if (reading.kind === 'failed') return { state: { ...state, step: 'address', found: null, note: readingResultLine(state.baseUrl, reading) }, draft: state.baseUrl }
   const found = readingResultLine(state.baseUrl, reading)
   if (reading.kind === 'needs-key') return { state: { ...state, step: 'key', found }, draft: '' }

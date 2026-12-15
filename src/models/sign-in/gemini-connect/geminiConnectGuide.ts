@@ -144,14 +144,14 @@ function geminiAiPlanRowLabel(facts: GeminiConnectFacts): string {
     : `${GEMINI_AI_PLAN_LABEL} — connected${who} · ↵ signs in again`
 }
 
-function geminiPlanTierWordsWithAge(facts: Pick<GeminiConnectFacts, 'planTier' | 'planTierReadAtMs'>, now: number = Date.now()): string {
+function geminiPlanTierWordsWithAge(facts: Pick<GeminiConnectFacts, 'planTier' | 'planTierReadAtMs'>): string {
   const tier = facts.planTier ?? 'tier unknown'
-  return facts.planTierReadAtMs !== undefined ? `${tier}, read ${formatAge(now - facts.planTierReadAtMs)}` : tier
+  return facts.planTierReadAtMs !== undefined ? `${tier}, read ${formatAge(Date.now() - facts.planTierReadAtMs)}` : tier
 }
 
-function geminiPlanRowLabel(facts: GeminiConnectFacts, now: number = Date.now()): string {
+function geminiPlanRowLabel(facts: GeminiConnectFacts): string {
   if (!facts.planConnected) return GEMINI_PLAN_ROW
-  const tier = geminiPlanTierWordsWithAge(facts, now)
+  const tier = geminiPlanTierWordsWithAge(facts)
   const quota = facts.planActiveQuota !== undefined && geminiConnectRowAction(facts, 'plan') !== 'activate' ? ` · ${facts.planActiveQuota}` : ''
   return geminiConnectRowAction(facts, 'plan') === 'activate'
     ? `Sign in with Google — connected (${tier}), not active · ↵ makes it active`
@@ -286,24 +286,13 @@ export interface GeminiPlanGate {
   presses: number
 }
 
-type GeminiPlanGateClock = { now: () => number; after: (ms: number, run: () => void) => void }
-
-const GEMINI_PLAN_GATE_CLOCK: GeminiPlanGateClock = {
-  now: () => Date.now(),
-  after: (ms, run) => {
-    startTimeout(run, ms).unref()
-  },
-}
-
-let geminiPlanGateClock = GEMINI_PLAN_GATE_CLOCK
-
 export function pressGeminiPlanGate(gate: GeminiPlanGate | undefined, onLapse: (lapsed: GeminiPlanGate) => void): GeminiPlanGate | 'go' {
-  const now = geminiPlanGateClock.now()
+  const now = Date.now()
   if (gate !== undefined && now - gate.firstAtMs < GEMINI_PLAN_GATE_MS) {
     return gate.presses + 1 < GEMINI_PLAN_GATE_PRESSES ? { firstAtMs: gate.firstAtMs, presses: gate.presses + 1 } : 'go'
   }
   const first = { firstAtMs: now, presses: 1 }
-  geminiPlanGateClock.after(GEMINI_PLAN_GATE_MS, () => onLapse(first))
+  startTimeout(() => onLapse(first), GEMINI_PLAN_GATE_MS).unref()
   return first
 }
 

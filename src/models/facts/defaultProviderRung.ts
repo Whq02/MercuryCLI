@@ -1,4 +1,4 @@
-import { recordSignIn, type SignInLedgerIo } from '../sign-in/account-ledger/signInLedger.js'
+import { recordSignIn } from '../sign-in/account-ledger/signInLedger.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 const KNOWN_FAMILIES = new Set([
@@ -30,18 +30,11 @@ const KNOWN_FAMILIES = new Set([
   'bedrock',
 ])
 
-interface DefaultProviderReads {
-  configuredProvider?: () => string | undefined
-}
-
-export function configuredDefaultProvider(reads?: DefaultProviderReads): string | undefined {
+export function configuredDefaultProvider(): string | undefined {
   try {
-    const raw =
-      reads?.configuredProvider !== undefined
-        ? reads.configuredProvider()
-        : (
-            require('../../platform/settings/config.js') as { getGlobalConfig: () => { defaultProvider?: string } }
-          ).getGlobalConfig().defaultProvider
+    const raw = (
+      require('../../platform/settings/config.js') as { getGlobalConfig: () => { defaultProvider?: string } }
+    ).getGlobalConfig().defaultProvider
     if (typeof raw !== 'string') return undefined
     const trimmed = raw.trim()
     return KNOWN_FAMILIES.has(trimmed) ? trimmed : undefined
@@ -51,9 +44,9 @@ export function configuredDefaultProvider(reads?: DefaultProviderReads): string 
   }
 }
 
-export function switchDefaultProvider(family: string, io?: SignInLedgerIo): boolean {
+export function switchDefaultProvider(family: string): boolean {
   if (!KNOWN_FAMILIES.has(family)) return false
-  return recordSignIn(family, 'operator-switch', io)
+  return recordSignIn(family, 'operator-switch')
 }
 
 export function defaultProviderWord(family: string): string {

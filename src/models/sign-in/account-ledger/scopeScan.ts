@@ -49,20 +49,15 @@ export function readScopeIdentity(configFile: string): ScopeIdentity {
   return {}
 }
 
-interface ScopeAuthReads {
-  storedLogin?: (dir: string) => boolean
-}
-
 export function scopeIdentityFile(dir: string): string {
   return globalConfigFileIn(dir)
 }
 
 function probeScopeAuth(
   dir: string,
-  reads: ScopeAuthReads = {},
 ): { authed: boolean; unreadError?: string; email?: string; uuid?: string } {
   const id = readScopeIdentity(scopeIdentityFile(dir))
-  const login = reads.storedLogin ? { authed: reads.storedLogin(dir) } : storedLoginLive(dir)
+  const login = storedLoginLive(dir)
   return {
     authed: login.authed,
     ...(login.unreadError !== undefined ? { unreadError: login.unreadError } : {}),
@@ -92,7 +87,7 @@ function storedLoginLive(dir: string): { authed: boolean; unreadError?: string }
   }
 }
 
-export function scanAccountScopes(reads: ScopeAuthReads = {}): AccountScope[] {
+export function scanAccountScopes(): AccountScope[] {
   const dir = resolve(getMercuryHome())
   return [
     {
@@ -101,7 +96,7 @@ export function scanAccountScopes(reads: ScopeAuthReads = {}): AccountScope[] {
       isCurrent: true,
       hasConfig: existsSync(globalConfigFileIn(dir)),
       foreignHarness: isForeignHarnessDir(dir),
-      ...probeScopeAuth(dir, reads),
+      ...probeScopeAuth(dir),
     },
   ]
 }

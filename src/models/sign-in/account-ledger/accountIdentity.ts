@@ -25,20 +25,11 @@ export function forgetScopeIdentity(dir?: string): void {
   else cache.delete(dir)
 }
 
-export interface ResolveIdentityDeps {
-  readCreds?: typeof readAccountOAuthCreds
-  fetchImpl?: typeof fetch
-  timeoutMs?: number
-}
-
-export async function resolveLiveScopeIdentity(
-  dir: string,
-  deps: ResolveIdentityDeps = {},
-): Promise<ScopeIdentityState> {
+export async function resolveLiveScopeIdentity(dir: string): Promise<ScopeIdentityState> {
   const cached = cache.get(dir)
   const epoch = signInLedgerEpoch()
   if (cached && cached.epoch === epoch && Date.now() - cached.at < CACHE_TTL_MS) return cached.value
-  const value = await resolveUncached(dir, deps)
+  const value = await resolveUncached(dir)
   if (value.state !== 'unverified') cache.set(dir, { at: Date.now(), epoch, value })
   return value
 }
@@ -55,14 +46,10 @@ function configWriter(): typeof import('../../../platform/settings/config.js') {
   return require('../../../platform/settings/config.js') as typeof import('../../../platform/settings/config.js')
 }
 
-async function resolveUncached(
-  dir: string,
-  deps: ResolveIdentityDeps,
-): Promise<ScopeIdentityState> {
-  const readCreds = deps.readCreds ?? readAccountOAuthCreds
+async function resolveUncached(dir: string): Promise<ScopeIdentityState> {
   let creds: ReturnType<typeof readAccountOAuthCreds>
   try {
-    creds = readCreds(dir)
+    creds = readAccountOAuthCreds(dir)
   } catch (err) {
     const snap = snapshotEmail(dir)
     return {
@@ -72,7 +59,7 @@ async function resolveUncached(
     }
   }
   if (!creds?.accessToken) {
-    if (deps.readCreds === undefined && isSessionHome(dir)) {
+    if (isSessionHome(dir)) {
       const unread = credentialStoreUnread()
       if (unread !== null) {
         const snap = snapshotEmail(dir)
@@ -86,12 +73,10 @@ async function resolveUncached(
     return { state: 'signed-out' }
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch
-  const timeoutMs = deps.timeoutMs ?? 4_000
   try {
-    const response = await fetchImpl(`${anthropicAccountApiBase()}/api/oauth/profile`, {
+    const response = await fetch(`${anthropicAccountApiBase()}/api/oauth/profile`, {
       headers: { Authorization: `Bearer ${creds.accessToken}` },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(4_000),
     })
     if (response.status === 401 || response.status === 403) {
       const snap = snapshotEmail(dir)
