@@ -1548,7 +1548,7 @@ class CloudModePresentation implements CloudSessionPresentation {
   private readonly terminal: CloudTerminal
   private readonly requested?: string
 
-  constructor(rest: string[], out: CloudStream = process.stdout, private readonly currentMode: () => CloudRunnerMode = () => getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT) {
+  constructor(rest: string[], out: CloudStream = process.stdout) {
     this.terminal = new CloudTerminal(out, false)
     this.requested = rest[0]
   }
@@ -1571,7 +1571,7 @@ class CloudModePresentation implements CloudSessionPresentation {
       return
     }
     if (text === 'Cloud runner mode unchanged.') {
-      this.terminal.line(`Cloud runners stay ${this.currentMode()}.`)
+      this.terminal.line(`Cloud runners stay ${getSettingsForSource('userSettings')?.cloudRunners?.mode ?? CLOUD_RUNNER_MODE_DEFAULT}.`)
       return
     }
     const inside = ownYesReason(text)
