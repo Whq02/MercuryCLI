@@ -3,7 +3,6 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
 import { getErrnoCode } from '../errors/errors.js'
-import { slowLogging } from '../logs/slowOperations.js'
 import { uncPathRisk } from '../../permissions/rules/uncPath.js'
 import { isWindowsShareRooted } from '../host-os/paths.js'
 import { passedOver } from '../errors/passedOver.js'
@@ -48,15 +47,6 @@ function swallowExistingDirectory(err: unknown): void {
   throw err
 }
 
-function withSlowLog<T>(label: string, fn: () => T): T {
-  const slow = slowLogging`${label}`
-  try {
-    return fn()
-  } finally {
-    slow[Symbol.dispose]()
-  }
-}
-
 async function readWindow(handle: fs.promises.FileHandle, offset: number, length: number): Promise<Buffer> {
   const buffer = Buffer.alloc(length)
   let used = 0
@@ -69,7 +59,7 @@ async function readWindow(handle: fs.promises.FileHandle, offset: number, length
 }
 
 const NodeFsOperations: FsOperations = {
-  appendFileSync: (path, text, options) => withSlowLog(`appendFileSync ${path} (${text.length} chars)`, () => {
+  appendFileSync: (path, text, options) => {
     if (options?.mode !== undefined) {
       try {
         return fs.writeFileSync(path, text, { flag: 'wx', mode: options.mode })
@@ -78,27 +68,27 @@ const NodeFsOperations: FsOperations = {
       }
     }
     fs.appendFileSync(path, text)
-  }),
-  copyFileSync: (source, destination) => withSlowLog(`copyFileSync ${source}`, () => fs.copyFileSync(source, destination)),
+  },
+  copyFileSync: (source, destination) => fs.copyFileSync(source, destination),
   createWriteStream: fs.createWriteStream,
   cwd: () => process.cwd(),
-  existsSync: path => withSlowLog(`existsSync ${path}`, () => fs.existsSync(path)),
-  isDirEmptySync: path => withSlowLog(`isDirEmptySync ${path}`, () => getFsImplementation().readdirStringSync(path).length === 0),
-  linkSync: (source, destination) => withSlowLog(`linkSync ${source}`, () => fs.linkSync(source, destination)),
-  lstatSync: path => withSlowLog(`lstatSync ${path}`, () => fs.lstatSync(path)),
+  existsSync: path => fs.existsSync(path),
+  isDirEmptySync: path => getFsImplementation().readdirStringSync(path).length === 0,
+  linkSync: (source, destination) => fs.linkSync(source, destination),
+  lstatSync: path => fs.lstatSync(path),
   async mkdir(path, options) {
     await fs.promises.mkdir(path, { ...options, recursive: true }).catch(swallowExistingDirectory)
   },
-  mkdirSync: (path, options) => withSlowLog(`mkdirSync ${path}`, () => {
+  mkdirSync: (path, options) => {
     try {
       fs.mkdirSync(path, { ...options, recursive: true })
     } catch (error) {
       swallowExistingDirectory(error)
     }
-  }),
+  },
   readdir: path => fs.promises.readdir(path, { withFileTypes: true }),
-  readdirSync: path => withSlowLog(`readdirSync ${path}`, () => fs.readdirSync(path, { withFileTypes: true })),
-  readdirStringSync: path => withSlowLog(`readdirStringSync ${path}`, () => fs.readdirSync(path)),
+  readdirSync: path => fs.readdirSync(path, { withFileTypes: true }),
+  readdirStringSync: path => fs.readdirSync(path),
   readFile: fs.promises.readFile,
   async readFileBytes(path, maxBytes) {
     if (maxBytes === undefined) return fs.promises.readFile(path)
@@ -110,7 +100,7 @@ const NodeFsOperations: FsOperations = {
       await handle.close()
     }
   },
-  readFileBytesSync: path => withSlowLog(`readFileBytesSync ${path}`, () => fs.readFileSync(path)),
+  readFileBytesSync: path => fs.readFileSync(path),
   async readFileChunks(path, chunkSize, onChunk) {
     const handle = await fs.promises.open(path, 'r')
     try {
@@ -124,9 +114,9 @@ const NodeFsOperations: FsOperations = {
       await handle.close()
     }
   },
-  readFileSync: (path, options) => withSlowLog(`readFileSync ${path}`, () => fs.readFileSync(path, options)),
-  readlinkSync: path => withSlowLog(`readlinkSync ${path}`, () => fs.readlinkSync(path)),
-  readSync: (path, { length }) => withSlowLog(`readSync ${path} (${length} bytes)`, () => {
+  readFileSync: (path, options) => fs.readFileSync(path, options),
+  readlinkSync: path => fs.readlinkSync(path),
+  readSync: (path, { length }) => {
     const fd = fs.openSync(path, 'r')
     try {
       const buffer = Buffer.alloc(length)
@@ -134,19 +124,19 @@ const NodeFsOperations: FsOperations = {
     } finally {
       fs.closeSync(fd)
     }
-  }),
-  realpathSync: path => withSlowLog(`realpathSync ${path}`, () => fs.realpathSync(path).normalize('NFC')),
+  },
+  realpathSync: path => fs.realpathSync(path).normalize('NFC'),
   rename: fs.promises.rename,
-  renameSync: (source, destination) => withSlowLog(`renameSync ${source}`, () => fs.renameSync(source, destination)),
+  renameSync: (source, destination) => fs.renameSync(source, destination),
   rm: fs.promises.rm,
   rmdir: fs.promises.rmdir,
-  rmdirSync: path => withSlowLog(`rmdirSync ${path}`, () => fs.rmdirSync(path)),
-  rmSync: (path, options) => withSlowLog(`rmSync ${path}`, () => fs.rmSync(path, options)),
+  rmdirSync: path => fs.rmdirSync(path),
+  rmSync: (path, options) => fs.rmSync(path, options),
   stat: fs.promises.stat,
-  statSync: path => withSlowLog(`statSync ${path}`, () => fs.statSync(path)),
-  symlinkSync: (target, path, type) => withSlowLog(`symlinkSync ${path}`, () => fs.symlinkSync(target, path, type)),
+  statSync: path => fs.statSync(path),
+  symlinkSync: (target, path, type) => fs.symlinkSync(target, path, type),
   unlink: fs.promises.unlink,
-  unlinkSync: path => withSlowLog(`unlinkSync ${path}`, () => fs.unlinkSync(path)),
+  unlinkSync: path => fs.unlinkSync(path),
 }
 
 let activeFs: FsOperations = NodeFsOperations

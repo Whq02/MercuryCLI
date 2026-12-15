@@ -1,12 +1,3 @@
-const NOOP_DISPOSABLE: Disposable = Object.freeze({ [Symbol.dispose]() {} })
-
-export function slowLogging(
-  _strings: TemplateStringsArray,
-  ..._values: unknown[]
-): Disposable {
-  return NOOP_DISPOSABLE
-}
-
 export function jsonStringify(
   value: unknown,
   replacer?: (this: unknown, key: string, val: unknown) => unknown,
