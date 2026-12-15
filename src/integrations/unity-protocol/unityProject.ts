@@ -89,12 +89,8 @@ export function compareUnityVersionsDesc(a: string, b: string): number {
   return 0
 }
 
-export function locateUnityEditors(testOpts?: {
-  hubRoots?: string[]
-  skipPathProbe?: boolean
-  platform?: NodeJS.Platform
-}): UnityEditorCensus {
-  const platform = testOpts?.platform ?? process.platform
+export function locateUnityEditors(): UnityEditorCensus {
+  const platform = process.platform
   const pin = flagEnv('MERCURY_UNITY_EDITOR')
   if (pin && pin.trim() !== '') {
     if (isFile(pin)) return { editors: [{ path: pin, source: 'pin' }] }
@@ -104,7 +100,7 @@ export function locateUnityEditors(testOpts?: {
     }
   }
   const editors: UnityEditorLocation[] = []
-  for (const root of testOpts?.hubRoots ?? unityHubEditorRoots(platform)) {
+  for (const root of unityHubEditorRoots(platform)) {
     let versionDirs: string[]
     try {
       versionDirs = readdirSync(root).filter(name => isDirectory(path.join(root, name)))
@@ -118,11 +114,9 @@ export function locateUnityEditors(testOpts?: {
       if (isFile(executable)) editors.push({ version, path: executable, source: 'hub' })
     }
   }
-  if (!testOpts?.skipPathProbe) {
-    const onPath = whichSync('unity') ?? whichSync('Unity')
-    if (onPath && !editors.some(e => e.path === onPath)) {
-      editors.push({ path: onPath, source: 'path' })
-    }
+  const onPath = whichSync('unity') ?? whichSync('Unity')
+  if (onPath && !editors.some(e => e.path === onPath)) {
+    editors.push({ path: onPath, source: 'path' })
   }
   return { editors }
 }

@@ -57,13 +57,8 @@ function newestVstucDll(extensionsDir: string): string | null {
   return null
 }
 
-export function resolveUnityDebugAdapter(testOpts?: {
-  extensionRoots?: string[]
-  unpackDll?: string
-  dotnetOverride?: string | null
-}): UnityAdapterResolution | UnityAdapterFailure {
-  const dotnet =
-    testOpts?.dotnetOverride !== undefined ? testOpts.dotnetOverride : whichSync('dotnet')
+export function resolveUnityDebugAdapter(): UnityAdapterResolution | UnityAdapterFailure {
+  const dotnet = whichSync('dotnet')
   const pin = flagEnv('MERCURY_UNITY_DEBUG_ADAPTER')
   if (pin && pin.trim() !== '') {
     if (!isFile(pin)) {
@@ -78,12 +73,12 @@ export function resolveUnityDebugAdapter(testOpts?: {
   }
   let dll: string | null = null
   let source: UnityAdapterResolution['source'] = 'vscode-extension'
-  for (const root of testOpts?.extensionRoots ?? vstucExtensionRoots()) {
+  for (const root of vstucExtensionRoots()) {
     dll = newestVstucDll(root)
     if (dll) break
   }
   if (!dll) {
-    const unpack = testOpts?.unpackDll ?? path.join(homedir(), '.unity-dap', 'UnityDebugAdapter.dll')
+    const unpack = path.join(homedir(), '.unity-dap', 'UnityDebugAdapter.dll')
     if (isFile(unpack)) {
       dll = unpack
       source = 'unpack'

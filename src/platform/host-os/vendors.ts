@@ -195,11 +195,10 @@ export function asepriteWindowsInstallCandidates(
 
 export function blenderProgramFilesRoot(
   platform: NodeJS.Platform = process.platform,
-  override?: string,
   env: NodeJS.ProcessEnv = hostEnv(),
 ): string | null {
   if (platform !== 'win32') return null
-  return override ?? path.join(env.ProgramFiles ?? 'C:\\Program Files', 'Blender Foundation')
+  return path.join(env.ProgramFiles ?? 'C:\\Program Files', 'Blender Foundation')
 }
 
 export function unityHubEditorRoots(

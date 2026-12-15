@@ -85,13 +85,8 @@ function compareBlenderDirsDesc(a: string, b: string): number {
   return a < b ? 1 : a > b ? -1 : 0
 }
 
-export function locateBlender(testOpts?: {
-  appBundles?: string[]
-  programFilesRoot?: string
-  skipPathProbe?: boolean
-  platform?: NodeJS.Platform
-}): BlenderCensus {
-  const platform = testOpts?.platform ?? process.platform
+export function locateBlender(): BlenderCensus {
+  const platform = process.platform
   const pin = flagEnv('MERCURY_BLENDER_BIN')
   if (pin && pin.trim() !== '') {
     try {
@@ -109,16 +104,14 @@ export function locateBlender(testOpts?: {
       pinError: `MERCURY_BLENDER_BIN is set to ${pin}, which does not exist`,
     }
   }
-  if (!testOpts?.skipPathProbe) {
-    const onPath = whichSync('blender')
-    if (onPath) return { blender: { path: onPath, source: 'path' } }
-  }
+  const onPath = whichSync('blender')
+  if (onPath) return { blender: { path: onPath, source: 'path' } }
   if (platform === 'darwin') {
-    for (const candidate of testOpts?.appBundles ?? blenderAppBundleCandidates()) {
+    for (const candidate of blenderAppBundleCandidates()) {
       if (isFile(candidate)) return { blender: { path: candidate, source: 'app-bundle' } }
     }
   }
-  const root = blenderProgramFilesRoot(platform, testOpts?.programFilesRoot)
+  const root = blenderProgramFilesRoot(platform)
   if (root !== null) {
     let dirs: string[] = []
     try {

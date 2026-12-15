@@ -412,12 +412,11 @@ export async function createDapSession(options: {
   port?: number
   host?: string
   noDebug?: boolean
-  specOverride?: DapAdapterSpec
   signal?: AbortSignal
   terminalRunner?: DapTerminalRunner
 }): Promise<DapSession> {
   throwIfDapAborted(options.signal)
-  const resolved = options.specOverride ?? resolveAdapter(options.adapterKey)
+  const resolved = resolveAdapter(options.adapterKey)
   if (!resolved) {
     const dormant = dormantBuiltinAdapterHints()
     const envError = envAdapterTableError()
