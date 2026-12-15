@@ -8,6 +8,7 @@ import { subscribeObligations } from '../../../crew/crewmates/obligations.js';
 import { subscribeCurrentProject } from '../../boot-face/bootCardFacts.js';
 import { subscribeFocusedSessionConnector } from '../../../engine/connector/focusedConnector.js';
 import type { ConcourseSnapshotV1 } from '../contracts.js';
+import { subscribeClock } from '../../../platform/async/cadence.js';
 
 let lastCoherentSnapshot: ConcourseSnapshotV1 | null = null
 
@@ -87,6 +88,7 @@ export function useConcourseSnapshot(): {
     const unsubSlot = subscribeFocusedSessionConnector(() => rebuild())
     const unsubDelta = subscribeConcourseDelta(rebuild)
     const unsubDispatches = subscribeConcourseDispatches(rebuild)
+    const unsubClock = subscribeClock(15_000, rebuild)
     return () => {
       alive.current = false
       unsubObl()
@@ -95,6 +97,7 @@ export function useConcourseSnapshot(): {
       unsubSlot()
       unsubDelta()
       unsubDispatches()
+      unsubClock()
     }
   }, [rebuild])
   return {
