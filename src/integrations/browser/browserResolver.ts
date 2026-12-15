@@ -67,7 +67,6 @@ interface InstalledBrowser {
 }
 
 export function detectInstalledBrowsers(): InstalledBrowser[] {
-  if (flagEnv('MERCURY_BROWSER_NO_DISCOVERY') === '1') return []
   const platform = os.platform()
   const found: InstalledBrowser[] = []
   for (const fam of FAMILIES) {
@@ -93,8 +92,6 @@ export function detectInstalledBrowsers(): InstalledBrowser[] {
 }
 
 function browsersDirIn(home: string): string {
-  const override = flagEnv('MERCURY_BROWSER_CACHE_DIR')
-  if (override && override !== '') return override
   return path.join(home, 'browsers')
 }
 

@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getBundledDir } from '../paths.js'
 import { MERCURY_VERSION } from '../../../platform/product/product.js'
 import { readBundledAsset } from '../../../platform/product/bundledAsset.js'
@@ -72,12 +71,6 @@ export function bundledCompanion(kind: CompanionKind): string | null {
   return Object.entries(bundledMetadata).find(([, metadata]) => metadata.manifest.contributes?.companion === kind)?.[0] ?? null
 }
 
-function craftPlatform(): string {
-  const pinned = flagEnv('MERCURY_CRAFT_PLATFORM')?.trim()
-  if (pinned) return pinned
-  return vendorPlatformTag()
-}
-
 export const bundledNoReleaseDefect = (key: string, platform: string): string => `server ${key}: no release for ${platform}`
 
 export const isBundledNoReleaseDefect = (reason: string): boolean => /^server [^:]+: no release for \S+$/.test(reason)
@@ -92,37 +85,11 @@ export function bundledReleaseMissingFor(root: string, name: string, files: { ex
     passedOver(error)
     return null
   }
-  const platform = craftPlatform()
+  const platform = vendorPlatformTag()
   return platforms?.[platform] !== undefined ? null : platform
 }
 
 export function bundledRoster(): BundledExtensionDefinition[] {
   const roster = shipped()
-  const fixture = flagEnv('MERCURY_EXTENSIONS_BUNDLED_FIXTURE')
-  if (fixture && fixture.trim() !== '' && existsSync(fixture)) {
-    for (const entry of readdirSync(fixture).sort()) {
-      const root = join(fixture, entry)
-      try {
-        if (!statSync(root).isDirectory()) continue
-      } catch (error) {
-        passedOver(error)
-        continue
-      }
-      if (!existsSync(join(root, 'mercury-extension.json'))) continue
-      let defaultOn = true
-      let available = true
-      const defaults = join(root, '.bundled-defaults.json')
-      if (existsSync(defaults)) {
-        try {
-          const parsed = JSON.parse(readFileSync(defaults, 'utf8')) as { defaultOn?: boolean; available?: boolean }
-          if (parsed.defaultOn === false) defaultOn = false
-          if (parsed.available === false) available = false
-        } catch (error) {
-          passedOver(error)
-        }
-      }
-      roster.push({ name: entry, root, defaultOn, isAvailable: () => available })
-    }
-  }
   return roster.filter(def => def.isAvailable === undefined || def.isAvailable())
 }

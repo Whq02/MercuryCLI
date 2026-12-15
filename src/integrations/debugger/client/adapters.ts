@@ -202,11 +202,6 @@ function readAdapterFileDetailed(filePath: string): { table: Record<string, DapA
 }
 
 function fileAdapterTableWithErrors(): { table: Record<string, DapAdapterSpec>; errors: string[] } {
-  const pinned = flagEnv('MERCURY_DAP_ADAPTERS_FILE')
-  if (pinned) {
-    const res = readAdapterFileDetailed(pinned)
-    return { table: res.table, errors: res.error !== undefined ? [res.error] : [] }
-  }
   const user = readAdapterFileDetailed(join(getMercuryHome(), 'dap-adapters.json'))
   const errors = user.error !== undefined ? [user.error] : []
   try {

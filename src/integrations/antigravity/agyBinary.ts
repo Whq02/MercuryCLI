@@ -1,10 +1,8 @@
 import { abortedError } from '../../platform/async/sleep.js'
-import { isProofShapeRun } from '../../models/roads/privacyLevel.js'
 import { agyLaunchRoots } from '../../platform/environment/agyLaunchRoots.js'
 import { resolveProgramInPath } from '../../platform/host-os/programs.js'
 import { agyDefaultPlace, agyProgramName } from '../../platform/host-os/vendors.js'
 import { execFileNoThrowWithCwd } from '../../platform/processes/execFileNoThrow.js'
-import { flagEnv } from '../../platform/substrate/flagRegistry.js'
 
 export { agyInstallCommand } from '../../platform/host-os/vendors.js'
 
@@ -30,10 +28,6 @@ function agyLookupCandidates(world: AgyLookupWorld): string[] {
 }
 
 export function agyCandidates(): string[] {
-  if (isProofShapeRun()) {
-    const named = flagEnv('MERCURY_AGY_PATH')
-    return named === undefined || named === '' || named === 'none' ? [] : [named]
-  }
   return agyLookupCandidates({ ...agyLaunchRoots, platform: process.platform })
 }
 

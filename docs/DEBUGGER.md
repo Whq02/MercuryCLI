@@ -207,7 +207,7 @@ for the two toolchain probes, `xcrun -f lldb-dap` on macOS and
 built before they answer withholds the tool with words saying the probe
 has not answered yet, and the next build reads the answer. The health check
 waits for the probes before it writes its row.
-`MERCURY_DAP_ADAPTERS`, `MERCURY_DAP_ADAPTERS_FILE`,
+`MERCURY_DAP_ADAPTERS`,
 `MERCURY_JS_DEBUG_DAP`, `MERCURY_DEBUGPY_VENDOR_DIR` and `MERCURY_PYTHON_VENDOR_DIR` tune the
 adapter table and the vendored payload roots, all registered rows of the in-code
 registry (`src/platform/substrate/flagRegistry.ts`; rendered on demand to an

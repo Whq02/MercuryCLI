@@ -77,14 +77,8 @@ function asepriteAppBundleCandidates(home: string = homedir()): string[] {
   ]
 }
 
-export function locateAseprite(testOpts?: {
-  appBundles?: string[]
-  steamCandidates?: string[]
-  win32Candidates?: Array<{ candidate: string; source: 'program-files' | 'itch' }>
-  skipPathProbe?: boolean
-  platform?: NodeJS.Platform
-}): AsepriteCensus {
-  const platform = testOpts?.platform ?? process.platform
+export function locateAseprite(): AsepriteCensus {
+  const platform = process.platform
   const pin = flagEnv('MERCURY_ASEPRITE_BIN')
   if (pin && pin.trim() !== '') {
     if (isFile(pin)) return { aseprite: { path: pin, source: 'pin' } }
@@ -92,20 +86,17 @@ export function locateAseprite(testOpts?: {
       pinError: `MERCURY_ASEPRITE_BIN is set to ${pin}, which does not exist`,
     }
   }
-  if (flagEnv('MERCURY_ASEPRITE_NO_DISCOVERY') === '1') return {}
-  if (!testOpts?.skipPathProbe) {
-    const onPath = whichSync('aseprite')
-    if (onPath) return { aseprite: { path: onPath, source: 'path' } }
-  }
+  const onPath = whichSync('aseprite')
+  if (onPath) return { aseprite: { path: onPath, source: 'path' } }
   if (platform === 'darwin') {
-    for (const candidate of testOpts?.appBundles ?? asepriteAppBundleCandidates()) {
+    for (const candidate of asepriteAppBundleCandidates()) {
       if (isFile(candidate)) return { aseprite: { path: candidate, source: 'app-bundle' } }
     }
   }
-  for (const candidate of testOpts?.steamCandidates ?? asepriteSteamInstallCandidates(platform)) {
+  for (const candidate of asepriteSteamInstallCandidates(platform)) {
     if (isFile(candidate)) return { aseprite: { path: candidate, source: 'steam' } }
   }
-  for (const { candidate, source } of asepriteWindowsInstallCandidates(platform, testOpts?.win32Candidates)) {
+  for (const { candidate, source } of asepriteWindowsInstallCandidates(platform)) {
     if (isFile(candidate)) return { aseprite: { path: candidate, source } }
   }
   return {}

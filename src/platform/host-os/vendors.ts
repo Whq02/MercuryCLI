@@ -181,12 +181,10 @@ interface AsepriteWindowsInstallCandidate {
 
 export function asepriteWindowsInstallCandidates(
   platform: NodeJS.Platform = process.platform,
-  override?: readonly AsepriteWindowsInstallCandidate[],
   home: string = os.homedir(),
   env: NodeJS.ProcessEnv = hostEnv(),
 ): readonly AsepriteWindowsInstallCandidate[] {
   if (platform !== 'win32') return []
-  if (override !== undefined) return override
   const pf = env.ProgramFiles ?? 'C:\\Program Files'
   const pf86 = env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)'
   const localAppData = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local')
