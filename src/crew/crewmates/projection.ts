@@ -95,14 +95,6 @@ type SourceName = 'identity' | 'workbench'
 const STICKY_FAULT_LIMIT = 1
 const sourceFaults: Record<SourceName, number> = { identity: 0, workbench: 0 }
 const lastReady: { identity?: SourceState<AgentIdentityV1[]>; workbench?: SourceState<WorkbenchSnapshot> } = {}
-const injectedFaults: Record<SourceName, number> = { identity: 0, workbench: 0 }
-
-function takeInjectedFault(source: SourceName): boolean {
-  if (injectedFaults[source] <= 0) return false
-  injectedFaults[source] -= 1
-  return true
-}
-
 function keepLastObservation<T>(source: SourceName, previous: SourceState<T> | undefined, fault: string): SourceState<T> {
   sourceFaults[source] += 1
   if (previous !== undefined && previous.state === 'ready' && sourceFaults[source] <= STICKY_FAULT_LIMIT) {
@@ -115,7 +107,6 @@ function keepLastObservation<T>(source: SourceName, previous: SourceState<T> | u
 async function gatherSources(): Promise<CrewSources> {
   let identity: SourceState<AgentIdentityV1[]>
   try {
-    if (takeInjectedFault('identity')) throw new Error('injected identity fault')
     const agents = await listAgents()
     identity = agents.length === 0 ? (sourceEmpty() as SourceState<AgentIdentityV1[]>) : sourceReady(agents)
     sourceFaults.identity = 0
@@ -125,7 +116,6 @@ async function gatherSources(): Promise<CrewSources> {
   }
   let workbench: SourceState<WorkbenchSnapshot>
   try {
-    if (takeInjectedFault('workbench')) throw new Error('injected workbench fault')
     const wb = await resolveWorkbenchSnapshot()
     workbench = wb
       ? sourceReady(wb)
