@@ -127,9 +127,8 @@ export function discreteGpuOf(
   totalBytes: number,
   freeBytes: number,
   source: string,
-  options?: number | { usableBytes?: number; estimated?: boolean; contextAllowanceBytes?: number },
+  opts?: { usableBytes?: number; estimated?: boolean; contextAllowanceBytes?: number },
 ): LocalMachineGpu {
-  const opts = typeof options === 'number' ? { usableBytes: options } : options
   const reserveBytes = llamaCardKeptBytes(totalBytes)
   const contextAllowanceBytes = opts?.contextAllowanceBytes ?? (opts?.estimated === true ? LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES : 0)
   const usable = opts?.usableBytes ?? discreteGpuRoomBytes(totalBytes, freeBytes, contextAllowanceBytes)
