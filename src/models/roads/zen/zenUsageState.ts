@@ -5,7 +5,6 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { resolveZenApiKey, zenFetch, zenGoUsageUrl } from './zenAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 export const ZEN_BALANCE_NOTE = 'the pay-as-you-go balance is shown in the OpenCode console (opencode.ai/auth → Billing); the gateway states no balance to clients'
 export const ZEN_GO_ABSENT_NOTE = 'no OpenCode Go plan on this key — turns draw the pay-as-you-go balance'
@@ -168,17 +167,14 @@ export function refreshZenGoUsage(opts?: { force?: boolean }): Promise<ZenGoObse
   if (!opts?.force && fresh) return Promise.resolve(observation)
   if (inFlight) return inFlight
   const work = (async (): Promise<ZenGoObservation> => {
-    await nextMicrotask()
-    try {
-      const key = resolveZenApiKey(env)
-      if (!key) return observation
-      lastAttemptAtMs = now
-      await fetchZenGoUsage(key.key)
-      return observation
-    } finally {
-      inFlight = null
-    }
-  })()
+    const key = resolveZenApiKey(env)
+    if (!key) return observation
+    lastAttemptAtMs = now
+    await fetchZenGoUsage(key.key)
+    return observation
+  })().finally(() => {
+    inFlight = null
+  })
   inFlight = work
   return work
 }

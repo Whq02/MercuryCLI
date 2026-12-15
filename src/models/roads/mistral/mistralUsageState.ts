@@ -7,7 +7,6 @@ import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
 import { mistralApiBase, mistralKeyHeaders, resolveMistralAdminApiKey, resolveMistralApiKey } from './mistralAccounts.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
-import { nextMicrotask } from '../../../platform/async/timers.js'
 
 export const MISTRAL_ADMIN_KEY_HINT = 'usage is read with an Admin API key (Enterprise plans, admin.mistral.ai) — /logins mistral adds one; the session ledger counts this key’s tokens; console.mistral.ai shows the plan’s included monthly usage'
 export const MISTRAL_ADMIN_KEY_PAGE = 'Optional Admin API key from admin.mistral.ai (Enterprise plans) unlocks the organisation usage meter and spend limit.'
@@ -210,23 +209,20 @@ export function refreshMistralUsage(io?: MistralUsageIo): Promise<MistralObserve
   const epoch = generation
   lastAttempt = now
   const work = (async (): Promise<MistralObservedLimits | null> => {
-    await nextMicrotask()
-    try {
-      const [who, limits] = await Promise.all([
-        fetchMistralIdentity(apiKey),
-        adminKey ? fetchMistralLimits(adminKey) : Promise.resolve<MistralLimitsProbe | null>(null),
-      ])
-      if (epoch !== generation || activeIdentity(env) !== id) return null
-      if (who.state === 'confirmed') observedIdentity = who.identity
-      if (limits === null) failure = who.state === 'failed' ? who.failure : null
-      else if (limits.state === 'confirmed') { observedLimits = limits.limits; failure = who.state === 'failed' ? who.failure : null }
-      else failure = limits.failure
-      noteUsageRecordChanged()
-      return observedLimits
-    } finally {
-      if (epoch === generation) inFlight = null
-    }
-  })()
+    const [who, limits] = await Promise.all([
+      fetchMistralIdentity(apiKey),
+      adminKey ? fetchMistralLimits(adminKey) : Promise.resolve<MistralLimitsProbe | null>(null),
+    ])
+    if (epoch !== generation || activeIdentity(env) !== id) return null
+    if (who.state === 'confirmed') observedIdentity = who.identity
+    if (limits === null) failure = who.state === 'failed' ? who.failure : null
+    else if (limits.state === 'confirmed') { observedLimits = limits.limits; failure = who.state === 'failed' ? who.failure : null }
+    else failure = limits.failure
+    noteUsageRecordChanged()
+    return observedLimits
+  })().finally(() => {
+    if (epoch === generation) inFlight = null
+  })
   inFlight = { identity: id, work }
   return work
 }
