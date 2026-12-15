@@ -84,7 +84,7 @@ export async function preflight(): Promise<void> {
   const home = flagEnv('MERCURY_CONFIG_DIR', env) || flagEnv('MERCURY_HOME', env) || (userHome ? join(userHome, '.mercury') : null)
   const consoleWantsUtf8 = consoleNeedsUtf8Codepage() && flagEnv('MERCURY_WIN32_UTF8_PRESET', env) !== '1'
   const splashDelegated = flagEnv('MERCURY_SPLASH_DELEGATED', env) === '1'
-  const cacheArmed = process.versions.bun === undefined && home !== null && !isInstallDryRunArgv()
+  const cacheArmed = home !== null && !isInstallDryRunArgv()
   if (cacheArmed) {
     await armCompileCache(home)
   }

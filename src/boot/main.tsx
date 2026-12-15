@@ -39,13 +39,10 @@ if (isRunArgv()) void getProcessStartTokenAsync(process.pid)
 profileCheckpoint('main_tsx_imports_loaded')
 
 function refuseDebugger(): void {
-  const isBun = typeof (process as { isBun?: boolean }).isBun !== 'undefined' || process.versions.bun !== undefined
-  const flags = isBun
-    ? [/^--inspect(-brk)?(=|$)/]
-    : [/^--inspect(-brk)?(=|$)/, /^--debug(-brk)?(=|$)/]
+  const flags = [/^--inspect(-brk)?(=|$)/, /^--debug(-brk)?(=|$)/]
   const argvHit = process.execArgv.some(arg => flags.some(re => re.test(arg)))
   const nodeOptions = hostEnv().NODE_OPTIONS ?? ''
-  const envHit = /--inspect(-brk)?(=|\s|$)/.test(nodeOptions) || (!isBun && /--debug(-brk)?(=|\s|$)/.test(nodeOptions))
+  const envHit = /--inspect(-brk)?(=|\s|$)/.test(nodeOptions) || /--debug(-brk)?(=|\s|$)/.test(nodeOptions)
   let inspectorHit = false
   try {
     const req = (globalThis as { require?: (id: string) => { url?: () => string | undefined } }).require

@@ -165,7 +165,6 @@ export const env = {
   getRuntimes: memoize(async (): Promise<string[]> =>
     ['bun', 'deno', 'node'].filter(name => whichSync(name) !== null),
   ),
-  isRunningWithBun: memoize((): boolean => process.versions.bun !== undefined),
   isWslEnvironment,
   isNpmFromWindowsPath: memoize((): boolean => {
     if (!isWslEnvironment()) return false

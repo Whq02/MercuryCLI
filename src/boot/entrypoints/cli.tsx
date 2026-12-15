@@ -10,12 +10,10 @@ hostEnv().COREPACK_ENABLE_AUTO_PIN = '0'
 async function main(): Promise<void> {
   if (hostEnv().MERCURY_CLOUD_RELAY_SOCKET !== undefined) (await import('../../models/agent-host/remote/ownFilesOnly.js')).loadOnlyTheSentBuild()
   if (hostEnv().MERCURY_NODE_LIBRARIES !== undefined) (await import('../../platform/node-runtime/nodeLibraries.js')).adoptNodeLibraries()
-  if (process.versions.bun === undefined) {
-    const decision = evaluateNodeRuntime(process.versions.node)
-    if (decision.verdict !== 'supported') {
-      console.error(nodeRefusalMessage(decision))
-      process.exit(1)
-    }
+  const decision = evaluateNodeRuntime(process.versions.node)
+  if (decision.verdict !== 'supported') {
+    console.error(nodeRefusalMessage(decision))
+    process.exit(1)
   }
   const args = process.argv.slice(2)
   if (args[0] === '--tool-shell-parent') {

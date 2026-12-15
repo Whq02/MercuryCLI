@@ -147,10 +147,6 @@ export function resetApiConnectionPool(): void {
   apiDispatcher = null
 }
 
-function isBunRuntime(): boolean {
-  return typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined'
-}
-
 export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
   keepalive?: boolean
   unix?: string
@@ -159,14 +155,6 @@ export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
   dispatcher?: Dispatcher
 } {
   const keepalive = keepAliveDisabled ? { keepalive: false } : {}
-  if (isBunRuntime()) {
-    if (opts?.forAnthropicAPI === true) {
-      const unix = flagEnv('MERCURY_API_UNIX_SOCKET')
-      if (unix) return { ...keepalive, unix }
-    }
-    const proxy = getProxyUrl()
-    return { ...keepalive, ...(proxy ? { proxy } : {}), ...getTLSFetchOptions() }
-  }
   const proxy = getProxyUrl()
   return { ...keepalive, dispatcher: proxy ? getProxyAgent(proxy) : getApiDispatcher() }
 }
@@ -316,7 +304,7 @@ export function configureGlobalAgents(): void {
     if (dispatcher) setGlobalDispatcher(dispatcher)
     return
   }
-  if (!isBunRuntime()) setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
+  setGlobalDispatcher(directFetchDispatcher ??= new Agent({ allowH2: false }))
 }
 
 export function clearProxyCache(): void {

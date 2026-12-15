@@ -70,7 +70,6 @@ interface HelperEnd {
 function helperFaulted(end: HelperEnd): boolean {
   if (end.signal === 'SIGILL') return true
   if (end.status === ILLEGAL_INSTRUCTION_STATUS || end.status === ILLEGAL_INSTRUCTION_STATUS - 2 ** 32) return true
-  if (process.versions.bun !== undefined && process.platform === 'win32' && end.status === ILLEGAL_INSTRUCTION_STATUS % 256) return true
   return end.signal !== null && /illegal instruction/i.test(end.stderr)
 }
 

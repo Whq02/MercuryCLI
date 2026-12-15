@@ -1,21 +1,6 @@
 import { hostEnv } from '../environment/hostEnv.js'
 import { resolveProgramInPath, spawnableCommandSpellings } from '../host-os/programs.js'
 
-type BunWhich = { which?: (command: string, options?: { PATH?: string }) => string | null }
-
-function bunWhich(command: string): string | null | undefined {
-  if (typeof Bun !== 'undefined' && typeof (Bun as BunWhich).which === 'function') {
-    return (Bun as Required<BunWhich>).which(command, { PATH: hostEnv().PATH ?? '' })
-  }
-  return undefined
-}
-
-function normalize(result: string | null): string | null {
-  if (result === null) return null
-  const trimmed = result.trim()
-  return trimmed === '' ? null : trimmed
-}
-
 export function spawnableSpellings(command: string): string[] {
   const platform: string = process.platform
   return spawnableCommandSpellings(command, platform)
@@ -43,9 +28,6 @@ function foundKey(command: string): string {
 }
 
 export function whichSync(command: string): string | null {
-  const fromBun = bunWhich(command)
-  if (fromBun !== undefined) return normalize(fromBun)
-
   const key = foundKey(command)
   const cached = foundExecutables.get(key)
   if (cached !== undefined) return cached

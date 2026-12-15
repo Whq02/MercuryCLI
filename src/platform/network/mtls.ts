@@ -76,7 +76,6 @@ export function getWebSocketTLSOptions(): tls.SecureContextOptions | undefined {
 export function getTLSFetchOptions(): { tls?: TLSConfig; dispatcher?: Dispatcher } {
   const options = tlsOptions()
   if (!options) return {}
-  if (typeof Bun !== 'undefined') return { tls: options }
   return { dispatcher: new Agent({ connect: options, pipelining: 1, allowH2: false }) }
 }
 

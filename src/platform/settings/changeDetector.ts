@@ -26,7 +26,6 @@ const stabilityThresholdMs = 1000
 const pollIntervalMs = 500
 const internalWriteWindowMs = 5000
 const mdmPollIntervalMs = 30 * 60 * 1000
-const bunPollIntervalMs = 1000
 
 let initialized: boolean = false
 let disposed: boolean = false
@@ -205,7 +204,6 @@ async function initialize(): Promise<void> {
       stabilityThreshold: stabilityThresholdMs,
       pollInterval: pollIntervalMs,
     },
-    ...(typeof Bun !== 'undefined' ? { usePolling: true, interval: bunPollIntervalMs } : {}),
     ignored,
   })
 

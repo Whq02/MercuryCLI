@@ -368,15 +368,6 @@ function openSqliteReadOnly(hostPath: string): SqliteDb {
   const url = pathToFileURL(hostPath)
   const immutable = (!existsSync(`${hostPath}-wal`) || statSync(`${hostPath}-wal`).size <= 32) && !existsSync(`${hostPath}-journal`)
   url.search = `?mode=ro${immutable ? '&immutable=1' : ''}`
-  if (process.versions.bun) {
-    const { Database, constants } = load('bun:sqlite') as {
-      Database: new (file: string, opts?: number) => SqliteDb & { run(sql: string): unknown }
-      constants: { SQLITE_OPEN_READONLY: number; SQLITE_OPEN_URI: number }
-    }
-    const db = new Database(url.href, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI)
-    db.run('PRAGMA foreign_keys=ON')
-    return db
-  }
   const { DatabaseSync } = load('node:sqlite') as typeof import('node:sqlite')
   const db = new DatabaseSync(url.href, { readOnly: true, enableForeignKeyConstraints: true, allowExtension: false })
   const bound = (params: unknown[]) => params.map(value => typeof value === 'number' && Number.isSafeInteger(value) ? BigInt(value) : value) as never[]

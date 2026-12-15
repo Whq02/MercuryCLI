@@ -16,7 +16,7 @@ export function optimisingTierCanBeHeld(runtime: {
   released: boolean
 }): boolean {
   if (runtime.released) return false
-  if (runtime.versions.bun !== undefined || typeof runtime.versions.v8 !== 'string') return false
+  if (typeof runtime.versions.v8 !== 'string') return false
   return ![...runtime.execArgv, runtime.nodeOptions ?? ''].some(arg => /liftoff|wasm[-_](?:tier[-_]up|dynamic[-_]tiering)/.test(arg))
 }
 
