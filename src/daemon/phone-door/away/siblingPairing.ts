@@ -15,8 +15,8 @@ const vouch = z.union([
   z.object({ device: z.string(), pairedAt: instant }),
 ])
 
-export const vouchAsked = z.strictObject({ node })
-export const unpairAsked = z.strictObject({ node, at: instant })
+export const vouchAsked = z.object({ node })
+export const unpairAsked = z.object({ node, at: instant })
 export type Vouch = z.infer<typeof vouch>
 
 export function unpairedNodes(folder: string) {
