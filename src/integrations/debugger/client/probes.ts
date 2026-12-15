@@ -250,8 +250,8 @@ export function probeGdbDapAsync(signal?: AbortSignal): Promise<GdbProbe> {
   return work
 }
 
-export function gdbProbeFromMemo(programs = adapterPrograms): GdbProbe {
-  const bin = programs.find('gdb', 'memo')
+export function gdbProbeFromMemo(): GdbProbe {
+  const bin = adapterPrograms.find('gdb', 'memo')
   if (bin === undefined) return { viable: false, reason: 'no gdb on PATH' }
   const last = gdbProbeCache
   return last?.key === gdbKey(bin) ? last.result : { viable: false, reason: 'gdb --version has not answered yet' }
@@ -281,9 +281,9 @@ export function netcoredbgInstallHint(platform: string = process.platform): stri
 
 export const KOTLIN_DEBUG_ADAPTER_HINT = 'download the kotlin-debug-adapter release (github.com/fwcd/kotlin-debug-adapter/releases) and put its bin directory on PATH'
 export const ELIXIR_DEBUG_ADAPTER_BINARIES = ['elixir-ls-debugger', 'debug_adapter.sh', 'debug_adapter.bat'] as const
-export function findElixirDebugAdapter(programs = adapterPrograms, read: 'live' | 'memo' = 'live'): { name: string; path: string } | null {
+export function findElixirDebugAdapter(read: 'live' | 'memo' = 'live'): { name: string; path: string } | null {
   for (const name of ELIXIR_DEBUG_ADAPTER_BINARIES) {
-    const found = programs.find(name, read)
+    const found = adapterPrograms.find(name, read)
     if (found !== undefined) return { name, path: found }
   }
   return null

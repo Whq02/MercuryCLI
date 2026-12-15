@@ -123,8 +123,8 @@ function bashDebugSpec(command: string, args: string[], bash: string, bashdb: st
   }
 }
 
-export function builtinAdapters(read: 'live' | 'memo' = 'live', programs = adapterPrograms): Record<string, () => DapAdapterSpec> {
-  const findOnPathLocal = (name: string) => programs.find(name, read)
+export function builtinAdapters(read: 'live' | 'memo' = 'live'): Record<string, () => DapAdapterSpec> {
+  const findOnPathLocal = (name: string) => adapterPrograms.find(name, read)
   const table: Record<string, () => DapAdapterSpec> = {
     python: () => ({ ...pythonAdapterSpec(), attachShape: 'connect', fileTypes: ['.py'] }),
     lldb: () => {
@@ -243,7 +243,7 @@ export function builtinAdapters(read: 'live' | 'memo' = 'live', programs = adapt
       installHint: KOTLIN_DEBUG_ADAPTER_HINT,
     })
   }
-  const elixirDebugAdapter = findElixirDebugAdapter(programs, read)
+  const elixirDebugAdapter = findElixirDebugAdapter(read)
   if (elixirDebugAdapter !== null) {
     table.elixir = () => ({
       command: elixirDebugAdapter.name,
@@ -253,7 +253,7 @@ export function builtinAdapters(read: 'live' | 'memo' = 'live', programs = adapt
       installHint: elixirDebugAdapterHint(),
     })
   }
-  const gdb = read === 'memo' ? gdbProbeFromMemo(programs) : probeGdbDap()
+  const gdb = read === 'memo' ? gdbProbeFromMemo() : probeGdbDap()
   if (gdb.viable) {
     table.gdb = () => ({
       command: 'gdb',
