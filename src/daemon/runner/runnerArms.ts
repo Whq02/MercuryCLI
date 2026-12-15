@@ -159,7 +159,6 @@ export function runnerArmsOf(ports: RunnerPorts): RunnerArms {
       const changed = params.paused ? operatorPauseGate.pause() : operatorPauseGate.resume()
       return { paused: operatorPauseGate.paused(), parked: operatorPauseGate.parked().length, changed }
     },
-    [SESSION_VERBS.screenCompanion.runner.name]: () => ({}),
     [SESSION_VERBS.backgroundShell.runner.name]: () => {
       const taken = requestShellBackground()
       if (taken > 0) return { taken }

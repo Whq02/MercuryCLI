@@ -191,7 +191,6 @@ export type DaemonRequest =
       by: string
       reason?: string
       paused?: boolean
-      companion?: { took: number[] }
       boardPost?: BoardPostRequestV1
       hard?: boolean
       turnId?: string

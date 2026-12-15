@@ -359,10 +359,6 @@ abstract class ConnectorHandOffs {
     return this.verbsPart.pauseGate(paused)
   }
 
-  screenCompanion(took: readonly number[]): Promise<CrewmateControlReceiptV1> {
-    return this.verbsPart.screenCompanion(took)
-  }
-
   tookFromHere(clientMessageId: string): boolean {
     return this.deliveryPart.tookFromHere(clientMessageId)
   }
