@@ -70,7 +70,6 @@ function actPoints(messages: readonly Message[], seen: Set<string>): DesktopPoin
 
 export class ComputerPilot {
   private host: CompanionHost | null = null
-  private unavailable = false
   private held = false
   private driving = false
   private ended = false
@@ -138,10 +137,8 @@ export class ComputerPilot {
 
   private open(): void {
     if (this.host === null) {
-      if (this.unavailable) return
       const screen = this.needs.screen()
       if (!screen.ok) {
-        this.unavailable = true
         this.say(screen.why, 'warning')
         return
       }
