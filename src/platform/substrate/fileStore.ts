@@ -137,7 +137,6 @@ interface StoreConfig<T, A extends unknown[]> {
   encode?: (value: T) => unknown
   empty: () => T
   onReadFailure: ReadFailurePolicy
-  watchDebounceMs?: number
   pollFloorMs?: number
   revisionOf?: (value: T) => number
 }
@@ -384,7 +383,7 @@ export function defineStore<T, A extends unknown[] = []>(
     rt.debounceTimer = startTimeout(() => {
       rt.debounceTimer = null
       void emitIfChanged(path, rt)
-    }, cfg.watchDebounceMs ?? DEFAULT_WATCH_DEBOUNCE_MS)
+    }, DEFAULT_WATCH_DEBOUNCE_MS)
     rt.debounceTimer.unref?.()
   }
 
