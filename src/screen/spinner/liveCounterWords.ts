@@ -55,7 +55,7 @@ function liveCounterPulse(facts: Pick<LiveTurnFactsV1, 'lastByteAtMs'>, phase: s
   return `↻${formatQuietAge(Math.max(0, nowMs - facts.lastByteAtMs))}`
 }
 
-function liveCounterPromise(wait: RequestWaitV1 | null, _nowMs: number): string | null {
+function liveCounterPromise(wait: RequestWaitV1 | null): string | null {
   if (wait?.kind !== 'retry') return null
   return `${wait.reconnecting ? 'reconnecting' : 'retrying'} ${wait.attempt} of ${wait.of}`
 }
@@ -84,7 +84,7 @@ export function liveCounterWords(facts: LiveCounterFacts, nowMs: number): LiveCo
     phase,
     clock,
     pulse: liveCounterPulse(facts, phase, nowMs),
-    promise: liveCounterPromise(wait, nowMs),
+    promise: liveCounterPromise(wait),
   }
 }
 
