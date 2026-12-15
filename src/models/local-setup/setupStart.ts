@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { ollamaRootOf } from './setupDetect.js'
-import { readJson, rec, resolveSetupIo, seconds, shellArgv, str, type ResolvedSetupIo } from './setupIo.js'
+import { readJson, rec, resolveSetupIo, seconds, shellArgv, str } from './setupIo.js'
 import { sleep } from '../../platform/async/sleep.js'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { SETUP_SERVE_LOG, SETUP_START_POLL_MS, SETUP_START_WAIT_MS, type OllamaInstallFound, type SetupIo, type StartPlan, type StartResult } from './setupTypes.js'
 
 export async function readOllamaVersion(root: string, seam: SetupIo = {}): Promise<string | undefined> {
@@ -9,8 +10,8 @@ export async function readOllamaVersion(root: string, seam: SetupIo = {}): Promi
   return str(rec(await readJson(io, `${root}/api/version`))?.version)
 }
 
-function serveLogPath(io: ResolvedSetupIo): string {
-  return join(io.configHome, SETUP_SERVE_LOG)
+function serveLogPath(): string {
+  return join(getMercuryHome(), SETUP_SERVE_LOG)
 }
 
 function quoted(path: string): string {
@@ -25,7 +26,7 @@ export async function planStart(found: OllamaInstallFound, seam: SetupIo = {}): 
   const up = alreadyUp !== undefined ? { alreadyUp: `Ollama ${alreadyUp}` } : {}
   const wait = `then GET ${waitUrl} until it answers (60 s at most)`
   const detached = (argv: string[], words: string): StartPlan => {
-    const logPath = serveLogPath(io)
+    const logPath = serveLogPath()
     return {
       form: found.found,
       command: `${argv.map(quoted).join(' ')} (detached, log ${logPath})`,

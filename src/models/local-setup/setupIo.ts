@@ -4,7 +4,6 @@ import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:f
 import { homedir, totalmem } from 'node:os'
 import { dirname, join } from 'node:path'
 import { localFetch } from '../roads/local/localFetch.js'
-import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { writeLocalWindowSetting } from '../roads/local/localWindow.js'
 import { readLocalServerSettings } from '../local-server/localServerKnobs.js'
 import { readLocalMachineTruth, type LocalServerTruth } from '../local-server/localServerTruth.js'
@@ -31,7 +30,6 @@ export interface ResolvedSetupIo {
   env: NodeJS.ProcessEnv
   platform: NodeJS.Platform
   home: string
-  configHome: string
   signal?: AbortSignal
   fetchImpl: typeof fetch
   timeoutMs: number
@@ -144,7 +142,6 @@ export function resolveSetupIo(io: SetupIo = {}): ResolvedSetupIo {
     env,
     platform,
     home: homedir(),
-    configHome: getMercuryHome(),
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     fetchImpl: localFetch,
     timeoutMs: SETUP_READ_TIMEOUT_MS,

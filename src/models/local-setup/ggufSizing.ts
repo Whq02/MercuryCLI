@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { bankModelPath } from '../hosting/bank.js'
+import { getMercuryHome } from '../../platform/environment/envUtils.js'
 import { hubFileUrl, readGgufHeader } from '../hosting/ggufHeader.js'
 import type { HfHubOptions } from '../hosting/hfRecipes.js'
 import { askLlamaProjection, keepLlamaProjection, llamaProjectionKey, llamaProjectionsFile, readLlamaProjections, type LlamaProjection } from '../local-engine/server/projection.js'
@@ -37,7 +38,7 @@ export async function sizeGgufModel(model: GgufModel, folder: string, engine: Ll
   if (header === undefined || model.error !== undefined || !Number.isSafeInteger(trained) || trained <= 0) return model
   const directory = model.folder ?? bankModelPath(folder, model.recipe)
   const files = [...ggufShardPaths(model.recipe.weightFile!), ...(model.recipe.mmproj ? [model.recipe.mmproj] : [])].map(name => join(directory, name))
-  const file = llamaProjectionsFile(resolveSetupIo(seam).configHome)
+  const file = llamaProjectionsFile(getMercuryHome())
   const kept = readLlamaProjections(file)
   const one = gate(GGUF_ASKS_AT_ONCE)
   const ask = async (line: GgufLine | 'today'): Promise<LlamaProjection | undefined> => {
@@ -62,7 +63,7 @@ export async function sizeGgufModel(model: GgufModel, folder: string, engine: Ll
 
 export async function stubGgufModel(model: GgufModel, repo: string, revision: string, options: HfHubOptions, seam: GgufServerIo): Promise<{ model: GgufModel; clear: () => void } | undefined> {
   const io = resolveSetupIo(seam)
-  const folder = join(io.configHome, 'local-setup', 'stubs', model.recipe.id)
+  const folder = join(getMercuryHome(), 'local-setup', 'stubs', model.recipe.id)
   const clear = (): void => rmSync(folder, { recursive: true, force: true })
   const none = (): undefined => {
     clear()
