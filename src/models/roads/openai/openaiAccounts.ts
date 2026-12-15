@@ -36,14 +36,14 @@ const OPENAI_OAUTH_SCOPE =
 const OPENAI_CHATGPT_BASE_URL = 'https://chatgpt.com/backend-api/codex'
 const OPENAI_API_BASE_URL = 'https://api.openai.com/v1'
 
-function openaiIssuerBase(): string {
-  return flagEnv('MERCURY_OPENAI_AUTH_BASE', hostEnv())?.trim() || OPENAI_AUTH_ISSUER
+function openaiIssuerBase(env: NodeJS.ProcessEnv): string {
+  return flagEnv('MERCURY_OPENAI_AUTH_BASE', env)?.trim() || OPENAI_AUTH_ISSUER
 }
-function openaiChatgptBase(): string {
-  return flagEnv('MERCURY_OPENAI_CHATGPT_BASE', hostEnv())?.trim() || OPENAI_CHATGPT_BASE_URL
+function openaiChatgptBase(env: NodeJS.ProcessEnv): string {
+  return flagEnv('MERCURY_OPENAI_CHATGPT_BASE', env)?.trim() || OPENAI_CHATGPT_BASE_URL
 }
-function openaiApiBase(): string {
-  return flagEnv('MERCURY_OPENAI_API_BASE', hostEnv())?.trim() || OPENAI_API_BASE_URL
+function openaiApiBase(env: NodeJS.ProcessEnv): string {
+  return flagEnv('MERCURY_OPENAI_API_BASE', env)?.trim() || OPENAI_API_BASE_URL
 }
 
 
@@ -309,11 +309,15 @@ export function openaiSubscriptionTokenFresh(): boolean {
   return tokensFresh(readAuthFile()?.tokens, Date.now())
 }
 
-async function postTokenEndpoint(body: URLSearchParams): Promise<{ id_token: string; access_token: string; refresh_token: string }> {
-  const url = `${openaiIssuerBase()}/oauth/token`
+async function postTokenEndpoint(
+  body: URLSearchParams,
+  fetchImpl: typeof fetch,
+  env: NodeJS.ProcessEnv,
+): Promise<{ id_token: string; access_token: string; refresh_token: string }> {
+  const url = `${openaiIssuerBase(env)}/oauth/token`
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(getApiFetch(), 'openai', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
+    response = await fetchWithProviderDeadline(fetchImpl, 'openai', LOGIN_EXCHANGE_TIMEOUT_MS, url, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded',
@@ -356,6 +360,7 @@ export async function currentSubscriptionTokens(opts?: {
   force?: boolean
   signal?: AbortSignal
 }): Promise<OpenaiStoredTokens | undefined> {
+  const env = hostEnv()
   const tokens = readAuthFile()?.tokens
   if (!tokens?.refreshToken) return undefined
   if (opts?.readOnly) return tokensFresh(tokens, Date.now()) && !opts.force ? tokens : undefined
@@ -375,7 +380,7 @@ export async function currentSubscriptionTokens(opts?: {
         refresh_token: old.refreshToken,
       })
       try {
-        const raw = await postTokenEndpoint(body)
+        const raw = await postTokenEndpoint(body, getApiFetch(), env)
         return {
           state: 'refreshed',
           pair: tokensFromExchange({
@@ -422,7 +427,7 @@ export interface OpenaiConnectHandles {
   boundLoopbackPort(): number | undefined
 }
 
-function buildAuthorizeUrl(challenge: string, state: string): string {
+function buildAuthorizeUrl(env: NodeJS.ProcessEnv, challenge: string, state: string): string {
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: OPENAI_OAUTH_CLIENT_ID,
@@ -435,12 +440,14 @@ function buildAuthorizeUrl(challenge: string, state: string): string {
     state,
     originator: 'mercury',
   })
-  return `${openaiIssuerBase()}/oauth/authorize?${params.toString()}`
+  return `${openaiIssuerBase(env)}/oauth/authorize?${params.toString()}`
 }
 
 async function exchangeAuthorizationCode(
   code: string,
   verifier: string,
+  fetchImpl: typeof fetch,
+  env: NodeJS.ProcessEnv,
 ): Promise<OpenaiStoredTokens> {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
@@ -449,7 +456,7 @@ async function exchangeAuthorizationCode(
     client_id: OPENAI_OAUTH_CLIENT_ID,
     code_verifier: verifier,
   })
-  const raw = await postTokenEndpoint(body)
+  const raw = await postTokenEndpoint(body, fetchImpl, env)
   return tokensFromExchange(raw)
 }
 
@@ -459,10 +466,12 @@ export function beginOpenaiBrowserConnect(opts?: {
   onListenerIssue?: (message: string) => void
   onSettledAfterCancel?: (ref: OpenaiAccountRef) => void
 }): OpenaiConnectHandles {
+  const env = hostEnv()
   const verifier = generateCodeVerifier()
   const challenge = generateCodeChallenge(verifier)
   const state = generateState()
-  const authorizeUrl = buildAuthorizeUrl(challenge, state)
+  const authorizeUrl = buildAuthorizeUrl(env, challenge, state)
+  const fetchImpl = getApiFetch()
 
   let settle!: (ref: OpenaiAccountRef) => void
   let fail!: (error: Error) => void
@@ -496,7 +505,7 @@ export function beginOpenaiBrowserConnect(opts?: {
     done = true
     exchangeInFlight = true
     try {
-      const tokens = await exchangeAuthorizationCode(code, verifier)
+      const tokens = await exchangeAuthorizationCode(code, verifier, fetchImpl, env)
       writeAuthFile(file => ({
         ...file,
         tokens,
@@ -505,7 +514,7 @@ export function beginOpenaiBrowserConnect(opts?: {
       }))
       forgetOpenaiLimitSource('chatgpt-subscription')
       recordSignIn('openai', 'subscription')
-      const resolved = resolveOpenaiAccount()
+      const resolved = resolveOpenaiAccount(env)
       const ref: OpenaiAccountRef =
         resolved && resolved.kind === 'chatgpt-subscription'
           ? resolved
@@ -659,8 +668,9 @@ function classifyOpenaiDevicePoll(status: number, code: string | undefined): Ope
 }
 
 export async function beginOpenaiDeviceConnect(): Promise<OpenaiDeviceConnectStart> {
+  const env = hostEnv()
   const fetchImpl = getApiFetch()
-  const base = openaiIssuerBase()
+  const base = openaiIssuerBase(env)
   const accountsBase = `${base}/api/accounts`
   const startResponse = await fetchWithProviderDeadline(fetchImpl, 'openai', LOGIN_EXCHANGE_TIMEOUT_MS, `${accountsBase}/deviceauth/usercode`, {
     method: 'POST',
@@ -721,7 +731,7 @@ export async function beginOpenaiDeviceConnect(): Promise<OpenaiDeviceConnectSta
         client_id: OPENAI_OAUTH_CLIENT_ID,
         code_verifier: verifier,
       })
-      const raw = await postTokenEndpoint(exchange)
+      const raw = await postTokenEndpoint(exchange, fetchImpl, env)
       const tokens = tokensFromExchange(raw)
       writeAuthFile(file => ({
         ...file,
@@ -731,7 +741,7 @@ export async function beginOpenaiDeviceConnect(): Promise<OpenaiDeviceConnectSta
       }))
       forgetOpenaiLimitSource('chatgpt-subscription')
       recordSignIn('openai', 'subscription')
-      const ref = resolveOpenaiAccount()
+      const ref = resolveOpenaiAccount(env)
       if (ref?.kind === 'chatgpt-subscription') return ref
       return {
         provider: 'openai',
@@ -762,11 +772,12 @@ export async function resolveOpenaiRequestAuth(opts?: {
   readOnly?: boolean
   signal?: AbortSignal
 }): Promise<OpenaiRequestAuth | undefined> {
-  const account = resolveOpenaiAccount()
+  const env = hostEnv()
+  const account = resolveOpenaiAccount(env)
   const kind = opts?.sourceKind ?? account?.kind
   if (!kind) return undefined
   if (kind === 'api-key') {
-    const key = resolveOpenaiApiKey()
+    const key = resolveOpenaiApiKey(env)
     if (!key) return undefined
     return {
       account: {
@@ -775,7 +786,7 @@ export async function resolveOpenaiRequestAuth(opts?: {
         label: `OpenAI API key (${key.source})`,
         keySource: key.source,
       },
-      baseUrl: openaiApiBase(),
+      baseUrl: openaiApiBase(env),
       headers: { authorization: `Bearer ${key.key}` },
     }
   }
@@ -795,7 +806,7 @@ export async function resolveOpenaiRequestAuth(opts?: {
       ...(tokens.accountId ? { accountId: tokens.accountId } : {}),
       ...(tokens.planType ? { planType: tokens.planType } : {}),
     },
-    baseUrl: openaiChatgptBase(),
+    baseUrl: openaiChatgptBase(env),
     headers: {
       authorization: `Bearer ${tokens.accessToken}`,
       ...(tokens.accountId ? { 'ChatGPT-Account-Id': tokens.accountId } : {}),
