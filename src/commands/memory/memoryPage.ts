@@ -1,7 +1,6 @@
 import { getSessionId } from '../../boot/process-state/processState.js'
 import { mnemeEnabled, mnemeLibraryDir } from '../../sessions/mneme/mnemeGates.js'
 import { MESH_PAGE_NAME, MESH_PAGE_TITLE, memoryMesh, meshSummary, renderMemoryMeshPage } from '../../sessions/mneme/mnemeMeshPage.js'
-import type { LedgerEntry } from '../../sessions/mneme/types.js'
 import { keepSample } from '../../integrations/samples/bridge.js'
 import { SAMPLE_HTML_CAP_BYTES, samplesEnabled, type SampleItem } from '../../integrations/sample-contracts/contracts.js'
 import { openSampleUrl } from '../../integrations/samples/open.js'
@@ -16,18 +15,16 @@ interface MemoryPageOutcome {
   kept?: SampleItem
 }
 
-export async function openMemoryPage(
-  opts: { dir?: string; sessionId?: string; sessions?: readonly LedgerEntry[]; now?: Date; open?: (url: string) => Promise<boolean> } = {},
-): Promise<MemoryPageOutcome> {
+export async function openMemoryPage(): Promise<MemoryPageOutcome> {
   if (!mnemeEnabled()) return { line: MEMORY_PAGE_MEMORY_OFF_SENTENCE }
   if (!samplesEnabled()) return { line: MEMORY_PAGE_OFF_SENTENCE }
-  const mesh = memoryMesh(opts.dir ?? mnemeLibraryDir(), { ...(opts.sessions !== undefined ? { sessions: opts.sessions } : {}), ...(opts.now !== undefined ? { now: opts.now } : {}) })
+  const mesh = memoryMesh(mnemeLibraryDir())
   const html = renderMemoryMeshPage(mesh)
   if (Buffer.byteLength(html, 'utf8') > SAMPLE_HTML_CAP_BYTES) {
     return { line: `the memory page would be larger than the ${SAMPLE_HTML_CAP_BYTES / (1024 * 1024)} MB a sample keeps — ${meshSummary(mesh)}; nothing was kept.` }
   }
-  const kept = await keepSample(opts.sessionId ?? String(getSessionId()), { name: MESH_PAGE_NAME, title: MESH_PAGE_TITLE, html, source: 'product' })
-  const opened = await (opts.open ?? openSampleUrl)(kept.url)
+  const kept = await keepSample(String(getSessionId()), { name: MESH_PAGE_NAME, title: MESH_PAGE_TITLE, html, source: 'product' })
+  const opened = await openSampleUrl(kept.url)
   const where = kept.url.startsWith('file:') ? ` (${kept.url})` : ''
   return {
     line: opened

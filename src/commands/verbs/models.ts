@@ -6,12 +6,11 @@ import { getErrnoCode } from '../../platform/errors/errors.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
 export async function modelsCli(
-  opts: { json?: boolean; boundMs?: number; env?: NodeJS.ProcessEnv } = {},
-  io: { writeOut?: (text: string) => void } = {},
+  opts: { json?: boolean } = {},
 ): Promise<LiveModelsReference> {
   await import('../../integrations/resources/registry.js')
   const { liveModelsReference, liveModelsReferenceText } = await import('../../integrations/resources/adapters/models.js')
-  const out = io.writeOut ?? ((text: string) => {
+  const out = (text: string) => {
     try {
       writeSync(1, text)
     } catch (error) {
@@ -21,8 +20,8 @@ export async function modelsCli(
       }
       throw error
     }
-  })
-  const reference = await liveModelsReference({ engineModel: getEngineModel() }, { boundMs: opts.boundMs, env: opts.env })
+  }
+  const reference = await liveModelsReference({ engineModel: getEngineModel() })
   const text = opts.json === true ? `${machineJsonText(reference, 2)}\n` : `${liveModelsReferenceText(reference)}\n`
   out(text)
   return reference

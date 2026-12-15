@@ -37,8 +37,6 @@ type RestartCarryPorts = {
   setAppState: (updater: (prev: AppState) => AppState) => void
   canUseTool: CanUseToolFn
   relaunchContext: () => Promise<ToolUseContext>
-  transcriptPath?: string
-  now?: number
 }
 
 type RestartCarryOutcome = RestartCarryCounts & { requeued: number; recoveredCommandIds: string[]; row: string | null }
@@ -104,14 +102,14 @@ export function loseUndeliveredLines(): number {
 }
 
 export async function carryRunnerAcrossRestart(ports: RestartCarryPorts): Promise<RestartCarryOutcome> {
-  const lines = transcriptTailLines(ports.transcriptPath ?? getTranscriptPath())
+  const lines = transcriptTailLines(getTranscriptPath())
   const recoveredCommandIds: string[] = []
   const requeued = requeueUndeliveredLines(lines, recoveredCommandIds)
   const orphans = orphanedBackgroundLaunches(ports.messages, new Set(Object.keys(ports.getAppState().tasks ?? {})))
   if (orphans.length === 0) {
     return { relaunched: 0, delivered: 0, stopped: 0, requeued, recoveredCommandIds, row: null }
   }
-  const now = ports.now ?? Date.now()
+  const now = Date.now()
   const noticed = queuedNoticeIds(ports.messages)
   const open = orphans.filter(receipt => !noticed.has(receipt.agentId) && !noticed.has(receipt.toolUseId))
   const held = heldCrewmateNotices(lines, new Set(open.map(receipt => receipt.agentId)))

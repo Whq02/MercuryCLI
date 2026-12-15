@@ -35,7 +35,8 @@ function parsePidColumn(text: string): Map<number, string> {
 
 const TERMINAL_FRESH_MS = 90_000
 
-function probePosixTerminal(terminal: string, pid: number, table: readonly ProcessSweepObservation[], nowMs: number = Date.now(), freshMs: number = TERMINAL_FRESH_MS): ProcessSweepRead {
+function probePosixTerminal(terminal: string, pid: number, table: readonly ProcessSweepObservation[], nowMs: number): ProcessSweepRead {
+  const freshMs = TERMINAL_FRESH_MS
   if (!/^(?:ttys\d+|tty[A-Za-z0-9]+|pts\/\d+)$/.test(terminal)) return null
   const otherLeader = table.some(row => row.process.pid !== pid && row.process.terminal === terminal && row.state.includes('s') && !row.state.startsWith('Z'))
   if (otherLeader) return true
@@ -77,15 +78,11 @@ export interface PosixProcessTableOptions {
   waitMs: number
   recordedPids: readonly number[]
   nowMs?: number
-  platform?: NodeJS.Platform
   abortSignal?: AbortSignal
-  ps?: (args: readonly string[]) => Promise<string>
-  probeTerminal?: (terminal: string, pid: number, table: readonly ProcessSweepObservation[], nowMs: number) => ProcessSweepRead
-  executableOf?: (pid: number) => string | null
 }
 
 export async function collectPosixProcessTable(options: PosixProcessTableOptions): Promise<ProcessSweepTable> {
-  const ps = options.ps ?? ((args: readonly string[]): Promise<string> => new Promise((resolve, reject) => {
+  const ps = ((args: readonly string[]): Promise<string> => new Promise((resolve, reject) => {
     if (options.abortSignal?.aborted) return reject(new Error('aborted'))
     const child = execFile('ps', [...args], { env: { ...subprocessEnv(), LC_ALL: 'C' }, timeout: options.waitMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
       const failed = error as (NodeJS.ErrnoException & { killed?: boolean }) | null
@@ -107,12 +104,12 @@ export async function collectPosixProcessTable(options: PosixProcessTableOptions
     const candidates = table.observations.filter(row => recorded.has(row.process.pid) || processNamesMercury(row.process.args))
     if (candidates.length > 0) {
       const names = parsePidColumn(await ps(['-ww', '-o', 'pid=,ucomm=', '-p', candidates.map(row => row.process.pid).join(',')]))
-      const platform = options.platform ?? process.platform
-      const executableOf = options.executableOf ?? linuxExecutableLink
+      const platform = process.platform
+      const executableOf = linuxExecutableLink
       for (const row of candidates) {
         const commandName = names.get(row.process.pid) ?? ''
         row.process.exe = platform === 'linux' ? linuxExecutableName(row.process.pid, row.process.args, commandName, executableOf) : commandName
-        if (row.process.terminal !== null) row.terminalAlive = (options.probeTerminal ?? probePosixTerminal)(row.process.terminal, row.process.pid, table.observations, options.nowMs ?? Date.now())
+        if (row.process.terminal !== null) row.terminalAlive = probePosixTerminal(row.process.terminal, row.process.pid, table.observations, options.nowMs ?? Date.now())
       }
     }
     return table
