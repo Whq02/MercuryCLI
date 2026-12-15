@@ -138,7 +138,6 @@ interface StoreConfig<T, A extends unknown[]> {
   empty: () => T
   onReadFailure: ReadFailurePolicy
   watchDebounceMs?: number
-  pollFallbackMs?: number
   pollFloorMs?: number
   revisionOf?: (value: T) => number
 }
@@ -399,7 +398,7 @@ export function defineStore<T, A extends unknown[] = []>(
     }
     rt.pollTimer = startInterval(
       () => void emitIfChanged(path, rt),
-      cfg.pollFallbackMs ?? DEFAULT_POLL_FALLBACK_MS,
+      DEFAULT_POLL_FALLBACK_MS,
     )
     rt.pollTimer.unref?.()
   }
@@ -583,7 +582,7 @@ function startWatcherOf<T, A extends unknown[]>(ctx: StoreFactory<T, A>, path: s
       startPollFloor(path, rt)
     } catch (e) {
       logForDebugging(
-        `[${cfg.name}] watch engine unavailable (${e}) — polling fallback at ${cfg.pollFallbackMs ?? DEFAULT_POLL_FALLBACK_MS}ms`,
+        `[${cfg.name}] watch engine unavailable (${e}) — polling fallback at ${DEFAULT_POLL_FALLBACK_MS}ms`,
       )
       startPollFallback(path, rt)
     } finally {
@@ -626,7 +625,7 @@ function startPollUntilExistsOf<T, A extends unknown[]>(ctx: StoreFactory<T, A>,
   } catch (error) {
     passedOver(error)
   }
-  const floorMs = ancestor !== null ? (cfg.pollFloorMs ?? DEFAULT_POLL_FLOOR_MS) : (cfg.pollFallbackMs ?? DEFAULT_POLL_FALLBACK_MS)
+  const floorMs = ancestor !== null ? (cfg.pollFloorMs ?? DEFAULT_POLL_FLOOR_MS) : DEFAULT_POLL_FALLBACK_MS
   const stopFloor = subscribeClock(floorMs, () => void probe())
   stop = () => {
     stopFloor()
