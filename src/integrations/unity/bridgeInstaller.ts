@@ -21,7 +21,7 @@ export interface UnityBridgeInstallStatus {
 export function unityBridgeInstallStatus(projectRoot: string): UnityBridgeInstallStatus {
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
   const installed = existsSync(path.join(packageRoot, 'package.json'))
-  let digestMatch = installed && UNITY_BRIDGE_FILES.length > 0
+  let digestMatch = installed
   if (digestMatch) {
     for (const f of UNITY_BRIDGE_FILES) {
       try {
@@ -53,9 +53,6 @@ function readProjectBridgePort(projectRoot: string): number | undefined {
 }
 
 export function applyUnityBridgeInstall(projectRoot: string): string {
-  if (UNITY_BRIDGE_FILES.length === 0) {
-    return 'the bridge bundle is empty (a dev build before regen-bridge ran) — run: node scripts/unity-bridge/regen-bridge.mjs and rebuild'
-  }
   const packageRoot = path.join(projectRoot, PACKAGE_DIR)
   const port = unityBridgePort()
   const settingsFile = path.join(projectRoot, SETTINGS_REL)

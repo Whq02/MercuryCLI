@@ -35,7 +35,7 @@ function configPath(addonHome: string): string {
 
 export function blenderBridgeInstallStatus(addonHome: string): BlenderBridgeInstallStatus {
   const installed = existsSync(path.join(addonDir(addonHome), '__init__.py'))
-  let digestMatch = installed && BLENDER_BRIDGE_FILES.length > 0
+  let digestMatch = installed
   if (digestMatch) {
     for (const f of BLENDER_BRIDGE_FILES) {
       try {
@@ -65,9 +65,6 @@ function readAddonBridgePort(addonHome: string): number | undefined {
 }
 
 export function applyBlenderBridgeInstall(): string {
-  if (BLENDER_BRIDGE_FILES.length === 0) {
-    return 'the bridge bundle is empty (a dev build before regen-bridge ran) — run: node scripts/blender-bridge/regen-bridge.mjs and rebuild'
-  }
   const census = resolveBlenderAddonHome()
   if (!census.home) {
     return `no addon home to install into: ${census.reason ?? 'unresolvable'} — nothing was written`
