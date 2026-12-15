@@ -10,14 +10,15 @@ export const CREW_PAYLOAD_LIMITS = { count: 8, payloadBytes: 8192, totalBytes: 2
 export const CREW_SYMBOL_KINDS = ['function', 'method', 'constructor', 'class', 'interface', 'type', 'enum', 'struct', 'trait', 'namespace', 'module', 'variable', 'constant', 'property', 'field', 'macro'] as const
 export const CREW_SYMBOL_ACTIONS = ['added', 'removed', 'modified', 'renamed'] as const
 export const CREW_MERGE_STATUSES = ['landed', 'set_aside', 'merge_blocked'] as const
-export const CREW_MERGE_REASONS = ['verify_failed', 'verify_timed_out', 'conflicts', 'reconcile_failed', 'outside_leases', 'leased_elsewhere', 'target_overlap', 'target_moved', 'target_busy', 'no_target', 'lane_unreadable', 'interrupted'] as const
+export const CREW_MERGE_REASONS = ['verify_failed', 'verify_timed_out', 'diagnostics', 'conflicts', 'reconcile_failed', 'outside_leases', 'leased_elsewhere', 'target_overlap', 'target_moved', 'target_busy', 'no_target', 'lane_unreadable', 'interrupted'] as const
 export const CREW_MERGE_STAGES = ['fast_forward', 'disjoint', 'line_merge', 'reconciled'] as const
-export const CREW_VERIFICATION_STATES = ['verified', 'unverified', 'failed', 'timed_out'] as const
-export const CREW_PAYLOAD_BOUNDS = { files: 32, symbolsPerFile: 48, paths: 64, conflicts: 64, sources: 8, citations: 12, citedLines: 12, citedLineChars: 200 } as const
+export const CREW_VERIFICATION_STATES = ['verified', 'unverified', 'diagnostics_clean', 'failed', 'timed_out'] as const
+export const CREW_PAYLOAD_BOUNDS = { files: 32, symbolsPerFile: 48, failures: 20, errors: 40, unchecked: 16, paths: 64, conflicts: 64, sources: 8, command: 64, citations: 12, citedLines: 12, citedLineChars: 200 } as const
 
 const relativePath = z.string().min(1).max(512).refine(path => !path.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(path) && !path.split(/[\\/]/).includes('..'), { error: 'write the path relative to the repository root, with no leading / and no ..' })
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/, { error: 'write the 64 lowercase hex characters of the file content sha256' })
 const commitId = z.string().regex(/^[a-f0-9]{7,64}$/, { error: 'write a git commit id, 7 to 64 lowercase hex characters' })
+const treeId = z.string().regex(/^[a-f0-9]{40,64}$/, { error: 'write a git tree id, 40 to 64 lowercase hex characters' })
 const count = z.number().int().min(0)
 const lineNumber = z.number().int().min(1)
 const head = { schema: z.literal(CREW_PAYLOAD_SCHEMA) }
@@ -40,6 +41,31 @@ const bodies = {
     base: commitId.optional(),
     files: z.array(z.strictObject({ path: relativePath, sha256: sha256.nullable(), since: commitId.optional(), symbols: z.array(symbol).max(CREW_PAYLOAD_BOUNDS.symbolsPerFile), omittedSymbols: count.optional() })).min(1).max(CREW_PAYLOAD_BOUNDS.files),
     omittedFiles: count.optional(),
+  }),
+  test_results: z.strictObject({
+    ...head,
+    kind: z.literal('test_results'),
+    runId: z.string().min(1).max(120),
+    framework: z.string().min(1).max(40),
+    passed: count,
+    failed: count,
+    skipped: count,
+    errored: count.optional(),
+    exitCode: z.number().int().nullable().optional(),
+    verdict: z.enum(['no-match', 'zero-run', 'uncollected']).optional(),
+    command: z.array(z.string().max(400)).max(CREW_PAYLOAD_BOUNDS.command).optional(),
+    tree: treeId.nullable().optional(),
+    failures: z.array(z.strictObject({ node: z.string().min(1).max(400), file: z.string().min(1).max(512).optional(), line: lineNumber.optional(), message: z.string().max(400), digest: z.string().regex(/^[a-f0-9]{16,64}$/, { error: 'write 16 to 64 lowercase hex characters of the sha256 of the whole failure message' }) })).max(CREW_PAYLOAD_BOUNDS.failures),
+    omittedFailures: count.optional(),
+  }),
+  diagnostics: z.strictObject({
+    ...head,
+    kind: z.literal('diagnostics'),
+    errors: z.array(z.strictObject({ path: relativePath, line: lineNumber, code: z.string().min(1).max(80).optional(), message: z.string().min(1).max(400), source: z.string().min(1).max(80).optional() })).max(CREW_PAYLOAD_BOUNDS.errors),
+    omittedErrors: count.optional(),
+    checked: count.optional(),
+    unchecked: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.unchecked).optional(),
+    omittedUnchecked: count.optional(),
   }),
   lease_handoff: z.strictObject({
     ...head,
@@ -65,7 +91,7 @@ const bodies = {
     omittedConflicts: count.optional(),
     paths: z.array(relativePath).max(CREW_PAYLOAD_BOUNDS.paths).optional(),
     omittedPaths: count.optional(),
-    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), started: z.literal(true).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
+    verification: z.strictObject({ state: z.enum(CREW_VERIFICATION_STATES), command: z.string().min(1).max(400).optional(), started: z.literal(true).optional(), exitCode: z.number().int().nullable().optional(), durationMs: count.optional(), diagnostics: count.optional(), checked: count.optional(), unchecked: count.optional(), outputTail: z.string().max(600).optional() }).optional(),
     reconciler: z.strictObject({ ran: z.boolean() }).optional(),
     waitedMs: count.optional(),
     next: z.string().min(1).max(300).optional(),
@@ -113,8 +139,10 @@ function parsedJson(text: string): unknown {
 
 const KIND_FIELDS: Record<CrewPayloadKind, string> = {
   changed_symbols: '{files: [{path, sha256, symbols: [{name, kind, signature, action: added|removed|modified|renamed, lineRange: [first, last], previousName?, previousSignature?}]}], base?}',
+  test_results: '{runId, framework, passed, failed, skipped, failures: [{node, file?, line?, message, digest}], errored?, exitCode?, verdict?, command?, tree?}',
+  diagnostics: '{errors: [{path, line, code?, message, source?}], checked?, unchecked?, omittedUnchecked?}',
   lease_handoff: '{paths, fromAgent, toAgent, commitSha}',
-  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|failed|timed_out, command?, started?, exitCode?, durationMs?}, next?}',
+  merge_verdict: '{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|diagnostics_clean|failed|timed_out, command?, started?, exitCode?, durationMs?, diagnostics?, checked?, unchecked?}, next?}',
   cited_source: '{citations: [{path, lineRange: [first, last], sha256, text, changedSince?: true} or {path, lineRange, unresolved}]}',
 }
 
@@ -253,6 +281,7 @@ export function crewPayloadsField(words: string = CREW_PAYLOADS_FIELD_WORDS) {
 }
 
 const short = (hex: string, length = 10): string => hex.slice(0, length)
+const RENDERED_COMMAND = 100
 const SIGIL: Record<(typeof CREW_SYMBOL_ACTIONS)[number], string> = { added: '+', removed: '-', modified: '~', renamed: '>' }
 const more = (omitted: number | undefined, noun: string): string[] => omitted ? [`  … ${omitted} more ${noun}`] : []
 
@@ -275,6 +304,28 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
         }),
         ...more(payload.omittedFiles, 'files'),
       ],
+    }
+  }
+  if (payload.kind === 'test_results') {
+    const facts = [
+      `${payload.framework}: ${payload.passed} passed, ${payload.failed} failed, ${payload.skipped} skipped${payload.errored ? `, ${payload.errored} errored` : ''}`,
+      ...(payload.verdict === undefined ? [] : [payload.verdict]),
+      ...(payload.exitCode === undefined ? [] : [`exit ${payload.exitCode ?? 'none'}`]),
+      ...(payload.tree === undefined || payload.tree === null ? [] : [`tree ${short(payload.tree)}`]),
+      ...(payload.command === undefined || payload.command.join(' ').length > RENDERED_COMMAND ? [] : [`ran ${payload.command.join(' ')}`]),
+    ]
+    const named = payload.origin === 'observed' && payload.source.some(ref => ref.endsWith(`/${payload.runId}`))
+    return {
+      head: `${named ? '' : `${payload.runId} `}${facts.join('; ')}`,
+      rows: [...payload.failures.map(failure => `  FAIL ${failure.node}${failure.file === undefined ? '' : ` (${failure.file}${failure.line === undefined ? '' : `:${failure.line}`})`}: ${failure.message}`), ...more(payload.omittedFailures, 'failures')],
+    }
+  }
+  if (payload.kind === 'diagnostics') {
+    const total = payload.errors.length + (payload.omittedErrors ?? 0)
+    const unreported = (payload.unchecked?.length ?? 0) + (payload.omittedUnchecked ?? 0)
+    return {
+      head: `${total} ${total === 1 ? 'error' : 'errors'}${payload.checked === undefined ? '' : ` in ${payload.checked} checked ${payload.checked === 1 ? 'file' : 'files'}`}${unreported === 0 ? '' : `; no language-server report for ${payload.unchecked?.length ? `${payload.unchecked.join(', ')}${payload.omittedUnchecked ? ` and ${payload.omittedUnchecked} more` : ''}` : `${unreported} changed ${unreported === 1 ? 'file' : 'files'}`}`}`,
+      rows: [...payload.errors.map(error => `  ${error.path}:${error.line}${error.code === undefined ? '' : ` ${error.code}`}${error.source === undefined ? '' : ` (${error.source})`}: ${error.message}`), ...more(payload.omittedErrors, 'errors')],
     }
   }
   if (payload.kind === 'lease_handoff') {
@@ -307,11 +358,14 @@ function bodyLines(payload: CrewPayload): { head: string; rows: string[] } {
     }
   }
   const verification = payload.verification
+  const covered = verification?.checked === undefined ? '' : ` in ${verification.checked} of ${verification.checked + (verification.unchecked ?? 0)} changed files`
   const proof = verification === undefined
     ? []
-    : verification.state === 'unverified' && verification.command !== undefined
-      ? [unverifiedWords(verification.command, verification.started === true)]
-      : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}`]
+    : verification.state === 'diagnostics_clean'
+      ? [`diagnostics clean${covered} (no verify command)`]
+      : verification.state === 'unverified' && verification.command !== undefined
+        ? [unverifiedWords(verification.command, verification.started === true)]
+        : [`${verification.state}${verification.command === undefined ? '' : ` by ${verification.command}`}${verification.exitCode === undefined ? '' : `: exit ${verification.exitCode ?? 'none'}`}${verification.durationMs === undefined ? '' : ` in ${verification.durationMs}ms`}${verification.diagnostics === undefined ? '' : `, ${verification.diagnostics} diagnostics${covered}`}`]
   return {
     head: [
       `${payload.laneId} ${payload.status}${payload.reason === undefined ? '' : ` ${payload.reason}`}${payload.commitSha === undefined ? '' : ` ${short(payload.commitSha)}`}${payload.target === undefined ? '' : ` on ${payload.target}`}${payload.stage === undefined ? '' : ` (${payload.stage})`}`,

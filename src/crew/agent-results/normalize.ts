@@ -14,10 +14,11 @@ import {
   ENVELOPE_SUMMARY_CAP_CHARS,
   formatCutMarker,
 } from '../../platform/text/cutOutput.js'
-import { renderCrewPayloads } from '../payloads/contracts.js'
+import { renderCrewPayloads, type CrewPayload } from '../payloads/contracts.js'
 import { repositoryPath } from '../payloads/observed.js'
 import { CREWMATE_ENVELOPE_VERSION, type CrewmateResultEnvelope, type DeclaredOutcome, type EnvelopeCheck } from './contracts.js'
 import { observedPayloadsOf } from './observe.js'
+import { testRunStanding, testRunTakenAt } from './observedLedger.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 
 const DECLARED_ITEMS = 20
@@ -99,6 +100,21 @@ function passedOn(owner: OwnerKey): Passed {
   }
 }
 
+function testCheckOf(name: string, payloads: readonly CrewPayload[], owner: OwnerKey, passed: Passed): EnvelopeCheck | null {
+  const wanted = name.toLowerCase()
+  const runs = payloads.filter((payload): payload is CrewPayload<'test_results'> => payload.kind === 'test_results')
+  const named = runs.filter(candidate => wanted.includes(candidate.framework.toLowerCase()))
+  const matching = named.length > 0 ? named : /\btests?\b/.test(wanted) ? runs : []
+  const run = matching.find(candidate => testRunStanding(candidate) !== 'passed') ?? matching[0]
+  if (run === undefined) return null
+  const record = `mercury://test/run/${run.runId}`
+  const counts = `${run.passed} passed, ${run.failed} failed, ${run.skipped} skipped${run.errored ? `, ${run.errored} errored` : ''}`
+  const standing = testRunStanding(run)
+  if (standing === 'passed') return passed(name, testRunTakenAt(owner, run.runId), counts, record)
+  if (standing === 'skipped') return { name, state: 'skipped', origin: 'observed', detail: `${run.verdict ?? 'no test ran'}: ${counts}`, record }
+  return { name, state: 'failed', origin: 'observed', detail: run.failed > 0 || (run.errored ?? 0) > 0 ? counts : `exit ${run.exitCode ?? 'none'}: ${counts}`, record }
+}
+
 function latestOfEachCommand(owner: OwnerKey): EvidenceRecord[] {
   const latest = new Map<string, EvidenceRecord>()
   for (const record of evidenceRecordsFor(owner)) {
@@ -108,7 +124,7 @@ function latestOfEachCommand(owner: OwnerKey): EvidenceRecord[] {
   return [...latest.values()]
 }
 
-function reconciledChecks(declared: readonly string[], owner: OwnerKey): EnvelopeCheck[] {
+function reconciledChecks(declared: readonly string[], owner: OwnerKey, payloads: readonly CrewPayload[]): EnvelopeCheck[] {
   const evidence = latestOfEachCommand(owner)
   const passed = passedOn(owner)
   const checks: EnvelopeCheck[] = []
@@ -121,7 +137,7 @@ function reconciledChecks(declared: readonly string[], owner: OwnerKey): Envelop
       checks.push(r.ok ? passed(name, r.startedAt ?? r.ranAt, r.coverage) : { name, state: 'failed', origin: 'observed', detail: r.coverage })
       continue
     }
-    checks.push({ name, state: 'unknown', origin: 'declared', detail: 'declared but not observed' })
+    checks.push(testCheckOf(name, payloads, owner, passed) ?? { name, state: 'unknown', origin: 'declared', detail: 'declared but not observed' })
   }
   evidence.forEach((r, i) => {
     if (matched.has(i)) return
@@ -162,7 +178,7 @@ export async function buildCrewmateResultEnvelope(input: NormalizeInput): Promis
     ...(findings.omitted > 0 ? { findingsOmitted: findings.omitted } : {}),
     changedPaths,
     failedAttempts,
-    checks: reconciledChecks(declaredChecks.kept, owner),
+    checks: reconciledChecks(declaredChecks.kept, owner, payloads),
     unresolved: unresolved.kept,
     ...(unresolved.omitted > 0 ? { unresolvedOmitted: unresolved.omitted } : {}),
     ...(next !== '' ? { recommendedNextAction: next } : {}),

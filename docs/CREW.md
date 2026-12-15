@@ -522,14 +522,14 @@ launches carried reaches the newest.
 `ResumeCrewmate`, `CrewBoard` posts and `Crewmate` launches
 (where records follow the prompt) accept a `payloads` field: up to 8 typed
 records, 8 KB each and 24 KB together, each written as one JSON object in text
-(`{"schema":1,"kind":…}`). The four kinds are `changed_symbols`,
-`lease_handoff`, `merge_verdict` and `cited_source`.
+(`{"schema":1,"kind":…}`). The six kinds are `changed_symbols`, `test_results`,
+`diagnostics`, `lease_handoff`, `merge_verdict` and `cited_source`.
 
 A record an agent writes arrives marked `declared`. Only Mercury marks a record
 `observed`, and an input that sets `origin`, `source` or `agent` is refused. A
 malformed record, an unknown kind or another schema number refuses the whole
 call in words that name the field and the kind's fields, and nothing is sent or
-stored. A record head (`[changed_symbols observed …`) or the legend
+stored. A record head (`[test_results observed …`) or the legend
 `records Mercury observed` in any letter case or spacing, and an `<envelope`
 tag in any case, are delivered marked `(prose)`; line breaks inside fields of a
 written record are folded onto one row so they cannot start a new line.
@@ -550,6 +550,12 @@ A crewmate's result carries the records Mercury observed of its work:
 - `changed_symbols`: symbols changed in each file with signatures and line
   ranges (`L6-10`), compared against the file before the crewmate's first write
   or against the committed copy (named as `since`).
+- `test_results`: `Test` tool runs with counts, command, pre-run tree digest
+  and each failing test.
+- `diagnostics`: language-server errors for changed files (counting a server
+  report only when it is at least as new as the file) and every changed file
+  with no fresh report (`no language-server report for …`); when no server
+  reported on any changed file, no `diagnostics` record is emitted.
 - `lease_handoff`: atomic lease transfers.
 - `merge_verdict`: the fold queue's verdict.
 - `cited_source`: lines the report cites as `path:line`, read back by Mercury
@@ -562,28 +568,36 @@ A crewmate's result carries the records Mercury observed of its work:
   asks.
 
 Every record Mercury derives is bounded to fit within 8 KB (with room reserved
-for the agent stamp) alongside per-kind caps (32 files, 48 symbols per file, 12
-citations of 12 lines), counting whatever it omits (`omittedFiles`,
-`omittedSymbols`, `omittedConflicts`, `omittedPaths`, `omittedLines`,
+for the agent stamp) alongside per-kind caps (32 files, 48 symbols per file, 20
+failures, 40 errors, 12 citations of 12 lines), counting whatever it omits
+(`omittedFiles`, `omittedSymbols`, `omittedFailures`, `omittedErrors`,
+`omittedUnchecked`, `omittedConflicts`, `omittedPaths`, `omittedLines`,
 `omittedCitations`). When a crewmate produces more than 8 records,
-`merge_verdict` and `changed_symbols` stay while `lease_handoff` and
-`cited_source` drop first.
+`merge_verdict`, `changed_symbols` and `test_results` stay while
+`lease_handoff` and `cited_source` drop first.
 
 The result's checks line states what stands behind each claimed check:
-`observed`, `failed`, `stale, written after it passed: <files>` when the
-crewmate wrote after the check passed, and `declared, no record` when nothing
-was recorded.
+`observed`, `failed`, `skipped`, `stale, written after it passed: <files>` when
+the crewmate wrote after the check passed, and `declared, no record` when
+nothing was recorded. A test run that did not pass (failing or erroring tests,
+a non-zero exit with no failing case, or a `no-match`, `zero-run` or
+`uncollected` verdict) outranks a later passing run of another selection, while
+running the same selection again and passing replaces it. A pass is dated from
+the moment its run started, so a file written while the tests ran makes it
+`stale`.
 Limits of typed payloads and observed records:
 
 - After a restart the observed ledger is empty, so passing on a finished
   crewmate's records by `from` is refused in the new process.
 - A file changed only through a shell command has no write receipt: it is
-  absent from `changed_symbols` and does not mark a check `stale`.
+  absent from `changed_symbols` and does not mark a check `stale` (compare the
+  test record's `tree` digest instead).
 - A file changed only through `Structure` apply, `Git` resolve or
   `NotebookEdit` has no first-write copy and is compared against the committed
   copy (`since`).
 - In bare mode no language-server write hook runs, so every changed file is
   compared against the committed copy.
+- Unity bridge test records carry no owner and no tree digest.
 - C files are listed with their sha256 and no parsed symbols.
 
 ## Live crew board

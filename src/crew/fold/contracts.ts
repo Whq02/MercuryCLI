@@ -22,7 +22,7 @@ const FOLD_STEPS = [
 export type FoldStep = (typeof FOLD_STEPS)[number]
 export type FoldVerdict = ObservedPayload<'merge_verdict'>
 export type FoldFacts = Omit<MergeVerdictFact, 'record'>
-export type FoldReason = NonNullable<FoldFacts['reason']>
+export type FoldReason = Exclude<NonNullable<FoldFacts['reason']>, 'diagnostics'>
 export type FoldStage = NonNullable<FoldFacts['stage']>
 export type FoldVerification = FoldFacts['verification']
 

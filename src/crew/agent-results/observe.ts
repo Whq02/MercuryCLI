@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { parseOwnerKey, type OwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { processOwnerForLane } from '../../engine/run-owner/resolveOwner.js'
+import { publishedReportsFor } from '../../integrations/lsp/LSPDiagnosticRegistry.js'
 import { isENOENT } from '../../platform/errors/errors.js'
 import { findGitRoot } from '../../platform/git/gitRoot.js'
 import { readWorktreeBaseline } from '../../platform/git/worktree/baseline.js'
@@ -11,13 +12,13 @@ import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { receiptCursor, receiptsFor } from '../../tools/engines/change-transaction/receipts.js'
 import { CREW_PAYLOAD_LIMITS, type CrewPayload, type CrewPayloadKind, type ObservedPayload } from '../payloads/contracts.js'
-import { observedChangedSymbols, observedCitedSource, observedOf, repositoryPath, type ChangedFileFact, type CitationFact } from '../payloads/observed.js'
+import { observedChangedSymbols, observedCitedSource, observedDiagnostics, observedOf, repositoryPath, type ChangedFileFact, type CitationFact, type DiagnosticFact } from '../payloads/observed.js'
 import { readCrewmateMetadata } from '../../sessions/transcripts/paths.js'
 import { asAgentId } from '../../sessions/transcripts/ids.js'
 import { MAIN_THREAD_AGENT } from '../../sessions/notices/unreadLedger.js'
 import type { ToolPermissionContext } from '../../tools/kit/tool.js'
 import { citedSourceOf } from './citations.js'
-import { citationsTaken, contentBeforeFirstWrite, keepCitations, keepSettledRecords, notedPayloads, observedVersion, settledRecords, type SettledRecords } from './observedLedger.js'
+import { citationsTaken, contentBeforeFirstWrite, keepCitations, keepSettledRecords, notedPayloads, observedTestRuns, observedVersion, settledRecords, type SettledRecords } from './observedLedger.js'
 import { symbolChanges, symbolsOf } from './symbols.js'
 
 const CHANGED_FILES_READ = 64
@@ -83,7 +84,45 @@ async function changedSymbolsOf(owner: OwnerKey, changed: readonly ChangedFile[]
   return observedChangedSymbols({ receipts: [...receipts], base: null, files })
 }
 
-const KEPT_FIRST: Record<CrewPayloadKind, number> = { merge_verdict: 0, changed_symbols: 1, lease_handoff: 2, cited_source: 3 }
+async function writtenAt(path: string): Promise<number | null> {
+  try {
+    return (await stat(path)).mtimeMs
+  } catch (error) {
+    if (isENOENT(error)) return null
+    throw error
+  }
+}
+
+async function diagnosticsOf(changed: readonly ChangedFile[]): Promise<ObservedPayload<'diagnostics'> | null> {
+  const errors = new Map<string, DiagnosticFact>()
+  const servers = new Set<string>()
+  const unchecked: string[] = []
+  let checked = 0
+  let served = false
+  for (const file of changed) {
+    const written = await writtenAt(file.absolute)
+    if (written === null) continue
+    const reports = publishedReportsFor(file.absolute)
+    if (reports.length > 0) served = true
+    const fresh = reports.filter(report => report.sinceWrite && report.at >= Math.floor(written))
+    if (fresh.length === 0) {
+      unchecked.push(file.path)
+      continue
+    }
+    checked++
+    for (const report of fresh) {
+      servers.add(report.serverName)
+      for (const found of report.file.diagnostics) {
+        if (found.severity !== 'Error') continue
+        const fact: DiagnosticFact = { path: file.path, line: found.range.start.line + 1, message: found.message, ...(found.code === undefined ? {} : { code: String(found.code) }), ...(found.source === undefined ? {} : { source: found.source }) }
+        errors.set(`${fact.path}\u0000${fact.line}\u0000${fact.message}`, fact)
+      }
+    }
+  }
+  return served ? observedDiagnostics({ servers: [...servers].sort(), errors: [...errors.values()], checked, unchecked }) : null
+}
+
+const KEPT_FIRST: Record<CrewPayloadKind, number> = { merge_verdict: 0, changed_symbols: 1, test_results: 2, diagnostics: 3, lease_handoff: 4, cited_source: 5 }
 
 function withinLimits(payloads: readonly ObservedPayload[]): ObservedPayload[] {
   const kept = new Set<ObservedPayload>()
@@ -137,7 +176,8 @@ async function settledOf(agentId: string, owner: OwnerKey, changed: readonly Cha
   const settled = settledRecords(owner, stamp)
   if (settled !== null) return settled
   const symbols = changed.length === 0 ? null : await part('changed_symbols', agentId, () => changedSymbolsOf(owner, changed))
-  const records: SettledRecords = { payloads: symbols === null ? [] : [symbols] }
+  const diagnosed = changed.length === 0 ? null : await part('diagnostics', agentId, () => diagnosticsOf(changed))
+  const records: SettledRecords = { payloads: [...(symbols === null ? [] : [symbols]), ...observedTestRuns(owner), ...(diagnosed === null ? [] : [diagnosed])] }
   keepSettledRecords(owner, stamp, records)
   return records
 }

@@ -9,7 +9,7 @@ export const CREW_FRAMES = {
     usage: 'usage', tokens: 'total_tokens', tools: 'tool_uses', duration: 'duration_ms', lastCalls: 'last_tool_calls',
     worktree: 'worktree', path: 'worktreePath', branch: 'worktreeBranch', head: 'worktreeHead', state: 'worktreeState',
   },
-  records: ['changed_symbols', 'lease_handoff', 'merge_verdict', 'cited_source'],
+  records: ['changed_symbols', 'test_results', 'diagnostics', 'lease_handoff', 'merge_verdict', 'cited_source'],
 } as const
 
 const GAP = '[\\s\\u200b-\\u200d\\u2060\\ufeff]+'

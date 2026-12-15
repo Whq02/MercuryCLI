@@ -38,6 +38,7 @@ import { buildCargoTestDebugPlan, buildGoTestDebugPlan, buildNodeRunnerDebugShim
 import type { ToolCallProgress } from '../kit/tool.js'
 import type { PermissionResult } from '../../permissions/rules/permissionResult.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
+import { noteObservedTestRun } from '../../crew/agent-results/observedLedger.js'
 import { MAIN_LANE, parseOwnerKey } from '../../engine/run-owner/ownerKey.js'
 import { computeWorkingTreeDigestAsync } from '../../platform/verification/verificationState.js'
 import type { Input, Output, RunInput } from './TestTool.js'
@@ -920,6 +921,7 @@ export const testCall: ToolCall<Input, Output> = async (input, context, canUseTo
   } catch (err) {
     op = { result: `${input.op} failed: ${(err as Error).message}`, outcome: 'failed' }
   }
+  if (op.record !== undefined && input.op !== 'report') noteObservedTestRun(ownerFromToolUseContext(context), op.record)
   const output: Output = {
     op: input.op,
     result: op.result,
