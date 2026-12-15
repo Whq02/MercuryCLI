@@ -50,7 +50,8 @@ export function expandPath(path: string, baseDir: string = defaultBaseDir()): st
   return (isAbsolute(native) ? normalize(native) : resolve(baseDir, native)).normalize('NFC')
 }
 
-export function localPath(path: string, platform: ReturnType<typeof getPlatform> = getPlatform()): string {
+export function localPath(path: string): string {
+  const platform: ReturnType<typeof getPlatform> = getPlatform()
   return normalizeLocalDevicePath(path, platform)
 }
 

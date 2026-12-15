@@ -64,7 +64,8 @@ export function getRecentReleaseNotes(
   }
 }
 
-export function getAllReleaseNotes(changelogContent: string = getStoredChangelogFromMemory()): Array<[string, string[]]> {
+export function getAllReleaseNotes(): Array<[string, string[]]> {
+  const changelogContent: string = getStoredChangelogFromMemory()
   try {
     const parsed = parseChangelog(changelogContent)
     return Object.entries(parsed)

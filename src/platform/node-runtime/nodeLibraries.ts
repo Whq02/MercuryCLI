@@ -13,7 +13,9 @@ function withoutEntry(value: string | undefined, entry: string): string | undefi
   return parts.length === 0 ? undefined : parts.join(':')
 }
 
-export function adoptNodeLibraries(env: NodeJS.ProcessEnv = process.env, execPath: string = process.execPath): void {
+export function adoptNodeLibraries(): void {
+  const env: NodeJS.ProcessEnv = process.env
+  const execPath: string = process.execPath
   const carried = env[CARRIED]
   if (!carried || !execPath.endsWith(`/${RUNTIME_PACK_PATH}/bin/node`)) return
   const own = join(dirname(dirname(execPath)), 'lib')
@@ -34,7 +36,8 @@ export function withoutNodeLibraries(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv 
   return child
 }
 
-export function withNodeLibraries(env: NodeJS.ProcessEnv, own: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function withNodeLibraries(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const own: NodeJS.ProcessEnv = process.env
   const carried = own[CARRIED]
   if (!carried) return env
   const theirs = env[LOADER_PATH]

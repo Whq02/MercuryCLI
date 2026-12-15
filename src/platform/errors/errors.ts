@@ -89,7 +89,8 @@ export function errorMessage(value: unknown): string {
   return String(value)
 }
 
-export function errorMessageWithCause(value: unknown, maxDepth = 3): string {
+export function errorMessageWithCause(value: unknown): string {
+  const maxDepth = 3
   const parts: string[] = [errorMessage(value)]
   let cursor: unknown = value
   for (let i = 0; i < maxDepth; i++) {

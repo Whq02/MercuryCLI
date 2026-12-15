@@ -46,7 +46,8 @@ type IndexSearchable = {
   indexOf(needle: string, start?: number): number
 }
 
-export function countCharInString(haystack: IndexSearchable, char: string, start = 0): number {
+export function countCharInString(haystack: IndexSearchable, char: string): number {
+  const start = 0
   let count = 0
   let index = haystack.indexOf(char, start)
   while (index >= 0) {

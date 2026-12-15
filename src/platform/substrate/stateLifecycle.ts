@@ -275,7 +275,8 @@ async function readBuildManifest(dir: string, facts: InstalledBuildFacts): Promi
   if (typeof node === 'string') facts.nodeVersions.add(node.startsWith('v') ? node : `v${node}`)
 }
 
-export async function installedBuildFacts(home: string = getMercuryHome()): Promise<InstalledBuildFacts> {
+export async function installedBuildFacts(): Promise<InstalledBuildFacts> {
+  const home: string = getMercuryHome()
   const facts: InstalledBuildFacts = { versions: new Set([MERCURY_VERSION]), nodeVersions: new Set([process.version]) }
   const { resolveLayoutRoots } = await import('../update-channel/installLayout.js')
   const versionsDir = resolveLayoutRoots().versionsDir

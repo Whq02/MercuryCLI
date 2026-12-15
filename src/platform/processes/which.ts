@@ -16,7 +16,8 @@ function normalize(result: string | null): string | null {
   return trimmed === '' ? null : trimmed
 }
 
-export function spawnableSpellings(command: string, platform: string = process.platform): string[] {
+export function spawnableSpellings(command: string): string[] {
+  const platform: string = process.platform
   return spawnableCommandSpellings(command, platform)
 }
 

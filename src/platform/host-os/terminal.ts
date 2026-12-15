@@ -2,9 +2,8 @@ export function terminalSupportsJobControl(platform: NodeJS.Platform = process.p
   return platform !== 'win32'
 }
 
-export function terminalTitleTransport(
-  platform: NodeJS.Platform = process.platform,
-): 'process-title' | 'osc' {
+export function terminalTitleTransport(): 'process-title' | 'osc' {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' ? 'process-title' : 'osc'
 }
 
@@ -28,12 +27,13 @@ export function isLegacyWindowsConsole(
 
 export function isWindowsTerminalHost(
   env: Record<string, string | undefined>,
-  platform: NodeJS.Platform = process.platform,
 ): boolean {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' || Boolean(env.WT_SESSION)
 }
 
-export function consoleSizeNeedsPolling(platform: NodeJS.Platform = process.platform): boolean {
+export function consoleSizeNeedsPolling(): boolean {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
 }
 

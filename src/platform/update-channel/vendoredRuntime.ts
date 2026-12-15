@@ -166,7 +166,8 @@ function stripExtendedLengthPrefix(path: string): string {
   return path
 }
 
-export function runningBundlePayloadDir(argv1: string | undefined = process.argv[1]): string | null {
+export function runningBundlePayloadDir(): string | null {
+  const argv1: string | undefined = process.argv[1]
   if (!argv1 || !argv1.endsWith('.mjs')) return null
   return process.platform === 'win32' ? pathWin32.dirname(stripExtendedLengthPrefix(argv1)) : dirname(argv1)
 }

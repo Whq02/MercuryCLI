@@ -23,9 +23,8 @@ const WIN32_EDITOR_CANDIDATES = [
   'windsurf.cmd',
 ]
 
-export function editorCliCandidates(
-  platform: NodeJS.Platform = process.platform,
-): { candidates: string[]; execShell: boolean } {
+export function editorCliCandidates(): { candidates: string[]; execShell: boolean } {
+  const platform: NodeJS.Platform = process.platform
   if (platform === 'win32') {
     return { candidates: [...WIN32_EDITOR_CANDIDATES], execShell: true }
   }
@@ -238,7 +237,8 @@ export function agyDefaultPlace(
   return path.join(home, '.local', 'bin', 'agy')
 }
 
-export function agyInstallCommand(platform: NodeJS.Platform = process.platform): string {
+export function agyInstallCommand(): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
     ? 'irm https://antigravity.google/cli/install.ps1 | iex'
     : 'curl -fsSL https://antigravity.google/cli/install.sh | bash'

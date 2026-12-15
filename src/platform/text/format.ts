@@ -154,9 +154,9 @@ function timeZoneAbbreviation(date: Date): string {
 
 export function formatResetTime(
   timestampSeconds: number | undefined,
-  showTimezone = false,
-  showTime = true,
 ): string | undefined {
+  const showTimezone = false
+  const showTime = true
   if (!timestampSeconds) return undefined
   const date = new Date(timestampSeconds * 1000)
   const now = new Date()

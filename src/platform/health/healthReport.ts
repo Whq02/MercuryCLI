@@ -51,7 +51,8 @@ function gitLogSubjects(dir: string, limit: number): Promise<string[] | null> {
   })
 }
 
-function homeRepositoryRemovalWords(dir: string, platform: NodeJS.Platform = process.platform): { inspect: string; remove: string } {
+function homeRepositoryRemovalWords(dir: string): { inspect: string; remove: string } {
+  const platform: NodeJS.Platform = process.platform
   const inside = isHomeDirectory(dir) ? [] : [basename(dir)]
   return homeRepoRemovalCommands(inside, platform)
 }

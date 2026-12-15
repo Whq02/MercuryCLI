@@ -43,6 +43,7 @@ export async function openBrowser(url: string, onError?: (error: string) => void
   }
 }
 
-export function tabsOpenBehindTheOneOnShow(platform: NodeJS.Platform = process.platform): boolean {
+export function tabsOpenBehindTheOneOnShow(): boolean {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'darwin'
 }

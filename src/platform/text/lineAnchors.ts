@@ -119,9 +119,9 @@ function neighborhoodRows(
   domainLines: string[],
   spanStart: number,
   spanEnd: number,
-  context: number = NEIGHBORHOOD_CONTEXT_LINES,
-  cap: number = NEIGHBORHOOD_ROW_CAP,
 ): string[] {
+  const context: number = NEIGHBORHOOD_CONTEXT_LINES
+  const cap: number = NEIGHBORHOOD_ROW_CAP
   if (domainLines.length === 0) return []
   const from = Math.max(1, Math.min(spanStart, spanEnd) - context)
   const to = Math.min(domainLines.length, Math.max(spanStart, spanEnd) + context)
@@ -198,9 +198,9 @@ function findRelocationCandidates(
   domainLines: string[],
   expectedHash: string,
   aim: number,
-  radius: number = RELOCATION_SEARCH_RADIUS,
-  cap: number = RELOCATION_CANDIDATE_CAP,
 ): number[] {
+  const radius: number = RELOCATION_SEARCH_RADIUS
+  const cap: number = RELOCATION_CANDIDATE_CAP
   const from = Math.max(1, aim - radius)
   const to = Math.min(domainLines.length, aim + radius)
   const hits: number[] = []

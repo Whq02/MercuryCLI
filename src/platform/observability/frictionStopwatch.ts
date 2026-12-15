@@ -43,15 +43,15 @@ export function recordBootInteractive(nowUptimeMs: number = process.uptime() * 1
 
 export function markTransitionStart(
   name: Exclude<FrictionTransition, 'boot-interactive'>,
-  atMs: number = Date.now(),
 ): void {
+  const atMs: number = Date.now()
   slots[name].pendingStartMs = atMs
 }
 
 export function markTransitionEnd(
   name: Exclude<FrictionTransition, 'boot-interactive'>,
-  atMs: number = Date.now(),
 ): void {
+  const atMs: number = Date.now()
   const slot = slots[name]
   if (slot.pendingStartMs === null) return
   pushSample(slot, atMs - slot.pendingStartMs)

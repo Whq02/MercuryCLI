@@ -41,7 +41,9 @@ export const USAGE_ERROR_CODES = new Set([
   'commander.excessArguments',
   'commander.conflictingOption',
 ])
-function promptMistakenForOptionHint(message: string | undefined, cliName = binaryName(), launcher = flagEnv('MERCURY_LAUNCHER')): string | null {
+function promptMistakenForOptionHint(message: string | undefined): string | null {
+  const cliName = binaryName()
+  const launcher = flagEnv('MERCURY_LAUNCHER')
   const quoted = /unknown option '([^']*)'/.exec(message ?? '')?.[1]
   if (quoted === undefined || !/\s/.test(quoted.trim())) return null
   const hint = `that looks like a prompt that begins with "-", so the parser read it as an option — put it after the option boundary: ${cliName} run -- ${JSON.stringify(quoted)}`

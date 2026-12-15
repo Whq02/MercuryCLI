@@ -16,7 +16,8 @@ type GuardMessage = { kind: 'spawned'; pid: number } | { kind: 'spawn-error'; me
 
 const MSYS_COUNTS_A_SIGNAL_BY = 256
 
-function statusAnMsysShellLeaves(status: number, underMsys: boolean, platform: string = process.platform): number {
+function statusAnMsysShellLeaves(status: number, underMsys: boolean): number {
+  const platform: string = process.platform
   return msysSignalExitCode(status, underMsys, platform)
 }
 

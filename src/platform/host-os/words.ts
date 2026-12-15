@@ -4,32 +4,38 @@ import { escapeForPowershellSingleQuotes } from '../shell/powershellLiteral.js'
 const POSIX_BACKSLASHED = /[\\"]/g
 const POSIX_SPLICED = /[$`!]/g
 
-export function platformDisplayName(platform: string = process.platform): string {
+export function platformDisplayName(): string {
+  const platform: string = process.platform
   if (platform === 'darwin') return 'macOS'
   if (platform === 'win32') return 'Windows'
   if (platform === 'linux') return 'Linux'
   return platform
 }
 
-export function platformKernelLine(platform: NodeJS.Platform = process.platform): string {
+export function platformKernelLine(): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' ? `${osVersion()} ${release()}` : `${osType()} ${release()}`
 }
 
-export function systemBashLabel(platform: NodeJS.Platform = process.platform): string {
+export function systemBashLabel(): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' ? 'an installed bash' : "the system's bash"
 }
 
-export function clearEnvVarCommandWords(varName: string, platform: NodeJS.Platform = process.platform): string {
+export function clearEnvVarCommandWords(varName: string): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
     ? `clear ${varName} (PowerShell: Remove-Item Env:\\${varName} · cmd: set ${varName}=)`
     : `unset ${varName}`
 }
 
-export function portListenerLookupCommand(port: number, platform: NodeJS.Platform = process.platform): string {
+export function portListenerLookupCommand(port: number): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' ? `netstat -ano | findstr :${port}` : `lsof -ti:${port} -sTCP:LISTEN`
 }
 
-export function editorNotConfiguredWords(filePath: string, platform: NodeJS.Platform = process.platform): string {
+export function editorNotConfiguredWords(filePath: string): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
     ? `written to ${filePath} — set EDITOR (or VISUAL) to open it`
     : `written to ${filePath} — set $EDITOR to open it`
@@ -73,7 +79,8 @@ export function mercuryInstallUpdateCommand(invokedPath: string, platform: strin
     : 'curl -fsSL https://mercury-cli.ai/install.sh | sh'
 }
 
-export function supportedTerminalHintSuffix(platform: NodeJS.Platform = process.platform): string {
+export function supportedTerminalHintSuffix(): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' ? ' (the stable Windows Terminal or your editor’s integrated terminal; PowerShell 7 preferred)' : ''
 }
 
@@ -89,13 +96,15 @@ export function desktopGrantWordsForPlatform(platform: string = process.platform
   return 'an X11 session with DISPLAY set; Wayland sessions are refused'
 }
 
-export function brushPackRemedyWords(platform: NodeJS.Platform = process.platform): string {
+export function brushPackRemedyWords(): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
     ? 'Build the pack: bun run scripts/vendor/build-brush.ts, then rebuild — a release archive carries it.'
     : 'Fetch the pack: bun run scripts/vendor/fetch-brush.ts, then rebuild.'
 }
 
-export function modelBankCandidateWords(platform: NodeJS.Platform = process.platform): string {
+export function modelBankCandidateWords(): string {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
     ? '~\\mercury-model-bank or ~\\models'
     : '~/mercury-model-bank, ~/models, /Volumes/*/mercury-model-bank or /mnt/*/mercury-model-bank'

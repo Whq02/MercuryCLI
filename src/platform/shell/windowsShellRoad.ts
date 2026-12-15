@@ -138,7 +138,8 @@ function gitProgramsDir(bashPath: string): string {
   return basename(holder).toLowerCase() === 'bin' && basename(parent).toLowerCase() === 'usr' ? holder : join(parent, 'usr', 'bin')
 }
 
-function describeBashCandidate(path: string, fileExists: (file: string) => boolean = existsSync): BashCandidate {
+function describeBashCandidate(path: string): BashCandidate {
+  const fileExists: (file: string) => boolean = existsSync
   const dir = gitProgramsDir(path)
   return { path, runtimeBeside: fileExists(join(dir, POSIX_RUNTIME_FILE)), programsMissing: BASH_COMPANION_PROGRAMS.filter(name => !fileExists(join(dir, `${name}.exe`))) }
 }
@@ -188,7 +189,8 @@ export function withGitPrograms(env: NodeJS.ProcessEnv, world?: ProgramsWorld | 
   return programs.from === 'git' || programs.from === 'pack' ? { ...env, [programs.key]: programs.path } : env
 }
 
-function withProgramsFirst(env: NodeJS.ProcessEnv, dir: string, platform: string = process.platform): NodeJS.ProcessEnv {
+function withProgramsFirst(env: NodeJS.ProcessEnv, dir: string): NodeJS.ProcessEnv {
+  const platform: string = process.platform
   const key = pathKeyOf(env, platform)
   const rest = env[key] ?? ''
   const separator = pathDelimiter(platform)

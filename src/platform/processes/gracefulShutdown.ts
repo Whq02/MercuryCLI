@@ -564,8 +564,8 @@ export async function crashShutdown(exitCode: number): Promise<void> {
 const EXIT_QUIESCENCE_MS = 400
 async function quiesceCleanupBeforeExit(
   cleanupRun: Promise<unknown>,
-  graceMs: number = EXIT_QUIESCENCE_MS,
 ): Promise<void> {
+  const graceMs: number = EXIT_QUIESCENCE_MS
   await withDeadline(cleanupRun.catch(passedOver), graceMs, () => undefined)
 }
 
@@ -579,7 +579,8 @@ function wakePressureWaiters(pressure: PressureState): void {
   for (const wake of waiters) wake()
 }
 
-function observeStdoutPressure(stdout: PressureObserved = process.stdout): void {
+function observeStdoutPressure(): void {
+  const stdout: PressureObserved = process.stdout
   if (stdoutPressure.has(stdout)) return
   const pressure: PressureState = { pending: false, readerGone: false, waiters: new Set() }
   stdoutPressure.set(stdout, pressure)
@@ -647,10 +648,9 @@ function waitForStdoutEvent(
   })
 }
 
-async function drainPipedStdoutForExit(
-  stdout: DrainableStdout = process.stdout,
-  pollMs: number = STDOUT_DRAIN_POLL_MS,
-): Promise<{ drained: boolean; remainingBytes: number }> {
+async function drainPipedStdoutForExit(): Promise<{ drained: boolean; remainingBytes: number }> {
+  const stdout: DrainableStdout = process.stdout
+  const pollMs: number = STDOUT_DRAIN_POLL_MS
   if (stdout.isTTY) return { drained: true, remainingBytes: 0 }
   const pressure = stdoutPressure.get(stdout)
   const readerGone = (): boolean => pressure?.readerGone === true

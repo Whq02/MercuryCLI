@@ -173,7 +173,8 @@ export function getUsageForModel(modelName: string): ModelUsage | undefined {
   return usageLedger.modelUsage[modelName]
 }
 
-export function setHasUnknownModelCost(value: boolean = true): void {
+export function setHasUnknownModelCost(): void {
+  const value: boolean = true
   usageLedger.hasUnknownModelCost = value
 }
 

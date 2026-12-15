@@ -14,8 +14,8 @@ export function machineJsonFromText(
 export function machineJsonText(
   value: unknown,
   space?: number,
-  out: { isTTY?: boolean } = process.stdout,
-  platform: string = process.platform,
 ): string {
+  const out: { isTTY?: boolean } = process.stdout
+  const platform: string = process.platform
   return machineJsonFromText(jsonStringify(value, null, space) ?? 'null', out, platform)
 }

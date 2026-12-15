@@ -176,7 +176,8 @@ function ownCommandWord(facts: OwnCommandFacts): string {
   return `${quote(node)} ${quote(bundle)}`
 }
 
-export function ownCommand(roots: LayoutRoots, provenanceKind: string, resolveCommand: (name: string) => string | null = whichSync): string {
+export function ownCommand(roots: LayoutRoots, provenanceKind: string): string {
+  const resolveCommand: (name: string) => string | null = whichSync
   const found = commandOnPath(roots, resolveCommand)
   if (provenanceKind === 'managed' && roots.isWindows && (notMercurysOnPath(roots, found) !== null || (found.state === 'stable' && notMercurys(roots).length > 0))) return basename(roots.shimPath)
   return ownCommandWord({

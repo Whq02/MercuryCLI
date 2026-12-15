@@ -36,7 +36,8 @@ const cim = (command: string): Promise<{ stdout: string; code: number }> => {
   return exe === null ? Promise.resolve({ stdout: '', code: 1 }) : execFileNoThrow(exe, ['-NoProfile', '-NonInteractive', '-Command', command], { timeout: READ_TIMEOUT_MS, preserveOutputOnError: false, useCwd: false })
 }
 
-function toolShellStamped(env: NodeJS.ProcessEnv = process.env): boolean {
+function toolShellStamped(): boolean {
+  const env: NodeJS.ProcessEnv = process.env
   return env.MERCURY === '1' || env.AGENT === '1' || env.AI_AGENT === 'mercury' || env.MERCURY_HOOK_EVENT !== undefined
 }
 

@@ -1355,7 +1355,8 @@ function sayShimNotices(roots: LayoutRoots, look: NativeLook, members: readonly 
   }
 }
 
-export function writeShimSet(roots: LayoutRoots, opts: ShimWriteOptions = {}): ShimSetOutcome {
+export function writeShimSet(roots: LayoutRoots): ShimSetOutcome {
+  const opts: ShimWriteOptions = {}
   mkdirSync(roots.binDir, { recursive: true })
   const look = lookNative(roots)
   const members = writeShimMembers(roots, look, opts)
@@ -1565,7 +1566,8 @@ const UNINSTALL_AFTER_EXIT_SCRIPT = [
   'if ($env:MERCURY_UNINSTALL_READY) { Remove-Item -LiteralPath $env:MERCURY_UNINSTALL_READY -Force -ErrorAction SilentlyContinue }',
 ].join('\n')
 
-function startDetachedAndAwaitWord(file: string, args: string[], env: NodeJS.ProcessEnv, word: string, tenths: number = 150): boolean {
+function startDetachedAndAwaitWord(file: string, args: string[], env: NodeJS.ProcessEnv, word: string): boolean {
+  const tenths: number = 150
   try {
     const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true, cwd: homedir(), env: { ...env, MERCURY_UNINSTALL_READY: word } })
     child.on('error', () => {})

@@ -19,7 +19,8 @@ function localDayFilename(date: Date = new Date()): string {
   return `${year}-${month}-${day}.jsonl`
 }
 
-function getErrorsPath(now: Date = new Date()): string {
+function getErrorsPath(): string {
+  const now: Date = new Date()
   return join(CACHE_PATHS.errors(), localDayFilename(now))
 }
 

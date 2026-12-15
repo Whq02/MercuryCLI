@@ -46,7 +46,8 @@ function request(way: 'protect' | 'unprotect', bytes: Buffer): string {
   return `${way}\n${bytes.toString('base64')}\n`
 }
 
-export function createDpapiProtector(timeoutMs: number = 10_000): SystemProtector {
+export function createDpapiProtector(): SystemProtector {
+  const timeoutMs: number = 10_000
   function answerOf(run: Run): ProtectorAnswer {
     const refusal = (why: string, final: boolean): ProtectorAnswer => ({ ok: false, why: `DPAPI through PowerShell: ${why}`, final })
     if (run.silent) return refusal(`PowerShell did not answer within ${timeoutMs} ms`, false)

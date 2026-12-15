@@ -120,7 +120,8 @@ interface EntryCount {
   unreadable?: number
 }
 
-export function countEntriesBounded(dir: string, ceiling: number = PROJECT_ENTRY_CEILING): EntryCount {
+export function countEntriesBounded(dir: string): EntryCount {
+  const ceiling: number = PROJECT_ENTRY_CEILING
   let count = 0
   let unreadable = 0
   const stack: string[] = [dir]

@@ -435,7 +435,8 @@ type LoginFilesRead = { files: string; only: string; asked: string; other: strin
 
 const BASH_READS: LoginFilesRead = { files: LOGIN_FILES, only: INTERACTIVE_ONLY, asked: '`bash -l -c true`', other: '`exec zsh -l`' }
 
-function zshReads(dotDir: string | undefined = subprocessEnv().ZDOTDIR): LoginFilesRead {
+function zshReads(): LoginFilesRead {
+  const dotDir: string | undefined = subprocessEnv().ZDOTDIR
   const home = homedir()
   const at = dotDir === undefined || dotDir === '' ? '~' : (dotDir === home || dotDir.startsWith(`${home}/`) ? `~${dotDir.slice(home.length)}` : dotDir).replace(/\/+$/, '')
   return {

@@ -57,7 +57,8 @@ interface ScratchLeftover extends ScratchLease {
   sizeBytes: number
 }
 
-function dirSizeBytes(root: string, budget = 20_000): number {
+function dirSizeBytes(root: string): number {
+  const budget = 20_000
   let total = 0
   let visited = 0
   const stack = [root]

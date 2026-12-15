@@ -286,11 +286,13 @@ function msysRuntimesOf(spawnfile: string, fileExists: (file: string) => boolean
   return [holder, pathWin32.join(holder, '..', 'usr', 'bin')].filter(dir => fileExists(pathWin32.join(dir, 'msys-2.0.dll')) || fileExists(pathWin32.join(dir, 'cygwin1.dll')))
 }
 
-export function runsInAnMsysRuntime(spawnfile: string | undefined, fileExists: (file: string) => boolean = existsSync): boolean {
+export function runsInAnMsysRuntime(spawnfile: string | undefined): boolean {
+  const fileExists: (file: string) => boolean = existsSync
   return typeof spawnfile === 'string' && pathWin32.isAbsolute(spawnfile) && msysRuntimesOf(spawnfile, fileExists).length > 0
 }
 
-function msysTableReaderOf(spawnfile: string | undefined, fileExists: (file: string) => boolean = existsSync): MsysTableReader | undefined {
+function msysTableReaderOf(spawnfile: string | undefined): MsysTableReader | undefined {
+  const fileExists: (file: string) => boolean = existsSync
   if (typeof spawnfile !== 'string' || !pathWin32.isAbsolute(spawnfile)) return undefined
   const runtimes = msysRuntimesOf(spawnfile, fileExists)
   const ps = runtimes.map(dir => pathWin32.join(dir, 'ps.exe')).find(file => fileExists(file))
@@ -623,7 +625,8 @@ export function killProcessGroup(
   void end.then(settled, settled)
 }
 
-export function endProcessGroupOnly(groupId: number, signal: NodeJS.Signals = 'SIGKILL'): void {
+export function endProcessGroupOnly(groupId: number): void {
+  const signal: NodeJS.Signals = 'SIGKILL'
   if (!Number.isInteger(groupId) || groupId <= 1 || groupId === process.pid || groupId === ownProcessGroup) return
   try {
     process.kill(-groupId, signal)
@@ -691,13 +694,15 @@ export async function birthAfter(pid: number, mark: BirthMark | null): Promise<n
   return born === null || born < mark.at || (born === mark.at && pid <= mark.pid) ? null : born
 }
 
-export async function endProcessBornAfter(pid: number, mark: BirthMark | null, signal: NodeJS.Signals = 'SIGTERM'): Promise<boolean> {
+export async function endProcessBornAfter(pid: number, mark: BirthMark | null): Promise<boolean> {
+  const signal: NodeJS.Signals = 'SIGTERM'
   if ((await birthAfter(pid, mark)) === null) return false
   signalPid(pid, signal)
   return true
 }
 
-export function endProcessBornAt(pid: number, at: number, signal: NodeJS.Signals = 'SIGTERM'): boolean {
+export function endProcessBornAt(pid: number, at: number): boolean {
+  const signal: NodeJS.Signals = 'SIGTERM'
   if (readBirthNow(pid) !== at) return false
   signalPid(pid, signal)
   return true

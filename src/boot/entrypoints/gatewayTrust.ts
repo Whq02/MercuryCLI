@@ -17,8 +17,8 @@ const GATEWAY_TLS_PROBE_TIMEOUT_MS = 3000
 
 function probeGatewayTlsFingerprint(
   gatewayUrl: string,
-  timeoutMs: number = GATEWAY_TLS_PROBE_TIMEOUT_MS,
 ): Promise<{ hostname: string; fingerprint: string }> {
+  const timeoutMs: number = GATEWAY_TLS_PROBE_TIMEOUT_MS
   const parsed = new URL(gatewayUrl)
   const hostname = parsed.hostname
 

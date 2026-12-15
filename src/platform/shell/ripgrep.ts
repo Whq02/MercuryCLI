@@ -598,8 +598,8 @@ const roundedCountMemo = new Map<string, Promise<number | undefined>>()
 export function countFilesRoundedRg(
   dirPath: string,
   abortSignal: AbortSignal,
-  ignorePatterns: string[] = [],
 ): Promise<number | undefined> {
+  const ignorePatterns: string[] = []
   const key = `${dirPath}\0${ignorePatterns.join('\0')}`
   const known = roundedCountMemo.get(key)
   if (known) return known

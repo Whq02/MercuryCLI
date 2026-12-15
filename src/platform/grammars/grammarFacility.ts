@@ -365,7 +365,8 @@ function collectErrorRegions(root: TSNode): ParseErrorRegion[] {
   return errors
 }
 
-function collectParseErrors(root: TSNode, cap = 3): string[] {
+function collectParseErrors(root: TSNode): string[] {
+  const cap = 3
   const errors: string[] = []
   const stack: TSNode[] = [root]
   let visited = 0

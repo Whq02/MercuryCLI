@@ -27,7 +27,8 @@ export function cpuFloorRefusal(probe: Exclude<CpuFloorProbe, { state: 'met' }>,
   return `this CPU lacks ${probe.missing.map(f => f.toUpperCase()).join(', ')} — the on-device transcriber needs ${floor}`
 }
 
-export function cpuFloorRoadWords(probe: CpuFloorProbe, arch: string = process.arch): string {
+export function cpuFloorRoadWords(probe: CpuFloorProbe): string {
+  const arch: string = process.arch
   const floor = cpuFloorWords(arch)
   if (probe.state !== 'met') return cpuFloorRefusal(probe, arch)
   if (probe.via === 'architecture') return `${floor} — met by the architecture`

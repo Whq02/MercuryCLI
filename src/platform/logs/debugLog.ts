@@ -78,8 +78,8 @@ let pendingMaintenance: Promise<void> = Promise.resolve()
 async function maybeRotateDebugLog(
   path: string,
   addedBytes: number,
-  maxBytes: number = MAX_DEBUG_LOG_BYTES,
 ): Promise<void> {
+  const maxBytes: number = MAX_DEBUG_LOG_BYTES
   const fs = getFsImplementation()
   if (trackedLogSize === null || trackedLogPath !== path) {
     trackedLogPath = path

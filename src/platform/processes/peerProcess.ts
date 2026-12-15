@@ -11,7 +11,8 @@ type PeerReader = (fd: number) => PeerReading
 const PEER_ROADS = { darwin: 'kernel', linux: 'kernel', win32: 'pipe' } as const satisfies Partial<Record<NodeJS.Platform, 'kernel' | 'pipe'>>
 type PeerRoad = (typeof PEER_ROADS)[keyof typeof PEER_ROADS] | 'none'
 
-export function peerRoad(platform: NodeJS.Platform = process.platform): PeerRoad {
+export function peerRoad(): PeerRoad {
+  const platform: NodeJS.Platform = process.platform
   return Object.hasOwn(PEER_ROADS, platform) ? PEER_ROADS[platform as keyof typeof PEER_ROADS] : 'none'
 }
 

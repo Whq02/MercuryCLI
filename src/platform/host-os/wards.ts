@@ -8,7 +8,9 @@ export function wardNormalizedSlashedPath(text: string, platform: NodeJS.Platfor
   return platform === 'win32' ? text.replace(/\\/g, '/').toLowerCase() : text.replace(/\\/g, '/')
 }
 
-export function wardEnvHomePath(env: NodeJS.ProcessEnv = hostEnv(), platform: NodeJS.Platform = process.platform): string | undefined {
+export function wardEnvHomePath(): string | undefined {
+  const env: NodeJS.ProcessEnv = hostEnv()
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE
 }
 
@@ -20,7 +22,8 @@ export function wardPosixWorldCwd(cwd: string, platform: NodeJS.Platform = proce
   return platform === 'win32' ? undefined : cwd
 }
 
-export function wardUsesWindowsDeletePatterns(platform: NodeJS.Platform = process.platform): boolean {
+export function wardUsesWindowsDeletePatterns(): boolean {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32'
 }
 

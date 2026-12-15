@@ -15,9 +15,8 @@ function bootAttemptsPath(home: string = getMercuryHome()): string {
   return join(home, 'boot-attempts.json')
 }
 
-export function readBootAttemptResidue(
-  home: string = getMercuryHome(),
-): BootAttemptResidue | null {
+export function readBootAttemptResidue(): BootAttemptResidue | null {
+  const home: string = getMercuryHome()
   try {
     const p = bootAttemptsPath(home)
     if (!existsSync(p)) return null
@@ -35,7 +34,8 @@ export function readBootAttemptResidue(
   }
 }
 
-export function clearBootAttempts(home: string = getMercuryHome()): void {
+export function clearBootAttempts(): void {
+  const home: string = getMercuryHome()
   const p = bootAttemptsPath(home)
   try {
     rmSync(p, { force: true })

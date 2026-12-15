@@ -396,7 +396,8 @@ export function isNpmWrapperCommand(commandPath: string, isWindows = process.pla
   return npmPackageDirOf(strip(realpathSafe(strip(commandPath))), isWindows) !== null
 }
 
-export function npmPackageJsonOf(p: Pick<InstallProvenanceV1, 'kind' | 'invokedPath'>, isWindows = process.platform === 'win32'): string | null {
+export function npmPackageJsonOf(p: Pick<InstallProvenanceV1, 'kind' | 'invokedPath'>): string | null {
+  const isWindows = process.platform === 'win32'
   if (p.kind !== 'npm') return null
   const dir = npmPackageDirOf(p.invokedPath, isWindows)
   return dir === null ? null : (isWindows ? pathWin32.join : join)(dir, 'package.json')

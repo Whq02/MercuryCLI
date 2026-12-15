@@ -106,11 +106,10 @@ export function shownEditorValue(value: string, max: number = SHOWN_VALUE_MAX): 
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed
 }
 
-export function resolveExternalEditor(
-  editor: string | undefined = getExternalEditor(),
-  variable: EditorVariable = editorVariable(),
-  world: LookupWorld = hostLookupWorld(),
-): EditorResolution {
+export function resolveExternalEditor(): EditorResolution {
+  const editor: string | undefined = getExternalEditor()
+  const variable: EditorVariable = editorVariable()
+  const world: LookupWorld = hostLookupWorld()
   const value = editor?.trim() ?? ''
   if (value === '') return { ok: false, reason: 'none' }
   const { executable, args } = parseEditorCommand(value, world)

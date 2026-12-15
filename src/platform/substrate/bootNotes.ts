@@ -28,7 +28,8 @@ function launcherNotesPath(configHome: string = getMercuryHome()): string {
   return join(configHome, 'boot-notes.json')
 }
 
-export function collectLauncherNotes(configHome: string = getMercuryHome()): void {
+export function collectLauncherNotes(): void {
+  const configHome: string = getMercuryHome()
   const path = launcherNotesPath(configHome)
   try {
     if (!existsSync(path)) return

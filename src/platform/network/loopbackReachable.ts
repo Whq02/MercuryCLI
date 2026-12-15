@@ -1,7 +1,8 @@
 import * as net from 'node:net'
 import { startTimeout, stopTimeout } from '../async/timers.js'
 
-export function probeLoopbackPortReachable(port: number, timeoutMs = 400): Promise<boolean> {
+export function probeLoopbackPortReachable(port: number): Promise<boolean> {
+  const timeoutMs = 400
   return new Promise(resolve => {
     const socket = net.connect({ host: '127.0.0.1', port })
     const timer = startTimeout(() => {

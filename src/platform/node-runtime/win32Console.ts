@@ -37,10 +37,11 @@ export interface Win32ConsoleSyscalls {
   chcp: (arg?: string) => string | null
 }
 
-function chcpSpawnShape(env: Record<string, string | undefined> = hostEnv()): {
+function chcpSpawnShape(): {
   exe: string
   options: { encoding: 'utf8'; timeout: number; windowsHide: false; env: NodeJS.ProcessEnv }
 } {
+  const env: Record<string, string | undefined> = hostEnv()
   const SystemRoot = env.SystemRoot || 'C:\\Windows'
   return {
     exe: join(SystemRoot, 'System32', 'chcp.com'),

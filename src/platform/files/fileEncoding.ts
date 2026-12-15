@@ -4,7 +4,8 @@ import { detectEncodingForResolvedPath } from './syncFileRead.js'
 import { getFsImplementation, safeResolvePath } from './fsOperations.js'
 import { logError } from '../logs/errorLog.js'
 
-export function needsPowerShellBom(filePath: string, platform: NodeJS.Platform = process.platform): boolean {
+export function needsPowerShellBom(filePath: string): boolean {
+  const platform: NodeJS.Platform = process.platform
   return platform === 'win32' && /\.(?:ps1|psm1|psd1)$/i.test(filePath)
 }
 

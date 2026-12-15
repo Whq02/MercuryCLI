@@ -105,15 +105,14 @@ export interface FaceNoticeDeps {
   enabled: () => boolean
 }
 
-export function takeFaceUpdateNotice(
-  deps: FaceNoticeDeps = {
+export function takeFaceUpdateNotice(): string | null {
+  const deps: FaceNoticeDeps = {
     readCache: () => readUpdateNoticeCache(),
     writeCache: cache => writeUpdateNoticeCache(cache),
     runningVersion: MACRO.VERSION,
     installedVersion: () => installedVersionFor(resolveLayoutRoots()),
     enabled: () => flagEnabled('MERCURY_UPDATE_NOTICE'),
-  },
-): string | null {
+  }
   if (!deps.enabled() || nixInstallRoot() !== null) return null
   const cache = deps.readCache()
   const installed = deps.installedVersion ? deps.installedVersion() : null
@@ -123,11 +122,13 @@ export function takeFaceUpdateNotice(
   return faceUpdateNoticeText(version)
 }
 
-function updateNoticeCachePath(home: string = getMercuryHome()): string {
+function updateNoticeCachePath(): string {
+  const home: string = getMercuryHome()
   return join(home, UPDATE_NOTICE_CACHE_FILE)
 }
 
-function readUpdateNoticeCache(path: string = updateNoticeCachePath()): UpdateNoticeCacheV1 | null {
+function readUpdateNoticeCache(): UpdateNoticeCacheV1 | null {
+  const path: string = updateNoticeCachePath()
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<UpdateNoticeCacheV1>
     if (raw.schema !== 1 || typeof raw.checkedAtMs !== 'number' || typeof raw.runningVersion !== 'string') return null
@@ -149,7 +150,8 @@ function readUpdateNoticeCache(path: string = updateNoticeCachePath()): UpdateNo
   }
 }
 
-function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1, path: string = updateNoticeCachePath()): void {
+function writeUpdateNoticeCache(cache: UpdateNoticeCacheV1): void {
+  const path: string = updateNoticeCachePath()
   try {
     mkdirSync(join(path, '..'), { recursive: true })
     const tmp = `${path}.tmp-${process.pid}`
@@ -207,7 +209,8 @@ async function runQuietUpdateCheck(deps: QuietCheckDeps): Promise<QuietCheckResu
   return 'failed'
 }
 
-export function quietUpdateCheckArmed(env: NodeJS.ProcessEnv = hostEnv()): boolean {
+export function quietUpdateCheckArmed(): boolean {
+  const env: NodeJS.ProcessEnv = hostEnv()
   return flagEnabled('MERCURY_UPDATE_NOTICE') && getEssentialTrafficOnlyReason(env) === null
 }
 

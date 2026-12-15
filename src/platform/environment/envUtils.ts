@@ -28,7 +28,8 @@ export function mercuryHomeIn(env: Readonly<Record<string, string | undefined>>)
   return named === undefined ? null : canonicalHomeSpelling(named)
 }
 
-export function canonicalHomeSpelling(raw: string, platform: string = process.platform): string {
+export function canonicalHomeSpelling(raw: string): string {
+  const platform: string = process.platform
   return canonicalHomePathSpelling(raw, platform)
 }
 
