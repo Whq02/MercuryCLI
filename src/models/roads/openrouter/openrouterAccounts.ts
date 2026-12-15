@@ -7,7 +7,6 @@ import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { durableAtomicPublishSync } from '../../../platform/substrate/durablePublish.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
-import { refuseProofWriteIntoAccountStore } from '../proofHomeGuard.js'
 import { recordSignIn, noteCredentialChange } from '../../sign-in/account-ledger/signInLedger.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
@@ -74,7 +73,6 @@ function readAuthFile(): OpenrouterAuthFile | null {
 }
 
 function writeAuthFile(mutate: (file: OpenrouterAuthFile) => OpenrouterAuthFile): void {
-  refuseProofWriteIntoAccountStore(getAuthConfigHomeDir(), `the auth file ${AUTH_FILE_NAME}`)
   mkdirSync(getAuthConfigHomeDir(), { recursive: true })
   const existing = (credentialJsonToWriteOver('The OpenRouter auth file', 'openrouter-auth', authFilePath()) as OpenrouterAuthFile | null) ?? { version: OPENROUTER_AUTH_VERSION }
   const next = mutate({ ...existing, version: OPENROUTER_AUTH_VERSION })

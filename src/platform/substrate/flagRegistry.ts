@@ -13,7 +13,6 @@ import { MCP_FLAGS } from './flags/mcp.js'
 import { MODEL_FLAGS } from './flags/model.js'
 import { PERMISSIONS_FLAGS } from './flags/permissions.js'
 import { PROJECT_FLAGS } from './flags/project.js'
-import { PROOFS_FLAGS } from './flags/proofs.js'
 import { PROVIDERS_FLAGS } from './flags/providers.js'
 import { SCREEN_FLAGS } from './flags/screen.js'
 import { SESSION_FLAGS } from './flags/session.js'
@@ -36,7 +35,6 @@ export const FLAG_REGISTRY: readonly FlagSpec[] = [
   ...MODEL_FLAGS,
   ...PERMISSIONS_FLAGS,
   ...PROJECT_FLAGS,
-  ...PROOFS_FLAGS,
   ...PROVIDERS_FLAGS,
   ...SCREEN_FLAGS,
   ...SESSION_FLAGS,

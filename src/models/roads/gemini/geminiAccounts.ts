@@ -9,7 +9,6 @@ import { durableAtomicPublishSync } from '../../../platform/substrate/durablePub
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { refuseProofWriteIntoAccountStore } from '../proofHomeGuard.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
@@ -197,7 +196,6 @@ function readAuthFile(): GeminiAuthFile | null {
 }
 
 function writeAuthFile(mutate: (file: GeminiAuthFile) => GeminiAuthFile): void {
-  refuseProofWriteIntoAccountStore(getAuthConfigHomeDir(), `the auth file ${AUTH_FILE_NAME}`)
   mkdirSync(getAuthConfigHomeDir(), { recursive: true })
   const existing = (credentialJsonToWriteOver('The Gemini auth file', 'gemini-auth', authFilePath()) as GeminiAuthFile | null) ?? { version: GEMINI_AUTH_VERSION }
   const next = mutate({ ...existing, version: GEMINI_AUTH_VERSION })

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { publishAtomicSync } from '../../platform/substrate/fileStore.js'
 import { getMercuryHome } from '../../platform/environment/envUtils.js'
-import { refuseProofWriteIntoAccountStore } from '../roads/proofHomeGuard.js'
 import { logForDebugging } from '../../platform/logs/debugLog.js'
 import { passedOver } from '../../platform/errors/passedOver.js'
 
@@ -43,7 +42,6 @@ function readStore(): RememberedFile {
 }
 
 function writeStore(next: RememberedFile): void {
-  refuseProofWriteIntoAccountStore(getMercuryHome(), "the record of Mercury's engine")
   publishAtomicSync(storePath(), JSON.stringify(next, null, 2) + '\n', { mode: 0o600 })
 }
 

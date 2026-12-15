@@ -4,7 +4,6 @@ import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { getErrnoCode, isENOENT } from '../../../platform/errors/errors.js'
 import type { CompatEndpoint } from '../../../platform/settings/compatEndpoints.js'
-import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { authScopedJsonCopies, probeCredentialJson, publishAuthScopedJson } from '../account-ledger/providerSecrets.js'
 import { noteCredentialChange, signInLedgerEpoch } from '../account-ledger/signInLedger.js'
 import { signInOf, signInStoreName, signIns } from './list.js'
@@ -118,7 +117,6 @@ export function writeSignIn(id: string, login: Login, signedIn?: { borrowed: boo
 
 export function forgetSignIn(id: string): boolean {
   const home = getAuthConfigHomeDir()
-  refuseProofWriteIntoAccountStore(home, `the sign-in ${id}`)
   const name = signInStoreName(id)
   const copies = authScopedJsonCopies(name)
   for (const entry of copies) {

@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { durableAtomicPublishSync } from '../../../platform/substrate/durablePublish.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { refuseProofWriteIntoAccountStore } from '../proofHomeGuard.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { credentialFileUnwritten, credentialJsonToWriteOver, probeCredentialJson, readStoredMoonshotApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -131,7 +130,6 @@ function readAuthFile(): MoonshotAuthFile | null {
 }
 
 function publishAuthFile(mutate: (file: MoonshotAuthFile) => MoonshotAuthFile): void {
-  refuseProofWriteIntoAccountStore(getAuthConfigHomeDir(), `the auth file ${AUTH_FILE_NAME}`)
   mkdirSync(getAuthConfigHomeDir(), { recursive: true })
   const existing = (credentialJsonToWriteOver('The Moonshot auth file', 'moonshot-auth', authFilePath()) as MoonshotAuthFile | null) ?? { version: MOONSHOT_AUTH_VERSION }
   const next = mutate({ ...existing, version: MOONSHOT_AUTH_VERSION })

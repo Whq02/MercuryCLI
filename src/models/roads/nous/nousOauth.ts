@@ -7,7 +7,6 @@ import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/pro
 import { getUserAgent } from '../requestHeaders.js'
 import { lock } from '../../../platform/storage/lockfile.js'
 import { noteCredentialChange } from '../../sign-in/account-ledger/signInLedger.js'
-import { refuseProofWriteIntoAccountStore } from '../proofHomeGuard.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { presentedNousClient } from './nousClientContract.js'
@@ -68,7 +67,6 @@ function readAuth(): AuthFile {
 }
 
 function writeAuth(file: AuthFile): void {
-  refuseProofWriteIntoAccountStore(getAuthConfigHomeDir(), 'the auth file .nous-auth.json')
   mkdirSync(getAuthConfigHomeDir(), { recursive: true })
   const { credentialFileUnwritten, credentialJsonToWriteOver } = require('../../sign-in/account-ledger/providerSecrets.js') as typeof import('../../sign-in/account-ledger/providerSecrets.js')
   const path = nousAuthPathForDisplay()

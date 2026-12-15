@@ -6,7 +6,6 @@ export { signInRecordRestorer } from './signInLedger.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { errorMessage, getErrnoCode, isENOENT } from '../../../platform/errors/errors.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { refuseProofWriteIntoAccountStore } from '../../roads/proofHomeGuard.js'
 import { keyHostById, keyHostEnvNames } from '../../hosts/keyHost.js'
 import { signInEnvNames } from '../slot/list.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
@@ -212,7 +211,6 @@ export function refuseUnreadSecretsStore(): void {
 
 function publishSecrets(mutate: (next: ProviderSecretsFile) => void): void {
   const dir = getAuthConfigHomeDir()
-  refuseProofWriteIntoAccountStore(dir, 'the provider secrets store')
   mkdirSync(dir, { recursive: true })
   const path = secretsPath()
   const probe = probeCredentialJson(path)
@@ -586,7 +584,6 @@ function hostCredentialPath(home: string, id: string): string {
 }
 
 export function writeHostCredential(home: string, id: string, key: string): void {
-  refuseProofWriteIntoAccountStore(home, 'a host credential')
   mkdirSync(join(home, '.host-credentials'), { recursive: true, mode: 0o700 })
   durableAtomicPublishSync(hostCredentialPath(home, id), JSON.stringify({ key }) + '\n', { mode: 0o600 })
 }
@@ -611,7 +608,6 @@ export function publishAuthScopedJson(
   mutate: (file: Record<string, unknown>) => Record<string, unknown>,
 ): void {
   const dir = getAuthConfigHomeDir()
-  refuseProofWriteIntoAccountStore(dir, `the auth file ${fileName}`)
   mkdirSync(dir, { recursive: true })
   const path = join(dir, fileName)
   const existing = credentialJsonToWriteOver('The auth file', fileName.replace(/^\./, '').replace(/\.json$/, ''), path) ?? { version: 1 }

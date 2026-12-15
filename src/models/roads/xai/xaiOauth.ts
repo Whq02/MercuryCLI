@@ -6,7 +6,6 @@ import { durableAtomicPublishSync } from '../../../platform/substrate/durablePub
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { noteCredentialChange } from '../../sign-in/account-ledger/signInLedger.js'
-import { refuseProofWriteIntoAccountStore } from '../proofHomeGuard.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 import { hostEnv } from '../../../platform/environment/hostEnv.js'
@@ -41,7 +40,6 @@ function readAuth(): AuthFile {
   } catch { return { version: 1 } }
 }
 function writeAuth(file: AuthFile): void {
-  refuseProofWriteIntoAccountStore(getAuthConfigHomeDir(), 'the auth file .xai-auth.json')
   mkdirSync(getAuthConfigHomeDir(), { recursive: true })
   const { credentialFileUnwritten, credentialJsonToWriteOver } = require('../../sign-in/account-ledger/providerSecrets.js') as typeof import('../../sign-in/account-ledger/providerSecrets.js')
   const path = xaiAuthPathForDisplay()

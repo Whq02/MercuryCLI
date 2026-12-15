@@ -6,7 +6,6 @@ import { durableAtomicPublishSync } from '../../../platform/substrate/durablePub
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { errorMessageWithCause } from '../../../platform/errors/errors.js'
 import { logError } from '../../../platform/logs/errorLog.js'
-import { refuseProofWriteIntoAccountStore } from '../proofHomeGuard.js'
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
 import { credentialFileUnwritten, credentialJsonToWriteOver, probeCredentialJson, readStoredHuggingfaceApiKey } from '../../sign-in/account-ledger/providerSecrets.js'
@@ -99,7 +98,6 @@ function readAuthFile(): HuggingfaceAuthFile | null {
 }
 
 function writeAuthFile(mutate: (file: HuggingfaceAuthFile) => HuggingfaceAuthFile): void {
-  refuseProofWriteIntoAccountStore(getAuthConfigHomeDir(), `the auth file ${AUTH_FILE_NAME}`)
   mkdirSync(getAuthConfigHomeDir(), { recursive: true })
   const existing = (credentialJsonToWriteOver('The Hugging Face auth file', 'huggingface-auth', authFilePath()) as HuggingfaceAuthFile | null) ?? { version: HF_AUTH_VERSION }
   const next = mutate({ ...existing, version: HF_AUTH_VERSION })
