@@ -41,12 +41,11 @@ export function buildPruneOffer(
   opts: {
     scopeLabel: string
     windowDays: number
-    now?: Date
     activeSessionId?: string
     liveSessionIds?: ReadonlySet<string>
   },
 ): PruneOffer {
-  const now = opts.now ?? new Date()
+  const now = new Date()
   const cutoffMs = now.getTime() - opts.windowDays * 24 * 60 * 60 * 1000
   const candidates: PruneCandidate[] = []
   for (const row of rows) {

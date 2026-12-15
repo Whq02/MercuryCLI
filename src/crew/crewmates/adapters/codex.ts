@@ -6,7 +6,7 @@ import type {
   SeatEvent,
   SeatHandshakeResult,
 } from '../seatBridge.js'
-import { awaitLine, realNdjsonChild, type NdjsonChildLike, type SpawnImpl } from './ndjsonChild.js'
+import { awaitLine, realNdjsonChild, type NdjsonChildLike } from './ndjsonChild.js'
 import { passedOver } from '../../../platform/errors/passedOver.js'
 
 const HANDSHAKE_TIMEOUT_MS = 20_000
@@ -32,7 +32,6 @@ function codexDeclaredCapabilities(): Partial<
 
 interface CodexSeatOptions {
   cwd?: string
-  spawnImpl?: SpawnImpl
 }
 
 export function codexSeatTransport(opts: CodexSeatOptions = {}): ExternalSeatTransport {
@@ -43,8 +42,7 @@ export function codexSeatTransport(opts: CodexSeatOptions = {}): ExternalSeatTra
 
   const ensureChild = (): NdjsonChildLike => {
     if (child) return child
-    const spawnImpl = opts.spawnImpl ?? realNdjsonChild
-    const c = spawnImpl('codex', ['app-server'], { cwd: opts.cwd })
+    const c = realNdjsonChild('codex', ['app-server'], { cwd: opts.cwd })
     child = c
     c.onLine(line => {
       let parsed: Record<string, unknown>

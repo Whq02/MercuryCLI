@@ -152,7 +152,6 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
   if (boardSeatKey(agent) === 'main') throw new Error('Main is reserved for the lead.')
   if (requestedTeam !== undefined && !validTeam(requestedTeam)) throw new Error('Use a team label of letters, numbers, dots, dashes or underscores; all and general are reserved.')
 
-  const schedule = options.schedule ?? defaultSchedule
   let settledName = rawName
   let settledTeam = requestedTeam
   let pendingHeldDelay: number | undefined
@@ -308,7 +307,7 @@ export function openCloudDoor(store: BoardStore, options: CloudDoorOptions): Clo
 
   const armWakeTimer = (delayMs: number): void => {
     if (closed || cancelWakeTimer !== undefined) return
-    cancelWakeTimer = schedule(flushHeldWakes, Math.max(0, delayMs))
+    cancelWakeTimer = defaultSchedule(flushHeldWakes, Math.max(0, delayMs))
   }
 
   if (pendingHeldDelay !== undefined) armWakeTimer(pendingHeldDelay)

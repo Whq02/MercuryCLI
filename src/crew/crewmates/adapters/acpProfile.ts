@@ -44,7 +44,7 @@ import type {
   SeatHandshakeResult,
   SeatTurnSettlement,
 } from '../seatBridge.js'
-import { realNdjsonChild, type NdjsonChildLike, type SpawnImpl } from './ndjsonChild.js'
+import { realNdjsonChild, type NdjsonChildLike } from './ndjsonChild.js'
 
 const HANDSHAKE_TIMEOUT_MS = 20_000
 const SESSION_NEW_TIMEOUT_MS = 20_000
@@ -72,7 +72,6 @@ interface AcpClientState {
   displayName: string
   seatCwd: string
   command: [cmd: string, ...args: string[]]
-  spawnImpl: SpawnImpl
   getPermissionContext?: () => ToolPermissionContext
   child: NdjsonChildLike | null
   conn: ClientConnection | null
@@ -584,7 +583,7 @@ function ensureChild(state: AcpClientState): { c: NdjsonChildLike; conn: ClientC
   if (state.child && state.conn) return { c: state.child, conn: state.conn, gen: state.childGen }
   const [cmd, ...args] = state.command
   const gen = ++state.childGen
-  const c = state.spawnImpl(cmd, args, { cwd: state.seatCwd, env: subprocessEnv() })
+  const c = realNdjsonChild(cmd, args, { cwd: state.seatCwd, env: subprocessEnv() })
   const app = acpClientApp({ name: 'mercury' })
     .onRequest('session/request_permission', ctx =>
       handlePermissionRequest(state, c, gen, ctx.requestId, ctx.params, ctx.signal),
@@ -675,7 +674,6 @@ async function ensureSession(
 interface AcpSeatOptions {
   command: [cmd: string, ...args: string[]]
   cwd?: string
-  spawnImpl?: SpawnImpl
   getPermissionContext?: () => ToolPermissionContext
 }
 
@@ -689,7 +687,6 @@ export function acpSeatTransport(
     displayName,
     seatCwd: resolvePath(opts.cwd ?? getCwd()),
     command: opts.command,
-    spawnImpl: opts.spawnImpl ?? realNdjsonChild,
     ...(opts.getPermissionContext !== undefined ? { getPermissionContext: opts.getPermissionContext } : {}),
     child: null,
     conn: null,

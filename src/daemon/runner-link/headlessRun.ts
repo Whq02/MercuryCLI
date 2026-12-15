@@ -285,7 +285,6 @@ export function runTaskHeadless(
   spec: HeadlessSpec,
   dir: string,
   onChild?: (child: ChildProcess) => void,
-  timeoutMs: number = getRunTimeoutMs(),
 ): Promise<HeadlessResult> {
   return new Promise(resolvePromise => {
     const { node, script } = getSelfInvocation()
@@ -384,7 +383,7 @@ export function runTaskHeadless(
         finishOnCloseWithBackstop()
       }, graceMs)
       killTimer.unref?.()
-    }, timeoutMs)
+    }, getRunTimeoutMs())
     timer.unref?.()
 
     child.stdout?.setEncoding('utf8')

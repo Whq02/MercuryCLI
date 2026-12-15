@@ -20,7 +20,6 @@ import type {
   SeatTurnSettlement,
 } from '../seatBridge.js'
 import { acpDeclaredCapabilities, buildPromptBlocks, failClosedResponse } from './acpProfile.js'
-import type { SpawnImpl } from './ndjsonChild.js'
 
 const ADAPTER_KIND = 'antigravity'
 const DISPLAY_NAME = "Google's agy"
@@ -46,7 +45,6 @@ interface AgySeatOptions {
   cwd?: string
   model?: string
   thoughtLevel?: string
-  spawnImpl?: SpawnImpl
   getPermissionContext?: () => ToolPermissionContext
 }
 
@@ -265,7 +263,6 @@ export function antigravitySeatTransport(opts: AgySeatOptions): AgySeatTransport
           path: opts.path,
           cwd: seatCwd,
           mcpServers: [],
-          ...(opts.spawnImpl !== undefined ? { spawnImpl: opts.spawnImpl } : {}),
           onUpdate: (sid, update) => onUpdate(g, sid, update),
           onPermission: (req, signal) => onPermission(g, req, signal),
           onExit: (code, reason) => onExit(g, code, reason),

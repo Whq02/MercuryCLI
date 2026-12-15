@@ -85,7 +85,6 @@ export type CloudDoorOptions = {
   readonly lease: string
   readonly target: string
   live(): boolean
-  readonly schedule?: (fn: () => void, ms: number) => () => void
 }
 export type CloudBoardEvent = {
   eventId: string
