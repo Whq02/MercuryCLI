@@ -10,7 +10,7 @@ import { parseOwnerKey, type OwnerKey } from '../../../engine/run-owner/ownerKey
 import { launchFailure } from '../browserLibraries.js'
 import { driverNodeGate, resolveBrowser, type BrowserResolution } from '../browserResolver.js'
 import { MAIN_TAB, type Wiring, type Hold, type Session, type OwnerBrowserState, BROWSER_PROTOCOL_TIMEOUT_MS, EXITED, MOVE_FAILED, RESTARTED, type EnsureSessionRefusal, type EnsureBrowserSessionOptions, type PageIdentity, type PagePresented, type PageKit } from './shapes.js'
-import { clearIdleLease, armIdleLease, type CloseOutcome, tempProfileDirOf, tempProfiles, closeChild, closePage, endHold, holdOf, type LaunchDriver, launchDriverForProof, ownerStates, installExitHook, liveBrowserSessionCensus, originOf, closeHoldNetwork, noteEnded, endDownloads, sweepDownloads, holdGone, reapDeadHolds, leaveHold, takeFront } from './owners.js'
+import { clearIdleLease, armIdleLease, type CloseOutcome, tempProfileDirOf, tempProfiles, closeChild, closePage, endHold, holdOf, type LaunchDriver, ownerStates, installExitHook, liveBrowserSessionCensus, originOf, closeHoldNetwork, noteEnded, endDownloads, sweepDownloads, holdGone, reapDeadHolds, leaveHold, takeFront } from './owners.js'
 import { browserSessionCap } from './sessionCap.js'
 import { resolveHostLanguages, resolveNavigatorPlatform, resolveHostTimeZone, pageKits, prepareDocuments } from './stealth.js'
 import { newWiring, listenProtocol, listenDownloads, targetIdOf, tabSession, listenPage, armAttachedPage } from './wiring.js'
@@ -351,8 +351,7 @@ async function placeTab(
         origin => { launchArrivals.origins?.add(origin) },
       )
       proxyClose = proxy.close
-      const launch: LaunchDriver =
-        launchDriverForProof ?? (async options => (await import('puppeteer-core')).default.launch(options))
+      const launch: LaunchDriver = async options => (await import('puppeteer-core')).default.launch(options)
       const hostLang = resolveHostLanguages()
       const hostTimeZone = resolveHostTimeZone()
       const profileDir = profileOrigin ? browserProfileDirForOrigin(profileOrigin, owner) : null
@@ -365,9 +364,7 @@ async function placeTab(
           await closeChild(browser)
         }
       }
-      if (profileDir && launchDriverForProof === null) {
-        readyProfileDir(owner, profileDir, opts)
-      }
+      if (profileDir) readyProfileDir(owner, profileDir, opts)
       const { launchArgs, sandboxDowngraded } = launchArgsFor(proxy, hostLang)
       const browser = await launch({
         executablePath: resolution!.executablePath,

@@ -195,7 +195,6 @@ export async function endHold(hold: Hold): Promise<CloseOutcome> {
 }
 
 export type LaunchDriver = (options: LaunchOptions) => Promise<DriverBrowser>
-export let launchDriverForProof: LaunchDriver | null = null
 
 export const ownerStates = new OwnerScopedStore<OwnerBrowserState>({
   name: 'browser-sessions',
