@@ -5,6 +5,22 @@ import { loginDigest, tailscaleStatus } from './reach.ts'
 export const MACHINE_PATH = '/phone/machine'
 export type SiblingDoor = { readonly id: string; readonly origin: string; readonly online: boolean }
 
+export const DOOR_ANSWER_MS = 3000
+const FIRST_ANSWER_MS = 500
+const RECENT_MISS_MS = 3 * 60_000
+let missedUntil = new Map<string, number>()
+
+export function patienceFor(owner: string, peer: SiblingDoor, known: boolean): number {
+  if (known) return DOOR_ANSWER_MS
+  const until = missedUntil.get(`${owner}:${peer.id}`) ?? 0
+  return Date.now() < until ? 0 : FIRST_ANSWER_MS
+}
+
+export function answeredWithin(owner: string, peer: SiblingDoor, answered: boolean): void {
+  const key = `${owner}:${peer.id}`
+  if (missedUntil.has(key)) missedUntil.set(key, answered ? 0 : Date.now() + RECENT_MISS_MS)
+}
+
 const node = z.object({
   ID: z.string().min(1),
   UserID: z.int().positive(),
@@ -25,7 +41,10 @@ export async function siblingDoors(port: number, login?: string): Promise<readon
     const { Self, User, Peer } = tailnet.parse(await tailscaleStatus())
     const owner = User[Self.UserID]?.LoginName
     const tail = tailOf(Self.DNSName.toLowerCase())
-    if (!owner || !tail || Self.Tags?.length || (login !== undefined && loginDigest(owner) !== login)) return []
+    if (!owner || !tail || Self.Tags?.length) return []
+    const digest = loginDigest(owner)
+    if (login !== undefined && digest !== login) return []
+    const current = new Map<string, number>()
     const siblings: SiblingDoor[] = []
     for (const value of Object.values(Peer)) {
       const read = peer.safeParse(value)
@@ -35,8 +54,11 @@ export async function siblingDoors(port: number, login?: string): Promise<readon
       const host = DNSName.toLowerCase().replace(/\.$/, '')
       if (tailOf(host) !== tail) continue
       const origin = `https://${host}${port === 443 ? '' : `:${port}`}`
+      const key = `${digest}:${ID}`
+      current.set(key, missedUntil.get(key) ?? 0)
       siblings.push({ id: ID, origin, online: Online })
     }
+    missedUntil = current
     return siblings
   } catch (error) {
     passedOver(error)
