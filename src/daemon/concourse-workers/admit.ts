@@ -242,7 +242,7 @@ export function makeConcourseAdmitHandler(
     }
     const unwritten = await unwrittenSessionRecordsRefusalRidingOut()
     if (unwritten !== null) return { ok: false, code: 'not-ready', error: `no session was started: ${unwritten.message}` }
-    const records = readSessionWorkers(undefined)
+    const records = readSessionWorkers()
     const liveShorts = new Set(roster.list().filter(j => !j.outcome).map(j => j.short))
     const liveWorkers = Object.values(records).filter(
       r => r.endedAt === undefined && r.parkedAt === undefined && (liveShorts.has(r.runnerId) || r.attachedAt !== undefined),
@@ -340,7 +340,7 @@ export function makeConcourseAdmitHandler(
       const home = getProjectDir(workspaceId)
       mkdirSync(home, { recursive: true })
       inheritBuildNotices(home, sessionId, req.vacatingSessionId)
-      const facts = readSessionFacts(previous.sessionId, undefined)
+      const facts = readSessionFacts(previous.sessionId)
       carryClearModel(home, sessionId, previous.sessionId, facts?.model.setting ?? previous.modelKey)
     }
     const seat: AdmitSeat = { req, deps, records, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, carryBuildNotices, spareDefault: admission.spareDefault }

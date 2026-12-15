@@ -838,7 +838,7 @@ async function deliverDispatch(deps: Delivery, rec: ConcourseDispatchRecordV1, r
     ...(answer === null ? UNCONFIRMED : answer.accepted ? {} : { error: answer.reason }),
   })
   const pending = reply(rec, null)
-  const latest = readConcourseDispatchesStrict(undefined)[rec.clientMessageId]
+  const latest = readConcourseDispatchesStrict()[rec.clientMessageId]
   const failed = (current: ConcourseDispatchRecordV1) => reply(current, { accepted: false, reason: current.reason ?? 'the dispatch failed' })
   if (!sameStart(latest, rec)) return latest?.state === 'failed' ? failed(latest) : pending
   const settle = async (answer: QueueAck): Promise<ConcourseDispatchResult> => {
@@ -890,9 +890,9 @@ async function attemptRedirectDelivery(
     await publishDispatchesRidingOut(dispatches)
     return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error: reason }
   }
-  const unwritten = readSessionWorkersSnapshot(undefined).state === 'unavailable' ? unwrittenSessionRecordsRefusal() : null
+  const unwritten = readSessionWorkersSnapshot().state === 'unavailable' ? unwrittenSessionRecordsRefusal() : null
   if (unwritten !== null) return failed(unwritten.message)
-  const workers = readSessionWorkers(undefined)
+  const workers = readSessionWorkers()
   let targetRec = Object.values(workers).find(w => w.sessionId === target && w.endedAt === undefined)
   const report = isOutsideReportOrigin(extras?.origin)
   const operatorSpoke = !report && (rec.by === 'operator' || rec.by?.startsWith('operator:') === true)
@@ -961,7 +961,7 @@ async function attemptRedirectDelivery(
   ) {
     const rev = await deps.revive(target)
     if (rev.ok) {
-      const refreshed = Object.values(readSessionWorkers(undefined)).find(
+      const refreshed = Object.values(readSessionWorkers()).find(
         w => w.sessionId === target && w.endedAt === undefined,
       )
       if (refreshed) targetRec = refreshed
@@ -1013,7 +1013,7 @@ async function attemptRedirectDelivery(
   await publishDispatchesRidingOut(dispatches)
   if (operatorSpoke) operatorTookSessionBack(target)
   const row = await buildConcoursePromptRow(prompt, { ...extras, ...(content === undefined ? {} : { content }), identity: rec.clientMessageId })
-  const current = readSessionWorkers(undefined)[targetRec.runnerId]
+  const current = readSessionWorkers()[targetRec.runnerId]
   if (current?.parkIntent !== undefined || current?.parkedAt !== undefined || (!calledOff && retirementFenced(targetRec.runnerId))) return holdForPark(targetRec.runnerId)
   return deliverDispatch(deps, rec, targetRec.runnerId, row)
 }
@@ -1112,7 +1112,7 @@ export function makeConcourseDispatchHandler(
       if (retryable) {
         rec.heldReason = normalizeHoldReason(admitted.code) ?? 'seat'
         if (rec.heldReason === 'repo-held') {
-          const holder = Object.values(readSessionWorkers(undefined)).find(
+          const holder = Object.values(readSessionWorkers()).find(
             w =>
               w.endedAt === undefined &&
               w.workspaceId === rec.workspaceId &&
@@ -1178,7 +1178,7 @@ export function makeConcourseDispatchHandler(
       if (admitted.code === 'workspace-collision') {
         try {
           const wsId = canonicalWorkspaceId(req.workspaceDir)
-          const holders = Object.values(readSessionWorkers(undefined))
+          const holders = Object.values(readSessionWorkers())
             .filter(r => r.endedAt === undefined && r.workspaceId === wsId)
             .map(r => ({ workerId: r.runnerId, sessionId: r.sessionId, isolation: r.isolation }))
           recordCollisionEvidence(
@@ -1219,7 +1219,7 @@ export function makeConcourseDispatchHandler(
     await publishDispatchesRidingOut(dispatches)
     for (const { line, staged } of superseded) await dropStagedImages(getMercuryHome(), line, staged)
 
-    const admittedRec = readSessionWorkers(undefined)[admitted.runnerId]
+    const admittedRec = readSessionWorkers()[admitted.runnerId]
     const groundNote =
       admittedRec !== undefined
         ? isolationAwarenessNote({

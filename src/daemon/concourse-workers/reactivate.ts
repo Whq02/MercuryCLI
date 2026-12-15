@@ -97,7 +97,7 @@ export async function reactivateConcourseSession(
           delete w.parkRequestedAt
           delete w.parkRequestedBy
           delete w.parkRequestedReason
-        }, undefined)
+        })
       } catch (error) {
         return recordsTakeNoWrite(error)
       }
