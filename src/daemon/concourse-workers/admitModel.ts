@@ -18,8 +18,8 @@ export function resumeModelKeyOf(sessionId: string, workspaceDir: string): strin
   return resumeModelChoiceOf(sessionId, workspaceDir)?.modelKey
 }
 
-export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir?: string): { modelKey: string; signOuts?: number } | undefined {
-  const fromRecord = Object.values(readSessionWorkers(dir))
+export function resumeModelChoiceOf(sessionId: string, workspaceDir: string): { modelKey: string; signOuts?: number } | undefined {
+  const fromRecord = Object.values(readSessionWorkers())
     .filter(r => r.sessionId === sessionId && r.modelKey !== undefined && r.keyless !== true)
     .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]
   if (fromRecord !== undefined) return { modelKey: fromRecord.modelKey, ...(fromRecord.modelSignOuts !== undefined ? { signOuts: fromRecord.modelSignOuts } : {}) }
@@ -63,12 +63,12 @@ export function resumeModelChoiceOf(sessionId: string, workspaceDir: string, dir
   return retained
 }
 
-export function codeModeChoiceOf(sessionId: string, workspaceDir: string, dir?: string): boolean | undefined {
-  return recordedCodeModeOf(sessionId, workspaceDir) ?? startedInCodeMode(sessionId, dir)
+export function codeModeChoiceOf(sessionId: string, workspaceDir: string): boolean | undefined {
+  return recordedCodeModeOf(sessionId, workspaceDir) ?? startedInCodeMode(sessionId)
 }
 
-function startedInCodeMode(sessionId: string, dir?: string): boolean | undefined {
-  const born = Object.values(readSessionWorkers(dir))
+function startedInCodeMode(sessionId: string): boolean | undefined {
+  const born = Object.values(readSessionWorkers())
     .filter(r => r.sessionId === sessionId)
     .sort((a, b) => b.spawnedAt - a.spawnedAt)[0]
   return born === undefined ? undefined : born.runnerArgv?.includes('--code-mode') === true

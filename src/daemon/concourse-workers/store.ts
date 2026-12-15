@@ -131,8 +131,8 @@ const concourseDeltaStore = defineStore<ConcourseDeltaStampV1, [dir?: string]>({
   onReadFailure: 'empty',
 })
 
-export function subscribeConcourseDelta(cb: () => void, dir?: string): () => void {
-  return concourseDeltaStore(dir).subscribe(() => cb(), { immediate: false })
+export function subscribeConcourseDelta(cb: () => void): () => void {
+  return concourseDeltaStore().subscribe(() => cb(), { immediate: false })
 }
 
 let concourseDeltaRevision = 0
@@ -363,13 +363,13 @@ export function unreadSessionRecordsRefusal(): Error | null {
 
 const sessionRecordsUnwritten = new Set<string>()
 
-export function unwrittenSessionRecordsRefusal(dir?: string): Error | null {
-  const path = concourseWorkersPath(dir)
+export function unwrittenSessionRecordsRefusal(): Error | null {
+  const path = concourseWorkersPath()
   const fresh = readMutableSessionWorkersFromDisk(path)
   if (fresh.kind === 'unavailable') return sessionRecordsRefusal(path, fresh.why)
   if (fresh.kind !== 'unusable' && !sessionRecordsUnwritten.has(path)) return null
   try {
-    updateConcourseWorkers(() => {}, dir)
+    updateConcourseWorkers(() => {})
     return null
   } catch (error) {
     return error instanceof Error ? error : new Error(String(error))
@@ -449,10 +449,10 @@ export async function updateConcourseWorkersRidingOut(
   await rideOutHeldFile(() => updateConcourseWorkers(mutate, dir), isHeldRecordsFile)
 }
 
-export async function unwrittenSessionRecordsRefusalRidingOut(dir?: string): Promise<Error | null> {
+export async function unwrittenSessionRecordsRefusalRidingOut(): Promise<Error | null> {
   try {
     await rideOutHeldFile(() => {
-      const refusal = unwrittenSessionRecordsRefusal(dir)
+      const refusal = unwrittenSessionRecordsRefusal()
       if (refusal !== null) throw refusal
     }, isHeldRecordsFile)
     return null

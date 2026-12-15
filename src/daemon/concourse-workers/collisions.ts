@@ -30,8 +30,8 @@ interface CollisionFileV1 {
 
 const COLLISION_EVIDENCE_CAP = 100
 
-export function concourseCollisionsPath(dir: string = daemonDir()): string {
-  return join(dir, 'concourse-collisions.json')
+export function concourseCollisionsPath(): string {
+  return join(daemonDir(), 'concourse-collisions.json')
 }
 
 function rowsOfCollisionFile(text: string): CollisionEvidenceV1[] {
@@ -81,31 +81,30 @@ function readCollisionEvidenceToRewrite(path: string): CollisionEvidenceV1[] | n
   }
 }
 
-function updateCollisionEvidence(mutate: (rows: CollisionEvidenceV1[]) => CollisionEvidenceV1[], dir?: string): void {
-  const path = concourseCollisionsPath(dir)
-  withDaemonStoreLock('the collision evidence', path, dir, ({ homeGone, assertStillHeld }) => {
+function updateCollisionEvidence(mutate: (rows: CollisionEvidenceV1[]) => CollisionEvidenceV1[]): void {
+  const path = concourseCollisionsPath()
+  withDaemonStoreLock('the collision evidence', path, undefined, ({ homeGone, assertStillHeld }) => {
     const held = readCollisionEvidenceToRewrite(path)
     if (held === null) return
     const rows = mutate(held)
-    if (homeGone || !daemonHomeStands('the collision evidence', dir)) return
+    if (homeGone || !daemonHomeStands('the collision evidence')) return
     assertStillHeld()
     publishInDaemonHome(
       'the collision evidence',
       path,
       `${JSON.stringify({ version: 1, rows } satisfies CollisionFileV1, null, 1)}\n`,
-      { dir },
     )
   })
 }
 
-export function recordCollisionEvidence(row: CollisionEvidenceV1, dir?: string): void {
-  const apply = (): void => updateCollisionEvidence(rows => [...rows, row].slice(-COLLISION_EVIDENCE_CAP), dir)
+export function recordCollisionEvidence(row: CollisionEvidenceV1): void {
+  const apply = (): void => updateCollisionEvidence(rows => [...rows, row].slice(-COLLISION_EVIDENCE_CAP))
   try {
     apply()
   } catch (error) {
     if (!(error instanceof DurablePublishError)) throw error
     void rideOutHeldFile(apply, err => err instanceof DurablePublishError, { error }).catch(lost => {
-      console.error(`[daemon] ${concourseCollisionsPath(dir)}: collision evidence was held in memory and never saved: ${errorMessage(lost)}`)
+      console.error(`[daemon] ${concourseCollisionsPath()}: collision evidence was held in memory and never saved: ${errorMessage(lost)}`)
     })
   }
 }

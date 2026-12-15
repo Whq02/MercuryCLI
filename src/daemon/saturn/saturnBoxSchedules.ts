@@ -192,8 +192,8 @@ export function markBoxScheduleFired(scheduleId: string, firedAt: number, dir?: 
   })
 }
 
-export function spendBoxOneShot(scheduleId: string, dir?: string): 'spent' | 'kept' | 'missing' {
-  return updateBoxOrHold(dir, file => {
+export function spendBoxOneShot(scheduleId: string): 'spent' | 'kept' | 'missing' {
+  return updateBoxOrHold(undefined, file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (!row) return { changed: false, value: 'missing' }
     if (row.when.kind !== 'at') return { changed: false, value: 'kept' }
@@ -202,8 +202,8 @@ export function spendBoxOneShot(scheduleId: string, dir?: string): 'spent' | 'ke
   })
 }
 
-export function holdBoxFire(held: HeldFireV1, dir?: string, requireSchedule = false): 'held' | 'already-held' | 'cap' | 'missing' {
-  return updateBoxOrHold(dir, file => {
+export function holdBoxFire(held: HeldFireV1, requireSchedule = false): 'held' | 'already-held' | 'cap' | 'missing' {
+  return updateBoxOrHold(undefined, file => {
     if (requireSchedule && !file.schedules.some(s => s.id === held.scheduleId)) return { changed: false, value: 'missing' }
     if (file.heldFires.some(h => h.scheduleId === held.scheduleId && h.dueAt === held.dueAt)) return { changed: false, value: 'already-held' }
     if (file.heldFires.length >= SATURN_HELD_CAP) return { changed: false, value: 'cap' }
@@ -309,8 +309,8 @@ export function setBoxSchedulePaused(scheduleId: string, paused: boolean): 'appl
   })
 }
 
-export function refreshBoxScheduleAccount(scheduleId: string, account: SaturnScheduleV1['account'], dir?: string): void {
-  updateBoxOrHold(dir, file => {
+export function refreshBoxScheduleAccount(scheduleId: string, account: SaturnScheduleV1['account']): void {
+  updateBoxOrHold(undefined, file => {
     const row = file.schedules.find(s => s.id === scheduleId)
     if (row === undefined) return { changed: false, value: undefined }
     row.account = account
@@ -318,10 +318,10 @@ export function refreshBoxScheduleAccount(scheduleId: string, account: SaturnSch
   })
 }
 
-export function takeBoxHeldFires(keys: Array<{ scheduleId: string; dueAt: number }>, dir?: string): HeldFireV1[] {
+export function takeBoxHeldFires(keys: Array<{ scheduleId: string; dueAt: number }>): HeldFireV1[] {
   if (keys.length === 0) return []
   const wanted = new Set(keys.map(k => `${k.scheduleId}@${k.dueAt}`))
-  return updateBoxOrHold(dir, file => {
+  return updateBoxOrHold(undefined, file => {
     const taken: HeldFireV1[] = []
     const keep: HeldFireV1[] = []
     for (const h of file.heldFires) {

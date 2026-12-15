@@ -119,8 +119,8 @@ export function retirementFenced(runnerId: string): boolean {
   return retirementFences.get(runnerId)?.fenced === true
 }
 
-export async function onceParkLands(runnerId: string, dir?: string, withinMs = RETIREMENT_EXIT_WAIT_MS): Promise<boolean> {
-  const clear = (): boolean => !retirementFenced(runnerId) && readSessionWorkers(dir)[runnerId]?.parkIntent === undefined
+export async function onceParkLands(runnerId: string, withinMs = RETIREMENT_EXIT_WAIT_MS): Promise<boolean> {
+  const clear = (): boolean => !retirementFenced(runnerId) && readSessionWorkers()[runnerId]?.parkIntent === undefined
   if (clear()) return true
   let stop: (() => void) | undefined
   try {
@@ -128,7 +128,7 @@ export async function onceParkLands(runnerId: string, dir?: string, withinMs = R
       const check = (): void => {
         if (clear()) resolve(true)
       }
-      stop = subscribeConcourseDelta(check, dir)
+      stop = subscribeConcourseDelta(check)
       check()
     })
     return await withDeadline(settled, withinMs, clear)
@@ -138,7 +138,7 @@ export async function onceParkLands(runnerId: string, dir?: string, withinMs = R
 }
 
 export async function parkReply(runnerId: string, withinMs?: number) {
-  if (!await onceParkLands(runnerId, undefined, withinMs)) return { outcome: 'draining' as const, detail: `${runnerId} is still leaving the session` }
+  if (!await onceParkLands(runnerId, withinMs)) return { outcome: 'draining' as const, detail: `${runnerId} is still leaving the session` }
   return readSessionWorkers()[runnerId]?.parkedAt !== undefined
     ? { outcome: 'applied' as const, detail: `parked ${runnerId}` }
     : { outcome: 'refused' as const, detail: `${runnerId} did not park` }
@@ -342,14 +342,14 @@ async function retireForRequest(
   return retired.outcome === 'parked'
 }
 
-export function operatorTookSessionBack(sessionId: string, dir?: string): boolean {
-  const standing = Object.values(readSessionWorkers(dir)).find(r => r.sessionId === sessionId && r.endedAt === undefined)
+export function operatorTookSessionBack(sessionId: string): boolean {
+  const standing = Object.values(readSessionWorkers()).find(r => r.sessionId === sessionId && r.endedAt === undefined)
   if (!standing || standing.parkRequestedAt === undefined) return false
   let withdrawn = false
   updateConcourseWorkers(workers => {
     const rec = Object.values(workers).find(r => r.sessionId === sessionId && r.endedAt === undefined)
     if (rec) withdrawn = withdrawTerminalParkRequest(rec)
-  }, dir)
+  })
   return withdrawn
 }
 

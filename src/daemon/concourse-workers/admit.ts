@@ -46,7 +46,6 @@ export interface WorkerRosterPort {
 
 export interface ConcourseAdmitDeps {
   roster: () => (WorkerRosterPort & { kill?(short: string): boolean }) | undefined
-  dir?: string
   onSpawned?: (runnerId: string, spec: RunnerChildSpec, pid: number | undefined) => void
   claimWarm?: (args: {
     agyGeneration?: string
@@ -167,17 +166,17 @@ export function makeConcourseAdmitHandler(
     }
     const retained =
       req.modelKey === undefined && req.resumeSessionId !== undefined
-        ? resumeModelChoiceOf(req.resumeSessionId, req.workspaceDir, deps.dir)
+        ? resumeModelChoiceOf(req.resumeSessionId, req.workspaceDir)
         : undefined
     const retainedModelKey = retained?.modelKey
-    const vacatedCodeMode = req.vacatingSessionId !== undefined ? codeModeChoiceOf(req.vacatingSessionId, req.workspaceDir, deps.dir) : undefined
+    const vacatedCodeMode = req.vacatingSessionId !== undefined ? codeModeChoiceOf(req.vacatingSessionId, req.workspaceDir) : undefined
     if (vacatedCodeMode !== undefined) {
       const carried = (req.runnerArgv ?? []).filter(token => token !== '--code-mode')
       req = { ...req, runnerArgv: vacatedCodeMode ? [...carried, '--code-mode'] : carried }
     }
     const vacated =
       req.modelKey !== undefined && req.vacatingSessionId !== undefined
-        ? resumeModelChoiceOf(req.vacatingSessionId, req.workspaceDir, deps.dir)
+        ? resumeModelChoiceOf(req.vacatingSessionId, req.workspaceDir)
         : undefined
     await signInStoreOpened()
     refreshSignInReads(true)
@@ -241,9 +240,9 @@ export function makeConcourseAdmitHandler(
       if (!derived.ok) return { ok: false, code: 'invalid-request', error: derived.reason }
       preset = { name: req.kitPreset, kit: derived.kit, ...(derived.note !== undefined ? { note: derived.note } : {}) }
     }
-    const unwritten = await unwrittenSessionRecordsRefusalRidingOut(deps.dir)
+    const unwritten = await unwrittenSessionRecordsRefusalRidingOut()
     if (unwritten !== null) return { ok: false, code: 'not-ready', error: `no session was started: ${unwritten.message}` }
-    const records = readSessionWorkers(deps.dir)
+    const records = readSessionWorkers(undefined)
     const liveShorts = new Set(roster.list().filter(j => !j.outcome).map(j => j.short))
     const liveWorkers = Object.values(records).filter(
       r => r.endedAt === undefined && r.parkedAt === undefined && (liveShorts.has(r.runnerId) || r.attachedAt !== undefined),
@@ -341,7 +340,7 @@ export function makeConcourseAdmitHandler(
       const home = getProjectDir(workspaceId)
       mkdirSync(home, { recursive: true })
       inheritBuildNotices(home, sessionId, req.vacatingSessionId)
-      const facts = readSessionFacts(previous.sessionId, deps.dir)
+      const facts = readSessionFacts(previous.sessionId, undefined)
       carryClearModel(home, sessionId, previous.sessionId, facts?.model.setting ?? previous.modelKey)
     }
     const seat: AdmitSeat = { req, deps, records, workspaceId, effectiveIsolation, kind, modelKey, modelSignOuts, modelDisplayName, keyless, kit, preset, retainedNote, carryBuildNotices, spareDefault: admission.spareDefault }
@@ -393,7 +392,7 @@ export function makeConcourseAdmitHandler(
     let worktreePath: string | undefined
     let worktreeBranch: string | undefined
     if (effectiveIsolation === 'worktree-isolated') {
-      const wt = await ensureWorkerWorktree(workspaceId, runnerId, deps.dir, {
+      const wt = await ensureWorkerWorktree(workspaceId, runnerId, {
         branchName: mintWorktreeBranchName(req.title ?? sessionId.slice(0, 8), records),
       })
       if (!wt.ok) {

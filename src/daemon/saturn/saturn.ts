@@ -488,7 +488,7 @@ export function markSaturnFired(
   return out
 }
 
-export function holdSaturnFire(sessionId: string, held: HeldFireV1, dir?: string): 'held' | 'already-held' | 'cap' | 'missing' {
+export function holdSaturnFire(sessionId: string, held: HeldFireV1): 'held' | 'already-held' | 'cap' | 'missing' {
   let out: 'held' | 'already-held' | 'cap' | 'missing' = 'missing'
   updateConcourseWorkers(workers => {
     const rec = Object.values(workers).find(r => r.sessionId === sessionId && r.endedAt === undefined)
@@ -504,7 +504,7 @@ export function holdSaturnFire(sessionId: string, held: HeldFireV1, dir?: string
     }
     rec.heldFires = [...standing, held]
     out = 'held'
-  }, dir)
+  })
   return out
 }
 
@@ -513,7 +513,6 @@ export function refreshSaturnScheduleAccount(
   scheduleId: string,
   account: ScheduleAccountV1,
   modelKey?: string,
-  dir?: string,
 ): void {
   updateConcourseWorkers(workers => {
     const rec = Object.values(workers).find(r => r.sessionId === sessionId && r.endedAt === undefined)
@@ -522,13 +521,12 @@ export function refreshSaturnScheduleAccount(
     if (!schedule) return
     schedule.account = account
     if (modelKey !== undefined) schedule.modelKey = modelKey
-  }, dir)
+  })
 }
 
 export function takeSaturnHeldFires(
   sessionId: string,
   keys: Array<{ scheduleId: string; dueAt: number }>,
-  dir?: string,
 ): HeldFireV1[] {
   const taken: HeldFireV1[] = []
   if (keys.length === 0) return taken
@@ -544,7 +542,7 @@ export function takeSaturnHeldFires(
     if (taken.length === 0) return
     if (keep.length === 0) delete rec.heldFires
     else rec.heldFires = keep
-  }, dir)
+  })
   return taken
 }
 
@@ -592,7 +590,6 @@ export function dropSaturnSelfWakes(
   sessionId: string,
   by: string | ((scheduleId: string) => string),
   why: SaturnSelfWakeDropWhy,
-  dir?: string,
 ): { dropped: string[]; droppedHolds: number } {
   const out: { dropped: string[]; droppedHolds: number } = { dropped: [], droppedHolds: 0 }
   updateConcourseWorkers(workers => {
@@ -622,7 +619,7 @@ export function dropSaturnSelfWakes(
         { op: 'remove', id: s.id, selfWake: true, why, ...(droppedHolds > 0 ? { droppedHolds } : {}) },
       )
     }
-  }, dir)
+  })
   return out
 }
 

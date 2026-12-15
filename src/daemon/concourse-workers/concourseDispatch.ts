@@ -201,17 +201,17 @@ export function readConcourseDispatchesStrict(dir?: string): Record<string, Conc
   return raw.dispatches
 }
 
-export function readConcourseDispatches(dir?: string): Record<string, ConcourseDispatchRecordV1> {
+export function readConcourseDispatches(): Record<string, ConcourseDispatchRecordV1> {
   try {
-    return readConcourseDispatchesStrict(dir)
+    return readConcourseDispatchesStrict()
   } catch (error) {
     passedOver(error)
     return {}
   }
 }
 
-function dispatchDraft(dir?: string): DispatchFileV1['dispatches'] {
-  return structuredClone(readConcourseDispatches(dir))
+function dispatchDraft(): DispatchFileV1['dispatches'] {
+  return structuredClone(readConcourseDispatches())
 }
 
 const dispatchWrites = new Map<string, Promise<void>>()
@@ -232,8 +232,8 @@ export async function drainDispatchWrites(): Promise<void> {
 
 const isDurablePublishError = (error: unknown): boolean => error instanceof DurablePublishError
 
-async function publishDispatchesRidingOut(dispatches: Record<string, ConcourseDispatchRecordV1>, dir?: string): Promise<void> {
-  await rideOutHeldFile(() => publishDispatches(dispatches, dir), isDurablePublishError)
+async function publishDispatchesRidingOut(dispatches: Record<string, ConcourseDispatchRecordV1>): Promise<void> {
+  await rideOutHeldFile(() => publishDispatches(dispatches), isDurablePublishError)
 }
 
 function publishDispatchesOrHold(dispatches: Record<string, ConcourseDispatchRecordV1>): void {
@@ -304,16 +304,16 @@ function rememberDispatches(path: string, dispatches: DispatchFileV1['dispatches
   else ledgerMemo.delete(path)
 }
 
-function publishDispatches(dispatches: DispatchFileV1['dispatches'], dir?: string): void {
-  if (!daemonHomeStands('the dispatch ledger', dir)) return
-  const path = concourseDispatchesPath(dir)
-  withDaemonStoreLock('the dispatch ledger', path, dir, ({ homeGone, assertStillHeld }) => {
-    if (homeGone || !daemonHomeStands('the dispatch ledger', dir)) return
+function publishDispatches(dispatches: DispatchFileV1['dispatches']): void {
+  if (!daemonHomeStands('the dispatch ledger')) return
+  const path = concourseDispatchesPath()
+  withDaemonStoreLock('the dispatch ledger', path, undefined, ({ homeGone, assertStillHeld }) => {
+    if (homeGone || !daemonHomeStands('the dispatch ledger')) return
     mergeForeignDispatches(path, dispatches)
     const contents = dispatchContents(dispatches)
     assertStillHeld()
     try {
-      if (publishInDaemonHome('the dispatch ledger', path, contents, { dir }) === 'home-gone') return
+      if (publishInDaemonHome('the dispatch ledger', path, contents) === 'home-gone') return
     } catch (err) {
       ledgerMemo.delete(path)
       throw err
@@ -322,10 +322,10 @@ function publishDispatches(dispatches: DispatchFileV1['dispatches'], dir?: strin
   })
 }
 
-export function withdrawConcourseDispatch(clientMessageId: string, dir?: string): Promise<boolean> {
-  return rideOutHeldFile(() => withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(dir), dir, ({ homeGone }) => {
+export function withdrawConcourseDispatch(clientMessageId: string): Promise<boolean> {
+  return rideOutHeldFile(() => withDaemonStoreLock('the dispatch ledger', concourseDispatchesPath(), undefined, ({ homeGone }) => {
     if (homeGone) return false
-    const dispatches = dispatchDraft(dir)
+    const dispatches = dispatchDraft()
     const rec = dispatches[clientMessageId]
     if (!rec || rec.sessionId !== undefined) return false
     if (rec.state !== 'queued' && rec.heldReason === undefined) return false
@@ -333,7 +333,7 @@ export function withdrawConcourseDispatch(clientMessageId: string, dir?: string)
     delete rec.heldReason
     delete rec.heldOp
     rec.reason = 'withdrawn by the operator (x on the queued row)'
-    publishDispatches(dispatches, dir)
+    publishDispatches(dispatches)
     return true
   }), isDurablePublishError)
 }
@@ -537,8 +537,8 @@ function stagedImagesOf(content: readonly unknown[] | undefined): StagedImageBlo
   return content === undefined ? [] : content.filter(isStagedImage)
 }
 
-async function dropUnheldStagedImages(dir: string | undefined, line: string, staged: readonly StagedImageBlock[]): Promise<void> {
-  const record = readConcourseDispatches(dir)[line]
+async function dropUnheldStagedImages(line: string, staged: readonly StagedImageBlock[]): Promise<void> {
+  const record = readConcourseDispatches()[line]
   if (record === undefined) return
   const held = new Set(stagedImagesOf(record.heldOp?.content).map(block => block.source.sha256))
   await dropStagedImages(getMercuryHome(), line, staged.filter(block => !held.has(block.source.sha256)))
@@ -755,7 +755,6 @@ interface ConcourseDispatchDeps {
   admit: (req: ConcourseAdmitRequest) => Promise<ConcourseAdmitResult>
   deliver: (runnerId: string, row: InputRow) => Promise<QueueAck>
   revive?: (sessionId: string) => Promise<{ ok: boolean; error?: string; reason?: ConcourseReviveRefusal }>
-  dir?: string
 }
 
 type Attending = (session: string) => PhoneLine
@@ -780,16 +779,16 @@ function sameStart(current: ConcourseDispatchRecordV1 | undefined, start: Concou
     current.acceptedAt === start.acceptedAt && current.envelopeDigest === start.envelopeDigest && current.promptDigest === start.promptDigest
 }
 
-function commitDispatchAnswer(start: ConcourseDispatchRecordV1, answer: QueueAck, dir?: string): Promise<ConcourseDispatchRecordV1 | undefined> {
-  const path = concourseDispatchesPath(dir)
+function commitDispatchAnswer(start: ConcourseDispatchRecordV1, answer: QueueAck): Promise<ConcourseDispatchRecordV1 | undefined> {
+  const path = concourseDispatchesPath()
   const id = start.clientMessageId
   const at = Date.now()
   let renamed: string | undefined
   return orderDispatchWrite(path, () => rideOutHeldFile(async () => {
-    while (daemonHomeStands('the dispatch ledger', dir)) {
+    while (daemonHomeStands('the dispatch ledger')) {
       const before = ledgerStamp(path)
       if (before === null) return undefined
-      const records = readConcourseDispatchesStrict(dir)
+      const records = readConcourseDispatchesStrict()
       const current = records[id]
       if (!current) return undefined
       const receipt = { ...current }
@@ -805,7 +804,7 @@ function commitDispatchAnswer(start: ConcourseDispatchRecordV1, answer: QueueAck
       const next = { ...records, [id]: receipt }
       const prepared = await prepareDurablePublish(path, dispatchContents(next, id), { mode: 0o600, parent: 'must-stand' })
       try {
-        const committed = withDaemonStoreLock('the dispatch ledger', path, dir, ({ homeGone, assertStillHeld }) => {
+        const committed = withDaemonStoreLock('the dispatch ledger', path, undefined, ({ homeGone, assertStillHeld }) => {
           if (homeGone || ledgerStamp(path) !== before) return false
           assertStillHeld()
           try {
@@ -839,12 +838,12 @@ async function deliverDispatch(deps: Delivery, rec: ConcourseDispatchRecordV1, r
     ...(answer === null ? UNCONFIRMED : answer.accepted ? {} : { error: answer.reason }),
   })
   const pending = reply(rec, null)
-  const latest = readConcourseDispatchesStrict(deps.dir)[rec.clientMessageId]
+  const latest = readConcourseDispatchesStrict(undefined)[rec.clientMessageId]
   const failed = (current: ConcourseDispatchRecordV1) => reply(current, { accepted: false, reason: current.reason ?? 'the dispatch failed' })
   if (!sameStart(latest, rec)) return latest?.state === 'failed' ? failed(latest) : pending
   const settle = async (answer: QueueAck): Promise<ConcourseDispatchResult> => {
     try {
-      const current = await commitDispatchAnswer(rec, answer, deps.dir)
+      const current = await commitDispatchAnswer(rec, answer)
       if (!current) return pending
       if (current.state !== 'failed') return reply(current, answer)
       return current.deliveredAt === undefined ? failed(current) : { ...reply(current, null), ...tookThenFailed(current) }
@@ -888,12 +887,12 @@ async function attemptRedirectDelivery(
     delete rec.heldReason
     delete rec.heldOp
     advance(rec, 'failed', { reason })
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     return { ok: false, clientMessageId: rec.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error: reason }
   }
-  const unwritten = readSessionWorkersSnapshot(deps.dir).state === 'unavailable' ? unwrittenSessionRecordsRefusal(deps.dir) : null
+  const unwritten = readSessionWorkersSnapshot(undefined).state === 'unavailable' ? unwrittenSessionRecordsRefusal() : null
   if (unwritten !== null) return failed(unwritten.message)
-  const workers = readSessionWorkers(deps.dir)
+  const workers = readSessionWorkers(undefined)
   let targetRec = Object.values(workers).find(w => w.sessionId === target && w.endedAt === undefined)
   const report = isOutsideReportOrigin(extras?.origin)
   const operatorSpoke = !report && (rec.by === 'operator' || rec.by?.startsWith('operator:') === true)
@@ -901,7 +900,7 @@ async function attemptRedirectDelivery(
     rec.heldReason = 'session-with-you'
     rec.sessionId = target
     rec.workerId = targetRec.runnerId
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     return {
       ok: false,
       clientMessageId: rec.clientMessageId,
@@ -919,7 +918,7 @@ async function attemptRedirectDelivery(
     rec.heldReason = 'session-paused'
     rec.sessionId = target
     rec.workerId = targetRec.runnerId
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     return {
       ok: false,
       clientMessageId: rec.clientMessageId,
@@ -936,7 +935,7 @@ async function attemptRedirectDelivery(
     rec.heldReason = 'session-retiring'
     rec.sessionId = target
     rec.workerId = runnerId
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     return {
       ok: false,
       clientMessageId: rec.clientMessageId,
@@ -950,7 +949,7 @@ async function attemptRedirectDelivery(
     }
   }
   const retiring = targetRec !== undefined && (targetRec.parkIntent !== undefined || retirementFenced(targetRec.runnerId))
-  const calledOff = retiring && operatorSpoke && targetRec?.parkIntent === undefined && operatorTookSessionBack(target, deps.dir)
+  const calledOff = retiring && operatorSpoke && targetRec?.parkIntent === undefined && operatorTookSessionBack(target)
   if (targetRec && retiring && !calledOff) return holdForPark(targetRec.runnerId)
   let reviveRefusal: { error: string; permanent: boolean } | undefined
   if (
@@ -962,7 +961,7 @@ async function attemptRedirectDelivery(
   ) {
     const rev = await deps.revive(target)
     if (rev.ok) {
-      const refreshed = Object.values(readSessionWorkers(deps.dir)).find(
+      const refreshed = Object.values(readSessionWorkers(undefined)).find(
         w => w.sessionId === target && w.endedAt === undefined,
       )
       if (refreshed) targetRec = refreshed
@@ -978,7 +977,7 @@ async function attemptRedirectDelivery(
     delete rec.heldReason
     delete rec.heldOp
     advance(rec, 'failed', { reason: why })
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     return {
       ok: false,
       clientMessageId: rec.clientMessageId,
@@ -1002,7 +1001,7 @@ async function attemptRedirectDelivery(
   delete rec.heldOp
   advance(rec, 'starting', { workerId: targetRec.runnerId, sessionId: target })
   if (rec.state !== 'starting') {
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     return {
       ok: false,
       clientMessageId: rec.clientMessageId,
@@ -1011,10 +1010,10 @@ async function attemptRedirectDelivery(
       error: `replay refused: the message already settled '${rec.state}' — a terminal row never re-delivers`,
     }
   }
-  await publishDispatchesRidingOut(dispatches, deps.dir)
-  if (operatorSpoke) operatorTookSessionBack(target, deps.dir)
+  await publishDispatchesRidingOut(dispatches)
+  if (operatorSpoke) operatorTookSessionBack(target)
   const row = await buildConcoursePromptRow(prompt, { ...extras, ...(content === undefined ? {} : { content }), identity: rec.clientMessageId })
-  const current = readSessionWorkers(deps.dir)[targetRec.runnerId]
+  const current = readSessionWorkers(undefined)[targetRec.runnerId]
   if (current?.parkIntent !== undefined || current?.parkedAt !== undefined || (!calledOff && retirementFenced(targetRec.runnerId))) return holdForPark(targetRec.runnerId)
   return deliverDispatch(deps, rec, targetRec.runnerId, row)
 }
@@ -1026,7 +1025,7 @@ export function makeConcourseDispatchHandler(
   const run = async (req: ConcourseDispatchRequest, expired: boolean, attending?: Attending): Promise<DispatchAttempt> => {
     const delivery = attending === undefined ? deps : { ...deps, attending }
     const digest = promptDigestOf(req.prompt)
-    const dispatches = dispatchDraft(deps.dir)
+    const dispatches = dispatchDraft()
     const existing = dispatches[req.clientMessageId]
     const envDigest = envelopeDigestOf(req, existing ? existing.envelopeVersion ?? 1 : 2)
     if (existing) {
@@ -1047,7 +1046,7 @@ export function makeConcourseDispatchHandler(
       if (expired && existing.heldReason === 'session-retiring') {
         delete existing.heldReason
         advance(existing, 'failed', { reason: 'the runner is still leaving the session; the line was not delivered' })
-        await publishDispatchesRidingOut(dispatches, deps.dir)
+        await publishDispatchesRidingOut(dispatches)
       }
       if (existing.heldReason !== undefined && existing.sessionId !== undefined) {
         return attemptRedirectDelivery(delivery, existing, dispatches, existing.sessionId, req.prompt, promptExtrasOf(req))
@@ -1089,7 +1088,7 @@ export function makeConcourseDispatchHandler(
       if (imageBlocks > 0) rec.contentImageBlocks = imageBlocks
     }
     dispatches[req.clientMessageId] = rec
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
 
     if (req.targetSessionId !== undefined) {
       return attemptRedirectDelivery(delivery, rec, dispatches, req.targetSessionId, req.prompt, promptExtrasOf(req))
@@ -1098,7 +1097,7 @@ export function makeConcourseDispatchHandler(
     const content = await withStagedImages(req.clientMessageId, req.content)
     if (content === null) {
       advance(rec, 'failed', { reason: PICTURE_NOT_KEPT })
-      await publishDispatchesRidingOut(dispatches, deps.dir)
+      await publishDispatchesRidingOut(dispatches)
       return { ok: false, clientMessageId: req.clientMessageId, state: rec.state, stateRevision: rec.stateRevision, error: PICTURE_NOT_KEPT }
     }
     const { clientMessageId: _id, prompt, targetSessionId: _target, ...admitReq } = req
@@ -1113,7 +1112,7 @@ export function makeConcourseDispatchHandler(
       if (retryable) {
         rec.heldReason = normalizeHoldReason(admitted.code) ?? 'seat'
         if (rec.heldReason === 'repo-held') {
-          const holder = Object.values(readSessionWorkers(deps.dir)).find(
+          const holder = Object.values(readSessionWorkers(undefined)).find(
             w =>
               w.endedAt === undefined &&
               w.workspaceId === rec.workspaceId &&
@@ -1149,7 +1148,7 @@ export function makeConcourseDispatchHandler(
           ...(req.sentAt !== undefined ? { sentAt: req.sentAt } : {}),
           ...(req.origin !== undefined ? { origin: structuredClone(req.origin) } : {}),
         }
-        await publishDispatchesRidingOut(dispatches, deps.dir)
+        await publishDispatchesRidingOut(dispatches)
         if ((rec.heldReason === 'no-repository' || rec.heldReason === 'unborn-head') && rec.workspaceId !== undefined) {
           const folder = rec.workspaceId
           void import('../session-seat/permissionAsks.js')
@@ -1175,11 +1174,11 @@ export function makeConcourseDispatchHandler(
         }
       }
       advance(rec, 'failed', { reason: admitted.error })
-      await publishDispatchesRidingOut(dispatches, deps.dir)
+      await publishDispatchesRidingOut(dispatches)
       if (admitted.code === 'workspace-collision') {
         try {
           const wsId = canonicalWorkspaceId(req.workspaceDir)
-          const holders = Object.values(readSessionWorkers(deps.dir))
+          const holders = Object.values(readSessionWorkers(undefined))
             .filter(r => r.endedAt === undefined && r.workspaceId === wsId)
             .map(r => ({ workerId: r.runnerId, sessionId: r.sessionId, isolation: r.isolation }))
           recordCollisionEvidence(
@@ -1192,7 +1191,6 @@ export function makeConcourseDispatchHandler(
               refusedClientMessageId: req.clientMessageId,
               detail: admitted.error,
             },
-            deps.dir,
           )
         } catch (err) {
           logForDebugging(`[concourse/dispatch] collision-evidence record failed for ${req.clientMessageId}: ${err}`)
@@ -1218,10 +1216,10 @@ export function makeConcourseDispatchHandler(
       delete other.heldOp
       advance(other, 'failed', { reason: `superseded — the same instruction admitted as ${rec.clientMessageId}` })
     }
-    await publishDispatchesRidingOut(dispatches, deps.dir)
+    await publishDispatchesRidingOut(dispatches)
     for (const { line, staged } of superseded) await dropStagedImages(getMercuryHome(), line, staged)
 
-    const admittedRec = readSessionWorkers(deps.dir)[admitted.runnerId]
+    const admittedRec = readSessionWorkers(undefined)[admitted.runnerId]
     const groundNote =
       admittedRec !== undefined
         ? isolationAwarenessNote({
@@ -1253,7 +1251,7 @@ export function makeConcourseDispatchHandler(
   const attempts = async (req: ConcourseDispatchRequest, attending?: Attending): Promise<DispatchAttempt> => {
     const sent = await enqueue(req, attending)
     if (sent.heldReason !== 'session-retiring' || sent.runnerId === undefined) return sent
-    const landed = await onceParkLands(sent.runnerId, deps.dir)
+    const landed = await onceParkLands(sent.runnerId)
     return enqueue(req, attending, !landed)
   }
   const handler = (async (req: ConcourseDispatchRequest, attending?: Attending) => {
@@ -1262,13 +1260,13 @@ export function makeConcourseDispatchHandler(
     try {
       return await attempts(req, attending)
     } finally {
-      await inLine(() => dropUnheldStagedImages(deps.dir, req.clientMessageId, staged))
+      await inLine(() => dropUnheldStagedImages(req.clientMessageId, staged))
     }
   }) as ConcourseDispatchHandler
   handler.withdraw = clientMessageId =>
     inLine(async () => {
-      const staged = stagedImagesOf(readConcourseDispatches(deps.dir)[clientMessageId]?.heldOp?.content)
-      const withdrawn = await withdrawConcourseDispatch(clientMessageId, deps.dir)
+      const staged = stagedImagesOf(readConcourseDispatches()[clientMessageId]?.heldOp?.content)
+      const withdrawn = await withdrawConcourseDispatch(clientMessageId)
       if (withdrawn) await dropStagedImages(getMercuryHome(), clientMessageId, staged)
       return withdrawn
     })

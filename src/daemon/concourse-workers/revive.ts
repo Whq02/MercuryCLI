@@ -278,20 +278,20 @@ export function reviveConcourseWorker(sessionId: string, by: string, roster: Rev
   return revived.applied
 }
 
-export async function reviveConcourseWorkerRidingOut(sessionId: string, by: string, roster: ReviveRoster | undefined, opts?: ReviveOptions, dir?: string): Promise<ConcourseReviveOutcome> {
-  const revived = spawnRevivedRunner(sessionId, by, roster, opts, dir)
+export async function reviveConcourseWorkerRidingOut(sessionId: string, by: string, roster: ReviveRoster | undefined, opts?: ReviveOptions): Promise<ConcourseReviveOutcome> {
+  const revived = spawnRevivedRunner(sessionId, by, roster, opts)
   if (revived.kind === 'settled') return revived.outcome
   try {
-    await updateConcourseWorkersRidingOut(revived.stamp, dir)
+    await updateConcourseWorkersRidingOut(revived.stamp)
   } catch (error) {
     return revived.unsaved(error)
   }
   return revived.applied
 }
 
-function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster | undefined, opts: ReviveOptions | undefined, dir?: string): RevivedSpawn {
+function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster | undefined, opts: ReviveOptions | undefined): RevivedSpawn {
   const settled = (outcome: ConcourseReviveOutcome): RevivedSpawn => ({ kind: 'settled', outcome })
-  const rec = Object.values(readSessionWorkers(dir)).find(
+  const rec = Object.values(readSessionWorkers()).find(
     r => r.sessionId === sessionId && r.endedAt === undefined,
   )
   if (!rec) return settled({ outcome: 'refused', reason: 'unknown-session' })
@@ -314,7 +314,7 @@ function spawnRevivedRunner(sessionId: string, by: string, roster: ReviveRoster 
       if (!w || w.endedAt !== undefined) return
       if (w.parkedAt === undefined) stampParked(w, by, detail)
       else w.parkReason = detail
-    }, dir)
+    })
     return settled({ outcome: 'refused', reason: 'transcript-lost', detail })
   }
   const reviveKit = opts?.kitOverride ?? rec.kit

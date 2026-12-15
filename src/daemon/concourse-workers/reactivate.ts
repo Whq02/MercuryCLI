@@ -43,7 +43,6 @@ function refuseReactivate(
   rec: ConcourseWorkerRecordV1,
   code: ConcourseRefusalCode,
   error: string,
-  dir?: string,
   moves?: ConcourseMoveV1[],
 ): ConcourseAdmitResult {
   try {
@@ -52,7 +51,7 @@ function refuseReactivate(
       if (!w || w.endedAt !== undefined) return
       if (w.parkedAt === undefined) stampParked(w, 'daemon:reactivate', error)
       else w.parkReason = error
-    }, dir)
+    })
   } catch (error) {
     return recordsTakeNoWrite(error)
   }
@@ -84,7 +83,7 @@ export async function reactivateConcourseSession(
   deps: ConcourseAdmitDeps,
 ): Promise<ConcourseAdmitResult> {
   const roster = deps.roster()
-  if (!roster) return refuseReactivate(rec, 'not-ready', 'parked — starting up · ↵ again retries', deps.dir)
+  if (!roster) return refuseReactivate(rec, 'not-ready', 'parked — starting up · ↵ again retries')
   const kind = args.kind ?? sessionKindOfAsker(args.by)
   const display = args.modelDisplayName !== undefined ? { modelDisplayName: args.modelDisplayName } : {}
   const alive = workerPidAlive(rec)
@@ -98,7 +97,7 @@ export async function reactivateConcourseSession(
           delete w.parkRequestedAt
           delete w.parkRequestedBy
           delete w.parkRequestedReason
-        }, deps.dir)
+        }, undefined)
       } catch (error) {
         return recordsTakeNoWrite(error)
       }
@@ -119,7 +118,7 @@ export async function reactivateConcourseSession(
     (rec.isolation ?? 'exclusive') === 'exclusive' && rec.worktreePath === undefined ? 'shared' : rec.isolation
   const decision = evaluateConcourseAdmission(live, { workspaceId: rec.workspaceId, isolation: claimIsolation })
   if (!decision.admit) {
-    return refuseReactivate(rec, decision.code, `parked — ${decision.reason} · ↵ again retries`, deps.dir, decision.moves)
+    return refuseReactivate(rec, decision.code, `parked — ${decision.reason} · ↵ again retries`, decision.moves)
   }
   const isolationDrift = claimIsolation !== (rec.isolation ?? 'exclusive')
   const effort = args.effort ?? rec.effort ?? 'high'
@@ -179,7 +178,7 @@ export async function reactivateConcourseSession(
           restampSessionKit(next, kit, kitSource, args.by)
           stampSpawnPosture(next, { permissionMode: claimPosture, ...(args.permissionModeTyped === true ? { permissionModeTyped: true as const } : {}), ...(args.bypassConsent === true ? { bypassConsent: true as const } : {}), kind })
           workers[short] = next
-        }, deps.dir)
+        }, undefined)
       } catch (error) {
         roster.kill?.(short)
         return recordsTakeNoWrite(error)
@@ -216,7 +215,7 @@ export async function reactivateConcourseSession(
         else delete w.keyless
         if (isolationDrift) w.isolation = claimIsolation
         if (runnerArgvDrift && args.runnerArgv !== undefined) w.runnerArgv = [...args.runnerArgv]
-      }, deps.dir)
+      }, undefined)
     } catch (error) {
       return recordsTakeNoWrite(error)
     }
@@ -241,12 +240,11 @@ export async function reactivateConcourseSession(
       kind,
       ...(args.restartReason !== undefined ? { restartReason: args.restartReason } : {}),
     },
-    deps.dir,
   )
   if (revived.outcome === 'refused') {
     return revived.reason === 'transcript-lost'
-      ? refuseReactivate(rec, 'spawn-failed', `parked — ${revived.detail}`, deps.dir)
-      : refuseReactivate(rec, 'spawn-failed', `parked — ${revived.detail ?? revived.reason} · ↵ again retries`, deps.dir)
+      ? refuseReactivate(rec, 'spawn-failed', `parked — ${revived.detail}`)
+      : refuseReactivate(rec, 'spawn-failed', `parked — ${revived.detail ?? revived.reason} · ↵ again retries`)
   }
   if (revived.outcome === 'applied') {
     try {
@@ -255,7 +253,7 @@ export async function reactivateConcourseSession(
         if (!w || w.endedAt !== undefined) return
         restampSessionKit(w, kit, kitSource, args.by)
         if (args.atRest === true) stampTakenBackAtRest(w)
-      }, deps.dir)
+      }, undefined)
     } catch (error) {
       console.error(`[daemon] ${rec.runnerId}: the kit of the reactivated session was not stamped on its session record: ${error instanceof Error ? error.message : String(error)}`)
     }

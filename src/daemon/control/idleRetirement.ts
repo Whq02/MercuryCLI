@@ -141,8 +141,8 @@ function transcriptHasConversation(rec: { sessionId: string; workspaceId: string
   }
 }
 
-function sessionHasPendingWork(sessionId: string, dir?: string): boolean {
-  for (const row of Object.values(readConcourseDispatches(dir))) {
+function sessionHasPendingWork(sessionId: string): boolean {
+  for (const row of Object.values(readConcourseDispatches())) {
     if (row.sessionId !== sessionId) continue
     if (row.deliveredAt !== undefined) continue
     if (row.state === 'queued' || row.state === 'starting' || row.state === 'draft') return true

@@ -99,7 +99,6 @@ export interface SaturnTickerPortsV1 {
   birth(spec: SaturnBirthSpecV1, opts: { scheduleId: string; dueAt: number; by: string; owner: string }): Promise<{ ok: boolean; sessionId?: string; detail?: string }>
   screenOpen(): boolean
   rosterChanged?(sessionId: string): void
-  dir?: string
 }
 
 
@@ -198,7 +197,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
   const now = Date.now()
   const windowMs = saturnCatchupWindowMs()
   const records = ports.records()
-  const box = readBoxSchedules(ports.dir)
+  const box = readBoxSchedules(undefined)
   const local = (key: string | undefined): boolean => key !== undefined && declaredRouteOf(key) === 'local'
   if (box.schedules.some(schedule => local(schedule.modelKey)) || records.some(rec =>
     Array.isArray(rec.schedules) && rec.schedules.filter(saturnScheduleRowUsable).some(schedule =>
@@ -216,13 +215,13 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
     if (heldList.length > 0) {
       const { releasable, refreshOnRelease } = releasableSessionHoldsOf(heldList, scheduleList, rec, parked, now, ports)
       if (releasable.length > 0) {
-        const taken = takeSaturnHeldFires(sessionId, releasable, ports.dir)
+        const taken = takeSaturnHeldFires(sessionId, releasable)
         for (const h of taken) {
           const by = `saturn:${h.scheduleId}`
           let delivered = false
           try {
             if (h.envelope.kind === 'fire' && parked && h.envelope.onParked === 'queue') {
-              const banked = holdSaturnFire(sessionId, { scheduleId: h.scheduleId, dueAt: h.dueAt, reason: 'parked-queued', envelope: h.envelope, heldAt: h.heldAt }, ports.dir)
+              const banked = holdSaturnFire(sessionId, { scheduleId: h.scheduleId, dueAt: h.dueAt, reason: 'parked-queued', envelope: h.envelope, heldAt: h.heldAt })
               if (banked === 'held') {
                 report.held++
                 rowSaturnTickReceipt(rec, by, 'schedule-held', heldLine('parked-queued', 1), {
@@ -236,7 +235,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
             }
             const rearm = refreshOnRelease.get(`${h.scheduleId}@${h.dueAt}`)
             if (rearm !== undefined) {
-              refreshSaturnScheduleAccount(sessionId, h.scheduleId, rearm.account, rearm.modelKey, ports.dir)
+              refreshSaturnScheduleAccount(sessionId, h.scheduleId, rearm.account, rearm.modelKey)
             }
             const heldSchedule = scheduleList.find(s => s.id === h.scheduleId)
             const outcome = await replayEnvelope(ports, rec, h.envelope, parked, by, now, {
@@ -247,7 +246,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
             if (outcome.ok) {
               delivered = true
               report.replayed++
-              markSaturnFired(sessionId, h.scheduleId, now, ports.dir)
+              markSaturnFired(sessionId, h.scheduleId, now, undefined)
               rowSaturnTickReceipt(rec, by, 'schedule-fire', `fired late — held since ${new Date(h.heldAt).toISOString()} (${h.reason})${reasonClause(heldSchedule)}`, {
                 outcome: 'fired-late',
                 scheduleId: h.scheduleId,
@@ -258,14 +257,14 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
                 ...(heldSchedule?.note !== undefined ? { note: heldSchedule.note } : {}),
               })
             } else {
-              holdSaturnFire(sessionId, { ...h, heldAt: h.heldAt }, ports.dir)
+              holdSaturnFire(sessionId, { ...h, heldAt: h.heldAt })
               report.held++
             }
           } catch (error) {
             logForDebugging(`[saturn] session ${sessionId}: held fire ${h.scheduleId} replay threw (${error instanceof Error ? error.message : String(error)}) — ${delivered ? 'delivered; its fired stamp did not land' : 'banked again'}`)
             if (!delivered) {
               try {
-                holdSaturnFire(sessionId, { ...h, heldAt: h.heldAt }, ports.dir)
+                holdSaturnFire(sessionId, { ...h, heldAt: h.heldAt })
                 report.held++
               } catch (bankError) {
                 heldFireLost(rec, by, h, bankError)
@@ -290,7 +289,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
       }
 
       if (lateMs > windowMs) {
-        const marked = markSaturnFired(sessionId, schedule.id, now, ports.dir)
+        const marked = markSaturnFired(sessionId, schedule.id, now, undefined)
         report.missed++
         rowSaturnTickReceipt(rec, by, 'schedule-fire', `missed — ~${Math.round(lateMs / 60000)}m late, beyond the ${Math.round(windowMs / 60000)}m catch-up window; not fired${marked === 'spent' ? ' (one-shot spent)' : ' (re-armed forward)'}`, {
           outcome: 'missed-expired',
@@ -305,7 +304,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
       const resolved = resolveFireTimeAccount(ports, schedule, rec.modelKey)
       if (resolved.kind === 'no-credential') {
         const missReason = resolved.code === 'unreachable' ? ('unreachable' as const) : ('signed-out' as const)
-        const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, ports.dir)
+        const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now })
         if (held === 'held') {
           report.held++
           heldNowCount++
@@ -332,7 +331,6 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
             heldAt: now,
             ...(identityLabelOf(fireAccount) !== undefined ? { mismatchIdentity: identityLabelOf(fireAccount) } : {}),
           },
-          ports.dir,
         )
         if (held === 'held') {
           report.held++
@@ -357,7 +355,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
             : null
       if (holdState !== null) {
         const reason = heldReasonOf(holdState)
-        const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, ports.dir)
+        const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason, envelope: envelopeOf(schedule, dueAt), heldAt: now })
         if (held === 'held') {
           report.held++
           heldNowCount++
@@ -382,7 +380,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
       }
 
       if (schedule.action.kind === 'fire' && parked && (schedule.action.onParked ?? 'wake') === 'queue') {
-        const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason: 'parked-queued', envelope: envelopeOf(schedule, dueAt), heldAt: now }, ports.dir)
+        const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason: 'parked-queued', envelope: envelopeOf(schedule, dueAt), heldAt: now })
         if (held === 'held') {
           report.held++
           heldNowCount++
@@ -395,7 +393,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         continue
       }
 
-      const marked = markSaturnFired(sessionId, schedule.id, now, ports.dir)
+      const marked = markSaturnFired(sessionId, schedule.id, now, undefined)
       if (marked === 'missing') continue
       const effect = await replayEnvelope(ports, rec, envelopeOf(schedule, dueAt), parked, by, now, { schedule })
       settleSessionFire({ report, rec, ports, sessionId, schedule, by, dueAt, now, lateMs, resolved, fireAccount, marked, effect })
@@ -407,15 +405,15 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
     report.pending += box.schedules.length + box.heldFires.length
     if (box.heldFires.length > 0) {
       const { releasable, boxRefreshOnRelease } = releasableBoxHoldsOf(box, now, ports)
-      for (const h of takeBoxHeldFires(releasable, ports.dir)) {
+      for (const h of takeBoxHeldFires(releasable)) {
         const boxRearm = boxRefreshOnRelease.get(`${h.scheduleId}@${h.dueAt}`)
-        if (boxRearm !== undefined) refreshBoxScheduleAccount(h.scheduleId, boxRearm, ports.dir)
+        if (boxRearm !== undefined) refreshBoxScheduleAccount(h.scheduleId, boxRearm)
         if (h.envelope.kind !== 'birth' || h.envelope.birth === undefined) {
           logForDebugging(`[saturn] box held fire ${h.scheduleId} dropped — its envelope is not a replayable birth`)
           continue
         }
         const by = `saturn:box:${h.scheduleId}`
-        markBoxScheduleFired(h.scheduleId, now, ports.dir)
+        markBoxScheduleFired(h.scheduleId, now, undefined)
         let landed: { ok: boolean; sessionId?: string; detail?: string }
         try {
           landed = await ports.birth(h.envelope.birth, { scheduleId: h.scheduleId, dueAt: h.dueAt, by, owner: 'box' })
@@ -430,7 +428,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
     for (const schedule of box.schedules) {
       if (boxHeldAtStart.has(schedule.id)) continue
       if (schedule.when.kind === 'at' && schedule.lastFiredAt !== undefined) {
-        spendBoxOneShot(schedule.id, ports.dir)
+        spendBoxOneShot(schedule.id)
         continue
       }
       const dueAt = saturnStandingOf(schedule, undefined).nextFireMs
@@ -442,8 +440,8 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         continue
       }
       if (lateMs > windowMs) {
-        markBoxScheduleFired(schedule.id, now, ports.dir)
-        const spent = spendBoxOneShot(schedule.id, ports.dir)
+        markBoxScheduleFired(schedule.id, now, undefined)
+        const spent = spendBoxOneShot(schedule.id)
         report.missed++
         logForDebugging(`[saturn] box schedule ${schedule.id} missed — ~${Math.round(lateMs / 60000)}m late, beyond the ${Math.round(windowMs / 60000)}m window; not fired${spent === 'spent' ? ' (one-shot spent)' : ' (re-armed forward)'}`)
         continue
@@ -451,7 +449,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
       const resolvedBox = resolveFireTimeAccount(ports, schedule, undefined)
       if (resolvedBox.kind === 'no-credential') {
         const missReason = resolvedBox.code === 'unreachable' ? ('unreachable' as const) : ('signed-out' as const)
-        const held = holdBoxFire({ scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now }, ports.dir)
+        const held = holdBoxFire({ scheduleId: schedule.id, dueAt, reason: missReason, envelope: envelopeOf(schedule, dueAt), heldAt: now })
         if (held === 'held') {
           report.held++
           logForDebugging(`[saturn] box schedule ${schedule.id} held (${missReason}) — ${resolvedBox.reason}`)
@@ -471,7 +469,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
             ? ('expired' as const)
             : null
       if (holdState !== null) {
-        const held = holdBoxFire({ scheduleId: schedule.id, dueAt, reason: heldReasonOf(holdState), envelope: envelopeOf(schedule, dueAt), heldAt: now }, ports.dir)
+        const held = holdBoxFire({ scheduleId: schedule.id, dueAt, reason: heldReasonOf(holdState), envelope: envelopeOf(schedule, dueAt), heldAt: now })
         if (held === 'held') {
           report.held++
           logForDebugging(`[saturn] box schedule ${schedule.id} held (${heldReasonOf(holdState)}) — the release (sign-in, limit end, or the server's return) replays it`)
@@ -479,7 +477,7 @@ async function tickSaturnOnce(ports: SaturnTickerPortsV1): Promise<SaturnTickRep
         continue
       }
       if (schedule.action.kind !== 'birth') continue
-      const marked = markBoxScheduleFired(schedule.id, now, ports.dir)
+      const marked = markBoxScheduleFired(schedule.id, now, undefined)
       if (marked === 'missing') continue
       const landed = await ports.birth(schedule.action.birth, { scheduleId: schedule.id, dueAt, by, owner: 'box' })
       settleBoxFire({ report, ports, schedule, dueAt, now, resolvedBox, boxAccount, marked, landed })
@@ -499,7 +497,7 @@ function sessionScheduleListsOf(rec: ConcourseWorkerRecordV1, sessionId: string,
   }
 
   if (rec.stoppedAt !== undefined && scheduleList.some(isSaturnSelfWake)) {
-    const gone = dropSaturnSelfWakes(sessionId, id => `saturn:${id}`, 'stopped', ports.dir)
+    const gone = dropSaturnSelfWakes(sessionId, id => `saturn:${id}`, 'stopped')
     if (gone.dropped.length > 0) {
       report.dropped += gone.dropped.length
       const ids = new Set(gone.dropped)
@@ -579,7 +577,6 @@ function settleSessionFire({ report, rec, ports, sessionId, schedule, by, dueAt,
         schedule.id,
         fireAccount,
         schedule.action.kind === 'fire' ? resolved.fireModelKey : undefined,
-        ports.dir,
       )
     }
     rowSaturnTickReceipt(rec, by, 'schedule-fire', (lateMs > 60_000 ? `fired ~${Math.round(lateMs / 60000)}m late (${describeWhen(schedule.when)})` : `fired (${describeWhen(schedule.when)})`) + reasonClause(schedule) + movedClause, {
@@ -594,7 +591,7 @@ function settleSessionFire({ report, rec, ports, sessionId, schedule, by, dueAt,
       ...(effect.sessionId !== undefined ? { bornSessionId: effect.sessionId } : {}),
     })
   } else if (schedule.action.kind === 'birth') {
-    const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason: 'admission-refused', envelope: envelopeOf(schedule, dueAt), heldAt: now, ...(effect.detail !== undefined ? { detail: effect.detail } : {}) }, ports.dir)
+    const held = holdSaturnFire(sessionId, { scheduleId: schedule.id, dueAt, reason: 'admission-refused', envelope: envelopeOf(schedule, dueAt), heldAt: now, ...(effect.detail !== undefined ? { detail: effect.detail } : {}) })
     if (held === 'held') {
       report.held++
       rowSaturnTickReceipt(rec, by, 'schedule-held', `held: the admission refused — ${effect.detail ?? 'no detail'}`, {
@@ -660,10 +657,10 @@ function releasableBoxHoldsOf(box: ReturnType<typeof readBoxSchedules>, now: num
 function settleBoxHeldReplay(h: HeldFireV1, landed: { ok: boolean; sessionId?: string; detail?: string }, box: ReturnType<typeof readBoxSchedules>, report: SaturnTickReportV1, ports: SaturnTickerPortsV1): void {
   if (landed.ok) {
     report.replayed++
-    spendBoxOneShot(h.scheduleId, ports.dir)
+    spendBoxOneShot(h.scheduleId)
     logForDebugging(`[saturn] box birth ${h.scheduleId} landed late (held since ${new Date(h.heldAt).toISOString()}) as ${landed.sessionId ?? '?'}`)
   } else {
-    const held = holdBoxFire({ ...h, reason: 'admission-refused', ...(landed.detail !== undefined ? { detail: landed.detail } : {}) }, ports.dir, box.schedules.some(s => s.id === h.scheduleId))
+    const held = holdBoxFire({ ...h, reason: 'admission-refused', ...(landed.detail !== undefined ? { detail: landed.detail } : {}) }, box.schedules.some(s => s.id === h.scheduleId))
     if (held === 'held') report.held++
   }
 }
@@ -678,7 +675,6 @@ function holdBoxMismatch(schedule: SaturnScheduleV1, dueAt: number, now: number,
       heldAt: now,
       ...(identityLabelOf(boxAccount) !== undefined ? { mismatchIdentity: identityLabelOf(boxAccount) } : {}),
     },
-    ports.dir,
   )
   if (held === 'held') {
     report.held++
@@ -701,14 +697,14 @@ interface BoxFireFactsV1 {
 function settleBoxFire({ report, ports, schedule, dueAt, now, resolvedBox, boxAccount, marked, landed }: BoxFireFactsV1): void {
   if (landed.ok) {
     report.fired++
-    const spent = spendBoxOneShot(schedule.id, ports.dir)
+    const spent = spendBoxOneShot(schedule.id)
     if (resolvedBox.movedFromFamily !== undefined && marked === 'marked' && spent === 'kept') {
-      refreshBoxScheduleAccount(schedule.id, boxAccount, ports.dir)
+      refreshBoxScheduleAccount(schedule.id, boxAccount)
       logForDebugging(`[saturn] box birth ${schedule.id} fired on ${boxAccount.family} — the model's route moved after scheduling (was ${resolvedBox.movedFromFamily})`)
     }
     logForDebugging(`[saturn] box birth ${schedule.id} fired as ${landed.sessionId ?? '?'}`)
   } else {
-    const held = holdBoxFire({ scheduleId: schedule.id, dueAt, reason: 'admission-refused', envelope: envelopeOf(schedule, dueAt), heldAt: now, ...(landed.detail !== undefined ? { detail: landed.detail } : {}) }, ports.dir, true)
+    const held = holdBoxFire({ scheduleId: schedule.id, dueAt, reason: 'admission-refused', envelope: envelopeOf(schedule, dueAt), heldAt: now, ...(landed.detail !== undefined ? { detail: landed.detail } : {}) }, true)
     if (held === 'held') {
       report.held++
       logForDebugging(`[saturn] box birth ${schedule.id} refused by the admission (${landed.detail ?? 'no detail'}) — banked, retried each tick`)
@@ -765,8 +761,8 @@ export function fileMoveStamp(path: string): string {
   }
 }
 
-function saturnStoreStamp(dir?: string): string {
-  return `${fileMoveStamp(concourseWorkersPath(dir))}|${fileMoveStamp(saturnBoxSchedulesPath(dir))}`
+function saturnStoreStamp(): string {
+  return `${fileMoveStamp(concourseWorkersPath())}|${fileMoveStamp(saturnBoxSchedulesPath())}`
 }
 
 export function startSaturnTicker(ports: SaturnTickerPortsV1, onReport?: (r: SaturnTickReportV1) => void): () => void {
@@ -776,7 +772,7 @@ export function startSaturnTicker(ports: SaturnTickerPortsV1, onReport?: (r: Sat
   let pending = -1
   const timer = startInterval(() => {
     if (running || stopped) return
-    const stamp = saturnStoreStamp(ports.dir)
+    const stamp = saturnStoreStamp()
     if (pending === 0 && stamp === storeStamp) return
     storeStamp = stamp
     running = true

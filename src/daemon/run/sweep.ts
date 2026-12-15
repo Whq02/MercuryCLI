@@ -29,8 +29,8 @@ interface ProcessSweepNeeds {
   bootStartInstant: string | null
 }
 
-async function withdrawAfterExit(session: string, hosted: (short: string) => boolean, dir?: string): Promise<boolean> {
-  const snapshot = readSessionWorkersSnapshot(dir)
+async function withdrawAfterExit(session: string, hosted: (short: string) => boolean): Promise<boolean> {
+  const snapshot = readSessionWorkersSnapshot()
   if (snapshot.state !== 'known') return false
   const gone = Object.values(snapshot.workers).find(rec => rec.sessionId === session)
   if (gone === undefined || !UUID_REGEX.test(session)) return true
@@ -39,9 +39,9 @@ async function withdrawAfterExit(session: string, hosted: (short: string) => boo
   if (!existsSync(transcript)) return true
   const { recoverStandingAsks } = await import('../../sessions/transcripts/writer.js')
   if (Object.values(snapshot.workers).some(rec => rec.sessionId === session && inUse(rec))) return false
-  return recoverStandingAsks(transcript, session, write => withDaemonStoreLock('the session records', concourseWorkersPath(dir), dir, lock => {
+  return recoverStandingAsks(transcript, session, write => withDaemonStoreLock('the session records', concourseWorkersPath(), undefined, lock => {
     if (lock.homeGone) return false
-    const now = readSessionWorkersSnapshot(dir)
+    const now = readSessionWorkersSnapshot()
     if (now.state !== 'known') return false
     const records = Object.values(now.workers).filter(rec => rec.sessionId === session)
     if (records.some(inUse)) return false

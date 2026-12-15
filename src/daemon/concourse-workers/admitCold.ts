@@ -134,7 +134,7 @@ export async function coldSeatAnswer({ req, deps, workspaceId, effectiveIsolatio
         ...spawnPostureOf(spec),
         ...kitStampOf(kit),
       }
-    }, deps.dir)
+    }, undefined)
   } catch (error) {
     deps.roster()?.kill?.(runnerId)
     return { ok: false, code: 'not-ready', error: `no session was started: ${error instanceof Error ? error.message : String(error)}` }

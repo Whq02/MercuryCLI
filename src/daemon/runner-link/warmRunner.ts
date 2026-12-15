@@ -85,14 +85,13 @@ export interface WarmRunnerDeps {
   availableMemory?: () => number
   spareDefault?: string
   roster: () => WarmRosterPort | undefined
-  dir?: string
   onWarmSpawned?: (short: string, workspaceId: string, pid: number | undefined) => void
 }
 
 type WarmEnsureOutcome = { state: 'warmed' | 'kept' | 'refused'; detail?: string; short?: string }
 
-function liveSeatCount(dir: string | undefined, roster: WarmRosterPort): number {
-  const records = readSessionWorkers(dir)
+function liveSeatCount(roster: WarmRosterPort): number {
+  const records = readSessionWorkers()
   const liveShorts = new Set(roster.list().filter(j => !j.outcome).map(j => j.short))
   return Object.values(records).filter(
     r => r.endedAt === undefined && r.parkedAt === undefined && (liveShorts.has(r.runnerId) || r.attachedAt !== undefined),
@@ -113,8 +112,8 @@ function livePoolEntries(roster: WarmRosterPort): WarmRunnerEntry[] {
   return out
 }
 
-function mintWarmShort(dir: string | undefined, roster: WarmRosterPort): string | null {
-  const records = readSessionWorkers(dir)
+function mintWarmShort(roster: WarmRosterPort): string | null {
+  const records = readSessionWorkers()
   const used = new Set(Object.values(records).filter(r => r.endedAt === undefined).map(r => r.runnerId))
   for (let n = 1; n <= used.size + 4096; n++) {
     const candidate = `${CONCOURSE_SHORT_PREFIX}${n}`
@@ -267,7 +266,7 @@ async function ensureWarmRunnerFlight(
   }
   if (!stat.isDirectory()) return { state: 'refused', detail: `workspace is not a directory: ${workspaceId}` }
   const ceiling = effectiveSeatCeiling()
-  const liveSeats = liveSeatCount(deps.dir, roster)
+  const liveSeats = liveSeatCount(roster)
   const seatsHeld = liveSeats + livePoolEntries(roster).length
   if (seatsHeld + 1 > ceiling) {
     return { state: 'refused', detail: `seat reading: ${seatsHeld} held of ${ceiling} — no headroom for a warm runner` }
@@ -294,7 +293,7 @@ async function ensureWarmRunnerFlight(
       return { state: 'kept', detail: appeared.short, short: appeared.short }
     }
   }
-  const short = mintWarmShort(deps.dir, roster)
+  const short = mintWarmShort(roster)
   if (short === null) return { state: 'refused', detail: 'no free worker slot' }
   const snapshotId = currentSnapshotId(workspaceId)
   const { buildConcourseWorkerSpec } = await import('../concourse-workers/spec.js')

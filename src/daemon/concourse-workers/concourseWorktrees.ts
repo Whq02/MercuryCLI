@@ -16,12 +16,12 @@ import { startTimeout, stopTimeout } from '../../platform/async/timers.js'
 
 const WORKTREE_RUNTIME_HOMES: readonly string[] = PROJECT_CONFIG_DIR_NAMES
 
-function workerWorktreeRoot(dir: string = daemonDir()): string {
-  return join(dir, 'worktrees')
+function workerWorktreeRoot(): string {
+  return join(daemonDir(), 'worktrees')
 }
 
-function workerWorktreePath(runnerId: string, dir?: string): string {
-  return join(workerWorktreeRoot(dir), runnerId)
+function workerWorktreePath(runnerId: string): string {
+  return join(workerWorktreeRoot(), runnerId)
 }
 
 export function inspectWorkspaceKind(
@@ -151,7 +151,6 @@ function forkBaseRef(workspaceId: string): string {
 export async function ensureWorkerWorktree(
   workspaceId: string,
   runnerId: string,
-  dir?: string,
   opts?: { branchName?: string },
 ): Promise<WorktreeEnsureResult> {
   const prepared = async (result: Extract<WorktreeEnsureResult, { ok: true }>): Promise<WorktreeEnsureResult> => {
@@ -180,7 +179,7 @@ export async function ensureWorkerWorktree(
   }
   let path: string | null = null
   const candidates = [runnerId, ...[2, 3, 4, 5, 6].map(n => `${runnerId}-${n}`)].map(id =>
-    workerWorktreePath(id, dir),
+    workerWorktreePath(id),
   )
   for (const candidate of candidates) {
     if (!existsSync(candidate)) {
@@ -249,11 +248,11 @@ export async function ensureWorkerWorktree(
       error: `no commits yet in ${workspaceId} — one base commit unlocks forking`,
     }
   }
-  if (!ensureDirInDaemonHome('the worktree root', workerWorktreeRoot(dir), dir)) {
+  if (!ensureDirInDaemonHome('the worktree root', workerWorktreeRoot())) {
     return {
       ok: false,
       code: 'worktree-create-failed',
-      error: `the daemon directory ${dirname(workerWorktreeRoot(dir))} is gone — no worktree is carved under it`,
+      error: `the daemon directory ${dirname(workerWorktreeRoot())} is gone — no worktree is carved under it`,
     }
   }
   if (opts?.branchName !== undefined) {
