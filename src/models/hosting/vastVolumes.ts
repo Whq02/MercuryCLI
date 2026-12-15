@@ -93,14 +93,14 @@ export async function deleteVastKeptVolume(api: VastClient, id: string, readOnly
   }
   writeKeptVolume({ ...record, state: 'gone', verifiedSums: undefined, error: undefined, partialBytes: undefined })
 }
-export async function vastVolumeDeleteDoor(api: VastClient, id: string, ask: Ask, signal: AbortSignal, emit?: Emit, timeoutMs = 4 * 60_000): Promise<LlmHostResult> {
+export async function vastVolumeDeleteDoor(api: VastClient, id: string, ask: Ask, signal: AbortSignal, emit?: Emit): Promise<LlmHostResult> {
   await reconcileVastVolumes(api, signal)
   const record = readKeptVolume(id)
   if (!record || record.kind !== 'vast') return { ok: true, words: 'Created outside Mercury · read-only. Manage this volume in the Vast.ai console.' }
   if (record.state === 'gone') return { ok: true, words: 'The Vast.ai volume is gone. The next rental downloads the weights again.' }
   const choice = await ask({ step: 'volume-delete', title: 'Delete Vast.ai volume?', found: id + ' · ' + vastMachineWords(record) + ' · ' + vastVolumeBilling(record), willRun: 'The weights are gone after deletion; the next rental downloads them again. Vast.ai refuses to delete a volume while an instance still uses it; terminate that instance first.', rows: [{ value: 'delete', label: 'Confirm Delete Vast.ai volume' }, { value: 'cancel', label: 'Cancel' }] })
   if (choice !== 'delete' || signal.aborted) return { ok: true, words: 'Kept the volume. It bills ' + vastVolumeBilling(record) + ' until deleted.' }
-  const confirming = hostJobReadOnly({ label: 'Vast.ai', pauseMs: 1000, timeoutMs, signal, mark: words => emit?.({ title: 'Delete Vast.ai volume', words: id + ' · ' + words }) })
+  const confirming = hostJobReadOnly({ label: 'Vast.ai', pauseMs: 1000, timeoutMs: 4 * 60_000, signal, mark: words => emit?.({ title: 'Delete Vast.ai volume', words: id + ' · ' + words }) })
   emit?.({ title: 'Delete Vast.ai volume', words: id + ' · deleting · waiting for Vast.ai to drop it from the volume list' })
   try { await deleteVastKeptVolume(api, id, confirming) } catch (error) { return { ok: false, words: error instanceof Error ? error.message : String(error) } }
   return { ok: true, words: 'Vast.ai volume deleted · verified absent from the volume list · the next rental downloads the weights again.' }

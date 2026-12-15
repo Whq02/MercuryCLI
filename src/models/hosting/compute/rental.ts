@@ -190,7 +190,8 @@ function forgetCachedModalDefaultImage(staleImageId?: string): void {
   rmSync(path, { force: true })
 }
 
-export function modalDefaultImageFacts(image?: string, rawToken = readStoredModalToken()): ModalDefaultImageCardFacts {
+export function modalDefaultImageFacts(image?: string): ModalDefaultImageCardFacts {
+  const rawToken = readStoredModalToken()
   if (image) {
     return { buildsDefaultImage: false, defaultImageBuildEstimateSeconds: 0, defaultImageCountsAgainstLimit: true }
   }

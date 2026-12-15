@@ -129,7 +129,6 @@ export async function sendSecretOverSsh(
   secret: string,
   runner: HostRunner,
   signal: AbortSignal,
-  timeoutMs = 30_000,
 ): Promise<void> {
   const cleanRemote = validateRemotePath(remotePath)
   const dir = posix.dirname(cleanRemote)
@@ -143,7 +142,7 @@ export async function sendSecretOverSsh(
     shQuote(cleanRemote) +
     ' && cat > ' +
     shQuote(cleanRemote)
-  await runner.run('ssh', ['-T', ...args, script], signal, timeoutMs, undefined, undefined, undefined, secret)
+  await runner.run('ssh', ['-T', ...args, script], signal, 30_000, undefined, undefined, undefined, secret)
 }
 
 function buildLocalEntries(localRoot: string, files: string[]): LocalEntry[] {

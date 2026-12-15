@@ -126,8 +126,8 @@ function hfSearchMemory(signal: AbortSignal): { lookup: (query: string) => HfLoo
     pick: model => pick(model, signal),
   }
 }
-function rentalSentence(offer: HostOffer, thinking = thinkingWords(offer.recipe)): string {
-  return modelTitle(offer.recipe) + ' · ' + shape(offer.recipe) + ' · ' + hourly(offer.price) + (offer.dataCenter ? ' · ' + offer.dataCenter : '') + '\n' + qualityWords(offer.recipe) + ' · ' + conversationWords(offer.recipe) + ' · thinking ' + thinking + '\n' + offer.recipe.diskGb + ' GB disk extra · Runpod bills it per GB-month (runpod.io/pricing). Billing starts now and continues after closing.'
+function rentalSentence(offer: HostOffer): string {
+  return modelTitle(offer.recipe) + ' · ' + shape(offer.recipe) + ' · ' + hourly(offer.price) + (offer.dataCenter ? ' · ' + offer.dataCenter : '') + '\n' + qualityWords(offer.recipe) + ' · ' + conversationWords(offer.recipe) + ' · thinking ' + thinkingWords(offer.recipe) + '\n' + offer.recipe.diskGb + ' GB disk extra · Runpod bills it per GB-month (runpod.io/pricing). Billing starts now and continues after closing.'
 }
 export function modelDoorRoad(road: LlmHostRoad, title: string): LlmHostRoad {
   return async (ask, emit, signal) => {
