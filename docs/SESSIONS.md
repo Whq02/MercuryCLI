@@ -114,7 +114,7 @@ and the next turn end is judged again). When JEV
 ([ENGINES.md](ENGINES.md#jev)) is enabled and ready with a key, its verdict
 (`met`, `open`, `ambiguous` or `unattainable` at a `0.6` confidence floor) wins
 over the judge's; only when no model call can be made at all (no credential on
-the first-party road, a fixture seam) is the itemised claim the verification.
+the first-party road) is the itemised claim the verification.
 `met` needs the itemised close from any judge: a bare `<<<GOAL-MET>>>` or a
 skipped criterion is held and does not count as met. One counter of judged turn
 ends rides the card, the status line and the judge's own input. When `met`, the

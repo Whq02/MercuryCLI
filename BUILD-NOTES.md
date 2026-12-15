@@ -2,8 +2,8 @@
 
 Mercury builds from source into one self-contained, node-targeted ESM bundle.
 `build.ts` is the whole build: a `Bun.build` call with a small resolver
-plugin, a set of `define` constants, post-build payload vendoring, in-build
-integrity tripwires, and a machine-readable artifact manifest. There is no
+plugin, a set of `define` constants, post-build payload vendoring,
+and a machine-readable artifact manifest. There is no
 macro layer and no source transform — the source is what builds.
 
 This file covers the build, packaging, vendored payloads, launchers, and
@@ -56,18 +56,12 @@ A successful build writes, under `dist/`:
   whole build succeeds; a stale manifest and a stale `verify-artifact.mjs`
   are removed at build start, so absence always means "do not ship".
 - `.build-tree` — the git tree hash of the tracked content the bundle was
-  built from. Computed at bundle start (a mid-build edit can only cause a
-  cache miss, never a false hit), written only on success. Consumers: the
-  health check's build-fresh row and the gate's dist cache. Best-effort: a
-  non-git checkout gets no stamp.
+  built from. A non-git checkout gets no stamp.
 - `bundled-packages.json` — the packages the bundles carry: every package
   with a module in the module list (Bun's metafile) of the builds above, of
   the splash pair and of the launcher packed with a vendor payload, each with
-  its version, licence identifier, folder and the bundles that carry it. The
-  build fails, naming the package, when one has neither a licence file of
-  its own nor a hand entry in `PACKAGE_LICENCES`
-  (`scripts/distribution/sourceAttributions.ts`). Removed at build start; it
-  does not ship, and `THIRD_PARTY_NOTICES.md` is generated from it.
+  its version, licence identifier, folder and the bundles that carry it.
+  `THIRD_PARTY_NOTICES.md` is generated from this file.
 - `vendor/…` — the vendored payloads (below).
 
 ## Runtime contract — three truths, never one number
@@ -121,49 +115,14 @@ providers reject) are baked off at source.
 ## Self-containment
 
 `dist/mercury.mjs` runs where no `node_modules` exists — release archives
-and the deployed runtime both copy it out of the tree. Three
-in-build tripwires fail the build rather than ship a bundle that only works
-in the repository:
-
-### zod
-
-Every resolvable package is inlined; nothing is `external`. The tripwire
-scans the emitted bundle's import graph (`Bun.Transpiler.scanImports` — an
-AST scan, because bundled skill documentation contains import statements as
-prose) and fails on any bare static package import. Bare dynamic imports are
-the sanctioned lazy-degradation seam for optional dependencies that fail at
-call time with their own remedy, pinned to an explicit allowlist
-(`cli-highlight`, `image-processor-napi`, `kerberos`, `plist`,
-`proxy-agent`, `yauzl`); a new one forces a conscious decision in `build.ts`.
-`sharp`'s module-scope loader throws when no prebuilt binding resolves, so
-it is imported lazily everywhere — a missing binding degrades image work at
-call time instead of killing boot.
-
-### undici
-
-A `require` through a `createRequire(import.meta.url)` handle is opaque to
-the bundler: it survives as a real runtime lookup beside the artifact, where
-it can only throw `MODULE_NOT_FOUND`. The rule: a handle anchored on
-`import.meta.url` may require node builtins and relative paths only —
-packages are imported statically or through the module-scope `require` the
-bundler inlines. Handles anchored on a workspace or vendor path (the
-TypeScript facility, the grammar engine, the sidecars) are deliberate
-out-of-bundle resolution and are not scanned. The tripwire scans `src/` and
-fails the build on a bare package required through an `import.meta.url`
-handle.
-
-The failure mode this closes is a silent boot stall; its loud-failure
-counterpart lives in the runtime: a module-load failure on the boot path
-restores the terminal, prints a card, and exits 1.
+and the deployed runtime both copy it out of the tree.
 
 ### No build-host trace
 
 Bundled CommonJS modules receive a literal `__filename` holding the absolute
 build-time path — the build host's user name and checkout directory would
 otherwise ship in every artifact. The build rewrites those literals to a
-neutral virtual location (`/mercury/vendor/…`) and then fails if the build
-root appears anywhere else in the bundle. Two hosts building the same tree
-produce the same bytes at this seam.
+neutral virtual location (`/mercury/vendor/…`).
 
 ### ASCII source
 
@@ -173,10 +132,8 @@ that loads the file. The build therefore writes each character past ASCII in
 every `.mjs` file Mercury builds (`mercury.mjs`, its chunks, the standalone
 bundles, `splash.mjs`, and `splash-core.mjs`) as an escape (`settledCliSource`
 in `scripts/build/cliChunks.ts`): in a string, a template, a regular expression
-and a name, where the escape means the same, and in a comment. It fails when
-one is left, which is a character in a template a tag reads raw
-(`String.raw`); write that one as the escape the text's reader takes. The
-NOTICE stamp is ASCII for the same reason. Vendored upstream modules under
+and a name, where the escape means the same. The NOTICE stamp is ASCII
+for the same reason. Vendored upstream modules under
 `dist/vendor/` stay byte-for-byte as published.
 
 ## Vendored payloads
@@ -212,7 +169,7 @@ against their checked-in lock files before a byte is consumed.
   Truth is `vendor/node.lock.json` (one archive + sha256 per platform, every
   digest from that version's `SHASUMS256.txt`; the version equals
   `.node-version`); the cache is reproduced by
-  `bun run scripts/vendor/fetch-node.ts` (`--check` = no-network validity;
+  `bun run scripts/vendor/fetch-node.ts` (use
   `--platform <p>` / `--all` prepare other platforms' caches). The manifest's
   `runtime` record carries version · platform · the archive digest · the
   shipped binary's digest; the launchers resolve `MERCURY_NODE`, then this
@@ -238,8 +195,7 @@ against their checked-in lock files before a byte is consumed.
   `desktop` or `embed` names a file whose failure fails the run, and with
   none named any file's failure does. A file whose tools are missing is
   skipped loudly and fails nothing: no cargo, or for the transcriber no
-  cmake. `--check` = no-cargo
-  validity. The build copies the files for the platform it builds to
+  cmake. The build copies the files for the platform it builds to
   `dist/vendor/native/<platform>/`, stamps each with the release version,
   and records them as the manifest's `voiceInput`, `onDeviceTranscriber`,
   `desktopDriver` and `semanticEmbedder`. Absent ⇒ degraded `voice-input`
@@ -271,9 +227,7 @@ against their checked-in lock files before a byte is consumed.
   Bash tool runs the system's bash, then the bundled engine); a PRESENT pack
   that disagrees with its bytes or with the lock fails the build and names
   the build command. No compiler or no docker ⇒ the script skips loudly
-  (exit 0). `--check` = validity against the lock.
-  `MERCURY_BUILD_NO_VENDOR_BASH=1` forces the degraded arm. The release
-  packager requires the pack on the four macOS and Linux targets.
+  (exit 0).
 - **Bash pack for Windows** (optional at build; FETCHED, the one bash pack
   that is not built). GNU bash as the MSYS2 project packages it, with the
   MSYS2 runtime and the programs a command names: the nineteen packages
@@ -286,26 +240,23 @@ against their checked-in lock files before a byte is consumed.
   and `win-arm64/` (the same x86_64 programs): `usr/bin`, `etc/fstab` and
   `etc/nsswitch.conf` from the lock, the licence texts under `licenses/`,
   `NOTICES.json`, a `SOURCE` note and a manifest carrying the count of files
-  and the digest of the tree. `--check` = validity against the lock,
+  and the digest of the tree.
   `--offline` = the cache alone, `--sources` = every source package into the
   cache as well. The build copies the SHIP platform's pack to
   `dist/vendor/bash/<platform>/` after checking the tree digest; absent ⇒
   degraded `shell-bash` (the Bash tool runs an installed bash 5, then the
-  bundled engine). The release packager requires the pack on the two Windows
-  targets and holds every bash pack by its tree digest.
+  bundled engine).
 - **debugpy** (optional). The Python debug adapter, an extracted wheel under
   `dist/vendor/debugpy/`. Truth is `vendor/debugpy.lock.json`
   (version · wheel · sha256 · adapter entry); the local cache is reproduced
-  by `bun run scripts/vendor/fetch-debugpy.ts` (`--check` = no-network
-  validity). No cache ⇒ the build succeeds degraded
+  `bun run scripts/vendor/fetch-debugpy.ts`. No cache ⇒ the build succeeds degraded
   (`python-debugger`) and the runtime falls back to an installed debugpy
   module. `MERCURY_BUILD_NO_VENDOR_DEBUGPY=1` forces the degraded arm.
 - **Pyright** (optional). The Python language server, an extracted npm
   tarball under `dist/vendor/pyright/` (pure JS under Mercury's node
   prerequisite — it analyses the operator's selected Python environment; no
   Python runtime is bundled). Truth is `vendor/pyright.lock.json` (sha512);
-  cache via `bun run scripts/vendor/fetch-pyright.ts` (`--check`
-  supported). Absent ⇒ degraded `python-intelligence` with a PATH
+  cache via `bun run scripts/vendor/fetch-pyright.ts`. Absent ⇒ degraded `python-intelligence` with a PATH
   `pyright-langserver` fallback. `MERCURY_BUILD_NO_VENDOR_PYRIGHT=1` forces
   it.
 - **js-debug** (optional). The Node/TypeScript debug adapter
@@ -313,7 +264,7 @@ against their checked-in lock files before a byte is consumed.
   `dist/vendor/js-debug/` (pure JS under Mercury's node prerequisite; a
   multi-session adapter — the debugger's child-session road drives it).
   Truth is `vendor/js-debug.lock.json` (version · tarball · sha512); cache
-  via `bun run scripts/vendor/fetch-js-debug.ts` (`--check` supported). The
+  `bun run scripts/vendor/fetch-js-debug.ts`. The
   build writes a one-line `{"type":"commonjs"}` `package.json` into the
   vendored tree so node classes the CJS server correctly under any ancestor
   scope. Absent ⇒ degraded `js-debugger`, and the runtime falls back to
@@ -374,28 +325,20 @@ bash, onDeviceTranscriber, semanticEmbedder, typescript, treeSitter,
 imageProcessing, documentLibraries, degraded}`. The runtime tool catalog does not read it — it probes the real
 binary state live, which agrees by construction since both derive from the
 same vendored files. `bundleSha256` names the exact bundle bytes;
-`scripts/ops/deploy-runtime.sh` recomputes it and refuses a mismatch, so a
-tampered or torn bundle cannot deploy silently.
 
-## Reproducible-build seams
+## Build time
 
 The build stamp resolves `MERCURY_BUILD_TIME` (ISO string), then
 `SOURCE_DATE_EPOCH` (seconds), then the wall clock.
 `MERCURY_BUILD_MINIFY=oracle` keeps whitespace and syntax minification
 (dead-branch elimination unchanged) but preserves identifiers, because the
 full minifier's identifier renamer is nondeterministic across identical
-inputs. `scripts/build/dist-compare.sh` builds the current tree with a
-pinned stamp into scratch and prints the bundle hash — equal hashes are
-proof of no change; differing hashes are inconclusive (the bundler is not a
-pure function of its input).
+inputs.
 
 ## Packaging and launchers
 
 `node scripts/release/package.mjs --target <linux-x64|linux-arm64|macos-arm64|macos-x64|windows-x64|windows-arm64>`
-assembles one platform archive and then proves the friend path on the spot
-(unpack into a directory with spaces, no repo or bun nearby, `--version` —
-once with no node on PATH, on the vendored runtime alone — `--help`, a
-missing `MERCURY_NODE` refusing by name, no dev residue). Contents: the
+assembles the archive for one platform. It contains the
 bundle, `manifest.json`, the platform ripgrep, the platform Node runtime
 (`vendor/node` — a fresh machine needs only git), the platform launcher
 (`mercury`, or `mercury.exe`, `mercury.cmd` and `mercury-launch.ps1`), the enter-screen pair
@@ -403,13 +346,6 @@ bundle, `manifest.json`, the platform ripgrep, the platform Node runtime
 `verify-artifact.mjs`, optional install scripts, `README-FIRST.md`,
 `NOTICES.md` (the generated `THIRD_PARTY_NOTICES.md` verbatim), and Mercury's
 own licence documents verbatim — `LICENSE.md`, `NOTICE`, `TRADEMARKS.md`.
-A degraded manifest refuses to package unless `--allow-degraded` says so explicitly.
-
-The packager checks the Apache License 2.0 text and copyright notice in
-`LICENSE.md`, the attribution in `NOTICE`, and the presence of `TRADEMARKS.md`,
-then reads all three files back from the archive byte for byte.
-`node scripts/release/releaseDocuments.mjs check` runs the same check without
-changing any licence document.
 
 The build ships for its host unless `bun run build.ts --target <target>` names
 another release target (`src/platform/update-channel/releaseTarget.ts` owns the
@@ -422,8 +358,7 @@ macos-x64` (the npm platform packages, each verified against the integrity
 `bun.lock` pins, into `vendor/platform-packages/`), and the four native packs
 from `build-native.ts --target macos-x64` (cargo `--target
 x86_64-apple-darwin`, a loud skip without that rustup target). A cross build
-never takes the host's system `rg`. The packager's own smoke boots the Intel
-archive on that Mac under Rosetta 2 before it publishes.
+never takes the host's system `rg`.
 
 Launcher templates live in `scripts/release/launcherTemplates.mjs`; every
 launcher resolves its Node in one order — `MERCURY_NODE`, the vendored
@@ -438,14 +373,9 @@ reads a packaged archive back and requires the expected verdict. The hosted
 release workflow holds the key as the
 repository secret `MERCURY_SIGNING_KEY`
 for the packaging step alone, fails without it (the dispatch input `unsigned`
-is the one road round), verifies every archive, and has the previous release,
-installed, update into each new archive (`scripts/release/bridge.ts`) before
-publishing. `scripts/release/release-local.sh` runs the same package and bridge
-steps for one target on a machine of our own.
-Release publication (tag ≡ version, `SHA256SUMS.txt`, the release
-notes extracted from the bundled changelog's `## <version>` section —
-`src/commands/update-notes/changelog.ts`, by `scripts/release/notesFromChangelog.mjs`) is
-the release workflow under `.github/workflows/`.
+is the one road round) and verifies every archive before publishing.
+`scripts/release/release-local.sh` packages and verifies one target locally.
+The release includes `SHA256SUMS.txt` and the release notes for that version.
 
 The repository also carries the runtime publisher
 (`scripts/ops/deploy-runtime.sh`), which deploys a build with the native
@@ -453,16 +383,11 @@ launcher beside it; `docs/TERMINAL-RUNTIME.md` describes that runtime surface.
 
 ## TypeScript configuration
 
-One `tsconfig.json`, no overlay: editors, the typecheck gate
-(`bun run typecheck`), and bun's runtime resolver read the same file; tsc
-never emits. `strict: true` with a zero-diagnostic floor. `paths`
-(`"src/*": ["./src/*"]`) is load-bearing at runtime as well as for TypeScript 7
-(`@typescript/native` 7.1.0-beta): bun resolves the bare `src/…` import family
-through it under `bun run scripts/…`. If `@typescript/native` is absent from
-`node_modules`, `bun run typecheck` exits non-zero and tells you to run
-`bun install`. TypeScript 6.0.3 stays installed beside TypeScript 7 for the JS
-compiler API and the vendored language-server sidecar. `bun run lint` runs the
-`oxlint` structural guardrails across `src/`.
+`bun run typecheck` runs the TypeScript 7 compiler on `tsconfig.json`
+and the scripts project. The scripts project reads the app’s declarations
+from `node_modules/.cache/mercury-typecheck/`. TypeScript 6 supplies the JS
+compiler API and the language server. `bun run lint` runs the comment ban
+and `oxlint` across `src/`.
 
 ## Dependencies
 

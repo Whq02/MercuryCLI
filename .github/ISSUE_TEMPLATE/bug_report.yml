@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. The version line, the platform and the exact steps let it be reproduced; the health certificate says what the install looks like. A security problem goes through the repository's Security tab instead of an issue.
+        Thanks for the report. A security problem goes through the repository's Security tab instead of an issue.
   - type: input
     id: version
     attributes:
@@ -14,12 +14,12 @@ body:
       description: The line `node dist/mercury.mjs --version` prints (`mercury --version` for a release install).
       placeholder: "Mercury <version>"
     validations:
-      required: true
+      required: false
   - type: input
-    id: platform
+    id: os
     attributes:
-      label: OS and terminal
-      description: The operating system and the terminal host, with versions.
+      label: Operating system
+      description: The operating system and terminal host, with versions.
       placeholder: "macOS 15 · Terminal, or Windows 11 · Windows Terminal (PowerShell 7)"
     validations:
       required: true
@@ -32,11 +32,11 @@ body:
         - The mercury launcher over a deployed runtime
         - A release archive (mercury install)
     validations:
-      required: true
+      required: false
   - type: textarea
-    id: steps
+    id: tried
     attributes:
-      label: Steps to reproduce
+      label: What you tried
       description: Exactly what you did, from boot to the failure, one step per line.
       placeholder: |
         1. node dist/mercury.mjs
@@ -49,11 +49,11 @@ body:
     attributes:
       label: What you expected
     validations:
-      required: true
+      required: false
   - type: textarea
-    id: actual
+    id: broke
     attributes:
-      label: What happened instead
+      label: What broke
       description: A pasted transcript of the failing screen helps; paste text rather than an image where you can.
     validations:
       required: true
@@ -64,4 +64,4 @@ body:
       description: The output of `node dist/mercury.mjs health --json` (`mercury health --json` for a release install). It carries no credentials.
       render: json
     validations:
-      required: true
+      required: false

@@ -33,8 +33,7 @@ A source copy is installed by deploying its build; the launcher does not boot
 the repository's `dist/` directly:
 
 - `bash scripts/ops/deploy-runtime.sh` publishes the build under
-  `<config-home>/runtime`. It takes only a committed tree's own build:
-  the working tree must be clean and the bundle must match its manifest.
+  `<config-home>/runtime`.
   Every build lands in a fresh folder of its own,
   `runtime/builds/<tree>-<bundle>`, and two pointers name the active one:
   `runtime/current` (what the launcher and the daemon read) and

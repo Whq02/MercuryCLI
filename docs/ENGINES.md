@@ -1742,9 +1742,7 @@ Hugging Face refusal with its status or an OpenAI sign-in the authorisation
 server revoked) falls back to the computed default for that chat, with one
 receipt naming why; the saved choice stays. A catalogue still being fetched,
 unreachable, switched off or otherwise unsettled is not a refusal: the chat
-starts on the saved choice and the runner reads the catalogue itself. A stored
-Gemini key with the test fixture's shape (`zz-SECRE…`) is named a test key
-on its `/logins` and `/accounts` rows, with the gesture that removes it.
+starts on the saved choice and the runner reads the catalogue itself.
 
 ## Capabilities
 
@@ -2240,11 +2238,7 @@ row, the call is refused naming the count or the line and nothing is
 sent. A cell under the confidence floor (0.6; for a yes/no answer, a
 probability from 0.4 through 0.6) opens with "unsure" and keeps its
 numbers. The tool's prompt asks the model to put to Jev only what the
-evidence in front of it answers (whether a run was killed from outside,
-whether a capture starved, or whether the output names a fixture fault; the
-words settle those). Whether the product is wrong or the proof stale, and
-whether a fold's intent changed a check, they do not; those need the proof
-run on the tip and the source read.
+evidence in front of it answers.
 
 ## Transitions
 
