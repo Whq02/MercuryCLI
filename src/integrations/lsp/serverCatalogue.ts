@@ -23,7 +23,7 @@ interface CatalogueEntry {
 }
 
 export function remedyFor(entry: Pick<CatalogueEntry, 'remedy' | 'remedyWin32'>): string {
-  return selectPlatformRemedy(entry.remedy, entry.remedyWin32, process.platform)
+  return selectPlatformRemedy(entry.remedy, entry.remedyWin32)
 }
 
 export const SERVER_CATALOGUE: CatalogueEntry[] = [

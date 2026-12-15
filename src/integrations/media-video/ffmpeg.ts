@@ -7,5 +7,5 @@ export function spawnFfmpeg(args: string[], signal: AbortSignal) {
 }
 
 export function ffmpegInstallCommand(): string {
-  return ffmpegInstallCommandWords(process.platform)
+  return ffmpegInstallCommandWords()
 }

@@ -113,9 +113,8 @@ export function modelBankCandidateWords(): string {
 export function selectPlatformRemedy(
   remedy: string,
   remedyWin32: string | undefined,
-  platform: string = process.platform,
 ): string {
-  return platform === 'win32' ? remedyWin32 ?? remedy : remedy
+  return process.platform === 'win32' ? remedyWin32 ?? remedy : remedy
 }
 
 export function accessDeniedErrorHint(platform: NodeJS.Platform = process.platform): readonly [RegExp, string] {
@@ -127,9 +126,9 @@ export function accessDeniedErrorHint(platform: NodeJS.Platform = process.platfo
     : [/\bEACCES\b|\bEPERM\b/, 'permission denied — check file modes/ownership']
 }
 
-export function ffmpegInstallCommandWords(platform: string = process.platform): string {
-  if (platform === 'darwin') return 'brew install ffmpeg'
-  if (platform === 'win32') return 'winget install ffmpeg'
+export function ffmpegInstallCommandWords(): string {
+  if (process.platform === 'darwin') return 'brew install ffmpeg'
+  if (process.platform === 'win32') return 'winget install ffmpeg'
   return 'apt install ffmpeg'
 }
 
