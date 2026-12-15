@@ -1,3 +1,4 @@
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 import { getApiFetch, getProxyFetchOptions } from '../../../platform/network/proxy.js'
 import { getUserAgent } from '../requestHeaders.js'
@@ -157,8 +158,8 @@ let observedFactsIdentity = 'none'
 let lastFactsFailure: HuggingfaceAccountFactsFailure | null = null
 let factsInFlight: Promise<HuggingfaceAccountFacts | null> | null = null
 
-function activeCredentialIdentity(): string {
-  const key = resolveHuggingfaceApiKey()
+function activeCredentialIdentity(env: NodeJS.ProcessEnv = hostEnv()): string {
+  const key = resolveHuggingfaceApiKey(env)
   if (!key) return 'none'
   if (key.source === 'oauth') {
     const tokens = huggingfaceStoredTokens()
@@ -206,6 +207,7 @@ export function huggingfaceAccountFactsFailureWords(failure: HuggingfaceAccountF
 }
 
 async function fetchHuggingfaceAccountFacts(token: string): Promise<HuggingfaceAccountFactsProbe> {
+  const env = hostEnv()
   const now = Date.now()
   const fetchImpl = getApiFetch()
   const proxyOptions = (getProxyFetchOptions() as Record<string, unknown>)
@@ -215,7 +217,7 @@ async function fetchHuggingfaceAccountFacts(token: string): Promise<HuggingfaceA
       headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': getUserAgent() },
       ...proxyOptions,
     } as RequestInit)
-    observedFactsIdentity = activeCredentialIdentity()
+    observedFactsIdentity = activeCredentialIdentity(env)
     if (!response.ok) {
       lastFactsFailure = { kind: 'refused', atMs: now, status: response.status }
       return { state: 'refused', status: response.status }
@@ -231,7 +233,7 @@ async function fetchHuggingfaceAccountFacts(token: string): Promise<HuggingfaceA
     return { state: 'confirmed', facts: decoded }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    observedFactsIdentity = activeCredentialIdentity()
+    observedFactsIdentity = activeCredentialIdentity(env)
     lastFactsFailure = { kind: 'unreachable', atMs: now, message }
     return { state: 'unreachable', message }
   }

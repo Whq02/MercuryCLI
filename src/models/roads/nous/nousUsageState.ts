@@ -3,6 +3,7 @@ import { getUserAgent } from '../requestHeaders.js'
 import { credentialFingerprint } from '../../sign-in/account-ledger/credentialIdentity.js'
 import { fetchWithProviderDeadline } from '../fetchDeadline.js'
 import { USAGE_POLL_TTL_MS } from '../usageFreshness.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { nousAccountIdentity, nousAccountUrl, resolveNousCredential, type NousCredentialSource } from './nousAccounts.js'
 import { nextMicrotask } from '../../../platform/async/timers.js'
 
@@ -183,6 +184,7 @@ let inFlight: Promise<NousObservedAccount | null> | null = null
 
 export function refreshNousAccount(io?: { force?: boolean }): Promise<NousObservedAccount | null> {
   const now = Date.now()
+  const env = hostEnv()
   dropIfStale()
   const anchor = observed?.observedAtMs ?? failure?.atMs
   if (!io?.force && anchor !== undefined && now - anchor < REFRESH_TTL_MS) return Promise.resolve(observed)
@@ -192,12 +194,12 @@ export function refreshNousAccount(io?: { force?: boolean }): Promise<NousObserv
     try {
       const credential = await resolveNousCredential()
       if (!credential) return observed
-      await fetchNousAccount(credential.key, credential.source, nousAccountIdentity())
+      await fetchNousAccount(credential.key, credential.source, nousAccountIdentity(env))
       return observed
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       failure = { kind: 'unreachable', atMs: now, message }
-      observedIdentity = nousAccountIdentity()
+      observedIdentity = nousAccountIdentity(env)
       return observed
     } finally {
       inFlight = null

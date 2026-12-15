@@ -172,17 +172,18 @@ export function getCachedNousCatalogue(env: NodeJS.ProcessEnv = hostEnv()): Nous
 }
 
 export function refreshNousCatalogue(opts?: { force?: boolean }): Promise<NousCatalogueSnapshot | null> {
-  const key = resolveNousCredentialSnapshot()
-  const identity = catalogueIdentity(hostEnv())
+  const env = hostEnv()
+  const key = resolveNousCredentialSnapshot(env)
+  const identity = catalogueIdentity(env)
   const cached = key ? catalogueCache.get(identity) ?? null : null
-  if (!key || !catalogueTrafficVerdict('nous').allowed) return Promise.resolve(cached)
+  if (!key || !catalogueTrafficVerdict('nous', env).allowed) return Promise.resolve(cached)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
   if (!opts?.force && cached && Date.now() - anchor < NOUS_CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(identity)
   if (existing) return existing
   const work = (async (): Promise<NousCatalogueSnapshot | null> => {
     try {
-      const result = await fetchNousLiveModels({ baseUrl: nousApiBase(), key: key.key })
+      const result = await fetchNousLiveModels({ baseUrl: nousApiBase(env), key: key.key })
       const snapshot: NousCatalogueSnapshot = { keySource: key.source, models: result.models, fetchedAtMs: Date.now() }
       catalogueCache.set(identity, snapshot)
       return snapshot

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { durableAtomicPublishSync } from '../../../platform/substrate/durablePublish.js'
+import { hostEnv } from '../../../platform/environment/hostEnv.js'
 import { flagEnv } from '../../../platform/substrate/flagRegistry.js'
 import { getAuthConfigHomeDir } from '../../../platform/environment/envUtils.js'
 import { getUserAgent } from '../requestHeaders.js'
@@ -144,17 +145,17 @@ export function presentedNousClient(): NousClientPresented {
   return { clientId: NOUS_PORTAL_CLIENT_ID, scope: NOUS_PORTAL_SIGNIN_SCOPE, release: NOUS_CLIENT_CONTRACT_RELEASE, source: 'constant', asOf: NOUS_CLIENT_CONTRACT_AS_OF }
 }
 
-function nousClientSourceBase(): string {
-  const pinned = flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE')?.trim()
+export function nousClientSourceBase(env: NodeJS.ProcessEnv = hostEnv()): string {
+  const pinned = (env === hostEnv() ? flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE') : flagEnv('MERCURY_NOUS_CLIENT_SOURCE_BASE', env))?.trim()
   return pinned && /^https?:\/\//i.test(pinned) ? pinned.replace(/\/+$/, '') : NOUS_CLIENT_SOURCE_DEFAULT_BASE
 }
 
-function nousClientReleaseUrl(): string {
-  return `${nousClientSourceBase()}/repos/${NOUS_CLIENT_SOURCE_REPO}/releases/latest`
+function nousClientReleaseUrl(env: NodeJS.ProcessEnv = hostEnv()): string {
+  return `${nousClientSourceBase(env)}/repos/${NOUS_CLIENT_SOURCE_REPO}/releases/latest`
 }
 
-function nousClientSourceUrl(tag: string): string {
-  return `${nousClientSourceBase()}/repos/${NOUS_CLIENT_SOURCE_REPO}/contents/${NOUS_CLIENT_SOURCE_FILE}?ref=${encodeURIComponent(tag)}`
+function nousClientSourceUrl(tag: string, env: NodeJS.ProcessEnv = hostEnv()): string {
+  return `${nousClientSourceBase(env)}/repos/${NOUS_CLIENT_SOURCE_REPO}/contents/${NOUS_CLIENT_SOURCE_FILE}?ref=${encodeURIComponent(tag)}`
 }
 
 function decodeNousClientFacts(text: string, release: string): NousClientFacts | undefined {
@@ -196,11 +197,12 @@ async function readSource(url: string, accept: string, signal: AbortSignal): Pro
 }
 
 async function readNousClientFromSource(): Promise<NousClientSourceAnswer> {
+  const env = hostEnv()
   const controller = new AbortController()
   const timer = startTimeout(() => controller.abort(), NOUS_CLIENT_SOURCE_DEADLINE_MS)
   timer.unref?.()
   try {
-    const release = await readSource(nousClientReleaseUrl(), 'application/vnd.github+json', controller.signal)
+    const release = await readSource(nousClientReleaseUrl(env), 'application/vnd.github+json', controller.signal)
     if (!release.ok) return { ok: false, words: `the release list: ${release.words}` }
     let tag: unknown
     try {
@@ -210,11 +212,11 @@ async function readNousClientFromSource(): Promise<NousClientSourceAnswer> {
     }
     const version = releaseOfTag(tag)
     if (version === undefined) return { ok: false, words: 'the release list named no three-part release' }
-    const source = await readSource(nousClientSourceUrl(String(tag)), 'application/vnd.github.raw+json', controller.signal)
+    const source = await readSource(nousClientSourceUrl(String(tag), env), 'application/vnd.github.raw+json', controller.signal)
     if (!source.ok) return { ok: false, words: `the release's source: ${source.words}` }
     const facts = decodeNousClientFacts(source.text, version)
     if (facts === undefined) return { ok: false, words: `the release's source named no client id or scope` }
-    return { ok: true, facts, from: nousClientSourceUrl(String(tag)) }
+    return { ok: true, facts, from: nousClientSourceUrl(String(tag), env) }
   } finally {
     stopTimeout(timer)
   }

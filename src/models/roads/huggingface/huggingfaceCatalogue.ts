@@ -181,16 +181,17 @@ export function getCachedHuggingfaceCatalogue(
 }
 
 export function refreshHuggingfaceCatalogue(opts?: { force?: boolean }): Promise<HuggingfaceCatalogueSnapshot | null> {
-  const key = catalogueKey(hostEnv())
+  const env = hostEnv()
+  const key = catalogueKey(env)
   const cached = catalogueCache.get(key)
-  if (!catalogueTrafficVerdict('huggingface').allowed) return Promise.resolve(cached ?? null)
+  if (!catalogueTrafficVerdict('huggingface', env).allowed) return Promise.resolve(cached ?? null)
   const anchor = cached?.lastAttemptAtMs ?? cached?.fetchedAtMs ?? 0
   if (!opts?.force && cached && Date.now() - anchor < CATALOGUE_TTL_MS) return Promise.resolve(cached)
   const existing = catalogueInFlight.get(key)
   if (existing) return existing
   const work = (async (): Promise<HuggingfaceCatalogueSnapshot | null> => {
     try {
-      const credential = resolveHuggingfaceApiKey()
+      const credential = resolveHuggingfaceApiKey(env)
       const result = await fetchHuggingfaceLiveModels({
         url: huggingfaceModelsUrl(),
         ...(credential ? { headers: { authorization: `Bearer ${credential.key}` } } : {}),

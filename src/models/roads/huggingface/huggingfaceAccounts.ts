@@ -215,7 +215,8 @@ function huggingfaceRegisteredClientId(env: NodeJS.ProcessEnv = hostEnv()): stri
 }
 
 async function registerHuggingfaceOauthClient(): Promise<string> {
-  const url = `${huggingfaceHubBase()}${HF_OAUTH_REGISTER_PATH}`
+  const env = hostEnv()
+  const url = `${huggingfaceHubBase(env)}${HF_OAUTH_REGISTER_PATH}`
   const fetchImpl = getApiFetch()
   const proxyOptions = getProxyFetchOptions()
   let response: Response
@@ -252,12 +253,12 @@ async function registerHuggingfaceOauthClient(): Promise<string> {
   }
   writeAuthFile(file => ({
     ...file,
-    ...(file.tokens && !file.tokens.clientId && file.registeredClient?.hubBase === huggingfaceHubBase()
+    ...(file.tokens && !file.tokens.clientId && file.registeredClient?.hubBase === huggingfaceHubBase(env)
       ? { tokens: { ...file.tokens, clientId: file.registeredClient.clientId } }
       : {}),
     registeredClient: {
       clientId,
-      hubBase: huggingfaceHubBase(),
+      hubBase: huggingfaceHubBase(env),
       issuedAtMs: Date.now(),
       scope: HF_OAUTH_SCOPE,
     },
@@ -292,9 +293,10 @@ export type HuggingfaceDevicePollResult =
   | { state: 'unreachable'; message: string }
 
 export async function startHuggingfaceDeviceAuth(): Promise<HuggingfaceDeviceAuthStart> {
+  const env = hostEnv()
   const clientId = await resolveHuggingfaceOauthClientId()
   const { status, body } = await postForm(
-    `${huggingfaceHubBase()}${HF_OAUTH_DEVICE_PATH}`,
+    `${huggingfaceHubBase(env)}${HF_OAUTH_DEVICE_PATH}`,
     { client_id: clientId, scope: HF_OAUTH_SCOPE },
   )
   const deviceCode = typeof body.device_code === 'string' ? body.device_code : undefined
