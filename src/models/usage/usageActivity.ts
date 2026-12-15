@@ -15,9 +15,9 @@ export function recordUsagePulse(costUSD: number): void {
 
 export function usageActivityBins(
   nowMs: number,
-  windowMs = 3_600_000,
-  bins = 12,
 ): { perBin: number[]; pulses: number; totalUSD: number } {
+  const windowMs = 3_600_000
+  const bins = 12
   const perBin = new Array<number>(bins).fill(0)
   let count = 0
   let total = 0

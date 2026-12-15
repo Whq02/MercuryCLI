@@ -67,12 +67,12 @@ function isSteeringPath(path: string, referenced: ReadonlySet<string>, hooksDir:
   return false
 }
 
-async function gitRaw(repo: string, args: string[], signal: AbortSignal, maxBuffer = MAX_INSPECT_BYTES): Promise<Buffer> {
+async function gitRaw(repo: string, args: string[], signal: AbortSignal): Promise<Buffer> {
   const { stdout } = await runGit('git', args, {
     cwd: repo,
     signal,
     encoding: 'buffer',
-    maxBuffer,
+    maxBuffer: MAX_INSPECT_BYTES,
     env: { ...cloudChildEnv(), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
   })
   return stdout
@@ -125,12 +125,12 @@ function referencedCommandPaths(entries: readonly TreeEntry[], contents: readonl
   return ref
 }
 
-async function inspectPulled(repo: string, base: string, ref: string, signal: AbortSignal, since: string, maxBuffer: number): Promise<{ log: PulledCommit[] } & PulledAdvisories> {
+async function inspectPulled(repo: string, base: string, ref: string, signal: AbortSignal, since: string): Promise<{ log: PulledCommit[] } & PulledAdvisories> {
   const [logBuf, diffBuf, refTreeBuf, baseTreeBuf, hooksDir] = await Promise.all([
-    gitRaw(repo, ['log', '-z', '--format=%H%x1f%s', `${since}..${ref}`], signal, maxBuffer),
-    gitRaw(repo, ['diff', '--name-only', '-z', '--no-renames', base, ref], signal, maxBuffer),
-    gitRaw(repo, ['ls-tree', '-r', '-z', ref], signal, maxBuffer),
-    gitRaw(repo, ['ls-tree', '-r', '-z', base], signal, maxBuffer),
+    gitRaw(repo, ['log', '-z', '--format=%H%x1f%s', `${since}..${ref}`], signal),
+    gitRaw(repo, ['diff', '--name-only', '-z', '--no-renames', base, ref], signal),
+    gitRaw(repo, ['ls-tree', '-r', '-z', ref], signal),
+    gitRaw(repo, ['ls-tree', '-r', '-z', base], signal),
     repoHooksDir(repo, signal),
   ])
   const log: PulledCommit[] = []
@@ -145,7 +145,7 @@ async function inspectPulled(repo: string, base: string, ref: string, signal: Ab
   const refEntries = parseLsTree(refTreeBuf)
   const baseEntries = parseLsTree(baseTreeBuf)
   const baseSettings = baseEntries.filter(e => e.type === 'blob' && /^\.mercury\/(?:settings(?:\.local)?|mcp)\.json$/i.test(e.path))
-  const baseSettingsText = await Promise.all(baseSettings.map(async e => (await gitRaw(repo, ['cat-file', 'blob', e.oid], signal, maxBuffer)).toString('utf8')))
+  const baseSettingsText = await Promise.all(baseSettings.map(async e => (await gitRaw(repo, ['cat-file', 'blob', e.oid], signal)).toString('utf8')))
   const referenced = referencedCommandPaths(refEntries, baseSettingsText)
 
   const steers: string[] = []
@@ -157,7 +157,7 @@ async function inspectPulled(repo: string, base: string, ref: string, signal: Ab
     if (CONTROL_CHAR_PATH.test(path)) controlChars.add(path)
     const entry = refByPath.get(path)
     if (entry && entry.type === 'blob' && (entry.mode === '100644' || entry.mode === '100755')) {
-      const content = (await gitRaw(repo, ['cat-file', 'blob', entry.oid], signal, maxBuffer)).toString('utf8')
+      const content = (await gitRaw(repo, ['cat-file', 'blob', entry.oid], signal)).toString('utf8')
       if (CONTROL_CHAR_TEXT.test(content)) controlChars.add(path)
     }
   }
@@ -166,7 +166,7 @@ async function inspectPulled(repo: string, base: string, ref: string, signal: Ab
   for (const entry of refEntries) {
     if (!changedSet.has(entry.path)) continue
     if (entry.mode === '120000') {
-      const rawTarget = (await gitRaw(repo, ['cat-file', 'blob', entry.oid], signal, maxBuffer)).toString('utf8')
+      const rawTarget = (await gitRaw(repo, ['cat-file', 'blob', entry.oid], signal)).toString('utf8')
       if (CONTROL_CHAR_PATH.test(entry.path) || CONTROL_CHAR_PATH.test(rawTarget)) controlChars.add(entry.path)
       links.push({ path: entry.path, target: stripControlChars(rawTarget), kind: 'symlink' })
     } else if (entry.mode === '160000') {
@@ -227,7 +227,7 @@ async function fetchRunnerBundle(repo: string, bundle: string, lease: string, ba
   const head = await checked('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { cwd: repo, signal })
   const commits = Number(await checked('git', ['rev-list', '--count', '--end-of-options', `${base}..${ref}`], { cwd: repo, signal }))
   try {
-    const inspected = await inspectPulled(repo, base, ref, signal, options.since ?? base, MAX_INSPECT_BYTES)
+    const inspected = await inspectPulled(repo, base, ref, signal, options.since ?? base)
     return { ref, head, commits, ...inspected }
   } catch (error) {
     if (signal.aborted) throw error

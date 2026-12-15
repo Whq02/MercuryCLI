@@ -94,10 +94,9 @@ function orderCredentials(
 }
 
 function recencyWords(credential: CredentialFact, index: number, facts: ComputedDefaultFacts): string {
-  const format = formatSignInTime
   if (credential.at !== null) {
     const kind = credential.kind !== undefined ? `${KIND_WORDS[credential.kind]}, ` : ''
-    return `${index === 0 ? 'the most recent sign-in' : 'an earlier sign-in'} (${kind}${format(credential.at)})`
+    return `${index === 0 ? 'the most recent sign-in' : 'an earlier sign-in'} (${kind}${formatSignInTime(credential.at)})`
   }
   const recorded = credential.family === facts.recordedDefaultProvider ? 'the recorded default provider, ' : ''
   const label = credential.label !== undefined ? ` (${credential.label})` : ''

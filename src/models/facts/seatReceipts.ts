@@ -57,8 +57,8 @@ export function subscribeWarningReceipts(listener: () => void): () => void {
   return subscribeSeatReceipts(() => listener(), r => r.level === 'warning')
 }
 
-export function recentWarningReceipt(withinMs = 10_000): SeatReceipt | null {
-  if (latestWarning === null || Date.now() - latestWarning.at > withinMs) return null
+export function recentWarningReceipt(): SeatReceipt | null {
+  if (latestWarning === null || Date.now() - latestWarning.at > 10_000) return null
   return latestWarning.receipt
 }
 

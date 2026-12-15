@@ -104,7 +104,8 @@ function advisorChatState(): AdvisorChatState {
   return { chat: advisorChatSwitch(), settings: readAdvisorSettings(), model: resolveAdvisorModel() }
 }
 
-export function advisorChatLine(state: AdvisorChatState = advisorChatState()): string {
+export function advisorChatLine(): string {
+  const state = advisorChatState()
   const modelWords = state.model.origin === 'unset' ? 'no advisor model pinned — /submodels sets one' : state.model.model
   const parts = [
     state.chat ? 'advisor on for this chat' : `advisor off for this chat — ${ADVISOR_COMMAND} on turns it on`,
