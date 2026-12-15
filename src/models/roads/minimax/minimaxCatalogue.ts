@@ -2,7 +2,6 @@ import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { minimaxApiBase, resolveMinimaxApiKey } from './minimaxAccounts.js'
 import { MINIMAX_DISPLAY_PINS, isMinimaxTextModelId, minimaxDisplayName, minimaxDisplayPin, type MinimaxThinkingDial } from '../../facts/pins/minimaxPins.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export interface MinimaxLiveModel {
   id: string
@@ -42,7 +41,7 @@ export function minimaxPlanAnswerVerdict(vendor: { code: number; message: string
   return vendor.code === 1004 && MINIMAX_OTHER_GROUP.test(vendor.message) ? 'other-group' : 'refused'
 }
 
-export async function fetchMinimaxLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MinimaxLiveModel[]; otherLines: number; fetchedAtMs: number }> {
+export async function fetchMinimaxLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: MinimaxLiveModel[]; otherLines: number; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('minimax', MinimaxCatalogueHttpError, opts) as Record<string, unknown>
   const refused = minimaxBaseRespFailure(parsed)
   if (refused) throw new MinimaxCatalogueHttpError(MINIMAX_AUTH_CODES.has(refused.code) ? 401 : 502)
@@ -93,8 +92,8 @@ export function minimaxPinRows(): MinimaxCatalogueRow[] {
   return MINIMAX_DISPLAY_PINS.map(pin => ({ id: pin.wireId, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
 }
 
-export function minimaxCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: MinimaxCatalogueRow[]; source: MinimaxCatalogueSource } {
-  const snapshot = getCachedMinimaxCatalogue(env)
+export function minimaxCatalogueRows(): { rows: MinimaxCatalogueRow[]; source: MinimaxCatalogueSource } {
+  const snapshot = getCachedMinimaxCatalogue()
   const state = catalogueState(snapshot)
   if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
   if (state === 'pins') return { rows: minimaxPinRows(), source: { kind: 'pins' } }
@@ -106,13 +105,13 @@ export function minimaxCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows
   return { rows, source: { kind: 'live', count: rows.length, otherLines: snapshot.otherLines, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function newestMinimaxModel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  return minimaxCatalogueRows(env).rows[0]?.id
+export function newestMinimaxModel(): string | undefined {
+  return minimaxCatalogueRows().rows[0]?.id
 }
 
-export function minimaxWireId(model: string, env: NodeJS.ProcessEnv = hostEnv()): string {
+export function minimaxWireId(model: string): string {
   const asked = model.trim().replace(/\[(?:[0-9]+m|served)\]/gi, '')
-  return minimaxListedModel(getCachedMinimaxCatalogue(env), asked)?.id ?? minimaxDisplayPin(asked)?.wireId ?? asked
+  return minimaxListedModel(getCachedMinimaxCatalogue(), asked)?.id ?? minimaxDisplayPin(asked)?.wireId ?? asked
 }
 
 export function minimaxModelFacts(id: string): { contextWindow?: number; outputMax?: number; thinking: MinimaxThinkingDial | undefined; images?: boolean; tools?: boolean; efforts: readonly string[] } {

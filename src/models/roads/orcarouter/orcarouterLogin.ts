@@ -13,11 +13,11 @@ export const ORCAROUTER_CONNECT_ROWS = [
   { label: 'Paste an API key (model gateway)', value: 'key' },
 ]
 
-export async function storeOrcarouterApiKeyLogin(key: string, io?: { fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv }): Promise<{ ok: boolean; stored: boolean; receipt: string }> {
+export async function storeOrcarouterApiKeyLogin(key: string): Promise<{ ok: boolean; stored: boolean; receipt: string }> {
   key = key.trim()
   if (!key) return { ok: false, stored: false, receipt: 'Paste a non-empty OrcaRouter API key.' }
   try {
-    await fetchOrcarouterLiveModels({ baseUrl: orcarouterApiBase(io?.env), key, fetchImpl: io?.fetchImpl })
+    await fetchOrcarouterLiveModels({ baseUrl: orcarouterApiBase(), key })
   } catch (error) {
     if (error instanceof OrcarouterCatalogueHttpError && (error.status === 401 || error.status === 403)) return { ok: false, stored: false, receipt: `OrcaRouter refused this key (HTTP ${error.status}) — create a key at orcarouter.ai/console/token and paste again.` }
   }
@@ -25,7 +25,7 @@ export async function storeOrcarouterApiKeyLogin(key: string, io?: { fetchImpl?:
     writeStoredOrcarouterApiKey(key)
     recordSignIn('orcarouter', 'api-key')
   } catch { return { ok: false, stored: false, receipt: 'Could not store the OrcaRouter key — retry from /logins orcarouter.' } }
-  const shadow = (io?.env ?? hostEnv()).ORCAROUTER_API_KEY?.trim() ? ' ORCAROUTER_API_KEY is set and wins over this stored key.' : ''
+  const shadow = hostEnv().ORCAROUTER_API_KEY?.trim() ? ' ORCAROUTER_API_KEY is set and wins over this stored key.' : ''
   return { ok: true, stored: true, receipt: `OrcaRouter API key stored. Requests bill OrcaRouter credits.${shadow}` }
 }
 
@@ -41,12 +41,6 @@ export type OrcarouterDeviceLoginEvent =
   | { phase: 'starting' | 'finishing' }
   | { phase: 'waiting'; start: DeviceStart; polls: number }
 
-interface LoginIo {
-  fetchImpl?: typeof fetch
-  discoveryUrl?: string
-  now?: () => number
-}
-
 function trustedUrl(raw: unknown, origin: string): string {
   if (typeof raw !== 'string') throw new Error('OrcaRouter sign-in discovery is missing an endpoint')
   const url = new URL(raw)
@@ -59,20 +53,17 @@ function trustedUrl(raw: unknown, origin: string): string {
 }
 
 export async function runOrcarouterDeviceLogin(args: {
-  io?: LoginIo
   cancelled?: () => boolean
   onEvent?: (event: OrcarouterDeviceLoginEvent) => void
 } = {}): Promise<{ ok: boolean; receipt: string; settledAfterCancel?: true }> {
-  const io = args.io ?? {}
-  const now = io.now ?? Date.now
   const cancelled = args.cancelled ?? (() => false)
   const fail = (message: string): { ok: false; receipt: string } => ({ ok: false, receipt: `${message} — /logins orcarouter retries or stores an API key.` })
   const request = async (url: string, body?: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> => {
-    const response = await fetchWithProviderDeadline(io.fetchImpl ?? getApiFetch(), 'orcarouter', 15_000, url, {
+    const response = await fetchWithProviderDeadline(getApiFetch(), 'orcarouter', 15_000, url, {
       method: body ? 'POST' : 'GET', redirect: 'error',
       headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': getProductUserAgent() },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      ...(io.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
     const parsed = await response.json()
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('OrcaRouter sign-in returned no object')
@@ -83,7 +74,7 @@ export async function runOrcarouterDeviceLogin(args: {
   let issuer: string
   let start: DeviceStart
   try {
-    const discoveryUrl = io.discoveryUrl ?? 'https://www.orcarouter.ai/.well-known/openid-configuration'
+    const discoveryUrl = 'https://www.orcarouter.ai/.well-known/openid-configuration'
     const origin = new URL(discoveryUrl).origin
     trustedUrl(discoveryUrl, origin)
     const discovery = await request(discoveryUrl)
@@ -98,16 +89,16 @@ export async function runOrcarouterDeviceLogin(args: {
     if (typeof body.device_code !== 'string' || !body.device_code || typeof body.user_code !== 'string' || !body.user_code || typeof body.expires_in !== 'number' || !Number.isFinite(body.expires_in) || body.expires_in <= 0 || typeof body.interval !== 'number' || !Number.isFinite(body.interval) || body.interval <= 0) return fail('OrcaRouter sign-in returned an incomplete device code')
     start = { deviceCode: body.device_code, userCode: body.user_code, verificationUri: trustedUrl(body.verification_uri, origin),
       ...(body.verification_uri_complete !== undefined ? { verificationUriComplete: trustedUrl(body.verification_uri_complete, origin) } : {}),
-      expiresAtMs: now() + body.expires_in * 1000, intervalSec: body.interval }
+      expiresAtMs: Date.now() + body.expires_in * 1000, intervalSec: body.interval }
   } catch (error) {
     return fail(error instanceof Error && error.message.startsWith('OrcaRouter sign-in') ? error.message : 'OrcaRouter sign-in could not start')
   }
   let interval = start.intervalSec
   let polls = 0
   args.onEvent?.({ phase: 'waiting', start, polls })
-  while (!cancelled() && now() < start.expiresAtMs) {
-    await sleep(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - now())))
-    if (cancelled() || now() >= start.expiresAtMs) break
+  while (!cancelled() && Date.now() < start.expiresAtMs) {
+    await sleep(Math.min(interval * 1000, Math.max(0, start.expiresAtMs - Date.now())))
+    if (cancelled() || Date.now() >= start.expiresAtMs) break
     let result: Awaited<ReturnType<typeof request>>
     try { result = await request(`${issuer}/api/v1/auth/device/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: start.deviceCode }) }
     catch { interval *= 2; continue }

@@ -83,12 +83,12 @@ export class OrcarouterCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchOrcarouterLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: OrcarouterLiveModel[]; otherLines: number }> {
+export async function fetchOrcarouterLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: OrcarouterLiveModel[]; otherLines: number }> {
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'orcarouter', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models?capability=chat`, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'orcarouter', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models?capability=chat`, {
       method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getProductUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) { throw modelsEndpointUnreachable(error) ?? error }
   if (!response.ok) throw new OrcarouterCatalogueHttpError(response.status)
@@ -114,8 +114,8 @@ const road = compatRoadCatalogue({
 export const getCachedOrcarouterCatalogue = road.getCached
 export const refreshOrcarouterCatalogue = road.refresh
 
-export function orcarouterListedModel(model: string, env: NodeJS.ProcessEnv = hostEnv()): OrcarouterLiveModel | undefined {
-  return getCachedOrcarouterCatalogue(env)?.models.find(row => row.id.toLowerCase() === orcarouterWireId(model).toLowerCase())
+export function orcarouterListedModel(model: string): OrcarouterLiveModel | undefined {
+  return getCachedOrcarouterCatalogue()?.models.find(row => row.id.toLowerCase() === orcarouterWireId(model).toLowerCase())
 }
 
 type CatalogueSource = { kind: 'live'; count: number; otherLines: number; fetchedAtMs: number } | { kind: 'pins' } | { kind: 'unread' }

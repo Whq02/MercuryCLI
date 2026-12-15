@@ -27,7 +27,7 @@ export class FireworksCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchFireworksLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: FireworksLiveModel[]; otherLines: number; fetchedAtMs: number }> {
+export async function fetchFireworksLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: FireworksLiveModel[]; otherLines: number; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('fireworks', FireworksCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Fireworks models endpoint returned no data array')
   const seen = new Set<string>()

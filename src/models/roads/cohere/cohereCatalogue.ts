@@ -2,7 +2,6 @@ import { catalogueState, checkCatalogueRows } from '../catalogueBody.js'
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { cohereApiBase, resolveCohereApiKey } from './cohereAccounts.js'
 import { COHERE_DISPLAY_PINS, isCohereChatModelId, cohereDisplayName, cohereDisplayPin } from '../../facts/pins/coherePins.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export interface CohereLiveModel {
   id: string
@@ -24,7 +23,7 @@ export class CohereCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchCohereLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: CohereLiveModel[]; fetchedAtMs: number }> {
+export async function fetchCohereLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: CohereLiveModel[]; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('cohere', CohereCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Cohere models endpoint returned no data array')
   const seen = new Set<string>()
@@ -71,8 +70,8 @@ export function coherePinRows(): CohereCatalogueRow[] {
   return COHERE_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
 }
 
-export function cohereCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: CohereCatalogueRow[]; source: CohereCatalogueSource } {
-  const snapshot = getCachedCohereCatalogue(env)
+export function cohereCatalogueRows(): { rows: CohereCatalogueRow[]; source: CohereCatalogueSource } {
+  const snapshot = getCachedCohereCatalogue()
   const state = catalogueState(snapshot)
   if (!snapshot || state === 'unread') return { rows: [], source: { kind: 'unread' } }
   if (state === 'pins') return { rows: coherePinRows(), source: { kind: 'pins' } }
@@ -84,8 +83,8 @@ export function cohereCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows:
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function newestCohereModel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  return cohereCatalogueRows(env).rows[0]?.id
+export function newestCohereModel(): string | undefined {
+  return cohereCatalogueRows().rows[0]?.id
 }
 
 export function cohereModelFacts(id: string): { contextWindow?: number; outputMax?: number; reasoning?: boolean; images?: boolean; tools?: boolean; efforts: readonly string[] } {

@@ -37,7 +37,7 @@ export class TogetherCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchTogetherLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: TogetherLiveModel[]; otherKinds: number; fetchedAtMs: number }> {
+export async function fetchTogetherLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: TogetherLiveModel[]; otherKinds: number; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('together', TogetherCatalogueHttpError, opts)
   const list = Array.isArray(parsed) ? parsed : Array.isArray((parsed as Record<string, unknown> | null)?.data) ? (parsed as Record<string, unknown>).data as unknown[] : undefined
   if (!list) throw new Error('Together AI models endpoint returned neither a model array nor a data array')
@@ -104,6 +104,6 @@ export function togetherCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { row
   return { rows, source: { kind: 'live', count: rows.length, otherKinds: snapshot.otherKinds, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function togetherContextWindowFor(model: string, env: NodeJS.ProcessEnv = hostEnv()): number | undefined {
-  return togetherListedModel(getCachedTogetherCatalogue(env), model)?.contextLength ?? togetherDisplayPin(model)?.contextWindow
+export function togetherContextWindowFor(model: string): number | undefined {
+  return togetherListedModel(getCachedTogetherCatalogue(), model)?.contextLength ?? togetherDisplayPin(model)?.contextWindow
 }

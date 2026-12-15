@@ -34,7 +34,7 @@ export class CerebrasCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchCerebrasLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: CerebrasLiveModel[]; otherLines: number; fetchedAtMs: number }> {
+export async function fetchCerebrasLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: CerebrasLiveModel[]; otherLines: number; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('cerebras', CerebrasCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Cerebras models endpoint returned no data array')
   const seen = new Set<string>()

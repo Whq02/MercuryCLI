@@ -60,12 +60,12 @@ export class MeliousCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchMeliousLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MeliousModel[]; otherLines: number; fetchedAtMs: number }> {
+export async function fetchMeliousLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: MeliousModel[]; otherLines: number; fetchedAtMs: number }> {
   let response: Response
   try {
-    response = await fetchWithProviderDeadline(opts.fetchImpl ?? getApiFetch(), 'melious', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models?include_meta=true`, {
+    response = await fetchWithProviderDeadline(getApiFetch(), 'melious', 15_000, `${opts.baseUrl.replace(/\/+$/, '')}/models?include_meta=true`, {
       method: 'GET', headers: { accept: 'application/json', authorization: `Bearer ${opts.key}`, 'user-agent': getUserAgent() },
-      ...(opts.fetchImpl ? {} : getProxyFetchOptions()),
+      ...getProxyFetchOptions(),
     } as RequestInit)
   } catch (error) { throw modelsEndpointUnreachable(error) ?? error }
   if (!response.ok) throw new MeliousCatalogueHttpError(response.status)
@@ -93,8 +93,8 @@ const road = compatRoadCatalogue({
 export const getCachedMeliousCatalogue = road.getCached
 export const refreshMeliousCatalogue = road.refresh
 
-export function meliousListedModel(id: string, env: NodeJS.ProcessEnv = hostEnv()): MeliousModel | undefined {
-  const models = getCachedMeliousCatalogue(env)?.models
+export function meliousListedModel(id: string): MeliousModel | undefined {
+  const models = getCachedMeliousCatalogue()?.models
   const wire = meliousWireId(id).toLowerCase()
   return models?.find(row => row.id.toLowerCase() === wire) ?? models?.find(row => row.id.toLowerCase() === baseId(id).toLowerCase())
 }

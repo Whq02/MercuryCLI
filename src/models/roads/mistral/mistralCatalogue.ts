@@ -1,7 +1,6 @@
 import { compatRoadCatalogue, fetchRoadModelsBody, type CompatRoadSnapshot } from '../openaicompat/compatRoadCatalogue.js'
 import { mistralApiBase, resolveMistralApiKey } from './mistralAccounts.js'
 import { MISTRAL_DISPLAY_PINS, isMistralChatModelId, mistralDisplayName, mistralDisplayPin } from '../../facts/pins/mistralPins.js'
-import { hostEnv } from '../../../platform/environment/hostEnv.js'
 
 export interface MistralLiveModel {
   id: string
@@ -39,7 +38,7 @@ export class MistralCatalogueHttpError extends Error {
   }
 }
 
-export async function fetchMistralLiveModels(opts: { baseUrl: string; key: string; fetchImpl?: typeof fetch }): Promise<{ models: MistralLiveModel[]; fetchedAtMs: number }> {
+export async function fetchMistralLiveModels(opts: { baseUrl: string; key: string }): Promise<{ models: MistralLiveModel[]; fetchedAtMs: number }> {
   const parsed = await fetchRoadModelsBody('mistral', MistralCatalogueHttpError, opts) as Record<string, unknown>
   if (!Array.isArray(parsed?.data)) throw new Error('Mistral models endpoint returned no data array')
   const seen = new Set<string>()
@@ -83,8 +82,8 @@ export interface MistralCatalogueRow {
 }
 export type MistralCatalogueSource = { kind: 'live'; count: number; fetchedAtMs: number } | { kind: 'unread' }
 
-export function mistralCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows: MistralCatalogueRow[]; source: MistralCatalogueSource } {
-  const snapshot = getCachedMistralCatalogue(env)
+export function mistralCatalogueRows(): { rows: MistralCatalogueRow[]; source: MistralCatalogueSource } {
+  const snapshot = getCachedMistralCatalogue()
   if (!snapshot?.fetchedAtMs) return { rows: [], source: { kind: 'unread' } }
   const rows = snapshot.models.map(model => {
     const pin = mistralDisplayPin(model.id)
@@ -95,13 +94,13 @@ export function mistralCatalogueRows(env: NodeJS.ProcessEnv = hostEnv()): { rows
   return { rows, source: { kind: 'live', count: rows.length, fetchedAtMs: snapshot.fetchedAtMs } }
 }
 
-export function newestMistralModel(env: NodeJS.ProcessEnv = hostEnv()): string | undefined {
-  return mistralCatalogueRows(env).rows[0]?.id
+export function newestMistralModel(): string | undefined {
+  return mistralCatalogueRows().rows[0]?.id
 }
 
-export function mistralModelFacts(id: string, env: NodeJS.ProcessEnv = hostEnv()): { contextWindow?: number; reasoning?: boolean; images?: boolean; tools?: boolean; efforts: readonly string[] } {
+export function mistralModelFacts(id: string): { contextWindow?: number; reasoning?: boolean; images?: boolean; tools?: boolean; efforts: readonly string[] } {
   const pin = mistralDisplayPin(id)
-  const live = mistralListedModel(getCachedMistralCatalogue(env), id)
+  const live = mistralListedModel(getCachedMistralCatalogue(), id)
   const reasoning = live?.reasoning ?? pin?.reasoning
   const contextWindow = live?.contextWindow ?? pin?.contextWindow
   return {
