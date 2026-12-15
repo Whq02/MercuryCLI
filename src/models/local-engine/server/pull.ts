@@ -13,7 +13,6 @@ type GgufPullIo = {
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
   onStart?: (have: number) => void
-  onBytes?: (bytes: number) => void
 }
 
 type GgufPullOutcome = { path: string; bytes: number; downloaded: boolean }
@@ -124,7 +123,6 @@ async function downloadGguf(paths: ReturnType<typeof ggufPaths>, gguf: GgufSourc
         const bytes = chunk as Buffer
         if (!out.write(bytes)) await new Promise<void>(resolve => out.once('drain', resolve))
         have += bytes.length
-        io.onBytes?.(have)
         if (io.signal?.aborted) break
       }
     } catch (error) {

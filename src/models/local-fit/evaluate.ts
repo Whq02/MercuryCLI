@@ -63,7 +63,6 @@ export type LocalFitLoad = {
   projected?: (seat: { backend: LocalBackend; cacheType: string; placement?: LocalPlacement; fitTargetMib?: number }) => LlamaProjection | undefined
   reserved?: { gpuBytes?: number; ramBytes?: number }
   backendPolicy?: LocalFitBackendPolicy
-  requireGpuRead?: boolean
 }
 
 export type LocalFitParts = {
@@ -185,31 +184,6 @@ export function evaluateLocalFit(machine: LocalMachine, load: LocalFitLoad): Loc
       baseMemoryBytes: 0,
       totalMemoryBytes: 0,
       limitBytes: machine.gpu?.usableBytes ?? machine.ramUsableBytes,
-      headroomBytes: 0,
-      source: 'estimate',
-      parts: emptyParts,
-    }
-    return { ...base, ...formatFitWords(base, load.name) }
-  }
-
-  if (load.requireGpuRead === true && machine.gpuState === 'unreadable') {
-    const base: Omit<LocalFitResult, 'figure' | 'words'> = {
-      verdict: 'unknown',
-      reason: 'GPU memory could not be read',
-      backend: 'cpu',
-      placement: 'cpu',
-      cpuFallback: false,
-      cacheType: cacheTypes[0]!,
-      window: load.window,
-      deviceNeedBytes: 0,
-      deviceAllocatedBytes: 0,
-      hostBytes: 0,
-      promptCacheMib: 0,
-      promptCacheBytes: 0,
-      baseMemoryBytes: 0,
-      totalMemoryBytes: 0,
-      limitBytes: machine.ramUsableBytes,
-      ...(machine.availableRamBytes !== undefined ? { freeBytes: machine.availableRamBytes } : {}),
       headroomBytes: 0,
       source: 'estimate',
       parts: emptyParts,
