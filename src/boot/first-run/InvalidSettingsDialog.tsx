@@ -11,7 +11,6 @@ type Props = {
   settingsErrors: ValidationError[];
   onContinue: () => void;
   onExit: () => void;
-  onFix?: () => void;
   onRemove?: () => void;
 };
 
@@ -24,7 +23,6 @@ export function InvalidSettingsDialog({
   settingsErrors,
   onContinue,
   onExit,
-  onFix,
   onRemove,
 }: Props): React.ReactNode {
   const [inputArmed, setInputArmed] = React.useState(false);
@@ -32,12 +30,10 @@ export function InvalidSettingsDialog({
     const timer = startTimeout(() => setInputArmed(true), 350);
     return () => stopTimeout(timer);
   }, []);
-  function handleSelect(value: 'exit' | 'fix' | 'continue' | 'remove'): void {
+  function handleSelect(value: 'exit' | 'continue' | 'remove'): void {
     if (!inputArmed) return;
     if (value === 'exit') {
       onExit();
-    } else if (value === 'fix') {
-      onFix?.();
     } else if (value === 'remove') {
       onRemove?.();
     } else {
@@ -53,21 +49,19 @@ export function InvalidSettingsDialog({
     label: allKept ? 'Continue' : 'Continue without these settings',
     value: 'continue' as const,
   };
-  const fixOption = { label: 'Fix with Mercury', value: 'fix' as const };
   const exitOption = { label: 'Exit and fix manually', value: 'exit' as const };
   const removeOption = {
     label: 'Remove these fields and continue',
     value: 'remove' as const,
   };
   const removeOptions = onRemove ? [removeOption] : [];
-  const fixOptions = onFix ? [fixOption] : [];
 
   const options: Array<{
     label: string;
-    value: 'exit' | 'fix' | 'continue' | 'remove';
+    value: 'exit' | 'continue' | 'remove';
   }> = hasHardErrors
-    ? [...fixOptions, exitOption, ...removeOptions, continueOption]
-    : [...removeOptions, continueOption, ...fixOptions, exitOption];
+    ? [exitOption, ...removeOptions, continueOption]
+    : [...removeOptions, continueOption, exitOption];
 
   const title = hasHardErrors ? 'Settings Error' : 'Settings Warning';
   const rawOnCancel = hasHardErrors ? onExit : onContinue;
