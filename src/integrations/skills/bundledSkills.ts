@@ -32,8 +32,6 @@ type BundledSkillDefinition = {
   getPromptForCommand(args: string, context: ToolUseContext): Promise<ContentBlockParam[]>
 }
 
-const skillFolders = new Map<string, string>()
-
 type SkillFileTarget = {
   path: string
   content: string
@@ -131,7 +129,6 @@ async function extractSkillFiles(skillName: string, files: Record<string, string
       }
     }),
   )
-  skillFolders.set(skillName, baseDir)
   return baseDir
 }
 

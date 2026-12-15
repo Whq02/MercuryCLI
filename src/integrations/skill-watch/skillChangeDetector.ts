@@ -36,17 +36,14 @@ let watcherGeneration = 0
 let watcher: SkillWatcher | null = null
 let birthWatcher: SkillWatcher | null = null
 let reloadTimer: NodeJS.Timeout | null = null
-let pendingPaths = new Set<string>()
 let dynamicSkillsRegistered = false
 const changeSignal = createSignal()
 let unregisterCleanup: (() => void) | null = null
 
-function scheduleReload(path: string): void {
-  pendingPaths.add(path)
+function scheduleReload(): void {
   if (reloadTimer !== null) return
   reloadTimer = startTimeout(() => {
     reloadTimer = null
-    pendingPaths = new Set()
     clearSkillCaches()
     clearCommandsCache()
     resetSentSkillNames()
@@ -100,7 +97,7 @@ function armWatchers(generation: number): string[] {
     })
     const added = (path: string) => {
       if (onChain(path)) {
-        scheduleReload(resolve(path))
+        scheduleReload()
         void rearmWatchRoots()
       }
     }
@@ -188,7 +185,6 @@ async function dispose(): Promise<void> {
   watcherGeneration++
   if (reloadTimer !== null) stopTimeout(reloadTimer)
   reloadTimer = null
-  pendingPaths = new Set()
   changeSignal.clear()
   unregisterCleanup?.()
   unregisterCleanup = null
