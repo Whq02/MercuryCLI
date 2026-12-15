@@ -58,14 +58,7 @@ async function commandVerdict(worktreePath: string, command: string, limitMs: nu
   return { state: end.code === 0 ? 'verified' : 'failed', ...told, exitCode: end.code, ...(said !== '' ? { outputTail: said } : {}) }
 }
 
-type Diagnosed = { errors: number; checked: number; unchecked: number }
-
-export async function verifyTree(worktreePath: string, check: { command: string | undefined; limitMs: number; logPath: string; diagnosed: Diagnosed | undefined; signal: AbortSignal | undefined; onStarted?: () => void }): Promise<FoldVerification> {
-  const { diagnosed } = check
-  const counted = diagnosed === undefined ? {} : { diagnostics: diagnosed.errors, checked: diagnosed.checked, unchecked: diagnosed.unchecked }
-  if (check.command === undefined || check.command.trim() === '') {
-    if (diagnosed === undefined) return { state: 'unverified' }
-    return { state: diagnosed.errors > 0 ? 'failed' : 'diagnostics_clean', ...counted }
-  }
-  return { ...(await commandVerdict(worktreePath, check.command, check.limitMs, check.logPath, check.signal, check.onStarted)), ...counted }
+export async function verifyTree(worktreePath: string, check: { command: string | undefined; limitMs: number; logPath: string; signal: AbortSignal | undefined; onStarted?: () => void }): Promise<FoldVerification> {
+  if (check.command === undefined || check.command.trim() === '') return { state: 'unverified' }
+  return commandVerdict(worktreePath, check.command, check.limitMs, check.logPath, check.signal, check.onStarted)
 }

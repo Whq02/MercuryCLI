@@ -10,7 +10,6 @@ import { worktreeFacts } from './git.js'
 import { passedOverAs } from '../../platform/errors/passedOver.js'
 import { readWorktreeTarget } from '../../platform/git/worktree/baseline.js'
 import { getInitialSettings } from '../../platform/settings/settings.js'
-import { observedDiagnosticsOf } from '../agent-results/observe.js'
 import { noteCrewWorktreeFold } from '../crewmates/crewWorktreeReminder.js'
 import { unverifiedWords } from '../payloads/contracts.js'
 import { leftBeyond } from './capture.js'
@@ -146,7 +145,6 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
     { worktreePath: lane.worktreePath, again: `ResumeCrewmate to:"${lane.agentId}"`, ...(lane.leases !== undefined ? { leases: lane.leases } : {}), ...(lane.name !== undefined ? { name: lane.name } : {}) },
     {
       leases: laneLeaseDoor(lane.agentId),
-      diagnostics: asked => observedDiagnosticsOf(lane.agentId, asked.paths),
       ...ports,
       onWaiting: waiting => {
         const words = foldWaitingWords(waiting)
@@ -167,15 +165,9 @@ export async function foldFinishedLane(lane: FinishedLane, ports: FoldPorts = {}
 
 function checkedWords(verification: FoldVerdict['verification']): string {
   if (verification === undefined || verification.state === 'unverified') return verification?.command === undefined ? 'unverified: no fold.verifyCmd is set' : unverifiedWords(verification.command, verification.started === true)
-  const errors = verification.diagnostics ?? 0
-  const covered = verification.checked === undefined ? '' : ` in ${verification.checked} of ${verification.checked + (verification.unchecked ?? 0)} changed files`
-  const reported = `${errors} ${errors === 1 ? 'error' : 'errors'} from the language server${covered}`
-  if (verification.state === 'diagnostics_clean') return `diagnostics clean${covered}, no fold.verifyCmd is set`
-  if (verification.command === undefined) return reported
-  const beside = verification.diagnostics === undefined ? '' : `; ${reported}`
-  if (verification.state === 'timed_out') return `${verification.command} ran past its limit and was ended${beside}`
-  if (verification.state === 'failed') return `${verification.command} exited ${verification.exitCode ?? 'with no code'}${beside}`
-  return `verified by ${verification.command} (exit ${verification.exitCode ?? 0}, ${Math.round((verification.durationMs ?? 0) / 100) / 10}s)${beside}`
+  if (verification.state === 'timed_out') return `${verification.command} ran past its limit and was ended`
+  if (verification.state === 'failed') return `${verification.command} exited ${verification.exitCode ?? 'with no code'}`
+  return `verified by ${verification.command} (exit ${verification.exitCode ?? 0}, ${Math.round((verification.durationMs ?? 0) / 100) / 10}s)`
 }
 
 export function foldVerdictLine(verdict: FoldVerdict): string {

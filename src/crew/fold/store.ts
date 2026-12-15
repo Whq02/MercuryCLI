@@ -52,7 +52,6 @@ export type FoldRecord = {
   publish?: PublishFacts
   reconciled?: boolean
   prepared?: boolean
-  diagnosed?: { errors: number; checked: number; unchecked: number; paths: string[] }
   strays?: { ref: string; files: number; commit?: boolean }
   stood?: OlderCopies
   leased?: boolean

@@ -75,8 +75,6 @@ export type LeaseDoor = {
   settle(root: string): Promise<void>
 }
 
-type LaneDiagnosed = { errors: ReadonlyArray<{ path: string }>; checked: readonly string[]; unchecked: readonly string[] }
-
 export type CombinedTest = { dir: string; path: string; framework?: string; between?: number }
 export type ImportLink = { chain: readonly string[]; named?: string }
 export type Reached = { file: string; links: ReadonlyArray<readonly ImportLink[]> }
@@ -95,7 +93,6 @@ export type FoldPorts = {
   onWaiting?: (waiting: FoldWaiting) => void
   reconcile?: (request: ReconcileRequest) => Promise<void>
   structuralMerge?: (file: StructuralFile) => Promise<StructuralAnswer | null>
-  diagnostics?: (asked: { worktreePath: string; paths: string[] }) => Promise<LaneDiagnosed | null>
   leases?: LeaseDoor
   signal?: AbortSignal | undefined
 }
