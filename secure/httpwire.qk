@@ -223,6 +223,10 @@ function finish(mut r: Response) {
   }
 }
 
+function streaming(r: Response): bool {
+  return r.code == 200 && (r.media == "text/event-stream" || r.media == "application/x-ndjson" || r.media == "application/connect+proto" || r.media == "application/vnd.amazon.eventstream")
+}
+
 function step(mut r: Response, b: int) {
   if (r.stage == BREAK) {
     if (b != (r.cr ? 10 : 13)) {
