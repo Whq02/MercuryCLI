@@ -64,10 +64,11 @@ function next(mut c: Connection): int[] uses clock, network {
   let r = c.http
   let stream = c.stream
   const shown = c.status
+  const streaming = shown != "" && httpwire.streaming(r)
   while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
     const now = clock.now()
     const left = c.deadline < now ? 0 : c.deadline - now
-    let wait = r.status == "" ? c.began + c.idle - now : c.idle
+    let wait = streaming ? c.idle : c.began + c.idle - now
     if (c.deadline != 0 && left < wait) {
       wait = left
     }
