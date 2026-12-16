@@ -184,9 +184,10 @@ function called(parts: dialog.Part[], mut out: string[]) {
 
 function recall(raw: string, mut thought: string[], mut reasoned: string[], mut mused: string[]): bool {
   const seal = wirecore.parse(raw)
-  if (seal != null && seal.kind == "object") {
-    for (const key of seal.object.keys()) {
-      if (wirecore.at(seal, key).kind != "string") {
+  if (seal != null && seal.kind == "map") {
+    for (const key of seal.map.keys()) {
+      const found = wirecore.at(seal, key)
+      if (found == null || found.kind != "string") {
         return false
       }
       switch (key) {
@@ -218,11 +219,11 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return end(state, out)
   }
   const chunk = wirecore.parse(e.data)
-  if (chunk == null || chunk.kind != "object") {
+  if (chunk == null || chunk.kind != "map") {
     return failed(state, out, e.event == "error" ? "overloaded" : "protocol")
   }
   const error = wirecore.at(chunk, "error")
-  if (e.event == "error" || error.kind != "null") {
+  if (e.event == "error" || error != null) {
     return failed(state, out, sort(error))
   }
   let kind = ""
@@ -234,7 +235,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     think(state, out, delta)
     say(state, out, wirecore.text(delta, "refusal"))
     const words = wirecore.at(delta, "content")
-    if (words.kind == "string") {
+    if (words != null && words.kind == "string") {
       say(state, out, words.string)
     }
     for (const item of wirecore.list(delta, "content")) {
@@ -253,7 +254,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     tally(state, out, wirecore.at(choice, "usage"))
     const problem = wirecore.at(choice, "error")
     const reason = wirecore.text(choice, "finish_reason")
-    kind = problem.kind == "null" ? ending(reason) : sort(problem)
+    kind = problem == null ? ending(reason) : sort(problem)
     if (kind != "") {
       break
     }
@@ -303,7 +304,7 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bo
   const called = wirecore.at(piece, "function")
   const name = wirecore.text(called, "name")
   const given = wirecore.at(called, "arguments")
-  const fragment = given.kind == "string" ? given.string : given.kind == "null" ? "" : json.stringify(given)
+  const fragment = given == null ? "" : given.kind == "string" ? given.string : json.stringify(given)
   const at = wirecore.number(piece, "index")
   let slot = -1
   if (id == "") {
@@ -335,7 +336,7 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bo
 }
 
 function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
-  if (usage.kind != "object") {
+  if (usage == null || usage.kind != "map") {
     return
   }
   const prompt = wirecore.number(usage, "prompt_tokens")

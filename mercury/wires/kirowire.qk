@@ -204,7 +204,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return []
   }
   const data = wirecore.parse(e.data)
-  if (data == null || data.kind != "object") {
+  if (data == null || data.kind != "map") {
     return failed(state, "protocol", "The provider sent an event that could not be read.")
   }
   switch (e.event) {
@@ -263,7 +263,7 @@ function use(mut state: Stream, data: json.Value): dialog.Event[] {
     out.push(wirecore.event("arguments", index, "", "", piece))
   }
   const stop = wirecore.at(data, "stop")
-  if (stop.kind == "bool" && stop.bool) {
+  if (stop != null && stop.kind == "bool" && stop.bool) {
     const whole = state.blocks[index].pieces.join("")
     state.blocks[index].done = true
     out.push(wirecore.event("call_stop", index, id, state.blocks[index].name, whole == "" ? "{}" : whole))
@@ -272,7 +272,7 @@ function use(mut state: Stream, data: json.Value): dialog.Event[] {
 }
 
 function tally(mut state: Stream, tokens: json.Value): dialog.Event[] {
-  if (tokens.kind != "object") {
+  if (tokens == null || tokens.kind != "map") {
     return []
   }
   const fresh = wirecore.number(tokens, "uncachedInputTokens")

@@ -321,11 +321,11 @@ function call(mut state: Stream, mut out: dialog.Event[], data: string): bool {
 
 function settle(mut state: Stream, mut out: dialog.Event[], payload: string) {
   const trailer = wirecore.parse(payload)
-  if (trailer == null || trailer.kind != "object") {
+  if (trailer == null || trailer.kind != "map") {
     halt(state, out, "protocol")
     return
   }
-  if (trailer.object.has("error")) {
+  if (trailer.map.has("error")) {
     const code = wirecore.text(wirecore.at(trailer, "error"), "code")
     halt(state, out, refusal(code))
     return

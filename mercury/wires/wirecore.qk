@@ -13,28 +13,28 @@ function parse(data: string): json.Value | null {
 }
 
 function at(v: json.Value, key: string): json.Value {
-  if (v.kind == "object") {
-    const found = v.object.get(key)
+  if (v != null && v.kind == "map") {
+    const found = v.map.get(key)
     if (found != null) {
       return found
     }
   }
-  return { kind: "null" }
+  return null
 }
 
 function text(v: json.Value, key: string): string {
   const found = at(v, key)
-  return found.kind == "string" ? found.string : ""
+  return found != null && found.kind == "string" ? found.string : ""
 }
 
 function number(v: json.Value, key: string): int {
   const found = at(v, key)
-  return found.kind == "number" && found.number >= 0 && found.number <= SAFE ? found.number : -1
+  return found != null && found.kind == "int" && found.int >= 0 && found.int <= SAFE ? found.int : -1
 }
 
 function list(v: json.Value, key: string): json.Value[] {
   const found = at(v, key)
-  return found.kind == "array" ? found.array : []
+  return found != null && found.kind == "list" ? found.list : []
 }
 
 function quote(text: string): string {

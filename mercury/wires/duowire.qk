@@ -91,16 +91,16 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return out
   }
   const action = wirecore.parse(e.data)
-  if (action == null || action.kind != "object") {
+  if (action == null || action.kind != "map") {
     failed(state, out, wirecore.fault("protocol", "GitLab Duo sent a message that could not be read."))
     return out
   }
   const id = wirecore.text(action, "requestID")
   const checkpoint = wirecore.at(action, "newCheckpoint")
   const tool = wirecore.at(action, "runMCPTool")
-  if (checkpoint.kind == "object") {
+  if (checkpoint != null && checkpoint.kind == "map") {
     progress(state, out, checkpoint)
-  } else if (tool.kind == "object") {
+  } else if (tool != null && tool.kind == "map") {
     called(state, out, id, tool)
   } else if (id != "") {
     failed(state, out, wirecore.fault("protocol", "GitLab Duo asked for an action this client does not run."))
@@ -161,7 +161,7 @@ function called(mut state: Stream, mut out: dialog.Event[], id: string, tool: js
   const given = wirecore.text(tool, "args")
   const args = given == "" ? "{}" : given
   const parsed = wirecore.parse(args)
-  if (id == "" || name == "" || parsed == null || parsed.kind != "object") {
+  if (id == "" || name == "" || parsed == null || parsed.kind != "map") {
     failed(state, out, wirecore.fault("protocol", "GitLab Duo asked for a tool call that could not be read."))
     return
   }

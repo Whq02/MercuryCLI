@@ -108,11 +108,11 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return []
   }
   const data = wirecore.parse(e.data)
-  if (data == null || data.kind != "object") {
+  if (data == null || data.kind != "map") {
     return [failed(state, wirecore.fault("protocol", "the provider sent an event that could not be read"))]
   }
   const problem = wirecore.at(data, "error")
-  if (problem.kind != "null") {
+  if (problem != null) {
     const code = wirecore.number(problem, "code")
     const fault = code >= 400 ? wirefault.http(code, "", 0) : null
     return [failed(state, fault == null ? wirecore.fault("protocol", "the provider reported an error without a status") : fault)]
@@ -122,9 +122,9 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   }
   let out: dialog.Event[] = []
   const candidates = wirecore.list(data, "candidates")
-  const candidate: json.Value = candidates.length > 0 ? candidates[0] : { kind: "null" }
+  const candidate: json.Value = candidates.length > 0 ? candidates[0] : null
   for (const part of wirecore.list(wirecore.at(candidate, "content"), "parts")) {
-    if (part.kind != "object") {
+    if (part == null || part.kind != "map") {
       out.push(failed(state, wirecore.fault("protocol", "the provider sent a part that could not be read")))
       return out
     }
@@ -145,9 +145,9 @@ function take(mut state: Stream, part: json.Value, mut out: dialog.Event[]) {
   const seal = wirecore.text(part, "thoughtSignature")
   const call = wirecore.at(part, "functionCall")
   const words = wirecore.text(part, "text")
-  if (call.kind == "object") {
+  if (call != null && call.kind == "map") {
     const given = wirecore.at(call, "args")
-    const args = given.kind == "null" ? "{}" : json.stringify(given)
+    const args = given == null ? "{}" : json.stringify(given)
     const native = wirecore.text(call, "id")
     const id = native == "" ? mint(state.response, at) : native
     const name = wirecore.text(call, "name")
@@ -157,7 +157,7 @@ function take(mut state: Stream, part: json.Value, mut out: dialog.Event[]) {
     out.push(wirecore.event("call_stop", at, id, name, args))
   } else if (words != "") {
     const thought = wirecore.at(part, "thought")
-    const kind = thought.kind == "bool" && thought.bool ? "thought" : "text"
+    const kind = thought != null && thought.kind == "bool" && thought.bool ? "thought" : "text"
     const last = at - 1
     const joins = seal == "" && last >= 0 && state.blocks[last].kind == kind && state.blocks[last].seal == ""
     if (joins) {
@@ -166,7 +166,7 @@ function take(mut state: Stream, part: json.Value, mut out: dialog.Event[]) {
       state.blocks.push({ kind: kind, id: seal == "" ? "" : mint(state.response, at), name: "", seal: seal, native: "", pieces: [words] })
     }
     out.push(wirecore.event(kind == "thought" ? "thinking" : "text", joins ? last : at, "", "", words))
-  } else if (seal != "" || wirecore.at(part, "text").kind == "null") {
+  } else if (seal != "" || wirecore.at(part, "text") == null) {
     state.blocks.push({ kind: "other", id: "", name: "", seal: seal, native: json.stringify(part), pieces: [] })
   }
 }
@@ -176,7 +176,7 @@ function mint(response: string, at: int): string {
 }
 
 function tally(mut state: Stream, meta: json.Value, mut out: dialog.Event[]) {
-  if (meta.kind != "object") {
+  if (meta == null || meta.kind != "map") {
     return
   }
   const prompt = wirecore.number(meta, "promptTokenCount")

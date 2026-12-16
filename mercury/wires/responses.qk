@@ -147,7 +147,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
       return ended(state, data, wirecore.text(wirecore.at(data, "response"), "status"))
     case "error":
       const nested = wirecore.at(data, "error")
-      return [failed(state, sort(nested.kind == "object" ? nested : data), "The provider stopped the reply with an error.")]
+      return [failed(state, sort(nested != null && nested.kind == "map" ? nested : data), "The provider stopped the reply with an error.")]
   }
   return []
 }
@@ -223,7 +223,7 @@ function conclude(mut state: Stream, data: json.Value): dialog.Event[] {
       const secret = wirecore.text(item, "encrypted_content")
       const summary = wirecore.list(item, "summary")
       if (secret != "" && state.items[index].id != "") {
-        state.items[index].seal = `{"type":"reasoning","id":${wirecore.quote(state.items[index].id)},"summary":${json.stringify({ kind: "array", array: summary })},"encrypted_content":${wirecore.quote(secret)}}`
+        state.items[index].seal = `{"type":"reasoning","id":${wirecore.quote(state.items[index].id)},"summary":${json.stringify({ kind: "list", list: summary })},"encrypted_content":${wirecore.quote(secret)}}`
       }
       let thought: string[] = []
       for (const part of summary) {
@@ -245,7 +245,7 @@ function settle(mut state: Stream, data: json.Value, stop: string): dialog.Event
 
 function tally(mut state: Stream, data: json.Value): dialog.Event[] {
   const usage = wirecore.at(wirecore.at(data, "response"), "usage")
-  if (usage.kind != "object") {
+  if (usage == null || usage.kind != "map") {
     return []
   }
   state.usage = {

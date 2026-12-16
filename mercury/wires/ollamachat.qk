@@ -173,10 +173,10 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return []
   }
   const line = wirecore.parse(e.data)
-  if (line == null || line.kind != "object") {
+  if (line == null || line.kind != "map") {
     return [failed(state, "protocol", "The provider sent a line that could not be read.")]
   }
-  if (wirecore.at(line, "error").kind != "null") {
+  if (wirecore.at(line, "error") != null) {
     return [failed(state, "overloaded", "The provider failed during the reply.")]
   }
   const message = wirecore.at(line, "message")
@@ -187,13 +187,13 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     const wanted = wirecore.at(call, "function")
     const name = wirecore.text(wanted, "name")
     const given = wirecore.at(wanted, "arguments")
-    if (name == "" || (given.kind != "object" && given.kind != "null")) {
+    if (name == "" || (given != null && given.kind != "map")) {
       out.push(failed(state, "protocol", "The provider sent a tool call that could not be read."))
       return out
     }
     const index = state.blocks.length
     const id = `call_${state.calls}`
-    const arguments = given.kind == "object" ? json.stringify(given) : "{}"
+    const arguments = given != null && given.kind == "map" ? json.stringify(given) : "{}"
     state.calls += 1
     state.blocks.push({ kind: "call", id: id, name: name, pieces: [arguments] })
     out.push(wirecore.event("call_start", index, id, name, ""))
@@ -201,7 +201,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     out.push(wirecore.event("call_stop", index, id, name, arguments))
   }
   const done = wirecore.at(line, "done")
-  if (done.kind == "bool" && done.bool) {
+  if (done != null && done.kind == "bool" && done.bool) {
     state.done = true
     state.stop = wirecore.text(line, "done_reason")
     state.usage = { input: wirecore.number(line, "prompt_eval_count"), output: wirecore.number(line, "eval_count"), cached: wirecore.number(line, "prompt_eval_cached_count"), reasoning: -1 }

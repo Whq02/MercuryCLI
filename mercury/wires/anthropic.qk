@@ -209,7 +209,7 @@ function sort(word: string): string {
 }
 
 function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
-  if (usage == null || usage.kind != "object") {
+  if (usage == null || usage.kind != "map") {
     return []
   }
   const fresh = count(member(usage, "input_tokens"))
@@ -251,10 +251,10 @@ function finish(state: Stream): dialog.Reply {
 
 
 function member(v: json.Value | null, name: string): json.Value | null {
-  if (v == null || v.kind != "object") {
+  if (v == null || v.kind != "map") {
     return null
   }
-  return v.object.get(name)
+  return v.map.get(name)
 }
 
 function text(v: json.Value | null): string {
@@ -265,8 +265,8 @@ function text(v: json.Value | null): string {
 }
 
 function count(v: json.Value | null): int {
-  if (v == null || v.kind != "number") {
+  if (v == null || v.kind != "int") {
     return -1
   }
-  return v.number
+  return v.int
 }

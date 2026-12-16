@@ -1,11 +1,6 @@
-type Value =
-  | { kind: "null" }
-  | { kind: "bool", bool: bool }
-  | { kind: "number", number: int }
-  | { kind: "decimal", literal: string }
-  | { kind: "string", string: string }
-  | { kind: "array", array: Value[] }
-  | { kind: "object", object: Map<string, Value> }
+type Value = null | bool | int | string | Value[] | Map<string, Value> | { kind: "decimal", literal: string }
+
+type Open = Value[] | Map<string, Value>
 
 type BadJson = { at: int }
 
@@ -15,9 +10,9 @@ const HEX = "0123456789abcdef"
 
 function parse(text: string): Value fails BadJson {
   let at = 0
-  let open: Value[] = []
+  let open: Open[] = []
   let names: string[] = []
-  let value: Value = { kind: "null" }
+  let value: Value = null
   let ready = false
   let naming = false
   while (!ready || open.length > 0) {
@@ -26,7 +21,7 @@ function parse(text: string): Value fails BadJson {
     if (naming) {
       const start = at
       names[top] = c == 34 ? quoted(text, at) : ""
-      if (c != 34 || open[top].object.has(names[top])) {
+      if (c != 34 || open[top].map.has(names[top])) {
         fail BadJson { at: start }
       }
       if (next(text, at) != 58) {
@@ -35,20 +30,20 @@ function parse(text: string): Value fails BadJson {
       at += 1
       naming = false
     } else if (ready) {
-      const array = open[top].kind == "array"
+      const array = open[top].kind == "list"
       if (c != 44 && c != (array ? 93 : 125)) {
         fail BadJson { at: at }
       }
       if (array) {
-        open[top].array.push(value)
+        open[top].list.push(value)
       } else {
-        open[top].object.set(names[top], value)
+        open[top].map.set(names[top], value)
       }
       at += 1
       ready = c != 44
       naming = !ready && !array
       if (ready) {
-        value = open[top]
+        value = array ? open[top].list : open[top].map
         open.pop()
         names.pop()
       }
@@ -57,16 +52,12 @@ function parse(text: string): Value fails BadJson {
         fail BadJson { at: at }
       }
       at += 1
-      if (c == 91) {
-        value = { kind: "array", array: [] }
-      } else {
-        value = { kind: "object", object: new Map() }
-      }
       ready = next(text, at) == c + 2
       if (ready) {
         at += 1
+        value = c == 91 ? { kind: "list", list: [] } : { kind: "map", map: new Map() }
       } else {
-        open.push(value)
+        open.push(c == 91 ? { kind: "list", list: [] } : { kind: "map", map: new Map() })
         names.push("")
         naming = c == 123
       }
@@ -84,7 +75,7 @@ function parse(text: string): Value fails BadJson {
 function scalar(text: string, mut at: int): Value fails BadJson {
   const c = code(text, at)
   if (c == 34) {
-    return { kind: "string", string: quoted(text, at) }
+    return quoted(text, at)
   }
   if (c == 45 || (c >= 48 && c <= 57)) {
     return numeral(text, at)
@@ -95,9 +86,9 @@ function scalar(text: string, mut at: int): Value fails BadJson {
   }
   at += spelling.length
   if (c == 110) {
-    return { kind: "null" }
+    return null
   }
-  return { kind: "bool", bool: c == 116 }
+  return c == 116
 }
 
 function numeral(text: string, mut at: int): Value fails BadJson {
@@ -140,7 +131,7 @@ function numeral(text: string, mut at: int): Value fails BadJson {
   if (n > 0 || (n < 0 && scale < 0) || (n == 1 << 63 && whole == start)) {
     return { kind: "decimal", literal: text.slice(start, end) }
   }
-  return { kind: "number", number: whole > start ? n : 0 - n }
+  return whole > start ? n : 0 - n
 }
 
 function grow(n: int, d: int): int {
@@ -254,32 +245,34 @@ function code(text: string, at: int): int {
 
 function stringify(v: Value): string {
   let out: string[] = []
-  let open: Value[] = []
+  let open: Open[] = []
   let keys: string[][] = []
   let at: int[] = []
   let value = v
   while (true) {
-    switch (value.kind) {
-      case "string":
-        quote(value.string, out)
-      case "number":
-        out.push(String(value.number))
-      case "decimal":
-        out.push(value.literal)
-      case "bool":
-        out.push(value.bool ? "true" : "false")
-      case "array":
-        out.push("[")
-        open.push(value)
-        keys.push([])
-        at.push(0)
-      case "object":
-        out.push("{")
-        open.push(value)
-        keys.push(value.object.keys())
-        at.push(0)
-      default:
-        out.push("null")
+    if (value == null) {
+      out.push("null")
+    } else {
+      switch (value.kind) {
+        case "string":
+          quote(value, out)
+        case "int":
+          out.push(String(value))
+        case "decimal":
+          out.push(value.literal)
+        case "bool":
+          out.push(value ? "true" : "false")
+        case "list":
+          out.push("[")
+          open.push(value)
+          keys.push([])
+          at.push(0)
+        case "map":
+          out.push("{")
+          open.push(value)
+          keys.push(value.keys())
+          at.push(0)
+      }
     }
     let more = true
     while (more) {
@@ -288,8 +281,8 @@ function stringify(v: Value): string {
       }
       const top = open.length - 1
       const i = at[top]
-      const array = open[top].kind == "array"
-      more = i == (array ? open[top].array.length : keys[top].length)
+      const array = open[top].kind == "list"
+      more = i == (array ? open[top].list.length : keys[top].length)
       if (more) {
         out.push(array ? "]" : "}")
         open.pop()
@@ -301,14 +294,11 @@ function stringify(v: Value): string {
           out.push(",")
         }
         if (array) {
-          value = open[top].array[i]
+          value = open[top].list[i]
         } else {
           quote(keys[top][i], out)
           out.push(":")
-          const member = open[top].object.get(keys[top][i])
-          if (member != null) {
-            value = member
-          }
+          value = open[top].map.get(keys[top][i])
         }
       }
     }

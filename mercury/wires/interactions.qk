@@ -113,7 +113,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     return out
   }
   const data = wirecore.parse(e.data)
-  if (data == null || data.kind != "object") {
+  if (data == null || data.kind != "map") {
     failed(state, out, "protocol", "The provider sent an event that could not be read.")
     return out
   }
@@ -161,7 +161,7 @@ function begin(mut state: Stream, mut out: dialog.Event[], index: int, step: jso
   if (kind == "function_call") {
     out.push(wirecore.event("call_start", index, id, name, ""))
     const lead = wirecore.at(step, "arguments")
-    if (lead.kind == "object" && lead.object.size > 0) {
+    if (lead != null && lead.kind == "map" && lead.map.size > 0) {
       add(state, out, index, "arguments", json.stringify(lead))
     }
   }
@@ -227,7 +227,7 @@ function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.
 }
 
 function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
-  if (usage.kind == "object") {
+  if (usage != null && usage.kind == "map") {
     const output = wirecore.number(usage, "total_output_tokens")
     const reasoning = later(wirecore.number(usage, "total_thought_tokens"), state.usage.reasoning)
     state.usage = {

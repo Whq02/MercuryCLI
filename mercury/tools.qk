@@ -46,10 +46,10 @@ function run(name: string, given: json.Value): string uses files fails Refused {
 }
 
 function only(given: json.Value, count: int): Map<string, json.Value> fails Refused {
-  if (given.kind != "object" || given.object.size != count) {
+  if (given == null || given.kind != "map" || given.map.size != count) {
     fail Refused { why: "pass one JSON object with exactly the fields the tool lists" }
   }
-  return given.object
+  return given.map
 }
 
 function field(args: Map<string, json.Value>, name: string): string fails Refused {
@@ -182,18 +182,18 @@ function lines(path: string, needle: string, mut found: string[]): bool uses fil
 
 function command(args: Map<string, json.Value>): string uses shell fails Refused {
   const limit = args.get("timeoutMs")
-  if (limit == null || limit.kind != "number" || limit.number < 1 || limit.number > LONGEST) {
+  if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
     fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
   }
   try {
-    const done = shell.run(field(args, "command"), { timeout: limit.number, env: new Map() })
+    const done = shell.run(field(args, "command"), { timeout: limit.int, env: new Map() })
     const report = `status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`
     if (done.code != 0) {
       fail Refused { why: report }
     }
     return report
   } catch (e: shell.TimedOut) {
-    fail Refused { why: `stopped after ${limit.number} ms` }
+    fail Refused { why: `stopped after ${limit.int} ms` }
   } catch (e: shell.NotStarted) {
     fail Refused { why: "the shell did not start" }
   }
