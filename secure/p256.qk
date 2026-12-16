@@ -1,6 +1,7 @@
 type Curve = { p: int[], n: int[], b: int[], gx: int[], gy: int[] }
 
 type Field = {
+  publicP: bool,
   words: int,
   factor: int,
   exponent: int[],
@@ -130,6 +131,7 @@ function field(modulus: int[]): Field {
   }
   return {
     words,
+    publicP: false,
     factor: (0 - inv) & MASK,
     exponent,
     excess,
@@ -144,7 +146,9 @@ function field(modulus: int[]): Field {
 }
 
 function mul(mut w: int[], f: Field, d: int, a: int, b: int) {
-  if (f.words == 5) {
+  if (f.publicP) {
+    product(w, d, a, b)
+  } else if (f.words == 5) {
     mul5(w, f, d, a, b)
   } else {
     mul7(w, f, d, a, b)
@@ -152,6 +156,10 @@ function mul(mut w: int[], f: Field, d: int, a: int, b: int) {
 }
 
 function lin(mut w: int[], f: Field, d: int, a: int, ka: int, b: int, kb: int, c: int, kc: int) {
+  if (f.publicP) {
+    combine(w, d, a, ka, b, kb, c, kc)
+    return
+  }
   const k = (ka < 0 ? 0 - ka : 0) + (kb < 0 ? 0 - kb : 0) + (kc < 0 ? 0 - kc : 0)
   if (f.words == 5) {
     lin5(w, f, d, a, ka, b, kb, c, kc, k)
@@ -197,7 +205,11 @@ function put(mut w: int[], f: Field, dst: int, value: int[]) {
 }
 
 function encode(mut w: int[], f: Field, src: int, mut out: int[]) {
-  mul(w, f, src, src, UNIT)
+  if (f.publicP) {
+    mul5(w, f, src, src, UNIT)
+  } else {
+    mul(w, f, src, src, UNIT)
+  }
   for (let i = f.exponent.length - 1; i >= 0; i -= 1) {
     out.push((w[src * f.words + i / 7] >> (8 * (i % 7))) & 255)
   }
@@ -244,6 +256,14 @@ function power(mut w: int[], f: Field, dst: int, src: int, table: int) {
 }
 
 function zero(w: int[], f: Field, src: int): bool {
+  if (f.publicP) {
+    const i = src * 5
+    const low = w[i]
+    if (low == 0) return (w[i + 1] | w[i + 2] | w[i + 3] | w[i + 4]) == 0
+    if (low < MASK - 1) return false
+    const k = (MASK - low) + 1
+    return w[i + 1] == (k << 40) - 1 && w[i + 2] == 0 && w[i + 3] == k << 24 && w[i + 4] == (k << 32) - k
+  }
   let bits = 0
   for (let i = 0; i < f.words; i += 1) {
     bits = bits | w[src * f.words + i]
@@ -506,12 +526,13 @@ function joint(c: Curve, u: int[], v: int[], point: int[], mut w: int[]): Field 
   if (!inRange(u, c.n, 0) || !inRange(v, c.n, 0)) {
     return null
   }
-  const f = field(c.p)
+  let f = field(c.p)
   init(w, f, TABLE + 48)
   put(w, f, B, c.b)
   if (!affine(w, f, TABLE, c, c.gx, c.gy) || !decode(w, f, TABLE + 24, c, point)) {
     return null
   }
+  f.publicP = f.words == 5 && f.m0 == MASK && f.m1 == 0xffffffffff && f.m2 == 0 && f.m3 == 0x1000000 && f.m4 == 0xffffffff
   multiples(w, f, TABLE)
   multiples(w, f, TABLE + 24)
   const du = recode(u)
@@ -575,6 +596,63 @@ function publicKey(secret: int[]): int[] | null {
 
 function shared(secret: int[], peer: int[]): int[] | null {
   return exchange(secret, peer, false)
+}
+
+function product(mut w: int[], d: int, a: int, b: int) {
+  const x = a * 5
+  const y = b * 5
+  const a0 = w[x]
+  const a1 = w[x + 1]
+  const a2 = w[x + 2]
+  const a3 = w[x + 3]
+  const a4 = w[x + 4]
+  const u0 = a0 << 8
+  const u1 = a1 << 8
+  const u2 = a2 << 8
+  const u3 = a3 << 8
+  const u4 = a4 << 8
+  const b0 = w[y]
+  const b1 = w[y + 1]
+  const b2 = w[y + 2]
+  const b3 = w[y + 3]
+  const b4 = w[y + 4]
+  const q0 = (a0 * b0) & MASK
+  const s1 = ((a0 * b1) & MASK) + ((a1 * b0) & MASK) + umulh(u0, b0) + ((q0 << 40) & MASK)
+  const q1 = s1 & MASK
+  const s2 = (s1 >> 56) + ((a0 * b2) & MASK) + ((a1 * b1) & MASK) + ((a2 * b0) & MASK) + umulh(u0, b1) + umulh(u1, b0) + ((q1 << 40) & MASK) + (q0 >> 16)
+  const q2 = s2 & MASK
+  const s3 = (s2 >> 56) + ((a0 * b3) & MASK) + ((a1 * b2) & MASK) + ((a2 * b1) & MASK) + ((a3 * b0) & MASK) + umulh(u0, b2) + umulh(u1, b1) + umulh(u2, b0) + ((q2 << 40) & MASK) + (q1 >> 16) + ((q0 << 24) & MASK)
+  const q3 = s3 & MASK
+  const s4 = (s3 >> 56) + ((a0 * b4) & MASK) + ((a1 * b3) & MASK) + ((a2 * b2) & MASK) + ((a3 * b1) & MASK) + ((a4 * b0) & MASK) + umulh(u0, b3) + umulh(u1, b2) + umulh(u2, b1) + umulh(u3, b0) + ((q3 << 40) & MASK) + (q2 >> 16) + ((q1 << 24) & MASK) + (q0 >> 32) + ((q0 << 32) & MASK) - q0
+  const q4 = s4 & MASK
+  const s5 = (s4 >> 56) + ((a1 * b4) & MASK) + ((a2 * b3) & MASK) + ((a3 * b2) & MASK) + ((a4 * b1) & MASK) + umulh(u0, b4) + umulh(u1, b3) + umulh(u2, b2) + umulh(u3, b1) + umulh(u4, b0) + ((q4 << 40) & MASK) + (q3 >> 16) + ((q2 << 24) & MASK) + (q1 >> 32) + ((q1 << 32) & MASK) - q1 + (q0 >> 24)
+  const s6 = (s5 >> 56) + ((a2 * b4) & MASK) + ((a3 * b3) & MASK) + ((a4 * b2) & MASK) + umulh(u1, b4) + umulh(u2, b3) + umulh(u3, b2) + umulh(u4, b1) + (q4 >> 16) + ((q3 << 24) & MASK) + (q2 >> 32) + ((q2 << 32) & MASK) - q2 + (q1 >> 24)
+  const s7 = (s6 >> 56) + ((a3 * b4) & MASK) + ((a4 * b3) & MASK) + umulh(u2, b4) + umulh(u3, b3) + umulh(u4, b2) + ((q4 << 24) & MASK) + (q3 >> 32) + ((q3 << 32) & MASK) - q3 + (q2 >> 24)
+  const s8 = (s7 >> 56) + ((a4 * b4) & MASK) + umulh(u3, b4) + umulh(u4, b3) + (q4 >> 32) + ((q4 << 32) & MASK) - q4 + (q3 >> 24)
+  const z = d * 5
+  w[z] = s5 & MASK
+  w[z + 1] = s6 & MASK
+  w[z + 2] = s7 & MASK
+  w[z + 3] = s8 & MASK
+  w[z + 4] = (s8 >> 56) + umulh(u4, b4) + (q4 >> 24)
+}
+
+function combine(mut w: int[], d: int, a: int, ka: int, b: int, kb: int, c: int, kc: int) {
+  const x = a * 5
+  const y = b * 5
+  const z = c * 5
+  const dst = d * 5
+  const top = ka * w[x + 4] + kb * w[y + 4] + kc * w[z + 4]
+  const q = (top >> 32) - 1
+  let t = ka * w[x] + kb * w[y] + kc * w[z] + q
+  w[dst] = t & MASK
+  t = (t >> 56) + ka * w[x + 1] + kb * w[y + 1] + kc * w[z + 1] - (q << 40)
+  w[dst + 1] = t & MASK
+  t = (t >> 56) + ka * w[x + 2] + kb * w[y + 2] + kc * w[z + 2]
+  w[dst + 2] = t & MASK
+  t = (t >> 56) + ka * w[x + 3] + kb * w[y + 3] + kc * w[z + 3] - (q << 24)
+  w[dst + 3] = t & MASK
+  w[dst + 4] = (t >> 56) + top - (q << 32) + q
 }
 
 function mul5(mut w: int[], f: Field, d: int, a: int, b: int) {
