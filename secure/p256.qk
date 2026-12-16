@@ -449,10 +449,68 @@ function digitAt(packed: int[], at: int): int {
   return window - ((window & 16) << 1)
 }
 
+function jacobianDouble(mut w: int[], f: Field, dst: int, a: int) {
+  mul(w, f, T0, a + 2, a + 2)
+  mul(w, f, T1, a + 1, a + 1)
+  mul(w, f, T2, a, T1)
+  lin(w, f, T3, a, 1, T0, -1, T0, 0)
+  lin(w, f, T4, a, 3, T0, 3, T0, 0)
+  mul(w, f, T3, T3, T4)
+  lin(w, f, T5, a + 1, 1, a + 2, 1, a + 2, 0)
+  mul(w, f, T5, T5, T5)
+  lin(w, f, dst + 2, T5, 1, T1, -1, T0, -1)
+  mul(w, f, T4, T3, T3)
+  lin(w, f, dst, T4, 1, T2, -8, T2, 0)
+  lin(w, f, T5, T2, 4, dst, -1, dst, 0)
+  mul(w, f, T5, T3, T5)
+  mul(w, f, T6, T1, T1)
+  lin(w, f, dst + 1, T5, 1, T6, -8, T6, 0)
+}
+
+function jacobianAdd(mut w: int[], f: Field, dst: int, a: int, b: int) {
+  if (zero(w, f, a + 2)) {
+    copy(w, f, dst, b)
+    copy(w, f, dst + 1, b + 1)
+    copy(w, f, dst + 2, b + 2)
+    return
+  }
+  mul(w, f, T0, a + 2, a + 2)
+  mul(w, f, T1, b + 2, b + 2)
+  mul(w, f, T2, a, T1)
+  mul(w, f, T3, b, T0)
+  mul(w, f, T4, a + 1, b + 2)
+  mul(w, f, T4, T4, T1)
+  mul(w, f, T5, b + 1, a + 2)
+  mul(w, f, T5, T5, T0)
+  lin(w, f, T3, T3, 1, T2, -1, T2, 0)
+  lin(w, f, T5, T5, 2, T4, -2, T4, 0)
+  if (zero(w, f, T3)) {
+    if (zero(w, f, T5)) {
+      jacobianDouble(w, f, dst, a)
+    } else {
+      lin(w, f, dst + 2, T3, 0, T3, 0, T3, 0)
+    }
+    return
+  }
+  lin(w, f, T6, T3, 2, T3, 0, T3, 0)
+  mul(w, f, T6, T6, T6)
+  mul(w, f, T7, T3, T6)
+  mul(w, f, T6, T2, T6)
+  mul(w, f, T0, a + 2, b + 2)
+  mul(w, f, T0, T0, T3)
+  mul(w, f, T1, T5, T5)
+  lin(w, f, dst, T1, 1, T7, -1, T6, -2)
+  lin(w, f, T6, T6, 1, dst, -1, dst, 0)
+  mul(w, f, T6, T5, T6)
+  mul(w, f, T4, T4, T7)
+  lin(w, f, dst + 1, T6, 1, T4, -2, T4, 0)
+  lin(w, f, dst + 2, T0, 2, T0, 0, T0, 0)
+}
+
 function multiples(mut w: int[], f: Field, base: int) {
-  dbl(w, f, PICK, base)
+  jacobianDouble(w, f, PICK, base)
   for (let i = 1; i < 8; i += 1) {
-    add(w, f, base + 3 * i, base + 3 * i - 3, PICK)
+    jacobianAdd(w, f, base + 3 * i, base + 3 * i - 3, PICK)
   }
 }
 
@@ -463,7 +521,7 @@ function accumulate(mut w: int[], f: Field, digit: int, base: int, negated: bool
   if ((digit < 0) != negated) {
     lin(w, f, ACC + 1, ACC + 1, -1, ACC + 1, 0, ACC + 1, 0)
   }
-  add(w, f, ACC, ACC, base + 3 * ((digit < 0 ? 0 - digit : digit) >> 1))
+  jacobianAdd(w, f, ACC, ACC, base + 3 * ((digit < 0 ? 0 - digit : digit) >> 1))
   return digit < 0
 }
 
@@ -510,10 +568,13 @@ function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
   copy(w, f, ACC + 1, ONE)
   let negated = false
   for (let i = top; i >= 0; i -= 1) {
-    dbl(w, f, ACC, ACC)
+    jacobianDouble(w, f, ACC, ACC)
     negated = accumulate(w, f, digitAt(du, i), TABLE, negated)
     negated = accumulate(w, f, digitAt(dv, i), TABLE + 24, negated)
   }
+  mul(w, f, T0, ACC + 2, ACC + 2)
+  mul(w, f, ACC, ACC, ACC + 2)
+  mul(w, f, ACC + 2, ACC + 2, T0)
   if (zero(w, f, ACC + 2)) {
     return null
   }
