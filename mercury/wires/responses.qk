@@ -1,11 +1,22 @@
 const MALFORMED = "The provider sent a stream this client cannot follow."
+const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
 type Stream = { items: Item[], stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request, variant: string): string | null {
-  if ((variant != "" && variant != "local" && variant != "noeffort") || (variant == "noeffort" && r.effort != "")) {
+  let ladder = false
+  let named = false
+  for (const word of variant.split("+")) {
+    if (EFFORTS.indexOf(`+${word}+`) >= 0) {
+      ladder = true
+      named = named || word == r.effort
+    } else if (word == "noeffort" ? r.effort != "" : word != "local" && variant != "") {
+      return null
+    }
+  }
+  if (r.effort != "" && ladder && !named) {
     return null
   }
   let input: string[] = []
