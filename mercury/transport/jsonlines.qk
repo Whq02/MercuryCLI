@@ -8,49 +8,58 @@ function start(): State {
 
 function feed(mut s: State, chunk: int[]): events.Event[] | null {
   let out: events.Event[] = []
+  let failed = s.failed
+  let cr = s.cr
   let from = 0
-  for (let i = 0; i < chunk.length && !s.failed; i += 1) {
+  for (let i = 0; i < chunk.length && !failed; i += 1) {
     const b = chunk[i]
-    if (b >> 8 != 0 || (s.cr && b != 10)) {
-      s.failed = true
-    } else if (b == 10) {
-      s.parts.push(String.fromCharCode(...chunk.slice(from, s.cr && i > from ? i - 1 : i)))
+    if (b == 10) {
+      const end = cr && i > from ? i - 1 : i
+      failed = s.size + end - from > LIMIT || !take(s, out, String.fromCharCode(...chunk.slice(from, end)))
       from = i + 1
-      take(s, out)
+      cr = false
+    } else if (b >> 8 != 0 || cr) {
+      failed = true
     } else if (b == 13) {
-      s.cr = true
-    } else {
-      s.size += 1
-      s.failed = s.size > LIMIT
+      cr = true
     }
   }
-  if (s.failed) {
+  const end = cr && chunk.length > from ? chunk.length - 1 : chunk.length
+  if (failed || s.size + end - from > LIMIT) {
+    s.failed = true
     return null
   }
-  s.parts.push(String.fromCharCode(...chunk.slice(from, s.cr && chunk.length > from ? chunk.length - 1 : chunk.length)))
+  if (cr != s.cr) {
+    s.cr = cr
+  }
+  if (end > from) {
+    s.parts.push(String.fromCharCode(...chunk.slice(from, end)))
+    s.size += end - from
+  }
   return out
 }
 
 function finish(mut s: State): events.Event[] | null {
   let out: events.Event[] = []
-  s.failed = s.failed || s.cr
-  if (!s.failed) {
-    take(s, out)
-  }
+  s.failed = s.failed || s.cr || !take(s, out, "")
   return s.failed ? null : out
 }
 
-function take(mut s: State, mut out: events.Event[]) {
-  const line = s.parts.join("")
-  s.parts = []
-  s.size = 0
-  s.cr = false
+function take(mut s: State, mut out: events.Event[], piece: string): bool {
+  let line = piece
+  if (s.parts.length > 0) {
+    s.parts.push(piece)
+    line = s.parts.join("")
+    s.parts = []
+    s.size = 0
+  }
   if (line.length > 0) {
     try {
       json.parse(line)
       out.push({ event: "message", data: line, id: "" })
     } catch (e: json.BadJson) {
-      s.failed = true
+      return false
     }
   }
+  return true
 }
