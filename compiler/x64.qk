@@ -54,7 +54,6 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
   const patches = a.patches.length
   const s = body(a, f, target)
   x64jump.shorten(a, s, start, patches)
-  bytebuf.flush(a)
   for (const spec of s.stubs) {
     specs.push(spec)
   }

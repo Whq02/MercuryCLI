@@ -12,28 +12,8 @@ function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int) {
     }
   }
   if (cuts.length == 0) {
+    bytebuf.flush(a)
     return
-  }
-  const end = (a.size + a.stage.length)
-  let c = 0
-  let w = cuts[0]
-  let r = cuts[0]
-  while (r < end) {
-    if (c < cuts.length && cuts[c] == r) {
-      const jump = a.stage[r - a.size] == 0xe9
-      a.stage[w - a.size] = jump ? 0xeb : a.stage[r + 1 - a.size] - 0x10
-      a.stage[w + 1 - a.size] = 0
-      w += 2
-      r += jump ? 5 : 6
-      c += 1
-    } else {
-      a.stage[w - a.size] = a.stage[r - a.size]
-      w += 1
-      r += 1
-    }
-  }
-  while ((a.size + a.stage.length) > w) {
-    a.stage.pop()
   }
   for (const label of s.marks) {
     a.labels[label] = moved(cuts, shifts, a.labels[label])
@@ -49,9 +29,21 @@ function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int) {
     }
   }
   for (let k = 0; k < s.hops.length; k += 1) {
-    const from = moved(cuts, shifts, s.hops[k])
-    a.stage[from - a.size] = moved(cuts, shifts, s.lands[k]) - from - 1
+    a.stage[s.hops[k] - a.size] = moved(cuts, shifts, s.lands[k]) - moved(cuts, shifts, s.hops[k]) - 1
   }
+  const data = a.stage
+  const base = a.size
+  a.stage = []
+  let r = 0
+  for (const cut of cuts) {
+    const at = cut - base
+    bytebuf.pack(a, data, r, at)
+    const jump = data[at] == 0xe9
+    bytebuf.byte(a, jump ? 0xeb : data[at + 1] - 0x10)
+    bytebuf.byte(a, 0)
+    r = at + (jump ? 5 : 6)
+  }
+  bytebuf.pack(a, data, r, data.length)
 }
 
 function below(cuts: int[], x: int): int {

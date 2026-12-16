@@ -75,18 +75,22 @@ function set(mut a: schema.Code, i: int, value: int) {
 }
 
 function run(mut a: schema.Code, data: int[]) {
-  let i = 0
-  while (i < data.length && (a.size & 3) != 0) {
+  pack(a, data, 0, data.length)
+}
+
+function pack(mut a: schema.Code, data: int[], from: int, to: int) {
+  let i = from
+  while (i < to && (a.size & 3) != 0) {
     byte(a, data[i])
     i += 1
   }
-  const from = i
-  while (i + 4 <= data.length) {
+  const aligned = i
+  while (i + 4 <= to) {
     a.words.push((data[i] & 255) | ((data[i + 1] & 255) << 8) | ((data[i + 2] & 255) << 16) | ((data[i + 3] & 255) << 24))
     i += 4
   }
-  a.size += i - from
-  while (i < data.length) {
+  a.size += i - aligned
+  while (i < to) {
     byte(a, data[i])
     i += 1
   }
