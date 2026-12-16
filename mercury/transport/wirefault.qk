@@ -1,0 +1,111 @@
+const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
+const WEEK = "ThuFriSatSunMonTueWed"
+const CEILING = 2147483648
+const SHOWN = 200
+
+function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
+  if (code >= 200 && code <= 299) {
+    return null
+  }
+  let kind = "protocol"
+  let meaning = "this client does not handle that status"
+  switch (code) {
+    case 401:
+    case 403:
+      kind = "auth"
+      meaning = "the sign-in was refused"
+    case 402:
+      kind = "auth"
+      meaning = "the account needs payment"
+    case 408:
+      kind = "overloaded"
+      meaning = "the request timed out"
+    case 413:
+      kind = "context_length"
+      meaning = "the request is too large"
+    case 429:
+      kind = "rate_limit"
+      meaning = "too many requests"
+    default:
+      if (code >= 500 && code <= 599) {
+        kind = "overloaded"
+        meaning = "the service is overloaded or unavailable"
+      } else if (code >= 400 && code <= 499) {
+        kind = "bad_request"
+        meaning = "the request was rejected"
+      }
+  }
+  return { kind: kind, message: `The provider answered HTTP ${code}: ${meaning}.`, retryMs: delay(retryAfter, nowMs) }
+}
+
+function transport(reason: string): dialog.Fault {
+  if (reason == "cut_off") {
+    return { kind: "cut_off", message: "The reply ended before the provider finished it.", retryMs: -1 }
+  }
+  let shown: string[] = []
+  for (let i = 0; i < reason.length && shown.length < SHOWN; i += 1) {
+    const c = reason.charCodeAt(i)
+    if (c >= 32 && c <= 126) {
+      shown.push(reason[i])
+    }
+  }
+  return { kind: "transport", message: `The connection failed: ${shown.join("")}.`, retryMs: -1 }
+}
+
+function delay(value: string, nowMs: int): int {
+  const seconds = digits(value, 0, value.length)
+  if (seconds >= 0) {
+    return seconds * 1000
+  }
+  if (value.length != 29 || value.slice(3, 5) != ", " || value[7] != " " || value[11] != " " || value[16] != " " || value[19] != ":" || value[22] != ":" || value.slice(25, 29) != " GMT") {
+    return -1
+  }
+  const named = MONTHS.indexOf(value.slice(8, 11))
+  const month = named / 3 + 1
+  const day = digits(value, 5, 7)
+  const year = digits(value, 12, 16)
+  const hour = digits(value, 17, 19)
+  const minute = digits(value, 20, 22)
+  const second = digits(value, 23, 25)
+  if (named % 3 != 0 || year < 0 || day < 1 || day > last(month, year) || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
+    return -1
+  }
+  const days = civil(year, month, day)
+  if (WEEK.indexOf(value.slice(0, 3)) != (days % 7 + 7) % 7 * 3) {
+    return -1
+  }
+  const at = (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000
+  return at > nowMs ? at - nowMs : 0
+}
+
+function digits(text: string, from: int, to: int): int {
+  if (from >= to) {
+    return -1
+  }
+  let n = 0
+  for (let i = from; i < to; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    if (n < CEILING) {
+      n = n * 10 + c - 48
+    }
+  }
+  return n < CEILING ? n : CEILING
+}
+
+function last(month: int, year: int): int {
+  if (month == 2) {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28
+  }
+  return month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31
+}
+
+function civil(year: int, month: int, day: int): int {
+  const y = month <= 2 ? year - 1 : year
+  const era = (y >= 0 ? y : y - 399) / 400
+  const shifted = y - era * 400
+  const date = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+  return era * 146097 + shifted * 365 + shifted / 4 - shifted / 100 + date - 719468
+}
