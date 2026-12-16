@@ -37,10 +37,6 @@ function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return ty
 }
 
-function slices(name: string, gives: string): overloads.Form[] {
-  return [{ name: name, takes: [], target: builtin.SLICE, gives: gives }, { name: name, takes: [typekey.INT], target: builtin.SLICE, gives: gives }, { name: name, takes: [typekey.INT, typekey.INT], target: builtin.SLICE, gives: gives }]
-}
-
 function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const args = ast.callArguments(t, id)
   if (args.length == 0) {

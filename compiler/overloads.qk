@@ -1,55 +1,41 @@
-type Form = { name: string, takes: string[], target: string, gives: string }
-
-function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, forms: Form[]): string {
-  const args = ast.callArguments(t, id)
-  for (const form of forms) {
-    if (form.takes.length == args.length) {
-      t.nodes[id].target = form.target
-      for (let i = 0; i < args.length; i += 1) {
-        if (form.takes[i] == layout.SHOWN) {
-          expressions.shown(t, b, s, args[i], "write")
-        } else {
-          expressions.infer(t, b, s, args[i], form.takes[i])
-        }
-      }
-      return form.gives
+function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, takes: string[], least: int, target: string, gives: string): string {
+  const kids = t.nodes[id].kids
+  if (kids.length - 1 < least || kids.length - 1 > takes.length) {
+    let forms: string[][] = []
+    for (let i = least; i <= takes.length; i += 1) {
+      forms.push(takes.slice(0, i))
+    }
+    refuse(t, b, id, name, forms)
+    return gives
+  }
+  t.nodes[id].target = target
+  for (let i = 1; i < kids.length; i += 1) {
+    const want = takes[i - 1]
+    if (want == layout.SHOWN) {
+      expressions.shown(t, b, s, kids[i], "write")
+    } else {
+      expressions.infer(t, b, s, kids[i], want)
     }
   }
-  refuse(t, b, id, forms)
-  return forms[0].gives
+  return gives
 }
 
-function optional(name: string, takes: string[], last: string, target: string, gives: string): Form[] {
-  let longer: string[] = []
-  for (const each of takes) {
-    longer.push(each)
-  }
-  longer.push(last)
-  return [{ name: name, takes: takes, target: target, gives: gives }, { name: name, takes: longer, target: target, gives: gives }]
-}
-
-function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, forms: Form[]) {
+function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, forms: string[][]) {
   let counts: string[] = []
+  let written: string[] = []
   let last = -1
-  for (const form of forms) {
-    if (form.takes.length != last) {
-      last = form.takes.length
+  for (const takes of forms) {
+    if (takes.length != last) {
+      last = takes.length
       counts.push(String(last))
     }
-  }
-  diag.reject(t, b, id, "pass " + series(counts) + (counts.length == 1 && last == 1 ? " argument" : " arguments") + " to " + spell(forms))
-}
-
-function spell(forms: Form[]): string {
-  let written: string[] = []
-  for (const form of forms) {
     let types = ""
-    for (let i = 0; i < form.takes.length; i += 1) {
-      types = types + (i == 0 ? "" : ", ") + (form.takes[i] == layout.SHOWN ? "value" : form.takes[i])
+    for (let i = 0; i < takes.length; i += 1) {
+      types = types + (i == 0 ? "" : ", ") + (takes[i] == layout.SHOWN ? "value" : takes[i])
     }
-    written.push(form.name + "(" + types + ")")
+    written.push(name + "(" + types + ")")
   }
-  return series(written)
+  diag.reject(t, b, id, "pass " + series(counts) + (counts.length == 1 && last == 1 ? " argument" : " arguments") + " to " + series(written))
 }
 
 function series(words: string[]): string {
