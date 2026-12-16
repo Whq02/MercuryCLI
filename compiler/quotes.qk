@@ -1,73 +1,114 @@
-const HEX = "0123456789abcdef0123456789ABCDEF"
-const NAMED = "ntr0bf\\\"'`$"
-const BYTES = "\n\t\r\0\x08\x0c\\\"'`$"
-
 function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
-  const close = l.src[l.pos]
+  const src = l.src
+  const size = src.length
+  const close = src.charCodeAt(l.pos)
   let at = l.pos
   let line = l.line
   let first = true
-  let out = ""
-  l.pos += 1
-  let run = l.pos
-  while (t.error == "") {
-    const c = l.pos < l.src.length ? l.src[l.pos] : ""
-    const open = c == "$" && close == "`" && l.pos + 1 < l.src.length && l.src[l.pos + 1] == "{"
-    if (c == "" && nested) {
+  let parts: string[] = []
+  let pos = l.pos + 1
+  let run = pos
+  while (pos < size) {
+    const c = src.charCodeAt(pos)
+    if (c > 96 || c > 39 && c < 92) {
+      pos += 1
+    } else if (c == close) {
+      l.pos = pos + 1
+      lexer.push(t, l, first ? tokenkind.STRING : tokenkind.TAIL, decoded(parts, src, run, pos), at, line)
       return
-    } else if (c == "") {
-      stop(t, l, at, line, "end the text with " + close)
-    } else if (c == close || open) {
-      out = out + l.src.slice(run, l.pos)
-      if (!open) {
-        l.pos += 1
-        lexer.push(t, l, first ? tokenkind.STRING : tokenkind.TAIL, out, at, line)
+    } else if (c == 36 && close == 96 && pos + 1 < size && src.charCodeAt(pos + 1) == 123) {
+      lexer.push(t, l, first ? tokenkind.HEAD : tokenkind.MIDDLE, decoded(parts, src, run, pos), at, line)
+      l.pos = pos + 2
+      lexer.inside(t, l, true)
+      if (t.error != "") {
         return
       }
-      lexer.push(t, l, first ? tokenkind.HEAD : tokenkind.MIDDLE, out, at, line)
-      l.pos += 2
-      lexer.inside(t, l, true)
       first = false
       at = l.pos - 1
       line = l.line
-      out = ""
-      run = l.pos
-    } else if (c == "\\" && l.pos + 1 < l.src.length) {
-      out = out + l.src.slice(run, l.pos) + escape(t, l)
-      run = l.pos
-    } else if (c == "\n" && close != "`") {
+      parts = []
+      pos = l.pos
+      run = pos
+    } else if (c == 92 && pos + 1 < size) {
+      if (pos > run) {
+        parts.push(src.slice(run, pos))
+      }
+      l.pos = pos
+      parts.push(escape(t, l))
+      if (t.error != "") {
+        return
+      }
+      pos = l.pos
+      run = pos
+    } else if (c == 10 && close != 96) {
+      l.pos = pos
       stop(t, l, at, line, "end the string on its line or write \\n")
+      return
     } else {
-      if (c == "\n") {
+      if (c == 10) {
         l.line += 1
       }
-      l.pos += 1
+      pos += 1
     }
   }
+  l.pos = pos
+  if (!nested) {
+    stop(t, l, at, line, "end the text with " + String.fromCharCode(close))
+  }
+}
+
+function decoded(mut parts: string[], src: string, run: int, end: int): string {
+  if (parts.length == 0) {
+    return src.slice(run, end)
+  }
+  if (end > run) {
+    parts.push(src.slice(run, end))
+  }
+  return parts.join("")
 }
 
 function escape(mut t: schema.Tree, mut l: schema.Scan): string {
   const at = l.pos
-  const c = l.src[l.pos + 1]
+  const c = l.src.charCodeAt(at + 1)
   l.pos += 2
-  const named = NAMED.indexOf(c)
-  if (named >= 0) {
-    return BYTES[named]
+  switch (c) {
+    case 110:
+      return "\n"
+    case 116:
+      return "\t"
+    case 114:
+      return "\r"
+    case 48:
+      return "\0"
+    case 98:
+      return "\x08"
+    case 102:
+      return "\x0c"
+    case 92:
+      return "\\"
+    case 34:
+      return "\""
+    case 39:
+      return "'"
+    case 96:
+      return "`"
+    case 36:
+      return "$"
   }
   let code = -1
-  if (c == "x") {
+  if (c == 120) {
     code = digits(l, 2)
     if (code >= 0) {
       return String.fromCharCode(code)
     }
-  } else if (c == "u" && l.src.slice(l.pos, l.pos + 1) == "{") {
+  } else if (c == 117 && next(l, 123)) {
     l.pos += 1
     code = digits(l, 0)
-    code = l.src.slice(l.pos, l.pos + 1) == "}" ? code : -1
+    code = next(l, 125) ? code : -1
     l.pos += code >= 0 ? 1 : 0
-  } else if (c == "u") {
+  } else if (c == 117) {
     code = digits(l, 4)
-    if (code >= 0xd800 && code < 0xdc00 && l.src.slice(l.pos, l.pos + 2) == "\\u") {
+    if (code >= 0xd800 && code < 0xdc00 && next(l, 92) && l.pos + 1 < l.src.length && l.src.charCodeAt(l.pos + 1) == 117) {
       l.pos += 2
       const low = digits(l, 4)
       code = low >= 0xdc00 && low < 0xe000 ? 0x10000 + (code - 0xd800) * 0x400 + low - 0xdc00 : code
@@ -80,11 +121,20 @@ function escape(mut t: schema.Tree, mut l: schema.Scan): string {
   return ""
 }
 
+function next(l: schema.Scan, c: int): bool {
+  return l.pos < l.src.length && l.src.charCodeAt(l.pos) == c
+}
+
 function digits(mut l: schema.Scan, width: int): int {
   const start = l.pos
   let code = 0
-  while (l.pos < l.src.length && (width == 0 || l.pos < start + width) && HEX.indexOf(l.src[l.pos]) >= 0) {
-    code = code > 0x10ffff ? code : code * 16 + HEX.indexOf(l.src[l.pos]) % 16
+  while (l.pos < l.src.length && (width == 0 || l.pos < start + width)) {
+    const c = l.src.charCodeAt(l.pos)
+    const value = c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1
+    if (value < 0) {
+      break
+    }
+    code = code > 0x10ffff ? code : code * 16 + value
     l.pos += 1
   }
   return l.pos > start && (width == 0 || l.pos == start + width) ? code : -1
