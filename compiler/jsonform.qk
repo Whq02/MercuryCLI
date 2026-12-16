@@ -1,4 +1,5 @@
 const VALUE = "json.Value|null"
+const HEX = "0123456789abcdef"
 
 type Make = { base: int, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
 
@@ -105,7 +106,7 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
     word = ty
     inner.push("return v")
   } else if (ty == typekey.FLOAT) {
-    lines.push("if (v != null && v.kind == \"int\") {\nreturn parseFloat(String(v))\n}")
+    lines.push("if (v != null && v.kind == \"int\") {\nreturn v\n}")
     word = "decimal"
     inner.push("return parseFloat(v.literal)")
   } else if (typekey.quoted(ty) || typekey.labelledType(b, ty) >= 0) {
@@ -152,7 +153,7 @@ function literal(text: string): string {
   let out = "\""
   for (let i = 0; i < text.length; i += 1) {
     const c = text.charCodeAt(i)
-    out = out + (c == 34 || c == 92 ? "\\" + text[i] : c < 32 ? "\\u{" + String(c) + "}" : text[i])
+    out = out + (c == 34 || c == 92 ? "\\" + text[i] : c < 32 ? "\\x" + HEX[c >> 4] + HEX[c & 15] : text[i])
   }
   return out + "\""
 }
