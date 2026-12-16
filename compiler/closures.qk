@@ -243,9 +243,12 @@ function gather(t: schema.Tree, b: schema.Table, fn: int, id: int, mut held: int
   }
   const ref = b.byNode[id].ref
   if (t.nodes[id].tag == tag.NAME && ref >= 0 && captured(t, b, fn, ref)) {
-    if (!held.includes(ref)) {
-      held.push(ref)
+    for (const each of held) {
+      if (each == ref) {
+        return
+      }
     }
+    held.push(ref)
   }
   for (const kid of t.nodes[id].kids) {
     gather(t, b, fn, kid, held)

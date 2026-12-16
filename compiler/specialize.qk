@@ -148,7 +148,7 @@ function places(types: string[], name: string): int {
       role = role | TYPE
     } else if (typekey.form(ty) == typekey.FUNCTION) {
       const sig = typekey.signature(ty)
-      role = role | (sig.doors.includes(name) ? USES : 0) | (sig.failures.includes(name) ? FAILS : 0) | places([...sig.params, sig.result], name)
+      role = role | (among(sig.doors, name) ? USES : 0) | (among(sig.failures, name) ? FAILS : 0) | places(sig.params, name) | places([sig.result], name)
     } else {
       role = role | places(parts(ty), name)
     }
@@ -180,7 +180,11 @@ function widen(mut t: schema.Tree, mut b: schema.Table, fn: int, f: Frame) {
   const names = place(t, b, t.nodes[doors].kids, "uses", f)
   t.nodes[doors].kids = names
   const failures = place(t, b, ast.fnFailures(t, fn), "fails", f)
-  t.nodes[fn].kids = [...kids.slice(0, 4), ...failures]
+  let joined = kids.slice(0, 4)
+  for (const each of failures) {
+    joined.push(each)
+  }
+  t.nodes[fn].kids = joined
 }
 
 function attempt(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
@@ -337,8 +341,11 @@ function flat(t: schema.Tree, ty: string): string {
   if (decl == null) {
     return ty
   }
-  const fields = t.nodes[ast.typeDeclArms(t, decl)[0]].kids.map(field => `${t.nodes[field].text}:${flat(t, t.nodes[t.nodes[field].kids[0]].text)}`)
-  return `${ty.slice(0, open)}{${fields.sort().join(",")}}${flat(t, ty.slice(close + 1, ty.length))}`
+  let fields: string[] = []
+  for (const field of t.nodes[ast.typeDeclArms(t, decl)[0]].kids) {
+    fields.push(`${t.nodes[field].text}:${flat(t, t.nodes[t.nodes[field].kids[0]].text)}`)
+  }
+  return `${ty.slice(0, open)}{${ordered(fields).join(",")}}${flat(t, ty.slice(close + 1, ty.length))}`
 }
 
 function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: int, args: string[], from: int): string {
@@ -388,7 +395,11 @@ function copy(mut t: schema.Tree, mut b: schema.Table, id: int): int {
 
 function params(t: schema.Tree, generic: int): string[] {
   const kids = t.nodes[generic].kids
-  return kids.slice(1, kids.length).map(id => t.nodes[id].text)
+  let names: string[] = []
+  for (let at = 1; at < kids.length; at += 1) {
+    names.push(t.nodes[kids[at]].text)
+  }
+  return names
 }
 
 function unify(t: schema.Tree, mut b: schema.Table, site: int, ty: string, actual: string, mut f: Inference): bool {
@@ -436,7 +447,7 @@ function called(t: schema.Tree, mut b: schema.Table, site: int, ty: string, actu
 function effect(t: schema.Tree, mut b: schema.Table, site: int, want: string[], have: string[], clause: string, mut f: Inference): bool {
   let open = ""
   for (const item of want) {
-    if (f.names.includes(item)) {
+    if (among(f.names, item)) {
       if (open != "") {
         diag.reject(t, b, site, `name one parameter after ${clause}, not ${open} and ${item}`)
         return false
@@ -447,7 +458,12 @@ function effect(t: schema.Tree, mut b: schema.Table, site: int, want: string[], 
   if (open == "") {
     return true
   }
-  const rest = have.filter(item => item == open || !want.includes(item))
+  let rest: string[] = []
+  for (const item of have) {
+    if (item == open || !among(want, item)) {
+      rest.push(item)
+    }
+  }
   const set = `${clause}:${rest.join("|")}`
   const prior = f.bound.get(open)
   if (prior != null && prior != set) {
@@ -477,9 +493,32 @@ function loose(t: schema.Tree, id: int): bool {
   return node.tag == tag.RECORD_LIT || node.tag == tag.MAP_LIT || node.tag == tag.NONE_LIT || node.tag == tag.ARROW || node.tag == tag.LIST_LIT && node.kids.length == 0
 }
 
+function ordered(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    let at = out.length
+    out.push(item)
+    while (at > 0 && out[at - 1] > item) {
+      out[at] = out[at - 1]
+      at -= 1
+    }
+    out[at] = item
+  }
+  return out
+}
+
+function among(list: string[], item: string): bool {
+  for (const each of list) {
+    if (each == item) {
+      return true
+    }
+  }
+  return false
+}
+
 function mentions(types: string[], names: string[]): bool {
   for (const ty of types) {
-    if (names.includes(ty) || mentions(parts(ty), names)) {
+    if (among(names, ty) || mentions(parts(ty), names)) {
       return true
     }
   }
@@ -496,7 +535,11 @@ function size(types: string[]): int {
 
 function parts(ty: string): string[] {
   if (braced(ty)) {
-    return split(ty).map(field => field.slice(field.indexOf(":") + 1, field.length))
+    let types: string[] = []
+    for (const field of split(ty)) {
+      types.push(field.slice(field.indexOf(":") + 1, field.length))
+    }
+    return types
   }
   switch (typekey.form(ty)) {
     case typekey.LIST:
@@ -505,7 +548,18 @@ function parts(ty: string): string[] {
       return [typekey.base(ty)]
     case typekey.FUNCTION:
       const sig = typekey.signature(ty)
-      return [...sig.params, sig.result, ...sig.doors, ...sig.failures]
+      let all: string[] = []
+      for (const each of sig.params) {
+        all.push(each)
+      }
+      all.push(sig.result)
+      for (const each of sig.doors) {
+        all.push(each)
+      }
+      for (const each of sig.failures) {
+        all.push(each)
+      }
+      return all
     case typekey.MAP:
     case typekey.NAMED:
       return split(ty)
@@ -539,7 +593,10 @@ function stem(ty: string): string {
 
 function head(ty: string, module: string): string {
   if (braced(ty)) {
-    const names = split(ty).map(field => field.slice(0, field.indexOf(":")))
+    let names: string[] = []
+    for (const field of split(ty)) {
+      names.push(field.slice(0, field.indexOf(":")))
+    }
     return `{${names.join(",")}}`
   }
   const form = typekey.form(ty)
