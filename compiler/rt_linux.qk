@@ -177,6 +177,23 @@ function args(h: int, count: int, vector: int): int {
   return rt_args.vector(h, count, vector)
 }
 
+const UNAME = 0xa0003f
+const MACHINE_NAME = 260
+const AARCH64 = 0x34366863726161
+const X86_64 = 0x34365f363878
+
+function machine(h: int, built: int): int {
+  const names = rt_heap.alloc(h, 390)
+  if (syscall(UNAME, names, 0, 0, 0, 0, 0) != 0) {
+    return built
+  }
+  const name = load(names + MACHINE_NAME)
+  if (name == AARCH64) {
+    return literal("linux-arm64")
+  }
+  return (name & 0xffffffffffffff) == X86_64 ? literal("linux-x86-64") : built
+}
+
 function randomFill(ptr: int, size: int): int {
   if (size <= 0) {
     return 0

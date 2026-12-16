@@ -135,6 +135,10 @@ function args(h: int, count: int, vector: int): int {
   return rt_args.vector(h, count, vector)
 }
 
+function machine(h: int, built: int): int {
+  return built
+}
+
 function randomFill(ptr: int, size: int): int {
   let at = 0
   while (at < size) {

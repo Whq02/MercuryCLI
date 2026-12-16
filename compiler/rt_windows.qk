@@ -106,6 +106,22 @@ function args(h: int, count: int, vector: int): int {
   return args(h, n, utf8)
 }
 
+const IS_WOW64_PROCESS2 = 81
+const ARM64_MACHINE = 0xaa64
+const X64_MACHINE = 0x8664
+
+function machine(h: int, built: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  if ((syscall(IS_WOW64_PROCESS2, -1, cell, cell + 8, 0, 0, 0) & 0xffffffff) == 0) {
+    return built
+  }
+  const native = load(cell + 8) & 0xffff
+  if (native == ARM64_MACHINE) {
+    return literal("windows-arm64")
+  }
+  return native == X64_MACHINE ? literal("windows-x86-64") : built
+}
+
 function randomFill(ptr: int, size: int): int {
   let done = 0
   while (done < size) {
