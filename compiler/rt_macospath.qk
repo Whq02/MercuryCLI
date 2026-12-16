@@ -1,0 +1,19 @@
+function readIn(h: int, root: int, relative: int): int {
+  return rt_safeopen.read(h, 0, root, relative)
+}
+
+function writeIn(h: int, root: int, relative: int, text: int): int {
+  return rt_safeopen.write(h, 0, root, relative, text)
+}
+
+function listIn(h: int, root: int, relative: int): int {
+  return rt_safeopen.list(h, 0, root, relative)
+}
+
+function enroll(h: int, root: int): int {
+  return rt_safeopen.enroll(h, 0, root)
+}
+
+function record(h: int, path: int): int {
+  return rt_safeopen.record(h, 0, path)
+}

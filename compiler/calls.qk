@@ -93,7 +93,7 @@ function machine(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   if (code == builtin.STORE || code == builtin.STORE8) {
     count = 2
   } else if (code == builtin.SYSCALL) {
-    count = args.length > 11 ? 11 : args.length < 7 ? 7 : args.length
+    count = args.length > 12 ? 12 : args.length < 7 ? 7 : args.length
   }
   if (args.length != count) {
     diag.reject(t, b, callee, "give " + t.nodes[callee].text + " " + String(count) + " int arguments")

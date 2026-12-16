@@ -1,4 +1,3 @@
-const DOORS = " files screen random network clock shell secrets "
 const LIMITS = " timeout timeoutMs limitMs "
 
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
@@ -38,7 +37,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     if (bindings.namespace(t, owner) != "") {
       return ""
     }
-    if (DOORS.indexOf(` ${owner} `) >= 0) {
+    if (layout.space(owner)) {
       diag.reject(t, b, id, `call a door operation that LANGUAGE.md lists, not ${owner}.${name}`)
       return typekey.VOID
     }
@@ -54,103 +53,79 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
 }
 
 function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
-  switch (op) {
-    case "files.catalog":
-      return apply(t, b, s, id, op, [], builtin.CATALOG, typekey.STRING)
-    case "files.target":
-      return apply(t, b, s, id, op, [], builtin.TARGET, typekey.STRING)
-    case "files.system":
-      return apply(t, b, s, id, op, [], builtin.SYSTEM, typekey.STRING)
-    case "files.read":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.READ, typekey.STRING)
-    case "files.write":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.WRITE, typekey.VOID)
-    case "files.writeProgram":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.list(typekey.INT)], builtin.WRITE_PROGRAM, typekey.VOID)
-    case "files.list":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.LIST, typekey.list(typekey.named("rt_fileops", "Entry")))
-    case "files.append":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.APPEND, typekey.VOID)
-    case "files.remove":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.REMOVE, typekey.VOID)
-    case "files.rename":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.RENAME, typekey.VOID)
-    case "files.mkdir":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.MKDIR, typekey.VOID)
-    case "files.roots":
-      return apply(t, b, s, id, op, [typekey.list(typekey.list(typekey.INT))], builtin.ROOTS, typekey.optional(typekey.list(typekey.list(typekey.INT))))
-    case "screen.print":
-      return shown(t, b, s, id, op, builtin.PRINT)
-    case "screen.error":
-      return shown(t, b, s, id, op, builtin.ERROR)
-    case "network.open":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.INT, typekey.INT], builtin.OPEN, typekey.INT)
-    case "network.send":
-      return ast.callArguments(t, id).length == 3 ? apply(t, b, s, id, op, [typekey.INT, typekey.list(typekey.INT), typekey.INT], builtin.SEND_TIMED, typekey.INT) : apply(t, b, s, id, op, [typekey.INT, typekey.list(typekey.INT)], builtin.SEND, typekey.INT)
-    case "network.receive":
-      return apply(t, b, s, id, op, [typekey.INT, typekey.INT, typekey.INT], builtin.RECEIVE, typekey.list(typekey.INT))
-    case "network.close":
-      return apply(t, b, s, id, op, [typekey.INT], builtin.CLOSE, typekey.VOID)
-    case "network.listen":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.INT], builtin.LISTEN, typekey.INT)
-    case "network.accept":
-      return apply(t, b, s, id, op, [typekey.INT, typekey.INT], builtin.ACCEPT, typekey.INT)
-    case "clock.now":
-      return apply(t, b, s, id, op, [], builtin.NOW, typekey.INT)
-    case "clock.sleep":
-      return apply(t, b, s, id, op, [typekey.INT], builtin.SLEEP, typekey.VOID)
-    case "screen.write":
-      return shown(t, b, s, id, op, builtin.SHOW)
-    case "screen.readLine":
-      return apply(t, b, s, id, op, [], builtin.LINE, typekey.optional(typekey.STRING))
-    case "screen.isTerminal":
-      return apply(t, b, s, id, op, [], builtin.TERMINAL, typekey.BOOL)
-    case "screen.readHidden":
-      return apply(t, b, s, id, op, [], builtin.SECRET, typekey.optional(typekey.STRING))
-    case "random.bytes":
-      return apply(t, b, s, id, op, [typekey.INT], builtin.RANDOM, typekey.list(typekey.INT))
-    case "shell.run":
-      return run(t, b, s, id)
-    case "secrets.get":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.SECRETS_GET, typekey.optional(typekey.STRING))
-    case "secrets.set":
-      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.SECRETS_SET, typekey.VOID)
-    case "secrets.remove":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.SECRETS_REMOVE, typekey.VOID)
-    case "secrets.random":
-      return apply(t, b, s, id, op, [typekey.INT], builtin.SECRETS_RANDOM, typekey.list(typekey.INT))
-    case "secrets.env":
-    case "shell.env":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.SECRETS_ENV, typekey.optional(typekey.STRING))
+  const plain = layout.door(op)
+  if (plain.name == "") {
+    return ""
   }
-  return ""
+  const timed = layout.door(op + ".timed")
+  if (plain.env || timed.takes.length == 2) {
+    return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
+  }
+  const row = timed.name != "" && ast.callArguments(t, id).length == timed.takes.length ? timed : plain
+  return apply(t, b, s, id, op, row.takes, "#" + row.name, row.gives)
 }
 
-function run(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function lifetime(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): string {
   const args = ast.callArguments(t, id)
-  b.byNode[id].target = args.length == 2 ? builtin.RUN_TIMED : builtin.RUN
+  b.byNode[id].target = "#" + op
   if (args.length == 0 || args.length > 2) {
-    diag.reject(t, b, id, "pass 1 or 2 arguments to shell.run")
-    return "shell.Output"
+    diag.reject(t, b, id, `pass 1 or 2 arguments to ${op}`)
+    return row.gives
   }
-  expressions.infer(t, b, s, args[0], typekey.STRING)
+  expressions.infer(t, b, s, args[0], row.takes[0])
   if (args.length == 2) {
+    if (!fits(t, args[1], keys)) {
+      diag.reject(t, b, args[1], `write ${keys == LIMITS ? "{ timeout: ms }" : keys == " env " ? "{ env: vars }" : "{ timeout: ms, env: vars }"} here`)
+      return row.gives
+    }
     const value = limit(t, args[1])
-    if (value < 0) {
-      diag.reject(t, b, args[1], "write { timeout: ms } here")
-    } else {
+    if (value >= 0) {
+      b.byNode[id].target = "#" + op + ".timed"
       expressions.infer(t, b, s, value, typekey.INT)
     }
+    const vars = environment(t, args[1])
+    if (vars >= 0) {
+      expressions.infer(t, b, s, vars, typekey.map(typekey.STRING, typekey.STRING))
+    }
   }
-  return "shell.Output"
+  return row.gives
+}
+
+function fits(t: schema.Tree, id: int, keys: string): bool {
+  if (t.nodes[id].tag != tag.RECORD_LIT) {
+    return keys.indexOf(" timeout ") >= 0
+  }
+  let limits = 0
+  let vars = 0
+  for (const each of ast.recordLitEntries(t, id)) {
+    const key = ` ${t.nodes[each].text} `
+    if (keys.indexOf(key) < 0) {
+      return false
+    }
+    if (key == " env ") {
+      vars += 1
+    } else {
+      limits += 1
+    }
+  }
+  return limits + vars > 0 && limits < 2 && vars < 2
 }
 
 function limit(t: schema.Tree, id: int): int {
-  if (t.nodes[id].tag != tag.RECORD_LIT) {
-    return id
+  return t.nodes[id].tag != tag.RECORD_LIT ? id : entry(t, id, LIMITS)
+}
+
+function environment(t: schema.Tree, id: int): int {
+  return t.nodes[id].tag != tag.RECORD_LIT ? -1 : entry(t, id, " env ")
+}
+
+function entry(t: schema.Tree, id: int, keys: string): int {
+  for (const each of ast.recordLitEntries(t, id)) {
+    if (keys.indexOf(` ${t.nodes[each].text} `) >= 0) {
+      return ast.entryValue(t, each)
+    }
   }
-  const entries = ast.recordLitEntries(t, id)
-  return entries.length == 1 && LIMITS.indexOf(` ${t.nodes[entries[0]].text} `) >= 0 ? ast.entryValue(t, entries[0]) : -1
+  return -1
 }
 
 function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string): string {
@@ -230,17 +205,11 @@ function apply(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     return result
   }
   for (let i = 0; i < args.length; i += 1) {
-    expressions.infer(t, b, s, args[i], wants[i])
+    if (wants[i] == layout.SHOWN) {
+      expressions.shown(t, b, s, args[i], "write")
+    } else {
+      expressions.infer(t, b, s, args[i], wants[i])
+    }
   }
   return result
-}
-
-function shown(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, target: string): string {
-  const args = ast.callArguments(t, id)
-  if (args.length != 1) {
-    return apply(t, b, s, id, name, [typekey.STRING], target, typekey.VOID)
-  }
-  b.byNode[id].target = target
-  expressions.shown(t, b, s, args[0], "write")
-  return typekey.VOID
 }

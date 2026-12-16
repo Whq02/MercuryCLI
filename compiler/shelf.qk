@@ -182,7 +182,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     while (at < t.roots.length && t.tokens[t.nodes[t.roots[at]].tok].unit == unit) {
       at += 1
     }
-    const system = src.name == "rt_os"
+    const system = src.name == "rt_os" || src.name == "rt_ospath"
     if (first && src.name == "json") {
       const face = headers.get(src.name)
       if (face != null) {

@@ -5,18 +5,12 @@ const LIMIT = 16
 const CHAIN = 24
 const BASE = 32
 const END_TASK = 40
+const END_OPERATION = 48
 const SEED = 0x44524f4345525351
 const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x3004011ffffe
-const WORD = 0x200000001740
-const PAIR = 0x300000002280
-const SCALAR = 0x300000100d80
-const QUIET = 0x400105842
-const LINK = 0x200000000700
-const ISSUES = 0x300000000080
 
 function begin(h: int, args: int, program: int): int {
   const count = load(args + layout.LENGTH)
@@ -25,12 +19,12 @@ function begin(h: int, args: int, program: int): int {
     return stop(0x65722d2d20747570, 0x5441502064726f63, 0xa74737269662048, 24)
   }
   const path = load(words + 8)
-  const fd = rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH) ? rt_os.jobOpen(path + layout.TEXT) : -1
-  const tape = fd < 0 ? 0 : rt_files.read(h, path)
+  const fd = rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH) ? rt_ospath.record(h, path) : -1
+  const tape = fd < 0 ? 0 : rt_files.take(h, fd)
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 48)
+    const j = rt_heap.alloc(h, 56)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
@@ -68,41 +62,40 @@ function begin(h: int, args: int, program: int): int {
   return stop(0x6f20746f6e6e6163, 0x20656874206e6570, 0xa64726f636572, 23)
 }
 
-function call(h: int, task: int, operation: int, a: int, b: int): int {
-  if ((operation & 63) != operation || marks(KNOWN, operation) == 0) {
-    return stop(0x203a64726f636572, 0x206e776f6e6b6e75, 0xa726f6f64, 21)
-  }
+function call(h: int, task: int, word: int, a: int, b: int): int {
+  const operation = word & 63
   const j = load(h + STATE)
   pendingEnd(h, j)
-  if (operation == 24 && load(j + AT) == load(j + LIMIT)) {
+  if ((word & layout.ENDS) != 0 && load(j + AT) == load(j + LIMIT)) {
     const line = rt_door.perform(h, operation, a, b)
     if (line == 0) {
       store(j + END_TASK, task)
+      store(j + END_OPERATION, operation)
     } else {
       seek(h, task, operation, 0, 0, 0)
       conclude(h, line)
     }
     return line
   }
-  const first = marks(WORD, operation) != 0 ? rt_heap.box(h, a) : a
-  const second = marks(PAIR, operation) != 0 ? pair(h, b) : b
-  const found = seek(h, task, operation, first, second, 1 - marks(QUIET, operation))
+  const first = (word & layout.WORD) != 0 ? rt_heap.box(h, a) : a
+  const second = (word & (layout.PAIR | layout.TEXTS)) != 0 ? pair(h, b, (word & layout.TEXTS) != 0 ? 1 : 0) : b
+  const found = seek(h, task, operation, first, second, (word & layout.QUIET) == 0 ? 1 : 0)
   if (found < 0) {
     return 0
   }
   if (found != 0) {
     const value = (load(found + 16) == 3 && edge(found) - found >= 32) ? load(found + 24) : get(h, found + 16, edge(found))
-    if (marks(ISSUES, operation) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
+    if ((word & layout.ISSUES) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
       return wrong()
     }
     return value
   }
-  if (marks(LINK, operation) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
+  if ((word & layout.LINK) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
     lose(h, operation, 0)
     return 0
   }
   const result = rt_door.perform(h, operation, a, b)
-  conclude(h, (result < 0 || marks(SCALAR, operation) != 0) ? rt_heap.box(h, result) : result)
+  conclude(h, (result < 0 || (word & layout.SCALAR) != 0) ? rt_heap.box(h, result) : result)
   return result
 }
 
@@ -110,7 +103,7 @@ function pendingEnd(h: int, j: int): int {
   const task = load(j + END_TASK)
   if (task != 0) {
     store(j + END_TASK, 0)
-    seek(h, task, 24, 0, 0, 0)
+    seek(h, task, load(j + END_OPERATION), 0, 0, 0)
     conclude(h, 0)
   }
   return 0
@@ -172,12 +165,8 @@ function edge(frame: int): int {
   return frame + ((load(frame) >> 3) << 3) - 8
 }
 
-function marks(set: int, operation: int): int {
-  return (set >> operation) & 1
-}
-
-function pair(h: int, b: int): int {
-  const list = rt_list.make(h, 0, 2)
+function pair(h: int, b: int, refs: int): int {
+  const list = rt_list.make(h, refs, 2)
   rt_list.push(h, list, load(b))
   rt_list.push(h, list, load(b + 8))
   return list

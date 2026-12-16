@@ -1,31 +1,5 @@
-const READ = 1
-const WRITE = 2
-const WRITE_PROGRAM = 3
-const PRINT = 4
-const ERROR = 5
-const RANDOM = 6
-const OPEN = 7
-const SEND = 8
-const RECEIVE = 9
-const CLOSE = 10
-const NOW = 11
-const SLEEP = 12
-const RUN = 13
-const LIST = 14
-const SHOW = 15
-const APPEND = 16
-const REMOVE = 17
-const RENAME = 18
-const MKDIR = 19
-const TERMINAL = 20
-const LINE = 24
-const SECRET = 25
-const ROOTS = 34
-const LISTEN = 44
-const ACCEPT = 45
-
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
-  return perform(h, operation, a, b)
+  return perform(h, operation & 63, a, b)
 }
 
 function pair(h: int, first: int, second: int): int {
@@ -42,57 +16,81 @@ function sending(h: int, bytes: int, limit: int): int {
   return ask
 }
 
+function trio(h: int, first: int, second: int, third: int): int {
+  const cell = rt_heap.alloc(h, 24)
+  store(cell, first)
+  store(cell + 8, second)
+  store(cell + 16, third)
+  return cell
+}
+
 function perform(h: int, operation: int, a: int, b: int): int {
   switch (operation) {
-    case READ:
+    case 1:
       return rt_files.read(h, a)
-    case WRITE:
+    case 2:
       return rt_files.write(h, a, b)
-    case WRITE_PROGRAM:
+    case 3:
       return rt_files.program(h, a, b) < 0 ? rt_fail.stop(5) : 0
-    case PRINT:
+    case 4:
       return rt_stream.line(h, 1, a)
-    case ERROR:
+    case 5:
       return rt_stream.line(h, 2, a)
-    case RANDOM:
+    case 6:
       return rt_random.bytes(h, a)
-    case OPEN:
+    case 7:
       return rt_network.open(h, a, load(b), load(b + 8))
-    case SEND:
+    case 8:
       return rt_network.send(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
-    case RECEIVE:
+    case 9:
       return rt_network.receive(h, a, load(b), load(b + 8))
-    case CLOSE:
+    case 10:
       return rt_network.close(h, a)
-    case NOW:
+    case 11:
       return rt_os.now(h)
-    case SLEEP:
+    case 12:
       return rt_clock.sleep(h, a)
-    case RUN:
-      return rt_process.run(h, a, load(b))
-    case LIST:
+    case 13:
+      return rt_heldprocess.run(h, a, load(b), load(b + 16))
+    case 14:
       return rt_fileops.list(h, a)
-    case SHOW:
+    case 15:
       return rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH))
-    case APPEND:
+    case 16:
       return rt_fileops.append(h, a, b)
-    case REMOVE:
+    case 17:
       return rt_fileops.remove(h, a)
-    case RENAME:
+    case 18:
       return rt_fileops.rename(h, a, b)
-    case MKDIR:
+    case 19:
       return rt_fileops.mkdir(h, a)
-    case TERMINAL:
+    case 20:
       return rt_screen.terminal(h)
-    case LINE:
+    case 24:
       return rt_screen.line(h)
-    case SECRET:
+    case 25:
       return rt_codec.issue(h, rt_screen.secret(h))
-    case ROOTS:
+    case 34:
       return rt_os.roots(h, a)
-    case LISTEN:
+    case 35:
+      return rt_heldprocess.start(h, a, load(b + 16))
+    case 36:
+      return rt_heldprocess.write(h, a, b)
+    case 37:
+      return rt_heldprocess.read(h, a, load(b))
+    case 38:
+      return rt_heldprocess.wait(h, a, load(b))
+    case 39:
+      return rt_heldprocess.stop(h, a)
+    case 40:
+      return rt_ospath.readIn(h, a, b)
+    case 41:
+      return rt_ospath.writeIn(h, a, load(b), load(b + 8))
+    case 42:
+      return rt_ospath.listIn(h, a, b)
+    case 44:
       return rt_network.listen(h, a, load(b))
-    case ACCEPT:
+    case 45:
       return rt_network.accept(h, a, load(b))
   }
   return rt_fail.stop(1)

@@ -285,8 +285,8 @@ function inside(h: int): int {
 
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
-  if (operation == 25 || active(h) == 0) {
-    return rt_door.perform(h, operation, a, b)
+  if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
+    return rt_door.perform(h, operation & 63, a, b)
   }
   const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
   const pending = load(state + PENDING)
@@ -304,59 +304,15 @@ function interrupt(h: int, operation: int): int {
 }
 
 function fault(operation: int): Interrupted {
-  switch (operation) {
-    case 1:
-      return { door: "files", call: "read" }
-    case 2:
-      return { door: "files", call: "write" }
-    case 3:
-      return { door: "files", call: "writeProgram" }
-    case 4:
-      return { door: "screen", call: "print" }
-    case 5:
-      return { door: "screen", call: "error" }
-    case 6:
-      return { door: "random", call: "bytes" }
-    case 7:
-      return { door: "network", call: "open" }
-    case 8:
-      return { door: "network", call: "send" }
-    case 9:
-      return { door: "network", call: "receive" }
-    case 10:
-      return { door: "network", call: "close" }
-    case 11:
-      return { door: "clock", call: "now" }
-    case 12:
-      return { door: "clock", call: "sleep" }
-    case 13:
-      return { door: "shell", call: "run" }
-    case 14:
-      return { door: "files", call: "list" }
-    case 15:
-      return { door: "screen", call: "write" }
-    case 16:
-      return { door: "files", call: "append" }
-    case 17:
-      return { door: "files", call: "remove" }
-    case 18:
-      return { door: "files", call: "rename" }
-    case 19:
-      return { door: "files", call: "mkdir" }
-    case 20:
-      return { door: "screen", call: "isTerminal" }
-    case 24:
-      return { door: "screen", call: "readLine" }
-    case 25:
-      return { door: "screen", call: "readHidden" }
-    case 34:
-      return { door: "files", call: "roots" }
-    case 44:
-      return { door: "network", call: "listen" }
-    case 45:
-      return { door: "network", call: "accept" }
+  const name = layout.named(operation)
+  let dot = 0
+  while (dot < name.length && name.charCodeAt(dot) != 46) {
+    dot += 1
   }
-  return { door: "unknown", call: String(operation) }
+  if (dot == name.length) {
+    return { door: "unknown", call: String(operation) }
+  }
+  return { door: name.slice(0, dot), call: name.slice(dot + 1, name.length) }
 }
 
 function outcome(h: int): int {

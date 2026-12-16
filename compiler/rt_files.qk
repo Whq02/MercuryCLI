@@ -16,6 +16,16 @@ function read(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
+  return drain(h, fd)
+}
+
+function drain(h: int, fd: int): int {
+  const text = take(h, fd)
+  rt_os.close(fd)
+  return text
+}
+
+function take(h: int, fd: int): int {
   let piece = 0
   let fill = CHUNK
   let size = 0
@@ -31,7 +41,6 @@ function read(h: int, path: int): int {
     fill += got
     size += got
   }
-  rt_os.close(fd)
   if (got < 0) {
     return got
   }

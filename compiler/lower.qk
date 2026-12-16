@@ -161,7 +161,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
   ilist.jump(p, ready)
   ilist.here(p, usage)
   ilist.heap(p)
-  ilist.number(p, 5)
+  ilist.number(p, layout.door("screen.error").word)
   emitexpr.stringValue(p, "usage:" + line)
   ilist.number(p, 0)
   ilist.call(p, "rt_door.call", 4)
@@ -217,7 +217,7 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, 
   }
   if (top) {
     ilist.heap(p)
-    ilist.number(p, 5)
+    ilist.number(p, layout.door("screen.error").word)
     emitexpr.stringValue(p, t.nodes[decl].text)
   } else {
     emitexpr.stringValue(p, pair ? "[" : "{")

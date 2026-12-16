@@ -1,5 +1,10 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = b.byNode[id].target
+  const row = target.startsWith("#") ? layout.door(target.slice(1, target.length)) : layout.door("")
+  if (row.operation != 0 || row.call != "") {
+    door(t, b, p, id, row)
+    return
+  }
   switch (target) {
     case builtin.STRING:
       ilist.heap(p)
@@ -118,75 +123,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.stringValue(p, t.catalog)
     case builtin.TARGET:
       emitexpr.stringValue(p, t.target.name)
-    case builtin.READ:
-      door(t, b, p, id, 1)
-    case builtin.WRITE:
-      door(t, b, p, id, 2)
-    case builtin.WRITE_PROGRAM:
-      door(t, b, p, id, 3)
-    case builtin.LIST:
-      door(t, b, p, id, 14)
-      runtime(p, "rt_fileops", "entries", 1)
-    case builtin.APPEND:
-      door(t, b, p, id, 16)
-    case builtin.REMOVE:
-      door(t, b, p, id, 17)
-    case builtin.RENAME:
-      door(t, b, p, id, 18)
-    case builtin.MKDIR:
-      door(t, b, p, id, 19)
-    case builtin.PRINT:
-      door(t, b, p, id, 4)
-    case builtin.ERROR:
-      door(t, b, p, id, 5)
-    case builtin.RANDOM:
-      door(t, b, p, id, 6)
-    case builtin.OPEN:
-      door(t, b, p, id, 7)
-    case builtin.SEND:
-      send(t, b, p, id)
-    case builtin.SEND_TIMED:
-      send(t, b, p, id)
-    case builtin.RECEIVE:
-      door(t, b, p, id, 9)
-    case builtin.CLOSE:
-      door(t, b, p, id, 10)
-    case builtin.LISTEN:
-      door(t, b, p, id, 44)
-    case builtin.ACCEPT:
-      door(t, b, p, id, 45)
-    case builtin.NOW:
-      door(t, b, p, id, 11)
-    case builtin.SLEEP:
-      door(t, b, p, id, 12)
-    case builtin.SHOW:
-      door(t, b, p, id, 15)
-    case builtin.LINE:
-      door(t, b, p, id, 24)
-    case builtin.TERMINAL:
-      door(t, b, p, id, 20)
-    case builtin.SECRET:
-      door(t, b, p, id, 25)
-    case builtin.RUN:
-      run(t, b, p, id)
-    case builtin.RUN_TIMED:
-      run(t, b, p, id)
-    case builtin.ROOTS:
-      door(t, b, p, id, 34)
-    case builtin.SECRETS_GET:
-      secret(t, b, p, id, "get")
-    case builtin.SECRETS_SET:
-      secret(t, b, p, id, "set")
-    case builtin.SECRETS_REMOVE:
-      secret(t, b, p, id, "remove")
-    case builtin.SECRETS_RANDOM:
-      ilist.heap(p)
-      emitexpr.value(t, b, p, ast.callArguments(t, id)[0])
-      runtime(p, "rt_random", "secret", 2)
-    case builtin.SECRETS_ENV:
-      ilist.heap(p)
-      emitexpr.value(t, b, p, ast.callArguments(t, id)[0])
-      runtime(p, "rt_secrets", "env", 2)
   }
 }
 
@@ -230,122 +166,117 @@ function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   runtime(p, "rt_sequence", "sort", 3)
 }
 
-function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op: int) {
+function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row: layout.Door) {
   const args = ast.callArguments(t, id)
-  const raiser = needs.raiser(b.byNode[id].target)
-  const shows = needs.doorFor(b.byNode[id].target) == "screen"
-  const subject = raiser == "" ? -1 : ilist.temp(p)
-  const limit = args.length == 3 || op == 44 || op == 45 ? ilist.temp(p) : -1
+  const paired = (row.word & (layout.PAIR | layout.TEXTS)) != 0
+  const folded = paired || row.ask != ""
+  const subject = row.raiser == "" || args.length == 0 ? -1 : ilist.temp(p)
+  const last = row.last && args.length > 1 ? ilist.temp(p) : -1
   ilist.heap(p)
-  ilist.number(p, op)
-  for (let i = 0; i < args.length; i += 1) {
-    if (i == 1 && limit >= 0) {
-      ilist.heap(p)
-    }
-    if (shows) {
+  if (row.call == "") {
+    ilist.number(p, row.word)
+  }
+  for (let i = 0; i < args.length && (i == 0 || !folded); i += 1) {
+    if (row.takes[i] == layout.SHOWN) {
       emitexpr.shown(t, b, p, args[i])
     } else {
       emitexpr.value(t, b, p, args[i])
     }
-    if (i == 0 && subject >= 0) {
+    if (i == row.subject && subject >= 0) {
       ilist.dup(p)
       ilist.save(p, subject)
     }
+    if (i == args.length - 1 && last >= 0) {
+      ilist.dup(p)
+      ilist.save(p, last)
+    }
   }
-  if (limit >= 0) {
-    ilist.dup(p)
-    ilist.save(p, limit)
-    if (args.length == 2) {
+  if (paired) {
+    const value = args.length > 1 ? methods.limit(t, args[1]) : -1
+    const vars = row.env && args.length > 1 ? methods.environment(t, args[1]) : -1
+    const early = vars >= 0 && value >= 0 && vars < value ? ilist.temp(p) : -1
+    if (early >= 0) {
+      emitexpr.value(t, b, p, vars)
+      ilist.save(p, early)
+    }
+    ilist.heap(p)
+    if (value >= 0) {
+      emitexpr.value(t, b, p, value)
+      if (row.subject == 1 && subject >= 0) {
+        ilist.dup(p)
+        ilist.save(p, subject)
+      }
+    } else {
+      ilist.number(p, 0x7fffffffffffffff)
+    }
+    if (args.length > 2) {
+      emitexpr.value(t, b, p, args[2])
+    }
+    if (last >= 0) {
+      ilist.dup(p)
+      ilist.save(p, last)
+    }
+    if (args.length < 3) {
       ilist.number(p, 0)
     }
-    runtime(p, "rt_door", "pair", 3)
+    if (row.env) {
+      if (early >= 0) {
+        ilist.load(p, early)
+      } else if (vars >= 0) {
+        emitexpr.value(t, b, p, vars)
+      } else {
+        ilist.number(p, 0)
+      }
+      runtime(p, "rt_door", "trio", 4)
+    } else {
+      runtime(p, "rt_door", "pair", 3)
+    }
   }
-  for (let i = args.length; i < 2; i += 1) {
-    ilist.number(p, 0)
+  if (row.ask != "") {
+    ilist.heap(p)
+    emitexpr.value(t, b, p, args[1])
+    if (args.length > 2) {
+      emitexpr.value(t, b, p, args[2])
+      if (last >= 0) {
+        ilist.dup(p)
+        ilist.save(p, last)
+      }
+    } else {
+      ilist.number(p, 0x7fffffffffffffff)
+    }
+    ilist.call(p, row.ask, 3)
   }
-  enter(p, raiser, subject, limit)
-}
-
-function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const args = ast.callArguments(t, id)
-  const subject = ilist.temp(p)
-  const limit = args.length == 2 ? ilist.temp(p) : -1
-  ilist.heap(p)
-  ilist.number(p, 13)
-  emitexpr.value(t, b, p, args[0])
-  ilist.dup(p)
-  ilist.save(p, subject)
-  ilist.heap(p)
-  if (limit < 0) {
-    ilist.number(p, 0x7fffffffffffffff)
-  } else {
-    emitexpr.value(t, b, p, methods.limit(t, args[1]))
-    ilist.dup(p)
-    ilist.save(p, limit)
-  }
-  ilist.number(p, 0)
-  runtime(p, "rt_door", "pair", 3)
-  enter(p, needs.raiser(b.byNode[id].target), subject, limit)
-  runtime(p, "rt_process", "output", 1)
-}
-
-function send(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const args = ast.callArguments(t, id)
-  const subject = ilist.temp(p)
-  const limit = args.length == 3 ? ilist.temp(p) : -1
-  ilist.heap(p)
-  ilist.number(p, 8)
-  emitexpr.value(t, b, p, args[0])
-  ilist.dup(p)
-  ilist.save(p, subject)
-  ilist.heap(p)
-  emitexpr.value(t, b, p, args[1])
-  if (limit < 0) {
-    ilist.number(p, 0x7fffffffffffffff)
-  } else {
-    emitexpr.value(t, b, p, args[2])
-    ilist.dup(p)
-    ilist.save(p, limit)
-  }
-  runtime(p, "rt_door", "sending", 3)
-  enter(p, needs.raiser(b.byNode[id].target), subject, limit)
-}
-
-function enter(mut p: schema.Piece, raiser: string, subject: int, limit: int) {
   const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
-  runtime(p, "rt_door", "call", 4)
-  ilist.check(p, handler)
-  if (subject >= 0) {
-    fault(p, raiser, subject, limit, handler)
+  if (row.call == "") {
+    for (let i = folded ? 2 : args.length; i < 2; i += 1) {
+      ilist.number(p, 0)
+    }
+    runtime(p, "rt_door", "call", 4)
+    ilist.check(p, handler)
+  } else {
+    ilist.call(p, row.call, folded ? 3 : args.length + 1)
+  }
+  if (row.raiser != "") {
+    fault(p, row.raiser, subject, last, handler)
+  }
+  if (row.then != "") {
+    ilist.call(p, row.then, 1)
   }
 }
 
-function secret(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: string) {
-  const args = ast.callArguments(t, id)
-  const subject = ilist.temp(p)
-  const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
-  ilist.heap(p)
-  emitexpr.value(t, b, p, args[0])
-  ilist.dup(p)
-  ilist.save(p, subject)
-  for (let i = 1; i < args.length; i += 1) {
-    emitexpr.value(t, b, p, args[i])
-  }
-  runtime(p, "rt_secrets", name, args.length + 1)
-  fault(p, needs.raiser(b.byNode[id].target), subject, -1, handler)
-}
-
-function fault(mut p: schema.Piece, raiser: string, subject: int, limit: int, handler: int) {
+function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, handler: int) {
   const done = ilist.label(p)
   ilist.dup(p)
   ilist.number(p, 0)
   ilist.binary(p, "<")
   ilist.zero(p, done)
-  ilist.load(p, subject)
-  if (limit >= 0) {
-    ilist.load(p, limit)
+  if (subject >= 0) {
+    ilist.load(p, subject)
   }
-  ilist.call(p, raiser, limit >= 0 ? 3 : 2)
+  if (last >= 0) {
+    ilist.load(p, last)
+  }
+  ilist.call(p, raiser, 1 + (subject >= 0 ? 1 : 0) + (last >= 0 ? 1 : 0))
   ilist.check(p, handler)
   ilist.here(p, done)
 }

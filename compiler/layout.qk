@@ -25,3 +25,196 @@ const MAP_INTS_TAG = -4
 const MAP_REFS_TAG = -5
 const BOX_TAG = -6
 const PENDING_LOOKUP = 104
+const WORKSPACE = 128
+const WATCH = 136
+const WORD = 0x40
+const PAIR = 0x80
+const SCALAR = 0x100
+const QUIET = 0x200
+const LINK = 0x400
+const ISSUES = 0x800
+const ENDS = 0x1000
+const PRIVATE = 0x2000
+const TEXTS = 0x4000
+const SHOWN = "shown"
+
+type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, call: string, ask: string, last: bool, env: bool, subject: int, word: int }
+
+function doors(): string[] {
+  return [
+    "1 files.read(string): string raise rt_files.fault quiet",
+    "2 files.write(string, string): void raise rt_files.fault",
+    "3 files.writeProgram(string, int[]): void",
+    "4 screen.print(shown): void",
+    "5 screen.error(shown): void",
+    "6 random.bytes(int): int[] word quiet",
+    "7 network.open(string, int, int): int raise rt_netfail.opening last pair scalar issues",
+    "8 network.send(int, int[]): int raise rt_netfail.sending ask rt_door.sending word scalar link",
+    "8 network.send.timed(int, int[], int): int raise rt_netfail.reading last ask rt_door.sending word scalar link",
+    "9 network.receive(int, int, int): int[] raise rt_netfail.reading last word pair link",
+    "10 network.close(int): void word scalar link",
+    "11 clock.now(): int scalar quiet",
+    "12 clock.sleep(int): void word quiet",
+    "13 shell.run(string): shell.Output raise rt_shellfail.starting then rt_heldprocess.output pair env",
+    "13 shell.run.timed(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.output pair env",
+    "14 files.list(string): rt_fileops.Entry[] raise rt_files.fault then rt_fileops.entries quiet",
+    "15 screen.write(shown): void",
+    "16 files.append(string, string): void raise rt_files.fault",
+    "17 files.remove(string): void raise rt_files.fault",
+    "18 files.rename(string, string): void raise rt_files.fault",
+    "19 files.mkdir(string): void raise rt_files.fault",
+    "20 screen.isTerminal(): bool scalar quiet",
+    "24 screen.readLine(): string|null ends",
+    "25 screen.readHidden(): string|null private",
+    "34 files.roots(int[][]): int[][]|null quiet",
+    "35 shell.start(string): int raise rt_shellfail.starting pair scalar issues env",
+    "36 shell.write(int, string): int raise rt_netfail.sending word scalar link",
+    "37 shell.read(int): shell.Output raise rt_netfail.sending then rt_heldprocess.output word pair link",
+    "37 shell.read.timed(int, int): shell.Output raise rt_netfail.reading last then rt_heldprocess.output word pair link",
+    "38 shell.wait(int): shell.Output raise rt_netfail.sending then rt_heldprocess.output word pair link",
+    "38 shell.wait.timed(int, int): shell.Output raise rt_netfail.reading last then rt_heldprocess.output word pair link",
+    "39 shell.stop(int): void word scalar link also shell.kill",
+    "40 files.readIn(string, string): string raise rt_files.fault second quiet",
+    "41 files.writeIn(string, string, string): void raise rt_files.fault second texts",
+    "42 files.listIn(string, string): rt_fileops.Entry[] raise rt_files.fault second then rt_fileops.entries quiet",
+    "44 network.listen(string, int): int raise rt_netfail.listening last pair scalar issues",
+    "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues"
+  ]
+}
+
+function direct(): string[] {
+  return [
+    "0 files.catalog(): string",
+    "0 files.target(): string",
+    "0 files.system(): string",
+    "0 secrets.get(string): string|null raise rt_secrets.fault call rt_secrets.get",
+    "0 secrets.set(string, string): void raise rt_secrets.fault call rt_secrets.set",
+    "0 secrets.remove(string): void raise rt_secrets.fault call rt_secrets.remove",
+    "0 secrets.random(int): int[] call rt_random.secret",
+    "0 secrets.env(string): string|null call rt_secrets.env also shell.env",
+    "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll"
+  ]
+}
+
+function rows(): string[] {
+  let all = doors()
+  for (const row of direct()) {
+    all.push(row)
+  }
+  return all
+}
+
+function door(name: string): Door {
+  const key = " " + name + "("
+  const also = " also " + name
+  for (const row of rows()) {
+    const at = row.indexOf(also)
+    if (row.indexOf(key) == row.indexOf(" ") || (at >= 0 && at + also.length == row.length)) {
+      return read(row)
+    }
+  }
+  return { operation: 0, name: "", takes: [], gives: "", raiser: "", then: "", call: "", ask: "", last: false, env: false, subject: 0, word: 0 }
+}
+
+function spaces(): string[] {
+  let found: string[] = []
+  let seen = " "
+  for (const row of rows()) {
+    const start = row.indexOf(" ") + 1
+    const space = row.slice(start, row.indexOf("."))
+    if (seen.indexOf(" " + space + " ") < 0) {
+      seen = seen + space + " "
+      found.push(space)
+    }
+  }
+  return found
+}
+
+function space(word: string): bool {
+  const key = " " + word + "."
+  for (const row of rows()) {
+    if (row.indexOf(key) == row.indexOf(" ")) {
+      return true
+    }
+  }
+  return false
+}
+
+function named(operation: int): string {
+  for (const row of doors()) {
+    let at = 0
+    let value = 0
+    while (row.charCodeAt(at) != 32) {
+      value = value * 10 + row.charCodeAt(at) - 48
+      at += 1
+    }
+    if (value == operation) {
+      let end = at
+      while (row.charCodeAt(end) != 40) {
+        end += 1
+      }
+      return row.slice(at + 1, end)
+    }
+  }
+  return ""
+}
+
+function read(row: string): Door {
+  const space = row.indexOf(" ")
+  const open = row.indexOf("(")
+  const close = row.indexOf(")")
+  const words = row.slice(close + 3, row.length).split(" ")
+  let operation = 0
+  for (let i = 0; i < space; i += 1) {
+    operation = operation * 10 + row.charCodeAt(i) - 48
+  }
+  let found: Door = { operation: operation, name: row.slice(space + 1, open), takes: [], gives: words[0], raiser: "", then: "", call: "", ask: "", last: false, env: false, subject: 0, word: operation }
+  if (close > open + 1) {
+    found.takes = row.slice(open + 1, close).split(", ")
+  }
+  let i = 1
+  while (i < words.length) {
+    switch (words[i]) {
+      case "raise":
+        i += 1
+        found.raiser = words[i]
+      case "then":
+        i += 1
+        found.then = words[i]
+      case "call":
+        i += 1
+        found.call = words[i]
+      case "ask":
+        i += 1
+        found.ask = words[i]
+      case "also":
+        i += 1
+      case "last":
+        found.last = true
+      case "env":
+        found.env = true
+      case "second":
+        found.subject = 1
+      case "word":
+        found.word = found.word | WORD
+      case "pair":
+        found.word = found.word | PAIR
+      case "scalar":
+        found.word = found.word | SCALAR
+      case "quiet":
+        found.word = found.word | QUIET
+      case "link":
+        found.word = found.word | LINK
+      case "issues":
+        found.word = found.word | ISSUES
+      case "ends":
+        found.word = found.word | ENDS
+      case "private":
+        found.word = found.word | PRIVATE
+      case "texts":
+        found.word = found.word | TEXTS
+    }
+    i += 1
+  }
+  return found
+}

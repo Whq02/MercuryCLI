@@ -160,61 +160,12 @@ function runtime(t: schema.Tree, id: int): bool {
 }
 
 function raiser(target: string): string {
-  switch (target) {
-    case builtin.SECRETS_GET:
-    case builtin.SECRETS_SET:
-    case builtin.SECRETS_REMOVE:
-      return "rt_secrets.fault"
-    case builtin.READ:
-    case builtin.WRITE:
-    case builtin.LIST:
-    case builtin.APPEND:
-    case builtin.REMOVE:
-    case builtin.RENAME:
-    case builtin.MKDIR:
-      return "rt_files.fault"
-    case builtin.OPEN:
-      return "rt_netfail.opening"
-    case builtin.RECEIVE:
-    case builtin.SEND_TIMED:
-      return "rt_netfail.reading"
-    case builtin.SEND:
-      return "rt_netfail.sending"
-    case builtin.LISTEN:
-      return "rt_netfail.listening"
-    case builtin.ACCEPT:
-      return "rt_netfail.reading"
-    case builtin.RUN:
-      return "rt_shellfail.starting"
-    case builtin.RUN_TIMED:
-      return "rt_shellfail.running"
-  }
-  return ""
+  return target.startsWith("#") ? layout.door(target.slice(1, target.length)).raiser : ""
 }
 
 function doorFor(target: string): string {
-  if (target == builtin.OPEN || target == builtin.SEND || target == builtin.SEND_TIMED || target == builtin.RECEIVE || target == builtin.CLOSE || target == builtin.LISTEN || target == builtin.ACCEPT) {
-    return "network"
-  }
-  if (target == builtin.NOW || target == builtin.SLEEP) {
-    return "clock"
-  }
-  if (target.startsWith("#secrets.")) {
-    return "secrets"
-  }
-  if (target == builtin.RANDOM) {
-    return "random"
-  }
-  if (target == builtin.RUN || target == builtin.RUN_TIMED) {
-    return "shell"
-  }
-  if (target.startsWith("#files.")) {
-    return "files"
-  }
-  if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW || target == builtin.LINE || target == builtin.TERMINAL || target == builtin.SECRET) {
-    return "screen"
-  }
-  return ""
+  const name = target.startsWith("#") ? layout.door(target.slice(1, target.length)).name : ""
+  return name == "" ? "" : name.slice(0, name.indexOf("."))
 }
 
 function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, door: string) {

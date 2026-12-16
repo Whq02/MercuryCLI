@@ -1,0 +1,225 @@
+const CLOSED = -9
+const EXPIRED = -110
+const LIVE = -1
+const MOST = 0x7fffffff
+
+function run(h: int, command: int, limit: int, vars: int): int {
+  if (limit < 1) {
+    return EXPIRED
+  }
+  const child = begin(h, command, vars)
+  if (child < 0) {
+    return child
+  }
+  const result = gather(h, child, limit)
+  if (result < 0) {
+    rt_os.finish(h, load(child))
+  }
+  return result
+}
+
+function start(h: int, command: int, vars: int): int {
+  const child = begin(h, command, vars)
+  return child < 0 ? child : rt_handles.open(h, -child)
+}
+
+function write(h: int, id: int, text: int): int {
+  const child = held(h, id)
+  if (child < 0) {
+    return child
+  }
+  const process = load(child)
+  const size = load(text + layout.LENGTH)
+  let done = load(process + 40) < 0 ? CLOSED : 0
+  while (done >= 0 && done < size) {
+    const sent = rt_os.input(h, process, text + layout.TEXT + done, size - done)
+    done = sent > 0 ? done + sent : sent < 0 ? sent : CLOSED
+  }
+  return done
+}
+
+function read(h: int, id: int, limit: int): int {
+  const child = held(h, id)
+  if (child < 0) {
+    return child
+  }
+  if (limit < 1) {
+    return EXPIRED
+  }
+  if (load(child + 24) != LIVE || waiting(child)) {
+    return take(h, child, load(child + 24))
+  }
+  const process = load(child)
+  const begun = rt_os.now(h)
+  const got = next(h, process, begun, limit)
+  if (got > 0) {
+    const empty = rt_text.make(h, 0)
+    const out = load(process + 24) == 1
+    return pack(h, LIVE, out ? got : empty, out ? empty : got)
+  }
+  const code = got < 0 ? got : reap(h, child, begun, limit)
+  return code < 0 ? code : take(h, child, code)
+}
+
+function wait(h: int, id: int, limit: int): int {
+  const child = held(h, id)
+  return child < 0 ? child : gather(h, child, limit)
+}
+
+function stop(h: int, id: int): int {
+  const child = held(h, id)
+  if (child >= 0) {
+    rt_os.finish(h, load(child))
+    store(child + 32, 1)
+  }
+  return 0
+}
+
+function end(h: int, child: int): int {
+  return rt_os.finish(h, load(child))
+}
+
+function output(packed: string): shell.Output {
+  const size = word(packed, 8)
+  return { code: word(packed, 0), stdout: packed.slice(16, 16 + size), stderr: packed.slice(16 + size, packed.length) }
+}
+
+function word(packed: string, at: int): int {
+  let value = 0
+  let i = 8
+  while (i > 0) {
+    i -= 1
+    value = value * 256 + packed.charCodeAt(at + i)
+  }
+  return value
+}
+
+function begin(h: int, command: int, vars: int): int {
+  if (!clean(command, 0) || !named(vars)) {
+    return -22
+  }
+  const process = rt_os.start(h, command + layout.TEXT, vars)
+  if (process < 0) {
+    return process
+  }
+  const child = rt_heap.alloc(h, 40)
+  store(child, process)
+  store(child + 8, rt_list.make(h, 1, 0))
+  store(child + 16, rt_list.make(h, 1, 0))
+  store(child + 24, LIVE)
+  return child
+}
+
+function named(vars: int): bool {
+  let i = 0
+  while (vars != 0 && i < load(vars + layout.LENGTH)) {
+    const name = load(load(vars + layout.DATA) + i * 8)
+    if (load(name + layout.LENGTH) == 0 || !clean(name, 61) || !clean(load(load(vars + layout.VALUES) + i * 8), 0)) {
+      return false
+    }
+    i += 1
+  }
+  return true
+}
+
+function clean(text: int, stop: int): bool {
+  const size = load(text + layout.LENGTH)
+  let i = 0
+  while (i < size && load8(text + layout.TEXT + i) != 0 && load8(text + layout.TEXT + i) != stop) {
+    i += 1
+  }
+  return i == size
+}
+
+function held(h: int, id: int): int {
+  const native = rt_handles.held(h, id)
+  if (native >= 0 || (native & 15) != 0 || load(32 - native) != 0) {
+    return CLOSED
+  }
+  return -native
+}
+
+function gather(h: int, child: int, limit: int): int {
+  const process = load(child)
+  if (load(process + 40) >= 0) {
+    rt_os.close(load(process + 40))
+    store(process + 40, -1)
+  }
+  if (limit < 1) {
+    return EXPIRED
+  }
+  if (load(child + 24) != LIVE) {
+    return take(h, child, load(child + 24))
+  }
+  const begun = rt_os.now(h)
+  let got = next(h, process, begun, limit)
+  while (got > 0) {
+    rt_list.push(h, load(child + 8 * load(process + 24)), got)
+    got = next(h, process, begun, limit)
+  }
+  const code = got < 0 ? got : reap(h, child, begun, limit)
+  return code < 0 ? code : take(h, child, code)
+}
+
+function next(h: int, process: int, begun: int, limit: int): int {
+  let got = EXPIRED
+  let rest = left(h, begun, limit)
+  while ((got > 0 || got == EXPIRED) && rest > 0) {
+    got = rt_os.output(h, process, rest)
+    if (got > 0 && load(got + layout.LENGTH) > 0) {
+      return got
+    }
+    rest = left(h, begun, limit)
+  }
+  return got > 0 ? EXPIRED : got
+}
+
+function reap(h: int, child: int, begun: int, limit: int): int {
+  const process = load(child)
+  let exited = 0
+  let rest = left(h, begun, limit)
+  while (exited == 0 && rest > 0) {
+    exited = rt_os.ended(h, process, rest)
+    rest = left(h, begun, limit)
+  }
+  if (exited != 1) {
+    return exited < 0 ? exited : EXPIRED
+  }
+  const code = rt_os.finish(h, process)
+  if (code < 0) {
+    store(child + 32, 1)
+  } else {
+    store(child + 24, code)
+  }
+  return code
+}
+
+function left(h: int, begun: int, limit: int): int {
+  const spent = rt_os.now(h) - begun
+  const rest = spent < 0 ? limit : limit - spent
+  return rest < MOST ? rest : MOST
+}
+
+function waiting(child: int): bool {
+  return load(load(child + 8) + layout.LENGTH) > 0 || load(load(child + 16) + layout.LENGTH) > 0
+}
+
+function take(h: int, child: int, code: int): int {
+  const empty = rt_text.make(h, 0)
+  const out = rt_sequence.join(h, load(child + 8), empty)
+  const err = rt_sequence.join(h, load(child + 16), empty)
+  store(child + 8, rt_list.make(h, 1, 0))
+  store(child + 16, rt_list.make(h, 1, 0))
+  return pack(h, code, out, err)
+}
+
+function pack(h: int, code: int, out: int, err: int): int {
+  const first = load(out + layout.LENGTH)
+  const second = load(err + layout.LENGTH)
+  const packed = rt_text.make(h, 16 + first + second)
+  store(packed + layout.TEXT, code)
+  store(packed + layout.TEXT + 8, first)
+  rt_bytes.copy(packed + layout.TEXT + 16, out + layout.TEXT, first)
+  rt_bytes.copy(packed + layout.TEXT + 16 + first, err + layout.TEXT, second)
+  return packed
+}
