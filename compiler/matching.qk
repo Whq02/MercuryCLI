@@ -100,6 +100,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     domain.push(String(each))
   }
   let covered: Map<string, bool> = new Map()
+  let rows: Choice[][] = []
   let wanted = expected
   let joined: Map<int, string> | null = null
   for (let i = 1; i < kids.length && b.error == ""; i += 1) {
@@ -114,7 +115,17 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     const narrow = s.narrow
     for (const each of tests) {
       if (arms.length > 0) {
-        record(t, b, s, plain, arms, each, parts.length == 2, covered)
+        let row: Choice[] = []
+        if (record(t, b, s, plain, arms, each, parts.length == 2, covered, "", row)) {
+          if (row.length > 1) {
+            rows.push(row)
+          }
+          for (const arm of row[0].chosen) {
+            if (row.length == 1 || covers(rows, "", arm)) {
+              covered.set(String(arm), true)
+            }
+          }
+        }
       } else if (!literal(t, b, s, plain, domain, each, covered)) {
         diag.reject(t, b, each, "match a string, an int, true or false here")
       }
@@ -191,10 +202,48 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, p
   return true
 }
 
-function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: string, arms: int[], id: int, alone: bool, mut covered: Map<string, bool>) {
+type Choice = { path: string, arms: int[], chosen: int[] }
+
+function covers(rows: Choice[][], path: string, arm: int): bool {
+  let rest: Choice[][] = []
+  let next: Choice | null = null
+  for (const row of rows) {
+    let fits = true
+    let tail: Choice[] = []
+    for (const test of row) {
+      if (test.path == path) {
+        fits = memory.listed(test.chosen, arm)
+      } else {
+        tail.push(test)
+      }
+    }
+    if (fits) {
+      if (tail.length == 0) {
+        return true
+      }
+      for (const test of tail) {
+        if (next == null || test.path.length < next.path.length) {
+          next = test
+        }
+      }
+      rest.push(tail)
+    }
+  }
+  if (next == null) {
+    return false
+  }
+  for (const each of next.arms) {
+    if (!covers(rest, next.path, each)) {
+      return false
+    }
+  }
+  return true
+}
+
+function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: string, arms: int[], id: int, alone: bool, covered: Map<string, bool>, path: string, mut row: Choice[]): bool {
   if (t.nodes[id].tag != tag.RECORD_LIT) {
     diag.reject(t, b, id, `match a record of ${ty} here`)
-    return
+    return false
   }
   const entries = t.nodes[id].kids
   for (const entry of entries) {
@@ -203,21 +252,24 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     const twice = records.find(t, entries, name) != entry
     if (twice || !claim(t, arms, name)) {
       diag.reject(t, b, entry, twice ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
-      return
+      return false
     }
     if (kind == tag.CONST_DECL ? !alone : kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT && kind != tag.RECORD_LIT) {
       diag.reject(t, b, t.nodes[entry].kids[0], kind == tag.CONST_DECL ? "bind names only in an arm with one pattern" : "match a string, an int, true, false or a name here")
-      return
+      return false
     }
   }
   const chosen = select(t, arms, id)
   let fresh = false
   for (const each of chosen) {
-    fresh = fresh || !covered.has(String(each))
+    fresh = fresh || path != "" || !covered.has(String(each))
   }
   if (!fresh) {
     diag.reject(t, b, id, chosen.length == 0 ? `no arm of ${ty} fits this pattern; use one of ${records.fields(t, arms, [], false)}` : "remove this pattern: an earlier one matches it")
-    return
+    return false
+  }
+  if (path == "" || chosen.length < arms.length) {
+    row.push({ path: path, arms: arms, chosen: chosen })
   }
   let open = false
   for (const entry of entries) {
@@ -229,11 +281,10 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
       const found = records.find(t, t.nodes[each].kids, name)
       if (first >= 0 && t.nodes[found].ty != t.nodes[first].ty) {
         diag.reject(t, b, entry, `narrow this pattern: ${name} has two types in ${ty}`)
-        return
+        return false
       }
       first = found
     }
-    open = open || !bound && !fixed(t, chosen, name)
     const field = t.nodes[first].ty
     if (bound) {
       scopes.bind(t, b, s, value, field)
@@ -241,21 +292,19 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
       const inner = members(t, b, typekey.plain(b, field))
       if (inner.length == 0) {
         diag.reject(t, b, value, `match ${name} with a value or a name: it is ${field}`)
-        return
+        return false
       }
-      let nested: Map<string, bool> = new Map()
-      record(t, b, s, field, inner, value, alone, nested)
+      if (!record(t, b, s, field, inner, value, alone, covered, path + "." + name, row)) {
+        open = true
+      }
     } else if (typekey.scalar(typekey.plain(b, field)) || typekey.plain(b, field) == typekey.STRING) {
+      open = open || !fixed(t, chosen, name)
       expressions.infer(t, b, s, value, field)
     } else {
       diag.reject(t, b, value, `bind ${name} to a name: it is ${field}`)
     }
   }
-  if (!open) {
-    for (const each of chosen) {
-      covered.set(String(each), true)
-    }
-  }
+  return !open
 }
 
 function members(t: schema.Tree, b: schema.Table, ty: string): int[] {
