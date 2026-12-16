@@ -6,6 +6,7 @@ type Stream = {
   target: route.Target,
   tls: secureio.Connection | null,
   loop: loophttp.Connection | null,
+  socket: websocket.Socket | null,
   head: bool,
   fault: dialog.Fault | null,
   lines: jsonlines.State,
@@ -17,7 +18,8 @@ type Stream = {
   interactions: interactions.Stream,
   ollamachat: ollamachat.Stream,
   connectwire: connectwire.Stream,
-  kirowire: kirowire.Stream
+  kirowire: kirowire.Stream,
+  duowire: duowire.Stream
 }
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string }
@@ -28,6 +30,7 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
     target: target,
     tls: null,
     loop: null,
+    socket: null,
     head: false,
     fault: null,
     lines: jsonlines.start(),
@@ -39,7 +42,8 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
     interactions: interactions.start(),
     ollamachat: ollamachat.start(),
     connectwire: connectwire.start(),
-    kirowire: kirowire.start()
+    kirowire: kirowire.start(),
+    duowire: duowire.start()
   }
   let request = r
   request.model = target.model
@@ -81,13 +85,21 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
       wired.set("content-type", "application/x-amz-json-1.0")
       wired.set("x-amz-target", "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
       body = kirowire.body(request)
+    case "duowire":
+      body = duowire.body(request, target.model)
   }
   const local = target.host == "127.0.0.1"
   if (body == null || !approved(r, target, headers, local)) {
     s.fault = { kind: "bad_request", message: "the route for this model was refused", retryMs: -1 }
     return s
   }
-  if (local) {
+  if (target.wire == "duowire") {
+    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
+    if (!socket.done) {
+      websocket.send(socket, body)
+    }
+    s.socket = socket
+  } else if (local) {
     s.loop = loophttp.request(target.port, "POST", target.path, wired, body, limitMs)
   } else {
     s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs)
@@ -131,6 +143,10 @@ function next(mut s: Stream): dialog.Event[] uses clock, network, random {
     s.done = true
     return [failure(refused)]
   }
+  const socket = s.socket
+  if (socket != null) {
+    return listen(s, socket)
+  }
   const p = pull(s)
   if (!s.head && p.status != "") {
     s.head = true
@@ -154,7 +170,38 @@ function next(mut s: Stream): dialog.Event[] uses clock, network, random {
   return out
 }
 
-function deliver(mut s: Stream, p: Pull): dialog.Event[] uses network {
+function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {
+  let socket = opened
+  if (!s.head) {
+    s.head = true
+    if (socket.status != 101) {
+      const retry = socket.headers.get("retry-after")
+      const answered = wirefault.http(socket.status, retry == null ? "" : retry, clock.now())
+      return stop(s, socket.status == 0 ? wirefault.transport(socket.error) : answered == null ? { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 } : answered)
+    }
+  }
+  let out: dialog.Event[] = []
+  for (const message of websocket.next(socket)) {
+    let d = s.duowire
+    out = [...out, ...duowire.feed(d, { event: "message", data: message, id: "" })]
+    s.duowire = d
+  }
+  s.socket = socket
+  if (s.duowire.done) {
+    shut(s)
+    s.done = true
+  } else if (socket.done) {
+    s.done = true
+    if (socket.error != "") {
+      const fault = wirefault.transport("cut_off")
+      s.fault = fault
+      out.push(failure(fault))
+    }
+  }
+  return out
+}
+
+function deliver(mut s: Stream, p: Pull): dialog.Event[] uses network, random {
   let found: events.Event[] | null = p.messages
   switch (s.target.wire) {
     case "connectwire":
@@ -249,7 +296,7 @@ function view(body: int[], messages: events.Event[], status: string, done: bool,
   return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry }
 }
 
-function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses network {
+function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses network, random {
   shut(s)
   s.done = true
   s.fault = fault
@@ -304,6 +351,9 @@ function settle(s: Stream): dialog.Reply {
       return connectwire.finish(s.connectwire)
     case "kirowire":
       return kirowire.finish(s.kirowire, s.fault == null && awsevents.finish(s.frames))
+    case "duowire":
+      const socket = s.socket
+      return duowire.finish(s.duowire, socket == null ? 1006 : socket.code)
   }
   return { parts: [], stop: "", usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: s.fault }
 }
@@ -312,7 +362,7 @@ function close(mut s: Stream) uses network, random {
   shut(s)
 }
 
-function shut(mut s: Stream) uses network {
+function shut(mut s: Stream) uses network, random {
   const tls = s.tls
   if (tls != null) {
     let c = tls
@@ -324,5 +374,11 @@ function shut(mut s: Stream) uses network {
     let c = loop
     loophttp.close(c)
     s.loop = c
+  }
+  const socket = s.socket
+  if (socket != null) {
+    let w = socket
+    websocket.close(w)
+    s.socket = w
   }
 }
