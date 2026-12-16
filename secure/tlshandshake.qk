@@ -126,7 +126,8 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: in
   s.pending.push(data)
   s.buffered += data.length
   while (s.buffered >= 4) {
-    const head = gather(s.pending, 4)
+    const front = s.pending[0]
+    const head = front.length >= 4 ? front : gather(s.pending, 4)
     const length = (head[1] << 16) | (head[2] << 8) | head[3]
     if (head[0] != s.expect) {
       if (head[0] == 13 && s.expect == 11) {
@@ -140,9 +141,10 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: in
     if (s.buffered < 4 + length) {
       return []
     }
-    const message = gather(s.pending, 4 + length)
-    s.pending = consume(s.pending, 4 + length)
-    s.buffered -= 4 + length
+    const size = 4 + length
+    const message = front.length == size ? front : front.length > size ? front.slice(0, size) : gather(s.pending, size)
+    s.buffered -= size
+    s.pending = s.buffered == 0 ? [] : consume(s.pending, size)
     const out = handle(s, message, nowMs, deadlineMs)
     if (s.error != "" || out.length > 0) {
       return out
@@ -408,9 +410,7 @@ function octets(data: int[]): bool {
 }
 
 function append(mut s: State, message: int[]) {
-  for (const b of message) {
-    s.transcript.push(b)
-  }
+  s.transcript = [...s.transcript, ...message]
 }
 
 function gather(chunks: int[][], count: int): int[] {
