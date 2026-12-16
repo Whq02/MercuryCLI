@@ -112,10 +112,7 @@ function keychain(text: string): int[][] {
       if (length < 60 || length > size - offset || data > length - 60 || data > MAX_CERT) {
         return []
       }
-      let cert: int[] = []
-      for (let j = at + 60; j < at + 60 + data; j += 1) {
-        cert.push(text.charCodeAt(j))
-      }
+      const cert = text.slice(at + 60, at + 60 + data).bytes()
       const kind = anchor(cert)
       if (kind < 0) {
         return []
