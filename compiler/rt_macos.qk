@@ -1,23 +1,53 @@
 function reserve(size: int): int {
+  const got = syscall(197, 0, size, 3, 0x1002, -1, 0)
+  return got < 0 ? 0 : got
 }
 
 function leave(status: int): int {
+  return syscall(1, status, 0, 0, 0, 0, 0)
 }
 
 function write(fd: int, ptr: int, size: int): int {
+  return retry(4, fd, ptr, size)
 }
 
 function openRead(path: int): int {
+  return retry(5, path, 0, 0)
 }
 
 function openWrite(path: int, executable: int): int {
+  if (executable == 0) {
+    return retry(5, path, 0x601, 0x1a4)
+  }
+  retry(10, path, 0, 0)
+  const fd = retry(5, path, 0x601, 0x1ed)
+  if (fd < 0) {
+    return fd
+  }
+  const changed = retry(124, fd, 0x1ed, 0)
+  if (changed < 0) {
+    close(fd)
+    return changed
+  }
+  return fd
 }
 
 function read(fd: int, ptr: int, size: int): int {
+  return retry(3, fd, ptr, size)
 }
 
 function close(fd: int): int {
+  return retry(6, fd, 0, 0)
 }
 
 function args(h: int, count: int, vector: int): int {
+  return rt_args.vector(h, count, vector)
+}
+
+function retry(n: int, a: int, b: int, c: int): int {
+  let result = syscall(n, a, b, c, 0, 0, 0)
+  while (result == -4) {
+    result = syscall(n, a, b, c, 0, 0, 0)
+  }
+  return result
 }
