@@ -71,7 +71,7 @@ function convert(mut w: int[], x: int, size: int, top: int) {
   }
 }
 
-function multiply(mut w: int[], y: int, size: int, factor: int) {
+function multiply(mut w: int[], x: int, y: int, size: int, factor: int): int {
   let sum = 0
   let carry = 0
   let high = 0
@@ -86,9 +86,8 @@ function multiply(mut w: int[], y: int, size: int, factor: int) {
   let a8 = 0
   let j = 0
   let pos = 0
-  const x = size + size
-  const buf = size * 5
-  for (let row = 0; row < x; row += BLOCK) {
+  const buf = 7 * size - x
+  for (let row = 0; row < 2 * size; row += BLOCK) {
     const reduce = row >= size
     const square = !reduce && y == x
     const i = reduce ? row - size : row
@@ -233,44 +232,42 @@ function multiply(mut w: int[], y: int, size: int, factor: int) {
       j += BLOCK
     }
     const end = buf + i + size
-    sum = w[end] + a8 * d1 + a7 * d2 + a6 * d3 + a5 * d4 + a4 * d5 + a3 * d6 + a2 * d7 + a1 * d8 + carry
+    const prev = reduce ? end : size * 7
+    sum = w[prev] + a8 * d1 + a7 * d2 + a6 * d3 + a5 * d4 + a4 * d5 + a3 * d6 + a2 * d7 + a1 * d8 + carry
     w[end] = sum & MASK
     high = umulh(a8, h1) + umulh(a7, h2) + umulh(a6, h3) + umulh(a5, h4) + umulh(a4, h5) + umulh(a3, h6) + umulh(a2, h7) + umulh(a1, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 1] + a8 * d2 + a7 * d3 + a6 * d4 + a5 * d5 + a4 * d6 + a3 * d7 + a2 * d8 + carry
+    sum = w[prev + 1] + a8 * d2 + a7 * d3 + a6 * d4 + a5 * d5 + a4 * d6 + a3 * d7 + a2 * d8 + carry
     w[end + 1] = sum & MASK
     high = umulh(a8, h2) + umulh(a7, h3) + umulh(a6, h4) + umulh(a5, h5) + umulh(a4, h6) + umulh(a3, h7) + umulh(a2, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 2] + a8 * d3 + a7 * d4 + a6 * d5 + a5 * d6 + a4 * d7 + a3 * d8 + carry
+    sum = w[prev + 2] + a8 * d3 + a7 * d4 + a6 * d5 + a5 * d6 + a4 * d7 + a3 * d8 + carry
     w[end + 2] = sum & MASK
     high = umulh(a8, h3) + umulh(a7, h4) + umulh(a6, h5) + umulh(a5, h6) + umulh(a4, h7) + umulh(a3, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 3] + a8 * d4 + a7 * d5 + a6 * d6 + a5 * d7 + a4 * d8 + carry
+    sum = w[prev + 3] + a8 * d4 + a7 * d5 + a6 * d6 + a5 * d7 + a4 * d8 + carry
     w[end + 3] = sum & MASK
     high = umulh(a8, h4) + umulh(a7, h5) + umulh(a6, h6) + umulh(a5, h7) + umulh(a4, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 4] + a8 * d5 + a7 * d6 + a6 * d7 + a5 * d8 + carry
+    sum = w[prev + 4] + a8 * d5 + a7 * d6 + a6 * d7 + a5 * d8 + carry
     w[end + 4] = sum & MASK
     high = umulh(a8, h5) + umulh(a7, h6) + umulh(a6, h7) + umulh(a5, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 5] + a8 * d6 + a7 * d7 + a6 * d8 + carry
+    sum = w[prev + 5] + a8 * d6 + a7 * d7 + a6 * d8 + carry
     w[end + 5] = sum & MASK
     high = umulh(a8, h6) + umulh(a7, h7) + umulh(a6, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 6] + a8 * d7 + a7 * d8 + carry
+    sum = w[prev + 6] + a8 * d7 + a7 * d8 + carry
     w[end + 6] = sum & MASK
     high = umulh(a8, h7) + umulh(a7, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    sum = w[end + 7] + a8 * d8 + carry
+    sum = w[prev + 7] + a8 * d8 + carry
     w[end + 7] = sum & MASK
     high = umulh(a8, h8)
     carry = high + ((sum - (high << WORD)) >> WORD)
-    w[end + 8] += carry
+    w[end + 8] = w[prev + 8] + carry
   }
-  for (let i = 0; i < size; i += 1) {
-    w[x + i] = w[buf + size + i]
-    w[buf + size + i] = 0
-  }
+  return buf + size
 }
 
 function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null {
@@ -288,10 +285,10 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
     e = e << 8 | b
   }
   const size = ((width * 8 + 3) / (2 * BLOCK * WORD) + 1) * 2 * BLOCK
-  const x = 2 * size
+  let x = 2 * size
   const base = 3 * size
   const raw = 4 * size
-  let w = repeat(0, 7 * size)
+  let w = repeat(0, 7 * size + BLOCK)
   let borrow = 0
   let n = 0
   let a = 0
@@ -334,9 +331,9 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
   }
   while (bit > 1) {
     bit = bit >> 1
-    multiply(w, x, size, factor)
+    x = multiply(w, x, x, size, factor)
     if ((e & bit) != 0) {
-      multiply(w, bit == 1 ? raw : base, size, factor)
+      x = multiply(w, x, bit == 1 ? raw : base, size, factor)
     }
   }
   let carry = 0
