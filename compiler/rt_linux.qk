@@ -253,7 +253,6 @@ const AGAIN = -11
 const NO_SIGNAL = 0x4000
 const DONT_WAIT = 0x40
 const SEND_LIMIT = 21
-const RECEIVE_LIMIT = 20
 const SOCKET_LEVEL = 1
 const DATAGRAM = 0x80002
 const STREAM = 0x80001
@@ -262,27 +261,27 @@ const SET_OPTION = 0xd00036
 const SEND = 0xce002c
 const CONNECT = 0xcb002a
 const SOCKET = 0xc60029
+const RECEIVE = 0xcf002d
+const GET_OPTION = 0xd10037
+const SOCKET_ERROR = 4
+const NONBLOCKING = 0x800
+const SET_FLAGS = 4
 function netSend(fd: int, ptr: int, size: int): int {
   return timed(retrying(SEND, fd, ptr, size, NO_SIGNAL))
 }
 
 function netWrite(h: int, fd: int, ptr: int, size: int, limit: int): int {
-  if (limit <= 0) {
-    return EXPIRED
-  }
-  const cell = rt_heap.alloc(h, 16)
-  store(cell, fd | WRITABLE)
-  const ready = retrying(POLL, cell, 1, span(h, limit, 1000000), 0)
-  if (ready <= 0) {
-    return ready == 0 ? EXPIRED : ready
+  const ready = waited(h, fd, WRITABLE, limit)
+  if (ready < 0) {
+    return ready
   }
   const sent = retrying(SEND, fd, ptr, size, NO_SIGNAL | DONT_WAIT)
   return sent == AGAIN ? 0 : sent
 }
 
 function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
-  const bounded = limited(h, fd, RECEIVE_LIMIT, limit)
-  return bounded < 0 ? bounded : timed(retrying(READ, fd, ptr, size, 0))
+  const ready = waited(h, fd, READABLE, limit)
+  return ready < 0 ? ready : timed(retrying(RECEIVE, fd, ptr, size, DONT_WAIT))
 }
 
 function netClose(fd: int): int {
@@ -298,10 +297,27 @@ function limited(h: int, fd: int, option: int, limit: int): int {
   return limit <= 0 ? EXPIRED : syscall(SET_OPTION, fd, SOCKET_LEVEL, option, span(h, limit, 1000), 16, 0)
 }
 
+function waited(h: int, fd: int, events: int, limit: int): int {
+  if (limit <= 0) {
+    return EXPIRED
+  }
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, fd | events)
+  const ready = retrying(POLL, cell, 1, span(h, limit, 1000000), 0)
+  return ready == 0 ? EXPIRED : ready < 0 ? ready : 0
+}
+
 function reach(h: int, fd: int, address: int, port: int): int {
   const peer = rt_heap.alloc(h, 16)
   store(peer, INET | (port >> 8 & 255) << 16 | (port & 255) << 24 | address << 32)
   return syscall(CONNECT, fd, peer, 16, 0, 0, 0)
+}
+
+function failure(h: int, fd: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  store(cell + 8, 4)
+  const asked = syscall(GET_OPTION, fd, SOCKET_LEVEL, SOCKET_ERROR, cell, cell + 8, 0)
+  return asked < 0 ? asked : 0 - load(cell)
 }
 
 function timed(result: int): int {
@@ -314,13 +330,17 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
   if (address < 0) {
     return address
   }
-  const fd = syscall(SOCKET, INET, STREAM, 0, 0, 0, 0)
+  const fd = syscall(SOCKET, INET, STREAM | NONBLOCKING, 0, 0, 0, 0)
   if (fd < 0) {
     return fd
   }
-  let done = limited(h, fd, SEND_LIMIT, rt_clock.remaining(h, end))
+  const started = reach(h, fd, address, port)
+  let done = started == IN_PROGRESS ? waited(h, fd, WRITABLE, rt_clock.remaining(h, end)) : started
   if (done == 0) {
-    done = timed(reach(h, fd, address, port))
+    done = timed(failure(h, fd))
+  }
+  if (done == 0) {
+    done = syscall(CONTROL, fd, SET_FLAGS, 0, 0, 0, 0)
   }
   if (done == 0) {
     done = limited(h, fd, SEND_LIMIT, limit)
