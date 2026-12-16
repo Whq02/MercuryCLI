@@ -59,7 +59,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case matching.MATCH:
       actual = matching.check(t, b, s, id, expected)
     case tag.ENTRY:
-      diag.reject(t, b, id, "spread a list only into String.fromCharCode")
+      diag.reject(t, b, id, "spread a list only into String.fromCharCode or push")
       actual = expected
     case tag.OPTIONAL_MEMBER:
       actual = records.member(t, b, s, id, true)

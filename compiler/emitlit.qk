@@ -54,19 +54,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.shared(p, ty)
       return
     }
-    ilist.heap(p)
-    ilist.number(p, typekey.heap(typekey.element(ty)) ? 1 : 0)
-    ilist.number(p, items.length)
-    ilist.call(p, "rt_list.make", 3)
-    for (const item of items) {
-      const spread = t.nodes[item].tag == tag.ENTRY
-      ilist.dup(p)
-      ilist.heap(p)
-      ilist.swap(p)
-      emitexpr.value(t, b, p, spread ? t.nodes[item].kids[0] : item)
-      ilist.call(p, spread ? "rt_list.spread" : "rt_list.push", 3)
-      ilist.drop(p)
-    }
+    lists.gather(t, b, p, ty, items)
   } else {
     joins.value(t, b, p, id)
   }

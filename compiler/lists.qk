@@ -1,0 +1,114 @@
+function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
+  b.byNode[id].target = builtin.PUSH
+  const args = ast.callArguments(t, id)
+  if (args.length == 0) {
+    diag.reject(t, b, id, "push at least one item, as in xs.push(x)")
+  }
+  for (const arg of args) {
+    if (t.nodes[arg].tag == tag.ENTRY) {
+      expressions.infer(t, b, s, t.nodes[arg].kids[0], ty)
+    } else {
+      expressions.infer(t, b, s, arg, typekey.element(ty))
+    }
+  }
+  return typekey.VOID
+}
+
+function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
+  b.byNode[id].target = builtin.CONCAT
+  const item = typekey.element(ty)
+  for (const arg of ast.callArguments(t, id)) {
+    const kind = t.nodes[arg].tag
+    if (kind == tag.ENTRY) {
+      diag.reject(t, b, arg, "pass concat each list or item, not a spread")
+    } else if (kind == tag.LIST_LIT) {
+      expressions.infer(t, b, s, arg, ty)
+    } else if (kind == tag.INTEGER || kind == tag.STRING_LIT || kind == tag.BOOL_LIT || kind == tag.NONE_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.TEMPLATE) {
+      expressions.infer(t, b, s, arg, item)
+    } else {
+      const actual = expressions.infer(t, b, s, arg, "")
+      if (actual != ty && typekey.form(item) == typekey.LIST) {
+        diag.reject(t, b, arg, "concat adds each item of a list, so pass [ys] to add one list")
+      } else if (actual != ty) {
+        expressions.fit(t, b, arg, actual, item)
+      }
+    }
+  }
+  return ty
+}
+
+function slices(name: string, gives: string): overloads.Form[] {
+  return [{ name: name, takes: [], target: builtin.SLICE, gives: gives }, { name: name, takes: [typekey.INT], target: builtin.SLICE, gives: gives }, { name: name, takes: [typekey.INT, typekey.INT], target: builtin.SLICE, gives: gives }]
+}
+
+function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = ast.callArguments(t, id)
+  if (args.length == 0) {
+    ilist.number(p, 0)
+  }
+  for (const arg of args) {
+    emitexpr.value(t, b, p, arg)
+  }
+  if (args.length < 2) {
+    ilist.number(p, 0x7fffffffffffffff)
+  }
+}
+
+function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const list = t.nodes[t.nodes[id].kids[0]].kids[0]
+  const args = ast.callArguments(t, id)
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, list)
+  if (args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY) {
+    emitexpr.value(t, b, p, args[0])
+    ilist.call(p, "rt_list.push", 3)
+    return
+  }
+  if (args.length == 1) {
+    emitexpr.value(t, b, p, t.nodes[args[0]].kids[0])
+  } else {
+    gather(t, b, p, typekey.base(b.byNode[list].ty), args)
+  }
+  ilist.call(p, "rt_list.extend", 3)
+}
+
+function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const ty = b.byNode[id].ty
+  const list = t.nodes[t.nodes[id].kids[0]].kids[0]
+  const args = ast.callArguments(t, id)
+  make(p, ty, args.length + 1)
+  ilist.dup(p)
+  ilist.heap(p)
+  ilist.swap(p)
+  emitexpr.value(t, b, p, list)
+  emitexpr.some(p, b.byNode[list].ty)
+  ilist.call(p, "rt_list.spread", 3)
+  ilist.drop(p)
+  for (const arg of args) {
+    put(t, b, p, arg, b.byNode[arg].ty == ty)
+  }
+}
+
+function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, items: int[]) {
+  make(p, ty, items.length)
+  for (const item of items) {
+    const spread = t.nodes[item].tag == tag.ENTRY
+    put(t, b, p, spread ? t.nodes[item].kids[0] : item, spread)
+  }
+}
+
+function make(mut p: schema.Piece, ty: string, count: int) {
+  ilist.heap(p)
+  ilist.number(p, typekey.heap(typekey.element(ty)) ? 1 : 0)
+  ilist.number(p, count)
+  ilist.call(p, "rt_list.make", 3)
+}
+
+function put(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, spread: bool) {
+  ilist.dup(p)
+  ilist.heap(p)
+  ilist.swap(p)
+  emitexpr.value(t, b, p, id)
+  ilist.call(p, spread ? "rt_list.spread" : "rt_list.push", 3)
+  ilist.drop(p)
+}

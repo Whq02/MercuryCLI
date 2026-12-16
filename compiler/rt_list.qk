@@ -7,7 +7,6 @@ function make(h: int, heap: int, capacity: int): int {
 }
 
 function spread(h: int, ptr: int, from: int): int {
-  const length = load(ptr + layout.LENGTH)
   const count = load(from + layout.LENGTH)
   if (count > 1) {
     const old = load(ptr + layout.CAPACITY)
@@ -15,9 +14,7 @@ function spread(h: int, ptr: int, from: int): int {
     store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), old * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
-  fill(ptr, load(ptr + layout.DATA) + length * 8, load(from + layout.DATA), count)
-  store(ptr + layout.LENGTH, length + count)
-  return 0
+  return extend(h, ptr, from)
 }
 
 function get(ptr: int, index: int): int {
@@ -92,13 +89,8 @@ function extend(h: int, ptr: int, from: int): int {
   const length = load(ptr + layout.LENGTH)
   const count = load(from + layout.LENGTH)
   const at = room(h, ptr, length + count) + length * 8
-  rt_bytes.copy(at, load(from + layout.DATA), count * 8)
+  fill(ptr, at, load(from + layout.DATA), count)
   store(ptr + layout.LENGTH, length + count)
-  if (refs(ptr) != 0) {
-    for (let i = 0; i < count; i += 1) {
-      rt_share.mark(load(at + i * 8))
-    }
-  }
   return 0
 }
 

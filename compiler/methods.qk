@@ -163,7 +163,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (form == typekey.STRING) {
     switch (name) {
       case "slice":
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.SLICE, typekey.STRING))
+        return overloads.resolve(t, b, s, id, lists.slices(name, typekey.STRING))
       case "endsWith":
         return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
       case "split":
@@ -202,7 +202,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     const item = typekey.element(ty)
     switch (name) {
       case "push":
-        return apply(t, b, s, id, name, [item], builtin.PUSH, typekey.VOID)
+        return lists.push(t, b, s, id, ty)
       case "pop":
         return apply(t, b, s, id, name, [], builtin.POP, typekey.optional(item))
       case "at":
@@ -210,7 +210,9 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "reverse":
         return apply(t, b, s, id, name, [], builtin.REVERSE, ty)
       case "slice":
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.SLICE, ty))
+        return overloads.resolve(t, b, s, id, lists.slices(name, ty))
+      case "concat":
+        return lists.concat(t, b, s, id, ty)
       case "join":
         if (typekey.plain(t, b, item) != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
@@ -269,7 +271,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
-  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, bytes, toLowerCase, toUpperCase, trim, trimStart, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, at, slice, join, sort, reverse, indexOf, includes, map, filter, reduce, find, some, every; map get, set, has, delete, keys, values")
+  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, bytes, toLowerCase, toUpperCase, trim, trimStart, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, at, slice, concat, join, sort, reverse, indexOf, includes, map, filter, reduce, find, some, every; map get, set, has, delete, keys, values")
   return typekey.VOID
 }
 
