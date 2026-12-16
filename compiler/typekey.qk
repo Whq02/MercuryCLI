@@ -104,13 +104,14 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     return present == "" ? "" : optional(present)
   }
   if (shape == MAP) {
-    const keyed = spelling.slice(4, spelling.indexOf(","))
-    if (keyed != INT && keyed != STRING) {
-      diag.reject(t, b, id, "key the Map by string or int")
+    const spelled = key(spelling)
+    const keyed = form(spelled) == NAMED ? qualify(t, b, id, module, spelled) : spelled
+    if (keyed != INT && keyed != STRING && keyed != "" && plain(t, b, keyed) != STRING) {
+      diag.reject(t, b, id, "key the Map by string, int or a label type")
       return ""
     }
     const held = qualify(t, b, id, module, value(spelling))
-    return held == "" ? "" : map(keyed, held)
+    return keyed == "" || held == "" ? "" : map(keyed, held)
   }
   if (shape == VOID) {
     diag.reject(t, b, id, "remove void: it names no type")
@@ -278,11 +279,11 @@ function element(name: string): string {
 }
 
 function key(name: string): string {
-  return name.charCodeAt(7) == COMMA ? INT : STRING
+  return name.slice(4, name.indexOf(","))
 }
 
 function value(name: string): string {
-  return name.slice(name.charCodeAt(7) == COMMA ? 8 : 11, name.length - 1)
+  return name.slice(name.indexOf(",") + 1, name.length - 1)
 }
 
 function label(name: string): string {

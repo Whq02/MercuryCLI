@@ -3,7 +3,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const ty = b.byNode[id].ty
   if (typekey.form(ty) == typekey.MAP) {
     ilist.heap(p)
-    ilist.number(p, typekey.key(ty) == typekey.STRING ? 1 : 0)
+    ilist.number(p, typekey.key(ty) == typekey.INT ? 0 : 1)
     ilist.number(p, typekey.heap(typekey.value(ty)) ? 1 : 0)
     ilist.call(p, typekey.named("rt_map", "make"), 3)
     for (const entry of ast.recordLitEntries(t, id)) {

@@ -43,10 +43,12 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
 }
 
 function keyed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], ty: string): string {
+  const key = typekey.key(ty)
   for (const entry of entries) {
     const name = t.nodes[entry].text
-    if (typekey.key(ty) != typekey.STRING || find(t, entries, name) != entry) {
-      diag.reject(t, b, entry, typekey.key(ty) == typekey.STRING ? `give ${name} once` : `fill ${ty} with .set(key, value); a literal's keys are strings`)
+    const fix = key == typekey.INT ? `fill ${ty} with .set(key, value); a literal's keys are strings` : key != typekey.STRING && !typekey.allows(t, b, key, name) ? `use ${key} here, not "${name}"` : find(t, entries, name) != entry ? `give ${name} once` : ""
+    if (fix != "") {
+      diag.reject(t, b, entry, fix)
       return ""
     }
     expressions.infer(t, b, s, ast.entryValue(t, entry), typekey.value(ty))
