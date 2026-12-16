@@ -4,7 +4,10 @@ cd "${0%/*}/.."
 d=.mercury/seed
 p=$d/climb.$$
 
-case $(uname -sm) in
+host=$(uname -sm)
+metal=seed/metal
+site=seed/core/site.forge
+case $host in
     'Darwin arm64')
         s=seed/zero/seed
         h=seed/core
@@ -17,22 +20,30 @@ case $(uname -sm) in
         "$s" "$p" "$d/sign"
         set -- seed/core/macho.forge seed/core/seal.forge
         ;;
-    'Linux aarch64')
-        h=seed/linux
+    'Linux aarch64'|'Linux x86_64')
+        if [ "$host" = 'Linux x86_64' ]; then
+            h=seed/x64
+            isa=x64
+            metal=$h
+            site=$h/site.forge
+        else
+            h=seed/linux
+            isa=arm
+        fi
         s=$h/seed
         "$s" -d
         "$s" < "$h/resolve.hex" > "$p"
         "$s" "$p" "$d/resolve"
-        "$s" + "$h/forge.arm" "$h/image.arm" | "$d/resolve" > "$p"
+        "$s" + "$h/forge.$isa" "$h/image.$isa" | "$d/resolve" > "$p"
         "$s" "$p" "$d/forge"
         set -- "$h/elf.forge"
         ;;
-    *) echo 'seed/build needs macOS arm64 or Linux arm64' >&2; exit 1 ;;
+    *) echo 'seed/build needs macOS arm64, Linux arm64 or Linux x86-64' >&2; exit 1 ;;
 esac
 
 set -- seed/core/runtime.forge "$h/host.forge" seed/syntax/values.forge seed/core/core.forge "$@" \
-    seed/core/io.forge seed/core/store.forge seed/core/scan.forge seed/core/names.forge \
-    seed/core/expressions.forge seed/core/statements.forge seed/metal/metal.forge
+    seed/core/io.forge seed/core/store.forge "$site" seed/core/scan.forge seed/core/names.forge \
+    seed/core/expressions.forge seed/core/statements.forge "$metal/metal.forge" seed/core/binary.forge
 if [ "$h" = seed/core ]; then
     "$s" + "$@" | "$d/forge" | "$d/sign" > "$p"
 else

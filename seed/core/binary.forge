@@ -1,0 +1,59 @@
+:mtprec
+ !u
+ @u #7c7c = [ #1 R ]
+ @u #2626 = [ #2 R ]
+ @u #7c = [ #3 R ]
+ @u #5e = [ #4 R ]
+ @u #26 = [ #5 R ]
+ @u #3d3d = @u #3d21 = ~ [ #6 R ]
+ @u #3c = @u #3d3c = ~ @u #3e = ~ @u #3d3e = ~ [ #7 R ]
+ @u #3c3c = @u #3e3e = ~ [ #8 R ]
+ @u #2b = @u #2d = ~ [ #9 R ]
+ @u #2a = @u #2f = ~ @u #25 = ~ [ #a R ]
+ #0
+;
+
+:mtop
+ !u
+ @u #7c = [ &rtor mtrt R ]
+ @u #5e = [ &rtxor mtrt R ]
+ @u #26 = [ &rtand mtrt R ]
+ @u #3d3d = [ &rteq mtrt R ]
+ @u #3d21 = [ &rtne mtrt R ]
+ @u #3c = [ &rtlt mtrt R ]
+ @u #3d3c = [ &rtle mtrt R ]
+ @u #3e = [ &rtgt mtrt R ]
+ @u #3d3e = [ &rtge mtrt R ]
+ @u #3c3c = [ &rtshl mtrt R ]
+ @u #3e3e = [ &rtshr mtrt R ]
+ @u #2b = [ &rtadd mtrt R ]
+ @u #2d = [ &rtsub mtrt R ]
+ @u #2a = [ &rtmul mtrt R ]
+ @u #2f = [ site &rtdiv mtrt R ]
+ site &rtmod mtrt
+;
+
+:mtbinary
+ !m primary
+ (
+  op !u @u mtprec !p
+  @p #0 = @p @m L ~ [ R ]
+  next
+  @u #2626 = [
+   mtlabel !h mtdup @h mtjumpf mtdrop @p #1 + mtbinary @h mtplace
+  | @u #7c7c = [
+   mtlabel !h mtdup @h mtjumpt mtdrop @p #1 + mtbinary @h mtplace
+  |
+   @p #1 + mtbinary @u mtop
+  ] ]
+  #1
+ )
+;
+
+:expr
+ #1 mtbinary
+ #3f take [
+  mtlabel !a mtlabel !b
+  @a mtjumpf expr #3a expect @b mtjump @a mtplace expr @b mtplace
+ ]
+;
