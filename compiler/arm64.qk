@@ -130,6 +130,8 @@ function step(mut a: schema.Code, prefix: string, frame: int, op: schema.Op, tar
     case opcode.RAISE:
       pop(a, 1)
       leave(a)
+    case opcode.FLAG:
+      pop(a, 1)
     default:
       a.error = "arm64: unknown op " + op.code
   }

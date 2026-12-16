@@ -31,6 +31,8 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       forward(p)
     case tag.TRY_STMT:
       attempt(t, b, p, id)
+    case matching.MATCH:
+      matching.emit(t, b, p, id)
     default:
       emitloop.walk(t, b, p, id)
   }

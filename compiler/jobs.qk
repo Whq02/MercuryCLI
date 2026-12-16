@@ -71,6 +71,7 @@ function shift(op: schema.Op): int {
     case opcode.BINARY:
     case opcode.RETURN:
     case opcode.RAISE:
+    case opcode.FLAG:
       return -1
     case opcode.PUT:
       return -2

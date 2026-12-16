@@ -108,6 +108,8 @@ function op(mut a: schema.Code, f: schema.Piece, o: schema.Op, target: schema.Ta
     case opcode.RAISE:
       pop(a, 2)
       out(a, [0xc9, 0xc3])
+    case opcode.FLAG:
+      pop(a, 2)
     case opcode.CHECK:
       out(a, [0x48, 0x85, 0xd2, 0x74])
       if (o.n < 0) {

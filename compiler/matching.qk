@@ -1,0 +1,224 @@
+const MATCH = "match"
+const ARM = "matchArm"
+
+function ahead(t: schema.Tree): bool {
+  if (!punct(t, t.cursor + 1, "(")) {
+    return false
+  }
+  let depth = 0
+  let at = t.cursor + 1
+  while (t.tokens[at].kind != tokenkind.EOF) {
+    depth += punct(t, at, "(") ? 1 : punct(t, at, ")") ? -1 : 0
+    at += 1
+    if (depth == 0) {
+      return punct(t, at, "{")
+    }
+  }
+  return false
+}
+
+function punct(t: schema.Tree, at: int, text: string): bool {
+  return t.tokens[at].kind == tokenkind.PUNCT && t.tokens[at].text == text
+}
+
+function parse(mut t: schema.Tree, value: bool): int {
+  const at = syntax.take(t)
+  let kids: int[] = [stmtparse.guard(t)]
+  syntax.want(t, "{")
+  while (stmtparse.open(t)) {
+    kids.push(arm(t, value))
+    if (!syntax.eat(t, ",") && stmtparse.open(t) && !syntax.fresh(t, t.tokens[t.cursor])) {
+      diag.bad(t, t.cursor, `put , or a new line before ${syntax.seen(t)}`)
+    }
+  }
+  syntax.want(t, "}")
+  return ast.add(t, MATCH, value ? "value" : "", at, kids)
+}
+
+function arm(mut t: schema.Tree, value: bool): int {
+  const at = t.cursor
+  let kids: int[] = []
+  if (!syntax.eat(t, "_")) {
+    kids.push(exprparse.prefix(t))
+    while (syntax.eat(t, "|")) {
+      kids.push(exprparse.prefix(t))
+    }
+  }
+  syntax.want(t, "=>")
+  if (value && (syntax.sees(t, "break") || syntax.sees(t, "continue"))) {
+    diag.bad(t, t.cursor, `use ${syntax.text(t)} only in a match statement`)
+  }
+  if (value && !syntax.sees(t, "fail") && !syntax.sees(t, "return")) {
+    kids.push(exprparse.expr(t))
+  } else {
+    kids.push(!value && syntax.sees(t, "{") ? stmtparse.block(t) : stmtparse.form(t))
+  }
+  return ast.add(t, ARM, "", at, kids)
+}
+
+function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  const kids = t.nodes[id].kids
+  const ty = expressions.infer(t, b, s, kids[0], "")
+  const plain = typekey.plain(t, b, ty)
+  if (!typekey.scalar(plain) && plain != typekey.STRING) {
+    diag.reject(t, b, kids[0], "match on an int, a bool or a string")
+    return ""
+  }
+  const domain = plain == typekey.BOOL ? ["true", "false"] : labels(t, b, kids[0], ty)
+  let covered: Map<string, bool> = new Map()
+  let wanted = expected
+  let joined: Map<int, string> | null = null
+  for (let i = 1; i < kids.length && b.error == ""; i += 1) {
+    const parts = t.nodes[kids[i]].kids
+    const body = parts[parts.length - 1]
+    if (parts.length == 1 && (i < kids.length - 1 || domain.length > 0 && covered.size == domain.length)) {
+      diag.reject(t, b, kids[i], i < kids.length - 1 ? "put _ in the last arm" : "remove _: the arms above match every value")
+      return ""
+    }
+    for (const pattern of parts.slice(0, parts.length - 1)) {
+      const kind = t.nodes[pattern].tag
+      if (kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
+        diag.reject(t, b, pattern, "match a string, an int, true or false here")
+        return ""
+      }
+      expressions.infer(t, b, s, pattern, plain)
+      const text = t.nodes[pattern].text
+      if (b.error == "" && (covered.has(text) || domain.length > 0 && !within(domain, text))) {
+        diag.reject(t, b, pattern, covered.has(text) ? `match ${shown(plain, text)} once` : `match one of ${listed(plain, domain)} here`)
+      }
+      covered.set(text, true)
+    }
+    let inner = s
+    const kind = t.nodes[body].tag
+    if (t.nodes[id].text == "") {
+      statements.walk(t, b, inner, body)
+      joined = statements.meld(joined, statements.flow(t, b, body), inner.narrow)
+    } else if (kind == tag.FAIL_STMT || kind == tag.RETURN_STMT) {
+      statements.walk(t, b, inner, body)
+    } else {
+      const got = expressions.infer(t, b, inner, body, wanted)
+      wanted = wanted == "" ? got : wanted
+    }
+  }
+  if (b.error != "") {
+    return ""
+  }
+  if (kids.length == 1 || t.nodes[kids[kids.length - 1]].kids.length > 1) {
+    let missing: string[] = []
+    for (const each of domain) {
+      if (!covered.has(each)) {
+        missing.push(shown(plain, each))
+      }
+    }
+    if (domain.length == 0 || missing.length > 0) {
+      diag.reject(t, b, id, `add ${missing.join(", ")}${missing.length == 0 ? "" : " or "}_ to this match`)
+      return ""
+    }
+  }
+  if (t.nodes[id].text != "" && wanted == "") {
+    diag.reject(t, b, id, "give an arm of this match a value")
+  }
+  if (joined != null) {
+    s.narrow = joined
+  }
+  return wanted
+}
+
+function labels(t: schema.Tree, mut b: schema.Table, subject: int, ty: string): string[] {
+  let found: string[] = []
+  for (const label of typekey.labels(t, b, ty)) {
+    found.push(t.nodes[label].text)
+  }
+  if (found.length > 0 || t.nodes[subject].tag != tag.MEMBER || t.nodes[subject].text != "kind") {
+    return found
+  }
+  for (const each of records.armsOf(t, b, subject, typekey.base(b.byNode[ast.memberReceiver(t, subject)].ty))) {
+    const field = records.find(t, ast.armFields(t, each), "kind")
+    if (field < 0 || t.nodes[ast.fieldTypeNode(t, field)].tag != tag.KIND_TYPE) {
+      return []
+    }
+    found.push(t.nodes[ast.fieldTypeNode(t, field)].text)
+  }
+  return found
+}
+
+function within(domain: string[], text: string): bool {
+  for (const each of domain) {
+    if (each == text) {
+      return true
+    }
+  }
+  return false
+}
+
+function shown(plain: string, text: string): string {
+  return plain == typekey.STRING ? `"${text}"` : text
+}
+
+function listed(plain: string, domain: string[]): string {
+  let out: string[] = []
+  for (const each of domain) {
+    out.push(shown(plain, each))
+  }
+  return out.join(", ")
+}
+
+function flow(t: schema.Tree, b: schema.Table, id: int): int {
+  const kids = t.nodes[id].kids
+  let out = 0
+  for (let i = 1; i < kids.length; i += 1) {
+    const parts = t.nodes[kids[i]].kids
+    out = out | statements.flow(t, b, parts[parts.length - 1])
+  }
+  return out
+}
+
+function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const kids = t.nodes[id].kids
+  const ty = b.byNode[kids[0]].ty
+  const held = ilist.temp(p)
+  const done = ilist.label(p)
+  emitexpr.value(t, b, p, kids[0])
+  ilist.save(p, held)
+  for (let i = 1; i < kids.length; i += 1) {
+    const parts = t.nodes[kids[i]].kids
+    const body = parts[parts.length - 1]
+    const last = i == kids.length - 1
+    const next = last ? -1 : ilist.label(p)
+    if (!last) {
+      for (let k = 0; k < parts.length - 1; k += 1) {
+        ilist.load(p, held)
+        emitexpr.value(t, b, p, parts[k])
+        emitop.binary(p, "==", ty)
+        if (k > 0) {
+          ilist.binary(p, "|")
+        }
+      }
+      ilist.zero(p, next)
+    }
+    run(t, b, p, t.nodes[id].text == "", body)
+    if (!last) {
+      if ((statements.flow(t, b, body) & 1) == 1) {
+        ilist.jump(p, done)
+      }
+      ilist.here(p, next)
+    }
+  }
+  ilist.here(p, done)
+}
+
+function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, statement: bool, body: int) {
+  if (statement || t.nodes[body].tag == tag.RETURN_STMT) {
+    emitstmt.walk(t, b, p, body)
+  } else if (t.nodes[body].tag == tag.FAIL_STMT) {
+    emitexpr.value(t, b, p, ast.failStmtValue(t, body))
+    if (p.handlers.length == 0) {
+      ilist.raise(p)
+    } else {
+      ilist.flag(p)
+      ilist.check(p, p.handlers[p.handlers.length - 1])
+    }
+  } else {
+    emitexpr.value(t, b, p, body)
+  }
+}

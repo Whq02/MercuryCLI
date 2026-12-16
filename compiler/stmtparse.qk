@@ -54,6 +54,10 @@ function form(mut t: schema.Tree): int {
       return failure(t)
     case "try":
       return attempt(t)
+    case "match":
+      if (matching.ahead(t)) {
+        return matching.parse(t, false)
+      }
   }
   return simple(t)
 }

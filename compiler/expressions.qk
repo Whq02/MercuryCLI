@@ -50,6 +50,8 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       actual = choose(t, b, s, id, expected)
     case tag.INDEX:
       actual = indexed(t, b, s, id)
+    case matching.MATCH:
+      actual = matching.check(t, b, s, id, expected)
   }
   b.byNode[id].ty = typekey.plain(t, b, actual)
   fit(t, b, id, actual, expected)

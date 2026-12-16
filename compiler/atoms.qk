@@ -24,6 +24,9 @@ function primary(mut t: schema.Tree): int {
     return ast.makeMapLit(t, tok)
   }
   if (kind == tokenkind.ID) {
+    if (word == "match" && matching.ahead(t)) {
+      return matching.parse(t, true)
+    }
     syntax.take(t)
     return ast.makeName(t, tok, word)
   }

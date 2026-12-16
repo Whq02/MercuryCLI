@@ -232,7 +232,7 @@ function parts(t: schema.Tree, id: int): int[] {
     case tag.CALL:
       return prepend(ast.callCallee(t, id), ast.callArguments(t, id))
   }
-  return []
+  return t.nodes[id].kids
 }
 
 function prepend(first: int, rest: int[]): int[] {

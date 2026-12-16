@@ -89,6 +89,8 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       }
     case tag.TRY_STMT:
       attempt(t, b, s, id)
+    case matching.MATCH:
+      matching.check(t, b, s, id, "")
   }
 }
 
@@ -349,6 +351,8 @@ function flow(t: schema.Tree, b: schema.Table, id: int): int {
         }
       }
       out = (out | out >> 1 | out >> 2 | fallback) & 1
+    case matching.MATCH:
+      out = matching.flow(t, b, id)
   }
   return out
 }

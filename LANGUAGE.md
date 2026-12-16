@@ -171,6 +171,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 ```
 
 - Labels: `type Color = "red" | "green"`. Every quoted value of `Color` is a label, and a switch covering all labels needs no default.
+- `match (x) { "a" | "b" => 1, _ => 2 }` takes the first arm equal to `x`, an `int`, `bool` or string, as a value or as a statement. Arms end at `,` or a line end. They cover every label of `x`, or of the union whose `kind` `x` reads, or both bools, or end with `_`, and `_` must be reachable. A value arm is a value, `fail` or `return`; a statement arm is a statement or a block, and its `break` and `continue` reach the loop around the match.
 - Time: a decimal integer followed immediately by `ms`, `s`, `m` or `h` is a duration in milliseconds. `30s` is `30000`.
 - Strings: `text.slice(start)`, `text.indexOf(part, start)`, `text.startsWith(part, start)`, `text.endsWith(part)`, `text.toLowerCase()` (ASCII), `text.split(separator)`. A `for of` over a string takes one byte as a string at a time. `\uXXXX` accepts one scalar or a paired surrogate.
 - Copies: `[...items, item]` spreads a list. `{...p, x: 1}` copies a record and updates fields.

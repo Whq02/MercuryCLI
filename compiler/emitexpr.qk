@@ -35,6 +35,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitlit.value(t, b, p, id)
     case tag.CALL:
       emitcall.value(t, b, p, id)
+    case matching.MATCH:
+      matching.emit(t, b, p, id)
   }
   if (convert == builtin.BOX) {
     ilist.heap(p)
