@@ -124,6 +124,10 @@ function raiser(target: string): string {
       return "rt_netfail.reading"
     case builtin.SEND:
       return "rt_netfail.sending"
+    case builtin.RUN:
+      return "rt_shellfail.starting"
+    case builtin.RUN_TIMED:
+      return "rt_shellfail.running"
   }
   return ""
 }
@@ -137,6 +141,9 @@ function doorFor(target: string): string {
   }
   if (target == builtin.RANDOM) {
     return "random"
+  }
+  if (target == builtin.RUN || target == builtin.RUN_TIMED) {
+    return "shell"
   }
   if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
     return "files"

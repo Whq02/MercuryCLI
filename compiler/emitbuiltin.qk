@@ -113,6 +113,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 20)
     case builtin.SECRET:
       door(t, b, p, id, 25)
+    case builtin.RUN:
+      run(t, b, p, id)
+    case builtin.RUN_TIMED:
+      run(t, b, p, id)
   }
 }
 
@@ -142,7 +146,6 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
   const raiser = needs.raiser(b.byNode[id].target)
   const subject = raiser == "" ? -1 : ilist.temp(p)
   const limit = args.length == 3 ? ilist.temp(p) : -1
-  const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
   ilist.heap(p)
   ilist.number(p, op)
   for (let i = 0; i < args.length; i += 1) {
@@ -163,6 +166,36 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
   for (let i = args.length; i < 2; i += 1) {
     ilist.number(p, 0)
   }
+  enter(p, raiser, subject, limit)
+}
+
+function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = ast.callArguments(t, id)
+  const subject = ilist.temp(p)
+  const limit = args.length == 2 ? ilist.temp(p) : -1
+  const output = b.symbols.get(b.byNode[id].ty)
+  ilist.heap(p)
+  ilist.number(p, 13)
+  emitexpr.value(t, b, p, args[0])
+  ilist.dup(p)
+  ilist.save(p, subject)
+  if (limit < 0) {
+    ilist.number(p, 0x7fffffffffffffff)
+  } else {
+    emitexpr.value(t, b, p, methods.limit(t, args[1]))
+    ilist.dup(p)
+    ilist.save(p, limit)
+  }
+  enter(p, needs.raiser(b.byNode[id].target), subject, limit)
+  if (output != null) {
+    ilist.dup(p)
+    ilist.shape(p, ast.typeDeclArms(t, output)[0])
+    ilist.put(p)
+  }
+}
+
+function enter(mut p: schema.Piece, raiser: string, subject: int, limit: int) {
+  const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
   runtime(p, "rt_door", "call", 4)
   ilist.check(p, handler)
   if (subject >= 0) {

@@ -1,4 +1,5 @@
 const DOORS = " files screen random network clock shell "
+const LIMITS = " timeout timeoutMs limitMs "
 
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const callee = ast.callCallee(t, id)
@@ -79,8 +80,37 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [], builtin.SECRET, typekey.optional(typekey.STRING))
     case "random.bytes":
       return apply(t, b, s, id, op, [typekey.INT], builtin.RANDOM, typekey.list(typekey.INT))
+    case "shell.run":
+      return run(t, b, s, id)
   }
   return ""
+}
+
+function run(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const args = ast.callArguments(t, id)
+  b.byNode[id].target = args.length == 2 ? builtin.RUN_TIMED : builtin.RUN
+  if (args.length == 0 || args.length > 2) {
+    diag.reject(t, b, id, "pass 1 or 2 arguments to shell.run")
+    return "shell.Output"
+  }
+  expressions.infer(t, b, s, args[0], typekey.STRING)
+  if (args.length == 2) {
+    const value = limit(t, args[1])
+    if (value < 0) {
+      diag.reject(t, b, args[1], "write { timeout: ms } here")
+    } else {
+      expressions.infer(t, b, s, value, typekey.INT)
+    }
+  }
+  return "shell.Output"
+}
+
+function limit(t: schema.Tree, id: int): int {
+  if (t.nodes[id].tag != tag.RECORD_LIT) {
+    return id
+  }
+  const entries = ast.recordLitEntries(t, id)
+  return entries.length == 1 && LIMITS.indexOf(` ${t.nodes[entries[0]].text} `) >= 0 ? ast.entryValue(t, entries[0]) : -1
 }
 
 function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string): string {

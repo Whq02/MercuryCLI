@@ -1,0 +1,3 @@
+type Output = { code: int, stdout: string, stderr: string }
+
+type NotStarted = { command: string, code: int }
