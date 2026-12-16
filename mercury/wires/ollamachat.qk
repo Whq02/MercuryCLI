@@ -1,6 +1,6 @@
 type Block = { kind: string, id: string, name: string, pieces: string[] }
 
-type Stream = { blocks: Block[], calls: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { blocks: Block[], served: string, calls: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request): string | null {
   if (r.effort != "" && !thinks(r.model, r.effort)) {
@@ -41,7 +41,7 @@ function body(r: dialog.Request): string | null {
     out.push(r.tools[i].schema)
     out.push(i + 1 == r.tools.length ? "}}]" : "}}")
   }
-  out.push(",\"stream\":true")
+  out.push(',"stream":true,"truncate":false')
   if (r.effort != "") {
     out.push(`,"think":"${r.effort}"`)
   }
@@ -65,6 +65,7 @@ function begin(mut out: string[], mut sent: int, role: string) {
 function assistant(mut out: string[], mut sent: int, mut names: Map<string, string>, parts: dialog.Part[]): bool {
   let said: string[] = []
   let thought: string[] = []
+  let ids: string[] = []
   let called: string[] = []
   let given: string[] = []
   for (const part of parts) {
@@ -78,6 +79,7 @@ function assistant(mut out: string[], mut sent: int, mut names: Map<string, stri
         thought.push(part.text)
       case "call":
         names.set(part.id, part.name)
+        ids.push(part.id)
         called.push(part.name)
         given.push(part.text)
       case "result":
@@ -97,7 +99,9 @@ function assistant(mut out: string[], mut sent: int, mut names: Map<string, stri
   }
   for (let i = 0; i < called.length; i += 1) {
     out.push(i == 0 ? ",\"tool_calls\":[" : ",")
-    out.push(`{"type":"function","function":{"index":${i},"name":`)
+    out.push('{"id":')
+    json.quote(ids[i], out)
+    out.push(',"function":{"name":')
     json.quote(called[i], out)
     out.push(",\"arguments\":")
     out.push(given[i])
@@ -127,10 +131,12 @@ function user(mut out: string[], mut sent: int, names: Map<string, string>, part
         said = []
         images = []
         begin(out, sent, "tool")
-        out.push(",\"tool_name\":")
+        out.push(',"content":')
+        json.quote(part.failed ? "[tool error] " + part.text : part.text, out)
+        out.push(',"tool_call_id":')
+        json.quote(part.id, out)
+        out.push(',"tool_name":')
         json.quote(name, out)
-        out.push(",\"content\":")
-        json.quote(part.text, out)
         out.push("}")
       case "thinking":
       case "call":
@@ -165,7 +171,7 @@ function ask(mut out: string[], mut sent: int, said: string[], images: string[])
 }
 
 function start(): Stream {
-  return { blocks: [], calls: 0, stop: "", done: false, usage: wirecore.unknown(), fault: null }
+  return { blocks: [], served: "", calls: 0, stop: "", done: false, usage: wirecore.unknown(), fault: null }
 }
 
 function feed(mut state: Stream, e: events.Event): dialog.Event[] {
@@ -181,32 +187,42 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   }
   const message = wirecore.at(line, "message")
   let out: dialog.Event[] = []
+  const model = wirecore.text(line, "model")
+  if (model != "" && model != state.served) {
+    state.served = model
+    out.push(wirecore.event("served-model", -1, "", "", model))
+  }
   grow(state, out, "thinking", wirecore.text(message, "thinking"))
   grow(state, out, "text", wirecore.text(message, "content"))
   for (const call of wirecore.list(message, "tool_calls")) {
     const wanted = wirecore.at(call, "function")
     const name = wirecore.text(wanted, "name")
-    const given = wirecore.at(wanted, "arguments")
-    if (name == "" || (given != null && given.kind != "map")) {
+    const raw = wirecore.at(wanted, "arguments")
+    const given = raw != null && raw.kind == "string" ? wirecore.parse(raw.string) : raw
+    if (name == "" || (raw != null && (given == null || given.kind != "map"))) {
       out.push(failed(state, "protocol", "The provider sent a tool call that could not be read."))
       return out
     }
-    const index = state.blocks.length
-    const id = `call_${state.calls}`
+    const slot = wirecore.number(wanted, "index")
+    const index = slot < 0 ? state.calls : slot
+    const native = wirecore.text(call, "id")
+    const id = native == "" ? `call_${index}_${state.calls}` : native
     const arguments = given != null && given.kind == "map" ? json.stringify(given) : "{}"
     state.calls += 1
     state.blocks.push({ kind: "call", id: id, name: name, pieces: [arguments] })
     out.push(wirecore.event("call_start", index, id, name, ""))
-    out.push(wirecore.event("arguments", index, "", "", arguments))
+    out.push(wirecore.event("arguments", index, id, name, arguments))
     out.push(wirecore.event("call_stop", index, id, name, arguments))
   }
   const done = wirecore.at(line, "done")
   if (done != null && done.kind == "bool" && done.bool) {
     state.done = true
-    state.stop = wirecore.text(line, "done_reason")
+    const reason = wirecore.text(line, "done_reason")
+    const raw = reason == "" ? "stop" : reason
+    state.stop = state.calls > 0 ? "tool_calls" : raw == "length" || raw == "stop" ? raw : "other"
     state.usage = { input: wirecore.number(line, "prompt_eval_count"), output: wirecore.number(line, "eval_count"), cached: wirecore.number(line, "prompt_eval_cached_count"), reasoning: -1, total: -1, written: -1 }
     out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
-    out.push(wirecore.event("stop", -1, "", "", state.stop))
+    out.push(wirecore.event("stop", -1, "", raw, state.stop))
   }
   return out
 }
