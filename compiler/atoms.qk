@@ -89,7 +89,10 @@ function items(mut t: schema.Tree, close: string): int[] {
 function entry(mut t: schema.Tree): int {
   const label = syntax.text(t)
   const tok = syntax.name(t)
-  syntax.want(t, ":")
-  const value = exprparse.expr(t)
-  return ast.makeEntry(t, tok, label, value)
+  if (syntax.eat(t, ":")) {
+    const value = exprparse.expr(t)
+    return ast.makeEntry(t, tok, label, value)
+  }
+  const shorthand = ast.makeName(t, tok, label)
+  return ast.makeEntry(t, tok, label, shorthand)
 }
