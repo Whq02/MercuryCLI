@@ -1,11 +1,23 @@
 function block(mut t: schema.Tree): int {
-  const at = syntax.want(t, lex.LC)
+  return sequence(t, false)
+}
+
+function sequence(mut t: schema.Tree, arm: bool): int {
+  const at = syntax.want(t, arm ? lex.COLON : lex.LC)
   let items: int[] = []
-  while (open(t)) {
-    const item = statement(t)
+  while (open(t) && (!arm || syntax.text(t) != "case" && syntax.text(t) != "default")) {
+    let item = -1
+    if (arm && syntax.sees(t, lex.LC)) {
+      item = block(t)
+    } else {
+      item = rescue.wrap(t, form(t))
+      syntax.end(t)
+    }
     pairs.spill(t, items, item)
   }
-  syntax.want(t, lex.RC)
+  if (!arm) {
+    syntax.want(t, lex.RC)
+  }
   return ast.branch(t, tag.BLOCK, at, items)
 }
 
@@ -15,12 +27,6 @@ function clause(mut t: schema.Tree): int {
   }
   const at = t.cursor
   return ast.branch(t, tag.BLOCK, at, [form(t)])
-}
-
-function statement(mut t: schema.Tree): int {
-  const handled = rescue.wrap(t, form(t))
-  syntax.end(t)
-  return handled
 }
 
 function open(t: schema.Tree): bool {
@@ -53,7 +59,8 @@ function form(mut t: schema.Tree): int {
     case lex.FAIL:
       return failure(t)
     case lex.TRY:
-      return attempt(t)
+      const site = syntax.take(t)
+      return syntax.text(t) != "{" ? simple(t) : caught(t, site, block(t), true)
     case lex.MATCH:
       if (matching.ahead(t)) {
         return matching.parse(t, false)
@@ -142,13 +149,7 @@ function choice(mut t: schema.Tree): int {
         match = exprparse.expr(t, 0)
       }
     }
-    const colon = syntax.want(t, lex.COLON)
-    let items: int[] = []
-    while (open(t) && syntax.text(t) != "case" && syntax.text(t) != "default") {
-      const item = syntax.sees(t, lex.LC) ? block(t) : statement(t)
-      pairs.spill(t, items, item)
-    }
-    const body = ast.branch(t, tag.BLOCK, colon, items)
+    const body = sequence(t, true)
     arms.push(ast.branch(t, tag.CASE_STMT, label, [match, body]))
   }
   syntax.want(t, lex.RC)
@@ -172,11 +173,6 @@ function failure(mut t: schema.Tree): int {
     diag.bad(t, at, "write fail Name { fields }")
   }
   return ast.branch(t, tag.FAIL_STMT, at, [typeNode, value])
-}
-
-function attempt(mut t: schema.Tree): int {
-  const at = syntax.take(t)
-  return syntax.text(t) != "{" ? simple(t) : caught(t, at, block(t), true)
 }
 
 function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
