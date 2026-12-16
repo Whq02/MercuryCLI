@@ -103,10 +103,100 @@ door function command(line: string): Decision uses files {
     granted = granted && check.granted
   }
   const reason = shellread.reason(line, parsed)
-  if (reason != "" && deny != null) {
-    return { refusal: refusal(named, deny) + ": " + reason, granted: false }
+  if (deny != null) {
+    if (reason != "") {
+      return { refusal: refusal(named, deny) + ": " + reason, granted: false }
+    }
+    for (const part of parsed.commands) {
+      const why = dispatch(held, named, deny, line, part.words, parsed.windows)
+      if (why != "") {
+        return { refusal: why, granted: false }
+      }
+    }
   }
   return { refusal: "", granted: granted && reason == "" }
+}
+
+function executable(text: string, windows: bool): string {
+  let at = text.length
+  while (at > 0 && text[at - 1] != "/" && (!windows || text.charCodeAt(at - 1) != 92)) {
+    at -= 1
+  }
+  const name = text.slice(at)
+  if (!windows) {
+    return name
+  }
+  const lower = name.toLowerCase()
+  return lower.endsWith(".exe") || lower.endsWith(".com") ? lower.slice(0, lower.length - 4) : lower
+}
+
+function dispatch(book: Rule[], file: string, deny: Rule, line: string, words: shellread.Word[], windows: bool): string {
+  let first = 0
+  while (!windows && first < words.length && shellread.assignment(line, words[first])) {
+    first += 1
+  }
+  const unclear = refusal(file, deny) + ": cannot determine the command to run"
+  let at = first
+  while (at < words.length) {
+    const word = words[at]
+    if (!word.known) {
+      return unclear
+    }
+    const name = executable(word.text, windows)
+    if (at != first || name != word.text) {
+      let args: string[] = []
+      for (let i = at + 1; i < words.length; i += 1) {
+        args.push(words[i].known ? words[i].text : shellread.spelling(line, words[i]))
+      }
+      const suffix = args.length == 0 ? "" : " " + args.join(" ")
+      if (at != first && name != word.text) {
+        const full = decide(book, file, "shell", word.text + suffix)
+        if (full.refusal != "") {
+          return full.refusal
+        }
+      }
+      const check = decide(book, file, "shell", name + suffix)
+      if (check.refusal != "") {
+        return check.refusal
+      }
+    }
+    if (windows) {
+      return name == "cmd" || name == "call" || name == "start" || name == "powershell" || name == "pwsh" ? unclear : ""
+    }
+    if (name == "find") {
+      for (let i = at + 1; i < words.length; i += 1) {
+        const flag = words[i].text
+        if (!words[i].known || flag == "-exec" || flag == "-execdir" || flag == "-ok" || flag == "-okdir") {
+          return unclear
+        }
+      }
+      return ""
+    }
+    if (["sh", "bash", "dash", "ksh", "zsh", "ash", "fish", "csh", "tcsh", "eval", "source", ".", "xargs"].includes(name)) {
+      return unclear
+    }
+    if (name != "command" && name != "env" && name != "exec" && name != "builtin" && name != "nohup") {
+      return ""
+    }
+    at += 1
+    while (at < words.length && words[at].known && words[at].text.startsWith("-")) {
+      const option = words[at].text
+      at += 1
+      if (option == "--") {
+        break
+      }
+      if (name == "command" && (option == "-v" || option == "-V")) {
+        return ""
+      }
+      if (!(name == "command" && option == "-p" || name == "env" && (option == "-i" || option == "--ignore-environment"))) {
+        return unclear
+      }
+    }
+    while (name == "env" && at < words.length && words[at].known && words[at].text.indexOf("=") > 0) {
+      at += 1
+    }
+  }
+  return ""
 }
 
 function folded(path: string): string {
