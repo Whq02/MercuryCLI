@@ -360,8 +360,12 @@ function start(h: int, command: int, env: int): int {
   if (guard < 0) {
     return guard
   }
+  const profile = confine(h)
+  if (profile < 0) {
+    return profile
+  }
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const cell = rt_heap.alloc(h, 88)
+  const cell = rt_heap.alloc(h, 136)
   syscall(46, 20, cell, 0, 0, 0, 0)
   const feed = pair(h)
   const out = feed < 0 ? feed : pair(h)
@@ -375,11 +379,18 @@ function start(h: int, command: int, env: int): int {
   }
   store(cell, 1)
   store(cell + 16, 0x68732f6e69622f)
-  store(cell + 24, 0x6873)
-  store(cell + 32, 0x632d)
-  store(cell + 40, cell + 24)
-  store(cell + 48, cell + 32)
-  store(cell + 56, command)
+  store(cell + 24, 0x632d)
+  store(cell + 32, 0x702d)
+  store(cell + 40, 0x6e69622f7273752f)
+  store(cell + 48, 0x786f62646e61732f)
+  store(cell + 56, 0x636578652d)
+  store(cell + 64, cell + 49)
+  store(cell + 72, cell + 32)
+  store(cell + 80, profile + layout.TEXT)
+  store(cell + 88, cell + 16)
+  store(cell + 96, cell + 24)
+  store(cell + 104, command)
+  store(cell + 112, 0)
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const pid = syscall(2, 0, 0, 0, 0, 0, 0)
   if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
@@ -387,21 +398,21 @@ function start(h: int, command: int, env: int): int {
     syscall(90, out >> 32, 1, 0, 0, 0, 0)
     syscall(90, err >> 32, 2, 0, 0, 0, 0)
     syscall(82, 0, 0, 0, 0, 0, 0)
-    store(cell + 72, enroll(guard, cell + 80))
-    if (load(cell + 72) == 0) {
-      store(cell + 72, syscall(59, cell + 16, cell + 40, vars, 0, 0, 0))
+    store(cell + 120, enroll(guard, cell + 128))
+    if (load(cell + 120) == 0) {
+      store(cell + 120, syscall(59, cell + 40, cell + 64, vars, 0, 0, 0))
     }
-    syscall(4, report >> 32, cell + 72, 8, 0, 0, 0)
+    syscall(4, report >> 32, cell + 120, 8, 0, 0, 0)
     syscall(1, 127, 0, 0, 0, 0, 0)
   }
   close(feed >> 32)
   close(out >> 32)
   close(err >> 32)
   close(report >> 32)
-  const got = read(report & 0xffffffff, cell + 72, 8)
+  const got = read(report & 0xffffffff, cell + 120, 8)
   close(report & 0xffffffff)
   const quiet = syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
-  const failed = pid < 0 ? pid : got > 0 ? load(cell + 72) : quiet
+  const failed = pid < 0 ? pid : got > 0 ? load(cell + 120) : quiet
   if (failed != 0) {
     if (pid > 0) {
       syscall(37, -pid, 9, 1, 0, 0, 0)
@@ -419,6 +430,130 @@ function start(h: int, command: int, env: int): int {
   store(process + 16, pid)
   store(process + 40, feed & 0xffffffff)
   return process
+}
+
+function confine(h: int): int {
+  const given = load(h + rt_secrets.STORE)
+  const home = rt_posixstore.root(h)
+  const first = given == 0 ? 0 : real(h, given)
+  const second = home <= 0 ? 0 : real(h, home)
+  if (first < 0 || second < 0) {
+    return -13
+  }
+  if (linked(h, first) || linked(h, second)) {
+    return -31
+  }
+  const text = rt_text.make(h, profile(0, first, second))
+  profile(text + layout.TEXT, first, second)
+  return text
+}
+
+function profile(out: int, first: int, second: int): int {
+  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))"))
+  if (first == 0 && second == 0) {
+    return at
+  }
+  at = put(out, at, literal("(deny file-read* file-write*"))
+  at = beneath(out, at, first)
+  at = beneath(out, at, second)
+  at = put(out, at, literal(")(deny file-write*"))
+  at = above(out, at, first)
+  at = above(out, at, second)
+  return put(out, at, literal(")"))
+}
+
+function put(out: int, at: int, text: int): int {
+  const size = load(text + layout.LENGTH)
+  if (out != 0) {
+    rt_bytes.copy(out + at, text + layout.TEXT, size)
+  }
+  return at + size
+}
+
+function beneath(out: int, at: int, path: int): int {
+  return path == 0 ? at : quoted(out, put(out, at, literal(" (subpath \"")), path + layout.TEXT, load(path + layout.LENGTH))
+}
+
+function above(out: int, at: int, path: int): int {
+  if (path == 0) {
+    return at
+  }
+  let next = at
+  let i = load(path + layout.LENGTH) - 1
+  while (i > 0) {
+    if (load8(path + layout.TEXT + i) == 47) {
+      next = quoted(out, put(out, next, literal(" (literal \"")), path + layout.TEXT, i)
+    }
+    i -= 1
+  }
+  return quoted(out, put(out, next, literal(" (literal \"")), path + layout.TEXT, 1)
+}
+
+function quoted(out: int, at: int, ptr: int, size: int): int {
+  let next = at
+  for (let i = 0; i < size; i += 1) {
+    const c = load8(ptr + i)
+    if (c == 34 || c == 92) {
+      if (out != 0) {
+        store8(out + next, 92)
+      }
+      next += 1
+    }
+    if (out != 0) {
+      store8(out + next, c)
+    }
+    next += 1
+  }
+  return put(out, next, literal("\")"))
+}
+
+function real(h: int, path: int): int {
+  const fd = retry(5, path + layout.TEXT, 0x1100000, 0)
+  if (fd >= 0) {
+    const named = rt_text.make(h, 1024)
+    const got = syscall(92, fd, 50, named + layout.TEXT, 0, 0, 0)
+    close(fd)
+    if (got >= 0) {
+      store(named + layout.LENGTH, rt_bytes.strlen(named + layout.TEXT))
+      return named
+    }
+  }
+  const size = load(path + layout.LENGTH)
+  let cut = size - 1
+  while (cut >= 0 && load8(path + layout.TEXT + cut) != 47) {
+    cut -= 1
+  }
+  if (size == 0 || cut == size - 1 || size == 1 && load8(path + layout.TEXT) == 46) {
+    return -1
+  }
+  const parent = real(h, cut < 0 ? literal(".") : cut == 0 ? literal("/") : rt_text.from(h, path + layout.TEXT, cut))
+  if (parent < 0) {
+    return parent
+  }
+  const length = load(parent + layout.LENGTH)
+  const slash = length > 1 ? 1 : 0
+  const joined = rt_text.make(h, length + slash + size - cut - 1)
+  rt_bytes.copy(joined + layout.TEXT, parent + layout.TEXT, length)
+  store8(joined + layout.TEXT + length, 47)
+  rt_bytes.copy(joined + layout.TEXT + length + slash, path + layout.TEXT + cut + 1, size - cut - 1)
+  return joined
+}
+
+function linked(h: int, folder: int): bool {
+  if (folder == 0) {
+    return false
+  }
+  const state = rt_heap.alloc(h, 8192)
+  const facts = rt_heap.alloc(h, 144)
+  let name = entry(folder + layout.TEXT, state)
+  while (name > 0) {
+    if (syscall(470, load(state) - 1, name, facts, 0x20, 0, 0) == 0 && (load(facts) >> 32 & 0xf000) != 0x4000 && (load(facts) >> 48 & 0xffff) > 1) {
+      close(load(state) - 1)
+      return true
+    }
+    name = entry(folder + layout.TEXT, state)
+  }
+  return false
 }
 
 function shield(h: int): int {
