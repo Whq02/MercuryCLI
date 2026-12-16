@@ -7,9 +7,25 @@ function raw(ty: string): bool {
   return ty == VALUE || ty == typekey.base(VALUE)
 }
 
+function given(t: schema.Tree, left: int): bool {
+  const at = t.cursor + 1
+  const owner = t.nodes[left].tag == tag.MEMBER ? t.nodes[t.nodes[left].kids[0]].text : ""
+  const name = t.nodes[left].text
+  const reader = owner == "json" || owner == "JSON" || t.nodes[left].tag == tag.NAME && name != "parse" && name != "read"
+  return reader && calls.spelled("json", name) == "parse" && (t.sites[at] & 7) == tokenkind.ID && t.tokens[at + 1] == lex.GT && t.tokens[at + 2] == lex.LP
+}
+
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  const decl = t.nodes[id].kids.length == 2 && expected != "" && !raw(expected) ? make(t, b, expected) : -1
+  const given = t.nodes[id].text
+  const want = given == "" ? expected : typekey.qualify(t, b, id, s.module, given)
+  if (t.nodes[id].kids.length != 2 || want == "" || raw(want) || bindings.found(b, "json.parse") < 0) {
+    return ""
+  }
+  const decl = make(t, b, want)
   if (decl < 0) {
+    if (given != "") {
+      diag.reject(t, b, id, "json.parse cannot read " + given)
+    }
     return ""
   }
   expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)

@@ -51,6 +51,9 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (spelling == "BadJson" || spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid") {
     return "json.BadJson"
   }
+  if (spelling == "Json") {
+    return "json.Value"
+  }
   const listed = known(dot < 0 ? "" : spelling.slice(0, dot), name)
   if (listed == spelling) {
     return named("faults", name)
