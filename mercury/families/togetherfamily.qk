@@ -1,0 +1,32 @@
+function choose(model: string): route.Target | null {
+  const wanted = model.toLowerCase()
+  for (const id of [
+    "deepseek-ai/DeepSeek-V4.1-Flash",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017-spot",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "elorian-labs/glimpse-1.0",
+    "meta-models/Muse-Glimmer-30B",
+    "meta-models/Muse-Spark-Open-816B-A42B",
+    "MiniMaxAI/MiniMax-M3.1-Flash",
+    "moonshotai/Kimi-K3",
+    "moonshotai/Kimi-K3.1-Pro",
+    "nvidia/NVIDIA-Nemotron-3.5-Super-VL",
+    "Prism-ML/Ternary-Bonsai-27B",
+    "Qwen/Qwen3.5-9B",
+    "ricursive-ai/Ripple-65B-Preview",
+    "stepfun-ai/Step-5",
+    "tencent/Hy4",
+    "thinkingmachines/Inkling-2-Small",
+    "zai-org/GLM-5.2",
+    "zai-org/GLM-5.3",
+    "zai-org/GLM-5.3-Flash"
+  ]) {
+    if (id.toLowerCase() == wanted) {
+      const effort = id == "zai-org/GLM-5.3" ? "low+medium+high+max" : id == "moonshotai/Kimi-K3" ? "low+high+max" : "noeffort"
+      return { family: "together", wire: "completions", host: "api.together.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: `max_tokens+replay+${effort}` }
+    }
+  }
+  return null
+}
