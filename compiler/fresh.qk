@@ -19,8 +19,8 @@ function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
     changed = false
     for (const root of returned.keys()) {
       const values = returned.get(root)
-      if (values != null && ready.has(root) && !kept(t, b, ready, locals, values)) {
-        ready.delete(root)
+      if (values != null && holds(ready, root) && !kept(t, b, ready, locals, values)) {
+        ready.set(root, false)
         changed = true
       }
     }
@@ -88,11 +88,16 @@ function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int
       return node.text == "await" || node.text == "spawn" || !held(note.ty)
     case tag.CALL:
       if (note.ref >= 0 && t.nodes[note.ref].tag == tag.FN) {
-        return ready.has(note.ref)
+        return holds(ready, note.ref)
       }
       return !held(note.ty) || note.target == builtin.SLICE || note.target == builtin.SPLIT || note.target == builtin.KEYS || note.target == builtin.POP
   }
   return false
+}
+
+function holds(ready: Map<int, bool>, fn: int): bool {
+  const state = ready.get(fn)
+  return state != null && state
 }
 
 function held(ty: string): bool {
