@@ -34,6 +34,18 @@ function alloc(h: int, size: int): int {
   return slab
 }
 
+function resize(h: int, ptr: int, old: int, size: int): int {
+  if (size <= old) {
+    return size < 0 ? rt_fail.stop(4) : ptr
+  }
+  const next = (ptr + size + 15) & -16
+  if (((ptr + old + 15) & -16) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
+    store(h + layout.NEXT, next)
+    return ptr
+  }
+  return rt_bytes.copy(alloc(h, size), ptr, old)
+}
+
 function box(h: int, value: int): int {
   const ptr = alloc(h, layout.FIELDS + 8)
   store(ptr + layout.SHAPE, h + layout.BOX_SHAPE)

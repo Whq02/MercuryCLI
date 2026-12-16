@@ -10,11 +10,10 @@ function spread(h: int, ptr: int, from: int): int {
   const length = load(ptr + layout.LENGTH)
   const count = load(from + layout.LENGTH)
   if (count > 1) {
-    const capacity = load(ptr + layout.CAPACITY) + count - 1
-    const data = rt_heap.alloc(h, capacity * 8)
-    rt_bytes.copy(data, load(ptr + layout.DATA), length * 8)
+    const old = load(ptr + layout.CAPACITY)
+    const capacity = old + count - 1
+    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), old * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
-    store(ptr + layout.DATA, data)
   }
   const at = load(ptr + layout.DATA) + length * 8
   rt_bytes.copy(at, load(from + layout.DATA), count * 8)
@@ -44,10 +43,8 @@ function push(h: int, ptr: int, value: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY)) {
     const capacity = length * 2 + 8
-    const data = rt_heap.alloc(h, capacity * 8)
-    rt_bytes.copy(data, load(ptr + layout.DATA), length * 8)
+    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), length * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
-    store(ptr + layout.DATA, data)
   }
   store(ptr + layout.LENGTH, length + 1)
   return set(ptr, length, value)
