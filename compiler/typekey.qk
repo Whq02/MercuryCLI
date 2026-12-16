@@ -118,9 +118,13 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     if (sig.result != VOID) {
       sig.result = qualify(t, b, id, module, sig.result)
     }
-    for (let i = 0; i < sig.failures.length; i += 1) {
-      sig.failures[i] = qualify(t, b, id, module, sig.failures[i])
+    let failed: string[] = []
+    for (const spelled of sig.failures) {
+      for (const member of failures(b, module, spelled)) {
+        failed.push(qualify(t, b, id, module, member))
+      }
     }
+    sig.failures = failed
     return b.error == "" ? callable(sig) : ""
   }
   if (shape != NAMED) {
