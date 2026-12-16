@@ -21,7 +21,7 @@ function parse(bytes: int[]): Certificate | null {
     return null
   }
   const parts = children(bytes, top)
-  if (tags(parts) != "303003" || bytes[parts[2].start] != 0 || !identifier(bytes, parts[1])) {
+  if (parts.length != 3 || parts[0].tag != 0x30 || parts[1].tag != 0x30 || parts[2].tag != 3 || bytes[parts[2].start] != 0 || !identifier(bytes, parts[1])) {
     return null
   }
   const body = parts[0]
@@ -39,7 +39,7 @@ function parse(bytes: int[]): Certificate | null {
   if (!same(bytes, fields[v].end, fields[v + 1].end, body.end, parts[1].end) || fields[v + 2].start == fields[v + 2].end) {
     return null
   }
-  if (times.length != 2 || !moment(times[0]) || !moment(times[1]) || tags(spki) != "3003" || !identifier(bytes, spki[0]) || bytes[spki[1].start] != 0) {
+  if (times.length != 2 || !moment(times[0]) || !moment(times[1]) || spki.length != 2 || spki[0].tag != 0x30 || spki[1].tag != 3 || !identifier(bytes, spki[0]) || bytes[spki[1].start] != 0) {
     return null
   }
   const bits = spki[1]
@@ -51,11 +51,11 @@ function parse(bytes: int[]): Certificate | null {
   switch (spell(bytes, fields[v + 5].start, spki[0].end)) {
     case "300d06092a864886f70d0101010500":
       const pair = items(bytes, bits.start + 1, bits.end)
-      if (tags(pair) != "30") {
+      if (pair.length != 1 || pair[0].tag != 0x30) {
         return null
       }
       const numbers = children(bytes, pair[0])
-      if (tags(numbers) != "0202") {
+      if (numbers.length != 2 || numbers[0].tag != 2 || numbers[1].tag != 2) {
         return null
       }
       const n = der.uint(bytes, numbers[0])
@@ -82,7 +82,7 @@ function parse(bytes: int[]): Certificate | null {
   let extensions: Extension[] = []
   if (fields.length == 8) {
     const wrap = children(bytes, fields[7])
-    if (tags(wrap) != "30" || wrap[0].start == wrap[0].end) {
+    if (wrap.length != 1 || wrap[0].tag != 0x30 || wrap[0].start == wrap[0].end) {
       return null
     }
     let seen: Map<string, bool> = new Map()
@@ -171,7 +171,7 @@ function same(bytes: int[], at: int, end: int, from: int, until: int): bool {
 }
 
 function identifier(bytes: int[], item: der.Item): bool {
-  const parts = items(bytes, item.start, item.end)
+  const parts = children(bytes, item)
   return parts.length > 0 && parts.length < 3 && parts[0].tag == 6
 }
 
@@ -180,17 +180,28 @@ function moment(item: der.Item): bool {
 }
 
 function extension(bytes: int[], item: der.Item): Extension | null {
-  const parts = items(bytes, item.start, item.end)
-  const shape = tags(parts)
-  if (item.tag != 0x30 || (shape != "0604" && shape != "060104")) {
+  if (item.tag != 0x30) {
     return null
   }
-  const id = der.oid(bytes, parts[0])
-  const value = parts[parts.length - 1]
-  if (id == null || (parts.length == 3 && bytes[parts[1].start] == 0)) {
+  const parts = children(bytes, item)
+  const count = parts.length
+  if ((count != 2 && count != 3) || parts[0].tag != 6 || parts[count - 1].tag != 4 || (count == 3 && (parts[1].tag != 1 || bytes[parts[1].start] == 0))) {
     return null
   }
-  return { id: id, critical: parts.length == 3, value: bytes.slice(value.start, value.end) }
+  const id = known(bytes, parts[0])
+  if (id == null) {
+    return null
+  }
+  const value = parts[count - 1]
+  return { id: id, critical: count == 3, value: bytes.slice(value.start, value.end) }
+}
+
+function known(bytes: int[], oid: der.Item): string | null {
+  const at = oid.start
+  if (oid.end - at == 3 && bytes[at] == 85 && bytes[at + 1] == 29 && bytes[at + 2] < 128) {
+    return `2.5.29.${bytes[at + 2]}`
+  }
+  return der.oid(bytes, oid)
 }
 
 function algorithm(spelled: string): string {
