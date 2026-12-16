@@ -313,16 +313,16 @@ function named(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, f
 }
 
 function braced(ty: string): bool {
-  return ty.startsWith("{") && ty.slice(ty.length - 1, ty.length) == "}"
+  return ty.startsWith("{") && ty.endsWith("}")
 }
 
 function flat(t: schema.Tree, ty: string): string {
-  const open = ty.indexOf("{")
-  if (open < 0) {
-    return ty
+  let open = 0
+  while (open < ty.length && ty[open] != "{") {
+    open = (ty[open] == "\"" ? typekey.closing(ty, open) : open) + 1
   }
-  const close = ty.indexOf("}")
-  const decl = parseInt(ty.slice(open + 1, close))
+  const close = open + ty.slice(open, ty.length).indexOf("}")
+  const decl = open < close ? parseInt(ty.slice(open + 1, close)) : null
   if (decl == null) {
     return ty
   }
