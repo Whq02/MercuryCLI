@@ -21,7 +21,7 @@ function declaration(mut t: schema.Tree): int {
     const fn = functionDecl(t)
     if (t.error == "") {
       const inner = t.nodes[fn].tag == tag.GENERIC ? t.nodes[fn].kids[0] : fn
-      t.nodes[t.nodes[inner].kids[2]].tok = t.sites[marker]
+      t.nodes[t.nodes[inner].kids[2]].tok = (t.tokens[marker] >> 24)
       t.nodes[t.nodes[inner].kids[2]].text = "door"
     }
     return fn
@@ -71,7 +71,7 @@ function functionDecl(mut t: schema.Tree): int {
   children[3] = stmtparse.block(t)
   const id = ast.word(t, tag.FN, at, children)
   if (t.inferred.size > 0) {
-    const inferred = t.inferred.get(t.sites[at])
+    const inferred = t.inferred.get((t.tokens[at] >> 24))
     if (inferred != null) {
       for (const key of typekey.members(inferred)) {
         const failure = ast.leaf(t, tag.TYPE_NAME, key, at)
@@ -114,7 +114,7 @@ function fields(mut t: schema.Tree, params: bool): int {
     if (absent) {
       t.nodes[ty].text = typekey.optional(t.nodes[ty].text)
     } else if (params && t.inferred.size > 0) {
-      const inferred = t.inferred.get(t.sites[at])
+      const inferred = t.inferred.get((t.tokens[at] >> 24))
       if (inferred != null && typekey.form(t.nodes[ty].text) == typekey.FUNCTION) {
         let sig = typekey.signature(t.nodes[ty].text)
         for (const key of typekey.members(inferred)) {
@@ -123,7 +123,7 @@ function fields(mut t: schema.Tree, params: bool): int {
         t.nodes[ty].text = typekey.callable(sig)
       }
     }
-    items.push(ast.word(t, params && t.changing.size > 0 && t.changing.has(t.sites[at]) ? tag.MUT_PARAM : kind, at, [ty]))
+    items.push(ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, [ty]))
     if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, close)
       break
@@ -263,7 +263,7 @@ function plain(mut t: schema.Tree): string {
   } else if (syntax.kind(t) == tokenkind.STRING) {
     let texts: string[] = [syntax.text(t)]
     syntax.take(t)
-    while (syntax.sees(t, lex.OR) && (t.sites[t.cursor + 1] & 7) == tokenkind.STRING) {
+    while (syntax.sees(t, lex.OR) && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.STRING) {
       syntax.take(t)
       texts.push(syntax.text(t))
       syntax.take(t)
@@ -272,7 +272,7 @@ function plain(mut t: schema.Tree): string {
   } else {
     const first = syntax.name(t)
     const word = syntax.at(t, first)
-    spelling = word == "number" && t.floated.size > 0 && t.floated.has(t.sites[first]) ? typekey.FLOAT : word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
+    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? typekey.FLOAT : word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
     if ((word == "Map" || word == "Record") && syntax.eat(t, lex.LT)) {
       const keyType = spell(t)
       syntax.want(t, lex.COMMA)
@@ -294,7 +294,7 @@ function plain(mut t: schema.Tree): string {
         spelling = `${spelling}<${args.join(",")}${failed.length == 0 ? "" : jobtypes.FAILS + failed.join(jobtypes.OR)}>`
       }
     }
-    if (syntax.sees(t, lex.LB) && (t.sites[t.cursor + 1] & 7) == tokenkind.STRING) {
+    if (syntax.sees(t, lex.LB) && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.STRING) {
       syntax.advance(t, 1)
       spelling = typekey.indexed(spelling, syntax.text(t))
       syntax.take(t)
@@ -333,10 +333,10 @@ function functionType(mut t: schema.Tree): string {
 
 function close(mut t: schema.Tree) {
   const text = syntax.text(t)
-  if (t.tokens[t.cursor] == lex.SHR_SET) {
-    t.tokens[t.cursor] = lex.GE
+  if ((t.tokens[t.cursor] & 16777215) == lex.SHR_SET) {
+    t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | (lex.GE)
   } else if (text == ">>" || text == ">=") {
-    t.tokens[t.cursor] = syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.generated(t, text.slice(1, text.length))
+    t.tokens[t.cursor] = t.tokens[t.cursor] >> 24 << 24 | (syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.generated(t, text.slice(1, text.length)))
   } else {
     syntax.want(t, lex.GT)
   }

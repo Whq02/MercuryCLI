@@ -2,7 +2,7 @@ const NUMERAL = "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h"
 
 function primary(mut t: schema.Tree, code: int): int {
   const tok = t.cursor
-  const kind = t.sites[tok] & 7
+  const kind = (t.tokens[tok] >> 24) & 7
   if (kind == tokenkind.STRING) {
     return literal(t)
   }
@@ -13,7 +13,7 @@ function primary(mut t: schema.Tree, code: int): int {
     return number(t, -1)
   }
   if (code == lex.LP) {
-    if (t.tokens[tok + 1] == lex.RP || ((t.sites[tok + 1] & 7) == tokenkind.ID && (t.tokens[tok + 2] == lex.COMMA || (t.tokens[tok + 2] == lex.RP && t.tokens[tok + 3] == lex.ARROW)))) {
+    if ((t.tokens[tok + 1] & 16777215) == lex.RP || (((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID && ((t.tokens[tok + 2] & 16777215) == lex.COMMA || ((t.tokens[tok + 2] & 16777215) == lex.RP && (t.tokens[tok + 3] & 16777215) == lex.ARROW)))) {
       return lambda(t)
     }
     syntax.advance(t, 1)
@@ -33,7 +33,7 @@ function primary(mut t: schema.Tree, code: int): int {
 function number(mut t: schema.Tree, sign: int): int {
   const tok = t.cursor
   syntax.advance(t, 1)
-  const text = t.words[t.tokens[tok]]
+  const text = t.words[(t.tokens[tok] & 16777215)]
   const x = text.length > 1 && text.charCodeAt(0) == 48 ? text.charCodeAt(1) | 32 : 0
   const radix = x == 120 ? 16 : x == 111 ? 8 : x == 98 ? 2 : 10
   const least = -9223372036854775807 - (sign < 0 ? 0 : 1)
@@ -176,7 +176,7 @@ function items(mut t: schema.Tree, close: int, first: int): int[] {
   }
   while (t.error == "") {
     const tok = t.cursor
-    const code = t.tokens[tok]
+    const code = (t.tokens[tok] & 16777215)
     if (code == close) {
       syntax.advance(t, 1)
       break

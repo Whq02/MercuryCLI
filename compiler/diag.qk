@@ -23,7 +23,7 @@ function at(t: schema.Tree, tok: int, fix: string): string {
 
 function bad(mut t: schema.Tree, tok: int, fix: string) {
   if (t.error == "") {
-    located(t, tok < 0 ? tok : t.sites[tok], fix)
+    located(t, tok < 0 ? tok : (t.tokens[tok] >> 24), fix)
   }
 }
 

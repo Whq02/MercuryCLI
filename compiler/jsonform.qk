@@ -14,8 +14,8 @@ function given(mut t: schema.Tree, left: int): bool {
   let at = t.cursor + 1
   let depth = 0
   while (reader && depth >= 0) {
-    const kind = t.sites[at] & 7
-    const op = kind == tokenkind.PUNCT ? t.tokens[at] : -1
+    const kind = (t.tokens[at] >> 24) & 7
+    const op = kind == tokenkind.PUNCT ? (t.tokens[at] & 16777215) : -1
     if (kind != tokenkind.ID && kind != tokenkind.STRING && op != lex.DOT && op != lex.COMMA && op != lex.OR && op != lex.LB && op != lex.RB && op != lex.LC && op != lex.RC && op != lex.COLON && op != lex.QUESTION && op != lex.LT && op != lex.GT && op != lex.SHR) {
       return false
     }
@@ -25,7 +25,7 @@ function given(mut t: schema.Tree, left: int): bool {
       lexer.ensure(t, at)
     }
   }
-  return reader && depth == -1 && at > t.cursor + 2 && t.tokens[at] == lex.LP
+  return reader && depth == -1 && at > t.cursor + 2 && (t.tokens[at] & 16777215) == lex.LP
 }
 
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {

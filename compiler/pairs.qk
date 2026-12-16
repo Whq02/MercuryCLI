@@ -44,8 +44,8 @@ function each(mut t: schema.Tree): int {
     own.push(body)
     return ast.at(t, tag.FOR_OF, `[${open}]`, open, [iterable, ast.at(t, tag.BLOCK, "", open, own)])
   }
-  const first = reads[0] < 0 ? t.sites[open] : t.nodes[reads[0]].tok
-  const second = ast.add(t, tag.CONST_DECL, reads[1] < 0 ? `[${open}]` : t.nodes[reads[1]].text, reads[1] < 0 ? t.sites[open] : t.nodes[reads[1]].tok, [-1, -1])
+  const first = reads[0] < 0 ? (t.tokens[open] >> 24) : t.nodes[reads[0]].tok
+  const second = ast.add(t, tag.CONST_DECL, reads[1] < 0 ? `[${open}]` : t.nodes[reads[1]].text, reads[1] < 0 ? (t.tokens[open] >> 24) : t.nodes[reads[1]].tok, [-1, -1])
   let inner: int[] = []
   for (const item of own) {
     if (item != reads[0] && item != reads[1]) {
@@ -67,7 +67,7 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
     } else if (syntax.eat(t, lex.SPREAD)) {
       const name = syntax.name(t)
       const tail = ast.at(t, tag.MEMBER, "slice", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open)])
-      rest = local(t, fixed, name, ast.add(t, tag.CALL, "", t.sites[tok], [tail, ast.leaf(t, tag.INTEGER, `${reads.length}`, tok)]))
+      rest = local(t, fixed, name, ast.add(t, tag.CALL, "", (t.tokens[tok] >> 24), [tail, ast.leaf(t, tag.INTEGER, `${reads.length}`, tok)]))
       own.push(rest)
       named = true
       if (!syntax.eat(t, lex.RB)) {

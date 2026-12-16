@@ -1,17 +1,17 @@
 function ahead(mut t: schema.Tree): bool {
-  if (t.tokens[t.cursor + 1] != lex.LP) {
+  if ((t.tokens[t.cursor + 1] & 16777215) != lex.LP) {
     return false
   }
   let depth = 0
   let at = t.cursor + 1
-  while ((t.sites[at] & 7) != tokenkind.EOF) {
-    depth += t.tokens[at] == lex.LP ? 1 : t.tokens[at] == lex.RP ? -1 : 0
+  while (((t.tokens[at] >> 24) & 7) != tokenkind.EOF) {
+    depth += (t.tokens[at] & 16777215) == lex.LP ? 1 : (t.tokens[at] & 16777215) == lex.RP ? -1 : 0
     at += 1
     if (at >= t.ready) {
       lexer.ensure(t, at)
     }
     if (depth == 0) {
-      return t.tokens[at] == lex.LC
+      return (t.tokens[at] & 16777215) == lex.LC
     }
   }
   return false

@@ -174,13 +174,13 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     lexer.begin(t, unit)
     let parts: string[] = []
     while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
-      const from = ((t.sites[t.cursor] >> 3) - t.starts[unit])
+      const from = (((t.tokens[t.cursor] >> 24) >> 3) - t.starts[unit])
       const root = declparse.declaration(t)
       syntax.end(t)
       if (t.error == "") {
         bindings.root(t, b, root, unit)
         if (t.nodes[root].tag == tag.TYPE_DECL) {
-          parts.push(t.files[unit].text.slice(from, ((t.sites[t.cursor] >> 3) - t.starts[unit])))
+          parts.push(t.files[unit].text.slice(from, (((t.tokens[t.cursor] >> 24) >> 3) - t.starts[unit])))
         }
       }
     }

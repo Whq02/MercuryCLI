@@ -194,20 +194,21 @@ function intern(mut t: schema.Tree, text: string): int {
 
 function store(mut t: schema.Tree, text: string): int {
   const id = t.words.length
+  if (id == 16777215) {
+    diag.bad(t, -1, "name fewer than 16777215 words in one program")
+  }
   t.words.push(text)
   t.homes.push(-1)
   return id
 }
 
 function push(mut t: schema.Tree, kind: int, id: int, at: int) {
-  const site = (at << 3) | kind
+  const token = (at << 3 | kind) << 24 | id
   const i = t.ready
   if (i < t.tokens.length) {
-    t.tokens[i] = id
-    t.sites[i] = site
+    t.tokens[i] = token
   } else {
-    t.tokens.push(id)
-    t.sites.push(site)
+    t.tokens.push(token)
   }
   t.ready = i + 1
 }

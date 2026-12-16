@@ -1,9 +1,9 @@
 function expr(mut t: schema.Tree, floor: int): int {
   const start = t.cursor
-  const written = t.tokens[start]
+  const written = (t.tokens[start] & 16777215)
   const code = written >= lex.START && written <= lex.WAIT ? job(t, start, written) : written
   let left = -1
-  const site = t.sites[start]
+  const site = (t.tokens[start] >> 24)
   let suffix = code
   if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
     suffix = 0
@@ -35,7 +35,7 @@ function expr(mut t: schema.Tree, floor: int): int {
     left = ast.leaf(t, tag.MAP_LIT, "", start)
   } else if (code == lex.MATCH && matching.ahead(t)) {
     left = matching.parse(t, true)
-  } else if (t.tokens[start + 1] == lex.ARROW) {
+  } else if ((t.tokens[start + 1] & 16777215) == lex.ARROW) {
     left = atoms.lambda(t)
   } else {
     syntax.advance(t, 1)
@@ -49,7 +49,7 @@ function expr(mut t: schema.Tree, floor: int): int {
   let family = floor
   while (t.error == "") {
     const tok = t.cursor
-    const op = t.tokens[tok]
+    const op = (t.tokens[tok] & 16777215)
     if (op < lex.DOT) {
       break
     }
@@ -85,12 +85,12 @@ function expr(mut t: schema.Tree, floor: int): int {
       suffix = op
       continue
     }
-    if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && (t.sites[tok + 1] & 7) == tokenkind.ID) {
+    if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && ((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID) {
       syntax.advance(t, 1)
       const named = t.cursor
       let spelling = syntax.at(t, named)
       syntax.advance(t, 1)
-      while (t.tokens[t.cursor] == lex.DOT && (t.sites[t.cursor + 1] & 7) == tokenkind.ID) {
+      while ((t.tokens[t.cursor] & 16777215) == lex.DOT && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID) {
         spelling = spelling + "." + syntax.at(t, t.cursor + 1)
         syntax.advance(t, 2)
       }
@@ -126,18 +126,18 @@ function expr(mut t: schema.Tree, floor: int): int {
       }
       const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : expr(t, op == lex.POW ? kind - 1 : kind)
       const word = op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
-      left = ast.put(t, tag.BINARY, word, -1, t.sites[tok], [left, right])
+      left = ast.put(t, tag.BINARY, word, -1, (t.tokens[tok] >> 24), [left, right])
     }
   }
   return left
 }
 
 function job(mut t: schema.Tree, at: int, written: int): int {
-  if ((t.sites[at] & 7) != tokenkind.ID) { return written }
-  const next = t.tokens[at + 1]
+  if (((t.tokens[at] >> 24) & 7) != tokenkind.ID) { return written }
+  const next = (t.tokens[at + 1] & 16777215)
   if (written == lex.WAIT) {
-    if (next != lex.LB || at + 3 >= t.tokens.length || t.tokens[at + 3] != lex.COMMA || (t.sites[at + 2] & 7) != tokenkind.ID) { return written }
-  } else if ((t.sites[at + 1] & 7) != tokenkind.ID || next < lex.START) {
+    if (next != lex.LB || at + 3 >= t.tokens.length || (t.tokens[at + 3] & 16777215) != lex.COMMA || ((t.tokens[at + 2] >> 24) & 7) != tokenkind.ID) { return written }
+  } else if (((t.tokens[at + 1] >> 24) & 7) != tokenkind.ID || next < lex.START) {
     return written
   }
   t.cursor = at + 1

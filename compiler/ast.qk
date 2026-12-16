@@ -1,18 +1,18 @@
 function leaf(mut t: schema.Tree, kind: int, text: string, tok: int): int {
-  return put(t, kind, text, named(t, kind, text), t.sites[tok], t.emptyKids)
+  return put(t, kind, text, named(t, kind, text), (t.tokens[tok] >> 24), t.emptyKids)
 }
 
 function at(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
-  return put(t, kind, text, named(t, kind, text), t.sites[tok], kids)
+  return put(t, kind, text, named(t, kind, text), (t.tokens[tok] >> 24), kids)
 }
 
 function branch(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
-  return put(t, kind, "", -1, t.sites[tok], kids)
+  return put(t, kind, "", -1, (t.tokens[tok] >> 24), kids)
 }
 
 function word(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
-  const name = t.tokens[tok]
-  return put(t, kind, t.words[name], name, t.sites[tok], kids)
+  const name = (t.tokens[tok] & 16777215)
+  return put(t, kind, t.words[name], name, (t.tokens[tok] >> 24), kids)
 }
 
 function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
