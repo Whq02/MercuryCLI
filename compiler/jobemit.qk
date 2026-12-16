@@ -72,32 +72,78 @@ function fingerprint(t: schema.Tree): int {
   return bits
 }
 
-function finish(t: schema.Tree, mut p: schema.Piece) {
+function finish(t: schema.Tree, b: schema.Table, mut wanted: string[], mut p: schema.Piece) {
   const ok = ilist.label(p)
-  const other = ilist.label(p)
+  const quiet = ilist.label(p)
   const result = ilist.temp(p)
+  const lost = ilist.temp(p)
   ilist.heap(p)
   ilist.call(p, "rt_job.outcome", 1)
   ilist.save(p, result)
   ilist.heap(p)
+  ilist.call(p, "rt_job.lost", 1)
+  ilist.save(p, lost)
+  ilist.heap(p)
   ilist.call(p, "rt_job.finish", 1)
   ilist.load(p, result)
+  ilist.zero(p, quiet)
+  ilist.drop(p)
+  interrupted(t, p, result)
+  ilist.load(p, result)
+  ilist.raise(p)
+  ilist.here(p, quiet)
+  ilist.load(p, lost)
   ilist.zero(p, ok)
   ilist.drop(p)
-  ilist.load(p, result)
+  interrupted(t, p, lost)
+  for (const decl of failing(t, b)) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      const next = ilist.label(p)
+      ilist.load(p, lost)
+      ilist.read(p)
+      ilist.shape(p, arm)
+      ilist.binary(p, "==")
+      ilist.zero(p, next)
+      lower.record(t, b, p, wanted, arm, decl, lost, true)
+      ilist.here(p, next)
+    }
+  }
+  ilist.number(p, 1)
+  ilist.finish(p)
+  ilist.here(p, ok)
+  ilist.finish(p)
+}
+
+function interrupted(t: schema.Tree, mut p: schema.Piece, slot: int) {
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Interrupted" && bindings.moduleOf(t, root) == "rt_job") {
-      ilist.dup(p)
+      const other = ilist.label(p)
+      ilist.load(p, slot)
       ilist.read(p)
       ilist.shape(p, ast.typeDeclArms(t, root)[0])
       ilist.binary(p, "==")
       ilist.zero(p, other)
+      ilist.load(p, slot)
       ilist.call(p, "rt_job.report", 1)
       ilist.finish(p)
+      ilist.here(p, other)
     }
   }
-  ilist.here(p, other)
-  ilist.raise(p)
-  ilist.here(p, ok)
-  ilist.finish(p)
+}
+
+function failing(t: schema.Tree, b: schema.Table): int[] {
+  let known: Map<int, bool> = new Map()
+  let decls: int[] = []
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn") {
+      for (const key of jobtypes.failures(b.byNode[id].ty)) {
+        const decl = b.symbols.get(key)
+        if (decl != null && bindings.moduleOf(t, decl) != "rt_job" && !known.has(decl)) {
+          known.set(decl, true)
+          decls.push(decl)
+        }
+      }
+    }
+  }
+  return decls
 }

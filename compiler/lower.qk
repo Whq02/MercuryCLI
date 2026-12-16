@@ -23,11 +23,11 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
       shapes.push({ id: arm, keys: keys, heap: heap })
     }
   }
+  doorwrap.lower(t, b, functions)
+  jobs.lower(t, b, wanted, functions)
   for (let i = 0; i < wanted.length; i += 1) {
     functions.push(shown(t, b, wanted, wanted[i]))
   }
-  doorwrap.lower(t, b, functions)
-  jobs.lower(t, functions)
   return { functions: functions, shapes: shapes }
 }
 

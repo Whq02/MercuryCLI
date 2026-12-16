@@ -11,7 +11,8 @@ const LIVE = 40
 const PENDING = 48
 const SHAPES = 56
 const ATOMIC = 64
-const POOL = 72
+const FAILED = 72
+const POOL = 80
 
 const SERIAL = 8
 const MEMBERS = 16
@@ -21,9 +22,10 @@ const VALUE = 8
 const ID = 16
 const NEXT = 24
 const WAITING = 32
-const LAST = 40
+const LOST = 40
 const FAULT = 48
 const GROUP = 56
+const SEEN = 64
 
 const PC = 8
 const PARENT = 16
@@ -99,7 +101,7 @@ function group(h: int): int {
 
 function create(h: int, f: int, g: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 64)
+  const task = rt_heap.alloc(h, 72)
   const serial = load(g + SERIAL) + 1
   store(g + SERIAL, serial)
   store(g + MEMBERS, load(g + MEMBERS) + 1)
@@ -198,6 +200,7 @@ function join(h: int, f: int, source: int, pc: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   store(f + PC, pc)
+  store(source + SEEN, 1)
   if (load(source + FRAME) == 0) {
     return deliver(state, task, source)
   }
@@ -221,7 +224,10 @@ function settle(h: int, state: int, task: int, value: int): int {
     waiter = rest
   }
   store(task + WAITING, 0)
-  store(task + LAST, 0)
+  if (load(task + FAULT) != 0 && load(task + SEEN) == 0 && task != load(state + ROOT)) {
+    store(task + LOST, load(state + FAILED))
+    store(state + FAILED, task)
+  }
   return 0
 }
 
@@ -343,6 +349,18 @@ function fault(operation: int): Interrupted {
 
 function outcome(h: int): int {
   return load(load(load(h + STATE) + ROOT) + FAULT)
+}
+
+function lost(h: int): int {
+  let failure = 0
+  let task = load(load(h + STATE) + FAILED)
+  while (task != 0) {
+    if (load(task + SEEN) == 0) {
+      failure = load(task + FAULT)
+    }
+    task = load(task + LOST)
+  }
+  return failure
 }
 
 function report(lost: Interrupted): int uses screen {

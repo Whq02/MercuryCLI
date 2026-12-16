@@ -34,13 +34,21 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
     }
     return
   }
+  if (spawns(t, id)) {
+    const call = ast.unaryOperand(t, id)
+    inspect(t, b, fn, allowed, call, b.byNode[call].ref)
+    for (const kid of launched(t, id)) {
+      walk(t, b, fn, allowed, kid)
+    }
+    return
+  }
   if (kind == tag.CALL || kind == tag.FOR_OF) {
     inspect(t, b, fn, allowed, id, b.byNode[id].ref)
   }
   if (kind == tag.FOR_OF) {
     inspect(t, b, fn, allowed, id, bindings.found(b, b.byNode[id].target))
   }
-  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF) {
+  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF || awaits(t, id)) {
     for (const failure of thrown(t, b, id)) {
       cover(t, b, fn, allowed, id, failure)
     }
@@ -70,8 +78,14 @@ function raised(t: schema.Tree, mut b: schema.Table, id: int, mut found: Map<str
     }
     return
   }
+  if (spawns(t, id)) {
+    for (const kid of launched(t, id)) {
+      raised(t, b, kid, found)
+    }
+    return
+  }
   const kind = t.nodes[id].tag
-  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF) {
+  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF || awaits(t, id)) {
     for (const key of thrown(t, b, id)) {
       found.set(key, true)
     }
@@ -84,6 +98,9 @@ function raised(t: schema.Tree, mut b: schema.Table, id: int, mut found: Map<str
 function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   if (t.nodes[id].tag == tag.FAIL_STMT) {
     return typekey.members(b.byNode[id].ty)
+  }
+  if (awaits(t, id)) {
+    return jobtypes.failures(b.byNode[ast.unaryOperand(t, id)].ty)
   }
   let found: string[] = []
   const callee = b.byNode[id].ref
@@ -235,6 +252,22 @@ function parts(t: schema.Tree, id: int): int[] {
       return prepend(ast.callCallee(t, id), ast.callArguments(t, id))
   }
   return t.nodes[id].kids
+}
+
+function spawns(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn"
+}
+
+function awaits(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "await"
+}
+
+function launched(t: schema.Tree, id: int): int[] {
+  let kids = parts(t, ast.unaryOperand(t, id))
+  for (let i = 1; i < t.nodes[id].kids.length; i += 1) {
+    kids.push(t.nodes[id].kids[i])
+  }
+  return kids
 }
 
 function prepend(first: int, rest: int[]): int[] {
