@@ -2,7 +2,7 @@ function choose(model: string): route.Target | null {
   for (const row of [["MiniMax-M4", "replay+low+medium+high+xhigh+max"], ["MiniMax-M4-Highspeed", "replay+noimage+low+medium+high+xhigh+max"],
     ["MiniMax-M3.1-Flash", "replay+low+medium+high+xhigh+max"], ["DeepSeek-Flash", "replay+none+low+medium+high+xhigh+max"], ["MiniMax-M3", "replay+none"]]) {
     if (row[0].toLowerCase() == model.toLowerCase()) {
-      return { family: "minimax", wire: "completions", host: "api.minimax.io", port: 443, path: "/v1/chat/completions", model: row[0], auth: "bearer", variant: row[1] }
+      return { family: "minimax", wire: "completions", host: "api.minimax.io", port: 443, path: "/v1/chat/completions", model: row[0], auth: "bearer", variant: "autotool+" + row[1] }
     }
   }
   return null
