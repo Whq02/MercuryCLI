@@ -95,10 +95,7 @@ function copyFields(t: schema.Tree, b: schema.Table, mut f: Flow, actual: string
 }
 
 function check(t: schema.Tree, mut b: schema.Table) {
-  let sources = 0
-  for (let i = 0; i < t.nodes.length; i += 1) {
-    if (t.nodes[i].tag == tag.CALL) { sources = sources | origin(t.nodes[i].target) }
-  }
+  const sources = b.sources
   if (sources == 0) { return }
   let zero: int[] = []
   let marks: Mark[] = []

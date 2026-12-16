@@ -66,6 +66,7 @@ type Table = {
   wrote: int,
   locals: int[],
   escaping: Map<int, bool>,
+  sources: int,
   needed: int[],
   callbacks: Map<int, int>,
   effectError: string,

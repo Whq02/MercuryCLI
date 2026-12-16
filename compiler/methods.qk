@@ -183,7 +183,9 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   b.needed.push(id)
   const timed = doortable.find(t.doors, op + ".timed")
   if (plain.env || timed.takes.length == 2) {
-    return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
+    const made = lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
+    b.sources = b.sources | secrecy.origin(t.nodes[id].target)
+    return made
   }
   let forms: overloads.Form[] = []
   const count = ast.callArguments(t, id).length
@@ -208,6 +210,7 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     forms.push({ name: op, takes: timed.takes, target: "#" + timed.name, gives: timed.gives })
   }
   const gives = overloads.resolve(t, b, s, id, forms)
+  b.sources = b.sources | secrecy.origin(t.nodes[id].target)
   if (t.floated.has(t.nodes[id].tok) && typekey.absent(gives)) {
     t.nodes[id].convert = builtin.UNSET
     return typekey.base(gives)
