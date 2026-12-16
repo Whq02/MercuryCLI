@@ -7,12 +7,20 @@ const LIST = "list"
 const MAP = "map"
 const OPTIONAL = "optional"
 const NAMED = "named"
+const FUNCTION = "function"
+const SPACE = 32
+const LEFT = 40
 const RIGHT = 41
 const COMMA = 44
+const LESS = 60
+const EQUALS = 61
 const MORE = 62
+const LETTER_F = 102
 const CLOSE = 93
 const BAR = 124
 const BRACE = 123
+
+type Signature = { params: string[], result: string, doors: string[], failures: string[] }
 
 function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
   if (t.nodes[id].tag == tag.KIND_TYPE) {
@@ -102,6 +110,19 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     diag.reject(t, b, id, "remove void: it names no type")
     return ""
   }
+  if (shape == FUNCTION) {
+    let sig = signature(spelling)
+    for (let i = 0; i < sig.params.length; i += 1) {
+      sig.params[i] = qualify(t, b, id, module, sig.params[i])
+    }
+    if (sig.result != VOID) {
+      sig.result = qualify(t, b, id, module, sig.result)
+    }
+    for (let i = 0; i < sig.failures.length; i += 1) {
+      sig.failures[i] = qualify(t, b, id, module, sig.failures[i])
+    }
+    return b.error == "" ? callable(sig) : ""
+  }
   if (shape != NAMED) {
     return spelling
   }
@@ -160,6 +181,72 @@ function record(t: schema.Tree, mut b: schema.Table, module: string, spelling: s
 
 function members(key: string): string[] {
   return key == "" ? [] : key.split(" or ")
+}
+
+function signature(key: string): Signature {
+  let found: Signature = { params: [], result: "", doors: [], failures: [] }
+  let depth = 0
+  let part = 0
+  let start = 2
+  for (let i = 2; i < key.length; i += 1) {
+    const c = key.charCodeAt(i)
+    if (c == LEFT || c == LESS) {
+      depth += 1
+    } else if (depth > 0) {
+      if (c == RIGHT || (c == MORE && key.charCodeAt(i - 1) != EQUALS)) {
+        depth -= 1
+      }
+    } else if (c == RIGHT || c == SPACE || (c == COMMA && part % 2 == 0) || (c == BAR && part == 3)) {
+      const piece = key.slice(start, i)
+      if (part == 1) {
+        found.result = piece
+      } else if (part == 2) {
+        found.doors.push(piece)
+      } else if (part == 3) {
+        found.failures.push(piece)
+      } else if (piece.length > 0) {
+        found.params.push(piece)
+      }
+      if (c == SPACE) {
+        part = key.charCodeAt(i + 1) == LETTER_F ? 3 : 2
+        i += part + 3
+      } else if (part == 0 && c == RIGHT) {
+        part = 1
+        i += 2
+      }
+      start = i + 1
+    }
+  }
+  return found
+}
+
+function callable(sig: Signature): string {
+  let key = `((${sig.params.join(",")})=>${sig.result}`
+  if (sig.doors.length > 0) {
+    key = `${key} uses ${sorted(sig.doors).join(",")}`
+  }
+  if (sig.failures.length > 0) {
+    key = `${key} fails ${sorted(sig.failures).join("|")}`
+  }
+  return key + ")"
+}
+
+function sorted(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    let i = out.length
+    while (i > 0 && out[i - 1] > item) {
+      i -= 1
+    }
+    if (i == 0 || out[i - 1] != item) {
+      out.push(item)
+      for (let j = out.length - 1; j > i; j -= 1) {
+        out[j] = out[j - 1]
+      }
+      out[i] = item
+    }
+  }
+  return out
 }
 
 function base(name: string): string {
@@ -222,6 +309,9 @@ function form(name: string): string {
     }
     if (last == MORE) {
       return name.charCodeAt(0) == 74 ? "job" : MAP
+    }
+    if (last == RIGHT) {
+      return FUNCTION
     }
     if (absent(name)) {
       return OPTIONAL

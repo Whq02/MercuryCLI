@@ -210,5 +210,5 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - A program's own door: `door function ask(q: Question): Answer uses network, random, clock, secrets fails Unreachable` is written down as one call, its arguments and its result. Nothing it does inside is written down. `secrets` hands out sign-in material from this machine and is called only inside a `door function`, so a secret is never in a record.
 - Absent: `name?: T`, `x?.field`, `a ?? b`.
 - Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `Name { fields }` for a record of type `Name`, `"red" | "green"` as a type, record types written in place, `<T>`.
-- Functions as values: `x => x + 1`, and with them `.map` `.filter` `.sort`.
+- Functions as values: `x => x + 1`, the type `(x: int) => int uses files fails NotFound`, and with them `.map` `.filter` `.sort`.
 - More built in: `.split` `.endsWith` `.includes` `.indexOf(p, from)` `.startsWith(p, at)`, the escapes `\b \f \u{1b}`, and `json` and `math` written in Quicksilver.

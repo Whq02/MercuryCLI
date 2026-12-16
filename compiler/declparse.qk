@@ -70,7 +70,7 @@ function failures(mut t: schema.Tree): int[] {
     const start = t.cursor
     const spelling = plain(t)
     found.push(ast.makeTypeName(t, start, spelling))
-    going = syntax.eat(t, "|") || syntax.eat(t, ",")
+    going = syntax.eat(t, "|") || further(t)
   }
   return found
 }
@@ -104,9 +104,24 @@ function doorList(mut t: schema.Tree): int {
     const door = syntax.name(t)
     const word = t.tokens[door].text
     items.push(ast.makeDoor(t, door, word == "file" ? "files" : word == "net" ? "network" : word))
-    going = syntax.eat(t, ",")
+    going = further(t)
   }
   return ast.makeDoors(t, at, items)
+}
+
+function further(mut t: schema.Tree): bool {
+  if (!syntax.eat(t, ",")) {
+    return false
+  }
+  if (labelled(t)) {
+    t.cursor -= 1
+    return false
+  }
+  return true
+}
+
+function labelled(t: schema.Tree): bool {
+  return syntax.kind(t) == tokenkind.ID && t.tokens[t.cursor + 1].text == ":"
 }
 
 function typeDecl(mut t: schema.Tree): int {
@@ -211,6 +226,9 @@ function spell(mut t: schema.Tree): string {
 }
 
 function plain(mut t: schema.Tree): string {
+  if (syntax.eat(t, "(")) {
+    return functionType(t)
+  }
   let spelling = ""
   if (syntax.sees(t, "{") && t.tokens[t.cursor + 1].text == "[") {
     syntax.take(t)
@@ -244,6 +262,34 @@ function plain(mut t: schema.Tree): string {
     spelling = typekey.list(spelling)
   }
   return spelling
+}
+
+function functionType(mut t: schema.Tree): string {
+  let params: string[] = []
+  while (t.error == "" && !syntax.eat(t, ")")) {
+    if (labelled(t)) {
+      t.cursor += 2
+    }
+    params.push(spell(t))
+    if (!syntax.eat(t, ",")) {
+      syntax.want(t, ")")
+      break
+    }
+  }
+  syntax.want(t, "=>")
+  const result = spell(t)
+  const listed = doorList(t)
+  let doors: string[] = []
+  for (const door of ast.doorsDoorNames(t, listed)) {
+    doors.push(t.nodes[door].text)
+  }
+  let failed: string[] = []
+  if (syntax.eat(t, "fails")) {
+    for (const failure of failures(t)) {
+      failed.push(t.nodes[failure].text)
+    }
+  }
+  return typekey.callable({ params: params, result: result, doors: doors, failures: failed })
 }
 
 function close(mut t: schema.Tree) {
