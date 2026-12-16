@@ -61,12 +61,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const right = t.nodes[id].kids[1]
     const lt = b.byNode[left].ty
     const rt = b.byNode[right].ty
-    if ((op == "==" || op == "!=") && lt == typekey.STRING && rt == typekey.STRING && (empty(t, b, left) || empty(t, b, right))) {
-      emitexpr.value(t, b, p, empty(t, b, left) ? right : left)
-      emitexpr.raw(p, layout.LENGTH)
-      ilist.number(p, 0)
-      ilist.binary(p, op)
-      return
+    if ((op == "==" || op == "!=") && lt == typekey.STRING && rt == typekey.STRING) {
+      const fixed = short(t, b, left) >= 0 ? short(t, b, left) : short(t, b, right)
+      if (fixed >= 0) {
+        emitexpr.value(t, b, p, short(t, b, left) >= 0 ? right : left)
+        spelled(p, t.nodes[fixed].text, op)
+        return
+      }
     }
     emitexpr.value(t, b, p, left)
     emitexpr.value(t, b, p, right)
@@ -75,8 +76,31 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function empty(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[id].tag == tag.STRING_LIT && t.nodes[id].text.length == 0 && b.byNode[id].convert == 0
+function short(t: schema.Tree, b: schema.Table, id: int): int {
+  let found = id
+  if ((t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER) && b.byNode[id].convert == 0 && b.byNode[id].target == "" && b.byNode[id].ref >= 0 && t.nodes[b.byNode[id].ref].tag == tag.GLOBAL) {
+    found = t.nodes[b.byNode[id].ref].kids[1]
+  }
+  return t.nodes[found].tag == tag.STRING_LIT && b.byNode[found].convert == 0 && t.nodes[found].text.length <= 8 ? found : -1
+}
+
+function spelled(mut p: schema.Piece, text: string, op: string) {
+  if (text.length == 0) {
+    emitexpr.raw(p, layout.LENGTH)
+    ilist.number(p, 0)
+    ilist.binary(p, op)
+    return
+  }
+  let word = 0
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    word = (word << 8) | text.charCodeAt(i)
+  }
+  ilist.number(p, text.length)
+  ilist.number(p, word)
+  ilist.call(p, "rt_text.same", 3)
+  if (op == "!=") {
+    ilist.unary(p, "!")
+  }
 }
 
 function slotted(t: schema.Tree, b: schema.Table, id: int): bool {

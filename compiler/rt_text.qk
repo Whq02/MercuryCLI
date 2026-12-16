@@ -63,6 +63,14 @@ function compare(left: int, right: int): int {
   return order != 0 ? order : a - b
 }
 
+function same(text: int, length: int, word: int): int {
+  if (load(text + layout.LENGTH) != length) {
+    return 0
+  }
+  const first = load(text + layout.TEXT)
+  return (length == 8 ? first : first & ((1 << (length * 8)) - 1)) == word ? 1 : 0
+}
+
 function differ(left: int, right: int): int {
   return left == 0 || right == 0 ? left - right : compare(left, right)
 }
