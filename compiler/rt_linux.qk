@@ -1,23 +1,65 @@
+const READ = 0x3f0000
+const WRITE = 0x400001
+const OPEN = 0x380101
+const CLOSE = 0x390003
+const MAP_PAGES = 0xde0009
+const CHANGE_MODE = 0x34005b
+const EXIT = 0x5e00e7
+const HERE = -100
+const NO_FILE = -1
+const INTERRUPTED = -4
+const READ_WRITE = 3
+const ANONYMOUS = 0x22
+const REPLACE = 0x241
+const PLAIN = 0x1a4
+const RUNNABLE = 0x1ed
+
 function reserve(size: int): int {
+  const pages = syscall(MAP_PAGES, 0, size, READ_WRITE, ANONYMOUS, NO_FILE, 0)
+  return pages < 0 ? 0 : pages
 }
 
 function leave(status: int): int {
+  return syscall(EXIT, status, 0, 0, 0, 0, 0)
 }
 
 function write(fd: int, ptr: int, size: int): int {
+  return retrying(WRITE, fd, ptr, size, 0)
 }
 
 function openRead(path: int): int {
+  return retrying(OPEN, HERE, path, 0, 0)
 }
 
 function openWrite(path: int, executable: int): int {
+  const fd = retrying(OPEN, HERE, path, REPLACE, PLAIN)
+  if (fd < 0 || executable == 0) {
+    return fd
+  }
+  const made = retrying(CHANGE_MODE, fd, RUNNABLE, 0, 0)
+  if (made < 0) {
+    close(fd)
+    return made
+  }
+  return fd
 }
 
 function read(fd: int, ptr: int, size: int): int {
+  return retrying(READ, fd, ptr, size, 0)
 }
 
 function close(fd: int): int {
+  return syscall(CLOSE, fd, 0, 0, 0, 0, 0)
 }
 
 function args(h: int, count: int, vector: int): int {
+  return rt_args.vector(h, count, vector)
+}
+
+function retrying(n: int, a: int, b: int, c: int, d: int): int {
+  let result = syscall(n, a, b, c, d, 0, 0)
+  while (result == INTERRUPTED) {
+    result = syscall(n, a, b, c, d, 0, 0)
+  }
+  return result
 }
