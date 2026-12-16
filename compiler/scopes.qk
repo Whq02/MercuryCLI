@@ -45,7 +45,7 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
     return either(t, b, s, branch(t, b, s, left, positive), branch(t, b, s, right, positive))
   }
   if (node.text == (positive ? "==" : "!=")) {
-    return spelled(t, b, s, left, right)
+    return spelled(t, b, kind(t, b, kind(t, b, s, left, right), right, left), left, right)
   }
   if (node.text != (positive ? "!=" : "==")) {
     return s
@@ -101,4 +101,32 @@ function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, ri
   let next = s
   next.narrow.set(decl, typekey.labelled([t.nodes[text].text]))
   return next
+}
+
+function kind(t: schema.Tree, b: schema.Table, s: schema.Scope, member: int, label: int): schema.Scope {
+  if (t.nodes[member].tag != tag.MEMBER || t.nodes[member].text != "kind" || t.nodes[label].tag != tag.STRING_LIT) {
+    return s
+  }
+  const subject = ast.memberReceiver(t, member)
+  const decl = s.names.get(t.nodes[subject].text)
+  if (t.nodes[subject].tag != tag.NAME || decl == null) {
+    return s
+  }
+  const found = b.symbols.get(typekey.base(b.byNode[decl].ty))
+  if (found == null || t.nodes[found].tag != tag.TYPE_DECL) {
+    return s
+  }
+  for (const arm of ast.typeDeclArms(t, found)) {
+    const held = ast.armFields(t, arm)
+    if (held.length == 2 && t.nodes[held[1]].tok == t.nodes[arm].tok && t.nodes[held[1]].text == t.nodes[label].text) {
+      let next = s
+      next.narrow.set(decl, b.byNode[held[1]].ty)
+      return next
+    }
+  }
+  return s
+}
+
+function held(t: schema.Tree, b: schema.Table, declared: string, narrowed: string): bool {
+  return narrowed != typekey.base(declared) && typekey.form(typekey.plain(t, b, typekey.base(declared))) == typekey.NAMED
 }

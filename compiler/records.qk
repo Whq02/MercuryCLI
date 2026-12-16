@@ -66,7 +66,17 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   if (bindings.home(t, s, receiver) != "") {
     return bindings.resolve(t, b, s, id)
   }
-  const whole = expressions.infer(t, b, s, receiver, "")
+  let whole = expressions.infer(t, b, s, receiver, "")
+  if (b.byNode[receiver].target == builtin.HELD) {
+    const union = b.byNode[b.byNode[receiver].ref].ty
+    for (const arm of armsOf(t, b, id, typekey.base(union))) {
+      if (find(t, ast.armFields(t, arm), name) >= 0) {
+        b.byNode[receiver].target = ""
+        b.byNode[receiver].ty = typekey.plain(t, b, union)
+        whole = union
+      }
+    }
+  }
   const ty = typekey.base(whole)
   const shape = typekey.form(typekey.plain(t, b, ty))
   if (name == "length" && (shape == typekey.STRING || shape == typekey.LIST) || name == "size" && shape == typekey.MAP) {

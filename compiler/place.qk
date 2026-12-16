@@ -46,7 +46,7 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
       b.byNode[id].ty = b.byNode[found].ty
       if (!whole) {
         const narrowed = s.narrow.get(found)
-        if (narrowed != null) {
+        if (narrowed != null && !scopes.held(t, b, b.byNode[found].ty, narrowed)) {
           b.byNode[id].ty = narrowed
         }
       }

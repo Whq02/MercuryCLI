@@ -105,6 +105,9 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     if (decl == tag.MUT_PARAM) {
       ilist.read(p)
     }
+    if (note.target == builtin.HELD) {
+      raw(p, layout.FIELDS + 8)
+    }
   }
 }
 

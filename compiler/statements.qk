@@ -164,6 +164,7 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   }
   settle(t, b, s, id)
   let fallback = false
+  let shared = false
   let covered: Map<string, bool> = new Map()
   for (const option of ast.switchStmtCases(t, id)) {
     const match = ast.caseStmtMatch(t, option)
@@ -178,9 +179,10 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       expressions.infer(t, b, s, match, typekey.plain(t, b, ty))
     }
     fallback = fallback || match == -1
-    let inner = s
+    let inner = shared || match == -1 ? s : scopes.kind(t, b, s, subject, match)
     inner.switches += 1
     walk(t, b, inner, ast.caseStmtBody(t, option))
+    shared = ast.blockStatements(t, ast.caseStmtBody(t, option)).length == 0
   }
   if (covered.size > 0 && covered.size == typekey.labels(t, b, ty).length) {
     b.byNode[id].ty = ty
