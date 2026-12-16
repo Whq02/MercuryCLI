@@ -96,14 +96,14 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     let to = seen == 0 ? -2 : -1
     if (seen > 0 && pins < 7 && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
       to = k
-    } else if (seen > 0 && pins < 7 && k >= p.argc && leaf && free > 11) {
+    } else if (seen > 0 && pins < 7 && k >= p.argc && leaf && (free > 11 || free >= p.argc)) {
       to = free
-      free -= 1
+      free = free == 12 ? 7 : free - 1
     } else if (seen > 0 && (seen & 0xfffff) > (k < p.argc ? 1 : 2) && s.kept < limit) {
       to = preserved(s.kept)
       s.kept += 1
     }
-    if (to >= 0 && to < 16 && to != 8 && to != 9 && to != 10 && to != 11) {
+    if (to >= 0 && ((POOL >> to) & 1) != 0) {
       s.pinned = s.pinned | (1 << to)
       pins += 1
     }
@@ -208,14 +208,7 @@ function pass(mut a: schema.Code, mut s: Stack, n: int) {
   }
   const last = s.items.pop()
   if (last != null) {
-    const at = a.size - 4
-    const used = busy(s)
-    if (n > 0 && last.kind == VALUE && s.made == at + 4 && (a.words[at >> 2] & 31) == last.r && (((used >> last.r) | (used >> (n - 1))) & 1) == 0) {
-      a.words[at >> 2] = a.words[at >> 2] + n - 1 - last.r
-      hold(s, VALUE, n - 1, 0, 0)
-    } else {
-      s.items.push(last)
-    }
+    if (n > 0 && aimed(a, s, last, n - 1, busy(s) >> (n - 1))) { hold(s, VALUE, n - 1, 0, 0) } else { s.items.push(last) }
   }
   const held = s.items.length < n ? s.items.length : n
   const first = s.items.length - held
@@ -345,13 +338,15 @@ function assign(mut a: schema.Code, mut s: Stack, reg: int) {
   for (let k = 0; k < s.items.length; k += 1) {
     if (((mask(s.items[k]) >> reg) & 1) != 0) { flush(a, s) }
   }
-  const at = a.size - 4
-  if (item.kind == VALUE && item.r < 16 && s.made == at + 4 && (a.words[at >> 2] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
-    a.words[at >> 2] = a.words[at >> 2] + reg - item.r
-    s.made = 0
-  } else {
-    place(a, item, reg)
-  }
+  if (!aimed(a, s, item, reg, 0)) { place(a, item, reg) }
+}
+
+function aimed(mut a: schema.Code, mut s: Stack, item: Item, reg: int, taken: int): bool {
+  const at = (a.size - 4) >> 2
+  if (item.kind != VALUE || s.made != a.size || (a.words[at] & 31) != item.r || ((taken | (busy(s) >> item.r)) & 1) != 0) { return false }
+  a.words[at] = a.words[at] + reg - item.r
+  s.made = 0
+  return true
 }
 
 function preserved(k: int): int {

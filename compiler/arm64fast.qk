@@ -26,7 +26,7 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): b
 
 function takes(code: int, n: int, text: string): bool {
   if (code == opcode.INTR) { return text == "syscall" || text == "invoke" || text.length == 2 }
-  return !(n == 2 && (text == "rt_list.get" || text == "rt_list.spot") || n == 1 && text == "rt_share.mark")
+  return !(n == 2 && (text == "rt_list.get" || text == "rt_list.spot") || n == 1 && (text == "rt_share.mark" || text == "rt_fail.stop"))
 }
 
 function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
