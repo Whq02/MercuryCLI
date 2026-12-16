@@ -29,7 +29,7 @@ function seek(ptr: int, key: int, tag: int): int {
   while (entry != 0) {
     if ((entry >> 32) == tag) {
       const stored = load(keys + (entry & 4294967295) * 8 - 8)
-      if (stored == key || text != 0 && load(stored + layout.LENGTH) == load(key + layout.LENGTH) && rt_bytes.compare(stored + layout.TEXT, key + layout.TEXT, load(key + layout.LENGTH)) == 0) {
+      if (stored == key || text != 0 && rt_text.alike(stored, key) != 0) {
         return buckets + at * 8
       }
     }

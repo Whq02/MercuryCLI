@@ -8,7 +8,11 @@ const PAGE = 4
 function begin(program: schema.Program, front: int): schema.Code {
   let used: Map<int, bool> = new Map()
   let checked: Map<string, bool> = new Map()
+  let error = ""
   for (const piece of program.functions) {
+    if (piece.texts.length > 0xffffff) {
+      error = `split ${piece.name}: it names more than 16777215 calls, operators and texts`
+    }
     let before = 0
     for (const word of piece.ops) {
       const code = word & 127
@@ -41,7 +45,7 @@ function begin(program: schema.Program, front: int): schema.Code {
   }
   let words: int[] = []
   bytebuf.pad(words, (front + 3) >> 2)
-  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, error: "" }
+  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, error: error }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {

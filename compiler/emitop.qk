@@ -120,6 +120,11 @@ function binary(mut p: schema.Piece, op: string, ty: string) {
     }
   } else if (ty == typekey.STRING && op == "+") {
     joins.call(p, "tt")
+  } else if (ty == typekey.STRING && (op == "==" || op == "!=")) {
+    ilist.call(p, "rt_text.alike", 2)
+    if (op == "!=") {
+      ilist.unary(p, "!")
+    }
   } else if (typekey.base(ty) == typekey.STRING) {
     ilist.call(p, ty == typekey.STRING ? "rt_text.compare" : "rt_text.differ", 2)
     ilist.number(p, 0)

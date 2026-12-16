@@ -63,6 +63,25 @@ function compare(left: int, right: int): int {
   return order != 0 ? order : a - b
 }
 
+function alike(left: int, right: int): int {
+  if (left == right) {
+    return 1
+  }
+  const size = load(left + layout.LENGTH)
+  if (size != load(right + layout.LENGTH)) {
+    return 0
+  }
+  let i = layout.TEXT
+  const end = i + size
+  while (i + 8 <= end) {
+    if (load(left + i) != load(right + i)) {
+      return 0
+    }
+    i += 8
+  }
+  return i == end || ((load(left + i) ^ load(right + i)) & ((1 << ((end - i) * 8)) - 1)) == 0 ? 1 : 0
+}
+
 function same(text: int, length: int, word: int): int {
   if (load(text + layout.LENGTH) != length) {
     return 0
