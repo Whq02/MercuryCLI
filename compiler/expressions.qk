@@ -194,7 +194,7 @@ function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   }
   infer(t, b, s, ast.indexOffset(t, id), typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
   if (typekey.form(ty) == typekey.MAP) {
-    return typekey.optional(typekey.value(ty))
+    return typekey.value(ty)
   }
   if (typekey.plain(t, b, ty) == typekey.STRING) {
     return typekey.STRING
