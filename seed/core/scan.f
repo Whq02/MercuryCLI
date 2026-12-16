@@ -107,7 +107,7 @@
 ;
 
 :next
- cursor !p #0 !l
+ pos G #68 + s cursor !p #0 !l
  (
   @p limit L @p b #21 L & [
    @p b #a = [ #1 !l ] @p #1 + !p #1
