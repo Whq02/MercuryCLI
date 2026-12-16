@@ -1,0 +1,137 @@
+type Block = { kind: string, id: string, name: string, pieces: string[] }
+
+type Stream = { blocks: Block[], calls: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+
+function body(r: dialog.Request): string {
+  let messages: string[] = []
+  if (r.instructions != "") {
+    messages.push(`{"role":"system","content":${wirecore.quote(r.instructions)}}`)
+  }
+  let names: Map<string, string> = new Map()
+  for (const turn of r.history) {
+    if (turn.role == "assistant") {
+      let said: string[] = []
+      let thought: string[] = []
+      let calls: string[] = []
+      for (const part of turn.parts) {
+        switch (part.kind) {
+          case "text":
+            said.push(part.text)
+          case "sealed":
+            thought.push(part.text)
+          case "call":
+            names.set(part.id, part.name)
+            calls.push(`{"type":"function","function":{"index":${calls.length},"name":${wirecore.quote(part.name)},"arguments":${part.text}}}`)
+        }
+      }
+      if (said.length + thought.length + calls.length > 0) {
+        const thinking = thought.length == 0 ? "" : `,"thinking":${wirecore.quote(thought.join(""))}`
+        const requested = calls.length == 0 ? "" : `,"tool_calls":[${calls.join(",")}]`
+        messages.push(`{"role":"assistant","content":${wirecore.quote(said.join(""))}${thinking}${requested}}`)
+      }
+    } else {
+      for (const part of turn.parts) {
+        if (part.kind == "text") {
+          messages.push(`{"role":"user","content":${wirecore.quote(part.text)}}`)
+        } else if (part.kind == "result") {
+          const name = names.get(part.id)
+          const named = name == null ? "" : `,"tool_name":${wirecore.quote(name)}`
+          messages.push(`{"role":"tool"${named},"content":${wirecore.quote(part.text)}}`)
+        }
+      }
+    }
+  }
+  let offers: string[] = []
+  for (const tool of r.tools) {
+    offers.push(`{"type":"function","function":{"name":${wirecore.quote(tool.name)},"description":${wirecore.quote(tool.description)},"parameters":${tool.schema}}}`)
+  }
+  const offered = offers.length == 0 ? "" : `,"tools":[${offers.join(",")}]`
+  const think = r.effort == "" ? "" : `,"think":${r.effort == "none" ? "false" : wirecore.quote(r.effort)}`
+  const limit = r.maxOutput > 0 ? `,"options":{"num_predict":${r.maxOutput}}` : ""
+  return `{"model":${wirecore.quote(r.model)},"messages":[${messages.join(",")}]${offered},"stream":true${think}${limit}}`
+}
+
+function start(): Stream {
+  return { blocks: [], calls: 0, stop: "", done: false, usage: wirecore.unknown(), fault: null }
+}
+
+function feed(mut state: Stream, e: events.Event): dialog.Event[] {
+  if (state.done || state.fault != null) {
+    return []
+  }
+  const line = wirecore.parse(e.data)
+  if (line == null || line.kind != "object") {
+    return [failed(state, "protocol", "The provider sent a line that could not be read.")]
+  }
+  if (wirecore.at(line, "error").kind != "null") {
+    return [failed(state, "overloaded", "The provider failed during the reply.")]
+  }
+  const message = wirecore.at(line, "message")
+  let out: dialog.Event[] = []
+  grow(state, out, "thinking", wirecore.text(message, "thinking"))
+  grow(state, out, "text", wirecore.text(message, "content"))
+  for (const call of wirecore.list(message, "tool_calls")) {
+    const wanted = wirecore.at(call, "function")
+    const name = wirecore.text(wanted, "name")
+    const given = wirecore.at(wanted, "arguments")
+    if (name == "" || (given.kind != "object" && given.kind != "null")) {
+      out.push(failed(state, "protocol", "The provider sent a tool call that could not be read."))
+      return out
+    }
+    const index = state.blocks.length
+    const id = `call_${state.calls}`
+    const arguments = given.kind == "object" ? json.stringify(given) : "{}"
+    state.calls += 1
+    state.blocks.push({ kind: "call", id: id, name: name, pieces: [arguments] })
+    out.push(wirecore.event("call_start", index, id, name, ""))
+    out.push(wirecore.event("arguments", index, "", "", arguments))
+    out.push(wirecore.event("call_stop", index, id, name, arguments))
+  }
+  const done = wirecore.at(line, "done")
+  if (done.kind == "bool" && done.bool) {
+    state.done = true
+    state.stop = wirecore.text(line, "done_reason")
+    state.usage = { input: wirecore.number(line, "prompt_eval_count"), output: wirecore.number(line, "eval_count"), cached: wirecore.number(line, "prompt_eval_cached_count"), reasoning: -1 }
+    out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
+    out.push(wirecore.event("stop", -1, "", "", state.stop))
+  }
+  return out
+}
+
+function grow(mut state: Stream, mut out: dialog.Event[], kind: string, piece: string) {
+  if (piece == "") {
+    return
+  }
+  const last = state.blocks.length - 1
+  if (last < 0 || state.blocks[last].kind != kind) {
+    state.blocks.push({ kind: kind, id: "", name: "", pieces: [] })
+  }
+  const index = state.blocks.length - 1
+  state.blocks[index].pieces.push(piece)
+  out.push(wirecore.event(kind, index, "", "", piece))
+}
+
+function failed(mut state: Stream, kind: string, message: string): dialog.Event {
+  const fault = wirecore.fault(kind, message)
+  state.fault = fault
+  return { ...wirecore.event("error", -1, "", "", ""), fault: fault }
+}
+
+function finish(state: Stream): dialog.Reply {
+  let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
+  if (reply.fault == null && !state.done) {
+    reply.fault = wirefault.transport("cut_off")
+  }
+  const sound = reply.fault == null
+  for (const block of state.blocks) {
+    const whole = block.pieces.join("")
+    if (block.kind == "text") {
+      reply.parts.push(dialog.text(whole))
+    } else if (sound && block.kind == "call") {
+      reply.parts.push(dialog.call(block.id, block.name, whole))
+    } else if (sound) {
+      reply.parts.push({ kind: "sealed", id: "", name: "", text: whole, failed: false })
+    }
+  }
+  return reply
+}
