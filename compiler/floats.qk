@@ -26,7 +26,12 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
   if (kind == tag.LIST_LIT) {
     return into(t, parent, typekey.list(expected), typekey.list(actual))
   }
+  if (kind == tag.TERNARY) {
+    return into(t, parent, expected, actual)
+  }
   let decl = -1
+  let want = expected
+  let at = k
   if (kind == tag.ASSIGN && kids[1] == id) {
     decl = origin(t, kids[0])
   } else if ((kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.GLOBAL || kind == tag.MEMORY) && kids[1] == id) {
@@ -37,6 +42,10 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
       decl = owner(t, decl)
     }
   } else if (kind == tag.CALL && t.nodes[parent].target == builtin.PUSH) {
+    decl = origin(t, t.nodes[kids[0]].kids[0])
+  } else if (kind == tag.CALL && t.nodes[parent].target == builtin.SET && kids[2] == id) {
+    want = t.nodes[t.nodes[kids[0]].kids[0]].ty
+    at += ints(want.slice(0, want.length - expected.length - 1))
     decl = origin(t, t.nodes[kids[0]].kids[0])
   } else if (kind == tag.CALL && t.nodes[parent].ref >= 0 && t.nodes[t.nodes[parent].ref].tag == tag.FN) {
     const params = t.nodes[t.nodes[t.nodes[parent].ref].kids[0]].kids
@@ -51,7 +60,7 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
       decl = records.find(t, t.nodes[t.nodes[literal].ref].kids, t.nodes[parent].text)
     }
   }
-  return decl < 0 ? -1 : declared(t, decl, expected, k)
+  return decl < 0 ? -1 : declared(t, decl, want, at)
 }
 
 function declared(t: schema.Tree, decl: int, expected: string, k: int): int {
