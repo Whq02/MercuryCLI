@@ -19,8 +19,10 @@ function root(h: int): int {
   if (entry == 0 || load8(entry + 5) != 47) {
     return -2
   }
-  const home = entry + 5
-  const size = rt_bytes.strlen(home)
+  return under(h, entry + 5, rt_bytes.strlen(entry + 5))
+}
+
+function under(h: int, home: int, size: int): int {
   const path = rt_text.make(h, size + 21)
   rt_bytes.copy(path + layout.TEXT, home, size)
   store(path + layout.TEXT + size, 0x736b636975712e2f)

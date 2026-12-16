@@ -13,6 +13,9 @@ const MAC_LOOK = 470
 const MAC_LISTING = 344
 const MAC_NOFOLLOW = 0x20
 const MAC_NEW = 0x1000b01
+const MAC_USER = 25
+const MAC_CONTROL = 92
+const MAC_GET_PATH = 50
 const MAC_JOURNAL = 0x100012e
 const MAC_FIRST = 0x1000b2e
 const LINUX_OPEN_AT = 0x380101
@@ -37,6 +40,8 @@ const LINUX_EXCLUSIVE = 6
 const LINUX_JOURNAL = 0xa8402
 const LINUX_FIRST = 0xa84c2
 const LINUX_KIND = 0x107
+const LINUX_USER = 0xaf006b
+const LINUX_READ_LINK = 0x4e010b
 const SPELLING = 8
 const RECORDS = 16
 const DEVICE = 24
@@ -45,7 +50,8 @@ const MARKS = 40
 const VAULT = 48
 const VAULT_DEVICE = 56
 const VAULT_INODE = 64
-const BLOCK = 72
+const ACCOUNT = 72
+const BLOCK = 80
 const OWNER = 0x180
 const PLAIN = 0x1a4
 const STAT = 272
@@ -326,6 +332,7 @@ function admit(h: int, linux: int, block: int, root: int): int {
   store(block + INODE, ino)
   shelter(h, linux, block, load(h + rt_secrets.STORE))
   shelter(h, linux, block, rt_posixstore.root(h))
+  shelter(h, linux, block, account(h, linux))
   return 0
 }
 
@@ -372,7 +379,7 @@ function vaulted(h: int): bool {
 function apart(h: int, linux: int, fd: int, dev: int, ino: int): bool {
   const block = guard(h)
   const pin = load(block + VAULT)
-  return (pin == 0 || (climb(h, linux, again(h, linux, pin - 1), dev, ino) && climb(h, linux, again(h, linux, fd), load(block + VAULT_DEVICE), load(block + VAULT_INODE)))) && beyond(h, linux, fd, load(h + rt_secrets.STORE), dev, ino) && beyond(h, linux, fd, rt_posixstore.root(h), dev, ino)
+  return (pin == 0 || (climb(h, linux, again(h, linux, pin - 1), dev, ino) && climb(h, linux, again(h, linux, fd), load(block + VAULT_DEVICE), load(block + VAULT_INODE)))) && beyond(h, linux, fd, load(h + rt_secrets.STORE), dev, ino) && beyond(h, linux, fd, rt_posixstore.root(h), dev, ino) && beyond(h, linux, fd, account(h, linux), dev, ino) && !stowed(h, linux, fd)
 }
 
 function beyond(h: int, linux: int, fd: int, dir: int, dev: int, ino: int): bool {
@@ -399,7 +406,91 @@ function outside(h: int, linux: int, fd: int): bool {
   if (here < 0 || marked(h, linux, here) || (load(block + VAULT) != 0 && device(linux, here) == load(block + VAULT_DEVICE) && inode(linux, here) == load(block + VAULT_INODE))) {
     return false
   }
-  return other(h, linux, here, load(h + rt_secrets.STORE)) && other(h, linux, here, rt_posixstore.root(h))
+  return other(h, linux, here, load(h + rt_secrets.STORE)) && other(h, linux, here, rt_posixstore.root(h)) && other(h, linux, here, account(h, linux)) && !stowed(h, linux, fd)
+}
+
+function account(h: int, linux: int): int {
+  const block = guard(h)
+  if (load(block + ACCOUNT) == 0) {
+    store(block + ACCOUNT, listed(h, linux))
+  }
+  return load(block + ACCOUNT)
+}
+
+function listed(h: int, linux: int): int {
+  const name = rt_text.make(h, 11)
+  store(name + layout.TEXT, 0x7361702f6374652f)
+  store(name + layout.TEXT + 3, 0x6477737361702f63)
+  const text = rt_files.read(h, name)
+  if (text < 0) {
+    return MISSING
+  }
+  const user = retry(linux == 0 ? MAC_USER : LINUX_USER, 0, 0, 0, 0, 0)
+  const raw = text + layout.TEXT
+  const size = load(text + layout.LENGTH)
+  let at = 0
+  while (at < size) {
+    let field = 0
+    let number = 0
+    let digits = 0
+    let home = 0
+    let end = 0
+    while (at < size && load8(raw + at) != 10) {
+      const c = load8(raw + at)
+      if (c == 58) {
+        field += 1
+        home = field == 5 ? at + 1 : home
+        end = field == 6 ? at : end
+      } else if (field == 2) {
+        digits = c >= 48 && c <= 57 && digits >= 0 && digits < 10 ? digits + 1 : -1
+        number = number * 10 + c - 48
+      }
+      at += 1
+    }
+    end = field == 5 ? at : end
+    if (digits > 0 && number == user && end > home && home > 0 && load8(raw + home) == 47) {
+      return rt_posixstore.under(h, raw + home, end - home)
+    }
+    at += 1
+  }
+  return MISSING
+}
+
+function stowed(h: int, linux: int, fd: int): bool {
+  const path = rt_heap.alloc(h, 1088)
+  let size = 0
+  if (linux == 0) {
+    size = retry(MAC_CONTROL, fd, MAC_GET_PATH, path, 0, 0) < 0 ? REFUSED : rt_bytes.strlen(path)
+  } else {
+    let digits = 1
+    let rest = fd
+    while (rest >= 10) {
+      rest = rest / 10
+      digits += 1
+    }
+    store(path + 1024, 0x65732f636f72702f)
+    store(path + 1032, 0x2f64662f666c)
+    rest = fd
+    for (let i = digits - 1; i >= 0; i -= 1) {
+      store8(path + 1038 + i, 48 + rest % 10)
+      rest = rest / 10
+    }
+    size = retry(LINUX_READ_LINK, LINUX_HERE, path + 1024, path, 1024, 0)
+  }
+  if (size < 0 || size >= 1024) {
+    return true
+  }
+  const pair = rt_posixstore.under(h, path, 0) + layout.TEXT
+  for (let at = 0; at + 21 <= size; at += 1) {
+    let matched = 0
+    while (matched < 21 && rt_posixstore.fold(load8(path + at + matched)) == load8(pair + matched)) {
+      matched += 1
+    }
+    if (matched == 21 && (at + 21 == size || load8(path + at + 21) == 47)) {
+      return true
+    }
+  }
+  return false
 }
 
 function other(h: int, linux: int, here: int, dir: int): bool {
