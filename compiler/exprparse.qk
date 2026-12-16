@@ -72,8 +72,8 @@ function postfix(mut t: schema.Tree, atom: int): int {
       diag.bad(t, tok, "after ?. write ?. again, or check for null first")
     }
     if (op == "(") {
-      const values = atoms.items(t, ")")
-      left = ast.makeCall(t, t.nodes[left].tok, left, values)
+      const kids = atoms.items(t, ")", left)
+      left = ast.add(t, tag.CALL, "", t.nodes[left].tok, kids)
     } else if (op == "[") {
       const offset = expr(t)
       syntax.want(t, "]")

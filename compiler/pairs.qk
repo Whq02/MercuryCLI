@@ -66,7 +66,7 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
       reads.push(-1)
     } else if (syntax.eat(t, "...")) {
       const name = syntax.name(t)
-      const tail = ast.at(t, tag.MEMBER, "slice", tok, [ast.at(t, tag.NAME, `[${open}]`, open, [])])
+      const tail = ast.at(t, tag.MEMBER, "slice", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open)])
       rest = local(t, fixed, name, ast.makeCall(t, t.sites[tok], tail, [ast.makeInteger(t, tok, `${reads.length}`)]))
       own.push(rest)
       named = true
@@ -108,7 +108,7 @@ function local(mut t: schema.Tree, fixed: bool, name: int, value: int): int {
 }
 
 function reading(mut t: schema.Tree, open: int, tok: int, at: int): int {
-  return ast.at(t, tag.INDEX, "", tok, [ast.at(t, tag.NAME, `[${open}]`, open, []), ast.makeInteger(t, tok, `${at}`)])
+  return ast.at(t, tag.INDEX, "", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open), ast.makeInteger(t, tok, `${at}`)])
 }
 
 function written(t: schema.Tree, value: int): bool {

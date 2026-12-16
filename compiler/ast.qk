@@ -1,3 +1,7 @@
+function leaf(mut t: schema.Tree, kind: int, text: string, tok: int): int {
+  return add(t, kind, text, t.sites[tok], t.emptyKids)
+}
+
 function at(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
   return add(t, kind, text, t.sites[tok], kids)
 }
@@ -42,21 +46,13 @@ function forOfSecond(t: schema.Tree, id: int): int {
   return t.nodes[id].kids.length > 2 ? t.nodes[id].kids[2] : -1
 }
 
-function makeSwitchStmt(mut t: schema.Tree, tok: int, subject: int, cases: int[]): int {
-  let children: int[] = [subject]
-  for (const child of cases) {
-    children.push(child)
-  }
-  return at(t, tag.SWITCH_STMT, "", tok, children)
-}
-
 function switchStmtCases(t: schema.Tree, id: int): int[] {
   const children = t.nodes[id].kids
   return children.slice(1, children.length)
 }
 
 function makeInteger(mut t: schema.Tree, tok: int, spelling: string): int {
-  return at(t, tag.INTEGER, spelling, tok, [])
+  return leaf(t, tag.INTEGER, spelling, tok)
 }
 
 function makeCall(mut t: schema.Tree, tok: int, callee: int, arguments: int[]): int {

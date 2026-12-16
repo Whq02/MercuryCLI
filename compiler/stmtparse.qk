@@ -140,7 +140,7 @@ function choice(mut t: schema.Tree): int {
   const at = syntax.take(t)
   const subject = guard(t)
   syntax.want(t, "{")
-  let arms: int[] = []
+  let arms: int[] = [subject]
   while (open(t)) {
     const label = t.cursor
     let match = -1
@@ -148,7 +148,7 @@ function choice(mut t: schema.Tree): int {
       syntax.want(t, "case")
       match = exprparse.expr(t)
       while (syntax.eat(t, ",")) {
-        arms.push(ast.at(t, tag.CASE_STMT, "", label, [match, ast.at(t, tag.BLOCK, "", t.cursor - 1, [])]))
+        arms.push(ast.at(t, tag.CASE_STMT, "", label, [match, ast.leaf(t, tag.BLOCK, "", t.cursor - 1)]))
         match = exprparse.expr(t)
       }
     }
@@ -162,12 +162,12 @@ function choice(mut t: schema.Tree): int {
     arms.push(ast.at(t, tag.CASE_STMT, "", label, [match, body]))
   }
   syntax.want(t, "}")
-  return ast.makeSwitchStmt(t, at, subject, arms)
+  return ast.at(t, tag.SWITCH_STMT, "", at, arms)
 }
 
 function leave(mut t: schema.Tree): int {
   const at = syntax.take(t)
-  return t.tokens[at] == "break" ? ast.at(t, tag.BREAK_STMT, "", at, []) : ast.at(t, tag.CONTINUE_STMT, "", at, [])
+  return t.tokens[at] == "break" ? ast.leaf(t, tag.BREAK_STMT, "", at) : ast.leaf(t, tag.CONTINUE_STMT, "", at)
 }
 
 function result(mut t: schema.Tree): int {
@@ -181,7 +181,7 @@ function failure(mut t: schema.Tree): int {
   const start = t.cursor
   const typeNode = syntax.sees(t, "{") ? -1 : declparse.typeName(t)
   if (typeNode != -1 && t.cursor == start + 1 && !syntax.more(t)) {
-    const caught = ast.at(t, tag.NAME, t.tokens[start], start, [])
+    const caught = ast.leaf(t, tag.NAME, t.tokens[start], start)
     return ast.at(t, tag.FAIL_STMT, "", at, [-1, caught])
   }
   const value = exprparse.expr(t)
@@ -219,7 +219,7 @@ function handlers(mut t: schema.Tree): int[] {
       const name = t.tokens[start]
       const initial = name.charCodeAt(0)
       const typed = initial >= 65 && initial <= 90
-      const types = typed ? [ast.at(t, tag.TYPE_NAME, name, start, [])] : []
+      const types = typed ? [ast.leaf(t, tag.TYPE_NAME, name, start)] : []
       syntax.want(t, "=>")
       const body = clause(t)
       found.push(ast.makeCatch(t, start, typed || name == "_" ? "" : name, types, body))

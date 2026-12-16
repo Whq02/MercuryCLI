@@ -38,7 +38,7 @@ function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
       return
     }
     const field = syntax.name(t)
-    let read = ast.at(t, tag.MEMBER, t.tokens[field], field, [ast.at(t, tag.NAME, hidden(open), field, [])])
+    let read = ast.at(t, tag.MEMBER, t.tokens[field], field, [ast.leaf(t, tag.NAME, hidden(open), field)])
     const target = syntax.eat(t, ":") ? t.cursor : field
     const nested = target != field && syntax.sees(t, "{")
     let inner: int[] = []
