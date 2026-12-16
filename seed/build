@@ -21,6 +21,6 @@ seed/zero/seed < seed/zero/resolve.hex | "$d/sign" > "$d/resolve"
 chmod +x "$d/resolve"
 cat seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" | "$d/sign" > "$d/forge"
 chmod +x "$d/forge"
-cat seed/core/runtime.f seed/core/core.f seed/core/io.f seed/core/seal.f seed/core/store.f seed/core/scan.f seed/core/names.f seed/core/expressions.f seed/core/statements.f seed/metal/metal.f | "$d/forge" | "$d/sign" > "$d/core"
+cat seed/core/runtime.f seed/syntax/values.f seed/core/core.f seed/core/io.f seed/core/seal.f seed/core/store.f seed/core/scan.f seed/core/names.f seed/core/expressions.f seed/core/statements.f seed/metal/metal.f | "$d/forge" | "$d/sign" > "$d/core"
 chmod +x "$d/core"
 mv "$d/resolve" "$d/forge" "$d/sign" "$d/core" .mercury/seed/
