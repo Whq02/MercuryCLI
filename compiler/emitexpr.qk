@@ -120,12 +120,16 @@ function position(t: schema.Tree, b: schema.Table, ty: string, name: string): in
 
 function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const receiver = ast.indexReceiver(t, id)
+  const offset = ast.indexOffset(t, id)
   const text = b.byNode[receiver].ty == typekey.STRING
   if (text) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
-  value(t, b, p, ast.indexOffset(t, id))
+  if (emitcall.effects(t, offset)) {
+    shared(p, b.byNode[receiver].ty)
+  }
+  value(t, b, p, offset)
   ilist.call(p, text ? "rt_search.at" : "rt_list.get", text ? 3 : 2)
 }
 
