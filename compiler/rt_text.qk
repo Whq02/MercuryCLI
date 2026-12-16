@@ -77,3 +77,21 @@ function lower(h: int, text: int): int {
   }
   return out
 }
+
+function trim(h: int, text: int, both: int): int {
+  const base = text + layout.TEXT
+  const size = load(text + layout.LENGTH)
+  let end = size
+  while (end > 0 && blank(load8(base + end - 1))) {
+    end -= 1
+  }
+  let start = 0
+  while (both != 0 && start < end && blank(load8(base + start))) {
+    start += 1
+  }
+  return end - start == size ? text : from(h, base + start, end - start)
+}
+
+function blank(c: int): bool {
+  return c == 32 || c >= 9 && c <= 13
+}

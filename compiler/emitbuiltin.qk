@@ -53,10 +53,24 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       emitexpr.value(t, b, p, receiver(t, id))
       runtime(p, "rt_text", "lower", 2)
+    case builtin.TRIM:
+      ilist.heap(p)
+      emitexpr.value(t, b, p, receiver(t, id))
+      ilist.number(p, 1)
+      runtime(p, "rt_text", "trim", 3)
+    case builtin.TRIM_END:
+      ilist.heap(p)
+      emitexpr.value(t, b, p, receiver(t, id))
+      ilist.number(p, 0)
+      runtime(p, "rt_text", "trim", 3)
     case builtin.STARTS:
       search(t, b, p, id, "starts", "startsAt")
     case builtin.INDEX:
       search(t, b, p, id, "find", "findFrom")
+    case builtin.INCLUDES:
+      search(t, b, p, id, "find", "findFrom")
+      ilist.number(p, 0)
+      ilist.binary(p, ">=")
     case builtin.PUSH:
       ilist.heap(p)
       emitwrite.mutable(t, b, p, receiver(t, id))

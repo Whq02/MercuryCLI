@@ -159,10 +159,16 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
       case "toLowerCase":
         return apply(t, b, s, id, name, [], builtin.LOWER, typekey.STRING)
+      case "trim":
+        return apply(t, b, s, id, name, [], builtin.TRIM, typekey.STRING)
+      case "trimEnd":
+        return apply(t, b, s, id, name, [], builtin.TRIM_END, typekey.STRING)
       case "startsWith":
         return apply(t, b, s, id, name, search, builtin.STARTS, typekey.BOOL)
       case "indexOf":
         return apply(t, b, s, id, name, search, builtin.INDEX, typekey.INT)
+      case "includes":
+        return apply(t, b, s, id, name, search, builtin.INCLUDES, typekey.BOOL)
     }
   }
   if (form == typekey.LIST) {
@@ -196,7 +202,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
     }
   }
-  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, startsWith, endsWith, indexOf, split; list push, pop, slice, join; map get, set, has, delete, keys")
+  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, includes, split; list push, pop, slice, join; map get, set, has, delete, keys")
   return typekey.VOID
 }
 
