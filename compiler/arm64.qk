@@ -5,6 +5,7 @@ const TEST = 4
 const SUM = 5
 const PRODUCT = 6
 const SCALED = 7
+const WIDE = 8
 const POOL = 0xff
 const TOP = 1
 const MEMORY = 2
@@ -12,9 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Item = { kind: int, r: int, q: int, n: int }
-
-type Stack = { items: Item[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
+type Stack = { items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
@@ -72,7 +71,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { items: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  let s: Stack = { items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -139,20 +138,20 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     switch (code) {
       case opcode.LOAD:
         if (s.homes[n] >= 0) {
-          hold(s, VALUE, s.homes[n], 0, 0)
+          hold(s, VALUE | (s.homes[n] << 4))
         } else {
           slot(a, 0xf9400000, claim(a, s), home(s, n))
           s.made = a.size
         }
-      case opcode.CONST: hold(s, NUMBER, 0, 0, (op & 128) != 0 ? p.wide[n] : n)
+      case opcode.CONST: hold(s, number(s, (op & 128) != 0 ? p.wide[n] : n))
       case opcode.CALL:
         const name = p.texts[op >> 8 & 0xffffff]
         if (!arm64fast.inline(a, s, n, name)) {
           pass(a, s, n)
           call(a, name)
-          hold(s, VALUE, 0, 0, 0)
+          hold(s, VALUE)
         }
-      case opcode.HEAP: hold(s, VALUE, 28, 0, 0)
+      case opcode.HEAP: hold(s, VALUE | (28 << 4))
       case opcode.SAVE:
         if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
@@ -173,14 +172,16 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       case opcode.SWAP: swap(a, s)
       case opcode.READ:
         if (n != 0) {
-          hold(s, NUMBER, 0, 0, n)
+          hold(s, NUMBER | (n << 15))
           binary(a, s, "+")
         }
         read(a, s, 0xf9400000)
       case opcode.PUT: put(a, s, 0xf9000000)
       case opcode.UNARY: unary(a, s, p.texts[op >> 8 & 0xffffff])
       case opcode.INTR: intrinsic(a, s, n, p.texts[op >> 8 & 0xffffff], target)
-      case opcode.FLAG: place(a, take(a, s, 0), 1)
+      case opcode.FLAG:
+        const raised = take(a, s, 0)
+        place(a, s, raised, 1)
       case opcode.CHECK: check(a, s, n)
       case opcode.RAISE:
         settle(a, s, 1)
@@ -205,16 +206,17 @@ function pass(mut a: schema.Code, mut s: Stack, n: int) {
     s.depth -= n
     return
   }
-  const last = s.items.pop()
-  if (last != null) {
-    if (n > 0 && aimed(a, s, last, n - 1, busy(s) >> (n - 1))) { hold(s, VALUE, n - 1, 0, 0) } else { s.items.push(last) }
+  if (s.held > 0) {
+    s.held -= 1
+    const last = s.items[s.held]
+    if (n > 0 && aimed(a, s, last, n - 1, busy(s) >> (n - 1))) { hold(s, VALUE | ((n - 1) << 4)) } else { hold(s, last) }
   }
-  const held = s.items.length < n ? s.items.length : n
-  const first = s.items.length - held
+  const held = s.held < n ? s.held : n
+  const first = s.held - held
   const lead = n - held
   let kept = first
-  while (kept > 0 && (mask(s.items[kept - 1]) & POOL) == 0 && s.items[kept - 1].kind != FLAG) { kept -= 1 }
-  for (let k = 0; k < kept; k += 1) { out(a, s.items[k]) }
+  while (kept > 0 && (mask(s.items[kept - 1]) & POOL) == 0 && (s.items[kept - 1] & 7) != FLAG) { kept -= 1 }
+  for (let k = 0; k < kept; k += 1) { out(a, s, s.items[k]) }
   let read = 0
   let up = true
   for (let k = held - 1; k >= 0; k -= 1) {
@@ -229,38 +231,51 @@ function pass(mut a: schema.Code, mut s: Stack, n: int) {
   }
   for (let k = 0; k < held; k += 1) {
     const at = up ? k : held - 1 - k
-    if (up || down) { place(a, s.items[first + at], lead + at) } else { out(a, s.items[first + k]) }
+    if (up || down) { place(a, s, s.items[first + at], lead + at) } else { out(a, s, s.items[first + k]) }
   }
   for (let k = up || down ? lead : n; k > 0; k -= 1) { pop(a, k - 1) }
   s.depth += kept - lead
-  s.items = s.items.slice(kept, first)
+  for (let k = kept; k < first; k += 1) { s.items[k - kept] = s.items[k] }
+  s.held = first - kept
 }
 
-function hold(mut s: Stack, kind: int, r: int, q: int, n: int) {
-  s.items.push({ kind: kind, r: r, q: q, n: n })
+function hold(mut s: Stack, item: int) {
+  if (s.held < s.items.length) { s.items[s.held] = item } else { s.items.push(item) }
+  s.held += 1
+}
+
+function number(mut s: Stack, n: int): int {
+  if (n == (n << 15) >> 15) { return NUMBER | (n << 15) }
+  s.wide.push(n)
+  return NUMBER | WIDE | ((s.wide.length - 1) << 15)
+}
+
+function amount(s: Stack, item: int): int {
+  return (item & WIDE) == 0 ? item >> 15 : s.wide[item >> 15]
 }
 
 function claim(mut a: schema.Code, mut s: Stack): int {
   const r = fresh(a, s, 0)
-  hold(s, VALUE, r, 0, 0)
+  hold(s, VALUE | (r << 4))
   return r
 }
 
-function mask(item: Item): int {
-  if (item.kind == NUMBER || item.kind == FLAG) { return 0 }
-  if (item.kind == PRODUCT) { return (1 << item.r) | (1 << item.q) }
-  return 1 << item.r
+function mask(item: int): int {
+  const kind = item & 7
+  if (kind == NUMBER || kind == FLAG) { return 0 }
+  if (kind == PRODUCT) { return (1 << ((item >> 4) & 31)) | (1 << ((item >> 9) & 63)) }
+  return 1 << ((item >> 4) & 31)
 }
 
 function busy(s: Stack): int {
   let used = s.pinned
-  for (let k = 0; k < s.items.length; k += 1) { used = used | mask(s.items[k]) }
+  for (let k = 0; k < s.held; k += 1) { used = used | mask(s.items[k]) }
   return used
 }
 
 function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
   let used = avoid | busy(s)
-  while ((used & POOL) == POOL && s.items.length > 0) {
+  while ((used & POOL) == POOL && s.held > 0) {
     spill(a, s)
     used = avoid | busy(s)
   }
@@ -270,51 +285,55 @@ function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
 }
 
 function spill(mut a: schema.Code, mut s: Stack) {
-  out(a, s.items[0])
+  out(a, s, s.items[0])
   s.depth += 1
-  s.items = s.items.slice(1, s.items.length)
+  for (let k = 1; k < s.held; k += 1) { s.items[k - 1] = s.items[k] }
+  s.held -= 1
 }
 
-function out(mut a: schema.Code, item: Item) {
-  if (item.kind == VALUE) {
-    push(a, item.r)
-  } else if (item.kind == NUMBER && item.n == 0) {
+function out(mut a: schema.Code, s: Stack, item: int) {
+  if ((item & 7) == VALUE) {
+    push(a, (item >> 4) & 31)
+  } else if (item == NUMBER) {
     push(a, 31)
   } else {
-    place(a, item, 17)
+    place(a, s, item, 17)
     push(a, 17)
   }
 }
 
 function flush(mut a: schema.Code, mut s: Stack) {
-  for (const item of s.items) { out(a, item) }
-  s.depth += s.items.length
-  s.items = []
+  for (let k = 0; k < s.held; k += 1) { out(a, s, s.items[k]) }
+  s.depth += s.held
+  s.held = 0
 }
 
-function take(mut a: schema.Code, mut s: Stack, avoid: int): Item {
-  const top = s.items.pop()
-  if (top != null) { return top }
+function take(mut a: schema.Code, mut s: Stack, avoid: int): int {
+  if (s.held > 0) {
+    s.held -= 1
+    return s.items[s.held]
+  }
   const r = fresh(a, s, avoid)
   pop(a, r)
   s.depth -= 1
-  return { kind: VALUE, r: r, q: 0, n: 0 }
+  return VALUE | (r << 4)
 }
 
-function reuse(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
-  if (item.kind != NUMBER && item.kind != FLAG && item.r < 16 && (((busy(s) | avoid) >> item.r) & 1) == 0) { return item.r }
+function reuse(mut a: schema.Code, mut s: Stack, item: int, avoid: int): int {
+  const r = (item >> 4) & 31
+  if ((item & 7) != NUMBER && (item & 7) != FLAG && r < 16 && (((busy(s) | avoid) >> r) & 1) == 0) { return r }
   return fresh(a, s, avoid | mask(item))
 }
 
-function value(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
-  if (item.kind == VALUE) { return item.r }
+function value(mut a: schema.Code, mut s: Stack, item: int, avoid: int): int {
+  if ((item & 7) == VALUE) { return (item >> 4) & 31 }
   const r = reuse(a, s, item, avoid)
-  place(a, item, r)
+  place(a, s, item, r)
   return r
 }
 
-function operand(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
-  if (item.kind == NUMBER && item.n == 0) { return 31 }
+function operand(mut a: schema.Code, mut s: Stack, item: int, avoid: int): int {
+  if (item == NUMBER) { return 31 }
   return value(a, s, item, avoid)
 }
 
@@ -329,21 +348,22 @@ function result(mut a: schema.Code, mut s: Stack, first: int, second: int, code:
   const d = dest(a, s, first, second)
   word(a, code | d)
   s.made = a.size
-  hold(s, VALUE, d, 0, 0)
+  hold(s, VALUE | (d << 4))
 }
 
 function assign(mut a: schema.Code, mut s: Stack, reg: int) {
   const item = take(a, s, 0)
-  for (let k = 0; k < s.items.length; k += 1) {
+  for (let k = 0; k < s.held; k += 1) {
     if (((mask(s.items[k]) >> reg) & 1) != 0) { flush(a, s) }
   }
-  if (!aimed(a, s, item, reg, 0)) { place(a, item, reg) }
+  if (!aimed(a, s, item, reg, 0)) { place(a, s, item, reg) }
 }
 
-function aimed(mut a: schema.Code, mut s: Stack, item: Item, reg: int, taken: int): bool {
+function aimed(mut a: schema.Code, mut s: Stack, item: int, reg: int, taken: int): bool {
   const at = (a.size - 4) >> 2
-  if (item.kind != VALUE || s.made != a.size || (a.words[at] & 31) != item.r || ((taken | (busy(s) >> item.r)) & 1) != 0) { return false }
-  a.words[at] = a.words[at] + reg - item.r
+  const r = (item >> 4) & 31
+  if ((item & 7) != VALUE || s.made != a.size || (a.words[at] & 31) != r || ((taken | (busy(s) >> r)) & 1) != 0) { return false }
+  a.words[at] = a.words[at] + reg - r
   s.made = 0
   return true
 }
@@ -371,84 +391,95 @@ function unwind(mut a: schema.Code, base: int, depth: int) {
   if (base == 29 && depth != 0) { word(a, 0x910003bf) } else { stack(a, 0x91000000, 16 * depth) }
 }
 
-function single(mut a: schema.Code, mut s: Stack, item: Item, code: int, at: int) {
+function single(mut a: schema.Code, mut s: Stack, item: int, code: int, at: int) {
   const r = value(a, s, item, 0)
   result(a, s, r, r, code | (r << at))
 }
 
-function place(mut a: schema.Code, item: Item, reg: int) {
-  if (item.kind == VALUE) {
-    if (item.r != reg) { word(a, 0xaa0003e0 | (item.r << 16) | reg) }
-  } else if (item.kind == NUMBER) {
-    move(a, reg, item.n)
-  } else if (item.kind == FLAG) {
-    word(a, 0x9a9f07e0 | ((item.n ^ 1) << 12) | reg)
-  } else if (item.kind == TEST) {
-    word(a, 0xdac01000 | (item.r << 5) | reg)
+function place(mut a: schema.Code, s: Stack, item: int, reg: int) {
+  const kind = item & 7
+  const r = (item >> 4) & 31
+  if (kind == VALUE) {
+    if (r != reg) { word(a, 0xaa0003e0 | (r << 16) | reg) }
+  } else if (kind == NUMBER) {
+    move(a, reg, amount(s, item))
+  } else if (kind == FLAG) {
+    word(a, 0x9a9f07e0 | (((item >> 15) ^ 1) << 12) | reg)
+  } else if (kind == TEST) {
+    word(a, 0xdac01000 | (r << 5) | reg)
     word(a, 0xd346fc00 | (reg << 5) | reg)
-    if (item.n == 1) { word(a, 0xd2400000 | (reg << 5) | reg) }
-  } else if (item.kind == SUM) {
-    word(a, (item.n < 0 ? 0xd1000000 | ((0 - item.n) << 10) : 0x91000000 | (item.n << 10)) | (item.r << 5) | reg)
-  } else if (item.kind == PRODUCT) {
-    word(a, 0x9b007c00 | (item.q << 16) | (item.r << 5) | reg)
+    if ((item >> 15) == 1) { word(a, 0xd2400000 | (reg << 5) | reg) }
+  } else if (kind == SUM) {
+    const n = item >> 15
+    word(a, (n < 0 ? 0xd1000000 | ((0 - n) << 10) : 0x91000000 | (n << 10)) | (r << 5) | reg)
+  } else if (kind == PRODUCT) {
+    word(a, 0x9b007c00 | (((item >> 9) & 63) << 16) | (r << 5) | reg)
   } else {
-    word(a, 0xd3400000 | (((64 - item.q) & 63) << 16) | ((63 - item.q) << 10) | (item.r << 5) | reg)
+    const q = (item >> 9) & 63
+    word(a, 0xd3400000 | (((64 - q) & 63) << 16) | ((63 - q) << 10) | (r << 5) | reg)
   }
 }
 
 function drop(mut a: schema.Code, mut s: Stack) {
-  if (s.items.pop() == null) {
+  if (s.held == 0) {
     word(a, 0x910043ff)
     s.depth -= 1
+  } else {
+    s.held -= 1
   }
 }
 
 function dup(mut a: schema.Code, mut s: Stack) {
-  if (s.items.length == 0) {
+  if (s.held == 0) {
     fetch(a, claim(a, s), 31, 0)
     return
   }
   let top = take(a, s, 0)
-  if (top.kind != VALUE && top.kind != NUMBER && top.kind != TEST) { top = { kind: VALUE, r: value(a, s, top, 0), q: 0, n: 0 } }
-  s.items.push(top)
-  s.items.push(top)
+  const kind = top & 7
+  if (kind != VALUE && kind != NUMBER && kind != TEST) { top = VALUE | (value(a, s, top, 0) << 4) }
+  hold(s, top)
+  hold(s, top)
 }
 
 function swap(mut a: schema.Code, mut s: Stack) {
   const top = take(a, s, 0)
   const under = take(a, s, mask(top))
-  s.items.push(top)
-  s.items.push(under)
+  hold(s, top)
+  hold(s, under)
 }
 
 function page(mut a: schema.Code, mut s: Stack, label: int) {
   locate(a, label, claim(a, s))
 }
 
-function base(mut a: schema.Code, mut s: Stack, item: Item, size: int, avoid: int): Item {
-  if (item.kind == SUM && (fits(item.n, size) || (item.n >= -256 && item.n < 256))) { return item }
-  return { kind: SUM, r: value(a, s, item, avoid), q: 0, n: 0 }
+function base(mut a: schema.Code, mut s: Stack, item: int, size: int, avoid: int): int {
+  const n = item >> 15
+  if ((item & 7) == SUM && (fits(n, size) || (n >= -256 && n < 256))) { return item }
+  return SUM | (value(a, s, item, avoid) << 4)
 }
 
 function fits(n: int, size: int): bool {
   return n >= 0 && (n & ((1 << size) - 1)) == 0 && (n >> size) < 4096
 }
 
-function access(at: Item, scaled: int): int {
+function access(at: int, scaled: int): int {
   const size = scaled >> 30
-  if (fits(at.n, size)) { return scaled | ((at.n >> size) << 10) | (at.r << 5) }
-  return (scaled - 0x1000000) | ((at.n & 0x1ff) << 12) | (at.r << 5)
+  const n = at >> 15
+  const r = (at >> 4) & 31
+  if (fits(n, size)) { return scaled | ((n >> size) << 10) | (r << 5) }
+  return (scaled - 0x1000000) | ((n & 0x1ff) << 12) | (r << 5)
 }
 
 function read(mut a: schema.Code, mut s: Stack, scaled: int) {
   const at = base(a, s, take(a, s, 0), scaled >> 30, 0)
-  result(a, s, at.r, at.r, access(at, scaled))
+  const r = (at >> 4) & 31
+  result(a, s, r, r, access(at, scaled))
 }
 
 function put(mut a: schema.Code, mut s: Stack, scaled: int) {
   const item = take(a, s, 0)
   const at = base(a, s, take(a, s, mask(item)), scaled >> 30, mask(item))
-  word(a, access(at, scaled) | operand(a, s, item, 1 << at.r))
+  word(a, access(at, scaled) | operand(a, s, item, 1 << ((at >> 4) & 31)))
 }
 
 function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, target: schema.Target) {
@@ -458,21 +489,21 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     case "store":
     case "store8":
       put(a, s, text == "store" ? 0xf9000000 : 0x39000000)
-      hold(s, NUMBER, 0, 0, 0)
+      hold(s, NUMBER)
     case "syscall":
       if (!arm64fast.direct(a, s, n, target)) {
         flush(a, s)
         system(a, n, target)
         s.depth -= n
       }
-      hold(s, VALUE, 0, 0, 0)
+      hold(s, VALUE)
     case "invoke":
       pass(a, s, n - 1)
       fetch(a, 16, 31, n > 9 ? n - 1 : 0)
       word(a, 0xd63f0200)
       word(a, 0x910043ff)
       s.depth -= 1
-      hold(s, VALUE, 0, 0, 0)
+      hold(s, VALUE)
     case "f+":
     case "f-":
     case "f*":
@@ -485,7 +516,7 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
       word(a, 0x9e670021)
       word(a, text == "f+" ? 0x1e612800 : text == "f-" ? 0x1e613800 : text == "f*" ? 0x1e610800 : 0x1e611800)
       word(a, 0x9e660000)
-      hold(s, VALUE, 0, 0, 0)
+      hold(s, VALUE)
     case "umulh":
       const right = take(a, s, 0)
       plain(a, s, take(a, s, mask(right)), right, 0x9bc07c00)
@@ -496,9 +527,12 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
 function binary(mut a: schema.Code, mut s: Stack, operator: string) {
   const right = take(a, s, 0)
   const left = take(a, s, mask(right))
-  if (left.kind == NUMBER && right.kind == NUMBER && operator != "/" && operator != "%" && ((operator != "<<" && operator != ">>") || (right.n >= 0 && right.n < 64))) {
-    hold(s, NUMBER, 0, 0, folded(operator, left.n, right.n))
-    return
+  if ((left & 7) == NUMBER && (right & 7) == NUMBER && operator != "/" && operator != "%") {
+    const n = amount(s, right)
+    if ((operator != "<<" && operator != ">>") || (n >= 0 && n < 64)) {
+      hold(s, number(s, folded(operator, amount(s, left), n)))
+      return
+    }
   }
   switch (operator) {
     case "+": add(a, s, left, right)
@@ -545,66 +579,70 @@ function small(n: int): bool {
   return n > -4096 && n < 4096
 }
 
-function add(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
-  if (right.kind == NUMBER) { offset(a, s, left, right.n) }
-  else if (left.kind == NUMBER) { offset(a, s, right, left.n) }
-  else if (right.kind == PRODUCT) { fused(a, s, right, left, 0x9b000000) }
-  else if (left.kind == PRODUCT) { fused(a, s, left, right, 0x9b000000) }
-  else if (right.kind == SCALED) { shifted(a, s, left, right, 0x8b000000) }
-  else if (left.kind == SCALED) { shifted(a, s, right, left, 0x8b000000) }
+function add(mut a: schema.Code, mut s: Stack, left: int, right: int) {
+  if ((right & 7) == NUMBER) { offset(a, s, left, amount(s, right)) }
+  else if ((left & 7) == NUMBER) { offset(a, s, right, amount(s, left)) }
+  else if ((right & 7) == PRODUCT) { fused(a, s, right, left, 0x9b000000) }
+  else if ((left & 7) == PRODUCT) { fused(a, s, left, right, 0x9b000000) }
+  else if ((right & 7) == SCALED) { shifted(a, s, left, right, 0x8b000000) }
+  else if ((left & 7) == SCALED) { shifted(a, s, right, left, 0x8b000000) }
   else { plain(a, s, left, right, 0x8b000000) }
 }
 
-function subtract(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
-  if (right.kind == NUMBER && small(right.n)) {
-    offset(a, s, left, 0 - right.n)
-  } else if (right.kind == PRODUCT) {
+function subtract(mut a: schema.Code, mut s: Stack, left: int, right: int) {
+  const n = (right & 7) == NUMBER ? amount(s, right) : 4096
+  if (small(n)) {
+    offset(a, s, left, 0 - n)
+  } else if ((right & 7) == PRODUCT) {
     fused(a, s, right, left, 0x9b008000)
-  } else if (right.kind == SCALED) {
+  } else if ((right & 7) == SCALED) {
     shifted(a, s, left, right, 0xcb000000)
-  } else if (left.kind == NUMBER && left.n == 0) {
+  } else if (left == NUMBER) {
     single(a, s, right, 0xcb0003e0, 16)
   } else {
     plain(a, s, left, right, 0xcb000000)
   }
 }
 
-function offset(mut a: schema.Code, mut s: Stack, item: Item, n: int) {
-  if (item.kind == SUM && small(item.n + n)) { hold(s, SUM, item.r, 0, item.n + n) }
-  else if (n == 0) { s.items.push(item) }
-  else if (small(n)) { hold(s, SUM, value(a, s, item, 0), 0, n) }
-  else { plain(a, s, item, { kind: NUMBER, r: 0, q: 0, n: n }, 0x8b000000) }
+function offset(mut a: schema.Code, mut s: Stack, item: int, n: int) {
+  if ((item & 7) == SUM && small((item >> 15) + n)) { hold(s, item + (n << 15)) }
+  else if (n == 0) { hold(s, item) }
+  else if (small(n)) { hold(s, SUM | (value(a, s, item, 0) << 4) | (n << 15)) }
+  else { plain(a, s, item, number(s, n), 0x8b000000) }
 }
 
-function fused(mut a: schema.Code, mut s: Stack, product: Item, other: Item, op: int) {
+function fused(mut a: schema.Code, mut s: Stack, product: int, other: int, op: int) {
   const o = value(a, s, other, mask(product))
-  result(a, s, o, product.r, op | (product.q << 16) | (o << 10) | (product.r << 5))
+  const r = (product >> 4) & 31
+  result(a, s, o, r, op | (((product >> 9) & 63) << 16) | (o << 10) | (r << 5))
 }
 
-function shifted(mut a: schema.Code, mut s: Stack, item: Item, scaled: Item, op: int) {
+function shifted(mut a: schema.Code, mut s: Stack, item: int, scaled: int, op: int) {
   const b = value(a, s, item, mask(scaled))
-  result(a, s, b, scaled.r, op | (scaled.r << 16) | (scaled.q << 10) | (b << 5))
+  const r = (scaled >> 4) & 31
+  result(a, s, b, r, op | (r << 16) | (((scaled >> 9) & 63) << 10) | (b << 5))
 }
 
-function plain(mut a: schema.Code, mut s: Stack, left: Item, right: Item, op: int) {
+function plain(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int) {
   const l = value(a, s, left, mask(right))
   const r = value(a, s, right, 1 << l)
   result(a, s, l, r, op | (r << 16) | (l << 5))
 }
 
-function multiply(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
-  const k = power(right.n)
-  if (left.kind == NUMBER) {
+function multiply(mut a: schema.Code, mut s: Stack, left: int, right: int) {
+  const n = (right & 7) == NUMBER ? amount(s, right) : -1
+  const k = power(n)
+  if ((left & 7) == NUMBER) {
     multiply(a, s, right, left)
-  } else if (right.kind == NUMBER && right.n == 0) {
-    hold(s, NUMBER, 0, 0, 0)
-  } else if (right.kind == NUMBER && right.n == 1) {
-    s.items.push(left)
-  } else if (right.kind == NUMBER && k > 0) {
+  } else if (n == 0) {
+    hold(s, NUMBER)
+  } else if (n == 1) {
+    hold(s, left)
+  } else if (k > 0) {
     widen(a, s, left, k)
   } else {
     const l = value(a, s, left, mask(right))
-    hold(s, PRODUCT, l, value(a, s, right, 1 << l), 0)
+    hold(s, PRODUCT | (l << 4) | (value(a, s, right, 1 << l) << 9))
   }
 }
 
@@ -615,25 +653,27 @@ function power(n: int): int {
   return k
 }
 
-function widen(mut a: schema.Code, mut s: Stack, item: Item, k: int) {
-  if (item.kind == SCALED && item.q + k < 64) { hold(s, SCALED, item.r, item.q + k, 0) }
-  else { hold(s, SCALED, value(a, s, item, 0), k, 0) }
+function widen(mut a: schema.Code, mut s: Stack, item: int, k: int) {
+  const q = (item >> 9) & 63
+  if ((item & 7) == SCALED && q + k < 64) { hold(s, SCALED | (item & 0x1f0) | ((q + k) << 9)) }
+  else { hold(s, SCALED | (value(a, s, item, 0) << 4) | (k << 9)) }
 }
 
-function compare(mut a: schema.Code, mut s: Stack, left: Item, right: Item, cond: int) {
-  if (left.kind == NUMBER && right.kind != NUMBER) {
+function compare(mut a: schema.Code, mut s: Stack, left: int, right: int, cond: int) {
+  if ((left & 7) == NUMBER && (right & 7) != NUMBER) {
     compare(a, s, right, left, mirror(cond))
     return
   }
-  if (right.kind == NUMBER && right.n == 0 && cond < 2) {
-    hold(s, TEST, value(a, s, left, 0), 0, cond)
+  if (right == NUMBER && cond < 2) {
+    hold(s, TEST | (value(a, s, left, 0) << 4) | (cond << 15))
     return
   }
   flags(a, s, mask(left) | mask(right))
   const l = value(a, s, left, mask(right))
-  if (right.kind == NUMBER && small(right.n)) { word(a, (right.n < 0 ? 0xb100001f | ((0 - right.n) << 10) : 0xf100001f | (right.n << 10)) | (l << 5)) }
+  const n = (right & 7) == NUMBER ? amount(s, right) : 4096
+  if (small(n)) { word(a, (n < 0 ? 0xb100001f | ((0 - n) << 10) : 0xf100001f | (n << 10)) | (l << 5)) }
   else { word(a, 0xeb00001f | (value(a, s, right, 1 << l) << 16) | (l << 5)) }
-  hold(s, FLAG, 0, 0, cond)
+  hold(s, FLAG | (cond << 15))
 }
 
 function mirror(cond: int): int {
@@ -641,25 +681,25 @@ function mirror(cond: int): int {
 }
 
 function flags(mut a: schema.Code, mut s: Stack, avoid: int) {
-  for (let i = 0; i < s.items.length; i += 1) {
-    if (s.items[i].kind == FLAG) {
-      const before = s.items.length
+  for (let i = 0; i < s.held; i += 1) {
+    if ((s.items[i] & 7) == FLAG) {
+      const before = s.held
       const r = fresh(a, s, avoid)
-      const at = i - before + s.items.length
+      const at = i - before + s.held
       if (at >= 0) {
-        place(a, s.items[at], r)
-        s.items[at] = { kind: VALUE, r: r, q: 0, n: 0 }
+        place(a, s, s.items[at], r)
+        s.items[at] = VALUE | (r << 4)
       }
       return
     }
   }
 }
 
-function logic(mut a: schema.Code, mut s: Stack, left: Item, right: Item, op: int, immediate: int) {
-  if (left.kind == NUMBER) {
+function logic(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int, immediate: int) {
+  if ((left & 7) == NUMBER) {
     logic(a, s, right, left, op, immediate)
-  } else if (right.kind == NUMBER && bitmask(right.n) >= 0) {
-    single(a, s, left, immediate | bitmask(right.n), 5)
+  } else if ((right & 7) == NUMBER && bitmask(amount(s, right)) >= 0) {
+    single(a, s, left, immediate | bitmask(amount(s, right)), 5)
   } else {
     plain(a, s, left, right, op)
   }
@@ -684,19 +724,20 @@ function rotate(element: int, turn: int, size: int): int {
   return ((element >> turn) | (element << (size - turn))) & ((1 << size) - 1)
 }
 
-function shift(mut a: schema.Code, mut s: Stack, left: Item, right: Item, op: int) {
-  if (right.kind != NUMBER) {
+function shift(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int) {
+  const n = (right & 7) == NUMBER ? amount(s, right) & 63 : -1
+  if (n < 0) {
     plain(a, s, left, right, op)
-  } else if ((right.n & 63) == 0) {
-    s.items.push(left)
+  } else if (n == 0) {
+    hold(s, left)
   } else if (op == 0x9ac02000) {
-    widen(a, s, left, right.n & 63)
+    widen(a, s, left, n)
   } else {
-    single(a, s, left, 0x9340fc00 | ((right.n & 63) << 16), 5)
+    single(a, s, left, 0x9340fc00 | (n << 16), 5)
   }
 }
 
-function remainder(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
+function remainder(mut a: schema.Code, mut s: Stack, left: int, right: int) {
   const l = value(a, s, left, mask(right))
   const r = value(a, s, right, 1 << l)
   const t = fresh(a, s, (1 << l) | (1 << r))
@@ -707,16 +748,17 @@ function remainder(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
 function unary(mut a: schema.Code, mut s: Stack, operator: string) {
   if (operator == "+") { return }
   const item = take(a, s, 0)
+  const kind = item & 7
   if (operator == "-") {
-    if (item.kind == NUMBER) {
-      hold(s, NUMBER, 0, 0, 0 - item.n)
+    if (kind == NUMBER) {
+      hold(s, number(s, 0 - amount(s, item)))
     } else {
       single(a, s, item, 0xcb0003e0, 16)
     }
   } else if (operator == "!") {
-    if (item.kind == NUMBER) { hold(s, NUMBER, 0, 0, item.n == 0 ? 1 : 0) }
-    else if (item.kind == FLAG || item.kind == TEST) { hold(s, item.kind, item.r, 0, item.n ^ 1) }
-    else { hold(s, TEST, value(a, s, item, 0), 0, 0) }
+    if (kind == NUMBER) { hold(s, item == NUMBER ? NUMBER | (1 << 15) : NUMBER) }
+    else if (kind == FLAG || kind == TEST) { hold(s, item ^ (1 << 15)) }
+    else { hold(s, TEST | (value(a, s, item, 0) << 4)) }
   } else {
     a.error = "arm64: unknown operator " + operator
   }
@@ -733,13 +775,13 @@ function mode(mut a: schema.Code, mut s: Stack, label: int, chosen: int, total: 
 }
 
 function conform(mut a: schema.Code, mut s: Stack, label: int) {
-  if (mode(a, s, label, s.items.length > 0 ? TOP : MEMORY, s.depth + s.items.length) == MEMORY) {
+  if (mode(a, s, label, s.held > 0 ? TOP : MEMORY, s.depth + s.held) == MEMORY) {
     flush(a, s)
   } else {
     const top = take(a, s, 0)
     flush(a, s)
-    place(a, top, s.top)
-    hold(s, VALUE, s.top, 0, 0)
+    place(a, s, top, s.top)
+    hold(s, VALUE | (s.top << 4))
   }
 }
 
@@ -750,35 +792,37 @@ function here(mut a: schema.Code, mut s: Stack, label: int) {
   if (!s.live) { s.depth = (s.modes[label] >> 2) - (chosen == TOP ? 1 : 0) }
   s.made = 0
   assembly.place(a, assembly.local(a, label))
-  s.items = []
-  if (chosen == TOP) { hold(s, VALUE, s.top, 0, 0) }
+  s.held = 0
+  if (chosen == TOP) { hold(s, VALUE | (s.top << 4)) }
   s.live = true
 }
 
 function jump(mut a: schema.Code, mut s: Stack, label: int) {
   conform(a, s, label)
   fixup(a, assembly.BRANCH26, assembly.local(a, label), 0x14000000)
-  s.items = []
+  s.held = 0
   s.live = false
 }
 
 function branch(mut a: schema.Code, mut s: Stack, label: int) {
   let test = take(a, s, 0)
-  if (test.kind == NUMBER) {
-    if (test.n == 0) { jump(a, s, label) }
+  const kind = test & 7
+  if (kind == NUMBER) {
+    if (test == NUMBER) { jump(a, s, label) }
     return
   }
-  if (test.kind != VALUE && test.kind != FLAG && test.kind != TEST) { test = { kind: VALUE, r: value(a, s, test, 0), q: 0, n: 0 } }
-  const count = s.items.length
+  if (kind != VALUE && kind != FLAG && kind != TEST) { test = VALUE | (value(a, s, test, 0) << 4) }
+  const count = s.held
   const chosen = mode(a, s, label, count > 0 ? TOP : MEMORY, s.depth + count)
-  const shared = count > 0 && s.items[count - 1].kind == VALUE && s.items[count - 1].r == s.top
+  const shared = count > 0 && s.items[count - 1] == (VALUE | (s.top << 4))
   if (chosen == TOP && ((mask(test) >> s.top) & 1) != 0 && !shared) {
     const r = fresh(a, s, 1 << s.top)
     word(a, 0xaa0003e0 | (s.top << 16) | r)
-    test = { kind: test.kind, r: r, q: 0, n: test.n }
+    test = (test & 7) | (r << 4) | ((test >> 15) << 15)
   }
   conform(a, s, label)
-  fixup(a, assembly.BRANCH19, assembly.local(a, label), test.kind == FLAG ? 0x54000000 | (test.n ^ 1) : (test.kind == TEST && test.n == 0 ? 0xb5000000 : 0xb4000000) | test.r)
+  const n = test >> 15
+  fixup(a, assembly.BRANCH19, assembly.local(a, label), (test & 7) == FLAG ? 0x54000000 | (n ^ 1) : ((test & 7) == TEST && n == 0 ? 0xb5000000 : 0xb4000000) | ((test >> 4) & 31))
 }
 
 function check(mut a: schema.Code, mut s: Stack, handler: int) {
@@ -798,8 +842,9 @@ function check(mut a: schema.Code, mut s: Stack, handler: int) {
 }
 
 function settle(mut a: schema.Code, mut s: Stack, reg: int) {
-  place(a, take(a, s, 0), reg)
-  s.items = []
+  const item = take(a, s, 0)
+  place(a, s, item, reg)
+  s.held = 0
   s.live = false
 }
 

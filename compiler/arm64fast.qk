@@ -6,18 +6,18 @@ const OWN = 5
 const PUSH = 6
 
 function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): bool {
-  const count = s.items.length
+  const count = s.held
   if (n == 2 && text == "rt_list.get") {
     access(a, s, GET)
   } else if (n == 2 && text == "rt_list.spot") {
     access(a, s, SPOT)
   } else if (n == 2 && text == "rt_search.code") {
     access(a, s, CODE)
-  } else if (n == 2 && count >= 2 && (text == "rt_share.unique" || text == "rt_share.own") && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
+  } else if (n == 2 && count >= 2 && (text == "rt_share.unique" || text == "rt_share.own") && s.items[count - 2] == (arm64.VALUE | (28 << 4))) {
     unique(a, s, text == "rt_share.own" ? OWN : UNIQUE)
-  } else if (n == 3 && count >= 1 && text == "rt_list.add" && s.items[count - 1].kind == arm64.VALUE && s.items[count - 1].r == 28) {
+  } else if (n == 3 && count >= 1 && text == "rt_list.add" && s.items[count - 1] == (arm64.VALUE | (28 << 4))) {
     push(a, s)
-  } else if (n == 3 && count >= 2 && text == "rt_text.same" && s.items[count - 1].kind == arm64.NUMBER && s.items[count - 2].kind == arm64.NUMBER) {
+  } else if (n == 3 && count >= 2 && text == "rt_text.same" && (s.items[count - 1] & 7) == arm64.NUMBER && (s.items[count - 2] & 7) == arm64.NUMBER) {
     same(a, s)
   } else if (n == 1 && text == "rt_share.mark") {
     mark(a, s)
@@ -36,8 +36,9 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   const index = arm64.take(a, s, 0)
   const list = arm64.take(a, s, arm64.mask(index))
   arm64.flags(a, s, arm64.mask(index) | arm64.mask(list))
-  const fixed = index.kind == arm64.NUMBER && index.n >= 0 && index.n < (kind == SPOT ? 512 : kind == CODE ? 4096 - layout.TEXT : 4096)
-  const at = fixed ? index.n : 0
+  const n = (index & 7) == arm64.NUMBER ? arm64.amount(s, index) : -1
+  const fixed = n >= 0 && n < (kind == SPOT ? 512 : kind == CODE ? 4096 - layout.TEXT : 4096)
+  const at = fixed ? n : 0
   const i = fixed ? 31 : arm64.value(a, s, index, arm64.mask(list))
   const l = arm64.value(a, s, list, 1 << i)
   const r = arm64.dest(a, s, l, i)
@@ -48,7 +49,7 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   if (kind == CODE) {
     arm64.word(a, fixed ? 0x39400000 | ((layout.TEXT + at) << 10) | (l << 5) | r : 0x91000010 | (layout.TEXT << 10) | (l << 5))
     if (!fixed) { arm64.word(a, 0x38606800 | (i << 16) | 0x200 | r) }
-    arm64.hold(s, arm64.VALUE, r, 0, 0)
+    arm64.hold(s, arm64.VALUE | (r << 4))
     return
   }
   field(a, 0xf9400000 | (kind == SPOT && fixed ? r : 16), layout.DATA, l)
@@ -57,31 +58,31 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   } else if (!fixed) {
     arm64.word(a, 0x8b000e00 | (i << 16) | r)
   }
-  arm64.hold(s, kind == SPOT && fixed ? arm64.SUM : arm64.VALUE, r, 0, kind == SPOT ? at * 8 : 0)
+  arm64.hold(s, (kind == SPOT && fixed ? arm64.SUM : arm64.VALUE) | (r << 4) | ((kind == SPOT ? at * 8 : 0) << 15))
 }
 
 function unique(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   const item = arm64.take(a, s, 0)
-  s.items.pop()
+  s.held -= 1
   arm64.flags(a, s, arm64.mask(item))
-  const held = kind == OWN && item.kind == arm64.SUM && arm64.fits(item.n, 3)
-  const from: arm64.Item = held || kind == UNIQUE ? item : { kind: arm64.SUM, r: arm64.value(a, s, item, 0), q: 0, n: 0 }
-  const r = kind == UNIQUE && item.kind == arm64.VALUE ? arm64.dest(a, s, item.r, item.r) : arm64.fresh(a, s, arm64.mask(from))
+  const held = kind == OWN && (item & 7) == arm64.SUM && arm64.fits(item >> 15, 3)
+  const from = held || kind == UNIQUE ? item : arm64.SUM | (arm64.value(a, s, item, 0) << 4)
+  const r = kind == UNIQUE && (item & 7) == arm64.VALUE ? arm64.dest(a, s, (item >> 4) & 31, (item >> 4) & 31) : arm64.fresh(a, s, arm64.mask(from))
   if (kind == UNIQUE) {
-    arm64.place(a, item, r)
+    arm64.place(a, s, item, r)
   } else {
     arm64.word(a, arm64.access(from, 0xf9400000) | r)
   }
-  const code = site(kind, kind == UNIQUE ? r : from.r, 31, kind == UNIQUE ? 0 : from.n >> 3, r, arm64.busy(s) & arm64.POOL)
+  const code = site(kind, kind == UNIQUE ? r : (from >> 4) & 31, 31, kind == UNIQUE ? 0 : (from >> 15) >> 3, r, arm64.busy(s) & arm64.POOL)
   note(a, s, code)
   field(a, 0xf9400010, layout.SHARED, r)
   arm64.word(a, 0xb4000050)
   arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
-  arm64.hold(s, arm64.VALUE, r, 0, 0)
+  arm64.hold(s, arm64.VALUE | (r << 4))
 }
 
 function push(mut a: schema.Code, mut s: arm64.Stack) {
-  s.items.pop()
+  s.held -= 1
   const item = arm64.take(a, s, 0)
   const list = arm64.take(a, s, arm64.mask(item))
   arm64.flags(a, s, arm64.mask(item) | arm64.mask(list))
@@ -98,12 +99,14 @@ function push(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.word(a, 0xf8307a20 | v)
   arm64.word(a, 0x91000610)
   field(a, 0xf9000010, layout.LENGTH, l)
-  arm64.hold(s, arm64.NUMBER, 0, 0, 0)
+  arm64.hold(s, arm64.NUMBER)
 }
 
 function same(mut a: schema.Code, mut s: arm64.Stack) {
-  const word = arm64.take(a, s, 0).n
-  const length = arm64.take(a, s, 0).n
+  const last = arm64.take(a, s, 0)
+  const word = arm64.amount(s, last)
+  const size = arm64.take(a, s, 0)
+  const length = arm64.amount(s, size)
   const item = arm64.take(a, s, 0)
   arm64.flags(a, s, arm64.mask(item))
   const t = arm64.value(a, s, item, 0)
@@ -114,13 +117,13 @@ function same(mut a: schema.Code, mut s: arm64.Stack) {
   field(a, 0xf9400010, layout.TEXT, t)
   if (length < 8) { arm64.word(a, 0x92000210 | arm64.bitmask((1 << (length * 8)) - 1)) }
   arm64.word(a, 0xeb11021f)
-  arm64.hold(s, arm64.FLAG, 0, 0, 0)
+  arm64.hold(s, arm64.FLAG)
 }
 
 function mark(mut a: schema.Code, mut s: arm64.Stack) {
   const item = arm64.take(a, s, 0)
-  if (item.kind == arm64.NUMBER && item.n == 0) {
-    s.items.push(item)
+  if (item == arm64.NUMBER) {
+    arm64.hold(s, item)
     return
   }
   const r = arm64.value(a, s, item, 0)
@@ -129,11 +132,11 @@ function mark(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.word(a, 0xb5000070)
   arm64.word(a, 0xd2800030)
   field(a, 0xf9000010, layout.SHARED, r)
-  arm64.hold(s, arm64.VALUE, r, 0, 0)
+  arm64.hold(s, arm64.VALUE | (r << 4))
 }
 
 function direct(mut a: schema.Code, mut s: arm64.Stack, n: int, target: schema.Target): bool {
-  const count = s.items.length
+  const count = s.held
   if (target.system == "windows" || n < 1 || n > 7 || count < n) { return false }
   const linux = target.system == "linux"
   const top = s.items.slice(count - n, count)
@@ -141,17 +144,17 @@ function direct(mut a: schema.Code, mut s: arm64.Stack, n: int, target: schema.T
   for (let i = 1; i < n; i += 1) { dests.push(i - 1) }
   const steps = order(top, dests)
   if (steps.length == 0) { return false }
-  for (let i = 0; i < n; i += 1) { s.items.pop() }
+  s.held -= n
   arm64.flush(a, s)
   for (const i of steps) {
     const item = top[i]
     if (i > 0 || !linux) {
-      arm64.place(a, item, dests[i])
-    } else if (item.kind == arm64.NUMBER) {
-      arm64.move(a, 8, (item.n >> 16) & 0xffff)
+      arm64.place(a, s, item, dests[i])
+    } else if ((item & 7) == arm64.NUMBER) {
+      arm64.move(a, 8, (arm64.amount(s, item) >> 16) & 0xffff)
     } else {
-      const r = item.kind == arm64.VALUE ? item.r : 8
-      arm64.place(a, item, r)
+      const r = (item & 7) == arm64.VALUE ? (item >> 4) & 31 : 8
+      arm64.place(a, s, item, r)
       arm64.word(a, 0xd3507c08 | (r << 5))
     }
   }
@@ -160,7 +163,7 @@ function direct(mut a: schema.Code, mut s: arm64.Stack, n: int, target: schema.T
   return true
 }
 
-function order(top: arm64.Item[], dests: int[]): int[] {
+function order(top: int[], dests: int[]): int[] {
   let steps: int[] = []
   let left = (1 << top.length) - 1
   while (left != 0) {
@@ -175,7 +178,7 @@ function order(top: arm64.Item[], dests: int[]): int[] {
   return steps
 }
 
-function reads(top: arm64.Item[], left: int): int {
+function reads(top: int[], left: int): int {
   let used = 0
   for (let j = 0; j < top.length; j += 1) {
     if (((left >> j) & 1) != 0) { used = used | arm64.mask(top[j]) }
