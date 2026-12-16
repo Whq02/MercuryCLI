@@ -4,7 +4,7 @@ type Block = { kind: string, id: string, name: string, seal: string, pieces: str
 
 type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string {
+function body(r: dialog.Request): string | null {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput},"stream":true`)
@@ -25,7 +25,9 @@ function body(r: dialog.Request): string {
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        wire(turn.parts[i], out)
+        if (!wire(turn.parts[i], out)) {
+          return null
+        }
       }
       out.push("]}")
     }
@@ -44,7 +46,7 @@ function body(r: dialog.Request): string {
   return out.join("")
 }
 
-function wire(part: dialog.Part, mut out: string[]) {
+function wire(part: dialog.Part, mut out: string[]): bool {
   switch (part.kind) {
     case "text":
       out.push("{\"type\":\"text\",\"text\":")
@@ -60,7 +62,7 @@ function wire(part: dialog.Part, mut out: string[]) {
       out.push("}")
     case "sealed":
       out.push(part.text)
-    default:
+    case "result":
       out.push("{\"type\":\"tool_result\",\"tool_use_id\":")
       json.quote(part.id, out)
       if (part.text != "") {
@@ -68,7 +70,10 @@ function wire(part: dialog.Part, mut out: string[]) {
         json.quote(part.text, out)
       }
       out.push(part.failed ? ",\"is_error\":true}" : ",\"is_error\":false}")
+    default:
+      return false
   }
+  return true
 }
 
 function quote(s: string): string {
@@ -144,6 +149,9 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
         return failed(state, "protocol", "the reply ended inside a content block")
       }
       state.done = true
+      if (state.stop == "model_context_window_exceeded") {
+        return failed(state, "context_length", "the reply exceeded the model's context window")
+      }
       return [said("stop", -1, "", "", state.stop)]
     case "error":
       const word = text(member(member(data, "error"), "type"))
@@ -184,8 +192,9 @@ function sort(word: string): string {
       return "auth"
     case "invalid_request_error":
     case "not_found_error":
-    case "request_too_large":
       return "bad_request"
+    case "request_too_large":
+      return "context_length"
   }
   return "protocol"
 }
