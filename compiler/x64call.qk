@@ -101,35 +101,18 @@ function shared(mut a: schema.Code, specs: string[]) {
         cells.pop()
       }
       assembly.place(a, label)
-      x64.stack(a, -8)
-      spread(a, cells)
+      for (const c of cells) {
+        lay(a, pushable(a, c))
+      }
       direct(a, name)
-      x64.stack(a, 8)
       x64.fill(a, to, x64.cell(x64.REG, x64.RAX))
       a.stage.push(0xc3)
     }
   }
 }
 
-function call(mut a: schema.Code, mut s: x64.Stack, argc: int) {
-  x64.flush(a, s, argc < s.cells.length ? s.cells.length - argc : 0)
-  if (s.cells.length > 1) {
-    spread(a, s.cells)
-    s.cells = []
-  }
-  x64.settled(a, s)
-}
-
-function spread(mut a: schema.Code, cells: x64.Cell[]) {
-  x64.stack(a, 8 - 16 * cells.length)
-  for (let i = 0; i < cells.length; i += 1) {
-    const d = 16 * (cells.length - i) - 24
-    lay(a, pushable(a, cells[i], d < 0), d)
-  }
-}
-
-function pushable(mut a: schema.Code, c: x64.Cell, push: bool): x64.Cell {
-  if (c.kind == x64.REG || c.kind == x64.SLOT && push || c.kind == x64.IMM && x64.wide(c.n)) {
+function pushable(mut a: schema.Code, c: x64.Cell): x64.Cell {
+  if (c.kind == x64.REG || c.kind == x64.SLOT || c.kind == x64.IMM && x64.wide(c.n)) {
     return c
   }
   const r = c.kind == x64.SUM ? c.n : x64.R11
@@ -137,19 +120,18 @@ function pushable(mut a: schema.Code, c: x64.Cell, push: bool): x64.Cell {
   return x64.cell(x64.REG, r)
 }
 
-function lay(mut a: schema.Code, c: x64.Cell, d: int) {
-  const near = d < 0 && c.n >= -128 && c.n < 128
-  if (d >= 0) {
-    x64.move(a, c.kind == x64.IMM ? [0xc7] : [0x89], c.kind == x64.IMM ? 0 : c.n, x64.RSP, d)
-  } else if (c.kind != x64.REG) {
-    x64.out(a, c.kind == x64.SLOT ? [0xff] : near ? [0x6a] : [0x68])
+function lay(mut a: schema.Code, c: x64.Cell) {
+  const near = c.n >= -128 && c.n < 128
+  if (c.kind == x64.SLOT) {
+    x64.out(a, [0xff])
+    x64.memory(a, 6, x64.RSP, c.k + a.depth)
+  } else if (c.kind == x64.IMM) {
+    x64.out(a, near ? [0x6a] : [0x68])
+    x64.imm(a, c.n, near ? 1 : 4)
   } else {
     x64.out(a, c.n >= 8 ? [0x41, 0x48 + c.n] : [0x50 + c.n])
   }
-  if (c.kind == x64.SLOT) {
-    x64.memory(a, 6, x64.RBP, c.k)
-  }
-  x64.imm(a, c.n, c.kind != x64.IMM ? 0 : near ? 1 : 4)
+  a.depth += 8
 }
 
 function direct(mut a: schema.Code, name: string) {
@@ -196,10 +178,14 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   const windows = target.system == "windows"
   const registers = windows ? [1, 2, 8, 9] : [7, 6, 2, 10, 8, 9]
   const extra = n > 9 ? n - 5 : 4
-  const room = windows ? 32 + ((8 * extra + 15) & -16) : 0
-  const top = 16 * (n - 1) + room
-  x64.stack(a, -room)
+  const room = 48 + ((8 * extra + 15) & -16)
+  const top = 8 * (n - 1)
+  const base = windows ? x64.R11 : x64.RSP
   if (windows) {
+    x64.out(a, [0x49, 0x89, 0xe3])
+    x64.stack(a, 0 - room)
+    x64.out(a, [0x48, 0x83, 0xe4, 0xf0])
+    x64.move(a, [0x89], x64.R11, x64.RSP, room - 8)
     x64.out(a, n < 9 ? [0x31, 0xc0] : [])
     for (let k = n; k < 9; k += 1) {
       x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
@@ -207,17 +193,18 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   }
   for (let k = 1; k < n; k += 1) {
     const far = k > registers.length
-    x64.move(a, [0x8b], far ? x64.RAX : registers[k - 1], x64.RSP, top - 16 * k)
+    x64.move(a, [0x8b], far ? x64.RAX : registers[k - 1], base, top - 8 * k)
     if (far) {
       x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
     }
   }
-  x64.move(a, [0x8b], windows ? x64.R11 : x64.RAX, x64.RSP, top)
+  x64.move(a, [0x8b], windows ? x64.R11 : x64.RAX, base, top)
   if (windows) {
     x64.rel(a, [0x48, 0x8d, 0x05], assembly.IMPORTS)
     x64.out(a, [0x42, 0xff, 0x14, 0xd8])
+    x64.move(a, [0x8b], x64.RSP, x64.RSP, room - 8)
   } else {
     x64.out(a, [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
   }
-  x64.stack(a, top + 16)
+  x64.stack(a, top + 8)
 }

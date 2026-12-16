@@ -107,6 +107,7 @@ type Code = {
   patches: int[],
   checked: Map<string, bool>,
   local: int,
+  depth: int,
   error: string
 }
 

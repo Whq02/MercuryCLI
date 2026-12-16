@@ -14,7 +14,7 @@ const POOL = 30667
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, clears: bool, stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   out(a, [0x48, 0x89, 0xe5, 0x48, 0x83, 0xe4, 0xf0])
@@ -22,24 +22,24 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   out(a, [0x49, 0x89, 0xc7])
   const arguments = reachable.arguments(program)
   if (arguments) {
-    out(a, [0x50, 0x50])
+    out(a, [0x50])
     if (target.system == "windows") {
-      out(a, [0x31, 0xc0, 0x50, 0x50, 0x50, 0x50])
+      out(a, [0x31, 0xc0, 0x50, 0x50])
     } else {
       move(a, [0x8b], RAX, RBP, 0)
-      out(a, [0x50, 0x50])
+      out(a, [0x50])
       move(a, [0x8d], RAX, RBP, 8)
-      out(a, [0x50, 0x50])
+      out(a, [0x50])
     }
     x64call.direct(a, "rt_os.args")
-    out(a, [0x50, 0x50])
+    out(a, [0x50])
   } else if (target.system != "windows") {
     move(a, [0x8b], RAX, RBP, 0)
     out(a, [0x48, 0x8d, 0x44, 0xc5, 0x10])
     move(a, [0x89], RAX, HEAP, layout.ENVIRONMENT)
   }
   x64call.direct(a, "main.main")
-  out(a, [0x50, 0x50])
+  out(a, [0x50])
   x64call.direct(a, "rt_os.leave")
   let specs: string[] = []
   for (const f of program.functions) {
@@ -61,16 +61,23 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+  for (let k = 0; k < f.labels; k += 1) {
+    s.depths.push(-1)
+  }
   assembly.enter(a, f.name, f.labels)
-  out(a, [0x55, 0x48, 0x89, 0xe5])
-  stack(a, 16 * (f.argc - f.slots))
+  stack(a, 8 * (f.argc - f.slots))
+  a.depth = 0
   let i = 0
   while (i < f.ops.length) {
-    i += step(a, s, f, i, target)
-    const count = s.cells.length
-    if (count > 0 && s.cells[count - 1].kind == TEST && !(i < f.ops.length && ((f.ops[i] & 127) == opcode.ZERO || (f.ops[i] & 127) == opcode.UNARY && ilist.text(f, f.ops[i]) == "!"))) {
-      hold(s, own(a, s, take(a, s)))
+    if (s.live || (f.ops[i] & 127) == opcode.LABEL) {
+      i += step(a, s, f, i, target)
+      const count = s.cells.length
+      if (count > 0 && s.cells[count - 1].kind == TEST && !(i < f.ops.length && ((f.ops[i] & 127) == opcode.ZERO || (f.ops[i] & 127) == opcode.UNARY && ilist.text(f, f.ops[i]) == "!"))) {
+        hold(s, own(a, s, take(a, s)))
+      }
+    } else {
+      i += 1
     }
   }
   settled(a, s)
@@ -87,6 +94,14 @@ function branch(mut a: schema.Code, mut s: Stack, cc: int, label: int) {
   s.jumps.push((a.size + a.stage.length))
   s.targets.push(label)
   rel(a, cc < 0 ? [0xe9] : [0x0f, 0x80 + cc], label)
+}
+
+function aim(mut a: schema.Code, mut s: Stack, label: int, depth: int) {
+  if (s.depths[label] < 0) {
+    s.depths[label] = depth
+  } else if (s.depths[label] != depth) {
+    wrong(a, "x64: a label is reached at two stack depths")
+  }
 }
 
 function hop(mut a: schema.Code, mut s: Stack, at: int) {
@@ -116,7 +131,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       address(a, s, assembly.named(a, text))
     case opcode.ADDR:
       const r = fresh(a, s)
-      move(a, [0x8d], r, RBP, slot(f, n).k)
+      form(a, [0x8d], r, slot(f, n))
       hold(s, r)
     case opcode.READ:
       if (n != 0) {
@@ -141,16 +156,24 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       binary(a, s, text)
     case opcode.LABEL:
       settled(a, s)
+      if (s.live || s.depths[n] < 0) {
+        aim(a, s, n, a.depth)
+      }
+      a.depth = s.depths[n]
+      s.live = true
       mark(a, s, assembly.local(a, n))
     case opcode.JUMP:
       settled(a, s)
+      aim(a, s, n, a.depth)
       branch(a, s, -1, assembly.local(a, n))
+      s.live = false
     case opcode.ZERO:
-      zero(a, s, assembly.local(a, n))
+      zero(a, s, n)
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
-        x64call.call(a, s, n)
+        settled(a, s)
         x64call.direct(a, text)
+        a.depth -= 8 * n
         result(s)
       }
     case opcode.INTR:
@@ -181,17 +204,19 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     if (!x64call.kernel(a, s, n, target)) {
       settled(a, s)
       x64call.system(a, n, target)
+      a.depth -= 8 * n
     }
     result(s)
   } else if (text == "invoke" || op > 0) {
     settled(a, s)
     if (op > 0) {
-      out(a, [0xf2, 0x0f, 0x10, 0x44, 0x24, 16, 0xf2, 0x0f, op, 4, 0x24, 0x66, 0x48, 0x0f, 0x7e, 0xc0])
+      out(a, [0xf2, 0x0f, 0x10, 0x44, 0x24, 8, 0xf2, 0x0f, op, 4, 0x24, 0x66, 0x48, 0x0f, 0x7e, 0xc0])
     } else {
-      move(a, [0x8b], RAX, RSP, 16 * (n - 1))
+      move(a, [0x8b], RAX, RSP, 8 * (n - 1))
       out(a, [0xff, 0xd0])
     }
-    stack(a, op > 0 ? 32 : 16)
+    stack(a, op > 0 ? 16 : 8)
+    a.depth -= op > 0 ? 16 : 8 * n
     result(s)
   } else if (text == "umulh") {
     high(a, s)
@@ -438,7 +463,8 @@ function high(mut a: schema.Code, mut s: Stack) {
 
 function divide(mut a: schema.Code, mut s: Stack, remainder: bool) {
   settled(a, s)
-  out(a, [0x59, 0x41, 0x5b, 0x58, 0x41, 0x5b])
+  out(a, [0x59, 0x58])
+  a.depth -= 16
   out(a, [0x48, 0x83, 0xf9, 0xff, 0x75, 0x07, 0x48, 0xf7, 0xd8, 0x31, 0xd2, 0xeb, 0x05, 0x48, 0x99, 0x48, 0xf7, 0xf9])
   if (remainder) {
     out(a, [0x48, 0x89, 0xd0])
@@ -471,12 +497,13 @@ function compare(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: 
   return flags
 }
 
-function zero(mut a: schema.Code, mut s: Stack, target: int) {
+function zero(mut a: schema.Code, mut s: Stack, label: int) {
   const c = take(a, s)
   settled(a, s)
   const t = negation(a, s, c)
   if (t.kind == TEST || t.n != 0) {
-    branch(a, s, t.kind == TEST ? t.n : -1, target)
+    aim(a, s, label, a.depth)
+    branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, label))
   }
   s.used = 0
 }
@@ -489,10 +516,12 @@ function leave(mut a: schema.Code, mut s: Stack, f: schema.Piece, r: int) {
   exit(a, f)
   s.cells = []
   s.used = 0
+  s.live = false
 }
 
 function exit(mut a: schema.Code, f: schema.Piece) {
-  out(a, f.argc > 0 ? [0xc9, 0xc2, (16 * f.argc) & 255, (16 * f.argc) >> 8] : [0xc9, 0xc3])
+  stack(a, a.depth + 8 * (f.slots - f.argc))
+  out(a, f.argc > 0 ? [0xc2, (8 * f.argc) & 255, (8 * f.argc) >> 8] : [0xc3])
 }
 
 function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) {
@@ -501,9 +530,9 @@ function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) 
   if (handler < 0) {
     exit(a, f)
   } else {
-    out(a, [0x48, 0x89, 0xec])
-    stack(a, 16 * (f.argc - f.slots))
-    out(a, [0x52, 0x52])
+    stack(a, a.depth)
+    out(a, [0x52])
+    aim(a, s, handler, 8)
     branch(a, s, -1, assembly.local(a, handler))
   }
   hop(a, s, at)
@@ -528,7 +557,8 @@ function take(mut a: schema.Code, mut s: Stack): Cell {
     return c
   }
   const r = fresh(a, s)
-  out(a, r >= 8 ? [0x41, 0x50 + r, 0x41, 0x5b] : [0x58 + r, 0x41, 0x5b])
+  out(a, r >= 8 ? [0x41, 0x50 + r] : [0x58 + r])
+  a.depth -= 8
   return cell(REG, r)
 }
 
@@ -542,9 +572,7 @@ function flush(mut a: schema.Code, mut s: Stack, count: int) {
     return
   }
   for (let i = 0; i < count; i += 1) {
-    const c = x64call.pushable(a, s.cells[i], true)
-    x64call.lay(a, c, -1)
-    x64call.lay(a, c, -1)
+    x64call.lay(a, x64call.pushable(a, s.cells[i]))
     release(s, s.cells[i])
   }
   s.cells = s.cells.slice(count, s.cells.length)
@@ -675,7 +703,7 @@ function form(mut a: schema.Code, code: int[], reg: int, c: Cell) {
   if (c.kind == REG) {
     pair(a, code, reg, c.n)
   } else {
-    move(a, code, reg, c.kind == SLOT ? RBP : c.n, c.k)
+    move(a, code, reg, c.kind == SLOT ? RSP : c.n, c.kind == SLOT ? c.k + a.depth : c.k)
   }
 }
 
@@ -703,7 +731,7 @@ function stack(mut a: schema.Code, delta: int) {
 }
 
 function slot(f: schema.Piece, n: int): Cell {
-  return { kind: SLOT, n: n, k: n < f.argc ? 16 * (f.argc - n) : 16 * (f.argc - n - 1) }
+  return { kind: SLOT, n: n, k: n < f.argc ? 8 * (f.slots - n) : 8 * (f.slots - n - 1) }
 }
 
 function imm(mut a: schema.Code, value: int, size: int) {
