@@ -14,10 +14,24 @@ function choose(model: string): route.Target | null {
       words = "noimage+low+high+max"
     case "glm-5.2":
       words = "noimage+none+high+max"
+    case "glm-4.6v":
+    case "glm-4.6v-flashx":
+    case "glm-4.6v-flash":
+    case "glm-4.5v":
+      words = "noeffort"
     case "glm-5.1":
     case "glm-5":
+    case "glm-5-turbo":
     case "glm-4.7":
+    case "glm-4.7-flashx":
+    case "glm-4.7-flash":
     case "glm-4.6":
+    case "glm-4.5":
+    case "glm-4.5-x":
+    case "glm-4.5-air":
+    case "glm-4.5-airx":
+    case "glm-4.5-flash":
+    case "glm-4-32b-0414-128k":
       words = "noimage+noeffort"
     default:
       return null
