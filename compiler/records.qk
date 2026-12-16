@@ -287,7 +287,7 @@ function held(t: schema.Tree, b: schema.Table, expected: string, actual: string)
 function copied(t: schema.Tree, b: schema.Table, expected: string, actual: string, seen: int[]): int {
   const arm = only(t, b, typekey.base(expected))
   const from = only(t, b, actual)
-  if (arm < 0 || from < 0 || arm == from || t.nodes[arm].kids.length != t.nodes[from].kids.length) {
+  if (arm < 0 || from < 0 || arm == from || t.nodes[arm].kids.length < t.nodes[from].kids.length) {
     return -1
   }
   for (const other of seen) {
@@ -297,13 +297,15 @@ function copied(t: schema.Tree, b: schema.Table, expected: string, actual: strin
   }
   let path = seen
   path.push(arm)
+  let used = 0
   for (const field of t.nodes[arm].kids) {
     const had = find(t, t.nodes[from].kids, t.nodes[field].text)
-    if (had < 0 || !fits(t, b, t.nodes[had].ty, t.nodes[field].ty, path)) {
+    if (had < 0 ? !typekey.absent(t.nodes[field].ty) : !fits(t, b, t.nodes[had].ty, t.nodes[field].ty, path)) {
       return -1
     }
+    used += had < 0 ? 0 : 1
   }
-  return arm
+  return used == t.nodes[from].kids.length ? arm : -1
 }
 
 function fits(t: schema.Tree, b: schema.Table, actual: string, expected: string, seen: int[]): bool {

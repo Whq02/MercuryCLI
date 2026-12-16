@@ -134,6 +134,14 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
   const from = t.nodes[records.only(t, b, actual)].kids
   for (const field of t.nodes[arm].kids) {
     const key = b.fields.get(t.nodes[field].text)
+    if (key != null && records.find(t, from, t.nodes[field].text) < 0) {
+      ilist.dup(p)
+      ilist.number(p, key)
+      ilist.number(p, 0)
+      ilist.call(p, "rt_record.set", 3)
+      ilist.drop(p)
+      continue
+    }
     if (key != null) {
       const have = t.nodes[records.find(t, from, t.nodes[field].text)].ty
       const want = t.nodes[field].ty
