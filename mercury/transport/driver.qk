@@ -90,7 +90,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       wired.set("anthropic-version", VERSION)
       body = permits(target, request.effort) ? anthropic.body(request) : null
     case "responses":
-      body = responses.body(request, target.variant)
+      body = responses.encode(request, target.variant, target.family)
     case "completions":
       body = completions.encode(request, target.variant, target.family)
     case "generatecontent":
@@ -301,7 +301,7 @@ function feed(mut s: Stream, e: events.Event): dialog.Event[] {
       return fromA
     case "responses":
       let o = s.responses
-      const fromO = responses.feed(o, e)
+      const fromO = responses.feedFor(o, e, s.target.family)
       s.responses = o
       return fromO
     case "completions":

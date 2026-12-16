@@ -5,9 +5,51 @@ const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
-type Stream = { items: Item[], stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request, variant: string): string | null {
+function strict(schema: string): bool {
+  const value = wirecore.parse(schema)
+  const fields = wirecore.at(value, "properties")
+  if (value == null || value.kind != "map" || fields == null || fields.kind != "map" || wirecore.text(value, "type") != "object" || json.stringify(wirecore.at(value, "additionalProperties")) != "false") {
+    return false
+  }
+  for (const key of value.map.keys()) {
+    if (key != "type" && key != "properties" && key != "required" && key != "additionalProperties" && key != "description") {
+      return false
+    }
+  }
+  const names = fields.map.keys()
+  const required = wirecore.list(value, "required")
+  if (required.length != names.length) {
+    return false
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    const name = required[i]
+    const field = fields.map.get(names[i])
+    if (name == null || name.kind != "string" || name.string != names[i] || field == null || field.kind != "map") {
+      return false
+    }
+    const kind = wirecore.text(field, "type")
+    if (kind != "string" && kind != "integer" && kind != "boolean" && kind != "number") {
+      return false
+    }
+    for (const key of field.map.keys()) {
+      if (key != "type" && key != "description" && key != "minLength" && key != "maxLength" && key != "minimum" && key != "maximum") {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function encode(r: dialog.Request, variant: string, family: string): string | null {
+  const first = family == "openai"
+  const router = family == "openrouter"
+  const search = router && completions.has(variant, "toolsearch")
+  const proxy = family == "zen" || family == "openai-compat"
+  if (!first && !router && !proxy && family != "local") {
+    return null
+  }
   let ladder = false
   let named = false
   let blind = false
@@ -17,7 +59,7 @@ function body(r: dialog.Request, variant: string): string | null {
       named = named || word == r.effort
     } else if (word == "noimage") {
       blind = true
-    } else if (word == "noeffort" ? r.effort != "" : word != "local" && variant != "") {
+    } else if (word == "noeffort" ? r.effort != "" : word != "local" && word != "toolsearch" && word != "replay" && variant != "") {
       return null
     }
   }
@@ -33,8 +75,12 @@ function body(r: dialog.Request, variant: string): string | null {
   let gap = ""
   for (const turn of r.history) {
     let phase = ""
+    let itemId = ""
     let held = 0
     for (const part of turn.parts) {
+      if (part.kind != "call") {
+        itemId = ""
+      }
       switch (part.kind) {
         case "text":
           if (turn.role == "assistant") {
@@ -64,7 +110,11 @@ function body(r: dialog.Request, variant: string): string | null {
         case "call":
           put(out, `${held > 0 ? "]}," : gap}{"type":"function_call","call_id":`, part.id)
           put(out, ",\"name\":", part.name)
-          put(out, ",\"arguments\":", part.text)
+          put(out, ',"arguments":', part.text)
+          if (itemId != "") {
+            put(out, ',"id":', itemId)
+            itemId = ""
+          }
           out.push("}")
           held = 0
           gap = ","
@@ -82,6 +132,9 @@ function body(r: dialog.Request, variant: string): string | null {
             gap = ","
           } else {
             phase = part.text
+            if (phase == "") {
+              itemId = part.id
+            }
           }
       }
     }
@@ -90,20 +143,57 @@ function body(r: dialog.Request, variant: string): string | null {
     }
   }
   out.push("]")
-  for (let i = 0; i < r.tools.length; i += 1) {
-    put(out, i == 0 ? ",\"tools\":[{\"type\":\"function\",\"name\":" : ",{\"type\":\"function\",\"name\":", r.tools[i].name)
-    put(out, ",\"description\":", r.tools[i].description)
-    out.push(",\"parameters\":")
-    out.push(r.tools[i].schema)
-    out.push(i + 1 == r.tools.length ? "}]" : "}")
+  if (router || proxy || r.tools.length > 0) {
+    out.push(',"tools":[')
+    if (search) {
+      out.push('{"type":"openrouter:tool_search"}')
+    }
+    for (let i = 0; i < r.tools.length; i += 1) {
+      const tool = r.tools[i]
+      if (search || i > 0) {
+        out.push(",")
+      }
+      put(out, '{"type":"function","name":', tool.name)
+      if (tool.description != "" || (!router && !first)) {
+        put(out, ',"description":', tool.description)
+      }
+      out.push(',"parameters":')
+      out.push(tool.schema)
+      if (first) {
+        out.push(strict(tool.schema) ? ',"strict":true' : ',"strict":false')
+      }
+      out.push("}")
+    }
+    out.push("]")
+    if (first) {
+      out.push(',"tool_choice":"auto","parallel_tool_calls":true')
+    }
   }
-  out.push(",\"reasoning\":{")
-  if (r.effort != "") {
-    put(out, "\"effort\":", r.effort)
-    out.push(",")
+  if (!router && !proxy) {
+    out.push(',"reasoning":{')
+    if (r.effort != "") {
+      put(out, '"effort":', r.effort)
+      out.push(",")
+    }
+    out.push('"summary":"auto"}')
+  } else if (r.effort != "") {
+    put(out, ',"reasoning":{"effort":', r.effort)
+    out.push(router ? ',"summary":"auto"}' : "}")
   }
-  out.push(r.maxOutput > 0 ? `"summary":"auto"},"max_output_tokens":${r.maxOutput}` : "\"summary\":\"auto\"}")
-  out.push(",\"store\":false,\"stream\":true,\"include\":[\"reasoning.encrypted_content\"]}")
+  if (first) {
+    out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
+  }
+  if (r.maxOutput > 0) {
+    out.push(',"max_output_tokens":' + String(r.maxOutput))
+  }
+  if (router) {
+    out.push(',"stream":true')
+  } else if (proxy && completions.has(variant, "replay")) {
+    out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true')
+  } else if (!first) {
+    out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
+  }
+  out.push("}")
   return out.join("")
 }
 
@@ -113,19 +203,27 @@ function put(mut out: string[], before: string, value: string) {
 }
 
 function start(): Stream {
-  return { items: [], stop: "", done: false, usage: wirecore.unknown(), fault: null }
+  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null }
 }
 
-function feed(mut state: Stream, e: events.Event): dialog.Event[] {
+function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
   if (state.done || state.fault != null || e.data == "[DONE]") {
     return []
   }
   const data = wirecore.parseChecked(e.data) catch {
     return [failed(state, "protocol", MALFORMED)]
   }
+  const proxy = family == "zen" || family == "openrouter" || family == "openai-compat"
   switch (wirecore.text(data, "type")) {
+    case "response.created":
+    case "response.in_progress":
+      const response = wirecore.at(data, "response")
+      const key = proxy ? wirecore.text(response, "model").trim() : wirecore.text(response, "id")
+      if (key == "" || key == state.identity || (!proxy && state.identity != "")) return []
+      state.identity = key
+      return [proxy ? wirecore.event("served-model", -1, "", "", key) : wirecore.event("response-id", -1, key, "", "")]
     case "response.output_item.added":
-      return begin(state, data)
+      return begin(state, data, proxy)
     case "response.output_text.delta":
     case "response.refusal.delta":
     case "response.content_part.delta":
@@ -138,15 +236,15 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     case "response.reasoning_summary_part.added":
       return grow(state, data, "reasoning", "thinking", wirecore.number(data, "summary_index") > 0 ? "\n\n" : "")
     case "response.output_item.done":
-      return conclude(state, data)
+      return conclude(state, data, proxy)
     case "response.completed":
-      return ended(state, data, "completed")
+      return ended(state, data, family, proxy, "completed")
     case "response.incomplete":
-      return ended(state, data, "incomplete")
+      return ended(state, data, family, proxy, "incomplete")
     case "response.failed":
-      return ended(state, data, "failed")
+      return ended(state, data, family, proxy, "failed")
     case "response.done":
-      return ended(state, data, wirecore.text(wirecore.at(data, "response"), "status"))
+      return ended(state, data, family, proxy, wirecore.text(wirecore.at(data, "response"), "status"))
     case "error":
       const nested = wirecore.at(data, "error")
       return [failed(state, sort(nested != null && nested.kind == "map" ? nested : data), "The provider stopped the reply with an error.")]
@@ -154,14 +252,24 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   return []
 }
 
-function ended(mut state: Stream, data: json.Value, status: string): dialog.Event[] {
+function ended(mut state: Stream, data: json.Value, family: string, proxy: bool, status: string): dialog.Event[] {
   const response = wirecore.at(data, "response")
   switch (status) {
     case "completed":
-      return settle(state, data, "completed")
+      if (proxy || family == "openai") {
+        for (const item of state.items) {
+          if (item.kind == "function_call" && item.done) {
+            return settle(state, data, proxy, "tool_calls")
+          }
+        }
+      }
+      return settle(state, data, proxy, proxy ? "stop" : "completed")
     case "incomplete":
       const reason = wirecore.text(wirecore.at(response, "incomplete_details"), "reason")
-      return settle(state, data, reason == "" ? "incomplete" : reason)
+      if (proxy) {
+        return settle(state, data, proxy, reason == "max_output_tokens" ? "length" : reason == "content_filter" ? reason : "other")
+      }
+      return settle(state, data, proxy, family == "openai" && reason != "max_output_tokens" && reason != "content_filter" ? "other-incomplete" : reason == "" ? "incomplete" : reason)
     case "failed":
       let lost = tally(state, data)
       lost.push(failed(state, sort(wirecore.at(response, "error")), "The provider could not finish the reply."))
@@ -170,7 +278,7 @@ function ended(mut state: Stream, data: json.Value, status: string): dialog.Even
   return [failed(state, "protocol", MALFORMED)]
 }
 
-function begin(mut state: Stream, data: json.Value): dialog.Event[] {
+function begin(mut state: Stream, data: json.Value, proxy: bool): dialog.Event[] {
   const item = wirecore.at(data, "item")
   const index = wirecore.number(data, "output_index")
   const kind = wirecore.text(item, "type")
@@ -180,7 +288,10 @@ function begin(mut state: Stream, data: json.Value): dialog.Event[] {
     return [failed(state, "protocol", MALFORMED)]
   }
   state.items.push({ kind: kind, id: wirecore.text(item, "id"), call: call, name: name, pieces: [], seal: "", done: false })
-  return kind == "function_call" ? [wirecore.event("call_start", index, call, name, "")] : []
+  if (kind == "message" && !proxy) {
+    return [wirecore.event("text-item-start", index, "", "", wirecore.text(item, "phase"))]
+  }
+  return kind == "function_call" ? [wirecore.event("call_start", index, call, name, proxy ? "" : state.items[index].id)] : []
 }
 
 function grow(mut state: Stream, data: json.Value, kind: string, said: string, piece: string): dialog.Event[] {
@@ -192,10 +303,10 @@ function grow(mut state: Stream, data: json.Value, kind: string, said: string, p
     return []
   }
   state.items[index].pieces.push(piece)
-  return [wirecore.event(said, index, "", "", piece)]
+  return [wirecore.event(said, index, state.items[index].id, "", piece)]
 }
 
-function conclude(mut state: Stream, data: json.Value): dialog.Event[] {
+function conclude(mut state: Stream, data: json.Value, proxy: bool): dialog.Event[] {
   const item = wirecore.at(data, "item")
   const index = wirecore.number(data, "output_index")
   if (index < 0 || index >= state.items.length || state.items[index].kind != wirecore.text(item, "type") || state.items[index].done) {
@@ -205,10 +316,11 @@ function conclude(mut state: Stream, data: json.Value): dialog.Event[] {
   const streamed = state.items[index].pieces.join("")
   switch (state.items[index].kind) {
     case "function_call":
+      state.items[index].id = wirecore.text(item, "id")
       const sent = wirecore.text(item, "arguments")
       const whole = sent != "" ? sent : streamed != "" ? streamed : "{}"
       state.items[index].pieces = [whole]
-      return [wirecore.event("call_stop", index, state.items[index].call, state.items[index].name, whole)]
+      return proxy ? [] : [wirecore.event("call_stop", index, state.items[index].call, state.items[index].name, whole)]
     case "message":
       let words: string[] = []
       for (const part of wirecore.list(item, "content")) {
@@ -216,11 +328,15 @@ function conclude(mut state: Stream, data: json.Value): dialog.Event[] {
       }
       const final = words.join("")
       state.items[index].seal = wirecore.text(item, "phase")
-      if (final == "" || final == streamed) {
-        return []
+      let end: dialog.Event[] = []
+      if (final != "" && final != streamed) {
+        state.items[index].pieces = [final]
+        if (final.startsWith(streamed)) {
+          end.push(wirecore.event("text", index, state.items[index].id, "", final.slice(streamed.length)))
+        }
       }
-      state.items[index].pieces = [final]
-      return final.startsWith(streamed) ? [wirecore.event("text", index, "", "", final.slice(streamed.length))] : []
+      if (!proxy) end.push(wirecore.event("text-item-done", index, "", "", state.items[index].seal))
+      return end
     case "reasoning":
       const secret = wirecore.text(item, "encrypted_content")
       const summary = wirecore.list(item, "summary")
@@ -237,11 +353,19 @@ function conclude(mut state: Stream, data: json.Value): dialog.Event[] {
   return []
 }
 
-function settle(mut state: Stream, data: json.Value, stop: string): dialog.Event[] {
+function settle(mut state: Stream, data: json.Value, proxy: bool, stop: string): dialog.Event[] {
   let out = tally(state, data)
+  if (proxy) {
+    for (let i = 0; i < state.items.length; i += 1) {
+      const item = state.items[i]
+      if (item.kind == "function_call" && item.done) {
+        out.push(wirecore.event("call_stop", i, item.call, item.name, item.pieces.join("")))
+      }
+    }
+  }
   state.done = true
   state.stop = stop
-  out.push(wirecore.event("stop", -1, "", "", stop))
+  out.push(wirecore.event("stop", -1, "", proxy && stop == "stop" ? "completed" : stop, stop))
   return out
 }
 
@@ -255,7 +379,7 @@ function tally(mut state: Stream, data: json.Value): dialog.Event[] {
     output: wirecore.number(usage, "output_tokens"),
     cached: wirecore.number(wirecore.at(usage, "input_tokens_details"), "cached_tokens"),
     reasoning: wirecore.number(wirecore.at(usage, "output_tokens_details"), "reasoning_tokens"),
-    total: wirecore.number(usage, "total_tokens"), written: -1
+    total: -1, written: -1
   }
   return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
 }
@@ -306,6 +430,9 @@ function finish(state: Stream): dialog.Reply {
       }
       reply.parts.push(dialog.text(whole))
     } else if (item.kind == "function_call" && sound && item.done) {
+      if (item.id != "") {
+        reply.parts.push(dialog.thinking(item.id, ""))
+      }
       reply.parts.push(dialog.call(item.call, item.name, whole))
     } else if (item.kind == "reasoning" && sound && item.seal != "") {
       reply.parts.push(dialog.thinking(item.id, item.seal))
