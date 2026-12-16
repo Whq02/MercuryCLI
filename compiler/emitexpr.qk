@@ -237,7 +237,7 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
       raw(p, layout.FIELDS + 8)
     } else if (target.startsWith("json.t")) {
       ilist.call(p, target, 1)
-      ilist.check(p, ilist.handler(p))
+      ilist.check(p, p.handler)
     }
   } else {
     ilist.load(p, ast.home(t, ref))

@@ -239,9 +239,6 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
     if (bodies[kept[e]] == -3) {
       let p = w.linked[kept[e]]
       p.shows = texts
-      p.breaks = ints
-      p.continues = ints
-      p.handlers = ints
       p.exits = exits
       if (p.wide.length == 0) {
         p.wide = ints

@@ -3,7 +3,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
     p.ops.push(opcode.AWAIT)
-    ilist.check(p, ilist.handler(p))
+    ilist.check(p, p.handler)
     emitexpr.shared(t, p, t.nodes[id].ty)
     return
   }

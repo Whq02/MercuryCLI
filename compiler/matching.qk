@@ -529,11 +529,11 @@ function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, statement: bo
     emitstmt.walk(t, b, p, body)
   } else if (t.nodes[body].tag == tag.FAIL_STMT) {
     emitexpr.value(t, b, p, t.nodes[body].kids[1])
-    if (p.handlers.length == 0) {
+    if (p.handler < 0) {
       ilist.raise(p)
     } else {
       ilist.flag(p)
-      ilist.check(p, p.handlers[p.handlers.length - 1])
+      ilist.check(p, p.handler)
       ilist.number(p, 0)
     }
   } else {

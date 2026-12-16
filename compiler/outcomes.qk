@@ -73,9 +73,10 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const failed = ilist.label(p)
   const done = ilist.label(p)
   const held = ilist.temp(p)
-  p.handlers.push(failed)
+  const outer = p.handler
+  p.handler = failed
   emitexpr.value(t, b, p, child)
-  p.handlers.pop()
+  p.handler = outer
   made(t, p, arms[0], held, child)
   ilist.jump(p, done)
   ilist.here(p, failed)

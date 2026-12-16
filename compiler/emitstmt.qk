@@ -40,10 +40,12 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
       ilist.drop(p)
     case tag.BREAK_STMT:
-      ilist.jump(p, p.breaks[p.breaks.length - 1])
+      ilist.jump(p, p.breakTo)
     case tag.CONTINUE_STMT:
-      p.continues[p.continues.length - 1] = 1
-      ilist.jump(p, p.continues[p.continues.length - 2])
+      if (p.continueTo < 0) {
+        p.continueTo = ilist.label(p)
+      }
+      ilist.jump(p, p.continueTo)
     case tag.FAIL_STMT:
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       forward(p)
@@ -297,9 +299,10 @@ function carrying(t: schema.Tree, item: int, sum: int, made: int, plus: bool): i
 function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const handler = ilist.label(p)
   const done = ilist.label(p)
-  p.handlers.push(handler)
+  const outer = p.handler
+  p.handler = handler
   walk(t, b, p, t.nodes[id].kids[0])
-  p.handlers.pop()
+  p.handler = outer
   ilist.jump(p, done)
   ilist.here(p, handler)
   for (const clause of ast.tail(t, id, 1)) {
@@ -330,9 +333,9 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
 }
 
 function forward(mut p: schema.Piece) {
-  if (p.handlers.length == 0) {
+  if (p.handler < 0) {
     ilist.raise(p)
   } else {
-    ilist.jump(p, p.handlers[p.handlers.length - 1])
+    ilist.jump(p, p.handler)
   }
 }

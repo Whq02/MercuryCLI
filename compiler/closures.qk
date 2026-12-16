@@ -187,7 +187,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.intr(p, "invoke", args.length + 2)
   const sig = t.sigs[t.outer[t.nodes[callee].ty]]
   if (sig.failures.length > 0 || sig.doors.length > 0) {
-    ilist.check(p, ilist.handler(p))
+    ilist.check(p, p.handler)
   }
 }
 

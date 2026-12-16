@@ -121,9 +121,9 @@ type Piece = {
   wide: int[],
   shows: string[],
   labels: int,
-  breaks: int[],
-  continues: int[],
-  handlers: int[],
+  breakTo: int,
+  continueTo: int,
+  handler: int,
   marks: int[],
   exits: Exit[],
   given: int[]

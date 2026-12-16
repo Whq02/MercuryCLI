@@ -25,13 +25,12 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition: int, body: int, step: int) {
   const top = ilist.label(p)
-  const next = ilist.label(p)
   const done = ilist.label(p)
   ilist.here(p, top)
   if (condition != -1) {
     emitop.test(t, b, p, condition, done, false)
   }
-  enclose(t, b, p, body, next, done)
+  enclose(t, b, p, body, done)
   if (step != -1) {
     emitstmt.walk(t, b, p, step)
   }
@@ -48,7 +47,6 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const index = ilist.temp(p)
   const gap = second >= 0 && t.forms[ty] == typekey.MAP ? ilist.temp(p) : -1
   const top = ilist.label(p)
-  const next = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
   if (fresh.held(t, ty)) {
@@ -107,7 +105,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     own(t, b, p, id, second)
   }
   own(t, b, p, id, id)
-  enclose(t, b, p, t.nodes[id].kids[1], next, done)
+  enclose(t, b, p, t.nodes[id].kids[1], done)
   if (text) {
     ilist.jump(p, top)
   } else {
@@ -233,17 +231,16 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
     ilist.load(p, ast.home(t, param))
   }
   ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
-  ilist.check(p, ilist.handler(p))
+  ilist.check(p, p.handler)
 }
 
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = t.nodes[id].kids[0]
   const next = t.nodes[id].ref
   const item = ast.home(t, id)
-  const outer = ilist.handler(p)
+  const outer = p.handler
   const exit: schema.Exit = { slot: ilist.temp(p), stop: bindings.found(b, t.nodes[id].target), handler: outer }
   const top = ilist.label(p)
-  const again = ilist.label(p)
   const left = ilist.label(p)
   const failed = ilist.label(p)
   const done = ilist.label(p)
@@ -264,14 +261,14 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.save(p, item)
   }
   if (exit.stop >= 0) {
-    p.handlers.push(failed)
+    p.handler = failed
     p.exits.push(exit)
   }
-  enclose(t, b, p, t.nodes[id].kids[1], again, left)
+  enclose(t, b, p, t.nodes[id].kids[1], left)
   ilist.jump(p, top)
   ilist.here(p, left)
   if (exit.stop >= 0) {
-    p.handlers.pop()
+    p.handler = outer
     p.exits.pop()
     release(t, p, exit)
     ilist.jump(p, done)
@@ -289,17 +286,17 @@ function release(t: schema.Tree, mut p: schema.Piece, exit: schema.Exit) {
   ilist.drop(p)
 }
 
-function enclose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, body: int, next: int, done: int) {
-  p.continues.push(next)
-  p.continues.push(0)
-  p.breaks.push(done)
+function enclose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, body: int, done: int) {
+  const end = p.breakTo
+  const next = p.continueTo
+  p.breakTo = done
+  p.continueTo = -1
   emitstmt.walk(t, b, p, body)
-  p.breaks.pop()
-  if (p.continues[p.continues.length - 1] == 1) {
-    ilist.here(p, next)
+  if (p.continueTo >= 0) {
+    ilist.here(p, p.continueTo)
   }
-  p.continues.pop()
-  p.continues.pop()
+  p.breakTo = end
+  p.continueTo = next
 }
 
 function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -334,7 +331,8 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
   }
   ilist.jump(p, fallback == -1 ? mark : fallback)
-  p.breaks.push(mark)
+  const end = p.breakTo
+  p.breakTo = mark
   for (let i = 0; i < blocks.length; i += 1) {
     ilist.here(p, marks[i])
     emitstmt.walk(t, b, p, blocks[i])
@@ -342,6 +340,6 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.jump(p, mark)
     }
   }
-  p.breaks.pop()
+  p.breakTo = end
   ilist.here(p, mark)
 }

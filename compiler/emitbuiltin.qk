@@ -103,7 +103,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       runtime(p, "rt_num", "checked", 2)
-      ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+      ilist.check(p, p.handler)
     case builtin.PARSE:
     case builtin.SURE:
       ilist.heap(p)
@@ -421,7 +421,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     }
     ilist.call(p, row.ask, 3)
   }
-  const handler = ilist.handler(p)
+  const handler = p.handler
   if (row.call == "") {
     for (let i = folded ? 2 : args.length; i < 2; i += 1) {
       ilist.number(p, 0)

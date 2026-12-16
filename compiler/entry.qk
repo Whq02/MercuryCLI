@@ -61,7 +61,7 @@ function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) 
   emitexpr.text(t, p, result)
   ilist.number(p, 0)
   ilist.call(p, "rt_door.call", 4)
-  ilist.check(p, ilist.handler(p))
+  ilist.check(p, p.handler)
   ilist.drop(p)
   ilist.number(p, 0)
 }

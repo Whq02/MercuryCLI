@@ -98,7 +98,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breaks: [], continues: [], handlers: [], marks: [], exits: [], given: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, handler: -1, marks: [], exits: [], given: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
@@ -112,7 +112,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   }
   if (failures.length > 0) {
     const outer = ilist.label(p)
-    p.handlers.push(outer)
+    p.handler = outer
   }
   if (memory.named(t, b, fn)) {
     ilist.call(p, MADE, 0)
@@ -125,7 +125,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   }
   if (failures.length > 0) {
     const payload = ilist.temp(p)
-    ilist.here(p, p.handlers[0])
+    ilist.here(p, p.handler)
     ilist.save(p, payload)
     dispatch(t, p, failures, payload, true)
   }
