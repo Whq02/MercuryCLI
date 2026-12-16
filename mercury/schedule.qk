@@ -1,0 +1,347 @@
+const MINUTE = 60000
+const YEAR = 527040
+const FOLDER = ".quicksilver"
+const SCHEDULES = ".quicksilver/schedules"
+const COUNT = ".quicksilver/count"
+const RECEIPTS = ".quicksilver/receipts"
+const USAGE = "usage: mercury schedule list | add JSON | cancel ID\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] chat RECORDS MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] local RECORDS [WIRE] MODEL PORT"
+
+type Entry = { id: string, at: int, every: int, text: string, soon: bool, fault: string }
+
+function offer(): dialog.Tool {
+  return { name: "schedule", description: `Keep a message for this project's model to get later as a turn of its own: once at at, an RFC 3339 UTC instant such as 2026-12-17T09:00:00Z, or every everyMinutes minutes from it. Without at, the first turn is the runner's next look. {} lists the schedules and {"cancel":"ID"} removes one. A schedule runs only while the schedule runner runs in this project.`, schema: `{"type":"object","properties":{"text":{"type":"string","minLength":1},"at":{"type":"string"},"everyMinutes":{"type":"integer","minimum":1,"maximum":${YEAR}},"cancel":{"type":"string"}},"additionalProperties":false}` }
+}
+
+function call(given: json.Value): string uses files fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: "pass one JSON object: {} lists, text adds, cancel removes" }
+  }
+  const args = given.map
+  const cancel = args.get("cancel")
+  if (cancel != null) {
+    if (cancel.kind != "string" || args.size != 1) {
+      fail tools.Refused { why: "pass cancel alone, with the ID a schedule was given" }
+    }
+    return remove(cancel.string)
+  }
+  if (args.size == 0) {
+    return listing()
+  }
+  const asked = check("", args)
+  const made: Entry = { id: fresh(), at: asked.at, every: asked.every, text: asked.text, soon: asked.soon, fault: "" }
+  keep(made)
+  return `scheduled ${describe(made)}`
+}
+
+function check(id: string, args: Map<string, json.Value>): Entry fails tools.Refused {
+  for (const key of args.keys()) {
+    if (key != "text" && key != "at" && key != "everyMinutes") {
+      fail tools.Refused { why: `pass text, at and everyMinutes, not ${key}` }
+    }
+  }
+  const text = args.get("text")
+  if (text == null || text.kind != "string" || text.string == "") {
+    fail tools.Refused { why: "pass text: the message the model gets when the schedule runs" }
+  }
+  let at = 0
+  const when = args.get("at")
+  if (when != null) {
+    if (when.kind != "string") {
+      fail tools.Refused { why: "pass at as an RFC 3339 instant such as 2026-12-17T09:00:00Z" }
+    }
+    const parsed = dates.parse(when.string) catch (e) {
+      fail tools.Refused { why: `pass at as an RFC 3339 instant such as 2026-12-17T09:00:00Z: byte ${e.at} of ${when.string} does not fit` }
+    }
+    at = parsed
+  }
+  let every = 0
+  const minutes = args.get("everyMinutes")
+  if (minutes != null) {
+    if (minutes.kind != "int" || minutes.int < 1 || minutes.int > YEAR) {
+      fail tools.Refused { why: `pass everyMinutes as a whole number from 1 to ${YEAR}` }
+    }
+    every = minutes.int * MINUTE
+  }
+  return { id: id, at: at, every: every, text: text.string, soon: when == null, fault: "" }
+}
+
+function describe(e: Entry): string {
+  const first = e.soon ? "at the runner's next look" : "at " + stamp(e.at)
+  const repeat = e.every == 0 ? "once" : e.every == MINUTE ? "every minute" : `every ${e.every / MINUTE} minutes`
+  return `${e.id} ${first}, ${repeat}: ${quote(e.text)}`
+}
+
+function listing(): string uses files {
+  let lines: string[] = []
+  for (const e of entries()) {
+    lines.push(e.fault == "" ? describe(e) : `${e.id} cannot be read: ${e.fault}`)
+  }
+  return lines.length == 0 ? "no schedules" : lines.join("\n")
+}
+
+function remove(id: string): string uses files fails tools.Refused {
+  if (!named(id)) {
+    fail tools.Refused { why: `pass the ID a schedule was given, such as s1, not ${id}` }
+  }
+  try {
+    files.remove(`${SCHEDULES}/${id}`)
+  } catch (e: NotFound) {
+    fail tools.Refused { why: `no schedule ${id}` }
+  } catch (e: Denied) {
+    fail tools.Refused { why: `cannot remove ${e.path}` }
+  }
+  return `cancelled ${id}`
+}
+
+function fresh(): string uses files fails tools.Refused {
+  folders()
+  let last = 0
+  try {
+    last = number(files.read(COUNT).trim())
+  } catch (e: NotFound) {
+    last = 0
+  } catch (e: Denied) {
+    fail tools.Refused { why: `cannot read ${e.path}` }
+  }
+  if (last < 0) {
+    fail tools.Refused { why: `${COUNT} holds no count of schedules` }
+  }
+  save(COUNT, `${last + 1}\n`)
+  return `s${last + 1}`
+}
+
+function folders() uses files {
+  for (const path of [FOLDER, SCHEDULES]) {
+    try {
+      files.mkdir(path)
+    } catch (e: NotFound | Denied) {
+      continue
+    }
+  }
+}
+
+function save(path: string, text: string) uses files fails tools.Refused {
+  try {
+    files.write(path, text)
+  } catch (e: NotFound | Denied) {
+    fail tools.Refused { why: `cannot write ${e.path}` }
+  }
+}
+
+function keep(e: Entry) uses files fails tools.Refused {
+  folders()
+  save(`${SCHEDULES}/${e.id}`, written(e))
+}
+
+function entries(): Entry[] uses files {
+  let found: Entry[] = []
+  try {
+    for (const item of files.list(SCHEDULES)) {
+      if (item.kind == "file" && named(item.name)) {
+        found.push(load(item.name))
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    return found
+  }
+  found.sort((a, b) => number(a.id.slice(1, a.id.length)) - number(b.id.slice(1, b.id.length)))
+  return found
+}
+
+function load(id: string): Entry uses files {
+  try {
+    const given = json.parse(files.read(`${SCHEDULES}/${id}`))
+    if (given == null || given.kind != "map") {
+      return broken(id, "it holds no JSON object")
+    }
+    return check(id, given.map)
+  } catch (e: NotFound | Denied) {
+    return broken(id, `cannot read ${e.path}`)
+  } catch (e: json.BadJson) {
+    return broken(id, `byte ${e.at} is no JSON`)
+  } catch (e: tools.Refused) {
+    return broken(id, e.why)
+  }
+}
+
+function broken(id: string, why: string): Entry {
+  return { id: id, at: 0, every: 0, text: "", soon: false, fault: why }
+}
+
+function written(e: Entry): string {
+  let fields: string[] = []
+  if (!e.soon) {
+    fields.push(`"at":${quote(stamp(e.at))}`)
+  }
+  if (e.every > 0) {
+    fields.push(`"everyMinutes":${e.every / MINUTE}`)
+  }
+  fields.push(`"text":${quote(e.text)}`)
+  return "{" + fields.join(",") + "}\n"
+}
+
+function quote(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function stamp(ms: int): string {
+  const text = dates.format(ms)
+  return text == null ? `${ms}` : text
+}
+
+function number(text: string): int {
+  if (text.length == 0 || text.length > 9) {
+    return -1
+  }
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const digit = text.charCodeAt(i) - 48
+    if (digit < 0 || digit > 9) {
+      return -1
+    }
+    value = value * 10 + digit
+  }
+  return value
+}
+
+function named(id: string): bool {
+  return id.length > 1 && id.startsWith("s") && number(id.slice(1, id.length)) > 0
+}
+
+function moment(text: string): int | null {
+  try {
+    return dates.parse(text)
+  } catch (e: dates.BadDate) {
+    return null
+  }
+}
+
+function command(args: string[]): int uses files, screen {
+  let given = "{}"
+  if (args.length == 2 && args[0] == "add") {
+    given = args[1]
+  } else if (args.length == 2 && args[0] == "cancel") {
+    given = `{"cancel":${quote(args[1])}}`
+  } else if (args.length > 1 || (args.length == 1 && args[0] != "list")) {
+    screen.error(USAGE)
+    return 2
+  }
+  try {
+    screen.print(call(json.parse(given)))
+    return 0
+  } catch (e: tools.Refused) {
+    screen.error(e.why)
+    return 1
+  } catch (e: json.BadJson) {
+    screen.error(tools.unreadable(e.at))
+    return 1
+  }
+}
+
+function run(target: route.Target, selector: string, allowed: bool, records: string, at: int, fixed: bool): int uses files, shell, screen, network, clock, random, secrets {
+  ready(records)
+  if (fixed) {
+    return tick(target, selector, allowed, records, at)
+  }
+  while (true) {
+    tick(target, selector, allowed, records, clock.now())
+    const now = clock.now()
+    let wait = MINUTE
+    for (const e of entries()) {
+      const left = e.soon ? 0 : e.at - now
+      if (e.fault == "" && left < wait) {
+        wait = left
+      }
+    }
+    clock.sleep(wait < 1000 ? 1000 : wait)
+  }
+}
+
+function ready(records: string) uses files {
+  try {
+    files.mkdir(records)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function begun(records: string): Map<string, bool> uses files {
+  let names: Map<string, bool> = new Map()
+  try {
+    for (const item of files.list(records)) {
+      names.set(item.name, true)
+    }
+  } catch (e: NotFound | Denied) {
+    return names
+  }
+  return names
+}
+
+function tick(target: route.Target, selector: string, allowed: bool, records: string, now: int): int uses files, shell, screen, network, clock, random, secrets {
+  let status = 0
+  const before = begun(records)
+  for (const listed of entries()) {
+    if (listed.fault != "") {
+      screen.error(`schedule ${listed.id} cannot be read: ${listed.fault}`)
+      status = 1
+    } else if (listed.soon || listed.at <= now) {
+      const e: Entry = { id: listed.id, at: listed.soon ? now : listed.at, every: listed.every, text: listed.text, soon: false, fault: "" }
+      const name = `${e.id}-${e.at}`
+      const path = `${records}/${name}`
+      screen.error(`schedule ${e.id}, due ${stamp(e.at)}`)
+      if (listed.soon && !pinned(e)) {
+        status = 1
+      } else if (before.has(name)) {
+        screen.error("Its turn began in an earlier run and was cut off: its outcome is unknown, so it is not sent again.")
+        receipt(`${stamp(now)} ${e.id} due ${stamp(e.at)} interrupted ${path}`)
+        advance(e, now)
+        status = 1
+      } else {
+        const job = spawn chat.once(target, selector, allowed, e.text) record path
+        const code = await job
+        receipt(`${stamp(now)} ${e.id} due ${stamp(e.at)} exit ${code} ${path}`)
+        advance(e, now)
+        if (code != 0) {
+          status = 1
+        }
+      }
+    }
+  }
+  return status
+}
+
+function pinned(e: Entry): bool uses files, screen {
+  try {
+    files.write(`${SCHEDULES}/${e.id}`, written(e))
+    return true
+  } catch (x: NotFound | Denied) {
+    screen.error(`cannot write ${x.path}, so ${e.id} does not run`)
+    return false
+  }
+}
+
+function receipt(line: string) uses files, screen {
+  screen.error(line)
+  try {
+    files.append(RECEIPTS, line + "\n")
+  } catch (e: NotFound | Denied) {
+    screen.error(`cannot write ${e.path}`)
+  }
+}
+
+function advance(e: Entry, now: int) uses files, screen {
+  const kept = load(e.id)
+  if (kept.fault != "" || kept.at != e.at || kept.every != e.every || kept.soon || kept.text != e.text) {
+    return
+  }
+  const path = `${SCHEDULES}/${e.id}`
+  try {
+    if (e.every == 0) {
+      files.remove(path)
+    } else {
+      files.write(path, written({ id: e.id, at: e.at + e.every * ((now - e.at) / e.every + 1), every: e.every, text: e.text, soon: false, fault: "" }))
+    }
+  } catch (x: NotFound | Denied) {
+    screen.error(`cannot change ${x.path}`)
+  }
+}

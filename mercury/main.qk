@@ -61,7 +61,18 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.error(USAGE)
     return 2
   }
-  const args = argv.slice(first, argv.length)
+  const words = argv.slice(first, argv.length)
+  const scheduling = !once && words.length > 2 && words[0] == "schedule" && (words[1] == "chat" || words[1] == "local" || words[1] == "--at")
+  if (first == 0 && !scheduling && words.length > 0 && words[0] == "schedule") {
+    return enroll() ? schedule.command(words.slice(1, words.length)) : 1
+  }
+  const fixed = scheduling && words[1] == "--at"
+  const at = fixed ? schedule.moment(words[2]) : 0
+  if (at == null) {
+    screen.error("Pass --at an RFC 3339 instant such as 2026-12-17T09:00:00Z.")
+    return 2
+  }
+  const args = scheduling ? words.slice(fixed ? 3 : 1, words.length) : words
   if (first > 0 && (args.length == 0 || (args[0] != "chat" && args[0] != "local"))) {
     screen.error(USAGE)
     return 2
@@ -77,6 +88,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
     screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. Reopen a record with the option it was started with; --allow-commands, the old spelling of the default, reopens its records.")
     screen.print("/image PATH attaches a project image to the next message. /image clears it.")
+    screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
     return 0
   }
   if (args.length == 2 && args[0] == "login") {
@@ -125,6 +137,9 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   const selector = remote ? args[2] : target.model
   if (confining) {
     chat.confine()
+  }
+  if (scheduling) {
+    return schedule.run(target, selector, !asking, args[1], at, fixed)
   }
   if (once) {
     const reply = spawn chat.once(target, selector, !asking, argv[first - 1]) record args[1]
