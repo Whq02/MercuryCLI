@@ -6,17 +6,14 @@ const FETCH = 600000
 const WAIT = 1200000
 const STEP = 10000
 const LARGEST = 134217728
+const REPLY = 1048576
 const FIELDS = ["prompt", "path", "seconds", "ratio", "resolution", "audio", "task", "wait", "cancel"]
 const RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 const SIZES = ["480P", "768P", "2K"]
 
 type Order = { prompt: string, path: string, seconds: int, ratio: string, resolution: string, audio: bool, task: string, cancel: bool }
 
-type Answer = { code: int, retry: string, body: string, fault: string }
-
 type Task = { status: string, size: int, problem: string }
-
-type Place = { host: string, path: string }
 
 function tool(): dialog.Tool {
   return { name: "video", description: "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}' }
@@ -35,6 +32,7 @@ function call(part: dialog.Part, chat: route.Target): dialog.Part uses files, sc
     }
     let id = order.task
     if (id == "") {
+      screen.error(`video: ${MODEL} at ${target.host}, ${order.seconds} s ${order.ratio} ${order.resolution}`)
       try {
         id = create(target, order)
       } catch (e: Interrupted) {
@@ -53,7 +51,7 @@ function call(part: dialog.Part, chat: route.Target): dialog.Part uses files, sc
 
 function endpoint(chat: route.Target): route.Target {
   if (chat.family == "local") {
-    return { family: "local", wire: "video", host: "127.0.0.1", port: chat.port, path: CREATE, model: MODEL, auth: "none", variant: "local" }
+    return chat
   }
   return { family: "minimax", wire: "video", host: HOST, port: 443, path: CREATE, model: MODEL, auth: "bearer", variant: "" }
 }
@@ -147,10 +145,9 @@ function saved(path: string): string uses files fails tools.Refused {
   return inside
 }
 
-function create(target: route.Target, order: Order): string uses screen, network, clock, secrets fails tools.Refused {
+door function create(target: route.Target, order: Order): string uses network, clock, secrets fails tools.Refused {
   const body = `{"model":"${MODEL}","content":[{"type":"text","text":${wirecore.quote(order.prompt)}}],"resolution":"${order.resolution}","duration":${order.seconds},"ratio":"${order.ratio}","generate_audio":${order.audio ? "true" : "false"}}`
-  screen.error(`video: ${MODEL} at ${target.host}, ${order.seconds} s ${order.ratio} ${order.resolution}`)
-  const id = wirecore.text(reply(send(target, "POST", CREATE, body, ASK)), "task_id")
+  const id = wirecore.text(reply(target, "POST", CREATE, body, ASK), "task_id")
   if (id == "") {
     fail tools.Refused { why: "MiniMax answered without a task ID. It is not known whether the task started." }
   }
@@ -214,7 +211,7 @@ function rest(ms: int) uses clock {
 }
 
 function asked(target: route.Target, id: string, limit: int): json.Value uses network, clock, secrets fails tools.Refused {
-  const response = reply(send(target, "GET", `/v2/query/video_generation/${percent.encode(id)}`, "", limit))
+  const response = reply(target, "GET", `/v2/query/video_generation/${percent.encode(id)}`, "", limit)
   const nested = wirecore.at(response, "task")
   const value = nested == null ? response : nested
   const received = wirecore.text(value, "id")
@@ -232,7 +229,7 @@ door function cancel(target: route.Target, id: string): string uses network, clo
   if (status != "queued") {
     fail tools.Refused { why: `Only a queued task can be cancelled. Video task ${id} has status ${status}. No cancellation was sent.` }
   }
-  const result = reply(send(target, "DELETE", `${CREATE}/${percent.encode(id)}`, "", ASK))
+  const result = reply(target, "DELETE", `${CREATE}/${percent.encode(id)}`, "", ASK)
   const action = wirecore.text(result, "action")
   if (wirecore.text(result, "task_id") != id) {
     fail tools.Refused { why: `MiniMax did not confirm the task ID for cancellation of ${id}.` }
@@ -265,54 +262,29 @@ door function poll(target: route.Target, id: string, path: string, limit: int): 
   return { status, size: 0, problem: message == "" ? "MiniMax gave no reason" : code == "" ? message : `${message} (${code})` }
 }
 
-function reply(got: Answer): json.Value uses clock fails tools.Refused {
-  if (got.fault != "") {
-    fail tools.Refused { why: wirefault.transport(got.fault).message }
-  }
-  const value = wirecore.parse(got.body)
-  const refusal = wirefault.http(got.code, got.retry, clock.now())
-  if (refusal != null) {
-    const said = wirecore.text(wirecore.at(value, "error"), "message")
-    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
-    fail tools.Refused { why: `${refusal.message}${said == "" ? "" : ` It said: ${said}.`}${wait}${got.code == 401 || got.code == 403 ? " Sign in again." : ""}` }
-  }
+function reply(target: route.Target, method: string, path: string, body: string, limit: int): json.Value uses network, clock, secrets fails tools.Refused {
+  const answer = hosted.call(target, target, method, path, "application/json", body, limit, REPLY)
+  const value = wirecore.parse(hosted.checked(answer, ""))
   if (value == null || value.kind != "map") {
     fail tools.Refused { why: "MiniMax's answer is not a JSON object." }
   }
   return value
 }
 
-door function send(target: route.Target, method: string, path: string, body: string, limit: int): Answer uses network, secrets fails tools.Refused {
-  if (target.family == "local") {
-    return nearby(target.port, method, path, framed(body), body, limit)
-  }
-  const id = route.account(target)
-  if (id == null) {
-    fail tools.Refused { why: `Mercury keeps no sign-in for ${target.host}.` }
-  }
-  let headers = framed(body)
-  try {
-    headers.set("authorization", `Bearer ${provider.credential(id)}`)
-  } catch (e: provider.Unsigned) {
-    fail tools.Refused { why: e.why }
-  }
-  return remote(target.host, method, path, headers, body, limit)
-}
-
 function fetch(target: route.Target, url: string, path: string): int uses files, network fails tools.Refused {
   if (url == "") {
     fail tools.Refused { why: "MiniMax gave no download address" }
   }
-  const place = address(target, url)
-  if (place.host == "" || !httpwire.target(place.path)) {
+  const mark = url.indexOf("#")
+  const got = hosted.fetch(target, mark < 0 ? url : url.slice(0, mark), FETCH, LARGEST)
+  if (got == null) {
     fail tools.Refused { why: "MiniMax gave it an address this tool does not fetch" }
   }
-  const got = place.host == "127.0.0.1" ? nearby(target.port, "GET", place.path, framed(""), "", FETCH) : remote(place.host, "GET", place.path, framed(""), "", FETCH)
   if (got.fault != "") {
     fail tools.Refused { why: `its download failed: ${got.fault}` }
   }
-  if (got.code != 200) {
-    fail tools.Refused { why: `its download answered HTTP ${got.code}` }
+  if (got.status != 200) {
+    fail tools.Refused { why: `its download answered HTTP ${got.status}` }
   }
   if (!mp4(got.body)) {
     fail tools.Refused { why: "its download is not an MP4 video" }
@@ -370,61 +342,4 @@ function boxes(data: string, start: int, end: int, level: int): bool {
     at = next
   }
   return track && (level > 0 || brand && media)
-}
-
-function framed(body: string): Map<string, string> {
-  let headers: Map<string, string> = new Map()
-  if (body != "") {
-    headers.set("content-type", "application/json")
-  }
-  return headers
-}
-
-function address(target: route.Target, url: string): Place {
-  const mark = url.indexOf("#")
-  const link = mark < 0 ? url : url.slice(0, mark)
-  if (target.family == "local") {
-    const head = `http://127.0.0.1:${target.port}/`
-    return link.startsWith(head) ? { host: "127.0.0.1", path: link.slice(head.length - 1) } : { host: "", path: "" }
-  }
-  if (!link.startsWith("https://")) {
-    return { host: "", path: "" }
-  }
-  const slash = link.indexOf("/", 8)
-  const host = certnames.host(slash < 0 ? link.slice(8) : link.slice(8, slash))
-  return host == null ? { host: "", path: "" } : { host, path: slash < 0 ? "/" : link.slice(slash) }
-}
-
-function nearby(port: int, method: string, path: string, headers: Map<string, string>, body: string, limit: int): Answer uses network {
-  let c = loophttp.request(port, method, path, headers, body, limit)
-  let parts: string[] = []
-  let size = 0
-  while (!c.done && size <= LARGEST) {
-    const piece = loophttp.next(c)
-    size += piece.length
-    parts.push(String.fromCharCode(...piece))
-  }
-  loophttp.close(c)
-  return answer(c.http, parts, size, c.fault == "" ? "" : c.error)
-}
-
-function remote(host: string, method: string, path: string, headers: Map<string, string>, body: string, limit: int): Answer uses network {
-  let c = secureio.request(host, method, path, headers, body, limit)
-  let parts: string[] = []
-  let size = 0
-  while (!c.done && size <= LARGEST) {
-    const piece = secureio.next(c)
-    size += piece.length
-    parts.push(String.fromCharCode(...piece))
-  }
-  secureio.close(c)
-  return answer(c.http, parts, size, c.fault == "" ? "" : c.error)
-}
-
-function answer(http: httpwire.Response, parts: string[], size: int, fault: string): Answer {
-  const retry = http.headers.get("retry-after")
-  if (size > LARGEST) {
-    return { code: http.code, retry: "", body: "", fault: `the answer is larger than ${LARGEST >> 20} MiB` }
-  }
-  return { code: http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault }
 }
