@@ -10,12 +10,27 @@
  )
 ;
 
+:rtmark G #1170 + c #2 G #1170 + #1 rtsend ;
+:rtstderr !s #2 @s rtdata @s rtvalue rtsend ;
+
+:rtlocation
+ G #1180 + q !p @p #0 = [ R ]
+ #2 @p #8 + @p #4 + w rtsend #3a rtmark
+ @p w rtint rtshow rtstderr #3a rtmark #20 rtmark
+;
+
+:rtempty
+ !n !m rtlocation G #1040 + !p
+ #6f62207974706d65 @p s #203a7964 @p #8 + v #2 @p #c rtsend
+ @m rtstderr #2e rtmark @n rtstderr #a rtmark #46 rtstart
+;
+
 :rtstop
- !e G #1040 + !p
+ !e @e #4 L [ rtlocation ] G #1040 + !p
  @e #1 = [
   #756f207865646e69 @p s #6e617220666f2074 @p #8 + s #a6567 @p #10 + v #13
  | @e #2 = [
-  #666f20646c656966 @p s #a656e6f6e20 @p #8 + s #e
+  #666f20646c656966 @p s #a6c6c756e20 @p #8 + s #e
  | @e #3 = [
   #6e6f697369766964 @p s #6f72657a20796220 @p #8 + s #a @p #10 + c #11
  |
