@@ -306,7 +306,7 @@ function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int):
   if (chain.length == 0) {
     return abort(s, 50, "empty server Certificate")
   }
-  const anchors = sysroots.load(chain)
+  const anchors = sysroots.candidates(chain)
   const result = certchain.check(s.host, chain, anchors, nowMs, deadlineMs)
   const leaf = result.leaf
   if (leaf == null || result.error != "") {
