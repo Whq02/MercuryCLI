@@ -5,6 +5,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     door(t, b, p, id, row)
     return
   }
+  const mark = p.given.length
   switch (target) {
     case builtin.PUSH:
       lists.append(t, b, p, id)
@@ -198,6 +199,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.data(p, t.target.name)
       runtime(p, "rt_os", "machine", 2)
   }
+  emitexpr.forget(p, mark)
 }
 
 function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, verb: string) {
@@ -236,6 +238,20 @@ function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxe
 
 function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const r = receiver(t, id)
+  const root = emitcall.root(t, b, r)
+  if (root >= 0 && p.given.length == 0 && emitcall.writes(t, b, id, root)) {
+    const taken = emitwrite.first(t, b, p, r)
+    for (const arg of ast.callArguments(t, id)) {
+      if (t.nodes[arg].tag != tag.ARROW) {
+        const slot = ilist.temp(p)
+        emitexpr.value(t, b, p, arg)
+        ilist.save(p, slot)
+        p.given.push(arg)
+        p.given.push(slot)
+      }
+    }
+    emitwrite.follow(p, t, r, taken)
+  }
   emitexpr.value(t, b, p, r)
   emitexpr.some(p, t.nodes[r].ty)
 }
@@ -265,7 +281,7 @@ function held(t: schema.Tree, id: int): string {
 
 function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   for (const arg of ast.callArguments(t, id)) {
-    emitexpr.value(t, b, p, arg)
+    emitexpr.argument(t, b, p, arg)
   }
 }
 

@@ -43,7 +43,7 @@ function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.number(p, 0)
   }
   for (const arg of args) {
-    emitexpr.value(t, b, p, arg)
+    emitexpr.argument(t, b, p, arg)
   }
   if (args.length < 2) {
     ilist.number(p, 0x7fffffffffffffff)
@@ -88,14 +88,12 @@ function pushed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, list: int,
 
 function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const ty = t.nodes[id].ty
-  const list = t.nodes[t.nodes[id].kids[0]].kids[0]
   const args = ast.callArguments(t, id)
   make(p, ty, args.length + 1)
   ilist.dup(p)
   ilist.heap(p)
   ilist.swap(p)
-  emitexpr.value(t, b, p, list)
-  emitexpr.some(p, t.nodes[list].ty)
+  emitbuiltin.subject(t, b, p, id)
   ilist.call(p, "rt_list.spread", 3)
   ilist.drop(p)
   for (const arg of args) {
@@ -145,7 +143,7 @@ function put(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, i
   if (spread) {
     ilist.heap(p)
     ilist.swap(p)
-    emitexpr.value(t, b, p, id)
+    emitexpr.argument(t, b, p, id)
     ilist.call(p, "rt_list.spread", 3)
   } else {
     add(t, b, p, ty, id)
@@ -160,7 +158,7 @@ function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, i
 }
 
 function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, id: int) {
-  emitexpr.value(t, b, p, id)
+  emitexpr.argument(t, b, p, id)
   if (typekey.heap(typekey.element(ty)) && !(fresh.held(t.nodes[id].ty) && fresh.value(t, b, id))) {
     ilist.call(p, "rt_share.mark", 1)
   }

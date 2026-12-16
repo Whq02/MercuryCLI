@@ -107,7 +107,8 @@ type Piece = {
   breaks: int[],
   continues: int[],
   handlers: int[],
-  exits: Exit[]
+  exits: Exit[],
+  given: int[]
 }
 
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool }

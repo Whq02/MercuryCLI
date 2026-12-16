@@ -335,18 +335,41 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const ty = t.nodes[receiver].ty
   const text = ty == typekey.STRING
   const lookup = t.nodes[id].target == builtin.GET
+  const mark = p.given.length
+  const root = emitcall.root(t, b, receiver)
+  const writes = t.nodes[offset].kids.length > 0 && emitcall.writes(t, b, offset, root)
+  if (writes && root >= 0 && mark == 0) {
+    emitwrite.follow(p, t, id, emitwrite.first(t, b, p, id))
+  }
   if (text || lookup) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
-  if (t.nodes[offset].kids.length > 0 && emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
+  if (writes && root < 0) {
     shared(p, ty)
   }
-  value(t, b, p, offset)
+  argument(t, b, p, offset)
   if (lookup) {
     ilist.number(p, typekey.scalar(typekey.value(ty)) ? 1 : 0)
   }
   ilist.call(p, lookup ? "rt_lookup.get" : text ? "rt_search.at" : typekey.form(ty) == typekey.MAP ? "rt_lookup.at" : "rt_list.get", lookup ? 4 : text ? 3 : 2)
+  forget(p, mark)
+}
+
+function argument(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  for (let i = 0; i < p.given.length; i += 2) {
+    if (p.given[i] == id) {
+      ilist.load(p, p.given[i + 1])
+      return
+    }
+  }
+  value(t, b, p, id)
+}
+
+function forget(mut p: schema.Piece, mark: int) {
+  while (p.given.length > mark) {
+    p.given.pop()
+  }
 }
 
 function some(mut p: schema.Piece, ty: string) {

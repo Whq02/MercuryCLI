@@ -125,6 +125,20 @@ function take(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, tak
   return at + 1
 }
 
+function follow(mut p: schema.Piece, t: schema.Tree, id: int, taken: int): int {
+  const kind = t.nodes[id].tag
+  if (kind != tag.MEMBER && kind != tag.INDEX) {
+    return 0
+  }
+  const at = follow(p, t, t.nodes[id].kids[0], taken)
+  if (kind == tag.MEMBER) {
+    return at
+  }
+  p.given.push(t.nodes[id].kids[1])
+  p.given.push(taken + at)
+  return at + 1
+}
+
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int) {
   const root = t.nodes[id].tag == tag.NAME
   if (root && !forwarded(t, id)) {

@@ -85,7 +85,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [], given: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {

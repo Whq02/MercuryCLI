@@ -200,8 +200,10 @@ function spelled(mut p: schema.Piece, text: string, op: string) {
 }
 
 function slot(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const mark = p.given.length
   emitbuiltin.subject(t, b, p, id)
   emitbuiltin.operands(t, b, p, id)
+  emitexpr.forget(p, mark)
   ilist.call(p, "rt_lookup.slot", 2)
   ilist.dup(p)
 }

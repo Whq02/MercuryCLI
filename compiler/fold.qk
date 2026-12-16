@@ -57,7 +57,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     closures.value(t, b, p, arrow)
     ilist.save(p, env)
   }
-  emitexpr.value(t, b, p, args[1])
+  emitexpr.argument(t, b, p, args[1])
   ilist.save(p, total)
   ilist.load(p, list)
   ilist.fetch(p, layout.LENGTH)

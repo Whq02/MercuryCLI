@@ -126,11 +126,11 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const outside = ilist.label(p)
   const done = ilist.label(p)
   emitbuiltin.subject(t, b, p, id)
-  if (emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
+  if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
     emitexpr.shared(p, t.nodes[receiver].ty)
   }
   ilist.save(p, list)
-  emitexpr.value(t, b, p, offset)
+  emitexpr.argument(t, b, p, offset)
   ilist.dup(p)
   ilist.number(p, 0)
   ilist.binary(p, "<")
