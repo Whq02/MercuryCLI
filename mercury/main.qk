@@ -123,10 +123,13 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     return 1
   }
   const selector = remote ? args[2] : target.model
+  if (confining) {
+    chat.confine()
+  }
   if (once) {
-    const reply = spawn chat.once(target, selector, !asking, confining, argv[first - 1]) record args[1]
+    const reply = spawn chat.once(target, selector, !asking, argv[first - 1]) record args[1]
     return await reply
   }
-  const session = spawn chat.run(target, selector, !asking, confining) record args[1]
+  const session = spawn chat.run(target, selector, !asking) record args[1]
   return await session
 }
