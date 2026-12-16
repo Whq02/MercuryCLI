@@ -215,7 +215,9 @@ function plain(mut t: schema.Tree): string {
     syntax.take(t)
     syntax.take(t)
     syntax.name(t)
-    syntax.want(t, ":")
+    if (!syntax.eat(t, "in")) {
+      syntax.want(t, ":")
+    }
     const keyType = spell(t)
     syntax.want(t, "]")
     syntax.want(t, ":")
