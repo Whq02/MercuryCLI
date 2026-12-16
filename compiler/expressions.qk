@@ -43,8 +43,11 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         actual = jobtypes.infer(t, b, s, id)
       } else if (t.nodes[id].text == "arena") {
         actual = arenas.check(t, b, s, id)
+      } else if (t.nodes[id].text == "!") {
+        actual = typekey.BOOL
+        test(t, b, s, t.nodes[id].kids[0])
       } else {
-        actual = t.nodes[id].text == "-" ? typekey.INT : typekey.BOOL
+        actual = typekey.INT
         infer(t, b, s, t.nodes[id].kids[0], actual)
       }
     case tag.BINARY:
@@ -166,6 +169,47 @@ function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return numeric(t, b, s, id, t.nodes[id].text == "+")
 }
 
+function test(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const node = t.nodes[id]
+  if (node.tag == tag.BINARY && (node.text == "&&" || node.text == "||")) {
+    const left = node.kids[0]
+    test(t, b, s, left)
+    let inner = scopes.branch(t, b, s, left, node.text == "&&")
+    test(t, b, inner, node.kids[1])
+    b.byNode[id].ty = typekey.BOOL
+    return
+  }
+  const actual = infer(t, b, s, id, "")
+  const inside = typekey.plain(t, b, typekey.base(actual))
+  if (typekey.form(actual) == typekey.OPTIONAL && (inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true))) {
+    b.byNode[id].convert = builtin.TESTED
+  } else {
+    fit(t, b, id, actual, typekey.BOOL)
+  }
+}
+
+function whole(t: schema.Tree, b: schema.Table, ty: string, deep: bool): bool {
+  const kind = typekey.form(ty)
+  if (kind == typekey.LIST || kind == typekey.MAP) {
+    return true
+  }
+  const decl = b.symbols.get(ty)
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return false
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    if (t.nodes[arm].tag != tag.ARM) {
+      return false
+    }
+    const fields = t.nodes[arm].kids
+    const label = fields.length == 2 ? t.nodes[fields[0]].kids[0] : -1
+    if (label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && t.nodes[label].text == t.nodes[fields[1]].text && !(deep && whole(t, b, b.byNode[fields[1]].ty, false))) {
+      return false
+    }
+  }
+  return true
+}
+
 function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const left = t.nodes[id].kids[0]
   const ty = infer(t, b, s, t.nodes[id].kids[1], "")
@@ -229,7 +273,7 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
 
 function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const condition = t.nodes[id].kids[0]
-  infer(t, b, s, condition, typekey.BOOL)
+  test(t, b, s, condition)
   let yes = scopes.branch(t, b, s, condition, true)
   let no = scopes.branch(t, b, s, condition, false)
   const ty = infer(t, b, yes, t.nodes[id].kids[1], expected)

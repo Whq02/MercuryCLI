@@ -50,11 +50,26 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     raw(p, layout.FIELDS)
   } else if (convert == builtin.COPY) {
     copy(t, b, p, b.byNode[id].ty, b.byNode[id].slot)
+  } else if (convert == builtin.TESTED) {
+    tested(t, b, p, b.byNode[id].ty)
   }
   if (arm >= 0) {
     shared(p, b.byNode[id].ty)
     ilist.put(p)
   }
+}
+
+function tested(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string) {
+  const inner = typekey.plain(t, b, typekey.base(ty))
+  if (inner == typekey.STRING || typekey.scalar(inner)) {
+    const absent = ilist.label(p)
+    ilist.dup(p)
+    ilist.zero(p, absent)
+    raw(p, inner == typekey.STRING ? layout.LENGTH : layout.FIELDS)
+    ilist.here(p, absent)
+  }
+  ilist.number(p, 0)
+  ilist.binary(p, "!=")
 }
 
 function wrap(t: schema.Tree, mut p: schema.Piece, arm: int) {

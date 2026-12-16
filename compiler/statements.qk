@@ -159,7 +159,7 @@ function proves(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int
 
 function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const condition = t.nodes[id].kids[0]
-  expressions.infer(t, b, s, condition, typekey.BOOL)
+  expressions.test(t, b, s, condition)
   let yes = scopes.branch(t, b, s, condition, true)
   let no = scopes.branch(t, b, s, condition, false)
   const yesBody = t.nodes[id].kids[1]
@@ -175,7 +175,7 @@ function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
   let inner = s
   if (condition != -1) {
-    expressions.infer(t, b, s, condition, typekey.BOOL)
+    expressions.test(t, b, s, condition)
     inner = scopes.branch(t, b, s, condition, true)
   }
   inner.loops += 1

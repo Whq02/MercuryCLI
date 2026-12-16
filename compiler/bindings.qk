@@ -111,6 +111,10 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
       b.byNode[local].used = true
       return b.byNode[local].ty
     }
+    if (name == "undefined") {
+      diag.reject(t, b, id, "write null: a value left out, such as an omitted optional field, is null")
+      return ""
+    }
   }
   const key = typekey.named(space, name)
   const decl = symbol(t, b, id, key)

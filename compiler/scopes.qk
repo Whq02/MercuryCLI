@@ -37,6 +37,9 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   if (node.tag == tag.UNARY && node.text == "!") {
     return branch(t, b, s, t.nodes[condition].kids[0], !positive)
   }
+  if (b.byNode[condition].convert == builtin.TESTED) {
+    return positive ? nulls.tested(t, b, s, condition) : s
+  }
   if (node.tag == tag.CALL) {
     return positive ? guarded(t, b, s, condition) : s
   }
