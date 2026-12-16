@@ -16,9 +16,14 @@ function pending(h: int): int {
 function discard(h: int): int {
   const slot = pending(h)
   if (slot != 0 && load(slot) >= 0) {
-    rt_os.netClose(load(slot))
+    drop(slot)
   }
   return 0
+}
+
+function drop(slot: int) {
+  rt_os.netClose(load(slot))
+  if (load(slot + 32) == 1 && load(slot + 40) >= 0) rt_os.netClose(load(slot + 40))
 }
 
 function prepare(h: int, host: int, port: int, limit: int): int {
@@ -47,8 +52,8 @@ function dial(h: int, host: int, port: int, limit: int): int {
   const place = rt_screen.state(h) + 32
   if (load(place) == 0) {
     const end = rt_clock.deadline(h, limit)
-    const slot = rt_heap.alloc(h, 40)
-    store(slot, rt_os.netStart(h, host, port, end))
+    const slot = rt_heap.alloc(h, 80)
+    store(slot, start(h, host, port, end, slot + 40))
     store(slot + 8, host)
     store(slot + 16, port)
     store(slot + 24, end)
@@ -58,24 +63,56 @@ function dial(h: int, host: int, port: int, limit: int): int {
   return 0
 }
 
+function start(h: int, host: int, port: int, end: int, other: int): int {
+  store(other, -1)
+  store(other + 8, 0)
+  const address = rt_os.resolve(h, host, end, other + 8)
+  if (rt_clock.remaining(h, end) <= 0) return -110
+  const first = address < 0 ? address : rt_os.stream(h, address, port, 0)
+  if (load(other + 8) == 0) return first
+  const second = rt_os.stream(h, 0, port, other + 8)
+  if (first < 0) return second
+  store(other, second)
+  return first
+}
+
+function finish(h: int, a: int, b: int, end: int, limit: int): int {
+  if (a < 0) return a
+  const left = rt_clock.remaining(h, end)
+  if (b < 0) return rt_os.netFinish(h, a, left, limit)
+  const ready = left > 0 ? rt_os.first(h, a, b, left) : -110
+  if (ready < 0) {
+    rt_os.netClose(a)
+    rt_os.netClose(b)
+    return ready
+  }
+  const other = ready == a ? b : a
+  const fd = rt_os.netFinish(h, ready, rt_clock.remaining(h, end), limit)
+  if (fd < 0) return rt_os.netFinish(h, other, rt_clock.remaining(h, end), limit)
+  rt_os.netClose(other)
+  return fd
+}
+
 function connect(h: int, host: int, port: int, limit: int): int {
   const slot = pending(h)
   if (slot != 0) {
     const fd = load(slot)
     if (load(slot + 16) == port && rt_text.compare(load(slot + 8), host) == 0) {
-      const left = rt_clock.remaining(h, load(slot + 24))
+      const end = load(slot + 24)
       if (load(slot + 32) == 1) {
-        return fd < 0 ? fd : rt_os.netFinish(h, fd, left < limit ? left : limit, limit)
+        const bound = rt_clock.deadline(h, limit)
+        return finish(h, fd, load(slot + 40), end < bound ? end : bound, limit)
       }
-      if (limit > 1 && left > 0 && rt_os.netRead(h, fd, slot + 32, 1, 1) == -110) {
+      if (limit > 1 && rt_clock.remaining(h, end) > 0 && rt_os.netRead(h, fd, slot + 32, 1, 1) == -110) {
         return fd
       }
     }
-    if (fd >= 0) rt_os.netClose(fd)
+    if (fd >= 0) drop(slot)
   }
   const end = rt_clock.deadline(h, limit)
-  const fd = rt_os.netStart(h, host, port, end)
-  return fd < 0 ? fd : rt_os.netFinish(h, fd, rt_clock.remaining(h, end), limit)
+  const other = rt_heap.alloc(h, 40)
+  const fd = start(h, host, port, end, other)
+  return finish(h, fd, load(other), end, limit)
 }
 
 function open(h: int, host: int, port: int, limit: int): int {

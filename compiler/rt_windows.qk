@@ -200,7 +200,7 @@ function pause(h: int, ms: int): int {
   return steady(h) / 1000000
 }
 
-function netStart(h: int, host: int, port: int, end: int): int {
+function resolve(h: int, host: int, end: int, six: int): int {
   reapLookup(h)
   const up = startup(h)
   if (up != 0) {
@@ -208,11 +208,22 @@ function netStart(h: int, host: int, port: int, end: int): int {
   }
   const at = host + layout.TEXT
   const numeric = rt_resolv.address(at, at + load(host + layout.LENGTH))
-  const address = numeric < 0 ? lookup(h, host, end) : numeric
-  if (address < 0) {
-    return address
-  }
-  return rt_clock.remaining(h, end) <= 0 ? -110 : opened(h, 1, address, port)
+  return numeric < 0 ? lookup(h, host, end, six) : numeric
+}
+
+function first(h: int, a: int, b: int, left: int): int {
+  const sets = rt_heap.alloc(h, 56)
+  store(sets, 2)
+  store(sets + 8, a)
+  store(sets + 16, b)
+  rt_bytes.copy(sets + 24, sets, 24)
+  store(sets + 48, left / 1000 | left % 1000 * 1000 << 32)
+  const n = moved(syscall(SELECT, 0, 0, sets, sets + 24, sets + 48, 0))
+  return n <= 0 ? (n == 0 ? -110 : n) : (load(sets) & 0xffffffff) != 0 ? load(sets + 8) : load(sets + 32)
+}
+
+function stream(h: int, address: int, port: int, six: int): int {
+  return opened(h, 1, address, port, six)
 }
 
 function netFinish(h: int, s: int, left: int, limit: int): int {
@@ -249,7 +260,7 @@ function reapLookup(h: int) {
   }
 }
 
-function lookup(h: int, host: int, end: int): int {
+function lookup(h: int, host: int, end: int, six: int): int {
   if (load(h + layout.PENDING_LOOKUP) != 0) {
     return -10035
   }
@@ -263,7 +274,7 @@ function lookup(h: int, host: int, end: int): int {
   if (event == 0) {
     return failure()
   }
-  store(query, 2 << 32)
+  store(query, 0)
   store(query + 8, 1 | 6 << 32)
   store(query + 96, event)
   let status = syscall(GET_ADDR_INFO, query + 120, 0, 0, 0, query, query + 104, 0, query + 72, 0, query + 112) & 0xffffffff
@@ -283,7 +294,19 @@ function lookup(h: int, host: int, end: int): int {
     return -status
   }
   const info = load(query + 104)
-  const address = load(load(info + 32) + 4) & 0xffffffff
+  let address = -10049
+  let row = info
+  while (row != 0 && (address < 0 || load(six) == 0)) {
+    const family = load(row) >> 32
+    const size = load(row + 16)
+    const peer = load(row + 32)
+    if (peer != 0 && family == 2 && size >= 16 && address < 0) {
+      address = load(peer + 4) & 0xffffffff
+    } else if (peer != 0 && family == 23 && size >= 28 && load(six) == 0) {
+      rt_bytes.copy(six, peer, 28)
+    }
+    row = load(row + 64)
+  }
   syscall(FREE_ADDR_INFO, info, 0, 0, 0, 0, 0)
   return address
 }
@@ -390,21 +413,22 @@ function datagram(h: int, address: int, port: int): int {
   if (up != 0) {
     return up
   }
-  return opened(h, 2, address, port)
+  return opened(h, 2, address, port, 0)
 }
 
 function startup(h: int): int {
   return -(syscall(WSA_STARTUP, 0x202, rt_heap.alloc(h, 408), 0, 0, 0, 0) & 0xffffffff)
 }
 
-function opened(h: int, kind: int, address: int, port: int): int {
-  const s = syscall(SOCKET, 2, kind, 0, 0, 0, 0)
+function opened(h: int, kind: int, address: int, port: int, six: int): int {
+  const s = syscall(SOCKET, six == 0 ? 2 : 23, kind, 0, 0, 0, 0)
   if (s == -1) {
     return failure()
   }
   const target = rt_heap.alloc(h, 24)
   store(target, 2 | (port >> 8 & 255) << 16 | (port & 255) << 24 | (address & 0xffffffff) << 32)
-  const done = kind == 1 ? linked(s, target) : moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
+  if (six != 0) store(six, 23 | (port >> 8 & 255) << 16 | (port & 255) << 24)
+  const done = kind == 1 ? linked(s, target, six) : moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
   if (done < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
     return done
@@ -412,13 +436,13 @@ function opened(h: int, kind: int, address: int, port: int): int {
   return s
 }
 
-function linked(s: int, target: int): int {
+function linked(s: int, target: int, six: int): int {
   store(target + 16, 1)
   const mode = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, target + 16, 0, 0, 0))
   if (mode < 0) {
     return mode
   }
-  const started = moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
+  const started = moved(syscall(CONNECT, s, six == 0 ? target : six, six == 0 ? 16 : 28, 0, 0, 0))
   return started == -10035 ? 0 : started
 }
 

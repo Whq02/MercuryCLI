@@ -252,11 +252,11 @@ function netAccept(h: int, fd: int, limit: int): int {
 }
 
 function datagram(h: int, address: int, port: int): int {
-  return socket(h, 2, address, port)
+  return socket(h, 2, address, port, 0)
 }
 
-function socket(h: int, kind: int, address: int, port: int): int {
-  const fd = lift(syscall(97, 2, kind, 0, 0, 0, 0))
+function socket(h: int, kind: int, address: int, port: int, six: int): int {
+  const fd = lift(syscall(97, six == 0 ? 2 : 30, kind, 0, 0, 0, 0))
   if (fd < 0) {
     return fd
   }
@@ -268,7 +268,8 @@ function socket(h: int, kind: int, address: int, port: int): int {
     failed = syscall(92, fd, 4, 4, 0, 0, 0)
   }
   if (failed == 0) {
-    failed = syscall(98, fd, cell + 8, 16, 0, 0, 0)
+    if (six != 0) store(six, 0x1e1c | (port >> 8 & 255) << 16 | (port & 255) << 24)
+    failed = syscall(98, fd, six == 0 ? cell + 8 : six, six == 0 ? 16 : 28, 0, 0, 0)
   }
   if (failed == 0 || failed == -36) {
     return fd
@@ -305,12 +306,20 @@ function poll(h: int, fd: int, events: int, limit: int): int {
   return ready > 0 ? 0 : ready == 0 ? -110 : ready
 }
 
-function netStart(h: int, host: int, port: int, end: int): int {
-  const address = rt_dns.lookup(h, host, end)
-  if (address < 0) {
-    return address
-  }
-  return socket(h, 1, address, port)
+function resolve(h: int, host: int, end: int, six: int): int {
+  return rt_dns.lookup(h, host, end, six)
+}
+
+function first(h: int, a: int, b: int, left: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, a | 4 << 32)
+  store(cell + 8, b | 4 << 32)
+  const ready = retry(230, cell, 2, left)
+  return ready <= 0 ? (ready == 0 ? -110 : ready) : load(cell) >> 48 != 0 ? a : b
+}
+
+function stream(h: int, address: int, port: int, six: int): int {
+  return socket(h, 1, address, port, six)
 }
 
 function netFinish(h: int, fd: int, left: int, limit: int): int {
