@@ -124,7 +124,12 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
       case opcode.FUNC: page(a, s, assembly.named(a, p.texts[op >> 8 & 0xffffff]))
       case opcode.DUP: dup(a, s)
       case opcode.SWAP: swap(a, s)
-      case opcode.READ: read(a, s, 0xf9400000)
+      case opcode.READ:
+        if (n != 0) {
+          hold(s, NUMBER, 0, 0, n)
+          binary(a, s, "+")
+        }
+        read(a, s, 0xf9400000)
       case opcode.PUT: put(a, s, 0xf9000000)
       case opcode.UNARY: unary(a, s, p.texts[op >> 8 & 0xffffff])
       case opcode.INTR: intrinsic(a, s, n, p.texts[op >> 8 & 0xffffff], target)

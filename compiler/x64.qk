@@ -118,6 +118,10 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       move(a, [0x8d], r, RBP, slot(f, n).k)
       hold(s, r)
     case opcode.READ:
+      if (n != 0) {
+        s.cells.push(cell(IMM, n))
+        binary(a, s, "+")
+      }
       fetch(a, s, false)
     case opcode.PUT:
       deposit(a, s, false, false)

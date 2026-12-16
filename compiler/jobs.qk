@@ -155,7 +155,8 @@ function depths(p: schema.Piece): int[] {
     }
     before.push(depth)
     depth += shift(word)
-    peak = depth > peak ? depth : peak
+    const high = code == opcode.READ && n != 0 ? depth + 1 : depth
+    peak = high > peak ? high : peak
     if (code == opcode.JUMP || code == opcode.ZERO) {
       known.set(n, depth)
     }

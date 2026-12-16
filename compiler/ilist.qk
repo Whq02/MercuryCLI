@@ -97,6 +97,10 @@ function read(mut p: schema.Piece) {
   p.ops.push(opcode.READ)
 }
 
+function fetch(mut p: schema.Piece, offset: int) {
+  p.ops.push(opcode.READ | offset << 32)
+}
+
 function put(mut p: schema.Piece) {
   p.ops.push(opcode.PUT)
 }

@@ -286,9 +286,7 @@ function box(mut p: schema.Piece) {
 }
 
 function raw(mut p: schema.Piece, offset: int) {
-  ilist.number(p, offset)
-  ilist.binary(p, "+")
-  ilist.read(p)
+  ilist.fetch(p, offset)
 }
 
 function shown(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
