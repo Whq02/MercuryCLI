@@ -1,0 +1,129 @@
+const MASK = 0xffffffff
+
+function block(key: int[], counter: int, nonce: int[]): int[] {
+  const s = initial(key, counter, nonce)
+  if (s.length == 0) {
+    return []
+  }
+  let words = s
+  generate(s, 0, words)
+  let out: int[] = []
+  for (const x of words) {
+    out.push(x & 255)
+    out.push(x >> 8 & 255)
+    out.push(x >> 16 & 255)
+    out.push(x >> 24)
+  }
+  return out
+}
+
+function xor(key: int[], counter: int, nonce: int[], data: int[]): int[] | null {
+  const s = initial(key, counter, nonce)
+  if (s.length == 0 || data.length > (MASK + 1 - counter) * 64) {
+    return null
+  }
+  let words = s
+  let out = data
+  let bad = 0
+  for (let at = 0; at < data.length; at += 64) {
+    generate(s, at >> 6, words)
+    const end = at + 64 < data.length ? at + 64 : data.length
+    for (let i = at; i < end; i += 1) {
+      const b = data[i]
+      bad = bad | b
+      const x = words[(i - at) >> 2]
+      out[i] = b ^ (x >> ((i & 3) * 8) & 255)
+    }
+  }
+  if (bad >> 8 != 0) {
+    return null
+  }
+  return out
+}
+
+function initial(key: int[], counter: int, nonce: int[]): int[] {
+  if (key.length != 32 || nonce.length != 12 || counter < 0 || counter > MASK) {
+    return []
+  }
+  let bad = 0
+  for (const x of key) {
+    bad = bad | x
+  }
+  for (const x of nonce) {
+    bad = bad | x
+  }
+  if (bad >> 8 != 0) {
+    return []
+  }
+  return [
+    0x61707865, 0x3320646e, 0x79622d32, 0x6b206574,
+    little(key, 0), little(key, 4), little(key, 8), little(key, 12),
+    little(key, 16), little(key, 20), little(key, 24), little(key, 28),
+    counter, little(nonce, 0), little(nonce, 4), little(nonce, 8)
+  ]
+}
+
+function little(src: int[], i: int): int {
+  return src[i] | src[i + 1] << 8 | src[i + 2] << 16 | src[i + 3] << 24
+}
+
+function generate(s: int[], index: int, mut words: int[]) {
+  const count = s[12] + index
+  let a0 = s[0]
+  let a1 = s[1]
+  let a2 = s[2]
+  let a3 = s[3]
+  let b0 = s[4]
+  let b1 = s[5]
+  let b2 = s[6]
+  let b3 = s[7]
+  let c0 = s[8]
+  let c1 = s[9]
+  let c2 = s[10]
+  let c3 = s[11]
+  let d0 = count
+  let d1 = s[13]
+  let d2 = s[14]
+  let d3 = s[15]
+  for (let i = 0; i < 10; i += 1) {
+    quarter(a0, b0, c0, d0)
+    quarter(a1, b1, c1, d1)
+    quarter(a2, b2, c2, d2)
+    quarter(a3, b3, c3, d3)
+    quarter(a0, b1, c2, d3)
+    quarter(a1, b2, c3, d0)
+    quarter(a2, b3, c0, d1)
+    quarter(a3, b0, c1, d2)
+  }
+  words[0] = a0 + s[0] & MASK
+  words[1] = a1 + s[1] & MASK
+  words[2] = a2 + s[2] & MASK
+  words[3] = a3 + s[3] & MASK
+  words[4] = b0 + s[4] & MASK
+  words[5] = b1 + s[5] & MASK
+  words[6] = b2 + s[6] & MASK
+  words[7] = b3 + s[7] & MASK
+  words[8] = c0 + s[8] & MASK
+  words[9] = c1 + s[9] & MASK
+  words[10] = c2 + s[10] & MASK
+  words[11] = c3 + s[11] & MASK
+  words[12] = d0 + count & MASK
+  words[13] = d1 + s[13] & MASK
+  words[14] = d2 + s[14] & MASK
+  words[15] = d3 + s[15] & MASK
+}
+
+function quarter(mut a: int, mut b: int, mut c: int, mut d: int) {
+  a = a + b & MASK
+  const t = d ^ a
+  d = (t << 16 | t >> 16) & MASK
+  c = c + d & MASK
+  const u = b ^ c
+  b = (u << 12 | u >> 20) & MASK
+  a = a + b & MASK
+  const v = d ^ a
+  d = (v << 8 | v >> 24) & MASK
+  c = c + d & MASK
+  const w = b ^ c
+  b = (w << 7 | w >> 25) & MASK
+}
