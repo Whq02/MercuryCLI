@@ -1,4 +1,6 @@
-type Pair = { publicKey: int[], privateKey: int[], matrix: int[][] }
+type Pair = { publicKey: int[], privateKey: int[] }
+
+type Session = { publicKey: int[], work: int[], hash: int[], seed: int[], matrix: int[][] }
 
 const Q = 3329
 const BOTH = 0xffff0000ffff
@@ -27,6 +29,23 @@ const ROOTS = [
 ]
 
 function keygen(seed: int[]): Pair | null {
+  const session = generate(seed)
+  if (session == null) {
+    return null
+  }
+  let w = session.work
+  let privateKey: int[] = []
+  for (let n = 0; n < 3; n += 1) {
+    pack12(privateKey, w, TEMP + n * 128)
+  }
+  wipe(w)
+  for (const b of session.publicKey) privateKey.push(b)
+  for (const b of session.hash) privateKey.push(b)
+  for (const b of session.seed) privateKey.push(b)
+  return { publicKey: session.publicKey, privateKey }
+}
+
+function generate(seed: int[]): Session | null {
   if (seed.length != 64 || !octets(seed)) {
     return null
   }
@@ -54,23 +73,16 @@ function keygen(seed: int[]): Pair | null {
     pack12(publicKey, w, ACC)
   }
   for (const b of rho) publicKey.push(b)
-  let privateKey: int[] = []
-  for (let n = 0; n < 3; n += 1) {
-    pack12(privateKey, w, n * 128)
-  }
-  wipe(w)
-  for (const b of publicKey) privateKey.push(b)
-  for (const b of keccak.sha256(publicKey)) privateKey.push(b)
-  for (const b of seed.slice(32, 64)) privateKey.push(b)
   matrix.push(rho)
-  return { publicKey, privateKey, matrix }
+  for (let j = 0; j < ACC; j += 1) {
+    const v = w[j]
+    const partial = v - (v * 19 >> 16 & BOTH) * Q
+    w[TEMP + j] = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
+  }
+  return { publicKey, work: w, hash: keccak.sha256(publicKey), seed: seed.slice(32, 64), matrix }
 }
 
 function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
-  return recover(privateKey, ciphertext, [])
-}
-
-function recover(privateKey: int[], ciphertext: int[], matrix: int[][]): int[] | null {
   if (privateKey.length != 2400 || ciphertext.length != 1088 || !octets(privateKey) || !octets(ciphertext)) {
     return null
   }
@@ -79,11 +91,26 @@ function recover(privateKey: int[], ciphertext: int[], matrix: int[][]): int[] |
   if (differs(keccak.sha256(publicKey), h) != 0) {
     return null
   }
-  const roots = ROOTS
   let w = workspace()
-  const message = decrypt(w, roots, privateKey, ciphertext)
+  for (let i = 0; i < 3; i += 1) {
+    unpack12(w, TEMP + i * 128, privateKey, i * 384)
+  }
+  return accept(w, publicKey, h, privateKey.slice(2368, 2400), ciphertext, [])
+}
+
+function open(session: Session, ciphertext: int[]): int[] | null {
+  if (ciphertext.length != 1088 || !octets(ciphertext)) {
+    return null
+  }
+  let w = session.work
+  return accept(w, session.publicKey, session.hash, session.seed, ciphertext, session.matrix)
+}
+
+function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: int[], matrix: int[][]): int[] {
+  const roots = ROOTS
+  const message = decrypt(w, roots, ciphertext)
   const g = keccak.sha512([...message, ...h])
-  const fallback = keccak.shake256([...privateKey.slice(2368, 2400), ...ciphertext], 32)
+  const fallback = keccak.shake256([...z, ...ciphertext], 32)
   const mask = (0 - differs(ciphertext, seal(w, roots, publicKey, message, g.slice(32, 64), matrix))) >> 63
   wipe(w)
   let key = g.slice(0, 32)
@@ -93,11 +120,10 @@ function recover(privateKey: int[], ciphertext: int[], matrix: int[][]): int[] |
   return key
 }
 
-function decrypt(mut w: int[], roots: int[], privateKey: int[], ciphertext: int[]): int[] {
+function decrypt(mut w: int[], roots: int[], ciphertext: int[]): int[] {
   for (let i = 0; i < 3; i += 1) {
     unpack10(w, i * 128, ciphertext, i * 320)
     ntt(w, i * 128, roots)
-    unpack12(w, TEMP + i * 128, privateKey, i * 384)
   }
   multiply(w, roots, false)
   invert(w, roots)

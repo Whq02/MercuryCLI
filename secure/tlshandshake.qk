@@ -8,8 +8,7 @@ type State = {
   host: string,
   random: int[],
   retry: tlshello.Retry | null,
-  kem: int[],
-  matrix: int[][],
+  kem: mlkem768.Session | null,
   hybrid: int[],
   ps: int[],
   expect: int,
@@ -32,7 +31,7 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
   if (name == null || entropy.length != 160 || !octets(entropy)) {
     return null
   }
-  const pair = mlkem768.keygen(entropy.slice(0, 64))
+  const pair = mlkem768.generate(entropy.slice(0, 64))
   if (pair == null) {
     return null
   }
@@ -60,8 +59,7 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
     host: name,
     random: randomBytes,
     retry: null,
-    kem: pair.privateKey,
-    matrix: pair.matrix,
+    kem: pair,
     hybrid,
     ps: entropy.slice(128, 160),
     expect: 2,
@@ -233,15 +231,18 @@ function retried(mut s: State, message: int[], hrr: tlshello.Retry): int[] {
   append(s, message)
   append(s, again)
   s.retry = hrr
-  s.kem = []
-  s.matrix = []
+  s.kem = null
   s.hybrid = []
   return sent
 }
 
 function exchange(s: State, group: int, share: int[]): Agreement {
   if (group == tlshello.HYBRID) {
-    const kem = mlkem768.recover(s.kem, share.slice(0, 1088), s.matrix)
+    const held = s.kem
+    let kem: int[] | null = null
+    if (held != null) {
+      kem = mlkem768.open(held, share.slice(0, 1088))
+    }
     const classic = x25519.shared(s.hybrid, share.slice(1088, share.length))
     if (kem == null) {
       return { alert: 80, secret: [] }
@@ -265,8 +266,7 @@ function exchange(s: State, group: int, share: int[]): Agreement {
 }
 
 function discard(mut s: State) {
-  s.kem = []
-  s.matrix = []
+  s.kem = null
   s.hybrid = []
   s.ps = []
 }
