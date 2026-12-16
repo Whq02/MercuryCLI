@@ -71,7 +71,7 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   let failures: Map<string, bool> = new Map()
   b.byNode[id].ty = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
   for (const param of t.nodes[t.nodes[id].kids[0]].kids) {
-    b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].tag == tag.MUT_PARAM ? t.nodes[param].kids[0] : t.nodes[param].kids[0], module)
+    b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].kids[0], module)
     if (t.nodes[param].tag == tag.MUT_PARAM && ast.isDoor(t, id)) {
       diag.reject(t, b, param, `declare a door function with no mut parameter; ${t.nodes[param].text} is mut`)
     }
@@ -104,8 +104,8 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
 
 function declareConstant(mut t: schema.Tree, mut b: schema.Table, id: int, module: string) {
   const fixed = t.nodes[id].tag == tag.GLOBAL
-  const value = fixed ? t.nodes[id].kids[1] : t.nodes[id].kids[1]
-  const annotation = fixed ? t.nodes[id].kids[0] : t.nodes[id].kids[0]
+  const value = t.nodes[id].kids[1]
+  const annotation = t.nodes[id].kids[0]
   const wrong = literal(t, value)
   if (wrong >= 0) {
     diag.reject(t, b, wrong, fixed ? "write a literal here: a top-level const holds only literals" : "write a literal here: a top-level let starts as a literal")
