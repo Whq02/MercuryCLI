@@ -1,7 +1,3 @@
-const PAGE = "page"
-const CALL = "call"
-const JUMP = "jump"
-const NEAR = "near"
 const VALUE = 1
 const NUMBER = 2
 const FLAG = 3
@@ -15,7 +11,7 @@ const MEMORY = 2
 
 type Item = { kind: int, r: int, q: int, n: int }
 
-type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, prefix: string, live: bool, sites: int[] }
+type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, live: bool, sites: int[], spots: int[] }
 
 function emit(program: schema.Program, target: schema.Target): schema.Image {
   let a = assembly.begin(program)
@@ -23,9 +19,7 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
   let codes: int[] = []
   for (const p of program.functions) { piece(a, p, target, codes) }
   arm64fast.stubs(a, codes)
-  assembly.finish(a)
-  if (a.error != "") { return { bytes: [], error: a.error } }
-  return resolve(a, target)
+  return assembly.link(a, target)
 }
 
 function entry(mut a: schema.Code, program: schema.Program, target: schema.Target) {
@@ -60,10 +54,10 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 }
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[]) {
-  assembly.label(a, p.name)
+  assembly.enter(a, p.name, p.labels)
   word(a, 0xa9bf7bfd)
   word(a, 0x910003fd)
-  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, prefix: p.name + "#", live: true, sites: [] }
+  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, live: true, sites: [], spots: [] }
   stack(a, 0xd1000000, s.frame)
   for (let k = 0; k < p.argc; k += 1) { s.direct.push(1) }
   for (const op of p.ops) {
@@ -104,7 +98,7 @@ function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Ta
       word(a, 0xaa1f03e1)
       leave(a)
     case opcode.ADDR: address(a, s, op.n)
-    case opcode.SHAPE: page(a, s, "@shape:" + String(op.n))
+    case opcode.SHAPE: page(a, s, assembly.shape(a, op.n))
     case opcode.DUP: dup(a, s)
     case opcode.SWAP: swap(a, s)
     case opcode.READ: read(a, s, 0xf9400000, 0xf8400000, 3)
@@ -268,9 +262,9 @@ function swap(mut a: schema.Code, mut s: Stack) {
   s.items.push(under)
 }
 
-function page(mut a: schema.Code, mut s: Stack, key: string) {
+function page(mut a: schema.Code, mut s: Stack, label: int) {
   const r = fresh(a, s, 0)
-  fixup(a, PAGE, key, 0x90000000 | r)
+  fixup(a, assembly.PAGE, label, 0x90000000 | r)
   word(a, 0x91000000 | (r << 5) | r)
   hold(s, VALUE, r, 0, 0)
 }
@@ -616,7 +610,7 @@ function conform(mut a: schema.Code, mut s: Stack, chosen: int) {
 function here(mut a: schema.Code, mut s: Stack, label: int) {
   if (s.live) { conform(a, s, mode(s, label, s.items.length > 0 ? TOP : MEMORY)) }
   const chosen = mode(s, label, MEMORY)
-  assembly.label(a, s.prefix + String(label))
+  assembly.place(a, assembly.local(a, label))
   s.items = []
   if (chosen == TOP) { hold(s, VALUE, 0, 0, 0) }
   s.live = true
@@ -624,7 +618,7 @@ function here(mut a: schema.Code, mut s: Stack, label: int) {
 
 function jump(mut a: schema.Code, mut s: Stack, label: int) {
   conform(a, s, mode(s, label, s.items.length > 0 ? TOP : MEMORY))
-  fixup(a, JUMP, s.prefix + String(label), 0x14000000)
+  fixup(a, assembly.BRANCH26, assembly.local(a, label), 0x14000000)
   s.items = []
   s.live = false
 }
@@ -645,9 +639,10 @@ function branch(mut a: schema.Code, mut s: Stack, label: int) {
     test = { kind: test.kind, r: r, q: 0, n: test.n }
   }
   conform(a, s, chosen)
-  if (test.kind == FLAG) { fixup(a, NEAR, s.prefix + String(label), 0x54000000 | (test.n ^ 1)) }
-  else if (test.kind == TEST && test.n == 0) { fixup(a, NEAR, s.prefix + String(label), 0xb5000000 | test.r) }
-  else { fixup(a, NEAR, s.prefix + String(label), 0xb4000000 | test.r) }
+  const to = assembly.local(a, label)
+  if (test.kind == FLAG) { fixup(a, assembly.BRANCH19, to, 0x54000000 | (test.n ^ 1)) }
+  else if (test.kind == TEST && test.n == 0) { fixup(a, assembly.BRANCH19, to, 0xb5000000 | test.r) }
+  else { fixup(a, assembly.BRANCH19, to, 0xb4000000 | test.r) }
 }
 
 function check(mut a: schema.Code, mut s: Stack, handler: int) {
@@ -659,7 +654,7 @@ function check(mut a: schema.Code, mut s: Stack, handler: int) {
     word(a, 0xd14003bf | ((s.frame >> 12) << 10))
     word(a, 0xd10003ff | ((s.frame & 0xfff) << 10))
     if (mode(s, handler, TOP) == TOP) { word(a, 0xaa0103e0) } else { push(a, 1) }
-    fixup(a, JUMP, s.prefix + String(handler), 0x14000000)
+    fixup(a, assembly.BRANCH26, assembly.local(a, handler), 0x14000000)
   }
 }
 
@@ -690,8 +685,8 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
     word(a, 0xd3507d28)
     word(a, 0xd4000001)
   } else {
-    word(a, adrp(16, target.start + a.bytes.length, target.iat))
-    word(a, 0x91000210 | ((target.iat & 0xfff) << 10))
+    fixup(a, assembly.PAGE, assembly.IMPORTS, 0x90000010)
+    word(a, 0x91000210)
     word(a, 0xf8697a10)
     for (let k = n - 1; k < 8; k += 1) { word(a, 0xaa1f03e0 | k) }
     word(a, 0xd63f0200)
@@ -700,18 +695,13 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
 }
 
 function call(mut a: schema.Code, name: string, argc: int) {
-  fixup(a, CALL, name, 0x94000000)
+  fixup(a, assembly.BRANCH26, assembly.named(a, name), 0x94000000)
   stack(a, 0x91000000, 16 * argc)
 }
 
-function fixup(mut a: schema.Code, kind: string, key: string, base: int) {
-  assembly.patch(a, kind, a.bytes.length, key)
+function fixup(mut a: schema.Code, kind: int, label: int, base: int) {
+  assembly.patch(a, kind, a.bytes.length, label)
   word(a, base)
-}
-
-function adrp(reg: int, from: int, to: int): int {
-  const delta = (to >> 12) - (from >> 12)
-  return 0x90000000 | ((delta & 3) << 29) | (((delta >> 2) & 0x7ffff) << 5) | reg
 }
 
 function slot(mut a: schema.Code, base: int, reg: int, k: int) {
@@ -768,28 +758,4 @@ function word(mut a: schema.Code, value: int) {
   a.bytes.push((value >> 8) & 255)
   a.bytes.push((value >> 16) & 255)
   a.bytes.push((value >> 24) & 255)
-}
-
-function fetch(out: int[], at: int): int {
-  return out[at] | (out[at + 1] << 8) | (out[at + 2] << 16) | (out[at + 3] << 24)
-}
-
-function resolve(a: schema.Code, target: schema.Target): schema.Image {
-  let out = a.bytes
-  for (const fix of a.patches) {
-    const found = a.labels.get(fix.target)
-    if (found != null) {
-      const old = fetch(out, fix.at)
-      const distance = (found - fix.at) >> 2
-      if (fix.kind == PAGE) {
-        bytebuf.put32(out, fix.at, adrp(old & 31, target.start + fix.at, target.start + found))
-        bytebuf.put32(out, fix.at + 4, fetch(out, fix.at + 4) | (((target.start + found) & 0xfff) << 10))
-      } else if (fix.kind == NEAR) {
-        bytebuf.put32(out, fix.at, old | ((distance & 0x7ffff) << 5))
-      } else {
-        bytebuf.put32(out, fix.at, old | (distance & 0x3ffffff))
-      }
-    }
-  }
-  return { bytes: out, error: "" }
 }

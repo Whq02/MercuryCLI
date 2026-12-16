@@ -1,4 +1,4 @@
-function inline(mut a: schema.Code, mut s: x64.Stack, f: schema.Piece, o: schema.Op): bool {
+function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
   const count = s.cells.length
   if (o.text == "rt_share.mark" && o.n == 1 && count >= 1) {
     mark(a, s)
@@ -12,7 +12,7 @@ function inline(mut a: schema.Code, mut s: x64.Stack, f: schema.Piece, o: schema
   x64.flush(a, s, count - o.n)
   const args = s.cells
   s.cells = []
-  const slow = `${f.name}!${s.stubs.length}`
+  const slow = assembly.fresh(a, 2)
   if (owned) {
     const r = x64.own(a, s, args[1])
     x64.pair(a, [0x85], r, r)
@@ -58,7 +58,8 @@ function inline(mut a: schema.Code, mut s: x64.Stack, f: schema.Piece, o: schema
     }
     s.cells.push(put ? { kind: x64.IMM, n: 0, k: 0 } : { kind: x64.REG, n: p, k: 0 })
   }
-  x64.mark(a, s, `${slow}.`)
+  s.slows.push(slow)
+  x64.mark(a, s, slow + 1)
   return true
 }
 
@@ -96,31 +97,29 @@ function key(kind: string, cells: x64.Cell[]): string {
   return text
 }
 
-function stubs(mut a: schema.Code, f: schema.Piece, mut s: x64.Stack) {
+function stubs(mut a: schema.Code, mut s: x64.Stack) {
   for (let k = 0; k < s.stubs.length; k += 1) {
-    x64.mark(a, s, `${f.name}!${k}`)
-    x64.rel(a, [0xe8], s.stubs[k])
-    x64.branch(a, s, -1, `${f.name}!${k}.`)
+    x64.mark(a, s, s.slows[k])
+    x64.rel(a, [0xe8], assembly.named(a, s.stubs[k]))
+    x64.branch(a, s, -1, s.slows[k] + 1)
   }
 }
 
-function shared(mut a: schema.Code) {
-  const patches = a.patches
-  let seen: Map<string, int> = new Map()
-  for (const p of patches) {
-    if (p.target.startsWith("!") && !seen.has(p.target)) {
-      seen.set(p.target, 0)
-      const parts = p.target.split(":")
+function shared(mut a: schema.Code, specs: string[]) {
+  for (const spec of specs) {
+    const label = assembly.named(a, spec)
+    if (a.labels[label] == -1) {
+      const parts = spec.split(":")
       let cells: x64.Cell[] = []
       for (let k = 1; k < parts.length; k += 1) {
         const n = parseInt(parts[k].startsWith("#") ? parts[k].slice(1, parts[k].length) : parts[k])
         cells.push({ kind: parts[k].startsWith("#") ? x64.IMM : x64.REG, n: n == null ? 0 : n, k: 0 })
       }
-      assembly.label(a, p.target)
+      assembly.place(a, label)
       x64.stack(a, -8)
-      let t: x64.Stack = { cells: cells, used: 0, stubs: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+      let t: x64.Stack = { cells: cells, used: 0, stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
       call(a, t, cells.length)
-      x64.rel(a, [0xe8], parts[0] == "!get" ? "rt_list.get" : parts[0] == "!set" ? "rt_list.set" : "rt_share.unique")
+      x64.rel(a, [0xe8], assembly.named(a, parts[0] == "!get" ? "rt_list.get" : parts[0] == "!set" ? "rt_list.set" : "rt_share.unique"))
       x64.stack(a, 16 * cells.length + 8)
       if (parts[0] != "!set") {
         x64.fill(a, cells[parts[0] == "!get" ? 0 : 1].n, { kind: x64.REG, n: x64.RAX, k: 0 })
@@ -170,7 +169,7 @@ function lay(mut a: schema.Code, c: x64.Cell, d: int) {
 }
 
 function direct(mut a: schema.Code, name: string, argc: int) {
-  x64.rel(a, [0xe8], name)
+  x64.rel(a, [0xe8], assembly.named(a, name))
   x64.stack(a, 16 * argc)
 }
 
@@ -253,7 +252,7 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   }
   if (windows) {
     x64.move(a, [0x8b], x64.R11, x64.RSP, top)
-    x64.rel(a, [0x48, 0x8d, 0x05], "@iat")
+    x64.rel(a, [0x48, 0x8d, 0x05], assembly.IMPORTS)
     x64.out(a, [0x42, 0xff, 0x14, 0xd8])
   } else {
     x64.move(a, [0x8b], x64.RAX, x64.RSP, top)

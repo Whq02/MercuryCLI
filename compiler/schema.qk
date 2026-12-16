@@ -59,16 +59,20 @@ type Piece = {
 
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool }
 
-type Patch = { kind: string, at: int, target: string }
+type Patch = { kind: int, at: int, target: int }
 
 type Code = {
   bytes: int[],
   data: int[],
   texts: string[],
   extent: int,
-  labels: Map<string, int>,
+  labels: int[],
+  names: Map<string, int>,
   pool: Map<string, int>,
+  shapes: Map<int, int>,
+  pooled: int[],
   patches: Patch[],
+  local: int,
   error: string
 }
 

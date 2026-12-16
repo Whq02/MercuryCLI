@@ -141,6 +141,7 @@ Index out of range, a field or method of `null`, division by zero: the program p
 - A door not named in `uses`. A failure not named in `fails`.
 - A name from outside the tree.
 - A call whose argument count no form of its callee takes. A built-in or a door is refused with each of its forms and their types: `pass 1 or 2 arguments to slice(int) or slice(int, int)`.
+- A function whose arm64 code is longer than one conditional branch reaches, about 1 MiB: `split main.main: a branch in it jumps farther than one instruction reaches`.
 - Classes, `undefined`, `any`, casts, globals that change outside door memory.
 
 ## After the compiler builds itself

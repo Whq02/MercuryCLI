@@ -14,16 +14,13 @@ const POOL = 30667
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, stubs: string[], jumps: int[], targets: string[], marks: string[], hops: int[], lands: int[] }
+type Stack = { cells: Cell[], used: int, stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
 function emit(program: schema.Program, target: schema.Target): schema.Image {
   let a = assembly.begin(program)
   out(a, [0x48, 0x89, 0xe5, 0x48, 0x83, 0xe4, 0xf0])
   x64call.direct(a, "rt_heap.begin", 0)
   out(a, [0x49, 0x89, 0xc7])
-  if (target.system == "windows") {
-    a.labels.set("@iat", target.iat - target.start)
-  }
   const arguments = reachable.arguments(program)
   if (arguments) {
     out(a, [0x50, 0x50])
@@ -45,32 +42,27 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
   x64call.direct(a, "main.main", arguments ? 1 : 0)
   out(a, [0x50, 0x50])
   x64call.direct(a, "rt_os.leave", 1)
+  let specs: string[] = []
   for (const f of program.functions) {
-    piece(a, f, target)
+    piece(a, f, target, specs)
   }
-  x64call.shared(a)
-  assembly.finish(a)
-  let bytes = a.bytes
-  for (const p of a.patches) {
-    const at = a.labels.get(p.target)
-    if (at != null && p.kind == "rel8") {
-      bytes[p.at] = (at - p.at - 1) & 255
-    } else if (at != null) {
-      bytebuf.put32(bytes, p.at, at - p.at - 4)
-    }
-  }
-  return { bytes: bytes, error: a.error }
+  x64call.shared(a, specs)
+  return assembly.link(a, target)
 }
 
-function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target) {
+function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
   const start = a.bytes.length
   const patches = a.patches.length
-  x64jump.shorten(a, body(a, f, target), start, patches)
+  const s = body(a, f, target)
+  x64jump.shorten(a, s, start, patches)
+  for (const spec of s.stubs) {
+    specs.push(spec)
+  }
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, stubs: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
-  mark(a, s, f.name)
+  let s: Stack = { cells: [], used: 0, stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+  assembly.enter(a, f.name, f.labels)
   out(a, [0x55, 0x48, 0x89, 0xe5])
   stack(a, 16 * (f.argc - f.slots))
   let i = 0
@@ -83,19 +75,19 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     }
   }
   flush(a, s, s.cells.length)
-  x64call.stubs(a, f, s)
+  x64call.stubs(a, s)
   return s
 }
 
-function mark(mut a: schema.Code, mut s: Stack, name: string) {
-  assembly.label(a, name)
-  s.marks.push(name)
+function mark(mut a: schema.Code, mut s: Stack, label: int) {
+  assembly.place(a, label)
+  s.marks.push(label)
 }
 
-function branch(mut a: schema.Code, mut s: Stack, cc: int, name: string) {
+function branch(mut a: schema.Code, mut s: Stack, cc: int, label: int) {
   s.jumps.push(a.bytes.length)
-  s.targets.push(name)
-  rel(a, cc < 0 ? [0xe9] : [0x0f, 0x80 + cc], name)
+  s.targets.push(label)
+  rel(a, cc < 0 ? [0xe9] : [0x0f, 0x80 + cc], label)
 }
 
 function hop(mut a: schema.Code, mut s: Stack, at: int) {
@@ -118,7 +110,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
     case opcode.DATA:
       address(a, s, assembly.literal(a, o.text))
     case opcode.SHAPE:
-      address(a, s, `@shape:${o.n}`)
+      address(a, s, assembly.shape(a, o.n))
     case opcode.ADDR:
       const r = fresh(a, s)
       move(a, [0x8d], r, RBP, slot(f, o.n))
@@ -142,14 +134,14 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       binary(a, s, o.text)
     case opcode.LABEL:
       settled(a, s)
-      mark(a, s, `${f.name}#${o.n}`)
+      mark(a, s, assembly.local(a, o.n))
     case opcode.JUMP:
       settled(a, s)
-      branch(a, s, -1, `${f.name}#${o.n}`)
+      branch(a, s, -1, assembly.local(a, o.n))
     case opcode.ZERO:
-      zero(a, s, `${f.name}#${o.n}`)
+      zero(a, s, assembly.local(a, o.n))
     case opcode.CALL:
-      if (!x64call.inline(a, s, f, o)) {
+      if (!x64call.inline(a, s, o)) {
         x64call.call(a, s, o.n)
         x64call.direct(a, o.text, o.n)
         result(s)
@@ -264,9 +256,9 @@ function detach(mut a: schema.Code, mut s: Stack, n: int) {
   flush(a, s, last + 1)
 }
 
-function address(mut a: schema.Code, mut s: Stack, key: string) {
+function address(mut a: schema.Code, mut s: Stack, label: int) {
   const r = fresh(a, s)
-  rel(a, [0x48 + ((r >> 3) << 2), 0x8d, 0x05 + (r & 7) * 8], key)
+  rel(a, [0x48 + ((r >> 3) << 2), 0x8d, 0x05 + (r & 7) * 8], label)
   s.cells.push({ kind: REG, n: r, k: 0 })
 }
 
@@ -523,7 +515,7 @@ function compare(mut a: schema.Code, mut s: Stack, left: Cell, right: Cell, cc: 
   return flags
 }
 
-function zero(mut a: schema.Code, mut s: Stack, target: string) {
+function zero(mut a: schema.Code, mut s: Stack, target: int) {
   const c = take(a, s)
   settled(a, s)
   if (c.kind == TEST) {
@@ -555,7 +547,7 @@ function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) 
     out(a, [0x48, 0x89, 0xec])
     stack(a, 16 * (f.argc - f.slots))
     out(a, [0x52, 0x52])
-    branch(a, s, -1, `${f.name}#${handler}`)
+    branch(a, s, -1, assembly.local(a, handler))
   }
   hop(a, s, at)
 }
@@ -696,9 +688,9 @@ function constant(mut a: schema.Code, r: int, value: int) {
   }
 }
 
-function rel(mut a: schema.Code, code: int[], name: string) {
+function rel(mut a: schema.Code, code: int[], label: int) {
   out(a, code)
-  assembly.patch(a, "rel32", a.bytes.length, name)
+  assembly.patch(a, assembly.REL32, a.bytes.length, label)
   out(a, [0, 0, 0, 0])
 }
 

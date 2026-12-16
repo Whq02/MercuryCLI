@@ -31,15 +31,13 @@ function get(mut a: schema.Code, mut s: arm64.Stack) {
   if (l > 15 || ((used >> l) & 1) != 0) {
     d = i < 16 && ((used >> i) & 1) == 0 ? i : arm64.fresh(a, s, (1 << l) | (1 << i))
   }
-  const code = site(GET, l, i, at, 0, 0, 0)
-  note(s, code)
-  bounds(a, s.prefix + "?" + String(code), l, i, at)
+  bounds(a, note(a, s, site(GET, l, i, at, 0, 0, 0)), l, i, at)
   if (fixed) { arm64.word(a, 0xf9400200 | (at << 10) | d) } else { arm64.word(a, 0xf8607a00 | (i << 16) | d) }
   arm64.hold(s, arm64.VALUE, d, 0, 0)
 }
 
 function set(mut a: schema.Code, mut s: arm64.Stack) {
-  const name = s.prefix + "!" + String(s.sites.length)
+  const spot = assembly.fresh(a, 2)
   const item = arm64.take(a, s, 0)
   const index = arm64.take(a, s, arm64.mask(item))
   const list = arm64.take(a, s, arm64.mask(item) | arm64.mask(index))
@@ -53,11 +51,12 @@ function set(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.word(a, 0xf9400010 | ((layout.SHAPE >> 3) << 10) | (l << 5))
   arm64.word(a, 0xf9400210)
   arm64.word(a, 0xb100021f | ((0 - layout.REFS_TAG) << 10))
-  arm64.fixup(a, arm64.NEAR, name, 0x54000000)
-  bounds(a, name, l, i, at)
+  arm64.fixup(a, assembly.BRANCH19, spot, 0x54000000)
+  bounds(a, spot, l, i, at)
   if (fixed) { arm64.word(a, 0xf9000200 | (at << 10) | v) } else { arm64.word(a, 0xf8207a00 | (i << 16) | v) }
   s.sites.push(site(SET, l, i, at, v, 0, keep))
-  assembly.label(a, name + ".")
+  s.spots.push(spot)
+  assembly.place(a, spot + 1)
   arm64.hold(s, arm64.NUMBER, 0, 0, 0)
 }
 
@@ -73,11 +72,11 @@ function unique(mut a: schema.Code, mut s: arm64.Stack) {
   }
   const keep = arm64.busy(s) & arm64.POOL
   const code = site(UNIQUE, r, 31, 0, 0, r, keep)
-  note(s, code)
+  note(a, s, code)
   arm64.word(a, 0xb4000080 | r)
   arm64.word(a, 0xf9400010 | ((layout.SHARED >> 3) << 10) | (r << 5))
   arm64.word(a, 0xb4000050)
-  arm64.fixup(a, arm64.CALL, "!" + String(code), 0x94000000)
+  arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
   arm64.hold(s, arm64.VALUE, r, 0, 0)
 }
 
@@ -155,25 +154,28 @@ function reads(top: arm64.Item[], left: int): int {
   return used
 }
 
-function note(mut s: arm64.Stack, code: int) {
-  for (const known of s.sites) {
-    if (known == code) { return }
+function note(mut a: schema.Code, mut s: arm64.Stack, code: int): int {
+  for (let k = 0; k < s.sites.length; k += 1) {
+    if (s.sites[k] == code) { return s.spots[k] }
   }
+  const spot = (code & 3) == GET ? assembly.fresh(a, 1) : -1
   s.sites.push(code)
+  s.spots.push(spot)
+  return spot
 }
 
 function constant(index: arm64.Item): bool {
   return index.kind == arm64.NUMBER && index.n >= 0 && index.n < 4096
 }
 
-function bounds(mut a: schema.Code, name: string, l: int, i: int, at: int) {
+function bounds(mut a: schema.Code, spot: int, l: int, i: int, at: int) {
   arm64.word(a, 0xf9400010 | ((layout.LENGTH >> 3) << 10) | (l << 5))
   if (i == 31) {
     arm64.word(a, 0xf100021f | (at << 10))
-    arm64.fixup(a, arm64.NEAR, name, 0x54000009)
+    arm64.fixup(a, assembly.BRANCH19, spot, 0x54000009)
   } else {
     arm64.word(a, 0xeb10001f | (i << 5))
-    arm64.fixup(a, arm64.NEAR, name, 0x54000002)
+    arm64.fixup(a, assembly.BRANCH19, spot, 0x54000002)
   }
   arm64.word(a, 0xf9400010 | ((layout.DATA >> 3) << 10) | (l << 5))
 }
@@ -182,17 +184,20 @@ function site(kind: int, l: int, i: int, at: int, v: int, d: int, keep: int): in
   return kind | (l << 2) | (i << 7) | (at << 12) | (v << 24) | (d << 29) | (keep << 34)
 }
 
+function shared(mut a: schema.Code, code: int): int {
+  return assembly.named(a, "!" + String(code))
+}
+
 function trampolines(mut a: schema.Code, s: arm64.Stack, mut codes: int[]) {
   for (let k = 0; k < s.sites.length; k += 1) {
     const code = s.sites[k]
     if ((code & 3) == GET) {
-      assembly.label(a, s.prefix + "?" + String(code))
-      arm64.fixup(a, arm64.JUMP, "!" + String(code), 0x14000000)
+      assembly.place(a, s.spots[k])
+      arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x14000000)
     } else if ((code & 3) == SET) {
-      const name = s.prefix + "!" + String(k)
-      assembly.label(a, name)
-      arm64.fixup(a, arm64.CALL, "!" + String(code), 0x94000000)
-      arm64.fixup(a, arm64.JUMP, name + ".", 0x14000000)
+      assembly.place(a, s.spots[k])
+      arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+      arm64.fixup(a, assembly.BRANCH26, s.spots[k] + 1, 0x14000000)
     }
     codes.push(code)
   }
@@ -212,10 +217,10 @@ function stub(mut a: schema.Code, code: int) {
   const kind = code & 3
   const l = (code >> 2) & 31
   const i = (code >> 7) & 31
-  assembly.label(a, "!" + String(code))
+  assembly.place(a, shared(a, code))
   if (kind == GET) {
     cells(a, l, i, code)
-    arm64.fixup(a, arm64.CALL, "rt_list.get", 0x94000000)
+    arm64.fixup(a, assembly.BRANCH26, assembly.named(a, "rt_list.get"), 0x94000000)
     arm64.word(a, 0xd4200000)
     return
   }

@@ -1,3 +1,10 @@
+const IMPORTS = 0
+const REL32 = 0
+const REL8 = 1
+const BRANCH26 = 2
+const BRANCH19 = 3
+const PAGE = 4
+
 function begin(program: schema.Program): schema.Code {
   let used: Map<int, bool> = new Map()
   for (const piece of program.functions) {
@@ -8,10 +15,14 @@ function begin(program: schema.Program): schema.Code {
     }
   }
   let data: int[] = []
-  let pool: Map<string, int> = new Map()
+  let labels: int[] = [-1]
+  let shapes: Map<int, int> = new Map()
+  let pooled: int[] = []
   for (const shape of program.shapes) {
     if (used.has(shape.id)) {
-      pool.set(`@shape:${shape.id}`, data.length)
+      shapes.set(shape.id, labels.length)
+      pooled.push(labels.length)
+      labels.push(data.length)
       bytebuf.u64(data, shape.keys.length)
       for (let i = 0; i < shape.keys.length; i += 1) {
         bytebuf.u64(data, shape.keys[i])
@@ -19,39 +30,78 @@ function begin(program: schema.Program): schema.Code {
       }
     }
   }
-  return { bytes: [], data: data, texts: [], extent: data.length, labels: new Map(), pool: pool, patches: [], error: "" }
+  return { bytes: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], local: 0, error: "" }
 }
 
-function label(mut a: schema.Code, name: string) {
-  if (a.error == "" && a.labels.has(name)) {
-    a.error = `duplicate label ${name}`
+function enter(mut a: schema.Code, name: string, count: int) {
+  place(a, named(a, name))
+  a.local = fresh(a, count)
+}
+
+function local(a: schema.Code, n: int): int {
+  return a.local + n
+}
+
+function fresh(mut a: schema.Code, count: int): int {
+  const id = a.labels.length
+  for (let n = 0; n < count; n += 1) {
+    a.labels.push(-1)
   }
-  a.labels.set(name, a.bytes.length)
+  return id
 }
 
-function patch(mut a: schema.Code, kind: string, at: int, name: string) {
-  a.patches.push({ kind: kind, at: at, target: name })
-}
-
-function literal(mut a: schema.Code, text: string): string {
-  const key = `@data:${text}`
-  if (!a.pool.has(key)) {
-    a.pool.set(key, a.extent)
-    a.texts.push(text)
-    a.extent += 24 + bytebuf.align(text.length + 1, 8)
+function named(mut a: schema.Code, name: string): int {
+  const found = a.names.get(name)
+  if (found != null) {
+    return found
   }
-  return key
+  const id = fresh(a, 1)
+  a.names.set(name, id)
+  return id
 }
 
-function finish(mut a: schema.Code) {
+function shape(mut a: schema.Code, n: int): int {
+  const found = a.shapes.get(n)
+  if (found != null) {
+    return found
+  }
+  const id = fresh(a, 1)
+  a.shapes.set(n, id)
+  return id
+}
+
+function literal(mut a: schema.Code, text: string): int {
+  const found = a.pool.get(text)
+  if (found != null) {
+    return found
+  }
+  const id = a.labels.length
+  a.labels.push(a.extent)
+  a.pooled.push(id)
+  a.pool.set(text, id)
+  a.texts.push(text)
+  a.extent += 24 + bytebuf.align(text.length + 1, 8)
+  return id
+}
+
+function place(mut a: schema.Code, label: int) {
+  if (a.error == "" && a.labels[label] != -1) {
+    a.error = `duplicate label ${name(a, label)}`
+  }
+  a.labels[label] = a.bytes.length
+}
+
+function patch(mut a: schema.Code, kind: int, at: int, label: int) {
+  a.patches.push({ kind: kind, at: at, target: label })
+}
+
+function link(mut a: schema.Code, target: schema.Target): schema.Image {
   while (a.bytes.length % 8 != 0) {
     a.bytes.push(0)
   }
-  for (const key of a.pool.keys()) {
-    const offset = a.pool.get(key)
-    if (offset != null) {
-      a.labels.set(key, a.bytes.length + offset)
-    }
+  const base = a.bytes.length
+  for (const id of a.pooled) {
+    a.labels[id] = a.labels[id] + base
   }
   for (const byte of a.data) {
     a.bytes.push(byte)
@@ -70,9 +120,69 @@ function finish(mut a: schema.Code) {
       a.bytes.push(0)
     }
   }
+  if (target.system == "windows") {
+    a.labels[IMPORTS] = target.iat - target.start
+  }
   for (const p of a.patches) {
-    if (a.error == "" && !a.labels.has(p.target)) {
-      a.error = `undefined label ${p.target}`
+    const to = a.labels[p.target]
+    if (to == -1) {
+      if (a.error == "") {
+        a.error = `undefined label ${name(a, p.target)}`
+      }
+    } else if (p.kind == REL32) {
+      put(a, p.at, reach(a, p, to - p.at - 4, 31))
+    } else if (p.kind == REL8) {
+      a.bytes[p.at] = reach(a, p, to - p.at - 1, 7) & 255
+    } else if (p.kind == BRANCH26) {
+      put(a, p.at, fetch(a, p.at) | (reach(a, p, (to - p.at) >> 2, 25) & 0x3ffffff))
+    } else if (p.kind == BRANCH19) {
+      put(a, p.at, fetch(a, p.at) | ((reach(a, p, (to - p.at) >> 2, 18) & 0x7ffff) << 5))
+    } else {
+      const page = reach(a, p, ((target.start + to) >> 12) - ((target.start + p.at) >> 12), 20)
+      put(a, p.at, fetch(a, p.at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
+      put(a, p.at + 4, fetch(a, p.at + 4) | (((target.start + to) & 0xfff) << 10))
     }
   }
+  return { bytes: a.error == "" ? a.bytes : [], error: a.error }
+}
+
+function reach(mut a: schema.Code, p: schema.Patch, distance: int, bits: int): int {
+  if (a.error == "" && (distance < 0 - (1 << bits) || distance >= 1 << bits)) {
+    a.error = `split ${owner(a, p.at)}: a branch in it jumps farther than one instruction reaches`
+  }
+  return distance
+}
+
+function fetch(a: schema.Code, at: int): int {
+  return a.bytes[at] | (a.bytes[at + 1] << 8) | (a.bytes[at + 2] << 16) | (a.bytes[at + 3] << 24)
+}
+
+function put(mut a: schema.Code, at: int, value: int) {
+  a.bytes[at] = value & 255
+  a.bytes[at + 1] = (value >> 8) & 255
+  a.bytes[at + 2] = (value >> 16) & 255
+  a.bytes[at + 3] = (value >> 24) & 255
+}
+
+function owner(a: schema.Code, at: int): string {
+  let found = ""
+  let start = -1
+  for (const key of a.names.keys()) {
+    const id = a.names.get(key)
+    if (id != null && a.labels[id] <= at && a.labels[id] > start) {
+      found = key
+      start = a.labels[id]
+    }
+  }
+  return found
+}
+
+function name(a: schema.Code, label: int): string {
+  for (const key of a.names.keys()) {
+    const id = a.names.get(key)
+    if (id != null && id == label) {
+      return key
+    }
+  }
+  return `@${label}`
 }
