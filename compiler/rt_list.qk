@@ -81,7 +81,8 @@ function pop(h: int, ptr: int, scalar: int): int {
 
 function copy(h: int, ptr: int): int {
   const length = load(ptr + layout.LENGTH)
-  const out = make(h, refs(ptr), load(ptr + layout.CAPACITY))
+  const capacity = load(ptr + layout.CAPACITY)
+  const out = make(h, refs(ptr), capacity > 0 ? capacity : 8)
   fill(out, load(out + layout.DATA), load(ptr + layout.DATA), length)
   store(out + layout.LENGTH, length)
   return out

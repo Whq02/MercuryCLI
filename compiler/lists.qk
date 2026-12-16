@@ -108,6 +108,12 @@ function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, items: int[]) {
+  if (items.length == 0) {
+    ilist.heap(p)
+    ilist.number(p, typekey.heap(typekey.element(ty)) ? layout.EMPTY_REFS : layout.EMPTY_INTS)
+    ilist.binary(p, "+")
+    return
+  }
   make(p, ty, items.length)
   let first = 0
   while (first < items.length && t.nodes[items[first]].tag != tag.ENTRY) {
