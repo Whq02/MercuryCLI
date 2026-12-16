@@ -27,6 +27,7 @@ const BOX_TAG = -6
 const PENDING_LOOKUP = 104
 const WORKSPACE = 128
 const WATCH = 136
+const SPENT = 152
 const WORD = 0x40
 const PAIR = 0x80
 const SCALAR = 0x100
@@ -79,7 +80,9 @@ function doors(): string[] {
     "41 files.writeIn(string, string, string): void raise rt_files.fault second texts",
     "42 files.listIn(string, string): rt_fileops.Entry[] raise rt_files.fault second then rt_fileops.entries quiet",
     "44 network.listen(string, int): int raise rt_netfail.listening last pair scalar issues",
-    "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues"
+    "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues",
+    "46 clock.ticks(): int scalar quiet",
+    "47 clock.allocated(): int scalar quiet"
   ]
 }
 

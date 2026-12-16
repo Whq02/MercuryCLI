@@ -4,6 +4,7 @@ const BIG = 0x100000
 function begin(): int {
   const h = fresh(BIG)
   store(h + layout.NEXT, h + 160)
+  store(h + layout.SPENT, -h - 160)
   store(h + layout.LIMIT, h + BIG)
   store(h + layout.STRING_SHAPE, layout.STRING_TAG)
   store(h + layout.INTS_SHAPE, layout.INTS_TAG)
@@ -26,9 +27,11 @@ function alloc(h: int, size: int): int {
     return rt_fail.stop(4)
   }
   if (need > BIG) {
+    store(h + layout.SPENT, load(h + layout.SPENT) + need)
     return fresh(need)
   }
   const slab = fresh(SLAB)
+  store(h + layout.SPENT, load(h + layout.SPENT) + at - slab)
   store(h + layout.NEXT, slab + need)
   store(h + layout.LIMIT, slab + SLAB)
   return slab
@@ -44,6 +47,10 @@ function resize(h: int, ptr: int, old: int, size: int): int {
     return ptr
   }
   return rt_bytes.copy(alloc(h, size), ptr, old)
+}
+
+function allocated(h: int): int {
+  return load(h + layout.SPENT) + load(h + layout.NEXT)
 }
 
 function box(h: int, value: int): int {

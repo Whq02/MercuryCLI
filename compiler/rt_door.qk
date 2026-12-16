@@ -94,6 +94,10 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_network.listen(h, a, load(b))
     case 45:
       return rt_network.accept(h, a, load(b))
+    case 46:
+      return rt_os.steady(h)
+    case 47:
+      return rt_heap.allocated(h)
   }
   return rt_fail.stop(1)
 }
