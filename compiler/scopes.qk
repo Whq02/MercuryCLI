@@ -101,6 +101,10 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
       if (positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0) {
         narrowed(t, s, left, typekey.key(ty))
       }
+    } else if (text == "is") {
+      if (positive && t.nodes[condition].target != "") {
+        narrowed(t, s, left, t.nodes[condition].target)
+      }
     } else if (text == (positive ? "&&" : "||")) {
       branch(t, b, s, left, positive)
       branch(t, b, s, right, positive)

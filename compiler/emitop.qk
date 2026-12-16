@@ -86,6 +86,17 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (op == "!=") {
       ilist.unary(p, "!")
     }
+  } else if (op == "is") {
+    const item = ilist.temp(p)
+    emitexpr.value(t, b, p, t.nodes[id].kids[0])
+    ilist.save(p, item)
+    ilist.number(p, 0)
+    for (const label of typekey.labels(t, b, t.nodes[id].target)) {
+      ilist.load(p, item)
+      ilist.data(p, label)
+      ilist.call(p, "rt_text.alike", 2)
+      ilist.binary(p, "|")
+    }
   } else {
     const left = t.nodes[id].kids[0]
     const right = t.nodes[id].kids[1]

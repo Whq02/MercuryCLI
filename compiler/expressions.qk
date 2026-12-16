@@ -209,6 +209,9 @@ function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     case "in":
       within(t, b, s, id)
       return typekey.BOOL
+    case "is":
+      belongs(t, b, s, id)
+      return typekey.BOOL
   }
   return numeric(t, b, s, id, t.nodes[id].text == "+")
 }
@@ -264,6 +267,18 @@ function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, `put a map after in, not ${ty}`)
   } else {
     infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(ty) : typekey.plain(b, typekey.key(ty)))
+  }
+}
+
+function belongs(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const right = t.nodes[id].kids[1]
+  const ty = typekey.plain(b, infer(t, b, s, t.nodes[id].kids[0], ""))
+  t.nodes[right].ty = typekey.STRING
+  const want = typekey.qualify(t, b, right, s.module, t.nodes[right].text)
+  if (ty == typekey.STRING && want != "" && typekey.labels(t, b, want).length > 0) {
+    t.nodes[id].target = want
+  } else if (want != "") {
+    diag.reject(t, b, id, `test a string against a label type with is, not ${ty} against ${want}`)
   }
 }
 

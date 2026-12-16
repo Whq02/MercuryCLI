@@ -50,6 +50,19 @@ function expr(mut t: schema.Tree, floor: int): int {
       suffix = op
       continue
     }
+    if (floor < 8 && syntax.at(t, tok) == "is" && !syntax.fresh(t) && (t.sites[tok + 1] & 7) == tokenkind.ID) {
+      t.cursor += 1
+      const named = t.cursor
+      let spelling = syntax.at(t, named)
+      t.cursor += 1
+      while (t.tokens[t.cursor] == lex.DOT && (t.sites[t.cursor + 1] & 7) == tokenkind.ID) {
+        spelling = spelling + "." + syntax.at(t, t.cursor + 1)
+        t.cursor += 2
+      }
+      left = ast.at(t, tag.BINARY, "is", tok, [left, ast.at(t, tag.STRING_LIT, spelling, named, t.emptyKids)])
+      suffix = 0
+      continue
+    }
     suffix = 0
     if (op < lex.QUESTION || op > lex.POW) {
       break
