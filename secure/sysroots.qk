@@ -4,11 +4,11 @@ const MAX_ROOTS = 2048
 const KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
 const CERTIFICATES = 0x80001000
 
-function load(chain: int[][]): int[][] uses files {
+function load(mut chain: int[][]): int[][] uses files {
   switch (files.system()) {
     case "windows":
-      const anchors = files.roots(chain)
-      return anchors == null ? [] : anchors
+      const path = files.roots(chain)
+      return path == null ? [] : extend(chain, path)
     case "macos":
       try {
         return keychain(files.read(KEYCHAIN))
@@ -35,6 +35,32 @@ function load(chain: int[][]): int[][] uses files {
       }
   }
   return []
+}
+
+function extend(mut chain: int[][], path: int[][]): int[][] {
+  if (path.length == 0) {
+    return []
+  }
+  const root = path[path.length - 1]
+  if (root.length > certchain.MAX_CERT || anchor(root) != 1) {
+    return []
+  }
+  let count = chain.length
+  let total = 0
+  for (const cert of chain) {
+    total += cert.length
+  }
+  for (let i = 0; i < path.length - 1; i += 1) {
+    count += 1
+    total += path[i].length
+    if (count > certchain.MAX_CHAIN || path[i].length > certchain.MAX_CERT || total > certchain.MAX_TOTAL || anchor(path[i]) < 0) {
+      return []
+    }
+  }
+  for (let i = 0; i < path.length - 1; i += 1) {
+    chain.push(path[i])
+  }
+  return [root]
 }
 
 function keychain(text: string): int[][] {
