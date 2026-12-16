@@ -1,0 +1,66 @@
+type Cut = { text: string, at: int, lf: int, cr: int, parts: string[], size: int, open: bool }
+
+const LIMIT = 16_777_216
+
+function start(): Cut {
+  return { text: "", at: 0, lf: -1, cr: -1, parts: [], size: 0, open: false }
+}
+
+function add(mut c: Cut, chunk: int[]): bool {
+  if (c.at < c.text.length) {
+    c.parts.push(c.at == 0 ? c.text : c.text.slice(c.at))
+    c.size += c.text.length - c.at
+    c.open = c.text.charCodeAt(c.text.length - 1) == 13
+  }
+  c.text = String.fromCharCode(...chunk)
+  c.at = 0
+  c.lf = c.text.indexOf("\n")
+  c.cr = c.text.indexOf("\r")
+  return c.size <= LIMIT
+}
+
+function take(mut c: Cut): string | null {
+  if (c.open) {
+    if (c.at == c.text.length) {
+      return null
+    }
+    c.open = false
+    return piece(c, c.text.charCodeAt(c.at) == 10 ? c.at + 1 : c.at)
+  }
+  if (c.lf >= 0 && c.lf < c.at) {
+    c.lf = c.text.indexOf("\n", c.at)
+  }
+  if (c.cr >= 0 && c.cr < c.at) {
+    c.cr = c.text.indexOf("\r", c.at)
+  }
+  let end = c.lf + 1
+  if (c.cr >= 0 && c.cr + 1 != c.lf && (c.lf < 0 || c.cr < c.lf)) {
+    end = c.cr + 1 < c.text.length ? c.cr + 1 : 0
+  }
+  if (end == 0) {
+    return null
+  }
+  return piece(c, end)
+}
+
+function rest(mut c: Cut): string | null {
+  c.open = false
+  const last = piece(c, c.text.length)
+  if (last.length == 0) {
+    return null
+  }
+  return last
+}
+
+function piece(mut c: Cut, end: int): string {
+  const part = c.text.slice(c.at, end)
+  c.at = end
+  if (c.parts.length == 0) {
+    return part
+  }
+  c.parts.push(part)
+  const whole = c.parts.join("")
+  c.parts = []
+  c.size = 0
+  return whole
+}
