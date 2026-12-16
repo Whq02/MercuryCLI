@@ -27,7 +27,7 @@ function spell(mut t: schema.Tree, b: schema.Table, id: int, from: int, to: int)
   for (let i = from; i < to; i += 1) {
     const read = typekey.failures(b, module, t.nodes[kids[i]].text)
     if (read.length == 1) {
-      seen.set(typekey.qualifiedName(b, module, read[0]), true)
+      seen.set(typekey.qualifiedName(t, b, module, read[0]), true)
     }
   }
   if (seen.size == to - from) {
@@ -40,7 +40,7 @@ function spell(mut t: schema.Tree, b: schema.Table, id: int, from: int, to: int)
       spelled.push(kids[i])
     } else {
       for (const member of read) {
-        const key = typekey.qualifiedName(b, module, member)
+        const key = typekey.qualifiedName(t, b, module, member)
         if (!seen.has(key)) {
           seen.set(key, true)
           spelled.push(ast.makeTypeName(t, t.nodes[kids[i]].tok, member))

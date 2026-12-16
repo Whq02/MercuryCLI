@@ -21,10 +21,7 @@ function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): 
   return qualify(t, b, id, module, t.nodes[id].text)
 }
 
-function qualifiedName(b: schema.Table, module: string, spelling: string): string {
-  if (spelling == "Interrupted") {
-    return "rt_job.Interrupted"
-  }
+function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling: string): string {
   const dot = spelling.indexOf(".")
   const written = dot < 0 ? named(module, spelling) : spelling
   if (b.symbols.has(written)) {
@@ -32,18 +29,25 @@ function qualifiedName(b: schema.Table, module: string, spelling: string): strin
   }
   const read = family(spelling.slice(dot + 1, spelling.length))
   if (read.length == 1) {
-    return qualifiedName(b, module, dot < 0 ? read[0] : spelling.slice(0, dot) + read[0].slice(read[0].indexOf("."), read[0].length))
+    return qualifiedName(t, b, module, dot < 0 ? read[0] : spelling.slice(0, dot) + read[0].slice(read[0].indexOf("."), read[0].length))
   }
   if (spelling == "BadJson" || spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid") {
     return "json.BadJson"
   }
-  if (spelling == "NotFound" || spelling == "Denied" || spelling == "files.NotFound" || spelling == "files.Denied") {
+  if (dot < 0) {
+    for (const source of t.files) {
+      if (source.name.startsWith("rt_") && b.symbols.has(named(source.name, spelling))) {
+        return named(source.name, spelling)
+      }
+    }
+  }
+  if (spelling == "files.NotFound" || spelling == "files.Denied") {
     return named("rt_files", spelling.slice(dot + 1, spelling.length))
   }
-  if (spelling == "Entry" || spelling == "files.Entry") {
+  if (spelling == "files.Entry") {
     return "rt_fileops.Entry"
   }
-  if (spelling == "TimedOut" || spelling == "Unreachable" || spelling == "Closed" || spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "shell.TimedOut") {
+  if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "shell.TimedOut") {
     return named("rt_netfail", spelling.slice(dot + 1, spelling.length))
   }
   return written
@@ -102,7 +106,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   if (spelling.charCodeAt(0) == BRACE) {
     return record(t, b, module, spelling)
   }
-  const qualified = qualifiedName(b, module, spelling)
+  const qualified = qualifiedName(t, b, module, spelling)
   const decl = bindings.symbol(t, b, id, qualified)
   if (decl < 0) {
     return ""
