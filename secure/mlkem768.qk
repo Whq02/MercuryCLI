@@ -3,7 +3,26 @@ type Pair = { publicKey: int[], privateKey: int[] }
 const Q = 3329
 const ACC = 768
 const TEMP = 1024
-const ROOTS = 1280
+const SIZE = 1280
+
+const ROOTS = [
+  1, 1729, 2580, 3289, 2642, 630, 1897, 848, 1062, 1919, 193, 797, 2786, 3260, 569, 1746,
+  296, 2447, 1339, 1476, 3046, 56, 2240, 1333, 1426, 2094, 535, 2882, 2393, 2879, 1974, 821,
+  289, 331, 3253, 1756, 1197, 2304, 2277, 2055, 650, 1977, 2513, 632, 2865, 33, 1320, 1915,
+  2319, 1435, 807, 452, 1438, 2868, 1534, 2402, 2647, 2617, 1481, 648, 2474, 3110, 1227, 910,
+  17, 2761, 583, 2649, 1637, 723, 2288, 1100, 1409, 2662, 3281, 233, 756, 2156, 3015, 3050,
+  1703, 1651, 2789, 1789, 1847, 952, 1461, 2687, 939, 2308, 2437, 2388, 733, 2337, 268, 641,
+  1584, 2298, 2037, 3220, 375, 2549, 2090, 1645, 1063, 319, 2773, 757, 2099, 561, 2466, 2594,
+  2804, 1092, 403, 1026, 1143, 2150, 2775, 886, 1722, 1212, 1874, 1029, 2110, 2935, 885, 2154,
+  17, 3312, 2761, 568, 583, 2746, 2649, 680, 1637, 1692, 723, 2606, 2288, 1041, 1100, 2229,
+  1409, 1920, 2662, 667, 3281, 48, 233, 3096, 756, 2573, 2156, 1173, 3015, 314, 3050, 279,
+  1703, 1626, 1651, 1678, 2789, 540, 1789, 1540, 1847, 1482, 952, 2377, 1461, 1868, 2687, 642,
+  939, 2390, 2308, 1021, 2437, 892, 2388, 941, 733, 2596, 2337, 992, 268, 3061, 641, 2688,
+  1584, 1745, 2298, 1031, 2037, 1292, 3220, 109, 375, 2954, 2549, 780, 2090, 1239, 1645, 1684,
+  1063, 2266, 319, 3010, 2773, 556, 757, 2572, 2099, 1230, 561, 2768, 2466, 863, 2594, 735,
+  2804, 525, 1092, 2237, 403, 2926, 1026, 2303, 1143, 2186, 2150, 1179, 2775, 554, 886, 2443,
+  1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300, 2110, 1219, 2935, 394, 885, 2444, 2154, 1175
+]
 
 function keygen(seed: int[]): Pair | null {
   if (seed.length != 64 || !octets(seed)) {
@@ -14,18 +33,19 @@ function keygen(seed: int[]): Pair | null {
   const g = keccak.sha512(input)
   const rho = g.slice(0, 32)
   const sigma = g.slice(32, 64)
+  const roots = ROOTS
   let w = workspace()
   for (let n = 0; n < 3; n += 1) {
     noise(w, n * 256, sigma, n)
-    ntt(w, n * 256)
+    ntt(w, n * 256, roots)
   }
   let publicKey: int[] = []
   for (let i = 0; i < 3; i += 1) {
     noise(w, ACC, sigma, 3 + i)
-    ntt(w, ACC)
+    ntt(w, ACC, roots)
     for (let j = 0; j < 3; j += 1) {
       sample(w, rho, j, i)
-      multiply(w, j * 256)
+      multiply(w, j * 256, roots)
     }
     pack(publicKey, w, ACC, 12)
   }
@@ -50,14 +70,13 @@ function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
   if (differs(keccak.sha256(publicKey), h) != 0) {
     return null
   }
-  const message = decrypt(privateKey, ciphertext)
-  let input = message
-  for (const b of h) input.push(b)
-  const g = keccak.sha512(input)
-  let rejection = privateKey.slice(2368, 2400)
-  for (const b of ciphertext) rejection.push(b)
-  const fallback = keccak.shake256(rejection, 32)
-  const mask = (0 - differs(ciphertext, encrypt(publicKey, message, g.slice(32, 64)))) >> 63
+  const roots = ROOTS
+  let w = workspace()
+  const message = decrypt(w, roots, privateKey, ciphertext)
+  const g = keccak.sha512([...message, ...h])
+  const fallback = keccak.shake256([...privateKey.slice(2368, 2400), ...ciphertext], 32)
+  const mask = (0 - differs(ciphertext, encrypt(w, roots, publicKey, message, g.slice(32, 64)))) >> 63
+  wipe(w)
   let key = g.slice(0, 32)
   for (let i = 0; i < 32; i += 1) {
     key[i] = key[i] ^ ((key[i] ^ fallback[i]) & mask)
@@ -65,31 +84,28 @@ function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
   return key
 }
 
-function decrypt(privateKey: int[], ciphertext: int[]): int[] {
-  let w = workspace()
+function decrypt(mut w: int[], roots: int[], privateKey: int[], ciphertext: int[]): int[] {
   for (let i = 0; i < 3; i += 1) {
     unpack(w, 0, ciphertext, i * 320, 10)
-    ntt(w, 0)
+    ntt(w, 0, roots)
     unpack(w, TEMP, privateKey, i * 384, 12)
-    multiply(w, 0)
+    multiply(w, 0, roots)
   }
-  invert(w)
+  invert(w, roots)
   unpack(w, TEMP, ciphertext, 960, 4)
   for (let x = 0; x < 256; x += 1) {
     w[TEMP + x] = compress(reduce(w[TEMP + x] - w[ACC + x] + Q), 1)
   }
   let message: int[] = []
   pack(message, w, TEMP, 1)
-  wipe(w)
   return message
 }
 
-function encrypt(publicKey: int[], message: int[], r: int[]): int[] {
+function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[]): int[] {
   const rho = publicKey.slice(1152, 1184)
-  let w = workspace()
   for (let n = 0; n < 3; n += 1) {
     noise(w, n * 256, r, n)
-    ntt(w, n * 256)
+    ntt(w, n * 256, roots)
   }
   let out: int[] = []
   for (let i = 0; i < 4; i += 1) {
@@ -102,9 +118,9 @@ function encrypt(publicKey: int[], message: int[], r: int[]): int[] {
       } else {
         unpack(w, TEMP, publicKey, j * 384, 12)
       }
-      multiply(w, j * 256)
+      multiply(w, j * 256, roots)
     }
-    invert(w)
+    invert(w, roots)
     noise(w, TEMP, r, 3 + i)
     const width = i < 3 ? 10 : 4
     for (let x = 0; x < 256; x += 1) {
@@ -113,25 +129,13 @@ function encrypt(publicKey: int[], message: int[], r: int[]): int[] {
     }
     pack(out, w, ACC, width)
   }
-  wipe(w)
   return out
 }
 
 function workspace(): int[] {
   let w: int[] = []
-  while (w.length < ROOTS) {
+  while (w.length < SIZE) {
     w.push(0)
-  }
-  let power = [1]
-  for (let i = 1; i < 256; i += 1) {
-    power.push(reduce(power[i - 1] * 17))
-  }
-  for (let i = 0; i < 256; i += 1) {
-    let r = 0
-    for (let b = 0; b < 7; b += 1) {
-      r = r << 1 | (i >> b & 1)
-    }
-    w.push(i < 128 ? power[r] : power[2 * r + 1])
   }
   return w
 }
@@ -173,31 +177,39 @@ function noise(mut w: int[], at: int, seed: int[], nonce: int) {
   }
 }
 
-function ntt(mut w: int[], at: int) {
+function ntt(mut w: int[], at: int, roots: int[]) {
   let k = 1
   for (let half = 128; half >= 2; half = half >> 1) {
     for (let start = at; start < at + 256; start += 2 * half) {
-      const zeta = w[ROOTS + k]
+      const zeta = roots[k]
       k += 1
       for (let j = start; j < start + half; j += 1) {
-        const t = reduce(zeta * w[j + half])
-        w[j + half] = reduce(w[j] - t + Q)
-        w[j] = reduce(w[j] + t)
+        const p = zeta * w[j + half]
+        const t = p - (p * 1290167 >> 32) * Q
+        const u = w[j]
+        w[j + half] = u - t + 2 * Q
+        w[j] = u + t
       }
     }
   }
+  for (let j = at; j < at + 256; j += 1) {
+    w[j] = reduce(w[j])
+  }
 }
 
-function invert(mut w: int[]) {
+function invert(mut w: int[], roots: int[]) {
   let k = 127
   for (let half = 2; half <= 128; half = half << 1) {
     for (let start = ACC; start < TEMP; start += 2 * half) {
-      const zeta = w[ROOTS + k]
+      const zeta = roots[k]
       k -= 1
       for (let j = start; j < start + half; j += 1) {
         const t = w[j]
-        w[j] = reduce(t + w[j + half])
-        w[j + half] = reduce(zeta * (w[j + half] - t + Q))
+        const u = w[j + half]
+        const s = t + u
+        w[j] = s - (s * 1290167 >> 32) * Q
+        const p = zeta * (u - t + 2 * Q)
+        w[j + half] = p - (p * 1290167 >> 32) * Q
       }
     }
   }
@@ -206,14 +218,19 @@ function invert(mut w: int[]) {
   }
 }
 
-function multiply(mut w: int[], at: int) {
+function multiply(mut w: int[], at: int, roots: int[]) {
   for (let i = 0; i < 256; i += 2) {
     const a0 = w[TEMP + i]
     const a1 = w[TEMP + i + 1]
     const b0 = w[at + i]
     const b1 = w[at + i + 1]
-    w[ACC + i] = reduce(w[ACC + i] + a0 * b0 + reduce(a1 * b1) * w[ROOTS + 128 + (i >> 1)])
-    w[ACC + i + 1] = reduce(w[ACC + i + 1] + a0 * b1 + a1 * b0)
+    const c = a1 * b1
+    const e = w[ACC + i] + a0 * b0 + (c - (c * 1290167 >> 32) * Q) * roots[128 + (i >> 1)]
+    const f = w[ACC + i + 1] + a0 * b1 + a1 * b0
+    const x = e - (e * 1290167 >> 32) * Q - Q
+    const y = f - (f * 1290167 >> 32) * Q - Q
+    w[ACC + i] = x + (x >> 63 & Q)
+    w[ACC + i + 1] = y + (y >> 63 & Q)
   }
 }
 
