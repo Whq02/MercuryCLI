@@ -31,10 +31,7 @@ function vector(width: int, data: int[]): int[] {
   if (width == 1) {
     return [n & 255, ...data]
   }
-  if (width == 2) {
-    return [(n >> 8) & 255, n & 255, ...data]
-  }
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, ...data]
+  return [(n >> 8) & 255, n & 255, ...data]
 }
 
 function pairs(values: int[]): int[] {
