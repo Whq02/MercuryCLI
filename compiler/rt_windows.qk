@@ -449,6 +449,7 @@ function der(h: int, cert: int): int {
   }
   store(list + layout.LENGTH, size)
   return list
+}
 
 const CREATE_PIPE = 69
 const SET_HANDLE_INFORMATION = 70
