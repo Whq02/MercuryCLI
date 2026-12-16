@@ -1,7 +1,13 @@
 function label(mut p: schema.Piece): int {
+  const id = p.labels
+  p.labels += 1
+  return id
 }
 
 function temp(mut p: schema.Piece): int {
+  const slot = p.slots
+  p.slots += 1
+  return slot
 }
 
 function number(mut p: schema.Piece, value: int) {
