@@ -9,7 +9,32 @@ function all(): schema.Target[] {
 }
 
 function choose(name: string): schema.Target | none {
+  for (const target of all()) {
+    if (target.name == name) {
+      return target
+    }
+  }
+  return none
 }
 
 function build(program: schema.Program, target: schema.Target): schema.Image {
+  let body: schema.Image = { bytes: [], error: `no code generator for chip ${target.chip}` }
+  if (target.chip == "arm64") {
+    body = arm64.emit(program, target)
+  } else if (target.chip == "x86-64") {
+    body = x64.emit(program, target)
+  }
+  if (body.error != "") {
+    return body
+  }
+  if (target.format == "macho") {
+    return macho.write(body.bytes, target)
+  }
+  if (target.format == "elf") {
+    return elf.write(body.bytes, target)
+  }
+  if (target.format == "pe") {
+    return pe.write(body.bytes, target)
+  }
+  return { bytes: [], error: `no writer for format ${target.format}` }
 }
