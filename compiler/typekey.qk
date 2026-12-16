@@ -15,7 +15,6 @@ const COMMA = 44
 const LESS = 60
 const EQUALS = 61
 const MORE = 62
-const LETTER_F = 102
 const CLOSE = 93
 const BAR = 124
 const BRACE = 123
@@ -196,28 +195,38 @@ function signature(key: string): Signature {
       if (c == RIGHT || (c == MORE && key.charCodeAt(i - 1) != EQUALS)) {
         depth -= 1
       }
-    } else if (c == RIGHT || c == SPACE || (c == COMMA && part % 2 == 0) || (c == BAR && part == 3)) {
-      const piece = key.slice(start, i)
-      if (part == 1) {
-        found.result = piece
-      } else if (part == 2) {
-        found.doors.push(piece)
-      } else if (part == 3) {
-        found.failures.push(piece)
-      } else if (piece.length > 0) {
-        found.params.push(piece)
+    } else {
+      const mark = c == SPACE ? word(key, i) : 0
+      if (mark > 0 || c == RIGHT || (c == COMMA && part != 1)) {
+        const piece = key.slice(start, i)
+        if (part == 1) {
+          found.result = piece
+        } else if (part == 2) {
+          found.doors.push(piece)
+        } else if (part == 3) {
+          found.failures.push(piece)
+        } else if (piece.length > 0) {
+          found.params.push(piece)
+        }
+        if (mark > 0) {
+          part = mark
+          i += mark + 3
+        } else if (part == 0 && c == RIGHT) {
+          part = 1
+          i += 2
+        }
+        start = i + 1
       }
-      if (c == SPACE) {
-        part = key.charCodeAt(i + 1) == LETTER_F ? 3 : 2
-        i += part + 3
-      } else if (part == 0 && c == RIGHT) {
-        part = 1
-        i += 2
-      }
-      start = i + 1
     }
   }
   return found
+}
+
+function word(key: string, at: int): int {
+  if (key.slice(at, at + 6) == " uses ") {
+    return 2
+  }
+  return key.slice(at, at + 7) == " fails " ? 3 : 0
 }
 
 function callable(sig: Signature): string {
@@ -226,7 +235,7 @@ function callable(sig: Signature): string {
     key = `${key} uses ${sorted(sig.doors).join(",")}`
   }
   if (sig.failures.length > 0) {
-    key = `${key} fails ${sorted(sig.failures).join("|")}`
+    key = `${key} fails ${sorted(sig.failures).join(",")}`
   }
   return key + ")"
 }
