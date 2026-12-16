@@ -14,7 +14,7 @@ function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
     changed = false
     for (let i = 0; i < b.returns.length; i += 2) {
       const value = b.returns[i + 1]
-      if (holds(ready, b.returns[i]) && !(t.nodes[value].tag == tag.NAME && b.declared.has(b.byNode[value].ref)) && !settled(t, b, ready, value)) {
+      if (holds(ready, b.returns[i]) && !(t.nodes[value].tag == tag.NAME && b.declared.has(t.nodes[value].ref)) && !settled(t, b, ready, value)) {
         ready.set(b.returns[i], false)
         changed = true
       }
@@ -24,12 +24,15 @@ function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
 }
 
 function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int): bool {
-  const note = b.byNode[id]
-  if (note.convert == builtin.WRAP || note.convert == builtin.BOX) {
+  const convert = t.nodes[id].convert
+  const ref = t.nodes[id].ref
+  const ty = t.nodes[id].ty
+  const target = t.nodes[id].target
+  if (convert == builtin.WRAP || convert == builtin.BOX) {
     return true
   }
-  const node = t.nodes[id]
-  switch (node.tag) {
+  const text = t.nodes[id].text
+  switch (t.nodes[id].tag) {
     case tag.INTEGER:
     case tag.BOOL_LIT:
     case tag.NONE_LIT:
@@ -40,21 +43,21 @@ function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int
     case tag.TEMPLATE:
       return true
     case tag.NAME:
-      return note.ref >= 0 && t.nodes[note.ref].tag == tag.GLOBAL && settled(t, b, ready, t.nodes[note.ref].kids[1])
+      return ref >= 0 && t.nodes[ref].tag == tag.GLOBAL && settled(t, b, ready, t.nodes[ref].kids[1])
     case tag.BINARY:
-      if (node.text == "??") {
+      if (text == "??") {
         return settled(t, b, ready, t.nodes[id].kids[0]) && settled(t, b, ready, t.nodes[id].kids[1])
       }
-      return !held(note.ty)
+      return !held(ty)
     case tag.TERNARY:
       return settled(t, b, ready, t.nodes[id].kids[1]) && settled(t, b, ready, t.nodes[id].kids[2])
     case tag.UNARY:
-      return node.text == "await" || node.text == "spawn" || !held(note.ty)
+      return text == "await" || text == "spawn" || !held(ty)
     case tag.CALL:
-      if (note.ref >= 0 && t.nodes[note.ref].tag == tag.FN) {
-        return holds(ready, note.ref)
+      if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+        return holds(ready, ref)
       }
-      return !held(note.ty) || note.target == builtin.SLICE || note.target == builtin.SPLIT || note.target == builtin.KEYS || note.target == builtin.POP
+      return !held(ty) || target == builtin.SLICE || target == builtin.SPLIT || target == builtin.KEYS || target == builtin.POP
   }
   return false
 }

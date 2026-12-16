@@ -16,42 +16,42 @@ function check(mut t: schema.Tree, mut b: schema.Table, build: bool) {
       declareConstant(t, b, id, bindings.moduleOf(t, id))
     }
     if (t.nodes[id].tag == tag.MEMORY) {
-      b.byNode[id].slot = memories
+      t.nodes[id].slot = memories
       memories += 1
     }
   }
   entry.check(t, b, build)
 }
 
-function root(t: schema.Tree, mut b: schema.Table, id: int) {
+function root(mut t: schema.Tree, mut b: schema.Table, id: int) {
   const module = bindings.moduleOf(t, id)
   const key = typekey.named(module, t.nodes[id].text)
   if (t.nodes[id].tag == tag.TYPE_DECL) {
     declareType(t, b, id, module, key)
   } else if (t.nodes[id].tag != tag.GENERIC) {
-    b.byNode[id].target = key
+    t.nodes[id].target = key
     if (t.nodes[id].tag == tag.FN) {
       declareFunction(t, b, id, module)
     }
   }
 }
 
-function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: string, key: string) {
+function declareType(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, key: string) {
   const arms = ast.typeDeclArms(t, id)
   const name = records.discriminant(t, arms[0])
   let labels: int[] = []
-  b.byNode[id].ty = key
+  t.nodes[id].ty = key
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
     let label = t.nodes[arm].tag == tag.KIND_TYPE ? arm : -1
-    b.byNode[arm].ty = key
+    t.nodes[arm].ty = key
     if (t.nodes[arm].tag != t.nodes[arms[0]].tag) {
       diag.reject(t, b, arm, `write every arm of ${t.nodes[id].text} as a quoted label or every arm as a record`)
     }
     unique(t, b, fields, "field")
     for (const field of fields) {
       const typeNode = t.nodes[field].kids[0]
-      b.byNode[field].ty = typekey.resolve(t, b, typeNode, module)
+      t.nodes[field].ty = typekey.resolve(t, b, typeNode, module)
       if (t.nodes[typeNode].tag == tag.KIND_TYPE && t.nodes[field].text == name) {
         label = typeNode
       }
@@ -65,22 +65,22 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
   unique(t, b, labels, "label")
 }
 
-function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
+function declareFunction(mut t: schema.Tree, mut b: schema.Table, id: int, module: string) {
   const result = t.nodes[id].kids[1]
   const doors = t.nodes[t.nodes[id].kids[2]].kids
   let failures: Map<string, bool> = new Map()
-  b.byNode[id].ty = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
+  t.nodes[id].ty = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
   for (const param of t.nodes[t.nodes[id].kids[0]].kids) {
-    b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].kids[0], module)
+    t.nodes[param].ty = typekey.resolve(t, b, t.nodes[param].kids[0], module)
     if (t.nodes[param].tag == tag.MUT_PARAM && ast.isDoor(t, id)) {
       diag.reject(t, b, param, `declare a door function with no mut parameter; ${t.nodes[param].text} is mut`)
     }
   }
   const guard = ast.fnGuard(t, id)
   if (guard >= 0) {
-    b.byNode[guard].ty = typekey.resolve(t, b, guard, module)
+    t.nodes[guard].ty = typekey.resolve(t, b, guard, module)
     const param = records.find(t, t.nodes[t.nodes[id].kids[0]].kids, syntax.guard(t, t.nodes[result].tok))
-    if (param < 0 || b.byNode[param].ty != typekey.STRING || typekey.labels(t, b, b.byNode[guard].ty).length == 0) {
+    if (param < 0 || t.nodes[param].ty != typekey.STRING || typekey.labels(t, b, t.nodes[guard].ty).length == 0) {
       diag.reject(t, b, result, "guard a string parameter with a label type, as in c is Operator")
     }
   }
@@ -94,7 +94,7 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   }
   for (const failure of ast.fnFailures(t, id)) {
     const ty = typekey.resolve(t, b, failure, module)
-    b.byNode[failure].ty = ty
+    t.nodes[failure].ty = ty
     if (failures.has(ty) || !failnames.failure(t, b, ty)) {
       diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
     }
@@ -114,7 +114,7 @@ function declareConstant(mut t: schema.Tree, mut b: schema.Table, id: int, modul
   let s: schema.Scope = { module: module, unit: bindings.unit(t, module), root: id, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
   const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, module)
   const actual = records.initial(t, b, s, value, declared)
-  b.byNode[id].ty = declared == "" ? actual : declared
+  t.nodes[id].ty = declared == "" ? actual : declared
 }
 
 function literal(t: schema.Tree, id: int): int {
@@ -135,7 +135,7 @@ function entry(t: schema.Tree, id: int): bool {
   return t.nodes[id].tag == tag.FN && t.nodes[id].text == "main"
 }
 
-function unique(t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {
+function unique(mut t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {
   let seen: Map<string, bool> = new Map()
   for (const id of ids) {
     const text = t.nodes[id].text

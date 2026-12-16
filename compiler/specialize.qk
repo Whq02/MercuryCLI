@@ -93,7 +93,7 @@ const TYPE = 1
 const USES = 2
 const FAILS = 4
 
-function verify(t: schema.Tree, mut b: schema.Table, generic: int) {
+function verify(mut t: schema.Tree, mut b: schema.Table, generic: int) {
   const kids = t.nodes[generic].kids
   const decl = kids[0]
   const fn = t.nodes[decl].tag == tag.FN
@@ -121,14 +121,16 @@ function positions(t: schema.Tree, id: int, name: string): int {
   if (id < 0) {
     return 0
   }
-  const node = t.nodes[id]
-  let role = node.tag == tag.DOOR && node.text == name ? USES : 0
-  if (node.tag == tag.TYPE_NAME) {
-    role = places([flat(t, node.text)], name)
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  let role = kind == tag.DOOR && text == name ? USES : 0
+  if (kind == tag.TYPE_NAME) {
+    role = places([flat(t, text)], name)
   }
-  for (let i = 0; i < node.kids.length; i += 1) {
-    const kid = node.kids[i]
-    if ((node.tag == tag.FN && i >= 4 || node.tag == tag.CATCH && i + 1 < node.kids.length) && t.nodes[kid].text == name) {
+  for (let i = 0; i < kids.length; i += 1) {
+    const kid = kids[i]
+    if ((kind == tag.FN && i >= 4 || kind == tag.CATCH && i + 1 < kids.length) && t.nodes[kid].text == name) {
       role = role | FAILS
     } else {
       role = role | positions(t, kid, name)
@@ -156,12 +158,12 @@ function walk(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   if (id < 0) {
     return
   }
-  const node = t.nodes[id]
-  if (node.tag == tag.TYPE_NAME) {
-    t.nodes[id].text = canon(t, b, id, node.text, f)
-  } else if (node.tag == tag.FN && f.given.size > 0) {
+  const kind = t.nodes[id].tag
+  if (kind == tag.TYPE_NAME) {
+    t.nodes[id].text = canon(t, b, id, t.nodes[id].text, f)
+  } else if (kind == tag.FN && f.given.size > 0) {
     widen(t, b, id, f)
-  } else if (node.tag == tag.TRY_STMT && f.given.size > 0) {
+  } else if (kind == tag.TRY_STMT && f.given.size > 0) {
     attempt(t, b, id, f)
   }
   const kids = t.nodes[id].kids
@@ -200,19 +202,20 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   }
 }
 
-function mark(t: schema.Tree, mut b: schema.Table, id: int, mut names: Map<string, bool>, read: bool) {
+function mark(mut t: schema.Tree, mut b: schema.Table, id: int, mut names: Map<string, bool>, read: bool) {
   if (id < 0) {
     return
   }
-  const node = t.nodes[id]
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
   if (read) {
-    if (node.tag == tag.NAME) {
-      names.set(node.text, true)
+    if (kind == tag.NAME) {
+      names.set(text, true)
     }
-  } else if (names.has(node.text) && (node.tag == tag.PARAM || node.tag == tag.MUT_PARAM || node.tag == tag.LET_DECL || node.tag == tag.CONST_DECL || node.tag == tag.FOR_OF)) {
-    b.byNode[id].used = true
+  } else if (names.has(text) && (kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF)) {
+    t.nodes[id].used = true
   }
-  for (const kid of node.kids) {
+  for (const kid of t.nodes[id].kids) {
     mark(t, b, kid, names, read)
   }
 }
@@ -342,16 +345,16 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
   if (b.symbols.has(key)) {
     return key
   }
-  const above = b.byNode[from].ref
+  const above = t.nodes[from].ref
   let seen: Map<int, bool> = new Map()
   if (above >= 0 && nested(args).length > nested(split(t.nodes[from].text)).length && reaches(t, b, generic, above, seen)) {
     diag.reject(t, b, site, `keep the type arguments of this recursion: ${text} inside ${t.nodes[from].text} never ends`)
     return ""
   }
-  b.byNode[generic].used = true
+  t.nodes[generic].used = true
   const root = copy(t, b, t.nodes[generic].kids[0])
   ast.rename(t, root, text)
-  b.byNode[root].ref = generic
+  t.nodes[root].ref = generic
   bindings.declare(t, b, key, root)
   t.roots.push(root)
   let given: Map<string, string> = new Map()
@@ -366,13 +369,13 @@ function copy(mut t: schema.Tree, mut b: schema.Table, id: int): int {
   if (id < 0) {
     return id
   }
-  const node = t.nodes[id]
   let kids: int[] = []
-  for (const kid of node.kids) {
+  for (const kid of t.nodes[id].kids) {
     kids.push(copy(t, b, kid))
   }
-  b.byNode.push(b.byNode[id])
-  return ast.put(t, node.tag, node.text, node.name, node.tok, kids)
+  const made = ast.twin(t, id, kids)
+  b.noted = t.nodes.length
+  return made
 }
 
 function params(t: schema.Tree, generic: int): string[] {
@@ -384,7 +387,7 @@ function params(t: schema.Tree, generic: int): string[] {
   return names
 }
 
-function unify(t: schema.Tree, mut b: schema.Table, site: int, ty: string, actual: string, mut f: Frame): bool {
+function unify(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, actual: string, mut f: Frame): bool {
   if (actual == typekey.NONE || !mentions([ty], f.names)) {
     return true
   }
@@ -418,7 +421,7 @@ function unify(t: schema.Tree, mut b: schema.Table, site: int, ty: string, actua
   return effect(t, b, site, w.doors, h.doors, "uses", f) && effect(t, b, site, w.failures, h.failures, "fails", f)
 }
 
-function effect(t: schema.Tree, mut b: schema.Table, site: int, want: string[], have: string[], clause: string, mut f: Frame): bool {
+function effect(mut t: schema.Tree, mut b: schema.Table, site: int, want: string[], have: string[], clause: string, mut f: Frame): bool {
   let open = ""
   for (const item of want) {
     if (among(f.names, item)) {
@@ -448,7 +451,7 @@ function effect(t: schema.Tree, mut b: schema.Table, site: int, want: string[], 
   return true
 }
 
-function bind(t: schema.Tree, mut b: schema.Table, site: int, name: string, actual: string, mut f: Frame): bool {
+function bind(mut t: schema.Tree, mut b: schema.Table, site: int, name: string, actual: string, mut f: Frame): bool {
   const prior = f.given.get(name)
   if (prior == null || prior == actual) {
     f.given.set(name, actual)
@@ -463,8 +466,8 @@ function bind(t: schema.Tree, mut b: schema.Table, site: int, name: string, actu
 }
 
 function loose(t: schema.Tree, id: int): bool {
-  const node = t.nodes[id]
-  return node.tag == tag.RECORD_LIT || node.tag == tag.MAP_LIT || node.tag == tag.NONE_LIT || node.tag == tag.ARROW || node.tag == tag.LIST_LIT && node.kids.length == 0
+  const kind = t.nodes[id].tag
+  return kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.NONE_LIT || kind == tag.ARROW || kind == tag.LIST_LIT && t.nodes[id].kids.length == 0
 }
 
 function ordered(items: string[]): string[] {
@@ -606,17 +609,18 @@ function gather(t: schema.Tree, id: int, module: string, mut keys: string[]) {
   if (id < 0) {
     return
   }
-  const node = t.nodes[id]
-  if (node.tag == tag.TYPE_NAME) {
-    for (const ty of nested([flat(t, node.text)])) {
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.TYPE_NAME) {
+    for (const ty of nested([flat(t, t.nodes[id].text)])) {
       keys.push(head(ty, module))
     }
-  } else if (node.tag == tag.CALL) {
-    const callee = node.kids[0]
+  } else if (kind == tag.CALL) {
+    const callee = kids[0]
     const space = t.nodes[callee].tag == tag.MEMBER ? t.nodes[t.nodes[callee].kids[0]].text : module
     keys.push(typekey.named(space, t.nodes[callee].text))
   }
-  for (const kid of node.kids) {
+  for (const kid of kids) {
     gather(t, kid, module, keys)
   }
 }

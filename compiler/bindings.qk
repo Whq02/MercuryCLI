@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], byNode: [], returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
@@ -41,17 +41,17 @@ function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
 }
 
 function note(mut t: schema.Tree, mut b: schema.Table) {
-  for (let id = b.byNode.length; id < t.nodes.length; id += 1) {
-    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: 0 })
-    const node = t.nodes[id]
-    if (node.tag == tag.FIELD && !b.fields.has(node.text)) {
-      b.fields.set(node.text, b.fields.size + 1)
-    } else if (node.tag == tag.FN && node.kids.length > 4) {
-      spell(t, b, id, 4, node.kids.length)
-    } else if (node.tag == tag.CATCH && node.kids.length > 1) {
-      spell(t, b, id, 0, node.kids.length - 1)
+  for (let id = b.noted; id < t.nodes.length; id += 1) {
+    const kind = t.nodes[id].tag
+    if (kind == tag.FIELD && !b.fields.has(t.nodes[id].text)) {
+      b.fields.set(t.nodes[id].text, b.fields.size + 1)
+    } else if (kind == tag.FN && t.nodes[id].kids.length > 4) {
+      spell(t, b, id, 4, t.nodes[id].kids.length)
+    } else if (kind == tag.CATCH && t.nodes[id].kids.length > 1) {
+      spell(t, b, id, 0, t.nodes[id].kids.length - 1)
     }
   }
+  b.noted = t.nodes.length
 }
 
 function spell(mut t: schema.Tree, mut b: schema.Table, id: int, from: int, to: int) {
@@ -80,7 +80,7 @@ function spell(mut t: schema.Tree, mut b: schema.Table, id: int, from: int, to: 
       spelled.push(kids[i])
     } else {
       if (b.symbols.has(named)) {
-        b.byNode[kids[i]].ty = named
+        t.nodes[kids[i]].ty = named
         origins.push(kids[i])
       }
       for (const member of read) {
@@ -140,7 +140,7 @@ function unit(t: schema.Tree, word: string): int {
   return lower == null ? -1 : lower
 }
 
-function global(t: schema.Tree, mut b: schema.Table, id: int, file: int, space: string): int {
+function global(mut t: schema.Tree, mut b: schema.Table, id: int, file: int, space: string): int {
   if (file >= 0) {
     const known = b.globals.get(file * SPAN + t.nodes[id].name)
     if (known != null) {
@@ -150,7 +150,7 @@ function global(t: schema.Tree, mut b: schema.Table, id: int, file: int, space: 
   return symbol(t, b, id, typekey.named(space, t.nodes[id].text))
 }
 
-function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const name = t.nodes[id].text
   let space = s.module
   let file = s.unit
@@ -164,11 +164,11 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   } else {
     const local = s.names.get(t.nodes[id].name)
     if (local != null) {
-      b.byNode[id].ref = local
-      if (!b.byNode[local].used) {
-        b.byNode[local].used = true
+      t.nodes[id].ref = local
+      if (!t.nodes[local].used) {
+        t.nodes[local].used = true
       }
-      return b.byNode[local].ty
+      return t.nodes[local].ty
     }
     if (name == "undefined") {
       diag.reject(t, b, id, "write null: a value left out, such as an omitted optional field, is null")
@@ -187,11 +187,11 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     diag.reject(t, b, id, `${typekey.named(space, name)} is not a value`)
     return ""
   }
-  b.byNode[id].ref = decl
-  return b.byNode[decl].ty
+  t.nodes[id].ref = decl
+  return t.nodes[decl].ty
 }
 
-function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int {
+function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): int {
   const decl = b.symbols.get(key)
   if (decl == null) {
     const dot = key.indexOf(".")

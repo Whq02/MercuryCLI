@@ -1,5 +1,5 @@
 function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, item: string, expected: string): string {
-  b.byNode[id].target = builtin.REDUCE
+  t.nodes[id].target = builtin.REDUCE
   const args = ast.callArguments(t, id)
   if (args.length != 2 || t.nodes[args[0]].tag != tag.ARROW) {
     diag.reject(t, b, id, "pass an arrow and a start, as in xs.reduce((total, x) => total + x, 0)")
@@ -20,9 +20,9 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, start, "give the total a type where it goes, as in const best: int | null = xs.reduce((best, x) => x, null)")
     return ""
   }
-  b.byNode[arrow].target = builtin.REDUCE
+  t.nodes[arrow].target = builtin.REDUCE
   closures.check(t, b, s, arrow, [total, item].slice(0, t.nodes[t.nodes[arrow].kids[0]].kids.length), total)
-  b.byNode[s.fn].slot = b.byNode[arrow].slot
+  t.nodes[s.fn].slot = t.nodes[arrow].slot
   let read = closures.captures(t, b, arrow)
   const list = emitcall.root(t, b, emitbuiltin.receiver(t, id))
   if (list >= 0) {
@@ -44,7 +44,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = ilist.temp(p)
   const count = ilist.temp(p)
   const index = ilist.temp(p)
-  const total = params.length > 0 ? b.byNode[params[0]].slot : ilist.temp(p)
+  const total = params.length > 0 ? t.nodes[params[0]].slot : ilist.temp(p)
   const env = t.nodes[t.nodes[arrow].kids[1]].tag == tag.BLOCK ? ilist.temp(p) : -1
   const top = ilist.label(p)
   const done = ilist.label(p)
@@ -72,7 +72,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.load(p, list)
     ilist.load(p, index)
     ilist.call(p, "rt_list.get", 2)
-    ilist.save(p, b.byNode[params[1]].slot)
+    ilist.save(p, t.nodes[params[1]].slot)
   }
   emitloop.apply(t, b, p, arrow, env)
   ilist.save(p, total)

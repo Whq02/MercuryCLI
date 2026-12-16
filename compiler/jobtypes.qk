@@ -19,7 +19,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (t.nodes[id].kids.length == 2) {
     expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
   }
-  const decl = b.byNode[operand].ref
+  const decl = t.nodes[operand].ref
   if (decl < 0 || t.nodes[decl].tag != tag.FN || s.module.startsWith("rt_")) {
     diag.reject(t, b, operand, "spawn a call to a function the tree declares")
     return ""
@@ -29,7 +29,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       diag.reject(t, b, operand, `spawn a function with no mut parameter; ${t.nodes[param].text} is mut`)
     }
   }
-  return OPEN + found + listed(t, b, decl) + ">"
+  return OPEN + found + listed(t, decl) + ">"
 }
 
 function result(ty: string): string {
@@ -42,9 +42,9 @@ function failures(ty: string): string[] {
   return mark < 0 ? [] : typekey.members(ty.slice(mark + 1, ty.length - 1))
 }
 
-function listed(t: schema.Tree, b: schema.Table, decl: int): string {
+function listed(t: schema.Tree, decl: int): string {
   let keys: string[] = []
-  for (const failed of needs.failures(t, b, decl)) {
+  for (const failed of needs.failures(t, decl)) {
     for (const key of typekey.members(failed)) {
       keys.push(key)
     }

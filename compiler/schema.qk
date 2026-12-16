@@ -1,6 +1,6 @@
 type Source = { name: string, path: string, text: string, supplied: bool }
 
-type Node = { tag: int, text: string, name: int, tok: int, kids: int[] }
+type Node = { tag: int, text: string, name: int, tok: int, kids: int[], ty: string, target: string, ref: int, slot: int, used: bool, convert: int }
 
 type Spelling = { id: int }
 
@@ -34,8 +34,6 @@ type Scan = { start: int, src: string, pos: int }
 
 type Read = { opened: string, found: int, read: string }
 
-type Note = { ty: string, target: string, ref: int, slot: int, used: bool, convert: int }
-
 type Table = {
   symbols: Map<string, int>,
   globals: Map<int, int>,
@@ -43,7 +41,7 @@ type Table = {
   reads: Map<string, Read>,
   labels: Map<string, int>,
   spots: int[],
-  byNode: Note[],
+  noted: int,
   returns: int[],
   appends: int[],
   wrote: int,

@@ -1,4 +1,4 @@
-function check(t: schema.Tree, mut b: schema.Table, build: bool) {
+function check(mut t: schema.Tree, mut b: schema.Table, build: bool) {
   const found = start(t)
   if (found < 0) {
     if (build) {
@@ -13,26 +13,26 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
   }
   const params = t.nodes[t.nodes[found].kids[0]].kids
   for (const param of params) {
-    const ty = b.byNode[param].ty
+    const ty = t.nodes[param].ty
     if (typekey.form(ty) == typekey.MAP && typekey.key(ty) == typekey.STRING && typekey.value(ty) == typekey.STRING) {
       diag.reject(t, b, param, "read a variable with shell.env(name), or a secret with secrets.env(name) inside a door function: main takes no environment")
     }
   }
   for (let k = 0; k < params.length; k += 1) {
-    const ty = b.byNode[params[k]].ty
+    const ty = t.nodes[params[k]].ty
     const rest = k == params.length - 1 && ty == typekey.list(typekey.STRING)
     if (t.nodes[params[k]].tag != tag.PARAM || (!rest && ty != typekey.STRING && ty != typekey.INT && typekey.labels(t, b, ty).length == 0)) {
       diag.reject(t, b, params[k], "give main string, int or label parameters, and a string[] only last")
     }
   }
-  const result = b.byNode[found].ty
+  const result = t.nodes[found].ty
   if (result != typekey.INT && result != typekey.VOID && !lower.plain(t, b, result)) {
     diag.reject(t, b, found, `make main return int, nothing or a value screen.print writes, not ${result}`)
   }
 }
 
 function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) {
-  const result = p.name == "main.main" ? b.byNode[start(t)].ty : typekey.INT
+  const result = p.name == "main.main" ? t.nodes[start(t)].ty : typekey.INT
   if (result == typekey.INT || result == typekey.VOID) {
     emitexpr.value(t, b, p, value)
     return

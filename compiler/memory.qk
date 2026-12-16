@@ -5,19 +5,18 @@ function outside(t: schema.Tree, decl: int): string {
 }
 
 function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
-  const node = t.nodes[id]
-  const file = node.tag == tag.NAME ? s.module : bindings.home(t, s, t.nodes[id].kids[0])
-  const decl = file == "" ? -1 : bindings.found(b, typekey.named(file, node.text))
+  const file = t.nodes[id].tag == tag.NAME ? s.module : bindings.home(t, s, t.nodes[id].kids[0])
+  const decl = file == "" ? -1 : bindings.found(b, typekey.named(file, t.nodes[id].text))
   return decl >= 0 && t.nodes[decl].tag == tag.MEMORY ? decl : -1
 }
 
-function check(t: schema.Tree, mut b: schema.Table) {
+function check(mut t: schema.Tree, mut b: schema.Table) {
   let any = false
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.MEMORY) {
       any = true
       let seen: Map<string, bool> = new Map()
-      if (callable(t, b, b.byNode[root].ty, seen)) {
+      if (callable(t, b, t.nodes[root].ty, seen)) {
         diag.reject(t, b, root, `keep plain data in ${t.nodes[root].text}: a top-level let holds no function`)
       }
     }
@@ -57,7 +56,7 @@ function callable(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<str
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
     for (const field of t.nodes[arm].kids) {
-      if (callable(t, b, b.byNode[field].ty, seen)) {
+      if (callable(t, b, t.nodes[field].ty, seen)) {
         return true
       }
     }
@@ -65,7 +64,7 @@ function callable(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<str
   return false
 }
 
-function alone(t: schema.Tree, mut b: schema.Table, door: int, mut known: Map<int, Facts>) {
+function alone(mut t: schema.Tree, mut b: schema.Table, door: int, mut known: Map<int, Facts>) {
   const own = facts(t, b, door, known)
   if (own.names.length == 0) {
     return
@@ -145,35 +144,37 @@ function walk(t: schema.Tree, b: schema.Table, id: int, mut found: Facts) {
   if (id < 0) {
     return
   }
-  const node = t.nodes[id]
-  if (node.tag == tag.UNARY && node.text == "spawn") {
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (kind == tag.UNARY && text == "spawn") {
     for (const kid of t.nodes[t.nodes[id].kids[0]].kids) {
       walk(t, b, kid, found)
     }
-    for (let i = 1; i < node.kids.length; i += 1) {
-      walk(t, b, node.kids[i], found)
+    for (let i = 1; i < kids.length; i += 1) {
+      walk(t, b, kids[i], found)
     }
     return
   }
-  if (node.tag == tag.UNARY && node.text == "await" && found.waits < 0) {
+  if (kind == tag.UNARY && text == "await" && found.waits < 0) {
     found.waits = id
   }
-  const ref = b.byNode[id].ref
-  if ((node.tag == tag.CALL || node.tag == tag.FOR_OF || node.tag == tag.NAME) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+  const ref = t.nodes[id].ref
+  if ((kind == tag.CALL || kind == tag.FOR_OF || kind == tag.NAME) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
     found.calls.push(ref)
     found.sites.push(id)
   }
-  if (node.tag == tag.FOR_OF && b.byNode[id].target != "") {
-    const stop = bindings.found(b, b.byNode[id].target)
+  if (kind == tag.FOR_OF && t.nodes[id].target != "") {
+    const stop = bindings.found(b, t.nodes[id].target)
     if (stop >= 0 && t.nodes[stop].tag == tag.FN) {
       found.calls.push(stop)
       found.sites.push(id)
     }
   }
-  if (node.tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.MEMORY && !listed(found.names, ref)) {
+  if (kind == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.MEMORY && !listed(found.names, ref)) {
     found.names.push(ref)
   }
-  for (const kid of node.kids) {
+  for (const kid of kids) {
     walk(t, b, kid, found)
   }
 }

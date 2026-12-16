@@ -173,14 +173,14 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, id, `write two values for ${ty}`)
     return ""
   }
-  b.byNode[id].ref = arm
+  t.nodes[id].ref = arm
   for (let i = 0; i < 2; i += 1) {
-    expressions.infer(t, b, s, items[i], b.byNode[fields[i]].ty)
+    expressions.infer(t, b, s, items[i], t.nodes[fields[i]].ty)
   }
   return ty
 }
 
-function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+function read(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
   const offset = t.nodes[id].kids[1]
   const at = t.nodes[offset].tag == tag.INTEGER ? t.nodes[offset].text : ""
   if (at != "0" && at != "1") {
@@ -188,8 +188,8 @@ function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string 
     return ""
   }
   const field = t.nodes[records.armsOf(t, b, id, ty)[0]].kids[at == "0" ? 0 : 1]
-  b.byNode[id].ref = field
-  return b.byNode[field].ty
+  t.nodes[id].ref = field
+  return t.nodes[field].ty
 }
 
 function hidden(t: schema.Tree, id: int): bool {
@@ -221,7 +221,7 @@ function rest(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   return methods.apply(t, b, s, id, "slice", [typekey.INT], builtin.SLICE, ty)
 }
 
-function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
+function halves(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
   if (typekey.form(ty) == typekey.LIST) {
     return [typekey.element(ty), typekey.element(ty)]
   }
@@ -229,14 +229,14 @@ function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): strin
     return []
   }
   const fields = t.nodes[records.armsOf(t, b, id, ty)[0]].kids
-  return [b.byNode[fields[0]].ty, b.byNode[fields[1]].ty]
+  return [t.nodes[fields[0]].ty, t.nodes[fields[1]].ty]
 }
 
-function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const slot = b.byNode[id].slot
+function apart(t: schema.Tree, mut p: schema.Piece, id: int) {
+  const slot = t.nodes[id].slot
   ilist.load(p, slot)
   ilist.dup(p)
-  if (held(typekey.element(b.byNode[t.nodes[id].kids[0]].ty))) {
+  if (held(typekey.element(t.nodes[t.nodes[id].kids[0]].ty))) {
     emitexpr.raw(p, layout.FIELDS)
     ilist.save(p, slot)
     emitexpr.raw(p, layout.FIELDS + 8)

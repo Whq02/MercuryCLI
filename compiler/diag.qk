@@ -33,7 +33,7 @@ function located(mut t: schema.Tree, site: int, fix: string) {
   }
 }
 
-function reject(t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
+function reject(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
   if (b.error == "") {
     b.error = at(t, id < 0 ? id : t.nodes[id].tok, fix)
   }

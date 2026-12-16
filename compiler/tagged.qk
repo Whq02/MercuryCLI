@@ -23,7 +23,7 @@ function union(t: schema.Tree, b: schema.Table, ty: string): Union {
   const field = records.discriminant(t, arms[0])
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
-    found.push({ label: label(t, arm, field), ty: held(t, arm) ? b.byNode[fields[1]].ty : "" })
+    found.push({ label: label(t, arm, field), ty: held(t, arm) ? t.nodes[fields[1]].ty : "" })
   }
   return { field: field, arms: found }
 }
@@ -68,7 +68,7 @@ function boxed(t: schema.Tree, b: schema.Table, ty: string): string[] {
     if (!held(t, arm)) {
       return []
     }
-    const inner = b.byNode[t.nodes[arm].kids[1]].ty
+    const inner = t.nodes[t.nodes[arm].kids[1]].ty
     const record = only(t, b, inner)
     if (record < 0) {
       return []
@@ -122,11 +122,11 @@ function tested(t: schema.Tree, b: schema.Table, s: schema.Scope, member: int, l
     return s
   }
   const subject = t.nodes[member].kids[0]
-  const decl = t.nodes[subject].tag == tag.NAME ? b.byNode[subject].ref : -1
+  const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
   if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) {
     return s
   }
-  const u = union(t, b, typekey.base(b.byNode[decl].ty))
+  const u = union(t, b, typekey.base(t.nodes[decl].ty))
   if (u.field != t.nodes[member].text) {
     return s
   }
@@ -140,7 +140,7 @@ function tested(t: schema.Tree, b: schema.Table, s: schema.Scope, member: int, l
   return s
 }
 
-function chosen(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
   const u = union(t, b, ty)
   const entry = records.find(t, t.nodes[id].kids, u.field)
   const value = entry < 0 ? -1 : t.nodes[entry].kids[0]

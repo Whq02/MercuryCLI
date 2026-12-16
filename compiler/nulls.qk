@@ -1,53 +1,53 @@
 const SPAN = 2147483648
 
-function tested(t: schema.Tree, b: schema.Table, s: schema.Scope, subject: int): schema.Scope {
-  if (key(t, b, s, subject) == -1) {
+function tested(t: schema.Tree, s: schema.Scope, subject: int): schema.Scope {
+  if (key(t, s, subject) == -1) {
     return s
   }
   let next = s
   let step = subject
   while (member(t, step)) {
-    narrow(next, key(t, b, s, step), b.byNode[b.byNode[step].ref].ty)
+    narrow(next, key(t, s, step), t.nodes[t.nodes[step].ref].ty)
     step = t.nodes[step].kids[0]
   }
-  const decl = key(t, b, s, step)
-  narrow(next, decl, b.byNode[decl].ty)
+  const decl = key(t, s, step)
+  narrow(next, decl, t.nodes[decl].ty)
   return next
 }
 
-function known(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int, ty: string): string {
+function known(t: schema.Tree, s: schema.Scope, id: int, ty: string): string {
   if (typekey.form(ty) != typekey.OPTIONAL || !paths(s)) {
     return ty
   }
-  const narrowed = s.narrow.get(key(t, b, s, id))
+  const narrowed = s.narrow.get(key(t, s, id))
   return narrowed == null ? ty : narrowed
 }
 
-function read(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, ty: string): string {
-  const narrowed = known(t, b, s, id, ty)
+function read(mut t: schema.Tree, s: schema.Scope, id: int, ty: string): string {
+  const narrowed = known(t, s, id, ty)
   if (narrowed != ty) {
-    b.byNode[id].convert = typekey.scalar(narrowed) ? builtin.UNBOX : 0
+    t.nodes[id].convert = typekey.scalar(narrowed) ? builtin.UNBOX : 0
   }
   return narrowed
 }
 
-function declared(t: schema.Tree, b: schema.Table, id: int): string {
-  const ref = b.byNode[id].ref
+function declared(t: schema.Tree, id: int): string {
+  const ref = t.nodes[id].ref
   if (ref < 0 || t.nodes[id].tag != tag.NAME && t.nodes[ref].tag != tag.FIELD) {
     return ""
   }
-  return b.byNode[ref].ty
+  return t.nodes[ref].ty
 }
 
-function lends(b: schema.Table, s: schema.Scope, arg: int, given: string, wanted: string): bool {
-  const narrowed = s.narrow.get(b.byNode[arg].ref)
+function lends(t: schema.Tree, s: schema.Scope, arg: int, given: string, wanted: string): bool {
+  const narrowed = s.narrow.get(t.nodes[arg].ref)
   return given == typekey.optional(wanted) && !typekey.scalar(wanted) && narrowed != null && narrowed == wanted
 }
 
-function assigned(t: schema.Tree, b: schema.Table, mut s: schema.Scope, destination: int, ty: string, present: bool) {
+function assigned(t: schema.Tree, mut s: schema.Scope, destination: int, ty: string, present: bool) {
   loosen(t, s, destination)
   if (present && typekey.form(ty) == typekey.OPTIONAL) {
-    const path = key(t, b, s, destination)
+    const path = key(t, s, destination)
     if (path < -1) {
       s.narrow.set(path, typekey.base(ty))
     }
@@ -86,10 +86,10 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
   }
 }
 
-function key(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
+function key(t: schema.Tree, s: schema.Scope, id: int): int {
   let step = id
   while (member(t, step)) {
-    const field = b.byNode[step].ref
+    const field = t.nodes[step].ref
     if (field < 0 || t.nodes[field].tag != tag.FIELD) {
       return -1
     }

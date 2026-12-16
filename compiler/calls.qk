@@ -42,7 +42,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (kids.length - 1 != params.length) {
     let spelled: string[] = []
     for (const param of params) {
-      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + b.byNode[param].ty)
+      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + t.nodes[param].ty)
     }
     diag.reject(t, b, callee, "pass " + String(params.length) + (params.length == 1 ? " argument" : " arguments") + " to " + typekey.named(module, name) + "(" + spelled.join(", ") + ")")
     return ""
@@ -55,15 +55,15 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     lend(t, b, s, id, params)
   } else {
     for (let i = 0; i < params.length; i += 1) {
-      expressions.infer(t, b, s, kids[i + 1], b.byNode[params[i]].ty)
+      expressions.infer(t, b, s, kids[i + 1], t.nodes[params[i]].ty)
     }
   }
   if (b.wrote > before) {
     b.writing.set(id, true)
   }
-  b.byNode[id].target = b.byNode[decl].target
-  b.byNode[id].ref = decl
-  return b.byNode[decl].ty
+  t.nodes[id].target = t.nodes[decl].target
+  t.nodes[id].ref = decl
+  return t.nodes[decl].ty
 }
 
 function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int[]) {
@@ -75,24 +75,24 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     const param = params[i]
     if (t.nodes[param].tag == tag.MUT_PARAM) {
       b.wrote += 1
-      if (b.byNode[param].ty == typekey.STRING) {
+      if (t.nodes[param].ty == typekey.STRING) {
         b.appends.push(s.root)
         b.appends.push(id)
       }
       const given = place.writable(t, b, s, arg, true)
-      const lent = given != b.byNode[param].ty && nulls.lends(b, s, arg, given, b.byNode[param].ty)
-      if (given != b.byNode[param].ty && !lent) {
-        diag.reject(t, b, arg, "pass a let or mut " + b.byNode[param].ty + " to " + t.nodes[param].text)
+      const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
+      if (given != t.nodes[param].ty && !lent) {
+        diag.reject(t, b, arg, "pass a let or mut " + t.nodes[param].ty + " to " + t.nodes[param].text)
       }
       for (const other of written) {
-        if (other == b.byNode[arg].ref) {
+        if (other == t.nodes[arg].ref) {
           diag.reject(t, b, arg, "pass " + t.nodes[arg].text + " to only one mut parameter")
         }
       }
-      written.push(b.byNode[arg].ref)
-      kept.push(lent ? b.byNode[param].ty : "")
+      written.push(t.nodes[arg].ref)
+      kept.push(lent ? t.nodes[param].ty : "")
     } else {
-      expressions.infer(t, b, s, arg, b.byNode[param].ty)
+      expressions.infer(t, b, s, arg, t.nodes[param].ty)
     }
   }
   for (let i = 0; i < written.length; i += 1) {
@@ -142,7 +142,7 @@ function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       return ""
     }
     expressions.infer(t, b, s, args[0], typekey.STRING)
-    b.byNode[id].target = code
+    t.nodes[id].target = code
     return typekey.INT
   }
   let count = 1
@@ -160,6 +160,6 @@ function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   for (const arg of args) {
     expressions.infer(t, b, s, arg, typekey.INT)
   }
-  b.byNode[id].target = code
+  t.nodes[id].target = code
   return typekey.INT
 }

@@ -1,12 +1,13 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const node = t.nodes[id]
-  const note = b.byNode[id]
-  const convert = note.convert
-  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? note.slot : -1
+  const kind = t.nodes[id].tag
+  const text = t.nodes[id].text
+  const ty = t.nodes[id].ty
+  const convert = t.nodes[id].convert
+  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? t.nodes[id].slot : -1
   if (arm >= 0) {
     wrap(t, p, arm)
   }
-  switch (node.tag) {
+  switch (kind) {
     case tag.NAME:
     case tag.MEMBER:
       reference(t, b, p, id)
@@ -18,15 +19,15 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.INTEGER:
     case tag.BOOL_LIT:
     case tag.NONE_LIT:
-      ilist.number(p, node.tag == tag.INTEGER ? integer(node.text) : node.text == "true" ? 1 : 0)
+      ilist.number(p, kind == tag.INTEGER ? integer(text) : text == "true" ? 1 : 0)
     case tag.STRING_LIT:
-      ilist.data(p, node.text)
+      ilist.data(p, text)
     case tag.INDEX:
       index(t, b, p, id)
     case tag.UNARY:
-      if (node.text == "spawn" || node.text == "await") {
+      if (text == "spawn" || text == "await") {
         jobemit.value(t, b, p, id)
-      } else if (node.text == "arena") {
+      } else if (text == "arena") {
         arenas.value(t, b, p, id)
       } else {
         emitop.value(t, b, p, id)
@@ -40,7 +41,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       field(t, b, p, id, ilist.label(p))
     case tag.FLOAT_LIT:
       ilist.heap(p)
-      ilist.data(p, node.text)
+      ilist.data(p, text)
       ilist.call(p, "rt_real.parse", 2)
     case tag.MATCH:
       matching.emit(t, b, p, id)
@@ -60,12 +61,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     box(p)
   }
   if (convert == builtin.COPY) {
-    copy(t, b, p, note.ty, note.slot)
+    copy(t, b, p, ty, t.nodes[id].slot)
   } else if (convert == builtin.TESTED) {
-    tested(b, p, note.ty)
+    tested(b, p, ty)
   }
   if (arm >= 0) {
-    shared(p, note.ty)
+    shared(p, ty)
     ilist.put(p)
   }
 }
@@ -107,8 +108,8 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
   for (const field of t.nodes[arm].kids) {
     const key = b.fields.get(t.nodes[field].text)
     if (key != null) {
-      const have = b.byNode[records.find(t, from, t.nodes[field].text)].ty
-      const want = b.byNode[field].ty
+      const have = t.nodes[records.find(t, from, t.nodes[field].text)].ty
+      const want = t.nodes[field].ty
       const held = have == want ? -1 : records.held(t, b, want, have)
       const into = have == want || held >= 0 ? -1 : records.copied(t, b, want, have, [])
       ilist.dup(p)
@@ -149,39 +150,41 @@ function integer(text: string): int {
 }
 
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const note = b.byNode[id]
-  const named = note.target != ""
-  const decl = named && (note.target == builtin.LENGTH || note.target == builtin.SIZE) ? tag.FIELD : t.nodes[note.ref].tag
+  const target = t.nodes[id].target
+  const ref = t.nodes[id].ref
+  const named = target != ""
+  const decl = named && (target == builtin.LENGTH || target == builtin.SIZE) ? tag.FIELD : t.nodes[ref].tag
   if (decl == tag.GLOBAL) {
-    value(t, b, p, t.nodes[note.ref].kids[1])
+    value(t, b, p, t.nodes[ref].kids[1])
   } else if (decl == tag.FIELD) {
     field(t, b, p, id, -1)
   } else if (named || decl == tag.MUT_PARAM || decl == tag.MEMORY) {
-    emitwrite.current(t, b, p, id)
-    if (note.target == builtin.HELD) {
+    emitwrite.current(t, p, id)
+    if (target == builtin.HELD) {
       raw(p, layout.FIELDS + 8)
     }
   } else {
-    ilist.load(p, b.byNode[note.ref].slot)
+    ilist.load(p, t.nodes[ref].slot)
   }
 }
 
 function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, absent: int) {
-  const note = b.byNode[id]
+  const target = t.nodes[id].target
+  const ref = t.nodes[id].ref
   const receiver = t.nodes[id].kids[0]
   value(t, b, p, receiver)
-  let ty = b.byNode[receiver].ty
+  let ty = t.nodes[receiver].ty
   if (absent >= 0) {
     ilist.dup(p)
     ilist.zero(p, absent)
     ty = typekey.base(ty)
   }
-  if (note.target != "") {
+  if (target != "") {
     some(p, ty)
     raw(p, layout.LENGTH)
   } else {
     const name = t.nodes[id].text
-    const at = b.byNode[note.ref].slot
+    const at = t.nodes[ref].slot
     if (at >= 0) {
       raw(p, layout.FIELDS + at * 8)
     } else {
@@ -193,7 +196,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     }
   }
   if (absent >= 0) {
-    if (note.target != "" || typekey.scalar(b.byNode[note.ref].ty)) {
+    if (target != "" || typekey.scalar(t.nodes[ref].ty)) {
       box(p)
     }
     ilist.here(p, absent)
@@ -224,22 +227,22 @@ function spot(t: schema.Tree, arms: int[], name: string): int {
   return found
 }
 
-function settled(t: schema.Tree, b: schema.Table, arms: int[], name: string): int {
+function settled(t: schema.Tree, arms: int[], name: string): int {
   const at = spot(t, arms, name)
   for (const arm of arms) {
-    if (at >= 0 && marked(t, b, arm, at) != marked(t, b, arms[0], at)) {
+    if (at >= 0 && marked(t, arm, at) != marked(t, arms[0], at)) {
       return -1
     }
   }
   return at
 }
 
-function marked(t: schema.Tree, b: schema.Table, arm: int, at: int): bool {
-  return typekey.heap(b.byNode[t.nodes[arm].kids[at]].ty)
+function marked(t: schema.Tree, arm: int, at: int): bool {
+  return typekey.heap(t.nodes[t.nodes[arm].kids[at]].ty)
 }
 
 function fill(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arms: int[], at: int, value: int) {
-  if (marked(t, b, arms[0], at) && (value < 0 || !fresh.value(t, b, value))) {
+  if (marked(t, arms[0], at) && (value < 0 || !fresh.value(t, b, value))) {
     ilist.call(p, "rt_share.mark", 1)
   }
   ilist.put(p)
@@ -248,14 +251,14 @@ function fill(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arms: int[],
 function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const receiver = t.nodes[id].kids[0]
   const offset = t.nodes[id].kids[1]
-  if (b.byNode[id].ref >= 0) {
+  if (t.nodes[id].ref >= 0) {
     value(t, b, p, receiver)
     raw(p, layout.FIELDS + 8 * integer(t.nodes[offset].text))
     return
   }
-  const ty = b.byNode[receiver].ty
+  const ty = t.nodes[receiver].ty
   const text = ty == typekey.STRING
-  const lookup = b.byNode[id].target == builtin.GET
+  const lookup = t.nodes[id].target == builtin.GET
   if (text || lookup) {
     ilist.heap(p)
   }
@@ -290,7 +293,7 @@ function raw(mut p: schema.Piece, offset: int) {
 
 function shown(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   value(t, b, p, id)
-  text(b, p, b.byNode[id].ty)
+  text(b, p, t.nodes[id].ty)
 }
 
 function text(b: schema.Table, mut p: schema.Piece, ty: string) {

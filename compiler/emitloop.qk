@@ -11,9 +11,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         repeat(t, b, p, kids[1], kids[3], kids[2])
       }
     case tag.FOR_OF:
-      if (b.byNode[id].ref >= 0) {
+      if (t.nodes[id].ref >= 0) {
         pull(t, b, p, id)
-      } else if (traverse.counted(t, b, kids[0])) {
+      } else if (traverse.counted(t, kids[0])) {
         traverse.count(t, b, p, id)
       } else if (!bulk.loop(t, b, p, id)) {
         iterate(t, b, p, id)
@@ -42,7 +42,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition:
 
 function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = t.nodes[id].kids[0]
-  const ty = b.byNode[iterable].ty
+  const ty = t.nodes[iterable].ty
   const text = ty == typekey.STRING
   const second = ast.forOfSecond(t, id)
   const list = ilist.temp(p)
@@ -62,7 +62,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.load(p, index)
     ilist.call(p, "rt_utf8.unit", 3)
     ilist.dup(p)
-    ilist.save(p, b.byNode[id].slot)
+    ilist.save(p, t.nodes[id].slot)
     emitexpr.raw(p, layout.LENGTH)
     ilist.load(p, index)
     ilist.binary(p, "+")
@@ -70,7 +70,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   } else {
     traverse.item(p, list, index)
     ilist.read(p)
-    ilist.save(p, b.byNode[id].slot)
+    ilist.save(p, t.nodes[id].slot)
   }
   if (second >= 0) {
     if (typekey.form(ty) == typekey.MAP) {
@@ -82,9 +82,9 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       ilist.binary(p, "+")
       ilist.read(p)
     } else {
-      pairs.apart(t, b, p, id)
+      pairs.apart(t, p, id)
     }
-    ilist.save(p, b.byNode[second].slot)
+    ilist.save(p, t.nodes[second].slot)
   }
   enclose(t, b, p, t.nodes[id].kids[1], next, done)
   if (!text) {
@@ -107,13 +107,13 @@ function head(mut p: schema.Piece, list: int, index: int, top: int, done: int) {
 function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const arrow = ast.callArguments(t, id)[0]
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
-  const target = b.byNode[id].target
+  const target = t.nodes[id].target
   const keep = target == builtin.FILTER
   const ask = !keep && target != builtin.MAP
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const out = ilist.temp(p)
-  const item = params.length > 0 ? b.byNode[params[0]].slot : ilist.temp(p)
+  const item = params.length > 0 ? t.nodes[params[0]].slot : ilist.temp(p)
   const env = t.nodes[t.nodes[arrow].kids[1]].tag == tag.BLOCK ? ilist.temp(p) : -1
   const top = ilist.label(p)
   const next = ilist.label(p)
@@ -128,7 +128,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.number(p, target == builtin.EVERY ? 1 : 0)
   } else {
     ilist.heap(p)
-    ilist.number(p, typekey.heap(typekey.element(b.byNode[id].ty)) ? 1 : 0)
+    ilist.number(p, typekey.heap(typekey.element(t.nodes[id].ty)) ? 1 : 0)
     traverse.length(p, list)
     ilist.call(p, "rt_list.make", 3)
   }
@@ -148,7 +148,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (ask) {
     if (target == builtin.FIND) {
       ilist.load(p, item)
-      if (typekey.scalar(typekey.element(emitbuiltin.held(t, b, id)))) {
+      if (typekey.scalar(typekey.element(emitbuiltin.held(t, id)))) {
         emitexpr.box(p)
       }
     } else {
@@ -182,7 +182,7 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
   ilist.load(p, env)
   for (const param of params) {
-    ilist.load(p, b.byNode[param].slot)
+    ilist.load(p, t.nodes[param].slot)
   }
   ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
   ilist.check(p, ilist.handler(p))
@@ -190,27 +190,27 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
 
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = t.nodes[id].kids[0]
-  const next = b.byNode[id].ref
-  const item = b.byNode[id].slot
+  const next = t.nodes[id].ref
+  const item = t.nodes[id].slot
   const outer = ilist.handler(p)
-  const exit: schema.Exit = { slot: ilist.temp(p), stop: bindings.found(b, b.byNode[id].target), handler: outer }
+  const exit: schema.Exit = { slot: ilist.temp(p), stop: bindings.found(b, t.nodes[id].target), handler: outer }
   const top = ilist.label(p)
   const again = ilist.label(p)
   const left = ilist.label(p)
   const failed = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  emitexpr.shared(p, b.byNode[iterable].ty)
+  emitexpr.shared(p, t.nodes[iterable].ty)
   ilist.save(p, exit.slot)
   ilist.here(p, top)
   ilist.address(p, exit.slot)
-  ilist.call(p, b.byNode[next].target, 1)
+  ilist.call(p, t.nodes[next].target, 1)
   emitcall.check(t, p, next, outer)
-  emitexpr.shared(p, b.byNode[next].ty)
+  emitexpr.shared(p, t.nodes[next].ty)
   ilist.save(p, item)
   ilist.load(p, item)
   ilist.zero(p, done)
-  if (typekey.scalar(b.byNode[id].ty)) {
+  if (typekey.scalar(t.nodes[id].ty)) {
     ilist.load(p, item)
     emitexpr.raw(p, layout.FIELDS)
     ilist.save(p, item)
@@ -225,18 +225,18 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (exit.stop >= 0) {
     p.handlers.pop()
     p.exits.pop()
-    release(t, b, p, exit)
+    release(t, p, exit)
     ilist.jump(p, done)
     ilist.here(p, failed)
-    release(t, b, p, exit)
+    release(t, p, exit)
     emitstmt.forward(p)
   }
   ilist.here(p, done)
 }
 
-function release(t: schema.Tree, b: schema.Table, mut p: schema.Piece, exit: schema.Exit) {
+function release(t: schema.Tree, mut p: schema.Piece, exit: schema.Exit) {
   ilist.address(p, exit.slot)
-  ilist.call(p, b.byNode[exit.stop].target, 1)
+  ilist.call(p, t.nodes[exit.stop].target, 1)
   emitcall.check(t, p, exit.stop, exit.handler)
   ilist.drop(p)
 }
@@ -271,7 +271,7 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     } else {
       ilist.load(p, held)
       emitexpr.value(t, b, p, match)
-      emitop.binary(p, "!=", b.byNode[subject].ty)
+      emitop.binary(p, "!=", t.nodes[subject].ty)
       ilist.zero(p, mark)
     }
     if (t.nodes[body].kids.length > 0) {

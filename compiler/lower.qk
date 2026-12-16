@@ -2,10 +2,10 @@ const SHOW = "@show:"
 const BODY = "main.main$secrets"
 const MADE = "@memory"
 
-function program(t: schema.Tree, mut b: schema.Table): schema.Program {
+function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
   b.fresh = fresh.results(t, b)
   for (let i = 0; i < b.spots.length; i += 2) {
-    b.byNode[b.spots[i]].slot = b.spots[i + 1]
+    t.nodes[b.spots[i]].slot = b.spots[i + 1]
   }
   let functions: schema.Piece[] = []
   let shapes: schema.Shape[] = []
@@ -21,14 +21,14 @@ function program(t: schema.Tree, mut b: schema.Table): schema.Program {
     functions.push(made(t, b, lets))
   }
   for (const arm of t.arms) {
-    if (b.byNode[arm].ty != "") {
+    if (t.nodes[arm].ty != "") {
       let keys: int[] = []
       let heap: bool[] = []
       for (const field of t.nodes[arm].kids) {
         const key = b.fields.get(t.nodes[field].text)
         if (key != null) {
           keys.push(key)
-          heap.push(typekey.heap(b.byNode[field].ty))
+          heap.push(typekey.heap(t.nodes[field].ty))
         }
       }
       shapes.push({ id: arm, keys: keys, heap: heap })
@@ -86,7 +86,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   const start = declarations.entry(t, fn)
   const argc = start && params.length > 1 ? 1 : params.length
-  let p = piece(start ? "main.main" : b.byNode[fn].target, argc, b.byNode[fn].slot)
+  let p = piece(start ? "main.main" : t.nodes[fn].target, argc, t.nodes[fn].slot)
   const failures: int[] = start ? b.escaping.keys() : []
   if (start) {
     adapt(t, b, p, params)
@@ -108,7 +108,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     const payload = ilist.temp(p)
     ilist.here(p, p.handlers[0])
     ilist.save(p, payload)
-    dispatch(t, b, p, failures, payload, true)
+    dispatch(t, p, failures, payload, true)
   }
   return p
 }
@@ -128,8 +128,8 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
   ilist.save(p, 0)
   for (const root of lets) {
     emitexpr.value(t, b, p, t.nodes[root].kids[1])
-    emitexpr.shared(p, b.byNode[root].ty)
-    copies.plus(p, 0, 8 * b.byNode[root].slot)
+    emitexpr.shared(p, t.nodes[root].ty)
+    copies.plus(p, 0, 8 * t.nodes[root].slot)
     ilist.swap(p)
     ilist.put(p)
   }
@@ -144,7 +144,7 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
 
 function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int[]) {
   const n = params.length
-  const rest = n > 0 && b.byNode[params[n - 1]].ty == typekey.list(typekey.STRING)
+  const rest = n > 0 && t.nodes[params[n - 1]].ty == typekey.list(typekey.STRING)
   if (n == 0 || rest && n == 1) {
     return
   }
@@ -156,7 +156,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
   ilist.binary(p, rest ? ">=" : "==")
   ilist.zero(p, usage)
   for (let k = n - 1; k >= 0; k -= 1) {
-    const ty = b.byNode[params[k]].ty
+    const ty = t.nodes[params[k]].ty
     const labels = typekey.labels(t, b, ty)
     const last = rest && k == n - 1
     let word = t.nodes[params[k]].text
@@ -209,7 +209,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
   ilist.here(p, ready)
 }
 
-function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, decls: int[], slot: int, top: bool) {
+function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, top: bool) {
   let arms: int[] = []
   let owners: int[] = []
   for (const decl of decls) {
@@ -228,7 +228,7 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, decls: i
       ilist.binary(p, "==")
       ilist.zero(p, next)
     }
-    record(t, b, p, arms[k], owners[k], slot, top)
+    record(t, p, arms[k], owners[k], slot, top)
     if (next >= 0) {
       ilist.here(p, next)
     }
@@ -239,12 +239,12 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, decls: i
   }
 }
 
-function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool) {
+function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool) {
   const fields = t.nodes[arm].kids
   const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
   const pair = made && t.nodes[fields[0]].text == "0"
   if (made && !pair) {
-    field(b, p, fields, slot, 1)
+    field(t, p, fields, slot, 1)
     ilist.finish(p)
     return
   }
@@ -261,7 +261,7 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, 
       text = text + ", "
     }
     ilist.data(p, text)
-    field(b, p, fields, slot, j)
+    field(t, p, fields, slot, j)
     kinds = kinds + "tt"
     text = ""
   }
@@ -276,10 +276,10 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, 
   ilist.finish(p)
 }
 
-function field(b: schema.Table, mut p: schema.Piece, fields: int[], slot: int, j: int) {
+function field(t: schema.Tree, mut p: schema.Piece, fields: int[], slot: int, j: int) {
   ilist.load(p, slot)
   emitexpr.raw(p, layout.FIELDS + 8 * j)
-  show(p, b.byNode[fields[j]].ty)
+  show(p, t.nodes[fields[j]].ty)
 }
 
 function show(mut p: schema.Piece, ty: string) {
@@ -320,7 +320,7 @@ function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
       }
       for (const arm of ast.typeDeclArms(t, decl)) {
         for (const field of t.nodes[arm].kids) {
-          pending.push(b.byNode[field].ty)
+          pending.push(t.nodes[field].ty)
         }
       }
     } else if (!typekey.primitive(each) || each == typekey.VOID) {
@@ -347,7 +347,7 @@ function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
     ilist.data(p, "null")
     ilist.finish(p)
   } else if (shape == typekey.NAMED) {
-    dispatch(t, b, p, tagged.decls(t, b, ty), 0, false)
+    dispatch(t, p, tagged.decls(t, b, ty), 0, false)
   } else if (shape == typekey.STRING) {
     ilist.load(p, 0)
     show(p, shape)

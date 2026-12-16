@@ -36,8 +36,19 @@ function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, k
       t.spawning = true
     }
   }
-  t.nodes.push({ tag: kind, text: text, name: name, tok: tok, kids: kids })
+  t.nodes.push({ tag: kind, text: text, name: name, tok: tok, kids: kids, ty: "", target: "", ref: -1, slot: -1, used: false, convert: 0 })
   return id
+}
+
+function twin(mut t: schema.Tree, id: int, kids: int[]): int {
+  const made = put(t, t.nodes[id].tag, t.nodes[id].text, t.nodes[id].name, t.nodes[id].tok, kids)
+  t.nodes[made].ty = t.nodes[id].ty
+  t.nodes[made].target = t.nodes[id].target
+  t.nodes[made].ref = t.nodes[id].ref
+  t.nodes[made].slot = t.nodes[id].slot
+  t.nodes[made].used = t.nodes[id].used
+  t.nodes[made].convert = t.nodes[id].convert
+  return made
 }
 
 function isDoor(t: schema.Tree, id: int): bool {

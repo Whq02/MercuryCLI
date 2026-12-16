@@ -3,13 +3,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   switch (t.nodes[id].tag) {
     case tag.NAME:
       actual = bindings.resolve(t, b, s, id)
-      const narrowed = s.narrow.get(b.byNode[id].ref)
+      const narrowed = s.narrow.get(t.nodes[id].ref)
       if (narrowed != null) {
-        b.byNode[id].target = scopes.held(t, b, actual, narrowed) ? builtin.HELD : ""
-        b.byNode[id].convert = typekey.scalar(narrowed) && b.byNode[id].target == "" ? builtin.UNBOX : 0
+        t.nodes[id].target = scopes.held(t, b, actual, narrowed) ? builtin.HELD : ""
+        t.nodes[id].convert = typekey.scalar(narrowed) && t.nodes[id].target == "" ? builtin.UNBOX : 0
         actual = narrowed
-      } else if (b.byNode[id].target != "") {
-        b.byNode[id].target = ""
+      } else if (t.nodes[id].target != "") {
+        t.nodes[id].target = ""
       }
     case tag.MEMBER:
       actual = records.member(t, b, s, id, false)
@@ -72,27 +72,27 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.ARROW:
       actual = closures.infer(t, b, s, id, expected)
   }
-  b.byNode[id].ty = typekey.plain(b, actual)
+  t.nodes[id].ty = typekey.plain(b, actual)
   fit(t, b, id, actual, expected)
   return actual
 }
 
-function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
+function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
   if (expected == "" || actual == expected) {
     return true
   }
   if (actual == typekey.INT && (expected == typekey.FLOAT || expected.length == 10 && expected == typekey.optional(typekey.FLOAT))) {
-    const scalar = b.byNode[id].convert == builtin.UNBOX
-    b.byNode[id].convert = expected == typekey.FLOAT ? scalar ? builtin.UNBOX_WIDE : builtin.WIDEN : scalar ? builtin.UNBOX_WIDE_BOX : builtin.WIDE_BOX
+    const scalar = t.nodes[id].convert == builtin.UNBOX
+    t.nodes[id].convert = expected == typekey.FLOAT ? scalar ? builtin.UNBOX_WIDE : builtin.WIDEN : scalar ? builtin.UNBOX_WIDE_BOX : builtin.WIDE_BOX
     return true
   }
-  if (b.byNode[id].target == builtin.HELD && typekey.base(stored(t, b, id)) == typekey.base(expected)) {
-    b.byNode[id].target = ""
-    b.byNode[id].ty = typekey.plain(b, expected)
+  if (t.nodes[id].target == builtin.HELD && typekey.base(stored(t, b, id)) == typekey.base(expected)) {
+    t.nodes[id].target = ""
+    t.nodes[id].ty = typekey.plain(b, expected)
     return true
   }
   if (actual == typekey.NONE ? typekey.form(expected) == typekey.OPTIONAL : typekey.optional(actual) == expected) {
-    b.byNode[id].convert = typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : 0
+    t.nodes[id].convert = typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : 0
     return true
   }
   const want = typekey.base(expected)
@@ -101,14 +101,14 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
   }
   const arm = records.held(t, b, expected, actual)
   if (arm >= 0) {
-    b.byNode[id].slot = arm
-    b.byNode[id].convert = b.byNode[id].convert == builtin.UNBOX ? builtin.UNBOX : builtin.WRAP
+    t.nodes[id].slot = arm
+    t.nodes[id].convert = t.nodes[id].convert == builtin.UNBOX ? builtin.UNBOX : builtin.WRAP
     return true
   }
   const into = records.copied(t, b, expected, actual, [])
   if (into >= 0) {
-    b.byNode[id].slot = into
-    b.byNode[id].convert = builtin.COPY
+    t.nodes[id].slot = into
+    t.nodes[id].convert = builtin.COPY
     return true
   }
   diag.reject(t, b, id, `use ${expected} here, not ${actual}`)
@@ -116,7 +116,7 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
 }
 
 function stored(t: schema.Tree, b: schema.Table, id: int): string {
-  return b.error != "" ? "" : nulls.declared(t, b, id)
+  return b.error != "" ? "" : nulls.declared(t, id)
 }
 
 function shaped(expected: string, kind: string): string {
@@ -196,19 +196,20 @@ function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 }
 
 function test(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
-  const node = t.nodes[id]
-  if (node.tag == tag.BINARY && (node.text == "&&" || node.text == "||")) {
-    const left = node.kids[0]
+  const text = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.BINARY && (text == "&&" || text == "||")) {
+    const left = kids[0]
     test(t, b, s, left)
-    let inner = scopes.branch(t, b, s, left, node.text == "&&")
-    test(t, b, inner, node.kids[1])
-    b.byNode[id].ty = typekey.BOOL
+    let inner = scopes.branch(t, b, s, left, text == "&&")
+    test(t, b, inner, kids[1])
+    t.nodes[id].ty = typekey.BOOL
     return
   }
   const actual = infer(t, b, s, id, "")
   const inside = typekey.plain(b, typekey.base(actual))
   if (typekey.form(actual) == typekey.OPTIONAL && (inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true))) {
-    b.byNode[id].convert = builtin.TESTED
+    t.nodes[id].convert = builtin.TESTED
   } else {
     fit(t, b, id, actual, typekey.BOOL)
   }
@@ -229,7 +230,7 @@ function whole(t: schema.Tree, b: schema.Table, ty: string, deep: bool): bool {
     }
     const fields = t.nodes[arm].kids
     const label = fields.length == 2 ? t.nodes[fields[0]].kids[0] : -1
-    if (label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && t.nodes[label].text == t.nodes[fields[1]].text && !(deep && whole(t, b, b.byNode[fields[1]].ty, false))) {
+    if (label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && t.nodes[label].text == t.nodes[fields[1]].text && !(deep && whole(t, b, t.nodes[fields[1]].ty, false))) {
       return false
     }
   }
@@ -249,15 +250,15 @@ function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const left = t.nodes[id].kids[0]
   let whole = infer(t, b, s, left, "")
-  if (emitwrite.keyed(t, b, left)) {
+  if (emitwrite.keyed(t, left)) {
     whole = typekey.optional(whole)
-    b.byNode[left].ty = typekey.plain(b, whole)
-    b.byNode[left].target = builtin.GET
+    t.nodes[left].ty = typekey.plain(b, whole)
+    t.nodes[left].target = builtin.GET
   }
-  if (typekey.form(whole) != typekey.OPTIONAL && b.byNode[left].convert == builtin.UNBOX && typekey.absent(stored(t, b, left))) {
+  if (typekey.form(whole) != typekey.OPTIONAL && t.nodes[left].convert == builtin.UNBOX && typekey.absent(stored(t, b, left))) {
     whole = stored(t, b, left)
-    b.byNode[left].ty = whole
-    b.byNode[left].convert = 0
+    t.nodes[left].ty = whole
+    t.nodes[left].convert = 0
   }
   if (typekey.form(whole) != typekey.OPTIONAL) {
     diag.reject(t, b, id, `put a value that may be null before ??, not ${whole}`)

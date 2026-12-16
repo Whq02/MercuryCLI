@@ -26,7 +26,7 @@ const ELL = 108
 
 type Signature = { params: string[], result: string, doors: string[], failures: string[] }
 
-function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
+function resolve(mut t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
   if (t.nodes[id].tag == tag.KIND_TYPE) {
     return STRING
   }
@@ -117,7 +117,7 @@ function doors(): string[] {
   return ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson"]
 }
 
-function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+function qualify(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
   const shape = form(spelling)
   if (shape == LIST) {
     const item = qualify(t, b, id, module, element(spelling))
@@ -182,7 +182,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   return ast.typeDeclNullable(t, decl) ? optional(qualified) : qualified
 }
 
-function record(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+function record(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
   const decl = parseInt(spelling.slice(1, spelling.length - 1))
   if (decl == null || decl < 0 || decl >= t.nodes.length || t.nodes[decl].tag != tag.TYPE_DECL) {
     diag.reject(t, b, id, "give the record a declared type here")
@@ -198,19 +198,19 @@ function record(t: schema.Tree, mut b: schema.Table, id: int, module: string, sp
     if (ty == "") {
       return ""
     }
-    b.byNode[field].ty = ty
+    t.nodes[field].ty = ty
     parts.push(t.nodes[field].text + ":" + (t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : ty))
   }
   const key = "{" + sorted(parts).join(",") + "}"
   if (!b.symbols.has(key)) {
     bindings.declare(t, b, key, decl)
-    b.byNode[decl].ty = key
-    b.byNode[arm].ty = key
+    t.nodes[decl].ty = key
+    t.nodes[arm].ty = key
   }
   return key
 }
 
-function member(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+function member(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
   const dot = spelling.indexOf(".\"")
   const owner = qualify(t, b, id, module, spelling.slice(0, dot))
   const name = labels(t, b, spelling.slice(dot + 1, spelling.length))[0]
@@ -229,11 +229,11 @@ function member(t: schema.Tree, mut b: schema.Table, id: int, module: string, sp
       return ""
     }
     const typeNode = t.nodes[field].kids[0]
-    let ty = t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : b.byNode[field].ty
+    let ty = t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : t.nodes[field].ty
     if (ty == "") {
-      b.byNode[field].ty = VOID
+      t.nodes[field].ty = VOID
       ty = resolve(t, b, typeNode, bindings.moduleOf(t, decl))
-      b.byNode[field].ty = ty
+      t.nodes[field].ty = ty
     }
     if (ty == VOID) {
       diag.reject(t, b, id, `give ${name} a type that does not name itself`)

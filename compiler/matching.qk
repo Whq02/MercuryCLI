@@ -100,7 +100,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return ""
     }
     const tests = parts.slice(0, parts.length - 1)
-    let inner = plain == typekey.STRING ? selected(t, b, s, kids[0], tests) : s
+    let inner = plain == typekey.STRING ? selected(t, s, kids[0], tests) : s
     for (const each of tests) {
       if (arms.length > 0) {
         record(t, b, inner, plain, arms, each, parts.length == 2, covered)
@@ -128,7 +128,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     let missing: string[] = []
     for (let k = 0; k < domain.length; k += 1) {
       if (!covered.has(domain[k])) {
-        missing.push(arms.length > 0 ? describe(t, b, arms[k]) : shown(plain, domain[k]))
+        missing.push(arms.length > 0 ? describe(t, arms[k]) : shown(plain, domain[k]))
       }
     }
     if (domain.length == 0 || missing.length > 0) {
@@ -145,9 +145,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return wanted
 }
 
-function selected(t: schema.Tree, b: schema.Table, s: schema.Scope, subject: int, tests: int[]): schema.Scope {
+function selected(t: schema.Tree, s: schema.Scope, subject: int, tests: int[]): schema.Scope {
   if (tests.length == 0 || t.nodes[subject].tag != tag.NAME) { return s }
-  const decl = b.byNode[subject].ref
+  const decl = t.nodes[subject].ref
   if (decl < 0 || (t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.PARAM)) { return s }
   let labels: string[] = []
   for (const test of tests) {
@@ -196,7 +196,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     fresh = fresh || !covered.has(String(each))
   }
   if (!fresh) {
-    diag.reject(t, b, id, chosen.length == 0 ? `no arm of ${ty} fits this pattern; use one of ${records.fields(t, b, arms, [], false)}` : "remove this pattern: an earlier one matches it")
+    diag.reject(t, b, id, chosen.length == 0 ? `no arm of ${ty} fits this pattern; use one of ${records.fields(t, arms, [], false)}` : "remove this pattern: an earlier one matches it")
     return
   }
   let open = false
@@ -207,14 +207,14 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     let first = -1
     for (const each of chosen) {
       const found = records.find(t, t.nodes[each].kids, name)
-      if (first >= 0 && b.byNode[found].ty != b.byNode[first].ty) {
+      if (first >= 0 && t.nodes[found].ty != t.nodes[first].ty) {
         diag.reject(t, b, entry, `narrow this pattern: ${name} has two types in ${ty}`)
         return
       }
       first = found
     }
     open = open || !bound && !fixed(t, chosen, name)
-    const field = b.byNode[first].ty
+    const field = t.nodes[first].ty
     if (bound) {
       scopes.bind(t, b, s, value, field)
     } else if (typekey.scalar(typekey.plain(b, field)) || typekey.plain(b, field) == typekey.STRING) {
@@ -283,7 +283,7 @@ function fixed(t: schema.Tree, chosen: int[], name: string): bool {
   return true
 }
 
-function describe(t: schema.Tree, b: schema.Table, id: int): string {
+function describe(t: schema.Tree, id: int): string {
   let each: string[] = []
   for (const field of t.nodes[id].kids) {
     const label = t.nodes[field].kids[0]
@@ -291,7 +291,7 @@ function describe(t: schema.Tree, b: schema.Table, id: int): string {
       each.push(`${t.nodes[field].text}: "${t.nodes[label].text}"`)
     }
   }
-  return each.length == 0 ? records.fields(t, b, [id], [], false) : `{ ${each.join(", ")} }`
+  return each.length == 0 ? records.fields(t, [id], [], false) : `{ ${each.join(", ")} }`
 }
 
 function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
@@ -331,7 +331,7 @@ function flow(t: schema.Tree, b: schema.Table, id: int): int {
 
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kids = t.nodes[id].kids
-  const ty = b.byNode[kids[0]].ty
+  const ty = t.nodes[kids[0]].ty
   const arms = members(t, b, ty)
   const held = ilist.temp(p)
   const done = ilist.label(p)
@@ -406,11 +406,11 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
     if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
-        emitexpr.shared(p, b.byNode[value].ty)
-        ilist.save(p, b.byNode[value].slot)
+        emitexpr.shared(p, t.nodes[value].ty)
+        ilist.save(p, t.nodes[value].slot)
       } else {
         emitexpr.value(t, b, p, value)
-        emitop.binary(p, "==", b.byNode[value].ty)
+        emitop.binary(p, "==", t.nodes[value].ty)
         ilist.zero(p, miss)
       }
     }

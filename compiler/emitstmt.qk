@@ -8,9 +8,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.CONST_DECL:
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       if (!fresh.value(t, b, t.nodes[id].kids[1])) {
-        emitexpr.shared(p, b.byNode[id].ty)
+        emitexpr.shared(p, t.nodes[id].ty)
       }
-      ilist.save(p, b.byNode[id].slot)
+      ilist.save(p, t.nodes[id].slot)
     case tag.ASSIGN:
       emitwrite.assign(t, b, p, id)
     case tag.IF_STMT:
@@ -22,12 +22,12 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         entry.give(t, b, p, t.nodes[id].kids[0])
       }
       for (let i = p.exits.length - 1; i >= 0; i -= 1) {
-        emitloop.release(t, b, p, p.exits[i])
+        emitloop.release(t, p, p.exits[i])
       }
       ilist.finish(p)
     case tag.CALL_STMT:
       const call = t.nodes[id].kids[0]
-      if (b.byNode[call].target == builtin.POP) {
+      if (t.nodes[call].target == builtin.POP) {
         emitbuiltin.pop(t, b, p, call, false)
       } else {
         emitexpr.value(t, b, p, call)
@@ -83,13 +83,13 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   for (const clause of ast.tryStmtHandlers(t, id)) {
     const next = ilist.label(p)
     ilist.dup(p)
-    ilist.save(p, b.byNode[clause].slot)
+    ilist.save(p, t.nodes[clause].slot)
     ilist.number(p, 0)
-    for (const key of typekey.members(b.byNode[clause].ty)) {
+    for (const key of typekey.members(t.nodes[clause].ty)) {
       const decl = b.symbols.get(key)
       if (decl != null) {
         for (const arm of ast.typeDeclArms(t, decl)) {
-          ilist.load(p, b.byNode[clause].slot)
+          ilist.load(p, t.nodes[clause].slot)
           ilist.read(p)
           ilist.shape(p, arm)
           ilist.binary(p, "==")

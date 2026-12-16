@@ -1,8 +1,8 @@
 function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].kids[0]
   const source = t.nodes[id].kids[1]
-  const convert = b.byNode[source].convert
-  const ty = convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE ? typekey.FLOAT : b.byNode[source].ty
+  const convert = t.nodes[source].convert
+  const ty = convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE ? typekey.FLOAT : t.nodes[source].ty
   const operator = t.nodes[id].text
   const op = operator.slice(0, operator.length - 1)
   if (t.nodes[target].tag == tag.NAME) {
@@ -11,17 +11,17 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (!fresh.value(t, b, source)) {
         emitexpr.shared(p, ty)
       }
-    } else if (b.byNode[id].target != "") {
+    } else if (t.nodes[id].target != "") {
       ilist.heap(p)
-      current(t, b, p, target)
+      current(t, p, target)
       emitexpr.value(t, b, p, source)
-      ilist.call(p, b.byNode[id].target, 3)
+      ilist.call(p, t.nodes[id].target, 3)
     } else {
-      current(t, b, p, target)
+      current(t, p, target)
       emitexpr.value(t, b, p, source)
       emitop.binary(p, op, ty)
     }
-    rebind(t, b, p, target)
+    rebind(t, p, target)
   } else if (operator == "=") {
     emitexpr.value(t, b, p, source)
     if (!fresh.value(t, b, source)) {
@@ -42,29 +42,29 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const root = t.nodes[id].tag == tag.NAME
-  if (root && !forwarded(t, b, id)) {
+  if (root && !forwarded(t, id)) {
     ilist.heap(p)
-    current(t, b, p, id)
-    emitexpr.some(p, b.byNode[id].ty)
+    current(t, p, id)
+    emitexpr.some(p, t.nodes[id].ty)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
     ilist.dup(p)
-    rebind(t, b, p, id)
+    rebind(t, p, id)
   } else {
     if (root) {
-      pointer(t, b, p, id)
+      pointer(t, p, id)
     } else {
       locate(t, b, p, id)
       if (!direct(t, b, id)) {
         ilist.call(p, access(t, id, "spot"), 2)
       }
     }
-    if (typekey.absent(b.byNode[id].ty)) {
+    if (typekey.absent(t.nodes[id].ty)) {
       ilist.dup(p)
       ilist.read(p)
       ilist.call(p, "rt_fail.some", 1)
       ilist.drop(p)
     }
-    if (!keyed(t, b, id)) {
+    if (!keyed(t, id)) {
       ilist.heap(p)
       ilist.swap(p)
     }
@@ -72,11 +72,11 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   }
 }
 
-function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (forwarded(t, b, id)) {
-    pointer(t, b, p, id)
+function address(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (forwarded(t, id)) {
+    pointer(t, p, id)
   } else {
-    ilist.address(p, slot(b, id))
+    ilist.address(p, slot(t, id))
   }
 }
 
@@ -108,18 +108,18 @@ function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, v
   if (at >= 0) {
     emitexpr.fill(t, b, p, arms(t, b, id), at, value)
   } else if (direct(t, b, id)) {
-    if (typekey.heap(b.byNode[id].ty) && (value < 0 || !fresh.value(t, b, value))) {
+    if (typekey.heap(t.nodes[id].ty) && (value < 0 || !fresh.value(t, b, value))) {
       ilist.call(p, "rt_share.mark", 1)
     }
     ilist.put(p)
   } else {
-    ilist.call(p, access(t, id, "set"), keyed(t, b, id) ? 4 : 3)
+    ilist.call(p, access(t, id, "set"), keyed(t, id) ? 4 : 3)
     ilist.drop(p)
   }
 }
 
 function direct(t: schema.Tree, b: schema.Table, id: int): bool {
-  return settled(t, b, id) >= 0 || t.nodes[id].tag == tag.INDEX && !keyed(t, b, id)
+  return settled(t, b, id) >= 0 || t.nodes[id].tag == tag.INDEX && !keyed(t, id)
 }
 
 function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -136,12 +136,12 @@ function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     }
   } else {
-    if (keyed(t, b, id)) {
+    if (keyed(t, id)) {
       ilist.heap(p)
     }
     mutable(t, b, p, t.nodes[id].kids[0])
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
-    if (!keyed(t, b, id)) {
+    if (!keyed(t, id)) {
       ilist.call(p, "rt_list.spot", 2)
     }
   }
@@ -154,61 +154,61 @@ function access(t: schema.Tree, id: int, verb: string): string {
   return verb == "set" ? "rt_map.set" : verb == "get" ? "rt_lookup.at" : "rt_lookup.spot"
 }
 
-function keyed(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[id].tag == tag.INDEX && typekey.form(b.byNode[t.nodes[id].kids[0]].ty) == typekey.MAP
+function keyed(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.INDEX && typekey.form(t.nodes[t.nodes[id].kids[0]].ty) == typekey.MAP
 }
 
 function arms(t: schema.Tree, b: schema.Table, id: int): int[] {
-  return emitexpr.arms(t, b, b.byNode[t.nodes[id].kids[0]].ty)
+  return emitexpr.arms(t, b, t.nodes[t.nodes[id].kids[0]].ty)
 }
 
 function settled(t: schema.Tree, b: schema.Table, id: int): int {
   if (t.nodes[id].tag != tag.MEMBER) {
     return -1
   }
-  return emitexpr.settled(t, b, arms(t, b, id), t.nodes[id].text)
+  return emitexpr.settled(t, arms(t, b, id), t.nodes[id].text)
 }
 
-function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (forwarded(t, b, id)) {
-    pointer(t, b, p, id)
+function current(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (forwarded(t, id)) {
+    pointer(t, p, id)
     ilist.read(p)
   } else {
-    ilist.load(p, slot(b, id))
+    ilist.load(p, slot(t, id))
   }
-  if (b.byNode[id].target == appends.SHARE) {
+  if (t.nodes[id].target == appends.SHARE) {
     ilist.call(p, "rt_share.mark", 1)
   }
 }
 
-function rebind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (forwarded(t, b, id)) {
-    pointer(t, b, p, id)
+function rebind(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (forwarded(t, id)) {
+    pointer(t, p, id)
     ilist.swap(p)
     ilist.put(p)
   } else {
-    ilist.save(p, slot(b, id))
+    ilist.save(p, slot(t, id))
   }
 }
 
-function forwarded(t: schema.Tree, b: schema.Table, id: int): bool {
-  const kind = t.nodes[b.byNode[id].ref].tag
+function forwarded(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[t.nodes[id].ref].tag
   return kind == tag.MUT_PARAM || kind == tag.MEMORY
 }
 
-function pointer(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (t.nodes[b.byNode[id].ref].tag == tag.MEMORY) {
+function pointer(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (t.nodes[t.nodes[id].ref].tag == tag.MEMORY) {
     ilist.heap(p)
     ilist.number(p, layout.MEMORY)
     ilist.binary(p, "+")
     ilist.read(p)
-    ilist.number(p, 8 * slot(b, id))
+    ilist.number(p, 8 * slot(t, id))
     ilist.binary(p, "+")
   } else {
-    ilist.load(p, slot(b, id))
+    ilist.load(p, slot(t, id))
   }
 }
 
-function slot(b: schema.Table, id: int): int {
-  return b.byNode[b.byNode[id].ref].slot
+function slot(t: schema.Tree, id: int): int {
+  return t.nodes[t.nodes[id].ref].slot
 }

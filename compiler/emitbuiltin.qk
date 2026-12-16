@@ -1,5 +1,5 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const target = b.byNode[id].target
+  const target = t.nodes[id].target
   const row = doortable.called(t.doors, target)
   if (row.operation != 0 || row.call != "") {
     door(t, b, p, id, row)
@@ -12,12 +12,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       lists.bounds(t, b, p, id)
-      runtime(p, held(t, b, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
+      runtime(p, held(t, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
     case builtin.GET:
       ilist.heap(p)
       subject(t, b, p, id)
       operands(t, b, p, id)
-      ilist.number(p, typekey.scalar(typekey.value(held(t, b, id))) ? 1 : 0)
+      ilist.number(p, typekey.scalar(typekey.value(held(t, id))) ? 1 : 0)
       runtime(p, "rt_lookup", "get", 4)
     case builtin.SET:
       ilist.heap(p)
@@ -45,11 +45,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.INDEX:
       search(t, b, p, id, "find", "findFrom")
     case builtin.POP:
-      pop(t, b, p, id, typekey.scalar(typekey.element(held(t, b, id))))
+      pop(t, b, p, id, typekey.scalar(typekey.element(held(t, id))))
     case builtin.STRING:
       ilist.heap(p)
       operands(t, b, p, id)
-      runtime(p, b.byNode[ast.callArguments(t, id)[0]].ty == typekey.FLOAT ? "rt_real" : "rt_num", "text", 2)
+      runtime(p, t.nodes[ast.callArguments(t, id)[0]].ty == typekey.FLOAT ? "rt_real" : "rt_num", "text", 2)
     case builtin.KEYS:
       ilist.heap(p)
       subject(t, b, p, id)
@@ -68,7 +68,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_num", "whole", 2)
     case builtin.NAN:
       operands(t, b, p, id)
-      if (b.byNode[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
+      if (t.nodes[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
         runtime(p, "rt_num", "unordered", 1)
       } else {
         ilist.drop(p)
@@ -214,16 +214,16 @@ function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxe
 function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const r = receiver(t, id)
   emitexpr.value(t, b, p, r)
-  emitexpr.some(p, b.byNode[r].ty)
+  emitexpr.some(p, t.nodes[r].ty)
 }
 
 function span(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (b.byNode[id].target == builtin.SLICE) {
+  if (t.nodes[id].target == builtin.SLICE) {
     subject(t, b, p, id)
     lists.bounds(t, b, p, id)
   } else {
     emitexpr.value(t, b, p, id)
-    emitexpr.some(p, b.byNode[id].ty)
+    emitexpr.some(p, t.nodes[id].ty)
     ilist.number(p, 0)
     ilist.number(p, 0x7fffffffffffffff)
   }
@@ -236,8 +236,8 @@ function edit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, nam
   runtime(p, "rt_text", name, 3)
 }
 
-function held(t: schema.Tree, b: schema.Table, id: int): string {
-  return typekey.base(b.byNode[receiver(t, id)].ty)
+function held(t: schema.Tree, id: int): string {
+  return typekey.base(t.nodes[receiver(t, id)].ty)
 }
 
 function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -259,9 +259,9 @@ function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (ast.callArguments(t, id).length == 1) {
     ilist.number(p, 0)
   }
-  const element = typekey.element(held(t, b, id))
+  const element = typekey.element(held(t, id))
   if (element == typekey.FLOAT) {
-    ilist.number(p, b.byNode[id].target == builtin.CONTAINS ? 1 : 0)
+    ilist.number(p, t.nodes[id].target == builtin.CONTAINS ? 1 : 0)
     runtime(p, "rt_num", "find", 4)
   } else {
     ilist.number(p, typekey.scalar(element) ? 0 : 1)

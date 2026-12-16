@@ -2,7 +2,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const op = t.nodes[id].text
   if (t.nodes[id].tag == tag.UNARY) {
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
-    if (b.byNode[id].ty == typekey.FLOAT) {
+    if (t.nodes[id].ty == typekey.FLOAT) {
       ilist.number(p, 0x8000000000000000)
       ilist.binary(p, "^")
     } else {
@@ -33,8 +33,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const absent = ilist.label(p)
     const done = ilist.label(p)
     const left = t.nodes[id].kids[0]
-    const scalar = typekey.scalar(b.byNode[id].ty)
-    if (scalar && slotted(t, b, left)) {
+    const scalar = typekey.scalar(t.nodes[id].ty)
+    if (scalar && slotted(t, left)) {
       emitbuiltin.subject(t, b, p, left)
       emitbuiltin.operands(t, b, p, left)
       ilist.call(p, "rt_lookup.slot", 2)
@@ -54,17 +54,17 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.drop(p)
     matching.run(t, b, p, false, t.nodes[id].kids[1])
     ilist.here(p, done)
-  } else if (joins.joined(t, b, id)) {
+  } else if (joins.joined(t, id)) {
     joins.value(t, b, p, id)
   } else {
     const left = t.nodes[id].kids[0]
     const right = t.nodes[id].kids[1]
-    const lt = b.byNode[left].ty
-    const rt = b.byNode[right].ty
+    const lt = t.nodes[left].ty
+    const rt = t.nodes[right].ty
     if ((op == "==" || op == "!=") && lt == typekey.STRING && rt == typekey.STRING) {
-      const fixed = short(t, b, left) >= 0 ? short(t, b, left) : short(t, b, right)
+      const fixed = short(t, left) >= 0 ? short(t, left) : short(t, right)
       if (fixed >= 0) {
-        emitexpr.value(t, b, p, short(t, b, left) >= 0 ? right : left)
+        emitexpr.value(t, b, p, short(t, left) >= 0 ? right : left)
         spelled(p, t.nodes[fixed].text, op)
         return
       }
@@ -76,12 +76,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function short(t: schema.Tree, b: schema.Table, id: int): int {
+function short(t: schema.Tree, id: int): int {
   let found = id
-  if ((t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER) && b.byNode[id].convert == 0 && b.byNode[id].target == "" && b.byNode[id].ref >= 0 && t.nodes[b.byNode[id].ref].tag == tag.GLOBAL) {
-    found = t.nodes[b.byNode[id].ref].kids[1]
+  if ((t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER) && t.nodes[id].convert == 0 && t.nodes[id].target == "" && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.GLOBAL) {
+    found = t.nodes[t.nodes[id].ref].kids[1]
   }
-  return t.nodes[found].tag == tag.STRING_LIT && b.byNode[found].convert == 0 && t.nodes[found].text.length <= 8 ? found : -1
+  return t.nodes[found].tag == tag.STRING_LIT && t.nodes[found].convert == 0 && t.nodes[found].text.length <= 8 ? found : -1
 }
 
 function spelled(mut p: schema.Piece, text: string, op: string) {
@@ -103,8 +103,8 @@ function spelled(mut p: schema.Piece, text: string, op: string) {
   }
 }
 
-function slotted(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[id].tag == tag.CALL && b.byNode[id].target == builtin.GET && b.byNode[id].convert == 0 && typekey.scalar(typekey.value(emitbuiltin.held(t, b, id)))
+function slotted(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.GET && t.nodes[id].convert == 0 && typekey.scalar(typekey.value(emitbuiltin.held(t, id)))
 }
 
 function binary(mut p: schema.Piece, op: string, ty: string) {

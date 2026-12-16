@@ -9,12 +9,12 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return ""
   }
   const ty = expressions.infer(t, b, s, call, "")
-  const fn = b.byNode[call].ref
+  const fn = t.nodes[call].ref
   if (fn < 0 || t.nodes[fn].tag != tag.FN) {
     diag.reject(t, b, call, SHAPE)
     return ty
   }
-  const name = b.byNode[call].target
+  const name = t.nodes[call].target
   for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
     if (t.nodes[param].tag == tag.MUT_PARAM) {
       diag.reject(t, b, call, "pass every argument by value to an arena call: " + name + " takes " + t.nodes[param].text + " as mut")
@@ -34,22 +34,22 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return ty
 }
 
-function verify(t: schema.Tree, mut b: schema.Table) {
+function verify(mut t: schema.Tree, mut b: schema.Table) {
   for (const id of t.arenas) {
     const call = t.nodes[id].kids[0]
-    reach(t, b, call, b.byNode[call].ref)
-    b.byNode[id].target = t.spawning ? "" : RUNTIME
+    reach(t, b, call, t.nodes[call].ref)
+    t.nodes[id].target = t.spawning ? "" : RUNTIME
   }
 }
 
-function reach(t: schema.Tree, mut b: schema.Table, call: int, root: int) {
+function reach(mut t: schema.Tree, mut b: schema.Table, call: int, root: int) {
   let seen: Map<int, bool> = new Map()
   let queue = [root]
   seen.set(root, true)
   for (let i = 0; i < queue.length && b.error == ""; i += 1) {
     const fn = queue[i]
     if (ast.isDoor(t, fn)) {
-      diag.reject(t, b, call, "keep door functions out of an arena call: " + b.byNode[call].target + " reaches " + t.nodes[fn].text)
+      diag.reject(t, b, call, "keep door functions out of an arena call: " + t.nodes[call].target + " reaches " + t.nodes[fn].text)
       return
     }
     let nodes = [t.nodes[fn].kids[3]]
@@ -57,10 +57,10 @@ function reach(t: schema.Tree, mut b: schema.Table, call: int, root: int) {
       const node = nodes[k]
       const kind = t.nodes[node].tag
       if (kind == tag.CALL || kind == tag.FOR_OF) {
-        enter(t, seen, queue, b.byNode[node].ref)
+        enter(t, seen, queue, t.nodes[node].ref)
       }
       if (kind == tag.FOR_OF) {
-        enter(t, seen, queue, bindings.found(b, b.byNode[node].target))
+        enter(t, seen, queue, bindings.found(b, t.nodes[node].target))
       }
       for (const kid of t.nodes[node].kids) {
         if (kid >= 0) {
@@ -80,7 +80,7 @@ function enter(t: schema.Tree, mut seen: Map<int, bool>, mut queue: int[], fn: i
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const call = t.nodes[id].kids[0]
-  if (b.byNode[id].target != RUNTIME) {
+  if (t.nodes[id].target != RUNTIME) {
     emitexpr.value(t, b, p, call)
     return
   }
@@ -89,7 +89,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.drop(p)
   ilist.heap(p)
   emitexpr.value(t, b, p, call)
-  ilist.number(p, typekey.heap(b.byNode[call].ty) ? 1 : 0)
+  ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
   ilist.call(p, "rt_arena.close", 3)
 }
 

@@ -1,5 +1,5 @@
 function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
-  b.byNode[id].target = builtin.PUSH
+  t.nodes[id].target = builtin.PUSH
   const args = ast.callArguments(t, id)
   if (args.length == 0) {
     diag.reject(t, b, id, "push at least one item, as in xs.push(x)")
@@ -15,7 +15,7 @@ function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
-  b.byNode[id].target = builtin.CONCAT
+  t.nodes[id].target = builtin.CONCAT
   const item = typekey.element(ty)
   for (const arg of ast.callArguments(t, id)) {
     const kind = t.nodes[arg].tag
@@ -59,7 +59,7 @@ function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const args = ast.callArguments(t, id)
   if (args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY) {
     emitwrite.mutable(t, b, p, list)
-    add(t, b, p, typekey.base(b.byNode[list].ty), args[0])
+    add(t, b, p, typekey.base(t.nodes[list].ty), args[0])
     return
   }
   ilist.heap(p)
@@ -67,13 +67,13 @@ function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (args.length == 1) {
     emitexpr.value(t, b, p, t.nodes[args[0]].kids[0])
   } else {
-    gather(t, b, p, typekey.base(b.byNode[list].ty), args)
+    gather(t, b, p, typekey.base(t.nodes[list].ty), args)
   }
   ilist.call(p, "rt_list.extend", 3)
 }
 
 function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const ty = b.byNode[id].ty
+  const ty = t.nodes[id].ty
   const list = t.nodes[t.nodes[id].kids[0]].kids[0]
   const args = ast.callArguments(t, id)
   make(p, ty, args.length + 1)
@@ -81,11 +81,11 @@ function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.heap(p)
   ilist.swap(p)
   emitexpr.value(t, b, p, list)
-  emitexpr.some(p, b.byNode[list].ty)
+  emitexpr.some(p, t.nodes[list].ty)
   ilist.call(p, "rt_list.spread", 3)
   ilist.drop(p)
   for (const arg of args) {
-    put(t, b, p, ty, arg, b.byNode[arg].ty == ty)
+    put(t, b, p, ty, arg, t.nodes[arg].ty == ty)
   }
 }
 
@@ -141,7 +141,7 @@ function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, i
 
 function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, id: int) {
   emitexpr.value(t, b, p, id)
-  if (typekey.heap(typekey.element(ty)) && !(fresh.held(b.byNode[id].ty) && fresh.value(t, b, id))) {
+  if (typekey.heap(typekey.element(ty)) && !(fresh.held(t.nodes[id].ty) && fresh.value(t, b, id))) {
     ilist.call(p, "rt_share.mark", 1)
   }
 }

@@ -1,4 +1,4 @@
-function lower(t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
+function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
   if (!t.spawning) {
     return false
   }
@@ -342,7 +342,7 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.number(q, named)
   ilist.call(q, "rt_job.begin", 6)
   ilist.drop(q)
-  jobemit.shapes(t, b, q)
+  jobemit.shapes(t, q)
   ilist.jump(q, top)
   for (const name of codes.keys()) {
     stops.push(ilist.label(q))

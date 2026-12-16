@@ -12,7 +12,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       if (args.length == 1) {
         const ty = expressions.infer(t, b, s, args[0], "")
         if (ty != typekey.FLOAT) { expressions.fit(t, b, args[0], ty, typekey.INT) }
-        b.byNode[id].target = builtin.STRING
+        t.nodes[id].target = builtin.STRING
         return typekey.STRING
       }
       return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
@@ -52,8 +52,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (owner == "Number" && name == "isNaN") {
       apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
       for (const arg of ast.callArguments(t, id)) {
-        if (typekey.absent(b.byNode[arg].ty)) {
-          diag.reject(t, b, arg, `test ${b.byNode[arg].ty} against null first: null is never a number`)
+        if (typekey.absent(t.nodes[arg].ty)) {
+          diag.reject(t, b, arg, `test ${t.nodes[arg].ty} against null first: null is never a number`)
         }
       }
       return typekey.BOOL
@@ -118,7 +118,7 @@ function character(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope,
   if (byte && t.nodes[id].kids.length == 2) {
     const arg = t.nodes[id].kids[1]
     if (t.nodes[arg].tag == tag.ENTRY) {
-      b.byNode[id].target = builtin.CODES
+      t.nodes[id].target = builtin.CODES
       expressions.infer(t, b, s, t.nodes[arg].kids[0], typekey.list(typekey.INT))
       return typekey.STRING
     }
@@ -148,7 +148,7 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     if (written) {
       let takes: string[] = []
       for (const param of params) {
-        takes.push(b.byNode[param].ty)
+        takes.push(t.nodes[param].ty)
       }
       forms.push({ name: op, takes: takes, target: "#" + plain.name, gives: plain.gives })
     }
@@ -179,7 +179,7 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     return row.gives
   }
   const args = ast.callArguments(t, id)
-  b.byNode[id].target = "#" + op
+  t.nodes[id].target = "#" + op
   if (args.length == 0 || args.length > 2) {
     overloads.refuse(t, b, id, overloads.optional(op, row.takes, options, "#" + op, row.gives))
     return row.gives
@@ -196,7 +196,7 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
       return row.gives
     }
     if (value >= 0) {
-      b.byNode[id].target = "#" + op + ".timed"
+      t.nodes[id].target = "#" + op + ".timed"
       expressions.infer(t, b, s, value, typekey.INT)
     }
     if (vars >= 0) {
@@ -334,7 +334,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "values":
         return apply(t, b, s, id, name, [], "#" + name, typekey.list(name == "keys" ? keyType : typekey.value(ty)))
       case "entries":
-        if (b.byNode[id].target != builtin.ENTRIES) {
+        if (t.nodes[id].target != builtin.ENTRIES) {
           diag.reject(t, b, id, "take a map's entries with for (const [key, value] of m)")
         }
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
@@ -357,10 +357,10 @@ function reply(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, t
   const tok = t.nodes[id].tok
   t.nodes[id].kids = [ast.add(t, tag.MEMBER, helper, tok, [ast.add(t, tag.NAME, "network", tok, t.emptyKids)]), t.nodes[t.nodes[id].kids[0]].kids[0]]
   bindings.note(t, b)
-  b.byNode[id].target = b.byNode[fn].target
-  b.byNode[id].ref = fn
-  b.byNode[id].ty = b.byNode[fn].ty
-  return b.byNode[fn].ty
+  t.nodes[id].target = t.nodes[fn].target
+  t.nodes[id].ref = fn
+  t.nodes[id].ty = t.nodes[fn].ty
+  return t.nodes[fn].ty
 }
 
 function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {

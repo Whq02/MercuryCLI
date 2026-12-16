@@ -1,5 +1,5 @@
-function counted(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[id].tag == tag.CALL && b.byNode[id].target == builtin.RANGE
+function counted(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.RANGE
 }
 
 function range(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -51,7 +51,7 @@ function steps(t: schema.Tree, b: schema.Table, mut p: schema.Piece, call: int, 
     ilist.drop(p)
   } else {
     ilist.load(p, at)
-    ilist.save(p, b.byNode[loop].slot)
+    ilist.save(p, t.nodes[loop].slot)
     emitloop.enclose(t, b, p, t.nodes[loop].kids[1], ilist.label(p), done)
   }
   ilist.load(p, at)
@@ -88,7 +88,7 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const done = ilist.label(p)
   emitbuiltin.subject(t, b, p, id)
   if (emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
-    emitexpr.shared(p, b.byNode[receiver].ty)
+    emitexpr.shared(p, t.nodes[receiver].ty)
   }
   ilist.save(p, list)
   emitexpr.value(t, b, p, offset)
@@ -109,7 +109,7 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.zero(p, outside)
   item(p, list, index)
   ilist.read(p)
-  if (typekey.scalar(typekey.element(emitbuiltin.held(t, b, id)))) {
+  if (typekey.scalar(typekey.element(emitbuiltin.held(t, id)))) {
     emitexpr.box(p)
   }
   ilist.jump(p, done)

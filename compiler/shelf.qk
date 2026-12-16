@@ -225,7 +225,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
         if (t.nodes[root].tag == tag.FN) {
           const p = lower.lowered(t, b, root)
           stringOut(bytes, p.name)
-          stringsOut(bytes, needs.failures(t, b, root))
+          stringsOut(bytes, needs.failures(t, root))
           const mark = bytes.length
           bytebuf.u32(bytes, 0)
           if (!body(bytes, words, arms, order, p)) {

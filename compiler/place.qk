@@ -23,39 +23,39 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   if (kind == tag.MEMBER) {
     const ty = field(t, b, id, owner)
-    return whole ? ty : nulls.known(t, b, s, id, ty)
+    return whole ? ty : nulls.known(t, s, id, ty)
   }
   const keyed = typekey.form(owner) == typekey.MAP
   if (!keyed && typekey.form(owner) != typekey.LIST) {
     return refuse(t, b, id, `change elements by index only in a list or a map; ${owner} is neither`)
   }
   expressions.infer(t, b, s, t.nodes[id].kids[1], keyed ? typekey.key(owner) : typekey.INT)
-  b.byNode[id].ty = keyed ? typekey.value(owner) : typekey.element(owner)
-  return b.byNode[id].ty
+  t.nodes[id].ty = keyed ? typekey.value(owner) : typekey.element(owner)
+  return t.nodes[id].ty
 }
 
-function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, op: string): string {
+function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, op: string): string {
   const name = t.nodes[id].text
   const found = s.names.get(t.nodes[id].name)
   if (found != null) {
     const kind = t.nodes[found].tag
-    if (closures.captured(t, b, s.fn, found)) {
+    if (closures.captured(t, s.fn, found)) {
       return refuse(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
     }
     const arrow = t.nodes[s.fn].tag == tag.ARROW
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {
-      b.byNode[id].ref = found
+      t.nodes[id].ref = found
       if (op != "=" || kind == tag.MUT_PARAM) {
-        b.byNode[found].used = true
+        t.nodes[found].used = true
       }
-      b.byNode[id].ty = b.byNode[found].ty
+      t.nodes[id].ty = t.nodes[found].ty
       if (!whole) {
         const narrowed = s.narrow.get(found)
-        if (narrowed != null && !scopes.held(t, b, b.byNode[found].ty, narrowed)) {
-          b.byNode[id].ty = narrowed
+        if (narrowed != null && !scopes.held(t, b, t.nodes[found].ty, narrowed)) {
+          t.nodes[id].ty = narrowed
         }
       }
-      return b.byNode[id].ty
+      return t.nodes[id].ty
     }
     if (kind == tag.PARAM) {
       return refuse(t, b, id, arrow ? `copy ${name} into a let to change it: an arrow's parameters never change` : `mark parameter ${name} mut to change it`)
@@ -68,7 +68,7 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
   return refuse(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
 }
 
-function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): string {
+function field(mut t: schema.Tree, mut b: schema.Table, id: int, owner: string): string {
   const name = t.nodes[id].text
   let ty = ""
   for (const decl of tagged.decls(t, b, typekey.base(owner))) {
@@ -79,10 +79,10 @@ function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): str
             return refuse(t, b, id, `build a new record instead of changing ${name}`)
           }
           if (ty == "") {
-            ty = b.byNode[each].ty
-            b.byNode[id].ref = each
+            ty = t.nodes[each].ty
+            t.nodes[id].ref = each
           }
-          if (ty != b.byNode[each].ty) {
+          if (ty != t.nodes[each].ty) {
             return refuse(t, b, id, `give ${name} one type in every arm of ${owner}`)
           }
         }
@@ -92,11 +92,11 @@ function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): str
   if (ty == "") {
     return refuse(t, b, id, `${owner} has no field ${name} to change`)
   }
-  b.byNode[id].ty = ty
+  t.nodes[id].ty = ty
   return ty
 }
 
-function refuse(t: schema.Tree, mut b: schema.Table, id: int, fix: string): string {
+function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string): string {
   diag.reject(t, b, id, fix)
   return ""
 }

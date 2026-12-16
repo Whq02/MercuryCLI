@@ -1,7 +1,7 @@
-function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
+function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   const file = syntax.unit(t, t.nodes[id].tok)
   let s: schema.Scope = { module: t.files[file].name, unit: file, root: id, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
-  b.byNode[id].slot = 0
+  t.nodes[id].slot = 0
   if (ast.isDoor(t, id)) {
     for (const root of t.roots) {
       if (t.nodes[root].tag == tag.MEMORY && bindings.moduleOf(t, root) == s.module) {
@@ -10,12 +10,12 @@ function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
     }
   }
   for (const p of t.nodes[t.nodes[id].kids[0]].kids) {
-    bind(t, b, s, p, b.byNode[p].ty)
+    bind(t, b, s, p, t.nodes[p].ty)
   }
   return s
 }
 
-function bind(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string) {
+function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string) {
   const name = t.nodes[id].text
   if (reserved(name)) {
     diag.reject(t, b, id, "rename " + name + ": it is a reserved word")
@@ -26,9 +26,9 @@ function bind(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
     b.locals.push(id)
   }
   s.names.set(t.nodes[id].name, id)
-  b.byNode[id].ty = ty
-  b.byNode[id].slot = b.byNode[s.fn].slot
-  b.byNode[s.fn].slot += 1
+  t.nodes[id].ty = ty
+  t.nodes[id].slot = t.nodes[s.fn].slot
+  t.nodes[s.fn].slot += 1
 }
 
 function reserved(word: string): bool {
@@ -52,45 +52,46 @@ function reserved(word: string): bool {
 }
 
 function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int, positive: bool): schema.Scope {
-  const node = t.nodes[condition]
-  if (node.tag == tag.UNARY && node.text == "!") {
+  const kind = t.nodes[condition].tag
+  const text = t.nodes[condition].text
+  if (kind == tag.UNARY && text == "!") {
     return branch(t, b, s, t.nodes[condition].kids[0], !positive)
   }
-  if (b.byNode[condition].convert == builtin.TESTED) {
-    return positive ? nulls.tested(t, b, s, condition) : s
+  if (t.nodes[condition].convert == builtin.TESTED) {
+    return positive ? nulls.tested(t, s, condition) : s
   }
-  if (node.tag == tag.CALL) {
+  if (kind == tag.CALL) {
     return positive ? guarded(t, b, s, condition) : s
   }
-  if (node.tag != tag.BINARY) {
+  if (kind != tag.BINARY) {
     return s
   }
   const left = t.nodes[condition].kids[0]
   const right = t.nodes[condition].kids[1]
-  if (node.text == "in") {
-    const ty = b.byNode[right].ty
+  if (text == "in") {
+    const ty = t.nodes[right].ty
     return positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0 ? narrowed(t, s, left, typekey.key(ty)) : s
   }
-  if (node.text == (positive ? "&&" : "||")) {
+  if (text == (positive ? "&&" : "||")) {
     return branch(t, b, branch(t, b, s, left, positive), right, positive)
   }
-  if (node.text == (positive ? "||" : "&&")) {
+  if (text == (positive ? "||" : "&&")) {
     return either(t, b, s, branch(t, b, s, left, positive), branch(t, b, s, right, positive))
   }
-  if (node.text == (positive ? "==" : "!=")) {
+  if (text == (positive ? "==" : "!=")) {
     return spelled(t, b, tagged.tested(t, b, tagged.tested(t, b, s, left, right), right, left), left, right)
   }
-  if (node.text != (positive ? "!=" : "==")) {
+  if (text != (positive ? "!=" : "==")) {
     return s
   }
   if (t.nodes[left].tag == tag.NONE_LIT) {
-    return nulls.tested(t, b, s, right)
+    return nulls.tested(t, s, right)
   }
-  return t.nodes[right].tag == tag.NONE_LIT ? nulls.tested(t, b, s, left) : s
+  return t.nodes[right].tag == tag.NONE_LIT ? nulls.tested(t, s, left) : s
 }
 
 function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): schema.Scope {
-  const fn = bindings.found(b, b.byNode[call].target)
+  const fn = bindings.found(b, t.nodes[call].target)
   const guard = fn < 0 ? -1 : ast.fnGuard(t, fn)
   if (guard < 0) {
     return s
@@ -100,7 +101,7 @@ function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): s
   const args = ast.callArguments(t, call)
   for (let i = 0; i < params.length; i += 1) {
     if (t.nodes[params[i]].text == name) {
-      return narrowed(t, s, args[i], b.byNode[guard].ty)
+      return narrowed(t, s, args[i], t.nodes[guard].ty)
     }
   }
   return s
@@ -139,7 +140,7 @@ function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, ri
     return s
   }
   const narrowed = s.narrow.get(decl)
-  if (typekey.plain(b, narrowed == null ? b.byNode[decl].ty : narrowed) != typekey.STRING) {
+  if (typekey.plain(b, narrowed == null ? t.nodes[decl].ty : narrowed) != typekey.STRING) {
     return s
   }
   let next = s
