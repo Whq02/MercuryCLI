@@ -10,13 +10,13 @@ const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x4011ffffe
-const WORD = 0x1740
-const PAIR = 0x2280
-const SCALAR = 0x100d80
+const KNOWN = 0x3004011ffffe
+const WORD = 0x200000001740
+const PAIR = 0x300000002280
+const SCALAR = 0x300000100d80
 const QUIET = 0x400105842
-const LINK = 0x700
-const OPEN = 7
+const LINK = 0x200000000700
+const ISSUES = 0x300000000080
 
 function begin(h: int, args: int, program: int): int {
   const count = load(args + layout.LENGTH)
@@ -92,7 +92,7 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
   }
   if (found != 0) {
     const value = (load(found + 16) == 3 && edge(found) - found >= 32) ? load(found + 24) : get(h, found + 16, edge(found))
-    if (operation == OPEN && value > 0 && rt_handles.retire(h, value) != 0) {
+    if (marks(ISSUES, operation) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
       return wrong()
     }
     return value

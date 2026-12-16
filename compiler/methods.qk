@@ -88,6 +88,10 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.INT, typekey.INT, typekey.INT], builtin.RECEIVE, typekey.list(typekey.INT))
     case "network.close":
       return apply(t, b, s, id, op, [typekey.INT], builtin.CLOSE, typekey.VOID)
+    case "network.listen":
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.INT], builtin.LISTEN, typekey.INT)
+    case "network.accept":
+      return apply(t, b, s, id, op, [typekey.INT, typekey.INT], builtin.ACCEPT, typekey.INT)
     case "clock.now":
       return apply(t, b, s, id, op, [], builtin.NOW, typekey.INT)
     case "clock.sleep":

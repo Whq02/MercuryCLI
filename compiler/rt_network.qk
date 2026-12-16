@@ -1,6 +1,7 @@
 const CHUNK = 65536
 const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
+const LISTENER = 0x4000000000000000
 
 function open(h: int, host: int, port: int, limit: int): int {
   const size = load(host + layout.LENGTH)
@@ -15,7 +16,7 @@ function open(h: int, host: int, port: int, limit: int): int {
 }
 
 function send(h: int, fd: int, bytes: int, limit: int): int {
-  const native = rt_handles.find(h, fd)
+  const native = connection(h, fd)
   if (native < 0) {
     return native
   }
@@ -45,7 +46,7 @@ function receive(h: int, fd: int, max: int, limit: int): int {
   if (max < 1) {
     return rt_fail.stop(8)
   }
-  const native = rt_handles.find(h, fd)
+  const native = connection(h, fd)
   if (native < 0) {
     return native
   }
@@ -69,5 +70,42 @@ function receive(h: int, fd: int, max: int, limit: int): int {
 
 function close(h: int, fd: int): int {
   const native = rt_handles.release(h, fd)
-  return native < 0 ? native : rt_os.netClose(native)
+  return native < 0 ? native : rt_os.netClose(native < LISTENER ? native : native - LISTENER)
+}
+
+function listen(h: int, host: int, port: int): int {
+  if (!loopback(host)) {
+    return -1
+  }
+  if (port < 1 || port > 65535) {
+    return -22
+  }
+  const fd = rt_os.netListen(h, port)
+  return fd < 0 ? fd : rt_handles.issue(h, fd + LISTENER)
+}
+
+function accept(h: int, fd: int, limit: int): int {
+  const native = rt_handles.find(h, fd)
+  if (native < LISTENER) {
+    return native < 0 ? native : -9
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const peer = rt_os.netAccept(h, native - LISTENER, limit < LONGEST ? limit : LONGEST)
+  return peer < 0 ? peer : rt_handles.issue(h, peer)
+}
+
+function connection(h: int, fd: int): int {
+  const native = rt_handles.find(h, fd)
+  return native < LISTENER ? native : -9
+}
+
+function loopback(host: int): bool {
+  if (load(host + layout.LENGTH) != 9) {
+    return false
+  }
+  const word = load(host + layout.TEXT)
+  const last = load8(host + layout.TEXT + 8)
+  return (word == 0x2e302e302e373231 && last == 49) || ((word | 0x2020202020202020) == 0x736f686c61636f6c && (last | 32) == 116)
 }

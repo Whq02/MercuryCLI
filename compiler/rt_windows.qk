@@ -10,6 +10,9 @@ const RECV = 23
 const CLOSE_SOCKET = 24
 const SET_SOCK_OPT = 25
 const GET_SOCK_OPT = 26
+const BIND = 95
+const LISTEN = 96
+const ACCEPT = 97
 const GET_SYSTEM_TIME = 28
 const SLEEP = 32
 const CREATE_EVENT = 33
@@ -321,6 +324,67 @@ function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
 
 function netClose(fd: int): int {
   return moved(syscall(CLOSE_SOCKET, fd, 0, 0, 0, 0, 0))
+}
+
+function netListen(h: int, port: int): int {
+  const up = startup(h)
+  if (up != 0) {
+    return up
+  }
+  const s = syscall(SOCKET, 2, 1, 0, 0, 0, 0)
+  if (s == -1) {
+    return failure()
+  }
+  const cell = rt_heap.alloc(h, 24)
+  store(cell, 1)
+  store(cell + 8, 2 | (port >> 8 & 255) << 16 | (port & 255) << 24 | 0x100007f << 32)
+  let failed = done(syscall(SET_HANDLE_INFORMATION, s, 1, 0, 0, 0, 0))
+  if (failed == 0) {
+    failed = moved(syscall(SET_SOCK_OPT, s, 0xffff, 0xfffffffb, cell, 4, 0))
+  }
+  if (failed == 0) {
+    failed = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, cell, 0, 0, 0))
+  }
+  if (failed == 0) {
+    failed = moved(syscall(BIND, s, cell + 8, 16, 0, 0, 0))
+  }
+  if (failed == 0) {
+    failed = moved(syscall(LISTEN, s, 128, 0, 0, 0, 0))
+  }
+  if (failed < 0) {
+    syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
+  }
+  return failed < 0 ? failed : s
+}
+
+function netAccept(h: int, s: int, limit: int): int {
+  const end = rt_clock.deadline(h, limit)
+  let peer = -10035
+  while (peer == -10035 || peer == -10053 || peer == -10054) {
+    const left = rt_clock.remaining(h, end)
+    const waited = ready(h, s, left > 0 ? left : 0, 0)
+    if (waited < 0) {
+      return waited
+    }
+    const raw = syscall(ACCEPT, s, 0, 0, 0, 0, 0)
+    peer = raw == -1 ? failure() : raw
+  }
+  if (peer < 0) {
+    return peer
+  }
+  const cell = rt_heap.alloc(h, 8)
+  let failed = done(syscall(SET_HANDLE_INFORMATION, peer, 1, 0, 0, 0, 0))
+  if (failed == 0) {
+    failed = moved(syscall(IOCTL_SOCKET, peer, 0x8004667e, cell, 0, 0, 0))
+  }
+  if (failed == 0) {
+    store(cell, limit)
+    failed = moved(syscall(SET_SOCK_OPT, peer, 0xffff, 0x1005, cell, 4, 0))
+  }
+  if (failed < 0) {
+    syscall(CLOSE_SOCKET, peer, 0, 0, 0, 0, 0)
+  }
+  return failed < 0 ? failed : peer
 }
 
 function datagram(h: int, address: int, port: int): int {

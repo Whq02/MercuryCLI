@@ -214,6 +214,63 @@ function netClose(fd: int): int {
   return syscall(134, fd, 2, 0, 0, 0, 0) == -38 ? -38 : close(fd)
 }
 
+function netListen(h: int, port: int): int {
+  const fd = lift(syscall(97, 2, 1, 0, 0, 0, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const cell = rt_heap.alloc(h, 24)
+  store(cell, 1)
+  store(cell + 8, 0x210 | (port >> 8 & 0xff) << 16 | (port & 0xff) << 24 | 0x100007f << 32)
+  let failed = syscall(105, fd, 0xffff, 4, cell, 4, 0)
+  if (failed == 0) {
+    failed = syscall(92, fd, 4, 4, 0, 0, 0)
+  }
+  if (failed == 0) {
+    failed = syscall(104, fd, cell + 8, 16, 0, 0, 0)
+  }
+  if (failed == 0) {
+    failed = syscall(106, fd, 128, 0, 0, 0, 0)
+  }
+  if (failed == 0) {
+    return fd
+  }
+  close(fd)
+  return failed
+}
+
+function netAccept(h: int, fd: int, limit: int): int {
+  const end = rt_clock.deadline(h, limit)
+  let peer = -35
+  while (peer == -35 || peer == -53) {
+    const ready = poll(h, fd, 1, rt_clock.remaining(h, end))
+    if (ready < 0) {
+      return ready
+    }
+    peer = retry(30, fd, 0, 0)
+  }
+  peer = lift(peer)
+  if (peer < 0) {
+    return peer
+  }
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, 1)
+  let failed = syscall(92, peer, 4, 0, 0, 0, 0)
+  if (failed == 0) {
+    failed = syscall(105, peer, 0xffff, 0x1022, cell, 4, 0)
+  }
+  if (failed == 0) {
+    store(cell, limit / 1000)
+    store(cell + 8, limit % 1000 * 1000)
+    failed = syscall(105, peer, 0xffff, 0x1005, cell, 16, 0)
+  }
+  if (failed == 0) {
+    return peer
+  }
+  close(peer)
+  return failed
+}
+
 function datagram(h: int, address: int, port: int): int {
   return socket(h, 2, address, port)
 }

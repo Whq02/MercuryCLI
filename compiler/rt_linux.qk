@@ -266,6 +266,11 @@ const GET_OPTION = 0xd10037
 const SOCKET_ERROR = 4
 const NONBLOCKING = 0x800
 const SET_FLAGS = 4
+const BIND = 0xc80031
+const LISTEN = 0xc90032
+const ACCEPT = 0xf20120
+const REUSE = 2
+const ABORTED = -103
 function netSend(fd: int, ptr: int, size: int): int {
   return timed(retrying(SEND, fd, ptr, size, NO_SIGNAL))
 }
@@ -286,6 +291,37 @@ function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
 
 function netClose(fd: int): int {
   return close(fd)
+}
+
+function netListen(h: int, port: int): int {
+  const fd = syscall(SOCKET, INET, STREAM | NONBLOCKING, 0, 0, 0, 0)
+  if (fd < 0) {
+    return fd
+  }
+  const cell = rt_heap.alloc(h, 24)
+  store(cell, 1)
+  store(cell + 8, INET | (port >> 8 & 255) << 16 | (port & 255) << 24 | 0x100007f << 32)
+  let done = syscall(SET_OPTION, fd, SOCKET_LEVEL, REUSE, cell, 4, 0)
+  if (done == 0) {
+    done = syscall(BIND, fd, cell + 8, 16, 0, 0, 0)
+  }
+  if (done == 0) {
+    done = syscall(LISTEN, fd, 128, 0, 0, 0, 0)
+  }
+  return settle(fd, done)
+}
+
+function netAccept(h: int, fd: int, limit: int): int {
+  const end = rt_clock.deadline(h, limit)
+  let peer = AGAIN
+  while (peer == AGAIN || peer == ABORTED) {
+    const ready = waited(h, fd, READABLE, rt_clock.remaining(h, end))
+    if (ready < 0) {
+      return ready
+    }
+    peer = retrying(ACCEPT, fd, 0, 0, 0x80000)
+  }
+  return peer < 0 ? peer : settle(peer, limited(h, peer, SEND_LIMIT, limit))
 }
 
 function datagram(h: int, address: int, port: int): int {

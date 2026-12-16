@@ -147,6 +147,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 9)
     case builtin.CLOSE:
       door(t, b, p, id, 10)
+    case builtin.LISTEN:
+      door(t, b, p, id, 44)
+    case builtin.ACCEPT:
+      door(t, b, p, id, 45)
     case builtin.NOW:
       door(t, b, p, id, 11)
     case builtin.SLEEP:
@@ -210,7 +214,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
   const raiser = needs.raiser(b.byNode[id].target)
   const shows = needs.doorFor(b.byNode[id].target) == "screen"
   const subject = raiser == "" ? -1 : ilist.temp(p)
-  const limit = args.length == 3 ? ilist.temp(p) : -1
+  const limit = args.length == 3 || op == 44 || op == 45 ? ilist.temp(p) : -1
   ilist.heap(p)
   ilist.number(p, op)
   for (let i = 0; i < args.length; i += 1) {
@@ -230,6 +234,9 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
   if (limit >= 0) {
     ilist.dup(p)
     ilist.save(p, limit)
+    if (args.length == 2) {
+      ilist.number(p, 0)
+    }
     runtime(p, "rt_door", "pair", 3)
   }
   for (let i = args.length; i < 2; i += 1) {

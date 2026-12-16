@@ -344,6 +344,10 @@ function fault(operation: int): Interrupted {
       return { door: "screen", call: "readHidden" }
     case 34:
       return { door: "files", call: "roots" }
+    case 44:
+      return { door: "network", call: "listen" }
+    case 45:
+      return { door: "network", call: "accept" }
   }
   return { door: "unknown", call: String(operation) }
 }

@@ -21,6 +21,8 @@ const TERMINAL = 20
 const LINE = 24
 const SECRET = 25
 const ROOTS = 34
+const LISTEN = 44
+const ACCEPT = 45
 
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
   return rt_job.door(h, operation, a, b)
@@ -88,6 +90,10 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_codec.issue(h, rt_screen.secret(h))
     case ROOTS:
       return rt_os.roots(h, a)
+    case LISTEN:
+      return rt_network.listen(h, a, load(b))
+    case ACCEPT:
+      return rt_network.accept(h, a, load(b))
   }
   return rt_fail.stop(1)
 }

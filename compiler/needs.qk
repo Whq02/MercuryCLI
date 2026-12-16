@@ -156,6 +156,10 @@ function raiser(target: string): string {
       return "rt_netfail.reading"
     case builtin.SEND:
       return "rt_netfail.sending"
+    case builtin.LISTEN:
+      return "rt_netfail.listening"
+    case builtin.ACCEPT:
+      return "rt_netfail.reading"
     case builtin.RUN:
       return "rt_shellfail.starting"
     case builtin.RUN_TIMED:
@@ -165,7 +169,7 @@ function raiser(target: string): string {
 }
 
 function doorFor(target: string): string {
-  if (target == builtin.OPEN || target == builtin.SEND || target == builtin.SEND_TIMED || target == builtin.RECEIVE || target == builtin.CLOSE) {
+  if (target == builtin.OPEN || target == builtin.SEND || target == builtin.SEND_TIMED || target == builtin.RECEIVE || target == builtin.CLOSE || target == builtin.LISTEN || target == builtin.ACCEPT) {
     return "network"
   }
   if (target == builtin.NOW || target == builtin.SLEEP) {
