@@ -20,7 +20,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, build: bool) {
       memories += 1
     }
   }
-  entryPoint(t, b, build)
+  entry.check(t, b, build)
 }
 
 function root(t: schema.Tree, mut b: schema.Table, id: int) {
@@ -129,35 +129,6 @@ function literal(t: schema.Tree, id: int): int {
     }
   }
   return -1
-}
-
-function entryPoint(t: schema.Tree, mut b: schema.Table, build: bool) {
-  let found = -1
-  for (const id of t.roots) {
-    if (entry(t, id)) {
-      if (found >= 0) {
-        diag.reject(t, b, id, `rename main: ${bindings.moduleOf(t, found)}.qk declares main too`)
-      }
-      found = id
-    }
-  }
-  if (found < 0) {
-    if (build) {
-      diag.reject(t, b, -1, "declare function main: the program starts there")
-    }
-    return
-  }
-  const params = t.nodes[t.nodes[found].kids[0]].kids
-  for (let k = 0; k < params.length; k += 1) {
-    const ty = b.byNode[params[k]].ty
-    const rest = k == params.length - 1 && ty == typekey.list(typekey.STRING)
-    if (t.nodes[params[k]].tag != tag.PARAM || (!rest && ty != typekey.STRING && ty != typekey.INT && typekey.labels(t, b, ty).length == 0)) {
-      diag.reject(t, b, params[k], "give main string, int or label parameters, and a string[] only last")
-    }
-  }
-  if (b.byNode[found].ty != typekey.INT && b.byNode[found].ty != typekey.VOID) {
-    diag.reject(t, b, found, "make main return int or nothing")
-  }
 }
 
 function entry(t: schema.Tree, id: int): bool {

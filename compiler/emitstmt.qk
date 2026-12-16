@@ -16,7 +16,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (t.nodes[id].kids[0] == -1) {
         ilist.number(p, 0)
       } else {
-        emitexpr.value(t, b, p, t.nodes[id].kids[0])
+        entry.give(t, b, p, t.nodes[id].kids[0])
       }
       for (let i = p.exits.length - 1; i >= 0; i -= 1) {
         emitloop.release(t, b, p, p.exits[i])

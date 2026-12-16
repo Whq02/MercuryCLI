@@ -286,7 +286,10 @@ function raw(mut p: schema.Piece, offset: int) {
 
 function shown(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   value(t, b, p, id)
-  const ty = b.byNode[id].ty
+  text(t, b, p, b.byNode[id].ty)
+}
+
+function text(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string) {
   if (typekey.plain(t, b, typekey.base(ty)) != typekey.STRING) {
     lower.show(p, ty)
   } else if (ty != typekey.base(ty)) {
