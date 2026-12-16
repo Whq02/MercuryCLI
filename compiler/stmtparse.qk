@@ -20,8 +20,9 @@ function clause(mut t: schema.Tree): int {
 
 function statement(mut t: schema.Tree): int {
   const id = form(t)
+  const handled = rescue.wrap(t, id)
   syntax.end(t)
-  return id
+  return handled
 }
 
 function open(t: schema.Tree): bool {

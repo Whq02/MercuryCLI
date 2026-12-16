@@ -194,6 +194,7 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   settle(t, b, entry, body)
   let trial = s
   walk(t, b, trial, body)
+  s.names = trial.names
   let joined = meld(null, flow(t, b, body), trial.narrow)
   let caught: Map<string, bool> = new Map()
   let last = false
@@ -229,7 +230,12 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     scopes.bind(t, b, inner, handler, keys.join(" or "))
     const handled = ast.catchBody(t, handler)
     walk(t, b, inner, handled)
-    joined = meld(joined, flow(t, b, handled), inner.narrow)
+    const out = flow(t, b, handled)
+    if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK) {
+      diag.reject(t, b, handled, "end the catch with return, fail, continue or break")
+      return
+    }
+    joined = meld(joined, out, inner.narrow)
   }
   if (joined != null) {
     s.narrow = joined
