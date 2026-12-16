@@ -48,19 +48,46 @@ function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
   return form(t, b, ty, "take")
 }
 
+function prepare(mut t: schema.Tree, id: int) {
+  const kind = t.nodes[id].tag
+  const kids = t.nodes[id].kids
+  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT) {
+    for (const kid of kids) {
+      if (kind == tag.RECORD_LIT) {
+        prepare(t, t.nodes[kid].kids[0])
+      } else if (t.nodes[kid].tag != tag.ENTRY) {
+        prepare(t, kid)
+      }
+    }
+  } else if (kind == tag.TERNARY) {
+    prepare(t, kids[1])
+    prepare(t, kids[2])
+  } else if (kind != tag.MAP_LIT && kind != tag.NONE_LIT && kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
+    const inner = ast.twin(t, id, kids)
+    t.nodes[id].tag = tag.JSON_ITEM
+    t.nodes[id].kids = [inner]
+  }
+}
+
 function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const kids = t.nodes[id].kids
   const found = bindings.found(b, "json.stringify")
-  const by = t.nodes[kids[kids.length - 1]].tag
-  if (kids.length != 2 || found < 0 || by != tag.NAME && by != tag.MEMBER && by != tag.OPTIONAL_MEMBER && by != tag.INDEX && by != tag.CALL) {
+  const item = t.nodes[id].tag == tag.JSON_ITEM
+  if (found < 0 || !item && kids.length != 2) {
     return ""
   }
-  const ty = expressions.infer(t, b, s, kids[1], "")
+  const value = kids[kids.length - 1]
+  const kind = t.nodes[value].tag
+  if (!item && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.TERNARY || kind == tag.MAP_LIT)) {
+    prepare(t, value)
+    return ""
+  }
+  const ty = expressions.infer(t, b, s, value, "")
   if (b.error != "") {
     return ""
   }
   let to = found
-  if (!expressions.fit(t, b, kids[1], ty, t.nodes[t.nodes[t.nodes[found].kids[0]].kids[0]].ty)) {
+  if (!expressions.fit(t, b, value, ty, VALUE)) {
     const wrong = b.error
     b.error = ""
     to = form(t, b, ty, "give")
@@ -69,9 +96,22 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return ""
     }
   }
+  if (item) {
+    if (to == found) {
+      t.nodes[id] = t.nodes[value]
+      return ty
+    }
+    to = bindings.found(b, "json.give<" + ty + ">")
+    const tok = t.nodes[id].tok
+    t.nodes[id].tag = tag.CALL
+    ast.rename(t, id, "")
+    t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[to].text, tok, [ast.put(t, tag.NAME, "json", -1, tok, t.emptyKids)]), value]
+    bindings.note(t, b)
+    t.nodes[id].ty = VALUE
+  }
   t.nodes[id].target = t.nodes[to].target
   t.nodes[id].ref = to
-  return b.error == "" ? typekey.STRING : ""
+  return b.error == "" ? item ? VALUE : typekey.STRING : ""
 }
 
 function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string): int {

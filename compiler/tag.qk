@@ -50,4 +50,5 @@ const GENERIC = 49
 const MATCH = 50
 const MATCH_ARM = 51
 const FLOAT_LIT = 52
+const JSON_ITEM = 53
 const NAMED = 0x286081021bada

@@ -46,6 +46,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       actual = typekey.NONE
     case tag.LIST_LIT:
       actual = listed(t, b, s, id, expected)
+    case tag.JSON_ITEM:
+      if (expected == jsonform.VALUE) {
+        return jsonform.write(t, b, s, id)
+      }
+      t.nodes[id] = t.nodes[t.nodes[id].kids[0]]
+      return infer(t, b, s, id, expected)
     case tag.MAP_LIT:
       actual = shaped(expected, typekey.MAP)
       if (actual == "") {
