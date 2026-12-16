@@ -1,14 +1,87 @@
 function text(h: int, value: int): int {
+  let size = value < 0 ? 2 : 1
+  let rest = value / 10
+  while (rest != 0) {
+    size += 1
+    rest = rest / 10
+  }
+  const out = rt_text.make(h, size)
+  const first = out + rt_layout.TEXT
+  let at = first + size
+  rest = value < 0 ? value : 0 - value
+  while (at > first) {
+    at -= 1
+    store8(at, 48 - rest % 10)
+    rest = rest / 10
+  }
+  if (value < 0) {
+    store8(first, 45)
+  }
+  return out
 }
 
 function boolean(h: int, value: int): int {
+  const out = rt_text.make(h, value == 0 ? 5 : 4)
+  store(out + rt_layout.TEXT, value == 0 ? 0x65736c6166 : 0x65757274)
+  return out
 }
 
 function parse(h: int, text: int): int {
+  let at = text + rt_layout.TEXT
+  const end = at + load(text + rt_layout.LENGTH)
+  const sign = load8(at)
+  if (sign == 43 || sign == 45) {
+    at += 1
+  }
+  let base = 10
+  if (end - at > 2 && load8(at) == 48 && (load8(at + 1) | 32) == 120) {
+    base = 16
+    at += 2
+  }
+  if (at == end) {
+    return 0
+  }
+  const least = 1 << 63
+  let total = 0
+  while (at < end) {
+    let digit = load8(at) - 48
+    if (digit < 0 || digit > 9) {
+      digit = (load8(at) | 32) - 87
+      if (digit < 10 || digit >= base) {
+        return 0
+      }
+    }
+    if (base == 16 ? ((0 - total) >> 60) != 0 : total < (least + digit) / 10) {
+      return 0
+    }
+    total = total * base - digit
+    at += 1
+  }
+  if (sign == 45) {
+    return rt_heap.box(h, total)
+  }
+  if (base == 10 && total == least) {
+    return 0
+  }
+  return rt_heap.box(h, 0 - total)
 }
 
 function divide(left: int, right: int): int {
+  if (right == 0) {
+    return rt_fail.stop(3)
+  }
+  if (right == -1) {
+    return 0 - left
+  }
+  return left / right
 }
 
 function remain(left: int, right: int): int {
+  if (right == 0) {
+    return rt_fail.stop(3)
+  }
+  if (right == -1) {
+    return 0
+  }
+  return left % right
 }
