@@ -120,8 +120,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (state.done || state.fault != null || e.data == "[DONE]") {
     return []
   }
-  const data = wirecore.parse(e.data)
-  if (data == null) {
+  const data = wirecore.parseChecked(e.data) catch {
     return [failed(state, "protocol", MALFORMED)]
   }
   switch (wirecore.text(data, "type")) {
