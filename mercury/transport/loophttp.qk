@@ -8,8 +8,10 @@ type Connection = {
   stream: events.Stream,
   status: string,
   sse: bool,
+  raw: bool,
   messages: events.Event[],
   done: bool,
+  fault: string,
   error: string
 }
 
@@ -31,17 +33,19 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     stream: events.start(),
     status: "",
     sse: false,
+    raw: false,
     messages: [],
     done: false,
+    fault: "",
     error: ""
   }
   const message = httpwire.local(port, method, path, headers, body)
   if (limitMs < 0) {
-    stop(c, "the idle limit must not be negative")
+    stop(c, "unreachable", "the idle limit must not be negative")
     return c
   }
   if (message == null) {
-    stop(c, "invalid HTTP request")
+    stop(c, "unreachable", "invalid HTTP request")
     return c
   }
   const until = c.began + (c.idle < CAP ? c.idle : CAP)
@@ -49,11 +53,11 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     c.fd = network.open(HOST, port, until - clock.now())
     network.send(c.fd, message, until - clock.now())
   } catch (e: network.TimedOut) {
-    stop(c, `${c.host} timed out before the request was sent`)
+    stop(c, "timeout", `${c.host} timed out before the request was sent`)
   } catch (e: network.Unreachable) {
-    stop(c, `${c.host} is unreachable`)
+    stop(c, "unreachable", `${c.host} is unreachable`)
   } catch (e: network.Closed) {
-    stop(c, `${c.host} closed the connection while the request was sent`)
+    stop(c, "closed", `${c.host} closed the connection while the request was sent`)
   }
   return c
 }
@@ -76,9 +80,9 @@ function next(mut c: Connection): int[] uses clock, network {
     try {
       wire = network.receive(c.fd, RECEIVE, wait)
     } catch (e: network.TimedOut) {
-      stop(c, `${c.host} timed out before the response completed`)
+      stop(c, "timeout", `${c.host} timed out before the response completed`)
     } catch (e: network.Closed) {
-      stop(c, `${c.host} reset the connection before the response completed`)
+      stop(c, "closed", `${c.host} reset the connection before the response completed`)
     }
     if (!c.done) {
       body = deliver(c, r, stream, wire)
@@ -91,7 +95,7 @@ function next(mut c: Connection): int[] uses clock, network {
 
 function close(mut c: Connection) uses network {
   if (!c.done) {
-    stop(c, "")
+    stop(c, "", "")
   }
 }
 
@@ -105,29 +109,30 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
   c.status = r.status
   c.sse = r.sse
   if (r.error != "") {
-    stop(c, `invalid HTTP response: ${r.error}`)
+    stop(c, "closed", `invalid HTTP response: ${r.error}`)
     return []
   }
-  if (r.sse) {
+  if (r.sse && !c.raw) {
     const found = events.feed(stream, data)
     if (found == null) {
-      stop(c, "the event stream held a value that is not a byte")
+      stop(c, "closed", "the event stream held a value that is not a byte")
       return []
     }
     c.messages = found
     data = []
   }
   if (r.done) {
-    stop(c, "")
+    stop(c, "", "")
   }
   return data
 }
 
-function stop(mut c: Connection, error: string) uses network {
+function stop(mut c: Connection, fault: string, error: string) uses network {
   if (c.fd >= 0) {
     network.close(c.fd)
   }
   c.fd = -1
   c.done = true
+  c.fault = fault
   c.error = error
 }

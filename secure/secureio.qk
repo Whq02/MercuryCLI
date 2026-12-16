@@ -14,6 +14,7 @@ type Connection = {
   group: int,
   status: string,
   sse: bool,
+  raw: bool,
   messages: events.Event[],
   done: bool,
   fault: string,
@@ -57,6 +58,7 @@ function connect(host: string, port: int, message: int[], limitMs: int, fresh: i
     group: 0,
     status: "",
     sse: false,
+    raw: false,
     messages: [],
     done: false,
     fault: "",
@@ -125,9 +127,7 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
       } else if (failed) {
         stop(c, -1, "untrusted", `the TLS handshake with ${c.host} failed: ${s.error}`)
       } else if (s.ready && !c.done) {
-        let rest: int[] = []
-        seal(c, rest, message.slice(RECORD, message.length), deadline)
-        write(c, rest, deadline - clock.now())
+        emit(c, message, RECORD, deadline)
       }
     }
   }
@@ -178,9 +178,24 @@ function close(mut c: Connection) uses network {
 function send(mut c: Connection, data: int[]) uses clock, network {
   const budget = clock.now() + allowance(c)
   const until = c.deadline != 0 && c.deadline < budget ? c.deadline : budget
-  let wire: int[] = []
-  seal(c, wire, data, until)
-  write(c, wire, until - clock.now())
+  emit(c, data, 0, until)
+}
+
+function emit(mut c: Connection, data: int[], from: int, until: int) uses clock, network {
+  for (let at = from; at < data.length && !c.done; at += RECORD) {
+    if (clock.now() >= until) {
+      stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
+      return
+    }
+    let sending = c.write
+    const sealed = tlsrecord.seal(sending, 23, data.slice(at, at + RECORD))
+    c.write = sending
+    if (sealed == null) {
+      stop(c, -1, "closed", "the data could not be encrypted")
+      return
+    }
+    write(c, sealed, until - clock.now())
+  }
 }
 
 function seal(mut c: Connection, mut wire: int[], data: int[], until: int) uses clock, network {
@@ -239,13 +254,8 @@ function pull(mut c: Connection, until: int) uses clock, network {
       c.inbox = got
       c.at = 0
     } else {
-      if (c.at > 0) {
-        c.inbox = c.inbox.slice(c.at, c.inbox.length)
-        c.at = 0
-      }
-      for (const b of got) {
-        c.inbox.push(b)
-      }
+      c.inbox = [...c.inbox.slice(c.at, c.inbox.length), ...got]
+      c.at = 0
     }
   } catch (e: network.TimedOut) {
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
@@ -355,7 +365,7 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
     quit(c, 0, "closed", `invalid HTTP response: ${r.error}`, until - clock.now())
     return []
   }
-  if (r.sse) {
+  if (r.sse && !c.raw) {
     const found = events.feed(stream, data)
     if (found == null) {
       quit(c, 0, "closed", "the event stream was too long or invalid", until - clock.now())
