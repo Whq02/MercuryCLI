@@ -25,7 +25,7 @@ function body(r: dialog.Request): string | null {
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        if (!wire(turn.parts[i], turn.role, out)) {
+        if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", out)) {
           return null
         }
       }
@@ -46,13 +46,16 @@ function body(r: dialog.Request): string | null {
   return out.join("")
 }
 
-function wire(part: dialog.Part, role: string, mut out: string[]): bool {
+function wire(part: dialog.Part, role: string, leading: bool, mut out: string[]): bool {
   switch (part.kind) {
     case "text":
       out.push("{\"type\":\"text\",\"text\":")
       json.quote(part.text, out)
       out.push("}")
     case "call":
+      if (role != "assistant") {
+        return false
+      }
       out.push("{\"type\":\"tool_use\",\"id\":")
       json.quote(part.id, out)
       out.push(",\"name\":")
@@ -72,6 +75,9 @@ function wire(part: dialog.Part, role: string, mut out: string[]): bool {
       json.quote(part.data, out)
       out.push("}}")
     case "result":
+      if (role != "user" || !leading) {
+        return false
+      }
       out.push("{\"type\":\"tool_result\",\"tool_use_id\":")
       json.quote(part.id, out)
       if (part.text != "") {
