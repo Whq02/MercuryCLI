@@ -1,0 +1,49 @@
+type Meter = { on: bool, last: int, at: int, phases: string[], ns: int[], bytes: int[] }
+
+function start(on: bool): Meter uses clock {
+  let meter: Meter = { on: on, last: 0, at: 0, phases: [], ns: [], bytes: [] }
+  if (on) {
+    meter.last = clock.ticks()
+    meter.at = clock.allocated()
+  }
+  return meter
+}
+
+function mark(mut meter: Meter, phase: string) uses clock {
+  if (meter.on) {
+    const at = clock.allocated()
+    const now = clock.ticks()
+    let k = 0
+    while (k < meter.phases.length && meter.phases[k] != phase) {
+      k += 1
+    }
+    if (k == meter.phases.length) {
+      meter.phases.push(phase)
+      meter.ns.push(0)
+      meter.bytes.push(0)
+    }
+    meter.ns[k] += now - meter.last
+    meter.bytes[k] += at - meter.at
+    meter.last = clock.ticks()
+    meter.at = clock.allocated()
+  }
+}
+
+function report(meter: Meter) uses screen {
+  let ns = 0
+  let bytes = 0
+  for (let k = 0; k < meter.phases.length; k += 1) {
+    screen.error(line(meter.phases[k], meter.ns[k], meter.bytes[k]))
+    ns += meter.ns[k]
+    bytes += meter.bytes[k]
+  }
+  if (meter.on) {
+    screen.error(line("total", ns, bytes))
+  }
+}
+
+function line(phase: string, ns: int, bytes: int): string {
+  const micros = ns / 1000
+  const part = `${1000 + micros % 1000}`
+  return `times ${phase} ${micros / 1000}.${part.slice(1, 4)} ${bytes}`
+}

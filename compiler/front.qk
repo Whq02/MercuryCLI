@@ -1,48 +1,60 @@
-type Front = { program: schema.Program, error: string, lacks: string }
+type Front = { program: schema.Program, error: string, lacks: string, meter: times.Meter }
 
-function compile(t: schema.Tree, check: bool, counting: bool): Front {
+function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
   let tree = t
+  let timing = meter
   for (let unit = 0; unit < tree.files.length && tree.error == ""; unit += 1) {
     lexer.scan(tree, unit)
+    times.mark(timing, "scan")
     if (tree.error == "") {
       declparse.file(tree)
+      times.mark(timing, "parse")
     }
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false }
   if (tree.error != "") {
-    return { program: program, error: tree.error, lacks: "" }
+    return { program: program, error: tree.error, lacks: "", meter: timing }
   }
   let b = bindings.collect(tree)
+  times.mark(timing, "bind")
   if (b.error == "") {
     specialize.expand(tree, b)
   }
   if (b.error == "") {
     declarations.check(tree, b, !check)
+    times.mark(timing, "declare")
   }
   if (b.error == "") {
     statements.check(tree, b)
+    times.mark(timing, "check")
   }
   if (b.error == "") {
     memory.check(tree, b)
+    times.mark(timing, "check")
   }
   if (b.error == "") {
     needs.check(tree, b)
+    times.mark(timing, "needs")
   }
   if (b.error == "") {
     arenas.verify(tree, b)
+    times.mark(timing, "check")
   }
   if (b.error == "") {
     unused.check(tree, b)
+    times.mark(timing, "unused")
   }
   let lowered = program
   if (b.error == "") {
     appends.plan(tree, b)
     lowered = lower.program(tree, b)
+    times.mark(timing, "lower")
   }
   if (b.error != "" || check) {
-    return { program: program, error: b.error, lacks: b.lacks }
+    return { program: program, error: b.error, lacks: b.lacks, meter: timing }
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   arenas.route(program)
-  return { program: program, error: tree.error, lacks: "" }
+  times.mark(timing, "reach")
+  return { program: program, error: tree.error, lacks: "", meter: timing }
 }
