@@ -39,6 +39,7 @@ const LINUX_EXCLUSIVE = 6
 const LINUX_JOURNAL = 0xa8402
 const LINUX_FIRST = 0xa84c2
 const LINUX_KIND = 0x107
+const LINUX_TIMED = 0x187
 const LINUX_USER = 0xaf006b
 const LINUX_READ_LINK = 0x4e010b
 const SPELLING = 8
@@ -50,7 +51,9 @@ const VAULT = 48
 const VAULT_DEVICE = 56
 const VAULT_INODE = 64
 const ACCOUNT = 72
-const BLOCK = 80
+const CLEARED = 80
+const BLOCK = 88
+const KNOWN = 256
 const OWNER = 0x180
 const PLAIN = 0x1a4
 const STAT = 272
@@ -311,6 +314,7 @@ function guard(h: int): int {
     const block = rt_heap.alloc(h, BLOCK)
     store(block + RECORDS, rt_list.make(h, 1, 2))
     store(block + MARKS, rt_list.make(h, 0, 4))
+    store(block + CLEARED, rt_list.make(h, 0, 16))
     store(h + layout.WORKSPACE, block)
   }
   return load(h + layout.WORKSPACE)
@@ -735,16 +739,13 @@ function away(h: int, linux: int, fd: int, path: int): bool {
     return true
   }
   const cut = base(path)
-  const dir = parent(h, linux, path, cut)
-  if (dir >= 0) {
-    const named = look(h, linux, dir, path + layout.TEXT + cut)
-    if (named >= 0 && device(linux, named) == device(linux, found) && inode(linux, named) == inode(linux, found)) {
-      const there = describe(h, linux, dir)
-      const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
-      rt_os.close(dir)
-      return there >= 0 && where >= 0 && homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH)) && (links(linux, found) == 1 || unlinked(h, linux, found))
-    }
-    rt_os.close(dir)
+  const named = seen(h, linux, path + layout.TEXT, false)
+  if (named >= 0 && device(linux, named) == device(linux, found) && inode(linux, named) == inode(linux, found)) {
+    const folder = rt_heap.alloc(h, cut + 2)
+    store8(folder, 46)
+    rt_bytes.copy(folder, path + layout.TEXT, cut)
+    const there = seen(h, linux, folder, true)
+    return there >= 0 && settled(h, linux, there, folder) && (links(linux, found) == 1 || unlinked(h, linux, found))
   }
   const where = whereabouts(h, linux, fd, linux == 0 ? 1024 : 4096)
   if (where < 0) {
@@ -759,6 +760,49 @@ function away(h: int, linux: int, fd: int, path: int): bool {
     return false
   }
   return homeless(h, linux, there, where + layout.TEXT, end > 1 ? end - 1 : 0) && (links(linux, found) == 1 || unlinked(h, linux, found))
+}
+
+function settled(h: int, linux: int, there: int, folder: int): bool {
+  const block = guard(h)
+  if (marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE)) {
+    return false
+  }
+  const known = load(block + CLEARED)
+  for (let i = 0; i < load(known + layout.LENGTH); i += 4) {
+    const at = load(known + layout.DATA) + i * 8
+    if (load(at) == device(linux, there) && load(at + 8) == inode(linux, there) && load(at + 16) == changed(linux, there) && load(at + 24) == nanos(linux, there)) {
+      return true
+    }
+  }
+  const dir = rooted(h, linux, folder)
+  if (dir < 0) {
+    return false
+  }
+  const opened = describe(h, linux, dir)
+  const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
+  rt_os.close(dir)
+  if (opened < 0 || where < 0 || device(linux, opened) != device(linux, there) || inode(linux, opened) != inode(linux, there) || !homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))) {
+    return false
+  }
+  if (linux == 0 || (load(there) & 0x80) != 0) {
+    if (load(known + layout.LENGTH) >= KNOWN) {
+      store(block + CLEARED, rt_list.make(h, 0, 16))
+    }
+    const kept = load(block + CLEARED)
+    rt_list.push(h, kept, device(linux, there))
+    rt_list.push(h, kept, inode(linux, there))
+    rt_list.push(h, kept, changed(linux, there))
+    rt_list.push(h, kept, nanos(linux, there))
+  }
+  return true
+}
+
+function changed(linux: int, found: int): int {
+  return load(found + (linux == 0 ? 64 : 96))
+}
+
+function nanos(linux: int, found: int): int {
+  return linux == 0 ? load(found + 72) : load(found + 104) & 0xffffffff
 }
 
 function abroad(h: int, linux: int, path: int, whole: bool): bool {
@@ -829,6 +873,6 @@ function joined(h: int, dir: int, size: int, name: int, length: int): int {
 
 function seen(h: int, linux: int, path: int, follow: bool): int {
   const buffer = rt_heap.alloc(h, STAT)
-  const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : retry(LINUX_STATX, LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_KIND, buffer)
+  const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : retry(LINUX_STATX, LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
