@@ -14,7 +14,7 @@ const LATE = 0x200000
 
 type Item = { kind: int, r: int, q: int, n: int }
 
-type Stack = { items: Item[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
+type Stack = { items: Item[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
@@ -72,7 +72,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { items: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  let s: Stack = { items: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -97,9 +97,9 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   for (let k = 0; k < p.slots; k += 1) {
     const seen = s.homes[k]
     let to = seen == 0 ? -2 : -1
-    if (seen > 0 && pins < 3 && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
+    if (seen > 0 && pins < (leaf ? 5 : 3) && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
       to = k
-    } else if (seen > 0 && pins < 3 && k >= p.argc && leaf && free >= p.argc) {
+    } else if (seen > 0 && pins < (leaf ? 5 : 3) && k >= p.argc && leaf && free >= p.argc) {
       to = free
       free -= 1
     } else if (seen > 0 && (seen & 0xfffff) > (k < p.argc ? 1 : 2) && s.kept < limit) {
@@ -119,15 +119,11 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     while (((s.pinned >> s.top) & 1) != 0) { s.top += 1 }
   }
   if (framed || !leaf || s.kept + s.above > 0) {
-    s.frame = home(s, p.slots)
-    if (s.frame > 512) {
-      stack(a, 0xd1000000, s.frame)
-      word(a, 0xa9007bfd)
-    } else {
-      word(a, 0xa9807bfd | ((((0 - s.frame) >> 3) & 0x7f) << 15))
-    }
-    word(a, 0x910003fd)
-    keep(a, s.kept, 0xa90003a0)
+    s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base))
+    if (s.frame > 512) { stack(a, 0xd1000000, s.frame) }
+    word(a, (s.frame > 512 ? 0xa90003e0 : 0xa98003e0 | ((((0 - s.frame) >> 3) & 0x7f) << 15)) | (saved(1, s.kept, s.base) << 10) | 30)
+    keep(a, s.kept, s.base, 0xa90003e0)
+    if (s.base == 29) { word(a, 0x910003fd) }
     for (let k = 0; k < p.argc; k += 1) {
       const to = s.homes[k]
       if (to > 7 && s.above > 0) { slot(a, 0xf9400000, to, home(s, k)) }
@@ -194,10 +190,10 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   }
   if (s.exit >= 0) {
     assembly.place(a, s.exit)
-    s.depth = LOST
+    s.depth = s.base == 29 ? LOST : 0
     leave(a, s)
   }
-  if (s.exit < -1) { return false }
+  if (s.base == 0) { return false }
   arm64fast.trampolines(a, s, codes)
   return true
 }
@@ -356,11 +352,23 @@ function preserved(k: int): int {
   return k < 9 ? k + 19 : k - 1
 }
 
-function keep(mut a: schema.Code, count: int, op: int) {
-  for (let k = 0; k < count; k += 2) {
-    if (k + 1 < count) { word(a, op | ((k + 2) << 15) | (preserved(k + 1) << 10) | preserved(k)) }
-    else { word(a, (op + 0x50000000) | ((k + 2) << 10) | preserved(k)) }
+function saved(j: int, kept: int, base: int): int {
+  const k = j - (base == 29 ? 2 : 1)
+  return k < 0 ? 29 : k < kept ? preserved(k) : 31
+}
+
+function cells(kept: int, base: int): int {
+  return (kept + (base == 29 ? 3 : 2)) >> 1
+}
+
+function keep(mut a: schema.Code, kept: int, base: int, op: int) {
+  for (let j = 2; j < kept + (base == 29 ? 2 : 1); j += 2) {
+    word(a, op | (j << 15) | (saved(j + 1, kept, base) << 10) | saved(j, kept, base))
   }
+}
+
+function unwind(mut a: schema.Code, base: int, depth: int) {
+  if (base == 29 && depth != 0) { word(a, 0x910003bf) } else { stack(a, 0x91000000, 16 * depth) }
 }
 
 function single(mut a: schema.Code, mut s: Stack, item: Item, code: int, at: int) {
@@ -716,8 +724,11 @@ function unary(mut a: schema.Code, mut s: Stack, operator: string) {
 
 function mode(mut a: schema.Code, mut s: Stack, label: int, chosen: int, total: int): int {
   const known = s.modes[label]
-  if (known == 0) { s.modes[label] = chosen | (total << 2) }
-  else if (total >= 0 && known >= 0 && (known >> 2) != total) { a.error = "arm64: a label is reached at two stack depths" }
+  if (known == 0) {
+    s.modes[label] = chosen | ((total == LOST && s.base == 31 ? 0 : total) << 2)
+  } else if (total != LOST && (known >> 2) != total && (s.base != 29 || total >= 0 && known >= 0)) {
+    if (s.base == 29) { a.error = "arm64: a label is reached at two stack depths" } else { s.base = 0 }
+  }
   return s.modes[label] & 3
 }
 
@@ -771,15 +782,19 @@ function branch(mut a: schema.Code, mut s: Stack, label: int) {
 }
 
 function check(mut a: schema.Code, mut s: Stack, handler: int) {
-  if (handler < 0) {
-    if (s.exit < 0) { s.exit = assembly.fresh(a, 1) }
+  if (handler < 0 && s.exit < 0) { s.exit = assembly.fresh(a, 1) }
+  if (handler < 0 && (s.depth == 0 || s.base == 29)) {
     fixup(a, assembly.BRANCH19, s.exit, 0xb5000001)
-  } else {
-    word(a, s.depth == 0 ? 0xb4000061 : 0xb4000081)
-    if (s.depth != 0) { word(a, 0x910003bf) }
-    if (mode(a, s, handler, TOP, 1) == TOP) { word(a, 0xaa0103e0) } else { push(a, 1) }
-    fixup(a, assembly.BRANCH26, assembly.local(a, handler), 0x14000000)
+    return
   }
+  const at = a.size >> 2
+  word(a, 0xb4000001)
+  unwind(a, s.base, s.depth)
+  if (handler >= 0) {
+    if (mode(a, s, handler, TOP, 1) == TOP) { word(a, 0xaa0103e0) } else { push(a, 1) }
+  }
+  fixup(a, assembly.BRANCH26, handler < 0 ? s.exit : assembly.local(a, handler), 0x14000000)
+  a.words[at] = a.words[at] + (((a.size >> 2) - at) << 5)
 }
 
 function settle(mut a: schema.Code, mut s: Stack, reg: int) {
@@ -788,21 +803,13 @@ function settle(mut a: schema.Code, mut s: Stack, reg: int) {
   s.live = false
 }
 
-function leave(mut a: schema.Code, mut s: Stack) {
-  if (s.frame == 0) {
-    if (s.depth < 0) { s.exit = -2 }
-    stack(a, 0x91000000, 16 * s.depth)
-    word(a, 0xd65f03c0)
-    return
-  }
+function leave(mut a: schema.Code, s: Stack) {
   const size = s.frame + 16 * s.above
-  keep(a, s.kept, 0xa94003a0)
-  if (s.depth != 0) { word(a, 0x910003bf) }
-  if (size < 512) {
-    word(a, 0xa8c07bfd | (size << 12))
-  } else {
-    word(a, 0xa9407bfd)
-    stack(a, 0x91000000, size)
+  unwind(a, s.base, s.depth)
+  if (s.frame != 0) {
+    keep(a, s.kept, s.base, 0xa94003e0)
+    word(a, (size < 512 ? 0xa8c003e0 | (size << 12) : 0xa94003e0) | (saved(1, s.kept, s.base) << 10) | 30)
+    if (size >= 512) { stack(a, 0x91000000, size) }
   }
   word(a, 0xd65f03c0)
 }
@@ -848,8 +855,8 @@ function fetch(mut a: schema.Code, reg: int, base: int, k: int) {
 }
 
 function slot(mut a: schema.Code, op: int, reg: int, at: int) {
-  if (at < 32768) {
-    word(a, op | (at << 7) | 0x3a0 | reg)
+  if (at < 131072) {
+    word(a, op | (at << 5) | reg)
   } else {
     point(a, 16, at)
     word(a, op | 0x200 | reg)
@@ -857,15 +864,16 @@ function slot(mut a: schema.Code, op: int, reg: int, at: int) {
 }
 
 function home(s: Stack, k: int): int {
-  return k < s.above ? s.frame + 16 * (s.above - 1 - k) : 16 * (k - s.above + 1 + ((s.kept + 1) >> 1))
+  const at = k < s.above ? s.frame + 16 * (s.above - 1 - k) : 16 * (k - s.above + cells(s.kept, s.base))
+  return ((s.base == 29 ? at : at + 16 * s.depth) << 2) | s.base
 }
 
 function point(mut a: schema.Code, reg: int, at: int) {
-  if (at < 4096) {
-    word(a, 0x910003a0 | (at << 10) | reg)
+  if (at < 16384) {
+    word(a, 0x91000000 | ((at >> 5) << 13) | ((at & 31) << 5) | reg)
   } else {
-    move(a, reg, at)
-    word(a, 0x8b0003a0 | (reg << 16) | reg)
+    move(a, reg, (at >> 5) << 3)
+    word(a, 0x8b206000 | (reg << 16) | ((at & 31) << 5) | reg)
   }
 }
 
