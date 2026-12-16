@@ -4,19 +4,26 @@ function choose(model: string): route.Target | null {
   switch (id) {
     case "gpt-6.3-astra": case "gpt-6.2-astra": case "gpt-6.2-sol": case "gpt-6-astra": case "gpt-6-sol": case "gpt-6.1-sol":
     case "gpt-6-luna": case "gpt-5.6-sol": case "gpt-5.6-terra": case "gpt-5.6-luna": case "gpt-5.5": case "gpt-5.5-pro":
-    case "gpt-5.4": case "gpt-5.4-pro": case "gpt-5.4-mini": case "gpt-5.4-nano": case "gpt-5.3-codex": case "gpt-5.3-codex-spark":
+    case "gpt-5.4": case "gpt-5.4-pro": case "gpt-5.4-mini": case "gpt-5.4-nano": case "gpt-5.3-codex":
     case "gpt-5.2": case "gpt-5.2-codex": case "gpt-5.1": case "gpt-5.1-codex": case "gpt-5.1-codex-max": case "gpt-5.1-codex-mini":
     case "gpt-5": case "gpt-5-codex": case "gpt-5-nano": case "grok-4.7": case "grok-4.6": case "grok-4.5": case "grok-build-0.1":
-    case "muse-ember-1.0": case "muse-wonder-1.0": case "muse-spark-1.3": case "muse-spark-1.2":
+    case "muse-spark-1.3": case "muse-spark-1.2":
       return { family: "zen", wire: "responses", host: "opencode.ai", port: 443, path: "/zen/v1/responses", model: id, auth: "bearer", variant: "noeffort" }
-    case "minimax-m3": case "kimi-k2.5": case "kimi-k2.6":
+    case "gpt-5.3-codex-spark": case "muse-ember-1.0": case "muse-wonder-1.0": case "muse-ember-1.1-free":
+      return { family: "zen", wire: "responses", host: "opencode.ai", port: 443, path: "/zen/v1/responses", model: id, auth: "bearer", variant: "noimage+noeffort" }
+    case "minimax-m3": case "kimi-k2.5": case "kimi-k2.6": case "mimo-v2.6-flash-free":
       variant = "noeffort"
-    case "deepseek-v4.1-flash-fast": case "minimax-m2.7": case "minimax-m2.5":
+    case "deepseek-v4.1-flash-fast": case "minimax-m2.7": case "minimax-m2.5": case "flint-v1.1-free": case "big-pickle":
+    case "nemotron-3.5-lightning-free": case "tidepool-alpha-free": case "seaglass-alpha-free": case "iceman-free":
       variant = "noimage+noeffort"
     case "deepseek-v4.1-flash": case "glm-5.3-flash":
       variant = "low+high+max"
-    case "deepseek-v4.1-flash-ultra-fast": case "glm-5.3":
+    case "deepseek-v4.1-flash-ultra-fast": case "glm-5.3": case "deepseek-v4.1-flash-free": case "subq-savant-1.4-free":
       variant = "noimage+low+high+max"
+    case "nemotron-3.5-super-vl-free":
+      variant = "noimage+none+minimal+low+medium+high+xhigh"
+    case "hy4-flash-free":
+      variant = "noimage+none+high"
     case "kimi-k3": case "kimi-k3.1-pro":
       variant = "replay+low+high+max"
     case "deepseek-v4-pro":
