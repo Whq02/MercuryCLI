@@ -15,12 +15,14 @@ const MEMORY = 2
 
 type Item = { kind: int, r: int, q: int, n: int }
 
-type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, prefix: string, live: bool }
+type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, prefix: string, live: bool, sites: int[] }
 
 function emit(program: schema.Program, target: schema.Target): schema.Image {
   let a = assembly.begin(program)
   entry(a, program, target)
-  for (const p of program.functions) { piece(a, p, target) }
+  let codes: int[] = []
+  for (const p of program.functions) { piece(a, p, target, codes) }
+  arm64fast.stubs(a, codes)
   assembly.finish(a)
   if (a.error != "") { return { bytes: [], error: a.error } }
   return resolve(a, target)
@@ -57,11 +59,11 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   word(a, 0xd4200000)
 }
 
-function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
+function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[]) {
   assembly.label(a, p.name)
   word(a, 0xa9bf7bfd)
   word(a, 0x910003fd)
-  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, prefix: p.name + "#", live: true }
+  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, prefix: p.name + "#", live: true, sites: [] }
   stack(a, 0xd1000000, s.frame)
   for (let k = 0; k < p.argc; k += 1) { s.direct.push(1) }
   for (const op of p.ops) {
@@ -76,6 +78,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   for (const op of p.ops) {
     if (s.live || op.code == opcode.LABEL) { step(a, s, op, target) }
   }
+  arm64fast.trampolines(a, s, codes)
 }
 
 function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Target) {
@@ -83,9 +86,11 @@ function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Ta
     case opcode.LOAD: load(a, s, op.n)
     case opcode.CONST: hold(s, NUMBER, 0, 0, op.n)
     case opcode.CALL:
-      flush(a, s)
-      call(a, op.text, op.n)
-      hold(s, VALUE, 0, 0, 0)
+      if (!arm64fast.inline(a, s, op)) {
+        flush(a, s)
+        call(a, op.text, op.n)
+        hold(s, VALUE, 0, 0, 0)
+      }
     case opcode.HEAP: hold(s, VALUE, 28, 0, 0)
     case opcode.SAVE: save(a, s, op.n)
     case opcode.DROP: drop(a, s)
