@@ -191,26 +191,8 @@ function constant(mut t: schema.Tree): int {
     annotation = typeName(t)
   }
   syntax.want(t, "=")
-  const value = literal(t)
+  const value = exprparse.expr(t)
   return ast.makeGlobal(t, at, t.tokens[at].text, annotation, value)
-}
-
-function literal(mut t: schema.Tree): int {
-  const at = t.cursor
-  const text = syntax.text(t)
-  if (syntax.kind(t) == tokenkind.STRING) {
-    syntax.take(t)
-    return ast.makeStringLit(t, at, text)
-  }
-  if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
-    return ast.makeBoolLit(t, at, text)
-  }
-  const sign = syntax.eat(t, "-") ? at : -1
-  if (syntax.kind(t) == tokenkind.NUMBER) {
-    return atoms.number(t, sign)
-  }
-  diag.bad(t, at, "give a top-level const a literal value")
-  return -1
 }
 
 function spell(mut t: schema.Tree): string {

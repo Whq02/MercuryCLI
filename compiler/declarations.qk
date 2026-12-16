@@ -14,9 +14,12 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
       b.byNode[id].target = key
       if (t.nodes[id].tag == tag.FN) {
         declareFunction(t, b, id, module)
-      } else {
-        declareConstant(t, b, id, module)
       }
+    }
+  }
+  for (const id of t.roots) {
+    if (t.nodes[id].tag == tag.GLOBAL && b.error == "") {
+      declareConstant(t, b, id, bindings.moduleOf(t, id))
     }
   }
   entryPoint(t, b, build)
@@ -85,14 +88,30 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
 
 function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
   const value = ast.globalValue(t, id)
-  const literal = t.nodes[value].tag
   const annotation = ast.globalAnnotation(t, id)
-  const ty = literal == tag.STRING_LIT ? typekey.STRING : literal == tag.BOOL_LIT ? typekey.BOOL : typekey.INT
-  const declared = annotation == -1 ? ty : typekey.resolve(t, b, annotation, module)
-  if (declared != ty && (ty != typekey.STRING || !typekey.allows(t, b, declared, t.nodes[value].text))) {
-    diag.reject(t, b, annotation, `declare ${t.nodes[id].text} as ${ty} or drop its type`)
+  const wrong = literal(t, value)
+  if (wrong >= 0) {
+    diag.reject(t, b, wrong, "write a literal here: a top-level const holds only literals")
+    return
   }
-  b.byNode[id].ty = declared
+  let s: schema.Scope = { module: module, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
+  const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, module)
+  const actual = expressions.infer(t, b, s, value, declared)
+  b.byNode[id].ty = declared == "" ? actual : declared
+}
+
+function literal(t: schema.Tree, id: int): int {
+  const kind = t.nodes[id].tag
+  if (kind != tag.INTEGER && kind != tag.STRING_LIT && kind != tag.BOOL_LIT && kind != tag.NONE_LIT && kind != tag.MAP_LIT && kind != tag.LIST_LIT && kind != tag.RECORD_LIT && kind != tag.ENTRY) {
+    return id
+  }
+  for (const kid of t.nodes[id].kids) {
+    const wrong = literal(t, kid)
+    if (wrong >= 0) {
+      return wrong
+    }
+  }
+  return -1
 }
 
 function entryPoint(t: schema.Tree, mut b: schema.Table, build: bool) {
