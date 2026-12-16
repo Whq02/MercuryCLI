@@ -1,5 +1,69 @@
+const CHUNK = 65536
+
 function read(h: int, path: int): int {
+  const raw = path + rt_layout.TEXT
+  if (rt_bytes.strlen(raw) != load(path + rt_layout.LENGTH)) {
+    return 0
+  }
+  const fd = rt_os.openRead(raw)
+  if (fd < 0) {
+    return 0
+  }
+  let piece = 0
+  let fill = CHUNK
+  let size = 0
+  let got = 1
+  while (got > 0) {
+    if (fill == CHUNK) {
+      const fresh = rt_heap.alloc(h, CHUNK + 8)
+      store(fresh, piece)
+      piece = fresh
+      fill = 0
+    }
+    got = rt_os.read(fd, piece + 8 + fill, CHUNK - fill)
+    fill += got
+    size += got
+  }
+  rt_os.close(fd)
+  if (got < 0) {
+    return 0
+  }
+  const text = rt_text.make(h, size)
+  while (piece != 0) {
+    size -= fill
+    rt_bytes.copy(text + rt_layout.TEXT + size, piece + 8, fill)
+    piece = load(piece)
+    fill = CHUNK
+  }
+  return text
 }
 
 function write(h: int, path: int, list: int, executable: int): int {
+  const raw = path + rt_layout.TEXT
+  if (rt_bytes.strlen(raw) != load(path + rt_layout.LENGTH)) {
+    return rt_fail.stop(5)
+  }
+  const fd = rt_os.openWrite(raw, executable)
+  if (fd < 0) {
+    return rt_fail.stop(5)
+  }
+  const count = load(list + rt_layout.LENGTH)
+  const words = load(list + rt_layout.DATA)
+  const buffer = rt_heap.alloc(h, CHUNK)
+  let done = 0
+  while (done < count) {
+    let part = 0
+    while (part < CHUNK && done < count) {
+      store8(buffer + part, load(words + 8 * done))
+      part += 1
+      done += 1
+    }
+    if (rt_stream.send(fd, buffer, part) != 0) {
+      return rt_fail.stop(5)
+    }
+  }
+  if (rt_os.close(fd) != 0) {
+    return rt_fail.stop(5)
+  }
+  return 0
 }
