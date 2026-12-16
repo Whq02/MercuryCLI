@@ -73,7 +73,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     return 2
   }
   const args = scheduling ? words.slice(fixed ? 3 : 1, words.length) : words
-  if (first > 0 && (args.length == 0 || (args[0] != "chat" && args[0] != "local"))) {
+  if (first > 0 && (args.length == 0 || (args[0] != "chat" && args[0] != "local" && args[0] != "acp"))) {
     screen.error(USAGE)
     return 2
   }
@@ -89,7 +89,33 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. Reopen a record with the option it was started with; --allow-commands, the old spelling of the default, reopens its records.")
     screen.print("/image PATH attaches a project image to the next message. /image clears it.")
     screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
+    screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask each command waits for the editor to allow it.")
     return 0
+  }
+  if (args.length > 1 && args[0] == "acp") {
+    let given = ["chat", "", args[1]]
+    if (args.length > 2) {
+      given = ["local", ""]
+      for (const word of args.slice(1, args.length)) {
+        given.push(word)
+      }
+    }
+    if (args.length > 4 || joining || once) {
+      screen.error(USAGE)
+      return 2
+    }
+    const served = endpoint(given)
+    if (served == null || args.length == 2 && served.family == "local") {
+      screen.error(USAGE)
+      return 2
+    }
+    if (!enroll()) {
+      return 1
+    }
+    if (confining) {
+      chat.confine()
+    }
+    return acp.serve(served, args.length == 2 ? args[1] : served.model, !asking)
   }
   if (args.length == 2 && args[0] == "login") {
     if (!signin.validate(args[1])) {

@@ -152,7 +152,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   while (!stream.done) {
     const batch = driver.next(stream)
     for (const event of batch) {
-      if (event.kind == "text" && event.text != "") {
+      if (event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
         display(event.text)
         newline = !event.text.endsWith("\n")
       }

@@ -1,0 +1,266 @@
+const READY = '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false}},"authMethods":[]}'
+const CANCELLED = "The user cancelled the turn, so this call did not run."
+const OPTIONS = '[{"optionId":"allow-once","name":"Allow once","kind":"allow_once"},{"optionId":"allow-always","name":"Allow every command in this session","kind":"allow_always"},{"optionId":"reject-once","name":"Reject","kind":"reject_once"}]'
+
+type Session = { id: string, request: dialog.Request, calls: int, always: bool }
+
+type State = { started: bool, sessions: Map<string, Session> }
+
+type Message = { id: string, method: string, params: json.Value, result: json.Value }
+
+let serving = ""
+
+door function attend(id: string) {
+  serving = id
+}
+
+door function relay(text: string): bool uses screen {
+  if (serving == "") {
+    return false
+  }
+  screen.print(update(serving, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":${wirecore.quote(text)}}}`))
+  return true
+}
+
+function update(session: string, body: string): string {
+  return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":${wirecore.quote(session)},"update":${body}}}`
+}
+
+function answer(id: string, result: string): string {
+  return id == "" ? "" : `{"jsonrpc":"2.0","id":${id},"result":${result}}`
+}
+
+function refuse(id: string, code: int, text: string): string {
+  return `{"jsonrpc":"2.0","id":${id == "" ? "null" : id},"error":{"code":${code},"message":${wirecore.quote(text)}}}`
+}
+
+function deny(m: Message, code: int, text: string): string {
+  return m.id == "" ? "" : refuse(m.id, code, text)
+}
+
+function message(line: string): Message | null {
+  const value = wirecore.parse(line)
+  if (value == null || value.kind != "map" || wirecore.text(value, "jsonrpc") != "2.0") {
+    return null
+  }
+  return { id: value.map.has("id") ? json.stringify(wirecore.at(value, "id")) : "", method: wirecore.text(value, "method"), params: wirecore.at(value, "params"), result: wirecore.at(value, "result") }
+}
+
+function serve(target: route.Target, selector: string, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
+  let state: State = { started: false, sessions: new Map() }
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      return 0
+    }
+    const reply = handle(target, selector, allowed, line, state)
+    if (reply != "") {
+      screen.print(reply)
+    }
+  }
+}
+
+function handle(target: route.Target, selector: string, allowed: bool, line: string, mut state: State): string uses files, shell, screen, network, clock, random, secrets {
+  const m = message(line)
+  if (m == null) {
+    return refuse("", -32700, "Parse error: send one JSON-RPC 2.0 object a line")
+  }
+  if (m.method == "" || m.method == "session/cancel") {
+    return ""
+  }
+  if (m.method == "initialize") {
+    state.started = true
+    return answer(m.id, READY)
+  }
+  if (!state.started) {
+    return deny(m, -32600, "Invalid request: call initialize first")
+  }
+  if (m.method == "session/new") {
+    return create(m, selector, state)
+  }
+  if (m.method == "session/prompt") {
+    return prompt(target, m, allowed, state)
+  }
+  return deny(m, -32601, `Method not found: ${m.method}`)
+}
+
+function absolute(path: string): bool {
+  return path.startsWith("/") || path.startsWith("\\\\") || path.length > 2 && path[1] == ":" && (path[2] == "\\" || path[2] == "/")
+}
+
+function create(m: Message, selector: string, mut state: State): string uses screen {
+  const servers = wirecore.at(m.params, "mcpServers")
+  if (!absolute(wirecore.text(m.params, "cwd")) || servers == null || servers.kind != "list") {
+    return deny(m, -32602, "Invalid params: session/new takes an absolute cwd and an mcpServers list")
+  }
+  if (servers.list.length > 0) {
+    screen.error("The editor's MCP servers are not started: this agent offers its own tools.")
+  }
+  const id = `session-${state.sessions.size + 1}`
+  state.sessions.set(id, { id: id, request: chat.initial(selector), calls: 0, always: false })
+  return answer(m.id, `{"sessionId":${wirecore.quote(id)}}`)
+}
+
+function content(block: json.Value): dialog.Part | null {
+  switch (wirecore.text(block, "type")) {
+    case "text":
+      return dialog.text(wirecore.text(block, "text"))
+    case "resource_link":
+      return dialog.text(`${wirecore.text(block, "name")} (${wirecore.text(block, "uri")})`)
+    case "resource":
+      const resource = wirecore.at(block, "resource")
+      return dialog.text(`${wirecore.text(resource, "uri")}\n${wirecore.text(resource, "text")}`)
+  }
+  return null
+}
+
+function prompt(target: route.Target, m: Message, allowed: bool, mut state: State): string uses files, shell, screen, network, clock, random, secrets {
+  const id = wirecore.text(m.params, "sessionId")
+  const found = state.sessions.get(id)
+  if (found == null) {
+    return m.id == "" ? "" : `{"jsonrpc":"2.0","id":${m.id},"error":{"code":-32002,"message":"Resource not found: no such session","data":{"sessionId":${wirecore.quote(id)}}}}`
+  }
+  let session: Session = found
+  let parts: dialog.Part[] = []
+  for (const block of wirecore.list(m.params, "prompt")) {
+    const part = content(block)
+    if (part == null) {
+      return deny(m, -32602, "Invalid params: send text, resource_link and resource blocks")
+    }
+    parts.push(part)
+  }
+  if (parts.length == 0) {
+    return deny(m, -32602, "Invalid params: send at least one content block")
+  }
+  session.request.history.push({ role: "user", parts: parts })
+  attend(id)
+  const reply = turn(target, m, allowed, session.request.history.length, session)
+  attend("")
+  state.sessions.set(id, session)
+  return reply
+}
+
+function turn(target: route.Target, m: Message, allowed: bool, first: int, mut session: Session): string uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const reply = provider.ask(target, session.request)
+    const fault = reply.fault
+    if (fault != null) {
+      let partial: dialog.Part[] = []
+      for (const part of reply.parts) {
+        if (part.kind == "text" && part.text != "") {
+          partial.push(part)
+        }
+      }
+      if (partial.length > 0) {
+        session.request.history.push({ role: "assistant", parts: partial })
+      } else if (session.request.history.length == first) {
+        session.request.history.pop()
+      }
+      const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
+      return deny(m, fault.kind == "auth" ? -32000 : -32603, `${fault.message}${retry}`)
+    }
+    session.request.history.push({ role: "assistant", parts: reply.parts })
+    let results: dialog.Part[] = []
+    let cancelled = false
+    for (const part of reply.parts) {
+      if (part.kind == "call") {
+        session.calls += 1
+        let done: dialog.Part | null = null
+        if (!cancelled) {
+          done = run(target, part.id, part.name, part.text, allowed, session)
+        }
+        if (done == null) {
+          cancelled = true
+          results.push(dialog.result(part.id, CANCELLED, true))
+        } else {
+          results.push(done)
+        }
+      }
+    }
+    if (results.length == 0) {
+      return answer(m.id, `{"stopReason":"${reason(reply.stop)}"}`)
+    }
+    session.request.history.push({ role: "user", parts: results })
+    if (cancelled) {
+      return answer(m.id, '{"stopReason":"cancelled"}')
+    }
+  }
+}
+
+function reason(stop: string): string {
+  if (stop == "length" || stop == "max_tokens" || stop == "MAX_TOKENS") {
+    return "max_tokens"
+  }
+  if (stop == "refusal" || stop == "content_filter" || stop == "SAFETY") {
+    return "refusal"
+  }
+  return "end_turn"
+}
+
+function run(target: route.Target, id: string, name: string, text: string, allowed: bool, mut session: Session): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
+  const ref = wirecore.quote(id == "" ? `call-${session.calls}` : id)
+  const given = wirecore.parse(text)
+  const detail = name == "shell" ? wirecore.text(given, "command") : wirecore.text(given, "path")
+  const title = detail == "" ? name : `${name} ${detail}`
+  const raw = given == null ? wirecore.quote(text) : json.stringify(given)
+  screen.print(update(session.id, `{"sessionUpdate":"tool_call","toolCallId":${ref},"title":${wirecore.quote(title)},"kind":"${kind(name)}","status":"pending","rawInput":${raw}}`))
+  if (!allowed && !session.always && name == "shell") {
+    const choice = permit(ref, session)
+    if (choice == "cancelled") {
+      finish(ref, session, dialog.result(id, CANCELLED, true))
+      return null
+    }
+    if (choice == "allow-always") {
+      session.always = true
+    } else if (choice != "allow-once") {
+      const refused = dialog.result(id, "The user refused this command, so it did not run.", true)
+      finish(ref, session, refused)
+      return refused
+    }
+  }
+  screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"in_progress"}`))
+  const done = chat.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target)
+  finish(ref, session, done)
+  return done
+}
+
+function finish(ref: string, session: Session, done: dialog.Part) uses screen {
+  const status = done.failed ? "failed" : "completed"
+  screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"${status}","content":[{"type":"content","content":{"type":"text","text":${wirecore.quote(done.text)}}}]}`))
+}
+
+function kind(name: string): string {
+  switch (name) {
+    case "read":
+      return "read"
+    case "write":
+    case "replace":
+      return "edit"
+    case "search":
+      return "search"
+    case "shell":
+      return "execute"
+  }
+  return "other"
+}
+
+function permit(ref: string, session: Session): string uses screen {
+  const ask = wirecore.quote(`ask-${session.id}-${session.calls}`)
+  screen.print(`{"jsonrpc":"2.0","id":${ask},"method":"session/request_permission","params":{"sessionId":${wirecore.quote(session.id)},"toolCall":{"toolCallId":${ref}},"options":${OPTIONS}}}`)
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      return "cancelled"
+    }
+    const m = message(line)
+    if (m == null) {
+      screen.print(refuse("", -32700, "Parse error: send one JSON-RPC 2.0 object a line"))
+    } else if (m.method == "" && m.id == ask) {
+      const outcome = wirecore.at(m.result, "outcome")
+      const said = wirecore.text(outcome, "outcome")
+      return said == "cancelled" ? said : said == "selected" ? wirecore.text(outcome, "optionId") : "reject-once"
+    } else if (m.method != "" && m.method != "session/cancel" && m.id != "") {
+      screen.print(refuse(m.id, -32603, "Internal error: answer the permission request first"))
+    }
+  }
+}
