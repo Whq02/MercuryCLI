@@ -53,6 +53,9 @@ function parse(text: string): Value fails BadJson {
         names.pop()
       }
     } else if (c == 91 || c == 123) {
+      if (open.length == 256) {
+        fail BadJson { at: at }
+      }
       at += 1
       if (c == 91) {
         value = { kind: "array", array: [] }
