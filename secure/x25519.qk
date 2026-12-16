@@ -1,0 +1,257 @@
+const X1 = 0
+const X2 = 10
+const Z2 = 20
+const X3 = 30
+const Z3 = 40
+const A = 50
+const B = 60
+const C = 70
+const D = 80
+
+function mul(mut w: int[], dst: int, x: int, y: int) {
+  const b0 = w[y]
+  const b1 = w[y + 1]
+  const b2 = w[y + 2]
+  const b3 = w[y + 3]
+  const b4 = w[y + 4]
+  const b5 = w[y + 5]
+  const b6 = w[y + 6]
+  const b7 = w[y + 7]
+  const b8 = w[y + 8]
+  const b9 = w[y + 9]
+  let h0 = 0
+  let h1 = 0
+  let h2 = 0
+  let h3 = 0
+  let h4 = 0
+  let h5 = 0
+  let h6 = 0
+  let h7 = 0
+  let h8 = 0
+  let h9 = 0
+  for (let i = 8; i >= 0; i -= 2) {
+    const even = w[x + i]
+    const odd = w[x + i + 1]
+    const twice = odd + odd
+    const wrap0 = 19 * (h8 + twice * b9)
+    const wrap1 = 19 * h9
+    h9 = h7 + even * b9 + odd * b8
+    h8 = h6 + even * b8 + twice * b7
+    h7 = h5 + even * b7 + odd * b6
+    h6 = h4 + even * b6 + twice * b5
+    h5 = h3 + even * b5 + odd * b4
+    h4 = h2 + even * b4 + twice * b3
+    h3 = h1 + even * b3 + odd * b2
+    h2 = h0 + even * b2 + twice * b1
+    h1 = wrap1 + even * b1 + odd * b0
+    h0 = wrap0 + even * b0
+  }
+  h1 += h0 >> 26
+  h2 += h1 >> 25
+  h3 += h2 >> 26
+  h4 += h3 >> 25
+  h5 += h4 >> 26
+  h6 += h5 >> 25
+  h7 += h6 >> 26
+  h8 += h7 >> 25
+  h9 += h8 >> 26
+  h0 = (h0 & 0x3ffffff) + 19 * (h9 >> 25)
+  w[dst] = h0 & 0x3ffffff
+  w[dst + 1] = (h1 & 0x1ffffff) + (h0 >> 26)
+  w[dst + 2] = h2 & 0x3ffffff
+  w[dst + 3] = h3 & 0x1ffffff
+  w[dst + 4] = h4 & 0x3ffffff
+  w[dst + 5] = h5 & 0x1ffffff
+  w[dst + 6] = h6 & 0x3ffffff
+  w[dst + 7] = h7 & 0x1ffffff
+  w[dst + 8] = h8 & 0x3ffffff
+  w[dst + 9] = h9 & 0x1ffffff
+}
+
+function canonical(mut w: int[], at: int) {
+  let carry = 19
+  for (let i = 0; i < 10; i += 1) {
+    carry = (w[at + i] + carry) >> (26 - (i & 1))
+  }
+  carry *= 19
+  for (let i = 0; i < 10; i += 1) {
+    const width = 26 - (i & 1)
+    const limb = w[at + i] + carry
+    w[at + i] = limb & ((1 << width) - 1)
+    carry = limb >> width
+  }
+}
+
+function decode(mut w: int[], peer: int[]) {
+  let bits = 0
+  let buf = 0
+  let pos = 0
+  for (let i = 0; i < 10; i += 1) {
+    const width = 26 - (i & 1)
+    while (bits < width) {
+      buf = buf | (peer[pos] << bits)
+      bits += 8
+      pos += 1
+    }
+    w[X1 + i] = buf & ((1 << width) - 1)
+    buf = buf >> width
+    bits -= width
+  }
+  canonical(w, X1)
+}
+
+function encode(mut w: int[]): int[] {
+  canonical(w, X2)
+  let out: int[] = []
+  while (out.length < 32) {
+    out.push(0)
+  }
+  let buf = 0
+  let bits = 0
+  let pos = 0
+  for (let i = 0; i < 10; i += 1) {
+    buf = buf | (w[X2 + i] << bits)
+    bits += 26 - (i & 1)
+    while (bits >= 8) {
+      out[pos] = buf & 255
+      buf = buf >> 8
+      bits -= 8
+      pos += 1
+    }
+  }
+  out[31] = buf
+  return out
+}
+
+function swap(mut w: int[], bit: int) {
+  const mask = 0 - bit
+  for (let i = 0; i < 20; i += 1) {
+    const x = w[X2 + i]
+    const y = w[X3 + i]
+    const diff = (x ^ y) & mask
+    w[X2 + i] = x ^ diff
+    w[X3 + i] = y ^ diff
+  }
+}
+
+function bias(i: int): int {
+  return (2 << (26 - (i & 1))) - (i == 0 ? 38 : 2)
+}
+
+function butterfly(mut w: int[], sum: int, diff: int, x: int, y: int) {
+  for (let i = 0; i < 10; i += 1) {
+    const left = w[x + i]
+    const right = w[y + i]
+    w[sum + i] = left + right
+    w[diff + i] = left + bias(i) - right
+  }
+}
+
+function step(mut w: int[]) {
+  butterfly(w, A, B, X2, Z2)
+  butterfly(w, C, D, X3, Z3)
+  mul(w, D, D, A)
+  mul(w, C, C, B)
+  butterfly(w, X3, Z3, D, C)
+  mul(w, X3, X3, X3)
+  mul(w, Z3, Z3, Z3)
+  mul(w, Z3, X1, Z3)
+  mul(w, A, A, A)
+  mul(w, B, B, B)
+  mul(w, X2, A, B)
+  let carry = 0
+  for (let i = 0; i < 10; i += 1) {
+    const width = 26 - (i & 1)
+    const e = w[A + i] + bias(i) - w[B + i]
+    const limb = w[A + i] + 121665 * e + carry
+    w[C + i] = e
+    w[D + i] = limb & ((1 << width) - 1)
+    carry = limb >> width
+  }
+  w[D] += 19 * carry
+  mul(w, Z2, C, D)
+}
+
+function extend(mut w: int[], dst: int, x: int, count: int, y: int) {
+  mul(w, D, x, x)
+  for (let i = 1; i < count; i += 1) {
+    mul(w, D, D, D)
+  }
+  mul(w, dst, D, y)
+}
+
+function affine(mut w: int[]) {
+  mul(w, A, Z2, Z2)
+  extend(w, B, A, 2, Z2)
+  mul(w, C, B, A)
+  extend(w, A, C, 1, B)
+  extend(w, B, A, 5, A)
+  extend(w, A, B, 10, B)
+  extend(w, A, A, 20, A)
+  extend(w, A, A, 10, B)
+  extend(w, B, A, 50, A)
+  extend(w, B, B, 100, B)
+  extend(w, B, B, 50, A)
+  extend(w, Z2, B, 5, C)
+  mul(w, X2, X2, Z2)
+}
+
+function shared(secret: int[], peer: int[]): int[] | null {
+  if (secret.length != 32 || peer.length != 32) {
+    return null
+  }
+  let combined = 0
+  for (let i = 0; i < 32; i += 1) {
+    combined = combined | secret[i] | peer[i]
+  }
+  if ((combined >> 8) != 0) {
+    return null
+  }
+  let scalar = secret
+  scalar[0] = scalar[0] & 248
+  scalar[31] = (scalar[31] & 127) | 64
+  let w: int[] = []
+  while (w.length < D + 10) {
+    w.push(0)
+  }
+  decode(w, peer)
+  w[X2] = 1
+  for (let i = 0; i < 10; i += 1) {
+    w[X3 + i] = w[X1 + i]
+  }
+  w[Z3] = 1
+  let previous = 0
+  for (let i = 254; i >= 0; i -= 1) {
+    const bit = (scalar[i >> 3] >> (i & 7)) & 1
+    swap(w, bit ^ previous)
+    step(w)
+    previous = bit
+  }
+  swap(w, previous)
+  affine(w)
+  const result = encode(w)
+  for (let i = 0; i < w.length; i += 1) {
+    w[i] = 0
+  }
+  let nonzero = 0
+  for (let i = 0; i < 32; i += 1) {
+    scalar[i] = 0
+    nonzero = nonzero | result[i]
+  }
+  if (nonzero == 0) {
+    return null
+  }
+  return result
+}
+
+function publicKey(secret: int[]): int[] {
+  let base = [9]
+  while (base.length < 32) {
+    base.push(0)
+  }
+  const result = shared(secret, base)
+  if (result == null) {
+    return []
+  }
+  return result
+}
