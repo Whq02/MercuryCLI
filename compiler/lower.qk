@@ -63,7 +63,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[]) {
     return
   }
   for (const door of t.nodes[t.nodes[start].kids[2]].kids) {
-    if (t.nodes[door].text == "secrets") {
+    if (t.nodes[door].text == "secrets" || t.nodes[door].text == "models") {
       for (let i = 0; i < functions.length; i += 1) {
         if (functions[i].name == "main.main") {
           const argc = functions[i].argc

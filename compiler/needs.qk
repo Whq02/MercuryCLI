@@ -25,7 +25,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
           if (pending < 0) { pending = site }
         }
       }
-      walk(t, b, root, runtime(t, root) ? calm : open, permits(uses(t, root), listed), body, found)
+      walk(t, b, root, runtime(t, root) ? calm : open, permits(own(t, root), listed), body, found)
     }
   }
   if (pending >= 0 && b.inferred.size == 0) {
@@ -279,6 +279,21 @@ function uses(t: schema.Tree, fn: int): string[] {
   let doors: string[] = []
   for (const door of t.nodes[t.nodes[fn].kids[2]].kids) {
     doors.push(t.nodes[door].text)
+  }
+  return doors
+}
+
+function own(t: schema.Tree, fn: int): string[] {
+  let doors = uses(t, fn)
+  const file = t.files[syntax.unit(t, t.nodes[fn].tok)]
+  if (file.name == "models" && !file.supplied) {
+    for (const door of uses(t, fn)) {
+      if (door == "models") {
+        for (const inner of ["network", "clock", "random", "secrets"]) {
+          doors.push(inner)
+        }
+      }
+    }
   }
   return doors
 }

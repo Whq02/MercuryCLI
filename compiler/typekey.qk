@@ -45,8 +45,9 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   }
   const name = spelling.slice(dot + 1, spelling.length)
   const read = family(name)
-  if (read.length == 1) {
-    return qualifiedName(t, b, module, dot < 0 ? read[0] : spelling.slice(0, dot) + read[0].slice(read[0].indexOf("."), read[0].length))
+  const mapped = read.length != 1 ? spelling : dot < 0 ? read[0] : spelling.slice(0, dot) + read[0].slice(read[0].indexOf("."), read[0].length)
+  if (mapped != spelling) {
+    return qualifiedName(t, b, module, mapped)
   }
   if (spelling == "BadJson" || spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid") {
     return "json.BadJson"
@@ -56,7 +57,8 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   }
   const listed = known(dot < 0 ? "" : spelling.slice(0, dot), name)
   if (listed == spelling) {
-    return named("faults", name)
+    const fault = named("faults", name)
+    return b.symbols.has(fault) ? fault : spelling
   }
   if (dot < 0 && listed != "") {
     return qualifiedName(t, b, module, listed)
@@ -83,9 +85,9 @@ function failures(b: schema.Table, module: string, spelling: string): string[] {
 }
 
 function family(word: string): string[] {
-  for (const prefix of ["Files", "File", "Folder", "Network", "Net", "Shell", "Json", "JSON"]) {
+  for (const prefix of ["Files", "File", "Folder", "Network", "Net", "Shell", "Json", "JSON", "Model"]) {
     if (word.length > prefix.length && word.startsWith(prefix)) {
-      return kin(prefix.startsWith("F") ? "files" : prefix.startsWith("Net") ? "network" : prefix == "Shell" ? "shell" : "json", word.slice(prefix.length, word.length))
+      return kin(prefix.startsWith("F") ? "files" : prefix.startsWith("Net") ? "network" : prefix == "Shell" ? "shell" : prefix == "Model" ? "models" : "json", word.slice(prefix.length, word.length))
     }
   }
   return kin(word == "Missing" ? "files" : word == "Timeout" || word == "Down" ? "network" : "", word)
@@ -117,7 +119,7 @@ function known(door: string, rest: string): string {
 }
 
 function doors(): string[] {
-  return ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson", "json.Mismatch"]
+  return ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson", "json.Mismatch", "models.ModelError"]
 }
 
 function qualify(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {

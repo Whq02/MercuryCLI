@@ -1,0 +1,168 @@
+type Tool = { name: string, description: string }
+
+type Request = { model: string, system?: string, tools?: Tool[], prompt: string }
+
+type Talk<M> = { model?: string, system?: string, messages: M[] }
+
+type Chat<M, T> = { model?: string, system?: string, messages: M[], tools: T[] }
+
+type Call = { tool: string, input: string }
+
+type Answer = { text: string, call: Call | null }
+
+type ModelError = { kind: string, message: string }
+
+const DEADLINE = 300000
+
+const ANY = "{\"type\":\"object\"}"
+
+door function ask(r: Request): Answer uses models fails ModelError {
+  let offered: dialog.Tool[] = []
+  const tools = r.tools
+  if (tools != null) {
+    for (const tool of tools) {
+      offered.push({ name: tool.name, description: tool.description, schema: ANY })
+    }
+  }
+  const system = r.system
+  const reply = send({ model: r.model, instructions: system == null ? "" : system, history: [{ role: "user", parts: [dialog.text(r.prompt)] }], tools: offered, maxOutput: 0, effort: "" })
+  let said: string[] = []
+  let call: Call | null = null
+  for (const part of reply.parts) {
+    if (part.kind == "text") {
+      said.push(part.text)
+    } else if (part.kind == "call" && call == null) {
+      call = { tool: part.name, input: part.text }
+    }
+  }
+  return { text: said.join(""), call: call }
+}
+
+door function talk<M>(r: Talk<M>): M uses models fails ModelError {
+  const model = r.model
+  const system = r.system
+  const text = answer(model == null ? "" : model, system == null ? "" : system, json.stringify(r.messages), "[]")
+  try {
+    return json.parse<M>(text)
+  } catch (e: json.BadJson | json.Mismatch) {
+    fail ModelError { kind: "bad_reply", message: "The reply does not fit the conversation's assistant message." }
+  }
+}
+
+door function converse<M, T>(r: Chat<M, T>): M uses models fails ModelError {
+  const model = r.model
+  const system = r.system
+  const text = answer(model == null ? "" : model, system == null ? "" : system, json.stringify(r.messages), json.stringify(r.tools))
+  try {
+    return json.parse<M>(text)
+  } catch (e: json.BadJson | json.Mismatch) {
+    fail ModelError { kind: "bad_reply", message: "The reply does not fit the conversation's assistant message." }
+  }
+}
+
+door function answer(model: string, system: string, messages: string, tools: string): string uses models fails ModelError {
+  let offered: dialog.Tool[] = []
+  for (const tool of wirecore.list(wirecore.parse(`{"tools":${tools}}`), "tools")) {
+    const schema = wirecore.at(tool, "schema")
+    if (tool != null && tool.kind == "string") {
+      offered.push({ name: tool.string, description: "", schema: ANY })
+    } else {
+      offered.push({ name: wirecore.text(tool, "name"), description: wirecore.text(tool, "description"), schema: schema == null ? ANY : json.stringify(schema) })
+    }
+  }
+  let history: dialog.Turn[] = []
+  for (const message of wirecore.list(wirecore.parse(`{"messages":${messages}}`), "messages")) {
+    history.push(turn(message, offered.length == 1 ? offered[0].name : ""))
+  }
+  const got = send({ model: model, instructions: system, history: history, tools: offered, maxOutput: 0, effort: "" })
+  let said: string[] = []
+  let calls: json.Value[] = []
+  for (const part of got.parts) {
+    if (part.kind == "text") {
+      said.push(part.text)
+    } else if (part.kind == "call") {
+      const given = wirecore.parse(part.text == "" ? "{}" : part.text)
+      let call: Map<string, json.Value> = new Map()
+      call.set("id", part.id)
+      call.set("name", part.name)
+      call.set("input", given)
+      if (given != null && given.kind == "map") {
+        for (const key of given.map.keys()) {
+          if (!call.has(key)) {
+            call.set(key, given.map.get(key))
+          }
+        }
+      }
+      calls.push(call)
+    }
+  }
+  let next: Map<string, json.Value> = new Map()
+  next.set("role", "assistant")
+  next.set("text", said.join(""))
+  next.set("calls", calls)
+  return json.stringify(next)
+}
+
+function turn(message: json.Value, only: string): dialog.Turn {
+  const role = wirecore.text(message, "role")
+  let parts: dialog.Part[] = []
+  if (role == "tool") {
+    const id = wirecore.text(message, "id")
+    const failed = wirecore.at(message, "failed")
+    parts.push(dialog.result(id == "" ? wirecore.text(message, "callId") : id, wirecore.text(message, "output"), failed != null && failed.kind == "bool" && failed.bool))
+    return { role: "user", parts: parts }
+  }
+  const text = wirecore.text(message, "text")
+  if (text != "") {
+    parts.push(dialog.text(text))
+  }
+  for (const call of wirecore.list(message, "calls")) {
+    let rest: Map<string, json.Value> = new Map()
+    if (call != null && call.kind == "map") {
+      for (const key of call.map.keys()) {
+        if (key != "id" && key != "name" && key != "input") {
+          rest.set(key, call.map.get(key))
+        }
+      }
+    }
+    const input = wirecore.at(call, "input")
+    const name = wirecore.text(call, "name")
+    parts.push(dialog.call(wirecore.text(call, "id"), name == "" ? only : name, json.stringify(input == null ? rest : input)))
+  }
+  return { role: role == "assistant" ? "assistant" : "user", parts: parts }
+}
+
+door function send(request: dialog.Request): dialog.Reply uses models fails ModelError {
+  const target = route.pick(request.model)
+  if (target == null) {
+    fail ModelError { kind: "bad_request", message: request.model == "" ? "Name a model in the request." : `${request.model} is no model mercury knows.` }
+  }
+  let headers: Map<string, string> = new Map()
+  if (target.family != "local") {
+    const id = route.account(target)
+    if (id == null || target.auth != "x-api-key" && target.auth != "bearer" && target.auth != "x-goog-api-key") {
+      fail ModelError { kind: "auth", message: "This provider needs a different sign-in method." }
+    }
+    try {
+      const key = modelaccess.credential(id, false)
+      if (target.auth == "bearer") {
+        headers.set("authorization", `Bearer ${key}`)
+      } else {
+        headers.set(target.auth, key)
+      }
+    } catch (e: modelaccess.Unsigned) {
+      fail ModelError { kind: "auth", message: e.why }
+    }
+  }
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE)
+  while (!stream.done) {
+    driver.next(stream)
+  }
+  const reply = driver.finish(stream)
+  driver.close(stream)
+  const fault = reply.fault
+  if (fault != null) {
+    fail ModelError { kind: fault.kind, message: fault.message }
+  }
+  return reply
+}

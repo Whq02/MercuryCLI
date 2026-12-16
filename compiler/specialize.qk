@@ -40,6 +40,8 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       if (b.error != "" || !unify(t, b, actual[i], ty, found, f)) {
         return -1
       }
+    } else if (mentions([ty], names) && t.nodes[actual[i]].tag == tag.RECORD_LIT && !fields(t, b, s, actual[i], ty, f)) {
+      return -1
     }
   }
   for (let i = 0; i < actual.length; i += 1) {
@@ -66,6 +68,62 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
   const made = b.symbols.get(name)
   return made == null ? -1 : made
+}
+
+function fields(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string, mut f: Frame): bool {
+  const found = b.symbols.get(head(ty, f.module))
+  if (found == null || t.nodes[found].tag != tag.GENERIC || t.nodes[t.nodes[found].kids[0]].tag != tag.TYPE_DECL) {
+    return true
+  }
+  const names = params(t, found)
+  const args = split(ty)
+  const arms = ast.typeDeclArms(t, t.nodes[found].kids[0])
+  if (names.length != args.length || arms.length != 1) {
+    return true
+  }
+  for (const entry of t.nodes[id].kids) {
+    const field = records.find(t, t.nodes[arms[0]].kids, t.nodes[entry].text)
+    const value = t.nodes[entry].kids.length == 1 ? t.nodes[entry].kids[0] : -1
+    if (field >= 0 && value >= 0 && !loose(t, value)) {
+      const declared = swapped(flat(t, t.nodes[t.nodes[field].kids[0]].text), names, args)
+      if (mentions([declared], f.names)) {
+        const got = expressions.infer(t, b, s, value, "")
+        if (b.error != "" || !unify(t, b, value, declared, got, f)) {
+          return false
+        }
+      }
+    }
+  }
+  return true
+}
+
+function swapped(ty: string, names: string[], args: string[]): string {
+  let out: string[] = []
+  let at = 0
+  while (at < ty.length) {
+    let end = at
+    while (end < ty.length && (ty.charCodeAt(end) == 95 || ty.charCodeAt(end) >= 48 && ty.charCodeAt(end) <= 57 || (ty.charCodeAt(end) | 32) >= 97 && (ty.charCodeAt(end) | 32) <= 122)) {
+      end += 1
+    }
+    if (end > at) {
+      let put = ty.slice(at, end)
+      for (let i = 0; i < names.length; i += 1) {
+        if (names[i] == put && (at == 0 || ty[at - 1] != ".")) {
+          put = args[i]
+        }
+      }
+      out.push(put)
+      at = end
+    } else if (ty[at] == "\"") {
+      const close = typekey.closing(ty, at)
+      out.push(ty.slice(at, close + 1))
+      at = close + 1
+    } else {
+      out.push(ty[at])
+      at += 1
+    }
+  }
+  return out.join("")
 }
 
 function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string, mut f: Frame): bool {

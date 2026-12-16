@@ -8,6 +8,7 @@ function table(): Table {
   for (const row of layout.direct()) {
     add(found, row)
   }
+  found.spaces.set("models", true)
   return found
 }
 

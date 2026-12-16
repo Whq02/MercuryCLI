@@ -21,86 +21,20 @@ function display(text: string) uses screen {
 }
 
 function loginName(id: string): string {
-  const mark = id.indexOf("-")
-  if (mark > 0) {
-    const scoped = id.slice(0, mark) + "/" + id.slice(mark + 1, id.length)
-    if (route.login(scoped) == id) {
-      return scoped
-    }
-  }
-  return id
+  return modelaccess.loginName(id)
 }
 
 function variable(id: string): string | null {
-  switch (id) {
-    case "anthropic":
-      return "ANTHROPIC_API_KEY"
-    case "devin":
-      return "WINDSURF_API_KEY"
-    case "openai":
-      return "OPENAI_API_KEY"
-    case "zai":
-      return "ZAI_API_KEY"
-    case "deepseek":
-      return "DEEPSEEK_API_KEY"
-    case "xai":
-      return "XAI_API_KEY"
-    case "meta":
-      return "META_API_KEY"
-    case "openrouter":
-      return "OPENROUTER_API_KEY"
-    case "gemini":
-      return "GEMINI_API_KEY"
-    case "huggingface":
-      return "HF_TOKEN"
-    case "mistral":
-      return "MISTRAL_API_KEY"
-    case "nous":
-      return "NOUS_API_KEY"
-    case "zen":
-      return "OPENCODE_API_KEY"
-    case "minimax":
-      return "MINIMAX_API_KEY"
-    case "together":
-      return "TOGETHER_API_KEY"
-    case "cohere":
-      return "COHERE_API_KEY"
-    case "groq":
-      return "GROQ_API_KEY"
-    case "melious":
-      return "MELIOUS_API_KEY"
-    case "orcarouter":
-      return "ORCAROUTER_API_KEY"
-    case "cerebras":
-      return "CEREBRAS_API_KEY"
-    case "fireworks":
-      return "FIREWORKS_API_KEY"
-    case "bedrock":
-      return "AWS_BEARER_TOKEN_BEDROCK"
-  }
-  return null
+  return modelaccess.variable(id)
 }
 
 type Unsigned = { why: string }
 
 door function credential(id: string): string uses secrets fails Unsigned {
   try {
-    const name = variable(id)
-    if (name != null && !signin.preferred(id)) {
-      const set = secrets.env(name)
-      if (set != null) {
-        return set
-      }
-    }
-    const kept = secrets.get(id)
-    if (kept == null) {
-      fail Unsigned { why: `Sign in with mercury login ${loginName(id)}. Use the same --secrets directory as this chat.` }
-    }
-    return kept
-  } catch (e: secrets.Exposed) {
-    fail Unsigned { why: "The sign-in store is not private." }
-  } catch (e: secrets.Denied) {
-    fail Unsigned { why: "Cannot read the sign-in store." }
+    return modelaccess.credential(id, signin.preferred(id))
+  } catch (e: modelaccess.Unsigned) {
+    fail Unsigned { why: e.why }
   }
 }
 
