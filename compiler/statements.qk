@@ -362,7 +362,7 @@ function record(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int {
 }
 
 function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
-  if (id == -1) {
+  if (id == -1 || s.narrow.size == 0) {
     return
   }
   const node = t.nodes[id]
