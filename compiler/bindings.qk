@@ -39,7 +39,7 @@ function enter(t: schema.Tree, mut b: schema.Table, key: string, decl: int, file
     b.labels.set(key, decl)
   } else if (typekey.form(key) == typekey.NAMED) {
     for (const field of t.nodes[arms[0]].kids) {
-      const at = emitexpr.spot(t, arms, t.nodes[field].text)
+      const at = emitexpr.spot(t, arms, t.nodes[field].name)
       if (at >= 0) {
         b.spots.push(field)
         b.spots.push(at)

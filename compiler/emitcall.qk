@@ -7,12 +7,14 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
   if (kind == tag.CALL) {
     const fn = t.nodes[id].ref
     const target = t.nodes[id].target
-    for (let j = 1; fn >= 0 && j < kids.length; j += 1) {
-      if (t.nodes[t.nodes[t.nodes[fn].kids[0]].kids[j - 1]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, kids[j]) == from)) {
-        return true
+    if (fn >= 0) {
+      const params = t.nodes[t.nodes[fn].kids[0]].kids
+      for (let j = 1; j < kids.length; j += 1) {
+        if (t.nodes[params[j - 1]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, kids[j]) == from)) {
+          return true
+        }
       }
-    }
-    if (fn < 0 && (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE)) {
+    } else if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE) {
       const changed = root(t, b, t.nodes[kids[0]].kids[0])
       if (changed >= 0 && (from < 0 || changed == from)) {
         return true

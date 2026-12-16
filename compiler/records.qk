@@ -143,7 +143,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   if (name == "body" && typekey.base(whole) == "network.Stream") {
     name = "lines"
-    t.nodes[id].text = name
+    ast.rename(t, id, name)
   }
   const key = whole + " " + name
   const known = b.reads.get(key)
@@ -193,7 +193,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, ty == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${ty} has no field ${name}; use one of ${fields(t, arms, [], false)}`)
     return ""
   }
-  if (arms.length > 1 && emitexpr.spot(t, arms, name) < 0) {
+  if (arms.length > 1 && emitexpr.spot(t, arms, t.nodes[id].name) < 0) {
     b.spots.push(found)
     b.spots.push(-1)
   }

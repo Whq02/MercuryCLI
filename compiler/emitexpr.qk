@@ -235,12 +235,12 @@ function arms(t: schema.Tree, b: schema.Table, ty: string): int[] {
   return ast.typeDeclArms(t, decl)
 }
 
-function spot(t: schema.Tree, arms: int[], name: string): int {
+function spot(t: schema.Tree, arms: int[], name: int): int {
   let found = -1
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
     let at = 0
-    while (at < fields.length && t.nodes[fields[at]].text != name) {
+    while (at < fields.length && t.nodes[fields[at]].name != name) {
       at += 1
     }
     if (at == fields.length || (found >= 0 && at != found)) {
@@ -251,10 +251,10 @@ function spot(t: schema.Tree, arms: int[], name: string): int {
   return found
 }
 
-function settled(t: schema.Tree, arms: int[], name: string): int {
+function settled(t: schema.Tree, arms: int[], name: int): int {
   const at = spot(t, arms, name)
   for (const arm of arms) {
-    if (at >= 0 && marked(t, arm, at) != marked(t, arms[0], at)) {
+    if (at >= 0 && arm != arms[0] && marked(t, arm, at) != marked(t, arms[0], at)) {
       return -1
     }
   }

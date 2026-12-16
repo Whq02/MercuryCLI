@@ -48,9 +48,9 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.drop(p)
       }
     }
-    locate(t, b, p, target, taken)
+    const at = locate(t, b, p, target, taken)
     ilist.load(p, held)
-    commit(t, b, p, target, value)
+    commit(t, b, p, target, value, at)
   }
 }
 
@@ -121,17 +121,14 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     ilist.heap(p)
     current(t, p, id)
     emitexpr.some(p, t.nodes[id].ty)
-    ilist.call(p, typekey.named("rt_share", "unique"), 2)
+    ilist.call(p, "rt_share.unique", 2)
     ilist.dup(p)
     rebind(t, p, id)
   } else {
     if (root) {
       pointer(t, p, id)
-    } else {
-      locate(t, b, p, id, taken)
-      if (!direct(t, b, id)) {
-        ilist.call(p, access(t, id, "spot"), 2)
-      }
+    } else if (!direct(t, id, locate(t, b, p, id, taken))) {
+      ilist.call(p, access(t, id, "spot"), 2)
     }
     if (typekey.absent(t.nodes[id].ty)) {
       ilist.dup(p)
@@ -143,7 +140,7 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
       ilist.heap(p)
       ilist.swap(p)
     }
-    ilist.call(p, typekey.named("rt_share", "own"), 2)
+    ilist.call(p, "rt_share.own", 2)
   }
 }
 
@@ -156,8 +153,7 @@ function address(t: schema.Tree, mut p: schema.Piece, id: int) {
 }
 
 function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int): int {
-  locate(t, b, p, id, taken)
-  if (direct(t, b, id)) {
+  if (direct(t, id, locate(t, b, p, id, taken))) {
     ilist.dup(p)
     ilist.read(p)
     return -1
@@ -175,14 +171,13 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     ilist.load(p, key)
     ilist.swap(p)
   }
-  commit(t, b, p, id, -1)
+  commit(t, b, p, id, -1, settled(t, b, id))
 }
 
-function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int) {
-  const at = settled(t, b, id)
+function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int, at: int) {
   if (at >= 0) {
     emitexpr.fill(t, b, p, arms(t, b, id), at, value)
-  } else if (direct(t, b, id)) {
+  } else if (direct(t, id, at)) {
     if (typekey.heap(t.nodes[id].ty) && (value < 0 || !fresh.value(t, b, value))) {
       ilist.call(p, "rt_share.mark", 1)
     }
@@ -193,11 +188,11 @@ function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, v
   }
 }
 
-function direct(t: schema.Tree, b: schema.Table, id: int): bool {
-  return settled(t, b, id) >= 0 || t.nodes[id].tag == tag.INDEX && !keyed(t, id)
+function direct(t: schema.Tree, id: int, at: int): bool {
+  return at >= 0 || t.nodes[id].tag == tag.INDEX && !keyed(t, id)
 }
 
-function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int) {
+function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int): int {
   if (t.nodes[id].tag == tag.MEMBER) {
     mutable(t, b, p, t.nodes[id].kids[0], taken)
     const at = settled(t, b, id)
@@ -210,25 +205,26 @@ function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, t
         ilist.field(p, key, t.nodes[id].text)
       }
     }
-  } else {
-    if (keyed(t, id)) {
-      ilist.heap(p)
-    }
-    mutable(t, b, p, t.nodes[id].kids[0], taken)
-    if (taken < 0) {
-      emitexpr.value(t, b, p, t.nodes[id].kids[1])
-    } else {
-      ilist.load(p, taken + take(t, b, p, t.nodes[id].kids[0], -1))
-    }
-    if (!keyed(t, id)) {
-      ilist.call(p, "rt_list.spot", 2)
-    }
+    return at
   }
+  if (keyed(t, id)) {
+    ilist.heap(p)
+  }
+  mutable(t, b, p, t.nodes[id].kids[0], taken)
+  if (taken < 0) {
+    emitexpr.value(t, b, p, t.nodes[id].kids[1])
+  } else {
+    ilist.load(p, taken + take(t, b, p, t.nodes[id].kids[0], -1))
+  }
+  if (!keyed(t, id)) {
+    ilist.call(p, "rt_list.spot", 2)
+  }
+  return -1
 }
 
 function access(t: schema.Tree, id: int, verb: string): string {
   if (t.nodes[id].tag == tag.MEMBER) {
-    return typekey.named("rt_record", verb)
+    return "rt_record." + verb
   }
   return verb == "set" ? "rt_map.set" : verb == "get" ? "rt_lookup.at" : "rt_lookup.spot"
 }
@@ -245,7 +241,7 @@ function settled(t: schema.Tree, b: schema.Table, id: int): int {
   if (t.nodes[id].tag != tag.MEMBER) {
     return -1
   }
-  return emitexpr.settled(t, arms(t, b, id), t.nodes[id].text)
+  return emitexpr.settled(t, arms(t, b, id), t.nodes[id].name)
 }
 
 function current(t: schema.Tree, mut p: schema.Piece, id: int) {
