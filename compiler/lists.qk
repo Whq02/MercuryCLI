@@ -159,7 +159,7 @@ function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, i
 
 function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, id: int) {
   emitexpr.argument(t, b, p, id)
-  if (typekey.heap(typekey.element(ty)) && !(fresh.held(t.nodes[id].ty) && fresh.value(t, b, id))) {
-    ilist.call(p, "rt_share.mark", 1)
+  if (typekey.heap(typekey.element(ty))) {
+    fresh.mark(t, p, fresh.held(t.nodes[id].ty) ? id : -1)
   }
 }

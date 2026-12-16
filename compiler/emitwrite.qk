@@ -7,8 +7,8 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[target].tag == tag.NAME) {
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (!fresh.value(t, b, source)) {
-        emitexpr.shared(p, ty)
+      if (fresh.held(ty)) {
+        fresh.mark(t, p, source)
       }
     } else if (t.nodes[id].target != "") {
       ilist.heap(p)
@@ -29,8 +29,8 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     let value = source
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (!fresh.value(t, b, source)) {
-        emitexpr.shared(p, ty)
+      if (fresh.held(ty)) {
+        fresh.mark(t, p, source)
       }
     } else {
       const key = fetch(t, b, p, target, taken)
@@ -203,10 +203,10 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
 
 function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int, at: int) {
   if (at >= 0) {
-    emitexpr.fill(t, b, p, arms(t, b, id), at, value)
+    emitexpr.fill(t, p, arms(t, b, id), at, value)
   } else if (direct(t, id, at)) {
-    if (typekey.heap(t.nodes[id].ty) && (value < 0 || !fresh.value(t, b, value))) {
-      ilist.call(p, "rt_share.mark", 1)
+    if (typekey.heap(t.nodes[id].ty)) {
+      fresh.mark(t, p, value)
     }
     ilist.put(p)
   } else {

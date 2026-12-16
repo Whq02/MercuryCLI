@@ -18,8 +18,8 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         return
       }
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
-      if (!fresh.value(t, b, t.nodes[id].kids[1])) {
-        emitexpr.shared(p, t.nodes[id].ty)
+      if (fresh.held(t.nodes[id].ty)) {
+        fresh.mark(t, p, t.nodes[id].kids[1])
       }
       ilist.save(p, ast.home(t, id))
     case tag.ASSIGN:

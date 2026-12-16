@@ -72,14 +72,14 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   p.handlers.push(failed)
   emitexpr.value(t, b, p, child)
   p.handlers.pop()
-  made(t, b, p, arms[0], held, child)
+  made(t, p, arms[0], held, child)
   ilist.jump(p, done)
   ilist.here(p, failed)
-  made(t, b, p, arms[1], held, -1)
+  made(t, p, arms[1], held, -1)
   ilist.here(p, done)
 }
 
-function made(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, held: int, value: int) {
+function made(t: schema.Tree, mut p: schema.Piece, arm: int, held: int, value: int) {
   const more = t.nodes[arm].kids.length > 1
   if (more) {
     ilist.save(p, held)
@@ -99,6 +99,6 @@ function made(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, he
     ilist.number(p, layout.FIELDS + 8)
     ilist.binary(p, "+")
     ilist.load(p, held)
-    emitexpr.fill(t, b, p, [arm], 1, value)
+    emitexpr.fill(t, p, [arm], 1, value)
   }
 }

@@ -3,6 +3,7 @@ const BODY = "main.main$secrets"
 const MADE = "@memory"
 
 function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
+  fresh.summary(t, b)
   fresh.results(t, b)
   for (let i = 0; i < b.spots.length; i += 2) {
     ast.locate(t, b.spots[i], b.spots[i + 1])
@@ -42,6 +43,13 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   closures.lift(t, b, functions, shapes)
+  fresh.results(t, b)
+  for (let i = 0; i < functions.length; i += 1) {
+    const ops = fresh.settled(t, functions[i])
+    if (ops.length > 0) {
+      functions[i].ops = ops
+    }
+  }
   doorwrap.lower(t, b, functions)
   const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
@@ -85,7 +93,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [], given: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breaks: [], continues: [], handlers: [], marks: [], exits: [], given: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {

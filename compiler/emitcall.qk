@@ -48,8 +48,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         emitwrite.address(t, p, kids[i])
       } else {
         emitexpr.value(t, b, p, kids[i])
-        if (written && fresh.held(t.nodes[parameters[i - 1]].ty) && !fresh.value(t, b, kids[i]) && writes(t, b, id, root(t, b, kids[i]))) {
-          ilist.call(p, "rt_share.mark", 1)
+        if (written && fresh.held(t.nodes[parameters[i - 1]].ty) && writes(t, b, id, root(t, b, kids[i]))) {
+          fresh.mark(t, p, kids[i])
         }
       }
     }

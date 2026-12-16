@@ -38,7 +38,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.number(p, layout.FIELDS + at * 8)
         ilist.binary(p, "+")
         emitexpr.value(t, b, p, item)
-        emitexpr.fill(t, b, p, arms, at, item)
+        emitexpr.fill(t, p, arms, at, item)
       } else if (key != null) {
         ilist.dup(p)
         ilist.field(p, key, name)

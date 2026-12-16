@@ -51,8 +51,8 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const next = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  if (!fresh.value(t, b, iterable)) {
-    emitexpr.shared(p, ty)
+  if (fresh.held(ty)) {
+    fresh.mark(t, p, iterable)
   }
   ilist.save(p, list)
   if (text) {
