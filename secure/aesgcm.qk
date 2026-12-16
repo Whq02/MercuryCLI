@@ -56,7 +56,7 @@ function ctr(rounds: int[], nonce: int[], count: int, data: int[]): int[] {
 }
 
 function bad(key: int[], nonce: int[], aad: int[], data: int[], tag: int): bool {
-  return (spread(key) | spread(nonce) | spread(aad) | spread(data)) >> 8 != 0 || key.length != 16 && key.length != 32 || nonce.length != 12 || data.length < tag || data.length - tag > 0xfffffffe0
+  return (spread(key) | spread(nonce) | spread(aad) | spread(data)) >> 8 != 0 || key.length != 32 || nonce.length != 12 || data.length < tag || data.length - tag > 0xfffffffe0
 }
 
 function spread(bytes: int[]): int {
