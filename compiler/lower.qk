@@ -1,4 +1,5 @@
 const SHOW = "@show:"
+const BODY = "main.main$secrets"
 
 function program(t: schema.Tree, b: schema.Table): schema.Program {
   let functions: schema.Piece[] = []
@@ -28,7 +29,43 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
   for (let i = 0; i < wanted.length; i += 1) {
     functions.push(shown(t, b, wanted, wanted[i]))
   }
+  if (takesSecrets(t)) {
+    wrapMain(functions)
+  }
   return { functions: functions, shapes: shapes }
+}
+
+function takesSecrets(t: schema.Tree): bool {
+  for (const root of t.roots) {
+    if (declarations.entry(t, root)) {
+      for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, root))) {
+        if (t.nodes[door].text == "secrets") {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function wrapMain(mut functions: schema.Piece[]) {
+  for (let i = 0; i < functions.length; i += 1) {
+    if (functions[i].name == "main.main") {
+      const argc = functions[i].argc
+      functions[i].name = BODY
+      let p = piece("main.main", 1, 1)
+      ilist.heap(p)
+      ilist.load(p, 0)
+      ilist.call(p, "rt_secrets.begin", 2)
+      if (argc == 0) {
+        ilist.drop(p)
+      }
+      ilist.call(p, BODY, argc)
+      ilist.finish(p)
+      functions.push(p)
+      return
+    }
+  }
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
