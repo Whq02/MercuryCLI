@@ -28,43 +28,19 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   }
   let t = schema.empty([], target)
   shelf.open(t, args.slice(first + 1, args.length), files.catalog())
-  for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
-    lexer.scan(t, unit)
-    if (t.error == "") {
-      declparse.file(t)
-    }
-  }
   if (t.error != "") {
     screen.error(t.error)
     return 1
   }
-  let b = bindings.collect(t)
-  if (b.error == "") {
-    declarations.check(t, b, !check)
-  }
-  if (b.error == "") {
-    statements.check(t, b)
-  }
-  if (b.error == "") {
-    needs.check(t, b)
-  }
-  if (b.error == "") {
-    unused.check(t, b)
-  }
-  if (b.error != "") {
-    screen.error(b.error)
+  const built = front.compile(t, check, counting)
+  if (built.error != "") {
+    screen.error(built.error)
     return 1
   }
   if (check) {
     return 0
   }
-  const lowered = lower.program(t, b)
-  const linked = reachable.program(t, b, counting ? copies.mark(t, lowered) : lowered)
-  if (t.error != "") {
-    screen.error(t.error)
-    return 1
-  }
-  const image = targets.build(counting ? copies.link(linked) : linked, target)
+  const image = targets.build(counting ? copies.link(built.program) : built.program, target)
   if (image.error != "") {
     screen.error(image.error)
     return 1

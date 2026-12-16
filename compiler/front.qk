@@ -1,0 +1,34 @@
+type Front = { program: schema.Program, error: string }
+
+function compile(t: schema.Tree, check: bool, counting: bool): Front {
+  let tree = t
+  for (let unit = 0; unit < tree.files.length && tree.error == ""; unit += 1) {
+    lexer.scan(tree, unit)
+    if (tree.error == "") {
+      declparse.file(tree)
+    }
+  }
+  let program: schema.Program = { functions: [], shapes: [], scheduled: false }
+  if (tree.error != "") {
+    return { program: program, error: tree.error }
+  }
+  let b = bindings.collect(tree)
+  if (b.error == "") {
+    declarations.check(tree, b, !check)
+  }
+  if (b.error == "") {
+    statements.check(tree, b)
+  }
+  if (b.error == "") {
+    needs.check(tree, b)
+  }
+  if (b.error == "") {
+    unused.check(tree, b)
+  }
+  if (b.error != "" || check) {
+    return { program: program, error: b.error }
+  }
+  const lowered = lower.program(tree, b)
+  program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
+  return { program: program, error: tree.error }
+}
