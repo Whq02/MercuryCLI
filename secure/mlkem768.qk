@@ -3,7 +3,7 @@ type Pair = { publicKey: int[], privateKey: int[] }
 const Q = 3329
 const ACC = 768
 const TEMP = 1024
-const SIZE = 1280
+const SIZE = 1792
 
 const ROOTS = [
   1, 1729, 2580, 3289, 2642, 630, 1897, 848, 1062, 1919, 193, 797, 2786, 3260, 569, 1746,
@@ -38,15 +38,16 @@ function keygen(seed: int[]): Pair | null {
   for (let n = 0; n < 3; n += 1) {
     noise(w, n * 256, sigma, n)
     ntt(w, n * 256, roots)
+    settle(w, n * 256)
   }
   let publicKey: int[] = []
   for (let i = 0; i < 3; i += 1) {
     noise(w, ACC, sigma, 3 + i)
     ntt(w, ACC, roots)
     for (let j = 0; j < 3; j += 1) {
-      sample(w, rho, j, i)
-      multiply(w, j * 256, roots)
+      sample(w, TEMP + j * 256, rho, j, i)
     }
+    multiply(w, roots)
     pack(publicKey, w, ACC, 12)
   }
   for (const b of rho) publicKey.push(b)
@@ -86,11 +87,11 @@ function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
 
 function decrypt(mut w: int[], roots: int[], privateKey: int[], ciphertext: int[]): int[] {
   for (let i = 0; i < 3; i += 1) {
-    unpack(w, 0, ciphertext, i * 320, 10)
-    ntt(w, 0, roots)
-    unpack(w, TEMP, privateKey, i * 384, 12)
-    multiply(w, 0, roots)
+    unpack(w, i * 256, ciphertext, i * 320, 10)
+    ntt(w, i * 256, roots)
+    unpack(w, TEMP + i * 256, privateKey, i * 384, 12)
   }
+  multiply(w, roots)
   invert(w, roots)
   unpack(w, TEMP, ciphertext, 960, 4)
   for (let x = 0; x < 256; x += 1) {
@@ -114,12 +115,12 @@ function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r
     }
     for (let j = 0; j < 3; j += 1) {
       if (i < 3) {
-        sample(w, rho, i, j)
+        sample(w, TEMP + j * 256, rho, i, j)
       } else {
-        unpack(w, TEMP, publicKey, j * 384, 12)
+        unpack(w, TEMP + j * 256, publicKey, j * 384, 12)
       }
-      multiply(w, j * 256, roots)
     }
+    multiply(w, roots)
     invert(w, roots)
     noise(w, TEMP, r, 3 + i)
     const width = i < 3 ? 10 : 4
@@ -140,7 +141,7 @@ function workspace(): int[] {
   return w
 }
 
-function sample(mut w: int[], rho: int[], a: int, b: int) {
+function sample(mut w: int[], to: int, rho: int[], a: int, b: int) {
   let seed = rho
   seed.push(a)
   seed.push(b)
@@ -152,11 +153,11 @@ function sample(mut w: int[], rho: int[], a: int, b: int) {
       const low = stream[at] | (stream[at + 1] & 15) << 8
       const high = stream[at + 1] >> 4 | stream[at + 2] << 4
       if (low < Q) {
-        w[TEMP + n] = low
+        w[to + n] = low
         n += 1
       }
       if (high < Q && n < 256) {
-        w[TEMP + n] = high
+        w[to + n] = high
         n += 1
       }
     }
@@ -178,59 +179,116 @@ function noise(mut w: int[], at: int, seed: int[], nonce: int) {
 }
 
 function ntt(mut w: int[], at: int, roots: int[]) {
-  let k = 1
-  for (let half = 128; half >= 2; half = half >> 1) {
+  let first = 1
+  for (let half = 128; half >= 4; half = half >> 2) {
+    const quarter = half >> 1
+    let k = first
     for (let start = at; start < at + 256; start += 2 * half) {
       const zeta = roots[k]
+      const left = roots[2 * k]
+      const right = roots[2 * k + 1]
       k += 1
-      for (let j = start; j < start + half; j += 1) {
+      for (let j = start; j < start + quarter; j += 1) {
+        const a = w[j]
+        const b = w[j + quarter]
         const p = zeta * w[j + half]
+        const q = zeta * w[j + half + quarter]
         const t = p - (p * 1290167 >> 32) * Q
-        const u = w[j]
-        w[j + half] = u - t + 2 * Q
-        w[j] = u + t
+        const u = q - (q * 1290167 >> 32) * Q
+        const c = a - t + 2 * Q
+        const d = b - u + 2 * Q
+        const e = a + t
+        const r = left * (b + u)
+        const s = right * d
+        const g = r - (r * 1290167 >> 32) * Q
+        const h = s - (s * 1290167 >> 32) * Q
+        w[j] = e + g
+        w[j + quarter] = e - g + 2 * Q
+        w[j + half] = c + h
+        w[j + half + quarter] = c - h + 2 * Q
       }
     }
+    first = first * 4
   }
-  for (let j = at; j < at + 256; j += 1) {
-    w[j] = reduce(w[j])
+  for (let start = at; start < at + 256; start += 4) {
+    const zeta = roots[first]
+    first += 1
+    for (let j = start; j < start + 2; j += 1) {
+      const p = zeta * w[j + 2]
+      const t = p - (p * 1290167 >> 32) * Q
+      const u = w[j]
+      w[j + 2] = u - t + 2 * Q
+      w[j] = u + t
+    }
   }
 }
 
 function invert(mut w: int[], roots: int[]) {
-  let k = 127
-  for (let half = 2; half <= 128; half = half << 1) {
-    for (let start = ACC; start < TEMP; start += 2 * half) {
-      const zeta = roots[k]
-      k -= 1
+  let top = 127
+  for (let half = 2; half <= 32; half = half << 2) {
+    let k = top
+    let m = top >> 1
+    for (let start = ACC; start < TEMP; start += 4 * half) {
+      const left = roots[k]
+      const right = roots[k - 1]
+      const zeta = roots[m]
+      k -= 2
+      m -= 1
       for (let j = start; j < start + half; j += 1) {
-        const t = w[j]
-        const u = w[j + half]
-        const s = t + u
-        w[j] = s - (s * 1290167 >> 32) * Q
-        const p = zeta * (u - t + 2 * Q)
-        w[j + half] = p - (p * 1290167 >> 32) * Q
+        const a = w[j]
+        const b = w[j + half]
+        const c = w[j + 2 * half]
+        const d = w[j + 3 * half]
+        const s = a + b
+        const t = c + d
+        const p = left * (b - a + 2 * Q)
+        const q = right * (d - c + 2 * Q)
+        const e = s - (s * 1290167 >> 32) * Q
+        const f = t - (t * 1290167 >> 32) * Q
+        const g = p - (p * 1290167 >> 32) * Q
+        const h = q - (q * 1290167 >> 32) * Q
+        const x = e + f
+        const y = g + h
+        const u = zeta * (f - e + 2 * Q)
+        const v = zeta * (h - g + 2 * Q)
+        w[j] = x - (x * 1290167 >> 32) * Q
+        w[j + half] = y - (y * 1290167 >> 32) * Q
+        w[j + 2 * half] = u - (u * 1290167 >> 32) * Q
+        w[j + 3 * half] = v - (v * 1290167 >> 32) * Q
       }
     }
+    top = top >> 2
   }
-  for (let j = ACC; j < TEMP; j += 1) {
-    w[j] = reduce(w[j] * 3303)
+  for (let j = ACC; j < ACC + 128; j += 1) {
+    const t = w[j]
+    const u = w[j + 128]
+    w[j] = reduce((t + u) * 3303)
+    w[j + 128] = reduce(1652 * (u - t + 2 * Q))
   }
 }
 
-function multiply(mut w: int[], at: int, roots: int[]) {
+function multiply(mut w: int[], roots: int[]) {
   for (let i = 0; i < 256; i += 2) {
-    const a0 = w[TEMP + i]
-    const a1 = w[TEMP + i + 1]
-    const b0 = w[at + i]
-    const b1 = w[at + i + 1]
-    const c = a1 * b1
-    const e = w[ACC + i] + a0 * b0 + (c - (c * 1290167 >> 32) * Q) * roots[128 + (i >> 1)]
-    const f = w[ACC + i + 1] + a0 * b1 + a1 * b0
-    const x = e - (e * 1290167 >> 32) * Q - Q
-    const y = f - (f * 1290167 >> 32) * Q - Q
-    w[ACC + i] = x + (x >> 63 & Q)
-    w[ACC + i + 1] = y + (y >> 63 & Q)
+    const gamma = roots[128 + (i >> 1)]
+    let even = w[ACC + i]
+    let odd = w[ACC + i + 1]
+    for (let at = 0; at < 768; at += 256) {
+      const a0 = w[TEMP + at + i]
+      const a1 = w[TEMP + at + i + 1]
+      const b0 = w[at + i]
+      const b1 = w[at + i + 1]
+      const c = a1 * b1
+      even = even + a0 * b0 + (c - (c * 1290167 >> 32) * Q) * gamma
+      odd = odd + a0 * b1 + a1 * b0
+    }
+    w[ACC + i] = reduce(even)
+    w[ACC + i + 1] = reduce(odd)
+  }
+}
+
+function settle(mut w: int[], at: int) {
+  for (let j = at; j < at + 256; j += 1) {
+    w[j] = reduce(w[j])
   }
 }
 
