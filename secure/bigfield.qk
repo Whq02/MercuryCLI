@@ -35,34 +35,53 @@ function octets(w: int[], width: int): int[] {
   return out
 }
 
-function square(mut w: int[], size: int) {
-  const b = 2 * size
-  w[b + size - 3] = 1
+function window(w: int[], from: int, count: int, at: int): int {
+  const k = at / WORD
+  const r = at % WORD
+  let value = w[from + k] >> r
+  for (let i = 1; i < 4 && k + i < count && WORD * i - r < 63; i += 1) {
+    value = value | w[from + k + i] << WORD * i - r
+  }
+  return value
+}
+
+function convert(mut w: int[], size: int) {
+  const x = 2 * size
   let top = size - 1
-  while ((w[top] & LOW) == 0) {
+  while (w[top] == 0) {
     top -= 1
   }
-  const lead = w[top] & LOW
   let shift = 0
-  while (lead >> shift > 1) {
+  while (w[top] >> shift > 1) {
     shift += 1
   }
-  const divisor = lead << WORD - shift | (w[top - 1] & LOW) >> shift
-  for (let i = 0; i < size + 3; i += 1) {
-    const head = w[b + top] << 2 * WORD - shift | w[b + top - 1] << WORD - shift | w[b + top - 2] >> shift
-    const quotient = head / divisor
+  const bit = WORD * top + shift
+  const divisor = window(w, 0, size, bit - 31) + 1
+  for (let j = 0; j < size; j += 1) {
+    w[x + j] = w[x + size + j]
+  }
+  for (let i = 0; i < size; i += 1) {
+    const quotient = window(w, x, size, bit - 61) / divisor
     let carry = 0
     for (let j = 0; j < size; j += 1) {
-      const d = (w[b + j] << WORD) - quotient * (w[j] & LOW) + carry
-      w[b + j] = d & MASK
+      const d = (w[x + j] << WORD) - quotient * w[j] + carry
+      w[x + j] = d & MASK
       carry = d >> WORD
     }
-    let fix = 0
-    for (let j = 0; j < size; j += 1) {
-      const r = w[b + j] + (w[j] & LOW & carry) + fix
-      w[b + j] = r & MASK
-      fix = r >> WORD
-    }
+  }
+  let borrow = 0
+  for (let j = 0; j < size; j += 1) {
+    const d = w[x + j] - w[j] + borrow
+    w[x + j] = d & MASK
+    borrow = d >> WORD
+  }
+  let fix = 0
+  for (let j = 0; j < size; j += 1) {
+    const nj = w[j]
+    const r = w[x + j] + (nj & borrow) + fix
+    w[x + j] = r & MASK
+    w[j] = (r & MASK) << 32 | nj
+    fix = r >> WORD
   }
 }
 
@@ -145,7 +164,7 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
   if (all >> 8 != 0 || borrow == 0 || e < 3 || (e & 1) == 0) {
     return null
   }
-  let size = (width * 8 + WORD - 1) / WORD
+  let size = (width * 8 + WORD) / WORD
   size += size & 1
   let w: int[] = []
   for (let i = 0; i < 4 * size; i += 1) {
@@ -157,14 +176,7 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
   for (let bits = 1; bits < WORD; bits *= 2) {
     factor = factor * (2 + w[0] * factor & MASK) & MASK
   }
-  square(w, size)
-  for (let j = 0; j < size; j += 1) {
-    w[j] = w[3 * size + j] << 32 | w[j]
-  }
-  multiply(w, 2 * size, 0, size, factor)
-  for (let j = 0; j < size; j += 1) {
-    w[2 * size + j] = w[j] >> 32
-  }
+  convert(w, size)
   let bit = 1
   while (bit <= e / 2) {
     bit *= 2
