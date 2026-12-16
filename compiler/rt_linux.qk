@@ -393,7 +393,6 @@ const ASK = 0x1d0010
 const COUPLE = 0xc70035
 const SELF = 0xac0027
 const PARENT = 0xad006e
-const TETHER = 0xa7009d
 const SETTLE = 0x310050
 const CLOSE_ALL = 0x1b401b4
 const LIMITS = 0x105012e
@@ -597,7 +596,7 @@ function watch(h: int): int {
 }
 
 function tether(parent: int): int {
-  const set = syscall(TETHER, 1, 9, 0, 0, 0, 0)
+  const set = syscall(PROCESS_OPTION, 1, 9, 0, 0, 0, 0)
   return set < 0 ? set : syscall(PARENT, 0, 0, 0, 0, 0, 0) == parent ? 0 : -3
 }
 
