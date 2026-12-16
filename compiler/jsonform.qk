@@ -167,7 +167,7 @@ function wrap(mut t: schema.Tree, mut b: schema.Table, id: int, fn: int, ty: str
   t.nodes[id].convert = 0
 }
 
-function matched(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+function matched(mut t: schema.Tree, mut b: schema.Table, id: int) {
   const kids = t.nodes[id].kids
   const subject = kids[0]
   if (t.nodes[id].text != "" || t.nodes[subject].tag != tag.NAME || t.nodes[kids[kids.length - 1]].kids.length != 1) {
@@ -196,7 +196,6 @@ function matched(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   ast.rename(t, id, "")
   t.nodes[id].kids = kids.length == 2 ? [tail] : [held, tail]
   bindings.note(t, b)
-  statements.walk(t, b, s, id)
 }
 
 function tests(mut t: schema.Tree, mut b: schema.Table, pattern: int, subject: int, path: string[], mut binds: int[], alone: bool): int {

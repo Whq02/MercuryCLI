@@ -83,7 +83,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const kids = t.nodes[id].kids
   const ty = expressions.infer(t, b, s, kids[0], "")
   if (jsonform.raw(ty)) {
-    jsonform.matched(t, b, s, id)
+    jsonform.matched(t, b, id)
     return ""
   }
   const plain = typekey.plain(b, ty)

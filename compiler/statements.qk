@@ -156,7 +156,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       return attempt(t, b, s, id)
     case tag.MATCH:
       matching.check(t, b, s, id, "")
-      return matching.flow(t, id)
+      return t.nodes[id].tag == tag.BLOCK ? walk(t, b, s, id) : matching.flow(t, id)
   }
   return 1
 }
