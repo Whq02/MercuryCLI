@@ -1,9 +1,16 @@
 function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
-  let c = chacha.xor(key, 1, nonce, data)
+  if ((chacha.spread(aad) | chacha.spread(data)) >> 8 != 0) {
+    return null
+  }
+  return sealBytes(key, nonce, aad, data)
+}
+
+function sealBytes(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  let c = chacha.xorBytes(key, 1, nonce, data)
   if (c == null) {
     return null
   }
-  for (const b of mac(key, nonce, aad, c)) {
+  for (const b of macBytes(key, nonce, aad, c)) {
     c.push(b)
   }
   return c.length == data.length + 16 ? c : null
@@ -23,10 +30,17 @@ function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
   if (d != 0) {
     return null
   }
-  return chacha.xor(key, 1, nonce, c)
+  return chacha.xorBytes(key, 1, nonce, c)
 }
 
 function mac(key: int[], nonce: int[], aad: int[], c: int[]): int[] {
+  if ((chacha.spread(aad) | chacha.spread(c)) >> 8 != 0) {
+    return []
+  }
+  return macBytes(key, nonce, aad, c)
+}
+
+function macBytes(key: int[], nonce: int[], aad: int[], c: int[]): int[] {
   let m: int[] = []
   pad(m, aad)
   pad(m, c)
@@ -35,7 +49,7 @@ function mac(key: int[], nonce: int[], aad: int[], c: int[]): int[] {
       m.push(n >> i & 255)
     }
   }
-  return poly1305.tag(chacha.block(key, 0, nonce).slice(0, 32), m)
+  return poly1305.tagBytes(chacha.block(key, 0, nonce).slice(0, 32), m)
 }
 
 function pad(mut m: int[], xs: int[]) {

@@ -166,6 +166,13 @@ function unplain(wire: int[]): Content | null {
 }
 
 function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
+  if (!octets(data)) {
+    return null
+  }
+  return sealBytes(keys, kind, data)
+}
+
+function sealBytes(mut keys: Keys, kind: int, data: int[]): int[] | null {
   if (!active(keys) || keys.seq == -1 || keys.suite == 0x1302 && (keys.seq < 0 || keys.seq >= 0x1000000) ||
     data.length > LIMIT || misfit(kind, data.length) >= 0) {
     return null
@@ -173,7 +180,7 @@ function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
   const inner = [...data, kind]
   const n = inner.length + TAG
   const header = [23, 3, 3, n >> 8, n & 255]
-  const body = keys.suite == 0x1303 ? chachapoly.seal(keys.key, nonce(keys), header, inner) : aesgcm.seal(keys.key, nonce(keys), header, inner)
+  const body = keys.suite == 0x1303 ? chachapoly.sealBytes(keys.key, nonce(keys), header, inner) : aesgcm.sealBytes(keys.key, nonce(keys), header, inner)
   if (body == null) {
     return null
   }

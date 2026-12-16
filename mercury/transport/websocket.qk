@@ -14,7 +14,7 @@ function open(host: string, port: int, path: string, headers: Map<string, string
   const fit = httpwire.target(path) && fields(headers) && (local ? host == LOOPBACK && path == "/" && port > 0 && port < 65536 && headers.size == 0 && limitMs >= 0 : name != null)
   const key = fit ? wirebase64.encode(nonce()) : ""
   if (!local) {
-    keep(s, secureio.connect(host, port, name == null || !fit ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs))
+    keep(s, secureio.connectBytes(host, port, name == null || !fit ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs))
   } else if (!fit) {
     halt(s, "invalid local WebSocket target")
   } else {
@@ -157,7 +157,7 @@ function write(mut s: Socket, until: int, data: int[]) uses clock, network {
   } else if (t != null) {
     let c = t
     c.deadline = until
-    secureio.send(c, data)
+    secureio.sendBytes(c, data)
     keep(s, c)
   } else {
     try {

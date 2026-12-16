@@ -39,7 +39,7 @@ function request(host: string, method: string, path: string, headers: Map<string
       message = built
     }
   }
-  return connect(host, PORT, message, limitMs)
+  return connectBytes(host, PORT, message, limitMs)
 }
 
 function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
@@ -51,7 +51,7 @@ function persistent(host: string, method: string, path: string, headers: Map<str
       message = built
     }
   }
-  let c = connect(host, PORT, message, limitMs)
+  let c = connectBytes(host, PORT, message, limitMs)
   if (name != null) {
     c.origin = `${name}:${PORT}`
   }
@@ -89,6 +89,10 @@ door function draw(): int[] uses network {
 }
 
 function connect(host: string, port: int, message: int[], limitMs: int): Connection uses network {
+  return connectBytes(host, port, tlsrecord.octets(message) ? message : [], limitMs)
+}
+
+function connectBytes(host: string, port: int, message: int[], limitMs: int): Connection uses network {
   let c: Connection = {
     fd: -1,
     host: "",
@@ -221,6 +225,14 @@ function close(mut c: Connection) uses network {
 }
 
 function send(mut c: Connection, data: int[]) uses network {
+  if (!tlsrecord.octets(data)) {
+    stop(c, -1, "closed", "the data could not be encrypted")
+    return
+  }
+  sendBytes(c, data)
+}
+
+function sendBytes(mut c: Connection, data: int[]) uses network {
   const budget = network.now() + allowance(c)
   const until = c.deadline != 0 && c.deadline < budget ? c.deadline : budget
   emit(c, data, 0, until)
@@ -233,7 +245,7 @@ function emit(mut c: Connection, data: int[], from: int, until: int) uses networ
       return
     }
     let sending = c.write
-    const sealed = tlsrecord.seal(sending, 23, data.slice(at, at + RECORD))
+    const sealed = tlsrecord.sealBytes(sending, 23, data.slice(at, at + RECORD))
     c.write = sending
     if (sealed == null) {
       stop(c, -1, "closed", "the data could not be encrypted")
@@ -250,7 +262,7 @@ function seal(mut c: Connection, mut wire: int[], data: int[], until: int) uses 
       stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
       return
     }
-    const sealed = tlsrecord.seal(write, 23, data.slice(at, at + RECORD))
+    const sealed = tlsrecord.sealBytes(write, 23, data.slice(at, at + RECORD))
     if (sealed == null) {
       stop(c, -1, "closed", "the data could not be encrypted")
       return

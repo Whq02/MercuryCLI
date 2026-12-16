@@ -6,18 +6,15 @@ const LOW63 = 0x7fffffffffffffff
 const LOW62 = 0x3fffffffffffffff
 const LOW57 = 0x01ffffffffffffff
 
-function word(data: int[], at: int, mut excess: int): int {
+function word(data: int[], at: int): int {
   let value = 0
   for (let i = 0; i < 8 && at + i < data.length; i += 1) {
-    const b = data[at + i]
-    excess = excess | (b >> 8)
-    value = value | (b << (56 - i * 8))
+    value = value | (data[at + i] << (56 - i * 8))
   }
   return value
 }
 
-function full(data: int[], at: int, mut excess: int): int {
-  excess = excess | ((data[at] | data[at + 1] | data[at + 2] | data[at + 3] | data[at + 4] | data[at + 5] | data[at + 6] | data[at + 7]) >> 8)
+function full(data: int[], at: int): int {
   return (data[at] << 56) | (data[at + 1] << 48) | (data[at + 2] << 40) | (data[at + 3] << 32) | (data[at + 4] << 24) | (data[at + 5] << 16) | (data[at + 6] << 8) | data[at + 7]
 }
 
@@ -69,36 +66,50 @@ function update(mut yh: int, mut yl: int, hh: int, hl: int, hhr: int, hlr: int, 
   yl = v2
 }
 
-function absorb(mut yh: int, mut yl: int, hh: int, hl: int, hhr: int, hlr: int, data: int[], mut excess: int) {
+function absorb(mut yh: int, mut yl: int, hh: int, hl: int, hhr: int, hlr: int, data: int[]) {
   const whole = data.length - (data.length & 15)
   for (let at = 0; at < whole; at += 16) {
-    const hi = full(data, at, excess)
-    const lo = full(data, at + 8, excess)
+    const hi = full(data, at)
+    const lo = full(data, at + 8)
     update(yh, yl, hh, hl, hhr, hlr, hi, lo)
   }
   if (whole < data.length) {
-    const hi = word(data, whole, excess)
-    const lo = word(data, whole + 8, excess)
+    const hi = word(data, whole)
+    const lo = word(data, whole + 8)
     update(yh, yl, hh, hl, hhr, hlr, hi, lo)
   }
 }
 
+function fits(h: int[], aad: int[], body: int[]): bool {
+  return h.length == 16 && aad.length <= 0x1fffffffffffffff && body.length <= 0xfffffffe0
+}
+
 function tag(h: int[], aad: int[], body: int[]): int[] {
-  if (h.length != 16 || aad.length > 0x1fffffffffffffff || body.length > 0xfffffffe0) {
+  if (!fits(h, aad, body)) {
     return []
   }
-  let excess = 0
-  const hh = full(h, 0, excess)
-  const hl = full(h, 8, excess)
+  let bits = 0
+  for (const b of h) { bits = bits | b }
+  for (const b of aad) { bits = bits | b }
+  for (const b of body) { bits = bits | b }
+  if ((bits >> 8) != 0) {
+    return []
+  }
+  return tagBytes(h, aad, body)
+}
+
+function tagBytes(h: int[], aad: int[], body: int[]): int[] {
+  if (!fits(h, aad, body)) {
+    return []
+  }
+  const hh = full(h, 0)
+  const hl = full(h, 8)
   const hhr = rev(hh)
   const hlr = rev(hl)
   let yh = 0
   let yl = 0
-  absorb(yh, yl, hh, hl, hhr, hlr, aad, excess)
-  absorb(yh, yl, hh, hl, hhr, hlr, body, excess)
-  if (excess != 0) {
-    return []
-  }
+  absorb(yh, yl, hh, hl, hhr, hlr, aad)
+  absorb(yh, yl, hh, hl, hhr, hlr, body)
   update(yh, yl, hh, hl, hhr, hlr, aad.length << 3, body.length << 3)
   return [(yh >> 56) & 255, (yh >> 48) & 255, (yh >> 40) & 255, (yh >> 32) & 255, (yh >> 24) & 255, (yh >> 16) & 255, (yh >> 8) & 255, yh & 255, (yl >> 56) & 255, (yl >> 48) & 255, (yl >> 40) & 255, (yl >> 32) & 255, (yl >> 24) & 255, (yl >> 16) & 255, (yl >> 8) & 255, yl & 255]
 }

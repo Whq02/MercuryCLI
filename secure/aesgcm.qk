@@ -1,10 +1,17 @@
 function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
-  if (bad(key, nonce, aad, data, 0)) {
+  if (spread(data) >> 8 != 0) {
+    return null
+  }
+  return sealBytes(key, nonce, aad, data)
+}
+
+function sealBytes(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  if (bad(key, nonce, aad, data.length, 0)) {
     return null
   }
   const rounds = aesblock.expand(key)
   let out = ctr(rounds, nonce, 2, data)
-  const tag = sign(rounds, nonce, aad, out)
+  const tag = signBytes(rounds, nonce, aad, out)
   if (tag.length != 16) {
     return null
   }
@@ -15,12 +22,12 @@ function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
 }
 
 function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
-  if (bad(key, nonce, aad, data, 16)) {
+  if (bad(key, nonce, aad, data.length, 16) || spread(data) >> 8 != 0) {
     return null
   }
   const rounds = aesblock.expand(key)
   const body = data.slice(0, data.length - 16)
-  const tag = sign(rounds, nonce, aad, body)
+  const tag = signBytes(rounds, nonce, aad, body)
   if (tag.length != 16) {
     return null
   }
@@ -35,7 +42,14 @@ function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
 }
 
 function sign(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
-  return ctr(rounds, nonce, 1, ghash.tag(aesblock.block(rounds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), aad, body))
+  if ((spread(aad) | spread(body)) >> 8 != 0) {
+    return []
+  }
+  return signBytes(rounds, nonce, aad, body)
+}
+
+function signBytes(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
+  return ctr(rounds, nonce, 1, ghash.tagBytes(aesblock.block(rounds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), aad, body))
 }
 
 function ctr(rounds: int[], nonce: int[], count: int, data: int[]): int[] {
@@ -55,8 +69,8 @@ function ctr(rounds: int[], nonce: int[], count: int, data: int[]): int[] {
   return out
 }
 
-function bad(key: int[], nonce: int[], aad: int[], data: int[], tag: int): bool {
-  return (spread(key) | spread(nonce) | spread(aad) | spread(data)) >> 8 != 0 || key.length != 32 || nonce.length != 12 || data.length < tag || data.length - tag > 0xfffffffe0
+function bad(key: int[], nonce: int[], aad: int[], size: int, tag: int): bool {
+  return (spread(key) | spread(nonce) | spread(aad)) >> 8 != 0 || key.length != 32 || nonce.length != 12 || size < tag || size - tag > 0xfffffffe0
 }
 
 function spread(bytes: int[]): int {

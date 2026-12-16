@@ -28,41 +28,43 @@ function block(key: int[], counter: int, nonce: int[]): int[] {
 }
 
 function xor(key: int[], counter: int, nonce: int[], data: int[]): int[] | null {
+  if (spread(data) >> 8 != 0) {
+    return null
+  }
+  return xorBytes(key, counter, nonce, data)
+}
+
+function xorBytes(key: int[], counter: int, nonce: int[], data: int[]): int[] | null {
   const s = initial(key, counter, nonce)
   if (s.length == 0 || data.length > (MASK + 1 - counter) * 64) {
     return null
   }
   let words = s
   let out = data
-  let bad = 0
   for (let at = 0; at < data.length; at += 64) {
     generate(s, at >> 6, words)
     const end = at + 64 < data.length ? at + 64 : data.length
     for (let i = at; i < end; i += 1) {
-      const b = data[i]
-      bad = bad | b
       const x = words[(i - at) >> 2]
-      out[i] = b ^ (x >> ((i & 3) * 8) & 255)
+      out[i] = data[i] ^ (x >> ((i & 3) * 8) & 255)
     }
   }
-  if (bad >> 8 != 0) {
-    return null
-  }
   return out
+}
+
+function spread(bytes: int[]): int {
+  let all = 0
+  for (const b of bytes) {
+    all = all | b
+  }
+  return all
 }
 
 function initial(key: int[], counter: int, nonce: int[]): int[] {
   if (key.length != 32 || nonce.length != 12 || counter < 0 || counter > MASK) {
     return []
   }
-  let bad = 0
-  for (const x of key) {
-    bad = bad | x
-  }
-  for (const x of nonce) {
-    bad = bad | x
-  }
-  if (bad >> 8 != 0) {
+  if ((spread(key) | spread(nonce)) >> 8 != 0) {
     return []
   }
   return [
