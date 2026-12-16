@@ -18,7 +18,7 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
     }
   }
   for (const id of t.roots) {
-    if (t.nodes[id].tag == tag.GLOBAL && b.error == "") {
+    if ((t.nodes[id].tag == tag.GLOBAL || t.nodes[id].tag == tag.MEMORY) && b.error == "") {
       declareConstant(t, b, id, bindings.moduleOf(t, id))
     }
   }
@@ -96,11 +96,12 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
 }
 
 function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
-  const value = ast.globalValue(t, id)
-  const annotation = ast.globalAnnotation(t, id)
+  const fixed = t.nodes[id].tag == tag.GLOBAL
+  const value = fixed ? ast.globalValue(t, id) : ast.memoryValue(t, id)
+  const annotation = fixed ? ast.globalAnnotation(t, id) : ast.memoryAnnotation(t, id)
   const wrong = literal(t, value)
   if (wrong >= 0) {
-    diag.reject(t, b, wrong, "write a literal here: a top-level const holds only literals")
+    diag.reject(t, b, wrong, fixed ? "write a literal here: a top-level const holds only literals" : "write a literal here: a top-level let starts as a literal")
     return
   }
   let s: schema.Scope = { module: module, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }

@@ -37,9 +37,12 @@ function declaration(mut t: schema.Tree): int {
     return ast.makeTypeDecl(t, at, t.tokens[at].text, [record])
   }
   if (syntax.eat(t, "const")) {
-    return constant(t)
+    return constant(t, true)
   }
-  diag.bad(t, t.cursor, "start each top-level declaration with type, function or const")
+  if (syntax.eat(t, "let")) {
+    return constant(t, false)
+  }
+  diag.bad(t, t.cursor, "start each top-level declaration with type, function, const or let")
   return -1
 }
 
@@ -191,7 +194,7 @@ function label(mut t: schema.Tree): int {
   return ast.makeKindType(t, at, t.tokens[at].text)
 }
 
-function constant(mut t: schema.Tree): int {
+function constant(mut t: schema.Tree, fixed: bool): int {
   const at = syntax.name(t)
   let annotation = -1
   if (syntax.eat(t, ":")) {
@@ -199,7 +202,7 @@ function constant(mut t: schema.Tree): int {
   }
   syntax.want(t, "=")
   const value = exprparse.expr(t)
-  return ast.makeGlobal(t, at, t.tokens[at].text, annotation, value)
+  return fixed ? ast.makeGlobal(t, at, t.tokens[at].text, annotation, value) : ast.makeMemory(t, at, t.tokens[at].text, annotation, value)
 }
 
 function spell(mut t: schema.Tree): string {

@@ -119,6 +119,18 @@ function globalValue(t: schema.Tree, id: int): int {
   return t.nodes[id].kids[1]
 }
 
+function makeMemory(mut t: schema.Tree, tok: int, name: string, annotation: int, value: int): int {
+  return add(t, tag.MEMORY, name, tok, [annotation, value])
+}
+
+function memoryAnnotation(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[0]
+}
+
+function memoryValue(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[1]
+}
+
 function makeBlock(mut t: schema.Tree, tok: int, items: int[]): int {
   return add(t, tag.BLOCK, "", tok, items)
 }

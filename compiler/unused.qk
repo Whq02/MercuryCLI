@@ -89,7 +89,7 @@ function mention(t: schema.Tree, b: schema.Table, mut live: Map<int, bool>, mut 
 }
 
 function top(kind: string): bool {
-  return kind == tag.FN || kind == tag.GLOBAL || kind == tag.TYPE_DECL
+  return kind == tag.FN || kind == tag.GLOBAL || kind == tag.MEMORY || kind == tag.TYPE_DECL
 }
 
 function noun(kind: string): string {
@@ -102,6 +102,8 @@ function noun(kind: string): string {
       return "field"
     case tag.GLOBAL:
       return "constant"
+    case tag.MEMORY:
+      return "memory"
     case tag.PARAM:
     case tag.MUT_PARAM:
       return "parameter"
