@@ -1,0 +1,101 @@
+function value(t: schema.Tree, b: schema.Table, id: int): bool {
+  return settled(t, b, b.fresh, id)
+}
+
+function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
+  let returned: Map<int, int[]> = new Map()
+  let locals: Map<int, bool> = new Map()
+  let ready: Map<int, bool> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN) {
+      let values: int[] = []
+      walk(t, ast.fnBody(t, root), values, locals)
+      returned.set(root, values)
+      ready.set(root, true)
+    }
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const root of returned.keys()) {
+      const values = returned.get(root)
+      if (values != null && ready.has(root) && !kept(t, b, ready, locals, values)) {
+        ready.delete(root)
+        changed = true
+      }
+    }
+  }
+  return ready
+}
+
+function kept(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, locals: Map<int, bool>, values: int[]): bool {
+  for (const value of values) {
+    const local = t.nodes[value].tag == tag.NAME && locals.has(b.byNode[value].ref)
+    if (!local && !settled(t, b, ready, value)) {
+      return false
+    }
+  }
+  return true
+}
+
+function walk(t: schema.Tree, id: int, mut values: int[], mut locals: Map<int, bool>) {
+  const node = t.nodes[id]
+  if (node.tag == tag.RETURN_STMT) {
+    const value = ast.returnStmtValue(t, id)
+    if (value >= 0) {
+      values.push(value)
+    }
+  } else if (node.tag == tag.BLOCK) {
+    for (const item of ast.blockStatements(t, id)) {
+      if (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) {
+        locals.set(item, true)
+      }
+    }
+  }
+  for (const kid of node.kids) {
+    if (kid >= 0) {
+      walk(t, kid, values, locals)
+    }
+  }
+}
+
+function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int): bool {
+  const note = b.byNode[id]
+  if (note.convert == builtin.WRAP || note.convert == builtin.BOX) {
+    return true
+  }
+  const node = t.nodes[id]
+  switch (node.tag) {
+    case tag.INTEGER:
+    case tag.BOOL_LIT:
+    case tag.NONE_LIT:
+    case tag.STRING_LIT:
+    case tag.LIST_LIT:
+    case tag.RECORD_LIT:
+    case tag.MAP_LIT:
+    case tag.TEMPLATE:
+      return true
+    case tag.NAME:
+      return note.ref >= 0 && t.nodes[note.ref].tag == tag.GLOBAL && settled(t, b, ready, ast.globalValue(t, note.ref))
+    case tag.BINARY:
+      if (node.text == "??") {
+        return settled(t, b, ready, ast.binaryLeft(t, id)) && settled(t, b, ready, ast.binaryRight(t, id))
+      }
+      return !held(note.ty)
+    case tag.TERNARY:
+      return settled(t, b, ready, ast.ternaryYes(t, id)) && settled(t, b, ready, ast.ternaryNo(t, id))
+    case tag.UNARY:
+      return node.text == "await" || node.text == "spawn" || !held(note.ty)
+    case tag.CALL:
+      if (note.ref >= 0 && t.nodes[note.ref].tag == tag.FN) {
+        return ready.has(note.ref)
+      }
+      return !held(note.ty) || note.target == builtin.SLICE || note.target == builtin.SPLIT || note.target == builtin.KEYS || note.target == builtin.POP
+  }
+  return false
+}
+
+function held(ty: string): bool {
+  const kind = typekey.form(typekey.base(ty))
+  return kind == typekey.LIST || kind == typekey.MAP || kind == typekey.NAMED
+}

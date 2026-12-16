@@ -42,7 +42,9 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const next = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  emitexpr.shared(p, b.byNode[iterable].ty)
+  if (!fresh.value(t, b, iterable)) {
+    emitexpr.shared(p, b.byNode[iterable].ty)
+  }
   ilist.save(p, list)
   ilist.number(p, 0)
   ilist.save(p, index)

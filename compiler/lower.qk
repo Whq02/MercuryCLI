@@ -2,7 +2,9 @@ const SHOW = "@show:"
 const BODY = "main.main$secrets"
 const MADE = "@memory"
 
-function program(t: schema.Tree, b: schema.Table): schema.Program {
+function program(t: schema.Tree, checked: schema.Table): schema.Program {
+  let b = checked
+  b.fresh = fresh.results(t, checked)
   let functions: schema.Piece[] = []
   let shapes: schema.Shape[] = []
   let lets: int[] = []

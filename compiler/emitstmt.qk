@@ -43,7 +43,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function bind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int) {
   emitexpr.value(t, b, p, value)
-  emitexpr.shared(p, b.byNode[id].ty)
+  if (!fresh.value(t, b, value)) {
+    emitexpr.shared(p, b.byNode[id].ty)
+  }
   ilist.save(p, b.byNode[id].slot)
 }
 

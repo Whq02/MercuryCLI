@@ -51,7 +51,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         emitwrite.address(t, b, p, args[i])
       } else {
         emitexpr.value(t, b, p, args[i])
-        if (writes(t, b, id, root(t, b, args[i]))) {
+        if (writes(t, b, id, root(t, b, args[i])) && !fresh.value(t, b, args[i])) {
           emitexpr.shared(p, b.byNode[parameters[i]].ty)
         }
       }

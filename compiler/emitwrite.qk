@@ -7,7 +7,9 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[target].tag == tag.NAME) {
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      emitexpr.shared(p, ty)
+      if (!fresh.value(t, b, source)) {
+        emitexpr.shared(p, ty)
+      }
     } else if (b.byNode[id].target != "") {
       ilist.heap(p)
       current(t, b, p, target)
@@ -21,7 +23,9 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     rebind(t, b, p, target)
   } else if (operator == "=") {
     emitexpr.value(t, b, p, source)
-    emitexpr.shared(p, ty)
+    if (!fresh.value(t, b, source)) {
+      emitexpr.shared(p, ty)
+    }
     const held = ilist.temp(p)
     ilist.save(p, held)
     locate(t, b, p, target)
