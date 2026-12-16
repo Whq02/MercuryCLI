@@ -271,7 +271,7 @@ function admit(h: int, linux: int, block: int, root: int): int {
   const dev = device(linux, found)
   const ino = inode(linux, found)
   const paths = load(block + RECORDS)
-  let fair = apart(h, linux, dev, ino)
+  let fair = apart(h, linux, fd, dev, ino)
   for (let i = 0; fair && i < load(paths + layout.LENGTH); i += 1) {
     fair = recorded(h, linux, load(load(paths + layout.DATA) + i * 8), dev, ino)
   }
@@ -312,17 +312,28 @@ function vaulted(h: int): bool {
   return load(guard(h) + VAULT) != 0
 }
 
-function apart(h: int, linux: int, dev: int, ino: int): bool {
-  const pin = load(guard(h) + VAULT)
-  return (pin == 0 || climb(h, linux, again(h, linux, pin - 1), dev, ino)) && beyond(h, linux, load(h + rt_secrets.STORE), dev, ino) && beyond(h, linux, rt_posixstore.root(h), dev, ino)
+function apart(h: int, linux: int, fd: int, dev: int, ino: int): bool {
+  const block = guard(h)
+  const pin = load(block + VAULT)
+  return (pin == 0 || (climb(h, linux, again(h, linux, pin - 1), dev, ino) && climb(h, linux, again(h, linux, fd), load(block + VAULT_DEVICE), load(block + VAULT_INODE)))) && beyond(h, linux, fd, load(h + rt_secrets.STORE), dev, ino) && beyond(h, linux, fd, rt_posixstore.root(h), dev, ino)
 }
 
-function beyond(h: int, linux: int, dir: int, dev: int, ino: int): bool {
+function beyond(h: int, linux: int, fd: int, dir: int, dev: int, ino: int): bool {
   if (dir <= 0) {
     return true
   }
-  const fd = nearest(h, linux, dir)
-  return fd >= 0 && climb(h, linux, fd, dev, ino)
+  const store = rooted(h, linux, dir + layout.TEXT)
+  if (store >= 0) {
+    const found = describe(h, linux, store)
+    rt_os.close(store)
+    if (found < 0 || !climb(h, linux, again(h, linux, fd), device(linux, found), inode(linux, found))) {
+      return false
+    }
+  } else if (store != MISSING && store != NOT_FOLDER) {
+    return false
+  }
+  const near = nearest(h, linux, dir)
+  return near >= 0 && climb(h, linux, near, dev, ino)
 }
 
 function outside(h: int, linux: int, fd: int): bool {
