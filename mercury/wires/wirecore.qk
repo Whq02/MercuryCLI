@@ -1,0 +1,78 @@
+const LARGEST = 16777216
+const SAFE = 9007199254740991
+
+function parse(data: string): json.Value | null {
+  if (data.length > LARGEST) {
+    return null
+  }
+  try {
+    return json.parse(data)
+  } catch {
+    return null
+  }
+}
+
+function at(v: json.Value, key: string): json.Value {
+  if (v.kind == "object") {
+    const found = v.object.get(key)
+    if (found != null) {
+      return found
+    }
+  }
+  return { kind: "null" }
+}
+
+function text(v: json.Value, key: string): string {
+  const found = at(v, key)
+  return found.kind == "string" ? found.string : ""
+}
+
+function number(v: json.Value, key: string): int {
+  const found = at(v, key)
+  return found.kind == "number" && found.number >= 0 && found.number <= SAFE ? found.number : -1
+}
+
+function list(v: json.Value, key: string): json.Value[] {
+  const found = at(v, key)
+  return found.kind == "array" ? found.array : []
+}
+
+function quote(text: string): string {
+  let parts: string[] = []
+  let run = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    let j = i + 1
+    if (c > 0x7f) {
+      const end = c < 0xc2 || c > 0xf4 ? j : c < 0xe0 ? j + 1 : c < 0xf0 ? j + 2 : j + 3
+      let low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80
+      let high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf
+      while (j < end && j < text.length && text.charCodeAt(j) >= low && text.charCodeAt(j) <= high) {
+        low = 0x80
+        high = 0xbf
+        j += 1
+      }
+      if (j < end || end == i + 1) {
+        parts.push(text.slice(run, i))
+        parts.push("\xef\xbf\xbd")
+        run = j
+      }
+    }
+    i = j
+  }
+  parts.push(text.slice(run, text.length))
+  return json.stringify({ kind: "string", string: parts.join("") })
+}
+
+function unknown(): dialog.Usage {
+  return { input: -1, output: -1, cached: -1, reasoning: -1 }
+}
+
+function event(kind: string, index: int, id: string, name: string, text: string): dialog.Event {
+  return { kind: kind, index: index, id: id, name: name, text: text, usage: null, fault: null }
+}
+
+function fault(kind: string, message: string): dialog.Fault {
+  return { kind: kind, message: message, retryMs: -1 }
+}
