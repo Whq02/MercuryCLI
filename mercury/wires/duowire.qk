@@ -111,8 +111,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
 function progress(mut state: Stream, mut out: dialog.Event[], checkpoint: json.Value) {
   const saved = wirecore.text(checkpoint, "checkpoint")
   if (saved != "") {
-    const tree = wirecore.parse(saved)
-    if (tree == null) {
+    const tree = wirecore.parseChecked(saved) catch {
       failed(state, out, wirecore.fault("protocol", "GitLab Duo sent a checkpoint that could not be read."))
       return
     }
