@@ -113,7 +113,7 @@ function main(args: string[]): int uses files, screen {
 
 ### Built in
 
-- string: `.length` `s[i]` (one byte, as a string) `.slice(a, b)` `.charCodeAt(i)` `.startsWith(p)` `.indexOf(p)` (`-1` when absent) `String(n)` `String.fromCharCode(n)` `parseInt(s)` (`int | null`)
+- string: `.length` `s[i]` (one byte, as a string) `.slice(a, b)` `.charCodeAt(i)` `.startsWith(p)` `.indexOf(p)` (`-1` when absent) `String(n)` `String.fromCharCode(n)` `String.fromCharCode(...bytes)` `parseInt(s)` (`int | null`)
 - list: `.length` `xs[i]` `.push(x)` `.pop()` (`T | null`) `.slice(a, b)` `.join(sep)`
 - map: `new Map()` `.get(k)` (`V | null`) `.set(k, v)` `.has(k)` `.delete(k)` `.size` `.keys()`
 - Anything else is written in Quicksilver.

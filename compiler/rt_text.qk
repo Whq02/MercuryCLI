@@ -48,6 +48,20 @@ function slice(h: int, text: int, start: int, end: int): int {
   return from(h, text + layout.TEXT + a, b > a ? b - a : 0)
 }
 
+function codes(h: int, list: int, start: int, end: int): int {
+  const size = load(list + layout.LENGTH)
+  const a = clip(start, size)
+  const b = clip(end, size)
+  const out = make(h, b > a ? b - a : 0)
+  const data = load(list + layout.DATA) + a * 8
+  let i = 0
+  while (a + i < b) {
+    store8(out + layout.TEXT + i, load(data + i * 8))
+    i += 1
+  }
+  return out
+}
+
 function lower(h: int, text: int): int {
   const size = load(text + layout.LENGTH)
   let out = text

@@ -73,7 +73,8 @@ function postfix(mut t: schema.Tree, atom: int): int {
 function items(mut t: schema.Tree): int[] {
   let out: int[] = []
   while (t.error == "" && !syntax.eat(t, ")")) {
-    out.push(expr(t))
+    const tok = t.cursor
+    out.push(syntax.eat(t, "...") ? ast.makeEntry(t, tok, "...", expr(t)) : expr(t))
     if (!syntax.eat(t, ",")) {
       syntax.want(t, ")")
       return out
