@@ -11,16 +11,38 @@ function add(mut c: Cut, chunk: int[]): bool {
 }
 
 function put(mut c: Cut, text: string): bool {
+  let chunk = text
   if (c.at < c.text.length) {
-    c.parts.push(c.at == 0 ? c.text : c.text.slice(c.at))
-    c.size += c.text.length - c.at
-    c.open = c.text.charCodeAt(c.text.length - 1) == 13
+    const tail = c.at == 0 ? c.text : c.text.slice(c.at)
+    const cr = c.cr < 0 ? -1 : tail.indexOf("\r")
+    if (c.open || c.lf >= 0 && tail.indexOf("\n") >= 0 || cr >= 0 && cr + 1 < tail.length) {
+      chunk = tail + text
+    } else {
+      c.parts.push(tail)
+      c.size += tail.length
+      c.open = cr >= 0
+    }
   }
-  c.text = text
+  c.text = chunk
   c.at = 0
   c.lf = c.text.indexOf("\n")
   c.cr = c.text.indexOf("\r")
-  return c.size <= LIMIT
+  let start = c.open ? 0 : -c.size
+  let lf = c.lf
+  let cr = c.cr
+  while (chunk.length - start > LIMIT) {
+    const end = lf < 0 || cr >= 0 && cr < lf ? cr : lf
+    if (end < 0 || end - start > LIMIT) {
+      return false
+    }
+    start = end + 1
+    if (end == lf) {
+      lf = chunk.indexOf("\n", start)
+    } else {
+      cr = chunk.indexOf("\r", start)
+    }
+  }
+  return true
 }
 
 function take(mut c: Cut): string | null {
