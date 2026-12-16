@@ -1,7 +1,7 @@
 function at(t: schema.Tree, tok: int, fix: string): string {
   if (tok < 0) {
     for (const file of t.files) {
-      if (file.name != "layout" && !file.name.startsWith("rt_")) {
+      if (file.supplied) {
         return flat(file.path + ":1:1: " + fix)
       }
     }

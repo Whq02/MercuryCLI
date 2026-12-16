@@ -28,10 +28,8 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     if (owner == "String" && name == "fromCharCode") {
       return apply(t, b, s, id, "String.fromCharCode", [typekey.INT], builtin.CHAR, typekey.STRING)
     }
-    for (const source of t.files) {
-      if (source.name == owner) {
-        return ""
-      }
+    if (bindings.namespace(t, owner) != "") {
+      return ""
     }
     if (DOORS.indexOf(` ${owner} `) >= 0) {
       diag.reject(t, b, id, `call a door operation that LANGUAGE.md lists, not ${owner}.${name}`)

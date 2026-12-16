@@ -7,7 +7,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   const name = t.nodes[callee].text
   let module = s.module
   if (t.nodes[callee].tag == tag.MEMBER) {
-    module = t.nodes[ast.memberReceiver(t, callee)].text
+    module = bindings.namespace(t, t.nodes[ast.memberReceiver(t, callee)].text)
   } else if (module.startsWith("rt_")) {
     const code = intrinsic(name)
     if (code != "") {

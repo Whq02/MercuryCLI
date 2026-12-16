@@ -63,7 +63,7 @@ function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entrie
 function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const receiver = ast.memberReceiver(t, id)
   const name = t.nodes[id].text
-  if (t.nodes[receiver].tag == tag.NAME && declarations.isFile(t, t.nodes[receiver].text)) {
+  if (bindings.home(t, s, receiver) != "") {
     return bindings.resolve(t, b, s, id)
   }
   const whole = expressions.infer(t, b, s, receiver, "")

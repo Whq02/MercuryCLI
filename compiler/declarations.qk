@@ -135,12 +135,3 @@ function unique(t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {
     seen.set(text, true)
   }
 }
-
-function isFile(t: schema.Tree, word: string): bool {
-  for (const source of t.files) {
-    if (source.name == word) {
-      return true
-    }
-  }
-  return false
-}

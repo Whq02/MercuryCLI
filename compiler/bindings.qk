@@ -16,11 +16,29 @@ function moduleOf(t: schema.Tree, id: int): string {
   return t.files[t.tokens[t.nodes[id].tok].unit].name
 }
 
+function home(t: schema.Tree, s: schema.Scope, id: int): string {
+  return t.nodes[id].tag == tag.NAME && !s.names.has(t.nodes[id].text) ? namespace(t, t.nodes[id].text) : ""
+}
+
+function namespace(t: schema.Tree, word: string): string {
+  for (const source of t.files) {
+    if (source.name == word) {
+      return word
+    }
+  }
+  let folded = ""
+  for (let i = 0; i < word.length; i += 1) {
+    const c = word.charCodeAt(i)
+    folded = folded + String.fromCharCode(c >= 65 && c <= 90 ? c + 32 : c)
+  }
+  return folded == word ? "" : namespace(t, folded)
+}
+
 function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const name = t.nodes[id].text
   let space = s.module
   if (t.nodes[id].tag == tag.MEMBER) {
-    space = t.nodes[ast.memberReceiver(t, id)].text
+    space = namespace(t, t.nodes[ast.memberReceiver(t, id)].text)
     if (space.startsWith("rt_") && !s.module.startsWith("rt_")) {
       diag.reject(t, b, id, `write the value itself: only rt_ files name ${space}`)
       return ""

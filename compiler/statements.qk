@@ -233,7 +233,7 @@ function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
     forget(t, s, ast.assignDestination(t, id))
   } else if (node.tag == tag.CALL) {
     const callee = ast.callCallee(t, id)
-    const home = t.nodes[callee].tag == tag.MEMBER ? t.nodes[ast.memberReceiver(t, callee)].text : s.module
+    const home = t.nodes[callee].tag == tag.MEMBER ? bindings.home(t, s, ast.memberReceiver(t, callee)) : s.module
     const found = b.symbols.get(typekey.named(home, t.nodes[callee].text))
     if (found != null && t.nodes[found].tag == tag.FN) {
       const params = ast.paramsParameters(t, ast.fnParams(t, found))

@@ -28,7 +28,7 @@ function mix(state: int, text: string): int {
 function fingerprint(t: schema.Tree): int {
   let bits = 0xcbf29ce484222325
   for (const source of t.files) {
-    if (source.name != "layout" && !source.name.startsWith("rt_")) {
+    if (source.supplied) {
       bits = mix(mix(bits, source.name), source.text)
     }
   }

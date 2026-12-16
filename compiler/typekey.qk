@@ -30,6 +30,9 @@ function qualifiedName(b: schema.Table, module: string, spelling: string): strin
     if (b.symbols.has(local)) {
       return local
     }
+    if (spelling == "BadJson" || spelling == "JsonError") {
+      return "json.BadJson"
+    }
     if (spelling == "NotFound" || spelling == "Denied") {
       return named("rt_files", spelling)
     }
@@ -37,6 +40,9 @@ function qualifiedName(b: schema.Table, module: string, spelling: string): strin
       return named("rt_netfail", spelling)
     }
     return local
+  }
+  if (spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid" || spelling == "json.JsonError") {
+    return "json.BadJson"
   }
   if (spelling == "files.Missing" || spelling == "files.NotFound") {
     return "rt_files.NotFound"
