@@ -25,7 +25,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
     a.words.push(0)
     a.size += 4
   }
-  bytebuf.run(a, signing.blob(a.words, a.size))
+  signing.blob(a)
   return { words: a.words, size: a.size, error: error }
 }
 

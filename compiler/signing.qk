@@ -8,23 +8,19 @@ function size(limit: int): int {
   return 109 + NAME.length + 32 * pages(limit)
 }
 
-function blob(image: int[], limit: int): int[] {
-  let hashes: int[] = []
-  for (let at = 0; at < limit; at += macho.PAGE) {
-    const end = at + macho.PAGE
-    bytebuf.append(hashes, sha256.hash(image, at, end < limit ? end : limit))
-  }
-  let out: int[] = []
+function blob(mut a: schema.Code) {
+  const limit = a.size
   const words = [
     0xfade0cc0, size(limit), 1, 0, 20,
     0xfade0c02, size(limit) - 20, 0x20400, 2, 89 + NAME.length, 88, 0, pages(limit), limit,
     0x2002000e, 0, 0, 0, 0, 0, 0, 0, 0, 0, limit, 0, 1
   ]
   for (const word of words) {
-    bytebuf.be32(out, word)
+    bytebuf.big(a, word)
   }
-  bytebuf.text(out, NAME)
-  out.push(0)
-  bytebuf.append(out, hashes)
-  return out
+  for (let i = 0; i < NAME.length; i += 1) {
+    bytebuf.byte(a, NAME.charCodeAt(i))
+  }
+  bytebuf.byte(a, 0)
+  sha256.pages(a, limit, macho.PAGE)
 }

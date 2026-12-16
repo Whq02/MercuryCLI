@@ -13,13 +13,6 @@ function u64(mut out: int[], value: int) {
   u32(out, value >> 32)
 }
 
-function be32(mut out: int[], value: int) {
-  out.push((value >> 24) & 255)
-  out.push((value >> 16) & 255)
-  out.push((value >> 8) & 255)
-  out.push(value & 255)
-}
-
 function put32(mut out: int[], at: int, value: int) {
   out[at] = value & 255
   out[at + 1] = (value >> 8) & 255
@@ -49,9 +42,9 @@ function front(mut a: schema.Code, head: int[], size: int): string {
   return ""
 }
 
-function append(mut out: int[], data: int[]) {
-  for (const byte of data) {
-    out.push(byte)
+function big(mut a: schema.Code, value: int) {
+  for (let s = 24; s >= 0; s -= 8) {
+    byte(a, value >> s)
   }
 }
 
