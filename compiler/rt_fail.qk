@@ -37,6 +37,13 @@ function stop(reason: int): int {
   return rt_os.leave(70)
 }
 
+function unread(text: int): int {
+  rt_stream.send(2, literal("not a number: \"") + layout.TEXT, 15)
+  rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
+  rt_stream.send(2, literal("\"\n") + layout.TEXT, 2)
+  return rt_os.leave(70)
+}
+
 function some(value: int): int {
   if (value == 0) {
     return stop(2)

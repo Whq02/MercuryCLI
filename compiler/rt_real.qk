@@ -74,6 +74,11 @@ function space(at: int, end: int): int {
   return code >= 0xe28080 && code <= 0xe2808a || code == 0xe280a8 || code == 0xe280a9 || code == 0xe280af || code == 0xefbbbf || code == 0xe19a80 || code == 0xe2819f || code == 0xe38080 ? 3 : 0
 }
 
+function sure(h: int, text: int): int {
+  const value = parse(h, text)
+  return rt_num.unordered(value) ? rt_fail.unread(text) : value
+}
+
 function maybe(h: int, text: int): int {
   const value = parse(h, text)
   return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)

@@ -570,6 +570,7 @@ function call(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
     }
   }
   if (op == builtin.TO_NUMBER && x.data != 0) { leak(t, f, id, x.data, "argument", id, -1) }
+  if (op == builtin.SURE && a != 0) { leak(t, f, id, a, "argument", id, -1) }
   switch (op) {
     case builtin.SLICE: return mark(data, data, x.size | a, x.part)
     case builtin.BYTES:

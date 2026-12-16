@@ -1,5 +1,8 @@
 function place(t: schema.Tree, b: schema.Table, id: int, expected: string): int {
   const actual = t.nodes[id].ty
+  if (typekey.absent(actual) && (expected == typekey.INT || expected == typekey.FLOAT)) {
+    return parsed(t, id)
+  }
   const union = actual == typekey.FLOAT ? b.symbols.get(typekey.base(expected)) : null
   if (union == null) {
     return into(t, id, expected, actual)
@@ -178,4 +181,29 @@ function since(t: schema.Tree, id: int): string {
   const file = syntax.unit(t, cause)
   const skip = file == syntax.unit(t, t.nodes[id].tok) ? t.files[file].path.length + 1 : 0
   return `: ${t.nodes[id].text} became a float at ${at.slice(skip, at.length - 2)}`
+}
+
+function parsed(t: schema.Tree, id: int): int {
+  let call = id
+  const decl = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+  if (decl >= 0 && (t.nodes[decl].tag == tag.LET_DECL || t.nodes[decl].tag == tag.CONST_DECL) && t.nodes[decl].kids[0] < 0 && !tested(t, decl)) {
+    call = t.nodes[decl].kids[1]
+    while (t.nodes[call].tag == tag.CATCH) {
+      call = t.nodes[call].kids[0]
+    }
+  }
+  const target = t.nodes[call].tag == tag.CALL ? t.nodes[call].target : ""
+  return target == builtin.PARSE || target == builtin.MAYBE_REAL ? t.nodes[call].tok : -1
+}
+
+function tested(t: schema.Tree, decl: int): bool {
+  for (let i = 0; i < t.nodes.length; i += 1) {
+    const kind = t.nodes[i].tag
+    const text = t.nodes[i].text
+    const kids = t.nodes[i].kids
+    if (kind == tag.BINARY && (text == "==" || text == "!=" || text == "??") && (t.nodes[kids[0]].ref == decl && (text == "??" || t.nodes[kids[1]].tag == tag.NONE_LIT) || t.nodes[kids[1]].ref == decl && t.nodes[kids[0]].tag == tag.NONE_LIT) || kind == tag.CALL && t.nodes[i].target == builtin.NAN && kids.length > 1 && t.nodes[kids[1]].ref == decl) {
+      return true
+    }
+  }
+  return false
 }

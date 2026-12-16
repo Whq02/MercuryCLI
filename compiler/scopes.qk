@@ -92,6 +92,8 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
   } else if (kind == tag.CALL) {
     if (positive) {
       guarded(t, b, s, condition)
+    } else if (t.nodes[condition].target == builtin.NAN) {
+      nulls.tested(t, s, t.nodes[condition].kids[1])
     }
   } else if (kind == tag.BINARY) {
     const left = t.nodes[condition].kids[0]

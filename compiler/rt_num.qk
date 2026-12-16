@@ -32,6 +32,15 @@ function parse(h: int, text: int, radix: int): int {
   return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
 }
 
+function sure(h: int, text: int, radix: int): int {
+  const found = parse(h, text, radix)
+  return found == 0 ? rt_fail.unread(text) : load(found + layout.FIELDS)
+}
+
+function absent(value: int, real: int): bool {
+  return value == 0 || real == 1 && unordered(load(value + layout.FIELDS))
+}
+
 function number(h: int, text: int): int {
   const found = read(h, text, -1)
   return found == 0 ? rt_fail.stop(11) : load(found + layout.FIELDS)

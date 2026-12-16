@@ -18,19 +18,21 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
     }
     if (name == "parseInt") {
-      return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
+      return whole(t, b, s, id, name)
     }
-    if (name == "float" || name == "parseFloat" || name == "int" || name == "Number" || name == "toNumber" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
+    if (name == "float" || name == "parseFloat" || name == "isNaN" || name == "int" || name == "Number" || name == "toNumber" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
       if (bindings.found(b, typekey.named(s.module, name)) >= 0) {
         return ""
       }
       switch (name) {
+        case "isNaN":
+          return nan(t, b, s, id, name)
         case "float":
-          return apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
+          return t.floated.has(t.nodes[id].tok) ? apply(t, b, s, id, name, [typekey.STRING], builtin.SURE, typekey.FLOAT) : apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
         case "parseFloat":
           return apply(t, b, s, id, name, [typekey.STRING], builtin.REAL, typekey.FLOAT)
         case "int":
-          return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
+          return whole(t, b, s, id, name)
         case "Number":
         case "toNumber":
           return apply(t, b, s, id, name, [typekey.STRING], builtin.NUMBER, typekey.INT)
@@ -53,22 +55,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && scopes.local(t, s, t.nodes[receiver].name) < 0) {
     if (owner == "Number" && name == "isNaN") {
-      apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
-      for (const arg of ast.callArguments(t, id)) {
-        const said = t.nodes[arg].ty
-        if (typekey.absent(said)) {
-          diag.reject(t, b, arg, `test ${said} against null first: null is never a number`)
-        } else if (said != typekey.INT && said != typekey.FLOAT) {
-          diag.reject(t, b, arg, `give Number.isNaN an int or a float, not ${said}`)
-        }
-      }
-      return typekey.BOOL
+      return nan(t, b, s, id, "Number.isNaN")
     }
     if (owner == "string" && name == "fromCode" && bindings.namespace(t, owner) == "") {
       return character(t, b, s, id, name, "string.fromCode")
     }
     if (owner == "int" && name == "parse" && bindings.namespace(t, owner) == "") {
-      return overloads.resolve(t, b, s, id, overloads.optional("int.parse", [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
+      return whole(t, b, s, id, "int.parse")
     }
     if (owner == "float" && name == "parse") {
       return apply(t, b, s, id, "float.parse", [typekey.STRING], builtin.REAL, typekey.FLOAT)
@@ -407,4 +400,20 @@ function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): s
   bindings.note(t, b)
   t.nodes[id].kids[0] = call
   return reply(t, b, call, "lines", ty)
+}
+
+function whole(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
+  const sure = t.floated.has(t.nodes[id].tok)
+  return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, sure ? builtin.SURE : builtin.PARSE, sure ? typekey.INT : typekey.optional(typekey.INT)))
+}
+
+function nan(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
+  apply(t, b, s, id, name, [""], builtin.NAN, typekey.BOOL)
+  for (const arg of ast.callArguments(t, id)) {
+    const said = t.nodes[arg].ty
+    if (typekey.base(said) != typekey.INT && typekey.base(said) != typekey.FLOAT) {
+      diag.reject(t, b, arg, `give ${name} an int or a float, not ${said}`)
+    }
+  }
+  return typekey.BOOL
 }
