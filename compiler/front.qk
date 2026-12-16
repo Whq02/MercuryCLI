@@ -41,6 +41,10 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     times.mark(timing, "check")
   }
   if (b.error == "") {
+    secrecy.check(tree, b)
+    times.mark(timing, "secrecy")
+  }
+  if (b.error == "") {
     unused.check(tree, b)
     times.mark(timing, "unused")
   }
