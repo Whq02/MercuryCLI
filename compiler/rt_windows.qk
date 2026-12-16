@@ -581,6 +581,10 @@ const LIMIT_JOB = 80
 const QUERY_JOB = 82
 
 function start(h: int, command: int, env: int): int {
+  const shielded = shield(h)
+  if (shielded < 0) {
+    return shielded
+  }
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -639,6 +643,23 @@ function start(h: int, command: int, env: int): int {
     return failed
   }
   return process
+}
+
+function shield(h: int): int {
+  const guard = rt_heap.alloc(h, 72)
+  store(guard, 0x90040001)
+  store(guard + 8, 0)
+  store(guard + 16, 0x30000200000014)
+  store(guard + 24, 0x14000000000002)
+  store(guard + 32, 0x10100101001)
+  store(guard + 40, 0x403000000)
+  store(guard + 48, 0x1fffff00140000)
+  store(guard + 56, 0x500000000000101)
+  store(guard + 64, 0x12)
+  const process = syscall(rt_ospath.WRITE_ACL, -1, 4, guard, 0, 0, 0) & 0xffffffff
+  store(guard + 32, 0x10100100800)
+  const thread = process >= 0x80000000 ? process : syscall(rt_ospath.WRITE_ACL, -2, 4, guard, 0, 0, 0) & 0xffffffff
+  return thread >= 0x80000000 ? -5 : 0
 }
 
 function input(h: int, process: int, ptr: int, size: int): int {
@@ -803,6 +824,9 @@ function entry(path: int, state: int): int {
 }
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
+  if (shield(h) < 0) {
+    return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED
+  }
   if (op == rt_secrets.ROOT || op == rt_secrets.ENV) {
     return rt_winstore.secret(h, op, dir, name, value)
   }

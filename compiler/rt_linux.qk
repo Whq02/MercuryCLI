@@ -418,9 +418,12 @@ const CLOSE_ALL = 0x1b401b4
 const LIMITS = 0x105012e
 const SIGNAL_MASK = 0x87000e
 const SIGNAL_WAIT = 0x890080
+const PROCESS_OPTION = 0xa7009d
+const DUMPABLE = 4
 
 function start(h: int, command: int, env: int): int {
-  const guard = watch(h)
+  const shielded = shield(h)
+  const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
     return guard
   }
@@ -465,6 +468,10 @@ function start(h: int, command: int, env: int): int {
     return failed
   }
   return process
+}
+
+function shield(h: int): int {
+  return syscall(PROCESS_OPTION, DUMPABLE, 0, 0, 0, 0, 0)
 }
 
 function pipe(h: int, at: int, ours: int): int {
@@ -558,6 +565,9 @@ function roots(h: int, chain: int): int {
 }
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
+  if (shield(h) < 0) {
+    return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED
+  }
   return rt_posixstore.secret(h, 1, op, dir, name, value)
 }
 

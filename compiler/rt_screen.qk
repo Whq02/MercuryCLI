@@ -56,7 +56,7 @@ function asking(h: int): int {
 
 function secret(h: int): int {
   const saved = rt_heap.alloc(h, 160)
-  if (rt_os.screenMode(0, saved) < 0) {
+  if (rt_os.shield(h) < 0 || rt_os.screenMode(0, saved) < 0) {
     return 0
   }
   const bytes = rt_heap.alloc(h, CHUNK)

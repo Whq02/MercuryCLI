@@ -375,7 +375,8 @@ function pair(h: int): int {
 }
 
 function start(h: int, command: int, env: int): int {
-  const guard = watch(h)
+  const shielded = shield(h)
+  const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
     return guard
   }
@@ -438,6 +439,17 @@ function start(h: int, command: int, env: int): int {
   store(process + 16, pid)
   store(process + 40, feed & 0xffffffff)
   return process
+}
+
+function shield(h: int): int {
+  const denied = syscall(26, 31, 0, 0, 0, 0, 0)
+  const limit = rt_heap.alloc(h, 16)
+  const got = denied < 0 ? denied : syscall(194, 4, limit, 0, 0, 0, 0)
+  if (got < 0 || load(limit) == 0) {
+    return got
+  }
+  store(limit, 0)
+  return syscall(195, 4, limit, 0, 0, 0, 0)
 }
 
 function input(h: int, process: int, ptr: int, size: int): int {
@@ -533,6 +545,9 @@ function roots(h: int, chain: int): int {
 }
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
+  if (shield(h) < 0) {
+    return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED
+  }
   return rt_posixstore.secret(h, 0, op, dir, name, value)
 }
 
