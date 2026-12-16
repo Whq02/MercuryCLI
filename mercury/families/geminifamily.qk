@@ -4,19 +4,23 @@ function choose(model: string): route.Target | null {
   switch (id) {
     case "gemini-4-neon":
     case "gemini-4-hydrogen":
+      return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model: id, auth: "x-goog-api-key", variant: "low+medium+high+xhigh" }
     case "gemini-4-carbon":
-      return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model: id, auth: "x-goog-api-key", variant: "" }
+      return { family: "gemini", wire: "interactions", host: "generativelanguage.googleapis.com", port: 443, path: "/v1beta/interactions", model: id, auth: "x-goog-api-key", variant: "low+medium+high" }
     case "gemini-3.8-flash":
-    case "gemini-3.6-flash":
-    case "gemini-3.5-flash-lite":
     case "gemini-3.1-pro-preview":
     case "gemini-3.1-pro-preview-customtools":
+      return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "low+medium+high" }
+    case "gemini-3.6-flash":
+    case "gemini-3.5-flash-lite":
     case "gemini-3.1-flash-lite":
-    case "gemini-3-pro-preview":
     case "gemini-3-flash-preview":
     case "gemini-robotics-er-2-preview":
+      return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "minimal+low+medium+high" }
+    case "gemini-3-pro-preview":
+      return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "low+high" }
     case "gemini-2.5-flash-lite":
-      return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "" }
+      return { family: "gemini", wire: "generatecontent", host: "generativelanguage.googleapis.com", port: 443, path: `/v1beta/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "noeffort" }
   }
   return null
 }
