@@ -100,7 +100,18 @@ function parameters(mut t: schema.Tree): int {
     const kind = syntax.eat(t, lex.MUT) ? tag.MUT_PARAM : tag.PARAM
     const at = syntax.name(t)
     syntax.want(t, lex.COLON)
-    items.push(ast.word(t, kind, at, [typeName(t)]))
+    const ty = typeName(t)
+    if (t.inferred.size > 0) {
+      const inferred = t.inferred.get(t.sites[at])
+      if (inferred != null && typekey.form(t.nodes[ty].text) == typekey.FUNCTION) {
+        let sig = typekey.signature(t.nodes[ty].text)
+        for (const key of typekey.members(inferred)) {
+          sig.failures.push(key)
+        }
+        t.nodes[ty].text = typekey.callable(sig)
+      }
+    }
+    items.push(ast.word(t, kind, at, [ty]))
     if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, lex.RP)
       break

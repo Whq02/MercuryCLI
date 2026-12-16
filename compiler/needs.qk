@@ -103,9 +103,8 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
     if (!allowed.has(failure)) {
       found.set(failure, true)
       const name = fn < 0 ? "" : cover(t, b, fn, id, failure)
-      if (name != "" && doorFailure(name) && t.nodes[fn].tag == tag.FN && !declarations.entry(t, fn)) {
-        infer(t, b, fn, failure)
-      } else if (name != "" && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
+      const param = name == "" || !doorFailure(name) ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(t, fn) : declarations.entry(t, fn) ? -1 : fn
+      if (name != "" && (param < 0 || !infer(t, b, param, failure)) && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
         all = all == "" ? name : `${all} | ${name}`
       }
     }
@@ -124,14 +123,34 @@ function doorFailure(name: string): bool {
   return name.startsWith("secrets.")
 }
 
-function infer(t: schema.Tree, mut b: schema.Table, fn: int, failure: string) {
-  const site = t.nodes[fn].tok
+function callback(t: schema.Tree, arrow: int): int {
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    const callee = t.nodes[id].tag == tag.CALL ? t.nodes[id].ref : -1
+    if (callee >= 0 && t.nodes[callee].tag == tag.FN) {
+      const args = ast.callArguments(t, id)
+      for (let i = 0; i < args.length; i += 1) {
+        if (args[i] == arrow) {
+          return t.nodes[t.nodes[callee].kids[0]].kids[i]
+        }
+      }
+    }
+  }
+  return -1
+}
+
+function infer(t: schema.Tree, mut b: schema.Table, id: int, failure: string): bool {
+  const site = t.nodes[id].tok
+  const tried = t.inferred.get(site)
+  if (tried != null && ` or ${tried} or `.indexOf(` or ${failure} or `) >= 0) {
+    return false
+  }
   const held = b.inferred.get(site)
   if (held == null) {
     b.inferred.set(site, failure)
   } else if (` or ${held} or `.indexOf(` or ${failure} or `) < 0) {
     b.inferred.set(site, `${held} or ${failure}`)
   }
+  return true
 }
 
 function gathered(mut t: schema.Tree, mut b: schema.Table, id: int): Map<string, bool> {
