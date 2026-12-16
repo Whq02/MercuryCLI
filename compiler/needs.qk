@@ -8,8 +8,10 @@ function check(t: schema.Tree, mut b: schema.Table) {
       if (ast.doorsDoorNames(t, ast.fnDoors(t, root)).length > 0) {
         allowed.set("rt_job.Interrupted", true)
       }
-      for (const failed of ast.fnFailures(t, root)) {
-        allowed.set(b.byNode[failed].ty, true)
+      if (!declarations.entry(t, root)) {
+        for (const key of failures(t, b, root)) {
+          allowed.set(key, true)
+        }
       }
       walk(t, b, root, allowed, ast.fnBody(t, root))
     }
@@ -106,10 +108,26 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   const callee = b.byNode[id].ref
   const name = callee < 0 ? raiser(b.byNode[id].target) : ""
   const source = callee >= 0 ? callee : name == "" ? -1 : bindings.symbol(t, b, id, name)
-  if (source >= 0) {
-    for (const failed of ast.fnFailures(t, source)) {
-      found.push(b.byNode[failed].ty)
+  return source < 0 ? found : failures(t, b, source)
+}
+
+function failures(t: schema.Tree, b: schema.Table, fn: int): string[] {
+  let found: string[] = []
+  let shellDoor = false
+  for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
+    if (t.nodes[door].text == "shell") {
+      shellDoor = true
     }
+  }
+  for (const failed of ast.fnFailures(t, fn)) {
+    const key = b.byNode[failed].ty
+    found.push(key)
+    if (key == "shell.NotStarted") {
+      shellDoor = false
+    }
+  }
+  if (shellDoor) {
+    found.push("shell.NotStarted")
   }
   return found
 }
@@ -201,6 +219,13 @@ function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<strin
 
 function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, failure: string) {
   if (!allowed.has(failure)) {
+    if (declarations.entry(t, fn)) {
+      const decl = b.symbols.get(failure)
+      if (decl != null && failure != "rt_job.Interrupted") {
+        b.escaping.set(decl, true)
+        return
+      }
+    }
     const dot = failure.indexOf(".")
     const module = failure.slice(0, dot)
     const rest = failure.slice(dot, failure.length)

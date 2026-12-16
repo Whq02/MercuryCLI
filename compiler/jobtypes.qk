@@ -39,8 +39,8 @@ function failures(ty: string): string[] {
 
 function listed(t: schema.Tree, b: schema.Table, decl: int): string {
   let keys: string[] = []
-  for (const failed of ast.fnFailures(t, decl)) {
-    for (const key of typekey.members(b.byNode[failed].ty)) {
+  for (const failed of needs.failures(t, b, decl)) {
+    for (const key of typekey.members(failed)) {
       let at = 0
       while (at < keys.length && keys[at] < key) {
         at += 1
