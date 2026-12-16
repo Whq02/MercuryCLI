@@ -231,7 +231,7 @@ function test(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
   const actual = infer(t, b, s, id, "")
   const inside = typekey.plain(b, typekey.base(actual))
-  if (typekey.form(actual) == typekey.OPTIONAL && (inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true))) {
+  if (typekey.form(actual) == typekey.OPTIONAL ? inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true) : inside == typekey.STRING) {
     t.nodes[id].convert = builtin.TESTED
   } else {
     fit(t, b, id, actual, typekey.BOOL)
