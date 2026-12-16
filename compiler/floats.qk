@@ -3,6 +3,11 @@ function place(t: schema.Tree, b: schema.Table, id: int, expected: string): int 
   if (typekey.absent(actual) && (expected == typekey.INT || expected == typekey.FLOAT)) {
     return parsed(t, id)
   }
+  const back = slot(actual, expected)
+  if (back >= 0) {
+    const source = origin(t, id)
+    return source < 0 ? -1 : declared(t, source, actual, back)
+  }
   const union = actual == typekey.FLOAT ? b.symbols.get(typekey.base(expected)) : null
   if (union == null) {
     return into(t, id, expected, actual)
@@ -59,6 +64,9 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
     }
   } else {
     const literal = owner(t, parent)
+    if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref < 0 && kids.length > 0 && kids[0] == id) {
+      return into(t, literal, typekey.map(typekey.STRING, expected), typekey.map(typekey.STRING, actual))
+    }
     if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref >= 0 && kids.length > 0 && kids[0] == id) {
       decl = records.find(t, t.nodes[t.nodes[literal].ref].kids, t.nodes[parent].text)
     }
@@ -71,6 +79,9 @@ function declared(t: schema.Tree, decl: int, expected: string, k: int): int {
   const kids = t.nodes[decl].kids
   const ty = kids.length == 0 ? -1 : kids[kind == tag.FN ? 1 : 0]
   const whole = t.nodes[decl].ty
+  if (ty < 0 && kind == tag.LET_DECL && whole != typekey.INT && origin(t, kids[1]) >= 0) {
+    return declared(t, origin(t, kids[1]), expected, k)
+  }
   if (ty < 0) {
     return k == 0 && (kind == tag.LET_DECL || kind == tag.MEMORY) && (whole == typekey.INT || whole == typekey.list(typekey.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : -1
   }
