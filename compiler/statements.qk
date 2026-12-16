@@ -46,7 +46,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.FOR_OF:
       entries(t, b, t.nodes[id].kids[0])
       const iterated = expressions.infer(t, b, s, t.nodes[id].kids[0], "")
-      const ty = typekey.plain(b, iterated)
+      const ty = methods.stream(t, b, id, typekey.plain(b, iterated))
       const second = ast.forOfSecond(t, id)
       const items = second >= 0 ? halves(t, b, id, ty) : [element(t, b, id, ty)]
       if (items[0] == "") {

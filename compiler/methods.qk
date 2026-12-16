@@ -98,6 +98,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return pairs.rest(t, b, s, id, found)
   }
   const ty = typekey.base(found)
+  if (found == "network.Response" || found == "network.Stream") {
+    const read = reply(t, b, id, name, found)
+    if (read != "") {
+      return read
+    }
+  }
   return method(t, b, s, id, name, typekey.plain(b, ty), expected)
 }
 
@@ -377,4 +383,48 @@ function compared(t: schema.Tree, mut b: schema.Table, id: int, name: string, ty
   if (!typekey.scalar(item) && typekey.plain(b, item) != typekey.STRING) {
     diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${ty}`)
   }
+}
+
+function reply(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, ty: string): string {
+  if (name != "text" && name != "lines" || t.nodes[id].kids.length > 1) {
+    return ""
+  }
+  const whole = ty == "network.Response"
+  const helper = bindings.found(b, typekey.named("network", whole ? "split" : "whole"))
+  if (helper < 0) {
+    return ""
+  }
+  const callee = t.nodes[id].kids[0]
+  const read = field(t, b, callee, ty, whole ? "body" : "lines")
+  if (whole == (name == "text")) {
+    t.nodes[id] = t.nodes[callee]
+    b.byNode[id] = b.byNode[callee]
+    return read
+  }
+  const tok = t.nodes[callee].tok
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, whole ? "split" : "whole", tok, [ast.add(t, tag.NAME, "network", tok, t.emptyKids)]), callee]
+  bindings.note(t, b)
+  b.byNode[id].target = b.byNode[helper].target
+  b.byNode[id].ref = helper
+  return b.byNode[helper].ty
+}
+
+function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+  if (ty != "network.Stream") {
+    return ty
+  }
+  const iterated = t.nodes[id].kids[0]
+  const lines = ast.add(t, tag.MEMBER, "lines", t.nodes[iterated].tok, [iterated])
+  bindings.note(t, b)
+  t.nodes[id].kids[0] = lines
+  return field(t, b, lines, ty, "lines")
+}
+
+function field(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string, name: string): string {
+  const found = records.find(t, t.nodes[records.armsOf(t, b, id, ty)[0]].kids, name)
+  t.nodes[id].text = name
+  b.byNode[id].ref = found
+  b.byNode[id].target = ""
+  b.byNode[id].ty = b.byNode[found].ty
+  return b.byNode[found].ty
 }

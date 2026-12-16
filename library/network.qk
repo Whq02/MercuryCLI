@@ -93,6 +93,33 @@ function stop(mut lines: Lines) uses network {
   shut(lines.id)
 }
 
+function whole(lines: Lines): string uses network fails TimedOut | Closed {
+  let rest = lines
+  let parts: string[] = []
+  let line = next(rest)
+  while (line != null) {
+    parts.push(line)
+    line = next(rest)
+  }
+  return parts.join("")
+}
+
+function split(body: string): string[] {
+  let cut = linecut.start()
+  linecut.put(cut, body)
+  let lines: string[] = []
+  let line = linecut.take(cut)
+  while (line != null) {
+    lines.push(line)
+    line = linecut.take(cut)
+  }
+  const last = linecut.rest(cut)
+  if (last != null) {
+    lines.push(last)
+  }
+  return lines
+}
+
 door function more(id: int, fd: int): Piece uses network fails TimedOut | Closed {
   const kept = held.get(id)
   if (kept == null) {

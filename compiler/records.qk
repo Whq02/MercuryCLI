@@ -118,7 +118,7 @@ function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, en
 
 function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
   const receiver = t.nodes[id].kids[0]
-  const name = t.nodes[id].text
+  let name = t.nodes[id].text
   const file = bindings.home(t, s, receiver) != ""
   if (file && !optional) {
     return bindings.resolve(t, b, s, id)
@@ -138,6 +138,10 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         whole = union
       }
     }
+  }
+  if (name == "body" && typekey.base(whole) == "network.Stream") {
+    name = "lines"
+    t.nodes[id].text = name
   }
   const key = whole + " " + name
   const known = b.reads.get(key)

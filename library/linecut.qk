@@ -7,12 +7,16 @@ function start(): Cut {
 }
 
 function add(mut c: Cut, chunk: int[]): bool {
+  return put(c, String.fromCharCode(...chunk))
+}
+
+function put(mut c: Cut, text: string): bool {
   if (c.at < c.text.length) {
     c.parts.push(c.at == 0 ? c.text : c.text.slice(c.at))
     c.size += c.text.length - c.at
     c.open = c.text.charCodeAt(c.text.length - 1) == 13
   }
-  c.text = String.fromCharCode(...chunk)
+  c.text = text
   c.at = 0
   c.lf = c.text.indexOf("\n")
   c.cr = c.text.indexOf("\r")
