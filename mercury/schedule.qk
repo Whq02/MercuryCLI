@@ -6,9 +6,11 @@ const FOLDER = ".quicksilver"
 const SCHEDULES = ".quicksilver/schedules"
 const COUNT = ".quicksilver/count"
 const RECEIPTS = ".quicksilver/receipts"
+const TURNS = ".quicksilver/turns"
 const USAGE = "usage: mercury schedule list | add JSON | cancel ID\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] chat RECORDS MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] local RECORDS [WIRE] MODEL PORT"
 
 type Entry = { id: string, at: int, every: int, cron: string, text: string, soon: bool, fault: string }
+type Claim = "won" | "taken" | "refused"
 type Cron = { minutes: int, hours: int, days: int, months: int, weekdays: int, anyDay: bool, anyWeekday: bool }
 
 function offer(): dialog.Tool {
@@ -278,10 +280,12 @@ function run(target: route.Target, selector: string, allowed: bool, records: str
 }
 
 function ready(records: string) uses files {
-  try {
-    files.mkdir(records)
-  } catch (e: NotFound | Denied) {
-    return
+  for (const path of [FOLDER, TURNS, records]) {
+    try {
+      files.mkdir(path)
+    } catch (e: NotFound | Denied) {
+      continue
+    }
   }
 }
 
@@ -301,23 +305,41 @@ function tick(target: route.Target, selector: string, allowed: bool, records: st
   let status = 0
   const before = begun(records)
   for (const listed of entries()) {
-    const e = listed.soon && listed.fault == "" ? pin(listed, now) : listed
+    if (listed.fault == "" && !same(load(listed.id), listed)) {
+      continue
+    }
+    const e = listed.soon && listed.cron != "" && listed.fault == "" ? pin(listed, now) : listed
     if (e.fault != "") {
       screen.error(`schedule ${e.id}: ${e.fault}`)
       status = 1
     } else if (e.at <= now) {
-      const name = `${e.id}-${e.at}`
+      const name = `${e.id}-${e.soon ? 0 : e.at}`
       const path = `${records}/${name}`
-      screen.error(`schedule ${e.id}, due ${stamp(e.at)}`)
+      const due = e.soon ? "at its first look" : stamp(e.at)
+      const claimed = claim(name)
+      if (claimed == "refused") {
+        screen.error(`schedule ${e.id}: cannot make ${TURNS}/${name} to claim its turn, so it does not run`)
+        status = 1
+        continue
+      }
+      if (!same(load(e.id), e)) {
+        continue
+      }
+      screen.error(`schedule ${e.id}, due ${due}`)
       if (before.has(name)) {
         screen.error("Its turn began in an earlier run and was cut off: its outcome is unknown, so it is not sent again.")
-        receipt(`${stamp(now)} ${e.id} due ${stamp(e.at)} interrupted ${path}`)
+        receipt(`${stamp(now)} ${e.id} due ${due} interrupted ${path}`)
+        advance(e, now)
+        status = 1
+      } else if (claimed == "taken") {
+        screen.error(`Another run claimed its turn in ${TURNS}/${name} and is on it or was cut off: its outcome is unknown here, so it is not sent again.`)
+        receipt(`${stamp(now)} ${e.id} due ${due} taken ${path}`)
         advance(e, now)
         status = 1
       } else {
         const job = spawn chat.once(target, selector, allowed, e.text) record path
         const code = await job
-        receipt(`${stamp(now)} ${e.id} due ${stamp(e.at)} exit ${code} ${path}`)
+        receipt(`${stamp(now)} ${e.id} due ${due} exit ${code} ${path}`)
         advance(e, now)
         if (code != 0) {
           status = 1
@@ -328,11 +350,26 @@ function tick(target: route.Target, selector: string, allowed: bool, records: st
   return status
 }
 
-function pin(e: Entry, now: int): Entry uses files {
-  let at: int | null = now
-  if (e.cron != "") {
-    at = coming(e.cron, now)
+function claim(name: string): Claim uses files {
+  try {
+    files.mkdir(`${TURNS}/${name}`)
+    return "won"
+  } catch (e: NotFound | Denied) {
+    try {
+      for (const item of files.list(TURNS)) {
+        if (item.name == name && item.kind == "folder") {
+          return "taken"
+        }
+      }
+    } catch (x: NotFound | Denied) {
+      return "refused"
+    }
+    return "refused"
   }
+}
+
+function pin(e: Entry, now: int): Entry uses files {
+  const at = coming(e.cron, now)
   if (at == null) {
     return broken(e.id, `cron ${e.cron} comes at no instant after ${stamp(now)}`)
   }
@@ -355,8 +392,7 @@ function receipt(line: string) uses files, screen {
 }
 
 function advance(e: Entry, now: int) uses files, screen {
-  const kept = load(e.id)
-  if (kept.fault != "" || kept.at != e.at || kept.every != e.every || kept.cron != e.cron || kept.soon || kept.text != e.text) {
+  if (!same(load(e.id), e)) {
     return
   }
   const path = `${SCHEDULES}/${e.id}`
@@ -364,7 +400,7 @@ function advance(e: Entry, now: int) uses files, screen {
   if (e.cron != "") {
     next = coming(e.cron, now - now % MINUTE + MINUTE)
   } else if (e.every > 0) {
-    next = e.at + e.every * ((now - e.at) / e.every + 1)
+    next = e.soon ? now + e.every : e.at + e.every * ((now - e.at) / e.every + 1)
   }
   try {
     if (next == null) {
@@ -375,6 +411,10 @@ function advance(e: Entry, now: int) uses files, screen {
   } catch (x: NotFound | Denied) {
     screen.error(`cannot change ${x.path}`)
   }
+}
+
+function same(kept: Entry, e: Entry): bool {
+  return kept.fault == "" && kept.at == e.at && kept.every == e.every && kept.cron == e.cron && kept.soon == e.soon && kept.text == e.text
 }
 
 function crontab(spec: string): Cron fails tools.Refused {
