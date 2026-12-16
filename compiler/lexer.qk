@@ -1,4 +1,4 @@
-const JOINED = " == != <= >= += -= *= && || ++ -- << >> => ?. ?? === !== ... // /* "
+const JOINED = " == != <= >= += -= *= /= %= && || ++ -- << >> => ?. ?? === !== ... // /* "
 const SINGLE = ".()[],:{}=!<>+-?*/%&|^;"
 
 function scan(mut t: schema.Tree, unit: int) {
@@ -46,7 +46,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
       const text = src.slice(start, pos)
       push(t, l, tokenkind.PUNCT, text, start, l.line)
       depth += c == 123 ? 1 : c == 125 ? -1 : 0
-      if (size == 2 && c == 47 || size == 1 && SINGLE.indexOf(text) < 0) {
+      if (text == "//" || text == "/*" || size == 1 && SINGLE.indexOf(text) < 0) {
         diag.bad(t, t.tokens.length - 1, size == 2 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + text : "remove the byte " + String(c))
         return
       }

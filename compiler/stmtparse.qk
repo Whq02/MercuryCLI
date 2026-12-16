@@ -213,7 +213,7 @@ function simple(mut t: schema.Tree): int {
     const one = ast.makeInteger(t, at, "1")
     return ast.makeAssign(t, at, t.tokens[at].text == "++" ? "+=" : "-=", target, one)
   }
-  for (const operator of ["=", "+=", "-=", "*="]) {
+  for (const operator of ["=", "+=", "-=", "*=", "/=", "%="]) {
     if (syntax.eat(t, operator)) {
       const value = exprparse.expr(t)
       return ast.makeAssign(t, at, operator, target, value)

@@ -97,7 +97,7 @@ function main(args: string[]): int uses files, screen {
 
 ### Statements
 
-`const` `let` `=` `+=` `-=` `*=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
+`const` `let` `=` `+=` `-=` `*=` `/=` `%=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
 
 - Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line.
 - A `case` ends at the next `case`. Empty cases share the body below them. `default` is allowed.
