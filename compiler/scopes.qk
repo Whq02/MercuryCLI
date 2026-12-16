@@ -26,11 +26,18 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   if (node.tag == tag.UNARY && node.text == "!") {
     return branch(t, b, s, ast.unaryOperand(t, condition), !positive)
   }
+  if (node.tag == tag.CALL) {
+    return positive ? guarded(t, b, s, condition) : s
+  }
   if (node.tag != tag.BINARY) {
     return s
   }
   const left = ast.binaryLeft(t, condition)
   const right = ast.binaryRight(t, condition)
+  if (node.text == "in") {
+    const ty = b.byNode[right].ty
+    return positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0 ? narrowed(t, s, left, typekey.key(ty)) : s
+  }
   if (node.text == (positive ? "&&" : "||")) {
     return branch(t, b, branch(t, b, s, left, positive), right, positive)
   }
@@ -62,6 +69,33 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   }
   let next = s
   next.narrow.set(decl, typekey.base(ty))
+  return next
+}
+
+function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): schema.Scope {
+  const fn = bindings.found(b, b.byNode[call].target)
+  const guard = fn < 0 || t.nodes[fn].tag != tag.FN ? -1 : ast.fnGuard(t, fn)
+  if (guard < 0) {
+    return s
+  }
+  const name = t.tokens[t.nodes[ast.fnResult(t, fn)].tok].text
+  const params = ast.paramsParameters(t, ast.fnParams(t, fn))
+  const args = ast.callArguments(t, call)
+  for (let i = 0; i < params.length; i += 1) {
+    if (t.nodes[params[i]].text == name) {
+      return narrowed(t, s, args[i], b.byNode[guard].ty)
+    }
+  }
+  return s
+}
+
+function narrowed(t: schema.Tree, s: schema.Scope, subject: int, ty: string): schema.Scope {
+  const decl = t.nodes[subject].tag == tag.NAME ? s.names.get(t.nodes[subject].text) : null
+  if (decl == null) {
+    return s
+  }
+  let next = s
+  next.narrow.set(decl, ty)
   return next
 }
 

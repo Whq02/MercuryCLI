@@ -68,6 +68,14 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
       diag.reject(t, b, param, `declare a door function with no mut parameter; ${t.nodes[param].text} is mut`)
     }
   }
+  const guard = ast.fnGuard(t, id)
+  if (guard >= 0) {
+    b.byNode[guard].ty = typekey.resolve(t, b, guard, module)
+    const param = records.find(t, ast.paramsParameters(t, ast.fnParams(t, id)), t.tokens[t.nodes[result].tok].text)
+    if (param < 0 || b.byNode[param].ty != typekey.STRING || typekey.labels(t, b, b.byNode[guard].ty).length == 0) {
+      diag.reject(t, b, result, "guard a string parameter with a label type, as in c is Operator")
+    }
+  }
   unique(t, b, doors, "door")
   for (const door of doors) {
     const word = t.nodes[door].text

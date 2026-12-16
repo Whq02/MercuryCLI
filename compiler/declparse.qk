@@ -47,8 +47,15 @@ function functionDecl(mut t: schema.Tree): int {
   const at = syntax.name(t)
   const params = parameters(t)
   const written = syntax.eat(t, ":") ? t.cursor : -1
+  const guarded = written >= 0 && syntax.kind(t) == tokenkind.ID && t.tokens[written + 1].text == "is"
+  if (guarded) {
+    t.cursor += 2
+  }
   const spelling = written < 0 ? typekey.VOID : spell(t)
-  const result = spelling == typekey.VOID ? -1 : ast.makeTypeName(t, written, spelling)
+  const result = spelling == typekey.VOID ? -1 : ast.makeTypeName(t, written, guarded ? typekey.BOOL : spelling)
+  if (guarded) {
+    t.nodes[result].kids.push(ast.makeTypeName(t, written + 2, spelling))
+  }
   const doors = doorList(t)
   let failed: int[] = []
   if (syntax.eat(t, "fails")) {

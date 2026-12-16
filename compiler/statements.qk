@@ -71,6 +71,7 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
         diag.reject(t, b, id, value == -1 ? "return a value of the result type" : "return no value from a function without a result type")
       } else if (value != -1) {
         expressions.infer(t, b, s, value, b.byNode[s.fn].ty)
+        proves(t, b, s, value)
       }
     case tag.CALL_STMT:
       expressions.infer(t, b, s, ast.callStmtCall(t, id), "")
@@ -138,6 +139,18 @@ function present(t: schema.Tree, b: schema.Table, id: int): bool {
     return present(t, b, ast.binaryRight(t, id))
   }
   return typekey.optional(b.byNode[id].ty) != b.byNode[id].ty
+}
+
+function proves(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int) {
+  const guard = ast.fnGuard(t, s.fn)
+  if (guard < 0 || t.nodes[value].tag == tag.BOOL_LIT && t.nodes[value].text == "false") {
+    return
+  }
+  const name = t.tokens[t.nodes[ast.fnResult(t, s.fn)].tok].text
+  const narrowed = scopes.branch(t, b, s, value, true).narrow.get(records.find(t, ast.paramsParameters(t, ast.fnParams(t, s.fn)), name))
+  if (narrowed == null || !typekey.within(t, b, narrowed, b.byNode[guard].ty)) {
+    diag.reject(t, b, value, `return false or a test that proves ${name} is ${b.byNode[guard].ty}`)
+  }
 }
 
 function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
