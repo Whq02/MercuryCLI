@@ -78,8 +78,29 @@ function ordered(bytes: int[], previous: int, current: int, end: int): bool {
 }
 
 function primitive(bytes: int[], tag: int, start: int, end: int): bool {
-  if (tag == 6) {
-    return identifier(bytes, start, end)
+  const size = end - start
+  switch (tag) {
+    case 0x06:
+      return identifier(bytes, start, end)
+    case 0x0c:
+    case 0x1c:
+    case 0x1e:
+      return unicode(bytes, start, end, tag)
+    case 0x12:
+    case 0x13:
+    case 0x1a:
+      return restricted(bytes, start, end, tag)
+    case 0x17:
+    case 0x18:
+      if (size != (tag == 0x17 ? 13 : 15) || bytes[end - 1] != 90) {
+        return false
+      }
+      for (let i = start; i < end - 1; i += 1) {
+        if (bytes[i] < 48 || bytes[i] > 57) {
+          return false
+        }
+      }
+      return true
   }
   let bits = 0
   for (let i = start; i < end; i += 1) {
@@ -88,7 +109,6 @@ function primitive(bytes: int[], tag: int, start: int, end: int): bool {
   if (bits >> 8 != 0) {
     return false
   }
-  const size = end - start
   switch (tag) {
     case 0x01:
       return size == 1 && (bits == 0 || bits == 255)
@@ -110,27 +130,8 @@ function primitive(bytes: int[], tag: int, start: int, end: int): bool {
       return true
     case 0x05:
       return size == 0
-    case 0x0c:
-    case 0x1c:
-    case 0x1e:
-      return unicode(bytes, start, end, tag)
-    case 0x12:
-    case 0x13:
-    case 0x1a:
-      return restricted(bytes, start, end, tag)
     case 0x16:
       return bits < 128
-    case 0x17:
-    case 0x18:
-      if (size != (tag == 0x17 ? 13 : 15) || bytes[end - 1] != 90) {
-        return false
-      }
-      for (let i = start; i < end - 1; i += 1) {
-        if (bytes[i] < 48 || bytes[i] > 57) {
-          return false
-        }
-      }
-      return true
   }
   return tag >= 0x40
 }
@@ -138,14 +139,19 @@ function primitive(bytes: int[], tag: int, start: int, end: int): bool {
 function restricted(bytes: int[], start: int, end: int, tag: int): bool {
   for (let i = start; i < end; i += 1) {
     const c = bytes[i]
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90)) {
+      if (tag == 0x12) {
+        return false
+      }
+      continue
+    }
     if (c == 32 || (c >= 48 && c <= 57)) {
       continue
     }
     if (tag == 0x12 || c < 32 || c > 126) {
       return false
     }
-    if (tag == 0x13 && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122) &&
-        !(c >= 39 && c <= 41) && !(c >= 43 && c <= 47) && c != 58 && c != 61 && c != 63) {
+    if (tag == 0x13 && !(c >= 39 && c <= 41) && !(c >= 43 && c <= 47) && c != 58 && c != 61 && c != 63) {
       return false
     }
   }
@@ -157,6 +163,9 @@ function unicode(bytes: int[], start: int, end: int, tag: int): bool {
   while (at < end) {
     let point = bytes[at]
     at += 1
+    if (point >> 8 != 0) {
+      return false
+    }
     if (tag == 0x0c) {
       if (point < 128) {
         continue
@@ -167,7 +176,7 @@ function unicode(bytes: int[], start: int, end: int, tag: int): bool {
       const extra = point < 0xe0 ? 1 : point < 0xf0 ? 2 : 3
       point = point & (0x3f >> extra)
       for (let i = 0; i < extra; i += 1) {
-        if (at == end || (bytes[at] & 0xc0) != 0x80) {
+        if (at == end || bytes[at] >> 6 != 2) {
           return false
         }
         point = (point << 6) | (bytes[at] & 63)
@@ -182,6 +191,9 @@ function unicode(bytes: int[], start: int, end: int, tag: int): bool {
         return false
       }
       for (let i = 0; i < extra; i += 1) {
+        if (bytes[at] >> 8 != 0) {
+          return false
+        }
         point = (point << 8) | bytes[at]
         at += 1
       }
