@@ -346,9 +346,21 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
     }
   }
   let last: schema.Piece[] = []
+  const ints: int[] = []
+  const texts: string[] = []
+  const exits: schema.Exit[] = []
   for (let e = 0; e < kept.length; e += 1) {
     if (bodies[kept[e]] == -3) {
-      last.push(out[e])
+      let p = out[e]
+      p.shows = texts
+      p.breaks = ints
+      p.continues = ints
+      p.handlers = ints
+      p.exits = exits
+      if (p.wide.length == 0) {
+        p.wide = ints
+      }
+      last.push(p)
     }
   }
   return last
