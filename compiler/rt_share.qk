@@ -66,8 +66,8 @@ function same(a: int, b: int): int {
         return 0
       }
     } else {
-      const at = rt_hash.index(b, load(load(a + layout.DATA) + i * 8))
-      if (at < 0 || item(load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + at * 8), deep) == 0) {
+      const entry = load(rt_hash.find(b, load(load(a + layout.DATA) + i * 8), 0))
+      if (entry == 0 || item(load(load(a + layout.VALUES) + i * 8), load(load(b + layout.VALUES) + (entry & 4294967295) * 8 - 8), deep) == 0) {
         return 0
       }
     }

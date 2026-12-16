@@ -1,66 +1,57 @@
-function hash(ptr: int, key: int): int {
+function find(ptr: int, key: int, claim: int): int {
+  if (load(ptr + layout.CAPACITY) == 0) {
+    return ptr + layout.LENGTH
+  }
+  const k = 6364136223846793005
+  const text = load(ptr + layout.STRING_KEYS)
   let value = key
-  if (load(ptr + layout.STRING_KEYS) != 0) {
+  if (text != 0) {
     let at = key + layout.TEXT
     const end = at + load(key + layout.LENGTH)
-    const last = end - 8
     value = end - at
-    while (at <= last) {
-      value = (value ^ load(at)) * 6364136223846793005
+    while (at + 8 <= end) {
+      value = (value ^ load(at)) * k
       value = value ^ (value >> 32)
       at += 8
     }
     if (at < end) {
-      value = (value ^ (load(at) & ((1 << ((end - at) * 8)) - 1))) * 6364136223846793005
+      value = (value ^ (load(at) & ((1 << ((end - at) * 8)) - 1))) * k
       value = value ^ (value >> 32)
     }
   }
-  value = value * 6364136223846793005
-  return value ^ (value >> 32)
-}
-
-function seek(ptr: int, key: int, tag: int): int {
+  value = value * k
+  const tag = (value ^ (value >> 32)) >> 32
   const mask = load(ptr + layout.CAPACITY) * 2 - 1
   const buckets = load(ptr + layout.BUCKETS)
-  const keys = load(ptr + layout.DATA)
-  const text = load(ptr + layout.STRING_KEYS)
-  let at = tag & mask
-  let entry = load(buckets + at * 8)
+  let slot = tag & mask
+  let entry = load(buckets + slot * 8)
   while (entry != 0) {
-    if ((entry >> 32) == tag) {
-      const stored = load(keys + (entry & 4294967295) * 8 - 8)
+    if (entry >> 32 == tag) {
+      const stored = load(load(ptr + layout.DATA) + (entry & 4294967295) * 8 - 8)
       if (stored == key || text != 0 && rt_text.alike(stored, key) != 0) {
-        return buckets + at * 8
+        return buckets + slot * 8
       }
     }
-    at = (at + 1) & mask
-    entry = load(buckets + at * 8)
+    slot = (slot + 1) & mask
+    entry = load(buckets + slot * 8)
   }
-  return buckets + at * 8
-}
-
-function index(ptr: int, key: int): int {
-  if (load(ptr + layout.LENGTH) == 0) {
-    return -1
+  if (claim != 0) {
+    store(buckets + slot * 8, tag << 32)
   }
-  return (load(seek(ptr, key, hash(ptr, key) >> 32)) & 4294967295) - 1
+  return buckets + slot * 8
 }
 
 function place(ptr: int, key: int, index: int): int {
-  const tag = hash(ptr, key) >> 32
-  const bucket = seek(ptr, key, tag)
+  const bucket = find(ptr, key, 1)
   const entry = load(bucket)
-  if (entry == 0) {
-    store(bucket, (tag << 32) + index + 1)
+  if ((entry & 4294967295) == 0) {
+    store(bucket, entry + index + 1)
   }
   return (entry & 4294967295) - 1
 }
 
 function drop(ptr: int, key: int): int {
-  if (load(ptr + layout.LENGTH) == 0) {
-    return -1
-  }
-  const bucket = seek(ptr, key, hash(ptr, key) >> 32)
+  const bucket = find(ptr, key, 0)
   const found = (load(bucket) & 4294967295) - 1
   if (found < 0) {
     return -1

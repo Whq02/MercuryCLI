@@ -8,7 +8,7 @@ function make(h: int, stringKeys: int, heap: int): int {
 function set(h: int, ptr: int, key: int, value: int): int {
   const kept = load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? rt_share.mark(value) : value
   const length = load(ptr + layout.LENGTH)
-  if (length == load(ptr + layout.CAPACITY) && rt_hash.index(ptr, key) < 0) {
+  if (length == load(ptr + layout.CAPACITY) && load(rt_hash.find(ptr, key, 0)) == 0) {
     resize(h, ptr, ptr, length == 0 ? 4 : length * 2)
   }
   const found = rt_hash.place(ptr, key, length)
