@@ -11,7 +11,9 @@ const CLOSE = 10
 const NOW = 11
 const SLEEP = 12
 const SHOW = 15
+const TERMINAL = 20
 const LINE = 24
+const SECRET = 25
 
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
   return rt_job.door(h, operation, a, b)
@@ -52,8 +54,12 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_clock.sleep(h, a)
     case SHOW:
       return rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH))
+    case TERMINAL:
+      return rt_screen.terminal(h)
     case LINE:
       return rt_screen.line(h)
+    case SECRET:
+      return rt_codec.issue(h, rt_screen.secret(h))
   }
   return rt_fail.stop(1)
 }

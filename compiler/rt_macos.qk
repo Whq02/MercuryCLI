@@ -36,6 +36,23 @@ function read(fd: int, ptr: int, size: int): int {
   return retry(3, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
 }
 
+function screenMode(fd: int, saved: int): int {
+  return retry(54, fd, 0x40487413, saved)
+}
+
+function screenHide(fd: int, saved: int): int {
+  const next = saved + 72
+  rt_bytes.copy(next, saved, 72)
+  store(next + 24, (load(next + 24) | 0x598) ^ 0x598)
+  store8(next + 48, 1)
+  store8(next + 49, 0)
+  return retry(54, fd, 0x80487416, next)
+}
+
+function screenRestore(fd: int, saved: int): int {
+  return retry(54, fd, 0x80487415, saved)
+}
+
 function close(fd: int): int {
   return syscall(6, fd, 0, 0, 0, 0, 0)
 }

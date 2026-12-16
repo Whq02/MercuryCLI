@@ -17,6 +17,8 @@ const WAIT = 34
 const MULTI_BYTE_TO_WIDE_CHAR = 35
 const ADDR_INFO_RESULT = 37
 const ADDR_INFO_CANCEL = 38
+const GET_CONSOLE_MODE = 48
+const SET_CONSOLE_MODE = 49
 const VIRTUAL_ALLOC = 0
 const EXIT_PROCESS = 1
 const GET_STD_HANDLE = 2
@@ -56,6 +58,18 @@ function read(fd: int, ptr: int, size: int): int {
     return 0
   }
   return got
+}
+
+function screenMode(fd: int, saved: int): int {
+  return done(syscall(GET_CONSOLE_MODE, handle(fd), saved, 0, 0, 0, 0))
+}
+
+function screenHide(fd: int, saved: int): int {
+  return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xfffffff8, 0, 0, 0, 0))
+}
+
+function screenRestore(fd: int, saved: int): int {
+  return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xffffffff, 0, 0, 0, 0))
 }
 
 function close(fd: int): int {

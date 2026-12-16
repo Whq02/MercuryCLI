@@ -16,6 +16,15 @@ function typeName(mut t: schema.Tree): int {
 }
 
 function declaration(mut t: schema.Tree): int {
+  if (syntax.sees(t, "door")) {
+    const marker = syntax.take(t)
+    syntax.want(t, "function")
+    const fn = functionDecl(t)
+    if (t.error == "") {
+      t.nodes[ast.fnDoors(t, fn)].tok = marker
+    }
+    return fn
+  }
   if (syntax.eat(t, "function") || syntax.eat(t, "fn")) {
     return functionDecl(t)
   }

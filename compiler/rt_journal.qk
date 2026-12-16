@@ -4,15 +4,19 @@ const AT = 8
 const LIMIT = 16
 const CHAIN = 24
 const BASE = 32
+const END_TASK = 40
 const SEED = 0x44524f4345525351
 const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x1009ffe
+const KNOWN = 0x1109ffe
 const WORD = 0x1740
-const SCALAR = 0xd80
-const QUIET = 0x1842
+const PAIR = 0x280
+const SCALAR = 0x100d80
+const QUIET = 0x101842
+const LINK = 0x700
+const OPEN = 7
 
 function begin(h: int, args: int, program: int): int {
   const count = load(args + layout.LENGTH)
@@ -21,18 +25,19 @@ function begin(h: int, args: int, program: int): int {
     return stop(0x65722d2d20747570, 0x5441502064726f63, 0xa74737269662048, 24)
   }
   const path = load(words + 8)
-  const fd = rt_os.jobOpen(path + layout.TEXT)
+  const fd = rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH) ? rt_os.jobOpen(path + layout.TEXT) : -1
   const tape = fd < 0 ? 0 : rt_files.read(h, path)
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 40)
+    const j = rt_heap.alloc(h, 48)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
     store(j + LIMIT, base + length)
     store(j + CHAIN, SEED)
     store(j + BASE, base)
+    store(j + END_TASK, 0)
     let size = 40
     for (let i = 2; i < count; i += 1) {
       size += span(load(words + i * 8))
@@ -43,12 +48,12 @@ function begin(h: int, args: int, program: int): int {
     store(head + 24, count - 2)
     let at = head + 32
     for (let i = 2; i < count; i += 1) {
-      at = put(at, load(words + i * 8))
+      at = put(h, at, load(words + i * 8))
     }
     const past = take(j)
     if (past != 0) {
       if ((load(past) & 7) != HEAD || load(past + 16) != program) {
-        return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+        return wrong()
       }
       if (count > 2 && !same(past, head, size)) {
         return stop(0x203a64726f636572, 0x726120676e6f7277, 0xa73746e656d7567, 24)
@@ -56,7 +61,7 @@ function begin(h: int, args: int, program: int): int {
       return users(h, past)
     }
     if (length == 0 || length >= 16) {
-      append(j, head, size, 0)
+      append(h, j, head, size, 0)
       return users(h, head)
     }
   }
@@ -68,59 +73,61 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
     return stop(0x203a64726f636572, 0x206e776f6e6b6e75, 0xa726f6f64, 21)
   }
   const j = load(h + STATE)
-  const first = marks(WORD, operation) != 0 ? rt_heap.box(h, a) : a
-  const second = argumentsFor(h, operation, b)
-  const size = 40 + span(first) + span(second)
-  const ask = rt_heap.alloc(h, size)
-  store(ask, size + ASK)
-  store(ask + 16, task)
-  store(ask + 24, operation)
-  put(put(ask + 32, first), second)
-  const past = take(j)
-  if (past == 0) {
-    if (operation >= 8 && operation <= 10 && rt_handles.find(h, a) == rt_handles.RETIRED) {
-      rt_job.interrupt(h, operation)
-      return 0
-    }
-    let result = 0
-    if (operation == 24) {
-      result = rt_door.perform(h, operation, a, b)
-      if (result == 0) {
-        return 0
-      }
-      append(j, ask, size, 0)
+  pendingEnd(h, j)
+  if (operation == 24 && load(j + AT) == load(j + LIMIT)) {
+    const line = rt_door.perform(h, operation, a, b)
+    if (line == 0) {
+      store(j + END_TASK, task)
     } else {
-      append(j, ask, size, 1 - marks(QUIET, operation))
-      result = rt_door.perform(h, operation, a, b)
+      seek(h, task, operation, 0, 0, 0)
+      conclude(h, line)
     }
-    const kept = (result < 0 || marks(SCALAR, operation) != 0) ? rt_heap.box(h, result) : result
-    const most = 24 + span(kept)
-    const answer = rt_heap.alloc(h, most)
-    store(answer, most + ANSWER)
-    put(answer + 16, kept)
-    append(j, answer, most, 0)
-    return result
+    return line
   }
-  if (!same(past, ask, size)) {
-    return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+  const first = marks(WORD, operation) != 0 ? rt_heap.box(h, a) : a
+  const second = marks(PAIR, operation) != 0 ? pair(h, b) : b
+  const found = seek(h, task, operation, first, second, 1 - marks(QUIET, operation))
+  if (found < 0) {
+    return 0
   }
-  const after = take(j)
-  if (after != 0 && (load(after) & 7) == ANSWER) {
-    const end = after + ((load(after) >> 3) << 3) - 8
-    const word = load(after + 16) == 3 && end - after >= 32
-    const result = word ? load(after + 24) : get(h, after + 16, end)
-    if (operation == 7 && result >= 0 && rt_handles.retire(h, result) != 0) {
-      return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+  if (found != 0) {
+    const value = (load(found + 16) == 3 && edge(found) - found >= 32) ? load(found + 24) : get(h, found + 16, edge(found))
+    if (operation == OPEN && value > 0 && rt_handles.retire(h, value) != 0) {
+      return wrong()
     }
-    return result
+    return value
   }
-  if (after == 0) {
-    const lost = rt_heap.alloc(h, 24)
-    store(lost, 24 + LOST)
-    append(j, lost, 24, 0)
+  if (marks(LINK, operation) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
+    lose(h, operation, 0)
+    return 0
   }
-  rt_job.interrupt(h, operation)
+  const result = rt_door.perform(h, operation, a, b)
+  conclude(h, (result < 0 || marks(SCALAR, operation) != 0) ? rt_heap.box(h, result) : result)
+  return result
+}
+
+function pendingEnd(h: int, j: int): int {
+  const task = load(j + END_TASK)
+  if (task != 0) {
+    store(j + END_TASK, 0)
+    seek(h, task, 24, 0, 0, 0)
+    conclude(h, 0)
+  }
   return 0
+}
+
+function inspect(h: int, task: int, operation: int, key: int): int {
+  pendingEnd(h, load(h + STATE))
+  const found = seek(h, task, operation, key, 0, 1)
+  return found > 0 ? get(h, found + 16, edge(found)) : 0
+}
+
+function conclude(h: int, value: int): int {
+  const size = 24 + span(value)
+  const answer = rt_heap.alloc(h, size)
+  store(answer, size + ANSWER)
+  put(h, answer + 16, value)
+  return append(h, load(h + STATE), answer, size, 0)
 }
 
 function close(h: int): int {
@@ -129,8 +136,51 @@ function close(h: int): int {
   return rt_os.close(fd)
 }
 
+function seek(h: int, task: int, operation: int, first: int, second: int, flush: int): int {
+  const j = load(h + STATE)
+  const size = 40 + span(first) + span(second)
+  const ask = rt_heap.alloc(h, size)
+  store(ask, size + ASK)
+  store(ask + 16, task)
+  store(ask + 24, operation)
+  put(h, put(h, ask + 32, first), second)
+  const past = take(j)
+  if (past == 0) {
+    return append(h, j, ask, size, flush)
+  }
+  if (!same(past, ask, size)) {
+    return wrong()
+  }
+  const after = take(j)
+  if (after != 0 && (load(after) & 7) == ANSWER) {
+    return after
+  }
+  return lose(h, operation, after)
+}
+
+function lose(h: int, operation: int, after: int): int {
+  if (after == 0) {
+    const lost = rt_heap.alloc(h, 24)
+    store(lost, 24 + LOST)
+    append(h, load(h + STATE), lost, 24, 0)
+  }
+  rt_job.interrupt(h, operation)
+  return -1
+}
+
+function edge(frame: int): int {
+  return frame + ((load(frame) >> 3) << 3) - 8
+}
+
 function marks(set: int, operation: int): int {
   return (set >> operation) & 1
+}
+
+function pair(h: int, b: int): int {
+  const list = rt_list.make(h, 0, 2)
+  rt_list.push(h, list, load(b))
+  rt_list.push(h, list, load(b + 8))
+  return list
 }
 
 function take(j: int): int {
@@ -153,14 +203,15 @@ function take(j: int): int {
   return at
 }
 
-function append(j: int, frame: int, size: int, flush: int): int {
+function append(h: int, j: int, frame: int, size: int, flush: int): int {
   const fd = load(j + FD)
   const at = load(j + AT)
   const last = frame + size - 8
   const seal = fold(load(j + CHAIN), frame, frame + 8)
-  const cut = at == load(j + LIMIT) ? 0 : rt_os.jobTrim(fd, at - load(j + BASE))
   store(frame + 8, seal)
   store(last, fold(seal, frame + 16, last))
+  rt_codec.guard(h, frame, size)
+  const cut = at == load(j + LIMIT) ? 0 : rt_os.jobTrim(fd, at - load(j + BASE))
   store(j + CHAIN, load(last))
   store(j + LIMIT, at)
   if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || (flush != 0 && rt_os.jobSync(fd) != 0)) {
@@ -197,7 +248,7 @@ function span(value: int): int {
   return 8 + count * 8
 }
 
-function put(at: int, value: int): int {
+function put(h: int, at: int, value: int): int {
   if (value != 0) {
     const kind = load(load(value + layout.SHAPE))
     const count = load(value + layout.LENGTH)
@@ -206,10 +257,12 @@ function put(at: int, value: int): int {
       store(at + 8, rt_heap.unbox(value))
     } else if (kind == layout.STRING_TAG) {
       store(at, count * 4 + 1)
-      rt_bytes.copy(at + 8, value + layout.TEXT, count)
+      rt_codec.guard(h, value + layout.TEXT, count)
+    rt_bytes.copy(at + 8, value + layout.TEXT, count)
     } else {
       store(at, count * 4 + 2)
-      rt_bytes.copy(at + 8, load(value + layout.DATA), count * 8)
+      rt_codec.guard(h, load(value + layout.DATA), count * 8)
+    rt_bytes.copy(at + 8, load(value + layout.DATA), count * 8)
     }
   }
   return at + span(value)
@@ -235,7 +288,7 @@ function get(h: int, at: int, end: int): int {
 }
 
 function users(h: int, frame: int): int {
-  const end = frame + ((load(frame) >> 3) << 3) - 8
+  const end = edge(frame)
   const count = load(frame + 24)
   let at = frame + 32
   if (count < 0 || count > ((end - at) >> 3)) {
@@ -254,19 +307,11 @@ function damaged(): int {
   return stop(0x203a64726f636572, 0xa646567616d6164, 0, 16)
 }
 
+function wrong(): int {
+  return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+}
+
 function stop(first: int, second: int, third: int, size: int): int {
   rt_fail.say(first, second, third, size)
   return rt_os.leave(70)
-}
-
-function argumentsFor(h: int, operation: int, value: int): int {
-  if (operation != 7 && operation != 9) {
-    return value
-  }
-  const pair = rt_list.make(h, 0, 2)
-  store(pair + layout.LENGTH, 2)
-  const data = load(pair + layout.DATA)
-  store(data, load(value))
-  store(data + 8, load(value + 8))
-  return pair
 }

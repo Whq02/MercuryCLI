@@ -1,10 +1,14 @@
 function lower(t: schema.Tree, mut functions: schema.Piece[]) {
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
+  let named = 0
   for (const p of functions) {
     for (const op of p.ops) {
-      if (op.code == "spawn" && !codes.has(op.text)) {
+      if ((op.code == "spawn" || op.code == "named") && !codes.has(op.text)) {
         codes.set(op.text, codes.size)
+      }
+      if (op.code == "named") {
+        named = 1
       }
     }
   }
@@ -31,12 +35,12 @@ function lower(t: schema.Tree, mut functions: schema.Piece[]) {
       functions[i] = step(functions[i], codes, sizes)
     }
   }
-  functions.push(driver(t, codes, at(sizes, "main.main")))
+  functions.push(driver(t, codes, at(sizes, "main.main"), named))
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>): bool {
   for (const op of p.ops) {
-    if (op.code == "spawn" || op.code == "await" || op.code == opcode.CALL && (op.text == "rt_door.call" || codes.has(op.text))) {
+    if (op.code == "spawn" || op.code == "named" || op.code == "await" || op.code == opcode.CALL && (op.text == "rt_door.call" || codes.has(op.text))) {
       return true
     }
   }
@@ -73,6 +77,8 @@ function shift(op: schema.Op): int {
     case opcode.CALL:
     case "spawn":
       return 1 - op.n
+    case "named":
+      return -1 - op.n
   }
   return 0
 }
@@ -188,7 +194,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
   for (let i = 0; i < p.ops.length; i += 1) {
     const op = p.ops[i]
     const depth = levels[i]
-    const to = op.code == "spawn" ? "rt_job.launch" : op.code == opcode.CALL && codes.has(op.text) ? "rt_job.enter" : ""
+    const to = op.code == "spawn" ? "rt_job.launch" : op.code == "named" ? "rt_job.named" : op.code == opcode.CALL && codes.has(op.text) ? "rt_job.enter" : ""
     let handler = -1
     if ((op.code == opcode.CALL || op.code == "await") && p.ops[i + 1].code == opcode.CHECK) {
       handler = p.ops[i + 1].n < 0 ? exit : p.ops[i + 1].n
@@ -208,10 +214,10 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
       ilist.number(q, op.n)
       ilist.number(q, at(sizes, op.text))
       pause(q, stops, to, 6)
-      if (op.code == "spawn") {
-        unpark(q, words, depth - op.n + 1)
-      } else {
+      if (op.code == opcode.CALL) {
         settle(q, words, depth - op.n, handler)
+      } else {
+        unpark(q, words, depth - op.n + (op.code == "spawn" ? 1 : -1))
       }
     } else if (op.code == "await") {
       ilist.save(q, 1)
@@ -263,7 +269,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
   return q
 }
 
-function driver(t: schema.Tree, codes: Map<string, int>, words: int): schema.Piece {
+function driver(t: schema.Tree, codes: Map<string, int>, words: int, named: int): schema.Piece {
   let q: schema.Piece = { name: "main.main", argc: 1, slots: 2, ops: [], labels: 0, breaks: [], continues: [], handlers: [] }
   const top = ilist.label(q)
   const done = ilist.label(q)
@@ -273,8 +279,10 @@ function driver(t: schema.Tree, codes: Map<string, int>, words: int): schema.Pie
   ilist.number(q, jobemit.fingerprint(t))
   ilist.number(q, at(codes, "main.main"))
   ilist.number(q, words)
-  ilist.call(q, "rt_job.begin", 5)
+  ilist.number(q, named)
+  ilist.call(q, "rt_job.begin", 6)
   ilist.drop(q)
+  jobemit.shapes(t, q)
   ilist.jump(q, top)
   for (const name of codes.keys()) {
     stops.push(ilist.label(q))

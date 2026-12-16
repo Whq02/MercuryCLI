@@ -9,6 +9,7 @@ const MAP_PAGES = 0xde0009
 const CHANGE_MODE = 0x34005b
 const EXIT = 0x5e00e7
 const RANDOM = 0x116013e
+const IOCTL = 0x1d0010
 const HERE = -100
 const NO_FILE = -1
 const INTERRUPTED = -4
@@ -50,6 +51,23 @@ function openWrite(path: int, executable: int): int {
 
 function read(fd: int, ptr: int, size: int): int {
   return retrying(READ, fd, ptr, size, 0)
+}
+
+function screenMode(fd: int, saved: int): int {
+  return retrying(IOCTL, fd, 0x5401, saved, 0)
+}
+
+function screenHide(fd: int, saved: int): int {
+  const next = saved + 72
+  rt_bytes.copy(next, saved, 36)
+  store(next + 8, (load(next + 8) | 0x804b00000000) ^ 0x804b00000000)
+  store8(next + 22, 0)
+  store8(next + 23, 1)
+  return retrying(IOCTL, fd, 0x5404, next, 0)
+}
+
+function screenRestore(fd: int, saved: int): int {
+  return retrying(IOCTL, fd, 0x5403, saved, 0)
 }
 
 function close(fd: int): int {

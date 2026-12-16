@@ -1,14 +1,20 @@
 type Interrupted = { door: string, call: string }
 
+const JOURNAL = 64
 const STATE = 72
 const HEAD = 0
 const TAIL = 8
 const CURRENT = 16
 const ROOT = 24
-const SERIAL = 32
+const PROGRAM = 32
 const LIVE = 40
 const PENDING = 48
-const POOL = 56
+const SHAPES = 56
+const ATOMIC = 64
+const POOL = 72
+
+const SERIAL = 8
+const MEMBERS = 16
 
 const FRAME = 0
 const VALUE = 8
@@ -17,6 +23,7 @@ const NEXT = 24
 const WAITING = 32
 const LAST = 40
 const FAULT = 48
+const GROUP = 56
 
 const PC = 8
 const PARENT = 16
@@ -75,11 +82,28 @@ function pop(f: int): int {
   return load(p)
 }
 
-function create(h: int, f: int): int {
+function handles(h: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 56)
-  const serial = load(state + SERIAL) + 1
-  store(state + SERIAL, serial)
+  if (state == 0 || load(h + JOURNAL) == 0) {
+    return h + 80
+  }
+  const g = load(load(state + CURRENT) + GROUP)
+  return g + (load(state + ATOMIC) == 0 ? 24 : 32)
+}
+
+function group(h: int): int {
+  const g = rt_heap.alloc(h, 40)
+  store(g, load(h + JOURNAL))
+  return g
+}
+
+function create(h: int, f: int, g: int): int {
+  const state = load(h + STATE)
+  const task = rt_heap.alloc(h, 64)
+  const serial = load(g + SERIAL) + 1
+  store(g + SERIAL, serial)
+  store(g + MEMBERS, load(g + MEMBERS) + 1)
+  store(task + GROUP, g)
   store(state + LIVE, load(state + LIVE) + 1)
   store(task + FRAME, f)
   store(task + ID, serial)
@@ -87,20 +111,39 @@ function create(h: int, f: int): int {
   return task
 }
 
-function begin(h: int, args: int, program: int, code: int, words: int): int {
-  const input = rt_journal.begin(h, args, program)
+function registry(h: int): int {
+  return load(load(h + STATE) + SHAPES)
+}
+
+function begin(h: int, args: int, program: int, code: int, words: int, namedRoots: int): int {
+  let input = args
+  const first = load(args + layout.LENGTH) == 0 ? 0 : rt_list.get(args, 0)
+  if (namedRoots == 0 || first != 0 && load(first + layout.LENGTH) == 8 && load(first + layout.TEXT) == 0x64726f6365722d2d) {
+    input = rt_journal.begin(h, args, program)
+  }
   const state = rt_heap.alloc(h, POOL + 512)
   store(h + STATE, state)
+  store(state + PROGRAM, program)
+  store(state + SHAPES, rt_list.make(h, 0, 16))
   const f = frame(h, code, words, 0)
   store(f + LOCALS, input)
-  store(state + ROOT, create(h, f))
+  store(state + ROOT, create(h, f, group(h)))
+  return 0
+}
+
+function ready(state: int, task: int): int {
+  if (load(state + ATOMIC) == 0 || load(state + HEAD) == 0) {
+    return queue(state, task)
+  }
+  store(task + NEXT, load(state + HEAD))
+  store(state + HEAD, task)
   return 0
 }
 
 function again(h: int, f: int, pc: int): int {
   const state = load(h + STATE)
   store(f + PC, pc)
-  return queue(state, load(state + CURRENT))
+  return ready(state, load(state + CURRENT))
 }
 
 function arguments(f: int, child: int, count: int): int {
@@ -122,7 +165,25 @@ function enter(h: int, f: int, code: int, count: int, words: int, pc: int): int 
 function launch(h: int, f: int, code: int, count: int, words: int, pc: int): int {
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
-  push(f, create(h, child))
+  push(f, create(h, child, load(load(load(h + STATE) + CURRENT) + GROUP)))
+  return again(h, f, pc)
+}
+
+function named(h: int, f: int, code: int, count: int, words: int, pc: int): int {
+  const key = pop(f)
+  const path = pop(f)
+  const argv = rt_list.make(h, 1, 3)
+  const flag = rt_text.make(h, 8)
+  store(flag + layout.TEXT, 0x64726f6365722d2d)
+  rt_list.push(h, argv, flag)
+  rt_list.push(h, argv, path)
+  rt_list.push(h, argv, key)
+  const parent = load(h + JOURNAL)
+  rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM))
+  const child = frame(h, code, words, 0)
+  arguments(f, child, count)
+  push(f, create(h, child, group(h)))
+  store(h + JOURNAL, parent)
   return again(h, f, pc)
 }
 
@@ -143,7 +204,13 @@ function join(h: int, f: int, source: int, pc: int): int {
   return queue(source + WAITING, task)
 }
 
-function settle(state: int, task: int, value: int): int {
+function settle(h: int, state: int, task: int, value: int): int {
+  const g = load(task + GROUP)
+  store(g + MEMBERS, load(g + MEMBERS) - 1)
+  if (load(g + MEMBERS) == 0 && load(g) != 0) {
+    rt_journal.close(h)
+    store(h + JOURNAL, 0)
+  }
   store(task + FRAME, 0)
   store(task + VALUE, value)
   store(state + LIVE, load(state + LIVE) - 1)
@@ -173,12 +240,12 @@ function leave(h: int, f: int, failure: int, value: int): int {
   recycle(state, f)
   if (parent == 0) {
     store(task + FAULT, failure)
-    return settle(state, task, value)
+    return settle(h, state, task, value)
   }
   store(task + FRAME, parent)
   push(parent, failure)
   push(parent, value)
-  return queue(state, task)
+  return ready(state, task)
 }
 
 function next(h: int): int {
@@ -193,12 +260,18 @@ function next(h: int): int {
     store(state + TAIL, 0)
   }
   store(state + CURRENT, task)
+  store(h + JOURNAL, load(load(task + GROUP)))
   return load(task + FRAME)
+}
+
+function active(h: int): int {
+  const state = load(h + STATE)
+  return state != 0 && load(h + JOURNAL) != 0 && load(state + ATOMIC) == 0 ? 1 : 0
 }
 
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
-  if (state == 0) {
+  if (operation == 25 || active(h) == 0) {
     return rt_door.perform(h, operation, a, b)
   }
   const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
@@ -244,8 +317,12 @@ function fault(operation: int): Interrupted {
       return { door: "clock", call: "sleep" }
     case 15:
       return { door: "screen", call: "write" }
+    case 20:
+      return { door: "screen", call: "isTerminal" }
     case 24:
       return { door: "screen", call: "readLine" }
+    case 25:
+      return { door: "screen", call: "readHidden" }
   }
   return { door: "unknown", call: String(operation) }
 }
@@ -262,11 +339,31 @@ function report(lost: Interrupted): int uses screen {
 function finish(h: int): int uses screen {
   const state = load(h + STATE)
   const root = load(state + ROOT)
-  rt_journal.close(h)
   store(h + STATE, 0)
   if (load(state + LIVE) != 0) {
     screen.error("job deadlock")
     return 70
   }
   return load(root + VALUE)
+}
+
+function inspect(h: int, request: int, name: string): int fails Interrupted {
+  const state = load(h + STATE)
+  const answer = rt_journal.inspect(h, load(load(state + CURRENT) + ID), 100, request)
+  if (load(state + PENDING) != 0) {
+    store(state + PENDING, 0)
+    fail Interrupted { door: "function", call: name }
+  }
+  if (answer == 0) {
+    store(state + ATOMIC, 1)
+  }
+  return answer
+}
+
+function seal(h: int, value: int, heap: int, failed: int): int {
+  const data = rt_codec.start(h, failed)
+  rt_codec.put(h, data, value, heap)
+  rt_journal.conclude(h, rt_codec.bytes(h, data))
+  store(load(h + STATE) + ATOMIC, 0)
+  return value
 }

@@ -1,12 +1,11 @@
-const STATE = 80
 const CLOSED = -9
 const RETIRED = -2147483647
 
 function issue(h: int, native: int): int {
-  let table = load(h + STATE)
+  let table = load(rt_job.handles(h))
   if (table == 0) {
     table = rt_list.make(h, 0, 8)
-    store(h + STATE, table)
+    store(rt_job.handles(h), table)
   }
   rt_list.push(h, table, native)
   return load(table + layout.LENGTH)
@@ -18,7 +17,7 @@ function retire(h: int, id: int): int {
 }
 
 function find(h: int, id: int): int {
-  const table = load(h + STATE)
+  const table = load(rt_job.handles(h))
   if (table == 0 || id < 1 || id > load(table + layout.LENGTH)) {
     return CLOSED
   }
@@ -28,7 +27,7 @@ function find(h: int, id: int): int {
 function release(h: int, id: int): int {
   const native = find(h, id)
   if (native >= 0) {
-    store(load(load(h + STATE) + layout.DATA) + id * 8 - 8, CLOSED)
+    store(load(load(rt_job.handles(h)) + layout.DATA) + id * 8 - 8, CLOSED)
   }
   return native
 }

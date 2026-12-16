@@ -64,7 +64,7 @@ function add(mut t: schema.Tree, source: schema.Source) {
 }
 
 function catalogue(): string[] {
-  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_fail", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_linux", "rt_list", "rt_lookup", "rt_macos", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_random", "rt_resolv", "rt_record", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_strings", "math", "json"]
+  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_fail", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_linux", "rt_list", "rt_lookup", "rt_macos", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_random", "rt_resolv", "rt_record", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_strings", "math", "json", "rt_codec"]
 }
 
 function basename(path: string): string {

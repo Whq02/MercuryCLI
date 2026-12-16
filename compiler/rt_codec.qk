@@ -1,0 +1,216 @@
+const WORD = 0
+const ABSENT = 1
+const ARM = 2
+const ISSUED = 112
+
+function issue(h: int, value: int): int {
+  if (value == 0 || load(value + layout.LENGTH) == 0) {
+    return value
+  }
+  let entries = load(h + ISSUED)
+  if (entries == 0) {
+    entries = rt_list.make(h, 1, 4)
+    store(h + ISSUED, entries)
+  }
+  for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
+    if (rt_text.compare(rt_list.get(entries, i), value) == 0) {
+      return value
+    }
+  }
+  rt_list.push(h, entries, value)
+  return value
+}
+
+function guard(h: int, ptr: int, size: int): int {
+  const entries = load(h + ISSUED)
+  if (entries == 0) {
+    return 0
+  }
+  for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
+    const value = rt_list.get(entries, i)
+    const count = load(value + layout.LENGTH)
+    const start = value + layout.TEXT
+    const first = load8(start)
+    for (let at = 0; at + count <= size; at += 1) {
+      if (load8(ptr + at) == first && rt_bytes.compare(ptr + at, start, count) == 0) {
+        rt_fail.say(0x203a64726f636572, 0x2065746176697270, 0xa65756c6176, 22)
+        return rt_os.leave(70)
+      }
+    }
+  }
+  return 0
+}
+
+function register(h: int, shape: int): int {
+  return rt_list.push(h, rt_job.registry(h), shape)
+}
+
+function start(h: int, key: int): int {
+  const data = rt_list.make(h, 0, 16)
+  rt_list.push(h, data, key)
+  return data
+}
+
+function bytes(h: int, data: int): int {
+  const ptr = load(data + layout.DATA)
+  const size = load(data + layout.LENGTH) * 8
+  guard(h, ptr, size)
+  return rt_text.from(h, ptr, size)
+}
+
+function ordinal(h: int, shape: int): int {
+  const arms = rt_job.registry(h)
+  for (let i = 0; i < load(arms + layout.LENGTH); i += 1) {
+    if (rt_list.get(arms, i) == shape) {
+      return i + ARM
+    }
+  }
+  return damaged()
+}
+
+function put(h: int, out: int, value: int, heap: int): int {
+  if (heap == 0) {
+    rt_list.push(h, out, WORD)
+    return rt_list.push(h, out, value)
+  }
+  if (value == 0) {
+    return rt_list.push(h, out, ABSENT)
+  }
+  const shape = load(value + layout.SHAPE)
+  const kind = load(shape)
+  if (kind >= 0) {
+    rt_list.push(h, out, ordinal(h, shape))
+    for (let i = 0; i < kind; i += 1) {
+      put(h, out, load(value + layout.FIELDS + i * 8), load(shape + 16 + i * 16))
+    }
+    return 0
+  }
+  rt_list.push(h, out, kind)
+  if (kind == layout.BOX_TAG) {
+    return rt_list.push(h, out, rt_heap.unbox(value))
+  }
+  const count = load(value + layout.LENGTH)
+  rt_list.push(h, out, count)
+  if (kind == layout.STRING_TAG) {
+    const text = value + layout.TEXT
+    guard(h, text, count)
+    let i = 0
+    while (i + 8 <= count) {
+      rt_list.push(h, out, load(text + i))
+      i += 8
+    }
+    if (i < count) {
+      let tail = 0
+      let end = count
+      while (end > i) {
+        end -= 1
+        tail = (tail << 8) | load8(text + end)
+      }
+      rt_list.push(h, out, tail)
+    }
+    return 0
+  }
+  const data = load(value + layout.DATA)
+  if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+    for (let i = 0; i < count; i += 1) {
+      put(h, out, load(data + 8 * i), kind == layout.REFS_TAG ? 1 : 0)
+    }
+    return 0
+  }
+  const keys = load(value + layout.STRING_KEYS)
+  rt_list.push(h, out, keys)
+  for (let i = 0; i < count; i += 1) {
+    put(h, out, load(data + 8 * i), keys)
+    put(h, out, load(load(value + layout.VALUES) + 8 * i), kind == layout.MAP_REFS_TAG ? 1 : 0)
+  }
+  return 0
+}
+
+function damaged(): int {
+  rt_fail.say(0x203a64726f636572, 0x756c617620646162, 0xa65, 18)
+  return rt_os.leave(70)
+}
+
+function take(cursor: int): int {
+  const p = load(cursor)
+  if (p >= load(cursor + 8)) {
+    return damaged()
+  }
+  store(cursor, p + 8)
+  return load(p)
+}
+
+function unpack(h: int, cursor: int, heap: int): int {
+  const kind = take(cursor)
+  if (heap == 0) {
+    return kind == WORD ? take(cursor) : damaged()
+  }
+  if (kind == ABSENT) {
+    return 0
+  }
+  if (kind == layout.BOX_TAG) {
+    return rt_heap.box(h, take(cursor))
+  }
+  if (kind >= ARM) {
+    const arms = rt_job.registry(h)
+    if (kind - ARM >= load(arms + layout.LENGTH)) {
+      return damaged()
+    }
+    const shape = rt_list.get(arms, kind - ARM)
+    const item = rt_record.make(h, shape)
+    for (let i = 0; i < load(shape); i += 1) {
+      rt_record.put(item, i, unpack(h, cursor, load(shape + 16 + i * 16)))
+    }
+    return item
+  }
+  const count = take(cursor)
+  const at = load(cursor)
+  const room = load(cursor + 8) - at
+  if (count < 0 || count > room) {
+    return damaged()
+  }
+  if (kind == layout.STRING_TAG) {
+    store(cursor, at + ((count + 7) & -8))
+    return rt_text.from(h, at, count)
+  }
+  if (count > room / 8) {
+    return damaged()
+  }
+  if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+    const refs = kind == layout.REFS_TAG ? 1 : 0
+    const list = rt_list.make(h, refs, count)
+    for (let i = 0; i < count; i += 1) {
+      rt_list.push(h, list, unpack(h, cursor, refs))
+    }
+    return list
+  }
+  if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    const keys = take(cursor)
+    if (keys != 0 && keys != 1) {
+      return damaged()
+    }
+    const refs = kind == layout.MAP_REFS_TAG ? 1 : 0
+    const table = rt_map.make(h, keys, refs)
+    for (let i = 0; i < count; i += 1) {
+      const key = unpack(h, cursor, keys)
+      rt_map.set(h, table, key, unpack(h, cursor, refs))
+    }
+    return table
+  }
+  return damaged()
+}
+
+function failed(answer: int): int {
+  if (load(answer + layout.LENGTH) < 16 || (load(answer + layout.LENGTH) & 7) != 0) {
+    return damaged()
+  }
+  return load(answer + layout.TEXT)
+}
+
+function value(h: int, answer: int, heap: int): int {
+  const reader = rt_heap.alloc(h, 16)
+  store(reader, answer + layout.TEXT + 8)
+  store(reader + 8, answer + layout.TEXT + load(answer + layout.LENGTH))
+  const result = unpack(h, reader, failed(answer) != 0 ? 1 : heap)
+  return load(reader) == load(reader + 8) ? result : damaged()
+}

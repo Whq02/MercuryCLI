@@ -1,0 +1,94 @@
+function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
+  let doors: Map<string, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && ast.isDoor(t, root)) {
+      doors.set(b.byNode[root].target, root)
+    }
+  }
+  if (doors.size == 0) {
+    return
+  }
+  const count = functions.length
+  for (let i = 0; i < count; i += 1) {
+    const symbol = functions[i].name
+    const decl = doors.get(symbol)
+    if (decl != null) {
+      const body = symbol + "$body"
+      functions[i].name = body
+      functions.push(wrap(t, b, decl, symbol, body))
+    }
+  }
+}
+
+function invoke(mut p: schema.Piece, body: string, handler: int) {
+  for (let i = 0; i < p.argc; i += 1) {
+    ilist.load(p, i)
+  }
+  ilist.call(p, body, p.argc)
+  ilist.check(p, handler)
+}
+
+function seal(mut p: schema.Piece, heap: int, failed: int) {
+  ilist.heap(p)
+  ilist.swap(p)
+  ilist.number(p, heap)
+  ilist.number(p, failed)
+  ilist.call(p, "rt_job.seal", 4)
+}
+
+function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: string): schema.Piece {
+  const params = ast.paramsParameters(t, ast.fnParams(t, decl))
+  let p: schema.Piece = { name: symbol, argc: params.length, slots: params.length, ops: [], labels: 0, breaks: [], continues: [], handlers: [] }
+  const heap = typekey.heap(b.byNode[decl].ty) ? 1 : 0
+  const direct = ilist.label(p)
+  const fresh = ilist.label(p)
+  const failure = ilist.label(p)
+  const success = ilist.label(p)
+  const packet = ilist.temp(p)
+  ilist.heap(p)
+  ilist.call(p, "rt_job.active", 1)
+  ilist.zero(p, direct)
+  ilist.heap(p)
+  ilist.number(p, jobemit.mix(0, symbol))
+  ilist.call(p, "rt_codec.start", 2)
+  ilist.save(p, packet)
+  for (let i = 0; i < params.length; i += 1) {
+    ilist.heap(p)
+    ilist.load(p, packet)
+    ilist.load(p, i)
+    ilist.number(p, typekey.heap(b.byNode[params[i]].ty) ? 1 : 0)
+    ilist.call(p, "rt_codec.put", 4)
+    ilist.drop(p)
+  }
+  ilist.heap(p)
+  ilist.heap(p)
+  ilist.load(p, packet)
+  ilist.call(p, "rt_codec.bytes", 2)
+  emitexpr.stringValue(p, symbol)
+  ilist.call(p, "rt_job.inspect", 3)
+  ilist.check(p, -1)
+  ilist.dup(p)
+  ilist.save(p, packet)
+  ilist.zero(p, fresh)
+  ilist.heap(p)
+  ilist.load(p, packet)
+  ilist.number(p, heap)
+  ilist.call(p, "rt_codec.value", 3)
+  ilist.load(p, packet)
+  ilist.call(p, "rt_codec.failed", 1)
+  ilist.zero(p, success)
+  ilist.raise(p)
+  ilist.here(p, success)
+  ilist.finish(p)
+  ilist.here(p, fresh)
+  invoke(p, body, failure)
+  seal(p, heap, 0)
+  ilist.finish(p)
+  ilist.here(p, failure)
+  seal(p, 1, 1)
+  ilist.raise(p)
+  ilist.here(p, direct)
+  invoke(p, body, -1)
+  ilist.finish(p)
+  return p
+}

@@ -44,3 +44,48 @@ function line(h: int): int {
     end += got
   }
 }
+
+function terminal(h: int): int {
+  return rt_os.screenMode(1, rt_heap.alloc(h, 160)) < 0 ? 0 : 1
+}
+
+function secret(h: int): int {
+  const saved = rt_heap.alloc(h, 160)
+  if (rt_os.screenMode(0, saved) < 0) {
+    return 0
+  }
+  const bytes = rt_heap.alloc(h, CHUNK)
+  if (rt_os.screenHide(0, saved) < 0) {
+    return 0
+  }
+  const cell = saved + 152
+  let size = 0
+  let entered = false
+  while (rt_os.read(0, cell, 1) > 0) {
+    const c = load8(cell)
+    if (c == 3 || c == 4 && size == 0) {
+      break
+    }
+    if (c == 10 || c == 13) {
+      entered = true
+      break
+    }
+    if (c == 8 || c == 127) {
+      while (size > 0 && (load8(bytes + size - 1) & 0xc0) == 0x80) {
+        size -= 1
+      }
+      size = size > 0 ? size - 1 : 0
+    } else if (c == 21) {
+      size = 0
+    } else if (c != 4 && size < CHUNK) {
+      store8(bytes + size, c)
+      size += 1
+    }
+  }
+  rt_os.screenRestore(0, saved)
+  const text = entered ? rt_text.from(h, bytes, size) : 0
+  for (let i = 0; i < CHUNK; i += 8) {
+    store(bytes + i, 0)
+  }
+  return text
+}

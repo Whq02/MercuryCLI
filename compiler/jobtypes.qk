@@ -10,6 +10,9 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, operand, `await a job, not ${found}`)
     return ""
   }
+  if (t.nodes[id].kids.length == 2) {
+    expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
+  }
   const decl = b.byNode[operand].ref
   if (decl < 0 || t.nodes[decl].tag != tag.FN || s.module.startsWith("rt_")) {
     diag.reject(t, b, operand, "spawn a call to a function the tree declares")

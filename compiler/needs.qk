@@ -141,7 +141,7 @@ function doorFor(target: string): string {
   if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
     return "files"
   }
-  if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW || target == builtin.LINE) {
+  if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW || target == builtin.LINE || target == builtin.TERMINAL || target == builtin.SECRET) {
     return "screen"
   }
   return ""
@@ -207,7 +207,7 @@ function parts(t: schema.Tree, id: int): int[] {
     case tag.TEMPLATE:
       return ast.templateParts(t, id)
     case tag.UNARY:
-      return [ast.unaryOperand(t, id)]
+      return t.nodes[id].kids
     case tag.BINARY:
       return [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
     case tag.TERNARY:

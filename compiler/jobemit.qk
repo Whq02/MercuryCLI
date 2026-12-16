@@ -10,11 +10,48 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const actuals = ast.callArguments(t, operand)
   const note = b.byNode[operand]
   const params = ast.paramsParameters(t, ast.fnParams(t, note.ref))
+  const kids = t.nodes[id].kids
+  const key = kids.length > 1 ? ilist.temp(p) : -1
+  if (key >= 0) {
+    ilist.heap(p)
+    ilist.number(p, mix(0, note.target))
+    ilist.call(p, "rt_codec.start", 2)
+    ilist.save(p, key)
+  }
   for (let i = 0; i < actuals.length; i += 1) {
     emitexpr.value(t, b, p, actuals[i])
     emitexpr.shared(p, b.byNode[params[i]].ty)
+    if (key >= 0) {
+      ilist.dup(p)
+      ilist.heap(p)
+      ilist.swap(p)
+      ilist.load(p, key)
+      ilist.swap(p)
+      ilist.number(p, typekey.heap(b.byNode[params[i]].ty) ? 1 : 0)
+      ilist.call(p, "rt_codec.put", 4)
+      ilist.drop(p)
+    }
   }
-  p.ops.push({ code: "spawn", n: actuals.length, text: note.target })
+  if (key >= 0) {
+    emitexpr.value(t, b, p, kids[1])
+    ilist.heap(p)
+    ilist.load(p, key)
+    ilist.call(p, "rt_codec.bytes", 2)
+  }
+  p.ops.push({ code: key >= 0 ? "named" : "spawn", n: actuals.length, text: note.target })
+}
+
+function shapes(t: schema.Tree, mut p: schema.Piece) {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL && bindings.moduleOf(t, root) != "rt_os") {
+      for (const arm of ast.typeDeclArms(t, root)) {
+        ilist.heap(p)
+        ilist.shape(p, arm)
+        ilist.call(p, "rt_codec.register", 2)
+        ilist.drop(p)
+      }
+    }
+  }
 }
 
 function mix(state: int, text: string): int {

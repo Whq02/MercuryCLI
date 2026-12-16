@@ -16,6 +16,10 @@ function fnResult(t: schema.Tree, id: int): int {
   return t.nodes[id].kids[1]
 }
 
+function isDoor(t: schema.Tree, id: int): bool {
+  return t.tokens[t.nodes[fnDoors(t, id)].tok].text == "door"
+}
+
 function fnDoors(t: schema.Tree, id: int): int {
   return t.nodes[id].kids[2]
 }

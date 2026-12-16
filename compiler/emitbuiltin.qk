@@ -109,6 +109,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 15)
     case builtin.LINE:
       door(t, b, p, id, 24)
+    case builtin.TERMINAL:
+      door(t, b, p, id, 20)
+    case builtin.SECRET:
+      door(t, b, p, id, 25)
   }
 }
 

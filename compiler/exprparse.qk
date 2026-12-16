@@ -26,6 +26,10 @@ function prefix(mut t: schema.Tree): int {
     const word = syntax.text(t)
     const tok = syntax.take(t)
     const operand = prefix(t)
+    if (word == "spawn" && syntax.eat(t, "record")) {
+      const path = expr(t)
+      return ast.add(t, tag.UNARY, word, tok, [operand, path])
+    }
     return ast.makeUnary(t, tok, word, operand)
   }
   const op = ahead(t)
