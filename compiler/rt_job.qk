@@ -279,12 +279,26 @@ function next(h: int): int {
   rt_lifetime.quiet(h)
   const state = load(h + STATE)
   const open = load(state + OPEN)
-  const ended = load(state + ASIDE) != 0 && load(load(state + ROOT) + FRAME) == 0
+  const aside = load(state + ASIDE) != 0
+  const root = load(state + ROOT)
+  const ended = aside && load(root + FRAME) == 0
   let before = 0
   let task = load(state + HEAD)
   while (task != 0 && (open != 0 && load(task + ATOMIC) == 0 || ended && load(load(task + GROUP) + APART) != 0)) {
     before = task
     task = load(task + NEXT)
+  }
+  if (aside && task != 0 && load(load(task + GROUP) + APART) != 0) {
+    let ahead = before
+    let at = task
+    while (at != 0 && at != root) {
+      ahead = at
+      at = load(at + NEXT)
+    }
+    if (at != 0 && (open == 0 || load(at + ATOMIC) != 0)) {
+      before = ahead
+      task = at
+    }
   }
   if (task == 0) {
     return 0
@@ -369,7 +383,7 @@ function lost(h: int): int {
   let failure = 0
   let task = load(load(h + STATE) + FAILED)
   while (task != 0) {
-    if (load(task + SEEN) == 0) {
+    if (load(task + SEEN) == 0 && load(load(task + GROUP) + APART) == 0) {
       failure = load(task + FAULT)
     }
     task = load(task + LOST)
@@ -414,9 +428,6 @@ function detach(h: int, task: int): int {
   const g = rt_heap.alloc(h, 48)
   store(g + APART, 1)
   move(state, task, g, 0)
-  if (load(task + SEEN) == 0) {
-    store(task + SEEN, load(task + FRAME) == 0 ? 3 : 2)
-  }
   return state + TOKENS
 }
 
@@ -424,14 +435,6 @@ function attach(h: int, task: int): int {
   const state = load(h + STATE)
   const current = load(state + CURRENT)
   move(state, task, load(current + GROUP), load(current + ATOMIC))
-  const seen = load(task + SEEN)
-  if (seen > 1) {
-    store(task + SEEN, 0)
-    if (seen == 2 && load(task + FRAME) == 0 && load(task + FAULT) != 0) {
-      store(task + LOST, load(state + FAILED))
-      store(state + FAILED, task)
-    }
-  }
   return task
 }
 
