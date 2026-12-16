@@ -1,2 +1,8 @@
 function vector(h: int, count: int, vector: int): int {
+  const list = rt_list.make(h, 1, count)
+  for (let i = 1; i < count; i += 1) {
+    const ptr = load(vector + i * 8)
+    rt_list.push(h, list, rt_text.from(h, ptr, rt_bytes.strlen(ptr)))
+  }
+  return list
 }
