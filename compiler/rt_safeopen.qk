@@ -282,7 +282,22 @@ function admit(h: int, linux: int, block: int, root: int): int {
   store(block + SPELLING, root)
   store(block + DEVICE, dev)
   store(block + INODE, ino)
+  shelter(h, linux, block, load(h + rt_secrets.STORE))
+  shelter(h, linux, block, rt_posixstore.root(h))
   return 0
+}
+
+function shelter(h: int, linux: int, block: int, dir: int) {
+  const store = dir <= 0 ? MISSING : rooted(h, linux, dir + layout.TEXT)
+  if (store < 0) {
+    return
+  }
+  const found = describe(h, linux, store)
+  rt_os.close(store)
+  if (found >= 0) {
+    rt_list.push(h, load(block + MARKS), device(linux, found))
+    rt_list.push(h, load(block + MARKS), inode(linux, found))
+  }
 }
 
 function spelt(a: int, b: int): bool {
@@ -339,7 +354,7 @@ function beyond(h: int, linux: int, fd: int, dir: int, dev: int, ino: int): bool
 function outside(h: int, linux: int, fd: int): bool {
   const here = describe(h, linux, fd)
   const block = guard(h)
-  if (here < 0 || (load(block + VAULT) != 0 && device(linux, here) == load(block + VAULT_DEVICE) && inode(linux, here) == load(block + VAULT_INODE))) {
+  if (here < 0 || marked(h, linux, here) || (load(block + VAULT) != 0 && device(linux, here) == load(block + VAULT_DEVICE) && inode(linux, here) == load(block + VAULT_INODE))) {
     return false
   }
   return other(h, linux, here, load(h + rt_secrets.STORE)) && other(h, linux, here, rt_posixstore.root(h))

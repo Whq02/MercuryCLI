@@ -298,7 +298,18 @@ function admit(h: int, block: int, kept: int, root: int): int {
   store(kept + SPELLING, root)
   store(kept + SERIAL, volume)
   store(kept + INDEX, file)
+  shelter(h, block, kept)
   return 0
+}
+
+function shelter(h: int, block: int, kept: int) {
+  const dir = vault(h)
+  const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
+  if (store >= 0) {
+    rt_list.push(h, load(kept + MARKS), serial(block))
+    rt_list.push(h, load(kept + MARKS), index(block))
+    rt_os.close(store)
+  }
 }
 
 function spelt(a: int, b: int): bool {
@@ -322,7 +333,7 @@ function apart(h: int, block: int, volume: int, file: int): bool {
 
 function outside(h: int, block: int, fd: int): bool {
   const kept = guard(h)
-  if (load(kept + VAULT) != 0 && (!describe(block, fd) || serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX))) {
+  if (!describe(block, fd) || marked(h, serial(block), index(block)) || load(kept + VAULT) != 0 && serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX)) {
     return false
   }
   const dir = vault(h)
