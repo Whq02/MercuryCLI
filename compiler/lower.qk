@@ -183,7 +183,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
       emitexpr.raw(p, layout.FIELDS)
     }
     if (labels.length == 0 && typekey.form(ty) == typekey.NAMED) {
-      bad = ilist.label(p)
+      bad = bad < 0 ? ilist.label(p) : bad
       ilist.call(p, t.nodes[bindings.found(b, "json.read<" + ty + ">")].target, 1)
       ilist.check(p, bad)
       word = word + ":json"

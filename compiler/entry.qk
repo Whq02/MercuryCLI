@@ -18,14 +18,12 @@ function check(mut t: schema.Tree, mut b: schema.Table, build: bool) {
       diag.reject(t, b, param, "read a variable with shell.env(name), or a secret with secrets.env(name) inside a door function: main takes no environment")
     }
   }
-  let record = false
   for (let k = 0; k < params.length; k += 1) {
     const ty = t.nodes[params[k]].ty
     const plain = ty == typekey.STRING || ty == typekey.INT || typekey.labels(t, b, ty).length > 0 || k == params.length - 1 && ty == typekey.list(typekey.STRING)
-    if (t.nodes[params[k]].tag != tag.PARAM || !plain && (record || typekey.form(ty) != typekey.NAMED || b.error == "" && jsonform.make(t, b, ty) < 0)) {
-      diag.reject(t, b, params[k], "give main string, int or label parameters, one record json.parse reads, and a string[] only last")
+    if (t.nodes[params[k]].tag != tag.PARAM || !plain && (typekey.form(ty) != typekey.NAMED || b.error == "" && jsonform.make(t, b, ty) < 0)) {
+      diag.reject(t, b, params[k], "give main string, int or label parameters, records json.parse reads, and a string[] only last")
     }
-    record = record || !plain
   }
   const result = t.nodes[found].ty
   if (result != typekey.INT && result != typekey.VOID && !lower.plain(t, b, result)) {
