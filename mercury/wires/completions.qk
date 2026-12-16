@@ -1,5 +1,5 @@
 const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
-const FLAGS = "+max_tokens+parsed+replay+noeffort+nousage+noimage+qwenempty+coding+local+nested+beijing+hongkong+qwencloud+qwencloud-token-plan+coding-intl+coding-cn+token-plan-intl+token-plan-cn+"
+const FLAGS = "+autotool+max_tokens+parsed+replay+noeffort+nousage+noimage+qwenempty+coding+local+nested+beijing+hongkong+qwencloud+qwencloud-token-plan+coding-intl+coding-cn+token-plan-intl+token-plan-cn+"
 const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
@@ -7,9 +7,9 @@ const FAILED = "the provider reported an error during the reply"
 
 type Call = { id: string, name: string, pieces: string[] }
 
-type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool }
+type Stream = { text: string[], thinking: string[], field: string, calls: Call[], slots: Map<int, int>, stop: string, usage: dialog.Usage, fault: dialog.Fault | null, done: bool, requireDone: bool, served: string }
 
-function body(r: dialog.Request, variant: string): string | null {
+function encode(r: dialog.Request, variant: string, family: string): string | null {
   let ladder = false
   for (const word of variant.split("+")) {
     if (variant != "" && !known(FLAGS, word) && !known(EFFORTS, word)) {
@@ -54,7 +54,7 @@ function body(r: dialog.Request, variant: string): string | null {
           out.push(`${gap}{"role":"tool","tool_call_id":`)
           json.quote(part.id, out)
           out.push(",\"content\":")
-          json.quote(part.text, out)
+          json.quote(part.failed ? "[tool error] " + part.text : part.text, out)
           out.push("}")
           gap = ","
         case "call":
@@ -72,7 +72,7 @@ function body(r: dialog.Request, variant: string): string | null {
       out.push(mine ? `${gap}{"role":"assistant","content":` : `${gap}{"role":"user","content":`)
       gap = ","
       const idea = thought.join("")
-      content(turn.parts, idea, idea == "" && images == 0 && texts < 2, has(variant, "qwenempty") ? "\"\"" : "null", out)
+      content(turn.parts, idea, idea == "" && images == 0 && texts < 2, "null", out)
       if (reasoned.length > 0) {
         out.push(",\"reasoning_content\":")
         json.quote(reasoned.join(""), out)
@@ -87,32 +87,92 @@ function body(r: dialog.Request, variant: string): string | null {
       out.push("}")
     }
   }
-  out.push("],\"stream\":true")
-  if (!has(variant, "nousage")) {
-    out.push(",\"stream_options\":{\"include_usage\":true}")
-  }
-  if (r.maxOutput > 0) {
-    out.push(has(variant, "max_tokens") || has(variant, "local") ? `,"max_tokens":${r.maxOutput}` : `,"max_completion_tokens":${r.maxOutput}`)
-  }
-  if (r.effort != "") {
-    out.push(has(variant, "nested") ? ",\"reasoning\":{\"effort\":" : ",\"reasoning_effort\":")
-    json.quote(r.effort, out)
-    out.push(has(variant, "nested") ? "}" : "")
-  }
-  if (has(variant, "parsed")) {
-    out.push(",\"reasoning_format\":\"parsed\"")
-  }
+  out.push("]")
   for (let i = 0; i < r.tools.length; i += 1) {
     out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":" : ",{\"type\":\"function\",\"function\":{\"name\":")
     json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
+    if (r.tools[i].description != "") {
+      out.push(',"description":')
+      json.quote(r.tools[i].description, out)
+    }
     out.push(",\"parameters\":")
     out.push(r.tools[i].schema)
     out.push(i + 1 == r.tools.length ? "}}]" : "}}")
   }
-  out.push("}")
+  const bedrock = family == "bedrock"
+  if (r.tools.length > 0 && has(variant, "autotool")) {
+    out.push(',"tool_choice":"auto"')
+  }
+  const enabled = r.effort != "none"
+  const deep = family == "deepseek"
+  const qwen = family == "qwen"
+  if (deep) {
+    thinking(enabled, out)
+    if (enabled) {
+      level(r.effort, false, out)
+    }
+  }
+  if (family == "minimax") {
+    out.push(',"reasoning_split":true')
+  }
+  if (!has(variant, "nousage")) {
+    out.push(',"stream_options":{"include_usage":true}')
+  }
+  if (has(variant, "parsed")) {
+    out.push(',"reasoning_format":"parsed"')
+  } else if (family == "groq" && r.model.startsWith("openai/gpt-oss-")) {
+    out.push(',"include_reasoning":true')
+  }
+  if (qwen && r.model != "auto") {
+    out.push(enabled && r.effort != "" ? ',"enable_thinking":true' : ',"enable_thinking":false')
+    if (r.model != "qwen3-coder-flash") {
+      out.push(',"preserve_thinking":true')
+    }
+  }
+  if (family == "minimax" && r.model == "MiniMax-M3") {
+    out.push(enabled ? ',"thinking":{"type":"adaptive"}' : ',"thinking":{"type":"disabled"}')
+  }
+  if (family == "together" && known("+moonshotai/Kimi-K3+zai-org/GLM-5.3+zai-org/GLM-5.2+Qwen/Qwen3.6-Plus+MiniMaxAI/MiniMax-M3.1-Flash+Qwen/Qwen3.5-9B+", r.model)) {
+    out.push(enabled ? ',"reasoning":{"enabled":true}' : ',"reasoning":{"enabled":false}')
+  }
+  if (family == "zai") {
+    ceiling(r.maxOutput, true, out)
+    level(r.effort, false, out)
+    thinking(enabled, out)
+  } else if (bedrock) {
+    level(r.effort == "" ? "medium" : r.effort, false, out)
+    ceiling(r.maxOutput > 0 ? Math.max(8192, Math.min(131072, r.maxOutput)) : 32000, false, out)
+  } else {
+    if (!deep && family != "together" && !(family == "minimax" && r.model == "MiniMax-M3")) {
+      level(r.effort, has(variant, "nested"), out)
+    }
+    if (family != "cerebras") {
+      ceiling(r.maxOutput, qwen || family == "fireworks" || has(variant, "max_tokens") || has(variant, "local"), out)
+    }
+  }
+  out.push(',"stream":true}')
   return out.join("")
+}
+
+function thinking(enabled: bool, mut out: string[]) {
+  out.push(enabled ? ',"thinking":{"type":"enabled"}' : ',"thinking":{"type":"disabled"}')
+}
+
+function ceiling(amount: int, maxTokens: bool, mut out: string[]) {
+  if (amount > 0) {
+    out.push(maxTokens ? ',"max_tokens":' : ',"max_completion_tokens":')
+    out.push(String(amount))
+  }
+}
+
+function level(effort: string, nested: bool, mut out: string[]) {
+  if (effort != "") {
+    out.push(nested ? ',"reasoning":{"effort":' : ',"reasoning_effort":')
+    json.quote(effort, out)
+    if (nested) {
+      out.push("}")
+    }
+  }
 }
 
 function has(variant: string, word: string): bool {
@@ -207,24 +267,48 @@ function recall(raw: string, mut thought: string[], mut reasoned: string[], mut 
 }
 
 function start(): Stream {
-  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false }
+  return { text: [], thinking: [], field: "", calls: [], slots: new Map(), stop: "", usage: wirecore.unknown(), fault: null, done: false, requireDone: false, served: "" }
 }
 
-function feed(mut state: Stream, e: events.Event): dialog.Event[] {
+function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
   let out: dialog.Event[] = []
   if (state.done || (e.event != "message" && e.event != "error")) {
     return out
   }
-  if (e.data == "[DONE]") {
-    return end(state, out)
+  const strict = family == "melious"
+  state.requireDone = strict
+  if (e.data.trim() == "[DONE]") {
+    if (strict) {
+      return end(state, out)
+    }
+    if (state.stop == "") {
+      state.stop = "stop"
+      state.done = true
+      terminal(state, out, false)
+      return out
+    }
+    state.done = true
+    return out
   }
   const chunk = wirecore.parse(e.data)
   if (chunk == null || chunk.kind != "map") {
     return failed(state, out, e.event == "error" ? "overloaded" : "protocol")
   }
+  const model = wirecore.text(chunk, "model").trim()
+  if (family != "zai" && model != "" && model != state.served) {
+    state.served = model
+    out.push(wirecore.event("served-model", -1, "", "", model))
+  }
   const error = wirecore.at(chunk, "error")
   if (e.event == "error" || error != null) {
     return failed(state, out, sort(error))
+  }
+  if (wirecore.number(wirecore.at(chunk, "base_resp"), "status_code") > 0) {
+    return failed(state, out, "overloaded")
+  }
+  if (state.stop != "") {
+    tallyFor(state, out, wirecore.at(chunk, "usage"), family)
+    return out
   }
   let kind = ""
   for (const choice of wirecore.list(chunk, "choices")) {
@@ -251,20 +335,29 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
         return failed(state, out, "protocol")
       }
     }
-    tally(state, out, wirecore.at(choice, "usage"))
+    tallyFor(state, out, wirecore.at(choice, "usage"), family)
     const problem = wirecore.at(choice, "error")
     const reason = wirecore.text(choice, "finish_reason")
-    kind = problem == null ? ending(reason) : sort(problem)
-    if (kind != "") {
+    if (problem != null) {
+      kind = sort(problem)
+    } else if (family == "zai" ? reason == "sensitive" : reason == "content_filter" || (strict && reason == "blocked")) {
+      kind = "bad_request"
+    } else {
+      kind = ending(reason)
+    }
+    state.stop = reason
+    if (kind != "" || reason != "") {
       break
     }
-    if (state.stop == "") {
-      state.stop = reason
-    }
   }
-  tally(state, out, wirecore.at(chunk, "usage"))
+  tallyFor(state, out, wirecore.at(chunk, "usage"), family)
   if (kind != "") {
-    return failed(state, out, kind)
+    failed(state, out, kind)
+    if (!strict && state.stop != "" && state.stop != "error") {
+      out.push(wirecore.event("stop", -1, "", "", state.stop))
+    }
+  } else if (!strict && state.stop != "") {
+    terminal(state, out, true)
   }
   return out
 }
@@ -330,31 +423,37 @@ function take(mut state: Stream, mut out: dialog.Event[], piece: json.Value): bo
   state.slots.set(at, slot)
   if (fragment != "") {
     state.calls[slot].pieces.push(fragment)
-    out.push(wirecore.event("arguments", slot, "", "", fragment))
+    out.push(wirecore.event("arguments", slot, state.calls[slot].id, state.calls[slot].name, fragment))
   }
   return true
 }
 
-function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
+function tallyFor(mut state: Stream, mut out: dialog.Event[], usage: json.Value, family: string) {
   if (usage == null || usage.kind != "map") {
     return
   }
   const prompt = wirecore.number(usage, "prompt_tokens")
   const completion = wirecore.number(usage, "completion_tokens")
   const reasoning = wirecore.number(wirecore.at(usage, "completion_tokens_details"), "reasoning_tokens")
-  const apart = prompt >= 0 && reasoning > 0 && wirecore.number(usage, "total_tokens") - prompt - completion == reasoning
-  let cached = wirecore.number(wirecore.at(usage, "prompt_tokens_details"), "cached_tokens")
-  if (cached < 0) {
-    cached = wirecore.number(usage, "prompt_cache_hit_tokens")
+  if (prompt < 0 && completion < 0) {
+    return
   }
+  let cached = wirecore.number(usage, "prompt_cache_hit_tokens")
   if (cached < 0) {
     cached = wirecore.number(usage, "cached_tokens")
   }
+  if (cached < 0 || family == "zai") {
+    cached = wirecore.number(wirecore.at(usage, "prompt_tokens_details"), "cached_tokens")
+  }
+  const total = wirecore.number(usage, "total_tokens")
+  const apart = family == "xai" && prompt >= 0 && completion >= 0 && total - prompt > completion
   state.usage = {
     input: later(prompt, state.usage.input),
-    output: later(completion < 0 ? -1 : apart ? completion + reasoning : completion, state.usage.output),
+    output: later(apart ? total - prompt : completion, state.usage.output),
     cached: later(cached, state.usage.cached),
-    reasoning: later(reasoning, state.usage.reasoning)
+    reasoning: later(reasoning, state.usage.reasoning),
+    total: family == "zai" ? -1 : later(total, state.usage.total),
+    written: -1
   }
   out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
 }
@@ -383,6 +482,7 @@ function sort(error: json.Value): string {
       return "context_length"
     case "rate_limit":
       return "rate_limit"
+    case "invalid_request_error":
     case "content_filter":
       return "bad_request"
     case "credit_balance_exhausted":
@@ -428,13 +528,17 @@ function end(mut state: Stream, mut out: dialog.Event[]): dialog.Event[] {
     return failed(state, out, "cut_off")
   }
   state.done = true
+  terminal(state, out, true)
+  return out
+}
+
+function terminal(state: Stream, mut out: dialog.Event[], stated: bool) {
   if (callable(state.stop)) {
     for (let i = 0; i < state.calls.length; i += 1) {
       out.push(wirecore.event("call_stop", i, state.calls[i].id, state.calls[i].name, whole(state.calls[i])))
     }
   }
-  out.push(wirecore.event("stop", -1, "", "", state.stop))
-  return out
+  out.push(wirecore.event("stop", -1, "", stated ? "stated" : "", state.stop))
 }
 
 function callable(stop: string): bool {
@@ -448,7 +552,7 @@ function whole(c: Call): string {
 
 function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
-  if (!state.done) {
+  if (!state.done && (state.requireDone || state.stop == "")) {
     reply.fault = wirecore.fault("cut_off", CUT)
   }
   const sound = reply.fault == null
@@ -530,7 +634,7 @@ function finite(mut state: Stream, text: string): dialog.Event[] {
       out.push(wirecore.event("arguments", slot, "", "", given))
     }
   }
-  tally(state, out, usage)
+  tallyFor(state, out, usage, "")
   state.stop = reason
   return end(state, out)
 }

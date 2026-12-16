@@ -1,7 +1,7 @@
 const DEADLINE = 300000
 
 function problem(kind: string, message: string): dialog.Reply {
-  return { parts: [], stop: "", usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: { kind: kind, message: message, retryMs: -1 } }
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: kind, message: message, retryMs: -1 } }
 }
 
 function display(text: string) uses screen {

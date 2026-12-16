@@ -102,7 +102,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: null }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -239,7 +239,8 @@ function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
     input: fresh < 0 ? state.usage.input : fresh + later(written, 0) + later(cached, 0),
     output: later(count(member(usage, "output_tokens")), state.usage.output),
     cached: later(cached, state.usage.cached),
-    reasoning: later(count(member(member(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning)
+    reasoning: later(count(member(member(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning),
+    total: -1, written: later(written, state.usage.written)
   }
   return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
 }

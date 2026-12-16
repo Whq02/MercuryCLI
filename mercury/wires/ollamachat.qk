@@ -204,7 +204,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (done != null && done.kind == "bool" && done.bool) {
     state.done = true
     state.stop = wirecore.text(line, "done_reason")
-    state.usage = { input: wirecore.number(line, "prompt_eval_count"), output: wirecore.number(line, "eval_count"), cached: wirecore.number(line, "prompt_eval_cached_count"), reasoning: -1 }
+    state.usage = { input: wirecore.number(line, "prompt_eval_count"), output: wirecore.number(line, "eval_count"), cached: wirecore.number(line, "prompt_eval_cached_count"), reasoning: -1, total: -1, written: -1 }
     out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
     out.push(wirecore.event("stop", -1, "", "", state.stop))
   }

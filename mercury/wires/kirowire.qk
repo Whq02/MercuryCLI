@@ -278,7 +278,7 @@ function tally(mut state: Stream, tokens: json.Value): dialog.Event[] {
   const fresh = wirecore.number(tokens, "uncachedInputTokens")
   const cached = wirecore.number(tokens, "cacheReadInputTokens")
   const written = wirecore.number(tokens, "cacheWriteInputTokens")
-  state.usage = { input: fresh < 0 ? -1 : fresh + math.max(cached, 0) + math.max(written, 0), output: wirecore.number(tokens, "outputTokens"), cached: cached, reasoning: -1 }
+  state.usage = { input: fresh < 0 ? -1 : fresh + math.max(cached, 0) + math.max(written, 0), output: wirecore.number(tokens, "outputTokens"), cached: cached, reasoning: -1, total: -1, written: -1 }
   return [{ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage }]
 }
 

@@ -234,7 +234,8 @@ function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
       input: later(wirecore.number(usage, "total_input_tokens"), state.usage.input),
       output: output < 0 ? state.usage.output : output + (reasoning < 0 ? 0 : reasoning),
       cached: later(wirecore.number(usage, "total_cached_tokens"), state.usage.cached),
-      reasoning: reasoning
+      reasoning: reasoning,
+      total: wirecore.number(usage, "total_tokens"), written: -1
     }
     out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
   }

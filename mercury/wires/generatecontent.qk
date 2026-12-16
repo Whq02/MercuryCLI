@@ -185,7 +185,8 @@ function tally(mut state: Stream, meta: json.Value, mut out: dialog.Event[]) {
     input: prompt < 0 ? state.usage.input : prompt + math.max(wirecore.number(meta, "toolUsePromptTokenCount"), 0),
     output: math.max(wirecore.number(meta, "candidatesTokenCount"), 0) + thoughts,
     cached: math.max(wirecore.number(meta, "cachedContentTokenCount"), 0),
-    reasoning: thoughts
+    reasoning: thoughts,
+    total: wirecore.number(meta, "totalTokenCount"), written: -1
   }
   if (usage.input != state.usage.input || usage.output != state.usage.output || usage.cached != state.usage.cached || usage.reasoning != state.usage.reasoning) {
     state.usage = usage

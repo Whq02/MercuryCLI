@@ -92,7 +92,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     case "responses":
       body = responses.body(request, target.variant)
     case "completions":
-      body = completions.body(request, target.variant)
+      body = completions.encode(request, target.variant, target.family)
     case "generatecontent":
       body = permits(target, request.effort) ? generatecontent.body(request) : null
     case "interactions":
@@ -306,7 +306,7 @@ function feed(mut s: Stream, e: events.Event): dialog.Event[] {
       return fromO
     case "completions":
       let c = s.completions
-      const fromC = completions.feed(c, e)
+      const fromC = completions.feedFor(c, e, s.target.family)
       s.completions = c
       return fromC
     case "generatecontent":
@@ -422,7 +422,7 @@ function settle(s: Stream): dialog.Reply {
       const socket = s.socket
       return duowire.finish(s.duowire, socket == null ? 1006 : socket.code)
   }
-  return { parts: [], stop: "", usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: s.fault }
+  return { parts: [], stop: "", usage: wirecore.unknown(), fault: s.fault }
 }
 
 function close(mut s: Stream) uses clock, network, random {

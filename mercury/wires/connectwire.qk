@@ -258,7 +258,7 @@ function read(mut state: Stream, mut out: dialog.Event[], payload: string) {
         halt(state, out, "protocol")
         return
       }
-      state.usage = { input: seen[2] + seen[4] + seen[5], output: seen[3], cached: seen[5], reasoning: -1 }
+      state.usage = { input: seen[2] + seen[4] + seen[5], output: seen[3], cached: seen[5], reasoning: -1, total: -1, written: seen[4] }
       out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
     } else if (f.wire == 0 && f.field == 5) {
       state.reason = f.value
