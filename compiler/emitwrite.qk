@@ -17,8 +17,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.call(p, t.nodes[id].target, 3)
     } else {
       current(t, p, target)
-      emitexpr.value(t, b, p, source)
-      emitop.binary(p, operator.slice(0, operator.length - 1), ty)
+      compound(t, b, p, target, source, operator, ty)
     }
     rebind(t, p, target)
   } else {
@@ -32,8 +31,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     } else {
       const key = fetch(t, b, p, target, taken)
-      emitexpr.value(t, b, p, source)
-      emitop.binary(p, operator.slice(0, operator.length - 1), ty)
+      compound(t, b, p, target, source, operator, ty)
       if (!late) {
         install(t, b, p, target, key)
         return
@@ -51,6 +49,18 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const at = locate(t, b, p, target, taken)
     ilist.load(p, held)
     commit(t, b, p, target, value, at)
+  }
+}
+
+function compound(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int, operator: string, ty: string) {
+  const boxed = t.nodes[target].convert == builtin.UNBOX
+  if (boxed) {
+    emitexpr.raw(p, layout.FIELDS)
+  }
+  emitexpr.value(t, b, p, source)
+  emitop.binary(p, operator.slice(0, operator.length - 1), ty)
+  if (boxed) {
+    emitexpr.box(p)
   }
 }
 

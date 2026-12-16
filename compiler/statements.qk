@@ -240,12 +240,24 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const destination = t.nodes[id].kids[0]
   const op = t.nodes[id].text
   const ty = place.reach(t, b, s, destination, true, op)
-  const real = ty == typekey.FLOAT && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
-  if (op != "=" && !real && ty != typekey.INT && (op != "+=" || ty != typekey.STRING)) {
+  let operand = ty
+  if (typekey.form(ty) == typekey.OPTIONAL) {
+    const key = nulls.key(t, s, destination)
+    if (key >= 0 && t.nodes[key].convert == builtin.FOUND) {
+      t.nodes[key].convert = 0
+    }
+    const narrowed = s.narrow.get(key)
+    if (op != "=" && narrowed != null && narrowed == typekey.base(ty)) {
+      operand = narrowed
+      t.nodes[destination].convert = typekey.scalar(operand) ? builtin.UNBOX : 0
+    }
+  }
+  const real = operand == typekey.FLOAT && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
+  if (op != "=" && !real && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
     diag.reject(t, b, id, "use += on an int or a string, and -=, *=, /= or %= on an int")
   }
   const value = t.nodes[id].kids[1]
-  expressions.infer(t, b, s, value, ty)
+  expressions.infer(t, b, s, value, operand)
   if (op == "+=") {
     b.appends.push(s.root)
     b.appends.push(id)
