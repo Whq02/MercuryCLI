@@ -99,10 +99,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       runtime(p, "rt_list", "push", 3)
     case builtin.POP:
-      ilist.heap(p)
-      emitwrite.mutable(t, b, p, receiver(t, id))
-      ilist.number(p, typekey.scalar(typekey.element(held(t, b, id))) ? 1 : 0)
-      runtime(p, "rt_list", "pop", 3)
+      pop(t, b, p, id, typekey.scalar(typekey.element(held(t, b, id))))
     case builtin.JOIN:
       ilist.heap(p)
       subject(t, b, p, id)
@@ -162,6 +159,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function receiver(t: schema.Tree, id: int): int {
   return ast.memberReceiver(t, ast.callCallee(t, id))
+}
+
+function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxed: bool) {
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, receiver(t, id))
+  ilist.number(p, boxed ? 1 : 0)
+  runtime(p, "rt_list", "pop", 3)
 }
 
 function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

@@ -23,7 +23,12 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
       ilist.finish(p)
     case tag.CALL_STMT:
-      emitexpr.value(t, b, p, ast.callStmtCall(t, id))
+      const call = ast.callStmtCall(t, id)
+      if (b.byNode[call].target == builtin.POP) {
+        emitbuiltin.pop(t, b, p, call, false)
+      } else {
+        emitexpr.value(t, b, p, call)
+      }
       ilist.drop(p)
     case tag.BREAK_STMT:
       ilist.jump(p, p.breaks[p.breaks.length - 1])
