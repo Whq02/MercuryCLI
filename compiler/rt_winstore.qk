@@ -6,7 +6,6 @@ const PROTECT = 51
 const UNPROTECT = 52
 const CREATE_FILE = 54
 const CREATE_DIRECTORY = 55
-const GET_FILE_ATTRIBUTES = 56
 const GET_FILE_INFORMATION = 57
 const MOVE_FILE = 58
 const DELETE_FILE = 59
@@ -100,7 +99,7 @@ function remember(h: int, name: int, text: int): int {
 }
 
 function read(h: int, dir: int, name: int): int {
-  const path = place(h, dir, name, false)
+  const path = place(h, dir, name)
   if (path <= 0) {
     return path
   }
@@ -134,7 +133,7 @@ function read(h: int, dir: int, name: int): int {
 
 function write(h: int, dir: int, name: int, value: int): int {
   const count = load(value + layout.LENGTH)
-  const path = count > LARGEST_VALUE ? -2 : place(h, dir, name, true)
+  const path = count > LARGEST_VALUE ? -2 : place(h, dir, name)
   if (path < 0) {
     return path
   }
@@ -153,7 +152,7 @@ function write(h: int, dir: int, name: int, value: int): int {
 }
 
 function remove(h: int, dir: int, name: int): int {
-  const path = place(h, dir, name, false)
+  const path = place(h, dir, name)
   if (path <= 0) {
     return path
   }
@@ -163,7 +162,7 @@ function remove(h: int, dir: int, name: int): int {
   return -2
 }
 
-function place(h: int, dir: int, name: int, create: bool): int {
+function place(h: int, dir: int, name: int): int {
   const size = load(dir + layout.LENGTH)
   if (!named(name) || size == 0 || rt_bytes.strlen(dir + layout.TEXT) != size) {
     return -2
@@ -172,21 +171,22 @@ function place(h: int, dir: int, name: int, create: bool): int {
   rt_bytes.copy(path, dir + layout.TEXT, size)
   store8(path + size, 92)
   hex(path + size + 1, name + layout.TEXT, load(name + layout.LENGTH))
-  const folder = cut(h, path, size)
-  if (folder < 0) {
-    return folder
+  return path
+}
+
+function folder(h: int, dir: int, name: int, create: bool): int {
+  const path = place(h, dir, name)
+  if (path < 0) {
+    return path
   }
+  const size = load(dir + layout.LENGTH)
   for (let i = 1; create && i <= size; i += 1) {
     const byte = load8(path + i)
     if (byte == 92 || byte == 47) {
-      syscall(CREATE_DIRECTORY, i == size ? folder : cut(h, path, i), 0, 0, 0, 0, 0)
+      syscall(CREATE_DIRECTORY, cut(h, path, i), 0, 0, 0, 0, 0)
     }
   }
-  const kind = syscall(GET_FILE_ATTRIBUTES, folder, 0, 0, 0, 0, 0) & 0xffffffff
-  if (kind == 0xffffffff) {
-    return create || !missing() ? -2 : 0
-  }
-  return (kind & 0x410) == 0x10 ? path : -1
+  return cut(h, path, size)
 }
 
 function named(name: int): bool {

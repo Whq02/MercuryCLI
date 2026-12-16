@@ -25,7 +25,10 @@ const RECORDS = 16
 const SERIAL = 24
 const INDEX = 32
 const MARKS = 40
-const HELD = 48
+const VAULT = 48
+const VAULT_SERIAL = 56
+const VAULT_INDEX = 64
+const HELD = 72
 const FOLDER = 0x100080
 const LISTING = 0x100081
 const READING = 0x80100000
@@ -283,6 +286,10 @@ function apart(h: int, block: int, volume: int, file: int): bool {
 }
 
 function outside(h: int, block: int, fd: int): bool {
+  const kept = guard(h)
+  if (load(kept + VAULT) != 0 && (!describe(block, fd) || serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX))) {
+    return false
+  }
   const dir = vault(h)
   const store = dir <= 0 ? MISSING : rooted(h, block, dir + layout.TEXT)
   if (store == MISSING || store == NOT_FOLDER) {
@@ -295,6 +302,29 @@ function outside(h: int, block: int, fd: int): bool {
   const file = index(block)
   rt_os.close(store)
   return describe(block, fd) && (serial(block) != volume || index(block) != file)
+}
+
+function pin(h: int, folder: int): int {
+  const kept = guard(h)
+  const block = rt_heap.alloc(h, BLOCK)
+  const pinned = load(kept + VAULT) != 0
+  const fd = syscall(CREATE_FILE, folder, pinned ? FOLDER : LISTING, pinned ? 7 : 3, 0, 3, 0x2200000, 0)
+  if (fd == -1) {
+    return pinned ? rt_secrets.EXPOSED : missing() == MISSING ? 0 : rt_secrets.DENIED
+  }
+  if (!describe(block, fd)) {
+    return shut(fd, rt_secrets.DENIED)
+  }
+  if ((load(block + INFO) & 0x410) != 0x10) {
+    return shut(fd, rt_secrets.EXPOSED)
+  }
+  if (pinned) {
+    return shut(fd, serial(block) == load(kept + VAULT_SERIAL) && index(block) == load(kept + VAULT_INDEX) ? load(kept + VAULT) - 1 : rt_secrets.EXPOSED)
+  }
+  store(kept + VAULT, fd + 1)
+  store(kept + VAULT_SERIAL, serial(block))
+  store(kept + VAULT_INDEX, index(block))
+  return fd
 }
 
 function marked(h: int, volume: int, file: int): bool {

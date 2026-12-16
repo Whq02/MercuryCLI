@@ -770,5 +770,10 @@ function entry(path: int, state: int): int {
 }
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
-  return rt_winstore.secret(h, op, dir, name, value)
+  if (op == rt_secrets.ROOT || op == rt_secrets.ENV) {
+    return rt_winstore.secret(h, op, dir, name, value)
+  }
+  const folder = rt_winstore.folder(h, dir, name, op == rt_secrets.WRITE)
+  const held = folder < 0 ? folder : rt_ospath.pin(h, folder)
+  return held > 0 ? rt_winstore.secret(h, op, dir, name, value) : held == 0 && op == rt_secrets.WRITE ? rt_secrets.DENIED : held
 }
