@@ -1,32 +1,59 @@
 function u16(mut out: int[], value: int) {
+  out.push(value & 255)
+  out.push((value >> 8) & 255)
 }
 
 function u32(mut out: int[], value: int) {
+  u16(out, value)
+  u16(out, value >> 16)
 }
 
 function u64(mut out: int[], value: int) {
+  u32(out, value)
+  u32(out, value >> 32)
 }
 
 function be32(mut out: int[], value: int) {
+  out.push((value >> 24) & 255)
+  out.push((value >> 16) & 255)
+  out.push((value >> 8) & 255)
+  out.push(value & 255)
 }
 
 function be64(mut out: int[], value: int) {
+  be32(out, value >> 32)
+  be32(out, value)
 }
 
 function put32(mut out: int[], at: int, value: int) {
+  out[at] = value & 255
+  out[at + 1] = (value >> 8) & 255
+  out[at + 2] = (value >> 16) & 255
+  out[at + 3] = (value >> 24) & 255
 }
 
 function get32(data: int[], at: int): int {
+  return data[at] | (data[at + 1] << 8) | (data[at + 2] << 16) | (data[at + 3] << 24)
 }
 
 function text(mut out: int[], value: string) {
+  for (let i = 0; i < value.length; i += 1) {
+    out.push(value.charCodeAt(i))
+  }
 }
 
 function pad(mut out: int[], size: int) {
+  while (out.length < size) {
+    out.push(0)
+  }
 }
 
 function append(mut out: int[], data: int[]) {
+  for (const byte of data) {
+    out.push(byte)
+  }
 }
 
 function align(n: int, size: int): int {
+  return ((n + size - 1) / size) * size
 }
