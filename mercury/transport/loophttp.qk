@@ -1,0 +1,119 @@
+type Connection = {
+  fd: int,
+  host: string,
+  idle: int,
+  http: httpwire.Response,
+  stream: events.Stream,
+  status: string,
+  sse: bool,
+  messages: events.Event[],
+  done: bool,
+  error: string
+}
+
+const HOST = "127.0.0.1"
+const RECEIVE = 65536
+const IDLE = 300000
+const CAP = 30000
+
+function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  let c: Connection = {
+    fd: -1,
+    host: `${HOST}:${port}`,
+    idle: limitMs == 0 ? IDLE : limitMs,
+    http: httpwire.start(),
+    stream: events.start(),
+    status: "",
+    sse: false,
+    messages: [],
+    done: false,
+    error: ""
+  }
+  const message = httpwire.local(port, method, path, headers, body)
+  if (limitMs < 0) {
+    stop(c, "the idle limit must not be negative")
+    return c
+  }
+  if (message == null) {
+    stop(c, "invalid HTTP request")
+    return c
+  }
+  try {
+    c.fd = network.open(HOST, port, c.idle < CAP ? c.idle : CAP)
+    network.send(c.fd, message)
+  } catch (e: network.TimedOut) {
+    stop(c, `connecting to ${c.host} timed out`)
+  } catch (e: network.Unreachable) {
+    stop(c, `${c.host} is unreachable`)
+  } catch (e: network.Closed) {
+    stop(c, `${c.host} closed the connection while the request was sent`)
+  }
+  return c
+}
+
+function next(mut c: Connection): int[] uses network {
+  c.messages = []
+  let body: int[] = []
+  let r = c.http
+  let stream = c.stream
+  const shown = c.status
+  while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
+    let wire: int[] = []
+    try {
+      wire = network.receive(c.fd, RECEIVE, c.idle)
+    } catch (e: network.TimedOut) {
+      stop(c, `${c.host} timed out before the response completed`)
+    } catch (e: network.Closed) {
+      stop(c, `${c.host} reset the connection before the response completed`)
+    }
+    if (!c.done) {
+      body = deliver(c, r, stream, wire)
+    }
+  }
+  c.http = r
+  c.stream = stream
+  return body
+}
+
+function close(mut c: Connection) uses network {
+  if (!c.done) {
+    stop(c, "")
+  }
+}
+
+function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events.Stream, wire: int[]): int[] uses network {
+  let data: int[] = []
+  if (wire.length == 0) {
+    httpwire.finish(r)
+  } else {
+    data = httpwire.feed(r, wire)
+  }
+  c.status = r.status
+  c.sse = r.sse
+  if (r.error != "") {
+    stop(c, `invalid HTTP response: ${r.error}`)
+    return []
+  }
+  if (r.sse) {
+    const found = events.feed(stream, data)
+    if (found == null) {
+      stop(c, "the event stream held a value that is not a byte")
+      return []
+    }
+    c.messages = found
+    data = []
+  }
+  if (r.done) {
+    stop(c, "")
+  }
+  return data
+}
+
+function stop(mut c: Connection, error: string) uses network {
+  if (c.fd >= 0) {
+    network.close(c.fd)
+  }
+  c.fd = -1
+  c.done = true
+  c.error = error
+}
