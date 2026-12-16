@@ -59,10 +59,7 @@ function seen(t: schema.Tree): string {
   if (which == tokenkind.EOF) {
     return "the end of the file"
   }
-  if (which == tokenkind.ID || which == tokenkind.PUNCT || which == tokenkind.NUMBER) {
-    return text(t)
-  }
-  return `"${text(t)}"`
+  return which <= tokenkind.NUMBER || which == tokenkind.PUNCT ? text(t) : `"${text(t)}"`
 }
 
 function fresh(t: schema.Tree): bool {

@@ -14,24 +14,44 @@ function scan(mut t: schema.Tree, unit: int) {
     }
   }
   t.starts.push(start)
-  t.count = 0
   t.cursor = 0
   let l: schema.Scan = { start: start, src: t.files[unit].text, pos: 0 }
   inside(t, l, false)
-  push(t, l, tokenkind.EOF, 0, l.pos)
+  push(t, tokenkind.EOF, 0, start + l.pos)
+  t.cursor = 0
 }
 
 function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
   const src = l.src
+  const size = src.length
   const first = t.first
   const open = l.pos - 2
   let pos = l.pos
   let depth = 0
-  while (pos < src.length) {
-    const start = pos
-    const c = src.charCodeAt(pos)
+  while (pos < size) {
+    let start = pos
+    let c = src.charCodeAt(pos)
     pos += 1
     let mark = first[c]
+    if (mark == -1) {
+      const kind = c < 58 ? tokenkind.NUMBER : tokenkind.ID
+      let key = c
+      while (pos < size) {
+        c = src.charCodeAt(pos)
+        mark = first[c]
+        if (mark != -1 && (kind == tokenkind.ID || !joins(src, start, pos, c))) {
+          break
+        }
+        key = (key << 8) | c
+        pos += 1
+      }
+      push(t, kind, spelling(t, src, start, pos, key), l.start + start)
+      if (pos == size) {
+        break
+      }
+      start = pos
+      pos += 1
+    }
     if (mark == -2) {
       continue
     }
@@ -42,25 +62,14 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
         return
       }
       pos = l.pos
-    } else if (mark < 0) {
-      let key = c
-      while (pos < src.length) {
-        const next = src.charCodeAt(pos)
-        if (first[next] != -1 && (c >= 58 || !joins(src, start, pos))) {
-          break
-        }
-        key = (key << 8) | next
-        pos += 1
-      }
-      push(t, l, c < 58 ? tokenkind.NUMBER : tokenkind.ID, spelling(t, src, start, pos, key), start)
     } else if (c == 125 && depth == 0 && interpolation) {
       l.pos = pos
       return
     } else {
-      if ((mark > lex.LC || mark == lex.ASSIGN || mark == lex.DOT) && pos < src.length && first[src.charCodeAt(pos)] > 0) {
+      if ((mark > lex.LC || mark == lex.ASSIGN || mark == lex.DOT) && pos < size && first[src.charCodeAt(pos)] > 0) {
         const next = src.charCodeAt(pos)
         let key = (c << 8) | next
-        if (((next == 61 && (c == 61 || c == 33)) || (c == 46 && next == 46)) && pos + 1 < src.length && src.charCodeAt(pos + 1) == next) {
+        if (((next == 61 && (c == 61 || c == 33)) || (c == 46 && next == 46)) && pos + 1 < size && src.charCodeAt(pos + 1) == next) {
           key = (key << 8) | next
         }
         const found = t.spellings.get(key)
@@ -69,9 +78,9 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
           pos = start + t.words[mark].length
         }
       }
-      push(t, l, tokenkind.PUNCT, mark, start)
+      push(t, tokenkind.PUNCT, mark, l.start + start)
       if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
-        diag.bad(t, t.count - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
+        diag.bad(t, t.cursor - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
         return
       }
       depth += c == 123 ? 1 : c == 125 ? -1 : 0
@@ -123,9 +132,9 @@ function store(mut t: schema.Tree, text: string): int {
   return id
 }
 
-function push(mut t: schema.Tree, mut l: schema.Scan, kind: int, id: int, at: int) {
-  const site = ((l.start + at) << 3) | kind
-  const i = t.count
+function push(mut t: schema.Tree, kind: int, id: int, at: int) {
+  const site = (at << 3) | kind
+  const i = t.cursor
   if (i < t.tokens.length) {
     t.tokens[i] = id
     t.sites[i] = site
@@ -133,11 +142,10 @@ function push(mut t: schema.Tree, mut l: schema.Scan, kind: int, id: int, at: in
     t.tokens.push(id)
     t.sites.push(site)
   }
-  t.count = i + 1
+  t.cursor = i + 1
 }
 
-function joins(src: string, start: int, at: int): bool {
-  const c = src.charCodeAt(at)
+function joins(src: string, start: int, at: int, c: int): bool {
   const next = at + 1 < src.length ? src.charCodeAt(at + 1) : 0
   if (c == 46) {
     return word(next)
