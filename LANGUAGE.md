@@ -171,7 +171,8 @@ function patient(url: string): string uses network, clock fails Unreachable {
 ```
 
 - Failing: any record type can be failed with. `fails A | B` follows `uses`. `fail Name { fields }` fails. A call passes a failure on by itself when its function lists it. `try { } catch (e: A | B) { }` handles one.
-- Doors: `files` `network` `clock` `shell` `screen`. A door call that goes wrong fails: `files.read` gives `string` and fails `NotFound | Denied`. Times are milliseconds.
+- Doors: `files` `network` `clock` `shell` `screen` `random`. A door call that goes wrong fails: `files.read` gives `string` and fails `NotFound | Denied`. Times are milliseconds. `random.bytes(n)` gives `int[]` from the system.
+- Unused is judged over the files a program names. What the compiler supplies itself is left out of a program that never calls it.
 - Jobs: `spawn f(x)` starts one and `await` takes its result. Every door call a job makes is written down before it starts and after it ends, so a job that dies is picked up from that record, on any machine.
 - Absent: `name?: T`, `x?.field`, `a ?? b`.
 - Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `"red" | "green"` as a type, record types written in place, `<T>`.
