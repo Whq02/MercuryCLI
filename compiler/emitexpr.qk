@@ -137,10 +137,11 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
   ilist.heap(p)
   ilist.shape(p, arm)
   ilist.call(p, "rt_record.make", 2)
-  const from = t.nodes[records.only(t, b, actual)].kids
+  const from = records.only(t, b, actual)
   for (const field of t.nodes[arm].kids) {
     const key = b.fields.get(t.nodes[field].text)
-    if (key != null && records.find(t, from, t.nodes[field].text) < 0) {
+    const had = records.source(t, actual, from, t.nodes[field].text)
+    if (key != null && had < 0) {
       ilist.dup(p)
       ilist.number(p, key)
       ilist.number(p, 0)
@@ -149,7 +150,8 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
       continue
     }
     if (key != null) {
-      const have = t.nodes[records.find(t, from, t.nodes[field].text)].ty
+      const got = b.fields.get(t.nodes[had].text)
+      const have = t.nodes[had].ty
       const want = t.nodes[field].ty
       const held = have == want ? -1 : records.held(t, b, want, have)
       const into = have == want || held >= 0 ? -1 : records.copied(t, b, want, have, [])
@@ -159,7 +161,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
         wrap(t, p, held)
       }
       ilist.load(p, source)
-      ilist.number(p, key)
+      ilist.number(p, got == null ? key : got)
       ilist.call(p, "rt_record.get", 2)
       if (held >= 0) {
         shared(p, have)
@@ -218,6 +220,10 @@ function integer(text: string): int {
 }
 
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ref: int) {
+  if (t.nodes[id].target == "#captured") {
+    ilist.load(p, t.nodes[id].slot)
+    return
+  }
   const target = t.nodes[id].target
   const named = target != ""
   const decl = named && (target == builtin.LENGTH || target == builtin.SIZE) ? tag.FIELD : t.nodes[ref].tag

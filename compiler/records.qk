@@ -149,7 +149,13 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       }
     }
   }
-  if (name == "body" && typekey.base(whole) == "network.Stream" || (name == "exitCode" || name == "out" || name == "err") && typekey.base(whole) == "shell.Output") {
+  if (name == "timedOut" && typekey.base(whole) == "shell.Output") {
+    whole = kept(t, receiver, whole)
+  }
+  if ((name == "stdout" || name == "stderr") && whole == "faults.TimedOut") {
+    whole = expired(t, b, s, receiver, whole)
+  }
+  if (name == "body" && typekey.base(whole) == "network.Stream" || (name == "exitCode" || name == "out" || name == "err") && (typekey.base(whole) == "shell.Output" || typekey.base(whole) == "shell.TimedOutput")) {
     name = name == "body" ? "lines" : name == "exitCode" ? "code" : name == "out" ? "stdout" : "stderr"
     ast.rename(t, id, name)
   }
@@ -215,6 +221,76 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const read = plain ? t.nodes[found].ty : typekey.labelled(labels)
   b.reads.set(key, { opened: opened, found: found, read: read })
   return optional ? typekey.optional(read) : nulls.read(t, s, id, read)
+}
+
+function kept(mut t: schema.Tree, receiver: int, whole: string): string {
+  const decl = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].ref : -1
+  const call = decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL && t.nodes[decl].kids[0] == -1 ? ast.initializer(t, decl, receiver) : receiver
+  if (t.nodes[call].target != "#shell.run.timed") {
+    return whole
+  }
+  t.nodes[call].target = "#shell.run.kept"
+  t.nodes[call].ty = "shell.TimedOutput"
+  t.nodes[receiver].ty = "shell.TimedOutput"
+  if (decl >= 0) {
+    t.nodes[decl].ty = "shell.TimedOutput"
+  }
+  return "shell.TimedOutput"
+}
+
+function expired(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, receiver: int, whole: string): string {
+  const clause = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].ref : -1
+  if (clause < 0 || t.nodes[clause].tag != tag.CATCH) {
+    return whole
+  }
+  let calls: int[] = []
+  if (!timed(t, b, t.nodes[clause].ref, calls) || calls.length == 0) {
+    return whole
+  }
+  const head = t.nodes[calls[0]].kids[0]
+  if (t.nodes[calls[0]].target != "#shell.run.partial") {
+    const slot = t.nodes[s.fn].slot
+    t.nodes[s.fn].slot += 1
+    for (const call of calls) {
+      t.nodes[call].target = "#shell.run.partial"
+      t.nodes[t.nodes[call].kids[0]].slot = slot
+    }
+  }
+  t.nodes[receiver].target = "#captured"
+  t.nodes[receiver].slot = t.nodes[head].slot
+  t.nodes[receiver].ty = "shell.TimedOutput"
+  return "shell.TimedOutput"
+}
+
+function timed(mut t: schema.Tree, mut b: schema.Table, id: int, mut calls: int[]): bool {
+  if (id < 0) {
+    return true
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.CALL && (t.nodes[id].target == "#shell.run.timed" || t.nodes[id].target == "#shell.run.partial")) {
+    calls.push(id)
+  } else if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.UNARY && t.nodes[id].text == "await") {
+    if (kind == tag.CALL) {
+      let raised: Map<string, bool> = new Map()
+      needs.inspect(t, b, -1, new Map(), id, t.nodes[id].ref, true, raised)
+      if (raised.has("faults.TimedOut")) {
+        return false
+      }
+    } else if (tagged.named(kind == tag.FAIL_STMT ? typekey.members(t.nodes[id].ty) : jobtypes.failures(t.nodes[t.nodes[id].kids[0]].ty), "faults.TimedOut")) {
+      return false
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (!timed(t, b, kid, calls)) {
+      return false
+    }
+  }
+  return true
+}
+
+function source(t: schema.Tree, actual: string, from: int, name: string): int {
+  const had = find(t, t.nodes[from].kids, name)
+  return had >= 0 || actual != "shell.Output" && actual != "shell.TimedOutput" ? had : find(t, t.nodes[from].kids, name == "exitCode" ? "code" : name == "out" ? "stdout" : name == "err" ? "stderr" : name)
 }
 
 function choose(mut t: schema.Tree, mut b: schema.Table, fn: int, id: int, arms: int[], ty: string, loose: bool): int {
@@ -316,7 +392,7 @@ function copied(t: schema.Tree, b: schema.Table, expected: string, actual: strin
   if (arm < 0 || from < 0 || arm == from) {
     return -1
   }
-  const count = t.nodes[from].kids.length - (actual == "network.Response" && find(t, t.nodes[arm].kids, "id") < 0 && find(t, t.nodes[from].kids, "id") >= 0 ? 1 : 0)
+  const count = t.nodes[from].kids.length - (actual == "shell.TimedOutput" && find(t, t.nodes[arm].kids, "timedOut") < 0 || actual == "network.Response" && find(t, t.nodes[arm].kids, "id") < 0 && find(t, t.nodes[from].kids, "id") >= 0 ? 1 : 0)
   if (t.nodes[arm].kids.length < count) {
     return -1
   }
@@ -329,7 +405,10 @@ function copied(t: schema.Tree, b: schema.Table, expected: string, actual: strin
   path.push(arm)
   let used = 0
   for (const field of t.nodes[arm].kids) {
-    const had = find(t, t.nodes[from].kids, t.nodes[field].text)
+    const had = source(t, actual, from, t.nodes[field].text)
+    if (had >= 0 && t.nodes[had].text != t.nodes[field].text && find(t, t.nodes[arm].kids, t.nodes[had].text) >= 0) {
+      return -1
+    }
     if (had < 0 ? !typekey.absent(t.nodes[field].ty) : !fits(t, b, t.nodes[had].ty, t.nodes[field].ty, path)) {
       return -1
     }

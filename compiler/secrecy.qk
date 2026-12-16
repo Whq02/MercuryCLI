@@ -80,7 +80,7 @@ function copyFields(t: schema.Tree, b: schema.Table, mut f: Flow, actual: string
     return
   }
   for (const field of t.nodes[target].kids) {
-    const source = records.find(t, t.nodes[from].kids, t.nodes[field].text)
+    const source = records.source(t, actual, from, t.nodes[field].text)
     const first = fieldOf(f, source)
     const second = fieldOf(f, field)
     if (source >= 0 && first != second) {

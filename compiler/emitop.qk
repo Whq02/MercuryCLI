@@ -27,6 +27,13 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, lab
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const op = t.nodes[id].text
+  if (t.nodes[id].target == builtin.SHAPED) {
+    emitexpr.value(t, b, p, t.nodes[t.nodes[id].kids[0]].kids[0])
+    ilist.read(p)
+    ilist.shape(p, t.nodes[id].ref)
+    ilist.binary(p, op)
+    return
+  }
   if (t.nodes[id].tag == tag.UNARY) {
     if (op == "typeof") {
       identify(t, b, p, t.nodes[id].kids[0], false)

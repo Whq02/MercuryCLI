@@ -116,6 +116,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return typekey.VOID
     }
   }
+  if ((name == "wait" || name == "kill" || name == "stop" || name == "read" || name == "write") && started(t, s, receiver)) {
+    return child(t, b, s, id, name == "kill" ? "stop" : name)
+  }
   const kind = t.nodes[receiver].tag
   const body = kind == tag.MEMBER && t.nodes[receiver].text == "body" && t.nodes[id].kids.length == 1 && (name == "text" || name == "lines")
   const mutates = name == "push" || name == "pop" || name == "set" || name == "delete" || ((name == "sort" || name == "reverse") && (kind == tag.NAME || kind == tag.MEMBER || kind == tag.INDEX))
@@ -251,6 +254,10 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     if (value >= 0) {
       t.nodes[id].target = "#" + op + ".timed"
       expressions.infer(t, b, s, value, typekey.INT)
+      if (op == "shell.wait" && t.waits.has(t.nodes[id].tok)) {
+        t.nodes[id].target = "#shell.wait.nullable"
+        return typekey.optional(row.gives)
+      }
     }
     if (vars >= 0) {
       const split = b.needed.length
@@ -413,6 +420,35 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 
 function apply(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: string[], target: string, result: string): string {
   return overloads.resolve(t, b, s, id, [{ name: name, takes: wants, target: target, gives: result }])
+}
+
+function started(t: schema.Tree, s: schema.Scope, receiver: int): bool {
+  const decl = t.nodes[receiver].tag == tag.NAME ? scopes.local(t, s, t.nodes[receiver].name) : -1
+  const init = decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL ? ast.initializer(t, decl, -1) : -1
+  return init >= 0 && t.nodes[init].target == "#shell.start"
+}
+
+function child(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
+  const args = ast.callArguments(t, id)
+  const tok = t.nodes[id].tok
+  const until = name == "wait" && args.length == 1 && t.nodes[args[0]].kids.length == 1 ? entry(t, args[0], " until ") : -1
+  let kids = [ast.add(t, tag.MEMBER, name, tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)]), t.nodes[t.nodes[id].kids[0]].kids[0]]
+  if (until >= 0) {
+    const helper = ast.add(t, tag.MEMBER, "left", tok, [ast.put(t, tag.NAME, "shell", -1, tok, t.emptyKids)])
+    kids.push(ast.add(t, tag.CALL, "", tok, [helper, until]))
+  } else {
+    for (const arg of args) {
+      kids.push(arg)
+    }
+  }
+  t.nodes[id].kids = kids
+  bindings.note(t, b)
+  const ty = door(t, b, s, id, "shell." + name)
+  if (until < 0) {
+    return ty
+  }
+  t.nodes[id].target = "#shell.wait.nullable"
+  return typekey.optional(ty)
 }
 
 function suffix(name: string): string {

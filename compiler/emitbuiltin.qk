@@ -421,6 +421,12 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   }
   if (row.then != "") {
     ilist.call(p, row.then, 1)
+    if (row.name == "shell.run.partial") {
+      hold(p, t.nodes[t.nodes[id].kids[0]].slot)
+      ilist.load(p, last)
+      ilist.call(p, "rt_heldprocess.completed", 2)
+      ilist.check(p, handler)
+    }
   }
 }
 

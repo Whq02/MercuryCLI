@@ -130,6 +130,9 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
       s.narrow = base
       either(t, b, s, one, other)
     } else if (text == (positive ? "==" : "!=")) {
+      if (t.nodes[condition].target == builtin.SHAPED) {
+        s.narrow.set(t.nodes[t.nodes[left].kids[0]].ref, "faults.TimedOut")
+      }
       tagged.tested(t, b, s, left, right)
       tagged.tested(t, b, s, right, left)
       spelled(t, b, s, left, right)
@@ -194,5 +197,5 @@ function spelled(t: schema.Tree, b: schema.Table, mut s: schema.Scope, left: int
 }
 
 function held(t: schema.Tree, b: schema.Table, declared: string, narrowed: string): bool {
-  return narrowed != typekey.base(declared) && typekey.form(typekey.plain(b, typekey.base(declared))) == typekey.NAMED && tagged.opened(t, b, typekey.base(declared)) == ""
+  return narrowed != typekey.base(declared) && declared.indexOf(" or ") < 0 && typekey.form(typekey.plain(b, typekey.base(declared))) == typekey.NAMED && tagged.opened(t, b, typekey.base(declared)) == ""
 }

@@ -51,7 +51,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 12:
       return rt_clock.sleep(h, a)
     case 13:
-      return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8))
+      return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8), false)
     case 14:
       return rt_fileops.list(h, a)
     case 15:
@@ -101,6 +101,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_os.steady(h)
     case 47:
       return rt_heap.allocated(h)
+    case 48:
+      return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8), true)
     case 49:
       return rt_screen.ready(h)
   }

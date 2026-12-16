@@ -2,6 +2,13 @@ function starting(word: int, command: string): int fails shell.NotStarted {
   fail shell.NotStarted { command, code: -word }
 }
 
+function waiting(word: int, fd: int): int fails shell.Closed {
+  if (word == -110) {
+    return 0
+  }
+  fail shell.Closed { fd }
+}
+
 function running(word: int, command: string, ms: int): int fails shell.TimedOut | shell.NotStarted {
   if (word == -110) {
     fail shell.TimedOut { ms }

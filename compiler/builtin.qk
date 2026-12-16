@@ -83,6 +83,7 @@ const BOX = 1
 const UNBOX = 2
 const WRAP = 3
 const HELD = "held"
+const SHAPED = "#shaped"
 const COPY = 4
 const TESTED = 5
 const FOUND = 10

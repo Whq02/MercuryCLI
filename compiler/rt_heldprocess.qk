@@ -3,9 +3,9 @@ const EXPIRED = -110
 const LIVE = -1
 const MOST = 0x7fffffff
 
-function run(h: int, command: int, limit: int, vars: int, confined: int): int {
+function run(h: int, command: int, limit: int, vars: int, confined: int, keep: bool): int {
   if (limit < 1) {
-    return EXPIRED
+    return keep ? pack(h, EXPIRED, rt_text.make(h, 0), rt_text.make(h, 0)) : EXPIRED
   }
   const child = begin(h, command, vars, confined)
   if (child < 0) {
@@ -15,7 +15,7 @@ function run(h: int, command: int, limit: int, vars: int, confined: int): int {
   if (result < 0) {
     rt_os.finish(h, load(child))
   }
-  return result
+  return keep && result == EXPIRED ? take(h, child, EXPIRED) : result
 }
 
 function start(h: int, command: int, vars: int, confined: int): int {
@@ -82,6 +82,23 @@ function end(h: int, child: int): int {
 function output(packed: string): shell.Output {
   const size = word(packed, 8)
   return { code: word(packed, 0), stdout: packed.slice(16, 16 + size), stderr: packed.slice(16 + size, packed.length) }
+}
+
+function waited(packed: string | null): shell.Output | null {
+  return packed == null ? null : output(packed)
+}
+
+function kept(packed: string): shell.TimedOutput {
+  const seen = output(packed)
+  const late = seen.code == EXPIRED
+  return { code: late ? LIVE : seen.code, stdout: seen.stdout, stderr: seen.stderr, timedOut: late }
+}
+
+function completed(seen: shell.TimedOutput, ms: int): shell.Output fails shell.TimedOut {
+  if (seen.timedOut) {
+    fail shell.TimedOut { ms }
+  }
+  return { code: seen.code, stdout: seen.stdout, stderr: seen.stderr }
 }
 
 function word(packed: string, at: int): int {

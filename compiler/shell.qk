@@ -12,4 +12,11 @@ function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut 
 
 type Output = { code: int, stdout: string, stderr: string }
 
+type TimedOutput = { code: int, stdout: string, stderr: string, timedOut: bool }
+
 type NotStarted = { command: string, code: int }
+
+function left(until: int): int uses clock {
+  const now = clock.now()
+  return until <= now ? 0 : until - now
+}

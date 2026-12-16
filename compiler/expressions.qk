@@ -230,7 +230,9 @@ function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       return typekey.BOOL
     case "==":
     case "!=":
-      equality(t, b, s, id)
+      if (!caught(t, b, s, id)) {
+        equality(t, b, s, id)
+      }
       return typekey.BOOL
     case "<":
     case "<=":
@@ -369,6 +371,39 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   return ty
 }
 
+function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): bool {
+  let left = t.nodes[id].kids[0]
+  let right = t.nodes[id].kids[1]
+  if (t.nodes[left].tag == tag.STRING_LIT && t.nodes[right].tag == tag.MEMBER) {
+    left = right
+    right = t.nodes[id].kids[0]
+  }
+  if (t.nodes[right].tag != tag.STRING_LIT || t.nodes[right].text != "timeout" || t.nodes[left].tag != tag.MEMBER || t.nodes[left].text != "kind") {
+    return false
+  }
+  const subject = t.nodes[left].kids[0]
+  const decl = t.nodes[subject].tag == tag.NAME ? scopes.local(t, s, t.nodes[subject].name) : -1
+  if (decl < 0 || t.nodes[decl].tag != tag.CATCH) {
+    return false
+  }
+  let arm = -1
+  for (const key of typekey.members(t.nodes[decl].ty)) {
+    const each = records.only(t, b, key)
+    if (each < 0 || records.find(t, t.nodes[each].kids, "kind") >= 0) {
+      return false
+    }
+    arm = key == "faults.TimedOut" ? each : arm
+  }
+  if (arm < 0) {
+    return false
+  }
+  infer(t, b, s, subject, "")
+  t.nodes[id].kids = [left, right]
+  t.nodes[id].target = builtin.SHAPED
+  t.nodes[id].ref = arm
+  return true
+}
+
 function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const left = t.nodes[id].kids[0]
   const right = t.nodes[id].kids[1]
@@ -377,6 +412,14 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   const ty = jsonform.compared(t, b, left, first, second)
   const other = jsonform.compared(t, b, right, second, ty)
   const bare = typekey.base(ty)
+  if (ty == typekey.NONE || other == typekey.NONE) {
+    const value = ty == typekey.NONE ? right : left
+    const decl = t.nodes[value].tag == tag.NAME ? t.nodes[value].ref : -1
+    const call = decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL && t.nodes[decl].kids[0] == -1 ? ast.initializer(t, decl, value) : value
+    if (t.nodes[call].target == "#shell.wait.timed") {
+      t.waits.set(t.nodes[call].tok, true)
+    }
+  }
   if (ty == typekey.NONE && other != typekey.VOID) {
     fit(t, b, right, other, typekey.optional(other))
   } else if (other == typekey.NONE && ty != typekey.VOID) {

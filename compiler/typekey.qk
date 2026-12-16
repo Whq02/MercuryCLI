@@ -182,7 +182,7 @@ function qualify(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
   if (spelling.charCodeAt(0) == BRACE) {
     return b.symbols.has(spelling) ? spelling : record(t, b, id, module, spelling)
   }
-  const qualified = qualifiedName(t, b, module, spelling)
+  const qualified = spelling == "Output" && !b.symbols.has(named(module, spelling)) && shelled(t, id) ? "shell.Output" : qualifiedName(t, b, module, spelling)
   if (spelling == "Duration" && !b.symbols.has(qualified)) {
     return INT
   }
@@ -394,6 +394,23 @@ function heap(name: string): bool {
 function scalar(name: string): bool {
   const n = name.length
   return (n == 3 && name == INT) || (n == 4 && name == BOOL) || (n == 5 && name == FLOAT)
+}
+
+function shelled(t: schema.Tree, id: int): bool {
+  for (const fn of t.roots) {
+    const kids = t.nodes[fn].kids
+    if (t.nodes[fn].tag == tag.FN && records.find(t, t.nodes[kids[2]].kids, "shell") >= 0) {
+      if (kids[1] == id) {
+        return true
+      }
+      for (const param of t.nodes[kids[0]].kids) {
+        if (t.nodes[param].kids[0] == id) {
+          return true
+        }
+      }
+    }
+  }
+  return false
 }
 
 function named(module: string, name: string): string {

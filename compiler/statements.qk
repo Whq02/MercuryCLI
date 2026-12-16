@@ -447,6 +447,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     s.top = top
     s.narrow = entry
     scopes.bind(t, b, s, handler, keys.join(" or "))
+    t.nodes[handler].ref = body
     const handled = ast.catchBody(t, handler)
     const out = walk(t, b, s, handled)
     paths = paths | out
