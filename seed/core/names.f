@@ -1,4 +1,4 @@
-:op kind #1 = kind #4 = ~ [ text q | #0 ] ;
+:op kind #1 = kind #4 = ~ [ len #9 L [ text q R ] ] #0 ;
 :take op = [ next #1 | #0 ] ;
 :expect take #0 = [ #10 fail ] ;
 :name kind #1 = #0 = [ #11 fail ] text next ;
