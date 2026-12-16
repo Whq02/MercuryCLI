@@ -1,5 +1,7 @@
 function encode(data: int[]): string {
+  let parts: string[] = []
   let out: int[] = []
+  let k = 0
   let bad = 0
   for (let i = 0; i < data.length; i += 3) {
     const n = data.length - i
@@ -7,12 +9,35 @@ function encode(data: int[]): string {
     const b = n > 1 ? data[i + 1] : 0
     const c = n > 2 ? data[i + 2] : 0
     bad = bad | a | b | c
-    out.push(letter(a >> 2 & 63))
-    out.push(letter((a << 4 | b >> 4) & 63))
-    out.push(n > 1 ? letter((b << 2 | c >> 6) & 63) : 61)
-    out.push(n > 2 ? letter(c & 63) : 61)
+    const w = letter(a >> 2 & 63)
+    const x = letter((a << 4 | b >> 4) & 63)
+    const y = n > 1 ? letter((b << 2 | c >> 6) & 63) : 61
+    const z = n > 2 ? letter(c & 63) : 61
+    if (k < out.length) {
+      out[k] = w
+      out[k + 1] = x
+      out[k + 2] = y
+      out[k + 3] = z
+    } else {
+      out.push(w)
+      out.push(x)
+      out.push(y)
+      out.push(z)
+    }
+    k += 4
+    if (k == 248) {
+      parts.push(String.fromCharCode(...out))
+      k = 0
+    }
   }
-  return bad >> 8 != 0 ? "" : String.fromCharCode(...out)
+  if (bad >> 8 != 0) {
+    return ""
+  }
+  if (parts.length == 0) {
+    return String.fromCharCode(...out.slice(0, k))
+  }
+  parts.push(String.fromCharCode(...out.slice(0, k)))
+  return parts.join("")
 }
 
 function letter(v: int): int {
