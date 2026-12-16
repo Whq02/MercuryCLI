@@ -145,6 +145,7 @@ Index out of range, a field or method of `null`, division by zero: the program p
 
 - Comments. There is no syntax for one.
 - A local name or parameter never read. Assigning a new value to a local does not read it. Passing a value on, returning it, storing it, showing it or writing it out counts as a use. Record fields describe a shape and need not be read.
+- A local or a parameter named `if`, `else`, `while`, `for`, `of`, `switch`, `case`, `default`, `break`, `continue`, `return`, `function`, `type`, `const`, `let`, `mut`, `uses`, `needs`, `fails`, `fail`, `try`, `catch`, `new`, `spawn`, `await`, `arena`, `true`, `false`, `null` or `none`. Every other word can name one, `job` and `with` too.
 - A door not named in `uses`. A failure not named in `fails`.
 - A name from outside the tree.
 - A call whose argument count no form of its callee takes. A built-in or a door is refused with each of its forms and their types: `pass 1 or 2 arguments to slice(int) or slice(int, int)`.

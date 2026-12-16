@@ -35,9 +35,9 @@ function reserved(word: string): bool {
     case 2:
       return word == "if" || word == "of"
     case 3:
-      return word == "let" || word == "mut" || word == "for" || word == "new" || word == "try" || word == "job"
+      return word == "let" || word == "mut" || word == "for" || word == "new" || word == "try"
     case 4:
-      return word == "type" || word == "uses" || word == "else" || word == "case" || word == "true" || word == "none" || word == "null" || word == "fail" || word == "with"
+      return word == "type" || word == "uses" || word == "else" || word == "case" || word == "true" || word == "none" || word == "null" || word == "fail"
     case 5:
       return word == "const" || word == "needs" || word == "while" || word == "break" || word == "false" || word == "fails" || word == "spawn" || word == "await" || word == "arena"
     case 6:
