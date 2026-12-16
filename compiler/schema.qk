@@ -12,7 +12,7 @@ type Tree = {
   target: Target,
   spaces: Map<string, int>,
   first: int[],
-  spellings: Map<int, Spelling>,
+  slots: int[],
   longWords: Map<string, Spelling>,
   words: string[],
   tokens: int[],
@@ -116,5 +116,5 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], spellings: new Map(), longWords: new Map(), words: [""], tokens: [], sites: [], starts: [], nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], spawning: false, floated: new Map(), cursor: 0, chain: [], heads: [], error: "" }
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], longWords: new Map(), words: [""], tokens: [], sites: [], starts: [], nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], spawning: false, floated: new Map(), cursor: 0, chain: [], heads: [], error: "" }
 }

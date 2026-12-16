@@ -1,13 +1,17 @@
+const BUCKETS = 2048
+
 function scan(mut t: schema.Tree, unit: int) {
   const start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0) {
     for (let c = 0; c < 256; c += 1) {
       t.first.push(word(c) ? -1 : c == 32 || c == 10 || c == 9 || c == 13 ? -2 : c == 34 || c == 39 || c == 96 ? -3 : 0)
     }
+    for (let i = 0; i < BUCKETS; i += 1) {
+      t.slots.push(0)
+    }
     for (const sign of lex.SPELLINGS.split(" ")) {
       const key = packed(sign)
-      const id = store(t, sign)
-      t.spellings.set(key, { id: id })
+      const id = put(t, -1 - find(t.slots, key), key, sign)
       if (key < 256 && t.first[key] == 0) {
         t.first[key] = id
       }
@@ -72,9 +76,9 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
         if (((next == 61 && (c == 61 || c == 33)) || (c == 46 && next == 46)) && pos + 1 < size && src.charCodeAt(pos + 1) == next) {
           key = (key << 8) | next
         }
-        const found = t.spellings.get(key)
-        if (found != null) {
-          mark = found.id
+        const found = find(t.slots, key)
+        if (found > 0) {
+          mark = found
           pos = start + t.words[mark].length
         }
       }
@@ -92,16 +96,37 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
   }
 }
 
+function find(slots: int[], key: int): int {
+  const h = key * 6364136223846793005
+  const at = (h ^ (h >> 32)) & (BUCKETS - 1)
+  let i = slots[at]
+  while (i != 0) {
+    if (slots[i] == key) {
+      return slots[i + 1]
+    }
+    i = slots[i + 2]
+  }
+  return -1 - at
+}
+
+function put(mut t: schema.Tree, at: int, key: int, text: string): int {
+  const id = store(t, text)
+  const head = t.slots[at]
+  t.slots[at] = t.slots.length
+  t.slots.push(key)
+  t.slots.push(id)
+  t.slots.push(head)
+  return id
+}
+
 function spelling(mut t: schema.Tree, src: string, start: int, end: int, key: int): int {
   if (end - start <= 8) {
-    const prior = t.spellings.get(key)
-    if (prior != null) {
-      return prior.id
+    const prior = find(t.slots, key)
+    if (prior > 0) {
+      return prior
     }
     if (end > start && word(src.charCodeAt(start))) {
-      const id = store(t, src.slice(start, end))
-      t.spellings.set(key, { id: id })
-      return id
+      return put(t, -1 - prior, key, src.slice(start, end))
     }
   }
   const text = src.slice(start, end)
