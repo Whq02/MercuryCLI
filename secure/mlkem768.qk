@@ -129,21 +129,18 @@ function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: i
   }
   let out: int[] = []
   for (let i = 0; i < 4; i += 1) {
-    for (let j = 0; j < 3; j += 1) {
-      const to = TEMP + j * 128
-      if (i == 3) {
-        unpack12(w, to, publicKey, j * 384)
-      } else if (ready) {
-        const row = matrix[j]
-        const from = i * 128
-        for (let k = 0; k < 128; k += 1) {
-          w[to + k] = row[from + k]
+    if (i < 3 && ready) {
+      transpose(w, roots, matrix, i * 128)
+    } else {
+      for (let j = 0; j < 3; j += 1) {
+        if (i < 3) {
+          sample(w, TEMP + j * 128, rho, i, j)
+        } else {
+          unpack12(w, TEMP + j * 128, publicKey, j * 384)
         }
-      } else {
-        sample(w, to, rho, i, j)
       }
+      multiply(w, roots, false)
     }
-    multiply(w, roots, false)
     invert(w, roots)
     noise(w, TEMP, r, 3 + i)
     if (i < 3) {
@@ -467,24 +464,35 @@ function invert(mut w: int[], roots: int[]) {
 
 function multiply(mut w: int[], roots: int[], add: bool) {
   for (let i = 0; i < 128; i += 1) {
-    const gamma = roots[128 + i]
+    const a = w[TEMP + i]
+    const b = w[TEMP + 128 + i]
+    const c = w[TEMP + 256 + i]
+    const x = w[i]
+    const y = w[128 + i]
+    const z = w[256 + i]
     const prior = add ? w[ACC + i] : 0
-    let even = prior & 65535
-    let odd = prior >> 32
-    let high = 0
-    for (let at = i; at < ACC; at += 128) {
-      const a = w[TEMP + at]
-      const b = w[at]
-      const a0 = a & 65535
-      const a1 = a >> 32
-      const b0 = b & 65535
-      const b1 = b >> 32
-      even += a0 * b0
-      high += a1 * b1
-      odd += a0 * b1 + a1 * b0
-    }
-    even += (high - (high * 1290167 >> 32) * Q) * gamma
-    w[ACC + i] = reduce(even) | reduce(odd) << 32
+    const pair = prior + a * x + b * y + c * z
+    const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
+    const even = (pair & 0xffffffff) + (high - (high * 1290167 >> 32) * Q) * roots[128 + i]
+    w[ACC + i] = reduce(even) | reduce(pair >> 32) << 32
+  }
+}
+
+function transpose(mut w: int[], roots: int[], matrix: int[][], at: int) {
+  const left = matrix[0]
+  const middle = matrix[1]
+  const right = matrix[2]
+  for (let i = 0; i < 128; i += 1) {
+    const a = left[at + i]
+    const b = middle[at + i]
+    const c = right[at + i]
+    const x = w[i]
+    const y = w[128 + i]
+    const z = w[256 + i]
+    const pair = a * x + b * y + c * z
+    const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
+    const even = (pair & 0xffffffff) + (high - (high * 1290167 >> 32) * Q) * roots[128 + i]
+    w[ACC + i] = reduce(even) | reduce(pair >> 32) << 32
   }
 }
 
