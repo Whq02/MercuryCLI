@@ -1,0 +1,35 @@
+const USAGE = "usage: mercury local RECORD WIRE MODEL PORT"
+
+function number(text: string): int {
+  if (text.length == 0 || text.length > 5) {
+    return 0
+  }
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const digit = text.charCodeAt(i) - 48
+    if (digit < 0 || digit > 9) {
+      return 0
+    }
+    value = value * 10 + digit
+  }
+  return value
+}
+
+function main(args: string[]): int uses files, screen, network, shell, clock, random {
+  if (args.length == 1 && (args[0] == "--help" || args[0] == "-h")) {
+    screen.print(USAGE)
+    return 0
+  }
+  const at = args.length >= 2 && args[0] == "--secrets" && args[1] != "" ? 2 : 0
+  if (args.length != at + 5 || args[at] != "local" || args[at + 1] == "") {
+    screen.error(USAGE)
+    return 2
+  }
+  const target = route.local(args[at + 2], args[at + 3], number(args[at + 4]))
+  if (target == null) {
+    screen.error("Invalid local provider or port.")
+    return 2
+  }
+  const session = spawn chat.run(target) record args[at + 1]
+  return await session
+}
