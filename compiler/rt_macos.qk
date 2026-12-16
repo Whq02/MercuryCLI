@@ -499,7 +499,7 @@ function confine(h: int): int {
 }
 
 function profile(out: int, first: int, second: int): int {
-  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))(deny signal)(allow signal (target self))(allow signal (target children))(allow signal (signal-number 0))(with-filter (process-path \"/bin/ksh\") (allow signal (target same-sandbox)))(deny process-exec (require-all (literal \"/bin/ksh\") (require-not (process-path \"/usr/bin/sandbox-exec\"))))"))
+  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(deny appleevent-send)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))(deny signal)(allow signal (target self))(allow signal (target children))(allow signal (signal-number 0))(with-filter (process-path \"/bin/ksh\") (allow signal (target same-sandbox)))(deny process-exec (require-all (literal \"/bin/ksh\") (require-not (process-path \"/usr/bin/sandbox-exec\"))))"))
   if (first == 0 && second == 0) {
     return at
   }
@@ -509,7 +509,7 @@ function profile(out: int, first: int, second: int): int {
   at = put(out, at, literal(")(deny file-write*"))
   at = above(out, at, first)
   at = above(out, at, second)
-  return put(out, at, literal(")"))
+  return put(out, at, literal(")(deny file-mount file-unmount file-mount-update)(deny mach-lookup (global-name \"com.apple.DiskArbitration.diskarbitrationd\"))(deny file-read* file-write* (regex #\"^/dev/r?disk\"))"))
 }
 
 function put(out: int, at: int, text: int): int {
