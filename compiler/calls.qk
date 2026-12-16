@@ -23,6 +23,10 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, callee, "call a function, " + key + " is not one")
     return ""
   }
+  if (declarations.entry(t, decl)) {
+    diag.reject(t, b, callee, "call another function: nothing calls main")
+    return ""
+  }
   const params = ast.paramsParameters(t, ast.fnParams(t, decl))
   const args = ast.callArguments(t, id)
   if (args.length != params.length) {

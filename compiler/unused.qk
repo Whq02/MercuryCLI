@@ -3,9 +3,10 @@ function check(t: schema.Tree, mut b: schema.Table) {
   let seen: Map<string, bool> = new Map()
   let work: int[] = []
   let decls = t.roots
-  const entry = b.symbols.get(typekey.named("main", "main"))
-  if (entry != null) {
-    keep(t, live, work, entry)
+  for (const root of t.roots) {
+    if (declarations.entry(t, root)) {
+      keep(t, live, work, root)
+    }
   }
   while (work.length > 0) {
     const id = work[work.length - 1]

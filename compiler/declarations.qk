@@ -88,18 +88,33 @@ function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: s
 }
 
 function entryPoint(t: schema.Tree, mut b: schema.Table) {
-  const fix = "declare function main(args: string[]): int in main.qk"
-  const found = b.symbols.get(typekey.named("main", "main"))
-  if (found == null) {
-    diag.reject(t, b, -1, fix)
-  } else if (t.nodes[found].tag != tag.FN || b.byNode[found].ty != typekey.INT) {
-    diag.reject(t, b, found, fix)
-  } else {
-    const params = ast.paramsParameters(t, ast.fnParams(t, found))
-    if (params.length != 1 || t.nodes[params[0]].tag != tag.PARAM || b.byNode[params[0]].ty != typekey.list(typekey.STRING)) {
-      diag.reject(t, b, found, fix)
+  let found = -1
+  for (const id of t.roots) {
+    if (entry(t, id)) {
+      if (found >= 0) {
+        diag.reject(t, b, id, `rename main: ${bindings.moduleOf(t, found)}.qk declares main too`)
+      }
+      found = id
     }
   }
+  if (found < 0) {
+    diag.reject(t, b, -1, "declare function main: the program starts there")
+    return
+  }
+  const params = ast.paramsParameters(t, ast.fnParams(t, found))
+  for (const param of params) {
+    const ty = b.byNode[param].ty
+    if (t.nodes[param].tag != tag.PARAM || (ty != typekey.STRING && (params.length > 1 || ty != typekey.list(typekey.STRING)))) {
+      diag.reject(t, b, param, "give main no parameters, args: string[] or strings")
+    }
+  }
+  if (b.byNode[found].ty != typekey.INT && b.byNode[found].ty != typekey.VOID) {
+    diag.reject(t, b, found, "make main return int or nothing")
+  }
+}
+
+function entry(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.FN && t.nodes[id].text == "main"
 }
 
 function unique(t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {

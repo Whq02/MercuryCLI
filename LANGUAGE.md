@@ -80,7 +80,7 @@ function main(args: string[]): int uses files, screen {
 - A file's base name is its namespace. `scan` inside `lexer.qk` is `scan` there and `lexer.scan` everywhere else.
 - Base names are unique in a tree. A local never takes a file's name.
 - Top level holds `type`, `function` and `const` only. A top-level `const` is a literal.
-- The program starts at `main.main(args)`. Its result is the exit code. An escaping failure prints its name and fields on one line of standard error and exits with code 1.
+- The program starts at its one function named `main`, in any file. `main` takes `args: string[]`, one string per argument, or nothing. Its `int` result is the exit code. A result of `void` or no result means exit 0. Nothing calls `main`. An escaping failure prints its name and fields on one line of standard error and exits with code 1.
 - There is no import, no export, and no way to name code outside the tree.
 
 ### Values

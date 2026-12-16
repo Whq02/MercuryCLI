@@ -1,4 +1,23 @@
 function collect(mut t: schema.Tree, paths: string[], target: schema.Target) uses files {
+  let trusted: Map<string, string> = new Map()
+  for (const name of catalogue()) {
+    const path = `compiler/${name}.qk`
+    const text = files.read(path)
+    if (text == null) {
+      t.error = `${path}: cannot read it; run quick from the repository root`
+      return
+    }
+    trusted.set(name, text)
+    let space = name
+    for (const each of targets.all()) {
+      if (name == "rt_" + each.system) {
+        space = each.system == target.system ? "rt_os" : ""
+      }
+    }
+    if (space != "") {
+      add(t, { name: space, path: path, text: text, supplied: false })
+    }
+  }
   for (const path of paths) {
     const leaf = basename(path)
     if (leaf.length < 4 || leaf.slice(leaf.length - 3, leaf.length) != ".qk") {
@@ -6,29 +25,21 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) use
       return
     }
     const name = leaf.slice(0, leaf.length - 3)
-    let known = false
-    for (const each of catalogue()) {
-      known = known || each == name
-    }
-    if (known && (path == "compiler/" + leaf || path == "compiler\\" + leaf)) {
-      continue
-    }
-    if (known || name.startsWith("rt_")) {
-      t.error = `${path}: ${name} is a runtime namespace; leave it out or rename the file`
+    const runtime = trusted.get(name)
+    const privileged = name == "layout" || name.startsWith("rt_")
+    if (runtime == null && privileged) {
+      t.error = `${path}: rt_ names belong to the runtime; rename the file`
       return
     }
-    add(t, name, path, true)
-    if (t.error != "") {
-      return
-    }
-  }
-  for (const name of catalogue()) {
-    let skip = false
-    for (const each of targets.all()) {
-      skip = skip || name == "rt_" + each.system && each.system != target.system
-    }
-    if (!skip) {
-      add(t, name == "rt_" + target.system ? "rt_os" : name, `compiler/${name}.qk`, false)
+    if (runtime == null || path != `compiler/${leaf}`) {
+      const text = files.read(path)
+      if (text == null) {
+        t.error = `${path}: cannot read it; fix the path or its permissions`
+      } else if (runtime == null || text != runtime && !privileged) {
+        add(t, { name: name, path: path, text: text, supplied: true })
+      } else if (text != runtime) {
+        t.error = `${path}: differs from the trusted compiler/${leaf}; rename it or run quick from its tree`
+      }
       if (t.error != "") {
         return
       }
@@ -36,21 +47,19 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) use
   }
 }
 
-function add(mut t: schema.Tree, name: string, path: string, supplied: bool) uses files {
+function add(mut t: schema.Tree, source: schema.Source) {
   let at = t.files.length
-  while (at > 0 && t.files[at - 1].name > name) {
+  while (at > 0 && t.files[at - 1].name > source.name) {
     at -= 1
   }
-  if (at > 0 && t.files[at - 1].name == name) {
-    t.error = `${path}: namespace ${name} is also ${t.files[at - 1].path}; rename one of them`
+  if (at > 0 && t.files[at - 1].name == source.name) {
+    if (t.files[at - 1].supplied) {
+      t.error = `${source.path}: namespace ${source.name} is also ${t.files[at - 1].path}; rename one of them`
+    } else {
+      t.files[at - 1] = source
+    }
     return
   }
-  const text = files.read(path)
-  if (text == null) {
-    t.error = supplied ? `${path}: cannot read it; fix the path or its permissions` : `${path}: cannot read it; run quick from the repository root`
-    return
-  }
-  const source: schema.Source = { name: name, path: path, text: text, supplied: supplied }
   t.files.push(source)
   let i = t.files.length - 1
   while (i > at) {

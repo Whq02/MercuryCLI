@@ -34,8 +34,19 @@ function piece(name: string, argc: int, slots: int): schema.Piece {
 }
 
 function lowered(t: schema.Tree, b: schema.Table, mut wanted: string[], fn: int): schema.Piece {
-  let p = piece(b.byNode[fn].target, ast.paramsParameters(t, ast.fnParams(t, fn)).length, b.byNode[fn].slot)
-  const failures: int[] = b.byNode[fn].target == typekey.named("main", "main") ? ast.fnFailures(t, fn) : []
+  const params = ast.paramsParameters(t, ast.fnParams(t, fn))
+  const start = declarations.entry(t, fn)
+  const argc = start && params.length > 1 ? 1 : params.length
+  let p = piece(start ? "main.main" : b.byNode[fn].target, argc, b.byNode[fn].slot)
+  const failures: int[] = start ? ast.fnFailures(t, fn) : []
+  if (start && params.length > 0 && b.byNode[params[0]].ty == typekey.STRING) {
+    for (let k = params.length - 1; k >= 0; k -= 1) {
+      ilist.load(p, 0)
+      ilist.number(p, k)
+      ilist.call(p, "rt_list.get", 2)
+      ilist.save(p, k)
+    }
+  }
   if (failures.length > 0) {
     const outer = ilist.label(p)
     p.handlers.push(outer)
