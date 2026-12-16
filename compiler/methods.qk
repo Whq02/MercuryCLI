@@ -88,6 +88,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const kind = t.nodes[receiver].tag
   const mutates = name == "push" || name == "pop" || name == "set" || name == "delete" || ((name == "sort" || name == "reverse") && (kind == tag.NAME || kind == tag.MEMBER || kind == tag.INDEX))
+  if (mutates) {
+    b.wrote += 1
+  }
   const found = mutates ? place.writable(t, b, s, receiver, false) : expressions.infer(t, b, s, receiver, "")
   if (found == "") {
     return typekey.VOID

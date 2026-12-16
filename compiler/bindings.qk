@@ -1,5 +1,5 @@
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: new Map(), byNode: [], returns: [], appends: [], declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: new Map(), byNode: [], returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }

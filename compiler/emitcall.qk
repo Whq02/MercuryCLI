@@ -51,7 +51,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     emitbuiltin.value(t, b, p, id)
   } else {
     const parameters = t.nodes[t.nodes[fn].kids[0]].kids
-    const written = kids.length > 1 && writes(t, b, id, -1)
+    const written = b.writing.has(id)
     for (let i = 1; i < kids.length; i += 1) {
       if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
         emitwrite.address(t, b, p, kids[i])
@@ -68,7 +68,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function check(t: schema.Tree, mut p: schema.Piece, fn: int, handler: int) {
-  if (ast.isDoor(t, fn) || ast.fnFailures(t, fn).length > 0 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
+  if (ast.isDoor(t, fn) || t.nodes[fn].kids.length > 4 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
     ilist.check(p, handler)
   }
 }

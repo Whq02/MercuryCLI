@@ -36,10 +36,10 @@ function program(t: schema.Tree, mut b: schema.Table): schema.Program {
   const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
   for (let i = 0; i < functions.length; i += 1) {
-    for (const op of functions[i].ops) {
-      if (op.code == opcode.CALL && op.text.startsWith(SHOW) && !made.has(op.text)) {
-        made.set(op.text, true)
-        functions.push(shown(t, b, op.text.slice(SHOW.length, op.text.length)))
+    for (const ty of functions[i].shows) {
+      if (!made.has(ty)) {
+        made.set(ty, true)
+        functions.push(shown(t, b, ty))
       }
     }
   }
@@ -83,7 +83,7 @@ function wrapMain(mut functions: schema.Piece[]) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], shows: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
@@ -311,6 +311,7 @@ function show(mut p: schema.Piece, ty: string) {
     ilist.swap(p)
     ilist.call(p, shape == typekey.INT ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : "rt_text.quote", 2)
   } else {
+    p.shows.push(ty)
     ilist.call(p, SHOW + ty, 1)
   }
 }

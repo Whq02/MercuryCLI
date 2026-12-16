@@ -1,4 +1,5 @@
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  const before = b.wrote
   const known = methods.infer(t, b, s, id, expected)
   if (known != "") {
     return known
@@ -48,6 +49,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     const arg = kids[i + 1]
     const param = params[i]
     if (t.nodes[param].tag == tag.MUT_PARAM) {
+      b.wrote += 1
       if (b.byNode[param].ty == typekey.STRING) {
         b.appends.push(s.root)
         b.appends.push(id)
@@ -73,6 +75,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (kept[i] != "") {
       s.narrow.set(written[i], kept[i])
     }
+  }
+  if (b.wrote > before) {
+    b.writing.set(id, true)
   }
   b.byNode[id].target = b.byNode[decl].target
   b.byNode[id].ref = decl
