@@ -29,3 +29,10 @@ function stop(reason: int): int {
   }
   return rt_os.leave(70)
 }
+
+function some(value: int): int {
+  if (value == 0) {
+    return stop(2)
+  }
+  return value
+}

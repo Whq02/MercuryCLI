@@ -91,7 +91,9 @@ function integer(text: string): int {
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const note = b.byNode[id]
   if (note.target == builtin.LENGTH || note.target == builtin.SIZE) {
-    value(t, b, p, ast.memberReceiver(t, id))
+    const receiver = ast.memberReceiver(t, id)
+    value(t, b, p, receiver)
+    some(p, b.byNode[receiver].ty)
     raw(p, layout.LENGTH)
     return
   }
@@ -166,6 +168,12 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   value(t, b, p, offset)
   ilist.call(p, text ? "rt_search.at" : typekey.form(ty) == typekey.MAP ? "rt_lookup.at" : "rt_list.get", text ? 3 : 2)
+}
+
+function some(mut p: schema.Piece, ty: string) {
+  if (typekey.absent(ty)) {
+    ilist.call(p, "rt_fail.some", 1)
+  }
 }
 
 function raw(mut p: schema.Piece, offset: int) {

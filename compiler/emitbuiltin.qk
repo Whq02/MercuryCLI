@@ -13,7 +13,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       const codes = ast.entryValue(t, ast.callArguments(t, id)[0])
       if (b.byNode[codes].target == builtin.SLICE) {
-        emitexpr.value(t, b, p, receiver(t, codes))
+        subject(t, b, p, codes)
         operands(t, b, p, codes)
         if (ast.callArguments(t, codes).length == 1) {
           ilist.number(p, 0x7fffffffffffffff)
@@ -30,37 +30,37 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_num", "parse", 2)
     case builtin.SLICE:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       if (ast.callArguments(t, id).length == 1) {
         ilist.number(p, 0x7fffffffffffffff)
       }
       runtime(p, held(t, b, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
     case builtin.ENDS:
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       runtime(p, "rt_strings", "ends", 2)
     case builtin.SPLIT:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       runtime(p, "rt_strings", "split", 3)
     case builtin.CODE:
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       runtime(p, "rt_search", "code", 2)
     case builtin.LOWER:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       runtime(p, "rt_text", "lower", 2)
     case builtin.TRIM:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       ilist.number(p, 1)
       runtime(p, "rt_text", "trim", 3)
     case builtin.TRIM_END:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       ilist.number(p, 0)
       runtime(p, "rt_text", "trim", 3)
     case builtin.STARTS:
@@ -83,12 +83,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_list", "pop", 3)
     case builtin.JOIN:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       runtime(p, "rt_sequence", "join", 3)
     case builtin.GET:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       ilist.number(p, typekey.scalar(typekey.value(held(t, b, id))) ? 1 : 0)
       runtime(p, "rt_lookup", "get", 4)
@@ -98,7 +98,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       runtime(p, "rt_map", "set", 4)
     case builtin.HAS:
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       operands(t, b, p, id)
       runtime(p, "rt_lookup", "has", 2)
     case builtin.DELETE:
@@ -108,7 +108,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_map", "erase", 3)
     case builtin.KEYS:
       ilist.heap(p)
-      emitexpr.value(t, b, p, receiver(t, id))
+      subject(t, b, p, id)
       runtime(p, "rt_lookup", "keys", 2)
     case builtin.SYSTEM:
       emitexpr.stringValue(p, t.target.system)
@@ -182,6 +182,12 @@ function receiver(t: schema.Tree, id: int): int {
   return ast.memberReceiver(t, ast.callCallee(t, id))
 }
 
+function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const r = receiver(t, id)
+  emitexpr.value(t, b, p, r)
+  emitexpr.some(p, b.byNode[r].ty)
+}
+
 function held(t: schema.Tree, b: schema.Table, id: int): string {
   return typekey.base(b.byNode[receiver(t, id)].ty)
 }
@@ -194,7 +200,7 @@ function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int)
 
 function search(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, whole: string, offset: string) {
   const count = ast.callArguments(t, id).length
-  emitexpr.value(t, b, p, receiver(t, id))
+  subject(t, b, p, id)
   operands(t, b, p, id)
   runtime(p, "rt_search", count == 1 ? whole : offset, count + 1)
 }

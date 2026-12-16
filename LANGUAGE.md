@@ -128,7 +128,7 @@ A function reaches the machine only through a door, and names each door it or it
 
 ### It stops
 
-Index out of range, a field of `null`, division by zero: the program prints why to standard error and exits 70.
+Index out of range, a field or method of `null`, division by zero: the program prints why to standard error and exits 70.
 
 ## Refused
 

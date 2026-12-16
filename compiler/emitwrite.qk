@@ -35,11 +35,13 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   if (t.nodes[id].tag == tag.NAME) {
     ilist.heap(p)
     current(t, b, p, id)
+    emitexpr.some(p, b.byNode[id].ty)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
     ilist.dup(p)
     rebind(t, b, p, id)
   } else {
     const key = fetch(t, b, p, id)
+    emitexpr.some(p, b.byNode[id].ty)
     ilist.heap(p)
     ilist.swap(p)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
