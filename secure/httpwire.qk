@@ -72,7 +72,11 @@ function frame(authority: string, method: string, path: string, headers: Map<str
   if (method == "POST") {
     lines.push(`Content-Length: ${body.length}`)
   }
-  return bytes(lines.join("\r\n") + "\r\n\r\n" + body)
+  let out = bytes(`${lines.join("\r\n")}\r\n\r\n`)
+  for (let i = 0; i < body.length; i += 1) {
+    out.push(body.charCodeAt(i))
+  }
+  return out
 }
 
 function pinned(name: string, value: string): bool {
