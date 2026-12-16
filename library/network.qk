@@ -20,7 +20,7 @@ const CONNECT = 30000
 let held: Map<int, Held> = new Map()
 
 door function request(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
-  let h = open(target(r.url), r, true)
+  let h = dial(target(r.url), r, true)
   let parts: string[] = []
   while (!h.ended) {
     const got = pull(h)
@@ -35,8 +35,12 @@ function get(url: string): Response uses network fails Unreachable | TimedOut | 
   return request({ method: "GET", url })
 }
 
+function send(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return request(r)
+}
+
 door function stream(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
-  let h = open(target(r.url), r, false)
+  let h = dial(target(r.url), r, false)
   let cut = linecut.start()
   while (!h.ended && code(h) == 0) {
     const got = pull(h)
@@ -57,6 +61,10 @@ door function stream(r: Request): Stream uses network fails Unreachable | TimedO
   }
   const lines: Lines = { id, fd: h.fd, cut, ended: h.ended }
   return { status, headers, lines }
+}
+
+function open(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return stream(r)
 }
 
 function next(mut lines: Lines): string | null uses network fails TimedOut | Closed {
@@ -121,7 +129,7 @@ function release(h: Held) uses network {
   }
 }
 
-function open(at: Target, r: Request, whole: bool): Held uses network fails Unreachable | TimedOut | Untrusted | Closed {
+function dial(at: Target, r: Request, whole: bool): Held uses network fails Unreachable | TimedOut | Untrusted | Closed {
   const limit = timeout(r)
   const connect = limit < CONNECT ? limit : CONNECT
   let headers: Map<string, string> = new Map()

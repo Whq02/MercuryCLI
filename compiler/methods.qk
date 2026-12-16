@@ -123,7 +123,25 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (plain.env || timed.takes.length == 2) {
     return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
   }
-  let forms: overloads.Form[] = [{ name: op, takes: plain.takes, target: "#" + plain.name, gives: plain.gives }]
+  let forms: overloads.Form[] = []
+  const count = ast.callArguments(t, id).length
+  const space = op.slice(0, op.indexOf("."))
+  if (count != plain.takes.length && (timed.name == "" || count != timed.takes.length) && inputs.listed(space)) {
+    const own = bindings.found(b, op)
+    const written = own >= 0 && t.nodes[own].tag == tag.FN
+    const params = written ? t.nodes[t.nodes[own].kids[0]].kids : []
+    if (bindings.namespace(t, space) == "" || written && params.length == count) {
+      return ""
+    }
+    if (written) {
+      let takes: string[] = []
+      for (const param of params) {
+        takes.push(b.byNode[param].ty)
+      }
+      forms.push({ name: op, takes: takes, target: "#" + plain.name, gives: plain.gives })
+    }
+  }
+  forms.push({ name: op, takes: plain.takes, target: "#" + plain.name, gives: plain.gives })
   if (timed.name != "") {
     forms.push({ name: op, takes: timed.takes, target: "#" + timed.name, gives: timed.gives })
   }
