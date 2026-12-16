@@ -1,5 +1,23 @@
 function mark(ptr: int): int {
+  if (ptr != 0) {
+    const kind = load(load(ptr + rt_layout.SHAPE))
+    if (kind != rt_layout.STRING_TAG && kind != rt_layout.BOX_TAG) {
+      store(ptr + rt_layout.SHARED, 1)
+    }
+  }
+  return ptr
 }
 
 function unique(h: int, ptr: int): int {
+  if (ptr == 0 || load(ptr + rt_layout.SHARED) == 0) {
+    return ptr
+  }
+  const kind = load(load(ptr + rt_layout.SHAPE))
+  if (kind == rt_layout.INTS_TAG || kind == rt_layout.REFS_TAG) {
+    return rt_list.copy(h, ptr)
+  }
+  if (kind == rt_layout.MAP_INTS_TAG || kind == rt_layout.MAP_REFS_TAG) {
+    return rt_map.copy(h, ptr)
+  }
+  return rt_record.copy(h, ptr)
 }
