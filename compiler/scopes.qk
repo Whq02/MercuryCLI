@@ -127,10 +127,10 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
       if (positive && t.nodes[condition].target != "") {
         narrowed(t, s, left, t.nodes[condition].target)
       }
-    } else if (text == (positive ? "&&" : "||")) {
+    } else if (positive ? text == "&&" : text == "||") {
       branch(t, b, s, left, positive)
       branch(t, b, s, right, positive)
-    } else if (text == (positive ? "||" : "&&")) {
+    } else if (positive ? text == "||" : text == "&&") {
       const base = s.narrow
       branch(t, b, s, left, positive)
       const one = s.narrow

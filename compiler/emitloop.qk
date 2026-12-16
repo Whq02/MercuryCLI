@@ -318,8 +318,13 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       fallback = mark
     } else {
       ilist.load(p, held)
-      emitexpr.value(t, b, p, match)
-      emitop.binary(p, "!=", t.nodes[subject].ty)
+      const fixed = t.nodes[subject].ty == typekey.STRING ? emitop.short(t, match) : -1
+      if (fixed >= 0) {
+        emitop.spelled(p, t.nodes[fixed].text, "!=")
+      } else {
+        emitexpr.value(t, b, p, match)
+        emitop.binary(p, "!=", t.nodes[subject].ty)
+      }
       ilist.zero(p, mark)
     }
     if (t.nodes[body].kids.length > 0) {
