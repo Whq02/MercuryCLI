@@ -115,7 +115,7 @@ function main(args: string[]): int uses files, screen {
 ### Built in
 
 - string: `.length` `s[i]` (one byte, as a string) `.slice(a, b)` `.charCodeAt(i)` `.startsWith(p)` `.indexOf(p)` (`-1` when absent) `String(n)` `String.fromCharCode(n)` `String.fromCharCode(...bytes)` `parseInt(s)` (`int | null`)
-- list: `.length` `xs[i]` `.push(x)` `.pop()` (`T | null`) `.slice(a, b)` `.join(sep)`
+- list: `.length` `xs[i]` `.push(x)` `.pop()` (`T | null`) `.slice(a, b)` `.join(sep)` `.sort()` (int, bool, string or label items, strings by bytes, equal items keeping their order). `.sort` orders a `let` name, field or element in place and gives it; any other list it gives sorted, leaving that list as it was.
 - map: `new Map()` `.get(k)` (`V | null`) `.set(k, v)` `.has(k)` `.delete(k)` `.size` `.keys()`
 - Anything else is written in Quicksilver.
 

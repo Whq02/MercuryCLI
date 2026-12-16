@@ -27,7 +27,7 @@ function gather(h: int, path: int, state: int): int {
 function pack(h: int, items: int, size: int): int {
   const count = load(items + layout.LENGTH)
   const data = load(items + layout.DATA)
-  order(data, rt_heap.alloc(h, count * 8), count)
+  rt_sequence.order(h, data, count, 1)
   const packed = rt_text.make(h, size)
   let at = packed + layout.TEXT
   for (let i = 0; i < count; i += 1) {
@@ -75,31 +75,4 @@ function mkdir(h: int, path: int): int {
 
 function plain(path: int): bool {
   return rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH)
-}
-
-function order(items: int, spare: int, count: int) {
-  if (count > 1) {
-    const half = count / 2
-    order(items, spare, half)
-    order(items + half * 8, spare, count - half)
-    rt_bytes.copy(spare, items, count * 8)
-    let i = 0
-    let j = half
-    for (let k = 0; k < count; k += 1) {
-      if (j == count || (i < half && before(load(spare + i * 8), load(spare + j * 8)))) {
-        store(items + k * 8, load(spare + i * 8))
-        i += 1
-      } else {
-        store(items + k * 8, load(spare + j * 8))
-        j += 1
-      }
-    }
-  }
-}
-
-function before(left: int, right: int): bool {
-  const a = load(left + layout.LENGTH)
-  const b = load(right + layout.LENGTH)
-  const first = rt_bytes.compare(left + layout.TEXT + 1, right + layout.TEXT + 1, (a < b ? a : b) - 1)
-  return first < 0 || (first == 0 && a < b)
 }

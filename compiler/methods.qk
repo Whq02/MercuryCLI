@@ -43,7 +43,8 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       return typekey.VOID
     }
   }
-  const mutates = name == "push" || name == "pop" || name == "set" || name == "delete"
+  const kind = t.nodes[receiver].tag
+  const mutates = name == "push" || name == "pop" || name == "set" || name == "delete" || (name == "sort" && (kind == tag.NAME || kind == tag.MEMBER || kind == tag.INDEX))
   const found = mutates ? place.writable(t, b, s, receiver, false) : expressions.infer(t, b, s, receiver, "")
   if (found == "") {
     return typekey.VOID
@@ -189,6 +190,12 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
           diag.reject(t, b, id, "call join on a string list")
         }
         return apply(t, b, s, id, name, [typekey.STRING], builtin.JOIN, typekey.STRING)
+      case "sort":
+        const order = typekey.plain(t, b, item)
+        if (!typekey.scalar(order) && order != typekey.STRING) {
+          diag.reject(t, b, id, "call sort on an int, bool or string list")
+        }
+        return apply(t, b, s, id, name, [], builtin.SORT, ty)
     }
   }
   if (form == typekey.MAP) {
@@ -206,7 +213,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
     }
   }
-  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, includes, split; list push, pop, slice, join; map get, set, has, delete, keys")
+  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, includes, split; list push, pop, slice, join, sort; map get, set, has, delete, keys")
   return typekey.VOID
 }
 

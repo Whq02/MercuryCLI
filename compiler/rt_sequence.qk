@@ -49,3 +49,55 @@ function join(h: int, ptr: int, sep: int): int {
   }
   return out
 }
+
+function sort(h: int, ptr: int, owned: int): int {
+  const size = load(ptr + layout.LENGTH)
+  const skip = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 0 : -1
+  const data = load(ptr + layout.DATA)
+  let i = 1
+  while (i < size && !after(skip, load(data + i * 8 - 8), load(data + i * 8))) {
+    i += 1
+  }
+  if (i >= size) {
+    return ptr
+  }
+  const out = owned == 1 ? ptr : slice(h, ptr, 0, size)
+  order(h, load(out + layout.DATA), size, skip)
+  return out
+}
+
+function order(h: int, items: int, count: int, skip: int) {
+  const work = rt_heap.alloc(h, count * 8)
+  rt_bytes.copy(work, items, count * 8)
+  merge(skip, work, items, 0, count)
+}
+
+function merge(skip: int, from: int, into: int, low: int, high: int) {
+  if (high - low < 2) {
+    return
+  }
+  const middle = (low + high) >> 1
+  merge(skip, into, from, low, middle)
+  merge(skip, into, from, middle, high)
+  let left = low
+  let right = middle
+  for (let k = low; k < high; k += 1) {
+    if (right == high || (left < middle && !after(skip, load(from + left * 8), load(from + right * 8)))) {
+      store(into + k * 8, load(from + left * 8))
+      left += 1
+    } else {
+      store(into + k * 8, load(from + right * 8))
+      right += 1
+    }
+  }
+}
+
+function after(skip: int, a: int, b: int): bool {
+  if (skip < 0) {
+    return a > b
+  }
+  const m = load(a + layout.LENGTH)
+  const n = load(b + layout.LENGTH)
+  const first = rt_bytes.compare(a + layout.TEXT + skip, b + layout.TEXT + skip, (m < n ? m : n) - skip)
+  return first > 0 || (first == 0 && m > n)
+}

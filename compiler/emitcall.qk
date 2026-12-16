@@ -8,8 +8,11 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
         return true
       }
     }
-    if ((target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE) && (from < 0 || root(t, b, ast.memberReceiver(t, ast.callCallee(t, id))) == from)) {
-      return true
+    if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT) {
+      const changed = root(t, b, ast.memberReceiver(t, ast.callCallee(t, id)))
+      if (changed >= 0 && (from < 0 || changed == from)) {
+        return true
+      }
     }
   }
   for (const kid of t.nodes[id].kids) {
