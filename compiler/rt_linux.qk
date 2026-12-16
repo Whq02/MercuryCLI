@@ -151,21 +151,16 @@ function read(fd: int, ptr: int, size: int): int {
   return retrying(READ, fd, ptr, size, 0)
 }
 
-function screenMode(fd: int, saved: int): int {
-  return retrying(IOCTL, fd, 0x5401, saved, 0)
-}
-
-function screenHide(fd: int, saved: int): int {
-  const next = saved + 72
-  rt_bytes.copy(next, saved, 36)
-  store(next + 8, (load(next + 8) | 0x804b00000000) ^ 0x804b00000000)
-  store8(next + 22, 0)
-  store8(next + 23, 1)
-  return retrying(IOCTL, fd, 0x5404, next, 0)
-}
-
-function screenRestore(fd: int, saved: int): int {
-  return retrying(IOCTL, fd, 0x5403, saved, 0)
+function screen(fd: int, saved: int, how: int): int {
+  if (how == 1) {
+    const next = saved + 72
+    rt_bytes.copy(next, saved, 36)
+    store(next + 8, (load(next + 8) | 0x804b00000000) ^ 0x804b00000000)
+    store8(next + 22, 0)
+    store8(next + 23, 1)
+    return retrying(IOCTL, fd, 0x5404, next, 0)
+  }
+  return retrying(IOCTL, fd, how == 0 ? 0x5401 : 0x5403, saved, 0)
 }
 
 function close(fd: int): int {

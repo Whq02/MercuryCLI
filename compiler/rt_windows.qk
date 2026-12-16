@@ -73,16 +73,11 @@ function read(fd: int, ptr: int, size: int): int {
   return got
 }
 
-function screenMode(fd: int, saved: int): int {
-  return done(syscall(GET_CONSOLE_MODE, handle(fd), saved, 0, 0, 0, 0))
-}
-
-function screenHide(fd: int, saved: int): int {
-  return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xfffffff8, 0, 0, 0, 0))
-}
-
-function screenRestore(fd: int, saved: int): int {
-  return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xffffffff, 0, 0, 0, 0))
+function screen(fd: int, saved: int, how: int): int {
+  if (how == 0) {
+    return done(syscall(GET_CONSOLE_MODE, handle(fd), saved, 0, 0, 0, 0))
+  }
+  return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & (how == 1 ? 0xfffffff8 : 0xffffffff), 0, 0, 0, 0))
 }
 
 function close(fd: int): int {

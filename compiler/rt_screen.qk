@@ -46,21 +46,21 @@ function line(h: int): int {
 }
 
 function terminal(h: int): int {
-  return rt_os.screenMode(1, rt_heap.alloc(h, 160)) < 0 ? 0 : 1
+  return rt_os.screen(1, rt_heap.alloc(h, 160), 0) < 0 ? 0 : 1
 }
 
 function asking(h: int): int {
   const saved = rt_heap.alloc(h, 160)
-  return rt_os.screenMode(0, saved) < 0 || rt_os.screenMode(2, saved) < 0 ? 0 : 1
+  return rt_os.screen(0, saved, 0) < 0 || rt_os.screen(2, saved, 0) < 0 ? 0 : 1
 }
 
 function secret(h: int): int {
   const saved = rt_heap.alloc(h, 160)
-  if (rt_os.shield(h) < 0 || rt_os.screenMode(0, saved) < 0) {
+  if (rt_os.shield(h) < 0 || rt_os.screen(0, saved, 0) < 0) {
     return 0
   }
   const bytes = rt_heap.alloc(h, CHUNK)
-  if (rt_os.screenHide(0, saved) < 0) {
+  if (rt_os.screen(0, saved, 1) < 0) {
     return 0
   }
   const cell = saved + 152
@@ -87,7 +87,7 @@ function secret(h: int): int {
       size += 1
     }
   }
-  rt_os.screenRestore(0, saved)
+  rt_os.screen(0, saved, 2)
   const text = entered ? rt_text.from(h, bytes, size) : 0
   for (let i = 0; i < CHUNK; i += 8) {
     store(bytes + i, 0)
