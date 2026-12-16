@@ -100,8 +100,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       diag.reject(t, b, kids[i], i < kids.length - 1 ? "put _ in the last arm" : "remove _: the arms above match every value")
       return ""
     }
-    let inner = s
-    for (const each of parts.slice(0, parts.length - 1)) {
+    const tests = parts.slice(0, parts.length - 1)
+    let inner = plain == typekey.STRING ? selected(t, b, s, kids[0], tests) : s
+    for (const each of tests) {
       if (arms.length > 0) {
         record(t, b, inner, plain, arms, each, parts.length == 2, covered)
       } else if (!literal(t, b, s, plain, domain, each, covered)) {
@@ -143,6 +144,18 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     s.narrow = joined
   }
   return wanted
+}
+
+function selected(t: schema.Tree, b: schema.Table, s: schema.Scope, subject: int, tests: int[]): schema.Scope {
+  if (tests.length == 0 || t.nodes[subject].tag != tag.NAME) { return s }
+  const decl = b.byNode[subject].ref
+  if (decl < 0 || (t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.PARAM)) { return s }
+  let labels: string[] = []
+  for (const test of tests) {
+    if (test < 0 || t.nodes[test].tag != tag.STRING_LIT) { return s }
+    labels.push(t.nodes[test].text)
+  }
+  return scopes.narrowed(t, s, subject, typekey.labelled(labels))
 }
 
 function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: string, domain: string[], id: int, mut covered: Map<string, bool>): bool {

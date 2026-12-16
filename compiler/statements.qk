@@ -195,6 +195,7 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const domain = matching.labels(t, b, ty)
   let fallback = false
   let shared = false
+  let tests: int[] = []
   let covered: Map<string, bool> = new Map()
   for (const option of ast.switchStmtCases(t, id)) {
     const match = t.nodes[option].kids[0]
@@ -207,6 +208,11 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
     fallback = fallback || match == -1
     let inner = shared || match == -1 ? s : tagged.tested(t, b, s, subject, match)
+    if (plain == typekey.STRING && t.nodes[subject].tag == tag.NAME) {
+      if (!shared) { tests = [] }
+      tests.push(match)
+      inner = matching.selected(t, b, s, subject, tests)
+    }
     inner.switches += 1
     walk(t, b, inner, t.nodes[option].kids[1])
     shared = t.nodes[t.nodes[option].kids[1]].kids.length == 0
