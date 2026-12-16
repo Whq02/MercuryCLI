@@ -86,9 +86,8 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   if (ast.isDoor(t, s.fn)) {
     for (const root of t.roots) {
       if (t.nodes[root].tag == tag.MEMORY) {
-        const local = inner.names.get(t.nodes[root].name)
-        if (local != null && local == root) {
-          inner.names.delete(t.nodes[root].name)
+        if (scopes.local(t, inner, t.nodes[root].name) == root) {
+          scopes.add(t, inner, t.nodes[root].name, -1)
         }
       }
     }

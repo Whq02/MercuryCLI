@@ -1,11 +1,11 @@
 function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   const file = syntax.unit(t, t.nodes[id].tok)
-  let s: schema.Scope = { module: t.files[file].name, unit: file, root: id, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
+  let s: schema.Scope = { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0 }
   t.nodes[id].slot = 0
   if (ast.isDoor(t, id)) {
     for (const root of t.roots) {
       if (t.nodes[root].tag == tag.MEMORY && bindings.moduleOf(t, root) == s.module) {
-        s.names.set(t.nodes[root].name, root)
+        add(t, s, t.nodes[root].name, root)
       }
     }
   }
@@ -25,10 +25,39 @@ function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (kind != tag.CATCH && !(kind == tag.FOR_OF && name == "_")) {
     b.locals.push(id)
   }
-  s.names.set(t.nodes[id].name, id)
+  add(t, s, t.nodes[id].name, id)
   t.nodes[id].ty = ty
   t.nodes[id].slot = t.nodes[s.fn].slot
   t.nodes[s.fn].slot += 1
+}
+
+function add(mut t: schema.Tree, mut s: schema.Scope, word: int, decl: int) {
+  const at = s.top * 2
+  if (at < t.chain.length) {
+    t.chain[at] = word
+    t.chain[at + 1] = decl
+  } else {
+    t.chain.push(word)
+    t.chain.push(decl)
+  }
+  while (t.heads.length <= word) {
+    t.heads.push(-1)
+  }
+  if (word >= 0) {
+    t.heads[word] = s.top
+  }
+  s.top += 1
+}
+
+function local(t: schema.Tree, s: schema.Scope, word: int): int {
+  let at = word < 0 || word >= t.heads.length ? -1 : t.heads[word]
+  if (at >= s.top || at >= 0 && t.chain[at * 2] != word) {
+    at = s.top - 1
+    while (at >= 0 && t.chain[at * 2] != word) {
+      at -= 1
+    }
+  }
+  return at < 0 ? -1 : t.chain[at * 2 + 1]
 }
 
 function reserved(word: string): bool {
@@ -108,8 +137,8 @@ function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): s
 }
 
 function narrowed(t: schema.Tree, s: schema.Scope, subject: int, ty: string): schema.Scope {
-  const decl = t.nodes[subject].tag == tag.NAME ? s.names.get(t.nodes[subject].name) : null
-  if (decl == null) {
+  const decl = t.nodes[subject].tag == tag.NAME ? local(t, s, t.nodes[subject].name) : -1
+  if (decl < 0) {
     return s
   }
   let next = s
@@ -135,8 +164,8 @@ function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, ri
   if (t.nodes[subject].tag != tag.NAME || t.nodes[text].tag != tag.STRING_LIT) {
     return s
   }
-  const decl = s.names.get(t.nodes[subject].name)
-  if (decl == null) {
+  const decl = local(t, s, t.nodes[subject].name)
+  if (decl < 0) {
     return s
   }
   const narrowed = s.narrow.get(decl)

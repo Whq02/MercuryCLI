@@ -111,7 +111,7 @@ function declareConstant(mut t: schema.Tree, mut b: schema.Table, id: int, modul
     diag.reject(t, b, wrong, fixed ? "write a literal here: a top-level const holds only literals" : "write a literal here: a top-level let starts as a literal")
     return
   }
-  let s: schema.Scope = { module: module, unit: bindings.unit(t, module), root: id, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
+  let s: schema.Scope = { module: module, unit: bindings.unit(t, module), root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0 }
   const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, module)
   const actual = records.initial(t, b, s, value, declared)
   t.nodes[id].ty = declared == "" ? actual : declared
