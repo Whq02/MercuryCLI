@@ -1,0 +1,726 @@
+type Box = { kind: string, id: int, offset: int, marker: string, size: int, shown: bool, filled: bool, mark: string, number: int }
+
+type Mark = { mark: string, number: int, end: int }
+
+type Stream = { width: int, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
+
+function start(width: int): Stream {
+  return { width: width, parts: [], boxes: [], leaf: "", lines: [], fence: null, aligns: [], held: 0, blank: false, under: [], said: false, ids: 0, out: [], fed: 0, seen: -1, wide: 0, kept: [] }
+}
+
+function feed(mut s: Stream, chunk: string): string[] {
+  let from = 0
+  let cut = chunk.indexOf("\n")
+  while (cut >= 0) {
+    s.parts.push(chunk.slice(from, cut))
+    const whole = s.parts.join("")
+    s.parts = []
+    line(s, wrap.plain(whole), false)
+    s.fed += 1
+    from = cut + 1
+    cut = chunk.indexOf("\n", from)
+  }
+  if (from < chunk.length) {
+    s.parts.push(chunk.slice(from, chunk.length))
+  }
+  return take(s)
+}
+
+function draft(mut s: Stream): string[] {
+  if (s.leaf != "table" || s.seen != s.fed || s.wide != s.width) {
+    let copy = s
+    s.kept = flush(copy, true)
+    s.seen = s.fed
+    s.wide = s.width
+  }
+  return s.kept
+}
+
+function finish(mut s: Stream): string[] {
+  return flush(s, false)
+}
+
+function flush(mut s: Stream, partial: bool): string[] {
+  const rest = s.parts.join("")
+  s.parts = []
+  if (rest.length > 0) {
+    line(s, wrap.plain(partial ? rest.slice(0, rest.length - utf8.pending(rest)) : rest), partial)
+  }
+  shut(s, 0)
+  return take(s)
+}
+
+function take(mut s: Stream): string[] {
+  const done = s.out
+  s.out = []
+  return done
+}
+
+function line(mut s: Stream, raw: string, partial: bool) {
+  if (partial && s.leaf == "table") {
+    return
+  }
+  let text = raw
+  let pos = 0
+  let depth = 0
+  let going = true
+  while (going && depth < s.boxes.length) {
+    text = spread(text, pos)
+    const ind = indent(text, pos)
+    const b = s.boxes[depth]
+    if (b.kind == "quote") {
+      going = ind < 4 && at(text, pos + ind) == 62
+      if (going) {
+        pos += ind + 1
+        text = spread(text, pos)
+        if (at(text, pos) == 32) {
+          pos += 1
+        }
+      }
+    } else if (blank(text, pos)) {
+      going = b.filled
+    } else {
+      going = ind >= b.offset
+      if (going) {
+        pos += b.offset
+      }
+    }
+    if (going) {
+      depth += 1
+    }
+  }
+  text = spread(text, pos)
+  const all = depth == s.boxes.length
+  const empty = blank(text, pos)
+  if (!empty) {
+    for (let i = 0; i < depth; i += 1) {
+      s.boxes[i].filled = true
+    }
+  }
+  if (all && s.leaf == "fence") {
+    const f = s.fence
+    if (f != null) {
+      const rest = text.slice(pos, text.length)
+      if (fence.closes(f, rest)) {
+        show(s, fence.foot(f))
+        s.leaf = ""
+        s.fence = null
+      } else if (!partial || !fence.closing(f, rest)) {
+        show(s, fence.code(fence.strip(f, rest)))
+      }
+    }
+    return
+  }
+  if (all && s.leaf == "code" && (empty || indent(text, pos) > 3)) {
+    if (empty) {
+      s.held += 1
+    } else {
+      code(s, text.slice(pos + 4, text.length))
+    }
+    return
+  }
+  if (partial && hold(text, pos)) {
+    return
+  }
+  const lazy = s.leaf == "paragraph"
+  let made = false
+  while (true) {
+    text = spread(text, pos)
+    const ind = indent(text, pos)
+    const p = pos + ind
+    const para = !made && all && lazy && !empty && ind < 4
+    if (ind < 4 && at(text, p) == 62) {
+      shut(s, depth)
+      pos = p + 1
+      text = spread(text, pos)
+      if (at(text, pos) == 32) {
+        pos += 1
+      }
+      s.boxes.push({ kind: "quote", id: s.ids, offset: 0, marker: "", size: 2, shown: true, filled: true, mark: "", number: 0 })
+      s.ids += 1
+      depth = s.boxes.length
+      made = true
+      continue
+    }
+    const level = ind < 4 ? hashes(text, p) : 0
+    if (level > 0) {
+      shut(s, depth)
+      heading(s, level, title(text, p + level))
+      return
+    }
+    const f = ind < 4 ? fence.open(text.slice(pos, text.length)) : null
+    if (f != null) {
+      shut(s, depth)
+      s.leaf = "fence"
+      s.fence = f
+      show(s, fence.head(f))
+      return
+    }
+    const under = para ? underline(text, p) : 0
+    if (under > 0) {
+      const lines = s.lines
+      s.leaf = ""
+      s.lines = []
+      heading(s, under, lines.join("\n"))
+      return
+    }
+    if (ind < 4 && rule(text, p)) {
+      shut(s, depth)
+      show(s, style.paint(repeat("─", room(s)), style.role("dim")))
+      return
+    }
+    const m = ind < 4 ? opener(text, p, para) : null
+    if (m != null) {
+      const sibling = depth < s.boxes.length && s.boxes[depth].kind == "item" && s.boxes[depth].mark == m.mark
+      const number = sibling ? s.boxes[depth].number + 1 : m.number
+      shut(s, depth)
+      text = spread(text, m.end)
+      const gap = indent(text, m.end)
+      const bare = blank(text, m.end)
+      const pad = bare || gap > 4 ? 1 : gap
+      pos = m.end + (bare ? gap : pad)
+      s.boxes.push(item(s, m.mark, number, ind + m.end - p + pad, !bare))
+      s.ids += 1
+      depth = s.boxes.length
+      made = true
+      continue
+    }
+    if (ind > 3 && !lazy && !blank(text, pos)) {
+      shut(s, depth)
+      s.leaf = "code"
+      code(s, text.slice(pos + 4, text.length))
+      return
+    }
+    const aligns = para ? delimiter(text, p) : []
+    if (aligns.length > 0 && split(s.lines[s.lines.length - 1]).length == aligns.length) {
+      const head = s.lines[s.lines.length - 1]
+      const before = s.lines.slice(0, s.lines.length - 1)
+      s.leaf = ""
+      s.lines = []
+      if (before.length > 0) {
+        paragraph(s, before)
+      }
+      s.leaf = "table"
+      s.lines = [head]
+      s.aligns = aligns
+      return
+    }
+    break
+  }
+  const rest = blank(text, pos)
+  if (!made && !all && lazy && !rest) {
+    s.lines.push(strip(text, pos))
+    return
+  }
+  if (!all || rest || s.leaf != "paragraph" && s.leaf != "table") {
+    shut(s, depth)
+  }
+  if (rest) {
+    if (!made) {
+      s.blank = true
+      s.under = ids(s)
+    }
+    return
+  }
+  if (s.leaf == "") {
+    s.leaf = "paragraph"
+  }
+  s.lines.push(strip(text, pos))
+}
+
+function shut(mut s: Stream, depth: int) {
+  const leaf = s.leaf
+  const lines = s.lines
+  s.leaf = ""
+  s.lines = []
+  if (leaf == "paragraph") {
+    paragraph(s, lines)
+  } else if (leaf == "table") {
+    table(s, lines)
+  } else if (leaf == "fence") {
+    const f = s.fence
+    if (f != null) {
+      show(s, fence.foot(f))
+    }
+  } else if (leaf == "code" && s.held > 0) {
+    s.blank = true
+    s.under = ids(s)
+  }
+  s.fence = null
+  s.held = 0
+  while (s.boxes.length > depth) {
+    if (!s.boxes[s.boxes.length - 1].shown) {
+      put(s, "")
+    }
+    s.boxes.pop()
+  }
+}
+
+function item(s: Stream, mark: string, number: int, offset: int, filled: bool): Box {
+  let level = 0
+  for (const b of s.boxes) {
+    if (b.kind == "item") {
+      level += 1
+    }
+  }
+  const bullet = mark == "." || mark == ")" ? String(number) + mark + " " : level % 2 == 0 ? "• " : "◦ "
+  return { kind: "item", id: s.ids, offset: offset, marker: bullet, size: wrap.width(bullet), shown: false, filled: filled, mark: mark, number: number }
+}
+
+function ids(s: Stream): int[] {
+  let found: int[] = []
+  for (const b of s.boxes) {
+    found.push(b.id)
+  }
+  return found
+}
+
+function room(s: Stream): int {
+  const width = s.width < 1 ? 1 : s.width
+  let left = width
+  for (const b of s.boxes) {
+    left -= b.size
+  }
+  return left < (width + 1) / 2 ? (width + 1) / 2 : left
+}
+
+function bar(): string {
+  return style.paint("│", style.role("dim"))
+}
+
+function put(mut s: Stream, row: string) {
+  const width = s.width < 1 ? 1 : s.width
+  const limit = width - room(s)
+  if (s.blank && s.said) {
+    let gap = ""
+    let kept = ""
+    for (let i = 0; i < s.boxes.length && i < s.under.length && s.boxes[i].id == s.under[i]; i += 1) {
+      if (s.boxes[i].kind == "quote") {
+        kept = gap + bar()
+        gap = kept + " "
+      } else {
+        gap += repeat(" ", s.boxes[i].size)
+      }
+    }
+    s.out.push(trimmed(kept, limit))
+  }
+  s.blank = false
+  s.said = true
+  let lead = ""
+  for (let i = 0; i < s.boxes.length; i += 1) {
+    if (s.boxes[i].kind == "quote") {
+      lead += bar() + " "
+    } else if (s.boxes[i].shown) {
+      lead += repeat(" ", s.boxes[i].size)
+    } else {
+      lead += s.boxes[i].marker
+      s.boxes[i].shown = true
+    }
+  }
+  const full = trimmed(lead, limit) + row
+  s.out.push(wrap.width(full) > width ? wrap.clip(full, width, "…") : full)
+}
+
+function trimmed(lead: string, limit: int): string {
+  return wrap.width(lead) > limit ? wrap.clip(lead, limit, "") : lead
+}
+
+function show(mut s: Stream, text: string) {
+  const found = wrap.lines(text, room(s))
+  if (found.length == 0) {
+    put(s, "")
+  }
+  for (const row of found) {
+    put(s, row)
+  }
+}
+
+function code(mut s: Stream, text: string) {
+  while (s.held > 0) {
+    s.held -= 1
+    put(s, "")
+  }
+  const space = room(s)
+  const margin = repeat(" ", space > 8 ? 4 : space / 2)
+  const found = wrap.lines(fence.code(text), space - margin.length)
+  if (found.length == 0) {
+    put(s, "")
+  }
+  for (const row of found) {
+    put(s, margin + row)
+  }
+}
+
+function paragraph(mut s: Stream, lines: string[]) {
+  show(s, quoted(s, paint(markdowninline.spans(lines.join("\n")), style.plain())))
+}
+
+function heading(mut s: Stream, level: int, text: string) {
+  show(s, quoted(s, paint(markdowninline.spans(text), level == 1 ? style.role("title") : style.role("heading"))))
+}
+
+function quoted(s: Stream, text: string): string {
+  for (const b of s.boxes) {
+    if (b.kind == "quote") {
+      return style.paint(text, style.role("quote"))
+    }
+  }
+  return text
+}
+
+function paint(spans: markdowninline.Span[], base: style.Style): string {
+  let parts: string[] = []
+  let url = ""
+  let label = ""
+  for (const p of spans) {
+    if (p.link != url) {
+      parts.push(source(url, label))
+      url = p.link
+      label = ""
+    }
+    let piece = p.text
+    if (p.code) {
+      piece = style.paint(piece, style.role("code"))
+    }
+    if (p.strike) {
+      piece = style.paint(piece, style.role("strike"))
+    }
+    if (p.emphasis) {
+      piece = style.paint(piece, style.role("emphasis"))
+    }
+    if (p.strong) {
+      piece = style.paint(piece, style.role("strong"))
+    }
+    if (url != "") {
+      piece = style.link(style.paint(piece, style.role("link")), url)
+      label += p.text
+    }
+    parts.push(piece)
+  }
+  parts.push(source(url, label))
+  return style.paint(parts.join(""), base)
+}
+
+function source(url: string, label: string): string {
+  if (url == "" || url == label || url == "mailto:" + label || url == "http://" + label) {
+    return ""
+  }
+  return style.paint(" (" + url + ")", style.role("dim"))
+}
+
+function table(mut s: Stream, rows: string[]) {
+  const n = s.aligns.length
+  let grid: string[][] = []
+  let widths: int[] = []
+  for (let c = 0; c < n; c += 1) {
+    widths.push(1)
+  }
+  for (let r = 0; r < rows.length; r += 1) {
+    const found = split(rows[r])
+    let row: string[] = []
+    for (let c = 0; c < n; c += 1) {
+      const cell = paint(markdowninline.spans(c < found.length ? found[c] : ""), r == 0 ? style.role("strong") : style.plain())
+      const w = wrap.width(cell)
+      if (w > widths[c]) {
+        widths[c] = w
+      }
+      row.push(cell)
+    }
+    grid.push(row)
+  }
+  const space = room(s)
+  let total = 3 * n + 1
+  for (const w of widths) {
+    total += w
+  }
+  while (total > space) {
+    let wide = 0
+    for (let c = 1; c < n; c += 1) {
+      if (widths[c] > widths[wide]) {
+        wide = c
+      }
+    }
+    if (widths[wide] < 2) {
+      break
+    }
+    widths[wide] -= 1
+    total -= 1
+  }
+  border(s, "┌", "┬", "┐", widths)
+  for (let r = 0; r < grid.length; r += 1) {
+    let lists: string[][] = []
+    let height = 1
+    for (let c = 0; c < n; c += 1) {
+      const found = wrap.lines(grid[r][c], widths[c])
+      if (found.length > height) {
+        height = found.length
+      }
+      lists.push(found)
+    }
+    for (let k = 0; k < height; k += 1) {
+      let row = bar()
+      for (let c = 0; c < n; c += 1) {
+        row += " " + pad(k < lists[c].length ? lists[c][k] : "", widths[c], s.aligns[c]) + " " + bar()
+      }
+      fit(s, row)
+    }
+    if (r == 0 && grid.length > 1) {
+      border(s, "├", "┼", "┤", widths)
+    }
+  }
+  border(s, "└", "┴", "┘", widths)
+}
+
+function border(mut s: Stream, left: string, middle: string, right: string, widths: int[]) {
+  let row = left
+  for (let c = 0; c < widths.length; c += 1) {
+    if (c > 0) {
+      row += middle
+    }
+    row += repeat("─", widths[c] + 2)
+  }
+  fit(s, style.paint(row + right, style.role("dim")))
+}
+
+function fit(mut s: Stream, row: string) {
+  const space = room(s)
+  put(s, wrap.width(row) > space ? wrap.clip(row, space, "…") : row)
+}
+
+function pad(text: string, width: int, align: string): string {
+  const gap = width - wrap.width(text)
+  if (align == "right") {
+    return repeat(" ", gap) + text
+  }
+  if (align == "center") {
+    return repeat(" ", gap / 2) + text + repeat(" ", gap - gap / 2)
+  }
+  return text + repeat(" ", gap)
+}
+
+function split(row: string): string[] {
+  let found: string[] = []
+  let i = 0
+  while (at(row, i) == 32 || at(row, i) == 9) {
+    i += 1
+  }
+  if (at(row, i) == 124) {
+    i += 1
+  }
+  let cell = ""
+  let begin = i
+  while (i < row.length) {
+    const c = row.charCodeAt(i)
+    if (c == 92 && at(row, i + 1) == 124) {
+      cell += row.slice(begin, i) + "|"
+      i += 2
+      begin = i
+    } else if (c == 124) {
+      found.push(trim(cell + row.slice(begin, i)))
+      cell = ""
+      i += 1
+      begin = i
+      if (blank(row, i)) {
+        return found
+      }
+    } else {
+      i += 1
+    }
+  }
+  found.push(trim(cell + row.slice(begin, i)))
+  return found
+}
+
+function delimiter(text: string, from: int): string[] {
+  let aligns: string[] = []
+  for (const cell of split(text.slice(from, text.length))) {
+    const left = at(cell, 0) == 58
+    const right = cell.length > 1 && at(cell, cell.length - 1) == 58
+    let i = left ? 1 : 0
+    const end = right ? cell.length - 1 : cell.length
+    if (i >= end) {
+      return []
+    }
+    while (i < end) {
+      if (cell.charCodeAt(i) != 45) {
+        return []
+      }
+      i += 1
+    }
+    aligns.push(left && right ? "center" : right ? "right" : left ? "left" : "")
+  }
+  return aligns
+}
+
+function opener(text: string, from: int, para: bool): Mark | null {
+  const c = at(text, from)
+  let end = from
+  let number = 0
+  if (c == 42 || c == 43 || c == 45) {
+    end += 1
+  } else {
+    while (end - from < 9 && at(text, end) >= 48 && at(text, end) <= 57) {
+      number = number * 10 + at(text, end) - 48
+      end += 1
+    }
+    const d = at(text, end)
+    if (end == from || d != 46 && d != 41) {
+      return null
+    }
+    end += 1
+  }
+  const after = at(text, end)
+  if (after != -1 && after != 32 && after != 9) {
+    return null
+  }
+  const mark = text.slice(end - 1, end)
+  if (para && (blank(text, end) || (mark == "." || mark == ")") && number != 1)) {
+    return null
+  }
+  return { mark: mark, number: number, end: end }
+}
+
+function hashes(text: string, from: int): int {
+  let i = from
+  while (at(text, i) == 35) {
+    i += 1
+  }
+  const c = at(text, i)
+  return i > from && i - from < 7 && (c == -1 || c == 32 || c == 9) ? i - from : 0
+}
+
+function title(text: string, from: int): string {
+  let end = text.length
+  while (end > from && (at(text, end - 1) == 32 || at(text, end - 1) == 9)) {
+    end -= 1
+  }
+  let cut = end
+  while (cut > from && at(text, cut - 1) == 35) {
+    cut -= 1
+  }
+  if (cut < end && (cut == from || at(text, cut - 1) == 32 || at(text, cut - 1) == 9)) {
+    end = cut
+  }
+  return trim(text.slice(from, end))
+}
+
+function rule(text: string, from: int): bool {
+  const c = at(text, from)
+  if (c != 42 && c != 45 && c != 95) {
+    return false
+  }
+  let n = 0
+  for (let i = from; i < text.length; i += 1) {
+    const d = text.charCodeAt(i)
+    if (d == c) {
+      n += 1
+    } else if (d != 32 && d != 9) {
+      return false
+    }
+  }
+  return n > 2
+}
+
+function underline(text: string, from: int): int {
+  const c = at(text, from)
+  if (c != 61 && c != 45) {
+    return 0
+  }
+  let i = from
+  while (at(text, i) == c) {
+    i += 1
+  }
+  if (!blank(text, i)) {
+    return 0
+  }
+  return c == 61 ? 1 : 2
+}
+
+function hold(text: string, from: int): bool {
+  let i = from
+  while (at(text, i) == 32) {
+    i += 1
+  }
+  let digits = i
+  while (at(text, digits) >= 48 && at(text, digits) <= 57) {
+    digits += 1
+  }
+  if (digits > i) {
+    const c = at(text, digits)
+    return c == -1 || (c == 46 || c == 41) && digits + 1 == text.length
+  }
+  while (i < text.length && sign(text.charCodeAt(i))) {
+    i += 1
+  }
+  return i == text.length || fence.opening(text.slice(from, text.length))
+}
+
+function sign(c: int): bool {
+  return c == 32 || c == 9 || c == 35 || c == 62 || c == 45 || c == 42 || c == 43 || c == 61 || c == 95 || c == 124 || c == 58 || c == 96 || c == 126
+}
+
+function spread(text: string, from: int): string {
+  let i = from
+  while (at(text, i) == 32) {
+    i += 1
+  }
+  if (at(text, i) != 9) {
+    return text
+  }
+  let parts: string[] = [text.slice(0, i)]
+  let column = i
+  while (at(text, i) == 32 || at(text, i) == 9) {
+    const n = at(text, i) == 9 ? 4 - column % 4 : 1
+    parts.push(repeat(" ", n))
+    column += n
+    i += 1
+  }
+  parts.push(text.slice(i, text.length))
+  return parts.join("")
+}
+
+function indent(text: string, from: int): int {
+  let i = from
+  while (at(text, i) == 32) {
+    i += 1
+  }
+  return i - from
+}
+
+function blank(text: string, from: int): bool {
+  for (let i = from; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c != 32 && c != 9) {
+      return false
+    }
+  }
+  return true
+}
+
+function strip(text: string, from: int): string {
+  let i = from
+  while (at(text, i) == 32 || at(text, i) == 9) {
+    i += 1
+  }
+  return text.slice(i, text.length)
+}
+
+function trim(text: string): string {
+  let end = text.length
+  while (end > 0 && (at(text, end - 1) == 32 || at(text, end - 1) == 9)) {
+    end -= 1
+  }
+  return strip(text.slice(0, end), 0)
+}
+
+function repeat(piece: string, n: int): string {
+  let parts: string[] = []
+  for (let i = 0; i < n; i += 1) {
+    parts.push(piece)
+  }
+  return parts.join("")
+}
+
+function at(text: string, i: int): int {
+  return i < text.length ? text.charCodeAt(i) : -1
+}
