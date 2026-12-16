@@ -843,7 +843,7 @@ function check(mut a: schema.Code, mut s: Stack, handler: int) {
 
 function settle(mut a: schema.Code, mut s: Stack, reg: int) {
   const item = take(a, s, 0)
-  place(a, s, item, reg)
+  if (!aimed(a, s, item, reg, 0)) { place(a, s, item, reg) }
   s.held = 0
   s.live = false
 }

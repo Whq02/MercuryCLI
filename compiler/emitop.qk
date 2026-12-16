@@ -1,3 +1,30 @@
+function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, label: int, sense: bool) {
+  const op = t.nodes[id].text
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].convert != 0) {
+    emitexpr.value(t, b, p, id)
+  } else if (t.nodes[id].tag == tag.BINARY && (op == "&&" || op == "||")) {
+    if ((op == "||") == sense) {
+      test(t, b, p, kids[0], label, sense)
+    } else {
+      const skip = ilist.label(p)
+      test(t, b, p, kids[0], skip, !sense)
+      test(t, b, p, kids[1], label, sense)
+      ilist.here(p, skip)
+      return
+    }
+    test(t, b, p, kids[1], label, sense)
+    return
+  } else if (t.nodes[id].tag == tag.UNARY && op == "!") {
+    test(t, b, p, kids[0], label, !sense)
+    return
+  } else {
+    emitexpr.value(t, b, p, id)
+  }
+  if (sense) { ilist.unary(p, "!") }
+  ilist.zero(p, label)
+}
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const op = t.nodes[id].text
   if (t.nodes[id].tag == tag.UNARY) {
@@ -11,8 +38,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (t.nodes[id].tag == tag.TERNARY) {
     const no = ilist.label(p)
     const done = ilist.label(p)
-    emitexpr.value(t, b, p, t.nodes[id].kids[0])
-    ilist.zero(p, no)
+    test(t, b, p, t.nodes[id].kids[0], no, false)
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
     ilist.jump(p, done)
     ilist.here(p, no)

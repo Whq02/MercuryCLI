@@ -63,8 +63,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const skip = ilist.label(p)
-  emitexpr.value(t, b, p, t.nodes[id].kids[0])
-  ilist.zero(p, skip)
+  emitop.test(t, b, p, t.nodes[id].kids[0], skip, false)
   walk(t, b, p, t.nodes[id].kids[1])
   const other = t.nodes[id].kids[2]
   if (other == -1) {

@@ -29,8 +29,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition:
   const done = ilist.label(p)
   ilist.here(p, top)
   if (condition != -1) {
-    emitexpr.value(t, b, p, condition)
-    ilist.zero(p, done)
+    emitop.test(t, b, p, condition, done, false)
   }
   enclose(t, b, p, body, next, done)
   if (step != -1) {
