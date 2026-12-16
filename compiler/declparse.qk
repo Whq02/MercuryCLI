@@ -176,6 +176,7 @@ function generics(mut t: schema.Tree): int[] {
     going = syntax.eat(t, ",")
   }
   if (open) {
+    t.generic = true
     close(t)
   }
   return found
@@ -290,6 +291,7 @@ function plain(mut t: schema.Tree): string {
         spelling = typekey.named(word, t.tokens[member].text)
       }
       if (syntax.eat(t, "<")) {
+        t.generic = true
         let args: string[] = [spell(t)]
         while (t.error == "" && syntax.eat(t, ",")) {
           args.push(spell(t))

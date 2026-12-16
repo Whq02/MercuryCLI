@@ -36,8 +36,8 @@ function lower(t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[
       }
     }
   }
-  for (let id = 0; id < t.nodes.length; id += 1) {
-    if (t.nodes[id].tag == tag.ARROW && codes.has(closures.ARROW + String(id))) {
+  for (const id of t.arrows) {
+    if (codes.has(closures.ARROW + String(id))) {
       diag.reject(t, b, id, "write a declared function for this arrow: in a program that spawns, only a declared function waits or uses a door")
     }
   }

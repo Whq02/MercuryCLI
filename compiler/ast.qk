@@ -1,5 +1,10 @@
 function add(mut t: schema.Tree, kind: string, text: string, tok: int, kids: int[]): int {
   const id = t.nodes.length
+  if (kind == tag.ARROW) {
+    t.arrows.push(id)
+  } else if (kind == tag.ARM) {
+    t.arms.push(id)
+  }
   t.nodes.push({ tag: kind, text: text, tok: tok, kids: kids, name: names.span(t, text, 0, text.length) })
   return id
 }

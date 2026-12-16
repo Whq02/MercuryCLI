@@ -17,8 +17,8 @@ function program(t: schema.Tree, mut b: schema.Table): schema.Program {
   if (lets.length > 0) {
     functions.push(made(t, b, lets))
   }
-  for (let arm = 0; arm < t.nodes.length; arm += 1) {
-    if (t.nodes[arm].tag == tag.ARM && b.byNode[arm].ty != "") {
+  for (const arm of t.arms) {
+    if (b.byNode[arm].ty != "") {
       let keys: int[] = []
       let heap: bool[] = []
       for (const field of t.nodes[arm].kids) {

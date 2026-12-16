@@ -180,8 +180,8 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mut shapes: schema.Shape[]) {
-  for (let id = 0; id < t.nodes.length; id += 1) {
-    if (t.nodes[id].tag == tag.ARROW && b.byNode[id].ty != "" && (b.byNode[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)) {
+  for (const id of t.arrows) {
+    if (b.byNode[id].ty != "" && (b.byNode[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)) {
       const held = captures(t, b, id)
       let keys: int[] = [-1]
       let heap: bool[] = [false]
@@ -243,12 +243,9 @@ function gather(t: schema.Tree, b: schema.Table, fn: int, id: int, mut held: int
   }
   const ref = b.byNode[id].ref
   if (t.nodes[id].tag == tag.NAME && ref >= 0 && captured(t, b, fn, ref)) {
-    for (const each of held) {
-      if (each == ref) {
-        return
-      }
+    if (!held.includes(ref)) {
+      held.push(ref)
     }
-    held.push(ref)
   }
   for (const kid of t.nodes[id].kids) {
     gather(t, b, fn, kid, held)
