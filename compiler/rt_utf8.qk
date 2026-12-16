@@ -1,0 +1,85 @@
+function decode(text: int, at: int): int {
+  const base = text + layout.TEXT
+  const lead = load8(base + at)
+  if (lead < 0x80) {
+    return (lead << 3) | 1
+  }
+  if (lead < 0xc2 || lead > 0xf4) {
+    return -1
+  }
+  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+  const length = load(text + layout.LENGTH)
+  let low = lead == 0xe0 ? 0xa0 : lead == 0xf0 ? 0x90 : 0x80
+  let high = lead == 0xed ? 0x9f : lead == 0xf4 ? 0x8f : 0xbf
+  let value = lead & (0xff >> (size + 1))
+  let i = 1
+  while (i < size) {
+    if (at + i >= length) {
+      return 0 - i
+    }
+    const c = load8(base + at + i)
+    if (c < low || c > high) {
+      return 0 - i
+    }
+    value = (value << 6) | (c & 0x3f)
+    low = 0x80
+    high = 0xbf
+    i += 1
+  }
+  return (value << 3) | size
+}
+
+function unit(h: int, text: int, at: int): int {
+  const found = decode(text, at)
+  return rt_text.from(h, text + layout.TEXT + at, found < 0 ? 0 - found : found & 7)
+}
+
+function point(text: int, at: int): int {
+  if (at < 0 || at >= load(text + layout.LENGTH)) {
+    return rt_fail.stop(1)
+  }
+  const found = decode(text, at)
+  return found < 0 ? 0xfffd : found >> 3
+}
+
+function encode(h: int, value: int): int {
+  if (value < 0 || value > 0x10ffff) {
+    return rt_fail.stop(10)
+  }
+  const scalar = value >= 0xd800 && value < 0xe000 ? 0xfffd : value
+  const size = scalar < 0x80 ? 1 : scalar < 0x800 ? 2 : scalar < 0x10000 ? 3 : 4
+  const out = rt_text.make(h, size)
+  const base = out + layout.TEXT
+  let rest = scalar
+  let i = size - 1
+  while (i > 0) {
+    store8(base + i, 0x80 | (rest & 0x3f))
+    rest = rest >> 6
+    i -= 1
+  }
+  store8(base, size == 1 ? rest : ((0xff00 >> size) & 0xff) | rest)
+  return out
+}
+
+function byte(h: int, value: int): int {
+  if (value < 0 || value > 255) {
+    return rt_fail.stop(9)
+  }
+  return rt_search.character(h, value)
+}
+
+function charAt(h: int, text: int, index: int): int {
+  if (index < 0 || index >= load(text + layout.LENGTH)) {
+    return literal("")
+  }
+  return rt_search.character(h, load8(text + layout.TEXT + index))
+}
+
+function at(h: int, text: int, index: int): int {
+  const length = load(text + layout.LENGTH)
+  const place = index < 0 ? index + length : index
+  if (place < 0 || place >= length) {
+    return 0
+  }
+  return rt_search.character(h, load8(text + layout.TEXT + place))
+}

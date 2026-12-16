@@ -27,6 +27,10 @@ function stop(reason: int): int {
       rt_stream.send(2, literal("random unavailable\n") + layout.TEXT, 19)
     case 8:
       rt_stream.send(2, literal("receive max below 1\n") + layout.TEXT, 20)
+    case 9:
+      rt_stream.send(2, literal("byte out of range\n") + layout.TEXT, 18)
+    case 10:
+      rt_stream.send(2, literal("code point out of range\n") + layout.TEXT, 24)
   }
   return rt_os.leave(70)
 }

@@ -92,7 +92,11 @@ function codes(h: int, list: int, start: int, end: int): int {
   const data = load(list + layout.DATA) + a * 8
   let i = 0
   while (a + i < b) {
-    store8(out + layout.TEXT + i, load(data + i * 8))
+    const value = load(data + i * 8)
+    if (value < 0 || value > 255) {
+      return rt_fail.stop(9)
+    }
+    store8(out + layout.TEXT + i, value)
     i += 1
   }
   return out

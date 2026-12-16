@@ -35,6 +35,9 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       }
       return apply(t, b, s, id, "String.fromCharCode", [typekey.INT], builtin.CHAR, typekey.STRING)
     }
+    if (owner == "String" && name == "fromCodePoint") {
+      return apply(t, b, s, id, "String.fromCodePoint", [typekey.INT], builtin.FROM_POINT, typekey.STRING)
+    }
     if (bindings.namespace(t, owner) != "") {
       return ""
     }
@@ -144,6 +147,12 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
       case "split":
         return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.SPLIT, typekey.list(typekey.STRING)))
+      case "charAt":
+        return apply(t, b, s, id, name, [typekey.INT], builtin.CHAR_AT, typekey.STRING)
+      case "at":
+        return apply(t, b, s, id, name, [typekey.INT], builtin.STRING_AT, typekey.optional(typekey.STRING))
+      case "codePointAt":
+        return apply(t, b, s, id, name, [typekey.INT], builtin.POINT, typekey.INT)
       case "charCodeAt":
         return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
       case "toLowerCase":
@@ -205,7 +214,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
     }
   }
-  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys")
+  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys")
   return typekey.VOID
 }
 
