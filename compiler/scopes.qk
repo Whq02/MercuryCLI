@@ -1,6 +1,9 @@
+function empty(t: schema.Tree, id: int, file: int): schema.Scope {
+  return { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0 }
+}
+
 function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
-  const file = syntax.unit(t, t.nodes[id].tok)
-  let s: schema.Scope = { module: t.files[file].name, unit: file, root: id, fn: id, top: 0, narrow: new Map(), loops: 0, switches: 0 }
+  let s = empty(t, id, syntax.unit(t, t.nodes[id].tok))
   t.nodes[id].slot = 0
   if (ast.isDoor(t, id)) {
     for (const root of t.roots) {

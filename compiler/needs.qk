@@ -2,7 +2,7 @@ function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
   if (b.error == "" && b.effectError == "") {
     let review = b
     let found: Map<string, bool> = new Map()
-    scan(t, review, fn, permits(own(t, fn), declarations.entry(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false, found)
+    scan(t, review, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false, found)
     b.inferred = review.inferred
     b.escaping = review.escaping
     b.effectError = review.error
@@ -107,7 +107,7 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
     if (!allowed.has(failure)) {
       found.set(failure, true)
       const name = fn < 0 ? "" : cover(t, b, fn, id, failure)
-      const param = name == "" || !doorFailure(name) ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : declarations.entry(t, fn) ? -1 : fn
+      const param = name == "" || !doorFailure(name) ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : entry.isMain(t, fn) ? -1 : fn
       if (name != "" && (param < 0 || !infer(t, b, param, failure)) && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
         all = all == "" ? name : `${all} | ${name}`
       }
@@ -293,7 +293,7 @@ function pinned(t: schema.Tree, id: int): bool {
 }
 
 function cover(t: schema.Tree, mut b: schema.Table, fn: int, id: int, failure: string): string {
-  if (declarations.entry(t, fn)) {
+  if (entry.isMain(t, fn)) {
     const decl = b.symbols.get(failure)
     if (decl != null && failure != "rt_job.Interrupted") {
       b.escaping.set(decl, true)

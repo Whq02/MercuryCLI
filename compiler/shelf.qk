@@ -192,7 +192,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     return t.error
   }
   let b = bindings.collect(t)
-  declarations.check(t, b, false)
+  entry.finish(t, b, false)
   if (b.error == "") {
     statements.check(t, b)
   }

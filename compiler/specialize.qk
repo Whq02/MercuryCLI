@@ -63,11 +63,8 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     args.push(found)
   }
   while (b.needed.length > start) { b.needed.pop() }
-  const first = t.roots.length
   const name = instance(t, b, id, generic, args, s.fn)
-  for (let i = first; i < t.roots.length; i += 1) {
-    declarations.root(t, b, t.roots[i])
-  }
+  typekey.settle(t, b)
   const made = b.symbols.get(name)
   return made == null ? -1 : made
 }

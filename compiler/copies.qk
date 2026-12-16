@@ -77,7 +77,7 @@ function declared(t: schema.Tree): Map<string, string> {
       const offset = (site >> 3) - t.starts[file]
       line += source.text.slice(at, offset).split("\n").length - 1
       at = offset
-      out.set(declarations.entry(t, id) ? "main.main" : `${source.name}.${t.nodes[id].text}`, `${source.path}:${line}`)
+      out.set(entry.isMain(t, id) ? "main.main" : `${source.name}.${t.nodes[id].text}`, `${source.path}:${line}`)
     }
   }
   return out

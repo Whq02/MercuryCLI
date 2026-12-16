@@ -8,7 +8,7 @@ function read(mut t: schema.Tree, mut b: schema.Table, id: int) {
 function check(mut t: schema.Tree, mut b: schema.Table) {
   let root: string | null = null
   for (const id of t.roots) {
-    if (declarations.entry(t, id)) {
+    if (entry.isMain(t, id)) {
       root = folder(t.files[syntax.unit(t, t.nodes[id].tok)].path)
       break
     }

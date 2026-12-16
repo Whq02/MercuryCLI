@@ -205,7 +205,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, id: int, module: string
   }
   const arm = ast.typeDeclArms(t, decl)[0]
   const fields = t.nodes[arm].kids
-  declarations.unique(t, b, fields, "field")
+  unique(t, b, fields, "field")
   let parts: string[] = []
   for (const field of fields) {
     const typeNode = t.nodes[field].kids[0]
@@ -543,4 +543,134 @@ function quote(text: string): string {
     }
   }
   return out + text.slice(run, text.length) + "\""
+}
+
+function header(mut t: schema.Tree, mut b: schema.Table, id: int, unit: int) {
+  const kids = t.nodes[id].kids
+  if (t.nodes[id].tag == tag.FN) {
+    b.functions.push(id)
+    if (entry.isMain(t, id)) {
+      b.mains.push(id)
+    }
+    attach(t, b, id, kids[1])
+    for (const param of t.nodes[kids[0]].kids) {
+      attach(t, b, param, t.nodes[param].kids[0])
+      if (t.nodes[param].tag == tag.MUT_PARAM && ast.isDoor(t, id)) {
+        b.signatures.push(-1 - param)
+      }
+    }
+    if (kids.length > 4 || t.nodes[kids[2]].kids.length > 0 || ast.fnGuard(t, id) >= 0) {
+      b.signatures.push(id)
+    }
+  } else if (t.nodes[id].tag == tag.TYPE_DECL) {
+    b.signatures.push(id)
+  } else {
+    const kind = t.nodes[kids[1]].tag
+    if (t.nodes[id].tag == tag.GLOBAL && kids[0] < 0 && t.floated.size == 0 && kind >= tag.INTEGER && kind <= tag.NONE_LIT) {
+      let s = scopes.empty(t, id, unit)
+      statements.declare(t, b, s, id, "")
+    } else {
+      b.initializers.push(id)
+    }
+  }
+}
+
+function attach(mut t: schema.Tree, mut b: schema.Table, id: int, site: int) {
+  const text = site < 0 ? VOID : t.nodes[site].text
+  if (site < 0 || primitive(text) && text != VOID) {
+    t.nodes[id].ty = text
+  } else {
+    b.signatures.push(id)
+  }
+}
+
+function settle(mut t: schema.Tree, mut b: schema.Table) {
+  for (const event of b.signatures) {
+    const id = event < 0 ? -1 - event : event
+    const kind = t.nodes[id].tag
+    const module = bindings.moduleOf(t, id)
+    if (event < 0) {
+      const name = t.nodes[id].text
+      diag.reject(t, b, id, kind == tag.MUT_PARAM ? `declare a door function with no mut parameter; ${name} is mut` : `rename ${name}: ${module}.qk declares it twice`)
+    } else if (kind == tag.TYPE_DECL) {
+      declareType(t, b, id, module)
+    } else if (kind == tag.FN && t.nodes[id].ty != "") {
+      clauses(t, b, id, module)
+    } else {
+      t.nodes[id].ty = resolve(t, b, t.nodes[id].kids[kind == tag.FN ? 1 : 0], module)
+    }
+  }
+  b.signatures = []
+}
+
+function declareType(mut t: schema.Tree, mut b: schema.Table, id: int, module: string) {
+  const arms = ast.typeDeclArms(t, id)
+  const name = records.discriminant(t, arms[0])
+  let labels: int[] = []
+  for (const arm of arms) {
+    const fields = t.nodes[arm].kids
+    let label = t.nodes[arm].tag == tag.KIND_TYPE ? arm : -1
+    t.nodes[arm].ty = t.nodes[id].ty
+    if (t.nodes[arm].tag != t.nodes[arms[0]].tag) {
+      diag.reject(t, b, arm, `write every arm of ${t.nodes[id].text} as a quoted label or every arm as a record`)
+    }
+    unique(t, b, fields, "field")
+    for (const field of fields) {
+      const typeNode = t.nodes[field].kids[0]
+      t.nodes[field].ty = resolve(t, b, typeNode, module)
+      if (t.nodes[typeNode].tag == tag.KIND_TYPE && t.nodes[field].text == name) {
+        label = typeNode
+      }
+    }
+    if (label != -1) {
+      labels.push(label)
+    } else if (arms.length > 1 && (arm != arms[arms.length - 1] || !records.fallback(t, arm, name))) {
+      diag.reject(t, b, arm, `give each arm of ${t.nodes[id].text} a ${name} field with its own quoted label`)
+    }
+  }
+  unique(t, b, labels, "label")
+}
+
+function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: string) {
+  const kids = t.nodes[id].kids
+  const result = kids[1]
+  const params = t.nodes[kids[0]].kids
+  const doors = t.nodes[kids[2]].kids
+  const guard = ast.fnGuard(t, id)
+  if (guard >= 0) {
+    t.nodes[guard].ty = resolve(t, b, guard, module)
+    const param = records.find(t, params, syntax.guard(t, t.nodes[result].tok))
+    if (param < 0 || t.nodes[param].ty != STRING || labels(t, b, t.nodes[guard].ty).length == 0) {
+      diag.reject(t, b, result, "guard a string parameter with a label type, as in c is Operator")
+    }
+  }
+  unique(t, b, doors, "door")
+  for (const door of doors) {
+    const word = t.nodes[door].text
+    if (!t.doors.spaces.has(word)) {
+      const spaces = t.doors.spaces.keys()
+      diag.reject(t, b, door, `uses takes ${spaces.slice(0, spaces.length - 1).join(", ")} or ${spaces[spaces.length - 1]}, not ${word}`)
+    }
+  }
+  let failures: Map<string, bool> = new Map()
+  for (let i = 4; i < kids.length; i += 1) {
+    const failure = kids[i]
+    const ty = resolve(t, b, failure, module)
+    t.nodes[failure].ty = ty
+    if (failures.has(ty) || !failnames.failure(t, b, ty)) {
+      diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
+    }
+    failures.set(ty, true)
+  }
+}
+
+function unique(mut t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {
+  let seen: Map<string, bool> = new Map()
+  for (const id of ids) {
+    const text = t.nodes[id].text
+    if (seen.has(text)) {
+      diag.reject(t, b, id, `${what} ${text} appears twice; rename or remove one`)
+    }
+    seen.set(text, true)
+  }
 }

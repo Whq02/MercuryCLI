@@ -47,6 +47,10 @@ type Read = { opened: string, found: int, read: string }
 
 type Table = {
   symbols: Map<string, int>,
+  signatures: int[],
+  functions: int[],
+  initializers: int[],
+  mains: int[],
   globals: Map<int, int>,
   fields: Map<string, int>,
   reads: Map<string, Read>,

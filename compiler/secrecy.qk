@@ -119,7 +119,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
     if (t.nodes[fn].tag != tag.FN) { continue }
     let params = t.nodes[t.nodes[fn].kids[0]].kids
     for (let i = 0; i < params.length; i += 1) { f.slot[params[i]] = -1 - i }
-    f.kind[fn] = needs.runtime(t, fn) ? RUNTIME : ast.isDoor(t, fn) ? DOOR : declarations.entry(t, fn) ? ENTRY : PLAIN
+    f.kind[fn] = needs.runtime(t, fn) ? RUNTIME : ast.isDoor(t, fn) ? DOOR : entry.isMain(t, fn) ? ENTRY : PLAIN
     if (f.kind[fn] == ENTRY) { f.live[fn] = 1 }
     f.slot[fn] = f.reads.length
     let refs = [fn]

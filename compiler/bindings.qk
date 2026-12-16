@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, armed: 0, rooted: 0, caught: 0, returns: [], appends: [], wrote: 0, locals: [], escaping: new Map(), needed: [], callbacks: new Map(), effectError: "", effectLacks: "", inferred: new Map(), deferred: -1, pending: [], misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, armed: 0, rooted: 0, caught: 0, returns: [], appends: [], wrote: 0, locals: [], escaping: new Map(), needed: [], callbacks: new Map(), effectError: "", effectLacks: "", inferred: new Map(), deferred: -1, pending: [], misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
   for (let i = 0; i < t.files.length; i += 1) {
     t.homes[lexer.intern(t, t.files[i].name)] = i
   }
@@ -19,19 +19,29 @@ function collect(mut t: schema.Tree): schema.Table {
   return b
 }
 
-function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
-  enter(t, b, key, decl, syntax.unit(t, t.nodes[decl].tok))
+function declare(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
+  const file = syntax.unit(t, t.nodes[decl].tok)
+  enter(t, b, key, decl, key == typekey.named(t.files[file].name, t.nodes[decl].text) ? file : -1)
 }
 
-function enter(t: schema.Tree, mut b: schema.Table, key: string, decl: int, file: int) {
+function enter(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int, file: int) {
+  const size = b.symbols.size
   b.symbols.set(key, decl)
-  if (t.nodes[decl].name >= 0) {
-    const module = t.files[file].name
-    if (key.length == module.length + 1 + t.nodes[decl].text.length && key.charCodeAt(module.length) == 46 && key.startsWith(module) && key.endsWith(t.nodes[decl].text)) {
-      b.globals.set(file * SPAN + t.nodes[decl].name, decl)
+  const kind = t.nodes[decl].tag
+  if (file >= 0 && t.nodes[decl].name >= 0) {
+    b.globals.set(file * SPAN + t.nodes[decl].name, decl)
+    if (size == b.symbols.size) {
+      b.signatures.push(-1 - decl)
+    } else if (kind != tag.GENERIC) {
+      if (kind == tag.TYPE_DECL) {
+        t.nodes[decl].ty = key
+      } else {
+        t.nodes[decl].target = key
+      }
+      typekey.header(t, b, decl, file)
     }
   }
-  if (t.nodes[decl].tag != tag.TYPE_DECL) {
+  if (kind != tag.TYPE_DECL) {
     return
   }
   const arms = ast.typeDeclArms(t, decl)

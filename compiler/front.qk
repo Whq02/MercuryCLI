@@ -21,7 +21,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     specialize.expand(tree, b)
   }
   if (b.error == "") {
-    declarations.check(tree, b, !check)
+    entry.finish(tree, b, !check)
     times.mark(timing, "declare")
   }
   if (b.error == "") {
@@ -87,17 +87,11 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   arenas.route(program)
   times.mark(timing, "reach")
-  return { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree) }
+  return { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) }
 }
 
-function doors(t: schema.Tree): string[] {
-  let required: string[] = []
-  for (const root of t.roots) {
-    if (declarations.entry(t, root)) {
-      required = needs.uses(t, root)
-      break
-    }
-  }
+function doors(t: schema.Tree, b: schema.Table): string[] {
+  let required: string[] = b.mains.length == 0 ? [] : needs.uses(t, b.mains[0])
   if (t.spawning) {
     for (const node of t.nodes) {
       if (node.tag == tag.UNARY && node.text == "spawn" && node.kids.length > 1) {

@@ -1,9 +1,9 @@
 type Sight = { name: int, call: int, param: int, calls: int, bound: Map<int, bool> }
 
 function check(mut t: schema.Tree, mut b: schema.Table) {
-  for (let i = 0; i < t.roots.length; i += 1) {
-    const id = t.roots[i]
-    if (t.nodes[id].tag == tag.FN && b.error == "") {
+  for (let i = 0; i < b.functions.length; i += 1) {
+    const id = b.functions[i]
+    if (b.error == "") {
       let s = scopes.begin(t, b, id)
       const body = t.nodes[id].kids[3]
       const out = walk(t, b, s, body)
@@ -166,10 +166,15 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const value = t.nodes[id].kids[1]
   const declared = annotation == -1 ? floats.local(t, id, given) : typekey.resolve(t, b, annotation, s.module)
   const actual = t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
+  const ty = declared == "" ? actual : declared
+  if (id == s.fn) {
+    t.nodes[id].ty = ty
+    return
+  }
   if (actual == typekey.VOID || (declared == "" && actual == typekey.NONE)) {
     diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }
-  scopes.bind(t, b, s, id, declared == "" ? actual : declared)
+  scopes.bind(t, b, s, id, ty)
   t.nodes[id].convert = t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0
   if (t.nodes[id].convert != 0) {
     t.nodes[s.fn].slot += 1
