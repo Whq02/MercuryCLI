@@ -16,11 +16,12 @@ function number(text: string): int {
 }
 
 function main(args: string[]): int uses files, screen, network, shell, clock, random {
-  if (args.length == 1 && (args[0] == "--help" || args[0] == "-h")) {
+  const at = args.length >= 2 && args[0] == "--secrets" && args[1] != "" ? 2 : 0
+  if (args.length == at + 1 && (args[at] == "--help" || args[at] == "-h")) {
     screen.print(USAGE)
+    screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
     return 0
   }
-  const at = args.length >= 2 && args[0] == "--secrets" && args[1] != "" ? 2 : 0
   if (args.length != at + 5 || args[at] != "local" || args[at + 1] == "") {
     screen.error(USAGE)
     return 2
