@@ -15,7 +15,7 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
   for (const param of params) {
     const ty = b.byNode[param].ty
     if (typekey.form(ty) == typekey.MAP && typekey.key(ty) == typekey.STRING && typekey.value(ty) == typekey.STRING) {
-      diag.reject(t, b, param, "read the environment with secrets.env(name) inside a door function: main takes no environment")
+      diag.reject(t, b, param, "read a variable with shell.env(name), or a secret with secrets.env(name) inside a door function: main takes no environment")
     }
   }
   for (let k = 0; k < params.length; k += 1) {
