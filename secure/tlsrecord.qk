@@ -112,16 +112,8 @@ function check(k: Keys, wire: int[]): Verdict {
     return refused(50)
   }
   if (!active(k)) {
-    if (wire[0] == 23) {
-      return refused(10)
-    }
-    if (!octets(wire)) {
-      return refused(50)
-    }
-    if (wire[0] == 20 && wire[5] != 1) {
-      return refused(10)
-    }
-    return { fault: -1, kind: wire[0], data: wire.slice(5, wire.length) }
+    const fault = bare(wire)
+    return fault >= 0 ? refused(fault) : { fault: -1, kind: wire[0], data: wire.slice(5, wire.length) }
   }
   if (wire[0] != 23) {
     return refused(10)
@@ -150,12 +142,19 @@ function check(k: Keys, wire: int[]): Verdict {
   return { fault: -1, kind, data: inner.slice(0, end) }
 }
 
-function frame(kind: int, minor: int, data: int[]): int[] | null {
-  let wire = [kind, 3, minor, data.length >> 8, data.length & 255]
-  for (const b of data) {
-    wire.push(b)
+function bare(wire: int[]): int {
+  if (wire[0] == 23) {
+    return 10
   }
-  return check(inactive(), wire).fault < 0 ? wire : null
+  if (!octets(wire)) {
+    return 50
+  }
+  return wire[0] == 20 && wire[5] != 1 ? 10 : -1
+}
+
+function frame(kind: int, minor: int, data: int[]): int[] | null {
+  const wire = [kind, 3, minor, data.length >> 8, data.length & 255, ...data]
+  return refusal(wire) < 0 && bare(wire) < 0 ? wire : null
 }
 
 function plain(kind: int, data: int[]): int[] | null {
@@ -182,19 +181,15 @@ function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
     data.length > LIMIT || misfit(kind, data.length) >= 0) {
     return null
   }
-  let inner = data
-  inner.push(kind)
+  const inner = [...data, kind]
   const n = inner.length + TAG
-  let wire = [23, 3, 3, n >> 8, n & 255]
-  const body = keys.suite == 0x1303 ? chachapoly.seal(keys.key, nonce(keys), wire, inner) : aesgcm.seal(keys.key, nonce(keys), wire, inner)
+  const header = [23, 3, 3, n >> 8, n & 255]
+  const body = keys.suite == 0x1303 ? chachapoly.seal(keys.key, nonce(keys), header, inner) : aesgcm.seal(keys.key, nonce(keys), header, inner)
   if (body == null) {
     return null
   }
   keys.seq += 1
-  for (const b of body) {
-    wire.push(b)
-  }
-  return wire
+  return [...header, ...body]
 }
 
 function open(mut keys: Keys, wire: int[]): Content | null {
