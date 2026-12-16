@@ -1,5 +1,10 @@
-const SHIFT_MASK = 0x7fffffffffffffff
-const REDUCTION = 0xe100000000000000
+const M0 = 0x1111111111111111
+const M1 = 0x2222222222222222
+const M2 = 0x4444444444444444
+const M3 = 0x8888888888888888
+const LOW63 = 0x7fffffffffffffff
+const LOW62 = 0x3fffffffffffffff
+const LOW57 = 0x01ffffffffffffff
 
 function word(data: int[], at: int, mut excess: int): int {
   let value = 0
@@ -11,37 +16,71 @@ function word(data: int[], at: int, mut excess: int): int {
   return value
 }
 
-function update(mut yh: int, mut yl: int, kh: int, kl: int, hi: int, lo: int) {
-  let vh = kh
-  let vl = kl
-  let zh = 0
-  let zl = 0
-  for (let half = 0; half < 2; half += 1) {
-    let bits = half == 0 ? yh ^ hi : yl ^ lo
-    for (let i = 0; i < 64; i += 1) {
-      const mask = bits >> 63
-      zh = zh ^ (vh & mask)
-      zl = zl ^ (vl & mask)
-      bits = bits << 1
-      const reduce = 0 - (vl & 1)
-      vl = ((vl >> 1) & SHIFT_MASK) | (vh << 63)
-      vh = ((vh >> 1) & SHIFT_MASK) ^ (REDUCTION & reduce)
-    }
-  }
-  yh = zh
-  yl = zl
+function full(data: int[], at: int, mut excess: int): int {
+  excess = excess | ((data[at] | data[at + 1] | data[at + 2] | data[at + 3] | data[at + 4] | data[at + 5] | data[at + 6] | data[at + 7]) >> 8)
+  return (data[at] << 56) | (data[at + 1] << 48) | (data[at + 2] << 40) | (data[at + 3] << 32) | (data[at + 4] << 24) | (data[at + 5] << 16) | (data[at + 6] << 8) | data[at + 7]
 }
 
-function absorb(mut yh: int, mut yl: int, kh: int, kl: int, data: int[], mut excess: int) {
-  for (let at = 0; at < data.length; at += 16) {
-    const hi = word(data, at, excess)
-    const lo = word(data, at + 8, excess)
-    update(yh, yl, kh, kl, hi, lo)
-  }
+function clmul(x: int, y: int): int {
+  const x0 = x & M0
+  const x1 = x & M1
+  const x2 = x & M2
+  const x3 = x & M3
+  const y0 = y & M0
+  const y1 = y & M1
+  const y2 = y & M2
+  const y3 = y & M3
+  return (((x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1)) & M0) | (((x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2)) & M1) | (((x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3)) & M2) | (((x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0)) & M3)
 }
 
-function byte(value: int, shift: int): int {
-  return (value >> shift) & 255
+function rev(v: int): int {
+  let x = ((v & 0x5555555555555555) << 1) | ((v >> 1) & 0x5555555555555555)
+  x = ((x & 0x3333333333333333) << 2) | ((x >> 2) & 0x3333333333333333)
+  x = ((x & 0x0f0f0f0f0f0f0f0f) << 4) | ((x >> 4) & 0x0f0f0f0f0f0f0f0f)
+  x = ((x & 0x00ff00ff00ff00ff) << 8) | ((x >> 8) & 0x00ff00ff00ff00ff)
+  x = ((x & 0x0000ffff0000ffff) << 16) | ((x >> 16) & 0x0000ffff0000ffff)
+  return (x << 32) | ((x >> 32) & 0xffffffff)
+}
+
+function update(mut yh: int, mut yl: int, hh: int, hl: int, hhr: int, hlr: int, hi: int, lo: int) {
+  const y1 = yh ^ hi
+  const y0 = yl ^ lo
+  const y1r = rev(y1)
+  const y0r = rev(y0)
+  const z0 = clmul(y0, hl)
+  const z1 = clmul(y1, hh)
+  const z2 = clmul(y0 ^ y1, hl ^ hh) ^ z0 ^ z1
+  const a = clmul(y0r, hlr)
+  const b = clmul(y1r, hhr)
+  const c = clmul(y0r ^ y1r, hlr ^ hhr) ^ a ^ b
+  let v0 = z0
+  let v1 = ((rev(a) >> 1) & LOW63) ^ z2
+  let v2 = z1 ^ ((rev(c) >> 1) & LOW63)
+  let v3 = (rev(b) >> 1) & LOW63
+  v3 = (v3 << 1) | ((v2 >> 63) & 1)
+  v2 = (v2 << 1) | ((v1 >> 63) & 1)
+  v1 = (v1 << 1) | ((v0 >> 63) & 1)
+  v0 = v0 << 1
+  v2 = v2 ^ v0 ^ ((v0 >> 1) & LOW63) ^ ((v0 >> 2) & LOW62) ^ ((v0 >> 7) & LOW57)
+  v1 = v1 ^ (v0 << 63) ^ (v0 << 62) ^ (v0 << 57)
+  v3 = v3 ^ v1 ^ ((v1 >> 1) & LOW63) ^ ((v1 >> 2) & LOW62) ^ ((v1 >> 7) & LOW57)
+  v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
+  yh = v3
+  yl = v2
+}
+
+function absorb(mut yh: int, mut yl: int, hh: int, hl: int, hhr: int, hlr: int, data: int[], mut excess: int) {
+  const whole = data.length - (data.length & 15)
+  for (let at = 0; at < whole; at += 16) {
+    const hi = full(data, at, excess)
+    const lo = full(data, at + 8, excess)
+    update(yh, yl, hh, hl, hhr, hlr, hi, lo)
+  }
+  if (whole < data.length) {
+    const hi = word(data, whole, excess)
+    const lo = word(data, whole + 8, excess)
+    update(yh, yl, hh, hl, hhr, hlr, hi, lo)
+  }
 }
 
 function tag(h: int[], aad: int[], body: int[]): int[] {
@@ -49,15 +88,17 @@ function tag(h: int[], aad: int[], body: int[]): int[] {
     return []
   }
   let excess = 0
-  const kh = word(h, 0, excess)
-  const kl = word(h, 8, excess)
+  const hh = full(h, 0, excess)
+  const hl = full(h, 8, excess)
+  const hhr = rev(hh)
+  const hlr = rev(hl)
   let yh = 0
   let yl = 0
-  absorb(yh, yl, kh, kl, aad, excess)
-  absorb(yh, yl, kh, kl, body, excess)
+  absorb(yh, yl, hh, hl, hhr, hlr, aad, excess)
+  absorb(yh, yl, hh, hl, hhr, hlr, body, excess)
   if (excess != 0) {
     return []
   }
-  update(yh, yl, kh, kl, aad.length << 3, body.length << 3)
-  return [byte(yh, 56), byte(yh, 48), byte(yh, 40), byte(yh, 32), byte(yh, 24), byte(yh, 16), byte(yh, 8), byte(yh, 0), byte(yl, 56), byte(yl, 48), byte(yl, 40), byte(yl, 32), byte(yl, 24), byte(yl, 16), byte(yl, 8), byte(yl, 0)]
+  update(yh, yl, hh, hl, hhr, hlr, aad.length << 3, body.length << 3)
+  return [(yh >> 56) & 255, (yh >> 48) & 255, (yh >> 40) & 255, (yh >> 32) & 255, (yh >> 24) & 255, (yh >> 16) & 255, (yh >> 8) & 255, yh & 255, (yl >> 56) & 255, (yl >> 48) & 255, (yl >> 40) & 255, (yl >> 32) & 255, (yl >> 24) & 255, (yl >> 16) & 255, (yl >> 8) & 255, yl & 255]
 }
