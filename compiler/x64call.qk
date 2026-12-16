@@ -2,13 +2,13 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
   const count = s.cells.length
   if (text == "rt_share.mark" && n == 1 && count >= 1) {
     const r = x64.own(a, s, x64.take(a, s))
-    x64.pair(a, [0x85], r, r)
-    x64.out(a, [0x74, 0])
+    x64.pair(a, 0x185, r, r)
+    x64.out(a, 0x10074)
     const absent = (a.size + a.stage.length)
-    x64.move(a, [0x83], 7, r, layout.SHARED)
-    x64.out(a, [0, 0x75, 0])
+    x64.move(a, 0x183, 7, r, layout.SHARED)
+    x64.out(a, 0x1007500)
     const held = (a.size + a.stage.length)
-    x64.move(a, [0xc7], 0, r, layout.SHARED)
+    x64.move(a, 0x1c7, 0, r, layout.SHARED)
     x64.imm(a, 1, 4)
     x64.hop(a, s, absent)
     x64.hop(a, s, held)
@@ -29,11 +29,11 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     const from = lone ? args[1] : x64.point(a, s, args[1])
     const r = x64.cell(x64.REG, lone ? x64.own(a, s, from) : x64.fresh(a, s))
     if (!lone) {
-      x64.form(a, [0x8b], r.n, from)
+      x64.form(a, 0x18b, r.n, from)
       x64.release(s, from)
     }
-    x64.move(a, [0x83], 7, r.n, layout.SHARED)
-    x64.out(a, [0])
+    x64.move(a, 0x183, 7, r.n, layout.SHARED)
+    x64.out(a, 0x100)
     x64.branch(a, s, 5, slow)
     s.stubs.push(key(text, lone ? [args[0], r] : [args[0], from, r]))
     s.cells.push(r)
@@ -42,20 +42,20 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     const constant = args[1].kind == x64.IMM && args[1].n >= 0 && args[1].n < 0x1000000
     const i = constant ? args[1] : x64.cell(x64.REG, x64.own(a, s, args[1]))
     if (constant) {
-      x64.move(a, [i.n < 128 ? 0x83 : 0x81], 7, p.n, layout.LENGTH)
+      x64.move(a, i.n < 128 ? 0x183 : 0x181, 7, p.n, layout.LENGTH)
       x64.imm(a, i.n, i.n < 128 ? 1 : 4)
     } else {
-      x64.move(a, [0x3b], i.n, p.n, layout.LENGTH)
+      x64.move(a, 0x13b, i.n, p.n, layout.LENGTH)
     }
     x64.branch(a, s, constant ? 6 : 3, slow)
     const t = p.n
-    x64.move(a, [0x8b], t, t, layout.DATA)
+    x64.move(a, 0x18b, t, t, layout.DATA)
     if (!constant) {
       a.stage.push(0x48 + ((t >> 3) << 2) + ((i.n >> 3) << 1) + (t >> 3))
-      x64.out(a, [spot ? 0x8d : 0x8b, ((t & 7) == 5 ? 0x44 : 0x04) + (t & 7) * 8, 0xc0 + (i.n & 7) * 8 + (t & 7)])
-      x64.out(a, (t & 7) == 5 ? [0] : [])
+      x64.out(a, 0x1c00000 + (spot ? 0x8d : 0x8b) + ((((t & 7) == 5 ? 0x44 : 0x04) + (t & 7) * 8) << 8) + (((i.n & 7) * 8 + (t & 7)) << 16))
+      x64.out(a, (t & 7) == 5 ? 0x100 : 0x1)
     } else if (!spot) {
-      x64.move(a, [0x8b], t, t, 8 * i.n)
+      x64.move(a, 0x18b, t, t, 8 * i.n)
     }
     s.stubs.push(key(text, [p, i]))
     x64.release(s, i)
@@ -123,19 +123,19 @@ function pushable(mut a: schema.Code, c: x64.Cell): x64.Cell {
 function lay(mut a: schema.Code, c: x64.Cell) {
   const near = c.n >= -128 && c.n < 128
   if (c.kind == x64.SLOT) {
-    x64.out(a, [0xff])
+    x64.out(a, 0x1ff)
     x64.memory(a, 6, x64.RSP, c.k + a.depth)
   } else if (c.kind == x64.IMM) {
-    x64.out(a, near ? [0x6a] : [0x68])
+    x64.out(a, near ? 0x16a : 0x168)
     x64.imm(a, c.n, near ? 1 : 4)
   } else {
-    x64.out(a, c.n >= 8 ? [0x41, 0x48 + c.n] : [0x50 + c.n])
+    x64.out(a, c.n >= 8 ? 0x14841 + (c.n << 8) : 0x150 + c.n)
   }
   a.depth += 8
 }
 
 function direct(mut a: schema.Code, name: string) {
-  x64.rel(a, [0xe8], assembly.named(a, name))
+  x64.rel(a, 0x1e8, assembly.named(a, name))
 }
 
 function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Target): bool {
@@ -168,7 +168,7 @@ function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Tar
   for (const j of steps) {
     x64.fill(a, dests[j], j == 0 && top[0].kind == x64.IMM ? x64.cell(x64.IMM, top[0].n & 0xffff) : top[j])
   }
-  x64.out(a, top[0].kind == x64.IMM ? [0x0f, 0x05] : [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
+  x64.out(a, top[0].kind == x64.IMM ? 0x1050f : 0x1050fc0b70f)
   s.cells = []
   s.used = 0
   return true
@@ -182,29 +182,29 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   const top = 8 * (n - 1)
   const base = windows ? x64.R11 : x64.RSP
   if (windows) {
-    x64.out(a, [0x49, 0x89, 0xe3])
+    x64.out(a, 0x1e38949)
     x64.stack(a, 0 - room)
-    x64.out(a, [0x48, 0x83, 0xe4, 0xf0])
-    x64.move(a, [0x89], x64.R11, x64.RSP, room - 8)
-    x64.out(a, n < 9 ? [0x31, 0xc0] : [])
+    x64.out(a, 0x1f0e48348)
+    x64.move(a, 0x189, x64.R11, x64.RSP, room - 8)
+    x64.out(a, n < 9 ? 0x1c031 : 0x1)
     for (let k = n; k < 9; k += 1) {
-      x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
+      x64.move(a, 0x189, x64.RAX, x64.RSP, 8 * k - 8)
     }
   }
   for (let k = 1; k < n; k += 1) {
     const far = k > registers.length
-    x64.move(a, [0x8b], far ? x64.RAX : registers[k - 1], base, top - 8 * k)
+    x64.move(a, 0x18b, far ? x64.RAX : registers[k - 1], base, top - 8 * k)
     if (far) {
-      x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
+      x64.move(a, 0x189, x64.RAX, x64.RSP, 8 * k - 8)
     }
   }
-  x64.move(a, [0x8b], windows ? x64.R11 : x64.RAX, base, top)
+  x64.move(a, 0x18b, windows ? x64.R11 : x64.RAX, base, top)
   if (windows) {
-    x64.rel(a, [0x48, 0x8d, 0x05], assembly.IMPORTS)
-    x64.out(a, [0x42, 0xff, 0x14, 0xd8])
-    x64.move(a, [0x8b], x64.RSP, x64.RSP, room - 8)
+    x64.rel(a, 0x1058d48, assembly.IMPORTS)
+    x64.out(a, 0x1d814ff42)
+    x64.move(a, 0x18b, x64.RSP, x64.RSP, room - 8)
   } else {
-    x64.out(a, [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
+    x64.out(a, 0x1050fc0b70f)
   }
   x64.stack(a, top + 8)
 }
