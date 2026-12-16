@@ -18,7 +18,7 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   const rest = places(t, fixed, own, reads)
   const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
   syntax.want(t, lex.ASSIGN)
-  const value = exprparse.expr(t)
+  const value = exprparse.expr(t, 0)
   let items: int[] = []
   if (annotation < 0 && written(t, value)) {
     fill(t, value, reads, rest)
@@ -37,7 +37,7 @@ function each(mut t: schema.Tree): int {
   let reads: int[] = []
   const rest = places(t, true, own, reads)
   syntax.want(t, lex.OF)
-  const iterable = exprparse.expr(t)
+  const iterable = exprparse.expr(t, 0)
   syntax.want(t, lex.RP)
   const body = stmtparse.clause(t)
   if (t.error != "" || rest >= 0 || reads.length != 2) {

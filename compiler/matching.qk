@@ -42,7 +42,7 @@ function arm(mut t: schema.Tree, value: bool): int {
     diag.bad(t, t.cursor, `use ${syntax.text(t)} only in a match statement`)
   }
   if (value && !syntax.sees(t, lex.FAIL) && !syntax.sees(t, lex.RETURN)) {
-    kids.push(exprparse.expr(t))
+    kids.push(exprparse.expr(t, 0))
   } else {
     kids.push(!value && syntax.sees(t, lex.LC) ? stmtparse.block(t) : stmtparse.form(t))
   }
@@ -51,7 +51,7 @@ function arm(mut t: schema.Tree, value: bool): int {
 
 function pattern(mut t: schema.Tree): int {
   if (!syntax.sees(t, lex.LC)) {
-    return exprparse.prefix(t)
+    return exprparse.expr(t, 12)
   }
   const at = syntax.take(t)
   let entries: int[] = []
@@ -70,7 +70,7 @@ function pattern(mut t: schema.Tree): int {
 
 function part(mut t: schema.Tree): int {
   if (syntax.kind(t) != tokenkind.ID || " true false null ".indexOf(` ${syntax.text(t)} `) >= 0) {
-    return exprparse.prefix(t)
+    return exprparse.expr(t, 12)
   }
   const label = syntax.text(t)
   return ast.at(t, tag.CONST_DECL, label, syntax.name(t), [-1, -1])

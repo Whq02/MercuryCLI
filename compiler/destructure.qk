@@ -4,7 +4,7 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   fields(t, fixed, items)
   const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
   syntax.want(t, lex.ASSIGN)
-  const value = exprparse.expr(t)
+  const value = exprparse.expr(t, 0)
   let block: int[] = [rescue.wrap(t, ast.at(t, tag.CONST_DECL, hidden(open), open, [annotation, value]))]
   for (const item of items) {
     block.push(item)
@@ -17,7 +17,7 @@ function each(mut t: schema.Tree): int {
   let items: int[] = []
   fields(t, true, items)
   syntax.want(t, lex.OF)
-  const iterable = exprparse.expr(t)
+  const iterable = exprparse.expr(t, 0)
   syntax.want(t, lex.RP)
   const body = stmtparse.clause(t)
   for (const item of t.nodes[body].kids) {
@@ -49,7 +49,7 @@ function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
     }
     const fallback = t.cursor
     if (syntax.eat(t, lex.ASSIGN)) {
-      read = ast.at(t, tag.BINARY, "??", fallback, [read, exprparse.expr(t)])
+      read = ast.at(t, tag.BINARY, "??", fallback, [read, exprparse.expr(t, 0)])
     }
     if (nested) {
       items.push(ast.at(t, tag.CONST_DECL, hidden(target), target, [-1, read]))

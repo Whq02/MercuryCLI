@@ -222,7 +222,7 @@ function binding(mut t: schema.Tree, kind: int): int {
   const at = syntax.name(t)
   const annotation = syntax.eat(t, lex.COLON) ? typeName(t) : -1
   syntax.want(t, lex.ASSIGN)
-  const value = exprparse.expr(t)
+  const value = exprparse.expr(t, 0)
   return ast.word(t, kind, at, [annotation, value])
 }
 

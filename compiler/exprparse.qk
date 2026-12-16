@@ -1,13 +1,51 @@
-function expr(mut t: schema.Tree): int {
-  return climb(t, 0)
-}
-
-function climb(mut t: schema.Tree, floor: int): int {
+function expr(mut t: schema.Tree, floor: int): int {
   const start = t.cursor
-  let left = prefix(t)
+  const code = t.tokens[start]
+  let left = -1
+  let suffix = 0
+  if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
+    t.cursor += 1
+    if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
+      left = atoms.number(t, start)
+    } else {
+      const child = expr(t, 12)
+      if (code == lex.TRY) {
+        left = child
+      } else if (code == lex.AWAIT && t.error == "" && t.nodes[child].tag == tag.LIST_LIT) {
+        left = pairs.awaited(t, start, child)
+      } else {
+        const kids = code == lex.SPAWN && syntax.eat(t, lex.RECORD) ? [child, expr(t, 0)] : [child]
+        left = ast.at(t, tag.UNARY, t.words[code], start, kids)
+      }
+    }
+  } else {
+    left = atoms.primary(t, code)
+    suffix = code
+  }
   let family = floor
   while (t.error == "") {
-    const op = t.tokens[t.cursor]
+    const tok = t.cursor
+    const op = t.tokens[tok]
+    if (suffix != 0 && (op >= lex.DOT && op <= lex.LB || op == lex.OPTION)) {
+      t.cursor += 1
+      if (suffix == lex.OPTION && op != lex.OPTION) {
+        diag.bad(t, tok, "after ?. write ?. again, or check for null first")
+      }
+      if (op == lex.LP) {
+        const kids = atoms.items(t, lex.RP, left)
+        left = ast.add(t, tag.CALL, "", t.nodes[left].tok, kids)
+      } else if (op == lex.LB) {
+        const offset = expr(t, 0)
+        syntax.want(t, lex.RB)
+        left = ast.at(t, tag.INDEX, "", tok, [left, offset])
+      } else {
+        const field = syntax.name(t)
+        left = ast.word(t, op == lex.OPTION ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
+      }
+      suffix = op
+      continue
+    }
+    suffix = 0
     if (op < lex.QUESTION || op > lex.POW) {
       break
     }
@@ -16,12 +54,11 @@ function climb(mut t: schema.Tree, floor: int): int {
     if (level <= floor || op == lex.IN && syntax.fresh(t)) {
       break
     }
-    const tok = t.cursor
     t.cursor += 1
     if (op == lex.QUESTION) {
-      const yes = climb(t, 0)
+      const yes = expr(t, 0)
       syntax.want(t, lex.COLON)
-      const no = climb(t, 0)
+      const no = expr(t, 0)
       left = ast.at(t, tag.TERNARY, "", tok, [left, yes, no])
     } else {
       const kind = op == lex.COALESCE ? 1 : level
@@ -34,62 +71,9 @@ function climb(mut t: schema.Tree, floor: int): int {
       if (op == lex.POW && syntax.at(t, start) == "-") {
         diag.bad(t, tok, "write (-a) ** b or -(a ** b): a minus before ** needs parentheses")
       }
-      const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : climb(t, op == lex.POW ? kind - 1 : kind)
+      const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : expr(t, op == lex.POW ? kind - 1 : kind)
       const word = op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
       left = ast.at(t, tag.BINARY, word, tok, [left, right])
-    }
-  }
-  return left
-}
-
-function prefix(mut t: schema.Tree): int {
-  const code = t.tokens[t.cursor]
-  if (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA) {
-    const word = t.words[code]
-    const tok = t.cursor
-    t.cursor += 1
-    const operand = prefix(t)
-    if (code == lex.SPAWN && syntax.eat(t, lex.RECORD)) {
-      const path = expr(t)
-      return ast.at(t, tag.UNARY, word, tok, [operand, path])
-    }
-    return code == lex.AWAIT && t.error == "" && t.nodes[operand].tag == tag.LIST_LIT ? pairs.awaited(t, tok, operand) : ast.at(t, tag.UNARY, word, tok, [operand])
-  }
-  if (t.error == "" && (code == lex.NOT || code == lex.MINUS)) {
-    const tok = syntax.take(t)
-    if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
-      return atoms.number(t, tok)
-    }
-    const operand = prefix(t)
-    return ast.at(t, tag.UNARY, t.words[code], tok, [operand])
-  }
-  if (code == lex.TRY) {
-    t.cursor += 1
-    return prefix(t)
-  }
-  let left = atoms.primary(t, code)
-  let absent = false
-  while (t.error == "") {
-    const op = t.tokens[t.cursor]
-    if ((op < lex.DOT || op > lex.LB) && op != lex.OPTION) {
-      break
-    }
-    const tok = t.cursor
-    t.cursor += 1
-    if (absent && op != lex.OPTION) {
-      diag.bad(t, tok, "after ?. write ?. again, or check for null first")
-    }
-    if (op == lex.LP) {
-      const kids = atoms.items(t, lex.RP, left)
-      left = ast.add(t, tag.CALL, "", t.nodes[left].tok, kids)
-    } else if (op == lex.LB) {
-      const offset = expr(t)
-      syntax.want(t, lex.RB)
-      left = ast.at(t, tag.INDEX, "", tok, [left, offset])
-    } else {
-      const field = syntax.name(t)
-      absent = op == lex.OPTION
-      left = ast.word(t, absent ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
     }
   }
   return left
