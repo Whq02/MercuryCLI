@@ -11,13 +11,13 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
     return 1
   }
-  const name = flagged ? args[1] : "macos-arm64"
+  const name = flagged ? args[1] : files.target()
   const target = targets.choose(name)
   if (target == null) {
     screen.error(`--target ${name}: unknown target`)
     return 1
   }
-  let t = schema.empty([], target.system)
+  let t = schema.empty([], target)
   inputs.collect(t, args.slice(first + 1, args.length), target)
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
     lexer.scan(t, unit)

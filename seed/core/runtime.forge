@@ -369,6 +369,9 @@
 
 :rtwrite #1a4 rtoutput ;
 :rtprogram #1ed rtoutput ;
+:rttarget
+ #10 rtalloc !p #72612d736f63616d @p s #34366d @p #8 + v @p #b rtstring
+;
 
 :rtline
  !d !s @d @s rtdata @s rtvalue rtsend #a G #1160 + c @d G #1160 + #1 rtsend #0
