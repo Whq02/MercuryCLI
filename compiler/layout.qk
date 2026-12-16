@@ -115,18 +115,9 @@ function direct(): string[] {
 
 function named(operation: int): string {
   for (const row of doors()) {
-    let at = 0
-    let value = 0
-    while (row.charCodeAt(at) != 32) {
-      value = value * 10 + row.charCodeAt(at) - 48
-      at += 1
-    }
-    if (value == operation) {
-      let end = at
-      while (row.charCodeAt(end) != 40) {
-        end += 1
-      }
-      return row.slice(at + 1, end)
+    const door = read(row)
+    if (door.operation == operation) {
+      return door.name
     }
   }
   return ""
@@ -147,6 +138,7 @@ function read(row: string): Door {
   }
   let i = 1
   while (i < words.length) {
+    let bit = 0
     switch (words[i]) {
       case "raise":
         i += 1
@@ -173,24 +165,25 @@ function read(row: string): Door {
       case "second":
         found.subject = 1
       case "word":
-        found.word = found.word | WORD
+        bit = WORD
       case "pair":
-        found.word = found.word | PAIR
+        bit = PAIR
       case "scalar":
-        found.word = found.word | SCALAR
+        bit = SCALAR
       case "quiet":
-        found.word = found.word | QUIET
+        bit = QUIET
       case "link":
-        found.word = found.word | LINK
+        bit = LINK
       case "issues":
-        found.word = found.word | ISSUES
+        bit = ISSUES
       case "ends":
-        found.word = found.word | ENDS
+        bit = ENDS
       case "private":
-        found.word = found.word | PRIVATE
+        bit = PRIVATE
       case "texts":
-        found.word = found.word | TEXTS
+        bit = TEXTS
     }
+    found.word = found.word | bit
     i += 1
   }
   return found
