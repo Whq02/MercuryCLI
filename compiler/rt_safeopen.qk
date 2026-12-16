@@ -12,7 +12,8 @@ const MAC_WRITE = 0x1000105
 const MAC_LOOK = 470
 const MAC_NOFOLLOW = 0x20
 const MAC_NEW = 0x1000b01
-const MAC_JOURNAL = 0x100032e
+const MAC_JOURNAL = 0x100012e
+const MAC_FIRST = 0x1000b2e
 const LINUX_OPEN_AT = 0x380101
 const LINUX_STATX = 0x123014c
 const LINUX_RENAME_AT = 0x114013c
@@ -30,7 +31,8 @@ const LINUX_NEW = 0xa80c1
 const LINUX_EMPTY = 0x1000
 const LINUX_LOCK = 0x200049
 const LINUX_EXCLUSIVE = 6
-const LINUX_JOURNAL = 0xa8442
+const LINUX_JOURNAL = 0xa8402
+const LINUX_FIRST = 0xa84c2
 const LINUX_KIND = 0x107
 const SPELLING = 8
 const RECORDS = 16
@@ -68,7 +70,7 @@ function record(h: int, linux: int, path: int): int {
   if ((seen != MISSING && (seen < 0 || !plain(linux, seen))) || (load(block) > 0 && !climb(h, linux, again(h, linux, dir), load(block + DEVICE), load(block + INODE)))) {
     return shut(dir, REFUSED)
   }
-  const fd = journal(linux, dir, name)
+  const fd = journal(linux, dir, name, seen == MISSING)
   rt_os.close(dir)
   if (fd < 0) {
     return fd
@@ -83,8 +85,8 @@ function record(h: int, linux: int, path: int): int {
   return fd
 }
 
-function journal(linux: int, dir: int, name: int): int {
-  const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? MAC_JOURNAL : LINUX_JOURNAL, OWNER, 0))
+function journal(linux: int, dir: int, name: int, first: bool): int {
+  const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? (first ? MAC_FIRST : MAC_JOURNAL) : (first ? LINUX_FIRST : LINUX_JOURNAL), OWNER, 0))
   if (fd < 0 || linux == 0) {
     return fd
   }
