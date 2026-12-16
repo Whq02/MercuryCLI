@@ -1,0 +1,40 @@
+function on(): string {
+  return "\x1b[?2004h"
+}
+
+function off(): string {
+  return "\x1b[?2004l"
+}
+
+function clean(text: string, limit: int): string {
+  const cut = utf8.start(text, limit)
+  return utf8.repair(literal(cut == text.length ? text : text.slice(0, cut)))
+}
+
+function literal(text: string): string {
+  const line = "\n"
+  let parts: string[] = []
+  let run = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    i += 1
+    if ((c < 32 && c != 9 && c != 10) || c == 127) {
+      parts.push(text.slice(run, i - 1))
+      if (c != 13) {
+        parts.push("^" + String.fromCharCode(c ^ 64))
+      } else {
+        parts.push(line)
+        if (i < text.length && text.charCodeAt(i) == 10) {
+          i += 1
+        }
+      }
+      run = i
+    }
+  }
+  if (run == 0) {
+    return text
+  }
+  parts.push(text.slice(run))
+  return parts.join("")
+}
