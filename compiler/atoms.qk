@@ -15,7 +15,7 @@ function primary(mut t: schema.Tree): int {
   if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
     return ast.makeBoolLit(t, tok, word)
   }
-  if (syntax.eat(t, "none")) {
+  if (syntax.eat(t, "null") || syntax.eat(t, "none")) {
     return ast.makeNoneLit(t, tok)
   }
   if (syntax.eat(t, "new")) {
