@@ -1,21 +1,52 @@
-#!/bin/bash
+#!/bin/sh
 set -euo pipefail
 cd "${0%/*}/.."
-s=seed/zero/seed
 d=.mercury/seed
 p=$d/climb.$$
 
-"$s" -d
-"$s" < seed/zero/resolve.hex | "$s" -s > "$p"
-"$s" "$p" "$d/resolve"
-"$s" + seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" | "$s" -s > "$p"
-"$s" "$p" "$d/forge"
-"$s" + seed/core/io.forge seed/core/seal.forge seed/core/sign.forge | "$d/forge" | "$s" -s > "$p"
-"$s" "$p" "$d/sign"
-"$s" + seed/core/runtime.forge seed/syntax/values.forge seed/core/core.forge seed/core/io.forge seed/core/seal.forge seed/core/store.forge seed/core/scan.forge seed/core/names.forge seed/core/expressions.forge seed/core/statements.forge seed/metal/metal.forge | "$d/forge" | "$d/sign" > "$p"
+case $(uname -sm) in
+    'Darwin arm64')
+        s=seed/zero/seed
+        h=seed/core
+        "$s" -d
+        "$s" < seed/zero/resolve.hex | "$s" -s > "$p"
+        "$s" "$p" "$d/resolve"
+        "$s" + seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" | "$s" -s > "$p"
+        "$s" "$p" "$d/forge"
+        "$s" + "$h/host.forge" seed/core/io.forge seed/core/seal.forge seed/core/sign.forge | "$d/forge" | "$s" -s > "$p"
+        "$s" "$p" "$d/sign"
+        set -- seed/core/macho.forge seed/core/seal.forge
+        ;;
+    'Linux aarch64')
+        h=seed/linux
+        s=$h/seed
+        "$s" -d
+        "$s" < "$h/resolve.hex" > "$p"
+        "$s" "$p" "$d/resolve"
+        "$s" + "$h/forge.arm" "$h/image.arm" | "$d/resolve" > "$p"
+        "$s" "$p" "$d/forge"
+        set -- "$h/elf.forge"
+        ;;
+    *) echo 'seed/build needs macOS arm64 or Linux arm64' >&2; exit 1 ;;
+esac
+
+set -- seed/core/runtime.forge "$h/host.forge" seed/syntax/values.forge seed/core/core.forge "$@" \
+    seed/core/io.forge seed/core/store.forge seed/core/scan.forge seed/core/names.forge \
+    seed/core/expressions.forge seed/core/statements.forge seed/metal/metal.forge
+if [ "$h" = seed/core ]; then
+    "$s" + "$@" | "$d/forge" | "$d/sign" > "$p"
+else
+    "$s" + "$@" | "$d/forge" > "$p"
+fi
 "$s" "$p" "$d/core"
-GLOBIGNORE='compiler/rt_*.qk:compiler/json.qk:compiler/math.qk:compiler/shell.qk'
-"$d/core" compiler/*.qk > "$p"
+
+set --
+for file in compiler/*.qk; do
+    case "$file" in
+        compiler/rt_*.qk|compiler/json.qk|compiler/math.qk|compiler/shell.qk) continue ;;
+    esac
+    set -- "$@" "$file"
+done
+"$d/core" "$@" > "$p"
 "$s" "$p" "$d/compiler"
-unset GLOBIGNORE
 "$d/compiler" "$d/quick" compiler/*.qk

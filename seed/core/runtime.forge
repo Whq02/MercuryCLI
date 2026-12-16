@@ -1,10 +1,10 @@
-:rtstart #0 #0 #0 #0 #0 #1 S P ;
+:rtstart osexit ;
 
 :rtsend
  !n !p !d
  (
   @n #0 = [ R ]
-  @d @p @n #0 #0 #0 #4 S !w
+  @d @p @n oswrite !w
   @w #1 - @n L #0 = [ #1 rtstart ]
   @p @w + !p @n @w - !n #1
  )
@@ -51,7 +51,7 @@
  #7 + #fffffffffffffff8 & !n G #1000 + q !p
  G #1008 + q @p @n + L [
   @n #3fffff + #ffffffffffc00000 & !z
-  #0 @z #3 #1002 #ffffffffffffffff #0 #c5 S !p
+  @z ospages !p
   @p #ffffffffffffffff = [ #4 rtstop ]
   @p @z + G #1008 + s
  ]
@@ -379,24 +379,22 @@
  !s @s rtvalue #1 + rtalloc !p @s rtdata @p @s rtvalue rtcopy @p
 ;
 
-:rtclose #0 #0 #0 #0 #0 #6 S P ;
-
 :rtread
- rtpath #0 #0 #0 #0 #0 #5 S !f @f #ffffffffffffffff = [ #0 R ]
+ rtpath osopen !f @f #ffffffffffffffff = [ #0 R ]
  #4000 !z @z rtalloc !a #0 !n
  (
   @z @n = [
    @z #2 * !z @z rtalloc !b @a @b @n rtcopy @b !a
   ]
-  @f @a @n + @z @n - #0 #0 #0 #3 S !w
-  @w #ffffffffffffffff = [ @f rtclose #0 R ]
+  @f @a @n + @z @n - osread !w
+  @w #ffffffffffffffff = [ @f osclose #0 R ]
   @n @w + !n @w
- ) @f rtclose @a @n rtstring
+ ) @f osclose @a @n rtstring
 ;
 
 :rtoutput
  !m !a rtpath !p
- @p #601 @m #0 #0 #0 #5 S !f @f #ffffffffffffffff = [ #1 rtstart ]
+ @p @m osmake !f @f #ffffffffffffffff = [ #1 rtstart ]
  @a rtvalue !n @a rtdata !d
  @m #1ed = [
   @n rtalloc !b #0 !i
@@ -404,15 +402,15 @@
   @b !d
  ]
  @f @d @n rtsend
- @m #1ed = [ @f @m #0 #0 #0 #0 #7c S #ffffffffffffffff = [ #1 rtstart ] ]
- @f rtclose #0
+ @m #1ed = [ @f @m osmode #ffffffffffffffff = [ #1 rtstart ] ]
+ @f osclose #0
 ;
 
 :rtwrite #1a4 rtoutput ;
 :rtprogram #1ed rtoutput ;
 :rtcatalog #0 #0 rtstring ;
 :rttarget
- #10 rtalloc !p #72612d736f63616d @p s #34366d @p #8 + v @p #b rtstring
+ #10 rtalloc !p @p @p osname rtstring
 ;
 
 :rtline
@@ -422,10 +420,7 @@
 :rtprint #1 rtline ;
 :rterror #2 rtline ;
 :rtticks
- #10 rtalloc !c
- #0 #0 @c #0 #0 #0 #74 S P
- @c #8 + #0 #0 #0 #0 #0 #ffffffffffffffa7 S P
- @c #8 + q !r @c q @r #ffffffff & * @r #20 > / rtint
+ #10 rtalloc osticks rtint
 ;
 :rtallocated G #1010 + q rtint ;
 

@@ -31,12 +31,9 @@
 
 :mtbegin
  out #54 + G #2000 + s mtlabel G #2008 + s
- #2a0003f5 emit #aa0103f6 emit #d2800000 emit #d2a42001 emit
- #d2800062 emit #d2820043 emit #92800004 emit #d2800005 emit
- #d28018b0 emit #d4001001 emit #54000122 emit #aa0003f4 emit
- #d2a42001 emit #8b010013 emit #f9040295 emit #f9040696 emit
+ mtboot
  &rtargs mtrt mtentry mtcall &rtexit mtrt
- #d2800030 emit #d4001001 emit
+ mtstop
  &rtstart !p ( @p w emit @p #4 + !p @p &rtend L )
 ;
 

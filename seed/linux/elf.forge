@@ -1,0 +1,20 @@
+:elfpair !n D @n X s #8 + ;
+
+:container
+ rtend !n image
+ #10102464c457f elfpair #0 elfpair #100b70003 elfpair
+ #400 elfpair #40 elfpair #0 elfpair
+ #38004000000000 elfpair #400001 elfpair
+ #500000001 elfpair #0 elfpair #0 elfpair #0 elfpair
+ @n elfpair @n elfpair #10000 elfpair P
+ @n
+;
+
+:mtboot
+ #f94003f5 emit #910023f6 emit #d2800000 emit #d2a42001 emit
+ #d2800062 emit #d2800443 emit #92800004 emit #d2800005 emit
+ #d2801bc8 emit #d4000001 emit #b7f80120 emit #aa0003f4 emit
+ #d2a42001 emit #8b010013 emit #f9040295 emit #f9040696 emit
+;
+
+:mtstop #d2800ba8 emit #d4000001 emit ;

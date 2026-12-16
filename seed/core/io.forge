@@ -1,10 +1,10 @@
-:die #0 #0 #0 #0 #0 #1 S P ;
+:die osexit ;
 
 :send
  !n !a !d
  (
   @n #0 = [ R ]
-  @d @a @n #0 #0 #0 #4 S !w
+  @d @a @n oswrite !w
   @w #1 - @n L #0 = [ #1 die ]
   @w @a + !a @n @w - !n
   #1
@@ -15,7 +15,7 @@
  !n !a !d #0 !t
  (
   @n @t = [ #1 die ]
-  @d @a @t + @n @t - #0 #0 #0 #3 S !r
+  @d @a @t + @n @t - osread !r
   @r #ffffffffffffffff = [ #1 die ]
   @r @t + !t
   @r

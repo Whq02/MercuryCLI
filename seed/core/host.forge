@@ -1,0 +1,14 @@
+:osexit #0 #0 #0 #0 #0 #1 S P ;
+:oswrite #0 #0 #0 #4 S ;
+:osread #0 #0 #0 #3 S ;
+:osopen #0 #0 #0 #0 #0 #5 S ;
+:osmake #601 X #0 #0 #0 #5 S ;
+:osmode #0 #0 #0 #0 #7c S ;
+:osclose #0 #0 #0 #0 #0 #6 S P ;
+:ospages #0 X #3 #1002 #ffffffffffffffff #0 #c5 S ;
+:osname !p #72612d736f63616d @p s #34366d @p #8 + v #b ;
+:osticks
+ !c #0 #0 @c #0 #0 #0 #74 S P
+ @c #8 + #0 #0 #0 #0 #0 #ffffffffffffffa7 S P
+ @c #8 + q !r @c q @r #ffffffff & * @r #20 > /
+;

@@ -18,10 +18,10 @@
   )
   @d #0 = [ @e !d ]
   @b @d @b - intern @t s
-  @p #0 #0 #0 #0 #0 #5 S !f
+  @p osopen !f
   @f #ffffffffffffffff = [ #4 fail ]
   @f @a image @a - #8 - intake !n
-  @f #0 #0 #0 #0 #0 #6 S P
+  @f osclose
   @a @t #8 + s @a @n + @t #10 + s
   @m @n L [ @n !m ]
   @a @n + #8 + !a
