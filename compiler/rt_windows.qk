@@ -1,23 +1,89 @@
+const VIRTUAL_ALLOC = 0
+const EXIT_PROCESS = 1
+const GET_STD_HANDLE = 2
+const LREAD = 3
+const LWRITE = 4
+const CREATE_FILE = 5
+const CLOSE_HANDLE = 6
+const GET_COMMAND_LINE = 7
+const WIDE_CHAR_TO_MULTI_BYTE = 8
+const GET_LAST_ERROR = 9
+const COMMAND_LINE_TO_ARGV = 11
+
 function reserve(size: int): int {
+  return syscall(VIRTUAL_ALLOC, 0, size, 0x3000, 4, 0, 0)
 }
 
 function leave(status: int): int {
+  return syscall(EXIT_PROCESS, status, 0, 0, 0, 0, 0)
 }
 
 function write(fd: int, ptr: int, size: int): int {
+  return moved(syscall(LWRITE, handle(fd), ptr, capped(size), 0, 0, 0))
 }
 
 function openRead(path: int): int {
+  return syscall(CREATE_FILE, path, 0x80000000, 7, 0, 3, 0x80)
 }
 
 function openWrite(path: int, executable: int): int {
+  return syscall(CREATE_FILE, path, 0x40000000 | executable << 29, 7, 0, 2, 0x80)
 }
 
 function read(fd: int, ptr: int, size: int): int {
+  const got = moved(syscall(LREAD, handle(fd), ptr, capped(size), 0, 0, 0))
+  if (got == -109) {
+    return 0
+  }
+  return got
 }
 
 function close(fd: int): int {
+  if ((syscall(CLOSE_HANDLE, fd, 0, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    return -1
+  }
+  return 0
 }
 
 function args(h: int, count: int, vector: int): int {
+  if (vector != 0) {
+    return rt_args.vector(h, count, vector)
+  }
+  const cell = rt_heap.alloc(h, 8)
+  const wide = syscall(COMMAND_LINE_TO_ARGV, syscall(GET_COMMAND_LINE, 0, 0, 0, 0, 0, 0), cell, 0, 0, 0, 0)
+  const n = load(cell)
+  const utf8 = rt_heap.alloc(h, n * 8)
+  for (let i = 0; i < n; i += 1) {
+    store(utf8 + i * 8, narrow(h, load(wide + i * 8)))
+  }
+  return args(h, n, utf8)
+}
+
+function handle(fd: int): int {
+  if (fd == 1 || fd == 2) {
+    return syscall(GET_STD_HANDLE, -10 - fd, 0, 0, 0, 0, 0)
+  }
+  return fd
+}
+
+function capped(size: int): int {
+  if (size > 0x40000000) {
+    return 0x40000000
+  }
+  return size
+}
+
+function moved(raw: int): int {
+  const low = raw & 0xffffffff
+  if (low == 0xffffffff) {
+    return -(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+  }
+  return low
+}
+
+function narrow(h: int, wide: int): int {
+  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, wide, -1, 0, 0) & 0xffffffff
+  const bytes = rt_heap.alloc(h, size + 1)
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, wide, -1, bytes, size)
+  return bytes
 }
