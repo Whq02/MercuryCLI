@@ -49,32 +49,65 @@ function read(h: int, path: int): int {
   return text
 }
 
-function write(h: int, path: int, list: int, executable: int): int {
+function write(h: int, path: int, text: int): int {
+  const raw = path + layout.TEXT
+  const size = load(path + layout.LENGTH)
+  if (rt_bytes.strlen(raw) != size) {
+    return -2
+  }
+  let cut = size
+  while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
+    cut -= 1
+  }
+  const temp = rt_heap.alloc(h, cut + 18)
+  rt_bytes.copy(temp, raw, cut)
+  store8(temp + cut, 46)
+  const noise = rt_heap.alloc(h, 8)
+  const drawn = rt_os.randomFill(noise, 8)
+  if (drawn < 0) {
+    return drawn
+  }
+  for (let i = 0; i < 16; i += 1) {
+    const digit = (load8(noise + (i >> 1)) >> (4 - 4 * (i & 1))) & 15
+    store8(temp + cut + 1 + i, digit < 10 ? 48 + digit : 87 + digit)
+  }
+  store8(temp + cut + 17, 0)
+  const fd = rt_os.openNew(h, temp)
+  if (fd < 0) {
+    return fd
+  }
+  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const synced = sent < 0 ? sent : rt_os.jobSync(fd)
+  const closed = rt_os.close(fd)
+  const failed = synced < 0 ? synced : closed < 0 ? closed : rt_os.rename(h, temp, raw)
+  if (failed < 0) {
+    rt_os.remove(h, temp)
+  }
+  return failed
+}
+
+function program(h: int, path: int, list: int): int {
   const raw = path + layout.TEXT
   if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
     return -2
   }
-  const fd = rt_os.openWrite(raw, executable)
+  const fd = rt_os.openWrite(raw)
   if (fd < 0) {
     return fd
   }
   const count = load(list + layout.LENGTH)
+  const words = load(list + layout.DATA)
+  const buffer = rt_heap.alloc(h, CHUNK)
   let failed = 0
-  if (executable == 0) {
-    failed = rt_stream.send(fd, list + layout.TEXT, count)
-  } else {
-    const words = load(list + layout.DATA)
-    const buffer = rt_heap.alloc(h, CHUNK)
-    let done = 0
-    while (failed == 0 && done < count) {
-      let part = 0
-      while (part < CHUNK && done < count) {
-        store8(buffer + part, load(words + 8 * done))
-        part += 1
-        done += 1
-      }
-      failed = rt_stream.send(fd, buffer, part)
+  let done = 0
+  while (failed == 0 && done < count) {
+    let part = 0
+    while (part < CHUNK && done < count) {
+      store8(buffer + part, load(words + 8 * done))
+      part += 1
+      done += 1
     }
+    failed = rt_stream.send(fd, buffer, part)
   }
   const closed = rt_os.close(fd)
   return failed != 0 ? failed : closed

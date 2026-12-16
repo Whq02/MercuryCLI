@@ -24,6 +24,7 @@ const RENAME = 0x114013c
 const MAKE_FOLDER = 0x220102
 const LIST = 0x3d00d9
 const APPEND = 0x80441
+const FRESH = 0x800c1
 const REMOVE_FOLDER = 0x200
 const FOLDER_MODE = 0x1ff
 const IS_FOLDER = -21
@@ -52,9 +53,9 @@ function openRead(path: int): int {
   return retrying(OPEN, HERE, path, PRIVATE, 0)
 }
 
-function openWrite(path: int, executable: int): int {
+function openWrite(path: int): int {
   const fd = retrying(OPEN, HERE, path, REPLACE, PLAIN)
-  if (fd < 0 || executable == 0) {
+  if (fd < 0) {
     return fd
   }
   const made = retrying(CHANGE_MODE, fd, RUNNABLE, 0, 0)
@@ -63,6 +64,10 @@ function openWrite(path: int, executable: int): int {
     return made
   }
   return fd
+}
+
+function openNew(h: int, path: int): int {
+  return retrying(OPEN, HERE, path, FRESH, PLAIN)
 }
 
 function openAppend(h: int, path: int): int {

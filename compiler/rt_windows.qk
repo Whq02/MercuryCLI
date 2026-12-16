@@ -57,8 +57,8 @@ function openRead(path: int): int {
   return moved(syscall(CREATE_FILE, path, 0x80000000, 7, 0, 3, 0x80))
 }
 
-function openWrite(path: int, executable: int): int {
-  return moved(syscall(CREATE_FILE, path, 0x40000000 | executable << 29, 7, 0, 2, 0x80))
+function openWrite(path: int): int {
+  return syscall(CREATE_FILE, path, 0x60000000, 7, 0, 2, 0x80)
 }
 
 function read(fd: int, ptr: int, size: int): int {
@@ -614,6 +614,11 @@ function widen(h: int, path: int): int {
 
 function answered(ok: int): int {
   return (ok & 0xffffffff) == 0 ? linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff) : 0
+}
+
+function openNew(h: int, path: int): int {
+  const name = widen(h, path)
+  return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, 0, 1, 0x80))
 }
 
 function openAppend(h: int, path: int): int {

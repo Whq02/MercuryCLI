@@ -15,10 +15,7 @@ function openRead(path: int): int {
   return linux(retry(5, path, 0x1000000, 0))
 }
 
-function openWrite(path: int, executable: int): int {
-  if (executable == 0) {
-    return linux(retry(5, path, 0x1000601, 0x1a4))
-  }
+function openWrite(path: int): int {
   retry(10, path, 0, 0)
   const fd = retry(5, path, 0x1000601, 0x1ed)
   if (fd < 0) {
@@ -30,6 +27,10 @@ function openWrite(path: int, executable: int): int {
     return changed
   }
   return fd
+}
+
+function openNew(h: int, path: int): int {
+  return linux(retry(5, path, 0x1000a01, 0x1a4))
 }
 
 function openAppend(h: int, path: int): int {

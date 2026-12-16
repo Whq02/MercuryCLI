@@ -38,9 +38,9 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case READ:
       return rt_files.read(h, a)
     case WRITE:
-      return rt_files.write(h, a, b, 0)
+      return rt_files.write(h, a, b)
     case WRITE_PROGRAM:
-      return rt_files.write(h, a, b, 1) < 0 ? rt_fail.stop(5) : 0
+      return rt_files.program(h, a, b) < 0 ? rt_fail.stop(5) : 0
     case PRINT:
       return rt_stream.line(h, 1, a)
     case ERROR:
