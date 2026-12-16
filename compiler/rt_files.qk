@@ -55,6 +55,10 @@ function write(h: int, path: int, text: int): int {
   if (rt_bytes.strlen(raw) != size) {
     return -2
   }
+  const allowed = rt_os.writable(h, raw)
+  if (allowed < 0 && allowed != -2) {
+    return allowed
+  }
   let cut = size
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
     cut -= 1

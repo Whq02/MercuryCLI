@@ -33,6 +33,10 @@ function openNew(h: int, path: int): int {
   return linux(retry(5, path, 0x1000a01, 0x1a4))
 }
 
+function writable(h: int, path: int): int {
+  return linux(retry(33, path, 2, 0))
+}
+
 function openAppend(h: int, path: int): int {
   return linux(retry(5, path, 0x1000209, 0x1a4))
 }

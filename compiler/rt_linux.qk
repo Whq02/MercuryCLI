@@ -25,6 +25,7 @@ const MAKE_FOLDER = 0x220102
 const LIST = 0x3d00d9
 const APPEND = 0x80441
 const FRESH = 0x800c1
+const ACCESS = 0x30010d
 const REMOVE_FOLDER = 0x200
 const FOLDER_MODE = 0x1ff
 const IS_FOLDER = -21
@@ -68,6 +69,10 @@ function openWrite(path: int): int {
 
 function openNew(h: int, path: int): int {
   return retrying(OPEN, HERE, path, FRESH, PLAIN)
+}
+
+function writable(h: int, path: int): int {
+  return retrying(ACCESS, HERE, path, 2, 0)
 }
 
 function openAppend(h: int, path: int): int {
