@@ -10,6 +10,8 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, op: schema.Op): bool {
     set(a, s)
   } else if (op.text == "rt_share.unique" && op.n == 2 && count >= 2 && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
     unique(a, s)
+  } else if (op.text == "rt_share.mark" && op.n == 1) {
+    mark(a, s)
   } else {
     return false
   }
@@ -76,6 +78,22 @@ function unique(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.word(a, 0xf9400010 | ((layout.SHARED >> 3) << 10) | (r << 5))
   arm64.word(a, 0xb4000050)
   arm64.fixup(a, arm64.CALL, "!" + String(code), 0x94000000)
+  arm64.hold(s, arm64.VALUE, r, 0, 0)
+}
+
+function mark(mut a: schema.Code, mut s: arm64.Stack) {
+  const item = arm64.take(a, s, 0)
+  if (item.kind == arm64.NUMBER && item.n == 0) {
+    s.items.push(item)
+    return
+  }
+  const r = arm64.value(a, s, item, 0)
+  const shared = (layout.SHARED >> 3) << 10
+  arm64.word(a, 0xb40000a0 | r)
+  arm64.word(a, 0xf9400010 | shared | (r << 5))
+  arm64.word(a, 0xb5000070)
+  arm64.word(a, 0xd2800030)
+  arm64.word(a, 0xf9000010 | shared | (r << 5))
   arm64.hold(s, arm64.VALUE, r, 0, 0)
 }
 
