@@ -1,8 +1,46 @@
 function at(t: schema.Tree, tok: int, fix: string): string {
+  let i = tok
+  if (i < 0) {
+    i = t.cursor
+  }
+  if (i >= t.tokens.length) {
+    i = t.tokens.length - 1
+  }
+  if (i < 0) {
+    return flat(fix)
+  }
+  const token = t.tokens[i]
+  return flat(t.files[token.unit].path + ":" + String(token.line) + ": " + fix)
 }
 
 function bad(mut t: schema.Tree, tok: int, fix: string) {
+  if (t.error == "") {
+    t.error = at(t, tok, fix)
+  }
 }
 
 function reject(t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
+  if (b.error != "") {
+    return
+  }
+  let tok = t.cursor
+  if (id >= 0 && id < t.nodes.length) {
+    tok = t.nodes[id].tok
+  }
+  b.error = at(t, tok, fix)
+}
+
+function flat(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == "\n") {
+      out = out + "\\n"
+    } else if (c == "\r") {
+      out = out + "\\r"
+    } else {
+      out = out + c
+    }
+  }
+  return out
 }
