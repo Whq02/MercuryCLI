@@ -7,7 +7,7 @@ const SCHEDULES = ".quicksilver/schedules"
 const COUNT = ".quicksilver/count"
 const RECEIPTS = ".quicksilver/receipts"
 const TURNS = ".quicksilver/turns"
-const USAGE = "usage: mercury schedule list | add JSON | cancel ID\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] chat RECORDS MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] local RECORDS [WIRE] MODEL PORT"
+const USAGE = "usage: quicksilver schedule list | add JSON | cancel ID\n       quicksilver [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] chat RECORDS MODEL\n       quicksilver [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] local RECORDS [WIRE] MODEL PORT"
 
 type Entry = { id: string, at: int, every: int, cron: string, text: string, soon: bool, fault: string }
 type Claim = "won" | "taken" | "refused"
