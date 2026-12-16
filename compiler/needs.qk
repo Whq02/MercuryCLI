@@ -1,2 +1,136 @@
+const FILES = "files"
+const SCREEN = "screen"
+
 function check(t: schema.Tree, mut b: schema.Table) {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN) {
+      doors(t, b, root)
+      walk(t, b, root, !runtime(t, root), ast.fnBody(t, root))
+    }
+  }
+}
+
+function doors(t: schema.Tree, mut b: schema.Table, fn: int) {
+  let seen: Map<string, bool> = new Map()
+  for (const id of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
+    const name = t.nodes[id].text
+    if (name != FILES && name != SCREEN) {
+      diag.reject(t, b, id, `drop ${name}: the doors are files and screen`)
+    } else if (seen.has(name)) {
+      diag.reject(t, b, id, `name ${name} once after needs`)
+    }
+    seen.set(name, true)
+  }
+}
+
+function walk(t: schema.Tree, mut b: schema.Table, fn: int, user: bool, id: int) {
+  if (id < 0 || b.error != "") {
+    return
+  }
+  if (t.nodes[id].tag == tag.CALL) {
+    inspect(t, b, fn, user, id)
+  }
+  for (const kid of parts(t, id)) {
+    walk(t, b, fn, user, kid)
+  }
+}
+
+function inspect(t: schema.Tree, mut b: schema.Table, fn: int, user: bool, id: int) {
+  const note = b.byNode[id]
+  const callee = note.ref >= 0 && t.nodes[note.ref].tag == tag.FN
+  const need = doorFor(note.target)
+  if (user && (raw(note.target) || (callee && runtime(t, note.ref)))) {
+    diag.reject(t, b, id, `call ${note.target} only from rt_ files`)
+  } else if (callee) {
+    for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, note.ref))) {
+      demand(t, b, fn, id, t.nodes[door].text)
+    }
+  } else if (need != "") {
+    demand(t, b, fn, id, need)
+  }
+}
+
+function raw(target: string): bool {
+  return target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL
+}
+
+function runtime(t: schema.Tree, id: int): bool {
+  return bindings.moduleOf(t, id).startsWith("rt_")
+}
+
+function doorFor(target: string): string {
+  if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
+    return FILES
+  }
+  if (target == builtin.PRINT || target == builtin.ERROR) {
+    return SCREEN
+  }
+  return ""
+}
+
+function demand(t: schema.Tree, mut b: schema.Table, fn: int, id: int, door: string) {
+  for (const named of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
+    if (t.nodes[named].text == door) {
+      return
+    }
+  }
+  diag.reject(t, b, id, `add ${door} to the needs of ${t.nodes[fn].text}`)
+}
+
+function parts(t: schema.Tree, id: int): int[] {
+  switch (t.nodes[id].tag) {
+    case tag.BLOCK:
+      return ast.blockStatements(t, id)
+    case tag.LET_DECL:
+      return [ast.letDeclValue(t, id)]
+    case tag.CONST_DECL:
+      return [ast.constDeclValue(t, id)]
+    case tag.ASSIGN:
+      return [ast.assignDestination(t, id), ast.assignValue(t, id)]
+    case tag.IF_STMT:
+      return [ast.ifStmtCondition(t, id), ast.ifStmtThenBody(t, id), ast.ifStmtElseBody(t, id)]
+    case tag.WHILE_STMT:
+      return [ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id)]
+    case tag.FOR_STMT:
+      return [ast.forStmtInit(t, id), ast.forStmtCondition(t, id), ast.forStmtStep(t, id), ast.forStmtBody(t, id)]
+    case tag.FOR_OF:
+      return [ast.forOfIterable(t, id), ast.forOfBody(t, id)]
+    case tag.SWITCH_STMT:
+      return prepend(ast.switchStmtSubject(t, id), ast.switchStmtCases(t, id))
+    case tag.CASE_STMT:
+      return [ast.caseStmtMatch(t, id), ast.caseStmtBody(t, id)]
+    case tag.RETURN_STMT:
+      return [ast.returnStmtValue(t, id)]
+    case tag.CALL_STMT:
+      return [ast.callStmtCall(t, id)]
+    case tag.LIST_LIT:
+      return ast.listLitElements(t, id)
+    case tag.RECORD_LIT:
+      return ast.recordLitEntries(t, id)
+    case tag.ENTRY:
+      return [ast.entryValue(t, id)]
+    case tag.TEMPLATE:
+      return ast.templateParts(t, id)
+    case tag.UNARY:
+      return [ast.unaryOperand(t, id)]
+    case tag.BINARY:
+      return [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
+    case tag.TERNARY:
+      return [ast.ternaryCondition(t, id), ast.ternaryYes(t, id), ast.ternaryNo(t, id)]
+    case tag.MEMBER:
+      return [ast.memberReceiver(t, id)]
+    case tag.INDEX:
+      return [ast.indexReceiver(t, id), ast.indexOffset(t, id)]
+    case tag.CALL:
+      return prepend(ast.callCallee(t, id), ast.callArguments(t, id))
+  }
+  return []
+}
+
+function prepend(first: int, rest: int[]): int[] {
+  let joined: int[] = [first]
+  for (const id of rest) {
+    joined.push(id)
+  }
+  return joined
 }
