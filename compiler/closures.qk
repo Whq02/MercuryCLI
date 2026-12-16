@@ -19,7 +19,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
 function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: string, ty: string): string {
   b.byNode[id].target = target
   const args = ast.callArguments(t, id)
-  const kind = args.length == 1 ? t.nodes[args[0]].tag : ""
+  const kind = args.length == 1 ? t.nodes[args[0]].tag : 0
   if (kind != tag.ARROW && kind != tag.NAME && kind != tag.MEMBER) {
     diag.reject(t, b, id, `pass an arrow or a function's name, as in xs.${t.nodes[t.nodes[id].kids[0]].text}(x => x > 0)`)
     return ty

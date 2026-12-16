@@ -1,4 +1,4 @@
-function add(mut t: schema.Tree, kind: string, text: string, tok: int, kids: int[]): int {
+function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
   const id = t.nodes.length
   if (kind == tag.ARROW) {
     t.arrows.push(id)

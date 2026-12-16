@@ -2,7 +2,7 @@ type Source = { name: string, path: string, text: string, supplied: bool }
 
 type Token = { kind: string, text: string, unit: int, line: int, at: int }
 
-type Node = { tag: string, text: string, tok: int, kids: int[] }
+type Node = { tag: int, text: string, tok: int, kids: int[] }
 
 type Tree = {
   files: Source[],

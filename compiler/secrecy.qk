@@ -194,7 +194,7 @@ function classify(t: schema.Tree, b: schema.Table, mut f: Flow): int[] {
       }
     }
   }
-  let codes: Map<string, int> = new Map()
+  let codes: Map<int, int> = new Map()
   codes.set(tag.NAME, NAME)
   codes.set(tag.ARROW, ARROW)
   codes.set(tag.MEMBER, MEMBER)
@@ -204,7 +204,7 @@ function classify(t: schema.Tree, b: schema.Table, mut f: Flow): int[] {
   codes.set(tag.UNARY, UNARY)
   codes.set(tag.BINARY, DISCARD)
   codes.set(tag.TERNARY, CHOICE)
-  codes.set(matching.MATCH, VALUE_MATCH)
+  codes.set(tag.MATCH, VALUE_MATCH)
   codes.set(tag.BLOCK, BLOCK)
   codes.set(tag.LET_DECL, LET)
   codes.set(tag.CONST_DECL, CONST)

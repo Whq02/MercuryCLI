@@ -1,6 +1,3 @@
-const MATCH = "match"
-const ARM = "matchArm"
-
 function ahead(t: schema.Tree): bool {
   if (!punct(t, t.cursor + 1, "(")) {
     return false
@@ -32,7 +29,7 @@ function parse(mut t: schema.Tree, value: bool): int {
     }
   }
   syntax.want(t, "}")
-  return ast.add(t, MATCH, value ? "value" : "", at, kids)
+  return ast.add(t, tag.MATCH, value ? "value" : "", at, kids)
 }
 
 function arm(mut t: schema.Tree, value: bool): int {
@@ -53,7 +50,7 @@ function arm(mut t: schema.Tree, value: bool): int {
   } else {
     kids.push(!value && syntax.sees(t, "{") ? stmtparse.block(t) : stmtparse.form(t))
   }
-  return ast.add(t, ARM, "", at, kids)
+  return ast.add(t, tag.MATCH_ARM, "", at, kids)
 }
 
 function pattern(mut t: schema.Tree): int {
