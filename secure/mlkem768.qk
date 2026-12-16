@@ -144,7 +144,7 @@ function decrypt(mut w: int[], roots: int[], ciphertext: int[]): int[] {
       const a = w[ACC + i + j]
       const lo = ((Q * (data & 15) + 8) >> 4) + 2 * Q - (a & 65535)
       const hi = ((Q * (data >> 4) + 8) >> 4) + 2 * Q - (a >> 32)
-      bits |= (compress(lo, 1) | compress(hi, 1) << 1) << (j * 2)
+      bits |= ((((lo << 2) + Q) * 10321340 >> 36 & 1) | (((hi << 2) + Q) * 10321340 >> 36 & 1) << 1) << (j * 2)
     }
     message.push(bits)
   }
@@ -198,8 +198,8 @@ function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: i
 function pack4(w: int[], message: int[], j: int): int {
   const m = message[j >> 2] >> (2 * (j & 3))
   const a = w[ACC + j] + w[TEMP + j]
-  const lo = compress((a & 65535) + (m & 1) * 1665, 4)
-  const hi = compress((a >> 32) + (m >> 1 & 1) * 1665, 4)
+  const lo = ((((a & 65535) + (m & 1) * 1665) << 5) + Q) * 10321340 >> 36 & 15
+  const hi = ((((a >> 32) + (m >> 1 & 1) * 1665) << 5) + Q) * 10321340 >> 36 & 15
   return lo | hi << 4
 }
 
@@ -938,10 +938,6 @@ function transpose(mut w: int[], roots: int[], matrix: int[][], at: int) {
     const odd = pair >> 32
     w[ACC + i] = even - (even * barrett >> 32) * q | (odd - (odd * barrett >> 32) * q) << 32
   }
-}
-
-function compress(x: int, bits: int): int {
-  return ((x << bits + 1) + Q) * 10321340 >> 36 & (1 << bits) - 1
 }
 
 function pack12(mut out: int[], mut w: int[], at: int) {
