@@ -20,7 +20,68 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   let codes: int[] = []
   for (const p of program.functions) { piece(a, p, target, codes, program.own) }
   arm64fast.stubs(a, codes)
+  if (target.slots > 0) { bind(a, target) }
   assembly.link(a, target)
+}
+
+function lazy(mut a: schema.Code, target: schema.Target) {
+  const size = 8 * target.slots
+  const loop = assembly.fresh(a, 1)
+  locate(a, assembly.IMPORTS, 21)
+  word(a, 0xaa1503f9)
+  word(a, 0x91000016 | (size << 10) | (21 << 5))
+  word(a, 0xd2800017 | (target.slots << 5))
+  locate(a, assembly.named(a, "windows.bind"), 24)
+  word(a, 0xd10043ff)
+  protect(a, size, 0xd2800802)
+  assembly.place(a, loop)
+  for (const step of [0xf84086c9, 0xb4000049, 0xf90002b8, 0x910022b5, 0xf10006f7]) { word(a, step) }
+  fixup(a, assembly.BRANCH19, loop, 0x54000001)
+  protect(a, size, 0xb94003e2)
+  word(a, 0x910043ff)
+}
+
+function protect(mut a: schema.Code, size: int, old: int) {
+  for (const step of [0xaa1903e0, 0xd2800001 | (size << 5), old, 0x910003e3, 0xf9400330 | (winapi.PROTECT << 10), 0xd63f0200]) { word(a, step) }
+}
+
+function bind(mut a: schema.Code, target: schema.Target) {
+  const size = 8 * target.slots
+  const missing = assembly.fresh(a, 1)
+  assembly.place(a, assembly.named(a, "windows.bind"))
+  for (const step of [0xa9b97bfd, 0xa90107e0, 0xa9020fe2, 0xa90317e4, 0xa9041fe6, 0xa90527e8]) { word(a, step) }
+  pointed(a, size, 0xb980056c)
+  for (const step of [0x8b0c0140, 0xaa1f03e1, 0xd2810002]) { word(a, step) }
+  through(a, winapi.LOAD, missing, 0xb4000000)
+  word(a, 0xf9402fe9)
+  pointed(a, size, 0xb980016c)
+  for (const step of [0x8b0c0141, 0x91000821]) { word(a, step) }
+  through(a, winapi.FIND, missing, 0xb4000000)
+  for (const step of [0xf90033e0, 0xf9402fe9]) { word(a, step) }
+  locate(a, assembly.IMPORTS, 10)
+  for (const step of [0x8b090d40, 0xd2800101, 0xd2800802, 0x9101a3e3]) { word(a, step) }
+  through(a, winapi.PROTECT, missing, 0x34000000)
+  word(a, 0xf9402fe9)
+  locate(a, assembly.IMPORTS, 10)
+  for (const step of [0xf94033ed, 0xf829794d, 0x8b090d40, 0xd2800101, 0xb9406be2, 0x9101a3e3, 0xf9400150 | (winapi.PROTECT << 10), 0xd63f0200]) { word(a, step) }
+  for (const step of [0xf94033f0, 0xa94527e8, 0xa9441fe6, 0xa94317e4, 0xa9420fe2, 0xa94107e0, 0xa8c77bfd, 0xd61f0200]) { word(a, step) }
+  assembly.place(a, missing)
+  word(a, 0xd28008c0)
+  locate(a, assembly.IMPORTS, 10)
+  for (const step of [0xf9400550, 0xd63f0200, 0xd4200000]) { word(a, step) }
+}
+
+function pointed(mut a: schema.Code, size: int, load: int) {
+  locate(a, assembly.IMPORTS, 10)
+  word(a, 0x9100014b | (size << 10))
+  word(a, 0x8b090d6b)
+  word(a, load)
+}
+
+function through(mut a: schema.Code, slot: int, missing: int, test: int) {
+  word(a, 0xf9400150 | (slot << 10))
+  word(a, 0xd63f0200)
+  fixup(a, assembly.BRANCH19, missing, test)
 }
 
 function entry(mut a: schema.Code, program: schema.Program, target: schema.Target) {
@@ -33,6 +94,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   } else {
     word(a, 0xaa1f03f3)
     word(a, 0xaa1f03f4)
+    if (target.slots > 0) { lazy(a, target) }
   }
   call(a, "rt_heap.begin")
   word(a, 0xaa0003fc)

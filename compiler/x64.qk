@@ -18,6 +18,7 @@ type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[]
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   out(a, 0x1f0e48348e58948)
+  if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
   out(a, 0x1c78949)
   const arguments = reachable.arguments(program)
@@ -46,7 +47,64 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
     piece(a, f, target, specs)
   }
   x64call.shared(a, specs)
+  if (target.slots > 0) { bind(a, target) }
   assembly.link(a, target)
+}
+
+function lazy(mut a: schema.Code, target: schema.Target) {
+  const size = 8 * target.slots
+  out(a, 0x130ec8348)
+  rel(a, 0x11d8d48, assembly.IMPORTS)
+  rel(a, 0x1358d48, assembly.named(a, "windows.bind"))
+  protect(a, size, 0x100000040b841)
+  out(a, 0x1ff31)
+  out(a, 0x1fbbc8348)
+  out(a, size | (1 << 40))
+  for (const step of [0x10474, 0x1fb348948, 0x1c7ff, 0xff81 | (target.slots << 16) | (1 << 48), 0x1e772]) { out(a, step) }
+  protect(a, size, 0x12024448b44)
+  out(a, 0x130c48348)
+}
+
+function protect(mut a: schema.Code, size: int, old: int) {
+  for (const step of [0x1d98948, 0xba | (size << 8) | (1 << 40), old, 0x120244c8d4c, 0x93ff | ((8 * winapi.PROTECT) << 16) | (1 << 48)]) { out(a, step) }
+}
+
+function bind(mut a: schema.Code, target: schema.Target) {
+  const size = 8 * target.slots
+  const missing = assembly.fresh(a, 1)
+  assembly.place(a, assembly.named(a, "windows.bind"))
+  for (const step of [0x168ec8348, 0x120244c8948, 0x12824548948, 0x1302444894c, 0x138244c894c, 0x140245c894c]) { out(a, step) }
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  out(a, 0x1da84634b)
+  out(a, (size + 4) | (1 << 32))
+  for (const step of [0x1020c8d49, 0x1d231, 0x100000800b841]) { out(a, step) }
+  through(a, winapi.LOAD, missing, 0x1c08548)
+  out(a, 0x1c18948)
+  out(a, 0x140245c8b4c)
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  out(a, 0x1da94634b)
+  out(a, size | (1 << 32))
+  out(a, 0x10212548d49)
+  through(a, winapi.FIND, missing, 0x1c08548)
+  for (const step of [0x14824448948, 0x140245c8b4c]) { out(a, step) }
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  for (const step of [0x1da0c8d4b, 0x100000008ba, 0x100000040b841, 0x150244c8d4c]) { out(a, step) }
+  through(a, winapi.PROTECT, missing, 0x1c085)
+  out(a, 0x140245c8b4c)
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  for (const step of [0x14824448b48, 0x1da04894b, 0x1da0c8d4b, 0x100000008ba, 0x15024448b44, 0x150244c8d4c, 0x92ff41 | ((8 * winapi.PROTECT) << 24) | (1 << 56)]) { out(a, step) }
+  for (const step of [0x120244c8b48, 0x12824548b48, 0x13024448b4c, 0x138244c8b4c, 0x14824448b48, 0x168c48348, 0x1e0ff]) { out(a, step) }
+  assembly.place(a, missing)
+  out(a, 0x100000046b9)
+  rel(a, 0x1158d4c, assembly.IMPORTS)
+  out(a, 0x92ff41 | (8 << 24) | (1 << 56))
+  out(a, 0x1cc)
+}
+
+function through(mut a: schema.Code, slot: int, missing: int, test: int) {
+  out(a, 0x92ff41 | ((8 * slot) << 24) | (1 << 56))
+  out(a, test)
+  rel(a, 0x1840f, missing)
 }
 
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {

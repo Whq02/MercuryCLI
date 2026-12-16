@@ -2,10 +2,10 @@ const FILE = 512
 const PAGE = 4096
 const NT = 16
 
-type Plan = { bytes: int[], iat: int, slots: int, table: int, runs: int, start: int, error: string }
+type Plan = { bytes: int[], iat: int, slots: int, lazy: int, table: int, runs: int, start: int, error: string }
 
 function place(p: Plan, target: schema.Target): schema.Target {
-  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat }
+  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat, slots: p.lazy }
 }
 
 function rva(at: int): int {
@@ -43,19 +43,26 @@ function plan(program: schema.Program, direct: bool, writing: bool): Plan {
   } else {
     error = used(program, names, marks)
   }
+  let lazy = false
+  for (let k = 0; k < marks.length; k += 1) {
+    lazy = lazy || marks[k] && !direct && !winapi.eager(k)
+  }
+  if (lazy) {
+    for (const k of [1, winapi.LOAD, winapi.FIND, winapi.PROTECT]) { marks[k] = true }
+  }
   let slots = 0
   let runs: int[] = []
   for (let k = 0; k < marks.length; k += 1) {
     if (marks[k]) {
       slots = k + 2
-      if (k == 0 || !marks[k - 1]) {
-        runs.push(k)
-      }
+    }
+    if (marks[k] && (direct || winapi.eager(k)) && (k == 0 || !marks[k - 1])) {
+      runs.push(k)
     }
   }
   let ends = [direct ? FILE : NT + 280, FILE]
   let out: int[] = []
-  const iat = spot(ends, 8 * slots)
+  const iat = spot(ends, (lazy ? 16 : 8) * slots)
   const lookup = direct ? spot(ends, 8 * slots) : iat
   const table = spot(ends, 20 * runs.length + 20)
   for (let k = 0; k < marks.length; k += 1) {
@@ -63,10 +70,21 @@ function plan(program: schema.Program, direct: bool, writing: bool): Plan {
       const at = spot(ends, bytebuf.align(names[k].length + 3, 2))
       put(out, iat + 8 * k, 8, rva(at))
       if (direct) { put(out, lookup + 8 * k, 8, rva(at)) }
+      if (lazy && !winapi.eager(k)) { put(out, iat + 8 * (slots + k), 4, rva(at) - rva(iat)) }
       text(out, at + 2, names[k])
     }
   }
   let libraries: Map<string, int> = new Map()
+  for (let k = 0; lazy && k < marks.length; k += 1) {
+    if (marks[k] && !winapi.eager(k)) {
+      const library = winapi.library(k)
+      const known = libraries.get(library)
+      const at = known == null ? spot(ends, library.length + 1) : known
+      libraries.set(library, at)
+      text(out, at, library)
+      put(out, iat + 8 * (slots + k) + 4, 4, rva(at) - rva(iat))
+    }
+  }
   for (let r = 0; r < runs.length; r += 1) {
     const library = winapi.library(runs[r])
     const known = libraries.get(library)
@@ -78,7 +96,7 @@ function plan(program: schema.Program, direct: bool, writing: bool): Plan {
     put(out, table + 20 * r + 16, 4, rva(iat) + 8 * runs[r])
   }
   bytebuf.pad(out, ends[1] > FILE ? ends[1] : ends[0])
-  return { bytes: out, iat: rva(iat), slots: slots, table: rva(table), runs: runs.length, start: rva(bytebuf.align(ends[1], 8)), error: error }
+  return { bytes: out, iat: rva(iat), slots: slots, lazy: lazy ? slots : 0, table: rva(table), runs: runs.length, start: rva(bytebuf.align(ends[1], 8)), error: error }
 }
 
 function spot(mut ends: int[], size: int): int {
