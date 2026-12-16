@@ -1,0 +1,95 @@
+type State = { buf: int[], need: int }
+
+function start(): State {
+  return { buf: [], need: 12 }
+}
+
+function feed(mut s: State, chunk: int[]): events.Event[] | null {
+  let out: events.Event[] = []
+  for (const b of chunk) {
+    if (s.need < 0 || b >> 8 != 0) {
+      s.need = -1
+      return null
+    }
+    s.buf.push(b)
+    if (s.buf.length == s.need && s.need == 12) {
+      s.need = prelude(s.buf)
+    } else if (s.buf.length == s.need) {
+      const e = message(s.buf)
+      if (e == null) {
+        s.need = -1
+        return null
+      }
+      out.push(e)
+      s.buf = []
+      s.need = 12
+    }
+  }
+  return s.need < 0 ? null : out
+}
+
+function finish(s: State): bool {
+  return s.need == 12 && s.buf.length == 0
+}
+
+function prelude(b: int[]): int {
+  const total = word(b, 0)
+  return word(b, 8) == wirecrc.sum(b, 0, 8) && total >= 16 && word(b, 4) <= total - 16 ? total : -1
+}
+
+function message(b: int[]): events.Event | null {
+  const end = b.length - 4
+  const stop = 12 + word(b, 4)
+  const heads = word(b, end) == wirecrc.sum(b, 0, end) ? headers(b, stop) : null
+  if (heads == null) {
+    return null
+  }
+  const id = field(heads, ":message-type")
+  const name = field(heads, id == "event" ? ":event-type" : id == "exception" ? ":exception-type" : ":error-code")
+  if (name == "" || id != "event" && id != "exception" && id != "error") {
+    return null
+  }
+  return { event: name, data: id == "error" ? field(heads, ":error-message") : text(b, stop, end), id: id == "event" ? "" : id }
+}
+
+function headers(b: int[], stop: int): Map<string, string> | null {
+  let heads: Map<string, string> = new Map()
+  let at = 12
+  while (at < stop) {
+    const n = b[at]
+    let v = at + n + 2
+    if (n == 0 || v > stop) {
+      return null
+    }
+    const kind = b[v - 1]
+    let size = kind < 2 ? 0 : kind == 2 ? 1 : kind == 3 ? 2 : kind == 4 ? 4 : kind == 5 || kind == 8 ? 8 : kind == 9 ? 16 : -1
+    if (kind == 6 || kind == 7) {
+      size = v + 2 <= stop && b[v] < 0x80 && (b[v] | b[v + 1]) != 0 ? b[v] << 8 | b[v + 1] : -1
+      v += 2
+    }
+    const key = text(b, at + 1, at + n + 1)
+    if (size < 0 || v + size > stop || heads.has(key)) {
+      return null
+    }
+    heads.set(key, String.fromCharCode(kind) + text(b, v, v + size))
+    at = v + size
+  }
+  return heads
+}
+
+function field(heads: Map<string, string>, name: string): string {
+  const v = heads.get(name)
+  return v != null && v.startsWith("\x07") ? v.slice(1) : ""
+}
+
+function word(b: int[], at: int): int {
+  return b[at] << 24 | b[at + 1] << 16 | b[at + 2] << 8 | b[at + 3]
+}
+
+function text(b: int[], from: int, to: int): string {
+  let out: string[] = []
+  for (let i = from; i < to; i += 1) {
+    out.push(String.fromCharCode(b[i]))
+  }
+  return out.join("")
+}
