@@ -478,7 +478,7 @@ function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
 }
 
 function plain(b: schema.Table, ty: string): string {
-  return !primitive(ty) && (quoted(ty) || labelledType(b, ty) >= 0) ? STRING : ty
+  return quoted(ty) || b.labels.size > 0 && !primitive(ty) && labelledType(b, ty) >= 0 ? STRING : ty
 }
 
 function allows(t: schema.Tree, b: schema.Table, ty: string, label: string): bool {

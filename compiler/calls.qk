@@ -47,7 +47,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     diag.reject(t, b, callee, "call a function, " + typekey.named(module, name) + " is not one")
     return ""
   }
-  if (declarations.entry(t, decl)) {
+  if (name == "main" && declarations.entry(t, decl)) {
     diag.reject(t, b, callee, "call another function: nothing calls main")
     return ""
   }
