@@ -39,11 +39,17 @@ function body(r: dialog.Request): string | null {
     out.push(",\"description\":")
     json.quote(r.tools[i].description, out)
     out.push(",\"input_schema\":")
+    if (!object(r.tools[i].schema)) return null
     out.push(r.tools[i].schema)
     out.push(i + 1 == r.tools.length ? "}]" : "}")
   }
   out.push("}")
   return out.join("")
+}
+
+function object(raw: string): bool {
+  const value = wirecore.parse(raw)
+  return value != null && value.kind == "map"
 }
 
 function wire(part: dialog.Part, role: string, leading: bool, mut out: string[]): bool {
@@ -53,7 +59,7 @@ function wire(part: dialog.Part, role: string, leading: bool, mut out: string[])
       json.quote(part.text, out)
       out.push("}")
     case "call":
-      if (role != "assistant") {
+      if (role != "assistant" || !object(part.text)) {
         return false
       }
       out.push("{\"type\":\"tool_use\",\"id\":")
@@ -121,12 +127,15 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const kind = text(member(block, "type"))
       const id = text(member(block, "id"))
       const called = text(member(block, "name"))
-      const lead = text(member(block, "text"))
+      let lead = text(member(block, "text"))
       if (state.open || index != last + 1) {
         return failed(state, "protocol", "content blocks arrived out of order")
       }
-      if (kind == "tool_use" && (id == "" || called == "")) {
-        return failed(state, "protocol", "a tool call arrived without an id or a name")
+      if (kind == "tool_use") {
+        if (id == "" || called == "") return failed(state, "protocol", "a tool call arrived without an id or a name")
+        const input = member(block, "input")
+        if (input == null || input.kind != "map") return failed(state, "protocol", "tool input must be a JSON object")
+        lead = input.map.size == 0 ? "" : json.stringify(input)
       }
       state.open = true
       state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead] })
@@ -139,8 +148,12 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
         return failed(state, "protocol", "a delta arrived outside its content block")
       }
       const delta = member(data, "delta")
-      const piece = text(member(delta, "text")) + text(member(delta, "partial_json")) + text(member(delta, "thinking"))
       const moved = state.blocks[last].kind
+      const partial = member(delta, "partial_json")
+      if (moved == "tool_use" && (partial == null || partial.kind != "string" || text(member(delta, "type")) != "input_json_delta")) {
+        return failed(state, "protocol", "a tool delta must carry JSON text")
+      }
+      const piece = moved == "tool_use" ? text(partial) : text(member(delta, "text")) + text(member(delta, "thinking"))
       state.blocks[last].pieces.push(piece)
       state.blocks[last].seal += text(member(delta, "signature"))
       return heard(moved == "tool_use" ? "arguments" : moved == "text" || moved == "thinking" ? moved : "", index, piece)
@@ -151,6 +164,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       state.open = false
       if (state.blocks[last].kind == "tool_use") {
         const whole = state.blocks[last].pieces.join("")
+        if (whole != "" && !object(whole)) return failed(state, "protocol", "tool input must be a JSON object")
         return [said("call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
       }
     case "message_delta":
