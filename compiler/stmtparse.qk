@@ -106,11 +106,11 @@ function iteration(mut t: schema.Tree): int {
   if (syntax.eat(t, "const")) {
     return each(t)
   }
-  const init = local(t)
+  const init = syntax.sees(t, ";") ? -1 : local(t)
   syntax.want(t, ";")
-  const condition = exprparse.expr(t)
+  const condition = syntax.sees(t, ";") ? -1 : exprparse.expr(t)
   syntax.want(t, ";")
-  const step = simple(t)
+  const step = syntax.sees(t, ")") ? -1 : simple(t)
   syntax.want(t, ")")
   const body = clause(t)
   return ast.makeForStmt(t, at, init, condition, step, body)

@@ -8,7 +8,7 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
         return true
       }
     }
-    if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT) {
+    if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE) {
       const changed = root(t, b, ast.memberReceiver(t, ast.callCallee(t, id)))
       if (changed >= 0 && (from < 0 || changed == from)) {
         return true

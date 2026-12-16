@@ -4,12 +4,16 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       repeat(t, b, p, ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id), -1)
     case tag.FOR_STMT:
       if (!bulk.loop(t, b, p, id)) {
-        emitstmt.walk(t, b, p, ast.forStmtInit(t, id))
+        if (ast.forStmtInit(t, id) != -1) {
+          emitstmt.walk(t, b, p, ast.forStmtInit(t, id))
+        }
         repeat(t, b, p, ast.forStmtCondition(t, id), ast.forStmtBody(t, id), ast.forStmtStep(t, id))
       }
     case tag.FOR_OF:
       if (b.byNode[id].ref >= 0) {
         pull(t, b, p, id)
+      } else if (traverse.counted(t, b, ast.forOfIterable(t, id))) {
+        traverse.count(t, b, p, id)
       } else if (!bulk.loop(t, b, p, id)) {
         iterate(t, b, p, id)
       }
@@ -23,8 +27,10 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition:
   const next = ilist.label(p)
   const done = ilist.label(p)
   ilist.here(p, top)
-  emitexpr.value(t, b, p, condition)
-  ilist.zero(p, done)
+  if (condition != -1) {
+    emitexpr.value(t, b, p, condition)
+    ilist.zero(p, done)
+  }
   enclose(t, b, p, body, next, done)
   if (step != -1) {
     emitstmt.walk(t, b, p, step)

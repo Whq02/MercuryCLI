@@ -27,7 +27,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
       if (node.tag == tag.FOR_OF && note.target != "") {
         keep(t, live, work, bindings.found(b, note.target))
       }
-      if (!note.used) {
+      if (!note.used && !(node.tag == tag.FOR_OF && node.text == "_")) {
         decls.push(id)
       }
     }

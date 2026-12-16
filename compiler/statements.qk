@@ -172,8 +172,11 @@ function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
 }
 
 function repeat(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
-  expressions.infer(t, b, s, condition, typekey.BOOL)
-  let inner = scopes.branch(t, b, s, condition, true)
+  let inner = s
+  if (condition != -1) {
+    expressions.infer(t, b, s, condition, typekey.BOOL)
+    inner = scopes.branch(t, b, s, condition, true)
+  }
   inner.loops += 1
   walk(t, b, inner, body)
 }
@@ -434,6 +437,10 @@ function flow(t: schema.Tree, b: schema.Table, id: int): int {
       const body = ast.whileStmtBody(t, id)
       if (t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true") {
         out = flow(t, b, body) >> 1
+      }
+    case tag.FOR_STMT:
+      if (ast.forStmtCondition(t, id) == -1) {
+        out = flow(t, b, ast.forStmtBody(t, id)) >> 1
       }
     case tag.SWITCH_STMT:
       let fallback = b.byNode[id].ty == "" ? 1 : 0

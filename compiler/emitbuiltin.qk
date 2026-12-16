@@ -116,6 +116,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       seek(t, b, p, id)
       ilist.number(p, 0)
       ilist.binary(p, ">=")
+    case builtin.AT:
+      traverse.at(t, b, p, id)
+    case builtin.REVERSE:
+      traverse.reverse(t, b, p, id)
+    case builtin.RANGE:
+      traverse.range(t, b, p, id)
     case builtin.GET:
       ilist.heap(p)
       subject(t, b, p, id)

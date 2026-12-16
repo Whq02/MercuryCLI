@@ -1,0 +1,169 @@
+function counted(t: schema.Tree, b: schema.Table, id: int): bool {
+  return t.nodes[id].tag == tag.CALL && b.byNode[id].target == builtin.RANGE
+}
+
+function range(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  steps(t, b, p, id, -1)
+}
+
+function count(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  steps(t, b, p, ast.forOfIterable(t, id), id)
+}
+
+function steps(t: schema.Tree, b: schema.Table, mut p: schema.Piece, call: int, loop: int) {
+  const args = ast.callArguments(t, call)
+  const at = ilist.temp(p)
+  const end = ilist.temp(p)
+  const list = loop < 0 ? ilist.temp(p) : -1
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  if (args.length == 2) {
+    emitexpr.value(t, b, p, args[0])
+  } else {
+    ilist.number(p, 0)
+  }
+  ilist.save(p, at)
+  emitexpr.value(t, b, p, args[args.length - 1])
+  ilist.save(p, end)
+  if (loop < 0) {
+    ilist.heap(p)
+    ilist.number(p, 0)
+    ilist.load(p, at)
+    ilist.load(p, end)
+    ilist.binary(p, "<")
+    ilist.load(p, end)
+    ilist.load(p, at)
+    ilist.binary(p, "-")
+    ilist.binary(p, "*")
+    ilist.call(p, "rt_list.make", 3)
+    ilist.save(p, list)
+  }
+  ilist.here(p, top)
+  ilist.load(p, at)
+  ilist.load(p, end)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  if (loop < 0) {
+    ilist.heap(p)
+    ilist.load(p, list)
+    ilist.load(p, at)
+    ilist.call(p, "rt_list.push", 3)
+    ilist.drop(p)
+  } else {
+    ilist.load(p, at)
+    ilist.save(p, b.byNode[loop].slot)
+    emitloop.enclose(t, b, p, ast.forOfBody(t, loop), ilist.label(p), done)
+  }
+  ilist.load(p, at)
+  ilist.number(p, 1)
+  ilist.binary(p, "+")
+  ilist.save(p, at)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  if (loop < 0) {
+    ilist.load(p, list)
+  }
+}
+
+function length(mut p: schema.Piece, list: int) {
+  ilist.load(p, list)
+  emitexpr.raw(p, layout.LENGTH)
+}
+
+function item(mut p: schema.Piece, list: int, index: int) {
+  ilist.load(p, list)
+  emitexpr.raw(p, layout.DATA)
+  ilist.load(p, index)
+  ilist.number(p, 8)
+  ilist.binary(p, "*")
+  ilist.binary(p, "+")
+}
+
+function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = emitbuiltin.receiver(t, id)
+  const offset = ast.callArguments(t, id)[0]
+  const list = ilist.temp(p)
+  const index = ilist.temp(p)
+  const outside = ilist.label(p)
+  const done = ilist.label(p)
+  emitbuiltin.subject(t, b, p, id)
+  if (emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
+    emitexpr.shared(p, b.byNode[receiver].ty)
+  }
+  ilist.save(p, list)
+  emitexpr.value(t, b, p, offset)
+  ilist.dup(p)
+  ilist.number(p, 0)
+  ilist.binary(p, "<")
+  length(p, list)
+  ilist.binary(p, "*")
+  ilist.binary(p, "+")
+  ilist.save(p, index)
+  ilist.load(p, index)
+  ilist.number(p, 0)
+  ilist.binary(p, ">=")
+  ilist.zero(p, outside)
+  ilist.load(p, index)
+  length(p, list)
+  ilist.binary(p, "<")
+  ilist.zero(p, outside)
+  item(p, list, index)
+  ilist.read(p)
+  if (typekey.scalar(typekey.element(emitbuiltin.held(t, b, id)))) {
+    emitexpr.box(p)
+  }
+  ilist.jump(p, done)
+  ilist.here(p, outside)
+  ilist.number(p, 0)
+  ilist.here(p, done)
+}
+
+function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = emitbuiltin.receiver(t, id)
+  const list = ilist.temp(p)
+  const low = ilist.temp(p)
+  const high = ilist.temp(p)
+  const kept = ilist.temp(p)
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  if (emitcall.root(t, b, receiver) >= 0) {
+    emitwrite.mutable(t, b, p, receiver)
+  } else {
+    ilist.heap(p)
+    emitbuiltin.subject(t, b, p, id)
+    ilist.call(p, "rt_list.copy", 2)
+  }
+  ilist.save(p, list)
+  ilist.number(p, 0)
+  ilist.save(p, low)
+  length(p, list)
+  ilist.number(p, 1)
+  ilist.binary(p, "-")
+  ilist.save(p, high)
+  ilist.here(p, top)
+  ilist.load(p, low)
+  ilist.load(p, high)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  item(p, list, low)
+  ilist.read(p)
+  ilist.save(p, kept)
+  item(p, list, low)
+  item(p, list, high)
+  ilist.read(p)
+  ilist.put(p)
+  item(p, list, high)
+  ilist.load(p, kept)
+  ilist.put(p)
+  ilist.load(p, low)
+  ilist.number(p, 1)
+  ilist.binary(p, "+")
+  ilist.save(p, low)
+  ilist.load(p, high)
+  ilist.number(p, 1)
+  ilist.binary(p, "-")
+  ilist.save(p, high)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.load(p, list)
+}

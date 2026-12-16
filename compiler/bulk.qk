@@ -39,7 +39,7 @@ function codes(t: schema.Tree, b: schema.Table, id: int, call: int): int {
   const condition = ast.forStmtCondition(t, id)
   const step = ast.forStmtStep(t, id)
   const into = b.byNode[emitbuiltin.receiver(t, call)].ty
-  if (t.nodes[init].tag != tag.LET_DECL || !integer(t, ast.letDeclValue(t, init), "0") || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
+  if (init == -1 || condition == -1 || step == -1 || t.nodes[init].tag != tag.LET_DECL || !integer(t, ast.letDeclValue(t, init), "0") || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
     return -1
   }
   if (t.nodes[step].tag != tag.ASSIGN || t.nodes[step].text != "+=" || !named(t, b, ast.assignDestination(t, step), init) || !integer(t, ast.assignValue(t, step), "1")) {
