@@ -1,2 +1,113 @@
 function write(body: int[], target: schema.Target): schema.Image {
+  const names = winapi.names()
+  let groups = 0
+  for (const name of names) {
+    if (name == "") {
+      groups += 1
+    }
+  }
+  const thunkSize = 8 * names.length
+  const lookupRva = target.iat + thunkSize
+  const tableRva = lookupRva + thunkSize
+  const tableSize = 20 * groups + 20
+  const hintRva = tableRva + tableSize
+  let thunks: int[] = []
+  let heads: int[] = []
+  let hints: int[] = []
+  let first = 0
+  for (let i = 0; i < names.length; i += 1) {
+    if (names[i] == "") {
+      bytebuf.u64(thunks, 0)
+      bytebuf.u32(heads, lookupRva + 8 * first)
+      bytebuf.u64(heads, 0)
+      bytebuf.u32(heads, hintRva + hints.length)
+      bytebuf.u32(heads, target.iat + 8 * first)
+      bytebuf.text(hints, winapi.library(first))
+      first = i + 1
+    } else {
+      bytebuf.u64(thunks, hintRva + hints.length)
+      bytebuf.u16(hints, 0)
+      bytebuf.text(hints, names[i])
+    }
+    hints.push(0)
+    bytebuf.pad(hints, bytebuf.align(hints.length, 2))
+  }
+  const importSize = hintRva - target.iat + hints.length
+  const importRaw = bytebuf.align(importSize, 512)
+  const codeRaw = bytebuf.align(body.length, 512)
+  const relocRva = target.start + bytebuf.align(body.length, 4096)
+  let out: int[] = []
+  bytebuf.text(out, "MZ")
+  bytebuf.pad(out, 60)
+  bytebuf.u32(out, 64)
+  bytebuf.text(out, "PE")
+  bytebuf.pad(out, 68)
+  bytebuf.u16(out, target.chip == "arm64" ? 0xaa64 : 0x8664)
+  bytebuf.u16(out, 3)
+  bytebuf.pad(out, 84)
+  bytebuf.u16(out, 240)
+  bytebuf.u16(out, 0x22)
+  bytebuf.u16(out, 0x20b)
+  bytebuf.pad(out, 92)
+  bytebuf.u32(out, codeRaw)
+  bytebuf.u32(out, importRaw + 512)
+  bytebuf.pad(out, 104)
+  bytebuf.u32(out, target.start)
+  bytebuf.u32(out, target.start)
+  bytebuf.u64(out, 0x140000000)
+  bytebuf.u32(out, 4096)
+  bytebuf.u32(out, 512)
+  bytebuf.u16(out, 6)
+  bytebuf.pad(out, 136)
+  bytebuf.u16(out, 6)
+  bytebuf.pad(out, 144)
+  bytebuf.u32(out, relocRva + 4096)
+  bytebuf.u32(out, 512)
+  bytebuf.pad(out, 156)
+  bytebuf.u16(out, 3)
+  bytebuf.u16(out, 0x8160)
+  bytebuf.u64(out, 0x800000)
+  bytebuf.u64(out, 0x800000)
+  bytebuf.u64(out, 0x100000)
+  bytebuf.u64(out, 4096)
+  bytebuf.pad(out, 196)
+  bytebuf.u32(out, 16)
+  bytebuf.pad(out, 208)
+  bytebuf.u32(out, tableRva)
+  bytebuf.u32(out, tableSize)
+  bytebuf.pad(out, 240)
+  bytebuf.u32(out, relocRva)
+  bytebuf.u32(out, 12)
+  bytebuf.pad(out, 296)
+  bytebuf.u32(out, target.iat)
+  bytebuf.u32(out, thunkSize)
+  bytebuf.pad(out, 328)
+  section(out, ".idata", importSize, target.iat, 512, 0x40000040)
+  section(out, ".text", body.length, target.start, 512 + importRaw, 0x60000020)
+  section(out, ".reloc", 12, relocRva, 512 + importRaw + codeRaw, 0x42000040)
+  bytebuf.pad(out, 512)
+  bytebuf.append(out, thunks)
+  bytebuf.append(out, thunks)
+  bytebuf.append(out, heads)
+  bytebuf.pad(out, 512 + hintRva - target.iat)
+  bytebuf.append(out, hints)
+  bytebuf.pad(out, 512 + importRaw)
+  bytebuf.append(out, body)
+  bytebuf.pad(out, 512 + importRaw + codeRaw)
+  bytebuf.u32(out, target.start)
+  bytebuf.u32(out, 12)
+  bytebuf.pad(out, 1024 + importRaw + codeRaw)
+  return { bytes: out, error: "" }
+}
+
+function section(mut out: int[], name: string, size: int, rva: int, at: int, flags: int) {
+  const start = out.length
+  bytebuf.text(out, name)
+  bytebuf.pad(out, start + 8)
+  bytebuf.u32(out, size)
+  bytebuf.u32(out, rva)
+  bytebuf.u32(out, bytebuf.align(size, 512))
+  bytebuf.u32(out, at)
+  bytebuf.pad(out, start + 36)
+  bytebuf.u32(out, flags)
 }
