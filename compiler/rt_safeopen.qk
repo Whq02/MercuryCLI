@@ -30,8 +30,7 @@ const LINUX_PART = 0x2a8000
 const LINUX_FILE = 0xa8800
 const LINUX_DOT = 0x80800
 const LINUX_LOOK = 0x100
-const LINUX_LISTING = 0x3d0d9
-const LINUX_LINK_READ = 0x4e10b
+const LINUX_LISTING = 0x3d00d9
 const LINUX_WRITE = 0xa8801
 const LINUX_NEW = 0xa80c1
 const LINUX_EMPTY = 0x1000
@@ -125,45 +124,55 @@ function read(h: int, linux: int, root: int, relative: int): int {
     return fd < 0 ? fd : shut(fd, REFUSED)
   }
   const text = rt_files.take(h, fd)
-  settle(h, linux, parent)
-  const named = linux == 0 || linked(h, fd)
+  const settled = settle(h, linux, parent)
+  const named = linux == 0 || linked(h, fd, parent, name)
   const after = look(h, linux, parent, name)
   rt_os.close(fd)
   rt_os.close(parent)
   if (text < 0) {
     return text
   }
-  return named && after >= 0 && sole(h, linux, after) && device(linux, after) == device(linux, found) && inode(linux, after) == inode(linux, found) ? text : REFUSED
+  return settled && named && after >= 0 && sole(h, linux, after) && device(linux, after) == device(linux, found) && inode(linux, after) == inode(linux, found) ? text : REFUSED
 }
 
-function linked(h: int, fd: int): bool {
+function linked(h: int, fd: int, parent: int, name: int): bool {
+  const file = rt_heap.alloc(h, 4096)
+  const folder = rt_heap.alloc(h, 4096)
+  const size = retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), file, 4096, 0)
+  const base = retry(LINUX_READ_LINK, LINUX_HERE, proc(h, parent), folder, 4096, 0)
+  const cut = base == 1 ? 0 : base
+  const length = rt_bytes.strlen(name)
+  return base > 0 && size < 4096 && size == cut + 1 + length && rt_bytes.compare(file, folder, cut) == 0 && load8(file + cut) == 47 && rt_bytes.compare(file + cut + 1, name, length) == 0
+}
+
+function proc(h: int, fd: int): int {
   const path = rt_heap.alloc(h, 40)
   store(path, 0x65732f636f72702f)
   store(path + 8, 0x2f64662f666c)
   let digits = 1
-  let n = fd
-  while (n >= 10) {
-    n = n / 10
+  let rest = fd
+  while (rest >= 10) {
+    rest = rest / 10
     digits += 1
   }
-  n = fd
+  rest = fd
   for (let i = digits - 1; i >= 0; i -= 1) {
-    store8(path + 14 + i, 48 + n % 10)
-    n = n / 10
+    store8(path + 14 + i, 48 + rest % 10)
+    rest = rest / 10
   }
   store8(path + 14 + digits, 0)
-  const target = rt_heap.alloc(h, 4096)
-  const size = retry(LINUX_LINK_READ, LINUX_HERE, path, target, 4096, 0)
-  return size < 10 || load(target + size - 10) != 0x6574656c65642820 || (load(target + size - 2) & 0xffff) != 0x2964
+  return path
 }
 
-function settle(h: int, linux: int, dir: int) {
+function settle(h: int, linux: int, dir: int): bool {
   const listing = again(h, linux, dir)
-  if (listing >= 0) {
-    const page = rt_heap.alloc(h, 1032)
-    retry(linux == 0 ? MAC_LISTING : LINUX_LISTING, listing, page, 1024, page + 1024, 0)
-    rt_os.close(listing)
+  if (listing < 0) {
+    return false
   }
+  const page = rt_heap.alloc(h, 4104)
+  const listed = retry(linux == 0 ? MAC_LISTING : LINUX_LISTING, listing, page, 4096, page + 4096, 0)
+  rt_os.close(listing)
+  return listed >= 0
 }
 
 function write(h: int, linux: int, root: int, relative: int, text: int): int {
@@ -457,25 +466,12 @@ function listed(h: int, linux: int): int {
 }
 
 function stowed(h: int, linux: int, fd: int): bool {
-  const path = rt_heap.alloc(h, 1088)
+  const path = rt_heap.alloc(h, 1024)
   let size = 0
   if (linux == 0) {
     size = retry(MAC_CONTROL, fd, MAC_GET_PATH, path, 0, 0) < 0 ? REFUSED : rt_bytes.strlen(path)
   } else {
-    let digits = 1
-    let rest = fd
-    while (rest >= 10) {
-      rest = rest / 10
-      digits += 1
-    }
-    store(path + 1024, 0x65732f636f72702f)
-    store(path + 1032, 0x2f64662f666c)
-    rest = fd
-    for (let i = digits - 1; i >= 0; i -= 1) {
-      store8(path + 1038 + i, 48 + rest % 10)
-      rest = rest / 10
-    }
-    size = retry(LINUX_READ_LINK, LINUX_HERE, path + 1024, path, 1024, 0)
+    size = retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), path, 1024, 0)
   }
   if (size < 0 || size >= 1024) {
     return true
