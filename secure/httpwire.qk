@@ -1,0 +1,520 @@
+type Response = {
+  status: string,
+  error: string,
+  done: bool,
+  sse: bool,
+  stage: int,
+  line: int[],
+  cr: bool,
+  room: int,
+  heading: string,
+  code: int,
+  minor: int,
+  name: string,
+  value: int[],
+  declared: int,
+  chunked: int,
+  media: string,
+  left: int
+}
+
+const STATUS = 0
+const FIELDS = 1
+const FIXED = 2
+const CLOSE = 3
+const SIZE = 4
+const DATA = 5
+const BREAK = 6
+const TRAILER = 7
+const END = 8
+const LIMIT = 65536
+const LARGEST = 0x7fffffffffffffff
+const CONTROLLED = " host content-length transfer-encoding connection keep-alive te trailer upgrade expect accept-encoding content-encoding "
+
+function request(host: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  const canonical = certnames.host(host)
+  if (canonical == null || (method != "GET" && method != "POST") || (method == "GET" && body != "") || !target(path)) {
+    return null
+  }
+  let seen: Map<string, bool> = new Map()
+  let lines: string[] = [`${method} ${path} HTTP/1.1`, `Host: ${canonical}`]
+  for (const key of headers.keys()) {
+    const value = headers.get(key)
+    const name = bytes(key)
+    const lower = spell(name, 0, name.length, true)
+    if (value == null || name.length == 0 || token(name, 0) != name.length || seen.has(lower) || CONTROLLED.indexOf(` ${lower} `) >= 0 || lower.startsWith("proxy-") || !clean(value)) {
+      return null
+    }
+    seen.set(lower, true)
+    lines.push(`${key}: ${value}`)
+  }
+  if (!seen.has("user-agent")) {
+    lines.push("User-Agent: quicksilver")
+  }
+  lines.push("Accept-Encoding: identity")
+  lines.push("Connection: close")
+  if (method == "POST") {
+    lines.push(`Content-Length: ${body.length}`)
+  }
+  return bytes(lines.join("\r\n") + "\r\n\r\n" + body)
+}
+
+function target(path: string): bool {
+  let bad = path.length == 0 ? 1 : 1 - inside(path.charCodeAt(0), 47, 47)
+  for (let i = 0; i < path.length; i += 1) {
+    const c = path.charCodeAt(i)
+    const pct = inside(c, 37, 37)
+    const next = i + 1 < path.length ? path.charCodeAt(i + 1) : 0
+    const after = i + 2 < path.length ? path.charCodeAt(i + 2) : 0
+    const allowed = inside(c, 33, 33) | inside(c, 36, 36) | inside(c, 38, 59) | inside(c, 61, 61) | inside(c, 63, 90) | inside(c, 95, 95) | inside(c, 97, 122) | inside(c, 126, 126)
+    bad = bad | (1 - (allowed | pct)) | (pct & (1 - (hexed(next) & hexed(after))))
+  }
+  return bad == 0
+}
+
+function clean(value: string): bool {
+  let bad = 0
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i)
+    bad = bad | (1 - (inside(c, 32, 126) | inside(c, 9, 9)))
+  }
+  if (value.length > 0) {
+    bad = bad | (1 - inside(value.charCodeAt(0), 33, 126)) | (1 - inside(value.charCodeAt(value.length - 1), 33, 126))
+  }
+  return bad == 0
+}
+
+function inside(c: int, low: int, high: int): int {
+  return 1 + (((c - low) | (high - c)) >> 63)
+}
+
+function hexed(c: int): int {
+  return inside(c, 48, 57) | inside(c | 32, 97, 102)
+}
+
+function bytes(text: string): int[] {
+  let out: int[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    out.push(text.charCodeAt(i))
+  }
+  return out
+}
+
+function start(): Response {
+  return { status: "", error: "", done: false, sse: false, stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", code: 0, minor: 0, name: "", value: [], declared: -1, chunked: -1, media: "", left: 0 }
+}
+
+function feed(mut r: Response, data: int[]): int[] {
+  let out: int[] = []
+  let bits = 0
+  for (const b of data) {
+    bits = bits | b
+  }
+  if (r.error == "" && bits >> 8 != 0) {
+    r.error = "the response holds a value that is not a byte"
+  }
+  let i = 0
+  while (i < data.length && r.error == "") {
+    if (r.stage == FIXED || r.stage == CLOSE || r.stage == DATA) {
+      const n = r.stage == CLOSE || r.left > data.length - i ? data.length - i : r.left
+      if (out.length == 0) {
+        out = data.slice(i, i + n)
+      } else {
+        for (let k = i; k < i + n; k += 1) {
+          out.push(data[k])
+        }
+      }
+      i += n
+      if (r.stage != CLOSE) {
+        r.left -= n
+      }
+      if (r.left == 0 && r.stage == FIXED) {
+        r.stage = END
+        r.done = true
+      } else if (r.left == 0 && r.stage == DATA) {
+        r.stage = BREAK
+      }
+    } else if (r.stage == END) {
+      r.error = "the server sent bytes after the end of the response"
+    } else {
+      step(r, data[i])
+      i += 1
+    }
+  }
+  if (r.error != "") {
+    r.done = false
+    return []
+  }
+  return out
+}
+
+function finish(mut r: Response) {
+  if (r.error != "" || r.done) {
+    return
+  }
+  if (r.stage == CLOSE) {
+    r.stage = END
+    r.done = true
+  } else if (r.stage == FIXED) {
+    r.error = `the connection closed ${r.left} bytes before the end of the body`
+  } else if (r.stage == STATUS || r.stage == FIELDS) {
+    r.error = "the connection closed before the response head ended"
+  } else {
+    r.error = "the connection closed inside the chunked body"
+  }
+}
+
+function step(mut r: Response, b: int) {
+  if (r.stage == BREAK) {
+    if (b != (r.cr ? 10 : 13)) {
+      r.error = "chunk data does not end where its size says"
+    } else if (r.cr) {
+      r.cr = false
+      r.stage = SIZE
+      r.room = LIMIT
+    } else {
+      r.cr = true
+    }
+    return
+  }
+  if (r.room == 0) {
+    r.error = r.stage == SIZE ? `a chunk line is longer than ${LIMIT} bytes` : r.stage == TRAILER ? `the trailer section is longer than ${LIMIT} bytes` : `the response head is longer than ${LIMIT} bytes`
+    return
+  }
+  r.room -= 1
+  if (r.cr) {
+    r.cr = false
+    if (b != 10) {
+      r.error = "a CR in the response is not followed by LF"
+      return
+    }
+    const line = r.line
+    r.line = []
+    if (r.stage == STATUS) {
+      opening(r, line)
+    } else if (r.stage == SIZE) {
+      sized(r, line)
+    } else {
+      field(r, line)
+    }
+  } else if (b == 13) {
+    r.cr = true
+  } else if (b == 10) {
+    r.error = "a line in the response ends in LF without CR"
+  } else {
+    r.line.push(b)
+  }
+}
+
+function opening(mut r: Response, line: int[]) {
+  if (line.length < 13 || spell(line, 0, 5, false) != "HTTP/" || !digit(line[5]) || line[6] != 46 || !digit(line[7]) || line[8] != 32 || !digit(line[9]) || !digit(line[10]) || !digit(line[11]) || line[12] != 32) {
+    r.error = "the status line is malformed"
+    return
+  }
+  for (let i = 13; i < line.length; i += 1) {
+    if (!plain(line[i])) {
+      r.error = "the reason phrase holds a control byte"
+      return
+    }
+  }
+  const code = (line[9] - 48) * 100 + (line[10] - 48) * 10 + line[11] - 48
+  if (line[5] != 49) {
+    r.error = `the server answered in ${spell(line, 0, 8, false)}, not HTTP/1.x`
+  } else if (code < 100 || code > 599) {
+    r.error = `the status code ${spell(line, 9, 12, false)} is outside 100 to 599`
+  } else {
+    r.code = code
+    r.minor = line[7] - 48
+    r.heading = spell(line, 0, line.length, false)
+    r.stage = FIELDS
+  }
+}
+
+function field(mut r: Response, line: int[]) {
+  if (line.length == 0) {
+    settle(r)
+    if (r.error == "" && r.stage == TRAILER) {
+      r.stage = END
+      r.done = true
+    } else if (r.error == "") {
+      headed(r)
+    }
+    return
+  }
+  let at = 0
+  if (line[0] == 32 || line[0] == 9) {
+    if (r.name == "") {
+      r.error = "a line starts with whitespace where a field must start"
+      return
+    }
+    r.value = r.value.slice(0, tail(r.value, 0, r.value.length))
+    r.value.push(32)
+    at = blank(line, 0)
+  } else {
+    settle(r)
+    const colon = token(line, 0)
+    if (r.error != "") {
+      return
+    }
+    if (colon == 0 || colon == line.length || line[colon] != 58) {
+      r.error = "a field line is malformed"
+      return
+    }
+    r.name = spell(line, 0, colon, true)
+    at = blank(line, colon + 1)
+  }
+  for (let i = at; i < line.length; i += 1) {
+    if (!plain(line[i])) {
+      r.error = `the ${r.name} field holds a control byte`
+      return
+    }
+    r.value.push(line[i])
+  }
+}
+
+function settle(mut r: Response) {
+  const name = r.name
+  const from = blank(r.value, 0)
+  const value = r.value.slice(from, tail(r.value, from, r.value.length))
+  r.name = ""
+  r.value = []
+  if (name == "" || r.stage == TRAILER || r.code < 200) {
+    return
+  }
+  if (name == "content-length") {
+    contentLength(r, value)
+    return
+  }
+  if (r.code == 204 || r.code == 304) {
+    return
+  }
+  switch (name) {
+    case "transfer-encoding":
+      const count = codings(value, "chunked")
+      if (count < 0) {
+        r.error = "the response uses a transfer coding other than chunked"
+      } else {
+        r.chunked = r.chunked < 0 ? count : r.chunked + count
+      }
+    case "content-type":
+      contentType(r, value)
+    case "content-encoding":
+      if (codings(value, "identity") < 0) {
+        r.error = "the response uses a content coding this client cannot decode"
+      }
+  }
+}
+
+function headed(mut r: Response) {
+  if (r.code == 101) {
+    r.error = "the server switched protocols, which this client never asks for"
+  } else if (r.code < 200) {
+    r.stage = STATUS
+    r.room = LIMIT
+  } else if (r.chunked >= 0 && r.minor == 0) {
+    r.error = "an HTTP/1.0 response carries Transfer-Encoding"
+  } else if (r.chunked >= 0 && r.declared >= 0) {
+    r.error = "the response carries both Transfer-Encoding and Content-Length"
+  } else if (r.chunked >= 0 && r.chunked != 1) {
+    r.error = "the Transfer-Encoding is not exactly chunked"
+  } else {
+    r.stage = r.code == 204 || r.code == 304 || r.declared == 0 ? END : r.chunked == 1 ? SIZE : r.declared > 0 ? FIXED : CLOSE
+    r.room = LIMIT
+    r.left = r.declared
+    r.status = r.heading
+    r.sse = r.code == 200 && r.media == "text/event-stream"
+    r.done = r.stage == END
+  }
+}
+
+function sized(mut r: Response, line: int[]) {
+  let amount = 0
+  let i = 0
+  while (i < line.length && hexit(line[i]) >= 0) {
+    if (amount >> 59 != 0) {
+      r.error = "a chunk size does not fit in 63 bits"
+      return
+    }
+    amount = amount * 16 + hexit(line[i])
+    i += 1
+  }
+  if (i == 0 || !extensions(line, i)) {
+    r.error = "a chunk line is malformed"
+    return
+  }
+  r.stage = amount == 0 ? TRAILER : DATA
+  r.left = amount
+  r.room = LIMIT
+}
+
+function extensions(line: int[], from: int): bool {
+  let i = from
+  while (i < line.length) {
+    i = blank(line, i)
+    if (i == line.length || line[i] != 59) {
+      return false
+    }
+    const label = blank(line, i + 1)
+    const after = token(line, label)
+    if (after == label) {
+      return false
+    }
+    const eq = blank(line, after)
+    i = after
+    if (eq < line.length && line[eq] == 61) {
+      const v = blank(line, eq + 1)
+      i = v < line.length && line[v] == 34 ? quoted(line, v) : token(line, v)
+      if (i == v) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function contentLength(mut r: Response, value: int[]) {
+  const parts = elements(value)
+  for (let i = 0; i < parts.length; i += 2) {
+    let amount = parts[i] < parts[i + 1] ? 0 : -1
+    for (let k = parts[i]; k < parts[i + 1] && amount >= 0; k += 1) {
+      const d = value[k] - 48
+      amount = d < 0 || d > 9 || amount > (LARGEST - d) / 10 ? -1 : amount * 10 + d
+    }
+    if (amount < 0) {
+      r.error = "the Content-Length is malformed"
+      return
+    }
+    if (r.declared >= 0 && r.declared != amount) {
+      r.error = "the response carries conflicting Content-Length values"
+      return
+    }
+    r.declared = amount
+  }
+}
+
+function contentType(mut r: Response, value: int[]) {
+  const slash = token(value, 0)
+  const end = token(value, slash + 1)
+  let ok = r.media == "" && slash > 0 && slash < value.length && value[slash] == 47 && end > slash + 1
+  let i = end
+  while (ok && i < value.length) {
+    i = blank(value, i)
+    ok = i < value.length && value[i] == 59
+    i = blank(value, i + 1)
+    if (ok && i < value.length && value[i] != 59) {
+      const eq = token(value, i)
+      const stop = eq + 1 < value.length && value[eq + 1] == 34 ? quoted(value, eq + 1) : token(value, eq + 1)
+      ok = eq > i && eq < value.length && value[eq] == 61 && stop > eq + 1
+      i = stop
+    }
+  }
+  if (!ok) {
+    r.error = r.media != "" ? "the response carries more than one Content-Type" : "the Content-Type is malformed"
+    return
+  }
+  r.media = spell(value, 0, end, true)
+}
+
+function codings(value: int[], word: string): int {
+  const parts = elements(value)
+  let count = 0
+  for (let i = 0; i < parts.length; i += 2) {
+    if (parts[i] < parts[i + 1]) {
+      if (spell(value, parts[i], parts[i + 1], true) != word) {
+        return -1
+      }
+      count += 1
+    }
+  }
+  return count
+}
+
+function elements(value: int[]): int[] {
+  let out: int[] = []
+  let i = 0
+  while (i <= value.length) {
+    let end = i
+    while (end < value.length && value[end] != 44) {
+      end += 1
+    }
+    const from = blank(value, i)
+    out.push(from)
+    out.push(tail(value, from, end))
+    i = end + 1
+  }
+  return out
+}
+
+function quoted(bytes: int[], at: int): int {
+  let i = at + 1
+  while (i < bytes.length) {
+    let c = bytes[i]
+    if (c == 34) {
+      return i + 1
+    }
+    if (c == 92 && i + 1 < bytes.length) {
+      i += 1
+      c = bytes[i]
+    }
+    if (!plain(c)) {
+      return at
+    }
+    i += 1
+  }
+  return at
+}
+
+function token(bytes: int[], at: int): int {
+  let i = at
+  while (i < bytes.length && tchar(bytes[i])) {
+    i += 1
+  }
+  return i
+}
+
+function blank(bytes: int[], at: int): int {
+  let i = at
+  while (i < bytes.length && (bytes[i] == 32 || bytes[i] == 9)) {
+    i += 1
+  }
+  return i
+}
+
+function tail(bytes: int[], from: int, to: int): int {
+  let end = to
+  while (end > from && (bytes[end - 1] == 32 || bytes[end - 1] == 9)) {
+    end -= 1
+  }
+  return end
+}
+
+function tchar(c: int): bool {
+  return digit(c) || ((c | 32) >= 97 && (c | 32) <= 122) || c == 33 || (c >= 35 && c <= 39) || c == 42 || c == 43 || c == 45 || c == 46 || (c >= 94 && c <= 96) || c == 124 || c == 126
+}
+
+function plain(c: int): bool {
+  return c == 9 || (c >= 32 && c != 127)
+}
+
+function digit(c: int): bool {
+  return c >= 48 && c <= 57
+}
+
+function hexit(c: int): int {
+  if (digit(c)) {
+    return c - 48
+  }
+  if ((c | 32) >= 97 && (c | 32) <= 102) {
+    return (c | 32) - 87
+  }
+  return -1
+}
+
+function spell(bytes: int[], from: int, to: int, fold: bool): string {
+  let out: string[] = []
+  for (let i = from; i < to; i += 1) {
+    const c = bytes[i]
+    out.push(String.fromCharCode(fold && c >= 65 && c <= 90 ? c + 32 : c))
+  }
+  return out.join("")
+}
