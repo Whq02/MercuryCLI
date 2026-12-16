@@ -1,0 +1,17 @@
+function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signature: int[]): bool {
+  const h = bits / 8
+  if ((bits != 256 && bits != 384) || digest.length != h) {
+    return false
+  }
+  const m = bigfield.powmod(signature, exponent, modulus)
+  if (m == null) {
+    return false
+  }
+  const t = [0x00, 0x30, h + 0x11, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, h / 16 - 1, 0x05, 0x00, 0x04, h]
+  let diff = 0
+  for (let i = 0; i < m.length; i += 1) {
+    const j = i + h + 20 - m.length
+    diff = diff | m[i] ^ (i < 2 ? i : j < 0 ? 0xff : j < 20 ? t[j] : digest[j - 20])
+  }
+  return diff == 0
+}
