@@ -2,11 +2,11 @@ const MASK = 0x7ffffffffffff
 const TWICE = 0xffffffffffffe
 const LOW = 0xfffffffffffda
 const X1 = 0
-const X2 = 5
+const X2 = 25
 const Z2 = 10
 const A = 15
 const B = 20
-const C = 25
+const C = 5
 
 function canonical(mut w: int[], at: int) {
   let carry = 19
@@ -38,12 +38,8 @@ function decode(mut w: int[], peer: int[]) {
   canonical(w, X1)
 }
 
-function encode(mut w: int[]): int[] {
+function encode(mut w: int[]) {
   canonical(w, X2)
-  let out: int[] = []
-  while (out.length < 32) {
-    out.push(0)
-  }
   let buf = 0
   let bits = 0
   let pos = 0
@@ -51,14 +47,13 @@ function encode(mut w: int[]): int[] {
     buf = buf | (w[X2 + i] << bits)
     bits += 51
     while (bits >= 8) {
-      out[pos] = buf & 255
+      w[pos] = buf & 255
       buf = buf >> 8
       bits -= 8
       pos += 1
     }
   }
-  out[31] = buf
-  return out
+  w[31] = buf
 }
 
 function ladder(mut w: int[], scalar: int[]) {
@@ -645,26 +640,25 @@ function shared(secret: int[], peer: int[]): int[] | null {
   let scalar = secret
   scalar[0] = scalar[0] & 248
   scalar[31] = (scalar[31] & 127) | 64
-  let w: int[] = []
-  while (w.length < C + 5) {
-    w.push(0)
-  }
+  let w = [
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0
+  ]
   decode(w, peer)
   ladder(w, scalar)
   affine(w)
-  const result = encode(w)
-  for (let i = 0; i < w.length; i += 1) {
-    w[i] = 0
-  }
+  encode(w)
   let nonzero = 0
   for (let i = 0; i < 32; i += 1) {
     scalar[i] = 0
-    nonzero = nonzero | result[i]
+    nonzero = nonzero | w[i]
   }
   if (nonzero == 0) {
     return null
   }
-  return result
+  return w
 }
 
 function publicKey(secret: int[]): int[] {
