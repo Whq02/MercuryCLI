@@ -1,0 +1,70 @@
+type Block = { hi: int, lo: int }
+
+const SHIFT_MASK = 0x7fffffffffffffff
+const REDUCTION = 0xe100000000000000
+
+function word(data: int[], at: int, mut excess: int): int {
+  let value = 0
+  for (let i = 0; i < 8 && at + i < data.length; i += 1) {
+    const b = data[at + i]
+    excess = excess | (b >> 8)
+    value = value | (b << (56 - i * 8))
+  }
+  return value
+}
+
+function update(mut y: Block, key: Block, hi: int, lo: int) {
+  let vh = key.hi
+  let vl = key.lo
+  let zh = 0
+  let zl = 0
+  for (let half = 0; half < 2; half += 1) {
+    let bits = half == 0 ? y.hi ^ hi : y.lo ^ lo
+    for (let i = 0; i < 64; i += 1) {
+      const mask = bits >> 63
+      zh = zh ^ (vh & mask)
+      zl = zl ^ (vl & mask)
+      bits = bits << 1
+      const reduce = 0 - (vl & 1)
+      vl = ((vl >> 1) & SHIFT_MASK) | (vh << 63)
+      vh = ((vh >> 1) & SHIFT_MASK) ^ (REDUCTION & reduce)
+    }
+  }
+  y.hi = zh
+  y.lo = zl
+}
+
+function absorb(mut y: Block, key: Block, data: int[], mut excess: int) {
+  for (let at = 0; at < data.length; at += 16) {
+    const hi = word(data, at, excess)
+    const lo = word(data, at + 8, excess)
+    update(y, key, hi, lo)
+  }
+}
+
+function emit(mut out: int[], value: int) {
+  for (let shift = 56; shift >= 0; shift -= 8) {
+    out.push((value >> shift) & 255)
+  }
+}
+
+function tag(h: int[], aad: int[], body: int[]): int[] {
+  if (h.length != 16 || aad.length > 0x1fffffffffffffff || body.length > 0xfffffffe0) {
+    return []
+  }
+  let excess = 0
+  const hi = word(h, 0, excess)
+  const lo = word(h, 8, excess)
+  const key: Block = { hi, lo }
+  let y: Block = { hi: 0, lo: 0 }
+  absorb(y, key, aad, excess)
+  absorb(y, key, body, excess)
+  if (excess != 0) {
+    return []
+  }
+  update(y, key, aad.length << 3, body.length << 3)
+  let out: int[] = []
+  emit(out, y.hi)
+  emit(out, y.lo)
+  return out
+}
