@@ -1,0 +1,183 @@
+type BadUtf8 = { at: int }
+
+type BadScalar = { value: int }
+
+const REPLACEMENT = "\ufffd"
+
+function valid(text: string): bool {
+  return invalid(text, 0) < 0
+}
+
+function invalid(text: string, from: int): int {
+  if (from >= text.length) {
+    return -1
+  }
+  let at = from > 0 ? unit(text, from) : 0
+  while (at < text.length) {
+    if (text.charCodeAt(at) < 0x80) {
+      at += 1
+    } else {
+      const size = span(text, at)
+      if (size < 0) {
+        return at
+      }
+      at += size
+    }
+  }
+  return -1
+}
+
+function decode(text: string): int[] fails BadUtf8 {
+  let points: int[] = []
+  let at = 0
+  while (at < text.length) {
+    const size = span(text, at)
+    if (size < 0) {
+      fail BadUtf8 { at: at }
+    }
+    points.push(scalar(text, at, size))
+    at += size
+  }
+  return points
+}
+
+function encode(points: int[]): string fails BadScalar {
+  let parts: string[] = []
+  for (const value of points) {
+    parts.push(char(value))
+  }
+  return parts.join("")
+}
+
+function char(value: int): string fails BadScalar {
+  if (value < 0 || value > 0x10ffff || (value >= 0xd800 && value < 0xe000)) {
+    fail BadScalar { value: value }
+  }
+  if (value < 0x80) {
+    return String.fromCharCode(value)
+  }
+  const last = String.fromCharCode(0x80 | (value & 0x3f))
+  if (value < 0x800) {
+    return String.fromCharCode(0xc0 | (value >> 6)) + last
+  }
+  const tail = String.fromCharCode(0x80 | ((value >> 6) & 0x3f)) + last
+  if (value < 0x10000) {
+    return String.fromCharCode(0xe0 | (value >> 12)) + tail
+  }
+  return String.fromCharCode(0xf0 | (value >> 18)) + String.fromCharCode(0x80 | ((value >> 12) & 0x3f)) + tail
+}
+
+function start(text: string, at: int): int {
+  if (at >= text.length) {
+    return text.length
+  }
+  return at > 0 ? unit(text, at) : 0
+}
+
+function next(text: string, at: int): int {
+  const from = at > 0 ? at : 0
+  if (from >= text.length) {
+    return text.length
+  }
+  if (text.charCodeAt(from) < 0x80) {
+    return from + 1
+  }
+  return end(text, unit(text, from))
+}
+
+function previous(text: string, at: int): int {
+  const limit = at < text.length ? at : text.length
+  if (limit <= 0) {
+    return 0
+  }
+  return text.charCodeAt(limit - 1) < 0x80 ? limit - 1 : unit(text, limit - 1)
+}
+
+function point(text: string, at: int): int {
+  if (at < 0 || at >= text.length) {
+    return -1
+  }
+  const lead = text.charCodeAt(at)
+  if (lead < 0x80) {
+    return lead
+  }
+  const start = unit(text, at)
+  const size = span(text, start)
+  return size < 0 ? 0xfffd : scalar(text, start, size)
+}
+
+function pending(text: string): int {
+  if (text.length == 0) {
+    return 0
+  }
+  const start = unit(text, text.length - 1)
+  const lead = text.charCodeAt(start)
+  if (lead < 0xc2 || lead > 0xf4 || span(text, start) > 0) {
+    return 0
+  }
+  return text.length - start
+}
+
+function repair(text: string): string {
+  let at = invalid(text, 0)
+  if (at < 0) {
+    return text
+  }
+  let parts: string[] = []
+  let run = 0
+  while (at >= 0) {
+    parts.push(text.slice(run, at))
+    parts.push(REPLACEMENT)
+    run = end(text, at)
+    at = invalid(text, run)
+  }
+  parts.push(text.slice(run))
+  return parts.join("")
+}
+
+function unit(text: string, at: int): int {
+  const floor = at > 3 ? at - 3 : 0
+  let start = at
+  while (start > floor && (text.charCodeAt(start) & 0xc0) == 0x80) {
+    start -= 1
+  }
+  return start < at && end(text, start) > at ? start : at
+}
+
+function end(text: string, start: int): int {
+  const size = span(text, start)
+  return size < 0 ? start - size : start + size
+}
+
+function span(text: string, at: int): int {
+  const lead = text.charCodeAt(at)
+  if (lead < 0x80) {
+    return 1
+  }
+  if (lead < 0xc2 || lead > 0xf4) {
+    return -1
+  }
+  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+  let low = lead == 0xe0 ? 0xa0 : lead == 0xf0 ? 0x90 : 0x80
+  let high = lead == 0xed ? 0x9f : lead == 0xf4 ? 0x8f : 0xbf
+  for (let i = 1; i < size; i += 1) {
+    if (at + i >= text.length) {
+      return 0 - i
+    }
+    const c = text.charCodeAt(at + i)
+    if (c < low || c > high) {
+      return 0 - i
+    }
+    low = 0x80
+    high = 0xbf
+  }
+  return size
+}
+
+function scalar(text: string, at: int, size: int): int {
+  let value = text.charCodeAt(at) & (size == 1 ? 0x7f : 0xff >> (size + 1))
+  for (let i = 1; i < size; i += 1) {
+    value = (value << 6) | (text.charCodeAt(at + i) & 0x3f)
+  }
+  return value
+}
