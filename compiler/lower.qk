@@ -184,7 +184,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
       const ok = ilist.label(p)
       for (const label of labels) {
         ilist.load(p, k)
-        emitexpr.stringValue(p, label)
+        ilist.data(p, label)
         ilist.call(p, "rt_text.compare", 2)
         ilist.zero(p, ok)
       }
@@ -198,7 +198,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
   ilist.here(p, usage)
   ilist.heap(p)
   ilist.number(p, doortable.find(t.doors, "screen.error").word)
-  emitexpr.stringValue(p, "usage:" + line)
+  ilist.data(p, "usage:" + line)
   ilist.number(p, 0)
   ilist.call(p, "rt_door.call", 4)
   ilist.drop(p)
@@ -258,12 +258,12 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, 
     } else if (j > 0) {
       text = text + ", "
     }
-    emitexpr.stringValue(p, text)
+    ilist.data(p, text)
     field(b, p, fields, slot, j)
     kinds = kinds + "tt"
     text = ""
   }
-  emitexpr.stringValue(p, top ? text : text + (pair ? "]" : "}"))
+  ilist.data(p, top ? text : text + (pair ? "]" : "}"))
   joins.call(p, kinds + "t")
   if (top) {
     ilist.number(p, 0)
@@ -284,7 +284,7 @@ function show(mut p: schema.Piece, ty: string) {
   const shape = typekey.form(ty)
   if (shape == typekey.NONE || shape == typekey.FUNCTION) {
     ilist.drop(p)
-    emitexpr.stringValue(p, ty)
+    ilist.data(p, ty)
   } else if (ty == typekey.FLOAT) {
     ilist.call(p, "rt_real.text", 1)
   } else if (typekey.primitive(ty)) {
@@ -344,7 +344,7 @@ function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
     show(p, typekey.base(ty))
     ilist.finish(p)
     ilist.here(p, absent)
-    emitexpr.stringValue(p, "null")
+    ilist.data(p, "null")
     ilist.finish(p)
   } else if (shape == typekey.NAMED) {
     dispatch(t, b, p, tagged.decls(t, b, ty), 0, false)
@@ -379,7 +379,7 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   ilist.call(p, "rt_list.get", 2)
   if (shape == typekey.MAP) {
     show(p, typekey.key(ty))
-    emitexpr.stringValue(p, ": ")
+    ilist.data(p, ": ")
     ilist.load(p, 0)
     ilist.load(p, i)
     ilist.call(p, "rt_lookup.value", 2)
@@ -393,12 +393,12 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   copies.step(p, i)
   ilist.jump(p, top)
   ilist.here(p, done)
-  emitexpr.stringValue(p, shape == typekey.MAP ? "{" : "[")
+  ilist.data(p, shape == typekey.MAP ? "{" : "[")
   ilist.heap(p)
   ilist.load(p, parts)
-  emitexpr.stringValue(p, ", ")
+  ilist.data(p, ", ")
   ilist.call(p, "rt_sequence.join", 3)
-  emitexpr.stringValue(p, shape == typekey.MAP ? "}" : "]")
+  ilist.data(p, shape == typekey.MAP ? "}" : "]")
   joins.call(p, "ttt")
   ilist.finish(p)
 }

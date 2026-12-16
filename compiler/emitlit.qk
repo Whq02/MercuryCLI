@@ -11,7 +11,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.dup(p)
       ilist.heap(p)
       ilist.swap(p)
-      emitexpr.stringValue(p, t.nodes[entry].text)
+      ilist.data(p, t.nodes[entry].text)
       emitexpr.value(t, b, p, t.nodes[entry].kids[0])
       ilist.call(p, "rt_map.set", 4)
       ilist.drop(p)

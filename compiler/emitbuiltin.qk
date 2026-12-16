@@ -135,7 +135,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       subject(t, b, p, id)
       operands(t, b, p, id)
       if (ast.callArguments(t, id).length == 0) {
-        emitexpr.stringValue(p, ",")
+        ilist.data(p, ",")
       }
       runtime(p, "rt_sequence", "join", 3)
     case builtin.SORT:
@@ -192,12 +192,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       subject(t, b, p, id)
     case builtin.SYSTEM:
     case builtin.BUILT:
-      emitexpr.stringValue(p, t.target.system)
+      ilist.data(p, t.target.system)
     case builtin.CATALOG:
-      emitexpr.stringValue(p, t.catalog)
+      ilist.data(p, t.catalog)
     case builtin.TARGET:
       ilist.heap(p)
-      emitexpr.stringValue(p, t.target.name)
+      ilist.data(p, t.target.name)
       runtime(p, "rt_os", "machine", 2)
   }
 }

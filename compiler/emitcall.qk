@@ -1,24 +1,25 @@
 function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
-  if (t.nodes[id].tag == tag.ARROW) {
+  const kind = t.nodes[id].tag
+  if (kind == tag.ARROW) {
     return false
   }
-  if (t.nodes[id].tag == tag.CALL) {
+  const kids = t.nodes[id].kids
+  if (kind == tag.CALL) {
     const fn = b.byNode[id].ref
     const target = b.byNode[id].target
-    const kids = t.nodes[id].kids
     for (let j = 1; fn >= 0 && j < kids.length; j += 1) {
       if (t.nodes[t.nodes[t.nodes[fn].kids[0]].kids[j - 1]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, kids[j]) == from)) {
         return true
       }
     }
-    if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE) {
-      const changed = root(t, b, t.nodes[t.nodes[id].kids[0]].kids[0])
+    if (fn < 0 && (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE)) {
+      const changed = root(t, b, t.nodes[kids[0]].kids[0])
       if (changed >= 0 && (from < 0 || changed == from)) {
         return true
       }
     }
   }
-  for (const kid of t.nodes[id].kids) {
+  for (const kid of kids) {
     if (kid >= 0 && writes(t, b, kid, from)) {
       return true
     }
@@ -35,9 +36,26 @@ function root(t: schema.Tree, b: schema.Table, id: int): int {
 }
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const target = b.byNode[id].target
   const fn = b.byNode[id].ref
   const kids = t.nodes[id].kids
+  if (fn >= 0) {
+    const parameters = t.nodes[t.nodes[fn].kids[0]].kids
+    const written = b.writing.has(id)
+    for (let i = 1; i < kids.length; i += 1) {
+      if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
+        emitwrite.address(t, b, p, kids[i])
+      } else {
+        emitexpr.value(t, b, p, kids[i])
+        if (written && fresh.held(b.byNode[parameters[i - 1]].ty) && !fresh.value(t, b, kids[i]) && writes(t, b, id, root(t, b, kids[i]))) {
+          ilist.call(p, "rt_share.mark", 1)
+        }
+      }
+    }
+    ilist.call(p, b.byNode[id].target, kids.length - 1)
+    check(t, p, fn, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+    return
+  }
+  const target = b.byNode[id].target
   if (target == builtin.LITERAL) {
     ilist.data(p, t.nodes[kids[1]].text)
   } else if (target == closures.ARROW) {
@@ -47,23 +65,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.value(t, b, p, kids[i])
     }
     ilist.intr(p, target.slice(1, target.length), kids.length - 1)
-  } else if (fn < 0) {
-    emitbuiltin.value(t, b, p, id)
   } else {
-    const parameters = t.nodes[t.nodes[fn].kids[0]].kids
-    const written = b.writing.has(id)
-    for (let i = 1; i < kids.length; i += 1) {
-      if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
-        emitwrite.address(t, b, p, kids[i])
-      } else {
-        emitexpr.value(t, b, p, kids[i])
-        if (written && writes(t, b, id, root(t, b, kids[i])) && !fresh.value(t, b, kids[i])) {
-          emitexpr.shared(p, b.byNode[parameters[i - 1]].ty)
-        }
-      }
-    }
-    ilist.call(p, target, kids.length - 1)
-    check(t, p, fn, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+    emitbuiltin.value(t, b, p, id)
   }
 }
 
