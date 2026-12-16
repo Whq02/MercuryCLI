@@ -14,11 +14,11 @@ const POOL = 30667
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
+type Stack = { cells: Cell[], used: int, clears: bool, stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   out(a, [0x48, 0x89, 0xe5, 0x48, 0x83, 0xe4, 0xf0])
-  x64call.direct(a, "rt_heap.begin", 0)
+  x64call.direct(a, "rt_heap.begin")
   out(a, [0x49, 0x89, 0xc7])
   const arguments = reachable.arguments(program)
   if (arguments) {
@@ -31,16 +31,16 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
       move(a, [0x8d], RAX, RBP, 8)
       out(a, [0x50, 0x50])
     }
-    x64call.direct(a, "rt_os.args", 3)
+    x64call.direct(a, "rt_os.args")
     out(a, [0x50, 0x50])
   } else if (target.system != "windows") {
     move(a, [0x8b], RAX, RBP, 0)
     out(a, [0x48, 0x8d, 0x44, 0xc5, 0x10])
     move(a, [0x89], RAX, HEAP, layout.ENVIRONMENT)
   }
-  x64call.direct(a, "main.main", arguments ? 1 : 0)
+  x64call.direct(a, "main.main")
   out(a, [0x50, 0x50])
-  x64call.direct(a, "rt_os.leave", 1)
+  x64call.direct(a, "rt_os.leave")
   let specs: string[] = []
   for (const f of program.functions) {
     piece(a, f, target, specs)
@@ -61,7 +61,7 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
   assembly.enter(a, f.name, f.labels)
   out(a, [0x55, 0x48, 0x89, 0xe5])
   stack(a, 16 * (f.argc - f.slots))
@@ -150,15 +150,15 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
     case opcode.CALL:
       if (!x64call.inline(a, s, n, text)) {
         x64call.call(a, s, n)
-        x64call.direct(a, text, n)
+        x64call.direct(a, text)
         result(s)
       }
     case opcode.INTR:
       intrinsic(a, s, n, text, target)
     case opcode.RETURN:
-      leave(a, s, RAX, [0x31, 0xd2, 0xc9, 0xc3])
+      leave(a, s, f, RAX)
     case opcode.RAISE:
-      leave(a, s, RDX, [0xc9, 0xc3])
+      leave(a, s, f, RDX)
     case opcode.FLAG:
       const flagged = take(a, s)
       fill(a, RDX, flagged)
@@ -191,7 +191,7 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
       move(a, [0x8b], RAX, RSP, 16 * (n - 1))
       out(a, [0xff, 0xd0])
     }
-    stack(a, op > 0 ? 32 : 16 * n)
+    stack(a, op > 0 ? 32 : 16)
     result(s)
   } else if (text == "umulh") {
     high(a, s)
@@ -481,18 +481,25 @@ function zero(mut a: schema.Code, mut s: Stack, target: int) {
   s.used = 0
 }
 
-function leave(mut a: schema.Code, mut s: Stack, r: int, code: int[]) {
+function leave(mut a: schema.Code, mut s: Stack, f: schema.Piece, r: int) {
   fill(a, r, take(a, s))
-  out(a, code)
+  if (r == RAX && s.clears) {
+    out(a, [0x31, 0xd2])
+  }
+  exit(a, f)
   s.cells = []
   s.used = 0
+}
+
+function exit(mut a: schema.Code, f: schema.Piece) {
+  out(a, f.argc > 0 ? [0xc9, 0xc2, (16 * f.argc) & 255, (16 * f.argc) >> 8] : [0xc9, 0xc3])
 }
 
 function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) {
   out(a, [0x48, 0x85, 0xd2, 0x74, 0])
   const at = (a.size + a.stage.length)
   if (handler < 0) {
-    out(a, [0xc9, 0xc3])
+    exit(a, f)
   } else {
     out(a, [0x48, 0x89, 0xec])
     stack(a, 16 * (f.argc - f.slots))

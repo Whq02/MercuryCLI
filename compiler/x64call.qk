@@ -77,7 +77,7 @@ function key(name: string, cells: x64.Cell[]): string {
 function stubs(mut a: schema.Code, mut s: x64.Stack) {
   for (let k = 0; k < s.stubs.length; k += 1) {
     x64.mark(a, s, s.slows[k])
-    direct(a, s.stubs[k], 0)
+    direct(a, s.stubs[k])
     x64.branch(a, s, -1, s.slows[k] + 1)
   }
 }
@@ -103,8 +103,8 @@ function shared(mut a: schema.Code, specs: string[]) {
       assembly.place(a, label)
       x64.stack(a, -8)
       spread(a, cells)
-      direct(a, name, 0)
-      x64.stack(a, 16 * cells.length + 8)
+      direct(a, name)
+      x64.stack(a, 8)
       x64.fill(a, to, x64.cell(x64.REG, x64.RAX))
       a.stage.push(0xc3)
     }
@@ -152,9 +152,8 @@ function lay(mut a: schema.Code, c: x64.Cell, d: int) {
   x64.imm(a, c.n, c.kind != x64.IMM ? 0 : near ? 1 : 4)
 }
 
-function direct(mut a: schema.Code, name: string, argc: int) {
+function direct(mut a: schema.Code, name: string) {
   x64.rel(a, [0xe8], assembly.named(a, name))
-  x64.stack(a, 16 * argc)
 }
 
 function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Target): bool {
