@@ -1,7 +1,7 @@
 const NAME = "Quicksilver"
 
 function pages(limit: int): int {
-  return (limit + 4095) / 4096
+  return (limit + macho.PAGE - 1) / macho.PAGE
 }
 
 function size(limit: int): int {
@@ -10,15 +10,15 @@ function size(limit: int): int {
 
 function blob(image: int[], limit: int): int[] {
   let hashes: int[] = []
-  for (let page = 0; page < pages(limit); page += 1) {
-    const end = page * 4096 + 4096
-    bytebuf.append(hashes, sha256.hash(image, page * 4096, end < limit ? end : limit))
+  for (let at = 0; at < limit; at += macho.PAGE) {
+    const end = at + macho.PAGE
+    bytebuf.append(hashes, sha256.hash(image, at, end < limit ? end : limit))
   }
   let out: int[] = []
   const words = [
     0xfade0cc0, size(limit), 1, 0, 20,
     0xfade0c02, size(limit) - 20, 0x20400, 2, 89 + NAME.length, 88, 0, pages(limit), limit,
-    0x2002000c, 0, 0, 0, 0, 0, 0, 0, 0, 0, limit, 0, 1
+    0x2002000e, 0, 0, 0, 0, 0, 0, 0, 0, 0, limit, 0, 1
   ]
   for (const word of words) {
     bytebuf.be32(out, word)
