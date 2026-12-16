@@ -59,7 +59,7 @@ function postfix(mut t: schema.Tree, atom: int): int {
       left = ast.makeMember(t, field, label, left)
     } else if (op == "(") {
       const values = items(t)
-      left = ast.makeCall(t, tok, left, values)
+      left = ast.makeCall(t, t.nodes[left].tok, left, values)
     } else {
       const offset = expr(t)
       syntax.want(t, "]")
