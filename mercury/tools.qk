@@ -10,6 +10,7 @@ function catalogue(): dialog.Tool[] {
   return [
     codemode.tool(),
     { name: "read", description: "Read a text file. Every path is relative to the project folder and stays inside it.", schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}' },
+    debug.tool(),
     { name: "write", description: "Create a file, or replace everything in it, with text.", schema: '{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"],"additionalProperties":false}' },
     schedule.offer(),
     { name: "replace", description: "Replace old with new in a file. old must occur exactly once in it.", schema: '{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string","minLength":1},"new":{"type":"string"}},"required":["path","old","new"],"additionalProperties":false}' },
