@@ -1,3 +1,12 @@
+const RC = [
+  0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+  0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+  0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+  0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+  0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+  0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008
+]
+
 function sha256(data: int[]): int[] {
   return sponge(data, 136, 6, 32)
 }
@@ -15,6 +24,7 @@ function shake256(data: int[], size: int): int[] {
 }
 
 function sponge(data: int[], rate: int, pad: int, size: int): int[] {
+  const rc = RC
   let s = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   const n = data.length
   const end = n - n % rate + rate
@@ -28,13 +38,13 @@ function sponge(data: int[], rate: int, pad: int, size: int): int[] {
     }
     s[at % rate >> 3] = s[at % rate >> 3] ^ w
     if ((at + 8) % rate == 0) {
-      s = permute(s)
+      permute(s, rc)
     }
   }
   let out: int[] = []
   for (let at = 0; at < size; at += 8) {
     if (at > 0 && at % rate == 0) {
-      s = permute(s)
+      permute(s, rc)
     }
     const w = s[at % rate >> 3]
     for (let i = 0; i < 8 && at + i < size; i += 1) {
@@ -44,7 +54,7 @@ function sponge(data: int[], rate: int, pad: int, size: int): int[] {
   return bad >> 8 != 0 ? [] : out
 }
 
-function permute(s: int[]): int[] {
+function permute(mut s: int[], rc: int[]) {
   let a0 = s[0]
   let a1 = s[1]
   let a2 = s[2]
@@ -70,14 +80,7 @@ function permute(s: int[]): int[] {
   let a22 = s[22]
   let a23 = s[23]
   let a24 = s[24]
-  for (const k of [
-    0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
-    0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
-    0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
-    0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
-    0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
-    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008
-  ]) {
+  for (const k of rc) {
     const c0 = a0 ^ a5 ^ a10 ^ a15 ^ a20
     const c1 = a1 ^ a6 ^ a11 ^ a16 ^ a21
     const c2 = a2 ^ a7 ^ a12 ^ a17 ^ a22
@@ -120,10 +123,31 @@ function permute(s: int[]): int[] {
     chi(a20, a21, a22, a23, a24, b20, b21, b22, b23, b24)
     a0 = a0 ^ k
   }
-  return [
-    a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12,
-    a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24
-  ]
+  s[0] = a0
+  s[1] = a1
+  s[2] = a2
+  s[3] = a3
+  s[4] = a4
+  s[5] = a5
+  s[6] = a6
+  s[7] = a7
+  s[8] = a8
+  s[9] = a9
+  s[10] = a10
+  s[11] = a11
+  s[12] = a12
+  s[13] = a13
+  s[14] = a14
+  s[15] = a15
+  s[16] = a16
+  s[17] = a17
+  s[18] = a18
+  s[19] = a19
+  s[20] = a20
+  s[21] = a21
+  s[22] = a22
+  s[23] = a23
+  s[24] = a24
 }
 
 function rot(x: int, n: int): int {
