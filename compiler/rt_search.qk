@@ -112,48 +112,28 @@ function twoWay(base: int, length: int, needle: int, size: int, from: int, step:
   const period = pick & 0xffffffff
   const last = length - size
   const low = step > 0 ? needle : needle - ell
+  const periodic = rt_bytes.compare(low, low + period * step, ell + 1) == 0
+  const shift = periodic ? period : (ell + 1 > size - ell - 1 ? ell + 1 : size - ell - 1) + 1
   let j = from
-  if (rt_bytes.compare(low, low + period * step, ell + 1) == 0) {
-    let memory = -1
-    while (j <= last) {
-      let i = (ell > memory ? ell : memory) + 1
-      while (i < size && load8(needle + i * step) == load8(base + (i + j) * step)) {
-        i += 1
-      }
-      if (i < size) {
-        j += i - ell
-        memory = -1
-      } else {
-        i = ell
-        while (i > memory && load8(needle + i * step) == load8(base + (i + j) * step)) {
-          i -= 1
-        }
-        if (i <= memory) {
-          return j
-        }
-        j += period
-        memory = size - period - 1
-      }
-    }
-    return -1
-  }
-  const shift = (ell + 1 > size - ell - 1 ? ell + 1 : size - ell - 1) + 1
+  let memory = -1
   while (j <= last) {
-    let i = ell + 1
+    let i = (ell > memory ? ell : memory) + 1
     while (i < size && load8(needle + i * step) == load8(base + (i + j) * step)) {
       i += 1
     }
     if (i < size) {
       j += i - ell
+      memory = -1
     } else {
       i = ell
-      while (i >= 0 && load8(needle + i * step) == load8(base + (i + j) * step)) {
+      while (i > memory && load8(needle + i * step) == load8(base + (i + j) * step)) {
         i -= 1
       }
-      if (i < 0) {
+      if (i <= memory) {
         return j
       }
       j += shift
+      memory = periodic ? size - period - 1 : -1
     }
   }
   return -1

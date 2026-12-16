@@ -39,8 +39,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.OPTIONAL_MEMBER:
       field(t, b, p, id, ilist.label(p))
     case tag.FLOAT_LIT:
+      ilist.heap(p)
       ilist.data(p, node.text)
-      ilist.call(p, "rt_real.parse", 1)
+      ilist.call(p, "rt_real.parse", 2)
     case tag.MATCH:
       matching.emit(t, b, p, id)
     case tag.ARROW:

@@ -287,12 +287,10 @@ function show(mut p: schema.Piece, ty: string) {
   if (shape == typekey.NONE || shape == typekey.FUNCTION) {
     ilist.drop(p)
     ilist.data(p, ty)
-  } else if (ty == typekey.FLOAT) {
-    ilist.call(p, "rt_real.text", 1)
   } else if (typekey.primitive(ty)) {
     ilist.heap(p)
     ilist.swap(p)
-    ilist.call(p, shape == typekey.INT ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : "rt_text.quote", 2)
+    ilist.call(p, shape == typekey.INT ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : shape == typekey.FLOAT ? "rt_real.text" : "rt_text.quote", 2)
   } else {
     p.shows.push(ty)
     ilist.call(p, SHOW + ty, 1)

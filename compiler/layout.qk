@@ -32,6 +32,7 @@ const MEMORY = 144
 const SPENT = 152
 const ARENA = 160
 const KEPT = 168
+const REALS = 0x7E0
 const COPIES = 0xFE0
 const WORD = 0x40
 const PAIR = 0x80

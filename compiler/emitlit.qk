@@ -18,7 +18,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
   } else if (kind == tag.RECORD_LIT || arm >= 0 && kind == tag.LIST_LIT) {
     const pair = kind == tag.LIST_LIT
-    const entries = pair ? t.nodes[id].kids : t.nodes[id].kids
+    const entries = t.nodes[id].kids
     const arms = arm < 0 ? emitexpr.arms(t, b, ty) : [arm]
     ilist.heap(p)
     if (arm < 0) {

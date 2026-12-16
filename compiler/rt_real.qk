@@ -2,18 +2,25 @@ const NAN = 0x7ff8000000000000
 const INF = 0x7ff0000000000000
 const ONE = 0x10000000000000
 const MASK = 0x3fffffff
+const WORD = 0x7974696e69666e49
+const WIDE = 1024
+const SLOT = 328
 
-function scale(mut a: int[], by: int, extra: int) {
+function scale(a: int, by: int, extra: int) {
   let carry = extra
-  for (let i = 0; i < a.length; i += 1) {
-    const v = a[i] * by + carry
-    a[i] = v & MASK
+  const top = a + load(a) * 8
+  for (let at = a + 8; at <= top; at += 8) {
+    const v = load(at) * by + carry
+    store(at, v & MASK)
     carry = v >> 30
   }
-  if (carry != 0) a.push(carry)
+  if (carry != 0) {
+    store(top + 8, carry)
+    store(a, load(a) + 1)
+  }
 }
 
-function power(mut a: int[], base: int, count: int) {
+function power(a: int, base: int, count: int) {
   const step = base == 2 ? 29 : 9
   let left = count
   while (left >= step) {
@@ -23,9 +30,10 @@ function power(mut a: int[], base: int, count: int) {
   if (left > 0) scale(a, base ** left, 0)
 }
 
-function width(a: int[]): int {
-  let n = (a.length - 1) * 30
-  let high = a[a.length - 1]
+function width(a: int): int {
+  const size = load(a)
+  let n = size * 30 - 30
+  let high = load(a + size * 8)
   while (high > 0) {
     n += 1
     high = high >> 1
@@ -33,63 +41,62 @@ function width(a: int[]): int {
   return n
 }
 
-function cmp(a: int[], b: int[]): int {
-  if (a.length != b.length) return a.length - b.length
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    if (a[i] != b[i]) return a[i] - b[i]
-  }
-  return 0
+function cmp(a: int, b: int): int {
+  let i = load(a)
+  if (i != load(b)) return i - load(b)
+  while (i > 1 && load(a + i * 8) == load(b + i * 8)) i -= 1
+  return load(a + i * 8) - load(b + i * 8)
 }
 
-function minus(mut a: int[], b: int[]) {
+function minus(a: int, b: int) {
   let borrow = 0
-  for (let i = 0; i < a.length; i += 1) {
-    const v = a[i] - borrow - (i < b.length ? b[i] : 0)
-    a[i] = v & MASK
+  let size = load(a)
+  for (let i = 1; i <= size; i += 1) {
+    const v = load(a + i * 8) - borrow - (i <= load(b) ? load(b + i * 8) : 0)
+    store(a + i * 8, v & MASK)
     borrow = v < 0 ? 1 : 0
   }
-  while (a.length > 1 && a[a.length - 1] == 0) a.pop()
+  while (size > 1 && load(a + size * 8) == 0) size -= 1
+  store(a, size)
 }
 
-function space(s: string, i: int): int {
-  const x = s.charCodeAt(i)
+function start(a: int, v: int) {
+  store(a, v > MASK ? 2 : 1)
+  store(a + 8, v & MASK)
+  store(a + 16, v >> 30)
+}
+
+function space(at: int, end: int): int {
+  const x = load8(at)
   if (x == 32 || x >= 9 && x <= 13) return 1
-  if (x < 128 || i + 1 >= s.length) return 0
-  const y = s.charCodeAt(i + 1)
-  if (x == 194 && y == 160) return 2
-  if (i + 2 >= s.length) return 0
-  const z = s.charCodeAt(i + 2)
-  if (x == 226 && y == 128 && (z >= 128 && z <= 138 || z == 168 || z == 169 || z == 175)) return 3
-  const code = (x << 16) | (y << 8) | z
-  return code == 0xefbbbf || code == 0xe19a80 || code == 0xe2819f || code == 0xe38080 ? 3 : 0
+  if (at + 1 < end && x == 194 && load8(at + 1) == 160) return 2
+  const code = at + 2 < end ? (x << 16) | (load8(at + 1) << 8) | load8(at + 2) : 0
+  return code >= 0xe28080 && code <= 0xe2808a || code == 0xe280a8 || code == 0xe280a9 || code == 0xe280af || code == 0xefbbbf || code == 0xe19a80 || code == 0xe2819f || code == 0xe38080 ? 3 : 0
 }
 
-function maybe(h: int, text: string): int {
-  const value = parse(text)
+function maybe(h: int, text: int): int {
+  const value = parse(h, text)
   return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)
 }
 
-function parse(text: string): int {
-  let i = 0
-  while (i < text.length) {
-    const skip = space(text, i)
-    if (skip == 0) break
-    i += skip
-  }
-  let sign = 0
-  if (i < text.length && (text[i] == "-" || text[i] == "+")) {
-    if (text[i] == "-") sign = 1 << 63
-    i += 1
-  }
-  if (i + 8 <= text.length && text.slice(i, i + 8) == "Infinity") return sign | INF
-  let n = [0]
+function parse(h: int, text: int): int {
+  const size = load(text + layout.LENGTH)
+  let at = text + layout.TEXT
+  const end = at + size
+  while (at < end && space(at, end) > 0) at += space(at, end)
+  const sign = at < end && load8(at) == 45 ? 1 << 63 : 0
+  if (sign != 0 || at < end && load8(at) == 43) at += 1
+  if (at + 8 <= end && load(at) == WORD) return sign | INF
+  const n = h + layout.REALS
+  const d = n + WIDE
+  start(n, 0)
   let point = false
   let any = false
   let digits = 0
   let places = 0
   let tail = false
-  while (i < text.length) {
-    const c = text.charCodeAt(i)
+  while (at < end) {
+    const c = load8(at)
     if (c == 46 && !point) {
       point = true
     } else if (c >= 48 && c <= 57) {
@@ -106,20 +113,20 @@ function parse(text: string): int {
     } else {
       break
     }
-    i += 1
+    at += 1
   }
   if (!any) return NAN
   if (digits == 0) return sign
   let exp = 0
-  if (i < text.length && (text[i] == "e" || text[i] == "E")) {
-    i += 1
-    const negative = i < text.length && text[i] == "-"
-    if (negative || i < text.length && text[i] == "+") i += 1
-    while (i < text.length) {
-      const c = text.charCodeAt(i)
+  if (at < end && (load8(at) | 32) == 101) {
+    at += 1
+    const negative = at < end && load8(at) == 45
+    if (negative || at < end && load8(at) == 43) at += 1
+    while (at < end) {
+      const c = load8(at)
       if (c < 48 || c > 57) break
-      if (exp <= text.length + 400) exp = exp * 10 + c - 48
-      i += 1
+      if (exp <= size + 400) exp = exp * 10 + c - 48
+      at += 1
     }
     if (negative) exp = -exp
   }
@@ -127,13 +134,13 @@ function parse(text: string): int {
   if (order > 309) return sign | INF
   if (order < -323) return sign
   const ten = order - (digits < 800 ? digits : 800)
-  let d = [1]
-  if (ten > 0) power(n, 10, ten)
-  if (ten < 0) power(d, 10, -ten)
+  start(d, 1)
+  power(n, 10, ten)
+  power(d, 10, -ten)
   let e = width(n) - width(d)
   if (e < -1022) e = -1022
-  if (e < 0) power(n, 2, -e)
-  if (e > 0) power(d, 2, e)
+  power(n, 2, -e)
+  power(d, 2, e)
   if (e > -1022 && cmp(n, d) < 0) {
     e -= 1
     scale(n, 2, 0)
@@ -153,55 +160,76 @@ function parse(text: string): int {
   return sign | (((e + 1022) << 52) + m)
 }
 
-function limbs(v: int): int[] {
-  return v > MASK ? [v & MASK, v >> 30] : [v]
-}
-
-function decimal(m: int, place: int): string {
-  const raw = String(m)
-  const point = raw.length + place
-  let end = raw.length
-  while (end > 1 && raw[end - 1] == "0") end -= 1
-  const digits = raw.slice(0, end)
-  const zeros = "00000000000000000000"
-  if (point <= -6 || point > 21) {
-    const suffix = end == 1 ? "" : "." + digits.slice(1, end)
-    return digits[0] + suffix + (point > 0 ? "e+" : "e") + String(point - 1)
+function put(end: int, value: int, size: int, dot: int): int {
+  let at = end
+  let rest = value
+  for (let i = 0; i < size || rest > 0; i += 1) {
+    if (i == dot && dot > 0) {
+      at -= 1
+      store8(at, 46)
+    }
+    at -= 1
+    store8(at, 48 + rest % 10)
+    rest = rest / 10
   }
-  if (point <= 0) return "0." + zeros.slice(0, -point) + digits
-  if (point >= end) return digits + zeros.slice(0, point - end)
-  return digits.slice(0, point) + "." + digits.slice(point, end)
+  return at
 }
 
-function text(bits: int): string {
+function finish(h: int, sign: int, at: int, end: int): int {
+  store8(at - 1, 45)
+  return rt_text.from(h, at - sign, end - at + sign)
+}
+
+function decimal(h: int, sign: int, value: int, place: int): int {
+  const end = h + layout.REALS + 64
+  let m = value
+  let k = end - put(end, m, 1, 0)
+  const point = k + place
+  while (k > 1 && m % 10 == 0) {
+    m = m / 10
+    k -= 1
+  }
+  const wide = point <= -6 || point > 21
+  let at = put(end, wide ? (point > 0 ? point - 1 : 1 - point) : 0, wide ? 1 : point - k, 0)
+  if (wide) {
+    at -= 2
+    store8(at, 101)
+    store8(at + 1, point > 0 ? 43 : 45)
+  }
+  at = put(at, m, wide || point > 0 ? k : k + 1 - point, wide ? k - 1 : k - point)
+  return finish(h, sign, at, end)
+}
+
+function text(h: int, bits: int): int {
   const exp = (bits >> 52) & 2047
   const raw = bits & (ONE - 1)
-  const sign = bits < 0 ? "-" : ""
-  if (exp == 2047) return raw == 0 ? sign + "Infinity" : "NaN"
-  if (exp == 0 && raw == 0) return "0"
+  const sign = bits < 0 ? 1 : 0
+  const n = h + layout.REALS
+  if (exp == 2047) {
+    store(n + 8, raw == 0 ? WORD : 0x4e614e)
+    return finish(h, raw == 0 ? sign : 0, n + 8, n + (raw == 0 ? 16 : 11))
+  }
+  if (exp == 0 && raw == 0) return decimal(h, 0, 0, 0)
   const m = exp == 0 ? raw : raw + ONE
   const even = (m & 1) == 0
-  const narrow = raw == 0 && exp > 1
   const e = (exp == 0 ? 1 : exp) - 1077
-  let n = limbs(4 * m)
-  let low = [narrow ? 1 : 2]
-  let high = [2]
-  let d = [1]
-  if (e >= 0) {
-    power(n, 2, e)
-    power(low, 2, e)
-    power(high, 2, e)
-  } else {
-    power(d, 2, -e)
-  }
+  const d = n + SLOT
+  const low = d + SLOT
+  const high = low + SLOT
+  const gap = high + SLOT
+  start(n, 4 * m)
+  start(low, raw == 0 && exp > 1 ? 1 : 2)
+  start(high, 2)
+  start(d, 1)
+  power(n, 2, e)
+  power(low, 2, e)
+  power(high, 2, e)
+  power(d, 2, -e)
   let place = (width(n) - width(d)) * 30103 / 100000 + 1
-  if (place > 0) {
-    power(d, 10, place)
-  } else {
-    power(n, 10, -place)
-    power(low, 10, -place)
-    power(high, 10, -place)
-  }
+  power(d, 10, place)
+  power(n, 10, -place)
+  power(low, 10, -place)
+  power(high, 10, -place)
   let out = 0
   while (true) {
     if (cmp(n, d) >= 0 || out > 0) {
@@ -210,7 +238,7 @@ function text(bits: int): string {
         minus(n, d)
         out += 1
       }
-      let gap = d
+      rt_bytes.copy(gap, d, load(d) * 8 + 8)
       minus(gap, n)
       const down = cmp(n, low)
       const up = cmp(gap, high)
@@ -219,7 +247,7 @@ function text(bits: int): string {
       if (lower || upper) {
         const near = cmp(n, gap)
         if (upper && (!lower || near > 0 || near == 0 && (out & 1) != 0)) out += 1
-        return sign + decimal(out, place)
+        return decimal(h, sign, out, place)
       }
     }
     scale(n, 10, 0)

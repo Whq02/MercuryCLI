@@ -1,14 +1,7 @@
-function clip(index: int, size: int): int {
-  if (index < 0) {
-    return index + size < 0 ? 0 : index + size
-  }
-  return index > size ? size : index
-}
-
 function slice(h: int, ptr: int, start: int, end: int): int {
   const size = load(ptr + layout.LENGTH)
-  const low = clip(start, size)
-  const high = clip(end, size)
+  const low = rt_text.clip(start, size)
+  const high = rt_text.clip(end, size)
   const count = high > low ? high - low : 0
   const heap = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
   const out = rt_list.make(h, heap, count)

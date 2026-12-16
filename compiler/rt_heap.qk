@@ -3,8 +3,8 @@ const BIG = 0x100000
 
 function begin(): int {
   const h = fresh(BIG)
-  store(h + layout.NEXT, h + 176)
-  store(h + layout.SPENT, -h - 176)
+  store(h + layout.NEXT, h + 0xFE0)
+  store(h + layout.SPENT, -h - 0xFE0)
   store(h + layout.LIMIT, h + BIG)
   store(h + layout.STRING_SHAPE, layout.STRING_TAG)
   store(h + layout.INTS_SHAPE, layout.INTS_TAG)
