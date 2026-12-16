@@ -91,6 +91,9 @@ function shaped(expected: string, kind: string): string {
 }
 
 function listed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  if (pairs.held(typekey.base(expected))) {
+    return pairs.literal(t, b, s, id, typekey.base(expected))
+  }
   let wanted = shaped(expected, typekey.LIST)
   for (const item of ast.listLitElements(t, id)) {
     if (t.nodes[item].tag == tag.ENTRY) {
@@ -178,6 +181,9 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 
 function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const ty = infer(t, b, s, ast.indexReceiver(t, id), "")
+  if (pairs.held(ty)) {
+    return pairs.read(t, b, id, ty)
+  }
   infer(t, b, s, ast.indexOffset(t, id), typekey.INT)
   if (typekey.plain(t, b, ty) == typekey.STRING) {
     return typekey.STRING

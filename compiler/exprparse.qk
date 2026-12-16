@@ -30,7 +30,7 @@ function prefix(mut t: schema.Tree): int {
       const path = expr(t)
       return ast.add(t, tag.UNARY, word, tok, [operand, path])
     }
-    return ast.makeUnary(t, tok, word, operand)
+    return word == "await" && t.nodes[operand].tag == tag.LIST_LIT ? pairs.awaited(t, tok, operand) : ast.makeUnary(t, tok, word, operand)
   }
   const op = ahead(t)
   if (op == "!" || op == "-") {

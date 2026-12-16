@@ -175,6 +175,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - Strings: `text.slice(start)`, `text.indexOf(part, start)`, `text.startsWith(part, start)`, `text.endsWith(part)`, `text.toLowerCase()` (ASCII), `text.split(separator)`. A `for of` over a string takes one byte as a string at a time. `\uXXXX` accepts one scalar or a paired surrogate.
 - Copies: `[...items, item]` spreads a list. `{...p, x: 1}` copies a record and updates fields.
 - An inline record such as `{ path: string, line?: int }` names a shape by its fields. `line?: int` means `line: int | null`; an omitted optional field is null.
+- Pairs: `[A, B]` is a type, and `[x, y]` builds one where a pair is expected. `p[0]` and `p[1]` read it. `const [a, b] = v` binds `v[0]` and `v[1]`, and `const [a, b] = [x, y]` binds `x` and `y`. `await [a, b]` is `[await a, await b]`, in that order.
 - A union may include values such as `null | bool | int | string | Value[] | Map<string, Value>`. A non-null value carries its kind. `Record<K, V>` and `{ [k: K]: V }` spell `Map<K, V>`.
 - `json.parse(text)` returns a `json.Value` or fails with `BadJson { at: int }` at the offending byte. `json.stringify(value)` writes compact JSON. Numbers must have an exact integer value. Duplicate keys are refused.
 - `math.max(a, b)` returns the larger integer. Module lookup uses the exact name first, then its lowercase form, so `Math.max` and `JSON.parse` work too.

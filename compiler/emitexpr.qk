@@ -145,6 +145,11 @@ function position(t: schema.Tree, b: schema.Table, ty: string, name: string): in
 function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const receiver = ast.indexReceiver(t, id)
   const offset = ast.indexOffset(t, id)
+  if (b.byNode[id].ref >= 0) {
+    value(t, b, p, receiver)
+    raw(p, layout.FIELDS + 8 * integer(t.nodes[offset].text))
+    return
+  }
   const text = b.byNode[receiver].ty == typekey.STRING
   if (text) {
     ilist.heap(p)

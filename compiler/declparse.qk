@@ -221,8 +221,8 @@ function plain(mut t: schema.Tree): string {
     syntax.want(t, ":")
     spelling = typekey.map(keyType, spell(t))
     syntax.want(t, "}")
-  } else if (syntax.sees(t, "{")) {
-    const record = arm(t)
+  } else if (syntax.sees(t, "{") || syntax.sees(t, "[")) {
+    const record = syntax.sees(t, "{") ? arm(t) : pairs.arm(t)
     spelling = "{" + String(ast.makeTypeDecl(t, t.nodes[record].tok, "", [record])) + "}"
   } else {
     const first = syntax.name(t)

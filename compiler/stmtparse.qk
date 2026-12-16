@@ -2,7 +2,8 @@ function block(mut t: schema.Tree): int {
   const at = syntax.want(t, "{")
   let items: int[] = []
   while (open(t)) {
-    items.push(statement(t))
+    const item = statement(t)
+    pairs.spill(t, items, item)
   }
   syntax.want(t, "}")
   return ast.makeBlock(t, at, items)
@@ -61,6 +62,8 @@ function local(mut t: schema.Tree): int {
   const fixed = syntax.eat(t, "const")
   if (!fixed) {
     syntax.want(t, "let")
+  } else if (syntax.sees(t, "[")) {
+    return pairs.unpack(t)
   }
   const spelling = syntax.text(t)
   const at = syntax.name(t)
@@ -133,7 +136,8 @@ function choice(mut t: schema.Tree): int {
     const colon = syntax.want(t, ":")
     let items: int[] = []
     while (open(t) && syntax.text(t) != "case" && syntax.text(t) != "default") {
-      items.push(statement(t))
+      const item = statement(t)
+      pairs.spill(t, items, item)
     }
     const body = ast.makeBlock(t, colon, items)
     arms.push(ast.makeCaseStmt(t, label, match, body))

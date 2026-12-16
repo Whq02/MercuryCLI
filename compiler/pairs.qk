@@ -1,0 +1,102 @@
+function held(ty: string): bool {
+  return ty.startsWith("{0:") && ty.charCodeAt(ty.length - 1) == 125
+}
+
+function arm(mut t: schema.Tree): int {
+  const open = syntax.want(t, "[")
+  const first = declparse.typeName(t)
+  syntax.want(t, ",")
+  const second = declparse.typeName(t)
+  syntax.want(t, "]")
+  return ast.makeArm(t, open, [ast.makeField(t, open, "0", first), ast.makeField(t, open, "1", second)])
+}
+
+function unpack(mut t: schema.Tree): int {
+  const open = syntax.want(t, "[")
+  const first = syntax.name(t)
+  syntax.want(t, ",")
+  const second = syntax.name(t)
+  syntax.want(t, "]")
+  syntax.want(t, "=")
+  const value = exprparse.expr(t)
+  let items: int[] = []
+  let parts = t.error == "" && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 2 ? t.nodes[value].kids : []
+  if (parts.length == 0) {
+    const hidden = `[${open}]`
+    items.push(ast.makeConstDecl(t, open, hidden, -1, value))
+    parts = [part(t, open, hidden, "0"), part(t, open, hidden, "1")]
+  }
+  items.push(ast.makeConstDecl(t, first, t.tokens[first].text, -1, parts[0]))
+  items.push(ast.makeConstDecl(t, second, t.tokens[second].text, -1, parts[1]))
+  return ast.makeBlock(t, open, items)
+}
+
+function part(mut t: schema.Tree, tok: int, hidden: string, index: string): int {
+  const name = ast.makeName(t, tok, hidden)
+  return ast.makeIndex(t, tok, name, ast.makeInteger(t, tok, index))
+}
+
+function spill(t: schema.Tree, mut items: int[], id: int) {
+  if (id >= 0 && t.nodes[id].tag == tag.BLOCK) {
+    for (const item of t.nodes[id].kids) {
+      items.push(item)
+    }
+  } else {
+    items.push(id)
+  }
+}
+
+function awaited(mut t: schema.Tree, tok: int, list: int): int {
+  let each: int[] = []
+  for (const item of t.nodes[list].kids) {
+    if (t.nodes[item].tag == tag.UNARY && t.nodes[item].text == "spawn") {
+      diag.bad(t, t.nodes[item].tok, "spawn the job into a name first, as in const a = spawn f(x)")
+    }
+    each.push(ast.makeUnary(t, tok, "await", item))
+  }
+  t.nodes[list].kids = each
+  return list
+}
+
+function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
+  const arm = records.armsOf(t, b, id, ty)[0]
+  const fields = ast.armFields(t, arm)
+  const items = ast.listLitElements(t, id)
+  if (items.length != 2) {
+    diag.reject(t, b, id, `write two values for ${ty}`)
+    return ""
+  }
+  b.byNode[id].ref = arm
+  for (let i = 0; i < 2; i += 1) {
+    b.byNode[fields[i]].used = true
+    expressions.infer(t, b, s, items[i], b.byNode[fields[i]].ty)
+  }
+  return ty
+}
+
+function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+  const offset = ast.indexOffset(t, id)
+  const at = t.nodes[offset].tag == tag.INTEGER ? t.nodes[offset].text : ""
+  if (at != "0" && at != "1") {
+    diag.reject(t, b, offset, "read a pair with [0] or [1]")
+    return ""
+  }
+  const field = ast.armFields(t, records.armsOf(t, b, id, ty)[0])[at == "0" ? 0 : 1]
+  b.byNode[id].ref = field
+  return b.byNode[field].ty
+}
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  ilist.heap(p)
+  ilist.shape(p, b.byNode[id].ref)
+  ilist.call(p, "rt_record.make", 2)
+  const items = ast.listLitElements(t, id)
+  for (let i = 0; i < 2; i += 1) {
+    ilist.dup(p)
+    ilist.number(p, layout.FIELDS + 8 * i)
+    ilist.binary(p, "+")
+    emitexpr.value(t, b, p, items[i])
+    emitexpr.shared(p, b.byNode[items[i]].ty)
+    ilist.put(p)
+  }
+}
