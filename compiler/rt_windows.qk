@@ -458,9 +458,7 @@ const CERT_CLOSE_STORE = 46
 function roots(h: int, chain: int): int {
   const out = rt_list.make(h, 1, 1)
   const pool = syscall(CERT_OPEN_STORE, 2, 0, 0, 0, 0, 0)
-  if (pool == 0) {
-    return out
-  }
+  if (pool == 0) return out
   const cells = rt_heap.alloc(h, 144)
   const count = load(chain + layout.LENGTH)
   let added = count > 0
@@ -469,15 +467,9 @@ function roots(h: int, chain: int): int {
   }
   const leaf = load(cells + 72)
   const context = added ? chained(cells, leaf, pool) : 0
-  if (context != 0 && trusted(cells, context)) {
-    rt_list.push(h, out, der(h, last(context)))
-  }
-  if (context != 0) {
-    syscall(CERT_FREE_CHAIN, context, 0, 0, 0, 0, 0)
-  }
-  if (leaf != 0) {
-    syscall(CERT_FREE_CONTEXT, leaf, 0, 0, 0, 0, 0)
-  }
+  if (context != 0 && trusted(cells, context)) path(h, out, chain, context)
+  if (context != 0) syscall(CERT_FREE_CHAIN, context, 0, 0, 0, 0, 0)
+  if (leaf != 0) syscall(CERT_FREE_CONTEXT, leaf, 0, 0, 0, 0, 0)
   syscall(CERT_CLOSE_STORE, pool, 0, 0, 0, 0, 0)
   return out
 }
@@ -514,16 +506,38 @@ function trusted(cells: int, context: int): bool {
   store(cells + 88, cells + 96)
   store(cells + 96, 24 | 2 << 32)
   store(cells + 120, 24)
-  if ((load(context) >> 32 & 0xffffffff) != 0 || (syscall(CERT_VERIFY_POLICY, 4, context, cells + 80, cells + 120, 0, 0) & 0xffffffff) == 0) {
-    return false
-  }
+  if ((load(context) >> 32 & 0xffffffff) != 0 || (syscall(CERT_VERIFY_POLICY, 4, context, cells + 80, cells + 120, 0, 0) & 0xffffffff) == 0) return false
   return (load(cells + 120) >> 32 & 0xffffffff) == 0
 }
 
-function last(context: int): int {
-  const simple = load(load(context + 16) + 8 * (load(context + 8) >> 32 & 0xffffffff) - 8)
-  const element = load(load(simple + 16) + 8 * (load(simple + 8) >> 32 & 0xffffffff) - 8)
-  return load(element + 8)
+function path(h: int, out: int, chain: int, context: int) {
+  const simple = load(load(context + 16))
+  const count = load(simple + 8) >> 32 & 0xffffffff
+  if ((load(context + 8) >> 32 & 0xffffffff) != 1 || count == 0) return
+  const elements = load(simple + 16)
+  for (let i = 1; i + 1 < count; i += 1) {
+    const cert = load(load(elements + 8 * i) + 8)
+    if (!sent(chain, cert)) rt_list.push(h, out, der(h, cert))
+  }
+  rt_list.push(h, out, der(h, load(load(elements + 8 * count - 8) + 8)))
+}
+
+function sent(chain: int, cert: int): bool {
+  const size = load(cert + 16) & 0xffffffff
+  const bytes = load(cert + 8)
+  const count = load(chain + layout.LENGTH)
+  for (let i = 0; i < count; i += 1) {
+    const peer = rt_list.get(chain, i)
+    if (load(peer + layout.LENGTH) == size && same(load(peer + layout.DATA), bytes, size)) return true
+  }
+  return false
+}
+
+function same(words: int, bytes: int, size: int): bool {
+  for (let i = 0; i < size; i += 1) {
+    if (load(words + i * 8) != load8(bytes + i)) return false
+  }
+  return true
 }
 
 function der(h: int, cert: int): int {
@@ -531,9 +545,7 @@ function der(h: int, cert: int): int {
   const bytes = load(cert + 8)
   const list = rt_list.make(h, 0, size)
   const words = load(list + layout.DATA)
-  for (let i = 0; i < size; i += 1) {
-    store(words + i * 8, load8(bytes + i))
-  }
+  for (let i = 0; i < size; i += 1) store(words + i * 8, load8(bytes + i))
   store(list + layout.LENGTH, size)
   return list
 }
