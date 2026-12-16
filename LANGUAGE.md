@@ -55,16 +55,16 @@ function value(e: Expr): int {
 
 function count(mut seen: Map<string, int>, word: string) {
   const had = seen.get(word)
-  if (had == none) {
+  if (had == null) {
     seen.set(word, 1)
   } else {
     seen.set(word, had + 1)
   }
 }
 
-function main(args: string[]): int needs files, screen {
+function main(args: string[]): int uses files, screen {
   const src = files.read(args[0])
-  if (src == none) {
+  if (src == null) {
     screen.error(`cannot read ${args[0]}`)
     return 1
   }
@@ -85,10 +85,10 @@ function main(args: string[]): int needs files, screen {
 
 ### Values
 
-- `int` is 64-bit and wraps. `bool`. `string` is bytes that never change. `none`.
+- `int` is 64-bit and wraps. `bool`. `string` is bytes that never change. `null`.
 - `T[]` is a list. `Map<K, V>` has `string` or `int` keys and keeps insertion order.
 - A record has the fields its `type` names. A union is records told apart by `kind`.
-- `T | none` is a value that may be absent.
+- `T | null` is a value that may be absent.
 - Every value is plain data. Binding, passing, storing or returning one never lets a later change show through anywhere else.
 - `const` never changes. `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`.
 - A function changes its caller's value only through a `mut` parameter. The argument is a `let` name or a `mut` parameter.
@@ -101,42 +101,79 @@ function main(args: string[]): int needs files, screen {
 - Conditions take parentheses. Bodies take braces.
 - A `case` ends at the next `case`. Empty cases share the body below them. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
-- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `'text'` for `"text"`.
+- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
 
 ### Expressions
 
 - `+ - * / %` on `int`. `/` drops the remainder. `& | ^ << >>`. `+` joins strings.
-- `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `none`.
+- `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.
-- Literals: `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `none`, `[a, b]`, `{ field: value }`, `new Map()`.
+- Literals: `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `null`, `[a, b]`, `{ field: value }`, `new Map()`.
 - Escapes: `\n \t \r \0 \\ \" \' \` \$ \xHH`.
 
 ### Built in
 
-- string: `.length` `s[i]` (one byte, as a string) `.slice(a, b)` `.charCodeAt(i)` `.startsWith(p)` `.indexOf(p)` (`-1` when absent) `String(n)` `String.fromCharCode(n)` `parseInt(s)` (`int | none`)
-- list: `.length` `xs[i]` `.push(x)` `.pop()` (`T | none`) `.slice(a, b)` `.join(sep)`
-- map: `new Map()` `.get(k)` (`V | none`) `.set(k, v)` `.has(k)` `.delete(k)` `.size` `.keys()`
+- string: `.length` `s[i]` (one byte, as a string) `.slice(a, b)` `.charCodeAt(i)` `.startsWith(p)` `.indexOf(p)` (`-1` when absent) `String(n)` `String.fromCharCode(n)` `parseInt(s)` (`int | null`)
+- list: `.length` `xs[i]` `.push(x)` `.pop()` (`T | null`) `.slice(a, b)` `.join(sep)`
+- map: `new Map()` `.get(k)` (`V | null`) `.set(k, v)` `.has(k)` `.delete(k)` `.size` `.keys()`
 - Anything else is written in Quicksilver.
 
 ### Doors
 
-A function reaches the machine only through a door, and names each door it or its callees use after `needs`.
+A function reaches the machine only through a door, and names each door it or its callees use after `uses`.
 
-- `files.read(path)` gives `string | none`. `files.write(path, bytes)` takes `int[]`. `files.writeProgram(path, bytes)` writes a runnable file.
+- `files.read(path)` gives `string | null`. `files.write(path, text)` writes a string. `files.writeProgram(path, bytes)` takes `int[]` and writes a runnable file.
 - `screen.print(text)` writes a line to standard output. `screen.error(text)` writes a line to standard error.
 
 ### It stops
 
-Index out of range, a field of `none`, division by zero: the program prints why to standard error and exits 70.
+Index out of range, a field of `null`, division by zero: the program prints why to standard error and exits 70.
 
 ## Refused
 
 - Comments. There is no syntax for one.
 - A function, type, field, parameter, local or constant nothing uses.
-- A door not named in `needs`.
+- A door not named in `uses`. A failure not named in `fails`.
 - A name from outside the tree.
-- Arrow functions, classes, `null`, `undefined`, `any`, casts, exceptions, globals that change.
+- Classes, `undefined`, `any`, casts, globals that change.
 
-## Held for after the compiler builds itself
+## After the compiler builds itself
 
-`fails` `fail` `try` `job` `spawn` `await` `with` are reserved.
+Forty models each wrote twelve programs before this page existed. The language takes the spellings they reached for.
+
+```
+type NotFound = { path: string }
+
+function load(path: string): string uses files fails NotFound | Denied {
+  const text = files.read(path)
+  if (text.length == 0) {
+    fail NotFound { path }
+  }
+  return text
+}
+
+function both(first: string, second: string): string[] uses shell fails Failed {
+  const a = spawn run(first)
+  const b = spawn run(second)
+  return [await a, await b]
+}
+
+function patient(url: string): string uses network, clock fails Unreachable {
+  for (const wait of [1000, 2000, 4000]) {
+    try {
+      return fetch(url)
+    } catch (e: Unreachable) {
+      clock.sleep(wait)
+    }
+  }
+  return fetch(url)
+}
+```
+
+- Failing: any record type can be failed with. `fails A | B` follows `uses`. `fail Name { fields }` fails. A call passes a failure on by itself when its function lists it. `try { } catch (e: A | B) { }` handles one.
+- Doors: `files` `network` `clock` `shell` `screen`. A door call that goes wrong fails: `files.read` gives `string` and fails `NotFound | Denied`. Times are milliseconds.
+- Jobs: `spawn f(x)` starts one and `await` takes its result. Every door call a job makes is written down before it starts and after it ends, so a job that dies is picked up from that record, on any machine.
+- Absent: `name?: T`, `x?.field`, `a ?? b`.
+- Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `"red" | "green"` as a type, record types written in place, `<T>`.
+- Functions as values: `x => x + 1`, and with them `.map` `.filter` `.sort`.
+- More built in: `.split` `.endsWith` `.includes` `.indexOf(p, from)` `.startsWith(p, at)`, the escapes `\b \f \u{1b}`, and `json` and `math` written in Quicksilver.
