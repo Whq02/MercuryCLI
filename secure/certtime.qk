@@ -1,0 +1,65 @@
+function check(notBefore: int[], notAfter: int[], nowMs: int): string {
+  const start = instant(notBefore)
+  if (start == null) {
+    return "malformed certificate notBefore"
+  }
+  const end = instant(notAfter)
+  if (end == null) {
+    return "malformed certificate notAfter"
+  }
+  if (end < start) {
+    return "malformed certificate validity: notAfter precedes notBefore"
+  }
+  if (nowMs < start) {
+    return "certificate not yet valid"
+  }
+  if (nowMs > end) {
+    return "certificate expired"
+  }
+  return ""
+}
+
+function pair(bytes: int[], at: int): int {
+  return (bytes[at] - 48) * 10 + (bytes[at + 1] - 48)
+}
+
+function daysThrough(year: int): int {
+  return year * 365 + year / 4 - year / 100 + year / 400
+}
+
+function instant(bytes: int[]): int | null {
+  const size = bytes.length
+  if (size != 15 && size != 17) {
+    return null
+  }
+  const utc = size == 15
+  if (bytes[0] != (utc ? 0x17 : 0x18) || bytes[1] != size - 2 || bytes[size - 1] != 0x5a) {
+    return null
+  }
+  for (let i = 2; i < size - 1; i += 1) {
+    if (bytes[i] < 48 || bytes[i] > 57) {
+      return null
+    }
+  }
+  const at = utc ? 4 : 6
+  const yy = pair(bytes, at - 2)
+  const year = utc ? (yy < 50 ? 2000 : 1900) + yy : pair(bytes, 2) * 100 + yy
+  if (!utc && year < 2050) {
+    return null
+  }
+  const month = pair(bytes, at)
+  const day = pair(bytes, at + 2)
+  const hour = pair(bytes, at + 4)
+  const minute = pair(bytes, at + 6)
+  const second = pair(bytes, at + 8)
+  const leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+  const months = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  if (month < 1 || month > 12 || day < 1 || day > months[month - 1] || hour > 23 || minute > 59 || second > 59) {
+    return null
+  }
+  let days = daysThrough(year - 1) - daysThrough(1969) + day - 1
+  for (let i = 1; i < month; i += 1) {
+    days += months[i - 1]
+  }
+  return (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000
+}
