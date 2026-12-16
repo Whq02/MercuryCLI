@@ -1,2 +1,59 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const kind = t.nodes[id].tag
+  const ty = b.byNode[id].ty
+  if (kind == tag.RECORD_LIT) {
+    ilist.heap(p)
+    ilist.shape(p, b.byNode[id].ref)
+    ilist.call(p, typekey.named("rt_record", "make"), 2)
+    for (const entry of ast.recordLitEntries(t, id)) {
+      const key = b.fields.get(t.nodes[entry].text)
+      if (key != none) {
+        ilist.dup(p)
+        ilist.number(p, key)
+        emitexpr.value(t, b, p, ast.entryValue(t, entry))
+        ilist.call(p, typekey.named("rt_record", "set"), 3)
+        ilist.drop(p)
+      }
+    }
+  } else if (kind == tag.MAP_LIT) {
+    ilist.heap(p)
+    ilist.number(p, typekey.key(ty) == typekey.STRING ? 1 : 0)
+    ilist.number(p, typekey.heap(typekey.value(ty)) ? 1 : 0)
+    ilist.call(p, typekey.named("rt_map", "make"), 3)
+  } else if (kind == tag.LIST_LIT) {
+    const items = ast.listLitElements(t, id)
+    ilist.heap(p)
+    ilist.number(p, typekey.heap(typekey.element(ty)) ? 1 : 0)
+    ilist.number(p, items.length)
+    ilist.call(p, typekey.named("rt_list", "make"), 3)
+    for (const item of items) {
+      ilist.dup(p)
+      ilist.heap(p)
+      ilist.swap(p)
+      emitexpr.value(t, b, p, item)
+      ilist.call(p, typekey.named("rt_list", "push"), 3)
+      ilist.drop(p)
+    }
+  } else {
+    let joined = false
+    for (const part of ast.templateParts(t, id)) {
+      if (t.nodes[part].tag != tag.STRING_LIT || t.nodes[part].text != "") {
+        if (joined) {
+          ilist.heap(p)
+          ilist.swap(p)
+        }
+        emitexpr.value(t, b, p, part)
+        const shown = b.byNode[part].ty
+        if (typekey.scalar(shown)) {
+          ilist.heap(p)
+          ilist.swap(p)
+          ilist.call(p, typekey.named("rt_num", shown == typekey.INT ? "text" : "boolean"), 2)
+        }
+        if (joined) {
+          ilist.call(p, typekey.named("rt_text", "join"), 3)
+        }
+        joined = true
+      }
+    }
+  }
 }
