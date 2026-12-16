@@ -1,0 +1,8 @@
+function choose(model: string): route.Target | null {
+  for (const id of ["MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash", "DeepSeek-Flash", "MiniMax-M3"]) {
+    if (id.toLowerCase() == model.toLowerCase()) {
+      return { family: "minimax", wire: "completions", host: "api.minimax.io", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "" }
+    }
+  }
+  return null
+}
