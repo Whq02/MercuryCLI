@@ -31,6 +31,7 @@ const VAULT_INDEX = 64
 const HELD = 72
 const FOLDER = 0x100080
 const LISTING = 0x100081
+const KEEPING = 0x120081
 const READING = 0x80100000
 const WRITING = 0x40150080
 const WRITABLE = 0x120082
@@ -62,6 +63,11 @@ function record(h: int, path: int): int {
   if (load(kept) > 0 ? !clear(h, block, dir, name, length, load(kept + SERIAL), load(kept + INDEX)) : !single(block, dir, name, length)) {
     return shut(dir, REFUSED)
   }
+  const owner = rt_winstore.user(h)
+  if (owner == 0) {
+    return shut(dir, REFUSED)
+  }
+  store(block + ATTRIBUTES + 32, rt_winstore.descriptor(h, owner, 0))
   const fd = journal(block, dir, name, length)
   rt_os.close(dir)
   if (fd < 0) {
@@ -308,7 +314,7 @@ function pin(h: int, folder: int): int {
   const kept = guard(h)
   const block = rt_heap.alloc(h, BLOCK)
   const pinned = load(kept + VAULT) != 0
-  const fd = syscall(CREATE_FILE, folder, pinned ? FOLDER : LISTING, pinned ? 7 : 3, 0, 3, 0x2200000, 0)
+  const fd = syscall(CREATE_FILE, folder, pinned ? FOLDER : KEEPING, pinned ? 7 : 3, 0, 3, 0x2200000, 0)
   if (fd == -1) {
     return pinned ? rt_secrets.EXPOSED : missing() == MISSING ? 0 : rt_secrets.DENIED
   }

@@ -13,6 +13,8 @@ const LOCAL_FREE = 60
 const GET_FOLDER_PATH = 62
 const GET_ENVIRONMENT_VARIABLE = 91
 const SET_ENVIRONMENT_VARIABLE = 92
+const READ_SECURITY = 102
+const QUERY_TOKEN = 104
 const LONGEST_NAME = 64
 const LARGEST_VALUE = 0x10000
 const SMALLEST_BLOB = 48
@@ -179,14 +181,83 @@ function folder(h: int, dir: int, name: int, create: bool): int {
   if (path < 0) {
     return path
   }
+  const owner = user(h)
+  if (owner == 0) {
+    return -2
+  }
+  const kept = attributes(h, descriptor(h, owner, 3))
   const size = load(dir + layout.LENGTH)
   for (let i = 1; create && i <= size; i += 1) {
     const byte = load8(path + i)
     if (byte == 92 || byte == 47) {
-      syscall(CREATE_DIRECTORY, cut(h, path, i), 0, 0, 0, 0, 0)
+      syscall(CREATE_DIRECTORY, cut(h, path, i), kept, 0, 0, 0, 0)
     }
   }
   return cut(h, path, size)
+}
+
+function private(h: int, fd: int): int {
+  const owner = user(h)
+  const need = rt_heap.alloc(h, 8)
+  let size = 512
+  let sd = rt_heap.alloc(h, size)
+  let status = syscall(READ_SECURITY, fd, 5, sd, size, need, 0) & 0xffffffff
+  if (status == 0xc0000023) {
+    size = load(need) & 0xffffffff
+    sd = rt_heap.alloc(h, size)
+    status = syscall(READ_SECURITY, fd, 5, sd, size, need, 0) & 0xffffffff
+  }
+  if (status != 0 || owner == 0) {
+    return -2
+  }
+  return sole(sd, owner) ? fd : -1
+}
+
+function user(h: int): int {
+  const info = rt_heap.alloc(h, 128)
+  return (syscall(QUERY_TOKEN, -4, 1, info, 120, info + 120, 0) & 0xffffffff) == 0 ? load(info) : 0
+}
+
+function descriptor(h: int, owner: int, inherit: int): int {
+  const size = 8 + 4 * load8(owner + 1)
+  const sd = rt_heap.alloc(h, 36 + 2 * size)
+  const list = sd + 20 + size
+  store(sd, 0x1490040001)
+  store(sd + 16, 20 + size)
+  rt_bytes.copy(sd + 20, owner, size)
+  store(list, 2 | (16 + size) << 16 | 1 << 32)
+  store(list + 8, inherit << 8 | (8 + size) << 16 | 0x1f01ff << 32)
+  rt_bytes.copy(list + 16, owner, size)
+  return sd
+}
+
+function attributes(h: int, sd: int): int {
+  const sa = rt_heap.alloc(h, 24)
+  store(sa, 24)
+  store(sa + 8, sd)
+  return sa
+}
+
+function sole(sd: int, owner: int): bool {
+  const at = load(sd + 4) & 0xffffffff
+  const list = load(sd + 16) & 0xffffffff
+  if ((load(sd) >> 16 & 0x1004) != 0x1004 || at == 0 || list == 0 || !same(sd + at, owner)) {
+    return false
+  }
+  const count = load(sd + list + 4) & 0xffff
+  let ace = sd + list + 8
+  for (let i = 0; i < count; i += 1) {
+    const kind = load8(ace)
+    if (kind != 1 && (kind != 0 || !same(ace + 8, owner))) {
+      return false
+    }
+    ace += load(ace + 2) & 0xffff
+  }
+  return true
+}
+
+function same(sid: int, owner: int): bool {
+  return load8(sid + 1) == load8(owner + 1) && rt_bytes.compare(sid, owner, 8 + 4 * load8(owner + 1)) == 0
 }
 
 function named(name: int): bool {

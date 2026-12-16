@@ -832,5 +832,6 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
   }
   const folder = rt_winstore.folder(h, dir, name, op == rt_secrets.WRITE)
   const held = folder < 0 ? folder : rt_ospath.pin(h, folder)
-  return held > 0 ? rt_winstore.secret(h, op, dir, name, value) : held == 0 && op == rt_secrets.WRITE ? rt_secrets.DENIED : held
+  const kept = held > 0 ? rt_winstore.private(h, held) : held
+  return kept > 0 ? rt_winstore.secret(h, op, dir, name, value) : kept == 0 && op == rt_secrets.WRITE ? rt_secrets.DENIED : kept
 }
