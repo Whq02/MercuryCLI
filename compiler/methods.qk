@@ -366,27 +366,18 @@ function compared(t: schema.Tree, mut b: schema.Table, id: int, name: string, ty
 }
 
 function reply(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, ty: string): string {
-  if (name != "text" && name != "lines" || t.nodes[id].kids.length > 1) {
+  const helper = (ty == "network.Stream" ? "stream" : "body") + (name == "text" ? "Text" : "Lines")
+  const fn = bindings.found(b, typekey.named("network", helper))
+  if (name != "text" && name != "lines" || t.nodes[id].kids.length > 1 || fn < 0) {
     return ""
   }
-  const whole = ty == "network.Response"
-  const helper = bindings.found(b, typekey.named("network", whole ? "split" : "whole"))
-  if (helper < 0) {
-    return ""
-  }
-  const callee = t.nodes[id].kids[0]
-  const read = field(t, b, callee, ty, whole ? "body" : "lines")
-  if (whole == (name == "text")) {
-    t.nodes[id] = t.nodes[callee]
-    b.byNode[id] = b.byNode[callee]
-    return read
-  }
-  const tok = t.nodes[callee].tok
-  t.nodes[id].kids = [ast.add(t, tag.MEMBER, whole ? "split" : "whole", tok, [ast.add(t, tag.NAME, "network", tok, t.emptyKids)]), callee]
+  const tok = t.nodes[id].tok
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, helper, tok, [ast.add(t, tag.NAME, "network", tok, t.emptyKids)]), t.nodes[t.nodes[id].kids[0]].kids[0]]
   bindings.note(t, b)
-  b.byNode[id].target = b.byNode[helper].target
-  b.byNode[id].ref = helper
-  return b.byNode[helper].ty
+  b.byNode[id].target = b.byNode[fn].target
+  b.byNode[id].ref = fn
+  b.byNode[id].ty = b.byNode[fn].ty
+  return b.byNode[fn].ty
 }
 
 function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
@@ -394,17 +385,9 @@ function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): s
     return ty
   }
   const iterated = t.nodes[id].kids[0]
-  const lines = ast.add(t, tag.MEMBER, "lines", t.nodes[iterated].tok, [iterated])
+  const tok = t.nodes[iterated].tok
+  const call = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "lines", tok, [iterated])])
   bindings.note(t, b)
-  t.nodes[id].kids[0] = lines
-  return field(t, b, lines, ty, "lines")
-}
-
-function field(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string, name: string): string {
-  const found = records.find(t, t.nodes[records.armsOf(t, b, id, ty)[0]].kids, name)
-  t.nodes[id].text = name
-  b.byNode[id].ref = found
-  b.byNode[id].target = ""
-  b.byNode[id].ty = b.byNode[found].ty
-  return b.byNode[found].ty
+  t.nodes[id].kids[0] = call
+  return reply(t, b, call, "lines", ty)
 }

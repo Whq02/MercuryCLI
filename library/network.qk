@@ -103,20 +103,17 @@ function stop(mut lines: Lines) uses network {
   shut(lines.id)
 }
 
-function whole(lines: Lines): string uses network fails TimedOut | Closed {
-  let rest = lines
-  let parts: string[] = []
-  let line = next(rest)
-  while (line != null) {
-    parts.push(line)
-    line = next(rest)
-  }
-  return parts.join("")
+function fetch(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  return request(r)
 }
 
-function split(body: string): string[] {
+function bodyText(r: Response): string {
+  return r.body
+}
+
+function bodyLines(r: Response): string[] {
   let cut = linecut.start()
-  linecut.put(cut, body)
+  linecut.put(cut, r.body)
   let lines: string[] = []
   let line = linecut.take(cut)
   while (line != null) {
@@ -128,6 +125,21 @@ function split(body: string): string[] {
     lines.push(last)
   }
   return lines
+}
+
+function streamText(s: Stream): string uses network fails TimedOut | Closed {
+  let rest = s.lines
+  let parts: string[] = []
+  let line = next(rest)
+  while (line != null) {
+    parts.push(line)
+    line = next(rest)
+  }
+  return parts.join("")
+}
+
+function streamLines(s: Stream): Lines {
+  return s.lines
 }
 
 door function more(id: int, fd: int): Piece uses network fails TimedOut | Closed {
