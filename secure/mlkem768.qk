@@ -1,4 +1,4 @@
-type Pair = { publicKey: int[], privateKey: int[] }
+type Pair = { publicKey: int[], privateKey: int[], matrix: int[][] }
 
 const Q = 3329
 const BOTH = 0xffff0000ffff
@@ -42,12 +42,14 @@ function keygen(seed: int[]): Pair | null {
     ntt(w, n * 128, roots)
   }
   let publicKey: int[] = []
+  let matrix: int[][] = []
   for (let i = 0; i < 3; i += 1) {
     noise(w, ACC, sigma, 3 + i)
     ntt(w, ACC, roots)
     for (let j = 0; j < 3; j += 1) {
       sample(w, TEMP + j * 128, rho, j, i)
     }
+    matrix.push(w.slice(TEMP, SIZE))
     multiply(w, roots, true)
     pack12(publicKey, w, ACC)
   }
@@ -60,10 +62,15 @@ function keygen(seed: int[]): Pair | null {
   for (const b of publicKey) privateKey.push(b)
   for (const b of keccak.sha256(publicKey)) privateKey.push(b)
   for (const b of seed.slice(32, 64)) privateKey.push(b)
-  return { publicKey: publicKey, privateKey: privateKey }
+  matrix.push(rho)
+  return { publicKey, privateKey, matrix }
 }
 
 function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
+  return recover(privateKey, ciphertext, [])
+}
+
+function recover(privateKey: int[], ciphertext: int[], matrix: int[][]): int[] | null {
   if (privateKey.length != 2400 || ciphertext.length != 1088 || !octets(privateKey) || !octets(ciphertext)) {
     return null
   }
@@ -77,7 +84,7 @@ function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
   const message = decrypt(w, roots, privateKey, ciphertext)
   const g = keccak.sha512([...message, ...h])
   const fallback = keccak.shake256([...privateKey.slice(2368, 2400), ...ciphertext], 32)
-  const mask = (0 - differs(ciphertext, encrypt(w, roots, publicKey, message, g.slice(32, 64)))) >> 63
+  const mask = (0 - differs(ciphertext, seal(w, roots, publicKey, message, g.slice(32, 64), matrix))) >> 63
   wipe(w)
   let key = g.slice(0, 32)
   for (let i = 0; i < 32; i += 1) {
@@ -110,7 +117,12 @@ function decrypt(mut w: int[], roots: int[], privateKey: int[], ciphertext: int[
 }
 
 function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[]): int[] {
+  return seal(w, roots, publicKey, message, r, [])
+}
+
+function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][]): int[] {
   const rho = publicKey.slice(1152, 1184)
+  const ready = matrix.length == 4 && matrix[3].length == 32 && differs(rho, matrix[3]) == 0
   for (let n = 0; n < 3; n += 1) {
     noise(w, n * 128, r, n)
     ntt(w, n * 128, roots)
@@ -118,10 +130,17 @@ function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r
   let out: int[] = []
   for (let i = 0; i < 4; i += 1) {
     for (let j = 0; j < 3; j += 1) {
-      if (i < 3) {
-        sample(w, TEMP + j * 128, rho, i, j)
+      const to = TEMP + j * 128
+      if (i == 3) {
+        unpack12(w, to, publicKey, j * 384)
+      } else if (ready) {
+        const row = matrix[j]
+        const from = i * 128
+        for (let k = 0; k < 128; k += 1) {
+          w[to + k] = row[from + k]
+        }
       } else {
-        unpack12(w, TEMP + j * 128, publicKey, j * 384)
+        sample(w, to, rho, i, j)
       }
     }
     multiply(w, roots, false)
