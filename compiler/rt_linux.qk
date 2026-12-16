@@ -1,5 +1,6 @@
 const TIME = 0x7100e4
 const WALL = 0
+const STEADY = 1
 const NAP = 0x650023
 const READ = 0x3f0000
 const WRITE = 0x400001
@@ -220,13 +221,17 @@ function jobTrim(fd: int, size: int): int {
 }
 
 function now(h: int): int {
-  return millis(h, WALL)
+  return nanos(h, WALL) / 1000000
 }
 
-function millis(h: int, source: int): int {
+function steady(h: int): int {
+  return nanos(h, STEADY)
+}
+
+function nanos(h: int, source: int): int {
   const time = rt_heap.alloc(h, 16)
   syscall(TIME, source, time, 0, 0, 0, 0)
-  return load(time) * 1000 + load(time + 8) / 1000000
+  return load(time) * 1000000000 + load(time + 8)
 }
 
 function pause(h: int, ms: int): int {
@@ -245,7 +250,6 @@ const UNREACHABLE = -113
 const EXPIRED = -110
 const IN_PROGRESS = -115
 const AGAIN = -11
-const STEADY = 1
 const NO_SIGNAL = 0x4000
 const DONT_WAIT = 0x40
 const SEND_LIMIT = 21
@@ -305,8 +309,8 @@ function timed(result: int): int {
 }
 
 function netOpen(h: int, host: int, port: int, limit: int): int {
-  const start = millis(h, STEADY)
-  const address = rt_dns.lookup(h, host, limit)
+  const end = rt_clock.deadline(h, limit)
+  const address = rt_dns.lookup(h, host, end)
   if (address < 0) {
     return address
   }
@@ -314,7 +318,7 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
   if (fd < 0) {
     return fd
   }
-  let done = limited(h, fd, SEND_LIMIT, limit - (millis(h, STEADY) - start))
+  let done = limited(h, fd, SEND_LIMIT, rt_clock.remaining(h, end))
   if (done == 0) {
     done = timed(reach(h, fd, address, port))
   }

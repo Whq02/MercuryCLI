@@ -173,6 +173,14 @@ function now(h: int): int {
   return load(cell) * 1000 + (load(cell + 8) & 0xffffffff) / 1000
 }
 
+function steady(h: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  syscall(116, 0, 0, cell, 0, 0, 0)
+  syscall(-89, cell + 8, 0, 0, 0, 0, 0)
+  const rate = load(cell + 8)
+  return load(cell) * (rate & 0xffffffff) / (rate >> 32)
+}
+
 function pause(h: int, ms: int): int {
   syscall(230, 0, 0, ms, 0, 0, 0)
   return now(h)
@@ -261,8 +269,8 @@ function poll(h: int, fd: int, events: int, limit: int): int {
 }
 
 function netOpen(h: int, host: int, port: int, limit: int): int {
-  const end = now(h) + limit
-  const address = rt_dns.lookup(h, host, limit)
+  const end = rt_clock.deadline(h, limit)
+  const address = rt_dns.lookup(h, host, end)
   if (address < 0) {
     return address
   }
@@ -270,7 +278,7 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
   if (fd < 0) {
     return fd
   }
-  const failed = established(h, fd, end - now(h), limit)
+  const failed = established(h, fd, rt_clock.remaining(h, end), limit)
   if (failed < 0) {
     close(fd)
     return failed

@@ -8,3 +8,11 @@ function sleep(h: int, ms: int): int {
   }
   return 0
 }
+
+function deadline(h: int, limit: int): int {
+  return rt_os.steady(h) + limit * 1000000
+}
+
+function remaining(h: int, end: int): int {
+  return (end - rt_os.steady(h) + 999999) / 1000000
+}

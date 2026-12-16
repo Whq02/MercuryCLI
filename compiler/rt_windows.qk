@@ -190,13 +190,19 @@ function now(h: int): int {
   return load(cell) / 10000 - 11644473600000
 }
 
+function steady(h: int): int {
+  const bias = load(0x7ffe03b0)
+  const time = load(0x7ffe0008)
+  return bias == load(0x7ffe03b0) ? (time - bias) * 100 : steady(h)
+}
+
 function pause(h: int, ms: int): int {
   syscall(SLEEP, ms, 0, 0, 0, 0, 0)
   return now(h)
 }
 
 function netOpen(h: int, host: int, port: int, limit: int): int {
-  const begun = now(h)
+  const end = rt_clock.deadline(h, limit)
   reapLookup(h)
   const up = startup(h)
   if (up != 0) {
@@ -204,12 +210,12 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
   }
   const at = host + layout.TEXT
   const numeric = rt_resolv.address(at, at + load(host + layout.LENGTH))
-  const address = numeric < 0 ? lookup(h, host, begun + limit) : numeric
+  const address = numeric < 0 ? lookup(h, host, end) : numeric
   if (address < 0) {
     return address
   }
   const hints = rt_heap.alloc(h, 8)
-  const left = begun + limit - now(h)
+  const left = rt_clock.remaining(h, end)
   if (left <= 0) {
     return -110
   }
@@ -261,9 +267,8 @@ function lookup(h: int, host: int, end: int): int {
   store(query + 96, event)
   let status = syscall(GET_ADDR_INFO, query + 120, 0, 0, 0, query, query + 104, 0, query + 72, 0, query + 112) & 0xffffffff
   if (status == 997) {
-    const remaining = end - now(h)
-    const wait = remaining <= 0 ? 0 : remaining > 0x7fffffff ? 0x7fffffff : remaining
-    const waited = syscall(WAIT, event, wait, 0, 0, 0, 0) & 0xffffffff
+    const left = rt_clock.remaining(h, end)
+    const waited = syscall(WAIT, event, left > 0 ? left : 0, 0, 0, 0, 0) & 0xffffffff
     if (waited != 0) {
       syscall(ADDR_INFO_CANCEL, query + 112, 0, 0, 0, 0, 0)
       store(h + layout.PENDING_LOOKUP, query)

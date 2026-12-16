@@ -22,7 +22,7 @@ function send(h: int, fd: int, bytes: int, limit: int): int {
   if (limit < 1) {
     return -110
   }
-  const end = limit == NEVER ? 0 : rt_os.now(h) + (limit < LONGEST ? limit : LONGEST)
+  const end = limit == NEVER ? 0 : rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
   const size = load(bytes + layout.LENGTH)
   const words = load(bytes + layout.DATA)
   const raw = rt_heap.alloc(h, size)
@@ -32,7 +32,7 @@ function send(h: int, fd: int, bytes: int, limit: int): int {
   let done = 0
   while (done < size) {
     const piece = size - done < CHUNK ? size - done : CHUNK
-    const sent = limit == NEVER ? rt_os.netSend(native, raw + done, piece) : rt_os.netWrite(h, native, raw + done, piece, end - rt_os.now(h))
+    const sent = limit == NEVER ? rt_os.netSend(native, raw + done, piece) : rt_os.netWrite(h, native, raw + done, piece, rt_clock.remaining(h, end))
     if (sent < 0 || sent == 0 && limit == NEVER) {
       return sent == 0 ? -9 : sent
     }

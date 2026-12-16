@@ -49,30 +49,29 @@ function fits(c: int): bool {
   return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95
 }
 
-function ask(h: int, server: int, area: int, length: int, timeout: int): int {
+function ask(h: int, server: int, area: int, length: int, end: int): int {
   const fd = rt_os.datagram(h, server, PORT)
   if (fd < 0) {
     return fd
   }
-  const result = exchange(h, fd, area, length, timeout)
+  const result = exchange(h, fd, area, length, end)
   rt_os.netClose(fd)
   return result
 }
 
-function exchange(h: int, fd: int, area: int, length: int, timeout: int): int {
+function exchange(h: int, fd: int, area: int, length: int, end: int): int {
   const seeded = rt_os.randomFill(area, 2)
   const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
   if (sent != length) {
     return sent < 0 ? sent : BROKEN
   }
-  const end = rt_os.now(h) + timeout
   let verdict = STRAY
   while (verdict == STRAY) {
-    const left = end - rt_os.now(h)
+    const left = rt_clock.remaining(h, end)
     if (left <= 0) {
       return EXPIRED
     }
-    const got = rt_os.netRead(h, fd, area + REPLY, DATAGRAM, left < timeout ? left : timeout)
+    const got = rt_os.netRead(h, fd, area + REPLY, DATAGRAM, left)
     if (got < 0) {
       return got
     }
@@ -196,8 +195,7 @@ function alike(a: int, b: int, size: int): bool {
   return true
 }
 
-function lookup(h: int, host: int, limit: int): int {
-  const end = rt_os.now(h) + limit
+function lookup(h: int, host: int, end: int): int {
   const name = host + layout.TEXT
   const whole = load(host + layout.LENGTH)
   const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole
@@ -219,16 +217,13 @@ function lookup(h: int, host: int, limit: int): int {
   const timeout = load(settings + 32) * 1000
   const tries = count * load(settings + 40)
   let last = SILENT
-  for (let k = 0; k < tries; k += 1) {
-    const left = end - rt_os.now(h)
-    if (left <= 0) {
-      return EXPIRED
-    }
-    const result = ask(h, load(settings + 8 + 8 * (k % count)), area, length, left < timeout ? left : timeout)
+  for (let k = 0; k < tries && rt_clock.remaining(h, end) > 0; k += 1) {
+    const stop = rt_clock.deadline(h, timeout)
+    const result = ask(h, load(settings + 8 + 8 * (k % count)), area, length, stop < end ? stop : end)
     if (result >= 0 || result == NOT_FOUND || result == NO_ADDRESS) {
       return result
     }
     last = result == EXPIRED ? SILENT : result
   }
-  return end - rt_os.now(h) <= 0 ? EXPIRED : last
+  return rt_clock.remaining(h, end) <= 0 ? EXPIRED : last
 }
