@@ -42,17 +42,26 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     return compile(again, check, counting, timing)
   }
   if (!tree.whole) {
+    lower.place(tree, b)
     let pieces: schema.Piece[] = []
+    let shared: int[] = []
     let next = 0
     let at = 0
+    let file = 0
     while (at < b.functions.length) {
       const from = at
-      let file = syntax.unit(tree, tree.nodes[b.functions[at]].tok)
-      let held = tree.files[file].text.length
-      while (at < b.functions.length && (syntax.unit(tree, tree.nodes[b.functions[at]].tok) == file || held < UNIT)) {
-        const into = syntax.unit(tree, tree.nodes[b.functions[at]].tok)
-        if (into != file) {
-          file = into
+      let held = 0
+      let counted = -1
+      while (at < b.functions.length) {
+        const site = tree.nodes[b.functions[at]].tok >> 3
+        while (file + 1 < tree.starts.length && tree.starts[file + 1] <= site) {
+          file += 1
+        }
+        if (file != counted) {
+          if (held >= UNIT) {
+            break
+          }
+          counted = file
           held += tree.files[file].text.length
         }
         at += 1
@@ -63,7 +72,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
           last += 4
         }
       }
-      const o = arena unit(tree, b, from, at, next, last)
+      const o = arena unit(tree, b, from, at, next, last, shared)
       times.mark(timing, "unit")
       if (o.whole) {
         let again = t
@@ -75,12 +84,15 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
         pieces.push(piece)
       }
       for (const fn of o.shared) {
-        ast.convert(tree, fn, builtin.SHARED)
+        shared.push(fn)
       }
       for (const n of o.fresh) {
         b.fresh.push(n)
       }
       b.claims = b.claims || o.claims
+    }
+    for (const fn of shared) {
+      ast.convert(tree, fn, builtin.SHARED)
     }
     const lowered = lower.close(tree, b, pieces)
     times.mark(timing, "lower")
@@ -166,7 +178,7 @@ function leads(t: schema.Tree): bool {
   return false
 }
 
-function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, last: int): Outcome uses clock {
+function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, last: int, held: int[]): Outcome uses clock {
   let tree = t
   let table = b
   let pieces: schema.Piece[] = []
@@ -189,6 +201,9 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
     return { pieces: pieces, whole: true, shared: [], fresh: [], claims: false }
   }
   arenas.verify(tree, table)
+  for (const fn of held) {
+    ast.convert(tree, fn, builtin.SHARED)
+  }
   lower.prepare(tree, table)
   let shared: int[] = []
   for (let i = from; i < to; i += 1) {
