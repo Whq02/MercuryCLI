@@ -249,9 +249,9 @@ function order(part: dialog.Part): Order fails Refused {
   }
 }
 
-function execute(id: string, given: Order): dialog.Part uses shell {
+function execute(id: string, given: Order, confined: bool): dialog.Part uses shell {
   try {
-    const done = shell.run(given.command, { timeout: given.limit, env: new Map() })
+    const done = shell.run(given.command, { timeout: given.limit, env: new Map(), confine: confined })
     return dialog.result(id, cut(`status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`), done.code != 0)
   } catch (e: shell.TimedOut) {
     return dialog.result(id, `stopped after ${given.limit} ms`, true)

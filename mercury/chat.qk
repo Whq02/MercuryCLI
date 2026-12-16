@@ -4,6 +4,11 @@ const DIGITS = "0123456789abcdef"
 type Session = { user: int, model: int }
 
 let always = false
+let confining = false
+
+door function confine() {
+  confining = true
+}
 
 function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool): dialog.Part uses files, shell, screen {
   for (const tool of offered) {
@@ -30,7 +35,7 @@ door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses shell,
   const shown = visible(order.command)
   if (allowed || always) {
     screen.error(shown)
-    return tools.execute(part.id, order)
+    return tools.execute(part.id, order, confining)
   }
   if (!screen.canAsk()) {
     screen.error(shown)
@@ -45,7 +50,7 @@ door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses shell,
   } else if (reply != "y") {
     return dialog.result(part.id, "The user refused this command, so it did not run.", true)
   }
-  return tools.execute(part.id, order)
+  return tools.execute(part.id, order, confining)
 }
 
 function visible(command: string): string {

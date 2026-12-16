@@ -3,11 +3,11 @@ const EXPIRED = -110
 const LIVE = -1
 const MOST = 0x7fffffff
 
-function run(h: int, command: int, limit: int, vars: int): int {
+function run(h: int, command: int, limit: int, vars: int, confined: int): int {
   if (limit < 1) {
     return EXPIRED
   }
-  const child = begin(h, command, vars)
+  const child = begin(h, command, vars, confined)
   if (child < 0) {
     return child
   }
@@ -18,8 +18,8 @@ function run(h: int, command: int, limit: int, vars: int): int {
   return result
 }
 
-function start(h: int, command: int, vars: int): int {
-  const child = begin(h, command, vars)
+function start(h: int, command: int, vars: int, confined: int): int {
+  const child = begin(h, command, vars, confined)
   return child < 0 ? child : rt_handles.open(h, -child)
 }
 
@@ -94,11 +94,11 @@ function word(packed: string, at: int): int {
   return value
 }
 
-function begin(h: int, command: int, vars: int): int {
+function begin(h: int, command: int, vars: int, confined: int): int {
   if (!clean(command, 0) || !named(vars)) {
     return -22
   }
-  const process = rt_os.start(h, command + layout.TEXT, vars)
+  const process = rt_os.start(h, command + layout.TEXT, vars, confined)
   if (process < 0) {
     return process
   }

@@ -51,7 +51,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 12:
       return rt_clock.sleep(h, a)
     case 13:
-      return rt_heldprocess.run(h, a, load(b), load(b + 16))
+      return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8))
     case 14:
       return rt_fileops.list(h, a)
     case 15:
@@ -77,7 +77,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 34:
       return rt_os.roots(h, a)
     case 35:
-      return rt_heldprocess.start(h, a, load(b + 16))
+      return rt_heldprocess.start(h, a, load(b + 16), load(b + 8))
     case 36:
       return rt_heldprocess.write(h, a, b)
     case 37:

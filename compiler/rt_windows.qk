@@ -571,8 +571,8 @@ const PEEK_NAMED_PIPE = 79
 const LIMIT_JOB = 80
 const QUERY_JOB = 82
 
-function start(h: int, command: int, env: int): int {
-  const shielded = shield(h)
+function start(h: int, command: int, env: int, confined: int): int {
+  const shielded = confined == 0 ? shield(h) : -95
   if (shielded < 0) {
     return shielded
   }
