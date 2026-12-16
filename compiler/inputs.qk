@@ -89,6 +89,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
   }
   for (let i = 0; i < t.files.length; i += 1) {
     const file = t.files[i]
+    t.spaces.set(file.name, i)
     const unit = units.get(file.name)
     if (unit != null && !file.supplied && !file.name.startsWith("rt_")) {
       const known = kept.get(file.name)

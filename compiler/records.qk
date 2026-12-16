@@ -139,6 +139,15 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       }
     }
   }
+  const key = whole + " " + name
+  const known = b.reads.get(key)
+  if (known != null) {
+    if (known.opened != "") {
+      b.byNode[receiver].ty = known.opened
+    }
+    b.byNode[id].ref = known.found
+    return optional ? typekey.optional(known.read) : nulls.read(t, b, s, id, known.read)
+  }
   const opened = tagged.opened(t, b, typekey.base(whole))
   if (opened != "") {
     b.byNode[receiver].ty = opened
@@ -180,6 +189,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   b.byNode[id].ref = found
   const read = plain ? b.byNode[found].ty : typekey.labelled(labels)
+  b.reads.set(key, { opened: opened, found: found, read: read })
   return optional ? typekey.optional(read) : nulls.read(t, b, s, id, read)
 }
 

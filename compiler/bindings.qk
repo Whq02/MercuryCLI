@@ -1,5 +1,5 @@
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
@@ -79,17 +79,7 @@ function home(t: schema.Tree, s: schema.Scope, id: int): string {
 }
 
 function namespace(t: schema.Tree, word: string): string {
-  let low = 0
-  let high = t.files.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (t.files[middle].name < word) {
-      low = middle + 1
-    } else {
-      high = middle
-    }
-  }
-  if (low < t.files.length && t.files[low].name == word) {
+  if (t.spaces.has(word)) {
     return word
   }
   let folded = ""

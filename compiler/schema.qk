@@ -8,6 +8,7 @@ type Tree = {
   index: shelf.Index,
   doors: doortable.Table,
   target: Target,
+  spaces: Map<string, int>,
   spellings: Map<int, string>,
   tokens: string[],
   sites: int[],
@@ -27,11 +28,14 @@ type Tree = {
 
 type Scan = { start: int, src: string, pos: int }
 
+type Read = { opened: string, found: int, read: string }
+
 type Note = { ty: string, target: string, ref: int, slot: int, used: bool, convert: string }
 
 type Table = {
   symbols: Map<string, int>,
   fields: Map<string, int>,
+  reads: Map<string, Read>,
   byNode: Note[],
   locals: int[],
   escaping: Map<int, bool>,
@@ -92,5 +96,5 @@ type Image = { bytes: int[], error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spellings: new Map(), tokens: [], sites: [], starts: [], count: 0, nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], spawning: false, cursor: 0, error: "" }
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), spellings: new Map(), tokens: [], sites: [], starts: [], count: 0, nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], spawning: false, cursor: 0, error: "" }
 }
