@@ -160,7 +160,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     return member(t, b, id, module, spelling)
   }
   if (spelling.charCodeAt(0) == BRACE) {
-    return b.symbols.has(spelling) ? spelling : record(t, b, module, spelling)
+    return b.symbols.has(spelling) ? spelling : record(t, b, id, module, spelling)
   }
   const qualified = qualifiedName(t, b, module, spelling)
   if (spelling == "Duration" && !b.symbols.has(qualified)) {
@@ -177,10 +177,11 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   return ast.typeDeclNullable(t, decl) ? optional(qualified) : qualified
 }
 
-function record(t: schema.Tree, mut b: schema.Table, module: string, spelling: string): string {
-  let decl = 0
-  for (let i = 1; i < spelling.length - 1; i += 1) {
-    decl = decl * 10 + spelling.charCodeAt(i) - 48
+function record(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+  const decl = parseInt(spelling.slice(1, spelling.length - 1))
+  if (decl == null || decl < 0 || decl >= t.nodes.length || t.nodes[decl].tag != tag.TYPE_DECL) {
+    diag.reject(t, b, id, "give the record a declared type here")
+    return ""
   }
   const arm = ast.typeDeclArms(t, decl)[0]
   const fields = t.nodes[arm].kids

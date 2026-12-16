@@ -46,8 +46,8 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
   for (let i = 0; i < actual.length; i += 1) {
     if (t.nodes[actual[i]].tag == tag.ARROW) {
-      const ty = flat(t, t.nodes[t.nodes[formal[i]].kids[0]].text)
-      if (typekey.form(ty) == typekey.FUNCTION && mentions([ty], names) && !arrow(t, b, s, actual[i], ty, f)) {
+      const ty = t.nodes[t.nodes[formal[i]].kids[0]].text
+      if (typekey.form(ty) == typekey.FUNCTION && mentions([flat(t, ty)], names) && !arrow(t, b, s, actual[i], ty, f)) {
         return -1
       }
     }
@@ -78,7 +78,7 @@ function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let params: string[] = []
   for (const param of sig.params) {
     const known = canon(t, b, id, param, { module: f.module, given: f.bound, from: s.fn })
-    if (mentions([known], f.names)) {
+    if (mentions([flat(t, known)], f.names)) {
       return true
     }
     params.push(typekey.qualify(t, b, id, f.module, known))
@@ -88,7 +88,7 @@ function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return false
   }
   const made = needs.effects(t, b, id)
-  return unify(t, b, id, sig.result, result, f) && effect(t, b, id, sig.doors, made.doors, "uses", f) && effect(t, b, id, sig.failures, made.failures, "fails", f)
+  return unify(t, b, id, flat(t, sig.result), result, f) && effect(t, b, id, sig.doors, made.doors, "uses", f) && effect(t, b, id, sig.failures, made.failures, "fails", f)
 }
 
 const TYPE = 1
