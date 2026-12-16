@@ -51,9 +51,7 @@ function ensure(mut t: schema.Tree, through: int) {
 }
 
 function finish(mut t: schema.Tree) {
-  if (t.resume >= 0) {
-    ensure(t, t.src.length)
-  }
+  ensure(t, t.src.length)
 }
 
 function generated(mut t: schema.Tree, text: string): int {
@@ -69,15 +67,13 @@ function inside(mut t: schema.Tree, through: int) {
   const interpolation = through < 0
   let pos = interpolation ? t.pos : t.resume
   const stop = interpolation ? size + 1 : through
-  if (!interpolation) {
-    t.resume = -1
-  }
+  t.resume = -1
   let depth = 0
   while (pos < size && t.ready < stop) {
     let start = pos
     let c = src.charCodeAt(pos)
     pos += 1
-    let mark = first[c]
+    let mark = c == 32 ? -2 : first[c]
     if (mark == -1) {
       const kind = c < 58 ? tokenkind.NUMBER : tokenkind.ID
       let key = c
@@ -108,7 +104,7 @@ function inside(mut t: schema.Tree, through: int) {
         return
       }
       pos = t.pos
-    } else if (c == 125 && depth == 0 && interpolation) {
+    } else if (interpolation && c == 125 && depth == 0) {
       t.pos = pos
       return
     } else {
@@ -129,7 +125,9 @@ function inside(mut t: schema.Tree, through: int) {
         diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
         return
       }
-      depth += c == 123 ? 1 : c == 125 ? -1 : 0
+      if (interpolation) {
+        depth += c == 123 ? 1 : c == 125 ? -1 : 0
+      }
     }
   }
   if (pos < size) {
