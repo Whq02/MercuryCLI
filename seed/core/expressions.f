@@ -4,9 +4,9 @@
 ;
 
 :arguments
- !m @m !u #28 expect #29 take [ R ]
+ !m #28 expect #29 take [ R ]
  (
-  @m #1 & [ module name lookup !p @p #0 = [ #21 fail ] @p reference | expr @u [ &rtshare mtrt ] ]
+  @m #1 & [ module name lookup !p @p #0 = [ #21 fail ] @p reference | expr ]
   @m #1 > !m #2c take [ op #29 = #0 = | #0 ]
  ) #29 expect
 ;
