@@ -113,8 +113,8 @@ function declare(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
 
 function assign(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const destination = t.nodes[id].kids[0]
-  const ty = place.writable(t, b, s, destination, false)
   const op = t.nodes[id].text
+  const ty = op == "=" && t.nodes[destination].tag == tag.NAME ? place.root(t, b, s, destination, true, false) : place.writable(t, b, s, destination, false)
   if (op != "=" && ty != typekey.INT && (op != "+=" || ty != typekey.STRING)) {
     diag.reject(t, b, id, "use += on an int or a string, and -=, *=, /= or %= on an int")
   }

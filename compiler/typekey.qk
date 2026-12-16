@@ -233,7 +233,6 @@ function member(t: schema.Tree, mut b: schema.Table, id: int, module: string, sp
       diag.reject(t, b, id, `give ${name} a type that does not name itself`)
       return ""
     }
-    b.byNode[field].used = true
     const own = labels(t, b, ty)
     plain = plain || own.length == 0
     types.push(ty)

@@ -25,6 +25,7 @@ type Table = {
   symbols: Map<string, int>,
   fields: Map<string, int>,
   byNode: Note[],
+  locals: int[],
   escaping: Map<int, bool>,
   fresh: Map<int, bool>,
   error: string

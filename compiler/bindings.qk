@@ -1,5 +1,5 @@
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], escaping: new Map(), fresh: new Map(), error: "" }
+  let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), error: "" }
   for (const root of t.roots) {
     b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
@@ -108,6 +108,7 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     const local = s.names.get(name)
     if (local != null) {
       b.byNode[id].ref = local
+      b.byNode[local].used = true
       return b.byNode[local].ty
     }
   }
@@ -134,7 +135,6 @@ function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int 
     diag.reject(t, b, id, `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
   }
-  b.byNode[decl].used = true
   return decl
 }
 

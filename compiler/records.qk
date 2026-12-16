@@ -34,7 +34,6 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
       diag.reject(t, b, value, `set ${name} to "${t.nodes[label].text}"`)
       return ""
     }
-    b.byNode[field].used = true
     expressions.infer(t, b, s, value, b.byNode[field].ty)
   }
   if (entries.length < t.nodes[arm].kids.length) {
@@ -136,7 +135,6 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         diag.reject(t, b, id, `give ${name} one type in every arm of ${ty}`)
         return ""
       }
-      b.byNode[field].used = true
       found = found < 0 ? field : found
       const label = t.nodes[field].kids[0]
       if (t.nodes[label].tag == tag.KIND_TYPE) {
@@ -228,16 +226,6 @@ function armsOf(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int[]
   return arms
 }
 
-function holder(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
-  const arm = held(t, b, expected, actual)
-  if (arm >= 0) {
-    for (const field of t.nodes[arm].kids) {
-      b.byNode[field].used = true
-    }
-  }
-  return arm
-}
-
 function held(t: schema.Tree, b: schema.Table, expected: string, actual: string): int {
   const decl = b.symbols.get(typekey.base(expected))
   if (decl == null) {
@@ -254,21 +242,6 @@ function held(t: schema.Tree, b: schema.Table, expected: string, actual: string)
     }
   }
   return typekey.plain(t, b, actual) == actual ? -1 : held(t, b, expected, typekey.STRING)
-}
-
-function copy(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
-  const arm = copied(t, b, expected, actual, [])
-  if (arm >= 0) {
-    const from = t.nodes[only(t, b, actual)].kids
-    for (const field of t.nodes[arm].kids) {
-      const had = find(t, from, t.nodes[field].text)
-      b.byNode[field].used = true
-      b.byNode[had].used = true
-      holder(t, b, b.byNode[field].ty, b.byNode[had].ty)
-      copy(t, b, b.byNode[field].ty, b.byNode[had].ty)
-    }
-  }
-  return arm
 }
 
 function copied(t: schema.Tree, b: schema.Table, expected: string, actual: string, seen: int[]): int {

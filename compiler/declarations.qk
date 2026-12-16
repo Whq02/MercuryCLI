@@ -45,9 +45,6 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
     unique(t, b, fields, "field")
     for (const field of fields) {
       const typeNode = t.nodes[field].kids[0]
-      if (t.nodes[field].tok == t.nodes[arm].tok) {
-        b.byNode[field].used = true
-      }
       b.byNode[field].ty = typekey.resolve(t, b, typeNode, module)
       if (t.nodes[typeNode].tag == tag.KIND_TYPE && t.nodes[field].text == name) {
         label = typeNode

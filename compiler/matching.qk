@@ -171,7 +171,7 @@ function record(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: st
   for (const entry of entries) {
     const name = t.nodes[entry].text
     const kind = t.nodes[t.nodes[entry].kids[0]].tag
-    if (records.find(t, entries, name) != entry || !claim(t, b, arms, name)) {
+    if (records.find(t, entries, name) != entry || !claim(t, arms, name)) {
       diag.reject(t, b, entry, records.find(t, entries, name) != entry ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
       return
     }
@@ -261,16 +261,13 @@ function select(t: schema.Tree, arms: int[], id: int): int[] {
   return found
 }
 
-function claim(t: schema.Tree, mut b: schema.Table, arms: int[], name: string): bool {
-  let found = false
+function claim(t: schema.Tree, arms: int[], name: string): bool {
   for (const each of arms) {
-    const field = records.find(t, t.nodes[each].kids, name)
-    if (field >= 0) {
-      b.byNode[field].used = true
-      found = true
+    if (records.find(t, t.nodes[each].kids, name) >= 0) {
+      return true
     }
   }
-  return found
+  return false
 }
 
 function fixed(t: schema.Tree, chosen: int[], name: string): bool {

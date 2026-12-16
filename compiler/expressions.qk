@@ -83,13 +83,13 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
   if (want == typekey.plain(t, b, actual) || t.nodes[id].tag == tag.STRING_LIT && typekey.allows(t, b, want, t.nodes[id].text) || typekey.within(t, b, actual, want)) {
     return true
   }
-  const arm = records.holder(t, b, expected, actual)
+  const arm = records.held(t, b, expected, actual)
   if (arm >= 0) {
     b.byNode[id].slot = arm
     b.byNode[id].convert = b.byNode[id].convert == builtin.UNBOX ? builtin.UNBOX : builtin.WRAP
     return true
   }
-  const into = records.copy(t, b, expected, actual)
+  const into = records.copied(t, b, expected, actual, [])
   if (into >= 0) {
     b.byNode[id].slot = into
     b.byNode[id].convert = builtin.COPY

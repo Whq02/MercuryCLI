@@ -68,7 +68,6 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   }
   b.byNode[id].ref = arm
   for (let i = 0; i < 2; i += 1) {
-    b.byNode[fields[i]].used = true
     expressions.infer(t, b, s, items[i], b.byNode[fields[i]].ty)
   }
   return ty
@@ -88,7 +87,5 @@ function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string 
 
 function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
   const fields = t.nodes[records.armsOf(t, b, id, ty)[0]].kids
-  b.byNode[fields[0]].used = true
-  b.byNode[fields[1]].used = true
   return [b.byNode[fields[0]].ty, b.byNode[fields[1]].ty]
 }

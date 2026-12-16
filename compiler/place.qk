@@ -9,7 +9,7 @@ function writable(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool): string {
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) {
-    return root(t, b, s, id, whole)
+    return root(t, b, s, id, whole, true)
   }
   if (kind == tag.MEMBER) {
     const stray = memory.held(t, b, s, id)
@@ -42,14 +42,16 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   return b.byNode[id].ty
 }
 
-function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool): string {
+function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, read: bool): string {
   const name = t.nodes[id].text
   const found = s.names.get(name)
   if (found != null) {
     const kind = t.nodes[found].tag
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY) {
       b.byNode[id].ref = found
-      b.byNode[found].used = true
+      if (read || kind == tag.MUT_PARAM) {
+        b.byNode[found].used = true
+      }
       b.byNode[id].ty = b.byNode[found].ty
       if (!whole) {
         const narrowed = s.narrow.get(found)
@@ -94,7 +96,6 @@ function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): str
               diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
               return ""
             }
-            b.byNode[each].used = true
           }
         }
       }
