@@ -233,14 +233,19 @@ function user(h: int): int {
 
 function descriptor(h: int, owner: int, inherit: int): int {
   const size = 8 + 4 * load8(owner + 1)
-  const sd = rt_heap.alloc(h, 36 + 2 * size)
+  const sd = rt_heap.alloc(h, 72 + 2 * size)
   const list = sd + 20 + size
-  store(sd, 0x1490040001)
+  store(sd, inherit == 0 ? 0x1490040001 : 0x1490140001)
+  store(sd + 8, inherit == 0 ? 0 : (36 + 2 * size) << 32)
   store(sd + 16, 20 + size)
   rt_bytes.copy(sd + 20, owner, size)
   store(list, 2 | (16 + size) << 16 | 1 << 32)
   store(list + 8, inherit << 8 | (8 + size) << 16 | 0x1f01ff << 32)
   rt_bytes.copy(list + 16, owner, size)
+  store(list + 16 + size, 2 | 28 << 16 | 1 << 32)
+  store(list + 24 + size, 0x11 | inherit << 8 | 20 << 16 | 3 << 32)
+  store(list + 32 + size, 0x1000000000000101)
+  store(list + 40 + size, 0x2000)
   return sd
 }
 
