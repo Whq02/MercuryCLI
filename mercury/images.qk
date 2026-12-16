@@ -12,6 +12,8 @@ function tool(): dialog.Tool {
 
 function roads(): string[][] {
   return [["openai", "images", "api.openai.com", "/v1/images/generations", "gpt-image-2.6-flare", "bearer"],
+    ["openai-compat", "gateway", "zenmux.ai", "/api/v1/images/generations", "gpt-image-2", "bearer"],
+    ["openai-compat", "gateway", "ai-gateway.vercel.sh", "/v1/images/generations", "openai/gpt-image-2", "bearer"],
     ["openrouter", "images", "openrouter.ai", "/api/v1/images", "openai/gpt-image-2.6-sunburst", "bearer"],
     ["meta", "images", "api.meta.ai", "/v1/images/generations", "muse-image-1.0", "bearer"],
     ["xai", "xai", "api.x.ai", "/v1/images/generations", "grok-imagine-image-2.0", "bearer"],
@@ -63,7 +65,7 @@ function drawn(wire: string): string[] {
   if (wire == "xai") {
     return ["jpeg"]
   }
-  if (wire == "dashscope" || wire == "conversations") {
+  if (wire == "gateway" || wire == "dashscope" || wire == "conversations") {
     return ["png"]
   }
   if (wire == "together" || wire == "interactions" || wire == "invoke" || wire == "siliconflow") {
@@ -76,6 +78,8 @@ function body(target: route.Target, prompt: string, kind: string): string {
   const model = wirecore.quote(target.model)
   const words = wirecore.quote(prompt)
   switch (target.wire) {
+    case "gateway":
+      return `{"model":${model},"prompt":${words}}`
     case "xai":
       return `{"model":${model},"prompt":${words},"n":1,"aspect_ratio":"1:1","response_format":"b64_json"}`
     case "together":
