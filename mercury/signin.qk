@@ -30,8 +30,8 @@ door function save(name: string): int uses files, screen, secrets {
   } else {
     screen.error("Mercury stores each key in a file only you can read, inside a folder only you can open.")
   }
-  screen.error("Commands you run through Mercury can read anything you can read.")
-  screen.error("Enter the key. Input is hidden.")
+  screen.error("This build does not isolate commands from the sign-in store. Do not enter a real key.")
+  screen.error("Input is hidden. Cancel to leave sign-in unchanged.")
   const key = screen.readHidden()
   if (key == null) {
     screen.error("No key received. Type the key at a terminal. Sign-in unchanged.")

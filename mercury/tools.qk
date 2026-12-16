@@ -4,6 +4,8 @@ const LONGEST = 10m
 
 type Refused = { why: string }
 
+type Order = { command: string, limit: int }
+
 function catalogue(): dialog.Tool[] {
   return [
     { name: "read", description: "Read a text file. Every path is relative to the project folder and stays inside it.", schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}' },
@@ -14,17 +16,18 @@ function catalogue(): dialog.Tool[] {
   ]
 }
 
-function invoke(part: dialog.Part): dialog.Part uses files, shell {
+function invoke(part: dialog.Part): dialog.Part uses files {
   try {
-    if (part.name == "shell") {
-      return dialog.result(part.id, cut(command(only(json.parse(part.text), 2))), false)
-    }
     return dialog.result(part.id, fileCall(part), false)
   } catch (e: Refused) {
     return dialog.result(part.id, cut(e.why), true)
   } catch (e: json.BadJson) {
-    return dialog.result(part.id, `pass the arguments as JSON with whole numbers only: byte ${e.at} does not fit`, true)
+    return dialog.result(part.id, unreadable(e.at), true)
   }
+}
+
+function unreadable(at: int): string {
+  return `pass the arguments as JSON with whole numbers only: byte ${at} does not fit`
 }
 
 door function fileCall(part: dialog.Part): string uses files fails Refused | json.BadJson {
@@ -88,6 +91,59 @@ function file(path: string): string fails Refused {
   return inside
 }
 
+function target(path: string): string fails Refused {
+  const inside = file(path)
+  for (const name of inside.split("/")) {
+    if (repository(name)) {
+      fail Refused { why: `pass a path outside .git, not ${path}: .git holds the repository itself, and only git changes it` }
+    }
+  }
+  return inside
+}
+
+function repository(name: string): bool {
+  let folded = ""
+  let at = 0
+  while (at < name.length) {
+    if (ignorable(name, at)) {
+      at += 3
+    } else if (name.charCodeAt(at) == 0xc4 && at + 1 < name.length && (name.charCodeAt(at + 1) == 0xb0 || name.charCodeAt(at + 1) == 0xb1)) {
+      folded += "i"
+      at += 2
+    } else {
+      folded += name[at]
+      at += 1
+    }
+  }
+  let end = folded.length
+  while (end > 0 && (folded[end - 1] == "." || folded[end - 1] == " ")) {
+    end -= 1
+  }
+  const stem = folded.slice(0, end).toLowerCase()
+  if (stem == ".git") {
+    return true
+  }
+  if (stem.length < 5 || !stem.startsWith("git~")) {
+    return false
+  }
+  for (const digit of stem.slice(4)) {
+    if (digit < "0" || digit > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function ignorable(name: string, at: int): bool {
+  if (at + 2 >= name.length) {
+    return false
+  }
+  const a = name.charCodeAt(at)
+  const b = name.charCodeAt(at + 1)
+  const c = name.charCodeAt(at + 2)
+  return (a == 0xe2 && b == 0x80 && ((c >= 0x8c && c <= 0x8f) || (c >= 0xaa && c <= 0xae))) || (a == 0xe2 && b == 0x81 && c >= 0xaa && c <= 0xaf) || (a == 0xef && b == 0xbb && c == 0xbf)
+}
+
 function content(path: string): string uses files fails Refused {
   try {
     return files.readIn(".", path)
@@ -109,14 +165,14 @@ function save(path: string, body: string) uses files fails Refused {
 }
 
 function write(args: Map<string, json.Value>): string uses files fails Refused {
-  const path = file(field(args, "path"))
+  const path = target(field(args, "path"))
   const body = field(args, "text")
   save(path, body)
   return `wrote ${body.length} bytes to ${path}`
 }
 
 function replace(args: Map<string, json.Value>): string uses files fails Refused {
-  const path = file(field(args, "path"))
+  const path = target(field(args, "path"))
   try {
     save(path, edit.replace(content(path), field(args, "old"), field(args, "new")))
     return `replaced old in ${path}`
@@ -180,22 +236,27 @@ function lines(path: string, needle: string, mut found: string[]): bool uses fil
   }
 }
 
-function command(args: Map<string, json.Value>): string uses shell fails Refused {
-  const limit = args.get("timeoutMs")
-  if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
-    fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
-  }
+function order(part: dialog.Part): Order fails Refused {
   try {
-    const done = shell.run(field(args, "command"), { timeout: limit.int, env: new Map() })
-    const report = `status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`
-    if (done.code != 0) {
-      fail Refused { why: report }
+    const args = only(json.parse(part.text), 2)
+    const limit = args.get("timeoutMs")
+    if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
+      fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
     }
-    return report
+    return { command: field(args, "command"), limit: limit.int }
+  } catch (e: json.BadJson) {
+    fail Refused { why: unreadable(e.at) }
+  }
+}
+
+function execute(id: string, given: Order): dialog.Part uses shell {
+  try {
+    const done = shell.run(given.command, { timeout: given.limit, env: new Map() })
+    return dialog.result(id, cut(`status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`), done.code != 0)
   } catch (e: shell.TimedOut) {
-    fail Refused { why: `stopped after ${limit.int} ms` }
+    return dialog.result(id, `stopped after ${given.limit} ms`, true)
   } catch (e: shell.NotStarted) {
-    fail Refused { why: "the shell did not start" }
+    return dialog.result(id, "the shell did not start", true)
   }
 }
 
