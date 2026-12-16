@@ -8,13 +8,14 @@ function size(limit: int): int {
   return 109 + NAME.length + 32 * pages(limit)
 }
 
-function append(mut out: int[]) {
-  const limit = out.length
+function blob(image: int[]): int[] {
+  const limit = image.length
   let hashes: int[] = []
   for (let page = 0; page < pages(limit); page += 1) {
     const end = page * 4096 + 4096
-    bytebuf.append(hashes, sha256.hash(out, page * 4096, end < limit ? end : limit))
+    bytebuf.append(hashes, sha256.hash(image, page * 4096, end < limit ? end : limit))
   }
+  let out: int[] = []
   const words = [
     0xfade0cc0, size(limit), 1, 0, 20,
     0xfade0c02, size(limit) - 20, 0x20400, 2, 89 + NAME.length, 88, 0, pages(limit), limit,
@@ -26,4 +27,5 @@ function append(mut out: int[]) {
   bytebuf.text(out, NAME)
   out.push(0)
   bytebuf.append(out, hashes)
+  return out
 }

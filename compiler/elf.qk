@@ -1,6 +1,6 @@
-function write(body: int[], target: schema.Target): schema.Image {
+function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const arm = target.chip == "arm64"
-  const size = target.start + body.length
+  const size = a.bytes.length
   let out: int[] = [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   bytebuf.u16(out, 3)
   bytebuf.u16(out, arm ? 183 : 62)
@@ -23,6 +23,6 @@ function write(body: int[], target: schema.Target): schema.Image {
   bytebuf.u64(out, size)
   bytebuf.u64(out, size)
   bytebuf.u64(out, arm ? 65536 : 4096)
-  bytebuf.append(out, body)
-  return { bytes: out, error: "" }
+  const error = bytebuf.front(a, out, target.start)
+  return { bytes: a.bytes, error: error }
 }

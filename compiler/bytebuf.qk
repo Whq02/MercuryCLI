@@ -44,6 +44,16 @@ function pad(mut out: int[], size: int) {
   }
 }
 
+function front(mut a: schema.Code, head: int[], size: int): string {
+  if (head.length > size) {
+    return `a header of ${head.length} bytes passes the ${size} reserved before the code`
+  }
+  for (let i = 0; i < head.length; i += 1) {
+    a.bytes[i] = head[i]
+  }
+  return ""
+}
+
 function append(mut out: int[], data: int[]) {
   for (const byte of data) {
     out.push(byte)

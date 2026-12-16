@@ -17,25 +17,31 @@ function choose(name: string): schema.Target | null {
   return null
 }
 
+function front(target: schema.Target): int {
+  return target.format == "pe" ? target.start - pe.PAGE + pe.FILE : target.start
+}
+
 function build(program: schema.Program, chosen: schema.Target): schema.Image {
   const target = chosen.format == "pe" ? pe.place(program, chosen) : chosen
-  let body: schema.Image = { bytes: [], error: `no code generator for chip ${target.chip}` }
+  let a = assembly.begin(program, front(target))
   if (target.chip == "arm64") {
-    body = arm64.emit(program, target)
+    arm64.emit(a, program, target)
   } else if (target.chip == "x86-64") {
-    body = x64.emit(program, target)
+    x64.emit(a, program, target)
+  } else {
+    a.error = `no code generator for chip ${target.chip}`
   }
-  if (body.error != "") {
-    return body
+  if (a.error != "") {
+    return { bytes: [], error: a.error }
   }
   if (target.format == "macho") {
-    return macho.write(body.bytes, target)
+    return macho.write(a, target)
   }
   if (target.format == "elf") {
-    return elf.write(body.bytes, target)
+    return elf.write(a, target)
   }
   if (target.format == "pe") {
-    return pe.write(program, body.bytes, target)
+    return pe.write(program, a, target)
   }
   return { bytes: [], error: `no writer for format ${target.format}` }
 }

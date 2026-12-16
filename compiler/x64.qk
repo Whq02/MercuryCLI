@@ -16,8 +16,7 @@ type Cell = { kind: int, n: int, k: int }
 
 type Stack = { cells: Cell[], used: int, stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
-function emit(program: schema.Program, target: schema.Target): schema.Image {
-  let a = assembly.begin(program)
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   out(a, [0x48, 0x89, 0xe5, 0x48, 0x83, 0xe4, 0xf0])
   x64call.direct(a, "rt_heap.begin", 0)
   out(a, [0x49, 0x89, 0xc7])
@@ -47,7 +46,7 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
     piece(a, f, target, specs)
   }
   x64call.shared(a, specs)
-  return assembly.link(a, target)
+  assembly.link(a, target)
 }
 
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {

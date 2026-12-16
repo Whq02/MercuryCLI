@@ -5,7 +5,7 @@ const BRANCH26 = 2
 const BRANCH19 = 3
 const PAGE = 4
 
-function begin(program: schema.Program): schema.Code {
+function begin(program: schema.Program, front: int): schema.Code {
   let used: Map<int, bool> = new Map()
   for (const piece of program.functions) {
     for (const op of piece.ops) {
@@ -30,7 +30,9 @@ function begin(program: schema.Program): schema.Code {
       }
     }
   }
-  return { bytes: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], local: 0, error: "" }
+  let bytes: int[] = []
+  bytebuf.pad(bytes, front)
+  return { bytes: bytes, data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], local: 0, error: "" }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
@@ -95,7 +97,7 @@ function patch(mut a: schema.Code, kind: int, at: int, label: int) {
   a.patches.push({ kind: kind, at: at, target: label })
 }
 
-function link(mut a: schema.Code, target: schema.Target): schema.Image {
+function link(mut a: schema.Code, target: schema.Target) {
   while (a.bytes.length % 8 != 0) {
     a.bytes.push(0)
   }
@@ -120,8 +122,9 @@ function link(mut a: schema.Code, target: schema.Target): schema.Image {
       a.bytes.push(0)
     }
   }
+  const shift = target.start - targets.front(target)
   if (target.system == "windows") {
-    a.labels[IMPORTS] = target.iat - target.start
+    a.labels[IMPORTS] = target.iat - shift
   }
   for (const p of a.patches) {
     const to = a.labels[p.target]
@@ -138,12 +141,11 @@ function link(mut a: schema.Code, target: schema.Target): schema.Image {
     } else if (p.kind == BRANCH19) {
       put(a, p.at, fetch(a, p.at) | ((reach(a, p, (to - p.at) >> 2, 18) & 0x7ffff) << 5))
     } else {
-      const page = reach(a, p, ((target.start + to) >> 12) - ((target.start + p.at) >> 12), 20)
+      const page = reach(a, p, ((shift + to) >> 12) - ((shift + p.at) >> 12), 20)
       put(a, p.at, fetch(a, p.at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
-      put(a, p.at + 4, fetch(a, p.at + 4) | (((target.start + to) & 0xfff) << 10))
+      put(a, p.at + 4, fetch(a, p.at + 4) | (((shift + to) & 0xfff) << 10))
     }
   }
-  return { bytes: a.error == "" ? a.bytes : [], error: a.error }
 }
 
 function reach(mut a: schema.Code, p: schema.Patch, distance: int, bits: int): int {

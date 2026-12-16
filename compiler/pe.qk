@@ -15,7 +15,7 @@ function rva(at: int): int {
   return at < FILE ? at : at - FILE + PAGE
 }
 
-function write(program: schema.Program, body: int[], target: schema.Target): schema.Image {
+function write(program: schema.Program, mut a: schema.Code, target: schema.Target): schema.Image {
   const p = plan(program)
   if (p.error != "") {
     return { bytes: [], error: p.error }
@@ -52,7 +52,7 @@ function write(program: schema.Program, body: int[], target: schema.Target): sch
   for (const entry of entries) {
     pieces.push(entry)
   }
-  const size = target.start - PAGE + body.length
+  const size = a.bytes.length - FILE
   let out: int[] = []
   bytebuf.text(out, "MZ")
   bytebuf.pad(out, NT)
@@ -113,9 +113,8 @@ function write(program: schema.Program, body: int[], target: schema.Target): sch
       bytebuf.append(out, pieces[k])
     }
   }
-  bytebuf.pad(out, target.start - PAGE + FILE)
-  bytebuf.append(out, body)
-  return { bytes: out, error: "" }
+  const error = bytebuf.front(a, out, targets.front(target))
+  return { bytes: a.bytes, error: error }
 }
 
 function plan(program: schema.Program): Plan {

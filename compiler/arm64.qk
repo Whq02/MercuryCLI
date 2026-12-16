@@ -13,13 +13,12 @@ type Item = { kind: int, r: int, q: int, n: int }
 
 type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, live: bool, sites: int[], spots: int[] }
 
-function emit(program: schema.Program, target: schema.Target): schema.Image {
-  let a = assembly.begin(program)
+function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
   let codes: int[] = []
   for (const p of program.functions) { piece(a, p, target, codes) }
   arm64fast.stubs(a, codes)
-  return assembly.link(a, target)
+  assembly.link(a, target)
 }
 
 function entry(mut a: schema.Code, program: schema.Program, target: schema.Target) {
