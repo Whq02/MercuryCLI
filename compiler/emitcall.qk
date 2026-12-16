@@ -1,2 +1,66 @@
+function effects(t: schema.Tree, id: int): bool {
+  let parts: int[] = []
+  switch (t.nodes[id].tag) {
+    case tag.CALL:
+      return true
+    case tag.UNARY:
+      parts = [ast.unaryOperand(t, id)]
+    case tag.BINARY:
+      parts = [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
+    case tag.TERNARY:
+      parts = [ast.ternaryCondition(t, id), ast.ternaryYes(t, id), ast.ternaryNo(t, id)]
+    case tag.MEMBER:
+      parts = [ast.memberReceiver(t, id)]
+    case tag.INDEX:
+      parts = [ast.indexReceiver(t, id), ast.indexOffset(t, id)]
+    case tag.ENTRY:
+      parts = [ast.entryValue(t, id)]
+    case tag.LIST_LIT:
+      parts = ast.listLitElements(t, id)
+    case tag.RECORD_LIT:
+      parts = ast.recordLitEntries(t, id)
+    case tag.TEMPLATE:
+      parts = ast.templateParts(t, id)
+  }
+  for (const part of parts) {
+    if (effects(t, part)) {
+      return true
+    }
+  }
+  return false
+}
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const target = b.byNode[id].target
+  const fn = b.byNode[id].ref
+  const args = ast.callArguments(t, id)
+  if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL) {
+    for (const arg of args) {
+      emitexpr.value(t, b, p, arg)
+    }
+    ilist.intr(p, target.slice(1, target.length), args.length)
+  } else if (fn < 0) {
+    emitbuiltin.value(t, b, p, id)
+  } else {
+    const parameters = ast.paramsParameters(t, ast.fnParams(t, fn))
+    let mark = -1
+    for (let j = 0; j < args.length; j += 1) {
+      if (t.nodes[parameters[j]].tag == tag.MUT_PARAM) {
+        mark = args.length
+      } else if (mark < j && effects(t, args[j])) {
+        mark = j
+      }
+    }
+    for (let i = 0; i < args.length; i += 1) {
+      if (t.nodes[parameters[i]].tag == tag.MUT_PARAM) {
+        emitwrite.address(t, b, p, args[i])
+      } else {
+        emitexpr.value(t, b, p, args[i])
+        if (i < mark) {
+          emitexpr.shared(p, b.byNode[parameters[i]].ty)
+        }
+      }
+    }
+    ilist.call(p, target, args.length)
+  }
 }
