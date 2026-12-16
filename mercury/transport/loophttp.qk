@@ -16,7 +16,7 @@ type Connection = {
 }
 
 const HOST = "127.0.0.1"
-const RECEIVE = 65536
+const RECEIVE = 4096
 const IDLE = 300000
 const CAP = 30000
 const LONGEST = 0x7fffffff
