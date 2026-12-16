@@ -1,6 +1,6 @@
-const WORD = 30
-const MASK = 0x3fffffff
-const LOW = 0xffffffff
+const WORD = 29
+const MASK = 0x1fffffff
+const BLOCK = 12
 
 function fill(mut w: int[], at: int, bytes: int[]) {
   let j = at
@@ -45,8 +45,7 @@ function window(w: int[], from: int, count: int, at: int): int {
   return value
 }
 
-function convert(mut w: int[], size: int) {
-  const x = 2 * size
+function convert(mut w: int[], x: int, size: int) {
   let top = size - 1
   while (w[top] == 0) {
     top -= 1
@@ -55,90 +54,205 @@ function convert(mut w: int[], size: int) {
   while (w[top] >> shift > 1) {
     shift += 1
   }
-  const bit = WORD * top + shift
-  const divisor = window(w, 0, size, bit - 31) + 1
+  const at = WORD * top + shift - WORD - 32
+  const high = window(w, 0, size, at)
+  const divisor = (high >> WORD) + 1
+  const upper = high + 1
   for (let j = 0; j < size; j += 1) {
-    w[x + j] = w[x + size + j]
+    w[x + size + j] = w[x + size * 2 + j]
   }
-  for (let i = 0; i < size; i += 1) {
-    const quotient = window(w, x, size, bit - 61) / divisor
+  for (let i = x + size - 2; i >= x; i -= 2) {
+    const head = window(w, i + 2, size, at)
+    const p = head / divisor
+    const q = ((head << WORD) - p * upper) / divisor
+    let prev = 0
     let carry = 0
     for (let j = 0; j < size; j += 1) {
-      const d = (w[x + j] << WORD) - quotient * w[j] + carry
-      w[x + j] = d & MASK
+      const n = w[j]
+      const d = w[i + j] - p * prev - q * n + carry
+      w[i + j] = d & MASK
       carry = d >> WORD
+      prev = n
     }
   }
-  let borrow = 0
   for (let j = 0; j < size; j += 1) {
-    const d = w[x + j] - w[j] + borrow
-    w[x + j] = d & MASK
-    borrow = d >> WORD
-  }
-  let fix = 0
-  for (let j = 0; j < size; j += 1) {
-    const nj = w[j]
-    const r = w[x + j] + (nj & borrow) + fix
-    w[x + j] = r & MASK
-    w[j] = (r & MASK) << 32 | nj
-    fix = r >> WORD
+    w[j] = w[x + j] << 32 | w[j]
   }
 }
 
 function multiply(mut w: int[], y: int, shift: int, size: int, factor: int) {
-  const t = size
-  for (let j = 0; j < size; j += 1) {
-    w[t + j] = 0
-  }
-  const x0 = w[0] >> 32
-  const n0 = w[0] & LOW
-  let high = 0
-  for (let i = 0; i < size; i += 2) {
+  const t = size + BLOCK
+  for (let i = 0; i < size; i += BLOCK) {
+    let v0 = w[0]
+    let v1 = w[1]
+    let v2 = w[2]
+    let v3 = w[3]
+    let v4 = w[4]
+    let v5 = w[5]
+    let v6 = w[6]
+    let v7 = w[7]
+    let v8 = w[8]
+    let v9 = w[9]
+    let v10 = w[10]
+    let v11 = w[11]
     const d0 = w[y + i] >> shift & MASK
     const d1 = w[y + i + 1] >> shift & MASK
-    const low0 = w[t] + x0 * d0
-    const q0 = (low0 & MASK) * factor & MASK
-    let c0 = (low0 + n0 * q0) >> WORD
-    let px = w[1] >> 32
-    let pn = w[1] & LOW
-    let sum = w[t + 1] + px * d0 + pn * q0 + c0
-    c0 = sum >> WORD
-    const low1 = (sum & MASK) + x0 * d1
-    const q1 = (low1 & MASK) * factor & MASK
-    let c1 = (low1 + n0 * q1) >> WORD
-    for (let j = 2; j < size; j += 1) {
-      const v = w[j]
-      const xj = v >> 32
-      const nj = v & LOW
-      sum = w[t + j] + xj * d0 + nj * q0 + c0
-      c0 = sum >> WORD
-      sum = (sum & MASK) + px * d1 + pn * q1 + c1
-      w[t + j - 2] = sum & MASK
-      c1 = sum >> WORD
-      px = xj
-      pn = nj
+    const d2 = w[y + i + 2] >> shift & MASK
+    const d3 = w[y + i + 3] >> shift & MASK
+    const d4 = w[y + i + 4] >> shift & MASK
+    const d5 = w[y + i + 5] >> shift & MASK
+    const d6 = w[y + i + 6] >> shift & MASK
+    const d7 = w[y + i + 7] >> shift & MASK
+    const d8 = w[y + i + 8] >> shift & MASK
+    const d9 = w[y + i + 9] >> shift & MASK
+    const d10 = w[y + i + 10] >> shift & MASK
+    const d11 = w[y + i + 11] >> shift & MASK
+    const x0 = v0 >> 32
+    const n0 = v0 & MASK
+    let sum = w[t] + x0 * d0
+    const q0 = sum * factor & MASK
+    let carry = (sum + n0 * q0) >> WORD
+    sum = carry + w[t + 1] + (v1 >> 32) * d0 + (v1 & MASK) * q0 + x0 * d1
+    const q1 = sum * factor & MASK
+    carry = (sum + n0 * q1) >> WORD
+    sum = carry + w[t + 2] + (v2 >> 32) * d0 + (v2 & MASK) * q0 + (v1 >> 32) * d1 + (v1 & MASK) * q1 + x0 * d2
+    const q2 = sum * factor & MASK
+    carry = (sum + n0 * q2) >> WORD
+    sum = carry + w[t + 3] + (v3 >> 32) * d0 + (v3 & MASK) * q0 + (v2 >> 32) * d1 + (v2 & MASK) * q1 + (v1 >> 32) * d2 + (v1 & MASK) * q2 + x0 * d3
+    const q3 = sum * factor & MASK
+    carry = (sum + n0 * q3) >> WORD
+    sum = carry + w[t + 4] + (v4 >> 32) * d0 + (v4 & MASK) * q0 + (v3 >> 32) * d1 + (v3 & MASK) * q1 + (v2 >> 32) * d2 + (v2 & MASK) * q2 + (v1 >> 32) * d3 + (v1 & MASK) * q3 + x0 * d4
+    const q4 = sum * factor & MASK
+    carry = (sum + n0 * q4) >> WORD
+    sum = carry + w[t + 5] + (v5 >> 32) * d0 + (v5 & MASK) * q0 + (v4 >> 32) * d1 + (v4 & MASK) * q1 + (v3 >> 32) * d2 + (v3 & MASK) * q2 +
+          (v2 >> 32) * d3 + (v2 & MASK) * q3 + (v1 >> 32) * d4 + (v1 & MASK) * q4 + x0 * d5
+    const q5 = sum * factor & MASK
+    carry = (sum + n0 * q5) >> WORD
+    sum = carry + w[t + 6] + (v6 >> 32) * d0 + (v6 & MASK) * q0 + (v5 >> 32) * d1 + (v5 & MASK) * q1 + (v4 >> 32) * d2 + (v4 & MASK) * q2 +
+          (v3 >> 32) * d3 + (v3 & MASK) * q3 + (v2 >> 32) * d4 + (v2 & MASK) * q4 + (v1 >> 32) * d5 + (v1 & MASK) * q5 +
+          x0 * d6
+    const q6 = sum * factor & MASK
+    carry = (sum + n0 * q6) >> WORD
+    sum = carry + w[t + 7] + (v7 >> 32) * d0 + (v7 & MASK) * q0 + (v6 >> 32) * d1 + (v6 & MASK) * q1 + (v5 >> 32) * d2 + (v5 & MASK) * q2 +
+          (v4 >> 32) * d3 + (v4 & MASK) * q3 + (v3 >> 32) * d4 + (v3 & MASK) * q4 + (v2 >> 32) * d5 + (v2 & MASK) * q5 +
+          (v1 >> 32) * d6 + (v1 & MASK) * q6 + x0 * d7
+    const q7 = sum * factor & MASK
+    carry = (sum + n0 * q7) >> WORD
+    sum = carry + w[t + 8] + (v8 >> 32) * d0 + (v8 & MASK) * q0 + (v7 >> 32) * d1 + (v7 & MASK) * q1 + (v6 >> 32) * d2 + (v6 & MASK) * q2 +
+          (v5 >> 32) * d3 + (v5 & MASK) * q3 + (v4 >> 32) * d4 + (v4 & MASK) * q4 + (v3 >> 32) * d5 + (v3 & MASK) * q5 +
+          (v2 >> 32) * d6 + (v2 & MASK) * q6 + (v1 >> 32) * d7 + (v1 & MASK) * q7 + x0 * d8
+    const q8 = sum * factor & MASK
+    carry = (sum + n0 * q8) >> WORD
+    sum = carry + w[t + 9] + (v9 >> 32) * d0 + (v9 & MASK) * q0 + (v8 >> 32) * d1 + (v8 & MASK) * q1 + (v7 >> 32) * d2 + (v7 & MASK) * q2 +
+          (v6 >> 32) * d3 + (v6 & MASK) * q3 + (v5 >> 32) * d4 + (v5 & MASK) * q4 + (v4 >> 32) * d5 + (v4 & MASK) * q5 +
+          (v3 >> 32) * d6 + (v3 & MASK) * q6 + (v2 >> 32) * d7 + (v2 & MASK) * q7 + (v1 >> 32) * d8 + (v1 & MASK) * q8 +
+          x0 * d9
+    const q9 = sum * factor & MASK
+    carry = (sum + n0 * q9) >> WORD
+    sum = carry + w[t + 10] + (v10 >> 32) * d0 + (v10 & MASK) * q0 + (v9 >> 32) * d1 + (v9 & MASK) * q1 + (v8 >> 32) * d2 + (v8 & MASK) * q2 +
+          (v7 >> 32) * d3 + (v7 & MASK) * q3 + (v6 >> 32) * d4 + (v6 & MASK) * q4 + (v5 >> 32) * d5 + (v5 & MASK) * q5 +
+          (v4 >> 32) * d6 + (v4 & MASK) * q6 + (v3 >> 32) * d7 + (v3 & MASK) * q7 + (v2 >> 32) * d8 + (v2 & MASK) * q8 +
+          (v1 >> 32) * d9 + (v1 & MASK) * q9 + x0 * d10
+    const q10 = sum * factor & MASK
+    carry = (sum + n0 * q10) >> WORD
+    sum = carry + w[t + 11] + (v11 >> 32) * d0 + (v11 & MASK) * q0 + (v10 >> 32) * d1 + (v10 & MASK) * q1 + (v9 >> 32) * d2 + (v9 & MASK) * q2 +
+          (v8 >> 32) * d3 + (v8 & MASK) * q3 + (v7 >> 32) * d4 + (v7 & MASK) * q4 + (v6 >> 32) * d5 + (v6 & MASK) * q5 +
+          (v5 >> 32) * d6 + (v5 & MASK) * q6 + (v4 >> 32) * d7 + (v4 & MASK) * q7 + (v3 >> 32) * d8 + (v3 & MASK) * q8 +
+          (v2 >> 32) * d9 + (v2 & MASK) * q9 + (v1 >> 32) * d10 + (v1 & MASK) * q10 + x0 * d11
+    const q11 = sum * factor & MASK
+    carry = (sum + n0 * q11) >> WORD
+    for (let j = BLOCK; j < size + BLOCK; j += BLOCK) {
+      const at = t + j
+      v0 = w[j]
+      sum = w[at] + (v0 >> 32) * d0 + (v0 & MASK) * q0 + (v11 >> 32) * d1 + (v11 & MASK) * q1 + (v10 >> 32) * d2 + (v10 & MASK) * q2 +
+            (v9 >> 32) * d3 + (v9 & MASK) * q3 + (v8 >> 32) * d4 + (v8 & MASK) * q4 + (v7 >> 32) * d5 + (v7 & MASK) * q5 +
+            (v6 >> 32) * d6 + (v6 & MASK) * q6 + (v5 >> 32) * d7 + (v5 & MASK) * q7 + (v4 >> 32) * d8 + (v4 & MASK) * q8 +
+            (v3 >> 32) * d9 + (v3 & MASK) * q9 + (v2 >> 32) * d10 + (v2 & MASK) * q10 + (v1 >> 32) * d11 + (v1 & MASK) * q11 + carry
+      w[at - 12] = sum & MASK
+      carry = sum >> WORD
+      v1 = w[j + 1]
+      sum = w[at + 1] + (v1 >> 32) * d0 + (v1 & MASK) * q0 + (v0 >> 32) * d1 + (v0 & MASK) * q1 + (v11 >> 32) * d2 + (v11 & MASK) * q2 +
+            (v10 >> 32) * d3 + (v10 & MASK) * q3 + (v9 >> 32) * d4 + (v9 & MASK) * q4 + (v8 >> 32) * d5 + (v8 & MASK) * q5 +
+            (v7 >> 32) * d6 + (v7 & MASK) * q6 + (v6 >> 32) * d7 + (v6 & MASK) * q7 + (v5 >> 32) * d8 + (v5 & MASK) * q8 +
+            (v4 >> 32) * d9 + (v4 & MASK) * q9 + (v3 >> 32) * d10 + (v3 & MASK) * q10 + (v2 >> 32) * d11 + (v2 & MASK) * q11 + carry
+      w[at - 11] = sum & MASK
+      carry = sum >> WORD
+      v2 = w[j + 2]
+      sum = w[at + 2] + (v2 >> 32) * d0 + (v2 & MASK) * q0 + (v1 >> 32) * d1 + (v1 & MASK) * q1 + (v0 >> 32) * d2 + (v0 & MASK) * q2 +
+            (v11 >> 32) * d3 + (v11 & MASK) * q3 + (v10 >> 32) * d4 + (v10 & MASK) * q4 + (v9 >> 32) * d5 + (v9 & MASK) * q5 +
+            (v8 >> 32) * d6 + (v8 & MASK) * q6 + (v7 >> 32) * d7 + (v7 & MASK) * q7 + (v6 >> 32) * d8 + (v6 & MASK) * q8 +
+            (v5 >> 32) * d9 + (v5 & MASK) * q9 + (v4 >> 32) * d10 + (v4 & MASK) * q10 + (v3 >> 32) * d11 + (v3 & MASK) * q11 + carry
+      w[at - 10] = sum & MASK
+      carry = sum >> WORD
+      v3 = w[j + 3]
+      sum = w[at + 3] + (v3 >> 32) * d0 + (v3 & MASK) * q0 + (v2 >> 32) * d1 + (v2 & MASK) * q1 + (v1 >> 32) * d2 + (v1 & MASK) * q2 +
+            (v0 >> 32) * d3 + (v0 & MASK) * q3 + (v11 >> 32) * d4 + (v11 & MASK) * q4 + (v10 >> 32) * d5 + (v10 & MASK) * q5 +
+            (v9 >> 32) * d6 + (v9 & MASK) * q6 + (v8 >> 32) * d7 + (v8 & MASK) * q7 + (v7 >> 32) * d8 + (v7 & MASK) * q8 +
+            (v6 >> 32) * d9 + (v6 & MASK) * q9 + (v5 >> 32) * d10 + (v5 & MASK) * q10 + (v4 >> 32) * d11 + (v4 & MASK) * q11 + carry
+      w[at - 9] = sum & MASK
+      carry = sum >> WORD
+      v4 = w[j + 4]
+      sum = w[at + 4] + (v4 >> 32) * d0 + (v4 & MASK) * q0 + (v3 >> 32) * d1 + (v3 & MASK) * q1 + (v2 >> 32) * d2 + (v2 & MASK) * q2 +
+            (v1 >> 32) * d3 + (v1 & MASK) * q3 + (v0 >> 32) * d4 + (v0 & MASK) * q4 + (v11 >> 32) * d5 + (v11 & MASK) * q5 +
+            (v10 >> 32) * d6 + (v10 & MASK) * q6 + (v9 >> 32) * d7 + (v9 & MASK) * q7 + (v8 >> 32) * d8 + (v8 & MASK) * q8 +
+            (v7 >> 32) * d9 + (v7 & MASK) * q9 + (v6 >> 32) * d10 + (v6 & MASK) * q10 + (v5 >> 32) * d11 + (v5 & MASK) * q11 + carry
+      w[at - 8] = sum & MASK
+      carry = sum >> WORD
+      v5 = w[j + 5]
+      sum = w[at + 5] + (v5 >> 32) * d0 + (v5 & MASK) * q0 + (v4 >> 32) * d1 + (v4 & MASK) * q1 + (v3 >> 32) * d2 + (v3 & MASK) * q2 +
+            (v2 >> 32) * d3 + (v2 & MASK) * q3 + (v1 >> 32) * d4 + (v1 & MASK) * q4 + (v0 >> 32) * d5 + (v0 & MASK) * q5 +
+            (v11 >> 32) * d6 + (v11 & MASK) * q6 + (v10 >> 32) * d7 + (v10 & MASK) * q7 + (v9 >> 32) * d8 + (v9 & MASK) * q8 +
+            (v8 >> 32) * d9 + (v8 & MASK) * q9 + (v7 >> 32) * d10 + (v7 & MASK) * q10 + (v6 >> 32) * d11 + (v6 & MASK) * q11 + carry
+      w[at - 7] = sum & MASK
+      carry = sum >> WORD
+      v6 = w[j + 6]
+      sum = w[at + 6] + (v6 >> 32) * d0 + (v6 & MASK) * q0 + (v5 >> 32) * d1 + (v5 & MASK) * q1 + (v4 >> 32) * d2 + (v4 & MASK) * q2 +
+            (v3 >> 32) * d3 + (v3 & MASK) * q3 + (v2 >> 32) * d4 + (v2 & MASK) * q4 + (v1 >> 32) * d5 + (v1 & MASK) * q5 +
+            (v0 >> 32) * d6 + (v0 & MASK) * q6 + (v11 >> 32) * d7 + (v11 & MASK) * q7 + (v10 >> 32) * d8 + (v10 & MASK) * q8 +
+            (v9 >> 32) * d9 + (v9 & MASK) * q9 + (v8 >> 32) * d10 + (v8 & MASK) * q10 + (v7 >> 32) * d11 + (v7 & MASK) * q11 + carry
+      w[at - 6] = sum & MASK
+      carry = sum >> WORD
+      v7 = w[j + 7]
+      sum = w[at + 7] + (v7 >> 32) * d0 + (v7 & MASK) * q0 + (v6 >> 32) * d1 + (v6 & MASK) * q1 + (v5 >> 32) * d2 + (v5 & MASK) * q2 +
+            (v4 >> 32) * d3 + (v4 & MASK) * q3 + (v3 >> 32) * d4 + (v3 & MASK) * q4 + (v2 >> 32) * d5 + (v2 & MASK) * q5 +
+            (v1 >> 32) * d6 + (v1 & MASK) * q6 + (v0 >> 32) * d7 + (v0 & MASK) * q7 + (v11 >> 32) * d8 + (v11 & MASK) * q8 +
+            (v10 >> 32) * d9 + (v10 & MASK) * q9 + (v9 >> 32) * d10 + (v9 & MASK) * q10 + (v8 >> 32) * d11 + (v8 & MASK) * q11 + carry
+      w[at - 5] = sum & MASK
+      carry = sum >> WORD
+      v8 = w[j + 8]
+      sum = w[at + 8] + (v8 >> 32) * d0 + (v8 & MASK) * q0 + (v7 >> 32) * d1 + (v7 & MASK) * q1 + (v6 >> 32) * d2 + (v6 & MASK) * q2 +
+            (v5 >> 32) * d3 + (v5 & MASK) * q3 + (v4 >> 32) * d4 + (v4 & MASK) * q4 + (v3 >> 32) * d5 + (v3 & MASK) * q5 +
+            (v2 >> 32) * d6 + (v2 & MASK) * q6 + (v1 >> 32) * d7 + (v1 & MASK) * q7 + (v0 >> 32) * d8 + (v0 & MASK) * q8 +
+            (v11 >> 32) * d9 + (v11 & MASK) * q9 + (v10 >> 32) * d10 + (v10 & MASK) * q10 + (v9 >> 32) * d11 + (v9 & MASK) * q11 + carry
+      w[at - 4] = sum & MASK
+      carry = sum >> WORD
+      v9 = w[j + 9]
+      sum = w[at + 9] + (v9 >> 32) * d0 + (v9 & MASK) * q0 + (v8 >> 32) * d1 + (v8 & MASK) * q1 + (v7 >> 32) * d2 + (v7 & MASK) * q2 +
+            (v6 >> 32) * d3 + (v6 & MASK) * q3 + (v5 >> 32) * d4 + (v5 & MASK) * q4 + (v4 >> 32) * d5 + (v4 & MASK) * q5 +
+            (v3 >> 32) * d6 + (v3 & MASK) * q6 + (v2 >> 32) * d7 + (v2 & MASK) * q7 + (v1 >> 32) * d8 + (v1 & MASK) * q8 +
+            (v0 >> 32) * d9 + (v0 & MASK) * q9 + (v11 >> 32) * d10 + (v11 & MASK) * q10 + (v10 >> 32) * d11 + (v10 & MASK) * q11 + carry
+      w[at - 3] = sum & MASK
+      carry = sum >> WORD
+      v10 = w[j + 10]
+      sum = w[at + 10] + (v10 >> 32) * d0 + (v10 & MASK) * q0 + (v9 >> 32) * d1 + (v9 & MASK) * q1 + (v8 >> 32) * d2 + (v8 & MASK) * q2 +
+            (v7 >> 32) * d3 + (v7 & MASK) * q3 + (v6 >> 32) * d4 + (v6 & MASK) * q4 + (v5 >> 32) * d5 + (v5 & MASK) * q5 +
+            (v4 >> 32) * d6 + (v4 & MASK) * q6 + (v3 >> 32) * d7 + (v3 & MASK) * q7 + (v2 >> 32) * d8 + (v2 & MASK) * q8 +
+            (v1 >> 32) * d9 + (v1 & MASK) * q9 + (v0 >> 32) * d10 + (v0 & MASK) * q10 + (v11 >> 32) * d11 + (v11 & MASK) * q11 + carry
+      w[at - 2] = sum & MASK
+      carry = sum >> WORD
+      v11 = w[j + 11]
+      sum = w[at + 11] + (v11 >> 32) * d0 + (v11 & MASK) * q0 + (v10 >> 32) * d1 + (v10 & MASK) * q1 + (v9 >> 32) * d2 + (v9 & MASK) * q2 +
+            (v8 >> 32) * d3 + (v8 & MASK) * q3 + (v7 >> 32) * d4 + (v7 & MASK) * q4 + (v6 >> 32) * d5 + (v6 & MASK) * q5 +
+            (v5 >> 32) * d6 + (v5 & MASK) * q6 + (v4 >> 32) * d7 + (v4 & MASK) * q7 + (v3 >> 32) * d8 + (v3 & MASK) * q8 +
+            (v2 >> 32) * d9 + (v2 & MASK) * q9 + (v1 >> 32) * d10 + (v1 & MASK) * q10 + (v0 >> 32) * d11 + (v0 & MASK) * q11 + carry
+      w[at - 1] = sum & MASK
+      carry = sum >> WORD
     }
-    sum = high + c0
-    const h0 = sum >> WORD
-    sum = (sum & MASK) + px * d1 + pn * q1 + c1
-    w[t + size - 2] = sum & MASK
-    sum = h0 + (sum >> WORD)
-    w[t + size - 1] = sum & MASK
-    high = sum >> WORD
+
   }
-  let borrow = 0
   for (let j = 0; j < size; j += 1) {
-    const d = w[t + j] - (w[j] & LOW) + borrow
-    w[t + j] = d & MASK
-    borrow = d >> WORD
-  }
-  const keep = high + borrow
-  let carry = 0
-  for (let j = 0; j < size; j += 1) {
-    const nj = w[j] & LOW
-    const r = w[t + j] + (nj & keep) + carry
-    w[j] = (r & MASK) << 32 | nj
-    carry = r >> WORD
+    w[j] = w[t + j] << 32 | (w[j] & MASK)
+    w[t + j] = 0
   }
 }
 
@@ -164,19 +278,20 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
   if (all >> 8 != 0 || borrow == 0 || e < 3 || (e & 1) == 0) {
     return null
   }
-  let size = (width * 8 + WORD) / WORD
-  size += size & 1
+  const size = (width * 8 / (BLOCK * WORD) + 1) * BLOCK
+  const base = 2 * (size + BLOCK)
+  const raw = base + 2 * size
   let w: int[] = []
-  for (let i = 0; i < 4 * size; i += 1) {
+  for (let i = 0; i < raw + size; i += 1) {
     w.push(0)
   }
   fill(w, 0, modulus)
-  fill(w, 3 * size, signature)
+  fill(w, raw, signature)
   let factor = 1
   for (let bits = 1; bits < WORD; bits *= 2) {
     factor = factor * (2 + w[0] * factor & MASK) & MASK
   }
-  convert(w, size)
+  convert(w, base, size)
   let bit = 1
   while (bit <= e / 2) {
     bit *= 2
@@ -185,8 +300,17 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
     bit = bit >> 1
     multiply(w, 0, 32, size, factor)
     if ((e & bit) != 0) {
-      multiply(w, bit == 1 ? 3 * size : 2 * size, 0, size, factor)
+      multiply(w, bit == 1 ? raw : base, 0, size, factor)
     }
+  }
+  let carry = 0
+  for (let j = 0; j < size; j += 1) {
+    const d = (w[j] >> 32) - (w[j] & MASK) + carry
+    w[size + j] = (d & MASK) << 32
+    carry = d >> WORD
+  }
+  for (let j = 0; j < size; j += 1) {
+    w[j] = (w[j] & carry) | (w[size + j] & (-1 - carry))
   }
   return octets(w, width)
 }
