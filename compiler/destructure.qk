@@ -1,0 +1,72 @@
+function declare(mut t: schema.Tree, fixed: bool): int {
+  const open = t.cursor
+  let items: int[] = []
+  fields(t, fixed, items)
+  const annotation = syntax.eat(t, ":") ? declparse.typeName(t) : -1
+  syntax.want(t, "=")
+  const value = exprparse.expr(t)
+  let block: int[] = [rescue.wrap(t, ast.add(t, tag.CONST_DECL, hidden(open), open, [annotation, value]))]
+  for (const item of items) {
+    block.push(item)
+  }
+  return ast.add(t, tag.BLOCK, "", open, block)
+}
+
+function each(mut t: schema.Tree): int {
+  const open = t.cursor
+  let items: int[] = []
+  fields(t, true, items)
+  syntax.want(t, "of")
+  const iterable = exprparse.expr(t)
+  syntax.want(t, ")")
+  const body = stmtparse.clause(t)
+  for (const item of t.nodes[body].kids) {
+    items.push(item)
+  }
+  t.nodes[body].kids = items
+  return ast.add(t, tag.FOR_OF, hidden(open), open, [iterable, body])
+}
+
+function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
+  const open = syntax.want(t, "{")
+  if (syntax.sees(t, "}")) {
+    diag.bad(t, t.cursor, "name a field to take, as in const { x } = p")
+  }
+  while (t.error == "" && !syntax.eat(t, "}")) {
+    if (syntax.sees(t, "...")) {
+      diag.bad(t, t.cursor, "name each field to take: a record pattern takes no ...rest")
+      return
+    }
+    const field = syntax.name(t)
+    let read = ast.add(t, tag.MEMBER, t.tokens[field].text, field, [ast.add(t, tag.NAME, hidden(open), field, [])])
+    const target = syntax.eat(t, ":") ? t.cursor : field
+    const nested = target != field && syntax.sees(t, "{")
+    let inner: int[] = []
+    if (nested) {
+      fields(t, fixed, inner)
+    } else if (target != field) {
+      syntax.name(t)
+    }
+    const fallback = t.cursor
+    if (syntax.eat(t, "=")) {
+      read = ast.add(t, tag.BINARY, "??", fallback, [read, exprparse.expr(t)])
+    }
+    if (nested) {
+      items.push(ast.add(t, tag.CONST_DECL, hidden(target), target, [-1, read]))
+      for (const item of inner) {
+        items.push(item)
+      }
+    } else {
+      const name = t.tokens[target].text
+      items.push(fixed ? ast.add(t, tag.CONST_DECL, name, target, [-1, read]) : ast.add(t, tag.LET_DECL, name, target, [-1, read]))
+    }
+    if (!syntax.eat(t, ",")) {
+      syntax.want(t, "}")
+      break
+    }
+  }
+}
+
+function hidden(open: int): string {
+  return `[${open}]`
+}

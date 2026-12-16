@@ -70,6 +70,9 @@ function local(mut t: schema.Tree): int {
   } else if (syntax.sees(t, "[")) {
     return pairs.unpack(t)
   }
+  if (syntax.sees(t, "{")) {
+    return destructure.declare(t, fixed)
+  }
   const spelling = syntax.text(t)
   const at = syntax.name(t)
   const annotation = syntax.eat(t, ":") ? declparse.typeName(t) : -1
@@ -117,6 +120,9 @@ function iteration(mut t: schema.Tree): int {
 }
 
 function each(mut t: schema.Tree): int {
+  if (syntax.sees(t, "{")) {
+    return destructure.each(t)
+  }
   const apart = syntax.eat(t, "[")
   const spelling = syntax.text(t)
   const at = syntax.name(t)
