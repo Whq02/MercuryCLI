@@ -44,6 +44,7 @@ function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, k
       t.arenas.push(id)
     } else if (text == "spawn") {
       t.spawning = true
+      t.recording = t.recording || kids.length > 1
     }
   }
   t.nodes.push({ tag: kind, text: text, name: name, tok: tok, kids: kids, ty: "", target: "", ref: -1, slot: -1, used: false, convert: 0 })
