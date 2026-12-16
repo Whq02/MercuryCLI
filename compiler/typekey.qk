@@ -161,6 +161,16 @@ function qualify(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
     sig.failures = failed
     return b.error == "" ? callable(sig) : ""
   }
+  if (shape == "job") {
+    const held = qualify(t, b, id, module, jobtypes.result(spelling))
+    let failed: string[] = []
+    for (const spelled of jobtypes.failures(spelling)) {
+      for (const member of failnames.read(t, b, module, spelled)) {
+        failed.push(qualify(t, b, id, module, member))
+      }
+    }
+    return held == "" || b.error != "" ? "" : jobtypes.OPEN + held + (failed.length == 0 ? "" : jobtypes.FAILS + sorted(failed).join(jobtypes.OR)) + ">"
+  }
   if (shape != NAMED || quoted(spelling)) {
     return spelling
   }

@@ -286,8 +286,14 @@ function plain(mut t: schema.Tree): string {
         while (t.error == "" && syntax.eat(t, lex.COMMA)) {
           args.push(spell(t))
         }
+        let failed: string[] = []
+        if (word == "Job" && syntax.eat(t, lex.FAILS)) {
+          for (const failure of failures(t)) {
+            failed.push(t.nodes[failure].text)
+          }
+        }
         close(t)
-        spelling = `${spelling}<${args.join(",")}>`
+        spelling = `${spelling}<${args.join(",")}${failed.length == 0 ? "" : jobtypes.FAILS + failed.join(jobtypes.OR)}>`
       }
     }
     if (syntax.sees(t, lex.LB) && (t.sites[t.cursor + 1] & 7) == tokenkind.STRING) {

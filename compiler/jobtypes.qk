@@ -1,5 +1,6 @@
 const OPEN = "Job<"
-const FAILS = "!"
+const FAILS = " fails "
+const OR = " | "
 
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   let operand = t.nodes[id].kids[0]
@@ -33,13 +34,30 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
 }
 
 function result(ty: string): string {
-  const mark = ty.indexOf(FAILS)
-  return ty.slice(OPEN.length, mark < 0 ? ty.length - 1 : mark)
+  const at = mark(ty)
+  return ty.slice(OPEN.length, at < 0 ? ty.length - 1 : at)
 }
 
 function failures(ty: string): string[] {
-  const mark = ty.indexOf(FAILS)
-  return mark < 0 ? [] : typekey.members(ty.slice(mark + 1, ty.length - 1))
+  const at = mark(ty)
+  return at < 0 ? [] : ty.slice(at + FAILS.length, ty.length - 1).split(OR)
+}
+
+function mark(ty: string): int {
+  let depth = 0
+  for (let i = OPEN.length; i < ty.length - 1; i += 1) {
+    const c = ty.charCodeAt(i)
+    if (c == 34) {
+      i = typekey.closing(ty, i)
+    } else if (c == 40 || c == 60 || c == 123) {
+      depth += 1
+    } else if (c == 41 || c == 125 || (c == 62 && ty.charCodeAt(i - 1) != 61)) {
+      depth -= 1
+    } else if (depth == 0 && c == 32 && ty.slice(i, i + FAILS.length) == FAILS) {
+      return i
+    }
+  }
+  return -1
 }
 
 function listed(t: schema.Tree, decl: int): string {
@@ -50,5 +68,5 @@ function listed(t: schema.Tree, decl: int): string {
     }
   }
   keys = typekey.sorted(keys)
-  return keys.length == 0 ? "" : FAILS + keys.join(" or ")
+  return keys.length == 0 ? "" : FAILS + keys.join(OR)
 }
