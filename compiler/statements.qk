@@ -150,7 +150,7 @@ function proves(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int
   if (guard < 0 || t.nodes[value].tag == tag.BOOL_LIT && t.nodes[value].text == "false") {
     return
   }
-  const name = t.tokens[t.nodes[t.nodes[s.fn].kids[1]].tok].text
+  const name = syntax.guard(t, t.nodes[t.nodes[s.fn].kids[1]].tok)
   const narrowed = scopes.branch(t, b, s, value, true).narrow.get(records.find(t, t.nodes[t.nodes[s.fn].kids[0]].kids, name))
   if (narrowed == null || !typekey.within(t, b, narrowed, b.byNode[guard].ty)) {
     diag.reject(t, b, value, `return false or a test that proves ${name} is ${b.byNode[guard].ty}`)

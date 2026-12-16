@@ -9,7 +9,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
   const own = programFiles(t, entry)
   let best = -1
   for (const id of b.locals) {
-    if (!b.byNode[id].used && !t.nodes[id].text.startsWith("[") && own[t.tokens[t.nodes[id].tok].unit] && (best < 0 || t.nodes[id].tok < t.nodes[best].tok)) {
+    if (!b.byNode[id].used && !t.nodes[id].text.startsWith("[") && own[syntax.unit(t, t.nodes[id].tok)] && (best < 0 || t.nodes[id].tok < t.nodes[best].tok)) {
       best = id
     }
   }
@@ -40,7 +40,7 @@ function folder(path: string): string {
 }
 
 function programFiles(t: schema.Tree, entry: int): bool[] {
-  const root = entry < 0 ? "" : folder(t.files[t.tokens[t.nodes[entry].tok].unit].path)
+  const root = entry < 0 ? "" : folder(t.files[syntax.unit(t, t.nodes[entry].tok)].path)
   let result: bool[] = []
   for (const file of t.files) {
     let own = file.supplied

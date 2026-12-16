@@ -57,7 +57,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
         keep(functions, linked, arms, name, forward)
       }
     }
-    while (root < t.roots.length && t.tokens[t.nodes[t.roots[root]].tok].unit == unit) {
+    while (root < t.roots.length && syntax.unit(t, t.nodes[t.roots[root]].tok) == unit) {
       if (t.nodes[t.roots[root]].tag == tag.FN) {
         keep(functions, linked, arms, lowered.functions[at].name, forward)
         at += 1

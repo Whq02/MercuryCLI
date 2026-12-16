@@ -79,7 +79,7 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   const guard = ast.fnGuard(t, id)
   if (guard >= 0) {
     b.byNode[guard].ty = typekey.resolve(t, b, guard, module)
-    const param = records.find(t, t.nodes[t.nodes[id].kids[0]].kids, t.tokens[t.nodes[result].tok].text)
+    const param = records.find(t, t.nodes[t.nodes[id].kids[0]].kids, syntax.guard(t, t.nodes[result].tok))
     if (param < 0 || b.byNode[param].ty != typekey.STRING || typekey.labels(t, b, b.byNode[guard].ty).length == 0) {
       diag.reject(t, b, result, "guard a string parameter with a label type, as in c is Operator")
     }

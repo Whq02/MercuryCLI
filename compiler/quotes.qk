@@ -3,7 +3,6 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
   const size = src.length
   const close = src.charCodeAt(l.pos)
   let at = l.pos
-  let line = l.line
   let first = true
   let parts: string[] = []
   let pos = l.pos + 1
@@ -14,10 +13,10 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
       pos += 1
     } else if (c == close) {
       l.pos = pos + 1
-      lexer.push(t, l, first ? tokenkind.STRING : tokenkind.TAIL, decoded(parts, src, run, pos), at, line)
+      lexer.push(t, l, first ? tokenkind.STRING : tokenkind.TAIL, decoded(parts, src, run, pos), at)
       return
     } else if (c == 36 && close == 96 && pos + 1 < size && src.charCodeAt(pos + 1) == 123) {
-      lexer.push(t, l, first ? tokenkind.HEAD : tokenkind.MIDDLE, decoded(parts, src, run, pos), at, line)
+      lexer.push(t, l, first ? tokenkind.HEAD : tokenkind.MIDDLE, decoded(parts, src, run, pos), at)
       l.pos = pos + 2
       lexer.inside(t, l, true)
       if (t.error != "") {
@@ -25,7 +24,6 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
       }
       first = false
       at = l.pos - 1
-      line = l.line
       parts = []
       pos = l.pos
       run = pos
@@ -42,18 +40,15 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
       run = pos
     } else if (c == 10 && close != 96) {
       l.pos = pos
-      stop(t, l, at, line, "end the string on its line or write \\n")
+      stop(t, l, at, "end the string on its line or write \\n")
       return
     } else {
-      if (c == 10) {
-        l.line += 1
-      }
       pos += 1
     }
   }
   l.pos = pos
   if (!nested) {
-    stop(t, l, at, line, "end the text with " + String.fromCharCode(close))
+    stop(t, l, at, "end the text with " + String.fromCharCode(close))
   }
 }
 
@@ -117,7 +112,7 @@ function escape(mut t: schema.Tree, mut l: schema.Scan): string {
   if (code >= 0 && (code < 0xd800 || (code > 0xdfff && code <= 0x10ffff))) {
     return utf8(code)
   }
-  stop(t, l, at, l.line, code < 0 ? "use one of \\n \\t \\r \\0 \\b \\f \\\\ \\\" \\' \\` \\$ \\xHH \\uHHHH \\u{hex}" : "write a code point from 0 to d7ff or e000 to 10ffff, or pair surrogates as in \\uD83D\\uDE00")
+  stop(t, l, at, code < 0 ? "use one of \\n \\t \\r \\0 \\b \\f \\\\ \\\" \\' \\` \\$ \\xHH \\uHHHH \\u{hex}" : "write a code point from 0 to d7ff or e000 to 10ffff, or pair surrogates as in \\uD83D\\uDE00")
   return ""
 }
 
@@ -149,7 +144,7 @@ function utf8(code: int): string {
   return out
 }
 
-function stop(mut t: schema.Tree, mut l: schema.Scan, at: int, line: int, fix: string) {
-  lexer.push(t, l, tokenkind.STRING, l.src.slice(at, l.pos), at, line)
-  diag.bad(t, t.tokens.length - 1, fix)
+function stop(mut t: schema.Tree, mut l: schema.Scan, at: int, fix: string) {
+  lexer.push(t, l, tokenkind.STRING, l.src.slice(at, l.pos), at)
+  diag.bad(t, t.count - 1, fix)
 }

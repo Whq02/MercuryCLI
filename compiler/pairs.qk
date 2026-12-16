@@ -8,7 +8,7 @@ function arm(mut t: schema.Tree): int {
   syntax.want(t, ",")
   const second = declparse.typeName(t)
   syntax.want(t, "]")
-  return ast.add(t, tag.ARM, "", open, [ast.add(t, tag.FIELD, "0", open, [first]), ast.add(t, tag.FIELD, "1", open, [second])])
+  return ast.at(t, tag.ARM, "", open, [ast.at(t, tag.FIELD, "0", open, [first]), ast.at(t, tag.FIELD, "1", open, [second])])
 }
 
 function declare(mut t: schema.Tree, fixed: bool): int {
@@ -23,12 +23,12 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   if (annotation < 0 && written(t, value)) {
     fill(t, value, reads, rest)
   } else {
-    items.push(rescue.wrap(t, ast.add(t, tag.CONST_DECL, `[${open}]`, open, [annotation, value])))
+    items.push(rescue.wrap(t, ast.at(t, tag.CONST_DECL, `[${open}]`, open, [annotation, value])))
   }
   for (const item of own) {
     items.push(item)
   }
-  return ast.add(t, tag.BLOCK, "", open, items)
+  return ast.at(t, tag.BLOCK, "", open, items)
 }
 
 function each(mut t: schema.Tree): int {
@@ -42,10 +42,10 @@ function each(mut t: schema.Tree): int {
   const body = stmtparse.clause(t)
   if (t.error != "" || rest >= 0 || reads.length != 2) {
     own.push(body)
-    return ast.add(t, tag.FOR_OF, `[${open}]`, open, [iterable, ast.add(t, tag.BLOCK, "", open, own)])
+    return ast.at(t, tag.FOR_OF, `[${open}]`, open, [iterable, ast.at(t, tag.BLOCK, "", open, own)])
   }
-  const first = reads[0] < 0 ? open : t.nodes[reads[0]].tok
-  const second = ast.add(t, tag.CONST_DECL, reads[1] < 0 ? `[${open}]` : t.nodes[reads[1]].text, reads[1] < 0 ? open : t.nodes[reads[1]].tok, [-1, -1])
+  const first = reads[0] < 0 ? t.sites[open] : t.nodes[reads[0]].tok
+  const second = ast.add(t, tag.CONST_DECL, reads[1] < 0 ? `[${open}]` : t.nodes[reads[1]].text, reads[1] < 0 ? t.sites[open] : t.nodes[reads[1]].tok, [-1, -1])
   let inner: int[] = []
   for (const item of own) {
     if (item != reads[0] && item != reads[1]) {
@@ -53,7 +53,7 @@ function each(mut t: schema.Tree): int {
     }
   }
   inner.push(body)
-  return ast.add(t, tag.FOR_OF, reads[0] < 0 ? `[${open}]` : t.nodes[reads[0]].text, first, [iterable, inner.length == 1 ? body : ast.add(t, tag.BLOCK, "", open, inner), second])
+  return ast.add(t, tag.FOR_OF, reads[0] < 0 ? `[${open}]` : t.nodes[reads[0]].text, first, [iterable, inner.length == 1 ? body : ast.at(t, tag.BLOCK, "", open, inner), second])
 }
 
 function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[]): int {
@@ -66,8 +66,8 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
       reads.push(-1)
     } else if (syntax.eat(t, "...")) {
       const name = syntax.name(t)
-      const tail = ast.add(t, tag.MEMBER, "slice", tok, [ast.add(t, tag.NAME, `[${open}]`, open, [])])
-      rest = local(t, fixed, name, ast.makeCall(t, tok, tail, [ast.makeInteger(t, tok, `${reads.length}`)]))
+      const tail = ast.at(t, tag.MEMBER, "slice", tok, [ast.at(t, tag.NAME, `[${open}]`, open, [])])
+      rest = local(t, fixed, name, ast.makeCall(t, t.sites[tok], tail, [ast.makeInteger(t, tok, `${reads.length}`)]))
       own.push(rest)
       named = true
       if (!syntax.eat(t, "]")) {
@@ -75,7 +75,7 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
       }
       break
     } else if (syntax.sees(t, "[")) {
-      const inner = ast.add(t, tag.CONST_DECL, `[${tok}]`, tok, [-1, reading(t, open, tok, reads.length)])
+      const inner = ast.at(t, tag.CONST_DECL, `[${tok}]`, tok, [-1, reading(t, open, tok, reads.length)])
       reads.push(inner)
       own.push(inner)
       let nested: int[] = []
@@ -103,12 +103,12 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
 }
 
 function local(mut t: schema.Tree, fixed: bool, name: int, value: int): int {
-  const spelling = t.tokens[name].text
-  return fixed ? ast.add(t, tag.CONST_DECL, spelling, name, [-1, value]) : ast.add(t, tag.LET_DECL, spelling, name, [-1, value])
+  const spelling = t.tokens[name]
+  return fixed ? ast.at(t, tag.CONST_DECL, spelling, name, [-1, value]) : ast.at(t, tag.LET_DECL, spelling, name, [-1, value])
 }
 
 function reading(mut t: schema.Tree, open: int, tok: int, at: int): int {
-  return ast.add(t, tag.INDEX, "", tok, [ast.add(t, tag.NAME, `[${open}]`, open, []), ast.makeInteger(t, tok, `${at}`)])
+  return ast.at(t, tag.INDEX, "", tok, [ast.at(t, tag.NAME, `[${open}]`, open, []), ast.makeInteger(t, tok, `${at}`)])
 }
 
 function written(t: schema.Tree, value: int): bool {
@@ -126,12 +126,12 @@ function written(t: schema.Tree, value: int): bool {
 function fill(mut t: schema.Tree, value: int, reads: int[], rest: int) {
   const values = t.nodes[value].kids
   if (values.length < reads.length) {
-    diag.bad(t, t.nodes[value].tok, `write ${reads.length} values here, one for each place of the pattern`)
+    diag.located(t, t.nodes[value].tok, `write ${reads.length} values here, one for each place of the pattern`)
     return
   }
   for (let i = 0; i < reads.length; i += 1) {
     if (reads[i] < 0) {
-      diag.bad(t, t.nodes[values[i]].tok, "leave this value out instead of skipping its place")
+      diag.located(t, t.nodes[values[i]].tok, "leave this value out instead of skipping its place")
     } else {
       t.nodes[reads[i]].kids[1] = values[i]
     }
@@ -139,7 +139,7 @@ function fill(mut t: schema.Tree, value: int, reads: int[], rest: int) {
   if (rest >= 0) {
     t.nodes[rest].kids[1] = ast.add(t, tag.LIST_LIT, "", t.nodes[rest].tok, values.slice(reads.length, values.length))
   } else if (values.length > reads.length) {
-    diag.bad(t, t.nodes[values[reads.length]].tok, "name this value in the pattern, or take the rest with ...rest")
+    diag.located(t, t.nodes[values[reads.length]].tok, "name this value in the pattern, or take the rest with ...rest")
   }
 }
 
@@ -157,9 +157,9 @@ function awaited(mut t: schema.Tree, tok: int, list: int): int {
   let each: int[] = []
   for (const item of t.nodes[list].kids) {
     if (t.nodes[item].tag == tag.UNARY && t.nodes[item].text == "spawn") {
-      diag.bad(t, t.nodes[item].tok, "spawn the job into a name first, as in const a = spawn f(x)")
+      diag.located(t, t.nodes[item].tok, "spawn the job into a name first, as in const a = spawn f(x)")
     }
-    each.push(ast.add(t, tag.UNARY, "await", tok, [item]))
+    each.push(ast.at(t, tag.UNARY, "await", tok, [item]))
   }
   t.nodes[list].kids = each
   return list

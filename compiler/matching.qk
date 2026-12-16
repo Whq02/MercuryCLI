@@ -4,7 +4,7 @@ function ahead(t: schema.Tree): bool {
   }
   let depth = 0
   let at = t.cursor + 1
-  while (t.tokens[at].kind != tokenkind.EOF) {
+  while ((t.sites[at] & 7) != tokenkind.EOF) {
     depth += punct(t, at, "(") ? 1 : punct(t, at, ")") ? -1 : 0
     at += 1
     if (depth == 0) {
@@ -15,7 +15,7 @@ function ahead(t: schema.Tree): bool {
 }
 
 function punct(t: schema.Tree, at: int, text: string): bool {
-  return t.tokens[at].kind == tokenkind.PUNCT && t.tokens[at].text == text
+  return (t.sites[at] & 7) == tokenkind.PUNCT && t.tokens[at] == text
 }
 
 function parse(mut t: schema.Tree, value: bool): int {
@@ -24,12 +24,12 @@ function parse(mut t: schema.Tree, value: bool): int {
   syntax.want(t, "{")
   while (stmtparse.open(t)) {
     kids.push(arm(t, value))
-    if (!syntax.eat(t, ",") && stmtparse.open(t) && !syntax.fresh(t, t.tokens[t.cursor])) {
+    if (!syntax.eat(t, ",") && stmtparse.open(t) && !syntax.fresh(t)) {
       diag.bad(t, t.cursor, `put , or a new line before ${syntax.seen(t)}`)
     }
   }
   syntax.want(t, "}")
-  return ast.add(t, tag.MATCH, value ? "value" : "", at, kids)
+  return ast.at(t, tag.MATCH, value ? "value" : "", at, kids)
 }
 
 function arm(mut t: schema.Tree, value: bool): int {
@@ -50,7 +50,7 @@ function arm(mut t: schema.Tree, value: bool): int {
   } else {
     kids.push(!value && syntax.sees(t, "{") ? stmtparse.block(t) : stmtparse.form(t))
   }
-  return ast.add(t, tag.MATCH_ARM, "", at, kids)
+  return ast.at(t, tag.MATCH_ARM, "", at, kids)
 }
 
 function pattern(mut t: schema.Tree): int {
@@ -62,14 +62,14 @@ function pattern(mut t: schema.Tree): int {
   while (t.error == "" && !syntax.eat(t, "}")) {
     const label = syntax.text(t)
     const tok = syntax.name(t)
-    const value = syntax.eat(t, ":") ? part(t) : ast.add(t, tag.CONST_DECL, label, tok, [-1, -1])
-    entries.push(ast.add(t, tag.ENTRY, label, tok, [value]))
+    const value = syntax.eat(t, ":") ? part(t) : ast.at(t, tag.CONST_DECL, label, tok, [-1, -1])
+    entries.push(ast.at(t, tag.ENTRY, label, tok, [value]))
     if (!syntax.eat(t, ",")) {
       syntax.want(t, "}")
       break
     }
   }
-  return ast.add(t, tag.RECORD_LIT, "", at, entries)
+  return ast.at(t, tag.RECORD_LIT, "", at, entries)
 }
 
 function part(mut t: schema.Tree): int {
@@ -77,7 +77,7 @@ function part(mut t: schema.Tree): int {
     return exprparse.prefix(t)
   }
   const label = syntax.text(t)
-  return ast.add(t, tag.CONST_DECL, label, syntax.name(t), [-1, -1])
+  return ast.at(t, tag.CONST_DECL, label, syntax.name(t), [-1, -1])
 }
 
 function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {

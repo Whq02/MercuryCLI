@@ -71,7 +71,7 @@ function spell(mut t: schema.Tree, mut b: schema.Table, id: int, from: int, to: 
 }
 
 function moduleOf(t: schema.Tree, id: int): string {
-  return t.files[t.tokens[t.nodes[id].tok].unit].name
+  return t.files[syntax.unit(t, t.nodes[id].tok)].name
 }
 
 function home(t: schema.Tree, s: schema.Scope, id: int): string {

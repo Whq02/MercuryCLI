@@ -94,7 +94,7 @@ function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): s
   if (guard < 0) {
     return s
   }
-  const name = t.tokens[t.nodes[t.nodes[fn].kids[1]].tok].text
+  const name = syntax.guard(t, t.nodes[t.nodes[fn].kids[1]].tok)
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   const args = ast.callArguments(t, call)
   for (let i = 0; i < params.length; i += 1) {

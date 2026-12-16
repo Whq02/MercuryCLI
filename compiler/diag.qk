@@ -7,22 +7,29 @@ function at(t: schema.Tree, tok: int, fix: string): string {
     }
     return flat(fix)
   }
-  const token = t.tokens[tok]
-  const src = t.files[token.unit].text
+  const file = syntax.unit(t, tok)
+  const offset = (tok >> 3) - t.starts[file]
+  const src = t.files[file].text
   let line = 1
   let start = 0
-  for (let i = 0; i < token.at; i += 1) {
+  for (let i = 0; i < offset; i += 1) {
     if (src.charCodeAt(i) == 10) {
       line += 1
       start = i + 1
     }
   }
-  return flat(t.files[token.unit].path + ":" + String(line) + ":" + String(token.at - start + 1) + ": " + fix)
+  return flat(t.files[file].path + ":" + String(line) + ":" + String(offset - start + 1) + ": " + fix)
 }
 
 function bad(mut t: schema.Tree, tok: int, fix: string) {
   if (t.error == "") {
-    t.error = at(t, tok, fix)
+    located(t, tok < 0 ? tok : t.sites[tok], fix)
+  }
+}
+
+function located(mut t: schema.Tree, site: int, fix: string) {
+  if (t.error == "") {
+    t.error = at(t, site, fix)
   }
 }
 

@@ -1,3 +1,7 @@
+function at(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
+  return add(t, kind, text, t.sites[tok], kids)
+}
+
 function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
   const id = t.nodes.length
   if (kind == tag.ARROW) {
@@ -16,7 +20,7 @@ function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[])
 }
 
 function isDoor(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.FN && t.tokens[t.nodes[t.nodes[id].kids[2]].tok].text == "door"
+  return t.nodes[id].tag == tag.FN && t.nodes[t.nodes[id].kids[2]].text == "door"
 }
 
 function fnGuard(t: schema.Tree, id: int): int {
@@ -43,7 +47,7 @@ function makeSwitchStmt(mut t: schema.Tree, tok: int, subject: int, cases: int[]
   for (const child of cases) {
     children.push(child)
   }
-  return add(t, tag.SWITCH_STMT, "", tok, children)
+  return at(t, tag.SWITCH_STMT, "", tok, children)
 }
 
 function switchStmtCases(t: schema.Tree, id: int): int[] {
@@ -52,7 +56,7 @@ function switchStmtCases(t: schema.Tree, id: int): int[] {
 }
 
 function makeInteger(mut t: schema.Tree, tok: int, spelling: string): int {
-  return add(t, tag.INTEGER, spelling, tok, [])
+  return at(t, tag.INTEGER, spelling, tok, [])
 }
 
 function makeCall(mut t: schema.Tree, tok: int, callee: int, arguments: int[]): int {
@@ -82,7 +86,7 @@ function makeTryStmt(mut t: schema.Tree, tok: int, body: int, handlers: int[]): 
   for (const handler of handlers) {
     children.push(handler)
   }
-  return add(t, tag.TRY_STMT, "", tok, children)
+  return at(t, tag.TRY_STMT, "", tok, children)
 }
 
 function tryStmtHandlers(t: schema.Tree, id: int): int[] {
@@ -93,7 +97,7 @@ function tryStmtHandlers(t: schema.Tree, id: int): int[] {
 function makeCatch(mut t: schema.Tree, tok: int, name: string, types: int[], body: int): int {
   let children = types
   children.push(body)
-  return add(t, tag.CATCH, name, tok, children)
+  return at(t, tag.CATCH, name, tok, children)
 }
 
 function catchTypes(t: schema.Tree, id: int): int[] {

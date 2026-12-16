@@ -98,7 +98,7 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
-  const file = t.files[t.tokens[t.nodes[id].tok].unit]
+  const file = t.files[syntax.unit(t, t.nodes[id].tok)]
   if (!inputs.listed(file.name)) {
     return false
   }

@@ -159,13 +159,13 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     const source = t.files[unit]
     let parts: string[] = []
     while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
-      const from = t.tokens[t.cursor].at
+      const from = ((t.sites[t.cursor] >> 3) - t.starts[unit])
       const root = declparse.declaration(t)
       syntax.end(t)
       if (t.error == "") {
         t.roots.push(root)
         if (t.nodes[root].tag == tag.TYPE_DECL) {
-          parts.push(source.text.slice(from, t.tokens[t.cursor].at))
+          parts.push(source.text.slice(from, ((t.sites[t.cursor] >> 3) - t.starts[unit])))
         }
       }
     }
@@ -201,7 +201,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   for (let unit = 0; unit < t.files.length; unit += 1) {
     const src = t.files[unit]
     const start = at
-    while (at < t.roots.length && t.tokens[t.nodes[t.roots[at]].tok].unit == unit) {
+    while (at < t.roots.length && syntax.unit(t, t.nodes[t.roots[at]].tok) == unit) {
       at += 1
     }
     const system = src.name == "rt_os" || src.name == "rt_ospath"

@@ -67,14 +67,15 @@ function declared(t: schema.Tree): Map<string, string> {
   let line = 1
   for (const id of t.roots) {
     if (t.nodes[id].tag == tag.FN) {
-      const tok = t.tokens[t.nodes[id].tok]
-      if (tok.unit != unit) {
-        unit = tok.unit
+      const site = t.nodes[id].tok
+      const file = syntax.unit(t, site)
+      if (file != unit) {
+        unit = file
         at = 0
         line = 1
       }
       const text = t.files[unit].text
-      while (at < tok.at) {
+      while (at < ((site >> 3) - t.starts[file])) {
         if (text.charCodeAt(at) == 10) {
           line += 1
         }
