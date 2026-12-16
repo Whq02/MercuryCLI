@@ -256,9 +256,9 @@ function show(mut p: schema.Piece, mut wanted: string[], ty: string) {
     ilist.heap(p)
     ilist.swap(p)
     ilist.call(p, shape == typekey.INT ? "rt_num.text" : "rt_num.boolean", 2)
-  } else if (shape == typekey.NONE) {
+  } else if (shape == typekey.NONE || shape == typekey.FUNCTION) {
     ilist.drop(p)
-    emitexpr.stringValue(p, "null")
+    emitexpr.stringValue(p, ty)
   } else {
     want(wanted, ty)
     ilist.call(p, SHOW + ty, 1)
