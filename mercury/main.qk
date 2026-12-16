@@ -30,6 +30,16 @@ function endpoint(args: string[]): route.Target | null {
   return route.local(selected.wire, selected.model, number)
 }
 
+function enroll(): bool uses files, screen {
+  try {
+    files.enroll(".")
+  } catch (e: NotFound | Denied) {
+    screen.error("Cannot open this project. Check folder access and keep the record and sign-in store outside the project.")
+    return false
+  }
+  return true
+}
+
 function main(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
   const help = args.length == 2 && args[0] == "login" && (args[1] == "--help" || args[1] == "-h")
   if (help || args.length == 1 && (args[0] == "--help" || args[0] == "-h")) {
@@ -40,6 +50,12 @@ function main(args: string[]): int uses files, shell, screen, network, clock, ra
     return 0
   }
   if (args.length == 2 && args[0] == "login") {
+    if (!signin.validate(args[1])) {
+      return 2
+    }
+    if (!enroll()) {
+      return 1
+    }
     return signin.save(args[1])
   }
   const remote = args.length == 3 && args[0] == "chat"
@@ -60,6 +76,9 @@ function main(args: string[]): int uses files, shell, screen, network, clock, ra
   if (remote && target.family == "local") {
     screen.error("Use mercury local RECORD [WIRE] MODEL PORT for loopback models.")
     return 2
+  }
+  if (!enroll()) {
+    return 1
   }
   const session = spawn chat.run(target, remote ? args[2] : target.model) record args[1]
   return await session

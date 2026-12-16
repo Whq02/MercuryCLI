@@ -34,7 +34,7 @@ door function fileCall(part: dialog.Part): string uses files fails Refused | jso
 function run(name: string, given: json.Value): string uses files fails Refused {
   switch (name) {
     case "read":
-      return content(place(field(only(given, 1), "path")))
+      return content(file(field(only(given, 1), "path")))
     case "write":
       return write(only(given, 2))
     case "replace":
@@ -61,23 +61,36 @@ function field(args: Map<string, json.Value>, name: string): string fails Refuse
 }
 
 function place(path: string): string fails Refused {
+  let names: string[] = []
   let start = 0
   for (let i = 0; i <= path.length; i += 1) {
     const c = i < path.length ? path.charCodeAt(i) : 47
     const edge = c == 47 || c == 92
-    if (c == 0 || c == 58 || (edge && (i == 0 || path.slice(start, i) == ".."))) {
+    const name = edge ? path.slice(start, i) : ""
+    if (c == 0 || c == 58 || (edge && (i == 0 || name == ".."))) {
       fail Refused { why: `pass a path inside the project, not ${path}` }
     }
     if (edge) {
+      if (name != "" && name != ".") {
+        names.push(name)
+      }
       start = i + 1
     }
   }
-  return path
+  return names.join("/")
+}
+
+function file(path: string): string fails Refused {
+  const inside = place(path)
+  if (inside == "") {
+    fail Refused { why: `pass a file inside the project, not ${path}` }
+  }
+  return inside
 }
 
 function content(path: string): string uses files fails Refused {
   try {
-    return files.read(path)
+    return files.readIn(".", path)
   } catch (e: NotFound) {
     fail Refused { why: `no file at ${e.path}` }
   } catch (e: Denied) {
@@ -87,7 +100,7 @@ function content(path: string): string uses files fails Refused {
 
 function save(path: string, body: string) uses files fails Refused {
   try {
-    files.write(path, body)
+    files.writeIn(".", path, body)
   } catch (e: NotFound) {
     fail Refused { why: `no folder for ${e.path}` }
   } catch (e: Denied) {
@@ -96,14 +109,14 @@ function save(path: string, body: string) uses files fails Refused {
 }
 
 function write(args: Map<string, json.Value>): string uses files fails Refused {
-  const path = place(field(args, "path"))
+  const path = file(field(args, "path"))
   const body = field(args, "text")
   save(path, body)
   return `wrote ${body.length} bytes to ${path}`
 }
 
 function replace(args: Map<string, json.Value>): string uses files fails Refused {
-  const path = place(field(args, "path"))
+  const path = file(field(args, "path"))
   try {
     save(path, edit.replace(content(path), field(args, "old"), field(args, "new")))
     return `replaced old in ${path}`
@@ -116,13 +129,14 @@ function replace(args: Map<string, json.Value>): string uses files fails Refused
 
 function seek(args: Map<string, json.Value>): string uses files fails Refused {
   const needle = field(args, "text")
-  const root = place(field(args, "path"))
+  const given = field(args, "path")
+  const root = place(given)
   if (needle == "" || needle.indexOf("\n") >= 0) {
     fail Refused { why: "pass text as one line to look for" }
   }
   let found: string[] = []
   if (!folder(root, needle, found) && !lines(root, needle, found)) {
-    fail Refused { why: `nothing readable at ${root}` }
+    fail Refused { why: `nothing readable at ${given}` }
   }
   if (found.length == MATCHES) {
     found.push(`stopped at ${MATCHES} lines`)
@@ -132,9 +146,9 @@ function seek(args: Map<string, json.Value>): string uses files fails Refused {
 
 function folder(path: string, needle: string, mut found: string[]): bool uses files {
   try {
-    for (const entry of files.list(path)) {
+    for (const entry of files.listIn(".", path)) {
       if (found.length < MATCHES && !entry.name.startsWith(".")) {
-        const child = path == "." ? entry.name : `${path}/${entry.name}`
+        const child = path == "" ? entry.name : `${path}/${entry.name}`
         if (entry.kind == "folder") {
           folder(child, needle, found)
         } else if (entry.kind == "file") {
@@ -172,7 +186,7 @@ function command(args: Map<string, json.Value>): string uses shell fails Refused
     fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
   }
   try {
-    const done = shell.run(field(args, "command"), limit.number)
+    const done = shell.run(field(args, "command"), { timeout: limit.number, env: new Map() })
     const report = `status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`
     if (done.code != 0) {
       fail Refused { why: report }
@@ -202,7 +216,7 @@ function media(data: string): string {
 }
 
 door function attach(path: string): dialog.Part uses files fails Refused {
-  const data = content(place(path))
+  const data = content(file(path))
   const mime = media(data)
   if (mime == "") {
     fail Refused { why: "Choose a PNG, JPEG, GIF or WebP file in the project." }

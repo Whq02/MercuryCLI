@@ -8,9 +8,16 @@ function printable(value: string): bool {
   return value.length > 0
 }
 
-door function save(name: string): int uses files, screen, secrets {
+function validate(name: string): bool uses screen {
   if (name == "local" || !route.knownFamily(name)) {
     screen.error("Use a registered provider name such as anthropic. Local endpoints do not use sign-in.")
+    return false
+  }
+  return true
+}
+
+door function save(name: string): int uses files, screen, secrets {
+  if (!validate(name)) {
     return 2
   }
   if (files.system() == "windows") {
