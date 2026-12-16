@@ -31,7 +31,7 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   const arms = armsOf(t, b, id, ty)
   const map = valued(t, b, ty, typekey.MAP)
-  const arm = choose(t, b, id, arms, ty, map != "" && typekey.key(map) == typekey.STRING)
+  const arm = choose(t, b, s.fn, id, arms, ty, map != "" && typekey.key(map) == typekey.STRING)
   if (arm == -2) {
     return keyed(t, b, s, id, entries, map)
   }
@@ -217,7 +217,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return optional ? typekey.optional(read) : nulls.read(t, s, id, read)
 }
 
-function choose(mut t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: string, loose: bool): int {
+function choose(mut t: schema.Tree, mut b: schema.Table, fn: int, id: int, arms: int[], ty: string, loose: bool): int {
   if (arms.length == 1 && !loose) {
     return arms[0]
   }
@@ -226,6 +226,13 @@ function choose(mut t: schema.Tree, mut b: schema.Table, id: int, arms: int[], t
   let labels: string[] = []
   for (const arm of arms) {
     const label = t.nodes[find(t, t.nodes[arm].kids, name)].kids[0]
+    if (entry >= 0 && fallback(t, arm, name)) {
+      if (t.nodes[t.nodes[entry].kids[0]].tag == tag.STRING_LIT || fn >= 0 && fn == bindings.found(b, "json.take<" + ty + ">")) {
+        return arm
+      }
+      diag.reject(t, b, entry, `give ${name} a quoted label to choose the arm of ${ty}`)
+      return -1
+    }
     if (entry >= 0 && spells(t, label, t.nodes[entry].kids[0])) {
       return arm
     }
@@ -259,6 +266,11 @@ function wrapper(t: schema.Tree, arm: int): int {
   }
   const kind = t.nodes[fields[0]].kids[0]
   return t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text ? fields[1] : -1
+}
+
+function fallback(t: schema.Tree, arm: int, name: string): bool {
+  const fields = t.nodes[arm].kids
+  return fields.length == 1 && t.nodes[fields[0]].text == name && t.nodes[fields[0]].ty == typekey.STRING && t.nodes[t.nodes[fields[0]].kids[0]].tag == tag.TYPE_NAME
 }
 
 function discriminant(t: schema.Tree, arm: int): string {

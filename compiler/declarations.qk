@@ -58,7 +58,7 @@ function declareType(mut t: schema.Tree, mut b: schema.Table, id: int, module: s
     }
     if (label != -1) {
       labels.push(label)
-    } else if (arms.length > 1) {
+    } else if (arms.length > 1 && (arm != arms[arms.length - 1] || !records.fallback(t, arm, name))) {
       diag.reject(t, b, arm, `give each arm of ${t.nodes[id].text} a ${name} field with its own quoted label`)
     }
   }

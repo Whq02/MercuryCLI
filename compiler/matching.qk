@@ -283,6 +283,9 @@ function select(t: schema.Tree, arms: int[], id: int): int[] {
       const value = t.nodes[entry].kids[0]
       fits = fits && field >= 0 && (t.nodes[value].tag == tag.CONST_DECL || t.nodes[t.nodes[field].kids[0]].tag != tag.KIND_TYPE || records.spells(t, t.nodes[field].kids[0], value))
     }
+    if (fits && found.length > 0 && t.nodes[id].kids.length == 1 && t.nodes[t.nodes[t.nodes[id].kids[0]].kids[0]].tag == tag.STRING_LIT && records.fallback(t, each, records.discriminant(t, arms[0]))) {
+      continue
+    }
     if (fits) {
       found.push(each)
     }

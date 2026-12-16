@@ -354,7 +354,9 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
     if (arms.length == 0) {
       return false
     }
+    const field = records.discriminant(t, arms[0])
     for (const arm of arms) {
+      let chosen = ""
       let tests: string[] = []
       let entries: string[] = []
       for (const each of t.nodes[arm].kids) {
@@ -362,12 +364,17 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
         const kid = t.nodes[each].kids[0]
         const quoted = t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : ""
         if (quoted != "") {
-          tests.push(take(t, b, m, typekey.STRING, got) + " == " + quoted)
+          const test = take(t, b, m, typekey.STRING, got) + " == " + quoted
+          if (t.nodes[each].text == field) {
+            chosen = test
+          } else {
+            tests.push(test)
+          }
         }
         entries.push(t.nodes[each].text + ": " + (quoted != "" ? quoted : take(t, b, m, t.nodes[each].ty, got)))
       }
-      const made = "return { " + entries.join(", ") + " }"
-      inner.push(tests.length > 0 ? "if (" + tests.join(" && ") + ") {\n" + made + "\n}" : made)
+      const made = (tests.length > 0 ? "if (!(" + tests.join(" && ") + ")) {\nfail Mismatch\n}\n" : "") + "return { " + entries.join(", ") + " }"
+      inner.push(chosen != "" ? "if (" + chosen + ") {\n" + made + "\n}" : made)
     }
   }
   lines.push("if (v != null && v.kind == \"" + word + "\") {\n" + inner.join("\n") + "\n}\nfail Mismatch\n}")
@@ -414,7 +421,7 @@ function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
     const label = tagged.label(t, arm, field)
-    if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok || arms.length > 1 && (label == "" || labels.has(label))) {
+    if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok || arms.length > 1 && (label == "" && !records.fallback(t, arm, field) || labels.has(label))) {
       return []
     }
     labels.set(label, true)
