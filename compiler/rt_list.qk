@@ -15,27 +15,26 @@ function spread(h: int, ptr: int, from: int): int {
     store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), old * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
-  const at = load(ptr + layout.DATA) + length * 8
-  rt_bytes.copy(at, load(from + layout.DATA), count * 8)
+  fill(ptr, load(ptr + layout.DATA) + length * 8, load(from + layout.DATA), count)
   store(ptr + layout.LENGTH, length + count)
-  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
-    for (let i = 0; i < count; i += 1) {
-      rt_share.mark(load(at + i * 8))
-    }
-  }
   return 0
 }
 
 function get(ptr: int, index: int): int {
-  return load(slot(ptr, index))
+  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
+    return rt_fail.stop(1)
+  }
+  return load(load(ptr + layout.DATA) + index * 8)
 }
 
 function set(ptr: int, index: int, value: int): int {
-  const at = slot(ptr, index)
-  if (refs(ptr) != 0) {
+  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
+    return rt_fail.stop(1)
+  }
+  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
     rt_share.mark(value)
   }
-  store(at, value)
+  store(load(ptr + layout.DATA) + index * 8, value)
   return 0
 }
 
@@ -46,8 +45,12 @@ function push(h: int, ptr: int, value: int): int {
     store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), length * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
+  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
+    rt_share.mark(value)
+  }
+  store(load(ptr + layout.DATA) + length * 8, value)
   store(ptr + layout.LENGTH, length + 1)
-  return set(ptr, length, value)
+  return 0
 }
 
 function pop(h: int, ptr: int, scalar: int): int {
@@ -66,20 +69,19 @@ function pop(h: int, ptr: int, scalar: int): int {
 function copy(h: int, ptr: int): int {
   const length = load(ptr + layout.LENGTH)
   const out = make(h, refs(ptr), load(ptr + layout.CAPACITY))
+  fill(out, load(out + layout.DATA), load(ptr + layout.DATA), length)
   store(out + layout.LENGTH, length)
-  let i = 0
-  while (i < length) {
-    set(out, i, get(ptr, i))
-    i += 1
-  }
   return out
 }
 
-function slot(ptr: int, index: int): int {
-  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
-    return rt_fail.stop(1)
+function fill(ptr: int, at: int, from: int, count: int): int {
+  rt_bytes.copy(at, from, count * 8)
+  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
+    for (let i = 0; i < count; i += 1) {
+      rt_share.mark(load(at + i * 8))
+    }
   }
-  return load(ptr + layout.DATA) + index * 8
+  return 0
 }
 
 function refs(ptr: int): int {

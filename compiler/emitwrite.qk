@@ -26,8 +26,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.save(p, held)
     locate(t, b, p, target)
     ilist.load(p, held)
-    ilist.call(p, access(t, b, target, "set"), keyed(t, b, target) ? 4 : 3)
-    ilist.drop(p)
+    commit(t, b, p, target)
   } else {
     const key = fetch(t, b, p, target)
     emitexpr.value(t, b, p, source)
@@ -37,16 +36,22 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const kept = ilist.label(p)
   if (t.nodes[id].tag == tag.NAME) {
-    ilist.heap(p)
     current(t, b, p, id)
     emitexpr.some(p, b.byNode[id].ty)
+    owned(p, kept)
+    ilist.heap(p)
+    ilist.swap(p)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
     ilist.dup(p)
     rebind(t, b, p, id)
+    ilist.here(p, kept)
   } else {
+    const done = ilist.label(p)
     const key = fetch(t, b, p, id)
     emitexpr.some(p, b.byNode[id].ty)
+    owned(p, kept)
     ilist.heap(p)
     ilist.swap(p)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
@@ -60,7 +65,22 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.binary(p, "+")
     ilist.number(p, 0)
     ilist.put(p)
+    ilist.jump(p, done)
+    ilist.here(p, kept)
+    ilist.swap(p)
+    ilist.drop(p)
+    ilist.here(p, done)
   }
+}
+
+function owned(mut p: schema.Piece, kept: int) {
+  ilist.dup(p)
+  ilist.zero(p, kept)
+  ilist.dup(p)
+  ilist.number(p, layout.SHARED)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.zero(p, kept)
 }
 
 function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -73,6 +93,11 @@ function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
 
 function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): int {
   locate(t, b, p, id)
+  if (settled(t, b, id) >= 0) {
+    ilist.dup(p)
+    ilist.read(p)
+    return -1
+  }
   const key = ilist.temp(p)
   ilist.save(p, key)
   ilist.dup(p)
@@ -82,18 +107,35 @@ function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): i
 }
 
 function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, key: int) {
-  ilist.load(p, key)
-  ilist.swap(p)
-  ilist.call(p, access(t, b, id, "set"), keyed(t, b, id) ? 4 : 3)
-  ilist.drop(p)
+  if (key >= 0) {
+    ilist.load(p, key)
+    ilist.swap(p)
+  }
+  commit(t, b, p, id)
+}
+
+function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const at = settled(t, b, id)
+  if (at < 0) {
+    ilist.call(p, access(t, b, id, "set"), keyed(t, b, id) ? 4 : 3)
+    ilist.drop(p)
+  } else {
+    emitexpr.fill(t, b, p, arms(t, b, id), at)
+  }
 }
 
 function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[id].tag == tag.MEMBER) {
     mutable(t, b, p, ast.memberReceiver(t, id))
-    const key = b.fields.get(t.nodes[id].text)
-    if (key != null) {
-      ilist.field(p, key, t.nodes[id].text)
+    const at = settled(t, b, id)
+    if (at >= 0) {
+      ilist.number(p, layout.FIELDS + at * 8)
+      ilist.binary(p, "+")
+    } else {
+      const key = b.fields.get(t.nodes[id].text)
+      if (key != null) {
+        ilist.field(p, key, t.nodes[id].text)
+      }
     }
   } else {
     if (keyed(t, b, id)) {
@@ -116,6 +158,17 @@ function access(t: schema.Tree, b: schema.Table, id: int, verb: string): string 
 
 function keyed(t: schema.Tree, b: schema.Table, id: int): bool {
   return t.nodes[id].tag == tag.INDEX && typekey.form(b.byNode[ast.indexReceiver(t, id)].ty) == typekey.MAP
+}
+
+function arms(t: schema.Tree, b: schema.Table, id: int): int[] {
+  return emitexpr.arms(t, b, b.byNode[ast.memberReceiver(t, id)].ty)
+}
+
+function settled(t: schema.Tree, b: schema.Table, id: int): int {
+  if (t.nodes[id].tag != tag.MEMBER) {
+    return -1
+  }
+  return emitexpr.settled(t, b, arms(t, b, id), t.nodes[id].text)
 }
 
 function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

@@ -179,12 +179,20 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ty
 }
 
 function position(t: schema.Tree, b: schema.Table, ty: string, name: string): int {
+  return spot(t, arms(t, b, ty), name)
+}
+
+function arms(t: schema.Tree, b: schema.Table, ty: string): int[] {
   const decl = b.symbols.get(ty)
   if (typekey.form(ty) != typekey.NAMED || decl == null) {
-    return -1
+    return []
   }
+  return ast.typeDeclArms(t, decl)
+}
+
+function spot(t: schema.Tree, arms: int[], name: string): int {
   let found = -1
-  for (const arm of ast.typeDeclArms(t, decl)) {
+  for (const arm of arms) {
     const fields = ast.armFields(t, arm)
     let at = 0
     while (at < fields.length && t.nodes[fields[at]].text != name) {
@@ -196,6 +204,27 @@ function position(t: schema.Tree, b: schema.Table, ty: string, name: string): in
     found = at
   }
   return found
+}
+
+function settled(t: schema.Tree, b: schema.Table, arms: int[], name: string): int {
+  const at = spot(t, arms, name)
+  for (const arm of arms) {
+    if (at >= 0 && marked(t, b, arm, at) != marked(t, b, arms[0], at)) {
+      return -1
+    }
+  }
+  return at
+}
+
+function marked(t: schema.Tree, b: schema.Table, arm: int, at: int): bool {
+  return typekey.heap(b.byNode[ast.armFields(t, arm)[at]].ty)
+}
+
+function fill(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arms: int[], at: int) {
+  if (marked(t, b, arms[0], at)) {
+    ilist.call(p, "rt_share.mark", 1)
+  }
+  ilist.put(p)
 }
 
 function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

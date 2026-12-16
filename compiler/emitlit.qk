@@ -17,22 +17,32 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
   } else if (kind == tag.RECORD_LIT) {
     const entries = ast.recordLitEntries(t, id)
+    const arm = b.byNode[id].ref
+    const arms = arm < 0 ? emitexpr.arms(t, b, ty) : [arm]
     ilist.heap(p)
-    if (b.byNode[id].ref < 0) {
+    if (arm < 0) {
       emitexpr.value(t, b, p, ast.entryValue(t, entries[0]))
       ilist.call(p, typekey.named("rt_record", "copy"), 2)
     } else {
-      ilist.shape(p, b.byNode[id].ref)
+      ilist.shape(p, arm)
       ilist.call(p, typekey.named("rt_record", "make"), 2)
     }
     for (const entry of entries) {
       const key = b.fields.get(t.nodes[entry].text)
       if (key != null) {
+        const at = emitexpr.settled(t, b, arms, t.nodes[entry].text)
         ilist.dup(p)
-        ilist.field(p, key, t.nodes[entry].text)
-        emitexpr.value(t, b, p, ast.entryValue(t, entry))
-        ilist.call(p, typekey.named("rt_record", "set"), 3)
-        ilist.drop(p)
+        if (at < 0) {
+          ilist.field(p, key, t.nodes[entry].text)
+          emitexpr.value(t, b, p, ast.entryValue(t, entry))
+          ilist.call(p, typekey.named("rt_record", "set"), 3)
+          ilist.drop(p)
+        } else {
+          ilist.number(p, layout.FIELDS + at * 8)
+          ilist.binary(p, "+")
+          emitexpr.value(t, b, p, ast.entryValue(t, entry))
+          emitexpr.fill(t, b, p, arms, at)
+        }
       }
     }
   } else if (kind == tag.LIST_LIT && b.byNode[id].ref >= 0) {
