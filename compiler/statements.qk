@@ -394,7 +394,7 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       tests.push(match)
       matching.selected(t, s, subject, tests)
     } else if (!shared && match != -1) {
-      tagged.tested(t, b, s, subject, match)
+      tagged.tested(t, b, s, subject, match, true)
     }
     s.switches += 1
     const body = t.nodes[option].kids[1]

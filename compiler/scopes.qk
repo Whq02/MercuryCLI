@@ -139,15 +139,16 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
       const other = s.narrow
       s.narrow = base
       either(t, b, s, one, other)
-    } else if (text == (positive ? "==" : "!=")) {
-      if (t.nodes[condition].target == builtin.SHAPED) {
+    } else if (text == "==" || text == "!=") {
+      const equal = (text == "==") == positive
+      if (equal && t.nodes[condition].target == builtin.SHAPED) {
         s.narrow.set(t.nodes[t.nodes[left].kids[0]].ref, "faults.TimedOut")
       }
-      tagged.tested(t, b, s, left, right)
-      tagged.tested(t, b, s, right, left)
-      spelled(t, b, s, left, right)
-    } else if (text == (positive ? "!=" : "==")) {
-      if (t.nodes[left].tag == tag.NONE_LIT) {
+      tagged.tested(t, b, s, left, right, equal)
+      tagged.tested(t, b, s, right, left, equal)
+      if (equal) {
+        spelled(t, b, s, left, right)
+      } else if (t.nodes[left].tag == tag.NONE_LIT) {
         nulls.tested(t, s, right)
       } else if (t.nodes[right].tag == tag.NONE_LIT) {
         nulls.tested(t, s, left)

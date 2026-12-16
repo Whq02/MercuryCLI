@@ -143,33 +143,32 @@ function refine(t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: i
   const array = what == builtin.ARRAY_TEST
   if (array && !positive) {
     s.narrow.set(-1 - decl, what)
-    return
   }
-  if (typekey.absent(ty) && what == "object") { return }
+  if (typekey.absent(ty) && (what == "object") == positive) { return }
   const noList = s.narrow.has(-1 - decl)
   let choice = ""
   const symbol = bindings.found(b, base)
   if (symbol >= 0 && t.nodes[symbol].tag == tag.TYPE_DECL) {
     for (const arm of ast.typeDeclArms(t, symbol)) {
       const inner = variant(t, arm)
-      if (category(t, b, base, arm, array) == what && (!noList || typekey.form(inner) != typekey.LIST)) {
+      if ((category(t, b, base, arm, array) == what) == positive && (!noList || typekey.form(inner) != typekey.LIST)) {
         if (inner == "" || choice != "") { return }
         choice = inner
       }
     }
-  } else if (array ? typekey.form(base) == typekey.LIST : data(base) == what) {
+  } else if (typekey.absent(ty) && (array ? typekey.form(base) == typekey.LIST : data(base) == what) == positive) {
     choice = base
   }
   if (choice != "") { s.narrow.set(decl, choice) }
 }
 
-function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int) {
+function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
   if (t.nodes[member].target == builtin.TYPEOF && t.nodes[label].tag == tag.STRING_LIT) {
     const kids = t.nodes[member].kids
-    refine(t, b, s, kids[kids.length - 1], t.nodes[label].text, true)
+    refine(t, b, s, kids[kids.length - 1], t.nodes[label].text, positive)
     return
   }
-  if (t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
+  if (!positive || t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
     return
   }
   const subject = t.nodes[member].kids[0]
