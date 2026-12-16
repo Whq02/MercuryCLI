@@ -27,11 +27,22 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (op == "??") {
     const absent = ilist.label(p)
     const done = ilist.label(p)
-    emitexpr.value(t, b, p, ast.binaryLeft(t, id))
-    ilist.dup(p)
-    ilist.zero(p, absent)
-    if (typekey.scalar(b.byNode[id].ty)) {
-      emitexpr.raw(p, layout.FIELDS)
+    const left = ast.binaryLeft(t, id)
+    const scalar = typekey.scalar(b.byNode[id].ty)
+    if (scalar && slotted(t, b, left)) {
+      emitbuiltin.subject(t, b, p, left)
+      emitbuiltin.operands(t, b, p, left)
+      ilist.call(p, "rt_lookup.slot", 2)
+      ilist.dup(p)
+      ilist.zero(p, absent)
+      ilist.read(p)
+    } else {
+      emitexpr.value(t, b, p, left)
+      ilist.dup(p)
+      ilist.zero(p, absent)
+      if (scalar) {
+        emitexpr.raw(p, layout.FIELDS)
+      }
     }
     ilist.jump(p, done)
     ilist.here(p, absent)
@@ -48,6 +59,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const absent = typekey.absent(lt) ? rt != typekey.NONE : typekey.absent(rt) && lt != typekey.NONE
     binary(p, op, absent ? typekey.optional(typekey.STRING) : rt == typekey.NONE ? rt : lt)
   }
+}
+
+function slotted(t: schema.Tree, b: schema.Table, id: int): bool {
+  return t.nodes[id].tag == tag.CALL && b.byNode[id].target == builtin.GET && b.byNode[id].convert == "" && typekey.scalar(typekey.value(emitbuiltin.held(t, b, id)))
 }
 
 function binary(mut p: schema.Piece, op: string, ty: string) {
