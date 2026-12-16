@@ -10,7 +10,7 @@ function mark(t: schema.Tree, program: schema.Program): schema.Program {
   let argc = -1
   for (let i = 0; i < program.functions.length; i += 1) {
     let p = program.functions[i]
-    const found = places.get(stem(p.name))
+    const found = places.get(p.name.split("$")[0].split("#")[0])
     const place = found == null ? "-:0" : found
     let calls: Map<string, int> = new Map()
     let q = lower.piece(p.name, 0, 0)
@@ -19,9 +19,7 @@ function mark(t: schema.Tree, program: schema.Program): schema.Program {
         const before = calls.get(op.text)
         const k = before == null ? 1 : before + 1
         calls.set(op.text, k)
-        ilist.heap(q)
-        ilist.number(q, layout.COPIES + 8)
-        ilist.binary(q, "+")
+        header(q, 8)
         ilist.number(q, names.length)
         ilist.put(q)
         names.push(`${place} ${p.name} ${op.text}#${k}`)
@@ -74,27 +72,14 @@ function declared(t: schema.Tree): Map<string, string> {
         at = 0
         line = 1
       }
-      const text = t.files[unit].text
-      while (at < ((site >> 3) - t.starts[file])) {
-        if (text.charCodeAt(at) == 10) {
-          line += 1
-        }
-        at += 1
-      }
-      out.set(`${t.files[unit].name}.${t.nodes[id].text}`, `${t.files[unit].path}:${line}`)
+      const source = t.files[file]
+      const offset = (site >> 3) - t.starts[file]
+      line += source.text.slice(at, offset).split("\n").length - 1
+      at = offset
+      out.set(`${source.name}.${t.nodes[id].text}`, `${source.path}:${line}`)
     }
   }
   return out
-}
-
-function stem(name: string): string {
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name.charCodeAt(i)
-    if (c == 36 || c == 35) {
-      return name.slice(0, i)
-    }
-  }
-  return name
 }
 
 function entry(argc: int, sites: int): schema.Piece {
@@ -102,12 +87,9 @@ function entry(argc: int, sites: int): schema.Piece {
   const bad = ilist.label(p)
   ilist.number(p, 16 * sites)
   ilist.call(p, "rt_os.reserve", 1)
-  ilist.save(p, argc)
-  ilist.load(p, argc)
+  keep(p, argc)
   ilist.zero(p, bad)
-  ilist.heap(p)
-  ilist.number(p, layout.COPIES)
-  ilist.binary(p, "+")
+  header(p, 0)
   ilist.load(p, argc)
   ilist.put(p)
   for (let k = 0; k < argc; k += 1) {
@@ -129,9 +111,7 @@ function entry(argc: int, sites: int): schema.Piece {
 
 function report(names: string[]): schema.Piece {
   let p = lower.piece(REPORT, 0, 6)
-  ilist.heap(p)
-  ilist.number(p, layout.COPIES)
-  ilist.binary(p, "+")
+  header(p, 0)
   ilist.dup(p)
   ilist.read(p)
   ilist.save(p, 0)
@@ -149,8 +129,7 @@ function report(names: string[]): schema.Piece {
   const done = ilist.label(p)
   ilist.here(p, rank)
   ilist.load(p, 4)
-  ilist.number(p, SHOWN)
-  ilist.binary(p, "<")
+  apply(p, "<", SHOWN)
   ilist.zero(p, done)
   ilist.number(p, 0)
   ilist.save(p, 3)
@@ -161,8 +140,7 @@ function report(names: string[]): schema.Piece {
   const smaller = ilist.label(p)
   ilist.here(p, scan)
   ilist.load(p, 1)
-  ilist.number(p, names.length)
-  ilist.binary(p, "<")
+  apply(p, "<", names.length)
   ilist.zero(p, scanned)
   cell(p, 1, 0)
   ilist.read(p)
@@ -181,23 +159,14 @@ function report(names: string[]): schema.Piece {
   ilist.load(p, 3)
   ilist.zero(p, done)
   say(p, "copies ")
-  ilist.load(p, 5)
-  ilist.number(p, layout.DATA)
-  ilist.binary(p, "+")
-  ilist.read(p)
-  ilist.load(p, 2)
-  ilist.number(p, 8)
-  ilist.binary(p, "*")
-  ilist.binary(p, "+")
+  traverse.item(p, 5, 2)
   ilist.read(p)
   text(p)
   say(p, " ")
   cell(p, 2, 0)
-  ilist.read(p)
   decimal(p)
   say(p, " ")
   cell(p, 2, 8)
-  ilist.read(p)
   decimal(p)
   say(p, "\n")
   cell(p, 2, 0)
@@ -207,10 +176,10 @@ function report(names: string[]): schema.Piece {
   ilist.jump(p, rank)
   ilist.here(p, done)
   say(p, "copies total ")
-  word(p, 16)
+  header(p, 16)
   decimal(p)
   say(p, " ")
-  word(p, 24)
+  header(p, 24)
   decimal(p)
   say(p, "\n")
   ilist.number(p, 0)
@@ -219,27 +188,16 @@ function report(names: string[]): schema.Piece {
 }
 
 function step(mut p: schema.Piece, slot: int) {
-  ilist.load(p, slot)
-  ilist.number(p, 1)
-  ilist.binary(p, "+")
+  plus(p, slot, 1)
   ilist.save(p, slot)
 }
 
 function cell(mut p: schema.Piece, slot: int, offset: int) {
   ilist.load(p, 0)
   ilist.load(p, slot)
-  ilist.number(p, 16)
-  ilist.binary(p, "*")
+  apply(p, "*", 16)
   ilist.binary(p, "+")
-  ilist.number(p, offset)
-  ilist.binary(p, "+")
-}
-
-function word(mut p: schema.Piece, offset: int) {
-  ilist.heap(p)
-  ilist.number(p, layout.COPIES + offset)
-  ilist.binary(p, "+")
-  ilist.read(p)
+  apply(p, "+", offset)
 }
 
 function say(mut p: schema.Piece, words: string) {
@@ -248,6 +206,7 @@ function say(mut p: schema.Piece, words: string) {
 }
 
 function decimal(mut p: schema.Piece) {
+  ilist.read(p)
   const value = ilist.temp(p)
   ilist.save(p, value)
   ilist.heap(p)
@@ -260,13 +219,8 @@ function text(mut p: schema.Piece) {
   const at = ilist.temp(p)
   ilist.save(p, at)
   ilist.number(p, 2)
-  ilist.load(p, at)
-  ilist.number(p, layout.TEXT)
-  ilist.binary(p, "+")
-  ilist.load(p, at)
-  ilist.number(p, layout.LENGTH)
-  ilist.binary(p, "+")
-  ilist.read(p)
+  plus(p, at, layout.TEXT)
+  traverse.length(p, at)
   ilist.call(p, "rt_os.write", 3)
   ilist.drop(p)
 }
@@ -280,36 +234,25 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   const skip = ilist.label(q)
   ilist.load(q, subject)
   if (offset >= 0) {
-    ilist.number(q, offset)
-    ilist.binary(q, "+")
+    apply(q, "+", offset)
     ilist.read(q)
     if (offset == layout.SHAPE) {
       ilist.read(q)
     }
-    ilist.number(q, 8)
-    ilist.binary(q, "*")
+    apply(q, "*", 8)
   }
-  ilist.save(q, size)
-  ilist.load(q, size)
-  ilist.number(q, LIMIT)
-  ilist.binary(q, ">")
+  keep(q, size)
+  apply(q, ">", LIMIT)
   ilist.zero(q, skip)
-  ilist.heap(q)
-  ilist.number(q, layout.COPIES)
-  ilist.binary(q, "+")
-  ilist.save(q, top)
-  ilist.load(q, top)
+  header(q, 0)
+  keep(q, top)
   ilist.read(q)
-  ilist.save(q, at)
-  ilist.load(q, at)
+  keep(q, at)
   ilist.zero(q, skip)
   ilist.load(q, at)
-  ilist.load(q, top)
-  ilist.number(q, 8)
-  ilist.binary(q, "+")
+  plus(q, top, 8)
   ilist.read(q)
-  ilist.number(q, 16)
-  ilist.binary(q, "*")
+  apply(q, "*", 16)
   ilist.binary(q, "+")
   ilist.save(q, at)
   add(q, at, 0, size)
@@ -334,24 +277,17 @@ function reserve(p: schema.Piece): schema.Piece {
     } else {
       const done = ilist.label(q)
       ilist.save(q, h)
-      ilist.load(q, h)
-      ilist.number(q, layout.COPIES + 32)
-      ilist.binary(q, "+")
-      ilist.load(q, h)
-      ilist.number(q, layout.NEXT)
-      ilist.binary(q, "+")
+      plus(q, h, layout.COPIES + 32)
+      plus(q, h, layout.NEXT)
       ilist.read(q)
       ilist.binary(q, "-")
-      ilist.save(q, gap)
-      ilist.load(q, gap)
-      ilist.number(q, 1)
-      ilist.binary(q, "-")
+      keep(q, gap)
+      apply(q, "-", 1)
       ilist.number(q, layout.COPIES + 32)
       ilist.load(q, gap)
       ilist.binary(q, "-")
       ilist.binary(q, "|")
-      ilist.number(q, 0)
-      ilist.binary(q, ">=")
+      apply(q, ">=", 0)
       ilist.zero(q, done)
       add(q, h, layout.NEXT, gap)
       ilist.load(q, gap)
@@ -367,9 +303,7 @@ function reserve(p: schema.Piece): schema.Piece {
 }
 
 function add(mut p: schema.Piece, at: int, offset: int, value: int) {
-  ilist.load(p, at)
-  ilist.number(p, offset)
-  ilist.binary(p, "+")
+  plus(p, at, offset)
   ilist.dup(p)
   ilist.read(p)
   if (value < 0) {
@@ -379,4 +313,24 @@ function add(mut p: schema.Piece, at: int, offset: int, value: int) {
   }
   ilist.binary(p, "+")
   ilist.put(p)
+}
+
+function header(mut p: schema.Piece, offset: int) {
+  ilist.heap(p)
+  apply(p, "+", layout.COPIES + offset)
+}
+
+function plus(mut p: schema.Piece, slot: int, offset: int) {
+  ilist.load(p, slot)
+  apply(p, "+", offset)
+}
+
+function keep(mut p: schema.Piece, slot: int) {
+  ilist.save(p, slot)
+  ilist.load(p, slot)
+}
+
+function apply(mut p: schema.Piece, operator: string, value: int) {
+  ilist.number(p, value)
+  ilist.binary(p, operator)
 }
