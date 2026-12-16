@@ -2,6 +2,9 @@ const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
   let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, armed: 0, rooted: 0, caught: 0, returns: [], appends: [], wrote: 0, locals: [], escaping: new Map(), misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
+  for (let i = 0; i < t.files.length; i += 1) {
+    t.homes[lexer.intern(t, t.files[i].name)] = i
+  }
   let unit = 0
   for (const root of t.roots) {
     const site = t.nodes[root].tok >> 3
@@ -130,7 +133,14 @@ function moduleOf(t: schema.Tree, id: int): string {
 }
 
 function home(t: schema.Tree, s: schema.Scope, id: int): string {
-  return t.nodes[id].tag == tag.NAME && scopes.local(t, s, t.nodes[id].name) < 0 ? namespace(t, t.nodes[id].text) : ""
+  const file = t.nodes[id].tag == tag.NAME && scopes.local(t, s, t.nodes[id].name) < 0 ? meant(t, id) : -1
+  return file < 0 ? "" : t.files[file].name
+}
+
+function meant(t: schema.Tree, id: int): int {
+  const word = t.nodes[id].name
+  const file = word < 0 ? -1 : t.homes[word]
+  return file < 0 ? unit(t, t.nodes[id].text) : file
 }
 
 function namespace(t: schema.Tree, word: string): string {
@@ -138,8 +148,9 @@ function namespace(t: schema.Tree, word: string): string {
   return file < 0 ? "" : t.files[file].name
 }
 
-function receiver(t: schema.Tree, b: schema.Table, module: string, word: string): string {
-  return namespace(t, word) == "" && found(b, typekey.named(module, word)) < 0 ? doortable.long(word) : word
+function receiver(t: schema.Tree, b: schema.Table, module: string, id: int): string {
+  const word = t.nodes[id].text
+  return meant(t, id) < 0 && found(b, typekey.named(module, word)) < 0 ? doortable.long(word) : word
 }
 
 function unit(t: schema.Tree, word: string): int {
@@ -179,7 +190,7 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   let space = s.module
   let file = s.unit
   if (t.nodes[id].tag == tag.MEMBER) {
-    file = unit(t, t.nodes[t.nodes[id].kids[0]].text)
+    file = meant(t, t.nodes[id].kids[0])
     space = file < 0 ? "" : t.files[file].name
     if (space.startsWith("rt_") && !s.module.startsWith("rt_")) {
       diag.reject(t, b, id, `write the value itself: only rt_ files name ${space}`)

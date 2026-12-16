@@ -154,6 +154,7 @@ function intern(mut t: schema.Tree, text: string): int {
 function store(mut t: schema.Tree, text: string): int {
   const id = t.words.length
   t.words.push(text)
+  t.homes.push(-1)
   return id
 }
 

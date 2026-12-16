@@ -31,6 +31,7 @@ type Tree = {
   cursor: int,
   chain: int[],
   heads: int[],
+  homes: int[],
   error: string,
 }
 
@@ -117,5 +118,5 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], longWords: new Map(), words: [""], tokens: [], sites: [], starts: [], nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], catches: [], spawning: false, floated: new Map(), cursor: 0, chain: [], heads: [], error: "" }
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], longWords: new Map(), words: [""], tokens: [], sites: [], starts: [], nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], catches: [], spawning: false, floated: new Map(), cursor: 0, chain: [], heads: [], homes: [-1], error: "" }
 }
