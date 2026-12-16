@@ -153,6 +153,9 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     name = name == "body" ? "lines" : name == "exitCode" ? "code" : name == "out" ? "stdout" : "stderr"
     ast.rename(t, id, name)
   }
+  if ((name == "value" || name == "failure") && whole.startsWith("Caught<")) {
+    outcomes.access(t, b, s, id)
+  }
   const key = whole + " " + name
   const known = b.reads.get(key)
   if (known != null) {

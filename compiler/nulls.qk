@@ -98,7 +98,11 @@ function key(t: schema.Tree, s: schema.Scope, id: int): int {
   if (decl < 0) {
     return -1
   }
-  return step == id ? decl : -1 - decl - SPAN * (first(t, s.fn, id) + 1)
+  return step == id ? decl : path(decl, first(t, s.fn, id))
+}
+
+function path(decl: int, node: int): int {
+  return -1 - decl - SPAN * (node + 1)
 }
 
 function first(t: schema.Tree, node: int, id: int): int {

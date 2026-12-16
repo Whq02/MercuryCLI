@@ -22,6 +22,12 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return ""
   }
   if (kind == tag.MEMBER) {
+    if (owner.startsWith("Caught<")) {
+      if (t.nodes[id].text == "ok") {
+        return refuse(t, b, id, "build a new outcome instead of changing ok")
+      }
+      outcomes.access(t, b, s, id)
+    }
     const ty = field(t, b, id, owner)
     return whole ? ty : nulls.known(t, s, id, ty)
   }

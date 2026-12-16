@@ -89,6 +89,8 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
     if (positive) {
       nulls.tested(t, s, condition)
     }
+  } else if (kind == tag.MEMBER && text == "ok") {
+    outcomes.guard(t, s, condition, positive)
   } else if (kind == tag.CALL) {
     if (positive) {
       guarded(t, b, s, condition)
@@ -98,7 +100,10 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
   } else if (kind == tag.BINARY) {
     const left = t.nodes[condition].kids[0]
     const right = t.nodes[condition].kids[1]
-    if (text == "in") {
+    if ((text == "==" || text == "!=") && (t.nodes[left].tag == tag.BOOL_LIT || t.nodes[right].tag == tag.BOOL_LIT)) {
+      const side = t.nodes[left].tag == tag.BOOL_LIT ? left : right
+      outcomes.guard(t, s, side == left ? right : left, (t.nodes[side].text == "true") == (positive == (text == "==")))
+    } else if (text == "in") {
       const ty = t.nodes[right].ty
       if (positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0) {
         narrowed(t, s, left, typekey.key(ty))
