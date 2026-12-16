@@ -20,6 +20,7 @@ function begin(mut t: schema.Tree, unit: int) {
     }
   }
   t.starts.push(t.start)
+  t.file = unit
   t.src = t.files[unit].text
   t.cursor = 0
   t.ready = 0
@@ -52,6 +53,19 @@ function ensure(mut t: schema.Tree, through: int) {
 
 function finish(mut t: schema.Tree) {
   ensure(t, t.src.length)
+  if (t.skimming) {
+    t.kept.push(t.tokens.slice(0, t.ready))
+  }
+}
+
+function body(mut t: schema.Tree, file: int, at: int) {
+  t.tokens = t.kept[file]
+  t.ready = t.tokens.length
+  t.resume = -1
+  t.file = file
+  t.src = t.files[file].text
+  t.start = t.starts[file]
+  t.cursor = at
 }
 
 function generated(mut t: schema.Tree, text: string): int {

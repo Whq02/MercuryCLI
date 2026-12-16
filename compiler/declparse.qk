@@ -68,8 +68,16 @@ function functionDecl(mut t: schema.Tree): int {
   if (syntax.eat(t, lex.FAILS)) {
     failures(t, children)
   }
-  children[3] = stmtparse.block(t)
+  const skimmed = t.skimming && typeParams.length == 0
+  const open = t.cursor
+  children[3] = skimmed ? skip(t) : stmtparse.block(t)
   const id = ast.word(t, tag.FN, at, children)
+  if (skimmed && t.error == "") {
+    t.bodies.push(id)
+    t.bodies.push(t.file)
+    t.bodies.push(open)
+    t.bodies.push(t.cursor - 1)
+  }
   if (t.inferred.size > 0) {
     const inferred = t.inferred.get((t.tokens[at] >> 24))
     if (inferred != null) {
@@ -340,4 +348,14 @@ function close(mut t: schema.Tree) {
   } else {
     syntax.want(t, lex.GT)
   }
+}
+
+function skip(mut t: schema.Tree): int {
+  syntax.want(t, lex.LC)
+  let depth = 1
+  while (t.error == "" && depth > 0 && syntax.kind(t) != tokenkind.EOF) {
+    depth += syntax.sees(t, lex.LC) ? 1 : syntax.sees(t, lex.RC) ? -1 : 0
+    syntax.advance(t, 1)
+  }
+  return -1
 }

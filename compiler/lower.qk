@@ -3,11 +3,7 @@ const BODY = "main.main$secrets"
 const MADE = "@memory"
 
 function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
-  fresh.summary(t, b)
-  fresh.results(t, b)
-  for (let i = 0; i < b.spots.length; i += 2) {
-    ast.locate(t, b.spots[i], b.spots[i + 1])
-  }
+  prepare(t, b)
   let functions: schema.Piece[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
@@ -15,6 +11,14 @@ function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
     }
   }
   return close(t, b, functions)
+}
+
+function prepare(mut t: schema.Tree, mut b: schema.Table) {
+  fresh.summary(t, b)
+  fresh.results(t, b)
+  for (let i = 0; i < b.spots.length; i += 2) {
+    ast.locate(t, b.spots[i], b.spots[i + 1])
+  }
 }
 
 function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): schema.Program {

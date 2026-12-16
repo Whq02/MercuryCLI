@@ -73,7 +73,7 @@ function seen(t: schema.Tree): string {
 }
 
 function fresh(t: schema.Tree): bool {
-  const file = t.starts.length - 1
+  const file = t.file
   const src = t.files[file].text
   let i = ((t.tokens[t.cursor] >> 24) >> 3) - t.starts[file] - 1
   while (i >= 0) {

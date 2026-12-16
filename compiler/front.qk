@@ -1,9 +1,14 @@
 type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[] }
 
+type Outcome = { pieces: schema.Piece[], whole: bool, shared: int[], fresh: int[], claims: bool }
+
+const UNIT = 65536
+
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
   let tree = t
   let timing = meter
   let b = bindings.empty()
+  tree.skimming = !tree.whole
   for (let unit = 0; unit < tree.files.length && tree.error == ""; unit += 1) {
     lexer.begin(tree, unit)
     if (tree.error == "") {
@@ -11,6 +16,12 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     }
     lexer.finish(tree)
     times.mark(timing, "read")
+  }
+  tree.skimming = false
+  if (!tree.whole && (tree.error != "" || tree.generic || leads(tree))) {
+    let again = t
+    again.whole = true
+    return compile(again, check, counting, timing)
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false }
   if (tree.error != "") {
@@ -24,6 +35,62 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   if (b.error == "") {
     entry.finish(tree, b, !check)
     times.mark(timing, "declare")
+  }
+  if (!tree.whole && b.error != "") {
+    let again = t
+    again.whole = true
+    return compile(again, check, counting, timing)
+  }
+  if (!tree.whole) {
+    let pieces: schema.Piece[] = []
+    let next = 0
+    let at = 0
+    while (at < b.functions.length) {
+      const from = at
+      let file = syntax.unit(tree, tree.nodes[b.functions[at]].tok)
+      let held = tree.files[file].text.length
+      while (at < b.functions.length && (syntax.unit(tree, tree.nodes[b.functions[at]].tok) == file || held < UNIT)) {
+        const into = syntax.unit(tree, tree.nodes[b.functions[at]].tok)
+        if (into != file) {
+          file = into
+          held += tree.files[file].text.length
+        }
+        at += 1
+      }
+      let last = next
+      for (let i = from; i < at; i += 1) {
+        if (last < tree.bodies.length && tree.bodies[last] == b.functions[i]) {
+          last += 4
+        }
+      }
+      const o = arena unit(tree, b, from, at, next, last)
+      times.mark(timing, "unit")
+      if (o.whole) {
+        let again = t
+        again.whole = true
+        return compile(again, check, counting, timing)
+      }
+      next = last
+      for (const piece of o.pieces) {
+        pieces.push(piece)
+      }
+      for (const fn of o.shared) {
+        ast.convert(tree, fn, builtin.SHARED)
+      }
+      for (const n of o.fresh) {
+        b.fresh.push(n)
+      }
+      b.claims = b.claims || o.claims
+    }
+    const lowered = lower.close(tree, b, pieces)
+    times.mark(timing, "lower")
+    if (check) {
+      return { program: program, error: "", lacks: "", claims: b.claims, meter: timing, doors: [] }
+    }
+    program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
+    arenas.route(program)
+    times.mark(timing, "reach")
+    return { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing, doors: doors(tree, b) }
   }
   if (b.error == "") {
     statements.check(tree, b)
@@ -88,4 +155,48 @@ function doors(t: schema.Tree, b: schema.Table): string[] {
   let required: string[] = b.mains.length == 0 ? [] : needs.uses(t, b.mains[0])
   if (t.recording) { required.push("record") }
   return required
+}
+
+function leads(t: schema.Tree): bool {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root)) {
+      return true
+    }
+  }
+  return false
+}
+
+function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, last: int): Outcome uses clock {
+  let tree = t
+  let table = b
+  let pieces: schema.Piece[] = []
+  const arms = tree.arms.length
+  const arrows = tree.arrows.length
+  const roots = tree.roots.length
+  const fields = tree.fieldIds.size
+  const failures = tree.failures.length
+  const changing = tree.changing.size
+  const waits = tree.waits.size
+  const before = table.fresh.length
+  for (let i = first; i < last && tree.error == ""; i += 4) {
+    lexer.body(tree, tree.bodies[i + 1], tree.bodies[i + 2])
+    tree.nodes[tree.bodies[i]].kids[3] = stmtparse.block(tree)
+  }
+  for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
+    statements.judge(tree, table, table.functions[i])
+  }
+  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits) {
+    return { pieces: pieces, whole: true, shared: [], fresh: [], claims: false }
+  }
+  arenas.verify(tree, table)
+  lower.prepare(tree, table)
+  let shared: int[] = []
+  for (let i = from; i < to; i += 1) {
+    const fn = table.functions[i]
+    pieces.push(lower.lowered(tree, table, fn))
+    if ((tree.nodes[fn].m & 15) != 0) {
+      shared.push(fn)
+    }
+  }
+  return { pieces: pieces, whole: false, shared: shared, fresh: table.fresh.slice(before, table.fresh.length), claims: table.claims }
 }

@@ -2,27 +2,30 @@ type Sight = { name: int, call: int, param: int, calls: int, bound: Map<int, boo
 
 function check(mut t: schema.Tree, mut b: schema.Table) {
   for (let i = 0; i < b.functions.length; i += 1) {
-    const id = b.functions[i]
     if (b.error == "") {
-      const count = b.locals.length
-      const params = t.nodes[id].kids[0]
-      if (t.nodes[params].ref >= 0) { nested.types(t, params) }
-      let s = scopes.begin(t, b, id)
-      const body = t.nodes[id].kids[3]
-      const out = walk(t, b, s, body)
-      if (b.locals.length > count && b.error == "") {
-        b.locals = remaining(t, b)
-      }
-      if (b.error != "" && b.pending.length > 0) {
-        b.needed = b.pending
-        b.pending = []
-        b.error = ""
-      } else if (t.nodes[id].kids[1] != -1 && (out & 1) == 1) {
-        diag.reject(t, b, id, "end every path through this function with a return or a fail")
-      }
-      if (b.needed.length > 0) { needs.settle(t, b, id) }
+      judge(t, b, b.functions[i])
     }
   }
+}
+
+function judge(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  const count = b.locals.length
+  const params = t.nodes[id].kids[0]
+  if (t.nodes[params].ref >= 0) { nested.types(t, params) }
+  let s = scopes.begin(t, b, id)
+  const body = t.nodes[id].kids[3]
+  const out = walk(t, b, s, body)
+  if (b.locals.length > count && b.error == "") {
+    b.locals = remaining(t, b)
+  }
+  if (b.error != "" && b.pending.length > 0) {
+    b.needed = b.pending
+    b.pending = []
+    b.error = ""
+  } else if (t.nodes[id].kids[1] != -1 && (out & 1) == 1) {
+    diag.reject(t, b, id, "end every path through this function with a return or a fail")
+  }
+  if (b.needed.length > 0) { needs.settle(t, b, id) }
 }
 
 function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
