@@ -128,6 +128,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       run(t, b, p, id)
     case builtin.RUN_TIMED:
       run(t, b, p, id)
+    case builtin.ROOTS:
+      door(t, b, p, id, 34)
   }
 }
 

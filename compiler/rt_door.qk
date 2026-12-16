@@ -20,6 +20,7 @@ const MKDIR = 19
 const TERMINAL = 20
 const LINE = 24
 const SECRET = 25
+const ROOTS = 34
 
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
   return rt_job.door(h, operation, a, b)
@@ -78,6 +79,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_screen.line(h)
     case SECRET:
       return rt_codec.issue(h, rt_screen.secret(h))
+    case ROOTS:
+      return rt_os.roots(h, a)
   }
   return rt_fail.stop(1)
 }

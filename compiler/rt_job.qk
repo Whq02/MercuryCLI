@@ -335,6 +335,8 @@ function fault(operation: int): Interrupted {
       return { door: "screen", call: "readLine" }
     case 25:
       return { door: "screen", call: "readHidden" }
+    case 34:
+      return { door: "files", call: "roots" }
   }
   return { door: "unknown", call: String(operation) }
 }

@@ -10,11 +10,11 @@ const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x11ffffe
+const KNOWN = 0x4011ffffe
 const WORD = 0x1740
 const PAIR = 0x2280
 const SCALAR = 0x100d80
-const QUIET = 0x105842
+const QUIET = 0x400105842
 const LINK = 0x700
 const OPEN = 7
 
@@ -245,6 +245,13 @@ function span(value: int): int {
   if (kind == layout.STRING_TAG) {
     return 8 + (((count + 7) >> 3) << 3)
   }
+  if (kind == layout.REFS_TAG) {
+    let size = 8
+    for (let i = 0; i < count; i += 1) {
+      size += span(rt_list.get(value, i))
+    }
+    return size
+  }
   return 8 + count * 8
 }
 
@@ -259,6 +266,12 @@ function put(h: int, at: int, value: int): int {
       store(at, count * 4 + 1)
       rt_codec.guard(h, value + layout.TEXT, count)
     rt_bytes.copy(at + 8, value + layout.TEXT, count)
+    } else if (kind == layout.REFS_TAG) {
+      store(at, count * 4 + 7)
+      let p = at + 8
+      for (let i = 0; i < count; i += 1) {
+        p = put(h, p, rt_list.get(value, i))
+      }
     } else {
       store(at, count * 4 + 2)
       rt_codec.guard(h, load(value + layout.DATA), count * 8)
@@ -282,6 +295,16 @@ function get(h: int, at: int, end: int): int {
     const list = rt_list.make(h, 0, count)
     rt_bytes.copy(load(list + layout.DATA), at + 8, count * 8)
     store(list + layout.LENGTH, count)
+    return list
+  }
+  if (count > 0 && (cell & 3) == 3 && count <= (room >> 3) + 1) {
+    const list = rt_list.make(h, 1, count - 1)
+    let p = at + 8
+    for (let i = 1; i < count; i += 1) {
+      const item = get(h, p, end)
+      rt_list.push(h, list, item)
+      p += span(item)
+    }
     return list
   }
   return damaged()

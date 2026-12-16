@@ -401,3 +401,7 @@ function finish(h: int, process: int): int {
   }
   return load(process + 24)
 }
+
+function roots(h: int, chain: int): int {
+  return 0
+}

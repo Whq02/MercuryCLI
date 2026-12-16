@@ -404,3 +404,7 @@ function shut(at: int) {
   close(load(at))
   store(at, -1)
 }
+
+function roots(h: int, chain: int): int {
+  return 0
+}

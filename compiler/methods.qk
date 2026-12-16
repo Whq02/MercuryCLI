@@ -64,6 +64,8 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.RENAME, typekey.VOID)
     case "files.mkdir":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.MKDIR, typekey.VOID)
+    case "files.roots":
+      return apply(t, b, s, id, op, [typekey.list(typekey.list(typekey.INT))], builtin.ROOTS, typekey.optional(typekey.list(typekey.list(typekey.INT))))
     case "screen.print":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
     case "screen.error":
