@@ -1,5 +1,5 @@
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
-  return perform(h, operation & 63, a, b)
+  return perform(h, operation, a, b)
 }
 
 function pair(h: int, first: int, second: int): int {
@@ -25,7 +25,7 @@ function trio(h: int, first: int, second: int, third: int): int {
 }
 
 function perform(h: int, operation: int, a: int, b: int): int {
-  switch (operation) {
+  switch (operation & 63) {
     case 1:
       return rt_files.read(h, a)
     case 2:

@@ -12,21 +12,21 @@ function say(first: int, second: int, third: int, size: int): int {
 function stop(reason: int): int {
   switch (reason) {
     case 1:
-      say(0x756f207865646e69, 0x6e617220666f2074, 0xa6567, 19)
+      rt_stream.send(2, literal("index out of range\n") + layout.TEXT, 19)
     case 2:
-      say(0x666f20646c656966, 0xa6c6c756e20, 0, 14)
+      rt_stream.send(2, literal("field of null\n") + layout.TEXT, 14)
     case 3:
-      say(0x6e6f697369766964, 0x6f72657a20796220, 0xa, 17)
+      rt_stream.send(2, literal("division by zero\n") + layout.TEXT, 17)
     case 4:
-      say(0x6d20666f2074756f, 0xa79726f6d65, 0, 14)
+      rt_stream.send(2, literal("out of memory\n") + layout.TEXT, 14)
     case 5:
-      say(0x69727720656c6966, 0x726f727265206574, 0xa, 17)
+      rt_stream.send(2, literal("file write error\n") + layout.TEXT, 17)
     case 6:
-      say(0x20676e697373696d, 0xa646c656966, 0, 14)
+      rt_stream.send(2, literal("missing field\n") + layout.TEXT, 14)
     case 7:
-      say(0x75206d6f646e6172, 0x62616c696176616e, 0xa656c, 19)
+      rt_stream.send(2, literal("random unavailable\n") + layout.TEXT, 19)
     case 8:
-      say(0x2065766965636572, 0x6f6c65622078616d, 0xa312077, 20)
+      rt_stream.send(2, literal("receive max below 1\n") + layout.TEXT, 20)
   }
   return rt_os.leave(70)
 }

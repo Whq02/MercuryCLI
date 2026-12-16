@@ -39,12 +39,18 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   }
   call(a, "rt_heap.begin", 0)
   word(a, 0xaa0003fc)
-  push(a, 28)
-  push(a, 19)
-  push(a, 20)
   const arguments = reachable.arguments(program)
-  call(a, arguments ? "rt_os.args" : "rt_os.environment", 3)
-  if (arguments) { push(a, 0) }
+  if (arguments) {
+    push(a, 28)
+    push(a, 19)
+    push(a, 20)
+    call(a, "rt_os.args", 3)
+    push(a, 0)
+  } else if (target.system != "windows") {
+    word(a, 0x8b130e80)
+    word(a, 0x91002000)
+    word(a, 0xf9000380 | ((layout.ENVIRONMENT >> 3) << 10))
+  }
   call(a, "main.main", arguments ? 1 : 0)
   push(a, 0)
   call(a, "rt_os.leave", 1)

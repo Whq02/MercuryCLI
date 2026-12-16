@@ -4,12 +4,13 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   for (const piece of lowered.functions) {
     pending.set(piece.name, piece)
   }
+  let forward: Map<string, string> = new Map()
   let used: Map<int, bool> = new Map()
   let reasons: Map<int, bool> = new Map()
   let held: schema.Piece[] = []
   let arms: Map<string, schema.Op[]> = new Map()
   let served = -1
-  let queue = ["rt_heap.begin", arguments(lowered) ? "rt_os.args" : "rt_os.environment", "main.main", "rt_os.leave"]
+  let queue = roots(lowered)
   for (let i = 0; i < queue.length; i += 1) {
     const name = queue[i]
     let piece: schema.Piece | null = null
@@ -21,8 +22,12 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     }
     if (piece != null) {
       linked.set(piece.name, piece)
+      const to = forwarded(piece)
+      if (to != "") {
+        forward.set(piece.name, to)
+      }
       if (selector(piece.name) < 0) {
-        follow(piece, queue, used, reasons)
+        follow(piece, queue, used, reasons, forward)
       } else {
         held.push(piece)
       }
@@ -31,9 +36,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
       served = used.size + reasons.size + held.length
       for (const door of held) {
         let cut = door
-        cut.ops = prune(door.ops, door.name == "rt_fail.stop" ? reasons : used, selector(door.name))
+        cut.ops = prune(door.ops, door.name == "rt_fail.stop" ? reasons : used, selector(door.name), forward)
         arms.set(door.name, cut.ops)
-        follow(cut, queue, used, reasons)
+        follow(cut, queue, used, reasons, forward)
       }
     }
   }
@@ -44,33 +49,283 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     const names = t.index.names.get(t.files[unit].name)
     if (names != null) {
       for (const name of names) {
-        keep(functions, linked, arms, name)
+        keep(functions, linked, arms, name, forward)
       }
     }
     while (root < t.roots.length && t.tokens[t.nodes[t.roots[root]].tok].unit == unit) {
       if (t.nodes[t.roots[root]].tag == tag.FN) {
-        keep(functions, linked, arms, lowered.functions[at].name)
+        keep(functions, linked, arms, lowered.functions[at].name, forward)
         at += 1
       }
       root += 1
     }
   }
   while (at < lowered.functions.length) {
-    keep(functions, linked, arms, lowered.functions[at].name)
+    keep(functions, linked, arms, lowered.functions[at].name, forward)
     at += 1
   }
-  return { functions: functions, shapes: lowered.shapes, scheduled: lowered.scheduled }
+  return { functions: closed(unwrapped(functions), roots(lowered)), shapes: lowered.shapes, scheduled: lowered.scheduled }
 }
 
-function keep(mut out: schema.Piece[], linked: Map<string, schema.Piece>, arms: Map<string, schema.Op[]>, name: string) {
+function keep(mut out: schema.Piece[], linked: Map<string, schema.Piece>, arms: Map<string, schema.Op[]>, name: string, forward: Map<string, string>) {
   const full = linked.get(name)
   if (full != null) {
-    out.push(full)
+    let p = full
     const kept = arms.get(name)
-    if (kept != null) {
-      out[out.length - 1].ops = kept
+    p.ops = kept != null ? tidy(live(kept, forward), full.argc, full.slots) : live(full.ops, forward)
+    out.push(p)
+  }
+}
+
+function forwarded(p: schema.Piece): string {
+  const n = p.argc
+  if (p.ops.length < n + 2) {
+    return ""
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (p.ops[i].code != opcode.LOAD || p.ops[i].n != i) {
+      return ""
     }
   }
+  const call = p.ops[n]
+  if (call.code != opcode.CALL || call.n != n || call.text == p.name || p.ops[n + 1].code != opcode.RETURN) {
+    return ""
+  }
+  for (let i = n + 2; i < p.ops.length; i += 1) {
+    if (p.ops[i].code == opcode.LABEL) {
+      return ""
+    }
+  }
+  return call.text
+}
+
+function through(forward: Map<string, string>, name: string): string {
+  let at = name
+  for (let steps = 0; steps < forward.size; steps += 1) {
+    const next = forward.get(at)
+    if (next == null) {
+      return at
+    }
+    at = next
+  }
+  return at
+}
+
+function roots(program: schema.Program): string[] {
+  return arguments(program) ? ["rt_heap.begin", "rt_os.args", "main.main", "rt_os.leave"] : ["rt_heap.begin", "main.main", "rt_os.leave"]
+}
+
+function pure(op: schema.Op): bool {
+  return op.code == opcode.LOAD || op.code == opcode.CONST || op.code == opcode.HEAP || op.code == opcode.DATA
+}
+
+function value(ops: schema.Op[]): int {
+  let need = 1
+  let i = ops.length
+  while (need > 0 && i > 0) {
+    const op = ops[i - 1]
+    if (pure(op)) {
+      need -= 1
+    } else if (op.code == opcode.BINARY && op.text != "/" && op.text != "%") {
+      need += 1
+    } else {
+      return -1
+    }
+    i -= 1
+  }
+  return need == 0 ? i : -1
+}
+
+function tidy(ops: schema.Op[], argc: int, slots: int): schema.Op[] {
+  let read: bool[] = []
+  for (let k = 0; k < slots; k += 1) {
+    read.push(false)
+  }
+  for (const op of ops) {
+    if (op.n >= 0 && op.n < slots && (op.code == opcode.LOAD || op.code == opcode.ADDR)) {
+      read[op.n] = true
+    }
+  }
+  let dead = false
+  for (const op of ops) {
+    dead = dead || op.code == opcode.SAVE && op.n >= argc && op.n < slots && !read[op.n]
+  }
+  if (!dead) {
+    return ops
+  }
+  let out: schema.Op[] = []
+  for (const op of ops) {
+    if (op.code == opcode.SAVE && op.n >= argc && op.n < slots && !read[op.n]) {
+      const from = value(out)
+      if (from < 0) {
+        out.push({ code: opcode.DROP, n: 0, text: "" })
+      }
+      while (from >= 0 && out.length > from) {
+        out.pop()
+      }
+    } else {
+      out.push(op)
+    }
+  }
+  return out
+}
+
+function wrapper(p: schema.Piece): int {
+  const n = p.ops.length - 2
+  if (n < 0 || p.ops[n].code != opcode.CALL || p.ops[n].n != n || p.ops[n].text == p.name || p.ops[n + 1].code != opcode.RETURN) {
+    return -1
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (!pure(p.ops[i]) || p.ops[i].code == opcode.LOAD && p.ops[i].n >= p.argc) {
+      return -1
+    }
+  }
+  return n
+}
+
+function unwrapped(functions: schema.Piece[]): schema.Piece[] {
+  let found: Map<string, schema.Piece> = new Map()
+  for (const p of functions) {
+    if (wrapper(p) >= 0) {
+      found.set(p.name, p)
+    }
+  }
+  let calls: Map<string, int> = new Map()
+  for (const p of functions) {
+    for (const op of p.ops) {
+      if (op.code == opcode.CALL && found.has(op.text)) {
+        const seen = calls.get(op.text)
+        calls.set(op.text, seen != null ? seen + 1 : 1)
+      }
+    }
+  }
+  let wraps: Map<string, schema.Piece> = new Map()
+  for (const p of functions) {
+    const body = wrapper(p)
+    const seen = calls.get(p.name)
+    if (body >= 0 && (body <= p.argc || seen != null && seen == 1)) {
+      wraps.set(p.name, p)
+    }
+  }
+  let out: schema.Piece[] = []
+  for (const piece of functions) {
+    let p = piece
+    let rounds = 0
+    let changed = true
+    while (changed && rounds < 8) {
+      changed = false
+      rounds += 1
+      for (let at = 0; at < p.ops.length; at += 1) {
+        if (p.ops[at].code == opcode.CALL) {
+          const w = wraps.get(p.ops[at].text)
+          if (w != null && w.name != p.name) {
+            const next = rewrite(p, at, w)
+            if (next.length > 0) {
+              p.ops = next
+              changed = true
+            }
+          }
+        }
+      }
+    }
+    out.push(p)
+  }
+  return out
+}
+
+function rewrite(p: schema.Piece, at: int, w: schema.Piece): schema.Op[] {
+  const ops = p.ops
+  const count = w.argc
+  const body = wrapper(w)
+  let simple = at >= count
+  for (let k = at - count; simple && k < at; k += 1) {
+    simple = pure(ops[k])
+  }
+  let first = -1
+  let last = -1
+  let ordered = true
+  for (let k = 0; k < body; k += 1) {
+    if (w.ops[k].code == opcode.LOAD) {
+      if (first < 0) {
+        first = k
+      }
+      ordered = ordered && w.ops[k].n == k - first && (last < 0 || last == k - 1)
+      last = k
+    }
+  }
+  ordered = ordered && (first < 0 && count == 0 || first >= 0 && last - first + 1 == count)
+  let start = at - count
+  if (!simple) {
+    if (!ordered || count == 0) {
+      return []
+    }
+    const depth = jobs.depths(p)
+    const base = depth[at] - count
+    let i = at - 1
+    while (i >= 0 && depth[i] > base) {
+      if (ops[i].code == opcode.LABEL || ops[i].code == opcode.JUMP || ops[i].code == opcode.ZERO || ops[i].code == opcode.CHECK || ops[i].code == opcode.RAISE || ops[i].code == opcode.RETURN) {
+        return []
+      }
+      i -= 1
+    }
+    if (i < 0 || depth[i] != base) {
+      return []
+    }
+    start = i
+  }
+  let out: schema.Op[] = []
+  for (let k = 0; k < start; k += 1) {
+    out.push(ops[k])
+  }
+  if (simple) {
+    for (let k = 0; k < body; k += 1) {
+      out.push(w.ops[k].code == opcode.LOAD ? ops[start + w.ops[k].n] : w.ops[k])
+    }
+  } else {
+    for (let k = 0; k < first; k += 1) {
+      out.push(w.ops[k])
+    }
+    for (let k = start; k < at; k += 1) {
+      out.push(ops[k])
+    }
+    for (let k = last + 1; k < body; k += 1) {
+      out.push(w.ops[k])
+    }
+  }
+  out.push(w.ops[body])
+  for (let k = at + 1; k < ops.length; k += 1) {
+    out.push(ops[k])
+  }
+  return out
+}
+
+function closed(functions: schema.Piece[], start: string[]): schema.Piece[] {
+  let byName: Map<string, int> = new Map()
+  for (let k = 0; k < functions.length; k += 1) {
+    byName.set(functions[k].name, k)
+  }
+  let reached: Map<string, bool> = new Map()
+  let queue = start
+  for (let i = 0; i < queue.length; i += 1) {
+    if (!reached.has(queue[i])) {
+      const k = byName.get(queue[i])
+      if (k != null) {
+        reached.set(queue[i], true)
+        for (const op of functions[k].ops) {
+          if (op.code == opcode.CALL) {
+            queue.push(op.text)
+          }
+        }
+      }
+    }
+  }
+  let out: schema.Piece[] = []
+  for (const p of functions) {
+    if (reached.has(p.name)) {
+      out.push(p)
+    }
+  }
+  return out
 }
 
 function arguments(program: schema.Program): bool {
@@ -83,10 +338,16 @@ function arguments(program: schema.Program): bool {
 }
 
 function selector(name: string): int {
-  return name == "rt_door.perform" ? 1 : name == "rt_job.fault" || name == "rt_fail.stop" ? 0 : -1
+  return name == "rt_door.perform" ? 1 : name == "rt_fail.stop" ? 0 : -1
 }
 
-function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>, mut reasons: Map<int, bool>) {
+function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>, mut reasons: Map<int, bool>, forward: Map<string, string>) {
+  const to = forward.get(p.name)
+  if (to != null) {
+    queue.push(to)
+    return
+  }
+  const relay = p.name == "rt_door.call" || p.name == "rt_job.door" || p.name == "rt_journal.call"
   let depth: int[] = []
   for (let i = 0; i < p.ops.length; i += 1) {
     const op = p.ops[i]
@@ -95,11 +356,14 @@ function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>, 
       if (op.text == "rt_fail.stop") {
         reasons.set(i > 0 && p.ops[i - 1].code == opcode.CONST ? p.ops[i - 1].n : -1, true)
       }
-      if (op.text == "rt_door.call" || op.text == "rt_job.door") {
+      if (op.text == "rt_door.call" || op.text == "rt_job.door" || op.text == "rt_door.perform") {
         if (depth.length == 0) {
           depth = jobs.depths(p)
         }
-        used.set(operation(p.ops, depth, i), true)
+        const n = operation(p.ops, depth, i)
+        if (n >= 0 || !relay) {
+          used.set(n, true)
+        }
       }
     }
   }
@@ -124,11 +388,22 @@ function spill(ops: schema.Op[], at: int, code: string): bool {
   return at + 3 < ops.length && ops[at].code == opcode.LOAD && ops[at].n == 0 && ops[at + 1].code == opcode.CONST && ops[at + 2].code == opcode.BINARY && ops[at + 2].text == "+" && ops[at + 3].code == code
 }
 
-function prune(ops: schema.Op[], used: Map<int, bool>, subject: int): schema.Op[] {
-  if (used.has(-1) || ops.length < 2 || ops[0].code != opcode.LOAD || ops[0].n != subject || ops[1].code != opcode.SAVE) {
+function head(ops: schema.Op[], subject: int): int {
+  if (ops.length < 2 || ops[0].code != opcode.LOAD || ops[0].n != subject) {
+    return -1
+  }
+  if (ops[1].code == opcode.SAVE) {
+    return 2
+  }
+  return ops.length > 3 && ops[1].code == opcode.CONST && ops[2].code == opcode.BINARY && ops[2].text == "&" && ops[3].code == opcode.SAVE ? 4 : -1
+}
+
+function prune(ops: schema.Op[], used: Map<int, bool>, subject: int, forward: Map<string, string>): schema.Op[] {
+  const top = head(ops, subject)
+  if (used.has(-1) || top < 0) {
     return ops
   }
-  const held = ops[1].n
+  const held = ops[top - 1].n
   let kept: schema.Op[] = []
   let i = 0
   while (i < ops.length) {
@@ -139,23 +414,73 @@ function prune(ops: schema.Op[], used: Map<int, bool>, subject: int): schema.Op[
       i += 1
     }
   }
-  let size = -1
-  while (kept.length != size) {
-    size = kept.length
-    let aimed: Map<int, bool> = new Map()
+  return live(settle(kept, used, held, top), forward)
+}
+
+function settle(ops: schema.Op[], used: Map<int, bool>, held: int, top: int): schema.Op[] {
+  let end = top
+  let cases: Map<int, bool> = new Map()
+  while (end + 3 < ops.length && ops[end].code == opcode.LOAD && ops[end].n == held && ops[end + 1].code == opcode.CONST && ops[end + 2].code == opcode.BINARY && ops[end + 2].text == "!=" && ops[end + 3].code == opcode.ZERO) {
+    cases.set(ops[end + 1].n, true)
+    end += 4
+  }
+  if (end == top || end >= ops.length || ops[end].code != opcode.JUMP) {
+    return ops
+  }
+  for (const k of used.keys()) {
+    if (!cases.has(k)) {
+      return ops
+    }
+  }
+  let out: schema.Op[] = []
+  for (let i = 0; i < ops.length; i += 1) {
+    if (i == end - 4) {
+      out.push({ code: opcode.JUMP, n: ops[end - 1].n, text: "" })
+    } else if (i < end - 4 || i >= end) {
+      out.push(ops[i])
+    }
+  }
+  return out
+}
+
+function live(ops: schema.Op[], forward: Map<string, string>): schema.Op[] {
+  let kept = ops
+  let again = true
+  while (again) {
+    again = false
+    let aimed: bool[] = []
     for (const op of kept) {
-      if (op.code == opcode.JUMP || op.code == opcode.ZERO || op.code == opcode.CHECK) {
-        aimed.set(op.n, true)
+      if (op.n >= 0 && (op.code == opcode.JUMP || op.code == opcode.ZERO || op.code == opcode.CHECK)) {
+        while (aimed.length <= op.n) {
+          aimed.push(false)
+        }
+        aimed[op.n] = true
       }
     }
     let next: schema.Op[] = []
-    let live = true
-    for (const op of kept) {
-      live = live || op.code == opcode.LABEL && aimed.has(op.n)
-      if (live) {
-        next.push(op)
+    let on = true
+    for (let i = 0; i < kept.length; i += 1) {
+      const op = kept[i]
+      const code = op.code
+      if (code == opcode.LABEL) {
+        if (op.n >= 0 && op.n < aimed.length && aimed[op.n]) {
+          on = true
+          next.push(op)
+        } else {
+          again = again || next.length > 0 && next[next.length - 1].code == opcode.JUMP
+        }
+      } else if (on) {
+        if (code == opcode.JUMP && i + 1 < kept.length && kept[i + 1].code == opcode.LABEL && kept[i + 1].n == op.n) {
+          again = true
+        } else if (code == opcode.CALL) {
+          next.push(forward.has(op.text) ? { code: code, n: op.n, text: through(forward, op.text) } : op)
+        } else {
+          next.push(op)
+          on = code != opcode.JUMP && code != opcode.RETURN && code != opcode.RAISE
+        }
+      } else {
+        again = again || code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK || next.length > 0 && next[next.length - 1].code == opcode.JUMP
       }
-      live = live && op.code != opcode.JUMP && op.code != opcode.RETURN && op.code != opcode.RAISE
     }
     kept = next
   }

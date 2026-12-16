@@ -173,13 +173,8 @@ function close(fd: int): int {
 }
 
 function args(h: int, count: int, vector: int): int {
-  environment(h, count, vector)
-  return rt_args.vector(h, count, vector)
-}
-
-function environment(h: int, count: int, vector: int): int {
   store(h + layout.ENVIRONMENT, vector + 8 * count + 8)
-  return 0
+  return rt_args.vector(h, count, vector)
 }
 
 function randomFill(ptr: int, size: int): int {
@@ -191,7 +186,7 @@ function randomFill(ptr: int, size: int): int {
 }
 
 function retrying(n: int, a: int, b: int, c: int, d: int): int {
-  let result = syscall(n, a, b, c, d, 0, 0)
+  let result = INTERRUPTED
   while (result == INTERRUPTED) {
     result = syscall(n, a, b, c, d, 0, 0)
   }
