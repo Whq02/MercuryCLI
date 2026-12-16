@@ -1,2 +1,35 @@
 function program(t: schema.Tree, b: schema.Table): schema.Program {
+  let functions: schema.Piece[] = []
+  let shapes: schema.Shape[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN) {
+      let p: schema.Piece = {
+        name: b.byNode[root].target,
+        argc: ast.paramsParameters(t, ast.fnParams(t, root)).length,
+        slots: b.byNode[root].slot,
+        ops: [],
+        labels: 0,
+        breaks: [],
+        continues: []
+      }
+      emitstmt.walk(t, b, p, ast.fnBody(t, root))
+      ilist.number(p, 0)
+      ilist.finish(p)
+      functions.push(p)
+    } else if (t.nodes[root].tag == tag.TYPE_DECL) {
+      for (const arm of ast.typeDeclArms(t, root)) {
+        let keys: int[] = []
+        let heap: bool[] = []
+        for (const field of ast.armFields(t, arm)) {
+          const key = b.fields.get(t.nodes[field].text)
+          if (key != none) {
+            keys.push(key)
+            heap.push(typekey.heap(b.byNode[field].ty))
+          }
+        }
+        shapes.push({ id: arm, keys: keys, heap: heap })
+      }
+    }
+  }
+  return { functions: functions, shapes: shapes }
 }
