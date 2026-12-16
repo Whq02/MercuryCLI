@@ -71,12 +71,21 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       expressions.infer(t, b, s, ast.callStmtCall(t, id), "")
     case tag.FAIL_STMT:
       const named = ast.failStmtTypeNode(t, id)
-      const typeNode = named != -1 ? named : implied(t, b, s, ast.failStmtValue(t, id))
-      const arm = typeNode < 0 ? -1 : failure(t, b, typeNode, s.module)
-      if (arm != -1) {
-        b.byNode[id].ty = b.byNode[arm].ty
-        b.byNode[id].ref = arm
-        expressions.infer(t, b, s, ast.failStmtValue(t, id), b.byNode[arm].ty)
+      const raised = ast.failStmtValue(t, id)
+      if (named == -1 && t.nodes[raised].tag != tag.RECORD_LIT) {
+        const again = expressions.infer(t, b, s, raised, "")
+        for (const key of typekey.members(again)) {
+          record(t, b, raised, key)
+        }
+        b.byNode[id].ty = again
+      } else {
+        const typeNode = named != -1 ? named : implied(t, b, s, raised)
+        const arm = typeNode < 0 ? -1 : failure(t, b, typeNode, s.module)
+        if (arm != -1) {
+          b.byNode[id].ty = b.byNode[arm].ty
+          b.byNode[id].ref = arm
+          expressions.infer(t, b, s, raised, b.byNode[arm].ty)
+        }
       }
     case tag.TRY_STMT:
       attempt(t, b, s, id)
@@ -169,19 +178,35 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   let trial = s
   walk(t, b, trial, body)
   let joined = meld(null, flow(t, b, body), trial.narrow)
-  let caught: Map<int, bool> = new Map()
+  let caught: Map<string, bool> = new Map()
+  let last = false
   for (const handler of ast.tryStmtHandlers(t, id)) {
+    const listed = ast.catchTypes(t, handler)
+    if (last) {
+      diag.reject(t, b, handler, "put the catch without types last")
+      return
+    }
     let keys: string[] = []
-    for (const listed of ast.catchTypes(t, handler)) {
-      const arm = failure(t, b, listed, s.module)
-      if (arm == -1 || caught.has(arm)) {
-        diag.reject(t, b, listed, "catch each failure type once in a try")
+    for (const each of listed) {
+      const arm = failure(t, b, each, s.module)
+      if (arm == -1 || caught.has(b.byNode[arm].ty)) {
+        diag.reject(t, b, each, "catch each failure type once in a try")
         return
       }
-      caught.set(arm, true)
-      b.byNode[listed].ty = b.byNode[arm].ty
-      b.byNode[listed].ref = arm
+      caught.set(b.byNode[arm].ty, true)
+      b.byNode[each].ty = b.byNode[arm].ty
+      b.byNode[each].ref = arm
       keys.push(b.byNode[arm].ty)
+    }
+    if (listed.length == 0) {
+      let found: Map<string, bool> = new Map()
+      needs.raised(t, b, body, found)
+      for (const key of found.keys()) {
+        if (!caught.has(key)) {
+          keys.push(key)
+        }
+      }
+      last = true
     }
     let inner = entry
     scopes.bind(t, b, inner, handler, keys.join(" or "))
@@ -215,12 +240,15 @@ function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: in
 }
 
 function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: string): int {
-  const ty = typekey.resolve(t, b, typeNode, module)
+  return record(t, b, typeNode, typekey.resolve(t, b, typeNode, module))
+}
+
+function record(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int {
   const decl = b.symbols.get(ty)
   if (decl != null && ast.typeDeclArms(t, decl).length == 1 && typekey.labels(t, b, ty).length == 0) {
     return ast.typeDeclArms(t, decl)[0]
   }
-  diag.reject(t, b, typeNode, `fail and catch take only a one-arm record type; ${ty} is not one`)
+  diag.reject(t, b, id, `fail and catch take only a one-arm record type; ${ty} is not one`)
   return -1
 }
 

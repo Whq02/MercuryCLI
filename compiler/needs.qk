@@ -24,8 +24,8 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
   if (kind == tag.TRY_STMT) {
     let inner = allowed
     for (const handler of ast.tryStmtHandlers(t, id)) {
-      for (const listed of ast.catchTypes(t, handler)) {
-        inner.set(b.byNode[listed].ty, true)
+      for (const key of typekey.members(b.byNode[handler].ty)) {
+        inner.set(key, true)
       }
     }
     walk(t, b, fn, inner, ast.tryStmtBody(t, id))
@@ -34,14 +34,64 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
     }
     return
   }
-  if (kind == tag.FAIL_STMT) {
-    cover(t, b, fn, allowed, id, ast.failStmtTypeNode(t, id), b.byNode[id].ty)
-  } else if (kind == tag.CALL) {
+  if (kind == tag.CALL) {
     inspect(t, b, fn, allowed, id)
+  }
+  if (kind == tag.CALL || kind == tag.FAIL_STMT) {
+    for (const failure of thrown(t, b, id)) {
+      cover(t, b, fn, allowed, id, failure)
+    }
   }
   for (const kid of parts(t, id)) {
     walk(t, b, fn, allowed, kid)
   }
+}
+
+function raised(t: schema.Tree, mut b: schema.Table, id: int, mut found: Map<string, bool>) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.TRY_STMT) {
+    let inner: Map<string, bool> = new Map()
+    raised(t, b, ast.tryStmtBody(t, id), inner)
+    for (const handler of ast.tryStmtHandlers(t, id)) {
+      for (const key of typekey.members(b.byNode[handler].ty)) {
+        inner.delete(key)
+      }
+    }
+    for (const key of inner.keys()) {
+      found.set(key, true)
+    }
+    for (const handler of ast.tryStmtHandlers(t, id)) {
+      raised(t, b, ast.catchBody(t, handler), found)
+    }
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.CALL || kind == tag.FAIL_STMT) {
+    for (const key of thrown(t, b, id)) {
+      found.set(key, true)
+    }
+  }
+  for (const kid of parts(t, id)) {
+    raised(t, b, kid, found)
+  }
+}
+
+function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
+  if (t.nodes[id].tag == tag.FAIL_STMT) {
+    return typekey.members(b.byNode[id].ty)
+  }
+  let found: string[] = []
+  const callee = b.byNode[id].ref
+  const name = callee < 0 ? raiser(b.byNode[id].target) : ""
+  const source = callee >= 0 ? callee : name == "" ? -1 : bindings.symbol(t, b, id, name)
+  if (source >= 0) {
+    for (const failed of ast.fnFailures(t, source)) {
+      found.push(b.byNode[failed].ty)
+    }
+  }
+  return found
 }
 
 function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
@@ -50,24 +100,12 @@ function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<stri
     const need = doorFor(b.byNode[id].target)
     if (need != "") {
       demand(t, b, fn, allowed, id, need)
-      const name = raiser(b.byNode[id].target)
-      if (name != "") {
-        const raised = bindings.symbol(t, b, id, name)
-        if (raised >= 0) {
-          for (const failed of ast.fnFailures(t, raised)) {
-            cover(t, b, fn, allowed, id, failed, b.byNode[failed].ty)
-          }
-        }
-      }
     }
   } else if (runtime(t, callee) && !runtime(t, fn)) {
     diag.reject(t, b, id, `call ${b.byNode[id].target} only from rt_ files`)
   } else {
     for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, callee))) {
       demand(t, b, fn, allowed, id, t.nodes[door].text)
-    }
-    for (const failed of ast.fnFailures(t, callee)) {
-      cover(t, b, fn, allowed, id, failed, b.byNode[failed].ty)
     }
   }
 }
@@ -115,9 +153,12 @@ function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<strin
   }
 }
 
-function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, spelling: int, failure: string) {
+function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, failure: string) {
   if (!allowed.has(failure)) {
-    const name = failure.startsWith("rt_files.") ? "files." + t.nodes[spelling].text : failure.startsWith("rt_netfail.") ? "network." + t.nodes[spelling].text : bindings.moduleOf(t, spelling) == bindings.moduleOf(t, fn) ? t.nodes[spelling].text : failure
+    const dot = failure.indexOf(".")
+    const module = failure.slice(0, dot)
+    const rest = failure.slice(dot, failure.length)
+    const name = module == "rt_files" ? "files" + rest : module == "rt_netfail" ? "network" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
     diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", ast.fnFailures(t, fn).length, name)}`)
   }
 }

@@ -40,13 +40,8 @@ function lowered(t: schema.Tree, b: schema.Table, mut wanted: string[], fn: int)
   const argc = start && params.length > 1 ? 1 : params.length
   let p = piece(start ? "main.main" : b.byNode[fn].target, argc, b.byNode[fn].slot)
   const failures: int[] = start ? ast.fnFailures(t, fn) : []
-  if (start && params.length > 0 && b.byNode[params[0]].ty == typekey.STRING) {
-    for (let k = params.length - 1; k >= 0; k -= 1) {
-      ilist.load(p, 0)
-      ilist.number(p, k)
-      ilist.call(p, "rt_list.get", 2)
-      ilist.save(p, k)
-    }
+  if (start) {
+    adapt(t, b, p, params)
   }
   if (failures.length > 0) {
     const outer = ilist.label(p)
@@ -69,6 +64,81 @@ function lowered(t: schema.Tree, b: schema.Table, mut wanted: string[], fn: int)
     dispatch(t, b, p, wanted, decls, payload, true)
   }
   return p
+}
+
+function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int[]) {
+  const n = params.length
+  const rest = n > 0 && b.byNode[params[n - 1]].ty == typekey.list(typekey.STRING)
+  if (n == 0 || rest && n == 1) {
+    return
+  }
+  const usage = ilist.label(p)
+  const ready = ilist.label(p)
+  let line = ""
+  ilist.load(p, 0)
+  emitexpr.raw(p, layout.LENGTH)
+  ilist.number(p, rest ? n - 1 : n)
+  ilist.binary(p, rest ? ">=" : "==")
+  ilist.zero(p, usage)
+  for (let k = n - 1; k >= 0; k -= 1) {
+    const ty = b.byNode[params[k]].ty
+    let word = t.nodes[params[k]].text
+    if (rest && k == n - 1) {
+      ilist.heap(p)
+      ilist.load(p, 0)
+      ilist.number(p, k)
+      ilist.number(p, 0x7fffffffffffffff)
+      ilist.call(p, "rt_sequence.slice", 4)
+      ilist.save(p, k)
+      word = word + "..."
+    } else if (ty == typekey.INT) {
+      ilist.heap(p)
+      item(p, k)
+      ilist.call(p, "rt_num.parse", 2)
+      ilist.save(p, k)
+      ilist.load(p, k)
+      ilist.zero(p, usage)
+      ilist.load(p, k)
+      emitexpr.raw(p, layout.FIELDS)
+      ilist.save(p, k)
+    } else {
+      item(p, k)
+      ilist.save(p, k)
+      const labels = typekey.labels(t, b, ty)
+      if (labels.length > 0) {
+        const ok = ilist.label(p)
+        let choices: string[] = []
+        for (const label of labels) {
+          ilist.load(p, k)
+          emitexpr.stringValue(p, t.nodes[label].text)
+          ilist.call(p, "rt_text.compare", 2)
+          ilist.zero(p, ok)
+          choices.push(t.nodes[label].text)
+        }
+        ilist.jump(p, usage)
+        ilist.here(p, ok)
+        word = word + ":" + choices.join("|")
+      }
+    }
+    line = " " + word + line
+  }
+  ilist.jump(p, ready)
+  ilist.here(p, usage)
+  ilist.heap(p)
+  ilist.number(p, 5)
+  emitexpr.stringValue(p, "usage:" + line)
+  ilist.number(p, 0)
+  ilist.call(p, "rt_door.call", 4)
+  ilist.drop(p)
+  ilist.number(p, 2)
+  ilist.finish(p)
+  ilist.here(p, ready)
+}
+
+function item(mut p: schema.Piece, k: int) {
+  ilist.load(p, 0)
+  ilist.number(p, k)
+  ilist.call(p, "rt_list.get", 2)
 }
 
 function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted: string[], decls: int[], slot: int, top: bool) {

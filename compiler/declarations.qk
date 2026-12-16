@@ -112,10 +112,11 @@ function entryPoint(t: schema.Tree, mut b: schema.Table, build: bool) {
     return
   }
   const params = ast.paramsParameters(t, ast.fnParams(t, found))
-  for (const param of params) {
-    const ty = b.byNode[param].ty
-    if (t.nodes[param].tag != tag.PARAM || (ty != typekey.STRING && (params.length > 1 || ty != typekey.list(typekey.STRING)))) {
-      diag.reject(t, b, param, "give main no parameters, args: string[] or strings")
+  for (let k = 0; k < params.length; k += 1) {
+    const ty = b.byNode[params[k]].ty
+    const rest = k == params.length - 1 && ty == typekey.list(typekey.STRING)
+    if (t.nodes[params[k]].tag != tag.PARAM || (!rest && ty != typekey.STRING && ty != typekey.INT && typekey.labels(t, b, ty).length == 0)) {
+      diag.reject(t, b, params[k], "give main string, int or label parameters, and a string[] only last")
     }
   }
   if (b.byNode[found].ty != typekey.INT && b.byNode[found].ty != typekey.VOID) {

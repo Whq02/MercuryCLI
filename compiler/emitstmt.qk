@@ -72,12 +72,15 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.dup(p)
     ilist.save(p, b.byNode[clause].slot)
     ilist.number(p, 0)
-    for (const listed of ast.catchTypes(t, clause)) {
-      ilist.load(p, b.byNode[clause].slot)
-      ilist.read(p)
-      ilist.shape(p, b.byNode[listed].ref)
-      ilist.binary(p, "==")
-      ilist.binary(p, "|")
+    for (const key of typekey.members(b.byNode[clause].ty)) {
+      const decl = b.symbols.get(key)
+      if (decl != null) {
+        ilist.load(p, b.byNode[clause].slot)
+        ilist.read(p)
+        ilist.shape(p, ast.typeDeclArms(t, decl)[0])
+        ilist.binary(p, "==")
+        ilist.binary(p, "|")
+      }
     }
     ilist.zero(p, next)
     ilist.drop(p)

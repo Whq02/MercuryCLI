@@ -135,6 +135,10 @@ function record(t: schema.Tree, mut b: schema.Table, module: string, spelling: s
   return key
 }
 
+function members(key: string): string[] {
+  return key == "" ? [] : key.split(" or ")
+}
+
 function base(name: string): string {
   return absent(name) ? name.slice(0, name.length - 5) : name
 }
