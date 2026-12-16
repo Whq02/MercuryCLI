@@ -1,0 +1,92 @@
+function host(name: string): string | null {
+  if (name.length == 0 || name.length > 254) {
+    return null
+  }
+  const end = name[name.length - 1] == "." ? name.length - 1 : name.length
+  let bytes: int[] = []
+  let text: string[] = []
+  for (let i = 0; i < end; i += 1) {
+    const c = name.charCodeAt(i)
+    bytes.push(c)
+    text.push(String.fromCharCode(c >= 65 && c <= 90 ? c + 32 : c))
+  }
+  return domain(bytes, 0, end) ? text.join("") : null
+}
+
+function domain(bytes: int[], start: int, end: int): bool {
+  if (end - start > 253) {
+    return false
+  }
+  let label = start
+  for (let i = start; i < end; i += 1) {
+    const c = bytes[i]
+    if (c == 46) {
+      if (i == label || bytes[i - 1] == 45) {
+        return false
+      }
+      label = i + 1
+    } else if (i - label >= 63 || !((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || (c == 45 && i > label))) {
+      return false
+    }
+  }
+  return label > start && label < end && bytes[end - 1] != 45 && !numeric(bytes, label, end)
+}
+
+function numeric(bytes: int[], start: int, end: int): bool {
+  const hex = end - start >= 2 && bytes[start] == 48 && (bytes[start + 1] == 120 || bytes[start + 1] == 88)
+  for (let i = hex ? start + 2 : start; i < end; i += 1) {
+    const c = bytes[i]
+    if (!(c >= 48 && c <= 57) && !(hex && ((c >= 97 && c <= 102) || (c >= 65 && c <= 70)))) {
+      return false
+    }
+  }
+  return true
+}
+
+function equal(bytes: int[], start: int, end: int, text: string): bool {
+  if (end - start != text.length) {
+    return false
+  }
+  for (let i = start; i < end; i += 1) {
+    const c = bytes[i]
+    if ((c >= 65 && c <= 90 ? c + 32 : c) != text.charCodeAt(i - start)) {
+      return false
+    }
+  }
+  return true
+}
+
+function matches(name: string, san: int[]): bool {
+  const reference = host(name)
+  if (reference == null) {
+    return false
+  }
+  const names = der.read(san, 0, san.length)
+  if (names == null || names.tag != 0x30 || names.end != san.length) {
+    return false
+  }
+  const suffix = reference.slice(reference.indexOf(".") + 1, reference.length)
+  let matched = false
+  let at = names.start
+  while (at < names.end) {
+    const entry = der.read(san, at, names.end)
+    if (entry == null) {
+      return false
+    }
+    const size = entry.end - entry.start
+    if (entry.tag == 0x82) {
+      const wildcard = size >= 2 && san[entry.start] == 42 && san[entry.start + 1] == 46
+      const start = wildcard ? entry.start + 2 : entry.start
+      if (size > 253 || !domain(san, start, entry.end)) {
+        return false
+      }
+      if (equal(san, start, entry.end, wildcard ? suffix : reference)) {
+        matched = true
+      }
+    } else if (entry.tag != 0x87 || (size != 4 && size != 16)) {
+      return false
+    }
+    at = entry.end
+  }
+  return matched
+}
