@@ -1,5 +1,300 @@
 function check(t: schema.Tree, mut b: schema.Table) {
+  for (const id of t.roots) {
+    if (t.nodes[id].tag == tag.FN && b.error == "") {
+      let s = scopes.begin(t, b, id)
+      walk(t, b, s, ast.fnBody(t, id))
+      if (ast.fnResult(t, id) != -1 && !ends(t, ast.fnBody(t, id))) {
+        diag.reject(t, b, id, "end every path through this function with a return")
+      }
+    }
+  }
 }
 
 function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  if (id == -1 || b.error != "") {
+    return
+  }
+  switch (t.nodes[id].tag) {
+    case tag.BLOCK:
+      let inner = s
+      for (const item of ast.blockStatements(t, id)) {
+        walk(t, b, inner, item)
+      }
+      s.narrow = inner.narrow
+    case tag.LET_DECL:
+      declare(t, b, s, id, ast.letDeclAnnotation(t, id), ast.letDeclValue(t, id))
+    case tag.CONST_DECL:
+      declare(t, b, s, id, ast.constDeclAnnotation(t, id), ast.constDeclValue(t, id))
+    case tag.ASSIGN:
+      assign(t, b, s, id)
+    case tag.IF_STMT:
+      fork(t, b, s, id)
+    case tag.WHILE_STMT:
+      settle(t, b, s, id)
+      repeat(t, b, s, ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id))
+    case tag.FOR_STMT:
+      settle(t, b, s, id)
+      let head = s
+      walk(t, b, head, ast.forStmtInit(t, id))
+      repeat(t, b, head, ast.forStmtCondition(t, id), ast.forStmtBody(t, id))
+      walk(t, b, head, ast.forStmtStep(t, id))
+    case tag.FOR_OF:
+      each(t, b, s, id)
+    case tag.SWITCH_STMT:
+      choose(t, b, s, id)
+    case tag.BREAK_STMT:
+      if (s.loops == 0 && s.switches == 0) {
+        diag.reject(t, b, id, "put break inside a loop or a switch")
+      }
+    case tag.CONTINUE_STMT:
+      if (s.loops == 0) {
+        diag.reject(t, b, id, "put continue inside a loop")
+      }
+    case tag.RETURN_STMT:
+      const value = ast.returnStmtValue(t, id)
+      if (ast.fnResult(t, s.fn) == -1) {
+        if (value != -1) {
+          diag.reject(t, b, value, "return no value from a function without a result type")
+        }
+      } else if (value == -1) {
+        diag.reject(t, b, id, "return a value of the result type")
+      } else {
+        expressions.infer(t, b, s, value, b.byNode[s.fn].ty)
+      }
+    case tag.CALL_STMT:
+      expressions.infer(t, b, s, ast.callStmtCall(t, id), "")
+  }
+}
+
+function declare(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int, value: int) {
+  let ty = ""
+  if (annotation == -1) {
+    ty = expressions.infer(t, b, s, value, "")
+  } else {
+    ty = typekey.resolve(t, b, annotation, s.module)
+    expressions.infer(t, b, s, value, ty)
+  }
+  if (ty == typekey.VOID) {
+    diag.reject(t, b, value, "keep only a call that returns a value")
+  } else if (ty == typekey.NONE) {
+    diag.reject(t, b, value, "write the type, as in let x: T | none = none")
+  }
+  if (b.error == "") {
+    scopes.bind(t, b, s, id, ty)
+  }
+}
+
+function assign(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const destination = ast.assignDestination(t, id)
+  const ty = place.writable(t, b, s, destination, false)
+  const op = t.nodes[id].text
+  if (op != "=" && ty != typekey.INT && (op != "+=" || ty != typekey.STRING)) {
+    diag.reject(t, b, id, "use += on an int or a string, and -= or *= on an int")
+  }
+  const actual = expressions.infer(t, b, s, ast.assignValue(t, id), ty)
+  if (b.error == "" && t.nodes[destination].tag == tag.NAME) {
+    if (typekey.form(ty) == typekey.OPTIONAL && actual == typekey.base(ty)) {
+      s.narrow.set(b.byNode[destination].ref, actual)
+    } else {
+      s.narrow.delete(b.byNode[destination].ref)
+    }
+  }
+}
+
+function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const condition = ast.ifStmtCondition(t, id)
+  const yesBody = ast.ifStmtThenBody(t, id)
+  const noBody = ast.ifStmtElseBody(t, id)
+  expressions.infer(t, b, s, condition, typekey.BOOL)
+  if (b.error != "") {
+    return
+  }
+  let yes = scopes.branch(t, b, s, condition, true)
+  let no = scopes.branch(t, b, s, condition, false)
+  walk(t, b, yes, yesBody)
+  walk(t, b, no, noBody)
+  const yesEnds = ends(t, yesBody)
+  const noEnds = ends(t, noBody)
+  if (!yesEnds && !noEnds) {
+    s.narrow = meet(yes.narrow, no.narrow)
+  } else if (!noEnds) {
+    s.narrow = no.narrow
+  } else if (!yesEnds) {
+    s.narrow = yes.narrow
+  }
+}
+
+function repeat(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
+  expressions.infer(t, b, s, condition, typekey.BOOL)
+  if (b.error == "") {
+    let inner = scopes.branch(t, b, s, condition, true)
+    inner.loops += 1
+    walk(t, b, inner, body)
+  }
+}
+
+function each(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const iterable = ast.forOfIterable(t, id)
+  const ty = expressions.infer(t, b, s, iterable, "")
+  if (b.error != "") {
+    return
+  }
+  if (typekey.form(ty) != typekey.LIST) {
+    diag.reject(t, b, iterable, "loop with for of over a list")
+    return
+  }
+  settle(t, b, s, id)
+  let inner = s
+  inner.loops += 1
+  scopes.bind(t, b, inner, id, typekey.element(ty))
+  walk(t, b, inner, ast.forOfBody(t, id))
+}
+
+function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const subject = ast.switchStmtSubject(t, id)
+  const ty = expressions.infer(t, b, s, subject, "")
+  if (b.error != "") {
+    return
+  }
+  if (!typekey.scalar(ty) && ty != typekey.STRING) {
+    diag.reject(t, b, subject, "switch on an int, a bool or a string")
+    return
+  }
+  settle(t, b, s, id)
+  let fallback = false
+  for (const option of ast.switchStmtCases(t, id)) {
+    const match = ast.caseStmtMatch(t, option)
+    if (match == -1) {
+      if (fallback) {
+        diag.reject(t, b, option, "keep one default in a switch")
+      }
+      fallback = true
+    } else {
+      expressions.infer(t, b, s, match, ty)
+    }
+    let inner = s
+    inner.switches += 1
+    walk(t, b, inner, ast.caseStmtBody(t, option))
+  }
+}
+
+function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
+  if (id == -1) {
+    return
+  }
+  if (t.nodes[id].tag == tag.ASSIGN) {
+    forget(t, s, ast.assignDestination(t, id))
+  } else if (t.nodes[id].tag == tag.CALL) {
+    const callee = target(t, b, s, ast.callCallee(t, id))
+    if (callee != -1) {
+      const params = ast.paramsParameters(t, ast.fnParams(t, callee))
+      const args = ast.callArguments(t, id)
+      for (let i = 0; i < args.length && i < params.length; i += 1) {
+        if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
+          forget(t, s, args[i])
+        }
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    settle(t, b, s, kid)
+  }
+}
+
+function forget(t: schema.Tree, mut s: schema.Scope, id: int) {
+  if (t.nodes[id].tag == tag.NAME) {
+    const declared = s.names.get(t.nodes[id].text)
+    if (declared != none) {
+      s.narrow.delete(declared)
+    }
+  }
+}
+
+function target(t: schema.Tree, b: schema.Table, s: schema.Scope, callee: int): int {
+  let home = s.module
+  if (t.nodes[callee].tag == tag.MEMBER) {
+    const receiver = ast.memberReceiver(t, callee)
+    if (t.nodes[receiver].tag != tag.NAME) {
+      return -1
+    }
+    home = t.nodes[receiver].text
+  } else if (t.nodes[callee].tag != tag.NAME) {
+    return -1
+  }
+  const found = b.symbols.get(typekey.named(home, t.nodes[callee].text))
+  if (found == none) {
+    return -1
+  }
+  return t.nodes[found].tag == tag.FN ? found : -1
+}
+
+function meet(left: Map<int, string>, right: Map<int, string>): Map<int, string> {
+  let both: Map<int, string> = new Map()
+  for (const key of left.keys()) {
+    const mine = left.get(key)
+    const theirs = right.get(key)
+    if (mine != none && theirs != none) {
+      if (mine == theirs) {
+        both.set(key, mine)
+      }
+    }
+  }
+  return both
+}
+
+function ends(t: schema.Tree, id: int): bool {
+  if (id == -1) {
+    return false
+  }
+  switch (t.nodes[id].tag) {
+    case tag.RETURN_STMT:
+    case tag.BREAK_STMT:
+    case tag.CONTINUE_STMT:
+      return true
+    case tag.BLOCK:
+      for (const item of ast.blockStatements(t, id)) {
+        if (ends(t, item)) {
+          return true
+        }
+      }
+    case tag.IF_STMT:
+      return ends(t, ast.ifStmtThenBody(t, id)) && ends(t, ast.ifStmtElseBody(t, id))
+    case tag.WHILE_STMT:
+      const condition = ast.whileStmtCondition(t, id)
+      return t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true" && !breaks(t, ast.whileStmtBody(t, id))
+    case tag.SWITCH_STMT:
+      let fallback = false
+      let last = false
+      for (const option of ast.switchStmtCases(t, id)) {
+        const body = ast.caseStmtBody(t, option)
+        last = ends(t, body)
+        if (breaks(t, body) || (!last && ast.blockStatements(t, body).length > 0)) {
+          return false
+        }
+        if (ast.caseStmtMatch(t, option) == -1) {
+          fallback = true
+        }
+      }
+      return fallback && last
+  }
+  return false
+}
+
+function breaks(t: schema.Tree, id: int): bool {
+  if (id == -1) {
+    return false
+  }
+  switch (t.nodes[id].tag) {
+    case tag.BREAK_STMT:
+      return true
+    case tag.BLOCK:
+      for (const item of ast.blockStatements(t, id)) {
+        if (breaks(t, item)) {
+          return true
+        }
+      }
+    case tag.IF_STMT:
+      return breaks(t, ast.ifStmtThenBody(t, id)) || breaks(t, ast.ifStmtElseBody(t, id))
+  }
+  return false
 }
