@@ -1,3 +1,5 @@
+const GET_SYSTEM_TIME = 28
+const SLEEP = 32
 const VIRTUAL_ALLOC = 0
 const EXIT_PROCESS = 1
 const GET_STD_HANDLE = 2
@@ -140,4 +142,15 @@ function done(ok: int): int {
     return failure()
   }
   return 0
+}
+
+function now(h: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  syscall(GET_SYSTEM_TIME, cell, 0, 0, 0, 0, 0)
+  return load(cell) / 10000 - 11644473600000
+}
+
+function pause(h: int, ms: int): int {
+  syscall(SLEEP, ms, 0, 0, 0, 0, 0)
+  return now(h)
 }

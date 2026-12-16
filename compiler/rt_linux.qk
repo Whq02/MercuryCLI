@@ -1,3 +1,6 @@
+const TIME = 0x7100e4
+const WALL = 0
+const NAP = 0x650023
 const READ = 0x3f0000
 const WRITE = 0x400001
 const OPEN = 0x380101
@@ -98,4 +101,22 @@ function jobSync(fd: int): int {
 
 function jobTrim(fd: int, size: int): int {
   return retrying(TRUNCATE, fd, size, 0, 0)
+}
+
+function now(h: int): int {
+  return millis(h, WALL)
+}
+
+function millis(h: int, source: int): int {
+  const time = rt_heap.alloc(h, 16)
+  syscall(TIME, source, time, 0, 0, 0, 0)
+  return load(time) * 1000 + load(time + 8) / 1000000
+}
+
+function pause(h: int, ms: int): int {
+  const time = rt_heap.alloc(h, 16)
+  store(time, ms / 1000)
+  store(time + 8, ms % 1000 * 1000000)
+  syscall(NAP, time, 0, 0, 0, 0, 0)
+  return now(h)
 }

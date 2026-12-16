@@ -1,5 +1,5 @@
 function names(): string[] {
-  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", "", "WSAStartup", "getaddrinfo", "freeaddrinfo", "socket", "ioctlsocket", "connect", "select", "send", "recv", "closesocket", "setsockopt", "getsockopt", "", "GetSystemTimePreciseAsFileTime", "FlushFileBuffers", "SetFilePointerEx", "SetEndOfFile", ""]
+  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", "", "WSAStartup", "getaddrinfo", "freeaddrinfo", "socket", "ioctlsocket", "connect", "select", "send", "recv", "closesocket", "setsockopt", "getsockopt", "", "GetSystemTimePreciseAsFileTime", "FlushFileBuffers", "SetFilePointerEx", "SetEndOfFile", "Sleep", ""]
 }
 
 function library(index: int): string {

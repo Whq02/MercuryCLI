@@ -66,13 +66,16 @@ function runtime(t: schema.Tree, id: int): bool {
 }
 
 function doorFor(target: string): string {
+  if (target == builtin.NOW || target == builtin.SLEEP) {
+    return "clock"
+  }
   if (target == builtin.RANDOM) {
     return "random"
   }
   if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
     return "files"
   }
-  if (target == builtin.PRINT || target == builtin.ERROR) {
+  if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW) {
     return "screen"
   }
   return ""

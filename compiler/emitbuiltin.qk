@@ -81,6 +81,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 5)
     case builtin.RANDOM:
       door(t, b, p, id, 6)
+    case builtin.NOW:
+      door(t, b, p, id, 11)
+    case builtin.SLEEP:
+      door(t, b, p, id, 12)
+    case builtin.SHOW:
+      door(t, b, p, id, 15)
   }
 }
 
@@ -102,7 +108,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
   ilist.heap(p)
   ilist.number(p, op)
   operands(t, b, p, id)
-  if (ast.callArguments(t, id).length == 1) {
+  for (let i = ast.callArguments(t, id).length; i < 2; i += 1) {
     ilist.number(p, 0)
   }
   runtime(p, "rt_door", "call", 4)

@@ -1,0 +1,10 @@
+const LONGEST = 0x7fffffff
+
+function sleep(h: int, ms: int): int {
+  const end = rt_os.now(h) + ms
+  let left = ms
+  while (left > 0) {
+    left = end - rt_os.pause(h, left < LONGEST ? left : LONGEST)
+  }
+  return 0
+}

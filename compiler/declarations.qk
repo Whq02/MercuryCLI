@@ -62,8 +62,8 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   unique(t, b, doors, "door")
   for (const door of doors) {
     const word = t.nodes[door].text
-    if (word != "files" && word != "random" && word != "screen") {
-      diag.reject(t, b, door, `uses takes only files, random and screen, not ${word}`)
+    if (methods.DOORS.indexOf(" " + word + " ") < 0) {
+      diag.reject(t, b, door, `uses takes files, screen, random, network, clock or shell, not ${word}`)
     }
   }
   for (const failure of ast.fnFailures(t, id)) {

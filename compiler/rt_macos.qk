@@ -75,3 +75,14 @@ function jobSync(fd: int): int {
 function jobTrim(fd: int, size: int): int {
   return retry(201, fd, size, 0)
 }
+
+function now(h: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  syscall(116, cell, 0, 0, 0, 0, 0)
+  return load(cell) * 1000 + (load(cell + 8) & 0xffffffff) / 1000
+}
+
+function pause(h: int, ms: int): int {
+  syscall(230, 0, 0, ms, 0, 0, 0)
+  return now(h)
+}

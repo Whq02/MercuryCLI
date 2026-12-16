@@ -4,6 +4,9 @@ const WRITE_PROGRAM = 3
 const PRINT = 4
 const ERROR = 5
 const RANDOM = 6
+const NOW = 11
+const SLEEP = 12
+const SHOW = 15
 
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
   return rt_job.door(h, operation, a, b)
@@ -23,6 +26,12 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_stream.line(h, 2, a)
     case RANDOM:
       return rt_random.bytes(h, a)
+    case NOW:
+      return rt_os.now(h)
+    case SLEEP:
+      return rt_clock.sleep(h, a)
+    case SHOW:
+      return rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH))
   }
   return rt_fail.stop(1)
 }
