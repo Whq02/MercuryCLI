@@ -74,3 +74,20 @@
 :out G #8 + q ;
 :emit out D image #4000000 + #3 - L #0 = [ #2 fail ] !a @a v @a #4 + G #8 + s ;
 :put out D image #4000000 + L #0 = [ #2 fail ] !a @a c @a #1 + G #8 + s ;
+
+:lineat
+ source + !z G #b0 + q !p G #b8 + q !l
+ @p source L @z @p L ~ [ source !p #1 !l ]
+ (
+  @p @z L [ @p b #a = [ @l #1 + !l ] @p #1 + !p #1 | #0 ]
+ )
+ @p G #b0 + s @l G #b8 + s @l
+;
+
+:siteat
+ lineat !l G #58 + q !p @p !z ( @z b [ @z #1 + !z #1 | #0 ] ) @z @p - !n
+ #10000060 emit #f908c280 emit @n #3 + #2 > #3 + #14000000 ~ emit
+ @l emit @n emit @p out @n copy out @n + #3 + #fffffffffffffffc & G #8 + s
+;
+
+:site G #68 + q siteat ;
