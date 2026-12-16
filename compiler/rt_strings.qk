@@ -2,45 +2,44 @@ function split(h: int, text: int, sep: int, limit: int): int {
   const most = limit & 0xffffffff
   const gap = load(sep + layout.LENGTH)
   const size = load(text + layout.LENGTH)
-  const out = rt_list.make(h, 1, 0)
-  let start = text + layout.TEXT
-  if (gap == 0) {
-    const stop = start + (size < most ? size : most)
-    while (start < stop) {
-      rt_list.push(h, out, rt_search.character(h, load8(start)))
-      start += 1
-    }
-    return out
-  }
-  if (most == 0) {
-    return out
-  }
-  const end = start + size
+  const base = text + layout.TEXT
   const first = load8(sep + layout.TEXT)
-  let at = start
-  let kept = 0
-  while (at <= end - gap) {
-    if (load8(at) == first && rt_bytes.compare(at, sep + layout.TEXT, gap) == 0) {
-      rt_list.push(h, out, rt_text.from(h, start, at - start))
-      kept += 1
-      if (kept == most) {
-        return out
-      }
-      at += gap
-      start = at
-    } else {
+  const last = size - gap
+  const out = rt_list.make(h, 1, 0)
+  let count = gap > 0 ? 0 : size < most ? size : most
+  let items = rt_list.room(h, out, count)
+  let start = 0
+  while (gap > 0 && count < most && start <= size) {
+    const stop = start + 12 < last ? start + 12 : last + 1
+    let at = start
+    while (at < stop && (load8(base + at) != first || gap > 1 && rt_bytes.compare(base + at, sep + layout.TEXT, gap) != 0)) {
       at += 1
     }
+    if (at == stop && at <= last) {
+      at = rt_search.findFrom(text, sep, at)
+    }
+    if (at < 0 || at > last) {
+      at = size
+    }
+    if (count == load(out + layout.CAPACITY)) {
+      items = rt_list.room(h, out, count + 1)
+    }
+    store(items + count * 8, at)
+    count += 1
+    start = at + gap
   }
-  rt_list.push(h, out, rt_text.from(h, start, end - start))
+  start = 0
+  let i = 0
+  while (i < count) {
+    const end = gap > 0 ? load(items + i * 8) : i + 1
+    store(items + i * 8, rt_share.mark(gap > 0 ? rt_text.from(h, base + start, end - start) : rt_search.character(h, load8(base + i))))
+    start = end + gap
+    i += 1
+  }
+  store(out + layout.LENGTH, count)
   return out
 }
 
 function ends(text: int, suffix: int): int {
-  const size = load(suffix + layout.LENGTH)
-  const at = load(text + layout.LENGTH) - size
-  if (at >= 0 && rt_bytes.compare(text + layout.TEXT + at, suffix + layout.TEXT, size) == 0) {
-    return 1
-  }
-  return 0
+  return rt_search.startsAt(text, suffix, load(text + layout.LENGTH) - load(suffix + layout.LENGTH))
 }
