@@ -1,3 +1,15 @@
+function spawned(command: string): Output uses shell {
+  return shell.run(command)
+}
+
+function spawnedWithin(command: string, ms: int): Output uses shell fails TimedOut {
+  return shell.run(command, { timeout: ms })
+}
+
+function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut {
+  return spawnedWithin(command, ms)
+}
+
 type Output = { code: int, stdout: string, stderr: string }
 
 type NotStarted = { command: string, code: int }

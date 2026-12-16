@@ -20,7 +20,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (t.nodes[id].kids.length == 2) {
     expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
   }
-  const decl = t.nodes[operand].ref
+  const decl = spawned(t, b, operand)
   if (decl < 0 || t.nodes[decl].tag != tag.FN || s.module.startsWith("rt_")) {
     diag.reject(t, b, operand, "spawn a call to a function the tree declares")
     return ""
@@ -69,4 +69,27 @@ function listed(t: schema.Tree, decl: int): string {
   }
   keys = typekey.sorted(keys)
   return keys.length == 0 ? "" : FAILS + keys.join(OR)
+}
+
+function spawned(mut t: schema.Tree, mut b: schema.Table, call: int): int {
+  const target = t.nodes[call].target
+  const kids = t.nodes[call].kids
+  const timed = target == "#shell.run.timed" && kids.length == 3 && (t.nodes[kids[2]].tag != tag.RECORD_LIT || t.nodes[kids[2]].kids.length == 1)
+  if (!timed && (target != "#shell.run" || kids.length != 2)) {
+    return t.nodes[call].ref
+  }
+  const limit = timed ? methods.entry(t, kids[2], methods.LIMITS) : -1
+  const earlier = timed && limit < kids[1]
+  const name = !timed ? "spawned" : earlier ? "spawnedFor" : "spawnedWithin"
+  const fn = bindings.found(b, "shell." + name)
+  if (fn < 0) {
+    return -1
+  }
+  const tok = t.nodes[call].tok
+  const callee = ast.add(t, tag.MEMBER, name, tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)])
+  t.nodes[call].kids = !timed ? [callee, kids[1]] : earlier ? [callee, limit, kids[1]] : [callee, kids[1], limit]
+  bindings.note(t, b)
+  t.nodes[call].target = t.nodes[fn].target
+  t.nodes[call].ref = fn
+  return fn
 }
