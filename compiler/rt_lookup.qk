@@ -10,7 +10,8 @@ function get(h: int, ptr: int, key: int, scalar: int): int {
 function at(ptr: int, key: int): int {
   const slot = rt_hash.index(ptr, key)
   if (slot < 0) {
-    return rt_fail.stop(9)
+    rt_fail.say(0x20676e697373696d, 0xa79656b, 0, 12)
+    return rt_os.leave(70)
   }
   return load(load(ptr + layout.VALUES) + slot * 8)
 }
