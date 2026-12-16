@@ -253,7 +253,13 @@ function spread(items: string[], clause: string, f: Frame): string[] {
 
 function canon(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, f: Frame): string {
   if (braced(ty)) {
-    return record(t, b, ty, f)
+    const decl = parseInt(ty.slice(1, ty.length - 1))
+    if (decl == null) {
+      return ty
+    }
+    const copied = f.given.size == 0 ? decl : copy(t, b, decl)
+    walk(t, b, copied, f)
+    return `{${copied}}`
   }
   switch (typekey.form(ty)) {
     case typekey.NAMED:
@@ -301,16 +307,6 @@ function named(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, f
     diag.reject(t, b, site, `drop the type arguments from ${typekey.qualify(t, b, site, f.module, stem(ty))}`)
   }
   return ty
-}
-
-function record(mut t: schema.Tree, mut b: schema.Table, ty: string, f: Frame): string {
-  const decl = parseInt(ty.slice(1, ty.length - 1))
-  if (decl == null) {
-    return ty
-  }
-  const copied = f.given.size == 0 ? decl : copy(t, b, decl)
-  walk(t, b, copied, f)
-  return `{${copied}}`
 }
 
 function braced(ty: string): bool {
@@ -548,10 +544,12 @@ function parts(ty: string): string[] {
 function split(ty: string): string[] {
   let pieces: string[] = []
   let depth = 0
-  let start = braced(ty) ? 1 : ty.indexOf("<") + 1
+  let start = braced(ty) ? 1 : typekey.quoted(ty) ? 0 : ty.indexOf("<") + 1
   for (let i = start; start > 0 && i < ty.length; i += 1) {
     const c = ty[i]
-    if (c == "<" || c == "(" || c == "{") {
+    if (c == "\"") {
+      i = typekey.closing(ty, i)
+    } else if (c == "<" || c == "(" || c == "{") {
       depth += 1
     } else if (c == ">" && ty[i - 1] != "=" || c == ")" || c == "}") {
       depth -= 1
