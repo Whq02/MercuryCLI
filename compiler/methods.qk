@@ -281,6 +281,8 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "toNumber":
         b.needed.set(s.root, true)
         return apply(t, b, s, id, name, [], builtin.TO_NUMBER, typekey.INT)
+      case "toLower":
+        return apply(t, b, s, id, name, [], builtin.LOWER, typekey.STRING)
     }
   }
   if (form == typekey.LIST) {
@@ -303,9 +305,19 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         }
         return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.STRING, builtin.JOIN, typekey.STRING))
       case "sort":
+      case "sorted":
+        if (name == "sorted") {
+          const callee = t.nodes[id].kids[0]
+          const copy = ast.add(t, tag.CALL, "", t.nodes[id].tok, [ast.add(t, tag.MEMBER, "slice", t.nodes[id].tok, t.nodes[callee].kids)])
+          bindings.note(t, b)
+          t.nodes[copy].target = builtin.SLICE
+          t.nodes[copy].ty = ty
+          t.nodes[callee].kids = [copy]
+          ast.rename(t, callee, "sort")
+        }
         const order = typekey.plain(b, item)
         if (ast.callArguments(t, id).length == 0 && order != typekey.INT && order != typekey.BOOL && order != typekey.STRING) {
-          diag.reject(t, b, id, `pass sort a comparator (a, b) => int to order ${item} items`)
+          diag.reject(t, b, id, `pass ${name} a comparator (a, b) => int to order ${item} items`)
         }
         return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.callable({ params: [item, item], result: typekey.INT, doors: [], failures: [] }), builtin.SORT, ty))
       case "indexOf":
