@@ -132,6 +132,7 @@
  kind #5 = [ template R ]
  #65757274 take [ #1 mtbool R ] #65736c6166 take [ #0 mtbool R ]
  #6c6c756e take [ #0 mtlit R ] #656e6f6e take [ #0 mtlit R ]
+ #616e657261 take [ named [ #27 fail ] R ]
  #77656e take [ #70614d expect #28 expect #29 expect &rtmap mtrt R ]
  #28 take [ expr #29 expect R ] #5b take [ arraylit R ] #7b take [ recordlit R ]
  named [ readplace ]
