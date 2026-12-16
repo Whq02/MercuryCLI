@@ -9,11 +9,15 @@ function at(t: schema.Tree, tok: int, fix: string): string {
   }
   const token = t.tokens[tok]
   const src = t.files[token.unit].text
-  let start = token.at
-  while (start > 0 && src.charCodeAt(start - 1) != 10) {
-    start -= 1
+  let line = 1
+  let start = 0
+  for (let i = 0; i < token.at; i += 1) {
+    if (src.charCodeAt(i) == 10) {
+      line += 1
+      start = i + 1
+    }
   }
-  return flat(t.files[token.unit].path + ":" + String(token.line) + ":" + String(token.at - start + 1) + ": " + fix)
+  return flat(t.files[token.unit].path + ":" + String(line) + ":" + String(token.at - start + 1) + ": " + fix)
 }
 
 function bad(mut t: schema.Tree, tok: int, fix: string) {
