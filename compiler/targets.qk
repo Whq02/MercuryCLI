@@ -8,13 +8,13 @@ function all(): schema.Target[] {
   return list
 }
 
-function choose(name: string): schema.Target | none {
+function choose(name: string): schema.Target | null {
   for (const target of all()) {
     if (target.name == name) {
       return target
     }
   }
-  return none
+  return null
 }
 
 function build(program: schema.Program, target: schema.Target): schema.Image {

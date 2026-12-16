@@ -3,7 +3,7 @@ function get(h: int, ptr: int, key: int, scalar: int): int {
   if (at < 0) {
     return 0
   }
-  const value = load(load(ptr + rt_layout.VALUES) + at * 8)
+  const value = load(load(ptr + layout.VALUES) + at * 8)
   return scalar == 0 ? value : rt_heap.box(h, value)
 }
 
@@ -12,9 +12,9 @@ function has(ptr: int, key: int): int {
 }
 
 function keys(h: int, ptr: int): int {
-  const count = load(ptr + rt_layout.LENGTH)
-  const out = rt_list.make(h, load(ptr + rt_layout.STRING_KEYS), count)
-  rt_bytes.copy(load(out + rt_layout.DATA), load(ptr + rt_layout.DATA), count * 8)
-  store(out + rt_layout.LENGTH, count)
+  const count = load(ptr + layout.LENGTH)
+  const out = rt_list.make(h, load(ptr + layout.STRING_KEYS), count)
+  rt_bytes.copy(load(out + layout.DATA), load(ptr + layout.DATA), count * 8)
+  store(out + layout.LENGTH, count)
   return out
 }

@@ -41,7 +41,7 @@ function finish(mut a: schema.Code) {
   }
   for (const key of a.pool.keys()) {
     const offset = a.pool.get(key)
-    if (offset != none) {
+    if (offset != null) {
       a.labels.set(key, a.bytes.length + offset)
     }
   }

@@ -1,4 +1,4 @@
-function main(args: string[]): int needs files, screen {
+function main(args: string[]): int uses files, screen {
   const flagged = args.length > 0 && args[0] == "--target"
   const first = flagged ? 2 : 0
   if (args.length < first + 2) {
@@ -6,7 +6,7 @@ function main(args: string[]): int needs files, screen {
     return 1
   }
   const target = targets.choose(flagged ? args[1] : targets.all()[0].name)
-  if (target == none) {
+  if (target == null) {
     screen.error(usage())
     return 1
   }

@@ -1,8 +1,8 @@
 function make(h: int, heap: int, capacity: int): int {
-  const ptr = rt_heap.alloc(h, rt_layout.DATA + 8 + capacity * 8)
-  store(ptr + rt_layout.SHAPE, heap != 0 ? h + rt_layout.REFS_SHAPE : h + rt_layout.INTS_SHAPE)
-  store(ptr + rt_layout.CAPACITY, capacity)
-  store(ptr + rt_layout.DATA, ptr + rt_layout.DATA + 8)
+  const ptr = rt_heap.alloc(h, layout.DATA + 8 + capacity * 8)
+  store(ptr + layout.SHAPE, heap != 0 ? h + layout.REFS_SHAPE : h + layout.INTS_SHAPE)
+  store(ptr + layout.CAPACITY, capacity)
+  store(ptr + layout.DATA, ptr + layout.DATA + 8)
   return ptr
 }
 
@@ -20,25 +20,25 @@ function set(ptr: int, index: int, value: int): int {
 }
 
 function push(h: int, ptr: int, value: int): int {
-  const length = load(ptr + rt_layout.LENGTH)
-  if (length == load(ptr + rt_layout.CAPACITY)) {
+  const length = load(ptr + layout.LENGTH)
+  if (length == load(ptr + layout.CAPACITY)) {
     const capacity = length * 2 + 8
     const data = rt_heap.alloc(h, capacity * 8)
-    rt_bytes.copy(data, load(ptr + rt_layout.DATA), length * 8)
-    store(ptr + rt_layout.CAPACITY, capacity)
-    store(ptr + rt_layout.DATA, data)
+    rt_bytes.copy(data, load(ptr + layout.DATA), length * 8)
+    store(ptr + layout.CAPACITY, capacity)
+    store(ptr + layout.DATA, data)
   }
-  store(ptr + rt_layout.LENGTH, length + 1)
+  store(ptr + layout.LENGTH, length + 1)
   return set(ptr, length, value)
 }
 
 function pop(h: int, ptr: int, scalar: int): int {
-  const length = load(ptr + rt_layout.LENGTH)
+  const length = load(ptr + layout.LENGTH)
   if (length == 0) {
     return 0
   }
   const value = get(ptr, length - 1)
-  store(ptr + rt_layout.LENGTH, length - 1)
+  store(ptr + layout.LENGTH, length - 1)
   if (scalar != 0) {
     return rt_heap.box(h, value)
   }
@@ -46,9 +46,9 @@ function pop(h: int, ptr: int, scalar: int): int {
 }
 
 function copy(h: int, ptr: int): int {
-  const length = load(ptr + rt_layout.LENGTH)
-  const out = make(h, refs(ptr), load(ptr + rt_layout.CAPACITY))
-  store(out + rt_layout.LENGTH, length)
+  const length = load(ptr + layout.LENGTH)
+  const out = make(h, refs(ptr), load(ptr + layout.CAPACITY))
+  store(out + layout.LENGTH, length)
   let i = 0
   while (i < length) {
     set(out, i, get(ptr, i))
@@ -58,12 +58,12 @@ function copy(h: int, ptr: int): int {
 }
 
 function slot(ptr: int, index: int): int {
-  if (index < 0 || index >= load(ptr + rt_layout.LENGTH)) {
+  if (index < 0 || index >= load(ptr + layout.LENGTH)) {
     return rt_fail.stop(1)
   }
-  return load(ptr + rt_layout.DATA) + index * 8
+  return load(ptr + layout.DATA) + index * 8
 }
 
 function refs(ptr: int): int {
-  return load(load(ptr + rt_layout.SHAPE)) == rt_layout.REFS_TAG ? 1 : 0
+  return load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
 }

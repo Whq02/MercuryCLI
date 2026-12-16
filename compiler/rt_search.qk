@@ -3,32 +3,32 @@ function at(h: int, text: int, index: int): int {
 }
 
 function code(text: int, index: int): int {
-  if (index < 0 || index >= load(text + rt_layout.LENGTH)) {
+  if (index < 0 || index >= load(text + layout.LENGTH)) {
     return rt_fail.stop(1)
   }
-  return load8(text + rt_layout.TEXT + index)
+  return load8(text + layout.TEXT + index)
 }
 
 function character(h: int, value: int): int {
   const out = rt_text.make(h, 1)
-  store8(out + rt_layout.TEXT, value)
+  store8(out + layout.TEXT, value)
   return out
 }
 
 function starts(text: int, prefix: int): int {
-  const size = load(prefix + rt_layout.LENGTH)
-  if (size <= load(text + rt_layout.LENGTH) && rt_bytes.compare(text + rt_layout.TEXT, prefix + rt_layout.TEXT, size) == 0) {
+  const size = load(prefix + layout.LENGTH)
+  if (size <= load(text + layout.LENGTH) && rt_bytes.compare(text + layout.TEXT, prefix + layout.TEXT, size) == 0) {
     return 1
   }
   return 0
 }
 
 function find(text: int, part: int): int {
-  const size = load(part + rt_layout.LENGTH)
-  const last = load(text + rt_layout.LENGTH) - size
+  const size = load(part + layout.LENGTH)
+  const last = load(text + layout.LENGTH) - size
   let i = 0
   while (i <= last) {
-    if (rt_bytes.compare(text + rt_layout.TEXT + i, part + rt_layout.TEXT, size) == 0) {
+    if (rt_bytes.compare(text + layout.TEXT + i, part + layout.TEXT, size) == 0) {
       return i
     }
     i += 1

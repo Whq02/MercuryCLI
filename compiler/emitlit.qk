@@ -7,7 +7,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.call(p, typekey.named("rt_record", "make"), 2)
     for (const entry of ast.recordLitEntries(t, id)) {
       const key = b.fields.get(t.nodes[entry].text)
-      if (key != none) {
+      if (key != null) {
         ilist.dup(p)
         ilist.number(p, key)
         emitexpr.value(t, b, p, ast.entryValue(t, entry))

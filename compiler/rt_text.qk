@@ -1,19 +1,19 @@
 function make(h: int, size: int): int {
-  const out = rt_heap.alloc(h, rt_layout.TEXT + size + 1)
-  store(out + rt_layout.SHAPE, h + rt_layout.STRING_SHAPE)
-  store(out + rt_layout.LENGTH, size)
+  const out = rt_heap.alloc(h, layout.TEXT + size + 1)
+  store(out + layout.SHAPE, h + layout.STRING_SHAPE)
+  store(out + layout.LENGTH, size)
   return out
 }
 
 function from(h: int, ptr: int, size: int): int {
   const out = make(h, size)
-  rt_bytes.copy(out + rt_layout.TEXT, ptr, size)
+  rt_bytes.copy(out + layout.TEXT, ptr, size)
   return out
 }
 
 function join(h: int, left: int, right: int): int {
-  const a = load(left + rt_layout.LENGTH)
-  const b = load(right + rt_layout.LENGTH)
+  const a = load(left + layout.LENGTH)
+  const b = load(right + layout.LENGTH)
   if (a == 0) {
     return right
   }
@@ -21,15 +21,15 @@ function join(h: int, left: int, right: int): int {
     return left
   }
   const out = make(h, a + b)
-  rt_bytes.copy(out + rt_layout.TEXT, left + rt_layout.TEXT, a)
-  rt_bytes.copy(out + rt_layout.TEXT + a, right + rt_layout.TEXT, b)
+  rt_bytes.copy(out + layout.TEXT, left + layout.TEXT, a)
+  rt_bytes.copy(out + layout.TEXT + a, right + layout.TEXT, b)
   return out
 }
 
 function compare(left: int, right: int): int {
-  const a = load(left + rt_layout.LENGTH)
-  const b = load(right + rt_layout.LENGTH)
-  const order = rt_bytes.compare(left + rt_layout.TEXT, right + rt_layout.TEXT, a < b ? a : b)
+  const a = load(left + layout.LENGTH)
+  const b = load(right + layout.LENGTH)
+  const order = rt_bytes.compare(left + layout.TEXT, right + layout.TEXT, a < b ? a : b)
   return order != 0 ? order : a - b
 }
 
@@ -42,8 +42,8 @@ function clip(index: int, size: int): int {
 }
 
 function slice(h: int, text: int, start: int, end: int): int {
-  const size = load(text + rt_layout.LENGTH)
+  const size = load(text + layout.LENGTH)
   const a = clip(start, size)
   const b = clip(end, size)
-  return from(h, text + rt_layout.TEXT + a, b > a ? b - a : 0)
+  return from(h, text + layout.TEXT + a, b > a ? b - a : 0)
 }

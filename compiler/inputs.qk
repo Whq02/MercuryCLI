@@ -1,4 +1,4 @@
-function collect(mut t: schema.Tree, paths: string[], target: schema.Target) needs files {
+function collect(mut t: schema.Tree, paths: string[], target: schema.Target) uses files {
   for (const path of paths) {
     const leaf = basename(path)
     if (leaf.length < 4 || leaf.slice(leaf.length - 3, leaf.length) != ".qk") {
@@ -13,7 +13,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) nee
       name = "rt_os"
     }
     const text = files.read(path)
-    if (text == none) {
+    if (text == null) {
       t.error = `${path}: cannot read it; fix the path or its permissions`
       return
     }

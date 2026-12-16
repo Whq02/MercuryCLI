@@ -6,15 +6,15 @@ function clip(index: int, size: int): int {
 }
 
 function slice(h: int, ptr: int, start: int, end: int): int {
-  const size = load(ptr + rt_layout.LENGTH)
+  const size = load(ptr + layout.LENGTH)
   const low = clip(start, size)
   const high = clip(end, size)
   const count = high > low ? high - low : 0
-  const heap = load(load(ptr + rt_layout.SHAPE)) == rt_layout.REFS_TAG ? 1 : 0
+  const heap = load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
   const out = rt_list.make(h, heap, count)
-  const data = load(out + rt_layout.DATA)
-  rt_bytes.copy(data, load(ptr + rt_layout.DATA) + low * 8, count * 8)
-  store(out + rt_layout.LENGTH, count)
+  const data = load(out + layout.DATA)
+  rt_bytes.copy(data, load(ptr + layout.DATA) + low * 8, count * 8)
+  store(out + layout.LENGTH, count)
   let i = 0
   while (heap == 1 && i < count) {
     rt_share.mark(load(data + i * 8))
@@ -24,26 +24,26 @@ function slice(h: int, ptr: int, start: int, end: int): int {
 }
 
 function join(h: int, ptr: int, sep: int): int {
-  const count = load(ptr + rt_layout.LENGTH)
-  const items = load(ptr + rt_layout.DATA)
-  const gap = load(sep + rt_layout.LENGTH)
+  const count = load(ptr + layout.LENGTH)
+  const items = load(ptr + layout.DATA)
+  const gap = load(sep + layout.LENGTH)
   let size = 0
   let i = 0
   while (i < count) {
-    size += load(load(items + i * 8) + rt_layout.LENGTH)
+    size += load(load(items + i * 8) + layout.LENGTH)
     i += 1
   }
   const out = rt_text.make(h, count > 0 ? size + gap * (count - 1) : 0)
-  let at = out + rt_layout.TEXT
+  let at = out + layout.TEXT
   i = 0
   while (i < count) {
     if (i > 0) {
-      rt_bytes.copy(at, sep + rt_layout.TEXT, gap)
+      rt_bytes.copy(at, sep + layout.TEXT, gap)
       at += gap
     }
     const item = load(items + i * 8)
-    const n = load(item + rt_layout.LENGTH)
-    rt_bytes.copy(at, item + rt_layout.TEXT, n)
+    const n = load(item + layout.LENGTH)
+    rt_bytes.copy(at, item + layout.TEXT, n)
     at += n
     i += 1
   }

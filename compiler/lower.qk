@@ -22,7 +22,7 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
         let heap: bool[] = []
         for (const field of ast.armFields(t, arm)) {
           const key = b.fields.get(t.nodes[field].text)
-          if (key != none) {
+          if (key != null) {
             keys.push(key)
             heap.push(typekey.heap(b.byNode[field].ty))
           }

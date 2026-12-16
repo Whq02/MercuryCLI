@@ -38,7 +38,7 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
 function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool): string {
   const name = t.nodes[id].text
   const found = s.names.get(name)
-  if (found != none) {
+  if (found != null) {
     const kind = t.nodes[found].tag
     if (kind == tag.LET_DECL || kind == tag.MUT_PARAM) {
       b.byNode[id].ref = found
@@ -46,7 +46,7 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
       b.byNode[id].ty = b.byNode[found].ty
       if (!whole) {
         const narrowed = s.narrow.get(found)
-        if (narrowed != none) {
+        if (narrowed != null) {
           b.byNode[id].ty = narrowed
         }
       }
@@ -65,7 +65,7 @@ function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): str
   const name = t.nodes[id].text
   const decl = b.symbols.get(typekey.base(owner))
   let ty = ""
-  if (decl != none) {
+  if (decl != null) {
     if (t.nodes[decl].tag == tag.TYPE_DECL) {
       for (const arm of ast.typeDeclArms(t, decl)) {
         for (const each of ast.armFields(t, arm)) {

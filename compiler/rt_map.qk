@@ -1,24 +1,24 @@
 function make(h: int, stringKeys: int, heap: int): int {
   const ptr = rt_heap.alloc(h, 64)
-  store(ptr + rt_layout.SHAPE, h + (heap == 1 ? rt_layout.MAP_REFS_SHAPE : rt_layout.MAP_INTS_SHAPE))
-  store(ptr + rt_layout.STRING_KEYS, stringKeys)
+  store(ptr + layout.SHAPE, h + (heap == 1 ? layout.MAP_REFS_SHAPE : layout.MAP_INTS_SHAPE))
+  store(ptr + layout.STRING_KEYS, stringKeys)
   return resize(h, ptr, ptr, 8)
 }
 
 function set(h: int, ptr: int, key: int, value: int): int {
-  const kept = load(ptr + rt_layout.SHAPE) == h + rt_layout.MAP_REFS_SHAPE ? rt_share.mark(value) : value
+  const kept = load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? rt_share.mark(value) : value
   const found = rt_hash.index(ptr, key)
   if (found >= 0) {
-    store(load(ptr + rt_layout.VALUES) + found * 8, kept)
+    store(load(ptr + layout.VALUES) + found * 8, kept)
     return 0
   }
-  const length = load(ptr + rt_layout.LENGTH)
-  if (length == load(ptr + rt_layout.CAPACITY)) {
+  const length = load(ptr + layout.LENGTH)
+  if (length == load(ptr + layout.CAPACITY)) {
     resize(h, ptr, ptr, length * 2)
   }
-  store(load(ptr + rt_layout.DATA) + length * 8, key)
-  store(load(ptr + rt_layout.VALUES) + length * 8, kept)
-  store(ptr + rt_layout.LENGTH, length + 1)
+  store(load(ptr + layout.DATA) + length * 8, key)
+  store(load(ptr + layout.VALUES) + length * 8, kept)
+  store(ptr + layout.LENGTH, length + 1)
   rt_hash.insert(ptr, length)
   return 0
 }
@@ -28,45 +28,45 @@ function erase(h: int, ptr: int, key: int): int {
   if (found < 0) {
     return 0
   }
-  const length = load(ptr + rt_layout.LENGTH) - 1
-  const keys = load(ptr + rt_layout.DATA)
-  const values = load(ptr + rt_layout.VALUES)
+  const length = load(ptr + layout.LENGTH) - 1
+  const keys = load(ptr + layout.DATA)
+  const values = load(ptr + layout.VALUES)
   let i = found
   while (i < length) {
     store(keys + i * 8, load(keys + i * 8 + 8))
     store(values + i * 8, load(values + i * 8 + 8))
     i += 1
   }
-  store(ptr + rt_layout.LENGTH, length)
+  store(ptr + layout.LENGTH, length)
   rt_hash.rebuild(h, ptr)
   return 1
 }
 
 function copy(h: int, ptr: int): int {
-  if (load(ptr + rt_layout.SHAPE) == h + rt_layout.MAP_REFS_SHAPE) {
-    const values = load(ptr + rt_layout.VALUES)
+  if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
+    const values = load(ptr + layout.VALUES)
     let i = 0
-    while (i < load(ptr + rt_layout.LENGTH)) {
+    while (i < load(ptr + layout.LENGTH)) {
       rt_share.mark(load(values + i * 8))
       i += 1
     }
   }
   const fresh = rt_heap.alloc(h, 64)
-  store(fresh + rt_layout.SHAPE, load(ptr + rt_layout.SHAPE))
-  store(fresh + rt_layout.STRING_KEYS, load(ptr + rt_layout.STRING_KEYS))
-  return resize(h, ptr, fresh, load(ptr + rt_layout.CAPACITY))
+  store(fresh + layout.SHAPE, load(ptr + layout.SHAPE))
+  store(fresh + layout.STRING_KEYS, load(ptr + layout.STRING_KEYS))
+  return resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
 }
 
 function resize(h: int, source: int, target: int, capacity: int): int {
-  const length = load(source + rt_layout.LENGTH)
+  const length = load(source + layout.LENGTH)
   const keys = rt_heap.alloc(h, capacity * 8)
   const values = rt_heap.alloc(h, capacity * 8)
-  rt_bytes.copy(keys, load(source + rt_layout.DATA), length * 8)
-  rt_bytes.copy(values, load(source + rt_layout.VALUES), length * 8)
-  store(target + rt_layout.LENGTH, length)
-  store(target + rt_layout.CAPACITY, capacity)
-  store(target + rt_layout.DATA, keys)
-  store(target + rt_layout.VALUES, values)
+  rt_bytes.copy(keys, load(source + layout.DATA), length * 8)
+  rt_bytes.copy(values, load(source + layout.VALUES), length * 8)
+  store(target + layout.LENGTH, length)
+  store(target + layout.CAPACITY, capacity)
+  store(target + layout.DATA, keys)
+  store(target + layout.VALUES, values)
   rt_hash.rebuild(h, target)
   return target
 }

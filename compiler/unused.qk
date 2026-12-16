@@ -4,7 +4,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
   let work: int[] = []
   let decls: int[] = []
   const entry = b.symbols.get(typekey.named("main", "main"))
-  if (entry != none) {
+  if (entry != null) {
     keep(t, live, work, entry)
   }
   for (const seed of t.roots) {
@@ -71,7 +71,7 @@ function mention(t: schema.Tree, b: schema.Table, mut live: Map<int, bool>, mut 
     mention(t, b, live, work, seen, typekey.value(ty))
   } else if (form == typekey.NAMED) {
     const found = b.symbols.get(ty)
-    if (found != none) {
+    if (found != null) {
       keep(t, live, work, found)
     }
   }

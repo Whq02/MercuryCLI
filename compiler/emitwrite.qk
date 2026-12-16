@@ -49,7 +49,7 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     install(t, p, id, key)
     ilist.load(p, held)
     ilist.dup(p)
-    ilist.number(p, 8)
+    ilist.number(p, layout.SHARED)
     ilist.binary(p, "+")
     ilist.number(p, 0)
     ilist.put(p)
@@ -85,7 +85,7 @@ function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[id].tag == tag.MEMBER) {
     mutable(t, b, p, ast.memberReceiver(t, id))
     const key = b.fields.get(t.nodes[id].text)
-    if (key != none) {
+    if (key != null) {
       ilist.number(p, key)
     }
   } else {

@@ -204,7 +204,7 @@ function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
 function forget(t: schema.Tree, mut s: schema.Scope, id: int) {
   if (t.nodes[id].tag == tag.NAME) {
     const declared = s.names.get(t.nodes[id].text)
-    if (declared != none) {
+    if (declared != null) {
       s.narrow.delete(declared)
     }
   }
@@ -222,7 +222,7 @@ function target(t: schema.Tree, b: schema.Table, s: schema.Scope, callee: int): 
     return -1
   }
   const found = b.symbols.get(typekey.named(home, t.nodes[callee].text))
-  if (found == none) {
+  if (found == null) {
     return -1
   }
   return t.nodes[found].tag == tag.FN ? found : -1
@@ -233,7 +233,7 @@ function meet(left: Map<int, string>, right: Map<int, string>): Map<int, string>
   for (const key of left.keys()) {
     const mine = left.get(key)
     const theirs = right.get(key)
-    if (mine != none && theirs != none) {
+    if (mine != null && theirs != null) {
       if (mine == theirs) {
         both.set(key, mine)
       }

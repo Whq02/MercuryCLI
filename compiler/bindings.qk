@@ -24,13 +24,13 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     return constant(t, b, id, typekey.named(space, spelling))
   }
   const local = s.names.get(spelling)
-  if (local == none) {
+  if (local == null) {
     return constant(t, b, id, typekey.named(s.module, spelling))
   }
   b.byNode[local].used = true
   b.byNode[id].ref = local
   const narrowed = s.narrow.get(local)
-  if (narrowed == none) {
+  if (narrowed == null) {
     b.byNode[id].ty = b.byNode[local].ty
   } else {
     b.byNode[id].ty = narrowed
@@ -40,7 +40,7 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
 
 function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int {
   const decl = b.symbols.get(key)
-  if (decl == none) {
+  if (decl == null) {
     diag.reject(t, b, id, `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
   }
@@ -71,7 +71,7 @@ function declare(t: schema.Tree, mut b: schema.Table, root: int) {
   const spelling = t.nodes[root].text
   const key = typekey.named(moduleOf(t, root), spelling)
   const earlier = b.symbols.get(key)
-  if (earlier != none) {
+  if (earlier != null) {
     diag.reject(t, b, root, `rename ${spelling}: ${key} is also declared on line ${t.tokens[t.nodes[earlier].tok].line}`)
     return
   }

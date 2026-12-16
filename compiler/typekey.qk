@@ -45,7 +45,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   } else {
     const qualified = spelling.indexOf(".") < 0 ? named(module, spelling) : spelling
     const decl = b.symbols.get(qualified)
-    if (decl == none) {
+    if (decl == null) {
       diag.reject(t, b, id, "unknown type " + qualified)
     } else if (t.nodes[decl].tag != tag.TYPE_DECL) {
       diag.reject(t, b, id, qualified + " is not a type")

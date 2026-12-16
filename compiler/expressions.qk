@@ -67,7 +67,7 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
 function reference(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const ty = bindings.resolve(t, b, s, id)
   const narrowed = s.narrow.get(b.byNode[id].ref)
-  if (narrowed == none) {
+  if (narrowed == null) {
     return ty
   }
   if (typekey.scalar(narrowed) && stored(t, b, id) != narrowed) {

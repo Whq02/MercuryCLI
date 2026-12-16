@@ -1,8 +1,8 @@
 const CHUNK = 65536
 
 function read(h: int, path: int): int {
-  const raw = path + rt_layout.TEXT
-  if (rt_bytes.strlen(raw) != load(path + rt_layout.LENGTH)) {
+  const raw = path + layout.TEXT
+  if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
     return 0
   }
   const fd = rt_os.openRead(raw)
@@ -31,7 +31,7 @@ function read(h: int, path: int): int {
   const text = rt_text.make(h, size)
   while (piece != 0) {
     size -= fill
-    rt_bytes.copy(text + rt_layout.TEXT + size, piece + 8, fill)
+    rt_bytes.copy(text + layout.TEXT + size, piece + 8, fill)
     piece = load(piece)
     fill = CHUNK
   }
@@ -39,20 +39,20 @@ function read(h: int, path: int): int {
 }
 
 function write(h: int, path: int, list: int, executable: int): int {
-  const raw = path + rt_layout.TEXT
-  if (rt_bytes.strlen(raw) != load(path + rt_layout.LENGTH)) {
+  const raw = path + layout.TEXT
+  if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
     return rt_fail.stop(5)
   }
   const fd = rt_os.openWrite(raw, executable)
   if (fd < 0) {
     return rt_fail.stop(5)
   }
-  const count = load(list + rt_layout.LENGTH)
+  const count = load(list + layout.LENGTH)
   let failed = 0
   if (executable == 0) {
-    failed = rt_stream.send(fd, list + rt_layout.TEXT, count)
+    failed = rt_stream.send(fd, list + layout.TEXT, count)
   } else {
-    const words = load(list + rt_layout.DATA)
+    const words = load(list + layout.DATA)
     const buffer = rt_heap.alloc(h, CHUNK)
     let done = 0
     while (failed == 0 && done < count) {

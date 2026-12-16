@@ -32,7 +32,7 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
   let bytes = a.bytes
   for (const p of a.patches) {
     const at = a.labels.get(p.target)
-    if (at != none) {
+    if (at != null) {
       bytebuf.put32(bytes, p.at, at - p.at - 4)
     }
   }

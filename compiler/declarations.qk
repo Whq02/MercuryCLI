@@ -100,7 +100,7 @@ function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: s
 function entryPoint(t: schema.Tree, mut b: schema.Table) {
   const fix = "declare function main(args: string[]): int in main.qk"
   const found = b.symbols.get(typekey.named("main", "main"))
-  if (found == none) {
+  if (found == null) {
     diag.reject(t, b, -1, fix)
   } else if (t.nodes[found].tag != tag.FN || b.byNode[found].ty != typekey.INT) {
     diag.reject(t, b, found, fix)

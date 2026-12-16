@@ -3,14 +3,14 @@ const BIG = 0x100000
 
 function begin(): int {
   const h = fresh(SLAB)
-  store(h + rt_layout.NEXT, h + 64)
-  store(h + rt_layout.LIMIT, h + SLAB)
-  store(h + rt_layout.STRING_SHAPE, rt_layout.STRING_TAG)
-  store(h + rt_layout.INTS_SHAPE, rt_layout.INTS_TAG)
-  store(h + rt_layout.REFS_SHAPE, rt_layout.REFS_TAG)
-  store(h + rt_layout.MAP_INTS_SHAPE, rt_layout.MAP_INTS_TAG)
-  store(h + rt_layout.MAP_REFS_SHAPE, rt_layout.MAP_REFS_TAG)
-  store(h + rt_layout.BOX_SHAPE, rt_layout.BOX_TAG)
+  store(h + layout.NEXT, h + 64)
+  store(h + layout.LIMIT, h + SLAB)
+  store(h + layout.STRING_SHAPE, layout.STRING_TAG)
+  store(h + layout.INTS_SHAPE, layout.INTS_TAG)
+  store(h + layout.REFS_SHAPE, layout.REFS_TAG)
+  store(h + layout.MAP_INTS_SHAPE, layout.MAP_INTS_TAG)
+  store(h + layout.MAP_REFS_SHAPE, layout.MAP_REFS_TAG)
+  store(h + layout.BOX_SHAPE, layout.BOX_TAG)
   return h
 }
 
@@ -19,29 +19,29 @@ function alloc(h: int, size: int): int {
   if (size < 0 || need < size) {
     return rt_fail.stop(4)
   }
-  const at = load(h + rt_layout.NEXT)
-  if (need <= load(h + rt_layout.LIMIT) - at) {
-    store(h + rt_layout.NEXT, at + need)
+  const at = load(h + layout.NEXT)
+  if (need <= load(h + layout.LIMIT) - at) {
+    store(h + layout.NEXT, at + need)
     return at
   }
   if (need > BIG) {
     return fresh(need)
   }
   const slab = fresh(SLAB)
-  store(h + rt_layout.NEXT, slab + need)
-  store(h + rt_layout.LIMIT, slab + SLAB)
+  store(h + layout.NEXT, slab + need)
+  store(h + layout.LIMIT, slab + SLAB)
   return slab
 }
 
 function box(h: int, value: int): int {
-  const ptr = alloc(h, rt_layout.FIELDS + 8)
-  store(ptr + rt_layout.SHAPE, h + rt_layout.BOX_SHAPE)
-  store(ptr + rt_layout.FIELDS, value)
+  const ptr = alloc(h, layout.FIELDS + 8)
+  store(ptr + layout.SHAPE, h + layout.BOX_SHAPE)
+  store(ptr + layout.FIELDS, value)
   return ptr
 }
 
 function unbox(value: int): int {
-  return load(value + rt_layout.FIELDS)
+  return load(value + layout.FIELDS)
 }
 
 function fresh(size: int): int {

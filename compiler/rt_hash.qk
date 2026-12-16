@@ -1,9 +1,9 @@
 function hash(ptr: int, key: int): int {
   let value = key
-  if (load(ptr + rt_layout.STRING_KEYS) != 0) {
+  if (load(ptr + layout.STRING_KEYS) != 0) {
     value = -3750763034362895579
-    let at = key + rt_layout.TEXT
-    const end = at + load(key + rt_layout.LENGTH)
+    let at = key + layout.TEXT
+    const end = at + load(key + layout.LENGTH)
     while (at < end) {
       value = (value ^ load8(at)) * 1099511628211
       at += 1
@@ -14,10 +14,10 @@ function hash(ptr: int, key: int): int {
 }
 
 function probe(ptr: int, key: int): int {
-  const mask = load(ptr + rt_layout.CAPACITY) * 2 - 1
-  const buckets = load(ptr + rt_layout.BUCKETS)
-  const keys = load(ptr + rt_layout.DATA)
-  const text = load(ptr + rt_layout.STRING_KEYS)
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  const keys = load(ptr + layout.DATA)
+  const text = load(ptr + layout.STRING_KEYS)
   const start = hash(ptr, key)
   let step = 0
   while (step <= mask) {
@@ -46,9 +46,9 @@ function index(ptr: int, key: int): int {
 }
 
 function insert(ptr: int, index: int): int {
-  const mask = load(ptr + rt_layout.CAPACITY) * 2 - 1
-  const buckets = load(ptr + rt_layout.BUCKETS)
-  let at = hash(ptr, load(load(ptr + rt_layout.DATA) + index * 8))
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  let at = hash(ptr, load(load(ptr + layout.DATA) + index * 8))
   while (load(buckets + (at & mask) * 8) > 0) {
     at += 1
   }
@@ -67,9 +67,9 @@ function remove(ptr: int, key: int): int {
 }
 
 function rebuild(h: int, ptr: int): int {
-  store(ptr + rt_layout.BUCKETS, rt_heap.alloc(h, load(ptr + rt_layout.CAPACITY) * 16))
+  store(ptr + layout.BUCKETS, rt_heap.alloc(h, load(ptr + layout.CAPACITY) * 16))
   let at = 0
-  while (at < load(ptr + rt_layout.LENGTH)) {
+  while (at < load(ptr + layout.LENGTH)) {
     insert(ptr, at)
     at += 1
   }

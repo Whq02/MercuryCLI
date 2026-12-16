@@ -322,7 +322,7 @@ function resolve(a: schema.Code, target: schema.Target): schema.Image {
   let out = a.bytes
   for (const fix of a.patches) {
     const found = a.labels.get(fix.target)
-    if (found != none) {
+    if (found != null) {
       const distance = (found - fix.at) >> 2
       if (fix.kind == PAGE) {
         bytebuf.put32(out, fix.at, adrp(0, target.start + fix.at, target.start + found))

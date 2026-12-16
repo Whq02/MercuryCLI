@@ -75,7 +75,7 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   const note = b.byNode[id]
   if (note.target == builtin.LENGTH || note.target == builtin.SIZE) {
     value(t, b, p, ast.memberReceiver(t, id))
-    ilist.number(p, 16)
+    ilist.number(p, layout.LENGTH)
     ilist.binary(p, "+")
     ilist.read(p)
     return
@@ -86,7 +86,7 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   } else if (decl == tag.FIELD) {
     value(t, b, p, ast.memberReceiver(t, id))
     const key = b.fields.get(t.nodes[id].text)
-    if (key != none) {
+    if (key != null) {
       ilist.number(p, key)
     }
     ilist.call(p, "rt_record.get", 2)

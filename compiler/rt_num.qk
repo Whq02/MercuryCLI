@@ -6,7 +6,7 @@ function text(h: int, value: int): int {
     rest = rest / 10
   }
   const out = rt_text.make(h, size)
-  const first = out + rt_layout.TEXT
+  const first = out + layout.TEXT
   let at = first + size
   rest = value < 0 ? value : 0 - value
   while (at > first) {
@@ -22,13 +22,13 @@ function text(h: int, value: int): int {
 
 function boolean(h: int, value: int): int {
   const out = rt_text.make(h, value == 0 ? 5 : 4)
-  store(out + rt_layout.TEXT, value == 0 ? 0x65736c6166 : 0x65757274)
+  store(out + layout.TEXT, value == 0 ? 0x65736c6166 : 0x65757274)
   return out
 }
 
 function parse(h: int, text: int): int {
-  let at = text + rt_layout.TEXT
-  const end = at + load(text + rt_layout.LENGTH)
+  let at = text + layout.TEXT
+  const end = at + load(text + layout.LENGTH)
   const sign = load8(at)
   if (sign == 43 || sign == 45) {
     at += 1

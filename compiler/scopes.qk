@@ -53,7 +53,7 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
     return s
   }
   const decl = s.names.get(t.nodes[subject].text)
-  if (decl == none) {
+  if (decl == null) {
     return s
   }
   const ty = b.byNode[decl].ty
