@@ -14,8 +14,8 @@ function doors(t: schema.Tree, mut b: schema.Table, fn: int) {
   let seen: Map<string, bool> = new Map()
   for (const id of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
     const name = t.nodes[id].text
-    if (name != FILES && name != SCREEN) {
-      diag.reject(t, b, id, `drop ${name} from uses: the doors are files and screen`)
+    if (name != FILES && name != SCREEN && name != "random") {
+      diag.reject(t, b, id, `drop ${name} from uses: the doors are files, random and screen`)
     } else if (seen.has(name)) {
       diag.reject(t, b, id, `name ${name} once after uses`)
     }
@@ -59,6 +59,9 @@ function runtime(t: schema.Tree, id: int): bool {
 }
 
 function doorFor(target: string): string {
+  if (target == builtin.RANDOM) {
+    return "random"
+  }
   if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
     return FILES
   }

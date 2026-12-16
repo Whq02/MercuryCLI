@@ -9,6 +9,7 @@ const GET_COMMAND_LINE = 7
 const WIDE_CHAR_TO_MULTI_BYTE = 8
 const GET_LAST_ERROR = 9
 const COMMAND_LINE_TO_ARGV = 11
+const BCRYPT_GEN_RANDOM = 13
 
 function reserve(size: int): int {
   return syscall(VIRTUAL_ALLOC, 0, size, 0x3000, 4, 0, 0)
@@ -57,6 +58,19 @@ function args(h: int, count: int, vector: int): int {
     store(utf8 + i * 8, narrow(h, load(wide + i * 8)))
   }
   return args(h, n, utf8)
+}
+
+function randomFill(ptr: int, size: int): int {
+  let done = 0
+  while (done < size) {
+    const part = capped(size - done)
+    const status = syscall(BCRYPT_GEN_RANDOM, 0, ptr + done, part, 2, 0, 0) & 0xffffffff
+    if (status != 0) {
+      return -status
+    }
+    done += part
+  }
+  return 0
 }
 
 function handle(fd: int): int {

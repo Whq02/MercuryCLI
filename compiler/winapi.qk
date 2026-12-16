@@ -1,7 +1,7 @@
 function names(): string[] {
-  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", ""]
+  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", ""]
 }
 
 function library(index: int): string {
-  return index < 11 ? "KERNEL32.dll" : "SHELL32.dll"
+  return index < 11 ? "KERNEL32.dll" : index < 13 ? "SHELL32.dll" : "bcrypt.dll"
 }

@@ -1,3 +1,5 @@
+const DOORS = " files screen random network clock shell "
+
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const callee = ast.callCallee(t, id)
   const name = t.nodes[callee].text
@@ -19,8 +21,9 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   const receiver = ast.memberReceiver(t, callee)
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && !s.names.has(owner)) {
-    if (owner == "files" || owner == "screen") {
-      return door(t, b, s, id, `${owner}.${name}`)
+    const known = door(t, b, s, id, `${owner}.${name}`)
+    if (known != "") {
+      return known
     }
     if (owner == "String" && name == "fromCharCode") {
       return apply(t, b, s, id, "String.fromCharCode", [typekey.INT], builtin.CHAR, typekey.STRING)
@@ -29,6 +32,10 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       if (source.name == owner) {
         return ""
       }
+    }
+    if (DOORS.indexOf(` ${owner} `) >= 0) {
+      diag.reject(t, b, id, `call a door operation that LANGUAGE.md lists, not ${owner}.${name}`)
+      return typekey.VOID
     }
   }
   const mutates = name == "push" || name == "pop" || name == "set" || name == "delete"
@@ -51,9 +58,10 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
     case "screen.error":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.ERROR, typekey.VOID)
+    case "random.bytes":
+      return apply(t, b, s, id, op, [typekey.INT], builtin.RANDOM, typekey.list(typekey.INT))
   }
-  diag.reject(t, b, id, "call files.read, files.write, files.writeProgram, screen.print or screen.error")
-  return typekey.VOID
+  return ""
 }
 
 function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string): string {

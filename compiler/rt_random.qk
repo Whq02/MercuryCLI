@@ -1,0 +1,17 @@
+function bytes(h: int, n: int): int {
+  if (n < 0 || n > 0x0ffffffffffffff0) {
+    return rt_fail.stop(7)
+  }
+  const out = rt_list.make(h, 0, n)
+  const data = load(out + layout.DATA)
+  if (n > 0 && rt_os.randomFill(data, n) != 0) {
+    return rt_fail.stop(7)
+  }
+  let i = n
+  while (i > 0) {
+    i -= 1
+    store(data + i * 8, load8(data + i))
+  }
+  store(out + layout.LENGTH, n)
+  return out
+}

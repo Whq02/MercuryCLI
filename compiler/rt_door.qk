@@ -3,8 +3,13 @@ const WRITE = 2
 const WRITE_PROGRAM = 3
 const PRINT = 4
 const ERROR = 5
+const RANDOM = 6
 
 function call(h: int, operation: int, a: int, b: int): int {
+  return perform(h, operation, a, b)
+}
+
+function perform(h: int, operation: int, a: int, b: int): int {
   switch (operation) {
     case READ:
       return rt_files.read(h, a)
@@ -16,6 +21,8 @@ function call(h: int, operation: int, a: int, b: int): int {
       return rt_stream.line(h, 1, a)
     case ERROR:
       return rt_stream.line(h, 2, a)
+    case RANDOM:
+      return rt_random.bytes(h, a)
   }
   return rt_fail.stop(1)
 }

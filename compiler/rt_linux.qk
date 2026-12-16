@@ -5,6 +5,7 @@ const CLOSE = 0x390003
 const MAP_PAGES = 0xde0009
 const CHANGE_MODE = 0x34005b
 const EXIT = 0x5e00e7
+const RANDOM = 0x116013e
 const HERE = -100
 const NO_FILE = -1
 const INTERRUPTED = -4
@@ -54,6 +55,14 @@ function close(fd: int): int {
 
 function args(h: int, count: int, vector: int): int {
   return rt_args.vector(h, count, vector)
+}
+
+function randomFill(ptr: int, size: int): int {
+  if (size <= 0) {
+    return 0
+  }
+  const got = retrying(RANDOM, ptr, size, 0, 0)
+  return got < 0 ? got : randomFill(ptr + got, size - got)
 }
 
 function retrying(n: int, a: int, b: int, c: int, d: int): int {

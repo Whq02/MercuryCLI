@@ -44,6 +44,18 @@ function args(h: int, count: int, vector: int): int {
   return rt_args.vector(h, count, vector)
 }
 
+function randomFill(ptr: int, size: int): int {
+  let at = 0
+  while (at < size) {
+    const got = syscall(500, ptr + at, size - at < 256 ? size - at : 256, 0, 0, 0, 0)
+    if (got < 0) {
+      return got
+    }
+    at += 256
+  }
+  return 0
+}
+
 function retry(n: int, a: int, b: int, c: int): int {
   let result = syscall(n, a, b, c, 0, 0, 0)
   while (result == -4) {
