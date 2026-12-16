@@ -51,7 +51,7 @@ function same(a: int, b: int): int {
     return shape == other && load(a + layout.FIELDS) == load(b + layout.FIELDS) ? 1 : 0
   }
   const list = shape == layout.INTS_TAG || shape == layout.REFS_TAG
-  if (list != (other == layout.INTS_TAG || other == layout.REFS_TAG) || shape >= 0 || other >= 0) {
+  if (shape != other || !list && load(a + layout.STRING_KEYS) != load(b + layout.STRING_KEYS)) {
     return 0
   }
   const size = load(a + layout.LENGTH)
@@ -86,7 +86,8 @@ function fields(a: int, b: int, count: int): int {
     while (j < count && load(right + 8 + j * 16) != key) {
       j += 1
     }
-    if (j == count || item(load(a + layout.FIELDS + i * 8), load(b + layout.FIELDS + j * 8), load(left + 16 + i * 16)) == 0) {
+    const deep = load(left + 16 + i * 16)
+    if (j == count || deep != load(right + 16 + j * 16) || item(load(a + layout.FIELDS + i * 8), load(b + layout.FIELDS + j * 8), deep) == 0) {
       return 0
     }
     i += 1
