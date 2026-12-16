@@ -1,4 +1,4 @@
-const USAGE = "usage: mercury [--secrets DIR] [--ask] [--confine] [--login NAME] [--say TEXT] chat RECORD MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       mercury [--secrets DIR] login NAME"
+const USAGE = "usage: mercury [--secrets DIR] [--ask] [--confine] [--login NAME] [--say TEXT] chat RECORD MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       quicksilver [--secrets DIR] login [NAME [--browser]]\n       quicksilver [--secrets DIR] logout NAME"
 
 function port(text: string): int {
   if (text.length == 0 || text.length > 5) {
@@ -83,6 +83,8 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.print("Omit WIRE to use a registered model's protocol on loopback.")
     screen.print("--login NAME prompts before the first request and saves after a successful reply. For chat, NAME must match the model's provider.")
     screen.print("For local, --login saves the named sign-in separately. No key is sent to loopback.")
+    screen.print("login lists sign-ins, hosts and key sources. login NAME saves a key. logout NAME removes the saved sign-in.")
+    screen.print("login openrouter --browser prints the link to sign in on OpenRouter's own page.")
     screen.print("--say TEXT sends one message and exits after the reply. Use a project folder and keep RECORD outside it.")
     screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
     screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
@@ -117,14 +119,20 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     }
     return acp.serve(served, args.length == 2 ? args[1] : served.model, !asking)
   }
-  if (args.length == 2 && args[0] == "login") {
+  if (args.length == 1 && args[0] == "login") {
+    return signin.list()
+  }
+  if (args.length == 2 && args[0] == "logout") {
+    return signin.remove(args[1])
+  }
+  if ((args.length == 2 || args.length == 3 && args[2] == "--browser") && args[0] == "login") {
     if (!signin.validate(args[1])) {
       return 2
     }
     if (!enroll()) {
       return 1
     }
-    return signin.save(args[1])
+    return args.length == 3 ? browser.signIn(args[1]) : signin.save(args[1])
   }
   const remote = args.length == 3 && args[0] == "chat"
   const local = (args.length == 4 || args.length == 5) && args[0] == "local"

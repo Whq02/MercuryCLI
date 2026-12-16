@@ -47,21 +47,38 @@ function account(target: Target): string | null {
   return stored("", target.family, target.host)
 }
 
+const ACCOUNTS = [["anthropic", "anthropic", "api.anthropic.com"], ["openai", "openai", "api.openai.com"], ["zai", "zai", "api.z.ai"],
+  ["moonshot-global", "moonshot", "api.moonshot.ai"], ["moonshot-kimi-ai", "moonshot", "api.kimi.ai"], ["moonshot-kimi-com", "moonshot", "api.kimi.com"],
+  ["deepseek", "deepseek", "api.deepseek.com"], ["xai", "xai", "api.x.ai"], ["meta", "meta", "api.meta.ai"], ["openrouter", "openrouter", "openrouter.ai"],
+  ["gemini", "gemini", "generativelanguage.googleapis.com"], ["huggingface", "huggingface", "router.huggingface.co"], ["mistral", "mistral", "api.mistral.ai"],
+  ["nous", "nous", "inference-api.nousresearch.com"], ["zen", "zen", "opencode.ai"], ["minimax", "minimax", "api.minimax.io"], ["together", "together", "api.together.ai"],
+  ["cohere", "cohere", "api.cohere.ai"], ["groq", "groq", "api.groq.com"], ["melious", "melious", "api.melious.ai"], ["orcarouter", "orcarouter", "api.orcarouter.ai"],
+  ["cerebras", "cerebras", "api.cerebras.ai"], ["fireworks", "fireworks", "api.fireworks.ai"], ["devin", "devin", "server.codeium.com"],
+  ["bedrock", "bedrock", "bedrock-runtime.us-west-2.amazonaws.com"]]
+
 function stored(id: string, family: string, host: string): string | null {
-  for (const row of [["anthropic", "anthropic", "api.anthropic.com"], ["openai", "openai", "api.openai.com"], ["zai", "zai", "api.z.ai"],
-    ["moonshot-global", "moonshot", "api.moonshot.ai"], ["moonshot-kimi-ai", "moonshot", "api.kimi.ai"], ["moonshot-kimi-com", "moonshot", "api.kimi.com"],
-    ["deepseek", "deepseek", "api.deepseek.com"], ["xai", "xai", "api.x.ai"], ["meta", "meta", "api.meta.ai"], ["openrouter", "openrouter", "openrouter.ai"],
-    ["gemini", "gemini", "generativelanguage.googleapis.com"], ["huggingface", "huggingface", "router.huggingface.co"], ["mistral", "mistral", "api.mistral.ai"],
-    ["nous", "nous", "inference-api.nousresearch.com"], ["zen", "zen", "opencode.ai"], ["minimax", "minimax", "api.minimax.io"], ["together", "together", "api.together.ai"],
-    ["cohere", "cohere", "api.cohere.ai"], ["groq", "groq", "api.groq.com"], ["melious", "melious", "api.melious.ai"], ["orcarouter", "orcarouter", "api.orcarouter.ai"],
-    ["cerebras", "cerebras", "api.cerebras.ai"], ["fireworks", "fireworks", "api.fireworks.ai"], ["devin", "devin", "server.codeium.com"],
-    ["bedrock", "bedrock", "bedrock-runtime.us-west-2.amazonaws.com"]]) {
+  for (const row of ACCOUNTS) {
     if ((id == "" || row[0] == id) && row[1] == family && (host == "" || row[2] == host)) {
       return row[0]
     }
   }
   return null
 }
+
+function logins(): string[][] {
+  let rows: string[][] = []
+  for (const row of ACCOUNTS) {
+    rows.push([row[0], row[2]])
+  }
+  for (const row of openaicompatfamily.logins()) {
+    rows.push(row)
+  }
+  for (const row of qwenfamily.logins()) {
+    rows.push(row)
+  }
+  return rows
+}
+
 function dispatch(family: string, name: string): Choice {
   switch (family) {
     case "anthropic":

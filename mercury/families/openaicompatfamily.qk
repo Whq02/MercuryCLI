@@ -54,6 +54,14 @@ function choose(model: string): route.Target | null {
   return s == null ? null : offer(s, model.slice(cut + 1))
 }
 
+function logins(): string[][] {
+  let rows: string[][] = []
+  for (const s of SLOTS) {
+    rows.push([`compat-${s.name}`, s.host])
+  }
+  return rows
+}
+
 function login(name: string): string | null {
   return find(name) == null ? null : `compat-${name}`
 }

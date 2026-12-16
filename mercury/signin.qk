@@ -103,3 +103,59 @@ door function save(name: string): int uses files, screen, secrets, network {
   }
   return store(id, key)
 }
+
+door function list(): int uses screen, secrets {
+  let shown = 0
+  try {
+    for (const row of route.logins()) {
+      const variable = provider.variable(row[0])
+      let source = ""
+      if (variable != null && secrets.env(variable) != null) {
+        source = variable
+      }
+      if (secrets.get(row[0]) != null) {
+        source = source == "" ? "saved" : `${source}, then saved`
+      }
+      if (source != "") {
+        screen.print(`${provider.loginName(row[0])}: ${row[1]}, ${source}`)
+        shown += 1
+      }
+    }
+  } catch (e: secrets.Exposed) {
+    screen.error("The sign-in store is not private.")
+    return 1
+  } catch (e: secrets.Denied) {
+    screen.error("Cannot read the sign-in store.")
+    return 1
+  }
+  if (shown == 0) {
+    screen.print("No sign-in is saved or set in the environment.")
+  }
+  return 0
+}
+
+door function remove(name: string): int uses screen, secrets {
+  const id = identify(name)
+  if (id == null) {
+    return 2
+  }
+  try {
+    if (secrets.get(id) == null) {
+      screen.error(`No saved sign-in for ${name}.`)
+    } else {
+      secrets.remove(id)
+      screen.error("Sign-in removed.")
+    }
+  } catch (e: secrets.Exposed) {
+    screen.error("The sign-in store is not private.")
+    return 1
+  } catch (e: secrets.Denied) {
+    screen.error("Cannot update the sign-in store.")
+    return 1
+  }
+  const variable = provider.variable(id)
+  if (variable != null && secrets.env(variable) != null) {
+    screen.error(`${variable} is still set, and requests use it.`)
+  }
+  return 0
+}

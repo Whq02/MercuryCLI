@@ -37,6 +37,17 @@ function choose(model: string): route.Target | null {
   return null
 }
 
+function logins(): string[][] {
+  let rows: string[][] = []
+  for (const road of ROADS) {
+    const id = account(road[1])
+    if (id != null) {
+      rows.push([id, road[1]])
+    }
+  }
+  return rows
+}
+
 function login(name: string): string | null {
   for (const road of ROADS) {
     if (account(road[1]) == `qwen-${name}`) {
