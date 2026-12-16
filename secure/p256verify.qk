@@ -8,7 +8,7 @@ function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[])
   for (const octet of digest) {
     bits = bits | octet
   }
-  if ((digest.length != 32 && digest.length != 48) || bits >> 8 != 0) {
+  if ((digest.length != 32 && digest.length != 48) || bits >> 8 != 0 || !p256.normalized(n)) {
     return false
   }
   const pair = der.read(signature, 0, signature.length)
@@ -28,9 +28,20 @@ function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[])
   if (r == null || s == null) {
     return false
   }
-  const w = p256.inverse(s, n)
-  const u = p256.product(p256.reduce(aligned(digest, n.length), n), w, n)
-  const x = p256.linear(curve, u, p256.product(r, w, n), point)
+  const f = p256.field(n)
+  let w: int[] = []
+  p256.init(w, f, p256.T2 + 1)
+  p256.put(w, f, p256.T0, s)
+  p256.invert(w, f, p256.T1, p256.T0)
+  p256.put(w, f, p256.T0, p256.reduce(aligned(digest, n.length), n))
+  p256.put(w, f, p256.T2, r)
+  p256.mul(w, f, p256.T0, p256.T0, p256.T1)
+  p256.mul(w, f, p256.T2, p256.T2, p256.T1)
+  let u: int[] = []
+  p256.encode(w, f, p256.T0, u)
+  let v: int[] = []
+  p256.encode(w, f, p256.T2, v)
+  const x = p256.linear(curve, u, v, point)
   if (x == null) {
     return false
   }
