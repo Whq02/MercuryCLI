@@ -232,7 +232,15 @@ function candidate(s: string, at: int, end: int, names: string[]): bool {
   p = through(s, through(s, through(s, through(s, p, body, 0x02), body, 0x30), body, 0x30), body, 0x30)
   if (p < 0 || body - p < 2) { return true }
   const last = through(s, p, body, s.charCodeAt(p))
-  return last < 0 || names.includes(s.slice(p, last))
+  if (last < 0) {
+    return true
+  }
+  for (const name of names) {
+    if (name.length == last - p && name == s.slice(p, last)) {
+      return true
+    }
+  }
+  return false
 }
 
 function word(text: string, at: int): int {
