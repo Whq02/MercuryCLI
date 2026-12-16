@@ -124,7 +124,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   if (target.family != "local" || target.wire == "duowire") {
     fresh = secrets.random(208)
   }
-  let stream = driver.open(request, target, headers, DEADLINE, fresh)
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE, fresh) : driver.open(request, target, headers, DEADLINE, fresh)
   let newline = false
   while (!stream.done) {
     const batch = driver.next(stream)
