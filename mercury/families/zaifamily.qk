@@ -5,7 +5,7 @@ function choose(model: string): route.Target | null {
     case "coding/glm-5.4":
     case "coding/glm-5.3":
     case "coding/glm-5.3-flash":
-      return { family: "zai", wire: "completions", host: "api.z.ai", port: 443, path: "/api/coding/paas/v4/chat/completions", model: id.slice(7), auth: "bearer", variant: "coding+max_tokens+replay+low+high+max" }
+      return { family: "zai", wire: "completions", host: "api.z.ai", port: 443, path: "/api/coding/paas/v4/chat/completions", model: id.slice(7), auth: "bearer", variant: "coding+max_tokens+nousage+replay+low+high+max" }
     case "glm-5.4":
     case "glm-5.3-flashx":
     case "glm-5.3-flash":
@@ -13,7 +13,7 @@ function choose(model: string): route.Target | null {
     case "glm-5.3":
       ladder = "low+high+max"
     case "glm-5.2":
-      ladder = "none+minimal+low+medium+high+xhigh+max"
+      ladder = "none+high+max"
     case "glm-5.1":
     case "glm-5":
     case "glm-4.7":
@@ -22,5 +22,5 @@ function choose(model: string): route.Target | null {
     default:
       return null
   }
-  return { family: "zai", wire: "completions", host: "api.z.ai", port: 443, path: "/api/paas/v4/chat/completions", model: id, auth: "bearer", variant: `max_tokens+replay+${ladder}` }
+  return { family: "zai", wire: "completions", host: "api.z.ai", port: 443, path: "/api/paas/v4/chat/completions", model: id, auth: "bearer", variant: `max_tokens+nousage+replay+${ladder}` }
 }
