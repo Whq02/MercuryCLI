@@ -40,6 +40,9 @@ function qualifiedName(b: schema.Table, module: string, spelling: string): strin
   if (spelling == "NotFound" || spelling == "Denied" || spelling == "files.NotFound" || spelling == "files.Denied") {
     return named("rt_files", spelling.slice(dot + 1, spelling.length))
   }
+  if (spelling == "Entry" || spelling == "files.Entry") {
+    return "rt_fileops.Entry"
+  }
   if (spelling == "TimedOut" || spelling == "Unreachable" || spelling == "Closed" || spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "shell.TimedOut") {
     return named("rt_netfail", spelling.slice(dot + 1, spelling.length))
   }

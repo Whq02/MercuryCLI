@@ -1,0 +1,104 @@
+type Entry = { name: string, kind: string }
+
+const STATE = 8192
+
+function list(h: int, path: int): int {
+  if (!plain(path)) {
+    return -2
+  }
+  const state = rt_heap.alloc(h, STATE)
+  const items = rt_list.make(h, 1, 8)
+  let size = 0
+  let name = rt_os.entry(path + layout.TEXT, state)
+  while (name > 0) {
+    const length = rt_bytes.strlen(name)
+    if (length > 2 || load8(name) != 46 || load8(name + length - 1) != 46) {
+      const item = rt_text.make(h, length + 1)
+      store8(item + layout.TEXT, load8(name - 1))
+      rt_bytes.copy(item + layout.TEXT + 1, name, length)
+      rt_list.push(h, items, item)
+      size += length + 2
+    }
+    name = rt_os.entry(path + layout.TEXT, state)
+  }
+  if (name < 0) {
+    return name
+  }
+  const count = load(items + layout.LENGTH)
+  const data = load(items + layout.DATA)
+  order(data, rt_heap.alloc(h, count * 8), count)
+  const packed = rt_text.make(h, size)
+  let at = packed + layout.TEXT
+  for (let i = 0; i < count; i += 1) {
+    const item = load(data + i * 8)
+    const length = load(item + layout.LENGTH)
+    rt_bytes.copy(at, item + layout.TEXT, length)
+    at += length + 1
+  }
+  return packed
+}
+
+function entries(packed: string): Entry[] {
+  let found: Entry[] = []
+  let at = 0
+  while (at < packed.length) {
+    const end = packed.indexOf("\0", at)
+    const code = packed.charCodeAt(at)
+    found.push({ name: packed.slice(at + 1, end), kind: code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : "other" })
+    at = end + 1
+  }
+  return found
+}
+
+function append(h: int, path: int, text: int): int {
+  const fd = plain(path) ? rt_os.openAppend(h, path + layout.TEXT) : -2
+  if (fd < 0) {
+    return fd
+  }
+  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const closed = rt_os.close(fd)
+  return sent < 0 ? sent : closed
+}
+
+function remove(h: int, path: int): int {
+  return plain(path) ? rt_os.remove(h, path + layout.TEXT) : -2
+}
+
+function rename(h: int, from: int, to: int): int {
+  return plain(from) && plain(to) ? rt_os.rename(h, from + layout.TEXT, to + layout.TEXT) : -2
+}
+
+function mkdir(h: int, path: int): int {
+  return plain(path) ? rt_os.mkdir(h, path + layout.TEXT) : -2
+}
+
+function plain(path: int): bool {
+  return rt_bytes.strlen(path + layout.TEXT) == load(path + layout.LENGTH)
+}
+
+function order(items: int, spare: int, count: int) {
+  if (count > 1) {
+    const half = count / 2
+    order(items, spare, half)
+    order(items + half * 8, spare, count - half)
+    rt_bytes.copy(spare, items, count * 8)
+    let i = 0
+    let j = half
+    for (let k = 0; k < count; k += 1) {
+      if (j == count || (i < half && before(load(spare + i * 8), load(spare + j * 8)))) {
+        store(items + k * 8, load(spare + i * 8))
+        i += 1
+      } else {
+        store(items + k * 8, load(spare + j * 8))
+        j += 1
+      }
+    }
+  }
+}
+
+function before(left: int, right: int): bool {
+  const a = load(left + layout.LENGTH)
+  const b = load(right + layout.LENGTH)
+  const first = rt_bytes.compare(left + layout.TEXT + 1, right + layout.TEXT + 1, (a < b ? a : b) - 1)
+  return first < 0 || (first == 0 && a < b)
+}

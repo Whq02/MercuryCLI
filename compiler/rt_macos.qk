@@ -32,6 +32,58 @@ function openWrite(path: int, executable: int): int {
   return fd
 }
 
+function openAppend(h: int, path: int): int {
+  return linux(retry(5, path, 0x1000209, 0x1a4))
+}
+
+function remove(h: int, path: int): int {
+  const unlinked = retry(10, path, 0, 0)
+  if (unlinked != -1 && unlinked != -21) {
+    return linux(unlinked)
+  }
+  const removed = retry(137, path, 0, 0)
+  return linux(removed == -20 ? unlinked : removed)
+}
+
+function rename(h: int, from: int, to: int): int {
+  return linux(retry(128, from, to, 0))
+}
+
+function mkdir(h: int, path: int): int {
+  return linux(retry(136, path, 0x1ff, 0))
+}
+
+function entry(path: int, state: int): int {
+  if (load(state) == 0) {
+    const opened = retry(5, path, 0x1100000, 0)
+    if (opened < 0) {
+      return linux(opened)
+    }
+    store(state, opened + 1)
+  }
+  while (true) {
+    const at = load(state + 8)
+    if (at < load(state + 16)) {
+      const record = state + 32 + at
+      store(state + 8, at + (load(record + 16) & 0xffff))
+      if (load(record) != 0) {
+        if (load8(record + 20) == 0 && syscall(470, load(state) - 1, record + 21, state + 8048, 0x20, 0, 0) == 0) {
+          store8(record + 20, (load(state + 8048) >> 32 & 0xf000) >> 12)
+        }
+        return record + 21
+      }
+    } else {
+      const got = syscall(344, load(state) - 1, state + 32, 8016, state + 24, 0, 0)
+      if (got <= 0) {
+        close(load(state) - 1)
+        return linux(got)
+      }
+      store(state + 8, 0)
+      store(state + 16, got)
+    }
+  }
+}
+
 function read(fd: int, ptr: int, size: int): int {
   return retry(3, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
 }

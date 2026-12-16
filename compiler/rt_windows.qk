@@ -19,6 +19,15 @@ const ADDR_INFO_RESULT = 37
 const ADDR_INFO_CANCEL = 38
 const GET_CONSOLE_MODE = 48
 const SET_CONSOLE_MODE = 49
+const CREATE_WIDE_FILE = 54
+const CREATE_DIRECTORY = 55
+const GET_FILE_ATTRIBUTES = 56
+const MOVE_FILE = 58
+const DELETE_FILE = 59
+const FIND_FIRST_FILE = 64
+const FIND_NEXT_FILE = 65
+const FIND_CLOSE = 66
+const REMOVE_DIRECTORY = 67
 const VIRTUAL_ALLOC = 0
 const EXIT_PROCESS = 1
 const GET_STD_HANDLE = 2
@@ -591,4 +600,73 @@ function finish(h: int, process: int): int {
     }
   }
   return load(process + 24)
+}
+
+function widen(h: int, path: int): int {
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, 0, 0) & 0xffffffff
+  if (units < 2) {
+    return 0
+  }
+  const wide = rt_heap.alloc(h, units * 2)
+  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, wide, units)
+  return wide
+}
+
+function answered(ok: int): int {
+  return (ok & 0xffffffff) == 0 ? linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff) : 0
+}
+
+function openAppend(h: int, path: int): int {
+  const name = widen(h, path)
+  return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 4, 7, 0, 4, 0x80))
+}
+
+function remove(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const attributes = syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
+  if (attributes == 0xffffffff) {
+    return answered(0)
+  }
+  return answered(syscall((attributes & 0x10) != 0 ? REMOVE_DIRECTORY : DELETE_FILE, name, 0, 0, 0, 0, 0))
+}
+
+function rename(h: int, from: int, to: int): int {
+  const source = widen(h, from)
+  const target = widen(h, to)
+  return source == 0 || target == 0 ? -2 : answered(syscall(MOVE_FILE, source, target, 1, 0, 0, 0))
+}
+
+function mkdir(h: int, path: int): int {
+  const name = widen(h, path)
+  return name == 0 ? -2 : answered(syscall(CREATE_DIRECTORY, name, 0, 0, 0, 0, 0))
+}
+
+function entry(path: int, state: int): int {
+  const found = state + 16
+  if (load(state) == 0) {
+    const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, path, -1, state + 1536, 3324) & 0xffffffff
+    if (units < 2) {
+      return -2
+    }
+    store(state + 1534 + units * 2, 0x2a005c)
+    const search = syscall(FIND_FIRST_FILE, state + 1536, 1, found, 0, 0, 2)
+    if (search == -1) {
+      const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+      return error == 2 ? 0 : linux(error)
+    }
+    store(state, search)
+  } else if ((syscall(FIND_NEXT_FILE, load(state), found, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+    syscall(FIND_CLOSE, load(state), 0, 0, 0, 0, 0)
+    return error == 18 ? 0 : linux(error)
+  }
+  const attributes = load(found) & 0xffffffff
+  const tag = load(found + 36) & 0xffffffff
+  const kind = (attributes & 0x10) != 0 ? 4 : 8
+  store8(state + 608, (attributes & 0x400) == 0 ? kind : tag == 0xa000000c || tag == 0xa0000003 ? 10 : tag == 0x80000023 ? 0 : kind)
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, found + 44, -1, state + 609, 1024)
+  return state + 609
 }

@@ -117,6 +117,11 @@ function runtime(t: schema.Tree, id: int): bool {
 function raiser(target: string): string {
   switch (target) {
     case builtin.READ:
+    case builtin.LIST:
+    case builtin.APPEND:
+    case builtin.REMOVE:
+    case builtin.RENAME:
+    case builtin.MKDIR:
       return "rt_files.fault"
     case builtin.OPEN:
       return "rt_netfail.opening"
@@ -145,7 +150,7 @@ function doorFor(target: string): string {
   if (target == builtin.RUN || target == builtin.RUN_TIMED) {
     return "shell"
   }
-  if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
+  if (target.startsWith("#files.")) {
     return "files"
   }
   if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW || target == builtin.LINE || target == builtin.TERMINAL || target == builtin.SECRET) {

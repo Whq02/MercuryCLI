@@ -54,6 +54,16 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.WRITE, typekey.VOID)
     case "files.writeProgram":
       return apply(t, b, s, id, op, [typekey.STRING, typekey.list(typekey.INT)], builtin.WRITE_PROGRAM, typekey.VOID)
+    case "files.list":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.LIST, typekey.list(typekey.named("rt_fileops", "Entry")))
+    case "files.append":
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.APPEND, typekey.VOID)
+    case "files.remove":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.REMOVE, typekey.VOID)
+    case "files.rename":
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.RENAME, typekey.VOID)
+    case "files.mkdir":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.MKDIR, typekey.VOID)
     case "screen.print":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
     case "screen.error":

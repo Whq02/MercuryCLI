@@ -87,6 +87,17 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 2)
     case builtin.WRITE_PROGRAM:
       door(t, b, p, id, 3)
+    case builtin.LIST:
+      door(t, b, p, id, 14)
+      runtime(p, "rt_fileops", "entries", 1)
+    case builtin.APPEND:
+      door(t, b, p, id, 16)
+    case builtin.REMOVE:
+      door(t, b, p, id, 17)
+    case builtin.RENAME:
+      door(t, b, p, id, 18)
+    case builtin.MKDIR:
+      door(t, b, p, id, 19)
     case builtin.PRINT:
       door(t, b, p, id, 4)
     case builtin.ERROR:

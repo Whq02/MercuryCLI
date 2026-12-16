@@ -11,7 +11,12 @@ const CLOSE = 10
 const NOW = 11
 const SLEEP = 12
 const RUN = 13
+const LIST = 14
 const SHOW = 15
+const APPEND = 16
+const REMOVE = 17
+const RENAME = 18
+const MKDIR = 19
 const TERMINAL = 20
 const LINE = 24
 const SECRET = 25
@@ -55,8 +60,18 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_clock.sleep(h, a)
     case RUN:
       return rt_process.run(h, a, b)
+    case LIST:
+      return rt_fileops.list(h, a)
     case SHOW:
       return rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH))
+    case APPEND:
+      return rt_fileops.append(h, a, b)
+    case REMOVE:
+      return rt_fileops.remove(h, a)
+    case RENAME:
+      return rt_fileops.rename(h, a, b)
+    case MKDIR:
+      return rt_fileops.mkdir(h, a)
     case TERMINAL:
       return rt_screen.terminal(h)
     case LINE:

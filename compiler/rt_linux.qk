@@ -19,6 +19,21 @@ const PRIVATE = 0x80000
 const REPLACE = 0x80241
 const PLAIN = 0x1a4
 const RUNNABLE = 0x1ed
+const UNLINK = 0x230107
+const RENAME = 0x114013c
+const MAKE_FOLDER = 0x220102
+const LIST = 0x3d00d9
+const APPEND = 0x80441
+const REMOVE_FOLDER = 0x200
+const FOLDER_MODE = 0x1ff
+const IS_FOLDER = -21
+const NOT_PERMITTED = -1
+const NOT_FOLDER = -20
+const DESCRIBE = 0x123014c
+const NO_FOLLOW = 0x100
+const KIND_ONLY = 1
+const BATCH = 7912
+const DETAILS = 7936
 
 function reserve(size: int): int {
   const pages = syscall(MAP_PAGES, 0, size, READ_WRITE, ANONYMOUS, NO_FILE, 0)
@@ -48,6 +63,60 @@ function openWrite(path: int, executable: int): int {
     return made
   }
   return fd
+}
+
+function openAppend(h: int, path: int): int {
+  return retrying(OPEN, HERE, path, APPEND, PLAIN)
+}
+
+function remove(h: int, path: int): int {
+  const unlinked = retrying(UNLINK, HERE, path, 0, 0)
+  if (unlinked != IS_FOLDER && unlinked != NOT_PERMITTED) {
+    return unlinked
+  }
+  const emptied = retrying(UNLINK, HERE, path, REMOVE_FOLDER, 0)
+  return emptied == NOT_FOLDER ? unlinked : emptied
+}
+
+function rename(h: int, from: int, to: int): int {
+  return retrying(RENAME, HERE, from, HERE, to)
+}
+
+function mkdir(h: int, path: int): int {
+  return retrying(MAKE_FOLDER, HERE, path, FOLDER_MODE, 0)
+}
+
+function entry(path: int, state: int): int {
+  if (load(state) == 0) {
+    const described = syscall(DESCRIBE, HERE, path, 0, KIND_ONLY, state + DETAILS, 0)
+    if (described < 0) {
+      return described
+    }
+    if (load8(state + DETAILS + 29) >> 4 != 4) {
+      return NOT_FOLDER
+    }
+    const fd = retrying(OPEN, HERE, path, PRIVATE, 0)
+    if (fd < 0) {
+      return fd
+    }
+    store(state, fd + 1)
+  }
+  let at = load(state + 8)
+  if (at == load(state + 16)) {
+    const got = retrying(LIST, load(state) - 1, state + 24, BATCH, 0)
+    if (got <= 0) {
+      close(load(state) - 1)
+      return got
+    }
+    store(state + 16, got)
+    at = 0
+  }
+  const record = state + 24 + at
+  store(state + 8, at + (load(record + 16) & 0xffff))
+  if (load8(record + 18) == 0 && syscall(DESCRIBE, load(state) - 1, record + 19, NO_FOLLOW, KIND_ONLY, state + DETAILS, 0) == 0) {
+    store8(record + 18, load8(state + DETAILS + 29) >> 4)
+  }
+  return record + 19
 }
 
 function read(fd: int, ptr: int, size: int): int {

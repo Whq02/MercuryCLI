@@ -315,8 +315,18 @@ function fault(operation: int): Interrupted {
       return { door: "clock", call: "now" }
     case 12:
       return { door: "clock", call: "sleep" }
+    case 14:
+      return { door: "files", call: "list" }
     case 15:
       return { door: "screen", call: "write" }
+    case 16:
+      return { door: "files", call: "append" }
+    case 17:
+      return { door: "files", call: "remove" }
+    case 18:
+      return { door: "files", call: "rename" }
+    case 19:
+      return { door: "files", call: "mkdir" }
     case 20:
       return { door: "screen", call: "isTerminal" }
     case 24:

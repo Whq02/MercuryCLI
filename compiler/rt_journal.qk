@@ -10,11 +10,11 @@ const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x1109ffe
+const KNOWN = 0x11fdffe
 const WORD = 0x1740
 const PAIR = 0x280
 const SCALAR = 0x100d80
-const QUIET = 0x101842
+const QUIET = 0x105842
 const LINK = 0x700
 const OPEN = 7
 
