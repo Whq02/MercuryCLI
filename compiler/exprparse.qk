@@ -41,7 +41,7 @@ function expr(mut t: schema.Tree, floor: int): int {
     syntax.advance(t, 1)
     const word = t.words[code]
     left = ast.put(t, tag.NAME, word, code, site, t.emptyKids)
-    if (code > lex.MATCH && t.error == "" && word == "typeof" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && syntax.text(t) != "is" && !syntax.fresh(t)) {
+    if (code > lex.MATCH && t.error == "" && word == "typeof" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && (syntax.kind(t) != tokenkind.ID || syntax.text(t) != "is") && !syntax.fresh(t)) {
       left = ast.at(t, tag.UNARY, "typeof", start, [expr(t, 12)])
       suffix = 0
     }
