@@ -1,7 +1,9 @@
 const MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec"
 const WEEK = "ThuFriSatSunMonTueWed"
+const NAMES = ",Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,"
 const CEILING = 2147483648
 const SHOWN = 200
+const DAY = 86400000
 
 function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
   if (code >= 200 && code <= 299) {
@@ -57,25 +59,70 @@ function delay(value: string, nowMs: int): int {
   if (seconds >= 0) {
     return seconds * 1000
   }
-  if (value.length != 29 || value.slice(3, 5) != ", " || value[7] != " " || value[11] != " " || value[16] != " " || value[19] != ":" || value[22] != ":" || value.slice(25, 29) != " GMT") {
+  const at = moment(value, nowMs)
+  if (at == null) {
     return -1
   }
-  const named = MONTHS.indexOf(value.slice(8, 11))
-  const month = named / 3 + 1
-  const day = digits(value, 5, 7)
-  const year = digits(value, 12, 16)
-  const hour = digits(value, 17, 19)
-  const minute = digits(value, 20, 22)
-  const second = digits(value, 23, 25)
-  if (named % 3 != 0 || year < 0 || day < 1 || day > last(month, year) || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
-    return -1
+  return at > nowMs ? at - nowMs : 0
+}
+
+function moment(value: string, nowMs: int): int | null {
+  const comma = value.indexOf(",")
+  if (comma == 3) {
+    if (value.length != 29 || value[4] != " " || value[7] != " " || value[11] != " " || value[16] != " " || value.slice(25, 29) != " GMT") {
+      return null
+    }
+    return stamp(value.slice(0, 3), digits(value, 5, 7), monthAt(value, 8), digits(value, 12, 16), timeAt(value, 17))
+  }
+  if (comma < 0) {
+    if (value.length != 24 || value[3] != " " || value[7] != " " || value[10] != " " || value[19] != " ") {
+      return null
+    }
+    return stamp(value.slice(0, 3), digits(value, value[8] == " " ? 9 : 8, 10), monthAt(value, 4), digits(value, 20, 24), timeAt(value, 11))
+  }
+  const name = value.slice(0, comma)
+  if (NAMES.indexOf(`,${name},`) < 0 || value.length != comma + 24 || value[comma + 1] != " " || value[comma + 4] != "-" || value[comma + 8] != "-" || value[comma + 11] != " " || value.slice(comma + 20, comma + 24) != " GMT") {
+    return null
+  }
+  const twoDigit = digits(value, comma + 9, comma + 11)
+  if (twoDigit < 0) {
+    return null
+  }
+  const day = digits(value, comma + 2, comma + 4)
+  const month = monthAt(value, comma + 5)
+  const time = timeAt(value, comma + 12)
+  const current = yearOf((nowMs >= 0 ? nowMs : nowMs - DAY + 1) / DAY)
+  let year = current - current % 100 + twoDigit + 100
+  while (civil(year - 50, month, day) * DAY + time * 1000 > nowMs) {
+    year = year - 100
+  }
+  return stamp(name.slice(0, 3), day, month, year, time)
+}
+
+function stamp(name: string, day: int, month: int, year: int, time: int): int | null {
+  if (month < 1 || year < 0 || day < 1 || day > last(month, year) || time < 0) {
+    return null
   }
   const days = civil(year, month, day)
-  if (WEEK.indexOf(value.slice(0, 3)) != (days % 7 + 7) % 7 * 3) {
+  if (WEEK.indexOf(name) != (days % 7 + 7) % 7 * 3) {
+    return null
+  }
+  return days * DAY + time * 1000
+}
+
+function monthAt(value: string, at: int): int {
+  const named = MONTHS.indexOf(value.slice(at, at + 3))
+  return named % 3 == 0 ? named / 3 + 1 : -1
+}
+
+function timeAt(value: string, at: int): int {
+  const hour = digits(value, at, at + 2)
+  const minute = digits(value, at + 3, at + 5)
+  const second = digits(value, at + 6, at + 8)
+  if (value[at + 2] != ":" || value[at + 5] != ":" || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
     return -1
   }
-  const at = (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000
-  return at > nowMs ? at - nowMs : 0
+  return (hour * 60 + minute) * 60 + second
 }
 
 function digits(text: string, from: int, to: int): int {
@@ -108,4 +155,13 @@ function civil(year: int, month: int, day: int): int {
   const shifted = y - era * 400
   const date = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
   return era * 146097 + shifted * 365 + shifted / 4 - shifted / 100 + date - 719468
+}
+
+function yearOf(days: int): int {
+  const shifted = days + 719468
+  const era = (shifted >= 0 ? shifted : shifted - 146096) / 146097
+  const cycle = shifted - era * 146097
+  const years = (cycle - cycle / 1460 + cycle / 36524 - cycle / 146096) / 365
+  const day = cycle - (365 * years + years / 4 - years / 100)
+  return era * 400 + years + ((5 * day + 2) / 153 >= 10 ? 1 : 0)
 }
