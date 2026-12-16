@@ -74,13 +74,23 @@ function program(h: int, path: int, list: int): int {
   return !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1)
 }
 
-function image(h: int, path: int, list: int, size: int): int {
+function words(h: int, path: int, list: int, size: int): int {
+  return image(h, path, list, size, 0)
+}
+
+function image(h: int, path: int, list: int, size: int, texts: int): int {
   const count = (size + 3) >> 2
   if (size < 0 || count > load(list + layout.LENGTH) || !rt_fileops.plain(path) || !rt_ospath.abroad(h, path, false)) {
     return rt_fail.stop(5)
   }
+  const strings = texts == 0 ? 0 : load(texts + layout.DATA)
+  const many = texts == 0 ? 0 : load(texts + layout.LENGTH)
+  let total = size
+  for (let k = 0; k < many; k += 1) {
+    total += 24 + ((load(load(strings + 8 * k) + layout.LENGTH) + 8) & -8)
+  }
   const words = load(list + layout.DATA)
-  const buffer = rt_heap.alloc(h, 4 * count + 8)
+  const buffer = rt_heap.alloc(h, total + 8)
   let i = 0
   while (i + 2 <= count) {
     store(buffer + 4 * i, (load(words + 8 * i) & 0xffffffff) | load(words + 8 * i + 8) << 32)
@@ -89,7 +99,17 @@ function image(h: int, path: int, list: int, size: int): int {
   if (i < count) {
     store(buffer + 4 * i, load(words + 8 * i))
   }
-  return publish(h, path, 0x1ed, buffer, size, 2) < 0 ? rt_fail.stop(5) : 0
+  let at = buffer + size
+  for (let k = 0; k < many; k += 1) {
+    const text = load(strings + 8 * k)
+    const length = load(text + layout.LENGTH)
+    store(at, 0)
+    store(at + 8, 1)
+    store(at + 16, length)
+    rt_bytes.copy(at + 24, text + layout.TEXT, length)
+    at += 24 + ((length + 8) & -8)
+  }
+  return publish(h, path, 0x1ed, buffer, total, 2) < 0 ? rt_fail.stop(5) : 0
 }
 
 function publish(h: int, path: int, bits: int, from: int, size: int, form: int): int {

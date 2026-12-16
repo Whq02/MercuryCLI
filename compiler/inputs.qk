@@ -65,9 +65,12 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     }
   }
   if (kept.size == units.size) {
-    const own = layout.read("0 files.image(string, int[], int): void call rt_files.image")
+    const own = layout.read("0 files.image(string, int[], int, string[]): void call rt_files.image")
     t.doors.names.set(own.name, own)
     t.doors.names.set("#" + own.name, own)
+    const bare = layout.read("0 files.image.timed(string, int[], int): void call rt_files.words")
+    t.doors.names.set(bare.name, bare)
+    t.doors.names.set("#" + bare.name, bare)
   }
   let opened = false
   for (const name of door.split(". ")) {
