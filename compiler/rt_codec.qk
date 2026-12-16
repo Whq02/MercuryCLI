@@ -7,11 +7,7 @@ function issue(h: int, value: int): int {
   if (value == 0 || load(value + layout.LENGTH) == 0) {
     return value
   }
-  let entries = load(h + ISSUED)
-  if (entries == 0) {
-    entries = rt_list.make(h, 1, 4)
-    store(h + ISSUED, entries)
-  }
+  const entries = issued(h)
   for (let i = 0; i < load(entries + layout.LENGTH); i += 1) {
     if (rt_text.compare(rt_list.get(entries, i), value) == 0) {
       return value
@@ -21,11 +17,17 @@ function issue(h: int, value: int): int {
   return value
 }
 
-function guard(h: int, ptr: int, size: int): int {
-  return scan(load(h + ISSUED), ptr, size)
+function issued(h: int): int {
+  let entries = load(h + ISSUED)
+  if (entries == 0) {
+    entries = rt_list.make(h, 1, 4)
+    store(h + ISSUED, entries)
+  }
+  return entries
 }
 
-function scan(entries: int, ptr: int, size: int): int {
+function guard(h: int, ptr: int, size: int): int {
+  const entries = load(h + ISSUED)
   if (entries == 0) {
     return 0
   }
@@ -44,7 +46,7 @@ function scan(entries: int, ptr: int, size: int): int {
   return 0
 }
 
-function hide(h: int, entries: int, bytes: int): int {
+function hide(h: int, bytes: int): int {
   const count = load(bytes + layout.LENGTH)
   const data = load(bytes + layout.DATA)
   const raw = rt_text.make(h, count)
@@ -54,8 +56,11 @@ function hide(h: int, entries: int, bytes: int): int {
     store(words + layout.TEXT + i * 16, WORD)
     store(words + layout.TEXT + i * 16 + 8, load(data + i * 8))
   }
+  const entries = issued(h)
   rt_list.push(h, entries, raw)
-  return rt_list.push(h, entries, words)
+  rt_list.push(h, entries, rt_text.from(h, data, count * 8))
+  rt_list.push(h, entries, words)
+  return bytes
 }
 
 function register(h: int, shape: int): int {
