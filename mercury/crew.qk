@@ -357,7 +357,13 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
   let request: dialog.Request = { model: selector, instructions: brief(name), history: [], tools: kit(), maxOutput: 0, effort: "" }
   let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seen: 0 } }
   let seen = start
+  let polled = 0
   while (true) {
+    const now = moment()
+    if (now - polled < PAUSE) {
+      continue
+    }
+    polled = now
     const mail = mailbox.read(name) catch (e: Interrupted) {
       continue
     }
@@ -388,17 +394,15 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
       } catch (e: Interrupted) {
         screen.error(`seat ${name}: its report was interrupted`)
       }
-    } else if (!stopping) {
-      try {
-        clock.sleep(PAUSE)
-      } catch (e: Interrupted) {
-        screen.error(`seat ${name}: picked up`)
-      }
     }
     if (stopping) {
       return goodbye(name)
     }
   }
+}
+
+function moment(): int uses clock {
+  return clock.now()
 }
 
 function goodbye(name: string): int uses files, screen {
