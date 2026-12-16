@@ -50,7 +50,7 @@ function read(h: int, id: int, limit: int): int {
     return take(h, child, load(child + 24))
   }
   const process = load(child)
-  const begun = rt_os.now(h)
+  const begun = rt_os.steady(h)
   const got = next(h, process, begun, limit)
   if (got > 0) {
     const empty = rt_text.make(h, 0)
@@ -151,7 +151,7 @@ function gather(h: int, child: int, limit: int): int {
   if (load(child + 24) != LIVE) {
     return take(h, child, load(child + 24))
   }
-  const begun = rt_os.now(h)
+  const begun = rt_os.steady(h)
   let got = next(h, process, begun, limit)
   while (got > 0) {
     rt_list.push(h, load(child + 8 * load(process + 24)), got)
@@ -195,8 +195,7 @@ function reap(h: int, child: int, begun: int, limit: int): int {
 }
 
 function left(h: int, begun: int, limit: int): int {
-  const spent = rt_os.now(h) - begun
-  const rest = spent < 0 ? limit : limit - spent
+  const rest = limit - (rt_os.steady(h) - begun) / 1000000
   return rest < MOST ? rest : MOST
 }
 

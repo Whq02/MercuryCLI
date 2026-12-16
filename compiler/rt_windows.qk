@@ -190,7 +190,7 @@ function steady(h: int): int {
 
 function pause(h: int, ms: int): int {
   syscall(SLEEP, ms, 0, 0, 0, 0, 0)
-  return now(h)
+  return steady(h) / 1000000
 }
 
 function netOpen(h: int, host: int, port: int, limit: int): int {
@@ -644,7 +644,7 @@ function output(h: int, process: int, limit: int): int {
     return 0
   }
   const cell = rt_heap.alloc(h, 8)
-  const end = now(h) + limit
+  const end = rt_clock.deadline(h, limit)
   while (true) {
     for (let stream = 1; stream <= 2; stream += 1) {
       const at = process + stream * 8 - 8
@@ -664,7 +664,7 @@ function output(h: int, process: int, limit: int): int {
         }
       }
     }
-    const left = end - now(h)
+    const left = rt_clock.remaining(h, end)
     if (left <= 0) {
       return -110
     }
