@@ -93,7 +93,7 @@
 ;
 
 :body
- module name lookup !p @p symval mtplace #0 G #90 + s
+ pos !a module name lookup !p @p symval mtplace #0 G #90 + s
  @p symkind #4 = [ #0 mtenter annotation #3d expect expr mtleave #0 mtframe R ]
  @p #38 + q mtenter #28 expect
  #29 take #0 = [
@@ -102,7 +102,11 @@
    #2c take [ op #29 = #0 = | #0 ]
   ) #29 expect
  ]
- annotation #7b skipto syblock #0 mtlit G #90 + q mtframe #0 unscope
+ op #3a = !r annotation #7b skipto next
+ @r op #7d = & [
+  @a siteat module D #8 - q mtstr @p #28 + q D #8 - q mtstr &rtempty mtrt
+ ]
+ sycontents #0 mtlit G #90 + q mtframe #0 unscope
 ;
 
 :bodies
