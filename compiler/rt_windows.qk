@@ -359,3 +359,94 @@ function linux(error: int): int {
   }
   return -error
 }
+
+const CERT_OPEN_STORE = 40
+const CERT_ADD_ENCODED = 41
+const CERT_GET_CHAIN = 42
+const CERT_VERIFY_POLICY = 43
+const CERT_FREE_CHAIN = 44
+const CERT_FREE_CONTEXT = 45
+const CERT_CLOSE_STORE = 46
+
+function roots(h: int, chain: int): int {
+  const out = rt_list.make(h, 1, 1)
+  const pool = syscall(CERT_OPEN_STORE, 2, 0, 0, 0, 0, 0)
+  if (pool == 0) {
+    return out
+  }
+  const cells = rt_heap.alloc(h, 144)
+  const count = load(chain + layout.LENGTH)
+  let added = count > 0
+  for (let i = 0; i < count && added; i += 1) {
+    added = add(h, pool, rt_list.get(chain, i), i == 0 ? cells + 72 : 0)
+  }
+  const leaf = load(cells + 72)
+  const context = added ? chained(cells, leaf, pool) : 0
+  if (context != 0 && trusted(cells, context)) {
+    rt_list.push(h, out, der(h, last(context)))
+  }
+  if (context != 0) {
+    syscall(CERT_FREE_CHAIN, context, 0, 0, 0, 0, 0)
+  }
+  if (leaf != 0) {
+    syscall(CERT_FREE_CONTEXT, leaf, 0, 0, 0, 0, 0)
+  }
+  syscall(CERT_CLOSE_STORE, pool, 0, 0, 0, 0, 0)
+  return out
+}
+
+function add(h: int, pool: int, cert: int, cell: int): bool {
+  const size = load(cert + layout.LENGTH)
+  const words = load(cert + layout.DATA)
+  const bytes = rt_heap.alloc(h, size)
+  let bad = size >> 32
+  for (let i = 0; i < size; i += 1) {
+    const value = load(words + i * 8)
+    bad = bad | value >> 8
+    store8(bytes + i, value)
+  }
+  return bad == 0 && (syscall(CERT_ADD_ENCODED, pool, 0x10001, bytes, size, 4, cell) & 0xffffffff) != 0
+}
+
+function chained(cells: int, leaf: int, pool: int): int {
+  store(cells, 32)
+  store(cells + 16, 1)
+  store(cells + 24, cells + 32)
+  store(cells + 32, cells + 40)
+  store(cells + 40, 0x2e312e362e332e31)
+  store(cells + 48, 0x2e332e372e352e35)
+  store(cells + 56, 0x31)
+  if ((syscall(CERT_GET_CHAIN, 1, leaf, 0, pool, cells, 0, 0, cells + 64) & 0xffffffff) == 0) {
+    return 0
+  }
+  return load(cells + 64)
+}
+
+function trusted(cells: int, context: int): bool {
+  store(cells + 80, 16)
+  store(cells + 88, cells + 96)
+  store(cells + 96, 24 | 2 << 32)
+  store(cells + 120, 24)
+  if ((load(context) >> 32 & 0xffffffff) != 0 || (syscall(CERT_VERIFY_POLICY, 4, context, cells + 80, cells + 120, 0, 0) & 0xffffffff) == 0) {
+    return false
+  }
+  return (load(cells + 120) >> 32 & 0xffffffff) == 0
+}
+
+function last(context: int): int {
+  const simple = load(load(context + 16) + 8 * (load(context + 8) >> 32 & 0xffffffff) - 8)
+  const element = load(load(simple + 16) + 8 * (load(simple + 8) >> 32 & 0xffffffff) - 8)
+  return load(element + 8)
+}
+
+function der(h: int, cert: int): int {
+  const size = load(cert + 16) & 0xffffffff
+  const bytes = load(cert + 8)
+  const list = rt_list.make(h, 0, size)
+  const words = load(list + layout.DATA)
+  for (let i = 0; i < size; i += 1) {
+    store(words + i * 8, load8(bytes + i))
+  }
+  store(list + layout.LENGTH, size)
+  return list
+}
