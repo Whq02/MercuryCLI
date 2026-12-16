@@ -1,0 +1,2 @@
+function writable(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): string {
+}

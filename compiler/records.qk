@@ -1,0 +1,5 @@
+function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+}
+
+function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+}

@@ -1,0 +1,5 @@
+function file(mut t: schema.Tree) {
+}
+
+function typeName(mut t: schema.Tree): int {
+}

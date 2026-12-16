@@ -1,0 +1,2 @@
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+}

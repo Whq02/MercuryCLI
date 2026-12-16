@@ -1,0 +1,11 @@
+function begin(): int {
+}
+
+function alloc(h: int, size: int): int {
+}
+
+function box(h: int, value: int): int {
+}
+
+function unbox(value: int): int {
+}

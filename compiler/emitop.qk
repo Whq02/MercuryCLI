@@ -1,0 +1,5 @@
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+}
+
+function binary(mut p: schema.Piece, op: string, ty: string) {
+}

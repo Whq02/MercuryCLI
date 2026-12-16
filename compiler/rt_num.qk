@@ -1,0 +1,14 @@
+function text(h: int, value: int): int {
+}
+
+function boolean(h: int, value: int): int {
+}
+
+function parse(h: int, text: int): int {
+}
+
+function divide(left: int, right: int): int {
+}
+
+function remain(left: int, right: int): int {
+}

@@ -1,0 +1,8 @@
+function at(t: schema.Tree, tok: int, fix: string): string {
+}
+
+function bad(mut t: schema.Tree, tok: int, fix: string) {
+}
+
+function reject(t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
+}

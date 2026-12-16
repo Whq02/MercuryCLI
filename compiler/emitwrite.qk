@@ -1,0 +1,8 @@
+function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+}
+
+function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+}
+
+function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+}

@@ -1,0 +1,8 @@
+function scan(mut t: schema.Tree, unit: int) {
+}
+
+function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
+}
+
+function push(mut t: schema.Tree, mut l: schema.Scan, kind: string, text: string, at: int, line: int) {
+}

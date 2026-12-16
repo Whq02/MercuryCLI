@@ -1,0 +1,11 @@
+function make(h: int, stringKeys: int, heap: int): int {
+}
+
+function set(h: int, ptr: int, key: int, value: int): int {
+}
+
+function erase(h: int, ptr: int, key: int): int {
+}
+
+function copy(h: int, ptr: int): int {
+}

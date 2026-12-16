@@ -1,0 +1,5 @@
+function send(fd: int, ptr: int, size: int): int {
+}
+
+function line(fd: int, text: int): int {
+}

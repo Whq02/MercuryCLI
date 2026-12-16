@@ -1,0 +1,45 @@
+const INT = "int"
+const BOOL = "bool"
+const STRING = "string"
+const NONE = "none"
+const VOID = "void"
+const LIST = "list"
+const MAP = "map"
+const OPTIONAL = "optional"
+const NAMED = "named"
+
+function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
+}
+
+function base(name: string): string {
+}
+
+function element(name: string): string {
+}
+
+function key(name: string): string {
+}
+
+function value(name: string): string {
+}
+
+function heap(name: string): bool {
+}
+
+function scalar(name: string): bool {
+}
+
+function named(module: string, name: string): string {
+}
+
+function optional(name: string): string {
+}
+
+function list(name: string): string {
+}
+
+function map(keyType: string, valueType: string): string {
+}
+
+function form(name: string): string {
+}

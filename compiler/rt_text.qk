@@ -1,0 +1,14 @@
+function make(h: int, size: int): int {
+}
+
+function from(h: int, ptr: int, size: int): int {
+}
+
+function join(h: int, left: int, right: int): int {
+}
+
+function compare(left: int, right: int): int {
+}
+
+function slice(h: int, text: int, start: int, end: int): int {
+}

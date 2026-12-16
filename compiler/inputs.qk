@@ -1,0 +1,2 @@
+function collect(mut t: schema.Tree, paths: string[], target: schema.Target) needs files {
+}

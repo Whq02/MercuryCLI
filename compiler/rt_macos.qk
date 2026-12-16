@@ -1,0 +1,23 @@
+function reserve(size: int): int {
+}
+
+function leave(status: int): int {
+}
+
+function write(fd: int, ptr: int, size: int): int {
+}
+
+function openRead(path: int): int {
+}
+
+function openWrite(path: int, executable: int): int {
+}
+
+function read(fd: int, ptr: int, size: int): int {
+}
+
+function close(fd: int): int {
+}
+
+function args(h: int, count: int, vector: int): int {
+}

@@ -1,0 +1,8 @@
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+}
+
+function shared(mut p: schema.Piece, ty: string) {
+}
+
+function stringValue(mut p: schema.Piece, text: string) {
+}

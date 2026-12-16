@@ -1,0 +1,8 @@
+function copy(dst: int, src: int, size: int): int {
+}
+
+function compare(left: int, right: int, size: int): int {
+}
+
+function strlen(ptr: int): int {
+}

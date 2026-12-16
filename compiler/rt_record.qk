@@ -1,0 +1,11 @@
+function make(h: int, shape: int): int {
+}
+
+function get(ptr: int, key: int): int {
+}
+
+function set(ptr: int, key: int, value: int): int {
+}
+
+function copy(h: int, ptr: int): int {
+}

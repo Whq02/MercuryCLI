@@ -1,0 +1,8 @@
+function get(h: int, ptr: int, key: int, scalar: int): int {
+}
+
+function has(ptr: int, key: int): int {
+}
+
+function keys(h: int, ptr: int): int {
+}

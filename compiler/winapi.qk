@@ -1,0 +1,5 @@
+function names(): string[] {
+}
+
+function library(index: int): string {
+}

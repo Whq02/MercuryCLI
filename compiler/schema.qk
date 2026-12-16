@@ -1,0 +1,69 @@
+type Source = { name: string, path: string, text: string }
+
+type Token = { kind: string, text: string, unit: int, line: int, at: int }
+
+type Node = { tag: string, text: string, tok: int, kids: int[] }
+
+type Tree = {
+  files: Source[],
+  tokens: Token[],
+  nodes: Node[],
+  roots: int[],
+  cursor: int,
+  error: string
+}
+
+type Scan = { unit: int, src: string, pos: int, line: int }
+
+type Note = { ty: string, target: string, ref: int, slot: int, used: bool, convert: string }
+
+type Table = {
+  symbols: Map<string, int>,
+  fields: Map<string, int>,
+  byNode: Note[],
+  error: string
+}
+
+type Scope = {
+  module: string,
+  fn: int,
+  names: Map<string, int>,
+  narrow: Map<int, string>,
+  loops: int,
+  switches: int
+}
+
+type Shape = { id: int, keys: int[], heap: bool[] }
+
+type Op = { code: string, n: int, text: string }
+
+type Piece = {
+  name: string,
+  argc: int,
+  slots: int,
+  ops: Op[],
+  labels: int,
+  breaks: int[],
+  continues: int[]
+}
+
+type Program = { functions: Piece[], shapes: Shape[] }
+
+type Patch = { kind: string, at: int, target: string }
+
+type Code = {
+  bytes: int[],
+  data: int[],
+  labels: Map<string, int>,
+  pool: Map<string, int>,
+  patches: Patch[],
+  error: string
+}
+
+type Image = { bytes: int[], error: string }
+
+type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
+
+function empty(files: Source[]): Tree {
+  return { files: files, tokens: [], nodes: [], roots: [], cursor: 0, error: "" }
+}

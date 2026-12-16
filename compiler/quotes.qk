@@ -1,0 +1,5 @@
+function quoted(mut t: schema.Tree, mut l: schema.Scan) {
+}
+
+function template(mut t: schema.Tree, mut l: schema.Scan) {
+}

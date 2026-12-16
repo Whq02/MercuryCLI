@@ -1,0 +1,11 @@
+function collect(t: schema.Tree): schema.Table {
+}
+
+function moduleOf(t: schema.Tree, id: int): string {
+}
+
+function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+}
+
+function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int {
+}

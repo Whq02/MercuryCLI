@@ -1,0 +1,14 @@
+function at(h: int, text: int, index: int): int {
+}
+
+function code(text: int, index: int): int {
+}
+
+function character(h: int, value: int): int {
+}
+
+function starts(text: int, prefix: int): int {
+}
+
+function find(text: int, part: int): int {
+}

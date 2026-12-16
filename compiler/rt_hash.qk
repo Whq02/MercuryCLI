@@ -1,0 +1,11 @@
+function index(ptr: int, key: int): int {
+}
+
+function insert(ptr: int, index: int): int {
+}
+
+function remove(ptr: int, key: int): int {
+}
+
+function rebuild(h: int, ptr: int): int {
+}

@@ -1,0 +1,23 @@
+function kind(t: schema.Tree): string {
+}
+
+function text(t: schema.Tree): string {
+}
+
+function eat(mut t: schema.Tree, text: string): bool {
+}
+
+function take(mut t: schema.Tree): int {
+}
+
+function want(mut t: schema.Tree, text: string): int {
+}
+
+function name(mut t: schema.Tree): int {
+}
+
+function end(mut t: schema.Tree) {
+}
+
+function more(t: schema.Tree): bool {
+}

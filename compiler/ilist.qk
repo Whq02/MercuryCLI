@@ -1,0 +1,85 @@
+function label(mut p: schema.Piece): int {
+}
+
+function temp(mut p: schema.Piece): int {
+}
+
+function number(mut p: schema.Piece, value: int) {
+  p.ops.push({ code: opcode.CONST, n: value, text: "" })
+}
+
+function heap(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.HEAP, n: 0, text: "" })
+}
+
+function data(mut p: schema.Piece, literal: string) {
+  p.ops.push({ code: opcode.DATA, n: 0, text: literal })
+}
+
+function shape(mut p: schema.Piece, arm: int) {
+  p.ops.push({ code: opcode.SHAPE, n: arm, text: "" })
+}
+
+function load(mut p: schema.Piece, slot: int) {
+  p.ops.push({ code: opcode.LOAD, n: slot, text: "" })
+}
+
+function save(mut p: schema.Piece, slot: int) {
+  p.ops.push({ code: opcode.SAVE, n: slot, text: "" })
+}
+
+function address(mut p: schema.Piece, slot: int) {
+  p.ops.push({ code: opcode.ADDR, n: slot, text: "" })
+}
+
+function read(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.READ, n: 0, text: "" })
+}
+
+function put(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.PUT, n: 0, text: "" })
+}
+
+function dup(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.DUP, n: 0, text: "" })
+}
+
+function drop(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.DROP, n: 0, text: "" })
+}
+
+function swap(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.SWAP, n: 0, text: "" })
+}
+
+function unary(mut p: schema.Piece, operator: string) {
+  p.ops.push({ code: opcode.UNARY, n: 0, text: operator })
+}
+
+function binary(mut p: schema.Piece, operator: string) {
+  p.ops.push({ code: opcode.BINARY, n: 0, text: operator })
+}
+
+function here(mut p: schema.Piece, labelId: int) {
+  p.ops.push({ code: opcode.LABEL, n: labelId, text: "" })
+}
+
+function jump(mut p: schema.Piece, labelId: int) {
+  p.ops.push({ code: opcode.JUMP, n: labelId, text: "" })
+}
+
+function zero(mut p: schema.Piece, labelId: int) {
+  p.ops.push({ code: opcode.ZERO, n: labelId, text: "" })
+}
+
+function call(mut p: schema.Piece, name: string, argc: int) {
+  p.ops.push({ code: opcode.CALL, n: argc, text: name })
+}
+
+function intr(mut p: schema.Piece, name: string, argc: int) {
+  p.ops.push({ code: opcode.INTR, n: argc, text: name })
+}
+
+function finish(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.RETURN, n: 0, text: "" })
+}

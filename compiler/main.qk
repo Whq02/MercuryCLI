@@ -1,0 +1,2 @@
+function main(args: string[]): int needs files, screen {
+}

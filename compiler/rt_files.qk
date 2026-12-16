@@ -1,0 +1,5 @@
+function read(h: int, path: int): int {
+}
+
+function write(h: int, path: int, list: int, executable: int): int {
+}

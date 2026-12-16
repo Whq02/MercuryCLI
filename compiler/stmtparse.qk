@@ -1,0 +1,5 @@
+function block(mut t: schema.Tree): int {
+}
+
+function statement(mut t: schema.Tree): int {
+}

@@ -1,0 +1,14 @@
+function begin(program: schema.Program): schema.Code {
+}
+
+function label(mut a: schema.Code, name: string) {
+}
+
+function patch(mut a: schema.Code, kind: string, at: int, name: string) {
+}
+
+function literal(mut a: schema.Code, text: string): string {
+}
+
+function finish(mut a: schema.Code) {
+}

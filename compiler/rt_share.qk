@@ -1,0 +1,5 @@
+function mark(ptr: int): int {
+}
+
+function unique(h: int, ptr: int): int {
+}

@@ -1,0 +1,5 @@
+function size(limit: int): int {
+}
+
+function append(mut out: int[]) {
+}

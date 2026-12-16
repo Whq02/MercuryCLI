@@ -1,0 +1,5 @@
+function slice(h: int, ptr: int, start: int, end: int): int {
+}
+
+function join(h: int, ptr: int, sep: int): int {
+}

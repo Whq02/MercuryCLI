@@ -1,0 +1,32 @@
+function u16(mut out: int[], value: int) {
+}
+
+function u32(mut out: int[], value: int) {
+}
+
+function u64(mut out: int[], value: int) {
+}
+
+function be32(mut out: int[], value: int) {
+}
+
+function be64(mut out: int[], value: int) {
+}
+
+function put32(mut out: int[], at: int, value: int) {
+}
+
+function get32(data: int[], at: int): int {
+}
+
+function text(mut out: int[], value: string) {
+}
+
+function pad(mut out: int[], size: int) {
+}
+
+function append(mut out: int[], data: int[]) {
+}
+
+function align(n: int, size: int): int {
+}

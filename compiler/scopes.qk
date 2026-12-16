@@ -1,0 +1,8 @@
+function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
+}
+
+function bind(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string) {
+}
+
+function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int, positive: bool): schema.Scope {
+}

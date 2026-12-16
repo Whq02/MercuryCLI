@@ -1,0 +1,2 @@
+function write(body: int[], target: schema.Target): schema.Image {
+}

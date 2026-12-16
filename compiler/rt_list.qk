@@ -1,0 +1,17 @@
+function make(h: int, heap: int, capacity: int): int {
+}
+
+function get(ptr: int, index: int): int {
+}
+
+function set(ptr: int, index: int, value: int): int {
+}
+
+function push(h: int, ptr: int, value: int): int {
+}
+
+function pop(h: int, ptr: int, scalar: int): int {
+}
+
+function copy(h: int, ptr: int): int {
+}
