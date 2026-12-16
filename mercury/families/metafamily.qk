@@ -5,12 +5,12 @@ function choose(model: string): route.Target | null {
     case "muse-spark-1.3":
     case "muse-ember-1.1":
     case "muse-ember-1.0":
-      return { family: "meta", wire: "completions", host: "api.meta.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "minimal+low+medium+high+xhigh+max" }
+      return { family: "meta", wire: "completions", host: "api.meta.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+minimal+low+medium+high+xhigh+max" }
     case "muse-spark-1.2":
     case "muse-spark-1.1":
     case "muse-spark-1.3-contributor":
     case "muse-spark-1.2-contributor":
-      return { family: "meta", wire: "completions", host: "api.meta.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "minimal+low+medium+high+xhigh" }
+      return { family: "meta", wire: "completions", host: "api.meta.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+minimal+low+medium+high+xhigh" }
   }
   return null
 }
