@@ -12,7 +12,7 @@ function primary(mut t: schema.Tree, code: int): int {
         return ast.leaf(t, tag.NONE_LIT, "", syntax.take(t))
       }
       if (code == lex.NEW) {
-        t.cursor += 1
+        syntax.advance(t, 1)
         syntax.want(t, lex.MAP)
         syntax.want(t, lex.LP)
         syntax.want(t, lex.RP)
@@ -25,7 +25,7 @@ function primary(mut t: schema.Tree, code: int): int {
     if (t.tokens[tok + 1] == lex.ARROW) {
       return lambda(t)
     }
-    t.cursor += 1
+    syntax.advance(t, 1)
     return ast.word(t, tag.NAME, tok, t.emptyKids)
   }
   if (kind == tokenkind.STRING) {
@@ -41,13 +41,13 @@ function primary(mut t: schema.Tree, code: int): int {
     if (t.tokens[tok + 1] == lex.RP || ((t.sites[tok + 1] & 7) == tokenkind.ID && (t.tokens[tok + 2] == lex.COMMA || (t.tokens[tok + 2] == lex.RP && t.tokens[tok + 3] == lex.ARROW)))) {
       return lambda(t)
     }
-    t.cursor += 1
+    syntax.advance(t, 1)
     const inner = exprparse.expr(t, 0)
     syntax.want(t, lex.RP)
     return inner
   }
   if (code == lex.LB || code == lex.LC) {
-    t.cursor += 1
+    syntax.advance(t, 1)
     const list = code == lex.LB
     return ast.at(t, list ? tag.LIST_LIT : tag.RECORD_LIT, "", tok, items(t, list ? lex.RB : lex.RC, -1))
   }
@@ -203,11 +203,11 @@ function items(mut t: schema.Tree, close: int, first: int): int[] {
     const tok = t.cursor
     const code = t.tokens[tok]
     if (code == close) {
-      t.cursor += 1
+      syntax.advance(t, 1)
       break
     }
     if (code == lex.SPREAD) {
-      t.cursor += 1
+      syntax.advance(t, 1)
       if (close == lex.RC && found.length > 0) {
         diag.bad(t, tok, "spread one record, at the start")
       }

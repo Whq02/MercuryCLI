@@ -170,7 +170,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   let headers: string[] = []
   let ends: int[] = []
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
-    lexer.scan(t, unit)
+    lexer.begin(t, unit)
     let parts: string[] = []
     while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
       const from = ((t.sites[t.cursor] >> 3) - t.starts[unit])
@@ -186,6 +186,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     headers.push(parts.join("\n"))
     ends.push(t.roots.length)
     t.cursor += 1
+    lexer.finish(t)
   }
   if (t.error != "") {
     return t.error

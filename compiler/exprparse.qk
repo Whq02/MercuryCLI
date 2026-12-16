@@ -5,7 +5,7 @@ function expr(mut t: schema.Tree, floor: int): int {
   let left = -1
   let suffix = 0
   if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
-    t.cursor += 1
+    syntax.advance(t, 1)
     if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
       left = atoms.number(t, start)
     } else {
@@ -32,7 +32,7 @@ function expr(mut t: schema.Tree, floor: int): int {
     const tok = t.cursor
     const op = t.tokens[tok]
     if (suffix != 0 && (op >= lex.DOT && op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))) {
-      t.cursor += 1
+      syntax.advance(t, 1)
       if (suffix == lex.OPTION && op != lex.OPTION) {
         diag.bad(t, tok, "after ?. write ?. again, or check for null first")
       }
@@ -56,13 +56,13 @@ function expr(mut t: schema.Tree, floor: int): int {
       continue
     }
     if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && (t.sites[tok + 1] & 7) == tokenkind.ID) {
-      t.cursor += 1
+      syntax.advance(t, 1)
       const named = t.cursor
       let spelling = syntax.at(t, named)
-      t.cursor += 1
+      syntax.advance(t, 1)
       while (t.tokens[t.cursor] == lex.DOT && (t.sites[t.cursor + 1] & 7) == tokenkind.ID) {
         spelling = spelling + "." + syntax.at(t, t.cursor + 1)
-        t.cursor += 2
+        syntax.advance(t, 2)
       }
       left = ast.at(t, tag.BINARY, "is", tok, [left, ast.at(t, tag.STRING_LIT, spelling, named, t.emptyKids)])
       suffix = 0
@@ -77,7 +77,7 @@ function expr(mut t: schema.Tree, floor: int): int {
     if (level <= floor || op == lex.IN && syntax.fresh(t)) {
       break
     }
-    t.cursor += 1
+    syntax.advance(t, 1)
     if (op == lex.QUESTION) {
       const yes = expr(t, 0)
       syntax.want(t, lex.COLON)

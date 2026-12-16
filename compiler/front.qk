@@ -4,12 +4,12 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   let tree = t
   let timing = meter
   for (let unit = 0; unit < tree.files.length && tree.error == ""; unit += 1) {
-    lexer.scan(tree, unit)
-    times.mark(timing, "scan")
+    lexer.begin(tree, unit)
     if (tree.error == "") {
       declparse.file(tree)
-      times.mark(timing, "parse")
     }
+    lexer.finish(tree)
+    times.mark(timing, "read")
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false }
   if (tree.error != "") {

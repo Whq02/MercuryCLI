@@ -1,6 +1,8 @@
+type LateName = { id: int, text: string }
+
 const BUCKETS = 4096
 
-function scan(mut t: schema.Tree, unit: int) {
+function begin(mut t: schema.Tree, unit: int) {
   const start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0) {
     for (let c = 0; c < 256; c += 1) {
@@ -19,20 +21,61 @@ function scan(mut t: schema.Tree, unit: int) {
   }
   t.starts.push(start)
   t.cursor = 0
-  let l: schema.Scan = { start: start, src: t.files[unit].text, pos: 0 }
-  inside(t, l, false)
-  push(t, tokenkind.EOF, 0, start + l.pos)
-  t.cursor = 0
+  t.ready = 0
+  t.resume = 0
+  t.quoteAt = 0
+  ensure(t, 3)
 }
 
-function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
+function ensure(mut t: schema.Tree, through: int) {
+  if (t.resume < 0 || through < t.ready) {
+    return
+  }
+  const unit = t.starts.length - 1
+  let l: schema.Scan = { start: t.starts[unit], src: t.files[unit].text, pos: t.quoteAt }
+  const error = t.error
+  t.error = ""
+  inside(t, l, through + 64)
+  if (t.resume < 0) {
+    push(t, tokenkind.EOF, 0, l.start + l.pos)
+    if (t.lateNames.length > 0) {
+      for (const node of t.lateNames) {
+        const id = intern(t, node.text)
+        t.nodes[node.id].name = id
+      }
+      t.lateNames = []
+    }
+  }
+  t.quoteAt = l.pos
+  if (t.error == "") {
+    t.error = error
+  }
+}
+
+function finish(mut t: schema.Tree) {
+  if (t.resume >= 0) {
+    ensure(t, t.files[t.starts.length - 1].text.length)
+  }
+}
+
+function generated(mut t: schema.Tree, text: string): int {
+  finish(t)
+  return store(t, text)
+}
+
+function inside(mut t: schema.Tree, mut l: schema.Scan, through: int) {
   const src = l.src
   const size = src.length
   const first = t.first
   const open = l.pos - 2
-  let pos = l.pos
+  const interpolation = through < 0
+  let pos = interpolation ? l.pos : t.resume
+  const stop = interpolation ? size + 1 : through
+  if (!interpolation) {
+    t.resume = -1
+  }
   let depth = 0
-  while (pos < size) {
+  while (pos < size && t.ready < stop) {
     let start = pos
     let c = src.charCodeAt(pos)
     pos += 1
@@ -85,11 +128,15 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
       }
       push(t, tokenkind.PUNCT, mark, l.start + start)
       if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
-        diag.bad(t, t.cursor - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
+        diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
         return
       }
       depth += c == 123 ? 1 : c == 125 ? -1 : 0
     }
+  }
+  if (pos < size) {
+    t.resume = pos
+    return
   }
   l.pos = pos
   if (interpolation) {
@@ -123,6 +170,10 @@ function add(mut t: schema.Tree, slot: int, packed: int, text: string): int {
       return found
     }
   }
+  if (t.resume >= 0) {
+    t.lateNames.push({ id: t.nodes.length, text: text })
+    return -1
+  }
   const id = store(t, text)
   const at = -1 - found
   const head = t.slots[at]
@@ -154,7 +205,7 @@ function store(mut t: schema.Tree, text: string): int {
 
 function push(mut t: schema.Tree, kind: int, id: int, at: int) {
   const site = (at << 3) | kind
-  const i = t.cursor
+  const i = t.ready
   if (i < t.tokens.length) {
     t.tokens[i] = id
     t.sites[i] = site
@@ -162,7 +213,7 @@ function push(mut t: schema.Tree, kind: int, id: int, at: int) {
     t.tokens.push(id)
     t.sites.push(site)
   }
-  t.cursor = i + 1
+  t.ready = i + 1
 }
 
 function joins(src: string, start: int, at: int, c: int): bool {

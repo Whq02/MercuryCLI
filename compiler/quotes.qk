@@ -25,7 +25,7 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
         return
       }
       l.pos = pos + 2
-      lexer.inside(t, l, true)
+      lexer.inside(t, l, -1)
       if (t.error != "") {
         return
       }
@@ -139,5 +139,5 @@ function utf8(code: int): string {
 
 function stop(mut t: schema.Tree, mut l: schema.Scan, at: int, fix: string) {
   lexer.push(t, tokenkind.STRING, lexer.store(t, l.src.slice(at, l.pos)), l.start + at)
-  diag.bad(t, t.cursor - 1, fix)
+  diag.bad(t, t.ready - 1, fix)
 }

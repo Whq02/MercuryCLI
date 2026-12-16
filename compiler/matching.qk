@@ -1,4 +1,4 @@
-function ahead(t: schema.Tree): bool {
+function ahead(mut t: schema.Tree): bool {
   if (t.tokens[t.cursor + 1] != lex.LP) {
     return false
   }
@@ -7,6 +7,9 @@ function ahead(t: schema.Tree): bool {
   while ((t.sites[at] & 7) != tokenkind.EOF) {
     depth += t.tokens[at] == lex.LP ? 1 : t.tokens[at] == lex.RP ? -1 : 0
     at += 1
+    if (at >= t.ready) {
+      lexer.ensure(t, at)
+    }
     if (depth == 0) {
       return t.tokens[at] == lex.LC
     }

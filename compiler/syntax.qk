@@ -10,18 +10,25 @@ function text(t: schema.Tree): string {
   return at(t, t.cursor)
 }
 
+function advance(mut t: schema.Tree, count: int) {
+  t.cursor += count
+  if (t.cursor + 3 >= t.ready) {
+    lexer.ensure(t, t.cursor + 3)
+  }
+}
+
 function eat(mut t: schema.Tree, word: int): bool {
   if (t.tokens[t.cursor] != word) {
     return false
   }
-  t.cursor += 1
+  advance(t, 1)
   return true
 }
 
 function take(mut t: schema.Tree): int {
   const at = t.cursor
   if (t.tokens[at] != 0) {
-    t.cursor += 1
+    advance(t, 1)
   }
   return at
 }
@@ -29,7 +36,7 @@ function take(mut t: schema.Tree): int {
 function want(mut t: schema.Tree, word: int): int {
   const at = t.cursor
   if (t.tokens[at] == word) {
-    t.cursor += 1
+    advance(t, 1)
   } else {
     diag.bad(t, at, `write ${t.words[word]} before ${seen(t)}`)
   }

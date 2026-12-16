@@ -55,7 +55,7 @@ function functionDecl(mut t: schema.Tree): int {
   const written = syntax.eat(t, lex.COLON) ? t.cursor : -1
   const guarded = written >= 0 && syntax.kind(t) == tokenkind.ID && syntax.at(t, written + 1) == "is"
   if (guarded) {
-    t.cursor += 2
+    syntax.advance(t, 2)
   }
   const spelling = written < 0 ? typekey.VOID : spell(t)
   const result = spelling == typekey.VOID ? -1 : ast.leaf(t, tag.TYPE_NAME, guarded ? typekey.BOOL : spelling, written)
@@ -317,7 +317,7 @@ function plain(mut t: schema.Tree): string {
       }
     }
     if (syntax.sees(t, lex.LB) && (t.sites[t.cursor + 1] & 7) == tokenkind.STRING) {
-      t.cursor += 1
+      syntax.advance(t, 1)
       spelling = typekey.indexed(spelling, syntax.text(t))
       syntax.take(t)
       syntax.want(t, lex.RB)
@@ -334,7 +334,7 @@ function functionType(mut t: schema.Tree): string {
   let params: string[] = []
   while (t.error == "" && !syntax.eat(t, lex.RP)) {
     if (labelled(t)) {
-      t.cursor += 2
+      syntax.advance(t, 2)
     }
     params.push(spell(t))
     if (!syntax.eat(t, lex.COMMA)) {
@@ -363,7 +363,7 @@ function close(mut t: schema.Tree) {
   if (t.tokens[t.cursor] == lex.SHR_SET) {
     t.tokens[t.cursor] = lex.GE
   } else if (text == ">>" || text == ">=") {
-    t.tokens[t.cursor] = syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.store(t, text.slice(1, text.length))
+    t.tokens[t.cursor] = syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.generated(t, text.slice(1, text.length))
   } else {
     syntax.want(t, lex.GT)
   }

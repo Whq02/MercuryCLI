@@ -7,7 +7,7 @@ function raw(ty: string): bool {
   return ty == VALUE || ty == "json.Value"
 }
 
-function given(t: schema.Tree, left: int): bool {
+function given(mut t: schema.Tree, left: int): bool {
   const owner = t.nodes[left].tag == tag.MEMBER ? t.nodes[t.nodes[left].kids[0]].text : ""
   const name = t.nodes[left].text
   const reader = (owner == "json" || owner == "JSON" || t.nodes[left].tag == tag.NAME && name != "parse" && name != "read") && calls.spelled("json", name) == "parse" || owner == "network" && name == "stream"
@@ -21,6 +21,9 @@ function given(t: schema.Tree, left: int): bool {
     }
     depth += op == lex.LT ? 1 : op == lex.GT ? -1 : op == lex.SHR ? -2 : 0
     at += 1
+    if (at >= t.ready) {
+      lexer.ensure(t, at)
+    }
   }
   return reader && depth == -1 && at > t.cursor + 2 && t.tokens[at] == lex.LP
 }
@@ -290,8 +293,9 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
 function source(mut t: schema.Tree, text: string) {
   const unit = t.files.length
   t.files.push({ name: "json", path: "compiler/json.qk", text: text, supplied: false })
-  lexer.scan(t, unit)
+  lexer.begin(t, unit)
   declparse.file(t)
+  lexer.finish(t)
 }
 
 function predicate(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
