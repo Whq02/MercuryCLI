@@ -1,0 +1,153 @@
+type Reason = "empty" | "absolute" | "relative" | "climbs" | "control" | "character" | "encoding" | "reserved" | "trailing" | "long"
+
+type Root = { path: string, style: paths.Style }
+
+type Place = { relative: string, path: string }
+
+failure Refused { path: string, part: string, reason: Reason }
+
+function root(path: string): Root fails Refused {
+  const posix = paths.isAbsolute("posix", path)
+  if (!posix && !paths.isAbsolute("windows", path)) {
+    fail Refused { path, part: "", reason: "relative" }
+  }
+  const system: paths.Style = posix ? "posix" : "windows"
+  const parsed = paths.parse(system, path)
+  if (!posix && !drive(parsed.root)) {
+    share(path, parsed.root)
+  }
+  let names: string[] = []
+  for (const name of parsed.names) {
+    const kind = dots(name)
+    if (kind == 2) {
+      fail Refused { path, part: name, reason: "climbs" }
+    }
+    if (kind == 0) {
+      if (posix) {
+        if (name.indexOf("\0") >= 0) {
+          fail Refused { path, part: name, reason: "control" }
+        }
+      } else {
+        refuse(path, name)
+      }
+      names.push(name)
+    }
+  }
+  return { path: paths.format(system, { root: parsed.root, names }), style: system }
+}
+
+function place(at: Root, path: string): Place fails Refused {
+  if (path.length == 0) {
+    fail Refused { path, part: "", reason: "empty" }
+  }
+  const parsed = paths.parse("windows", path)
+  if (parsed.root.length > 0) {
+    fail Refused { path, part: parsed.root, reason: "absolute" }
+  }
+  let names: string[] = []
+  for (const name of parsed.names) {
+    if (dots(name) != 1) {
+      refuse(path, name)
+      names.push(name)
+    }
+  }
+  if (names.length == 0) {
+    return { relative: "", path: at.path }
+  }
+  const relative = names.join("/")
+  return { relative, path: paths.join(at.style, at.path, relative) }
+}
+
+function portable(name: string): bool {
+  return fault(name) == null
+}
+
+function drive(top: string): bool {
+  if (top.length != 3 || top.charCodeAt(1) != 58 || top.charCodeAt(2) != 92) {
+    return false
+  }
+  const c = top.charCodeAt(0) | 32
+  return c >= 97 && c <= 122
+}
+
+function share(path: string, top: string) fails Refused {
+  const server = top.indexOf("\\", 2)
+  if (!top.startsWith("\\\\") || server < 3 || server == 3 && (top.charCodeAt(2) == 46 || top.charCodeAt(2) == 63)) {
+    fail Refused { path, part: top, reason: "relative" }
+  }
+  refuse(path, top.slice(2, server))
+  refuse(path, top.slice(server + 1))
+}
+
+function refuse(path: string, name: string) fails Refused {
+  const reason = fault(name)
+  if (reason != null) {
+    fail Refused { path, part: name, reason }
+  }
+}
+
+function fault(name: string): Reason | null {
+  const n = name.length
+  if (n == 0) {
+    return "empty"
+  }
+  if (n > 255) {
+    return "long"
+  }
+  if (utf8.invalid(name, 0) >= 0) {
+    return "encoding"
+  }
+  let c = 0
+  for (let i = 0; i < n; i += 1) {
+    c = name.charCodeAt(i)
+    if (c < 32 || c == 127 || c == 0xc2 && name.charCodeAt(i + 1) < 0xa0) {
+      return "control"
+    }
+    if (c == 34 || c == 42 || c == 47 || c == 58 || c == 60 || c == 62 || c == 63 || c == 92 || c == 124) {
+      return "character"
+    }
+  }
+  if (dots(name) == 2) {
+    return "climbs"
+  }
+  if (c == 46 || c == 32) {
+    return "trailing"
+  }
+  return device(name) ? "reserved" : null
+}
+
+function device(name: string): bool {
+  let end = 0
+  while (end < name.length && name.charCodeAt(end) != 46) {
+    end += 1
+  }
+  while (end > 0 && name.charCodeAt(end - 1) == 32) {
+    end -= 1
+  }
+  if (end == 3) {
+    return three(name, 0, 0x636f6e) || three(name, 0, 0x70726e) || three(name, 0, 0x617578) || three(name, 0, 0x6e756c)
+  }
+  if (end == 6 || end == 7) {
+    return three(name, 0, 0x636f6e) && (end == 6 ? three(name, 3, 0x696e24) : three(name, 3, 0x6f7574) && name.charCodeAt(6) == 36)
+  }
+  if (end < 4 || end > 5 || !three(name, 0, 0x636f6d) && !three(name, 0, 0x6c7074)) {
+    return false
+  }
+  const c = name.charCodeAt(3)
+  if (end == 4) {
+    return c >= 48 && c <= 57
+  }
+  const d = name.charCodeAt(4)
+  return c == 0xc2 && (d == 0xb9 || d == 0xb2 || d == 0xb3)
+}
+
+function three(name: string, at: int, code: int): bool {
+  return (name.charCodeAt(at) | 32) == code >> 16 && (name.charCodeAt(at + 1) | 32) == (code >> 8 & 0xff) && (name.charCodeAt(at + 2) | 32) == (code & 0xff)
+}
+
+function dots(name: string): int {
+  if (name.length == 0 || name.length > 2 || name.charCodeAt(0) != 46) {
+    return 0
+  }
+  return name.length == 1 ? 1 : name.charCodeAt(1) == 46 ? 2 : 0
+}
