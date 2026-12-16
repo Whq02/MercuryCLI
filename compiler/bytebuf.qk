@@ -106,21 +106,3 @@ function flush(mut a: schema.Code) {
   a.stage = []
   run(a, data)
 }
-
-function bytes(words: int[], size: int): int[] {
-  let out: int[] = []
-  let i = 0
-  while (i + 4 <= size) {
-    const w = words[i >> 2]
-    out.push(w & 255)
-    out.push((w >> 8) & 255)
-    out.push((w >> 16) & 255)
-    out.push(w >> 24)
-    i += 4
-  }
-  while (i < size) {
-    out.push((words[i >> 2] >> (8 * (i & 3))) & 255)
-    i += 1
-  }
-  return out
-}
