@@ -146,7 +146,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     }
   }
   if (found < 0) {
-    diag.reject(t, b, id, `${ty} has no field ${name}; use one of ${fields(t, b, arms, [], false)}`)
+    diag.reject(t, b, id, ty == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${ty} has no field ${name}; use one of ${fields(t, b, arms, [], false)}`)
     return ""
   }
   b.byNode[id].ref = found
