@@ -172,7 +172,7 @@
  #ffffffffffffffff rtint
 ;
 
-:rtnew #28 rtalloc !a @a s @a ;
+:rtnew #30 rtalloc !a @a s @a ;
 :rtlist #3 rtnew ;
 :rtrecord #4 rtnew ;
 :rtmap #5 rtnew ;
@@ -211,7 +211,7 @@
 ;
 
 :rtreserve
- !n !a @a rtcapacity !k @k @n L #0 = [ R ]
+ !n rtunique !a @a rtcapacity !k @k @n L #0 = [ R ]
  @k #2 * !k @k #4 L [ #4 !k ] @k @n L [ @n !k ]
  @a rtstride !s @k @s * rtalloc !p
  @a rtdata @p @a rtvalue @s * rtcopy
@@ -224,10 +224,10 @@
  @a rtdata @n @a rtstride * +
 ;
 
-:rtappend !v !a @v @a rtextend s @a ;
-:rtinsert !v !k !a @a rtextend !p @k @p s @v @p #8 + s @a ;
+:rtappend rtshare !v !a @v @a rtextend s @a ;
+:rtinsert rtshare !v !k !a @a rtextend !p @k @p s @v @p #8 + s @a ;
 :rtpush rtappend P #0 ;
-:rtpop !a @a rtvalue !n @n #0 = [ #0 R ] @n #1 - !n @n @a #8 + s @a rtdata @n #3 < + q ;
+:rtpop rtunique !a @a rtvalue !n @n #0 = [ #0 R ] @n #1 - !n @n @a #8 + s @a rtdata @n #3 < + q ;
 
 :rtcheck
  !i !a @a #0 = [ #2 rtstop ]
@@ -240,7 +240,7 @@
 ;
 
 :rtcharcode rtvalue !i !a @a @i rtcheck @a rtdata @i + b rtint ;
-:rtindexref rtvalue !i q !a @a @i rtcheck @a rtdata @i #3 < + ;
+:rtindexref rtvalue !i q rtunique !a @a @i rtcheck @a rtdata @i #3 < + ;
 
 :rtfieldptr
  !k !a @a #0 = [ #2 rtstop ]
@@ -251,7 +251,7 @@
 ;
 
 :rtfield rtfieldptr q ;
-:rtfieldref !k q @k rtfieldptr ;
+:rtfieldref !k q rtunique @k rtfieldptr ;
 
 :rtfind
  !k !m @m rtvalue #0 = [ #0 R ] @m @k rtbucket q
@@ -265,13 +265,13 @@
 
 :rtset
  !v !k !m @m @m rtvalue #1 + rtreserve @m @k rtbucket !p @p q !i
- @i [ @v @m rtdata @i #4 < + #8 - s |
+ @i [ @v rtshare @m rtdata @i #4 < + #8 - s |
   @m @k @v rtinsert P @m rtvalue @p s
  ] #0
 ;
 
 :rtdelete
- !k !m @m @k rtfind !i @i #0 = [ #0 R ]
+ !k rtunique !m @m @k rtfind !i @i #0 = [ #0 R ]
  @m rtdata @i #4 < + !p @p @p #10 - @m rtvalue @i - #4 < rtcopy
  @m rtvalue #1 - @m #8 + s @m rtrehash #0
 ;
@@ -291,7 +291,8 @@
  !b !a !x @x rtvalue !n @a @n rtclip !i @b @n rtclip !j
  @j @i L [ #0 | @j @i - ] !k
  @x q #2 = [ @x rtdata @i + @k rtstring R ]
- rtlist !p @p @k rtreserve @x rtdata @i #3 < + @p rtdata @k #3 < rtcopy @k @p #8 + s @p
+ rtlist !p @p @k rtreserve
+ ( @i @j L [ @p @x rtdata @i #3 < + q rtappend P @i #1 + !i #1 | #0 ] ) @p
 ;
 
 :rtjoin
