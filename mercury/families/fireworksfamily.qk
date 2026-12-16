@@ -41,7 +41,7 @@ function choose(model: string): route.Target | null {
       case "accounts/fireworks/models/ultramarine-1-flash-us":
         variant = "noeffort"
     }
-    if (variant != "") return { family: "fireworks", wire: "completions", host: "api.fireworks.ai", port: 443, path: "/inference/v1/chat/completions", model: id, auth: "bearer", variant: variant }
+    if (variant != "") return { family: "fireworks", wire: "completions", host: "api.fireworks.ai", port: 443, path: "/inference/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+" + variant }
   }
   return null
 }
