@@ -1,0 +1,11 @@
+const HEX = "0123456789ABCDEF"
+
+function encode(part: string): string {
+  let out: string[] = []
+  for (let i = 0; i < part.length; i += 1) {
+    const c = part.charCodeAt(i)
+    const kept = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 46 || c == 95 || c == 126
+    out.push(kept ? part[i] : "%" + HEX[c >> 4] + HEX[c & 15])
+  }
+  return out.join("")
+}
