@@ -3,12 +3,14 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.WHILE_STMT:
       repeat(t, b, p, ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id), -1)
     case tag.FOR_STMT:
-      emitstmt.walk(t, b, p, ast.forStmtInit(t, id))
-      repeat(t, b, p, ast.forStmtCondition(t, id), ast.forStmtBody(t, id), ast.forStmtStep(t, id))
+      if (!bulk.loop(t, b, p, id)) {
+        emitstmt.walk(t, b, p, ast.forStmtInit(t, id))
+        repeat(t, b, p, ast.forStmtCondition(t, id), ast.forStmtBody(t, id), ast.forStmtStep(t, id))
+      }
     case tag.FOR_OF:
       if (b.byNode[id].ref >= 0) {
         pull(t, b, p, id)
-      } else {
+      } else if (!bulk.loop(t, b, p, id)) {
         iterate(t, b, p, id)
       }
     case tag.SWITCH_STMT:

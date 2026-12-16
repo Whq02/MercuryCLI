@@ -1,0 +1,104 @@
+function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
+  const each = t.nodes[id].tag == tag.FOR_OF
+  const call = pushed(t, b, each ? ast.forOfBody(t, id) : ast.forStmtBody(t, id))
+  if (call < 0) {
+    return false
+  }
+  const receiver = emitbuiltin.receiver(t, call)
+  const decl = each ? id : ast.forStmtInit(t, id)
+  const source = each ? items(t, b, id, call) : codes(t, b, id, call)
+  if (source < 0 || !place(t, b, receiver, decl)) {
+    return false
+  }
+  const held = ilist.temp(p)
+  emitexpr.value(t, b, p, source)
+  ilist.save(p, held)
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, receiver)
+  ilist.load(p, held)
+  ilist.call(p, typekey.named("rt_list", each ? "extend" : "codes"), 3)
+  ilist.drop(p)
+  return true
+}
+
+function items(t: schema.Tree, b: schema.Table, id: int, call: int): int {
+  const iterable = ast.forOfIterable(t, id)
+  const from = b.byNode[iterable].ty
+  const into = b.byNode[emitbuiltin.receiver(t, call)].ty
+  if (ast.forOfSecond(t, id) >= 0 || typekey.form(from) != typekey.LIST || typekey.form(into) != typekey.LIST) {
+    return -1
+  }
+  if (typekey.element(from) != typekey.element(into) || !named(t, b, ast.callArguments(t, call)[0], id)) {
+    return -1
+  }
+  return iterable
+}
+
+function codes(t: schema.Tree, b: schema.Table, id: int, call: int): int {
+  const init = ast.forStmtInit(t, id)
+  const condition = ast.forStmtCondition(t, id)
+  const step = ast.forStmtStep(t, id)
+  const into = b.byNode[emitbuiltin.receiver(t, call)].ty
+  if (t.nodes[init].tag != tag.LET_DECL || !integer(t, ast.letDeclValue(t, init), "0") || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
+    return -1
+  }
+  if (t.nodes[step].tag != tag.ASSIGN || t.nodes[step].text != "+=" || !named(t, b, ast.assignDestination(t, step), init) || !integer(t, ast.assignValue(t, step), "1")) {
+    return -1
+  }
+  if (t.nodes[condition].tag != tag.BINARY || t.nodes[condition].text != "<" || !named(t, b, ast.binaryLeft(t, condition), init)) {
+    return -1
+  }
+  const bound = ast.binaryRight(t, condition)
+  const code = ast.callArguments(t, call)[0]
+  if (t.nodes[bound].tag != tag.MEMBER || b.byNode[bound].target != builtin.LENGTH || t.nodes[code].tag != tag.CALL || b.byNode[code].target != builtin.CODE) {
+    return -1
+  }
+  const text = ast.memberReceiver(t, bound)
+  const read = emitbuiltin.receiver(t, code)
+  const at = ast.callArguments(t, code)
+  if (at.length != 1 || !named(t, b, at[0], init) || t.nodes[text].tag != tag.NAME || t.nodes[read].tag != tag.NAME) {
+    return -1
+  }
+  if (b.byNode[text].ty != typekey.STRING || b.byNode[text].convert != "" || b.byNode[read].ref != b.byNode[text].ref || b.byNode[code].convert != "") {
+    return -1
+  }
+  return text
+}
+
+function pushed(t: schema.Tree, b: schema.Table, body: int): int {
+  let statement = body
+  if (t.nodes[body].tag == tag.BLOCK) {
+    const statements = ast.blockStatements(t, body)
+    if (statements.length != 1) {
+      return -1
+    }
+    statement = statements[0]
+  }
+  if (t.nodes[statement].tag != tag.CALL_STMT) {
+    return -1
+  }
+  const call = ast.callStmtCall(t, statement)
+  if (t.nodes[call].tag != tag.CALL || b.byNode[call].target != builtin.PUSH || ast.callArguments(t, call).length != 1) {
+    return -1
+  }
+  return call
+}
+
+function named(t: schema.Tree, b: schema.Table, id: int, decl: int): bool {
+  return t.nodes[id].tag == tag.NAME && b.byNode[id].ref == decl && b.byNode[id].convert == "" && b.byNode[id].target == ""
+}
+
+function integer(t: schema.Tree, id: int, value: string): bool {
+  return t.nodes[id].tag == tag.INTEGER && t.nodes[id].text == value
+}
+
+function place(t: schema.Tree, b: schema.Table, id: int, decl: int): bool {
+  let at = id
+  while (t.nodes[at].tag == tag.MEMBER) {
+    if (b.byNode[at].convert != "") {
+      return false
+    }
+    at = ast.memberReceiver(t, at)
+  }
+  return t.nodes[at].tag == tag.NAME && b.byNode[at].ref != decl && b.byNode[at].convert == ""
+}

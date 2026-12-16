@@ -85,3 +85,41 @@ function slot(ptr: int, index: int): int {
 function refs(ptr: int): int {
   return load(load(ptr + layout.SHAPE)) == layout.REFS_TAG ? 1 : 0
 }
+
+function extend(h: int, ptr: int, from: int): int {
+  const length = load(ptr + layout.LENGTH)
+  const count = load(from + layout.LENGTH)
+  const at = room(h, ptr, length + count) + length * 8
+  rt_bytes.copy(at, load(from + layout.DATA), count * 8)
+  store(ptr + layout.LENGTH, length + count)
+  if (refs(ptr) != 0) {
+    for (let i = 0; i < count; i += 1) {
+      rt_share.mark(load(at + i * 8))
+    }
+  }
+  return 0
+}
+
+function codes(h: int, ptr: int, text: int): int {
+  const length = load(ptr + layout.LENGTH)
+  const count = load(text + layout.LENGTH)
+  const at = room(h, ptr, length + count) + length * 8
+  for (let i = 0; i < count; i += 1) {
+    store(at + i * 8, load8(text + layout.TEXT + i))
+  }
+  store(ptr + layout.LENGTH, length + count)
+  return 0
+}
+
+function room(h: int, ptr: int, need: int): int {
+  const capacity = load(ptr + layout.CAPACITY)
+  if (need > capacity) {
+    const doubled = capacity * 2 + 8
+    const grown = need + (need >> 3) > doubled ? need + (need >> 3) : doubled
+    const data = rt_heap.alloc(h, grown * 8)
+    rt_bytes.copy(data, load(ptr + layout.DATA), load(ptr + layout.LENGTH) * 8)
+    store(ptr + layout.CAPACITY, grown)
+    store(ptr + layout.DATA, data)
+  }
+  return load(ptr + layout.DATA)
+}
