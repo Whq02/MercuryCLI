@@ -113,7 +113,7 @@ function doorList(mut t: schema.Tree): int {
   while (going && t.error == "") {
     const door = syntax.name(t)
     const word = syntax.at(t, door)
-    items.push(ast.leaf(t, tag.DOOR, word == "file" ? "files" : word == "net" ? "network" : word, door))
+    items.push(ast.leaf(t, tag.DOOR, doortable.long(word), door))
     going = further(t)
   }
   return ast.at(t, tag.DOORS, "", at, items)

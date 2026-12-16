@@ -39,6 +39,10 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (b.symbols.has(written)) {
     return written
   }
+  const space = dot > 0 ? spelling.slice(0, dot) : ""
+  if (doortable.long(space) != space && !t.spaces.has(space)) {
+    return qualifiedName(t, b, module, doortable.long(space) + spelling.slice(dot, spelling.length))
+  }
   const name = spelling.slice(dot + 1, spelling.length)
   const read = family(name)
   if (read.length == 1) {

@@ -39,3 +39,7 @@ function find(found: Table, name: string): layout.Door {
 function called(found: Table, target: string): layout.Door {
   return find(found, target.startsWith("#") ? target : "")
 }
+
+function long(word: string): string {
+  return word == "file" ? "files" : word == "net" ? "network" : word
+}
