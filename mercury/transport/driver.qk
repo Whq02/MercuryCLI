@@ -1,0 +1,328 @@
+const VERSION = "2026-10-21"
+const SSE = "text/event-stream"
+
+type Stream = {
+  done: bool,
+  target: route.Target,
+  tls: secureio.Connection | null,
+  loop: loophttp.Connection | null,
+  head: bool,
+  fault: dialog.Fault | null,
+  lines: jsonlines.State,
+  frames: awsevents.State,
+  anthropic: anthropic.Stream,
+  responses: responses.Stream,
+  completions: completions.Stream,
+  generatecontent: generatecontent.Stream,
+  interactions: interactions.Stream,
+  ollamachat: ollamachat.Stream,
+  connectwire: connectwire.Stream,
+  kirowire: kirowire.Stream
+}
+
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string }
+
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int): Stream uses files, clock, network, random {
+  let s: Stream = {
+    done: false,
+    target: target,
+    tls: null,
+    loop: null,
+    head: false,
+    fault: null,
+    lines: jsonlines.start(),
+    frames: awsevents.start(),
+    anthropic: anthropic.start(),
+    responses: responses.start(),
+    completions: completions.start(),
+    generatecontent: generatecontent.start(),
+    interactions: interactions.start(),
+    ollamachat: ollamachat.start(),
+    connectwire: connectwire.start(),
+    kirowire: kirowire.start()
+  }
+  let request = r
+  request.model = target.model
+  request.history = []
+  for (const turn of r.history) {
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind != "sealed" || part.name == binding(target)) {
+        parts.push(part)
+      }
+    }
+    request.history.push({ role: turn.role, parts: parts })
+  }
+  let wired = headers
+  wired.set("content-type", "application/json")
+  if (media(target.wire) == SSE) {
+    wired.set("accept", SSE)
+  }
+  let body: string | null = null
+  switch (target.wire) {
+    case "anthropic":
+      wired.set("anthropic-version", VERSION)
+      body = anthropic.body(request)
+    case "responses":
+      body = responses.body(request, target.variant)
+    case "completions":
+      body = completions.body(request, target.variant)
+    case "generatecontent":
+      body = generatecontent.body(request)
+    case "interactions":
+      body = interactions.body(request)
+    case "ollamachat":
+      body = ollamachat.body(request)
+    case "connectwire":
+      wired.set("content-type", "application/connect+proto")
+      wired.set("connect-protocol-version", "1")
+      body = connectwire.body(request)
+    case "kirowire":
+      wired.set("content-type", "application/x-amz-json-1.0")
+      wired.set("x-amz-target", "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
+      body = kirowire.body(request)
+  }
+  const local = target.host == "127.0.0.1"
+  if (body == null || !approved(r, target, headers, local)) {
+    s.fault = { kind: "bad_request", message: "the route for this model was refused", retryMs: -1 }
+    return s
+  }
+  if (local) {
+    s.loop = loophttp.request(target.port, "POST", target.path, wired, body, limitMs)
+  } else {
+    s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs)
+  }
+  return s
+}
+
+function approved(r: dialog.Request, target: route.Target, headers: Map<string, string>, local: bool): bool {
+  if (local) {
+    return same(route.local(target.wire, target.model, target.port), target) && target.auth == "none" && headers.size == 0
+  }
+  return same(route.resolve(target.family, r.model), target) && target.port == 443
+}
+
+function same(a: route.Target | null, b: route.Target): bool {
+  return a != null && a.family == b.family && a.wire == b.wire && a.host == b.host && a.port == b.port && a.path == b.path && a.model == b.model && a.auth == b.auth && a.variant == b.variant
+}
+
+function binding(t: route.Target): string {
+  return `${t.wire}/${t.family}/${t.model}`
+}
+
+function media(wire: string): string {
+  switch (wire) {
+    case "ollamachat":
+      return "application/x-ndjson"
+    case "connectwire":
+      return "application/connect+proto"
+    case "kirowire":
+      return "application/vnd.amazon.eventstream"
+  }
+  return SSE
+}
+
+function next(mut s: Stream): dialog.Event[] uses clock, network, random {
+  if (s.done) {
+    return []
+  }
+  const refused = s.fault
+  if (refused != null) {
+    s.done = true
+    return [failure(refused)]
+  }
+  const p = pull(s)
+  if (!s.head && p.status != "") {
+    s.head = true
+    const fault = wirefault.http(p.code, p.retry, clock.now())
+    if (fault != null) {
+      return stop(s, fault)
+    }
+    if (p.code != 200 || p.media != media(s.target.wire)) {
+      return stop(s, { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 })
+    }
+  }
+  let out = deliver(s, p)
+  if (p.done && !s.done) {
+    s.done = true
+    if (p.error != "") {
+      const fault = wirefault.transport(s.head ? "cut_off" : p.error)
+      s.fault = fault
+      out.push(failure(fault))
+    }
+  }
+  return out
+}
+
+function deliver(mut s: Stream, p: Pull): dialog.Event[] uses network {
+  let found: events.Event[] | null = p.messages
+  switch (s.target.wire) {
+    case "connectwire":
+      let wire = s.connectwire
+      const said = connectwire.feed(wire, p.body)
+      s.connectwire = wire
+      return said
+    case "ollamachat":
+      let lines = s.lines
+      const fed = jsonlines.feed(lines, p.body)
+      const rest = p.done && p.error == "" ? jsonlines.finish(lines) : []
+      s.lines = lines
+      found = fed == null || rest == null ? null : [...fed, ...rest]
+    case "kirowire":
+      let frames = s.frames
+      found = awsevents.feed(frames, p.body)
+      s.frames = frames
+  }
+  if (found == null) {
+    return stop(s, { kind: "protocol", message: "the provider sent a frame this wire cannot read", retryMs: -1 })
+  }
+  let out: dialog.Event[] = []
+  for (const e of found) {
+    for (const x of feed(s, e)) {
+      out.push(x)
+    }
+  }
+  return out
+}
+
+function feed(mut s: Stream, e: events.Event): dialog.Event[] {
+  switch (s.target.wire) {
+    case "anthropic":
+      let a = s.anthropic
+      const fromA = anthropic.feed(a, e)
+      s.anthropic = a
+      return fromA
+    case "responses":
+      let o = s.responses
+      const fromO = responses.feed(o, e)
+      s.responses = o
+      return fromO
+    case "completions":
+      let c = s.completions
+      const fromC = completions.feed(c, e)
+      s.completions = c
+      return fromC
+    case "generatecontent":
+      let g = s.generatecontent
+      const fromG = generatecontent.feed(g, e)
+      s.generatecontent = g
+      return fromG
+    case "interactions":
+      let i = s.interactions
+      const fromI = interactions.feed(i, e)
+      s.interactions = i
+      return fromI
+    case "ollamachat":
+      let l = s.ollamachat
+      const fromL = ollamachat.feed(l, e)
+      s.ollamachat = l
+      return fromL
+    case "kirowire":
+      let k = s.kirowire
+      const fromK = kirowire.feed(k, e)
+      s.kirowire = k
+      return fromK
+  }
+  return []
+}
+
+function pull(mut s: Stream): Pull uses clock, network {
+  const tls = s.tls
+  if (tls != null) {
+    let c = tls
+    const body = secureio.next(c)
+    s.tls = c
+    return view(body, c.messages, c.status, c.done, c.error, c.http)
+  }
+  const loop = s.loop
+  if (loop != null) {
+    let c = loop
+    const body = loophttp.next(c)
+    s.loop = c
+    return view(body, c.messages, c.status, c.done, c.error, c.http)
+  }
+  return { body: [], messages: [], status: "", media: "", done: true, error: "", code: 0, retry: "" }
+}
+
+function view(body: int[], messages: events.Event[], status: string, done: bool, error: string, http: httpwire.Response): Pull {
+  const retry = http.headers.get("retry-after")
+  return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry }
+}
+
+function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses network {
+  shut(s)
+  s.done = true
+  s.fault = fault
+  return [failure(fault)]
+}
+
+function failure(fault: dialog.Fault): dialog.Event {
+  return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
+}
+
+function finish(mut s: Stream): dialog.Reply uses network, random {
+  if (!s.done) {
+    shut(s)
+    s.done = true
+    if (s.fault == null) {
+      s.fault = wirefault.transport("cut_off")
+    }
+  }
+  let reply = settle(s)
+  const fault = s.fault
+  const own = reply.fault
+  if (fault != null && (own == null || own.kind == "cut_off")) {
+    reply.fault = fault
+  }
+  let parts: dialog.Part[] = []
+  for (const part of reply.parts) {
+    if (reply.fault == null) {
+      parts.push(part.kind == "sealed" ? { ...part, name: binding(s.target) } : part)
+    } else if (part.kind == "text") {
+      parts.push(part)
+    }
+  }
+  reply.parts = parts
+  return reply
+}
+
+function settle(s: Stream): dialog.Reply {
+  switch (s.target.wire) {
+    case "anthropic":
+      return anthropic.finish(s.anthropic)
+    case "responses":
+      return responses.finish(s.responses)
+    case "completions":
+      return completions.finish(s.completions)
+    case "generatecontent":
+      return generatecontent.finish(s.generatecontent)
+    case "interactions":
+      return interactions.finish(s.interactions)
+    case "ollamachat":
+      return ollamachat.finish(s.ollamachat)
+    case "connectwire":
+      return connectwire.finish(s.connectwire)
+    case "kirowire":
+      return kirowire.finish(s.kirowire, s.fault == null && awsevents.finish(s.frames))
+  }
+  return { parts: [], stop: "", usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: s.fault }
+}
+
+function close(mut s: Stream) uses network, random {
+  shut(s)
+}
+
+function shut(mut s: Stream) uses network {
+  const tls = s.tls
+  if (tls != null) {
+    let c = tls
+    secureio.close(c)
+    s.tls = c
+  }
+  const loop = s.loop
+  if (loop != null) {
+    let c = loop
+    loophttp.close(c)
+    s.loop = c
+  }
+}
