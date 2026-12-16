@@ -6,7 +6,7 @@
 ;
 
 :sycondition #28 expect expr #29 expect ;
-:syinit !n annotation #3d expect expr @n bind mtset ;
+:syinit !n annotation #3d expect expr &rtshare mtrt @n bind mtset ;
 
 :syif
  sycondition mtlabel !f @f mtjumpf syblock
@@ -26,7 +26,7 @@
 ;
 
 :syof
- !n slot !a slot !i expr @a mtset #29 expect @n bind !v
+ !n slot !a slot !i expr &rtshare mtrt @a mtset #29 expect @n bind !v
  #0 mtint @i mtset mtlabel !t mtlabel !e mtlabel !c @t mtplace
  @i mtget @a mtget site &rtlen mtrt &rtlt mtrt @e mtjumpf
  @a mtget @i mtget &rtindex mtrt @v mtset
@@ -68,7 +68,7 @@
  #686374697773 take [ syswitch R ]
  #6b61657262 take [ G #a0 + q mtjump R ] #65756e69746e6f63 take [ G #a8 + q mtjump R ]
  #6e7275746572 take [
-  nl op #3b = ~ op #7d = ~ sycase ~ [ #0 mtlit | expr ] mtleave R
+  nl op #3b = ~ op #7d = ~ sycase ~ [ #0 mtlit | expr &rtshare mtrt ] mtleave R
  ]
  action
 ;
