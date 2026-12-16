@@ -75,8 +75,7 @@ function read(h: int, linux: int, dir: int, name: int): int {
 function write(h: int, linux: int, dir: int, name: int, value: int): int {
   let folder = load(value + layout.LENGTH) > 65536 ? -2 : opened(h, linux, dir, name)
   if (folder == -3) {
-    make(h, linux, dir)
-    folder = opened(h, linux, dir, name)
+    folder = make(h, linux, dir) < 0 ? -1 : opened(h, linux, dir, name)
   }
   if (folder < 0) {
     return folder == -1 ? -1 : -2
@@ -131,12 +130,13 @@ function open(linux: int, at: int, path: int, flags: int): int {
 
 function check(h: int, linux: int, fd: int, kind: int): int {
   const area = rt_heap.alloc(h, 264)
-  if (call(linux, 339, 0x123014c, fd, linux == 0 ? area : area + 256, 0x1000, 0x20b, area) < 0) {
+  store(area + 144, 44)
+  if (call(linux, 343, 0x123014c, fd, linux == 0 ? area : area + 256, linux == 0 ? area + 152 : 0x1000, linux == 0 ? area + 144 : 0x20b, area) < 0) {
     return -2
   }
   const mode = load(area + (linux == 0 ? 4 : 28)) & 0xffff
   const owner = load(area + (linux == 0 ? 16 : 20)) & 0xffffffff
-  if ((mode & 0xf000) != kind || (mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0)) {
+  if ((mode & 0xf000) != kind || (mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) {
     return -1
   }
   return load(area + (linux == 0 ? 96 : 40))
@@ -154,15 +154,47 @@ function contents(h: int, fd: int, size: int): int {
   return part < 0 ? -2 : text
 }
 
-function make(h: int, linux: int, dir: int) {
+function make(h: int, linux: int, dir: int): int {
   let cut = load(dir + layout.LENGTH) - 1
   while (cut > 0 && load8(dir + layout.TEXT + cut) != 47) {
     cut -= 1
   }
   const parent = rt_text.make(h, cut)
   rt_bytes.copy(parent + layout.TEXT, dir + layout.TEXT, cut)
-  call(linux, 475, 0x220102, linux == 0 ? -2 : -100, parent + layout.TEXT, 448, 0, 0)
-  call(linux, 475, 0x220102, linux == 0 ? -2 : -100, dir + layout.TEXT, 448, 0, 0)
+  const sealed = rt_heap.alloc(h, 48)
+  store(sealed, 0x12cc16d)
+  store(sealed + 40, 0x20000)
+  mkdir(linux, parent + layout.TEXT, sealed)
+  if (linux == 0 && passes(h, parent + layout.TEXT)) {
+    return -1
+  }
+  mkdir(linux, dir + layout.TEXT, sealed)
+  return 0
+}
+
+function mkdir(linux: int, path: int, sealed: int): int {
+  return linux == 0 ? syscall(292, path, 0xffffff9b, 0xffffff9b, 448, sealed, 0) : call(linux, 475, 0x220102, -100, path, 448, 0, 0)
+}
+
+function passes(h: int, path: int): bool {
+  const fd = syscall(463, -2, path, 0x1000004, 0, 0, 0)
+  if (fd < 0) {
+    return false
+  }
+  const area = rt_heap.alloc(h, 3272)
+  store(area + 144, 3116)
+  const read = syscall(343, fd, area, area + 152, area + 144, 0, 0)
+  rt_os.close(fd)
+  const size = load(area + 144)
+  if (read < 0 || size > 3116) {
+    return true
+  }
+  for (let at = area + 196; at < area + 152 + size; at += 24) {
+    if ((load8(at + 16) & 0x60) != 0) {
+      return true
+    }
+  }
+  return false
 }
 
 function replace(h: int, linux: int, folder: int, name: int, value: int): int {
@@ -184,13 +216,14 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   if (fd < 0) {
     return -2
   }
-  const sent = rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
+  const fresh = check(h, linux, fd, 0x8000)
+  const sent = fresh < 0 ? fresh : rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
   const synced = sent < 0 ? sent : flush(linux, fd)
   const closed = rt_os.close(fd)
   const moved = synced < 0 || closed < 0 ? -1 : call(linux, 465, 0x114013c, folder, at, folder, name + layout.TEXT, 0)
   if (moved < 0) {
     call(linux, 472, 0x230107, folder, at, 0, 0, 0)
-    return -2
+    return fresh == -1 ? -1 : -2
   }
   return flush(linux, folder) < 0 ? -2 : 0
 }
