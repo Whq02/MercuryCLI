@@ -180,16 +180,17 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   }
   expressions.infer(t, b, s, args[0], row.takes[0])
   if (args.length == 2) {
-    if (!fits(t, args[1], keys)) {
+    const value = keys == " env " ? -1 : entry(t, args[1], LIMITS)
+    const vars = row.env ? entry(t, args[1], " env ") : -1
+    const count = t.nodes[args[1]].tag == tag.RECORD_LIT ? t.nodes[args[1]].kids.length : 1
+    if (count == 0 || count != (value < 0 ? 0 : 1) + (vars < 0 ? 0 : 1)) {
       diag.reject(t, b, args[1], `write ${options} here`)
       return row.gives
     }
-    const value = limit(t, args[1])
     if (value >= 0) {
       b.byNode[id].target = "#" + op + ".timed"
       expressions.infer(t, b, s, value, typekey.INT)
     }
-    const vars = environment(t, args[1])
     if (vars >= 0) {
       expressions.infer(t, b, s, vars, typekey.map(typekey.STRING, typekey.STRING))
     }
@@ -202,52 +203,25 @@ function named(mut t: schema.Tree, id: int): int {
   if (kids.length != 2 || t.nodes[kids[1]].tag != tag.RECORD_LIT) {
     return -1
   }
-  let rest: int[] = []
-  let command = -1
-  for (const each of t.nodes[kids[1]].kids) {
-    if (command < 0 && t.nodes[each].text == "command") {
-      command = t.nodes[each].kids[0]
-    } else {
-      rest.push(each)
-    }
-  }
+  const command = entry(t, kids[1], " command ")
   if (command < 0) {
     return kids[1]
+  }
+  let rest: int[] = []
+  for (const each of t.nodes[kids[1]].kids) {
+    if (t.nodes[each].kids[0] != command) {
+      rest.push(each)
+    }
   }
   t.nodes[kids[1]].kids = rest
   t.nodes[id].kids = rest.length == 0 ? [kids[0], command] : [kids[0], command, kids[1]]
   return -1
 }
 
-function fits(t: schema.Tree, id: int, keys: string): bool {
-  if (t.nodes[id].tag != tag.RECORD_LIT) {
-    return keys.indexOf(" timeout ") >= 0
-  }
-  let limits = 0
-  let vars = 0
-  for (const each of t.nodes[id].kids) {
-    const key = ` ${t.nodes[each].text} `
-    if (keys.indexOf(key) < 0) {
-      return false
-    }
-    if (key == " env ") {
-      vars += 1
-    } else {
-      limits += 1
-    }
-  }
-  return limits + vars > 0 && limits < 2 && vars < 2
-}
-
-function limit(t: schema.Tree, id: int): int {
-  return t.nodes[id].tag != tag.RECORD_LIT ? id : entry(t, id, LIMITS)
-}
-
-function environment(t: schema.Tree, id: int): int {
-  return t.nodes[id].tag != tag.RECORD_LIT ? -1 : entry(t, id, " env ")
-}
-
 function entry(t: schema.Tree, id: int, keys: string): int {
+  if (t.nodes[id].tag != tag.RECORD_LIT) {
+    return keys == LIMITS ? id : -1
+  }
   for (const each of t.nodes[id].kids) {
     if (keys.indexOf(` ${t.nodes[each].text} `) >= 0) {
       return t.nodes[each].kids[0]

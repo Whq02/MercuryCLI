@@ -295,11 +295,12 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   const folded = paired || row.ask != ""
   const subject = row.raiser == "" || args.length == 0 ? -1 : ilist.temp(p)
   const last = row.last && args.length > 1 ? ilist.temp(p) : -1
-  const value = paired && args.length > 1 ? methods.limit(t, args[1]) : -1
-  const vars = paired && row.env && args.length > 1 ? methods.environment(t, args[1]) : -1
-  const sooner = vars >= 0 && vars < value ? ahead(t, b, p, vars, args) : -1
-  const held = ahead(t, b, p, value, args)
-  const kept = sooner >= 0 ? sooner : ahead(t, b, p, vars, args)
+  const value = paired && args.length > 1 ? methods.entry(t, args[1], methods.LIMITS) : -1
+  const vars = row.env && args.length > 1 ? methods.entry(t, args[1], " env ") : -1
+  const head = args.length > 1 ? args[0] : -1
+  const sooner = vars < value ? ahead(t, b, p, vars, head) : -1
+  const held = ahead(t, b, p, value, head)
+  let kept = sooner >= 0 ? sooner : ahead(t, b, p, vars, head)
   ilist.heap(p)
   if (row.call == "") {
     ilist.number(p, row.word)
@@ -310,20 +311,16 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     } else {
       emitexpr.value(t, b, p, args[i])
     }
-    if (i == row.subject && subject >= 0) {
-      ilist.dup(p)
-      ilist.save(p, subject)
+    if (i == row.subject) {
+      hold(p, subject)
     }
-    if (i == args.length - 1 && last >= 0) {
-      ilist.dup(p)
-      ilist.save(p, last)
+    if (i == args.length - 1) {
+      hold(p, last)
     }
   }
   if (paired) {
-    const early = kept >= 0 ? kept : vars >= 0 && value >= 0 && vars < value ? ilist.temp(p) : -1
-    if (early >= 0 && kept < 0) {
-      emitexpr.value(t, b, p, vars)
-      ilist.save(p, early)
+    if (kept < 0) {
+      kept = ahead(t, b, p, vars, value)
     }
     ilist.heap(p)
     if (value >= 0) {
@@ -332,9 +329,8 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
       } else {
         emitexpr.value(t, b, p, value)
       }
-      if (row.subject == 1 && subject >= 0) {
-        ilist.dup(p)
-        ilist.save(p, subject)
+      if (row.subject == 1) {
+        hold(p, subject)
       }
     } else {
       ilist.number(p, 0x7fffffffffffffff)
@@ -342,16 +338,13 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     if (args.length > 2) {
       emitexpr.value(t, b, p, args[2])
     }
-    if (last >= 0) {
-      ilist.dup(p)
-      ilist.save(p, last)
-    }
+    hold(p, last)
     if (args.length < 3) {
       ilist.number(p, 0)
     }
     if (row.env) {
-      if (early >= 0) {
-        ilist.load(p, early)
+      if (kept >= 0) {
+        ilist.load(p, kept)
       } else if (vars >= 0) {
         emitexpr.value(t, b, p, vars)
       } else {
@@ -367,10 +360,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     emitexpr.value(t, b, p, args[1])
     if (args.length > 2) {
       emitexpr.value(t, b, p, args[2])
-      if (last >= 0) {
-        ilist.dup(p)
-        ilist.save(p, last)
-      }
+      hold(p, last)
     } else {
       ilist.number(p, 0x7fffffffffffffff)
     }
@@ -394,14 +384,21 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   }
 }
 
-function ahead(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, args: int[]): int {
-  if (id < 0 || id > args[0]) {
+function ahead(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, bound: int): int {
+  if (id < 0 || id > bound) {
     return -1
   }
   const slot = ilist.temp(p)
   emitexpr.value(t, b, p, id)
   ilist.save(p, slot)
   return slot
+}
+
+function hold(mut p: schema.Piece, slot: int) {
+  if (slot >= 0) {
+    ilist.dup(p)
+    ilist.save(p, slot)
+  }
 }
 
 function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, handler: int) {
