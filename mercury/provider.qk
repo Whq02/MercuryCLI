@@ -75,6 +75,8 @@ function variable(id: string): string | null {
       return "CEREBRAS_API_KEY"
     case "fireworks":
       return "FIREWORKS_API_KEY"
+    case "bedrock":
+      return "AWS_BEARER_TOKEN_BEDROCK"
   }
   return null
 }
