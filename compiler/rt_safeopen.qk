@@ -28,6 +28,7 @@ const LINUX_FILE = 0xa8800
 const LINUX_DOT = 0x80800
 const LINUX_LOOK = 0x100
 const LINUX_LISTING = 0x3d0d9
+const LINUX_LINK_READ = 0x4e10b
 const LINUX_WRITE = 0xa8801
 const LINUX_NEW = 0xa80c1
 const LINUX_EMPTY = 0x1000
@@ -117,14 +118,37 @@ function read(h: int, linux: int, root: int, relative: int): int {
     rt_os.close(parent)
     return fd < 0 ? fd : shut(fd, REFUSED)
   }
-  const text = rt_files.drain(h, fd)
+  const text = rt_files.take(h, fd)
   settle(h, linux, parent)
+  const named = linux == 0 || linked(h, fd)
   const after = look(h, linux, parent, name)
+  rt_os.close(fd)
   rt_os.close(parent)
   if (text < 0) {
     return text
   }
-  return after >= 0 && sole(h, linux, after) && device(linux, after) == device(linux, found) && inode(linux, after) == inode(linux, found) ? text : REFUSED
+  return named && after >= 0 && sole(h, linux, after) && device(linux, after) == device(linux, found) && inode(linux, after) == inode(linux, found) ? text : REFUSED
+}
+
+function linked(h: int, fd: int): bool {
+  const path = rt_heap.alloc(h, 40)
+  store(path, 0x65732f636f72702f)
+  store(path + 8, 0x2f64662f666c)
+  let digits = 1
+  let n = fd
+  while (n >= 10) {
+    n = n / 10
+    digits += 1
+  }
+  n = fd
+  for (let i = digits - 1; i >= 0; i -= 1) {
+    store8(path + 14 + i, 48 + n % 10)
+    n = n / 10
+  }
+  store8(path + 14 + digits, 0)
+  const target = rt_heap.alloc(h, 4096)
+  const size = retry(LINUX_LINK_READ, LINUX_HERE, path, target, 4096, 0)
+  return size < 10 || load(target + size - 10) != 0x6574656c65642820 || (load(target + size - 2) & 0xffff) != 0x2964
 }
 
 function settle(h: int, linux: int, dir: int) {
