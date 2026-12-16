@@ -128,7 +128,7 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   if (data == "") {
     fail tools.Refused { why: `The provider's answer held no image.${picture.said} No image was saved.` }
   }
-  const media = tools.media(data)
+  const media = imagefile.media(data)
   if (media != `image/${kind}`) {
     fail tools.Refused { why: `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.` }
   }

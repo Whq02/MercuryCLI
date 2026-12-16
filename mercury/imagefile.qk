@@ -1,0 +1,86 @@
+function media(data: string): string fails tools.Refused {
+  const kind = tools.media(data)
+  if (kind == "image/png" && !png(data) || kind == "image/jpeg" && !jpeg(data) || kind == "image/webp" && !webp(data)) {
+    fail tools.Refused { why: `The provider gave an incomplete ${kind} file. No image was saved.` }
+  }
+  return kind
+}
+
+function pair(data: string, at: int): int {
+  return data.charCodeAt(at) * 256 + data.charCodeAt(at + 1)
+}
+
+function png(data: string): bool {
+  let pixels = false
+  let at = 8
+  while (at + 12 <= data.length) {
+    const size = pair(data, at) * 65536 + pair(data, at + 2)
+    const name = data.slice(at + 4, at + 8)
+    const next = at + 12 + size
+    if (next > data.length) {
+      return false
+    }
+    if (at == 8) {
+      if (name != "IHDR" || size != 13 || pair(data, 16) + pair(data, 18) == 0 || pair(data, 20) + pair(data, 22) == 0) {
+        return false
+      }
+    } else if (name == "IDAT" && size > 0) {
+      pixels = true
+    } else if (name == "IEND") {
+      return pixels && size == 0 && next == data.length
+    }
+    at = next
+  }
+  return false
+}
+
+function jpeg(data: string): bool {
+  let frame = false
+  let at = 2
+  while (at + 4 <= data.length && data.charCodeAt(at) == 255) {
+    at += 1
+    while (at < data.length && data.charCodeAt(at) == 255) {
+      at += 1
+    }
+    if (at + 3 > data.length) {
+      return false
+    }
+    const marker = data.charCodeAt(at)
+    const size = pair(data, at + 1)
+    if (size < 2 || at + 1 + size > data.length) {
+      return false
+    }
+    at += 1 + size
+    if (marker == 218) {
+      return frame && size >= 8 && data.indexOf(String.fromCharCode(255) + String.fromCharCode(217), at) > at
+    }
+    if (marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204) {
+      frame = size >= 11
+    }
+  }
+  return false
+}
+
+function little(data: string, at: int): int {
+  return data.charCodeAt(at) + data.charCodeAt(at + 1) * 256 + data.charCodeAt(at + 2) * 65536 + data.charCodeAt(at + 3) * 16777216
+}
+
+function webp(data: string): bool {
+  if (little(data, 4) + 8 != data.length) {
+    return false
+  }
+  let at = 12
+  let pixels = false
+  while (at + 8 <= data.length) {
+    const name = data.slice(at, at + 4)
+    const size = little(data, at + 4)
+    if (at + 8 + size > data.length) {
+      return false
+    }
+    if (name == "VP8 " && size > 10 || name == "VP8L" && size > 5 && data.charCodeAt(at + 8) == 47 || name == "ANMF" && size > 24) {
+      pixels = true
+    }
+    at += 8 + size + size % 2
+  }
+  return pixels && at == data.length
+}
