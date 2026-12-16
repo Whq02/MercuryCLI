@@ -126,7 +126,9 @@ function direct(): string[] {
     "0 shell.kept(int): int call rt_handles.park",
     "0 shell.taken(int): int call rt_handles.resume",
     "0 network.kept(int): int call rt_handles.keep own",
-    "0 network.taken(int): int call rt_handles.take own"
+    "0 network.taken(int): int call rt_handles.take own",
+    "0 jobs.kept(job): int call rt_handles.keepJob",
+    "0 jobs.taken(int): job call rt_handles.takeJob"
   ]
 }
 

@@ -14,11 +14,14 @@ const FAILED = 64
 const OPEN = 72
 const INNER = 80
 const HOLD = 88
-const POOL = 96
+const TOKENS = 96
+const ASIDE = 104
+const POOL = 112
 const INSIDE = 0x100000000
 
 const SERIAL = 8
 const MEMBERS = 16
+const APART = 40
 
 const FRAME = 0
 const VALUE = 8
@@ -100,7 +103,7 @@ function handles(h: int): int {
 }
 
 function group(h: int): int {
-  const g = rt_heap.alloc(h, 40)
+  const g = rt_heap.alloc(h, 48)
   store(g, load(h + JOURNAL))
   return g
 }
@@ -119,6 +122,7 @@ function create(h: int, f: int, g: int, inner: int): int {
   store(task + ATOMIC, inner)
   store(state + INNER, load(state + INNER) + inner)
   store(state + LIVE, load(state + LIVE) + 1)
+  store(state + ASIDE, load(state + ASIDE) + load(g + APART))
   store(task + FRAME, f)
   queue(state, task)
   return task
@@ -233,6 +237,7 @@ function settle(h: int, state: int, task: int, value: int): int {
   store(task + VALUE, value)
   store(state + LIVE, load(state + LIVE) - 1)
   store(state + INNER, load(state + INNER) - load(task + ATOMIC))
+  store(state + ASIDE, load(state + ASIDE) - load(g + APART))
   let waiter = load(task + WAITING)
   while (waiter != 0) {
     const rest = load(waiter + NEXT)
@@ -274,9 +279,10 @@ function next(h: int): int {
   rt_lifetime.quiet(h)
   const state = load(h + STATE)
   const open = load(state + OPEN)
+  const ended = load(state + ASIDE) != 0 && load(load(state + ROOT) + FRAME) == 0
   let before = 0
   let task = load(state + HEAD)
-  while (task != 0 && open != 0 && load(task + ATOMIC) == 0) {
+  while (task != 0 && (open != 0 && load(task + ATOMIC) == 0 || ended && load(load(task + GROUP) + APART) != 0)) {
     before = task
     task = load(task + NEXT)
   }
@@ -380,11 +386,58 @@ function finish(h: int): int uses screen {
   const state = load(h + STATE)
   const root = load(state + ROOT)
   store(h + STATE, 0)
-  if (load(state + LIVE) != 0) {
+  if (load(state + LIVE) != load(state + ASIDE)) {
     screen.error("job deadlock")
     return 70
   }
   return load(root + VALUE)
+}
+
+function move(state: int, task: int, g: int, atomic: int): int {
+  const from = load(task + GROUP)
+  if (load(task + FRAME) != 0) {
+    store(from + MEMBERS, load(from + MEMBERS) - 1)
+    store(g + MEMBERS, load(g + MEMBERS) + 1)
+    store(state + INNER, load(state + INNER) - load(task + ATOMIC) + atomic)
+    store(state + ASIDE, load(state + ASIDE) - load(from + APART) + load(g + APART))
+  }
+  store(task + GROUP, g)
+  store(task + ATOMIC, atomic)
+  return 0
+}
+
+function detach(h: int, task: int): int {
+  const state = load(h + STATE)
+  if (state == 0 || task == load(state + CURRENT)) {
+    return 0
+  }
+  const g = rt_heap.alloc(h, 48)
+  store(g + APART, 1)
+  move(state, task, g, 0)
+  if (load(task + SEEN) == 0) {
+    store(task + SEEN, load(task + FRAME) == 0 ? 3 : 2)
+  }
+  return state + TOKENS
+}
+
+function attach(h: int, task: int): int {
+  const state = load(h + STATE)
+  const current = load(state + CURRENT)
+  move(state, task, load(current + GROUP), load(current + ATOMIC))
+  const seen = load(task + SEEN)
+  if (seen > 1) {
+    store(task + SEEN, 0)
+    if (seen == 2 && load(task + FRAME) == 0 && load(task + FAULT) != 0) {
+      store(task + LOST, load(state + FAILED))
+      store(state + FAILED, task)
+    }
+  }
+  return task
+}
+
+function tokens(h: int): int {
+  const state = load(h + STATE)
+  return state == 0 ? 0 : state + TOKENS
 }
 
 function inspect(h: int, request: int, name: string): int fails Interrupted {

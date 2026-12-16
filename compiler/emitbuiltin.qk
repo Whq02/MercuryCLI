@@ -423,6 +423,9 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     }
     runtime(p, "rt_door", "call", 4)
     ilist.check(p, handler)
+  } else if (row.name.startsWith("jobs.")) {
+    ilist.number(p, jobemit.mix(0, typekey.base(typekey.plain(b, row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty))))
+    ilist.call(p, row.call, 3)
   } else {
     ilist.call(p, row.call, folded ? 3 : args.length + 1)
   }

@@ -96,7 +96,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
     }
     const space = t.doors.spaces.has(word)
-    const known = space ? door(t, b, s, id, `${word}.${name}`) : ""
+    const known = space ? door(t, b, s, id, `${word}.${name}`, expected) : ""
     if (known != "") {
       return known
     }
@@ -173,12 +173,15 @@ function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return typekey.list(item)
 }
 
-function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
+function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, expected: string): string {
   const plain = doortable.find(t.doors, op)
   if (plain.name == "" || plain.own && !library(t, b, id)) {
     return ""
   }
   b.needed.push(id)
+  if (plain.gives == "job" || plain.takes.length == 1 && plain.takes[0] == "job") {
+    return jobtypes.door(t, b, s, id, plain, expected)
+  }
   const timed = doortable.find(t.doors, op + ".timed")
   if (plain.env || timed.takes.length == 2) {
     const made = lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
@@ -451,7 +454,7 @@ function child(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   t.nodes[id].kids = kids
   bindings.note(t, b)
-  const ty = door(t, b, s, id, "shell." + name)
+  const ty = door(t, b, s, id, "shell." + name, "")
   if (until < 0) {
     return ty
   }

@@ -204,7 +204,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   } else if (callee >= 0) {
     opened = uses(t, callee)
   } else if (called.name != "") {
-    opened = called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : [doorFor(t, target)]
+    opened = called.name == "screen.readHiddenConnecting" ? ["screen", "network"] : called.call.startsWith("rt_handles.") && called.name.startsWith("jobs.") ? [] : [doorFor(t, target)]
   }
   let missing = ""
   for (const door of opened) {

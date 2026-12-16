@@ -93,3 +93,26 @@ function spawned(mut t: schema.Tree, mut b: schema.Table, call: int): int {
   t.nodes[call].ref = fn
   return fn
 }
+
+function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door, expected: string): string {
+  const args = ast.tail(t, id, 1)
+  t.nodes[id].target = "#" + row.name
+  if (args.length != 1 || t.nodes[id].text != "") {
+    overloads.refuse(t, b, id, row.name, [row.takes])
+    return ""
+  }
+  if (row.gives != "job") {
+    const ty = expressions.infer(t, b, s, args[0], "")
+    if (b.error == "" && typekey.form(typekey.plain(b, ty)) != "job") {
+      diag.reject(t, b, args[0], `keep a job, not ${ty}`)
+    }
+    return row.gives
+  }
+  expressions.infer(t, b, s, args[0], typekey.INT)
+  const want = typekey.plain(b, expected)
+  if (!typekey.absent(want) || typekey.form(typekey.base(want)) != "job") {
+    diag.reject(t, b, id, `give ${row.name} the type it takes back: const job: Job<T> | null = ${row.name}(token)`)
+    return ""
+  }
+  return want
+}

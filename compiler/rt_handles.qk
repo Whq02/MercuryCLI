@@ -117,3 +117,61 @@ function take(h: int, token: int): int {
   store(load(load(h + layout.KEPT) + layout.DATA) + token * 8 - 8, CLOSED)
   return open(h, native)
 }
+
+function keepJob(h: int, job: int, tag: int): int {
+  const place = rt_job.tokens(h)
+  if (place == 0) {
+    return CLOSED
+  }
+  if (load(place) == 0) {
+    store(place, rt_list.make(h, 0, 12))
+  }
+  const table = load(place)
+  let at = vacant(table)
+  if (at == 0) {
+    rt_list.push(h, table, 0)
+    rt_list.push(h, table, 0)
+    rt_list.push(h, table, 0)
+    at = load(table + layout.DATA) + load(table + layout.LENGTH) * 8 - 24
+  }
+  if (rt_os.randomFill(at, 8) != 0 || rt_job.detach(h, job) == 0) {
+    store(at, 0)
+    return CLOSED
+  }
+  const token = (load(at) & 0x3fffffffffffffff) | 0x4000000000000000
+  store(at, token)
+  store(at + 8, tag)
+  store(at + 16, job)
+  return token
+}
+
+function vacant(table: int): int {
+  const data = load(table + layout.DATA)
+  for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+    if (load(data + i * 8) == 0) {
+      return data + i * 8
+    }
+  }
+  return 0
+}
+
+function takeJob(h: int, token: int, tag: int): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      const at = data + i * 8
+      if (load(at) == token) {
+        if (load(at + 8) != tag) {
+          return 0
+        }
+        const job = load(at + 16)
+        store(at, 0)
+        store(at + 16, 0)
+        return rt_job.attach(h, job)
+      }
+    }
+  }
+  return 0
+}
