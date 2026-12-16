@@ -4,22 +4,24 @@ function value(t: schema.Tree, b: schema.Table, id: int): bool {
 
 function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
   let returned: Map<int, int[]> = new Map()
-  let locals: Map<int, bool> = new Map()
   let ready: Map<int, bool> = new Map()
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
-      let values: int[] = []
-      walk(t, t.nodes[root].kids[3], values, locals)
-      returned.set(root, values)
       ready.set(root, true)
     }
+  }
+  for (let i = 0; i < b.returns.length; i += 2) {
+    const known = returned.get(b.returns[i])
+    let values: int[] = known == null ? [] : known
+    values.push(b.returns[i + 1])
+    returned.set(b.returns[i], values)
   }
   let changed = true
   while (changed) {
     changed = false
     for (const root of returned.keys()) {
       const values = returned.get(root)
-      if (values != null && holds(ready, root) && !kept(t, b, ready, locals, values)) {
+      if (values != null && holds(ready, root) && !kept(t, b, ready, values)) {
         ready.set(root, false)
         changed = true
       }
@@ -28,35 +30,14 @@ function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
   return ready
 }
 
-function kept(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, locals: Map<int, bool>, values: int[]): bool {
+function kept(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, values: int[]): bool {
   for (const value of values) {
-    const local = t.nodes[value].tag == tag.NAME && locals.has(b.byNode[value].ref)
+    const local = t.nodes[value].tag == tag.NAME && b.declared.has(b.byNode[value].ref)
     if (!local && !settled(t, b, ready, value)) {
       return false
     }
   }
   return true
-}
-
-function walk(t: schema.Tree, id: int, mut values: int[], mut locals: Map<int, bool>) {
-  const node = t.nodes[id]
-  if (node.tag == tag.RETURN_STMT) {
-    const value = t.nodes[id].kids[0]
-    if (value >= 0) {
-      values.push(value)
-    }
-  } else if (node.tag == tag.BLOCK) {
-    for (const item of t.nodes[id].kids) {
-      if (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) {
-        locals.set(item, true)
-      }
-    }
-  }
-  for (const kid of node.kids) {
-    if (kid >= 0) {
-      walk(t, kid, values, locals)
-    }
-  }
 }
 
 function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int): bool {

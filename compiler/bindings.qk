@@ -1,5 +1,5 @@
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: new Map(), byNode: [], returns: [], appends: [], declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
@@ -32,7 +32,7 @@ function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
 
 function note(mut t: schema.Tree, mut b: schema.Table) {
   for (let id = b.byNode.length; id < t.nodes.length; id += 1) {
-    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
+    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: 0 })
     const node = t.nodes[id]
     if (node.tag == tag.FIELD && !b.fields.has(node.text)) {
       b.fields.set(node.text, b.fields.size + 1)

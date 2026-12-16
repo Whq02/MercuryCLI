@@ -93,7 +93,9 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, bool
   }
   const count = kind == tag.FOR_OF && kids.length > 2 ? 2 : kids.length
   for (let i = 0; i < count; i += 1) {
-    walk(t, b, fn, quiet, allowed, kids[i])
+    if (kids[i] >= 0 && t.nodes[kids[i]].kids.length > 0) {
+      walk(t, b, fn, quiet, allowed, kids[i])
+    }
   }
 }
 

@@ -2,6 +2,13 @@ const SHARE = "share"
 const APPEND = "rt_text.append"
 
 function plan(t: schema.Tree, mut b: schema.Table) {
+  let noted: Map<int, int[]> = new Map()
+  for (let i = 0; i < b.appends.length; i += 2) {
+    const known = noted.get(b.appends[i])
+    let ids: int[] = known == null ? [] : known
+    ids.push(b.appends[i + 1])
+    noted.set(b.appends[i], ids)
+  }
   let held: Map<int, bool> = new Map()
   let owners: int[] = []
   for (const root of t.roots) {
@@ -12,7 +19,12 @@ function plan(t: schema.Tree, mut b: schema.Table) {
           held.set(param, true)
         }
       }
-      grow(t, b, t.nodes[root].kids[3], held)
+      const ids = noted.get(root)
+      if (ids != null) {
+        for (const id of ids) {
+          grow(t, b, id, held)
+        }
+      }
       if (held.size > before) {
         owners.push(root)
       }
@@ -24,14 +36,12 @@ function plan(t: schema.Tree, mut b: schema.Table) {
 }
 
 function grow(t: schema.Tree, mut b: schema.Table, id: int, mut held: Map<int, bool>) {
-  if (id < 0) {
-    return
-  }
-  const kind = t.nodes[id].tag
-  if (kind == tag.ASSIGN && grows(t, b, id)) {
-    b.byNode[id].target = APPEND
-    held.set(b.byNode[t.nodes[id].kids[0]].ref, true)
-  } else if (kind == tag.CALL && b.byNode[id].ref >= 0) {
+  if (t.nodes[id].tag == tag.ASSIGN) {
+    if (grows(t, b, id)) {
+      b.byNode[id].target = APPEND
+      held.set(b.byNode[t.nodes[id].kids[0]].ref, true)
+    }
+  } else if (b.byNode[id].ref >= 0) {
     const params = t.nodes[t.nodes[b.byNode[id].ref].kids[0]].kids
     const kids = t.nodes[id].kids
     for (let i = 1; i < kids.length; i += 1) {
@@ -39,9 +49,6 @@ function grow(t: schema.Tree, mut b: schema.Table, id: int, mut held: Map<int, b
         held.set(b.byNode[kids[i]].ref, true)
       }
     }
-  }
-  for (const kid of t.nodes[id].kids) {
-    grow(t, b, kid, held)
   }
 }
 
@@ -63,7 +70,7 @@ function lend(t: schema.Tree, mut b: schema.Table, id: int, reader: int, held: M
   switch (node.tag) {
     case tag.NAME:
       const decl = b.byNode[id].ref
-      if (held.has(decl) && (reader < 0 || b.byNode[id].convert != "" || emitcall.writes(t, b, reader, decl))) {
+      if (held.has(decl) && (reader < 0 || b.byNode[id].convert != 0 || emitcall.writes(t, b, reader, decl))) {
         b.byNode[id].target = SHARE
       }
     case tag.ASSIGN:

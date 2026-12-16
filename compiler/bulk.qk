@@ -59,7 +59,7 @@ function codes(t: schema.Tree, b: schema.Table, id: int, call: int): int {
   if (at.length != 1 || !named(t, b, at[0], init) || t.nodes[text].tag != tag.NAME || t.nodes[read].tag != tag.NAME) {
     return -1
   }
-  if (b.byNode[text].ty != typekey.STRING || b.byNode[text].convert != "" || b.byNode[read].ref != b.byNode[text].ref || b.byNode[code].convert != "") {
+  if (b.byNode[text].ty != typekey.STRING || b.byNode[text].convert != 0 || b.byNode[read].ref != b.byNode[text].ref || b.byNode[code].convert != 0) {
     return -1
   }
   return text
@@ -85,7 +85,7 @@ function pushed(t: schema.Tree, b: schema.Table, body: int): int {
 }
 
 function named(t: schema.Tree, b: schema.Table, id: int, decl: int): bool {
-  return t.nodes[id].tag == tag.NAME && b.byNode[id].ref == decl && b.byNode[id].convert == "" && b.byNode[id].target == ""
+  return t.nodes[id].tag == tag.NAME && b.byNode[id].ref == decl && b.byNode[id].convert == 0 && b.byNode[id].target == ""
 }
 
 function integer(t: schema.Tree, id: int, value: string): bool {
@@ -95,10 +95,10 @@ function integer(t: schema.Tree, id: int, value: string): bool {
 function place(t: schema.Tree, b: schema.Table, id: int, decl: int): bool {
   let at = id
   while (t.nodes[at].tag == tag.MEMBER) {
-    if (b.byNode[at].convert != "") {
+    if (b.byNode[at].convert != 0) {
       return false
     }
     at = t.nodes[at].kids[0]
   }
-  return t.nodes[at].tag == tag.NAME && b.byNode[at].ref != decl && b.byNode[at].convert == ""
+  return t.nodes[at].tag == tag.NAME && b.byNode[at].ref != decl && b.byNode[at].convert == 0
 }

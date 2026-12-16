@@ -20,6 +20,9 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.BLOCK:
       let inner = s
       for (const item of t.nodes[id].kids) {
+        if (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) {
+          b.declared.set(item, true)
+        }
         walk(t, b, inner, item)
       }
       s.narrow = inner.narrow
@@ -74,6 +77,8 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       } else if (value != -1) {
         expressions.infer(t, b, s, value, b.byNode[s.fn].ty)
         proves(t, b, s, value)
+        b.returns.push(s.root)
+        b.returns.push(value)
       }
     case tag.CALL_STMT:
       expressions.infer(t, b, s, t.nodes[id].kids[0], "")
@@ -122,6 +127,10 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const value = t.nodes[id].kids[1]
   expressions.infer(t, b, s, value, ty)
+  if (op == "+=") {
+    b.appends.push(s.root)
+    b.appends.push(id)
+  }
   if (t.nodes[destination].tag == tag.NAME) {
     hold(t, b, s, b.byNode[destination].ref, ty, value)
   } else {

@@ -26,7 +26,7 @@ function known(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int, ty: st
 function read(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, ty: string): string {
   const narrowed = known(t, b, s, id, ty)
   if (narrowed != ty) {
-    b.byNode[id].convert = typekey.scalar(narrowed) ? builtin.UNBOX : ""
+    b.byNode[id].convert = typekey.scalar(narrowed) ? builtin.UNBOX : 0
   }
   return narrowed
 }

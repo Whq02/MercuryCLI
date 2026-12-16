@@ -34,7 +34,7 @@ type Scan = { start: int, src: string, pos: int }
 
 type Read = { opened: string, found: int, read: string }
 
-type Note = { ty: string, target: string, ref: int, slot: int, used: bool, convert: string }
+type Note = { ty: string, target: string, ref: int, slot: int, used: bool, convert: int }
 
 type Table = {
   symbols: Map<string, int>,
@@ -43,6 +43,9 @@ type Table = {
   labels: Map<string, int>,
   spots: Map<string, int>,
   byNode: Note[],
+  returns: int[],
+  appends: int[],
+  declared: Map<int, bool>,
   locals: int[],
   escaping: Map<int, bool>,
   fresh: Map<int, bool>,
@@ -53,6 +56,7 @@ type Table = {
 
 type Scope = {
   module: string,
+  root: int,
   fn: int,
   names: Map<string, int>,
   narrow: Map<int, string>,

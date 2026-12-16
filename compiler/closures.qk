@@ -42,7 +42,7 @@ function named(mut t: schema.Tree, mut b: schema.Table, id: int, callee: int): i
   const params = ast.add(t, tag.PARAMS, "", tok, [ast.add(t, tag.PARAM, hidden, tok, [-1])])
   const made = ast.add(t, tag.ARROW, "", tok, [params, ast.makeCall(t, tok, callee, [ast.add(t, tag.NAME, hidden, tok, [])])])
   while (b.byNode.length < t.nodes.length) {
-    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
+    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: 0 })
   }
   t.nodes[id].kids[1] = made
   return made

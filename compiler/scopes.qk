@@ -1,5 +1,5 @@
 function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
-  let s: schema.Scope = { module: bindings.moduleOf(t, id), fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
+  let s: schema.Scope = { module: bindings.moduleOf(t, id), root: id, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
   b.byNode[id].slot = 0
   if (ast.isDoor(t, id)) {
     for (const root of t.roots) {

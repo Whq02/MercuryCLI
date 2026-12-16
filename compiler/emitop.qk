@@ -69,7 +69,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function slotted(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[id].tag == tag.CALL && b.byNode[id].target == builtin.GET && b.byNode[id].convert == "" && typekey.scalar(typekey.value(emitbuiltin.held(t, b, id)))
+  return t.nodes[id].tag == tag.CALL && b.byNode[id].target == builtin.GET && b.byNode[id].convert == 0 && typekey.scalar(typekey.value(emitbuiltin.held(t, b, id)))
 }
 
 function binary(mut p: schema.Piece, op: string, ty: string) {

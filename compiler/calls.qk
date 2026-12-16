@@ -48,6 +48,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     const arg = kids[i + 1]
     const param = params[i]
     if (t.nodes[param].tag == tag.MUT_PARAM) {
+      if (b.byNode[param].ty == typekey.STRING) {
+        b.appends.push(s.root)
+        b.appends.push(id)
+      }
       const given = place.writable(t, b, s, arg, true)
       const lent = given != b.byNode[param].ty && nulls.lends(b, s, arg, given, b.byNode[param].ty)
       if (given != b.byNode[param].ty && !lent) {

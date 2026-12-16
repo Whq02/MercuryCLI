@@ -6,7 +6,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const narrowed = s.narrow.get(b.byNode[id].ref)
       b.byNode[id].target = narrowed != null && scopes.held(t, b, actual, narrowed) ? builtin.HELD : ""
       if (narrowed != null) {
-        b.byNode[id].convert = typekey.scalar(narrowed) && b.byNode[id].target == "" ? builtin.UNBOX : ""
+        b.byNode[id].convert = typekey.scalar(narrowed) && b.byNode[id].target == "" ? builtin.UNBOX : 0
         actual = narrowed
       }
     case tag.MEMBER:
@@ -90,7 +90,7 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
     return true
   }
   if (actual == typekey.NONE ? typekey.form(expected) == typekey.OPTIONAL : typekey.optional(actual) == expected) {
-    b.byNode[id].convert = typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : ""
+    b.byNode[id].convert = typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : 0
     return true
   }
   const want = typekey.base(expected)
@@ -255,7 +255,7 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   if (typekey.form(whole) != typekey.OPTIONAL && b.byNode[left].convert == builtin.UNBOX && typekey.absent(stored(t, b, left))) {
     whole = stored(t, b, left)
     b.byNode[left].ty = whole
-    b.byNode[left].convert = ""
+    b.byNode[left].convert = 0
   }
   if (typekey.form(whole) != typekey.OPTIONAL) {
     diag.reject(t, b, id, `put a value that may be null before ??, not ${whole}`)
