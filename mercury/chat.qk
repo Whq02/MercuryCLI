@@ -25,6 +25,9 @@ function command(line: string, id: string): dialog.Part | null {
     const quoted = json.stringify({ kind: "string", string: line.slice(1) })
     return dialog.call(id, "shell", `{"command":${quoted},"timeoutMs":120000}`)
   }
+  if (line.length <= 6) {
+    return null
+  }
   const end = line.indexOf(" ", 6)
   if (end <= 6 || end + 1 == line.length) {
     return null
