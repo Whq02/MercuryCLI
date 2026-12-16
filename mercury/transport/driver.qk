@@ -202,7 +202,7 @@ function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses cl
   return out
 }
 
-function deliver(mut s: Stream, p: Pull): dialog.Event[] uses network, random {
+function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, random {
   let found: events.Event[] | null = p.messages
   switch (s.target.wire) {
     case "connectwire":
@@ -297,7 +297,7 @@ function view(body: int[], messages: events.Event[], status: string, done: bool,
   return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry }
 }
 
-function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses network, random {
+function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {
   shut(s)
   s.done = true
   s.fault = fault
@@ -308,7 +308,7 @@ function failure(fault: dialog.Fault): dialog.Event {
   return { kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }
 }
 
-function finish(mut s: Stream): dialog.Reply uses network, random {
+function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   if (!s.done) {
     shut(s)
     s.done = true
@@ -359,11 +359,11 @@ function settle(s: Stream): dialog.Reply {
   return { parts: [], stop: "", usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: s.fault }
 }
 
-function close(mut s: Stream) uses network, random {
+function close(mut s: Stream) uses clock, network, random {
   shut(s)
 }
 
-function shut(mut s: Stream) uses network, random {
+function shut(mut s: Stream) uses clock, network, random {
   const tls = s.tls
   if (tls != null) {
     let c = tls
