@@ -114,7 +114,7 @@
 ;
 
 :rtshow
- !p @p #0 = [ #656e6f6e G #1140 + v G #1140 + #4 rtstring R ]
+ !p @p #0 = [ #6c6c756e G #1140 + v G #1140 + #4 rtstring R ]
  @p q #2 = [ @p R ] @p rtvalue !v
  @p q #6 = [
   @v [ #65757274 G #1148 + v G #1148 + #4 rtstring R ]
@@ -211,8 +211,8 @@
 
 :rtappend !v !a @v @a rtextend s @a ;
 :rtinsert !v !k !a @a rtextend !p @k @p s @v @p #8 + s @a ;
-:rtpush !v q @v rtappend P #0 ;
-:rtpop q !a @a rtvalue !n @n #0 = [ #0 R ] @n #1 - !n @n @a #8 + s @a rtdata @n #3 < + q ;
+:rtpush rtappend P #0 ;
+:rtpop !a @a rtvalue !n @n #0 = [ #0 R ] @n #1 - !n @n @a #8 + s @a rtdata @n #3 < + q ;
 
 :rtcheck
  !i !a @a #0 = [ #2 rtstop ]
@@ -249,14 +249,14 @@
 :rthas rtfind rtbool ;
 
 :rtset
- !v !k q !m @m @m rtvalue #1 + rtreserve @m @k rtbucket !p @p q !i
+ !v !k !m @m @m rtvalue #1 + rtreserve @m @k rtbucket !p @p q !i
  @i [ @v @m rtdata @i #4 < + #8 - s |
   @m @k @v rtinsert P @m rtvalue @p s
  ] #0
 ;
 
 :rtdelete
- !k q !m @m @k rtfind !i @i #0 = [ #0 R ]
+ !k !m @m @k rtfind !i @i #0 = [ #0 R ]
  @m rtdata @i #4 < + !p @p @p #10 - @m rtvalue @i - #4 < rtcopy
  @m rtvalue #1 - @m #8 + s @m rtrehash #0
 ;
@@ -324,11 +324,13 @@
 :rtoutput
  !m !a rtpath !p
  @p #601 @m #0 #0 #0 #5 S !f @f #ffffffffffffffff = [ #1 rtstart ]
- @a rtvalue !n @a rtdata !d @n rtalloc !b #0 !i
- (
-  @i @n L [ @d @i #3 < + q rtvalue @b @i + c @i #1 + !i #1 | #0 ]
- )
- @f @b @n rtsend
+ @a rtvalue !n @a rtdata !d
+ @m #1ed = [
+  @n rtalloc !b #0 !i
+  ( @i @n L [ @d @i #3 < + q rtvalue @b @i + c @i #1 + !i #1 | #0 ] )
+  @b !d
+ ]
+ @f @d @n rtsend
  @m #1ed = [ @f @m #0 #0 #0 #0 #7c S #ffffffffffffffff = [ #1 rtstart ] ]
  @f rtclose #0
 ;
