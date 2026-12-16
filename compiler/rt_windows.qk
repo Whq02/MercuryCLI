@@ -36,7 +36,7 @@ function write(fd: int, ptr: int, size: int): int {
 }
 
 function openRead(path: int): int {
-  return syscall(CREATE_FILE, path, 0x80000000, 7, 0, 3, 0x80)
+  return moved(syscall(CREATE_FILE, path, 0x80000000, 7, 0, 3, 0x80))
 }
 
 function openWrite(path: int, executable: int): int {
@@ -102,7 +102,7 @@ function capped(size: int): int {
 function moved(raw: int): int {
   const low = raw & 0xffffffff
   if (low == 0xffffffff) {
-    return -(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+    return linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
   }
   return low
 }
@@ -272,4 +272,11 @@ function ready(h: int, s: int, wait: int, connecting: int): int {
   store(sets + 40, 4 << 32)
   syscall(GET_SOCK_OPT, s, 0xffff, 0x1007, sets + 40, sets + 44, 0)
   return -(load(sets + 40) & 0xffffffff)
+}
+
+function linux(error: int): int {
+  if (error == 2 || error == 3 || error == 123 || error == 161 || error == 206 || error == 267) {
+    return -2
+  }
+  return -error
 }

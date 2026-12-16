@@ -29,10 +29,19 @@ function qualifiedName(b: schema.Table, module: string, spelling: string): strin
     if (b.symbols.has(local)) {
       return local
     }
+    if (spelling == "NotFound" || spelling == "Denied") {
+      return named("rt_files", spelling)
+    }
     if (spelling == "TimedOut" || spelling == "Unreachable" || spelling == "Closed") {
       return named("rt_netfail", spelling)
     }
     return local
+  }
+  if (spelling == "files.Missing" || spelling == "files.NotFound") {
+    return "rt_files.NotFound"
+  }
+  if (spelling == "files.Denied") {
+    return "rt_files.Denied"
   }
   if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed") {
     return "rt_netfail" + spelling.slice(7, spelling.length)

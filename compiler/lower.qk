@@ -152,7 +152,7 @@ function want(mut wanted: string[], ty: string) {
 
 function shown(t: schema.Tree, b: schema.Table, mut wanted: string[], ty: string): schema.Piece {
   let p = piece(SHOW + ty, 1, 1)
-  const shape = typekey.form(ty)
+  const shape = typekey.form(typekey.plain(t, b, ty))
   if (shape == typekey.OPTIONAL) {
     const absent = ilist.label(p)
     ilist.load(p, 0)

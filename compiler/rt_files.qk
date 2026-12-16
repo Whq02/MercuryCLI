@@ -1,13 +1,24 @@
 const CHUNK = 65536
 
+type NotFound = { path: string }
+
+type Denied = { path: string }
+
+function fault(word: int, path: string): int fails NotFound | Denied {
+  if (word == -2 || word == -20 || word == -36 || word == -40) {
+    fail NotFound { path }
+  }
+  fail Denied { path }
+}
+
 function read(h: int, path: int): int {
   const raw = path + layout.TEXT
   if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
-    return 0
+    return -2
   }
   const fd = rt_os.openRead(raw)
   if (fd < 0) {
-    return 0
+    return fd
   }
   let piece = 0
   let fill = CHUNK
@@ -26,7 +37,7 @@ function read(h: int, path: int): int {
   }
   rt_os.close(fd)
   if (got < 0) {
-    return 0
+    return got
   }
   const text = rt_text.make(h, size)
   while (piece != 0) {

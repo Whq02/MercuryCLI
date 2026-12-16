@@ -1,4 +1,4 @@
-function main(args: string[]): int uses files, screen {
+function main(args: string[]): int uses files, screen fails NotFound | Denied {
   const flagged = args.length > 0 && args[0] == "--target"
   const first = flagged ? 2 : 0
   if (args.length < first + 2) {

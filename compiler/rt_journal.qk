@@ -23,7 +23,7 @@ function begin(h: int, args: int, program: int): int {
   const path = load(words + 8)
   const fd = rt_os.jobOpen(path + layout.TEXT)
   const tape = fd < 0 ? 0 : rt_files.read(h, path)
-  if (tape != 0) {
+  if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
     const j = rt_heap.alloc(h, 40)

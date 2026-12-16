@@ -76,6 +76,8 @@ function runtime(t: schema.Tree, id: int): bool {
 
 function raiser(target: string): string {
   switch (target) {
+    case builtin.READ:
+      return "rt_files.fault"
     case builtin.OPEN:
       return "rt_netfail.opening"
     case builtin.RECEIVE:
@@ -113,7 +115,7 @@ function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<strin
 
 function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, spelling: int, failure: string) {
   if (!allowed.has(failure)) {
-    const name = failure.startsWith("rt_netfail.") ? "network." + t.nodes[spelling].text : bindings.moduleOf(t, spelling) == bindings.moduleOf(t, fn) ? t.nodes[spelling].text : failure
+    const name = failure.startsWith("rt_files.") ? "files." + t.nodes[spelling].text : failure.startsWith("rt_netfail.") ? "network." + t.nodes[spelling].text : bindings.moduleOf(t, spelling) == bindings.moduleOf(t, fn) ? t.nodes[spelling].text : failure
     diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", ast.fnFailures(t, fn).length, name)}`)
   }
 }

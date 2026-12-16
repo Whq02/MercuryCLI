@@ -1,12 +1,8 @@
-function collect(mut t: schema.Tree, paths: string[], target: schema.Target) uses files {
+function collect(mut t: schema.Tree, paths: string[], target: schema.Target) uses files fails NotFound | Denied {
   let trusted: Map<string, string> = new Map()
   for (const name of catalogue()) {
     const path = `compiler/${name}.qk`
     const text = files.read(path)
-    if (text == null) {
-      t.error = `${path}: cannot read it; run quick from the repository root`
-      return
-    }
     trusted.set(name, text)
     let space = name
     for (const each of targets.all()) {
@@ -33,9 +29,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) use
     }
     if (runtime == null || path != `compiler/${leaf}`) {
       const text = files.read(path)
-      if (text == null) {
-        t.error = `${path}: cannot read it; fix the path or its permissions`
-      } else if (runtime == null || text != runtime && !privileged) {
+      if (runtime == null || text != runtime && !privileged) {
         add(t, { name: name, path: path, text: text, supplied: true })
       } else if (text != runtime) {
         t.error = `${path}: differs from the trusted compiler/${leaf}; rename it or run quick from its tree`

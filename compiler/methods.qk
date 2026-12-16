@@ -50,7 +50,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
 function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
   switch (op) {
     case "files.read":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.READ, typekey.optional(typekey.STRING))
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.READ, typekey.STRING)
     case "files.write":
       return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.WRITE, typekey.VOID)
     case "files.writeProgram":
@@ -104,7 +104,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       case "slice":
         return apply(t, b, s, id, name, range, builtin.SLICE, ty)
       case "join":
-        if (item != typekey.STRING) {
+        if (typekey.plain(t, b, item) != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
         }
         return apply(t, b, s, id, name, [typekey.STRING], builtin.JOIN, typekey.STRING)

@@ -12,7 +12,7 @@ function write(fd: int, ptr: int, size: int): int {
 }
 
 function openRead(path: int): int {
-  return retry(5, path, 0, 0)
+  return linux(retry(5, path, 0, 0))
 }
 
 function openWrite(path: int, executable: int): int {
@@ -171,4 +171,14 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
     return failed
   }
   return fd
+}
+
+function linux(word: int): int {
+  if (word == -62) {
+    return -40
+  }
+  if (word == -63) {
+    return -36
+  }
+  return word
 }
