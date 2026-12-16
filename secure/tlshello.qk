@@ -78,7 +78,7 @@ function width(group: int): int {
 }
 
 function suites(): int[] {
-  return [0x1301, 0x1302, 0x1303]
+  return [0x1302, 0x1303]
 }
 
 function signatures(): int[] {
