@@ -10,6 +10,7 @@ const MAC_UMASK = 60
 const MAC_ROOT = 0x1100000
 const MAC_FOLDER = 0x1100100
 const MAC_FILE = 0x1000104
+const MAC_READ = 0x1000100
 const MAC_WRITE = 0x1000105
 const MAC_LOOK = 470
 const MAC_LISTING = 344
@@ -31,6 +32,7 @@ const LINUX_HERE = -100
 const LINUX_ROOT = 0x280000
 const LINUX_PART = 0x2a8000
 const LINUX_FILE = 0xa8800
+const LINUX_READ = 0xa8000
 const LINUX_DOT = 0x80800
 const LINUX_LOOK = 0x100
 const LINUX_LISTING = 0x3d00d9
@@ -55,7 +57,10 @@ const VAULT_DEVICE = 56
 const VAULT_INODE = 64
 const ACCOUNT = 72
 const CLEARED = 80
-const BLOCK = 88
+const NEAR = 88
+const NEAR_DEVICE = 96
+const NEAR_INODE = 104
+const BLOCK = 112
 const KNOWN = 256
 const OWNER = 0x180
 const PLAIN = 0x1a4
@@ -737,6 +742,59 @@ function retry(n: int, a: int, b: int, c: int, d: int, e: int): int {
   return result
 }
 
+
+function reading(h: int, linux: int, path: int, size: int): int {
+  const cut = base(path)
+  const block = guard(h)
+  const folder = rt_heap.alloc(h, cut + 2)
+  store8(folder, 46)
+  rt_bytes.copy(folder, path + layout.TEXT, cut)
+  const there = cut < load(path + layout.LENGTH) ? seen(h, linux, folder, true) : MISSING
+  if (there < 0 || !beside(h, linux, block, there, folder) || !settled(h, linux, there, load(block + NEAR) - 1)) {
+    return opening(h, linux, path)
+  }
+  const fd = retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, load(block + NEAR) - 1, path + layout.TEXT + cut, linux == 0 ? MAC_READ : LINUX_READ, 0, 0)
+  const found = fd < 0 ? fd : describe(h, linux, fd)
+  if (found < 0) {
+    return fd < 0 ? opening(h, linux, path) : shut(fd, REFUSED)
+  }
+  if (mark(linux, found) != FILE) {
+    return fd
+  }
+  if (links(linux, found) != 1 && !unlinked(h, linux, found)) {
+    return shut(fd, REFUSED)
+  }
+  const bytes = linux == 0 ? load(found + 96) : (load(found) & 0x200) != 0 ? load(found + 40) : 0
+  store(size, bytes > 0 ? bytes : -1)
+  return fd
+}
+
+function beside(h: int, linux: int, block: int, there: int, folder: int): bool {
+  if (load(block + NEAR) != 0 && device(linux, there) == load(block + NEAR_DEVICE) && inode(linux, there) == load(block + NEAR_INODE)) {
+    return true
+  }
+  const dir = rooted(h, linux, folder)
+  if (dir < 0) {
+    return false
+  }
+  const found = describe(h, linux, dir)
+  if (found < 0 || device(linux, found) != device(linux, there) || inode(linux, found) != inode(linux, there)) {
+    rt_os.close(dir)
+    return false
+  }
+  if (load(block + NEAR) != 0) {
+    rt_os.close(load(block + NEAR) - 1)
+  }
+  store(block + NEAR, dir + 1)
+  store(block + NEAR_DEVICE, device(linux, found))
+  store(block + NEAR_INODE, inode(linux, found))
+  return true
+}
+
+function opening(h: int, linux: int, path: int): int {
+  const fd = rt_os.openRead(path + layout.TEXT)
+  return fd < 0 || away(h, linux, fd, path) ? fd : shut(fd, REFUSED)
+}
 
 function away(h: int, linux: int, fd: int, path: int): bool {
   const found = describe(h, linux, fd)

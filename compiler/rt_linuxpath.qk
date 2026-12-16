@@ -22,6 +22,10 @@ function away(h: int, fd: int, path: int): bool {
   return rt_safeopen.away(h, 1, fd, path)
 }
 
+function reading(h: int, path: int, size: int): int {
+  return rt_safeopen.reading(h, 1, path, size)
+}
+
 function abroad(h: int, path: int, whole: bool): bool {
   return rt_safeopen.abroad(h, 1, path, whole)
 }

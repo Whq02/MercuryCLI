@@ -9,15 +9,15 @@ function fault(word: int, path: string): int fails NotFound | Denied {
 }
 
 function read(h: int, path: int): int {
-  const fd = rt_fileops.plain(path) ? rt_os.openRead(path + layout.TEXT) : -2
+  const size = rt_heap.alloc(h, 8)
+  store(size, -1)
+  const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
   if (fd < 0) {
     return fd
   }
-  if (!rt_ospath.away(h, fd, path)) {
-    rt_os.close(fd)
-    return REFUSED
-  }
-  return drain(h, fd)
+  const text = fill(h, fd, rt_text.make(h, CHUNK), 0, load(size))
+  rt_os.close(fd)
+  return text
 }
 
 function raw(h: int, path: int): int {
@@ -40,19 +40,19 @@ function unrecorded(h: int, fd: int): int {
     got = rt_os.read(fd, at + size, CHUNK - size)
     size += got > 0 ? got : 0
   }
-  return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size)
+  return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size, -1)
 }
 
 function take(h: int, fd: int): int {
-  return fill(h, fd, rt_text.make(h, CHUNK), 0)
+  return fill(h, fd, rt_text.make(h, CHUNK), 0, -1)
 }
 
-function fill(h: int, fd: int, start: int, had: int): int {
+function fill(h: int, fd: int, start: int, had: int, known: int): int {
   let room = CHUNK
   let text = start
   let size = had
   let got = 1
-  while (got > 0) {
+  while (got > 0 && size != known) {
     if (size == room) {
       text = rt_heap.resize(h, text, layout.TEXT + room + 1, layout.TEXT + room * 2 + 1)
       room *= 2

@@ -740,6 +740,11 @@ function shut(fd: int, result: int): int {
   return result
 }
 
+function reading(h: int, path: int, size: int): int {
+  const fd = rt_os.openRead(path + layout.TEXT)
+  return fd < 0 || away(h, fd, path) ? fd : shut(fd, REFUSED)
+}
+
 function away(h: int, fd: int, path: int): bool {
   const block = rt_heap.alloc(h, BLOCK)
   if (!describe(block, fd)) {
