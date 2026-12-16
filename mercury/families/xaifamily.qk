@@ -9,7 +9,7 @@ function choose(model: string): route.Target | null {
     case "grok-4.5":
       variant = "low+medium+high"
     case "grok-4.3":
-      variant = "none+low+medium"
+      variant = "none+low+medium+high+xhigh"
     case "grok-4.20-0309-reasoning":
     case "grok-4.20-0309-non-reasoning":
       variant = "noeffort"
