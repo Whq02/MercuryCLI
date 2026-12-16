@@ -3,13 +3,13 @@ type Entry = { name: string, kind: string }
 const STATE = 8192
 
 function list(h: int, path: int): int {
-  if (!plain(path)) {
-    return -2
-  }
-  const state = rt_heap.alloc(h, STATE)
+  return plain(path) ? gather(h, path + layout.TEXT, rt_heap.alloc(h, STATE)) : -2
+}
+
+function gather(h: int, path: int, state: int): int {
   const items = rt_list.make(h, 1, 8)
   let size = 0
-  let name = rt_os.entry(path + layout.TEXT, state)
+  let name = rt_os.entry(path, state)
   while (name > 0) {
     const length = rt_bytes.strlen(name)
     if (length > 2 || load8(name) != 46 || load8(name + length - 1) != 46) {
@@ -19,11 +19,12 @@ function list(h: int, path: int): int {
       rt_list.push(h, items, item)
       size += length + 2
     }
-    name = rt_os.entry(path + layout.TEXT, state)
+    name = rt_os.entry(path, state)
   }
-  if (name < 0) {
-    return name
-  }
+  return name < 0 ? name : pack(h, items, size)
+}
+
+function pack(h: int, items: int, size: int): int {
   const count = load(items + layout.LENGTH)
   const data = load(items + layout.DATA)
   order(data, rt_heap.alloc(h, count * 8), count)
