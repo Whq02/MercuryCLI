@@ -80,10 +80,9 @@ function postfix(mut t: schema.Tree, atom: int): int {
       syntax.want(t, lex.RB)
       left = ast.at(t, tag.INDEX, "", tok, [left, offset])
     } else {
-      const label = syntax.text(t)
       const field = syntax.name(t)
       absent = op == lex.OPTION
-      left = absent ? ast.at(t, tag.OPTIONAL_MEMBER, label, field, [left]) : ast.at(t, tag.MEMBER, label, field, [left])
+      left = ast.word(t, absent ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
     }
     op = ahead(t)
   }

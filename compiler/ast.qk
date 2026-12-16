@@ -1,12 +1,29 @@
 function leaf(mut t: schema.Tree, kind: int, text: string, tok: int): int {
-  return add(t, kind, text, t.sites[tok], t.emptyKids)
+  return put(t, kind, text, named(t, kind, text), t.sites[tok], t.emptyKids)
 }
 
 function at(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
-  return add(t, kind, text, t.sites[tok], kids)
+  return put(t, kind, text, named(t, kind, text), t.sites[tok], kids)
+}
+
+function word(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
+  return put(t, kind, t.words[t.tokens[tok]], t.tokens[tok], t.sites[tok], kids)
 }
 
 function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
+  return put(t, kind, text, named(t, kind, text), tok, kids)
+}
+
+function named(mut t: schema.Tree, kind: int, text: string): int {
+  return ((tag.NAMED >> kind) & 1) == 1 && text.length > 0 ? lexer.intern(t, text) : -1
+}
+
+function rename(mut t: schema.Tree, id: int, text: string) {
+  t.nodes[id].text = text
+  t.nodes[id].name = named(t, t.nodes[id].tag, text)
+}
+
+function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, kids: int[]): int {
   const id = t.nodes.length
   if (kind == tag.ARROW) {
     t.arrows.push(id)
@@ -19,7 +36,7 @@ function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[])
       t.spawning = true
     }
   }
-  t.nodes.push({ tag: kind, text: text, tok: tok, kids: kids })
+  t.nodes.push({ tag: kind, text: text, name: name, tok: tok, kids: kids })
   return id
 }
 

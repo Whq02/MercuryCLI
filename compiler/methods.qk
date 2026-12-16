@@ -4,7 +4,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const callee = t.nodes[id].kids[0]
   const name = t.nodes[callee].text
   if (t.nodes[callee].tag == tag.NAME) {
-    if (s.names.has(name)) {
+    if (s.names.has(t.nodes[callee].name)) {
       return ""
     }
     if (name == "String") {
@@ -48,7 +48,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const receiver = t.nodes[callee].kids[0]
   const owner = t.nodes[receiver].text
-  if (t.nodes[receiver].tag == tag.NAME && !s.names.has(owner)) {
+  if (t.nodes[receiver].tag == tag.NAME && !s.names.has(t.nodes[receiver].name)) {
     if (owner == "Number" && name == "isNaN") {
       return apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
     }

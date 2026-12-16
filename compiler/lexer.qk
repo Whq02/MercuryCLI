@@ -97,6 +97,31 @@ function spelling(mut t: schema.Tree, src: string, start: int, end: int, key: in
   return id
 }
 
+function intern(mut t: schema.Tree, text: string): int {
+  if (text.length <= 8) {
+    let key = 0
+    for (let i = 0; i < text.length; i += 1) {
+      key = (key << 8) | text.charCodeAt(i)
+    }
+    const prior = t.spellings.get(key)
+    if (prior != null) {
+      return prior.id
+    }
+    if (text.length > 0 && word(text.charCodeAt(0))) {
+      const made = store(t, text)
+      t.spellings.set(key, { id: made })
+      return made
+    }
+  }
+  const found = t.longWords.get(text)
+  if (found != null) {
+    return found.id
+  }
+  const made = store(t, text)
+  t.longWords.set(text, { id: made })
+  return made
+}
+
 function store(mut t: schema.Tree, text: string): int {
   const id = t.words.length
   t.words.push(text)

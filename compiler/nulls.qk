@@ -68,7 +68,7 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
   while (member(t, step)) {
     step = t.nodes[step].kids[0]
   }
-  const decl = t.nodes[step].tag == tag.NAME ? s.names.get(t.nodes[step].text) : null
+  const decl = t.nodes[step].tag == tag.NAME ? s.names.get(t.nodes[step].name) : null
   if (decl == null) {
     return
   }
@@ -92,7 +92,7 @@ function key(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
     }
     step = t.nodes[step].kids[0]
   }
-  const decl = t.nodes[step].tag == tag.NAME ? s.names.get(t.nodes[step].text) : null
+  const decl = t.nodes[step].tag == tag.NAME ? s.names.get(t.nodes[step].name) : null
   if (decl == null) {
     return -1
   }

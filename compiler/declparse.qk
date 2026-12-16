@@ -66,7 +66,7 @@ function functionDecl(mut t: schema.Tree): int {
   const doors = doorList(t)
   const failed = syntax.eat(t, lex.FAILS) ? failures(t) : t.emptyKids
   const body = stmtparse.block(t)
-  const id = ast.at(t, tag.FN, syntax.at(t, at), at, [params, result, doors, body])
+  const id = ast.word(t, tag.FN, at, [params, result, doors, body])
   for (const failure of failed) {
     ast.addFailure(t, id, failure)
   }
@@ -94,9 +94,9 @@ function parameters(mut t: schema.Tree): int {
     syntax.want(t, lex.COLON)
     const ty = typeName(t)
     if (mutable) {
-      items.push(ast.at(t, tag.MUT_PARAM, syntax.at(t, at), at, [ty]))
+      items.push(ast.word(t, tag.MUT_PARAM, at, [ty]))
     } else {
-      items.push(ast.at(t, tag.PARAM, syntax.at(t, at), at, [ty]))
+      items.push(ast.word(t, tag.PARAM, at, [ty]))
     }
     if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, lex.RP)
@@ -215,7 +215,7 @@ function field(mut t: schema.Tree): int {
   if (absent) {
     t.nodes[ty].text = typekey.optional(t.nodes[ty].text)
   }
-  return ast.at(t, tag.FIELD, syntax.at(t, at), at, [ty])
+  return ast.word(t, tag.FIELD, at, [ty])
 }
 
 function label(mut t: schema.Tree): int {
@@ -231,7 +231,7 @@ function constant(mut t: schema.Tree, fixed: bool): int {
   }
   syntax.want(t, lex.ASSIGN)
   const value = exprparse.expr(t)
-  return fixed ? ast.at(t, tag.GLOBAL, syntax.at(t, at), at, [annotation, value]) : ast.at(t, tag.MEMORY, syntax.at(t, at), at, [annotation, value])
+  return ast.word(t, fixed ? tag.GLOBAL : tag.MEMORY, at, [annotation, value])
 }
 
 function spell(mut t: schema.Tree): string {

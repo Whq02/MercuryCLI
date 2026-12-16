@@ -236,7 +236,7 @@ function place(mut t: schema.Tree, mut b: schema.Table, nodes: int[], clause: st
       if (!have.has(name)) {
         have.set(name, true)
         const made = name == text ? node : copy(t, b, node)
-        t.nodes[made].text = name
+        ast.rename(t, made, name)
         out.push(made)
       }
     }
@@ -368,7 +368,7 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
   }
   b.byNode[generic].used = true
   const root = copy(t, b, t.nodes[generic].kids[0])
-  t.nodes[root].text = text
+  ast.rename(t, root, text)
   b.byNode[root].ref = generic
   bindings.declare(t, b, key, root)
   t.roots.push(root)
@@ -390,7 +390,7 @@ function copy(mut t: schema.Tree, mut b: schema.Table, id: int): int {
     kids.push(copy(t, b, kid))
   }
   b.byNode.push(b.byNode[id])
-  return ast.add(t, node.tag, node.text, node.tok, kids)
+  return ast.put(t, node.tag, node.text, node.name, node.tok, kids)
 }
 
 function params(t: schema.Tree, generic: int): string[] {

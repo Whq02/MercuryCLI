@@ -32,7 +32,7 @@ function primary(mut t: schema.Tree): int {
       return lambda(t)
     }
     syntax.take(t)
-    return ast.leaf(t, tag.NAME, syntax.at(t, tok), tok)
+    return ast.word(t, tag.NAME, tok, t.emptyKids)
   }
   if (syntax.sees(t, lex.LP)) {
     if (t.tokens[tok + 1] == lex.RP || ((t.sites[tok + 1] & 7) == tokenkind.ID && (t.tokens[tok + 2] == lex.COMMA || (t.tokens[tok + 2] == lex.RP && t.tokens[tok + 3] == lex.ARROW)))) {
@@ -170,7 +170,7 @@ function lambda(mut t: schema.Tree): int {
 
 function param(mut t: schema.Tree): int {
   const at = syntax.name(t)
-  return ast.at(t, tag.PARAM, syntax.at(t, at), at, [-1])
+  return ast.word(t, tag.PARAM, at, [-1])
 }
 
 function literal(mut t: schema.Tree): int {

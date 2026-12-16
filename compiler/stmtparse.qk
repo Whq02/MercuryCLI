@@ -74,12 +74,11 @@ function local(mut t: schema.Tree): int {
   if (syntax.sees(t, lex.LC)) {
     return destructure.declare(t, fixed)
   }
-  const spelling = syntax.text(t)
   const at = syntax.name(t)
   const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
   syntax.want(t, lex.ASSIGN)
   const value = exprparse.expr(t)
-  return fixed ? ast.at(t, tag.CONST_DECL, spelling, at, [annotation, value]) : ast.at(t, tag.LET_DECL, spelling, at, [annotation, value])
+  return ast.word(t, fixed ? tag.CONST_DECL : tag.LET_DECL, at, [annotation, value])
 }
 
 function guard(mut t: schema.Tree): int {
@@ -127,13 +126,12 @@ function each(mut t: schema.Tree): int {
   if (syntax.sees(t, lex.LB)) {
     return pairs.each(t)
   }
-  const spelling = syntax.text(t)
   const at = syntax.name(t)
   syntax.want(t, lex.OF)
   const iterable = exprparse.expr(t)
   syntax.want(t, lex.RP)
   const body = clause(t)
-  return ast.at(t, tag.FOR_OF, spelling, at, [iterable, body])
+  return ast.word(t, tag.FOR_OF, at, [iterable, body])
 }
 
 function choice(mut t: schema.Tree): int {

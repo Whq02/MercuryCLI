@@ -44,7 +44,7 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
 
 function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, read: bool): string {
   const name = t.nodes[id].text
-  const found = s.names.get(name)
+  const found = s.names.get(t.nodes[id].name)
   if (found != null) {
     const kind = t.nodes[found].tag
     if (closures.captured(t, b, s.fn, found)) {
