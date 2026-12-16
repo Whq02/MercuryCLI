@@ -1,0 +1,207 @@
+type Keys = { suite: int, secret: int[], key: int[], iv: int[], seq: int }
+
+type Content = { kind: int, data: int[] }
+
+type Verdict = { fault: int, kind: int, data: int[] }
+
+const LIMIT = 16384
+const TAG = 16
+
+function hashBits(suite: int): int {
+  if (suite == 0x1301 || suite == 0x1303) {
+    return 256
+  }
+  return suite == 0x1302 ? 384 : 0
+}
+
+function keyLength(suite: int): int {
+  return suite == 0x1301 ? 16 : 32
+}
+
+function inactive(): Keys {
+  return { suite: 0, secret: [], key: [], iv: [], seq: 0 }
+}
+
+function active(k: Keys): bool {
+  return hashBits(k.suite) != 0 && k.key.length == keyLength(k.suite) && k.iv.length == 12
+}
+
+function keys(suite: int, secret: int[]): Keys | null {
+  const material = tlsschedule.traffic(hashBits(suite), secret, keyLength(suite))
+  if (material == null) {
+    return null
+  }
+  const k: Keys = { suite, secret, key: material.key, iv: material.iv, seq: 0 }
+  return active(k) ? k : null
+}
+
+function update(current: Keys): Keys | null {
+  return keys(current.suite, tlsschedule.update(hashBits(current.suite), current.secret))
+}
+
+function nonce(k: Keys): int[] {
+  let iv = k.iv
+  for (let i = 0; i < 8; i += 1) {
+    iv[11 - i] = iv[11 - i] ^ ((k.seq >> (8 * i)) & 255)
+  }
+  return iv
+}
+
+function octets(data: int[]): bool {
+  let bits = 0
+  for (const b of data) {
+    bits = bits | b
+  }
+  return bits >> 8 == 0
+}
+
+function equal(a: int, b: int): int {
+  const diff = a ^ b
+  return 1 ^ (((diff | (0 - diff)) >> 63) & 1)
+}
+
+function misfit(kind: int, n: int): int {
+  const fits = (equal(kind, 21) & equal(n, 2)) | (equal(kind, 22) & (1 ^ equal(n, 0))) | equal(kind, 23)
+  if (fits == 1) {
+    return -1
+  }
+  return kind == 21 && n != 0 ? 50 : 10
+}
+
+function refusal(header: int[]): int {
+  if (header.length < 5 || (header[0] | header[1] | header[2] | header[3] | header[4]) >> 8 != 0) {
+    return 50
+  }
+  const kind = header[0]
+  const n = (header[3] << 8) | header[4]
+  if (kind == 23) {
+    if (n > LIMIT + 1 + TAG) {
+      return 22
+    }
+    if (header[1] != 3 || header[2] != 3) {
+      return 50
+    }
+    return n > TAG ? -1 : 20
+  }
+  if (kind < 20 || kind > 22) {
+    return 10
+  }
+  if (n > LIMIT) {
+    return 22
+  }
+  if (kind == 20) {
+    return n == 1 ? -1 : 10
+  }
+  return misfit(kind, n)
+}
+
+function size(header: int[]): int {
+  if (refusal(header) >= 0) {
+    return -1
+  }
+  return 5 + ((header[3] << 8) | header[4])
+}
+
+function refused(fault: int): Verdict {
+  return { fault, kind: 0, data: [] }
+}
+
+function check(k: Keys, wire: int[]): Verdict {
+  const bad = refusal(wire)
+  if (bad >= 0) {
+    return refused(bad)
+  }
+  if (wire.length != 5 + ((wire[3] << 8) | wire[4])) {
+    return refused(50)
+  }
+  if (!active(k)) {
+    if (wire[0] == 23) {
+      return refused(10)
+    }
+    if (!octets(wire)) {
+      return refused(50)
+    }
+    if (wire[0] == 20 && wire[5] != 1) {
+      return refused(10)
+    }
+    return { fault: -1, kind: wire[0], data: wire.slice(5, wire.length) }
+  }
+  if (wire[0] != 23) {
+    return refused(10)
+  }
+  if (k.seq == -1) {
+    return refused(80)
+  }
+  const aad = wire.slice(0, 5)
+  const body = wire.slice(5, wire.length)
+  const inner = k.suite == 0x1303 ? chachapoly.open(k.key, nonce(k), aad, body) : aesgcm.open(k.key, nonce(k), aad, body)
+  if (inner == null) {
+    return refused(20)
+  }
+  let kind = 0
+  let end = 0
+  for (let i = 0; i < inner.length; i += 1) {
+    const b = inner[i]
+    const mask = 0 - ((b + 255) >> 8)
+    kind = kind ^ ((kind ^ b) & mask)
+    end = end ^ ((end ^ i) & mask)
+  }
+  const fault = misfit(kind, end)
+  if (fault >= 0) {
+    return refused(fault)
+  }
+  return { fault: -1, kind, data: inner.slice(0, end) }
+}
+
+function plain(kind: int, data: int[]): int[] | null {
+  let wire = [kind, 3, kind == 22 && data.length > 0 && data[0] == 1 ? 1 : 3, data.length >> 8, data.length & 255]
+  for (const b of data) {
+    wire.push(b)
+  }
+  return check(inactive(), wire).fault < 0 ? wire : null
+}
+
+function unplain(wire: int[]): Content | null {
+  const v = check(inactive(), wire)
+  if (v.fault >= 0) {
+    return null
+  }
+  return { kind: v.kind, data: v.data }
+}
+
+function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
+  if (!active(keys) || keys.seq == -1 || keys.suite != 0x1303 && (keys.seq < 0 || keys.seq >= 0x1000000) ||
+    data.length > LIMIT || misfit(kind, data.length) >= 0) {
+    return null
+  }
+  let inner = data
+  inner.push(kind)
+  const n = inner.length + TAG
+  let wire = [23, 3, 3, n >> 8, n & 255]
+  const body = keys.suite == 0x1303 ? chachapoly.seal(keys.key, nonce(keys), wire, inner) : aesgcm.seal(keys.key, nonce(keys), wire, inner)
+  if (body == null) {
+    return null
+  }
+  keys.seq += 1
+  for (const b of body) {
+    wire.push(b)
+  }
+  return wire
+}
+
+function open(mut keys: Keys, wire: int[]): Content | null {
+  if (!active(keys)) {
+    return null
+  }
+  const v = check(keys, wire)
+  if (v.fault >= 0) {
+    return null
+  }
+  keys.seq += 1
+  return { kind: v.kind, data: v.data }
+}
+
+function alert(keys: Keys, wire: int[]): int {
+  const v = check(keys, wire)
+  return v.fault >= 0 ? v.fault : 80
+}
