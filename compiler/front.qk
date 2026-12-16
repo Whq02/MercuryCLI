@@ -28,6 +28,7 @@ function compile(t: schema.Tree, check: bool, counting: bool): Front {
   if (b.error != "" || check) {
     return { program: program, error: b.error }
   }
+  appends.plan(tree, b)
   const lowered = lower.program(tree, b)
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   return { program: program, error: tree.error }

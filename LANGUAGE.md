@@ -93,6 +93,7 @@ function main(args: string[]): int uses files, screen {
 - Every value is plain data. Binding, passing, storing or returning one never lets a later change show through anywhere else.
 - `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`. A local `const` that its function changes is read as `let`; a top-level `const` never changes.
 - A function changes its caller's value only through a `mut` parameter. The argument is a `let` name or a `mut` parameter.
+- `s += x` on a local string or a `mut` string parameter adds x's bytes in place, so text built a piece at a time costs time and memory in proportion to its length. Once s is bound, passed, stored, returned or put in a template, its next `+=` copies it first.
 - A record type is written only in a `type`. Signatures and locals use names.
 
 ### Statements

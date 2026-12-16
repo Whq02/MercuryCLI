@@ -1,0 +1,158 @@
+const SHARE = "share"
+const APPEND = "rt_text.append"
+
+function plan(t: schema.Tree, mut b: schema.Table) {
+  let held: Map<int, bool> = new Map()
+  let owners: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN) {
+      const before = held.size
+      for (const param of ast.paramsParameters(t, ast.fnParams(t, root))) {
+        if (t.nodes[param].tag == tag.MUT_PARAM && b.byNode[param].ty == typekey.STRING) {
+          held.set(param, true)
+        }
+      }
+      grow(t, b, ast.fnBody(t, root), held)
+      if (held.size > before) {
+        owners.push(root)
+      }
+    }
+  }
+  for (const root of owners) {
+    lend(t, b, ast.fnBody(t, root), -1, held)
+  }
+}
+
+function grow(t: schema.Tree, mut b: schema.Table, id: int, mut held: Map<int, bool>) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.ASSIGN && grows(t, b, id)) {
+    b.byNode[id].target = APPEND
+    held.set(b.byNode[ast.assignDestination(t, id)].ref, true)
+  } else if (kind == tag.CALL && b.byNode[id].ref >= 0) {
+    const params = ast.paramsParameters(t, ast.fnParams(t, b.byNode[id].ref))
+    const kids = t.nodes[id].kids
+    for (let i = 1; i < kids.length; i += 1) {
+      if (t.nodes[params[i - 1]].tag == tag.MUT_PARAM && b.byNode[params[i - 1]].ty == typekey.STRING) {
+        held.set(b.byNode[kids[i]].ref, true)
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    grow(t, b, kid, held)
+  }
+}
+
+function grows(t: schema.Tree, b: schema.Table, id: int): bool {
+  const destination = ast.assignDestination(t, id)
+  if (t.nodes[id].text != "+=" || t.nodes[destination].tag != tag.NAME || b.byNode[destination].ty != typekey.STRING) {
+    return false
+  }
+  const decl = b.byNode[destination].ref
+  const kind = t.nodes[decl].tag
+  return (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM) && !emitcall.writes(t, b, ast.assignValue(t, id), decl)
+}
+
+function lend(t: schema.Tree, mut b: schema.Table, id: int, reader: int, held: Map<int, bool>) {
+  if (id < 0) {
+    return
+  }
+  const node = t.nodes[id]
+  switch (node.tag) {
+    case tag.NAME:
+      const decl = b.byNode[id].ref
+      if (held.has(decl) && (reader < 0 || b.byNode[id].convert != "" || emitcall.writes(t, b, reader, decl))) {
+        b.byNode[id].target = SHARE
+      }
+    case tag.ASSIGN:
+      const destination = ast.assignDestination(t, id)
+      if (t.nodes[destination].tag != tag.NAME) {
+        hand(t, b, destination, held)
+      } else if (node.text != "=" && b.byNode[id].target == "" && held.has(b.byNode[destination].ref)) {
+        b.byNode[destination].target = SHARE
+      }
+      lend(t, b, ast.assignValue(t, id), b.byNode[id].target == APPEND ? id : -1, held)
+    case tag.CALL:
+      const fn = b.byNode[id].ref
+      const callee = ast.callCallee(t, id)
+      if (fn >= 0) {
+        const params = ast.paramsParameters(t, ast.fnParams(t, fn))
+        lend(t, b, callee, -1, held)
+        for (let i = 1; i < node.kids.length; i += 1) {
+          if (t.nodes[params[i - 1]].tag != tag.MUT_PARAM) {
+            lend(t, b, node.kids[i], -1, held)
+          }
+        }
+      } else {
+        const reads = quiet(b.byNode[id].target) ? id : -1
+        lend(t, b, t.nodes[callee].tag == tag.MEMBER ? ast.memberReceiver(t, callee) : callee, reads, held)
+        for (let i = 1; i < node.kids.length; i += 1) {
+          lend(t, b, node.kids[i], reads, held)
+        }
+      }
+    case tag.MEMBER:
+      const field = b.byNode[id].target
+      lend(t, b, ast.memberReceiver(t, id), field == builtin.LENGTH || field == builtin.SIZE ? id : -1, held)
+    case tag.INDEX:
+      for (const kid of node.kids) {
+        lend(t, b, kid, id, held)
+      }
+    case tag.BINARY:
+      const op = node.text
+      const reads = op == "+" ? chain(t, reader, id) : op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "in" ? id : -1
+      for (const kid of node.kids) {
+        lend(t, b, kid, reads, held)
+      }
+    case tag.TEMPLATE:
+      const whole = chain(t, reader, id)
+      for (const kid of node.kids) {
+        lend(t, b, kid, t.nodes[kid].tag == tag.NAME ? -1 : whole, held)
+      }
+    default:
+      for (const kid of node.kids) {
+        lend(t, b, kid, -1, held)
+      }
+  }
+}
+
+function chain(t: schema.Tree, reader: int, id: int): int {
+  if (reader >= 0 && (t.nodes[reader].tag == tag.TEMPLATE || (t.nodes[reader].tag == tag.BINARY && t.nodes[reader].text == "+"))) {
+    return reader
+  }
+  return id
+}
+
+function hand(t: schema.Tree, mut b: schema.Table, id: int, held: Map<int, bool>) {
+  if (id < 0) {
+    return
+  }
+  if (t.nodes[id].tag == tag.NAME && held.has(b.byNode[id].ref)) {
+    b.byNode[id].target = SHARE
+  }
+  for (const kid of t.nodes[id].kids) {
+    hand(t, b, kid, held)
+  }
+}
+
+function quiet(target: string): bool {
+  switch (target) {
+    case builtin.CODE:
+    case builtin.STARTS:
+    case builtin.ENDS:
+    case builtin.INDEX:
+    case builtin.INCLUDES:
+    case builtin.SLICE:
+    case builtin.SPLIT:
+    case builtin.LOWER:
+    case builtin.TRIM:
+    case builtin.TRIM_END:
+    case builtin.PARSE:
+    case builtin.GET:
+    case builtin.HAS:
+    case builtin.DELETE:
+      return true
+  }
+  return false
+}

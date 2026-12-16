@@ -139,6 +139,8 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     }
     if (note.target == builtin.HELD) {
       raw(p, layout.FIELDS + 8)
+    } else if (note.target == appends.SHARE) {
+      ilist.call(p, "rt_share.mark", 1)
     }
   }
 }

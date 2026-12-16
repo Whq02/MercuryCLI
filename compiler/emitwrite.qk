@@ -8,6 +8,11 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
       emitexpr.shared(p, ty)
+    } else if (b.byNode[id].target != "") {
+      ilist.heap(p)
+      current(t, b, p, target)
+      emitexpr.value(t, b, p, source)
+      ilist.call(p, b.byNode[id].target, 3)
     } else {
       current(t, b, p, target)
       emitexpr.value(t, b, p, source)
@@ -117,6 +122,9 @@ function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   ilist.load(p, slot(b, id))
   if (forwarded(t, b, id)) {
     ilist.read(p)
+  }
+  if (b.byNode[id].target == appends.SHARE) {
+    ilist.call(p, "rt_share.mark", 1)
   }
 }
 
