@@ -112,7 +112,7 @@ function main(args: string[]): int uses files, screen {
 - Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line. `case a, b:` is `case a: case b:`.
 - A `case` ends at the next `case`, and its body may be one block: `case "red": { … }`. Empty cases share the body below them. A final empty case or a `break` can continue after the switch. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
-- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int` (a `number` given a fraction is a `float`, as above), `boolean` for `bool`, `: void` for no result, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`, `,` for `|` between failures.
+- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `undefined` for `null`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int` (a `number` given a fraction is a `float`, as above), `boolean` for `bool`, `: void` for no result, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`, `,` for `|` between failures.
 
 ### Expressions
 
@@ -151,7 +151,7 @@ Index out of range, a field or method of `null`, division by zero: the program p
 - A name from outside the tree.
 - A call whose argument count no form of its callee takes. A built-in or a door is refused with each of its forms and their types: `pass 1 or 2 arguments to slice(int) or slice(int, int)`.
 - A function whose arm64 code is longer than one conditional branch reaches, about 1 MiB: `split main.main: a branch in it jumps farther than one instruction reaches`.
-- Classes, `undefined`, `any`, casts, globals that change outside door memory.
+- Classes, `any`, casts, globals that change outside door memory.
 
 ## After the compiler builds itself
 

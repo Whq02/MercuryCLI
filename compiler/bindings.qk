@@ -195,8 +195,8 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       return t.nodes[local].ty
     }
     if (name == "undefined") {
-      diag.reject(t, b, id, "write null: a value left out, such as an omitted optional field, is null")
-      return ""
+      t.nodes[id].tag = tag.NONE_LIT
+      return typekey.NONE
     }
   }
   const decl = global(t, b, id, file, space)
