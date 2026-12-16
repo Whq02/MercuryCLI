@@ -205,7 +205,7 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       expressions.infer(t, b, s, match, plain)
     }
     fallback = fallback || match == -1
-    let inner = shared || match == -1 ? s : scopes.kind(t, b, s, subject, match)
+    let inner = shared || match == -1 ? s : tagged.tested(t, b, s, subject, match)
     inner.switches += 1
     walk(t, b, inner, t.nodes[option].kids[1])
     shared = t.nodes[t.nodes[option].kids[1]].kids.length == 0

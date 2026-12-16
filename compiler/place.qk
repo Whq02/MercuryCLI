@@ -81,25 +81,22 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
 
 function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): string {
   const name = t.nodes[id].text
-  const decl = b.symbols.get(typekey.base(owner))
   let ty = ""
-  if (decl != null) {
-    if (t.nodes[decl].tag == tag.TYPE_DECL) {
-      for (const arm of ast.typeDeclArms(t, decl)) {
-        for (const each of t.nodes[arm].kids) {
-          if (t.nodes[each].text == name) {
-            if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {
-              diag.reject(t, b, id, `build a new record instead of changing ${name}`)
-              return ""
-            }
-            if (ty == "") {
-              ty = b.byNode[each].ty
-              b.byNode[id].ref = each
-            }
-            if (ty != b.byNode[each].ty) {
-              diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
-              return ""
-            }
+  for (const decl of tagged.decls(t, b, typekey.base(owner))) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      for (const each of t.nodes[arm].kids) {
+        if (t.nodes[each].text == name) {
+          if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {
+            diag.reject(t, b, id, `build a new record instead of changing ${name}`)
+            return ""
+          }
+          if (ty == "") {
+            ty = b.byNode[each].ty
+            b.byNode[id].ref = each
+          }
+          if (ty != b.byNode[each].ty) {
+            diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
+            return ""
           }
         }
       }

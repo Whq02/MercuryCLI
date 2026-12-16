@@ -230,8 +230,10 @@ function members(t: schema.Tree, b: schema.Table, ty: string): int[] {
     if (decl == null || ast.typeDeclNullable(t, decl)) {
       return []
     }
-    for (const each of ast.typeDeclArms(t, decl)) {
-      found.push(each)
+    for (const inner of tagged.decls(t, b, key)) {
+      for (const each of ast.typeDeclArms(t, inner)) {
+        found.push(each)
+      }
     }
   }
   return found

@@ -11,6 +11,10 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
     return ""
   }
+  if (tagged.opened(t, b, ty) != "") {
+    const chosen = tagged.chosen(t, b, id, ty)
+    return chosen == "" ? "" : literal(t, b, s, id, chosen)
+  }
   const arms = armsOf(t, b, id, ty)
   const map = loose(t, b, id, arms, ty)
   if (map != "") {
@@ -113,6 +117,11 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         whole = union
       }
     }
+  }
+  const opened = tagged.opened(t, b, typekey.base(whole))
+  if (opened != "") {
+    b.byNode[receiver].ty = opened
+    whole = opened
   }
   const ty = typekey.base(whole)
   const shape = typekey.form(typekey.plain(t, b, ty))

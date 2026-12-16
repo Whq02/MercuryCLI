@@ -364,10 +364,7 @@ function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
     emitexpr.stringValue(p, "null")
     ilist.finish(p)
   } else if (shape == typekey.NAMED) {
-    const decl = b.symbols.get(ty)
-    if (decl != null) {
-      dispatch(t, b, p, [decl], 0, false)
-    }
+    dispatch(t, b, p, tagged.decls(t, b, ty), 0, false)
   } else if (shape == typekey.STRING) {
     ilist.load(p, 0)
     show(p, shape)
