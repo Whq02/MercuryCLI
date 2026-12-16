@@ -4,10 +4,11 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     return known
   }
   const callee = ast.callCallee(t, id)
-  const name = t.nodes[callee].text
+  let name = t.nodes[callee].text
   let module = s.module
   if (t.nodes[callee].tag == tag.MEMBER) {
     module = bindings.namespace(t, t.nodes[ast.memberReceiver(t, callee)].text)
+    name = spelled(module, name)
   } else if (module.startsWith("rt_")) {
     const code = intrinsic(name)
     if (code != "") {
@@ -57,6 +58,16 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   b.byNode[id].target = key
   b.byNode[id].ref = decl
   return b.byNode[decl].ty
+}
+
+function spelled(module: string, name: string): string {
+  if (module == "json" && (name == "encode" || name == "write")) {
+    return "stringify"
+  }
+  if (module == "json" && (name == "decode" || name == "read")) {
+    return "parse"
+  }
+  return name
 }
 
 function intrinsic(name: string): string {

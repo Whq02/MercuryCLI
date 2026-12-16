@@ -28,6 +28,9 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     case tag.MAP_LIT:
       actual = shaped(expected, typekey.MAP)
       if (actual == "") {
+        actual = records.valued(t, b, expected, typekey.MAP)
+      }
+      if (actual == "") {
         diag.reject(t, b, id, "give new Map() a type, as in const m: Map<string, int> = new Map()")
       }
     case tag.TEMPLATE:
@@ -111,6 +114,9 @@ function listed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     return pairs.literal(t, b, s, id, typekey.base(expected))
   }
   let wanted = shaped(expected, typekey.LIST)
+  if (wanted == "") {
+    wanted = records.valued(t, b, expected, typekey.LIST)
+  }
   for (const item of ast.listLitElements(t, id)) {
     if (t.nodes[item].tag == tag.ENTRY) {
       wanted = infer(t, b, s, ast.entryValue(t, item), wanted)

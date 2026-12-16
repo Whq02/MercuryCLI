@@ -11,7 +11,12 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
     return ""
   }
-  const arm = choose(t, b, id, armsOf(t, b, id, ty), ty)
+  const arms = armsOf(t, b, id, ty)
+  const map = loose(t, b, id, arms, ty)
+  if (map != "") {
+    return keyed(t, b, s, id, entries, map)
+  }
+  const arm = choose(t, b, id, arms, ty)
   if (arm < 0) {
     return ""
   }
@@ -165,6 +170,39 @@ function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: s
   }
   diag.reject(t, b, id, `set ${name} to one of ${labels.join(", ")} for this ${ty}`)
   return -1
+}
+
+function loose(t: schema.Tree, b: schema.Table, id: int, arms: int[], ty: string): string {
+  const map = valued(t, b, ty, typekey.MAP)
+  if (map == "" || typekey.key(map) != typekey.STRING) {
+    return ""
+  }
+  const name = discriminant(t, arms[0])
+  const entry = find(t, ast.recordLitEntries(t, id), name)
+  for (const arm of arms) {
+    if (entry >= 0 && spells(t, ast.fieldTypeNode(t, find(t, ast.armFields(t, arm), name)), ast.entryValue(t, entry))) {
+      return ""
+    }
+  }
+  return map
+}
+
+function valued(t: schema.Tree, b: schema.Table, expected: string, form: string): string {
+  const decl = b.symbols.get(typekey.base(expected))
+  if (decl == null) {
+    return ""
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const fields = ast.armFields(t, arm)
+    if (fields.length == 2) {
+      const kind = ast.fieldTypeNode(t, fields[0])
+      const held = b.byNode[fields[1]].ty
+      if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text && typekey.form(held) == form) {
+        return held
+      }
+    }
+  }
+  return ""
 }
 
 function discriminant(t: schema.Tree, arm: int): string {
