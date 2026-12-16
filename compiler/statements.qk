@@ -40,7 +40,7 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       repeat(t, b, head, ast.forStmtCondition(t, id), ast.forStmtBody(t, id))
       walk(t, b, head, ast.forStmtStep(t, id))
     case tag.FOR_OF:
-      const ty = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
+      const ty = typekey.plain(t, b, expressions.infer(t, b, s, ast.forOfIterable(t, id), ""))
       const item = ty == typekey.STRING ? ty : typekey.form(ty) == typekey.LIST ? typekey.element(ty) : pulled(t, b, id, ty)
       if (item == "") {
         return
@@ -236,12 +236,14 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
 
 function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int): int {
   const listed = ast.fnFailures(t, s.fn)
-  const kind = records.find(t, ast.recordLitEntries(t, value), "kind")
   let chosen = -1
   for (const each of listed) {
     const decl = b.symbols.get(b.byNode[each].ty)
     if (decl != null) {
-      const field = records.find(t, ast.armFields(t, ast.typeDeclArms(t, decl)[0]), "kind")
+      const arm = ast.typeDeclArms(t, decl)[0]
+      const name = records.discriminant(t, arm)
+      const kind = records.find(t, ast.recordLitEntries(t, value), name)
+      const field = records.find(t, ast.armFields(t, arm), name)
       const label = field < 0 ? -1 : ast.fieldTypeNode(t, field)
       if (listed.length == 1 || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, ast.entryValue(t, kind))) {
         chosen = chosen == -1 ? each : -2

@@ -294,15 +294,12 @@ function describe(t: schema.Tree, b: schema.Table, id: int): string {
 }
 
 function labels(t: schema.Tree, mut b: schema.Table, subject: int, ty: string): string[] {
-  let found: string[] = []
-  for (const label of typekey.labels(t, b, ty)) {
-    found.push(t.nodes[label].text)
-  }
-  if (found.length > 0 || t.nodes[subject].tag != tag.MEMBER || t.nodes[subject].text != "kind") {
+  let found = typekey.labels(t, b, ty)
+  if (found.length > 0 || t.nodes[subject].tag != tag.MEMBER) {
     return found
   }
   for (const each of records.armsOf(t, b, subject, typekey.base(b.byNode[ast.memberReceiver(t, subject)].ty))) {
-    const field = records.find(t, ast.armFields(t, each), "kind")
+    const field = records.find(t, ast.armFields(t, each), t.nodes[subject].text)
     if (field < 0 || t.nodes[ast.fieldTypeNode(t, field)].tag != tag.KIND_TYPE) {
       return []
     }

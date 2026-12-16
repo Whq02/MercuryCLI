@@ -172,7 +172,7 @@ function field(mut t: schema.Tree): int {
   const at = syntax.name(t)
   const absent = syntax.eat(t, "?")
   syntax.want(t, ":")
-  const ty = !absent && t.tokens[at].text == "kind" && syntax.kind(t) == tokenkind.STRING ? label(t) : typeName(t)
+  const ty = !absent && syntax.kind(t) == tokenkind.STRING && t.tokens[t.cursor + 1].text != "|" ? label(t) : typeName(t)
   if (absent) {
     t.nodes[ty].text = typekey.optional(t.nodes[ty].text)
   }
@@ -242,6 +242,13 @@ function plain(mut t: schema.Tree): string {
   } else if (syntax.sees(t, "{") || syntax.sees(t, "[")) {
     const record = syntax.sees(t, "{") ? arm(t) : pairs.arm(t)
     spelling = "{" + String(ast.makeTypeDecl(t, t.nodes[record].tok, "", [record])) + "}"
+  } else if (syntax.kind(t) == tokenkind.STRING) {
+    let texts: string[] = [t.tokens[syntax.take(t)].text]
+    while (syntax.sees(t, "|") && t.tokens[t.cursor + 1].kind == tokenkind.STRING) {
+      syntax.take(t)
+      texts.push(t.tokens[syntax.take(t)].text)
+    }
+    spelling = typekey.labelled(texts)
   } else {
     const first = syntax.name(t)
     const word = t.tokens[first].text

@@ -41,6 +41,12 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   if (node.text == (positive ? "&&" : "||")) {
     return branch(t, b, branch(t, b, s, left, positive), right, positive)
   }
+  if (node.text == (positive ? "||" : "&&")) {
+    return either(t, b, s, branch(t, b, s, left, positive), branch(t, b, s, right, positive))
+  }
+  if (node.text == (positive ? "==" : "!=")) {
+    return spelled(t, b, s, left, right)
+  }
   if (node.text != (positive ? "!=" : "==")) {
     return s
   }
@@ -63,5 +69,36 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   }
   let next = s
   next.narrow.set(decl, typekey.base(ty))
+  return next
+}
+
+function either(t: schema.Tree, b: schema.Table, s: schema.Scope, one: schema.Scope, other: schema.Scope): schema.Scope {
+  let next = s
+  for (const key of one.narrow.keys()) {
+    const mine = one.narrow.get(key)
+    const theirs = other.narrow.get(key)
+    if (mine != null && theirs != null && (mine == theirs || typekey.quoted(mine) && typekey.quoted(theirs))) {
+      next.narrow.set(key, mine == theirs ? mine : typekey.joined(t, b, mine, theirs))
+    }
+  }
+  return next
+}
+
+function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, right: int): schema.Scope {
+  const subject = t.nodes[left].tag == tag.STRING_LIT ? right : left
+  const text = subject == left ? right : left
+  if (t.nodes[subject].tag != tag.NAME || t.nodes[text].tag != tag.STRING_LIT) {
+    return s
+  }
+  const decl = s.names.get(t.nodes[subject].text)
+  if (decl == null) {
+    return s
+  }
+  const narrowed = s.narrow.get(decl)
+  if (typekey.plain(t, b, narrowed == null ? b.byNode[decl].ty : narrowed) != typekey.STRING) {
+    return s
+  }
+  let next = s
+  next.narrow.set(decl, typekey.labelled([t.nodes[text].text]))
   return next
 }

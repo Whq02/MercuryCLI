@@ -24,6 +24,7 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
 
 function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: string, key: string) {
   const arms = ast.typeDeclArms(t, id)
+  const name = records.discriminant(t, arms[0])
   let labels: int[] = []
   b.byNode[id].ty = key
   for (const arm of arms) {
@@ -40,18 +41,14 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
         b.byNode[field].used = true
       }
       b.byNode[field].ty = typekey.resolve(t, b, typeNode, module)
-      if (t.nodes[typeNode].tag == tag.KIND_TYPE) {
-        if (t.nodes[field].text == "kind") {
-          label = typeNode
-        } else {
-          diag.reject(t, b, typeNode, `give ${t.nodes[field].text} a type name: only kind takes a quoted label`)
-        }
+      if (t.nodes[typeNode].tag == tag.KIND_TYPE && t.nodes[field].text == name) {
+        label = typeNode
       }
     }
     if (label != -1) {
       labels.push(label)
     } else if (arms.length > 1) {
-      diag.reject(t, b, arm, `give each arm of ${t.nodes[id].text} a kind field with its own quoted label`)
+      diag.reject(t, b, arm, `give each arm of ${t.nodes[id].text} a ${name} field with its own quoted label`)
     }
   }
   unique(t, b, labels, "label")

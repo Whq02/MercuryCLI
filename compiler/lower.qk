@@ -148,10 +148,10 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
         let choices: string[] = []
         for (const label of labels) {
           ilist.load(p, k)
-          emitexpr.stringValue(p, t.nodes[label].text)
+          emitexpr.stringValue(p, label)
           ilist.call(p, "rt_text.compare", 2)
           ilist.zero(p, ok)
-          choices.push(t.nodes[label].text)
+          choices.push(label)
         }
         ilist.jump(p, usage)
         ilist.here(p, ok)

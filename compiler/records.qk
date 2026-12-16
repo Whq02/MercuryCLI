@@ -102,17 +102,27 @@ function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: s
   if (arms.length == 1) {
     return arms[0]
   }
-  const entry = find(t, ast.recordLitEntries(t, id), "kind")
+  const name = discriminant(t, arms[0])
+  const entry = find(t, ast.recordLitEntries(t, id), name)
   let labels: string[] = []
   for (const arm of arms) {
-    const label = ast.fieldTypeNode(t, find(t, ast.armFields(t, arm), "kind"))
+    const label = ast.fieldTypeNode(t, find(t, ast.armFields(t, arm), name))
     if (entry >= 0 && spells(t, label, ast.entryValue(t, entry))) {
       return arm
     }
     labels.push(`"${t.nodes[label].text}"`)
   }
-  diag.reject(t, b, id, `set kind to one of ${labels.join(", ")} for this ${ty}`)
+  diag.reject(t, b, id, `set ${name} to one of ${labels.join(", ")} for this ${ty}`)
   return -1
+}
+
+function discriminant(t: schema.Tree, arm: int): string {
+  for (const field of ast.armFields(t, arm)) {
+    if (t.nodes[ast.fieldTypeNode(t, field)].tag == tag.KIND_TYPE) {
+      return t.nodes[field].text
+    }
+  }
+  return "kind"
 }
 
 function armsOf(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int[] {
@@ -145,7 +155,7 @@ function holder(t: schema.Tree, mut b: schema.Table, expected: string, actual: s
       }
     }
   }
-  return -1
+  return typekey.plain(t, b, actual) == actual ? -1 : holder(t, b, expected, typekey.STRING)
 }
 
 function spells(t: schema.Tree, label: int, value: int): bool {
