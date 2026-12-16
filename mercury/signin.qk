@@ -66,7 +66,7 @@ door function read(id: string, target: route.Target | null): string | null uses 
     return null
   }
   const line = wire(id, key)
-  if (line.length < 8 || line.length > 65536) {
+  if (key.length < 8 || line.length > 65536) {
     screen.error("Use a key of 8 to 65,536 bytes. Sign-in unchanged.")
     return null
   }
