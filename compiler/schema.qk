@@ -37,6 +37,8 @@ type Shape = { id: int, keys: int[], heap: bool[] }
 
 type Op = { code: string, n: int, text: string }
 
+type Exit = { slot: int, stop: int, handler: int }
+
 type Piece = {
   name: string,
   argc: int,
@@ -45,7 +47,8 @@ type Piece = {
   labels: int,
   breaks: int[],
   continues: int[],
-  handlers: int[]
+  handlers: int[],
+  exits: Exit[]
 }
 
 type Program = { functions: Piece[], shapes: Shape[] }

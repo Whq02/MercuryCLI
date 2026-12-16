@@ -34,10 +34,13 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
     }
     return
   }
-  if (kind == tag.CALL) {
-    inspect(t, b, fn, allowed, id)
+  if (kind == tag.CALL || kind == tag.FOR_OF) {
+    inspect(t, b, fn, allowed, id, b.byNode[id].ref)
   }
-  if (kind == tag.CALL || kind == tag.FAIL_STMT) {
+  if (kind == tag.FOR_OF) {
+    inspect(t, b, fn, allowed, id, bindings.found(b, b.byNode[id].target))
+  }
+  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF) {
     for (const failure of thrown(t, b, id)) {
       cover(t, b, fn, allowed, id, failure)
     }
@@ -68,7 +71,7 @@ function raised(t: schema.Tree, mut b: schema.Table, id: int, mut found: Map<str
     return
   }
   const kind = t.nodes[id].tag
-  if (kind == tag.CALL || kind == tag.FAIL_STMT) {
+  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF) {
     for (const key of thrown(t, b, id)) {
       found.set(key, true)
     }
@@ -94,15 +97,14 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   return found
 }
 
-function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
-  const callee = b.byNode[id].ref
+function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int) {
   if (callee < 0) {
     const need = doorFor(b.byNode[id].target)
     if (need != "") {
       demand(t, b, fn, allowed, id, need)
     }
   } else if (runtime(t, callee) && !runtime(t, fn)) {
-    diag.reject(t, b, id, `call ${b.byNode[id].target} only from rt_ files`)
+    diag.reject(t, b, id, `call ${b.byNode[callee].target} only from rt_ files`)
   } else {
     for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, callee))) {
       demand(t, b, fn, allowed, id, t.nodes[door].text)

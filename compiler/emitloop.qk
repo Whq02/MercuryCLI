@@ -6,7 +6,11 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitstmt.walk(t, b, p, ast.forStmtInit(t, id))
       repeat(t, b, p, ast.forStmtCondition(t, id), ast.forStmtBody(t, id), ast.forStmtStep(t, id))
     case tag.FOR_OF:
-      iterate(t, b, p, id)
+      if (b.byNode[id].ref >= 0) {
+        pull(t, b, p, id)
+      } else {
+        iterate(t, b, p, id)
+      }
     case tag.SWITCH_STMT:
       choose(t, b, p, id)
   }
@@ -62,6 +66,59 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   ilist.save(p, index)
   ilist.jump(p, top)
   ilist.here(p, done)
+}
+
+function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const iterable = ast.forOfIterable(t, id)
+  const next = b.byNode[id].ref
+  const item = b.byNode[id].slot
+  const outer = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
+  const exit: schema.Exit = { slot: ilist.temp(p), stop: bindings.found(b, b.byNode[id].target), handler: outer }
+  const top = ilist.label(p)
+  const again = ilist.label(p)
+  const left = ilist.label(p)
+  const failed = ilist.label(p)
+  const done = ilist.label(p)
+  emitexpr.value(t, b, p, iterable)
+  emitexpr.shared(p, b.byNode[iterable].ty)
+  ilist.save(p, exit.slot)
+  ilist.here(p, top)
+  ilist.address(p, exit.slot)
+  ilist.call(p, b.byNode[next].target, 1)
+  emitcall.check(t, p, next, outer)
+  emitexpr.shared(p, b.byNode[next].ty)
+  ilist.save(p, item)
+  ilist.load(p, item)
+  ilist.zero(p, done)
+  if (typekey.scalar(b.byNode[id].ty)) {
+    ilist.load(p, item)
+    emitexpr.raw(p, layout.FIELDS)
+    ilist.save(p, item)
+  }
+  if (exit.stop >= 0) {
+    p.handlers.push(failed)
+    p.exits.push(exit)
+  }
+  enclose(t, b, p, ast.forOfBody(t, id), again, left)
+  ilist.jump(p, top)
+  ilist.here(p, left)
+  if (exit.stop >= 0) {
+    p.handlers.pop()
+    p.exits.pop()
+    release(t, b, p, exit)
+    ilist.jump(p, done)
+    ilist.here(p, failed)
+    release(t, b, p, exit)
+    emitstmt.forward(p)
+  }
+  ilist.here(p, done)
+}
+
+function release(t: schema.Tree, b: schema.Table, mut p: schema.Piece, exit: schema.Exit) {
+  ilist.address(p, exit.slot)
+  ilist.call(p, b.byNode[exit.stop].target, 1)
+  emitcall.check(t, p, exit.stop, exit.handler)
+  ilist.drop(p)
 }
 
 function enclose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, body: int, next: int, done: int) {

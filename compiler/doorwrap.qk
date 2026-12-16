@@ -38,7 +38,7 @@ function seal(mut p: schema.Piece, heap: int, failed: int) {
 
 function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: string): schema.Piece {
   const params = ast.paramsParameters(t, ast.fnParams(t, decl))
-  let p: schema.Piece = { name: symbol, argc: params.length, slots: params.length, ops: [], labels: 0, breaks: [], continues: [], handlers: [] }
+  let p: schema.Piece = { name: symbol, argc: params.length, slots: params.length, ops: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
   const heap = typekey.heap(b.byNode[decl].ty) ? 1 : 0
   const direct = ilist.label(p)
   const fresh = ilist.label(p)

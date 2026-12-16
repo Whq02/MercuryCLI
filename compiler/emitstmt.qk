@@ -18,6 +18,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       } else {
         emitexpr.value(t, b, p, ast.returnStmtValue(t, id))
       }
+      for (let i = p.exits.length - 1; i >= 0; i -= 1) {
+        emitloop.release(t, b, p, p.exits[i])
+      }
       ilist.finish(p)
     case tag.CALL_STMT:
       emitexpr.value(t, b, p, ast.callStmtCall(t, id))

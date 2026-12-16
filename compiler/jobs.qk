@@ -186,7 +186,7 @@ function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
 function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>): schema.Piece {
   const levels = depths(p)
   const words = at(sizes, p.name)
-  let q: schema.Piece = { name: p.name + "#", argc: 1, slots: 2, ops: [], labels: p.labels, breaks: [], continues: [], handlers: [] }
+  let q: schema.Piece = { name: p.name + "#", argc: 1, slots: 2, ops: [], labels: p.labels, breaks: [], continues: [], handlers: [], exits: [] }
   const pick = ilist.label(q)
   const exit = ilist.label(q)
   let raised = false
@@ -272,7 +272,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
 }
 
 function driver(t: schema.Tree, codes: Map<string, int>, words: int, named: int): schema.Piece {
-  let q: schema.Piece = { name: "main.main", argc: 1, slots: 2, ops: [], labels: 0, breaks: [], continues: [], handlers: [] }
+  let q: schema.Piece = { name: "main.main", argc: 1, slots: 2, ops: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
   const top = ilist.label(q)
   const done = ilist.label(q)
   let stops: int[] = []

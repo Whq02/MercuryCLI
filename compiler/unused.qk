@@ -22,6 +22,9 @@ function check(t: schema.Tree, mut b: schema.Table) {
     if (note.ref >= 0) {
       keep(t, live, work, note.ref)
     }
+    if (t.nodes[id].tag == tag.FOR_OF && note.target != "") {
+      keep(t, live, work, bindings.found(b, note.target))
+    }
     mention(t, b, live, work, seen, note.ty)
     const node = t.nodes[id]
     if (noun(node.tag) != "" && !top(node.tag)) {

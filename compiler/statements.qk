@@ -41,14 +41,14 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       walk(t, b, head, ast.forStmtStep(t, id))
     case tag.FOR_OF:
       const ty = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
-      if (ty != typekey.STRING && typekey.form(ty) != typekey.LIST) {
-        diag.reject(t, b, ast.forOfIterable(t, id), "loop with for of over a list or a string")
+      const item = ty == typekey.STRING ? ty : typekey.form(ty) == typekey.LIST ? typekey.element(ty) : pulled(t, b, id, ty)
+      if (item == "") {
         return
       }
       settle(t, b, s, id)
       let inner = s
       inner.loops += 1
-      scopes.bind(t, b, inner, id, ty == typekey.STRING ? ty : typekey.element(ty))
+      scopes.bind(t, b, inner, id, item)
       walk(t, b, inner, ast.forOfBody(t, id))
     case tag.SWITCH_STMT:
       choose(t, b, s, id)
@@ -239,6 +239,36 @@ function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: in
     diag.reject(t, b, value, "write fail Name { fields }, naming one type from fails")
   }
   return chosen
+}
+
+function pulled(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+  const module = typekey.form(ty) == typekey.NAMED ? ty.slice(0, ty.indexOf(".")) : ""
+  const next = bindings.found(b, typekey.named(module, "next"))
+  const stop = bindings.found(b, typekey.named(module, "stop"))
+  const name = ty.slice(module.length + 1, ty.length)
+  if (next < 0 || t.nodes[next].tag != tag.FN) {
+    diag.reject(t, b, ast.forOfIterable(t, id), "loop with for of over a list, a string or an iterator")
+    return ""
+  }
+  if (!takes(t, b, next, ty) || !typekey.absent(b.byNode[next].ty)) {
+    diag.reject(t, b, next, `make next take only mut it: ${name} and return a value or null`)
+    return ""
+  }
+  if (stop >= 0 && (!takes(t, b, stop, ty) || ast.fnResult(t, stop) != -1 || ast.fnFailures(t, stop).length > 0)) {
+    diag.reject(t, b, stop, `make stop take only mut it: ${name}, with no result and no fails`)
+    return ""
+  }
+  b.byNode[id].ref = next
+  b.byNode[id].target = stop < 0 ? "" : b.byNode[stop].target
+  return typekey.base(b.byNode[next].ty)
+}
+
+function takes(t: schema.Tree, b: schema.Table, fn: int, ty: string): bool {
+  if (t.nodes[fn].tag != tag.FN) {
+    return false
+  }
+  const params = ast.paramsParameters(t, ast.fnParams(t, fn))
+  return params.length == 1 && t.nodes[params[0]].tag == tag.MUT_PARAM && b.byNode[params[0]].ty == ty
 }
 
 function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: string): int {

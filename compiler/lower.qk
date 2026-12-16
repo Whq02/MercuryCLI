@@ -32,7 +32,7 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], labels: 0, breaks: [], continues: [], handlers: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, mut wanted: string[], fn: int): schema.Piece {

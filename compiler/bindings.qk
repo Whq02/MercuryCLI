@@ -114,3 +114,11 @@ function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int 
   b.byNode[decl].used = true
   return decl
 }
+
+function found(b: schema.Table, key: string): int {
+  const decl = b.symbols.get(key)
+  if (decl == null) {
+    return -1
+  }
+  return decl
+}
