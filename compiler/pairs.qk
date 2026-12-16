@@ -92,18 +92,3 @@ function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): strin
   b.byNode[fields[1]].used = true
   return [b.byNode[fields[0]].ty, b.byNode[fields[1]].ty]
 }
-
-function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  ilist.heap(p)
-  ilist.shape(p, b.byNode[id].ref)
-  ilist.call(p, "rt_record.make", 2)
-  const items = ast.listLitElements(t, id)
-  for (let i = 0; i < 2; i += 1) {
-    ilist.dup(p)
-    ilist.number(p, layout.FIELDS + 8 * i)
-    ilist.binary(p, "+")
-    emitexpr.value(t, b, p, items[i])
-    emitexpr.shared(p, b.byNode[items[i]].ty)
-    ilist.put(p)
-  }
-}
