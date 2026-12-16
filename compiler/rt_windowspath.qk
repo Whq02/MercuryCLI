@@ -120,11 +120,18 @@ function readIn(h: int, root: int, relative: int): int {
     return shut(parent, found < 0 ? found : REFUSED)
   }
   const fd = beneath(block, parent, name, length, READING, 0x60)
+  const folder = describe(block, parent) ? index(block) : -1
   rt_os.close(parent)
   if (fd < 0) {
     return fd
   }
-  return same(block, fd) ? rt_files.drain(h, fd) : shut(fd, REFUSED)
+  return same(block, fd) && only(h, block, fd, folder) ? rt_files.drain(h, fd) : shut(fd, REFUSED)
+}
+
+function only(h: int, block: int, fd: int, folder: int): bool {
+  const links = rt_heap.alloc(h, LINKS)
+  const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
+  return status < 0x80000000 && (load(links + 4) & 0xffffffff) == 1 && load(links + 16) == folder
 }
 
 function writeIn(h: int, root: int, relative: int, text: int): int {

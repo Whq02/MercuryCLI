@@ -10,6 +10,7 @@ const MAC_FOLDER = 0x1100100
 const MAC_FILE = 0x1000104
 const MAC_WRITE = 0x1000105
 const MAC_LOOK = 470
+const MAC_LISTING = 344
 const MAC_NOFOLLOW = 0x20
 const MAC_NEW = 0x1000b01
 const MAC_JOURNAL = 0x100012e
@@ -26,6 +27,7 @@ const LINUX_PART = 0x2a8000
 const LINUX_FILE = 0xa8800
 const LINUX_DOT = 0x80800
 const LINUX_LOOK = 0x100
+const LINUX_LISTING = 0x3d0d9
 const LINUX_WRITE = 0xa8801
 const LINUX_NEW = 0xa80c1
 const LINUX_EMPTY = 0x1000
@@ -111,11 +113,27 @@ function read(h: int, linux: int, root: int, relative: int): int {
     return shut(parent, found < 0 ? found : REFUSED)
   }
   const fd = beneath(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, parent, name, linux == 0 ? MAC_FILE : LINUX_FILE, 0, 0))
-  rt_os.close(parent)
-  if (fd < 0) {
-    return fd
+  if (fd < 0 || !same(h, linux, fd, found)) {
+    rt_os.close(parent)
+    return fd < 0 ? fd : shut(fd, REFUSED)
   }
-  return same(h, linux, fd, found) ? rt_files.drain(h, fd) : shut(fd, REFUSED)
+  const text = rt_files.drain(h, fd)
+  settle(h, linux, parent)
+  const after = look(h, linux, parent, name)
+  rt_os.close(parent)
+  if (text < 0) {
+    return text
+  }
+  return after >= 0 && sole(h, linux, after) && device(linux, after) == device(linux, found) && inode(linux, after) == inode(linux, found) ? text : REFUSED
+}
+
+function settle(h: int, linux: int, dir: int) {
+  const listing = again(h, linux, dir)
+  if (listing >= 0) {
+    const page = rt_heap.alloc(h, 1032)
+    retry(linux == 0 ? MAC_LISTING : LINUX_LISTING, listing, page, 1024, page + 1024, 0)
+    rt_os.close(listing)
+  }
 }
 
 function write(h: int, linux: int, root: int, relative: int, text: int): int {
