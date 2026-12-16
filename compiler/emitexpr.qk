@@ -150,7 +150,7 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
-  if (emitcall.effects(t, offset)) {
+  if (emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
     shared(p, b.byNode[receiver].ty)
   }
   value(t, b, p, offset)

@@ -1,9 +1,31 @@
-function effects(t: schema.Tree, id: int): bool {
-  let found = t.nodes[id].tag == tag.CALL
-  for (const kid of t.nodes[id].kids) {
-    found = found || effects(t, kid)
+function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
+  if (t.nodes[id].tag == tag.CALL) {
+    const fn = b.byNode[id].ref
+    const target = b.byNode[id].target
+    const args = ast.callArguments(t, id)
+    for (let j = 0; fn >= 0 && j < args.length; j += 1) {
+      if (t.nodes[ast.paramsParameters(t, ast.fnParams(t, fn))[j]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, args[j]) == from)) {
+        return true
+      }
+    }
+    if ((target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE) && (from < 0 || root(t, b, ast.memberReceiver(t, ast.callCallee(t, id))) == from)) {
+      return true
+    }
   }
-  return found
+  for (const kid of t.nodes[id].kids) {
+    if (writes(t, b, kid, from)) {
+      return true
+    }
+  }
+  return false
+}
+
+function root(t: schema.Tree, b: schema.Table, id: int): int {
+  const kind = t.nodes[id].tag
+  if (kind == tag.MEMBER || kind == tag.INDEX) {
+    return root(t, b, t.nodes[id].kids[0])
+  }
+  return kind == tag.NAME ? b.byNode[id].ref : -1
 }
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -19,20 +41,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     emitbuiltin.value(t, b, p, id)
   } else {
     const parameters = ast.paramsParameters(t, ast.fnParams(t, fn))
-    let mark = -1
-    for (let j = 0; j < args.length; j += 1) {
-      if (t.nodes[parameters[j]].tag == tag.MUT_PARAM) {
-        mark = args.length
-      } else if (mark < j && effects(t, args[j])) {
-        mark = j
-      }
-    }
     for (let i = 0; i < args.length; i += 1) {
       if (t.nodes[parameters[i]].tag == tag.MUT_PARAM) {
         emitwrite.address(t, b, p, args[i])
       } else {
         emitexpr.value(t, b, p, args[i])
-        if (i < mark) {
+        if (writes(t, b, id, root(t, b, args[i]))) {
           emitexpr.shared(p, b.byNode[parameters[i]].ty)
         }
       }
