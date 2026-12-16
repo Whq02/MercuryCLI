@@ -10,13 +10,16 @@ door function confine() {
   confining = true
 }
 
-function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool): dialog.Part uses files, shell, screen {
+function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   for (const tool of offered) {
     if (part.name == tool.name) {
       screen.error(`> ${source}: ${tool.name}`)
       try {
         if (part.name == "shell") {
           return guarded(part, allowed)
+        }
+        if (part.name == "image") {
+          return images.invoke(part, target)
         }
         return tools.invoke(part)
       } catch (e: Interrupted) {
@@ -130,14 +133,14 @@ function command(line: string, id: string): dialog.Part | null {
   return dialog.call(id, line.slice(6, end), line.slice(end + 1))
 }
 
-function direct(line: string, mut request: dialog.Request, mut session: Session, allowed: bool): int uses files, shell, screen {
+function direct(line: string, mut request: dialog.Request, mut session: Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
   const part = command(line, `user-${session.user + 1}`)
   if (part == null) {
     screen.error("usage: /tool NAME JSON or !COMMAND")
     return 2
   }
   session.user += 1
-  const result = invoke(part, request.tools, `user ${session.user}`, allowed)
+  const result = invoke(part, request.tools, `user ${session.user}`, allowed, target)
   const outcome = result.failed ? "failed" : "succeeded"
   const body = `Tool run by the user: ${part.name} ${part.text}\nResult (${outcome}):\n${result.text}`
   request.history.push({ role: "user", parts: [dialog.text(body)] })
@@ -178,7 +181,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       for (const part of reply.parts) {
         if (part.kind == "call") {
           session.model += 1
-          results.push(invoke(part, request.tools, `model ${session.model}`, allowed))
+          results.push(invoke(part, request.tools, `model ${session.model}`, allowed, target))
         }
       }
       if (results.length == 0) {
@@ -235,7 +238,7 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
         }
       }
     } else if (line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")) {
-      status = direct(line, request, session, allowCommands)
+      status = direct(line, request, session, allowCommands, target)
     } else if (line.length > 0) {
       const prior = request.history.length
       let parts: dialog.Part[] = []

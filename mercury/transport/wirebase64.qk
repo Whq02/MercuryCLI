@@ -49,11 +49,32 @@ function valid(data: string): bool {
   const pad = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0
   let v = 0
   for (let i = 0; i < n - pad; i += 1) {
-    const c = data.charCodeAt(i)
-    v = c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 71 : c >= 48 && c <= 57 ? c + 4 : c == 43 ? 62 : c == 47 ? 63 : -1
+    v = value(data.charCodeAt(i))
     if (v < 0) {
       return false
     }
   }
   return n > 0 && n % 4 == 0 && (v & (1 << pad * 2) - 1) == 0
+}
+
+function value(c: int): int {
+  return c >= 65 && c <= 90 ? c - 65 : c >= 97 && c <= 122 ? c - 71 : c >= 48 && c <= 57 ? c + 4 : c == 43 ? 62 : c == 47 ? 63 : -1
+}
+
+function decode(data: string): int[] | null {
+  if (!valid(data)) {
+    return null
+  }
+  let out: int[] = []
+  let bits = 0
+  let held = 0
+  for (let i = 0; i < data.length && data.charCodeAt(i) != 61; i += 1) {
+    bits = (bits << 6 | value(data.charCodeAt(i))) & 0xffffff
+    held += 6
+    if (held >= 8) {
+      held -= 8
+      out.push(bits >> held & 255)
+    }
+  }
+  return out
 }

@@ -1,0 +1,139 @@
+const SIZE = "1024x1024"
+const DEADLINE = 300000
+const LARGEST = 67108864
+const PIECE = 65536
+
+type Answer = { status: int, retry: string, body: string, fault: string }
+
+function tool(): dialog.Tool {
+  return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it as a new file in the project. The path's ending chooses the format: .png, .jpg, .jpeg or .webp.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
+}
+
+function road(chat: route.Target): route.Target | null {
+  switch (chat.family) {
+    case "openai":
+      return { family: "openai", wire: "images", host: "api.openai.com", port: 443, path: "/v1/images/generations", model: "gpt-image-2.6-flare", auth: "bearer", variant: "" }
+    case "local":
+      return { family: "local", wire: "images", host: "127.0.0.1", port: chat.port, path: "/v1/images/generations", model: chat.model, auth: "none", variant: "local" }
+  }
+  return null
+}
+
+function format(path: string): string {
+  const lowered = path.toLowerCase()
+  if (lowered.endsWith(".png")) {
+    return "png"
+  }
+  if (lowered.endsWith(".jpg") || lowered.endsWith(".jpeg")) {
+    return "jpeg"
+  }
+  return lowered.endsWith(".webp") ? "webp" : ""
+}
+
+function invoke(part: dialog.Part, chat: route.Target): dialog.Part uses files, screen, network, clock, random, secrets {
+  try {
+    return dialog.result(part.id, make(part, chat), false)
+  } catch (e: tools.Refused) {
+    return dialog.result(part.id, tools.cut(e.why), true)
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, tools.unreadable(e.at), true)
+  }
+}
+
+door function make(part: dialog.Part, chat: route.Target): string uses files, screen, network, clock, random, secrets fails tools.Refused | json.BadJson {
+  const args = tools.only(json.parse(part.text), 2)
+  const prompt = tools.field(args, "prompt")
+  const path = tools.target(tools.field(args, "path"))
+  const kind = format(path)
+  if (prompt == "" || kind == "") {
+    fail tools.Refused { why: prompt == "" ? "pass a prompt that says what to draw" : `end path in .png, .jpg, .jpeg or .webp, not ${path}` }
+  }
+  const target = road(chat)
+  if (target == null) {
+    fail tools.Refused { why: `${chat.family} gives no images through Mercury yet; choose an openai model or a local server that answers /v1/images/generations` }
+  }
+  screen.error(`image: ${target.model} at ${target.host}, ${SIZE} ${kind}`)
+  const body = `{"model":${wirecore.quote(target.model)},"prompt":${wirecore.quote(prompt)},"n":1,"size":"${SIZE}","output_format":"${kind}"}`
+  const answer = target.auth == "none" ? nearby(target, body) : remote(target, body)
+  if (answer.fault != "") {
+    fail tools.Refused { why: `${wirefault.transport(answer.fault).message} No image was saved.` }
+  }
+  const reply = wirecore.parse(answer.body)
+  const refusal = wirefault.http(answer.status, answer.retry, clock.now())
+  if (refusal != null) {
+    const problem = wirecore.at(reply, "error")
+    const said = wirecore.text(problem, "message")
+    const code = wirecore.text(problem, "code")
+    const words = said == "" ? "" : ` It said: ${said}${code == "" ? "" : ` (${code})`}`
+    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
+    fail tools.Refused { why: `${refusal.message}${words}${wait}${refusal.kind == "auth" ? " Sign in again." : ""}` }
+  }
+  const items = wirecore.list(reply, "data")
+  const encoded = items.length == 0 ? "" : wirecore.text(items[0], "b64_json")
+  const bytes = wirebase64.decode(encoded)
+  if (bytes == null || bytes.length == 0) {
+    fail tools.Refused { why: "The provider's answer held no image. No image was saved." }
+  }
+  const data = joined(bytes)
+  const media = tools.media(data)
+  if (media != `image/${kind}`) {
+    fail tools.Refused { why: `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.` }
+  }
+  tools.save(path, data)
+  screen.error(`image: saved ${path}, ${data.length} bytes`)
+  const revised = wirecore.text(items[0], "revised_prompt")
+  return `saved ${path}: ${media}, ${data.length} bytes, made by ${target.model}${revised == "" ? "" : `\nThe provider drew it from: ${revised}`}`
+}
+
+function joined(bytes: int[]): string {
+  let parts: string[] = []
+  for (let at = 0; at < bytes.length; at += PIECE) {
+    parts.push(String.fromCharCode(...bytes.slice(at, at + PIECE < bytes.length ? at + PIECE : bytes.length)))
+  }
+  return parts.join("")
+}
+
+function nearby(target: route.Target, body: string): Answer uses network {
+  let headers: Map<string, string> = new Map()
+  headers.set("content-type", "application/json")
+  let c = loophttp.request(target.port, "POST", target.path, headers, body, DEADLINE)
+  let parts: string[] = []
+  let size = 0
+  while (!c.done && size <= LARGEST) {
+    const piece = loophttp.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+      size += piece.length
+    }
+  }
+  loophttp.close(c)
+  const retry = c.http.headers.get("retry-after")
+  return { status: c.http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > LARGEST ? "the answer is larger than 64 MiB" : c.fault == "" ? "" : c.error }
+}
+
+door function remote(target: route.Target, body: string): Answer uses network, secrets fails tools.Refused {
+  const id = route.account(target)
+  if (id == null) {
+    fail tools.Refused { why: `Mercury keeps no sign-in for ${target.host}.` }
+  }
+  let headers: Map<string, string> = new Map()
+  headers.set("content-type", "application/json")
+  try {
+    headers.set("authorization", `Bearer ${provider.credential(id)}`)
+  } catch (e: provider.Unsigned) {
+    fail tools.Refused { why: e.why }
+  }
+  let c = secureio.request(target.host, "POST", target.path, headers, body, DEADLINE)
+  let parts: string[] = []
+  let size = 0
+  while (!c.done && size <= LARGEST) {
+    const piece = secureio.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+      size += piece.length
+    }
+  }
+  secureio.close(c)
+  const retry = c.http.headers.get("retry-after")
+  return { status: c.http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > LARGEST ? "the answer is larger than 64 MiB" : c.fault == "" ? "" : c.error }
+}

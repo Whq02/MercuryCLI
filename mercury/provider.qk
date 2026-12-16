@@ -77,6 +77,29 @@ function variable(id: string): string | null {
   return null
 }
 
+type Unsigned = { why: string }
+
+door function credential(id: string): string uses secrets fails Unsigned {
+  try {
+    const name = variable(id)
+    if (name != null && !signin.preferred(id)) {
+      const set = secrets.env(name)
+      if (set != null) {
+        return set
+      }
+    }
+    const kept = secrets.get(id)
+    if (kept == null) {
+      fail Unsigned { why: `Sign in with mercury login ${loginName(id)}. Use the same --secrets directory as this chat.` }
+    }
+    return kept
+  } catch (e: secrets.Exposed) {
+    fail Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
 door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, screen, network, clock, random, secrets {
   if (target.family == "local" && (target.auth != "none" || target.host != "127.0.0.1")) {
     return problem("bad_request", "Local providers must use loopback without credentials.")
@@ -108,26 +131,14 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   if (target.family != "local") {
     const id = account
     try {
-      const name = variable(id)
-      let key: string | null = typed
-      if (key == null && name != null && !signin.preferred(id)) {
-        key = secrets.env(name)
-      }
-      if (key == null) {
-        key = secrets.get(id)
-      }
-      if (key == null) {
-        return problem("auth", `Sign in with mercury login ${loginName(id)}. Use the same --secrets directory as this chat.`)
-      }
+      const key = typed == null ? credential(id) : typed
       if (target.auth == "bearer") {
         headers.set("authorization", `Bearer ${key}`)
       } else {
         headers.set(target.auth, key)
       }
-    } catch (e: secrets.Exposed) {
-      return problem("auth", "The sign-in store is not private.")
-    } catch (e: secrets.Denied) {
-      return problem("auth", "Cannot read the sign-in store.")
+    } catch (e: Unsigned) {
+      return problem("auth", e.why)
     }
   }
   let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE)
