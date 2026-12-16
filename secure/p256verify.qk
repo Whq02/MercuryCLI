@@ -32,9 +32,8 @@ function coefficients(curve: p256.Curve, digest: int[], signature: int[]): Coeff
   }
   const f = p256.field(n)
   let w: int[] = []
-  p256.init(w, f, p256.T2 + 8)
-  p256.put(w, f, p256.T0, s)
-  p256.power(w, f, p256.T1, p256.T0, p256.T2)
+  p256.init(w, f, p256.T2 + 1)
+  if (!inverse(w, f, n, s)) return null
   p256.put(w, f, p256.T0, p256.reduce(aligned(digest, n.length), n))
   p256.put(w, f, p256.T2, r)
   p256.mul(w, f, p256.T0, p256.T0, p256.T1)
@@ -97,4 +96,112 @@ function aligned(bytes: int[], width: int): int[] {
     out.push(octet)
   }
   return out
+}
+
+const LOW = 0xfffffff
+
+function inverse(mut w: int[], f: p256.Field, n: int[], s: int[]): bool {
+  let m = repeat(0, f.words)
+  let a = repeat(0, f.words)
+  for (let j = 0; j < f.words; j += 1) {
+    m[j] = p256.digit(n, n.length - 7 * j)
+    a[j] = p256.digit(s, s.length - 7 * j)
+  }
+  const last = 10 * f.words - 5
+  let t = repeat(0, last + 5)
+  for (let j = 0; j < f.words; j += 1) {
+    const i = j * 10
+    t[i] = m[j] & LOW
+    t[i + 5] = m[j] >> 28
+    t[i + 1] = a[j] & LOW
+    t[i + 6] = a[j] >> 28
+    t[i + 4] = t[i]
+    t[i + 9] = t[i + 5]
+  }
+  t[3] = 1
+  let delta = 1
+  for (let block = 0; block < 8 * f.words; block += 1) {
+    let x = t[0]
+    let y = t[1]
+    let aa = 1
+    let ab = 0
+    let ba = 0
+    let bb = 1
+    for (let k = 0; k < 28; k += 1) {
+      if ((y & 1) != 0) {
+        if (delta > 0) {
+          delta = 0 - delta
+          const u = ba - aa
+          const v = bb - ab
+          const d = y - x
+          x = y
+          y = d
+          aa = ba
+          ab = bb
+          ba = u
+          bb = v
+        } else {
+          y += x
+          ba += aa
+          bb += ab
+        }
+      }
+      delta += 1
+      y = y >> 1
+      aa *= 2
+      ab *= 2
+    }
+    const q = ((aa * t[2] + ab * t[3]) * f.factor) & LOW
+    const r = ((ba * t[2] + bb * t[3]) * f.factor) & LOW
+    let cf = 0
+    let cg = 0
+    let cu = 0
+    let cv = 0
+    for (let j = 0; j <= last; j += 5) {
+      const h = t[j]
+      const k = t[j + 1]
+      const u = t[j + 2]
+      const v = t[j + 3]
+      const p = t[j + 4]
+      cf = (cf >> 28) + aa * h + ab * k
+      cg = (cg >> 28) + ba * h + bb * k
+      cu = (cu >> 28) + aa * u + ab * v + q * p
+      cv = (cv >> 28) + ba * u + bb * v + r * p
+      if (j > 0) {
+        t[j - 5] = cf & LOW
+        t[j - 4] = cg & LOW
+        t[j - 3] = cu & LOW
+        t[j - 2] = cv & LOW
+      }
+    }
+    t[last] = cf >> 28
+    t[last + 1] = cg >> 28
+    t[last + 2] = cu >> 28
+    t[last + 3] = cv >> 28
+    if (t[0] == 1 || t[0] == LOW) {
+      const sign = t[0] == 1 ? 1 : -1
+      let diff = t[last] ^ (sign >> 1)
+      for (let j = 5; j < last; j += 5) {
+        diff = diff | (t[j] ^ ((sign >> 1) & LOW))
+      }
+      if (diff == 0) {
+        const estimate = (t[last + 2] * sign) >> (n.length * 8 % 28)
+        let carry = 0
+        for (let j = 0; j <= last; j += 5) {
+          carry = (carry >> 28) + sign * t[j + 2] - estimate * t[j + 4]
+          t[j + 2] = carry & LOW
+        }
+        const adjust = carry >> 28
+        carry = 0
+        for (let j = 0; j < f.words; j += 1) {
+          const i = 10 * j
+          carry = (carry >> 56) + (t[i + 2] | (t[i + 7] << 28)) - adjust * m[j]
+          w[p256.T1 * f.words + j] = carry & p256.MASK
+        }
+        p256.mul(w, f, p256.T1, p256.T1, p256.R2)
+        return true
+      }
+    }
+  }
+  return false
 }
