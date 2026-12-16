@@ -163,6 +163,9 @@ function shaped(expected: string, kind: string): string {
 }
 
 function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  if (expected == "" && t.paired.size > 0 && t.paired.has(t.nodes[id].tok)) {
+    return pairs.made(t, b, s, id)
+  }
   if (pairs.held(typekey.base(expected))) {
     return pairs.literal(t, b, s, id, typekey.base(expected))
   }

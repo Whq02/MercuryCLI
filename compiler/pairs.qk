@@ -180,6 +180,39 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   return ty
 }
 
+function loose(t: schema.Tree, id: int, wanted: string): int {
+  const list = floats.owner(t, id)
+  if (list < 0 || t.nodes[list].tag != tag.LIST_LIT || t.nodes[list].kids.length != 2 || t.nodes[list].kids[1] != id) {
+    return -1
+  }
+  return wanted != typekey.NONE && t.nodes[id].ty != typekey.VOID && t.nodes[t.nodes[list].kids[0]].ty == wanted ? t.nodes[list].tok : -1
+}
+
+function made(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  let types: string[] = []
+  for (const item of t.nodes[id].kids) {
+    types.push(expressions.infer(t, b, s, item, ""))
+  }
+  const key = `{0:${types[0]},1:${types[1]}}`
+  if (!b.symbols.has(key)) {
+    const tok = t.nodes[id].tok
+    let fields: int[] = []
+    for (const ty of types) {
+      const field = ast.add(t, tag.FIELD, String(fields.length), tok, [ast.add(t, tag.TYPE_NAME, ty, tok, t.emptyKids)])
+      t.nodes[field].ty = ty
+      fields.push(field)
+    }
+    const arm = ast.add(t, tag.ARM, "", tok, fields)
+    const decl = ast.add(t, tag.TYPE_DECL, "", tok, [arm])
+    bindings.declare(t, b, key, decl)
+    bindings.note(t, b)
+    t.nodes[decl].ty = key
+    t.nodes[arm].ty = key
+  }
+  t.nodes[id].ref = records.armsOf(t, b, id, key)[0]
+  return key
+}
+
 function read(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
   const offset = t.nodes[id].kids[1]
   const at = t.nodes[offset].tag == tag.INTEGER ? t.nodes[offset].text : ""
