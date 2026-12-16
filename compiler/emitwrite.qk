@@ -17,6 +17,9 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.call(p, t.nodes[id].target, 3)
     } else {
       current(t, p, target)
+      if (t.nodes[t.nodes[target].ref].convert == builtin.SHARED) {
+        ilist.call(p, "rt_share.mark", 1)
+      }
       compound(t, b, p, target, source, operator, ty)
     }
     rebind(t, p, target)
@@ -274,9 +277,6 @@ function current(t: schema.Tree, mut p: schema.Piece, id: int) {
     ilist.read(p)
   } else {
     ilist.load(p, slot(t, id))
-  }
-  if (t.nodes[id].target == appends.SHARE) {
-    ilist.call(p, "rt_share.mark", 1)
   }
 }
 

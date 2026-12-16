@@ -1,3 +1,15 @@
+function consume(mut t: schema.Tree, id: int) {
+  if (t.nodes[id].tag == tag.NAME) {
+    t.nodes[id].used = true
+  }
+}
+
+function operands(mut t: schema.Tree, id: int) {
+  for (const kid of t.nodes[id].kids) {
+    consume(t, kid)
+  }
+}
+
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   let actual = ""
   switch (t.nodes[id].tag) {
@@ -358,12 +370,16 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
 }
 
 function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
+  const before = b.wrote
   const left = t.nodes[id].kids[0]
   const actual = infer(t, b, s, left, "")
   const right = t.nodes[id].kids[1]
   const op = t.nodes[id].text
   if (joins && typekey.plain(b, actual) == typekey.STRING) {
     infer(t, b, s, right, typekey.STRING)
+    if (op != "+" && before == b.wrote) {
+      operands(t, id)
+    }
     return typekey.STRING
   }
   const other = infer(t, b, s, right, "")
@@ -408,6 +424,7 @@ function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 }
 
 function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const before = b.wrote
   const left = t.nodes[id].kids[0]
   const right = t.nodes[id].kids[1]
   const first = infer(t, b, s, left, "")
@@ -438,6 +455,9 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   } else if (typekey.plain(b, bare) == typekey.STRING) {
     fit(t, b, right, typekey.base(other), t.nodes[right].tag == tag.STRING_LIT ? bare : typekey.STRING)
     fit(t, b, left, bare, t.nodes[left].tag == tag.STRING_LIT ? typekey.base(other) : typekey.STRING)
+    if (before == b.wrote) {
+      operands(t, id)
+    }
   } else if (typekey.plain(b, bare) == typekey.plain(b, typekey.base(other)) && typekey.heap(bare) && comparable(t, b, typekey.plain(b, bare))) {
     t.nodes[id].target = builtin.SAME
   } else {
@@ -507,6 +527,7 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 }
 
 function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const before = b.wrote
   const ty = infer(t, b, s, t.nodes[id].kids[0], "")
   if (pairs.hidden(t, t.nodes[id].kids[0])) {
     return pairs.part(t, b, s, id, ty)
@@ -518,6 +539,9 @@ function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return jsonform.at(t, b, s, id, t.nodes[id].kids[1])
   }
   infer(t, b, s, t.nodes[id].kids[1], typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
+  if (before == b.wrote && (ty == typekey.STRING || t.nodes[t.nodes[id].kids[1]].ty == typekey.STRING)) {
+    operands(t, id)
+  }
   if (typekey.form(ty) == typekey.MAP) {
     return typekey.value(ty)
   }

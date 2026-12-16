@@ -278,12 +278,17 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const value = t.nodes[id].kids[1]
   expressions.infer(t, b, s, value, operand)
-  if (op == "+=") {
-    b.appends.push(s.root)
-    b.appends.push(id)
-  }
   if (t.nodes[destination].tag == tag.NAME) {
-    hold(t, s, t.nodes[destination].ref, ty, value)
+    const decl = t.nodes[destination].ref
+    if (op == "+=" && ty == typekey.STRING && b.error == "") {
+      const kind = t.nodes[decl].tag
+      if ((kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM) && !emitcall.writes(t, b, value, decl)) {
+        t.nodes[id].target = "rt_text.append"
+        expressions.consume(t, value)
+        t.nodes[decl].convert = builtin.SHARED
+      }
+    }
+    hold(t, s, decl, ty, value)
   } else {
     nulls.assigned(t, s, destination, ty, present(t, value))
   }

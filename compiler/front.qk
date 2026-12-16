@@ -77,7 +77,6 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   }
   let lowered = program
   if (b.error == "") {
-    appends.plan(tree, b)
     lowered = lower.program(tree, b)
     times.mark(timing, "lower")
   }

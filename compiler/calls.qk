@@ -2,6 +2,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const before = b.wrote
   const known = methods.infer(t, b, s, id, expected)
   if (known != "") {
+    if (before == b.wrote && b.error == "" && quiet(t.nodes[id].target)) {
+      const named = t.nodes[id].kids[0]
+      if (t.nodes[named].tag == tag.MEMBER) {
+        expressions.consume(t, t.nodes[named].kids[0])
+      }
+      expressions.operands(t, id)
+    }
     return known
   }
   const callee = t.nodes[id].kids[0]
@@ -96,6 +103,30 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return t.nodes[decl].ty
 }
 
+function quiet(target: string): bool {
+  switch (target) {
+    case builtin.CODE:
+    case builtin.STARTS:
+    case builtin.ENDS:
+    case builtin.INDEX:
+    case builtin.INCLUDES:
+    case builtin.SLICE:
+    case builtin.SPLIT:
+    case builtin.LOWER:
+    case builtin.TRIM:
+    case builtin.TRIM_END:
+    case builtin.PARSE:
+    case builtin.SURE:
+    case builtin.NUMBER:
+    case builtin.TO_NUMBER:
+    case builtin.GET:
+    case builtin.HAS:
+    case builtin.DELETE:
+      return true
+  }
+  return false
+}
+
 function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int[], at: int) {
   if (at == params.length) {
     return
@@ -108,11 +139,10 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return
   }
   b.wrote += 1
-  if (t.nodes[param].ty == typekey.STRING) {
-    b.appends.push(s.root)
-    b.appends.push(id)
-  }
   const given = place.writable(t, b, s, arg, true)
+  if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
+    t.nodes[t.nodes[arg].ref].convert = builtin.SHARED
+  }
   if (given == "" && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
     place.infer(t, s, arg)
   }

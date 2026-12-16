@@ -14,6 +14,9 @@ function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   }
   for (const p of t.nodes[t.nodes[id].kids[0]].kids) {
     bind(t, b, s, p, t.nodes[p].ty)
+    if (t.nodes[p].tag == tag.MUT_PARAM && t.nodes[p].ty == typekey.STRING) {
+      t.nodes[p].convert = builtin.SHARED
+    }
   }
   return s
 }

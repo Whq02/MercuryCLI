@@ -61,7 +61,6 @@ type Table = {
   labels: Map<string, int>,
   spots: int[],
   returns: int[],
-  appends: int[],
   wrote: int,
   locals: int[],
   escaping: Map<int, bool>,
