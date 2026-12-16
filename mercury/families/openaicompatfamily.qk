@@ -1,72 +1,96 @@
+type Slot = { name: string, host: string, path: string, flags: string, models: string[] }
+
+const SLOTS: Slot[] = [
+  { name: "abliteration", host: "api.abliteration.ai", path: "/v1/responses", flags: "", models: ["abliterated-model-large-flash+none+low+high+max", "abliterated-model+none+minimal+low+medium+high+xhigh", "abliterated-model-large-v2+low+high+max"] },
+  { name: "aiand", host: "api.aiand.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["moonshotai/kimi-k3+replay+low+high+max", "moonshotai/kimi-k3.1-pro+replay+low+high+max", "zai-org/glm-5.3+noimage+low+high+max", "deepseek-ai/deepseek-v4.1-flash-1017+low+high+xhigh+max", "deepseek-ai/deepseek-v4-pro-0813+noimage+high+max", "qwen/qwen3.8-27b+low+medium+xhigh"] },
+  { name: "aimlapi", host: "api.aimlapi.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["anthropic/claude-opus-5.5+low+medium+high", "anthropic/claude-sonnet-5.5+noeffort", "openai/gpt-6.2-astra+noeffort", "google/gemini-3.1-pro-preview+noeffort", "moonshot/kimi-k3-1-pro+replay+noeffort", "deepseek/deepseek-v4-pro+replay+noeffort"] },
+  { name: "arkanecloud", host: "console.arkanecloud.com", path: "/api/v2/chat/completions", flags: "max_tokens", models: ["deepseek-ai/DeepSeek-V4.1-Flash+noeffort", "deepseek-ai/DeepSeek-V4-Flash+noeffort", "moonshotai/Kimi-K3.1-Pro+replay+noeffort", "zai-org/GLM-5.3+noeffort", "deepseek-ai/DeepSeek-V4-Pro+noeffort", "qwen38-27b+noeffort"] },
+  { name: "baseten", host: "inference.baseten.co", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.4+low+high+max", "zai-org/GLM-5.3+low+high+max", "moonshotai/Kimi-K3.1-Pro+replay+low+medium+high+max", "moonshotai/Kimi-K3+replay+low+high+max", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+low+high+max", "deepseek-ai/DeepSeek-V4.1-Flash-1017+low+medium+high+xhigh+max"] },
+  { name: "charm-hyper", host: "hyper.charm.land", path: "/v1/chat/completions", flags: "max_tokens", models: ["glm-5.3+noimage+low+high+max", "kimi-k3.1-pro+replay+low+high+max", "deepseek-v4.1-flash-1017+low+high+max", "qwen3.8-max+minimal+low+medium+high", "minimax-m3+low+medium+high", "prism+noeffort"] },
+  { name: "chutes", host: "llm.chutes.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.3+noimage+noeffort", "moonshotai/Kimi-K3-TEE+noeffort", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+noeffort", "deepseek-ai/DeepSeek-V4.1-Flash-1017+noeffort", "Qwen/Qwen4-Max+noeffort", "moonshotai/Kimi-K2.7-Code+noeffort"] },
+  { name: "cline-pass", host: "api.cline.bot", path: "/api/v1/chat/completions", flags: "max_tokens", models: ["cline-pass/kimi-k3+low+high+max", "cline-pass/glm-5.3+noimage+low+high+max", "cline-pass/qwen3.8-max+minimal+low+medium+high+xhigh", "cline-pass/deepseek-v4-pro+noimage+high+xhigh", "cline-pass/kimi-k3.1-pro+noeffort", "cline-pass/deepseek-v4.1-flash-1017+noeffort", "cline-pass/glm-5.3-flash+noeffort", "cline-pass/minimax-m3.1-flash+noeffort"] },
+  { name: "commandcode", host: "api.commandcode.ai", path: "/provider/v1/chat/completions", flags: "max_tokens", models: ["deepseek/deepseek-v4.1-flash+low+high+max", "deepseek/deepseek-v4-pro+noimage+high+max", "moonshotai/Kimi-K3+replay+low+high+max", "zai-org/GLM-5.3+noimage+low+high+max", "Qwen/Qwen3.8-Max+low+medium+xhigh", "gpt-6-sol+low+medium+high+xhigh+max"] },
+  { name: "coralbricks", host: "inference.coralbricks.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["deepseek-v4.1-flash-fast+low+high+max", "deepseek-v4.1-flash+low+high+max", "deepseek-v4.1-flash-value+low+high+max", "amazon-ergo-1.0-value+noimage+noeffort"] },
+  { name: "coreweave", host: "api.inference.wandb.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.3+noimage+noeffort", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+noeffort", "deepseek-ai/DeepSeek-V4.1-Flash-1017+noeffort", "moonshotai/Kimi-K2.7-Code+noeffort", "MiniMaxAI/MiniMax-M3+noeffort", "openai/gpt-oss-120b+noimage+low+medium+high"] },
+  { name: "deepinfra", host: "api.deepinfra.com", path: "/v1/openai/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.3+noimage+noeffort", "moonshotai/Kimi-K3.1-Pro+replay+noeffort", "moonshotai/Kimi-K3+replay+noeffort", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+noeffort", "deepseek-ai/DeepSeek-V4.1-Flash-1017+noeffort", "openai/gpt-oss-120b+noimage+low+medium+high"] },
+  { name: "gmi-cloud", host: "api.gmi-serving.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.3+noimage+low+high+max", "deepseek-ai/DeepSeek-V4-Flash-0731+noimage+low+high+max", "MiniMaxAI/MiniMax-M3+noeffort"] },
+  { name: "google-vertex", host: "aiplatform.googleapis.com", path: "/v1/publishers/google/models/", flags: "", models: ["gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"] },
+  { name: "helmcode", host: "api.helmcode.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["glm5.3-flash+low+medium+high+max", "deepseek-v4-flash+noimage+minimal+low+medium+high+max", "glm5.3+low+medium+high+max", "qwen4-35b-a3b+noeffort", "qwen3.6+low+medium+high+max", "gemma4+low+medium+high+max"] },
+  { name: "kilo", host: "ai-gateway.kilo.ai", path: "/api/v1/chat/completions", flags: "max_tokens", models: ["kilo-auto/frontier+noeffort", "kilo-auto/free+noimage+noeffort", "anthropic/claude-opus-5.5+noeffort", "moonshotai/kimi-k3+replay+noeffort", "z-ai/glm-5.3+noimage+noeffort"] },
+  { name: "minimax-cn", host: "api.minimax.cn", path: "/v1/chat/completions", flags: "max_tokens+replay", models: ["MiniMax-M4+low+medium+high+xhigh+max", "MiniMax-M3.1-Flash+low+medium+high+xhigh+max", "MiniMax-M3+noeffort"] },
+  { name: "minimax-code-cn", host: "api.minimax.cn", path: "/v1/chat/completions", flags: "coding+max_tokens+replay", models: ["MiniMax-M4+low+medium+high+xhigh+max", "MiniMax-M3.1-Flash+low+medium+high+xhigh+max"] },
+  { name: "modular", host: "api.modular.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/glm-5.3+noimage+noeffort", "deepseek/deepseek-v4.1-flash-1017+noeffort", "MiniMaxAI/MiniMax-M3.1-Flash+noeffort", "qwen/qwen3.8-27b+noeffort", "google/gemma-4-31b-it+noeffort", "meta-models/Muse-Glimmer-30B+noeffort", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B+noimage+noeffort"] },
+  { name: "nanogpt", host: "api.nano-gpt.com", path: "/api/v1/chat/completions", flags: "max_tokens", models: ["anthropic/claude-opus-5.5+low+medium+high+xhigh+max", "anthropic/claude-sonnet-5.5+low+medium+high", "openai/gpt-6.2-astra+low+medium+high+xhigh+max", "google/gemini-3.1-pro-preview+low+medium+high", "z-ai/glm-5.4+low+high+max", "deepseek/deepseek-v4.1-flash+low+high+max"] },
+  { name: "novita", host: "api.novita.ai", path: "/openai/v1/chat/completions", flags: "max_tokens", models: ["zai-org/glm-5.3+noimage+noeffort", "moonshotai/kimi-k3.1-pro+replay+noeffort", "moonshotai/kimi-k3+replay+noeffort", "deepseek/deepseek-v4-pro-0813+noimage+noeffort", "deepseek/deepseek-v4.1-flash-1017+noeffort", "qwen/qwen4-max+noeffort"] },
+  { name: "nvidia", host: "integrate.api.nvidia.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["moonshotai/kimi-k3.1-pro+replay+low+high+max", "z-ai/glm-5.3-flash+noeffort", "minimaxai/minimax-m3.1-flash+noeffort", "stepfun-ai/step-5-preview+noeffort", "nvidia/nemotron-3.5-super-vl-120b-a12b+noeffort", "nvidia/nemotron-3-ultra-550b-a55b+noimage+noeffort"] },
+  { name: "ollama-cloud", host: "ollama.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["glm-5.4+noeffort", "kimi-k3.1-pro+replay+noeffort", "deepseek-v4.1-flash+noeffort", "minimax-m3.1-flash+noeffort", "kimi-k2.7-code+noeffort"] },
+  { name: "qianfan", host: "qianfan.baidubce.com", path: "/v2/chat/completions", flags: "max_tokens", models: ["deepseek-v4-pro+high+max", "deepseek-v4.1-flash+high+max", "glm-5.4+noeffort", "kimi-k2.6+noeffort", "ernie-5.5-flash-preview+low+medium+high", "minimax-m4+noeffort"] },
+  { name: "refuseless", host: "api.refuseless.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["glm-5.3-abliterated+noimage+low+high+max", "deepseek-v4.1-flash-abliterated+low+high+max", "kimi-k3.1-pro-abliterated+low+high+max", "glm-5.3-flash-abliterated+low+high+max", "kimi-k3.1-pro+replay+low+high+max", "deepseek-v4.1-flash-fast+low+high+max"] },
+  { name: "sakana", host: "api.sakana.ai", path: "/v1/responses", flags: "", models: ["fugu+high+xhigh", "fugu-max+high+xhigh", "fugu-ultra+high+xhigh", "fugu-ultra-v1.1+high+xhigh+max"] },
+  { name: "sambanova", host: "api.sambanova.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["gpt-oss-120b+low+medium+high", "GLM-5.3+noeffort", "MiniMax-M3.1-Flash+low+medium+high", "gemma-4-31B-it+noeffort"] },
+  { name: "scaleway", host: "api.scaleway.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["glm-5.3+noimage+low+high+max", "deepseek-v4.1-flash-1017+low+high+max", "deepseek-v4-flash-0731+noimage+low+high+max", "qwen3.8-27b+low+medium+xhigh", "qwen3.6-35b-a3b+low+medium+high"] },
+  { name: "siliconflow", host: "api.siliconflow.com", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.3+noimage+low+high+max", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+low+high+max", "deepseek-ai/DeepSeek-V4.1-Flash+noeffort", "moonshotai/Kimi-K3.1-Pro+replay+noeffort", "Qwen/Qwen3.8-27B+low+medium+xhigh"] },
+  { name: "siliconflow-cn", host: "api.siliconflow.cn", path: "/v1/chat/completions", flags: "max_tokens", models: ["zai-org/GLM-5.3+noimage+noeffort", "deepseek-ai/DeepSeek-V4-Pro+noimage+noeffort", "deepseek-ai/DeepSeek-V4-Flash+noimage+low+high+max", "deepseek-ai/DeepSeek-V4.1-Flash+noeffort", "Qwen/Qwen3.8-27B+noeffort"] },
+  { name: "singularityapi-dev", host: "api.singularityapi.dev", path: "/v1/chat/completions", flags: "max_tokens", models: ["deepseek-v4-flash+minimal+low+medium+high", "deepseek-v4.1-flash+minimal+low+medium+high", "deepseek-v4-pro+minimal+low+medium+high", "kimi-k3+replay+minimal+low+medium+high+xhigh+max", "glm-5.3+low+medium+high", "claude-sonnet-5-5+minimal+low+medium+high+xhigh+max"] },
+  { name: "singularityapi-tech", host: "api.singularityapi.tech", path: "/v1/chat/completions", flags: "max_tokens", models: ["deepseek-ai/DeepSeek-V4.1-Flash+low+high+xhigh+max"] },
+  { name: "stepfun", host: "api.stepfun.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["step-5+low+medium+high+xhigh+max", "step-5-preview+low+medium+high", "step-3.7-flash+low+medium+high", "step-3.5-flash-2603+noimage+low+high", "step-3.5-flash+noimage+noeffort"] },
+  { name: "synthetic", host: "api.synthetic.new", path: "/openai/v1/chat/completions", flags: "max_tokens", models: ["hf:moonshotai/Kimi-K3.1-Pro+low+high+max", "hf:zai-org/GLM-5.3+noimage+low+high+max", "hf:zai-org/GLM-5.3-Flash+low+high+max", "hf:deepseek-ai/DeepSeek-V4.1-Flash-1017+low+high+xhigh+max", "hf:Qwen/Qwen3.8-27B+low+medium+xhigh", "hf:openai/gpt-oss-120b+noimage+low+medium+high"] },
+  { name: "umans", host: "api.code.umans.ai", path: "/v1/chat/completions", flags: "", models: ["umans-coder+low+high+max", "umans-deepseek-v4.1-flash+low+high+max", "umans-kimi-k3.1-pro+low+high+max", "umans-glm-5.3+noimage+low+high+max", "umans-flash+low+high+max"] },
+  { name: "venice", host: "api.venice.ai", path: "/api/v1/chat/completions", flags: "max_tokens", models: ["claude-opus-5-5+low+medium+high+xhigh+max", "claude-sonnet-5-5+low+medium+high+xhigh+max", "kimi-k3-1-pro+low+high+max", "deepseek-v4-1-flash+low+high+max", "z-ai-glm-5-3+noimage+noeffort", "grok-4-7+low+medium+high+xhigh"] },
+  { name: "vercel-ai-gateway", host: "ai-gateway.vercel.sh", path: "/v1/chat/completions", flags: "max_tokens", models: ["anthropic/claude-opus-5.5+low+medium+high+xhigh+max", "anthropic/claude-sonnet-5.5+low+medium+high+xhigh+max", "openai/gpt-6.2-astra+low+medium+high+xhigh+max", "google/gemini-3.1-pro-preview+low+medium+high", "moonshotai/kimi-k3.1-pro+replay+low+high+max", "zai/glm-5.4+low+high+max"] },
+  { name: "verda", host: "inference.verda.com", path: "/v1/chat/completions", flags: "max_tokens+replay", models: ["kimi-k3-1-pro+low+high+max", "deepseek-4-1-flash-1017+low+high+max", "glm-5-4+high"] },
+  { name: "wafer-serverless", host: "pass.wafer.ai", path: "/v1/chat/completions", flags: "max_tokens", models: ["GLM-5.3+noimage+low+high+max", "Kimi-K3.1-Pro+replay+high+max", "DeepSeek-V4-Pro+noimage+low+high+max", "DeepSeek-V4.1-Flash-1017+low+high+max", "Qwen3.8-27B+low+medium+high+max", "GLM-5.3-Flash+low+high+max"] },
+  { name: "xiaomi", host: "api.xiaomimimo.com", path: "/v1/chat/completions", flags: "replay", models: ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort", "mimo-v2.6-pro-ultraspeed+noeffort"] },
+  { name: "xiaomi-token-plan-ams", host: "token-plan-ams.xiaomimimo.com", path: "/v1/chat/completions", flags: "replay", models: ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort"] },
+  { name: "xiaomi-token-plan-cn", host: "token-plan-cn.xiaomimimo.com", path: "/v1/chat/completions", flags: "replay", models: ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort"] },
+  { name: "xiaomi-token-plan-sgp", host: "token-plan-sgp.xiaomimimo.com", path: "/v1/chat/completions", flags: "replay", models: ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort"] },
+  { name: "zenmux", host: "zenmux.ai", path: "/api/v1/chat/completions", flags: "", models: ["anthropic/claude-opus-5.5+noeffort", "anthropic/claude-sonnet-5.5+noeffort", "openai/gpt-6.2-astra+noeffort", "google/gemini-3.1-pro-preview+noeffort", "moonshotai/kimi-k3.1-pro+replay+noeffort", "z-ai/glm-5.4+noeffort"] },
+  { name: "zhipu-coding-plan", host: "open.bigmodel.cn", path: "/api/coding/paas/v4/chat/completions", flags: "max_tokens+replay", models: ["glm-5.4+low+high+max", "glm-5.3+noimage+low+high+max", "glm-5.3-flash+low+high+max"] }
+]
+
 function choose(model: string): route.Target | null {
   const cut = model.indexOf("/")
-  const id = model.slice(cut + 1)
-  switch (cut > 0 ? model.slice(0, cut) : "") {
-    case "abliteration": return offer(id, "api.abliteration.ai", "/v1/responses", "", ["abliterated-model-large-flash+none+low+high+max", "abliterated-model+none+minimal+low+medium+high+xhigh", "abliterated-model-large-v2+low+high+max"])
-    case "aiand": return offer(id, "api.aiand.com", "/v1/chat/completions", "max_tokens", ["moonshotai/kimi-k3+replay+low+high+max", "moonshotai/kimi-k3.1-pro+replay+low+high+max", "zai-org/glm-5.3+noimage+low+high+max", "deepseek-ai/deepseek-v4.1-flash-1017+low+high+xhigh+max", "deepseek-ai/deepseek-v4-pro-0813+noimage+high+max", "qwen/qwen3.8-27b+low+medium+xhigh"])
-    case "aimlapi": return offer(id, "api.aimlapi.com", "/v1/chat/completions", "max_tokens", ["anthropic/claude-opus-5.5+low+medium+high", "anthropic/claude-sonnet-5.5+noeffort", "openai/gpt-6.2-astra+noeffort", "google/gemini-3.1-pro-preview+noeffort", "moonshot/kimi-k3-1-pro+replay+noeffort", "deepseek/deepseek-v4-pro+replay+noeffort"])
-    case "arkanecloud": return offer(id, "console.arkanecloud.com", "/api/v2/chat/completions", "max_tokens", ["deepseek-ai/DeepSeek-V4.1-Flash+noeffort", "deepseek-ai/DeepSeek-V4-Flash+noeffort", "moonshotai/Kimi-K3.1-Pro+replay+noeffort", "zai-org/GLM-5.3+noeffort", "deepseek-ai/DeepSeek-V4-Pro+noeffort", "qwen38-27b+noeffort"])
-    case "baseten": return offer(id, "inference.baseten.co", "/v1/chat/completions", "max_tokens", ["zai-org/GLM-5.4+low+high+max", "zai-org/GLM-5.3+low+high+max", "moonshotai/Kimi-K3.1-Pro+replay+low+medium+high+max", "moonshotai/Kimi-K3+replay+low+high+max", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+low+high+max", "deepseek-ai/DeepSeek-V4.1-Flash-1017+low+medium+high+xhigh+max"])
-    case "charm-hyper": return offer(id, "hyper.charm.land", "/v1/chat/completions", "max_tokens", ["glm-5.3+noimage+low+high+max", "kimi-k3.1-pro+replay+low+high+max", "deepseek-v4.1-flash-1017+low+high+max", "qwen3.8-max+minimal+low+medium+high", "minimax-m3+low+medium+high", "prism+noeffort"])
-    case "chutes": return offer(id, "llm.chutes.ai", "/v1/chat/completions", "max_tokens", ["zai-org/GLM-5.3+noimage+noeffort", "moonshotai/Kimi-K3-TEE+noeffort", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+noeffort", "deepseek-ai/DeepSeek-V4.1-Flash-1017+noeffort", "Qwen/Qwen4-Max+noeffort", "moonshotai/Kimi-K2.7-Code+noeffort"])
-    case "cline-pass": return offer(id, "api.cline.bot", "/api/v1/chat/completions", "max_tokens", ["cline-pass/kimi-k3+low+high+max", "cline-pass/glm-5.3+noimage+low+high+max", "cline-pass/qwen3.8-max+minimal+low+medium+high+xhigh", "cline-pass/deepseek-v4-pro+noimage+high+xhigh", "cline-pass/kimi-k3.1-pro+noeffort", "cline-pass/deepseek-v4.1-flash-1017+noeffort", "cline-pass/glm-5.3-flash+noeffort", "cline-pass/minimax-m3.1-flash+noeffort"])
-    case "commandcode": return offer(id, "api.commandcode.ai", "/provider/v1/chat/completions", "max_tokens", ["deepseek/deepseek-v4.1-flash+low+high+max", "deepseek/deepseek-v4-pro+noimage+high+max", "moonshotai/Kimi-K3+replay+low+high+max", "zai-org/GLM-5.3+noimage+low+high+max", "Qwen/Qwen3.8-Max+low+medium+xhigh", "gpt-6-sol+low+medium+high+xhigh+max"])
-    case "coralbricks": return offer(id, "inference.coralbricks.ai", "/v1/chat/completions", "max_tokens", ["deepseek-v4.1-flash-fast+low+high+max", "deepseek-v4.1-flash+low+high+max", "deepseek-v4.1-flash-value+low+high+max", "amazon-ergo-1.0-value+noimage+noeffort"])
-    case "coreweave": return offer(id, "api.inference.wandb.ai", "/v1/chat/completions", "max_tokens", ["zai-org/GLM-5.3+noimage+noeffort", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+noeffort", "deepseek-ai/DeepSeek-V4.1-Flash-1017+noeffort", "moonshotai/Kimi-K2.7-Code+noeffort", "MiniMaxAI/MiniMax-M3+noeffort", "openai/gpt-oss-120b+noimage+low+medium+high"])
-    case "deepinfra": return offer(id, "api.deepinfra.com", "/v1/openai/chat/completions", "max_tokens", ["zai-org/GLM-5.3+noimage+noeffort", "moonshotai/Kimi-K3.1-Pro+replay+noeffort", "moonshotai/Kimi-K3+replay+noeffort", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+noeffort", "deepseek-ai/DeepSeek-V4.1-Flash-1017+noeffort", "openai/gpt-oss-120b+noimage+low+medium+high"])
-    case "gmi-cloud": return offer(id, "api.gmi-serving.com", "/v1/chat/completions", "max_tokens", ["zai-org/GLM-5.3+noimage+low+high+max", "deepseek-ai/DeepSeek-V4-Flash-0731+noimage+low+high+max", "MiniMaxAI/MiniMax-M3+noeffort"])
-    case "google-vertex": return listed(id, ["gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"]) ? { family: "openai-compat", wire: "generatecontent", host: "aiplatform.googleapis.com", port: 443, path: `/v1/publishers/google/models/${id}:streamGenerateContent?alt=sse`, model: id, auth: "x-goog-api-key", variant: "" } : null
-    case "helmcode": return offer(id, "api.helmcode.com", "/v1/chat/completions", "max_tokens", ["glm5.3-flash+low+medium+high+max", "deepseek-v4-flash+noimage+minimal+low+medium+high+max", "glm5.3+low+medium+high+max", "qwen4-35b-a3b+noeffort", "qwen3.6+low+medium+high+max", "gemma4+low+medium+high+max"])
-    case "kilo": return offer(id, "ai-gateway.kilo.ai", "/api/v1/chat/completions", "max_tokens", ["kilo-auto/frontier+noeffort", "kilo-auto/free+noimage+noeffort", "anthropic/claude-opus-5.5+noeffort", "moonshotai/kimi-k3+replay+noeffort", "z-ai/glm-5.3+noimage+noeffort"])
-    case "minimax-cn": return offer(id, "api.minimax.cn", "/v1/chat/completions", "max_tokens+replay", ["MiniMax-M4+low+medium+high+xhigh+max", "MiniMax-M3.1-Flash+low+medium+high+xhigh+max", "MiniMax-M3+noeffort"])
-    case "minimax-code-cn": return offer(id, "api.minimax.cn", "/v1/chat/completions", "coding+max_tokens+replay", ["MiniMax-M4+low+medium+high+xhigh+max", "MiniMax-M3.1-Flash+low+medium+high+xhigh+max"])
-    case "modular": return offer(id, "api.modular.com", "/v1/chat/completions", "max_tokens", ["zai-org/glm-5.3+noimage+noeffort", "deepseek/deepseek-v4.1-flash-1017+noeffort", "MiniMaxAI/MiniMax-M3.1-Flash+noeffort", "qwen/qwen3.8-27b+noeffort", "google/gemma-4-31b-it+noeffort", "meta-models/Muse-Glimmer-30B+noeffort", "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B+noimage+noeffort"])
-    case "nanogpt": return offer(id, "api.nano-gpt.com", "/api/v1/chat/completions", "max_tokens", ["anthropic/claude-opus-5.5+low+medium+high+xhigh+max", "anthropic/claude-sonnet-5.5+low+medium+high", "openai/gpt-6.2-astra+low+medium+high+xhigh+max", "google/gemini-3.1-pro-preview+low+medium+high", "z-ai/glm-5.4+low+high+max", "deepseek/deepseek-v4.1-flash+low+high+max"])
-    case "novita": return offer(id, "api.novita.ai", "/openai/v1/chat/completions", "max_tokens", ["zai-org/glm-5.3+noimage+noeffort", "moonshotai/kimi-k3.1-pro+replay+noeffort", "moonshotai/kimi-k3+replay+noeffort", "deepseek/deepseek-v4-pro-0813+noimage+noeffort", "deepseek/deepseek-v4.1-flash-1017+noeffort", "qwen/qwen4-max+noeffort"])
-    case "nvidia": return offer(id, "integrate.api.nvidia.com", "/v1/chat/completions", "max_tokens", ["moonshotai/kimi-k3.1-pro+replay+low+high+max", "z-ai/glm-5.3-flash+noeffort", "minimaxai/minimax-m3.1-flash+noeffort", "stepfun-ai/step-5-preview+noeffort", "nvidia/nemotron-3.5-super-vl-120b-a12b+noeffort", "nvidia/nemotron-3-ultra-550b-a55b+noimage+noeffort"])
-    case "ollama-cloud": return offer(id, "ollama.com", "/v1/chat/completions", "max_tokens", ["glm-5.4+noeffort", "kimi-k3.1-pro+replay+noeffort", "deepseek-v4.1-flash+noeffort", "minimax-m3.1-flash+noeffort", "kimi-k2.7-code+noeffort"])
-    case "qianfan": return offer(id, "qianfan.baidubce.com", "/v2/chat/completions", "max_tokens", ["deepseek-v4-pro+high+max", "deepseek-v4.1-flash+high+max", "glm-5.4+noeffort", "kimi-k2.6+noeffort", "ernie-5.5-flash-preview+low+medium+high", "minimax-m4+noeffort"])
-    case "refuseless": return offer(id, "api.refuseless.com", "/v1/chat/completions", "max_tokens", ["glm-5.3-abliterated+noimage+low+high+max", "deepseek-v4.1-flash-abliterated+low+high+max", "kimi-k3.1-pro-abliterated+low+high+max", "glm-5.3-flash-abliterated+low+high+max", "kimi-k3.1-pro+replay+low+high+max", "deepseek-v4.1-flash-fast+low+high+max"])
-    case "sakana": return offer(id, "api.sakana.ai", "/v1/responses", "", ["fugu+high+xhigh", "fugu-max+high+xhigh", "fugu-ultra+high+xhigh", "fugu-ultra-v1.1+high+xhigh+max"])
-    case "sambanova": return offer(id, "api.sambanova.ai", "/v1/chat/completions", "max_tokens", ["gpt-oss-120b+low+medium+high", "GLM-5.3+noeffort", "MiniMax-M3.1-Flash+low+medium+high", "gemma-4-31B-it+noeffort"])
-    case "scaleway": return offer(id, "api.scaleway.ai", "/v1/chat/completions", "max_tokens", ["glm-5.3+noimage+low+high+max", "deepseek-v4.1-flash-1017+low+high+max", "deepseek-v4-flash-0731+noimage+low+high+max", "qwen3.8-27b+low+medium+xhigh", "qwen3.6-35b-a3b+low+medium+high"])
-    case "siliconflow": return offer(id, "api.siliconflow.com", "/v1/chat/completions", "max_tokens", ["zai-org/GLM-5.3+noimage+low+high+max", "deepseek-ai/DeepSeek-V4-Pro-0813+noimage+low+high+max", "deepseek-ai/DeepSeek-V4.1-Flash+noeffort", "moonshotai/Kimi-K3.1-Pro+replay+noeffort", "Qwen/Qwen3.8-27B+low+medium+xhigh"])
-    case "siliconflow-cn": return offer(id, "api.siliconflow.cn", "/v1/chat/completions", "max_tokens", ["zai-org/GLM-5.3+noimage+noeffort", "deepseek-ai/DeepSeek-V4-Pro+noimage+noeffort", "deepseek-ai/DeepSeek-V4-Flash+noimage+low+high+max", "deepseek-ai/DeepSeek-V4.1-Flash+noeffort", "Qwen/Qwen3.8-27B+noeffort"])
-    case "singularityapi-dev": return offer(id, "api.singularityapi.dev", "/v1/chat/completions", "max_tokens", ["deepseek-v4-flash+minimal+low+medium+high", "deepseek-v4.1-flash+minimal+low+medium+high", "deepseek-v4-pro+minimal+low+medium+high", "kimi-k3+replay+minimal+low+medium+high+xhigh+max", "glm-5.3+low+medium+high", "claude-sonnet-5-5+minimal+low+medium+high+xhigh+max"])
-    case "singularityapi-tech": return offer(id, "api.singularityapi.tech", "/v1/chat/completions", "max_tokens", ["deepseek-ai/DeepSeek-V4.1-Flash+low+high+xhigh+max"])
-    case "stepfun": return offer(id, "api.stepfun.ai", "/v1/chat/completions", "max_tokens", ["step-5+low+medium+high+xhigh+max", "step-5-preview+low+medium+high", "step-3.7-flash+low+medium+high", "step-3.5-flash-2603+noimage+low+high", "step-3.5-flash+noimage+noeffort"])
-    case "synthetic": return offer(id, "api.synthetic.new", "/openai/v1/chat/completions", "max_tokens", ["hf:moonshotai/Kimi-K3.1-Pro+low+high+max", "hf:zai-org/GLM-5.3+noimage+low+high+max", "hf:zai-org/GLM-5.3-Flash+low+high+max", "hf:deepseek-ai/DeepSeek-V4.1-Flash-1017+low+high+xhigh+max", "hf:Qwen/Qwen3.8-27B+low+medium+xhigh", "hf:openai/gpt-oss-120b+noimage+low+medium+high"])
-    case "umans": return offer(id, "api.code.umans.ai", "/v1/chat/completions", "", ["umans-coder+low+high+max", "umans-deepseek-v4.1-flash+low+high+max", "umans-kimi-k3.1-pro+low+high+max", "umans-glm-5.3+noimage+low+high+max", "umans-flash+low+high+max"])
-    case "venice": return offer(id, "api.venice.ai", "/api/v1/chat/completions", "max_tokens", ["claude-opus-5-5+low+medium+high+xhigh+max", "claude-sonnet-5-5+low+medium+high+xhigh+max", "kimi-k3-1-pro+low+high+max", "deepseek-v4-1-flash+low+high+max", "z-ai-glm-5-3+noimage+noeffort", "grok-4-7+low+medium+high+xhigh"])
-    case "vercel-ai-gateway": return offer(id, "ai-gateway.vercel.sh", "/v1/chat/completions", "max_tokens", ["anthropic/claude-opus-5.5+low+medium+high+xhigh+max", "anthropic/claude-sonnet-5.5+low+medium+high+xhigh+max", "openai/gpt-6.2-astra+low+medium+high+xhigh+max", "google/gemini-3.1-pro-preview+low+medium+high", "moonshotai/kimi-k3.1-pro+replay+low+high+max", "zai/glm-5.4+low+high+max"])
-    case "verda": return offer(id, "inference.verda.com", "/v1/chat/completions", "max_tokens+replay", ["kimi-k3-1-pro+low+high+max", "deepseek-4-1-flash-1017+low+high+max", "glm-5-4+high"])
-    case "wafer-serverless": return offer(id, "pass.wafer.ai", "/v1/chat/completions", "max_tokens", ["GLM-5.3+noimage+low+high+max", "Kimi-K3.1-Pro+replay+high+max", "DeepSeek-V4-Pro+noimage+low+high+max", "DeepSeek-V4.1-Flash-1017+low+high+max", "Qwen3.8-27B+low+medium+high+max", "GLM-5.3-Flash+low+high+max"])
-    case "xiaomi": return offer(id, "api.xiaomimimo.com", "/v1/chat/completions", "replay", ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort", "mimo-v2.6-pro-ultraspeed+noeffort"])
-    case "xiaomi-token-plan-ams": return offer(id, "token-plan-ams.xiaomimimo.com", "/v1/chat/completions", "replay", ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort"])
-    case "xiaomi-token-plan-cn": return offer(id, "token-plan-cn.xiaomimimo.com", "/v1/chat/completions", "replay", ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort"])
-    case "xiaomi-token-plan-sgp": return offer(id, "token-plan-sgp.xiaomimimo.com", "/v1/chat/completions", "replay", ["mimo-v2.6-pro+noeffort", "mimo-v2.6-flash+noeffort"])
-    case "zenmux": return offer(id, "zenmux.ai", "/api/v1/chat/completions", "", ["anthropic/claude-opus-5.5+noeffort", "anthropic/claude-sonnet-5.5+noeffort", "openai/gpt-6.2-astra+noeffort", "google/gemini-3.1-pro-preview+noeffort", "moonshotai/kimi-k3.1-pro+replay+noeffort", "z-ai/glm-5.4+noeffort"])
-    case "zhipu-coding-plan": return offer(id, "open.bigmodel.cn", "/api/coding/paas/v4/chat/completions", "max_tokens+replay", ["glm-5.4+low+high+max", "glm-5.3+noimage+low+high+max", "glm-5.3-flash+low+high+max"])
+  const s = cut > 0 ? find(model.slice(0, cut)) : null
+  return s == null ? null : offer(s, model.slice(cut + 1))
+}
+
+function login(name: string): string | null {
+  return find(name) == null ? null : `compat-${name}`
+}
+
+function account(host: string, path: string, variant: string): string | null {
+  let found = ""
+  for (const s of SLOTS) {
+    for (const entry of s.models) {
+      const t = s.host == host && ("+" + s.flags + "+").includes("+coding+") == ("+" + variant + "+").includes("+coding+") ? offer(s, entry.split("+")[0]) : null
+      if (t != null && t.path == path && found != s.name) {
+        if (found != "") {
+          return null
+        }
+        found = s.name
+      }
+    }
+  }
+  return found == "" ? null : `compat-${found}`
+}
+
+function find(name: string): Slot | null {
+  for (const s of SLOTS) {
+    if (s.name == name) {
+      return s
+    }
   }
   return null
 }
 
-function offer(id: string, host: string, path: string, flags: string, models: string[]): route.Target | null {
-  for (const entry of models) {
+function offer(s: Slot, id: string): route.Target | null {
+  for (const entry of s.models) {
     const plus = entry.indexOf("+")
     if ((plus < 0 ? entry : entry.slice(0, plus)) == id) {
       const words = plus < 0 ? "" : entry.slice(plus + 1)
-      return { family: "openai-compat", wire: path.endsWith("/responses") ? "responses" : "completions", host, port: 443, path, model: id, auth: "bearer", variant: flags == "" || words == "" ? flags + words : `${flags}+${words}` }
+      const wire = s.path.endsWith("/responses") ? "responses" : s.path.endsWith("/models/") ? "generatecontent" : "completions"
+      return { family: "openai-compat", wire, host: s.host, port: 443, path: wire == "generatecontent" ? `${s.path}${id}:streamGenerateContent?alt=sse` : s.path, model: id, auth: wire == "generatecontent" ? "x-goog-api-key" : "bearer", variant: s.flags == "" || words == "" ? s.flags + words : `${s.flags}+${words}` }
     }
   }
   return null
-}
-
-function listed(id: string, models: string[]): bool {
-  for (const known of models) {
-    if (known == id) {
-      return true
-    }
-  }
-  return false
 }

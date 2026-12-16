@@ -8,16 +8,21 @@ function printable(value: string): bool {
   return value.length > 0
 }
 
-function validate(name: string): bool uses screen {
-  if (name == "local" || !route.knownFamily(name)) {
-    screen.error("Use a registered provider name such as anthropic. Local endpoints do not use sign-in.")
-    return false
+function identify(name: string): string | null uses screen {
+  const id = route.login(name)
+  if (id == null) {
+    screen.error("Name a sign-in provider such as anthropic or compat/deepinfra. Local endpoints do not use sign-in.")
   }
-  return true
+  return id
+}
+
+function validate(name: string): bool uses screen {
+  return identify(name) != null
 }
 
 door function save(name: string): int uses files, screen, secrets {
-  if (!validate(name)) {
+  const id = identify(name)
+  if (id == null) {
     return 2
   }
   if (files.system() == "windows") {
@@ -41,7 +46,7 @@ door function save(name: string): int uses files, screen, secrets {
     return 1
   }
   try {
-    secrets.set(name, key)
+    secrets.set(id, key)
   } catch (e: secrets.Exposed) {
     screen.error("The sign-in store is not private.")
     return 1

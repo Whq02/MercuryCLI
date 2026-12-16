@@ -20,16 +20,25 @@ function display(text: string) uses screen {
   }
 }
 
-function variable(family: string): string | null {
-  switch (family) {
+function loginName(id: string): string {
+  const mark = id.indexOf("-")
+  if (mark > 0) {
+    const scoped = id.slice(0, mark) + "/" + id.slice(mark + 1, id.length)
+    if (route.login(scoped) == id) {
+      return scoped
+    }
+  }
+  return id
+}
+
+function variable(id: string): string | null {
+  switch (id) {
     case "anthropic":
       return "ANTHROPIC_API_KEY"
     case "openai":
       return "OPENAI_API_KEY"
     case "zai":
       return "ZAI_API_KEY"
-    case "moonshot":
-      return "MOONSHOT_API_KEY"
     case "deepseek":
       return "DEEPSEEK_API_KEY"
     case "xai":
@@ -64,8 +73,6 @@ function variable(family: string): string | null {
       return "CEREBRAS_API_KEY"
     case "fireworks":
       return "FIREWORKS_API_KEY"
-    case "qwen":
-      return "DASHSCOPE_API_KEY"
   }
   return null
 }
@@ -83,17 +90,21 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
     if (target.auth != "x-api-key" && target.auth != "bearer" && target.auth != "x-goog-api-key") {
       return problem("auth", "This provider needs a different sign-in method.")
     }
+    const id = route.account(target)
+    if (id == null) {
+      return problem("bad_request", "No registered sign-in matches this provider and host.")
+    }
     try {
-      const name = variable(target.family)
+      const name = variable(id)
       let key: string | null = null
       if (name != null) {
         key = secrets.env(name)
       }
       if (key == null) {
-        key = secrets.get(target.family)
+        key = secrets.get(id)
       }
       if (key == null) {
-        return problem("auth", `Sign in with mercury login ${target.family}. Use the same --secrets directory as this chat.`)
+        return problem("auth", `Sign in with mercury login ${loginName(id)}. Use the same --secrets directory as this chat.`)
       }
       if (!signin.printable(key)) {
         return problem("auth", "The selected key is empty or contains invalid characters.")

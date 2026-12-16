@@ -10,6 +10,58 @@ function knownFamily(name: string): bool {
   return dispatch(name, "").known
 }
 
+function login(name: string): string | null {
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 47)) {
+      return null
+    }
+  }
+  const lowered = name.toLowerCase()
+  const slash = lowered.indexOf("/")
+  const rest = lowered.slice(slash + 1, lowered.length)
+  switch (slash < 0 ? "." : lowered.slice(0, slash)) {
+    case ".":
+      return rest == "google" ? "gemini" : stored(rest, rest, "")
+    case "compat":
+    case "openai-compat":
+      return rest == "" ? null : openaicompatfamily.login(rest)
+    case "qwen":
+      return rest == "" ? null : qwenfamily.login(rest)
+    case "moonshot":
+      return stored(`moonshot-${rest}`, "moonshot", "")
+  }
+  return null
+}
+
+function account(target: Target): string | null {
+  if (target.port != 443 || target.auth == "none" || target.host == "") {
+    return null
+  }
+  switch (target.family) {
+    case "openai-compat":
+      return openaicompatfamily.account(target.host, target.path, target.variant)
+    case "qwen":
+      return qwenfamily.account(target.host)
+  }
+  return stored("", target.family, target.host)
+}
+
+function stored(id: string, family: string, host: string): string | null {
+  for (const row of [["anthropic", "anthropic", "api.anthropic.com"], ["openai", "openai", "api.openai.com"], ["zai", "zai", "api.z.ai"],
+    ["moonshot-global", "moonshot", "api.moonshot.ai"], ["moonshot-kimi-ai", "moonshot", "api.kimi.ai"], ["moonshot-kimi-com", "moonshot", "api.kimi.com"],
+    ["deepseek", "deepseek", "api.deepseek.com"], ["xai", "xai", "api.x.ai"], ["meta", "meta", "api.meta.ai"], ["openrouter", "openrouter", "openrouter.ai"],
+    ["gemini", "gemini", "generativelanguage.googleapis.com"], ["huggingface", "huggingface", "router.huggingface.co"], ["mistral", "mistral", "api.mistral.ai"],
+    ["nous", "nous", "inference-api.nousresearch.com"], ["zen", "zen", "opencode.ai"], ["minimax", "minimax", "api.minimax.io"], ["together", "together", "api.together.ai"],
+    ["cohere", "cohere", "api.cohere.ai"], ["groq", "groq", "api.groq.com"], ["melious", "melious", "api.melious.ai"], ["orcarouter", "orcarouter", "api.orcarouter.ai"],
+    ["cerebras", "cerebras", "api.cerebras.ai"], ["fireworks", "fireworks", "api.fireworks.ai"], ["devin", "devin", "server.codeium.com"],
+    ["bedrock", "bedrock", "bedrock-runtime.us-west-2.amazonaws.com"]]) {
+    if ((id == "" || row[0] == id) && row[1] == family && (host == "" || row[2] == host)) {
+      return row[0]
+    }
+  }
+  return null
+}
 function dispatch(family: string, name: string): Choice {
   switch (family) {
     case "anthropic":
