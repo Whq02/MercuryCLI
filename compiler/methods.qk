@@ -64,7 +64,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if ((owner == "Math" || owner == "math") && (name == "floor" || name == "round" || name == "trunc")) {
       return apply(t, b, s, id, "Math." + name, [typekey.FLOAT], name == "floor" ? builtin.FLOOR : name == "round" ? builtin.ROUND : builtin.TRUNC, typekey.INT)
     }
-    const word = bindings.namespace(t, owner) == "" && bindings.found(b, typekey.named(s.module, owner)) < 0 ? doortable.long(owner) : owner
+    const word = bindings.receiver(t, b, s.module, owner)
     ast.rename(t, receiver, word)
     const space = t.doors.spaces.has(word)
     const known = space ? door(t, b, s, id, `${word}.${name}`) : ""

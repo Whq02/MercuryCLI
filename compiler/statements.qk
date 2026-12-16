@@ -1,3 +1,5 @@
+type Sight = { name: int, call: int, at: int, calls: int, bound: Map<int, bool> }
+
 function check(mut t: schema.Tree, mut b: schema.Table) {
   for (let i = 0; i < t.roots.length; i += 1) {
     const id = t.roots[i]
@@ -19,17 +21,23 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
       let inner = s
-      for (const item of t.nodes[id].kids) {
+      const items = t.nodes[id].kids
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]
         if (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) {
           b.declared.set(item, true)
         }
-        walk(t, b, inner, item)
+        const given = consumer(t, b, inner, items, i)
+        if (given != "") {
+          declare(t, b, inner, item, given)
+        } else {
+          walk(t, b, inner, item)
+        }
       }
       s.narrow = inner.narrow
     case tag.LET_DECL:
-      declare(t, b, s, id, t.nodes[id].kids[0], t.nodes[id].kids[1])
     case tag.CONST_DECL:
-      declare(t, b, s, id, t.nodes[id].kids[0], t.nodes[id].kids[1])
+      declare(t, b, s, id, "")
     case tag.ASSIGN:
       assign(t, b, s, id)
     case tag.IF_STMT:
@@ -107,14 +115,90 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
 }
 
-function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int, value: int) {
-  const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, s.module)
+function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, given: string) {
+  const annotation = t.nodes[id].kids[0]
+  const value = t.nodes[id].kids[1]
+  const declared = annotation == -1 ? given : typekey.resolve(t, b, annotation, s.module)
   const actual = records.initial(t, b, s, value, declared)
   if (actual == typekey.VOID || (declared == "" && actual == typekey.NONE)) {
     diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }
   scopes.bind(t, b, s, id, declared == "" ? actual : declared)
   hold(t, b, s, id, declared, value)
+}
+
+function consumer(t: schema.Tree, mut b: schema.Table, s: schema.Scope, items: int[], at: int): string {
+  const id = items[at]
+  if (b.error != "" || t.nodes[id].tag != tag.CONST_DECL && t.nodes[id].tag != tag.LET_DECL || t.nodes[id].kids[0] != -1 || !records.mapped(t, t.nodes[id].kids[1])) {
+    return ""
+  }
+  let seen: Sight = { name: t.nodes[id].name, call: -1, at: 0, calls: 0, bound: new Map() }
+  for (let i = at + 1; i < items.length; i += 1) {
+    sight(t, b, s, items[i], seen)
+  }
+  if (seen.calls != 1) {
+    return ""
+  }
+  const named = t.nodes[seen.call].kids[0]
+  const param = t.nodes[t.nodes[callee(t, b, s, seen.call)].kids[0]].kids[seen.at]
+  const ty = b.byNode[param].ty
+  if (seen.bound.has(t.nodes[t.nodes[named].tag == tag.MEMBER ? t.nodes[named].kids[0] : named].name) || t.nodes[param].tag == tag.MUT_PARAM || ty != typekey.base(ty) || ty.indexOf(" or ") >= 0 || typekey.form(typekey.plain(b, ty)) != typekey.NAMED) {
+    return ""
+  }
+  return ty
+}
+
+function sight(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, mut seen: Sight) {
+  if (id == -1) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  const binds = kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.FOR_OF || kind == tag.CATCH || kind == tag.PARAM || kind == tag.MUT_PARAM
+  if (binds) {
+    seen.bound.set(t.nodes[id].name, true)
+  }
+  if (seen.calls == 0 && t.nodes[id].name == seen.name && (kind == tag.NAME || binds)) {
+    seen.calls = 2
+  }
+  const kids = t.nodes[id].kids
+  for (let i = 0; i < kids.length; i += 1) {
+    const decl = kind == tag.CALL && i > 0 && t.nodes[kids[i]].tag == tag.NAME && t.nodes[kids[i]].name == seen.name ? callee(t, b, s, id) : -1
+    if (decl >= 0 && i <= t.nodes[t.nodes[decl].kids[0]].kids.length) {
+      seen.calls += 1
+      if (seen.calls == 1) {
+        seen.call = id
+        seen.at = i - 1
+      }
+    } else {
+      sight(t, b, s, kids[i], seen)
+    }
+  }
+}
+
+function callee(t: schema.Tree, mut b: schema.Table, s: schema.Scope, call: int): int {
+  const named = t.nodes[call].kids[0]
+  let module = s.module
+  let name = t.nodes[named].text
+  if (t.nodes[named].tag == tag.MEMBER) {
+    const owner = t.nodes[named].kids[0]
+    if (t.nodes[owner].tag != tag.NAME || s.names.has(t.nodes[owner].name)) {
+      return -1
+    }
+    const word = bindings.receiver(t, b, s.module, t.nodes[owner].text)
+    const file = bindings.unit(t, word)
+    if (file < 0) {
+      if (b.error == "" && t.doors.spaces.has(word) && doortable.find(t.doors, `${word}.${name}`).name == "") {
+        b.lacks = word
+      }
+      return -1
+    }
+    module = t.files[file].name
+    name = calls.spelled(module, name)
+  } else if (t.nodes[named].tag != tag.NAME || s.names.has(t.nodes[named].name)) {
+    return -1
+  }
+  const decl = bindings.found(b, typekey.named(module, name))
+  return decl >= 0 && t.nodes[decl].tag == tag.FN ? decl : -1
 }
 
 function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
@@ -397,7 +481,7 @@ function record(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int {
   return -1
 }
 
-function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
+function settle(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   if (id == -1 || s.narrow.size == 0) {
     return
   }
@@ -405,10 +489,8 @@ function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
   if (node.tag == tag.ASSIGN) {
     nulls.loosen(t, s, t.nodes[id].kids[0])
   } else if (node.tag == tag.CALL) {
-    const callee = t.nodes[id].kids[0]
-    const home = t.nodes[callee].tag == tag.MEMBER ? bindings.home(t, s, t.nodes[callee].kids[0]) : s.module
-    const found = b.symbols.get(typekey.named(home, t.nodes[callee].text))
-    if (found != null && t.nodes[found].tag == tag.FN) {
+    const found = callee(t, b, s, id)
+    if (found >= 0) {
       const params = t.nodes[t.nodes[found].kids[0]].kids
       const args = ast.callArguments(t, id)
       for (let i = 0; i < args.length && i < params.length; i += 1) {

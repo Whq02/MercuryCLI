@@ -113,6 +113,10 @@ function namespace(t: schema.Tree, word: string): string {
   return file < 0 ? "" : t.files[file].name
 }
 
+function receiver(t: schema.Tree, b: schema.Table, module: string, word: string): string {
+  return namespace(t, word) == "" && found(b, typekey.named(module, word)) < 0 ? doortable.long(word) : word
+}
+
 function unit(t: schema.Tree, word: string): int {
   const file = t.spaces.get(word)
   if (file != null) {
