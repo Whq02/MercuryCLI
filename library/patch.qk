@@ -1,0 +1,438 @@
+type Kind = "kept" | "removed" | "added"
+
+type Line = { kind: Kind, text: string }
+
+type Hunk = { before: int, after: int, lines: Line[] }
+
+type Patch = { from: string, to: string, hunks: Hunk[] }
+
+type BadPatch = { line: int, reason: string }
+
+type Mismatch = { hunk: int, line: int, reason: string }
+
+const ABSENT = "/dev/null"
+const ESCAPED = "\x07\x08\t\n\x0b\x0c\r\"\\"
+const LETTERS = "abtnvfr\"\\"
+const LARGEST = 1_000_000_000_000
+const HEADER = "the hunk header must read @@ -start,count +start,count @@"
+
+function make(from: string, to: string, before: string, after: string, context: int): Patch {
+  const d = difference.between(before, after)
+  const ends = d.before.length
+  const keep = context < 0 ? 0 : context > ends + d.after.length ? ends + d.after.length : context
+  let hunks: Hunk[] = []
+  let first = 0
+  while (first < d.changes.length) {
+    let last = first
+    while (last + 1 < d.changes.length && d.changes[last + 1].before - d.changes[last].before - d.changes[last].removed <= 2 * keep) {
+      last += 1
+    }
+    const opening = d.changes[first]
+    const start = opening.before > keep ? opening.before - keep : 0
+    let lines: Line[] = []
+    let at = start
+    for (let k = first; k <= last; k += 1) {
+      const c = d.changes[k]
+      while (at < c.before) {
+        lines.push({ kind: "kept", text: d.before[at] })
+        at += 1
+      }
+      for (let r = c.before; r < c.before + c.removed; r += 1) {
+        lines.push({ kind: "removed", text: d.before[r] })
+      }
+      for (let a = c.after; a < c.after + c.added; a += 1) {
+        lines.push({ kind: "added", text: d.after[a] })
+      }
+      at = c.before + c.removed
+    }
+    const stop = ends - at > keep ? at + keep : ends
+    while (at < stop) {
+      lines.push({ kind: "kept", text: d.before[at] })
+      at += 1
+    }
+    hunks.push({ before: start, after: start + opening.after - opening.before, lines: lines })
+    first = last + 1
+  }
+  return { from: from, to: to, hunks: hunks }
+}
+
+function write(patches: Patch[]): string {
+  let out: string[] = []
+  for (const p of patches) {
+    if (p.hunks.length > 0) {
+      out.push(`--- ${label(p.from)}\n+++ ${label(p.to)}\n`)
+    }
+    for (const h of p.hunks) {
+      let older = 0
+      let newer = 0
+      for (const l of h.lines) {
+        if (l.kind != "added") {
+          older += 1
+        }
+        if (l.kind != "removed") {
+          newer += 1
+        }
+      }
+      out.push(`@@ -${range(h.before, older)} +${range(h.after, newer)} @@\n`)
+      for (const l of h.lines) {
+        out.push(l.kind == "kept" ? " " : l.kind == "removed" ? "-" : "+")
+        out.push(l.text)
+        if (!ended(l.text)) {
+          out.push("\n\\ No newline at end of file\n")
+        }
+      }
+    }
+  }
+  return out.join("")
+}
+
+function read(text: string): Patch[] fails BadPatch {
+  let rows = text.split("\n")
+  if (rows[rows.length - 1] == "") {
+    rows.pop()
+  }
+  let patches: Patch[] = []
+  let git = 0
+  let i = 0
+  while (i < rows.length) {
+    const row = bare(rows[i])
+    if (row.startsWith("--- ") && i + 1 < rows.length && rows[i + 1].startsWith("+++ ")) {
+      patches.push(section(rows, i))
+      git = 0
+    } else {
+      if (row.startsWith("diff --git ")) {
+        if (git > 0) {
+          fail BadPatch { line: git, reason: "this git change has no text hunks; renames, copies, modes, binary and empty files are not patched here" }
+        }
+        git = i + 1
+      } else {
+        const why = refused(row, git > 0)
+        if (why != "") {
+          fail BadPatch { line: i + 1, reason: why }
+        }
+      }
+      i += 1
+    }
+  }
+  if (git > 0) {
+    fail BadPatch { line: git, reason: "this git change has no text hunks; renames, copies, modes, binary and empty files are not patched here" }
+  }
+  if (patches.length == 0) {
+    fail BadPatch { line: 1, reason: "there is no unified patch here: a --- line, a +++ line and an @@ hunk" }
+  }
+  return patches
+}
+
+function apply(text: string, p: Patch): string fails Mismatch {
+  if (p.from == ABSENT && text != "") {
+    fail Mismatch { hunk: 0, line: 1, reason: `the patch creates ${p.to}, but the text is not empty` }
+  }
+  let out: string[] = []
+  let line = 0
+  let at = 0
+  for (let k = 0; k < p.hunks.length; k += 1) {
+    const h = p.hunks[k]
+    if (h.before < line) {
+      fail Mismatch { hunk: k + 1, line: h.before + 1, reason: "the hunk starts before the hunk above it ends" }
+    }
+    const start = at
+    const first = line
+    while (line < h.before) {
+      if (at == text.length) {
+        fail Mismatch { hunk: k + 1, line: h.before + 1, reason: `the hunk starts past the end of the text, after line ${line}` }
+      }
+      at = lineEnd(text, at)
+      line += 1
+    }
+    if (at > start) {
+      add(out, text.slice(start, at), k + 1, first)
+    }
+    for (const l of h.lines) {
+      if (l.kind != "added") {
+        if (at == text.length) {
+          fail Mismatch { hunk: k + 1, line: line + 1, reason: `the patch expects ${quote(l.text)} here, but the text ends at line ${line}` }
+        }
+        const end = lineEnd(text, at)
+        if (end - at != l.text.length || !text.startsWith(l.text, at)) {
+          fail Mismatch { hunk: k + 1, line: line + 1, reason: `the patch expects ${quote(l.text)}, but the text has ${quote(text.slice(at, end))}` }
+        }
+        at = end
+        line += 1
+      }
+      if (l.kind != "removed") {
+        add(out, l.text, k + 1, line)
+      }
+    }
+  }
+  if (p.to == ABSENT && (out.length > 0 || at < text.length)) {
+    fail Mismatch { hunk: 0, line: line + 1, reason: `the patch deletes ${p.from}, but lines of it would remain` }
+  }
+  if (at < text.length) {
+    add(out, text.slice(at), p.hunks.length, line)
+  }
+  return out.join("")
+}
+
+function add(mut out: string[], piece: string, hunk: int, line: int) fails Mismatch {
+  if (out.length > 0 && !ended(out[out.length - 1])) {
+    fail Mismatch { hunk: hunk, line: line + 1, reason: "the line before this point has no newline, so the text cannot go on after it" }
+  }
+  out.push(piece)
+}
+
+function lineEnd(text: string, at: int): int {
+  const end = text.indexOf("\n", at)
+  return end < 0 ? text.length : end + 1
+}
+
+function section(rows: string[], mut i: int): Patch fails BadPatch {
+  const from = named(bare(rows[i]), i + 1)
+  const to = named(bare(rows[i + 1]), i + 2)
+  i += 2
+  if (i == rows.length || !rows[i].startsWith("@@ ")) {
+    fail BadPatch { line: i + 1, reason: "an @@ hunk must follow the +++ line" }
+  }
+  let hunks: Hunk[] = []
+  let older = 0
+  let shift = 0
+  let closed = false
+  while (i < rows.length && rows[i].startsWith("@@ ")) {
+    const head = i + 1
+    if (closed) {
+      fail BadPatch { line: head, reason: "no hunk can follow a last line that has no newline" }
+    }
+    const counts = numbers(rows[i], head)
+    const before = counts[1] == 0 ? counts[0] : counts[0] - 1
+    const after = counts[3] == 0 ? counts[2] : counts[2] - 1
+    if (before < 0 || after < 0) {
+      fail BadPatch { line: head, reason: "a range of lines cannot start at line 0" }
+    }
+    if (counts[1] == 0 && counts[3] == 0) {
+      fail BadPatch { line: head, reason: "this hunk holds no lines" }
+    }
+    if (before < older) {
+      fail BadPatch { line: head, reason: "this hunk starts before the hunk above it ends" }
+    }
+    if (after != before + shift) {
+      fail BadPatch { line: head, reason: `this hunk's new lines start at ${counts[2]}, but the hunks above it put them at ${counts[3] == 0 ? before + shift : before + shift + 1}` }
+    }
+    if (from == ABSENT && counts[1] > 0 || to == ABSENT && counts[3] > 0) {
+      fail BadPatch { line: head, reason: from == ABSENT ? "the patch creates the file, so its hunks hold no old lines" : "the patch deletes the file, so its hunks hold no new lines" }
+    }
+    let left = counts[1]
+    let right = counts[3]
+    let oldEnded = false
+    let newEnded = false
+    let lines: Line[] = []
+    i += 1
+    while (left > 0 || right > 0) {
+      if (i == rows.length) {
+        fail BadPatch { line: head, reason: "the patch ends before this hunk has all the lines its header counts" }
+      }
+      const mark = rows[i] == "" ? 32 : rows[i].charCodeAt(0)
+      if (mark != 32 && mark != 45 && mark != 43) {
+        fail BadPatch { line: i + 1, reason: "a hunk line starts with a space, - or +" }
+      }
+      const old = mark != 43
+      const fresh = mark != 45
+      if (old && left == 0 || fresh && right == 0) {
+        fail BadPatch { line: i + 1, reason: `this line is more than the header at line ${head} counts` }
+      }
+      if (old && oldEnded || fresh && newEnded) {
+        fail BadPatch { line: i + 1, reason: "this line follows a last line that has no newline" }
+      }
+      const kind: Kind = mark == 32 ? "kept" : mark == 45 ? "removed" : "added"
+      const body = rows[i] == "" ? "" : rows[i].slice(1)
+      i += 1
+      if (i < rows.length && rows[i].startsWith("\\")) {
+        lines.push({ kind: kind, text: body })
+        oldEnded = oldEnded || old
+        newEnded = newEnded || fresh
+        i += 1
+      } else {
+        lines.push({ kind: kind, text: body + "\n" })
+      }
+      if (old) {
+        left -= 1
+      }
+      if (fresh) {
+        right -= 1
+      }
+    }
+    if (i < rows.length) {
+      const beyond = rows[i]
+      const c = beyond == "" ? 0 : beyond.charCodeAt(0)
+      const header = beyond.startsWith("--- ") && i + 1 < rows.length && rows[i + 1].startsWith("+++ ")
+      if ((c == 32 || c == 43 || c == 45 || c == 92) && !header && bare(beyond) != "-- ") {
+        fail BadPatch { line: i + 1, reason: `this line reads as part of the hunk at line ${head}, but its header counts no more lines` }
+      }
+    }
+    hunks.push({ before: before, after: after, lines: lines })
+    older = before + counts[1]
+    shift += counts[3] - counts[1]
+    closed = oldEnded || newEnded
+  }
+  return { from: from, to: to, hunks: hunks }
+}
+
+function numbers(row: string, line: int): int[] fails BadPatch {
+  let out: int[] = []
+  let at = 3
+  for (const sign of [45, 43]) {
+    if (at == row.length || row.charCodeAt(at) != sign) {
+      fail BadPatch { line: line, reason: HEADER }
+    }
+    at = number(row, at + 1, out, line)
+    if (at < row.length && row.charCodeAt(at) == 44) {
+      at = number(row, at + 1, out, line)
+    } else {
+      out.push(1)
+    }
+    if (at == row.length || row.charCodeAt(at) != 32) {
+      fail BadPatch { line: line, reason: HEADER }
+    }
+    at += 1
+  }
+  if (!row.startsWith("@@", at)) {
+    fail BadPatch { line: line, reason: HEADER }
+  }
+  return out
+}
+
+function number(row: string, at: int, mut out: int[], line: int): int fails BadPatch {
+  let value = 0
+  let end = at
+  while (end < row.length && row.charCodeAt(end) >= 48 && row.charCodeAt(end) <= 57 && value <= LARGEST) {
+    value = value * 10 + row.charCodeAt(end) - 48
+    end += 1
+  }
+  if (end == at || value > LARGEST) {
+    fail BadPatch { line: line, reason: HEADER }
+  }
+  out.push(value)
+  return end
+}
+
+function named(row: string, line: int): string fails BadPatch {
+  const field = row.slice(4)
+  const tab = field.indexOf("\t")
+  const name = field.startsWith("\"") ? unquote(field, line) : tab < 0 ? field : field.slice(0, tab)
+  if (name == "") {
+    fail BadPatch { line: line, reason: "this line names no file" }
+  }
+  return name
+}
+
+function unquote(field: string, line: int): string fails BadPatch {
+  let out: string[] = []
+  let i = 1
+  while (i < field.length && field.charCodeAt(i) != 34) {
+    if (field.charCodeAt(i) != 92) {
+      out.push(field[i])
+      i += 1
+    } else {
+      const letter = i + 1 < field.length ? LETTERS.indexOf(field[i + 1]) : -1
+      const code = octal(field, i + 1)
+      if (letter < 0 && code < 0) {
+        fail BadPatch { line: line, reason: "the quoted name holds an escape git never writes" }
+      }
+      out.push(letter >= 0 ? ESCAPED[letter] : String.fromCharCode(code))
+      i += letter >= 0 ? 2 : 4
+    }
+  }
+  if (i == field.length) {
+    fail BadPatch { line: line, reason: "the quoted name has no closing quote" }
+  }
+  if (i + 1 < field.length && field.charCodeAt(i + 1) != 9) {
+    fail BadPatch { line: line, reason: "only a tab may follow the quoted name" }
+  }
+  return out.join("")
+}
+
+function octal(field: string, at: int): int {
+  if (at + 3 > field.length) {
+    return -1
+  }
+  let code = 0
+  for (let k = at; k < at + 3; k += 1) {
+    const digit = field.charCodeAt(k) - 48
+    if (digit < 0 || digit > 7) {
+      return -1
+    }
+    code = code * 8 + digit
+  }
+  return code < 256 ? code : -1
+}
+
+function refused(row: string, git: bool): string {
+  if (row.startsWith("@@ ")) {
+    return "this hunk has no --- and +++ lines above it"
+  }
+  if (row.startsWith("Binary files ") || git && row.startsWith("GIT binary patch")) {
+    return "binary changes are not patched here"
+  }
+  if (!git) {
+    return ""
+  }
+  if (row.startsWith("old mode ") || row.startsWith("new mode ")) {
+    return "mode changes are not patched here"
+  }
+  if (row.startsWith("rename ") || row.startsWith("copy ")) {
+    return "renames and copies are not patched here"
+  }
+  if (row.startsWith("new file mode ") && row != "new file mode 100644") {
+    return "only a plain file with mode 100644 is made here"
+  }
+  if (row.startsWith("deleted file mode ") && row != "deleted file mode 100644" && row != "deleted file mode 100755") {
+    return "links and submodules are not patched here"
+  }
+  const space = row.startsWith("index ") ? row.indexOf(" ", 6) : -1
+  if (space > 0 && row.slice(space + 1) != "100644" && row.slice(space + 1) != "100755") {
+    return "links and submodules are not patched here"
+  }
+  return ""
+}
+
+function label(name: string): string {
+  let plain = true
+  let spaced = false
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    plain = plain && c >= 32 && c != 34 && c != 92 && c != 127
+    spaced = spaced || c == 32
+  }
+  const written = plain ? name : quote(name)
+  return spaced ? written + "\t" : written
+}
+
+function quote(text: string): string {
+  let out: string[] = ["\""]
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    const letter = c < 32 || c == 34 || c == 92 ? ESCAPED.indexOf(text[i]) : -1
+    if (letter >= 0) {
+      out.push("\\" + LETTERS[letter])
+    } else if (c < 32 || c == 127) {
+      out.push("\\" + String.fromCharCode(48 + (c >> 6)) + String.fromCharCode(48 + (c >> 3 & 7)) + String.fromCharCode(48 + (c & 7)))
+    } else {
+      out.push(text[i])
+    }
+  }
+  out.push("\"")
+  return out.join("")
+}
+
+function range(at: int, count: int): string {
+  if (count == 1) {
+    return String(at + 1)
+  }
+  return count == 0 ? `${at},0` : `${at + 1},${count}`
+}
+
+function ended(line: string): bool {
+  return line.length > 0 && line.charCodeAt(line.length - 1) == 10
+}
+
+function bare(row: string): string {
+  return row.endsWith("\r") ? row.slice(0, row.length - 1) : row
+}
