@@ -5,7 +5,7 @@ const TEST = 4
 const SUM = 5
 const PRODUCT = 6
 const SCALED = 7
-const POOL = 0xffff
+const POOL = 0xff
 const TOP = 1
 const MEMORY = 2
 const LOST = -0x10000000000
@@ -58,16 +58,19 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (target.system == "macos" && p.name == "layout.sha256Blocks" && p.argc == 5) { sha256Blocks(a) }
   let s: Stack = { items: [], modes: [], homes: [], kept: 0, made: 0, argc: p.argc, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
+  let limit = 17
   for (const op of p.ops) {
     const code = op & 127
     if (code == opcode.LOAD || code == opcode.SAVE) { s.homes[op >> 32] += 1 }
     else if (code == opcode.ADDR) { s.homes[op >> 32] = LOST }
+    else if (code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") { limit = 9 }
   }
   for (let k = 0; k < p.slots; k += 1) {
-    const held = s.homes[k] > 2 && s.kept < 9
-    s.homes[k] = held ? 19 + s.kept : 0
+    const held = s.homes[k] > 2 && s.kept < limit
+    s.homes[k] = held ? preserved(s.kept) : 0
     if (held) { s.kept += 1 }
   }
+  if (limit == 9) { s.kept = 17 }
   s.frame = home(s, p.slots)
   if (s.frame > 512) {
     stack(a, 0xd1000000, s.frame)
@@ -170,7 +173,7 @@ function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
     used = avoid | busy(s)
   }
   let r = 0
-  while (r < 15 && ((used >> r) & 1) != 0) { r += 1 }
+  while (r < 7 && ((used >> r) & 1) != 0) { r += 1 }
   return r
 }
 
@@ -207,7 +210,7 @@ function take(mut a: schema.Code, mut s: Stack, avoid: int): Item {
 }
 
 function reuse(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
-  if (item.kind != NUMBER && item.kind != FLAG && item.r < 16 && (((busy(s) | avoid) >> item.r) & 1) == 0) { return item.r }
+  if (item.kind != NUMBER && item.kind != FLAG && item.r < 8 && (((busy(s) | avoid) >> item.r) & 1) == 0) { return item.r }
   return fresh(a, s, avoid | mask(item))
 }
 
@@ -225,8 +228,8 @@ function operand(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int 
 
 function dest(mut a: schema.Code, mut s: Stack, first: int, second: int): int {
   const used = busy(s)
-  if (first < 16 && ((used >> first) & 1) == 0) { return first }
-  if (second < 16 && ((used >> second) & 1) == 0) { return second }
+  if (first < 8 && ((used >> first) & 1) == 0) { return first }
+  if (second < 8 && ((used >> second) & 1) == 0) { return second }
   return fresh(a, s, (1 << first) | (1 << second))
 }
 
@@ -241,7 +244,7 @@ function assign(mut a: schema.Code, mut s: Stack, reg: int) {
   const item = take(a, s, 0)
   if (((busy(s) >> reg) & 1) != 0) { flush(a, s) }
   const at = a.bytes.length - 4
-  if (item.kind == VALUE && item.r < 16 && s.made == at + 4 && (a.bytes[at] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
+  if (item.kind == VALUE && item.r < 8 && s.made == at + 4 && (a.bytes[at] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
     a.bytes[at] = a.bytes[at] + reg - item.r
     s.made = 0
   } else {
@@ -249,10 +252,14 @@ function assign(mut a: schema.Code, mut s: Stack, reg: int) {
   }
 }
 
+function preserved(k: int): int {
+  return k < 9 ? k + 19 : k - 1
+}
+
 function keep(mut a: schema.Code, count: int, op: int) {
   for (let k = 0; k < count; k += 2) {
-    if (k + 1 < count) { word(a, op | ((k + 2) << 15) | ((20 + k) << 10) | (19 + k)) }
-    else { word(a, (op + 0x50000000) | ((k + 2) << 10) | (19 + k)) }
+    if (k + 1 < count) { word(a, op | ((k + 2) << 15) | (preserved(k + 1) << 10) | preserved(k)) }
+    else { word(a, (op + 0x50000000) | ((k + 2) << 10) | preserved(k)) }
   }
 }
 
