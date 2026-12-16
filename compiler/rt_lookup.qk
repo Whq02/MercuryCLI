@@ -16,13 +16,17 @@ function value(ptr: int, at: int): int {
   return load(load(ptr + layout.VALUES) + at * 8)
 }
 
-function at(ptr: int, key: int): int {
+function spot(ptr: int, key: int): int {
   const slot = rt_hash.index(ptr, key)
   if (slot < 0) {
     rt_fail.say(0x20676e697373696d, 0xa79656b, 0, 12)
     return rt_os.leave(70)
   }
-  return load(load(ptr + layout.VALUES) + slot * 8)
+  return load(ptr + layout.VALUES) + slot * 8
+}
+
+function at(ptr: int, key: int): int {
+  return load(spot(ptr, key))
 }
 
 function has(ptr: int, key: int): int {

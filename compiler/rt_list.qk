@@ -18,10 +18,14 @@ function spread(h: int, ptr: int, from: int): int {
 }
 
 function get(ptr: int, index: int): int {
+  return load(spot(ptr, index))
+}
+
+function spot(ptr: int, index: int): int {
   if (index < 0 || index >= load(ptr + layout.LENGTH)) {
     return rt_fail.stop(1)
   }
-  return load(load(ptr + layout.DATA) + index * 8)
+  return load(ptr + layout.DATA) + index * 8
 }
 
 function set(ptr: int, index: int, value: int): int {

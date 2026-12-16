@@ -1,6 +1,8 @@
 const GET = 1
 const SET = 2
 const UNIQUE = 3
+const OWN = 4
+const SPOT = 5
 
 function inline(mut a: schema.Code, mut s: arm64.Stack, op: schema.Op): bool {
   const count = s.items.length
@@ -8,8 +10,10 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, op: schema.Op): bool {
     access(a, s, GET)
   } else if (op.n == 3 && op.text == "rt_list.set") {
     access(a, s, SET)
-  } else if (op.n == 2 && count >= 2 && op.text == "rt_share.unique" && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
-    unique(a, s)
+  } else if (op.n == 2 && op.text == "rt_list.spot") {
+    access(a, s, SPOT)
+  } else if (op.n == 2 && count >= 2 && (op.text == "rt_share.unique" || op.text == "rt_share.own") && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
+    unique(a, s, op.text == "rt_share.own" ? OWN : UNIQUE)
   } else if (op.n == 1 && op.text == "rt_share.mark") {
     mark(a, s)
   } else {
@@ -26,14 +30,14 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   const list = arm64.take(a, s, arm64.mask(item) | arm64.mask(index))
   arm64.flags(a, s, arm64.mask(item) | arm64.mask(index) | arm64.mask(list))
   const v = item.kind == arm64.NUMBER && item.n == 0 ? 31 : arm64.value(a, s, item, arm64.mask(index) | arm64.mask(list))
-  const fixed = index.kind == arm64.NUMBER && index.n >= 0 && index.n < 4096
+  const fixed = index.kind == arm64.NUMBER && index.n >= 0 && index.n < (kind == SPOT ? 512 : 4096)
   const at = fixed ? index.n : 0
   const i = fixed ? 31 : arm64.value(a, s, index, arm64.mask(list) | (1 << v))
   const l = arm64.value(a, s, list, (1 << v) | (1 << i))
   let r = v
-  if (kind == GET) {
+  if (kind != SET) {
     r = arm64.dest(a, s, l, i)
-    spot = note(a, s, site(GET, l, i, at, 0, 0, 0))
+    spot = note(a, s, site(kind, l, i, at, 0, 0, 0))
   } else {
     s.sites.push(site(SET, l, i, at, v, 0, arm64.busy(s) & arm64.POOL))
     s.spots.push(spot)
@@ -45,7 +49,12 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   field(a, 0xf9400010, layout.LENGTH, l)
   arm64.word(a, i == 31 ? 0xf100021f | (at << 10) : 0xeb10001f | (i << 5))
   arm64.fixup(a, assembly.BRANCH19, spot, i == 31 ? 0x54000009 : 0x54000002)
-  field(a, 0xf9400010, layout.DATA, l)
+  field(a, 0xf9400000 | (kind == SPOT && fixed ? r : 16), layout.DATA, l)
+  if (kind == SPOT) {
+    if (!fixed) { arm64.word(a, 0x8b000e00 | (i << 16) | r) }
+    arm64.hold(s, fixed ? arm64.SUM : arm64.VALUE, r, 0, at * 8)
+    return
+  }
   arm64.word(a, (fixed ? 0xf9000200 | (at << 10) : 0xf8207a00 | (i << 16)) | (kind == GET ? 0x400000 : 0) | r)
   if (kind == GET) {
     arm64.hold(s, arm64.VALUE, r, 0, 0)
@@ -55,13 +64,19 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   }
 }
 
-function unique(mut a: schema.Code, mut s: arm64.Stack) {
+function unique(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   const item = arm64.take(a, s, 0)
   s.items.pop()
   arm64.flags(a, s, arm64.mask(item))
-  const r = item.kind == arm64.VALUE ? arm64.dest(a, s, item.r, item.r) : arm64.fresh(a, s, arm64.mask(item))
-  arm64.place(a, item, r)
-  const code = site(UNIQUE, r, 31, 0, 0, r, arm64.busy(s) & arm64.POOL)
+  const held = kind == OWN && item.kind == arm64.SUM && arm64.fits(item.n, 3)
+  const from: arm64.Item = held || kind == UNIQUE ? item : { kind: arm64.SUM, r: arm64.value(a, s, item, 0), q: 0, n: 0 }
+  const r = kind == UNIQUE && item.kind == arm64.VALUE ? arm64.dest(a, s, item.r, item.r) : arm64.fresh(a, s, arm64.mask(from))
+  if (kind == UNIQUE) {
+    arm64.place(a, item, r)
+  } else {
+    arm64.word(a, arm64.access(from, 0xf9400000) | r)
+  }
+  const code = site(kind, kind == UNIQUE ? r : from.r, 31, kind == UNIQUE ? 0 : from.n >> 3, 0, r, arm64.busy(s) & arm64.POOL)
   note(a, s, code)
   arm64.word(a, 0xb4000080 | r)
   field(a, 0xf9400010, layout.SHARED, r)
@@ -140,7 +155,7 @@ function note(mut a: schema.Code, mut s: arm64.Stack, code: int): int {
   for (let k = 0; k < s.sites.length; k += 1) {
     if (s.sites[k] == code) { return s.spots[k] }
   }
-  const spot = (code & 3) == GET ? assembly.fresh(a, 1) : -1
+  const spot = (code & 7) == GET || (code & 7) == SPOT ? assembly.fresh(a, 1) : -1
   s.sites.push(code)
   s.spots.push(spot)
   return spot
@@ -151,7 +166,7 @@ function field(mut a: schema.Code, op: int, at: int, r: int) {
 }
 
 function site(kind: int, l: int, i: int, at: int, v: int, d: int, keep: int): int {
-  return kind | (l << 2) | (i << 7) | (at << 12) | (v << 24) | (d << 29) | (keep << 34)
+  return kind | (l << 3) | (i << 8) | (at << 13) | (v << 25) | (d << 30) | (keep << 35)
 }
 
 function shared(mut a: schema.Code, code: int): int {
@@ -161,11 +176,12 @@ function shared(mut a: schema.Code, code: int): int {
 function trampolines(mut a: schema.Code, s: arm64.Stack, mut codes: int[]) {
   for (let k = 0; k < s.sites.length; k += 1) {
     const code = s.sites[k]
-    if ((code & 3) != UNIQUE) {
+    const kind = code & 7
+    if (kind == GET || kind == SET || kind == SPOT) {
       assembly.place(a, s.spots[k])
-      arm64.fixup(a, assembly.BRANCH26, shared(a, code), (code & 3) == GET ? 0x14000000 : 0x94000000)
+      arm64.fixup(a, assembly.BRANCH26, shared(a, code), kind == SET ? 0x94000000 : 0x14000000)
     }
-    if ((code & 3) == SET) { arm64.fixup(a, assembly.BRANCH26, s.spots[k] + 1, 0x14000000) }
+    if (kind == SET) { arm64.fixup(a, assembly.BRANCH26, s.spots[k] + 1, 0x14000000) }
     codes.push(code)
   }
 }
@@ -181,33 +197,36 @@ function stubs(mut a: schema.Code, codes: int[]) {
 }
 
 function stub(mut a: schema.Code, code: int) {
-  const kind = code & 3
-  const l = (code >> 2) & 31
-  const i = (code >> 7) & 31
-  const d = (code >> 29) & 31
-  const keep = (code >> 34) & arm64.POOL
+  const kind = code & 7
+  const l = (code >> 3) & 31
+  const i = (code >> 8) & 31
+  const at = (code >> 13) & 4095
+  const d = (code >> 30) & 31
+  const keep = (code >> 35) & arm64.POOL
   let saved: int[] = []
   for (let r = 0; r < 16; r += 1) {
     if (((keep >> r) & 1) != 0) { saved.push(r) }
   }
   assembly.place(a, shared(a, code))
-  if (kind != GET) { arm64.push(a, 30) }
+  const stops = kind == GET || kind == SPOT
+  if (!stops) { arm64.push(a, 30) }
   for (let k = 0; k < saved.length; k += 2) { cell(a, saved, k, 0xa9bf03e0, 0xf81f0fe0) }
-  if (kind == UNIQUE) {
+  if (kind == UNIQUE || kind == OWN) {
     arm64.push(a, 28)
-    arm64.push(a, l)
+    if (at != 0) { arm64.word(a, 0x91000011 | (at << 13) | (l << 5)) }
+    arm64.push(a, at != 0 ? 17 : l)
   } else {
     arm64.push(a, l)
-    if (i == 31) { arm64.move(a, 17, (code >> 12) & 4095) }
+    if (i == 31) { arm64.move(a, 17, at) }
     arm64.push(a, i == 31 ? 17 : i)
   }
-  if (kind == GET) {
-    arm64.call(a, "rt_list.get", 0)
+  if (stops) {
+    arm64.call(a, kind == GET ? "rt_list.get" : "rt_list.spot", 0)
     arm64.word(a, 0xd4200000)
     return
   }
-  if (kind == SET) { arm64.push(a, (code >> 24) & 31) }
-  arm64.call(a, kind == SET ? "rt_list.set" : "rt_share.unique", kind == SET ? 3 : 2)
+  if (kind == SET) { arm64.push(a, (code >> 25) & 31) }
+  arm64.call(a, kind == SET ? "rt_list.set" : kind == OWN ? "rt_share.own" : "rt_share.unique", kind == SET ? 3 : 2)
   const moved = kind != SET && (keep & 1) != 0
   if (moved) { arm64.word(a, 0xaa0003f0) }
   for (let k = ((saved.length + 1) >> 1) * 2 - 2; k >= 0; k -= 2) { cell(a, saved, k, 0xa8c103e0, 0xf84107e0) }

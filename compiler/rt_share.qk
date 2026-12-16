@@ -25,3 +25,9 @@ function unique(h: int, ptr: int): int {
   }
   return ptr
 }
+
+function own(h: int, at: int): int {
+  const ptr = unique(h, load(at))
+  store(at, ptr)
+  return ptr
+}

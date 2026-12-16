@@ -49,21 +49,16 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.dup(p)
     rebind(t, b, p, id)
   } else {
-    const key = fetch(t, b, p, id)
+    locate(t, b, p, id)
+    if (settled(t, b, id) < 0) {
+      ilist.call(p, access(t, b, id, "spot"), 2)
+    }
+    if (!keyed(t, b, id)) {
+      ilist.heap(p)
+      ilist.swap(p)
+    }
+    ilist.call(p, typekey.named("rt_share", "own"), 2)
     emitexpr.some(p, b.byNode[id].ty)
-    ilist.heap(p)
-    ilist.swap(p)
-    ilist.call(p, typekey.named("rt_share", "unique"), 2)
-    const held = ilist.temp(p)
-    ilist.dup(p)
-    ilist.save(p, held)
-    install(t, b, p, id, key)
-    ilist.load(p, held)
-    ilist.dup(p)
-    ilist.number(p, layout.SHARED)
-    ilist.binary(p, "+")
-    ilist.number(p, 0)
-    ilist.put(p)
   }
 }
 
@@ -135,7 +130,7 @@ function access(t: schema.Tree, b: schema.Table, id: int, verb: string): string 
     return typekey.named("rt_record", verb)
   }
   if (keyed(t, b, id)) {
-    return verb == "get" ? typekey.named("rt_lookup", "at") : typekey.named("rt_map", verb)
+    return verb == "set" ? "rt_map.set" : verb == "get" ? "rt_lookup.at" : "rt_lookup.spot"
   }
   return typekey.named("rt_list", verb)
 }

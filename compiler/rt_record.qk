@@ -8,6 +8,10 @@ function get(ptr: int, key: int): int {
   return load(ptr + layout.FIELDS + slot(ptr, key) * 8)
 }
 
+function spot(ptr: int, key: int): int {
+  return ptr + layout.FIELDS + slot(ptr, key) * 8
+}
+
 function set(ptr: int, key: int, value: int): int {
   return put(ptr, slot(ptr, key), value)
 }
