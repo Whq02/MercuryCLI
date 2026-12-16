@@ -41,6 +41,10 @@ function make(image: string, text: string, target: schema.Target): string uses f
     if (!HANDED.includes(door)) {
       return refused(door)
     }
+    const refusal = rules.judge("door", door)
+    if (refusal != "") {
+      return refusal
+    }
   }
   const made = targets.build(built.program, target)
   if (made.error != "") {

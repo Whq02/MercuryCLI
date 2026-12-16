@@ -44,7 +44,12 @@ door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files,
   const order = tools.order(part, "command") catch (e) {
     return dialog.result(part.id, e.why, true)
   }
-  const refusal = prompt(order.command, allowed, files.system())
+  const check = rules.command(order.command)
+  if (check.refusal != "") {
+    screen.error(visible(order.command))
+    return dialog.result(part.id, check.refusal, true)
+  }
+  const refusal = prompt(order.command, allowed || check.granted, files.system())
   if (refusal != "") {
     return dialog.result(part.id, refusal, true)
   }

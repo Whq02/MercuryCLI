@@ -85,6 +85,10 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
       if (adapter.trim() == "") {
         fail Refused { why: "pass the command of an installed debug adapter" }
       }
+      const check = rules.command(adapter)
+      if (check.refusal != "") {
+        fail Refused { why: check.refusal }
+      }
       launch = launching(program, texts(given, "args"))
       wanted = marks(given)
       const refusal = chat.approve(`debug adapter: ${adapter}\nlaunch: ${launch}`, allowed)

@@ -45,7 +45,7 @@ door function fileCall(part: dialog.Part): string uses files fails Refused | jso
 function run(name: string, given: json.Value): string uses files fails Refused {
   switch (name) {
     case "read":
-      return content(file(field(only(given, 1), "path")))
+      return content(narrow("read", file(field(only(given, 1), "path"))))
     case "write":
       return write(only(given, 2))
     case "replace":
@@ -107,6 +107,14 @@ function place(path: string): string fails Refused {
   return names.join("/")
 }
 
+function narrow(verb: string, path: string): string fails Refused {
+  const refusal = rules.judge(verb, path)
+  if (refusal != "") {
+    fail Refused { why: refusal }
+  }
+  return path
+}
+
 function file(path: string): string fails Refused {
   const inside = place(path)
   if (inside == "") {
@@ -122,28 +130,11 @@ function target(path: string): string fails Refused {
       fail Refused { why: `pass a path outside .git, not ${path}: .git holds the repository itself, and only git changes it` }
     }
   }
-  return inside
+  return narrow("write", inside)
 }
 
 function repository(name: string): bool {
-  let folded = ""
-  let at = 0
-  while (at < name.length) {
-    if (ignorable(name, at)) {
-      at += 3
-    } else if (name.charCodeAt(at) == 0xc4 && at + 1 < name.length && (name.charCodeAt(at + 1) == 0xb0 || name.charCodeAt(at + 1) == 0xb1)) {
-      folded += "i"
-      at += 2
-    } else {
-      folded += name[at]
-      at += 1
-    }
-  }
-  let end = folded.length
-  while (end > 0 && (folded[end - 1] == "." || folded[end - 1] == " ")) {
-    end -= 1
-  }
-  const stem = folded.slice(0, end).toLowerCase()
+  const stem = filenames.fold(name)
   if (stem == ".git") {
     return true
   }
@@ -156,16 +147,6 @@ function repository(name: string): bool {
     }
   }
   return true
-}
-
-function ignorable(name: string, at: int): bool {
-  if (at + 2 >= name.length) {
-    return false
-  }
-  const a = name.charCodeAt(at)
-  const b = name.charCodeAt(at + 1)
-  const c = name.charCodeAt(at + 2)
-  return (a == 0xe2 && b == 0x80 && ((c >= 0x8c && c <= 0x8f) || (c >= 0xaa && c <= 0xae))) || (a == 0xe2 && b == 0x81 && c >= 0xaa && c <= 0xaf) || (a == 0xef && b == 0xbb && c == 0xbf)
 }
 
 function content(path: string): string uses files fails Refused {
@@ -264,6 +245,9 @@ function folder(path: string, needle: string, mut found: string[]): bool uses fi
 }
 
 function lines(path: string, needle: string, mut found: string[]): bool uses files {
+  if (rules.judge("read", path) != "") {
+    return true
+  }
   try {
     const body = content(path)
     if (body.indexOf(needle) >= 0 && body.indexOf("\0") < 0) {

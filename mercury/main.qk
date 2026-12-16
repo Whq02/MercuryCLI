@@ -1,4 +1,4 @@
-const USAGE = "usage: mercury [--secrets DIR] [--ask] [--confine] [--login NAME] [--say TEXT] chat RECORD MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       quicksilver [--secrets DIR] login [NAME [--browser]]\n       quicksilver [--secrets DIR] logout NAME"
+const USAGE = "usage: mercury [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       quicksilver [--secrets DIR] login [NAME [--browser]]\n       quicksilver [--secrets DIR] logout NAME"
 
 function port(text: string): int {
   if (text.length == 0 || text.length > 5) {
@@ -48,6 +48,11 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (confining) {
     first += 1
   }
+  const ruling = first < argv.length && argv[first] == "--rules"
+  const book = first + 1
+  if (ruling) {
+    first += 2
+  }
   const login = first
   const joining = first < argv.length && argv[first] == "--login"
   if (joining) {
@@ -57,7 +62,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (once) {
     first += 2
   }
-  if (first > argv.length || (once && argv[first - 1] == "")) {
+  if (first > argv.length || (once && argv[first - 1] == "") || (ruling && argv[book] == "")) {
     screen.error(USAGE)
     return 2
   }
@@ -77,6 +82,13 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.error(USAGE)
     return 2
   }
+  if (ruling) {
+    const trouble = rules.load(argv[book])
+    if (trouble != "") {
+      screen.error(trouble)
+      return 2
+    }
+  }
   const help = args.length == 2 && args[0] == "login" && (args[1] == "--help" || args[1] == "-h")
   if (help || args.length == 1 && (args[0] == "--help" || args[0] == "-h")) {
     screen.print(USAGE)
@@ -89,10 +101,11 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
     screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
     screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
+    screen.print("--rules FILE: one rule per line: deny or grant, then read, write, shell or door, then a pattern (* matches any text). A grant makes an exception. Under --ask a command runs unasked only if the whole line and every simple command are granted. A door rule can only narrow what quick may use.")
     screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. Reopen a record with the option it was started with; --allow-commands, the old spelling of the default, reopens its records.")
     screen.print("/image PATH attaches a project image to the next message. /image clears it.")
     screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
-    screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask each command waits for the editor to allow it.")
+    screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask the editor is asked only about commands the rules and the current session have not decided.")
     return 0
   }
   if (args.length > 1 && args[0] == "acp") {
