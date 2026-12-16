@@ -1002,5 +1002,5 @@ function waiting(h: int): int {
   if ((syscall(PEEK_NAMED_PIPE, input, 0, 0, 0, cell, 0) & 0xffffffff) != 0) {
     return (load(cell) & 0xffffffff) > 0 ? 1 : 0
   }
-  return failure() == -109 || (syscall(WAIT, input, 0, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
+  return screen(0, cell, 0) < 0 || (syscall(WAIT, input, 0, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
 }
