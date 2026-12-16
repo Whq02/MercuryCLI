@@ -9,5 +9,5 @@ function choose(model: string): route.Target | null {
     default:
       return null
   }
-  return { family: "deepseek", wire: "completions", host: "api.deepseek.com", port: 443, path: "/chat/completions", model: id, auth: "bearer", variant: variant }
+  return { family: "deepseek", wire: "completions", host: "api.deepseek.com", port: 443, path: "/chat/completions", model: id, auth: "bearer", variant: "autotool+" + variant }
 }
