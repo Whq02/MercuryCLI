@@ -16,23 +16,23 @@ type Certificate = {
 }
 
 function parse(bytes: int[]): Certificate | null {
-  const top = items(bytes, 0, bytes.length)
-  if (tags(top) != "30") {
+  const top = der.read(bytes, 0, bytes.length)
+  if (top == null || top.tag != 0x30 || top.end != bytes.length) {
     return null
   }
-  const parts = items(bytes, top[0].start, top[0].end)
+  const parts = children(bytes, top)
   if (tags(parts) != "303003" || bytes[parts[2].start] != 0 || !identifier(bytes, parts[1])) {
     return null
   }
   const body = parts[0]
-  const fields = items(bytes, body.start, body.end)
+  const fields = children(bytes, body)
   const shape = tags(fields)
   if (shape != "023030303030" && shape != "a0023030303030" && shape != "a0023030303030a3") {
     return null
   }
   const v = shape.length > 12 ? 1 : 0
-  const times = items(bytes, fields[v + 3].start, fields[v + 3].end)
-  const spki = items(bytes, fields[v + 5].start, fields[v + 5].end)
+  const times = children(bytes, fields[v + 3])
+  const spki = children(bytes, fields[v + 5])
   if ((v == 1 && spell(bytes, body.start, fields[0].end) != "a003020102") || der.uint(bytes, fields[v]) == null) {
     return null
   }
@@ -54,7 +54,7 @@ function parse(bytes: int[]): Certificate | null {
       if (tags(pair) != "30") {
         return null
       }
-      const numbers = items(bytes, pair[0].start, pair[0].end)
+      const numbers = children(bytes, pair[0])
       if (tags(numbers) != "0202") {
         return null
       }
@@ -81,12 +81,12 @@ function parse(bytes: int[]): Certificate | null {
   }
   let extensions: Extension[] = []
   if (fields.length == 8) {
-    const wrap = items(bytes, fields[7].start, fields[7].end)
+    const wrap = children(bytes, fields[7])
     if (tags(wrap) != "30" || wrap[0].start == wrap[0].end) {
       return null
     }
     let seen: Map<string, bool> = new Map()
-    for (const one of items(bytes, wrap[0].start, wrap[0].end)) {
+    for (const one of children(bytes, wrap[0])) {
       const found = extension(bytes, one)
       if (found == null || seen.has(found.id)) {
         return null
@@ -96,7 +96,7 @@ function parse(bytes: int[]): Certificate | null {
     }
   }
   return {
-    tbs: bytes.slice(top[0].start, body.end),
+    tbs: bytes.slice(top.start, body.end),
     issuer: bytes.slice(fields[v + 1].end, fields[v + 2].end),
     subject: bytes.slice(fields[v + 3].end, fields[v + 4].end),
     notBefore: bytes.slice(fields[v + 3].start, times[0].end),
@@ -109,6 +109,31 @@ function parse(bytes: int[]): Certificate | null {
     algorithm: algorithm(spell(bytes, body.end, parts[1].end)),
     signature: bytes.slice(parts[2].start + 1, parts[2].end)
   }
+}
+
+function children(bytes: int[], parent: der.Item): der.Item[] {
+  const last = parent.end
+  if (parent.start < 0 || last > bytes.length || last - parent.start > 65536) {
+    return items(bytes, parent.start, last)
+  }
+  let out: der.Item[] = []
+  let at = parent.start
+  while (at < last) {
+    if (last - at < 2) { return [] }
+    let start = at + 2
+    let size = bytes[at + 1]
+    if (size == 129 && start < last) {
+      size = bytes[start]
+      start += 1
+    } else if (size == 130 && last - start >= 2) {
+      size = (bytes[start] << 8) | bytes[start + 1]
+      start += 2
+    } else if (size >= 128) { return [] }
+    if (size < 0 || size > last - start) { return [] }
+    out.push({ tag: bytes[at], start, end: start + size })
+    at = start + size
+  }
+  return out
 }
 
 function items(bytes: int[], at: int, end: int): der.Item[] {
