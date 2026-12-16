@@ -195,16 +195,45 @@ function parts(relative: int): int {
     const byte = i == size ? 47 : load8(text + i)
     if (byte == 47) {
       const length = i - start
-      if (length == 0 || length < 3 && load8(text + start) == 46 && load8(text + i - 1) == 46) {
+      if (length == 0 || load8(text + i - 1) == 46 || load8(text + i - 1) == 32 || reserved(text + start, length)) {
         return REFUSED
       }
       count += 1
       start = i + 1
-    } else if (byte == 0 || byte == 58 || byte == 92) {
+    } else if (byte < 32 || byte == 34 || byte == 42 || byte == 58 || byte == 60 || byte == 62 || byte == 63 || byte == 92 || byte == 124) {
       return REFUSED
     }
   }
   return count
+}
+
+function reserved(name: int, length: int): bool {
+  let end = 0
+  while (end < length && load8(name + end) != 46) {
+    end += 1
+  }
+  while (end > 0 && load8(name + end - 1) == 32) {
+    end -= 1
+  }
+  if (end == 3) {
+    return spells(name, 0x636f6e) || spells(name, 0x70726e) || spells(name, 0x617578) || spells(name, 0x6e756c)
+  }
+  if (end == 6 || end == 7) {
+    return spells(name, 0x636f6e) && (end == 6 ? spells(name + 3, 0x696e24) : spells(name + 3, 0x6f7574) && load8(name + 6) == 36)
+  }
+  if (end < 4 || end > 5 || !spells(name, 0x636f6d) && !spells(name, 0x6c7074)) {
+    return false
+  }
+  const c = load8(name + 3)
+  if (end == 4) {
+    return c >= 48 && c <= 57
+  }
+  const d = load8(name + 4)
+  return c == 0xc2 && (d == 0xb9 || d == 0xb2 || d == 0xb3)
+}
+
+function spells(at: int, code: int): bool {
+  return (load8(at) | 32) == code >> 16 && (load8(at + 1) | 32) == (code >> 8 & 0xff) && (load8(at + 2) | 32) == (code & 0xff)
 }
 
 function walk(h: int, block: int, root: int, relative: int, through: int, access: int): int {
