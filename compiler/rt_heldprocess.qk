@@ -102,7 +102,7 @@ function begin(h: int, command: int, vars: int, confined: int): int {
   if (process < 0) {
     return process
   }
-  const child = rt_heap.alloc(h, 40)
+  const child = rt_heap.alloc(h, 48)
   store(child, process)
   store(child + 8, rt_list.make(h, 1, 0))
   store(child + 16, rt_list.make(h, 1, 0))

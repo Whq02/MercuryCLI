@@ -73,6 +73,33 @@ function closeFrom(h: int, first: int): int {
   return 0
 }
 
+function park(h: int, id: int): int {
+  const child = rt_heldprocess.held(h, id)
+  if (child < 0 || rt_os.randomFill(child + 40, 8) != 0) {
+    return CLOSED
+  }
+  const token = (load(child + 40) & 0x3fffffffffffffff) | 0x4000000000000000
+  store(child + 40, token)
+  store(load(load(rt_job.handles(h)) + layout.DATA) + (id - rt_job.inside(h)) * 8 - 8, CLOSED)
+  add(h, h + layout.KEPT, -child)
+  return token
+}
+
+function resume(h: int, token: int): int {
+  const table = load(h + layout.KEPT)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 1; i >= 0; i -= 1) {
+      const native = load(data + i * 8)
+      if (native < 0 && (native & 15) == 0 && load(40 - native) == token) {
+        store(data + i * 8, CLOSED)
+        return open(h, native)
+      }
+    }
+  }
+  return CLOSED
+}
+
 function keep(h: int, id: int): int {
   const native = held(h, id)
   if (native < 0 || native >= rt_network.LISTENER) {

@@ -1,6 +1,7 @@
 const SECRET = 1
 const DRAW = 2
 const TYPED = 4
+const COMMAND = 8
 const CONTROL = 0x4000000000000000
 const PLAIN = 1
 const DOOR = 2
@@ -46,6 +47,7 @@ function controlled(m: Mark, c: int): Mark {
 }
 
 function origin(target: string): int {
+  if (target.length == 11 && target == "#shell.kept") { return COMMAND }
   if (target.length < 12 || target.charCodeAt(1) != 115) {
     return 0
   }
@@ -141,7 +143,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
       }
     }
   }
-  for (const source of [SECRET, TYPED, DRAW]) {
+  for (const source of [SECRET, TYPED, DRAW, COMMAND]) {
     if ((sources & source) != 0) {
       b.error = follow(t, b, f, graph, source)
       if (b.error != "") { return }
@@ -294,7 +296,7 @@ function leak(t: schema.Tree, mut f: Flow, id: int, data: int, why: string, call
   if (wire && f.kind[fn] == DOOR) { return }
   const mask = wire ? data : data | f.control
   if ((mask & SECRET) != 0 && (!wire || (f.live[fn] & SECRET) != 0) && f.error == "") {
-    f.error = diag.at(t, t.nodes[id].tok, refusal(t, fn, why, call, param))
+    f.error = diag.at(t, t.nodes[id].tok, f.source == COMMAND ? "keep a shell token in door memory and pass it only to shell.taken" : refusal(t, fn, why, call, param))
   }
   const old = wire ? f.sends[fn] : f.sinks[fn]
   const next = old | (mask & -2)
@@ -544,7 +546,7 @@ function call(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
     }
   }
   const door = doortable.called(t.doors, op).name != ""
-  const send = op == "#network.send" || op == "#network.send.timed"
+  const send = f.source != COMMAND && (op == "#network.send" || op == "#network.send.timed")
   if (door && kids.length == 1) { leak(t, f, id, 0, "argument", id, -1) }
   let args = f.empty
   let first = 0
@@ -552,7 +554,7 @@ function call(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
     const m = value(t, b, f, kids[i])
     if (i == 1) { first = m.data }
     if (!door || send && i == 2) { args = combine(args, m) }
-    if (door) { leak(t, f, kids[i], op == "#secrets.set" && i == 2 ? m.size : m.data, send && i == 2 ? "send" : "argument", id, -1) }
+    if (door && !(f.source == COMMAND && op == "#shell.taken")) { leak(t, f, kids[i], op == "#secrets.set" && i == 2 && f.source != COMMAND ? m.size : m.data, send && i == 2 ? "send" : "argument", id, -1) }
   }
   const source = origin(op)
   if (source != 0) { return scalar(source == f.source ? SECRET : 0) }
