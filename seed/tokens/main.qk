@@ -1,0 +1,33 @@
+function main(args: string[]): int needs files, screen {
+  let sources: schema.Source[] = []
+  for (const path of args) {
+    const text = files.read(path)
+    if (text == none) {
+      screen.error(`cannot read ${path}`)
+      return 1
+    }
+    let start = 0
+    let end = path.length
+    for (let i = 0; i < path.length; i += 1) {
+      if (path[i] == "/") {
+        start = i + 1
+        end = path.length
+      } else if (path[i] == ".") {
+        end = i
+      }
+    }
+    sources.push({ name: path.slice(start, end), path: path, text: text })
+  }
+  let tree = schema.empty(sources)
+  for (let unit = 0; unit < sources.length; unit += 1) {
+    lexer.scan(tree, unit)
+    if (tree.error != "") {
+      screen.error(tree.error)
+      return 1
+    }
+  }
+  for (const token of tree.tokens) {
+    screen.print(`${sources[token.unit].path}:${token.line}:${token.at} ${token.kind} ${token.text}`)
+  }
+  return 0
+}
