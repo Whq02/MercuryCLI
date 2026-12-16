@@ -14,9 +14,12 @@ function catalogue(): dialog.Tool[] {
   ]
 }
 
-door function invoke(part: dialog.Part): dialog.Part uses files, shell {
+function invoke(part: dialog.Part): dialog.Part uses files, shell {
   try {
-    return dialog.result(part.id, cut(run(part.name, json.parse(part.text))), false)
+    if (part.name == "shell") {
+      return dialog.result(part.id, cut(command(only(json.parse(part.text), 2))), false)
+    }
+    return dialog.result(part.id, fileCall(part), false)
   } catch (e: Refused) {
     return dialog.result(part.id, cut(e.why), true)
   } catch (e: json.BadJson) {
@@ -24,7 +27,11 @@ door function invoke(part: dialog.Part): dialog.Part uses files, shell {
   }
 }
 
-function run(name: string, given: json.Value): string uses files, shell fails Refused {
+door function fileCall(part: dialog.Part): string uses files fails Refused | json.BadJson {
+  return cut(run(part.name, json.parse(part.text)))
+}
+
+function run(name: string, given: json.Value): string uses files fails Refused {
   switch (name) {
     case "read":
       return content(place(field(only(given, 1), "path")))
@@ -34,8 +41,6 @@ function run(name: string, given: json.Value): string uses files, shell fails Re
       return replace(only(given, 3))
     case "search":
       return seek(only(given, 2))
-    case "shell":
-      return command(only(given, 2))
   }
   fail Refused { why: `call read, write, replace, search or shell, not ${name}` }
 }
