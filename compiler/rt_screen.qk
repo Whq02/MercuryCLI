@@ -1,0 +1,46 @@
+const CHUNK = 65536
+
+function line(h: int): int {
+  let state = load(h + layout.SCREEN)
+  if (state == 0) {
+    state = rt_heap.alloc(h, 32)
+    store(state + 16, CHUNK)
+    store(state + 24, rt_heap.alloc(h, CHUNK))
+    store(h + layout.SCREEN, state)
+  }
+  let start = load(state)
+  let end = load(state + 8)
+  let at = start
+  while (true) {
+    const data = load(state + 24)
+    while (at < end && load8(data + at) != 10) {
+      at += 1
+    }
+    if (at < end) {
+      store(state, at + 1)
+      store(state + 8, end)
+      const cut = at > start && load8(data + at - 1) == 13 ? at - 1 : at
+      return rt_text.from(h, data + start, cut - start)
+    }
+    if (start > 0) {
+      rt_bytes.copy(data, data + start, end - start)
+      end -= start
+      at = end
+      start = 0
+    }
+    const size = load(state + 16)
+    if (end == size) {
+      const wider = rt_heap.alloc(h, size * 2)
+      rt_bytes.copy(wider, data, end)
+      store(state + 16, size * 2)
+      store(state + 24, wider)
+    }
+    const got = rt_os.read(0, load(state + 24) + end, load(state + 16) - end)
+    if (got <= 0) {
+      store(state, 0)
+      store(state + 8, 0)
+      return end == 0 ? 0 : rt_text.from(h, load(state + 24), end)
+    }
+    end += got
+  }
+}

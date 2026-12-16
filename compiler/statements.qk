@@ -70,7 +70,9 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
     case tag.CALL_STMT:
       expressions.infer(t, b, s, ast.callStmtCall(t, id), "")
     case tag.FAIL_STMT:
-      const arm = failure(t, b, ast.failStmtTypeNode(t, id), s.module)
+      const named = ast.failStmtTypeNode(t, id)
+      const typeNode = named != -1 ? named : implied(t, b, s, ast.failStmtValue(t, id))
+      const arm = typeNode < 0 ? -1 : failure(t, b, typeNode, s.module)
       if (arm != -1) {
         b.byNode[id].ty = b.byNode[arm].ty
         b.byNode[id].ref = arm
@@ -169,22 +171,47 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   let joined = meld(null, flow(t, b, body), trial.narrow)
   let caught: Map<int, bool> = new Map()
   for (const handler of ast.tryStmtHandlers(t, id)) {
-    const arm = failure(t, b, ast.catchTypeNode(t, handler), s.module)
-    if (arm == -1 || caught.has(arm)) {
-      diag.reject(t, b, handler, "catch each failure type once in a try")
-      return
+    let keys: string[] = []
+    for (const listed of ast.catchTypes(t, handler)) {
+      const arm = failure(t, b, listed, s.module)
+      if (arm == -1 || caught.has(arm)) {
+        diag.reject(t, b, listed, "catch each failure type once in a try")
+        return
+      }
+      caught.set(arm, true)
+      b.byNode[listed].ty = b.byNode[arm].ty
+      b.byNode[listed].ref = arm
+      keys.push(b.byNode[arm].ty)
     }
-    caught.set(arm, true)
     let inner = entry
-    scopes.bind(t, b, inner, handler, b.byNode[arm].ty)
-    b.byNode[handler].ref = arm
-    const caught = ast.catchBody(t, handler)
-    walk(t, b, inner, caught)
-    joined = meld(joined, flow(t, b, caught), inner.narrow)
+    scopes.bind(t, b, inner, handler, keys.join(" or "))
+    const handled = ast.catchBody(t, handler)
+    walk(t, b, inner, handled)
+    joined = meld(joined, flow(t, b, handled), inner.narrow)
   }
   if (joined != null) {
     s.narrow = joined
   }
+}
+
+function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int): int {
+  const listed = ast.fnFailures(t, s.fn)
+  const kind = records.find(t, ast.recordLitEntries(t, value), "kind")
+  let chosen = -1
+  for (const each of listed) {
+    const decl = b.symbols.get(b.byNode[each].ty)
+    if (decl != null) {
+      const field = records.find(t, ast.armFields(t, ast.typeDeclArms(t, decl)[0]), "kind")
+      const label = field < 0 ? -1 : ast.fieldTypeNode(t, field)
+      if (listed.length == 1 || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, ast.entryValue(t, kind))) {
+        chosen = chosen == -1 ? each : -2
+      }
+    }
+  }
+  if (chosen < 0) {
+    diag.reject(t, b, value, "write fail Name { fields }, naming one type from fails")
+  }
+  return chosen
 }
 
 function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: string): int {

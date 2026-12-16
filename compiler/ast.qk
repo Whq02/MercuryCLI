@@ -434,14 +434,18 @@ function tryStmtHandlers(t: schema.Tree, id: int): int[] {
   return children.slice(1, children.length)
 }
 
-function makeCatch(mut t: schema.Tree, tok: int, name: string, typeNode: int, body: int): int {
-  return add(t, tag.CATCH, name, tok, [typeNode, body])
+function makeCatch(mut t: schema.Tree, tok: int, name: string, types: int[], body: int): int {
+  let children = types
+  children.push(body)
+  return add(t, tag.CATCH, name, tok, children)
 }
 
-function catchTypeNode(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
+function catchTypes(t: schema.Tree, id: int): int[] {
+  const children = t.nodes[id].kids
+  return children.slice(0, children.length - 1)
 }
 
 function catchBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
+  const children = t.nodes[id].kids
+  return children[children.length - 1]
 }

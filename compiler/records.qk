@@ -4,7 +4,7 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   if (entries.length > 0 && t.nodes[entries[0]].text == "...") {
     return update(t, b, s, entries, ty)
   }
-  if (expected == "" || typekey.form(typekey.plain(t, b, ty)) != typekey.NAMED) {
+  if (expected == "" || typekey.form(typekey.plain(t, b, ty)) != typekey.NAMED || ty.indexOf(" or ") > 0) {
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
     return ""
   }
@@ -116,6 +116,14 @@ function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: s
 }
 
 function armsOf(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int[] {
+  const split = ty.indexOf(" or ")
+  if (split > 0) {
+    let arms = armsOf(t, b, id, ty.slice(0, split))
+    for (const arm of armsOf(t, b, id, ty.slice(split + 4, ty.length))) {
+      arms.push(arm)
+    }
+    return arms
+  }
   const decl = bindings.symbol(t, b, id, ty)
   return decl < 0 ? [] : ast.typeDeclArms(t, decl)
 }

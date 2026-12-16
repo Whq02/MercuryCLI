@@ -24,7 +24,9 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
   if (kind == tag.TRY_STMT) {
     let inner = allowed
     for (const handler of ast.tryStmtHandlers(t, id)) {
-      inner.set(b.byNode[handler].ty, true)
+      for (const listed of ast.catchTypes(t, handler)) {
+        inner.set(b.byNode[listed].ty, true)
+      }
     }
     walk(t, b, fn, inner, ast.tryStmtBody(t, id))
     for (const handler of ast.tryStmtHandlers(t, id)) {
@@ -101,7 +103,7 @@ function doorFor(target: string): string {
   if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
     return "files"
   }
-  if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW) {
+  if (target == builtin.PRINT || target == builtin.ERROR || target == builtin.SHOW || target == builtin.LINE) {
     return "screen"
   }
   return ""

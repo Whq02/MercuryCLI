@@ -73,6 +73,8 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.INT], builtin.SLEEP, typekey.VOID)
     case "screen.write":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.SHOW, typekey.VOID)
+    case "screen.readLine":
+      return apply(t, b, s, id, op, [], builtin.LINE, typekey.optional(typekey.STRING))
     case "random.bytes":
       return apply(t, b, s, id, op, [typekey.INT], builtin.RANDOM, typekey.list(typekey.INT))
   }

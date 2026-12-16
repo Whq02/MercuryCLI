@@ -42,20 +42,28 @@ function functionDecl(mut t: schema.Tree): int {
     result = typeName(t)
   }
   const doors = doorList(t)
-  let failures: int[] = []
-  let going = syntax.eat(t, "fails")
-  while (going && t.error == "") {
-    const start = t.cursor
-    const spelling = plain(t)
-    failures.push(ast.makeTypeName(t, start, spelling))
-    going = syntax.eat(t, "|") || syntax.eat(t, ",")
+  let failed: int[] = []
+  if (syntax.eat(t, "fails")) {
+    failed = failures(t)
   }
   const body = stmtparse.block(t)
   const id = ast.makeFn(t, at, t.tokens[at].text, params, result, doors, body)
-  for (const failure of failures) {
+  for (const failure of failed) {
     ast.addFailure(t, id, failure)
   }
   return id
+}
+
+function failures(mut t: schema.Tree): int[] {
+  let found: int[] = []
+  let going = true
+  while (going && t.error == "") {
+    const start = t.cursor
+    const spelling = plain(t)
+    found.push(ast.makeTypeName(t, start, spelling))
+    going = syntax.eat(t, "|") || syntax.eat(t, ",")
+  }
+  return found
 }
 
 function parameters(mut t: schema.Tree): int {

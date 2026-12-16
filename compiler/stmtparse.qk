@@ -155,10 +155,7 @@ function result(mut t: schema.Tree): int {
 
 function failure(mut t: schema.Tree): int {
   const at = syntax.take(t)
-  if (syntax.sees(t, "{")) {
-    diag.bad(t, at, "write fail Name { fields }")
-  }
-  const typeNode = declparse.typeName(t)
+  const typeNode = syntax.sees(t, "{") ? -1 : declparse.typeName(t)
   const value = exprparse.expr(t)
   if (t.error == "" && t.nodes[value].tag != tag.RECORD_LIT) {
     diag.bad(t, at, "write fail Name { fields }")
@@ -185,10 +182,10 @@ function handler(mut t: schema.Tree): int {
   const spelling = syntax.text(t)
   const at = syntax.name(t)
   syntax.want(t, ":")
-  const typeNode = declparse.typeName(t)
+  const types = declparse.failures(t)
   syntax.want(t, ")")
   const body = block(t)
-  return ast.makeCatch(t, at, spelling, typeNode, body)
+  return ast.makeCatch(t, at, spelling, types, body)
 }
 
 function simple(mut t: schema.Tree): int {

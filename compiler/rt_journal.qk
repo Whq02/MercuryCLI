@@ -9,7 +9,7 @@ const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x9ffe
+const KNOWN = 0x1009ffe
 const WORD = 0x1740
 const SCALAR = 0xd80
 const QUIET = 0x1842
@@ -64,7 +64,7 @@ function begin(h: int, args: int, program: int): int {
 }
 
 function call(h: int, task: int, operation: int, a: int, b: int): int {
-  if ((operation & 15) != operation || marks(KNOWN, operation) == 0) {
+  if ((operation & 63) != operation || marks(KNOWN, operation) == 0) {
     return stop(0x203a64726f636572, 0x206e776f6e6b6e75, 0xa726f6f64, 21)
   }
   const j = load(h + STATE)
@@ -82,8 +82,17 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
       rt_job.interrupt(h, operation)
       return 0
     }
-    append(j, ask, size, 1 - marks(QUIET, operation))
-    const result = rt_door.perform(h, operation, a, b)
+    let result = 0
+    if (operation == 24) {
+      result = rt_door.perform(h, operation, a, b)
+      if (result == 0) {
+        return 0
+      }
+      append(j, ask, size, 0)
+    } else {
+      append(j, ask, size, 1 - marks(QUIET, operation))
+      result = rt_door.perform(h, operation, a, b)
+    }
     const kept = (result < 0 || marks(SCALAR, operation) != 0) ? rt_heap.box(h, result) : result
     const most = 24 + span(kept)
     const answer = rt_heap.alloc(h, most)

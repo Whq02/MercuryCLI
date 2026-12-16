@@ -16,6 +16,7 @@ const REFS_SHAPE = 32
 const MAP_INTS_SHAPE = 40
 const MAP_REFS_SHAPE = 48
 const BOX_SHAPE = 56
+const SCREEN = 88
 const STRING_TAG = -1
 const INTS_TAG = -2
 const REFS_TAG = -3

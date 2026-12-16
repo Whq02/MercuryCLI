@@ -244,6 +244,8 @@ function fault(operation: int): Interrupted {
       return { door: "clock", call: "sleep" }
     case 15:
       return { door: "screen", call: "write" }
+    case 24:
+      return { door: "screen", call: "readLine" }
   }
   return { door: "unknown", call: String(operation) }
 }

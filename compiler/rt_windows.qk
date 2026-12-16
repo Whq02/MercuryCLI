@@ -93,7 +93,7 @@ function randomFill(ptr: int, size: int): int {
 }
 
 function handle(fd: int): int {
-  if (fd == 1 || fd == 2) {
+  if (fd < 3) {
     return syscall(GET_STD_HANDLE, -10 - fd, 0, 0, 0, 0, 0)
   }
   return fd

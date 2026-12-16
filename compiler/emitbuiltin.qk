@@ -107,6 +107,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 12)
     case builtin.SHOW:
       door(t, b, p, id, 15)
+    case builtin.LINE:
+      door(t, b, p, id, 24)
   }
 }
 
