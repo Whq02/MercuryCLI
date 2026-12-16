@@ -52,8 +52,7 @@ function more(t: schema.Tree): bool {
   if (token.kind != tokenkind.ID) {
     return token.kind != tokenkind.EOF
   }
-  const last = t.tokens[t.cursor - 1]
-  return (last.kind == tokenkind.PUNCT && "+ - * / % & | ^ << >> == != === !== < <= > >= && || ! = += -= *= , ( [ { . ? :".indexOf(last.text) >= 0) || !fresh(t, token)
+  return !fresh(t, token)
 }
 
 function seen(t: schema.Tree): string {
