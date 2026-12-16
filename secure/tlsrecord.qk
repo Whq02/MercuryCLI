@@ -2,8 +2,6 @@ type Keys = { suite: int, secret: int[], key: int[], iv: int[], seq: int }
 
 type Content = { kind: int, data: int[] }
 
-type Verdict = { fault: int, kind: int, data: int[] }
-
 const LIMIT = 16384
 const TAG = 16
 const KEY = 32
@@ -99,33 +97,30 @@ function size(header: int[]): int {
   return 5 + ((header[3] << 8) | header[4])
 }
 
-function refused(fault: int): Verdict {
-  return { fault, kind: 0, data: [] }
-}
-
-function check(k: Keys, wire: int[]): Verdict {
-  const bad = refusal(wire)
-  if (bad >= 0) {
-    return refused(bad)
+function check(k: Keys, wire: int[], mut fault: int): Content | null {
+  fault = refusal(wire)
+  if (fault < 0 && wire.length != 5 + ((wire[3] << 8) | wire[4])) {
+    fault = 50
   }
-  if (wire.length != 5 + ((wire[3] << 8) | wire[4])) {
-    return refused(50)
+  if (fault < 0 && !active(k)) {
+    fault = bare(wire)
+    return fault >= 0 ? null : { kind: wire[0], data: wire.slice(5, wire.length) }
   }
-  if (!active(k)) {
-    const fault = bare(wire)
-    return fault >= 0 ? refused(fault) : { fault: -1, kind: wire[0], data: wire.slice(5, wire.length) }
+  if (fault < 0 && wire[0] != 23) {
+    fault = 10
   }
-  if (wire[0] != 23) {
-    return refused(10)
+  if (fault < 0 && k.seq == -1) {
+    fault = 80
   }
-  if (k.seq == -1) {
-    return refused(80)
+  if (fault >= 0) {
+    return null
   }
   const aad = wire.slice(0, 5)
   const body = wire.slice(5, wire.length)
   const inner = k.suite == 0x1303 ? chachapoly.open(k.key, nonce(k), aad, body) : aesgcm.open(k.key, nonce(k), aad, body)
   if (inner == null) {
-    return refused(20)
+    fault = 20
+    return null
   }
   let kind = 0
   let end = 0
@@ -135,11 +130,8 @@ function check(k: Keys, wire: int[]): Verdict {
     kind = kind ^ ((kind ^ b) & mask)
     end = end ^ ((end ^ i) & mask)
   }
-  const fault = misfit(kind, end)
-  if (fault >= 0) {
-    return refused(fault)
-  }
-  return { fault: -1, kind, data: inner.slice(0, end) }
+  fault = misfit(kind, end)
+  return fault >= 0 ? null : { kind, data: inner.slice(0, end) }
 }
 
 function bare(wire: int[]): int {
@@ -169,11 +161,8 @@ function hello(data: int[]): int[] | null {
 }
 
 function unplain(wire: int[]): Content | null {
-  const v = check(inactive(), wire)
-  if (v.fault >= 0) {
-    return null
-  }
-  return { kind: v.kind, data: v.data }
+  let fault = -1
+  return check(inactive(), wire, fault)
 }
 
 function seal(mut keys: Keys, kind: int, data: int[]): int[] | null {
@@ -196,15 +185,15 @@ function open(mut keys: Keys, wire: int[]): Content | null {
   if (!active(keys)) {
     return null
   }
-  const v = check(keys, wire)
-  if (v.fault >= 0) {
-    return null
+  let fault = -1
+  const content = check(keys, wire, fault)
+  if (content != null) {
+    keys.seq += 1
   }
-  keys.seq += 1
-  return { kind: v.kind, data: v.data }
+  return content
 }
 
 function alert(keys: Keys, wire: int[]): int {
-  const v = check(keys, wire)
-  return v.fault >= 0 ? v.fault : 80
+  let fault = -1
+  return check(keys, wire, fault) == null ? fault : 80
 }
