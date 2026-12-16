@@ -140,8 +140,13 @@ function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
 }
 
 function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): string {
-  const args = ast.callArguments(t, id)
   const options = keys == LIMITS ? "{ timeout: ms }" : keys == " env " ? "{ env: vars }" : "{ timeout: ms, env: vars }"
+  const unnamed = row.env ? named(t, id) : -1
+  if (unnamed >= 0) {
+    diag.reject(t, b, unnamed, `write { command, ${options.slice(2, options.length)} here`)
+    return row.gives
+  }
+  const args = ast.callArguments(t, id)
   b.byNode[id].target = "#" + op
   if (args.length == 0 || args.length > 2) {
     overloads.refuse(t, b, id, overloads.optional(op, row.takes, options, "#" + op, row.gives))
@@ -164,6 +169,28 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     }
   }
   return row.gives
+}
+
+function named(mut t: schema.Tree, id: int): int {
+  const kids = t.nodes[id].kids
+  if (kids.length != 2 || t.nodes[kids[1]].tag != tag.RECORD_LIT) {
+    return -1
+  }
+  let rest: int[] = []
+  let command = -1
+  for (const each of t.nodes[kids[1]].kids) {
+    if (command < 0 && t.nodes[each].text == "command") {
+      command = t.nodes[each].kids[0]
+    } else {
+      rest.push(each)
+    }
+  }
+  if (command < 0) {
+    return kids[1]
+  }
+  t.nodes[kids[1]].kids = rest
+  t.nodes[id].kids = rest.length == 0 ? [kids[0], command] : [kids[0], command, kids[1]]
+  return -1
 }
 
 function fits(t: schema.Tree, id: int, keys: string): bool {

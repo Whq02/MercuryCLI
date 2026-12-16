@@ -295,6 +295,11 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   const folded = paired || row.ask != ""
   const subject = row.raiser == "" || args.length == 0 ? -1 : ilist.temp(p)
   const last = row.last && args.length > 1 ? ilist.temp(p) : -1
+  const value = paired && args.length > 1 ? methods.limit(t, args[1]) : -1
+  const vars = paired && row.env && args.length > 1 ? methods.environment(t, args[1]) : -1
+  const sooner = vars >= 0 && vars < value ? ahead(t, b, p, vars, args) : -1
+  const held = ahead(t, b, p, value, args)
+  const kept = sooner >= 0 ? sooner : ahead(t, b, p, vars, args)
   ilist.heap(p)
   if (row.call == "") {
     ilist.number(p, row.word)
@@ -315,16 +320,18 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     }
   }
   if (paired) {
-    const value = args.length > 1 ? methods.limit(t, args[1]) : -1
-    const vars = row.env && args.length > 1 ? methods.environment(t, args[1]) : -1
-    const early = vars >= 0 && value >= 0 && vars < value ? ilist.temp(p) : -1
-    if (early >= 0) {
+    const early = kept >= 0 ? kept : vars >= 0 && value >= 0 && vars < value ? ilist.temp(p) : -1
+    if (early >= 0 && kept < 0) {
       emitexpr.value(t, b, p, vars)
       ilist.save(p, early)
     }
     ilist.heap(p)
     if (value >= 0) {
-      emitexpr.value(t, b, p, value)
+      if (held >= 0) {
+        ilist.load(p, held)
+      } else {
+        emitexpr.value(t, b, p, value)
+      }
       if (row.subject == 1 && subject >= 0) {
         ilist.dup(p)
         ilist.save(p, subject)
@@ -385,6 +392,16 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   if (row.then != "") {
     ilist.call(p, row.then, 1)
   }
+}
+
+function ahead(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, args: int[]): int {
+  if (id < 0 || id > args[0]) {
+    return -1
+  }
+  const slot = ilist.temp(p)
+  emitexpr.value(t, b, p, id)
+  ilist.save(p, slot)
+  return slot
 }
 
 function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, handler: int) {
