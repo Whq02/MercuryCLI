@@ -69,8 +69,8 @@ function byte(mut a: schema.Code, value: int) {
   a.size += 1
 }
 
-function at(a: schema.Code, i: int): int {
-  return (a.words[i >> 2] >> (8 * (i & 3))) & 255
+function at(code: schema.Code, i: int): int {
+  return (code.words[i >> 2] >> (8 * (i & 3))) & 255
 }
 
 function set(mut a: schema.Code, i: int, value: int) {
