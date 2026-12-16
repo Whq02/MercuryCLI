@@ -667,7 +667,7 @@ function kind(h: int, linux: int, fd: int): int {
 
 function describe(h: int, linux: int, fd: int): int {
   const buffer = rt_heap.alloc(h, STAT)
-  const done = linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : retry(LINUX_STATX, fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_KIND, buffer)
+  const done = linux == 0 ? retry(MAC_STAT, fd, buffer, 0, 0, 0) : retry(LINUX_STATX, fd, buffer + STAT - 8, LINUX_EMPTY, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
 }
 
@@ -738,31 +738,29 @@ function away(h: int, linux: int, fd: int, path: int): bool {
   if (mark(linux, found) != FILE) {
     return true
   }
-  const cut = base(path)
-  const named = seen(h, linux, path + layout.TEXT, false)
-  if (named >= 0 && device(linux, named) == device(linux, found) && inode(linux, named) == inode(linux, found)) {
-    const folder = rt_heap.alloc(h, cut + 2)
-    store8(folder, 46)
-    rt_bytes.copy(folder, path + layout.TEXT, cut)
-    const there = seen(h, linux, folder, true)
-    return there >= 0 && settled(h, linux, there, folder) && (links(linux, found) == 1 || unlinked(h, linux, found))
+  if (!holds(h, linux, found, path)) {
+    const where = whereabouts(h, linux, fd, linux == 0 ? 1024 : 4096)
+    if (where < 0 || !holds(h, linux, found, where)) {
+      return false
+    }
   }
-  const where = whereabouts(h, linux, fd, linux == 0 ? 1024 : 4096)
-  if (where < 0) {
-    return false
-  }
-  const end = base(where)
-  const folder = rt_heap.alloc(h, end + 1)
-  rt_bytes.copy(folder, where + layout.TEXT, end)
-  const named = seen(h, linux, where + layout.TEXT, false)
-  const there = seen(h, linux, folder, true)
-  if (named < 0 || there < 0 || device(linux, named) != device(linux, found) || inode(linux, named) != inode(linux, found)) {
-    return false
-  }
-  return homeless(h, linux, there, where + layout.TEXT, end > 1 ? end - 1 : 0) && (links(linux, found) == 1 || unlinked(h, linux, found))
+  return links(linux, found) == 1 || unlinked(h, linux, found)
 }
 
-function settled(h: int, linux: int, there: int, folder: int): bool {
+function holds(h: int, linux: int, found: int, path: int): bool {
+  const cut = base(path)
+  const dir = parent(h, linux, path, cut)
+  if (dir < 0) {
+    return false
+  }
+  const named = look(h, linux, dir, path + layout.TEXT + cut)
+  const there = describe(h, linux, dir)
+  const fair = named >= 0 && there >= 0 && device(linux, named) == device(linux, found) && inode(linux, named) == inode(linux, found) && settled(h, linux, there, dir)
+  rt_os.close(dir)
+  return fair
+}
+
+function settled(h: int, linux: int, there: int, dir: int): bool {
   const block = guard(h)
   if (marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE)) {
     return false
@@ -774,14 +772,8 @@ function settled(h: int, linux: int, there: int, folder: int): bool {
       return true
     }
   }
-  const dir = rooted(h, linux, folder)
-  if (dir < 0) {
-    return false
-  }
-  const opened = describe(h, linux, dir)
   const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
-  rt_os.close(dir)
-  if (opened < 0 || where < 0 || device(linux, opened) != device(linux, there) || inode(linux, opened) != inode(linux, there) || !homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))) {
+  if (where < 0 || !homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))) {
     return false
   }
   if (linux == 0 || (load(there) & 0x80) != 0) {
