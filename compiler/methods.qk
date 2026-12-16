@@ -83,7 +83,7 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
     case "network.open":
       return apply(t, b, s, id, op, [typekey.STRING, typekey.INT, typekey.INT], builtin.OPEN, typekey.INT)
     case "network.send":
-      return apply(t, b, s, id, op, [typekey.INT, typekey.list(typekey.INT)], builtin.SEND, typekey.INT)
+      return ast.callArguments(t, id).length == 3 ? apply(t, b, s, id, op, [typekey.INT, typekey.list(typekey.INT), typekey.INT], builtin.SEND_TIMED, typekey.INT) : apply(t, b, s, id, op, [typekey.INT, typekey.list(typekey.INT)], builtin.SEND, typekey.INT)
     case "network.receive":
       return apply(t, b, s, id, op, [typekey.INT, typekey.INT, typekey.INT], builtin.RECEIVE, typekey.list(typekey.INT))
     case "network.close":

@@ -286,6 +286,26 @@ function netSend(fd: int, ptr: int, size: int): int {
   return moved(syscall(SEND, fd, ptr, size, 0, 0, 0))
 }
 
+function netWrite(h: int, fd: int, ptr: int, size: int, limit: int): int {
+  if (limit <= 0) {
+    return -110
+  }
+  const waited = ready(h, fd, limit, 1)
+  if (waited < 0) {
+    return waited
+  }
+  const mode = rt_heap.alloc(h, 8)
+  store(mode, 1)
+  const loose = moved(syscall(IOCTL_SOCKET, fd, 0x8004667e, mode, 0, 0, 0))
+  if (loose < 0) {
+    return loose
+  }
+  const sent = moved(syscall(SEND, fd, ptr, size, 0, 0, 0))
+  store(mode, 0)
+  const held = moved(syscall(IOCTL_SOCKET, fd, 0x8004667e, mode, 0, 0, 0))
+  return sent == -10035 ? 0 : sent < 0 || held >= 0 ? sent : held
+}
+
 function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
   const waited = ready(h, fd, limit, 0)
   if (waited < 0) {

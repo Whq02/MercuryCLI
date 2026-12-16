@@ -183,6 +183,20 @@ function netSend(fd: int, ptr: int, size: int): int {
   return sent == -35 ? -110 : sent
 }
 
+function netWrite(h: int, fd: int, ptr: int, size: int, limit: int): int {
+  const ready = poll(h, fd, 4, limit)
+  if (ready < 0) {
+    return ready
+  }
+  const loose = syscall(92, fd, 4, 4, 0, 0, 0)
+  if (loose < 0) {
+    return loose
+  }
+  const sent = syscall(133, fd, ptr, size, 0, 0, 0)
+  const held = syscall(92, fd, 4, 0, 0, 0, 0)
+  return sent == -35 || sent == -4 ? 0 : sent < 0 || held >= 0 ? sent : held
+}
+
 function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
   const ready = poll(h, fd, 1, limit)
   return ready < 0 ? ready : retry(29, fd, ptr, size)

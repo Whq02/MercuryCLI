@@ -140,7 +140,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.OPEN:
       door(t, b, p, id, 7)
     case builtin.SEND:
-      door(t, b, p, id, 8)
+      send(t, b, p, id)
+    case builtin.SEND_TIMED:
+      send(t, b, p, id)
     case builtin.RECEIVE:
       door(t, b, p, id, 9)
     case builtin.CLOSE:
@@ -251,6 +253,28 @@ function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   runtime(p, "rt_door", "pair", 3)
   enter(p, needs.raiser(b.byNode[id].target), subject, limit)
   runtime(p, "rt_process", "output", 1)
+}
+
+function send(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = ast.callArguments(t, id)
+  const subject = ilist.temp(p)
+  const limit = args.length == 3 ? ilist.temp(p) : -1
+  ilist.heap(p)
+  ilist.number(p, 8)
+  emitexpr.value(t, b, p, args[0])
+  ilist.dup(p)
+  ilist.save(p, subject)
+  ilist.heap(p)
+  emitexpr.value(t, b, p, args[1])
+  if (limit < 0) {
+    ilist.number(p, 0x7fffffffffffffff)
+  } else {
+    emitexpr.value(t, b, p, args[2])
+    ilist.dup(p)
+    ilist.save(p, limit)
+  }
+  runtime(p, "rt_door", "sending", 3)
+  enter(p, needs.raiser(b.byNode[id].target), subject, limit)
 }
 
 function enter(mut p: schema.Piece, raiser: string, subject: int, limit: int) {

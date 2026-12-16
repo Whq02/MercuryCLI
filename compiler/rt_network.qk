@@ -1,5 +1,6 @@
 const CHUNK = 65536
 const LONGEST = 0x7fffffff
+const NEVER = 0x7fffffffffffffff
 
 function open(h: int, host: int, port: int, limit: int): int {
   const size = load(host + layout.LENGTH)
@@ -13,11 +14,15 @@ function open(h: int, host: int, port: int, limit: int): int {
   return fd < 0 ? fd : rt_handles.issue(h, fd)
 }
 
-function send(h: int, fd: int, bytes: int): int {
+function send(h: int, fd: int, bytes: int, limit: int): int {
   const native = rt_handles.find(h, fd)
   if (native < 0) {
     return native
   }
+  if (limit < 1) {
+    return -110
+  }
+  const end = limit == NEVER ? 0 : rt_os.now(h) + (limit < LONGEST ? limit : LONGEST)
   const size = load(bytes + layout.LENGTH)
   const words = load(bytes + layout.DATA)
   const raw = rt_heap.alloc(h, size)
@@ -26,8 +31,9 @@ function send(h: int, fd: int, bytes: int): int {
   }
   let done = 0
   while (done < size) {
-    const sent = rt_os.netSend(native, raw + done, size - done < CHUNK ? size - done : CHUNK)
-    if (sent <= 0) {
+    const piece = size - done < CHUNK ? size - done : CHUNK
+    const sent = limit == NEVER ? rt_os.netSend(native, raw + done, piece) : rt_os.netWrite(h, native, raw + done, piece, end - rt_os.now(h))
+    if (sent < 0 || sent == 0 && limit == NEVER) {
       return sent == 0 ? -9 : sent
     }
     done += sent

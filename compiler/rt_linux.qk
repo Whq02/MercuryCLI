@@ -247,6 +247,7 @@ const IN_PROGRESS = -115
 const AGAIN = -11
 const STEADY = 1
 const NO_SIGNAL = 0x4000
+const DONT_WAIT = 0x40
 const SEND_LIMIT = 21
 const RECEIVE_LIMIT = 20
 const SOCKET_LEVEL = 1
@@ -259,6 +260,20 @@ const CONNECT = 0xcb002a
 const SOCKET = 0xc60029
 function netSend(fd: int, ptr: int, size: int): int {
   return timed(retrying(SEND, fd, ptr, size, NO_SIGNAL))
+}
+
+function netWrite(h: int, fd: int, ptr: int, size: int, limit: int): int {
+  if (limit <= 0) {
+    return EXPIRED
+  }
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, fd | WRITABLE)
+  const ready = retrying(POLL, cell, 1, span(h, limit, 1000000), 0)
+  if (ready <= 0) {
+    return ready == 0 ? EXPIRED : ready
+  }
+  const sent = retrying(SEND, fd, ptr, size, NO_SIGNAL | DONT_WAIT)
+  return sent == AGAIN ? 0 : sent
 }
 
 function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
@@ -318,6 +333,7 @@ const EXECUTE = 0xdd003b
 const PIDFD = 0x1b201b2
 const POLL = 0x49010f
 const READABLE = 0x100000000
+const WRITABLE = 0x400000000
 const KILL = 0x81003e
 const REAP = 0x104003d
 const CONTROL = 0x190048

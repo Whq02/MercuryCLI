@@ -33,6 +33,13 @@ function pair(h: int, first: int, second: int): int {
   return cell
 }
 
+function sending(h: int, bytes: int, limit: int): int {
+  const ask = rt_list.make(h, 1, 2)
+  rt_list.push(h, ask, bytes)
+  rt_list.push(h, ask, rt_heap.box(h, limit))
+  return ask
+}
+
 function perform(h: int, operation: int, a: int, b: int): int {
   switch (operation) {
     case READ:
@@ -50,7 +57,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case OPEN:
       return rt_network.open(h, a, load(b), load(b + 8))
     case SEND:
-      return rt_network.send(h, a, b)
+      return rt_network.send(h, a, rt_list.get(b, 0), rt_heap.unbox(rt_list.get(b, 1)))
     case RECEIVE:
       return rt_network.receive(h, a, load(b), load(b + 8))
     case CLOSE:
