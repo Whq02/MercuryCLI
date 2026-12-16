@@ -35,11 +35,11 @@ function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[])
     return false
   }
   const check = p256.reduce(x, n)
-  let difference = check.length ^ r.length
+  let mismatch = check.length ^ r.length
   for (let i = 0; i < r.length && i < check.length; i += 1) {
-    difference = difference | (check[i] ^ r[i])
+    mismatch = mismatch | (check[i] ^ r[i])
   }
-  return difference == 0
+  return mismatch == 0
 }
 
 function scalar(bytes: int[], item: der.Item, n: int[]): int[] | null {
