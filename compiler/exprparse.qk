@@ -72,7 +72,7 @@ function postfix(mut t: schema.Tree, atom: int): int {
       diag.bad(t, tok, "after ?. write ?. again, or check for null first")
     }
     if (op == "(") {
-      const values = items(t)
+      const values = atoms.items(t, ")")
       left = ast.makeCall(t, t.nodes[left].tok, left, values)
     } else if (op == "[") {
       const offset = expr(t)
@@ -87,19 +87,6 @@ function postfix(mut t: schema.Tree, atom: int): int {
     op = ahead(t)
   }
   return left
-}
-
-function items(mut t: schema.Tree): int[] {
-  let out: int[] = []
-  while (t.error == "" && !syntax.eat(t, ")")) {
-    const tok = t.cursor
-    out.push(syntax.eat(t, "...") ? ast.makeEntry(t, tok, "...", expr(t)) : expr(t))
-    if (!syntax.eat(t, ",")) {
-      syntax.want(t, ")")
-      return out
-    }
-  }
-  return out
 }
 
 function ahead(t: schema.Tree): string {
