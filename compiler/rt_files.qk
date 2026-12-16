@@ -26,32 +26,20 @@ function drain(h: int, fd: int): int {
 }
 
 function take(h: int, fd: int): int {
-  let piece = 0
-  let fill = CHUNK
+  let room = CHUNK
+  let text = rt_text.make(h, room)
   let size = 0
   let got = 1
   while (got > 0) {
-    if (fill == CHUNK) {
-      const fresh = rt_heap.alloc(h, CHUNK + 8)
-      store(fresh, piece)
-      piece = fresh
-      fill = 0
+    if (size == room) {
+      text = rt_heap.resize(h, text, layout.TEXT + room + 1, layout.TEXT + room * 2 + 1)
+      room *= 2
     }
-    got = rt_os.read(fd, piece + 8 + fill, CHUNK - fill)
-    fill += got
-    size += got
+    got = rt_os.read(fd, text + layout.TEXT + size, room - size)
+    size += got > 0 ? got : 0
   }
-  if (got < 0) {
-    return got
-  }
-  const text = rt_text.make(h, size)
-  while (piece != 0) {
-    size -= fill
-    rt_bytes.copy(text + layout.TEXT + size, piece + 8, fill)
-    piece = load(piece)
-    fill = CHUNK
-  }
-  return text
+  store(text + layout.LENGTH, size)
+  return got < 0 ? got : text
 }
 
 function write(h: int, path: int, text: int): int {
@@ -110,13 +98,20 @@ function program(h: int, path: int, list: int): int {
   let failed = 0
   let done = 0
   while (failed == 0 && done < count) {
-    let part = 0
-    while (part < CHUNK && done < count) {
-      store8(buffer + part, load(words + 8 * done))
-      part += 1
-      done += 1
+    const part = count - done < CHUNK ? count - done : CHUNK
+    let at = 0
+    while (at < part) {
+      const from = words + 8 * (done + at)
+      if (part - at < 8) {
+        store8(buffer + at, load(from))
+        at += 1
+      } else {
+        store(buffer + at, (load(from) & 255) | (load(from + 8) & 255) << 8 | (load(from + 16) & 255) << 16 | (load(from + 24) & 255) << 24 | (load(from + 32) & 255) << 32 | (load(from + 40) & 255) << 40 | (load(from + 48) & 255) << 48 | load(from + 56) << 56)
+        at += 8
+      }
     }
     failed = rt_stream.send(fd, buffer, part)
+    done += part
   }
   const closed = rt_os.close(fd)
   return failed != 0 ? failed : closed
