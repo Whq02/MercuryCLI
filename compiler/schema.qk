@@ -2,7 +2,7 @@ type Source = { name: string, path: string, text: string, supplied: bool }
 
 type Token = { kind: string, text: string, unit: int, line: int, at: int }
 
-type Node = { tag: string, text: string, tok: int, kids: int[] }
+type Node = { tag: string, text: string, tok: int, kids: int[], name: int }
 
 type Tree = {
   files: Source[],
@@ -13,7 +13,8 @@ type Tree = {
   nodes: Node[],
   roots: int[],
   cursor: int,
-  error: string
+  error: string,
+  names: names.Table
 }
 
 type Scan = { unit: int, src: string, pos: int, line: int }
@@ -76,5 +77,5 @@ type Image = { bytes: int[], error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), target: target, tokens: [], nodes: [], roots: [], cursor: 0, error: "" }
+  return { files: files, catalog: "", index: shelf.empty(), target: target, tokens: [], nodes: [], roots: [], cursor: 0, error: "", names: names.empty() }
 }

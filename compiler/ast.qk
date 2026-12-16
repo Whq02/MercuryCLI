@@ -1,6 +1,6 @@
 function add(mut t: schema.Tree, kind: string, text: string, tok: int, kids: int[]): int {
   const id = t.nodes.length
-  t.nodes.push({ tag: kind, text: text, tok: tok, kids: kids })
+  t.nodes.push({ tag: kind, text: text, tok: tok, kids: kids, name: names.span(t, text, 0, text.length) })
   return id
 }
 
