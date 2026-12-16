@@ -9,8 +9,7 @@ function primary(mut t: schema.Tree): int {
     return template(t)
   }
   if (kind == tokenkind.NUMBER) {
-    syntax.take(t)
-    return ast.makeInteger(t, tok, word)
+    return number(t, -1)
   }
   if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
     return ast.makeBoolLit(t, tok, word)
@@ -43,6 +42,40 @@ function primary(mut t: schema.Tree): int {
   }
   diag.bad(t, tok, "write an expression here")
   return -1
+}
+
+function number(mut t: schema.Tree, sign: int): int {
+  const tok = syntax.take(t)
+  const text = t.tokens[tok].text
+  const hex = text.startsWith("0x")
+  const least = -9223372036854775807 - (sign < 0 ? 0 : 1)
+  let n = 0
+  let fits = true
+  let gap = true
+  let i = hex ? 2 : 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    const d = c < 58 ? c - 48 : (c | 32) - 87
+    if (c == 95 && !gap) {
+      gap = true
+    } else if (d >= 0 && d < (hex ? 16 : 10)) {
+      fits = fits && (hex ? n >> 60 == 0 : n >= (least + d) / 10)
+      n = hex ? n * 16 + d : n * 10 - d
+      gap = false
+    } else {
+      break
+    }
+    i += 1
+  }
+  const unit = text.slice(i, text.length)
+  const scale = unit == "" ? 1 : hex ? 0 : unit == "ms" ? 1 : unit == "s" ? 1000 : unit == "m" ? 60000 : unit == "h" ? 3600000 : 0
+  if (gap || scale == 0) {
+    diag.bad(t, tok, "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h")
+  } else if (!fits || !hex && n < least / scale) {
+    diag.bad(t, tok, hex ? "write at most 16 hex digits" : "write an int from -9223372036854775808 to 9223372036854775807")
+  }
+  const value = hex ? -n : n * scale
+  return ast.makeInteger(t, sign < 0 ? tok : sign, String(sign < 0 ? -value : value))
 }
 
 function literal(mut t: schema.Tree): int {

@@ -55,16 +55,13 @@ function stringValue(mut p: schema.Piece, text: string) {
   ilist.call(p, "rt_text.from", 3)
 }
 
-function integer(spelling: string): int {
-  const radix = spelling.startsWith("0x") ? 16 : 10
+function integer(text: string): int {
+  const negative = text.startsWith("-")
   let n = 0
-  for (let i = radix == 16 ? 2 : 0; i < spelling.length; i += 1) {
-    const c = spelling.charCodeAt(i)
-    if (c != 95) {
-      n = n * radix + (c <= 57 ? c - 48 : (c | 32) - 87)
-    }
+  for (let i = negative ? 1 : 0; i < text.length; i += 1) {
+    n = n * 10 + 48 - text.charCodeAt(i)
   }
-  return n
+  return negative ? n : -n
 }
 
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

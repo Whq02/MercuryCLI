@@ -5,6 +5,11 @@ function main(args: string[]): int uses files, screen {
     screen.error("usage: quick [--target NAME] OUTPUT PROGRAM.qk ...")
     return 1
   }
+  const output = args[first]
+  if (source(output)) {
+    screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
+    return 1
+  }
   const name = flagged ? args[1] : "macos-arm64"
   const target = targets.choose(name)
   if (target == null) {
@@ -45,6 +50,11 @@ function main(args: string[]): int uses files, screen {
     screen.error(image.error)
     return 1
   }
-  files.writeProgram(args[first], image.bytes)
+  files.writeProgram(output, image.bytes)
   return 0
+}
+
+function source(path: string): bool {
+  const n = path.length
+  return n > 2 && path[n - 3] == "." && (path.charCodeAt(n - 2) | 32) == 113 && (path.charCodeAt(n - 1) | 32) == 107
 }

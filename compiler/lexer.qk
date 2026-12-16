@@ -30,15 +30,10 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
       }
       pos = l.pos
     } else if (word(c)) {
-      while (pos < src.length && word(src.charCodeAt(pos))) {
+      while (pos < src.length && (word(src.charCodeAt(pos)) || c < 58 && src.charCodeAt(pos) == 46 && pos + 1 < src.length && word(src.charCodeAt(pos + 1)))) {
         pos += 1
       }
-      const text = src.slice(start, pos)
-      push(t, l, c < 58 ? tokenkind.NUMBER : tokenkind.ID, text, start, l.line)
-      if (c < 58 && !numeral(text)) {
-        diag.bad(t, t.tokens.length - 1, "write decimal or 0x hex digits with _ only between digits")
-        return
-      }
+      push(t, l, c < 58 ? tokenkind.NUMBER : tokenkind.ID, src.slice(start, pos), start, l.line)
     } else if (c == 125 && depth == 0 && interpolation) {
       l.pos = pos
       return
@@ -69,17 +64,4 @@ function push(mut t: schema.Tree, mut l: schema.Scan, kind: string, text: string
 
 function word(c: int): bool {
   return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
-}
-
-function numeral(text: string): bool {
-  const hex = text.startsWith("0x")
-  let last = 95
-  for (let i = hex ? 2 : 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (c == 95 ? last == 95 : c > 57 && !(hex && (c | 32) >= 97 && (c | 32) <= 102)) {
-      return false
-    }
-    last = c
-  }
-  return last != 95
 }

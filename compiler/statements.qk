@@ -2,8 +2,9 @@ function check(t: schema.Tree, mut b: schema.Table) {
   for (const id of t.roots) {
     if (t.nodes[id].tag == tag.FN && b.error == "") {
       let s = scopes.begin(t, b, id)
-      walk(t, b, s, ast.fnBody(t, id))
-      if (ast.fnResult(t, id) != -1 && (flow(t, ast.fnBody(t, id)) & 1) == 1) {
+      const body = ast.fnBody(t, id)
+      walk(t, b, s, body)
+      if (ast.fnResult(t, id) != -1 && (flow(t, b, body) & 1) == 1) {
         diag.reject(t, b, id, "end every path through this function with a return or a fail")
       }
     }
@@ -110,9 +111,11 @@ function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
   expressions.infer(t, b, s, condition, typekey.BOOL)
   let yes = scopes.branch(t, b, s, condition, true)
   let no = scopes.branch(t, b, s, condition, false)
-  walk(t, b, yes, ast.ifStmtThenBody(t, id))
-  walk(t, b, no, ast.ifStmtElseBody(t, id))
-  const joined = meld(meld(null, flow(t, ast.ifStmtThenBody(t, id)), yes.narrow), flow(t, ast.ifStmtElseBody(t, id)), no.narrow)
+  const yesBody = ast.ifStmtThenBody(t, id)
+  const noBody = ast.ifStmtElseBody(t, id)
+  walk(t, b, yes, yesBody)
+  walk(t, b, no, noBody)
+  const joined = meld(meld(null, flow(t, b, yesBody), yes.narrow), flow(t, b, noBody), no.narrow)
   if (joined != null) {
     s.narrow = joined
   }
@@ -128,23 +131,32 @@ function repeat(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condit
 function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const subject = ast.switchStmtSubject(t, id)
   const ty = expressions.infer(t, b, s, subject, "")
-  if (!typekey.scalar(ty) && ty != typekey.STRING) {
+  if (!typekey.scalar(ty) && typekey.plain(t, b, ty) != typekey.STRING) {
     diag.reject(t, b, subject, "switch on an int, a bool or a string")
     return
   }
   settle(t, b, s, id)
   let fallback = false
+  let covered: Map<string, bool> = new Map()
   for (const option of ast.switchStmtCases(t, id)) {
     const match = ast.caseStmtMatch(t, option)
-    if (match != -1) {
+    if (match == -1) {
+      if (fallback) {
+        diag.reject(t, b, option, "keep one default in a switch")
+      }
+    } else if (t.nodes[match].tag == tag.STRING_LIT) {
       expressions.infer(t, b, s, match, ty)
-    } else if (fallback) {
-      diag.reject(t, b, option, "keep one default in a switch")
+      covered.set(t.nodes[match].text, true)
+    } else {
+      expressions.infer(t, b, s, match, typekey.plain(t, b, ty))
     }
     fallback = fallback || match == -1
     let inner = s
     inner.switches += 1
     walk(t, b, inner, ast.caseStmtBody(t, option))
+  }
+  if (covered.size > 0 && covered.size == typekey.labels(t, b, ty).length) {
+    b.byNode[id].ty = ty
   }
 }
 
@@ -154,7 +166,7 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   settle(t, b, entry, body)
   let trial = s
   walk(t, b, trial, body)
-  let joined = meld(null, flow(t, body), trial.narrow)
+  let joined = meld(null, flow(t, b, body), trial.narrow)
   let caught: Map<int, bool> = new Map()
   for (const handler of ast.tryStmtHandlers(t, id)) {
     const arm = failure(t, b, ast.catchTypeNode(t, handler), s.module)
@@ -166,8 +178,9 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     let inner = entry
     scopes.bind(t, b, inner, handler, b.byNode[arm].ty)
     b.byNode[handler].ref = arm
-    walk(t, b, inner, ast.catchBody(t, handler))
-    joined = meld(joined, flow(t, ast.catchBody(t, handler)), inner.narrow)
+    const caught = ast.catchBody(t, handler)
+    walk(t, b, inner, caught)
+    joined = meld(joined, flow(t, b, caught), inner.narrow)
   }
   if (joined != null) {
     s.narrow = joined
@@ -177,7 +190,7 @@ function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
 function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: string): int {
   const ty = typekey.resolve(t, b, typeNode, module)
   const decl = b.symbols.get(ty)
-  if (decl != null && ast.typeDeclArms(t, decl).length == 1) {
+  if (decl != null && ast.typeDeclArms(t, decl).length == 1 && typekey.labels(t, b, ty).length == 0) {
     return ast.typeDeclArms(t, decl)[0]
   }
   diag.reject(t, b, typeNode, `fail and catch take only a one-arm record type; ${ty} is not one`)
@@ -235,7 +248,7 @@ function meld(joined: Map<int, string> | null, bits: int, path: Map<int, string>
   return both
 }
 
-function flow(t: schema.Tree, id: int): int {
+function flow(t: schema.Tree, b: schema.Table, id: int): int {
   if (id == -1) {
     return 1
   }
@@ -250,27 +263,32 @@ function flow(t: schema.Tree, id: int): int {
     case tag.BLOCK:
       for (const item of ast.blockStatements(t, id)) {
         if ((out & 1) == 1) {
-          out = (out & 2) | flow(t, item)
+          out = (out & 2) | flow(t, b, item)
         }
       }
     case tag.IF_STMT:
-      out = flow(t, ast.ifStmtThenBody(t, id)) | flow(t, ast.ifStmtElseBody(t, id))
+      const yes = ast.ifStmtThenBody(t, id)
+      const no = ast.ifStmtElseBody(t, id)
+      out = flow(t, b, yes) | flow(t, b, no)
     case tag.TRY_STMT:
-      out = flow(t, ast.tryStmtBody(t, id))
+      const trial = ast.tryStmtBody(t, id)
+      out = flow(t, b, trial)
       for (const handler of ast.tryStmtHandlers(t, id)) {
-        out = out | flow(t, ast.catchBody(t, handler))
+        const caught = ast.catchBody(t, handler)
+        out = out | flow(t, b, caught)
       }
     case tag.WHILE_STMT:
       const condition = ast.whileStmtCondition(t, id)
+      const body = ast.whileStmtBody(t, id)
       if (t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true") {
-        out = flow(t, ast.whileStmtBody(t, id)) >> 1
+        out = flow(t, b, body) >> 1
       }
     case tag.SWITCH_STMT:
-      let fallback = 1
+      let fallback = b.byNode[id].ty == "" ? 1 : 0
       out = 0
       for (const option of ast.switchStmtCases(t, id)) {
         const body = ast.caseStmtBody(t, option)
-        out = ast.blockStatements(t, body).length == 0 ? out | 4 : (out & 3) | flow(t, body)
+        out = ast.blockStatements(t, body).length == 0 ? out | 4 : (out & 3) | flow(t, b, body)
         if (ast.caseStmtMatch(t, option) == -1) {
           fallback = 0
         }

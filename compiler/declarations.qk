@@ -28,8 +28,11 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
   b.byNode[id].ty = key
   for (const arm of arms) {
     const fields = ast.armFields(t, arm)
-    let label = -1
+    let label = t.nodes[arm].tag == tag.KIND_TYPE ? arm : -1
     b.byNode[arm].ty = key
+    if (t.nodes[arm].tag != t.nodes[arms[0]].tag) {
+      diag.reject(t, b, arm, `write every arm of ${t.nodes[id].text} as a quoted label or every arm as a record`)
+    }
     unique(t, b, fields, "field")
     for (const field of fields) {
       const typeNode = ast.fieldTypeNode(t, field)
@@ -48,7 +51,7 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
       diag.reject(t, b, arm, `give each arm of ${t.nodes[id].text} a kind field with its own quoted label`)
     }
   }
-  unique(t, b, labels, "kind")
+  unique(t, b, labels, "label")
 }
 
 function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
@@ -70,7 +73,7 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
     const ty = typekey.resolve(t, b, failure, module)
     const decl = b.symbols.get(ty)
     b.byNode[failure].ty = ty
-    if (failures.has(ty) || decl == null || ast.typeDeclArms(t, decl).length != 1) {
+    if (failures.has(ty) || decl == null || ast.typeDeclArms(t, decl).length != 1 || typekey.labels(t, b, ty).length > 0) {
       diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
     }
     failures.set(ty, true)
@@ -78,13 +81,15 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
 }
 
 function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
-  const literal = t.nodes[ast.globalValue(t, id)].tag
+  const value = ast.globalValue(t, id)
+  const literal = t.nodes[value].tag
   const annotation = ast.globalAnnotation(t, id)
   const ty = literal == tag.STRING_LIT ? typekey.STRING : literal == tag.BOOL_LIT ? typekey.BOOL : typekey.INT
-  b.byNode[id].ty = ty
-  if (annotation != -1 && typekey.resolve(t, b, annotation, module) != ty) {
+  const declared = annotation == -1 ? ty : typekey.resolve(t, b, annotation, module)
+  if (declared != ty && (ty != typekey.STRING || !typekey.allows(t, b, declared, t.nodes[value].text))) {
     diag.reject(t, b, annotation, `declare ${t.nodes[id].text} as ${ty} or drop its type`)
   }
+  b.byNode[id].ty = declared
 }
 
 function entryPoint(t: schema.Tree, mut b: schema.Table) {

@@ -31,6 +31,9 @@ function prefix(mut t: schema.Tree): int {
   const op = ahead(t)
   if (op == "!" || op == "-") {
     const tok = syntax.take(t)
+    if (op == "-" && syntax.kind(t) == tokenkind.NUMBER) {
+      return atoms.number(t, tok)
+    }
     const operand = prefix(t)
     return ast.makeUnary(t, tok, op, operand)
   }

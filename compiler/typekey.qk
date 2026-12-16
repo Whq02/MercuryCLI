@@ -155,3 +155,24 @@ function primitive(name: string): bool {
   }
   return n == 6 && name == STRING
 }
+
+function labels(t: schema.Tree, b: schema.Table, ty: string): int[] {
+  const decl = b.symbols.get(ty)
+  if (decl == null || t.nodes[t.nodes[decl].kids[0]].tag != tag.KIND_TYPE) {
+    return []
+  }
+  return t.nodes[decl].kids
+}
+
+function plain(t: schema.Tree, b: schema.Table, ty: string): string {
+  return labels(t, b, ty).length > 0 ? STRING : ty
+}
+
+function allows(t: schema.Tree, b: schema.Table, ty: string, label: string): bool {
+  for (const each of labels(t, b, ty)) {
+    if (t.nodes[each].text == label) {
+      return true
+    }
+  }
+  return false
+}

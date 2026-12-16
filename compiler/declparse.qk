@@ -105,6 +105,9 @@ function typeDecl(mut t: schema.Tree): int {
 }
 
 function arm(mut t: schema.Tree): int {
+  if (syntax.kind(t) == tokenkind.STRING) {
+    return label(t)
+  }
   const open = syntax.want(t, "{")
   let fields: int[] = []
   while (t.error == "" && !syntax.eat(t, "}")) {
@@ -120,14 +123,13 @@ function arm(mut t: schema.Tree): int {
 function field(mut t: schema.Tree): int {
   const at = syntax.name(t)
   syntax.want(t, ":")
-  let ty = -1
-  if (t.tokens[at].text == "kind" && syntax.kind(t) == tokenkind.STRING) {
-    const label = syntax.take(t)
-    ty = ast.makeKindType(t, label, t.tokens[label].text)
-  } else {
-    ty = typeName(t)
-  }
+  const ty = t.tokens[at].text == "kind" && syntax.kind(t) == tokenkind.STRING ? label(t) : typeName(t)
   return ast.makeField(t, at, t.tokens[at].text, ty)
+}
+
+function label(mut t: schema.Tree): int {
+  const at = syntax.take(t)
+  return ast.makeKindType(t, at, t.tokens[at].text)
 }
 
 function constant(mut t: schema.Tree): int {
@@ -143,22 +145,17 @@ function constant(mut t: schema.Tree): int {
 
 function literal(mut t: schema.Tree): int {
   const at = t.cursor
-  const kind = syntax.kind(t)
   const text = syntax.text(t)
-  if (kind == tokenkind.NUMBER) {
-    syntax.take(t)
-    return ast.makeInteger(t, at, text)
-  }
-  if (kind == tokenkind.STRING) {
+  if (syntax.kind(t) == tokenkind.STRING) {
     syntax.take(t)
     return ast.makeStringLit(t, at, text)
   }
   if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
     return ast.makeBoolLit(t, at, text)
   }
-  if (syntax.eat(t, "-") && syntax.kind(t) == tokenkind.NUMBER) {
-    const operand = literal(t)
-    return ast.makeUnary(t, at, "-", operand)
+  const sign = syntax.eat(t, "-") ? at : -1
+  if (syntax.kind(t) == tokenkind.NUMBER) {
+    return atoms.number(t, sign)
   }
   diag.bad(t, at, "give a top-level const a literal value")
   return -1
@@ -183,7 +180,7 @@ function plain(mut t: schema.Tree): string {
   }
   const first = syntax.name(t)
   const word = t.tokens[first].text
-  let spelling = word == "number" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
+  let spelling = word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
   if (word == "Map" && syntax.eat(t, "<")) {
     const keyType = spell(t)
     syntax.want(t, ",")

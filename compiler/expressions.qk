@@ -33,7 +33,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       actual = typekey.STRING
       for (const part of ast.templateParts(t, id)) {
         const ty = infer(t, b, s, part, "")
-        if (ty != typekey.STRING && !typekey.scalar(ty)) {
+        if (typekey.plain(t, b, ty) != typekey.STRING && !typekey.scalar(ty)) {
           diag.reject(t, b, part, `interpolate a string, int or bool, not ${ty}`)
         }
       }
@@ -51,7 +51,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     case tag.INDEX:
       actual = indexed(t, b, s, id)
   }
-  b.byNode[id].ty = actual
+  b.byNode[id].ty = typekey.plain(t, b, actual)
   fit(t, b, id, actual, expected)
   return actual
 }
@@ -62,6 +62,10 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
   }
   if (actual == typekey.NONE ? typekey.form(expected) == typekey.OPTIONAL : typekey.optional(actual) == expected) {
     b.byNode[id].convert = typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : ""
+    return true
+  }
+  const want = typekey.base(expected)
+  if (want == typekey.plain(t, b, actual) || t.nodes[id].tag == tag.STRING_LIT && typekey.allows(t, b, want, t.nodes[id].text)) {
     return true
   }
   diag.reject(t, b, id, `use ${expected} here, not ${actual}`)
@@ -125,7 +129,7 @@ function binary(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 function numeric(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
   const left = ast.binaryLeft(t, id)
   const actual = infer(t, b, s, left, "")
-  const ty = joins && actual == typekey.STRING ? typekey.STRING : typekey.INT
+  const ty = joins && typekey.plain(t, b, actual) == typekey.STRING ? typekey.STRING : typekey.INT
   fit(t, b, left, actual, ty)
   infer(t, b, s, ast.binaryRight(t, id), ty)
   return ty
@@ -140,8 +144,11 @@ function equality(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     fit(t, b, right, other, typekey.optional(other))
   } else if (other == typekey.NONE && ty != typekey.VOID) {
     fit(t, b, left, ty, typekey.optional(ty))
-  } else if (ty == typekey.STRING || typekey.scalar(ty)) {
+  } else if (typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
+  } else if (typekey.plain(t, b, ty) == typekey.STRING) {
+    fit(t, b, right, other, t.nodes[right].tag == tag.STRING_LIT ? ty : typekey.STRING)
+    fit(t, b, left, ty, t.nodes[left].tag == tag.STRING_LIT ? other : typekey.STRING)
   } else {
     diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with null")
   }
@@ -161,8 +168,8 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const ty = infer(t, b, s, ast.indexReceiver(t, id), "")
   infer(t, b, s, ast.indexOffset(t, id), typekey.INT)
-  if (ty == typekey.STRING) {
-    return ty
+  if (typekey.plain(t, b, ty) == typekey.STRING) {
+    return typekey.STRING
   }
   if (typekey.form(ty) == typekey.LIST) {
     return typekey.element(ty)

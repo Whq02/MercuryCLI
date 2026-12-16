@@ -1,6 +1,6 @@
 function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const ty = typekey.base(expected)
-  if (expected == "" || typekey.form(ty) != typekey.NAMED) {
+  if (expected == "" || typekey.form(typekey.plain(t, b, ty)) != typekey.NAMED) {
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
     return ""
   }
@@ -41,7 +41,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   }
   const whole = expressions.infer(t, b, s, receiver, "")
   const ty = typekey.base(whole)
-  const shape = typekey.form(ty)
+  const shape = typekey.form(typekey.plain(t, b, ty))
   if (name == "length" && (shape == typekey.STRING || shape == typekey.LIST) || name == "size" && shape == typekey.MAP) {
     b.byNode[id].target = name == "size" ? builtin.SIZE : builtin.LENGTH
     return typekey.INT

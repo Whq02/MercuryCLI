@@ -101,7 +101,7 @@ function main(args: string[]): int uses files, screen {
 - Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line.
 - A `case` ends at the next `case`. Empty cases share the body below them. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
-- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` for `int`, `boolean` for `bool`, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
+- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int`, `boolean` for `bool`, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
 
 ### Expressions
 
@@ -170,16 +170,14 @@ function patient(url: string): string uses network, clock fails Unreachable {
 }
 ```
 
+- Labels: `type Color = "red" | "green"`. Every quoted value of `Color` is a label, and a switch covering all labels needs no default.
+- Time: a decimal integer followed immediately by `ms`, `s`, `m` or `h` is a duration in milliseconds.
 - Failing: any record type can be failed with. `failure Name { fields }` and `error Name { fields }` declare records. `fails A | B` follows `uses`. `fail Name { fields }` fails. A call passes a failure on by itself when its function lists it. A leading `try` on a call is optional. `try { } catch (e: A | B) { }` handles one.
 - Doors: `files` `network` `clock` `shell` `screen` `random`. A door call that goes wrong fails: `files.read` gives `string` and fails `NotFound | Denied`. `clock.now()` returns Unix epoch milliseconds. `clock.sleep(ms)` waits that many milliseconds. `screen.write(text)` writes without a newline.
 - `network.open(host, port, limitMs)` returns a connection handle or fails with `network.Unreachable {host}` or `network.TimedOut {ms}`. `network.send(fd, bytes)` writes the entire list and returns its length or fails with `network.Closed {fd}`. `network.receive(fd, max, limitMs)` returns up to `max` bytes, an empty list only at EOF, or fails with `network.Closed` or `network.TimedOut`. `max` must be positive. `network.close(fd)` retires the handle. Windows currently accepts IPv4 literals only. `random.bytes(n)` gives `int[]` from the system.
 - Unused is judged over the files a program names. What the compiler supplies itself is left out of a program that never calls it.
 - Jobs: `spawn f(x)` starts one and `await` takes its result. Every door call a job makes is written down before it starts and after it ends, so a job that dies is picked up from that record, on any machine.
-- A job's record: `spawn f(x) record path` keeps the record in that file. It starts the job, or picks it up where the record stops. A bare `spawn` under it writes to the same record. A record that is already open, or was started with other arguments, is refused.
-- Cut off: a door call that had started and never ended is not made again. When its job is picked up it fails `Interrupted`, whose `door` and `call` name it. A function that uses a door passes it on without listing it. The program catches it and says what happens next. Uncaught, it stops the program: exit 70.
-- A program's own door: `door function ask(q: Question): Answer uses network, random, clock, secrets fails Unreachable` is written down as one call, its arguments and its result. Nothing it does inside is written down. `secrets` hands out sign-in material from this machine and is called only inside a `door function`, so a secret is never in a record.
-- Durations: a whole number followed by `ms`, `s`, `m` or `h` is that many milliseconds. `30s` is `30000`.
 - Absent: `name?: T`, `x?.field`, `a ?? b`.
-- Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `Name { fields }` for a record of type `Name`, `"red" | "green"` as a type, record types written in place, `<T>`.
+- Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `"red" | "green"` as a type, record types written in place, `<T>`.
 - Functions as values: `x => x + 1`, and with them `.map` `.filter` `.sort`.
 - More built in: `.split` `.endsWith` `.includes` `.indexOf(p, from)` `.startsWith(p, at)`, the escapes `\b \f \u{1b}`, and `json` and `math` written in Quicksilver.
