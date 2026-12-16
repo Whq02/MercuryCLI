@@ -90,7 +90,7 @@ function main(args: string[]): int uses files, screen {
 - A record has the fields its `type` names. A union is records told apart by `kind`.
 - `T | null` is a value that may be absent.
 - Every value is plain data. Binding, passing, storing or returning one never lets a later change show through anywhere else.
-- `const` never changes. `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`.
+- `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`. A local `const` that its function changes is read as `let`; a top-level `const` never changes.
 - A function changes its caller's value only through a `mut` parameter. The argument is a `let` name or a `mut` parameter.
 - A record type is written only in a `type`. Signatures and locals use names.
 
