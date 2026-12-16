@@ -3,6 +3,7 @@ function choose(model: string): route.Target | null {
   let variant = ""
   switch (id) {
     case "grok-4.7":
+    case "grok-4.7-build-fast":
     case "grok-4.6":
       variant = "low+medium+high+xhigh"
     case "grok-4.5":
