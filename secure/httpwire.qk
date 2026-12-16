@@ -18,7 +18,8 @@ type Response = {
   declared: int,
   chunked: int,
   media: string,
-  left: int
+  left: int,
+  closing: bool
 }
 
 const STATUS = 0
@@ -43,11 +44,23 @@ function request(host: string, method: string, path: string, headers: Map<string
   return frame(canonical, method, path, headers, body)
 }
 
+function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  const canonical = certnames.host(host)
+  if (canonical == null) {
+    return null
+  }
+  return compose(canonical, method, path, headers, body, false)
+}
+
 function local(port: int, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
   return frame(`127.0.0.1:${port}`, method, path, headers, body)
 }
 
 function frame(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  return compose(authority, method, path, headers, body, true)
+}
+
+function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): int[] | null {
   const form = address(authority)
   if (form < 0 || (method != "GET" && method != "POST") || (method == "GET" && body != "") || !target(path)) {
     return null
@@ -68,7 +81,9 @@ function frame(authority: string, method: string, path: string, headers: Map<str
     lines.push("User-Agent: quicksilver")
   }
   lines.push("Accept-Encoding: identity")
-  lines.push("Connection: close")
+  if (close) {
+    lines.push("Connection: close")
+  }
   if (method == "POST") {
     lines.push(`Content-Length: ${body.length}`)
   }
@@ -164,7 +179,7 @@ function bytes(text: string): int[] {
 }
 
 function start(): Response {
-  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0 }
+  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0, closing: false }
 }
 
 function feed(mut r: Response, data: int[]): int[] {
@@ -212,6 +227,7 @@ function feed(mut r: Response, data: int[]): int[] {
 }
 
 function finish(mut r: Response) {
+  r.closing = true
   if (r.error != "" || r.done) {
     return
   }
@@ -229,6 +245,10 @@ function finish(mut r: Response) {
 
 function streaming(r: Response): bool {
   return r.code == 200 && (r.media == "text/event-stream" || r.media == "application/x-ndjson" || r.media == "application/connect+proto" || r.media == "application/vnd.amazon.eventstream")
+}
+
+function reusable(r: Response): bool {
+  return r.done && r.error == "" && !r.closing && r.minor == 1 && r.code >= 200 && r.code < 300 && (r.chunked == 1 || r.declared >= 0 || r.code == 204)
 }
 
 function step(mut r: Response, b: int) {
@@ -292,6 +312,7 @@ function opening(mut r: Response, line: int[]) {
   } else {
     r.code = code
     r.minor = line[7] - 48
+    r.closing = r.closing || r.minor != 1
     r.heading = spell(line, 0, line.length, false)
     r.stage = FIELDS
   }
@@ -347,6 +368,9 @@ function settle(mut r: Response) {
   const value = r.value.slice(from, tail(r.value, from, r.value.length))
   r.name = ""
   r.value = []
+  if (name == "connection" && mentions(value, "close")) {
+    r.closing = true
+  }
   if (name == "" || r.stage == TRAILER || r.code < 200) {
     return
   }
@@ -503,6 +527,16 @@ function contentType(mut r: Response, value: int[]) {
     return
   }
   r.media = spell(value, 0, end, true)
+}
+
+function mentions(value: int[], word: string): bool {
+  const parts = elements(value)
+  for (let i = 0; i < parts.length; i += 2) {
+    if (spell(value, parts[i], parts[i + 1], true) == word) {
+      return true
+    }
+  }
+  return false
 }
 
 function codings(value: int[], word: string): int {
