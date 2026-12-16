@@ -1,0 +1,189 @@
+const LIMIT = 100000
+const MATCHES = 200
+const LONGEST = 10m
+
+type Refused = { why: string }
+
+function catalogue(): dialog.Tool[] {
+  return [
+    { name: "read", description: "Read a text file. Every path is relative to the project folder and stays inside it.", schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}' },
+    { name: "write", description: "Create a file, or replace everything in it, with text.", schema: '{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"],"additionalProperties":false}' },
+    { name: "replace", description: "Replace old with new in a file. old must occur exactly once in it.", schema: '{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string","minLength":1},"new":{"type":"string"}},"required":["path","old","new"],"additionalProperties":false}' },
+    { name: "search", description: `List the lines that contain text, taken literally, as path:line: text. path is one file, or a folder searched all the way down; "." is the whole project. Names that start with a dot, binary files and links are skipped. The list stops at ${MATCHES} lines.`, schema: '{"type":"object","properties":{"text":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["text","path"],"additionalProperties":false}' },
+    { name: "shell", description: "Run a shell command in the project folder and answer its status, stdout and stderr. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"command":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${LONGEST}}},"required":["command","timeoutMs"],"additionalProperties":false}` }
+  ]
+}
+
+door function invoke(part: dialog.Part): dialog.Part uses files, shell {
+  try {
+    return dialog.result(part.id, cut(run(part.name, json.parse(part.text))), false)
+  } catch (e: Refused) {
+    return dialog.result(part.id, cut(e.why), true)
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, `pass the arguments as JSON with whole numbers only: byte ${e.at} does not fit`, true)
+  }
+}
+
+function run(name: string, given: json.Value): string uses files, shell fails Refused {
+  switch (name) {
+    case "read":
+      return content(place(field(only(given, 1), "path")))
+    case "write":
+      return write(only(given, 2))
+    case "replace":
+      return replace(only(given, 3))
+    case "search":
+      return seek(only(given, 2))
+    case "shell":
+      return command(only(given, 2))
+  }
+  fail Refused { why: `call read, write, replace, search or shell, not ${name}` }
+}
+
+function only(given: json.Value, count: int): Map<string, json.Value> fails Refused {
+  if (given.kind != "object" || given.object.size != count) {
+    fail Refused { why: "pass one JSON object with exactly the fields the tool lists" }
+  }
+  return given.object
+}
+
+function field(args: Map<string, json.Value>, name: string): string fails Refused {
+  const value = args.get(name)
+  if (value == null || value.kind != "string") {
+    fail Refused { why: `pass ${name} as a string` }
+  }
+  return value.string
+}
+
+function place(path: string): string fails Refused {
+  let start = 0
+  for (let i = 0; i <= path.length; i += 1) {
+    const c = i < path.length ? path.charCodeAt(i) : 47
+    const edge = c == 47 || c == 92
+    if (c == 0 || c == 58 || (edge && (i == 0 || path.slice(start, i) == ".."))) {
+      fail Refused { why: `pass a path inside the project, not ${path}` }
+    }
+    if (edge) {
+      start = i + 1
+    }
+  }
+  return path
+}
+
+function content(path: string): string uses files fails Refused {
+  try {
+    return files.read(path)
+  } catch (e: NotFound) {
+    fail Refused { why: `no file at ${e.path}` }
+  } catch (e: Denied) {
+    fail Refused { why: `cannot read ${e.path}` }
+  }
+}
+
+function save(path: string, body: string) uses files fails Refused {
+  try {
+    files.write(path, body)
+  } catch (e: NotFound) {
+    fail Refused { why: `no folder for ${e.path}` }
+  } catch (e: Denied) {
+    fail Refused { why: `cannot write ${e.path}` }
+  }
+}
+
+function write(args: Map<string, json.Value>): string uses files fails Refused {
+  const path = place(field(args, "path"))
+  const body = field(args, "text")
+  save(path, body)
+  return `wrote ${body.length} bytes to ${path}`
+}
+
+function replace(args: Map<string, json.Value>): string uses files fails Refused {
+  const path = place(field(args, "path"))
+  try {
+    save(path, edit.replace(content(path), field(args, "old"), field(args, "new")))
+    return `replaced old in ${path}`
+  } catch (e: edit.NoMatch) {
+    fail Refused { why: `${path} does not contain old` }
+  } catch (e: edit.Ambiguous) {
+    fail Refused { why: `${path} contains old on lines ${e.first} and ${e.second}: pass more of the text around it` }
+  }
+}
+
+function seek(args: Map<string, json.Value>): string uses files fails Refused {
+  const needle = field(args, "text")
+  const root = place(field(args, "path"))
+  if (needle == "" || needle.indexOf("\n") >= 0) {
+    fail Refused { why: "pass text as one line to look for" }
+  }
+  let found: string[] = []
+  if (!folder(root, needle, found) && !lines(root, needle, found)) {
+    fail Refused { why: `nothing readable at ${root}` }
+  }
+  if (found.length == MATCHES) {
+    found.push(`stopped at ${MATCHES} lines`)
+  }
+  return found.length == 0 ? "no line contains it" : found.join("\n")
+}
+
+function folder(path: string, needle: string, mut found: string[]): bool uses files {
+  try {
+    for (const entry of files.list(path)) {
+      if (found.length < MATCHES && !entry.name.startsWith(".")) {
+        const child = path == "." ? entry.name : `${path}/${entry.name}`
+        if (entry.kind == "folder") {
+          folder(child, needle, found)
+        } else if (entry.kind == "file") {
+          lines(child, needle, found)
+        }
+      }
+    }
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function lines(path: string, needle: string, mut found: string[]): bool uses files {
+  try {
+    const body = content(path)
+    if (body.indexOf(needle) >= 0 && body.indexOf("\0") < 0) {
+      let row = 0
+      for (const line of body.split("\n")) {
+        row += 1
+        if (found.length < MATCHES && line.indexOf(needle) >= 0) {
+          found.push(`${path}:${row}: ${line}`)
+        }
+      }
+    }
+    return true
+  } catch (e: Refused) {
+    return false
+  }
+}
+
+function command(args: Map<string, json.Value>): string uses shell fails Refused {
+  const limit = args.get("timeoutMs")
+  if (limit == null || limit.kind != "number" || limit.number < 1 || limit.number > LONGEST) {
+    fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
+  }
+  try {
+    const done = shell.run(field(args, "command"), limit.number)
+    const report = `status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`
+    if (done.code != 0) {
+      fail Refused { why: report }
+    }
+    return report
+  } catch (e: shell.TimedOut) {
+    fail Refused { why: `stopped after ${limit.number} ms` }
+  } catch (e: shell.NotStarted) {
+    fail Refused { why: "the shell did not start" }
+  }
+}
+
+function cut(text: string): string {
+  let end = LIMIT
+  while (end > 0 && end < text.length && text.charCodeAt(end) >> 6 == 2) {
+    end -= 1
+  }
+  return end < text.length ? `${text.slice(0, end)}\ncut: ${text.length - end} more bytes` : text
+}
