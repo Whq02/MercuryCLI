@@ -162,9 +162,9 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     const seen = s.homes[k]
     const weight = order.length == 0 ? seen & 0xfffff : (key >> 20) & 0x1ffffffffff
     let to = seen == 0 ? -2 : -1
-    if (seen > 0 && pins < (leaf ? 5 : 3) && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
+    if (seen > 0 && pins < (leaf ? 4 : 3) && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
       to = k
-    } else if (seen > 0 && pins < (leaf ? 5 : 3) && k >= p.argc && leaf && free >= p.argc) {
+    } else if (seen > 0 && pins < (leaf ? 4 : 3) && k >= p.argc && leaf && free >= p.argc) {
       to = free
       free -= 1
     } else if (seen > 0 && weight > (k < p.argc ? 1 : 2) && s.kept < limit) {
