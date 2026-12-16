@@ -1,0 +1,69 @@
+function verify(point: int[], digest: int[], signature: int[]): bool {
+  return ecdsa(p256.curve(), point, digest, signature)
+}
+
+function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[]): bool {
+  const n = curve.n
+  let bits = 0
+  for (const octet of digest) {
+    bits = bits | octet
+  }
+  if ((digest.length != 32 && digest.length != 48) || bits >> 8 != 0) {
+    return false
+  }
+  const pair = der.read(signature, 0, signature.length)
+  if (pair == null || pair.tag != 0x30 || pair.end != signature.length) {
+    return false
+  }
+  const first = der.read(signature, pair.start, pair.end)
+  if (first == null) {
+    return false
+  }
+  const second = der.read(signature, first.end, pair.end)
+  if (second == null || second.end != pair.end) {
+    return false
+  }
+  const r = scalar(signature, first, n)
+  const s = scalar(signature, second, n)
+  if (r == null || s == null) {
+    return false
+  }
+  const w = p256.inverse(s, n)
+  const u = p256.product(p256.reduce(aligned(digest, n.length), n), w, n)
+  const x = p256.linear(curve, u, p256.product(r, w, n), point)
+  if (x == null) {
+    return false
+  }
+  const check = p256.reduce(x, n)
+  let difference = check.length ^ r.length
+  for (let i = 0; i < r.length && i < check.length; i += 1) {
+    difference = difference | (check[i] ^ r[i])
+  }
+  return difference == 0
+}
+
+function scalar(bytes: int[], item: der.Item, n: int[]): int[] | null {
+  const magnitude = der.uint(bytes, item)
+  if (magnitude == null || magnitude.length > n.length) {
+    return null
+  }
+  const value = aligned(magnitude, n.length)
+  if (!p256.inRange(value, n, 1)) {
+    return null
+  }
+  return value
+}
+
+function aligned(bytes: int[], width: int): int[] {
+  if (bytes.length >= width) {
+    return bytes.slice(0, width)
+  }
+  let out: int[] = []
+  while (out.length + bytes.length < width) {
+    out.push(0)
+  }
+  for (const octet of bytes) {
+    out.push(octet)
+  }
+  return out
+}
