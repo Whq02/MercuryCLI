@@ -239,16 +239,23 @@ function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxe
 function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const r = receiver(t, id)
   const root = emitcall.root(t, b, r)
-  if (root >= 0 && p.given.length == 0 && emitcall.writes(t, b, id, root)) {
+  if (root >= 0 && emitcall.writes(t, b, id, root)) {
     const taken = emitwrite.first(t, b, p, r)
+    let saved: int[] = []
     for (const arg of ast.tail(t, id, 1)) {
       if (t.nodes[arg].tag != tag.ARROW) {
         const slot = ilist.temp(p)
         emitexpr.value(t, b, p, arg)
+        if (fresh.held(t.nodes[arg].ty)) {
+          fresh.mark(t, p, arg)
+        }
         ilist.save(p, slot)
-        p.given.push(arg)
-        p.given.push(slot)
+        saved.push(arg)
+        saved.push(slot)
       }
+    }
+    for (const n of saved) {
+      p.given.push(n)
     }
     emitwrite.follow(p, t, r, taken)
   }

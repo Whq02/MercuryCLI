@@ -341,7 +341,7 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const mark = p.given.length
   const root = emitcall.root(t, b, receiver)
   const writes = t.nodes[offset].kids.length > 0 && emitcall.writes(t, b, offset, root)
-  if (writes && root >= 0 && mark == 0) {
+  if (writes && root >= 0 && given(p, offset) < 0) {
     emitwrite.follow(p, t, id, emitwrite.first(t, b, p, id))
   }
   if (text || lookup) {
@@ -360,13 +360,21 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function argument(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const slot = given(p, id)
+  if (slot >= 0) {
+    ilist.load(p, slot)
+  } else {
+    value(t, b, p, id)
+  }
+}
+
+function given(p: schema.Piece, id: int): int {
   for (let i = 0; i < p.given.length; i += 2) {
     if (p.given[i] == id) {
-      ilist.load(p, p.given[i + 1])
-      return
+      return p.given[i + 1]
     }
   }
-  value(t, b, p, id)
+  return -1
 }
 
 function forget(mut p: schema.Piece, mark: int) {
