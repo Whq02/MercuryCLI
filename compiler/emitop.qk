@@ -79,6 +79,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.here(p, done)
   } else if (joins.joined(t, id)) {
     joins.value(t, b, p, id)
+  } else if (t.nodes[id].target == builtin.SAME) {
+    emitexpr.value(t, b, p, t.nodes[id].kids[0])
+    emitexpr.value(t, b, p, t.nodes[id].kids[1])
+    ilist.call(p, "rt_share.same", 2)
+    if (op == "!=") {
+      ilist.unary(p, "!")
+    }
   } else {
     const left = t.nodes[id].kids[0]
     const right = t.nodes[id].kids[1]

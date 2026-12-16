@@ -328,9 +328,48 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   } else if (typekey.plain(b, bare) == typekey.STRING) {
     fit(t, b, right, typekey.base(other), t.nodes[right].tag == tag.STRING_LIT ? bare : typekey.STRING)
     fit(t, b, left, bare, t.nodes[left].tag == tag.STRING_LIT ? typekey.base(other) : typekey.STRING)
+  } else if (typekey.plain(b, bare) == typekey.plain(b, typekey.base(other)) && typekey.heap(bare) && comparable(t, b, typekey.plain(b, bare))) {
+    t.nodes[id].target = builtin.SAME
   } else {
     diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with null")
   }
+}
+
+function comparable(t: schema.Tree, b: schema.Table, ty: string): bool {
+  let seen: Map<string, bool> = new Map()
+  return held(t, b, ty, seen)
+}
+
+function held(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<string, bool>): bool {
+  const shape = typekey.form(ty)
+  if (shape == typekey.OPTIONAL) {
+    return held(t, b, typekey.base(ty), seen)
+  }
+  if (shape == typekey.LIST) {
+    return held(t, b, typekey.element(ty), seen)
+  }
+  if (shape == typekey.MAP) {
+    return held(t, b, typekey.key(ty), seen) && held(t, b, typekey.value(ty), seen)
+  }
+  if (shape != typekey.NAMED) {
+    return shape != typekey.FUNCTION && shape != "job"
+  }
+  if (seen.has(ty)) {
+    return true
+  }
+  seen.set(ty, true)
+  const decl = bindings.found(b, ty)
+  if (decl < 0 || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return true
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    for (const field of t.nodes[arm].kids) {
+      if (t.nodes[field].ty != "" && !held(t, b, typekey.plain(b, t.nodes[field].ty), seen)) {
+        return false
+      }
+    }
+  }
+  return true
 }
 
 function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
