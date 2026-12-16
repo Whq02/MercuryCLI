@@ -264,7 +264,15 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
     if (k >= 0) {
       if (bodies[k] == -2) {
         let p = w.linked[k]
-        live(w, p, k)
+        let at = w.first[k]
+        let changes = false
+        while (w.calls[at] >= 0) {
+          changes = changes || (w.calls[at] & 1) == 0 && w.onward[w.calls[at] >> 1] >= 0
+          at += 1
+        }
+        if (changes || w.calls[at] == -1) {
+          live(w, p, k)
+        }
         if (n == w.doors[0] || n == w.doors[1]) {
           p.ops = tidy(p.ops, p.argc, p.slots)
         }
@@ -354,30 +362,65 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
   }
   const relay = n == w.doors[2] || n == w.doors[3] || n == w.doors[4]
   let depth: int[] = []
+  let aim: int[] = []
+  let ended = -1
+  let on = true
+  let clean = true
   let i = 0
   for (const op of p.ops) {
     const code = op.code
-    if (code >= opcode.CALL && (code == opcode.CALL || code == opcode.FUNC)) {
-      const c = number(w, op.text, linking)
-      w.calls.push(c * 2 + (code == opcode.FUNC ? 1 : 0))
-      if (linking) {
-        if (c == w.doors[0]) {
-          w.reasons.set(i > 0 && p.ops[i - 1].code == opcode.CONST ? p.ops[i - 1].n : -1, true)
+    if (!on && code != opcode.LABEL) {
+      clean = false
+    }
+    if (code >= opcode.LABEL) {
+      if (code == opcode.CALL || code == opcode.FUNC) {
+        const c = number(w, op.text, linking)
+        w.calls.push(c * 2 + (code == opcode.FUNC ? 1 : 0))
+        if (linking) {
+          if (c == w.doors[0]) {
+            w.reasons.set(i > 0 && p.ops[i - 1].code == opcode.CONST ? p.ops[i - 1].n : -1, true)
+          }
+          if (c == w.doors[1] || c == w.doors[2] || c == w.doors[3]) {
+            if (depth.length == 0) {
+              depth = jobs.depths(p)
+            }
+            const found = operation(p.ops, depth, i)
+            if (found >= 0 || !relay) {
+              w.used.set(found, true)
+            }
+          }
         }
-        if (c == w.doors[1] || c == w.doors[2] || c == w.doors[3]) {
-          if (depth.length == 0) {
-            depth = jobs.depths(p)
+      } else if (code == opcode.RETURN || code == opcode.RAISE) {
+        on = false
+        ended = -1
+      } else if (code == opcode.LABEL || code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) {
+        while (aim.length <= op.n) {
+          aim.push(0)
+        }
+        if (code != opcode.LABEL) {
+          if (op.n >= 0) {
+            aim[op.n] = 2
           }
-          const found = operation(p.ops, depth, i)
-          if (found >= 0 || !relay) {
-            w.used.set(found, true)
+          if (code == opcode.JUMP) {
+            on = false
+            ended = op.n
           }
+        } else {
+          if (op.n < 0 || !on && ended == op.n) {
+            clean = false
+          } else if (aim[op.n] == 0) {
+            aim[op.n] = 1
+          }
+          on = true
         }
       }
     }
     i += 1
   }
-  w.calls.push(-1)
+  for (const state of aim) {
+    clean = clean && state != 1
+  }
+  w.calls.push(clean ? -2 : -1)
 }
 
 function operation(ops: schema.Op[], depth: int[], at: int): int {
