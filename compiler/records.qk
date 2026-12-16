@@ -216,7 +216,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, ty == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${ty} has no field ${name}; use one of ${fields(t, arms, [], false)}`)
     return ""
   }
-  if (arms.length > 1 && emitexpr.spot(t, arms, t.nodes[id].name) < 0) {
+  if (arms.length > 1 && emitexpr.spot(t, arms, ast.key(t, id)) < 0) {
     b.spots.push(found)
     b.spots.push(-1)
   }
@@ -252,15 +252,15 @@ function expired(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, recei
   }
   const head = t.nodes[calls[0]].kids[0]
   if (t.nodes[calls[0]].target != "#shell.run.partial") {
-    const slot = t.nodes[s.fn].slot
-    t.nodes[s.fn].slot += 1
+    const slot = ast.home(t, s.fn)
+    ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
     for (const call of calls) {
       t.nodes[call].target = "#shell.run.partial"
-      t.nodes[t.nodes[call].kids[0]].slot = slot
+      ast.locate(t, t.nodes[call].kids[0], slot)
     }
   }
   t.nodes[receiver].target = "#captured"
-  t.nodes[receiver].slot = t.nodes[head].slot
+  ast.locate(t, receiver, ast.home(t, head))
   t.nodes[receiver].ty = "shell.TimedOutput"
   return "shell.TimedOutput"
 }

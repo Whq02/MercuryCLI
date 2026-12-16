@@ -25,7 +25,7 @@ function known(t: schema.Tree, s: schema.Scope, id: int, ty: string): string {
 function read(mut t: schema.Tree, s: schema.Scope, id: int, ty: string): string {
   const narrowed = known(t, s, id, ty)
   if (narrowed != ty) {
-    t.nodes[id].convert = typekey.scalar(narrowed) ? builtin.UNBOX : 0
+    ast.convert(t, id, typekey.scalar(narrowed) ? builtin.UNBOX : 0)
   }
   return narrowed
 }
@@ -70,7 +70,7 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
   while (member(t, step)) {
     step = t.nodes[step].kids[0]
   }
-  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, t.nodes[step].name) : -1
+  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
   if (decl < 0) {
     return
   }
@@ -94,7 +94,7 @@ function key(t: schema.Tree, s: schema.Scope, id: int): int {
     }
     step = t.nodes[step].kids[0]
   }
-  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, t.nodes[step].name) : -1
+  const decl = t.nodes[step].tag == tag.NAME ? scopes.local(t, s, ast.key(t, step)) : -1
   if (decl < 0) {
     return -1
   }

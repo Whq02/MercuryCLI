@@ -148,7 +148,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         path = flow(t, body)
       }
     }
-    t.nodes[kids[i]].slot = path
+    ast.locate(t, kids[i], path)
     s.top = top
     s.narrow = narrow
   }
@@ -403,7 +403,7 @@ function flow(t: schema.Tree, id: int): int {
   const kids = t.nodes[id].kids
   let out = 0
   for (let i = 1; i < kids.length; i += 1) {
-    out = out | t.nodes[kids[i]].slot
+    out = out | ast.home(t, kids[i])
   }
   return out
 }
@@ -429,7 +429,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     run(t, b, p, t.nodes[id].text == "", body)
     if (!last) {
-      if ((t.nodes[kids[i]].slot & 1) == 1) {
+      if ((ast.home(t, kids[i]) & 1) == 1) {
         ilist.jump(p, done)
       }
       ilist.here(p, next)
@@ -491,7 +491,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
         emitexpr.shared(p, t.nodes[value].ty)
-        ilist.save(p, t.nodes[value].slot)
+        ilist.save(p, ast.home(t, value))
       } else {
         emitexpr.value(t, b, p, value)
         emitop.binary(p, "==", t.nodes[value].ty)

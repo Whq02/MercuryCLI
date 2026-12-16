@@ -27,7 +27,7 @@ function joined(t: schema.Tree, id: int): bool {
 function gather(t: schema.Tree, b: schema.Table, id: int, mut parts: int[]) {
   const kids = t.nodes[id].tag == tag.TEMPLATE ? t.nodes[id].kids : [t.nodes[id].kids[0], t.nodes[id].kids[1]]
   for (const kid of kids) {
-    if (t.nodes[kid].convert == 0 && joined(t, kid)) {
+    if ((t.nodes[kid].m & 15) == 0 && joined(t, kid)) {
       gather(t, b, kid, parts)
     } else {
       parts.push(kid)

@@ -36,7 +36,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       operands(t, b, p, id)
-      if (ast.callArguments(t, id).length == 0) {
+      if (ast.tail(t, id, 1).length == 0) {
         ilist.data(p, ",")
       }
       runtime(p, "rt_sequence", "join", 3)
@@ -47,7 +47,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.STRING:
       ilist.heap(p)
       operands(t, b, p, id)
-      const shown = t.nodes[ast.callArguments(t, id)[0]].ty
+      const shown = t.nodes[ast.tail(t, id, 1)[0]].ty
       runtime(p, shown == typekey.FLOAT ? "rt_real" : "rt_num", shown == typekey.BOOL ? "boolean" : "text", 2)
     case builtin.TYPEOF:
     case builtin.ARRAY_TEST:
@@ -76,10 +76,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_num", "whole", 2)
     case builtin.NAN:
       operands(t, b, p, id)
-      if (t.nodes[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
+      if (t.nodes[ast.tail(t, id, 1)[0]].ty == typekey.FLOAT) {
         runtime(p, "rt_num", "unordered", 1)
-      } else if (typekey.absent(t.nodes[ast.callArguments(t, id)[0]].ty)) {
-        ilist.number(p, t.nodes[ast.callArguments(t, id)[0]].ty == typekey.optional(typekey.FLOAT) ? 1 : 0)
+      } else if (typekey.absent(t.nodes[ast.tail(t, id, 1)[0]].ty)) {
+        ilist.number(p, t.nodes[ast.tail(t, id, 1)[0]].ty == typekey.optional(typekey.FLOAT) ? 1 : 0)
         runtime(p, "rt_num", "absent", 2)
       } else {
         ilist.drop(p)
@@ -93,7 +93,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.CODES:
     case builtin.BYTES:
       ilist.heap(p)
-      span(t, b, p, target == builtin.BYTES ? receiver(t, id) : t.nodes[ast.callArguments(t, id)[0]].kids[0])
+      span(t, b, p, target == builtin.BYTES ? receiver(t, id) : t.nodes[ast.tail(t, id, 1)[0]].kids[0])
       runtime(p, "rt_text", target == builtin.BYTES ? "bytes" : "codes", 4)
     case builtin.NUMBER:
       ilist.heap(p)
@@ -124,7 +124,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       operands(t, b, p, id)
-      if (ast.callArguments(t, id).length == 1) {
+      if (ast.tail(t, id, 1).length == 1) {
         ilist.number(p, 0xffffffff)
       }
       runtime(p, "rt_strings", "split", 4)
@@ -151,7 +151,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.LAST:
       subject(t, b, p, id)
       operands(t, b, p, id)
-      if (ast.callArguments(t, id).length == 1) {
+      if (ast.tail(t, id, 1).length == 1) {
         ilist.number(p, 0x7fffffffffffffff)
       }
       runtime(p, "rt_search", "findLast", 3)
@@ -203,7 +203,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, verb: string) {
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   const taken = emitwrite.ahead(t, b, p, receiver(t, id), args)
   const held = p.slots
   if (taken >= 0) {
@@ -241,7 +241,7 @@ function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const root = emitcall.root(t, b, r)
   if (root >= 0 && p.given.length == 0 && emitcall.writes(t, b, id, root)) {
     const taken = emitwrite.first(t, b, p, r)
-    for (const arg of ast.callArguments(t, id)) {
+    for (const arg of ast.tail(t, id, 1)) {
       if (t.nodes[arg].tag != tag.ARROW) {
         const slot = ilist.temp(p)
         emitexpr.value(t, b, p, arg)
@@ -280,13 +280,13 @@ function held(t: schema.Tree, id: int): string {
 }
 
 function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  for (const arg of ast.callArguments(t, id)) {
+  for (const arg of ast.tail(t, id, 1)) {
     emitexpr.argument(t, b, p, arg)
   }
 }
 
 function search(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, whole: string, offset: string) {
-  const count = ast.callArguments(t, id).length
+  const count = ast.tail(t, id, 1).length
   subject(t, b, p, id)
   operands(t, b, p, id)
   runtime(p, "rt_search", count == 1 ? whole : offset, count + 1)
@@ -295,7 +295,7 @@ function search(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, w
 function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   subject(t, b, p, id)
   operands(t, b, p, id)
-  if (ast.callArguments(t, id).length == 1) {
+  if (ast.tail(t, id, 1).length == 1) {
     ilist.number(p, 0)
   }
   const element = typekey.element(held(t, id))
@@ -311,7 +311,7 @@ function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = receiver(t, id)
   const owned = emitcall.root(t, b, list) >= 0 ? 1 : 0
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   const taken = owned == 1 ? emitwrite.ahead(t, b, p, list, args) : -1
   ilist.heap(p)
   if (owned == 0) {
@@ -330,7 +330,7 @@ function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row: layout.Door) {
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   const paired = (row.word & (layout.PAIR | layout.TEXTS)) != 0
   const folded = paired || row.ask != ""
   const subject = row.raiser == "" || args.length == 0 ? -1 : ilist.temp(p)
@@ -425,7 +425,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
   if (row.then != "") {
     ilist.call(p, row.then, 1)
     if (row.name == "shell.run.partial") {
-      hold(p, t.nodes[t.nodes[id].kids[0]].slot)
+      hold(p, ast.home(t, t.nodes[id].kids[0]))
       ilist.load(p, last)
       ilist.call(p, "rt_heldprocess.completed", 2)
       ilist.check(p, handler)

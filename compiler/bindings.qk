@@ -40,8 +40,8 @@ function enter(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int, 
   const size = b.symbols.size
   b.symbols.set(key, decl)
   const kind = t.nodes[decl].tag
-  if (file >= 0 && t.nodes[decl].name >= 0) {
-    b.globals.set(file * SPAN + t.nodes[decl].name, decl)
+  if (file >= 0 && ast.key(t, decl) >= 0) {
+    b.globals.set(file * SPAN + ast.key(t, decl), decl)
     if (size == b.symbols.size) {
       b.signatures.push(-1 - decl)
     } else if (kind != tag.GENERIC) {
@@ -64,7 +64,7 @@ function enter(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int, 
     b.labels.set(key, decl)
   } else if (typekey.form(key) == typekey.NAMED) {
     for (const field of t.nodes[arms[0]].kids) {
-      const word = t.nodes[field].name
+      const word = ast.key(t, field)
       const at = word < 0 ? position(t, arms, t.nodes[field].text) : emitexpr.spot(t, arms, word)
       if (at >= 0) {
         b.spots.push(field)
@@ -83,7 +83,7 @@ function note(mut t: schema.Tree, mut b: schema.Table): int[] {
     spell(t, b, id, handler ? 0 : 4, handler ? t.nodes[id].kids.length - 1 : t.nodes[id].kids.length)
     if (t.nodes[root].tag == tag.FN) {
       const module = moduleOf(t, id)
-      for (const listed of ast.fnFailures(t, id)) {
+      for (const listed of ast.tail(t, id, 4)) {
         const name = t.nodes[listed].text
         if (name.indexOf(".") < 0 && !b.symbols.has(typekey.named(module, name))) {
           missing.push(listed)
@@ -163,12 +163,12 @@ function moduleOf(t: schema.Tree, id: int): string {
 }
 
 function home(t: schema.Tree, s: schema.Scope, id: int): string {
-  const file = t.nodes[id].tag == tag.NAME && scopes.local(t, s, t.nodes[id].name) < 0 ? meant(t, id) : -1
+  const file = t.nodes[id].tag == tag.NAME && scopes.local(t, s, ast.key(t, id)) < 0 ? meant(t, id) : -1
   return file < 0 ? "" : t.files[file].name
 }
 
 function meant(t: schema.Tree, id: int): int {
-  const word = t.nodes[id].name
+  const word = ast.key(t, id)
   const file = word < 0 ? -1 : t.homes[word]
   return file < 0 ? unit(t, t.nodes[id].text) : file
 }
@@ -207,7 +207,7 @@ function unit(t: schema.Tree, word: string): int {
 
 function global(mut t: schema.Tree, mut b: schema.Table, id: int, file: int, space: string): int {
   if (file >= 0) {
-    const known = b.globals.get(file * SPAN + t.nodes[id].name)
+    const known = b.globals.get(file * SPAN + ast.key(t, id))
     if (known != null) {
       return known
     }

@@ -67,7 +67,7 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
     } else if (syntax.eat(t, lex.SPREAD)) {
       const name = syntax.name(t)
       const tail = ast.at(t, tag.MEMBER, "slice", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open)])
-      rest = local(t, fixed, name, ast.makeCall(t, t.sites[tok], tail, [ast.makeInteger(t, tok, `${reads.length}`)]))
+      rest = local(t, fixed, name, ast.add(t, tag.CALL, "", t.sites[tok], [tail, ast.leaf(t, tag.INTEGER, `${reads.length}`, tok)]))
       own.push(rest)
       named = true
       if (!syntax.eat(t, lex.RB)) {
@@ -108,7 +108,7 @@ function local(mut t: schema.Tree, fixed: bool, name: int, value: int): int {
 }
 
 function reading(mut t: schema.Tree, open: int, tok: int, at: int): int {
-  return ast.at(t, tag.INDEX, "", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open), ast.makeInteger(t, tok, `${at}`)])
+  return ast.at(t, tag.INDEX, "", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open), ast.leaf(t, tag.INTEGER, `${at}`, tok)])
 }
 
 function written(t: schema.Tree, value: int): bool {
@@ -262,7 +262,7 @@ function halves(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): s
 }
 
 function apart(t: schema.Tree, mut p: schema.Piece, id: int) {
-  const slot = t.nodes[id].slot
+  const slot = ast.home(t, id)
   ilist.load(p, slot)
   ilist.dup(p)
   if (held(typekey.element(t.nodes[t.nodes[id].kids[0]].ty))) {

@@ -107,8 +107,8 @@ function check(t: schema.Tree, mut b: schema.Table) {
   let f: Flow = { source: 0, fn: -1, result: -1, control: 0, at: marks, empty: empty, live: zero, sinks: zero, sends: zero, kind: zero, copies: new Map(), reads: [], stamp: zero, now: 1, changed: false, slot: zero, recent: [], error: "" }
   if ((sources & DRAW) != 0) {
     for (const note of t.nodes) {
-      if (note.convert == builtin.COPY) { copyFields(t, b, f, note.ty, note.slot) }
-      if (note.convert == builtin.COPIES) { copyFields(t, b, f, typekey.element(note.ty), note.slot) }
+      if ((note.m & 15) == builtin.COPY) { copyFields(t, b, f, note.ty, ast.atSlot(t, note.m)) }
+      if ((note.m & 15) == builtin.COPIES) { copyFields(t, b, f, typekey.element(note.ty), ast.atSlot(t, note.m)) }
     }
   }
   let graph: int[][] = []

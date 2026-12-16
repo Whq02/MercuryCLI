@@ -1,6 +1,6 @@
 type Source = { name: string, path: string, text: string, supplied: bool }
 
-type Node = { tag: int, text: string, name: int, tok: int, kids: int[], ty: string, target: string, ref: int, slot: int, used: bool, convert: int }
+type Node = { tag: int, text: string, m: int, tok: int, kids: int[], ty: string, target: string, ref: int }
 
 type Spelling = { id: int }
 
@@ -18,6 +18,7 @@ type Tree = {
   sites: int[],
   starts: int[],
   nodes: Node[],
+  spill: int[],
   emptyKids: int[],
   roots: int[],
   generic: bool,
@@ -137,5 +138,5 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], sites: [], starts: [], nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, changing: new Map(), waits: new Map(), floated: new Map(), paired: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, chain: [], heads: [], homes: [-1], error: "" }
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], sites: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, changing: new Map(), waits: new Map(), floated: new Map(), paired: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, chain: [], heads: [], homes: [-1], error: "" }
 }

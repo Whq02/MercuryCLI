@@ -40,7 +40,7 @@ function ensure(mut t: schema.Tree, through: int) {
     if (t.lateNames.length > 0) {
       for (const node of t.lateNames) {
         const id = intern(t, node.text)
-        t.nodes[node.id].name = id
+        ast.identify(t, node.id, id)
       }
       t.lateNames = []
     }

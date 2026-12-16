@@ -5,7 +5,7 @@ const MADE = "@memory"
 function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
   fresh.results(t, b)
   for (let i = 0; i < b.spots.length; i += 2) {
-    t.nodes[b.spots[i]].slot = b.spots[i + 1]
+    ast.locate(t, b.spots[i], b.spots[i + 1])
   }
   let functions: schema.Piece[] = []
   for (const root of t.roots) {
@@ -92,7 +92,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   const start = entry.isMain(t, fn)
   const argc = start && params.length > 1 ? 1 : params.length
-  let p = piece(start ? "main.main" : t.nodes[fn].target, argc, t.nodes[fn].slot)
+  let p = piece(start ? "main.main" : t.nodes[fn].target, argc, ast.home(t, fn))
   const failures: int[] = start ? b.escaping.keys() : []
   if (start) {
     adapt(t, b, p, params)
@@ -135,7 +135,7 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
   for (const root of lets) {
     emitexpr.value(t, b, p, t.nodes[root].kids[1])
     emitexpr.shared(p, t.nodes[root].ty)
-    copies.plus(p, 0, 8 * t.nodes[root].slot)
+    copies.plus(p, 0, 8 * ast.home(t, root))
     ilist.swap(p)
     ilist.put(p)
   }

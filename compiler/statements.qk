@@ -136,7 +136,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
           root = t.nodes[root].kids[0]
         }
         const decl = bindings.found(b, typekey.named(s.module, t.nodes[root].text))
-        t.nodes[id].kids = scopes.local(t, s, t.nodes[root].name) >= 0 || root == kids[2] && decl >= 0 && t.nodes[decl].tag != tag.TYPE_DECL ? [-1, kids[2]] : [kids[0], kids[1]]
+        t.nodes[id].kids = scopes.local(t, s, ast.key(t, root)) >= 0 || root == kids[2] && decl >= 0 && t.nodes[decl].tag != tag.TYPE_DECL ? [-1, kids[2]] : [kids[0], kids[1]]
       }
       const named = t.nodes[id].kids[0]
       const raised = t.nodes[id].kids[1]
@@ -179,9 +179,9 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }
   scopes.bind(t, b, s, id, ty)
-  t.nodes[id].convert = t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0
-  if (t.nodes[id].convert != 0) {
-    t.nodes[s.fn].slot += 1
+  ast.convert(t, id, t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0)
+  if ((t.nodes[id].m & 15) != 0) {
+    ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
   }
   hold(t, s, id, declared, value)
 }
@@ -191,7 +191,7 @@ function consumer(t: schema.Tree, mut b: schema.Table, s: schema.Scope, items: i
   if (t.nodes[id].kids[0] != -1 || !records.mapped(t, t.nodes[id].kids[1])) {
     return ""
   }
-  let seen: Sight = { name: t.nodes[id].name, call: -1, param: 0, calls: 0, bound: new Map() }
+  let seen: Sight = { name: ast.key(t, id), call: -1, param: 0, calls: 0, bound: new Map() }
   for (let i = at + 1; i < items.length; i += 1) {
     sight(t, b, s, items[i], seen)
   }
@@ -200,7 +200,7 @@ function consumer(t: schema.Tree, mut b: schema.Table, s: schema.Scope, items: i
   }
   const named = t.nodes[seen.call].kids[0]
   const ty = t.nodes[seen.param].ty
-  if (seen.bound.has(t.nodes[t.nodes[named].tag == tag.MEMBER ? t.nodes[named].kids[0] : named].name) || t.nodes[seen.param].tag == tag.MUT_PARAM || ty.indexOf(" or ") >= 0 || typekey.form(typekey.plain(b, ty)) != typekey.NAMED) {
+  if (seen.bound.has(ast.key(t, t.nodes[named].tag == tag.MEMBER ? t.nodes[named].kids[0] : named)) || t.nodes[seen.param].tag == tag.MUT_PARAM || ty.indexOf(" or ") >= 0 || typekey.form(typekey.plain(b, ty)) != typekey.NAMED) {
     return ""
   }
   return ty
@@ -213,14 +213,14 @@ function sight(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, mu
   const kind = t.nodes[id].tag
   const binds = kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.FOR_OF || kind == tag.CATCH || kind == tag.PARAM || kind == tag.MUT_PARAM
   if (binds) {
-    seen.bound.set(t.nodes[id].name, true)
+    seen.bound.set(ast.key(t, id), true)
   }
-  if (seen.calls == 0 && t.nodes[id].name == seen.name && (kind == tag.NAME || binds)) {
+  if (seen.calls == 0 && ast.key(t, id) == seen.name && (kind == tag.NAME || binds)) {
     seen.calls = 2
   }
   const kids = t.nodes[id].kids
   for (let i = 0; i < kids.length; i += 1) {
-    const decl = kind == tag.CALL && i > 0 && t.nodes[kids[i]].tag == tag.NAME && t.nodes[kids[i]].name == seen.name ? callee(t, b, s, id) : -1
+    const decl = kind == tag.CALL && i > 0 && t.nodes[kids[i]].tag == tag.NAME && ast.key(t, kids[i]) == seen.name ? callee(t, b, s, id) : -1
     if (decl >= 0 && i <= t.nodes[t.nodes[decl].kids[0]].kids.length) {
       seen.calls += 1
       if (seen.calls == 1) {
@@ -236,7 +236,7 @@ function sight(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, mu
 function callee(t: schema.Tree, mut b: schema.Table, s: schema.Scope, call: int): int {
   const named = t.nodes[call].kids[0]
   const owner = t.nodes[named].tag == tag.MEMBER ? t.nodes[named].kids[0] : named
-  if (t.nodes[owner].tag != tag.NAME || scopes.local(t, s, t.nodes[owner].name) >= 0) {
+  if (t.nodes[owner].tag != tag.NAME || scopes.local(t, s, ast.key(t, owner)) >= 0) {
     return -1
   }
   let module = s.module
@@ -263,13 +263,13 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   let operand = ty
   if (typekey.form(ty) == typekey.OPTIONAL) {
     const key = nulls.key(t, s, destination)
-    if (key >= 0 && t.nodes[key].convert == builtin.FOUND) {
-      t.nodes[key].convert = 0
+    if (key >= 0 && (t.nodes[key].m & 15) == builtin.FOUND) {
+      ast.convert(t, key, 0)
     }
     const narrowed = s.narrow.get(key)
     if (op != "=" && narrowed != null && narrowed == typekey.base(ty)) {
       operand = narrowed
-      t.nodes[destination].convert = typekey.scalar(operand) ? builtin.UNBOX : 0
+      ast.convert(t, destination, typekey.scalar(operand) ? builtin.UNBOX : 0)
     }
   }
   const real = operand == typekey.FLOAT && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
@@ -285,7 +285,7 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       if ((kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM) && !emitcall.writes(t, b, value, decl)) {
         t.nodes[id].target = "rt_text.append"
         expressions.consume(t, value)
-        t.nodes[decl].convert = builtin.SHARED
+        ast.convert(t, decl, builtin.SHARED)
       }
     }
     hold(t, s, decl, ty, value)
@@ -377,7 +377,7 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   let out = 0
   let tests: int[] = []
   let covered: Map<string, bool> = new Map()
-  for (const option of ast.switchStmtCases(t, id)) {
+  for (const option of ast.tail(t, id, 1)) {
     const match = t.nodes[option].kids[0]
     if (match == -1) {
       if (fallback) {
@@ -427,7 +427,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   let joined = meld(null, paths, s.narrow)
   let caught: Map<string, bool> = new Map()
   let last = false
-  for (const handler of ast.tryStmtHandlers(t, id)) {
+  for (const handler of ast.tail(t, id, 1)) {
     const listed = ast.catchTypes(t, handler)
     if (last) {
       diag.reject(t, b, handler, "put the catch without types last")
@@ -478,7 +478,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
 }
 
 function implied(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int): int {
-  const listed = ast.fnFailures(t, s.fn)
+  const listed = ast.tail(t, s.fn, 4)
   let chosen = -1
   let shaped = -1
   for (const each of listed) {
@@ -534,7 +534,7 @@ function element(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): 
     return ""
   }
   t.nodes[id].ref = next
-  t.nodes[id].target = stop >= 0 && takes(t, stop, ty) && t.nodes[stop].kids[1] == -1 && ast.fnFailures(t, stop).length == 0 ? t.nodes[stop].target : ""
+  t.nodes[id].target = stop >= 0 && takes(t, stop, ty) && t.nodes[stop].kids[1] == -1 && ast.tail(t, stop, 4).length == 0 ? t.nodes[stop].target : ""
   return typekey.base(t.nodes[next].ty)
 }
 
@@ -614,7 +614,7 @@ function remaining(t: schema.Tree, b: schema.Table): int[] {
   let best = -1
   for (const id of b.locals) {
     const n = t.nodes[id]
-    if (n.used || n.text.startsWith("[") || best >= 0 && n.tok >= t.nodes[best].tok) {
+    if ((n.m & 16) != 0 || n.text.startsWith("[") || best >= 0 && n.tok >= t.nodes[best].tok) {
       continue
     }
     const file = t.files[syntax.unit(t, n.tok)]

@@ -1,8 +1,8 @@
 const ARROW = "=>"
 
 function captured(t: schema.Tree, fn: int, decl: int): bool {
-  const slot = t.nodes[decl].slot
-  return t.nodes[fn].tag == tag.ARROW && slot >= 0 && slot < t.nodes[t.nodes[fn].kids[0]].slot
+  const slot = ast.home(t, decl)
+  return t.nodes[fn].tag == tag.ARROW && slot >= 0 && slot < ast.home(t, t.nodes[fn].kids[0])
 }
 
 function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, expected: string): string {
@@ -18,7 +18,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
 
 function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: string, ty: string): string {
   t.nodes[id].target = target
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   const kind = args.length == 1 ? t.nodes[args[0]].tag : 0
   if (kind != tag.ARROW && kind != tag.NAME && kind != tag.MEMBER) {
     diag.reject(t, b, id, `pass an arrow or a function's name, as in xs.${t.nodes[t.nodes[id].kids[0]].text}(x => x > 0)`)
@@ -31,7 +31,7 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   while (b.needed.length > start) { b.needed.pop() }
   t.nodes[arrow].target = target
   check(t, b, s, arrow, types, found)
-  t.nodes[s.fn].slot = t.nodes[arrow].slot
+  ast.locate(t, s.fn, ast.home(t, arrow))
   if (found == typekey.VOID) {
     diag.reject(t, b, arrow, "return a value from the arrow")
   }
@@ -42,7 +42,7 @@ function named(mut t: schema.Tree, mut b: schema.Table, id: int, callee: int): i
   const tok = t.nodes[callee].tok
   const hidden = `[${tok}]`
   const params = ast.add(t, tag.PARAMS, "", tok, [ast.add(t, tag.PARAM, hidden, tok, [-1])])
-  const made = ast.add(t, tag.ARROW, "", tok, [params, ast.makeCall(t, tok, callee, [ast.add(t, tag.NAME, hidden, tok, [])])])
+  const made = ast.add(t, tag.ARROW, "", tok, [params, ast.add(t, tag.CALL, "", tok, [callee, ast.add(t, tag.NAME, hidden, tok, [])])])
   bindings.note(t, b)
   t.nodes[id].kids[1] = made
   return made
@@ -88,8 +88,8 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   if (ast.isDoor(t, s.fn)) {
     for (const root of t.roots) {
       if (t.nodes[root].tag == tag.MEMORY) {
-        if (scopes.local(t, inner, t.nodes[root].name) == root) {
-          scopes.add(t, inner, t.nodes[root].name, -1)
+        if (scopes.local(t, inner, ast.key(t, root)) == root) {
+          scopes.add(t, inner, ast.key(t, root), -1)
         }
       }
     }
@@ -98,8 +98,8 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   inner.loops = 0
   inner.switches = 0
   t.nodes[id].ty = ty
-  t.nodes[id].slot = t.nodes[s.fn].slot
-  t.nodes[t.nodes[id].kids[0]].slot = t.nodes[s.fn].slot
+  ast.locate(t, id, ast.home(t, s.fn))
+  ast.locate(t, t.nodes[id].kids[0], ast.home(t, s.fn))
   for (let i = 0; i < params.length; i += 1) {
     scopes.bind(t, b, inner, params[i], types[i])
   }
@@ -112,7 +112,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
     }
   }
   for (const each of captures(t, b, id)) {
-    t.nodes[each].convert = 0
+    ast.convert(t, each, 0)
   }
 }
 
@@ -130,7 +130,7 @@ function returns(t: schema.Tree, id: int, mut found: int[]) {
 
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const ty = expressions.infer(t, b, s, t.nodes[id].kids[0], "")
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   if (typekey.form(ty) != typekey.FUNCTION) {
     diag.reject(t, b, id, `call a function, not ${ty}`)
     return ""
@@ -158,7 +158,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (i == 0) {
       ilist.func(p, ARROW + String(id))
     } else {
-      ilist.load(p, t.nodes[held[i - 1]].slot)
+      ilist.load(p, ast.home(t, held[i - 1]))
       if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
         ilist.read(p)
       }
@@ -173,7 +173,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const callee = t.nodes[id].kids[0]
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   emitexpr.value(t, b, p, callee)
   ilist.dup(p)
   emitexpr.raw(p, layout.FIELDS)
@@ -210,13 +210,13 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
 function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Piece {
   const params = t.nodes[t.nodes[id].kids[0]].kids
   const argc = params.length + 1
-  const size = t.nodes[id].slot
+  const size = ast.home(t, id)
   let p = lower.piece(ARROW + String(id), argc, size > argc ? size : argc)
   for (let k = 0; k < argc; k += 1) {
     ilist.load(p, k)
   }
   for (let j = params.length - 1; j >= 0; j -= 1) {
-    ilist.save(p, t.nodes[params[j]].slot)
+    ilist.save(p, ast.home(t, params[j]))
   }
   const env = ilist.temp(p)
   ilist.save(p, env)
@@ -228,7 +228,7 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
       ilist.save(p, cell)
       ilist.address(p, cell)
     }
-    ilist.save(p, t.nodes[held[i]].slot)
+    ilist.save(p, ast.home(t, held[i]))
   }
   const body = t.nodes[id].kids[1]
   if (t.nodes[body].tag == tag.BLOCK) {

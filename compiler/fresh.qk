@@ -4,8 +4,8 @@ function results(mut t: schema.Tree, b: schema.Table) {
     changed = false
     for (let i = 0; i < b.returns.length; i += 2) {
       const result = b.returns[i + 1]
-      if (t.nodes[b.returns[i]].convert == 0 && !(t.nodes[result].tag == tag.NAME && t.nodes[t.nodes[result].ref].ref >= 0) && !value(t, b, result)) {
-        t.nodes[b.returns[i]].convert = builtin.SHARED
+      if ((t.nodes[b.returns[i]].m & 15) == 0 && !(t.nodes[result].tag == tag.NAME && t.nodes[t.nodes[result].ref].ref >= 0) && !value(t, b, result)) {
+        ast.convert(t, b.returns[i], builtin.SHARED)
         changed = true
       }
     }
@@ -13,7 +13,7 @@ function results(mut t: schema.Tree, b: schema.Table) {
 }
 
 function value(t: schema.Tree, b: schema.Table, id: int): bool {
-  const convert = t.nodes[id].convert
+  const convert = (t.nodes[id].m & 15)
   if (convert == builtin.WRAP || convert == builtin.BOX) {
     return true
   }
@@ -23,7 +23,7 @@ function value(t: schema.Tree, b: schema.Table, id: int): bool {
       return ref >= 0 && t.nodes[ref].tag == tag.GLOBAL && value(t, b, t.nodes[ref].kids[1])
     case tag.CALL:
       if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
-        return t.nodes[ref].convert == 0
+        return (t.nodes[ref].m & 15) == 0
       }
       const target = t.nodes[id].target
       return !held(t.nodes[id].ty) || target == builtin.SLICE || target == builtin.SPLIT || target == builtin.KEYS || target == builtin.POP

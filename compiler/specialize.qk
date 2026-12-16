@@ -26,7 +26,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return -1
   }
   const formal = t.nodes[t.nodes[fn].kids[0]].kids
-  const actual = ast.callArguments(t, id)
+  const actual = ast.tail(t, id, 1)
   if (actual.length != formal.length) {
     diag.reject(t, b, callee, `give ${key} ${formal.length} arguments`)
     return -1
@@ -234,13 +234,13 @@ function widen(mut t: schema.Tree, fn: int, f: Frame) {
   const kids = t.nodes[fn].kids
   const doors = kids[2]
   t.nodes[doors].kids = place(t, [], t.nodes[doors].kids, "uses", f)
-  t.nodes[fn].kids = place(t, kids.slice(0, 4), ast.fnFailures(t, fn), "fails", f)
+  t.nodes[fn].kids = place(t, kids.slice(0, 4), ast.tail(t, fn, 4), "fails", f)
 }
 
 function attempt(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   const kids = t.nodes[id].kids
   let kept = [kids[0]]
-  for (const handler of ast.tryStmtHandlers(t, id)) {
+  for (const handler of ast.tail(t, id, 1)) {
     const listed = ast.catchTypes(t, handler)
     let placed = place(t, [], listed, "fails", f)
     if (listed.length == 0 || placed.length > 0) {
@@ -271,7 +271,7 @@ function mark(mut t: schema.Tree, mut b: schema.Table, id: int, mut names: Map<s
       names.set(text, true)
     }
   } else if (names.has(text) && (kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF)) {
-    t.nodes[id].used = true
+    t.nodes[id].m = t.nodes[id].m | 16
   }
   for (const kid of t.nodes[id].kids) {
     mark(t, b, kid, names, read)
@@ -409,7 +409,7 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
     diag.reject(t, b, site, `keep the type arguments of this recursion: ${text} inside ${t.nodes[from].text} never ends`)
     return ""
   }
-  t.nodes[generic].used = true
+  t.nodes[generic].m = t.nodes[generic].m | 16
   const root = copy(t, t.nodes[generic].kids[0])
   ast.rename(t, root, text)
   t.nodes[root].ref = generic

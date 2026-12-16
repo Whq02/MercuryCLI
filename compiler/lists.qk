@@ -1,6 +1,6 @@
 function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
   t.nodes[id].target = builtin.PUSH
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   if (args.length == 0) {
     diag.reject(t, b, id, "push at least one item, as in xs.push(x)")
   }
@@ -17,7 +17,7 @@ function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
   t.nodes[id].target = builtin.CONCAT
   const item = typekey.element(ty)
-  for (const arg of ast.callArguments(t, id)) {
+  for (const arg of ast.tail(t, id, 1)) {
     const kind = t.nodes[arg].tag
     if (kind == tag.ENTRY) {
       diag.reject(t, b, arg, "pass concat each list or item, not a spread")
@@ -38,7 +38,7 @@ function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 }
 
 function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   if (args.length == 0) {
     ilist.number(p, 0)
   }
@@ -52,7 +52,7 @@ function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = t.nodes[t.nodes[id].kids[0]].kids[0]
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   const single = args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY
   const taken = emitwrite.ahead(t, b, p, list, args)
   const held = ilist.temp(p)
@@ -88,7 +88,7 @@ function pushed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, list: int,
 
 function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const ty = t.nodes[id].ty
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   make(p, ty, args.length + 1)
   ilist.dup(p)
   ilist.heap(p)

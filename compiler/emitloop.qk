@@ -62,7 +62,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.load(p, index)
     ilist.call(p, "rt_utf8.unit", 3)
     ilist.dup(p)
-    ilist.save(p, t.nodes[id].slot)
+    ilist.save(p, ast.home(t, id))
     emitexpr.raw(p, layout.LENGTH)
     ilist.load(p, index)
     ilist.binary(p, "+")
@@ -92,7 +92,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.here(p, top)
     ilist.load(p, index)
     ilist.read(p)
-    ilist.save(p, t.nodes[id].slot)
+    ilist.save(p, ast.home(t, id))
   }
   if (second >= 0) {
     if (gap >= 0) {
@@ -103,7 +103,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     } else {
       pairs.apart(t, p, id)
     }
-    ilist.save(p, t.nodes[second].slot)
+    ilist.save(p, ast.home(t, second))
     own(t, b, p, id, second)
   }
   own(t, b, p, id, id)
@@ -124,7 +124,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
 function own(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: int) {
   const body = t.nodes[id].kids[1]
   if (fresh.held(t.nodes[name].ty) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
-    ilist.load(p, t.nodes[name].slot)
+    ilist.load(p, ast.home(t, name))
     ilist.call(p, "rt_share.mark", 1)
     ilist.drop(p)
   }
@@ -153,7 +153,7 @@ function head(mut p: schema.Piece, list: int, index: int, top: int, done: int) {
 }
 
 function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const arrow = ast.callArguments(t, id)[0]
+  const arrow = ast.tail(t, id, 1)[0]
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
   const target = t.nodes[id].target
   const keep = target == builtin.FILTER
@@ -161,7 +161,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const out = ilist.temp(p)
-  const item = params.length > 0 ? t.nodes[params[0]].slot : ilist.temp(p)
+  const item = params.length > 0 ? ast.home(t, params[0]) : ilist.temp(p)
   const env = t.nodes[t.nodes[arrow].kids[1]].tag == tag.BLOCK ? ilist.temp(p) : -1
   const top = ilist.label(p)
   const next = ilist.label(p)
@@ -230,7 +230,7 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
   ilist.load(p, env)
   for (const param of params) {
-    ilist.load(p, t.nodes[param].slot)
+    ilist.load(p, ast.home(t, param))
   }
   ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
   ilist.check(p, ilist.handler(p))
@@ -239,7 +239,7 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = t.nodes[id].kids[0]
   const next = t.nodes[id].ref
-  const item = t.nodes[id].slot
+  const item = ast.home(t, id)
   const outer = ilist.handler(p)
   const exit: schema.Exit = { slot: ilist.temp(p), stop: bindings.found(b, t.nodes[id].target), handler: outer }
   const top = ilist.label(p)
@@ -311,7 +311,7 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   let blocks: int[] = []
   emitexpr.value(t, b, p, subject)
   ilist.save(p, held)
-  for (const item of ast.switchStmtCases(t, id)) {
+  for (const item of ast.tail(t, id, 1)) {
     const match = t.nodes[item].kids[0]
     const body = t.nodes[item].kids[1]
     if (match == -1) {

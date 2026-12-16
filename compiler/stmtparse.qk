@@ -233,7 +233,7 @@ function simple(mut t: schema.Tree): int {
   const op = t.tokens[at]
   if (op == lex.INC || op == lex.DEC) {
     syntax.advance(t, 1)
-    const one = ast.makeInteger(t, at, "1")
+    const one = ast.leaf(t, tag.INTEGER, "1", at)
     return ast.at(t, tag.ASSIGN, op == lex.INC ? "+=" : "-=", at, [target, one])
   }
   if (op >= lex.ASSIGN && op <= lex.MOD_SET || op >= lex.AND_SET && op <= lex.SHR_SET) {

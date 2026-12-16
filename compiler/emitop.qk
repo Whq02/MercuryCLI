@@ -1,7 +1,7 @@
 function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, label: int, sense: bool) {
   const op = t.nodes[id].text
   const kids = t.nodes[id].kids
-  if (t.nodes[id].convert != 0) {
+  if ((t.nodes[id].m & 15) != 0) {
     emitexpr.value(t, b, p, id)
   } else if (t.nodes[id].tag == tag.BINARY && (op == "&&" || op == "||")) {
     if ((op == "||") == sense) {
@@ -145,7 +145,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         return
       }
     }
-    const flag = rt == typekey.NONE && t.nodes[left].convert == 0 ? emitexpr.found(t, left) : -1
+    const flag = rt == typekey.NONE && (t.nodes[left].m & 15) == 0 ? emitexpr.found(t, left) : -1
     if (flag < 0) {
       emitexpr.value(t, b, p, left)
     } else {
@@ -194,10 +194,10 @@ function identify(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int,
 
 function short(t: schema.Tree, id: int): int {
   let found = id
-  if ((t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER) && t.nodes[id].convert == 0 && t.nodes[id].target == "" && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.GLOBAL) {
+  if ((t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.MEMBER) && (t.nodes[id].m & 15) == 0 && t.nodes[id].target == "" && t.nodes[id].ref >= 0 && t.nodes[t.nodes[id].ref].tag == tag.GLOBAL) {
     found = t.nodes[t.nodes[id].ref].kids[1]
   }
-  return t.nodes[found].tag == tag.STRING_LIT && t.nodes[found].convert == 0 && t.nodes[found].text.length <= 8 ? found : -1
+  return t.nodes[found].tag == tag.STRING_LIT && (t.nodes[found].m & 15) == 0 && t.nodes[found].text.length <= 8 ? found : -1
 }
 
 function spelled(mut p: schema.Piece, text: string, op: string) {
@@ -229,7 +229,7 @@ function slot(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function slotted(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.GET && t.nodes[id].convert == 0 && typekey.scalar(typekey.value(emitbuiltin.held(t, id)))
+  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.GET && (t.nodes[id].m & 15) == 0 && typekey.scalar(typekey.value(emitbuiltin.held(t, id)))
 }
 
 function binary(mut p: schema.Piece, op: string, ty: string) {

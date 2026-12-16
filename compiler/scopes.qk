@@ -4,18 +4,18 @@ function empty(t: schema.Tree, id: int, file: int): schema.Scope {
 
 function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   let s = empty(t, id, syntax.unit(t, t.nodes[id].tok))
-  t.nodes[id].slot = 0
+  ast.locate(t, id, 0)
   if (ast.isDoor(t, id)) {
     for (const root of t.roots) {
       if (t.nodes[root].tag == tag.MEMORY && bindings.moduleOf(t, root) == s.module) {
-        add(t, s, t.nodes[root].name, root)
+        add(t, s, ast.key(t, root), root)
       }
     }
   }
   for (const p of t.nodes[t.nodes[id].kids[0]].kids) {
     bind(t, b, s, p, t.nodes[p].ty)
     if (t.nodes[p].tag == tag.MUT_PARAM && t.nodes[p].ty == typekey.STRING) {
-      t.nodes[p].convert = builtin.SHARED
+      ast.convert(t, p, builtin.SHARED)
     }
   }
   return s
@@ -28,18 +28,18 @@ function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return
   }
   const kind = t.nodes[id].tag
-  if (!t.nodes[id].used && kind != tag.CATCH && !(kind == tag.FOR_OF && name == "_")) {
+  if ((t.nodes[id].m & 16) == 0 && kind != tag.CATCH && !(kind == tag.FOR_OF && name == "_")) {
     b.locals.push(id)
   }
-  add(t, s, t.nodes[id].name, id)
+  add(t, s, ast.key(t, id), id)
   t.nodes[id].ty = ty
-  t.nodes[id].slot = t.nodes[s.fn].slot
-  t.nodes[s.fn].slot += 1
+  ast.locate(t, id, ast.home(t, s.fn))
+  ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
 }
 
 function read(mut t: schema.Tree, mut b: schema.Table, id: int) {
-  t.nodes[id].used = true
-  while (b.locals.length > 0 && t.nodes[b.locals[b.locals.length - 1]].used) {
+  t.nodes[id].m = t.nodes[id].m | 16
+  while (b.locals.length > 0 && ((t.nodes[b.locals[b.locals.length - 1]].m & 16) != 0)) {
     b.locals.pop()
   }
 }
@@ -98,7 +98,7 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
   const text = t.nodes[condition].text
   if (kind == tag.UNARY && text == "!") {
     branch(t, b, s, t.nodes[condition].kids[0], !positive)
-  } else if (t.nodes[condition].convert == builtin.TESTED) {
+  } else if ((t.nodes[condition].m & 15) == builtin.TESTED) {
     if (positive) {
       nulls.tested(t, s, condition)
     }
@@ -165,7 +165,7 @@ function guarded(t: schema.Tree, b: schema.Table, mut s: schema.Scope, call: int
   }
   const name = syntax.guard(t, t.nodes[t.nodes[fn].kids[1]].tok)
   const params = t.nodes[t.nodes[fn].kids[0]].kids
-  const args = ast.callArguments(t, call)
+  const args = ast.tail(t, call, 1)
   for (let i = 0; i < params.length; i += 1) {
     if (t.nodes[params[i]].text == name) {
       narrowed(t, s, args[i], t.nodes[guard].ty)
@@ -175,7 +175,7 @@ function guarded(t: schema.Tree, b: schema.Table, mut s: schema.Scope, call: int
 }
 
 function narrowed(t: schema.Tree, mut s: schema.Scope, subject: int, ty: string) {
-  const decl = t.nodes[subject].tag == tag.NAME ? local(t, s, t.nodes[subject].name) : -1
+  const decl = t.nodes[subject].tag == tag.NAME ? local(t, s, ast.key(t, subject)) : -1
   if (decl >= 0) {
     s.narrow.set(decl, ty)
   }
@@ -197,7 +197,7 @@ function spelled(t: schema.Tree, b: schema.Table, mut s: schema.Scope, left: int
   if (t.nodes[subject].tag != tag.NAME || t.nodes[text].tag != tag.STRING_LIT) {
     return
   }
-  const decl = local(t, s, t.nodes[subject].name)
+  const decl = local(t, s, ast.key(t, subject))
   if (decl < 0) {
     return
   }

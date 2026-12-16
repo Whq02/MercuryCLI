@@ -1,7 +1,7 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kind = t.nodes[id].tag
-  const convert = t.nodes[id].convert
-  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? t.nodes[id].slot : -1
+  const convert = (t.nodes[id].m & 15)
+  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? ast.home(t, id) : -1
   if (arm >= 0) {
     wrap(t, p, arm)
   }
@@ -10,7 +10,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.MEMBER:
       const unboxed = convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX
       const ref = t.nodes[id].ref
-      const cell = kind == tag.NAME && t.nodes[ref].convert == builtin.FOUND ? t.nodes[ref].slot : -1
+      const cell = kind == tag.NAME && (t.nodes[ref].m & 15) == builtin.FOUND ? ast.home(t, ref) : -1
       if (cell < 0) {
         reference(t, b, p, id, ref)
         if (unboxed) {
@@ -84,13 +84,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     box(p)
   }
   if (convert == builtin.UNSET) {
-    ilist.data(p, t.nodes[ast.callArguments(t, id)[0]].text)
+    ilist.data(p, t.nodes[ast.tail(t, id, 1)[0]].text)
     ilist.call(p, "rt_fail.unset", 2)
   }
   if (convert == builtin.COPY) {
-    copy(t, b, p, ty, t.nodes[id].slot)
+    copy(t, b, p, ty, ast.home(t, id))
   } else if (convert == builtin.COPIES) {
-    copyEach(t, b, p, typekey.element(ty), t.nodes[id].slot)
+    copyEach(t, b, p, typekey.element(ty), ast.home(t, id))
   } else if (convert == builtin.TESTED) {
     tested(b, p, ty)
   }
@@ -101,7 +101,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function found(t: schema.Tree, id: int): int {
-  return t.nodes[id].tag == tag.NAME && t.nodes[t.nodes[id].ref].convert == builtin.FOUND ? t.nodes[t.nodes[id].ref].slot : -1
+  return t.nodes[id].tag == tag.NAME && (t.nodes[t.nodes[id].ref].m & 15) == builtin.FOUND ? ast.home(t, t.nodes[id].ref) : -1
 }
 
 function tested(b: schema.Table, mut p: schema.Piece, ty: string) {
@@ -221,7 +221,7 @@ function integer(text: string): int {
 
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ref: int) {
   if (t.nodes[id].target == "#captured") {
-    ilist.load(p, t.nodes[id].slot)
+    ilist.load(p, ast.home(t, id))
     return
   }
   const target = t.nodes[id].target
@@ -240,9 +240,9 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
       ilist.check(p, ilist.handler(p))
     }
   } else {
-    ilist.load(p, t.nodes[ref].slot)
+    ilist.load(p, ast.home(t, ref))
   }
-  if (decl != tag.FIELD && t.nodes[ref].convert == builtin.SHARED && (!t.nodes[id].used || t.nodes[id].convert != 0)) {
+  if (decl != tag.FIELD && (t.nodes[ref].m & 15) == builtin.SHARED && ((t.nodes[id].m & 16) == 0 || (t.nodes[id].m & 15) != 0)) {
     ilist.call(p, "rt_share.mark", 1)
   }
 }
@@ -263,7 +263,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     raw(p, layout.LENGTH)
   } else {
     const name = t.nodes[id].text
-    const at = t.nodes[ref].slot
+    const at = ast.home(t, ref)
     if (at >= 0 && !typekey.absent(ty)) {
       raw(p, layout.FIELDS + at * 8)
     } else {
@@ -295,7 +295,7 @@ function spot(t: schema.Tree, arms: int[], name: int): int {
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
     let at = 0
-    while (at < fields.length && t.nodes[fields[at]].name != name) {
+    while (at < fields.length && ast.key(t, fields[at]) != name) {
       at += 1
     }
     if (at == fields.length || (found >= 0 && at != found)) {

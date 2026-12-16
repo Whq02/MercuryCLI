@@ -31,7 +31,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     for (let i = 0; i < entries.length; i += 1) {
       const name = pair ? String(i) : t.nodes[entries[i]].text
       const item = pair ? entries[i] : t.nodes[entries[i]].kids[0]
-      const at = emitexpr.settled(t, arms, t.nodes[pair ? t.nodes[arm].kids[i] : entries[i]].name)
+      const at = emitexpr.settled(t, arms, ast.key(t, pair ? t.nodes[arm].kids[i] : entries[i]))
       const key = b.fields.get(name)
       if (at >= 0) {
         ilist.dup(p)

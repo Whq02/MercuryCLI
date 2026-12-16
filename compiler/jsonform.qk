@@ -167,7 +167,7 @@ function wrap(mut t: schema.Tree, mut b: schema.Table, id: int, fn: int, ty: str
   t.nodes[id].target = t.nodes[fn].target
   t.nodes[id].ref = fn
   t.nodes[id].ty = ty
-  t.nodes[id].convert = 0
+  ast.convert(t, id, 0)
   b.needed.push(id)
 }
 

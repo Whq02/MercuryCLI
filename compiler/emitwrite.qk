@@ -1,7 +1,7 @@
 function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].kids[0]
   const source = t.nodes[id].kids[1]
-  const convert = t.nodes[source].convert
+  const convert = (t.nodes[source].m & 15)
   const ty = convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE ? typekey.FLOAT : t.nodes[source].ty
   const operator = t.nodes[id].text
   if (t.nodes[target].tag == tag.NAME) {
@@ -17,7 +17,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.call(p, t.nodes[id].target, 3)
     } else {
       current(t, p, target)
-      if (t.nodes[t.nodes[target].ref].convert == builtin.SHARED) {
+      if ((t.nodes[t.nodes[target].ref].m & 15) == builtin.SHARED) {
         ilist.call(p, "rt_share.mark", 1)
       }
       compound(t, b, p, target, source, operator, ty)
@@ -56,7 +56,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function compound(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int, operator: string, ty: string) {
-  const boxed = t.nodes[target].convert == builtin.UNBOX
+  const boxed = (t.nodes[target].m & 15) == builtin.UNBOX
   if (boxed) {
     emitexpr.raw(p, layout.FIELDS)
   }
@@ -268,7 +268,7 @@ function settled(t: schema.Tree, b: schema.Table, id: int): int {
   if (t.nodes[id].tag != tag.MEMBER) {
     return -1
   }
-  return emitexpr.settled(t, arms(t, b, id), t.nodes[id].name)
+  return emitexpr.settled(t, arms(t, b, id), ast.key(t, id))
 }
 
 function current(t: schema.Tree, mut p: schema.Piece, id: int) {
@@ -307,5 +307,5 @@ function pointer(t: schema.Tree, mut p: schema.Piece, id: int) {
 }
 
 function slot(t: schema.Tree, id: int): int {
-  return t.nodes[t.nodes[id].ref].slot
+  return ast.home(t, t.nodes[id].ref)
 }

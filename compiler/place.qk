@@ -45,7 +45,7 @@ function infer(mut t: schema.Tree, s: schema.Scope, id: int) {
   let base = id
   while (t.nodes[base].tag == tag.MEMBER) { base = t.nodes[base].kids[0] }
   if (t.nodes[base].tag == tag.NAME && t.nodes[s.fn].tag == tag.FN) {
-    const decl = scopes.local(t, s, t.nodes[base].name)
+    const decl = scopes.local(t, s, ast.key(t, base))
     if (decl >= 0 && t.nodes[decl].tag == tag.PARAM) {
       t.changing.set(t.nodes[decl].tok, true)
     }
@@ -54,7 +54,7 @@ function infer(mut t: schema.Tree, s: schema.Scope, id: int) {
 
 function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, op: string): string {
   const name = t.nodes[id].text
-  const found = scopes.local(t, s, t.nodes[id].name)
+  const found = scopes.local(t, s, ast.key(t, id))
   if (found >= 0) {
     const kind = t.nodes[found].tag
     if (closures.captured(t, s.fn, found)) {

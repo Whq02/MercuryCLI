@@ -16,7 +16,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
     return false
   }
   const call = t.nodes[statement].kids[0]
-  if (t.nodes[call].tag != tag.CALL || t.nodes[call].target != builtin.PUSH || ast.callArguments(t, call).length != 1) {
+  if (t.nodes[call].tag != tag.CALL || t.nodes[call].target != builtin.PUSH || ast.tail(t, call, 1).length != 1) {
     return false
   }
   const receiver = emitbuiltin.receiver(t, call)
@@ -43,7 +43,7 @@ function items(t: schema.Tree, id: int, call: int): int {
   if (ast.forOfSecond(t, id) >= 0 || typekey.form(from) != typekey.LIST || typekey.form(into) != typekey.LIST) {
     return -1
   }
-  if (typekey.element(from) != typekey.element(into) || !named(t, ast.callArguments(t, call)[0], id)) {
+  if (typekey.element(from) != typekey.element(into) || !named(t, ast.tail(t, call, 1)[0], id)) {
     return -1
   }
   return iterable
@@ -56,24 +56,24 @@ function codes(t: schema.Tree, id: int, call: int): int {
   if (bound < 0 || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
     return -1
   }
-  const code = ast.callArguments(t, call)[0]
+  const code = ast.tail(t, call, 1)[0]
   if (t.nodes[bound].tag != tag.MEMBER || t.nodes[bound].target != builtin.LENGTH || t.nodes[code].tag != tag.CALL || t.nodes[code].target != builtin.CODE) {
     return -1
   }
   const text = t.nodes[bound].kids[0]
   const read = emitbuiltin.receiver(t, code)
-  const at = ast.callArguments(t, code)
+  const at = ast.tail(t, code, 1)
   if (at.length != 1 || !named(t, at[0], init) || t.nodes[text].tag != tag.NAME || t.nodes[read].tag != tag.NAME) {
     return -1
   }
-  if (t.nodes[text].ty != typekey.STRING || t.nodes[text].convert != 0 || t.nodes[read].ref != t.nodes[text].ref || t.nodes[code].convert != 0) {
+  if (t.nodes[text].ty != typekey.STRING || (t.nodes[text].m & 15) != 0 || t.nodes[read].ref != t.nodes[text].ref || (t.nodes[code].m & 15) != 0) {
     return -1
   }
   return text
 }
 
 function plain(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.NAME && t.nodes[id].convert == 0 && t.nodes[id].target == ""
+  return t.nodes[id].tag == tag.NAME && (t.nodes[id].m & 15) == 0 && t.nodes[id].target == ""
 }
 
 function named(t: schema.Tree, id: int, decl: int): bool {
@@ -87,12 +87,12 @@ function integer(t: schema.Tree, id: int, value: string): bool {
 function place(t: schema.Tree, id: int, decl: int): bool {
   let at = id
   while (t.nodes[at].tag == tag.MEMBER) {
-    if (t.nodes[at].convert != 0) {
+    if ((t.nodes[at].m & 15) != 0) {
       return false
     }
     at = t.nodes[at].kids[0]
   }
-  return t.nodes[at].tag == tag.NAME && t.nodes[at].ref != decl && t.nodes[at].convert == 0
+  return t.nodes[at].tag == tag.NAME && t.nodes[at].ref != decl && (t.nodes[at].m & 15) == 0
 }
 
 function limit(t: schema.Tree, id: int, start: string): int {
@@ -124,14 +124,14 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, s
   const init = loop[0]
   const target = t.nodes[statement].kids[0]
   const expr = t.nodes[statement].kids[1]
-  if (t.nodes[target].tag != tag.INDEX || t.nodes[expr].tag != tag.BINARY || t.nodes[expr].ty != typekey.INT || t.nodes[expr].convert != 0) {
+  if (t.nodes[target].tag != tag.INDEX || t.nodes[expr].tag != tag.BINARY || t.nodes[expr].ty != typekey.INT || (t.nodes[expr].m & 15) != 0) {
     return false
   }
   const list = t.nodes[target].kids[0]
   const at = t.nodes[target].kids[1]
   const read = t.nodes[expr].kids[0]
   const by = t.nodes[expr].kids[1]
-  if (!plain(t, list) || t.nodes[list].ty != typekey.list(typekey.INT) || t.nodes[read].tag != tag.INDEX || t.nodes[read].convert != 0) {
+  if (!plain(t, list) || t.nodes[list].ty != typekey.list(typekey.INT) || t.nodes[read].tag != tag.INDEX || (t.nodes[read].m & 15) != 0) {
     return false
   }
   const root = t.nodes[list].ref
@@ -150,7 +150,7 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, s
   const top = ilist.label(p)
   const done = ilist.label(p)
   const cursor = ilist.temp(p)
-  const stop = t.nodes[init].slot
+  const stop = ast.home(t, init)
   emitstmt.walk(t, b, p, init)
   emitop.test(t, b, p, loop[1], done, false)
   emitwrite.current(t, p, list)

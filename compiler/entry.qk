@@ -15,7 +15,7 @@ function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
     let s = scopes.empty(t, id, syntax.unit(t, t.nodes[id].tok))
     statements.declare(t, b, s, id, "")
     if (!fixed) {
-      t.nodes[id].slot = memories
+      ast.locate(t, id, memories)
       memories += 1
     }
   }

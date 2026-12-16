@@ -101,7 +101,7 @@ function number(mut t: schema.Tree, sign: int): int {
       diag.bad(t, tok, radix == 16 ? "write at most 16 hex digits" : radix == 8 ? "write at most 0o1777777777777777777777" : radix == 2 ? "write at most 64 binary digits" : "write an int from -9223372036854775808 to 9223372036854775807")
     }
   }
-  return ast.makeInteger(t, sign < 0 ? tok : sign, String(sign < 0 ? -n : n))
+  return ast.leaf(t, tag.INTEGER, String(sign < 0 ? -n : n), sign < 0 ? tok : sign)
 }
 
 function fraction(mut t: schema.Tree, sign: int, tok: int, text: string): int {

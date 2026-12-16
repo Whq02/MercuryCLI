@@ -7,7 +7,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     emitexpr.shared(p, t.nodes[id].ty)
     return
   }
-  const actuals = ast.callArguments(t, operand)
+  const actuals = ast.tail(t, operand, 1)
   const target = t.nodes[operand].target
   const params = t.nodes[t.nodes[t.nodes[operand].ref].kids[0]].kids
   const kids = t.nodes[id].kids

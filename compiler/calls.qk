@@ -13,7 +13,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const callee = t.nodes[id].kids[0]
   let name = t.nodes[callee].text
-  if (t.nodes[callee].tag != tag.MEMBER && (t.nodes[callee].tag != tag.NAME || scopes.local(t, s, t.nodes[callee].name) >= 0)) {
+  if (t.nodes[callee].tag != tag.MEMBER && (t.nodes[callee].tag != tag.NAME || scopes.local(t, s, ast.key(t, callee)) >= 0)) {
     if (t.nodes[id].text == "") {
       return closures.call(t, b, s, id)
     }
@@ -79,7 +79,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   lend(t, b, s, id, params, 0)
   if (b.wrote > before) {
-    t.nodes[id].used = true
+    t.nodes[id].m = t.nodes[id].m | 16
   }
   t.nodes[id].target = t.nodes[decl].target
   t.nodes[id].ref = decl
@@ -122,7 +122,7 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     b.wrote += 1
     const given = place.writable(t, b, s, arg, true)
     if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
-      t.nodes[t.nodes[arg].ref].convert = builtin.SHARED
+      ast.convert(t, t.nodes[arg].ref, builtin.SHARED)
     }
     if (given == "" && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
       place.infer(t, s, arg)
@@ -146,7 +146,7 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function asked(t: schema.Tree, id: int, name: string): string {
-  const given = ast.callArguments(t, id)
+  const given = ast.tail(t, id, 1)
   if (name != "ask" && name != "complete" || given.length != 1) {
     return name
   }
@@ -189,7 +189,7 @@ function intrinsic(name: string): string {
 
 function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): string {
   const callee = t.nodes[id].kids[0]
-  const args = ast.callArguments(t, id)
+  const args = ast.tail(t, id, 1)
   if (code == builtin.LITERAL) {
     if (args.length != 1 || t.nodes[args[0]].tag != tag.STRING_LIT) {
       diag.reject(t, b, callee, "give literal one string literal")
