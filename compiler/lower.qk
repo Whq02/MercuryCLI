@@ -4,6 +4,9 @@ const MADE = "@memory"
 
 function program(t: schema.Tree, mut b: schema.Table): schema.Program {
   b.fresh = fresh.results(t, b)
+  for (let i = 0; i < b.spots.length; i += 2) {
+    b.byNode[b.spots[i]].slot = b.spots[i + 1]
+  }
   let functions: schema.Piece[] = []
   let shapes: schema.Shape[] = []
   let lets: int[] = []

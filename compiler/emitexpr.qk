@@ -180,8 +180,8 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     raw(p, layout.LENGTH)
   } else {
     const name = t.nodes[id].text
-    const at = b.spots.get(ty + " " + name)
-    if (at != null) {
+    const at = b.byNode[note.ref].slot
+    if (at >= 0) {
       raw(p, layout.FIELDS + at * 8)
     } else {
       const key = b.fields.get(name)

@@ -42,7 +42,7 @@ type Table = {
   fields: Map<string, int>,
   reads: Map<string, Read>,
   labels: Map<string, int>,
-  spots: Map<string, int>,
+  spots: int[],
   byNode: Note[],
   returns: int[],
   appends: int[],

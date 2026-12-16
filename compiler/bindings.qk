@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: new Map(), byNode: [], returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], byNode: [], returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
@@ -33,7 +33,8 @@ function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
     for (const field of t.nodes[arms[0]].kids) {
       const at = emitexpr.spot(t, arms, t.nodes[field].text)
       if (at >= 0) {
-        b.spots.set(key + " " + t.nodes[field].text, at)
+        b.spots.push(field)
+        b.spots.push(at)
       }
     }
   }
