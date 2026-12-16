@@ -131,27 +131,112 @@ function at(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   return t.nodes[fn].ty
 }
 
+function read(t: schema.Tree, b: schema.Table, id: int): bool {
+  const ref = t.nodes[id].ref
+  const from = t.nodes[id].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL ? t.nodes[ref].kids[1] : id
+  const fn = from >= 0 && t.nodes[from].tag == tag.CALL ? t.nodes[from].ref : -1
+  return fn >= 0 && (fn == bindings.found(b, "json.field") || fn == bindings.found(b, "json.item"))
+}
+
 function typed(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
-  const fn = t.nodes[id].ref
-  if (!raw(actual) || raw(expected) || t.nodes[id].tag != tag.CALL || fn < 0 || fn != bindings.found(b, "json.field") && fn != bindings.found(b, "json.item") || make(t, b, expected) < 0) {
+  if (!raw(actual) || raw(expected) || !read(t, b, id) || make(t, b, expected) < 0) {
     return false
   }
-  const check = bindings.found(b, "json.take<" + expected + ">")
-  const tok = t.nodes[id].tok
-  const read = ast.add(t, tag.CALL, "", tok, t.nodes[id].kids)
-  t.nodes[read].ref = fn
-  t.nodes[read].target = t.nodes[id].target
-  t.nodes[read].ty = t.nodes[id].ty
-  t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[check].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), read]
-  bindings.note(t, b)
-  t.nodes[id].target = t.nodes[check].target
-  t.nodes[id].ref = check
-  t.nodes[id].ty = typekey.plain(b, expected)
+  wrap(t, b, id, bindings.found(b, "json.take<" + expected + ">"), typekey.plain(b, expected))
   return true
 }
 
+function shown(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+  if (!raw(ty) || !read(t, b, id)) {
+    return ty
+  }
+  wrap(t, b, id, bindings.found(b, "json.text"), typekey.STRING)
+  return typekey.STRING
+}
+
+function wrap(mut t: schema.Tree, mut b: schema.Table, id: int, fn: int, ty: string) {
+  const tok = t.nodes[id].tok
+  const inner = ast.twin(t, id, t.nodes[id].kids)
+  t.nodes[id].tag = tag.CALL
+  ast.rename(t, id, "")
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[fn].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), inner]
+  bindings.note(t, b)
+  t.nodes[id].target = t.nodes[fn].target
+  t.nodes[id].ref = fn
+  t.nodes[id].ty = ty
+  t.nodes[id].convert = 0
+}
+
+function matched(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const kids = t.nodes[id].kids
+  const subject = kids[0]
+  if (t.nodes[id].text != "" || t.nodes[subject].tag != tag.NAME || t.nodes[kids[kids.length - 1]].kids.length != 1) {
+    diag.reject(t, b, id, t.nodes[id].text != "" ? "match a json value in a statement" : t.nodes[subject].tag != tag.NAME ? "match a json value held in a name" : "add _ to this match")
+    return
+  }
+  let tail = t.nodes[kids[kids.length - 1]].kids[0]
+  for (let i = kids.length - 2; i > 0; i -= 1) {
+    const parts = t.nodes[kids[i]].kids
+    const tok = t.nodes[kids[i]].tok
+    if (parts.length == 1) {
+      diag.reject(t, b, kids[i], "put _ in the last arm")
+      return
+    }
+    let test = -1
+    let items: int[] = []
+    for (let k = 0; k < parts.length - 1; k += 1) {
+      const one = tests(t, b, parts[k], subject, [], items, parts.length == 2)
+      test = test < 0 ? one : one < 0 ? test : ast.add(t, tag.BINARY, "||", tok, [test, one])
+    }
+    items.push(parts[parts.length - 1])
+    tail = ast.add(t, tag.IF_STMT, "", tok, [test < 0 ? ast.add(t, tag.BOOL_LIT, "true", tok, t.emptyKids) : test, ast.add(t, tag.BLOCK, "", tok, items), tail])
+  }
+  t.nodes[id].tag = tag.BLOCK
+  ast.rename(t, id, "")
+  t.nodes[id].kids = [tail]
+  bindings.note(t, b)
+  statements.walk(t, b, s, id)
+}
+
+function tests(mut t: schema.Tree, mut b: schema.Table, pattern: int, subject: int, path: string[], mut binds: int[], alone: bool): int {
+  if (t.nodes[pattern].tag != tag.RECORD_LIT) {
+    diag.reject(t, b, pattern, "match a json value with a record pattern")
+    return -1
+  }
+  let test = -1
+  for (const entry of t.nodes[pattern].kids) {
+    const value = t.nodes[entry].kids[0]
+    const kind = t.nodes[value].tag
+    const tok = t.nodes[entry].tok
+    let where: string[] = []
+    for (const name of path) {
+      where.push(name)
+    }
+    where.push(t.nodes[entry].text)
+    let one = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "has", tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), chain(t, subject, path, tok), ast.add(t, tag.STRING_LIT, t.nodes[entry].text, tok, t.emptyKids)])
+    const inner = kind == tag.RECORD_LIT ? tests(t, b, value, subject, where, binds, alone) : kind == tag.CONST_DECL || kind == tag.NAME ? -1 : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "matches", tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), chain(t, subject, where, tok), value])
+    if (kind == tag.CONST_DECL || kind == tag.NAME) {
+      if (!alone) {
+        diag.reject(t, b, value, "bind names only in an arm with one pattern")
+      }
+      binds.push(ast.add(t, tag.CONST_DECL, t.nodes[value].text, tok, [-1, chain(t, subject, where, tok)]))
+    }
+    one = inner < 0 ? one : ast.add(t, tag.BINARY, "&&", tok, [one, inner])
+    test = test < 0 ? one : ast.add(t, tag.BINARY, "&&", tok, [test, one])
+  }
+  return test
+}
+
+function chain(mut t: schema.Tree, subject: int, where: string[], tok: int): int {
+  let at = ast.add(t, tag.NAME, t.nodes[subject].text, t.nodes[subject].tok, t.emptyKids)
+  for (const name of where) {
+    at = ast.add(t, tag.INDEX, "", tok, [at, ast.add(t, tag.STRING_LIT, name, tok, t.emptyKids)])
+  }
+  return at
+}
+
 function compared(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string, other: string): string {
-  return raw(ty) && t.nodes[id].tag == tag.CALL && other != "" && other != typekey.NONE && !raw(other) && expressions.fit(t, b, id, ty, typekey.optional(other)) ? typekey.optional(other) : ty
+  return raw(ty) && read(t, b, id) && other != "" && other != typekey.NONE && !raw(other) && expressions.fit(t, b, id, ty, typekey.optional(other)) ? typekey.optional(other) : ty
 }
 
 function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string): int {

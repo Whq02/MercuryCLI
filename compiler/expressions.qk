@@ -460,7 +460,7 @@ function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
 }
 
 function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, verb: string) {
-  const ty = infer(t, b, s, id, "")
+  const ty = jsonform.shown(t, b, id, infer(t, b, s, id, ""))
   if (!lower.plain(t, b, ty)) {
     diag.reject(t, b, id, `${verb} plain data, not ${ty}`)
   }

@@ -256,6 +256,18 @@ function item(v: Value, i: int): Value {
   return v != null && v.kind == "list" && i >= 0 && i < v.list.length ? v.list[i] : null
 }
 
+function text(v: Value): string {
+  return v != null && v.kind == "string" ? v : stringify(v)
+}
+
+function has(v: Value, name: string): bool {
+  return v != null && v.kind == "map" && v.map.has(name)
+}
+
+function matches(v: Value, w: Value): bool {
+  return stringify(v) == stringify(w)
+}
+
 function stringify(v: Value): string {
   let out: string[] = []
   let open: Open[] = []

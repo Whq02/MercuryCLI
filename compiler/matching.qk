@@ -82,6 +82,10 @@ function part(mut t: schema.Tree): int {
 function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const kids = t.nodes[id].kids
   const ty = expressions.infer(t, b, s, kids[0], "")
+  if (jsonform.raw(ty)) {
+    jsonform.matched(t, b, s, id)
+    return ""
+  }
   const plain = typekey.plain(b, ty)
   const arms = members(t, b, plain)
   if (!typekey.scalar(plain) && plain != typekey.STRING && arms.length == 0) {
