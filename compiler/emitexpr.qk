@@ -8,6 +8,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   switch (node.tag) {
     case tag.INTEGER:
       ilist.number(p, integer(node.text))
+    case tag.FLOAT_LIT:
+      stringValue(p, node.text)
+      ilist.call(p, "rt_real.parse", 1)
     case tag.BOOL_LIT:
       ilist.number(p, node.text == "true" ? 1 : 0)
     case tag.NONE_LIT:
@@ -44,7 +47,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.ARROW:
       closures.value(t, b, p, id)
   }
-  if (convert == builtin.BOX) {
+  if (convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
+    if (convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX) { raw(p, layout.FIELDS) }
+    ilist.call(p, "rt_num.widen", 1)
+    if (convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) { box(p) }
+  } else if (convert == builtin.BOX) {
     box(p)
   } else if (convert == builtin.UNBOX) {
     raw(p, layout.FIELDS)

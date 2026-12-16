@@ -6,10 +6,33 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     return
   }
   switch (target) {
-    case builtin.STRING:
-      ilist.heap(p)
+    case builtin.REAL:
+    case builtin.TO_REAL:
+      if (target == builtin.REAL) { operands(t, b, p, id) } else { subject(t, b, p, id) }
+      runtime(p, "rt_real", "parse", 1)
+    case builtin.FLOOR:
+    case builtin.ROUND:
+    case builtin.TRUNC:
       operands(t, b, p, id)
-      runtime(p, "rt_num", "text", 2)
+      ilist.number(p, target == builtin.ROUND ? 2 : target == builtin.FLOOR ? 1 : 0)
+      runtime(p, "rt_num", "whole", 2)
+    case builtin.NAN:
+      operands(t, b, p, id)
+      if (b.byNode[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
+        runtime(p, "rt_num", "unordered", 1)
+      } else {
+        ilist.drop(p)
+        ilist.number(p, 0)
+      }
+    case builtin.STRING:
+      if (b.byNode[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
+        operands(t, b, p, id)
+        runtime(p, "rt_real", "text", 1)
+      } else {
+        ilist.heap(p)
+        operands(t, b, p, id)
+        runtime(p, "rt_num", "text", 2)
+      }
     case builtin.CHAR:
       ilist.heap(p)
       operands(t, b, p, id)
@@ -234,8 +257,14 @@ function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (ast.callArguments(t, id).length == 1) {
     ilist.number(p, 0)
   }
-  ilist.number(p, typekey.scalar(typekey.element(held(t, b, id))) ? 0 : 1)
-  runtime(p, "rt_list", "find", 4)
+  const element = typekey.element(held(t, b, id))
+  if (element == typekey.FLOAT) {
+    ilist.number(p, b.byNode[id].target == builtin.CONTAINS ? 1 : 0)
+    runtime(p, "rt_num", "find", 4)
+  } else {
+    ilist.number(p, typekey.scalar(element) ? 0 : 1)
+    runtime(p, "rt_list", "find", 4)
+  }
 }
 
 function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

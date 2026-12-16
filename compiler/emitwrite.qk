@@ -1,7 +1,8 @@
 function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].kids[0]
   const source = t.nodes[id].kids[1]
-  const ty = b.byNode[source].ty
+  const convert = b.byNode[source].convert
+  const ty = convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE ? typekey.FLOAT : b.byNode[source].ty
   const operator = t.nodes[id].text
   const op = operator.slice(0, operator.length - 1)
   if (t.nodes[target].tag == tag.NAME) {

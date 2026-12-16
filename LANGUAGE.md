@@ -85,8 +85,10 @@ function main(args: string[]): int uses files, screen {
 
 ### Values
 
-- `int` is 64-bit and wraps. `bool`. `string` is bytes that never change. `null`.
+- `int` is 64-bit and wraps. `float` is IEEE 754 binary64. `bool`. `string` is bytes that never change. `null`.
 - `fromCharCode(n)`, `fromCharCode(...bytes)` and `fromCodePoint(n)` are the short forms of the same `String` calls. A local name or a function in the same file takes precedence over a short form, including `toNumber`.
+- `+ - * /` and comparisons on a `float` and an `int` or another `float` use binary64. An `int` becomes a `float` only if it fits exactly. For the other direction, `Math.floor(x)` rounds down, `Math.trunc(x)` rounds toward zero and `Math.round(x)` rounds to nearest, ties toward positive infinity. An inexact conversion from `int`, or a conversion to `int` of NaN, infinity or a value out of range, stops the program with exit 70.
+- `parseFloat(s)`, `float.parse(s)` and `s.toFloat()` read the longest signed decimal or Infinity prefix after whitespace, or give NaN. `Number.isNaN(x)` tests for NaN without converting `x`. A float prints as the shortest decimal that reads back to the same value, with either zero printed as `0`, or as `NaN`, `Infinity` or `-Infinity`.
 - `parseInt(s)` reads a whole signed decimal string or a `0x` hexadecimal bit pattern. `parseInt(s, radix)` takes digits in base 2 through 36, with an optional sign. Base 16 allows `0x`; 0 selects the one-argument rule. A bad base, extra text or overflow gives `null`.
 - `Number(s)` (also `toNumber(s)`) reads an exact integer. It strips outer ASCII whitespace; empty text gives zero. Decimal text can have a sign, a point and an exponent: `Number("2.50e1")` is 25. Unsigned `0x`, `0o` and `0b` forms are allowed. A fraction, invalid text or a value outside the signed range stops the program with `not a whole number`, exit 70.
 - `T[]` is a list. `Map<K, V>` has `string` or `int` keys and keeps insertion order.
@@ -116,7 +118,7 @@ function main(args: string[]): int uses files, screen {
 - `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.
 - `x?.field` is `null` when `x` is, and chains as `x?.a?.b`. `a ?? b` is `a` unless it is `null`, and only then runs `b`; next to `&&` or `||` it takes parentheses. `a ?? fail Name { fields }` fails as `fail` does when `a` is `null`. `==` and `!=` also take a `string | null`.
-- Literals: `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `null`, `[a, b]`, `{ field: value }`, `new Map()`. A number is read as JS writes it and must be a whole `int`: `0x`, `0o` and `0b` take any 64-bit pattern, `2.5e3` is `2500`, and a fraction such as `0.5` or a leading `0` as in `0755` is refused.
+- Literals: `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `null`, `[a, b]`, `{ field: value }`, `new Map()`. A whole number is an `int`: `0x`, `0o` and `0b` take any 64-bit pattern and `2.5e3` is `2500`. A fraction such as `0.5` is a `float`. A whole number outside the `int` range is a `float` if written with a point or an exponent (`1e19`), otherwise it is refused. A leading `0` as in `0755` is refused. Durations are whole milliseconds.
 - `${x}` takes any value but a function or a job. A string goes in as it is, and every other value as an escaping failure writes its fields: `5`, `true`, `null`, `{x=1 y=2}`, `[1, 2]`, `{"a": 1}`, with each string inside them quoted and escaped, as `"a\n"`.
 - Escapes: `\n \t \r \0 \\ \" \' \` \$ \xHH`.
 

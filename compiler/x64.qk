@@ -181,6 +181,12 @@ function intrinsic(mut a: schema.Code, mut s: Stack, o: schema.Op, target: schem
     out(a, [0xff, 0xd0])
     stack(a, 16 * o.n)
     result(s)
+  } else if (o.text == "f+" || o.text == "f-" || o.text == "f*" || o.text == "f/") {
+    settled(a, s)
+    const op = o.text == "f+" ? 0x58 : o.text == "f-" ? 0x5c : o.text == "f*" ? 0x59 : 0x5e
+    out(a, [0xf2, 0x0f, 0x10, 0x44, 0x24, 16, 0xf2, 0x0f, op, 4, 0x24, 0x66, 0x48, 0x0f, 0x7e, 0xc0])
+    stack(a, 32)
+    result(s)
   } else if (o.text == "umulh") {
     high(a, s)
   } else {

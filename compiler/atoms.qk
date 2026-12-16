@@ -108,7 +108,10 @@ function number(mut t: schema.Tree, sign: int): int {
   } else if (x == 127 || x >= 48 && x <= 57) {
     diag.bad(t, tok, "remove the leading 0, or write octal as 0o755")
   } else if ((n != 0 || !fits) && up < 0) {
-    diag.bad(t, tok, unit == "" ? "write a whole number, as 100ms for 0.1s: an int has no fraction" : "write a duration in whole milliseconds, as in 1500ms")
+    if (unit == "") {
+      return fraction(t, sign, tok, text)
+    }
+    diag.bad(t, tok, "write a duration in whole milliseconds, as in 1500ms")
   } else {
     while (up > 0 && n != 0 && fits) {
       fits = room(n, 0, radix, least)
@@ -119,10 +122,29 @@ function number(mut t: schema.Tree, sign: int): int {
     fits = fits && (times == 1 || n >= least / times)
     n = n * times
     if (!fits) {
+      if (unit == "" && (point || scale != 0)) { return fraction(t, sign, tok, text) }
       diag.bad(t, tok, radix == 16 ? "write at most 16 hex digits" : radix == 8 ? "write at most 0o1777777777777777777777" : radix == 2 ? "write at most 64 binary digits" : "write an int from -9223372036854775808 to 9223372036854775807")
     }
   }
   return ast.makeInteger(t, sign < 0 ? tok : sign, String(sign < 0 ? -n : n))
+}
+
+function fraction(mut t: schema.Tree, sign: int, tok: int, text: string): int {
+  let raw = text
+  if (text.indexOf("_") >= 0) {
+    let parts: string[] = []
+    let at = 0
+    for (let k = 0; k < text.length; k += 1) {
+      if (text.charCodeAt(k) == 95) {
+        parts.push(text.slice(at, k))
+        at = k + 1
+      }
+    }
+    parts.push(text.slice(at, text.length))
+    raw = parts.join("")
+  }
+  if (sign >= 0) { raw = "-" + raw }
+  return ast.leaf(t, tag.FLOAT_LIT, raw, sign < 0 ? tok : sign)
 }
 
 function room(n: int, d: int, radix: int, least: int): bool {

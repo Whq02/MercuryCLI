@@ -304,6 +304,8 @@ function show(mut p: schema.Piece, ty: string) {
   if (shape == typekey.NONE || shape == typekey.FUNCTION) {
     ilist.drop(p)
     emitexpr.stringValue(p, ty)
+  } else if (ty == typekey.FLOAT) {
+    ilist.call(p, "rt_real.text", 1)
   } else if (typekey.primitive(ty)) {
     ilist.heap(p)
     ilist.swap(p)

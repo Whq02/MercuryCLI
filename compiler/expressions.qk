@@ -17,6 +17,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       actual = records.literal(t, b, s, id, expected)
     case tag.INTEGER:
       actual = typekey.INT
+    case tag.FLOAT_LIT:
+      actual = typekey.FLOAT
     case tag.STRING_LIT:
       actual = typekey.STRING
     case tag.BOOL_LIT:
@@ -47,8 +49,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         actual = typekey.BOOL
         test(t, b, s, t.nodes[id].kids[0])
       } else {
-        actual = typekey.INT
-        infer(t, b, s, t.nodes[id].kids[0], actual)
+        const operand = t.nodes[id].kids[0]
+        const ty = infer(t, b, s, operand, "")
+        actual = ty == typekey.FLOAT && t.nodes[id].text == "-" ? typekey.FLOAT : typekey.INT
+        fit(t, b, operand, ty, actual)
       }
     case tag.BINARY:
       actual = t.nodes[id].text == "??" ? coalesce(t, b, s, id, expected) : binary(t, b, s, id)
@@ -73,6 +77,11 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
 
 function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
   if (expected == "" || actual == expected) {
+    return true
+  }
+  if (actual == typekey.INT && (expected == typekey.FLOAT || expected.length == 10 && expected == typekey.optional(typekey.FLOAT))) {
+    const scalar = b.byNode[id].convert == builtin.UNBOX
+    b.byNode[id].convert = expected == typekey.FLOAT ? scalar ? builtin.UNBOX_WIDE : builtin.WIDEN : scalar ? builtin.UNBOX_WIDE_BOX : builtin.WIDE_BOX
     return true
   }
   if (b.byNode[id].target == builtin.HELD && typekey.base(stored(t, b, id)) == typekey.base(expected)) {
@@ -121,11 +130,25 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (wanted == "") {
     wanted = records.valued(t, b, expected, typekey.LIST)
   }
+  let integers = false
   for (const item of t.nodes[id].kids) {
     if (t.nodes[item].tag == tag.ENTRY) {
+      integers = false
       wanted = infer(t, b, s, t.nodes[item].kids[0], wanted)
       if (typekey.form(wanted) != typekey.LIST) {
         diag.reject(t, b, item, `spread a list here, not ${wanted}`)
+      }
+    } else if (integers) {
+      const next = infer(t, b, s, item, "")
+      if (next == typekey.FLOAT) {
+        for (const prior of t.nodes[id].kids) {
+          if (prior == item) { break }
+          fit(t, b, prior, typekey.INT, typekey.FLOAT)
+        }
+        wanted = typekey.list(typekey.FLOAT)
+        integers = false
+      } else {
+        fit(t, b, item, next, typekey.INT)
       }
     } else if (wanted != "") {
       infer(t, b, s, item, typekey.element(wanted))
@@ -134,6 +157,7 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       if (ty == typekey.VOID) {
         diag.reject(t, b, item, "put a value here, not a call that returns nothing")
       }
+      integers = ty == typekey.INT
       wanted = ty == "" ? "" : typekey.list(ty)
     }
   }
@@ -228,6 +252,11 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     b.byNode[left].ty = typekey.plain(t, b, whole)
     b.byNode[left].target = builtin.GET
   }
+  if (typekey.form(whole) != typekey.OPTIONAL && b.byNode[left].convert == builtin.UNBOX && typekey.absent(stored(t, b, left))) {
+    whole = stored(t, b, left)
+    b.byNode[left].ty = whole
+    b.byNode[left].convert = ""
+  }
   if (typekey.form(whole) != typekey.OPTIONAL) {
     diag.reject(t, b, id, `put a value that may be null before ??, not ${whole}`)
     return ""
@@ -245,9 +274,17 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
 function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
   const left = t.nodes[id].kids[0]
   const actual = infer(t, b, s, left, "")
-  const ty = joins && typekey.plain(t, b, actual) == typekey.STRING ? typekey.STRING : typekey.INT
+  const right = t.nodes[id].kids[1]
+  const op = t.nodes[id].text
+  if (joins && typekey.plain(t, b, actual) == typekey.STRING) {
+    infer(t, b, s, right, typekey.STRING)
+    return typekey.STRING
+  }
+  const other = infer(t, b, s, right, "")
+  const real = (actual == typekey.FLOAT || other == typekey.FLOAT) && (joins || op == "-" || op == "*" || op == "/")
+  const ty = real ? typekey.FLOAT : typekey.INT
   fit(t, b, left, actual, ty)
-  infer(t, b, s, t.nodes[id].kids[1], ty)
+  fit(t, b, right, other, ty)
   return ty
 }
 
@@ -261,6 +298,8 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     fit(t, b, right, other, typekey.optional(other))
   } else if (other == typekey.NONE && ty != typekey.VOID) {
     fit(t, b, left, ty, typekey.optional(ty))
+  } else if (ty == typekey.INT && other == typekey.FLOAT) {
+    fit(t, b, left, ty, other)
   } else if (typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
   } else if (typekey.plain(t, b, bare) == typekey.STRING) {
@@ -277,6 +316,15 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   let yes = scopes.branch(t, b, s, condition, true)
   let no = scopes.branch(t, b, s, condition, false)
   const ty = infer(t, b, yes, t.nodes[id].kids[1], expected)
+  if (expected == "" && ty == typekey.INT) {
+    const other = infer(t, b, no, t.nodes[id].kids[2], "")
+    if (other == typekey.FLOAT) {
+      fit(t, b, t.nodes[id].kids[1], ty, other)
+      return other
+    }
+    fit(t, b, t.nodes[id].kids[2], other, ty)
+    return ty
+  }
   const wanted = expected == "" ? ty : expected
   infer(t, b, no, t.nodes[id].kids[2], wanted)
   return wanted
