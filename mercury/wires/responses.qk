@@ -74,6 +74,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
       return begin(state, data)
     case "response.output_text.delta":
     case "response.refusal.delta":
+    case "response.content_part.delta":
       return grow(state, data, "message", "text", wirecore.text(data, "delta"))
     case "response.function_call_arguments.delta":
       return grow(state, data, "function_call", "arguments", wirecore.text(data, "delta"))
@@ -85,19 +86,34 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     case "response.output_item.done":
       return conclude(state, data)
     case "response.completed":
-      return settle(state, data, "completed")
+      return ended(state, data, "completed")
     case "response.incomplete":
-      const reason = wirecore.text(wirecore.at(wirecore.at(data, "response"), "incomplete_details"), "reason")
-      return settle(state, data, reason == "" ? "incomplete" : reason)
+      return ended(state, data, "incomplete")
     case "response.failed":
-      let lost = tally(state, data)
-      lost.push(failed(state, sort(wirecore.at(wirecore.at(data, "response"), "error")), "The provider could not finish the reply."))
-      return lost
+      return ended(state, data, "failed")
+    case "response.done":
+      return ended(state, data, wirecore.text(wirecore.at(data, "response"), "status"))
     case "error":
       const nested = wirecore.at(data, "error")
       return [failed(state, sort(nested.kind == "object" ? nested : data), "The provider stopped the reply with an error.")]
   }
   return []
+}
+
+function ended(mut state: Stream, data: json.Value, status: string): dialog.Event[] {
+  const response = wirecore.at(data, "response")
+  switch (status) {
+    case "completed":
+      return settle(state, data, "completed")
+    case "incomplete":
+      const reason = wirecore.text(wirecore.at(response, "incomplete_details"), "reason")
+      return settle(state, data, reason == "" ? "incomplete" : reason)
+    case "failed":
+      let lost = tally(state, data)
+      lost.push(failed(state, sort(wirecore.at(response, "error")), "The provider could not finish the reply."))
+      return lost
+  }
+  return [failed(state, "protocol", MALFORMED)]
 }
 
 function begin(mut state: Stream, data: json.Value): dialog.Event[] {
