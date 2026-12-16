@@ -27,15 +27,15 @@ type Stream = {
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool }
 
-function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, fresh: int[]): Stream uses files, clock, network, random {
-  return begin(r, target, headers, limitMs, fresh, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target), 208)
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, limitMs, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target))
 }
 
-function local(r: dialog.Request, target: route.Target, limitMs: int, fresh: int[]): Stream uses files, clock, network, random {
-  return begin(r, target, new Map(), limitMs, fresh, same(route.local(target.wire, target.model, target.port), target), target.wire == "duowire" ? 208 : 0)
+function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses clock, network, random, secrets {
+  return begin(r, target, new Map(), limitMs, same(route.local(target.wire, target.model, target.port), target))
 }
 
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, fresh: int[], routed: bool, size: int): Stream uses files, clock, network, random {
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, routed: bool): Stream uses clock, network, random, secrets {
   let s: Stream = {
     done: false,
     target: target,
@@ -111,13 +111,12 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       body = duowire.body(request, target.model)
   }
   const local = target.host == "127.0.0.1"
-  const fitted = fresh.length == size
-  if (body == null || !pictured || !routed || !fitted) {
-    s.fault = { kind: "bad_request", message: !fitted ? "the connection was given the wrong number of fresh bytes" : !routed ? "the route for this model was refused" : !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
+  if (body == null || !pictured || !routed) {
+    s.fault = { kind: "bad_request", message: !routed ? "the route for this model was refused" : !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s
   }
   if (target.wire == "duowire") {
-    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local, fresh)
+    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
     if (!socket.done) {
       websocket.send(socket, body)
     }
@@ -125,7 +124,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   } else if (local) {
     s.loop = loophttp.request(target.port, "POST", target.path, wired, body, limitMs)
   } else {
-    s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs, fresh.slice(0, 192))
+    s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs)
   }
   return s
 }

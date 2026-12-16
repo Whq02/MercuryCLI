@@ -72,7 +72,7 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
   }
 }
 
-function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
+function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] uses network {
   if (s.error != "") {
     return []
   }
@@ -111,7 +111,7 @@ function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] 
   return accept(s, plain.kind, plain.data, nowMs, deadlineMs)
 }
 
-function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
+function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: int): int[] uses network {
   if (kind == 21) {
     const reason = tlsalerts.reason(data)
     if (reason != "close_notify" && data[1] != 90) {
@@ -151,7 +151,7 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: in
   return []
 }
 
-function handle(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
+function handle(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses network {
   switch (message[0]) {
     case 2:
       return serverHello(s, message)
@@ -274,7 +274,7 @@ function encrypted(mut s: State, message: int[]): int[] {
   return []
 }
 
-function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
+function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses network {
   const end = message.length
   if (end < 8) {
     return abort(s, 50, "malformed Certificate")
@@ -318,7 +318,7 @@ function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int):
   return []
 }
 
-function verify(mut s: State, message: int[], deadlineMs: int): int[] uses clock {
+function verify(mut s: State, message: int[], deadlineMs: int): int[] uses network {
   const leaf = s.leaf
   if (leaf == null || message.length < 8 || ((message[6] << 8) | message[7]) != message.length - 8) {
     return abort(s, 50, "malformed CertificateVerify")
@@ -335,7 +335,7 @@ function verify(mut s: State, message: int[], deadlineMs: int): int[] uses clock
   if (!certchain.proof(leaf, scheme, content(shmac.digest(bits, s.transcript)), message.slice(8, message.length))) {
     return abort(s, 51, "invalid CertificateVerify signature")
   }
-  if (clock.now() >= deadlineMs) {
+  if (network.now() >= deadlineMs) {
     return abort(s, 80, certchain.TIMEOUT)
   }
   append(s, message)

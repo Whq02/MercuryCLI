@@ -6,17 +6,16 @@ const LOOPBACK = "127.0.0.1"
 const CAP = 30000
 const STEP = 16384
 
-function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool, fresh: int[]): Socket uses files, clock, network {
+function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool): Socket uses clock, network, secrets {
   const began = clock.now()
-  const key = fresh.length == 208 ? wirebase64.encode(fresh.slice(192, 208)) : ""
   const name = certnames.host(host)
   let s: Socket = { tls: null, fd: -1, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
   const budget = s.wait < CAP ? s.wait : CAP
-  if (key == "") {
-    halt(s, "invalid WebSocket entropy")
-  } else if (!local) {
-    keep(s, secureio.connect(host, port, name == null ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs, fresh.slice(0, 192)))
-  } else if (host != LOOPBACK || path != "/" || port < 1 || port > 65535 || headers.size > 0 || limitMs < 0) {
+  const fit = httpwire.target(path) && fields(headers) != null && (local ? host == LOOPBACK && path == "/" && port > 0 && port < 65536 && headers.size == 0 && limitMs >= 0 : name != null)
+  const key = fit ? wirebase64.encode(nonce()) : ""
+  if (!local) {
+    keep(s, secureio.connect(host, port, name == null || !fit ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs))
+  } else if (!fit) {
     halt(s, "invalid local WebSocket target")
   } else {
     try {
@@ -44,18 +43,29 @@ function open(host: string, port: int, path: string, headers: Map<string, string
   return s
 }
 
+door function nonce(): int[] uses secrets {
+  return secrets.random(16)
+}
+
 function upgrade(authority: string, path: string, headers: Map<string, string>, key: string): int[] {
-  if (!httpwire.target(path)) return []
-  let taken = httpwire.CONTROLLED
+  const extra = fields(headers)
+  if (extra == null || !httpwire.target(path)) return []
   let lines = [`GET ${path} HTTP/1.1`, `Host: ${authority}`, "Upgrade: websocket", "Connection: Upgrade", `Sec-WebSocket-Key: ${key}`, "Sec-WebSocket-Version: 13"]
+  for (const line of extra) lines.push(line)
+  return httpwire.bytes(lines.join("\r\n") + "\r\n\r\n")
+}
+
+function fields(headers: Map<string, string>): string[] | null {
+  let taken = httpwire.CONTROLLED
+  let lines: string[] = []
   for (const field of headers.keys()) {
     const value = headers.get(field)
     const lower = field.toLowerCase()
-    if (value == null || field.length == 0 || httpwire.token(httpwire.bytes(field), 0) != field.length || taken.indexOf(` ${lower} `) >= 0 || lower.startsWith("sec-websocket-") || lower.startsWith("proxy-") || !httpwire.clean(value)) return []
+    if (value == null || field.length == 0 || httpwire.token(httpwire.bytes(field), 0) != field.length || taken.indexOf(` ${lower} `) >= 0 || lower.startsWith("sec-websocket-") || lower.startsWith("proxy-") || !httpwire.clean(value)) return null
     taken = `${taken}${lower} `
     lines.push(`${field}: ${value}`)
   }
-  return httpwire.bytes(lines.join("\r\n") + "\r\n\r\n")
+  return lines
 }
 
 function answer(mut s: Socket, head: string, accept: string): string {

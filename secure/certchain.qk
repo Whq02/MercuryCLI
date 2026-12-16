@@ -13,8 +13,8 @@ function reject(error: string): Result {
   return { error, leaf: null }
 }
 
-function overdue(deadlineMs: int): bool uses clock {
-  return clock.now() >= deadlineMs
+function overdue(deadlineMs: int): bool uses network {
+  return network.now() >= deadlineMs
 }
 
 function same(a: int[], b: int[]): bool {
@@ -193,7 +193,7 @@ function identity(leaf: x509.Certificate, host: string, nowMs: int): string {
   return "certificate has no subject alternative names"
 }
 
-function trusted(certs: x509.Certificate[], roots: int[][], deadlineMs: int): x509.Certificate[] | null uses clock {
+function trusted(certs: x509.Certificate[], roots: int[][], deadlineMs: int): x509.Certificate[] | null uses network {
   let anchors: x509.Certificate[] = []
   for (const raw of roots) {
     if (overdue(deadlineMs)) {
@@ -216,7 +216,7 @@ function trusted(certs: x509.Certificate[], roots: int[][], deadlineMs: int): x5
   return anchors
 }
 
-function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int, deadlineMs: int): string uses clock {
+function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int, deadlineMs: int): string uses network {
   let issuers = anchors
   let clean: int[] = []
   let tainted: int[] = []
@@ -285,7 +285,7 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
   return reason
 }
 
-function check(host: string, chain: int[][], roots: int[][], nowMs: int, deadlineMs: int): Result uses clock {
+function check(host: string, chain: int[][], roots: int[][], nowMs: int, deadlineMs: int): Result uses network {
   if (certnames.host(host) == null) {
     return reject("invalid server host name")
   }

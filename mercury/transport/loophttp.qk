@@ -21,13 +21,13 @@ const IDLE = 300000
 const CAP = 30000
 const LONGEST = 0x7fffffff
 
-function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses clock, network {
+function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
   const limit = limitMs == 0 ? IDLE : limitMs < LONGEST ? limitMs : LONGEST
   let c: Connection = {
     fd: -1,
     host: `${HOST}:${port}`,
     idle: limit,
-    began: clock.now(),
+    began: network.now(),
     deadline: 0,
     http: httpwire.start(),
     stream: events.start(),
@@ -50,8 +50,8 @@ function request(port: int, method: string, path: string, headers: Map<string, s
   }
   const until = c.began + (c.idle < CAP ? c.idle : CAP)
   try {
-    c.fd = network.open(HOST, port, until - clock.now())
-    network.send(c.fd, message, until - clock.now())
+    c.fd = network.open(HOST, port, until - network.now())
+    network.send(c.fd, message, until - network.now())
   } catch (e: network.TimedOut) {
     stop(c, "timeout", `${c.host} timed out before the request was sent`)
   } catch (e: network.Unreachable) {
@@ -62,7 +62,7 @@ function request(port: int, method: string, path: string, headers: Map<string, s
   return c
 }
 
-function next(mut c: Connection): int[] uses clock, network {
+function next(mut c: Connection): int[] uses network {
   c.messages = []
   let body: int[] = []
   let r = c.http
@@ -70,7 +70,7 @@ function next(mut c: Connection): int[] uses clock, network {
   const shown = c.status
   const streaming = shown != "" && httpwire.streaming(r)
   while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
-    const now = clock.now()
+    const now = network.now()
     const left = c.deadline < now ? 0 : c.deadline - now
     let wait = streaming ? c.idle : c.began + c.idle - now
     if (c.deadline != 0 && left < wait) {

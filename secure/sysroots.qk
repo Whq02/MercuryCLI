@@ -4,14 +4,14 @@ const MAX_ROOTS = 2048
 const KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
 const CERTIFICATES = 0x80001000
 
-function load(mut chain: int[][]): int[][] uses files {
-  switch (files.system()) {
+function load(mut chain: int[][]): int[][] uses network {
+  switch (network.system()) {
     case "windows":
-      const path = files.roots(chain)
+      const path = network.judged(chain)
       return path == null ? [] : extend(chain, path)
     case "macos":
       try {
-        return keychain(files.read(KEYCHAIN))
+        return keychain(network.anchors(KEYCHAIN))
       } catch (e: files.NotFound) {
         return []
       } catch (e: files.Denied) {
@@ -26,7 +26,7 @@ function load(mut chain: int[][]): int[][] uses files {
         "/etc/ssl/cert.pem"
       ]) {
         try {
-          return bundle(files.read(path))
+          return bundle(network.anchors(path))
         } catch (e: files.NotFound) {
           continue
         } catch (e: files.Denied) {

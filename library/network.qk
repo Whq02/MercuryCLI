@@ -4,53 +4,69 @@ type Response = { status: int, headers: Map<string, string>, body: string }
 
 type Stream = { status: int, headers: Map<string, string>, lines: Lines }
 
-type Lines =
-  | { kind: "secure", tls: secureio.Connection, cut: linecut.Cut, fd: int, limit: int, ended: bool }
-  | { kind: "plain", loop: loophttp.Connection, cut: linecut.Cut, fd: int, limit: int, ended: bool }
+type Lines = { id: int, fd: int, cut: linecut.Cut, ended: bool }
+
+type Held =
+  | { kind: "secure", tls: secureio.Connection, fd: int, limit: int, ended: bool }
+  | { kind: "plain", loop: loophttp.Connection, fd: int, limit: int, ended: bool }
+
+type Piece = { bytes: int[], ended: bool }
 
 type Target = { secure: bool, host: string, port: int, path: string }
 
 const LIMIT = 300000
 const CONNECT = 30000
-const FRESH = 192
 
-door function request(r: Request): Response uses network, clock, files, secrets fails Unreachable | TimedOut | Untrusted | Closed {
-  const at = target(r.url)
-  let lines = open(at, r, at.secure ? secrets.random(FRESH) : [], true)
+let held: Map<int, Held> = new Map()
+
+door function request(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  let h = open(target(r.url), r, true)
   let parts: string[] = []
-  while (!lines.ended) {
-    const got = pull(lines)
+  while (!h.ended) {
+    const got = pull(h)
     if (got.length > 0) {
       parts.push(String.fromCharCode(...got))
     }
   }
-  return { status: code(lines), headers: heads(lines), body: parts.join("") }
+  return { status: code(h), headers: heads(h), body: parts.join("") }
 }
 
-function get(url: string): Response uses network, clock, files, secrets fails Unreachable | TimedOut | Untrusted | Closed {
+function get(url: string): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
   return request({ method: "GET", url })
 }
 
-function stream(r: Request, fresh: int[]): Stream uses network, clock, files fails Unreachable | TimedOut | Untrusted | Closed {
-  let lines = open(target(r.url), r, fresh, false)
-  while (!lines.ended && code(lines) == 0) {
-    const got = pull(lines)
+door function stream(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
+  let h = open(target(r.url), r, false)
+  let cut = linecut.start()
+  while (!h.ended && code(h) == 0) {
+    const got = pull(h)
     if (got.length > 0) {
-      let cut = lines.cut
       linecut.add(cut, got)
-      lines.cut = cut
     }
   }
-  return { status: code(lines), headers: heads(lines), lines }
+  const status = code(h)
+  const headers = heads(h)
+  let id = 0
+  if (!h.ended) {
+    const drawn = network.fresh(16)
+    for (let i = 0; i < 7; i += 1) {
+      id = id * 256 + drawn[i]
+    }
+    adopt(h, network.kept(wire(h)))
+    held.set(id, h)
+  }
+  const lines: Lines = { id, fd: h.fd, cut, ended: h.ended }
+  return { status, headers, lines }
 }
 
-function next(mut lines: Lines): string | null uses network, clock fails TimedOut | Closed {
+function next(mut lines: Lines): string | null uses network fails TimedOut | Closed {
   let cut = lines.cut
   let line = linecut.take(cut)
   while (line == null && !lines.ended) {
-    const got = pull(lines)
-    if (got.length > 0) {
-      if (!linecut.add(cut, got)) {
+    const got = more(lines.id, lines.fd)
+    lines.ended = got.ended
+    if (got.bytes.length > 0) {
+      if (!linecut.add(cut, got.bytes)) {
         stop(lines)
         fail Closed { fd: lines.fd }
       }
@@ -66,18 +82,46 @@ function next(mut lines: Lines): string | null uses network, clock fails TimedOu
 
 function stop(mut lines: Lines) uses network {
   lines.ended = true
-  if (lines.kind == "plain") {
-    let c = lines.loop
-    loophttp.close(c)
-    lines.loop = c
-  } else {
-    let c = lines.tls
-    secureio.close(c)
-    lines.tls = c
+  shut(lines.id)
+}
+
+door function more(id: int, fd: int): Piece uses network fails TimedOut | Closed {
+  const kept = held.get(id)
+  if (kept == null) {
+    fail Closed { fd }
+  }
+  let h = kept
+  held.delete(id)
+  adopt(h, network.taken(wire(h)))
+  const bytes = pull(h)
+  if (!h.ended) {
+    adopt(h, network.kept(wire(h)))
+    held.set(id, h)
+  }
+  return { bytes, ended: h.ended }
+}
+
+door function shut(id: int) uses network {
+  const kept = held.get(id)
+  if (kept != null) {
+    let h = kept
+    held.delete(id)
+    adopt(h, network.taken(wire(h)))
+    release(h)
   }
 }
 
-function open(at: Target, r: Request, fresh: int[], whole: bool): Lines uses network, clock, files fails Unreachable | TimedOut | Untrusted | Closed {
+function release(h: Held) uses network {
+  if (h.kind == "plain") {
+    let c = h.loop
+    loophttp.close(c)
+  } else {
+    let c = h.tls
+    secureio.close(c)
+  }
+}
+
+function open(at: Target, r: Request, whole: bool): Held uses network fails Unreachable | TimedOut | Untrusted | Closed {
   const limit = timeout(r)
   const connect = limit < CONNECT ? limit : CONNECT
   let headers: Map<string, string> = new Map()
@@ -100,44 +144,60 @@ function open(at: Target, r: Request, fresh: int[], whole: bool): Lines uses net
       c.deadline = c.began + limit
     }
     failed(c.fault, at.host, c.error, c.fd, connect)
-    return { kind: "plain", loop: c, cut: linecut.start(), fd: c.fd, limit, ended: false }
+    return { kind: "plain", loop: c, fd: c.fd, limit, ended: false }
   }
   const message = httpwire.frame(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers, body)
   if (message == null) {
     fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
   }
-  let c = secureio.connect(at.host, at.port, message, limit, fresh)
+  let c = secureio.connect(at.host, at.port, message, limit)
   c.raw = true
   if (whole) {
     c.deadline = c.began + limit
   }
   failed(c.fault, at.host, c.error, c.fd, connect)
-  return { kind: "secure", tls: c, cut: linecut.start(), fd: c.fd, limit, ended: false }
+  return { kind: "secure", tls: c, fd: c.fd, limit, ended: false }
 }
 
-function pull(mut lines: Lines): int[] uses network, clock fails TimedOut | Closed {
+function pull(mut h: Held): int[] uses network fails TimedOut | Closed {
   let got: int[] = []
   let fault = ""
-  if (lines.kind == "plain") {
-    let c = lines.loop
+  if (h.kind == "plain") {
+    let c = h.loop
     got = loophttp.next(c)
-    lines.loop = c
-    lines.ended = c.done
+    h.loop = c
+    h.ended = c.done
     fault = c.fault
   } else {
-    let c = lines.tls
+    let c = h.tls
     got = secureio.next(c)
-    lines.tls = c
-    lines.ended = c.done
+    h.tls = c
+    h.ended = c.done
     fault = c.fault
   }
   if (fault == "timeout") {
-    fail TimedOut { ms: lines.limit }
+    fail TimedOut { ms: h.limit }
   }
   if (fault != "") {
-    fail Closed { fd: lines.fd }
+    fail Closed { fd: h.fd }
   }
   return got
+}
+
+function wire(h: Held): int {
+  return h.kind == "plain" ? h.loop.fd : h.tls.fd
+}
+
+function adopt(mut h: Held, fd: int) {
+  if (h.kind == "plain") {
+    let c = h.loop
+    c.fd = fd
+    h.loop = c
+  } else {
+    let c = h.tls
+    c.fd = fd
+    h.tls = c
+  }
 }
 
 function failed(fault: string, host: string, reason: string, fd: int, connect: int) fails Unreachable | TimedOut | Untrusted | Closed {
@@ -155,12 +215,12 @@ function failed(fault: string, host: string, reason: string, fd: int, connect: i
   }
 }
 
-function code(lines: Lines): int {
-  return lines.kind == "plain" ? lines.loop.http.code : lines.tls.http.code
+function code(h: Held): int {
+  return h.kind == "plain" ? h.loop.http.code : h.tls.http.code
 }
 
-function heads(lines: Lines): Map<string, string> {
-  return lines.kind == "plain" ? lines.loop.http.headers : lines.tls.http.headers
+function heads(h: Held): Map<string, string> {
+  return h.kind == "plain" ? h.loop.http.headers : h.tls.http.headers
 }
 
 function target(url: string): Target fails Unreachable | Untrusted {
