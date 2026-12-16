@@ -22,11 +22,12 @@ function choose(model: string): route.Target | null {
       case "accounts/fireworks/routers/glm-5p3-flex":
       case "accounts/fireworks/models/glm-5p3-flash":
       case "accounts/fireworks/routers/glm-5p3-flash-flex":
-      case "accounts/fireworks/models/qwen3p8-max":
       case "accounts/fireworks/models/minimax-m3":
       case "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b":
       case "accounts/fireworks/models/nemotron-3-ultra-nvfp4":
         variant = "replay+noimage+none+low+medium+high+xhigh+max"
+      case "accounts/fireworks/models/qwen3p8-max":
+        variant = "replay+noimage+none+low+medium+high"
       case "accounts/fireworks/models/minimax-m3p1-flash":
         variant = "replay+low+medium+high+xhigh+max"
       case "accounts/fireworks/models/kimi-k3p1-pro":
