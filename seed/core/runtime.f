@@ -342,3 +342,32 @@
 
 :rtprint #1 rtline ;
 :rterror #2 rtline ;
+
+:rtpair rtvalue X rtvalue X ;
+:rtsub rtpair - rtint ;
+:rtmul rtpair * rtint ;
+:rtand rtpair & rtint ;
+:rtor rtpair ~ rtint ;
+:rtxor rtpair ^ rtint ;
+:rtshl rtpair < rtint ;
+:rtshr
+ rtpair !n !v @v #3f > [ @v #ffffffffffffffff ^ @n > #ffffffffffffffff ^ | @v @n > ] rtint
+;
+:rtneg #0 X rtvalue - rtint ;
+:rtmag D #3f > [ #0 X - ] ;
+:rtdiv
+ rtpair !b !a @b #0 = [ #3 rtstop ]
+ @a rtmag @b rtmag / @a @b ^ #3f > [ #0 X - ] rtint
+;
+:rtmod
+ rtpair !b !a @b #0 = [ #3 rtstop ]
+ @a rtmag @b rtmag % @a #3f > [ #0 X - ] rtint
+;
+:rteq rtcmp #0 = rtbool ;
+:rtne rtcmp rtbool ;
+:rtlt rtcmp #ffffffffffffffff = rtbool ;
+:rtle rtcmp #1 = #0 = rtbool ;
+:rtgt rtcmp #1 = rtbool ;
+:rtge rtcmp #ffffffffffffffff = #0 = rtbool ;
+:rtnot rtvalue #0 = rtbool ;
+:rtexit rtvalue rtstart ;
