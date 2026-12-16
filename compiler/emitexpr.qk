@@ -263,7 +263,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     raw(p, layout.LENGTH)
   } else {
     const name = t.nodes[id].text
-    const at = ast.home(t, ref)
+    const at = ty.indexOf(" or ") > 0 ? union(t, b, ty, ast.key(t, id)) : ast.home(t, ref)
     if (at >= 0 && !typekey.absent(ty)) {
       raw(p, layout.FIELDS + at * 8)
     } else {
@@ -288,6 +288,20 @@ function arms(t: schema.Tree, b: schema.Table, ty: string): int[] {
     return []
   }
   return ast.typeDeclArms(t, decl)
+}
+
+function union(t: schema.Tree, b: schema.Table, ty: string, name: int): int {
+  let all: int[] = []
+  for (const member of typekey.members(ty)) {
+    const decl = b.symbols.get(member)
+    if (decl == null) {
+      return -1
+    }
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      all.push(arm)
+    }
+  }
+  return spot(t, all, name)
 }
 
 function spot(t: schema.Tree, arms: int[], name: int): int {
