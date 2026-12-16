@@ -1,94 +1,93 @@
-function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string) uses files fails NotFound | Denied {
-  let trusted: Map<string, string> = new Map()
-  let at = 0
-  let chunks: string[] = []
-  let named: Map<string, bool> = new Map()
-  for (const path of paths) {
-    named.set(basename(path), true)
+type Unit = { at: int, size: int }
+
+function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string, from: int, to: int) uses files fails NotFound | Denied {
+  let spaces: Map<string, string> = new Map()
+  for (const each of targets.all()) {
+    for (const rest of ["", "path"]) {
+      spaces.set(`rt_${each.system}${rest}`, each.system == target.system ? `rt_os${rest}` : "")
+    }
   }
+  let units: Map<string, Unit> = new Map()
+  let at = from
   for (const name of catalogue()) {
-    const path = `compiler/${name}.qk`
-    let text = ""
-    if (data == "") {
-      text = files.read(path)
-      chunks.push(String(text.length))
-      chunks.push(":")
-      chunks.push(text)
-    } else {
-      let size = 0
-      while (at < data.length && data.charCodeAt(at) >= 48 && data.charCodeAt(at) <= 57) {
-        size = size * 10 + data.charCodeAt(at) - 48
-        at += 1
-      }
-      if (at >= data.length || data.charCodeAt(at) != 58 || size < 0 || size > data.length - at - 1) {
-        t.error = "runtime catalogue does not match the compiler"
-        return
-      }
+    let size = 0
+    while (at < to && data.charCodeAt(at) >= 48 && data.charCodeAt(at) <= 57) {
+      size = size * 10 + data.charCodeAt(at) - 48
       at += 1
-      if (!name.startsWith("rt_") || t.index.names.size == 0 || named.has(name + ".qk")) {
-        text = data.slice(at, at + size)
-      }
-      at += size
     }
-    trusted.set(name, text)
-    let space = name
-    for (const each of targets.all()) {
-      for (const rest of ["", "path"]) {
-        if (name == "rt_" + each.system + rest) {
-          space = each.system == target.system ? "rt_os" + rest : ""
-        }
-      }
+    if (at >= to || data.charCodeAt(at) != 58 || size < 0 || size > to - at - 1) {
+      t.error = "runtime catalogue does not match the compiler"
+      return
     }
+    at += 1
+    units.set(name, { at: at, size: size })
+    const system = spaces.get(name)
+    const space = system == null ? name : system
     if (space != "") {
-      const face = space.startsWith("rt_") ? t.index.faces.get(space) : null
-      add(t, { name: space, path: path, text: face == null ? text : face, supplied: false })
+      let text = ""
+      if (space.startsWith("rt_")) {
+        const face = t.index.faces.get(space)
+        text = face == null ? data.slice(at, at + size) : face
+      }
+      add(t, { name: space, path: `compiler/${name}.qk`, text: text, supplied: false })
     }
+    at += size
   }
-  if (at != data.length) {
+  if (at != to) {
     t.error = "runtime catalogue has extra units"
     return
   }
-  t.catalog = data == "" ? chunks.join("") : data
+  let kept: Map<string, string> = new Map()
   for (const path of paths) {
-    const leaf = basename(path)
-    if (leaf.length < 4 || leaf.slice(leaf.length - 3, leaf.length) != ".qk") {
+    const name = stem(path)
+    if (name == "") {
       t.error = `${path}: rename it to end in .qk or leave it out`
       return
     }
-    const name = leaf.slice(0, leaf.length - 3)
-    const runtime = trusted.get(name)
+    const unit = units.get(name)
     const privileged = name == "layout" || name == "shell" || name == "faults" || name.startsWith("rt_")
-    if (runtime == null && privileged) {
+    if (unit == null && privileged) {
       t.error = `${path}: rt_ names belong to the runtime; rename the file`
       return
     }
-    if (runtime == null || data != "" || path != `compiler/${leaf}`) {
-      const text = files.read(path)
-      if (runtime == null || text != runtime && !privileged) {
-        add(t, { name: name, path: path, text: text, supplied: true })
-      } else if (text != runtime) {
-        t.error = `${path}: differs from the trusted compiler/${leaf}; rename it or rebuild quick from the matching source tree`
-      }
-      if (t.error != "") {
-        return
-      }
+    const text = files.read(path)
+    if (unit == null) {
+      add(t, { name: name, path: path, text: text, supplied: true })
+    } else if (text.length == unit.size && text == data.slice(unit.at, unit.at + unit.size)) {
+      kept.set(name, text)
+    } else if (!privileged) {
+      add(t, { name: name, path: path, text: text, supplied: true })
+    } else {
+      t.error = `${path}: differs from the trusted compiler/${name}.qk; rename it or rebuild quick from the matching source tree`
+    }
+    if (t.error != "") {
+      return
     }
   }
   const face = t.index.faces.get("json")
-  if (face != null) {
-    let library = -1
-    for (let i = 0; i < t.files.length; i += 1) {
-      const file = t.files[i]
-      if (file.name == "json" && !file.supplied) {
-        library = i
-      } else if (file.supplied && refersToJson(file.text)) {
-        return
+  for (let i = 0; i < t.files.length; i += 1) {
+    const file = t.files[i]
+    const unit = units.get(file.name)
+    if (unit != null && !file.supplied && !file.name.startsWith("rt_")) {
+      const known = kept.get(file.name)
+      if (file.name == "json" && face != null && !mentionsJson(t)) {
+        t.files[i].text = face
+      } else {
+        t.files[i].text = known == null ? data.slice(unit.at, unit.at + unit.size) : known
       }
     }
-    if (library >= 0) {
-      t.files[library].text = face
-    }
   }
+}
+
+function source(): string uses files fails NotFound | Denied {
+  let chunks: string[] = []
+  for (const name of catalogue()) {
+    const text = files.read(`compiler/${name}.qk`)
+    chunks.push(String(text.length))
+    chunks.push(":")
+    chunks.push(text)
+  }
+  return chunks.join("")
 }
 
 function add(mut t: schema.Tree, source: schema.Source) {
@@ -117,14 +116,27 @@ function catalogue(): string[] {
   return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_linux", "rt_linuxpath", "rt_list", "rt_lookup", "rt_macos", "rt_macospath", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_heldprocess", "rt_random", "rt_resolv", "rt_record", "rt_safeopen", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_windowspath", "rt_winstore", "rt_strings", "math", "json", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_secrets", "faults"]
 }
 
-function basename(path: string): string {
+function stem(path: string): string {
   let start = 0
   for (let i = 0; i < path.length; i += 1) {
-    if (path[i] == "/" || path[i] == "\\") {
+    const c = path.charCodeAt(i)
+    if (c == 47 || c == 92) {
       start = i + 1
     }
   }
-  return path.slice(start, path.length)
+  if (path.length - start < 4 || !path.endsWith(".qk")) {
+    return ""
+  }
+  return path.slice(start, path.length - 3)
+}
+
+function mentionsJson(t: schema.Tree): bool {
+  for (const file of t.files) {
+    if (file.supplied && refersToJson(file.text)) {
+      return true
+    }
+  }
+  return false
 }
 
 function refersToJson(text: string): bool {

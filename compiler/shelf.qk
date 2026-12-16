@@ -129,7 +129,7 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
 
 function section(mut bytes: int[], mut words: Map<string, int>, target: schema.Target, raw: string, first: bool): string uses files fails NotFound | Denied {
   let t = schema.empty([], target)
-  inputs.collect(t, [], target, raw)
+  inputs.collect(t, [], target, raw, 0, raw.length)
   let headers: Map<string, string> = new Map()
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
     lexer.scan(t, unit)
@@ -289,9 +289,7 @@ function open(mut t: schema.Tree, paths: string[], data: string) uses files fail
   let packed = data
   if (!packed.startsWith("QIR1")) {
     if (packed == "") {
-      let source = schema.empty([], t.target)
-      inputs.collect(source, [], t.target, "")
-      packed = source.catalog
+      packed = inputs.source()
     }
     packed = create(t, packed)
     if (t.error != "") {
@@ -306,7 +304,7 @@ function open(mut t: schema.Tree, paths: string[], data: string) uses files fail
   }
   const systems = get(r)
   const size = get(r)
-  const raw = packed.slice(r.at, r.at + size)
+  const from = r.at
   r.at += size
   for (let i = 0; i < systems; i += 1) {
     read(r, index, t.target.system)
@@ -316,7 +314,7 @@ function open(mut t: schema.Tree, paths: string[], data: string) uses files fail
     t.error = "invalid runtime archive"
     return
   }
-  inputs.collect(t, paths, t.target, raw)
+  inputs.collect(t, paths, t.target, packed, from, from + size)
   t.catalog = packed
 }
 
