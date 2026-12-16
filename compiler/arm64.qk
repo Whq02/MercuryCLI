@@ -151,41 +151,41 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
           call(a, name)
           hold(s, VALUE)
         }
-      case opcode.HEAP: hold(s, VALUE | (28 << 4))
+      case opcode.BINARY: binary(a, s, p.texts[op >> 8 & 0xffffff])
+      case opcode.READ:
+        if (n != 0) {
+          const base = take(a, s, 0)
+          if ((base & 7) == NUMBER) { hold(s, number(s, amount(s, base) + n)) } else { offset(a, s, base, n) }
+        }
+        read(a, s, 0xf9400000)
+      case opcode.LABEL: here(a, s, n)
       case opcode.SAVE:
         if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
-      case opcode.DROP: drop(a, s)
-      case opcode.BINARY: binary(a, s, p.texts[op >> 8 & 0xffffff])
       case opcode.ZERO: branch(a, s, n)
-      case opcode.LABEL: here(a, s, n)
-      case opcode.JUMP: jump(a, s, n)
+      case opcode.DROP: drop(a, s)
+      case opcode.DUP: dup(a, s)
+      case opcode.HEAP: hold(s, VALUE | (28 << 4))
       case opcode.DATA: page(a, s, assembly.literal(a, p.texts[op >> 8 & 0xffffff]))
+      case opcode.PUT: put(a, s, 0xf9000000)
+      case opcode.JUMP: jump(a, s, n)
       case opcode.RETURN:
         settle(a, s, 0)
         if (s.clears) { word(a, 0xaa1f03e1) }
         leave(a, s)
-      case opcode.ADDR: point(a, claim(a, s), home(s, n))
-      case opcode.SHAPE: page(a, s, assembly.shape(a, n))
-      case opcode.FUNC: page(a, s, assembly.named(a, p.texts[op >> 8 & 0xffffff]))
-      case opcode.DUP: dup(a, s)
-      case opcode.SWAP: swap(a, s)
-      case opcode.READ:
-        if (n != 0) {
-          hold(s, NUMBER | (n << 15))
-          binary(a, s, "+")
-        }
-        read(a, s, 0xf9400000)
-      case opcode.PUT: put(a, s, 0xf9000000)
       case opcode.UNARY: unary(a, s, p.texts[op >> 8 & 0xffffff])
+      case opcode.SWAP: swap(a, s)
+      case opcode.ADDR: point(a, claim(a, s), home(s, n))
       case opcode.INTR: intrinsic(a, s, n, p.texts[op >> 8 & 0xffffff], target)
-      case opcode.FLAG:
-        const raised = take(a, s, 0)
-        place(a, s, raised, 1)
+      case opcode.SHAPE: page(a, s, assembly.shape(a, n))
       case opcode.CHECK: check(a, s, n)
       case opcode.RAISE:
         settle(a, s, 1)
         leave(a, s)
+      case opcode.FUNC: page(a, s, assembly.named(a, p.texts[op >> 8 & 0xffffff]))
+      case opcode.FLAG:
+        const raised = take(a, s, 0)
+        place(a, s, raised, 1)
       default: a.error = `arm64: unknown op ${code}`
     }
   }
