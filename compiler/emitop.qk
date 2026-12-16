@@ -1,5 +1,55 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const op = t.nodes[id].text
+  if (t.nodes[id].tag == tag.UNARY) {
+    emitexpr.value(t, b, p, ast.unaryOperand(t, id))
+    ilist.unary(p, op)
+  } else if (t.nodes[id].tag == tag.TERNARY) {
+    const no = ilist.label(p)
+    const done = ilist.label(p)
+    emitexpr.value(t, b, p, ast.ternaryCondition(t, id))
+    ilist.zero(p, no)
+    emitexpr.value(t, b, p, ast.ternaryYes(t, id))
+    ilist.jump(p, done)
+    ilist.here(p, no)
+    emitexpr.value(t, b, p, ast.ternaryNo(t, id))
+    ilist.here(p, done)
+  } else if (op == "&&" || op == "||") {
+    const skip = ilist.label(p)
+    emitexpr.value(t, b, p, ast.binaryLeft(t, id))
+    ilist.dup(p)
+    if (op == "||") {
+      ilist.unary(p, "!")
+    }
+    ilist.zero(p, skip)
+    ilist.drop(p)
+    emitexpr.value(t, b, p, ast.binaryRight(t, id))
+    ilist.here(p, skip)
+  } else {
+    const left = ast.binaryLeft(t, id)
+    const right = ast.binaryRight(t, id)
+    emitexpr.value(t, b, p, left)
+    emitexpr.value(t, b, p, right)
+    binary(p, op, b.byNode[right].ty == typekey.NONE ? typekey.NONE : b.byNode[left].ty)
+  }
 }
 
 function binary(mut p: schema.Piece, op: string, ty: string) {
+  if (ty == typekey.STRING && op == "+") {
+    const slot = ilist.temp(p)
+    ilist.save(p, slot)
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.load(p, slot)
+    ilist.call(p, "rt_text.join", 3)
+  } else if (ty == typekey.STRING) {
+    ilist.call(p, "rt_text.compare", 2)
+    ilist.number(p, 0)
+    ilist.binary(p, op)
+  } else if (op == "/" && !p.name.startsWith("rt_")) {
+    ilist.call(p, "rt_num.divide", 2)
+  } else if (op == "%" && !p.name.startsWith("rt_")) {
+    ilist.call(p, "rt_num.remain", 2)
+  } else {
+    ilist.binary(p, op)
+  }
 }
