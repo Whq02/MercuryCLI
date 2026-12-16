@@ -7,6 +7,7 @@ const CERTIFICATES = 0x80001000
 type Bundle = { text: string, roots: int[][] }
 
 let pending: Bundle | null = null
+let synced = false
 
 function linux(): string uses network {
   for (const path of [
@@ -28,6 +29,13 @@ function linux(): string uses network {
 }
 
 door function prepare() uses network {
+  if (network.system() == "windows") {
+    if (!synced) {
+      network.syncTrust()
+      synced = true
+    }
+    return
+  }
   const text = linux()
   pending = { text, roots: bundle(text) }
 }

@@ -448,6 +448,7 @@ function linux(error: int): int {
   return -error
 }
 
+const CERT_RESYNC = 113
 const CERT_OPEN_STORE = 40
 const CERT_ADD_ENCODED = 41
 const CERT_GET_CHAIN = 42
@@ -455,6 +456,11 @@ const CERT_VERIFY_POLICY = 43
 const CERT_FREE_CHAIN = 44
 const CERT_FREE_CONTEXT = 45
 const CERT_CLOSE_STORE = 46
+
+function syncTrust(h: int): int {
+  if (load(h + rt_job.JOURNAL) != 0) return 0
+  return syscall(CERT_RESYNC, 1, 0, 0, 0, 0, 0)
+}
 
 function roots(h: int, chain: int): int {
   const out = rt_list.make(h, 1, 1)

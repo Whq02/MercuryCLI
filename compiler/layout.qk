@@ -113,6 +113,7 @@ function direct(): string[] {
     "0 secrets.env(string): string|null call rt_secrets.env",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
     "0 network.system(): string own",
+    "0 network.syncTrust(): void call rt_os.syncTrust own",
     "0 network.beginDial(string, int, int): void call rt_network.dial own",
     "0 network.cancelDial(): void call rt_network.discard own",
     "0 network.fresh(int): int[] call rt_random.secret own fixed",

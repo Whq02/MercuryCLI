@@ -705,6 +705,10 @@ function shut(at: int) {
   store(at, -1)
 }
 
+function syncTrust(h: int): int {
+  return 0
+}
+
 function roots(h: int, chain: int): int {
   return 0
 }

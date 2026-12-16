@@ -159,7 +159,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
 
 function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[], deadline: int) uses network {
   write(c, s.hello, deadline - network.now())
-  const prepare = !c.done && network.system() == "linux"
+  const prepare = !c.done && network.system() != "macos"
   if (prepare) {
     sysroots.prepare()
   }

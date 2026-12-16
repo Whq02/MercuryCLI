@@ -883,6 +883,10 @@ function finish(h: int, process: int): int {
   return load(process + 24)
 }
 
+function syncTrust(h: int): int {
+  return 0
+}
+
 function roots(h: int, chain: int): int {
   return 0
 }
