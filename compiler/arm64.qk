@@ -1,18 +1,28 @@
 const PAGE = "page"
 const CALL = "call"
 const JUMP = "jump"
-const ZERO = "zero"
+const NEAR = "near"
+const VALUE = 1
+const NUMBER = 2
+const FLAG = 3
+const TEST = 4
+const SUM = 5
+const PRODUCT = 6
+const SCALED = 7
+const POOL = 0xffff
+const TOP = 1
+const MEMORY = 2
+
+type Item = { kind: int, r: int, q: int, n: int }
+
+type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, prefix: string, live: bool }
 
 function emit(program: schema.Program, target: schema.Target): schema.Image {
   let a = assembly.begin(program)
   entry(a, target)
-  for (const p of program.functions) {
-    piece(a, p, target)
-  }
+  for (const p of program.functions) { piece(a, p, target) }
   assembly.finish(a)
-  if (a.error != "") {
-    return { bytes: [], error: a.error }
-  }
+  if (a.error != "") { return { bytes: [], error: a.error } }
   return resolve(a, target)
 }
 
@@ -44,97 +54,604 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   assembly.label(a, p.name)
   word(a, 0xa9bf7bfd)
   word(a, 0x910003fd)
-  const frame = 16 * p.slots
-  stack(a, 0xd1000000, frame)
-  for (let k = 0; k < p.argc; k += 1) {
-    word(a, 0xf94003a9 | ((2 * (p.argc - k)) << 10))
-    slot(a, 0xf8000000, 9, k)
-  }
-  const prefix = p.name + "#"
+  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, prefix: p.name + "#", live: true }
+  stack(a, 0xd1000000, s.frame)
+  for (let k = 0; k < p.argc; k += 1) { s.direct.push(1) }
   for (const op of p.ops) {
-    step(a, prefix, frame, op, target)
+    if ((op.code == opcode.SAVE || op.code == opcode.ADDR) && op.n < p.argc) { s.direct[op.n] = 0 }
+  }
+  for (let k = 0; k < p.argc; k += 1) {
+    if (s.direct[k] == 0) {
+      word(a, 0xf94003a9 | ((2 * (p.argc - k)) << 10))
+      slot(a, 0xf8000000, 9, k)
+    }
+  }
+  for (const op of p.ops) {
+    if (s.live || op.code == opcode.LABEL) { step(a, s, op, target) }
   }
 }
 
-function step(mut a: schema.Code, prefix: string, frame: int, op: schema.Op, target: schema.Target) {
+function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Target) {
   switch (op.code) {
-    case opcode.LOAD:
-      slot(a, 0xf8400000, 0, op.n)
-      push(a, 0)
-    case opcode.CONST:
-      move(a, 0, op.n)
-      push(a, 0)
+    case opcode.LOAD: load(a, s, op.n)
+    case opcode.CONST: hold(s, NUMBER, 0, 0, op.n)
     case opcode.CALL:
+      flush(a, s)
       call(a, op.text, op.n)
-      push(a, 0)
-    case opcode.HEAP:
-      push(a, 28)
-    case opcode.SAVE:
-      pop(a, 0)
-      slot(a, 0xf8000000, 0, op.n)
-    case opcode.DROP:
-      word(a, 0x910043ff)
-    case opcode.BINARY:
-      binary(a, op.text)
-    case opcode.ZERO:
-      pop(a, 0)
-      fixup(a, ZERO, prefix + String(op.n))
-    case opcode.LABEL:
-      assembly.label(a, prefix + String(op.n))
-    case opcode.JUMP:
-      fixup(a, JUMP, prefix + String(op.n))
-    case opcode.DATA:
-      const key = assembly.literal(a, op.text)
-      page(a, key)
+      hold(s, VALUE, 0, 0, 0)
+    case opcode.HEAP: hold(s, VALUE, 28, 0, 0)
+    case opcode.SAVE: save(a, s, op.n)
+    case opcode.DROP: drop(a, s)
+    case opcode.BINARY: binary(a, s, op.text)
+    case opcode.ZERO: branch(a, s, op.n)
+    case opcode.LABEL: here(a, s, op.n)
+    case opcode.JUMP: jump(a, s, op.n)
+    case opcode.DATA: page(a, s, assembly.literal(a, op.text))
     case opcode.RETURN:
-      pop(a, 0)
+      settle(a, s, 0)
       word(a, 0xaa1f03e1)
       leave(a)
-    case opcode.ADDR:
-      point(a, 0, op.n)
-      push(a, 0)
-    case opcode.SHAPE:
-      page(a, "@shape:" + String(op.n))
-    case opcode.DUP:
-      word(a, 0xf94003e0)
-      push(a, 0)
-    case opcode.SWAP:
-      word(a, 0xf94003e0)
-      word(a, 0xf9400be1)
-      word(a, 0xf9000be0)
-      word(a, 0xf90003e1)
-    case opcode.READ:
-      pop(a, 0)
-      word(a, 0xf9400000)
-      push(a, 0)
-    case opcode.PUT:
-      pop(a, 1)
-      pop(a, 0)
-      word(a, 0xf9000001)
-    case opcode.UNARY:
-      unary(a, op.text)
-    case opcode.INTR:
-      intrinsic(a, op, target)
-      push(a, 0)
-    case opcode.CHECK:
-      if (op.n < 0) {
-        word(a, 0xb4000081)
-        leave(a)
-      } else {
-        word(a, 0xb40000a1)
-        word(a, 0xd14003bf | ((frame >> 12) << 10))
-        word(a, 0xd10003ff | ((frame & 0xfff) << 10))
-        push(a, 1)
-        fixup(a, JUMP, prefix + String(op.n))
-      }
+    case opcode.ADDR: address(a, s, op.n)
+    case opcode.SHAPE: page(a, s, "@shape:" + String(op.n))
+    case opcode.DUP: dup(a, s)
+    case opcode.SWAP: swap(a, s)
+    case opcode.READ: read(a, s, 0xf9400000, 0xf8400000, 3)
+    case opcode.PUT: put(a, s, 0xf9000000, 0xf8000000, 3)
+    case opcode.UNARY: unary(a, s, op.text)
+    case opcode.INTR: intrinsic(a, s, op, target)
+    case opcode.CHECK: check(a, s, op.n)
     case opcode.RAISE:
-      pop(a, 1)
+      settle(a, s, 1)
       leave(a)
-    case opcode.FLAG:
-      pop(a, 1)
-    default:
-      a.error = "arm64: unknown op " + op.code
+    default: a.error = "arm64: unknown op " + op.code
   }
+}
+
+function hold(mut s: Stack, kind: int, r: int, q: int, n: int) {
+  s.items.push({ kind: kind, r: r, q: q, n: n })
+}
+
+function mask(item: Item): int {
+  if (item.kind == NUMBER || item.kind == FLAG) { return 0 }
+  if (item.kind == PRODUCT) { return (1 << item.r) | (1 << item.q) }
+  return 1 << item.r
+}
+
+function busy(s: Stack): int {
+  let used = 0
+  for (const item of s.items) { used = used | mask(item) }
+  return used
+}
+
+function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
+  let used = avoid | busy(s)
+  while ((used & POOL) == POOL && s.items.length > 0) {
+    spill(a, s)
+    used = avoid | busy(s)
+  }
+  let r = 0
+  while (r < 15 && ((used >> r) & 1) != 0) { r += 1 }
+  return r
+}
+
+function spill(mut a: schema.Code, mut s: Stack) {
+  out(a, s.items[0])
+  s.items = s.items.slice(1, s.items.length)
+}
+
+function out(mut a: schema.Code, item: Item) {
+  if (item.kind == VALUE) {
+    push(a, item.r)
+  } else if (item.kind == NUMBER && item.n == 0) {
+    push(a, 31)
+  } else {
+    place(a, item, 17)
+    push(a, 17)
+  }
+}
+
+function flush(mut a: schema.Code, mut s: Stack) {
+  for (const item of s.items) { out(a, item) }
+  s.items = []
+}
+
+function take(mut a: schema.Code, mut s: Stack, avoid: int): Item {
+  const count = s.items.length
+  if (count == 0) {
+    const r = fresh(a, s, avoid)
+    pop(a, r)
+    return { kind: VALUE, r: r, q: 0, n: 0 }
+  }
+  const top = s.items[count - 1]
+  s.items = s.items.slice(0, count - 1)
+  return top
+}
+
+function reuse(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
+  if (item.kind != NUMBER && item.kind != FLAG && item.r < 16 && (((busy(s) | avoid) >> item.r) & 1) == 0) { return item.r }
+  return fresh(a, s, avoid | mask(item))
+}
+
+function value(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
+  if (item.kind == VALUE) { return item.r }
+  const r = reuse(a, s, item, avoid)
+  place(a, item, r)
+  return r
+}
+
+function dest(mut a: schema.Code, mut s: Stack, first: int, second: int): int {
+  const used = busy(s)
+  if (first < 16 && ((used >> first) & 1) == 0) { return first }
+  if (second < 16 && ((used >> second) & 1) == 0) { return second }
+  return fresh(a, s, (1 << first) | (1 << second))
+}
+
+function place(mut a: schema.Code, item: Item, reg: int) {
+  if (item.kind == VALUE) {
+    if (item.r != reg) { word(a, 0xaa0003e0 | (item.r << 16) | reg) }
+  } else if (item.kind == NUMBER) {
+    move(a, reg, item.n)
+  } else if (item.kind == FLAG) {
+    word(a, 0x9a9f07e0 | ((item.n ^ 1) << 12) | reg)
+  } else if (item.kind == TEST) {
+    word(a, 0xdac01000 | (item.r << 5) | reg)
+    word(a, 0xd346fc00 | (reg << 5) | reg)
+    if (item.n == 1) { word(a, 0xd2400000 | (reg << 5) | reg) }
+  } else if (item.kind == SUM) {
+    if (item.n < 0) { word(a, 0xd1000000 | ((0 - item.n) << 10) | (item.r << 5) | reg) }
+    else { word(a, 0x91000000 | (item.n << 10) | (item.r << 5) | reg) }
+  } else if (item.kind == PRODUCT) {
+    word(a, 0x9b007c00 | (item.q << 16) | (item.r << 5) | reg)
+  } else {
+    word(a, 0xd3400000 | (((64 - item.q) & 63) << 16) | ((63 - item.q) << 10) | (item.r << 5) | reg)
+  }
+}
+
+function load(mut a: schema.Code, mut s: Stack, k: int) {
+  const r = fresh(a, s, 0)
+  if (k < s.argc && s.direct[k] == 1) { word(a, 0xf94003a0 | ((2 * (s.argc - k)) << 10) | r) }
+  else { slot(a, 0xf8400000, r, k) }
+  hold(s, VALUE, r, 0, 0)
+}
+
+function save(mut a: schema.Code, mut s: Stack, k: int) {
+  const item = take(a, s, 0)
+  if (item.kind == NUMBER && item.n == 0) { slot(a, 0xf8000000, 31, k) }
+  else { slot(a, 0xf8000000, value(a, s, item, 0), k) }
+}
+
+function address(mut a: schema.Code, mut s: Stack, k: int) {
+  const r = fresh(a, s, 0)
+  point(a, r, k)
+  hold(s, VALUE, r, 0, 0)
+}
+
+function drop(mut a: schema.Code, mut s: Stack) {
+  if (s.items.length == 0) { word(a, 0x910043ff) } else { s.items = s.items.slice(0, s.items.length - 1) }
+}
+
+function dup(mut a: schema.Code, mut s: Stack) {
+  if (s.items.length == 0) {
+    const r = fresh(a, s, 0)
+    word(a, 0xf94003e0 | r)
+    hold(s, VALUE, r, 0, 0)
+    return
+  }
+  const top = take(a, s, 0)
+  if (top.kind == VALUE || top.kind == NUMBER || top.kind == TEST) {
+    s.items.push(top)
+    s.items.push(top)
+  } else {
+    const r = value(a, s, top, 0)
+    hold(s, VALUE, r, 0, 0)
+    hold(s, VALUE, r, 0, 0)
+  }
+}
+
+function swap(mut a: schema.Code, mut s: Stack) {
+  const top = take(a, s, 0)
+  const under = take(a, s, mask(top))
+  s.items.push(top)
+  s.items.push(under)
+}
+
+function page(mut a: schema.Code, mut s: Stack, key: string) {
+  const r = fresh(a, s, 0)
+  fixup(a, PAGE, key, 0x90000000 | r)
+  word(a, 0x91000000 | (r << 5) | r)
+  hold(s, VALUE, r, 0, 0)
+}
+
+function base(mut a: schema.Code, mut s: Stack, item: Item, size: int, avoid: int): Item {
+  if (item.kind == SUM && (fits(item.n, size) || (item.n >= -256 && item.n < 256))) { return item }
+  return { kind: SUM, r: value(a, s, item, avoid), q: 0, n: 0 }
+}
+
+function fits(n: int, size: int): bool {
+  return n >= 0 && (n & ((1 << size) - 1)) == 0 && (n >> size) < 4096
+}
+
+function access(mut a: schema.Code, at: Item, scaled: int, unscaled: int, size: int, reg: int) {
+  if (fits(at.n, size)) { word(a, scaled | ((at.n >> size) << 10) | (at.r << 5) | reg) }
+  else { word(a, unscaled | ((at.n & 0x1ff) << 12) | (at.r << 5) | reg) }
+}
+
+function read(mut a: schema.Code, mut s: Stack, scaled: int, unscaled: int, size: int) {
+  const at = base(a, s, take(a, s, 0), size, 0)
+  const r = dest(a, s, at.r, at.r)
+  access(a, at, scaled, unscaled, size, r)
+  hold(s, VALUE, r, 0, 0)
+}
+
+function put(mut a: schema.Code, mut s: Stack, scaled: int, unscaled: int, size: int) {
+  const item = take(a, s, 0)
+  const at = base(a, s, take(a, s, mask(item)), size, mask(item))
+  let r = 31
+  if (item.kind != NUMBER || item.n != 0) { r = value(a, s, item, 1 << at.r) }
+  access(a, at, scaled, unscaled, size, r)
+}
+
+function intrinsic(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Target) {
+  switch (op.text) {
+    case "load": read(a, s, 0xf9400000, 0xf8400000, 3)
+    case "load8": read(a, s, 0x39400000, 0x38400000, 0)
+    case "store":
+      put(a, s, 0xf9000000, 0xf8000000, 3)
+      hold(s, NUMBER, 0, 0, 0)
+    case "store8":
+      put(a, s, 0x39000000, 0x38000000, 0)
+      hold(s, NUMBER, 0, 0, 0)
+    case "syscall":
+      flush(a, s)
+      system(a, op.n, target)
+      hold(s, VALUE, 0, 0, 0)
+    default: a.error = "arm64: unknown intrinsic " + op.text
+  }
+}
+
+function binary(mut a: schema.Code, mut s: Stack, operator: string) {
+  const right = take(a, s, 0)
+  const left = take(a, s, mask(right))
+  if (left.kind == NUMBER && right.kind == NUMBER && operator != "/" && operator != "%" && ((operator != "<<" && operator != ">>") || (right.n >= 0 && right.n < 64))) {
+    hold(s, NUMBER, 0, 0, folded(operator, left.n, right.n))
+    return
+  }
+  switch (operator) {
+    case "+": add(a, s, left, right)
+    case "-": subtract(a, s, left, right)
+    case "*": multiply(a, s, left, right)
+    case "==": compare(a, s, left, right, 0)
+    case "!=": compare(a, s, left, right, 1)
+    case "<": compare(a, s, left, right, 11)
+    case ">=": compare(a, s, left, right, 10)
+    case ">": compare(a, s, left, right, 12)
+    case "<=": compare(a, s, left, right, 13)
+    case "&": logic(a, s, left, right, 0x8a000000, 0x92000000)
+    case "|": logic(a, s, left, right, 0xaa000000, 0xb2000000)
+    case "^": logic(a, s, left, right, 0xca000000, 0xd2000000)
+    case "<<": shift(a, s, left, right, 0x9ac02000)
+    case ">>": shift(a, s, left, right, 0x9ac02800)
+    case "/": divide(a, s, left, right, false)
+    case "%": divide(a, s, left, right, true)
+    default: a.error = "arm64: unknown operator " + operator
+  }
+}
+
+function folded(operator: string, left: int, right: int): int {
+  switch (operator) {
+    case "+": return left + right
+    case "-": return left - right
+    case "*": return left * right
+    case "&": return left & right
+    case "|": return left | right
+    case "^": return left ^ right
+    case "<<": return left << right
+    case ">>": return left >> right
+    case "==": return left == right ? 1 : 0
+    case "!=": return left != right ? 1 : 0
+    case "<": return left < right ? 1 : 0
+    case ">=": return left >= right ? 1 : 0
+    case ">": return left > right ? 1 : 0
+    case "<=": return left <= right ? 1 : 0
+  }
+  return 0
+}
+
+function small(n: int): bool {
+  return n > -4096 && n < 4096
+}
+
+function add(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
+  if (right.kind == NUMBER) { offset(a, s, left, right.n) }
+  else if (left.kind == NUMBER) { offset(a, s, right, left.n) }
+  else if (right.kind == PRODUCT) { fused(a, s, right, left, 0x9b000000) }
+  else if (left.kind == PRODUCT) { fused(a, s, left, right, 0x9b000000) }
+  else if (right.kind == SCALED) { shifted(a, s, left, right, 0x8b000000) }
+  else if (left.kind == SCALED) { shifted(a, s, right, left, 0x8b000000) }
+  else { plain(a, s, left, right, 0x8b000000) }
+}
+
+function subtract(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
+  if (right.kind == NUMBER && small(right.n)) {
+    offset(a, s, left, 0 - right.n)
+  } else if (right.kind == PRODUCT) {
+    fused(a, s, right, left, 0x9b008000)
+  } else if (right.kind == SCALED) {
+    shifted(a, s, left, right, 0xcb000000)
+  } else if (left.kind == NUMBER && left.n == 0) {
+    const r = value(a, s, right, 0)
+    const d = dest(a, s, r, r)
+    word(a, 0xcb0003e0 | (r << 16) | d)
+    hold(s, VALUE, d, 0, 0)
+  } else {
+    plain(a, s, left, right, 0xcb000000)
+  }
+}
+
+function offset(mut a: schema.Code, mut s: Stack, item: Item, n: int) {
+  if (item.kind == SUM && small(item.n + n)) { hold(s, SUM, item.r, 0, item.n + n) }
+  else if (n == 0) { s.items.push(item) }
+  else if (small(n)) { hold(s, SUM, value(a, s, item, 0), 0, n) }
+  else { plain(a, s, item, { kind: NUMBER, r: 0, q: 0, n: n }, 0x8b000000) }
+}
+
+function fused(mut a: schema.Code, mut s: Stack, product: Item, other: Item, op: int) {
+  const o = value(a, s, other, mask(product))
+  const d = dest(a, s, o, product.r)
+  word(a, op | (product.q << 16) | (o << 10) | (product.r << 5) | d)
+  hold(s, VALUE, d, 0, 0)
+}
+
+function shifted(mut a: schema.Code, mut s: Stack, item: Item, scaled: Item, op: int) {
+  const b = value(a, s, item, mask(scaled))
+  const d = dest(a, s, b, scaled.r)
+  word(a, op | (scaled.r << 16) | (scaled.q << 10) | (b << 5) | d)
+  hold(s, VALUE, d, 0, 0)
+}
+
+function plain(mut a: schema.Code, mut s: Stack, left: Item, right: Item, op: int) {
+  const l = value(a, s, left, mask(right))
+  const r = value(a, s, right, 1 << l)
+  const d = dest(a, s, l, r)
+  word(a, op | (r << 16) | (l << 5) | d)
+  hold(s, VALUE, d, 0, 0)
+}
+
+function multiply(mut a: schema.Code, mut s: Stack, left: Item, right: Item) {
+  if (left.kind == NUMBER) {
+    scale(a, s, right, left.n)
+  } else if (right.kind == NUMBER) {
+    scale(a, s, left, right.n)
+  } else {
+    const l = value(a, s, left, mask(right))
+    hold(s, PRODUCT, l, value(a, s, right, 1 << l), 0)
+  }
+}
+
+function scale(mut a: schema.Code, mut s: Stack, item: Item, n: int) {
+  const k = power(n)
+  if (n == 0) {
+    hold(s, NUMBER, 0, 0, 0)
+  } else if (n == 1) {
+    s.items.push(item)
+  } else if (k > 0) {
+    widen(a, s, item, k)
+  } else {
+    const l = value(a, s, item, 0)
+    const r = fresh(a, s, 1 << l)
+    move(a, r, n)
+    hold(s, PRODUCT, l, r, 0)
+  }
+}
+
+function power(n: int): int {
+  if (n < 2 || (n & (n - 1)) != 0) { return -1 }
+  let k = 1
+  while ((1 << k) != n) { k += 1 }
+  return k
+}
+
+function widen(mut a: schema.Code, mut s: Stack, item: Item, k: int) {
+  if (item.kind == SCALED && item.q + k < 64) { hold(s, SCALED, item.r, item.q + k, 0) }
+  else { hold(s, SCALED, value(a, s, item, 0), k, 0) }
+}
+
+function compare(mut a: schema.Code, mut s: Stack, left: Item, right: Item, cond: int) {
+  if (left.kind == NUMBER && right.kind != NUMBER) {
+    compare(a, s, right, left, mirror(cond))
+    return
+  }
+  if (right.kind == NUMBER && right.n == 0 && cond < 2) {
+    hold(s, TEST, value(a, s, left, 0), 0, cond)
+    return
+  }
+  flags(a, s, mask(left) | mask(right))
+  const l = value(a, s, left, mask(right))
+  if (right.kind == NUMBER && right.n >= 0 && right.n < 4096) { word(a, 0xf100001f | (right.n << 10) | (l << 5)) }
+  else if (right.kind == NUMBER && right.n < 0 && right.n > -4096) { word(a, 0xb100001f | ((0 - right.n) << 10) | (l << 5)) }
+  else { word(a, 0xeb00001f | (value(a, s, right, 1 << l) << 16) | (l << 5)) }
+  hold(s, FLAG, 0, 0, cond)
+}
+
+function mirror(cond: int): int {
+  return cond >= 10 ? 23 - cond : cond
+}
+
+function flags(mut a: schema.Code, mut s: Stack, avoid: int) {
+  for (let i = 0; i < s.items.length; i += 1) {
+    if (s.items[i].kind == FLAG) {
+      const cond = s.items[i].n
+      const before = s.items.length
+      const r = fresh(a, s, avoid)
+      const at = i - before + s.items.length
+      if (at >= 0) {
+        word(a, 0x9a9f07e0 | ((cond ^ 1) << 12) | r)
+        s.items[at] = { kind: VALUE, r: r, q: 0, n: 0 }
+      }
+      return
+    }
+  }
+}
+
+function logic(mut a: schema.Code, mut s: Stack, left: Item, right: Item, op: int, immediate: int) {
+  if (left.kind == NUMBER) {
+    logic(a, s, right, left, op, immediate)
+  } else if (right.kind == NUMBER && bitmask(right.n) >= 0) {
+    const l = value(a, s, left, 0)
+    const d = dest(a, s, l, l)
+    word(a, immediate | bitmask(right.n) | (l << 5) | d)
+    hold(s, VALUE, d, 0, 0)
+  } else {
+    plain(a, s, left, right, op)
+  }
+}
+
+function bitmask(value: int): int {
+  if (value == 0 || value == -1) { return -1 }
+  let size = 64
+  while (size > 2 && rotate(value, size >> 1, 64) == value) { size = size >> 1 }
+  const element = size == 64 ? value : value & ((1 << size) - 1)
+  let ones = 0
+  for (let i = 0; i < size; i += 1) { ones += (element >> i) & 1 }
+  let turn = 0
+  while (turn < size && rotate(element, turn, size) != (1 << ones) - 1) { turn += 1 }
+  if (turn == size) { return -1 }
+  return ((size == 64 ? 1 : 0) << 22) | (((size - turn) & (size - 1)) << 16) | ((((0 - (size << 1)) & 0x3f) | (ones - 1)) << 10)
+}
+
+function rotate(element: int, turn: int, size: int): int {
+  if (turn == 0) { return element }
+  if (size == 64) { return ((element >> turn) & ((1 << (64 - turn)) - 1)) | (element << (64 - turn)) }
+  return ((element >> turn) | (element << (size - turn))) & ((1 << size) - 1)
+}
+
+function shift(mut a: schema.Code, mut s: Stack, left: Item, right: Item, op: int) {
+  if (right.kind != NUMBER) {
+    plain(a, s, left, right, op)
+  } else if ((right.n & 63) == 0) {
+    s.items.push(left)
+  } else if (op == 0x9ac02000) {
+    widen(a, s, left, right.n & 63)
+  } else {
+    const l = value(a, s, left, 0)
+    const d = dest(a, s, l, l)
+    word(a, 0x9340fc00 | ((right.n & 63) << 16) | (l << 5) | d)
+    hold(s, VALUE, d, 0, 0)
+  }
+}
+
+function divide(mut a: schema.Code, mut s: Stack, left: Item, right: Item, remainder: bool) {
+  const l = value(a, s, left, mask(right))
+  const r = value(a, s, right, 1 << l)
+  if (remainder) {
+    const t = fresh(a, s, (1 << l) | (1 << r))
+    word(a, 0x9ac00c00 | (r << 16) | (l << 5) | t)
+    const d = dest(a, s, l, r)
+    word(a, 0x9b008000 | (r << 16) | (l << 10) | (t << 5) | d)
+    hold(s, VALUE, d, 0, 0)
+  } else {
+    const d = dest(a, s, l, r)
+    word(a, 0x9ac00c00 | (r << 16) | (l << 5) | d)
+    hold(s, VALUE, d, 0, 0)
+  }
+}
+
+function unary(mut a: schema.Code, mut s: Stack, operator: string) {
+  if (operator == "+") { return }
+  const item = take(a, s, 0)
+  if (operator == "-") {
+    if (item.kind == NUMBER) {
+      hold(s, NUMBER, 0, 0, 0 - item.n)
+    } else {
+      const r = value(a, s, item, 0)
+      const d = dest(a, s, r, r)
+      word(a, 0xcb0003e0 | (r << 16) | d)
+      hold(s, VALUE, d, 0, 0)
+    }
+  } else if (operator == "!") {
+    if (item.kind == NUMBER) { hold(s, NUMBER, 0, 0, item.n == 0 ? 1 : 0) }
+    else if (item.kind == FLAG || item.kind == TEST) { hold(s, item.kind, item.r, 0, item.n ^ 1) }
+    else { hold(s, TEST, value(a, s, item, 0), 0, 0) }
+  } else {
+    a.error = "arm64: unknown operator " + operator
+  }
+}
+
+function mode(mut s: Stack, label: int, chosen: int): int {
+  const known = s.modes.get(label)
+  if (known != null) { return known }
+  s.modes.set(label, chosen)
+  return chosen
+}
+
+function conform(mut a: schema.Code, mut s: Stack, chosen: int) {
+  if (chosen == MEMORY) {
+    flush(a, s)
+  } else if (s.items.length == 0) {
+    pop(a, 0)
+    hold(s, VALUE, 0, 0, 0)
+  } else {
+    const top = take(a, s, 0)
+    flush(a, s)
+    place(a, top, 0)
+    hold(s, VALUE, 0, 0, 0)
+  }
+}
+
+function here(mut a: schema.Code, mut s: Stack, label: int) {
+  if (s.live) { conform(a, s, mode(s, label, s.items.length > 0 ? TOP : MEMORY)) }
+  const chosen = mode(s, label, MEMORY)
+  assembly.label(a, s.prefix + String(label))
+  s.items = []
+  if (chosen == TOP) { hold(s, VALUE, 0, 0, 0) }
+  s.live = true
+}
+
+function jump(mut a: schema.Code, mut s: Stack, label: int) {
+  conform(a, s, mode(s, label, s.items.length > 0 ? TOP : MEMORY))
+  fixup(a, JUMP, s.prefix + String(label), 0x14000000)
+  s.items = []
+  s.live = false
+}
+
+function branch(mut a: schema.Code, mut s: Stack, label: int) {
+  let test = take(a, s, 0)
+  if (test.kind == NUMBER) {
+    if (test.n == 0) { jump(a, s, label) }
+    return
+  }
+  if (test.kind != VALUE && test.kind != FLAG && test.kind != TEST) { test = { kind: VALUE, r: value(a, s, test, 0), q: 0, n: 0 } }
+  const chosen = mode(s, label, s.items.length > 0 ? TOP : MEMORY)
+  const count = s.items.length
+  const shared = count > 0 && s.items[count - 1].kind == VALUE && s.items[count - 1].r == 0
+  if (chosen == TOP && (mask(test) & 1) != 0 && !shared) {
+    const r = fresh(a, s, 1)
+    word(a, 0xaa0003e0 | r)
+    test = { kind: test.kind, r: r, q: 0, n: test.n }
+  }
+  conform(a, s, chosen)
+  if (test.kind == FLAG) { fixup(a, NEAR, s.prefix + String(label), 0x54000000 | (test.n ^ 1)) }
+  else if (test.kind == TEST && test.n == 0) { fixup(a, NEAR, s.prefix + String(label), 0xb5000000 | test.r) }
+  else { fixup(a, NEAR, s.prefix + String(label), 0xb4000000 | test.r) }
+}
+
+function check(mut a: schema.Code, mut s: Stack, handler: int) {
+  if (handler < 0) {
+    word(a, 0xb4000081)
+    leave(a)
+  } else {
+    word(a, 0xb40000a1)
+    word(a, 0xd14003bf | ((s.frame >> 12) << 10))
+    word(a, 0xd10003ff | ((s.frame & 0xfff) << 10))
+    if (mode(s, handler, TOP) == TOP) { word(a, 0xaa0103e0) } else { push(a, 1) }
+    fixup(a, JUMP, s.prefix + String(handler), 0x14000000)
+  }
+}
+
+function settle(mut a: schema.Code, mut s: Stack, reg: int) {
+  place(a, take(a, s, 0), reg)
+  s.items = []
+  s.live = false
 }
 
 function leave(mut a: schema.Code) {
@@ -143,102 +660,11 @@ function leave(mut a: schema.Code) {
   word(a, 0xd65f03c0)
 }
 
-function binary(mut a: schema.Code, operator: string) {
-  pop(a, 1)
-  pop(a, 0)
-  switch (operator) {
-    case "+":
-      word(a, 0x8b010000)
-    case "==":
-      compare(a, 1)
-    case "<":
-      compare(a, 10)
-    case "-":
-      word(a, 0xcb010000)
-    case "!=":
-      compare(a, 0)
-    case ">=":
-      compare(a, 11)
-    case ">":
-      compare(a, 13)
-    case "<=":
-      compare(a, 12)
-    case "*":
-      word(a, 0x9b017c00)
-    case "&":
-      word(a, 0x8a010000)
-    case "|":
-      word(a, 0xaa010000)
-    case "^":
-      word(a, 0xca010000)
-    case "<<":
-      word(a, 0x9ac12000)
-    case ">>":
-      word(a, 0x9ac12800)
-    case "/":
-      word(a, 0x9ac10c00)
-    case "%":
-      word(a, 0x9ac10c02)
-      word(a, 0x9b018040)
-    default:
-      a.error = "arm64: unknown operator " + operator
-  }
-  push(a, 0)
-}
-
-function compare(mut a: schema.Code, inverse: int) {
-  word(a, 0xeb01001f)
-  word(a, 0x9a9f07e0 | (inverse << 12))
-}
-
-function unary(mut a: schema.Code, operator: string) {
-  if (operator == "-") {
-    pop(a, 0)
-    word(a, 0xcb0003e0)
-    push(a, 0)
-  } else if (operator == "!") {
-    pop(a, 0)
-    word(a, 0xf100001f)
-    word(a, 0x9a9f17e0)
-    push(a, 0)
-  } else if (operator != "+") {
-    a.error = "arm64: unknown operator " + operator
-  }
-}
-
-function intrinsic(mut a: schema.Code, op: schema.Op, target: schema.Target) {
-  switch (op.text) {
-    case "load":
-      pop(a, 0)
-      word(a, 0xf9400000)
-    case "load8":
-      pop(a, 0)
-      word(a, 0x39400000)
-    case "store":
-      pop(a, 1)
-      pop(a, 0)
-      word(a, 0xf9000001)
-      word(a, 0xd2800000)
-    case "store8":
-      pop(a, 1)
-      pop(a, 0)
-      word(a, 0x39000001)
-      word(a, 0xd2800000)
-    case "syscall":
-      system(a, op.n, target)
-    default:
-      a.error = "arm64: unknown intrinsic " + op.text
-  }
-}
-
 function system(mut a: schema.Code, n: int, target: schema.Target) {
-  for (let i = 1; i < n; i += 1) {
-    word(a, 0xf94003e0 | ((2 * (n - 1 - i)) << 10) | (i - 1))
-  }
+  for (let i = 1; i < n; i += 1) { word(a, 0xf94003e0 | ((2 * (n - 1 - i)) << 10) | (i - 1)) }
   const spill = n > 9 ? 16 * n : 0
-  if (spill > 0) {
-    word(a, 0xa90027e8)
-  }
+  if (spill > 0) { word(a, 0xa90027e8) }
+  if (n > 11) { word(a, 0xf9000bea) }
   const number = target.system == "macos" ? 16 : 9
   word(a, 0xf94003e0 | ((2 * (n - 1)) << 10) | number)
   stack(a, 0x91000000, 16 * n - spill)
@@ -252,28 +678,20 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
     word(a, adrp(16, target.start + a.bytes.length, target.iat))
     word(a, 0x91000210 | ((target.iat & 0xfff) << 10))
     word(a, 0xf8697a10)
-    for (let k = n - 1; k < 8; k += 1) {
-      word(a, 0xaa1f03e0 | k)
-    }
+    for (let k = n - 1; k < 8; k += 1) { word(a, 0xaa1f03e0 | k) }
     word(a, 0xd63f0200)
     stack(a, 0x91000000, spill)
   }
 }
 
 function call(mut a: schema.Code, name: string, argc: int) {
-  fixup(a, CALL, name)
+  fixup(a, CALL, name, 0x94000000)
   stack(a, 0x91000000, 16 * argc)
 }
 
-function page(mut a: schema.Code, key: string) {
-  fixup(a, PAGE, key)
-  word(a, 0)
-  push(a, 0)
-}
-
-function fixup(mut a: schema.Code, kind: string, key: string) {
+function fixup(mut a: schema.Code, kind: string, key: string, base: int) {
   assembly.patch(a, kind, a.bytes.length, key)
-  word(a, 0)
+  word(a, base)
 }
 
 function adrp(reg: int, from: int, to: int): int {
@@ -301,23 +719,15 @@ function point(mut a: schema.Code, reg: int, k: int) {
 }
 
 function stack(mut a: schema.Code, base: int, size: int) {
-  if (size >= 4096) {
-    word(a, base | 0x4003ff | ((size >> 12) << 10))
-  }
-  if ((size & 0xfff) != 0) {
-    word(a, base | 0x3ff | ((size & 0xfff) << 10))
-  }
+  if (size >= 4096) { word(a, base | 0x4003ff | ((size >> 12) << 10)) }
+  if ((size & 0xfff) != 0) { word(a, base | 0x3ff | ((size & 0xfff) << 10)) }
 }
 
 function move(mut a: schema.Code, reg: int, value: int) {
   let balance = 0
   for (let i = 0; i < 4; i += 1) {
     const half = (value >> (16 * i)) & 0xffff
-    if (half == 0) {
-      balance += 1
-    } else if (half == 0xffff) {
-      balance -= 1
-    }
+    if (half == 0) { balance += 1 } else if (half == 0xffff) { balance -= 1 }
   }
   const fill = balance < 0 ? 0xffff : 0
   let base = balance < 0 ? 0x92800000 : 0xd2800000
@@ -345,21 +755,24 @@ function word(mut a: schema.Code, value: int) {
   a.bytes.push((value >> 24) & 255)
 }
 
+function fetch(out: int[], at: int): int {
+  return out[at] | (out[at + 1] << 8) | (out[at + 2] << 16) | (out[at + 3] << 24)
+}
+
 function resolve(a: schema.Code, target: schema.Target): schema.Image {
   let out = a.bytes
   for (const fix of a.patches) {
     const found = a.labels.get(fix.target)
     if (found != null) {
+      const old = fetch(out, fix.at)
       const distance = (found - fix.at) >> 2
       if (fix.kind == PAGE) {
-        bytebuf.put32(out, fix.at, adrp(0, target.start + fix.at, target.start + found))
-        bytebuf.put32(out, fix.at + 4, 0x91000000 | (((target.start + found) & 0xfff) << 10))
-      } else if (fix.kind == ZERO) {
-        bytebuf.put32(out, fix.at, 0xb4000000 | ((distance & 0x7ffff) << 5))
-      } else if (fix.kind == JUMP) {
-        bytebuf.put32(out, fix.at, 0x14000000 | (distance & 0x3ffffff))
+        bytebuf.put32(out, fix.at, adrp(old & 31, target.start + fix.at, target.start + found))
+        bytebuf.put32(out, fix.at + 4, fetch(out, fix.at + 4) | (((target.start + found) & 0xfff) << 10))
+      } else if (fix.kind == NEAR) {
+        bytebuf.put32(out, fix.at, old | ((distance & 0x7ffff) << 5))
       } else {
-        bytebuf.put32(out, fix.at, 0x94000000 | (distance & 0x3ffffff))
+        bytebuf.put32(out, fix.at, old | (distance & 0x3ffffff))
       }
     }
   }
