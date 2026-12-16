@@ -1,0 +1,495 @@
+const OTHER = 0
+const CONTROL = 1
+const EXTEND = 2
+const LINKER = 3
+const CONSONANT = 4
+const PICTOGRAPHIC = 5
+const SPACING = 6
+const PREPEND = 7
+const REGIONAL = 8
+const LEADING = 9
+const VOWEL = 10
+const TRAILING = 11
+const JOINER = 12
+const NONJOINER = 13
+const RETURN = 14
+const FEED = 15
+const OPEN = 16
+const CLOSED = 17
+
+function next(text: string, at: int): int {
+  const from = at < 0 ? 0 : at
+  if (from >= text.length) {
+    return text.length
+  }
+  const c = text.charCodeAt(from)
+  if (c < 0x80) {
+    if (from + 1 >= text.length) {
+      return text.length
+    }
+    const d = text.charCodeAt(from + 1)
+    if (d < 0x80 && (from == 0 || text.charCodeAt(from - 1) < 0x80)) {
+      return c == 0x0d && d == 0x0a ? from + 2 : from + 1
+    }
+  }
+  let start = (c & 0xc0) == 0x80 ? utf8.start(text, from) : from
+  let code = point(text, start)
+  let first = kind(code)
+  while (start > 0 && !settled(text, start, first)) {
+    start = utf8.previous(text, start)
+    code = point(text, start)
+    first = kind(code)
+  }
+  return cluster(text, start, code, first)
+}
+
+function previous(text: string, at: int): int {
+  const limit = at < text.length ? at : text.length
+  if (limit <= 0) {
+    return 0
+  }
+  const c = text.charCodeAt(limit - 1)
+  if (c < 0x80 && (limit == 1 || text.charCodeAt(limit - 2) < 0x80)) {
+    return c == 0x0a && limit > 1 && text.charCodeAt(limit - 2) == 0x0d ? limit - 2 : limit - 1
+  }
+  let start = c < 0x80 ? limit - 1 : utf8.start(text, limit - 1)
+  while (start > 0 && !settled(text, start, kind(point(text, start)))) {
+    start = utf8.previous(text, start)
+  }
+  return start
+}
+
+function extend(code: int): bool {
+  const k = kind(code)
+  return k == EXTEND || k == LINKER || k == JOINER || k == NONJOINER
+}
+
+function pictographic(code: int): bool {
+  return kind(code) == PICTOGRAPHIC
+}
+
+function settled(text: string, at: int, right: int): bool {
+  const b = text.charCodeAt(at - 1)
+  const before = b < 0x80 ? at - 1 : utf8.previous(text, at)
+  const left = kind(b < 0x80 ? b : utf8.point(text, before))
+  if (!glue(left, right, true, true, true)) {
+    return true
+  }
+  if (glue(left, right, false, false, false)) {
+    return false
+  }
+  if (right == REGIONAL) {
+    return regional(text, at) % 2 == 0
+  }
+  if (right == PICTOGRAPHIC) {
+    return !pictured(text, before)
+  }
+  return !linked(text, at)
+}
+
+function cluster(text: string, from: int, code: int, first: int): int {
+  let left = first
+  let emoji = left == PICTOGRAPHIC
+  let joined = false
+  let conjunct = left == CONSONANT ? 1 : 0
+  let odd = left == REGIONAL
+  let at = step(text, from, code)
+  while (at < text.length) {
+    const c = point(text, at)
+    const right = kind(c)
+    if (!glue(left, right, joined, conjunct == 2, odd)) {
+      return at
+    }
+    joined = right == JOINER && emoji
+    emoji = right == PICTOGRAPHIC || (emoji && (right == EXTEND || right == LINKER || right == NONJOINER))
+    conjunct = right == CONSONANT ? 1 : conjunct == 0 ? 0 : right == LINKER ? 2 : right == EXTEND || right == JOINER ? conjunct : 0
+    odd = right == REGIONAL && !odd
+    left = right
+    at = step(text, at, c)
+  }
+  return text.length
+}
+
+function glue(left: int, right: int, joined: bool, linked: bool, odd: bool): bool {
+  if (left == RETURN) {
+    return right == FEED
+  }
+  if (left == FEED || left == CONTROL || right == RETURN || right == FEED || right == CONTROL) {
+    return false
+  }
+  if (right == EXTEND || right == LINKER || right == JOINER || right == NONJOINER || right == SPACING || left == PREPEND) {
+    return true
+  }
+  if (left == LEADING) {
+    return right == LEADING || right == VOWEL || right == OPEN || right == CLOSED
+  }
+  if (left == OPEN || left == VOWEL) {
+    return right == VOWEL || right == TRAILING
+  }
+  if (left == CLOSED || left == TRAILING) {
+    return right == TRAILING
+  }
+  if (right == CONSONANT) {
+    return linked && (left == EXTEND || left == LINKER || left == JOINER)
+  }
+  if (right == PICTOGRAPHIC) {
+    return joined && left == JOINER
+  }
+  return odd && right == REGIONAL && left == REGIONAL
+}
+
+function regional(text: string, at: int): int {
+  let p = at
+  while (p >= 4) {
+    const last = text.charCodeAt(p - 1)
+    if (last < 0xa6 || last > 0xbf || text.charCodeAt(p - 2) != 0x87 || text.charCodeAt(p - 3) != 0x9f || text.charCodeAt(p - 4) != 0xf0) {
+      return (at - p) >> 2
+    }
+    p -= 4
+  }
+  return (at - p) >> 2
+}
+
+function pictured(text: string, at: int): bool {
+  let p = at
+  while (p > 0) {
+    p = utf8.previous(text, p)
+    const k = kind(point(text, p))
+    if (k != EXTEND && k != LINKER && k != NONJOINER) {
+      return k == PICTOGRAPHIC
+    }
+  }
+  return false
+}
+
+function linked(text: string, at: int): bool {
+  let p = at
+  let linker = false
+  while (p > 0) {
+    p = utf8.previous(text, p)
+    const k = kind(point(text, p))
+    if (k == LINKER) {
+      linker = true
+    } else if (k != EXTEND && k != JOINER) {
+      return linker && k == CONSONANT
+    }
+  }
+  return false
+}
+
+function point(text: string, at: int): int {
+  const b = text.charCodeAt(at)
+  return b < 0x80 ? b : utf8.point(text, at)
+}
+
+function step(text: string, at: int, c: int): int {
+  return c < 0x80 ? at + 1 : c < 0x800 ? at + 2 : c == 0xfffd ? utf8.next(text, at) : c < 0x10000 ? at + 3 : at + 4
+}
+
+function kind(code: int): int {
+  if (code < 0x7f) {
+    return code >= 0x20 ? OTHER : code == 0x0a ? FEED : code == 0x0d ? RETURN : CONTROL
+  }
+  if (code < 0x300) {
+    return code < 0xa0 || code == 0xad ? CONTROL : code == 0xa9 || code == 0xae ? PICTOGRAPHIC : OTHER
+  }
+  if (code >= 0xac00 && code <= 0xd7a3) {
+    return (code - 0xac00) % 28 == 0 ? OPEN : CLOSED
+  }
+  return table(code)
+}
+
+function scan(c: int, base: int, a: int, b: int, d: int, e: int): int {
+  const x = c - base
+  let word = a
+  if (b != 0 && ((b >> 4) & 0x7ff) <= x) {
+    word = b
+    if (d != 0 && ((d >> 4) & 0x7ff) <= x) {
+      word = d
+      if (e != 0 && ((e >> 4) & 0x7ff) <= x) {
+        word = e
+      }
+    }
+  }
+  let k = word & 15
+  let rest = word >> 15
+  while (rest != 0 && ((rest >> 4) & 0x7ff) <= x) {
+    k = rest & 15
+    rest = rest >> 15
+  }
+  return k
+}
+
+function table(c: int): int {
+  if (c < 0xa9be) {
+    if (c < 0x1087) {
+      if (c < 0xb41) {
+        if (c < 0x978) {
+          if (c < 0x6ee) {
+            if (c < 0x610) {
+              return scan(c, 0x300, 0x314060c83800002, 0x5800afc95f02912, 0x58c0b1096182c12, 0x60c0c01d6402c72)
+            }
+            return scan(c, 0x610, 0x1a003040580002, 0xc20180828003b2, 0x19e4338066b8c62, 0x1b4436406b90d50)
+          }
+          if (c < 0x824) {
+            return scan(c, 0x6ee, 0x464088010b8000, 0x170417402110240, 0x21e441807e90c30, 0x25a44b009411100)
+          }
+          if (c < 0x915) {
+            return scan(c, 0x824, 0xa401000090000, 0xd8e0e001a900a0, 0x14c41f0039906e0, 0x1c0037d85f90be7)
+          }
+          return scan(c, 0x915, 0x4e409981290004, 0x68c0b0814b0280, 0x7840ec01cb0383, 0x9e013482580434)
+        }
+        if (c < 0xa51) {
+          if (c < 0x9bf) {
+            return scan(c, 0x978, 0x14c02480400004, 0x6480c400ea00c0, 0x7c80ec01d20390, 0x8c411402210420)
+          }
+          if (c < 0x9f0) {
+            return scan(c, 0x9bf, 0x10c01800110006, 0x1e0038c06300a0, 0x3e007500c80182, 0x4a008c81080204)
+          }
+          return scan(c, 0x9f0, 0x1e003880100004, 0x984050009b0112, 0xa60144827304d0, 0xbc016c82c80572)
+        }
+        if (c < 0xaba) {
+          return scan(c, 0xa51, 0x42007c80080002, 0x64c0c081280242, 0xb2816002220330, 0xc8818c030a0600)
+        }
+        if (c < 0xb00) {
+          return scan(c, 0xaba, 0x8c00c00110000, 0x1ec03480600072, 0x28004cc08b0100, 0x8040fd01500282)
+        }
+        return scan(c, 0xb00, 0x8000980090000, 0x6200a901480154, 0x7400d501a00324, 0x80c0f881e803c2)
+      }
+      if (c < 0xd3b) {
+        if (c < 0xc01) {
+          if (c < 0xb72) {
+            return scan(c, 0xb41, 0x10001980200002, 0x284034006180a6, 0x3c807400da0170, 0x60808c010901f0)
+          }
+          return scan(c, 0xb72, 0x98404400810000, 0xa2013d827104d6, 0xb6416182b80546, 0x11c4198032905c0)
+        }
+        if (c < 0xc4e) {
+          return scan(c, 0xc01, 0x28801000190006, 0x7640e4014a0280, 0x88010181e903c0, 0x98612482400452)
+        }
+        if (c < 0xcc3) {
+          return scan(c, 0xc4e, 0x14802400390000, 0x66405800a100d0, 0xde01b881b00346, 0xe841cd83890706)
+        }
+        return scan(c, 0xcc3, 0xc000c80100006, 0x28004880580072, 0x6200c1810801f2, 0xa4810401fb03d2)
+      }
+      if (c < 0xf35) {
+        if (c < 0xd81) {
+          return scan(c, 0xd3b, 0x8c00c80100002, 0x1c002d80500062, 0x28004dc09180f6, 0x52009c80e801c2)
+        }
+        if (c < 0xe31) {
+          return scan(c, 0xd81, 0x92400c000b0002, 0xa2413d827104a0, 0xaec15802a90540, 0xe601c582f805e2)
+        }
+        return scan(c, 0xe31, 0x6400980080002, 0x100407800b100a0, 0x118020c84130810, 0x1d2039c84f00972)
+      }
+      if (c < 0xf99) {
+        return scan(c, 0xf35, 0x6000880080002, 0x16002580280042, 0xa0012c825303c2, 0xc6016082980512)
+      }
+      if (c < 0x1050) {
+        return scan(c, 0xf99, 0x5c00b481200002, 0x130c25084900674, 0x1424280c4f80992, 0x14e029905210a26)
+      }
+      return scan(c, 0x1050, 0x14802080330004, 0x2a8048008a00e2, 0x4a808480f20170, 0x6a40d181980322)
+    }
+    if (c < 0x260f) {
+      if (c < 0x1b13) {
+        if (c < 0x17de) {
+          if (c < 0x1752) {
+            return scan(c, 0x1087, 0x10001d00310000, 0x1b341e640b80162, 0x5b20b588bc8121b, 0xd5c1aacb47868b2)
+          }
+          return scan(c, 0x1752, 0x44008080100002, 0xca4191831102e4, 0xee41d583a106c6, 0x116420804090803)
+        }
+        if (c < 0x1933) {
+          return scan(c, 0x17de, 0x6240c041690000, 0x19642a405390320, 0x29245158a110cc0, 0x2a845498a7014b6)
+        }
+        if (c < 0x1a63) {
+          return scan(c, 0x1933, 0x1c8402400310006, 0x1da83a407410e66, 0x24a449189191226, 0x25e44b8096992c0)
+        }
+        return scan(c, 0x1a63, 0x20402980110000, 0x9a407400e101a0, 0x13a422403e907b0, 0x15402a105100a16)
+      }
+      if (c < 0x1dc0) {
+        if (c < 0x1bab) {
+          return scan(c, 0x1b13, 0x5e40ad81090004, 0xb040e801920313, 0xe081bd83690610, 0x12a424d847908e6)
+        }
+        if (c < 0x1c34) {
+          return scan(c, 0x1bab, 0xa000d00090003, 0x78c0ec80980104, 0x86c10881fb03d2, 0x10241e582480442)
+        }
+        return scan(c, 0x1c34, 0x138401000110006, 0x15c42b5850109f0, 0x18042e805c90b50, 0x18c0310861b0c10)
+      }
+      if (c < 0x20f1) {
+        return scan(c, 0x1dc0, 0x499a92c42000002, 0x4d029401270a4dc, 0x512a9f413e2a6f0, 0x6204ac01500a8a0)
+      }
+      if (c < 0x23f4) {
+        return scan(c, 0x20f1, 0x90a0c8018a8000, 0x170a2a4051a8490, 0x46ea8ac114a8ba0, 0x5f0ab7c16f2a380)
+      }
+      return scan(c, 0x23f4, 0x19ca01c00228000, 0x384a6e00db28cf0, 0x40ea7340e629c30, 0x434a8441062a0b0)
+    }
+    if (c < 0x2745) {
+      if (c < 0x26a8) {
+        if (c < 0x262b) {
+          return scan(c, 0x260f, 0xaa00c00128000, 0x1ca028004a8070, 0x26a048008a80f0, 0x36a06000ba8150)
+        }
+        if (c < 0x2667) {
+          return scan(c, 0x262b, 0x1aa014001a8000, 0x2ea05800aa8100, 0x68a0a400ea8180, 0x74a0e401c28360)
+        }
+        return scan(c, 0x2667, 0x28a008000a8000, 0x56a06400ba8150, 0x68a0cc01928310, 0x80a0ec01ca8360)
+      }
+      if (c < 0x26d5) {
+        return scan(c, 0x26a8, 0x10a01000128000, 0x38a05c00aa80a0, 0x4ca084010281e0, 0x56a0a8014a8280)
+      }
+      if (c < 0x2710) {
+        return scan(c, 0x26d5, 0x36a05800a28000, 0x50a09801128210, 0x60a0b8016a8290, 0x74a0e4019a8310)
+      }
+      return scan(c, 0x2710, 0x8a00c00128000, 0x1aa01c00328050, 0x30a048008a80e0, 0x68a094011a8190)
+    }
+    if (c < 0xa66f) {
+      if (c < 0x27a2) {
+        return scan(c, 0x2745, 0xea00c00128000, 0x1ca028004a8080, 0x3ca04c00928110, 0xb8a14c02828200)
+      }
+      if (c < 0x2cf2) {
+        return scan(c, 0x27a2, 0x3aa03c00728000, 0x6c6a6500c9281e0, 0x75cadec1bcab660, 0xa9a4ed01d9abaf0)
+      }
+      return scan(c, 0x2cf2, 0x1dc423804690000, 0x67e0cf959c110e0, 0x7520e9c9a6034b5, 0xb50169d6d305a55)
+    }
+    if (c < 0xa827) {
+      return scan(c, 0xa66f, 0x1e001480200002, 0x1060204818802f2, 0x330065c8ca01932, 0x36c46d18ce819c2)
+    }
+    if (c < 0xa952) {
+      return scan(c, 0xa827, 0xc001480080006, 0x13a423582d80596, 0x1b0432c05c909f0, 0x240441c07f90d90)
+    }
+    return scan(c, 0xa952, 0x1d200800090006, 0x6400c5817102b0, 0xc240f501d00374, 0xd441a183210626)
+  }
+  if (c < 0x11c92) {
+    if (c < 0x111c9) {
+      if (c < 0xfb1e) {
+        if (c < 0xaab1) {
+          if (c < 0xaa43) {
+            return scan(c, 0xa9be, 0x44800c00118006, 0x6400a501400272, 0xe2c1ac820803c4, 0xf201dc83ab0732)
+          }
+          return scan(c, 0xaa43, 0x14c02480080002, 0x5c80b400ea00b0, 0x7240e001ba0310, 0xda40f401da03a0)
+        }
+        if (c < 0xaaf7) {
+          return scan(c, 0xaab1, 0xc401000090000, 0x20403c00690080, 0x7640e9817a0110, 0x8a611181f803d6)
+        }
+        if (c < 0xd7b0) {
+          return scan(c, 0xaaf7, 0x1d8c390064a0000, 0x1e4c3c4877b0ee2, 0x1ee03d887ab0f40, 0)
+        }
+        return scan(c, 0xd7b0, 0x98006ec0b8000a, 0, 0, 0)
+      }
+      if (c < 0x11000) {
+        if (c < 0x10376) {
+          return scan(c, 0xfb1e, 0x5e40b8880080002, 0x7c40f8458903022, 0x9bc134864104802, 0xf861f08b7006df2)
+        }
+        if (c < 0x10a3f) {
+          return scan(c, 0x10376, 0xd165a2900280002, 0xd2c5a44347968e0, 0xd441a7d34f069a4, 0xd8a1b08b6006a34)
+        }
+        return scan(c, 0x10a3f, 0x150029880080003, 0x65e0ca897482e52, 0x98212eca37046c2, 0xa8e150ca8905072)
+      }
+      if (c < 0x110b9) {
+        return scan(c, 0x11000, 0x6000980090006, 0xe201c082380382, 0x104c1fc83a80732, 0x16ec2cc85830830)
+      }
+      if (c < 0x11144) {
+        return scan(c, 0x110b9, 0xa0011c0100002, 0x2a0051c0500092, 0xe6c1b882520472, 0xf801ec83d18742)
+      }
+      return scan(c, 0x11144, 0x8000d000b0004, 0x7cc0f0818002f2, 0xf6c1c8837b03f0, 0x10001f9c3e807c2)
+    }
+    if (c < 0x115bf) {
+      if (c < 0x113b6) {
+        if (c < 0x112e3) {
+          return scan(c, 0x111c9, 0xc401580200002, 0xd2c198831b0070, 0xec01d4837806b2, 0x22ec45883c80782)
+        }
+        if (c < 0x1134e) {
+          return scan(c, 0x112e3, 0x3ec07480400002, 0xb6416802c10210, 0xc4017982e905c6, 0xd441a183300646)
+        }
+        return scan(c, 0x1134e, 0x28c02800490000, 0x44407c00c10160, 0x7a80f001920270, 0x848104020203e0)
+      }
+      if (c < 0x113d2) {
+        return scan(c, 0x113b6, 0xa400d80110000, 0x1e4034006100b0, 0x2a005180890100, 0x36e068c0c10166)
+      }
+      if (c < 0x114b9) {
+        return scan(c, 0x113d2, 0x22003c80080002, 0xe041b983310636, 0x11841d403a10736, 0x1c2437d86f108d0)
+      }
+      return scan(c, 0x114b9, 0x8400980090006, 0x12402180310056, 0x1f243dd87b100b0, 0x20ac40c87fb0fd0)
+    }
+    if (c < 0x11941) {
+      if (c < 0x116b8) {
+        return scan(c, 0x115bf, 0x3e007480100002, 0xfc41f183a10716, 0x1d84208040107f6, 0x1e243bd87710ed6)
+      }
+      if (c < 0x11909) {
+        return scan(c, 0x116b8, 0xce419983290000, 0xde41b983510680, 0x300c5dc8ba30740, 0x49e09210c181812)
+      }
+      return scan(c, 0x11909, 0x16000d00080004, 0x4e403d007000c4, 0x6000b981680286, 0x6ec0d9c1a98322)
+    }
+    if (c < 0x11a33) {
+      return scan(c, 0x11941, 0x60008800b0007, 0x132425c04990906, 0x146c28004f909b6, 0x194830085fa0a40)
+    }
+    if (c < 0x11a99) {
+      return scan(c, 0x11a33, 0x10401c00330002, 0x3a805400a180c0, 0x528098812301e2, 0xca419182b90517)
+    }
+    return scan(c, 0x11a99, 0x190c31c80080003, 0x19cc33486630c92, 0x33c065c8cb30cf0, 0x34e06988d2b19f2)
+  }
+  if (c < 0x1e5ee) {
+    if (c < 0x16af0) {
+      if (c < 0x11f02) {
+        if (c < 0x11d46) {
+          return scan(c, 0x11c92, 0x30405d80b00002, 0x464089810101f6, 0x150429404f90250, 0x15a42b005510a90)
+        }
+        return scan(c, 0x11d46, 0x88c00800090007, 0x9ac13002510490, 0xa40144828304f2, 0x37446c40d7b1ad2)
+      }
+      if (c < 0x13430) {
+        return scan(c, 0x11f02, 0x1e0009000b0007, 0x7200d081930104, 0x820100c1f103c6, 0x2c80582)
+      }
+      if (c < 0x1611e) {
+        return scan(c, 0x13430, 0x2e404400810001, 0x260, 0, 0)
+      }
+      return scan(c, 0x1611e, 0x24003c80630002, 0, 0, 0)
+    }
+    if (c < 0x1cf00) {
+      if (c < 0x16ff0) {
+        return scan(c, 0x16af0, 0x8e010080280002, 0x4f609de93a0273a, 0x9301185a30045f2, 0x9ea13d0a51849f2)
+      }
+      if (c < 0x1bc9d) {
+        return scan(c, 0x16ff0, 0x100002, 0, 0, 0)
+      }
+      return scan(c, 0x1bc9d, 0xe000c40100002, 0, 0, 0)
+    }
+    if (c < 0x1da00) {
+      return scan(c, 0x1cf00, 0x8e00c081700002, 0x4e629b493502652, 0x5180a14941827b2, 0x68a0d0895702aa2)
+    }
+    if (c < 0x1e01b) {
+      return scan(c, 0x1da00, 0xda00ec81b80002, 0x10a021083b00752, 0x1600284850009b2, 0xc321820b0386002)
+    }
+    return scan(c, 0x1e01b, 0x14002080380002, 0xea01d0808000b2, 0x5280a4c88e01152, 0x9aa134496a82d12)
+  }
+  if (c < 0x1f5c5) {
+    if (c < 0x1f23b) {
+      if (c < 0x1f004) {
+        return scan(c, 0x1e5ee, 0x1ec03d480100002, 0x204040087c80f82, 0x5d20b8888401072, 0x1ae83562)
+      }
+      if (c < 0x1f17e) {
+        return scan(c, 0x1f004, 0x5800a140080005, 0x15a02ad44e00905, 0x19a032d45e80bc5, 0x2dc05b147e00f25)
+      }
+      return scan(c, 0x1f17e, 0x22004140100005, 0xd100c140e80135, 0x138a248041a8820, 0x168a2c8058a89d0)
+    }
+    if (c < 0x1f3f6) {
+      return scan(c, 0x1f23b, 0x1ca014000a8000, 0x1d2a39c015a8250, 0x2bca5740ada9590, 0x370a6d80b1a9610)
+    }
+    if (c < 0x1f588) {
+      return scan(c, 0x1f3f6, 0x14a014800a8000, 0x2a6a520084a9080, 0x2f2a5c80ad29590, 0x322a6140bea97b0)
+    }
+    return scan(c, 0x1f588, 0x10a01800128000, 0x38a03c006a8090, 0x52a084010281e0, 0x74a0d401a282b0)
+  }
+  if (c < 0x1f93b) {
+    if (c < 0x1f650) {
+      return scan(c, 0x1f5c5, 0x2ea03c00628000, 0x3ca07400e281a0, 0x54a090011a81f0, 0x6aa0bc017282b0)
+    }
+    if (c < 0x1f810) {
+      return scan(c, 0x1f650, 0xf6a1d801828000, 0x132a258042a8830, 0x146a28404da89a0, 0x378a6c00c528b00)
+    }
+    return scan(c, 0x1f810, 0x94a10001c28000, 0x13ca20003c28500, 0x164a2c005628a00, 0x1f8a3c0064a8c00)
+  }
+  if (c < 0xe0000) {
+    return scan(c, 0x1f93b, 0x18a02c000a8000, 0x266a49408ea8c50, 0x1b0c162a9c50, 0)
+  }
+  if (c < 0xe1000) {
+    return scan(c, 0xe0000, 0x200420041010001, 0x1f01, 0, 0)
+  }
+  return scan(c, 0xe1000, 0, 0, 0, 0)
+}
