@@ -217,8 +217,8 @@ function marked(t: schema.Tree, b: schema.Table, arm: int, at: int): bool {
   return typekey.heap(b.byNode[ast.armFields(t, arm)[at]].ty)
 }
 
-function fill(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arms: int[], at: int) {
-  if (marked(t, b, arms[0], at)) {
+function fill(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arms: int[], at: int, value: int) {
+  if (marked(t, b, arms[0], at) && (value < 0 || !fresh.value(t, b, value))) {
     ilist.call(p, "rt_share.mark", 1)
   }
   ilist.put(p)

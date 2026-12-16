@@ -30,7 +30,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.save(p, held)
     locate(t, b, p, target)
     ilist.load(p, held)
-    commit(t, b, p, target)
+    commit(t, b, p, target, source)
   } else {
     const key = fetch(t, b, p, target)
     emitexpr.value(t, b, p, source)
@@ -115,16 +115,16 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     ilist.load(p, key)
     ilist.swap(p)
   }
-  commit(t, b, p, id)
+  commit(t, b, p, id, -1)
 }
 
-function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int) {
   const at = settled(t, b, id)
   if (at < 0) {
     ilist.call(p, access(t, b, id, "set"), keyed(t, b, id) ? 4 : 3)
     ilist.drop(p)
   } else {
-    emitexpr.fill(t, b, p, arms(t, b, id), at)
+    emitexpr.fill(t, b, p, arms(t, b, id), at, value)
   }
 }
 
