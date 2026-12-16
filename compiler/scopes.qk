@@ -144,13 +144,15 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
       if (equal && t.nodes[condition].target == builtin.SHAPED) {
         s.narrow.set(t.nodes[t.nodes[left].kids[0]].ref, "faults.TimedOut")
       }
-      tagged.tested(t, b, s, left, right, equal)
-      tagged.tested(t, b, s, right, left, equal)
-      if (equal) {
-        spelled(t, b, s, left, right)
-      } else if (t.nodes[left].tag == tag.NONE_LIT) {
+      if (t.nodes[right].tag == tag.STRING_LIT) {
+        spelled(t, b, s, left, right, equal)
+      }
+      if (t.nodes[left].tag == tag.STRING_LIT) {
+        spelled(t, b, s, right, left, equal)
+      }
+      if (!equal && t.nodes[left].tag == tag.NONE_LIT) {
         nulls.tested(t, s, right)
-      } else if (t.nodes[right].tag == tag.NONE_LIT) {
+      } else if (!equal && t.nodes[right].tag == tag.NONE_LIT) {
         nulls.tested(t, s, left)
       }
     }
@@ -191,10 +193,9 @@ function either(t: schema.Tree, b: schema.Table, mut s: schema.Scope, one: Map<i
   }
 }
 
-function spelled(t: schema.Tree, b: schema.Table, mut s: schema.Scope, left: int, right: int) {
-  const subject = t.nodes[left].tag == tag.STRING_LIT ? right : left
-  const text = subject == left ? right : left
-  if (t.nodes[subject].tag != tag.NAME || t.nodes[text].tag != tag.STRING_LIT) {
+function spelled(t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, text: int, equal: bool) {
+  tagged.tested(t, b, s, subject, text, equal)
+  if (!equal || t.nodes[subject].tag != tag.NAME) {
     return
   }
   const decl = local(t, s, ast.key(t, subject))
