@@ -1,0 +1,470 @@
+type Curve = { p: int[], n: int[], b: int[], gx: int[], gy: int[] }
+
+type Field = { m: int[], factor: int, exponent: int[] }
+
+const MASK = 0x7fffffff
+const UNIT = 1
+const ONE = 2
+const R2 = 3
+const B = 4
+const XX = 5
+const YY = 6
+const ZZ = 7
+const XY = 8
+const XZ = 9
+const YZ = 10
+const LOW = 11
+const HIGH = 12
+const U = 13
+const V = 14
+const TEMP = 15
+const ACC = 16
+const PICK = 19
+const TABLE = 22
+
+function curve(): Curve {
+  return {
+    p: [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+    n: [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63, 0x25, 0x51],
+    b: [0x5a, 0xc6, 0x35, 0xd8, 0xaa, 0x3a, 0x93, 0xe7, 0xb3, 0xeb, 0xbd, 0x55, 0x76, 0x98, 0x86, 0xbc,
+        0x65, 0x1d, 0x06, 0xb0, 0xcc, 0x53, 0xb0, 0xf6, 0x3b, 0xce, 0x3c, 0x3e, 0x27, 0xd2, 0x60, 0x4b],
+    gx: [0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5, 0x63, 0xa4, 0x40, 0xf2,
+         0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0, 0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96],
+    gy: [0x4f, 0xe3, 0x42, 0xe2, 0xfe, 0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a, 0x7c, 0x0f, 0x9e, 0x16,
+         0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce, 0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5]
+  }
+}
+
+function inRange(value: int[], limit: int[], minimum: int): bool {
+  if (value.length != limit.length) {
+    return false
+  }
+  let borrow = 0
+  let bits = 0
+  for (let i = value.length - 1; i >= 0; i -= 1) {
+    const octet = value[i]
+    bits = bits | octet
+    borrow = (borrow + octet - limit[i]) >> 8
+  }
+  return ((bits & -256) | ((bits - minimum) >> 63) | (borrow + 1)) == 0
+}
+
+function normalized(m: int[]): bool {
+  if ((m.length != 32 && m.length != 48) || m[0] < 128 || (m[m.length - 1] & 1) == 0) {
+    return false
+  }
+  let bits = 0
+  for (const octet of m) {
+    bits = bits | octet
+  }
+  return (bits & -256) == 0
+}
+
+function reduce(value: int[], modulus: int[]): int[] {
+  if (!normalized(modulus) || value.length != modulus.length) {
+    return []
+  }
+  let out = value
+  let bits = 0
+  let borrow = 0
+  for (let i = value.length - 1; i >= 0; i -= 1) {
+    bits = bits | value[i]
+    const d = value[i] - modulus[i] + borrow
+    out[i] = d & 255
+    borrow = d >> 8
+  }
+  if ((bits & -256) != 0) {
+    return []
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    out[i] = out[i] ^ ((out[i] ^ value[i]) & borrow)
+  }
+  return out
+}
+
+function unpack(bytes: int[]): int[] {
+  let out: int[] = []
+  let part = 0
+  let bits = 0
+  for (let i = bytes.length - 1; i >= 0; i -= 1) {
+    part = part | (bytes[i] << bits)
+    bits += 8
+    if (bits >= 31) {
+      out.push(part & MASK)
+      part = part >> 31
+      bits -= 31
+    }
+  }
+  if (bits != 0) {
+    out.push(part)
+  }
+  return out
+}
+
+function field(modulus: int[]): Field {
+  const m = unpack(modulus)
+  let inv = 1
+  for (let j = 0; j < 5; j += 1) {
+    inv = (inv * (2 - inv * m[0])) & MASK
+  }
+  let exponent = modulus
+  let borrow = -2
+  for (let i = modulus.length - 1; i >= 0; i -= 1) {
+    borrow += modulus[i]
+    exponent[i] = borrow & 255
+    borrow = borrow >> 8
+  }
+  return { m, factor: (-inv) & MASK, exponent }
+}
+
+function correct(mut w: int[], f: Field, at: int, mask: int) {
+  let c = 0
+  for (let i = 0; i < f.m.length; i += 1) {
+    c += w[at + i] + (f.m[i] & mask)
+    w[at + i] = c & MASK
+    c = c >> 31
+  }
+}
+
+function add(mut w: int[], f: Field, dst: int, a: int, b: int) {
+  const size = f.m.length
+  const out = dst * size
+  const left = a * size
+  const right = b * size
+  let c = 0
+  for (let i = 0; i < size; i += 1) {
+    c += w[left + i] + w[right + i] - f.m[i]
+    w[out + i] = c & MASK
+    c = c >> 31
+  }
+  correct(w, f, out, c)
+}
+
+function sub(mut w: int[], f: Field, dst: int, a: int, b: int) {
+  const size = f.m.length
+  const out = dst * size
+  const left = a * size
+  const right = b * size
+  let c = 0
+  for (let i = 0; i < size; i += 1) {
+    c += w[left + i] - w[right + i]
+    w[out + i] = c & MASK
+    c = c >> 31
+  }
+  correct(w, f, out, c)
+}
+
+function mul(mut w: int[], f: Field, dst: int, a: int, b: int) {
+  const m = f.m
+  const size = m.length
+  const left = a * size
+  const right = b * size
+  const out = dst * size
+  for (let i = 0; i < size; i += 1) {
+    w[i] = 0
+  }
+  for (let i = 0; i < size; i += 1) {
+    const digit = w[left + i]
+    const lo = w[0] + digit * w[right]
+    const q = (lo * f.factor) & MASK
+    let carry = (lo + q * m[0]) >> 31
+    for (let j = 1; j < size; j += 1) {
+      const t = w[j] + digit * w[right + j] + q * m[j] + carry
+      w[j - 1] = t & MASK
+      carry = t >> 31
+    }
+    w[size - 1] = carry
+  }
+  let c = 0
+  for (let i = 0; i < size; i += 1) {
+    c += w[i] - m[i]
+    w[out + i] = c & MASK
+    c = c >> 31
+  }
+  correct(w, f, out, c)
+}
+
+function copy(mut w: int[], f: Field, dst: int, src: int) {
+  const size = f.m.length
+  for (let i = 0; i < size; i += 1) {
+    w[dst * size + i] = w[src * size + i]
+  }
+}
+
+function init(mut w: int[], f: Field, slots: int) {
+  const size = f.m.length
+  while (w.length < size * slots) {
+    w.push(0)
+  }
+  w[UNIT * size] = 1
+  copy(w, f, ONE, UNIT)
+  for (let i = 0; i < 31 * size; i += 1) {
+    add(w, f, ONE, ONE, ONE)
+  }
+  copy(w, f, R2, ONE)
+  for (let i = 0; i < 31 * size; i += 1) {
+    add(w, f, R2, R2, R2)
+  }
+}
+
+function put(mut w: int[], f: Field, dst: int, value: int[]) {
+  const words = unpack(value)
+  for (let i = 0; i < words.length; i += 1) {
+    w[dst * f.m.length + i] = words[i]
+  }
+  mul(w, f, dst, dst, R2)
+}
+
+function encode(mut w: int[], f: Field, src: int, mut out: int[]) {
+  mul(w, f, src, src, UNIT)
+  const start = src * f.m.length
+  for (let i = f.exponent.length - 1; i >= 0; i -= 1) {
+    const at = start + (i * 8) / 31
+    const shift = (i * 8) % 31
+    let value = w[at] >> shift
+    if (shift > 23) {
+      value = value | (w[at + 1] << (31 - shift))
+    }
+    out.push(value & 255)
+  }
+}
+
+function invert(mut w: int[], f: Field, dst: int, src: int) {
+  copy(w, f, dst, ONE)
+  for (const octet of f.exponent) {
+    for (let bit = 7; bit >= 0; bit -= 1) {
+      mul(w, f, dst, dst, dst)
+      if (((octet >> bit) & 1) != 0) {
+        mul(w, f, dst, dst, src)
+      }
+    }
+  }
+}
+
+function inverse(value: int[], modulus: int[]): int[] {
+  if (!normalized(modulus) || !inRange(value, modulus, 1)) {
+    return []
+  }
+  const f = field(modulus)
+  let w: int[] = []
+  init(w, f, YY + 1)
+  put(w, f, XX, value)
+  invert(w, f, YY, XX)
+  let out: int[] = []
+  encode(w, f, YY, out)
+  return out
+}
+
+function product(a: int[], b: int[], modulus: int[]): int[] {
+  if (!normalized(modulus) || !inRange(a, modulus, 0) || !inRange(b, modulus, 0)) {
+    return []
+  }
+  const f = field(modulus)
+  let w: int[] = []
+  init(w, f, YY + 1)
+  put(w, f, XX, a)
+  put(w, f, YY, b)
+  mul(w, f, XX, XX, YY)
+  let out: int[] = []
+  encode(w, f, XX, out)
+  return out
+}
+
+function triple(mut w: int[], f: Field, dst: int, src: int) {
+  add(w, f, TEMP, src, src)
+  add(w, f, dst, TEMP, src)
+}
+
+function zero(w: int[], f: Field, src: int): bool {
+  let bits = 0
+  for (let i = 0; i < f.m.length; i += 1) {
+    bits = bits | w[src * f.m.length + i]
+  }
+  return bits == 0
+}
+
+function affine(mut w: int[], f: Field, dst: int, c: Curve, x: int[], y: int[]): bool {
+  if (!inRange(x, c.p, 0) || !inRange(y, c.p, 0)) {
+    return false
+  }
+  put(w, f, dst, x)
+  put(w, f, dst + 1, y)
+  copy(w, f, dst + 2, ONE)
+  mul(w, f, XX, dst, dst)
+  mul(w, f, YY, dst + 1, dst + 1)
+  mul(w, f, XX, XX, dst)
+  triple(w, f, U, dst)
+  sub(w, f, XX, XX, U)
+  add(w, f, XX, XX, B)
+  sub(w, f, XX, XX, YY)
+  return zero(w, f, XX)
+}
+
+function decode(mut w: int[], f: Field, dst: int, c: Curve, point: int[]): bool {
+  const mid = c.p.length + 1
+  if (point.length != mid + c.p.length || point[0] != 4) {
+    return false
+  }
+  return affine(w, f, dst, c, point.slice(1, mid), point.slice(mid, point.length))
+}
+
+function validPoint(c: Curve, point: int[]): bool {
+  if (!normalized(c.p) || !inRange(c.b, c.p, 0)) {
+    return false
+  }
+  const f = field(c.p)
+  let w: int[] = []
+  init(w, f, ACC + 3)
+  put(w, f, B, c.b)
+  return decode(w, f, ACC, c, point)
+}
+
+function cross(mut w: int[], f: Field, dst: int, a: int, b: int, i: int, j: int) {
+  add(w, f, dst, a + i, a + j)
+  add(w, f, TEMP, b + i, b + j)
+  mul(w, f, dst, dst, TEMP)
+  sub(w, f, dst, dst, XX + i)
+  sub(w, f, dst, dst, XX + j)
+}
+
+function compose(mut w: int[], f: Field, dst: int, a: int, b: int) {
+  mul(w, f, XX, a, b)
+  mul(w, f, YY, a + 1, b + 1)
+  mul(w, f, ZZ, a + 2, b + 2)
+  cross(w, f, XY, a, b, 0, 1)
+  cross(w, f, XZ, a, b, 0, 2)
+  cross(w, f, YZ, a, b, 1, 2)
+  mul(w, f, HIGH, B, ZZ)
+  sub(w, f, HIGH, HIGH, XZ)
+  triple(w, f, HIGH, HIGH)
+  sub(w, f, LOW, YY, HIGH)
+  add(w, f, HIGH, YY, HIGH)
+  sub(w, f, U, XX, ZZ)
+  triple(w, f, U, U)
+  mul(w, f, V, B, XZ)
+  sub(w, f, V, V, XX)
+  triple(w, f, ZZ, ZZ)
+  sub(w, f, V, V, ZZ)
+  triple(w, f, V, V)
+  mul(w, f, dst, XY, LOW)
+  mul(w, f, TEMP, YZ, V)
+  sub(w, f, dst, dst, TEMP)
+  mul(w, f, dst + 1, LOW, HIGH)
+  mul(w, f, TEMP, U, V)
+  add(w, f, dst + 1, dst + 1, TEMP)
+  mul(w, f, dst + 2, YZ, HIGH)
+  mul(w, f, TEMP, XY, U)
+  add(w, f, dst + 2, dst + 2, TEMP)
+}
+
+function selectPoint(mut w: int[], f: Field, digit: int) {
+  const size = f.m.length
+  for (let i = 0; i < 3 * size; i += 1) {
+    let word = 0
+    for (let j = 0; j < 16; j += 1) {
+      const mask = ((j ^ digit) - 1) >> 63
+      word = word | (w[(TABLE + 3 * j) * size + i] & mask)
+    }
+    w[PICK * size + i] = word
+  }
+}
+
+function multiply(mut w: int[], f: Field, u: int[], v: int[]) {
+  const joint = v.length != 0
+  const step = joint ? 2 : 4
+  copy(w, f, TABLE + 1, ONE)
+  copy(w, f, ACC + 1, ONE)
+  for (let i = 2; i < 16; i += 1) {
+    if (joint && i == 4) {
+      continue
+    }
+    const stride = joint && i % 4 == 0 ? 4 : 1
+    compose(w, f, TABLE + i * 3, TABLE + (i - stride) * 3, TABLE + stride * 3)
+  }
+  for (let i = 0; i < u.length; i += 1) {
+    for (let shift = 8 - step; shift >= 0; shift -= step) {
+      for (let j = 0; j < step; j += 1) {
+        compose(w, f, ACC, ACC, ACC)
+      }
+      let digit = (u[i] >> shift) & ((1 << step) - 1)
+      if (joint) {
+        digit = digit | (((v[i] >> shift) & 3) << 2)
+      }
+      selectPoint(w, f, digit)
+      compose(w, f, ACC, ACC, PICK)
+    }
+  }
+}
+
+function finish(mut w: int[], f: Field, full: bool): int[] {
+  invert(w, f, U, ACC + 2)
+  mul(w, f, ACC, ACC, U)
+  let out: int[] = []
+  if (full) {
+    out.push(4)
+  }
+  encode(w, f, ACC, out)
+  if (full) {
+    mul(w, f, ACC + 1, ACC + 1, U)
+    encode(w, f, ACC + 1, out)
+  }
+  for (let i = 0; i < w.length; i += 1) {
+    w[i] = 0
+  }
+  return out
+}
+
+function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
+  if (!normalized(c.p) || !normalized(c.n) || c.p.length != c.n.length || !inRange(c.b, c.p, 0)) {
+    return null
+  }
+  if (!inRange(u, c.n, 0) || !inRange(v, c.n, 0)) {
+    return null
+  }
+  const f = field(c.p)
+  let w: int[] = []
+  init(w, f, TABLE + 48)
+  put(w, f, B, c.b)
+  if (!affine(w, f, TABLE + 3, c, c.gx, c.gy) || !decode(w, f, TABLE + 12, c, point)) {
+    return null
+  }
+  multiply(w, f, u, v)
+  if (zero(w, f, ACC + 2)) {
+    return null
+  }
+  return finish(w, f, false)
+}
+
+function exchange(secret: int[], point: int[], full: bool): int[] | null {
+  const c = curve()
+  if (!inRange(secret, c.n, 1)) {
+    return null
+  }
+  const f = field(c.p)
+  let w: int[] = []
+  init(w, f, TABLE + 48)
+  put(w, f, B, c.b)
+  if (!decode(w, f, TABLE + 3, c, point)) {
+    return null
+  }
+  multiply(w, f, secret, [])
+  return finish(w, f, full)
+}
+
+function publicKey(secret: int[]): int[] | null {
+  const c = curve()
+  let base = [4]
+  for (const octet of c.gx) {
+    base.push(octet)
+  }
+  for (const octet of c.gy) {
+    base.push(octet)
+  }
+  return exchange(secret, base, true)
+}
+
+function shared(secret: int[], peer: int[]): int[] | null {
+  return exchange(secret, peer, false)
+}
