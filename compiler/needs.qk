@@ -1,8 +1,7 @@
 function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
   if (b.error == "" && b.effectError == "") {
     let review = b
-    let found: Map<string, bool> = new Map()
-    scan(t, review, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false, found)
+    scan(t, review, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false)
     b.inferred = review.inferred
     b.escaping = review.escaping
     b.effectError = review.error
@@ -64,7 +63,7 @@ function permits(doors: string[], failures: string[]): Map<string, bool> {
   return allowed
 }
 
-function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, start: int, limit: int, caught: bool, mut found: Map<string, bool>) {
+function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, start: int, limit: int, caught: bool) {
   for (let i = start; i < limit; i += 1) {
     const id = b.needed[i]
     const kind = t.nodes[id].tag
@@ -78,35 +77,38 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
             inner.set(key, true)
           }
         }
-        scan(t, b, fn, inner, body, i + 1, caught, found)
+        scan(t, b, fn, inner, body, i + 1, caught)
       } else if (kind == tag.UNARY) {
-        scan(t, b, fn, allowed, body, i + 1, true, found)
+        scan(t, b, fn, allowed, body, i + 1, true)
       } else if (fn >= 0) {
         const sig = typekey.signature(t.nodes[id].ty)
-        scan(t, b, id, permits(sig.doors, sig.failures), body, i + 1, false, found)
+        scan(t, b, id, permits(sig.doors, sig.failures), body, i + 1, false)
       }
     } else if (kind == tag.UNARY && t.nodes[id].text == "spawn") {
       const call = t.nodes[id].kids[0]
       if (i + 1 < limit && b.needed[i + 1] == call) { i += 1 }
-      inspect(t, b, fn, allowed, call, t.nodes[call].ref, false, found)
+      inspect(t, b, fn, allowed, call, t.nodes[call].ref, false)
     } else if (kind == tag.FOR_OF) {
-      inspect(t, b, fn, allowed, id, t.nodes[id].ref, false, found)
-      inspect(t, b, fn, allowed, id, bindings.found(b, t.nodes[id].target), false, found)
-      if (!caught) { escape(t, b, fn, allowed, id, failures(t, t.nodes[id].ref), found) }
+      inspect(t, b, fn, allowed, id, t.nodes[id].ref, false)
+      inspect(t, b, fn, allowed, id, bindings.found(b, t.nodes[id].target), false)
+      if (!caught) { escape(t, b, fn, allowed, id, failures(t, t.nodes[id].ref)) }
     } else if (kind == tag.CALL) {
-      inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught, found)
+      inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
     } else if (!caught) {
-      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? typekey.members(t.nodes[id].ty) : jobtypes.failures(t.nodes[t.nodes[id].kids[0]].ty), found)
+      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? typekey.members(t.nodes[id].ty) : jobtypes.failures(t.nodes[t.nodes[id].kids[0]].ty))
     }
   }
 }
 
-function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, raised: string[], mut found: Map<string, bool>) {
+function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, raised: string[]) {
   let all = ""
   for (const failure of raised) {
     if (!allowed.has(failure)) {
-      found.set(failure, true)
-      const name = fn < 0 ? "" : cover(t, b, fn, id, failure)
+      if (fn < 0) {
+        b.collected.set(failure, true)
+        continue
+      }
+      const name = cover(t, b, fn, id, failure)
       const param = name == "" || !doorFailure(name) ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : entry.isMain(t, fn) ? -1 : fn
       if (name != "" && (param < 0 || !infer(t, b, param, failure)) && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
         all = all == "" ? name : `${all} | ${name}`
@@ -148,9 +150,12 @@ function infer(t: schema.Tree, mut b: schema.Table, id: int, failure: string): b
 }
 
 function gathered(mut t: schema.Tree, mut b: schema.Table, start: int, limit: int): Map<string, bool> {
-  let found: Map<string, bool> = new Map()
-  scan(t, b, -1, new Map(), start, limit, false, found)
-  return found
+  const outer = b.collected
+  b.collected = new Map()
+  scan(t, b, -1, new Map(), start, limit, false)
+  const keys = b.collected
+  b.collected = outer
+  return keys
 }
 
 function failures(t: schema.Tree, fn: int): string[] {
@@ -174,7 +179,7 @@ function failures(t: schema.Tree, fn: int): string[] {
   return found
 }
 
-function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int, raises: bool, mut found: Map<string, bool>) {
+function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int, raises: bool) {
   const target = t.nodes[id].target
   const direct = target != closures.ARROW
   const called = doortable.called(t.doors, callee < 0 ? target : "")
@@ -204,7 +209,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   let missing = ""
   for (const door of opened) {
     if (fn < 0) {
-      found.set(door, true)
+      b.collected.set(door, true)
     } else if (!allowed.has(door)) {
       missing = missing == "" ? door : missing + ", " + door
     }
@@ -227,7 +232,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
       }
     }
   }
-  escape(t, b, fn, allowed, id, raised, found)
+  escape(t, b, fn, allowed, id, raised)
 }
 
 function uses(t: schema.Tree, fn: int): string[] {

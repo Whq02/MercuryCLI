@@ -274,8 +274,11 @@ function timed(mut t: schema.Tree, mut b: schema.Table, id: int, mut calls: int[
     calls.push(id)
   } else if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.UNARY && t.nodes[id].text == "await") {
     if (kind == tag.CALL) {
-      let raised: Map<string, bool> = new Map()
-      needs.inspect(t, b, -1, new Map(), id, t.nodes[id].ref, true, raised)
+      const outer = b.collected
+      b.collected = new Map()
+      needs.inspect(t, b, -1, new Map(), id, t.nodes[id].ref, true)
+      const raised = b.collected
+      b.collected = outer
       if (raised.has("faults.TimedOut")) {
         return false
       }

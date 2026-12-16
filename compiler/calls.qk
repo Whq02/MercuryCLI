@@ -77,29 +77,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     diag.reject(t, b, callee, "pass " + String(params.length) + (params.length == 1 ? " argument" : " arguments") + " to " + typekey.named(module, name) + "(" + spelled.join(", ") + ")")
     return ""
   }
-  let mutable = false
-  for (const param of params) {
-    mutable = mutable || t.nodes[param].tag == tag.MUT_PARAM
-  }
-  if (mutable) {
-    lend(t, b, s, id, params, 0)
-  } else {
-    for (let i = 0; i < params.length; i += 1) {
-      expressions.infer(t, b, s, kids[i + 1], t.nodes[params[i]].ty)
-    }
-  }
+  lend(t, b, s, id, params, 0)
   if (b.wrote > before) {
     t.nodes[id].used = true
   }
   t.nodes[id].target = t.nodes[decl].target
   t.nodes[id].ref = decl
-  if (t.arrows.length > 0) {
-    for (let i = 0; i < params.length; i += 1) {
-      if (t.nodes[kids[i + 1]].tag == tag.ARROW) {
-        b.callbacks.set(kids[i + 1], params[i])
-      }
-    }
-  }
   return t.nodes[decl].ty
 }
 
@@ -127,38 +110,38 @@ function quiet(target: string): bool {
   return false
 }
 
-function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int[], at: int) {
-  if (at == params.length) {
-    return
-  }
-  const arg = t.nodes[id].kids[at + 1]
-  const param = params[at]
-  if (t.nodes[param].tag != tag.MUT_PARAM) {
-    expressions.infer(t, b, s, arg, t.nodes[param].ty)
-    lend(t, b, s, id, params, at + 1)
-    return
-  }
-  b.wrote += 1
-  const given = place.writable(t, b, s, arg, true)
-  if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
-    t.nodes[t.nodes[arg].ref].convert = builtin.SHARED
-  }
-  if (given == "" && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
-    place.infer(t, s, arg)
-  }
-  const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
-  if (given != t.nodes[param].ty && !lent) {
-    diag.reject(t, b, arg, "pass a let or mut " + t.nodes[param].ty + " to " + t.nodes[param].text)
-  }
-  for (let k = 0; k < at; k += 1) {
-    if (t.nodes[params[k]].tag == tag.MUT_PARAM && t.nodes[t.nodes[id].kids[k + 1]].ref == t.nodes[arg].ref) {
-      diag.reject(t, b, arg, "pass " + t.nodes[arg].text + " to only one mut parameter")
+function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int[], first: int) {
+  for (let at = first; at < params.length; at += 1) {
+    const arg = t.nodes[id].kids[at + 1]
+    const param = params[at]
+    if (t.nodes[param].tag != tag.MUT_PARAM) {
+      expressions.infer(t, b, s, arg, t.nodes[param].ty)
+      if (t.nodes[arg].tag == tag.ARROW) { b.callbacks.set(arg, param) }
+      continue
     }
-  }
-  lend(t, b, s, id, params, at + 1)
-  nulls.forget(s, t.nodes[arg].ref)
-  if (lent) {
-    s.narrow.set(t.nodes[arg].ref, t.nodes[param].ty)
+    b.wrote += 1
+    const given = place.writable(t, b, s, arg, true)
+    if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
+      t.nodes[t.nodes[arg].ref].convert = builtin.SHARED
+    }
+    if (given == "" && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
+      place.infer(t, s, arg)
+    }
+    const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
+    if (given != t.nodes[param].ty && !lent) {
+      diag.reject(t, b, arg, "pass a let or mut " + t.nodes[param].ty + " to " + t.nodes[param].text)
+    }
+    for (let k = 0; k < at; k += 1) {
+      if (t.nodes[params[k]].tag == tag.MUT_PARAM && t.nodes[t.nodes[id].kids[k + 1]].ref == t.nodes[arg].ref) {
+        diag.reject(t, b, arg, "pass " + t.nodes[arg].text + " to only one mut parameter")
+      }
+    }
+    lend(t, b, s, id, params, at + 1)
+    nulls.forget(s, t.nodes[arg].ref)
+    if (lent) {
+      s.narrow.set(t.nodes[arg].ref, t.nodes[param].ty)
+    }
+    return
   }
 }
 

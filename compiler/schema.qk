@@ -67,6 +67,7 @@ type Table = {
   sources: int,
   needed: int[],
   callbacks: Map<int, int>,
+  collected: Map<string, bool>,
   effectError: string,
   effectLacks: string,
   inferred: Map<int, string>,
