@@ -1,0 +1,244 @@
+function inline(mut a: schema.Code, mut s: x64.Stack, f: schema.Piece, o: schema.Op): bool {
+  const count = s.cells.length
+  const put = o.text == "rt_list.set" && o.n == 3
+  const owned = o.text == "rt_share.unique" && o.n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
+  if (!(put || owned || o.text == "rt_list.get" && o.n == 2) || count < o.n) {
+    return false
+  }
+  x64.flush(a, s, count - o.n)
+  const args = s.cells
+  s.cells = []
+  const slow = `${f.name}!${s.stubs.length}`
+  if (owned) {
+    const r = x64.own(a, s, args[1])
+    x64.pair(a, [0x85], r, r)
+    x64.out(a, [0x74, 0])
+    const at = a.bytes.length
+    x64.move(a, [0x83], 7, r, layout.SHARED)
+    x64.out(a, [0])
+    x64.branch(a, s, 5, slow)
+    x64.hop(a, s, at)
+    s.stubs.push(key("unique", [args[0], { kind: x64.REG, n: r, k: 0 }]))
+    s.cells.push({ kind: x64.REG, n: r, k: 0 })
+  } else {
+    const p = x64.own(a, s, args[0])
+    const constant = args[1].kind == x64.IMM && args[1].n >= 0 && args[1].n < 0x1000000
+    const n = constant ? -1 : x64.own(a, s, args[1])
+    const i: x64.Cell = constant ? args[1] : { kind: x64.REG, n: n, k: 0 }
+    const held = put && !(args[2].kind == x64.REG || args[2].kind == x64.IMM && x64.wide(args[2].n))
+    const w = held ? x64.own(a, s, args[2]) : -1
+    const v: x64.Cell = !put ? i : held ? { kind: x64.REG, n: w, k: 0 } : args[2]
+    const t = put ? x64.fresh(a, s) : p
+    if (put) {
+      x64.move(a, [0x8b], t, p, layout.SHAPE)
+      x64.move(a, [0x83], 7, t, 0)
+      x64.out(a, [layout.REFS_TAG & 255])
+      x64.branch(a, s, 4, slow)
+    }
+    if (constant) {
+      x64.move(a, [i.n < 128 ? 0x83 : 0x81], 7, p, layout.LENGTH)
+      x64.imm(a, i.n, i.n < 128 ? 1 : 4)
+    } else {
+      x64.move(a, [0x3b], i.n, p, layout.LENGTH)
+    }
+    x64.branch(a, s, constant ? 6 : 3, slow)
+    x64.move(a, [0x8b], t, p, layout.DATA)
+    element(a, !put ? [0x8b] : v.kind == x64.IMM ? [0xc7] : [0x89], !put ? p : v.kind == x64.IMM ? 0 : v.n, t, i)
+    x64.imm(a, v.n, put && v.kind == x64.IMM ? 4 : 0)
+    x64.release(s, i)
+    s.stubs.push(put ? key("set", [{ kind: x64.REG, n: p, k: 0 }, i, v]) : key("get", [{ kind: x64.REG, n: p, k: 0 }, i]))
+    if (put) {
+      x64.release(s, v)
+      x64.release(s, { kind: x64.REG, n: t, k: 0 })
+      x64.release(s, { kind: x64.REG, n: p, k: 0 })
+    }
+    s.cells.push(put ? { kind: x64.IMM, n: 0, k: 0 } : { kind: x64.REG, n: p, k: 0 })
+  }
+  x64.mark(a, s, `${slow}.`)
+  return true
+}
+
+function element(mut a: schema.Code, code: int[], reg: int, base: int, i: x64.Cell) {
+  if (i.kind == x64.IMM) {
+    x64.move(a, code, reg, base, 8 * i.n)
+    return
+  }
+  a.bytes.push(0x48 + ((reg >> 3) << 2) + ((i.n >> 3) << 1) + (base >> 3))
+  x64.out(a, code)
+  x64.out(a, [((base & 7) == 5 ? 0x44 : 0x04) + (reg & 7) * 8, 0xc0 + (i.n & 7) * 8 + (base & 7)])
+  x64.out(a, (base & 7) == 5 ? [0] : [])
+}
+
+function key(kind: string, cells: x64.Cell[]): string {
+  let text = `!${kind}`
+  for (const c of cells) {
+    text = c.kind == x64.IMM ? `${text}:#${c.n}` : `${text}:${c.n}`
+  }
+  return text
+}
+
+function stubs(mut a: schema.Code, f: schema.Piece, mut s: x64.Stack) {
+  for (let k = 0; k < s.stubs.length; k += 1) {
+    x64.mark(a, s, `${f.name}!${k}`)
+    x64.rel(a, [0xe8], s.stubs[k])
+    x64.branch(a, s, -1, `${f.name}!${k}.`)
+  }
+}
+
+function shared(mut a: schema.Code) {
+  const patches = a.patches
+  let seen: Map<string, int> = new Map()
+  for (const p of patches) {
+    if (p.target.startsWith("!") && !seen.has(p.target)) {
+      seen.set(p.target, 0)
+      const parts = p.target.split(":")
+      let cells: x64.Cell[] = []
+      for (let k = 1; k < parts.length; k += 1) {
+        const n = parseInt(parts[k].startsWith("#") ? parts[k].slice(1, parts[k].length) : parts[k])
+        cells.push({ kind: parts[k].startsWith("#") ? x64.IMM : x64.REG, n: n == null ? 0 : n, k: 0 })
+      }
+      assembly.label(a, p.target)
+      x64.stack(a, -8)
+      let t: x64.Stack = { cells: cells, used: 0, stubs: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+      call(a, t, cells.length)
+      x64.rel(a, [0xe8], parts[0] == "!get" ? "rt_list.get" : parts[0] == "!set" ? "rt_list.set" : "rt_share.unique")
+      x64.stack(a, 16 * cells.length + 8)
+      if (parts[0] != "!set") {
+        x64.fill(a, cells[parts[0] == "!get" ? 0 : 1].n, { kind: x64.REG, n: x64.RAX, k: 0 })
+      }
+      a.bytes.push(0xc3)
+    }
+  }
+}
+
+function call(mut a: schema.Code, mut s: x64.Stack, argc: int) {
+  const top = argc < s.cells.length ? argc : s.cells.length
+  x64.flush(a, s, s.cells.length - top)
+  if (top > 1) {
+    x64.stack(a, 8 - 16 * top)
+    for (let i = 0; i < top; i += 1) {
+      const d = i == top - 1 ? -1 : 16 * (top - i) - 24
+      lay(a, pushable(a, s.cells[i], d < 0), d)
+      x64.release(s, s.cells[i])
+    }
+    s.cells = []
+  }
+  x64.settled(a, s)
+}
+
+function pushable(mut a: schema.Code, c: x64.Cell, push: bool): x64.Cell {
+  if (c.kind == x64.REG || c.kind == x64.SLOT && push || c.kind == x64.IMM && x64.wide(c.n)) {
+    return c
+  }
+  const r = c.kind == x64.SUM ? c.n : x64.R11
+  x64.fill(a, r, c)
+  return { kind: x64.REG, n: r, k: 0 }
+}
+
+function lay(mut a: schema.Code, c: x64.Cell, d: int) {
+  const near = d < 0 && c.n >= -128 && c.n < 128
+  if (d >= 0) {
+    x64.move(a, c.kind == x64.IMM ? [0xc7] : [0x89], c.kind == x64.IMM ? 0 : c.n, x64.RSP, d)
+  } else if (c.kind != x64.REG) {
+    x64.out(a, c.kind == x64.SLOT ? [0xff] : near ? [0x6a] : [0x68])
+  } else {
+    x64.out(a, c.n >= 8 ? [0x41, 0x48 + c.n] : [0x50 + c.n])
+  }
+  if (c.kind == x64.SLOT) {
+    x64.memory(a, 6, x64.RBP, c.k)
+  }
+  x64.imm(a, c.n, c.kind != x64.IMM ? 0 : near ? 1 : 4)
+}
+
+function direct(mut a: schema.Code, name: string, argc: int) {
+  x64.rel(a, [0xe8], name)
+  x64.stack(a, 16 * argc)
+}
+
+function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Target): bool {
+  const count = s.cells.length
+  if (target.system == "windows" || n > 7 || count < n) {
+    return false
+  }
+  const top = s.cells.slice(count - n, count)
+  for (const c of top) {
+    if (c.kind == x64.TEST) {
+      return false
+    }
+  }
+  const dests = [x64.RAX, 7, 6, 2, 10, 8, 9].slice(0, n)
+  const steps = order(top, dests)
+  if (steps.length == 0) {
+    return false
+  }
+  x64.flush(a, s, count - n)
+  for (const j of steps) {
+    if (j == 0 && top[0].kind == x64.IMM) {
+      x64.constant(a, x64.RAX, top[0].n & 0xffff)
+    } else {
+      x64.fill(a, dests[j], top[j])
+    }
+  }
+  x64.out(a, top[0].kind == x64.IMM ? [0x0f, 0x05] : [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
+  s.cells = []
+  s.used = 0
+  return true
+}
+
+function order(cells: x64.Cell[], dests: int[]): int[] {
+  let steps: int[] = []
+  let placed: bool[] = []
+  while (placed.length < cells.length) {
+    placed.push(false)
+  }
+  while (steps.length < cells.length) {
+    let pick = -1
+    for (let j = 0; j < cells.length && pick < 0; j += 1) {
+      let free = !placed[j]
+      for (let k = 0; k < cells.length && free; k += 1) {
+        free = k == j || placed[k] || !((cells[k].kind == x64.REG || cells[k].kind == x64.SUM) && cells[k].n == dests[j])
+      }
+      if (free) {
+        pick = j
+      }
+    }
+    if (pick < 0) {
+      return []
+    }
+    placed[pick] = true
+    steps.push(pick)
+  }
+  return steps
+}
+
+function system(mut a: schema.Code, n: int, target: schema.Target) {
+  const windows = target.system == "windows"
+  const registers = windows ? [1, 2, 8, 9] : [7, 6, 2, 10, 8, 9]
+  const extra = n > 9 ? n - 5 : 4
+  const room = windows ? 32 + ((8 * extra + 15) & -16) : 0
+  const top = 16 * (n - 1) + room
+  if (windows) {
+    x64.stack(a, -room)
+    x64.out(a, n < 9 ? [0x31, 0xc0] : [])
+    for (let k = n; k < 9; k += 1) {
+      x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
+    }
+  }
+  for (let k = 1; k < n; k += 1) {
+    if (k > registers.length) {
+      x64.move(a, [0x8b], x64.RAX, x64.RSP, top - 16 * k)
+      x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
+    } else {
+      x64.move(a, [0x8b], registers[k - 1], x64.RSP, top - 16 * k)
+    }
+  }
+  if (windows) {
+    x64.move(a, [0x8b], x64.R11, x64.RSP, top)
+    x64.rel(a, [0x48, 0x8d, 0x05], "@iat")
+    x64.out(a, [0x42, 0xff, 0x14, 0xd8])
+  } else {
+    x64.move(a, [0x8b], x64.RAX, x64.RSP, top)
+    x64.out(a, [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
+  }
+  x64.stack(a, top + 16)
+}

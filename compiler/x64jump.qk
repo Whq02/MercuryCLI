@@ -1,0 +1,76 @@
+function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int) {
+  let cuts: int[] = []
+  let shifts: int[] = []
+  let saved = 0
+  for (let k = 0; k < s.jumps.length; k += 1) {
+    const at = s.jumps[k]
+    const to = a.labels.get(s.targets[k])
+    if (to != null && to >= start && to - at - 2 >= -128 && to - at - 2 < 128) {
+      saved += a.bytes[at] == 0xe9 ? 3 : 4
+      cuts.push(at)
+      shifts.push(saved)
+    }
+  }
+  if (cuts.length == 0) {
+    return
+  }
+  const end = a.bytes.length
+  let c = 0
+  let w = cuts[0]
+  let r = cuts[0]
+  while (r < end) {
+    if (c < cuts.length && cuts[c] == r) {
+      const jump = a.bytes[r] == 0xe9
+      a.bytes[w] = jump ? 0xeb : a.bytes[r + 1] - 0x10
+      a.bytes[w + 1] = 0
+      w += 2
+      r += jump ? 5 : 6
+      c += 1
+    } else {
+      a.bytes[w] = a.bytes[r]
+      w += 1
+      r += 1
+    }
+  }
+  while (a.bytes.length > w) {
+    a.bytes.pop()
+  }
+  for (const name of s.marks) {
+    const at = a.labels.get(name)
+    if (at != null) {
+      a.labels.set(name, moved(cuts, shifts, at))
+    }
+  }
+  for (let k = patches; k < a.patches.length; k += 1) {
+    const p = a.patches[k]
+    const n = below(cuts, p.at)
+    if (n > 0 && p.at - cuts[n - 1] < 3) {
+      a.patches[k] = { kind: "rel8", at: moved(cuts, shifts, cuts[n - 1]) + 1, target: p.target }
+    } else if (n > 0) {
+      a.patches[k] = { kind: p.kind, at: p.at - shifts[n - 1], target: p.target }
+    }
+  }
+  for (let k = 0; k < s.hops.length; k += 1) {
+    const from = moved(cuts, shifts, s.hops[k])
+    a.bytes[from] = moved(cuts, shifts, s.lands[k]) - from - 1
+  }
+}
+
+function below(cuts: int[], x: int): int {
+  let lo = 0
+  let hi = cuts.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (cuts[mid] < x) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  return lo
+}
+
+function moved(cuts: int[], shifts: int[], x: int): int {
+  const n = below(cuts, x)
+  return n == 0 ? x : x - shifts[n - 1]
+}
