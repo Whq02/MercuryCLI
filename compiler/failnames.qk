@@ -15,7 +15,7 @@ function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spe
   }
   const key = typekey.qualifiedName(t, b, home, spelling)
   const decl = b.symbols.get(key)
-  if (decl == null || !union(t, decl)) {
+  if (decl == null || !union(t, decl, true)) {
     found.push(home == user ? spelling : key)
     return
   }
@@ -29,34 +29,22 @@ function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spe
   }
 }
 
-function union(t: schema.Tree, decl: int): bool {
+function union(t: schema.Tree, decl: int, wrap: bool): bool {
   if (t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, decl)) {
     return false
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
-    if (!wrapped(t, arm)) {
+    const fields = t.nodes[arm].kids
+    if (t.nodes[arm].tag != tag.ARM || (fields.length == 2 && t.nodes[fields[0]].tok == t.nodes[arm].tok) != wrap) {
       return false
     }
   }
   return true
-}
-
-function wrapped(t: schema.Tree, arm: int): bool {
-  const fields = t.nodes[arm].kids
-  return t.nodes[arm].tag == tag.ARM && fields.length == 2 && t.nodes[fields[0]].tok == t.nodes[arm].tok
 }
 
 function failure(t: schema.Tree, b: schema.Table, ty: string): bool {
   const decl = b.symbols.get(ty)
-  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, decl)) {
-    return false
-  }
-  for (const arm of ast.typeDeclArms(t, decl)) {
-    if (t.nodes[arm].tag != tag.ARM || wrapped(t, arm)) {
-      return false
-    }
-  }
-  return true
+  return decl != null && union(t, decl, false)
 }
 
 function declare(mut t: schema.Tree, mut b: schema.Table) {

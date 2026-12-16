@@ -91,9 +91,14 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.CALL_STMT:
       expressions.infer(t, b, s, t.nodes[id].kids[0], "")
     case tag.FAIL_STMT:
+      const kids = t.nodes[id].kids
+      if (kids.length == 3) {
+        const decl = bindings.found(b, typekey.named(s.module, t.nodes[kids[2]].text))
+        t.nodes[id].kids = s.names.has(t.nodes[kids[2]].name) || decl >= 0 && t.nodes[decl].tag != tag.TYPE_DECL ? [-1, kids[2]] : [kids[0], kids[1]]
+      }
       const named = t.nodes[id].kids[0]
       const raised = t.nodes[id].kids[1]
-      if (named == -1 && t.nodes[raised].tag != tag.RECORD_LIT) {
+      if (t.nodes[raised].tag != tag.RECORD_LIT) {
         const again = expressions.infer(t, b, s, raised, "")
         for (const key of typekey.members(again)) {
           record(t, b, raised, key)
@@ -101,7 +106,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         b.byNode[id].ty = again
       } else {
         const typeNode = named != -1 ? named : implied(t, b, s, raised)
-        const arm = typeNode < 0 ? -1 : failure(t, b, typeNode, s.module)
+        const arm = typeNode < 0 ? -1 : record(t, b, typeNode, typekey.resolve(t, b, typeNode, s.module))
         if (arm != -1) {
           b.byNode[id].ty = b.byNode[arm].ty
           b.byNode[id].ref = arm
@@ -333,7 +338,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     }
     let keys: string[] = []
     for (const each of listed) {
-      const arm = failure(t, b, each, s.module)
+      const arm = record(t, b, each, typekey.resolve(t, b, each, s.module))
       if (arm == -1 || caught.has(b.byNode[arm].ty)) {
         diag.reject(t, b, each, "catch each failure type once in a try")
         return
@@ -466,10 +471,6 @@ function takes(t: schema.Tree, b: schema.Table, fn: int, ty: string): bool {
   }
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   return params.length == 1 && t.nodes[params[0]].tag == tag.MUT_PARAM && b.byNode[params[0]].ty == ty
-}
-
-function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: string): int {
-  return record(t, b, typeNode, typekey.resolve(t, b, typeNode, module))
 }
 
 function record(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int {

@@ -34,7 +34,7 @@ function declaration(mut t: schema.Tree): int {
   }
   if (syntax.eat(t, lex.FAILURE) || syntax.eat(t, lex.ERROR)) {
     const at = syntax.name(t)
-    const record = arm(t)
+    const record = syntax.sees(t, lex.LC) || syntax.kind(t) == tokenkind.STRING ? arm(t) : ast.at(t, tag.ARM, "", at, [])
     return ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, [record])
   }
   if (syntax.eat(t, lex.CONST)) {
@@ -89,15 +89,10 @@ function parameters(mut t: schema.Tree): int {
   const open = syntax.want(t, lex.LP)
   let items: int[] = []
   while (t.error == "" && !syntax.eat(t, lex.RP)) {
-    const mutable = syntax.eat(t, lex.MUT)
+    const kind = syntax.eat(t, lex.MUT) ? tag.MUT_PARAM : tag.PARAM
     const at = syntax.name(t)
     syntax.want(t, lex.COLON)
-    const ty = typeName(t)
-    if (mutable) {
-      items.push(ast.word(t, tag.MUT_PARAM, at, [ty]))
-    } else {
-      items.push(ast.word(t, tag.PARAM, at, [ty]))
-    }
+    items.push(ast.word(t, kind, at, [typeName(t)]))
     if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, lex.RP)
       break

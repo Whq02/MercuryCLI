@@ -162,7 +162,7 @@ function choice(mut t: schema.Tree): int {
 
 function leave(mut t: schema.Tree): int {
   const at = syntax.take(t)
-  return t.tokens[at] == lex.BREAK ? ast.leaf(t, tag.BREAK_STMT, "", at) : ast.leaf(t, tag.CONTINUE_STMT, "", at)
+  return ast.leaf(t, t.tokens[at] == lex.BREAK ? tag.BREAK_STMT : tag.CONTINUE_STMT, "", at)
 }
 
 function result(mut t: schema.Tree): int {
@@ -176,8 +176,7 @@ function failure(mut t: schema.Tree): int {
   const start = t.cursor
   const typeNode = syntax.sees(t, lex.LC) ? -1 : declparse.typeName(t)
   if (typeNode != -1 && t.cursor == start + 1 && !syntax.more(t)) {
-    const caught = ast.leaf(t, tag.NAME, syntax.at(t, start), start)
-    return ast.at(t, tag.FAIL_STMT, "", at, [-1, caught])
+    return ast.at(t, tag.FAIL_STMT, "", at, [typeNode, ast.at(t, tag.RECORD_LIT, "", start, []), ast.leaf(t, tag.NAME, syntax.at(t, start), start)])
   }
   const value = exprparse.expr(t)
   if (t.error == "" && t.nodes[value].tag != tag.RECORD_LIT) {
