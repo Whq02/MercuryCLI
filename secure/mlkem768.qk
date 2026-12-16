@@ -1,0 +1,280 @@
+type Pair = { publicKey: int[], privateKey: int[] }
+
+const Q = 3329
+const ACC = 768
+const TEMP = 1024
+const ROOTS = 1280
+
+function keygen(seed: int[]): Pair | null {
+  if (seed.length != 64 || !octets(seed)) {
+    return null
+  }
+  let input = seed.slice(0, 32)
+  input.push(3)
+  const g = keccak.sha512(input)
+  const rho = g.slice(0, 32)
+  const sigma = g.slice(32, 64)
+  let w = workspace()
+  for (let n = 0; n < 3; n += 1) {
+    noise(w, n * 256, sigma, n)
+    ntt(w, n * 256)
+  }
+  let publicKey: int[] = []
+  for (let i = 0; i < 3; i += 1) {
+    noise(w, ACC, sigma, 3 + i)
+    ntt(w, ACC)
+    for (let j = 0; j < 3; j += 1) {
+      sample(w, rho, j, i)
+      multiply(w, j * 256)
+    }
+    pack(publicKey, w, ACC, 12)
+  }
+  for (const b of rho) publicKey.push(b)
+  let privateKey: int[] = []
+  for (let n = 0; n < 3; n += 1) {
+    pack(privateKey, w, n * 256, 12)
+  }
+  wipe(w)
+  for (const b of publicKey) privateKey.push(b)
+  for (const b of keccak.sha256(publicKey)) privateKey.push(b)
+  for (const b of seed.slice(32, 64)) privateKey.push(b)
+  return { publicKey: publicKey, privateKey: privateKey }
+}
+
+function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
+  if (privateKey.length != 2400 || ciphertext.length != 1088 || !octets(privateKey) || !octets(ciphertext)) {
+    return null
+  }
+  const publicKey = privateKey.slice(1152, 2336)
+  const h = privateKey.slice(2336, 2368)
+  if (differs(keccak.sha256(publicKey), h) != 0) {
+    return null
+  }
+  const message = decrypt(privateKey, ciphertext)
+  let input = message
+  for (const b of h) input.push(b)
+  const g = keccak.sha512(input)
+  let rejection = privateKey.slice(2368, 2400)
+  for (const b of ciphertext) rejection.push(b)
+  const fallback = keccak.shake256(rejection, 32)
+  const mask = (0 - differs(ciphertext, encrypt(publicKey, message, g.slice(32, 64)))) >> 63
+  let key = g.slice(0, 32)
+  for (let i = 0; i < 32; i += 1) {
+    key[i] = key[i] ^ ((key[i] ^ fallback[i]) & mask)
+  }
+  return key
+}
+
+function decrypt(privateKey: int[], ciphertext: int[]): int[] {
+  let w = workspace()
+  for (let i = 0; i < 3; i += 1) {
+    unpack(w, 0, ciphertext, i * 320, 10)
+    ntt(w, 0)
+    unpack(w, TEMP, privateKey, i * 384, 12)
+    multiply(w, 0)
+  }
+  invert(w)
+  unpack(w, TEMP, ciphertext, 960, 4)
+  for (let x = 0; x < 256; x += 1) {
+    w[TEMP + x] = compress(reduce(w[TEMP + x] - w[ACC + x] + Q), 1)
+  }
+  let message: int[] = []
+  pack(message, w, TEMP, 1)
+  wipe(w)
+  return message
+}
+
+function encrypt(publicKey: int[], message: int[], r: int[]): int[] {
+  const rho = publicKey.slice(1152, 1184)
+  let w = workspace()
+  for (let n = 0; n < 3; n += 1) {
+    noise(w, n * 256, r, n)
+    ntt(w, n * 256)
+  }
+  let out: int[] = []
+  for (let i = 0; i < 4; i += 1) {
+    for (let x = ACC; x < TEMP; x += 1) {
+      w[x] = 0
+    }
+    for (let j = 0; j < 3; j += 1) {
+      if (i < 3) {
+        sample(w, rho, i, j)
+      } else {
+        unpack(w, TEMP, publicKey, j * 384, 12)
+      }
+      multiply(w, j * 256)
+    }
+    invert(w)
+    noise(w, TEMP, r, 3 + i)
+    const width = i < 3 ? 10 : 4
+    for (let x = 0; x < 256; x += 1) {
+      const bit = i < 3 ? 0 : message[x >> 3] >> (x & 7) & 1
+      w[ACC + x] = compress(reduce(w[ACC + x] + w[TEMP + x] + (0 - bit & 1665)), width)
+    }
+    pack(out, w, ACC, width)
+  }
+  wipe(w)
+  return out
+}
+
+function workspace(): int[] {
+  let w: int[] = []
+  while (w.length < ROOTS) {
+    w.push(0)
+  }
+  let power = [1]
+  for (let i = 1; i < 256; i += 1) {
+    power.push(reduce(power[i - 1] * 17))
+  }
+  for (let i = 0; i < 256; i += 1) {
+    let r = 0
+    for (let b = 0; b < 7; b += 1) {
+      r = r << 1 | (i >> b & 1)
+    }
+    w.push(i < 128 ? power[r] : power[2 * r + 1])
+  }
+  return w
+}
+
+function sample(mut w: int[], rho: int[], a: int, b: int) {
+  let seed = rho
+  seed.push(a)
+  seed.push(b)
+  let n = 0
+  for (let size = 504; n < 256; size += 168) {
+    const stream = keccak.shake128(seed, size)
+    n = 0
+    for (let at = 0; at < size && n < 256; at += 3) {
+      const low = stream[at] | (stream[at + 1] & 15) << 8
+      const high = stream[at + 1] >> 4 | stream[at + 2] << 4
+      if (low < Q) {
+        w[TEMP + n] = low
+        n += 1
+      }
+      if (high < Q && n < 256) {
+        w[TEMP + n] = high
+        n += 1
+      }
+    }
+  }
+}
+
+function noise(mut w: int[], at: int, seed: int[], nonce: int) {
+  let input = seed
+  input.push(nonce)
+  const stream = keccak.shake256(input, 128)
+  for (let i = 0; i < 128; i += 1) {
+    const b = stream[i]
+    const t = (b & 0x55) + (b >> 1 & 0x55)
+    const low = (t & 3) - (t >> 2 & 3)
+    const high = (t >> 4 & 3) - (t >> 6 & 3)
+    w[at + 2 * i] = low + (low >> 63 & Q)
+    w[at + 2 * i + 1] = high + (high >> 63 & Q)
+  }
+}
+
+function ntt(mut w: int[], at: int) {
+  let k = 1
+  for (let half = 128; half >= 2; half = half >> 1) {
+    for (let start = at; start < at + 256; start += 2 * half) {
+      const zeta = w[ROOTS + k]
+      k += 1
+      for (let j = start; j < start + half; j += 1) {
+        const t = reduce(zeta * w[j + half])
+        w[j + half] = reduce(w[j] - t + Q)
+        w[j] = reduce(w[j] + t)
+      }
+    }
+  }
+}
+
+function invert(mut w: int[]) {
+  let k = 127
+  for (let half = 2; half <= 128; half = half << 1) {
+    for (let start = ACC; start < TEMP; start += 2 * half) {
+      const zeta = w[ROOTS + k]
+      k -= 1
+      for (let j = start; j < start + half; j += 1) {
+        const t = w[j]
+        w[j] = reduce(t + w[j + half])
+        w[j + half] = reduce(zeta * (w[j + half] - t + Q))
+      }
+    }
+  }
+  for (let j = ACC; j < TEMP; j += 1) {
+    w[j] = reduce(w[j] * 3303)
+  }
+}
+
+function multiply(mut w: int[], at: int) {
+  for (let i = 0; i < 256; i += 2) {
+    const a0 = w[TEMP + i]
+    const a1 = w[TEMP + i + 1]
+    const b0 = w[at + i]
+    const b1 = w[at + i + 1]
+    w[ACC + i] = reduce(w[ACC + i] + a0 * b0 + reduce(a1 * b1) * w[ROOTS + 128 + (i >> 1)])
+    w[ACC + i + 1] = reduce(w[ACC + i + 1] + a0 * b1 + a1 * b0)
+  }
+}
+
+function reduce(x: int): int {
+  const r = x - (x * 1290167 >> 32) * Q - Q
+  return r + (r >> 63 & Q)
+}
+
+function compress(x: int, bits: int): int {
+  return ((x << bits + 1) + Q) * 10321340 >> 36 & (1 << bits) - 1
+}
+
+function pack(mut out: int[], mut w: int[], at: int, bits: int) {
+  let buffer = 0
+  let held = 0
+  for (let i = at; i < at + 256; i += 1) {
+    buffer = buffer | w[i] << held
+    held += bits
+    while (held >= 8) {
+      out.push(buffer & 255)
+      buffer = buffer >> 8
+      held -= 8
+    }
+  }
+}
+
+function unpack(mut w: int[], at: int, src: int[], offset: int, bits: int) {
+  let buffer = 0
+  let held = 0
+  let pos = offset
+  for (let i = at; i < at + 256; i += 1) {
+    while (held < bits) {
+      buffer = buffer | src[pos] << held
+      pos += 1
+      held += 8
+    }
+    const v = buffer & (1 << bits) - 1
+    w[i] = bits == 12 ? reduce(v) : Q * v + (1 << bits - 1) >> bits
+    buffer = buffer >> bits
+    held -= bits
+  }
+}
+
+function wipe(mut w: int[]) {
+  for (let i = 0; i < w.length; i += 1) {
+    w[i] = 0
+  }
+}
+
+function octets(data: int[]): bool {
+  let bits = 0
+  for (const x of data) {
+    bits = bits | x
+  }
+  return (bits & -256) == 0
+}
+
+function differs(a: int[], b: int[]): int {
+  let bits = 0
+  for (let i = 0; i < a.length; i += 1) {
+    bits = bits | a[i] ^ b[i]
+  }
+  return bits
+}
