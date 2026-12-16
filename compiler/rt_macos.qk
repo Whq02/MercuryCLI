@@ -305,17 +305,16 @@ function poll(h: int, fd: int, events: int, limit: int): int {
   return ready > 0 ? 0 : ready == 0 ? -110 : ready
 }
 
-function netOpen(h: int, host: int, port: int, limit: int): int {
-  const end = rt_clock.deadline(h, limit)
+function netStart(h: int, host: int, port: int, end: int): int {
   const address = rt_dns.lookup(h, host, end)
   if (address < 0) {
     return address
   }
-  const fd = socket(h, 1, address, port)
-  if (fd < 0) {
-    return fd
-  }
-  const failed = established(h, fd, rt_clock.remaining(h, end), limit)
+  return socket(h, 1, address, port)
+}
+
+function netFinish(h: int, fd: int, left: int, limit: int): int {
+  const failed = established(h, fd, left, limit)
   if (failed < 0) {
     close(fd)
     return failed

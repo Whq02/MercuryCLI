@@ -200,8 +200,7 @@ function pause(h: int, ms: int): int {
   return steady(h) / 1000000
 }
 
-function netOpen(h: int, host: int, port: int, limit: int): int {
-  const end = rt_clock.deadline(h, limit)
+function netStart(h: int, host: int, port: int, end: int): int {
   reapLookup(h)
   const up = startup(h)
   if (up != 0) {
@@ -213,20 +212,23 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
   if (address < 0) {
     return address
   }
-  const hints = rt_heap.alloc(h, 8)
-  const left = rt_clock.remaining(h, end)
-  if (left <= 0) {
-    return -110
+  return rt_clock.remaining(h, end) <= 0 ? -110 : opened(h, 1, address, port)
+}
+
+function netFinish(h: int, s: int, left: int, limit: int): int {
+  const mode = rt_heap.alloc(h, 8)
+  let result = left <= 0 ? -110 : ready(h, s, left, 1)
+  if (result >= 0) {
+    store(mode, 0)
+    result = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, mode, 0, 0, 0))
   }
-  const s = opened(h, 1, address, port, left)
-  if (s < 0) {
-    return s
+  if (result >= 0) {
+    store(mode, limit)
+    result = moved(syscall(SET_SOCK_OPT, s, 0xffff, 0x1005, mode, 4, 0))
   }
-  store(hints, limit)
-  const bounded = moved(syscall(SET_SOCK_OPT, s, 0xffff, 0x1005, hints, 4, 0))
-  if (bounded < 0) {
+  if (result < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
-    return bounded
+    return result
   }
   return s
 }
@@ -388,21 +390,21 @@ function datagram(h: int, address: int, port: int): int {
   if (up != 0) {
     return up
   }
-  return opened(h, 2, address, port, 0)
+  return opened(h, 2, address, port)
 }
 
 function startup(h: int): int {
   return -(syscall(WSA_STARTUP, 0x202, rt_heap.alloc(h, 408), 0, 0, 0, 0) & 0xffffffff)
 }
 
-function opened(h: int, kind: int, address: int, port: int, wait: int): int {
+function opened(h: int, kind: int, address: int, port: int): int {
   const s = syscall(SOCKET, 2, kind, 0, 0, 0, 0)
   if (s == -1) {
     return failure()
   }
   const target = rt_heap.alloc(h, 24)
   store(target, 2 | (port >> 8 & 255) << 16 | (port & 255) << 24 | (address & 0xffffffff) << 32)
-  const done = kind == 1 ? linked(h, s, target, wait) : moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
+  const done = kind == 1 ? linked(s, target) : moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
   if (done < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
     return done
@@ -410,22 +412,14 @@ function opened(h: int, kind: int, address: int, port: int, wait: int): int {
   return s
 }
 
-function linked(h: int, s: int, target: int, wait: int): int {
+function linked(s: int, target: int): int {
   store(target + 16, 1)
   const mode = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, target + 16, 0, 0, 0))
   if (mode < 0) {
     return mode
   }
   const started = moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
-  if (started < 0 && started != -10035) {
-    return started
-  }
-  const waited = ready(h, s, wait, 1)
-  if (waited < 0) {
-    return waited
-  }
-  store(target + 16, 0)
-  return moved(syscall(IOCTL_SOCKET, s, 0x8004667e, target + 16, 0, 0, 0))
+  return started == -10035 ? 0 : started
 }
 
 function ready(h: int, s: int, wait: int, connecting: int): int {

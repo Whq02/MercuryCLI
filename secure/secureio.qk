@@ -135,15 +135,17 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
     return c
   }
   const fresh = draw()
+  c.began = network.now()
+  const budget = c.silence < CAP ? c.silence : CAP
+  const deadline = c.began + budget
+  network.beginDial(name, port, budget)
   const started = tlshandshake.start(name, fresh.slice(0, 32), fresh.slice(32, 192))
   if (started == null) {
+    network.cancelDial()
     stop(c, -1, "unreachable", `the TLS handshake with ${name} could not start`)
     return c
   }
   let s = started
-  c.began = network.now()
-  const budget = c.silence < CAP ? c.silence : CAP
-  const deadline = c.began + budget
   try {
     c.fd = network.open(name, port, budget)
   } catch (e: network.TimedOut) {

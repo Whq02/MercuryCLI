@@ -351,8 +351,7 @@ function timed(result: int): int {
   return result == AGAIN || result == IN_PROGRESS ? EXPIRED : result == EXPIRED ? UNREACHABLE : result
 }
 
-function netOpen(h: int, host: int, port: int, limit: int): int {
-  const end = rt_clock.deadline(h, limit)
+function netStart(h: int, host: int, port: int, end: int): int {
   const address = rt_dns.lookup(h, host, end)
   if (address < 0) {
     return address
@@ -362,7 +361,11 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
     return fd
   }
   const started = reach(h, fd, address, port)
-  let done = started == IN_PROGRESS ? waited(h, fd, WRITABLE, rt_clock.remaining(h, end)) : started
+  return settle(fd, started == IN_PROGRESS ? 0 : started)
+}
+
+function netFinish(h: int, fd: int, left: int, limit: int): int {
+  let done = waited(h, fd, WRITABLE, left)
   if (done == 0) {
     done = timed(failure(h, fd))
   }
