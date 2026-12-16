@@ -1,2 +1,136 @@
 function check(t: schema.Tree, mut b: schema.Table) {
+  let seen: Map<string, bool> = new Map()
+  for (const id of t.roots) {
+    if (b.error != "") {
+      return
+    }
+    const module = bindings.moduleOf(t, id)
+    const name = t.nodes[id].text
+    const key = typekey.named(module, name)
+    if (seen.has(key)) {
+      diag.reject(t, b, id, `rename ${name}: ${module}.qk declares it twice`)
+    }
+    seen.set(key, true)
+    if (t.nodes[id].tag == tag.TYPE_DECL) {
+      declareType(t, b, id, module, key)
+    } else if (t.nodes[id].tag == tag.FN) {
+      declareFunction(t, b, id, module)
+      b.byNode[id].target = key
+    } else {
+      declareConstant(t, b, id, module)
+      b.byNode[id].target = key
+    }
+  }
+  entryPoint(t, b)
+}
+
+function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: string, key: string) {
+  const arms = ast.typeDeclArms(t, id)
+  let labels: int[] = []
+  b.byNode[id].ty = key
+  for (const arm of arms) {
+    const fields = ast.armFields(t, arm)
+    let label = -1
+    b.byNode[arm].ty = key
+    unique(t, b, fields, "field")
+    for (const field of fields) {
+      const typeNode = ast.fieldTypeNode(t, field)
+      const ty = typekey.resolve(t, b, typeNode, module)
+      b.byNode[field].ty = ty
+      if (t.nodes[typeNode].tag == tag.KIND_TYPE) {
+        if (t.nodes[field].text == "kind") {
+          label = typeNode
+        } else {
+          diag.reject(t, b, typeNode, `give ${t.nodes[field].text} a type name: only kind takes a quoted label`)
+        }
+      }
+    }
+    if (label != -1) {
+      labels.push(label)
+    } else if (arms.length > 1) {
+      diag.reject(t, b, arm, `give each arm of ${t.nodes[id].text} a kind field with its own quoted label`)
+    }
+  }
+  unique(t, b, labels, "kind")
+}
+
+function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
+  const result = ast.fnResult(t, id)
+  const params = ast.paramsParameters(t, ast.fnParams(t, id))
+  const doors = ast.doorsDoorNames(t, ast.fnDoors(t, id))
+  const returns = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
+  b.byNode[id].ty = returns
+  unique(t, b, params, "parameter")
+  for (const param of params) {
+    const name = t.nodes[param].text
+    const mutable = t.nodes[param].tag == tag.MUT_PARAM
+    const ty = typekey.resolve(t, b, mutable ? ast.mutParamTypeNode(t, param) : ast.paramTypeNode(t, param), module)
+    const form = typekey.form(ty)
+    b.byNode[param].ty = ty
+    if (isFile(t, name)) {
+      diag.reject(t, b, param, `rename parameter ${name}: ${name}.qk is a file`)
+    } else if (mutable && form != typekey.NAMED && form != typekey.LIST && form != typekey.MAP) {
+      diag.reject(t, b, param, `drop mut from ${name}: only a record, list or map changes in place`)
+    }
+  }
+  unique(t, b, doors, "door")
+  for (const door of doors) {
+    const word = t.nodes[door].text
+    if (word != "files" && word != "screen") {
+      diag.reject(t, b, door, `needs takes files and screen only, not ${word}`)
+    }
+  }
+}
+
+function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
+  const value = ast.globalValue(t, id)
+  const annotation = ast.globalAnnotation(t, id)
+  let ty = typekey.INT
+  if (t.nodes[value].tag == tag.STRING_LIT) {
+    ty = typekey.STRING
+  } else if (t.nodes[value].tag == tag.BOOL_LIT) {
+    ty = typekey.BOOL
+  } else if (t.nodes[value].tag == tag.UNARY) {
+    b.byNode[ast.unaryOperand(t, value)].ty = ty
+  }
+  b.byNode[id].ty = ty
+  b.byNode[value].ty = ty
+  if (annotation != -1 && typekey.resolve(t, b, annotation, module) != ty) {
+    diag.reject(t, b, annotation, `declare ${t.nodes[id].text} as ${ty} or drop its type`)
+  }
+}
+
+function entryPoint(t: schema.Tree, mut b: schema.Table) {
+  const fix = "declare function main(args: string[]): int in main.qk"
+  const found = b.symbols.get(typekey.named("main", "main"))
+  if (found == none) {
+    diag.reject(t, b, -1, fix)
+  } else if (t.nodes[found].tag != tag.FN || b.byNode[found].ty != typekey.INT) {
+    diag.reject(t, b, found, fix)
+  } else {
+    const params = ast.paramsParameters(t, ast.fnParams(t, found))
+    if (params.length != 1 || t.nodes[params[0]].tag != tag.PARAM || b.byNode[params[0]].ty != typekey.list(typekey.STRING)) {
+      diag.reject(t, b, found, fix)
+    }
+  }
+}
+
+function unique(t: schema.Tree, mut b: schema.Table, ids: int[], what: string) {
+  let seen: Map<string, bool> = new Map()
+  for (const id of ids) {
+    const text = t.nodes[id].text
+    if (seen.has(text)) {
+      diag.reject(t, b, id, `${what} ${text} appears twice; rename or remove one`)
+    }
+    seen.set(text, true)
+  }
+}
+
+function isFile(t: schema.Tree, word: string): bool {
+  for (const source of t.files) {
+    if (source.name == word) {
+      return true
+    }
+  }
+  return false
 }
