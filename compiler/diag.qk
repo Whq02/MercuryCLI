@@ -1,16 +1,19 @@
 function at(t: schema.Tree, tok: int, fix: string): string {
-  let i = tok
-  if (i < 0) {
-    i = t.cursor
-  }
-  if (i >= t.tokens.length) {
-    i = t.tokens.length - 1
-  }
-  if (i < 0) {
+  if (tok < 0) {
+    for (const file of t.files) {
+      if (file.name != "layout" && !file.name.startsWith("rt_")) {
+        return flat(file.path + ":1:1: " + fix)
+      }
+    }
     return flat(fix)
   }
-  const token = t.tokens[i]
-  return flat(t.files[token.unit].path + ":" + String(token.line) + ": " + fix)
+  const token = t.tokens[tok]
+  const src = t.files[token.unit].text
+  let start = token.at
+  while (start > 0 && src.charCodeAt(start - 1) != 10) {
+    start -= 1
+  }
+  return flat(t.files[token.unit].path + ":" + String(token.line) + ":" + String(token.at - start + 1) + ": " + fix)
 }
 
 function bad(mut t: schema.Tree, tok: int, fix: string) {
@@ -20,27 +23,20 @@ function bad(mut t: schema.Tree, tok: int, fix: string) {
 }
 
 function reject(t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
-  if (b.error != "") {
-    return
+  if (b.error == "") {
+    b.error = at(t, id < 0 ? id : t.nodes[id].tok, fix)
   }
-  let tok = t.cursor
-  if (id >= 0 && id < t.nodes.length) {
-    tok = t.nodes[id].tok
-  }
-  b.error = at(t, tok, fix)
 }
 
 function flat(text: string): string {
   let out = ""
+  let start = 0
   for (let i = 0; i < text.length; i += 1) {
-    const c = text[i]
-    if (c == "\n") {
-      out = out + "\\n"
-    } else if (c == "\r") {
-      out = out + "\\r"
-    } else {
-      out = out + c
+    const c = text.charCodeAt(i)
+    if (c == 10 || c == 13) {
+      out = out + text.slice(start, i) + (c == 10 ? "\\n" : "\\r")
+      start = i + 1
     }
   }
-  return out
+  return out + text.slice(start, text.length)
 }
