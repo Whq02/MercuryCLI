@@ -108,8 +108,24 @@ function bytes(h: int, text: int, start: int, end: int): int {
   const out = rt_list.make(h, 0, count)
   const data = load(out + layout.DATA)
   const from = text + layout.TEXT + a
-  for (let i = 0; i < count; i += 1) {
+  let i = 0
+  while (i <= count - 8) {
+    const dst = data + i * 8
+    const ptr = from + i
+    const v = load(ptr)
+    store(dst, v & 255)
+    store(dst + 8, (v >> 8) & 255)
+    store(dst + 16, (v >> 16) & 255)
+    store(dst + 24, (v >> 24) & 255)
+    store(dst + 32, (v >> 32) & 255)
+    store(dst + 40, (v >> 40) & 255)
+    store(dst + 48, (v >> 48) & 255)
+    store(dst + 56, (v >> 56) & 255)
+    i += 8
+  }
+  while (i < count) {
     store(data + i * 8, load8(from + i))
+    i += 1
   }
   store(out + layout.LENGTH, count)
   return out
