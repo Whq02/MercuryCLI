@@ -255,33 +255,32 @@ function invert(mut w: int[], f: Field, dst: int, src: int) {
   }
 }
 
-function inverse(value: int[], modulus: int[]): int[] {
-  if (!normalized(modulus) || !inRange(value, modulus, 1)) {
-    return []
+function power(mut w: int[], f: Field, dst: int, src: int, table: int) {
+  copy(w, f, table, src)
+  mul(w, f, dst, src, src)
+  for (let k = 1; k < 8; k += 1) {
+    mul(w, f, table + k, table + k - 1, dst)
   }
-  const f = field(modulus)
-  let w: int[] = []
-  init(w, f, T1 + 1)
-  put(w, f, T0, value)
-  invert(w, f, T1, T0)
-  let out: int[] = []
-  encode(w, f, T1, out)
-  return out
-}
-
-function product(a: int[], b: int[], modulus: int[]): int[] {
-  if (!normalized(modulus) || !inRange(a, modulus, 0) || !inRange(b, modulus, 0)) {
-    return []
+  copy(w, f, dst, ONE)
+  let at = 8 * f.exponent.length - 1
+  while (at >= 0) {
+    if (bitAt(f.exponent, at) == 0) {
+      mul(w, f, dst, dst, dst)
+      at -= 1
+    } else {
+      let low = at < 3 ? 0 : at - 3
+      while (bitAt(f.exponent, low) == 0) {
+        low += 1
+      }
+      let window = 0
+      for (let j = at; j >= low; j -= 1) {
+        mul(w, f, dst, dst, dst)
+        window = (window << 1) | bitAt(f.exponent, j)
+      }
+      mul(w, f, dst, dst, table + (window >> 1))
+      at = low - 1
+    }
   }
-  const f = field(modulus)
-  let w: int[] = []
-  init(w, f, T1 + 1)
-  put(w, f, T0, a)
-  put(w, f, T1, b)
-  mul(w, f, T0, T0, T1)
-  let out: int[] = []
-  encode(w, f, T0, out)
-  return out
 }
 
 function zero(w: int[], f: Field, src: int): bool {
@@ -572,13 +571,15 @@ function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
     negated = accumulate(w, f, digitAt(du, i), TABLE, negated)
     negated = accumulate(w, f, digitAt(dv, i), TABLE + 24, negated)
   }
-  mul(w, f, T0, ACC + 2, ACC + 2)
-  mul(w, f, ACC, ACC, ACC + 2)
-  mul(w, f, ACC + 2, ACC + 2, T0)
   if (zero(w, f, ACC + 2)) {
     return null
   }
-  return finish(w, f, false)
+  power(w, f, T0, ACC + 2, TABLE)
+  mul(w, f, T1, T0, T0)
+  mul(w, f, ACC, ACC, T1)
+  let out: int[] = []
+  encode(w, f, ACC, out)
+  return out
 }
 
 function exchange(secret: int[], point: int[], full: bool): int[] | null {
