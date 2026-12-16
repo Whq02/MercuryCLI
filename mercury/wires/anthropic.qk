@@ -5,39 +5,70 @@ type Block = { kind: string, id: string, name: string, seal: string, pieces: str
 type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request): string {
-  let turns: string[] = []
+  let out: string[] = ["{\"model\":"]
+  json.quote(r.model, out)
+  out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput},"stream":true`)
+  if (r.instructions != "") {
+    out.push(",\"system\":")
+    json.quote(r.instructions, out)
+  }
+  if (r.effort != "") {
+    out.push(",\"output_config\":{\"effort\":")
+    json.quote(r.effort, out)
+    out.push("}")
+  }
+  out.push(",\"messages\":[")
+  let gap = ""
   for (const turn of r.history) {
-    let blocks: string[] = []
-    for (const part of turn.parts) {
-      blocks.push(wire(part))
-    }
-    if (blocks.length > 0) {
-      turns.push(`{"role":"${turn.role}","content":[${blocks.join(",")}]}`)
+    if (turn.parts.length > 0) {
+      out.push(`${gap}{"role":"${turn.role}","content":[`)
+      gap = ","
+      for (let i = 0; i < turn.parts.length; i += 1) {
+        out.push(i == 0 ? "" : ",")
+        wire(turn.parts[i], out)
+      }
+      out.push("]}")
     }
   }
-  let offers: string[] = []
-  for (const tool of r.tools) {
-    offers.push(`{"name":${quote(tool.name)},"description":${quote(tool.description)},"input_schema":${tool.schema}}`)
+  out.push("]")
+  for (let i = 0; i < r.tools.length; i += 1) {
+    out.push(i == 0 ? ",\"tools\":[{\"name\":" : ",{\"name\":")
+    json.quote(r.tools[i].name, out)
+    out.push(",\"description\":")
+    json.quote(r.tools[i].description, out)
+    out.push(",\"input_schema\":")
+    out.push(r.tools[i].schema)
+    out.push(i + 1 == r.tools.length ? "}]" : "}")
   }
-  const limit = r.maxOutput == 0 ? OUTPUT : r.maxOutput
-  const system = r.instructions == "" ? "" : `,"system":${quote(r.instructions)}`
-  const effort = r.effort == "" ? "" : `,"output_config":{"effort":${quote(r.effort)}}`
-  const offered = offers.length == 0 ? "" : `,"tools":[${offers.join(",")}]`
-  return `{"model":${quote(r.model)},"max_tokens":${limit},"stream":true${system}${effort},"messages":[${turns.join(",")}]${offered}}`
+  out.push("}")
+  return out.join("")
 }
 
-function wire(part: dialog.Part): string {
-  if (part.kind == "text") {
-    return `{"type":"text","text":${quote(part.text)}}`
+function wire(part: dialog.Part, mut out: string[]) {
+  switch (part.kind) {
+    case "text":
+      out.push("{\"type\":\"text\",\"text\":")
+      json.quote(part.text, out)
+      out.push("}")
+    case "call":
+      out.push("{\"type\":\"tool_use\",\"id\":")
+      json.quote(part.id, out)
+      out.push(",\"name\":")
+      json.quote(part.name, out)
+      out.push(",\"input\":")
+      out.push(part.text)
+      out.push("}")
+    case "sealed":
+      out.push(part.text)
+    default:
+      out.push("{\"type\":\"tool_result\",\"tool_use_id\":")
+      json.quote(part.id, out)
+      if (part.text != "") {
+        out.push(",\"content\":")
+        json.quote(part.text, out)
+      }
+      out.push(part.failed ? ",\"is_error\":true}" : ",\"is_error\":false}")
   }
-  if (part.kind == "call") {
-    return `{"type":"tool_use","id":${quote(part.id)},"name":${quote(part.name)},"input":${part.text}}`
-  }
-  if (part.kind == "sealed") {
-    return part.text
-  }
-  const content = part.text == "" ? "" : `,"content":${quote(part.text)}`
-  return `{"type":"tool_result","tool_use_id":${quote(part.id)}${content},"is_error":${part.failed}}`
 }
 
 function quote(s: string): string {
