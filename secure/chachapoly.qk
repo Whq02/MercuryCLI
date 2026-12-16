@@ -1,0 +1,48 @@
+function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  let c = chacha.xor(key, 1, nonce, data)
+  if (c == null) {
+    return null
+  }
+  for (const b of mac(key, nonce, aad, c)) {
+    c.push(b)
+  }
+  return c.length == data.length + 16 ? c : null
+}
+
+function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  const n = data.length - 16
+  if (n < 0) {
+    return null
+  }
+  const c = data.slice(0, n)
+  const t = mac(key, nonce, aad, c)
+  let d = t.length ^ 16
+  for (let i = 0; i < t.length; i += 1) {
+    d = d | t[i] ^ data[n + i]
+  }
+  if (d != 0) {
+    return null
+  }
+  return chacha.xor(key, 1, nonce, c)
+}
+
+function mac(key: int[], nonce: int[], aad: int[], c: int[]): int[] {
+  let m: int[] = []
+  pad(m, aad)
+  pad(m, c)
+  for (const n of [aad.length, c.length]) {
+    for (let i = 0; i < 64; i += 8) {
+      m.push(n >> i & 255)
+    }
+  }
+  return poly1305.tag(chacha.block(key, 0, nonce).slice(0, 32), m)
+}
+
+function pad(mut m: int[], xs: int[]) {
+  for (const x of xs) {
+    m.push(x)
+  }
+  while (m.length % 16 != 0) {
+    m.push(0)
+  }
+}
