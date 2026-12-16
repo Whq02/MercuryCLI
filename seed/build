@@ -1,26 +1,16 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-mkdir -p .mercury/seed
-d=$(mktemp -d .mercury/seed/climb.XXXXXXXX)
-trap 'rm -f "$d"/resolve "$d"/forge "$d"/bootstrap "$d"/sign "$d"/core; rmdir "$d"' EXIT
+cd "${0%/*}/.."
+s=seed/zero/seed
+d=.mercury/seed
+p=$d/climb.$$
 
-seed/zero/seed < seed/zero/resolve.hex > "$d/resolve"
-chmod +x "$d/resolve"
-codesign -s - "$d/resolve"
-cat seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" > "$d/forge"
-chmod +x "$d/forge"
-codesign -s - "$d/forge"
-cat seed/core/io.f seed/core/seal.f seed/core/sign.f | "$d/forge" > "$d/bootstrap"
-chmod +x "$d/bootstrap"
-codesign -s - "$d/bootstrap"
-"$d/bootstrap" < "$d/bootstrap" > "$d/sign"
-chmod +x "$d/sign"
-
-seed/zero/seed < seed/zero/resolve.hex | "$d/sign" > "$d/resolve"
-chmod +x "$d/resolve"
-cat seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" | "$d/sign" > "$d/forge"
-chmod +x "$d/forge"
-cat seed/core/runtime.f seed/syntax/values.f seed/core/core.f seed/core/io.f seed/core/seal.f seed/core/store.f seed/core/scan.f seed/core/names.f seed/core/expressions.f seed/core/statements.f seed/metal/metal.f | "$d/forge" | "$d/sign" > "$d/core"
-chmod +x "$d/core"
-mv "$d/resolve" "$d/forge" "$d/sign" "$d/core" .mercury/seed/
+"$s" -d
+"$s" < seed/zero/resolve.hex | "$s" -s > "$p"
+"$s" "$p" "$d/resolve"
+"$s" + seed/forge/forge.arm seed/zero/image.arm | "$d/resolve" | "$s" -s > "$p"
+"$s" "$p" "$d/forge"
+"$s" + seed/core/io.f seed/core/seal.f seed/core/sign.f | "$d/forge" | "$s" -s > "$p"
+"$s" "$p" "$d/sign"
+"$s" + seed/core/runtime.f seed/syntax/values.f seed/core/core.f seed/core/io.f seed/core/seal.f seed/core/store.f seed/core/scan.f seed/core/names.f seed/core/expressions.f seed/core/statements.f seed/metal/metal.f | "$d/forge" | "$d/sign" > "$p"
+"$s" "$p" "$d/core"
