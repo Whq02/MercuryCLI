@@ -1,5 +1,3 @@
-type Block = { hi: int, lo: int }
-
 const SHIFT_MASK = 0x7fffffffffffffff
 const REDUCTION = 0xe100000000000000
 
@@ -13,13 +11,13 @@ function word(data: int[], at: int, mut excess: int): int {
   return value
 }
 
-function update(mut y: Block, key: Block, hi: int, lo: int) {
-  let vh = key.hi
-  let vl = key.lo
+function update(mut yh: int, mut yl: int, kh: int, kl: int, hi: int, lo: int) {
+  let vh = kh
+  let vl = kl
   let zh = 0
   let zl = 0
   for (let half = 0; half < 2; half += 1) {
-    let bits = half == 0 ? y.hi ^ hi : y.lo ^ lo
+    let bits = half == 0 ? yh ^ hi : yl ^ lo
     for (let i = 0; i < 64; i += 1) {
       const mask = bits >> 63
       zh = zh ^ (vh & mask)
@@ -30,22 +28,20 @@ function update(mut y: Block, key: Block, hi: int, lo: int) {
       vh = ((vh >> 1) & SHIFT_MASK) ^ (REDUCTION & reduce)
     }
   }
-  y.hi = zh
-  y.lo = zl
+  yh = zh
+  yl = zl
 }
 
-function absorb(mut y: Block, key: Block, data: int[], mut excess: int) {
+function absorb(mut yh: int, mut yl: int, kh: int, kl: int, data: int[], mut excess: int) {
   for (let at = 0; at < data.length; at += 16) {
     const hi = word(data, at, excess)
     const lo = word(data, at + 8, excess)
-    update(y, key, hi, lo)
+    update(yh, yl, kh, kl, hi, lo)
   }
 }
 
-function emit(mut out: int[], value: int) {
-  for (let shift = 56; shift >= 0; shift -= 8) {
-    out.push((value >> shift) & 255)
-  }
+function byte(value: int, shift: int): int {
+  return (value >> shift) & 255
 }
 
 function tag(h: int[], aad: int[], body: int[]): int[] {
@@ -53,18 +49,15 @@ function tag(h: int[], aad: int[], body: int[]): int[] {
     return []
   }
   let excess = 0
-  const hi = word(h, 0, excess)
-  const lo = word(h, 8, excess)
-  const key: Block = { hi, lo }
-  let y: Block = { hi: 0, lo: 0 }
-  absorb(y, key, aad, excess)
-  absorb(y, key, body, excess)
+  const kh = word(h, 0, excess)
+  const kl = word(h, 8, excess)
+  let yh = 0
+  let yl = 0
+  absorb(yh, yl, kh, kl, aad, excess)
+  absorb(yh, yl, kh, kl, body, excess)
   if (excess != 0) {
     return []
   }
-  update(y, key, aad.length << 3, body.length << 3)
-  let out: int[] = []
-  emit(out, y.hi)
-  emit(out, y.lo)
-  return out
+  update(yh, yl, kh, kl, aad.length << 3, body.length << 3)
+  return [byte(yh, 56), byte(yh, 48), byte(yh, 40), byte(yh, 32), byte(yh, 24), byte(yh, 16), byte(yh, 8), byte(yh, 0), byte(yl, 56), byte(yl, 48), byte(yl, 40), byte(yl, 32), byte(yl, 24), byte(yl, 16), byte(yl, 8), byte(yl, 0)]
 }
