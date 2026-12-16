@@ -8,15 +8,8 @@ function fault(word: int, path: string): int fails NotFound | Denied {
 }
 
 function read(h: int, path: int): int {
-  const raw = path + layout.TEXT
-  if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
-    return -2
-  }
-  const fd = rt_os.openRead(raw)
-  if (fd < 0) {
-    return fd
-  }
-  return drain(h, fd)
+  const fd = rt_fileops.plain(path) ? rt_os.openRead(path + layout.TEXT) : -2
+  return fd < 0 ? fd : drain(h, fd)
 }
 
 function drain(h: int, fd: int): int {
@@ -43,38 +36,38 @@ function take(h: int, fd: int): int {
 }
 
 function write(h: int, path: int, text: int): int {
+  const bits = rt_fileops.plain(path) ? rt_os.permission(h, path + layout.TEXT) : -2
+  return bits < 0 ? bits : publish(h, path, bits, text + layout.TEXT, load(text + layout.LENGTH), 0)
+}
+
+function program(h: int, path: int, list: int): int {
+  return rt_fileops.plain(path) ? publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1) : -2
+}
+
+function publish(h: int, path: int, bits: int, from: int, size: int, form: int): int {
   const raw = path + layout.TEXT
-  const size = load(path + layout.LENGTH)
-  if (rt_bytes.strlen(raw) != size) {
-    return -2
-  }
-  const bits = rt_os.permission(h, raw)
-  if (bits < 0) {
-    return bits
-  }
-  let cut = size
+  let cut = load(path + layout.LENGTH)
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
     cut -= 1
   }
   const temp = rt_heap.alloc(h, cut + 18)
   rt_bytes.copy(temp, raw, cut)
   store8(temp + cut, 46)
-  const noise = rt_heap.alloc(h, 8)
-  const drawn = rt_os.randomFill(noise, 8)
+  const drawn = rt_os.randomFill(temp + cut + 9, 8)
   if (drawn < 0) {
     return drawn
   }
   for (let i = 0; i < 16; i += 1) {
-    const digit = (load8(noise + (i >> 1)) >> (4 - 4 * (i & 1))) & 15
+    const digit = (load8(temp + cut + 9 + (i >> 1)) >> (4 - 4 * (i & 1))) & 15
     store8(temp + cut + 1 + i, digit < 10 ? 48 + digit : 87 + digit)
   }
-  store8(temp + cut + 17, 0)
   const fd = rt_os.openNew(h, temp)
   if (fd < 0) {
     return fd
   }
-  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
-  const sealed = sent < 0 ? sent : rt_os.seal(fd, bits)
+  const sent = form == 1 ? pack(h, fd, from, size) : rt_stream.send(fd, from, size)
+  const made = sent < 0 ? sent : rt_os.mode(fd, bits)
+  const sealed = made < 0 || form != 0 ? made : rt_os.jobSync(fd)
   const closed = rt_os.close(fd)
   const failed = sealed < 0 ? sealed : closed < 0 ? closed : rt_os.rename(h, temp, raw)
   if (failed < 0) {
@@ -83,17 +76,7 @@ function write(h: int, path: int, text: int): int {
   return failed
 }
 
-function program(h: int, path: int, list: int): int {
-  const raw = path + layout.TEXT
-  if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
-    return -2
-  }
-  const fd = rt_os.openWrite(raw)
-  if (fd < 0) {
-    return fd
-  }
-  const count = load(list + layout.LENGTH)
-  const words = load(list + layout.DATA)
+function pack(h: int, fd: int, words: int, count: int): int {
   const buffer = rt_heap.alloc(h, CHUNK)
   let failed = 0
   let done = 0
@@ -113,6 +96,5 @@ function program(h: int, path: int, list: int): int {
     failed = rt_stream.send(fd, buffer, part)
     done += part
   }
-  const closed = rt_os.close(fd)
-  return failed != 0 ? failed : closed
+  return failed
 }

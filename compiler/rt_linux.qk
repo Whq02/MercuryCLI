@@ -17,9 +17,7 @@ const INTERRUPTED = -4
 const READ_WRITE = 3
 const ANONYMOUS = 0x22
 const PRIVATE = 0x80000
-const REPLACE = 0x80241
 const PLAIN = 0x1a4
-const RUNNABLE = 0x1ed
 const UNLINK = 0x230107
 const RENAME = 0x114013c
 const MAKE_FOLDER = 0x220102
@@ -56,19 +54,6 @@ function openRead(path: int): int {
   return retrying(OPEN, HERE, path, PRIVATE, 0)
 }
 
-function openWrite(path: int): int {
-  const fd = retrying(OPEN, HERE, path, REPLACE, PLAIN)
-  if (fd < 0) {
-    return fd
-  }
-  const made = retrying(CHANGE_MODE, fd, RUNNABLE, 0, 0)
-  if (made < 0) {
-    close(fd)
-    return made
-  }
-  return fd
-}
-
 function openNew(h: int, path: int): int {
   return retrying(OPEN, HERE, path, FRESH, 0x180)
 }
@@ -88,9 +73,8 @@ function permission(h: int, path: int): int {
   return found < 0 ? found : load(facts + 28) & 0x1ff
 }
 
-function seal(fd: int, bits: int): int {
-  const changed = retrying(CHANGE_MODE, fd, bits, 0, 0)
-  return changed < 0 ? changed : jobSync(fd)
+function mode(fd: int, bits: int): int {
+  return retrying(CHANGE_MODE, fd, bits, 0, 0)
 }
 
 function openAppend(h: int, path: int): int {

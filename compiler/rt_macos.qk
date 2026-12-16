@@ -15,20 +15,6 @@ function openRead(path: int): int {
   return linux(retry(5, path, 0x1000000, 0))
 }
 
-function openWrite(path: int): int {
-  retry(10, path, 0, 0)
-  const fd = retry(5, path, 0x1000601, 0x1ed)
-  if (fd < 0) {
-    return fd
-  }
-  const changed = retry(124, fd, 0x1ed, 0)
-  if (changed < 0) {
-    close(fd)
-    return changed
-  }
-  return fd
-}
-
 function openNew(h: int, path: int): int {
   return linux(retry(5, path, 0x1000a01, 0x180))
 }
@@ -48,9 +34,8 @@ function permission(h: int, path: int): int {
   return found < 0 ? found : load(facts + 4) & 0x1ff
 }
 
-function seal(fd: int, bits: int): int {
-  const changed = linux(retry(124, fd, bits, 0))
-  return changed < 0 ? changed : jobSync(fd)
+function mode(fd: int, bits: int): int {
+  return linux(retry(124, fd, bits, 0))
 }
 
 function openAppend(h: int, path: int): int {

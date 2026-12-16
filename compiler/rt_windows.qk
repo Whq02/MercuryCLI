@@ -61,10 +61,6 @@ function openRead(path: int): int {
   return moved(syscall(CREATE_FILE, path, 0x80000000, 7, 0, 3, 0x80))
 }
 
-function openWrite(path: int): int {
-  return syscall(CREATE_FILE, path, 0x60000000, 7, 0, 2, 0x80)
-}
-
 function read(fd: int, ptr: int, size: int): int {
   const got = moved(syscall(LREAD, handle(fd), ptr, capped(size), 0, 0, 0))
   if (got == -109) {
@@ -759,8 +755,8 @@ function permission(h: int, path: int): int {
   return 0
 }
 
-function seal(fd: int, bits: int): int {
-  return jobSync(fd)
+function mode(fd: int, bits: int): int {
+  return 0
 }
 
 function openAppend(h: int, path: int): int {
