@@ -111,37 +111,3 @@ function grow(ptr: int, old: int, oldCapacity: int): int {
   }
   return 0
 }
-
-function insert(ptr: int, index: int): int {
-  const mask = load(ptr + layout.CAPACITY) * 2 - 1
-  const buckets = load(ptr + layout.BUCKETS)
-  const tag = hash(ptr, load(load(ptr + layout.DATA) + index * 8)) >> 32
-  let at = tag
-  while (load(buckets + (at & mask) * 8) > 0) {
-    at += 1
-  }
-  store(buckets + (at & mask) * 8, (tag << 32) + index + 1)
-  return 0
-}
-
-function remove(ptr: int, key: int): int {
-  if (load(ptr + layout.LENGTH) == 0) {
-    return -1
-  }
-  const bucket = seek(ptr, key, hash(ptr, key) >> 32)
-  const entry = (load(bucket) & 4294967295) - 1
-  if (entry >= 0) {
-    store(bucket, -1)
-  }
-  return entry
-}
-
-function rebuild(h: int, ptr: int): int {
-  store(ptr + layout.BUCKETS, rt_heap.alloc(h, load(ptr + layout.CAPACITY) * 16))
-  let at = 0
-  while (at < load(ptr + layout.LENGTH)) {
-    insert(ptr, at)
-    at += 1
-  }
-  return 0
-}
