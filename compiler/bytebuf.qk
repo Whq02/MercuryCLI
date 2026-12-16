@@ -20,11 +20,6 @@ function be32(mut out: int[], value: int) {
   out.push(value & 255)
 }
 
-function be64(mut out: int[], value: int) {
-  be32(out, value >> 32)
-  be32(out, value)
-}
-
 function put32(mut out: int[], at: int, value: int) {
   out[at] = value & 255
   out[at + 1] = (value >> 8) & 255
