@@ -29,13 +29,69 @@ function same(a: int[], b: int[]): bool {
   return true
 }
 
-function contains(bytes: int[], part: int[]): bool {
-  for (let at = 0; at + part.length <= bytes.length; at += 1) {
+function after(bytes: int[], at: int, end: int, tag: int): int {
+  if (at < 0 || end - at < 2 || bytes[at] != tag) {
+    return -1
+  }
+  const first = bytes[at + 1]
+  if (first < 0 || first == 128 || first > 131) {
+    return -1
+  }
+  let start = at + 2
+  let size = first
+  if (first > 128) {
+    const limit = start + first - 128
+    if (limit > end) {
+      return -1
+    }
+    size = 0
+    while (start < limit) {
+      if (bytes[start] >> 8 != 0) {
+        return -1
+      }
+      size = (size << 8) | bytes[start]
+      start += 1
+    }
+  }
+  return size > end - start ? -1 : start + size
+}
+
+function inner(bytes: int[], at: int): int {
+  return bytes[at + 1] < 128 ? at + 2 : at + bytes[at + 1] - 126
+}
+
+function named(raw: int[], certs: x509.Certificate[]): bool {
+  const end = after(raw, 0, raw.length, 0x30)
+  if (end < 0) {
+    return false
+  }
+  const body = inner(raw, 0)
+  const stop = after(raw, body, end, 0x30)
+  if (stop < 0) {
+    return false
+  }
+  let at = inner(raw, body)
+  if (at < stop && raw[at] == 0xa0) {
+    at = after(raw, at, stop, 0xa0)
+  }
+  at = after(raw, at, stop, 0x02)
+  at = after(raw, at, stop, 0x30)
+  at = after(raw, at, stop, 0x30)
+  at = after(raw, at, stop, 0x30)
+  const last = after(raw, at, stop, 0x30)
+  if (last < 0) {
+    return false
+  }
+  for (const cert of certs) {
+    const issuer = cert.issuer
+    if (issuer.length != last - at) {
+      continue
+    }
     let i = 0
-    while (i < part.length && bytes[at + i] == part[i]) {
+    while (i < issuer.length && raw[at + i] == issuer[i]) {
       i += 1
     }
-    if (i == part.length) {
+    if (i == issuer.length) {
       return true
     }
   }
@@ -143,11 +199,7 @@ function trusted(certs: x509.Certificate[], roots: int[][], deadlineMs: int): x5
     if (overdue(deadlineMs)) {
       return null
     }
-    let wanted = false
-    for (const cert of certs) {
-      wanted = wanted || contains(raw, cert.issuer)
-    }
-    if (!wanted || raw.length > MAX_CERT) {
+    if (raw.length > MAX_CERT || !named(raw, certs)) {
       continue
     }
     const root = x509.parse(raw)
