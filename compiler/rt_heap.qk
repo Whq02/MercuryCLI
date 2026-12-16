@@ -70,33 +70,59 @@ function regrow(h: int, list: int, old: int, size: int): int {
     return ptr
   }
   let table = load(h + layout.FREE)
-  let out = 0
-  if (table > 0) {
-    const slot = table + rank(size) * 8
-    const block = load(slot)
-    if (block != 0 && load(block + 8) >= size) {
-      store(slot, load(block))
-      out = block
-    }
-  }
+  let out = table > 0 ? reuse(table, size) : 0
   if (out == 0) {
     out = alloc(h, size)
   }
   rt_bytes.copy(out, ptr, old)
   if (table >= 0 && ptr != list + layout.ITEMS && old >= 16) {
     if (table == 0) {
-      table = alloc(h, 256)
-      for (let i = 0; i < 256; i += 8) {
+      table = alloc(h, 264)
+      for (let i = 0; i < 264; i += 8) {
         store(table + i, 0)
       }
       store(h + layout.FREE, table)
     }
-    const slot = table + rank(old) * 8
-    store(ptr, load(slot))
-    store(ptr + 8, old)
-    store(slot, ptr)
+    file(table, ptr, old)
   }
   return out
+}
+
+function reuse(table: int, size: int): int {
+  const k = rank(size)
+  let j = k
+  let block = load(table + k * 8)
+  if (block == 0 || load(block + 8) < size) {
+    let above = load(table + 256) >> (k + 1)
+    if (above == 0) {
+      return 0
+    }
+    j = k + 1
+    while ((above & 1) == 0) {
+      above = above >> 1
+      j += 1
+    }
+    block = load(table + j * 8)
+  }
+  const rest = load(block)
+  store(table + j * 8, rest)
+  if (rest == 0) {
+    store(table + 256, load(table + 256) & ((1 << j) ^ -1))
+  }
+  const need = (size + 15) & -16
+  if (j > k && load(block + 8) - need >= 32) {
+    file(table, block + need, load(block + 8) - need)
+  }
+  return block
+}
+
+function file(table: int, block: int, size: int): int {
+  const k = rank(size)
+  store(block, load(table + k * 8))
+  store(block + 8, size)
+  store(table + k * 8, block)
+  store(table + 256, load(table + 256) | (1 << k))
+  return 0
 }
 
 function rank(size: int): int {
