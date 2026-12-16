@@ -1,13 +1,28 @@
 function copy(dst: int, src: int, size: int): int {
-  let i = 0
-  while (i + 8 <= size) {
-    store(dst + i, load(src + i))
-    i += 8
+  if (size < 8) {
+    for (let i = 0; i < size; i += 1) {
+      store8(dst + i, load8(src + i))
+    }
+    return dst
   }
-  while (i < size) {
-    store8(dst + i, load8(src + i))
-    i += 1
+  const tail = load(src + size - 8)
+  let to = dst
+  let from = src
+  const stop = src + size - 8
+  while (from + 32 <= stop) {
+    store(to, load(from))
+    store(to + 8, load(from + 8))
+    store(to + 16, load(from + 16))
+    store(to + 24, load(from + 24))
+    to += 32
+    from += 32
   }
+  while (from < stop) {
+    store(to, load(from))
+    to += 8
+    from += 8
+  }
+  store(dst + size - 8, tail)
   return dst
 }
 
