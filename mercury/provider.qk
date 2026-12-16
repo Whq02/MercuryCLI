@@ -1,0 +1,45 @@
+const DEADLINE = 300000
+
+function problem(kind: string, message: string): dialog.Reply {
+  return { parts: [], stop: "", usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: { kind: kind, message: message, retryMs: -1 } }
+}
+
+function display(text: string) uses screen {
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 32 && c != 9 && c != 10 || c == 127) {
+      if (i > start) {
+        screen.write(text.slice(start, i))
+      }
+      start = i + 1
+    }
+  }
+  if (start < text.length) {
+    screen.write(text.slice(start))
+  }
+}
+
+door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, screen, network, clock, random {
+  if (target.family != "local" || target.auth != "none" || target.host != "127.0.0.1") {
+    return problem("bad_request", "Local providers must use loopback without credentials.")
+  }
+  const headers: Map<string, string> = new Map()
+  let stream = driver.open(request, target, headers, DEADLINE)
+  let newline = false
+  while (!stream.done) {
+    const batch = driver.next(stream)
+    for (const event of batch) {
+      if (event.kind == "text" && event.text != "") {
+        display(event.text)
+        newline = !event.text.endsWith("\n")
+      }
+    }
+  }
+  const reply = driver.finish(stream)
+  driver.close(stream)
+  if (newline) {
+    screen.print("")
+  }
+  return reply
+}
