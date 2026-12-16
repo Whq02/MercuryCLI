@@ -2,10 +2,14 @@ const CLOSED = -9
 const RETIRED = -2147483647
 
 function issue(h: int, native: int): int {
-  let table = load(rt_job.handles(h))
+  return add(h, rt_job.handles(h), native)
+}
+
+function add(h: int, place: int, native: int): int {
+  let table = load(place)
   if (table == 0) {
     table = rt_list.make(h, 0, 8)
-    store(rt_job.handles(h), table)
+    store(place, table)
   }
   rt_list.push(h, table, native)
   return load(table + layout.LENGTH)
@@ -21,7 +25,11 @@ function retire(h: int, id: int): int {
 }
 
 function find(h: int, id: int): int {
-  const table = load(rt_job.handles(h))
+  return at(rt_job.handles(h), id)
+}
+
+function at(place: int, id: int): int {
+  const table = load(place)
   if (table == 0 || id < 1 || id > load(table + layout.LENGTH)) {
     return CLOSED
   }
@@ -63,4 +71,22 @@ function closeFrom(h: int, first: int): int {
     }
   }
   return 0
+}
+
+function keep(h: int, id: int): int {
+  const native = held(h, id)
+  if (native < 0 || native >= rt_network.LISTENER) {
+    return CLOSED
+  }
+  release(h, id)
+  return add(h, h + layout.KEPT, native)
+}
+
+function take(h: int, token: int): int {
+  const native = at(h + layout.KEPT, token)
+  if (native < 0) {
+    return CLOSED
+  }
+  store(load(load(h + layout.KEPT) + layout.DATA) + token * 8 - 8, CLOSED)
+  return open(h, native)
 }

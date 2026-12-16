@@ -30,6 +30,7 @@ const WATCH = 136
 const MEMORY = 144
 const SPENT = 152
 const ARENA = 160
+const KEPT = 168
 const COPIES = 0xFE0
 const WORD = 0x40
 const PAIR = 0x80
@@ -105,7 +106,9 @@ function direct(): string[] {
     "0 secrets.env(string): string|null call rt_secrets.env",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
     "0 network.system(): string own",
-    "0 network.fresh(int): int[] call rt_random.secret own fixed"
+    "0 network.fresh(int): int[] call rt_random.secret own fixed",
+    "0 network.kept(int): int call rt_handles.keep own",
+    "0 network.taken(int): int call rt_handles.take own"
   ]
 }
 
