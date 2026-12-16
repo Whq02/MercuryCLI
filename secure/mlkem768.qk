@@ -265,96 +265,203 @@ function noise(mut w: int[], at: int, seed: int[], nonce: int) {
 }
 
 function ntt(mut w: int[], at: int, roots: int[]) {
-  let first = 1
-  for (let half = 64; half >= 4; half >>= 2) {
-    const quarter = half >> 1
-    let k = first
-    for (let start = at; start < at + 128; start += 2 * half) {
-      const zeta = roots[k]
-      const left = roots[2 * k]
-      const right = roots[2 * k + 1]
-      const zm = (zeta << 16) / Q
-      const lm = (left << 16) / Q
-      const rm = (right << 16) / Q
-      k += 1
-      for (let j = start; j < start + quarter; j += 1) {
-        const a = w[j]
-        const b = w[j + quarter]
-        const c = w[j + half]
-        const d = w[j + half + quarter]
-        const t = c * zeta - (c * zm >> 16 & BOTH) * Q
-        const u = d * zeta - (d * zm >> 16 & BOTH) * Q
-        const e = a + t
-        const f = a + BIAS - t
-        const m = b + u
-        const n = b + BIAS - u
-        const g = m * left - (m * lm >> 16 & BOTH) * Q
-        const h = n * right - (n * rm >> 16 & BOTH) * Q
-        w[j] = e + g
-        w[j + quarter] = e + BIAS - g
-        w[j + half] = f + h
-        w[j + half + quarter] = f + BIAS - h
-      }
-    }
-    first *= 4
+  let a = 0
+  let b = 0
+  let c = 0
+  let d = 0
+  let e = 0
+  let f = 0
+  let g = 0
+  let h = 0
+  let t = 0
+  let z = 0
+  let m = 0
+  z = roots[1]
+  m = (z << 16) / Q
+  for (let j = at; j < at + 64; j += 1) {
+    a = w[j]
+    b = w[j + 64]
+    t = b * z - (b * m >> 16 & BOTH) * Q
+    w[j] = a + t
+    w[j + 64] = a + BIAS - t
   }
-  for (let j = at; j < at + 128; j += 2) {
-    const zeta = roots[first]
-    first += 1
-    const p = w[j + 1]
-    const t = zeta * p - (p * ((zeta << 16) / Q) >> 16 & BOTH) * Q
-    const u = w[j]
-    w[j + 1] = u + BIAS - t
-    w[j] = u + t
+  let first = 2
+  for (let stride = 8; stride > 0; stride >>= 3) {
+    let k = first
+    for (let start = at; start < at + 128; start += 8 * stride) {
+      for (let j = start; j < start + stride; j += 1) {
+        a = w[j]
+        b = w[j + stride]
+        c = w[j + 2 * stride]
+        d = w[j + 3 * stride]
+        e = w[j + 4 * stride]
+        f = w[j + 5 * stride]
+        g = w[j + 6 * stride]
+        h = w[j + 7 * stride]
+        z = roots[k]
+        m = (z << 16) / Q
+        t = e * z - (e * m >> 16 & BOTH) * Q
+        e = a + BIAS - t
+        a += t
+        t = f * z - (f * m >> 16 & BOTH) * Q
+        f = b + BIAS - t
+        b += t
+        t = g * z - (g * m >> 16 & BOTH) * Q
+        g = c + BIAS - t
+        c += t
+        t = h * z - (h * m >> 16 & BOTH) * Q
+        h = d + BIAS - t
+        d += t
+        z = roots[2 * k]
+        m = (z << 16) / Q
+        t = c * z - (c * m >> 16 & BOTH) * Q
+        c = a + BIAS - t
+        a += t
+        t = d * z - (d * m >> 16 & BOTH) * Q
+        d = b + BIAS - t
+        b += t
+        z = roots[2 * k + 1]
+        m = (z << 16) / Q
+        t = g * z - (g * m >> 16 & BOTH) * Q
+        g = e + BIAS - t
+        e += t
+        t = h * z - (h * m >> 16 & BOTH) * Q
+        h = f + BIAS - t
+        f += t
+        z = roots[4 * k]
+        m = (z << 16) / Q
+        t = b * z - (b * m >> 16 & BOTH) * Q
+        b = a + BIAS - t
+        a += t
+        z = roots[4 * k + 1]
+        m = (z << 16) / Q
+        t = d * z - (d * m >> 16 & BOTH) * Q
+        d = c + BIAS - t
+        c += t
+        z = roots[4 * k + 2]
+        m = (z << 16) / Q
+        t = f * z - (f * m >> 16 & BOTH) * Q
+        f = e + BIAS - t
+        e += t
+        z = roots[4 * k + 3]
+        m = (z << 16) / Q
+        t = h * z - (h * m >> 16 & BOTH) * Q
+        h = g + BIAS - t
+        g += t
+        w[j] = a
+        w[j + stride] = b
+        w[j + 2 * stride] = c
+        w[j + 3 * stride] = d
+        w[j + 4 * stride] = e
+        w[j + 5 * stride] = f
+        w[j + 6 * stride] = g
+        w[j + 7 * stride] = h
+      }
+      k += 1
+    }
+    first <<= 3
   }
 }
 
 function invert(mut w: int[], roots: int[]) {
-  let top = 127
-  for (let half = 1; half <= 16; half <<= 2) {
-    let k = top
-    let m = top >> 1
-    for (let start = ACC; start < TEMP; start += 4 * half) {
-      const left = roots[k]
-      const right = roots[k - 1]
-      const zeta = roots[m]
-      const zm = (zeta << 16) / Q
-      const lm = (left << 16) / Q
-      const rm = (right << 16) / Q
-      k -= 2
-      m -= 1
-      for (let j = start; j < start + half; j += 1) {
-        const a = w[j]
-        const b = w[j + half]
-        const c = w[j + 2 * half]
-        const d = w[j + 3 * half]
-        const s = a + b
-        const t = c + d
-        const p = b + BIAS - a
-        const q = d + BIAS - c
-        const e = s - (s * 19 >> 16 & BOTH) * Q
-        const f = t - (t * 19 >> 16 & BOTH) * Q
-        const g = p * left - (p * lm >> 16 & BOTH) * Q
-        const h = q * right - (q * rm >> 16 & BOTH) * Q
-        const x = e + f
-        const y = g + h
-        const u = f + BIAS - e
-        const v = h + BIAS - g
-        w[j] = x - (x * 19 >> 16 & BOTH) * Q
-        w[j + half] = y - (y * 19 >> 16 & BOTH) * Q
-        w[j + 2 * half] = u * zeta - (u * zm >> 16 & BOTH) * Q
-        w[j + 3 * half] = v * zeta - (v * zm >> 16 & BOTH) * Q
+  let a = 0
+  let b = 0
+  let c = 0
+  let d = 0
+  let e = 0
+  let f = 0
+  let g = 0
+  let h = 0
+  let t = 0
+  let z = 0
+  let m = 0
+  let first = 31
+  for (let stride = 1; stride <= 8; stride <<= 3) {
+    let k = first
+    for (let start = ACC; start < ACC + 128; start += 8 * stride) {
+      for (let j = start; j < start + stride; j += 1) {
+        a = w[j]
+        b = w[j + stride]
+        c = w[j + 2 * stride]
+        d = w[j + 3 * stride]
+        e = w[j + 4 * stride]
+        f = w[j + 5 * stride]
+        g = w[j + 6 * stride]
+        h = w[j + 7 * stride]
+        z = roots[4 * k + 3]
+        m = (z << 16) / Q
+        t = b + BIAS - a
+        a += b
+        b = t * z - (t * m >> 16 & BOTH) * Q
+        z = roots[4 * k + 2]
+        m = (z << 16) / Q
+        t = d + BIAS - c
+        c += d
+        d = t * z - (t * m >> 16 & BOTH) * Q
+        z = roots[4 * k + 1]
+        m = (z << 16) / Q
+        t = f + BIAS - e
+        e += f
+        f = t * z - (t * m >> 16 & BOTH) * Q
+        z = roots[4 * k]
+        m = (z << 16) / Q
+        t = h + BIAS - g
+        g += h
+        h = t * z - (t * m >> 16 & BOTH) * Q
+        z = roots[2 * k + 1]
+        m = (z << 16) / Q
+        t = c + 2 * BIAS - a
+        a += c
+        c = t * z - (t * m >> 16 & BOTH) * Q
+        t = d + 2 * BIAS - b
+        b += d
+        d = t * z - (t * m >> 16 & BOTH) * Q
+        z = roots[2 * k]
+        m = (z << 16) / Q
+        t = g + 2 * BIAS - e
+        e += g
+        g = t * z - (t * m >> 16 & BOTH) * Q
+        t = h + 2 * BIAS - f
+        f += h
+        h = t * z - (t * m >> 16 & BOTH) * Q
+        z = roots[k]
+        m = (z << 16) / Q
+        t = e + 4 * BIAS - a
+        a += e
+        e = t * z - (t * m >> 16 & BOTH) * Q
+        a -= (a * 19 >> 16 & BOTH) * Q
+        t = f + 4 * BIAS - b
+        b += f
+        f = t * z - (t * m >> 16 & BOTH) * Q
+        b -= (b * 19 >> 16 & BOTH) * Q
+        t = g + 4 * BIAS - c
+        c += g
+        g = t * z - (t * m >> 16 & BOTH) * Q
+        c -= (c * 19 >> 16 & BOTH) * Q
+        t = h + 4 * BIAS - d
+        d += h
+        h = t * z - (t * m >> 16 & BOTH) * Q
+        d -= (d * 19 >> 16 & BOTH) * Q
+        w[j] = a
+        w[j + stride] = b
+        w[j + 2 * stride] = c
+        w[j + 3 * stride] = d
+        w[j + 4 * stride] = e
+        w[j + 5 * stride] = f
+        w[j + 6 * stride] = g
+        w[j + 7 * stride] = h
       }
+      k -= 1
     }
-    top >>= 2
+    first >>= 3
   }
   for (let j = ACC; j < ACC + 64; j += 1) {
-    const t = w[j]
+    t = w[j]
     const u = w[j + 64]
-    const a = t + u
-    const b = u + BIAS - t
-    w[j] = 3303 * a - (a * ((3303 << 16) / Q) >> 16 & BOTH) * Q
-    w[j + 64] = 1652 * b - (b * ((1652 << 16) / Q) >> 16 & BOTH) * Q
+    const sum = t + u
+    const gap = u + BIAS - t
+    w[j] = 3303 * sum - (sum * ((3303 << 16) / Q) >> 16 & BOTH) * Q
+    w[j + 64] = 1652 * gap - (gap * ((1652 << 16) / Q) >> 16 & BOTH) * Q
   }
 }
 
