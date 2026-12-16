@@ -315,6 +315,14 @@ function copied(t: schema.Tree, b: schema.Table, expected: string, actual: strin
     if (had < 0 ? !typekey.absent(t.nodes[field].ty) : !fits(t, b, t.nodes[had].ty, t.nodes[field].ty, path)) {
       return -1
     }
+    const label = t.nodes[field].kids[0]
+    if (had >= 0 && t.nodes[label].tag == tag.KIND_TYPE) {
+      const source = t.nodes[had].kids[0]
+      const labels = t.nodes[source].tag == tag.KIND_TYPE ? [t.nodes[source].text] : typekey.labels(t, b, t.nodes[had].ty)
+      if (labels.length != 1 || labels[0] != t.nodes[label].text) {
+        return -1
+      }
+    }
     used += had < 0 ? 0 : 1
   }
   return used == count ? arm : -1
