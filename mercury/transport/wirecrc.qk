@@ -1,0 +1,10 @@
+function sum(data: int[], start: int, end: int): int {
+  let c = 0xffffffff
+  for (let i = start; i < end; i += 1) {
+    c = c ^ data[i]
+    for (let k = 0; k < 8; k += 1) {
+      c = c >> 1 ^ (c & 1) * 0xedb88320
+    }
+  }
+  return c ^ 0xffffffff
+}
