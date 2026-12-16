@@ -89,7 +89,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 40:
       return rt_ospath.readIn(h, a, b)
     case 41:
-      return rt_ospath.writeIn(h, a, load(b), load(b + 8))
+    case 52:
+      return rt_ospath.writeIn(h, a, load(b), load(b + 8), (operation & 63) == 52)
     case 42:
       return rt_ospath.listIn(h, a, b)
     case 44:

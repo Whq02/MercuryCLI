@@ -7,7 +7,7 @@ type Answer = { status: int, retry: string, body: string, fault: string }
 type Picture = { encoded: string, url: string, file: string, revised: string, said: string }
 
 function tool(): dialog.Tool {
-  return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it as a new file in the project. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
+  return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it in the project. Choose a new path: an existing file is refused, never replaced. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
 }
 
 function roads(): string[][] {
@@ -120,6 +120,7 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   if (prompt == "" || kind == "") {
     fail tools.Refused { why: prompt == "" ? "pass a prompt that says what to draw" : `end path in .png, .jpg, .jpeg or .webp, not ${path}` }
   }
+  tools.vacant(path)
   const target = road(chat)
   if (target == null) {
     fail tools.Refused { why: `${chat.family} at ${chat.host} gives no images through Mercury yet; choose a model from ${offered()}, or a local server that answers /v1/images/generations` }
@@ -142,7 +143,7 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   if (media != `image/${kind}`) {
     fail tools.Refused { why: `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.` }
   }
-  tools.save(path, data)
+  tools.create(path, data)
   screen.error(`image: saved ${path}, ${data.length} bytes`)
   return `saved ${path}: ${media}, ${data.length} bytes, made by ${target.model}${picture.revised == "" ? "" : `\nThe provider drew it from: ${picture.revised}`}`
 }

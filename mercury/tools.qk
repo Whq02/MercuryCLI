@@ -177,6 +177,27 @@ function content(path: string): string uses files fails Refused {
   }
 }
 
+function vacant(path: string) uses files fails Refused {
+  try {
+    files.readIn(".", path)
+  } catch (e: files.NotFound) {
+    return
+  } catch (e: files.Denied) {
+    fail Refused { why: `cannot check ${path}: choose a new file in a writable project folder` }
+  }
+  fail Refused { why: `${path} already exists: choose a new file` }
+}
+
+function create(path: string, body: string) uses files fails Refused {
+  try {
+    files.createIn(".", path, body)
+  } catch (e: files.NotFound) {
+    fail Refused { why: `no folder for ${e.path}` }
+  } catch (e: files.Denied) {
+    fail Refused { why: `cannot create ${path}: the name is taken or the folder is not writable. No file was replaced.` }
+  }
+}
+
 function save(path: string, body: string) uses files fails Refused {
   try {
     files.writeIn(".", path, body)

@@ -134,7 +134,7 @@ function only(h: int, block: int, fd: int, folder: int): bool {
   return status < 0x80000000 && (load(links + 4) & 0xffffffff) == 1 && load(links + 16) == folder
 }
 
-function writeIn(h: int, root: int, relative: int, text: int): int {
+function writeIn(h: int, root: int, relative: int, text: int, exclusive: bool): int {
   const count = parts(relative)
   if (count <= 0) {
     return count == 0 ? REFUSED : count
@@ -150,9 +150,9 @@ function writeIn(h: int, root: int, relative: int, text: int): int {
   const at = tail(relative)
   const name = relative + layout.TEXT + at
   const length = load(relative + layout.LENGTH) - at
-  const old = writable(h, block, parent, name, length)
+  const old = writable(h, block, parent, name, length, exclusive)
   const units = widen(block, name, length)
-  const done = old < 0 && (old != MISSING || units == 0) ? old : replace(h, block, parent, units, text, old < 0 ? 0 : old)
+  const done = old < 0 && (old != MISSING || units == 0) ? old : replace(h, block, parent, units, text, old < 0 ? 0 : old, exclusive)
   rt_os.close(parent)
   return done
 }
@@ -527,9 +527,9 @@ function rooted(h: int, block: int, raw: int): int {
   return describe(block, fd) && (load(block + INFO) & 0x10) != 0 ? fd : shut(fd, NOT_FOLDER)
 }
 
-function writable(h: int, block: int, parent: int, name: int, length: int): int {
+function writable(h: int, block: int, parent: int, name: int, length: int, exclusive: bool): int {
   const found = look(block, parent, name, length)
-  if (found < 0 || !sole(h, block)) {
+  if (found < 0 || exclusive || !sole(h, block)) {
     return found < 0 ? found : REFUSED
   }
   const fd = beneath(block, parent, name, length, WRITABLE, 0x60)
@@ -614,9 +614,9 @@ function beneath(block: int, parent: int, name: int, length: int, access: int, o
   return fd
 }
 
-function replace(h: int, block: int, parent: int, units: int, text: int, kept: int): int {
+function replace(h: int, block: int, parent: int, units: int, text: int, kept: int, exclusive: bool): int {
   const target = rt_heap.alloc(h, 24 + units * 2)
-  store(target, 1)
+  store(target, exclusive ? 0 : 1)
   store(target + 8, parent)
   store(target + 16, units * 2)
   rt_bytes.copy(target + 20, block + WIDE, units * 2)
