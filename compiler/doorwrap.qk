@@ -88,7 +88,25 @@ function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: 
   seal(p, 1, 1)
   ilist.raise(p)
   ilist.here(p, direct)
-  invoke(p, body, -1)
-  ilist.finish(p)
+  if (memory.named(t, b, decl)) {
+    const released = ilist.label(p)
+    hold(p, 1)
+    invoke(p, body, released)
+    hold(p, -1)
+    ilist.finish(p)
+    ilist.here(p, released)
+    hold(p, -1)
+    ilist.raise(p)
+  } else {
+    invoke(p, body, -1)
+    ilist.finish(p)
+  }
   return p
+}
+
+function hold(mut p: schema.Piece, delta: int) {
+  ilist.heap(p)
+  ilist.number(p, delta)
+  ilist.call(p, "rt_job.hold", 2)
+  ilist.drop(p)
 }

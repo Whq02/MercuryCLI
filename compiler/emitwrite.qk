@@ -85,7 +85,7 @@ function owned(mut p: schema.Piece, kept: int) {
 
 function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (forwarded(t, b, id)) {
-    ilist.load(p, slot(b, id))
+    pointer(t, b, p, id)
   } else {
     ilist.address(p, slot(b, id))
   }
@@ -172,9 +172,11 @@ function settled(t: schema.Tree, b: schema.Table, id: int): int {
 }
 
 function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  ilist.load(p, slot(b, id))
   if (forwarded(t, b, id)) {
+    pointer(t, b, p, id)
     ilist.read(p)
+  } else {
+    ilist.load(p, slot(b, id))
   }
   if (b.byNode[id].target == appends.SHARE) {
     ilist.call(p, "rt_share.mark", 1)
@@ -183,7 +185,7 @@ function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
 
 function rebind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (forwarded(t, b, id)) {
-    ilist.load(p, slot(b, id))
+    pointer(t, b, p, id)
     ilist.swap(p)
     ilist.put(p)
   } else {
@@ -192,7 +194,21 @@ function rebind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function forwarded(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[b.byNode[id].ref].tag == tag.MUT_PARAM
+  const kind = t.nodes[b.byNode[id].ref].tag
+  return kind == tag.MUT_PARAM || kind == tag.MEMORY
+}
+
+function pointer(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (t.nodes[b.byNode[id].ref].tag == tag.MEMORY) {
+    ilist.heap(p)
+    ilist.number(p, layout.MEMORY)
+    ilist.binary(p, "+")
+    ilist.read(p)
+    ilist.number(p, 8 * slot(b, id))
+    ilist.binary(p, "+")
+  } else {
+    ilist.load(p, slot(b, id))
+  }
 }
 
 function slot(b: schema.Table, id: int): int {

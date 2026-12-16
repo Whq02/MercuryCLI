@@ -13,7 +13,8 @@ const SHAPES = 56
 const ATOMIC = 64
 const FAILED = 72
 const OPENED = 80
-const POOL = 88
+const HOLD = 88
+const POOL = 96
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -136,7 +137,7 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
 }
 
 function ready(state: int, task: int): int {
-  if (load(state + ATOMIC) == 0 || load(state + HEAD) == 0) {
+  if ((load(state + ATOMIC) == 0 && load(state + HOLD) == 0) || load(state + HEAD) == 0) {
     return queue(state, task)
   }
   store(task + NEXT, load(state + HEAD))
@@ -280,6 +281,14 @@ function active(h: int): int {
 function inside(h: int): int {
   const state = load(h + STATE)
   return state != 0 && load(h + JOURNAL) != 0 && load(state + ATOMIC) != 0 ? INSIDE : 0
+}
+
+function hold(h: int, delta: int): int {
+  const state = load(h + STATE)
+  if (state != 0) {
+    store(state + HOLD, load(state + HOLD) + delta)
+  }
+  return 0
 }
 
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {

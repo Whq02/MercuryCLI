@@ -1,13 +1,20 @@
 const SHOW = "@show:"
 const BODY = "main.main$secrets"
+const MADE = "@memory"
 
 function program(t: schema.Tree, b: schema.Table): schema.Program {
   let functions: schema.Piece[] = []
   let shapes: schema.Shape[] = []
+  let lets: int[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
       functions.push(lowered(t, b, root))
+    } else if (t.nodes[root].tag == tag.MEMORY) {
+      lets.push(root)
     }
+  }
+  if (lets.length > 0) {
+    functions.push(made(t, b, lets))
   }
   for (let arm = 0; arm < t.nodes.length; arm += 1) {
     if (t.nodes[arm].tag == tag.ARM && b.byNode[arm].ty != "") {
@@ -90,6 +97,10 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     const outer = ilist.label(p)
     p.handlers.push(outer)
   }
+  if (memory.named(t, b, fn)) {
+    ilist.call(p, MADE, 0)
+    ilist.drop(p)
+  }
   emitstmt.walk(t, b, p, ast.fnBody(t, fn))
   ilist.number(p, 0)
   ilist.finish(p)
@@ -99,6 +110,40 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     ilist.save(p, payload)
     dispatch(t, b, p, failures, payload, true)
   }
+  return p
+}
+
+function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
+  let p = piece(MADE, 0, 1)
+  const fresh = ilist.label(p)
+  ilist.heap(p)
+  ilist.number(p, layout.MEMORY)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.zero(p, fresh)
+  ilist.number(p, 0)
+  ilist.finish(p)
+  ilist.here(p, fresh)
+  ilist.heap(p)
+  ilist.number(p, 8 * lets.length)
+  ilist.call(p, "rt_heap.alloc", 2)
+  ilist.save(p, 0)
+  for (const root of lets) {
+    emitexpr.value(t, b, p, ast.memoryValue(t, root))
+    emitexpr.shared(p, b.byNode[root].ty)
+    ilist.load(p, 0)
+    ilist.number(p, 8 * b.byNode[root].slot)
+    ilist.binary(p, "+")
+    ilist.swap(p)
+    ilist.put(p)
+  }
+  ilist.heap(p)
+  ilist.number(p, layout.MEMORY)
+  ilist.binary(p, "+")
+  ilist.load(p, 0)
+  ilist.put(p)
+  ilist.number(p, 0)
+  ilist.finish(p)
   return p
 }
 

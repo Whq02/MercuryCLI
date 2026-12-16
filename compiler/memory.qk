@@ -137,6 +137,10 @@ function learn(t: schema.Tree, b: schema.Table, fn: int): Facts {
   return found
 }
 
+function named(t: schema.Tree, b: schema.Table, fn: int): bool {
+  return ast.isDoor(t, fn) && learn(t, b, fn).names.length > 0
+}
+
 function walk(t: schema.Tree, b: schema.Table, id: int, mut found: Facts) {
   if (id < 0) {
     return

@@ -17,9 +17,14 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
       }
     }
   }
+  let memories = 0
   for (const id of t.roots) {
     if ((t.nodes[id].tag == tag.GLOBAL || t.nodes[id].tag == tag.MEMORY) && b.error == "") {
       declareConstant(t, b, id, bindings.moduleOf(t, id))
+    }
+    if (t.nodes[id].tag == tag.MEMORY) {
+      b.byNode[id].slot = memories
+      memories += 1
     }
   }
   entryPoint(t, b, build)
