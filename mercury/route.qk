@@ -1,0 +1,99 @@
+type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string }
+
+function resolve(family: string, model: string): Target | null {
+  const name = bare(family, model)
+  switch (family) {
+    case "anthropic":
+      return anthropicfamily.choose(name)
+    case "openai":
+      return openaifamily.choose(name)
+    case "zai":
+      return zaifamily.choose(name)
+    case "moonshot":
+      return moonshotfamily.choose(name)
+    case "deepseek":
+      return deepseekfamily.choose(name)
+    case "xai":
+      return xaifamily.choose(name)
+    case "meta":
+      return metafamily.choose(name)
+    case "openai-compat":
+      return openaicompatfamily.choose(name)
+    case "openrouter":
+      return openrouterfamily.choose(name)
+    case "gemini":
+      return geminifamily.choose(name)
+    case "huggingface":
+      return huggingfacefamily.choose(name)
+    case "local":
+      return localfamily.choose(name)
+    case "mistral":
+      return mistralfamily.choose(name)
+    case "nous":
+      return nousfamily.choose(name)
+    case "zen":
+      return zenfamily.choose(name)
+    case "minimax":
+      return minimaxfamily.choose(name)
+    case "together":
+      return togetherfamily.choose(name)
+    case "cohere":
+      return coherefamily.choose(name)
+    case "groq":
+      return groqfamily.choose(name)
+    case "melious":
+      return meliousfamily.choose(name)
+    case "orcarouter":
+      return orcarouterfamily.choose(name)
+    case "cerebras":
+      return cerebrasfamily.choose(name)
+    case "fireworks":
+      return fireworksfamily.choose(name)
+    case "qwen":
+      return qwenfamily.choose(name)
+    case "devin":
+      return devinfamily.choose(name)
+    case "bedrock":
+      return bedrockfamily.choose(name)
+  }
+  return null
+}
+
+function pick(model: string): Target | null {
+  const lowered = model.toLowerCase()
+  const slash = lowered.indexOf("/")
+  if (slash >= 0) {
+    const head = lowered.slice(0, slash)
+    return resolve(head == "compat" ? "openai-compat" : head == "google" ? "gemini" : head, model)
+  }
+  if (lowered == "deepseek-v4-1-flash-1017") {
+    return resolve("mistral", model)
+  }
+  for (const space of [["claude-", "anthropic"], ["glm-", "zai"], ["gpt-", "openai"], ["kimi-", "moonshot"], ["moonshot-", "moonshot"],
+    ["deepseek-", "deepseek"], ["grok-", "xai"], ["muse-", "meta"], ["gemini-", "gemini"], ["mistral-", "mistral"], ["ministral-", "mistral"],
+    ["codestral-", "mistral"], ["zai-glm-", "mistral"], ["minimax-", "minimax"], ["command-", "cohere"], ["north-", "cohere"], ["c4ai-aya-", "cohere"],
+    ["tiny-aya-", "cohere"], ["qwen-", "qwen"], ["qwen4", "qwen"], ["qwen3", "qwen"], ["qwen2", "qwen"], ["qwq-", "qwen"], ["qvq-", "qwen"]]) {
+    if (lowered.startsWith(space[0])) {
+      return resolve(space[1], model)
+    }
+  }
+  return null
+}
+
+function bare(family: string, model: string): string {
+  const lowered = model.toLowerCase()
+  for (const prefix of [family, family == "openai-compat" ? "compat" : family == "gemini" ? "google" : family]) {
+    if (lowered.startsWith(`${prefix}/`)) {
+      return model.slice(prefix.length + 1, model.length)
+    }
+  }
+  return model
+}
+
+function local(wire: string, model: string, port: int): Target | null {
+  const path = wire == "anthropic" ? "/v1/messages" : wire == "completions" ? "/v1/chat/completions" : wire == "responses" ? "/v1/responses" : wire == "ollamachat" ? "/api/chat" : ""
+  if (path == "" || model == "" || port < 1 || port > 65535) {
+    return null
+  }
+  return { family: "local", wire: wire, host: "127.0.0.1", port: port, path: path, model: model, auth: "none", variant: "local" }
+}
