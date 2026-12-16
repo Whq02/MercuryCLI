@@ -315,6 +315,8 @@ function fault(operation: int): Interrupted {
       return { door: "clock", call: "now" }
     case 12:
       return { door: "clock", call: "sleep" }
+    case 13:
+      return { door: "shell", call: "run" }
     case 14:
       return { door: "files", call: "list" }
     case 15:

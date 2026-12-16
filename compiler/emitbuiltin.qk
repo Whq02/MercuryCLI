@@ -184,12 +184,12 @@ function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const args = ast.callArguments(t, id)
   const subject = ilist.temp(p)
   const limit = args.length == 2 ? ilist.temp(p) : -1
-  const output = b.symbols.get(b.byNode[id].ty)
   ilist.heap(p)
   ilist.number(p, 13)
   emitexpr.value(t, b, p, args[0])
   ilist.dup(p)
   ilist.save(p, subject)
+  ilist.heap(p)
   if (limit < 0) {
     ilist.number(p, 0x7fffffffffffffff)
   } else {
@@ -197,12 +197,10 @@ function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.dup(p)
     ilist.save(p, limit)
   }
+  ilist.number(p, 0)
+  runtime(p, "rt_door", "pair", 3)
   enter(p, needs.raiser(b.byNode[id].target), subject, limit)
-  if (output != null) {
-    ilist.dup(p)
-    ilist.shape(p, ast.typeDeclArms(t, output)[0])
-    ilist.put(p)
-  }
+  runtime(p, "rt_process", "output", 1)
 }
 
 function enter(mut p: schema.Piece, raiser: string, subject: int, limit: int) {

@@ -34,11 +34,31 @@ function run(h: int, command: int, limit: int): int {
     return exited < 0 ? exited : exited == 0 ? -110 : code
   }
   const empty = rt_text.make(h, 0)
-  const result = rt_heap.alloc(h, layout.FIELDS + 24)
-  store(result + layout.FIELDS, code)
-  store(result + layout.FIELDS + 8, rt_sequence.join(h, out, empty))
-  store(result + layout.FIELDS + 16, rt_sequence.join(h, err, empty))
-  return result
+  const shown = rt_sequence.join(h, out, empty)
+  const failed = rt_sequence.join(h, err, empty)
+  const first = load(shown + layout.LENGTH)
+  const second = load(failed + layout.LENGTH)
+  const packed = rt_text.make(h, 16 + first + second)
+  store(packed + layout.TEXT, code)
+  store(packed + layout.TEXT + 8, first)
+  rt_bytes.copy(packed + layout.TEXT + 16, shown + layout.TEXT, first)
+  rt_bytes.copy(packed + layout.TEXT + 16 + first, failed + layout.TEXT, second)
+  return packed
+}
+
+function output(packed: string): shell.Output {
+  const size = word(packed, 8)
+  return { code: word(packed, 0), stdout: packed.slice(16, 16 + size), stderr: packed.slice(16 + size, packed.length) }
+}
+
+function word(packed: string, at: int): int {
+  let value = 0
+  let i = 8
+  while (i > 0) {
+    i -= 1
+    value = value * 256 + packed.charCodeAt(at + i)
+  }
+  return value
 }
 
 function left(h: int, begun: int, limit: int): int {

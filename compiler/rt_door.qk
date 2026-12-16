@@ -59,7 +59,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case SLEEP:
       return rt_clock.sleep(h, a)
     case RUN:
-      return rt_process.run(h, a, b)
+      return rt_process.run(h, a, load(b))
     case LIST:
       return rt_fileops.list(h, a)
     case SHOW:
