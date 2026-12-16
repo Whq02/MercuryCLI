@@ -3,7 +3,7 @@ const CANCELLED = "The user cancelled the turn, so this call did not run."
 const STOPPED = '{"stopReason":"cancelled"}'
 const OPTIONS = '[{"optionId":"allow-once","name":"Allow once","kind":"allow_once"},{"optionId":"allow-always","name":"Allow every command in this session","kind":"allow_always"},{"optionId":"reject-once","name":"Reject","kind":"reject_once"}]'
 
-type Session = { id: string, request: dialog.Request, calls: int, always: bool }
+type Session = { id: string, cwd: string, request: dialog.Request, calls: int, always: bool }
 
 type State = { started: bool, sessions: Map<string, Session> }
 
@@ -133,7 +133,7 @@ function create(m: Message, selector: string, mut state: State): string uses scr
     screen.error("The editor's MCP servers are not started: this agent offers its own tools.")
   }
   const id = `session-${state.sessions.size + 1}`
-  state.sessions.set(id, { id: id, request: chat.initial(selector), calls: 0, always: false })
+  state.sessions.set(id, { id: id, cwd: wirecore.text(m.params, "cwd"), request: chat.initial(selector), calls: 0, always: false })
   return answer(m.id, `{"sessionId":${wirecore.quote(id)}}`)
 }
 
@@ -239,33 +239,68 @@ function reason(stop: string): string {
 function run(target: route.Target, id: string, name: string, text: string, allowed: bool, mut session: Session): dialog.Part | null uses files, shell, screen, network, clock, random, secrets {
   const ref = wirecore.quote(id == "" ? `call-${session.calls}` : id)
   const given = wirecore.parse(text)
-  const detail = name == "shell" ? wirecore.text(given, "command") : wirecore.text(given, "path")
+  const path = wirecore.text(given, "path")
+  const inside = path == "" ? "" : located(path)
+  const where = inside == "" ? "" : wirecore.quote(join(session.cwd, inside))
+  const detail = name == "shell" ? wirecore.text(given, "command") : path
   const title = detail == "" ? name : `${name} ${detail}`
   const raw = given == null ? wirecore.quote(text) : json.stringify(given)
-  screen.print(update(session.id, `{"sessionUpdate":"tool_call","toolCallId":${ref},"title":${wirecore.quote(title)},"kind":"${kind(name)}","status":"pending","rawInput":${raw}}`))
+  const places = where == "" ? "" : `,"locations":[{"path":${where}}]`
+  screen.print(update(session.id, `{"sessionUpdate":"tool_call","toolCallId":${ref},"title":${wirecore.quote(title)},"kind":"${kind(name)}","status":"pending","rawInput":${raw}${places}}`))
   if (!allowed && !session.always && name == "shell") {
     const choice = permit(ref, session)
     if (choice == "cancelled") {
-      finish(ref, session, dialog.result(id, CANCELLED, true))
+      finish(ref, session, dialog.result(id, CANCELLED, true), "")
       return null
     }
     if (choice == "allow-always") {
       session.always = true
     } else if (choice != "allow-once") {
       const refused = dialog.result(id, "The user refused this command, so it did not run.", true)
-      finish(ref, session, refused)
+      finish(ref, session, refused, "")
       return refused
     }
   }
+  let change = ""
+  if (where != "" && name == "replace") {
+    change = `{"type":"diff","path":${where},"oldText":${wirecore.quote(wirecore.text(given, "old"))},"newText":${wirecore.quote(wirecore.text(given, "new"))}},`
+  } else if (where != "" && name == "write") {
+    change = `{"type":"diff","path":${where},"oldText":${earlier(inside)},"newText":${wirecore.quote(wirecore.text(given, "text"))}},`
+  }
   screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"in_progress"}`))
   const done = chat.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target)
-  finish(ref, session, done)
+  finish(ref, session, done, change)
   return done
 }
 
-function finish(ref: string, session: Session, done: dialog.Part) uses screen {
+function located(path: string): string {
+  try {
+    return tools.place(path)
+  } catch (e: tools.Refused) {
+    return ""
+  }
+}
+
+function earlier(inside: string): string uses files {
+  try {
+    return wirecore.quote(tools.content(inside))
+  } catch (e: tools.Refused) {
+    return "null"
+  }
+}
+
+function join(folder: string, inside: string): string {
+  if (folder.startsWith("/")) {
+    return folder.endsWith("/") ? `${folder}${inside}` : `${folder}/${inside}`
+  }
+  const base = folder.endsWith("\\") ? folder : `${folder}\\`
+  return `${base}${inside.split("/").join("\\")}`
+}
+
+function finish(ref: string, session: Session, done: dialog.Part, change: string) uses screen {
   const status = done.failed ? "failed" : "completed"
-  screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"${status}","content":[{"type":"content","content":{"type":"text","text":${wirecore.quote(done.text)}}}]}`))
+  const shown = done.failed ? "" : change
+  screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"${status}","content":[${shown}{"type":"content","content":{"type":"text","text":${wirecore.quote(done.text)}}}]}`))
 }
 
 function kind(name: string): string {
@@ -274,9 +309,12 @@ function kind(name: string): string {
       return "read"
     case "write":
     case "replace":
+    case "apply":
       return "edit"
     case "search":
       return "search"
+    case "changes":
+      return "read"
     case "shell":
       return "execute"
   }
