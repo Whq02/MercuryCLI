@@ -10,7 +10,6 @@ type State = {
   retry: tlshello.Retry | null,
   kem: int[],
   hybrid: int[],
-  xs: int[],
   ps: int[],
   expect: int,
   master: int[],
@@ -37,12 +36,12 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
     return null
   }
   const hybrid = entropy.slice(64, 96)
-  const xs = entropy.slice(96, 128)
+  const classic = x25519.publicKey(hybrid)
   let hybridShare = pair.publicKey
-  for (const b of x25519.publicKey(hybrid)) {
+  for (const b of classic) {
     hybridShare.push(b)
   }
-  const message = tlshello.client(name, randomBytes, hybridShare, x25519.publicKey(xs))
+  const message = tlshello.client(name, randomBytes, hybridShare, classic)
   if (message == null) {
     return null
   }
@@ -62,7 +61,6 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
     retry: null,
     kem: pair.privateKey,
     hybrid,
-    xs,
     ps: entropy.slice(128, 160),
     expect: 2,
     master: [],
@@ -233,7 +231,6 @@ function retried(mut s: State, message: int[], hrr: tlshello.Retry): int[] {
   s.retry = hrr
   s.kem = []
   s.hybrid = []
-  s.xs = []
   return sent
 }
 
@@ -255,7 +252,7 @@ function exchange(s: State, group: int, share: int[]): Agreement {
   }
   let ecdh: int[] | null = null
   if (group == tlshello.X25519) {
-    ecdh = x25519.shared(s.xs, share)
+    ecdh = x25519.shared(s.hybrid, share)
   } else if (group == tlshello.P256) {
     ecdh = p256.shared(s.ps, share)
   }
@@ -265,7 +262,6 @@ function exchange(s: State, group: int, share: int[]): Agreement {
 function discard(mut s: State) {
   s.kem = []
   s.hybrid = []
-  s.xs = []
   s.ps = []
 }
 
