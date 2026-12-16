@@ -102,7 +102,7 @@ function main(args: string[]): int uses files, screen {
 - Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line.
 - A `case` ends at the next `case`. Empty cases share the body below them. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
-- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int`, `boolean` for `bool`, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
+- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int`, `boolean` for `bool`, `: void` for no result, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
 
 ### Expressions
 
