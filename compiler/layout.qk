@@ -64,6 +64,7 @@ function doors(): string[] {
     "18 files.rename(string, string): void raise rt_files.fault",
     "19 files.mkdir(string): void raise rt_files.fault",
     "20 screen.isTerminal(): bool scalar quiet",
+    "21 screen.canAsk(): bool scalar quiet",
     "24 screen.readLine(): string|null ends",
     "25 screen.readHidden(): string|null private",
     "34 files.roots(int[][]): int[][]|null quiet",

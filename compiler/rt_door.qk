@@ -66,6 +66,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_fileops.mkdir(h, a)
     case 20:
       return rt_screen.terminal(h)
+    case 21:
+      return rt_screen.asking(h)
     case 24:
       return rt_screen.line(h)
     case 25:

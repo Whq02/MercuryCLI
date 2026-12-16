@@ -49,6 +49,11 @@ function terminal(h: int): int {
   return rt_os.screenMode(1, rt_heap.alloc(h, 160)) < 0 ? 0 : 1
 }
 
+function asking(h: int): int {
+  const saved = rt_heap.alloc(h, 160)
+  return rt_os.screenMode(0, saved) < 0 || rt_os.screenMode(2, saved) < 0 ? 0 : 1
+}
+
 function secret(h: int): int {
   const saved = rt_heap.alloc(h, 160)
   if (rt_os.screenMode(0, saved) < 0) {
