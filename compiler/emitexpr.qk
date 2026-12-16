@@ -185,7 +185,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
   } else {
     const name = t.nodes[id].text
     const at = t.nodes[ref].slot
-    if (at >= 0) {
+    if (at >= 0 && !typekey.absent(ty)) {
       raw(p, layout.FIELDS + at * 8)
     } else {
       const key = b.fields.get(name)
