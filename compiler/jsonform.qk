@@ -1,7 +1,7 @@
 const VALUE = "json.Value|null"
 const HEX = "0123456789abcdef"
 
-type Make = { base: int, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
+type Make = { base: int, way: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
 
 function raw(ty: string): bool {
   return ty == VALUE || ty == typekey.base(VALUE)
@@ -45,14 +45,46 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
-  const key = "json.read<" + ty + ">"
+  return form(t, b, ty, "take")
+}
+
+function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const kids = t.nodes[id].kids
+  const found = bindings.found(b, "json.stringify")
+  const by = t.nodes[kids[kids.length - 1]].tag
+  if (kids.length != 2 || found < 0 || by != tag.NAME && by != tag.MEMBER && by != tag.OPTIONAL_MEMBER && by != tag.INDEX && by != tag.CALL) {
+    return ""
+  }
+  const ty = expressions.infer(t, b, s, kids[1], "")
+  if (b.error != "") {
+    return ""
+  }
+  let to = found
+  if (!expressions.fit(t, b, kids[1], ty, t.nodes[t.nodes[t.nodes[found].kids[0]].kids[0]].ty)) {
+    const wrong = b.error
+    b.error = ""
+    to = form(t, b, ty, "give")
+    if (to < 0) {
+      b.error = b.error == "" ? wrong : b.error
+      return ""
+    }
+  }
+  t.nodes[id].target = t.nodes[to].target
+  t.nodes[id].ref = to
+  return b.error == "" ? typekey.STRING : ""
+}
+
+function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string): int {
+  const key = way == "take" ? "json.read<" + ty + ">" : "json.write<" + ty + ">"
   if (bindings.found(b, key) >= 0) {
     return bindings.found(b, key)
   }
-  let m: Make = { base: t.files.length, holders: new Map(), names: new Map(), pending: [], lines: [] }
-  m.lines.push("function r" + String(m.base) + "(text: string): " + spot(m, ty) + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") + "\n}")
+  let m: Make = { base: t.files.length, way: way, holders: new Map(), names: new Map(), pending: [], lines: [] }
+  const top = spot(m, ty)
+  m.lines.push("function r" + String(m.base) + (way == "take" ? "(text: string): " + top + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") : "(x: " + top + "): string {\nreturn stringify(" + take(t, b, m, ty, "x") + ")") + "\n}")
   for (let i = 0; i < m.pending.length; i += 1) {
-    if (!body(t, b, m, m.pending[i], "t" + String(m.base) + "x" + String(i))) {
+    const name = "t" + String(m.base) + "x" + String(i)
+    if (!(way == "take" ? body(t, b, m, m.pending[i], name) : out(t, b, m, m.pending[i], name))) {
       return -1
     }
   }
@@ -77,7 +109,7 @@ function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
   }
   bindings.declare(t, b, key, t.roots[roots])
   for (let i = 0; i < m.pending.length; i += 1) {
-    bindings.declare(t, b, "json.take<" + m.pending[i] + ">", t.roots[roots + 1 + i])
+    bindings.declare(t, b, "json." + way + "<" + m.pending[i] + ">", t.roots[roots + 1 + i])
   }
   for (let i = roots; i < t.roots.length; i += 1) {
     declarations.root(t, b, t.roots[i])
@@ -92,7 +124,7 @@ function spot(mut m: Make, ty: string): string {
 }
 
 function named(t: schema.Tree, b: schema.Table, mut m: Make, ty: string): string {
-  const known = bindings.found(b, "json.take<" + ty + ">")
+  const known = bindings.found(b, "json." + m.way + "<" + ty + ">")
   if (known >= 0) {
     return t.nodes[known].text
   }
@@ -107,7 +139,11 @@ function named(t: schema.Tree, b: schema.Table, mut m: Make, ty: string): string
 }
 
 function take(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, v: string): string {
-  return raw(ty) ? v : named(t, b, m, ty) + "(" + v + ")"
+  return raw(ty) || m.way == "give" && bare(b, ty) ? v : named(t, b, m, ty) + "(" + v + ")"
+}
+
+function bare(b: schema.Table, ty: string): bool {
+  return raw(ty) || ty == typekey.STRING || ty == typekey.INT || ty == typekey.BOOL || typekey.quoted(ty) || typekey.labelledType(b, ty) >= 0
 }
 
 function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
@@ -141,23 +177,14 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
       inner.push("if (v == " + literal(label) + ") {\nreturn " + literal(label) + "\n}")
     }
   } else {
-    const decl = bindings.found(b, ty)
-    const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[syntax.unit(t, t.nodes[decl].tok)].supplied) ? ast.typeDeclArms(t, decl) : []
+    const arms = cases(t, b, ty)
     if (arms.length == 0) {
       return false
     }
-    const field = records.discriminant(t, arms[0])
-    let labels: Map<string, bool> = new Map()
     for (const arm of arms) {
-      const fields = t.nodes[arm].kids
-      const label = tagged.label(t, arm, field)
-      if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok || arms.length > 1 && (label == "" || labels.has(label))) {
-        return false
-      }
-      labels.set(label, true)
       let tests: string[] = []
       let entries: string[] = []
-      for (const each of fields) {
+      for (const each of t.nodes[arm].kids) {
         const got = "v.get(" + literal(t.nodes[each].text) + ")"
         const kid = t.nodes[each].kids[0]
         const quoted = t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : ""
@@ -173,6 +200,53 @@ function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: st
   lines.push("if (v != null && v.kind == \"" + word + "\") {\n" + inner.join("\n") + "\n}\nfail Mismatch\n}")
   m.lines.push(lines.join("\n"))
   return true
+}
+
+function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
+  const shape = typekey.form(ty)
+  let inner = ""
+  if (shape == typekey.OPTIONAL) {
+    inner = "return x == null ? null : " + take(t, b, m, typekey.base(ty), "x")
+  } else if (shape == typekey.LIST) {
+    inner = "let items: Value[] = []\nfor (const each of x) {\nitems.push(" + take(t, b, m, typekey.element(ty), "each") + ")\n}\nreturn items"
+  } else if (shape == typekey.MAP && typekey.key(ty) == typekey.STRING) {
+    inner = "let items: Map<string, Value> = new Map()\nfor (const [key, each] of x) {\nitems.set(key, " + take(t, b, m, typekey.value(ty), "each") + ")\n}\nreturn items"
+  } else if (ty == typekey.FLOAT) {
+    inner = "return x - x == 0 ? { kind: \"decimal\", literal: String(x) } : null"
+  } else {
+    const arms = cases(t, b, ty)
+    if (arms.length == 0) {
+      return false
+    }
+    const field = records.discriminant(t, arms[0])
+    for (const arm of arms) {
+      let sets = ["let o: Map<string, Value> = new Map()"]
+      for (const each of t.nodes[arm].kids) {
+        const kid = t.nodes[each].kids[0]
+        sets.push("o.set(" + literal(t.nodes[each].text) + ", " + (t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : take(t, b, m, t.nodes[each].ty, "x." + t.nodes[each].text)) + ")")
+      }
+      sets.push("return o")
+      inner = inner + (arm == arms[arms.length - 1] ? sets.join("\n") : "if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {\n" + sets.join("\n") + "\n}\n")
+    }
+  }
+  m.lines.push("function " + name + "(x: " + spot(m, ty) + "): Value {\n" + inner + "\n}")
+  return true
+}
+
+function cases(t: schema.Tree, b: schema.Table, ty: string): int[] {
+  const decl = bindings.found(b, ty)
+  const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[syntax.unit(t, t.nodes[decl].tok)].supplied) ? ast.typeDeclArms(t, decl) : []
+  const field = arms.length > 0 ? records.discriminant(t, arms[0]) : ""
+  let labels: Map<string, bool> = new Map()
+  for (const arm of arms) {
+    const fields = t.nodes[arm].kids
+    const label = tagged.label(t, arm, field)
+    if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok || arms.length > 1 && (label == "" || labels.has(label))) {
+      return []
+    }
+    labels.set(label, true)
+  }
+  return arms
 }
 
 function literal(text: string): string {

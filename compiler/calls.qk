@@ -32,8 +32,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     module = "json"
     name = spelled(module, name)
   }
-  if (module == "json" && name == "parse") {
-    const read = jsonform.call(t, b, s, id, expected)
+  if (module == "json" && (name == "parse" || name == "stringify")) {
+    const read = name == "parse" ? jsonform.call(t, b, s, id, expected) : jsonform.write(t, b, s, id)
     if (read != "" || b.error != "") {
       return read
     }
