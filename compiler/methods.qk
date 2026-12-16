@@ -1,2 +1,128 @@
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const callee = ast.callCallee(t, id)
+  const name = t.nodes[callee].text
+  if (t.nodes[callee].tag == tag.NAME) {
+    if (s.names.has(name)) {
+      return ""
+    }
+    if (name == "String") {
+      return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
+    }
+    if (name == "parseInt") {
+      return apply(t, b, s, id, name, [typekey.STRING], builtin.PARSE, typekey.optional(typekey.INT))
+    }
+    return ""
+  }
+  if (t.nodes[callee].tag != tag.MEMBER) {
+    return ""
+  }
+  const receiver = ast.memberReceiver(t, callee)
+  const owner = t.nodes[receiver].text
+  if (t.nodes[receiver].tag == tag.NAME && !s.names.has(owner)) {
+    if (owner == "files" || owner == "screen") {
+      return door(t, b, s, id, `${owner}.${name}`)
+    }
+    if (owner == "String" && name == "fromCharCode") {
+      return apply(t, b, s, id, "String.fromCharCode", [typekey.INT], builtin.CHAR, typekey.STRING)
+    }
+    for (const source of t.files) {
+      if (source.name == owner) {
+        return ""
+      }
+    }
+  }
+  const mutates = name == "push" || name == "pop" || name == "set" || name == "delete"
+  const found = mutates ? place.writable(t, b, s, receiver, false) : expressions.infer(t, b, s, receiver, "")
+  if (found == "") {
+    return typekey.VOID
+  }
+  return method(t, b, s, id, name, typekey.base(found))
+}
+
+function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
+  const bytes = [typekey.STRING, typekey.list(typekey.INT)]
+  switch (op) {
+    case "files.read":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.READ, typekey.optional(typekey.STRING))
+    case "files.write":
+      return apply(t, b, s, id, op, bytes, builtin.WRITE, typekey.VOID)
+    case "files.writeProgram":
+      return apply(t, b, s, id, op, bytes, builtin.WRITE_PROGRAM, typekey.VOID)
+    case "screen.print":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
+    case "screen.error":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.ERROR, typekey.VOID)
+  }
+  diag.reject(t, b, id, "call files.read, files.write, files.writeProgram, screen.print or screen.error")
+  return typekey.VOID
+}
+
+function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string): string {
+  const range = [typekey.INT, typekey.INT]
+  const form = typekey.form(ty)
+  if (form == typekey.STRING) {
+    switch (name) {
+      case "slice":
+        return apply(t, b, s, id, name, range, builtin.SLICE, typekey.STRING)
+      case "charCodeAt":
+        return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
+      case "startsWith":
+        return apply(t, b, s, id, name, [typekey.STRING], builtin.STARTS, typekey.BOOL)
+      case "indexOf":
+        return apply(t, b, s, id, name, [typekey.STRING], builtin.INDEX, typekey.INT)
+    }
+  }
+  if (form == typekey.LIST) {
+    const item = typekey.element(ty)
+    switch (name) {
+      case "push":
+        return apply(t, b, s, id, name, [item], builtin.PUSH, typekey.VOID)
+      case "pop":
+        return apply(t, b, s, id, name, [], builtin.POP, absent(item))
+      case "slice":
+        return apply(t, b, s, id, name, range, builtin.SLICE, ty)
+      case "join":
+        if (item != typekey.STRING) {
+          diag.reject(t, b, id, "call join on a string list")
+        }
+        return apply(t, b, s, id, name, [typekey.STRING], builtin.JOIN, typekey.STRING)
+    }
+  }
+  if (form == typekey.MAP) {
+    const keyType = typekey.key(ty)
+    switch (name) {
+      case "get":
+        return apply(t, b, s, id, name, [keyType], builtin.GET, absent(typekey.value(ty)))
+      case "set":
+        return apply(t, b, s, id, name, [keyType, typekey.value(ty)], builtin.SET, typekey.VOID)
+      case "has":
+        return apply(t, b, s, id, name, [keyType], builtin.HAS, typekey.BOOL)
+      case "delete":
+        return apply(t, b, s, id, name, [keyType], builtin.DELETE, typekey.VOID)
+      case "keys":
+        return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
+    }
+  }
+  diag.reject(t, b, id, "call string slice, charCodeAt, startsWith, indexOf; list push, pop, slice, join; map get, set, has, delete, keys")
+  return typekey.VOID
+}
+
+function apply(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: string[], target: string, result: string): string {
+  b.byNode[id].target = target
+  const args = ast.callArguments(t, id)
+  if (args.length != wants.length) {
+    diag.reject(t, b, id, `pass ${wants.length} arguments to ${name}`)
+    return result
+  }
+  for (let i = 0; i < args.length; i += 1) {
+    expressions.infer(t, b, s, args[i], wants[i])
+  }
+  return result
+}
+
+function absent(ty: string): string {
+  if (typekey.form(ty) == typekey.OPTIONAL) {
+    return ty
+  }
+  return typekey.optional(ty)
 }
