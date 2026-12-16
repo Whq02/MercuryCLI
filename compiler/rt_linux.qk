@@ -355,12 +355,14 @@ function resolve(h: int, host: int, end: int, six: int): int {
   return rt_dns.lookup(h, host, end, six)
 }
 
-function first(h: int, a: int, b: int, left: int): int {
+function first(h: int, a: int, b: int, left: int, reading: bool): int {
   const cell = rt_heap.alloc(h, 16)
   store(cell, a | 4 << 32)
-  store(cell + 8, b | 4 << 32)
+  store(cell + 8, b | (reading ? 1 : 4) << 32)
   const ready = retrying(POLL, cell, 2, span(h, left, 1000000), 0)
-  return ready <= 0 ? (ready == 0 ? -110 : ready) : load(cell) >> 48 != 0 ? a : b
+  if (ready <= 0) return ready == 0 ? -110 : ready
+  if (reading && load(cell + 8) >> 48 != 0) return b
+  return load(cell) >> 48 != 0 ? a : b
 }
 
 function stream(h: int, address: int, port: int, six: int): int {

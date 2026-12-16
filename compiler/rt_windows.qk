@@ -283,7 +283,7 @@ function resolve(h: int, host: int, end: int, six: int): int {
   return numeric < 0 ? lookup(h, host, end, six) : numeric
 }
 
-function first(h: int, a: int, b: int, left: int): int {
+function first(h: int, a: int, b: int, left: int, reading: bool): int {
   const sets = rt_heap.alloc(h, 56)
   store(sets, 2)
   store(sets + 8, a)

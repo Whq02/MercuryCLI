@@ -15,15 +15,19 @@ function pending(h: int): int {
 
 function discard(h: int): int {
   const slot = pending(h)
-  if (slot != 0 && load(slot) >= 0) {
+  if (slot != 0) {
     drop(slot)
   }
   return 0
 }
 
 function drop(slot: int) {
-  rt_os.netClose(load(slot))
-  if (load(slot + 32) == 1 && load(slot + 40) >= 0) rt_os.netClose(load(slot + 40))
+  if (load(slot) >= 0) rt_os.netClose(load(slot))
+  if (load(slot + 32) == 1) {
+    if (load(slot + 40) >= 0) rt_os.netClose(load(slot + 40))
+    const pending = load(slot + 80)
+    if (pending != 0) rt_os.netClose(load(pending))
+  }
 }
 
 function prepare(h: int, host: int, port: int, limit: int): int {
@@ -52,7 +56,7 @@ function dial(h: int, host: int, port: int, limit: int): int {
   const place = rt_screen.state(h) + 32
   if (load(place) == 0) {
     const end = rt_clock.deadline(h, limit)
-    const slot = rt_heap.alloc(h, 80)
+    const slot = rt_heap.alloc(h, 88)
     store(slot, start(h, host, port, end, slot + 40))
     store(slot + 8, host)
     store(slot + 16, port)
@@ -66,6 +70,7 @@ function dial(h: int, host: int, port: int, limit: int): int {
 function start(h: int, host: int, port: int, end: int, other: int): int {
   store(other, -1)
   store(other + 8, 0)
+  store(other + 40, 0)
   const address = rt_os.resolve(h, host, end, other + 8)
   if (rt_clock.remaining(h, end) <= 0) return -110
   const first = address < 0 ? address : rt_os.stream(h, address, port, 0)
@@ -80,7 +85,7 @@ function finish(h: int, a: int, b: int, end: int, limit: int): int {
   if (a < 0) return a
   const left = rt_clock.remaining(h, end)
   if (b < 0) return rt_os.netFinish(h, a, left, limit)
-  const ready = left > 0 ? rt_os.first(h, a, b, left) : -110
+  const ready = left > 0 ? rt_os.first(h, a, b, left, false) : -110
   if (ready < 0) {
     rt_os.netClose(a)
     rt_os.netClose(b)
@@ -93,6 +98,39 @@ function finish(h: int, a: int, b: int, end: int, limit: int): int {
   return fd
 }
 
+function choose(h: int, fd: int, pair: int, port: int, end: int, limit: int): int {
+  const query = load(pair + 40)
+  if (query == 0) return finish(h, fd, load(pair), end, limit)
+  const dns = load(query)
+  const area = load(query + 8)
+  const length = load(query + 16)
+  const six = load8(area + length - 3) == 28 ? pair + 8 : 0
+  let live = fd
+  while (true) {
+    const left = rt_clock.remaining(h, end)
+    const selected = left <= 0 ? -110 : live < 0 ? dns : rt_os.first(h, live, dns, left, true)
+    if (selected < 0) {
+      rt_os.netClose(dns)
+      if (live >= 0) rt_os.netClose(live)
+      return selected
+    }
+    if (selected == live) {
+      live = rt_os.netFinish(h, live, rt_clock.remaining(h, end), limit)
+      if (live >= 0) {
+        rt_os.netClose(dns)
+        return live
+      }
+    } else {
+      const got = rt_os.netRead(h, dns, area + rt_dns.REPLY, rt_dns.DATAGRAM, rt_clock.remaining(h, end))
+      const address = got < 0 ? got : rt_dns.answer(area, length, got, six)
+      if (got >= 0 && address == rt_dns.STRAY) continue
+      rt_os.netClose(dns)
+      const next = address < 0 ? address : rt_os.stream(h, address, port, six)
+      return live < 0 ? finish(h, next, -1, end, limit) : finish(h, live, next, end, limit)
+    }
+  }
+}
+
 function connect(h: int, host: int, port: int, limit: int): int {
   const slot = pending(h)
   if (slot != 0) {
@@ -101,18 +139,18 @@ function connect(h: int, host: int, port: int, limit: int): int {
       const end = load(slot + 24)
       if (load(slot + 32) == 1) {
         const bound = rt_clock.deadline(h, limit)
-        return finish(h, fd, load(slot + 40), end < bound ? end : bound, limit)
+        return choose(h, fd, slot + 40, port, end < bound ? end : bound, limit)
       }
-      if (limit > 1 && rt_clock.remaining(h, end) > 0 && rt_os.netRead(h, fd, slot + 32, 1, 1) == -110) {
+      if (limit > 1 && rt_clock.remaining(h, end) > 0 && rt_os.netRead(h, fd, rt_heap.alloc(h, 8), 1, 1) == -110) {
         return fd
       }
     }
-    if (fd >= 0) drop(slot)
+    drop(slot)
   }
   const end = rt_clock.deadline(h, limit)
-  const other = rt_heap.alloc(h, 40)
+  const other = rt_heap.alloc(h, 48)
   const fd = start(h, host, port, end, other)
-  return finish(h, fd, load(other), end, limit)
+  return choose(h, fd, other, port, end, limit)
 }
 
 function open(h: int, host: int, port: int, limit: int): int {

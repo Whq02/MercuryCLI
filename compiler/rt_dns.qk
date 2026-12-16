@@ -55,7 +55,7 @@ function ask(h: int, server: int, area: int, length: int, end: int, six: int): i
     return fd
   }
   const result = exchange(h, fd, area, length, end, six)
-  rt_os.netClose(fd)
+  if (load(six + 32) == 0) rt_os.netClose(fd)
   return result
 }
 
@@ -70,9 +70,8 @@ function exchange(h: int, fd: int, area: int, length: int, end: int, six: int): 
   store8(other + length - 3, 28)
   let fourth = STRAY
   let sixth = rt_os.randomFill(other, 2) >= 0 && rt_os.netSend(fd, other, length) == length ? STRAY : BROKEN
-  let stop = end
   while (fourth == STRAY || sixth == STRAY) {
-    const left = rt_clock.remaining(h, stop)
+    const left = rt_clock.remaining(h, end)
     const got = left <= 0 ? EXPIRED : rt_os.netRead(h, fd, area + REPLY, DATAGRAM, left)
     if (got < 0) return fourth == STRAY ? got : fourth
     if (got < length) continue
@@ -83,9 +82,13 @@ function exchange(h: int, fd: int, area: int, length: int, end: int, six: int): 
       fourth = answer(area, length, got, 0)
     }
     if (fourth == NOT_FOUND) return fourth
-    if (stop == end && (fourth >= 0 || sixth >= 0)) {
-      const grace = rt_clock.deadline(h, fourth >= 0 ? 1 : 10)
-      if (grace < stop) stop = grace
+    if (fourth >= 0 && sixth == STRAY || sixth >= 0 && fourth == STRAY) {
+      const pending = rt_heap.alloc(h, 24)
+      store(pending, fd)
+      store(pending + 8, fourth == STRAY ? area : other)
+      store(pending + 16, length)
+      store(six + 32, pending)
+      return fourth
     }
   }
   return fourth
