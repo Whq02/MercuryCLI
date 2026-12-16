@@ -1,0 +1,47 @@
+function printable(value: string): bool {
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i)
+    if (c < 33 || c > 126) {
+      return false
+    }
+  }
+  return value.length > 0
+}
+
+door function save(name: string): int uses files, screen, secrets {
+  if (name == "local" || !route.knownFamily(name)) {
+    screen.error("Use a registered provider name such as anthropic. Local endpoints do not use sign-in.")
+    return 2
+  }
+  if (files.system() == "windows") {
+    screen.error("Windows protects each saved key for your user account.")
+  } else {
+    screen.error("Mercury stores each key in a file only you can read, inside a folder only you can open.")
+  }
+  screen.error("Commands you run through Mercury can read anything you can read.")
+  screen.error("Enter the key. Input is hidden.")
+  const key = screen.readHidden()
+  if (key == null) {
+    screen.error("No key received. Type the key at a terminal. Sign-in unchanged.")
+    return 1
+  }
+  if (key.length == 0) {
+    screen.error("No key supplied. Sign-in unchanged.")
+    return 1
+  }
+  if (!printable(key)) {
+    screen.error("Use a single key without spaces or control characters. Sign-in unchanged.")
+    return 1
+  }
+  try {
+    secrets.set(name, key)
+  } catch (e: secrets.Exposed) {
+    screen.error("The sign-in store is not private.")
+    return 1
+  } catch (e: secrets.Denied) {
+    screen.error("Cannot update the sign-in store.")
+    return 1
+  }
+  screen.error("Sign-in saved.")
+  return 0
+}
