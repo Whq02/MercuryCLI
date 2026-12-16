@@ -30,11 +30,11 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return chosen == "" ? "" : literal(t, b, s, id, chosen)
   }
   const arms = armsOf(t, b, id, ty)
-  const map = loose(t, b, id, arms, ty)
-  if (map != "") {
+  const map = valued(t, b, ty, typekey.MAP)
+  const arm = choose(t, b, id, arms, ty, map != "" && typekey.key(map) == typekey.STRING)
+  if (arm == -2) {
     return keyed(t, b, s, id, entries, map)
   }
-  const arm = choose(t, b, id, arms, ty)
   if (arm < 0) {
     return ""
   }
@@ -199,8 +199,8 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return optional ? typekey.optional(read) : nulls.read(t, b, s, id, read)
 }
 
-function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: string): int {
-  if (arms.length == 1) {
+function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: string, loose: bool): int {
+  if (arms.length == 1 && !loose) {
     return arms[0]
   }
   const name = discriminant(t, arms[0])
@@ -213,23 +213,11 @@ function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: s
     }
     labels.push(`"${t.nodes[label].text}"`)
   }
+  if (loose) {
+    return -2
+  }
   diag.reject(t, b, id, `set ${name} to one of ${labels.join(", ")} for this ${ty}`)
   return -1
-}
-
-function loose(t: schema.Tree, b: schema.Table, id: int, arms: int[], ty: string): string {
-  const map = valued(t, b, ty, typekey.MAP)
-  if (map == "" || typekey.key(map) != typekey.STRING) {
-    return ""
-  }
-  const name = discriminant(t, arms[0])
-  const entry = find(t, t.nodes[id].kids, name)
-  for (const arm of arms) {
-    if (entry >= 0 && spells(t, t.nodes[find(t, t.nodes[arm].kids, name)].kids[0], t.nodes[entry].kids[0])) {
-      return ""
-    }
-  }
-  return map
 }
 
 function valued(t: schema.Tree, b: schema.Table, expected: string, form: string): string {
@@ -238,16 +226,21 @@ function valued(t: schema.Tree, b: schema.Table, expected: string, form: string)
     return ""
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
-    const fields = t.nodes[arm].kids
-    if (fields.length == 2) {
-      const kind = t.nodes[fields[0]].kids[0]
-      const held = b.byNode[fields[1]].ty
-      if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text && typekey.form(held) == form) {
-        return held
-      }
+    const field = wrapper(t, arm)
+    if (field >= 0 && typekey.form(b.byNode[field].ty) == form) {
+      return b.byNode[field].ty
     }
   }
   return ""
+}
+
+function wrapper(t: schema.Tree, arm: int): int {
+  const fields = t.nodes[arm].kids
+  if (fields.length != 2) {
+    return -1
+  }
+  const kind = t.nodes[fields[0]].kids[0]
+  return t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text ? fields[1] : -1
 }
 
 function discriminant(t: schema.Tree, arm: int): string {
@@ -279,12 +272,9 @@ function held(t: schema.Tree, b: schema.Table, expected: string, actual: string)
   }
   const label = typekey.label(actual)
   for (const arm of ast.typeDeclArms(t, decl)) {
-    const fields = t.nodes[arm].kids
-    if (fields.length == 2 && t.nodes[fields[1]].text == label && b.byNode[fields[1]].ty == actual) {
-      const kind = t.nodes[fields[0]].kids[0]
-      if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == label) {
-        return arm
-      }
+    const field = wrapper(t, arm)
+    if (field >= 0 && t.nodes[field].text == label && b.byNode[field].ty == actual) {
+      return arm
     }
   }
   return typekey.plain(b, actual) == actual ? -1 : held(t, b, expected, typekey.STRING)
