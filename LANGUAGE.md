@@ -179,7 +179,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - An inline record such as `{ path: string, line?: int }` names a shape by its fields. `line?: int` means `line: int | null`; an omitted optional field is null.
 - Pairs: `[A, B]` is a type, and `[x, y]` builds one where a pair is expected. `p[0]` and `p[1]` read it. `const [a, b] = v` binds `v[0]` and `v[1]`, and `const [a, b] = [x, y]` binds `x` and `y`. `await [a, b]` is `[await a, await b]`, in that order.
 - A union may include values such as `null | bool | int | string | Value[] | Map<string, Value>`. A non-null value carries its kind. `Record<K, V>` and `{ [k: K]: V }` spell `Map<K, V>`.
-- `json.parse(text)` returns a `json.Value` or fails with `BadJson { at: int }` at the offending byte. `json.stringify(value)` writes compact JSON. Numbers must have an exact integer value. Duplicate keys are refused.
+- `json.parse(text)` returns a `json.Value` or fails with `BadJson { at: int }` at the offending byte. `json.stringify(value)` writes compact JSON and replaces each maximal ill-formed UTF-8 subpart in strings and keys with U+FFFD. Numbers must have an exact integer value. Duplicate keys are refused.
 - `math.max(a, b)` returns the larger integer. Module lookup uses the exact name first, then its lowercase form, so `Math.max` and `JSON.parse` work too.
 - The program consists of the named files in the folder containing `main` and its subfolders. Files named from outside it are libraries: they are checked, but unused declarations are omitted without complaint. File base names must be unique across the whole tree.
 - `quick --check PROGRAM.qk ...` checks a tree and writes nothing. A tree with no `main` is a library: every function in its named files counts as used.

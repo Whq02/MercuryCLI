@@ -167,8 +167,8 @@ function quoted(text: string, mut at: int): string fails BadJson {
       parts.push(escape(text, i))
       run = i
     } else {
-      const size = c >= 32 && c < 128 ? 1 : rune(text, i)
-      if (size == 0) {
+      const size = c >= 32 && c < 128 ? 1 : rune(text, i, c)
+      if (size < 0) {
         fail BadJson { at: i }
       }
       i += size
@@ -218,18 +218,19 @@ function encode(n: int): string {
   return String.fromCharCode(count == 0 ? rest : 0x100 - (0x80 >> count) + rest) + tail
 }
 
-function rune(text: string, at: int): int {
-  const c = code(text, at)
-  const size = c < 0xc2 || c > 0xf4 ? 0 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4
+function rune(text: string, at: int, c: int): int {
+  const size = c < 0xc2 || c > 0xf4 ? -1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4
   let low = c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80
   let high = c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf
-  let i = 1
-  while (i < size && code(text, at + i) >= low && code(text, at + i) <= high) {
-    i += 1
+  for (let i = 1; i < size; i += 1) {
+    const d = code(text, at + i)
+    if (d < low || d > high) {
+      return -i
+    }
     low = 0x80
     high = 0xbf
   }
-  return i == size ? size : 0
+  return size
 }
 
 function next(text: string, mut at: int): int {
@@ -311,13 +312,22 @@ function stringify(v: Value): string {
 function quote(s: string, mut out: string[]) {
   out.push("\"")
   let run = 0
-  for (let i = 0; i < s.length; i += 1) {
+  let i = 0
+  while (i < s.length) {
     const c = s.charCodeAt(i)
-    if (c < 32 || c == 34 || c == 92) {
-      const short = RAW.indexOf(s[i])
-      out.push(s.slice(run, i))
-      out.push(short < 0 ? "\\u00" + HEX[c >> 4] + HEX[c & 15] : "\\" + SHORT[short])
-      run = i + 1
+    if (c >= 32 && c < 128 && c != 34 && c != 92) {
+      i += 1
+    } else {
+      const size = c < 128 ? 1 : rune(s, i, c)
+      if (size > 1) {
+        i += size
+      } else {
+        const short = RAW.indexOf(s[i])
+        out.push(s.slice(run, i))
+        out.push(size < 0 ? "\xef\xbf\xbd" : short < 0 ? "\\u00" + HEX[c >> 4] + HEX[c & 15] : "\\" + SHORT[short])
+        i += size < 0 ? -size : 1
+        run = i
+      }
     }
   }
   out.push(run == 0 ? s : s.slice(run, s.length))
