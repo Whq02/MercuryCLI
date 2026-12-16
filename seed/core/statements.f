@@ -1,5 +1,7 @@
-:syblock
- #7b expect scope !s
+:syblock #7b expect sycontents ;
+
+:sycontents
+ scope !s
  ( #7d take [ @s unscope R ] systatement #1 )
 ;
 
@@ -26,7 +28,7 @@
 :syof
  !n slot !a slot !i expr @a mtset #29 expect @n bind !v
  #0 mtint @i mtset mtlabel !t mtlabel !e mtlabel !c @t mtplace
- @i mtget @a mtget &rtlen mtrt &rtlt mtrt @e mtjumpf
+ @i mtget @a mtget site &rtlen mtrt &rtlt mtrt @e mtjumpf
  @a mtget @i mtget &rtindex mtrt @v mtset
  @e @c syloop @c mtplace @i mtget #1 mtint &rtadd mtrt @i mtset
  @t mtjump @e mtplace
