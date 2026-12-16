@@ -14,7 +14,7 @@ const POOL = 30667
 
 type Cell = { kind: int, n: int, k: int }
 
-type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
+type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], before: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   out(a, [0x48, 0x89, 0xe5, 0x48, 0x83, 0xe4, 0xf0])
@@ -61,7 +61,7 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
 }
 
 function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack {
-  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
+  let s: Stack = { cells: [], used: 0, clears: a.checked.has("") || a.checked.has(f.name), live: true, depths: [], before: [], stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
   for (let k = 0; k < f.labels; k += 1) {
     s.depths.push(-1)
   }
@@ -156,8 +156,13 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       binary(a, s, text)
     case opcode.LABEL:
       settled(a, s)
-      if (s.live || s.depths[n] < 0) {
+      if (s.live) {
         aim(a, s, n, a.depth)
+      } else if (s.depths[n] < 0) {
+        if (s.before.length == 0) {
+          s.before = jobs.depths(f)
+        }
+        s.depths[n] = 8 * s.before[i]
       }
       a.depth = s.depths[n]
       s.live = true
@@ -501,9 +506,10 @@ function zero(mut a: schema.Code, mut s: Stack, label: int) {
   const c = take(a, s)
   settled(a, s)
   const t = negation(a, s, c)
+  aim(a, s, label, a.depth)
   if (t.kind == TEST || t.n != 0) {
-    aim(a, s, label, a.depth)
     branch(a, s, t.kind == TEST ? t.n : -1, assembly.local(a, label))
+    s.live = t.kind == TEST
   }
   s.used = 0
 }
@@ -521,7 +527,13 @@ function leave(mut a: schema.Code, mut s: Stack, f: schema.Piece, r: int) {
 
 function exit(mut a: schema.Code, f: schema.Piece) {
   stack(a, a.depth + 8 * (f.slots - f.argc))
-  out(a, f.argc > 0 ? [0xc2, (8 * f.argc) & 255, (8 * f.argc) >> 8] : [0xc3])
+  if (f.argc > 8191) {
+    out(a, [0x41, 0x5b])
+    stack(a, 8 * f.argc)
+    out(a, [0x41, 0xff, 0xe3])
+  } else {
+    out(a, f.argc > 0 ? [0xc2, (8 * f.argc) & 255, (8 * f.argc) >> 8] : [0xc3])
+  }
 }
 
 function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) {
