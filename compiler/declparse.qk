@@ -21,8 +21,9 @@ function declaration(mut t: schema.Tree): int {
     syntax.want(t, lex.FUNCTION)
     const fn = functionDecl(t)
     if (t.error == "") {
-      t.nodes[t.nodes[fn].kids[2]].tok = t.sites[marker]
-      t.nodes[t.nodes[fn].kids[2]].text = "door"
+      const inner = t.nodes[fn].tag == tag.GENERIC ? t.nodes[fn].kids[0] : fn
+      t.nodes[t.nodes[inner].kids[2]].tok = t.sites[marker]
+      t.nodes[t.nodes[inner].kids[2]].text = "door"
     }
     return fn
   }
