@@ -4,6 +4,44 @@ const MAX_ROOTS = 2048
 const KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
 const CERTIFICATES = 0x80001000
 
+type Bundle = { text: string, roots: int[][] }
+
+let pending: Bundle | null = null
+
+function linux(): string uses network {
+  for (const path of [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/cert.pem"
+  ]) {
+    try {
+      return network.anchors(path)
+    } catch (e: files.NotFound) {
+      continue
+    } catch (e: files.Denied) {
+      return ""
+    }
+  }
+  return ""
+}
+
+door function prepare() uses network {
+  const text = linux()
+  pending = { text, roots: bundle(text) }
+}
+
+door function release() uses network {
+  pending = null
+}
+
+door function current(): int[][] uses network {
+  const seen = pending
+  const text = linux()
+  return seen != null && seen.text == text ? seen.roots : bundle(text)
+}
+
 function load(mut chain: int[][]): int[][] uses network {
   switch (network.system()) {
     case "windows":
@@ -18,21 +56,7 @@ function load(mut chain: int[][]): int[][] uses network {
         return []
       }
     case "linux":
-      for (const path of [
-        "/etc/ssl/certs/ca-certificates.crt",
-        "/etc/pki/tls/certs/ca-bundle.crt",
-        "/etc/ssl/ca-bundle.pem",
-        "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
-        "/etc/ssl/cert.pem"
-      ]) {
-        try {
-          return bundle(network.anchors(path))
-        } catch (e: files.NotFound) {
-          continue
-        } catch (e: files.Denied) {
-          return []
-        }
-      }
+      return current()
   }
   return []
 }
