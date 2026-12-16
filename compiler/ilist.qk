@@ -37,13 +37,8 @@ function op(mut p: schema.Piece, code: int, n: int, name: string) {
   p.ops.push(word)
 }
 
-function carry(mut q: schema.Piece, p: schema.Piece, word: int): int {
-  return (word & 0xffffff80) == 0 ? word : pack(q, word & 127, value(p, word), text(p, word))
-}
-
 function copy(mut q: schema.Piece, p: schema.Piece, word: int) {
-  const moved = carry(q, p, word)
-  q.ops.push(moved)
+  q.ops.push((word & 0xffffff80) == 0 ? word : pack(q, word & 127, value(p, word), text(p, word)))
 }
 
 function text(p: schema.Piece, word: int): string {

@@ -179,98 +179,16 @@ function tidy(mut p: schema.Piece) {
   p.ops = out
 }
 
-function wrapper(p: schema.Piece): int {
-  const n = p.ops.length - 2
-  if (!tail(p, n)) {
-    return -1
-  }
-  for (let i = 0; i < n; i += 1) {
-    if (!pure(p.ops[i]) || (p.ops[i] & 127) == opcode.LOAD && p.ops[i] >> 32 >= p.argc) {
-      return -1
-    }
-  }
-  return n
-}
-
-function rewrite(mut p: schema.Piece, at: int, w: schema.Piece): bool {
-  const ops = p.ops
-  const count = w.argc
-  const body = wrapper(w)
-  let simple = at >= count
-  for (let k = at - count; simple && k < at; k += 1) {
-    simple = pure(ops[k])
-  }
-  let first = -1
-  let last = -1
-  let ordered = true
-  for (let k = 0; k < body; k += 1) {
-    if ((w.ops[k] & 127) == opcode.LOAD) {
-      if (first < 0) {
-        first = k
-      }
-      ordered = ordered && w.ops[k] >> 32 == k - first && (last < 0 || last == k - 1)
-      last = k
-    }
-  }
-  ordered = ordered && (first < 0 && count == 0 || first >= 0 && last - first + 1 == count)
-  let start = at - count
-  if (!simple) {
-    if (!ordered || count == 0) {
-      return false
-    }
-    const depth = jobs.depths(p)
-    const base = depth[at] - count
-    let i = at - 1
-    while (i >= 0 && depth[i] > base) {
-      const code = ops[i] & 127
-      if (code == opcode.LABEL || code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK || code == opcode.RAISE || code == opcode.RETURN) {
-        return false
-      }
-      i -= 1
-    }
-    if (i < 0 || depth[i] != base) {
-      return false
-    }
-    start = i
-  }
-  let out: int[] = []
-  copy(out, ops, 0, start)
-  if (simple) {
-    for (let k = 0; k < body; k += 1) {
-      const word = w.ops[k]
-      const moved = (word & 127) == opcode.LOAD ? ops[start + (word >> 32)] : ilist.carry(p, w, word)
-      out.push(moved)
-    }
-  } else {
-    graft(out, p, w, 0, first)
-    copy(out, ops, start, at)
-    graft(out, p, w, last + 1, body)
-  }
-  graft(out, p, w, body, body + 1)
-  copy(out, ops, at + 1, ops.length)
-  p.ops = out
-  return true
-}
-
 function copy(mut out: int[], ops: int[], from: int, to: int) {
   for (let k = from; k < to; k += 1) {
     out.push(ops[k])
   }
 }
 
-function graft(mut out: int[], mut p: schema.Piece, w: schema.Piece, from: int, to: int) {
-  for (let k = from; k < to; k += 1) {
-    const word = ilist.carry(p, w, w.ops[k])
-    out.push(word)
-  }
-}
-
 function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
   let bodies: int[] = []
-  let calls: int[] = []
   for (let k = 0; k < w.linked.length; k += 1) {
     bodies.push(-2)
-    calls.push(0)
   }
   let kept: int[] = []
   for (const n of order) {
@@ -291,46 +209,10 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
           tidy(p)
         }
         w.linked[k] = p
-        bodies[k] = wrapper(p)
+        bodies[k] = -1
       }
       kept.push(k)
     }
-  }
-  let calling: bool[] = []
-  for (const k of kept) {
-    let any = false
-    for (let at = w.first[k]; w.calls[at] >= 0; at += 1) {
-      const j = (w.calls[at] & 1) == 0 ? w.spot[w.calls[at] >> 1] : -1
-      if (j >= 0 && bodies[j] >= 0) {
-        calls[j] += 1
-        any = true
-      }
-    }
-    calling.push(any)
-  }
-  let out: schema.Piece[] = []
-  for (let e = 0; e < kept.length; e += 1) {
-    let p = w.linked[kept[e]]
-    let rounds = 0
-    let changed = calling[e]
-    while (changed && rounds < 8) {
-      changed = false
-      rounds += 1
-      for (let at = 0; at < p.ops.length; at += 1) {
-        const word = p.ops[at]
-        if ((word & 127) == opcode.CALL && p.texts[word >> 8 & 0xffffff] != p.name) {
-          const j = w.spot[number(w, p.texts[word >> 8 & 0xffffff], false)]
-          if (j >= 0 && bodies[j] >= 0 && (bodies[j] <= w.linked[j].argc || calls[j] == 1) && rewrite(p, at, w.linked[j])) {
-            changed = true
-          }
-        }
-      }
-    }
-    if (rounds > 1) {
-      w.first[kept[e]] = w.calls.length
-      follow(w, p, 0, false)
-    }
-    out.push(p)
   }
   let queue: int[] = []
   for (let i = 0; i < roots; i += 1) {
@@ -355,7 +237,7 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
   const exits: schema.Exit[] = []
   for (let e = 0; e < kept.length; e += 1) {
     if (bodies[kept[e]] == -3) {
-      let p = out[e]
+      let p = w.linked[kept[e]]
       p.shows = texts
       p.breaks = ints
       p.continues = ints
