@@ -63,7 +63,13 @@ function lower(t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[
 }
 
 function target(code: int, text: string): string {
-  return code == opcode.CALL && text == "rt_door.call" ? "rt_job.door" : text
+  if (code != opcode.CALL) {
+    return text
+  }
+  if (text == "rt_door.call") {
+    return "rt_job.door"
+  }
+  return text == "rt_heap.alloc" ? "rt_lifetime.alloc" : text
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {

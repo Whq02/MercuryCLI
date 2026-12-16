@@ -266,6 +266,7 @@ function leave(h: int, f: int, failure: int, value: int): int {
 }
 
 function next(h: int): int {
+  rt_lifetime.quiet(h)
   const state = load(h + STATE)
   const open = load(state + OPEN)
   let before = 0
