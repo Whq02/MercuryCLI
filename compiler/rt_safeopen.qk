@@ -112,6 +112,26 @@ function record(h: int, linux: int, path: int): int {
   return fd
 }
 
+function released(h: int, linux: int, fd: int): int {
+  const block = load(h + layout.WORKSPACE)
+  const found = block == 0 ? -1 : describe(h, linux, fd)
+  return found < 0 ? 0 : unmark(load(block + MARKS), device(linux, found), inode(linux, found))
+}
+
+function unmark(marks: int, first: int, second: int): int {
+  const last = load(marks + layout.LENGTH) - 2
+  for (let i = 0; i <= last; i += 2) {
+    const at = load(marks + layout.DATA) + i * 8
+    if (load(at) == first && load(at + 8) == second) {
+      store(at, load(load(marks + layout.DATA) + last * 8))
+      store(at + 8, load(load(marks + layout.DATA) + last * 8 + 8))
+      store(marks + layout.LENGTH, last)
+      return 0
+    }
+  }
+  return 0
+}
+
 function journal(linux: int, dir: int, name: int, first: bool): int {
   const fd = spelled(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, dir, name, linux == 0 ? (first ? MAC_FIRST : MAC_JOURNAL) : (first ? LINUX_FIRST : LINUX_JOURNAL), OWNER, 0))
   if (fd < 0 || linux == 0) {

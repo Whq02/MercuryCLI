@@ -22,6 +22,10 @@ function record(h: int, path: int): int {
   return rt_safeopen.record(h, 0, path)
 }
 
+function released(h: int, fd: int): int {
+  return rt_safeopen.released(h, 0, fd)
+}
+
 function away(h: int, fd: int, path: int): bool {
   return rt_safeopen.away(h, 0, fd, path)
 }

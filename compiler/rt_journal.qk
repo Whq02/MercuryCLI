@@ -204,6 +204,7 @@ function close(h: int): int {
   restoreScreen(h)
   const fd = load(load(h + STATE) + FD)
   rt_os.jobSync(fd)
+  rt_ospath.released(h, fd)
   return rt_os.close(fd)
 }
 

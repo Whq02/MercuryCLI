@@ -48,23 +48,23 @@ function note(h: int, path: int, line: int): int {
   const fd = rt_ospath.record(h, path)
   const had = fd < 0 ? fd : take(h, fd)
   if (had < 0) {
-    return fd < 0 ? fd : shut(fd, had)
+    return fd < 0 ? fd : closed(h, fd, had)
   }
   const end = finished(had)
   if (end < 0) {
-    return shut(fd, REFUSED)
+    return closed(h, fd, REFUSED)
   }
   const ending = rt_text.make(h, 1)
   store8(ending + layout.TEXT, 10)
   if ((end != load(had + layout.LENGTH) && rt_os.jobTrim(fd, end) != 0) || rt_stream.send(fd, line + layout.TEXT, load(line + layout.LENGTH)) != 0 || rt_stream.send(fd, ending + layout.TEXT, 1) != 0 || rt_os.jobSync(fd) != 0) {
-    return shut(fd, REFUSED)
+    return closed(h, fd, REFUSED)
   }
-  return shut(fd, 0)
+  return closed(h, fd, 0)
 }
 
 function notes(h: int, path: int): int {
   const fd = rt_ospath.record(h, path)
-  const text = fd < 0 ? fd : drain(h, fd)
+  const text = fd < 0 ? fd : closed(h, fd, take(h, fd))
   if (text < 0) {
     return text
   }
@@ -87,6 +87,11 @@ function finished(text: int): int {
     end -= 1
   }
   return end
+}
+
+function closed(h: int, fd: int, result: int): int {
+  rt_ospath.released(h, fd)
+  return shut(fd, result)
 }
 
 function shut(fd: int, result: int): int {

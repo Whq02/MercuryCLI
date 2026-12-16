@@ -86,6 +86,11 @@ function record(h: int, path: int): int {
   return fd
 }
 
+function released(h: int, fd: int): int {
+  const block = rt_heap.alloc(h, BLOCK)
+  return describe(block, fd) ? rt_safeopen.unmark(load(guard(h) + MARKS), serial(block), index(block)) : 0
+}
+
 function unowned(h: int, block: int, dir: int): bool {
   const facts = rt_heap.alloc(h, 64)
   if ((syscall(QUERY_VOLUME, dir, block + STATUS, facts, 64, 5, 0) & 0xffffffff) >= 0x80000000) {
