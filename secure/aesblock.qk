@@ -1,0 +1,114 @@
+const ONES = 0x0101010101010101
+const NIBBLES = 0x0f0f0f0f0f0f0f0f
+
+function linear(x: int, a: int, b: int, c: int, d: int): int {
+  return (x & ONES) * a ^ ((x >> 1) & ONES) * b ^ ((x >> 2) & ONES) * c ^ ((x >> 3) & ONES) * d
+}
+
+function mul16(x: int, y: int): int {
+  const p = (x & ((y & ONES) * 15)) ^
+    ((x << 1) & ((y & 0x0202020202020202) * 15)) ^
+    ((x << 2) & ((y & 0x0404040404040404) * 15)) ^
+    ((x << 3) & ((y & 0x0808080808080808) * 15))
+  const high = (p >> 4) & NIBBLES
+  return (p & NIBBLES) ^ high ^ (high << 1)
+}
+
+function subBytes(x: int): int {
+  const tower = linear(x, 0x01, 0x20, 0x46, 0x4c) ^ linear(x >> 4, 0x3c, 0xd5, 0x34, 0xe5)
+  const a = tower & NIBBLES
+  const b = (tower >> 4) & NIBBLES
+  const norm = mul16(a, a ^ b) ^ linear(b, 8, 6, 11, 10)
+  const square = linear(norm, 1, 4, 3, 12)
+  const cube = mul16(norm, square)
+  const inverse = mul16(square, linear(cube, 1, 3, 5, 15))
+  const lo = mul16(a ^ b, inverse)
+  const hi = mul16(b, inverse)
+  return linear(lo, 0x1f, 0xb2, 0xab, 0x36) ^ linear(hi, 0x52, 0x3e, 0x65, 0x60) ^ 0x6363636363636363
+}
+
+function xtime(x: int): int {
+  return ((x & 0x7f7f7f7f7f7f7f7f) << 1) ^ (((x >> 7) & ONES) * 0x1b)
+}
+
+function excess(values: int[], width: int): int {
+  let bits = 0
+  for (const v of values) {
+    bits = bits | v
+  }
+  return bits >> width
+}
+
+function word(data: int[], i: int): int {
+  return data[i] | (data[i + 1] << 8) | (data[i + 2] << 16) | (data[i + 3] << 24)
+}
+
+function expand(key: int[]): int[] {
+  if (key.length != 16 && key.length != 32 || excess(key, 8) != 0) {
+    return []
+  }
+  let rounds: int[] = []
+  for (let i = 0; i < key.length; i += 4) {
+    rounds.push(word(key, i))
+  }
+  const stride = rounds.length
+  let rcon = 1
+  for (let i = stride; i < 28 + 4 * stride; i += 1) {
+    let t = rounds[i - 1]
+    const offset = i & (stride - 1)
+    if (offset == 0) {
+      t = (subBytes((t >> 8) | (t << 24)) & 0xffffffff) ^ rcon
+      rcon = xtime(rcon)
+    } else if (offset == 4) {
+      t = subBytes(t) & 0xffffffff
+    }
+    rounds.push(rounds[i - stride] ^ t)
+  }
+  return rounds
+}
+
+function shiftRows(a: int, b: int): int {
+  const rows = b ^ ((a ^ b) & 0x00ff00ff00ff00ff)
+  const swap = (rows ^ (rows >> 32)) & 0xffff0000
+  return rows ^ swap ^ (swap << 32)
+}
+
+function mixColumns(x: int): int {
+  const next = ((x >> 8) & 0x00ffffff00ffffff) | ((x & 0x000000ff000000ff) << 24)
+  const pairs = x ^ next
+  const opposite = ((pairs >> 16) & 0x0000ffff0000ffff) | ((pairs & 0x0000ffff0000ffff) << 16)
+  return next ^ opposite ^ xtime(pairs)
+}
+
+function columns(rounds: int[], i: int): int {
+  return rounds[i] | (rounds[i + 2] << 32)
+}
+
+function block(rounds: int[], block: int[]): int[] {
+  if (block.length != 16 || rounds.length != 44 && rounds.length != 60) {
+    return []
+  }
+  if ((excess(block, 8) | excess(rounds, 32)) != 0) {
+    return []
+  }
+  let even = (word(block, 0) | (word(block, 8) << 32)) ^ columns(rounds, 0)
+  let odd = (word(block, 4) | (word(block, 12) << 32)) ^ columns(rounds, 1)
+  for (let i = 4; i < rounds.length; i += 4) {
+    const a = subBytes(even)
+    const b = subBytes(odd)
+    even = shiftRows(a, b)
+    odd = shiftRows(b, (a << 32) | ((a >> 32) & 0xffffffff))
+    if (i + 4 < rounds.length) {
+      even = mixColumns(even)
+      odd = mixColumns(odd)
+    }
+    even = even ^ columns(rounds, i)
+    odd = odd ^ columns(rounds, i + 1)
+  }
+  return [
+    even & 255, (even >> 8) & 255, (even >> 16) & 255, (even >> 24) & 255,
+    odd & 255, (odd >> 8) & 255, (odd >> 16) & 255, (odd >> 24) & 255,
+    (even >> 32) & 255, (even >> 40) & 255, (even >> 48) & 255, (even >> 56) & 255,
+    (odd >> 32) & 255, (odd >> 40) & 255, (odd >> 48) & 255, (odd >> 56) & 255
+  ]
+}
