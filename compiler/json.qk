@@ -188,7 +188,7 @@ function quoted(text: string, mut at: int): string fails BadJson {
 
 function escape(text: string, mut at: int): string fails BadJson {
   const c = code(text, at + 1)
-  const short = SHORT.indexOf(String.fromCharCode(c))
+  const short = c < 0 ? -1 : SHORT.indexOf(text[at + 1])
   if (short >= 0) {
     at += 2
     return RAW[short]
@@ -200,7 +200,7 @@ function escape(text: string, mut at: int): string fails BadJson {
     fail BadJson { at: at }
   }
   at += pair ? 12 : 6
-  return encode(pair ? 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00 : high)
+  return String.fromCodePoint(pair ? 0x10000 + ((high - 0xd800) << 10) + low - 0xdc00 : high)
 }
 
 function hex(text: string, at: int): int {
@@ -214,18 +214,6 @@ function hex(text: string, at: int): int {
     n = n * 16 + d
   }
   return n
-}
-
-function encode(n: int): string {
-  let tail = ""
-  let rest = n
-  let count = 0
-  while (rest > (count == 0 ? 0x7f : 0x3f >> count)) {
-    tail = String.fromCharCode(0x80 + (rest & 0x3f)) + tail
-    rest = rest >> 6
-    count += 1
-  }
-  return String.fromCharCode(count == 0 ? rest : 0x100 - (0x80 >> count) + rest) + tail
 }
 
 function rune(text: string, at: int, c: int): int {
