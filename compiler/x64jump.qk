@@ -40,11 +40,12 @@ function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int) {
   }
   for (let k = patches; k < a.patches.length; k += 1) {
     const p = a.patches[k]
-    const n = below(cuts, p.at)
-    if (n > 0 && p.at - cuts[n - 1] < 3) {
-      a.patches[k] = { kind: assembly.REL8, at: moved(cuts, shifts, cuts[n - 1]) + 1, target: p.target }
+    const at = p >> 32
+    const n = below(cuts, at)
+    if (n > 0 && at - cuts[n - 1] < 3) {
+      a.patches[k] = assembly.REL8 | (p & 0xfffffff8) | (moved(cuts, shifts, cuts[n - 1]) + 1) << 32
     } else if (n > 0) {
-      a.patches[k] = { kind: p.kind, at: p.at - shifts[n - 1], target: p.target }
+      a.patches[k] = (p & 0xffffffff) | (at - shifts[n - 1]) << 32
     }
   }
   for (let k = 0; k < s.hops.length; k += 1) {

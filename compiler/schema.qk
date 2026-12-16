@@ -89,8 +89,6 @@ type Piece = {
 
 type Program = { functions: Piece[], shapes: Shape[], scheduled: bool }
 
-type Patch = { kind: int, at: int, target: int }
-
 type Code = {
   words: int[],
   size: int,
@@ -103,7 +101,7 @@ type Code = {
   pool: Map<string, int>,
   shapes: Map<int, int>,
   pooled: int[],
-  patches: Patch[],
+  patches: int[],
   checked: Map<string, bool>,
   local: int,
   error: string

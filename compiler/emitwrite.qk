@@ -199,9 +199,7 @@ function forwarded(t: schema.Tree, id: int): bool {
 function pointer(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (t.nodes[t.nodes[id].ref].tag == tag.MEMORY) {
     ilist.heap(p)
-    ilist.number(p, layout.MEMORY)
-    ilist.binary(p, "+")
-    ilist.read(p)
+    ilist.fetch(p, layout.MEMORY)
     ilist.number(p, 8 * slot(t, id))
     ilist.binary(p, "+")
   } else {

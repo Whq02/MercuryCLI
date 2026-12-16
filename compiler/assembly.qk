@@ -103,7 +103,7 @@ function place(mut a: schema.Code, label: int) {
 }
 
 function patch(mut a: schema.Code, kind: int, at: int, label: int) {
-  a.patches.push({ kind: kind, at: at, target: label })
+  a.patches.push(kind | label << 3 | at << 32)
 }
 
 function link(mut a: schema.Code, target: schema.Target) {
@@ -140,30 +140,32 @@ function link(mut a: schema.Code, target: schema.Target) {
     a.labels[IMPORTS] = target.iat - shift
   }
   for (const p of a.patches) {
-    const to = a.labels[p.target]
+    const kind = p & 7
+    const at = p >> 32
+    const to = a.labels[p >> 3 & 0x1fffffff]
     if (to == -1) {
       if (a.error == "") {
-        a.error = `undefined label ${name(a, p.target)}`
+        a.error = `undefined label ${name(a, p >> 3 & 0x1fffffff)}`
       }
-    } else if (p.kind == REL32) {
-      put(a, p.at, reach(a, p, to - p.at - 4, 31))
-    } else if (p.kind == REL8) {
-      bytebuf.set(a, p.at, reach(a, p, to - p.at - 1, 7) & 255)
-    } else if (p.kind == BRANCH26) {
-      put(a, p.at, fetch(a, p.at) | (reach(a, p, (to - p.at) >> 2, 25) & 0x3ffffff))
-    } else if (p.kind == BRANCH19) {
-      put(a, p.at, fetch(a, p.at) | ((reach(a, p, (to - p.at) >> 2, 18) & 0x7ffff) << 5))
+    } else if (kind == REL32) {
+      put(a, at, reach(a, at, to - at - 4, 31))
+    } else if (kind == REL8) {
+      bytebuf.set(a, at, reach(a, at, to - at - 1, 7) & 255)
+    } else if (kind == BRANCH26) {
+      put(a, at, fetch(a, at) | (reach(a, at, (to - at) >> 2, 25) & 0x3ffffff))
+    } else if (kind == BRANCH19) {
+      put(a, at, fetch(a, at) | ((reach(a, at, (to - at) >> 2, 18) & 0x7ffff) << 5))
     } else {
-      const page = reach(a, p, ((shift + to) >> 12) - ((shift + p.at) >> 12), 20)
-      put(a, p.at, fetch(a, p.at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
-      put(a, p.at + 4, fetch(a, p.at + 4) | (((shift + to) & 0xfff) << 10))
+      const page = reach(a, at, ((shift + to) >> 12) - ((shift + at) >> 12), 20)
+      put(a, at, fetch(a, at) | ((page & 3) << 29) | (((page >> 2) & 0x7ffff) << 5))
+      put(a, at + 4, fetch(a, at + 4) | (((shift + to) & 0xfff) << 10))
     }
   }
 }
 
-function reach(mut a: schema.Code, p: schema.Patch, distance: int, bits: int): int {
+function reach(mut a: schema.Code, at: int, distance: int, bits: int): int {
   if (a.error == "" && (distance < 0 - (1 << bits) || distance >= 1 << bits)) {
-    a.error = `split ${owner(a, p.at)}: a branch in it jumps farther than one instruction reaches`
+    a.error = `split ${owner(a, at)}: a branch in it jumps farther than one instruction reaches`
   }
   return distance
 }
