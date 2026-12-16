@@ -215,9 +215,7 @@ function field(mut t: schema.Tree): int {
   syntax.want(t, ":")
   const ty = !absent && syntax.kind(t) == tokenkind.STRING && t.tokens[t.cursor + 1].text != "|" ? label(t) : typeName(t)
   if (absent) {
-    const text = typekey.optional(t.nodes[ty].text)
-    t.nodes[ty].text = text
-    t.nodes[ty].name = names.span(t, text, 0, text.length)
+    t.nodes[ty].text = typekey.optional(t.nodes[ty].text)
   }
   return ast.add(t, tag.FIELD, t.tokens[at].text, at, [ty])
 }
