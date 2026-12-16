@@ -26,12 +26,13 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   if (owner == "") {
     return ""
   }
-  if (typekey.form(owner) != typekey.LIST) {
-    diag.reject(t, b, id, `change elements by index only in a list; ${owner} is not one`)
+  const keyed = typekey.form(owner) == typekey.MAP
+  if (!keyed && typekey.form(owner) != typekey.LIST) {
+    diag.reject(t, b, id, `change elements by index only in a list or a map; ${owner} is neither`)
     return ""
   }
-  expressions.infer(t, b, s, ast.indexOffset(t, id), typekey.INT)
-  b.byNode[id].ty = typekey.element(owner)
+  expressions.infer(t, b, s, ast.indexOffset(t, id), keyed ? typekey.key(owner) : typekey.INT)
+  b.byNode[id].ty = keyed ? typekey.value(owner) : typekey.element(owner)
   return b.byNode[id].ty
 }
 

@@ -21,13 +21,13 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.save(p, held)
     locate(t, b, p, target)
     ilist.load(p, held)
-    ilist.call(p, access(t, target, "set"), 3)
+    ilist.call(p, access(t, b, target, "set"), keyed(t, b, target) ? 4 : 3)
     ilist.drop(p)
   } else {
     const key = fetch(t, b, p, target)
     emitexpr.value(t, b, p, source)
     emitop.binary(p, op, ty)
-    install(t, p, target, key)
+    install(t, b, p, target, key)
   }
 }
 
@@ -46,7 +46,7 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     const held = ilist.temp(p)
     ilist.dup(p)
     ilist.save(p, held)
-    install(t, p, id, key)
+    install(t, b, p, id, key)
     ilist.load(p, held)
     ilist.dup(p)
     ilist.number(p, layout.SHARED)
@@ -70,14 +70,14 @@ function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): i
   ilist.save(p, key)
   ilist.dup(p)
   ilist.load(p, key)
-  ilist.call(p, access(t, id, "get"), 2)
+  ilist.call(p, access(t, b, id, "get"), 2)
   return key
 }
 
-function install(t: schema.Tree, mut p: schema.Piece, id: int, key: int) {
+function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, key: int) {
   ilist.load(p, key)
   ilist.swap(p)
-  ilist.call(p, access(t, id, "set"), 3)
+  ilist.call(p, access(t, b, id, "set"), keyed(t, b, id) ? 4 : 3)
   ilist.drop(p)
 }
 
@@ -89,16 +89,26 @@ function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.number(p, key)
     }
   } else {
+    if (keyed(t, b, id)) {
+      ilist.heap(p)
+    }
     mutable(t, b, p, ast.indexReceiver(t, id))
     emitexpr.value(t, b, p, ast.indexOffset(t, id))
   }
 }
 
-function access(t: schema.Tree, id: int, verb: string): string {
+function access(t: schema.Tree, b: schema.Table, id: int, verb: string): string {
   if (t.nodes[id].tag == tag.MEMBER) {
     return typekey.named("rt_record", verb)
   }
+  if (keyed(t, b, id)) {
+    return verb == "get" ? typekey.named("rt_lookup", "at") : typekey.named("rt_map", verb)
+  }
   return typekey.named("rt_list", verb)
+}
+
+function keyed(t: schema.Tree, b: schema.Table, id: int): bool {
+  return t.nodes[id].tag == tag.INDEX && typekey.form(b.byNode[ast.indexReceiver(t, id)].ty) == typekey.MAP
 }
 
 function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
