@@ -7,39 +7,148 @@ const LIST = "list"
 const MAP = "map"
 const OPTIONAL = "optional"
 const NAMED = "named"
+const ABSENT = "|none"
+const LISTED = "[]"
+const OPEN = "Map<"
 
 function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
+  if (t.nodes[id].tag == tag.KIND_TYPE) {
+    return STRING
+  }
+  return qualify(t, b, id, module, t.nodes[id].text)
+}
+
+function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+  const shape = form(spelling)
+  if (shape == LIST) {
+    const item = qualify(t, b, id, module, element(spelling))
+    if (item != "") {
+      return list(item)
+    }
+  } else if (shape == OPTIONAL) {
+    const present = qualify(t, b, id, module, base(spelling))
+    if (present != "") {
+      return optional(present)
+    }
+  } else if (shape == MAP) {
+    const keyed = qualify(t, b, id, module, key(spelling))
+    const held = qualify(t, b, id, module, value(spelling))
+    if (keyed != INT && keyed != STRING) {
+      diag.reject(t, b, id, "Map keys are string or int")
+    } else if (held != "") {
+      return map(keyed, held)
+    }
+  } else if (shape == VOID) {
+    diag.reject(t, b, id, "void is not a type")
+  } else if (shape != NAMED) {
+    return spelling
+  } else {
+    const qualified = spelling.indexOf(".") < 0 ? named(module, spelling) : spelling
+    const decl = b.symbols.get(qualified)
+    if (decl == none) {
+      diag.reject(t, b, id, "unknown type " + qualified)
+    } else if (t.nodes[decl].tag != tag.TYPE_DECL) {
+      diag.reject(t, b, id, qualified + " is not a type")
+    } else {
+      b.byNode[decl].used = true
+      return qualified
+    }
+  }
+  return ""
 }
 
 function base(name: string): string {
+  if (ends(name, ABSENT)) {
+    return name.slice(0, name.length - ABSENT.length)
+  }
+  return name
 }
 
 function element(name: string): string {
+  const inner = name.slice(0, name.length - LISTED.length)
+  if (inner.startsWith("(") && ends(inner, ")")) {
+    return inner.slice(1, inner.length - 1)
+  }
+  return inner
 }
 
 function key(name: string): string {
+  return name.slice(OPEN.length, comma(name))
 }
 
 function value(name: string): string {
+  return name.slice(comma(name) + 1, name.length - 1)
+}
+
+function comma(name: string): int {
+  let depth = 0
+  let i = OPEN.length
+  while (i < name.length) {
+    const c = name[i]
+    if (c == "<" || c == "(") {
+      depth += 1
+    } else if (c == ">" || c == ")") {
+      depth -= 1
+    } else if (c == "," && depth == 0) {
+      return i
+    }
+    i += 1
+  }
+  return i
 }
 
 function heap(name: string): bool {
+  return name != INT && name != BOOL && name != NONE && name != VOID
 }
 
 function scalar(name: string): bool {
+  return name == INT || name == BOOL
 }
 
 function named(module: string, name: string): string {
+  if (module == "") {
+    return name
+  }
+  return module + "." + name
 }
 
 function optional(name: string): string {
+  if (name == NONE || ends(name, ABSENT)) {
+    return name
+  }
+  return name + ABSENT
 }
 
 function list(name: string): string {
+  if (ends(name, ABSENT)) {
+    return "(" + name + ")" + LISTED
+  }
+  return name + LISTED
 }
 
 function map(keyType: string, valueType: string): string {
+  return OPEN + keyType + "," + valueType + ">"
 }
 
 function form(name: string): string {
+  if (name == INT || name == BOOL || name == STRING || name == NONE || name == VOID) {
+    return name
+  }
+  if (ends(name, ABSENT)) {
+    return OPTIONAL
+  }
+  if (ends(name, LISTED)) {
+    return LIST
+  }
+  if (name.startsWith(OPEN)) {
+    return MAP
+  }
+  return NAMED
+}
+
+function ends(name: string, tail: string): bool {
+  if (name.length < tail.length) {
+    return false
+  }
+  return name.slice(name.length - tail.length, name.length) == tail
 }
