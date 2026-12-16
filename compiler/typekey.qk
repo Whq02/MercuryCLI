@@ -83,17 +83,17 @@ function failures(b: schema.Table, module: string, spelling: string): string[] {
 }
 
 function family(word: string): string[] {
-  for (const prefix of ["Files", "File", "Network", "Net", "Shell", "Json", "JSON"]) {
+  for (const prefix of ["Files", "File", "Folder", "Network", "Net", "Shell", "Json", "JSON"]) {
     if (word.length > prefix.length && word.startsWith(prefix)) {
-      return kin(prefix.startsWith("File") ? "files" : prefix.startsWith("Net") ? "network" : prefix == "Shell" ? "shell" : "json", word.slice(prefix.length, word.length))
+      return kin(prefix.startsWith("F") ? "files" : prefix.startsWith("Net") ? "network" : prefix == "Shell" ? "shell" : "json", word.slice(prefix.length, word.length))
     }
   }
-  return kin(word == "Missing" ? "files" : word == "Timeout" ? "network" : "", word)
+  return kin(word == "Missing" ? "files" : word == "Timeout" || word == "Down" ? "network" : "", word)
 }
 
 function kin(door: string, rest: string): string[] {
   const whole = rest == "Error" || rest == "Failure" || rest == "Failed"
-  const one = door + "." + (rest == "Missing" ? "NotFound" : rest == "Timeout" ? "TimedOut" : rest)
+  const one = door + "." + (rest == "Missing" ? "NotFound" : rest == "Timeout" ? "TimedOut" : rest == "Down" ? "Unreachable" : rest)
   let found: string[] = []
   for (const each of doors()) {
     if (whole ? each.startsWith(door + ".") : each == one) {

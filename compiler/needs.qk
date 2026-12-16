@@ -103,13 +103,34 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
     if (!allowed.has(failure)) {
       found.set(failure, true)
       const name = fn < 0 ? "" : cover(t, b, fn, id, failure)
-      if (name != "" && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
+      if (name != "" && doorFailure(name) && t.nodes[fn].tag == tag.FN && !declarations.entry(t, fn)) {
+        infer(t, b, fn, failure)
+      } else if (name != "" && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
         all = all == "" ? name : `${all} | ${name}`
       }
     }
   }
   if (all != "") {
     diag.reject(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}`)
+  }
+}
+
+function doorFailure(name: string): bool {
+  for (const each of typekey.doors()) {
+    if (each == name) {
+      return true
+    }
+  }
+  return name.startsWith("secrets.")
+}
+
+function infer(t: schema.Tree, mut b: schema.Table, fn: int, failure: string) {
+  const site = t.nodes[fn].tok
+  const held = b.inferred.get(site)
+  if (held == null) {
+    b.inferred.set(site, failure)
+  } else if (` or ${held} or `.indexOf(` or ${failure} or `) < 0) {
+    b.inferred.set(site, `${held} or ${failure}`)
   }
 }
 

@@ -70,6 +70,14 @@ function functionDecl(mut t: schema.Tree): int {
   for (const failure of failed) {
     ast.addFailure(t, id, failure)
   }
+  if (t.inferred.size > 0) {
+    const inferred = t.inferred.get(t.sites[at])
+    if (inferred != null) {
+      for (const key of typekey.members(inferred)) {
+        ast.addFailure(t, id, ast.leaf(t, tag.TYPE_NAME, key, at))
+      }
+    }
+  }
   return generic(t, at, id, typeParams)
 }
 

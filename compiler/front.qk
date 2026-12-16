@@ -42,6 +42,17 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     needs.check(tree, b)
     times.mark(timing, "needs")
   }
+  if (b.error == "" && b.inferred.size > 0) {
+    let again = t
+    for (const site of b.inferred.keys()) {
+      const added = b.inferred.get(site)
+      const held = again.inferred.get(site)
+      if (added != null) {
+        again.inferred.set(site, held == null ? added : `${held} or ${added}`)
+      }
+    }
+    return compile(again, check, counting, timing)
+  }
   if (b.error == "") {
     arenas.verify(tree, b)
     times.mark(timing, "check")
