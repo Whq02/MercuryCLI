@@ -141,8 +141,8 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       }
     }
   }
-  if (name == "body" && typekey.base(whole) == "network.Stream") {
-    name = "lines"
+  if (name == "body" && typekey.base(whole) == "network.Stream" || (name == "exitCode" || name == "out" || name == "err") && typekey.base(whole) == "shell.Output") {
+    name = name == "body" ? "lines" : name == "exitCode" ? "code" : name == "out" ? "stdout" : "stderr"
     ast.rename(t, id, name)
   }
   const key = whole + " " + name
