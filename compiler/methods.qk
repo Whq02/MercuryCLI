@@ -156,6 +156,8 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.STARTS, typekey.BOOL))
       case "indexOf":
         return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.INDEX, typekey.INT))
+      case "lastIndexOf":
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.LAST, typekey.INT))
       case "includes":
         return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.INCLUDES, typekey.BOOL))
     }
@@ -180,6 +182,12 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
           diag.reject(t, b, id, "call sort on an int, bool or string list")
         }
         return apply(t, b, s, id, name, [], builtin.SORT, ty)
+      case "indexOf":
+        compared(t, b, id, name, ty)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [item], typekey.INT, builtin.POSITION, typekey.INT))
+      case "includes":
+        compared(t, b, id, name, ty)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [item], typekey.INT, builtin.CONTAINS, typekey.BOOL))
     }
   }
   if (form == typekey.MAP) {
@@ -197,10 +205,17 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
     }
   }
-  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, includes, split; list push, pop, slice, join, sort; map get, set, has, delete, keys")
+  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys")
   return typekey.VOID
 }
 
 function apply(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: string[], target: string, result: string): string {
   return overloads.resolve(t, b, s, id, [{ name: name, takes: wants, target: target, gives: result }])
+}
+
+function compared(t: schema.Tree, mut b: schema.Table, id: int, name: string, ty: string) {
+  const item = typekey.element(ty)
+  if (!typekey.scalar(item) && typekey.plain(t, b, item) != typekey.STRING) {
+    diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${ty}`)
+  }
 }

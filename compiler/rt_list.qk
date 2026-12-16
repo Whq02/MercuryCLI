@@ -123,3 +123,21 @@ function room(h: int, ptr: int, need: int): int {
   }
   return load(ptr + layout.DATA)
 }
+
+function find(ptr: int, value: int, from: int, text: int): int {
+  const length = load(ptr + layout.LENGTH)
+  const data = load(ptr + layout.DATA)
+  const size = text != 0 ? load(value + layout.LENGTH) : 0
+  let i = from
+  if (i < 0) {
+    i = length + i > 0 ? length + i : 0
+  }
+  while (i < length) {
+    const item = load(data + i * 8)
+    if (item == value || text != 0 && load(item + layout.LENGTH) == size && rt_bytes.compare(item + layout.TEXT, value + layout.TEXT, size) == 0) {
+      return i
+    }
+    i += 1
+  }
+  return -1
+}

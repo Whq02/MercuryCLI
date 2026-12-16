@@ -78,7 +78,7 @@ function findFrom(text: int, part: int, index: int): int {
         }
         spent += k
         if (spent > ((i - begin) << 3) + 65536) {
-          return twoWay(base, length, needle, size, i + 1)
+          return twoWay(base, length, needle, size, i + 1, 1)
         }
       }
       i += 1
@@ -87,19 +87,37 @@ function findFrom(text: int, part: int, index: int): int {
   return -1
 }
 
-function twoWay(base: int, length: int, needle: int, size: int, from: int): int {
-  const up = suffix(needle, size, 1)
-  const down = suffix(needle, size, -1)
+function findLast(text: int, part: int, index: int): int {
+  const size = load(part + layout.LENGTH)
+  const length = load(text + layout.LENGTH)
+  let i = index > 0 ? index : 0
+  if (i > length - size) {
+    i = length - size
+  }
+  if (i < 0) {
+    return -1
+  }
+  if (size == 0) {
+    return i
+  }
+  const back = twoWay(text + layout.TEXT + i + size - 1, i + size, part + layout.TEXT + size - 1, size, 0, -1)
+  return back < 0 ? -1 : i - back
+}
+
+function twoWay(base: int, length: int, needle: int, size: int, from: int, step: int): int {
+  const up = suffix(needle, size, 1, step)
+  const down = suffix(needle, size, -1, step)
   const pick = up >> 32 > down >> 32 ? up : down
   const ell = (pick >> 32) - 1
   const period = pick & 0xffffffff
   const last = length - size
+  const low = step > 0 ? needle : needle - ell
   let j = from
-  if (rt_bytes.compare(needle, needle + period, ell + 1) == 0) {
+  if (rt_bytes.compare(low, low + period * step, ell + 1) == 0) {
     let memory = -1
     while (j <= last) {
       let i = (ell > memory ? ell : memory) + 1
-      while (i < size && load8(needle + i) == load8(base + i + j)) {
+      while (i < size && load8(needle + i * step) == load8(base + (i + j) * step)) {
         i += 1
       }
       if (i < size) {
@@ -107,7 +125,7 @@ function twoWay(base: int, length: int, needle: int, size: int, from: int): int 
         memory = -1
       } else {
         i = ell
-        while (i > memory && load8(needle + i) == load8(base + i + j)) {
+        while (i > memory && load8(needle + i * step) == load8(base + (i + j) * step)) {
           i -= 1
         }
         if (i <= memory) {
@@ -122,14 +140,14 @@ function twoWay(base: int, length: int, needle: int, size: int, from: int): int 
   const shift = (ell + 1 > size - ell - 1 ? ell + 1 : size - ell - 1) + 1
   while (j <= last) {
     let i = ell + 1
-    while (i < size && load8(needle + i) == load8(base + i + j)) {
+    while (i < size && load8(needle + i * step) == load8(base + (i + j) * step)) {
       i += 1
     }
     if (i < size) {
       j += i - ell
     } else {
       i = ell
-      while (i >= 0 && load8(needle + i) == load8(base + i + j)) {
+      while (i >= 0 && load8(needle + i * step) == load8(base + (i + j) * step)) {
         i -= 1
       }
       if (i < 0) {
@@ -141,14 +159,14 @@ function twoWay(base: int, length: int, needle: int, size: int, from: int): int 
   return -1
 }
 
-function suffix(needle: int, size: int, order: int): int {
+function suffix(needle: int, size: int, order: int, step: int): int {
   let ms = -1
   let j = 0
   let k = 1
   let p = 1
   while (j + k < size) {
-    const a = load8(needle + j + k) * order
-    const b = load8(needle + ms + k) * order
+    const a = load8(needle + (j + k) * step) * order
+    const b = load8(needle + (ms + k) * step) * order
     if (a < b) {
       j += k
       k = 1
