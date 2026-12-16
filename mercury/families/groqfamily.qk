@@ -4,14 +4,14 @@ function choose(model: string): route.Target | null {
   switch (id) {
     case "llama-3.1-8b-instant":
     case "llama-3.3-70b-versatile":
-      variant = "noeffort"
+      variant = "noeffort+noimage"
     case "openai/gpt-oss-120b":
     case "openai/gpt-oss-20b":
-      variant = "low+medium+high"
+      variant = "noimage+low+medium+high"
     case "meta-models/muse-spark-open":
       variant = "parsed+low+medium+high+xhigh"
     case "minimaxai/minimax-m2.7":
-      variant = "parsed+replay+noeffort"
+      variant = "parsed+replay+noeffort+noimage"
     case "qwen/qwen3.8-27b":
       variant = "parsed+none+low+medium+high"
     default:
