@@ -2,9 +2,12 @@ function collect(t: schema.Tree): schema.Table {
   let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], error: "" }
   for (let id = 0; id < t.nodes.length; id += 1) {
     b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
+    if (t.nodes[id].tag == tag.FIELD && !b.fields.has(t.nodes[id].text)) {
+      b.fields.set(t.nodes[id].text, b.fields.size + 1)
+    }
   }
   for (const root of t.roots) {
-    declare(t, b, root)
+    b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
   return b
 }
@@ -14,28 +17,32 @@ function moduleOf(t: schema.Tree, id: int): string {
 }
 
 function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const spelling = t.nodes[id].text
+  const name = t.nodes[id].text
+  let space = s.module
   if (t.nodes[id].tag == tag.MEMBER) {
-    const space = t.nodes[ast.memberReceiver(t, id)].text
+    space = t.nodes[ast.memberReceiver(t, id)].text
     if (space.startsWith("rt_") && !s.module.startsWith("rt_")) {
       diag.reject(t, b, id, `write the value itself: only rt_ files name ${space}`)
       return ""
     }
-    return constant(t, b, id, typekey.named(space, spelling))
-  }
-  const local = s.names.get(spelling)
-  if (local == null) {
-    return constant(t, b, id, typekey.named(s.module, spelling))
-  }
-  b.byNode[local].used = true
-  b.byNode[id].ref = local
-  const narrowed = s.narrow.get(local)
-  if (narrowed == null) {
-    b.byNode[id].ty = b.byNode[local].ty
   } else {
-    b.byNode[id].ty = narrowed
+    const local = s.names.get(name)
+    if (local != null) {
+      b.byNode[id].ref = local
+      return b.byNode[local].ty
+    }
   }
-  return b.byNode[id].ty
+  const key = typekey.named(space, name)
+  const decl = symbol(t, b, id, key)
+  if (decl < 0) {
+    return ""
+  }
+  if (t.nodes[decl].tag != tag.GLOBAL) {
+    diag.reject(t, b, id, `${key} is not a value`)
+    return ""
+  }
+  b.byNode[id].ref = decl
+  return b.byNode[decl].ty
 }
 
 function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int {
@@ -46,53 +53,4 @@ function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int 
   }
   b.byNode[decl].used = true
   return decl
-}
-
-function constant(t: schema.Tree, mut b: schema.Table, id: int, key: string): string {
-  const decl = symbol(t, b, id, key)
-  if (decl < 0) {
-    return ""
-  }
-  if (t.nodes[decl].tag == tag.FN) {
-    diag.reject(t, b, id, `call ${key}: a function is not a value`)
-    return ""
-  }
-  if (t.nodes[decl].tag == tag.TYPE_DECL) {
-    diag.reject(t, b, id, `write ${key} only where a type goes`)
-    return ""
-  }
-  b.byNode[id].ref = decl
-  b.byNode[id].target = key
-  b.byNode[id].ty = b.byNode[decl].ty
-  return b.byNode[id].ty
-}
-
-function declare(t: schema.Tree, mut b: schema.Table, root: int) {
-  const spelling = t.nodes[root].text
-  const key = typekey.named(moduleOf(t, root), spelling)
-  const earlier = b.symbols.get(key)
-  if (earlier != null) {
-    diag.reject(t, b, root, `rename ${spelling}: ${key} is also declared on line ${t.tokens[t.nodes[earlier].tok].line}`)
-    return
-  }
-  b.symbols.set(key, root)
-  if (t.nodes[root].tag != tag.TYPE_DECL) {
-    b.byNode[root].target = key
-    return
-  }
-  b.byNode[root].ty = key
-  for (const arm of ast.typeDeclArms(t, root)) {
-    b.byNode[arm].ty = key
-    let seen: Map<string, int> = new Map()
-    for (const field of ast.armFields(t, arm)) {
-      const name = t.nodes[field].text
-      if (seen.has(name)) {
-        diag.reject(t, b, field, `remove the second ${name} field`)
-      }
-      seen.set(name, field)
-      if (!b.fields.has(name)) {
-        b.fields.set(name, b.fields.size + 1)
-      }
-    }
-  }
 }

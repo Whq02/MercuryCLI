@@ -23,7 +23,6 @@ function write(body: int[], target: schema.Target): schema.Image {
   bytebuf.u64(out, size)
   bytebuf.u64(out, size)
   bytebuf.u64(out, arm ? 65536 : 4096)
-  bytebuf.pad(out, target.start)
   bytebuf.append(out, body)
   return { bytes: out, error: "" }
 }
