@@ -111,7 +111,8 @@ function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: 
   const message = decrypt(w, roots, ciphertext)
   const g = keccak.sha512([...message, ...h])
   const fallback = keccak.shake256([...z, ...ciphertext], 32)
-  const mask = (0 - differs(ciphertext, seal(w, roots, publicKey, message, g.slice(32, 64), matrix))) >> 63
+  let unused: int[] = []
+  const mask = (0 - seal(w, roots, publicKey, message, g.slice(32, 64), matrix, ciphertext, unused)) >> 63
   wipe(w)
   let key = g.slice(0, 32)
   for (let i = 0; i < 32; i += 1) {
@@ -143,17 +144,19 @@ function decrypt(mut w: int[], roots: int[], ciphertext: int[]): int[] {
 }
 
 function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[]): int[] {
-  return seal(w, roots, publicKey, message, r, [])
+  let out: int[] = []
+  seal(w, roots, publicKey, message, r, [], [], out)
+  return out
 }
 
-function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][]): int[] {
+function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][], check: int[], mut out: int[]): int {
   const rho = publicKey.slice(1152, 1184)
   const ready = matrix.length == 4 && matrix[3].length == 32 && differs(rho, matrix[3]) == 0
   for (let n = 0; n < 3; n += 1) {
     noise(w, n * 128, r, n)
     ntt(w, n * 128, roots)
   }
-  let out: int[] = []
+  let diff = 0
   for (let i = 0; i < 4; i += 1) {
     if (i < 3 && ready) {
       transpose(w, roots, matrix, i * 128)
@@ -170,26 +173,59 @@ function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: i
     invert(w, roots)
     noise(w, TEMP, r, 3 + i)
     if (i < 3) {
-      pack10(out, w)
+      diff |= pack10(out, w, check, i * 320)
+    } else if (check.length == 0) {
+      for (let j = 0; j < 128; j += 1) {
+        out.push(pack4(w, message, j))
+      }
     } else {
       for (let j = 0; j < 128; j += 1) {
-        const m = message[j >> 2] >> (2 * (j & 3))
-        const a = w[ACC + j] + w[TEMP + j]
-        const lo = compress((a & 65535) + (m & 1) * 1665, 4)
-        const hi = compress((a >> 32) + (m >> 1 & 1) * 1665, 4)
-        out.push(lo | hi << 4)
+        diff |= check[960 + j] ^ pack4(w, message, j)
       }
     }
   }
-  return out
+  return diff
+}
+
+function pack4(w: int[], message: int[], j: int): int {
+  const m = message[j >> 2] >> (2 * (j & 3))
+  const a = w[ACC + j] + w[TEMP + j]
+  const lo = compress((a & 65535) + (m & 1) * 1665, 4)
+  const hi = compress((a >> 32) + (m >> 1 & 1) * 1665, 4)
+  return lo | hi << 4
 }
 
 function workspace(): int[] {
-  let w: int[] = []
-  while (w.length < SIZE) {
-    w.push(0)
-  }
-  return w
+  return [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+  ]
 }
 
 function seedState(seed: int[], suffix: int, last: int): int[] {
@@ -565,21 +601,30 @@ function unpack10(mut w: int[], at: int, src: int[], offset: int) {
   }
 }
 
-function pack10(mut out: int[], mut w: int[]) {
+function pack10(mut out: int[], mut w: int[], check: int[], at: int): int {
   const by = 20642678
   const half = 1 << 25
+  const compare = check.length != 0
+  let diff = 0
+  let pos = at
   for (let i = 0; i < 128; i += 2) {
     const a = w[ACC + i] + w[TEMP + i]
     const b = w[ACC + i + 1] + w[TEMP + i + 1]
     const lo = (((a & 65535) * by + half) >> 26 & 1023) | (((a >> 32) * by + half) >> 26 & 1023) << 10
     const hi = (((b & 65535) * by + half) >> 26 & 1023) | (((b >> 32) * by + half) >> 26 & 1023) << 10
     const data = lo | hi << 20
-    out.push(data & 255)
-    out.push(data >> 8 & 255)
-    out.push(data >> 16 & 255)
-    out.push(data >> 24 & 255)
-    out.push(data >> 32)
+    if (compare) {
+      diff |= (check[pos] ^ data & 255) | (check[pos + 1] ^ data >> 8 & 255) | (check[pos + 2] ^ data >> 16 & 255) | (check[pos + 3] ^ data >> 24 & 255) | (check[pos + 4] ^ data >> 32)
+      pos += 5
+    } else {
+      out.push(data & 255)
+      out.push(data >> 8 & 255)
+      out.push(data >> 16 & 255)
+      out.push(data >> 24 & 255)
+      out.push(data >> 32)
+    }
   }
+  return diff
 }
 
 function wipe(mut w: int[]) {
