@@ -1,11 +1,47 @@
 function make(h: int, shape: int): int {
+  const ptr = rt_heap.alloc(h, rt_layout.FIELDS + load(shape) * 8)
+  store(ptr + rt_layout.SHAPE, shape)
+  return ptr
 }
 
 function get(ptr: int, key: int): int {
+  return load(ptr + rt_layout.FIELDS + slot(ptr, key) * 8)
 }
 
 function set(ptr: int, key: int, value: int): int {
+  return put(ptr, slot(ptr, key), value)
 }
 
 function copy(h: int, ptr: int): int {
+  const shape = load(ptr + rt_layout.SHAPE)
+  const out = make(h, shape)
+  let i = 0
+  while (i < load(shape)) {
+    put(out, i, load(ptr + rt_layout.FIELDS + i * 8))
+    i += 1
+  }
+  return out
+}
+
+function slot(ptr: int, key: int): int {
+  if (ptr == 0) {
+    return rt_fail.stop(2)
+  }
+  const shape = load(ptr + rt_layout.SHAPE)
+  let i = 0
+  while (i < load(shape)) {
+    if (load(shape + 8 + i * 16) == key) {
+      return i
+    }
+    i += 1
+  }
+  return rt_fail.stop(6)
+}
+
+function put(ptr: int, i: int, value: int): int {
+  if (load(load(ptr + rt_layout.SHAPE) + 16 + i * 16) != 0) {
+    rt_share.mark(value)
+  }
+  store(ptr + rt_layout.FIELDS + i * 8, value)
+  return 0
 }
