@@ -1,0 +1,34 @@
+type Mail = { rows: crew.Line[], stopping: bool }
+
+let closing: Map<string, bool> = new Map()
+
+door function read(name: string): Mail uses files {
+  return { rows: crew.lines(crew.board(name)), stopping: closing.has(name) }
+}
+
+door function close(name: string) {
+  closing.set(name, true)
+}
+
+door function write(line: crew.Line): bool uses files, screen {
+  if (line.kind == "stop") {
+    closing.set(line.to, true)
+  } else if (line.from == crew.LEAD && line.kind == "ask") {
+    closing.delete(line.to)
+  }
+  const path = crew.board(line.to)
+  try {
+    let before = ""
+    try {
+      before = files.readIn(".", path)
+    } catch (e: NotFound) {
+      before = ""
+    }
+    const row = `{"from":${crew.quoted(line.from)},"to":${crew.quoted(line.to)},"kind":${crew.quoted(line.kind)},"text":${crew.quoted(line.text)}}\n`
+    files.writeIn(".", path, before + row)
+    return true
+  } catch (e: NotFound | Denied) {
+    screen.error(`cannot post to ${path}`)
+    return false
+  }
+}

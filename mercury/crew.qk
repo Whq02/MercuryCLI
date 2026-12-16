@@ -165,7 +165,9 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   }
   const made = kept ? `seat ${name} keeps its copy in ${HOME}/${name}/work.` : worktree.make(args)
   const start = lines(board(name)).length
-  write(name, { from: LEAD, to: name, kind: "ask", text: task })
+  if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
+    fail tools.Refused { why: `cannot launch ${name}: its board is not writable` }
+  }
   crew.seats.push({ name, job: spawn seat(crew.target, crew.selector, name, crew.allowed, start) })
   return `launched seat ${name}: ${made} Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
 }
@@ -182,7 +184,13 @@ function send(args: Map<string, json.Value>, crew: Crew): string uses files, scr
   if (crew.name == LEAD ? running(crew, to) < 0 : to != LEAD && !open(to)) {
     fail tools.Refused { why: `no seat ${to} is running` }
   }
-  write(to, { from: crew.name, to, kind, text: tools.field(args, "text") })
+  const text = tools.field(args, "text")
+  if (text == "") {
+    fail tools.Refused { why: "give a message to post" }
+  }
+  if (!mailbox.write({ from: crew.name, to, kind, text })) {
+    fail tools.Refused { why: `cannot post to ${to}: its board is not writable` }
+  }
   return `posted to ${to}`
 }
 
@@ -225,13 +233,18 @@ function stop(name: string, mut crew: Crew): string uses files, screen fails too
   }
   const job = crew.seats[at].job
   crew.seats = crew.seats.slice(0, at).concat(crew.seats.slice(at + 1))
-  write(name, { from: LEAD, to: name, kind: "stop", text: "stop after this turn" })
+  let posted = false
+  try {
+    posted = mailbox.write({ from: LEAD, to: name, kind: "stop", text: "stop after this turn" })
+  } catch (e: Interrupted) {
+    mailbox.close(name)
+  }
   try {
     await job
   } catch (e: shell.NotStarted) {
     return `stopped seat ${name}: a command of its could not start`
   }
-  return `stopped seat ${name}: its copy and board are kept`
+  return posted ? `stopped seat ${name}: its copy and board are kept` : `stopped seat ${name}: its stop could not be confirmed on the board`
 }
 
 function end(mut session: chat.Session) uses files, screen {
@@ -284,14 +297,6 @@ function quoted(text: string): string {
   return json.stringify({ kind: "string", string: text })
 }
 
-function write(name: string, line: Line) uses files, screen {
-  try {
-    files.append(board(name), `{"from":${quoted(line.from)},"to":${quoted(line.to)},"kind":${quoted(line.kind)},"text":${quoted(line.text)}}\n`)
-  } catch (e: NotFound | Denied) {
-    screen.error(`cannot post to ${e.path}`)
-  }
-}
-
 function lines(path: string): Line[] uses files {
   let found: Line[] = []
   try {
@@ -321,14 +326,12 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
   let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seats: [], seen: 0 } }
   let seen = start
   while (true) {
-    let found: Line[] = []
-    try {
-      found = lines(board(name))
-    } catch (e: Interrupted) {
-      found = []
+    const mail = mailbox.read(name) catch (e: Interrupted) {
+      continue
     }
+    const found = mail.rows
     let heardNow: string[] = []
-    let stopping = false
+    let stopping = mail.stopping
     for (let i = seen; i < found.length; i += 1) {
       if (found[i].to != name) {
         continue
@@ -349,7 +352,7 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
         screen.error(`seat ${name}: its turn stopped`)
       }
       try {
-        write(LEAD, { from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: report(request, status) })
+        mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: report(request, status) })
       } catch (e: Interrupted) {
         screen.error(`seat ${name}: its report was interrupted`)
       }
@@ -368,7 +371,7 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
 
 function goodbye(name: string): int uses files, screen {
   try {
-    write(LEAD, { from: name, to: LEAD, kind: "stopped", text: `seat ${name} stopped` })
+    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: `seat ${name} stopped` })
   } catch (e: Interrupted) {
     return goodbye(name)
   }
