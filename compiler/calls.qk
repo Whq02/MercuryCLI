@@ -1,2 +1,97 @@
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const known = methods.infer(t, b, s, id)
+  if (known != "") {
+    return known
+  }
+  const callee = ast.callCallee(t, id)
+  const name = t.nodes[callee].text
+  const runtime = s.module.startsWith("rt_")
+  let module = s.module
+  if (t.nodes[callee].tag == tag.MEMBER) {
+    module = t.nodes[ast.memberReceiver(t, callee)].text
+    if (module.startsWith("rt_") && !runtime) {
+      diag.reject(t, b, callee, "leave " + module + " to the compiler")
+      return ""
+    }
+  } else if (runtime) {
+    const code = intrinsic(name)
+    if (code != "") {
+      return machine(t, b, s, id, code)
+    }
+  }
+  const key = typekey.named(module, name)
+  const decl = bindings.symbol(t, b, callee, key)
+  if (decl < 0) {
+    return ""
+  }
+  if (t.nodes[decl].tag != tag.FN) {
+    diag.reject(t, b, callee, "call a function, " + key + " is not one")
+    return ""
+  }
+  const params = ast.paramsParameters(t, ast.fnParams(t, decl))
+  const args = ast.callArguments(t, id)
+  if (args.length != params.length) {
+    diag.reject(t, b, callee, "give " + key + " " + String(params.length) + " arguments")
+    return ""
+  }
+  let written: int[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    const param = params[i]
+    if (t.nodes[param].tag == tag.MUT_PARAM) {
+      if (place.writable(t, b, s, arg, true) != b.byNode[param].ty) {
+        diag.reject(t, b, arg, "pass a let or mut " + b.byNode[param].ty + " to " + t.nodes[param].text)
+      }
+      for (const other of written) {
+        if (other == b.byNode[arg].ref) {
+          diag.reject(t, b, arg, "pass " + t.nodes[arg].text + " to only one mut parameter")
+        }
+      }
+      written.push(b.byNode[arg].ref)
+    } else {
+      expressions.infer(t, b, s, arg, b.byNode[param].ty)
+    }
+  }
+  for (const local of written) {
+    s.narrow.delete(local)
+  }
+  b.byNode[id].target = key
+  b.byNode[id].ref = decl
+  return b.byNode[decl].ty
+}
+
+function intrinsic(name: string): string {
+  switch (name) {
+    case "load":
+      return builtin.LOAD
+    case "store":
+      return builtin.STORE
+    case "load8":
+      return builtin.LOAD8
+    case "store8":
+      return builtin.STORE8
+    case "syscall":
+      return builtin.SYSCALL
+  }
+  return ""
+}
+
+function machine(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): string {
+  const callee = ast.callCallee(t, id)
+  const args = ast.callArguments(t, id)
+  let count = 1
+  if (code == builtin.STORE || code == builtin.STORE8) {
+    count = 2
+  } else if (code == builtin.SYSCALL) {
+    count = 7
+  }
+  if (args.length != count) {
+    diag.reject(t, b, callee, "give " + t.nodes[callee].text + " " + String(count) + " int arguments")
+    return ""
+  }
+  for (const arg of args) {
+    expressions.infer(t, b, s, arg, typekey.INT)
+  }
+  b.byNode[id].target = code
+  return typekey.INT
 }
