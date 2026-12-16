@@ -7,7 +7,8 @@ const CURRENT = 16
 const ROOT = 24
 const SERIAL = 32
 const LIVE = 40
-const POOL = 48
+const PENDING = 48
+const POOL = 56
 
 const FRAME = 0
 const VALUE = 8
@@ -126,8 +127,9 @@ function launch(h: int, f: int, code: int, count: int, words: int, pc: int): int
 }
 
 function deliver(state: int, task: int, source: int): int {
-  store(task + FAULT, load(source + FAULT))
-  push(load(task + FRAME), load(source + VALUE))
+  const f = load(task + FRAME)
+  push(f, load(source + FAULT))
+  push(f, load(source + VALUE))
   return queue(state, task)
 }
 
@@ -157,46 +159,60 @@ function settle(state: int, task: int, value: int): int {
 }
 
 function complete(h: int, f: int, value: int): int {
+  return leave(h, f, 0, value)
+}
+
+function raise(h: int, f: int, failure: int): int {
+  return leave(h, f, failure, 0)
+}
+
+function leave(h: int, f: int, failure: int, value: int): int {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
   const parent = load(f + PARENT)
   recycle(state, f)
   if (parent == 0) {
+    store(task + FAULT, failure)
     return settle(state, task, value)
   }
   store(task + FRAME, parent)
+  push(parent, failure)
   push(parent, value)
   return queue(state, task)
 }
 
 function next(h: int): int {
   const state = load(h + STATE)
-  while (load(state + HEAD) != 0) {
-    const task = load(state + HEAD)
-    const rest = load(task + NEXT)
-    store(state + HEAD, rest)
-    if (rest == 0) {
-      store(state + TAIL, 0)
-    }
-    store(state + CURRENT, task)
-    if (load(task + FAULT) == 0) {
-      return load(task + FRAME)
-    }
-    settle(state, task, 0)
+  const task = load(state + HEAD)
+  if (task == 0) {
+    return 0
   }
-  return 0
+  const rest = load(task + NEXT)
+  store(state + HEAD, rest)
+  if (rest == 0) {
+    store(state + TAIL, 0)
+  }
+  store(state + CURRENT, task)
+  return load(task + FRAME)
 }
 
-function door(h: int, operation: int, a: int, b: int): int {
+function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   if (state == 0) {
     return rt_door.perform(h, operation, a, b)
   }
-  return rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
+  const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
+  const pending = load(state + PENDING)
+  if (pending != 0) {
+    store(state + PENDING, 0)
+    const lost = fault(pending)
+    fail Interrupted { door: lost.door, call: lost.call }
+  }
+  return result
 }
 
 function interrupt(h: int, operation: int): int {
-  store(load(load(h + STATE) + CURRENT) + FAULT, operation)
+  store(load(h + STATE) + PENDING, operation)
   return 0
 }
 
@@ -226,8 +242,19 @@ function fault(operation: int): Interrupted {
       return { door: "clock", call: "now" }
     case 12:
       return { door: "clock", call: "sleep" }
+    case 15:
+      return { door: "screen", call: "write" }
   }
   return { door: "unknown", call: String(operation) }
+}
+
+function outcome(h: int): int {
+  return load(load(load(h + STATE) + ROOT) + FAULT)
+}
+
+function report(lost: Interrupted): int uses screen {
+  screen.error(`Interrupted: outcome unknown for ${lost.door}.${lost.call}`)
+  return 70
 }
 
 function finish(h: int): int uses screen {
@@ -237,12 +264,6 @@ function finish(h: int): int uses screen {
   store(h + STATE, 0)
   if (load(state + LIVE) != 0) {
     screen.error("job deadlock")
-    return 70
-  }
-  const failure = load(root + FAULT)
-  if (failure != 0) {
-    const lost = fault(failure)
-    screen.error(`Interrupted: outcome unknown for ${lost.door}.${lost.call}`)
     return 70
   }
   return load(root + VALUE)

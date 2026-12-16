@@ -23,7 +23,7 @@ function lower(t: schema.Tree, mut functions: schema.Piece[]) {
   }
   for (const piece of functions) {
     if (codes.has(piece.name)) {
-      sizes.set(piece.name, piece.slots + depths(piece)[piece.ops.length] + 1)
+      sizes.set(piece.name, piece.slots + depths(piece)[piece.ops.length] + 2)
     }
   }
   for (let i = 0; i < functions.length; i += 1) {
@@ -31,7 +31,7 @@ function lower(t: schema.Tree, mut functions: schema.Piece[]) {
       functions[i] = step(functions[i], codes, sizes)
     }
   }
-  functions.push(driver(codes, at(sizes, "main.main"), jobemit.fingerprint(t)))
+  functions.push(driver(t, codes, at(sizes, "main.main")))
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>): bool {
@@ -66,6 +66,7 @@ function shift(op: schema.Op): int {
     case opcode.ZERO:
     case opcode.BINARY:
     case opcode.RETURN:
+    case opcode.RAISE:
       return -1
     case opcode.PUT:
       return -2
@@ -95,6 +96,9 @@ function depths(p: schema.Piece): int[] {
     }
     if (op.code == opcode.JUMP || op.code == opcode.ZERO) {
       known.set(op.n, depth)
+    }
+    if (op.code == opcode.CHECK && op.n >= 0) {
+      known.set(op.n, 1)
     }
   }
   before.push(peak)
@@ -130,6 +134,31 @@ function pause(mut q: schema.Piece, mut stops: int[], call: string, argc: int) {
   ilist.here(q, stops[stops.length - 1])
 }
 
+function quit(mut q: schema.Piece, call: string) {
+  ilist.heap(q)
+  ilist.swap(q)
+  ilist.load(q, 0)
+  ilist.swap(q)
+  ilist.call(q, call, 3)
+  ilist.finish(q)
+}
+
+function settle(mut q: schema.Piece, words: int, below: int, handler: int) {
+  if (handler >= 0) {
+    const fine = ilist.label(q)
+    cell(q, words - below - 1)
+    ilist.read(q)
+    ilist.dup(q)
+    ilist.zero(q, fine)
+    ilist.jump(q, handler)
+    ilist.here(q, fine)
+    ilist.drop(q)
+  }
+  unpark(q, words, below)
+  cell(q, words - below - 2)
+  ilist.read(q)
+}
+
 function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
   if (low == high) {
     ilist.jump(q, stops[low])
@@ -151,6 +180,8 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
   const words = at(sizes, p.name)
   let q: schema.Piece = { name: p.name + "#", argc: 1, slots: 2, ops: [], labels: p.labels, breaks: [], continues: [], handlers: [] }
   const pick = ilist.label(q)
+  const exit = ilist.label(q)
+  let raised = false
   let stops: int[] = [ilist.label(q)]
   ilist.jump(q, pick)
   ilist.here(q, stops[0])
@@ -158,6 +189,14 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
     const op = p.ops[i]
     const depth = levels[i]
     const to = op.code == "spawn" ? "rt_job.launch" : op.code == opcode.CALL && codes.has(op.text) ? "rt_job.enter" : ""
+    let handler = -1
+    if ((op.code == opcode.CALL || op.code == "await") && p.ops[i + 1].code == opcode.CHECK) {
+      handler = p.ops[i + 1].n < 0 ? exit : p.ops[i + 1].n
+      i += 1
+    }
+    if (handler == exit || op.code == opcode.RAISE) {
+      raised = true
+    }
     if (to != "") {
       park(q, words, depth)
       cell(q, -1)
@@ -169,7 +208,11 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
       ilist.number(q, op.n)
       ilist.number(q, at(sizes, op.text))
       pause(q, stops, to, 6)
-      unpark(q, words, depth - op.n + 1)
+      if (op.code == "spawn") {
+        unpark(q, words, depth - op.n + 1)
+      } else {
+        settle(q, words, depth - op.n, handler)
+      }
     } else if (op.code == "await") {
       ilist.save(q, 1)
       park(q, words, depth - 1)
@@ -180,7 +223,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
       ilist.load(q, 0)
       ilist.load(q, 1)
       pause(q, stops, "rt_job.join", 4)
-      unpark(q, words, depth)
+      settle(q, words, depth - 1, handler)
     } else if (op.code == opcode.LOAD) {
       cell(q, op.n)
       ilist.read(q)
@@ -191,14 +234,14 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
     } else if (op.code == opcode.ADDR) {
       cell(q, op.n)
     } else if (op.code == opcode.RETURN) {
-      ilist.heap(q)
-      ilist.swap(q)
-      ilist.load(q, 0)
-      ilist.swap(q)
-      ilist.call(q, "rt_job.complete", 3)
-      ilist.finish(q)
+      quit(q, "rt_job.complete")
+    } else if (op.code == opcode.RAISE) {
+      ilist.jump(q, exit)
     } else {
       q.ops.push(op)
+      if (handler >= 0) {
+        ilist.check(q, handler)
+      }
       if (op.code == opcode.CALL && op.text == "rt_door.call") {
         park(q, words, depth - 3)
         ilist.heap(q)
@@ -208,6 +251,10 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
       }
     }
   }
+  if (raised) {
+    ilist.here(q, exit)
+    quit(q, "rt_job.raise")
+  }
   ilist.here(q, pick)
   cell(q, -3)
   ilist.read(q)
@@ -216,14 +263,14 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
   return q
 }
 
-function driver(codes: Map<string, int>, words: int, program: int): schema.Piece {
+function driver(t: schema.Tree, codes: Map<string, int>, words: int): schema.Piece {
   let q: schema.Piece = { name: "main.main", argc: 1, slots: 2, ops: [], labels: 0, breaks: [], continues: [], handlers: [] }
   const top = ilist.label(q)
   const done = ilist.label(q)
   let stops: int[] = []
   ilist.heap(q)
   ilist.load(q, 0)
-  ilist.number(q, program)
+  ilist.number(q, jobemit.fingerprint(t))
   ilist.number(q, at(codes, "main.main"))
   ilist.number(q, words)
   ilist.call(q, "rt_job.begin", 5)
@@ -248,8 +295,6 @@ function driver(codes: Map<string, int>, words: int, program: int): schema.Piece
   ilist.save(q, 1)
   route(q, stops, 0, stops.length - 1)
   ilist.here(q, done)
-  ilist.heap(q)
-  ilist.call(q, "rt_job.finish", 1)
-  ilist.finish(q)
+  jobemit.finish(t, q)
   return q
 }

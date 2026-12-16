@@ -106,6 +106,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
     ilist.number(p, 0)
   }
   runtime(p, "rt_door", "call", 4)
+  ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
 }
 
 function runtime(mut p: schema.Piece, module: string, name: string, argc: int) {

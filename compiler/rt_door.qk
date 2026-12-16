@@ -5,7 +5,7 @@ const PRINT = 4
 const ERROR = 5
 const RANDOM = 6
 
-function call(h: int, operation: int, a: int, b: int): int {
+function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
   return rt_job.door(h, operation, a, b)
 }
 

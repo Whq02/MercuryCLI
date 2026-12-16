@@ -46,7 +46,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   if (shape != NAMED) {
     return spelling
   }
-  const qualified = spelling.indexOf(".") < 0 ? named(module, spelling) : spelling
+  const qualified = spelling == "Interrupted" ? "rt_job.Interrupted" : spelling.indexOf(".") < 0 ? named(module, spelling) : spelling
   const decl = bindings.symbol(t, b, id, qualified)
   if (decl < 0) {
     return ""

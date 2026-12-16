@@ -38,7 +38,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     }
     ilist.call(p, target, args.length)
-    if (ast.fnFailures(t, fn).length > 0) {
+    if (ast.fnFailures(t, fn).length > 0 || ast.doorsDoorNames(t, ast.fnDoors(t, fn)).length > 0) {
       ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
     }
   }

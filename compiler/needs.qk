@@ -5,6 +5,9 @@ function check(t: schema.Tree, mut b: schema.Table) {
       for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, root))) {
         allowed.set(t.nodes[door].text, true)
       }
+      if (ast.doorsDoorNames(t, ast.fnDoors(t, root)).length > 0) {
+        allowed.set("rt_job.Interrupted", true)
+      }
       for (const failed of ast.fnFailures(t, root)) {
         allowed.set(b.byNode[failed].ty, true)
       }

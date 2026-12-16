@@ -9,7 +9,10 @@ const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const RANDOM = 6
+const KNOWN = 0x987e
+const WORD = 0x1040
+const SCALAR = 0x800
+const QUIET = 0x1842
 
 function begin(h: int, args: int, program: int): int {
   const count = load(args + layout.LENGTH)
@@ -53,7 +56,7 @@ function begin(h: int, args: int, program: int): int {
       return users(h, past)
     }
     if (length == 0 || length >= 16) {
-      append(j, head, size)
+      append(j, head, size, 0)
       return users(h, head)
     }
   }
@@ -61,8 +64,11 @@ function begin(h: int, args: int, program: int): int {
 }
 
 function call(h: int, task: int, operation: int, a: int, b: int): int {
+  if ((operation & 15) != operation || marks(KNOWN, operation) == 0) {
+    return stop(0x203a64726f636572, 0x206e776f6e6b6e75, 0xa726f6f64, 21)
+  }
   const j = load(h + STATE)
-  const first = operation == RANDOM ? rt_heap.box(h, a) : a
+  const first = marks(WORD, operation) != 0 ? rt_heap.box(h, a) : a
   const size = 40 + span(first) + span(b)
   const ask = rt_heap.alloc(h, size)
   store(ask, size + ASK)
@@ -71,13 +77,14 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
   put(put(ask + 32, first), b)
   const past = take(j)
   if (past == 0) {
-    append(j, ask, size)
+    append(j, ask, size, 1 - marks(QUIET, operation))
     const result = rt_door.perform(h, operation, a, b)
-    const most = 24 + span(result)
+    const kept = (result < 0 || marks(SCALAR, operation) != 0) ? rt_heap.box(h, result) : result
+    const most = 24 + span(kept)
     const answer = rt_heap.alloc(h, most)
     store(answer, most + ANSWER)
-    put(answer + 16, result)
-    append(j, answer, most)
+    put(answer + 16, kept)
+    append(j, answer, most, 0)
     return result
   }
   if (!same(past, ask, size)) {
@@ -85,19 +92,26 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
   }
   const after = take(j)
   if (after != 0 && (load(after) & 7) == ANSWER) {
-    return get(h, after + 16, after + ((load(after) >> 3) << 3) - 8)
+    const end = after + ((load(after) >> 3) << 3) - 8
+    return (load(after + 16) == 3 && end - after >= 32) ? load(after + 24) : get(h, after + 16, end)
   }
   if (after == 0) {
     const lost = rt_heap.alloc(h, 24)
     store(lost, 24 + LOST)
-    append(j, lost, 24)
+    append(j, lost, 24, 0)
   }
   rt_job.interrupt(h, operation)
   return 0
 }
 
 function close(h: int): int {
-  return rt_os.close(load(load(h + STATE) + FD))
+  const fd = load(load(h + STATE) + FD)
+  rt_os.jobSync(fd)
+  return rt_os.close(fd)
+}
+
+function marks(set: int, operation: int): int {
+  return (set >> operation) & 1
 }
 
 function take(j: int): int {
@@ -120,7 +134,7 @@ function take(j: int): int {
   return at
 }
 
-function append(j: int, frame: int, size: int): int {
+function append(j: int, frame: int, size: int, flush: int): int {
   const fd = load(j + FD)
   const at = load(j + AT)
   const last = frame + size - 8
@@ -130,7 +144,7 @@ function append(j: int, frame: int, size: int): int {
   store(last, fold(seal, frame + 16, last))
   store(j + CHAIN, load(last))
   store(j + LIMIT, at)
-  if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || rt_os.jobSync(fd) != 0) {
+  if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || (flush != 0 && rt_os.jobSync(fd) != 0)) {
     return stop(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
   }
   return 0

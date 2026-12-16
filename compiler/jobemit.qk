@@ -3,6 +3,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
     p.ops.push({ code: "await", n: 0, text: "" })
+    ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
     emitexpr.shared(p, b.byNode[id].ty)
     return
   }
@@ -32,4 +33,34 @@ function fingerprint(t: schema.Tree): int {
     }
   }
   return bits
+}
+
+function finish(t: schema.Tree, mut p: schema.Piece) {
+  const ok = ilist.label(p)
+  const other = ilist.label(p)
+  const result = ilist.temp(p)
+  ilist.heap(p)
+  ilist.call(p, "rt_job.outcome", 1)
+  ilist.save(p, result)
+  ilist.heap(p)
+  ilist.call(p, "rt_job.finish", 1)
+  ilist.load(p, result)
+  ilist.zero(p, ok)
+  ilist.drop(p)
+  ilist.load(p, result)
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Interrupted" && bindings.moduleOf(t, root) == "rt_job") {
+      ilist.dup(p)
+      ilist.read(p)
+      ilist.shape(p, ast.typeDeclArms(t, root)[0])
+      ilist.binary(p, "==")
+      ilist.zero(p, other)
+      ilist.call(p, "rt_job.report", 1)
+      ilist.finish(p)
+    }
+  }
+  ilist.here(p, other)
+  ilist.raise(p)
+  ilist.here(p, ok)
+  ilist.finish(p)
 }
