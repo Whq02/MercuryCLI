@@ -201,10 +201,10 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.STRING, builtin.JOIN, typekey.STRING))
       case "sort":
         const order = typekey.plain(t, b, item)
-        if (!typekey.scalar(order) && order != typekey.STRING) {
-          diag.reject(t, b, id, "call sort on an int, bool or string list")
+        if (ast.callArguments(t, id).length == 0 && !typekey.scalar(order) && order != typekey.STRING) {
+          diag.reject(t, b, id, `pass sort a comparator (a, b) => int to order ${item} items`)
         }
-        return apply(t, b, s, id, name, [], builtin.SORT, ty)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.callable({ params: [item, item], result: typekey.INT, doors: [], failures: [] }), builtin.SORT, ty))
       case "indexOf":
         compared(t, b, id, name, ty)
         return overloads.resolve(t, b, s, id, overloads.optional(name, [item], typekey.INT, builtin.POSITION, typekey.INT))

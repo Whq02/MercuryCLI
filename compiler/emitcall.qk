@@ -42,7 +42,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.data(p, t.nodes[args[0]].text)
   } else if (target == closures.ARROW) {
     closures.emit(t, b, p, id)
-  } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL) {
+  } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL || target == builtin.INVOKE) {
     for (const arg of args) {
       emitexpr.value(t, b, p, arg)
     }

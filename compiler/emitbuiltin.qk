@@ -238,13 +238,18 @@ function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = receiver(t, id)
   const owned = emitcall.root(t, b, list) >= 0 ? 1 : 0
   ilist.heap(p)
+  if (ast.callArguments(t, id).length == 0) {
+    ilist.number(p, 0)
+  }
+  operands(t, b, p, id)
   if (owned == 1) {
     emitwrite.mutable(t, b, p, list)
   } else {
     subject(t, b, p, id)
   }
+  ilist.swap(p)
   ilist.number(p, owned)
-  runtime(p, "rt_sequence", "sort", 3)
+  runtime(p, "rt_sequence", "sort", 4)
 }
 
 function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row: layout.Door) {

@@ -99,6 +99,8 @@ function intrinsic(name: string): string {
       return builtin.SYSCALL
     case "literal":
       return builtin.LITERAL
+    case "invoke":
+      return builtin.INVOKE
   }
   return ""
 }
@@ -120,6 +122,8 @@ function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     count = 2
   } else if (code == builtin.SYSCALL) {
     count = args.length > 12 ? 12 : args.length < 7 ? 7 : args.length
+  } else if (code == builtin.INVOKE) {
+    count = args.length < 2 ? 2 : args.length
   }
   if (args.length != count) {
     diag.reject(t, b, callee, "give " + t.nodes[callee].text + " " + String(count) + " int arguments")

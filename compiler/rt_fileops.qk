@@ -27,7 +27,7 @@ function gather(h: int, path: int, state: int): int {
 function pack(h: int, items: int, size: int): int {
   const count = load(items + layout.LENGTH)
   const data = load(items + layout.DATA)
-  rt_sequence.order(h, data, count, 1)
+  rt_sequence.order(h, data, count, 0, 1)
   const packed = rt_text.make(h, size)
   let at = packed + layout.TEXT
   for (let i = 0; i < count; i += 1) {

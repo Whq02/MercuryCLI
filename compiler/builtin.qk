@@ -49,6 +49,7 @@ const LOAD8 = "#load8"
 const STORE8 = "#store8"
 const SYSCALL = "#syscall"
 const LITERAL = "#literal"
+const INVOKE = "#invoke"
 
 const BOX = "box"
 const UNBOX = "unbox"
