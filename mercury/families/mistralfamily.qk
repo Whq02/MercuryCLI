@@ -35,5 +35,5 @@ function choose(model: string): route.Target | null {
     default:
       return null
   }
-  return { family: "mistral", wire: "completions", host: "api.mistral.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: variant }
+  return { family: "mistral", wire: "completions", host: "api.mistral.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+" + variant }
 }
