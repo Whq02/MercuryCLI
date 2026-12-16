@@ -1,6 +1,6 @@
 const WORD = 58
 const MASK = 0x3ffffffffffffff
-const BLOCK = 6
+const BLOCK = 9
 const SHIFT = 6
 const HALF = 29
 const HALF_MASK = 0x1fffffff
@@ -72,175 +72,204 @@ function convert(mut w: int[], x: int, size: int, top: int) {
 }
 
 function multiply(mut w: int[], y: int, size: int, factor: int) {
+  let sum = 0
+  let carry = 0
+  let high = 0
+  let a0 = 0
+  let a1 = 0
+  let a2 = 0
+  let a3 = 0
+  let a4 = 0
+  let a5 = 0
+  let a6 = 0
+  let a7 = 0
+  let a8 = 0
+  let j = 0
+  let pos = 0
   const x = size + size
-  for (let i = 0; i < size; i += BLOCK) {
-    let sum = w[size]
-    let carry = w[size + 1]
-    let n0 = w[0]
-    let n1 = w[1]
-    let n2 = w[2]
-    let n3 = w[3]
-    let n4 = w[4]
-    let n5 = w[5]
-    const diagonal = y == x ? i : 0
-    const first = diagonal == 0 ? -1 : 0
-    let x0 = w[x] & first
-    let x1 = w[x + 1] & first
-    let x2 = w[x + 2] & first
-    let x3 = w[x + 3] & first
-    let x4 = w[x + 4] & first
-    let x5 = w[x + 5] & first
-    const d0 = w[y + i]
-    const hd0 = d0 << SHIFT
-    const d1 = w[y + i + 1]
-    const hd1 = d1 << SHIFT
-    const d2 = w[y + i + 2]
-    const hd2 = d2 << SHIFT
-    const d3 = w[y + i + 3]
-    const hd3 = d3 << SHIFT
-    const d4 = w[y + i + 4]
-    const hd4 = d4 << SHIFT
-    const d5 = w[y + i + 5]
-    const hd5 = d5 << SHIFT
-    sum += (x0 * d0 & MASK)
-    const q0 = sum * factor & MASK
-    const hq0 = q0 << SHIFT
-    sum += (n0 * q0 & MASK)
-    carry += umulh(x0, hd0) + umulh(n0, hq0) + (sum >> WORD)
-    sum = (x1 * d0 & MASK) + (n1 * q0 & MASK) + (x0 * d1 & MASK) + carry
-    const q1 = sum * factor & MASK
-    const hq1 = q1 << SHIFT
-    sum += (n0 * q1 & MASK)
-    carry = umulh(x1, hd0) + umulh(n1, hq0) + umulh(x0, hd1) + umulh(n0, hq1) + (sum >> WORD)
-    sum = w[size + 2] + (x2 * d0 & MASK) + (n2 * q0 & MASK) + (x1 * d1 & MASK) + (n1 * q1 & MASK) + (x0 * d2 & MASK) + carry
-    const q2 = sum * factor & MASK
-    const hq2 = q2 << SHIFT
-    sum += (n0 * q2 & MASK)
-    carry = umulh(x2, hd0) + umulh(n2, hq0) + umulh(x1, hd1) + umulh(n1, hq1) + umulh(x0, hd2) + umulh(n0, hq2) + (sum >> WORD)
-    sum = w[size + 3] + (x3 * d0 & MASK) + (n3 * q0 & MASK) + (x2 * d1 & MASK) + (n2 * q1 & MASK) + (x1 * d2 & MASK) +
-        (n1 * q2 & MASK) + (x0 * d3 & MASK) + carry
-    const q3 = sum * factor & MASK
-    const hq3 = q3 << SHIFT
-    sum += (n0 * q3 & MASK)
-    carry = umulh(x3, hd0) + umulh(n3, hq0) + umulh(x2, hd1) + umulh(n2, hq1) + umulh(x1, hd2) + umulh(n1, hq2) + umulh(x0, hd3) +
-        umulh(n0, hq3) + (sum >> WORD)
-    sum = w[size + 4] + (x4 * d0 & MASK) + (n4 * q0 & MASK) + (x3 * d1 & MASK) + (n3 * q1 & MASK) + (x2 * d2 & MASK) +
-        (n2 * q2 & MASK) + (x1 * d3 & MASK) + (n1 * q3 & MASK) + (x0 * d4 & MASK) + carry
-    const q4 = sum * factor & MASK
-    const hq4 = q4 << SHIFT
-    sum += (n0 * q4 & MASK)
-    carry = umulh(x4, hd0) + umulh(n4, hq0) + umulh(x3, hd1) + umulh(n3, hq1) + umulh(x2, hd2) + umulh(n2, hq2) + umulh(x1, hd3) +
-        umulh(n1, hq3) + umulh(x0, hd4) + umulh(n0, hq4) + (sum >> WORD)
-    sum = w[size + 5] + (x5 * d0 & MASK) + (n5 * q0 & MASK) + (x4 * d1 & MASK) + (n4 * q1 & MASK) + (x3 * d2 & MASK) +
-        (n3 * q2 & MASK) + (x2 * d3 & MASK) + (n2 * q3 & MASK) + (x1 * d4 & MASK) + (n1 * q4 & MASK) + (x0 * d5 & MASK) + carry
-    const q5 = sum * factor & MASK
-    const hq5 = q5 << SHIFT
-    sum += (n0 * q5 & MASK)
-    carry = umulh(x5, hd0) + umulh(n5, hq0) + umulh(x4, hd1) + umulh(n4, hq1) + umulh(x3, hd2) + umulh(n3, hq2) + umulh(x2, hd3) +
-        umulh(n2, hq3) + umulh(x1, hd4) + umulh(n1, hq4) + umulh(x0, hd5) + umulh(n0, hq5) + (sum >> WORD)
-    let j = BLOCK
-    while (j < diagonal) {
-      const at = size + j
-      const b0 = w[j]
-      sum = w[at] + (b0 * q0 & MASK) + (n5 * q1 & MASK) + (n4 * q2 & MASK) + (n3 * q3 & MASK) + (n2 * q4 & MASK) + (n1 * q5 & MASK) + carry
-      w[at - 6] = sum & MASK
-      carry = umulh(b0, hq0) + umulh(n5, hq1) + umulh(n4, hq2) + umulh(n3, hq3) + umulh(n2, hq4) + umulh(n1, hq5) + (sum >> WORD)
-      const b1 = w[j + 1]
-      sum = w[at + 1] + (b1 * q0 & MASK) + (b0 * q1 & MASK) + (n5 * q2 & MASK) + (n4 * q3 & MASK) + (n3 * q4 & MASK) +
-          (n2 * q5 & MASK) + carry
-      w[at - 5] = sum & MASK
-      carry = umulh(b1, hq0) + umulh(b0, hq1) + umulh(n5, hq2) + umulh(n4, hq3) + umulh(n3, hq4) + umulh(n2, hq5) + (sum >> WORD)
-      const b2 = w[j + 2]
-      sum = w[at + 2] + (b2 * q0 & MASK) + (b1 * q1 & MASK) + (b0 * q2 & MASK) + (n5 * q3 & MASK) + (n4 * q4 & MASK) +
-          (n3 * q5 & MASK) + carry
-      w[at - 4] = sum & MASK
-      carry = umulh(b2, hq0) + umulh(b1, hq1) + umulh(b0, hq2) + umulh(n5, hq3) + umulh(n4, hq4) + umulh(n3, hq5) + (sum >> WORD)
-      n1 = n4
-      n2 = n5
-      n3 = b0
-      n4 = b1
-      n5 = b2
-      j += 3
-    }
-    const doubled = y == x ? 1 : 0
-    let lift = diagonal == 0 ? doubled : 0
-    while (j < size) {
-      const at = size + j
-      const pos = x + j
-      x0 = w[pos] << lift
-      n0 = w[j]
-      sum = w[at] + (x0 * d0 & MASK) + (n0 * q0 & MASK) + (x5 * d1 & MASK) + (n5 * q1 & MASK) + (x4 * d2 & MASK) + (n4 * q2 & MASK) +
-          (x3 * d3 & MASK) + (n3 * q3 & MASK) + (x2 * d4 & MASK) + (n2 * q4 & MASK) + (x1 * d5 & MASK) + (n1 * q5 & MASK) + carry
-      w[at - 6] = sum & MASK
-      carry = umulh(x0, hd0) + umulh(n0, hq0) + umulh(x5, hd1) + umulh(n5, hq1) + umulh(x4, hd2) + umulh(n4, hq2) + umulh(x3, hd3) +
-          umulh(n3, hq3) + umulh(x2, hd4) + umulh(n2, hq4) + umulh(x1, hd5) + umulh(n1, hq5) + (sum >> WORD)
-      x1 = w[pos + 1] << lift
-      n1 = w[j + 1]
-      sum = w[at + 1] + (x1 * d0 & MASK) + (n1 * q0 & MASK) + (x0 * d1 & MASK) + (n0 * q1 & MASK) + (x5 * d2 & MASK) +
-          (n5 * q2 & MASK) + (x4 * d3 & MASK) + (n4 * q3 & MASK) + (x3 * d4 & MASK) + (n3 * q4 & MASK) + (x2 * d5 & MASK) +
-          (n2 * q5 & MASK) + carry
-      w[at - 5] = sum & MASK
-      carry = umulh(x1, hd0) + umulh(n1, hq0) + umulh(x0, hd1) + umulh(n0, hq1) + umulh(x5, hd2) + umulh(n5, hq2) + umulh(x4, hd3) +
-          umulh(n4, hq3) + umulh(x3, hd4) + umulh(n3, hq4) + umulh(x2, hd5) + umulh(n2, hq5) + (sum >> WORD)
-      x2 = w[pos + 2] << lift
-      n2 = w[j + 2]
-      sum = w[at + 2] + (x2 * d0 & MASK) + (n2 * q0 & MASK) + (x1 * d1 & MASK) + (n1 * q1 & MASK) + (x0 * d2 & MASK) +
-          (n0 * q2 & MASK) + (x5 * d3 & MASK) + (n5 * q3 & MASK) + (x4 * d4 & MASK) + (n4 * q4 & MASK) + (x3 * d5 & MASK) +
-          (n3 * q5 & MASK) + carry
-      w[at - 4] = sum & MASK
-      carry = umulh(x2, hd0) + umulh(n2, hq0) + umulh(x1, hd1) + umulh(n1, hq1) + umulh(x0, hd2) + umulh(n0, hq2) + umulh(x5, hd3) +
-          umulh(n5, hq3) + umulh(x4, hd4) + umulh(n4, hq4) + umulh(x3, hd5) + umulh(n3, hq5) + (sum >> WORD)
-      x3 = w[pos + 3] << lift
-      n3 = w[j + 3]
-      sum = w[at + 3] + (x3 * d0 & MASK) + (n3 * q0 & MASK) + (x2 * d1 & MASK) + (n2 * q1 & MASK) + (x1 * d2 & MASK) +
-          (n1 * q2 & MASK) + (x0 * d3 & MASK) + (n0 * q3 & MASK) + (x5 * d4 & MASK) + (n5 * q4 & MASK) + (x4 * d5 & MASK) +
-          (n4 * q5 & MASK) + carry
-      w[at - 3] = sum & MASK
-      carry = umulh(x3, hd0) + umulh(n3, hq0) + umulh(x2, hd1) + umulh(n2, hq1) + umulh(x1, hd2) + umulh(n1, hq2) + umulh(x0, hd3) +
-          umulh(n0, hq3) + umulh(x5, hd4) + umulh(n5, hq4) + umulh(x4, hd5) + umulh(n4, hq5) + (sum >> WORD)
-      x4 = w[pos + 4] << lift
-      n4 = w[j + 4]
-      sum = w[at + 4] + (x4 * d0 & MASK) + (n4 * q0 & MASK) + (x3 * d1 & MASK) + (n3 * q1 & MASK) + (x2 * d2 & MASK) +
-          (n2 * q2 & MASK) + (x1 * d3 & MASK) + (n1 * q3 & MASK) + (x0 * d4 & MASK) + (n0 * q4 & MASK) + (x5 * d5 & MASK) +
-          (n5 * q5 & MASK) + carry
-      w[at - 2] = sum & MASK
-      carry = umulh(x4, hd0) + umulh(n4, hq0) + umulh(x3, hd1) + umulh(n3, hq1) + umulh(x2, hd2) + umulh(n2, hq2) + umulh(x1, hd3) +
-          umulh(n1, hq3) + umulh(x0, hd4) + umulh(n0, hq4) + umulh(x5, hd5) + umulh(n5, hq5) + (sum >> WORD)
-      x5 = w[pos + 5] << lift
-      n5 = w[j + 5]
-      sum = w[at + 5] + (x5 * d0 & MASK) + (n5 * q0 & MASK) + (x4 * d1 & MASK) + (n4 * q1 & MASK) + (x3 * d2 & MASK) +
-          (n3 * q2 & MASK) + (x2 * d3 & MASK) + (n2 * q3 & MASK) + (x1 * d4 & MASK) + (n1 * q4 & MASK) + (x0 * d5 & MASK) +
-          (n0 * q5 & MASK) + carry
-      w[at - 1] = sum & MASK
-      carry = umulh(x5, hd0) + umulh(n5, hq0) + umulh(x4, hd1) + umulh(n4, hq1) + umulh(x3, hd2) + umulh(n3, hq2) + umulh(x2, hd3) +
-          umulh(n2, hq3) + umulh(x1, hd4) + umulh(n1, hq4) + umulh(x0, hd5) + umulh(n0, hq5) + (sum >> WORD)
-      lift = doubled
+  const buf = size * 5
+  for (let row = 0; row < x; row += BLOCK) {
+    const reduce = row >= size
+    const square = !reduce && y == x
+    const i = reduce ? row - size : row
+    const at = y + i
+    const first = square ? i : 0
+    const input = reduce ? 0 : x
+    const out = buf + i + first
+    const start = input + first
+    const lift = square ? 1 : 0
+    a0 = w[start]
+    sum = w[out]
+    const d0 = reduce ? sum * factor & MASK : w[at]
+    const h0 = d0 << SHIFT
+    sum += a0 * d0
+    w[out] = sum & MASK
+    high = umulh(a0, h0)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a1 = w[start + 1]
+    sum = w[out + 1] + a1 * d0 + carry
+    const d1 = reduce ? sum * factor & MASK : w[at + 1]
+    const h1 = d1 << SHIFT
+    sum += a0 * d1
+    w[out + 1] = sum & MASK
+    high = umulh(a1, h0) + umulh(a0, h1)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a2 = w[start + 2]
+    sum = w[out + 2] + a2 * d0 + a1 * d1 + carry
+    const d2 = reduce ? sum * factor & MASK : w[at + 2]
+    const h2 = d2 << SHIFT
+    sum += a0 * d2
+    w[out + 2] = sum & MASK
+    high = umulh(a2, h0) + umulh(a1, h1) + umulh(a0, h2)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a3 = w[start + 3]
+    sum = w[out + 3] + a3 * d0 + a2 * d1 + a1 * d2 + carry
+    const d3 = reduce ? sum * factor & MASK : w[at + 3]
+    const h3 = d3 << SHIFT
+    sum += a0 * d3
+    w[out + 3] = sum & MASK
+    high = umulh(a3, h0) + umulh(a2, h1) + umulh(a1, h2) + umulh(a0, h3)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a4 = w[start + 4]
+    sum = w[out + 4] + a4 * d0 + a3 * d1 + a2 * d2 + a1 * d3 + carry
+    const d4 = reduce ? sum * factor & MASK : w[at + 4]
+    const h4 = d4 << SHIFT
+    sum += a0 * d4
+    w[out + 4] = sum & MASK
+    high = umulh(a4, h0) + umulh(a3, h1) + umulh(a2, h2) + umulh(a1, h3) + umulh(a0, h4)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a5 = w[start + 5]
+    sum = w[out + 5] + a5 * d0 + a4 * d1 + a3 * d2 + a2 * d3 + a1 * d4 + carry
+    const d5 = reduce ? sum * factor & MASK : w[at + 5]
+    const h5 = d5 << SHIFT
+    sum += a0 * d5
+    w[out + 5] = sum & MASK
+    high = umulh(a5, h0) + umulh(a4, h1) + umulh(a3, h2) + umulh(a2, h3) + umulh(a1, h4) + umulh(a0, h5)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a6 = w[start + 6]
+    sum = w[out + 6] + a6 * d0 + a5 * d1 + a4 * d2 + a3 * d3 + a2 * d4 + a1 * d5 + carry
+    const d6 = reduce ? sum * factor & MASK : w[at + 6]
+    const h6 = d6 << SHIFT
+    sum += a0 * d6
+    w[out + 6] = sum & MASK
+    high = umulh(a6, h0) + umulh(a5, h1) + umulh(a4, h2) + umulh(a3, h3) + umulh(a2, h4) + umulh(a1, h5) + umulh(a0, h6)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a7 = w[start + 7]
+    sum = w[out + 7] + a7 * d0 + a6 * d1 + a5 * d2 + a4 * d3 + a3 * d4 + a2 * d5 + a1 * d6 + carry
+    const d7 = reduce ? sum * factor & MASK : w[at + 7]
+    const h7 = d7 << SHIFT
+    sum += a0 * d7
+    w[out + 7] = sum & MASK
+    high = umulh(a7, h0) + umulh(a6, h1) + umulh(a5, h2) + umulh(a4, h3) + umulh(a3, h4) + umulh(a2, h5) + umulh(a1, h6) + umulh(a0, h7)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    a8 = w[start + 8]
+    sum = w[out + 8] + a8 * d0 + a7 * d1 + a6 * d2 + a5 * d3 + a4 * d4 + a3 * d5 + a2 * d6 + a1 * d7 + carry
+    const d8 = reduce ? sum * factor & MASK : w[at + 8]
+    const h8 = d8 << SHIFT
+    sum += a0 * d8
+    w[out + 8] = sum & MASK
+    high = umulh(a8, h0) + umulh(a7, h1) + umulh(a6, h2) + umulh(a5, h3) + umulh(a4, h4) + umulh(a3, h5) +
+        umulh(a2, h6) + umulh(a1, h7) + umulh(a0, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    j = start + BLOCK
+    pos = out + BLOCK
+    const stop = input + size
+    while (j < stop) {
+      a0 = w[j] << lift
+      sum = w[pos] + a0 * d0 + a8 * d1 + a7 * d2 + a6 * d3 + a5 * d4 + a4 * d5 + a3 * d6 + a2 * d7 + a1 * d8 + carry
+      w[pos] = sum & MASK
+      high = umulh(a0, h0) + umulh(a8, h1) + umulh(a7, h2) + umulh(a6, h3) + umulh(a5, h4) + umulh(a4, h5) +
+          umulh(a3, h6) + umulh(a2, h7) + umulh(a1, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a1 = w[j + 1] << lift
+      sum = w[pos + 1] + a1 * d0 + a0 * d1 + a8 * d2 + a7 * d3 + a6 * d4 + a5 * d5 + a4 * d6 + a3 * d7 + a2 * d8 + carry
+      w[pos + 1] = sum & MASK
+      high = umulh(a1, h0) + umulh(a0, h1) + umulh(a8, h2) + umulh(a7, h3) + umulh(a6, h4) + umulh(a5, h5) +
+          umulh(a4, h6) + umulh(a3, h7) + umulh(a2, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a2 = w[j + 2] << lift
+      sum = w[pos + 2] + a2 * d0 + a1 * d1 + a0 * d2 + a8 * d3 + a7 * d4 + a6 * d5 + a5 * d6 + a4 * d7 + a3 * d8 + carry
+      w[pos + 2] = sum & MASK
+      high = umulh(a2, h0) + umulh(a1, h1) + umulh(a0, h2) + umulh(a8, h3) + umulh(a7, h4) + umulh(a6, h5) +
+          umulh(a5, h6) + umulh(a4, h7) + umulh(a3, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a3 = w[j + 3] << lift
+      sum = w[pos + 3] + a3 * d0 + a2 * d1 + a1 * d2 + a0 * d3 + a8 * d4 + a7 * d5 + a6 * d6 + a5 * d7 + a4 * d8 + carry
+      w[pos + 3] = sum & MASK
+      high = umulh(a3, h0) + umulh(a2, h1) + umulh(a1, h2) + umulh(a0, h3) + umulh(a8, h4) + umulh(a7, h5) +
+          umulh(a6, h6) + umulh(a5, h7) + umulh(a4, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a4 = w[j + 4] << lift
+      sum = w[pos + 4] + a4 * d0 + a3 * d1 + a2 * d2 + a1 * d3 + a0 * d4 + a8 * d5 + a7 * d6 + a6 * d7 + a5 * d8 + carry
+      w[pos + 4] = sum & MASK
+      high = umulh(a4, h0) + umulh(a3, h1) + umulh(a2, h2) + umulh(a1, h3) + umulh(a0, h4) + umulh(a8, h5) +
+          umulh(a7, h6) + umulh(a6, h7) + umulh(a5, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a5 = w[j + 5] << lift
+      sum = w[pos + 5] + a5 * d0 + a4 * d1 + a3 * d2 + a2 * d3 + a1 * d4 + a0 * d5 + a8 * d6 + a7 * d7 + a6 * d8 + carry
+      w[pos + 5] = sum & MASK
+      high = umulh(a5, h0) + umulh(a4, h1) + umulh(a3, h2) + umulh(a2, h3) + umulh(a1, h4) + umulh(a0, h5) +
+          umulh(a8, h6) + umulh(a7, h7) + umulh(a6, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a6 = w[j + 6] << lift
+      sum = w[pos + 6] + a6 * d0 + a5 * d1 + a4 * d2 + a3 * d3 + a2 * d4 + a1 * d5 + a0 * d6 + a8 * d7 + a7 * d8 + carry
+      w[pos + 6] = sum & MASK
+      high = umulh(a6, h0) + umulh(a5, h1) + umulh(a4, h2) + umulh(a3, h3) + umulh(a2, h4) + umulh(a1, h5) +
+          umulh(a0, h6) + umulh(a8, h7) + umulh(a7, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a7 = w[j + 7] << lift
+      sum = w[pos + 7] + a7 * d0 + a6 * d1 + a5 * d2 + a4 * d3 + a3 * d4 + a2 * d5 + a1 * d6 + a0 * d7 + a8 * d8 + carry
+      w[pos + 7] = sum & MASK
+      high = umulh(a7, h0) + umulh(a6, h1) + umulh(a5, h2) + umulh(a4, h3) + umulh(a3, h4) + umulh(a2, h5) +
+          umulh(a1, h6) + umulh(a0, h7) + umulh(a8, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      a8 = w[j + 8] << lift
+      sum = w[pos + 8] + a8 * d0 + a7 * d1 + a6 * d2 + a5 * d3 + a4 * d4 + a3 * d5 + a2 * d6 + a1 * d7 + a0 * d8 + carry
+      w[pos + 8] = sum & MASK
+      high = umulh(a8, h0) + umulh(a7, h1) + umulh(a6, h2) + umulh(a5, h3) + umulh(a4, h4) + umulh(a3, h5) +
+          umulh(a2, h6) + umulh(a1, h7) + umulh(a0, h8)
+      carry = high + ((sum - (high << WORD)) >> WORD)
+      pos += BLOCK
       j += BLOCK
     }
-    sum = (x5 * d1 & MASK) + (n5 * q1 & MASK) + (x4 * d2 & MASK) + (n4 * q2 & MASK) + (x3 * d3 & MASK) + (n3 * q3 & MASK) +
-        (x2 * d4 & MASK) + (n2 * q4 & MASK) + (x1 * d5 & MASK) + (n1 * q5 & MASK) + carry
-    w[x - 6] = sum & MASK
-    carry = umulh(x5, hd1) + umulh(n5, hq1) + umulh(x4, hd2) + umulh(n4, hq2) + umulh(x3, hd3) + umulh(n3, hq3) + umulh(x2, hd4) +
-        umulh(n2, hq4) + umulh(x1, hd5) + umulh(n1, hq5) + (sum >> WORD)
-    sum = (x5 * d2 & MASK) + (n5 * q2 & MASK) + (x4 * d3 & MASK) + (n4 * q3 & MASK) + (x3 * d4 & MASK) + (n3 * q4 & MASK) +
-        (x2 * d5 & MASK) + (n2 * q5 & MASK) + carry
-    w[x - 5] = sum & MASK
-    carry = umulh(x5, hd2) + umulh(n5, hq2) + umulh(x4, hd3) + umulh(n4, hq3) + umulh(x3, hd4) + umulh(n3, hq4) + umulh(x2, hd5) +
-        umulh(n2, hq5) + (sum >> WORD)
-    sum = (x5 * d3 & MASK) + (n5 * q3 & MASK) + (x4 * d4 & MASK) + (n4 * q4 & MASK) + (x3 * d5 & MASK) + (n3 * q5 & MASK) + carry
-    w[x - 4] = sum & MASK
-    carry = umulh(x5, hd3) + umulh(n5, hq3) + umulh(x4, hd4) + umulh(n4, hq4) + umulh(x3, hd5) + umulh(n3, hq5) + (sum >> WORD)
-    sum = (x5 * d4 & MASK) + (n5 * q4 & MASK) + (x4 * d5 & MASK) + (n4 * q5 & MASK) + carry
-    w[x - 3] = sum & MASK
-    carry = umulh(x5, hd4) + umulh(n5, hq4) + umulh(x4, hd5) + umulh(n4, hq5) + (sum >> WORD)
-    sum = (x5 * d5 & MASK) + (n5 * q5 & MASK) + carry
-    w[x - 2] = sum & MASK
-    carry = umulh(x5, hd5) + umulh(n5, hq5) + (sum >> WORD)
-    w[x - 1] = carry
+    const end = buf + i + size
+    sum = w[end] + a8 * d1 + a7 * d2 + a6 * d3 + a5 * d4 + a4 * d5 + a3 * d6 + a2 * d7 + a1 * d8 + carry
+    w[end] = sum & MASK
+    high = umulh(a8, h1) + umulh(a7, h2) + umulh(a6, h3) + umulh(a5, h4) + umulh(a4, h5) + umulh(a3, h6) + umulh(a2, h7) + umulh(a1, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 1] + a8 * d2 + a7 * d3 + a6 * d4 + a5 * d5 + a4 * d6 + a3 * d7 + a2 * d8 + carry
+    w[end + 1] = sum & MASK
+    high = umulh(a8, h2) + umulh(a7, h3) + umulh(a6, h4) + umulh(a5, h5) + umulh(a4, h6) + umulh(a3, h7) + umulh(a2, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 2] + a8 * d3 + a7 * d4 + a6 * d5 + a5 * d6 + a4 * d7 + a3 * d8 + carry
+    w[end + 2] = sum & MASK
+    high = umulh(a8, h3) + umulh(a7, h4) + umulh(a6, h5) + umulh(a5, h6) + umulh(a4, h7) + umulh(a3, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 3] + a8 * d4 + a7 * d5 + a6 * d6 + a5 * d7 + a4 * d8 + carry
+    w[end + 3] = sum & MASK
+    high = umulh(a8, h4) + umulh(a7, h5) + umulh(a6, h6) + umulh(a5, h7) + umulh(a4, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 4] + a8 * d5 + a7 * d6 + a6 * d7 + a5 * d8 + carry
+    w[end + 4] = sum & MASK
+    high = umulh(a8, h5) + umulh(a7, h6) + umulh(a6, h7) + umulh(a5, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 5] + a8 * d6 + a7 * d7 + a6 * d8 + carry
+    w[end + 5] = sum & MASK
+    high = umulh(a8, h6) + umulh(a7, h7) + umulh(a6, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 6] + a8 * d7 + a7 * d8 + carry
+    w[end + 6] = sum & MASK
+    high = umulh(a8, h7) + umulh(a7, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    sum = w[end + 7] + a8 * d8 + carry
+    w[end + 7] = sum & MASK
+    high = umulh(a8, h8)
+    carry = high + ((sum - (high << WORD)) >> WORD)
+    w[end + 8] += carry
   }
-  for (let j = 0; j < size; j += 1) {
-    w[x + j] = w[size + j]
-    w[size + j] = 0
+  for (let i = 0; i < size; i += 1) {
+    w[x + i] = w[buf + size + i]
+    w[buf + size + i] = 0
   }
 }
 
@@ -258,11 +287,11 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
     all = all | b
     e = e << 8 | b
   }
-  const size = ((width * 8 + 3) / (BLOCK * WORD) + 1) * BLOCK
+  const size = ((width * 8 + 3) / (2 * BLOCK * WORD) + 1) * 2 * BLOCK
   const x = 2 * size
   const base = 3 * size
   const raw = 4 * size
-  let w = repeat(0, raw + size)
+  let w = repeat(0, 7 * size)
   let borrow = 0
   let n = 0
   let a = 0
