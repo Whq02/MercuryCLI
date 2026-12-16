@@ -1,5 +1,6 @@
 const VERSION = "2026-10-21"
 const SSE = "text/event-stream"
+const FINITE = 16777216
 
 type Stream = {
   done: bool,
@@ -8,6 +9,8 @@ type Stream = {
   loop: loophttp.Connection | null,
   socket: websocket.Socket | null,
   head: bool,
+  whole: string[],
+  size: int,
   fault: dialog.Fault | null,
   lines: jsonlines.State,
   frames: awsevents.State,
@@ -22,7 +25,7 @@ type Stream = {
   duowire: duowire.Stream
 }
 
-type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string }
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool }
 
 function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, fresh: int[]): Stream uses files, clock, network, random {
   let s: Stream = {
@@ -32,6 +35,8 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
     loop: null,
     socket: null,
     head: false,
+    whole: [],
+    size: -1,
     fault: null,
     lines: jsonlines.start(),
     frames: awsevents.start(),
@@ -181,7 +186,9 @@ function next(mut s: Stream): dialog.Event[] uses clock, network, random {
     if (fault != null) {
       return stop(s, fault)
     }
-    if (p.code != 200 || p.media != media(s.target.wire)) {
+    if (p.code == 200 && p.media == "application/json" && p.framed && s.target.wire == "completions") {
+      s.size = 0
+    } else if (p.code != 200 || p.media != media(s.target.wire)) {
       return stop(s, { kind: "protocol", message: "the provider answered in a format this wire does not read", retryMs: -1 })
     }
   }
@@ -229,6 +236,22 @@ function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses cl
 }
 
 function deliver(mut s: Stream, p: Pull): dialog.Event[] uses clock, network, random {
+  if (s.size >= 0) {
+    s.size += p.body.length
+    if (s.size > FINITE) {
+      return stop(s, { kind: "protocol", message: "the provider's reply was longer than 16 MiB", retryMs: -1 })
+    }
+    if (p.body.length > 0) {
+      s.whole.push(String.fromCharCode(...p.body))
+    }
+    if (!p.done || p.error != "") {
+      return []
+    }
+    let c = s.completions
+    const said = completions.finite(c, s.whole.join(""))
+    s.completions = c
+    return said
+  }
   let found: events.Event[] | null = p.messages
   switch (s.target.wire) {
     case "connectwire":
@@ -315,12 +338,12 @@ function pull(mut s: Stream): Pull uses clock, network {
     s.loop = c
     return view(body, c.messages, c.status, c.done, c.error, c.http)
   }
-  return { body: [], messages: [], status: "", media: "", done: true, error: "", code: 0, retry: "" }
+  return { body: [], messages: [], status: "", media: "", done: true, error: "", code: 0, retry: "", framed: false }
 }
 
 function view(body: int[], messages: events.Event[], status: string, done: bool, error: string, http: httpwire.Response): Pull {
   const retry = http.headers.get("retry-after")
-  return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry }
+  return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1 }
 }
 
 function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {

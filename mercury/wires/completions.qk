@@ -466,3 +466,71 @@ function finish(state: Stream): dialog.Reply {
   }
   return reply
 }
+
+function finite(mut state: Stream, text: string): dialog.Event[] {
+  let out: dialog.Event[] = []
+  if (state.done) {
+    return out
+  }
+  const reply = wirecore.parse(text)
+  if (reply == null || reply.kind != "map") {
+    return failed(state, out, "protocol")
+  }
+  const error = wirecore.at(reply, "error")
+  if (error != null) {
+    return failed(state, out, sort(error))
+  }
+  const choices = wirecore.list(reply, "choices")
+  if (choices.length != 1) {
+    return failed(state, out, "protocol")
+  }
+  const choice = choices[0]
+  const problem = wirecore.at(choice, "error")
+  if (problem != null) {
+    return failed(state, out, sort(problem))
+  }
+  const message = wirecore.at(choice, "message")
+  const reason = wirecore.text(choice, "finish_reason")
+  const usage = wirecore.at(reply, "usage")
+  const words = wirecore.at(message, "content")
+  const calls = wirecore.at(message, "tool_calls")
+  let sound = wirecore.text(reply, "object") == "chat.completion" && wirecore.number(choice, "index") == 0 && wirecore.text(message, "role") == "assistant" && reason != ""
+  sound = sound && wirecore.number(usage, "prompt_tokens") >= 0 && wirecore.number(usage, "completion_tokens") >= 0
+  sound = sound && (words == null || words.kind == "string" || words.kind == "list") && (calls == null || calls.kind == "list")
+  for (const call of wirecore.list(message, "tool_calls")) {
+    const called = wirecore.at(call, "function")
+    const given = wirecore.at(called, "arguments")
+    sound = sound && wirecore.text(call, "id") != "" && wirecore.text(call, "type") == "function" && wirecore.text(called, "name") != "" && given != null && given.kind == "string"
+  }
+  if (!sound) {
+    return failed(state, out, "protocol")
+  }
+  const kind = ending(reason)
+  if (kind != "") {
+    return failed(state, out, kind)
+  }
+  think(state, out, message)
+  say(state, out, wirecore.text(message, "refusal"))
+  say(state, out, wirecore.text(message, "content"))
+  for (const item of wirecore.list(message, "content")) {
+    if (wirecore.text(item, "type") == "text") {
+      say(state, out, wirecore.text(item, "text"))
+    }
+    for (const inner of wirecore.list(item, "thinking")) {
+      hear(state, out, "thinking", wirecore.text(inner, "text"))
+    }
+  }
+  for (const call of wirecore.list(message, "tool_calls")) {
+    const called = wirecore.at(call, "function")
+    const slot = state.calls.length
+    const given = wirecore.text(called, "arguments")
+    state.calls.push({ id: wirecore.text(call, "id"), name: wirecore.text(called, "name"), pieces: [given] })
+    out.push(wirecore.event("call_start", slot, wirecore.text(call, "id"), wirecore.text(called, "name"), ""))
+    if (given != "") {
+      out.push(wirecore.event("arguments", slot, "", "", given))
+    }
+  }
+  tally(state, out, usage)
+  state.stop = reason
+  return end(state, out)
+}
