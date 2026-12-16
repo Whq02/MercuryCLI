@@ -1,0 +1,111 @@
+type Event = { event: string, data: string, id: string }
+
+type Stream = { line: int[], cr: bool, fresh: bool, data: string[], event: string, id: string, retry: int }
+
+const MAX = 0x7fffffffffffffff
+
+function start(): Stream {
+  return { line: [], cr: false, fresh: true, data: [], event: "", id: "", retry: -1 }
+}
+
+function feed(mut s: Stream, chunk: int[]): Event[] | null {
+  let bits = 0
+  let ends: int[] = []
+  for (let i = 0; i < chunk.length; i += 1) {
+    const b = chunk[i]
+    bits = bits | b
+    if (b == 10 || b == 13) {
+      ends.push(i)
+    }
+  }
+  if (bits >> 8 != 0) {
+    return null
+  }
+  let out: Event[] = []
+  let at = 0
+  for (const i of ends) {
+    if (chunk[i] == 13 || (i > 0 ? chunk[i - 1] != 13 : !s.cr)) {
+      if (s.line.length == 0) {
+        take(s, out, chunk, at, i)
+      } else {
+        for (let k = at; k < i; k += 1) {
+          s.line.push(chunk[k])
+        }
+        take(s, out, s.line, 0, s.line.length)
+        s.line = []
+      }
+    }
+    at = i + 1
+  }
+  for (let k = at; k < chunk.length; k += 1) {
+    s.line.push(chunk[k])
+  }
+  s.cr = chunk.length > 0 ? chunk[chunk.length - 1] == 13 : s.cr
+  return out
+}
+
+function take(mut s: Stream, mut out: Event[], line: int[], from: int, to: int) {
+  const at = s.fresh && to - from > 2 && line[from] == 0xef && line[from + 1] == 0xbb && line[from + 2] == 0xbf ? from + 3 : from
+  s.fresh = false
+  if (at == to) {
+    if (s.data.length > 0) {
+      out.push({ event: s.event == "" ? "message" : s.event, data: s.data.join("\n"), id: s.id })
+    }
+    s.data = []
+    s.event = ""
+    return
+  }
+  let colon = at
+  while (colon < to && line[colon] != 58) {
+    colon += 1
+  }
+  const value = colon + 1 < to && line[colon + 1] == 32 ? colon + 2 : colon + 1
+  switch (text(line, at, colon)) {
+    case "data":
+      s.data.push(text(line, value, to))
+    case "event":
+      s.event = text(line, value, to)
+    case "id":
+      const id = text(line, value, to)
+      if (id.indexOf("\0") < 0) {
+        s.id = id
+      }
+    case "retry":
+      let ms = 0
+      for (let i = value; i < to; i += 1) {
+        const d = line[i] - 48
+        ms = ms < 0 || d < 0 || d > 9 ? -1 : ms > (MAX - d) / 10 ? MAX : ms * 10 + d
+      }
+      if (ms >= 0) {
+        s.retry = ms
+      }
+  }
+}
+
+function text(bytes: int[], from: int, to: int): string {
+  let out: string[] = []
+  let i = from
+  while (i < to) {
+    const b = bytes[i]
+    let j = i + 1
+    if (b > 0x7f) {
+      const end = b < 0xc2 ? j : b < 0xe0 ? j + 1 : b < 0xf0 ? j + 2 : b < 0xf5 ? j + 3 : j
+      let low = b == 0xe0 ? 0xa0 : b == 0xf0 ? 0x90 : 0x80
+      let high = b == 0xed ? 0x9f : b == 0xf4 ? 0x8f : 0xbf
+      while (j < end && j < to && bytes[j] >= low && bytes[j] <= high) {
+        low = 0x80
+        high = 0xbf
+        j += 1
+      }
+      if (j < end || b < 0xc2 || b > 0xf4) {
+        out.push("\xef\xbf\xbd")
+        i = j
+      }
+    }
+    while (i < j) {
+      out.push(String.fromCharCode(bytes[i]))
+      i += 1
+    }
+  }
+  return out.join("")
+}
