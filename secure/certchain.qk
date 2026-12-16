@@ -1,0 +1,266 @@
+type Result = { error: string, leaf: x509.Certificate | null }
+
+type Step = { child: x509.Certificate, below: int, depth: int, fault: string }
+
+const MAX_CERT = 65_536
+const MAX_CHAIN = 16
+const MAX_TOTAL = 262_144
+const MAX_ROOTS = 2048
+const MAX_CHECKS = 32
+
+function reject(error: string): Result {
+  return { error, leaf: null }
+}
+
+function same(a: int[], b: int[]): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] != b[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function contains(bytes: int[], part: int[]): bool {
+  for (let at = 0; at + part.length <= bytes.length; at += 1) {
+    let i = 0
+    while (i < part.length && bytes[at + i] == part[i]) {
+      i += 1
+    }
+    if (i == part.length) {
+      return true
+    }
+  }
+  return false
+}
+
+function usable(cert: x509.Certificate): bool {
+  switch (cert.key) {
+    case "p256":
+      return p256.validPoint(p256.curve(), cert.point)
+    case "p384":
+      return p256.validPoint(p384verify.curve(), cert.point)
+    case "rsa":
+      const n = cert.modulus
+      const e = cert.exponent
+      return n.length >= 256 && n.length <= 1024 && (n.length > 256 || n[0] >= 128) && n[n.length - 1] % 2 == 1 &&
+        e.length <= 4 && e[e.length - 1] % 2 == 1 && (e.length > 1 || e[0] >= 3)
+  }
+  return false
+}
+
+function proof(leaf: x509.Certificate, scheme: int, content: int[], signature: int[]): bool {
+  switch (scheme) {
+    case 0x0403:
+      return leaf.key == "p256" && p256verify.verify(leaf.point, shash256.digest(content), signature)
+    case 0x0503:
+      return leaf.key == "p384" && p384verify.verify(leaf.point, shash384.digest(content), signature)
+    case 0x0804:
+      return leaf.key == "rsa" && rsapss.verify(256, leaf.modulus, leaf.exponent, shash256.digest(content), signature)
+    case 0x0805:
+      return leaf.key == "rsa" && rsapss.verify(384, leaf.modulus, leaf.exponent, shash384.digest(content), signature)
+  }
+  return false
+}
+
+function digest(cert: x509.Certificate): int[] {
+  switch (cert.algorithm) {
+    case "rsa-sha256":
+    case "pss-sha256":
+    case "ecdsa-sha256":
+      return shash256.digest(cert.tbs)
+    case "rsa-sha384":
+    case "pss-sha384":
+    case "ecdsa-sha384":
+      return shash384.digest(cert.tbs)
+  }
+  return []
+}
+
+function signedBy(cert: x509.Certificate, issuer: x509.Certificate, hash: int[]): bool {
+  const bits = hash.length * 8
+  switch (cert.algorithm) {
+    case "rsa-sha256":
+    case "rsa-sha384":
+      return issuer.key == "rsa" && rsapkcs.verify(bits, issuer.modulus, issuer.exponent, hash, cert.signature)
+    case "pss-sha256":
+    case "pss-sha384":
+      return issuer.key == "rsa" && rsapss.verify(bits, issuer.modulus, issuer.exponent, hash, cert.signature)
+    case "ecdsa-sha256":
+    case "ecdsa-sha384":
+      if (issuer.key == "p256") {
+        return p256verify.verify(issuer.point, hash, cert.signature)
+      }
+      return issuer.key == "p384" && p384verify.verify(issuer.point, hash, cert.signature)
+  }
+  return false
+}
+
+function judge(child: x509.Certificate, issuer: x509.Certificate, hash: int[], below: int, nowMs: int, root: bool): string {
+  if (!signedBy(child, issuer, hash)) {
+    return "invalid certificate signature"
+  }
+  let problem = certtime.check(issuer.notBefore, issuer.notAfter, nowMs)
+  if (problem == "") {
+    problem = certpolicy.check(issuer, true, below)
+  }
+  if (problem == "") {
+    return ""
+  }
+  return (root ? "root: " : "intermediate: ") + problem
+}
+
+function identity(leaf: x509.Certificate, host: string, nowMs: int): string {
+  let problem = certtime.check(leaf.notBefore, leaf.notAfter, nowMs)
+  if (problem == "") {
+    problem = certpolicy.check(leaf, false, 0)
+  }
+  if (problem != "") {
+    return problem
+  }
+  if (!usable(leaf)) {
+    return "unsupported server public key"
+  }
+  for (const ext of leaf.extensions) {
+    if (ext.id == "2.5.29.17") {
+      return certnames.matches(host, ext.value) ? "" : "certificate host name mismatch"
+    }
+  }
+  return "certificate has no subject alternative names"
+}
+
+function trusted(certs: x509.Certificate[], roots: int[][]): x509.Certificate[] {
+  let anchors: x509.Certificate[] = []
+  for (const raw of roots) {
+    let wanted = false
+    for (const cert of certs) {
+      wanted = wanted || contains(raw, cert.issuer)
+    }
+    if (!wanted || raw.length > MAX_CERT) {
+      continue
+    }
+    const root = x509.parse(raw)
+    if (root == null || root.key == "") {
+      continue
+    }
+    for (const cert of certs) {
+      if (same(root.subject, cert.issuer)) {
+        anchors.push(root)
+        break
+      }
+    }
+  }
+  return anchors
+}
+
+function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int): string {
+  let issuers = anchors
+  let clean: int[] = []
+  let tainted: int[] = []
+  for (let i = 1; i < certs.length; i += 1) {
+    issuers.push(certs[i])
+    clean.push(MAX_CHAIN)
+    tainted.push(0)
+  }
+  let queue: Step[] = [{ child: certs[0], below: 0, depth: 0, fault: "" }]
+  let checks = 0
+  let reason = "untrusted root"
+  let best = 0
+  for (let at = 0; at < queue.length; at += 1) {
+    const step = queue[at]
+    let fault = step.fault
+    let depth = step.depth
+    let hash: int[] = []
+    if (fault == "") {
+      depth += 1
+      hash = digest(step.child)
+      if (hash.length == 0) {
+        fault = "unsupported certificate signature algorithm"
+      }
+    }
+    for (let i = 0; i < issuers.length; i += 1) {
+      const issuer = issuers[i]
+      if (!same(step.child.issuer, issuer.subject)) {
+        continue
+      }
+      const k = i - anchors.length
+      const below = same(issuer.subject, issuer.issuer) ? step.below : step.below + 1
+      if (k >= 0 && (clean[k] <= below || (fault != "" && tainted[k] >= depth))) {
+        continue
+      }
+      let problem = fault
+      if (problem == "") {
+        checks += 1
+        if (checks > MAX_CHECKS) {
+          return "certificate issuer search limit exceeded"
+        }
+        problem = judge(step.child, issuer, hash, step.below, nowMs, k < 0)
+      }
+      if (k < 0) {
+        if (problem == "") {
+          return ""
+        }
+        if (depth > best) {
+          best = depth
+          reason = problem
+        }
+      } else if (problem == "") {
+        clean[k] = below
+        queue.push({ child: issuer, below, depth, fault: "" })
+      } else if (tainted[k] < depth) {
+        tainted[k] = depth
+        queue.push({ child: issuer, below, depth, fault: problem })
+      }
+    }
+  }
+  return reason
+}
+
+function check(host: string, chain: int[][], roots: int[][], nowMs: int): Result {
+  if (certnames.host(host) == null) {
+    return reject("invalid server host name")
+  }
+  if (chain.length == 0) {
+    return reject("empty certificate chain")
+  }
+  if (chain.length > MAX_CHAIN) {
+    return reject("certificate chain too long")
+  }
+  if (roots.length > MAX_ROOTS) {
+    return reject("too many system trust roots")
+  }
+  let total = 0
+  let certs: x509.Certificate[] = []
+  for (const raw of chain) {
+    total += raw.length
+    if (raw.length > MAX_CERT || total > MAX_TOTAL) {
+      return reject("certificate chain too large")
+    }
+    const cert = x509.parse(raw)
+    if (cert == null) {
+      return reject("malformed certificate")
+    }
+    certs.push(cert)
+  }
+  const anchors = trusted(certs, roots)
+  const leaf = certs[0]
+  let known = false
+  for (const anchor of anchors) {
+    known = known || same(anchor.subject, leaf.issuer)
+  }
+  if (!known && same(leaf.issuer, leaf.subject)) {
+    return reject("untrusted self-signed certificate")
+  }
+  const problem = identity(leaf, host, nowMs)
+  if (problem != "") {
+    return reject(problem)
+  }
+  const error = path(certs, anchors, nowMs)
+  if (error != "") {
+    return reject(error)
+  }
+  return { error, leaf }
+}
