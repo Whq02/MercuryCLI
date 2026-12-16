@@ -16,25 +16,15 @@ const MOVED = 1
 const PEAK = 8
 const ENTRIES = 16
 
-function alloc(h: int, size: int): int {
-  const at = load(h + layout.NEXT)
-  const next = at + ((size + 15) & -16)
-  if ((size | (load(h + layout.LIMIT) - next)) >= 0) {
-    store(h + layout.NEXT, next)
-    return at
-  }
-  return grow(h, size)
-}
-
 function grow(h: int, size: int): int {
   const c = load(h + layout.ARENA)
   const need = (size + 15) & -16
   if (c == 0 || (size | need) < 0) {
-    return rt_heap.alloc(h, size)
+    return rt_heap.grow(h, size)
   }
   const r = load(c + CURRENT)
   if (r == 0 && load(c + SPARE) == 0) {
-    return rt_heap.alloc(h, size)
+    return rt_heap.grow(h, size)
   }
   const chunk = take(c, need)
   if (r == 0) {
@@ -152,10 +142,20 @@ function release(c: int, chain: int): int {
 
 function clear(at: int, end: int): int {
   let p = at
-  while (p < end) {
+  while (p + 64 <= end) {
     store(p, 0)
     store(p + 8, 0)
-    p += 16
+    store(p + 16, 0)
+    store(p + 24, 0)
+    store(p + 32, 0)
+    store(p + 40, 0)
+    store(p + 48, 0)
+    store(p + 56, 0)
+    p += 64
+  }
+  while (p < end) {
+    store(p, 0)
+    p += 8
   }
   return 0
 }
@@ -247,14 +247,8 @@ function slots(h: int, s: int, chain: int, at: int, count: int): int {
   let p = at
   while (p < end) {
     const v = load(p)
-    let chunk = v == 0 ? 0 : chain
-    while (chunk != 0) {
-      if (v >= chunk && v < chunk + load(chunk + SIZE)) {
-        store(p, forward(h, s, chain, v))
-        chunk = 0
-      } else {
-        chunk = load(chunk + LINK)
-      }
+    if (v != 0 && inside(chain, v)) {
+      store(p, forward(h, s, chain, v))
     }
     p += 8
   }
@@ -287,7 +281,7 @@ function copied(h: int, s: int, v: int, shape: int, kind: int): int {
   let q = 0
   if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
     const length = load(v + layout.LENGTH)
-    q = alloc(h, layout.DATA + 8 + length * 8)
+    q = rt_heap.alloc(h, layout.DATA + 8 + length * 8)
     store(q, shape)
     store(q + layout.SHARED, load(v + layout.SHARED))
     store(q + layout.LENGTH, length)
@@ -295,12 +289,12 @@ function copied(h: int, s: int, v: int, shape: int, kind: int): int {
     store(q + layout.DATA, q + layout.DATA + 8)
     rt_bytes.copy(q + layout.DATA + 8, load(v + layout.DATA), length * 8)
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
-    q = alloc(h, layout.BUCKETS + 8)
+    q = rt_heap.alloc(h, layout.BUCKETS + 8)
     rt_bytes.copy(q, v, layout.BUCKETS + 8)
     if (load(v + layout.DATA) != 0) {
       const capacity = load(v + layout.CAPACITY)
       const length = load(v + layout.LENGTH)
-      const block = alloc(h, capacity * 32)
+      const block = rt_heap.alloc(h, capacity * 32)
       rt_bytes.copy(block, load(v + layout.DATA), length * 8)
       rt_bytes.copy(block + capacity * 8, load(v + layout.VALUES), length * 8)
       rt_bytes.copy(block + capacity * 16, load(v + layout.BUCKETS), capacity * 16)

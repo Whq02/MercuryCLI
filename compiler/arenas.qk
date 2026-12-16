@@ -94,22 +94,18 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function route(mut program: schema.Program) {
-  let opened = false
-  for (const piece of program.functions) {
-    if (piece.name == "rt_arena.open") {
-      opened = true
-    }
-  }
-  if (!opened) {
-    return
-  }
+  let heap = -1
+  let scoped = false
   for (let i = 0; i < program.functions.length; i += 1) {
-    if (!program.functions[i].name.startsWith("rt_arena.")) {
-      for (let k = 0; k < program.functions[i].ops.length; k += 1) {
-        const op = program.functions[i].ops[k]
-        if (op.code == opcode.CALL && op.text == "rt_heap.alloc") {
-          program.functions[i].ops[k].text = "rt_arena.alloc"
-        }
+    const name = program.functions[i].name
+    if (name == "rt_heap.alloc") { heap = i }
+    if (name == "rt_arena.grow") { scoped = true }
+  }
+  if (scoped && heap >= 0) {
+    for (let k = 0; k < program.functions[heap].ops.length; k += 1) {
+      const op = program.functions[heap].ops[k]
+      if (op.code == opcode.CALL && op.text == "rt_heap.grow") {
+        program.functions[heap].ops[k].text = "rt_arena.grow"
       }
     }
   }

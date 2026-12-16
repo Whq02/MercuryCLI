@@ -22,7 +22,11 @@ function alloc(h: int, size: int): int {
     store(h + layout.NEXT, next)
     return at
   }
-  const need = next - at
+  return grow(h, size)
+}
+
+function grow(h: int, size: int): int {
+  const need = (size + 15) & -16
   if ((size | need) < 0) {
     return rt_fail.stop(4)
   }
@@ -31,7 +35,7 @@ function alloc(h: int, size: int): int {
     return fresh(need)
   }
   const slab = fresh(SLAB)
-  store(h + layout.SPENT, load(h + layout.SPENT) + at - slab)
+  store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - slab)
   store(h + layout.NEXT, slab + need)
   store(h + layout.LIMIT, slab + SLAB)
   return slab
