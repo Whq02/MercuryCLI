@@ -7,9 +7,14 @@ const MAX_CHAIN = 16
 const MAX_TOTAL = 262_144
 const MAX_ROOTS = 2048
 const MAX_CHECKS = 32
+const TIMEOUT = "certificate verification timed out"
 
 function reject(error: string): Result {
   return { error, leaf: null }
+}
+
+function overdue(deadlineMs: int): bool uses clock {
+  return clock.now() >= deadlineMs
 }
 
 function same(a: int[], b: int[]): bool {
@@ -132,9 +137,12 @@ function identity(leaf: x509.Certificate, host: string, nowMs: int): string {
   return "certificate has no subject alternative names"
 }
 
-function trusted(certs: x509.Certificate[], roots: int[][]): x509.Certificate[] {
+function trusted(certs: x509.Certificate[], roots: int[][], deadlineMs: int): x509.Certificate[] | null uses clock {
   let anchors: x509.Certificate[] = []
   for (const raw of roots) {
+    if (overdue(deadlineMs)) {
+      return null
+    }
     let wanted = false
     for (const cert of certs) {
       wanted = wanted || contains(raw, cert.issuer)
@@ -156,7 +164,7 @@ function trusted(certs: x509.Certificate[], roots: int[][]): x509.Certificate[] 
   return anchors
 }
 
-function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int): string {
+function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int, deadlineMs: int): string uses clock {
   let issuers = anchors
   let clean: int[] = []
   let tainted: int[] = []
@@ -197,7 +205,13 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
         if (checks > MAX_CHECKS) {
           return "certificate issuer search limit exceeded"
         }
+        if (overdue(deadlineMs)) {
+          return TIMEOUT
+        }
         problem = judge(step.child, issuer, hash, step.below, nowMs, k < 0)
+        if (overdue(deadlineMs)) {
+          return TIMEOUT
+        }
       }
       if (k < 0) {
         if (problem == "") {
@@ -219,7 +233,7 @@ function path(certs: x509.Certificate[], anchors: x509.Certificate[], nowMs: int
   return reason
 }
 
-function check(host: string, chain: int[][], roots: int[][], nowMs: int): Result {
+function check(host: string, chain: int[][], roots: int[][], nowMs: int, deadlineMs: int): Result uses clock {
   if (certnames.host(host) == null) {
     return reject("invalid server host name")
   }
@@ -239,13 +253,19 @@ function check(host: string, chain: int[][], roots: int[][], nowMs: int): Result
     if (raw.length > MAX_CERT || total > MAX_TOTAL) {
       return reject("certificate chain too large")
     }
+    if (overdue(deadlineMs)) {
+      return reject(TIMEOUT)
+    }
     const cert = x509.parse(raw)
     if (cert == null) {
       return reject("malformed certificate")
     }
     certs.push(cert)
   }
-  const anchors = trusted(certs, roots)
+  const anchors = trusted(certs, roots, deadlineMs)
+  if (anchors == null) {
+    return reject(TIMEOUT)
+  }
   const leaf = certs[0]
   let known = false
   for (const anchor of anchors) {
@@ -258,7 +278,7 @@ function check(host: string, chain: int[][], roots: int[][], nowMs: int): Result
   if (problem != "") {
     return reject(problem)
   }
-  const error = path(certs, anchors, nowMs)
+  const error = path(certs, anchors, nowMs, deadlineMs)
   if (error != "") {
     return reject(error)
   }

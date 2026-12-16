@@ -2,9 +2,14 @@ type State = {
   hello: int[],
   error: string,
   ready: bool,
+  group: int,
   read: tlsrecord.Keys,
   write: tlsrecord.Keys,
   host: string,
+  random: int[],
+  retry: tlshello.Retry | null,
+  kem: int[],
+  hybrid: int[],
   xs: int[],
   ps: int[],
   expect: int,
@@ -16,21 +21,32 @@ type State = {
   leaf: x509.Certificate | null
 }
 
+type Agreement = { alert: int, secret: int[] }
+
 const MAX_RECORDS = 1024
 const MAX_MESSAGE = 65_536
 const MAX_CERTIFICATE = 263_168
 
-function start(host: string, randomBytes: int[], xs: int[], ps: int[]): State | null {
+function start(host: string, randomBytes: int[], entropy: int[]): State | null {
   const name = certnames.host(host)
-  const pShare = p256.publicKey(ps)
-  if (name == null || pShare == null) {
+  if (name == null || entropy.length != 160 || !octets(entropy)) {
     return null
   }
-  const message = tlshello.client(name, randomBytes, x25519.publicKey(xs), pShare)
+  const pair = mlkem768.keygen(entropy.slice(0, 64))
+  if (pair == null) {
+    return null
+  }
+  const hybrid = entropy.slice(64, 96)
+  const xs = entropy.slice(96, 128)
+  let hybridShare = pair.publicKey
+  for (const b of x25519.publicKey(hybrid)) {
+    hybridShare.push(b)
+  }
+  const message = tlshello.client(name, randomBytes, hybridShare, x25519.publicKey(xs))
   if (message == null) {
     return null
   }
-  const hello = tlsrecord.plain(22, message)
+  const hello = tlsrecord.hello(message)
   if (hello == null) {
     return null
   }
@@ -38,11 +54,16 @@ function start(host: string, randomBytes: int[], xs: int[], ps: int[]): State | 
     hello,
     error: "",
     ready: false,
+    group: 0,
     read: tlsrecord.inactive(),
     write: tlsrecord.inactive(),
     host: name,
+    random: randomBytes,
+    retry: null,
+    kem: pair.privateKey,
+    hybrid,
     xs,
-    ps,
+    ps: entropy.slice(128, 160),
     expect: 2,
     master: [],
     transcript: message,
@@ -53,7 +74,7 @@ function start(host: string, randomBytes: int[], xs: int[], ps: int[]): State | 
   }
 }
 
-function receive(mut s: State, wire: int[], nowMs: int): int[] uses files {
+function receive(mut s: State, wire: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
   if (s.error != "") {
     return []
   }
@@ -77,7 +98,7 @@ function receive(mut s: State, wire: int[], nowMs: int): int[] uses files {
       return refuse(s, wire)
     }
     s.read = keys
-    return accept(s, opened.kind, opened.data, nowMs)
+    return accept(s, opened.kind, opened.data, nowMs, deadlineMs)
   }
   const plain = tlsrecord.unplain(wire)
   if (plain == null) {
@@ -89,10 +110,10 @@ function receive(mut s: State, wire: int[], nowMs: int): int[] uses files {
   if (plain.kind == 22 && s.expect != 2) {
     return abort(s, 10, "unencrypted handshake record after ServerHello")
   }
-  return accept(s, plain.kind, plain.data, nowMs)
+  return accept(s, plain.kind, plain.data, nowMs, deadlineMs)
 }
 
-function accept(mut s: State, kind: int, data: int[], nowMs: int): int[] uses files {
+function accept(mut s: State, kind: int, data: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
   if (kind == 21) {
     const reason = tlsalerts.reason(data)
     if (reason != "close_notify" && data[1] != 90) {
@@ -124,43 +145,48 @@ function accept(mut s: State, kind: int, data: int[], nowMs: int): int[] uses fi
     const message = gather(s.pending, 4 + length)
     s.pending = consume(s.pending, 4 + length)
     s.buffered -= 4 + length
-    const out = handle(s, message, nowMs)
-    if (s.error != "" || s.ready) {
+    const out = handle(s, message, nowMs, deadlineMs)
+    if (s.error != "" || out.length > 0) {
       return out
     }
   }
   return []
 }
 
-function handle(mut s: State, message: int[], nowMs: int): int[] uses files {
+function handle(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
   switch (message[0]) {
     case 2:
       return serverHello(s, message)
     case 8:
       return encrypted(s, message)
     case 11:
-      return certificate(s, message, nowMs)
+      return certificate(s, message, nowMs, deadlineMs)
     case 15:
-      return verify(s, message)
+      return verify(s, message, deadlineMs)
   }
   return finish(s, message)
 }
 
 function serverHello(mut s: State, message: int[]): int[] {
-  const server = tlshello.server(message)
+  const hrr = tlshello.retry(message)
+  if (hrr != null) {
+    return retried(s, message, hrr)
+  }
+  const server = tlshello.server(message, s.retry)
   if (server == null) {
     return abort(s, 47, "unacceptable ServerHello")
   }
   if (s.buffered != 0) {
     return abort(s, 10, "ServerHello does not end its record")
   }
-  const shared = exchange(s, server.group, server.share)
-  if (shared == null) {
-    return abort(s, 47, "invalid server key share")
+  const agreed = exchange(s, server.group, server.share)
+  discard(s)
+  if (agreed.alert != 0) {
+    return abort(s, agreed.alert, agreed.alert == 80 ? "ML-KEM decapsulation failed" : "invalid server key share")
   }
   append(s, message)
   const bits = tlsrecord.hashBits(server.suite)
-  const secrets = tlsschedule.handshake(bits, shared, shmac.digest(bits, s.transcript))
+  const secrets = tlsschedule.handshake(bits, agreed.secret, shmac.digest(bits, s.transcript))
   if (secrets == null) {
     return abort(s, 80, "handshake key schedule failed")
   }
@@ -172,17 +198,75 @@ function serverHello(mut s: State, message: int[]): int[] {
   s.read = read
   s.write = write
   s.master = secrets.master
-  s.xs = []
-  s.ps = []
+  s.group = server.group
   s.expect = 8
   return []
 }
 
-function exchange(s: State, group: int, share: int[]): int[] | null {
-  if (group == 29) {
-    return x25519.shared(s.xs, share)
+function retried(mut s: State, message: int[], hrr: tlshello.Retry): int[] {
+  if (s.retry != null) {
+    return abort(s, 10, "second HelloRetryRequest")
   }
-  return group == 23 ? p256.shared(s.ps, share) : null
+  if (s.buffered != 0) {
+    return abort(s, 10, "HelloRetryRequest does not end its record")
+  }
+  const pShare = p256.publicKey(s.ps)
+  if (pShare == null) {
+    return abort(s, 80, "P-256 key generation failed")
+  }
+  const again = tlshello.second(s.host, s.random, pShare, hrr.cookie)
+  if (again == null) {
+    return abort(s, 80, "second ClientHello could not be built")
+  }
+  const sent = tlsrecord.plain(22, again)
+  if (sent == null) {
+    return abort(s, 80, "second ClientHello could not be built")
+  }
+  const bits = tlsrecord.hashBits(hrr.suite)
+  let transcript = [254, 0, 0, bits / 8]
+  for (const b of shmac.digest(bits, s.transcript)) {
+    transcript.push(b)
+  }
+  s.transcript = transcript
+  append(s, message)
+  append(s, again)
+  s.retry = hrr
+  s.kem = []
+  s.hybrid = []
+  s.xs = []
+  return sent
+}
+
+function exchange(s: State, group: int, share: int[]): Agreement {
+  if (group == tlshello.HYBRID) {
+    const kem = mlkem768.decaps(s.kem, share.slice(0, 1088))
+    const classic = x25519.shared(s.hybrid, share.slice(1088, share.length))
+    if (kem == null) {
+      return { alert: 80, secret: [] }
+    }
+    if (classic == null) {
+      return { alert: 47, secret: [] }
+    }
+    let secret = kem
+    for (const b of classic) {
+      secret.push(b)
+    }
+    return { alert: 0, secret }
+  }
+  let ecdh: int[] | null = null
+  if (group == tlshello.X25519) {
+    ecdh = x25519.shared(s.xs, share)
+  } else if (group == tlshello.P256) {
+    ecdh = p256.shared(s.ps, share)
+  }
+  return ecdh == null ? { alert: 47, secret: [] } : { alert: 0, secret: ecdh }
+}
+
+function discard(mut s: State) {
+  s.kem = []
+  s.hybrid = []
+  s.xs = []
+  s.ps = []
 }
 
 function encrypted(mut s: State, message: int[]): int[] {
@@ -194,7 +278,7 @@ function encrypted(mut s: State, message: int[]): int[] {
   return []
 }
 
-function certificate(mut s: State, message: int[], nowMs: int): int[] uses files {
+function certificate(mut s: State, message: int[], nowMs: int, deadlineMs: int): int[] uses files, clock {
   const end = message.length
   if (end < 8) {
     return abort(s, 50, "malformed Certificate")
@@ -226,10 +310,10 @@ function certificate(mut s: State, message: int[], nowMs: int): int[] uses files
   if (chain.length == 0) {
     return abort(s, 50, "empty server Certificate")
   }
-  const result = certchain.check(s.host, chain, sysroots.load(), nowMs)
+  const result = certchain.check(s.host, chain, sysroots.load(chain), nowMs, deadlineMs)
   const leaf = result.leaf
   if (leaf == null || result.error != "") {
-    return abort(s, 42, result.error == "" ? "certificate rejected" : result.error)
+    return abort(s, result.error == certchain.TIMEOUT ? 80 : 42, result.error == "" ? "certificate rejected" : result.error)
   }
   append(s, message)
   s.leaf = leaf
@@ -237,7 +321,7 @@ function certificate(mut s: State, message: int[], nowMs: int): int[] uses files
   return []
 }
 
-function verify(mut s: State, message: int[]): int[] {
+function verify(mut s: State, message: int[], deadlineMs: int): int[] uses clock {
   const leaf = s.leaf
   if (leaf == null || message.length < 8 || ((message[6] << 8) | message[7]) != message.length - 8) {
     return abort(s, 50, "malformed CertificateVerify")
@@ -253,6 +337,9 @@ function verify(mut s: State, message: int[]): int[] {
   const bits = tlsrecord.hashBits(s.read.suite)
   if (!certchain.proof(leaf, scheme, content(shmac.digest(bits, s.transcript)), message.slice(8, message.length))) {
     return abort(s, 51, "invalid CertificateVerify signature")
+  }
+  if (clock.now() >= deadlineMs) {
+    return abort(s, 80, certchain.TIMEOUT)
   }
   append(s, message)
   s.leaf = null
@@ -315,6 +402,14 @@ function finish(mut s: State, message: int[]): int[] {
   return sealed
 }
 
+function octets(data: int[]): bool {
+  let bits = 0
+  for (const b of data) {
+    bits = bits | b
+  }
+  return bits >> 8 == 0
+}
+
 function append(mut s: State, message: int[]) {
   for (const b of message) {
     s.transcript.push(b)
@@ -357,12 +452,15 @@ function abort(mut s: State, code: int, error: string): int[] {
   s.error = error
   s.ready = false
   const alert = tlsalerts.encode(code)
-  if (s.expect == 2) {
-    const plain = tlsrecord.plain(21, alert)
-    return plain == null ? [] : plain
-  }
   let keys = s.write
-  const sealed = tlsrecord.seal(keys, 21, alert)
-  s.write = keys
+  const sealed = s.expect == 2 ? tlsrecord.plain(21, alert) : tlsrecord.seal(keys, 21, alert)
+  discard(s)
+  s.read = tlsrecord.inactive()
+  s.write = tlsrecord.inactive()
+  s.master = []
+  s.transcript = []
+  s.pending = []
+  s.buffered = 0
+  s.leaf = null
   return sealed == null ? [] : sealed
 }

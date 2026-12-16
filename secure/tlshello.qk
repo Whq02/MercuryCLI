@@ -1,5 +1,8 @@
 type Server = { suite: int, group: int, share: int[] }
 
+type Retry = { suite: int, cookie: int[] }
+
+const HYBRID = 4588
 const X25519 = 29
 const P256 = 23
 const LEGACY = 0x0303
@@ -70,11 +73,30 @@ function same(data: int[], start: int, end: int, expected: int[]): bool {
   return true
 }
 
-function width(group: int): int {
+function member(values: int[], value: int): bool {
+  let found = false
+  for (const v of values) {
+    found = found || v == value
+  }
+  return found
+}
+
+function offer(group: int): int {
+  return group == HYBRID ? 1184 + 32 : answer(group)
+}
+
+function answer(group: int): int {
+  if (group == HYBRID) {
+    return 1088 + 32
+  }
   if (group == X25519) {
     return 32
   }
   return group == P256 ? 65 : 0
+}
+
+function groups(): int[] {
+  return [HYBRID, X25519, P256]
 }
 
 function suites(): int[] {
@@ -94,55 +116,114 @@ function add(mut out: int[], kind: int, data: int[]) {
   append(out, vector(2, data))
 }
 
-function client(host: string, randomBytes: int[], xShare: int[], pShare: int[]): int[] | null {
-  const name = certnames.host(host)
-  if (name == null) {
-    return null
-  }
-  if (randomBytes.length != 32 || xShare.length != width(X25519) || pShare.length != width(P256) ||
-      !octets(randomBytes) || !octets(xShare) || !octets(pShare) || pShare[0] != 4) {
-    return null
-  }
+function hello(name: string, randomBytes: int[], shares: int[], cookie: int[]): int[] | null {
   let entry = [0]
   append(entry, vector(2, text(name)))
-  let shares = pairs([X25519])
-  append(shares, vector(2, xShare))
-  append(shares, pairs([P256]))
-  append(shares, vector(2, pShare))
   let certificates = signatures()
   certificates.push(0x0401)
   certificates.push(0x0501)
-  let extensions: int[] = []
-  add(extensions, 0, vector(2, entry))
-  add(extensions, 10, vector(2, pairs([X25519, P256])))
-  add(extensions, 13, vector(2, pairs(signatures())))
-  add(extensions, 16, protocols())
-  add(extensions, 43, vector(1, pairs([VERSION])))
-  add(extensions, 50, vector(2, pairs(certificates)))
-  add(extensions, 51, vector(2, shares))
+  let offers: int[] = []
+  add(offers, 0, vector(2, entry))
+  add(offers, 10, vector(2, pairs(groups())))
+  add(offers, 13, vector(2, pairs(signatures())))
+  add(offers, 16, protocols())
+  add(offers, 43, vector(1, pairs([VERSION])))
+  if (cookie.length > 0) {
+    add(offers, 44, vector(2, cookie))
+  }
+  add(offers, 50, vector(2, pairs(certificates)))
+  add(offers, 51, vector(2, shares))
+  if (offers.length > 65535) {
+    return null
+  }
   let body = pairs([LEGACY])
   append(body, randomBytes)
   body.push(0)
   append(body, vector(2, pairs(suites())))
   append(body, vector(1, [0]))
-  append(body, vector(2, extensions))
+  append(body, vector(2, offers))
   let message = [1]
   append(message, vector(3, body))
   return message
 }
 
-function server(message: int[]): Server | null {
-  if (message.length < 44 || !octets(message) || message[0] != 2 || number(message, 1, 3) != message.length - 4 ||
-      number(message, 4, 2) != LEGACY || same(message, 6, 38, text(RETRY)) || message[38] != 0 ||
-      message[41] != 0 || number(message, 42, 2) != message.length - 44) {
+function client(host: string, randomBytes: int[], hybridShare: int[], xShare: int[]): int[] | null {
+  const name = certnames.host(host)
+  if (name == null) {
     return null
   }
-  const suite = number(message, 39, 2)
-  let offered = false
-  for (const s of suites()) {
-    offered = offered || s == suite
+  if (randomBytes.length != 32 || hybridShare.length != offer(HYBRID) || xShare.length != offer(X25519) ||
+      !octets(randomBytes) || !octets(hybridShare) || !octets(xShare)) {
+    return null
   }
-  if (!offered) {
+  let shares: int[] = []
+  add(shares, HYBRID, hybridShare)
+  add(shares, X25519, xShare)
+  return hello(name, randomBytes, shares, [])
+}
+
+function second(host: string, randomBytes: int[], pShare: int[], cookie: int[]): int[] | null {
+  const name = certnames.host(host)
+  if (name == null) {
+    return null
+  }
+  if (randomBytes.length != 32 || pShare.length != offer(P256) || !octets(randomBytes) || !octets(pShare) ||
+      !octets(cookie) || pShare[0] != 4) {
+    return null
+  }
+  let shares: int[] = []
+  add(shares, P256, pShare)
+  return hello(name, randomBytes, shares, cookie)
+}
+
+function framed(message: int[]): bool {
+  return message.length >= 44 && octets(message) && message[0] == 2 && number(message, 1, 3) == message.length - 4 &&
+    number(message, 4, 2) == LEGACY && message[38] == 0 && member(suites(), number(message, 39, 2)) && message[41] == 0 &&
+    number(message, 42, 2) == message.length - 44
+}
+
+function span(message: int[], at: int): int {
+  if (message.length - at < 4) {
+    return -1
+  }
+  const end = at + 4 + number(message, at + 2, 2)
+  return end > message.length ? -1 : end
+}
+
+function retry(message: int[]): Retry | null {
+  if (!framed(message) || !same(message, 6, 38, text(RETRY))) {
+    return null
+  }
+  let version = false
+  let keyed = false
+  let cookie: int[] = []
+  let at = 44
+  while (at < message.length) {
+    const end = span(message, at)
+    if (end < 0) {
+      return null
+    }
+    const kind = number(message, at, 2)
+    const start = at + 4
+    at = end
+    if (kind == 43 && !version && end - start == 2 && number(message, start, 2) == VERSION) {
+      version = true
+    } else if (kind == 51 && !keyed && end - start == 2 && number(message, start, 2) == P256) {
+      keyed = true
+    } else if (kind == 44 && cookie.length == 0 && end - start > 2 && number(message, start, 2) == end - start - 2) {
+      cookie = message.slice(start + 2, end)
+    } else {
+      return null
+    }
+  }
+  if (!version || !keyed) {
+    return null
+  }
+  return { suite: number(message, 39, 2), cookie }
+}
+
+function server(message: int[], retried: Retry | null): Server | null {
+  if (!framed(message) || same(message, 6, 38, text(RETRY))) {
     return null
   }
   let version = false
@@ -151,22 +232,20 @@ function server(message: int[]): Server | null {
   let share: int[] = []
   let at = 44
   while (at < message.length) {
-    if (message.length - at < 4) {
+    const end = span(message, at)
+    if (end < 0) {
       return null
     }
     const kind = number(message, at, 2)
     const start = at + 4
-    at = start + number(message, at + 2, 2)
-    if (at > message.length) {
-      return null
-    }
-    if (kind == 43 && !version && at - start == 2 && number(message, start, 2) == VERSION) {
+    at = end
+    if (kind == 43 && !version && end - start == 2 && number(message, start, 2) == VERSION) {
       version = true
-    } else if (kind == 51 && !keyed && at - start > 4) {
+    } else if (kind == 51 && !keyed && end - start > 4) {
       keyed = true
       group = number(message, start, 2)
-      share = message.slice(start + 4, at)
-      if (number(message, start + 2, 2) != share.length || width(group) != share.length || (group == P256 && share[0] != 4)) {
+      share = message.slice(start + 4, end)
+      if (number(message, start + 2, 2) != share.length || answer(group) != share.length || group == P256 && share[0] != 4) {
         return null
       }
     } else {
@@ -174,6 +253,14 @@ function server(message: int[]): Server | null {
     }
   }
   if (!version || !keyed) {
+    return null
+  }
+  const suite = number(message, 39, 2)
+  if (retried == null) {
+    if (group == P256) {
+      return null
+    }
+  } else if (group != P256 || suite != retried.suite) {
     return null
   }
   return { suite, group, share }
@@ -190,24 +277,22 @@ function extensions(message: int[]): bool {
     return false
   }
   let name = false
-  let groups = false
+  let supported = false
   let protocol = false
   let at = 6
   while (at < message.length) {
-    if (message.length - at < 4) {
+    const end = span(message, at)
+    if (end < 0) {
       return false
     }
     const kind = number(message, at, 2)
     const start = at + 4
-    at = start + number(message, at + 2, 2)
-    if (at > message.length) {
-      return false
-    }
-    if (kind == 0 && !name && at == start) {
+    at = end
+    if (kind == 0 && !name && end == start) {
       name = true
-    } else if (kind == 10 && !groups && listed(message, start, at)) {
-      groups = true
-    } else if (kind == 16 && !protocol && same(message, start, at, protocols())) {
+    } else if (kind == 10 && !supported && listed(message, start, end)) {
+      supported = true
+    } else if (kind == 16 && !protocol && same(message, start, end, protocols())) {
       protocol = true
     } else {
       return false
