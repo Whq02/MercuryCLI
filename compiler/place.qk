@@ -1,23 +1,21 @@
 function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): string {
   if (bare && t.nodes[id].tag != tag.NAME) {
-    diag.reject(t, b, id, "pass a let name or a mut parameter here")
-    return ""
+    return refuse(t, b, id, "pass a let name or a mut parameter here")
   }
-  return reach(t, b, s, id, true)
+  return reach(t, b, s, id, true, "")
 }
 
-function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool): string {
+function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool, op: string): string {
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) {
-    return root(t, b, s, id, whole, true, false)
+    return root(t, b, s, id, whole, op)
   }
   if (kind == tag.MEMBER) {
     const stray = memory.held(t, b, s, id)
     if (stray >= 0) {
-      diag.reject(t, b, id, memory.outside(t, stray))
-      return ""
+      return refuse(t, b, id, memory.outside(t, stray))
     }
-    const holder = reach(t, b, s, t.nodes[id].kids[0], false)
+    const holder = reach(t, b, s, t.nodes[id].kids[0], false, "")
     if (holder == "") {
       return ""
     }
@@ -25,36 +23,33 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return whole ? ty : nulls.known(t, b, s, id, ty)
   }
   if (kind != tag.INDEX) {
-    diag.reject(t, b, id, "change a let name, a mut parameter, or a field or element of one")
-    return ""
+    return refuse(t, b, id, "change a let name, a mut parameter, or a field or element of one")
   }
-  const owner = reach(t, b, s, t.nodes[id].kids[0], false)
+  const owner = reach(t, b, s, t.nodes[id].kids[0], false, "")
   if (owner == "") {
     return ""
   }
   const keyed = typekey.form(owner) == typekey.MAP
   if (!keyed && typekey.form(owner) != typekey.LIST) {
-    diag.reject(t, b, id, `change elements by index only in a list or a map; ${owner} is neither`)
-    return ""
+    return refuse(t, b, id, `change elements by index only in a list or a map; ${owner} is neither`)
   }
   expressions.infer(t, b, s, t.nodes[id].kids[1], keyed ? typekey.key(owner) : typekey.INT)
   b.byNode[id].ty = keyed ? typekey.value(owner) : typekey.element(owner)
   return b.byNode[id].ty
 }
 
-function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, read: bool, own: bool): string {
+function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, op: string): string {
   const name = t.nodes[id].text
   const found = s.names.get(t.nodes[id].name)
   if (found != null) {
     const kind = t.nodes[found].tag
     if (closures.captured(t, b, s.fn, found)) {
-      diag.reject(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
-      return ""
+      return refuse(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
     }
     const arrow = t.nodes[s.fn].tag == tag.ARROW
-    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && own && !arrow)) {
+    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {
       b.byNode[id].ref = found
-      if (read || kind == tag.MUT_PARAM) {
+      if (op != "=" || kind == tag.MUT_PARAM) {
         b.byNode[found].used = true
       }
       b.byNode[id].ty = b.byNode[found].ty
@@ -67,17 +62,14 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
       return b.byNode[id].ty
     }
     if (kind == tag.PARAM) {
-      diag.reject(t, b, id, arrow ? `copy ${name} into a let to change it: an arrow's parameters never change` : `mark parameter ${name} mut to change it`)
-      return ""
+      return refuse(t, b, id, arrow ? `copy ${name} into a let to change it: an arrow's parameters never change` : `mark parameter ${name} mut to change it`)
     }
   }
   const stray = found == null ? memory.held(t, b, s, id) : -1
   if (stray >= 0) {
-    diag.reject(t, b, id, memory.outside(t, stray))
-    return ""
+    return refuse(t, b, id, memory.outside(t, stray))
   }
-  diag.reject(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
-  return ""
+  return refuse(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
 }
 
 function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): string {
@@ -88,25 +80,27 @@ function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): str
       for (const each of t.nodes[arm].kids) {
         if (t.nodes[each].text == name) {
           if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {
-            diag.reject(t, b, id, `build a new record instead of changing ${name}`)
-            return ""
+            return refuse(t, b, id, `build a new record instead of changing ${name}`)
           }
           if (ty == "") {
             ty = b.byNode[each].ty
             b.byNode[id].ref = each
           }
           if (ty != b.byNode[each].ty) {
-            diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
-            return ""
+            return refuse(t, b, id, `give ${name} one type in every arm of ${owner}`)
           }
         }
       }
     }
   }
   if (ty == "") {
-    diag.reject(t, b, id, `${owner} has no field ${name} to change`)
-    return ""
+    return refuse(t, b, id, `${owner} has no field ${name} to change`)
   }
   b.byNode[id].ty = ty
   return ty
+}
+
+function refuse(t: schema.Tree, mut b: schema.Table, id: int, fix: string): string {
+  diag.reject(t, b, id, fix)
+  return ""
 }
