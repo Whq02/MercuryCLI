@@ -17,7 +17,7 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     screen.error(`--target ${name}: unknown target`)
     return 1
   }
-  let t = schema.empty([])
+  let t = schema.empty([], target.system)
   inputs.collect(t, args.slice(first + 1, args.length), target)
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
     lexer.scan(t, unit)

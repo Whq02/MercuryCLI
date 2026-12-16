@@ -81,6 +81,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       emitexpr.value(t, b, p, receiver(t, id))
       runtime(p, "rt_lookup", "keys", 2)
+    case builtin.SYSTEM:
+      emitexpr.stringValue(p, t.system)
     case builtin.READ:
       door(t, b, p, id, 1)
     case builtin.WRITE:
