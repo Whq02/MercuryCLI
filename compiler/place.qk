@@ -10,24 +10,20 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (kind == tag.NAME) {
     return root(t, b, s, id, whole, op)
   }
-  if (kind == tag.MEMBER) {
-    const stray = memory.held(t, b, s, id)
-    if (stray >= 0) {
-      return refuse(t, b, id, memory.outside(t, stray))
-    }
-    const holder = reach(t, b, s, t.nodes[id].kids[0], false, "")
-    if (holder == "") {
-      return ""
-    }
-    const ty = field(t, b, id, holder)
-    return whole ? ty : nulls.known(t, b, s, id, ty)
-  }
-  if (kind != tag.INDEX) {
+  if (kind != tag.MEMBER && kind != tag.INDEX) {
     return refuse(t, b, id, "change a let name, a mut parameter, or a field or element of one")
+  }
+  const stray = kind == tag.MEMBER ? memory.held(t, b, s, id) : -1
+  if (stray >= 0) {
+    return refuse(t, b, id, memory.outside(t, stray))
   }
   const owner = reach(t, b, s, t.nodes[id].kids[0], false, "")
   if (owner == "") {
     return ""
+  }
+  if (kind == tag.MEMBER) {
+    const ty = field(t, b, id, owner)
+    return whole ? ty : nulls.known(t, b, s, id, ty)
   }
   const keyed = typekey.form(owner) == typekey.MAP
   if (!keyed && typekey.form(owner) != typekey.LIST) {

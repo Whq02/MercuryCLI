@@ -2,10 +2,15 @@ const OPEN = "Job<"
 const FAILS = "!"
 
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const operand = t.nodes[id].kids[0]
-  const found = expressions.infer(t, b, s, operand, "")
+  let operand = t.nodes[id].kids[0]
+  const thunk = t.nodes[operand].tag == tag.ARROW && t.nodes[id].text == "spawn"
+  if (thunk && t.nodes[t.nodes[operand].kids[0]].kids.length == 0 && t.nodes[t.nodes[operand].kids[1]].tag == tag.CALL) {
+    operand = t.nodes[operand].kids[1]
+    t.nodes[id].kids[0] = operand
+  }
+  const found = thunk && t.nodes[operand].tag == tag.ARROW ? "" : expressions.infer(t, b, s, operand, "")
   if (t.nodes[id].text == "await") {
-    if (found.startsWith(OPEN) && found.charCodeAt(found.length - 1) == 62) {
+    if (typekey.form(found) == "job") {
       return result(found)
     }
     diag.reject(t, b, operand, `await a job, not ${found}`)
@@ -41,18 +46,9 @@ function listed(t: schema.Tree, b: schema.Table, decl: int): string {
   let keys: string[] = []
   for (const failed of needs.failures(t, b, decl)) {
     for (const key of typekey.members(failed)) {
-      let at = 0
-      while (at < keys.length && keys[at] < key) {
-        at += 1
-      }
-      if (at == keys.length || keys[at] != key) {
-        keys.push(key)
-        for (let i = keys.length - 1; i > at; i -= 1) {
-          keys[i] = keys[i - 1]
-        }
-        keys[at] = key
-      }
+      keys.push(key)
     }
   }
+  keys = typekey.sorted(keys)
   return keys.length == 0 ? "" : FAILS + keys.join(" or ")
 }
