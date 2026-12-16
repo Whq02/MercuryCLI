@@ -57,26 +57,10 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   if (node.text != (positive ? "!=" : "==")) {
     return s
   }
-  let subject = left
   if (t.nodes[left].tag == tag.NONE_LIT) {
-    subject = right
-  } else if (t.nodes[right].tag != tag.NONE_LIT) {
-    return s
+    return nulls.tested(t, b, s, right)
   }
-  if (t.nodes[subject].tag != tag.NAME) {
-    return s
-  }
-  const decl = s.names.get(t.nodes[subject].text)
-  if (decl == null) {
-    return s
-  }
-  const ty = b.byNode[decl].ty
-  if (typekey.form(ty) != typekey.OPTIONAL) {
-    return s
-  }
-  let next = s
-  next.narrow.set(decl, typekey.base(ty))
-  return next
+  return t.nodes[right].tag == tag.NONE_LIT ? nulls.tested(t, b, s, left) : s
 }
 
 function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): schema.Scope {

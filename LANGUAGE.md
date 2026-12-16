@@ -89,7 +89,7 @@ function main(args: string[]): int uses files, screen {
 - `T[]` is a list. `Map<K, V>` has `string` or `int` keys and keeps insertion order.
 - A record has the fields its `type` names. A union is records told apart by one field holding a quoted label, such as `kind: "num"` or `role: "user"`: the first such field of its first arm.
 - `T | null` is a value that may be absent.
-- A local of type `T | null` reads as `T` where it cannot be `null`: under a check against `null`, after an `if` whose `null` side ends in `return`, `break`, `continue` or `fail`, and once it is given a value that is never `null`.
+- A local of type `T | null`, or a field reached from a local through fields such as `o.a.b`, reads as `T` where it cannot be `null`: under a check against `null` (`o?.a != null` proves `o` and `o.a`), after an `if` whose `null` side ends in `return`, `break`, `continue` or `fail`, and once it is given a value that is never `null`. Giving the local or a field on that way a value, or passing the local to a `mut` parameter, ends it for every field past that point. A local that reads as `T` goes to a `mut T` parameter when `T` is not `int` or `bool`.
 - Every value is plain data. Binding, passing, storing or returning one never lets a later change show through anywhere else.
 - `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`. A local `const` that its function changes is read as `let`; a top-level `const` never changes.
 - A function changes its caller's value only through a `mut` parameter. The argument is a `let` name or a `mut` parameter.

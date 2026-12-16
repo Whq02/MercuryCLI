@@ -21,7 +21,8 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     if (holder == "") {
       return ""
     }
-    return field(t, b, id, holder)
+    const ty = field(t, b, id, holder)
+    return whole ? ty : nulls.known(t, b, s, id, ty)
   }
   if (kind != tag.INDEX) {
     diag.reject(t, b, id, "change a let name, a mut parameter, or a field or element of one")

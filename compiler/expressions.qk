@@ -98,10 +98,7 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
 }
 
 function stored(t: schema.Tree, b: schema.Table, id: int): string {
-  if (t.nodes[id].tag != tag.NAME || b.error != "") {
-    return ""
-  }
-  return b.byNode[b.byNode[id].ref].ty
+  return b.error != "" ? "" : nulls.declared(t, b, id)
 }
 
 function shaped(expected: string, kind: string): string {

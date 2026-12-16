@@ -39,11 +39,14 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     return ""
   }
   let written: int[] = []
+  let kept: string[] = []
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]
     const param = params[i]
     if (t.nodes[param].tag == tag.MUT_PARAM) {
-      if (place.writable(t, b, s, arg, true) != b.byNode[param].ty) {
+      const given = place.writable(t, b, s, arg, true)
+      const lent = given != b.byNode[param].ty && nulls.lends(b, s, arg, given, b.byNode[param].ty)
+      if (given != b.byNode[param].ty && !lent) {
         diag.reject(t, b, arg, "pass a let or mut " + b.byNode[param].ty + " to " + t.nodes[param].text)
       }
       for (const other of written) {
@@ -52,12 +55,16 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
         }
       }
       written.push(b.byNode[arg].ref)
+      kept.push(lent ? b.byNode[param].ty : "")
     } else {
       expressions.infer(t, b, s, arg, b.byNode[param].ty)
     }
   }
-  for (const local of written) {
-    s.narrow.delete(local)
+  for (let i = 0; i < written.length; i += 1) {
+    nulls.forget(s, written[i])
+    if (kept[i] != "") {
+      s.narrow.set(written[i], kept[i])
+    }
   }
   b.byNode[id].target = key
   b.byNode[id].ref = decl

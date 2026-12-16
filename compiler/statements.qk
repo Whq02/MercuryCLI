@@ -121,11 +121,13 @@ function assign(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   expressions.infer(t, b, s, value, ty)
   if (t.nodes[destination].tag == tag.NAME) {
     hold(t, b, s, b.byNode[destination].ref, ty, value)
+  } else {
+    nulls.assigned(t, b, s, destination, ty, present(t, b, value))
   }
 }
 
 function hold(t: schema.Tree, b: schema.Table, mut s: schema.Scope, local: int, ty: string, value: int) {
-  s.narrow.delete(local)
+  nulls.forget(s, local)
   if (ty != typekey.base(ty) && present(t, b, value)) {
     s.narrow.set(local, typekey.base(ty))
   }
@@ -350,7 +352,7 @@ function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
   }
   const node = t.nodes[id]
   if (node.tag == tag.ASSIGN) {
-    forget(t, s, ast.assignDestination(t, id))
+    nulls.loosen(t, s, ast.assignDestination(t, id))
   } else if (node.tag == tag.CALL) {
     const callee = ast.callCallee(t, id)
     const home = t.nodes[callee].tag == tag.MEMBER ? bindings.home(t, s, ast.memberReceiver(t, callee)) : s.module
@@ -360,20 +362,13 @@ function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
       const args = ast.callArguments(t, id)
       for (let i = 0; i < args.length && i < params.length; i += 1) {
         if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
-          forget(t, s, args[i])
+          nulls.loosen(t, s, args[i])
         }
       }
     }
   }
   for (const kid of node.kids) {
     settle(t, b, s, kid)
-  }
-}
-
-function forget(t: schema.Tree, mut s: schema.Scope, id: int) {
-  const declared = s.names.get(t.nodes[id].text)
-  if (t.nodes[id].tag == tag.NAME && declared != null) {
-    s.narrow.delete(declared)
   }
 }
 
