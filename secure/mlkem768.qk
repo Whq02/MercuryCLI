@@ -109,18 +109,21 @@ function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
 }
 
 function open(session: Session, ciphertext: int[]): int[] | null {
-  if (ciphertext.length != 1088 || !octets(ciphertext)) {
+  if (ciphertext.length != 1088) {
     return null
   }
   let w = session.work
   return accept(w, session.publicKey, session.hash, session.seed, ciphertext, session.matrix, session.vector)
 }
 
-function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: int[], matrix: int[][], vector: int[][]): int[] {
+function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: int[], matrix: int[][], vector: int[][]): int[] | null {
+  const fallback = keccak.shake256([...z, ...ciphertext], 32)
+  if (fallback.length == 0) {
+    return null
+  }
   const roots = ROOTS
   const message = decrypt(w, roots, ciphertext)
   const g = keccak.sha512([...message, ...h])
-  const fallback = keccak.shake256([...z, ...ciphertext], 32)
   let unused: int[] = []
   const mask = (0 - seal(w, roots, publicKey, message, g.slice(32, 64), matrix, vector, ciphertext, unused)) >> 63
   wipe(w)
@@ -1009,8 +1012,21 @@ function pack10(mut out: int[], mut w: int[], check: int[], at: int): int {
 }
 
 function wipe(mut w: int[]) {
-  for (let i = 0; i < w.length; i += 1) {
+  let i = 0
+  while (i + 8 <= w.length) {
     w[i] = 0
+    w[i + 1] = 0
+    w[i + 2] = 0
+    w[i + 3] = 0
+    w[i + 4] = 0
+    w[i + 5] = 0
+    w[i + 6] = 0
+    w[i + 7] = 0
+    i += 8
+  }
+  while (i < w.length) {
+    w[i] = 0
+    i += 1
   }
 }
 
