@@ -10,7 +10,6 @@ const ROADS = [
   ["token-plan-cn/", "token-plan.cn-beijing.maas.aliyuncs.com", "/compatible-mode/v1", "token"]]
 
 function choose(model: string): route.Target | null {
-  const ladder = "none+minimal+low+medium+high+xhigh+max"
   const name = model.toLowerCase()
   const cut = name.indexOf("/")
   const plan = name.slice(0, cut + 1)
@@ -18,17 +17,17 @@ function choose(model: string): route.Target | null {
   for (const road of ROADS) {
     if (road[0] == plan) {
       for (const fit of [
-        ["qwen4-max", "payg token", `replay+${ladder}`],
-        ["qwen4-35b-a3b", "payg", `max_tokens+${ladder}`],
-        ["qwen3.8-max", "payg token", `replay+${ladder}`],
-        ["qwen3.8-flash", "payg token", `replay+${ladder}`],
-        ["qwen3.8-omni-flash", "payg", `max_tokens+replay+${ladder}`],
+        ["qwen4-max", "payg token", "replay+low+high+xhigh"],
+        ["qwen4-35b-a3b", "payg", "max_tokens+noeffort"],
+        ["qwen3.8-max", "payg token", "replay+low+medium+xhigh"],
+        ["qwen3.8-flash", "payg token", "replay+low+medium+xhigh"],
+        ["qwen3.8-omni-flash", "payg", "max_tokens+replay+low+medium+xhigh"],
         ["qwen3.7-max", "payg token", "noimage+noeffort"],
         ["qwen3.7-plus", "payg coding token", "noeffort"],
         ["qwen3.7-flash", "payg", "noeffort"],
-        ["qwen3.6-flash", "payg token", ladder],
+        ["qwen3.6-flash", "payg token", "noeffort"],
         ["qwen3-coder-flash", "payg", "max_tokens+noimage+noeffort"],
-        ["auto", "token", "max_tokens+noeffort"]]) {
+        ["auto", "token", "max_tokens+noimage+noeffort"]]) {
         if (fit[0] == id && fit[1].indexOf(road[3]) >= 0) {
           return { family: "qwen", wire: "completions", host: road[1], port: 443, path: `${road[2]}/chat/completions`, model: id, auth: "bearer", variant: cut < 0 ? `qwenempty+${fit[2]}` : `${name.slice(0, cut)}+qwenempty+${fit[2]}` }
         }
