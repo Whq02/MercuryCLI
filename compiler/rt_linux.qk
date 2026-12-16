@@ -1043,3 +1043,9 @@ function shed(h: int) {
   }
   close(dir)
 }
+
+function waiting(h: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, 1 << 32)
+  return retrying(POLL, cell, 1, span(h, 0, 1), 0) > 0 ? 1 : 0
+}

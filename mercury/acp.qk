@@ -1,5 +1,6 @@
 const READY = '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false}},"authMethods":[]}'
 const CANCELLED = "The user cancelled the turn, so this call did not run."
+const STOPPED = '{"stopReason":"cancelled"}'
 const OPTIONS = '[{"optionId":"allow-once","name":"Allow once","kind":"allow_once"},{"optionId":"allow-always","name":"Allow every command in this session","kind":"allow_always"},{"optionId":"reject-once","name":"Reject","kind":"reject_once"}]'
 
 type Session = { id: string, request: dialog.Request, calls: int, always: bool }
@@ -9,9 +10,39 @@ type State = { started: bool, sessions: Map<string, Session> }
 type Message = { id: string, method: string, params: json.Value, result: json.Value }
 
 let serving = ""
+let halted = false
+let ended = false
+let held: string[] = []
+let taken = 0
 
 door function attend(id: string) {
   serving = id
+  halted = false
+}
+
+door function stopped(): bool uses screen {
+  while (serving != "" && !halted && screen.ready()) {
+    const line = screen.readLine()
+    if (line == null) {
+      ended = true
+      halted = true
+    } else if (cancels(line, serving)) {
+      halted = true
+    } else {
+      held.push(line)
+    }
+  }
+  return halted
+}
+
+door function take(): string | null uses screen {
+  if (taken < held.length) {
+    taken += 1
+    return held[taken - 1]
+  }
+  held = []
+  taken = 0
+  return ended ? null : screen.readLine()
 }
 
 door function relay(text: string): bool uses screen {
@@ -46,10 +77,15 @@ function message(line: string): Message | null {
   return { id: value.map.has("id") ? json.stringify(wirecore.at(value, "id")) : "", method: wirecore.text(value, "method"), params: wirecore.at(value, "params"), result: wirecore.at(value, "result") }
 }
 
+function cancels(line: string, session: string): bool {
+  const m = message(line)
+  return m != null && m.method == "session/cancel" && wirecore.text(m.params, "sessionId") == session
+}
+
 function serve(target: route.Target, selector: string, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
   let state: State = { started: false, sessions: new Map() }
   while (true) {
-    const line = screen.readLine()
+    const line = take()
     if (line == null) {
       return 0
     }
@@ -143,6 +179,7 @@ function prompt(target: route.Target, m: Message, allowed: bool, mut state: Stat
 function turn(target: route.Target, m: Message, allowed: bool, first: int, mut session: Session): string uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     const reply = provider.ask(target, session.request)
+    let cancelled = stopped()
     const fault = reply.fault
     if (fault != null) {
       let partial: dialog.Part[] = []
@@ -156,17 +193,19 @@ function turn(target: route.Target, m: Message, allowed: bool, first: int, mut s
       } else if (session.request.history.length == first) {
         session.request.history.pop()
       }
+      if (cancelled) {
+        return answer(m.id, STOPPED)
+      }
       const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
       return deny(m, fault.kind == "auth" ? -32000 : -32603, `${fault.message}${retry}`)
     }
     session.request.history.push({ role: "assistant", parts: reply.parts })
     let results: dialog.Part[] = []
-    let cancelled = false
     for (const part of reply.parts) {
       if (part.kind == "call") {
         session.calls += 1
         let done: dialog.Part | null = null
-        if (!cancelled) {
+        if (!cancelled && !stopped()) {
           done = run(target, part.id, part.name, part.text, allowed, session)
         }
         if (done == null) {
@@ -178,11 +217,11 @@ function turn(target: route.Target, m: Message, allowed: bool, first: int, mut s
       }
     }
     if (results.length == 0) {
-      return answer(m.id, `{"stopReason":"${reason(reply.stop)}"}`)
+      return answer(m.id, cancelled ? STOPPED : `{"stopReason":"${reason(reply.stop)}"}`)
     }
     session.request.history.push({ role: "user", parts: results })
-    if (cancelled) {
-      return answer(m.id, '{"stopReason":"cancelled"}')
+    if (cancelled || stopped()) {
+      return answer(m.id, STOPPED)
     }
   }
 }
@@ -244,23 +283,25 @@ function kind(name: string): string {
   return "other"
 }
 
-function permit(ref: string, session: Session): string uses screen {
+door function permit(ref: string, session: Session): string uses screen {
   const ask = wirecore.quote(`ask-${session.id}-${session.calls}`)
   screen.print(`{"jsonrpc":"2.0","id":${ask},"method":"session/request_permission","params":{"sessionId":${wirecore.quote(session.id)},"toolCall":{"toolCallId":${ref}},"options":${OPTIONS}}}`)
   while (true) {
     const line = screen.readLine()
     if (line == null) {
+      ended = true
       return "cancelled"
     }
     const m = message(line)
-    if (m == null) {
-      screen.print(refuse("", -32700, "Parse error: send one JSON-RPC 2.0 object a line"))
-    } else if (m.method == "" && m.id == ask) {
+    if (m != null && m.method == "" && m.id == ask) {
       const outcome = wirecore.at(m.result, "outcome")
       const said = wirecore.text(outcome, "outcome")
       return said == "cancelled" ? said : said == "selected" ? wirecore.text(outcome, "optionId") : "reject-once"
-    } else if (m.method != "" && m.method != "session/cancel" && m.id != "") {
-      screen.print(refuse(m.id, -32603, "Internal error: answer the permission request first"))
+    }
+    if (cancels(line, session.id)) {
+      halted = true
+    } else {
+      held.push(line)
     }
   }
 }

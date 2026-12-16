@@ -995,3 +995,12 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
   const kept = held > 0 ? rt_winstore.private(h, held) : held
   return kept > 0 ? rt_winstore.secret(h, op, dir, name, value) : kept == 0 && op == rt_secrets.WRITE ? rt_secrets.DENIED : kept
 }
+
+function waiting(h: int): int {
+  const input = handle(0)
+  const cell = rt_heap.alloc(h, 8)
+  if ((syscall(PEEK_NAMED_PIPE, input, 0, 0, 0, cell, 0) & 0xffffffff) != 0) {
+    return (load(cell) & 0xffffffff) > 0 ? 1 : 0
+  }
+  return failure() == -109 || (syscall(WAIT, input, 0, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
+}

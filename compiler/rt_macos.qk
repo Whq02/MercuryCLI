@@ -864,3 +864,9 @@ function shed(h: int) {
     }
   }
 }
+
+function waiting(h: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, 1 << 32)
+  return retry(230, cell, 1, 0) > 0 ? 1 : 0
+}

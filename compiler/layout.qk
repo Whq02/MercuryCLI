@@ -92,6 +92,7 @@ function doors(): string[] {
     "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues",
     "46 clock.ticks(): int scalar quiet",
     "47 clock.allocated(): int scalar quiet",
+    "49 screen.ready(): bool scalar quiet",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

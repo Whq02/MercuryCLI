@@ -135,3 +135,14 @@ function capture(h: int, saved: int): int {
   }
   return text
 }
+
+function ready(h: int): int {
+  const state = rt_screen.state(h)
+  const data = load(state + 24)
+  for (let at = load(state); at < load(state + 8); at += 1) {
+    if (load8(data + at) == 10) {
+      return 1
+    }
+  }
+  return rt_os.waiting(h)
+}

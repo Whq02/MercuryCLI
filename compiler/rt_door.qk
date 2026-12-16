@@ -100,6 +100,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_os.steady(h)
     case 47:
       return rt_heap.allocated(h)
+    case 49:
+      return rt_screen.ready(h)
   }
   return rt_fail.stop(1)
 }
