@@ -34,20 +34,18 @@ function append(h: int, text: int, piece: int): int {
   }
   const end = layout.TEXT + size
   const room = end | 63
-  if (load(text + layout.SHAPE) == 0 && load(text + layout.SHARED) == 0 && (room ^ (end + more | 63)) < room) {
-    rt_bytes.copy(text + end, piece + layout.TEXT, more)
-    store(text + layout.LENGTH, size + more)
-    store8(text + end + more, 0)
-    return text
+  let out = text
+  if ((load(text + layout.SHAPE) | load(text + layout.SHARED)) != 0 || (room ^ (end + more | 63)) >= room) {
+    let block = 64
+    while (block <= end + more) {
+      block *= 2
+    }
+    out = rt_heap.alloc(h, block)
+    rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
   }
-  let block = 64
-  while (block <= end + more) {
-    block = block * 2
-  }
-  const out = rt_heap.alloc(h, block)
-  rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
   rt_bytes.copy(out + end, piece + layout.TEXT, more)
   store(out + layout.LENGTH, size + more)
+  store8(out + end + more, 0)
   return out
 }
 
