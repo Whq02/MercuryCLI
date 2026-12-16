@@ -199,6 +199,15 @@ function identify(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int,
 }
 
 function flagged(t: schema.Tree, id: int, plus: bool): int[] {
+  const x = shape(t, id, plus)
+  if (x.length == 0 || !fixed(t, x[0]) || !fixed(t, x[1]) || !fixed(t, x[2])) {
+    return []
+  }
+  const made = t.nodes[t.nodes[x[2]].ref]
+  return made.tag == tag.CONST_DECL && made.kids[1] >= 0 && formed(t, made.kids[1], x, plus) ? [x[0], x[1]] : []
+}
+
+function shape(t: schema.Tree, id: int, plus: bool): int[] {
   const k = t.nodes[id].kids
   if (t.nodes[id].tag != tag.BINARY || t.nodes[id].text != ">>" || t.nodes[id].ty != typekey.INT || !number(t, k[1], 63) || !operation(t, k[0], "|")) {
     return []
@@ -212,14 +221,8 @@ function flagged(t: schema.Tree, id: int, plus: bool): int[] {
         const either = t.nodes[rest].kids[turn]
         const low = plus ? flipped(t, t.nodes[rest].kids[1 - turn]) : t.nodes[rest].kids[1 - turn]
         const y = operation(t, either, "|") ? split(t, either, plus) : []
-        if (y.length == 2 && same(t, x[0], y[0]) && same(t, x[1], y[1]) && low >= 0 && fixed(t, low)) {
-          const made = t.nodes[t.nodes[low].ref]
-          if (made.tag == tag.CONST_DECL && made.kids[1] >= 0 && operation(t, made.kids[1], plus ? "+" : "-")) {
-            const sum = t.nodes[made.kids[1]].kids
-            if (fixed(t, sum[0]) && fixed(t, sum[1]) && (same(t, sum[0], x[0]) && same(t, sum[1], x[1]) || plus && same(t, sum[0], x[1]) && same(t, sum[1], x[0]))) {
-              return x
-            }
-          }
+        if (y.length == 2 && same(t, x[0], y[0]) && same(t, x[1], y[1]) && low >= 0 && named(t, low)) {
+          return [x[0], x[1], low]
         }
       }
     }
@@ -227,11 +230,19 @@ function flagged(t: schema.Tree, id: int, plus: bool): int[] {
   return []
 }
 
+function formed(t: schema.Tree, id: int, x: int[], plus: bool): bool {
+  if (!operation(t, id, plus ? "+" : "-")) {
+    return false
+  }
+  const sum = t.nodes[id].kids
+  return named(t, sum[0]) && named(t, sum[1]) && (same(t, sum[0], x[0]) && same(t, sum[1], x[1]) || plus && same(t, sum[0], x[1]) && same(t, sum[1], x[0]))
+}
+
 function split(t: schema.Tree, id: int, plus: bool): int[] {
   const k = t.nodes[id].kids
   for (let turn = 0; turn < 2; turn += 1) {
     const first = plus ? k[turn] : flipped(t, k[turn])
-    if (first >= 0 && fixed(t, first) && fixed(t, k[1 - turn])) {
+    if (first >= 0 && named(t, first) && named(t, k[1 - turn])) {
       return [first, k[1 - turn]]
     }
   }
@@ -260,12 +271,12 @@ function same(t: schema.Tree, x: int, y: int): bool {
   return t.nodes[x].ref == t.nodes[y].ref
 }
 
+function named(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.NAME && (t.nodes[id].m & 15) == 0 && t.nodes[id].target == "" && t.nodes[id].ty == typekey.INT && t.nodes[id].ref >= 0
+}
+
 function fixed(t: schema.Tree, id: int): bool {
-  const ref = t.nodes[id].ref
-  if (t.nodes[id].tag != tag.NAME || (t.nodes[id].m & 15) != 0 || t.nodes[id].target != "" || t.nodes[id].ty != typekey.INT || ref < 0) {
-    return false
-  }
-  return t.nodes[ref].tag == tag.CONST_DECL || t.nodes[ref].tag == tag.PARAM
+  return named(t, id) && (t.nodes[t.nodes[id].ref].tag == tag.CONST_DECL || t.nodes[t.nodes[id].ref].tag == tag.PARAM)
 }
 
 function number(t: schema.Tree, id: int, value: int): bool {

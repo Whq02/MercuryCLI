@@ -228,6 +228,16 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     high(a, s)
   } else if (text == "carry" || text == "borrow") {
     flag(a, s, text == "carry" ? 0 : 5)
+  } else if (text == "adds" || text == "adc" || text == "adcs" || text == "subs" || text == "sbc" || text == "sbcs") {
+    const y = settle(a, s, take(a, s))
+    const r = own(a, s, take(a, s))
+    operate(a, text == "adds" ? 0 : text == "subs" ? 5 : text == "sbc" || text == "sbcs" ? 3 : 2, cell(REG, r), y)
+    release(s, y)
+    hold(s, r)
+  } else if (text == "carried" || text == "borrowed") {
+    const r = fresh(a, s)
+    pair(a, 0x119, r, r)
+    hold(s, r)
   } else {
     wrong(a, `x64: unknown intrinsic ${text}`)
   }
