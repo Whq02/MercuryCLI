@@ -1,0 +1,158 @@
+const VALUE = "json.Value|null"
+
+type Make = { base: int, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
+
+function raw(ty: string): bool {
+  return ty == VALUE || ty == typekey.base(VALUE)
+}
+
+function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  const decl = t.nodes[id].kids.length == 2 && expected != "" && !raw(expected) ? make(t, b, expected) : -1
+  if (decl < 0) {
+    return ""
+  }
+  expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
+  t.nodes[id].target = t.nodes[decl].target
+  t.nodes[id].ref = decl
+  return b.error == "" ? t.nodes[decl].ty : ""
+}
+
+function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
+  const key = "json.read<" + ty + ">"
+  if (bindings.found(b, key) >= 0) {
+    return bindings.found(b, key)
+  }
+  let m: Make = { base: t.files.length, holders: new Map(), names: new Map(), pending: [], lines: [] }
+  m.lines.push("function r" + String(m.base) + "(text: string): " + spot(m, ty) + " fails BadJson | Mismatch {\nreturn " + take(t, b, m, ty, "parse(text)") + "\n}")
+  for (let i = 0; i < m.pending.length; i += 1) {
+    if (!body(t, b, m, m.pending[i], "t" + String(m.base) + "x" + String(i))) {
+      return -1
+    }
+  }
+  const roots = t.roots.length
+  const first = t.nodes.length
+  t.files.push({ name: "json", path: "compiler/json.qk", text: m.lines.join("\n"), supplied: false })
+  lexer.scan(t, m.base)
+  declparse.file(t)
+  if (t.error != "") {
+    b.error = t.error
+    return -1
+  }
+  for (let id = first; id < t.nodes.length; id += 1) {
+    const real = t.nodes[id].tag == tag.TYPE_NAME ? m.holders.get(t.nodes[id].text) : null
+    if (real != null) {
+      t.nodes[id].text = real
+    }
+  }
+  bindings.note(t, b)
+  for (let i = roots; i < t.roots.length; i += 1) {
+    bindings.declare(t, b, typekey.named("json", t.nodes[t.roots[i]].text), t.roots[i])
+  }
+  bindings.declare(t, b, key, t.roots[roots])
+  for (let i = 0; i < m.pending.length; i += 1) {
+    bindings.declare(t, b, "json.take<" + m.pending[i] + ">", t.roots[roots + 1 + i])
+  }
+  for (let i = roots; i < t.roots.length; i += 1) {
+    declarations.root(t, b, t.roots[i])
+  }
+  return t.roots[roots]
+}
+
+function spot(mut m: Make, ty: string): string {
+  const name = "T" + String(m.holders.size)
+  m.holders.set(name, ty)
+  return name
+}
+
+function named(t: schema.Tree, b: schema.Table, mut m: Make, ty: string): string {
+  const known = bindings.found(b, "json.take<" + ty + ">")
+  if (known >= 0) {
+    return t.nodes[known].text
+  }
+  const mine = m.names.get(ty)
+  if (mine != null) {
+    return mine
+  }
+  const name = "t" + String(m.base) + "x" + String(m.pending.length)
+  m.names.set(ty, name)
+  m.pending.push(ty)
+  return name
+}
+
+function take(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, v: string): string {
+  return raw(ty) ? v : named(t, b, m, ty) + "(" + v + ")"
+}
+
+function body(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: string): bool {
+  const kind = spot(m, ty)
+  const shape = typekey.form(ty)
+  let lines = ["function " + name + "(v: Value): " + kind + " fails Mismatch {"]
+  let word = "map"
+  let inner: string[] = []
+  if (shape == typekey.OPTIONAL) {
+    m.lines.push(lines[0] + "\nreturn v == null ? null : " + take(t, b, m, typekey.base(ty), "v") + "\n}")
+    return true
+  }
+  if (shape == typekey.LIST) {
+    word = "list"
+    inner.push("let items: " + kind + " = []\nfor (const each of v) {\nitems.push(" + take(t, b, m, typekey.element(ty), "each") + ")\n}\nreturn items")
+  } else if (shape == typekey.MAP) {
+    if (typekey.key(ty) != typekey.STRING) {
+      return false
+    }
+    inner.push("let items: " + kind + " = new Map()\nfor (const [key, each] of v) {\nitems.set(key, " + take(t, b, m, typekey.value(ty), "each") + ")\n}\nreturn items")
+  } else if (ty == typekey.STRING || ty == typekey.INT || ty == typekey.BOOL) {
+    word = ty
+    inner.push("return v")
+  } else if (ty == typekey.FLOAT) {
+    lines.push("if (v != null && v.kind == \"int\") {\nreturn parseFloat(String(v))\n}")
+    word = "decimal"
+    inner.push("return parseFloat(v.literal)")
+  } else if (typekey.quoted(ty) || typekey.labelledType(b, ty) >= 0) {
+    word = typekey.STRING
+    for (const label of typekey.labels(t, b, ty)) {
+      inner.push("if (v == " + literal(label) + ") {\nreturn " + literal(label) + "\n}")
+    }
+  } else {
+    const decl = bindings.found(b, ty)
+    const arms = decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL && (ty.startsWith("{") || t.files[syntax.unit(t, t.nodes[decl].tok)].supplied) ? ast.typeDeclArms(t, decl) : []
+    if (arms.length == 0) {
+      return false
+    }
+    const field = records.discriminant(t, arms[0])
+    let labels: Map<string, bool> = new Map()
+    for (const arm of arms) {
+      const fields = t.nodes[arm].kids
+      const label = tagged.label(t, arm, field)
+      if (fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok || arms.length > 1 && (label == "" || labels.has(label))) {
+        return false
+      }
+      labels.set(label, true)
+      let tests: string[] = []
+      let entries: string[] = []
+      for (const each of fields) {
+        const got = "v.get(" + literal(t.nodes[each].text) + ")"
+        const kid = t.nodes[each].kids[0]
+        const quoted = t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : ""
+        if (quoted != "") {
+          tests.push(take(t, b, m, typekey.STRING, got) + " == " + quoted)
+        }
+        entries.push(t.nodes[each].text + ": " + (quoted != "" ? quoted : take(t, b, m, t.nodes[each].ty, got)))
+      }
+      const made = "return { " + entries.join(", ") + " }"
+      inner.push(tests.length > 0 ? "if (" + tests.join(" && ") + ") {\n" + made + "\n}" : made)
+    }
+  }
+  lines.push("if (v != null && v.kind == \"" + word + "\") {\n" + inner.join("\n") + "\n}\nfail Mismatch\n}")
+  m.lines.push(lines.join("\n"))
+  return true
+}
+
+function literal(text: string): string {
+  let out = "\""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    out = out + (c == 34 || c == 92 ? "\\" + text[i] : c < 32 ? "\\u{" + String(c) + "}" : text[i])
+  }
+  return out + "\""
+}

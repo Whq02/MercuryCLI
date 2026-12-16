@@ -24,6 +24,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     file = bindings.unit(t, "math")
     module = "math"
   }
+  if (module == "json" && name == "parse") {
+    const read = jsonform.call(t, b, s, id, expected)
+    if (read != "" || b.error != "") {
+      return read
+    }
+  }
   const found = name == t.nodes[callee].text ? bindings.global(t, b, callee, file, module) : bindings.symbol(t, b, callee, typekey.named(module, name))
   const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found) : found
   if (decl < 0) {

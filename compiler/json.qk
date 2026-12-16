@@ -4,6 +4,8 @@ type Open = Value[] | Map<string, Value>
 
 type BadJson = { at: int }
 
+failure Mismatch
+
 const RAW = "\x08\t\n\x0c\r\"\\/"
 const SHORT = "btnfr\"\\/"
 const HEX = "0123456789abcdef"
