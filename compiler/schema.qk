@@ -29,7 +29,7 @@ type Tree = {
   changing: Map<int, bool>,
   waits: Map<int, bool>,
   floated: Map<int, int>,
-  paired: Map<int, bool>,
+  paired: Map<string, bool>,
   inferred: Map<int, string>,
   ready: int,
   resume: int,

@@ -40,10 +40,9 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     again.floated.set(site, tree.nodes[b.misfit].tok)
     return compile(again, check, counting, timing)
   }
-  const pair = b.misfit < 0 || b.error == "" ? -1 : pairs.loose(tree, b.misfit, b.wanted)
-  if (pair >= 0 && !t.paired.has(pair)) {
+  if (tree.paired.size > t.paired.size) {
     let again = t
-    again.paired.set(pair, true)
+    again.paired = tree.paired
     return compile(again, check, counting, timing)
   }
   if (b.error == "" && b.deferred < 0) {

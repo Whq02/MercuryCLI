@@ -170,7 +170,7 @@ function shaped(expected: string, kind: string): string {
 }
 
 function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  if (expected == "" && t.paired.size > 0 && t.paired.has(t.nodes[id].tok)) {
+  if (expected == "" && t.paired.size > 0 && t.paired.has(pairs.key(t, s, id))) {
     return pairs.made(t, b, s, id)
   }
   if (pairs.held(typekey.base(expected))) {
@@ -210,6 +210,9 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       integers = ty == typekey.INT
       wanted = ty == "" ? "" : typekey.list(ty)
     }
+  }
+  if (b.misfit >= 0 && b.error != "" && expected == "" && t.nodes[id].kids.length == 2 && t.nodes[id].kids[1] == b.misfit && b.wanted != typekey.NONE && t.nodes[b.misfit].ty != typekey.VOID && t.nodes[t.nodes[id].kids[0]].ty == b.wanted) {
+    t.paired.set(pairs.key(t, s, id), true)
   }
   if (wanted == "") {
     diag.reject(t, b, id, "give the empty list a type, as in let xs: int[] = []")
