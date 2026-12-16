@@ -593,10 +593,13 @@ function hexit(c: int): int {
 }
 
 function spell(bytes: int[], from: int, to: int, fold: bool): string {
+  if (!fold) {
+    return String.fromCharCode(...bytes.slice(from, to))
+  }
   let out: string[] = []
   for (let i = from; i < to; i += 1) {
     const c = bytes[i]
-    out.push(String.fromCharCode(fold && c >= 65 && c <= 90 ? c + 32 : c))
+    out.push(String.fromCharCode(c >= 65 && c <= 90 ? c + 32 : c))
   }
   return out.join("")
 }
