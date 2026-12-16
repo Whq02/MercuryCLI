@@ -12,15 +12,15 @@ function write(fd: int, ptr: int, size: int): int {
 }
 
 function openRead(path: int): int {
-  return linux(retry(5, path, 0, 0))
+  return linux(retry(5, path, 0x1000000, 0))
 }
 
 function openWrite(path: int, executable: int): int {
   if (executable == 0) {
-    return retry(5, path, 0x601, 0x1a4)
+    return retry(5, path, 0x1000601, 0x1a4)
   }
   retry(10, path, 0, 0)
-  const fd = retry(5, path, 0x601, 0x1ed)
+  const fd = retry(5, path, 0x1000601, 0x1ed)
   if (fd < 0) {
     return fd
   }
@@ -58,6 +58,7 @@ function close(fd: int): int {
 }
 
 function args(h: int, count: int, vector: int): int {
+  store(h + layout.ENVIRONMENT, vector + count * 8 + 8)
   return rt_args.vector(h, count, vector)
 }
 
@@ -123,7 +124,7 @@ function datagram(h: int, address: int, port: int): int {
 }
 
 function socket(h: int, kind: int, address: int, port: int): int {
-  const fd = syscall(97, 2, kind, 0, 0, 0, 0)
+  const fd = lift(syscall(97, 2, kind, 0, 0, 0, 0))
   if (fd < 0) {
     return fd
   }
@@ -198,4 +199,156 @@ function linux(word: int): int {
     return -36
   }
   return word
+}
+
+function lift(fd: int): int {
+  if (fd < 0 || fd > 2 && syscall(92, fd, 2, 1, 0, 0, 0) == 0) {
+    return fd
+  }
+  const moved = syscall(92, fd, 67, 3, 0, 0, 0)
+  close(fd)
+  return moved
+}
+
+function pair(h: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  const made = syscall(135, 1, 1, 0, cell, 0, 0)
+  const parent = lift(made < 0 ? made : load(cell) & 0xffffffff)
+  const child = lift(made < 0 ? made : load(cell) >> 32)
+  if (parent < 0 || child < 0) {
+    close(parent < 0 ? child : parent)
+    return parent < 0 ? parent : child
+  }
+  return parent | child << 32
+}
+
+function start(h: int, command: int): int {
+  const cell = rt_heap.alloc(h, 80)
+  syscall(46, 20, cell, 0, 0, 0, 0)
+  const out = pair(h)
+  const err = out < 0 ? out : pair(h)
+  const report = err < 0 ? err : pair(h)
+  if (report < 0) {
+    drop(out)
+    drop(err)
+    return report
+  }
+  store(cell, 0x6c756e2f7665642f)
+  store(cell + 8, 0x6c)
+  store(cell + 16, 0x68732f6e69622f)
+  store(cell + 24, 0x6873)
+  store(cell + 32, 0x632d)
+  store(cell + 40, cell + 24)
+  store(cell + 48, cell + 32)
+  store(cell + 56, command)
+  const me = syscall(20, 0, 0, 0, 0, 0, 0)
+  const pid = syscall(2, 0, 0, 0, 0, 0, 0)
+  if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
+    syscall(90, out >> 32, 1, 0, 0, 0, 0)
+    syscall(90, err >> 32, 2, 0, 0, 0, 0)
+    syscall(6, 0, 0, 0, 0, 0, 0)
+    store(cell + 72, syscall(5, cell, 0, 0, 0, 0, 0))
+    syscall(82, 0, 0, 0, 0, 0, 0)
+    if (load(cell + 72) == 0) {
+      store(cell + 72, syscall(59, cell + 16, cell + 40, load(h + layout.ENVIRONMENT), 0, 0, 0))
+    }
+    syscall(4, report >> 32, cell + 72, 8, 0, 0, 0)
+    syscall(1, 127, 0, 0, 0, 0, 0)
+  }
+  close(out >> 32)
+  close(err >> 32)
+  close(report >> 32)
+  const got = read(report & 0xffffffff, cell + 72, 8)
+  close(report & 0xffffffff)
+  const failed = pid < 0 ? pid : got > 0 ? load(cell + 72) : 0
+  if (failed != 0) {
+    if (pid > 0) {
+      retry(7, pid, cell, 0)
+    }
+    close(out & 0xffffffff)
+    close(err & 0xffffffff)
+    return failed
+  }
+  const process = rt_heap.alloc(h, 40)
+  store(process, out & 0xffffffff)
+  store(process + 8, err & 0xffffffff)
+  store(process + 16, pid)
+  return process
+}
+
+function drop(ends: int) {
+  if (ends >= 0) {
+    close(ends & 0xffffffff)
+    close(ends >> 32)
+  }
+}
+
+function output(h: int, process: int, limit: int): int {
+  if (load(process) < 0 && load(process + 8) < 0) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, load(process) & 0xffffffff | 1 << 32)
+  store(cell + 8, load(process + 8) & 0xffffffff | 1 << 32)
+  const ready = retry(230, cell, 2, limit)
+  if (ready <= 0) {
+    return ready == 0 ? -110 : ready
+  }
+  const stream = load(cell + 8) >> 48 != 0 && (load(process + 24) == 1 || load(cell) >> 48 == 0) ? 2 : 1
+  const at = process + stream * 8 - 8
+  store(process + 24, stream)
+  const asked = syscall(54, load(at), 0x4004667f, cell, 0, 0, 0)
+  if (asked < 0) {
+    return asked
+  }
+  const size = load(cell) & 0xffffffff
+  if (size == 0) {
+    shut(at)
+    return rt_text.make(h, 0)
+  }
+  const text = rt_text.make(h, size)
+  const got = read(load(at), text + layout.TEXT, size)
+  store(text + layout.LENGTH, got)
+  return got < 0 ? got : text
+}
+
+function ended(h: int, process: int, limit: int): int {
+  if (load(process + 16) == 0) {
+    return 1
+  }
+  const queue = syscall(362, 0, 0, 0, 0, 0, 0)
+  if (queue < 0) {
+    return queue
+  }
+  const cell = rt_heap.alloc(h, 48)
+  store(cell, load(process + 16))
+  store(cell + 8, 0x800000000001fffb)
+  store(cell + 32, limit / 1000)
+  store(cell + 40, limit % 1000 * 1000000)
+  const got = syscall(363, queue, cell, 1, cell, 1, cell + 32)
+  close(queue)
+  const error = (load(cell + 8) & 0x40000000) == 0 ? 0 : load(cell + 16)
+  return got <= 0 ? got : error == 0 || error == 3 ? 1 : -error
+}
+
+function finish(h: int, process: int): int {
+  const pid = load(process + 16)
+  if (pid == 0) {
+    return load(process + 24)
+  }
+  syscall(37, -pid, 9, 1, 0, 0, 0)
+  const cell = rt_heap.alloc(h, 8)
+  const reaped = retry(7, pid, cell, 0)
+  shut(process)
+  shut(process + 8)
+  const signal = load(cell) & 0x7f
+  const status = reaped < 0 ? reaped : signal == 0 ? load(cell) >> 8 & 0xff : 128 + signal
+  store(process + 16, 0)
+  store(process + 24, status)
+  return status
+}
+
+function shut(at: int) {
+  close(load(at))
+  store(at, -1)
 }

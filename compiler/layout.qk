@@ -10,6 +10,7 @@ const STRING_KEYS = 48
 const BUCKETS = 56
 const NEXT = 0
 const LIMIT = 8
+const ENVIRONMENT = 96
 const STRING_SHAPE = 16
 const INTS_SHAPE = 24
 const REFS_SHAPE = 32
