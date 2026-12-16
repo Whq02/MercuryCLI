@@ -54,7 +54,6 @@ type Table = {
   wrote: int,
   locals: int[],
   escaping: Map<int, bool>,
-  fresh: Map<int, bool>,
   misfit: int,
   wanted: string,
   lacks: string,

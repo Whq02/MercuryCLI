@@ -1,38 +1,37 @@
-function value(t: schema.Tree, b: schema.Table, id: int): bool {
-  return settled(t, b, b.fresh, id)
-}
-
-function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
-  let ready: Map<int, bool> = new Map()
-  for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.FN) {
-      ready.set(root, true)
-    }
-  }
+function results(mut t: schema.Tree, b: schema.Table) {
   let changed = true
   while (changed) {
     changed = false
     for (let i = 0; i < b.returns.length; i += 2) {
-      const value = b.returns[i + 1]
-      if (holds(ready, b.returns[i]) && !(t.nodes[value].tag == tag.NAME && t.nodes[t.nodes[value].ref].ref >= 0) && !settled(t, b, ready, value)) {
-        ready.set(b.returns[i], false)
+      const result = b.returns[i + 1]
+      if (t.nodes[b.returns[i]].convert == 0 && !(t.nodes[result].tag == tag.NAME && t.nodes[t.nodes[result].ref].ref >= 0) && !value(t, b, result)) {
+        t.nodes[b.returns[i]].convert = builtin.SHARED
         changed = true
       }
     }
   }
-  return ready
 }
 
-function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int): bool {
+function value(t: schema.Tree, b: schema.Table, id: int): bool {
   const convert = t.nodes[id].convert
-  const ref = t.nodes[id].ref
-  const ty = t.nodes[id].ty
-  const target = t.nodes[id].target
   if (convert == builtin.WRAP || convert == builtin.BOX) {
     return true
   }
-  const text = t.nodes[id].text
+  const ref = t.nodes[id].ref
   switch (t.nodes[id].tag) {
+    case tag.NAME:
+      return ref >= 0 && t.nodes[ref].tag == tag.GLOBAL && value(t, b, t.nodes[ref].kids[1])
+    case tag.CALL:
+      if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
+        return t.nodes[ref].convert == 0
+      }
+      const target = t.nodes[id].target
+      return !held(t.nodes[id].ty) || target == builtin.SLICE || target == builtin.SPLIT || target == builtin.KEYS || target == builtin.POP
+    case tag.BINARY:
+      if (t.nodes[id].text == "??") {
+        return value(t, b, t.nodes[id].kids[0]) && value(t, b, t.nodes[id].kids[1])
+      }
+      return !held(t.nodes[id].ty)
     case tag.INTEGER:
     case tag.BOOL_LIT:
     case tag.NONE_LIT:
@@ -42,29 +41,13 @@ function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int
     case tag.MAP_LIT:
     case tag.TEMPLATE:
       return true
-    case tag.NAME:
-      return ref >= 0 && t.nodes[ref].tag == tag.GLOBAL && settled(t, b, ready, t.nodes[ref].kids[1])
-    case tag.BINARY:
-      if (text == "??") {
-        return settled(t, b, ready, t.nodes[id].kids[0]) && settled(t, b, ready, t.nodes[id].kids[1])
-      }
-      return !held(ty)
     case tag.TERNARY:
-      return settled(t, b, ready, t.nodes[id].kids[1]) && settled(t, b, ready, t.nodes[id].kids[2])
+      return value(t, b, t.nodes[id].kids[1]) && value(t, b, t.nodes[id].kids[2])
     case tag.UNARY:
-      return text == "await" || text == "spawn" || !held(ty)
-    case tag.CALL:
-      if (ref >= 0 && t.nodes[ref].tag == tag.FN) {
-        return holds(ready, ref)
-      }
-      return !held(ty) || target == builtin.SLICE || target == builtin.SPLIT || target == builtin.KEYS || target == builtin.POP
+      const text = t.nodes[id].text
+      return text == "await" || text == "spawn" || !held(t.nodes[id].ty)
   }
   return false
-}
-
-function holds(ready: Map<int, bool>, fn: int): bool {
-  const state = ready.get(fn)
-  return state != null && state
 }
 
 function held(ty: string): bool {

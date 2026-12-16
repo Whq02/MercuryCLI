@@ -3,7 +3,7 @@ const BODY = "main.main$secrets"
 const MADE = "@memory"
 
 function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
-  b.fresh = fresh.results(t, b)
+  fresh.results(t, b)
   for (let i = 0; i < b.spots.length; i += 2) {
     t.nodes[b.spots[i]].slot = b.spots[i + 1]
   }

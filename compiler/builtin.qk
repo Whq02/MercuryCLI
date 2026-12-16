@@ -78,3 +78,4 @@ const HELD = "held"
 const COPY = 4
 const TESTED = 5
 const FOUND = 10
+const SHARED = 11
