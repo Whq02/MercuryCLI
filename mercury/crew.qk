@@ -1,0 +1,392 @@
+const HOME = ".crew"
+const LEAD = "main"
+const PAUSE = 200
+const LONGEST = 600000
+
+type Line = { from: string, to: string, kind: string, text: string }
+type Seat = { name: string, job: Job<int fails shell.NotStarted> }
+type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seats: Seat[], seen: int }
+
+function catalogue(): dialog.Tool[] {
+  return [
+    { name: "launch", description: "Start seat name on task. It works at the same time as you, in its own copy of the project at .crew/NAME/work, made now, or kept from when it last stopped. Each time it ends a turn, its last words come to your board as a result.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"task":{"type":"string","minLength":1}},"required":["name","task"],"additionalProperties":false}' },
+    post("a running seat, or main for yourself"),
+    { name: "board", description: `Read the lines posted to you since you last read, waiting up to waitMs milliseconds for the first when there are none.`, schema: `{"type":"object","properties":{"waitMs":{"type":"integer","minimum":0,"maximum":${LONGEST}}},"required":["waitMs"],"additionalProperties":false}` },
+    { name: "stop", description: "Stop seat name once its turn ends, and wait for it. Its copy and board stay, and launch starts it again.", schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}' },
+    { name: "crew", description: "List each seat with a copy under .crew: running or stopped, and the last line it posted to you.", schema: '{"type":"object","properties":{},"additionalProperties":false}' }
+  ]
+}
+
+function post(reader: string): dialog.Tool {
+  return { name: "post", description: `Post text to the board of to, ${reader}. kind is ask, answer, result, blocker or correction.`, schema: '{"type":"object","properties":{"to":{"type":"string"},"kind":{"type":"string","enum":["ask","answer","result","blocker","correction"]},"text":{"type":"string","minLength":1}},"required":["to","kind","text"],"additionalProperties":false}' }
+}
+
+function kit(): dialog.Tool[] {
+  let offered: dialog.Tool[] = []
+  for (const tool of tools.catalogue()) {
+    if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "search" || tool.name == "shell") {
+      offered.push(tool)
+    }
+  }
+  offered.push(post("main, or another seat by its name"))
+  return offered
+}
+
+function brief(name: string): string {
+  return `${chat.INSTRUCTIONS} You are seat ${name} of a crew that main leads, working at the same time as the other seats. Your copy of the project is ${HOME}/${name}/work: your file paths are relative to this copy and your commands start there. Change nothing outside it. Lines posted to you arrive as user messages. End each turn with a short report of what you did and what is unresolved: it is posted to main.`
+}
+
+function local(part: dialog.Part, name: string): dialog.Part uses files {
+  if (name == LEAD || owns(part.name)) {
+    return part
+  }
+  const root = `${HOME}/${name}/work`
+  try {
+    const given = json.parse(part.text)
+    if (given.kind != "map") {
+      return part
+    }
+    let args = given.map
+    if (part.name == "shell") {
+      const command = tools.field(args, "command")
+      const enter = files.system() == "windows" ? `cd /d .crew\\${name}\\work && ` : `cd ${root} || exit 1\n`
+      args.set("command", { kind: "string", string: enter + command })
+    } else if (part.name == "read" || part.name == "write" || part.name == "replace" || part.name == "search") {
+      const path = tools.field(args, "path")
+      const here = part.name == "search" ? tools.place(path) : tools.file(path)
+      args.set("path", { kind: "string", string: here == "" ? root : `${root}/${here}` })
+    } else {
+      return part
+    }
+    return { kind: "call", name: part.name, id: part.id, text: json.stringify({ kind: "map", map: args }) }
+  } catch (e: tools.Refused) {
+    return dialog.result(part.id, e.why, true)
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, tools.unreadable(e.at), true)
+  }
+}
+
+function offer(request: dialog.Request): dialog.Request {
+  return { ...request, tools: request.tools.concat(catalogue()) }
+}
+
+function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
+  return { name: LEAD, target, selector, allowed, seats: [], seen: cursor() }
+}
+
+function cursor(): int uses files {
+  try {
+    const seen = parseInt(files.readIn(".", `${HOME}/seen`))
+    return seen == null || seen < 0 ? 0 : seen
+  } catch (e: NotFound | Denied) {
+    return 0
+  }
+}
+
+function open(name: string): bool uses files {
+  const found = lines(board(name))
+  for (let i = found.length - 1; i >= 0; i -= 1) {
+    const row = found[i]
+    if (row.from == LEAD && row.to == name && (row.kind == "stop" || row.kind == "ask")) {
+      return row.kind == "ask"
+    }
+  }
+  return false
+}
+
+function owns(name: string): bool {
+  return name == "launch" || name == "post" || name == "board" || name == "stop" || name == "crew"
+}
+
+function who(crew: Crew): string {
+  return crew.name == LEAD ? "model" : `seat ${crew.name}`
+}
+
+function board(name: string): string {
+  return name == LEAD ? `${HOME}/board` : `${HOME}/${name}/board`
+}
+
+function call(part: dialog.Part, offered: dialog.Tool[], mut session: chat.Session): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  let crew = session.crew
+  const result = attempt(part, offered, crew)
+  session.crew = crew
+  return result
+}
+
+function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  for (const tool of offered) {
+    if (part.name == tool.name) {
+      screen.error(`> ${who(crew)}: ${part.name}`)
+      try {
+        return dialog.result(part.id, act(part.name, json.parse(part.text), crew), false)
+      } catch (e: tools.Refused) {
+        return dialog.result(part.id, e.why, true)
+      } catch (e: json.BadJson) {
+        return dialog.result(part.id, tools.unreadable(e.at), true)
+      } catch (e: Interrupted) {
+        return dialog.result(part.id, `${part.name} was interrupted. Outcome unknown. Inspect the crew and the boards before deciding what to do next.`, true)
+      }
+    }
+  }
+  screen.error(`> ${who(crew)}: unknown tool`)
+  return dialog.result(part.id, "No tool by that name was offered.", true)
+}
+
+function act(name: string, given: json.Value, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  switch (name) {
+    case "launch":
+      return launch(tools.only(given, 2), crew)
+    case "post":
+      return send(tools.only(given, 3), crew)
+    case "board":
+      return read(tools.only(given, 1), crew)
+    case "stop":
+      return stop(tools.field(tools.only(given, 1), "name"), crew)
+  }
+  tools.only(given, 0)
+  return status(crew)
+}
+
+function launch(args: Map<string, json.Value>, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const name = worktree.seat(args)
+  const task = tools.field(args, "task")
+  if (task == "") {
+    fail tools.Refused { why: "give the seat a task" }
+  }
+  if (name == LEAD) {
+    fail tools.Refused { why: `${LEAD} is you: name the seat otherwise` }
+  }
+  if (running(crew, name) >= 0) {
+    fail tools.Refused { why: `seat ${name} is running: post to it, or stop it first` }
+  }
+  const kept = worktree.present(`${HOME}/${name}/work`)
+  if (kept) {
+    worktree.existing(name)
+  }
+  const made = kept ? `seat ${name} keeps its copy in ${HOME}/${name}/work.` : worktree.make(args)
+  const start = lines(board(name)).length
+  write(name, { from: LEAD, to: name, kind: "ask", text: task })
+  crew.seats.push({ name, job: spawn seat(crew.target, crew.selector, name, crew.allowed, start) })
+  return `launched seat ${name}: ${made} Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
+}
+
+function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen fails tools.Refused {
+  const to = worktree.checked(tools.field(args, "to"))
+  const kind = tools.field(args, "kind")
+  if (kind != "ask" && kind != "answer" && kind != "result" && kind != "blocker" && kind != "correction") {
+    fail tools.Refused { why: "pass kind as ask, answer, result, blocker or correction" }
+  }
+  if (to == crew.name) {
+    fail tools.Refused { why: "post to main or to another seat, not to yourself" }
+  }
+  if (crew.name == LEAD ? running(crew, to) < 0 : to != LEAD && !open(to)) {
+    fail tools.Refused { why: `no seat ${to} is running` }
+  }
+  write(to, { from: crew.name, to, kind, text: tools.field(args, "text") })
+  return `posted to ${to}`
+}
+
+function read(args: Map<string, json.Value>, mut crew: Crew): string uses files, clock fails tools.Refused {
+  const limit = args.get("waitMs")
+  if (limit == null || limit.kind != "int" || limit.int < 0 || limit.int > LONGEST) {
+    fail tools.Refused { why: `pass waitMs as a whole number from 0 to ${LONGEST}` }
+  }
+  let found = lines(board(LEAD))
+  if (crew.seen > found.length) {
+    crew.seen = 0
+  }
+  let waited = 0
+  while (found.length == crew.seen && waited < limit.int) {
+    clock.sleep(PAUSE)
+    waited += PAUSE
+    found = lines(board(LEAD))
+  }
+  let shown: string[] = []
+  for (let i = crew.seen; i < found.length; i += 1) {
+    if (found[i].to == LEAD && found[i].kind != "") {
+      shown.push(heard(found[i]))
+    }
+  }
+  if (found.length > crew.seen) {
+    try {
+      files.writeIn(".", `${HOME}/seen`, `${found.length}`)
+    } catch (e: NotFound | Denied) {
+      fail tools.Refused { why: "cannot mark the board read" }
+    }
+    crew.seen = found.length
+  }
+  return shown.length == 0 ? `nothing new after ${waited} ms` : shown.join("\n\n")
+}
+
+function stop(name: string, mut crew: Crew): string uses files, screen fails tools.Refused {
+  const at = running(crew, name)
+  if (at < 0) {
+    fail tools.Refused { why: `no seat ${name} is running` }
+  }
+  const job = crew.seats[at].job
+  crew.seats = crew.seats.slice(0, at).concat(crew.seats.slice(at + 1))
+  write(name, { from: LEAD, to: name, kind: "stop", text: "stop after this turn" })
+  try {
+    await job
+  } catch (e: shell.NotStarted) {
+    return `stopped seat ${name}: a command of its could not start`
+  }
+  return `stopped seat ${name}: its copy and board are kept`
+}
+
+function end(mut session: chat.Session) uses files, screen {
+  let crew = session.crew
+  while (crew.seats.length > 0) {
+    const name = crew.seats[0].name
+    try {
+      stop(name, crew)
+    } catch (e: tools.Refused) {
+      crew.seats = crew.seats.slice(1)
+    }
+  }
+  session.crew = crew
+}
+
+function status(crew: Crew): string uses files {
+  let shown: string[] = []
+  try {
+    for (const entry of files.listIn(".", HOME)) {
+      if (entry.kind == "folder" && worktree.present(`${HOME}/${entry.name}/work`)) {
+        let last = "nothing yet"
+        for (const line of lines(board(LEAD))) {
+          if (line.from == entry.name) {
+            last = `${line.kind}: ${line.text}`
+          }
+        }
+        shown.push(`${entry.name} ${running(crew, entry.name) >= 0 ? "running" : "stopped"}, last posted ${last}`)
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    return "no seats"
+  }
+  return shown.length == 0 ? "no seats" : shown.join("\n")
+}
+
+function running(crew: Crew, name: string): int {
+  for (let i = 0; i < crew.seats.length; i += 1) {
+    if (crew.seats[i].name == name) {
+      return i
+    }
+  }
+  return -1
+}
+
+function heard(line: Line): string {
+  return `${line.from} (${line.kind}): ${line.text}`
+}
+
+function quoted(text: string): string {
+  return json.stringify({ kind: "string", string: text })
+}
+
+function write(name: string, line: Line) uses files, screen {
+  try {
+    files.append(board(name), `{"from":${quoted(line.from)},"to":${quoted(line.to)},"kind":${quoted(line.kind)},"text":${quoted(line.text)}}\n`)
+  } catch (e: NotFound | Denied) {
+    screen.error(`cannot post to ${e.path}`)
+  }
+}
+
+function lines(path: string): Line[] uses files {
+  let found: Line[] = []
+  try {
+    const body = files.readIn(".", path)
+    for (const row of body.split("\n")) {
+      if (row != "") {
+        found.push(line(row))
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    return found
+  }
+  return found
+}
+
+function line(row: string): Line {
+  try {
+    const args = tools.only(json.parse(row), 4)
+    return { from: tools.field(args, "from"), to: tools.field(args, "to"), kind: tools.field(args, "kind"), text: tools.field(args, "text") }
+  } catch (e: tools.Refused | json.BadJson) {
+    return { from: "", to: "", kind: "", text: row }
+  }
+}
+
+function seat(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
+  let request: dialog.Request = { model: selector, instructions: brief(name), history: [], tools: kit(), maxOutput: 0, effort: "" }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seats: [], seen: 0 } }
+  let seen = start
+  while (true) {
+    let found: Line[] = []
+    try {
+      found = lines(board(name))
+    } catch (e: Interrupted) {
+      found = []
+    }
+    let heardNow: string[] = []
+    let stopping = false
+    for (let i = seen; i < found.length; i += 1) {
+      if (found[i].to != name) {
+        continue
+      }
+      if (found[i].kind == "stop" && found[i].from == LEAD) {
+        stopping = true
+      } else if (found[i].kind != "") {
+        heardNow.push(heard(found[i]))
+      }
+    }
+    seen = found.length > seen ? found.length : seen
+    if (heardNow.length > 0) {
+      request.history.push({ role: "user", parts: [dialog.text(heardNow.join("\n\n"))] })
+      let status = 1
+      try {
+        status = chat.answer(target, request, session, allowed)
+      } catch (e) {
+        screen.error(`seat ${name}: its turn stopped`)
+      }
+      try {
+        write(LEAD, { from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: report(request, status) })
+      } catch (e: Interrupted) {
+        screen.error(`seat ${name}: its report was interrupted`)
+      }
+    } else if (!stopping) {
+      try {
+        clock.sleep(PAUSE)
+      } catch (e: Interrupted) {
+        screen.error(`seat ${name}: picked up`)
+      }
+    }
+    if (stopping) {
+      return goodbye(name)
+    }
+  }
+}
+
+function goodbye(name: string): int uses files, screen {
+  try {
+    write(LEAD, { from: name, to: LEAD, kind: "stopped", text: `seat ${name} stopped` })
+  } catch (e: Interrupted) {
+    return goodbye(name)
+  }
+  return 0
+}
+
+function report(request: dialog.Request, status: int): string {
+  const turn = request.history[request.history.length - 1]
+  let said: string[] = []
+  if (turn.role == "assistant") {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.text != "") {
+        said.push(part.text)
+      }
+    }
+  }
+  if (said.length > 0) {
+    return said.join("\n")
+  }
+  return status == 0 ? "the turn ended without a report" : "the turn failed: the lead's terminal shows why"
+}

@@ -39,10 +39,14 @@ door function credential(id: string): string uses secrets fails Unsigned {
 }
 
 door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, screen, network, clock, random, secrets {
+  return receive(target, request, true)
+}
+
+door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, screen, network, clock, random, secrets {
   if (target.family == "local" && (target.auth != "none" || target.host != "127.0.0.1")) {
     return problem("bad_request", "Local providers must use loopback without credentials.")
   }
-  const joining = signin.claim()
+  const joining = show ? signin.claim() : ""
   let account = ""
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
@@ -87,6 +91,9 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   let newline = false
   while (!stream.done && !acp.stopped()) {
     const batch = driver.next(stream)
+    if (!show) {
+      continue
+    }
     for (const event of batch) {
       if (event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
         display(event.text)

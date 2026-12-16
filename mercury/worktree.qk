@@ -101,7 +101,10 @@ function apply(args: Map<string, json.Value>): string uses files fails tools.Ref
 }
 
 function seat(args: Map<string, json.Value>): string fails tools.Refused {
-  const name = tools.field(args, "name")
+  return checked(tools.field(args, "name"))
+}
+
+function checked(name: string): string fails tools.Refused {
   if (name == "" || name.length > 40) {
     fail tools.Refused { why: "name the copy with 1 to 40 letters, digits, - or _" }
   }
