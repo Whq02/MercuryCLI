@@ -24,16 +24,7 @@ function starts(text: int, prefix: int): int {
 }
 
 function find(text: int, part: int): int {
-  const size = load(part + layout.LENGTH)
-  const last = load(text + layout.LENGTH) - size
-  let i = 0
-  while (i <= last) {
-    if (rt_bytes.compare(text + layout.TEXT + i, part + layout.TEXT, size) == 0) {
-      return i
-    }
-    i += 1
-  }
-  return -1
+  return findFrom(text, part, 0)
 }
 
 function startsAt(text: int, prefix: int, index: int): int {
@@ -47,13 +38,35 @@ function startsAt(text: int, prefix: int, index: int): int {
 
 function findFrom(text: int, part: int, index: int): int {
   const size = load(part + layout.LENGTH)
-  const last = load(text + layout.LENGTH) - size
+  const length = load(text + layout.LENGTH)
+  const last = length - size
   let i = index > 0 ? index : 0
-  while (i <= last) {
-    if (rt_bytes.compare(text + layout.TEXT + i, part + layout.TEXT, size) == 0) {
-      return i
-    }
-    i += 1
+  if (size == 0) {
+    return i < length ? i : length
   }
-  return size == 0 ? last : -1
+  const base = text + layout.TEXT
+  const tail = size - 1
+  const first = load8(part + layout.TEXT)
+  const final = load8(part + layout.TEXT + tail)
+  const ones = 0x0101010101010101
+  const highs = ones << 7
+  const heads = first * ones
+  const ends = final * ones
+  while (i <= last) {
+    while (i + tail + 8 <= length) {
+      const x = (load(base + i) ^ heads) | (load(base + i + tail) ^ ends)
+      if (((x - ones) & (x ^ -1) & highs) != 0) {
+        break
+      }
+      i += 8
+    }
+    const stop = i + 8
+    while (i < stop && i <= last) {
+      if (load8(base + i) == first && load8(base + i + tail) == final && rt_bytes.compare(base + i, part + layout.TEXT, size) == 0) {
+        return i
+      }
+      i += 1
+    }
+  }
+  return -1
 }
