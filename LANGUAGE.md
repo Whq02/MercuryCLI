@@ -102,7 +102,7 @@ function main(args: string[]): int uses files, screen {
 - A function changes its caller's value only through a `mut` parameter. The argument is a writable local name or a `mut` parameter. Any other parameter of a declared function may take a new value whole, as in `at = 0` or `at += 1`: that value is the function's own, and the caller's stays as it was. An assignment to a field of a record parameter infers `mut` through the callers that pass it on, unless the parameter is also replaced whole; an element write or a method that changes its receiver still needs explicit `mut`, and an arrow's parameters never change.
 - `s += x` on a local string or a `mut` string parameter adds x's bytes in place, so text built a piece at a time costs time and memory in proportion to its length. Once s is bound, passed, stored, returned or put in a template, its next `+=` copies it first.
 - `arena f(x)` calls `f` in memory of its own and keeps only the value it gives: everything else the call made is freed when it returns, and that memory is used again. `f` is a named function with no `mut` parameter and no `fails` that gives a value, uses no door but `clock` and reaches no door function. In a program that spawns, `arena f(x)` is `f(x)`.
-- A record type is written only in a `type`. Signatures and locals use names.
+- A record type is named in a `type`, or written in place as an inline record in a signature, a local, a field or a list, as in `p: { x: int, y?: int }`.
 
 ### Statements
 
