@@ -1,7 +1,5 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kind = t.nodes[id].tag
-  const text = t.nodes[id].text
-  const ty = t.nodes[id].ty
   const convert = t.nodes[id].convert
   const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? t.nodes[id].slot : -1
   if (arm >= 0) {
@@ -11,9 +9,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.NAME:
     case tag.MEMBER:
       const unboxed = convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX
-      const cell = found(t, id)
+      const ref = t.nodes[id].ref
+      const cell = kind == tag.NAME && t.nodes[ref].convert == builtin.FOUND ? t.nodes[ref].slot : -1
       if (cell < 0) {
-        reference(t, b, p, id)
+        reference(t, b, p, id, ref)
         if (unboxed) {
           raw(p, layout.FIELDS)
         }
@@ -42,12 +41,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.INTEGER:
     case tag.BOOL_LIT:
     case tag.NONE_LIT:
-      ilist.number(p, kind == tag.INTEGER ? integer(text) : text == "true" ? 1 : 0)
+      ilist.number(p, kind == tag.INTEGER ? integer(t.nodes[id].text) : t.nodes[id].text == "true" ? 1 : 0)
     case tag.STRING_LIT:
-      ilist.data(p, text)
+      ilist.data(p, t.nodes[id].text)
     case tag.INDEX:
       index(t, b, p, id)
     case tag.UNARY:
+      const text = t.nodes[id].text
       if (text == "spawn" || text == "await") {
         jobemit.value(t, b, p, id)
       } else if (text == "arena") {
@@ -64,7 +64,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       field(t, b, p, id, ilist.label(p))
     case tag.FLOAT_LIT:
       ilist.heap(p)
-      ilist.data(p, text)
+      ilist.data(p, t.nodes[id].text)
       ilist.call(p, "rt_real.parse", 2)
     case tag.MATCH:
       matching.emit(t, b, p, id)
@@ -74,6 +74,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (convert == 0) {
     return
   }
+  const ty = t.nodes[id].ty
   if (convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
     ilist.call(p, "rt_num.widen", 1)
   }
@@ -165,7 +166,7 @@ function shared(mut p: schema.Piece, ty: string) {
 }
 
 function integer(text: string): int {
-  const negative = text.startsWith("-")
+  const negative = text.charCodeAt(0) == 45
   let n = 0
   for (let i = negative ? 1 : 0; i < text.length; i += 1) {
     n = n * 10 + 48 - text.charCodeAt(i)
@@ -173,9 +174,8 @@ function integer(text: string): int {
   return negative ? n : -n
 }
 
-function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ref: int) {
   const target = t.nodes[id].target
-  const ref = t.nodes[id].ref
   const named = target != ""
   const decl = named && (target == builtin.LENGTH || target == builtin.SIZE) ? tag.FIELD : t.nodes[ref].tag
   if (decl == tag.GLOBAL) {
@@ -287,7 +287,7 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
-  if (emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
+  if (t.nodes[offset].kids.length > 0 && emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
     shared(p, ty)
   }
   value(t, b, p, offset)

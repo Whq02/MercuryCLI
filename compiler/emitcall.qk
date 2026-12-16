@@ -22,7 +22,7 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
     }
   }
   for (const kid of kids) {
-    if (kid >= 0 && writes(t, b, kid, from)) {
+    if (kid >= 0 && t.nodes[kid].kids.length > 0 && writes(t, b, kid, from)) {
       return true
     }
   }
