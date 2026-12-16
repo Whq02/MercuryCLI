@@ -1,7 +1,7 @@
-type Web = { ids: Map<string, schema.Spelling>, names: string[], spot: int[], onward: int[], forwards: int, queue: int[], linked: schema.Piece[], first: int[], calls: int[], used: Map<int, bool>, reasons: Map<int, bool>, doors: int[] }
+type Web = { ids: Map<string, schema.Spelling>, names: string[], spot: int[], onward: int[], forwards: int, queue: int[], linked: schema.Piece[], first: int[], calls: int[], used: Map<int, bool>, reasons: Map<int, bool>, doors: int[], aim: int[] }
 
 function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): schema.Program {
-  let w: Web = { ids: new Map(), names: [], spot: [], onward: [], forwards: 0, queue: [], linked: [], first: [], calls: [], used: new Map(), reasons: new Map(), doors: [] }
+  let w: Web = { ids: new Map(), names: [], spot: [], onward: [], forwards: 0, queue: [], linked: [], first: [], calls: [], used: new Map(), reasons: new Map(), doors: [], aim: [] }
   for (const piece of lowered.functions) {
     number(w, piece.name, false)
   }
@@ -334,14 +334,18 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
   }
   let queue: int[] = []
   for (let i = 0; i < roots; i += 1) {
-    queue.push(w.spot[w.queue[i]])
-  }
-  for (let i = 0; i < queue.length; i += 1) {
-    const k = queue[i]
+    const k = w.spot[w.queue[i]]
     if (k >= 0 && bodies[k] > -2) {
       bodies[k] = -3
-      for (let at = w.first[k]; w.calls[at] >= 0; at += 1) {
-        queue.push(w.spot[w.calls[at] >> 1])
+      queue.push(k)
+    }
+  }
+  for (let i = 0; i < queue.length; i += 1) {
+    for (let at = w.first[queue[i]]; w.calls[at] >= 0; at += 1) {
+      const k = w.spot[w.calls[at] >> 1]
+      if (k >= 0 && bodies[k] > -2) {
+        bodies[k] = -3
+        queue.push(k)
       }
     }
   }
@@ -385,7 +389,8 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
   }
   const relay = n == w.doors[2] || n == w.doors[3] || n == w.doors[4]
   let depth: int[] = []
-  let aim: int[] = []
+  const stamp = w.calls.length * 4
+  let open = 0
   let ended = -1
   let on = true
   let clean = true
@@ -418,12 +423,13 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
         ended = -1
       } else if (code == opcode.LABEL || code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) {
         const n = word >> 32
-        while (aim.length <= n) {
-          aim.push(0)
+        while (w.aim.length <= n) {
+          w.aim.push(0)
         }
         if (code != opcode.LABEL) {
           if (n >= 0) {
-            aim[n] = 2
+            open -= w.aim[n] == stamp + 1 ? 1 : 0
+            w.aim[n] = stamp + 2
           }
           if (code == opcode.JUMP) {
             on = false
@@ -432,8 +438,9 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
         } else {
           if (n < 0 || !on && ended == n) {
             clean = false
-          } else if (aim[n] == 0) {
-            aim[n] = 1
+          } else if (w.aim[n] < stamp) {
+            w.aim[n] = stamp + 1
+            open += 1
           }
           on = true
         }
@@ -441,10 +448,7 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
     }
     i += 1
   }
-  for (const state of aim) {
-    clean = clean && state != 1
-  }
-  w.calls.push(clean ? -2 : -1)
+  w.calls.push(clean && open == 0 ? -2 : -1)
 }
 
 function operation(p: schema.Piece, depth: int[], at: int): int {
