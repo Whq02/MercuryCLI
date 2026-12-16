@@ -12,10 +12,25 @@ const MOVE_FILE = 58
 const DELETE_FILE = 59
 const LOCAL_FREE = 60
 const GET_FOLDER_PATH = 62
+const GET_ENVIRONMENT_VARIABLE = 91
 const LONGEST_NAME = 64
 const LARGEST_VALUE = 0x10000
 const SMALLEST_BLOB = 48
 const LARGEST_BLOB = 0x20000
+
+function secret(h: int, op: int, dir: int, name: int, value: int): int {
+  switch (op) {
+    case rt_secrets.ROOT:
+      return root(h)
+    case rt_secrets.READ:
+      return read(h, dir, name)
+    case rt_secrets.WRITE:
+      return write(h, dir, name, value)
+    case rt_secrets.REMOVE:
+      return remove(h, dir, name)
+  }
+  return env(h, name)
+}
 
 function root(h: int): int {
   const wide = rt_heap.alloc(h, 520)
@@ -33,6 +48,25 @@ function root(h: int): int {
   store(tail + layout.TEXT + 8, 0x6365535c7265766c)
   store(tail + layout.TEXT + 16, 0x73746572)
   return rt_text.join(h, base, tail)
+}
+
+function env(h: int, name: int): int {
+  const wide = widen(h, name + layout.TEXT)
+  const units = wide < 0 ? 0 : syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff
+  if (units == 0) {
+    return 0
+  }
+  const value = rt_heap.alloc(h, 2 * units)
+  if ((syscall(GET_ENVIRONMENT_VARIABLE, wide, value, units, 0, 0, 0) & 0xffffffff) >= units) {
+    return 0
+  }
+  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, 0, 0) & 0xffffffff
+  if (size == 0) {
+    return 0
+  }
+  const text = rt_text.make(h, size - 1)
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, text + layout.TEXT, size)
+  return text
 }
 
 function read(h: int, dir: int, name: int): int {

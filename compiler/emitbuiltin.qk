@@ -181,6 +181,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       emitexpr.value(t, b, p, ast.callArguments(t, id)[0])
       runtime(p, "rt_random", "secret", 2)
+    case builtin.SECRETS_ENV:
+      ilist.heap(p)
+      emitexpr.value(t, b, p, ast.callArguments(t, id)[0])
+      runtime(p, "rt_secrets", "env", 2)
   }
 }
 

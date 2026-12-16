@@ -1,3 +1,17 @@
+function secret(h: int, linux: int, op: int, dir: int, name: int, value: int): int {
+  switch (op) {
+    case rt_secrets.ROOT:
+      return root(h)
+    case rt_secrets.READ:
+      return read(h, linux, dir, name)
+    case rt_secrets.WRITE:
+      return write(h, linux, dir, name, value)
+    case rt_secrets.REMOVE:
+      return remove(h, linux, dir, name)
+  }
+  return env(h, name)
+}
+
 function root(h: int): int {
   const key = rt_heap.alloc(h, 8)
   store(key, 0x3d454d4f48)
@@ -19,6 +33,27 @@ function root(h: int): int {
     at += 8
   }
   return -2
+}
+
+function env(h: int, name: int): int {
+  const size = load(name + layout.LENGTH)
+  let at = load(h + layout.ENVIRONMENT)
+  while (at != 0 && load(at) != 0) {
+    const entry = load(at)
+    let i = 0
+    while (i < size && fold(load8(entry + i)) == load8(name + layout.TEXT + i)) {
+      i += 1
+    }
+    if (i == size && load8(entry + size) == 61) {
+      return rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+    }
+    at += 8
+  }
+  return 0
+}
+
+function fold(c: int): int {
+  return c >= 65 && c <= 90 ? c + 32 : c
 }
 
 function read(h: int, linux: int, dir: int, name: int): int {
