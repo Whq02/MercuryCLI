@@ -47,6 +47,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const second = ast.forOfSecond(t, id)
   const list = ilist.temp(p)
   const index = ilist.temp(p)
+  const gap = second >= 0 && typekey.form(ty) == typekey.MAP ? ilist.temp(p) : -1
   const top = ilist.label(p)
   const next = ilist.label(p)
   const done = ilist.label(p)
@@ -55,8 +56,8 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     emitexpr.shared(p, ty)
   }
   ilist.save(p, list)
-  head(p, list, index, top, done)
   if (text) {
+    head(p, list, index, top, done)
     ilist.heap(p)
     ilist.load(p, list)
     ilist.load(p, index)
@@ -68,17 +69,36 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.binary(p, "+")
     ilist.save(p, index)
   } else {
-    traverse.item(p, list, index)
+    if (gap >= 0) {
+      ilist.load(p, list)
+      emitexpr.raw(p, layout.VALUES)
+      ilist.load(p, list)
+      emitexpr.raw(p, layout.DATA)
+      ilist.binary(p, "-")
+      ilist.save(p, gap)
+    }
+    traverse.length(p, list)
+    ilist.number(p, 8)
+    ilist.binary(p, "*")
+    ilist.load(p, list)
+    emitexpr.raw(p, layout.DATA)
+    ilist.dup(p)
+    ilist.save(p, index)
+    ilist.binary(p, "+")
+    ilist.save(p, list)
+    ilist.load(p, index)
+    ilist.load(p, list)
+    ilist.binary(p, "<")
+    ilist.zero(p, done)
+    ilist.here(p, top)
+    ilist.load(p, index)
     ilist.read(p)
     ilist.save(p, t.nodes[id].slot)
   }
   if (second >= 0) {
-    if (typekey.form(ty) == typekey.MAP) {
-      ilist.load(p, list)
-      emitexpr.raw(p, layout.VALUES)
+    if (gap >= 0) {
       ilist.load(p, index)
-      ilist.number(p, 8)
-      ilist.binary(p, "*")
+      ilist.load(p, gap)
       ilist.binary(p, "+")
       ilist.read(p)
     } else {
@@ -87,10 +107,16 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.save(p, t.nodes[second].slot)
   }
   enclose(t, b, p, t.nodes[id].kids[1], next, done)
-  if (!text) {
-    copies.step(p, index)
+  if (text) {
+    ilist.jump(p, top)
+  } else {
+    copies.plus(p, index, 8)
+    ilist.save(p, index)
+    ilist.load(p, index)
+    ilist.load(p, list)
+    ilist.binary(p, ">=")
+    ilist.zero(p, top)
   }
-  ilist.jump(p, top)
   ilist.here(p, done)
 }
 
