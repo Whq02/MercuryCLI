@@ -15,6 +15,11 @@ function choose(model: string): route.Target | null {
     "nvidia/NVIDIA-Nemotron-3.5-Super-VL",
     "Prism-ML/Ternary-Bonsai-27B",
     "Qwen/Qwen3.5-9B",
+    "Qwen/Qwen3.6-Plus",
+    "Qwen/Qwen3.7-Max",
+    "Qwen/Qwen3.7-Plus",
+    "Qwen/Qwen3.8-Flash",
+    "Qwen/Qwen4-Max",
     "ricursive-ai/Ripple-65B-Preview",
     "stepfun-ai/Step-5",
     "tencent/Hy4",
@@ -25,7 +30,7 @@ function choose(model: string): route.Target | null {
   ]) {
     if (id.toLowerCase() == wanted) {
       const effort = id == "zai-org/GLM-5.3" ? "low+medium+high+max" : id == "moonshotai/Kimi-K3" ? "low+high+max" : "noeffort"
-      const sight = "+deepseek-ai/DeepSeek-V4.1-Flash-1017-fast+deepseek-ai/DeepSeek-V4.1-Flash-1017-spot+deepseek-ai/DeepSeek-V4.1-Flash-1214+elorian-labs/glimpse-1.0+ricursive-ai/Ripple-65B-Preview+zai-org/GLM-5.2+zai-org/GLM-5.3+".includes(`+${id}+`) ? "noimage+" : ""
+      const sight = "+deepseek-ai/DeepSeek-V4.1-Flash-1017-fast+deepseek-ai/DeepSeek-V4.1-Flash-1017-spot+deepseek-ai/DeepSeek-V4.1-Flash-1214+elorian-labs/glimpse-1.0+Qwen/Qwen3.7-Max+ricursive-ai/Ripple-65B-Preview+zai-org/GLM-5.2+zai-org/GLM-5.3+".includes(`+${id}+`) ? "noimage+" : ""
       return { family: "together", wire: "completions", host: "api.together.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: `max_tokens+replay+${sight}${effort}` }
     }
   }
