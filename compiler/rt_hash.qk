@@ -39,14 +39,12 @@ function same(left: int, right: int): int {
   return 1
 }
 
-function probe(ptr: int, key: int): int {
+function seek(ptr: int, key: int, tag: int): int {
   const mask = load(ptr + layout.CAPACITY) * 2 - 1
   const buckets = load(ptr + layout.BUCKETS)
   const keys = load(ptr + layout.DATA)
   const text = load(ptr + layout.STRING_KEYS)
-  const code = hash(ptr, key)
-  const tag = code >> 32
-  let at = code & mask
+  let at = tag & mask
   let entry = load(buckets + at * 8)
   while (entry != 0) {
     if ((entry >> 32) == tag) {
@@ -58,36 +56,103 @@ function probe(ptr: int, key: int): int {
     at = (at + 1) & mask
     entry = load(buckets + at * 8)
   }
-  return 0
+  return buckets + at * 8
 }
 
 function index(ptr: int, key: int): int {
-  const bucket = probe(ptr, key)
-  if (bucket == 0) {
+  if (load(ptr + layout.LENGTH) == 0) {
     return -1
   }
-  return (load(bucket) & 4294967295) - 1
+  return (load(seek(ptr, key, hash(ptr, key) >> 32)) & 4294967295) - 1
+}
+
+function place(ptr: int, key: int, index: int): int {
+  const tag = hash(ptr, key) >> 32
+  const bucket = seek(ptr, key, tag)
+  const entry = load(bucket)
+  if (entry == 0) {
+    store(bucket, (tag << 32) + index + 1)
+  }
+  return (entry & 4294967295) - 1
+}
+
+function drop(ptr: int, key: int): int {
+  if (load(ptr + layout.LENGTH) == 0) {
+    return -1
+  }
+  const bucket = seek(ptr, key, hash(ptr, key) >> 32)
+  const found = (load(bucket) & 4294967295) - 1
+  if (found < 0) {
+    return -1
+  }
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  let hole = (bucket - buckets) >> 3
+  let at = (hole + 1) & mask
+  let entry = load(buckets + at * 8)
+  while (entry != 0) {
+    if (((at - (entry >> 32)) & mask) >= ((at - hole) & mask)) {
+      store(buckets + hole * 8, entry)
+      hole = at
+    }
+    at = (at + 1) & mask
+    entry = load(buckets + at * 8)
+  }
+  store(buckets + hole * 8, 0)
+  if (found + 1 < load(ptr + layout.LENGTH)) {
+    let slot = buckets
+    const end = buckets + mask * 8 + 8
+    while (slot < end) {
+      const word = load(slot)
+      if ((word & 4294967295) > found + 1) {
+        store(slot, word - 1)
+      }
+      slot += 8
+    }
+  }
+  return found
+}
+
+function grow(ptr: int, old: int, oldCapacity: int): int {
+  const mask = load(ptr + layout.CAPACITY) * 2 - 1
+  const buckets = load(ptr + layout.BUCKETS)
+  let slot = old
+  const end = old + oldCapacity * 16
+  while (slot < end) {
+    const entry = load(slot)
+    if (entry > 0) {
+      let at = (entry >> 32) & mask
+      while (load(buckets + at * 8) != 0) {
+        at = (at + 1) & mask
+      }
+      store(buckets + at * 8, entry)
+    }
+    slot += 8
+  }
+  return 0
 }
 
 function insert(ptr: int, index: int): int {
   const mask = load(ptr + layout.CAPACITY) * 2 - 1
   const buckets = load(ptr + layout.BUCKETS)
-  const code = hash(ptr, load(load(ptr + layout.DATA) + index * 8))
-  let at = code
+  const tag = hash(ptr, load(load(ptr + layout.DATA) + index * 8)) >> 32
+  let at = tag
   while (load(buckets + (at & mask) * 8) > 0) {
     at += 1
   }
-  store(buckets + (at & mask) * 8, ((code >> 32) << 32) + index + 1)
+  store(buckets + (at & mask) * 8, (tag << 32) + index + 1)
   return 0
 }
 
 function remove(ptr: int, key: int): int {
-  const bucket = probe(ptr, key)
-  if (bucket == 0) {
+  if (load(ptr + layout.LENGTH) == 0) {
     return -1
   }
+  const bucket = seek(ptr, key, hash(ptr, key) >> 32)
   const entry = (load(bucket) & 4294967295) - 1
-  store(bucket, -1)
+  if (entry >= 0) {
+    store(bucket, -1)
+  }
   return entry
 }
 
