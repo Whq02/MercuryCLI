@@ -823,6 +823,10 @@ function entry(path: int, state: int): int {
   return state + 609
 }
 
+function variable(h: int, name: int): int {
+  return rt_winstore.variable(h, name, false)
+}
+
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
   if (shield(h) < 0) {
     return op == rt_secrets.ENV ? 0 : rt_secrets.DENIED

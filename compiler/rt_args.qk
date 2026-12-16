@@ -9,6 +9,17 @@ function vector(h: int, count: int, vector: int): int {
   return list
 }
 
+function variable(h: int, name: int): int {
+  const size = load(name + layout.LENGTH)
+  for (let i = 0; i < size; i += 1) {
+    const c = load8(name + layout.TEXT + i)
+    if (c == 0 || c == 61) {
+      return 0
+    }
+  }
+  return size == 0 ? 0 : rt_os.variable(h, name)
+}
+
 function environment(h: int, env: int): int {
   const count = load(env + layout.LENGTH)
   const names = load(env + layout.DATA)

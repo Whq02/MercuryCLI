@@ -71,6 +71,7 @@ function doors(): string[] {
     "21 screen.canAsk(): bool scalar quiet",
     "24 screen.readLine(): string|null ends",
     "25 screen.readHidden(): string|null private",
+    "27 shell.env(string): string|null quiet",
     "34 files.roots(int[][]): int[][]|null quiet",
     "35 shell.start(string): int raise rt_shellfail.starting pair scalar issues env",
     "36 shell.write(int, string): int raise rt_netfail.sending word scalar link",
@@ -98,7 +99,7 @@ function direct(): string[] {
     "0 secrets.set(string, string): void raise rt_secrets.fault call rt_secrets.set",
     "0 secrets.remove(string): void raise rt_secrets.fault call rt_secrets.remove",
     "0 secrets.random(int): int[] call rt_random.secret",
-    "0 secrets.env(string): string|null call rt_secrets.env also shell.env",
+    "0 secrets.env(string): string|null call rt_secrets.env",
     "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll"
   ]
 }

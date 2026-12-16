@@ -38,16 +38,26 @@ function env(h: int, name: int): int {
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
+function variable(h: int, name: int): int {
+  const size = load(name + layout.LENGTH)
+  const entry = current(h, name + layout.TEXT, size, false)
+  return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+}
+
 function lookup(h: int, name: int, size: int, folded: bool): int {
   const entry = kept(h, name, size, folded)
+  return entry == 0 ? current(h, name, size, folded) : entry
+}
+
+function current(h: int, name: int, size: int, folded: bool): int {
   let at = load(h + layout.ENVIRONMENT)
-  while (entry == 0 && at != 0 && load(at) != 0) {
+  while (at != 0 && load(at) != 0) {
     if (named(load(at), name, size, folded)) {
       return load(at)
     }
     at += 8
   }
-  return entry
+  return 0
 }
 
 function kept(h: int, name: int, size: int, folded: bool): int {

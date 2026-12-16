@@ -57,6 +57,10 @@ function env(h: int, name: int): int {
   if (known != 0) {
     return known
   }
+  return variable(h, name, true)
+}
+
+function variable(h: int, name: int, take: bool): int {
   const wide = widen(h, name + layout.TEXT)
   const units = wide < 0 ? 0 : syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff
   if (units == 0) {
@@ -71,6 +75,9 @@ function env(h: int, name: int): int {
   }
   for (let at = 0; at < 2 * units; at += 8) {
     store(value + at, 0)
+  }
+  if (!take) {
+    return text
   }
   let gone = false
   while (!gone) {
