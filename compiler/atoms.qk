@@ -29,10 +29,17 @@ function primary(mut t: schema.Tree): int {
     if (word == "match" && matching.ahead(t)) {
       return matching.parse(t, true)
     }
+    if (punct(t, tok + 1, "=>")) {
+      return lambda(t)
+    }
     syntax.take(t)
     return ast.add(t, tag.NAME, word, tok, [])
   }
-  if (syntax.eat(t, "(")) {
+  if (syntax.sees(t, "(")) {
+    if (punct(t, tok + 1, ")") || (t.tokens[tok + 1].kind == tokenkind.ID && (punct(t, tok + 2, ",") || (punct(t, tok + 2, ")") && punct(t, tok + 3, "=>"))))) {
+      return lambda(t)
+    }
+    syntax.take(t)
     const inner = exprparse.expr(t)
     syntax.want(t, ")")
     return inner
@@ -120,6 +127,33 @@ function number(mut t: schema.Tree, sign: int): int {
 
 function room(n: int, d: int, radix: int, least: int): bool {
   return radix == 10 ? n >= (least + d) / 10 : (0 - n) >> (radix == 16 ? 60 : radix == 8 ? 61 : 63) == 0
+}
+
+function punct(t: schema.Tree, at: int, text: string): bool {
+  return t.tokens[at].text == text && t.tokens[at].kind == tokenkind.PUNCT
+}
+
+function lambda(mut t: schema.Tree): int {
+  const params = ast.add(t, tag.PARAMS, "", t.cursor, [])
+  let names: int[] = []
+  if (!syntax.eat(t, "(")) {
+    names.push(param(t))
+  } else if (!syntax.eat(t, ")")) {
+    names.push(param(t))
+    while (syntax.eat(t, ",")) {
+      names.push(param(t))
+    }
+    syntax.want(t, ")")
+  }
+  t.nodes[params].kids = names
+  const tok = syntax.want(t, "=>")
+  const body = syntax.sees(t, "{") ? stmtparse.block(t) : exprparse.expr(t)
+  return ast.add(t, tag.ARROW, "", tok, [params, body])
+}
+
+function param(mut t: schema.Tree): int {
+  const at = syntax.name(t)
+  return ast.add(t, tag.PARAM, t.tokens[at].text, at, [-1])
 }
 
 function literal(mut t: schema.Tree): int {

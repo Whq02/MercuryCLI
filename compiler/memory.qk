@@ -159,7 +159,7 @@ function walk(t: schema.Tree, b: schema.Table, id: int, mut found: Facts) {
     found.waits = id
   }
   const ref = b.byNode[id].ref
-  if ((node.tag == tag.CALL || node.tag == tag.FOR_OF) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+  if ((node.tag == tag.CALL || node.tag == tag.FOR_OF || node.tag == tag.NAME) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
     found.calls.push(ref)
     found.sites.push(id)
   }

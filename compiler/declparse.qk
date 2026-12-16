@@ -48,6 +48,7 @@ function declaration(mut t: schema.Tree): int {
 
 function functionDecl(mut t: schema.Tree): int {
   const at = syntax.name(t)
+  const typeParams = generics(t)
   const params = parameters(t)
   const written = syntax.eat(t, ":") ? t.cursor : -1
   const guarded = written >= 0 && syntax.kind(t) == tokenkind.ID && t.tokens[written + 1].text == "is"
@@ -69,7 +70,7 @@ function functionDecl(mut t: schema.Tree): int {
   for (const failure of failed) {
     ast.addFailure(t, id, failure)
   }
-  return id
+  return generic(t, at, id, typeParams)
 }
 
 function failures(mut t: schema.Tree): int[] {
@@ -135,6 +136,7 @@ function labelled(t: schema.Tree): bool {
 
 function typeDecl(mut t: schema.Tree): int {
   const at = syntax.name(t)
+  const typeParams = generics(t)
   syntax.want(t, "=")
   syntax.eat(t, "|")
   let arms: int[] = []
@@ -159,7 +161,33 @@ function typeDecl(mut t: schema.Tree): int {
   if (nullable) {
     arms.push(-1)
   }
-  return ast.add(t, tag.TYPE_DECL, t.tokens[at].text, at, arms)
+  return generic(t, at, ast.add(t, tag.TYPE_DECL, t.tokens[at].text, at, arms), typeParams)
+}
+
+function generics(mut t: schema.Tree): int[] {
+  let found: int[] = []
+  const open = syntax.eat(t, "<")
+  let going = open
+  while (going && t.error == "") {
+    const at = syntax.name(t)
+    found.push(ast.add(t, tag.TYPE_NAME, t.tokens[at].text, at, []))
+    going = syntax.eat(t, ",")
+  }
+  if (open) {
+    close(t)
+  }
+  return found
+}
+
+function generic(mut t: schema.Tree, at: int, decl: int, typeParams: int[]): int {
+  if (typeParams.length == 0) {
+    return decl
+  }
+  let kids: int[] = [decl]
+  for (const param of typeParams) {
+    kids.push(param)
+  }
+  return ast.add(t, tag.GENERIC, t.tokens[at].text, at, kids)
 }
 
 function arm(mut t: schema.Tree): int {
@@ -254,9 +282,19 @@ function plain(mut t: schema.Tree): string {
       syntax.want(t, ",")
       spelling = typekey.map(keyType, spell(t))
       close(t)
-    } else if (syntax.eat(t, ".")) {
-      const member = syntax.name(t)
-      spelling = typekey.named(word, t.tokens[member].text)
+    } else {
+      if (syntax.eat(t, ".")) {
+        const member = syntax.name(t)
+        spelling = typekey.named(word, t.tokens[member].text)
+      }
+      if (syntax.eat(t, "<")) {
+        let args: string[] = [spell(t)]
+        while (t.error == "" && syntax.eat(t, ",")) {
+          args.push(spell(t))
+        }
+        close(t)
+        spelling = `${spelling}<${args.join(",")}>`
+      }
     }
     if (syntax.sees(t, "[") && t.tokens[t.cursor + 1].kind == tokenkind.STRING) {
       t.cursor += 1

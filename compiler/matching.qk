@@ -83,7 +83,7 @@ function part(mut t: schema.Tree): int {
   return ast.add(t, tag.CONST_DECL, label, syntax.name(t), [-1, -1])
 }
 
-function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const kids = t.nodes[id].kids
   const ty = expressions.infer(t, b, s, kids[0], "")
   const plain = typekey.plain(t, b, ty)
@@ -148,7 +148,7 @@ function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   return wanted
 }
 
-function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: string, domain: string[], id: int, mut covered: Map<string, bool>): bool {
+function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: string, domain: string[], id: int, mut covered: Map<string, bool>): bool {
   const kind = t.nodes[id].tag
   if (kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
     return false
@@ -162,7 +162,7 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain
   return true
 }
 
-function record(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: string, arms: int[], id: int, alone: bool, mut covered: Map<string, bool>) {
+function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: string, arms: int[], id: int, alone: bool, mut covered: Map<string, bool>) {
   if (t.nodes[id].tag != tag.RECORD_LIT) {
     diag.reject(t, b, id, `match a record of ${ty} here`)
     return

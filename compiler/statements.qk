@@ -1,5 +1,6 @@
-function check(t: schema.Tree, mut b: schema.Table) {
-  for (const id of t.roots) {
+function check(mut t: schema.Tree, mut b: schema.Table) {
+  for (let i = 0; i < t.roots.length; i += 1) {
+    const id = t.roots[i]
     if (t.nodes[id].tag == tag.FN && b.error == "") {
       let s = scopes.begin(t, b, id)
       const body = t.nodes[id].kids[3]
@@ -11,7 +12,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
   }
 }
 
-function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   if (id == -1 || b.error != "") {
     return
   }
@@ -68,7 +69,7 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       }
     case tag.RETURN_STMT:
       const value = t.nodes[id].kids[0]
-      if ((value == -1) != (t.nodes[s.fn].kids[1] == -1)) {
+      if ((value == -1) != (b.byNode[s.fn].ty == typekey.VOID)) {
         diag.reject(t, b, id, value == -1 ? "return a value of the result type" : "return no value from a function without a result type")
       } else if (value != -1) {
         expressions.infer(t, b, s, value, b.byNode[s.fn].ty)
@@ -101,7 +102,7 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
   }
 }
 
-function declare(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int, value: int) {
+function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int, value: int) {
   const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, s.module)
   const actual = expressions.infer(t, b, s, value, declared)
   if (actual == typekey.VOID || (declared == "" && actual == typekey.NONE)) {
@@ -111,7 +112,7 @@ function declare(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   hold(t, b, s, id, declared, value)
 }
 
-function assign(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const destination = t.nodes[id].kids[0]
   const op = t.nodes[id].text
   const ty = op == "=" && t.nodes[destination].tag == tag.NAME ? place.root(t, b, s, destination, true, false) : place.writable(t, b, s, destination, false)
@@ -156,7 +157,7 @@ function proves(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int
   }
 }
 
-function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const condition = t.nodes[id].kids[0]
   expressions.infer(t, b, s, condition, typekey.BOOL)
   let yes = scopes.branch(t, b, s, condition, true)
@@ -171,7 +172,7 @@ function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
   }
 }
 
-function repeat(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
+function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
   let inner = s
   if (condition != -1) {
     expressions.infer(t, b, s, condition, typekey.BOOL)
@@ -181,7 +182,7 @@ function repeat(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condit
   walk(t, b, inner, body)
 }
 
-function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const subject = t.nodes[id].kids[0]
   const ty = expressions.infer(t, b, s, subject, "")
   const plain = typekey.plain(t, b, ty)
@@ -214,7 +215,7 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   }
 }
 
-function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const body = t.nodes[id].kids[0]
   let entry = s
   settle(t, b, entry, body)

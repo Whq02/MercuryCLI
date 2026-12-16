@@ -114,6 +114,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       sort(t, b, p, id)
     case builtin.POSITION:
       seek(t, b, p, id)
+    case builtin.MAP:
+    case builtin.FILTER:
+      emitloop.each(t, b, p, id)
     case builtin.CONTAINS:
       seek(t, b, p, id)
       ilist.number(p, 0)

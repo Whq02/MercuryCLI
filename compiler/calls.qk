@@ -1,10 +1,13 @@
-function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const known = methods.infer(t, b, s, id)
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  const known = methods.infer(t, b, s, id, expected)
   if (known != "") {
     return known
   }
   const callee = t.nodes[id].kids[0]
   let name = t.nodes[callee].text
+  if (t.nodes[callee].tag != tag.MEMBER && (t.nodes[callee].tag != tag.NAME || s.names.has(name))) {
+    return closures.call(t, b, s, id)
+  }
   let module = s.module
   if (t.nodes[callee].tag == tag.MEMBER) {
     module = bindings.namespace(t, t.nodes[t.nodes[callee].kids[0]].text)
@@ -16,7 +19,8 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     }
   }
   const key = typekey.named(module, name)
-  const decl = bindings.symbol(t, b, callee, key)
+  const found = bindings.symbol(t, b, callee, key)
+  const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found) : found
   if (decl < 0) {
     return ""
   }
@@ -66,7 +70,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       s.narrow.set(written[i], kept[i])
     }
   }
-  b.byNode[id].target = key
+  b.byNode[id].target = b.byNode[decl].target
   b.byNode[id].ref = decl
   return b.byNode[decl].ty
 }
@@ -99,7 +103,7 @@ function intrinsic(name: string): string {
   return ""
 }
 
-function machine(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): string {
+function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): string {
   const callee = t.nodes[id].kids[0]
   const args = ast.callArguments(t, id)
   if (code == builtin.LITERAL) {

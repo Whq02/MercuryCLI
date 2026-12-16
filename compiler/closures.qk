@@ -1,0 +1,249 @@
+const ARROW = "=>"
+
+function captured(t: schema.Tree, b: schema.Table, fn: int, decl: int): bool {
+  const slot = b.byNode[decl].slot
+  return t.nodes[fn].tag == tag.ARROW && slot >= 0 && slot < b.byNode[t.nodes[fn].kids[0]].slot
+}
+
+function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, expected: string): string {
+  const wanted = typekey.base(expected)
+  if (typekey.form(wanted) != typekey.FUNCTION) {
+    diag.reject(t, b, id, "pass the arrow where its function type is known, as in const f: (x: int) => int = x => x + 1")
+    return ""
+  }
+  const sig = typekey.signature(wanted)
+  check(t, b, s, id, sig.params, sig.result)
+  return wanted
+}
+
+function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: string, ty: string): string {
+  b.byNode[id].target = target
+  const args = ast.callArguments(t, id)
+  if (args.length != 1 || t.nodes[args[0]].tag != tag.ARROW) {
+    diag.reject(t, b, id, "pass one arrow, as in xs.map(x => x + 1)")
+    return ty
+  }
+  const arrow = args[0]
+  const types: string[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
+  const found = ty == "" ? result(t, b, s, arrow, types) : ty
+  b.byNode[arrow].target = target
+  check(t, b, s, arrow, types, found)
+  b.byNode[s.fn].slot = b.byNode[arrow].slot
+  if (found == typekey.VOID) {
+    diag.reject(t, b, arrow, "return a value from the arrow")
+  }
+  return found
+}
+
+function result(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: string[]): string {
+  const body = t.nodes[id].kids[1]
+  if (t.nodes[body].tag != tag.BLOCK) {
+    check(t, b, s, id, types, "")
+    return b.error == "" ? b.byNode[body].ty : ""
+  }
+  let found: int[] = []
+  returns(t, body, found)
+  check(t, b, s, id, types, found.length == 0 ? typekey.VOID : "")
+  if (b.error != "" || found.length == 0) {
+    return b.error == "" ? typekey.VOID : ""
+  }
+  const ty = b.byNode[found[0]].ty
+  for (const value of found) {
+    if (b.byNode[value].ty != ty) {
+      diag.reject(t, b, value, `return ${ty} here, not ${b.byNode[value].ty}: the arrow's returns give one type`)
+      return ""
+    }
+  }
+  return ty
+}
+
+function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: string[], ty: string) {
+  const params = t.nodes[t.nodes[id].kids[0]].kids
+  const body = t.nodes[id].kids[1]
+  if (types.length != params.length) {
+    diag.reject(t, b, id, `give the arrow ${types.length} parameters`)
+    return
+  }
+  let inner = s
+  if (ast.isDoor(t, s.fn)) {
+    for (const root of t.roots) {
+      if (t.nodes[root].tag == tag.MEMORY) {
+        const local = inner.names.get(t.nodes[root].text)
+        if (local != null && local == root) {
+          inner.names.delete(t.nodes[root].text)
+        }
+      }
+    }
+  }
+  inner.fn = id
+  inner.loops = 0
+  inner.switches = 0
+  b.byNode[id].ty = ty
+  b.byNode[id].slot = b.byNode[s.fn].slot
+  b.byNode[t.nodes[id].kids[0]].slot = b.byNode[s.fn].slot
+  for (let i = 0; i < params.length; i += 1) {
+    scopes.bind(t, b, inner, params[i], types[i])
+  }
+  if (t.nodes[body].tag != tag.BLOCK) {
+    expressions.infer(t, b, inner, body, ty)
+  } else {
+    statements.walk(t, b, inner, body)
+    if (ty != typekey.VOID && (statements.flow(t, b, body) & 1) == 1) {
+      diag.reject(t, b, id, "end every path through the arrow with a return")
+    }
+  }
+}
+
+function returns(t: schema.Tree, id: int, mut found: int[]) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return
+  }
+  if (t.nodes[id].tag == tag.RETURN_STMT && t.nodes[id].kids[0] != -1) {
+    found.push(t.nodes[id].kids[0])
+  }
+  for (const kid of t.nodes[id].kids) {
+    returns(t, kid, found)
+  }
+}
+
+function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const ty = expressions.infer(t, b, s, t.nodes[id].kids[0], "")
+  const args = ast.callArguments(t, id)
+  if (typekey.form(ty) != typekey.FUNCTION) {
+    diag.reject(t, b, id, `call a function, not ${ty}`)
+    return ""
+  }
+  const sig = typekey.signature(ty)
+  if (args.length != sig.params.length) {
+    diag.reject(t, b, id, `pass ${sig.params.length} arguments`)
+    return ""
+  }
+  for (let i = 0; i < args.length; i += 1) {
+    expressions.infer(t, b, s, args[i], sig.params[i])
+  }
+  b.byNode[id].target = ARROW
+  return sig.result
+}
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const held = captures(t, b, id)
+  ilist.heap(p)
+  ilist.shape(p, id)
+  ilist.call(p, "rt_record.make", 2)
+  for (let i = 0; i <= held.length; i += 1) {
+    ilist.dup(p)
+    ilist.number(p, layout.FIELDS + 8 * i)
+    ilist.binary(p, "+")
+    if (i == 0) {
+      ilist.func(p, ARROW + String(id))
+    } else {
+      ilist.load(p, b.byNode[held[i - 1]].slot)
+      if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
+        ilist.read(p)
+      }
+      emitexpr.shared(p, b.byNode[held[i - 1]].ty)
+      if (b.byNode[held[i - 1]].ty == typekey.STRING) {
+        ilist.call(p, "rt_share.mark", 1)
+      }
+    }
+    ilist.put(p)
+  }
+}
+
+function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const callee = t.nodes[id].kids[0]
+  const args = ast.callArguments(t, id)
+  emitexpr.value(t, b, p, callee)
+  ilist.dup(p)
+  ilist.number(p, layout.FIELDS)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.swap(p)
+  for (let i = 0; i < args.length; i += 1) {
+    emitexpr.value(t, b, p, args[i])
+    if (emitcall.writes(t, b, id, emitcall.root(t, b, args[i]))) {
+      emitexpr.shared(p, b.byNode[args[i]].ty)
+    }
+  }
+  ilist.intr(p, "invoke", args.length + 2)
+  const sig = typekey.signature(b.byNode[callee].ty)
+  if (sig.failures.length > 0 || sig.doors.length > 0) {
+    ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+  }
+}
+
+function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mut shapes: schema.Shape[]) {
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.ARROW && b.byNode[id].ty != "" && (b.byNode[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)) {
+      const held = captures(t, b, id)
+      let keys: int[] = [-1]
+      let heap: bool[] = [false]
+      for (const decl of held) {
+        keys.push(decl)
+        heap.push(typekey.heap(b.byNode[decl].ty))
+      }
+      shapes.push({ id: id, keys: keys, heap: heap })
+      functions.push(entry(t, b, id, held))
+    }
+  }
+}
+
+function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Piece {
+  const params = t.nodes[t.nodes[id].kids[0]].kids
+  const argc = params.length + 1
+  const size = b.byNode[id].slot
+  let p = lower.piece(ARROW + String(id), argc, size > argc ? size : argc)
+  for (let k = 0; k < argc; k += 1) {
+    ilist.load(p, k)
+  }
+  for (let j = params.length - 1; j >= 0; j -= 1) {
+    ilist.save(p, b.byNode[params[j]].slot)
+  }
+  const env = ilist.temp(p)
+  ilist.save(p, env)
+  for (let i = 0; i < held.length; i += 1) {
+    ilist.load(p, env)
+    ilist.number(p, layout.FIELDS + 8 + 8 * i)
+    ilist.binary(p, "+")
+    ilist.read(p)
+    if (t.nodes[held[i]].tag == tag.MUT_PARAM) {
+      const cell = ilist.temp(p)
+      ilist.save(p, cell)
+      ilist.address(p, cell)
+    }
+    ilist.save(p, b.byNode[held[i]].slot)
+  }
+  const body = t.nodes[id].kids[1]
+  if (t.nodes[body].tag == tag.BLOCK) {
+    emitstmt.walk(t, b, p, body)
+    ilist.number(p, 0)
+  } else {
+    emitexpr.value(t, b, p, body)
+  }
+  ilist.finish(p)
+  return p
+}
+
+function captures(t: schema.Tree, b: schema.Table, id: int): int[] {
+  let held: int[] = []
+  gather(t, b, id, t.nodes[id].kids[1], held)
+  return held
+}
+
+function gather(t: schema.Tree, b: schema.Table, fn: int, id: int, mut held: int[]) {
+  if (id < 0) {
+    return
+  }
+  const ref = b.byNode[id].ref
+  if (t.nodes[id].tag == tag.NAME && ref >= 0 && captured(t, b, fn, ref)) {
+    for (const each of held) {
+      if (each == ref) {
+        return
+      }
+    }
+    held.push(ref)
+  }
+  for (const kid of t.nodes[id].kids) {
+    gather(t, b, fn, kid, held)
+  }
+}

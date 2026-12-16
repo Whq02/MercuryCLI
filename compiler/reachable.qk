@@ -320,7 +320,7 @@ function closed(functions: schema.Piece[], start: string[]): schema.Piece[] {
       if (k != null) {
         reached.set(queue[i], true)
         for (const op of functions[k].ops) {
-          if (op.code == opcode.CALL) {
+          if (op.code == opcode.CALL || op.code == opcode.FUNC) {
             queue.push(op.text)
           }
         }
@@ -359,7 +359,7 @@ function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>, 
   let depth: int[] = []
   for (let i = 0; i < p.ops.length; i += 1) {
     const op = p.ops[i]
-    if (op.code == opcode.CALL) {
+    if (op.code == opcode.CALL || op.code == opcode.FUNC) {
       queue.push(op.text)
       if (op.text == "rt_fail.stop") {
         reasons.set(i > 0 && p.ops[i - 1].code == opcode.CONST ? p.ops[i - 1].n : -1, true)

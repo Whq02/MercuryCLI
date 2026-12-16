@@ -1,6 +1,6 @@
 type Form = { name: string, takes: string[], target: string, gives: string }
 
-function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, forms: Form[]): string {
+function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, forms: Form[]): string {
   const args = ast.callArguments(t, id)
   for (const form of forms) {
     if (form.takes.length == args.length) {

@@ -118,6 +118,83 @@ function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, li
   ilist.save(p, b.byNode[second].slot)
 }
 
+function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const arrow = ast.callArguments(t, id)[0]
+  const params = t.nodes[t.nodes[arrow].kids[0]].kids
+  const keep = b.byNode[id].target == builtin.FILTER
+  const list = ilist.temp(p)
+  const index = ilist.temp(p)
+  const out = ilist.temp(p)
+  const item = params.length > 0 ? b.byNode[params[0]].slot : ilist.temp(p)
+  const env = t.nodes[t.nodes[arrow].kids[1]].tag == tag.BLOCK ? ilist.temp(p) : -1
+  const top = ilist.label(p)
+  const next = ilist.label(p)
+  const done = ilist.label(p)
+  emitbuiltin.subject(t, b, p, id)
+  ilist.save(p, list)
+  if (env >= 0) {
+    closures.value(t, b, p, arrow)
+    ilist.save(p, env)
+  }
+  ilist.heap(p)
+  ilist.number(p, typekey.heap(typekey.element(b.byNode[id].ty)) ? 1 : 0)
+  ilist.load(p, list)
+  ilist.number(p, layout.LENGTH)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.call(p, "rt_list.make", 3)
+  ilist.save(p, out)
+  ilist.number(p, 0)
+  ilist.save(p, index)
+  ilist.here(p, top)
+  ilist.load(p, index)
+  ilist.load(p, list)
+  ilist.number(p, layout.LENGTH)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  ilist.load(p, list)
+  ilist.load(p, index)
+  ilist.call(p, "rt_list.get", 2)
+  ilist.save(p, item)
+  if (keep) {
+    apply(t, b, p, arrow, env, item)
+    ilist.zero(p, next)
+  }
+  ilist.heap(p)
+  ilist.load(p, out)
+  if (keep) {
+    ilist.load(p, item)
+  } else {
+    apply(t, b, p, arrow, env, item)
+  }
+  ilist.call(p, "rt_list.push", 3)
+  ilist.drop(p)
+  ilist.here(p, next)
+  ilist.load(p, index)
+  ilist.number(p, 1)
+  ilist.binary(p, "+")
+  ilist.save(p, index)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.load(p, out)
+}
+
+function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int, env: int, item: int) {
+  if (env < 0) {
+    emitexpr.value(t, b, p, t.nodes[arrow].kids[1])
+    return
+  }
+  const count = t.nodes[t.nodes[arrow].kids[0]].kids.length
+  ilist.load(p, env)
+  if (count > 0) {
+    ilist.load(p, item)
+  }
+  ilist.call(p, closures.ARROW + String(arrow), count + 1)
+  ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+}
+
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = t.nodes[id].kids[0]
   const next = b.byNode[id].ref

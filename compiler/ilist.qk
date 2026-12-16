@@ -105,3 +105,7 @@ function flag(mut p: schema.Piece) {
 function check(mut p: schema.Piece, handler: int) {
   p.ops.push({ code: opcode.CHECK, n: handler, text: "" })
 }
+
+function func(mut p: schema.Piece, name: string) {
+  p.ops.push({ code: opcode.FUNC, n: 0, text: name })
+}

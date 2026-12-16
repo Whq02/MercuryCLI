@@ -1,4 +1,4 @@
-function check(t: schema.Tree, mut b: schema.Table, build: bool) {
+function check(mut t: schema.Tree, mut b: schema.Table, build: bool) {
   let seen: Map<string, bool> = new Map()
   for (const id of t.roots) {
     const module = bindings.moduleOf(t, id)
@@ -8,14 +8,7 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
       diag.reject(t, b, id, `rename ${name}: ${module}.qk declares it twice`)
     }
     seen.set(key, true)
-    if (t.nodes[id].tag == tag.TYPE_DECL) {
-      declareType(t, b, id, module, key)
-    } else {
-      b.byNode[id].target = key
-      if (t.nodes[id].tag == tag.FN) {
-        declareFunction(t, b, id, module)
-      }
-    }
+    root(t, b, id)
   }
   let memories = 0
   for (const id of t.roots) {
@@ -28,6 +21,19 @@ function check(t: schema.Tree, mut b: schema.Table, build: bool) {
     }
   }
   entryPoint(t, b, build)
+}
+
+function root(t: schema.Tree, mut b: schema.Table, id: int) {
+  const module = bindings.moduleOf(t, id)
+  const key = typekey.named(module, t.nodes[id].text)
+  if (t.nodes[id].tag == tag.TYPE_DECL) {
+    declareType(t, b, id, module, key)
+  } else if (t.nodes[id].tag != tag.GENERIC) {
+    b.byNode[id].target = key
+    if (t.nodes[id].tag == tag.FN) {
+      declareFunction(t, b, id, module)
+    }
+  }
 }
 
 function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: string, key: string) {
@@ -96,7 +102,7 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   }
 }
 
-function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
+function declareConstant(mut t: schema.Tree, mut b: schema.Table, id: int, module: string) {
   const fixed = t.nodes[id].tag == tag.GLOBAL
   const value = fixed ? t.nodes[id].kids[1] : t.nodes[id].kids[1]
   const annotation = fixed ? t.nodes[id].kids[0] : t.nodes[id].kids[0]

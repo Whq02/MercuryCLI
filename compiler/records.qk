@@ -1,4 +1,4 @@
-function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const ty = typekey.base(expected)
   const entries = t.nodes[id].kids
   if (entries.length > 0 && t.tokens[t.nodes[entries[0]].tok].kind == tokenkind.PUNCT) {
@@ -46,7 +46,7 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   return ty
 }
 
-function keyed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, entries: int[], ty: string): string {
+function keyed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, entries: int[], ty: string): string {
   const key = typekey.key(ty)
   for (const entry of entries) {
     const name = t.nodes[entry].text
@@ -70,7 +70,7 @@ function keyed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   return ty
 }
 
-function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], expected: string): string {
+function update(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], expected: string): string {
   const ty = expressions.infer(t, b, s, t.nodes[entries[0]].kids[0], expected)
   if (typekey.form(ty) != typekey.NAMED) {
     diag.reject(t, b, entries[0], `spread a record here, not ${ty}`)
@@ -91,7 +91,7 @@ function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entrie
   return ty
 }
 
-function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
+function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
   const receiver = t.nodes[id].kids[0]
   const name = t.nodes[id].text
   const file = bindings.home(t, s, receiver) != ""

@@ -5,11 +5,11 @@ function add(mut t: schema.Tree, kind: string, text: string, tok: int, kids: int
 }
 
 function isDoor(t: schema.Tree, id: int): bool {
-  return t.tokens[t.nodes[t.nodes[id].kids[2]].tok].text == "door"
+  return t.nodes[id].tag == tag.FN && t.tokens[t.nodes[t.nodes[id].kids[2]].tok].text == "door"
 }
 
 function fnGuard(t: schema.Tree, id: int): int {
-  const result = t.nodes[id].kids[1]
+  const result = t.nodes[id].tag == tag.FN ? t.nodes[id].kids[1] : -1
   return result < 0 || t.nodes[result].kids.length == 0 ? -1 : t.nodes[result].kids[0]
 }
 

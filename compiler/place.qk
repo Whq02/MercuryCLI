@@ -1,4 +1,4 @@
-function writable(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): string {
+function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): string {
   if (bare && t.nodes[id].tag != tag.NAME) {
     diag.reject(t, b, id, "pass a let name or a mut parameter here")
     return ""
@@ -6,7 +6,7 @@ function writable(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   return reach(t, b, s, id, true)
 }
 
-function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool): string {
+function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool): string {
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) {
     return root(t, b, s, id, whole, true)
@@ -47,6 +47,10 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
   const found = s.names.get(name)
   if (found != null) {
     const kind = t.nodes[found].tag
+    if (closures.captured(t, b, s.fn, found)) {
+      diag.reject(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
+      return ""
+    }
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY) {
       b.byNode[id].ref = found
       if (read || kind == tag.MUT_PARAM) {

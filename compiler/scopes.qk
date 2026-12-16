@@ -69,7 +69,7 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
 
 function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): schema.Scope {
   const fn = bindings.found(b, b.byNode[call].target)
-  const guard = fn < 0 || t.nodes[fn].tag != tag.FN ? -1 : ast.fnGuard(t, fn)
+  const guard = fn < 0 ? -1 : ast.fnGuard(t, fn)
   if (guard < 0) {
     return s
   }

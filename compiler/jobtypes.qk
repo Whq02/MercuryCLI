@@ -1,7 +1,7 @@
 const OPEN = "Job<"
 const FAILS = "!"
 
-function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const operand = t.nodes[id].kids[0]
   const found = expressions.infer(t, b, s, operand, "")
   if (t.nodes[id].text == "await") {

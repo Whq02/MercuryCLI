@@ -99,6 +99,7 @@ function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Ta
       leave(a)
     case opcode.ADDR: address(a, s, op.n)
     case opcode.SHAPE: page(a, s, assembly.shape(a, op.n))
+    case opcode.FUNC: page(a, s, assembly.named(a, op.text))
     case opcode.DUP: dup(a, s)
     case opcode.SWAP: swap(a, s)
     case opcode.READ: read(a, s, 0xf9400000, 0xf8400000, 3)
@@ -313,6 +314,12 @@ function intrinsic(mut a: schema.Code, mut s: Stack, op: schema.Op, target: sche
         flush(a, s)
         system(a, op.n, target)
       }
+      hold(s, VALUE, 0, 0, 0)
+    case "invoke":
+      flush(a, s)
+      word(a, 0xf94003f0 | ((2 * (op.n - 1)) << 10))
+      word(a, 0xd63f0200)
+      stack(a, 0x91000000, 16 * op.n)
       hold(s, VALUE, 0, 0, 0)
     default: a.error = "arm64: unknown intrinsic " + op.text
   }

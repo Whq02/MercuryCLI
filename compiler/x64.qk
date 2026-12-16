@@ -111,6 +111,8 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       address(a, s, assembly.literal(a, o.text))
     case opcode.SHAPE:
       address(a, s, assembly.shape(a, o.n))
+    case opcode.FUNC:
+      address(a, s, assembly.named(a, o.text))
     case opcode.ADDR:
       const r = fresh(a, s)
       move(a, [0x8d], r, RBP, slot(f, o.n))
@@ -174,6 +176,12 @@ function intrinsic(mut a: schema.Code, mut s: Stack, o: schema.Op, target: schem
       settled(a, s)
       x64call.system(a, o.n, target)
     }
+    result(s)
+  } else if (o.text == "invoke") {
+    settled(a, s)
+    move(a, [0x8b], RAX, RSP, 16 * (o.n - 1))
+    out(a, [0xff, 0xd0])
+    stack(a, 16 * o.n)
     result(s)
   } else {
     wrong(a, `x64: unknown intrinsic ${o.text}`)

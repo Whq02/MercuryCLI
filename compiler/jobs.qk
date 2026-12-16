@@ -1,4 +1,4 @@
-function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]): bool {
+function lower(t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
   let named = 0
@@ -34,6 +34,11 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]): 
         on[i] = true
         grew = true
       }
+    }
+  }
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.ARROW && codes.has(closures.ARROW + String(id))) {
+      diag.reject(t, b, id, "write a declared function for this arrow: in a program that spawns, only a declared function waits or uses a door")
     }
   }
   for (const piece of functions) {
@@ -100,6 +105,7 @@ function shift(op: schema.Op): int {
     case opcode.HEAP:
     case opcode.DATA:
     case opcode.SHAPE:
+    case opcode.FUNC:
     case opcode.LOAD:
     case opcode.ADDR:
     case opcode.DUP:
@@ -237,7 +243,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
     const depth = levels[i]
     const to = op.code == opcode.SPAWN ? "rt_job.launch" : op.code == opcode.NAMED ? "rt_job.named" : op.code == opcode.CALL && codes.has(op.text) ? "rt_job.enter" : ""
     let handler = -1
-    if ((op.code == opcode.CALL || op.code == opcode.AWAIT) && p.ops[i + 1].code == opcode.CHECK) {
+    if ((op.code == opcode.CALL || op.code == opcode.INTR || op.code == opcode.AWAIT) && p.ops[i + 1].code == opcode.CHECK) {
       handler = p.ops[i + 1].n < 0 ? exit : p.ops[i + 1].n
       i += 1
     }

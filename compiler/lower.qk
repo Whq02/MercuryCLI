@@ -2,9 +2,8 @@ const SHOW = "@show:"
 const BODY = "main.main$secrets"
 const MADE = "@memory"
 
-function program(t: schema.Tree, checked: schema.Table): schema.Program {
-  let b = checked
-  b.fresh = fresh.results(t, checked)
+function program(t: schema.Tree, mut b: schema.Table): schema.Program {
+  b.fresh = fresh.results(t, b)
   let functions: schema.Piece[] = []
   let shapes: schema.Shape[] = []
   let lets: int[] = []
@@ -32,6 +31,7 @@ function program(t: schema.Tree, checked: schema.Table): schema.Program {
       shapes.push({ id: arm, keys: keys, heap: heap })
     }
   }
+  closures.lift(t, b, functions, shapes)
   doorwrap.lower(t, b, functions)
   const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
