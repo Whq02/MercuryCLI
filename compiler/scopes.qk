@@ -4,9 +4,7 @@ function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   let s: schema.Scope = { module: bindings.moduleOf(t, id), fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
   b.byNode[id].slot = 0
   for (const p of ast.paramsParameters(t, ast.fnParams(t, id))) {
-    const typeNode = t.nodes[p].tag == tag.MUT_PARAM ? ast.mutParamTypeNode(t, p) : ast.paramTypeNode(t, p)
-    const ty = typekey.resolve(t, b, typeNode, s.module)
-    bind(t, b, s, p, ty)
+    bind(t, b, s, p, b.byNode[p].ty)
   }
   return s
 }
