@@ -10,7 +10,7 @@ function choose(model: string): route.Target | null {
       ":parasail", ":perplexity", ":primeintellect", ":reka", ":tencent", ":together", ":z-ai"]) {
       const name = `${id}${suffix}`
       if (name.toLowerCase() == wanted) {
-        return { family: "huggingface", wire: "completions", host: "router.huggingface.co", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: id == "moonshotai/Kimi-K3" ? "max_tokens+replay+noeffort" : "max_tokens+noeffort" }
+        return { family: "huggingface", wire: "completions", host: "router.huggingface.co", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "autotool+" + (id == "moonshotai/Kimi-K3" ? "max_tokens+replay+noeffort" : "max_tokens+noeffort") }
       }
     }
   }
