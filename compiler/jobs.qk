@@ -1,4 +1,4 @@
-function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
+function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]): bool {
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
   let named = 0
@@ -13,7 +13,7 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
     }
   }
   if (codes.size == 0) {
-    return
+    return false
   }
   let grew = true
   while (grew) {
@@ -36,6 +36,20 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
     }
   }
   functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
+  for (let i = 0; i < functions.length; i += 1) {
+    for (let k = 0; k < functions[i].ops.length; k += 1) {
+      const op = functions[i].ops[k]
+      const routed = target(op.code, op.text)
+      if (routed != op.text) {
+        functions[i].ops[k].text = routed
+      }
+    }
+  }
+  return true
+}
+
+function target(code: string, text: string): string {
+  return code == opcode.CALL && text == "rt_door.call" ? "rt_job.door" : text
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>): bool {

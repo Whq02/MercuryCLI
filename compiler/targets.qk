@@ -1,10 +1,10 @@
 function all(): schema.Target[] {
   let list: schema.Target[] = []
-  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 1024, iat: 0 })
+  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 528, iat: 0 })
   list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, iat: 0 })
   list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, iat: 0 })
-  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 8192, iat: 4096 })
-  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 8192, iat: 4096 })
+  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, iat: 0 })
+  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 0, iat: 0 })
   return list
 }
 
@@ -17,7 +17,8 @@ function choose(name: string): schema.Target | null {
   return null
 }
 
-function build(program: schema.Program, target: schema.Target): schema.Image {
+function build(program: schema.Program, chosen: schema.Target): schema.Image {
+  const target = chosen.format == "pe" ? pe.place(program, chosen) : chosen
   let body: schema.Image = { bytes: [], error: `no code generator for chip ${target.chip}` }
   if (target.chip == "arm64") {
     body = arm64.emit(program, target)
@@ -34,7 +35,7 @@ function build(program: schema.Program, target: schema.Target): schema.Image {
     return elf.write(body.bytes, target)
   }
   if (target.format == "pe") {
-    return pe.write(body.bytes, target)
+    return pe.write(program, body.bytes, target)
   }
   return { bytes: [], error: `no writer for format ${target.format}` }
 }

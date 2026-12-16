@@ -12,9 +12,7 @@ function send(fd: int, ptr: int, size: int): int {
 
 function line(h: int, fd: int, text: int): int {
   if (send(fd, text + layout.TEXT, load(text + layout.LENGTH)) == 0) {
-    const newline = rt_heap.alloc(h, 1)
-    store8(newline, 10)
-    send(fd, newline, 1)
+    send(fd, literal("\n") + layout.TEXT, 1)
   }
   return 0
 }

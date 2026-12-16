@@ -131,8 +131,13 @@ function close(fd: int): int {
 }
 
 function args(h: int, count: int, vector: int): int {
-  store(h + layout.ENVIRONMENT, vector + count * 8 + 8)
+  environment(h, count, vector)
   return rt_args.vector(h, count, vector)
+}
+
+function environment(h: int, count: int, vector: int): int {
+  store(h + layout.ENVIRONMENT, vector + count * 8 + 8)
+  return 0
 }
 
 function randomFill(ptr: int, size: int): int {

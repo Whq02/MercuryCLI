@@ -237,7 +237,7 @@ function span(value: int): int {
   if (value == 0) {
     return 8
   }
-  const kind = load(load(value + layout.SHAPE))
+  const kind = rt_share.kind(value)
   const count = load(value + layout.LENGTH)
   if (kind == layout.BOX_TAG) {
     return 16
@@ -257,7 +257,7 @@ function span(value: int): int {
 
 function put(h: int, at: int, value: int): int {
   if (value != 0) {
-    const kind = load(load(value + layout.SHAPE))
+    const kind = rt_share.kind(value)
     const count = load(value + layout.LENGTH)
     if (kind == layout.BOX_TAG) {
       store(at, 3)

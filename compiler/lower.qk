@@ -24,7 +24,7 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
     }
   }
   doorwrap.lower(t, b, functions)
-  jobs.lower(t, b, functions)
+  const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
   for (let i = 0; i < functions.length; i += 1) {
     for (const op of functions[i].ops) {
@@ -37,7 +37,7 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
   if (takesSecrets(t)) {
     wrapMain(functions)
   }
-  return { functions: functions, shapes: shapes }
+  return { functions: functions, shapes: shapes, scheduled: scheduled }
 }
 
 function takesSecrets(t: schema.Tree): bool {

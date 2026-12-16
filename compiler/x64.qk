@@ -29,9 +29,12 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
     move(a, [0x8d], RAX, RBP, 8)
     push(a, RAX)
   }
-  direct(a, "rt_os.args", 3)
-  push(a, RAX)
-  direct(a, "main.main", 1)
+  const arguments = reachable.arguments(program)
+  direct(a, arguments ? "rt_os.args" : "rt_os.environment", 3)
+  if (arguments) {
+    push(a, RAX)
+  }
+  direct(a, "main.main", arguments ? 1 : 0)
   push(a, RAX)
   direct(a, "rt_os.leave", 1)
   for (const f of program.functions) {

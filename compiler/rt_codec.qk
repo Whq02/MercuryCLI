@@ -94,7 +94,7 @@ function put(h: int, out: int, value: int, heap: int): int {
     return rt_list.push(h, out, ABSENT)
   }
   const shape = load(value + layout.SHAPE)
-  const kind = load(shape)
+  const kind = rt_share.kind(value)
   if (kind >= 0) {
     rt_list.push(h, out, ordinal(h, shape))
     for (let i = 0; i < kind; i += 1) {

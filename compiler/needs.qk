@@ -107,6 +107,12 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   let found: string[] = []
   const callee = b.byNode[id].ref
   const name = callee < 0 ? raiser(b.byNode[id].target) : ""
+  if (name != "") {
+    const recorded = t.index.throws.get(name)
+    if (recorded != null) {
+      return recorded
+    }
+  }
   const source = callee >= 0 ? callee : name == "" ? -1 : bindings.symbol(t, b, id, name)
   return source < 0 ? found : failures(t, b, source)
 }

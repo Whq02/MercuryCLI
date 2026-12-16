@@ -1,52 +1,101 @@
-const DISPATCH = "rt_door.perform"
-
-function program(lowered: schema.Program): schema.Program {
-  let pending: Map<string, schema.Piece | null> = new Map()
+function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): schema.Program {
+  let pending: Map<string, schema.Piece> = new Map()
+  let linked: Map<string, schema.Piece> = new Map()
   for (const piece of lowered.functions) {
     pending.set(piece.name, piece)
   }
-  const door = pending.get(DISPATCH)
   let used: Map<int, bool> = new Map()
+  let reasons: Map<int, bool> = new Map()
+  let held: schema.Piece[] = []
+  let arms: Map<string, schema.Op[]> = new Map()
   let served = -1
-  let arms: schema.Op[] = []
-  let queue = ["rt_heap.begin", "rt_os.args", "main.main", "rt_os.leave"]
+  let queue = ["rt_heap.begin", arguments(lowered) ? "rt_os.args" : "rt_os.environment", "main.main", "rt_os.leave"]
   for (let i = 0; i < queue.length; i += 1) {
-    const piece = pending.get(queue[i])
-    if (piece != null) {
-      pending.set(queue[i], null)
-      if (piece.name != DISPATCH) {
-        follow(piece, queue, used)
+    const name = queue[i]
+    let piece: schema.Piece | null = null
+    if (!linked.has(name)) {
+      piece = pending.get(name)
+      if (piece == null) {
+        piece = shelf.unfold(t, b, name, lowered.scheduled)
       }
     }
-    if (i == queue.length - 1 && door != null && pending.get(DISPATCH) == null && served < used.size) {
-      served = used.size
-      arms = prune(door.ops, used)
-      for (const op of arms) {
-        if (op.code == opcode.CALL) {
-          queue.push(op.text)
-        }
+    if (piece != null) {
+      linked.set(piece.name, piece)
+      if (selector(piece.name) < 0) {
+        follow(piece, queue, used, reasons)
+      } else {
+        held.push(piece)
+      }
+    }
+    if (i == queue.length - 1 && served < used.size + reasons.size + held.length) {
+      served = used.size + reasons.size + held.length
+      for (const door of held) {
+        let cut = door
+        cut.ops = prune(door.ops, door.name == "rt_fail.stop" ? reasons : used, selector(door.name))
+        arms.set(door.name, cut.ops)
+        follow(cut, queue, used, reasons)
       }
     }
   }
   let functions: schema.Piece[] = []
-  for (const piece of lowered.functions) {
-    if (pending.get(piece.name) == null) {
-      functions.push(piece)
-      if (piece.name == DISPATCH) {
-        functions[functions.length - 1].ops = arms
+  let at = 0
+  let root = 0
+  for (let unit = 0; unit < t.files.length; unit += 1) {
+    const names = t.index.names.get(t.files[unit].name)
+    if (names != null) {
+      for (const name of names) {
+        keep(functions, linked, arms, name)
       }
     }
+    while (root < t.roots.length && t.tokens[t.nodes[t.roots[root]].tok].unit == unit) {
+      if (t.nodes[t.roots[root]].tag == tag.FN) {
+        keep(functions, linked, arms, lowered.functions[at].name)
+        at += 1
+      }
+      root += 1
+    }
   }
-  return { functions: functions, shapes: lowered.shapes }
+  while (at < lowered.functions.length) {
+    keep(functions, linked, arms, lowered.functions[at].name)
+    at += 1
+  }
+  return { functions: functions, shapes: lowered.shapes, scheduled: lowered.scheduled }
 }
 
-function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>) {
+function keep(mut out: schema.Piece[], linked: Map<string, schema.Piece>, arms: Map<string, schema.Op[]>, name: string) {
+  const full = linked.get(name)
+  if (full != null) {
+    out.push(full)
+    const kept = arms.get(name)
+    if (kept != null) {
+      out[out.length - 1].ops = kept
+    }
+  }
+}
+
+function arguments(program: schema.Program): bool {
+  for (const piece of program.functions) {
+    if (piece.name == "main.main") {
+      return piece.argc > 0
+    }
+  }
+  return false
+}
+
+function selector(name: string): int {
+  return name == "rt_door.perform" ? 1 : name == "rt_job.fault" || name == "rt_fail.stop" ? 0 : -1
+}
+
+function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>, mut reasons: Map<int, bool>) {
   let depth: int[] = []
   for (let i = 0; i < p.ops.length; i += 1) {
     const op = p.ops[i]
     if (op.code == opcode.CALL) {
       queue.push(op.text)
-      if (op.text == "rt_door.call") {
+      if (op.text == "rt_fail.stop") {
+        reasons.set(i > 0 && p.ops[i - 1].code == opcode.CONST ? p.ops[i - 1].n : -1, true)
+      }
+      if (op.text == "rt_door.call" || op.text == "rt_job.door") {
         if (depth.length == 0) {
           depth = jobs.depths(p)
         }
@@ -75,8 +124,8 @@ function spill(ops: schema.Op[], at: int, code: string): bool {
   return at + 3 < ops.length && ops[at].code == opcode.LOAD && ops[at].n == 0 && ops[at + 1].code == opcode.CONST && ops[at + 2].code == opcode.BINARY && ops[at + 2].text == "+" && ops[at + 3].code == code
 }
 
-function prune(ops: schema.Op[], used: Map<int, bool>): schema.Op[] {
-  if (used.has(-1) || ops.length < 2 || ops[0].code != opcode.LOAD || ops[0].n != 1 || ops[1].code != opcode.SAVE) {
+function prune(ops: schema.Op[], used: Map<int, bool>, subject: int): schema.Op[] {
+  if (used.has(-1) || ops.length < 2 || ops[0].code != opcode.LOAD || ops[0].n != subject || ops[1].code != opcode.SAVE) {
     return ops
   }
   const held = ops[1].n

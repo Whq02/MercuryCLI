@@ -55,6 +55,8 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
 
 function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
   switch (op) {
+    case "files.catalog":
+      return apply(t, b, s, id, op, [], builtin.CATALOG, typekey.STRING)
     case "files.target":
       return apply(t, b, s, id, op, [], builtin.TARGET, typekey.STRING)
     case "files.system":

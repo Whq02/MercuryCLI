@@ -19,14 +19,14 @@ type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, fr
 
 function emit(program: schema.Program, target: schema.Target): schema.Image {
   let a = assembly.begin(program)
-  entry(a, target)
+  entry(a, program, target)
   for (const p of program.functions) { piece(a, p, target) }
   assembly.finish(a)
   if (a.error != "") { return { bytes: [], error: a.error } }
   return resolve(a, target)
 }
 
-function entry(mut a: schema.Code, target: schema.Target) {
+function entry(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   if (target.system == "macos") {
     word(a, 0xaa0003f3)
     word(a, 0xaa0103f4)
@@ -42,9 +42,10 @@ function entry(mut a: schema.Code, target: schema.Target) {
   push(a, 28)
   push(a, 19)
   push(a, 20)
-  call(a, "rt_os.args", 3)
-  push(a, 0)
-  call(a, "main.main", 1)
+  const arguments = reachable.arguments(program)
+  call(a, arguments ? "rt_os.args" : "rt_os.environment", 3)
+  if (arguments) { push(a, 0) }
+  call(a, "main.main", arguments ? 1 : 0)
   push(a, 0)
   call(a, "rt_os.leave", 1)
   word(a, 0xd4200000)

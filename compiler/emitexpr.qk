@@ -73,10 +73,7 @@ function shared(mut p: schema.Piece, ty: string) {
 }
 
 function stringValue(mut p: schema.Piece, text: string) {
-  ilist.heap(p)
   ilist.data(p, text)
-  ilist.number(p, text.length)
-  ilist.call(p, "rt_text.from", 3)
 }
 
 function integer(text: string): int {
@@ -136,7 +133,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ty
   }
   const key = b.fields.get(name)
   if (key != null) {
-    ilist.number(p, key)
+    ilist.field(p, key, name)
   }
   ilist.call(p, "rt_record.get", 2)
 }

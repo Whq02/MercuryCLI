@@ -1,13 +1,11 @@
 const PAGE = 16384
 const BASE = 0x100000000
-const PRELUDE = 16
 
 function write(body: int[], target: schema.Target): schema.Image {
   const text = bytebuf.align(target.start + body.length, PAGE)
-  const limit = text + PRELUDE
-  const signature = signing.size(limit)
+  const signature = signing.size(text)
   let out: int[] = []
-  words(out, [0xfeedfacf, 0x0100000c, 0, 2, 11, 600, 0x200085, 0])
+  words(out, [0xfeedfacf, 0x0100000c, 0, 2, 9, 496, 0x200085, 0])
   segment(out, "__PAGEZERO", 0, 0, BASE, 0, 0, 0)
   segment(out, "__TEXT", 1, BASE, text, 0, text, 5)
   name(out, "__text")
@@ -15,18 +13,16 @@ function write(body: int[], target: schema.Target): schema.Image {
   bytebuf.u64(out, BASE + target.start)
   bytebuf.u64(out, body.length)
   words(out, [target.start, 2, 0, 0, 0x80000400, 0, 0, 0])
-  segment(out, "__LINKEDIT", 0, BASE + text, bytebuf.align(PRELUDE + signature, PAGE), text, PRELUDE + signature, 1)
+  segment(out, "__LINKEDIT", 0, BASE + text, bytebuf.align(signature, PAGE), text, signature, 1)
   command(out, 0x80000022, 48, [], "")
-  command(out, 2, 24, [text, 0, text, PRELUDE], "")
-  command(out, 0xb, 80, [], "")
   command(out, 0xe, 32, [12], "/usr/lib/dyld")
   command(out, 0xc, 56, [24, 2, 0x10000, 0x10000], "/usr/lib/libSystem.B.dylib")
   command(out, 0x80000028, 24, [target.start], "")
   command(out, 0x32, 24, [1, 0xd0000, 0xd0000], "")
-  command(out, 0x1d, 16, [limit, signature], "")
+  command(out, 0x1d, 16, [text, signature], "")
   bytebuf.pad(out, target.start)
   bytebuf.append(out, body)
-  bytebuf.pad(out, limit)
+  bytebuf.pad(out, text)
   signing.append(out)
   return { bytes: out, error: "" }
 }

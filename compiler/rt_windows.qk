@@ -105,6 +105,10 @@ function args(h: int, count: int, vector: int): int {
   return args(h, n, utf8)
 }
 
+function environment(h: int, count: int, vector: int): int {
+  return 0
+}
+
 function randomFill(ptr: int, size: int): int {
   let done = 0
   while (done < size) {

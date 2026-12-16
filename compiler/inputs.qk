@@ -1,8 +1,35 @@
-function collect(mut t: schema.Tree, paths: string[], target: schema.Target) uses files fails NotFound | Denied {
+function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string) uses files fails NotFound | Denied {
   let trusted: Map<string, string> = new Map()
+  let at = 0
+  let chunks: string[] = []
+  let named: Map<string, bool> = new Map()
+  for (const path of paths) {
+    named.set(basename(path), true)
+  }
   for (const name of catalogue()) {
     const path = `compiler/${name}.qk`
-    const text = files.read(path)
+    let text = ""
+    if (data == "") {
+      text = files.read(path)
+      chunks.push(String(text.length))
+      chunks.push(":")
+      chunks.push(text)
+    } else {
+      let size = 0
+      while (at < data.length && data.charCodeAt(at) >= 48 && data.charCodeAt(at) <= 57) {
+        size = size * 10 + data.charCodeAt(at) - 48
+        at += 1
+      }
+      if (at >= data.length || data.charCodeAt(at) != 58 || size < 0 || size > data.length - at - 1) {
+        t.error = "runtime catalogue does not match the compiler"
+        return
+      }
+      at += 1
+      if (!name.startsWith("rt_") || t.index.names.size == 0 || named.has(name + ".qk")) {
+        text = data.slice(at, at + size)
+      }
+      at += size
+    }
     trusted.set(name, text)
     let space = name
     for (const each of targets.all()) {
@@ -11,9 +38,15 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) use
       }
     }
     if (space != "") {
-      add(t, { name: space, path: path, text: text, supplied: false })
+      const face = space.startsWith("rt_") ? t.index.faces.get(space) : null
+      add(t, { name: space, path: path, text: face == null ? text : face, supplied: false })
     }
   }
+  if (at != data.length) {
+    t.error = "runtime catalogue has extra units"
+    return
+  }
+  t.catalog = data == "" ? chunks.join("") : data
   for (const path of paths) {
     const leaf = basename(path)
     if (leaf.length < 4 || leaf.slice(leaf.length - 3, leaf.length) != ".qk") {
@@ -27,16 +60,31 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) use
       t.error = `${path}: rt_ names belong to the runtime; rename the file`
       return
     }
-    if (runtime == null || path != `compiler/${leaf}`) {
+    if (runtime == null || data != "" || path != `compiler/${leaf}`) {
       const text = files.read(path)
       if (runtime == null || text != runtime && !privileged) {
         add(t, { name: name, path: path, text: text, supplied: true })
       } else if (text != runtime) {
-        t.error = `${path}: differs from the trusted compiler/${leaf}; rename it or run quick from its tree`
+        t.error = `${path}: differs from the trusted compiler/${leaf}; rename it or rebuild quick from the matching source tree`
       }
       if (t.error != "") {
         return
       }
+    }
+  }
+  const face = t.index.faces.get("json")
+  if (face != null) {
+    let library = -1
+    for (let i = 0; i < t.files.length; i += 1) {
+      const file = t.files[i]
+      if (file.name == "json" && !file.supplied) {
+        library = i
+      } else if (file.supplied && refersToJson(file.text)) {
+        return
+      }
+    }
+    if (library >= 0) {
+      t.files[library].text = face
     }
   }
 }
@@ -75,4 +123,13 @@ function basename(path: string): string {
     }
   }
   return path.slice(start, path.length)
+}
+
+function refersToJson(text: string): bool {
+  for (let i = 0; i + 3 < text.length; i += 1) {
+    if ((text.charCodeAt(i) | 32) == 106 && (text.charCodeAt(i + 1) | 32) == 115 && (text.charCodeAt(i + 2) | 32) == 111 && (text.charCodeAt(i + 3) | 32) == 110) {
+      return true
+    }
+  }
+  return false
 }

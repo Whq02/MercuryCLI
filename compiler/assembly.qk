@@ -37,10 +37,18 @@ function literal(mut a: schema.Code, text: string): string {
   const key = `@data:${text}`
   if (!a.pool.has(key)) {
     a.pool.set(key, a.data.length)
+    for (const word of [0, 1, text.length]) {
+      for (let shift = 0; shift < 64; shift += 8) {
+        a.data.push((word >> shift) & 255)
+      }
+    }
     for (let i = 0; i < text.length; i += 1) {
       a.data.push(text.charCodeAt(i))
     }
     a.data.push(0)
+    while (a.data.length % 8 != 0) {
+      a.data.push(0)
+    }
   }
   return key
 }

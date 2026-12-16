@@ -18,7 +18,7 @@ function append(mut out: int[]) {
   const words = [
     0xfade0cc0, size(limit), 1, 0, 20,
     0xfade0c02, size(limit) - 20, 0x20400, 2, 89 + NAME.length, 88, 0, pages(limit), limit,
-    0x2002000c, 0, 0, 0, 0, 0, 0, 0, 0, 0, limit - 16, 0, 1
+    0x2002000c, 0, 0, 0, 0, 0, 0, 0, 0, 0, limit, 0, 1
   ]
   for (const word of words) {
     bytebuf.be32(out, word)

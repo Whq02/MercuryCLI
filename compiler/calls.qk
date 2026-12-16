@@ -71,6 +71,8 @@ function intrinsic(name: string): string {
       return builtin.STORE8
     case "syscall":
       return builtin.SYSCALL
+    case "literal":
+      return builtin.LITERAL
   }
   return ""
 }
@@ -78,6 +80,15 @@ function intrinsic(name: string): string {
 function machine(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): string {
   const callee = ast.callCallee(t, id)
   const args = ast.callArguments(t, id)
+  if (code == builtin.LITERAL) {
+    if (args.length != 1 || t.nodes[args[0]].tag != tag.STRING_LIT) {
+      diag.reject(t, b, callee, "give literal one string literal")
+      return ""
+    }
+    expressions.infer(t, b, s, args[0], typekey.STRING)
+    b.byNode[id].target = code
+    return typekey.INT
+  }
   let count = 1
   if (code == builtin.STORE || code == builtin.STORE8) {
     count = 2

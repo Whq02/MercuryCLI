@@ -162,6 +162,11 @@
  @s rtdata @p rtdata @p rtvalue rtmemcmp #0 = rtbool
 ;
 
+:rtends
+ !p !s @s rtvalue @p rtvalue L [ #0 rtbool R ]
+ @s rtdata @s rtvalue + @p rtvalue - @p rtdata @p rtvalue rtmemcmp #0 = rtbool
+;
+
 :rtindexof
  !p !s @s rtvalue !n @p rtvalue !m
  @n @m L [ #ffffffffffffffff rtint R ] @n @m - !z #0 !i
@@ -369,6 +374,7 @@
 
 :rtwrite #1a4 rtoutput ;
 :rtprogram #1ed rtoutput ;
+:rtcatalog #0 #0 rtstring ;
 :rttarget
  #10 rtalloc !p #72612d736f63616d @p s #34366d @p #8 + v @p #b rtstring
 ;

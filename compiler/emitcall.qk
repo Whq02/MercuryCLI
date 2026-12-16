@@ -35,7 +35,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = b.byNode[id].target
   const fn = b.byNode[id].ref
   const args = ast.callArguments(t, id)
-  if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL) {
+  if (target == builtin.LITERAL) {
+    ilist.data(p, t.nodes[args[0]].text)
+  } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL) {
     for (const arg of args) {
       emitexpr.value(t, b, p, arg)
     }

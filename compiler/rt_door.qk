@@ -25,7 +25,7 @@ const LISTEN = 44
 const ACCEPT = 45
 
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
-  return rt_job.door(h, operation, a, b)
+  return perform(h, operation, a, b)
 }
 
 function pair(h: int, first: int, second: int): int {

@@ -1,41 +1,38 @@
-function write(body: int[], target: schema.Target): schema.Image {
-  const names = winapi.names()
-  let groups = 0
-  for (const name of names) {
-    if (name == "") {
-      groups += 1
-    }
+const FILE = 512
+const PAGE = 4096
+const HEADERS = 344
+
+type Names = { bytes: int[], at: int[], dll: int[] }
+
+type Reach = { marks: bool[], error: string }
+
+type Plan = { marks: bool[], spans: int[], names: Names, slots: int, iat: int, table: int, text: int, start: int, error: string }
+
+function place(program: schema.Program, target: schema.Target): schema.Target {
+  const p = plan(program)
+  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat }
+}
+
+function write(program: schema.Program, body: int[], target: schema.Target): schema.Image {
+  const p = plan(program)
+  if (p.error != "") {
+    return { bytes: [], error: p.error }
   }
-  const thunkSize = 8 * names.length
-  const lookupRva = target.iat + thunkSize
-  const tableRva = lookupRva + thunkSize
-  const tableSize = 20 * groups + 20
-  const hintRva = tableRva + tableSize
-  let thunks: int[] = []
-  let heads: int[] = []
-  let hints: int[] = []
-  let first = 0
-  for (let i = 0; i < names.length; i += 1) {
-    if (names[i] == "") {
-      bytebuf.u64(thunks, 0)
-      bytebuf.u32(heads, lookupRva + 8 * first)
-      bytebuf.u64(heads, 0)
-      bytebuf.u32(heads, hintRva + hints.length)
-      bytebuf.u32(heads, target.iat + 8 * first)
-      bytebuf.text(hints, winapi.library(first))
-      first = i + 1
-    } else {
-      bytebuf.u64(thunks, hintRva + hints.length)
-      bytebuf.u16(hints, 0)
-      bytebuf.text(hints, names[i])
-    }
-    hints.push(0)
-    bytebuf.pad(hints, bytebuf.align(hints.length, 2))
+  const size = target.start - PAGE + body.length
+  let slots: int[] = []
+  for (let k = 0; k < p.slots; k += 1) {
+    bytebuf.u64(slots, k < p.marks.length && p.marks[k] ? p.text + p.names.at[k] : 0)
   }
-  const importSize = hintRva - target.iat + hints.length
-  const importRaw = bytebuf.align(importSize, 512)
-  const codeRaw = bytebuf.align(body.length, 512)
-  const relocRva = target.start + bytebuf.align(body.length, 4096)
+  let table: int[] = []
+  for (let r = 0; r < p.spans.length; r += 2) {
+    bytebuf.u64(table, 0)
+    bytebuf.u32(table, 0)
+    bytebuf.u32(table, p.text + p.names.dll[r / 2])
+    bytebuf.u32(table, p.iat + 8 * p.spans[r])
+  }
+  bytebuf.pad(table, table.length + 20)
+  const pieces = [slots, table, p.names.bytes]
+  const places = [p.iat, p.table, p.text]
   let out: int[] = []
   bytebuf.text(out, "MZ")
   bytebuf.pad(out, 60)
@@ -43,71 +40,246 @@ function write(body: int[], target: schema.Target): schema.Image {
   bytebuf.text(out, "PE")
   bytebuf.pad(out, 68)
   bytebuf.u16(out, target.chip == "arm64" ? 0xaa64 : 0x8664)
-  bytebuf.u16(out, 3)
+  bytebuf.u16(out, 1)
   bytebuf.pad(out, 84)
-  bytebuf.u16(out, 240)
+  bytebuf.u16(out, 216)
   bytebuf.u16(out, 0x22)
   bytebuf.u16(out, 0x20b)
   bytebuf.pad(out, 92)
-  bytebuf.u32(out, codeRaw)
-  bytebuf.u32(out, importRaw + 512)
+  bytebuf.u32(out, size)
   bytebuf.pad(out, 104)
   bytebuf.u32(out, target.start)
-  bytebuf.u32(out, target.start)
+  bytebuf.u32(out, PAGE)
   bytebuf.u64(out, 0x140000000)
-  bytebuf.u32(out, 4096)
-  bytebuf.u32(out, 512)
+  bytebuf.u32(out, PAGE)
+  bytebuf.u32(out, FILE)
   bytebuf.u16(out, 6)
   bytebuf.pad(out, 136)
   bytebuf.u16(out, 6)
   bytebuf.pad(out, 144)
-  bytebuf.u32(out, relocRva + 4096)
-  bytebuf.u32(out, 512)
+  bytebuf.u32(out, PAGE + bytebuf.align(size, PAGE))
+  bytebuf.u32(out, FILE)
   bytebuf.pad(out, 156)
   bytebuf.u16(out, 3)
   bytebuf.u16(out, 0x8160)
   bytebuf.u64(out, 0x800000)
   bytebuf.u64(out, 0x800000)
   bytebuf.u64(out, 0x100000)
-  bytebuf.u64(out, 4096)
+  bytebuf.u64(out, PAGE)
   bytebuf.pad(out, 196)
-  bytebuf.u32(out, 16)
+  bytebuf.u32(out, 13)
   bytebuf.pad(out, 208)
-  bytebuf.u32(out, tableRva)
-  bytebuf.u32(out, tableSize)
-  bytebuf.pad(out, 240)
-  bytebuf.u32(out, relocRva)
-  bytebuf.u32(out, 12)
+  bytebuf.u32(out, p.table)
+  bytebuf.u32(out, table.length)
   bytebuf.pad(out, 296)
-  bytebuf.u32(out, target.iat)
-  bytebuf.u32(out, thunkSize)
-  bytebuf.pad(out, 328)
-  section(out, ".idata", importSize, target.iat, 512, 0x40000040)
-  section(out, ".text", body.length, target.start, 512 + importRaw, 0x60000020)
-  section(out, ".reloc", 12, relocRva, 512 + importRaw + codeRaw, 0x42000040)
-  bytebuf.pad(out, 512)
-  bytebuf.append(out, thunks)
-  bytebuf.append(out, thunks)
-  bytebuf.append(out, heads)
-  bytebuf.pad(out, 512 + hintRva - target.iat)
-  bytebuf.append(out, hints)
-  bytebuf.pad(out, 512 + importRaw)
+  bytebuf.u32(out, p.iat)
+  bytebuf.u32(out, slots.length)
+  bytebuf.text(out, ".text")
+  bytebuf.pad(out, 312)
+  bytebuf.u32(out, size)
+  bytebuf.u32(out, PAGE)
+  bytebuf.u32(out, size)
+  bytebuf.u32(out, FILE)
+  bytebuf.pad(out, 340)
+  bytebuf.u32(out, 0x60000020)
+  for (let k = 0; k < 3; k += 1) {
+    if (places[k] < PAGE) {
+      bytebuf.pad(out, places[k])
+      bytebuf.append(out, pieces[k])
+    }
+  }
+  for (let k = 0; k < 3; k += 1) {
+    if (places[k] >= PAGE) {
+      bytebuf.pad(out, places[k] - PAGE + FILE)
+      bytebuf.append(out, pieces[k])
+    }
+  }
+  bytebuf.pad(out, target.start - PAGE + FILE)
   bytebuf.append(out, body)
-  bytebuf.pad(out, 512 + importRaw + codeRaw)
-  bytebuf.u32(out, target.start)
-  bytebuf.u32(out, 12)
-  bytebuf.pad(out, 1024 + importRaw + codeRaw)
   return { bytes: out, error: "" }
 }
 
-function section(mut out: int[], name: string, size: int, rva: int, at: int, flags: int) {
-  const start = out.length
-  bytebuf.text(out, name)
-  bytebuf.pad(out, start + 8)
-  bytebuf.u32(out, size)
-  bytebuf.u32(out, rva)
-  bytebuf.u32(out, bytebuf.align(size, 512))
-  bytebuf.u32(out, at)
-  bytebuf.pad(out, start + 36)
-  bytebuf.u32(out, flags)
+function plan(program: schema.Program): Plan {
+  const reach = used(program)
+  const marks = reach.marks
+  const spans = runs(marks)
+  const names = catalog(marks, spans)
+  const slots = spans.length == 0 ? 0 : spans[spans.length - 1] + 2
+  const sizes = [8 * slots, bytebuf.align(20 * (spans.length / 2 + 1), 8), bytebuf.align(names.bytes.length, 8)]
+  let best = 0
+  let most = 0
+  for (let mask = 1; mask < 8; mask += 1) {
+    let total = 0
+    for (let k = 0; k < 3; k += 1) {
+      if ((mask >> k) % 2 == 1) {
+        total += sizes[k]
+      }
+    }
+    if (total <= FILE - HEADERS && total > most) {
+      best = mask
+      most = total
+    }
+  }
+  let at: int[] = []
+  let low = HEADERS
+  let high = PAGE
+  for (let k = 0; k < 3; k += 1) {
+    if ((best >> k) % 2 == 1) {
+      at.push(low)
+      low += sizes[k]
+    } else {
+      at.push(high)
+      high += sizes[k]
+    }
+  }
+  return { marks: marks, spans: spans, names: names, slots: slots, iat: at[0], table: at[1], text: at[2], start: high, error: reach.error }
+}
+
+function used(program: schema.Program): Reach {
+  const names = winapi.names()
+  let marks: bool[] = []
+  for (let k = 0; k < names.length; k += 1) {
+    marks.push(false)
+  }
+  let every = false
+  for (const piece of program.functions) {
+    let depth: int[] = []
+    for (let at = 0; at < piece.ops.length; at += 1) {
+      if (piece.ops[at].code == opcode.INTR && piece.ops[at].text == "syscall") {
+        if (depth.length == 0) {
+          depth = jobs.depths(piece)
+        }
+        for (const index of numbers(piece.ops, depth, at)) {
+          if (index >= names.length || index >= 0 && names[index] == "") {
+            return { marks: marks, error: `pe: winapi has no import at slot ${index}` }
+          }
+          if (index < 0) {
+            every = true
+          } else {
+            marks[index] = true
+          }
+        }
+      }
+    }
+  }
+  for (let k = 0; k < names.length; k += 1) {
+    marks[k] = marks[k] || every && names[k] != ""
+    if (k > 0 && marks[k] && marks[k - 1] && winapi.library(k) != winapi.library(k - 1)) {
+      return { marks: marks, error: `pe: winapi slot ${k} is in ${winapi.library(k)}, not ${winapi.library(k - 1)}; put "" before it` }
+    }
+  }
+  return { marks: marks, error: "" }
+}
+
+function numbers(ops: schema.Op[], depth: int[], at: int): int[] {
+  let seen: bool[] = []
+  for (let k = 0; k < ops.length; k += 1) {
+    seen.push(false)
+  }
+  let found: int[] = []
+  return trace(ops, depth, at, depth[at] - ops[at].n, seen, found) ? found : [-1]
+}
+
+function trace(ops: schema.Op[], depth: int[], from: int, base: int, mut seen: bool[], mut found: int[]): bool {
+  for (let k = from - 1; k >= 0; k -= 1) {
+    if (depth[k] - taken(ops[k]) <= base) {
+      if (ops[k].code != opcode.CONST || depth[k] != base) {
+        return false
+      }
+      found.push(ops[k].n)
+      return true
+    }
+    if (ops[k].code == opcode.LABEL) {
+      if (seen[k]) {
+        return true
+      }
+      seen[k] = true
+      for (let j = 0; j < ops.length; j += 1) {
+        const into = ops[j].n == ops[k].n && (ops[j].code == opcode.JUMP || ops[j].code == opcode.ZERO || ops[j].code == opcode.CHECK)
+        if (into && (ops[j].code == opcode.CHECK || !trace(ops, depth, j + 1, base, seen, found))) {
+          return false
+        }
+      }
+      if (k > 0 && (ops[k - 1].code == opcode.JUMP || ops[k - 1].code == opcode.RETURN || ops[k - 1].code == opcode.RAISE)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function taken(op: schema.Op): int {
+  switch (op.code) {
+    case opcode.CONST:
+    case opcode.HEAP:
+    case opcode.DATA:
+    case opcode.SHAPE:
+    case opcode.LOAD:
+    case opcode.ADDR:
+    case opcode.DUP:
+    case opcode.LABEL:
+    case opcode.JUMP:
+    case opcode.CHECK:
+      return 0
+    case opcode.SAVE:
+    case opcode.DROP:
+    case opcode.ZERO:
+    case opcode.UNARY:
+    case opcode.READ:
+    case opcode.FLAG:
+      return 1
+    case opcode.PUT:
+    case opcode.SWAP:
+    case opcode.BINARY:
+      return 2
+    case opcode.CALL:
+    case opcode.INTR:
+      return op.n
+  }
+  return 0x7fffffff
+}
+
+function runs(marks: bool[]): int[] {
+  let spans: int[] = []
+  for (let k = 0; k < marks.length; k += 1) {
+    if (marks[k] && (k == 0 || !marks[k - 1])) {
+      spans.push(k)
+    }
+    if (marks[k] && (k + 1 == marks.length || !marks[k + 1])) {
+      spans.push(k)
+    }
+  }
+  return spans
+}
+
+function catalog(marks: bool[], spans: int[]): Names {
+  const names = winapi.names()
+  let bytes: int[] = []
+  let at: int[] = []
+  for (let k = 0; k < marks.length; k += 1) {
+    at.push(bytes.length)
+    if (marks[k]) {
+      bytebuf.u16(bytes, 0)
+      bytebuf.text(bytes, names[k])
+      bytes.push(0)
+      bytebuf.pad(bytes, bytebuf.align(bytes.length, 2))
+    }
+  }
+  let dll: int[] = []
+  for (let r = 0; r < spans.length; r += 2) {
+    const library = winapi.library(spans[r])
+    let found = -1
+    for (let s = 0; s < r; s += 2) {
+      if (winapi.library(spans[s]) == library) {
+        found = dll[s / 2]
+      }
+    }
+    if (found < 0) {
+      found = bytes.length
+      bytebuf.text(bytes, library)
+      bytes.push(0)
+    }
+    dll.push(found)
+  }
+  return { bytes: bytes, at: at, dll: dll }
 }

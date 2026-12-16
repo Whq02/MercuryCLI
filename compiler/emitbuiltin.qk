@@ -114,6 +114,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_lookup", "keys", 2)
     case builtin.SYSTEM:
       emitexpr.stringValue(p, t.target.system)
+    case builtin.CATALOG:
+      emitexpr.stringValue(p, t.catalog)
     case builtin.TARGET:
       emitexpr.stringValue(p, t.target.name)
     case builtin.READ:

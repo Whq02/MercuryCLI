@@ -439,7 +439,7 @@ function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, 
   }
   const key = b.fields.get(name)
   if (key != null) {
-    ilist.number(p, key)
+    ilist.field(p, key, name)
   }
   ilist.call(p, "rt_record.get", 2)
 }

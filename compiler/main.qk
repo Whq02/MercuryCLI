@@ -18,7 +18,7 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     return 1
   }
   let t = schema.empty([], target)
-  inputs.collect(t, args.slice(first + 1, args.length), target)
+  shelf.open(t, args.slice(first + 1, args.length), files.catalog())
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
     lexer.scan(t, unit)
     if (t.error == "") {
@@ -49,7 +49,13 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   if (check) {
     return 0
   }
-  const image = targets.build(reachable.program(lower.program(t, b)), target)
+  const lowered = lower.program(t, b)
+  const linked = reachable.program(t, b, lowered)
+  if (t.error != "") {
+    screen.error(t.error)
+    return 1
+  }
+  const image = targets.build(linked, target)
   if (image.error != "") {
     screen.error(image.error)
     return 1

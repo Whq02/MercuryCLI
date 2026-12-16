@@ -4,33 +4,34 @@
 ;
 
 :arguments
- !m #28 expect #29 take [ R ]
+ !m #28 expect #29 take [ #0 R ] #0 !c
  (
   @m #1 & [ module name lookup !p @p #0 = [ #21 fail ] @p reference | expr ]
-  @m #1 > !m #2c take [ op #29 = #0 = | #0 ]
- ) #29 expect
+  @c #1 + !c @m #1 > !m #2c take [ op #29 = #0 = | #0 ]
+ ) #29 expect @c
 ;
 
 :invoke
  !p @p symkind #3 L [ @p reference #1 R ]
- @p symkind #3 = [ @p #20 + q arguments ] @p symval mtcall #0
+ @p symkind #3 = [ @p #20 + q arguments P ] @p symval mtcall #0
 ;
 
 :method
  !m
- @m #746567 = [ &rtget R ]
- @m #746573 = [ &rtset R ]
- @m #68737570 = [ &rtpush R ]
- @m #706f70 = [ &rtpop R ]
- @m #65646f4372616863 = [ &rtcharcode R ]
- @m #6563696c73 = [ &rtslice R ]
- @m #7379656b = [ &rtkeys R ]
- @m #6957737472617473 = [ &rtstarts R ]
- @m #664f7865646e69 = [ &rtindexof R ]
- @m #74696c7073 = [ &rtsplit R ]
- @m #6e696f6a = [ &rtjoin R ]
- @m #6574656c6564 = [ &rtdelete R ]
- @m #736168 = [ &rthas R ]
+ @m #746567 = [ &rtget #1 R ]
+ @m #746573 = [ &rtset #2 R ]
+ @m #68737570 = [ &rtpush #1 R ]
+ @m #706f70 = [ &rtpop #0 R ]
+ @m #65646f4372616863 = [ &rtcharcode #1 R ]
+ @m #6563696c73 = [ &rtslice #2 R ]
+ @m #7379656b = [ &rtkeys #0 R ]
+ @m #6957737472617473 = [ &rtstarts #1 R ]
+ @m #6874695773646e65 = [ &rtends #1 R ]
+ @m #664f7865646e69 = [ &rtindexof #1 R ]
+ @m #74696c7073 = [ &rtsplit #1 R ]
+ @m #6e696f6a = [ &rtjoin #1 R ]
+ @m #6574656c6564 = [ &rtdelete #1 R ]
+ @m #736168 = [ &rthas #1 R ]
  #22 fail
 ;
 
@@ -40,6 +41,7 @@
  @k #746e496573726170 = [ &rtparse R ]
  @k #73656c6966 = [
   #2e expect #64616572 take [ &rtread R ] #6574697277 take [ &rtwrite R ]
+  #676f6c61746163 take [ &rtcatalog R ]
   #746567726174 take [ &rttarget R ]
   name q #6f72506574697277 = #0 = [ #23 fail ] &rtprogram R
  ]
@@ -54,7 +56,7 @@
   next @n name lookup !p @p #0 = [ #24 fail ] @p invoke R
  ]
  @p [ @p invoke R ]
- @n q builtin #0 arguments mtrt #0
+ @n q builtin #0 arguments P mtrt #0
 ;
 
 :trail
@@ -65,7 +67,7 @@
   | #2e take [
    name !n @n q !k
    op #28 = [
-    @r [ mtload #0 !r ] G #68 + q !i #0 arguments @i siteat @k method mtrt
+    @r [ mtload #0 !r ] G #68 + q !i #0 arguments !c @i siteat @k method @c = #0 = [ #26 fail ] mtrt
    | @k #6874676e656c = @k #657a6973 = ~ [
     @r [ mtload #0 !r ] site &rtlen mtrt
    |
