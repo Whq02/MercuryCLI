@@ -39,7 +39,10 @@ const RECORDS = 16
 const DEVICE = 24
 const INODE = 32
 const MARKS = 40
-const BLOCK = 48
+const VAULT = 48
+const VAULT_DEVICE = 56
+const VAULT_INODE = 64
+const BLOCK = 72
 const OWNER = 0x180
 const PLAIN = 0x1a4
 const STAT = 272
@@ -287,13 +290,34 @@ function spelt(a: int, b: int): bool {
   return size == load(b + layout.LENGTH) && rt_bytes.compare(a + layout.TEXT, b + layout.TEXT, size) == 0
 }
 
-function vault(h: int): int {
-  const named = load(h + rt_secrets.STORE)
-  return named == 0 ? rt_posixstore.root(h) : named
+function kept(h: int, linux: int, fd: int): bool {
+  const block = guard(h)
+  const found = describe(h, linux, fd)
+  if (found < 0) {
+    return false
+  }
+  if (load(block + VAULT) == 0) {
+    const pin = again(h, linux, fd)
+    if (pin < 0) {
+      return false
+    }
+    store(block + VAULT, pin + 1)
+    store(block + VAULT_DEVICE, device(linux, found))
+    store(block + VAULT_INODE, inode(linux, found))
+  }
+  return device(linux, found) == load(block + VAULT_DEVICE) && inode(linux, found) == load(block + VAULT_INODE)
+}
+
+function vaulted(h: int): bool {
+  return load(guard(h) + VAULT) != 0
 }
 
 function apart(h: int, linux: int, dev: int, ino: int): bool {
-  const dir = vault(h)
+  const pin = load(guard(h) + VAULT)
+  return (pin == 0 || climb(h, linux, again(h, linux, pin - 1), dev, ino)) && beyond(h, linux, load(h + rt_secrets.STORE), dev, ino) && beyond(h, linux, rt_posixstore.root(h), dev, ino)
+}
+
+function beyond(h: int, linux: int, dir: int, dev: int, ino: int): bool {
   if (dir <= 0) {
     return true
   }
@@ -302,17 +326,24 @@ function apart(h: int, linux: int, dev: int, ino: int): bool {
 }
 
 function outside(h: int, linux: int, fd: int): bool {
-  const dir = vault(h)
+  const here = describe(h, linux, fd)
+  const block = guard(h)
+  if (here < 0 || (load(block + VAULT) != 0 && device(linux, here) == load(block + VAULT_DEVICE) && inode(linux, here) == load(block + VAULT_INODE))) {
+    return false
+  }
+  return other(h, linux, here, load(h + rt_secrets.STORE)) && other(h, linux, here, rt_posixstore.root(h))
+}
+
+function other(h: int, linux: int, here: int, dir: int): bool {
   const store = dir <= 0 ? MISSING : rooted(h, linux, dir + layout.TEXT)
   if (store == MISSING || store == NOT_FOLDER) {
     return true
   }
-  const here = describe(h, linux, fd)
   const there = store < 0 ? store : describe(h, linux, store)
   if (store >= 0) {
     rt_os.close(store)
   }
-  return here >= 0 && there >= 0 && (device(linux, here) != device(linux, there) || inode(linux, here) != inode(linux, there))
+  return there >= 0 && (device(linux, here) != device(linux, there) || inode(linux, here) != inode(linux, there))
 }
 
 function marked(h: int, linux: int, found: int): bool {
@@ -449,7 +480,7 @@ function plain(linux: int, found: int): bool {
 
 function same(h: int, linux: int, fd: int, found: int): bool {
   const opened = describe(h, linux, fd)
-  return opened >= 0 && mark(linux, opened) == FILE && device(linux, opened) == device(linux, found) && inode(linux, opened) == inode(linux, found)
+  return opened >= 0 && sole(h, linux, opened) && device(linux, opened) == device(linux, found) && inode(linux, opened) == inode(linux, found)
 }
 
 function look(h: int, linux: int, dir: int, name: int): int {

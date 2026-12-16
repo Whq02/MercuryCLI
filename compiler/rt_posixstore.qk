@@ -176,12 +176,12 @@ function opened(h: int, linux: int, dir: int, name: int): int {
   }
   const fd = open(linux, linux == 0 ? -2 : -100, dir, linux == 0 ? 0x1000104 : 0xa8800)
   if (fd < 0) {
-    return fd
+    return fd == -3 && rt_safeopen.vaulted(h) ? -1 : fd
   }
   const kind = check(h, linux, fd, 0x4000)
-  if (kind < 0) {
+  if (kind < 0 || !rt_safeopen.kept(h, linux, fd)) {
     rt_os.close(fd)
-    return kind
+    return kind < 0 ? kind : -1
   }
   return fd
 }
