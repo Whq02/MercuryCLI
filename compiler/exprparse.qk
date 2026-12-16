@@ -1,9 +1,10 @@
 function expr(mut t: schema.Tree, floor: int): int {
   const start = t.cursor
-  const written = (t.tokens[start] & 16777215)
+  const token = t.tokens[start]
+  const written = token & 16777215
   const code = written >= lex.START && written <= lex.WAIT ? job(t, start, written) : written
   let left = -1
-  const site = (t.tokens[start] >> 24)
+  const site = token >> 24
   let suffix = code
   if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
     suffix = 0
@@ -41,7 +42,7 @@ function expr(mut t: schema.Tree, floor: int): int {
     syntax.advance(t, 1)
     const word = t.words[code]
     left = ast.put(t, tag.NAME, word, code, site, t.emptyKids)
-    if (code > lex.MATCH && t.error == "" && word == "typeof" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && (syntax.kind(t) != tokenkind.ID || syntax.text(t) != "is") && !syntax.fresh(t)) {
+    if (code > lex.MATCH && word == "typeof" && t.error == "" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && (syntax.kind(t) != tokenkind.ID || syntax.text(t) != "is") && !syntax.fresh(t)) {
       left = ast.at(t, tag.UNARY, "typeof", start, [expr(t, 12)])
       suffix = 0
     }
