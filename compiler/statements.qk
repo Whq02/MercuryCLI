@@ -41,14 +41,14 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       walk(t, b, head, ast.forStmtStep(t, id))
     case tag.FOR_OF:
       const ty = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
-      if (typekey.form(ty) != typekey.LIST) {
-        diag.reject(t, b, ast.forOfIterable(t, id), "use for of only over a list")
+      if (ty != typekey.STRING && typekey.form(ty) != typekey.LIST) {
+        diag.reject(t, b, ast.forOfIterable(t, id), "loop with for of over a list or a string")
         return
       }
       settle(t, b, s, id)
       let inner = s
       inner.loops += 1
-      scopes.bind(t, b, inner, id, typekey.element(ty))
+      scopes.bind(t, b, inner, id, ty == typekey.STRING ? ty : typekey.element(ty))
       walk(t, b, inner, ast.forOfBody(t, id))
     case tag.SWITCH_STMT:
       choose(t, b, s, id)

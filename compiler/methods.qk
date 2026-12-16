@@ -80,18 +80,25 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
 }
 
 function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string): string {
-  const range = [typekey.INT, typekey.INT]
+  const range = ast.callArguments(t, id).length == 1 ? [typekey.INT] : [typekey.INT, typekey.INT]
   const form = typekey.form(ty)
   if (form == typekey.STRING) {
+    const search = ast.callArguments(t, id).length > 1 ? [typekey.STRING, typekey.INT] : [typekey.STRING]
     switch (name) {
       case "slice":
         return apply(t, b, s, id, name, range, builtin.SLICE, typekey.STRING)
+      case "endsWith":
+        return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
+      case "split":
+        return apply(t, b, s, id, name, [typekey.STRING], builtin.SPLIT, typekey.list(typekey.STRING))
       case "charCodeAt":
         return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
+      case "toLowerCase":
+        return apply(t, b, s, id, name, [], builtin.LOWER, typekey.STRING)
       case "startsWith":
-        return apply(t, b, s, id, name, [typekey.STRING], builtin.STARTS, typekey.BOOL)
+        return apply(t, b, s, id, name, search, builtin.STARTS, typekey.BOOL)
       case "indexOf":
-        return apply(t, b, s, id, name, [typekey.STRING], builtin.INDEX, typekey.INT)
+        return apply(t, b, s, id, name, search, builtin.INDEX, typekey.INT)
     }
   }
   if (form == typekey.LIST) {
@@ -125,7 +132,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
     }
   }
-  diag.reject(t, b, id, "call string slice, charCodeAt, startsWith, indexOf; list push, pop, slice, join; map get, set, has, delete, keys")
+  diag.reject(t, b, id, "call string slice, charCodeAt, toLowerCase, startsWith, endsWith, indexOf, split; list push, pop, slice, join; map get, set, has, delete, keys")
   return typekey.VOID
 }
 

@@ -29,6 +29,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition:
 
 function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = ast.forOfIterable(t, id)
+  const text = b.byNode[iterable].ty == typekey.STRING
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const top = ilist.label(p)
@@ -47,9 +48,12 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   ilist.read(p)
   ilist.binary(p, "<")
   ilist.zero(p, done)
+  if (text) {
+    ilist.heap(p)
+  }
   ilist.load(p, list)
   ilist.load(p, index)
-  ilist.call(p, "rt_list.get", 2)
+  ilist.call(p, text ? "rt_search.at" : "rt_list.get", text ? 3 : 2)
   ilist.save(p, b.byNode[id].slot)
   enclose(t, b, p, ast.forOfBody(t, id), next, done)
   ilist.load(p, index)

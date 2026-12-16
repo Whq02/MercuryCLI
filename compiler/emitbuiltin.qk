@@ -17,19 +17,31 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       emitexpr.value(t, b, p, receiver(t, id))
       operands(t, b, p, id)
+      if (ast.callArguments(t, id).length == 1) {
+        ilist.number(p, 0x7fffffffffffffff)
+      }
       runtime(p, held(t, b, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
+    case builtin.ENDS:
+      emitexpr.value(t, b, p, receiver(t, id))
+      operands(t, b, p, id)
+      runtime(p, "rt_strings", "ends", 2)
+    case builtin.SPLIT:
+      ilist.heap(p)
+      emitexpr.value(t, b, p, receiver(t, id))
+      operands(t, b, p, id)
+      runtime(p, "rt_strings", "split", 3)
     case builtin.CODE:
       emitexpr.value(t, b, p, receiver(t, id))
       operands(t, b, p, id)
       runtime(p, "rt_search", "code", 2)
+    case builtin.LOWER:
+      ilist.heap(p)
+      emitexpr.value(t, b, p, receiver(t, id))
+      runtime(p, "rt_text", "lower", 2)
     case builtin.STARTS:
-      emitexpr.value(t, b, p, receiver(t, id))
-      operands(t, b, p, id)
-      runtime(p, "rt_search", "starts", 2)
+      search(t, b, p, id, "starts", "startsAt")
     case builtin.INDEX:
-      emitexpr.value(t, b, p, receiver(t, id))
-      operands(t, b, p, id)
-      runtime(p, "rt_search", "find", 2)
+      search(t, b, p, id, "find", "findFrom")
     case builtin.PUSH:
       ilist.heap(p)
       emitwrite.mutable(t, b, p, receiver(t, id))
@@ -110,6 +122,13 @@ function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int)
   for (const arg of ast.callArguments(t, id)) {
     emitexpr.value(t, b, p, arg)
   }
+}
+
+function search(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, whole: string, offset: string) {
+  const count = ast.callArguments(t, id).length
+  emitexpr.value(t, b, p, receiver(t, id))
+  operands(t, b, p, id)
+  runtime(p, "rt_search", count == 1 ? whole : offset, count + 1)
 }
 
 function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op: int) {

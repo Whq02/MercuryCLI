@@ -56,28 +56,40 @@ function escape(mut t: schema.Tree, mut l: schema.Scan): string {
   if (named >= 0) {
     return BYTES[named]
   }
-  const braced = c == "u" && l.pos < l.src.length && l.src[l.pos] == "{"
-  const start = braced ? l.pos + 1 : l.pos
-  let end = start
-  let code = 0
-  while (end < l.src.length && (braced || (c == "x" && end < start + 2)) && HEX.indexOf(l.src[end]) >= 0) {
-    code = code > 0x10ffff ? code : code * 16 + HEX.indexOf(l.src[end]) % 16
-    end += 1
-  }
-  if (c == "x" && end == start + 2) {
-    l.pos = end
-    return String.fromCharCode(code)
-  }
-  if (braced && end > start && end < l.src.length && l.src[end] == "}") {
-    l.pos = end + 1
-    if (code < 0xd800 || (code > 0xdfff && code <= 0x10ffff)) {
-      return utf8(code)
+  let code = -1
+  if (c == "x") {
+    code = digits(l, 2)
+    if (code >= 0) {
+      return String.fromCharCode(code)
     }
-    stop(t, l, at, l.line, "write a Unicode scalar value: 0 to d7ff or e000 to 10ffff")
-    return ""
+  } else if (c == "u" && l.src.slice(l.pos, l.pos + 1) == "{") {
+    l.pos += 1
+    code = digits(l, 0)
+    code = l.src.slice(l.pos, l.pos + 1) == "}" ? code : -1
+    l.pos += code >= 0 ? 1 : 0
+  } else if (c == "u") {
+    code = digits(l, 4)
+    if (code >= 0xd800 && code < 0xdc00 && l.src.slice(l.pos, l.pos + 2) == "\\u") {
+      l.pos += 2
+      const low = digits(l, 4)
+      code = low >= 0xdc00 && low < 0xe000 ? 0x10000 + (code - 0xd800) * 0x400 + low - 0xdc00 : code
+    }
   }
-  stop(t, l, at, l.line, "use one of \\n \\t \\r \\0 \\b \\f \\\\ \\\" \\' \\` \\$ \\xHH \\u{hex}")
+  if (code >= 0 && (code < 0xd800 || (code > 0xdfff && code <= 0x10ffff))) {
+    return utf8(code)
+  }
+  stop(t, l, at, l.line, code < 0 ? "use one of \\n \\t \\r \\0 \\b \\f \\\\ \\\" \\' \\` \\$ \\xHH \\uHHHH \\u{hex}" : "write a code point from 0 to d7ff or e000 to 10ffff, or pair surrogates as in \\uD83D\\uDE00")
   return ""
+}
+
+function digits(mut l: schema.Scan, width: int): int {
+  const start = l.pos
+  let code = 0
+  while (l.pos < l.src.length && (width == 0 || l.pos < start + width) && HEX.indexOf(l.src[l.pos]) >= 0) {
+    code = code > 0x10ffff ? code : code * 16 + HEX.indexOf(l.src[l.pos]) % 16
+    l.pos += 1
+  }
+  return l.pos > start && (width == 0 || l.pos == start + width) ? code : -1
 }
 
 function utf8(code: int): string {

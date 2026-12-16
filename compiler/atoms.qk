@@ -106,7 +106,14 @@ function items(mut t: schema.Tree, close: string): int[] {
     return found
   }
   while (t.error == "") {
-    if (close == "}") {
+    const tok = t.cursor
+    if (syntax.eat(t, "...")) {
+      if (close == "}" && found.length > 0) {
+        diag.bad(t, tok, "spread one record, at the start")
+      }
+      const value = exprparse.expr(t)
+      found.push(ast.makeEntry(t, tok, "...", value))
+    } else if (close == "}") {
       found.push(entry(t))
     } else {
       found.push(exprparse.expr(t))

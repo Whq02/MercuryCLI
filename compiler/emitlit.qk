@@ -2,10 +2,16 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kind = t.nodes[id].tag
   const ty = b.byNode[id].ty
   if (kind == tag.RECORD_LIT) {
+    const entries = ast.recordLitEntries(t, id)
     ilist.heap(p)
-    ilist.shape(p, b.byNode[id].ref)
-    ilist.call(p, typekey.named("rt_record", "make"), 2)
-    for (const entry of ast.recordLitEntries(t, id)) {
+    if (b.byNode[id].ref < 0) {
+      emitexpr.value(t, b, p, ast.entryValue(t, entries[0]))
+      ilist.call(p, typekey.named("rt_record", "copy"), 2)
+    } else {
+      ilist.shape(p, b.byNode[id].ref)
+      ilist.call(p, typekey.named("rt_record", "make"), 2)
+    }
+    for (const entry of entries) {
       const key = b.fields.get(t.nodes[entry].text)
       if (key != null) {
         ilist.dup(p)
@@ -22,16 +28,22 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.call(p, typekey.named("rt_map", "make"), 3)
   } else if (kind == tag.LIST_LIT) {
     const items = ast.listLitElements(t, id)
+    if (items.length == 1 && t.nodes[items[0]].tag == tag.ENTRY) {
+      emitexpr.value(t, b, p, ast.entryValue(t, items[0]))
+      emitexpr.shared(p, ty)
+      return
+    }
     ilist.heap(p)
     ilist.number(p, typekey.heap(typekey.element(ty)) ? 1 : 0)
     ilist.number(p, items.length)
     ilist.call(p, typekey.named("rt_list", "make"), 3)
     for (const item of items) {
+      const spread = t.nodes[item].tag == tag.ENTRY
       ilist.dup(p)
       ilist.heap(p)
       ilist.swap(p)
-      emitexpr.value(t, b, p, item)
-      ilist.call(p, typekey.named("rt_list", "push"), 3)
+      emitexpr.value(t, b, p, spread ? ast.entryValue(t, item) : item)
+      ilist.call(p, typekey.named("rt_list", spread ? "spread" : "push"), 3)
       ilist.drop(p)
     }
   } else {

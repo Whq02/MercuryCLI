@@ -1,5 +1,9 @@
 function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const ty = typekey.base(expected)
+  const entries = ast.recordLitEntries(t, id)
+  if (entries.length > 0 && t.nodes[entries[0]].text == "...") {
+    return update(t, b, s, entries, ty)
+  }
   if (expected == "" || typekey.form(typekey.plain(t, b, ty)) != typekey.NAMED) {
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
     return ""
@@ -9,7 +13,6 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     return ""
   }
   b.byNode[id].ref = arm
-  const entries = ast.recordLitEntries(t, id)
   for (const entry of entries) {
     const name = t.nodes[entry].text
     const field = find(t, ast.armFields(t, arm), name)
@@ -29,6 +32,27 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   if (entries.length < ast.armFields(t, arm).length) {
     diag.reject(t, b, id, `add ${fields(t, b, [arm], entries)} to this ${ty}`)
     return ""
+  }
+  return ty
+}
+
+function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], expected: string): string {
+  const ty = expressions.infer(t, b, s, ast.entryValue(t, entries[0]), expected)
+  if (typekey.form(ty) != typekey.NAMED) {
+    diag.reject(t, b, entries[0], `spread a record here, not ${ty}`)
+    return ""
+  }
+  for (const entry of entries.slice(1, entries.length)) {
+    const name = t.nodes[entry].text
+    if (find(t, entries, name) != entry) {
+      diag.reject(t, b, entry, `give ${name} once`)
+      return ""
+    }
+    const field = place.field(t, b, entry, ty)
+    if (field == "") {
+      return ""
+    }
+    expressions.infer(t, b, s, ast.entryValue(t, entry), field)
   }
   return ty
 }

@@ -47,3 +47,19 @@ function slice(h: int, text: int, start: int, end: int): int {
   const b = clip(end, size)
   return from(h, text + layout.TEXT + a, b > a ? b - a : 0)
 }
+
+function lower(h: int, text: int): int {
+  const size = load(text + layout.LENGTH)
+  let out = text
+  for (let i = 0; i < size; i += 1) {
+    const c = load8(text + layout.TEXT + i)
+    if (c >= 65 && c <= 90) {
+      if (out == text) {
+        out = make(h, size)
+        rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
+      }
+      store8(out + layout.TEXT + i, c + 32)
+    }
+  }
+  return out
+}

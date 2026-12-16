@@ -6,6 +6,27 @@ function make(h: int, heap: int, capacity: int): int {
   return ptr
 }
 
+function spread(h: int, ptr: int, from: int): int {
+  const length = load(ptr + layout.LENGTH)
+  const count = load(from + layout.LENGTH)
+  if (count > 1) {
+    const capacity = load(ptr + layout.CAPACITY) + count - 1
+    const data = rt_heap.alloc(h, capacity * 8)
+    rt_bytes.copy(data, load(ptr + layout.DATA), length * 8)
+    store(ptr + layout.CAPACITY, capacity)
+    store(ptr + layout.DATA, data)
+  }
+  const at = load(ptr + layout.DATA) + length * 8
+  rt_bytes.copy(at, load(from + layout.DATA), count * 8)
+  store(ptr + layout.LENGTH, length + count)
+  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
+    for (let i = 0; i < count; i += 1) {
+      rt_share.mark(load(at + i * 8))
+    }
+  }
+  return 0
+}
+
 function get(ptr: int, index: int): int {
   return load(slot(ptr, index))
 }

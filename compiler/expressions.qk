@@ -87,7 +87,12 @@ function shaped(expected: string, kind: string): string {
 function listed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   let wanted = shaped(expected, typekey.LIST)
   for (const item of ast.listLitElements(t, id)) {
-    if (wanted != "") {
+    if (t.nodes[item].tag == tag.ENTRY) {
+      wanted = infer(t, b, s, ast.entryValue(t, item), wanted)
+      if (typekey.form(wanted) != typekey.LIST) {
+        diag.reject(t, b, item, `spread a list here, not ${wanted}`)
+      }
+    } else if (wanted != "") {
       infer(t, b, s, item, typekey.element(wanted))
     } else {
       const ty = infer(t, b, s, item, "")
