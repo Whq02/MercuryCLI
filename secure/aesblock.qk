@@ -121,3 +121,167 @@ function block(rounds: int[], block: int[]): int[] {
     (odd >> 32) & 255, (odd >> 40) & 255, (odd >> 48) & 255, (odd >> 56) & 255
   ]
 }
+
+function interchange(mut a: int, mut b: int, shift: int, mask: int) {
+  const exchange = ((a >> shift) ^ b) & mask
+  a = a ^ (exchange << shift)
+  b = b ^ exchange
+}
+
+function transpose(mut a: int, mut b: int, mut c: int, mut d: int, mut e: int, mut f: int, mut g: int, mut h: int) {
+  interchange(a, b, 1, 0x5555555555555555)
+  interchange(c, d, 1, 0x5555555555555555)
+  interchange(e, f, 1, 0x5555555555555555)
+  interchange(g, h, 1, 0x5555555555555555)
+  interchange(a, c, 2, 0x3333333333333333)
+  interchange(b, d, 2, 0x3333333333333333)
+  interchange(e, g, 2, 0x3333333333333333)
+  interchange(f, h, 2, 0x3333333333333333)
+  interchange(a, e, 4, 0x0f0f0f0f0f0f0f0f)
+  interchange(b, f, 4, 0x0f0f0f0f0f0f0f0f)
+  interchange(c, g, 4, 0x0f0f0f0f0f0f0f0f)
+  interchange(d, h, 4, 0x0f0f0f0f0f0f0f0f)
+}
+
+function product(mut a: int, mut b: int, mut c: int, mut d: int, x: int, y: int, z: int, w: int) {
+  const p0 = a & x
+  const p1 = (a & y) ^ (b & x)
+  const p2 = (a & z) ^ (b & y) ^ (c & x)
+  const p3 = (a & w) ^ (b & z) ^ (c & y) ^ (d & x)
+  const p4 = (b & w) ^ (c & z) ^ (d & y)
+  const p5 = (c & w) ^ (d & z)
+  const p6 = d & w
+  a = p0 ^ p4
+  b = p1 ^ p4 ^ p5
+  c = p2 ^ p5 ^ p6
+  d = p3 ^ p6
+}
+
+function rows(x: int): int {
+  const cross = (x ^ (x >> 32)) & 0xff00ff00
+  const y = x ^ cross ^ (cross << 32)
+  const swap = (y ^ (y >> 1)) & 0x0055550055550000
+  return y ^ swap ^ (swap << 1)
+}
+
+function substitute(mut x0: int, mut x1: int, mut x2: int, mut x3: int, mut x4: int, mut x5: int, mut x6: int, mut x7: int) {
+  let b3 = x5 ^ x7
+  let b2 = x2 ^ x3 ^ b3
+  let b1 = x1 ^ x4 ^ x6 ^ x7
+  let b0 = x4 ^ x5 ^ x6
+  let a = x0 ^ b3
+  let b = x2
+  let c = b2 ^ x4 ^ x6
+  let d = x3 ^ x4
+  let c0 = a ^ b0
+  let c1 = b ^ b1
+  let c2 = c ^ b2
+  let c3 = d ^ b3
+  product(a, b, c, d, c0, c1, c2, c3)
+  a = a ^ b2
+  b = b ^ b1 ^ b2 ^ b3
+  c = c ^ b1
+  d = d ^ b0 ^ b2 ^ b3
+  const ab = a & b
+  const ac = a & c
+  const ad = a & d
+  const bc = b & c
+  const bd = b & d
+  const cd = c & d
+  const bcd = bc & d
+  const u = a ^ b ^ c ^ ac ^ bc ^ (ab & c) ^ d ^ bcd
+  const v = ab ^ ac ^ bc ^ d ^ bd ^ (ab & d)
+  const w = ab ^ c ^ ac ^ d ^ ad ^ (ac & d)
+  const z = b ^ c ^ d ^ ad ^ bd ^ cd ^ bcd
+  product(b0, b1, b2, b3, u, v, w, z)
+  product(c0, c1, c2, c3, u, v, w, z)
+  const middle = c0 ^ c1 ^ c3 ^ b0 ^ b1
+  x0 = rows(c0 ^ c2 ^ b2 ^ -1)
+  x1 = rows(middle ^ c2 ^ -1)
+  x2 = rows(c0 ^ c3 ^ b1 ^ b2)
+  x3 = rows(c0 ^ c2 ^ b1)
+  x4 = rows(middle)
+  x5 = rows(c1 ^ c2 ^ c3 ^ b1 ^ b2 ^ b3 ^ -1)
+  x6 = rows(b0 ^ b2 ^ b3 ^ -1)
+  x7 = rows(c1 ^ c2)
+}
+
+function columns(mut x: int): int {
+  const next = ((x >> 8) & 0x00ffffff00ffffff) | ((x & 0x000000ff000000ff) << 24)
+  const pairs = x ^ next
+  x = next ^ ((pairs >> 16) & 0x0000ffff0000ffff) ^ ((pairs & 0x0000ffff0000ffff) << 16)
+  return pairs
+}
+
+function planes(rounds: int[]): int[] {
+  let keys: int[] = []
+  for (let i = 0; i < 30; i += 2) {
+    let a = (rounds[i] & 0xffffffff) | (rounds[i + 1] << 32)
+    let b = ((rounds[i] >> 32) & 0xffffffff) | (rounds[i + 1] & 0xffffffff00000000)
+    let c = a
+    let d = b
+    let e = a
+    let f = b
+    let g = a
+    let h = b
+    transpose(a, b, c, d, e, f, g, h)
+    keys.push(a)
+    keys.push(b)
+    keys.push(c)
+    keys.push(d)
+    keys.push(e)
+    keys.push(f)
+    keys.push(g)
+    keys.push(h)
+  }
+  return keys
+}
+
+function counter(x: int): int {
+  return (x << 56) | ((x & 0xff00) << 40) | ((x & 0xff0000) << 24) | ((x & 0xff000000) << 8)
+}
+
+function four(keys: int[], lo: int, hi: int, index: int): int[] {
+  let a = lo
+  let b = hi | counter(index)
+  let c = lo
+  let d = hi | counter(index + 1)
+  let e = lo
+  let f = hi | counter(index + 2)
+  let g = lo
+  let h = hi | counter(index + 3)
+  transpose(a, b, c, d, e, f, g, h)
+  for (let i = 0; i < 120; i += 8) {
+    if (i > 0) {
+      substitute(a, b, c, d, e, f, g, h)
+      if (i < 112) {
+        const p0 = columns(a)
+        const p1 = columns(b)
+        const p2 = columns(c)
+        const p3 = columns(d)
+        const p4 = columns(e)
+        const p5 = columns(f)
+        const p6 = columns(g)
+        const p7 = columns(h)
+        a = a ^ p7
+        b = b ^ p0 ^ p7
+        c = c ^ p1
+        d = d ^ p2 ^ p7
+        e = e ^ p3 ^ p7
+        f = f ^ p4
+        g = g ^ p5
+        h = h ^ p6
+      }
+    }
+    a = a ^ keys[i]
+    b = b ^ keys[i + 1]
+    c = c ^ keys[i + 2]
+    d = d ^ keys[i + 3]
+    e = e ^ keys[i + 4]
+    f = f ^ keys[i + 5]
+    g = g ^ keys[i + 6]
+    h = h ^ keys[i + 7]
+  }
+  transpose(a, b, c, d, e, f, g, h)
+  return [a, b, c, d, e, f, g, h]
+}

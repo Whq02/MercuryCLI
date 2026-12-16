@@ -10,7 +10,7 @@ function sealBytes(key: int[], nonce: int[], aad: int[], data: int[]): int[] | n
     return null
   }
   const rounds = aesblock.expand(key)
-  let out = ctr(rounds, nonce, 2, data)
+  let out = crypt(rounds, nonce, data)
   const tag = signBytes(rounds, nonce, aad, out)
   if (tag.length != 16) {
     return null
@@ -38,7 +38,7 @@ function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
   if (diff != 0) {
     return null
   }
-  return ctr(rounds, nonce, 2, body)
+  return crypt(rounds, nonce, body)
 }
 
 function sign(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
@@ -50,6 +50,27 @@ function sign(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
 
 function signBytes(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
   return ctr(rounds, nonce, 1, ghash.tagBytes(aesblock.block(rounds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), aad, body))
+}
+
+function crypt(rounds: int[], nonce: int[], data: int[]): int[] {
+  if (data.length < 128) return ctr(rounds, nonce, 2, data)
+  const keys = aesblock.planes(rounds)
+  const lo = aesblock.word(nonce, 0) | (aesblock.word(nonce, 4) << 32)
+  const hi = aesblock.word(nonce, 8)
+  let out = data
+  let at = 0
+  while (at + 64 <= data.length) {
+    const pad = aesblock.four(keys, lo, hi, 2 + (at >> 4))
+    for (let i = 0; i < 64; i += 1) {
+      out[at + i] = data[at + i] ^ ((pad[i >> 3] >> ((i & 7) * 8)) & 255)
+    }
+    at += 64
+  }
+  if (at < data.length) {
+    const tail = ctr(rounds, nonce, 2 + (at >> 4), data.slice(at))
+    for (let i = 0; i < tail.length; i += 1) out[at + i] = tail[i]
+  }
+  return out
 }
 
 function ctr(rounds: int[], nonce: int[], count: int, data: int[]): int[] {
