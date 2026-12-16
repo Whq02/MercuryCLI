@@ -53,6 +53,13 @@ function resize(h: int, ptr: int, old: int, size: int): int {
   return rt_bytes.copy(alloc(h, size), ptr, old)
 }
 
+function trim(h: int, ptr: int, old: int, size: int): int {
+  if (((ptr + old + 15) & -16) == load(h + layout.NEXT)) {
+    store(h + layout.NEXT, (ptr + size + 15) & -16)
+  }
+  return ptr
+}
+
 function allocated(h: int): int {
   return load(h + layout.SPENT) + load(h + layout.NEXT)
 }

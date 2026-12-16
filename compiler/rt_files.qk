@@ -61,6 +61,7 @@ function fill(h: int, fd: int, start: int, had: int): int {
     size += got > 0 ? got : 0
   }
   store(text + layout.LENGTH, size)
+  rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
   return got < 0 ? got : text
 }
 
