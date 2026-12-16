@@ -40,22 +40,16 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const kept = ilist.label(p)
   if (t.nodes[id].tag == tag.NAME) {
+    ilist.heap(p)
     current(t, b, p, id)
     emitexpr.some(p, b.byNode[id].ty)
-    owned(p, kept)
-    ilist.heap(p)
-    ilist.swap(p)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
     ilist.dup(p)
     rebind(t, b, p, id)
-    ilist.here(p, kept)
   } else {
-    const done = ilist.label(p)
     const key = fetch(t, b, p, id)
     emitexpr.some(p, b.byNode[id].ty)
-    owned(p, kept)
     ilist.heap(p)
     ilist.swap(p)
     ilist.call(p, typekey.named("rt_share", "unique"), 2)
@@ -69,22 +63,7 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.binary(p, "+")
     ilist.number(p, 0)
     ilist.put(p)
-    ilist.jump(p, done)
-    ilist.here(p, kept)
-    ilist.swap(p)
-    ilist.drop(p)
-    ilist.here(p, done)
   }
-}
-
-function owned(mut p: schema.Piece, kept: int) {
-  ilist.dup(p)
-  ilist.zero(p, kept)
-  ilist.dup(p)
-  ilist.number(p, layout.SHARED)
-  ilist.binary(p, "+")
-  ilist.read(p)
-  ilist.zero(p, kept)
 }
 
 function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
