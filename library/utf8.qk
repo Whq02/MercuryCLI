@@ -17,11 +17,11 @@ function invalid(text: string, from: int): int {
     if (text.charCodeAt(at) < 0x80) {
       at += 1
     } else {
-      const size = span(text, at)
-      if (size < 0) {
+      const found = decodeAt(text, at)
+      if (found < 0) {
         return at
       }
-      at += size
+      at += found & 7
     }
   }
   return -1
@@ -31,12 +31,12 @@ function decode(text: string): int[] fails BadUtf8 {
   let points: int[] = []
   let at = 0
   while (at < text.length) {
-    const size = span(text, at)
-    if (size < 0) {
+    const found = decodeAt(text, at)
+    if (found < 0) {
       fail BadUtf8 { at: at }
     }
-    points.push(scalar(text, at, size))
-    at += size
+    points.push(found >> 3)
+    at += found & 7
   }
   return points
 }
@@ -101,9 +101,8 @@ function point(text: string, at: int): int {
   if (lead < 0x80) {
     return lead
   }
-  const start = unit(text, at)
-  const size = span(text, start)
-  return size < 0 ? 0xfffd : scalar(text, start, size)
+  const found = decodeAt(text, (lead & 0xc0) == 0x80 ? unit(text, at) : at)
+  return found < 0 ? 0xfffd : found >> 3
 }
 
 function pending(text: string): int {
@@ -112,7 +111,7 @@ function pending(text: string): int {
   }
   const start = unit(text, text.length - 1)
   const lead = text.charCodeAt(start)
-  if (lead < 0xc2 || lead > 0xf4 || span(text, start) > 0) {
+  if (lead < 0xc2 || lead > 0xf4 || decodeAt(text, start) > 0) {
     return 0
   }
   return text.length - start
@@ -145,14 +144,14 @@ function unit(text: string, at: int): int {
 }
 
 function end(text: string, start: int): int {
-  const size = span(text, start)
-  return size < 0 ? start - size : start + size
+  const found = decodeAt(text, start)
+  return found < 0 ? start - found : start + (found & 7)
 }
 
-function span(text: string, at: int): int {
+function decodeAt(text: string, at: int): int {
   const lead = text.charCodeAt(at)
   if (lead < 0x80) {
-    return 1
+    return (lead << 3) | 1
   }
   if (lead < 0xc2 || lead > 0xf4) {
     return -1
@@ -160,6 +159,7 @@ function span(text: string, at: int): int {
   const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
   let low = lead == 0xe0 ? 0xa0 : lead == 0xf0 ? 0x90 : 0x80
   let high = lead == 0xed ? 0x9f : lead == 0xf4 ? 0x8f : 0xbf
+  let value = lead & (0xff >> (size + 1))
   for (let i = 1; i < size; i += 1) {
     if (at + i >= text.length) {
       return 0 - i
@@ -168,16 +168,9 @@ function span(text: string, at: int): int {
     if (c < low || c > high) {
       return 0 - i
     }
+    value = (value << 6) | (c & 0x3f)
     low = 0x80
     high = 0xbf
   }
-  return size
-}
-
-function scalar(text: string, at: int, size: int): int {
-  let value = text.charCodeAt(at) & (size == 1 ? 0x7f : 0xff >> (size + 1))
-  for (let i = 1; i < size; i += 1) {
-    value = (value << 6) | (text.charCodeAt(at + i) & 0x3f)
-  }
-  return value
+  return (value << 3) | size
 }
