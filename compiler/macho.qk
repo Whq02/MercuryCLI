@@ -1,2 +1,62 @@
+const PAGE = 16384
+const BASE = 0x100000000
+const PRELUDE = 16
+
 function write(body: int[], target: schema.Target): schema.Image {
+  const text = bytebuf.align(target.start + body.length, PAGE)
+  const limit = text + PRELUDE
+  const signature = signing.size(limit)
+  let out: int[] = []
+  words(out, [0xfeedfacf, 0x0100000c, 0, 2, 11, 600, 0x200085, 0])
+  segment(out, "__PAGEZERO", 0, 0, BASE, 0, 0, 0)
+  segment(out, "__TEXT", 1, BASE, text, 0, text, 5)
+  name(out, "__text")
+  name(out, "__TEXT")
+  bytebuf.u64(out, BASE + target.start)
+  bytebuf.u64(out, body.length)
+  words(out, [target.start, 2, 0, 0, 0x80000400, 0, 0, 0])
+  segment(out, "__LINKEDIT", 0, BASE + text, bytebuf.align(PRELUDE + signature, PAGE), text, PRELUDE + signature, 1)
+  command(out, 0x80000022, 48, [], "")
+  command(out, 2, 24, [text, 0, text, PRELUDE], "")
+  command(out, 0xb, 80, [], "")
+  command(out, 0xe, 32, [12], "/usr/lib/dyld")
+  command(out, 0xc, 56, [24, 2, 0x10000, 0x10000], "/usr/lib/libSystem.B.dylib")
+  command(out, 0x80000028, 24, [target.start], "")
+  command(out, 0x32, 24, [1, 0xd0000, 0xd0000], "")
+  command(out, 0x1d, 16, [limit, signature], "")
+  bytebuf.pad(out, target.start)
+  bytebuf.append(out, body)
+  bytebuf.pad(out, limit)
+  signing.append(out)
+  return { bytes: out, error: "" }
+}
+
+function words(mut out: int[], values: int[]) {
+  for (const value of values) {
+    bytebuf.u32(out, value)
+  }
+}
+
+function name(mut out: int[], value: string) {
+  const end = out.length + 16
+  bytebuf.text(out, value)
+  bytebuf.pad(out, end)
+}
+
+function segment(mut out: int[], label: string, sections: int, base: int, span: int, offset: int, size: int, prot: int) {
+  words(out, [0x19, 72 + 80 * sections])
+  name(out, label)
+  bytebuf.u64(out, base)
+  bytebuf.u64(out, span)
+  bytebuf.u64(out, offset)
+  bytebuf.u64(out, size)
+  words(out, [prot, prot, sections, 0])
+}
+
+function command(mut out: int[], kind: int, size: int, fields: int[], value: string) {
+  const end = out.length + size
+  words(out, [kind, size])
+  words(out, fields)
+  bytebuf.text(out, value)
+  bytebuf.pad(out, end)
 }
