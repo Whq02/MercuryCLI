@@ -1,3 +1,5 @@
+const EMPTY = "drop catch: nothing here fails"
+
 function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int): string {
   if (annotation != -1) {
     diag.reject(t, b, annotation, "drop this type: catch gives the outcome's own, with ok, value and failure")
@@ -5,11 +7,13 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   const child = t.nodes[id].kids[0]
   const value = expressions.infer(t, b, s, child, "")
+  if (b.error != "") { return "" }
   let found: Map<string, bool> = new Map()
   needs.raised(t, b, child, found)
   const failures = typekey.sorted(found.keys())
   if (failures.length == 0) {
-    diag.reject(t, b, id, "drop catch: nothing here fails")
+    b.deferred.set(s.root, id)
+    diag.reject(t, b, id, EMPTY)
     return ""
   }
   const key = `Caught<${value.split(" or ").join(" | ")} fails ${failures.join(" | ")}>`

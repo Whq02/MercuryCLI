@@ -7,7 +7,10 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       let s = scopes.begin(t, b, id)
       const body = t.nodes[id].kids[3]
       const out = walk(t, b, s, body)
-      if (t.nodes[id].kids[1] != -1 && (out & 1) == 1) {
+      if (b.error != "" && b.deferred.has(id)) {
+        b.needed.set(id, true)
+        b.error = ""
+      } else if (t.nodes[id].kids[1] != -1 && (out & 1) == 1) {
         diag.reject(t, b, id, "end every path through this function with a return or a fail")
       }
     }

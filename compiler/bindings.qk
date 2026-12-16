@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, armed: 0, rooted: 0, caught: 0, returns: [], appends: [], wrote: 0, locals: [], escaping: new Map(), needed: new Map(), inferred: new Map(), misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, armed: 0, rooted: 0, caught: 0, returns: [], appends: [], wrote: 0, locals: [], escaping: new Map(), needed: new Map(), inferred: new Map(), deferred: new Map(), misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
   for (let i = 0; i < t.files.length; i += 1) {
     t.homes[lexer.intern(t, t.files[i].name)] = i
   }

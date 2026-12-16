@@ -57,6 +57,7 @@ type Table = {
   escaping: Map<int, bool>,
   needed: Map<int, bool>,
   inferred: Map<int, string>,
+  deferred: Map<int, int>,
   misfit: int,
   wanted: string,
   lacks: string,

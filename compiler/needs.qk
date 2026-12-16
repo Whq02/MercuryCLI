@@ -10,14 +10,26 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
     }
   }
   let found: Map<string, bool> = new Map()
+  let pending = -1
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN && b.error == "" && b.needed.has(root)) {
       let listed: string[] = []
       if (!declarations.entry(t, root)) {
         listed = failures(t, root)
       }
-      walk(t, b, root, runtime(t, root) ? calm : open, permits(uses(t, root), listed), t.nodes[root].kids[3], found)
+      let body = t.nodes[root].kids[3]
+      if (b.deferred.size > 0) {
+        const site = b.deferred.get(root)
+        if (site != null) {
+          body = site
+          if (pending < 0) { pending = site }
+        }
+      }
+      walk(t, b, root, runtime(t, root) ? calm : open, permits(uses(t, root), listed), body, found)
     }
+  }
+  if (pending >= 0 && b.inferred.size == 0) {
+    diag.reject(t, b, pending, outcomes.EMPTY)
   }
 }
 

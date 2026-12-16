@@ -11,7 +11,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const args = ast.callArguments(t, id)
       if (args.length == 1) {
         const ty = expressions.infer(t, b, s, args[0], "")
-        if (ty != typekey.FLOAT) { expressions.fit(t, b, args[0], ty, typekey.INT) }
+        if (ty != typekey.FLOAT && ty != typekey.BOOL) { expressions.fit(t, b, args[0], ty, typekey.INT) }
         t.nodes[id].target = builtin.STRING
         return typekey.STRING
       }
