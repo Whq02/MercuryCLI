@@ -85,7 +85,10 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     diag.reject(t, b, kids[0], "match on an int, a bool, a string or a record")
     return ""
   }
-  const domain = arms.length > 0 ? ids(arms) : labels(t, b, ty)
+  let domain: string[] = arms.length > 0 ? [] : labels(t, b, ty)
+  for (const each of arms) {
+    domain.push(String(each))
+  }
   let covered: Map<string, bool> = new Map()
   let wanted = expected
   let joined: Map<int, string> | null = null
@@ -177,8 +180,9 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
   for (const entry of entries) {
     const name = t.nodes[entry].text
     const kind = t.nodes[t.nodes[entry].kids[0]].tag
-    if (records.find(t, entries, name) != entry || !claim(t, arms, name)) {
-      diag.reject(t, b, entry, records.find(t, entries, name) != entry ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
+    const twice = records.find(t, entries, name) != entry
+    if (twice || !claim(t, arms, name)) {
+      diag.reject(t, b, entry, twice ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
       return
     }
     if (kind == tag.CONST_DECL ? !alone : kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
@@ -207,9 +211,9 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
         diag.reject(t, b, entry, `narrow this pattern: ${name} has two types in ${ty}`)
         return
       }
-      open = open || !bound && t.nodes[t.nodes[found].kids[0]].tag != tag.KIND_TYPE
       first = found
     }
+    open = open || !bound && !fixed(t, chosen, name)
     const field = b.byNode[first].ty
     if (bound) {
       scopes.bind(t, b, s, value, field)
@@ -243,14 +247,6 @@ function members(t: schema.Tree, b: schema.Table, ty: string): int[] {
     }
   }
   return found
-}
-
-function ids(arms: int[]): string[] {
-  let out: string[] = []
-  for (const each of arms) {
-    out.push(String(each))
-  }
-  return out
 }
 
 function select(t: schema.Tree, arms: int[], id: int): int[] {
@@ -350,7 +346,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       choose(t, b, p, held, ty, arms, parts, next)
     }
     if (arms.length > 0 && parts.length == 2) {
-      bind(t, b, p, held, arms, parts[0])
+      test(t, b, p, held, arms, parts[0], -1)
     }
     run(t, b, p, t.nodes[id].text == "", body)
     if (!last) {
@@ -392,7 +388,7 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int,
 
 function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, arms: int[], id: int, miss: int) {
   const chosen = select(t, arms, id)
-  if (chosen.length < arms.length) {
+  if (miss >= 0 && chosen.length < arms.length) {
     for (let k = 0; k < chosen.length; k += 1) {
       ilist.load(p, held)
       ilist.read(p)
@@ -406,23 +402,17 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
   }
   for (const entry of t.nodes[id].kids) {
     const value = t.nodes[entry].kids[0]
-    if (t.nodes[value].tag != tag.CONST_DECL && !fixed(t, chosen, t.nodes[entry].text)) {
-      fetch(t, b, p, held, chosen, t.nodes[entry].text)
-      emitexpr.value(t, b, p, value)
-      emitop.binary(p, "==", b.byNode[value].ty)
-      ilist.zero(p, miss)
-    }
-  }
-}
-
-function bind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, arms: int[], id: int) {
-  const chosen = select(t, arms, id)
-  for (const entry of t.nodes[id].kids) {
-    const value = t.nodes[entry].kids[0]
-    if (t.nodes[value].tag == tag.CONST_DECL) {
-      fetch(t, b, p, held, chosen, t.nodes[entry].text)
-      emitexpr.shared(p, b.byNode[value].ty)
-      ilist.save(p, b.byNode[value].slot)
+    const name = t.nodes[entry].text
+    if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
+      fetch(t, b, p, held, chosen, name)
+      if (miss < 0) {
+        emitexpr.shared(p, b.byNode[value].ty)
+        ilist.save(p, b.byNode[value].slot)
+      } else {
+        emitexpr.value(t, b, p, value)
+        emitop.binary(p, "==", b.byNode[value].ty)
+        ilist.zero(p, miss)
+      }
     }
   }
 }
