@@ -72,7 +72,6 @@
 :mtstore #a8c10261 emit #f9000001 emit ;
 :mtdrop #91002273 emit ;
 :mtdup #f9400260 emit #f81f8e60 emit ;
-:mtswap #a9400660 emit #a9000261 emit ;
 
 :mtlit
  !n @n #ffff & #5 < #d2800000 ~ emit
