@@ -79,7 +79,7 @@ function record(h: int, linux: int, path: int): int {
     return fd
   }
   const found = describe(h, linux, fd)
-  if (found < 0 || !plain(linux, found) || (seen >= 0 && (device(linux, found) != device(linux, seen) || inode(linux, found) != inode(linux, seen)))) {
+  if (found < 0 || !plain(linux, found) || rt_posixstore.check(h, linux, fd, FILE << 12) < 0 || (seen >= 0 && (device(linux, found) != device(linux, seen) || inode(linux, found) != inode(linux, seen)))) {
     return shut(fd, REFUSED)
   }
   rt_list.push(h, load(block + RECORDS), path)

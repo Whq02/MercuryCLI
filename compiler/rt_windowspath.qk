@@ -73,7 +73,7 @@ function record(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
-  if (!matches(block, fd, load(block + STATUS + 8) == 2)) {
+  if (!matches(block, fd, load(block + STATUS + 8) == 2) || rt_winstore.private(h, fd) < 0) {
     return shut(fd, REFUSED)
   }
   rt_list.push(h, load(kept + RECORDS), path)
