@@ -1,0 +1,68 @@
+function seal(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  if (bad(key, nonce, aad, data, 0)) {
+    return null
+  }
+  const rounds = aesblock.expand(key)
+  let out = ctr(rounds, nonce, 2, data)
+  const tag = sign(rounds, nonce, aad, out)
+  if (tag.length != 16) {
+    return null
+  }
+  for (const b of tag) {
+    out.push(b)
+  }
+  return out
+}
+
+function open(key: int[], nonce: int[], aad: int[], data: int[]): int[] | null {
+  if (bad(key, nonce, aad, data, 16)) {
+    return null
+  }
+  const rounds = aesblock.expand(key)
+  const body = data.slice(0, data.length - 16)
+  const tag = sign(rounds, nonce, aad, body)
+  if (tag.length != 16) {
+    return null
+  }
+  let diff = 0
+  for (let i = 0; i < 16; i += 1) {
+    diff = diff | (tag[i] ^ data[body.length + i])
+  }
+  if (diff != 0) {
+    return null
+  }
+  return ctr(rounds, nonce, 2, body)
+}
+
+function sign(rounds: int[], nonce: int[], aad: int[], body: int[]): int[] {
+  return ctr(rounds, nonce, 1, ghash.tag(aesblock.block(rounds, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), aad, body))
+}
+
+function ctr(rounds: int[], nonce: int[], count: int, data: int[]): int[] {
+  let out: int[] = []
+  for (let at = 0; at < data.length; at += 16) {
+    const c = count + (at >> 4)
+    let block = nonce.slice(0, 12)
+    block.push(c >> 24)
+    block.push(c >> 16 & 255)
+    block.push(c >> 8 & 255)
+    block.push(c & 255)
+    const pad = aesblock.block(rounds, block)
+    for (let i = at; i < data.length && i < at + 16; i += 1) {
+      out.push(data[i] ^ pad[i - at])
+    }
+  }
+  return out
+}
+
+function bad(key: int[], nonce: int[], aad: int[], data: int[], tag: int): bool {
+  return (spread(key) | spread(nonce) | spread(aad) | spread(data)) >> 8 != 0 || key.length != 16 && key.length != 32 || nonce.length != 12 || data.length < tag || data.length - tag > 0xfffffffe0
+}
+
+function spread(bytes: int[]): int {
+  let all = 0
+  for (const b of bytes) {
+    all = all | b
+  }
+  return all
+}
