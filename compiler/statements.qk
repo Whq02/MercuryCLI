@@ -40,7 +40,8 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       repeat(t, b, head, ast.forStmtCondition(t, id), ast.forStmtBody(t, id))
       walk(t, b, head, ast.forStmtStep(t, id))
     case tag.FOR_OF:
-      const ty = typekey.plain(t, b, expressions.infer(t, b, s, ast.forOfIterable(t, id), ""))
+      const iterated = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
+      const ty = typekey.plain(t, b, iterated)
       const item = ty == typekey.STRING ? ty : typekey.form(ty) == typekey.LIST ? typekey.element(ty) : pulled(t, b, id, ty)
       if (item == "") {
         return
