@@ -24,6 +24,11 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): b
   return true
 }
 
+function takes(code: int, n: int, text: string): bool {
+  if (code == opcode.INTR) { return text == "syscall" || text == "invoke" || text.length == 2 }
+  return !(n == 2 && (text == "rt_list.get" || text == "rt_list.spot") || n == 1 && text == "rt_share.mark")
+}
+
 function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   const index = arm64.take(a, s, 0)
   const list = arm64.take(a, s, arm64.mask(index))
@@ -225,21 +230,23 @@ function stub(mut a: schema.Code, code: int) {
   }
   assembly.place(a, shared(a, code))
   if (kind < UNIQUE) {
-    arm64.push(a, l)
-    if (i == 31) { arm64.move(a, 17, at) }
-    arm64.push(a, i == 31 ? 17 : i)
+    arm64.word(a, 0xaa0003f0 | (l << 16))
+    if (i == 31) { arm64.move(a, 1, at) } else { arm64.word(a, 0xaa0003e1 | (i << 16)) }
+    arm64.word(a, 0xaa1003e0)
     arm64.call(a, kind == GET ? "rt_list.get" : "rt_list.spot")
     arm64.word(a, 0xd4200000)
     return
   }
   arm64.push(a, 30)
   for (let k = 0; k < saved.length; k += 2) { cell(a, saved, k, 0xa9bf03e0, 0xf81f0fe0) }
-  if (kind != PUSH) { arm64.push(a, 28) }
-  if (at != 0) { arm64.word(a, 0x91000011 | (at << 13) | (l << 5)) }
-  arm64.push(a, at != 0 ? 17 : l)
   if (kind == PUSH) {
-    arm64.push(a, i)
-    arm64.push(a, 28)
+    arm64.word(a, at != 0 ? 0x91000010 | (at << 13) | (l << 5) : 0xaa0003f0 | (l << 16))
+    arm64.word(a, 0xaa0003e1 | (i << 16))
+    arm64.word(a, 0xaa1003e0)
+    arm64.word(a, 0xaa1c03e2)
+  } else {
+    arm64.word(a, at != 0 ? 0x91000001 | (at << 13) | (l << 5) : 0xaa0003e1 | (l << 16))
+    arm64.word(a, 0xaa1c03e0)
   }
   arm64.call(a, kind == PUSH ? "rt_list.add" : kind == OWN ? "rt_share.own" : "rt_share.unique")
   const moved = kind != PUSH && (keep & 1) != 0

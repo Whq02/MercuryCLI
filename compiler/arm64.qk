@@ -5,14 +5,16 @@ const TEST = 4
 const SUM = 5
 const PRODUCT = 6
 const SCALED = 7
-const POOL = 0xff
+const POOL = 0xf0ff
 const TOP = 1
 const MEMORY = 2
 const LOST = -0x10000000000
+const SAVED = 0x100000
+const LATE = 0x200000
 
 type Item = { kind: int, r: int, q: int, n: int }
 
-type Stack = { items: Item[], modes: int[], homes: int[], kept: int, made: int, argc: int, frame: int, depth: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
+type Stack = { items: Item[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
@@ -37,18 +39,15 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   word(a, 0xaa0003fc)
   const arguments = reachable.arguments(program)
   if (arguments) {
-    push(a, 28)
-    push(a, 19)
-    push(a, 20)
+    word(a, 0xaa1303e1)
+    word(a, 0xaa1403e2)
     call(a, "rt_os.args")
-    push(a, 0)
   } else if (target.system != "windows") {
     word(a, 0x8b130e80)
     word(a, 0x91002000)
     word(a, 0xf9000380 | ((layout.ENVIRONMENT >> 3) << 10))
   }
   call(a, "main.main")
-  push(a, 0)
   call(a, "rt_os.leave")
   word(a, 0xd4200000)
 }
@@ -56,32 +55,82 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[]) {
   assembly.enter(a, p.name, p.labels)
   if (target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
-  let s: Stack = { items: [], modes: [], homes: [], kept: 0, made: 0, argc: p.argc, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  const start = a.size
+  const patches = a.patches.length
+  if (!body(a, p, target, codes, false)) {
+    while (a.size > start) {
+      a.words.pop()
+      a.size -= 4
+    }
+    while (a.patches.length > patches) { a.patches.pop() }
+    for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
+    body(a, p, target, codes, true)
+  }
+}
+
+function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
+  let s: Stack = { items: [], modes: [], homes: [], pinned: 0xf00, fixed: 0xf00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
-  let limit = 17
+  let limit = 13
+  let leaf = true
+  let entry = true
   for (const op of p.ops) {
     const code = op & 127
-    if (code == opcode.LOAD || code == opcode.SAVE) { s.homes[op >> 32] += 1 }
-    else if (code == opcode.ADDR) { s.homes[op >> 32] = LOST }
-    else if (code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") { limit = 9 }
+    const n = op >> 32
+    if (code == opcode.LOAD) {
+      s.homes[n] = (s.homes[n] + 1) | (entry ? 0 : LATE)
+    } else if (code == opcode.SAVE) {
+      s.homes[n] = (s.homes[n] + 1) | SAVED
+    } else if (code == opcode.ADDR) {
+      s.homes[n] = LOST
+    } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE) {
+      if (code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") { limit = 9 }
+      if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
+      entry = entry && leaf && code > opcode.ZERO
+    }
   }
+  let pins = 0
+  let free = 15
   for (let k = 0; k < p.slots; k += 1) {
-    const held = s.homes[k] > 2 && s.kept < limit
-    s.homes[k] = held ? preserved(s.kept) : 0
-    if (held) { s.kept += 1 }
+    const seen = s.homes[k]
+    let to = seen == 0 ? -2 : -1
+    if (seen > 0 && pins < 7 && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
+      to = k
+    } else if (seen > 0 && pins < 7 && k >= p.argc && leaf && free > 11) {
+      to = free
+      free -= 1
+    } else if (seen > 0 && (seen & 0xfffff) > (k < p.argc ? 1 : 2) && s.kept < limit) {
+      to = preserved(s.kept)
+      s.kept += 1
+    }
+    if (to >= 0 && to < 16 && to != 8 && to != 9 && to != 10 && to != 11) {
+      s.pinned = s.pinned | (1 << to)
+      pins += 1
+    }
+    s.homes[k] = to
+    framed = framed || to == -1
   }
-  if (limit == 9) { s.kept = 17 }
-  s.frame = home(s, p.slots)
-  if (s.frame > 512) {
-    stack(a, 0xd1000000, s.frame)
-    word(a, 0xa9007bfd)
-  } else {
-    word(a, 0xa9807bfd | ((((0 - s.frame) >> 3) & 0x7f) << 15))
+  if (limit == 9) { s.kept = 13 }
+  if (leaf) {
+    s.fixed = s.pinned
+    while (((s.pinned >> s.top) & 1) != 0) { s.top += 1 }
   }
-  word(a, 0x910003fd)
-  keep(a, s.kept, 0xa90003a0)
-  for (let k = 0; k < p.argc; k += 1) {
-    if (s.homes[k] > 0) { slot(a, 0xf9400000, s.homes[k], home(s, k)) }
+  if (framed || !leaf || s.kept + s.above > 0) {
+    s.frame = home(s, p.slots)
+    if (s.frame > 512) {
+      stack(a, 0xd1000000, s.frame)
+      word(a, 0xa9007bfd)
+    } else {
+      word(a, 0xa9807bfd | ((((0 - s.frame) >> 3) & 0x7f) << 15))
+    }
+    word(a, 0x910003fd)
+    keep(a, s.kept, 0xa90003a0)
+    for (let k = 0; k < p.argc; k += 1) {
+      const to = s.homes[k]
+      if (to > 7 && s.above > 0) { slot(a, 0xf9400000, to, home(s, k)) }
+      else if (to > 7) { word(a, 0xaa0003e0 | (k << 16) | to) }
+      else if (to == -1 && s.above == 0) { slot(a, 0xf9000000, k, home(s, k)) }
+    }
   }
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
   for (const op of p.ops) {
@@ -90,7 +139,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     if (!s.live && code != opcode.LABEL) { continue }
     switch (code) {
       case opcode.LOAD:
-        if (s.homes[n] > 0) {
+        if (s.homes[n] >= 0) {
           hold(s, VALUE, s.homes[n], 0, 0)
         } else {
           slot(a, 0xf9400000, claim(a, s), home(s, n))
@@ -100,14 +149,13 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
       case opcode.CALL:
         const name = p.texts[op >> 8 & 0xffffff]
         if (!arm64fast.inline(a, s, n, name)) {
-          flush(a, s)
+          pass(a, s, n)
           call(a, name)
-          s.depth -= n
           hold(s, VALUE, 0, 0, 0)
         }
       case opcode.HEAP: hold(s, VALUE, 28, 0, 0)
       case opcode.SAVE:
-        if (s.homes[n] > 0) { assign(a, s, s.homes[n]) }
+        if (s.homes[n] >= 0) { assign(a, s, s.homes[n]) }
         else { slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, n)) }
       case opcode.DROP: drop(a, s)
       case opcode.BINARY: binary(a, s, p.texts[op >> 8 & 0xffffff])
@@ -146,7 +194,54 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
     s.depth = LOST
     leave(a, s)
   }
+  if (s.exit < -1) { return false }
   arm64fast.trampolines(a, s, codes)
+  return true
+}
+
+function pass(mut a: schema.Code, mut s: Stack, n: int) {
+  s.pinned = s.fixed
+  if (n > 8) {
+    flush(a, s)
+    s.depth -= n
+    return
+  }
+  const last = s.items.pop()
+  if (last != null) {
+    const at = a.size - 4
+    const used = busy(s)
+    if (n > 0 && last.kind == VALUE && s.made == at + 4 && (a.words[at >> 2] & 31) == last.r && (((used >> last.r) | (used >> (n - 1))) & 1) == 0) {
+      a.words[at >> 2] = a.words[at >> 2] + n - 1 - last.r
+      hold(s, VALUE, n - 1, 0, 0)
+    } else {
+      s.items.push(last)
+    }
+  }
+  const held = s.items.length < n ? s.items.length : n
+  const first = s.items.length - held
+  const lead = n - held
+  let kept = first
+  while (kept > 0 && (mask(s.items[kept - 1]) & POOL) == 0 && s.items[kept - 1].kind != FLAG) { kept -= 1 }
+  for (let k = 0; k < kept; k += 1) { out(a, s.items[k]) }
+  let read = 0
+  let up = true
+  for (let k = held - 1; k >= 0; k -= 1) {
+    up = up && ((read >> (lead + k)) & 1) == 0
+    read = read | mask(s.items[first + k])
+  }
+  read = 0
+  let down = !up
+  for (let k = 0; k < held && down; k += 1) {
+    down = ((read >> (lead + k)) & 1) == 0
+    read = read | mask(s.items[first + k])
+  }
+  for (let k = 0; k < held; k += 1) {
+    const at = up ? k : held - 1 - k
+    if (up || down) { place(a, s.items[first + at], lead + at) } else { out(a, s.items[first + k]) }
+  }
+  for (let k = up || down ? lead : n; k > 0; k -= 1) { pop(a, k - 1) }
+  s.depth += kept - lead
+  s.items = s.items.slice(kept, first)
 }
 
 function hold(mut s: Stack, kind: int, r: int, q: int, n: int) {
@@ -166,7 +261,7 @@ function mask(item: Item): int {
 }
 
 function busy(s: Stack): int {
-  let used = 0
+  let used = s.pinned
   for (let k = 0; k < s.items.length; k += 1) { used = used | mask(s.items[k]) }
   return used
 }
@@ -178,7 +273,7 @@ function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
     used = avoid | busy(s)
   }
   let r = 0
-  while (r < 7 && ((used >> r) & 1) != 0) { r += 1 }
+  while (r < 15 && ((used >> r) & 1) != 0) { r += 1 }
   return r
 }
 
@@ -215,7 +310,7 @@ function take(mut a: schema.Code, mut s: Stack, avoid: int): Item {
 }
 
 function reuse(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int {
-  if (item.kind != NUMBER && item.kind != FLAG && item.r < 8 && (((busy(s) | avoid) >> item.r) & 1) == 0) { return item.r }
+  if (item.kind != NUMBER && item.kind != FLAG && item.r < 16 && (((busy(s) | avoid) >> item.r) & 1) == 0) { return item.r }
   return fresh(a, s, avoid | mask(item))
 }
 
@@ -233,8 +328,8 @@ function operand(mut a: schema.Code, mut s: Stack, item: Item, avoid: int): int 
 
 function dest(mut a: schema.Code, mut s: Stack, first: int, second: int): int {
   const used = busy(s)
-  if (first < 8 && ((used >> first) & 1) == 0) { return first }
-  if (second < 8 && ((used >> second) & 1) == 0) { return second }
+  if (first < 16 && ((used >> first) & 1) == 0) { return first }
+  if (second < 16 && ((used >> second) & 1) == 0) { return second }
   return fresh(a, s, (1 << first) | (1 << second))
 }
 
@@ -247,9 +342,11 @@ function result(mut a: schema.Code, mut s: Stack, first: int, second: int, code:
 
 function assign(mut a: schema.Code, mut s: Stack, reg: int) {
   const item = take(a, s, 0)
-  if (((busy(s) >> reg) & 1) != 0) { flush(a, s) }
+  for (let k = 0; k < s.items.length; k += 1) {
+    if (((mask(s.items[k]) >> reg) & 1) != 0) { flush(a, s) }
+  }
   const at = a.size - 4
-  if (item.kind == VALUE && item.r < 8 && s.made == at + 4 && (a.words[at >> 2] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
+  if (item.kind == VALUE && item.r < 16 && s.made == at + 4 && (a.words[at >> 2] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
     a.words[at >> 2] = a.words[at >> 2] + reg - item.r
     s.made = 0
   } else {
@@ -364,11 +461,11 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
       }
       hold(s, VALUE, 0, 0, 0)
     case "invoke":
-      flush(a, s)
-      fetch(a, 16, 31, n - 1)
+      pass(a, s, n - 1)
+      fetch(a, 16, 31, n > 9 ? n - 1 : 0)
       word(a, 0xd63f0200)
       word(a, 0x910043ff)
-      s.depth -= n
+      s.depth -= 1
       hold(s, VALUE, 0, 0, 0)
     case "f+":
     case "f-":
@@ -632,19 +729,20 @@ function conform(mut a: schema.Code, mut s: Stack, label: int) {
   } else {
     const top = take(a, s, 0)
     flush(a, s)
-    place(a, top, 0)
-    hold(s, VALUE, 0, 0, 0)
+    place(a, top, s.top)
+    hold(s, VALUE, s.top, 0, 0)
   }
 }
 
 function here(mut a: schema.Code, mut s: Stack, label: int) {
+  s.pinned = s.fixed
   if (s.live) { conform(a, s, label) }
   const chosen = mode(a, s, label, MEMORY, LOST)
   if (!s.live) { s.depth = (s.modes[label] >> 2) - (chosen == TOP ? 1 : 0) }
   s.made = 0
   assembly.place(a, assembly.local(a, label))
   s.items = []
-  if (chosen == TOP) { hold(s, VALUE, 0, 0, 0) }
+  if (chosen == TOP) { hold(s, VALUE, s.top, 0, 0) }
   s.live = true
 }
 
@@ -664,10 +762,10 @@ function branch(mut a: schema.Code, mut s: Stack, label: int) {
   if (test.kind != VALUE && test.kind != FLAG && test.kind != TEST) { test = { kind: VALUE, r: value(a, s, test, 0), q: 0, n: 0 } }
   const count = s.items.length
   const chosen = mode(a, s, label, count > 0 ? TOP : MEMORY, s.depth + count)
-  const shared = count > 0 && s.items[count - 1].kind == VALUE && s.items[count - 1].r == 0
-  if (chosen == TOP && (mask(test) & 1) != 0 && !shared) {
-    const r = fresh(a, s, 1)
-    word(a, 0xaa0003e0 | r)
+  const shared = count > 0 && s.items[count - 1].kind == VALUE && s.items[count - 1].r == s.top
+  if (chosen == TOP && ((mask(test) >> s.top) & 1) != 0 && !shared) {
+    const r = fresh(a, s, 1 << s.top)
+    word(a, 0xaa0003e0 | (s.top << 16) | r)
     test = { kind: test.kind, r: r, q: 0, n: test.n }
   }
   conform(a, s, label)
@@ -692,8 +790,14 @@ function settle(mut a: schema.Code, mut s: Stack, reg: int) {
   s.live = false
 }
 
-function leave(mut a: schema.Code, s: Stack) {
-  const size = s.frame + 16 * s.argc
+function leave(mut a: schema.Code, mut s: Stack) {
+  if (s.frame == 0) {
+    if (s.depth < 0) { s.exit = -2 }
+    stack(a, 0x91000000, 16 * s.depth)
+    word(a, 0xd65f03c0)
+    return
+  }
+  const size = s.frame + 16 * s.above
   keep(a, s.kept, 0xa94003a0)
   if (s.depth != 0) { word(a, 0x910003bf) }
   if (size < 512) {
@@ -755,7 +859,7 @@ function slot(mut a: schema.Code, op: int, reg: int, at: int) {
 }
 
 function home(s: Stack, k: int): int {
-  return k < s.argc ? s.frame + 16 * (s.argc - 1 - k) : 16 * (k - s.argc + 1 + ((s.kept + 1) >> 1))
+  return k < s.above ? s.frame + 16 * (s.above - 1 - k) : 16 * (k - s.above + 1 + ((s.kept + 1) >> 1))
 }
 
 function point(mut a: schema.Code, reg: int, at: int) {
@@ -840,7 +944,8 @@ function finish(mut a: schema.Code, status: int, send: int, writing: bool) {
 function sha256Blocks(mut a: schema.Code) {
   const scalar = assembly.fresh(a, 1)
   const block = assembly.fresh(a, 1)
-  for (let i = 0; i < 5; i += 1) { fetch(a, i, 31, 4 - i) }
+  word(a, 0xa9be07e0)
+  word(a, 0xa90113e2)
   word(a, 0xf9400000)
   word(a, 0xf9400005 | ((layout.SHARED >> 3) << 10))
   fixup(a, assembly.BRANCH19, scalar, 0xb5000005)
@@ -892,7 +997,9 @@ function sha256Blocks(mut a: schema.Code) {
   word(a, 0xad000400)
   word(a, 0xad010c02)
   word(a, 0xd2800000)
-  word(a, 0x910143ff)
+  word(a, 0x910083ff)
   word(a, 0xd65f03c0)
   assembly.place(a, scalar)
+  word(a, 0xa94113e2)
+  word(a, 0xa8c207e0)
 }
