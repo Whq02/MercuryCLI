@@ -12,7 +12,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     lexer.finish(tree)
     times.mark(timing, "read")
   }
-  let program: schema.Program = { functions: [], shapes: [], scheduled: false }
+  let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false }
   if (tree.error != "") {
     return { program: program, error: tree.error, lacks: "", claims: false, meter: timing, doors: [] }
   }

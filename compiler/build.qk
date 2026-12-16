@@ -18,7 +18,7 @@ function read(sources: string[], given: Map<string, string>, target: schema.Targ
   shelf.open(t, sources, given, runtime, door)
   times.mark(timing, "open")
   if (t.error != "") {
-    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false }
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false }
     return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
   }
   const pack = t.catalog.length

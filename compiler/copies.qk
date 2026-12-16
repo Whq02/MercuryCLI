@@ -40,7 +40,7 @@ function mark(t: schema.Tree, program: schema.Program): schema.Program {
     functions.push(entry(argc, names.length))
     functions.push(report(names))
   }
-  return { functions: functions, shapes: program.shapes, scheduled: program.scheduled }
+  return { functions: functions, shapes: program.shapes, scheduled: program.scheduled, own: program.own }
 }
 
 function link(program: schema.Program): schema.Program {
@@ -56,7 +56,7 @@ function link(program: schema.Program): schema.Program {
       functions.push(p)
     }
   }
-  return { functions: functions, shapes: program.shapes, scheduled: program.scheduled }
+  return { functions: functions, shapes: program.shapes, scheduled: program.scheduled, own: program.own }
 }
 
 function declared(t: schema.Tree): Map<string, string> {

@@ -112,7 +112,7 @@ type Piece = {
   given: int[]
 }
 
-type Program = { functions: Piece[], shapes: Shape[], scheduled: bool }
+type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool }
 
 type Code = {
   words: int[],

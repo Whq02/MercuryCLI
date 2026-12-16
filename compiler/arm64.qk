@@ -18,7 +18,7 @@ type Stack = { items: int[], held: int, wide: int[], modes: int[], homes: int[],
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
   let codes: int[] = []
-  for (const p of program.functions) { piece(a, p, target, codes) }
+  for (const p of program.functions) { piece(a, p, target, codes, program.own) }
   arm64fast.stubs(a, codes)
   assembly.link(a, target)
 }
@@ -51,9 +51,9 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   word(a, 0xd4200000)
 }
 
-function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[]) {
+function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
   assembly.enter(a, p.name, p.labels)
-  if (target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
+  if (own && target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
   if (p.name == "rt_arena.clear" && p.argc == 2) {
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }

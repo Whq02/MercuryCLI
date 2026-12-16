@@ -62,7 +62,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   wrapMain(t, functions, b.mains.length == 0 ? -1 : b.mains[0])
-  return { functions: functions, shapes: shapes, scheduled: scheduled }
+  return { functions: functions, shapes: shapes, scheduled: scheduled, own: t.doors.names.has("files.image") }
 }
 
 function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
