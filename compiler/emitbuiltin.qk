@@ -48,6 +48,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       const shown = t.nodes[ast.callArguments(t, id)[0]].ty
       runtime(p, shown == typekey.FLOAT ? "rt_real" : "rt_num", shown == typekey.BOOL ? "boolean" : "text", 2)
+    case builtin.TYPEOF:
+    case builtin.ARRAY_TEST:
+      emitop.identify(t, b, p, t.nodes[id].kids[1], t.nodes[id].target == builtin.ARRAY_TEST)
     case builtin.OBJECT_KEYS:
       ilist.heap(p)
       operands(t, b, p, id)

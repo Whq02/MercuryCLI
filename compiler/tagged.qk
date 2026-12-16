@@ -117,7 +117,58 @@ function named(labels: string[], text: string): bool {
   return false
 }
 
+function data(ty: string): string {
+  if (ty == typekey.INT || ty == typekey.FLOAT) { return "number" }
+  if (ty == typekey.BOOL) { return "boolean" }
+  if (ty == typekey.STRING) { return "string" }
+  if (typekey.form(ty) == typekey.FUNCTION) { return "function" }
+  return "object"
+}
+
+function category(t: schema.Tree, b: schema.Table, base: string, arm: int, array: bool): string {
+  const inner = variant(t, arm)
+  if (array) { return typekey.form(inner) == typekey.LIST ? builtin.ARRAY_TEST : "" }
+  return jsonform.raw(base) && inner == "" ? "number" : data(typekey.plain(b, inner))
+}
+
+function variant(t: schema.Tree, arm: int): string {
+  return held(t, arm) ? t.nodes[t.nodes[arm].kids[1]].ty : ""
+}
+
+function refine(t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, what: string, positive: bool) {
+  const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
+  if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) { return }
+  const ty = t.nodes[subject].ty
+  const base = typekey.base(ty)
+  const array = what == builtin.ARRAY_TEST
+  if (array && !positive) {
+    s.narrow.set(-1 - decl, what)
+    return
+  }
+  if (typekey.absent(ty) && what == "object") { return }
+  const noList = s.narrow.has(-1 - decl)
+  let choice = ""
+  const symbol = bindings.found(b, base)
+  if (symbol >= 0 && t.nodes[symbol].tag == tag.TYPE_DECL) {
+    for (const arm of ast.typeDeclArms(t, symbol)) {
+      const inner = variant(t, arm)
+      if (category(t, b, base, arm, array) == what && (!noList || typekey.form(inner) != typekey.LIST)) {
+        if (inner == "" || choice != "") { return }
+        choice = inner
+      }
+    }
+  } else if (array ? typekey.form(base) == typekey.LIST : data(base) == what) {
+    choice = base
+  }
+  if (choice != "") { s.narrow.set(decl, choice) }
+}
+
 function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int) {
+  if (t.nodes[member].target == builtin.TYPEOF && t.nodes[label].tag == tag.STRING_LIT) {
+    const kids = t.nodes[member].kids
+    refine(t, b, s, kids[kids.length - 1], t.nodes[label].text, true)
+    return
+  }
   if (t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
     return
   }

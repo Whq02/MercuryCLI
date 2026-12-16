@@ -73,6 +73,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         actual = jobtypes.infer(t, b, s, id)
       } else if (t.nodes[id].text == "arena") {
         actual = arenas.check(t, b, s, id)
+      } else if (t.nodes[id].text == "typeof") {
+        infer(t, b, s, t.nodes[id].kids[0], "")
+        t.nodes[id].target = builtin.TYPEOF
+        actual = typekey.STRING
       } else if (t.nodes[id].text == "catch") {
         diag.reject(t, b, id, "write catch as the whole value of a const or let, as in const outcome = catch f()")
       } else if (t.nodes[id].text == "!") {

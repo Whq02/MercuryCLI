@@ -22,6 +22,10 @@ function expr(mut t: schema.Tree, floor: int): int {
   } else {
     left = atoms.primary(t, code)
     suffix = code
+    if (code > lex.MATCH && t.error == "" && t.nodes[left].tag == tag.NAME && t.nodes[left].text == "typeof" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && syntax.text(t) != "is" && !syntax.fresh(t)) {
+      left = ast.at(t, tag.UNARY, "typeof", start, [expr(t, 12)])
+      suffix = 0
+    }
   }
   let family = floor
   while (t.error == "") {

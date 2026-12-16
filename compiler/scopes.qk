@@ -92,7 +92,9 @@ function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition:
   } else if (kind == tag.MEMBER && text == "ok") {
     outcomes.guard(t, s, condition, positive)
   } else if (kind == tag.CALL) {
-    if (positive) {
+    if (t.nodes[condition].target == builtin.ARRAY_TEST && t.nodes[condition].kids.length == 2) {
+      tagged.refine(t, b, s, t.nodes[condition].kids[1], builtin.ARRAY_TEST, positive)
+    } else if (positive) {
       guarded(t, b, s, condition)
     } else if (t.nodes[condition].target == builtin.NAN) {
       nulls.tested(t, s, t.nodes[condition].kids[1])

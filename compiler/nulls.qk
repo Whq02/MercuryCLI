@@ -79,7 +79,7 @@ function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
     return
   }
   for (const each of s.narrow.keys()) {
-    if (each < -1 && (-1 - each) % SPAN == decl && under(t, (-1 - each) / SPAN - 1, destination)) {
+    if (each < -SPAN && (-1 - each) % SPAN == decl && under(t, (-1 - each) / SPAN - 1, destination)) {
       s.narrow.delete(each)
     }
   }
@@ -139,7 +139,7 @@ function spelled(t: schema.Tree, one: int, other: int): bool {
 
 function paths(s: schema.Scope): bool {
   for (const each of s.narrow.keys()) {
-    if (each < -1) {
+    if (each < -SPAN) {
       return true
     }
   }
