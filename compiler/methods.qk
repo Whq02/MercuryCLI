@@ -189,7 +189,12 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (timed.name != "") {
     forms.push({ name: op, takes: timed.takes, target: "#" + timed.name, gives: timed.gives })
   }
-  return overloads.resolve(t, b, s, id, forms)
+  const gives = overloads.resolve(t, b, s, id, forms)
+  if (t.floated.has(t.nodes[id].tok) && typekey.absent(gives)) {
+    t.nodes[id].convert = builtin.UNSET
+    return typekey.base(gives)
+  }
+  return gives
 }
 
 function library(t: schema.Tree, mut b: schema.Table, id: int): bool {

@@ -17,6 +17,7 @@ const WIDEN = 6
 const UNBOX_WIDE = 7
 const WIDE_BOX = 8
 const UNBOX_WIDE_BOX = 9
+const UNSET = 13
 const SLICE = "#slice"
 const CODE = "#charCodeAt"
 const BYTES = "#bytes"

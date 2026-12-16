@@ -44,6 +44,16 @@ function unread(text: int): int {
   return rt_os.leave(70)
 }
 
+function unset(value: int, name: int): int {
+  if (value != 0) {
+    return value
+  }
+  rt_stream.send(2, literal("not set: ") + layout.TEXT, 9)
+  rt_stream.send(2, name + layout.TEXT, load(name + layout.LENGTH))
+  rt_stream.send(2, literal("\n") + layout.TEXT, 1)
+  return rt_os.leave(70)
+}
+
 function some(value: int): int {
   if (value == 0) {
     return stop(2)

@@ -83,6 +83,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
     box(p)
   }
+  if (convert == builtin.UNSET) {
+    ilist.data(p, t.nodes[ast.callArguments(t, id)[0]].text)
+    ilist.call(p, "rt_fail.unset", 2)
+  }
   if (convert == builtin.COPY) {
     copy(t, b, p, ty, t.nodes[id].slot)
   } else if (convert == builtin.COPIES) {

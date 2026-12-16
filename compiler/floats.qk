@@ -1,6 +1,6 @@
 function place(t: schema.Tree, b: schema.Table, id: int, expected: string): int {
   const actual = t.nodes[id].ty
-  if (typekey.absent(actual) && (expected == typekey.INT || expected == typekey.FLOAT)) {
+  if (typekey.absent(actual) && (expected == typekey.INT || expected == typekey.FLOAT || expected == typekey.STRING)) {
     return parsed(t, id)
   }
   const back = slot(actual, expected)
@@ -204,7 +204,8 @@ function parsed(t: schema.Tree, id: int): int {
     }
   }
   const target = t.nodes[call].tag == tag.CALL ? t.nodes[call].target : ""
-  return target == builtin.PARSE || target == builtin.MAYBE_REAL ? t.nodes[call].tok : -1
+  const named = (target == "#shell.env" || target == "#secrets.env") && t.nodes[t.nodes[call].kids[1]].tag == tag.STRING_LIT
+  return target == builtin.PARSE || target == builtin.MAYBE_REAL || named ? t.nodes[call].tok : -1
 }
 
 function tested(t: schema.Tree, decl: int): bool {
