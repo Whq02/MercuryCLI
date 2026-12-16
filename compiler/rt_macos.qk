@@ -8,7 +8,7 @@ function leave(status: int): int {
 }
 
 function write(fd: int, ptr: int, size: int): int {
-  return retry(4, fd, ptr, size)
+  return retry(4, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
 }
 
 function openRead(path: int): int {
@@ -33,11 +33,11 @@ function openWrite(path: int, executable: int): int {
 }
 
 function read(fd: int, ptr: int, size: int): int {
-  return retry(3, fd, ptr, size)
+  return retry(3, fd, ptr, size < 0x7fffffff ? size : 0x7fffffff)
 }
 
 function close(fd: int): int {
-  return retry(6, fd, 0, 0)
+  return syscall(6, fd, 0, 0, 0, 0, 0)
 }
 
 function args(h: int, count: int, vector: int): int {
