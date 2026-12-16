@@ -13,14 +13,7 @@ function message(field: int, body: string): string {
 }
 
 function fixed64(field: int, bits: int): string {
-  if (bits == 0) {
-    return ""
-  }
-  let out = base128(field << 3 | 1)
-  for (let i = 0; i < 64; i += 8) {
-    out = out + String.fromCharCode(bits >> i & 0xff)
-  }
-  return out
+  return bits == 0 ? "" : base128(field << 3 | 1) + String.fromCharCode(...[bits & 0xff, bits >> 8 & 0xff, bits >> 16 & 0xff, bits >> 24 & 0xff, bits >> 32 & 0xff, bits >> 40 & 0xff, bits >> 48 & 0xff, bits >> 56 & 0xff])
 }
 
 function base128(value: int): string {
@@ -73,21 +66,20 @@ function utf8(data: string): bool {
   let i = 0
   while (i < data.length) {
     const b = data.charCodeAt(i)
-    const size = b < 0x80 ? 1 : b < 0xc2 ? 0 : b < 0xe0 ? 2 : b < 0xf0 ? 3 : b < 0xf5 ? 4 : 0
-    if (size == 0 || size > data.length - i) {
-      return false
-    }
-    let low = b == 0xe0 ? 0xa0 : b == 0xf0 ? 0x90 : 0x80
-    let high = b == 0xed ? 0x9f : b == 0xf4 ? 0x8f : 0xbf
-    for (let j = i + 1; j < i + size; j += 1) {
-      const c = data.charCodeAt(j)
-      if (c < low || c > high) {
+    i += 1
+    if (b > 0x7f) {
+      const size = b < 0xc2 ? 0 : b < 0xe0 ? 1 : b < 0xf0 ? 2 : b < 0xf5 ? 3 : 0
+      if (size == 0 || size > data.length - i) {
         return false
       }
-      low = 0x80
-      high = 0xbf
+      for (let j = i; j < i + size; j += 1) {
+        const c = data.charCodeAt(j)
+        if (c < (j == i && b == 0xe0 ? 0xa0 : j == i && b == 0xf0 ? 0x90 : 0x80) || c > (j == i && b == 0xed ? 0x9f : j == i && b == 0xf4 ? 0x8f : 0xbf)) {
+          return false
+        }
+      }
+      i += size
     }
-    i += size
   }
   return true
 }
