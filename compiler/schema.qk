@@ -44,7 +44,8 @@ type Piece = {
   ops: Op[],
   labels: int,
   breaks: int[],
-  continues: int[]
+  continues: int[],
+  handlers: int[]
 }
 
 type Program = { functions: Piece[], shapes: Shape[] }

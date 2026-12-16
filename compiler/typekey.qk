@@ -88,7 +88,7 @@ function scalar(name: string): bool {
 }
 
 function named(module: string, name: string): string {
-  return module.length == 0 ? name : module + "." + name
+  return module + "." + name
 }
 
 function optional(name: string): string {

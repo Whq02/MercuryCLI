@@ -26,6 +26,11 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.jump(p, p.breaks[p.breaks.length - 1])
     case tag.CONTINUE_STMT:
       ilist.jump(p, p.continues[p.continues.length - 1])
+    case tag.FAIL_STMT:
+      emitexpr.value(t, b, p, ast.failStmtValue(t, id))
+      forward(p)
+    case tag.TRY_STMT:
+      attempt(t, b, p, id)
     default:
       emitloop.walk(t, b, p, id)
   }
@@ -51,5 +56,37 @@ function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.here(p, skip)
     walk(t, b, p, other)
     ilist.here(p, done)
+  }
+}
+
+function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const handler = ilist.label(p)
+  const done = ilist.label(p)
+  p.handlers.push(handler)
+  walk(t, b, p, ast.tryStmtBody(t, id))
+  p.handlers.pop()
+  ilist.jump(p, done)
+  ilist.here(p, handler)
+  for (const clause of ast.tryStmtHandlers(t, id)) {
+    const next = ilist.label(p)
+    ilist.dup(p)
+    ilist.read(p)
+    ilist.shape(p, b.byNode[clause].ref)
+    ilist.binary(p, "==")
+    ilist.zero(p, next)
+    ilist.save(p, b.byNode[clause].slot)
+    walk(t, b, p, ast.catchBody(t, clause))
+    ilist.jump(p, done)
+    ilist.here(p, next)
+  }
+  forward(p)
+  ilist.here(p, done)
+}
+
+function forward(mut p: schema.Piece) {
+  if (p.handlers.length == 0) {
+    ilist.raise(p)
+  } else {
+    ilist.jump(p, p.handlers[p.handlers.length - 1])
   }
 }

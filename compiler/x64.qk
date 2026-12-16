@@ -25,7 +25,7 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
       mem(a, 0x89, 0, 5, slot(i))
     }
     for (const o of f.ops) {
-      op(a, f.name, o, target)
+      op(a, f, o, target)
     }
   }
   assembly.finish(a)
@@ -39,7 +39,7 @@ function emit(program: schema.Program, target: schema.Target): schema.Image {
   return { bytes: bytes, error: a.error }
 }
 
-function op(mut a: schema.Code, name: string, o: schema.Op, target: schema.Target) {
+function op(mut a: schema.Code, f: schema.Piece, o: schema.Op, target: schema.Target) {
   switch (o.code) {
     case opcode.CONST:
       out(a, [0x48, 0xb8])
@@ -92,12 +92,12 @@ function op(mut a: schema.Code, name: string, o: schema.Op, target: schema.Targe
       binary(a, o.text)
       push(a, 0)
     case opcode.LABEL:
-      assembly.label(a, `${name}#${o.n}`)
+      assembly.label(a, `${f.name}#${o.n}`)
     case opcode.JUMP:
-      rel(a, [0xe9], `${name}#${o.n}`)
+      rel(a, [0xe9], `${f.name}#${o.n}`)
     case opcode.ZERO:
       pop(a, 0)
-      rel(a, [0x48, 0x85, 0xc0, 0x0f, 0x84], `${name}#${o.n}`)
+      rel(a, [0x48, 0x85, 0xc0, 0x0f, 0x84], `${f.name}#${o.n}`)
     case opcode.CALL:
       call(a, o.text, o.n)
     case opcode.INTR:
@@ -105,6 +105,19 @@ function op(mut a: schema.Code, name: string, o: schema.Op, target: schema.Targe
     case opcode.RETURN:
       pop(a, 0)
       out(a, [0x31, 0xd2, 0xc9, 0xc3])
+    case opcode.RAISE:
+      pop(a, 2)
+      out(a, [0xc9, 0xc3])
+    case opcode.CHECK:
+      out(a, [0x48, 0x85, 0xd2, 0x74])
+      if (o.n < 0) {
+        out(a, [0x02, 0xc9, 0xc3])
+      } else {
+        out(a, [0x11, 0x48, 0x89, 0xec])
+        stack(a, -16 * f.slots)
+        push(a, 2)
+        rel(a, [0xe9], `${f.name}#${o.n}`)
+      }
   }
 }
 

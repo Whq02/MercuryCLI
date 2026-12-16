@@ -1,4 +1,4 @@
-const JOINED = " == != <= >= += -= *= && || ++ << >> => ?. ?? === !== ... // /* "
+const JOINED = " == != <= >= += -= *= && || ++ -- << >> => ?. ?? === !== ... // /* "
 const SINGLE = ".()[],:{}=!<>+-?*/%&|^;"
 
 function scan(mut t: schema.Tree, unit: int) {

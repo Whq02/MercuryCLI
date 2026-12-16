@@ -1,33 +1,9 @@
 function effects(t: schema.Tree, id: int): bool {
-  let parts: int[] = []
-  switch (t.nodes[id].tag) {
-    case tag.CALL:
-      return true
-    case tag.UNARY:
-      parts = [ast.unaryOperand(t, id)]
-    case tag.BINARY:
-      parts = [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
-    case tag.TERNARY:
-      parts = [ast.ternaryCondition(t, id), ast.ternaryYes(t, id), ast.ternaryNo(t, id)]
-    case tag.MEMBER:
-      parts = [ast.memberReceiver(t, id)]
-    case tag.INDEX:
-      parts = [ast.indexReceiver(t, id), ast.indexOffset(t, id)]
-    case tag.ENTRY:
-      parts = [ast.entryValue(t, id)]
-    case tag.LIST_LIT:
-      parts = ast.listLitElements(t, id)
-    case tag.RECORD_LIT:
-      parts = ast.recordLitEntries(t, id)
-    case tag.TEMPLATE:
-      parts = ast.templateParts(t, id)
+  let found = t.nodes[id].tag == tag.CALL
+  for (const kid of t.nodes[id].kids) {
+    found = found || effects(t, kid)
   }
-  for (const part of parts) {
-    if (effects(t, part)) {
-      return true
-    }
-  }
-  return false
+  return found
 }
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -62,5 +38,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     }
     ilist.call(p, target, args.length)
+    if (ast.fnFailures(t, fn).length > 0) {
+      ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+    }
   }
 }

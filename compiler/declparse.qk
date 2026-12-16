@@ -16,11 +16,16 @@ function typeName(mut t: schema.Tree): int {
 }
 
 function declaration(mut t: schema.Tree): int {
-  if (syntax.eat(t, "function")) {
+  if (syntax.eat(t, "function") || syntax.eat(t, "fn")) {
     return functionDecl(t)
   }
   if (syntax.eat(t, "type")) {
     return typeDecl(t)
+  }
+  if (syntax.eat(t, "failure") || syntax.eat(t, "error")) {
+    const at = syntax.name(t)
+    const record = arm(t)
+    return ast.makeTypeDecl(t, at, t.tokens[at].text, [record])
   }
   if (syntax.eat(t, "const")) {
     return constant(t)
@@ -33,12 +38,24 @@ function functionDecl(mut t: schema.Tree): int {
   const at = syntax.name(t)
   const params = parameters(t)
   let result = -1
-  if (syntax.eat(t, ":")) {
+  if (syntax.eat(t, ":") && !syntax.eat(t, "void")) {
     result = typeName(t)
   }
   const doors = doorList(t)
+  let failures: int[] = []
+  let going = syntax.eat(t, "fails")
+  while (going && t.error == "") {
+    const start = t.cursor
+    const spelling = plain(t)
+    failures.push(ast.makeTypeName(t, start, spelling))
+    going = syntax.eat(t, "|") || syntax.eat(t, ",")
+  }
   const body = stmtparse.block(t)
-  return ast.makeFn(t, at, t.tokens[at].text, params, result, doors, body)
+  const id = ast.makeFn(t, at, t.tokens[at].text, params, result, doors, body)
+  for (const failure of failures) {
+    ast.addFailure(t, id, failure)
+  }
+  return id
 }
 
 function parameters(mut t: schema.Tree): int {
@@ -148,14 +165,26 @@ function literal(mut t: schema.Tree): int {
 }
 
 function spell(mut t: schema.Tree): string {
+  const spelling = plain(t)
+  if (!syntax.eat(t, "|")) {
+    return spelling
+  }
+  if (!syntax.eat(t, "none")) {
+    syntax.want(t, "null")
+  }
+  return typekey.optional(spelling)
+}
+
+function plain(mut t: schema.Tree): string {
   const at = t.cursor
   if (syntax.eat(t, "{")) {
     diag.bad(t, at, "declare the record with type and use its name")
     return ""
   }
   const first = syntax.name(t)
-  let spelling = typekey.named("", t.tokens[first].text)
-  if (t.tokens[first].text == "Map" && syntax.eat(t, "<")) {
+  const word = t.tokens[first].text
+  let spelling = word == "number" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
+  if (word == "Map" && syntax.eat(t, "<")) {
     const keyType = spell(t)
     syntax.want(t, ",")
     const valueType = spell(t)
@@ -163,17 +192,11 @@ function spell(mut t: schema.Tree): string {
     spelling = typekey.map(keyType, valueType)
   } else if (syntax.eat(t, ".")) {
     const member = syntax.name(t)
-    spelling = typekey.named(t.tokens[first].text, t.tokens[member].text)
+    spelling = typekey.named(word, t.tokens[member].text)
   }
   while (t.error == "" && syntax.eat(t, "[")) {
     syntax.want(t, "]")
     spelling = typekey.list(spelling)
-  }
-  if (syntax.eat(t, "|")) {
-    if (!syntax.eat(t, "none")) {
-      syntax.want(t, "null")
-    }
-    spelling = typekey.optional(spelling)
   }
   return spelling
 }

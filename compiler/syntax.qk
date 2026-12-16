@@ -1,71 +1,70 @@
 function kind(t: schema.Tree): string {
-  return t.tokens[current(t)].kind
+  return t.tokens[t.cursor].kind
 }
 
 function text(t: schema.Tree): string {
-  return t.tokens[current(t)].text
+  return t.tokens[t.cursor].text
 }
 
 function eat(mut t: schema.Tree, text: string): bool {
-  if (sees(t, text)) {
-    t.cursor += 1
-    return true
+  const token = t.tokens[t.cursor]
+  if (token.text != text || (token.kind != tokenkind.PUNCT && token.kind != tokenkind.ID)) {
+    return false
   }
-  return false
+  t.cursor += 1
+  return true
 }
 
 function take(mut t: schema.Tree): int {
-  const at = current(t)
-  t.cursor = at + 1
+  const at = t.cursor
+  if (t.tokens[at].kind != tokenkind.EOF) {
+    t.cursor += 1
+  }
   return at
 }
 
 function want(mut t: schema.Tree, text: string): int {
-  if (!sees(t, text)) {
-    diag.bad(t, current(t), `write ${text} before ${seen(t)}`)
+  const at = t.cursor
+  if (!eat(t, text)) {
+    diag.bad(t, at, `write ${text} before ${seen(t)}`)
   }
-  return take(t)
+  return at
 }
 
 function name(mut t: schema.Tree): int {
-  if (kind(t) != tokenkind.ID || " await break case const continue default else fail fails false for function if job let new return spawn switch true try while with ".indexOf(" " + text(t) + " ") >= 0) {
-    diag.bad(t, current(t), `write a name instead of ${seen(t)}`)
+  if (kind(t) != tokenkind.ID || " await break case catch const continue default else fail fails false for function if let new return spawn switch true try while ".indexOf(" " + text(t) + " ") >= 0) {
+    diag.bad(t, t.cursor, `write a name instead of ${seen(t)}`)
   }
   return take(t)
 }
 
 function end(mut t: schema.Tree) {
   if (!eat(t, ";") && more(t)) {
-    diag.bad(t, current(t), `put ; or a new line before ${seen(t)}`)
+    diag.bad(t, t.cursor, `put ; or a new line before ${seen(t)}`)
   }
 }
 
 function more(t: schema.Tree): bool {
-  const at = current(t)
-  const token = t.tokens[at]
-  if (token.kind == tokenkind.EOF || among(token, ") ] } ; , :")) {
-    return false
+  const token = t.tokens[t.cursor]
+  if (token.kind == tokenkind.PUNCT) {
+    return ") ] } ; , :".indexOf(token.text) < 0
   }
-  return token.kind != tokenkind.ID || !fresh(t, token) || (at > 0 && among(t.tokens[at - 1], "+ - * / % & | ^ << >> == != === !== < <= > >= && || ! = += -= *= , ( [ { . ? :"))
-}
-
-function current(t: schema.Tree): int {
-  if (t.cursor < t.tokens.length) {
-    return t.cursor
+  if (token.kind != tokenkind.ID) {
+    return token.kind != tokenkind.EOF
   }
-  return t.tokens.length - 1
-}
-
-function sees(t: schema.Tree, word: string): bool {
-  const token = t.tokens[current(t)]
-  return (token.kind == tokenkind.PUNCT || token.kind == tokenkind.ID) && token.text == word
+  const last = t.tokens[t.cursor - 1]
+  return (last.kind == tokenkind.PUNCT && "+ - * / % & | ^ << >> == != === !== < <= > >= && || ! = += -= *= , ( [ { . ? :".indexOf(last.text) >= 0) || !fresh(t, token)
 }
 
 function seen(t: schema.Tree): string {
-  if (kind(t) == tokenkind.EOF) {
+  const token = t.tokens[t.cursor]
+  if (token.kind == tokenkind.EOF) {
     return "the end of the file"
   }
-  return text(t)
+  if (token.kind == tokenkind.ID || token.kind == tokenkind.PUNCT || token.kind == tokenkind.NUMBER) {
+    return token.text
+  }
+  return `"${token.text}"`
 }
 
 function fresh(t: schema.Tree, token: schema.Token): bool {
@@ -77,6 +76,7 @@ function fresh(t: schema.Tree, token: schema.Token): bool {
   return i < 0 || src.charCodeAt(i) == 10
 }
 
-function among(token: schema.Token, words: string): bool {
-  return token.kind == tokenkind.PUNCT && words.indexOf(token.text) >= 0
+function sees(t: schema.Tree, word: string): bool {
+  const token = t.tokens[t.cursor]
+  return (token.kind == tokenkind.PUNCT || token.kind == tokenkind.ID) && token.text == word
 }

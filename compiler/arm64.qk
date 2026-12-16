@@ -44,18 +44,19 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
   assembly.label(a, p.name)
   word(a, 0xa9bf7bfd)
   word(a, 0x910003fd)
-  stack(a, 0xd1000000, 16 * p.slots)
+  const frame = 16 * p.slots
+  stack(a, 0xd1000000, frame)
   for (let k = 0; k < p.argc; k += 1) {
     word(a, 0xf94003a9 | ((2 * (p.argc - k)) << 10))
     slot(a, 0xf8000000, 9, k)
   }
   const prefix = p.name + "#"
   for (const op of p.ops) {
-    step(a, prefix, op, target)
+    step(a, prefix, frame, op, target)
   }
 }
 
-function step(mut a: schema.Code, prefix: string, op: schema.Op, target: schema.Target) {
+function step(mut a: schema.Code, prefix: string, frame: int, op: schema.Op, target: schema.Target) {
   switch (op.code) {
     case opcode.LOAD:
       slot(a, 0xf8400000, 0, op.n)
@@ -88,9 +89,7 @@ function step(mut a: schema.Code, prefix: string, op: schema.Op, target: schema.
     case opcode.RETURN:
       pop(a, 0)
       word(a, 0xaa1f03e1)
-      word(a, 0x910003bf)
-      word(a, 0xa8c17bfd)
-      word(a, 0xd65f03c0)
+      leave(a)
     case opcode.ADDR:
       point(a, 0, op.n)
       push(a, 0)
@@ -117,9 +116,29 @@ function step(mut a: schema.Code, prefix: string, op: schema.Op, target: schema.
     case opcode.INTR:
       intrinsic(a, op, target)
       push(a, 0)
+    case opcode.CHECK:
+      if (op.n < 0) {
+        word(a, 0xb4000081)
+        leave(a)
+      } else {
+        word(a, 0xb40000a1)
+        word(a, 0xd14003bf | ((frame >> 12) << 10))
+        word(a, 0xd10003ff | ((frame & 0xfff) << 10))
+        push(a, 1)
+        fixup(a, JUMP, prefix + String(op.n))
+      }
+    case opcode.RAISE:
+      pop(a, 1)
+      leave(a)
     default:
       a.error = "arm64: unknown op " + op.code
   }
+}
+
+function leave(mut a: schema.Code) {
+  word(a, 0x910003bf)
+  word(a, 0xa8c17bfd)
+  word(a, 0xd65f03c0)
 }
 
 function binary(mut a: schema.Code, operator: string) {

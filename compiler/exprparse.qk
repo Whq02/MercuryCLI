@@ -34,6 +34,9 @@ function prefix(mut t: schema.Tree): int {
     const operand = prefix(t)
     return ast.makeUnary(t, tok, op, operand)
   }
+  if (syntax.eat(t, "try")) {
+    return prefix(t)
+  }
   const atom = atoms.primary(t)
   return postfix(t, atom)
 }

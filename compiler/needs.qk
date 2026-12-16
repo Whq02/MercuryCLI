@@ -1,57 +1,61 @@
-const FILES = "files"
-const SCREEN = "screen"
-
 function check(t: schema.Tree, mut b: schema.Table) {
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
-      doors(t, b, root)
-      walk(t, b, root, !runtime(t, root), ast.fnBody(t, root))
+      let allowed: Map<string, bool> = new Map()
+      for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, root))) {
+        allowed.set(t.nodes[door].text, true)
+      }
+      for (const failed of ast.fnFailures(t, root)) {
+        allowed.set(b.byNode[failed].ty, true)
+      }
+      walk(t, b, root, allowed, ast.fnBody(t, root))
     }
   }
 }
 
-function doors(t: schema.Tree, mut b: schema.Table, fn: int) {
-  let seen: Map<string, bool> = new Map()
-  for (const id of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
-    const name = t.nodes[id].text
-    if (name != FILES && name != SCREEN && name != "random") {
-      diag.reject(t, b, id, `drop ${name} from uses: the doors are files, random and screen`)
-    } else if (seen.has(name)) {
-      diag.reject(t, b, id, `name ${name} once after uses`)
-    }
-    seen.set(name, true)
-  }
-}
-
-function walk(t: schema.Tree, mut b: schema.Table, fn: int, user: bool, id: int) {
+function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
   if (id < 0 || b.error != "") {
     return
   }
-  if (t.nodes[id].tag == tag.CALL) {
-    inspect(t, b, fn, user, id)
+  const kind = t.nodes[id].tag
+  if (kind == tag.TRY_STMT) {
+    let inner = allowed
+    for (const handler of ast.tryStmtHandlers(t, id)) {
+      inner.set(b.byNode[handler].ty, true)
+    }
+    walk(t, b, fn, inner, ast.tryStmtBody(t, id))
+    for (const handler of ast.tryStmtHandlers(t, id)) {
+      walk(t, b, fn, allowed, ast.catchBody(t, handler))
+    }
+    return
+  }
+  if (kind == tag.FAIL_STMT) {
+    cover(t, b, fn, allowed, id, ast.failStmtTypeNode(t, id), b.byNode[id].ty)
+  } else if (kind == tag.CALL) {
+    inspect(t, b, fn, allowed, id)
   }
   for (const kid of parts(t, id)) {
-    walk(t, b, fn, user, kid)
+    walk(t, b, fn, allowed, kid)
   }
 }
 
-function inspect(t: schema.Tree, mut b: schema.Table, fn: int, user: bool, id: int) {
-  const note = b.byNode[id]
-  const callee = note.ref >= 0 && t.nodes[note.ref].tag == tag.FN
-  const need = doorFor(note.target)
-  if (user && (raw(note.target) || (callee && runtime(t, note.ref)))) {
-    diag.reject(t, b, id, `call ${note.target} only from rt_ files`)
-  } else if (callee) {
-    for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, note.ref))) {
-      demand(t, b, fn, id, t.nodes[door].text)
+function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
+  const callee = b.byNode[id].ref
+  if (callee < 0) {
+    const need = doorFor(b.byNode[id].target)
+    if (need != "") {
+      demand(t, b, fn, allowed, id, need)
     }
-  } else if (need != "") {
-    demand(t, b, fn, id, need)
+  } else if (runtime(t, callee) && !runtime(t, fn)) {
+    diag.reject(t, b, id, `call ${b.byNode[id].target} only from rt_ files`)
+  } else {
+    for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, callee))) {
+      demand(t, b, fn, allowed, id, t.nodes[door].text)
+    }
+    for (const failed of ast.fnFailures(t, callee)) {
+      cover(t, b, fn, allowed, id, failed, b.byNode[failed].ty)
+    }
   }
-}
-
-function raw(target: string): bool {
-  return target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL
 }
 
 function runtime(t: schema.Tree, id: int): bool {
@@ -63,26 +67,32 @@ function doorFor(target: string): string {
     return "random"
   }
   if (target == builtin.READ || target == builtin.WRITE || target == builtin.WRITE_PROGRAM) {
-    return FILES
+    return "files"
   }
   if (target == builtin.PRINT || target == builtin.ERROR) {
-    return SCREEN
+    return "screen"
   }
   return ""
 }
 
-function demand(t: schema.Tree, mut b: schema.Table, fn: int, id: int, door: string) {
-  const declared = ast.doorsDoorNames(t, ast.fnDoors(t, fn))
-  for (const named of declared) {
-    if (t.nodes[named].text == door) {
-      return
-    }
+function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, door: string) {
+  if (!allowed.has(door)) {
+    diag.reject(t, b, id, remedy(t, fn, "uses", ast.doorsDoorNames(t, ast.fnDoors(t, fn)).length, door))
   }
-  if (declared.length == 0) {
-    diag.reject(t, b, id, `add uses ${door} to ${t.nodes[fn].text}`)
-  } else {
-    diag.reject(t, b, id, `add ${door} after uses in ${t.nodes[fn].text}`)
+}
+
+function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, spelling: int, failure: string) {
+  if (!allowed.has(failure)) {
+    const name = bindings.moduleOf(t, spelling) == bindings.moduleOf(t, fn) ? t.nodes[spelling].text : failure
+    diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", ast.fnFailures(t, fn).length, name)}`)
   }
+}
+
+function remedy(t: schema.Tree, fn: int, clause: string, listed: int, word: string): string {
+  if (listed == 0) {
+    return `add ${clause} ${word} to ${t.nodes[fn].text}`
+  }
+  return `add ${word} after ${clause} in ${t.nodes[fn].text}`
 }
 
 function parts(t: schema.Tree, id: int): int[] {
@@ -111,6 +121,8 @@ function parts(t: schema.Tree, id: int): int[] {
       return [ast.returnStmtValue(t, id)]
     case tag.CALL_STMT:
       return [ast.callStmtCall(t, id)]
+    case tag.FAIL_STMT:
+      return [ast.failStmtValue(t, id)]
     case tag.LIST_LIT:
       return ast.listLitElements(t, id)
     case tag.RECORD_LIT:

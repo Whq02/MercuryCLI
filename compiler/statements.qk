@@ -3,8 +3,8 @@ function check(t: schema.Tree, mut b: schema.Table) {
     if (t.nodes[id].tag == tag.FN && b.error == "") {
       let s = scopes.begin(t, b, id)
       walk(t, b, s, ast.fnBody(t, id))
-      if (ast.fnResult(t, id) != -1 && !ends(t, ast.fnBody(t, id))) {
-        diag.reject(t, b, id, "end every path through this function with a return")
+      if (ast.fnResult(t, id) != -1 && (flow(t, ast.fnBody(t, id)) & 1) == 1) {
+        diag.reject(t, b, id, "end every path through this function with a return or a fail")
       }
     }
   }
@@ -39,11 +39,20 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       repeat(t, b, head, ast.forStmtCondition(t, id), ast.forStmtBody(t, id))
       walk(t, b, head, ast.forStmtStep(t, id))
     case tag.FOR_OF:
-      each(t, b, s, id)
+      const ty = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
+      if (typekey.form(ty) != typekey.LIST) {
+        diag.reject(t, b, ast.forOfIterable(t, id), "use for of only over a list")
+        return
+      }
+      settle(t, b, s, id)
+      let inner = s
+      inner.loops += 1
+      scopes.bind(t, b, inner, id, typekey.element(ty))
+      walk(t, b, inner, ast.forOfBody(t, id))
     case tag.SWITCH_STMT:
       choose(t, b, s, id)
     case tag.BREAK_STMT:
-      if (s.loops == 0 && s.switches == 0) {
+      if (s.loops + s.switches == 0) {
         diag.reject(t, b, id, "put break inside a loop or a switch")
       }
     case tag.CONTINUE_STMT:
@@ -52,36 +61,32 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       }
     case tag.RETURN_STMT:
       const value = ast.returnStmtValue(t, id)
-      if (ast.fnResult(t, s.fn) == -1) {
-        if (value != -1) {
-          diag.reject(t, b, value, "return no value from a function without a result type")
-        }
-      } else if (value == -1) {
-        diag.reject(t, b, id, "return a value of the result type")
-      } else {
+      if ((value == -1) != (ast.fnResult(t, s.fn) == -1)) {
+        diag.reject(t, b, id, value == -1 ? "return a value of the result type" : "return no value from a function without a result type")
+      } else if (value != -1) {
         expressions.infer(t, b, s, value, b.byNode[s.fn].ty)
       }
     case tag.CALL_STMT:
       expressions.infer(t, b, s, ast.callStmtCall(t, id), "")
+    case tag.FAIL_STMT:
+      const arm = failure(t, b, ast.failStmtTypeNode(t, id), s.module)
+      if (arm != -1) {
+        b.byNode[id].ty = b.byNode[arm].ty
+        b.byNode[id].ref = arm
+        expressions.infer(t, b, s, ast.failStmtValue(t, id), b.byNode[arm].ty)
+      }
+    case tag.TRY_STMT:
+      attempt(t, b, s, id)
   }
 }
 
 function declare(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int, value: int) {
-  let ty = ""
-  if (annotation == -1) {
-    ty = expressions.infer(t, b, s, value, "")
-  } else {
-    ty = typekey.resolve(t, b, annotation, s.module)
-    expressions.infer(t, b, s, value, ty)
+  const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, s.module)
+  const actual = expressions.infer(t, b, s, value, declared)
+  if (actual == typekey.VOID || (declared == "" && actual == typekey.NONE)) {
+    diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }
-  if (ty == typekey.VOID) {
-    diag.reject(t, b, value, "keep only a call that returns a value")
-  } else if (ty == typekey.NONE) {
-    diag.reject(t, b, value, "write the type, as in let x: T | none = none")
-  }
-  if (b.error == "") {
-    scopes.bind(t, b, s, id, ty)
-  }
+  scopes.bind(t, b, s, id, declared == "" ? actual : declared)
 }
 
 function assign(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
@@ -92,70 +97,37 @@ function assign(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     diag.reject(t, b, id, "use += on an int or a string, and -= or *= on an int")
   }
   const actual = expressions.infer(t, b, s, ast.assignValue(t, id), ty)
-  if (b.error == "" && t.nodes[destination].tag == tag.NAME) {
-    if (typekey.form(ty) == typekey.OPTIONAL && actual == typekey.base(ty)) {
+  if (t.nodes[destination].tag == tag.NAME) {
+    s.narrow.delete(b.byNode[destination].ref)
+    if (actual != ty && actual == typekey.base(ty)) {
       s.narrow.set(b.byNode[destination].ref, actual)
-    } else {
-      s.narrow.delete(b.byNode[destination].ref)
     }
   }
 }
 
 function fork(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const condition = ast.ifStmtCondition(t, id)
-  const yesBody = ast.ifStmtThenBody(t, id)
-  const noBody = ast.ifStmtElseBody(t, id)
   expressions.infer(t, b, s, condition, typekey.BOOL)
-  if (b.error != "") {
-    return
-  }
   let yes = scopes.branch(t, b, s, condition, true)
   let no = scopes.branch(t, b, s, condition, false)
-  walk(t, b, yes, yesBody)
-  walk(t, b, no, noBody)
-  const yesEnds = ends(t, yesBody)
-  const noEnds = ends(t, noBody)
-  if (!yesEnds && !noEnds) {
-    s.narrow = meet(yes.narrow, no.narrow)
-  } else if (!noEnds) {
-    s.narrow = no.narrow
-  } else if (!yesEnds) {
-    s.narrow = yes.narrow
+  walk(t, b, yes, ast.ifStmtThenBody(t, id))
+  walk(t, b, no, ast.ifStmtElseBody(t, id))
+  const joined = meld(meld(null, flow(t, ast.ifStmtThenBody(t, id)), yes.narrow), flow(t, ast.ifStmtElseBody(t, id)), no.narrow)
+  if (joined != null) {
+    s.narrow = joined
   }
 }
 
 function repeat(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
   expressions.infer(t, b, s, condition, typekey.BOOL)
-  if (b.error == "") {
-    let inner = scopes.branch(t, b, s, condition, true)
-    inner.loops += 1
-    walk(t, b, inner, body)
-  }
-}
-
-function each(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
-  const iterable = ast.forOfIterable(t, id)
-  const ty = expressions.infer(t, b, s, iterable, "")
-  if (b.error != "") {
-    return
-  }
-  if (typekey.form(ty) != typekey.LIST) {
-    diag.reject(t, b, iterable, "loop with for of over a list")
-    return
-  }
-  settle(t, b, s, id)
-  let inner = s
+  let inner = scopes.branch(t, b, s, condition, true)
   inner.loops += 1
-  scopes.bind(t, b, inner, id, typekey.element(ty))
-  walk(t, b, inner, ast.forOfBody(t, id))
+  walk(t, b, inner, body)
 }
 
 function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const subject = ast.switchStmtSubject(t, id)
   const ty = expressions.infer(t, b, s, subject, "")
-  if (b.error != "") {
-    return
-  }
   if (!typekey.scalar(ty) && ty != typekey.STRING) {
     diag.reject(t, b, subject, "switch on an int, a bool or a string")
     return
@@ -164,30 +136,67 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   let fallback = false
   for (const option of ast.switchStmtCases(t, id)) {
     const match = ast.caseStmtMatch(t, option)
-    if (match == -1) {
-      if (fallback) {
-        diag.reject(t, b, option, "keep one default in a switch")
-      }
-      fallback = true
-    } else {
+    if (match != -1) {
       expressions.infer(t, b, s, match, ty)
+    } else if (fallback) {
+      diag.reject(t, b, option, "keep one default in a switch")
     }
+    fallback = fallback || match == -1
     let inner = s
     inner.switches += 1
     walk(t, b, inner, ast.caseStmtBody(t, option))
   }
 }
 
+function attempt(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const body = ast.tryStmtBody(t, id)
+  let entry = s
+  settle(t, b, entry, body)
+  let trial = s
+  walk(t, b, trial, body)
+  let joined = meld(null, flow(t, body), trial.narrow)
+  let caught: Map<int, bool> = new Map()
+  for (const handler of ast.tryStmtHandlers(t, id)) {
+    const arm = failure(t, b, ast.catchTypeNode(t, handler), s.module)
+    if (arm == -1 || caught.has(arm)) {
+      diag.reject(t, b, handler, "catch each failure type once in a try")
+      return
+    }
+    caught.set(arm, true)
+    let inner = entry
+    scopes.bind(t, b, inner, handler, b.byNode[arm].ty)
+    b.byNode[handler].ref = arm
+    walk(t, b, inner, ast.catchBody(t, handler))
+    joined = meld(joined, flow(t, ast.catchBody(t, handler)), inner.narrow)
+  }
+  if (joined != null) {
+    s.narrow = joined
+  }
+}
+
+function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: string): int {
+  const ty = typekey.resolve(t, b, typeNode, module)
+  const decl = b.symbols.get(ty)
+  if (decl != null && ast.typeDeclArms(t, decl).length == 1) {
+    return ast.typeDeclArms(t, decl)[0]
+  }
+  diag.reject(t, b, typeNode, `fail and catch take only a one-arm record type; ${ty} is not one`)
+  return -1
+}
+
 function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
   if (id == -1) {
     return
   }
-  if (t.nodes[id].tag == tag.ASSIGN) {
+  const node = t.nodes[id]
+  if (node.tag == tag.ASSIGN) {
     forget(t, s, ast.assignDestination(t, id))
-  } else if (t.nodes[id].tag == tag.CALL) {
-    const callee = target(t, b, s, ast.callCallee(t, id))
-    if (callee != -1) {
-      const params = ast.paramsParameters(t, ast.fnParams(t, callee))
+  } else if (node.tag == tag.CALL) {
+    const callee = ast.callCallee(t, id)
+    const home = t.nodes[callee].tag == tag.MEMBER ? t.nodes[ast.memberReceiver(t, callee)].text : s.module
+    const found = b.symbols.get(typekey.named(home, t.nodes[callee].text))
+    if (found != null && t.nodes[found].tag == tag.FN) {
+      const params = ast.paramsParameters(t, ast.fnParams(t, found))
       const args = ast.callArguments(t, id)
       for (let i = 0; i < args.length && i < params.length; i += 1) {
         if (t.nodes[params[i]].tag == tag.MUT_PARAM) {
@@ -196,105 +205,77 @@ function settle(t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int) {
       }
     }
   }
-  for (const kid of t.nodes[id].kids) {
+  for (const kid of node.kids) {
     settle(t, b, s, kid)
   }
 }
 
 function forget(t: schema.Tree, mut s: schema.Scope, id: int) {
-  if (t.nodes[id].tag == tag.NAME) {
-    const declared = s.names.get(t.nodes[id].text)
-    if (declared != null) {
-      s.narrow.delete(declared)
-    }
+  const declared = s.names.get(t.nodes[id].text)
+  if (t.nodes[id].tag == tag.NAME && declared != null) {
+    s.narrow.delete(declared)
   }
 }
 
-function target(t: schema.Tree, b: schema.Table, s: schema.Scope, callee: int): int {
-  let home = s.module
-  if (t.nodes[callee].tag == tag.MEMBER) {
-    const receiver = ast.memberReceiver(t, callee)
-    if (t.nodes[receiver].tag != tag.NAME) {
-      return -1
-    }
-    home = t.nodes[receiver].text
-  } else if (t.nodes[callee].tag != tag.NAME) {
-    return -1
+function meld(joined: Map<int, string> | null, bits: int, path: Map<int, string>): Map<int, string> | null {
+  if ((bits & 1) == 0) {
+    return joined
   }
-  const found = b.symbols.get(typekey.named(home, t.nodes[callee].text))
-  if (found == null) {
-    return -1
+  if (joined == null) {
+    return path
   }
-  return t.nodes[found].tag == tag.FN ? found : -1
-}
-
-function meet(left: Map<int, string>, right: Map<int, string>): Map<int, string> {
   let both: Map<int, string> = new Map()
-  for (const key of left.keys()) {
-    const mine = left.get(key)
-    const theirs = right.get(key)
-    if (mine != null && theirs != null) {
-      if (mine == theirs) {
-        both.set(key, mine)
-      }
+  for (const key of joined.keys()) {
+    const mine = joined.get(key)
+    const theirs = path.get(key)
+    if (mine != null && theirs != null && mine == theirs) {
+      both.set(key, mine)
     }
   }
   return both
 }
 
-function ends(t: schema.Tree, id: int): bool {
+function flow(t: schema.Tree, id: int): int {
   if (id == -1) {
-    return false
+    return 1
   }
+  let out = 1
   switch (t.nodes[id].tag) {
     case tag.RETURN_STMT:
-    case tag.BREAK_STMT:
     case tag.CONTINUE_STMT:
-      return true
+    case tag.FAIL_STMT:
+      out = 0
+    case tag.BREAK_STMT:
+      out = 2
     case tag.BLOCK:
       for (const item of ast.blockStatements(t, id)) {
-        if (ends(t, item)) {
-          return true
+        if ((out & 1) == 1) {
+          out = (out & 2) | flow(t, item)
         }
       }
     case tag.IF_STMT:
-      return ends(t, ast.ifStmtThenBody(t, id)) && ends(t, ast.ifStmtElseBody(t, id))
+      out = flow(t, ast.ifStmtThenBody(t, id)) | flow(t, ast.ifStmtElseBody(t, id))
+    case tag.TRY_STMT:
+      out = flow(t, ast.tryStmtBody(t, id))
+      for (const handler of ast.tryStmtHandlers(t, id)) {
+        out = out | flow(t, ast.catchBody(t, handler))
+      }
     case tag.WHILE_STMT:
       const condition = ast.whileStmtCondition(t, id)
-      return t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true" && !breaks(t, ast.whileStmtBody(t, id))
+      if (t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true") {
+        out = flow(t, ast.whileStmtBody(t, id)) >> 1
+      }
     case tag.SWITCH_STMT:
-      let fallback = false
-      let last = false
+      let fallback = 1
+      out = 0
       for (const option of ast.switchStmtCases(t, id)) {
         const body = ast.caseStmtBody(t, option)
-        last = ends(t, body)
-        if (breaks(t, body) || (!last && ast.blockStatements(t, body).length > 0)) {
-          return false
-        }
+        out = ast.blockStatements(t, body).length == 0 ? out | 4 : (out & 3) | flow(t, body)
         if (ast.caseStmtMatch(t, option) == -1) {
-          fallback = true
+          fallback = 0
         }
       }
-      return fallback && last
+      out = (out | out >> 1 | out >> 2 | fallback) & 1
   }
-  return false
-}
-
-function breaks(t: schema.Tree, id: int): bool {
-  if (id == -1) {
-    return false
-  }
-  switch (t.nodes[id].tag) {
-    case tag.BREAK_STMT:
-      return true
-    case tag.BLOCK:
-      for (const item of ast.blockStatements(t, id)) {
-        if (breaks(t, item)) {
-          return true
-        }
-      }
-    case tag.IF_STMT:
-      return breaks(t, ast.ifStmtThenBody(t, id)) || breaks(t, ast.ifStmtElseBody(t, id))
-  }
-  return false
+  return out
 }

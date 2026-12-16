@@ -389,3 +389,53 @@ function callArguments(t: schema.Tree, id: int): int[] {
   const children = t.nodes[id].kids
   return children.slice(1, children.length)
 }
+
+function addFailure(mut t: schema.Tree, fn: int, typeNode: int) {
+  t.nodes[fn].kids.push(typeNode)
+}
+
+function fnFailures(t: schema.Tree, id: int): int[] {
+  const children = t.nodes[id].kids
+  return children.slice(4, children.length)
+}
+
+function makeFailStmt(mut t: schema.Tree, tok: int, typeNode: int, value: int): int {
+  return add(t, tag.FAIL_STMT, "", tok, [typeNode, value])
+}
+
+function failStmtTypeNode(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[0]
+}
+
+function failStmtValue(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[1]
+}
+
+function makeTryStmt(mut t: schema.Tree, tok: int, body: int, handlers: int[]): int {
+  let children = [body]
+  for (const handler of handlers) {
+    children.push(handler)
+  }
+  return add(t, tag.TRY_STMT, "", tok, children)
+}
+
+function tryStmtBody(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[0]
+}
+
+function tryStmtHandlers(t: schema.Tree, id: int): int[] {
+  const children = t.nodes[id].kids
+  return children.slice(1, children.length)
+}
+
+function makeCatch(mut t: schema.Tree, tok: int, name: string, typeNode: int, body: int): int {
+  return add(t, tag.CATCH, name, tok, [typeNode, body])
+}
+
+function catchTypeNode(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[0]
+}
+
+function catchBody(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids[1]
+}

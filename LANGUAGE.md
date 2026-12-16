@@ -80,7 +80,7 @@ function main(args: string[]): int uses files, screen {
 - A file's base name is its namespace. `scan` inside `lexer.qk` is `scan` there and `lexer.scan` everywhere else.
 - Base names are unique in a tree. A local never takes a file's name.
 - Top level holds `type`, `function` and `const` only. A top-level `const` is a literal.
-- The program starts at `main.main(args)`. Its result is the exit code.
+- The program starts at `main.main(args)`. Its result is the exit code. An escaping failure prints its name and fields on one line of standard error and exits with code 1.
 - There is no import, no export, and no way to name code outside the tree.
 
 ### Values
@@ -98,10 +98,10 @@ function main(args: string[]): int uses files, screen {
 
 `const` `let` `=` `+=` `-=` `*=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
 
-- Conditions take parentheses. Bodies take braces.
+- Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line.
 - A `case` ends at the next `case`. Empty cases share the body below them. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
-- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
+- Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` for `int`, `boolean` for `bool`, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`.
 
 ### Expressions
 
@@ -170,7 +170,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 }
 ```
 
-- Failing: any record type can be failed with. `fails A | B` follows `uses`. `fail Name { fields }` fails. A call passes a failure on by itself when its function lists it. `try { } catch (e: A | B) { }` handles one.
+- Failing: any record type can be failed with. `failure Name { fields }` and `error Name { fields }` declare records. `fails A | B` follows `uses`. `fail Name { fields }` fails. A call passes a failure on by itself when its function lists it. A leading `try` on a call is optional. `try { } catch (e: A | B) { }` handles one.
 - Doors: `files` `network` `clock` `shell` `screen` `random`. A door call that goes wrong fails: `files.read` gives `string` and fails `NotFound | Denied`. Times are milliseconds. `random.bytes(n)` gives `int[]` from the system.
 - Unused is judged over the files a program names. What the compiler supplies itself is left out of a program that never calls it.
 - Jobs: `spawn f(x)` starts one and `await` takes its result. Every door call a job makes is written down before it starts and after it ends, so a job that dies is picked up from that record, on any machine.

@@ -89,3 +89,11 @@ function intr(mut p: schema.Piece, name: string, argc: int) {
 function finish(mut p: schema.Piece) {
   p.ops.push({ code: opcode.RETURN, n: 0, text: "" })
 }
+
+function raise(mut p: schema.Piece) {
+  p.ops.push({ code: opcode.RAISE, n: 0, text: "" })
+}
+
+function check(mut p: schema.Piece, handler: int) {
+  p.ops.push({ code: opcode.CHECK, n: handler, text: "" })
+}

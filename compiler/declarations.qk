@@ -1,9 +1,6 @@
 function check(t: schema.Tree, mut b: schema.Table) {
   let seen: Map<string, bool> = new Map()
   for (const id of t.roots) {
-    if (b.error != "") {
-      return
-    }
     const module = bindings.moduleOf(t, id)
     const name = t.nodes[id].text
     const key = typekey.named(module, name)
@@ -13,12 +10,13 @@ function check(t: schema.Tree, mut b: schema.Table) {
     seen.set(key, true)
     if (t.nodes[id].tag == tag.TYPE_DECL) {
       declareType(t, b, id, module, key)
-    } else if (t.nodes[id].tag == tag.FN) {
-      declareFunction(t, b, id, module)
-      b.byNode[id].target = key
     } else {
-      declareConstant(t, b, id, module)
       b.byNode[id].target = key
+      if (t.nodes[id].tag == tag.FN) {
+        declareFunction(t, b, id, module)
+      } else {
+        declareConstant(t, b, id, module)
+      }
     }
   }
   entryPoint(t, b)
@@ -35,8 +33,7 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
     unique(t, b, fields, "field")
     for (const field of fields) {
       const typeNode = ast.fieldTypeNode(t, field)
-      const ty = typekey.resolve(t, b, typeNode, module)
-      b.byNode[field].ty = ty
+      b.byNode[field].ty = typekey.resolve(t, b, typeNode, module)
       if (t.nodes[typeNode].tag == tag.KIND_TYPE) {
         if (t.nodes[field].text == "kind") {
           label = typeNode
@@ -56,19 +53,11 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
 
 function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
   const result = ast.fnResult(t, id)
-  const params = ast.paramsParameters(t, ast.fnParams(t, id))
   const doors = ast.doorsDoorNames(t, ast.fnDoors(t, id))
-  const returns = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
-  b.byNode[id].ty = returns
-  unique(t, b, params, "parameter")
-  for (const param of params) {
-    const name = t.nodes[param].text
-    const mutable = t.nodes[param].tag == tag.MUT_PARAM
-    const ty = typekey.resolve(t, b, mutable ? ast.mutParamTypeNode(t, param) : ast.paramTypeNode(t, param), module)
-    b.byNode[param].ty = ty
-    if (isFile(t, name)) {
-      diag.reject(t, b, param, `rename parameter ${name}: ${name}.qk is a file`)
-    }
+  let failures: Map<string, bool> = new Map()
+  b.byNode[id].ty = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
+  for (const param of ast.paramsParameters(t, ast.fnParams(t, id))) {
+    b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].tag == tag.MUT_PARAM ? ast.mutParamTypeNode(t, param) : ast.paramTypeNode(t, param), module)
   }
   unique(t, b, doors, "door")
   for (const door of doors) {
@@ -77,21 +66,22 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
       diag.reject(t, b, door, `uses takes only files, random and screen, not ${word}`)
     }
   }
+  for (const failure of ast.fnFailures(t, id)) {
+    const ty = typekey.resolve(t, b, failure, module)
+    const decl = b.symbols.get(ty)
+    b.byNode[failure].ty = ty
+    if (failures.has(ty) || decl == null || ast.typeDeclArms(t, decl).length != 1) {
+      diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
+    }
+    failures.set(ty, true)
+  }
 }
 
 function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
-  const value = ast.globalValue(t, id)
+  const literal = t.nodes[ast.globalValue(t, id)].tag
   const annotation = ast.globalAnnotation(t, id)
-  let ty = typekey.INT
-  if (t.nodes[value].tag == tag.STRING_LIT) {
-    ty = typekey.STRING
-  } else if (t.nodes[value].tag == tag.BOOL_LIT) {
-    ty = typekey.BOOL
-  } else if (t.nodes[value].tag == tag.UNARY) {
-    b.byNode[ast.unaryOperand(t, value)].ty = ty
-  }
+  const ty = literal == tag.STRING_LIT ? typekey.STRING : literal == tag.BOOL_LIT ? typekey.BOOL : typekey.INT
   b.byNode[id].ty = ty
-  b.byNode[value].ty = ty
   if (annotation != -1 && typekey.resolve(t, b, annotation, module) != ty) {
     diag.reject(t, b, annotation, `declare ${t.nodes[id].text} as ${ty} or drop its type`)
   }
