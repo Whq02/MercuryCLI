@@ -3,7 +3,7 @@ type LateName = { id: int, text: string }
 const BUCKETS = 4096
 
 function begin(mut t: schema.Tree, unit: int) {
-  const start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
+  t.start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0) {
     for (let c = 0; c < 256; c += 1) {
       t.first.push(word(c) ? -1 : c == 32 || c == 10 || c == 9 || c == 13 ? -2 : c == 34 || c == 39 || c == 96 ? -3 : 0)
@@ -19,11 +19,12 @@ function begin(mut t: schema.Tree, unit: int) {
       }
     }
   }
-  t.starts.push(start)
+  t.starts.push(t.start)
+  t.src = t.files[unit].text
   t.cursor = 0
   t.ready = 0
   t.resume = 0
-  t.quoteAt = 0
+  t.pos = 0
   ensure(t, 3)
 }
 
@@ -31,13 +32,11 @@ function ensure(mut t: schema.Tree, through: int) {
   if (t.resume < 0 || through < t.ready) {
     return
   }
-  const unit = t.starts.length - 1
-  let l: schema.Scan = { start: t.starts[unit], src: t.files[unit].text, pos: t.quoteAt }
   const error = t.error
   t.error = ""
-  inside(t, l, through + 64)
+  inside(t, through + 64)
   if (t.resume < 0) {
-    push(t, tokenkind.EOF, 0, l.start + l.pos)
+    push(t, tokenkind.EOF, 0, t.start + t.pos)
     if (t.lateNames.length > 0) {
       for (const node of t.lateNames) {
         const id = intern(t, node.text)
@@ -46,7 +45,6 @@ function ensure(mut t: schema.Tree, through: int) {
       t.lateNames = []
     }
   }
-  t.quoteAt = l.pos
   if (t.error == "") {
     t.error = error
   }
@@ -54,7 +52,7 @@ function ensure(mut t: schema.Tree, through: int) {
 
 function finish(mut t: schema.Tree) {
   if (t.resume >= 0) {
-    ensure(t, t.files[t.starts.length - 1].text.length)
+    ensure(t, t.src.length)
   }
 }
 
@@ -63,13 +61,13 @@ function generated(mut t: schema.Tree, text: string): int {
   return store(t, text)
 }
 
-function inside(mut t: schema.Tree, mut l: schema.Scan, through: int) {
-  const src = l.src
+function inside(mut t: schema.Tree, through: int) {
+  const src = t.src
   const size = src.length
   const first = t.first
-  const open = l.pos - 2
+  const open = t.pos - 2
   const interpolation = through < 0
-  let pos = interpolation ? l.pos : t.resume
+  let pos = interpolation ? t.pos : t.resume
   const stop = interpolation ? size + 1 : through
   if (!interpolation) {
     t.resume = -1
@@ -93,7 +91,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, through: int) {
         pos += 1
       }
       const found = pos - start <= 8 ? find(t, key, "") : 0
-      push(t, kind, found > 0 ? found : add(t, found, key, src.slice(start, pos)), l.start + start)
+      push(t, kind, found > 0 ? found : add(t, found, key, src.slice(start, pos)), t.start + start)
       if (pos == size) {
         break
       }
@@ -104,14 +102,14 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, through: int) {
       continue
     }
     if (mark == -3) {
-      l.pos = start
-      quotes.quoted(t, l, interpolation)
+      t.pos = start
+      quotes.quoted(t, interpolation)
       if (t.error != "") {
         return
       }
-      pos = l.pos
+      pos = t.pos
     } else if (c == 125 && depth == 0 && interpolation) {
-      l.pos = pos
+      t.pos = pos
       return
     } else {
       if ((mark > lex.LC || mark == lex.ASSIGN || mark == lex.DOT) && pos < size && first[src.charCodeAt(pos)] > 0) {
@@ -126,7 +124,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, through: int) {
           pos = start + t.words[mark].length
         }
       }
-      push(t, tokenkind.PUNCT, mark, l.start + start)
+      push(t, tokenkind.PUNCT, mark, t.start + start)
       if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
         diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
         return
@@ -138,9 +136,9 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, through: int) {
     t.resume = pos
     return
   }
-  l.pos = pos
+  t.pos = pos
   if (interpolation) {
-    quotes.stop(t, l, open, "close the interpolation with }")
+    quotes.stop(t, open, "close the interpolation with }")
   }
 }
 
