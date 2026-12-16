@@ -1,6 +1,6 @@
 type Pair = { publicKey: int[], privateKey: int[] }
 
-type Session = { publicKey: int[], work: int[], hash: int[], seed: int[], matrix: int[][] }
+type Session = { publicKey: int[], work: int[], hash: int[], seed: int[], matrix: int[][], vector: int[][] }
 
 const Q = 3329
 const BOTH = 0xffff0000ffff
@@ -70,6 +70,7 @@ function generate(seed: int[]): Session | null {
   }
   let publicKey: int[] = []
   let matrix: int[][] = []
+  let vector: int[][] = []
   for (let i = 0; i < 3; i += 1) {
     noise(w, ACC, sigma, 3 + i)
     ntt(w, ACC, roots)
@@ -79,6 +80,7 @@ function generate(seed: int[]): Session | null {
     matrix.push(w.slice(TEMP, SIZE))
     multiply(w, roots, true)
     pack12(publicKey, w, ACC)
+    vector.push(w.slice(ACC, TEMP))
   }
   for (const b of rho) publicKey.push(b)
   matrix.push(rho)
@@ -87,7 +89,7 @@ function generate(seed: int[]): Session | null {
     const partial = v - (v * 19 >> 16 & BOTH) * Q
     w[TEMP + j] = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
   }
-  return { publicKey, work: w, hash: keccak.sha256(publicKey), seed: seed.slice(32, 64), matrix }
+  return { publicKey, work: w, hash: keccak.sha256(publicKey), seed: seed.slice(32, 64), matrix, vector }
 }
 
 function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
@@ -103,7 +105,7 @@ function decaps(privateKey: int[], ciphertext: int[]): int[] | null {
   for (let i = 0; i < 3; i += 1) {
     unpack12(w, TEMP + i * 128, privateKey, i * 384)
   }
-  return accept(w, publicKey, h, privateKey.slice(2368, 2400), ciphertext, [])
+  return accept(w, publicKey, h, privateKey.slice(2368, 2400), ciphertext, [], [])
 }
 
 function open(session: Session, ciphertext: int[]): int[] | null {
@@ -111,16 +113,16 @@ function open(session: Session, ciphertext: int[]): int[] | null {
     return null
   }
   let w = session.work
-  return accept(w, session.publicKey, session.hash, session.seed, ciphertext, session.matrix)
+  return accept(w, session.publicKey, session.hash, session.seed, ciphertext, session.matrix, session.vector)
 }
 
-function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: int[], matrix: int[][]): int[] {
+function accept(mut w: int[], publicKey: int[], h: int[], z: int[], ciphertext: int[], matrix: int[][], vector: int[][]): int[] {
   const roots = ROOTS
   const message = decrypt(w, roots, ciphertext)
   const g = keccak.sha512([...message, ...h])
   const fallback = keccak.shake256([...z, ...ciphertext], 32)
   let unused: int[] = []
-  const mask = (0 - seal(w, roots, publicKey, message, g.slice(32, 64), matrix, ciphertext, unused)) >> 63
+  const mask = (0 - seal(w, roots, publicKey, message, g.slice(32, 64), matrix, vector, ciphertext, unused)) >> 63
   wipe(w)
   let key = g.slice(0, 32)
   for (let i = 0; i < 32; i += 1) {
@@ -153,11 +155,11 @@ function decrypt(mut w: int[], roots: int[], ciphertext: int[]): int[] {
 
 function encrypt(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[]): int[] {
   let out: int[] = []
-  seal(w, roots, publicKey, message, r, [], [], out)
+  seal(w, roots, publicKey, message, r, [], [], [], out)
   return out
 }
 
-function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][], check: int[], mut out: int[]): int {
+function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: int[], matrix: int[][], vector: int[][], check: int[], mut out: int[]): int {
   const rho = publicKey.slice(1152, 1184)
   const ready = matrix.length == 4 && matrix[3].length == 32 && differs(rho, matrix[3]) == 0
   for (let n = 0; n < 3; n += 1) {
@@ -168,6 +170,8 @@ function seal(mut w: int[], roots: int[], publicKey: int[], message: int[], r: i
   for (let i = 0; i < 4; i += 1) {
     if (i < 3 && ready) {
       transpose(w, roots, matrix, i * 128)
+    } else if (ready && vector.length == 3) {
+      transpose(w, roots, vector, 0)
     } else {
       for (let j = 0; j < 3; j += 1) {
         if (i < 3) {
@@ -945,6 +949,7 @@ function pack12(mut out: int[], mut w: int[], at: int) {
     const v = w[j]
     const partial = v - (v * 19 >> 16 & BOTH) * Q
     const pair = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
+    w[j] = pair
     const lo = pair & 4095
     const hi = pair >> 32
     out.push(lo & 255)
