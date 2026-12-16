@@ -1,0 +1,226 @@
+const OUTPUT = 32000
+
+type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
+
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+
+function body(r: dialog.Request): string {
+  let turns: string[] = []
+  for (const turn of r.history) {
+    let blocks: string[] = []
+    for (const part of turn.parts) {
+      blocks.push(wire(part))
+    }
+    if (blocks.length > 0) {
+      turns.push(`{"role":"${turn.role}","content":[${blocks.join(",")}]}`)
+    }
+  }
+  let offers: string[] = []
+  for (const tool of r.tools) {
+    offers.push(`{"name":${quote(tool.name)},"description":${quote(tool.description)},"input_schema":${tool.schema}}`)
+  }
+  const limit = r.maxOutput == 0 ? OUTPUT : r.maxOutput
+  const system = r.instructions == "" ? "" : `,"system":${quote(r.instructions)}`
+  const effort = r.effort == "" ? "" : `,"output_config":{"effort":${quote(r.effort)}}`
+  const offered = offers.length == 0 ? "" : `,"tools":[${offers.join(",")}]`
+  return `{"model":${quote(r.model)},"max_tokens":${limit},"stream":true${system}${effort},"messages":[${turns.join(",")}]${offered}}`
+}
+
+function wire(part: dialog.Part): string {
+  if (part.kind == "text") {
+    return `{"type":"text","text":${quote(part.text)}}`
+  }
+  if (part.kind == "call") {
+    return `{"type":"tool_use","id":${quote(part.id)},"name":${quote(part.name)},"input":${part.text}}`
+  }
+  if (part.kind == "sealed") {
+    return part.text
+  }
+  const content = part.text == "" ? "" : `,"content":${quote(part.text)}`
+  return `{"type":"tool_result","tool_use_id":${quote(part.id)}${content},"is_error":${part.failed}}`
+}
+
+function quote(s: string): string {
+  return json.stringify({ kind: "string", string: s })
+}
+
+function start(): Stream {
+  return { blocks: [], open: false, stop: "", done: false, usage: { input: -1, output: -1, cached: -1, reasoning: -1 }, fault: null }
+}
+
+function feed(mut state: Stream, event: events.Event): dialog.Event[] {
+  if (state.done || state.fault != null) {
+    return []
+  }
+  try {
+    return read(state, event.event, json.parse(event.data))
+  } catch (e: json.BadJson) {
+    return failed(state, "protocol", "the provider sent an event that could not be read")
+  }
+}
+
+function read(mut state: Stream, name: string, data: json.Value): dialog.Event[] {
+  const index = count(member(data, "index"))
+  const last = state.blocks.length - 1
+  switch (name) {
+    case "message_start":
+      return tally(state, member(member(data, "message"), "usage"))
+    case "content_block_start":
+      const block = member(data, "content_block")
+      const kind = text(member(block, "type"))
+      const id = text(member(block, "id"))
+      const called = text(member(block, "name"))
+      const lead = text(member(block, "text"))
+      if (state.open || index != last + 1) {
+        return failed(state, "protocol", "content blocks arrived out of order")
+      }
+      if (kind == "tool_use" && (id == "" || called == "")) {
+        return failed(state, "protocol", "a tool call arrived without an id or a name")
+      }
+      state.open = true
+      state.blocks.push({ kind: kind, id: id, name: called, seal: text(member(block, "data")), pieces: [lead] })
+      if (kind == "tool_use") {
+        return [said("call_start", index, id, called, "")]
+      }
+      return heard(kind == "text" ? kind : "", index, lead)
+    case "content_block_delta":
+      if (!state.open || index != last) {
+        return failed(state, "protocol", "a delta arrived outside its content block")
+      }
+      const delta = member(data, "delta")
+      const piece = text(member(delta, "text")) + text(member(delta, "partial_json")) + text(member(delta, "thinking"))
+      const moved = state.blocks[last].kind
+      state.blocks[last].pieces.push(piece)
+      state.blocks[last].seal += text(member(delta, "signature"))
+      return heard(moved == "tool_use" ? "arguments" : moved == "text" || moved == "thinking" ? moved : "", index, piece)
+    case "content_block_stop":
+      if (!state.open || index != last) {
+        return failed(state, "protocol", "a content block stopped that was not open")
+      }
+      state.open = false
+      if (state.blocks[last].kind == "tool_use") {
+        const whole = state.blocks[last].pieces.join("")
+        return [said("call_stop", index, state.blocks[last].id, state.blocks[last].name, whole == "" ? "{}" : whole)]
+      }
+    case "message_delta":
+      const reason = text(member(member(data, "delta"), "stop_reason"))
+      if (reason != "") {
+        state.stop = reason
+      }
+      return tally(state, member(data, "usage"))
+    case "message_stop":
+      if (state.open) {
+        return failed(state, "protocol", "the reply ended inside a content block")
+      }
+      state.done = true
+      return [said("stop", -1, "", "", state.stop)]
+    case "error":
+      const word = text(member(member(data, "error"), "type"))
+      const sorted = sort(word)
+      return failed(state, sorted, sorted == "protocol" ? "the provider reported an error this program does not know" : `the provider reported ${word}`)
+  }
+  return []
+}
+
+function heard(kind: string, index: int, piece: string): dialog.Event[] {
+  if (kind == "" || piece == "") {
+    return []
+  }
+  return [said(kind, index, "", "", piece)]
+}
+
+function said(kind: string, index: int, id: string, name: string, words: string): dialog.Event {
+  return { kind: kind, index: index, id: id, name: name, text: words, usage: null, fault: null }
+}
+
+function failed(mut state: Stream, kind: string, message: string): dialog.Event[] {
+  const fault: dialog.Fault = { kind: kind, message: message, retryMs: -1 }
+  state.fault = fault
+  return [{ kind: "error", index: -1, id: "", name: "", text: "", usage: null, fault: fault }]
+}
+
+function sort(word: string): string {
+  switch (word) {
+    case "rate_limit_error":
+      return "rate_limit"
+    case "overloaded_error":
+    case "api_error":
+    case "timeout_error":
+      return "overloaded"
+    case "authentication_error":
+    case "permission_error":
+    case "billing_error":
+      return "auth"
+    case "invalid_request_error":
+    case "not_found_error":
+    case "request_too_large":
+      return "bad_request"
+  }
+  return "protocol"
+}
+
+function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
+  if (usage == null || usage.kind != "object") {
+    return []
+  }
+  const fresh = count(member(usage, "input_tokens"))
+  const written = count(member(usage, "cache_creation_input_tokens"))
+  const cached = count(member(usage, "cache_read_input_tokens"))
+  state.usage = {
+    input: fresh < 0 ? state.usage.input : fresh + later(written, 0) + later(cached, 0),
+    output: later(count(member(usage, "output_tokens")), state.usage.output),
+    cached: later(cached, state.usage.cached),
+    reasoning: later(count(member(member(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning)
+  }
+  return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
+}
+
+function later(seen: int, was: int): int {
+  return seen < 0 ? was : seen
+}
+
+function finish(state: Stream): dialog.Reply {
+  let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
+  if (reply.fault == null && !state.done) {
+    reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1 }
+  }
+  const sound = reply.fault == null
+  for (const block of state.blocks) {
+    const whole = block.pieces.join("")
+    if (block.kind == "text" && whole != "") {
+      reply.parts.push(dialog.text(whole))
+    } else if (block.kind == "tool_use" && sound && state.stop == "tool_use") {
+      reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
+    } else if (block.kind == "thinking" && sound) {
+      reply.parts.push(sealed(`{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
+    } else if (block.kind == "redacted_thinking" && sound) {
+      reply.parts.push(sealed(`{"type":"redacted_thinking","data":${quote(block.seal)}}`))
+    }
+  }
+  return reply
+}
+
+function sealed(block: string): dialog.Part {
+  return { kind: "sealed", id: "", name: "", text: block, failed: false }
+}
+
+function member(v: json.Value | null, name: string): json.Value | null {
+  if (v == null || v.kind != "object") {
+    return null
+  }
+  return v.object.get(name)
+}
+
+function text(v: json.Value | null): string {
+  if (v == null || v.kind != "string") {
+    return ""
+  }
+  return v.string
+}
+
+function count(v: json.Value | null): int {
+  if (v == null || v.kind != "number") {
+    return -1
+  }
+  return v.number
+}
