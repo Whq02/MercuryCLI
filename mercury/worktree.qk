@@ -58,9 +58,12 @@ function apply(args: Map<string, json.Value>): string uses files fails tools.Ref
         problems.push(`${c.relative}: the project changed the file the copy removes`)
       }
       texts.push("")
+    } else if (current == null) {
+      problems.push(`${c.relative}: the project removed the file the copy changes`)
+      texts.push("")
     } else {
       try {
-        texts.push(patch.apply(current == null ? "" : current, made(c)))
+        texts.push(patch.apply(current, made(c)))
       } catch (e: patch.Mismatch) {
         problems.push(`${c.relative}: hunk ${e.hunk}, line ${e.line}: ${e.reason}`)
         texts.push("")
