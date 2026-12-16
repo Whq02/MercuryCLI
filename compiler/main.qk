@@ -1,8 +1,18 @@
 function main(args: string[]): int uses files, screen fails NotFound | Denied {
-  const flagged = args.length > 0 && args[0] == "--target"
-  const first = flagged ? 2 : 0
+  let first = 0
+  let name = files.target()
+  let counting = false
+  while (first < args.length && (args[first] == "--copies" || args[first] == "--target" && first + 1 < args.length)) {
+    if (args[first] == "--copies") {
+      counting = true
+      first += 1
+    } else {
+      name = args[first + 1]
+      first += 2
+    }
+  }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] OUTPUT|--check PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] OUTPUT|--check PROGRAM.qk ...")
     return 1
   }
   const output = args[first]
@@ -11,7 +21,6 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
     return 1
   }
-  const name = flagged ? args[1] : files.target()
   const target = targets.choose(name)
   if (target == null) {
     screen.error(`--target ${name}: unknown target`)
@@ -50,12 +59,12 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     return 0
   }
   const lowered = lower.program(t, b)
-  const linked = reachable.program(t, b, lowered)
+  const linked = reachable.program(t, b, counting ? copies.mark(t, lowered) : lowered)
   if (t.error != "") {
     screen.error(t.error)
     return 1
   }
-  const image = targets.build(linked, target)
+  const image = targets.build(counting ? copies.link(linked) : linked, target)
   if (image.error != "") {
     screen.error(image.error)
     return 1
