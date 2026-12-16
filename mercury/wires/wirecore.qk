@@ -2,14 +2,18 @@ const LARGEST = 16777216
 const SAFE = 9007199254740991
 
 function parse(data: string): json.Value | null {
-  if (data.length > LARGEST) {
-    return null
-  }
   try {
-    return json.parse(data)
+    return parseChecked(data)
   } catch {
     return null
   }
+}
+
+function parseChecked(data: string): json.Value fails json.BadJson {
+  if (data.length > LARGEST) {
+    fail json.BadJson { at: LARGEST }
+  }
+  return json.parse(data)
 }
 
 function at(v: json.Value, key: string): json.Value {
