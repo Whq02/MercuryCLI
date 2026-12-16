@@ -1,0 +1,81 @@
+type History = { entries: string[], limit: int, at: int, drafts: Map<int, string> }
+
+function create(limit: int): History {
+  return { entries: [], limit, at: 0, drafts: new Map() }
+}
+
+function add(mut h: History, line: string) {
+  if (h.limit > 0 && !blank(line)) {
+    let kept: string[] = []
+    for (const entry of h.entries) {
+      if (entry != line) {
+        kept.push(entry)
+      }
+    }
+    kept.push(line)
+    h.entries = kept.length > h.limit ? kept.slice(kept.length - h.limit) : kept
+  }
+  reset(h)
+}
+
+function older(mut h: History, current: string): string | null {
+  for (let i = h.at - 1; i >= 0; i -= 1) {
+    if (shown(h, i) != current) {
+      return move(h, i, current)
+    }
+  }
+  return null
+}
+
+function newer(mut h: History, current: string): string | null {
+  if (h.at >= h.entries.length) {
+    return null
+  }
+  let i = h.at + 1
+  while (i < h.entries.length && shown(h, i) == current) {
+    i += 1
+  }
+  return move(h, i, current)
+}
+
+function find(h: History, prefix: string, before: int): int {
+  for (let i = (before < h.entries.length ? before : h.entries.length) - 1; i >= 0; i -= 1) {
+    if (h.entries[i].startsWith(prefix)) {
+      return i
+    }
+  }
+  return -1
+}
+
+function reset(mut h: History) {
+  h.at = h.entries.length
+  h.drafts = new Map()
+}
+
+function move(mut h: History, to: int, current: string): string {
+  if (h.at < h.entries.length && h.entries[h.at] == current) {
+    h.drafts.delete(h.at)
+  } else {
+    h.drafts.set(h.at, current)
+  }
+  h.at = to
+  return shown(h, to)
+}
+
+function shown(h: History, i: int): string {
+  const draft = h.drafts.get(i)
+  if (draft != null) {
+    return draft
+  }
+  return i < h.entries.length ? h.entries[i] : ""
+}
+
+function blank(line: string): bool {
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line.charCodeAt(i)
+    if (c != 32 && c != 9 && c != 10 && c != 13) {
+      return false
+    }
+  }
+  return true
+}

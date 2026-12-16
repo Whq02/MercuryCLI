@@ -197,3 +197,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `Name { fields }` for a record of type `Name`, `"red" | "green"` as a type, record types written in place, `<T>`.
 - Functions as values: `x => x + 1`, and with them `.map` `.filter` `.sort`.
 - More built in: `.split` `.endsWith` `.includes` `.indexOf(p, from)` `.startsWith(p, at)`, the escapes `\b \f \u{1b}`, and `json` and `math` written in Quicksilver.
+
+## Library
+
+- `history.create(limit)` keeps at most `limit` typed lines in memory. `history.add(mut h, line)` stores a line that is not blank as the newest and moves an equal older one there. `history.older(mut h, current)` and `history.newer(mut h, current)` step through them, skip a line equal to `current`, and give the line to show or `null`. What was being typed and every edit to a recalled line stay until `add` or `history.reset(mut h)`. `history.find(h, prefix, before)` gives the newest index below `before` whose entry starts with `prefix`, or `-1`.
