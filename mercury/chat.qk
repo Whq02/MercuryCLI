@@ -27,6 +27,9 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
         if (part.name == "image") {
           return images.invoke(part, target)
         }
+        if (part.name == "video") {
+          return video.call(part, target)
+        }
         return tools.invoke(part)
       } catch (e: Interrupted) {
         return dialog.result(part.id, `${tool.name} was interrupted. Outcome unknown. Inspect the current state before deciding what to do next.`, true)

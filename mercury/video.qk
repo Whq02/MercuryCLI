@@ -1,0 +1,430 @@
+const MODEL = "MiniMax-H3"
+const HOST = "api.minimax.io"
+const CREATE = "/v2/video_generation"
+const ASK = 60000
+const FETCH = 600000
+const WAIT = 1200000
+const STEP = 10000
+const LARGEST = 134217728
+const FIELDS = ["prompt", "path", "seconds", "ratio", "resolution", "audio", "task", "wait", "cancel"]
+const RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+const SIZES = ["480P", "768P", "2K"]
+
+type Order = { prompt: string, path: string, seconds: int, ratio: string, resolution: string, audio: bool, task: string, cancel: bool }
+
+type Answer = { code: int, retry: string, body: string, fault: string }
+
+type Task = { status: string, size: int, problem: string }
+
+type Place = { host: string, path: string }
+
+function tool(): dialog.Tool {
+  return { name: "video", description: "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}' }
+}
+
+function call(part: dialog.Part, chat: route.Target): dialog.Part uses files, screen, network, clock, secrets {
+  const target = endpoint(chat)
+  try {
+    const order = read(part.text)
+    if (order.cancel) {
+      try {
+        return dialog.result(part.id, cancel(target, order.task), false)
+      } catch (e: Interrupted) {
+        return dialog.result(part.id, `Cancellation of video task ${order.task} was interrupted. Its outcome is unknown. No request was repeated.`, true)
+      }
+    }
+    let id = order.task
+    if (id == "") {
+      try {
+        id = create(target, order)
+      } catch (e: Interrupted) {
+        return dialog.result(part.id, "The video request was cut off before MiniMax answered it, so whether a task started is unknown. It was not sent again.", true)
+      }
+      if (order.path == "") {
+        return dialog.result(part.id, `Submitted video task ${id}. Call video with task and path to save it, or task and cancel true to cancel while queued.`, false)
+      }
+      screen.error(`video ${id}: submitted`)
+    }
+    return dialog.result(part.id, follow(target, id, order.path), false)
+  } catch (e: tools.Refused) {
+    return dialog.result(part.id, tools.cut(e.why), true)
+  }
+}
+
+function endpoint(chat: route.Target): route.Target {
+  if (chat.family == "local") {
+    return { family: "local", wire: "video", host: "127.0.0.1", port: chat.port, path: CREATE, model: MODEL, auth: "none", variant: "local" }
+  }
+  return { family: "minimax", wire: "video", host: HOST, port: 443, path: CREATE, model: MODEL, auth: "bearer", variant: "" }
+}
+
+door function read(text: string): Order uses files fails tools.Refused {
+  let args: Map<string, json.Value> = new Map()
+  try {
+    const given = json.parse(text)
+    if (given == null || given.kind != "map") {
+      fail tools.Refused { why: "pass one JSON object with the fields the video tool lists" }
+    }
+    args = given.map
+  } catch (e: json.BadJson) {
+    fail tools.Refused { why: tools.unreadable(e.at) }
+  }
+  for (const name of args.keys()) {
+    if (!FIELDS.includes(name)) {
+      fail tools.Refused { why: `the video tool takes no field ${name}` }
+    }
+  }
+  if (args.has("task")) {
+    const task = taskId(tools.field(args, "task"))
+    const cancel = flag(args, "cancel", false)
+    if (args.size != 2 || !cancel && !args.has("path")) {
+      fail tools.Refused { why: "pass only task and path to wait, or only task and cancel true to cancel" }
+    }
+    return { prompt: "", path: cancel ? "" : saved(tools.field(args, "path")), seconds: 0, ratio: "", resolution: "", audio: false, task, cancel }
+  }
+  if (args.has("cancel")) {
+    fail tools.Refused { why: "pass cancel true only with a task ID" }
+  }
+  const wait = flag(args, "wait", true)
+  if (!wait && args.has("path")) {
+    fail tools.Refused { why: "omit path when wait is false; pass a path later with the task ID" }
+  }
+  const path = wait ? saved(words(args, "path", "")) : ""
+  const prompt = words(args, "prompt", "")
+  if (prompt.trim() == "") {
+    fail tools.Refused { why: "pass prompt, what the video should show" }
+  }
+  const seconds = whole(args, "seconds", 6)
+  if (seconds < 4 || seconds > 15) {
+    fail tools.Refused { why: "pass seconds from 4 to 15" }
+  }
+  const ratio = words(args, "ratio", "16:9")
+  if (!RATIOS.includes(ratio)) {
+    fail tools.Refused { why: `pass ratio as one of ${RATIOS.join(", ")}` }
+  }
+  const resolution = words(args, "resolution", "768P")
+  if (!SIZES.includes(resolution)) {
+    fail tools.Refused { why: `pass resolution as one of ${SIZES.join(", ")}` }
+  }
+  return { prompt, path, seconds, ratio, resolution, audio: flag(args, "audio", true), task: "", cancel: false }
+}
+
+function words(args: Map<string, json.Value>, name: string, fallback: string): string fails tools.Refused {
+  return !args.has(name) ? fallback : tools.field(args, name)
+}
+
+function whole(args: Map<string, json.Value>, name: string, fallback: int): int fails tools.Refused {
+  const value = args.get(name)
+  if (!args.has(name)) {
+    return fallback
+  }
+  if (value == null || value.kind != "int") {
+    fail tools.Refused { why: `pass ${name} as a whole number` }
+  }
+  return value.int
+}
+
+function flag(args: Map<string, json.Value>, name: string, fallback: bool): bool fails tools.Refused {
+  const value = args.get(name)
+  if (!args.has(name)) {
+    return fallback
+  }
+  if (value == null || value.kind != "bool") {
+    fail tools.Refused { why: `pass ${name} as true or false` }
+  }
+  return value.bool
+}
+
+function saved(path: string): string uses files fails tools.Refused {
+  if (path == "") {
+    fail tools.Refused { why: "pass path, the .mp4 file in the project to save the video as" }
+  }
+  const inside = tools.target(path)
+  if (!inside.toLowerCase().endsWith(".mp4")) {
+    fail tools.Refused { why: `end path in .mp4, not ${path}` }
+  }
+  tools.vacant(inside)
+  return inside
+}
+
+function create(target: route.Target, order: Order): string uses screen, network, clock, secrets fails tools.Refused {
+  const body = `{"model":"${MODEL}","content":[{"type":"text","text":${wirecore.quote(order.prompt)}}],"resolution":"${order.resolution}","duration":${order.seconds},"ratio":"${order.ratio}","generate_audio":${order.audio ? "true" : "false"}}`
+  screen.error(`video: ${MODEL} at ${target.host}, ${order.seconds} s ${order.ratio} ${order.resolution}`)
+  const id = wirecore.text(reply(send(target, "POST", CREATE, body, ASK)), "task_id")
+  if (id == "") {
+    fail tools.Refused { why: "MiniMax answered without a task ID. It is not known whether the task started." }
+  }
+  return taskId(id)
+}
+
+function taskId(id: string): string fails tools.Refused {
+  if (id.trim() == "" || id == "." || id == ".." || id.length > 512 || id != id.trim() || id.includes("\n") || id.includes("\r")) {
+    fail tools.Refused { why: "pass the video task ID MiniMax gave" }
+  }
+  return id
+}
+
+function follow(target: route.Target, id: string, path: string): string uses files, screen, network, clock, secrets fails tools.Refused {
+  let shown = ""
+  let pause = 2000
+  const until = clock.now() + WAIT
+  let remaining = WAIT
+  while (remaining > 0) {
+    try {
+      const task = poll(target, id, path, remaining < ASK ? remaining : ASK)
+      if (task.status != shown) {
+        screen.error(`video ${id}: ${task.status}`)
+        shown = task.status
+      }
+      if (shown == "succeeded") {
+        if (task.problem != "") {
+          fail tools.Refused { why: `Video ${id} is made, but ${task.problem}. Call video with task ${id} and a path to fetch it again.` }
+        }
+        return `saved ${path}: video/mp4, ${task.size} bytes, made by ${MODEL} as task ${id}`
+      }
+      if (shown == "failed") {
+        fail tools.Refused { why: `MiniMax could not make video ${id}: ${task.problem}` }
+      }
+      if (shown == "cancelled") {
+        fail tools.Refused { why: `Video task ${id} was cancelled, so there is no video to save.` }
+      }
+      if (shown != "queued" && shown != "running") {
+        fail tools.Refused { why: `MiniMax gave video task ${id} the status ${shown}, which this tool does not know.` }
+      }
+    } catch (e: Interrupted) {
+      remaining = until - clock.now()
+      continue
+    }
+    remaining = until - clock.now()
+    if (remaining > 0) {
+      rest(remaining < pause ? remaining : pause)
+      pause = pause * 2 < STEP ? pause * 2 : STEP
+      remaining = until - clock.now()
+    }
+  }
+  return `Stopped waiting after ${WAIT / 60000} minutes, last status ${shown == "" ? "unknown" : shown}. Call video with task ${id} and path ${path} to keep waiting.`
+}
+
+function rest(ms: int) uses clock {
+  try {
+    clock.sleep(ms)
+  } catch (e: Interrupted) {
+    return
+  }
+}
+
+function asked(target: route.Target, id: string, limit: int): json.Value uses network, clock, secrets fails tools.Refused {
+  const response = reply(send(target, "GET", `/v2/query/video_generation/${percent.encode(id)}`, "", limit))
+  const nested = wirecore.at(response, "task")
+  const value = nested == null ? response : nested
+  const received = wirecore.text(value, "id")
+  if (received != "" && received != id) {
+    fail tools.Refused { why: "MiniMax answered for a different task." }
+  }
+  if (wirecore.text(value, "status") == "") {
+    fail tools.Refused { why: `MiniMax answered without the status of video task ${id}.` }
+  }
+  return value
+}
+
+door function cancel(target: route.Target, id: string): string uses network, clock, secrets fails tools.Refused {
+  const status = wirecore.text(asked(target, id, ASK), "status")
+  if (status != "queued") {
+    fail tools.Refused { why: `Only a queued task can be cancelled. Video task ${id} has status ${status}. No cancellation was sent.` }
+  }
+  const result = reply(send(target, "DELETE", `${CREATE}/${percent.encode(id)}`, "", ASK))
+  const action = wirecore.text(result, "action")
+  if (wirecore.text(result, "task_id") != id) {
+    fail tools.Refused { why: `MiniMax did not confirm the task ID for cancellation of ${id}.` }
+  }
+  if (action == "deleted") {
+    fail tools.Refused { why: `Video task ${id} finished before MiniMax could cancel it. MiniMax deleted the finished task.` }
+  }
+  if (action != "cancelled") {
+    fail tools.Refused { why: `MiniMax did not confirm cancellation of video task ${id}.` }
+  }
+  return `Cancelled video task ${id}.`
+}
+
+door function poll(target: route.Target, id: string, path: string, limit: int): Task uses files, network, clock, secrets fails tools.Refused {
+  const value = asked(target, id, limit) catch (e: tools.Refused) {
+    fail tools.Refused { why: `${e.why} Call video with task ${id} and path ${path} to wait for it again.` }
+  }
+  const status = wirecore.text(value, "status")
+  if (status == "succeeded") {
+    const url = wirecore.text(wirecore.at(value, "content"), "url")
+    try {
+      return { status, size: fetch(target, url, path), problem: "" }
+    } catch (e: tools.Refused) {
+      return { status, size: 0, problem: e.why }
+    }
+  }
+  const error = wirecore.at(value, "error")
+  const message = wirecore.text(error, "message")
+  const code = wirecore.text(error, "code")
+  return { status, size: 0, problem: message == "" ? "MiniMax gave no reason" : code == "" ? message : `${message} (${code})` }
+}
+
+function reply(got: Answer): json.Value uses clock fails tools.Refused {
+  if (got.fault != "") {
+    fail tools.Refused { why: wirefault.transport(got.fault).message }
+  }
+  const value = wirecore.parse(got.body)
+  const refusal = wirefault.http(got.code, got.retry, clock.now())
+  if (refusal != null) {
+    const said = wirecore.text(wirecore.at(value, "error"), "message")
+    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
+    fail tools.Refused { why: `${refusal.message}${said == "" ? "" : ` It said: ${said}.`}${wait}${got.code == 401 || got.code == 403 ? " Sign in again." : ""}` }
+  }
+  if (value == null || value.kind != "map") {
+    fail tools.Refused { why: "MiniMax's answer is not a JSON object." }
+  }
+  return value
+}
+
+door function send(target: route.Target, method: string, path: string, body: string, limit: int): Answer uses network, secrets fails tools.Refused {
+  if (target.family == "local") {
+    return nearby(target.port, method, path, framed(body), body, limit)
+  }
+  const id = route.account(target)
+  if (id == null) {
+    fail tools.Refused { why: `Mercury keeps no sign-in for ${target.host}.` }
+  }
+  let headers = framed(body)
+  try {
+    headers.set("authorization", `Bearer ${provider.credential(id)}`)
+  } catch (e: provider.Unsigned) {
+    fail tools.Refused { why: e.why }
+  }
+  return remote(target.host, method, path, headers, body, limit)
+}
+
+function fetch(target: route.Target, url: string, path: string): int uses files, network fails tools.Refused {
+  if (url == "") {
+    fail tools.Refused { why: "MiniMax gave no download address" }
+  }
+  const place = address(target, url)
+  if (place.host == "" || !httpwire.target(place.path)) {
+    fail tools.Refused { why: "MiniMax gave it an address this tool does not fetch" }
+  }
+  const got = place.host == "127.0.0.1" ? nearby(target.port, "GET", place.path, framed(""), "", FETCH) : remote(place.host, "GET", place.path, framed(""), "", FETCH)
+  if (got.fault != "") {
+    fail tools.Refused { why: `its download failed: ${got.fault}` }
+  }
+  if (got.code != 200) {
+    fail tools.Refused { why: `its download answered HTTP ${got.code}` }
+  }
+  if (!mp4(got.body)) {
+    fail tools.Refused { why: "its download is not an MP4 video" }
+  }
+  tools.create(path, got.body)
+  return got.body.length
+}
+
+function word(data: string, start: int): int {
+  let n = 0
+  for (let i = start; i < start + 4; i += 1) {
+    n = n * 256 + data.charCodeAt(i)
+  }
+  return n
+}
+
+function mp4(data: string): bool {
+  return boxes(data, 0, data.length, 0)
+}
+
+function boxes(data: string, start: int, end: int, level: int): bool {
+  let brand = false
+  let track = false
+  let media = false
+  let at = start
+  while (at < end) {
+    if (end - at < 8) {
+      return false
+    }
+    const kind = data.slice(at + 4, at + 8)
+    let length = word(data, at)
+    let body = at + 8
+    if (length == 1) {
+      if (end - at < 16 || word(data, body) != 0) {
+        return false
+      }
+      length = word(data, body + 4)
+      body += 8
+    } else if (length == 0) {
+      length = end - at
+    }
+    const next = at + length
+    if (next < body || next > end) {
+      return false
+    }
+    if (level == 0 && kind == "ftyp" && next - body >= 8) {
+      brand = true
+    } else if (level == 0 && kind == "mdat" && next > body) {
+      media = true
+    } else if (level == 3 && kind == "hdlr" && next - body >= 12) {
+      track = data.slice(body + 8, body + 12) == "vide"
+    } else if (level == 0 && kind == "moov" || level == 1 && kind == "trak" || level == 2 && kind == "mdia") {
+      track = track || boxes(data, body, next, level + 1)
+    }
+    at = next
+  }
+  return track && (level > 0 || brand && media)
+}
+
+function framed(body: string): Map<string, string> {
+  let headers: Map<string, string> = new Map()
+  if (body != "") {
+    headers.set("content-type", "application/json")
+  }
+  return headers
+}
+
+function address(target: route.Target, url: string): Place {
+  const mark = url.indexOf("#")
+  const link = mark < 0 ? url : url.slice(0, mark)
+  if (target.family == "local") {
+    const head = `http://127.0.0.1:${target.port}/`
+    return link.startsWith(head) ? { host: "127.0.0.1", path: link.slice(head.length - 1) } : { host: "", path: "" }
+  }
+  if (!link.startsWith("https://")) {
+    return { host: "", path: "" }
+  }
+  const slash = link.indexOf("/", 8)
+  const host = certnames.host(slash < 0 ? link.slice(8) : link.slice(8, slash))
+  return host == null ? { host: "", path: "" } : { host, path: slash < 0 ? "/" : link.slice(slash) }
+}
+
+function nearby(port: int, method: string, path: string, headers: Map<string, string>, body: string, limit: int): Answer uses network {
+  let c = loophttp.request(port, method, path, headers, body, limit)
+  let parts: string[] = []
+  let size = 0
+  while (!c.done && size <= LARGEST) {
+    const piece = loophttp.next(c)
+    size += piece.length
+    parts.push(String.fromCharCode(...piece))
+  }
+  loophttp.close(c)
+  return answer(c.http, parts, size, c.fault == "" ? "" : c.error)
+}
+
+function remote(host: string, method: string, path: string, headers: Map<string, string>, body: string, limit: int): Answer uses network {
+  let c = secureio.request(host, method, path, headers, body, limit)
+  let parts: string[] = []
+  let size = 0
+  while (!c.done && size <= LARGEST) {
+    const piece = secureio.next(c)
+    size += piece.length
+    parts.push(String.fromCharCode(...piece))
+  }
+  secureio.close(c)
+  return answer(c.http, parts, size, c.fault == "" ? "" : c.error)
+}
+
+function answer(http: httpwire.Response, parts: string[], size: int, fault: string): Answer {
+  const retry = http.headers.get("retry-after")
+  if (size > LARGEST) {
+    return { code: http.code, retry: "", body: "", fault: `the answer is larger than ${LARGEST >> 20} MiB` }
+  }
+  return { code: http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault }
+}

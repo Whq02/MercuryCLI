@@ -18,6 +18,7 @@ function catalogue(): dialog.Tool[] {
     { name: "changes", description: "Show what changed in .crew/NAME/work since copy NAME made it, as a unified patch.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"required":["name"],"additionalProperties":false}' },
     { name: "apply", description: "Bring every change made in .crew/NAME/work into the project. Each change must still fit the project's file, or nothing is written.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"required":["name"],"additionalProperties":false}' },
     { name: "search", description: `List the lines that contain text, taken literally, as path:line: text. path is one file, or a folder searched all the way down; "." is the whole project. Names that start with a dot, binary files and links are skipped. The list stops at ${MATCHES} lines.`, schema: '{"type":"object","properties":{"text":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["text","path"],"additionalProperties":false}' },
+    video.tool(),
     { name: "shell", description: "Run a shell command in the project folder and answer its status, stdout and stderr. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"command":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${LONGEST}}},"required":["command","timeoutMs"],"additionalProperties":false}` },
     images.tool()
   ]
