@@ -28,7 +28,7 @@ const IDLE = 300000
 const RECEIVE = 16645
 const RECORD = 16384
 
-function request(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses files, clock, random, network {
+function request(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, fresh: int[]): Connection uses files, clock, network {
   const name = certnames.host(host)
   let message: int[] = []
   if (name != null) {
@@ -37,10 +37,10 @@ function request(host: string, method: string, path: string, headers: Map<string
       message = built
     }
   }
-  return connect(host, PORT, message, limitMs)
+  return connect(host, PORT, message, limitMs, fresh)
 }
 
-function connect(host: string, port: int, message: int[], limitMs: int): Connection uses files, clock, random, network {
+function connect(host: string, port: int, message: int[], limitMs: int, fresh: int[]): Connection uses files, clock, network {
   let c: Connection = {
     fd: -1,
     host: "",
@@ -80,7 +80,11 @@ function connect(host: string, port: int, message: int[], limitMs: int): Connect
     stop(c, -1, "unreachable", "invalid HTTP request")
     return c
   }
-  const started = tlshandshake.start(name, random.bytes(32), random.bytes(160))
+  if (fresh.length != 192) {
+    stop(c, -1, "unreachable", "the TLS handshake needs exactly 192 fresh bytes")
+    return c
+  }
+  const started = tlshandshake.start(name, fresh.slice(0, 32), fresh.slice(32, 192))
   if (started == null) {
     stop(c, -1, "unreachable", `the TLS handshake with ${name} could not start`)
     return c
