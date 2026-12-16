@@ -1,10 +1,13 @@
 function bytes(h: int, n: int): int {
-  if (n < 0 || n > 0x0ffffffffffffff0) {
-    return rt_fail.stop(7)
+  if (n < 0) {
+    return rt_fail.stop(1)
+  }
+  if (n > 0x07ffffffffffffff) {
+    return rt_fail.stop(4)
   }
   const out = rt_list.make(h, 0, n)
   const data = load(out + layout.DATA)
-  if (n > 0 && rt_os.randomFill(data, n) != 0) {
+  if (rt_os.randomFill(data, n) != 0) {
     return rt_fail.stop(7)
   }
   let i = n
