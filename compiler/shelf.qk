@@ -31,7 +31,10 @@ function get(mut r: Reader): int {
   if (code < 254) {
     return code
   }
-  const bytes = code == 254 ? 2 : 8
+  return fixed(r, code == 254 ? 2 : 8)
+}
+
+function fixed(mut r: Reader, bytes: int): int {
   let value = 0
   for (let i = 0; i < bytes; i += 1) {
     value = value | (r.data.charCodeAt(r.at + i) << (8 * i))
@@ -45,6 +48,13 @@ function stringOut(mut out: int[], text: string) {
   bytebuf.text(out, text)
 }
 
+function stringsOut(mut out: int[], texts: string[]) {
+  put(out, texts.length)
+  for (const text of texts) {
+    stringOut(out, text)
+  }
+}
+
 function stringIn(mut r: Reader): string {
   const size = get(r)
   const start = r.at
@@ -52,15 +62,19 @@ function stringIn(mut r: Reader): string {
   return r.data.slice(start, r.at)
 }
 
-function pass(mut r: Reader) {
-  const size = get(r)
-  r.at += size
+function strings(mut r: Reader, count: int): string[] {
+  let found: string[] = []
+  for (let i = 0; i < count; i += 1) {
+    found.push(stringIn(r))
+  }
+  return found
 }
 
-function u32(mut r: Reader): int {
-  const value = r.data.charCodeAt(r.at) + r.data.charCodeAt(r.at + 1) * 256 + r.data.charCodeAt(r.at + 2) * 65536 + r.data.charCodeAt(r.at + 3) * 16777216
-  r.at += 4
-  return value
+function pass(mut r: Reader, count: int) {
+  for (let i = 0; i < count; i += 1) {
+    const size = get(r)
+    r.at += size
+  }
 }
 
 function intern(mut words: Map<string, int>, text: string): int {
@@ -111,10 +125,12 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
   if (start == null) {
     return null
   }
+  let r: Reader = { data: t.catalog, at: 4 }
   if (t.index.words.length == 0) {
-    t.index.words = vocabulary(t.catalog)
+    const count = get(r)
+    t.index.words = strings(r, count)
   }
-  let r: Reader = { data: t.catalog, at: start }
+  r.at = start
   const argc = get(r)
   const slots = get(r)
   let p = lower.piece(name, argc, slots)
@@ -150,13 +166,10 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
 function section(mut bytes: int[], mut words: Map<string, int>, target: schema.Target, raw: string, first: bool): string uses files fails NotFound | Denied {
   let t = schema.empty([], target)
   inputs.collect(t, [], target, raw, 0, raw.length, "", raw.length)
-  let headers: Map<string, string> = new Map()
+  let headers: string[] = []
+  let ends: int[] = []
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
     lexer.scan(t, unit)
-    if (t.error != "") {
-      return t.error
-    }
-    const source = t.files[unit]
     let parts: string[] = []
     while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
       const from = ((t.sites[t.cursor] >> 3) - t.starts[unit])
@@ -165,11 +178,12 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       if (t.error == "") {
         t.roots.push(root)
         if (t.nodes[root].tag == tag.TYPE_DECL) {
-          parts.push(source.text.slice(from, ((t.sites[t.cursor] >> 3) - t.starts[unit])))
+          parts.push(t.files[unit].text.slice(from, ((t.sites[t.cursor] >> 3) - t.starts[unit])))
         }
       }
     }
-    headers.set(source.name, parts.join("\n"))
+    headers.push(parts.join("\n"))
+    ends.push(t.roots.length)
     t.cursor += 1
   }
   if (t.error != "") {
@@ -197,29 +211,20 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       }
     }
   }
-  let at = 0
+  let start = 0
   for (let unit = 0; unit < t.files.length; unit += 1) {
-    const src = t.files[unit]
-    const start = at
-    while (at < t.roots.length && syntax.unit(t, t.nodes[t.roots[at]].tok) == unit) {
-      at += 1
-    }
-    const system = src.name == "rt_os" || src.name == "rt_ospath"
+    const name = t.files[unit].name
+    const system = name == "rt_os" || name == "rt_ospath"
     if (first || system) {
-      stringOut(bytes, system ? target.system : src.name.startsWith("rt_") ? "" : "*")
-      stringOut(bytes, src.name)
-      const header = headers.get(src.name)
-      stringOut(bytes, header == null ? "" : header)
-      for (let j = start; j < at; j += 1) {
+      stringOut(bytes, system ? target.system : name.startsWith("rt_") ? "" : "*")
+      stringOut(bytes, name)
+      stringOut(bytes, headers[unit])
+      for (let j = start; j < ends[unit]; j += 1) {
         const root = t.roots[j]
         if (t.nodes[root].tag == tag.FN) {
           const p = lower.lowered(t, b, root)
           stringOut(bytes, p.name)
-          const faults = needs.failures(t, b, root)
-          put(bytes, faults.length)
-          for (const fault of faults) {
-            stringOut(bytes, fault)
-          }
+          stringsOut(bytes, needs.failures(t, b, root))
           const mark = bytes.length
           bytebuf.u32(bytes, 0)
           if (!body(bytes, words, arms, order, p)) {
@@ -230,6 +235,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       }
       put(bytes, 0)
     }
+    start = ends[unit]
   }
   put(bytes, 0)
   put(bytes, 0)
@@ -251,51 +257,40 @@ function create(mut t: schema.Tree, raw: string): string uses files fails NotFou
     }
   }
   let header: int[] = []
-  put(header, words.size)
-  for (const word of words.keys()) {
-    stringOut(header, word)
-  }
+  stringsOut(header, words.keys())
   put(header, seen.size)
   put(header, raw.length)
   return "QIR2" + bytesText(header) + raw + bytesText(bodyBytes)
 }
 
-function read(mut r: Reader, mut index: Index, target: string) {
-  let more = true
-  while (more) {
+function read(mut r: Reader, mut t: schema.Tree) {
+  while (true) {
     const system = stringIn(r)
     const module = stringIn(r)
     if (module == "") {
-      more = false
-    } else {
-      const chosen = system == "" || system == "*" || system == target
-      if (chosen) {
-        index.faces.set(module, stringIn(r))
-        index.modules.set(module, r.at)
-      } else {
-        pass(r)
-      }
-      while (r.data.charCodeAt(r.at) != 0) {
-        const from = r.at
-        pass(r)
-        const count = get(r)
-        if (chosen && count > 0) {
-          let failures: string[] = []
-          for (let f = 0; f < count; f += 1) {
-            failures.push(stringIn(r))
-          }
-          let named: Reader = { data: r.data, at: from }
-          index.throws.set(stringIn(named), failures)
-        } else {
-          for (let f = 0; f < count; f += 1) {
-            pass(r)
-          }
-        }
-        const size = u32(r)
-        r.at += size
-      }
-      r.at += 1
+      return
     }
+    const chosen = system == "" || system == "*" || system == t.target.system
+    if (chosen) {
+      t.index.faces.set(module, stringIn(r))
+      t.index.modules.set(module, r.at)
+    } else {
+      pass(r, 1)
+    }
+    while (r.data.charCodeAt(r.at) != 0) {
+      const from = r.at
+      pass(r, 1)
+      const count = get(r)
+      if (chosen && count > 0) {
+        let named: Reader = { data: r.data, at: from }
+        t.index.throws.set(stringIn(named), strings(r, count))
+      } else {
+        pass(r, count)
+      }
+      const size = fixed(r, 4)
+      r.at += size
+    }
+    r.at += 1
   }
 }
 
@@ -309,25 +304,13 @@ function list(mut t: schema.Tree, module: string) {
   while (r.data.charCodeAt(r.at) != 0) {
     const name = stringIn(r)
     const count = get(r)
-    for (let f = 0; f < count; f += 1) {
-      pass(r)
-    }
-    const size = u32(r)
+    pass(r, count)
+    const size = fixed(r, 4)
     t.index.offsets.set(name, r.at)
     names.push(name)
     r.at += size
   }
   t.index.names.set(module, names)
-}
-
-function vocabulary(data: string): string[] {
-  let r: Reader = { data: data, at: 4 }
-  const count = get(r)
-  let found: string[] = []
-  for (let i = 0; i < count; i += 1) {
-    found.push(stringIn(r))
-  }
-  return found
 }
 
 function open(mut t: schema.Tree, paths: string[], data: string, door: string) uses files fails NotFound | Denied {
@@ -342,19 +325,15 @@ function open(mut t: schema.Tree, paths: string[], data: string, door: string) u
     }
   }
   let r: Reader = { data: packed, at: 4 }
-  const count = get(r)
-  for (let i = 0; i < count; i += 1) {
-    pass(r)
-  }
+  const words = get(r)
+  pass(r, words)
   const systems = get(r)
   const size = get(r)
   const from = r.at
   r.at += size
-  let index = empty()
   for (let i = 0; i < systems; i += 1) {
-    read(r, index, t.target.system)
+    read(r, t)
   }
-  t.index = index
   if (r.at > packed.length || !t.index.faces.has("rt_os")) {
     t.error = "invalid runtime archive"
     return
