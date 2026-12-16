@@ -1,0 +1,539 @@
+type Paint = "default" | "palette" | "rgb"
+type Color = { kind: Paint, value: int }
+type Style = { fg: Color, bg: Color, bold: bool, dim: bool, italic: bool, underline: bool, inverse: bool, strike: bool }
+type Role = "dim" | "strong" | "emphasis" | "strike" | "heading" | "title" | "code" | "link" | "quote" | "added" | "removed" | "accent" | "error" | "warning"
+type Depth = "none" | "mono" | "basic" | "palette" | "rgb"
+
+function plain(): Style {
+  return { fg: { kind: "default", value: 0 }, bg: { kind: "default", value: 0 }, bold: false, dim: false, italic: false, underline: false, inverse: false, strike: false }
+}
+
+function role(r: Role): Style {
+  switch (r) {
+    case "dim":
+      return { ...plain(), dim: true }
+    case "strong":
+    case "heading":
+      return { ...plain(), bold: true }
+    case "emphasis":
+    case "quote":
+      return { ...plain(), italic: true }
+    case "strike":
+      return { ...plain(), strike: true }
+    case "title":
+      return { ...plain(), bold: true, italic: true, underline: true }
+    case "code":
+      return hue(6)
+    case "link":
+      return { ...hue(4), underline: true }
+    case "added":
+      return hue(2)
+    case "removed":
+    case "error":
+      return hue(1)
+    case "accent":
+      return hue(5)
+    case "warning":
+      return hue(3)
+  }
+}
+
+function hue(index: int): Style {
+  return { ...plain(), fg: { kind: "palette", value: index } }
+}
+
+function paint(text: string, s: Style): string {
+  const fg = colour(s.fg, 30)
+  const bg = colour(s.bg, 40)
+  const opened = opening(s, fg, bg)
+  if (text == "" || opened == "") {
+    return text
+  }
+  const weight = both(s.bold ? "1" : "", s.dim ? "2" : "")
+  let body = reopen(text, "22", weight)
+  body = reopen(body, "23", s.italic ? "3" : "")
+  body = reopen(body, "24", s.underline ? "4" : "")
+  body = reopen(body, "27", s.inverse ? "7" : "")
+  body = reopen(body, "29", s.strike ? "9" : "")
+  body = reopen(body, "39", fg)
+  body = reopen(body, "49", bg)
+  let parts = [sgr(opened), body]
+  if (bg != "") {
+    parts.push(sgr("49"))
+  }
+  if (fg != "") {
+    parts.push(sgr("39"))
+  }
+  if (s.strike) {
+    parts.push(sgr("29"))
+  }
+  if (s.inverse) {
+    parts.push(sgr("27"))
+  }
+  if (s.underline) {
+    parts.push(sgr("24"))
+  }
+  if (s.italic) {
+    parts.push(sgr("23"))
+  }
+  if (weight != "") {
+    parts.push(sgr("22"))
+  }
+  return parts.join("")
+}
+
+function reopen(text: string, off: string, again: string): string {
+  if (again == "") {
+    return text
+  }
+  const mark = sgr(off)
+  let at = text.indexOf(mark)
+  if (at < 0) {
+    return text
+  }
+  const extra = sgr(again)
+  let parts: string[] = []
+  let from = 0
+  while (at >= 0) {
+    const end = at + mark.length
+    parts.push(text.slice(from, end))
+    parts.push(extra)
+    from = end
+    at = text.indexOf(mark, from)
+  }
+  parts.push(text.slice(from))
+  return parts.join("")
+}
+
+function link(text: string, url: string): string {
+  if (text == "" || url == "") {
+    return text
+  }
+  let parts = ["\x1b]8;;"]
+  let from = 0
+  for (let i = 0; i < url.length; i += 1) {
+    const c = url.charCodeAt(i)
+    if (c < 0x21 || c > 0x7e) {
+      parts.push(url.slice(from, i))
+      parts.push(`%${digit(c >> 4)}${digit(c & 15)}`)
+      from = i + 1
+    }
+  }
+  parts.push(url.slice(from))
+  parts.push("\x1b\\")
+  parts.push(text)
+  parts.push("\x1b]8;;\x1b\\")
+  return parts.join("")
+}
+
+function digit(n: int): string {
+  return String.fromCharCode(n < 10 ? 48 + n : 55 + n)
+}
+
+function open(s: Style): string {
+  const opened = opening(s, colour(s.fg, 30), colour(s.bg, 40))
+  return opened == "" ? "" : sgr(opened)
+}
+
+function opening(s: Style, fg: string, bg: string): string {
+  let codes: string[] = []
+  if (s.bold) {
+    codes.push("1")
+  }
+  if (s.dim) {
+    codes.push("2")
+  }
+  if (s.italic) {
+    codes.push("3")
+  }
+  if (s.underline) {
+    codes.push("4")
+  }
+  if (s.inverse) {
+    codes.push("7")
+  }
+  if (s.strike) {
+    codes.push("9")
+  }
+  if (fg != "") {
+    codes.push(fg)
+  }
+  if (bg != "") {
+    codes.push(bg)
+  }
+  return codes.join(";")
+}
+
+function colour(c: Color, base: int): string {
+  switch (c.kind) {
+    case "default":
+      return ""
+    case "palette":
+      if (c.value < 0 || c.value > 255) {
+        return ""
+      }
+      if (c.value < 8) {
+        return String(base + c.value)
+      }
+      if (c.value < 16) {
+        return String(base + 52 + c.value)
+      }
+      return `${base + 8};5;${c.value}`
+    case "rgb":
+      if (c.value < 0 || c.value > 0xffffff) {
+        return ""
+      }
+      return `${base + 8};2;${(c.value >> 16) & 255};${(c.value >> 8) & 255};${c.value & 255}`
+  }
+}
+
+function both(first: string, second: string): string {
+  if (first == "") {
+    return second
+  }
+  if (second == "") {
+    return first
+  }
+  return `${first};${second}`
+}
+
+function sgr(params: string): string {
+  return `\x1b[${params}m`
+}
+
+function apply(s: Style, params: string): Style {
+  let out = s
+  const items = params.split(";")
+  let i = 0
+  while (i < items.length) {
+    const parts = items[i].split(":")
+    const code = number(parts[0])
+    i += 1
+    if (code == 38 || code == 48 || code == 58) {
+      let args = parts.slice(1, parts.length)
+      if (parts.length == 1) {
+        args = extended(items, i)
+        i += args.length
+      }
+      const c = shade(args)
+      if (c != null && code == 38) {
+        out.fg = c
+      } else if (c != null && code == 48) {
+        out.bg = c
+      }
+    } else if (code == 0) {
+      out = plain()
+    } else if (code == 1) {
+      out.bold = true
+    } else if (code == 2) {
+      out.dim = true
+    } else if (code == 3) {
+      out.italic = true
+    } else if (code == 4) {
+      out.underline = parts.length == 1 || number(parts[1]) != 0
+    } else if (code == 7) {
+      out.inverse = true
+    } else if (code == 9) {
+      out.strike = true
+    } else if (code == 22) {
+      out.bold = false
+      out.dim = false
+    } else if (code == 23) {
+      out.italic = false
+    } else if (code == 24) {
+      out.underline = false
+    } else if (code == 27) {
+      out.inverse = false
+    } else if (code == 29) {
+      out.strike = false
+    } else if (code == 39) {
+      out.fg = { kind: "default", value: 0 }
+    } else if (code == 49) {
+      out.bg = { kind: "default", value: 0 }
+    } else if (code >= 30 && code <= 37) {
+      out.fg = { kind: "palette", value: code - 30 }
+    } else if (code >= 40 && code <= 47) {
+      out.bg = { kind: "palette", value: code - 40 }
+    } else if (code >= 90 && code <= 97) {
+      out.fg = { kind: "palette", value: code - 82 }
+    } else if (code >= 100 && code <= 107) {
+      out.bg = { kind: "palette", value: code - 92 }
+    }
+  }
+  return out
+}
+
+function extended(items: string[], at: int): string[] {
+  if (at >= items.length) {
+    return []
+  }
+  const mode = number(items[at])
+  let count = 1
+  if (mode == 5) {
+    count = 2
+  } else if (mode == 2) {
+    count = 4
+  }
+  const end = at + count < items.length ? at + count : items.length
+  return items.slice(at, end)
+}
+
+function shade(args: string[]): Color | null {
+  if (args.length == 0) {
+    return null
+  }
+  const mode = number(args[0])
+  if (mode == 5 && args.length >= 2) {
+    const index = number(args[1])
+    if (index < 0 || index > 255) {
+      return null
+    }
+    return { kind: "palette", value: index }
+  }
+  if (mode != 2 || args.length < 4) {
+    return null
+  }
+  const first = args.length >= 5 ? 2 : 1
+  const red = number(args[first])
+  const green = number(args[first + 1])
+  const blue = number(args[first + 2])
+  if (red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255) {
+    return null
+  }
+  return { kind: "rgb", value: (red << 16) | (green << 8) | blue }
+}
+
+function number(text: string): int {
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    if (value < 100000) {
+      value = value * 10 + c - 48
+    }
+  }
+  return value
+}
+
+function fit(text: string, depth: Depth): string {
+  let at = text.indexOf("\x1b")
+  if (at < 0) {
+    return text
+  }
+  let parts: string[] = []
+  let from = 0
+  while (at >= 0) {
+    const kind = at + 1 < text.length ? text.charCodeAt(at + 1) : 0
+    let end = at + 1
+    if (kind == 0x5b) {
+      let j = at + 2
+      while (j < text.length && text.charCodeAt(j) >= 0x30 && text.charCodeAt(j) <= 0x3f) {
+        j += 1
+      }
+      const params = text.slice(at + 2, j)
+      if (j < text.length && text.charCodeAt(j) == 0x6d && sane(params)) {
+        parts.push(text.slice(from, at))
+        parts.push(refit(params, depth))
+        from = j + 1
+      }
+      end = j
+    } else if (kind == 0x5d && depth == "none" && text.startsWith("8;", at + 2)) {
+      const close = finish(text, at + 2)
+      if (close > 0) {
+        parts.push(text.slice(from, at))
+        from = close
+        end = close
+      }
+    }
+    at = text.indexOf("\x1b", end)
+  }
+  parts.push(text.slice(from))
+  return parts.join("")
+}
+
+function sane(params: string): bool {
+  for (let i = 0; i < params.length; i += 1) {
+    if (params.charCodeAt(i) > 0x3b) {
+      return false
+    }
+  }
+  return true
+}
+
+function finish(text: string, at: int): int {
+  for (let i = at; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 7) {
+      return i + 1
+    }
+    if (c == 0x1b && i + 1 < text.length && text.charCodeAt(i + 1) == 0x5c) {
+      return i + 2
+    }
+  }
+  return -1
+}
+
+function refit(params: string, depth: Depth): string {
+  if (depth == "none") {
+    return ""
+  }
+  let codes: string[] = []
+  const items = params.split(";")
+  let i = 0
+  while (i < items.length) {
+    const parts = items[i].split(":")
+    const code = number(parts[0])
+    i += 1
+    let c: Color | null = null
+    let base = 30
+    if (code == 38 || code == 48 || code == 58) {
+      let args = parts.slice(1, parts.length)
+      if (parts.length == 1) {
+        args = extended(items, i)
+        i += args.length
+      }
+      if (code != 58) {
+        c = shade(args)
+        base = code - 8
+      }
+    } else if (code == 0 || code == 1 || code == 2 || code == 3 || code == 7 || code == 9 || code == 22 || code == 23 || code == 24 || code == 27 || code == 29) {
+      codes.push(String(code))
+    } else if (code == 4) {
+      codes.push(parts.length == 1 || number(parts[1]) != 0 ? "4" : "24")
+    } else if ((code == 39 || code == 49) && depth != "mono") {
+      codes.push(String(code))
+    } else if (code >= 30 && code <= 37 || code >= 40 && code <= 47) {
+      c = { kind: "palette", value: code % 10 }
+      base = code - code % 10
+    } else if (code >= 90 && code <= 97 || code >= 100 && code <= 107) {
+      c = { kind: "palette", value: code % 10 + 8 }
+      base = code < 100 ? 30 : 40
+    }
+    if (c != null) {
+      const drawn = colour(fitted(c, depth), base)
+      if (drawn != "") {
+        codes.push(drawn)
+      }
+    }
+  }
+  return codes.length == 0 ? "" : sgr(codes.join(";"))
+}
+
+function fitted(c: Color, depth: Depth): Color {
+  switch (depth) {
+    case "none":
+    case "mono":
+      return { kind: "default", value: 0 }
+    case "basic":
+      if (c.kind == "rgb") {
+        return { kind: "palette", value: basic(c.value) }
+      }
+      if (c.kind == "palette" && c.value >= 16) {
+        return { kind: "palette", value: basic(shown(c.value)) }
+      }
+      return c
+    case "palette":
+      if (c.kind == "rgb") {
+        return { kind: "palette", value: nearest(c.value) }
+      }
+      return c
+    case "rgb":
+      return c
+  }
+}
+
+function nearest(rgb: int): int {
+  const red = step((rgb >> 16) & 255)
+  const green = step((rgb >> 8) & 255)
+  const blue = step(rgb & 255)
+  const cube = (level(red) << 16) | (level(green) << 8) | level(blue)
+  const index = 16 + 36 * red + 6 * green + blue
+  if (cube == rgb) {
+    return index
+  }
+  const mean = (((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255)) / 3
+  const grey = mean > 238 ? 23 : (mean - 3) / 10
+  const v = 8 + 10 * grey
+  if (distance((v << 16) | (v << 8) | v, rgb) < distance(cube, rgb)) {
+    return 232 + grey
+  }
+  return index
+}
+
+function step(v: int): int {
+  return v < 48 ? 0 : v < 115 ? 1 : (v - 35) / 40
+}
+
+function level(q: int): int {
+  return q == 0 ? 0 : 55 + 40 * q
+}
+
+function basic(rgb: int): int {
+  let best = 0
+  let least = distance(system(0), rgb)
+  for (let i = 1; i < 16; i += 1) {
+    const d = distance(system(i), rgb)
+    if (d < least) {
+      least = d
+      best = i
+    }
+  }
+  return best
+}
+
+function shown(index: int): int {
+  if (index < 16) {
+    return system(index)
+  }
+  if (index < 232) {
+    const i = index - 16
+    return (level(i / 36) << 16) | (level(i / 6 % 6) << 8) | level(i % 6)
+  }
+  const v = 8 + 10 * (index - 232)
+  return (v << 16) | (v << 8) | v
+}
+
+function system(index: int): int {
+  switch (index) {
+    case 0:
+      return 0x000000
+    case 1:
+      return 0xcd0000
+    case 2:
+      return 0x00cd00
+    case 3:
+      return 0xcdcd00
+    case 4:
+      return 0x0000ee
+    case 5:
+      return 0xcd00cd
+    case 6:
+      return 0x00cdcd
+    case 7:
+      return 0xe5e5e5
+    case 8:
+      return 0x7f7f7f
+    case 9:
+      return 0xff0000
+    case 10:
+      return 0x00ff00
+    case 11:
+      return 0xffff00
+    case 12:
+      return 0x5c5cff
+    case 13:
+      return 0xff00ff
+    case 14:
+      return 0x00ffff
+  }
+  return 0xffffff
+}
+
+function distance(a: int, b: int): int {
+  const red = ((a >> 16) & 255) - ((b >> 16) & 255)
+  const green = ((a >> 8) & 255) - ((b >> 8) & 255)
+  const blue = (a & 255) - (b & 255)
+  return red * red + green * green + blue * blue
+}
