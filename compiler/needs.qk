@@ -117,7 +117,9 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
 function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int) {
   if (callee < 0) {
     const need = doorFor(b.byNode[id].target)
-    if (need != "") {
+    if (need == "secrets" && !ast.isDoor(t, fn)) {
+      diag.reject(t, b, id, "call secrets only inside a door function")
+    } else if (need != "") {
       demand(t, b, fn, allowed, id, need)
     }
   } else if (runtime(t, callee) && !runtime(t, fn)) {
@@ -134,6 +136,9 @@ function runtime(t: schema.Tree, id: int): bool {
 }
 
 function raiser(target: string): string {
+  if (doorFor(target) == "secrets") {
+    return "rt_secrets.fault"
+  }
   switch (target) {
     case builtin.READ:
     case builtin.WRITE:
@@ -164,6 +169,9 @@ function doorFor(target: string): string {
   if (target == builtin.NOW || target == builtin.SLEEP) {
     return "clock"
   }
+  if (target == builtin.SECRETS_GET || target == builtin.SECRETS_SET || target == builtin.SECRETS_REMOVE) {
+    return "secrets"
+  }
   if (target == builtin.RANDOM) {
     return "random"
   }
@@ -190,7 +198,7 @@ function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string
     const dot = failure.indexOf(".")
     const module = failure.slice(0, dot)
     const rest = failure.slice(dot, failure.length)
-    const name = module == "rt_files" ? "files" + rest : module == "rt_netfail" ? "network" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
+    const name = module == "rt_files" ? "files" + rest : module == "rt_netfail" ? "network" + rest : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
     diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", ast.fnFailures(t, fn).length, name)}`)
   }
 }

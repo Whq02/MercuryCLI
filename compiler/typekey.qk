@@ -58,6 +58,9 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "shell.TimedOut") {
     return named("rt_netfail", spelling.slice(dot + 1, spelling.length))
   }
+  if (spelling == "secrets.Exposed" || spelling == "secrets.Denied") {
+    return named("rt_secrets", spelling.slice(dot + 1, spelling.length))
+  }
   return written
 }
 

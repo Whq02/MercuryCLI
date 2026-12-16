@@ -64,12 +64,15 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   b.byNode[id].ty = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
   for (const param of ast.paramsParameters(t, ast.fnParams(t, id))) {
     b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].tag == tag.MUT_PARAM ? ast.mutParamTypeNode(t, param) : ast.paramTypeNode(t, param), module)
+    if (t.nodes[param].tag == tag.MUT_PARAM && ast.isDoor(t, id)) {
+      diag.reject(t, b, param, `declare a door function with no mut parameter; ${t.nodes[param].text} is mut`)
+    }
   }
   unique(t, b, doors, "door")
   for (const door of doors) {
     const word = t.nodes[door].text
     if (methods.DOORS.indexOf(" " + word + " ") < 0) {
-      diag.reject(t, b, door, `uses takes files, screen, random, network, clock or shell, not ${word}`)
+      diag.reject(t, b, door, `uses takes files, screen, random, network, clock, shell or secrets, not ${word}`)
     }
   }
   for (const failure of ast.fnFailures(t, id)) {

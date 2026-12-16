@@ -147,6 +147,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       run(t, b, p, id)
     case builtin.ROOTS:
       door(t, b, p, id, 34)
+    case builtin.SECRETS_GET:
+      secret(t, b, p, id, "get")
+    case builtin.SECRETS_SET:
+      secret(t, b, p, id, "set")
+    case builtin.SECRETS_REMOVE:
+      secret(t, b, p, id, "remove")
   }
 }
 
@@ -227,19 +233,38 @@ function enter(mut p: schema.Piece, raiser: string, subject: int, limit: int) {
   runtime(p, "rt_door", "call", 4)
   ilist.check(p, handler)
   if (subject >= 0) {
-    const done = ilist.label(p)
-    ilist.dup(p)
-    ilist.number(p, 0)
-    ilist.binary(p, "<")
-    ilist.zero(p, done)
-    ilist.load(p, subject)
-    if (limit >= 0) {
-      ilist.load(p, limit)
-    }
-    ilist.call(p, raiser, limit >= 0 ? 3 : 2)
-    ilist.check(p, handler)
-    ilist.here(p, done)
+    fault(p, raiser, subject, limit, handler)
   }
+}
+
+function secret(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: string) {
+  const args = ast.callArguments(t, id)
+  const subject = ilist.temp(p)
+  const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
+  ilist.heap(p)
+  emitexpr.value(t, b, p, args[0])
+  ilist.dup(p)
+  ilist.save(p, subject)
+  for (let i = 1; i < args.length; i += 1) {
+    emitexpr.value(t, b, p, args[i])
+  }
+  runtime(p, "rt_secrets", name, args.length + 1)
+  fault(p, needs.raiser(b.byNode[id].target), subject, -1, handler)
+}
+
+function fault(mut p: schema.Piece, raiser: string, subject: int, limit: int, handler: int) {
+  const done = ilist.label(p)
+  ilist.dup(p)
+  ilist.number(p, 0)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  ilist.load(p, subject)
+  if (limit >= 0) {
+    ilist.load(p, limit)
+  }
+  ilist.call(p, raiser, limit >= 0 ? 3 : 2)
+  ilist.check(p, handler)
+  ilist.here(p, done)
 }
 
 function runtime(mut p: schema.Piece, module: string, name: string, argc: int) {

@@ -1,4 +1,4 @@
-const DOORS = " files screen random network clock shell "
+const DOORS = " files screen random network clock shell secrets "
 const LIMITS = " timeout timeoutMs limitMs "
 
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
@@ -102,6 +102,12 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.INT], builtin.RANDOM, typekey.list(typekey.INT))
     case "shell.run":
       return run(t, b, s, id)
+    case "secrets.get":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.SECRETS_GET, typekey.optional(typekey.STRING))
+    case "secrets.set":
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.SECRETS_SET, typekey.VOID)
+    case "secrets.remove":
+      return apply(t, b, s, id, op, [typekey.STRING], builtin.SECRETS_REMOVE, typekey.VOID)
   }
   return ""
 }
