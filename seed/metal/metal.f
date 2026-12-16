@@ -47,23 +47,27 @@
 
 :mtenter
  !n mtlabel G #2010 + s out G #2018 + s
- #d10003ff emit #f90003fe emit
+ #d10003ff emit #d14003ff emit #f90003fe emit
  ( @n [ @n #1 - !n #f8408660 emit @n #1 + #a < #f90003e0 ~ emit #1 | #0 ] )
 ;
 
 :mtleave G #2010 + q mtjump ;
 
 :mtframe
- !n #1fd @n L [ #202 fail ]
- @n #2 + #1 > #e < !z
+ !n #fff @n L [ #202 fail ]
+ @n #2 + #1 > #4 < !z @z #ff0 & #a < !l @z #c > #a < !h
  G #2010 + q mtplace
- #f94003fe emit @z #910003ff ~ emit #d65f03c0 emit
- @z #d10003ff ~ G #2018 + q v
+ #f94003fe emit @l #910003ff ~ emit @h #914003ff ~ emit #d65f03c0 emit
+ G #2018 + q !p @l #d10003ff ~ @p v @h #d14003ff ~ @p #4 + v
 ;
 
 :mtget #1 + #a < #f94003e0 ~ emit #f81f8e60 emit ;
 :mtset #f8408660 emit #1 + #a < #f90003e0 ~ emit ;
-:mtref #1 + #d < #910003e0 ~ emit #f81f8e60 emit ;
+:mtref
+ #1 + #3 < !o @o #fff & #a < #910003e0 ~ emit
+ @o #c > !h @h [ @h #a < #91400000 ~ emit ]
+ #f81f8e60 emit
+;
 :mtload #f9400260 emit #f9400000 emit #f9000260 emit ;
 :mtstore #a8c10261 emit #f9000001 emit ;
 :mtdrop #91002273 emit ;
@@ -86,4 +90,64 @@
  #0 !i ( @i @n L [ @p @i + b put @i #1 + !i #1 | #0 ] )
  ( out #3 & [ #0 put #1 | #0 ] )
  #f81f8e60 emit @n mtlit &rtstring mtrt
+;
+
+:mtprec
+ !u
+ @u #7c7c = [ #1 R ]
+ @u #2626 = [ #2 R ]
+ @u #7c = [ #3 R ]
+ @u #5e = [ #4 R ]
+ @u #26 = [ #5 R ]
+ @u #3d3d = @u #3d21 = ~ [ #6 R ]
+ @u #3c = @u #3d3c = ~ @u #3e = ~ @u #3d3e = ~ [ #7 R ]
+ @u #3c3c = @u #3e3e = ~ [ #8 R ]
+ @u #2b = @u #2d = ~ [ #9 R ]
+ @u #2a = @u #2f = ~ @u #25 = ~ [ #a R ]
+ #0
+;
+
+:mtop
+ !u
+ @u #7c = [ &rtor mtrt R ]
+ @u #5e = [ &rtxor mtrt R ]
+ @u #26 = [ &rtand mtrt R ]
+ @u #3d3d = [ &rteq mtrt R ]
+ @u #3d21 = [ &rtne mtrt R ]
+ @u #3c = [ &rtlt mtrt R ]
+ @u #3d3c = [ &rtle mtrt R ]
+ @u #3e = [ &rtgt mtrt R ]
+ @u #3d3e = [ &rtge mtrt R ]
+ @u #3c3c = [ &rtshl mtrt R ]
+ @u #3e3e = [ &rtshr mtrt R ]
+ @u #2b = [ &rtadd mtrt R ]
+ @u #2d = [ &rtsub mtrt R ]
+ @u #2a = [ &rtmul mtrt R ]
+ @u #2f = [ &rtdiv mtrt R ]
+ &rtmod mtrt
+;
+
+:mtbinary
+ !m primary
+ (
+  op !u @u mtprec !p
+  @p #0 = @p @m L ~ [ R ]
+  next
+  @u #2626 = [
+   mtlabel !h mtdup @h mtjumpf mtdrop @p #1 + mtbinary @h mtplace
+  | @u #7c7c = [
+   mtlabel !h mtdup @h mtjumpt mtdrop @p #1 + mtbinary @h mtplace
+  |
+   @p #1 + mtbinary @u mtop
+  ] ]
+  #1
+ )
+;
+
+:expr
+ #1 mtbinary
+ #3f take [
+  mtlabel !a mtlabel !b
+  @a mtjumpf expr #3a expect @b mtjump @a mtplace expr @b mtplace
+ ]
 ;
