@@ -287,6 +287,22 @@
  !n rtvalue !i @i #3f > [ @i @n + !i @i #3f > [ #0 R ] ] @n @i L [ @n | @i ]
 ;
 
+:rtsplit
+ !p !s @s rtvalue !n @p rtvalue !m rtlist !a #0 !i #0 !b
+ @m #0 = [
+  ( @i @n L [ @a @s rtdata @i + #1 rtstring rtappend P @i #1 + !i #1 | #0 ] ) @a R
+ ]
+ (
+  @n @i @m + L [ #0 |
+   @s rtdata @i + @p rtdata @m rtmemcmp #0 = [
+    @a @s rtdata @b + @i @b - rtstring rtappend P
+    @i @m + !i @i !b
+   | @i #1 + !i ] #1
+  ]
+ )
+ @a @s rtdata @b + @n @b - rtstring rtappend P @a
+;
+
 :rtslice
  !b !a !x @x rtvalue !n @a @n rtclip !i @b @n rtclip !j
  @j @i L [ #0 | @j @i - ] !k
