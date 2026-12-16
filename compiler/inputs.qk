@@ -66,6 +66,9 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     }
   }
   if (kept.size == units.size) {
+    const image = target.system == "macos" ? layout.read("0 shell.image(string): int raise rt_shellfail.starting call rt_os.generated") : doortable.find(t.doors, "shell.start")
+    t.doors.names.set("shell.image", image)
+    t.doors.names.set("#shell.image", image)
     const own = layout.read("0 files.image(string, int[], int, string[]): void call rt_files.image")
     t.doors.names.set(own.name, own)
     t.doors.names.set("#" + own.name, own)

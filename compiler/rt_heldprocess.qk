@@ -19,7 +19,10 @@ function run(h: int, command: int, limit: int, vars: int, confined: int, keep: b
 }
 
 function start(h: int, command: int, vars: int, confined: int): int {
-  const child = begin(h, command, vars, confined)
+  return opened(h, begin(h, command, vars, confined))
+}
+
+function opened(h: int, child: int): int {
   return child < 0 ? child : rt_handles.open(h, -child)
 }
 
@@ -115,7 +118,10 @@ function begin(h: int, command: int, vars: int, confined: int): int {
   if (!clean(command, 0) || !named(vars)) {
     return -22
   }
-  const process = rt_os.start(h, command + layout.TEXT, vars, confined)
+  return watching(h, rt_os.start(h, command + layout.TEXT, vars, confined))
+}
+
+function watching(h: int, process: int): int {
   if (process < 0) {
     return process
   }

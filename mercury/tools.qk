@@ -278,6 +278,10 @@ function order(part: dialog.Part, name: string): Order fails Refused {
   }
 }
 
+function output(id: string, done: shell.Output): dialog.Part {
+  return dialog.result(id, cut(`status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`), done.code != 0)
+}
+
 function execute(id: string, given: Order, confined: bool): dialog.Part uses files, shell {
   const unread = files.system() == "windows" ? "" : shellread.refusal(given.command)
   if (unread != "") {
@@ -285,7 +289,7 @@ function execute(id: string, given: Order, confined: bool): dialog.Part uses fil
   }
   try {
     const done = shell.run(given.command, { timeout: given.limit, env: new Map(), confine: confined })
-    return dialog.result(id, cut(`status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`), done.code != 0)
+    return output(id, done)
   } catch (e: shell.TimedOut) {
     return dialog.result(id, `stopped after ${given.limit} ms`, true)
   } catch (e: shell.NotStarted) {

@@ -363,6 +363,18 @@ function pair(h: int): int {
 }
 
 function start(h: int, command: int, env: int, confined: int): int {
+  return launch(h, command, env, confined, false)
+}
+
+function generated(h: int, image: int): int {
+  if (!rt_heldprocess.clean(image, 0)) {
+    return -22
+  }
+  const process = launch(h, image + layout.TEXT, rt_map.make(h, 1, 1), 0, true)
+  return rt_heldprocess.opened(h, rt_heldprocess.watching(h, process))
+}
+
+function launch(h: int, command: int, env: int, confined: int, direct: bool): int {
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
@@ -388,7 +400,10 @@ function start(h: int, command: int, env: int, confined: int): int {
     return keep
   }
   store(cell, 1)
-  if (profile == 0) {
+  if (direct && profile == 0) {
+    store(cell + 80, command)
+    store(cell + 88, 0)
+  } else if (profile == 0) {
     store(cell + 16, 0x68732f6e69622f)
     store(cell + 24, 0x6873)
     store(cell + 32, 0x632d)
@@ -411,7 +426,7 @@ function start(h: int, command: int, env: int, confined: int): int {
     syscall(82, 0, 0, 0, 0, 0, 0)
     store(cell + 160, enroll(guard, cell + 168))
     if (load(cell + 160) == 0) {
-      store(cell + 160, syscall(59, profile == 0 ? cell + 16 : cell + 48, cell + 80, vars, 0, 0, 0))
+      store(cell + 160, syscall(59, profile != 0 ? cell + 48 : direct ? command : cell + 16, cell + 80, vars, 0, 0, 0))
     }
     syscall(4, report >> 32, cell + 160, 8, 0, 0, 0)
     syscall(1, 127, 0, 0, 0, 0, 0)
