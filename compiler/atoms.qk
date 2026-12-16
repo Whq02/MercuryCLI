@@ -1,2 +1,95 @@
 function primary(mut t: schema.Tree): int {
+  const tok = t.cursor
+  const kind = syntax.kind(t)
+  const word = syntax.text(t)
+  if (kind == tokenkind.STRING) {
+    return literal(t)
+  }
+  if (kind == tokenkind.HEAD) {
+    return template(t)
+  }
+  if (kind == tokenkind.NUMBER) {
+    syntax.take(t)
+    return ast.makeInteger(t, tok, word)
+  }
+  if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
+    return ast.makeBoolLit(t, tok, word)
+  }
+  if (syntax.eat(t, "none")) {
+    return ast.makeNoneLit(t, tok)
+  }
+  if (syntax.eat(t, "new")) {
+    syntax.want(t, "Map")
+    syntax.want(t, "(")
+    syntax.want(t, ")")
+    return ast.makeMapLit(t, tok)
+  }
+  if (kind == tokenkind.ID) {
+    syntax.take(t)
+    return ast.makeName(t, tok, word)
+  }
+  if (syntax.eat(t, "(")) {
+    const inner = exprparse.expr(t)
+    syntax.want(t, ")")
+    return inner
+  }
+  if (syntax.eat(t, "[")) {
+    const elements = items(t, "]")
+    return ast.makeListLit(t, tok, elements)
+  }
+  if (syntax.eat(t, "{")) {
+    const entries = items(t, "}")
+    return ast.makeRecordLit(t, tok, entries)
+  }
+  diag.bad(t, tok, "write an expression here")
+  return -1
+}
+
+function literal(mut t: schema.Tree): int {
+  const text = syntax.text(t)
+  const tok = syntax.take(t)
+  return ast.makeStringLit(t, tok, text)
+}
+
+function template(mut t: schema.Tree): int {
+  const head = t.cursor
+  let parts: int[] = [literal(t)]
+  parts.push(exprparse.expr(t))
+  while (t.error == "" && syntax.kind(t) == tokenkind.MIDDLE) {
+    parts.push(literal(t))
+    parts.push(exprparse.expr(t))
+  }
+  if (syntax.kind(t) == tokenkind.TAIL) {
+    parts.push(literal(t))
+  } else {
+    diag.bad(t, t.cursor, "end the interpolation with } right after its expression")
+  }
+  return ast.makeTemplate(t, head, parts)
+}
+
+function items(mut t: schema.Tree, close: string): int[] {
+  let found: int[] = []
+  if (syntax.eat(t, close)) {
+    return found
+  }
+  while (t.error == "") {
+    if (close == "}") {
+      found.push(entry(t))
+    } else {
+      found.push(exprparse.expr(t))
+    }
+    if (!syntax.eat(t, ",")) {
+      break
+    }
+  }
+  syntax.want(t, close)
+  return found
+}
+
+function entry(mut t: schema.Tree): int {
+  const label = syntax.text(t)
+  const tok = syntax.name(t)
+  syntax.want(t, ":")
+  const value = exprparse.expr(t)
+  return ast.makeEntry(t, tok, label, value)
 }
