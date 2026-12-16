@@ -1,0 +1,238 @@
+type Look = { prompt: string, indent: string, placeholder: string, hint: string, rows: int, accent: style.Style, ink: style.Style, quiet: style.Style }
+
+type Row = { start: int, end: int, line: int }
+
+type Layout = { shown: string, rows: Row[], at: int, row: int, column: int, margin: int, room: int, width: int }
+
+type Frame = { rows: string[], widths: int[], top: int, row: int, column: int, width: int }
+
+const HIDE = "\x1b[?25l"
+
+const SHOW = "\x1b[?25h"
+
+const ERASE_LINE = "\x1b[K"
+
+const ERASE_BELOW = "\x1b[J"
+
+function layout(text: string, at: int, width: int, look: Look): Layout {
+  const shown = safe(text)
+  const cursor = at < 0 ? 0 : (at > shown.length ? shown.length : at)
+  let margin = larger(cells.width(safe(look.prompt)), cells.width(safe(look.indent)))
+  if (width - margin - 1 < 1) {
+    margin = 0
+  }
+  const room = larger(1, width - margin - 1)
+  let rows: Row[] = []
+  let row = 0
+  let column = 0
+  let line = 0
+  let start = 0
+  while (start <= shown.length) {
+    let stop = shown.indexOf("\n", start)
+    if (stop < 0) {
+      stop = shown.length
+    }
+    const first = rows.length
+    if (stop - start <= room) {
+      rows.push({ start, end: stop, line })
+    } else {
+      const starts = wrap.rows(start == 0 && stop == shown.length ? shown : shown.slice(start, stop), room)
+      for (let k = 0; k < starts.length; k += 1) {
+        rows.push({ start: start + starts[k], end: k + 1 < starts.length ? start + starts[k + 1] : stop, line })
+      }
+    }
+    if (cursor >= start && cursor <= stop) {
+      row = first
+      while (row + 1 < rows.length && rows[row + 1].start <= cursor) {
+        row += 1
+      }
+      column = cells.columns(shown, rows[row].start, cursor)
+    }
+    start = stop + 1
+    line += 1
+  }
+  return { shown, rows, at: cursor, row, column, margin, room, width }
+}
+
+function offset(l: Layout, row: int, column: int): int {
+  const k = row < 0 ? 0 : (row >= l.rows.length ? l.rows.length - 1 : row)
+  const r = l.rows[k]
+  const at = cells.fit(l.shown, r.start, r.end, column < 0 ? 0 : column)
+  if (at == r.end && at > r.start && k + 1 < l.rows.length && l.rows[k + 1].line == r.line) {
+    return grapheme.previous(l.shown, at)
+  }
+  return at
+}
+
+function frame(l: Layout, look: Look, previous: Frame): Frame {
+  const total = l.rows.length
+  const height = look.rows < 1 ? 1 : look.rows
+  const top = scroll(previous.top, l.row, total, height)
+  const count = total < height ? total : height
+  const prompt = l.margin > 0 ? pad(safe(look.prompt), look.accent, l.margin) : ""
+  const indent = l.margin > 0 ? pad(safe(look.indent), look.accent, l.margin) : ""
+  let rows: string[] = []
+  let widths: int[] = []
+  for (let i = 0; i < count; i += 1) {
+    const k = top + i
+    const r = l.rows[k]
+    const drawn = cells.columns(l.shown, r.start, r.end)
+    let painted = k == 0 ? prompt : indent
+    let used = l.margin + drawn
+    if (l.shown.length == 0) {
+      const placeholder = wrap.clip(safe(look.placeholder), l.room, "\u{2026}")
+      painted += style.paint(placeholder, look.quiet)
+      used += cells.width(placeholder)
+    } else {
+      painted += style.paint(l.shown.slice(r.start, r.end), look.ink)
+      if (k + 1 == total && l.at == l.shown.length && look.hint != "" && drawn < l.room) {
+        const hint = wrap.clip(safe(look.hint), l.room - drawn, "")
+        painted += style.paint(hint, look.quiet)
+        used += cells.width(hint)
+      }
+    }
+    rows.push(painted)
+    widths.push(used)
+  }
+  const column = l.margin + l.column
+  return { rows, widths, top, row: l.row - top, column: column < l.width ? column : larger(0, l.width - 1), width: l.width }
+}
+
+function draw(previous: Frame, next: Frame): string {
+  let body: string[] = []
+  let old = previous
+  if (previous.rows.length > 0 && previous.width != next.width) {
+    body.push(clear(previous, next.width))
+    old = start()
+  }
+  let at = old.row
+  let lines = old.rows.length < 1 ? 1 : old.rows.length
+  for (let i = 0; i < next.rows.length; i += 1) {
+    if (i < old.rows.length && old.rows[i] == next.rows[i]) {
+      continue
+    }
+    if (i < lines) {
+      body.push(move(at, i))
+    } else {
+      body.push(move(at, lines - 1))
+      while (lines <= i) {
+        body.push("\r\n")
+        lines += 1
+      }
+    }
+    body.push("\r")
+    body.push(next.rows[i])
+    body.push(ERASE_LINE)
+    at = i
+  }
+  if (old.rows.length > next.rows.length) {
+    body.push(move(at, next.rows.length))
+    body.push("\r")
+    body.push(ERASE_BELOW)
+    at = next.rows.length
+  }
+  if (body.length == 0) {
+    if (next.row == old.row && next.column == old.column) {
+      return ""
+    }
+    return move(at, next.row) + place(next.column)
+  }
+  return HIDE + body.join("") + move(at, next.row) + place(next.column) + SHOW
+}
+
+function start(): Frame {
+  return { rows: [], widths: [], top: 0, row: 0, column: 0, width: 0 }
+}
+
+function leave(previous: Frame): string {
+  if (previous.rows.length == 0) {
+    return ""
+  }
+  return move(previous.row, previous.rows.length - 1) + "\r\n"
+}
+
+function clear(previous: Frame, width: int): string {
+  if (previous.rows.length == 0) {
+    return ""
+  }
+  const across = width < 1 ? 1 : width
+  const column = previous.column
+  let up = column < previous.widths[previous.row] ? column / across : (column > 0 ? (column - 1) / across : 0)
+  for (let i = 0; i < previous.row; i += 1) {
+    const drawn = previous.widths[i]
+    up += drawn <= across ? 1 : (drawn + across - 1) / across
+  }
+  return move(up, 0) + "\r" + ERASE_BELOW
+}
+
+function scroll(held: int, cursor: int, total: int, height: int): int {
+  if (total <= height) {
+    return 0
+  }
+  const last = total - height
+  const edge = height >= 6 ? 1 : 0
+  let top = held < 0 ? 0 : (held > last ? last : held)
+  if (cursor < top + edge) {
+    top = cursor - edge
+  } else if (cursor > top + height - 1 - edge) {
+    top = cursor - height + 1 + edge
+  }
+  return top < 0 ? 0 : (top > last ? last : top)
+}
+
+function move(from: int, to: int): string {
+  if (to > from) {
+    return `\x1b[${to - from}B`
+  }
+  if (to < from) {
+    return `\x1b[${from - to}A`
+  }
+  return ""
+}
+
+function place(column: int): string {
+  return column > 0 ? `\r\x1b[${column}C` : "\r"
+}
+
+function pad(prefix: string, accent: style.Style, margin: int): string {
+  let parts = [style.paint(prefix, accent)]
+  for (let n = cells.width(prefix); n < margin; n += 1) {
+    parts.push(" ")
+  }
+  return parts.join("")
+}
+
+function safe(text: string): string {
+  let parts: string[] = []
+  let from = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c < 128) {
+      if ((c < 32 && c != 10) || c == 127) {
+        parts.push(text.slice(from, i))
+        parts.push(c == 9 ? " " : "?")
+        from = i + 1
+      }
+      i += 1
+    } else {
+      const end = utf8.next(text, i)
+      const point = utf8.point(text, i)
+      if ((point >= 128 && point < 160) || (point == 0xfffd && (end - i < 3 || c != 0xef))) {
+        parts.push(text.slice(from, i))
+        parts.push(end - i == 1 ? "?" : (end - i == 2 ? "\u{b7}" : "\u{fffd}"))
+        from = end
+      }
+      i = end
+    }
+  }
+  if (from == 0) {
+    return text
+  }
+  parts.push(text.slice(from))
+  return parts.join("")
+}
+
+function larger(a: int, b: int): int {
+  return a > b ? a : b
+}
