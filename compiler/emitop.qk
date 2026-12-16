@@ -49,6 +49,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.drop(p)
     matching.run(t, b, p, false, ast.binaryRight(t, id))
     ilist.here(p, done)
+  } else if (joins.joined(t, b, id)) {
+    joins.value(t, b, p, id)
   } else {
     const left = ast.binaryLeft(t, id)
     const right = ast.binaryRight(t, id)
@@ -70,12 +72,7 @@ function binary(mut p: schema.Piece, op: string, ty: string) {
     ilist.swap(p)
     ilist.call(p, "rt_lookup.has", 2)
   } else if (ty == typekey.STRING && op == "+") {
-    const slot = ilist.temp(p)
-    ilist.save(p, slot)
-    ilist.heap(p)
-    ilist.swap(p)
-    ilist.load(p, slot)
-    ilist.call(p, "rt_text.join", 3)
+    joins.call(p, "tt")
   } else if (typekey.base(ty) == typekey.STRING) {
     ilist.call(p, ty == typekey.STRING ? "rt_text.compare" : "rt_text.differ", 2)
     ilist.number(p, 0)

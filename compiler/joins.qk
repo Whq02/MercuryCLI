@@ -1,0 +1,66 @@
+const JOIN = "@join:"
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  let parts: int[] = []
+  gather(t, b, id, parts)
+  let kinds = ""
+  for (const part of parts) {
+    if (t.nodes[part].tag != tag.STRING_LIT || t.nodes[part].text != "") {
+      emitexpr.shown(t, b, p, part)
+      kinds = kinds + "t"
+    }
+  }
+  if (kinds == "") {
+    emitexpr.stringValue(p, "")
+  } else if (kinds == "t") {
+    ilist.call(p, "rt_share.mark", 1)
+  } else {
+    call(p, kinds)
+  }
+}
+
+function joined(t: schema.Tree, b: schema.Table, id: int): bool {
+  const node = t.nodes[id]
+  return node.tag == tag.TEMPLATE || node.tag == tag.BINARY && node.text == "+" && b.byNode[ast.binaryLeft(t, id)].ty == typekey.STRING
+}
+
+function gather(t: schema.Tree, b: schema.Table, id: int, mut parts: int[]) {
+  const kids = t.nodes[id].tag == tag.TEMPLATE ? ast.templateParts(t, id) : [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
+  for (const kid of kids) {
+    if (b.byNode[kid].convert == "" && joined(t, b, kid)) {
+      gather(t, b, kid, parts)
+    } else {
+      parts.push(kid)
+    }
+  }
+}
+
+function call(mut p: schema.Piece, kinds: string) {
+  ilist.call(p, JOIN + kinds, kinds.length)
+}
+
+function piece(name: string): schema.Piece | null {
+  if (!name.startsWith(JOIN)) {
+    return null
+  }
+  const count = name.length - JOIN.length
+  let p = lower.piece(name, count, count)
+  ilist.heap(p)
+  ilist.number(p, 0)
+  for (let k = 0; k < count; k += 1) {
+    ilist.load(p, k)
+    emitexpr.raw(p, layout.LENGTH)
+    ilist.binary(p, "+")
+  }
+  ilist.call(p, "rt_text.make", 2)
+  ilist.dup(p)
+  ilist.number(p, layout.TEXT)
+  ilist.binary(p, "+")
+  for (let k = 0; k < count; k += 1) {
+    ilist.load(p, k)
+    ilist.call(p, "rt_strings.write", 2)
+  }
+  ilist.drop(p)
+  ilist.finish(p)
+  return p
+}

@@ -10,6 +10,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   let held: schema.Piece[] = []
   let arms: Map<string, schema.Op[]> = new Map()
   let served = -1
+  let made: string[] = []
   let queue = roots(lowered)
   for (let i = 0; i < queue.length; i += 1) {
     const name = queue[i]
@@ -18,6 +19,10 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
       piece = pending.get(name)
       if (piece == null) {
         piece = shelf.unfold(t, b, name, lowered.scheduled)
+      }
+      if (piece == null) {
+        piece = joins.piece(name)
+        made.push(name)
       }
     }
     if (piece != null) {
@@ -63,6 +68,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   while (at < lowered.functions.length) {
     keep(functions, linked, arms, lowered.functions[at].name, forward)
     at += 1
+  }
+  for (const name of made) {
+    keep(functions, linked, arms, name, forward)
   }
   return { functions: closed(unwrapped(functions), roots(lowered)), shapes: lowered.shapes, scheduled: lowered.scheduled }
 }

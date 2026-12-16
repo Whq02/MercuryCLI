@@ -265,28 +265,27 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, 
   if (top) {
     ilist.heap(p)
     ilist.number(p, layout.door("screen.error").word)
-    emitexpr.stringValue(p, t.nodes[decl].text)
-  } else {
-    emitexpr.stringValue(p, pair ? "[" : "{")
   }
+  let text = top ? t.nodes[decl].text : pair ? "[" : "{"
+  let kinds = ""
   for (let j = 0; j < fields.length; j += 1) {
     if (!pair) {
-      literal(p, (j > 0 || top ? " " : "") + t.nodes[fields[j]].text + "=")
+      text = text + (j > 0 || top ? " " : "") + t.nodes[fields[j]].text + "="
     } else if (j > 0) {
-      literal(p, ", ")
+      text = text + ", "
     }
-    ilist.heap(p)
-    ilist.swap(p)
+    emitexpr.stringValue(p, text)
     field(b, p, fields, slot, j)
-    ilist.call(p, "rt_text.join", 3)
+    kinds = kinds + "tt"
+    text = ""
   }
+  emitexpr.stringValue(p, top ? text : text + (pair ? "]" : "}"))
+  joins.call(p, kinds + "t")
   if (top) {
     ilist.number(p, 0)
     ilist.call(p, "rt_door.call", 4)
     ilist.drop(p)
     ilist.number(p, 1)
-  } else {
-    literal(p, pair ? "]" : "}")
   }
   ilist.finish(p)
 }
@@ -406,14 +405,12 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   ilist.call(p, "rt_list.get", 2)
   if (shape == typekey.MAP) {
     show(p, typekey.key(ty))
-    literal(p, ": ")
-    ilist.heap(p)
-    ilist.swap(p)
+    emitexpr.stringValue(p, ": ")
     ilist.load(p, 0)
     ilist.load(p, i)
     ilist.call(p, "rt_lookup.value", 2)
     show(p, typekey.value(ty))
-    ilist.call(p, "rt_text.join", 3)
+    joins.call(p, "ttt")
   } else {
     show(p, typekey.element(ty))
   }
@@ -425,20 +422,12 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   ilist.save(p, i)
   ilist.jump(p, top)
   ilist.here(p, done)
-  ilist.heap(p)
   emitexpr.stringValue(p, shape == typekey.MAP ? "{" : "[")
   ilist.heap(p)
   ilist.load(p, parts)
   emitexpr.stringValue(p, ", ")
   ilist.call(p, "rt_sequence.join", 3)
-  ilist.call(p, "rt_text.join", 3)
-  literal(p, shape == typekey.MAP ? "}" : "]")
+  emitexpr.stringValue(p, shape == typekey.MAP ? "}" : "]")
+  joins.call(p, "ttt")
   ilist.finish(p)
-}
-
-function literal(mut p: schema.Piece, text: string) {
-  ilist.heap(p)
-  ilist.swap(p)
-  emitexpr.stringValue(p, text)
-  ilist.call(p, "rt_text.join", 3)
 }

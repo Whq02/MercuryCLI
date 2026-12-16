@@ -43,3 +43,9 @@ function split(h: int, text: int, sep: int, limit: int): int {
 function ends(text: int, suffix: int): int {
   return rt_search.startsAt(text, suffix, load(text + layout.LENGTH) - load(suffix + layout.LENGTH))
 }
+
+function write(at: int, text: int): int {
+  const size = load(text + layout.LENGTH)
+  rt_bytes.copy(at, text + layout.TEXT, size)
+  return at + size
+}

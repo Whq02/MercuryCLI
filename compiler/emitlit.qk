@@ -68,19 +68,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.drop(p)
     }
   } else {
-    let joined = false
-    for (const part of ast.templateParts(t, id)) {
-      if (t.nodes[part].tag != tag.STRING_LIT || t.nodes[part].text != "") {
-        if (joined) {
-          ilist.heap(p)
-          ilist.swap(p)
-        }
-        emitexpr.shown(t, b, p, part)
-        if (joined) {
-          ilist.call(p, "rt_text.join", 3)
-        }
-        joined = true
-      }
-    }
+    joins.value(t, b, p, id)
   }
 }
