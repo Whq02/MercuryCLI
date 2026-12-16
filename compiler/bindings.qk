@@ -1,15 +1,57 @@
-function collect(t: schema.Tree): schema.Table {
+function collect(mut t: schema.Tree): schema.Table {
   let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], error: "" }
+  for (const root of t.roots) {
+    b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
+  }
+  const parsed = t.nodes.length
+  for (let id = 0; id < parsed; id += 1) {
+    if (t.nodes[id].tag == tag.FN) {
+      spell(t, b, id, 4, t.nodes[id].kids.length)
+    } else if (t.nodes[id].tag == tag.CATCH) {
+      spell(t, b, id, 0, t.nodes[id].kids.length - 1)
+    }
+  }
   for (let id = 0; id < t.nodes.length; id += 1) {
     b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
     if (t.nodes[id].tag == tag.FIELD && !b.fields.has(t.nodes[id].text)) {
       b.fields.set(t.nodes[id].text, b.fields.size + 1)
     }
   }
-  for (const root of t.roots) {
-    b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
-  }
   return b
+}
+
+function spell(mut t: schema.Tree, b: schema.Table, id: int, from: int, to: int) {
+  const module = moduleOf(t, id)
+  const kids = t.nodes[id].kids
+  let seen: Map<string, bool> = new Map()
+  for (let i = from; i < to; i += 1) {
+    const read = typekey.failures(b, module, t.nodes[kids[i]].text)
+    if (read.length == 1) {
+      seen.set(typekey.qualifiedName(b, module, read[0]), true)
+    }
+  }
+  if (seen.size == to - from) {
+    return
+  }
+  let spelled = kids.slice(0, from)
+  for (let i = from; i < to; i += 1) {
+    const read = typekey.failures(b, module, t.nodes[kids[i]].text)
+    if (read.length == 1) {
+      spelled.push(kids[i])
+    } else {
+      for (const member of read) {
+        const key = typekey.qualifiedName(b, module, member)
+        if (!seen.has(key)) {
+          seen.set(key, true)
+          spelled.push(ast.makeTypeName(t, t.nodes[kids[i]].tok, member))
+        }
+      }
+    }
+  }
+  for (const kid of kids.slice(to, kids.length)) {
+    spelled.push(kid)
+  }
+  t.nodes[id].kids = spelled
 }
 
 function moduleOf(t: schema.Tree, id: int): string {

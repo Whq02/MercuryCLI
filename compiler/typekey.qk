@@ -25,35 +25,49 @@ function qualifiedName(b: schema.Table, module: string, spelling: string): strin
   if (spelling == "Interrupted") {
     return "rt_job.Interrupted"
   }
-  if (spelling.indexOf(".") < 0) {
-    const local = named(module, spelling)
-    if (b.symbols.has(local)) {
-      return local
-    }
-    if (spelling == "BadJson" || spelling == "JsonError") {
-      return "json.BadJson"
-    }
-    if (spelling == "NotFound" || spelling == "Denied") {
-      return named("rt_files", spelling)
-    }
-    if (spelling == "TimedOut" || spelling == "Unreachable" || spelling == "Closed") {
-      return named("rt_netfail", spelling)
-    }
-    return local
+  const dot = spelling.indexOf(".")
+  const written = dot < 0 ? named(module, spelling) : spelling
+  if (b.symbols.has(written)) {
+    return written
   }
-  if (spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid" || spelling == "json.JsonError") {
+  const read = family(spelling.slice(dot + 1, spelling.length))
+  if (read.length == 1) {
+    return qualifiedName(b, module, dot < 0 ? read[0] : spelling.slice(0, dot) + read[0].slice(read[0].indexOf("."), read[0].length))
+  }
+  if (spelling == "BadJson" || spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid") {
     return "json.BadJson"
   }
-  if (spelling == "files.Missing" || spelling == "files.NotFound") {
-    return "rt_files.NotFound"
+  if (spelling == "NotFound" || spelling == "Denied" || spelling == "files.NotFound" || spelling == "files.Denied") {
+    return named("rt_files", spelling.slice(dot + 1, spelling.length))
   }
-  if (spelling == "files.Denied") {
-    return "rt_files.Denied"
+  if (spelling == "TimedOut" || spelling == "Unreachable" || spelling == "Closed" || spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed") {
+    return named("rt_netfail", spelling.slice(dot + 1, spelling.length))
   }
-  if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed") {
-    return "rt_netfail" + spelling.slice(7, spelling.length)
+  return written
+}
+
+function failures(b: schema.Table, module: string, spelling: string): string[] {
+  const read = family(spelling)
+  return read.length > 1 && !b.symbols.has(named(module, spelling)) ? read : [spelling]
+}
+
+function family(word: string): string[] {
+  switch (word) {
+    case "Missing":
+      return ["files.NotFound"]
+    case "Timeout":
+      return ["network.TimedOut"]
+    case "JsonError":
+      return ["json.BadJson"]
+    case "FileError":
+      return ["files.NotFound", "files.Denied"]
+    case "NetworkError":
+    case "NetError":
+      return ["network.Unreachable", "network.TimedOut", "network.Closed"]
+    case "ShellError":
+      return ["shell.TimedOut", "shell.NotStarted"]
   }
-  return spelling
+  return []
 }
 
 function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
