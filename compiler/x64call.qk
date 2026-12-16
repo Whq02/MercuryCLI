@@ -75,7 +75,7 @@ function mark(mut a: schema.Code, mut s: x64.Stack) {
   x64.imm(a, 1, 4)
   x64.hop(a, s, absent)
   x64.hop(a, s, held)
-  s.cells.push({ kind: x64.REG, n: r, k: 0 })
+  x64.hold(s, r)
 }
 
 function element(mut a: schema.Code, code: int[], reg: int, base: int, i: x64.Cell) {
@@ -150,7 +150,7 @@ function pushable(mut a: schema.Code, c: x64.Cell, push: bool): x64.Cell {
   }
   const r = c.kind == x64.SUM ? c.n : x64.R11
   x64.fill(a, r, c)
-  return { kind: x64.REG, n: r, k: 0 }
+  return x64.cell(x64.REG, r)
 }
 
 function lay(mut a: schema.Code, c: x64.Cell, d: int) {
@@ -214,7 +214,7 @@ function order(cells: x64.Cell[], dests: int[]): int[] {
     for (let j = 0; j < cells.length && pick < 0; j += 1) {
       let free = !placed[j]
       for (let k = 0; k < cells.length && free; k += 1) {
-        free = k == j || placed[k] || !((cells[k].kind == x64.REG || cells[k].kind == x64.SUM) && cells[k].n == dests[j])
+        free = k == j || placed[k] || !(x64.held(cells[k]) && cells[k].n == dests[j])
       }
       if (free) {
         pick = j
