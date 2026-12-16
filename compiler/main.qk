@@ -1,29 +1,20 @@
 function main(args: string[]): int uses files, screen, clock fails NotFound | Denied {
   let first = 0
   let name = files.target()
-  let counting = false
-  let carrying = false
-  let timing = false
-  while (first < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--target" && first + 1 < args.length)) {
-    if (args[first] == "--copies") {
-      counting = true
+  let flags = ""
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--target")) {
+    flags = flags + args[first]
+    if (args[first] == "--target") {
       first += 1
-    } else if (args[first] == "--carry") {
-      carrying = true
-      first += 1
-    } else if (args[first] == "--times") {
-      timing = true
-      first += 1
-    } else {
-      name = args[first + 1]
-      first += 2
+      name = args[first]
     }
+    first += 1
   }
   if (args.length < first + 2) {
     screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] OUTPUT|--check PROGRAM.qk ...")
     return 1
   }
-  let meter = times.start(timing)
+  let meter = times.start(flags.indexOf("--times") >= 0)
   const output = args[first]
   const check = output == "--check"
   if (source(output)) {
@@ -36,10 +27,14 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     return 1
   }
   const sources = args.slice(first + 1, args.length)
+  const counting = flags.indexOf("--copies") >= 0
+  const carrying = flags.indexOf("--carry") >= 0
   const runtime = files.catalog()
   let built = read(sources, target, runtime, "", carrying, check, counting, meter)
-  if (built.lacks != "") {
-    built = read(sources, target, runtime, built.lacks, carrying, check, counting, built.meter)
+  let door = ""
+  while (built.lacks != "" && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
+    door = door + built.lacks + ". "
+    built = read(sources, target, runtime, door, carrying, check, counting, built.meter)
   }
   meter = built.meter
   if (built.error != "") {

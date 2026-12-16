@@ -151,6 +151,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
   const usage = ilist.label(p)
   const ready = ilist.label(p)
   let line = ""
+  let bad = -1
   traverse.length(p, 0)
   ilist.number(p, rest ? n - 1 : n)
   ilist.binary(p, rest ? ">=" : "==")
@@ -181,6 +182,12 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
       ilist.load(p, k)
       emitexpr.raw(p, layout.FIELDS)
     }
+    if (labels.length == 0 && typekey.form(ty) == typekey.NAMED) {
+      bad = ilist.label(p)
+      ilist.call(p, t.nodes[bindings.found(b, "json.read<" + ty + ">")].target, 1)
+      ilist.check(p, bad)
+      word = word + ":json"
+    }
     ilist.save(p, k)
     if (labels.length > 0) {
       const ok = ilist.label(p)
@@ -197,6 +204,10 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
     line = " " + word + line
   }
   ilist.jump(p, ready)
+  if (bad >= 0) {
+    ilist.here(p, bad)
+    ilist.drop(p)
+  }
   ilist.here(p, usage)
   ilist.heap(p)
   ilist.number(p, doortable.find(t.doors, "screen.error").word)

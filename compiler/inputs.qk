@@ -38,7 +38,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     return
   }
   let kept: Map<string, string> = new Map()
-  let texts: string[] = []
+  let texts: string[] = [door]
   for (const path of paths) {
     const name = stem(path)
     if (name == "") {
@@ -64,9 +64,13 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       return
     }
   }
+  let opened = false
+  for (const name of door.split(". ")) {
+    opened = opened || listed(name) && supplied(t, name) < 0
+  }
   if (pack < data.length && carried(data, pack).length != library().length) {
     t.error = "the carried library does not match the compiler"
-  } else if (listed(door) && supplied(t, door) < 0) {
+  } else if (opened) {
     settle(t, texts, data, pack, true)
   }
   if (t.error != "") {
@@ -83,7 +87,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     const pieces = texts[q].split(".")
     for (const name of faced) {
       const unit = units.get(name)
-      if (unit != null && !wanted.has(name) && (names(pieces, name) || name == "math" && called(texts[q]))) {
+      if (unit != null && !wanted.has(name) && names(pieces, name)) {
         wanted.set(name, true)
         texts.push(data.slice(unit.at, unit.end))
       }
@@ -188,10 +192,8 @@ function add(mut t: schema.Tree, source: schema.Source) {
     return
   }
   t.files.push(source)
-  let i = t.files.length - 1
-  while (i > at) {
+  for (let i = t.files.length - 1; i > at; i -= 1) {
     t.files[i] = t.files[i - 1]
-    i -= 1
   }
   t.files[at] = source
 }
@@ -219,30 +221,20 @@ function stem(path: string): string {
 }
 
 function names(pieces: string[], name: string): bool {
-  const last = name.charCodeAt(name.length - 1)
   for (let i = 0; i + 1 < pieces.length; i += 1) {
     const piece = pieces[i]
     let end = piece.length
-    let c = end > 0 ? piece.charCodeAt(end - 1) : 0
-    while (end > 0 && (c <= 32 || c == 63)) {
+    while (end > 0 && (piece.charCodeAt(end - 1) <= 32 || piece.charCodeAt(end - 1) == 63)) {
       end -= 1
-      c = end > 0 ? piece.charCodeAt(end - 1) : 0
     }
-    if (c == last || c + 32 == last) {
-      let k = name.length
-      while (k > 0 && end > 0 && (piece.charCodeAt(end - 1) == name.charCodeAt(k - 1) || piece.charCodeAt(end - 1) + 32 == name.charCodeAt(k - 1))) {
-        k -= 1
-        end -= 1
-      }
-      if (k == 0) {
-        return true
-      }
+    let k = name.length
+    while (k > 0 && end > 0 && (piece.charCodeAt(end - 1) == name.charCodeAt(k - 1) || piece.charCodeAt(end - 1) + 32 == name.charCodeAt(k - 1))) {
+      k -= 1
+      end -= 1
+    }
+    if (k == 0) {
+      return true
     }
   }
   return false
-}
-
-function called(text: string): bool {
-  const pieces = text.split("(")
-  return names(pieces, "max") || names(pieces, "min")
 }

@@ -195,7 +195,7 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
   const decl = b.symbols.get(key)
   if (decl == null) {
     const dot = key.indexOf(".")
-    if (b.error == "" && dot > 0 && t.doors.spaces.has(key.slice(0, dot))) {
+    if (b.error == "" && dot > 0 && (t.doors.spaces.has(key.slice(0, dot)) || t.index.faces.has(key.slice(0, dot)))) {
       b.lacks = key.slice(0, dot)
     }
     diag.reject(t, b, id, `declare ${key} or fix the spelling: nothing outside the tree can be named`)
@@ -206,8 +206,5 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
 
 function found(b: schema.Table, key: string): int {
   const decl = b.symbols.get(key)
-  if (decl == null) {
-    return -1
-  }
-  return decl
+  return decl == null ? -1 : decl
 }
