@@ -1,0 +1,13 @@
+type NotFound = { path: string }
+
+type Denied = { path: string }
+
+type Unreachable = { host: string }
+
+type TimedOut = { ms: int }
+
+type Closed = { fd: int }
+
+type Untrusted = { host: string, reason: string }
+
+type Taken = { port: int }

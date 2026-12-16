@@ -22,7 +22,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target) use
     }
     const name = leaf.slice(0, leaf.length - 3)
     const runtime = trusted.get(name)
-    const privileged = name == "layout" || name == "shell" || name.startsWith("rt_")
+    const privileged = name == "layout" || name == "shell" || name == "faults" || name.startsWith("rt_")
     if (runtime == null && privileged) {
       t.error = `${path}: rt_ names belong to the runtime; rename the file`
       return
@@ -64,7 +64,7 @@ function add(mut t: schema.Tree, source: schema.Source) {
 }
 
 function catalogue(): string[] {
-  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_linux", "rt_list", "rt_lookup", "rt_macos", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_process", "rt_random", "rt_resolv", "rt_record", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_winstore", "rt_strings", "math", "json", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_secrets"]
+  return ["layout", "rt_args", "rt_bytes", "rt_clock", "rt_dns", "rt_door", "rt_fail", "rt_fileops", "rt_files", "rt_handles", "rt_hash", "rt_heap", "rt_job", "rt_journal", "rt_linux", "rt_list", "rt_lookup", "rt_macos", "rt_map", "rt_num", "rt_netfail", "rt_network", "rt_process", "rt_random", "rt_resolv", "rt_record", "rt_screen", "rt_search", "rt_sequence", "rt_share", "rt_stream", "rt_text", "rt_windows", "rt_winstore", "rt_strings", "math", "json", "rt_codec", "rt_shellfail", "shell", "rt_posixstore", "rt_secrets", "faults"]
 }
 
 function basename(path: string): string {

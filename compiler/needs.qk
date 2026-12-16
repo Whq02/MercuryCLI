@@ -229,7 +229,7 @@ function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string
     const dot = failure.indexOf(".")
     const module = failure.slice(0, dot)
     const rest = failure.slice(dot, failure.length)
-    const name = module == "rt_files" ? "files" + rest : module == "rt_netfail" ? "network" + rest : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
+    const name = module == "faults" ? typekey.known(doorFor(b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
     diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", ast.fnFailures(t, fn).length, name)}`)
   }
 }

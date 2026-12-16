@@ -38,12 +38,20 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (b.symbols.has(written)) {
     return written
   }
-  const read = family(spelling.slice(dot + 1, spelling.length))
+  const name = spelling.slice(dot + 1, spelling.length)
+  const read = family(name)
   if (read.length == 1) {
     return qualifiedName(t, b, module, dot < 0 ? read[0] : spelling.slice(0, dot) + read[0].slice(read[0].indexOf("."), read[0].length))
   }
   if (spelling == "BadJson" || spelling == "JSON.BadJson" || spelling == "json.Invalid" || spelling == "JSON.Invalid") {
     return "json.BadJson"
+  }
+  const listed = known(dot < 0 ? "" : spelling.slice(0, dot), name)
+  if (listed == spelling) {
+    return named("faults", name)
+  }
+  if (dot < 0 && listed != "") {
+    return qualifiedName(t, b, module, listed)
   }
   if (dot < 0) {
     for (const source of t.files) {
@@ -52,14 +60,8 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
       }
     }
   }
-  if (spelling == "files.NotFound" || spelling == "files.Denied") {
-    return named("rt_files", spelling.slice(dot + 1, spelling.length))
-  }
   if (spelling == "files.Entry") {
     return "rt_fileops.Entry"
-  }
-  if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "network.Untrusted" || spelling == "network.Taken" || spelling == "shell.TimedOut") {
-    return named("rt_netfail", spelling.slice(dot + 1, spelling.length))
   }
   if (spelling == "secrets.Exposed" || spelling == "secrets.Denied") {
     return named("rt_secrets", spelling.slice(dot + 1, spelling.length))
@@ -85,12 +87,29 @@ function kin(door: string, rest: string): string[] {
   const whole = rest == "Error" || rest == "Failure" || rest == "Failed"
   const one = door + "." + (rest == "Missing" ? "NotFound" : rest == "Timeout" ? "TimedOut" : rest)
   let found: string[] = []
-  for (const each of ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "shell.TimedOut", "shell.NotStarted", "json.BadJson"]) {
+  for (const each of doors()) {
     if (whole ? each.startsWith(door + ".") : each == one) {
       found.push(each)
     }
   }
   return found
+}
+
+function known(door: string, rest: string): string {
+  let first = ""
+  for (const each of doors()) {
+    if (each == door + "." + rest) {
+      return each
+    }
+    if (first == "" && each.endsWith("." + rest)) {
+      first = each
+    }
+  }
+  return first
+}
+
+function doors(): string[] {
+  return ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "shell.TimedOut", "shell.NotStarted", "json.BadJson"]
 }
 
 function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {

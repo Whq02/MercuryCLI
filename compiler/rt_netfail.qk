@@ -1,13 +1,3 @@
-type TimedOut = { ms: int }
-
-type Unreachable = { host: string }
-
-type Closed = { fd: int }
-
-type Untrusted = { host: string, reason: string }
-
-type Taken = { port: int }
-
 function opening(word: int, host: string, ms: int): int fails TimedOut | Unreachable {
   if (word == -110) {
     fail TimedOut { ms }
