@@ -110,6 +110,7 @@ function main(args: string[]): int uses files, screen {
 - `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.
 - Literals: `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `null`, `[a, b]`, `{ field: value }`, `new Map()`.
+- `${x}` takes any value but a function or a job. A string goes in as it is, and every other value as an escaping failure writes its fields: `5`, `true`, `null`, `{x=1 y=2}`, `[1, 2]`, `{"a": 1}`, with each string inside them quoted and escaped, as `"a\n"`.
 - Escapes: `\n \t \r \0 \\ \" \' \` \$ \xHH`.
 
 ### Built in
@@ -124,7 +125,7 @@ function main(args: string[]): int uses files, screen {
 A function reaches the machine only through a door, and names each door it or its callees use after `uses`.
 
 - `files.read(path)` gives `string | null`. `files.write(path, text)` writes a string. `files.writeProgram(path, bytes)` takes `int[]` and writes a runnable file.
-- `screen.print(x)` writes a line to standard output and `screen.error(x)` one to standard error. `x` is a string, an int or a bool, written as `${x}` writes it.
+- `screen.print(x)` writes a line to standard output and `screen.error(x)` one to standard error. `x` is any value but a function or a job, written as `${x}` writes it.
 
 ### It stops
 

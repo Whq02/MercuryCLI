@@ -95,3 +95,47 @@ function trim(h: int, text: int, both: int): int {
 function blank(c: int): bool {
   return c == 32 || c >= 9 && c <= 13
 }
+
+function quote(h: int, text: int): int {
+  const first = text + layout.TEXT
+  const end = first + load(text + layout.LENGTH)
+  let size = 2
+  for (let at = first; at < end; at += 1) {
+    const e = escape(load8(at))
+    size += e == 0 ? 1 : e == 120 ? 4 : 2
+  }
+  const out = make(h, size)
+  let to = out + layout.TEXT
+  store8(to, 34)
+  to += 1
+  for (let at = first; at < end; at += 1) {
+    const c = load8(at)
+    const e = escape(c)
+    if (e == 0) {
+      store8(to, c)
+      to += 1
+    } else {
+      store8(to, 92)
+      store8(to + 1, e)
+      to += 2
+      if (e == 120) {
+        const low = c & 15
+        store8(to, 48 + (c >> 4))
+        store8(to + 1, low < 10 ? 48 + low : 87 + low)
+        to += 2
+      }
+    }
+  }
+  store8(to, 34)
+  return out
+}
+
+function escape(c: int): int {
+  if (c == 34 || c == 92) {
+    return c
+  }
+  if (c == 10 || c == 9 || c == 13 || c == 0) {
+    return c == 10 ? 110 : c == 9 ? 116 : c == 13 ? 114 : 48
+  }
+  return c < 32 || c == 127 ? 120 : 0
+}

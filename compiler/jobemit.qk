@@ -72,7 +72,7 @@ function fingerprint(t: schema.Tree): int {
   return bits
 }
 
-function finish(t: schema.Tree, b: schema.Table, mut wanted: string[], mut p: schema.Piece) {
+function finish(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
   const ok = ilist.label(p)
   const quiet = ilist.label(p)
   const result = ilist.temp(p)
@@ -104,7 +104,7 @@ function finish(t: schema.Tree, b: schema.Table, mut wanted: string[], mut p: sc
       ilist.shape(p, arm)
       ilist.binary(p, "==")
       ilist.zero(p, next)
-      lower.record(t, b, p, wanted, arm, decl, lost, true)
+      lower.record(t, b, p, arm, decl, lost, true)
       ilist.here(p, next)
     }
   }

@@ -4,10 +4,9 @@ const BODY = "main.main$secrets"
 function program(t: schema.Tree, b: schema.Table): schema.Program {
   let functions: schema.Piece[] = []
   let shapes: schema.Shape[] = []
-  let wanted: string[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
-      functions.push(lowered(t, b, wanted, root))
+      functions.push(lowered(t, b, root))
     }
   }
   for (let arm = 0; arm < t.nodes.length; arm += 1) {
@@ -25,9 +24,15 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
     }
   }
   doorwrap.lower(t, b, functions)
-  jobs.lower(t, b, wanted, functions)
-  for (let i = 0; i < wanted.length; i += 1) {
-    functions.push(shown(t, b, wanted, wanted[i]))
+  jobs.lower(t, b, functions)
+  let made: Map<string, bool> = new Map()
+  for (let i = 0; i < functions.length; i += 1) {
+    for (const op of functions[i].ops) {
+      if (op.code == opcode.CALL && op.text.startsWith(SHOW) && !made.has(op.text)) {
+        made.set(op.text, true)
+        functions.push(shown(t, b, op.text.slice(SHOW.length, op.text.length)))
+      }
+    }
   }
   if (takesSecrets(t)) {
     wrapMain(functions)
@@ -72,7 +77,7 @@ function piece(name: string, argc: int, slots: int): schema.Piece {
   return { name: name, argc: argc, slots: slots, ops: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
 }
 
-function lowered(t: schema.Tree, b: schema.Table, mut wanted: string[], fn: int): schema.Piece {
+function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const params = ast.paramsParameters(t, ast.fnParams(t, fn))
   const start = declarations.entry(t, fn)
   const argc = start && params.length > 1 ? 1 : params.length
@@ -92,7 +97,7 @@ function lowered(t: schema.Tree, b: schema.Table, mut wanted: string[], fn: int)
     const payload = ilist.temp(p)
     ilist.here(p, p.handlers[0])
     ilist.save(p, payload)
-    dispatch(t, b, p, wanted, failures, payload, true)
+    dispatch(t, b, p, failures, payload, true)
   }
   return p
 }
@@ -172,7 +177,7 @@ function item(mut p: schema.Piece, k: int) {
   ilist.call(p, "rt_list.get", 2)
 }
 
-function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted: string[], decls: int[], slot: int, top: bool) {
+function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, decls: int[], slot: int, top: bool) {
   let arms: int[] = []
   let owners: int[] = []
   for (const decl of decls) {
@@ -189,10 +194,10 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut want
       ilist.shape(p, arms[k])
       ilist.binary(p, "==")
       ilist.zero(p, next)
-      record(t, b, p, wanted, arms[k], owners[k], slot, top)
+      record(t, b, p, arms[k], owners[k], slot, top)
       ilist.here(p, next)
     } else {
-      record(t, b, p, wanted, arms[k], owners[k], slot, top)
+      record(t, b, p, arms[k], owners[k], slot, top)
     }
   }
   if (top) {
@@ -201,12 +206,12 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut want
   }
 }
 
-function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted: string[], arm: int, decl: int, slot: int, top: bool) {
+function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool) {
   const fields = ast.armFields(t, arm)
   const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
   const pair = made && t.nodes[fields[0]].text == "0"
   if (made && !pair) {
-    field(b, p, wanted, fields, slot, 1)
+    field(b, p, fields, slot, 1)
     ilist.finish(p)
     return
   }
@@ -225,7 +230,7 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted
     }
     ilist.heap(p)
     ilist.swap(p)
-    field(b, p, wanted, fields, slot, j)
+    field(b, p, fields, slot, j)
     ilist.call(p, "rt_text.join", 3)
   }
   if (top) {
@@ -239,39 +244,62 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted
   ilist.finish(p)
 }
 
-function field(b: schema.Table, mut p: schema.Piece, mut wanted: string[], fields: int[], slot: int, j: int) {
+function field(b: schema.Table, mut p: schema.Piece, fields: int[], slot: int, j: int) {
   ilist.load(p, slot)
   ilist.number(p, layout.FIELDS + 8 * j)
   ilist.binary(p, "+")
   ilist.read(p)
-  show(p, wanted, b.byNode[fields[j]].ty)
+  show(p, b.byNode[fields[j]].ty)
 }
 
-function show(mut p: schema.Piece, mut wanted: string[], ty: string) {
+function show(mut p: schema.Piece, ty: string) {
   const shape = typekey.form(ty)
-  if (shape == typekey.INT || shape == typekey.BOOL) {
-    ilist.heap(p)
-    ilist.swap(p)
-    ilist.call(p, shape == typekey.INT ? "rt_num.text" : "rt_num.boolean", 2)
-  } else if (shape == typekey.NONE || shape == typekey.FUNCTION) {
+  if (shape == typekey.NONE || shape == typekey.FUNCTION) {
     ilist.drop(p)
     emitexpr.stringValue(p, ty)
+  } else if (typekey.primitive(ty)) {
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.call(p, shape == typekey.INT ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : "rt_text.quote", 2)
   } else {
-    want(wanted, ty)
     ilist.call(p, SHOW + ty, 1)
   }
 }
 
-function want(mut wanted: string[], ty: string) {
-  for (const each of wanted) {
-    if (each == ty) {
-      return
+function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
+  let pending = [ty]
+  let seen: Map<string, bool> = new Map()
+  for (let i = 0; i < pending.length; i += 1) {
+    const each = typekey.plain(t, b, pending[i])
+    const shape = typekey.form(each)
+    if (seen.has(each)) {
+      continue
+    }
+    seen.set(each, true)
+    if (shape == typekey.OPTIONAL) {
+      pending.push(typekey.base(each))
+    } else if (shape == typekey.LIST) {
+      pending.push(typekey.element(each))
+    } else if (shape == typekey.MAP) {
+      pending.push(typekey.value(each))
+    } else if (shape == typekey.NAMED) {
+      const decl = b.symbols.get(each)
+      if (decl == null) {
+        return false
+      }
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        for (const field of ast.armFields(t, arm)) {
+          pending.push(b.byNode[field].ty)
+        }
+      }
+    } else if (!typekey.primitive(each) || each == typekey.VOID) {
+      return false
     }
   }
-  wanted.push(ty)
+  return true
 }
 
-function shown(t: schema.Tree, b: schema.Table, mut wanted: string[], ty: string): schema.Piece {
+function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
   let p = piece(SHOW + ty, 1, 1)
   const shape = typekey.form(typekey.plain(t, b, ty))
   if (shape == typekey.OPTIONAL) {
@@ -284,7 +312,7 @@ function shown(t: schema.Tree, b: schema.Table, mut wanted: string[], ty: string
       ilist.binary(p, "+")
       ilist.read(p)
     }
-    show(p, wanted, typekey.base(ty))
+    show(p, typekey.base(ty))
     ilist.finish(p)
     ilist.here(p, absent)
     emitexpr.stringValue(p, "null")
@@ -292,15 +320,19 @@ function shown(t: schema.Tree, b: schema.Table, mut wanted: string[], ty: string
   } else if (shape == typekey.NAMED) {
     const decl = b.symbols.get(ty)
     if (decl != null) {
-      dispatch(t, b, p, wanted, [decl], 0, false)
+      dispatch(t, b, p, [decl], 0, false)
     }
+  } else if (shape == typekey.STRING) {
+    ilist.load(p, 0)
+    show(p, shape)
+    ilist.finish(p)
   } else {
-    sequence(p, wanted, ty, shape)
+    sequence(p, ty, shape)
   }
   return p
 }
 
-function sequence(mut p: schema.Piece, mut wanted: string[], ty: string, shape: string) {
+function sequence(mut p: schema.Piece, ty: string, shape: string) {
   const parts = ilist.temp(p)
   const i = ilist.temp(p)
   let items = 0
@@ -332,30 +364,23 @@ function sequence(mut p: schema.Piece, mut wanted: string[], ty: string, shape: 
   ilist.load(p, parts)
   ilist.load(p, items)
   ilist.load(p, i)
-  if (shape == typekey.STRING) {
-    const c = ilist.temp(p)
-    ilist.call(p, "rt_search.code", 2)
-    ilist.save(p, c)
-    escape(p, c)
-  } else {
+  ilist.call(p, "rt_list.get", 2)
+  if (shape == typekey.MAP) {
+    show(p, typekey.key(ty))
+    literal(p, ": ")
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.heap(p)
+    ilist.load(p, 0)
+    ilist.load(p, items)
+    ilist.load(p, i)
     ilist.call(p, "rt_list.get", 2)
-    if (shape == typekey.MAP) {
-      show(p, wanted, typekey.key(ty))
-      literal(p, ": ")
-      ilist.heap(p)
-      ilist.swap(p)
-      ilist.heap(p)
-      ilist.load(p, 0)
-      ilist.load(p, items)
-      ilist.load(p, i)
-      ilist.call(p, "rt_list.get", 2)
-      ilist.number(p, 0)
-      ilist.call(p, "rt_lookup.get", 4)
-      show(p, wanted, typekey.value(ty))
-      ilist.call(p, "rt_text.join", 3)
-    } else {
-      show(p, wanted, typekey.element(ty))
-    }
+    ilist.number(p, 0)
+    ilist.call(p, "rt_lookup.get", 4)
+    show(p, typekey.value(ty))
+    ilist.call(p, "rt_text.join", 3)
+  } else {
+    show(p, typekey.element(ty))
   }
   ilist.call(p, "rt_list.push", 3)
   ilist.drop(p)
@@ -365,71 +390,15 @@ function sequence(mut p: schema.Piece, mut wanted: string[], ty: string, shape: 
   ilist.save(p, i)
   ilist.jump(p, top)
   ilist.here(p, done)
-  const marks = shape == typekey.STRING ? "\"\"" : shape == typekey.MAP ? "{}" : "[]"
   ilist.heap(p)
-  emitexpr.stringValue(p, marks[0])
+  emitexpr.stringValue(p, shape == typekey.MAP ? "{" : "[")
   ilist.heap(p)
   ilist.load(p, parts)
-  emitexpr.stringValue(p, shape == typekey.STRING ? "" : ", ")
+  emitexpr.stringValue(p, ", ")
   ilist.call(p, "rt_sequence.join", 3)
   ilist.call(p, "rt_text.join", 3)
-  literal(p, marks[1])
+  literal(p, shape == typekey.MAP ? "}" : "]")
   ilist.finish(p)
-}
-
-function escape(mut p: schema.Piece, c: int) {
-  const joined = ilist.label(p)
-  const plain = ilist.label(p)
-  const codes = [10, 9, 13, 0, 34, 92]
-  const letters = "ntr0\"\\"
-  for (let k = 0; k < codes.length; k += 1) {
-    const next = ilist.label(p)
-    ilist.load(p, c)
-    ilist.number(p, codes[k])
-    ilist.binary(p, "==")
-    ilist.zero(p, next)
-    emitexpr.stringValue(p, "\\" + letters[k])
-    ilist.jump(p, joined)
-    ilist.here(p, next)
-  }
-  ilist.load(p, c)
-  ilist.number(p, 32)
-  ilist.binary(p, "<")
-  ilist.load(p, c)
-  ilist.number(p, 127)
-  ilist.binary(p, "==")
-  ilist.binary(p, "|")
-  ilist.zero(p, plain)
-  emitexpr.stringValue(p, "\\x")
-  nibble(p, c, 4)
-  nibble(p, c, 0)
-  ilist.jump(p, joined)
-  ilist.here(p, plain)
-  ilist.heap(p)
-  ilist.load(p, c)
-  ilist.call(p, "rt_search.character", 2)
-  ilist.here(p, joined)
-}
-
-function nibble(mut p: schema.Piece, c: int, shift: int) {
-  ilist.heap(p)
-  ilist.swap(p)
-  ilist.heap(p)
-  ilist.load(p, c)
-  ilist.number(p, shift)
-  ilist.binary(p, ">>")
-  ilist.number(p, 15)
-  ilist.binary(p, "&")
-  ilist.dup(p)
-  ilist.number(p, 9)
-  ilist.binary(p, ">")
-  ilist.number(p, 39)
-  ilist.binary(p, "*")
-  ilist.binary(p, "+")
-  ilist.number(p, 48)
-  ilist.binary(p, "+")
-  ilist.call(p, "rt_search.character", 2)
-  ilist.call(p, "rt_text.join", 3)
 }
 
 function literal(mut p: schema.Piece, text: string) {

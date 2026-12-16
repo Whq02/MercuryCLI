@@ -1,4 +1,4 @@
-function lower(t: schema.Tree, b: schema.Table, mut wanted: string[], mut functions: schema.Piece[]) {
+function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
   let named = 0
@@ -35,7 +35,7 @@ function lower(t: schema.Tree, b: schema.Table, mut wanted: string[], mut functi
       functions[i] = step(functions[i], codes, sizes)
     }
   }
-  functions.push(driver(t, b, wanted, codes, at(sizes, "main.main"), named))
+  functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
 }
 
 function waits(p: schema.Piece, codes: Map<string, int>): bool {
@@ -271,7 +271,7 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
   return q
 }
 
-function driver(t: schema.Tree, b: schema.Table, mut wanted: string[], codes: Map<string, int>, words: int, named: int): schema.Piece {
+function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words: int, named: int): schema.Piece {
   let q: schema.Piece = { name: "main.main", argc: 1, slots: 2, ops: [], labels: 0, breaks: [], continues: [], handlers: [], exits: [] }
   const top = ilist.label(q)
   const done = ilist.label(q)
@@ -305,6 +305,6 @@ function driver(t: schema.Tree, b: schema.Table, mut wanted: string[], codes: Ma
   ilist.save(q, 1)
   route(q, stops, 0, stops.length - 1)
   ilist.here(q, done)
-  jobemit.finish(t, b, wanted, q)
+  jobemit.finish(t, b, q)
   return q
 }
