@@ -2,6 +2,8 @@ type Connection = {
   fd: int,
   host: string,
   idle: int,
+  deadline: int,
+  totalDeadline: int,
   http: httpwire.Response,
   stream: events.Stream,
   status: string,
@@ -15,12 +17,16 @@ const HOST = "127.0.0.1"
 const RECEIVE = 65536
 const IDLE = 300000
 const CAP = 30000
+const LONGEST = 0x7fffffff
 
-function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+function request(port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses clock, network {
+  const limit = limitMs == 0 ? IDLE : limitMs < LONGEST ? limitMs : LONGEST
   let c: Connection = {
     fd: -1,
     host: `${HOST}:${port}`,
-    idle: limitMs == 0 ? IDLE : limitMs,
+    idle: limit,
+    deadline: clock.now() + limit,
+    totalDeadline: 0,
     http: httpwire.start(),
     stream: events.start(),
     status: "",
@@ -38,8 +44,9 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     stop(c, "invalid HTTP request")
     return c
   }
+  const left = c.deadline - clock.now()
   try {
-    c.fd = network.open(HOST, port, c.idle < CAP ? c.idle : CAP)
+    c.fd = network.open(HOST, port, left < CAP ? left : CAP)
     network.send(c.fd, message)
   } catch (e: network.TimedOut) {
     stop(c, `connecting to ${c.host} timed out`)
@@ -51,16 +58,22 @@ function request(port: int, method: string, path: string, headers: Map<string, s
   return c
 }
 
-function next(mut c: Connection): int[] uses network {
+function next(mut c: Connection): int[] uses clock, network {
   c.messages = []
   let body: int[] = []
   let r = c.http
   let stream = c.stream
   const shown = c.status
   while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
+    const now = clock.now()
+    const left = c.totalDeadline < now ? 0 : c.totalDeadline - now
+    let wait = r.status == "" ? c.deadline - now : c.idle
+    if (c.totalDeadline != 0 && left < wait) {
+      wait = left
+    }
     let wire: int[] = []
     try {
-      wire = network.receive(c.fd, RECEIVE, c.idle)
+      wire = network.receive(c.fd, RECEIVE, wait)
     } catch (e: network.TimedOut) {
       stop(c, `${c.host} timed out before the response completed`)
     } catch (e: network.Closed) {
