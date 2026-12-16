@@ -3,6 +3,55 @@ const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
 const LISTENER = 0x4000000000000000
 
+function pending(h: int): int {
+  const state = load(h + layout.SCREEN)
+  if (state == 0) {
+    return 0
+  }
+  const slot = load(state + 32)
+  store(state + 32, 0)
+  return slot
+}
+
+function discard(h: int): int {
+  const slot = pending(h)
+  if (slot != 0) {
+    rt_os.netClose(load(slot))
+  }
+  return 0
+}
+
+function prepare(h: int, host: int, port: int, limit: int): int {
+  discard(h)
+  const size = load(host + layout.LENGTH)
+  if (load(h + rt_job.JOURNAL) != 0 || limit < 1 || port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
+    return 0
+  }
+  const fd = rt_os.netOpen(h, host, port, limit < 1000 ? limit : 1000)
+  if (fd >= 0) {
+    const slot = rt_heap.alloc(h, 40)
+    store(slot, fd)
+    store(slot + 8, host)
+    store(slot + 16, port)
+    store(slot + 24, rt_clock.deadline(h, 15000))
+    store(rt_screen.state(h) + 32, slot)
+  }
+  return 0
+}
+
+function take(h: int, host: int, port: int, limit: int): int {
+  const slot = pending(h)
+  if (slot == 0) {
+    return -1
+  }
+  const fd = load(slot)
+  if (limit > 1 && load(slot + 16) == port && rt_text.compare(load(slot + 8), host) == 0 && rt_clock.remaining(h, load(slot + 24)) > 0 && rt_os.netRead(h, fd, slot + 32, 1, 1) == -110) {
+    return fd
+  }
+  rt_os.netClose(fd)
+  return -1
+}
+
 function open(h: int, host: int, port: int, limit: int): int {
   const size = load(host + layout.LENGTH)
   if (port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
@@ -10,6 +59,10 @@ function open(h: int, host: int, port: int, limit: int): int {
   }
   if (limit < 1) {
     return -110
+  }
+  const ready = take(h, host, port, limit)
+  if (ready >= 0) {
+    return rt_handles.open(h, ready)
   }
   const fd = rt_os.netOpen(h, host, port, limit < LONGEST ? limit : LONGEST)
   return fd < 0 ? fd : rt_handles.open(h, fd)

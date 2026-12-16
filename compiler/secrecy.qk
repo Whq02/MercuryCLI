@@ -173,7 +173,7 @@ function origin(target: string): int {
   if (target == "#secrets.random") {
     return DRAW
   }
-  return target == "#secrets.get" || target == "#secrets.env" || target == "#screen.readHidden" ? SECRET : 0
+  return target == "#secrets.get" || target == "#secrets.env" || target == "#screen.readHidden" || target == "#screen.readHiddenConnecting" ? SECRET : 0
 }
 
 function respells(t: schema.Tree, id: int): bool {

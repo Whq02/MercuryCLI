@@ -1,4 +1,4 @@
-const USAGE = "usage: mercury [--secrets DIR] [--allow-commands] chat RECORD MODEL\n       mercury [--secrets DIR] [--allow-commands] local RECORD [WIRE] MODEL PORT\n       mercury [--secrets DIR] login NAME"
+const USAGE = "usage: mercury [--secrets DIR] [--allow-commands] [--login NAME] [--say TEXT] chat RECORD MODEL\n       mercury [--secrets DIR] [--allow-commands] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       mercury [--secrets DIR] login NAME"
 
 function port(text: string): int {
   if (text.length == 0 || text.length > 5) {
@@ -42,8 +42,21 @@ function enroll(): bool uses files, screen {
 
 function main(argv: string[]): int uses files, shell, screen, network, clock, random, secrets {
   const allowCommands = argv.length > 0 && argv[0] == "--allow-commands"
-  const args = allowCommands ? argv.slice(1, argv.length) : argv
-  if (allowCommands && (args.length == 0 || (args[0] != "chat" && args[0] != "local"))) {
+  let first = allowCommands ? 1 : 0
+  const joining = first < argv.length && argv[first] == "--login"
+  if (joining) {
+    first += 2
+  }
+  const once = first < argv.length && argv[first] == "--say"
+  if (once) {
+    first += 2
+  }
+  if (first > argv.length || (once && argv[first - 1] == "")) {
+    screen.error(USAGE)
+    return 2
+  }
+  const args = argv.slice(first, argv.length)
+  if (first > 0 && (args.length == 0 || (args[0] != "chat" && args[0] != "local"))) {
     screen.error(USAGE)
     return 2
   }
@@ -51,6 +64,9 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (help || args.length == 1 && (args[0] == "--help" || args[0] == "-h")) {
     screen.print(USAGE)
     screen.print("Omit WIRE to use a registered model's protocol on loopback.")
+    screen.print("--login NAME saves a key at the hidden prompt and starts this chat. For chat, NAME must match the model's provider.")
+    screen.print("For local, --login saves the named sign-in separately. No key is sent to loopback.")
+    screen.print("--say TEXT sends one message and exits after the reply. Use a project folder and keep RECORD outside it.")
     screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
     screen.print("--allow-commands lets this chat run shell commands without asking. Use the same option when reopening the record.")
     screen.print("/image PATH attaches a project image to the next message. /image clears it.")
@@ -63,7 +79,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     if (!enroll()) {
       return 1
     }
-    return signin.save(args[1])
+    return signin.save(args[1], null)
   }
   const remote = args.length == 3 && args[0] == "chat"
   const local = (args.length == 4 || args.length == 5) && args[0] == "local"
@@ -84,9 +100,31 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.error("Use mercury local RECORD [WIRE] MODEL PORT for loopback models.")
     return 2
   }
+  const name = joining ? argv[allowCommands ? 2 : 1] : ""
+  if (joining) {
+    const account = signin.identify(name)
+    if (account == null) {
+      return 2
+    }
+    if (remote && (route.account(target) != account || (target.auth != "bearer" && target.auth != "x-api-key" && target.auth != "x-goog-api-key"))) {
+      screen.error("Choose the sign-in provider for this model.")
+      return 2
+    }
+  }
   if (!enroll()) {
     return 1
   }
-  const session = spawn chat.run(target, remote ? args[2] : target.model, allowCommands) record args[1]
+  if (joining) {
+    const saved = signin.save(name, target)
+    if (saved != 0) {
+      return saved
+    }
+  }
+  const selector = remote ? args[2] : target.model
+  if (once) {
+    const reply = spawn chat.once(target, selector, allowCommands, argv[first - 1]) record args[1]
+    return await reply
+  }
+  const session = spawn chat.run(target, selector, allowCommands) record args[1]
   return await session
 }

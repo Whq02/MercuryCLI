@@ -187,8 +187,19 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
 }
 
+function initial(selector: string): dialog.Request {
+  return { model: selector, instructions: INSTRUCTIONS, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
+}
+
+function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
+  let request = initial(selector)
+  let session: Session = { user: 0, model: 0 }
+  request.history.push({ role: "user", parts: [dialog.text(text)] })
+  return answer(target, request, session, allowCommands)
+}
+
 function run(target: route.Target, selector: string, allowCommands: bool): int uses files, shell, screen, network, clock, random, secrets {
-  let request: dialog.Request = { model: selector, instructions: INSTRUCTIONS, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
+  let request = initial(selector)
   let session: Session = { user: 0, model: 0 }
   let status = 0
   let pending: dialog.Part | null = null

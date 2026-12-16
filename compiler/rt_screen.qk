@@ -1,12 +1,19 @@
 const CHUNK = 65536
 
+function state(h: int): int {
+  let current = load(h + layout.SCREEN)
+  if (current == 0) {
+    current = rt_heap.alloc(h, 40)
+    store(h + layout.SCREEN, current)
+  }
+  return current
+}
+
 function line(h: int): int {
-  let state = load(h + layout.SCREEN)
-  if (state == 0) {
-    state = rt_heap.alloc(h, 32)
+  const state = rt_screen.state(h)
+  if (load(state + 16) == 0) {
     store(state + 16, CHUNK)
     store(state + 24, rt_heap.alloc(h, CHUNK))
-    store(h + layout.SCREEN, state)
   }
   let start = load(state)
   let end = load(state + 8)
@@ -55,14 +62,37 @@ function asking(h: int): int {
 }
 
 function secret(h: int): int {
+  const saved = hide(h)
+  return saved == 0 ? 0 : capture(h, saved)
+}
+
+function connecting(h: int, prompt: int, host: int, port: int, limit: int): int {
+  if (asking(h) == 0) {
+    return 0
+  }
+  const saved = hide(h)
+  if (saved == 0) {
+    return 0
+  }
+  rt_stream.line(h, 2, prompt)
+  rt_network.prepare(h, host, port, limit)
+  const value = capture(h, saved)
+  if (value == 0 || load(value + layout.LENGTH) == 0) {
+    rt_network.discard(h)
+  }
+  return rt_journal.named(h, rt_journal.TYPED, 0, rt_codec.issue(h, value))
+}
+
+function hide(h: int): int {
   const saved = rt_heap.alloc(h, 160)
   if (rt_os.shield(h) < 0 || rt_os.screen(0, saved, 0) < 0) {
     return 0
   }
+  return rt_os.screen(0, saved, 1) < 0 ? 0 : saved
+}
+
+function capture(h: int, saved: int): int {
   const bytes = rt_heap.alloc(h, CHUNK)
-  if (rt_os.screen(0, saved, 1) < 0) {
-    return 0
-  }
   const cell = saved + 152
   let size = 0
   let entered = false

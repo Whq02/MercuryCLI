@@ -20,7 +20,13 @@ function validate(name: string): bool uses screen {
   return identify(name) != null
 }
 
-door function save(name: string): int uses files, screen, secrets {
+let selected = ""
+
+door function preferred(id: string): bool {
+  return selected == id
+}
+
+door function save(name: string, target: route.Target | null): int uses files, screen, secrets, network {
   const id = identify(name)
   if (id == null) {
     return 2
@@ -31,8 +37,11 @@ door function save(name: string): int uses files, screen, secrets {
     screen.error("Mercury stores each key in a file only you can read, inside a folder only you can open.")
   }
   screen.error("This build does not isolate commands from the sign-in store. Do not enter a real key.")
-  screen.error("Input is hidden. Cancel to leave sign-in unchanged.")
-  const key = screen.readHidden()
+  const prompt = "Input is hidden. Cancel to leave sign-in unchanged."
+  if (target == null) {
+    screen.error(prompt)
+  }
+  const key = target == null ? screen.readHidden() : screen.readHiddenConnecting(prompt, target.host, target.port, 350)
   if (key == null) {
     screen.error("No key received. Type the key at a terminal. Sign-in unchanged.")
     return 1
@@ -54,6 +63,7 @@ door function save(name: string): int uses files, screen, secrets {
     screen.error("Cannot update the sign-in store.")
     return 1
   }
+  selected = id
   screen.error("Sign-in saved.")
   return 0
 }

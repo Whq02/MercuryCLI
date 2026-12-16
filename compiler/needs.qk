@@ -178,6 +178,9 @@ function opened(t: schema.Tree, b: schema.Table, id: int, callee: int): string[]
     return typekey.signature(b.byNode[t.nodes[id].kids[0]].ty).doors
   }
   if (callee < 0) {
+    if (doortable.called(t.doors, b.byNode[id].target).name == "screen.readHiddenConnecting") {
+      return ["screen", "network"]
+    }
     const need = doorFor(t, b.byNode[id].target)
     return need == "" ? [] : [need]
   }

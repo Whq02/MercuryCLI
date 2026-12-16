@@ -97,7 +97,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
     try {
       const name = variable(id)
       let key: string | null = null
-      if (name != null) {
+      if (name != null && !signin.preferred(id)) {
         key = secrets.env(name)
       }
       if (key == null) {
@@ -106,13 +106,11 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       if (key == null) {
         return problem("auth", `Sign in with mercury login ${loginName(id)}. Use the same --secrets directory as this chat.`)
       }
-      if (!signin.printable(key)) {
-        return problem("auth", "The selected key is empty or contains invalid characters.")
-      }
+      const value = key.split("\r").join("").split("\n").join("").split("\0").join("").trim()
       if (target.auth == "bearer") {
-        headers.set("authorization", `Bearer ${key}`)
+        headers.set("authorization", `Bearer ${value}`)
       } else {
-        headers.set(target.auth, key)
+        headers.set(target.auth, value)
       }
     } catch (e: secrets.Exposed) {
       return problem("auth", "The sign-in store is not private.")
@@ -135,8 +133,12 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       }
     }
   }
-  const reply = driver.finish(stream)
+  let reply = driver.finish(stream)
   driver.close(stream)
+  const fault = reply.fault
+  if (target.family != "local" && fault != null && fault.kind == "auth") {
+    reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
+  }
   if (newline) {
     screen.print("")
   }
