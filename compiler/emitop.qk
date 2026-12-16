@@ -276,7 +276,34 @@ function named(t: schema.Tree, id: int): bool {
 }
 
 function fixed(t: schema.Tree, id: int): bool {
-  return named(t, id) && (t.nodes[t.nodes[id].ref].tag == tag.CONST_DECL || t.nodes[t.nodes[id].ref].tag == tag.PARAM)
+  if (!named(t, id)) {
+    return false
+  }
+  const ref = t.nodes[id].ref
+  if (t.nodes[ref].tag == tag.CONST_DECL) {
+    return true
+  }
+  if (t.nodes[ref].tag != tag.PARAM) {
+    return false
+  }
+  for (let k = 0; k < t.nodes.length; k += 1) {
+    if (t.nodes[k].tag == tag.ASSIGN && writes(t, t.nodes[k].kids[0], ref)) {
+      return false
+    }
+  }
+  return true
+}
+
+function writes(t: schema.Tree, id: int, ref: int): bool {
+  if (t.nodes[id].tag == tag.NAME) {
+    return t.nodes[id].ref == ref
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && writes(t, kid, ref)) {
+      return true
+    }
+  }
+  return false
 }
 
 function number(t: schema.Tree, id: int, value: int): bool {
