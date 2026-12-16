@@ -10,20 +10,13 @@ function hash(data: int[], start: int, end: int): int[] {
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
   ]
   let state = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
-  let w: int[] = []
-  while (w.length < 64) {
-    w.push(0)
-  }
+  let w = k.slice(0, 64)
   let at = start
   while (end - at >= 64) {
     compress(state, w, k, data, at)
     at += 64
   }
-  let tail: int[] = []
-  while (at < end) {
-    tail.push(data[at])
-    at += 1
-  }
+  let tail = data.slice(at, end)
   tail.push(0x80)
   while (tail.length % 64 != 56) {
     tail.push(0)
@@ -41,17 +34,6 @@ function hash(data: int[], start: int, end: int): int[] {
 }
 
 function compress(mut state: int[], mut w: int[], k: int[], src: int[], at: int) {
-  for (let i = 0; i < 16; i += 1) {
-    const p = at + i * 4
-    w[i] = (src[p] << 24) | (src[p + 1] << 16) | (src[p + 2] << 8) | src[p + 3]
-  }
-  for (let j = 16; j < 64; j += 1) {
-    const w15 = w[j - 15]
-    const w2 = w[j - 2]
-    const x15 = w15 | (w15 << 32)
-    const x2 = w2 | (w2 << 32)
-    w[j] = (w[j - 16] + ((x15 >> 7) ^ (x15 >> 18) ^ (w15 >> 3)) + w[j - 7] + ((x2 >> 17) ^ (x2 >> 19) ^ (w2 >> 10))) & 0xffffffff
-  }
   let a = state[0]
   let b = state[1]
   let c = state[2]
@@ -60,19 +42,28 @@ function compress(mut state: int[], mut w: int[], k: int[], src: int[], at: int)
   let f = state[5]
   let g = state[6]
   let h = state[7]
+  let x = 0
+  let y = 0
   for (let r = 0; r < 64; r += 1) {
-    const ex = e | (e << 32)
-    const ax = a | (a << 32)
-    const t1 = h + ((ex >> 6) ^ (ex >> 11) ^ (ex >> 25)) + (g ^ (e & (f ^ g))) + k[r] + w[r]
-    const t2 = ((ax >> 2) ^ (ax >> 13) ^ (ax >> 22)) + ((a & b) | (c & (a | b)))
+    if (r < 16) {
+      x = at + 4 * r
+      w[r] = (src[x] << 24) | (src[x + 1] << 16) | (src[x + 2] << 8) | src[x + 3]
+    } else {
+      x = w[r - 2]
+      y = w[r - 15]
+      w[r] = (w[r - 16] + (((x * 0x100000001) >> 17) ^ ((x * 0x100000001) >> 19) ^ (x >> 10)) + w[r - 7] + (((y * 0x100000001) >> 7) ^ ((y * 0x100000001) >> 18) ^ (y >> 3))) & 0xffffffff
+    }
+    x = e | (e << 32)
+    y = h + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (g ^ (e & (f ^ g))) + k[r] + w[r]
+    x = a | (a << 32)
     h = g
     g = f
     f = e
-    e = (d + t1) & 0xffffffff
+    e = (d + y) & 0xffffffff
     d = c
     c = b
     b = a
-    a = (t1 + t2) & 0xffffffff
+    a = (y + ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((b & c) | (d & (b | c)))) & 0xffffffff
   }
   state[0] = (state[0] + a) & 0xffffffff
   state[1] = (state[1] + b) & 0xffffffff
