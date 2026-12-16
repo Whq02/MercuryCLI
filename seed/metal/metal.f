@@ -3,7 +3,7 @@
 :mtlabel #18 alloc !h G #2020 + q @h #10 + s @h G #2020 + s @h ;
 
 :mtlink
- !h !o @h q !a
+ !h !o @h #0 = [ #203 fail ] @h q !a
  @a [ @a out - #2 > #3ffffff & @o ~ emit R ]
  @h #8 + q !p out @h #8 + s
  @p [ out @p - #2 > @o ~ emit | @o emit ]
