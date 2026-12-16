@@ -111,6 +111,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   const joining = signin.claim()
   let account = ""
   let headers: Map<string, string> = new Map()
+  let sender = connectwire.empty()
   if (target.family != "local") {
     const bound = route.pick(request.model)
     if (bound == null || target.port != 443 || bound.port != target.port || bound.family != target.family || bound.variant != target.variant || bound.host != target.host || bound.path != target.path || bound.auth != target.auth || bound.model != target.model || bound.wire != target.wire) {
@@ -139,6 +140,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       if (target.auth == "bearer") {
         headers.set("authorization", `Bearer ${key}`)
       } else if (target.auth == "basic") {
+        sender = connectwire.client(files.target(), key, random.bytes(16))
         headers.set("authorization", `Basic ${key}-${key}`)
       } else {
         headers.set(target.auth, key)
@@ -147,7 +149,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       return problem("auth", e.why)
     }
   }
-  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE)
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender)
   let newline = false
   while (!stream.done && !acp.stopped()) {
     const batch = driver.next(stream)

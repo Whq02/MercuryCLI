@@ -27,15 +27,16 @@ type Stream = {
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool }
 
-function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int): Stream uses clock, network, random, secrets {
-  return begin(r, target, headers, limitMs, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target))
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, limitMs, sender, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target))
 }
 
-function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses clock, network, random, secrets {
-  return begin(r, target, new Map(), limitMs, same(route.local(target.wire, target.model, target.port), target))
+function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses files, clock, network, random, secrets {
+  const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
+  return begin(r, target, new Map(), limitMs, sender, same(route.local(target.wire, target.model, target.port), target))
 }
 
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, routed: bool): Stream uses clock, network, random, secrets {
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, routed: bool): Stream uses clock, network, random, secrets {
   let s: Stream = {
     done: false,
     target: target,
@@ -115,6 +116,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.fault = { kind: "bad_request", message: !routed ? "the route for this model was refused" : !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s
   }
+  const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
   if (target.wire == "duowire") {
     let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
     if (!socket.done) {
@@ -122,7 +124,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     }
     s.socket = socket
   } else if (local) {
-    s.loop = loophttp.request(target.port, "POST", target.path, wired, body, limitMs)
+    s.loop = loophttp.request(target.port, "POST", target.path, wired, payload, limitMs)
   } else {
     let joined = headers
     for (const name of wired.keys()) {
@@ -131,7 +133,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
         joined.set(name, value)
       }
     }
-    s.tls = secureio.request(target.host, "POST", target.path, joined, body, limitMs)
+    s.tls = secureio.request(target.host, "POST", target.path, joined, payload, limitMs)
   }
   return s
 }

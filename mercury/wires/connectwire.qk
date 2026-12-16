@@ -10,7 +10,26 @@ type Prompt = { source: int, texts: string[], calls: string[], images: string[],
 
 type Item = { kind: string, id: string, name: string, pieces: string[], size: int }
 
-type Stream = { held: int[], items: Item[], calls: int[], reason: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { held: int[], items: Item[], calls: int[], served: string, reason: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+
+type Client = { metadata: string, requestId: string }
+
+function empty(): Client {
+  return { metadata: "", requestId: "" }
+}
+
+function client(system: string, key: string, draw: int[]): Client {
+  const os = system.startsWith("windows-") ? "windows" : system.startsWith("macos-") ? "darwin" : "linux"
+  const credential = key.length == 0 ? "" : protobuf.message(3, key)
+  const metadata = protobuf.text(1, "devin-cli") + protobuf.text(2, VERSION) + credential + protobuf.text(4, "en") + protobuf.text(5, os) + protobuf.text(7, VERSION) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT)
+  let digits: string[] = []
+  for (let i = 0; i < draw.length; i += 1) {
+    if (i == 4 || i == 6 || i == 8 || i == 10) digits.push("-")
+    const byte = i == 6 ? (draw[i] & 15) | 64 : i == 8 ? (draw[i] & 63) | 128 : draw[i]
+    digits.push(HEX[byte >> 4] + HEX[byte & 15])
+  }
+  return { metadata: protobuf.message(1, metadata), requestId: protobuf.message(22, digits.join("")) }
+}
 
 function body(r: dialog.Request): string | null {
   if (r.effort != "") return null
@@ -66,7 +85,7 @@ function body(r: dialog.Request): string | null {
     }
   }
   const cascade = uuid(first.join("\0"))
-  let out: string[] = ["", protobuf.message(1, protobuf.text(1, "devin-cli") + protobuf.text(2, VERSION) + protobuf.text(4, "en") + protobuf.text(7, VERSION) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT))]
+  let out: string[] = []
   field(out, 2, r.instructions)
   for (let i = 0; i < prompts.length; i += 1) {
     const p = prompts[i]
@@ -97,10 +116,13 @@ function body(r: dialog.Request): string | null {
   field(out, 16, cascade)
   out.push(protobuf.varint(20, 1))
   field(out, 21, r.model)
-  field(out, 22, uuid(`${cascade}\0${prompts.length}\0${measure(out)}`))
-  const n = measure(out)
-  out[0] = String.fromCharCode(0) + String.fromCharCode((n >> 24) & 255) + String.fromCharCode((n >> 16) & 255) + String.fromCharCode((n >> 8) & 255) + String.fromCharCode(n & 255)
   return out.join("")
+}
+
+function frame(body: string, sender: Client): string {
+  const payload = sender.metadata + body + sender.requestId
+  const n = payload.length
+  return String.fromCharCode(0) + String.fromCharCode((n >> 24) & 255) + String.fromCharCode((n >> 16) & 255) + String.fromCharCode((n >> 8) & 255) + String.fromCharCode(n & 255) + payload
 }
 
 function pictured(media: string): bool {
@@ -171,7 +193,7 @@ function hexed(seed: string): string {
 }
 
 function start(): Stream {
-  return { held: [], items: [], calls: [], reason: 0, stop: "", done: false, usage: wirecore.unknown(), fault: null }
+  return { held: [], items: [], calls: [], served: "", reason: 0, stop: "", done: false, usage: wirecore.unknown(), fault: null }
 }
 
 function feed(mut state: Stream, chunk: int[]): dialog.Event[] {
@@ -219,6 +241,16 @@ function read(mut state: Stream, mut out: dialog.Event[], payload: string) {
   if (fields == null) {
     halt(state, out, "protocol")
     return
+  }
+  for (const f of fields) {
+    if (f.wire == 2 && f.field == 23 && f.data != "" && f.data != state.served) {
+      if (!protobuf.utf8(f.data)) {
+        halt(state, out, "protocol")
+        return
+      }
+      state.served = f.data
+      out.push(wirecore.event("served-model", -1, "", "", f.data))
+    }
   }
   for (const f of fields) {
     if (f.wire == 2 && (f.field == 3 || f.field == 9)) {

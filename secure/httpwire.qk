@@ -71,7 +71,7 @@ function frame(authority: string, method: string, path: string, headers: Map<str
 }
 
 function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): int[] | null {
-  if (address(authority) < 0 || (method != "POST" && (body != "" || method != "GET" && method != "DELETE")) || !target(path)) {
+  if (address(authority) < 0 || (method != "POST" && (body.length != 0 || method != "GET" && method != "DELETE")) || !target(path)) {
     return null
   }
   let seen: Map<string, bool> = new Map()
