@@ -116,6 +116,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], own: bool) {
   assembly.enter(a, p.name, p.labels)
   if (own && target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
+  if (own && p.name == "bytebuf.words" && p.argc == 2) { packed(a) }
   if (p.name == "rt_arena.clear" && p.argc == 2) {
     for (const zeroing of [0xd53b00f0, 0xf100121f, 0x54000261, 0xf240141f, 0x540000a0, 0xeb01001f, 0x540001e2, 0xf800841f, 0x17fffffb, 0xd1040030, 0xeb10001f, 0x54000148, 0xd50b7420, 0x91010011, 0xd50b7431, 0x91020011, 0xd50b7431, 0x91030011, 0xd50b7431, 0x91040000, 0x17fffff6]) { word(a, zeroing) }
   }
@@ -1146,6 +1147,12 @@ function exitGroup(mut a: schema.Code, status: int) {
   move(a, 0, status)
   move(a, 8, 94)
   word(a, 0xd4000001)
+}
+
+function packed(mut a: schema.Code) {
+  for (const w of [0xf9400010, 0xf9400211 | layout.SHARED << 7, 0xb5000491, 0xf9400210 | layout.FIELDS << 7, 0xf9400211 | layout.SHARED << 7, 0xb5000431, 0xf9400025 | layout.LENGTH << 7, 0xd343fca6, 0xf9400203 | layout.LENGTH << 7, 0x8b060462, 0x91000842, 0xf9000202 | layout.LENGTH << 7, 0xa9be07fe, 0xa90117e3, 0xaa1003e1, 0xaa1c03e0]) { word(a, w) }
+  call(a, "rt_list.room")
+  for (const w of [0xa94117e3, 0xa8c207fe, 0x8b030c03, 0xd343fca6, 0x91000021 | layout.TEXT << 10, 0xb40000e6, 0xf8408427, 0x2a0703f0, 0xd360fce7, 0xa8811c70, 0xd10004c6, 0x17fffffa, 0xf9400027, 0xd37d08a5, 0x92800010, 0x9ac52210, 0x8a3000e7, 0x2a0703f0, 0xd360fce7, 0xa9001c70, 0xd65f03c0]) { word(a, w) }
 }
 
 function sha256Blocks(mut a: schema.Code) {

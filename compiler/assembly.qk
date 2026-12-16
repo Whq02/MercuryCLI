@@ -125,19 +125,8 @@ function link(mut a: schema.Code, target: schema.Target) {
     for (const word of [0, 0, 1, 0, text.length, 0]) {
       a.words.push(word)
     }
-    const whole = text.length & -4
-    for (let i = 0; i < whole; i += 4) {
-      a.words.push(text.charCodeAt(i) | (text.charCodeAt(i + 1) << 8) | (text.charCodeAt(i + 2) << 16) | (text.charCodeAt(i + 3) << 24))
-    }
-    let last = 0
-    for (let i = text.length - 1; i >= whole; i -= 1) {
-      last = (last << 8) | text.charCodeAt(i)
-    }
-    a.words.push(last)
-    if ((whole & 4) == 0) {
-      a.words.push(0)
-    }
-    a.size += 24 + ((whole + 11) & -8)
+    bytebuf.words(a, text)
+    a.size += 32 + (text.length & -8)
   }
   const shift = target.start - targets.front(target)
   if (target.system == "windows") {

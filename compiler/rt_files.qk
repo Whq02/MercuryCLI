@@ -126,21 +126,14 @@ function program(h: int, path: int, list: int): int {
 }
 
 function words(h: int, path: int, list: int, size: int): int {
-  return image(h, path, list, size, 0)
-}
-
-function image(h: int, path: int, list: int, size: int, texts: int): int {
   const count = (size + 3) >> 2
   if (size < 0 || count > load(list + layout.LENGTH) || !rt_fileops.plain(path) || !rt_ospath.abroad(h, path, false)) {
     return rt_fail.stop(5)
   }
-  const job = rt_heap.alloc(h, 16)
-  store(job, list)
-  store(job + 8, texts)
-  return publish(h, path, 0x1ed, job, size, 2) < 0 ? rt_fail.stop(5) : 0
+  return publish(h, path, 0x1ed, list, size, 2) < 0 ? rt_fail.stop(5) : 0
 }
 
-function laid(h: int, fd: int, list: int, size: int, texts: int): int {
+function laid(h: int, fd: int, list: int, size: int): int {
   const buffer = rt_heap.spare(h, LAID)
   const words = load(list + layout.DATA)
   let failed = 0
@@ -162,36 +155,7 @@ function laid(h: int, fd: int, list: int, size: int, texts: int): int {
     failed = rt_stream.send(fd, buffer, part)
     done += part
   }
-  const strings = texts == 0 ? 0 : load(texts + layout.DATA)
-  const many = texts == 0 ? 0 : load(texts + layout.LENGTH)
-  let used = 0
-  for (let k = 0; failed == 0 && k < many; k += 1) {
-    const text = load(strings + 8 * k)
-    const length = load(text + layout.LENGTH)
-    const room = 24 + ((length + 8) & -8)
-    if (used + room > LAID) {
-      failed = rt_stream.send(fd, buffer, used)
-      used = 0
-    }
-    if (failed == 0 && room > LAID) {
-      store(buffer, 0)
-      store(buffer + 8, 1)
-      store(buffer + 16, length)
-      store(buffer + 24, 0)
-      failed = rt_stream.send(fd, buffer, 24)
-      failed = failed < 0 ? failed : rt_stream.send(fd, text + layout.TEXT, length)
-      failed = failed < 0 ? failed : rt_stream.send(fd, buffer + 24, room - 24 - length)
-    } else if (failed == 0) {
-      const at = buffer + used
-      store(at, 0)
-      store(at + 8, 1)
-      store(at + 16, length)
-      store(at + 24 + (length & -8), 0)
-      rt_bytes.copy(at + 24, text + layout.TEXT, length)
-      used += room
-    }
-  }
-  return failed == 0 && used > 0 ? rt_stream.send(fd, buffer, used) : failed
+  return failed
 }
 
 function publish(h: int, path: int, bits: int, from: int, size: int, form: int): int {
@@ -215,7 +179,7 @@ function publish(h: int, path: int, bits: int, from: int, size: int, form: int):
   if (fd < 0) {
     return fd
   }
-  const sent = form == 1 ? pack(h, fd, from, size) : form == 2 ? laid(h, fd, load(from), size, load(from + 8)) : rt_stream.send(fd, from, size)
+  const sent = form == 1 ? pack(h, fd, from, size) : form == 2 ? laid(h, fd, from, size) : rt_stream.send(fd, from, size)
   const made = sent < 0 ? sent : rt_os.mode(fd, bits)
   const sealed = made < 0 || form != 0 ? made : rt_os.jobSync(fd)
   const closed = rt_os.close(fd)
