@@ -57,7 +57,9 @@ function functionDecl(mut t: schema.Tree): int {
   }
   const spelling = written < 0 ? typekey.VOID : spell(t)
   const result = spelling == typekey.VOID ? -1 : ast.add(t, tag.TYPE_NAME, guarded ? typekey.BOOL : spelling, written, [])
-  if (guarded) {
+  if (guarded && spelling == typekey.VOID) {
+    diag.bad(t, written + 2, "give a value type after is, not void")
+  } else if (guarded) {
     t.nodes[result].kids.push(ast.add(t, tag.TYPE_NAME, spelling, written + 2, []))
   }
   const doors = doorList(t)

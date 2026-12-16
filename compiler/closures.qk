@@ -57,13 +57,20 @@ function result(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: in
   return ty
 }
 
+function arity(t: schema.Tree, mut b: schema.Table, id: int, count: int): bool {
+  if (t.nodes[t.nodes[id].kids[0]].kids.length == count) {
+    return true
+  }
+  diag.reject(t, b, id, `give the arrow ${count} parameters`)
+  return false
+}
+
 function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: string[], ty: string) {
-  const params = t.nodes[t.nodes[id].kids[0]].kids
-  const body = t.nodes[id].kids[1]
-  if (types.length != params.length) {
-    diag.reject(t, b, id, `give the arrow ${types.length} parameters`)
+  if (!arity(t, b, id, types.length)) {
     return
   }
+  const params = t.nodes[t.nodes[id].kids[0]].kids
+  const body = t.nodes[id].kids[1]
   let inner = s
   if (ast.isDoor(t, s.fn)) {
     for (const root of t.roots) {

@@ -67,6 +67,9 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 
 function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string, module: string, names: string[], mut bound: Map<string, string>): bool {
   const sig = typekey.signature(ty)
+  if (!closures.arity(t, b, id, sig.params.length)) {
+    return false
+  }
   let params: string[] = []
   for (const param of sig.params) {
     const known = canon(t, b, id, param, { module: module, given: bound, from: s.fn })
