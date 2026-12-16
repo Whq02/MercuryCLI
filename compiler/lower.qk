@@ -205,23 +205,30 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut want
 }
 
 function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted: string[], arm: int, decl: int, slot: int, top: bool) {
+  const fields = ast.armFields(t, arm)
+  const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
+  const pair = made && t.nodes[fields[0]].text == "0"
+  if (made && !pair) {
+    field(b, p, wanted, fields, slot, 1)
+    ilist.finish(p)
+    return
+  }
   if (top) {
     ilist.heap(p)
     ilist.number(p, 5)
     emitexpr.stringValue(p, t.nodes[decl].text)
   } else {
-    emitexpr.stringValue(p, "{")
+    emitexpr.stringValue(p, pair ? "[" : "{")
   }
-  const fields = ast.armFields(t, arm)
   for (let j = 0; j < fields.length; j += 1) {
-    literal(p, (j > 0 || top ? " " : "") + t.nodes[fields[j]].text + "=")
+    if (!pair) {
+      literal(p, (j > 0 || top ? " " : "") + t.nodes[fields[j]].text + "=")
+    } else if (j > 0) {
+      literal(p, ", ")
+    }
     ilist.heap(p)
     ilist.swap(p)
-    ilist.load(p, slot)
-    ilist.number(p, layout.FIELDS + 8 * j)
-    ilist.binary(p, "+")
-    ilist.read(p)
-    show(p, wanted, b.byNode[fields[j]].ty)
+    field(b, p, wanted, fields, slot, j)
     ilist.call(p, "rt_text.join", 3)
   }
   if (top) {
@@ -230,9 +237,17 @@ function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut wanted
     ilist.drop(p)
     ilist.number(p, 1)
   } else {
-    literal(p, "}")
+    literal(p, pair ? "]" : "}")
   }
   ilist.finish(p)
+}
+
+function field(b: schema.Table, mut p: schema.Piece, mut wanted: string[], fields: int[], slot: int, j: int) {
+  ilist.load(p, slot)
+  ilist.number(p, layout.FIELDS + 8 * j)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  show(p, wanted, b.byNode[fields[j]].ty)
 }
 
 function show(mut p: schema.Piece, mut wanted: string[], ty: string) {
