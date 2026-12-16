@@ -69,12 +69,9 @@ function regrow(h: int, list: int, old: int, size: int): int {
     store(h + layout.NEXT, next)
     return ptr
   }
-  let table = load(h + layout.FREE)
-  let out = table > 0 ? reuse(table, size) : 0
-  if (out == 0) {
-    out = alloc(h, size)
-  }
+  const out = spare(h, size)
   rt_bytes.copy(out, ptr, old)
+  let table = load(h + layout.FREE)
   if (table >= 0 && ptr != list + layout.ITEMS && old >= 16) {
     if (table == 0) {
       table = alloc(h, 264)
@@ -86,6 +83,12 @@ function regrow(h: int, list: int, old: int, size: int): int {
     file(table, ptr, old)
   }
   return out
+}
+
+function spare(h: int, size: int): int {
+  const table = load(h + layout.FREE)
+  const block = table > 0 ? reuse(table, size) : 0
+  return block != 0 ? block : alloc(h, size)
 }
 
 function reuse(table: int, size: int): int {

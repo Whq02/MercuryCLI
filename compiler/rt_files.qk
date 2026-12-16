@@ -141,7 +141,7 @@ function image(h: int, path: int, list: int, size: int, texts: int): int {
 }
 
 function laid(h: int, fd: int, list: int, size: int, texts: int): int {
-  const buffer = rt_heap.alloc(h, LAID)
+  const buffer = rt_heap.spare(h, LAID)
   const words = load(list + layout.DATA)
   let failed = 0
   let done = 0
