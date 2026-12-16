@@ -15,7 +15,6 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       return form.gives
     }
   }
-  t.nodes[id].target = forms[0].target
   refuse(t, b, id, forms)
   return forms[0].gives
 }

@@ -195,10 +195,12 @@ function since(t: schema.Tree, id: int): string {
 }
 
 function parsed(t: schema.Tree, id: int): int {
-  let call = id
   const decl = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
-  if (decl >= 0 && (t.nodes[decl].tag == tag.LET_DECL || t.nodes[decl].tag == tag.CONST_DECL) && t.nodes[decl].kids[0] < 0 && !tested(t, decl)) {
-    call = t.nodes[decl].kids[1]
+  let call = ast.initializer(t, decl, id)
+  if (call != id) {
+    if (t.nodes[decl].kids[0] >= 0 || tested(t, decl)) {
+      return -1
+    }
     while (t.nodes[call].tag == tag.CATCH) {
       call = t.nodes[call].kids[0]
     }

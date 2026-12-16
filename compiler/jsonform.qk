@@ -133,8 +133,8 @@ function at(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 
 function read(t: schema.Tree, b: schema.Table, id: int): bool {
   const ref = t.nodes[id].ref
-  const from = t.nodes[id].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL ? t.nodes[ref].kids[1] : id
-  const fn = from >= 0 && t.nodes[from].tag == tag.CALL ? t.nodes[from].ref : -1
+  const from = t.nodes[id].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL ? ast.initializer(t, ref, id) : id
+  const fn = t.nodes[from].tag == tag.CALL ? t.nodes[from].ref : -1
   return fn >= 0 && (fn == bindings.found(b, "json.field") || fn == bindings.found(b, "json.item"))
 }
 

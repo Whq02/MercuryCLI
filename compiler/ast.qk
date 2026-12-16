@@ -72,6 +72,11 @@ function typeDeclNullable(t: schema.Tree, id: int): bool {
   return kids[kids.length - 1] < 0
 }
 
+function initializer(t: schema.Tree, decl: int, fallback: int): int {
+  const value = decl >= 0 && (t.nodes[decl].tag == tag.CONST_DECL || t.nodes[decl].tag == tag.LET_DECL) ? t.nodes[decl].kids[1] : -1
+  return value < 0 ? fallback : value
+}
+
 function forOfSecond(t: schema.Tree, id: int): int {
   return t.nodes[id].kids.length > 2 ? t.nodes[id].kids[2] : -1
 }
