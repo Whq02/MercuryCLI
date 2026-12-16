@@ -3,11 +3,14 @@ type Socket = { tls: secureio.Connection | null, fd: int, wait: int, host: strin
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const LIMIT = 16777216
 const LOOPBACK = "127.0.0.1"
+const CAP = 30000
 
 function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool, fresh: int[]): Socket uses files, clock, network {
+  const began = clock.now()
   const key = fresh.length == 208 ? wirebase64.encode(fresh.slice(192, 208)) : ""
   const name = certnames.host(host)
   let s: Socket = { tls: null, fd: -1, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
+  const budget = s.wait < CAP ? s.wait : CAP
   if (key == "") {
     halt(s, "invalid WebSocket entropy")
   } else if (!local) {
@@ -16,17 +19,17 @@ function open(host: string, port: int, path: string, headers: Map<string, string
     halt(s, "invalid local WebSocket target")
   } else {
     try {
-      s.fd = network.open(LOOPBACK, port, s.wait < 30000 ? s.wait : 30000)
-      write(s, upgrade(`${LOOPBACK}:${port}`, path, headers, key))
+      s.fd = network.open(LOOPBACK, port, budget)
     } catch (e: network.TimedOut) {
       halt(s, `connecting to ${LOOPBACK}:${port} timed out`)
     } catch (e: network.Unreachable) {
       halt(s, `${LOOPBACK}:${port} is unreachable`)
     }
+    write(s, began + budget, upgrade(`${LOOPBACK}:${port}`, path, headers, key))
   }
   let head = ""
   while (!s.done && head.indexOf("\r\n\r\n") < 0 && s.input.length <= httpwire.LIMIT) {
-    for (const b of pull(s)) s.input.push(b)
+    for (const b of pull(s, began + s.wait)) s.input.push(b)
     head = httpwire.spell(s.input, 0, s.input.length, false)
   }
   const end = head.indexOf("\r\n\r\n")
@@ -89,11 +92,16 @@ function listed(value: string, word: string): bool {
   return found
 }
 
-function pull(mut s: Socket): int[] uses network {
+function pull(mut s: Socket, until: int): int[] uses clock, network {
   const t = s.tls
+  const wait = until - clock.now()
+  if (t == null && wait <= 0) {
+    halt(s, `${s.host} timed out before the WebSocket closed`)
+    return []
+  }
   if (t == null) {
     try {
-      const got = network.receive(s.fd, 65536, s.wait)
+      const got = network.receive(s.fd, 65536, wait)
       if (got.length == 0) halt(s, `${s.host} closed the connection before the WebSocket closed`)
       return got
     } catch (e: network.TimedOut) {
@@ -105,33 +113,41 @@ function pull(mut s: Socket): int[] uses network {
   }
   let c = t
   let data: int[] = []
-  while (!c.done && data.length == 0) {
-    const wire = secureio.take(c)
-    if (wire.length == 0) {
-      secureio.fill(c, c.silence)
-    } else {
-      const content = secureio.unwrap(c, wire)
-      if (content != null && content.kind == 21) {
-        secureio.stop(c, 0, "closed", `${c.host} closed TLS before the WebSocket closed`)
-      } else if (content != null) {
-        data = content.data
-      }
+  const wire = secureio.take(c)
+  if (wire.length == 0) {
+    secureio.fill(c, wait)
+  } else {
+    const content = secureio.unwrap(c, wire)
+    if (content != null && content.kind == 21) {
+      secureio.stop(c, 0, "closed", `${c.host} closed TLS before the WebSocket closed`)
+    } else if (content != null) {
+      data = content.data
     }
   }
   keep(s, c)
   return data
 }
 
-function write(mut s: Socket, data: int[]) uses network {
+function due(s: Socket): int uses clock {
+  return clock.now() + (s.wait < CAP ? s.wait : CAP)
+}
+
+function write(mut s: Socket, until: int, data: int[]) uses clock, network {
   const t = s.tls
+  const left = until - clock.now()
   if (s.done) return
   if (t != null) {
     let c = t
+    c.deadline = until
     secureio.send(c, data)
     keep(s, c)
+  } else if (left <= 0) {
+    halt(s, `${s.host} timed out while data was being sent`)
   } else {
     try {
-      network.send(s.fd, data)
+      network.send(s.fd, data, left)
+    } catch (e: network.TimedOut) {
+      halt(s, `${s.host} timed out while data was being sent`)
     } catch (e: network.Closed) {
       halt(s, `${s.host} closed the connection while data was being sent`)
     }
@@ -158,33 +174,37 @@ function keep(mut s: Socket, c: secureio.Connection) {
   s.error = c.error
 }
 
-function next(mut s: Socket): string[] uses network, random {
+function next(mut s: Socket): string[] uses clock, network, random {
   let found: string[] = []
   while (!s.done && found.length == 0) {
     found = decode(s)
     if (s.fault != 0 || s.code != 1006) {
       const code = s.fault != 0 ? s.fault : s.code
       const why = s.fault == 1007 ? "sent WebSocket text that is not UTF-8" : s.fault == 1009 ? "sent a WebSocket message over 16 MiB" : "broke the WebSocket framing rules"
-      if (!s.sent) write(s, frame(8, code == 1005 ? [] : [code >> 8, code & 255], random.bytes(4)))
+      const until = due(s)
+      if (!s.sent) write(s, until, frame(8, code == 1005 ? [] : [code >> 8, code & 255], random.bytes(4)))
       halt(s, s.fault == 0 ? "" : `${s.host} ${why}`)
     } else {
       const pongs = s.pongs
+      const until = due(s)
       s.pongs = []
-      for (const p of pongs) write(s, frame(10, p, random.bytes(4)))
+      for (const p of pongs) write(s, until, frame(10, p, random.bytes(4)))
       if (found.length == 0 && !s.done) {
-        for (const b of pull(s)) s.input.push(b)
+        for (const b of pull(s, clock.now() + s.wait)) s.input.push(b)
       }
     }
   }
   return found
 }
 
-function send(mut s: Socket, text: string) uses network, random {
-  write(s, frame(1, httpwire.bytes(text), random.bytes(4)))
+function send(mut s: Socket, text: string) uses clock, network, random {
+  const until = due(s)
+  write(s, until, frame(1, httpwire.bytes(text), random.bytes(4)))
 }
 
-function close(mut s: Socket) uses network, random {
-  if (!s.sent) write(s, frame(8, [3, 232], random.bytes(4)))
+function close(mut s: Socket) uses clock, network, random {
+  const until = due(s)
+  if (!s.sent) write(s, until, frame(8, [3, 232], random.bytes(4)))
   s.sent = true
   while (!s.done) next(s)
 }
