@@ -30,7 +30,7 @@ function expandLabel(bits: int, secret: int[], label: string, context: int[], le
 
 function handshake(bits: int, shared: int[], hash: int[]): Secrets | null {
   const n = hashLen(bits)
-  if (!valid(shared, 32) || !valid(hash, n)) {
+  if (!valid(shared, shared.length == 64 ? 64 : 32) || !valid(hash, n)) {
     return null
   }
   let zeros: int[] = []
@@ -79,7 +79,7 @@ function verify(bits: int, base: int[], hash: int[], received: int[]): bool {
 }
 
 function traffic(bits: int, secret: int[], keyLength: int): Keys | null {
-  if (!valid(secret, hashLen(bits)) || (keyLength != 16 && keyLength != 32)) {
+  if (!valid(secret, hashLen(bits)) || keyLength != 32) {
     return null
   }
   return { key: expandLabel(bits, secret, "key", [], keyLength), iv: expandLabel(bits, secret, "iv", [], 12) }
