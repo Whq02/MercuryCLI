@@ -180,6 +180,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - `math.max(a, b)` returns the larger integer. Module lookup uses the exact name first, then its lowercase form, so `Math.max` and `JSON.parse` work too.
 - The program consists of the named files in the folder containing `main` and its subfolders. Files named from outside it are libraries: they are checked, but unused declarations are omitted without complaint. File base names must be unique across the whole tree.
 - `quick --check PROGRAM.qk ...` checks a tree and writes nothing. A tree with no `main` is a library: every function in its named files counts as used.
+- `library/edit.qk` gives `edit.replace(text, old, value)`: `text` with its one exact occurrence of `old` replaced by `value`. It fails `edit.NoMatch` when `old` occurs nowhere and `edit.Ambiguous { first: int, second: int }`, the lines where the first two occurrences start, when it occurs again. Overlapping occurrences count, and an empty `old` is ambiguous.
 - A last `catch (e) { ... }` catches the remaining failures, keeping each payload. `catch { ... }` discards the binding. `fail e` raises the caught value again.
 - `screen.isTerminal()` tests standard output. `screen.readHidden()` reads a line from a terminal with echo off, or gives `null` without a terminal or on cancellation. It is never recorded.
 - A final `screen.readLine()` at end of input lets the job take more input next time. If a later call follows, replay sees the same end of input before it.
