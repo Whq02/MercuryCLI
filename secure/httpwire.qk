@@ -3,15 +3,18 @@ type Response = {
   error: string,
   done: bool,
   sse: bool,
+  code: int,
+  headers: Map<string, string>,
   stage: int,
   line: int[],
   cr: bool,
   room: int,
   heading: string,
-  code: int,
   minor: int,
   name: string,
   value: int[],
+  names: string[],
+  texts: string[],
   declared: int,
   chunked: int,
   media: string,
@@ -30,22 +33,35 @@ const END = 8
 const LIMIT = 65536
 const LARGEST = 0x7fffffffffffffff
 const CONTROLLED = " host content-length transfer-encoding connection keep-alive te trailer upgrade expect accept-encoding content-encoding "
+const LOCAL = " accept content-type user-agent anthropic-version anthropic-beta "
 
 function request(host: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
   const canonical = certnames.host(host)
-  if (canonical == null || (method != "GET" && method != "POST") || (method == "GET" && body != "") || !target(path)) {
+  if (canonical == null) {
+    return null
+  }
+  return frame(canonical, method, path, headers, body)
+}
+
+function local(port: int, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  return frame(`127.0.0.1:${port}`, method, path, headers, body)
+}
+
+function frame(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  const form = address(authority)
+  if (form < 0 || (method != "GET" && method != "POST") || (method == "GET" && body != "") || !target(path)) {
     return null
   }
   let seen: Map<string, bool> = new Map()
-  let lines: string[] = [`${method} ${path} HTTP/1.1`, `Host: ${canonical}`]
+  let lines: string[] = [`${method} ${path} HTTP/1.1`, `Host: ${authority}`]
   for (const key of headers.keys()) {
     const value = headers.get(key)
     const name = bytes(key)
-    const lower = spell(name, 0, name.length, true)
-    if (value == null || name.length == 0 || token(name, 0) != name.length || seen.has(lower) || CONTROLLED.indexOf(` ${lower} `) >= 0 || lower.startsWith("proxy-") || !clean(value)) {
+    const folded = spell(name, 0, name.length, true)
+    if (value == null || name.length == 0 || token(name, 0) != name.length || seen.has(folded) || CONTROLLED.indexOf(` ${folded} `) >= 0 || folded.startsWith("proxy-") || (form == 1 && LOCAL.indexOf(` ${folded} `) < 0 && !pinned(folded, value)) || !clean(value)) {
       return null
     }
-    seen.set(lower, true)
+    seen.set(folded, true)
     lines.push(`${key}: ${value}`)
   }
   if (!seen.has("user-agent")) {
@@ -57,6 +73,49 @@ function request(host: string, method: string, path: string, headers: Map<string
     lines.push(`Content-Length: ${body.length}`)
   }
   return bytes(lines.join("\r\n") + "\r\n\r\n" + body)
+}
+
+function pinned(name: string, value: string): bool {
+  return (name == "connect-protocol-version" && value == "1") || (name == "x-amz-target" && value == "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
+}
+
+function address(authority: string): int {
+  const colon = authority.indexOf(":")
+  const host = colon < 0 ? authority : authority.slice(0, colon)
+  if (colon >= 0 && !decimal(authority.slice(colon + 1, authority.length), 1, 65535)) {
+    return -1
+  }
+  const canonical = certnames.host(host)
+  if (canonical != null && canonical == host) {
+    return 0
+  }
+  let at = 0
+  for (let part = 0; part < 4; part += 1) {
+    let end = at
+    while (end < host.length && host[end] != ".") {
+      end += 1
+    }
+    if (!decimal(host.slice(at, end), 0, 255) || (part < 3) != (end < host.length)) {
+      return -1
+    }
+    at = end + 1
+  }
+  return 1
+}
+
+function decimal(text: string, low: int, high: int): bool {
+  if (text.length == 0 || text.length > 5 || (text.length > 1 && text[0] == "0")) {
+    return false
+  }
+  let value = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const d = text.charCodeAt(i) - 48
+    if (d < 0 || d > 9) {
+      return false
+    }
+    value = value * 10 + d
+  }
+  return value >= low && value <= high
 }
 
 function target(path: string): bool {
@@ -101,7 +160,7 @@ function bytes(text: string): int[] {
 }
 
 function start(): Response {
-  return { status: "", error: "", done: false, sse: false, stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", code: 0, minor: 0, name: "", value: [], declared: -1, chunked: -1, media: "", left: 0 }
+  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0 }
 }
 
 function feed(mut r: Response, data: int[]): int[] {
@@ -247,7 +306,9 @@ function field(mut r: Response, line: int[]) {
       r.error = "a line starts with whitespace where a field must start"
       return
     }
-    r.value = r.value.slice(0, tail(r.value, 0, r.value.length))
+    while (r.value.length > 0 && (r.value[r.value.length - 1] == 32 || r.value[r.value.length - 1] == 9)) {
+      r.value.pop()
+    }
     r.value.push(32)
     at = blank(line, 0)
   } else {
@@ -265,7 +326,7 @@ function field(mut r: Response, line: int[]) {
   }
   for (let i = at; i < line.length; i += 1) {
     if (!plain(line[i])) {
-      r.error = `the ${r.name} field holds a control byte`
+      r.error = "a response field holds a control byte"
       return
     }
     r.value.push(line[i])
@@ -281,6 +342,8 @@ function settle(mut r: Response) {
   if (name == "" || r.stage == TRAILER || r.code < 200) {
     return
   }
+  r.names.push(name)
+  r.texts.push(spell(value, 0, value.length, false))
   if (name == "content-length") {
     contentLength(r, value)
     return
@@ -310,7 +373,6 @@ function headed(mut r: Response) {
     r.error = "the server switched protocols, which this client never asks for"
   } else if (r.code < 200) {
     r.stage = STATUS
-    r.room = LIMIT
   } else if (r.chunked >= 0 && r.minor == 0) {
     r.error = "an HTTP/1.0 response carries Transfer-Encoding"
   } else if (r.chunked >= 0 && r.declared >= 0) {
@@ -318,6 +380,26 @@ function headed(mut r: Response) {
   } else if (r.chunked >= 0 && r.chunked != 1) {
     r.error = "the Transfer-Encoding is not exactly chunked"
   } else {
+    let index: Map<string, int> = new Map()
+    let groups: string[][] = []
+    for (let i = 0; i < r.names.length; i += 1) {
+      const at = index.get(r.names[i])
+      if (at == null) {
+        index.set(r.names[i], groups.length)
+        groups.push([r.texts[i]])
+      } else if (r.names[i] != "retry-after") {
+        groups[at].push(r.texts[i])
+      } else if (groups[at][0] != r.texts[i]) {
+        r.error = "the response carries conflicting Retry-After values"
+        return
+      }
+    }
+    for (const name of index.keys()) {
+      const at = index.get(name)
+      if (at != null) {
+        r.headers.set(name, groups[at].join(", "))
+      }
+    }
     r.stage = r.code == 204 || r.code == 304 || r.declared == 0 ? END : r.chunked == 1 ? SIZE : r.declared > 0 ? FIXED : CLOSE
     r.room = LIMIT
     r.left = r.declared
