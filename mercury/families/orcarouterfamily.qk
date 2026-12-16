@@ -14,7 +14,7 @@ function choose(model: string): route.Target | null {
     "kimi/kimi-k2.5", "kimi/kimi-k2.6", "minimax/minimax-m2.5-highspeed", "minimax/minimax-m2.7",
     "z-ai/glm-4.5", "z-ai/glm-4.5-air", "z-ai/glm-4.6", "z-ai/glm-4.7", "z-ai/glm-5", "z-ai/glm-5.1"]) {
     if (known == id) {
-      return { family: "orcarouter", wire: "completions", host: "api.orcarouter.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "low+medium+high" }
+      return { family: "orcarouter", wire: "completions", host: "api.orcarouter.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+low+medium+high" }
     }
   }
   return null
