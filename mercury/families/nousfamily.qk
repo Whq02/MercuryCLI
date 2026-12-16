@@ -11,7 +11,7 @@ function choose(model: string): route.Target | null {
     case "xiaomi/mimo-v2.6-pro": case "xiaomi/mimo-v2.6-flash": case "xiaomi/mimo-v2.6-pro-ultraspeed": case "tencent/hy4-preview":
     case "stepfun/step-3.7-flash": case "nvidia/nemotron-3-super-120b-a12b": case "meta/muse-spark-1.3": case "sakana/fugu-ultra":
     case "upstage/solar-pro4": case "amazon/ergo-1.0":
-      return { family: "nous", wire: "completions", host: "inference-api.nousresearch.com", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "max_tokens+noeffort" }
+      return { family: "nous", wire: "completions", host: "inference-api.nousresearch.com", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+max_tokens+noeffort" }
   }
   return null
 }
