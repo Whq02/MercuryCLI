@@ -48,21 +48,24 @@ function write(h: int, path: int, list: int, executable: int): int {
     return rt_fail.stop(5)
   }
   const count = load(list + rt_layout.LENGTH)
-  const words = load(list + rt_layout.DATA)
-  const buffer = rt_heap.alloc(h, CHUNK)
-  let done = 0
-  while (done < count) {
-    let part = 0
-    while (part < CHUNK && done < count) {
-      store8(buffer + part, load(words + 8 * done))
-      part += 1
-      done += 1
-    }
-    if (rt_stream.send(fd, buffer, part) != 0) {
-      return rt_fail.stop(5)
+  let failed = 0
+  if (executable == 0) {
+    failed = rt_stream.send(fd, list + rt_layout.TEXT, count)
+  } else {
+    const words = load(list + rt_layout.DATA)
+    const buffer = rt_heap.alloc(h, CHUNK)
+    let done = 0
+    while (failed == 0 && done < count) {
+      let part = 0
+      while (part < CHUNK && done < count) {
+        store8(buffer + part, load(words + 8 * done))
+        part += 1
+        done += 1
+      }
+      failed = rt_stream.send(fd, buffer, part)
     }
   }
-  if (rt_os.close(fd) != 0) {
+  if (failed != 0 || rt_os.close(fd) != 0) {
     return rt_fail.stop(5)
   }
   return 0
