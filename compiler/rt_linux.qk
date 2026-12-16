@@ -432,3 +432,19 @@ function finish(h: int, process: int): int {
 function roots(h: int, chain: int): int {
   return 0
 }
+
+function secretRoot(h: int): int {
+  return rt_posixstore.root(h)
+}
+
+function secretRead(h: int, dir: int, name: int): int {
+  return rt_posixstore.read(h, 1, dir, name)
+}
+
+function secretWrite(h: int, dir: int, name: int, value: int): int {
+  return rt_posixstore.write(h, 1, dir, name, value)
+}
+
+function secretRemove(h: int, dir: int, name: int): int {
+  return rt_posixstore.remove(h, 1, dir, name)
+}
