@@ -1,4 +1,4 @@
-type Unit = { at: int, size: int }
+type Unit = { at: int, end: int }
 
 function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string, from: int, to: int) uses files fails NotFound | Denied {
   let spaces: Map<string, string> = new Map()
@@ -20,7 +20,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       return
     }
     at += 1
-    units.set(name, { at: at, size: size })
+    units.set(name, { at: at, end: at + size })
     const system = spaces.get(name)
     const space = system == null ? name : system
     if (space != "") {
@@ -53,7 +53,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     const text = files.read(path)
     if (unit == null) {
       add(t, { name: name, path: path, text: text, supplied: true })
-    } else if (text.length == unit.size && text == data.slice(unit.at, unit.at + unit.size)) {
+    } else if (text.length == unit.end - unit.at && text == data.slice(unit.at, unit.end)) {
       kept.set(name, text)
     } else if (!privileged) {
       add(t, { name: name, path: path, text: text, supplied: true })
@@ -73,7 +73,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       if (file.name == "json" && face != null && !mentionsJson(t)) {
         t.files[i].text = face
       } else {
-        t.files[i].text = known == null ? data.slice(unit.at, unit.at + unit.size) : known
+        t.files[i].text = known == null ? data.slice(unit.at, unit.end) : known
       }
     }
   }
