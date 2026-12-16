@@ -3,15 +3,43 @@ function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signa
   if ((bits != 256 && bits != 384) || digest.length != h) {
     return false
   }
-  const m = bigfield.powmod(signature, exponent, modulus)
+  const m = bigfield.power(signature, exponent, modulus)
   if (m == null) {
     return false
   }
   const t = [0x00, 0x30, h + 0x11, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, h / 16 - 1, 0x05, 0x00, 0x04, h]
+  if (!padding(m, modulus.length, h + t.length)) {
+    return false
+  }
+  const tail = bigfield.octets(m, h + t.length)
   let diff = 0
-  for (let i = 0; i < m.length; i += 1) {
-    const j = i + h + 20 - m.length
-    diff = diff | m[i] ^ (i < 2 ? i : j < 0 ? 0xff : j < 20 ? t[j] : digest[j - 20])
+  for (let i = 0; i < t.length; i += 1) {
+    diff = diff | tail[i] ^ t[i]
+  }
+  for (let i = 0; i < h; i += 1) {
+    diff = diff | tail[t.length + i] ^ digest[i]
   }
   return diff == 0
+}
+
+function padding(m: int[], width: int, tail: int): bool {
+  const low = tail * 8
+  const high = width * 8 - 15
+  const first = low / bigfield.WORD
+  const last = high / bigfield.WORD
+  const shift = low % bigfield.WORD
+  if ((m[first] >> shift) != (bigfield.MASK >> shift) || m[last] != (1 << (high % bigfield.WORD)) - 1) {
+    return false
+  }
+  for (let i = first + 1; i < last; i += 1) {
+    if (m[i] != bigfield.MASK) {
+      return false
+    }
+  }
+  for (let i = last + 1; i < m.length; i += 1) {
+    if (m[i] != 0) {
+      return false
+    }
+  }
+  return true
 }

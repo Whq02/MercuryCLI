@@ -5,18 +5,18 @@ const SHIFT = 6
 const HALF = 29
 const HALF_MASK = 0x1fffffff
 
-function octets(w: int[], at: int, width: int): int[] {
+function octets(w: int[], width: int): int[] {
   let out: int[] = []
   let j = (8 * width - 1) / WORD
   let bits = 8 * width - j * WORD
-  let limb = w[at + j]
+  let limb = w[j]
   for (let i = 0; i < width; i += 1) {
     bits -= 8
     let prefix = 0
     if (bits < 0) {
       prefix = limb << (0 - bits)
       j -= 1
-      limb = w[at + j]
+      limb = w[j]
       bits += WORD
     }
     out.push((prefix | (limb >> bits)) & 255)
@@ -271,6 +271,11 @@ function multiply(mut w: int[], x: int, y: int, size: int, factor: int): int {
 }
 
 function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null {
+  const m = power(signature, exponent, modulus)
+  return m == null ? null : octets(m, modulus.length)
+}
+
+function power(signature: int[], exponent: int[], modulus: int[]): int[] | null {
   const width = modulus.length
   if (width < 256 || width > 1024 || signature.length != width || exponent.length == 0 || exponent.length > 4) {
     return null
@@ -342,5 +347,6 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
     w[j] = d & MASK
     carry = d >> WORD
   }
-  return octets(w, carry == 0 ? 0 : x, width)
+  const start = carry == 0 ? 0 : x
+  return w.slice(start, start + size)
 }
