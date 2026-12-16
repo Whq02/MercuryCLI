@@ -32,7 +32,7 @@ function want(mut t: schema.Tree, text: string): int {
 }
 
 function name(mut t: schema.Tree): int {
-  if (kind(t) != tokenkind.ID || " await break case catch const continue default else fail fails false for function if let new return spawn switch true try while ".indexOf(" " + text(t) + " ") >= 0) {
+  if (kind(t) != tokenkind.ID || reserved(text(t))) {
     diag.bad(t, t.cursor, `write a name instead of ${seen(t)}`)
   }
   return take(t)
@@ -78,4 +78,24 @@ function fresh(t: schema.Tree, token: schema.Token): bool {
 function sees(t: schema.Tree, word: string): bool {
   const token = t.tokens[t.cursor]
   return (token.kind == tokenkind.PUNCT || token.kind == tokenkind.ID) && token.text == word
+}
+
+function reserved(word: string): bool {
+  switch (word.length) {
+    case 2:
+      return word == "if"
+    case 3:
+      return word == "for" || word == "let" || word == "new" || word == "try"
+    case 4:
+      return word == "case" || word == "else" || word == "fail" || word == "true"
+    case 5:
+      return word == "await" || word == "break" || word == "catch" || word == "const" || word == "fails" || word == "false" || word == "spawn" || word == "while"
+    case 6:
+      return word == "return" || word == "switch"
+    case 7:
+      return word == "default"
+    case 8:
+      return word == "continue" || word == "function"
+  }
+  return false
 }
