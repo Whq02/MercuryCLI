@@ -38,5 +38,5 @@ function choose(model: string): route.Target | null {
   if (effort == "" || (flavor != "balanced" && flavor != "speed" && flavor != "price" && flavor != "eco" && flavor != "batch")) {
     return null
   }
-  return { family: "melious", wire: "completions", host: "api.melious.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: `max_tokens+${effort}` }
+  return { family: "melious", wire: "completions", host: "api.melious.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: `autotool+max_tokens+${effort}` }
 }
