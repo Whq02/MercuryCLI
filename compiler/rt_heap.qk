@@ -23,7 +23,7 @@ function begin(): int {
 
 function alloc(h: int, size: int): int {
   const at = load(h + layout.NEXT)
-  const next = at + ((size + 15) & -16)
+  const next = at + ((size + 7) & -8)
   if ((size | (load(h + layout.LIMIT) - next)) >= 0) {
     store(h + layout.NEXT, next)
     return at
@@ -32,7 +32,7 @@ function alloc(h: int, size: int): int {
 }
 
 function grow(h: int, size: int): int {
-  const need = (size + 15) & -16
+  const need = (size + 7) & -8
   if ((size | need) < 0) {
     return rt_fail.stop(4)
   }
@@ -52,7 +52,7 @@ function resize(h: int, ptr: int, old: int, size: int): int {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
   const next = (ptr + size + 15) & -16
-  if (((ptr + old + 15) & -16) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
+  if (((ptr + old + 7) & -8) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
     store(h + layout.NEXT, next)
     return ptr
   }
@@ -65,7 +65,7 @@ function regrow(h: int, list: int, old: int, size: int): int {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
   const next = (ptr + size + 15) & -16
-  if (((ptr + old + 15) & -16) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
+  if (((ptr + old + 7) & -8) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
     store(h + layout.NEXT, next)
     return ptr
   }
@@ -151,7 +151,7 @@ function rank(size: int): int {
 }
 
 function trim(h: int, ptr: int, old: int, size: int): int {
-  if (((ptr + old + 15) & -16) == load(h + layout.NEXT)) {
+  if (((ptr + old + 7) & -8) == load(h + layout.NEXT)) {
     store(h + layout.NEXT, (ptr + size + 15) & -16)
   }
   return ptr

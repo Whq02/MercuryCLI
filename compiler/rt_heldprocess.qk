@@ -156,7 +156,7 @@ function clean(text: int, stop: int): bool {
 
 function held(h: int, id: int): int {
   const native = rt_handles.held(h, id)
-  if (native >= 0 || (native & 15) != 0 || load(32 - native) != 0) {
+  if (native >= 0 || (native & 7) != 0 || load(32 - native) != 0) {
     return CLOSED
   }
   return -native

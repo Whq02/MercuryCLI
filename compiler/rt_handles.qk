@@ -60,7 +60,7 @@ function closeFrom(h: int, first: int): int {
     const data = load(table + layout.DATA)
     for (let i = first; i < load(table + layout.LENGTH); i += 1) {
       const native = load(data + i * 8)
-      if (native >= 0 || (native & 15) == 0) {
+      if (native >= 0 || (native & 7) == 0) {
         store(data + i * 8, CLOSED)
         if (native >= 0) {
           rt_network.shut(native)
@@ -91,7 +91,7 @@ function resume(h: int, token: int): int {
     const data = load(table + layout.DATA)
     for (let i = load(table + layout.LENGTH) - 1; i >= 0; i -= 1) {
       const native = load(data + i * 8)
-      if (native < 0 && (native & 15) == 0 && load(40 - native) == token) {
+      if (native < 0 && (native & 7) == 0 && load(40 - native) == token) {
         store(data + i * 8, CLOSED)
         return open(h, native)
       }
