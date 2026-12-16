@@ -1,0 +1,514 @@
+type Name = "text" | "paste" | "enter" | "tab" | "backspace" | "delete" | "insert" | "escape" |
+  "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" |
+  "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8" | "f9" | "f10" |
+  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "unknown"
+
+type Key = { name: Name, text: string, ctrl: bool, alt: bool, shift: bool }
+
+type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int }
+
+const PASTED = "\x1b[201~"
+const KEYPAD = "0123456789./*-+\r=,"
+const APPLICATION = "*+,-./0123456789"
+
+function start(limit: int): Reader {
+  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit }
+}
+
+function feed(mut r: Reader, bytes: string): Key[] {
+  return run(r, r.pending == "" ? bytes : r.pending + bytes, false)
+}
+
+function flush(mut r: Reader): Key[] {
+  return run(r, r.pending, true)
+}
+
+function run(mut r: Reader, s: string, ended: bool): Key[] {
+  let out: Key[] = []
+  let at = 0
+  while (at < s.length) {
+    if (r.pasting) {
+      const close = s.indexOf(PASTED, at)
+      const stop = close < 0 ? s.length - held(s, at) : close
+      keep(r, s, at, stop)
+      if (close < 0) {
+        at = stop
+        break
+      }
+      out.push(key("paste", paste.clean(r.pasted.join(""), r.limit), false, false, false))
+      r.pasting = false
+      r.pasted = []
+      r.size = 0
+      at = close + 6
+    } else {
+      let size = span(s, at)
+      if (size == 0) {
+        if (!ended) {
+          break
+        }
+        size = cut(s, at)
+      }
+      const k = decode(s, at, size)
+      at += size
+      if (k != null) {
+        if (k.name == "paste") {
+          r.pasting = true
+        } else {
+          out.push(k)
+        }
+      }
+    }
+  }
+  r.pending = at == 0 ? s : s.slice(at)
+  return out
+}
+
+function keep(mut r: Reader, s: string, from: int, to: int) {
+  const room = r.limit - r.size
+  const end = to - from <= room ? to : from + room + 1
+  if (end > from) {
+    r.pasted.push(from == 0 && end == s.length ? s : s.slice(from, end))
+    r.size += end - from
+  }
+}
+
+function held(s: string, at: int): int {
+  let i = s.length - 1
+  while (i >= at && i > s.length - 6) {
+    if (s.charCodeAt(i) == 27) {
+      return opens(s, i) ? s.length - i : 0
+    }
+    i -= 1
+  }
+  return 0
+}
+
+function opens(s: string, from: int): bool {
+  const marker = PASTED
+  for (let i = from; i < s.length; i += 1) {
+    if (s.charCodeAt(i) != marker.charCodeAt(i - from)) {
+      return false
+    }
+  }
+  return true
+}
+
+function span(s: string, at: int): int {
+  const b = s.charCodeAt(at)
+  if (b >= 0x80) {
+    const end = utf8.next(s, at)
+    return end == s.length && utf8.pending(s) > 0 ? 0 : end - at
+  }
+  if (b != 27) {
+    return 1
+  }
+  if (at + 1 == s.length) {
+    return 0
+  }
+  const c = s.charCodeAt(at + 1)
+  if (c == 91) {
+    return bracket(s, at)
+  }
+  if (c == 79) {
+    return shifted(s, at)
+  }
+  if (c == 93 || c == 80 || c == 95) {
+    return strung(s, at)
+  }
+  if (c == 27) {
+    if (at + 2 == s.length) {
+      return 0
+    }
+    const d = s.charCodeAt(at + 2)
+    if (d != 91 && d != 79) {
+      return 1
+    }
+  }
+  const inner = span(s, at + 1)
+  return inner == 0 ? 0 : inner + 1
+}
+
+function bracket(s: string, at: int): int {
+  let i = at + 2
+  if (i < s.length && s.charCodeAt(i) == 91) {
+    if (i + 1 == s.length) {
+      return 0
+    }
+    const f = s.charCodeAt(i + 1)
+    return f >= 65 && f <= 69 ? 4 : 2
+  }
+  while (i < s.length) {
+    const c = s.charCodeAt(i)
+    if (c >= 64 && c <= 126) {
+      return i + 1 - at
+    }
+    if (c < 32 || c > 63) {
+      return 2
+    }
+    i += 1
+  }
+  return 0
+}
+
+function shifted(s: string, at: int): int {
+  let i = at + 2
+  while (i < s.length) {
+    const c = s.charCodeAt(i)
+    if (c >= 64 && c <= 126) {
+      return i + 1 - at
+    }
+    if (c < 48 || c > 57) {
+      return 2
+    }
+    i += 1
+  }
+  return 0
+}
+
+function strung(s: string, at: int): int {
+  for (let i = at + 2; i < s.length; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c == 7) {
+      return i + 1 - at
+    }
+    if (c == 27) {
+      if (i + 1 == s.length) {
+        return 0
+      }
+      return s.charCodeAt(i + 1) == 92 ? i + 2 - at : 2
+    }
+    if (c < 32) {
+      return 2
+    }
+  }
+  return 0
+}
+
+function cut(s: string, at: int): int {
+  if (s.charCodeAt(at) != 27) {
+    return s.length - at
+  }
+  if (at + 1 == s.length || s.charCodeAt(at + 1) == 27) {
+    return 1
+  }
+  const c = s.charCodeAt(at + 1)
+  if (c == 91 && s.charCodeAt(s.length - 1) == 36 && numeric(s, at + 2, s.length - 1)) {
+    return s.length - at
+  }
+  return c == 91 || c == 79 || c == 93 || c == 80 || c == 95 ? 2 : s.length - at
+}
+
+function numeric(s: string, from: int, to: int): bool {
+  for (let i = from; i < to; i += 1) {
+    if (s.charCodeAt(i) < 48 || s.charCodeAt(i) > 57) {
+      return false
+    }
+  }
+  return to > from
+}
+
+function decode(s: string, at: int, size: int): Key | null {
+  const b = s.charCodeAt(at)
+  if (b == 27) {
+    return escaped(s, at, size)
+  }
+  if (b < 32 || b == 127) {
+    return control(b)
+  }
+  if (b < 128) {
+    return key("text", s.slice(at, at + 1), false, false, false)
+  }
+  return key("text", utf8.point(s, at) == 0xfffd ? "\ufffd" : s.slice(at, at + size), false, false, false)
+}
+
+function escaped(s: string, at: int, size: int): Key | null {
+  if (size == 1) {
+    return key("escape", "", false, false, false)
+  }
+  const c = s.charCodeAt(at + 1)
+  if (size > 2 && c == 91) {
+    return csi(s, at, size)
+  }
+  if (size > 2 && c == 79) {
+    return ss3(s, at, size)
+  }
+  if (size > 2 && (c == 93 || c == 80 || c == 95)) {
+    return unknown(s, at, size)
+  }
+  const inner = decode(s, at + 1, size - 1)
+  if (inner == null) {
+    return null
+  }
+  if (inner.name == "text") {
+    return typed(inner.text, inner.ctrl, true, inner.shift)
+  }
+  return { ...inner, alt: true }
+}
+
+function control(b: int): Key {
+  if (b == 13) {
+    return key("enter", "", false, false, false)
+  }
+  if (b == 9) {
+    return key("tab", "", false, false, false)
+  }
+  if (b == 127) {
+    return key("backspace", "", false, false, false)
+  }
+  if (b == 0) {
+    return key("text", " ", true, false, false)
+  }
+  return key("text", String.fromCharCode(b < 27 ? b + 96 : b + 64), true, false, false)
+}
+
+function csi(s: string, at: int, size: int): Key | null {
+  const end = at + size - 1
+  const last = s.charCodeAt(end)
+  if (s.charCodeAt(at + 2) == 91) {
+    return key(fkey(last - 64), "", false, false, false)
+  }
+  for (let i = at + 2; i < end; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c < 48 || c > 59) {
+      return unknown(s, at, size)
+    }
+  }
+  if (released(s, at + 2, end)) {
+    return null
+  }
+  const p = parameters(s, at + 2, end)
+  const m = p.length > 1 ? p[1] : 1
+  if (last == 126 || last == 36 || last == 94 || last == 64) {
+    return tilde(s, at, size, p, last == 36 ? 2 : last == 94 ? 5 : last == 64 ? 6 : m)
+  }
+  if (last >= 97 && last <= 100) {
+    return { ...lettered(s, at, size, last - 32, m), shift: true }
+  }
+  if (last == 117) {
+    return coded(s, at, size, p.length > 0 ? p[0] : -1, m)
+  }
+  if (last == 90) {
+    return { ...modified("tab", "", m), shift: true }
+  }
+  if (last == 82 && p.length > 0) {
+    return unknown(s, at, size)
+  }
+  return lettered(s, at, size, last, m)
+}
+
+function ss3(s: string, at: int, size: int): Key {
+  const last = s.charCodeAt(at + size - 1)
+  const m = size > 3 ? digits(s, at + 2, at + size - 1) : 1
+  if (last == 77) {
+    return modified("enter", "", m)
+  }
+  if (last >= 106 && last <= 121 || last == 88) {
+    const k = modified("text", last == 88 ? "=" : APPLICATION.slice(last - 106, last - 105), m)
+    return typed(k.text, k.ctrl, k.alt, k.shift)
+  }
+  if (last >= 97 && last <= 100) {
+    return { ...lettered(s, at, size, last - 32, m), ctrl: true }
+  }
+  return lettered(s, at, size, last, m)
+}
+
+function lettered(s: string, at: int, size: int, last: int, m: int): Key {
+  const name = letter(last)
+  return name == "unknown" ? unknown(s, at, size) : modified(name, "", m)
+}
+
+function letter(c: int): Name {
+  switch (c) {
+    case 65:
+      return "up"
+    case 66:
+      return "down"
+    case 67:
+      return "right"
+    case 68:
+      return "left"
+    case 70:
+      return "end"
+    case 72:
+      return "home"
+    case 80:
+      return "f1"
+    case 81:
+      return "f2"
+    case 82:
+      return "f3"
+    case 83:
+      return "f4"
+  }
+  return "unknown"
+}
+
+function tilde(s: string, at: int, size: int, p: int[], m: int): Key | null {
+  const n = p.length > 0 ? p[0] : -1
+  if (n == 200) {
+    return key("paste", "", false, false, false)
+  }
+  if (n == 201) {
+    return null
+  }
+  if (n == 27 && p.length > 2) {
+    return coded(s, at, size, p[2], m)
+  }
+  const name = numbered(n)
+  return name == "unknown" ? unknown(s, at, size) : modified(name, "", m)
+}
+
+function numbered(n: int): Name {
+  if (n == 1 || n == 7) {
+    return "home"
+  }
+  if (n == 4 || n == 8) {
+    return "end"
+  }
+  if (n == 2) {
+    return "insert"
+  }
+  if (n == 3) {
+    return "delete"
+  }
+  if (n == 5) {
+    return "pageup"
+  }
+  if (n == 6) {
+    return "pagedown"
+  }
+  if (n >= 11 && n <= 15) {
+    return fkey(n - 10)
+  }
+  if (n >= 17 && n <= 21) {
+    return fkey(n - 11)
+  }
+  if (n >= 23 && n <= 26) {
+    return fkey(n - 12)
+  }
+  if (n == 28 || n == 29) {
+    return fkey(n - 13)
+  }
+  if (n >= 31 && n <= 34) {
+    return fkey(n - 14)
+  }
+  return "unknown"
+}
+
+function coded(s: string, at: int, size: int, code: int, m: int): Key | null {
+  if (code == 13 || code == 57414) {
+    return modified("enter", "", m)
+  }
+  if (code == 9) {
+    return modified("tab", "", m)
+  }
+  if (code == 27) {
+    return modified("escape", "", m)
+  }
+  if (code == 127) {
+    return modified("backspace", "", m)
+  }
+  if (code >= 57399 && code <= 57416) {
+    const k = modified("text", KEYPAD.slice(code - 57399, code - 57398), m)
+    return typed(k.text, k.ctrl, k.alt, k.shift)
+  }
+  if (code >= 57417 && code <= 57426) {
+    return modified(pad(code - 57417), "", m)
+  }
+  if (code >= 57376 && code <= 57383) {
+    return modified(fkey(code - 57363), "", m)
+  }
+  if (code >= 57358 && code <= 57362 || code >= 57441 && code <= 57454) {
+    return null
+  }
+  if (code < 32 || code >= 127 && code < 160 || code >= 57344 && code <= 63743) {
+    return unknown(s, at, size)
+  }
+  try {
+    const k = modified("text", utf8.char(code), m)
+    return typed(k.text, k.ctrl, k.alt, k.shift)
+  } catch (e: utf8.BadScalar) {
+    return unknown(s, at, size)
+  }
+}
+
+function pad(i: int): Name {
+  const names: Name[] = ["left", "right", "up", "down", "pageup", "pagedown", "home", "end", "insert", "delete"]
+  return names[i]
+}
+
+function fkey(i: int): Name {
+  const names: Name[] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20"]
+  return names[i - 1]
+}
+
+function typed(text: string, ctrl: bool, alt: bool, shift: bool): Key {
+  if (text.length == 1) {
+    const c = text.charCodeAt(0)
+    if ((ctrl || alt) && c >= 65 && c <= 90) {
+      return key("text", String.fromCharCode(c + 32), ctrl, alt, true)
+    }
+    if (shift && !ctrl && !alt && c >= 97 && c <= 122) {
+      return key("text", String.fromCharCode(c - 32), false, false, true)
+    }
+  }
+  return key("text", text, ctrl, alt, shift)
+}
+
+function modified(name: Name, text: string, m: int): Key {
+  const bits = m > 1 ? m - 1 : 0
+  return key(name, text, (bits & 4) != 0, (bits & 2) != 0, (bits & 1) != 0)
+}
+
+function key(name: Name, text: string, ctrl: bool, alt: bool, shift: bool): Key {
+  return { name: name, text: text, ctrl: ctrl, alt: alt, shift: shift }
+}
+
+function unknown(s: string, at: int, size: int): Key {
+  return key("unknown", s.slice(at, at + size), false, false, false)
+}
+
+function parameters(s: string, from: int, to: int): int[] {
+  let out: int[] = []
+  let value = -1
+  let sub = false
+  for (let i = from; i < to; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c == 59) {
+      out.push(value)
+      value = -1
+      sub = false
+    } else if (c == 58) {
+      sub = true
+    } else if (!sub) {
+      value = (value < 0 ? 0 : value) * 10 + c - 48
+    }
+  }
+  if (to > from) {
+    out.push(value)
+  }
+  return out
+}
+
+function released(s: string, from: int, to: int): bool {
+  let field = 0
+  for (let i = from; i < to; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c == 59) {
+      field += 1
+    } else if (c == 58 && field == 1) {
+      return digits(s, i + 1, to) == 3
+    }
+  }
+  return false
+}
+
+function digits(s: string, from: int, to: int): int {
+  let value = 0
+  let i = from
+  while (i < to && s.charCodeAt(i) >= 48 && s.charCodeAt(i) <= 57) {
+    value = value * 10 + s.charCodeAt(i) - 48
+    i += 1
+  }
+  return value
+}
