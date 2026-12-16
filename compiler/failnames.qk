@@ -24,7 +24,7 @@ function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spe
   }
   opened.set(key, true)
   for (const arm of ast.typeDeclArms(t, decl)) {
-    const member = ast.fieldTypeNode(t, ast.armFields(t, arm)[1])
+    const member = t.nodes[t.nodes[arm].kids[1]].kids[0]
     gather(t, b, user, bindings.moduleOf(t, decl), t.nodes[member].text, found, opened)
   }
 }
@@ -42,7 +42,7 @@ function union(t: schema.Tree, decl: int): bool {
 }
 
 function wrapped(t: schema.Tree, arm: int): bool {
-  const fields = ast.armFields(t, arm)
+  const fields = t.nodes[arm].kids
   return t.nodes[arm].tag == tag.ARM && fields.length == 2 && t.nodes[fields[0]].tok == t.nodes[arm].tok
 }
 
@@ -70,7 +70,7 @@ function declare(mut t: schema.Tree, mut b: schema.Table) {
         const key = typekey.named(module, name)
         if (name.indexOf(".") < 0 && !b.symbols.has(key) && typekey.failures(b, module, name).length == 1 && typekey.qualifiedName(t, b, module, name) == key) {
           const tok = t.nodes[listed].tok
-          const decl = ast.makeTypeDecl(t, tok, name, [ast.makeArm(t, tok, [])])
+          const decl = ast.add(t, tag.TYPE_DECL, name, tok, [ast.add(t, tag.ARM, "", tok, [])])
           t.roots.push(decl)
           b.symbols.set(key, decl)
         }

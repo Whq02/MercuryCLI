@@ -2,10 +2,10 @@ function check(t: schema.Tree, mut b: schema.Table) {
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
       let allowed: Map<string, bool> = new Map()
-      for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, root))) {
+      for (const door of t.nodes[t.nodes[root].kids[2]].kids) {
         allowed.set(t.nodes[door].text, true)
       }
-      if (ast.doorsDoorNames(t, ast.fnDoors(t, root)).length > 0) {
+      if (t.nodes[t.nodes[root].kids[2]].kids.length > 0) {
         allowed.set("rt_job.Interrupted", true)
       }
       if (!declarations.entry(t, root)) {
@@ -13,7 +13,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
           allowed.set(key, true)
         }
       }
-      walk(t, b, root, allowed, ast.fnBody(t, root))
+      walk(t, b, root, allowed, t.nodes[root].kids[3])
     }
   }
 }
@@ -30,14 +30,14 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
         inner.set(key, true)
       }
     }
-    walk(t, b, fn, inner, ast.tryStmtBody(t, id))
+    walk(t, b, fn, inner, t.nodes[id].kids[0])
     for (const handler of ast.tryStmtHandlers(t, id)) {
       walk(t, b, fn, allowed, ast.catchBody(t, handler))
     }
     return
   }
   if (spawns(t, id)) {
-    const call = ast.unaryOperand(t, id)
+    const call = t.nodes[id].kids[0]
     inspect(t, b, fn, allowed, call, b.byNode[call].ref)
     for (const kid of launched(t, id)) {
       walk(t, b, fn, allowed, kid)
@@ -66,7 +66,7 @@ function raised(t: schema.Tree, mut b: schema.Table, id: int, mut found: Map<str
   }
   if (t.nodes[id].tag == tag.TRY_STMT) {
     let inner: Map<string, bool> = new Map()
-    raised(t, b, ast.tryStmtBody(t, id), inner)
+    raised(t, b, t.nodes[id].kids[0], inner)
     for (const handler of ast.tryStmtHandlers(t, id)) {
       for (const key of typekey.members(b.byNode[handler].ty)) {
         inner.delete(key)
@@ -102,7 +102,7 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
     return typekey.members(b.byNode[id].ty)
   }
   if (awaits(t, id)) {
-    return jobtypes.failures(b.byNode[ast.unaryOperand(t, id)].ty)
+    return jobtypes.failures(b.byNode[t.nodes[id].kids[0]].ty)
   }
   let found: string[] = []
   const callee = b.byNode[id].ref
@@ -120,7 +120,7 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
 function failures(t: schema.Tree, b: schema.Table, fn: int): string[] {
   let found: string[] = []
   let shellDoor = false
-  for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
+  for (const door of t.nodes[t.nodes[fn].kids[2]].kids) {
     if (t.nodes[door].text == "shell") {
       shellDoor = true
     }
@@ -149,7 +149,7 @@ function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<stri
   } else if (runtime(t, callee) && !runtime(t, fn)) {
     diag.reject(t, b, id, `call ${b.byNode[callee].target} only from rt_ files`)
   } else {
-    for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, callee))) {
+    for (const door of t.nodes[t.nodes[callee].kids[2]].kids) {
       demand(t, b, fn, allowed, id, t.nodes[door].text)
     }
   }
@@ -170,7 +170,7 @@ function doorFor(target: string): string {
 
 function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, door: string) {
   if (!allowed.has(door)) {
-    diag.reject(t, b, id, remedy(t, fn, "uses", ast.doorsDoorNames(t, ast.fnDoors(t, fn)).length, door))
+    diag.reject(t, b, id, remedy(t, fn, "uses", t.nodes[t.nodes[fn].kids[2]].kids.length, door))
   }
 }
 
@@ -201,53 +201,53 @@ function remedy(t: schema.Tree, fn: int, clause: string, listed: int, word: stri
 function parts(t: schema.Tree, id: int): int[] {
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
-      return ast.blockStatements(t, id)
+      return t.nodes[id].kids
     case tag.LET_DECL:
-      return [ast.letDeclValue(t, id)]
+      return [t.nodes[id].kids[1]]
     case tag.CONST_DECL:
-      return [ast.constDeclValue(t, id)]
+      return [t.nodes[id].kids[1]]
     case tag.ASSIGN:
-      return [ast.assignDestination(t, id), ast.assignValue(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
     case tag.IF_STMT:
-      return [ast.ifStmtCondition(t, id), ast.ifStmtThenBody(t, id), ast.ifStmtElseBody(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1], t.nodes[id].kids[2]]
     case tag.WHILE_STMT:
-      return [ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
     case tag.FOR_STMT:
-      return [ast.forStmtInit(t, id), ast.forStmtCondition(t, id), ast.forStmtStep(t, id), ast.forStmtBody(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1], t.nodes[id].kids[2], t.nodes[id].kids[3]]
     case tag.FOR_OF:
-      return [ast.forOfIterable(t, id), ast.forOfBody(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
     case tag.SWITCH_STMT:
-      return prepend(ast.switchStmtSubject(t, id), ast.switchStmtCases(t, id))
+      return prepend(t.nodes[id].kids[0], ast.switchStmtCases(t, id))
     case tag.CASE_STMT:
-      return [ast.caseStmtMatch(t, id), ast.caseStmtBody(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
     case tag.RETURN_STMT:
-      return [ast.returnStmtValue(t, id)]
+      return [t.nodes[id].kids[0]]
     case tag.CALL_STMT:
-      return [ast.callStmtCall(t, id)]
+      return [t.nodes[id].kids[0]]
     case tag.FAIL_STMT:
-      return [ast.failStmtValue(t, id)]
+      return [t.nodes[id].kids[1]]
     case tag.LIST_LIT:
-      return ast.listLitElements(t, id)
+      return t.nodes[id].kids
     case tag.RECORD_LIT:
-      return ast.recordLitEntries(t, id)
+      return t.nodes[id].kids
     case tag.ENTRY:
-      return [ast.entryValue(t, id)]
+      return [t.nodes[id].kids[0]]
     case tag.TEMPLATE:
-      return ast.templateParts(t, id)
+      return t.nodes[id].kids
     case tag.UNARY:
       return t.nodes[id].kids
     case tag.BINARY:
-      return [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
     case tag.TERNARY:
-      return [ast.ternaryCondition(t, id), ast.ternaryYes(t, id), ast.ternaryNo(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1], t.nodes[id].kids[2]]
     case tag.MEMBER:
-      return [ast.memberReceiver(t, id)]
+      return [t.nodes[id].kids[0]]
     case tag.INDEX:
-      return [ast.indexReceiver(t, id), ast.indexOffset(t, id)]
+      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
     case tag.CALL:
-      return prepend(ast.callCallee(t, id), ast.callArguments(t, id))
+      return prepend(t.nodes[id].kids[0], ast.callArguments(t, id))
     case tag.OPTIONAL_MEMBER:
-      return [ast.memberReceiver(t, id)]
+      return [t.nodes[id].kids[0]]
   }
   return t.nodes[id].kids
 }
@@ -261,7 +261,7 @@ function awaits(t: schema.Tree, id: int): bool {
 }
 
 function launched(t: schema.Tree, id: int): int[] {
-  let kids = parts(t, ast.unaryOperand(t, id))
+  let kids = parts(t, t.nodes[id].kids[0])
   for (let i = 1; i < t.nodes[id].kids.length; i += 1) {
     kids.push(t.nodes[id].kids[i])
   }

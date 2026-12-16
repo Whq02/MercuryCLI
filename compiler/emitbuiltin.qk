@@ -20,7 +20,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_utf8", "encode", 2)
     case builtin.CODES:
       ilist.heap(p)
-      span(t, b, p, ast.entryValue(t, ast.callArguments(t, id)[0]))
+      span(t, b, p, t.nodes[ast.callArguments(t, id)[0]].kids[0])
       runtime(p, "rt_text", "codes", 4)
     case builtin.BYTES:
       ilist.heap(p)
@@ -164,7 +164,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function receiver(t: schema.Tree, id: int): int {
-  return ast.memberReceiver(t, ast.callCallee(t, id))
+  return t.nodes[t.nodes[id].kids[0]].kids[0]
 }
 
 function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxed: bool) {

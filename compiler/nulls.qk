@@ -8,7 +8,7 @@ function tested(t: schema.Tree, b: schema.Table, s: schema.Scope, subject: int):
   let step = subject
   while (member(t, step)) {
     narrow(next, key(t, b, s, step), b.byNode[b.byNode[step].ref].ty)
-    step = ast.memberReceiver(t, step)
+    step = t.nodes[step].kids[0]
   }
   const decl = key(t, b, s, step)
   narrow(next, decl, b.byNode[decl].ty)
@@ -66,7 +66,7 @@ function forget(mut s: schema.Scope, decl: int) {
 function loosen(t: schema.Tree, mut s: schema.Scope, destination: int) {
   let step = destination
   while (member(t, step)) {
-    step = ast.memberReceiver(t, step)
+    step = t.nodes[step].kids[0]
   }
   const decl = t.nodes[step].tag == tag.NAME ? s.names.get(t.nodes[step].text) : null
   if (decl == null) {
@@ -90,7 +90,7 @@ function key(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
     if (field < 0 || t.nodes[field].tag != tag.FIELD) {
       return -1
     }
-    step = ast.memberReceiver(t, step)
+    step = t.nodes[step].kids[0]
   }
   const decl = t.nodes[step].tag == tag.NAME ? s.names.get(t.nodes[step].text) : null
   if (decl == null) {
@@ -113,7 +113,7 @@ function first(t: schema.Tree, node: int, id: int): int {
 function under(t: schema.Tree, path: int, prefix: int): bool {
   let step = path
   while (member(t, step) && !spelled(t, step, prefix)) {
-    step = ast.memberReceiver(t, step)
+    step = t.nodes[step].kids[0]
   }
   return spelled(t, step, prefix)
 }
@@ -125,8 +125,8 @@ function spelled(t: schema.Tree, one: int, other: int): bool {
     if (t.nodes[left].text != t.nodes[right].text) {
       return false
     }
-    left = ast.memberReceiver(t, left)
-    right = ast.memberReceiver(t, right)
+    left = t.nodes[left].kids[0]
+    right = t.nodes[right].kids[0]
   }
   return t.nodes[left].tag == tag.NAME && t.nodes[right].tag == tag.NAME && t.nodes[left].text == t.nodes[right].text
 }

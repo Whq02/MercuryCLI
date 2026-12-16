@@ -6,7 +6,7 @@ function outside(t: schema.Tree, decl: int): string {
 
 function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
   const node = t.nodes[id]
-  const file = node.tag == tag.NAME ? s.module : bindings.home(t, s, ast.memberReceiver(t, id))
+  const file = node.tag == tag.NAME ? s.module : bindings.home(t, s, t.nodes[id].kids[0])
   const decl = file == "" ? -1 : bindings.found(b, typekey.named(file, node.text))
   return decl >= 0 && t.nodes[decl].tag == tag.MEMORY ? decl : -1
 }
@@ -56,7 +56,7 @@ function callable(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<str
     return false
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
-    for (const field of ast.armFields(t, arm)) {
+    for (const field of t.nodes[arm].kids) {
       if (callable(t, b, b.byNode[field].ty, seen)) {
         return true
       }
@@ -133,7 +133,7 @@ function facts(t: schema.Tree, b: schema.Table, fn: int, mut known: Map<int, Fac
 
 function learn(t: schema.Tree, b: schema.Table, fn: int): Facts {
   let found: Facts = { calls: [], sites: [], waits: -1, names: [] }
-  walk(t, b, ast.fnBody(t, fn), found)
+  walk(t, b, t.nodes[fn].kids[3], found)
   return found
 }
 
@@ -147,7 +147,7 @@ function walk(t: schema.Tree, b: schema.Table, id: int, mut found: Facts) {
   }
   const node = t.nodes[id]
   if (node.tag == tag.UNARY && node.text == "spawn") {
-    for (const kid of t.nodes[ast.unaryOperand(t, id)].kids) {
+    for (const kid of t.nodes[t.nodes[id].kids[0]].kids) {
       walk(t, b, kid, found)
     }
     for (let i = 1; i < node.kids.length; i += 1) {

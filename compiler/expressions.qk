@@ -35,7 +35,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       }
     case tag.TEMPLATE:
       actual = typekey.STRING
-      for (const part of ast.templateParts(t, id)) {
+      for (const part of t.nodes[id].kids) {
         shown(t, b, s, part, "interpolate")
       }
     case tag.UNARY:
@@ -45,7 +45,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
         actual = arenas.check(t, b, s, id)
       } else {
         actual = t.nodes[id].text == "-" ? typekey.INT : typekey.BOOL
-        infer(t, b, s, ast.unaryOperand(t, id), actual)
+        infer(t, b, s, t.nodes[id].kids[0], actual)
       }
     case tag.BINARY:
       actual = t.nodes[id].text == "??" ? coalesce(t, b, s, id, expected) : binary(t, b, s, id)
@@ -116,9 +116,9 @@ function listed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   if (wanted == "") {
     wanted = records.valued(t, b, expected, typekey.LIST)
   }
-  for (const item of ast.listLitElements(t, id)) {
+  for (const item of t.nodes[id].kids) {
     if (t.nodes[item].tag == tag.ENTRY) {
-      wanted = infer(t, b, s, ast.entryValue(t, item), wanted)
+      wanted = infer(t, b, s, t.nodes[item].kids[0], wanted)
       if (typekey.form(wanted) != typekey.LIST) {
         diag.reject(t, b, item, `spread a list here, not ${wanted}`)
       }
@@ -142,10 +142,10 @@ function binary(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   switch (t.nodes[id].text) {
     case "&&":
     case "||":
-      const left = ast.binaryLeft(t, id)
+      const left = t.nodes[id].kids[0]
       infer(t, b, s, left, typekey.BOOL)
       let inner = scopes.branch(t, b, s, left, t.nodes[id].text == "&&")
-      infer(t, b, inner, ast.binaryRight(t, id), typekey.BOOL)
+      infer(t, b, inner, t.nodes[id].kids[1], typekey.BOOL)
       return typekey.BOOL
     case "==":
     case "!=":
@@ -165,8 +165,8 @@ function binary(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 }
 
 function within(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
-  const left = ast.binaryLeft(t, id)
-  const ty = infer(t, b, s, ast.binaryRight(t, id), "")
+  const left = t.nodes[id].kids[0]
+  const ty = infer(t, b, s, t.nodes[id].kids[1], "")
   if (typekey.form(ty) != typekey.MAP) {
     diag.reject(t, b, id, `put a map after in, not ${ty}`)
   } else {
@@ -175,7 +175,7 @@ function within(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 }
 
 function coalesce(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  const left = ast.binaryLeft(t, id)
+  const left = t.nodes[id].kids[0]
   let whole = infer(t, b, s, left, "")
   if (emitwrite.keyed(t, b, left)) {
     whole = typekey.optional(whole)
@@ -187,7 +187,7 @@ function coalesce(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return ""
   }
   const ty = expected == whole ? whole : typekey.base(whole)
-  const right = ast.binaryRight(t, id)
+  const right = t.nodes[id].kids[1]
   if (t.nodes[right].tag == tag.FAIL_STMT) {
     statements.walk(t, b, s, right)
   } else {
@@ -197,17 +197,17 @@ function coalesce(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function numeric(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
-  const left = ast.binaryLeft(t, id)
+  const left = t.nodes[id].kids[0]
   const actual = infer(t, b, s, left, "")
   const ty = joins && typekey.plain(t, b, actual) == typekey.STRING ? typekey.STRING : typekey.INT
   fit(t, b, left, actual, ty)
-  infer(t, b, s, ast.binaryRight(t, id), ty)
+  infer(t, b, s, t.nodes[id].kids[1], ty)
   return ty
 }
 
 function equality(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
-  const left = ast.binaryLeft(t, id)
-  const right = ast.binaryRight(t, id)
+  const left = t.nodes[id].kids[0]
+  const right = t.nodes[id].kids[1]
   const ty = infer(t, b, s, left, "")
   const other = infer(t, b, s, right, "")
   const bare = typekey.base(ty)
@@ -226,22 +226,22 @@ function equality(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  const condition = ast.ternaryCondition(t, id)
+  const condition = t.nodes[id].kids[0]
   infer(t, b, s, condition, typekey.BOOL)
   let yes = scopes.branch(t, b, s, condition, true)
   let no = scopes.branch(t, b, s, condition, false)
-  const ty = infer(t, b, yes, ast.ternaryYes(t, id), expected)
+  const ty = infer(t, b, yes, t.nodes[id].kids[1], expected)
   const wanted = expected == "" ? ty : expected
-  infer(t, b, no, ast.ternaryNo(t, id), wanted)
+  infer(t, b, no, t.nodes[id].kids[2], wanted)
   return wanted
 }
 
 function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const ty = infer(t, b, s, ast.indexReceiver(t, id), "")
+  const ty = infer(t, b, s, t.nodes[id].kids[0], "")
   if (pairs.held(ty)) {
     return pairs.read(t, b, id, ty)
   }
-  infer(t, b, s, ast.indexOffset(t, id), typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
+  infer(t, b, s, t.nodes[id].kids[1], typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
   if (typekey.form(ty) == typekey.MAP) {
     return typekey.value(ty)
   }

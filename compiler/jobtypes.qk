@@ -2,7 +2,7 @@ const OPEN = "Job<"
 const FAILS = "!"
 
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const operand = ast.unaryOperand(t, id)
+  const operand = t.nodes[id].kids[0]
   const found = expressions.infer(t, b, s, operand, "")
   if (t.nodes[id].text == "await") {
     if (found.startsWith(OPEN) && found.charCodeAt(found.length - 1) == 62) {
@@ -19,7 +19,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, operand, "spawn a call to a function the tree declares")
     return ""
   }
-  for (const param of ast.paramsParameters(t, ast.fnParams(t, decl))) {
+  for (const param of t.nodes[t.nodes[decl].kids[0]].kids) {
     if (t.nodes[param].tag == tag.MUT_PARAM) {
       diag.reject(t, b, operand, `spawn a function with no mut parameter; ${t.nodes[param].text} is mut`)
     }

@@ -4,73 +4,13 @@ function add(mut t: schema.Tree, kind: string, text: string, tok: int, kids: int
   return id
 }
 
-function makeFn(mut t: schema.Tree, tok: int, name: string, params: int, result: int, doors: int, body: int): int {
-  return add(t, tag.FN, name, tok, [params, result, doors, body])
-}
-
-function fnParams(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function fnResult(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
 function isDoor(t: schema.Tree, id: int): bool {
-  return t.tokens[t.nodes[fnDoors(t, id)].tok].text == "door"
+  return t.tokens[t.nodes[t.nodes[id].kids[2]].tok].text == "door"
 }
 
 function fnGuard(t: schema.Tree, id: int): int {
-  const result = fnResult(t, id)
+  const result = t.nodes[id].kids[1]
   return result < 0 || t.nodes[result].kids.length == 0 ? -1 : t.nodes[result].kids[0]
-}
-
-function fnDoors(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[2]
-}
-
-function fnBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[3]
-}
-
-function makeParams(mut t: schema.Tree, tok: int, parameters: int[]): int {
-  return add(t, tag.PARAMS, "", tok, parameters)
-}
-
-function paramsParameters(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeParam(mut t: schema.Tree, tok: int, name: string, typeNode: int): int {
-  return add(t, tag.PARAM, name, tok, [typeNode])
-}
-
-function paramTypeNode(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeMutParam(mut t: schema.Tree, tok: int, name: string, typeNode: int): int {
-  return add(t, tag.MUT_PARAM, name, tok, [typeNode])
-}
-
-function mutParamTypeNode(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeDoors(mut t: schema.Tree, tok: int, doorNames: int[]): int {
-  return add(t, tag.DOORS, "", tok, doorNames)
-}
-
-function doorsDoorNames(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeDoor(mut t: schema.Tree, tok: int, name: string): int {
-  return add(t, tag.DOOR, name, tok, [])
-}
-
-function makeTypeDecl(mut t: schema.Tree, tok: int, name: string, arms: int[]): int {
-  return add(t, tag.TYPE_DECL, name, tok, arms)
 }
 
 function typeDeclArms(t: schema.Tree, id: int): int[] {
@@ -81,158 +21,6 @@ function typeDeclArms(t: schema.Tree, id: int): int[] {
 function typeDeclNullable(t: schema.Tree, id: int): bool {
   const kids = t.nodes[id].kids
   return kids[kids.length - 1] < 0
-}
-
-function makeArm(mut t: schema.Tree, tok: int, fields: int[]): int {
-  return add(t, tag.ARM, "", tok, fields)
-}
-
-function armFields(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeField(mut t: schema.Tree, tok: int, name: string, typeNode: int): int {
-  return add(t, tag.FIELD, name, tok, [typeNode])
-}
-
-function fieldTypeNode(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeTypeName(mut t: schema.Tree, tok: int, spelling: string): int {
-  return add(t, tag.TYPE_NAME, spelling, tok, [])
-}
-
-function makeKindType(mut t: schema.Tree, tok: int, literal: string): int {
-  return add(t, tag.KIND_TYPE, literal, tok, [])
-}
-
-function makeGlobal(mut t: schema.Tree, tok: int, name: string, annotation: int, value: int): int {
-  return add(t, tag.GLOBAL, name, tok, [annotation, value])
-}
-
-function globalAnnotation(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function globalValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeMemory(mut t: schema.Tree, tok: int, name: string, annotation: int, value: int): int {
-  return add(t, tag.MEMORY, name, tok, [annotation, value])
-}
-
-function memoryAnnotation(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function memoryValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeBlock(mut t: schema.Tree, tok: int, items: int[]): int {
-  return add(t, tag.BLOCK, "", tok, items)
-}
-
-function blockStatements(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeLetDecl(mut t: schema.Tree, tok: int, name: string, annotation: int, value: int): int {
-  return add(t, tag.LET_DECL, name, tok, [annotation, value])
-}
-
-function letDeclAnnotation(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function letDeclValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeConstDecl(mut t: schema.Tree, tok: int, name: string, annotation: int, value: int): int {
-  return add(t, tag.CONST_DECL, name, tok, [annotation, value])
-}
-
-function constDeclAnnotation(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function constDeclValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeAssign(mut t: schema.Tree, tok: int, operator: string, destination: int, value: int): int {
-  return add(t, tag.ASSIGN, operator, tok, [destination, value])
-}
-
-function assignDestination(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function assignValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeIfStmt(mut t: schema.Tree, tok: int, condition: int, thenBody: int, elseBody: int): int {
-  return add(t, tag.IF_STMT, "", tok, [condition, thenBody, elseBody])
-}
-
-function ifStmtCondition(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function ifStmtThenBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function ifStmtElseBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[2]
-}
-
-function makeWhileStmt(mut t: schema.Tree, tok: int, condition: int, body: int): int {
-  return add(t, tag.WHILE_STMT, "", tok, [condition, body])
-}
-
-function whileStmtCondition(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function whileStmtBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeForStmt(mut t: schema.Tree, tok: int, init: int, condition: int, step: int, body: int): int {
-  return add(t, tag.FOR_STMT, "", tok, [init, condition, step, body])
-}
-
-function forStmtInit(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function forStmtCondition(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function forStmtStep(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[2]
-}
-
-function forStmtBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[3]
-}
-
-function makeForOf(mut t: schema.Tree, tok: int, name: string, iterable: int, body: int, second: int): int {
-  return add(t, tag.FOR_OF, name, tok, second < 0 ? [iterable, body] : [iterable, body, second])
-}
-
-function forOfIterable(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function forOfBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
 }
 
 function forOfSecond(t: schema.Tree, id: int): int {
@@ -247,165 +35,13 @@ function makeSwitchStmt(mut t: schema.Tree, tok: int, subject: int, cases: int[]
   return add(t, tag.SWITCH_STMT, "", tok, children)
 }
 
-function switchStmtSubject(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
 function switchStmtCases(t: schema.Tree, id: int): int[] {
   const children = t.nodes[id].kids
   return children.slice(1, children.length)
 }
 
-function makeCaseStmt(mut t: schema.Tree, tok: int, match: int, body: int): int {
-  return add(t, tag.CASE_STMT, "", tok, [match, body])
-}
-
-function caseStmtMatch(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function caseStmtBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeBreakStmt(mut t: schema.Tree, tok: int): int {
-  return add(t, tag.BREAK_STMT, "", tok, [])
-}
-
-function makeContinueStmt(mut t: schema.Tree, tok: int): int {
-  return add(t, tag.CONTINUE_STMT, "", tok, [])
-}
-
-function makeReturnStmt(mut t: schema.Tree, tok: int, value: int): int {
-  return add(t, tag.RETURN_STMT, "", tok, [value])
-}
-
-function returnStmtValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeCallStmt(mut t: schema.Tree, tok: int, call: int): int {
-  return add(t, tag.CALL_STMT, "", tok, [call])
-}
-
-function callStmtCall(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeName(mut t: schema.Tree, tok: int, spelling: string): int {
-  return add(t, tag.NAME, spelling, tok, [])
-}
-
 function makeInteger(mut t: schema.Tree, tok: int, spelling: string): int {
   return add(t, tag.INTEGER, spelling, tok, [])
-}
-
-function makeStringLit(mut t: schema.Tree, tok: int, value: string): int {
-  return add(t, tag.STRING_LIT, value, tok, [])
-}
-
-function makeBoolLit(mut t: schema.Tree, tok: int, spelling: string): int {
-  return add(t, tag.BOOL_LIT, spelling, tok, [])
-}
-
-function makeNoneLit(mut t: schema.Tree, tok: int): int {
-  return add(t, tag.NONE_LIT, "", tok, [])
-}
-
-function makeListLit(mut t: schema.Tree, tok: int, elements: int[]): int {
-  return add(t, tag.LIST_LIT, "", tok, elements)
-}
-
-function listLitElements(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeRecordLit(mut t: schema.Tree, tok: int, entries: int[]): int {
-  return add(t, tag.RECORD_LIT, "", tok, entries)
-}
-
-function recordLitEntries(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeEntry(mut t: schema.Tree, tok: int, name: string, value: int): int {
-  return add(t, tag.ENTRY, name, tok, [value])
-}
-
-function entryValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeMapLit(mut t: schema.Tree, tok: int): int {
-  return add(t, tag.MAP_LIT, "", tok, [])
-}
-
-function makeTemplate(mut t: schema.Tree, tok: int, parts: int[]): int {
-  return add(t, tag.TEMPLATE, "", tok, parts)
-}
-
-function templateParts(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
-}
-
-function makeUnary(mut t: schema.Tree, tok: int, operator: string, operand: int): int {
-  return add(t, tag.UNARY, operator, tok, [operand])
-}
-
-function unaryOperand(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeBinary(mut t: schema.Tree, tok: int, operator: string, left: int, right: int): int {
-  return add(t, tag.BINARY, operator, tok, [left, right])
-}
-
-function binaryLeft(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function binaryRight(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function makeTernary(mut t: schema.Tree, tok: int, condition: int, yes: int, no: int): int {
-  return add(t, tag.TERNARY, "", tok, [condition, yes, no])
-}
-
-function ternaryCondition(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function ternaryYes(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
-function ternaryNo(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[2]
-}
-
-function makeMember(mut t: schema.Tree, tok: int, name: string, receiver: int): int {
-  return add(t, tag.MEMBER, name, tok, [receiver])
-}
-
-function memberReceiver(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function makeOptionalMember(mut t: schema.Tree, tok: int, name: string, receiver: int): int {
-  return add(t, tag.OPTIONAL_MEMBER, name, tok, [receiver])
-}
-
-function makeIndex(mut t: schema.Tree, tok: int, receiver: int, offset: int): int {
-  return add(t, tag.INDEX, "", tok, [receiver, offset])
-}
-
-function indexReceiver(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function indexOffset(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
 }
 
 function makeCall(mut t: schema.Tree, tok: int, callee: int, arguments: int[]): int {
@@ -414,10 +50,6 @@ function makeCall(mut t: schema.Tree, tok: int, callee: int, arguments: int[]): 
     children.push(child)
   }
   return add(t, tag.CALL, "", tok, children)
-}
-
-function callCallee(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
 }
 
 function callArguments(t: schema.Tree, id: int): int[] {
@@ -434,28 +66,12 @@ function fnFailures(t: schema.Tree, id: int): int[] {
   return children.slice(4, children.length)
 }
 
-function makeFailStmt(mut t: schema.Tree, tok: int, typeNode: int, value: int): int {
-  return add(t, tag.FAIL_STMT, "", tok, [typeNode, value])
-}
-
-function failStmtTypeNode(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
-}
-
-function failStmtValue(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[1]
-}
-
 function makeTryStmt(mut t: schema.Tree, tok: int, body: int, handlers: int[]): int {
   let children = [body]
   for (const handler of handlers) {
     children.push(handler)
   }
   return add(t, tag.TRY_STMT, "", tok, children)
-}
-
-function tryStmtBody(t: schema.Tree, id: int): int {
-  return t.nodes[id].kids[0]
 }
 
 function tryStmtHandlers(t: schema.Tree, id: int): int[] {

@@ -65,14 +65,14 @@ function pattern(mut t: schema.Tree): int {
   while (t.error == "" && !syntax.eat(t, "}")) {
     const label = syntax.text(t)
     const tok = syntax.name(t)
-    const value = syntax.eat(t, ":") ? part(t) : ast.makeConstDecl(t, tok, label, -1, -1)
-    entries.push(ast.makeEntry(t, tok, label, value))
+    const value = syntax.eat(t, ":") ? part(t) : ast.add(t, tag.CONST_DECL, label, tok, [-1, -1])
+    entries.push(ast.add(t, tag.ENTRY, label, tok, [value]))
     if (!syntax.eat(t, ",")) {
       syntax.want(t, "}")
       break
     }
   }
-  return ast.makeRecordLit(t, at, entries)
+  return ast.add(t, tag.RECORD_LIT, "", at, entries)
 }
 
 function part(mut t: schema.Tree): int {
@@ -80,7 +80,7 @@ function part(mut t: schema.Tree): int {
     return exprparse.prefix(t)
   }
   const label = syntax.text(t)
-  return ast.makeConstDecl(t, syntax.name(t), label, -1, -1)
+  return ast.add(t, tag.CONST_DECL, label, syntax.name(t), [-1, -1])
 }
 
 function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
@@ -167,16 +167,16 @@ function record(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: st
     diag.reject(t, b, id, `match a record of ${ty} here`)
     return
   }
-  const entries = ast.recordLitEntries(t, id)
+  const entries = t.nodes[id].kids
   for (const entry of entries) {
     const name = t.nodes[entry].text
-    const kind = t.nodes[ast.entryValue(t, entry)].tag
+    const kind = t.nodes[t.nodes[entry].kids[0]].tag
     if (records.find(t, entries, name) != entry || !claim(t, b, arms, name)) {
       diag.reject(t, b, entry, records.find(t, entries, name) != entry ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
       return
     }
     if (kind == tag.CONST_DECL ? !alone : kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
-      diag.reject(t, b, ast.entryValue(t, entry), kind == tag.CONST_DECL ? "bind names only in an arm with one pattern" : "match a string, an int, true, false or a name here")
+      diag.reject(t, b, t.nodes[entry].kids[0], kind == tag.CONST_DECL ? "bind names only in an arm with one pattern" : "match a string, an int, true, false or a name here")
       return
     }
   }
@@ -192,16 +192,16 @@ function record(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: st
   let open = false
   for (const entry of entries) {
     const name = t.nodes[entry].text
-    const value = ast.entryValue(t, entry)
+    const value = t.nodes[entry].kids[0]
     const bound = t.nodes[value].tag == tag.CONST_DECL
     let first = -1
     for (const each of chosen) {
-      const found = records.find(t, ast.armFields(t, each), name)
+      const found = records.find(t, t.nodes[each].kids, name)
       if (first >= 0 && b.byNode[found].ty != b.byNode[first].ty) {
         diag.reject(t, b, entry, `narrow this pattern: ${name} has two types in ${ty}`)
         return
       }
-      open = open || !bound && t.nodes[ast.fieldTypeNode(t, found)].tag != tag.KIND_TYPE
+      open = open || !bound && t.nodes[t.nodes[found].kids[0]].tag != tag.KIND_TYPE
       first = found
     }
     const field = b.byNode[first].ty
@@ -249,10 +249,10 @@ function select(t: schema.Tree, arms: int[], id: int): int[] {
   let found: int[] = []
   for (const each of arms) {
     let fits = true
-    for (const entry of ast.recordLitEntries(t, id)) {
-      const field = records.find(t, ast.armFields(t, each), t.nodes[entry].text)
-      const value = ast.entryValue(t, entry)
-      fits = fits && field >= 0 && (t.nodes[value].tag == tag.CONST_DECL || t.nodes[ast.fieldTypeNode(t, field)].tag != tag.KIND_TYPE || records.spells(t, ast.fieldTypeNode(t, field), value))
+    for (const entry of t.nodes[id].kids) {
+      const field = records.find(t, t.nodes[each].kids, t.nodes[entry].text)
+      const value = t.nodes[entry].kids[0]
+      fits = fits && field >= 0 && (t.nodes[value].tag == tag.CONST_DECL || t.nodes[t.nodes[field].kids[0]].tag != tag.KIND_TYPE || records.spells(t, t.nodes[field].kids[0], value))
     }
     if (fits) {
       found.push(each)
@@ -264,7 +264,7 @@ function select(t: schema.Tree, arms: int[], id: int): int[] {
 function claim(t: schema.Tree, mut b: schema.Table, arms: int[], name: string): bool {
   let found = false
   for (const each of arms) {
-    const field = records.find(t, ast.armFields(t, each), name)
+    const field = records.find(t, t.nodes[each].kids, name)
     if (field >= 0) {
       b.byNode[field].used = true
       found = true
@@ -275,7 +275,7 @@ function claim(t: schema.Tree, mut b: schema.Table, arms: int[], name: string): 
 
 function fixed(t: schema.Tree, chosen: int[], name: string): bool {
   for (const each of chosen) {
-    if (t.nodes[ast.fieldTypeNode(t, records.find(t, ast.armFields(t, each), name))].tag != tag.KIND_TYPE) {
+    if (t.nodes[t.nodes[records.find(t, t.nodes[each].kids, name)].kids[0]].tag != tag.KIND_TYPE) {
       return false
     }
   }
@@ -284,8 +284,8 @@ function fixed(t: schema.Tree, chosen: int[], name: string): bool {
 
 function describe(t: schema.Tree, b: schema.Table, id: int): string {
   let each: string[] = []
-  for (const field of ast.armFields(t, id)) {
-    const label = ast.fieldTypeNode(t, field)
+  for (const field of t.nodes[id].kids) {
+    const label = t.nodes[field].kids[0]
     if (t.nodes[label].tag == tag.KIND_TYPE) {
       each.push(`${t.nodes[field].text}: "${t.nodes[label].text}"`)
     }
@@ -399,8 +399,8 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
     }
     ilist.zero(p, miss)
   }
-  for (const entry of ast.recordLitEntries(t, id)) {
-    const value = ast.entryValue(t, entry)
+  for (const entry of t.nodes[id].kids) {
+    const value = t.nodes[entry].kids[0]
     if (t.nodes[value].tag != tag.CONST_DECL && !fixed(t, chosen, t.nodes[entry].text)) {
       fetch(t, b, p, held, chosen, t.nodes[entry].text)
       emitexpr.value(t, b, p, value)
@@ -412,8 +412,8 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
 
 function bind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, arms: int[], id: int) {
   const chosen = select(t, arms, id)
-  for (const entry of ast.recordLitEntries(t, id)) {
-    const value = ast.entryValue(t, entry)
+  for (const entry of t.nodes[id].kids) {
+    const value = t.nodes[entry].kids[0]
     if (t.nodes[value].tag == tag.CONST_DECL) {
       fetch(t, b, p, held, chosen, t.nodes[entry].text)
       emitexpr.shared(p, b.byNode[value].ty)
@@ -426,7 +426,7 @@ function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, 
   ilist.load(p, held)
   let at = -2
   for (const each of chosen) {
-    const fields = ast.armFields(t, each)
+    const fields = t.nodes[each].kids
     let k = 0
     while (t.nodes[fields[k]].text != name) {
       k += 1
@@ -448,7 +448,7 @@ function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, statement: bo
   if (statement || t.nodes[body].tag == tag.RETURN_STMT) {
     emitstmt.walk(t, b, p, body)
   } else if (t.nodes[body].tag == tag.FAIL_STMT) {
-    emitexpr.value(t, b, p, ast.failStmtValue(t, body))
+    emitexpr.value(t, b, p, t.nodes[body].kids[1])
     if (p.handlers.length == 0) {
       ilist.raise(p)
     } else {

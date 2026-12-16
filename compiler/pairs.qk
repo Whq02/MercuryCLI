@@ -8,7 +8,7 @@ function arm(mut t: schema.Tree): int {
   syntax.want(t, ",")
   const second = declparse.typeName(t)
   syntax.want(t, "]")
-  return ast.makeArm(t, open, [ast.makeField(t, open, "0", first), ast.makeField(t, open, "1", second)])
+  return ast.add(t, tag.ARM, "", open, [ast.add(t, tag.FIELD, "0", open, [first]), ast.add(t, tag.FIELD, "1", open, [second])])
 }
 
 function unpack(mut t: schema.Tree): int {
@@ -23,17 +23,17 @@ function unpack(mut t: schema.Tree): int {
   let parts = t.error == "" && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 2 ? t.nodes[value].kids : []
   if (parts.length == 0) {
     const hidden = `[${open}]`
-    items.push(ast.makeConstDecl(t, open, hidden, -1, value))
+    items.push(ast.add(t, tag.CONST_DECL, hidden, open, [-1, value]))
     parts = [part(t, open, hidden, "0"), part(t, open, hidden, "1")]
   }
-  items.push(ast.makeConstDecl(t, first, t.tokens[first].text, -1, parts[0]))
-  items.push(ast.makeConstDecl(t, second, t.tokens[second].text, -1, parts[1]))
-  return ast.makeBlock(t, open, items)
+  items.push(ast.add(t, tag.CONST_DECL, t.tokens[first].text, first, [-1, parts[0]]))
+  items.push(ast.add(t, tag.CONST_DECL, t.tokens[second].text, second, [-1, parts[1]]))
+  return ast.add(t, tag.BLOCK, "", open, items)
 }
 
 function part(mut t: schema.Tree, tok: int, hidden: string, index: string): int {
-  const name = ast.makeName(t, tok, hidden)
-  return ast.makeIndex(t, tok, name, ast.makeInteger(t, tok, index))
+  const name = ast.add(t, tag.NAME, hidden, tok, [])
+  return ast.add(t, tag.INDEX, "", tok, [name, ast.makeInteger(t, tok, index)])
 }
 
 function spill(t: schema.Tree, mut items: int[], id: int) {
@@ -52,7 +52,7 @@ function awaited(mut t: schema.Tree, tok: int, list: int): int {
     if (t.nodes[item].tag == tag.UNARY && t.nodes[item].text == "spawn") {
       diag.bad(t, t.nodes[item].tok, "spawn the job into a name first, as in const a = spawn f(x)")
     }
-    each.push(ast.makeUnary(t, tok, "await", item))
+    each.push(ast.add(t, tag.UNARY, "await", tok, [item]))
   }
   t.nodes[list].kids = each
   return list
@@ -60,8 +60,8 @@ function awaited(mut t: schema.Tree, tok: int, list: int): int {
 
 function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
   const arm = records.armsOf(t, b, id, ty)[0]
-  const fields = ast.armFields(t, arm)
-  const items = ast.listLitElements(t, id)
+  const fields = t.nodes[arm].kids
+  const items = t.nodes[id].kids
   if (items.length != 2) {
     diag.reject(t, b, id, `write two values for ${ty}`)
     return ""
@@ -75,19 +75,19 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
 }
 
 function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
-  const offset = ast.indexOffset(t, id)
+  const offset = t.nodes[id].kids[1]
   const at = t.nodes[offset].tag == tag.INTEGER ? t.nodes[offset].text : ""
   if (at != "0" && at != "1") {
     diag.reject(t, b, offset, "read a pair with [0] or [1]")
     return ""
   }
-  const field = ast.armFields(t, records.armsOf(t, b, id, ty)[0])[at == "0" ? 0 : 1]
+  const field = t.nodes[records.armsOf(t, b, id, ty)[0]].kids[at == "0" ? 0 : 1]
   b.byNode[id].ref = field
   return b.byNode[field].ty
 }
 
 function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
-  const fields = ast.armFields(t, records.armsOf(t, b, id, ty)[0])
+  const fields = t.nodes[records.armsOf(t, b, id, ty)[0]].kids
   b.byNode[fields[0]].used = true
   b.byNode[fields[1]].used = true
   return [b.byNode[fields[0]].ty, b.byNode[fields[1]].ty]

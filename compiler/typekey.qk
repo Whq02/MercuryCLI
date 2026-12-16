@@ -183,11 +183,11 @@ function record(t: schema.Tree, mut b: schema.Table, module: string, spelling: s
     decl = decl * 10 + spelling.charCodeAt(i) - 48
   }
   const arm = ast.typeDeclArms(t, decl)[0]
-  const fields = ast.armFields(t, arm)
+  const fields = t.nodes[arm].kids
   declarations.unique(t, b, fields, "field")
   let parts: string[] = []
   for (const field of fields) {
-    const typeNode = ast.fieldTypeNode(t, field)
+    const typeNode = t.nodes[field].kids[0]
     const ty = resolve(t, b, typeNode, module)
     if (ty == "") {
       return ""
@@ -217,12 +217,12 @@ function member(t: schema.Tree, mut b: schema.Table, id: int, module: string, sp
   let texts: string[] = []
   let plain = false
   for (const arm of ast.typeDeclArms(t, decl)) {
-    const field = records.find(t, ast.armFields(t, arm), name)
+    const field = records.find(t, t.nodes[arm].kids, name)
     if (field < 0) {
       diag.reject(t, b, id, `${owner} has no field ${name}`)
       return ""
     }
-    const typeNode = ast.fieldTypeNode(t, field)
+    const typeNode = t.nodes[field].kids[0]
     let ty = t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : b.byNode[field].ty
     if (ty == "") {
       b.byNode[field].ty = VOID

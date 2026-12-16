@@ -1,18 +1,18 @@
 function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   switch (t.nodes[id].tag) {
     case tag.WHILE_STMT:
-      repeat(t, b, p, ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id), -1)
+      repeat(t, b, p, t.nodes[id].kids[0], t.nodes[id].kids[1], -1)
     case tag.FOR_STMT:
       if (!bulk.loop(t, b, p, id)) {
-        if (ast.forStmtInit(t, id) != -1) {
-          emitstmt.walk(t, b, p, ast.forStmtInit(t, id))
+        if (t.nodes[id].kids[0] != -1) {
+          emitstmt.walk(t, b, p, t.nodes[id].kids[0])
         }
-        repeat(t, b, p, ast.forStmtCondition(t, id), ast.forStmtBody(t, id), ast.forStmtStep(t, id))
+        repeat(t, b, p, t.nodes[id].kids[1], t.nodes[id].kids[3], t.nodes[id].kids[2])
       }
     case tag.FOR_OF:
       if (b.byNode[id].ref >= 0) {
         pull(t, b, p, id)
-      } else if (traverse.counted(t, b, ast.forOfIterable(t, id))) {
+      } else if (traverse.counted(t, b, t.nodes[id].kids[0])) {
         traverse.count(t, b, p, id)
       } else if (!bulk.loop(t, b, p, id)) {
         iterate(t, b, p, id)
@@ -40,7 +40,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition:
 }
 
 function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const iterable = ast.forOfIterable(t, id)
+  const iterable = t.nodes[id].kids[0]
   const text = b.byNode[iterable].ty == typekey.STRING
   const list = ilist.temp(p)
   const index = ilist.temp(p)
@@ -84,7 +84,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.save(p, b.byNode[id].slot)
   }
   apart(t, b, p, id, list, index)
-  enclose(t, b, p, ast.forOfBody(t, id), next, done)
+  enclose(t, b, p, t.nodes[id].kids[1], next, done)
   if (!text) {
     ilist.load(p, index)
     ilist.number(p, 1)
@@ -100,7 +100,7 @@ function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, li
   if (second < 0) {
     return
   }
-  if (typekey.form(b.byNode[ast.forOfIterable(t, id)].ty) == typekey.MAP) {
+  if (typekey.form(b.byNode[t.nodes[id].kids[0]].ty) == typekey.MAP) {
     ilist.load(p, list)
     emitexpr.raw(p, layout.VALUES)
     ilist.load(p, index)
@@ -119,7 +119,7 @@ function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, li
 }
 
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const iterable = ast.forOfIterable(t, id)
+  const iterable = t.nodes[id].kids[0]
   const next = b.byNode[id].ref
   const item = b.byNode[id].slot
   const outer = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
@@ -149,7 +149,7 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     p.handlers.push(failed)
     p.exits.push(exit)
   }
-  enclose(t, b, p, ast.forOfBody(t, id), again, left)
+  enclose(t, b, p, t.nodes[id].kids[1], again, left)
   ilist.jump(p, top)
   ilist.here(p, left)
   if (exit.stop >= 0) {
@@ -181,7 +181,7 @@ function enclose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, body: int
 }
 
 function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const subject = ast.switchStmtSubject(t, id)
+  const subject = t.nodes[id].kids[0]
   const held = ilist.temp(p)
   let mark = ilist.label(p)
   let fallback = -1
@@ -190,8 +190,8 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   emitexpr.value(t, b, p, subject)
   ilist.save(p, held)
   for (const item of ast.switchStmtCases(t, id)) {
-    const match = ast.caseStmtMatch(t, item)
-    const body = ast.caseStmtBody(t, item)
+    const match = t.nodes[item].kids[0]
+    const body = t.nodes[item].kids[1]
     if (match == -1) {
       fallback = mark
     } else {
@@ -200,7 +200,7 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitop.binary(p, "!=", b.byNode[subject].ty)
       ilist.zero(p, mark)
     }
-    if (ast.blockStatements(t, body).length > 0) {
+    if (t.nodes[body].kids.length > 0) {
       marks.push(mark)
       blocks.push(body)
       mark = ilist.label(p)

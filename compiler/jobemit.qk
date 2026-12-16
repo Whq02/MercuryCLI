@@ -1,5 +1,5 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const operand = ast.unaryOperand(t, id)
+  const operand = t.nodes[id].kids[0]
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
     p.ops.push({ code: opcode.AWAIT, n: 0, text: "" })
@@ -9,7 +9,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   const actuals = ast.callArguments(t, operand)
   const note = b.byNode[operand]
-  const params = ast.paramsParameters(t, ast.fnParams(t, note.ref))
+  const params = t.nodes[t.nodes[note.ref].kids[0]].kids
   const kids = t.nodes[id].kids
   const key = kids.length > 1 ? ilist.temp(p) : -1
   if (key >= 0) {

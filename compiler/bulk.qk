@@ -1,11 +1,11 @@
 function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
   const each = t.nodes[id].tag == tag.FOR_OF
-  const call = pushed(t, b, each ? ast.forOfBody(t, id) : ast.forStmtBody(t, id))
+  const call = pushed(t, b, each ? t.nodes[id].kids[1] : t.nodes[id].kids[3])
   if (call < 0) {
     return false
   }
   const receiver = emitbuiltin.receiver(t, call)
-  const decl = each ? id : ast.forStmtInit(t, id)
+  const decl = each ? id : t.nodes[id].kids[0]
   const source = each ? items(t, b, id, call) : codes(t, b, id, call)
   if (source < 0 || !place(t, b, receiver, decl)) {
     return false
@@ -22,7 +22,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
 }
 
 function items(t: schema.Tree, b: schema.Table, id: int, call: int): int {
-  const iterable = ast.forOfIterable(t, id)
+  const iterable = t.nodes[id].kids[0]
   const from = b.byNode[iterable].ty
   const into = b.byNode[emitbuiltin.receiver(t, call)].ty
   if (ast.forOfSecond(t, id) >= 0 || typekey.form(from) != typekey.LIST || typekey.form(into) != typekey.LIST) {
@@ -35,25 +35,25 @@ function items(t: schema.Tree, b: schema.Table, id: int, call: int): int {
 }
 
 function codes(t: schema.Tree, b: schema.Table, id: int, call: int): int {
-  const init = ast.forStmtInit(t, id)
-  const condition = ast.forStmtCondition(t, id)
-  const step = ast.forStmtStep(t, id)
+  const init = t.nodes[id].kids[0]
+  const condition = t.nodes[id].kids[1]
+  const step = t.nodes[id].kids[2]
   const into = b.byNode[emitbuiltin.receiver(t, call)].ty
-  if (init == -1 || condition == -1 || step == -1 || t.nodes[init].tag != tag.LET_DECL || !integer(t, ast.letDeclValue(t, init), "0") || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
+  if (init == -1 || condition == -1 || step == -1 || t.nodes[init].tag != tag.LET_DECL || !integer(t, t.nodes[init].kids[1], "0") || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
     return -1
   }
-  if (t.nodes[step].tag != tag.ASSIGN || t.nodes[step].text != "+=" || !named(t, b, ast.assignDestination(t, step), init) || !integer(t, ast.assignValue(t, step), "1")) {
+  if (t.nodes[step].tag != tag.ASSIGN || t.nodes[step].text != "+=" || !named(t, b, t.nodes[step].kids[0], init) || !integer(t, t.nodes[step].kids[1], "1")) {
     return -1
   }
-  if (t.nodes[condition].tag != tag.BINARY || t.nodes[condition].text != "<" || !named(t, b, ast.binaryLeft(t, condition), init)) {
+  if (t.nodes[condition].tag != tag.BINARY || t.nodes[condition].text != "<" || !named(t, b, t.nodes[condition].kids[0], init)) {
     return -1
   }
-  const bound = ast.binaryRight(t, condition)
+  const bound = t.nodes[condition].kids[1]
   const code = ast.callArguments(t, call)[0]
   if (t.nodes[bound].tag != tag.MEMBER || b.byNode[bound].target != builtin.LENGTH || t.nodes[code].tag != tag.CALL || b.byNode[code].target != builtin.CODE) {
     return -1
   }
-  const text = ast.memberReceiver(t, bound)
+  const text = t.nodes[bound].kids[0]
   const read = emitbuiltin.receiver(t, code)
   const at = ast.callArguments(t, code)
   if (at.length != 1 || !named(t, b, at[0], init) || t.nodes[text].tag != tag.NAME || t.nodes[read].tag != tag.NAME) {
@@ -68,7 +68,7 @@ function codes(t: schema.Tree, b: schema.Table, id: int, call: int): int {
 function pushed(t: schema.Tree, b: schema.Table, body: int): int {
   let statement = body
   if (t.nodes[body].tag == tag.BLOCK) {
-    const statements = ast.blockStatements(t, body)
+    const statements = t.nodes[body].kids
     if (statements.length != 1) {
       return -1
     }
@@ -77,7 +77,7 @@ function pushed(t: schema.Tree, b: schema.Table, body: int): int {
   if (t.nodes[statement].tag != tag.CALL_STMT) {
     return -1
   }
-  const call = ast.callStmtCall(t, statement)
+  const call = t.nodes[statement].kids[0]
   if (t.nodes[call].tag != tag.CALL || b.byNode[call].target != builtin.PUSH || ast.callArguments(t, call).length != 1) {
     return -1
   }
@@ -98,7 +98,7 @@ function place(t: schema.Tree, b: schema.Table, id: int, decl: int): bool {
     if (b.byNode[at].convert != "") {
       return false
     }
-    at = ast.memberReceiver(t, at)
+    at = t.nodes[at].kids[0]
   }
   return t.nodes[at].tag == tag.NAME && b.byNode[at].ref != decl && b.byNode[at].convert == ""
 }

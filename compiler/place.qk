@@ -17,7 +17,7 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       diag.reject(t, b, id, memory.outside(t, stray))
       return ""
     }
-    const holder = reach(t, b, s, ast.memberReceiver(t, id), false)
+    const holder = reach(t, b, s, t.nodes[id].kids[0], false)
     if (holder == "") {
       return ""
     }
@@ -28,7 +28,7 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, id, "change a let name, a mut parameter, or a field or element of one")
     return ""
   }
-  const owner = reach(t, b, s, ast.indexReceiver(t, id), false)
+  const owner = reach(t, b, s, t.nodes[id].kids[0], false)
   if (owner == "") {
     return ""
   }
@@ -37,7 +37,7 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, id, `change elements by index only in a list or a map; ${owner} is neither`)
     return ""
   }
-  expressions.infer(t, b, s, ast.indexOffset(t, id), keyed ? typekey.key(owner) : typekey.INT)
+  expressions.infer(t, b, s, t.nodes[id].kids[1], keyed ? typekey.key(owner) : typekey.INT)
   b.byNode[id].ty = keyed ? typekey.value(owner) : typekey.element(owner)
   return b.byNode[id].ty
 }
@@ -80,9 +80,9 @@ function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): str
   if (decl != null) {
     if (t.nodes[decl].tag == tag.TYPE_DECL) {
       for (const arm of ast.typeDeclArms(t, decl)) {
-        for (const each of ast.armFields(t, arm)) {
+        for (const each of t.nodes[arm].kids) {
           if (t.nodes[each].text == name) {
-            if (t.nodes[ast.fieldTypeNode(t, each)].tag == tag.KIND_TYPE) {
+            if (t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE) {
               diag.reject(t, b, id, `build a new record instead of changing ${name}`)
               return ""
             }

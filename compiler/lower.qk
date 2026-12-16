@@ -22,7 +22,7 @@ function program(t: schema.Tree, checked: schema.Table): schema.Program {
     if (t.nodes[arm].tag == tag.ARM && b.byNode[arm].ty != "") {
       let keys: int[] = []
       let heap: bool[] = []
-      for (const field of ast.armFields(t, arm)) {
+      for (const field of t.nodes[arm].kids) {
         const key = b.fields.get(t.nodes[field].text)
         if (key != null) {
           keys.push(key)
@@ -52,7 +52,7 @@ function program(t: schema.Tree, checked: schema.Table): schema.Program {
 function takesSecrets(t: schema.Tree): bool {
   for (const root of t.roots) {
     if (declarations.entry(t, root)) {
-      for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, root))) {
+      for (const door of t.nodes[t.nodes[root].kids[2]].kids) {
         if (t.nodes[door].text == "secrets") {
           return true
         }
@@ -87,7 +87,7 @@ function piece(name: string, argc: int, slots: int): schema.Piece {
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
-  const params = ast.paramsParameters(t, ast.fnParams(t, fn))
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
   const start = declarations.entry(t, fn)
   const argc = start && params.length > 1 ? 1 : params.length
   let p = piece(start ? "main.main" : b.byNode[fn].target, argc, b.byNode[fn].slot)
@@ -103,7 +103,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     ilist.call(p, MADE, 0)
     ilist.drop(p)
   }
-  emitstmt.walk(t, b, p, ast.fnBody(t, fn))
+  emitstmt.walk(t, b, p, t.nodes[fn].kids[3])
   ilist.number(p, 0)
   ilist.finish(p)
   if (failures.length > 0) {
@@ -131,7 +131,7 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
   ilist.call(p, "rt_heap.alloc", 2)
   ilist.save(p, 0)
   for (const root of lets) {
-    emitexpr.value(t, b, p, ast.memoryValue(t, root))
+    emitexpr.value(t, b, p, t.nodes[root].kids[1])
     emitexpr.shared(p, b.byNode[root].ty)
     ilist.load(p, 0)
     ilist.number(p, 8 * b.byNode[root].slot)
@@ -254,7 +254,7 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, decls: i
 }
 
 function record(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool) {
-  const fields = ast.armFields(t, arm)
+  const fields = t.nodes[arm].kids
   const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
   const pair = made && t.nodes[fields[0]].text == "0"
   if (made && !pair) {
@@ -334,7 +334,7 @@ function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
         return false
       }
       for (const arm of ast.typeDeclArms(t, decl)) {
-        for (const field of ast.armFields(t, arm)) {
+        for (const field of t.nodes[arm].kids) {
           pending.push(b.byNode[field].ty)
         }
       }

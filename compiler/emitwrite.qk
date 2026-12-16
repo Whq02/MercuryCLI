@@ -1,6 +1,6 @@
 function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const target = ast.assignDestination(t, id)
-  const source = ast.assignValue(t, id)
+  const target = t.nodes[id].kids[0]
+  const source = t.nodes[id].kids[1]
   const ty = b.byNode[source].ty
   const operator = t.nodes[id].text
   const op = operator.slice(0, operator.length - 1)
@@ -130,7 +130,7 @@ function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, v
 
 function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[id].tag == tag.MEMBER) {
-    mutable(t, b, p, ast.memberReceiver(t, id))
+    mutable(t, b, p, t.nodes[id].kids[0])
     const at = settled(t, b, id)
     if (at >= 0) {
       ilist.number(p, layout.FIELDS + at * 8)
@@ -145,8 +145,8 @@ function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     if (keyed(t, b, id)) {
       ilist.heap(p)
     }
-    mutable(t, b, p, ast.indexReceiver(t, id))
-    emitexpr.value(t, b, p, ast.indexOffset(t, id))
+    mutable(t, b, p, t.nodes[id].kids[0])
+    emitexpr.value(t, b, p, t.nodes[id].kids[1])
   }
 }
 
@@ -161,11 +161,11 @@ function access(t: schema.Tree, b: schema.Table, id: int, verb: string): string 
 }
 
 function keyed(t: schema.Tree, b: schema.Table, id: int): bool {
-  return t.nodes[id].tag == tag.INDEX && typekey.form(b.byNode[ast.indexReceiver(t, id)].ty) == typekey.MAP
+  return t.nodes[id].tag == tag.INDEX && typekey.form(b.byNode[t.nodes[id].kids[0]].ty) == typekey.MAP
 }
 
 function arms(t: schema.Tree, b: schema.Table, id: int): int[] {
-  return emitexpr.arms(t, b, b.byNode[ast.memberReceiver(t, id)].ty)
+  return emitexpr.arms(t, b, b.byNode[t.nodes[id].kids[0]].ty)
 }
 
 function settled(t: schema.Tree, b: schema.Table, id: int): int {

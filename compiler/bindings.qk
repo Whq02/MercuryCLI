@@ -59,7 +59,7 @@ function spell(mut t: schema.Tree, mut b: schema.Table, id: int, from: int, to: 
         const key = typekey.qualifiedName(t, b, module, member)
         if (!seen.has(key)) {
           seen.set(key, true)
-          spelled.push(ast.makeTypeName(t, t.nodes[kids[i]].tok, member))
+          spelled.push(ast.add(t, tag.TYPE_NAME, member, t.nodes[kids[i]].tok, []))
         }
       }
     }
@@ -99,7 +99,7 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   const name = t.nodes[id].text
   let space = s.module
   if (t.nodes[id].tag == tag.MEMBER) {
-    space = namespace(t, t.nodes[ast.memberReceiver(t, id)].text)
+    space = namespace(t, t.nodes[t.nodes[id].kids[0]].text)
     if (space.startsWith("rt_") && !s.module.startsWith("rt_")) {
       diag.reject(t, b, id, `write the value itself: only rt_ files name ${space}`)
       return ""

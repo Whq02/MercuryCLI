@@ -1,33 +1,33 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const op = t.nodes[id].text
   if (t.nodes[id].tag == tag.UNARY) {
-    emitexpr.value(t, b, p, ast.unaryOperand(t, id))
+    emitexpr.value(t, b, p, t.nodes[id].kids[0])
     ilist.unary(p, op)
   } else if (t.nodes[id].tag == tag.TERNARY) {
     const no = ilist.label(p)
     const done = ilist.label(p)
-    emitexpr.value(t, b, p, ast.ternaryCondition(t, id))
+    emitexpr.value(t, b, p, t.nodes[id].kids[0])
     ilist.zero(p, no)
-    emitexpr.value(t, b, p, ast.ternaryYes(t, id))
+    emitexpr.value(t, b, p, t.nodes[id].kids[1])
     ilist.jump(p, done)
     ilist.here(p, no)
-    emitexpr.value(t, b, p, ast.ternaryNo(t, id))
+    emitexpr.value(t, b, p, t.nodes[id].kids[2])
     ilist.here(p, done)
   } else if (op == "&&" || op == "||") {
     const skip = ilist.label(p)
-    emitexpr.value(t, b, p, ast.binaryLeft(t, id))
+    emitexpr.value(t, b, p, t.nodes[id].kids[0])
     ilist.dup(p)
     if (op == "||") {
       ilist.unary(p, "!")
     }
     ilist.zero(p, skip)
     ilist.drop(p)
-    emitexpr.value(t, b, p, ast.binaryRight(t, id))
+    emitexpr.value(t, b, p, t.nodes[id].kids[1])
     ilist.here(p, skip)
   } else if (op == "??") {
     const absent = ilist.label(p)
     const done = ilist.label(p)
-    const left = ast.binaryLeft(t, id)
+    const left = t.nodes[id].kids[0]
     const scalar = typekey.scalar(b.byNode[id].ty)
     if (scalar && slotted(t, b, left)) {
       emitbuiltin.subject(t, b, p, left)
@@ -47,13 +47,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.jump(p, done)
     ilist.here(p, absent)
     ilist.drop(p)
-    matching.run(t, b, p, false, ast.binaryRight(t, id))
+    matching.run(t, b, p, false, t.nodes[id].kids[1])
     ilist.here(p, done)
   } else if (joins.joined(t, b, id)) {
     joins.value(t, b, p, id)
   } else {
-    const left = ast.binaryLeft(t, id)
-    const right = ast.binaryRight(t, id)
+    const left = t.nodes[id].kids[0]
+    const right = t.nodes[id].kids[1]
     emitexpr.value(t, b, p, left)
     emitexpr.value(t, b, p, right)
     const lt = b.byNode[left].ty

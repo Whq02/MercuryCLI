@@ -2,7 +2,7 @@ const LIMITS = " timeout timeoutMs limitMs "
 const LIBRARY = " network.request network.get network.stream network.next network.stop "
 
 function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const callee = ast.callCallee(t, id)
+  const callee = t.nodes[id].kids[0]
   const name = t.nodes[callee].text
   if (t.nodes[callee].tag == tag.NAME) {
     if (s.names.has(name)) {
@@ -22,7 +22,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   if (t.nodes[callee].tag != tag.MEMBER) {
     return ""
   }
-  const receiver = ast.memberReceiver(t, callee)
+  const receiver = t.nodes[callee].kids[0]
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && !s.names.has(owner)) {
     const known = door(t, b, s, id, `${owner}.${name}`)
@@ -33,7 +33,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       const args = ast.callArguments(t, id)
       if (args.length == 1 && t.nodes[args[0]].tag == tag.ENTRY) {
         b.byNode[id].target = builtin.CODES
-        expressions.infer(t, b, s, ast.entryValue(t, args[0]), typekey.list(typekey.INT))
+        expressions.infer(t, b, s, t.nodes[args[0]].kids[0], typekey.list(typekey.INT))
         return typekey.STRING
       }
       return apply(t, b, s, id, "String.fromCharCode", [typekey.INT], builtin.CHAR, typekey.STRING)
@@ -109,7 +109,7 @@ function fits(t: schema.Tree, id: int, keys: string): bool {
   }
   let limits = 0
   let vars = 0
-  for (const each of ast.recordLitEntries(t, id)) {
+  for (const each of t.nodes[id].kids) {
     const key = ` ${t.nodes[each].text} `
     if (keys.indexOf(key) < 0) {
       return false
@@ -132,9 +132,9 @@ function environment(t: schema.Tree, id: int): int {
 }
 
 function entry(t: schema.Tree, id: int, keys: string): int {
-  for (const each of ast.recordLitEntries(t, id)) {
+  for (const each of t.nodes[id].kids) {
     if (keys.indexOf(` ${t.nodes[each].text} `) >= 0) {
-      return ast.entryValue(t, each)
+      return t.nodes[each].kids[0]
     }
   }
   return -1

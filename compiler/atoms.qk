@@ -14,23 +14,23 @@ function primary(mut t: schema.Tree): int {
     return number(t, -1)
   }
   if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
-    return ast.makeBoolLit(t, tok, word)
+    return ast.add(t, tag.BOOL_LIT, word, tok, [])
   }
   if (syntax.eat(t, "null") || syntax.eat(t, "none")) {
-    return ast.makeNoneLit(t, tok)
+    return ast.add(t, tag.NONE_LIT, "", tok, [])
   }
   if (syntax.eat(t, "new")) {
     syntax.want(t, "Map")
     syntax.want(t, "(")
     syntax.want(t, ")")
-    return ast.makeMapLit(t, tok)
+    return ast.add(t, tag.MAP_LIT, "", tok, [])
   }
   if (kind == tokenkind.ID) {
     if (word == "match" && matching.ahead(t)) {
       return matching.parse(t, true)
     }
     syntax.take(t)
-    return ast.makeName(t, tok, word)
+    return ast.add(t, tag.NAME, word, tok, [])
   }
   if (syntax.eat(t, "(")) {
     const inner = exprparse.expr(t)
@@ -39,11 +39,11 @@ function primary(mut t: schema.Tree): int {
   }
   if (syntax.eat(t, "[")) {
     const elements = items(t, "]")
-    return ast.makeListLit(t, tok, elements)
+    return ast.add(t, tag.LIST_LIT, "", tok, elements)
   }
   if (syntax.eat(t, "{")) {
     const entries = items(t, "}")
-    return ast.makeRecordLit(t, tok, entries)
+    return ast.add(t, tag.RECORD_LIT, "", tok, entries)
   }
   diag.bad(t, tok, "write an expression here")
   return -1
@@ -125,7 +125,7 @@ function room(n: int, d: int, radix: int, least: int): bool {
 function literal(mut t: schema.Tree): int {
   const text = syntax.text(t)
   const tok = syntax.take(t)
-  return ast.makeStringLit(t, tok, text)
+  return ast.add(t, tag.STRING_LIT, text, tok, [])
 }
 
 function template(mut t: schema.Tree): int {
@@ -141,7 +141,7 @@ function template(mut t: schema.Tree): int {
   } else {
     diag.bad(t, t.cursor, "end the interpolation with } right after its expression")
   }
-  return ast.makeTemplate(t, head, parts)
+  return ast.add(t, tag.TEMPLATE, "", head, parts)
 }
 
 function items(mut t: schema.Tree, close: string): int[] {
@@ -153,7 +153,7 @@ function items(mut t: schema.Tree, close: string): int[] {
         diag.bad(t, tok, "spread one record, at the start")
       }
       const value = exprparse.expr(t)
-      found.push(ast.makeEntry(t, tok, "...", value))
+      found.push(ast.add(t, tag.ENTRY, "...", tok, [value]))
     } else if (close == "}") {
       found.push(entry(t))
     } else {
@@ -174,7 +174,7 @@ function entry(mut t: schema.Tree): int {
   if (quoted) {
     syntax.want(t, ":")
   } else if (!syntax.eat(t, ":")) {
-    return ast.makeEntry(t, tok, label, ast.makeName(t, tok, label))
+    return ast.add(t, tag.ENTRY, label, tok, [ast.add(t, tag.NAME, label, tok, [])])
   }
-  return ast.makeEntry(t, tok, label, exprparse.expr(t))
+  return ast.add(t, tag.ENTRY, label, tok, [exprparse.expr(t)])
 }

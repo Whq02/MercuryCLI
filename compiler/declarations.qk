@@ -36,7 +36,7 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
   let labels: int[] = []
   b.byNode[id].ty = key
   for (const arm of arms) {
-    const fields = ast.armFields(t, arm)
+    const fields = t.nodes[arm].kids
     let label = t.nodes[arm].tag == tag.KIND_TYPE ? arm : -1
     b.byNode[arm].ty = key
     if (t.nodes[arm].tag != t.nodes[arms[0]].tag) {
@@ -44,7 +44,7 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
     }
     unique(t, b, fields, "field")
     for (const field of fields) {
-      const typeNode = ast.fieldTypeNode(t, field)
+      const typeNode = t.nodes[field].kids[0]
       if (t.nodes[field].tok == t.nodes[arm].tok) {
         b.byNode[field].used = true
       }
@@ -63,12 +63,12 @@ function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: strin
 }
 
 function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
-  const result = ast.fnResult(t, id)
-  const doors = ast.doorsDoorNames(t, ast.fnDoors(t, id))
+  const result = t.nodes[id].kids[1]
+  const doors = t.nodes[t.nodes[id].kids[2]].kids
   let failures: Map<string, bool> = new Map()
   b.byNode[id].ty = result == -1 ? typekey.VOID : typekey.resolve(t, b, result, module)
-  for (const param of ast.paramsParameters(t, ast.fnParams(t, id))) {
-    b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].tag == tag.MUT_PARAM ? ast.mutParamTypeNode(t, param) : ast.paramTypeNode(t, param), module)
+  for (const param of t.nodes[t.nodes[id].kids[0]].kids) {
+    b.byNode[param].ty = typekey.resolve(t, b, t.nodes[param].tag == tag.MUT_PARAM ? t.nodes[param].kids[0] : t.nodes[param].kids[0], module)
     if (t.nodes[param].tag == tag.MUT_PARAM && ast.isDoor(t, id)) {
       diag.reject(t, b, param, `declare a door function with no mut parameter; ${t.nodes[param].text} is mut`)
     }
@@ -76,7 +76,7 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   const guard = ast.fnGuard(t, id)
   if (guard >= 0) {
     b.byNode[guard].ty = typekey.resolve(t, b, guard, module)
-    const param = records.find(t, ast.paramsParameters(t, ast.fnParams(t, id)), t.tokens[t.nodes[result].tok].text)
+    const param = records.find(t, t.nodes[t.nodes[id].kids[0]].kids, t.tokens[t.nodes[result].tok].text)
     if (param < 0 || b.byNode[param].ty != typekey.STRING || typekey.labels(t, b, b.byNode[guard].ty).length == 0) {
       diag.reject(t, b, result, "guard a string parameter with a label type, as in c is Operator")
     }
@@ -101,8 +101,8 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
 
 function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: string) {
   const fixed = t.nodes[id].tag == tag.GLOBAL
-  const value = fixed ? ast.globalValue(t, id) : ast.memoryValue(t, id)
-  const annotation = fixed ? ast.globalAnnotation(t, id) : ast.memoryAnnotation(t, id)
+  const value = fixed ? t.nodes[id].kids[1] : t.nodes[id].kids[1]
+  const annotation = fixed ? t.nodes[id].kids[0] : t.nodes[id].kids[0]
   const wrong = literal(t, value)
   if (wrong >= 0) {
     diag.reject(t, b, wrong, fixed ? "write a literal here: a top-level const holds only literals" : "write a literal here: a top-level let starts as a literal")
@@ -144,7 +144,7 @@ function entryPoint(t: schema.Tree, mut b: schema.Table, build: bool) {
     }
     return
   }
-  const params = ast.paramsParameters(t, ast.fnParams(t, found))
+  const params = t.nodes[t.nodes[found].kids[0]].kids
   for (let k = 0; k < params.length; k += 1) {
     const ty = b.byNode[params[k]].ty
     const rest = k == params.length - 1 && ty == typekey.list(typekey.STRING)

@@ -21,11 +21,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function joined(t: schema.Tree, b: schema.Table, id: int): bool {
   const node = t.nodes[id]
-  return node.tag == tag.TEMPLATE || node.tag == tag.BINARY && node.text == "+" && b.byNode[ast.binaryLeft(t, id)].ty == typekey.STRING
+  return node.tag == tag.TEMPLATE || node.tag == tag.BINARY && node.text == "+" && b.byNode[t.nodes[id].kids[0]].ty == typekey.STRING
 }
 
 function gather(t: schema.Tree, b: schema.Table, id: int, mut parts: int[]) {
-  const kids = t.nodes[id].tag == tag.TEMPLATE ? ast.templateParts(t, id) : [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
+  const kids = t.nodes[id].tag == tag.TEMPLATE ? t.nodes[id].kids : [t.nodes[id].kids[0], t.nodes[id].kids[1]]
   for (const kid of kids) {
     if (b.byNode[kid].convert == "" && joined(t, b, kid)) {
       gather(t, b, kid, parts)

@@ -10,7 +10,7 @@ function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
       }
     }
   }
-  for (const p of ast.paramsParameters(t, ast.fnParams(t, id))) {
+  for (const p of t.nodes[t.nodes[id].kids[0]].kids) {
     bind(t, b, s, p, b.byNode[p].ty)
   }
   return s
@@ -31,7 +31,7 @@ function bind(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
 function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int, positive: bool): schema.Scope {
   const node = t.nodes[condition]
   if (node.tag == tag.UNARY && node.text == "!") {
-    return branch(t, b, s, ast.unaryOperand(t, condition), !positive)
+    return branch(t, b, s, t.nodes[condition].kids[0], !positive)
   }
   if (node.tag == tag.CALL) {
     return positive ? guarded(t, b, s, condition) : s
@@ -39,8 +39,8 @@ function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int
   if (node.tag != tag.BINARY) {
     return s
   }
-  const left = ast.binaryLeft(t, condition)
-  const right = ast.binaryRight(t, condition)
+  const left = t.nodes[condition].kids[0]
+  const right = t.nodes[condition].kids[1]
   if (node.text == "in") {
     const ty = b.byNode[right].ty
     return positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0 ? narrowed(t, s, left, typekey.key(ty)) : s
@@ -69,8 +69,8 @@ function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): s
   if (guard < 0) {
     return s
   }
-  const name = t.tokens[t.nodes[ast.fnResult(t, fn)].tok].text
-  const params = ast.paramsParameters(t, ast.fnParams(t, fn))
+  const name = t.tokens[t.nodes[t.nodes[fn].kids[1]].tok].text
+  const params = t.nodes[t.nodes[fn].kids[0]].kids
   const args = ast.callArguments(t, call)
   for (let i = 0; i < params.length; i += 1) {
     if (t.nodes[params[i]].text == name) {
@@ -125,7 +125,7 @@ function kind(t: schema.Tree, b: schema.Table, s: schema.Scope, member: int, lab
   if (t.nodes[member].tag != tag.MEMBER || t.nodes[member].text != "kind" || t.nodes[label].tag != tag.STRING_LIT) {
     return s
   }
-  const subject = ast.memberReceiver(t, member)
+  const subject = t.nodes[member].kids[0]
   const decl = s.names.get(t.nodes[subject].text)
   if (t.nodes[subject].tag != tag.NAME || decl == null) {
     return s
@@ -135,7 +135,7 @@ function kind(t: schema.Tree, b: schema.Table, s: schema.Scope, member: int, lab
     return s
   }
   for (const arm of ast.typeDeclArms(t, found)) {
-    const held = ast.armFields(t, arm)
+    const held = t.nodes[arm].kids
     if (held.length == 2 && t.nodes[held[1]].tok == t.nodes[arm].tok && t.nodes[held[1]].text == t.nodes[label].text) {
       let next = s
       next.narrow.set(decl, b.byNode[held[1]].ty)

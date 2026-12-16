@@ -14,7 +14,7 @@ function climb(mut t: schema.Tree, floor: int): int {
       const yes = climb(t, 0)
       syntax.want(t, ":")
       const no = climb(t, 0)
-      left = ast.makeTernary(t, tok, left, yes, no)
+      left = ast.add(t, tag.TERNARY, "", tok, [left, yes, no])
     } else {
       const kind = op == "??" ? 1 : level
       if (kind < 4) {
@@ -27,7 +27,7 @@ function climb(mut t: schema.Tree, floor: int): int {
         diag.bad(t, tok, "write (-a) ** b or -(a ** b): a minus before ** needs parentheses")
       }
       const right = op == "??" && syntax.sees(t, "fail") ? stmtparse.failure(t) : climb(t, op == "**" ? kind - 1 : kind)
-      left = ast.makeBinary(t, tok, plain(op), left, right)
+      left = ast.add(t, tag.BINARY, plain(op), tok, [left, right])
     }
     op = ahead(t)
     level = strength(op)
@@ -44,7 +44,7 @@ function prefix(mut t: schema.Tree): int {
       const path = expr(t)
       return ast.add(t, tag.UNARY, word, tok, [operand, path])
     }
-    return word == "await" && t.error == "" && t.nodes[operand].tag == tag.LIST_LIT ? pairs.awaited(t, tok, operand) : ast.makeUnary(t, tok, word, operand)
+    return word == "await" && t.error == "" && t.nodes[operand].tag == tag.LIST_LIT ? pairs.awaited(t, tok, operand) : ast.add(t, tag.UNARY, word, tok, [operand])
   }
   const op = ahead(t)
   if (op == "!" || op == "-") {
@@ -53,7 +53,7 @@ function prefix(mut t: schema.Tree): int {
       return atoms.number(t, tok)
     }
     const operand = prefix(t)
-    return ast.makeUnary(t, tok, op, operand)
+    return ast.add(t, tag.UNARY, op, tok, [operand])
   }
   if (syntax.eat(t, "try")) {
     return prefix(t)
@@ -77,12 +77,12 @@ function postfix(mut t: schema.Tree, atom: int): int {
     } else if (op == "[") {
       const offset = expr(t)
       syntax.want(t, "]")
-      left = ast.makeIndex(t, tok, left, offset)
+      left = ast.add(t, tag.INDEX, "", tok, [left, offset])
     } else {
       const label = syntax.text(t)
       const field = syntax.name(t)
       absent = op == "?."
-      left = absent ? ast.makeOptionalMember(t, field, label, left) : ast.makeMember(t, field, label, left)
+      left = absent ? ast.add(t, tag.OPTIONAL_MEMBER, label, field, [left]) : ast.add(t, tag.MEMBER, label, field, [left])
     }
     op = ahead(t)
   }

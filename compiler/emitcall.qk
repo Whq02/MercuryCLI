@@ -4,12 +4,12 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
     const target = b.byNode[id].target
     const args = ast.callArguments(t, id)
     for (let j = 0; fn >= 0 && j < args.length; j += 1) {
-      if (t.nodes[ast.paramsParameters(t, ast.fnParams(t, fn))[j]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, args[j]) == from)) {
+      if (t.nodes[t.nodes[t.nodes[fn].kids[0]].kids[j]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, args[j]) == from)) {
         return true
       }
     }
     if (target == builtin.PUSH || target == builtin.POP || target == builtin.SET || target == builtin.DELETE || target == builtin.SORT || target == builtin.REVERSE) {
-      const changed = root(t, b, ast.memberReceiver(t, ast.callCallee(t, id)))
+      const changed = root(t, b, t.nodes[t.nodes[id].kids[0]].kids[0])
       if (changed >= 0 && (from < 0 || changed == from)) {
         return true
       }
@@ -45,7 +45,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (fn < 0) {
     emitbuiltin.value(t, b, p, id)
   } else {
-    const parameters = ast.paramsParameters(t, ast.fnParams(t, fn))
+    const parameters = t.nodes[t.nodes[fn].kids[0]].kids
     for (let i = 0; i < args.length; i += 1) {
       if (t.nodes[parameters[i]].tag == tag.MUT_PARAM) {
         emitwrite.address(t, b, p, args[i])
@@ -62,7 +62,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function check(t: schema.Tree, mut p: schema.Piece, fn: int, handler: int) {
-  if (ast.isDoor(t, fn) || ast.fnFailures(t, fn).length > 0 || ast.doorsDoorNames(t, ast.fnDoors(t, fn)).length > 0) {
+  if (ast.isDoor(t, fn) || ast.fnFailures(t, fn).length > 0 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0) {
     ilist.check(p, handler)
   }
 }

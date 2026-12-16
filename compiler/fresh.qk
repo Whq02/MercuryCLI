@@ -9,7 +9,7 @@ function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
       let values: int[] = []
-      walk(t, ast.fnBody(t, root), values, locals)
+      walk(t, t.nodes[root].kids[3], values, locals)
       returned.set(root, values)
       ready.set(root, true)
     }
@@ -41,12 +41,12 @@ function kept(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, locals: Ma
 function walk(t: schema.Tree, id: int, mut values: int[], mut locals: Map<int, bool>) {
   const node = t.nodes[id]
   if (node.tag == tag.RETURN_STMT) {
-    const value = ast.returnStmtValue(t, id)
+    const value = t.nodes[id].kids[0]
     if (value >= 0) {
       values.push(value)
     }
   } else if (node.tag == tag.BLOCK) {
-    for (const item of ast.blockStatements(t, id)) {
+    for (const item of t.nodes[id].kids) {
       if (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) {
         locals.set(item, true)
       }
@@ -76,14 +76,14 @@ function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int
     case tag.TEMPLATE:
       return true
     case tag.NAME:
-      return note.ref >= 0 && t.nodes[note.ref].tag == tag.GLOBAL && settled(t, b, ready, ast.globalValue(t, note.ref))
+      return note.ref >= 0 && t.nodes[note.ref].tag == tag.GLOBAL && settled(t, b, ready, t.nodes[note.ref].kids[1])
     case tag.BINARY:
       if (node.text == "??") {
-        return settled(t, b, ready, ast.binaryLeft(t, id)) && settled(t, b, ready, ast.binaryRight(t, id))
+        return settled(t, b, ready, t.nodes[id].kids[0]) && settled(t, b, ready, t.nodes[id].kids[1])
       }
       return !held(note.ty)
     case tag.TERNARY:
-      return settled(t, b, ready, ast.ternaryYes(t, id)) && settled(t, b, ready, ast.ternaryNo(t, id))
+      return settled(t, b, ready, t.nodes[id].kids[1]) && settled(t, b, ready, t.nodes[id].kids[2])
     case tag.UNARY:
       return node.text == "await" || node.text == "spawn" || !held(note.ty)
     case tag.CALL:

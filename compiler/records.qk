@@ -1,6 +1,6 @@
 function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const ty = typekey.base(expected)
-  const entries = ast.recordLitEntries(t, id)
+  const entries = t.nodes[id].kids
   if (entries.length > 0 && t.tokens[t.nodes[entries[0]].tok].kind == tokenkind.PUNCT) {
     return update(t, b, s, entries, ty)
   }
@@ -23,13 +23,13 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   b.byNode[id].ref = arm
   for (const entry of entries) {
     const name = t.nodes[entry].text
-    const field = find(t, ast.armFields(t, arm), name)
+    const field = find(t, t.nodes[arm].kids, name)
     if (field < 0 || find(t, entries, name) != entry) {
       diag.reject(t, b, entry, field < 0 ? `${ty} has no field ${name}; use one of ${fields(t, b, [arm], [], false)}` : `give ${name} once`)
       return ""
     }
-    const value = ast.entryValue(t, entry)
-    const label = ast.fieldTypeNode(t, field)
+    const value = t.nodes[entry].kids[0]
+    const label = t.nodes[field].kids[0]
     if (t.nodes[label].tag == tag.KIND_TYPE && !spells(t, label, value)) {
       diag.reject(t, b, value, `set ${name} to "${t.nodes[label].text}"`)
       return ""
@@ -37,7 +37,7 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     b.byNode[field].used = true
     expressions.infer(t, b, s, value, b.byNode[field].ty)
   }
-  if (entries.length < ast.armFields(t, arm).length) {
+  if (entries.length < t.nodes[arm].kids.length) {
     const missing = fields(t, b, [arm], entries, true)
     if (missing != "{}") {
       diag.reject(t, b, id, `add ${missing} to this ${ty}`)
@@ -56,7 +56,7 @@ function keyed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       diag.reject(t, b, entry, fix)
       return ""
     }
-    expressions.infer(t, b, s, ast.entryValue(t, entry), typekey.value(ty))
+    expressions.infer(t, b, s, t.nodes[entry].kids[0], typekey.value(ty))
   }
   let missing: string[] = []
   for (const label of typekey.labels(t, b, key)) {
@@ -72,7 +72,7 @@ function keyed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
 }
 
 function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], expected: string): string {
-  const ty = expressions.infer(t, b, s, ast.entryValue(t, entries[0]), expected)
+  const ty = expressions.infer(t, b, s, t.nodes[entries[0]].kids[0], expected)
   if (typekey.form(ty) != typekey.NAMED) {
     diag.reject(t, b, entries[0], `spread a record here, not ${ty}`)
     return ""
@@ -87,13 +87,13 @@ function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entrie
     if (field == "") {
       return ""
     }
-    expressions.infer(t, b, s, ast.entryValue(t, entry), field)
+    expressions.infer(t, b, s, t.nodes[entry].kids[0], field)
   }
   return ty
 }
 
 function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
-  const receiver = ast.memberReceiver(t, id)
+  const receiver = t.nodes[id].kids[0]
   const name = t.nodes[id].text
   const file = bindings.home(t, s, receiver) != ""
   if (file && !optional) {
@@ -108,7 +108,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   if (b.byNode[receiver].target == builtin.HELD) {
     const union = b.byNode[b.byNode[receiver].ref].ty
     for (const arm of armsOf(t, b, id, typekey.base(union))) {
-      if (find(t, ast.armFields(t, arm), name) >= 0) {
+      if (find(t, t.nodes[arm].kids, name) >= 0) {
         b.byNode[receiver].target = ""
         b.byNode[receiver].ty = typekey.plain(t, b, union)
         whole = union
@@ -130,7 +130,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   let labels: string[] = []
   let plain = false
   for (const arm of arms) {
-    const field = find(t, ast.armFields(t, arm), name)
+    const field = find(t, t.nodes[arm].kids, name)
     if (field >= 0) {
       if (found >= 0 && b.byNode[field].ty != b.byNode[found].ty) {
         diag.reject(t, b, id, `give ${name} one type in every arm of ${ty}`)
@@ -138,7 +138,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       }
       b.byNode[field].used = true
       found = found < 0 ? field : found
-      const label = ast.fieldTypeNode(t, field)
+      const label = t.nodes[field].kids[0]
       if (t.nodes[label].tag == tag.KIND_TYPE) {
         labels.push(t.nodes[label].text)
       } else {
@@ -160,11 +160,11 @@ function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: s
     return arms[0]
   }
   const name = discriminant(t, arms[0])
-  const entry = find(t, ast.recordLitEntries(t, id), name)
+  const entry = find(t, t.nodes[id].kids, name)
   let labels: string[] = []
   for (const arm of arms) {
-    const label = ast.fieldTypeNode(t, find(t, ast.armFields(t, arm), name))
-    if (entry >= 0 && spells(t, label, ast.entryValue(t, entry))) {
+    const label = t.nodes[find(t, t.nodes[arm].kids, name)].kids[0]
+    if (entry >= 0 && spells(t, label, t.nodes[entry].kids[0])) {
       return arm
     }
     labels.push(`"${t.nodes[label].text}"`)
@@ -179,9 +179,9 @@ function loose(t: schema.Tree, b: schema.Table, id: int, arms: int[], ty: string
     return ""
   }
   const name = discriminant(t, arms[0])
-  const entry = find(t, ast.recordLitEntries(t, id), name)
+  const entry = find(t, t.nodes[id].kids, name)
   for (const arm of arms) {
-    if (entry >= 0 && spells(t, ast.fieldTypeNode(t, find(t, ast.armFields(t, arm), name)), ast.entryValue(t, entry))) {
+    if (entry >= 0 && spells(t, t.nodes[find(t, t.nodes[arm].kids, name)].kids[0], t.nodes[entry].kids[0])) {
       return ""
     }
   }
@@ -194,9 +194,9 @@ function valued(t: schema.Tree, b: schema.Table, expected: string, form: string)
     return ""
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
-    const fields = ast.armFields(t, arm)
+    const fields = t.nodes[arm].kids
     if (fields.length == 2) {
-      const kind = ast.fieldTypeNode(t, fields[0])
+      const kind = t.nodes[fields[0]].kids[0]
       const held = b.byNode[fields[1]].ty
       if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == t.nodes[fields[1]].text && typekey.form(held) == form) {
         return held
@@ -207,8 +207,8 @@ function valued(t: schema.Tree, b: schema.Table, expected: string, form: string)
 }
 
 function discriminant(t: schema.Tree, arm: int): string {
-  for (const field of ast.armFields(t, arm)) {
-    if (t.nodes[ast.fieldTypeNode(t, field)].tag == tag.KIND_TYPE) {
+  for (const field of t.nodes[arm].kids) {
+    if (t.nodes[t.nodes[field].kids[0]].tag == tag.KIND_TYPE) {
       return t.nodes[field].text
     }
   }
@@ -231,7 +231,7 @@ function armsOf(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int[]
 function holder(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
   const arm = held(t, b, expected, actual)
   if (arm >= 0) {
-    for (const field of ast.armFields(t, arm)) {
+    for (const field of t.nodes[arm].kids) {
       b.byNode[field].used = true
     }
   }
@@ -245,9 +245,9 @@ function held(t: schema.Tree, b: schema.Table, expected: string, actual: string)
   }
   const label = typekey.label(actual)
   for (const arm of ast.typeDeclArms(t, decl)) {
-    const fields = ast.armFields(t, arm)
+    const fields = t.nodes[arm].kids
     if (fields.length == 2 && t.nodes[fields[1]].text == label && b.byNode[fields[1]].ty == actual) {
-      const kind = ast.fieldTypeNode(t, fields[0])
+      const kind = t.nodes[fields[0]].kids[0]
       if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == label) {
         return arm
       }
@@ -259,8 +259,8 @@ function held(t: schema.Tree, b: schema.Table, expected: string, actual: string)
 function copy(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
   const arm = copied(t, b, expected, actual, [])
   if (arm >= 0) {
-    const from = ast.armFields(t, only(t, b, actual))
-    for (const field of ast.armFields(t, arm)) {
+    const from = t.nodes[only(t, b, actual)].kids
+    for (const field of t.nodes[arm].kids) {
       const had = find(t, from, t.nodes[field].text)
       b.byNode[field].used = true
       b.byNode[had].used = true
@@ -274,7 +274,7 @@ function copy(t: schema.Tree, mut b: schema.Table, expected: string, actual: str
 function copied(t: schema.Tree, b: schema.Table, expected: string, actual: string, seen: int[]): int {
   const arm = only(t, b, typekey.base(expected))
   const from = only(t, b, actual)
-  if (arm < 0 || from < 0 || arm == from || ast.armFields(t, arm).length != ast.armFields(t, from).length) {
+  if (arm < 0 || from < 0 || arm == from || t.nodes[arm].kids.length != t.nodes[from].kids.length) {
     return -1
   }
   for (const other of seen) {
@@ -284,8 +284,8 @@ function copied(t: schema.Tree, b: schema.Table, expected: string, actual: strin
   }
   let path = seen
   path.push(arm)
-  for (const field of ast.armFields(t, arm)) {
-    const had = find(t, ast.armFields(t, from), t.nodes[field].text)
+  for (const field of t.nodes[arm].kids) {
+    const had = find(t, t.nodes[from].kids, t.nodes[field].text)
     if (had < 0 || !fits(t, b, b.byNode[had].ty, b.byNode[field].ty, path)) {
       return -1
     }
@@ -323,8 +323,8 @@ function fields(t: schema.Tree, b: schema.Table, arms: int[], entries: int[], re
   let shapes: string[] = []
   for (const arm of arms) {
     let each: string[] = []
-    for (const field of ast.armFields(t, arm)) {
-      const label = ast.fieldTypeNode(t, field)
+    for (const field of t.nodes[arm].kids) {
+      const label = t.nodes[field].kids[0]
       if (find(t, entries, t.nodes[field].text) < 0 && !(required && typekey.form(b.byNode[field].ty) == typekey.OPTIONAL)) {
         each.push(`${t.nodes[field].text}: ${t.nodes[label].tag == tag.KIND_TYPE ? `"${t.nodes[label].text}"` : b.byNode[field].ty}`)
       }
