@@ -142,6 +142,9 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     return schedule.run(target, selector, !asking, args[1], at, fixed)
   }
   if (once) {
+    if (joining) {
+      screen.planHidden(signin.notice())
+    }
     const reply = spawn chat.once(target, selector, !asking, argv[first - 1]) record args[1]
     return await reply
   }

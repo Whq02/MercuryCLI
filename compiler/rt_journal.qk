@@ -8,6 +8,9 @@ const END_TASK = 40
 const END_OPERATION = 48
 const MISSING = 56
 const KINDS = 64
+const PLAN = 72
+const SAVED = 80
+const FUNCTION = 100
 const SEED = 0x44524f4345525351
 const HEAD = 1
 const ASK = 2
@@ -34,7 +37,9 @@ function begin(h: int, args: int, program: int): int {
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 72)
+    const j = rt_heap.alloc(h, 88)
+    store(j + PLAN, 0)
+    store(j + SAVED, 0)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
@@ -187,6 +192,7 @@ function given(door: layout.Door): int {
 }
 
 function conclude(h: int, value: int): int {
+  restoreScreen(h)
   const size = 24 + span(value)
   const answer = rt_heap.alloc(h, size)
   store(answer, size + ANSWER)
@@ -195,6 +201,7 @@ function conclude(h: int, value: int): int {
 }
 
 function close(h: int): int {
+  restoreScreen(h)
   const fd = load(load(h + STATE) + FD)
   rt_os.jobSync(fd)
   return rt_os.close(fd)
@@ -209,7 +216,22 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   store(ask + 24, operation)
   put(h, put(h, ask + 32, first), second)
   const past = take(h, j)
+  const prompt = operation == FUNCTION ? load(j + PLAN) : 0
+  if (prompt != 0) {
+    store(j + PLAN, 0)
+  }
   if (past == 0) {
+    if (prompt != 0 && rt_screen.asking(h) != 0) {
+      append(h, j, ask, size, 0)
+      marker(h, j, TYPED, 0, 0)
+      const saved = rt_screen.show(h, prompt)
+      store(j + SAVED, saved == 0 ? -1 : saved)
+      if (rt_os.jobSync(load(j + FD)) != 0) {
+        restoreScreen(h)
+        return unwritten()
+      }
+      return 0
+    }
     return append(h, j, ask, size, flush)
   }
   if (!same(past, ask, size)) {
@@ -289,14 +311,33 @@ function named(h: int, source: int, name: int, value: int): int {
 function announce(h: int, source: int, name: int): int {
   const j = load(h + STATE)
   if (rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
-    const size = 32 + span(name)
-    const frame = rt_heap.alloc(h, size)
-    store(frame, size + NAMED)
-    store(frame + 16, source)
-    put(h, frame + 24, name)
-    return append(h, j, frame, size, 1)
+    return marker(h, j, source, name, 1)
   }
   return 0
+}
+
+function marker(h: int, j: int, source: int, name: int, flush: int): int {
+  const size = 32 + span(name)
+  const frame = rt_heap.alloc(h, size)
+  store(frame, size + NAMED)
+  store(frame + 16, source)
+  put(h, frame + 24, name)
+  return append(h, j, frame, size, flush)
+}
+
+function hidden(h: int): int {
+  const j = load(h + STATE)
+  if (j == 0) {
+    return 0
+  }
+  const saved = load(j + SAVED)
+  store(j + SAVED, 0)
+  return saved
+}
+
+function restoreScreen(h: int): int {
+  const saved = hidden(h)
+  return saved > 0 ? rt_os.screen(0, saved, 2) : 0
 }
 
 function restore(h: int, j: int, frame: int): int {
@@ -313,6 +354,10 @@ function armed(j: int): int {
   return load(j + MISSING) == 0 ? 0 : stop(0x203a64726f636572, 0x6d20746572636573, 0xa676e69737369, 23)
 }
 
+function unwritten(): int {
+  return stop(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
+}
+
 function append(h: int, j: int, frame: int, size: int, flush: int): int {
   armed(j)
   const fd = load(j + FD)
@@ -326,7 +371,7 @@ function append(h: int, j: int, frame: int, size: int, flush: int): int {
   store(j + CHAIN, load(last))
   store(j + LIMIT, at)
   if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || (flush != 0 && rt_os.jobSync(fd) != 0)) {
-    return stop(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
+    return unwritten()
   }
   return 0
 }

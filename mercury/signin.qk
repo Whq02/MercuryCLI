@@ -37,14 +37,13 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
+function notice(): string uses files {
+  const protection = files.system() == "windows" ? "Windows protects each saved key for your user account." : "Mercury stores each key in a file only you can read, inside a folder only you can open."
+  return protection + "\nA command a model runs can read what you can read.\nInput is hidden. Cancel to leave sign-in unchanged."
+}
+
 door function read(target: route.Target | null): string | null uses files, screen, network {
-  if (files.system() == "windows") {
-    screen.error("Windows protects each saved key for your user account.")
-  } else {
-    screen.error("Mercury stores each key in a file only you can read, inside a folder only you can open.")
-  }
-  screen.error("A command a model runs can read what you can read.")
-  const prompt = "Input is hidden. Cancel to leave sign-in unchanged."
+  const prompt = notice()
   if (target == null) {
     screen.error(prompt)
   }

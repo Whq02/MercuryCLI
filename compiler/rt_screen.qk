@@ -66,16 +66,26 @@ function secret(h: int): int {
   return saved == 0 ? 0 : capture(h, saved)
 }
 
-function connecting(h: int, prompt: int, host: int, port: int, limit: int): int {
-  if (asking(h) == 0) {
-    return 0
-  }
-  rt_journal.announce(h, rt_journal.TYPED, 0)
+function show(h: int, prompt: int): int {
   const saved = hide(h)
+  if (saved != 0) {
+    rt_stream.line(h, 2, prompt)
+  }
+  return saved
+}
+
+function connecting(h: int, prompt: int, host: int, port: int, limit: int): int {
+  let saved = rt_journal.hidden(h)
   if (saved == 0) {
+    if (asking(h) == 0) {
+      return 0
+    }
+    rt_journal.announce(h, rt_journal.TYPED, 0)
+    saved = show(h, prompt)
+  }
+  if (saved <= 0) {
     return 0
   }
-  rt_stream.line(h, 2, prompt)
   rt_network.prepare(h, host, port, limit)
   const value = capture(h, saved)
   if (value == 0 || load(value + layout.LENGTH) == 0) {

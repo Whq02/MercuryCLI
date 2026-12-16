@@ -31,6 +31,7 @@ const GROUP = 56
 const SEEN = 64
 const ATOMIC = 72
 const OPENED = 80
+const PROMPT = 88
 
 const PC = 8
 const PARENT = 16
@@ -106,7 +107,8 @@ function group(h: int): int {
 
 function create(h: int, f: int, g: int, inner: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 88)
+  const task = rt_heap.alloc(h, 96)
+  store(task + PROMPT, 0)
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
     store(g + SERIAL, serial)
@@ -192,6 +194,9 @@ function named(h: int, f: int, code: int, count: int, words: int, pc: int): int 
   rt_list.push(h, argv, key)
   const parent = load(h + JOURNAL)
   rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM))
+  const caller = load(load(h + STATE) + CURRENT)
+  store(load(h + JOURNAL) + rt_journal.PLAN, load(caller + PROMPT))
+  store(caller + PROMPT, 0)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
   push(f, create(h, child, group(h), load(load(load(h + STATE) + CURRENT) + ATOMIC)))
@@ -292,6 +297,14 @@ function next(h: int): int {
   return load(task + FRAME)
 }
 
+function plan(h: int, prompt: int): int {
+  const state = load(h + STATE)
+  if (state != 0 && load(state + CURRENT) != 0 && load(h + JOURNAL) == 0) {
+    store(load(state + CURRENT) + PROMPT, prompt)
+  }
+  return 0
+}
+
 function active(h: int): int {
   const state = load(h + STATE)
   return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + ATOMIC) == 0 ? 1 : 0
@@ -377,7 +390,7 @@ function finish(h: int): int uses screen {
 function inspect(h: int, request: int, name: string): int fails Interrupted {
   const state = load(h + STATE)
   const task = load(state + CURRENT)
-  const answer = rt_journal.inspect(h, load(task + ID), 100, request)
+  const answer = rt_journal.inspect(h, load(task + ID), rt_journal.FUNCTION, request)
   if (load(state + PENDING) != 0) {
     store(state + PENDING, 0)
     fail Interrupted { door: "function", call: name }
