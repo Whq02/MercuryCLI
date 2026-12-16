@@ -1,5 +1,106 @@
+const HEX = "0123456789abcdef0123456789ABCDEF"
+
 function quoted(mut t: schema.Tree, mut l: schema.Scan) {
+  const at = l.pos
+  const close = l.src[at]
+  l.pos += 1
+  const text = segment(t, l, close, at, l.line)
+  if (t.error == "") {
+    l.pos += 1
+    lexer.push(t, l, tokenkind.STRING, text, at, l.line)
+  }
 }
 
 function template(mut t: schema.Tree, mut l: schema.Scan) {
+  let at = l.pos
+  let line = l.line
+  let first = true
+  l.pos += 1
+  while (t.error == "") {
+    const text = segment(t, l, "`", at, line)
+    if (t.error != "") {
+      return
+    }
+    if (l.src[l.pos] == "`") {
+      l.pos += 1
+      lexer.push(t, l, first ? tokenkind.STRING : tokenkind.TAIL, text, at, line)
+      return
+    }
+    lexer.push(t, l, first ? tokenkind.HEAD : tokenkind.MIDDLE, text, at, line)
+    l.pos += 2
+    lexer.inside(t, l, true)
+    first = false
+    at = l.pos - 1
+    line = l.line
+  }
+}
+
+function segment(mut t: schema.Tree, mut l: schema.Scan, close: string, at: int, line: int): string {
+  let out = ""
+  let run = l.pos
+  while (l.pos < l.src.length) {
+    const c = l.src[l.pos]
+    if (c == close || (close == "`" && c == "$" && l.pos + 1 < l.src.length && l.src[l.pos + 1] == "{")) {
+      return out + l.src.slice(run, l.pos)
+    }
+    if (c == "\\") {
+      out = out + l.src.slice(run, l.pos)
+      const piece = escape(t, l)
+      if (t.error != "") {
+        return out
+      }
+      out = out + piece
+      run = l.pos
+    } else if (c == "\n" && close != "`") {
+      stop(t, l, at, line, "end the string on its line or write \\n")
+      return out
+    } else {
+      if (c == "\n") {
+        l.line += 1
+      }
+      l.pos += 1
+    }
+  }
+  stop(t, l, at, line, "end the text with " + close)
+  return out
+}
+
+function escape(mut t: schema.Tree, mut l: schema.Scan): string {
+  const at = l.pos
+  if (l.pos + 1 < l.src.length) {
+    const c = l.src[l.pos + 1]
+    l.pos += 2
+    switch (c) {
+      case "n":
+        return "\n"
+      case "t":
+        return "\t"
+      case "r":
+        return "\r"
+      case "0":
+        return "\0"
+      case "\\":
+      case "\"":
+      case "'":
+      case "`":
+      case "$":
+        return c
+      case "x":
+        if (l.pos + 1 < l.src.length) {
+          const hi = HEX.indexOf(l.src[l.pos])
+          const lo = HEX.indexOf(l.src[l.pos + 1])
+          if (hi >= 0 && lo >= 0) {
+            l.pos += 2
+            return String.fromCharCode((hi % 16) * 16 + lo % 16)
+          }
+        }
+    }
+  }
+  stop(t, l, at, l.line, "use one of \\n \\t \\r \\0 \\\\ \\\" \\' \\` \\$ \\xHH")
+  return ""
+}
+
+function stop(mut t: schema.Tree, mut l: schema.Scan, at: int, line: int, fix: string) {
+  lexer.push(t, l, tokenkind.STRING, l.src.slice(at, l.pos), at, line)
+  diag.bad(t, t.tokens.length - 1, fix)
 }
