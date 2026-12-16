@@ -21,6 +21,8 @@ function begin(mut t: schema.Tree, unit: int) {
   }
   t.starts.push(t.start)
   t.file = unit
+  t.group = t.groups.length
+  t.depth = 0
   t.src = t.files[unit].text
   t.cursor = 0
   t.ready = 0
@@ -225,6 +227,24 @@ function push(mut t: schema.Tree, kind: int, id: int, at: int) {
     t.tokens.push(token)
   }
   t.ready = i + 1
+  if ((id == lex.LC || id == lex.RC) && t.skimming) {
+    group(t, id, i)
+  }
+}
+
+function group(mut t: schema.Tree, id: int, at: int) {
+  t.depth += id == lex.LC ? 1 : -1
+  if (t.depth == (id == lex.LC ? 1 : 0)) {
+    t.groups.push(at)
+  }
+}
+
+function match(mut t: schema.Tree, open: int): int {
+  ensure(t, t.src.length)
+  while (t.group < t.groups.length && t.groups[t.group] < open) {
+    t.group += 2
+  }
+  return t.group + 1 < t.groups.length && t.groups[t.group] == open ? t.groups[t.group + 1] : -1
 }
 
 function joins(src: string, start: int, at: int, c: int): bool {

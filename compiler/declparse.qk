@@ -72,7 +72,7 @@ function functionDecl(mut t: schema.Tree): int {
   const open = t.cursor
   children[3] = skimmed ? skip(t) : stmtparse.block(t)
   const id = ast.word(t, tag.FN, at, children)
-  if (skimmed && t.error == "") {
+  if (skimmed && children[3] < 0 && t.error == "") {
     t.bodies.push(id)
     t.bodies.push(t.file)
     t.bodies.push(open)
@@ -351,11 +351,10 @@ function close(mut t: schema.Tree) {
 }
 
 function skip(mut t: schema.Tree): int {
-  syntax.want(t, lex.LC)
-  let depth = 1
-  while (t.error == "" && depth > 0 && syntax.kind(t) != tokenkind.EOF) {
-    depth += syntax.sees(t, lex.LC) ? 1 : syntax.sees(t, lex.RC) ? -1 : 0
-    syntax.advance(t, 1)
+  const close = lexer.match(t, t.cursor)
+  if (close < 0) {
+    return stmtparse.block(t)
   }
+  syntax.advance(t, close + 1 - t.cursor)
   return -1
 }
