@@ -1,0 +1,36 @@
+function names(): string[] {
+  return ["mercury-linux-arm64", "mercury-linux-x86-64", "mercury-macos-arm64", "mercury-windows-arm64.exe", "mercury-windows-x86-64.exe"]
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out = out + digits[b >> 4] + digits[b & 15]
+  }
+  return out
+}
+
+function sum(text: string): string {
+  let bytes: int[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    bytes.push(text.charCodeAt(i))
+  }
+  return hex(shash256.digest(bytes))
+}
+
+function main(folder: string, url: string): int uses files, screen fails files.NotFound | files.Denied {
+  let lines: string[] = []
+  for (const name of names()) {
+    lines.push(sum(files.read(folder + "/" + name)) + "  " + name)
+  }
+  const sums = lines.join("\n")
+  const sh = downloadunix.script(sums)
+  const ps = downloadwindows.script(sums)
+  files.write(folder + "/SHA256SUMS", sums + "\n")
+  files.write(folder + "/install.sh", sh)
+  files.write(folder + "/install.ps1", ps)
+  screen.print(downloadunix.line(url, sum(sh)))
+  screen.print(downloadwindows.line(url, sum(ps)))
+  return 0
+}
