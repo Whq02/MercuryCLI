@@ -5,28 +5,21 @@ const SHIFT = 6
 const HALF = 29
 const HALF_MASK = 0x1fffffff
 
-function fill(mut w: int[], at: int, bytes: int[]) {
-  for (let i = 0; i < bytes.length; i += 1) {
-    const b = bytes[bytes.length - 1 - i]
-    const j = at + i * 8 / WORD
-    const shift = i * 8 % WORD
-    w[j] = w[j] | b << shift & MASK
-    if (shift > WORD - 8) {
-      w[j + 1] = b >> WORD - shift
-    }
-  }
-}
-
 function octets(w: int[], at: int, width: int): int[] {
   let out: int[] = []
-  for (let i = width - 1; i >= 0; i -= 1) {
-    const j = at + i * 8 / WORD
-    const shift = i * 8 % WORD
-    let b = w[j] >> shift
-    if (shift > WORD - 8) {
-      b = b | w[j + 1] << WORD - shift
+  let j = (8 * width - 1) / WORD
+  let bits = 8 * width - j * WORD
+  let limb = w[at + j]
+  for (let i = 0; i < width; i += 1) {
+    bits -= 8
+    let prefix = 0
+    if (bits < 0) {
+      prefix = limb << (0 - bits)
+      j -= 1
+      limb = w[at + j]
+      bits += WORD
     }
-    out.push(b & 255)
+    out.push((prefix | (limb >> bits)) & 255)
   }
   return out
 }
@@ -265,24 +258,38 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
     all = all | b
     e = e << 8 | b
   }
-  let borrow = 0
-  for (let i = width - 1; i >= 0; i -= 1) {
-    all = all | signature[i] | modulus[i]
-    borrow = (signature[i] - modulus[i] + borrow) >> 8
-  }
-  if (all >> 8 != 0 || borrow == 0 || e < 3 || (e & 1) == 0) {
-    return null
-  }
   const size = ((width * 8 + 3) / (BLOCK * WORD) + 1) * BLOCK
   const x = 2 * size
   const base = 3 * size
   const raw = 4 * size
-  let w: int[] = []
-  for (let i = 0; i < raw + size; i += 1) {
-    w.push(0)
+  let w = repeat(0, raw + size)
+  let borrow = 0
+  let n = 0
+  let a = 0
+  let used = 0
+  let j = 0
+  for (let i = width - 1; i >= 0; i -= 1) {
+    const s = signature[i]
+    const m = modulus[i]
+    all = all | s | m
+    borrow = (s - m + borrow) >> 8
+    n = n | m << used
+    a = a | s << used
+    used += 8
+    if (used >= WORD) {
+      w[j] = n & MASK
+      w[raw + j] = a & MASK
+      j += 1
+      used -= WORD
+      n = m >> (8 - used)
+      a = s >> (8 - used)
+    }
   }
-  fill(w, 0, modulus)
-  fill(w, raw, signature)
+  if (all >> 8 != 0 || borrow == 0 || e < 3 || (e & 1) == 0) {
+    return null
+  }
+  w[j] = n
+  w[raw + j] = a
   let factor = 1
   for (let bits = 1; bits < WORD; bits *= 2) {
     factor = factor * (2 + w[0] * factor) & MASK
@@ -309,8 +316,5 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
     w[j] = d & MASK
     carry = d >> WORD
   }
-  for (let j = 0; j < size; j += 1) {
-    w[j] = (w[j] & (-1 - carry)) | (w[x + j] & carry)
-  }
-  return octets(w, 0, width)
+  return octets(w, carry == 0 ? 0 : x, width)
 }
