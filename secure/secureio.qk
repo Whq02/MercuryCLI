@@ -2,6 +2,8 @@ type Connection = {
   fd: int,
   host: string,
   silence: int,
+  began: int,
+  deadline: int,
   read: tlsrecord.Keys,
   write: tlsrecord.Keys,
   inbox: int[],
@@ -43,6 +45,8 @@ function connect(host: string, port: int, message: int[], limitMs: int): Connect
     fd: -1,
     host: "",
     silence: limitMs == 0 ? IDLE : limitMs,
+    began: 0,
+    deadline: 0,
     read: tlsrecord.inactive(),
     write: tlsrecord.inactive(),
     inbox: [],
@@ -82,8 +86,9 @@ function connect(host: string, port: int, message: int[], limitMs: int): Connect
     return c
   }
   let s = started
+  c.began = clock.now()
   const budget = c.silence < CAP ? c.silence : CAP
-  const deadline = clock.now() + budget
+  const deadline = c.began + budget
   try {
     c.fd = network.open(name, port, budget)
   } catch (e: network.TimedOut) {
@@ -122,23 +127,38 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
   }
 }
 
-function next(mut c: Connection): int[] uses network {
+function next(mut c: Connection): int[] uses clock, network {
   c.messages = []
   let body: int[] = []
   let r = c.http
   let stream = c.stream
   const shown = c.status
   while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
-    const wire = take(c)
-    if (wire.length > 0) {
-      body = deliver(c, r, stream, wire)
+    const left = remaining(c, clock.now())
+    if (left <= 0) {
+      stop(c, 0, "timeout", `${c.host} timed out before the response completed`)
     } else {
-      fill(c, c.silence)
+      const wire = take(c)
+      if (wire.length > 0) {
+        body = deliver(c, r, stream, wire)
+      } else {
+        fill(c, left)
+      }
     }
   }
   c.http = r
   c.stream = stream
   return body
+}
+
+function remaining(c: Connection, now: int): int {
+  const elapsed = now > c.began ? now - c.began : 0
+  const left = c.status == "" ? c.silence - elapsed : c.silence
+  if (c.deadline == 0) {
+    return left
+  }
+  const total = c.deadline > now ? c.deadline - now : 0
+  return total < left ? total : left
 }
 
 function close(mut c: Connection) uses network {
