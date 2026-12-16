@@ -6,6 +6,7 @@ function choose(model: string): route.Target | null {
     case "mistral-small-latest":
     case "mistral-medium-3-5":
     case "mistral-medium-latest":
+    case "mistral-medium-3":
       variant = "max_tokens+nousage+replay+none+high"
     case "mistral-large-4":
     case "mistral-large-4-0":
@@ -15,9 +16,9 @@ function choose(model: string): route.Target | null {
     case "zai-glm-5":
     case "zai-glm-latest":
       variant = "max_tokens+nousage+replay+noimage+low+high+max"
+    case "zai-glm-5-4":
     case "zai-glm-5-3-flash":
       variant = "max_tokens+nousage+replay+low+high+max"
-    case "zai-glm-5-4":
     case "deepseek-v4-1-flash-1017":
       variant = "max_tokens+nousage+replay+noeffort"
     case "codestral-2508":
