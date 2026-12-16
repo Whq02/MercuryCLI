@@ -1,0 +1,88 @@
+type Alert = { name: string, meaning: string }
+
+function reason(data: int[]): string {
+  if (data.length != 2) {
+    return `malformed TLS alert from the server: length ${data.length} instead of 2`
+  }
+  const level = data[0]
+  const code = data[1]
+  if (level != 1 && level != 2) {
+    return `malformed TLS alert from the server: level ${level} is neither warning (1) nor fatal (2)`
+  }
+  if (code < 0 || code > 255) {
+    return `malformed TLS alert from the server: description ${code} is not a byte`
+  }
+  if (code == 0) {
+    return "close_notify"
+  }
+  const alert = known(code)
+  if (alert == null) {
+    return `unknown TLS alert ${code} from the server, treated as fatal`
+  }
+  return `TLS alert ${alert.name} (${code}): ${alert.meaning}`
+}
+
+function encode(code: int): int[] {
+  if (code == 0 || code == 90) {
+    return [1, code]
+  }
+  return [2, known(code) == null ? 80 : code]
+}
+
+function known(code: int): Alert | null {
+  switch (code) {
+    case 10:
+      return { name: "unexpected_message", meaning: "the server received an inappropriate message, such as the wrong handshake message or premature application data" }
+    case 20:
+      return { name: "bad_record_mac", meaning: "the server could not decrypt and authenticate a record from this client" }
+    case 22:
+      return { name: "record_overflow", meaning: "the server received a record from this client that exceeds its size limit" }
+    case 40:
+      return { name: "handshake_failure", meaning: "the server could not negotiate acceptable security parameters from the TLS 1.3 options this client offered" }
+    case 42:
+      return { name: "bad_certificate", meaning: "the server reports a certificate that was corrupt or whose signature did not verify" }
+    case 43:
+      return { name: "unsupported_certificate", meaning: "the server reports a certificate of an unsupported type" }
+    case 44:
+      return { name: "certificate_revoked", meaning: "the server reports a certificate revoked by its signer" }
+    case 45:
+      return { name: "certificate_expired", meaning: "the server reports a certificate that has expired or is not currently valid" }
+    case 46:
+      return { name: "certificate_unknown", meaning: "the server found a certificate unacceptable for an unspecified reason" }
+    case 47:
+      return { name: "illegal_parameter", meaning: "the server found a handshake field from this client incorrect or inconsistent with other fields" }
+    case 48:
+      return { name: "unknown_ca", meaning: "the server could not match a certificate chain to a known trust anchor" }
+    case 49:
+      return { name: "access_denied", meaning: "the server applied access control and declined to proceed" }
+    case 50:
+      return { name: "decode_error", meaning: "the server could not decode a message from this client: a field was out of range or a length was wrong" }
+    case 51:
+      return { name: "decrypt_error", meaning: "the server failed a handshake cryptographic check: a signature, Finished message or PSK binder did not verify" }
+    case 70:
+      return { name: "protocol_version", meaning: "the server does not support TLS 1.3, the only version this client offers" }
+    case 71:
+      return { name: "insufficient_security", meaning: "the server requires more secure parameters than this client supports" }
+    case 80:
+      return { name: "internal_error", meaning: "the server hit an internal error unrelated to this client or the protocol" }
+    case 86:
+      return { name: "inappropriate_fallback", meaning: "the server rejected this connection as an invalid fallback retry" }
+    case 90:
+      return { name: "user_canceled", meaning: "the server canceled the connection for a reason unrelated to a protocol failure" }
+    case 109:
+      return { name: "missing_extension", meaning: "the server received a handshake message without an extension that the offered TLS version or parameters require" }
+    case 110:
+      return { name: "unsupported_extension", meaning: "the server received an extension that is prohibited in that handshake message" }
+    case 112:
+      return { name: "unrecognized_name", meaning: "the server does not serve the host name this client sent in server_name" }
+    case 113:
+      return { name: "bad_certificate_status_response", meaning: "the server reports an invalid or unacceptable OCSP status response" }
+    case 115:
+      return { name: "unknown_psk_identity", meaning: "the server found no acceptable PSK identity for PSK key establishment" }
+    case 116:
+      return { name: "certificate_required", meaning: "the server requires a client certificate, which this client does not send" }
+    case 120:
+      return { name: "no_application_protocol", meaning: "the server supports none of the application protocols this client offered via ALPN" }
+  }
+  return null
+}
