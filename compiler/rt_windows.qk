@@ -626,8 +626,12 @@ function permission(h: int, path: int): int {
   if (name == 0) {
     return -2
   }
-  const attributes = syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
-  return attributes != 0xffffffff && (attributes & 1) != 0 ? -13 : 0
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 2, 7, 0, 3, 0x80))
+  if (fd < 0) {
+    return fd == -2 ? 0 : fd
+  }
+  close(fd)
+  return 0
 }
 
 function seal(fd: int, bits: int): int {
