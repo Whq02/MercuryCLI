@@ -89,7 +89,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       actual = closures.infer(t, b, s, id, expected)
   }
   t.nodes[id].ty = typekey.plain(b, actual)
-  if (expected != "") {
+  if (expected != "" && expected != actual) {
     fit(t, b, id, actual, expected)
   }
   return actual
