@@ -1,0 +1,533 @@
+type Flow = { source: string, room: int, rows: string[], parts: string[], used: int, drawn: bool, from: int, to: int, held: style.Style, link: string, wide: int }
+
+const RESET = "\x1b[0m"
+const UNLINK = "\x1b]8;;\x1b\\"
+const BLANKS = "        "
+
+function width(text: string): int {
+  return extent(text, 0, text.length)
+}
+
+function lines(text: string, columns: int): string[] {
+  let f = flow(utf8.repair(text), columns < 1 ? 1 : columns)
+  const n = f.source.length
+  let at = 0
+  while (at < n) {
+    const word = skip(f.source, at)
+    if (word == n || f.source.charCodeAt(word) == 10) {
+      lay(f, at, word, f.room)
+      finish(f)
+      at = word + 1
+      if (at < n) {
+        begin(f)
+      }
+    } else {
+      const end = reach(f, word)
+      place(f, at, word, end)
+      at = end
+      if (at == n) {
+        finish(f)
+      }
+    }
+  }
+  return f.rows
+}
+
+function clip(text: string, columns: int, tail: string): string {
+  const room = columns < 0 ? 0 : columns
+  const source = utf8.repair(text)
+  const newline = source.indexOf("\n")
+  const stop = newline < 0 ? source.length : newline
+  const trailing = width(tail)
+  if (trailing > room || (newline < 0 || newline + 1 == source.length) && extent(source, 0, stop) <= room) {
+    return cut(source, stop, room)
+  }
+  return cut(source, stop, room - trailing) + clip(tail, trailing, "")
+}
+
+function plain(text: string): string {
+  const source = utf8.repair(text)
+  let parts: string[] = []
+  let from = 0
+  let at = 0
+  while (at < source.length) {
+    const c = source.charCodeAt(at)
+    if (c == 27 || c < 32 && c != 9 && c != 10 || c == 127 || c == 194 && control(source, at)) {
+      if (at > from) {
+        parts.push(source.slice(from, at))
+      }
+      at = c == 27 ? sequence(source, at) : step(source, at)
+      from = at
+    } else {
+      at += 1
+    }
+  }
+  if (from == 0) {
+    return source
+  }
+  if (at > from) {
+    parts.push(source.slice(from, at))
+  }
+  return parts.join("")
+}
+
+function rows(text: string, columns: int): int[] {
+  const room = columns < 1 ? 1 : columns
+  let starts: int[] = [0]
+  let start = 0
+  let used = 0
+  let word = -1
+  let before = 0
+  let spaced = false
+  let at = 0
+  while (at < text.length) {
+    const end = step(text, at)
+    const w = measure(text, at, end)
+    const space = blank(text, at)
+    const opens = spaced && !space
+    if (used > 0 && used + w > room) {
+      let cut = at
+      if (!space && !opens && word > start) {
+        const long = stretch(text, word)
+        if (long <= room || (long - 1) / room < 1 + (long - room + before - 1) / room) {
+          cut = word
+        }
+      }
+      starts.push(cut)
+      used = cut == at ? 0 : used - before
+      start = cut
+      word = -1
+      continue
+    }
+    if (opens) {
+      word = at
+      before = used
+    }
+    used += w
+    spaced = space
+    at = end
+  }
+  return starts
+}
+
+function flow(source: string, room: int): Flow {
+  return { source: source, room: room, rows: [], parts: [], used: 0, drawn: false, from: -1, to: -1, held: style.plain(), link: "", wide: 0 }
+}
+
+function extent(text: string, from: int, to: int): int {
+  let widest = 0
+  let column = 0
+  let at = from
+  while (at < to) {
+    const c = text.charCodeAt(at)
+    if (c > 32 && c < 127 && (at + 1 == to || text.charCodeAt(at + 1) < 128)) {
+      column += 1
+      at += 1
+    } else if (c == 27) {
+      at = sequence(text, at)
+    } else if (c == 10) {
+      widest = column > widest ? column : widest
+      column = 0
+      at += 1
+    } else if (c == 9) {
+      column += 8 - column % 8
+      at += 1
+    } else {
+      const end = step(text, at)
+      column += measure(text, at, end)
+      at = end
+    }
+  }
+  return column > widest ? column : widest
+}
+
+function stretch(text: string, from: int): int {
+  let wide = 0
+  let at = from
+  while (at < text.length && !blank(text, at)) {
+    const end = step(text, at)
+    wide += measure(text, at, end)
+    at = end
+  }
+  return wide
+}
+
+function sequence(text: string, at: int): int {
+  const n = text.length
+  if (at + 1 >= n) {
+    return n
+  }
+  const kind = text.charCodeAt(at + 1)
+  if (kind == 93 || kind == 80 || kind == 88 || kind == 94 || kind == 95) {
+    for (let i = at + 2; i < n; i += 1) {
+      const c = text.charCodeAt(i)
+      if (c == 7) {
+        return i + 1
+      }
+      if (c == 27) {
+        return i + 1 < n && text.charCodeAt(i + 1) == 92 ? i + 2 : at + 2
+      }
+      if (c < 32) {
+        return at + 2
+      }
+    }
+    return at + 2
+  }
+  const csi = kind == 91
+  let i = csi ? at + 2 : at + 1
+  const middle = csi ? 63 : 47
+  while (i < n && text.charCodeAt(i) >= 32 && text.charCodeAt(i) <= middle) {
+    i += 1
+  }
+  if (i < n && text.charCodeAt(i) > middle && text.charCodeAt(i) <= 126) {
+    return i + 1
+  }
+  return i
+}
+
+function kept(text: string, at: int, end: int): int {
+  if (end - at < 3) {
+    return 0
+  }
+  if (text.charCodeAt(at + 1) == 91) {
+    if (text.charCodeAt(end - 1) != 109) {
+      return 0
+    }
+    for (let i = at + 2; i < end - 1; i += 1) {
+      const c = text.charCodeAt(i)
+      if (c < 48 || c > 59) {
+        return 0
+      }
+    }
+    return 1
+  }
+  if (end - at < 6 || text.charCodeAt(at + 1) != 93 || text.charCodeAt(at + 2) != 56 || text.charCodeAt(at + 3) != 59) {
+    return 0
+  }
+  const stop = text.charCodeAt(end - 1) == 7 ? end - 1 : end - 2
+  let split = -1
+  for (let i = at + 4; i < stop; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 32 || c > 126) {
+      return 0
+    }
+    if (c == 59 && split < 0) {
+      split = i
+    }
+  }
+  if (split < 0) {
+    return 0
+  }
+  return split + 1 < stop ? 2 : 3
+}
+
+function step(text: string, at: int): int {
+  const c = text.charCodeAt(at)
+  if (c < 128) {
+    if (c < 32 || c == 127 || at + 1 >= text.length || text.charCodeAt(at + 1) < 128) {
+      return at + 1
+    }
+  } else if (control(text, at)) {
+    return at + 2
+  }
+  return grapheme.next(text, at)
+}
+
+function measure(text: string, at: int, end: int): int {
+  const c = text.charCodeAt(at)
+  if (c < 128 && end == at + 1) {
+    return c < 32 || c == 127 ? 0 : 1
+  }
+  return cells.cluster(text, at, end)
+}
+
+function blank(text: string, at: int): bool {
+  const c = text.charCodeAt(at)
+  if (c == 9) {
+    return true
+  }
+  if (c != 32) {
+    return false
+  }
+  return at + 1 >= text.length || text.charCodeAt(at + 1) < 128 || grapheme.next(text, at) == at + 1
+}
+
+function control(text: string, at: int): bool {
+  const c = text.charCodeAt(at)
+  if (c < 32 || c == 127) {
+    return true
+  }
+  if (c != 194 || at + 1 >= text.length) {
+    return false
+  }
+  const d = text.charCodeAt(at + 1)
+  return d >= 128 && d < 160
+}
+
+function skip(text: string, at: int): int {
+  let i = at
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 32 && (i + 1 == text.length || text.charCodeAt(i + 1) < 128)) {
+      i += 1
+    } else if (c == 27) {
+      i = sequence(text, i)
+    } else if (c == 10) {
+      return i
+    } else if (blank(text, i) || control(text, i)) {
+      i = step(text, i)
+    } else {
+      return i
+    }
+  }
+  return i
+}
+
+function reach(mut f: Flow, from: int): int {
+  let wide = 0
+  let at = from
+  while (at < f.source.length) {
+    const c = f.source.charCodeAt(at)
+    if (c > 32 && c < 127 && (at + 1 == f.source.length || f.source.charCodeAt(at + 1) < 128)) {
+      wide += 1
+      at += 1
+    } else if (c == 27) {
+      at = sequence(f.source, at)
+    } else if (c == 10 || blank(f.source, at)) {
+      f.wide = wide
+      return at
+    } else {
+      const end = step(f.source, at)
+      wide += measure(f.source, at, end)
+      at = end
+    }
+  }
+  f.wide = wide
+  return at
+}
+
+function place(mut f: Flow, gap: int, word: int, end: int) {
+  const wide = f.wide
+  const spaced = spread(f, gap, word)
+  if (f.used + spaced + wide <= f.room) {
+    lay(f, gap, word, f.room)
+    put(f, word, end, wide)
+  } else if (wide <= f.room) {
+    lay(f, gap, word, f.used)
+    if (f.drawn) {
+      finish(f)
+      begin(f)
+    }
+    put(f, word, end, wide)
+  } else {
+    const left = f.room - f.used - spaced
+    const here = left > 0 && (wide - 1) / f.room >= 1 + (wide - left - 1) / f.room
+    lay(f, gap, word, here ? f.room : f.used)
+    if (!here && f.drawn) {
+      finish(f)
+      begin(f)
+    }
+    chop(f, word, end)
+  }
+}
+
+function spread(f: Flow, from: int, to: int): int {
+  let column = f.used
+  let at = from
+  while (at < to) {
+    const c = f.source.charCodeAt(at)
+    if (c == 27) {
+      at = sequence(f.source, at)
+    } else {
+      if (c == 9) {
+        column += 8 - column % 8
+      } else if (c == 32) {
+        column += 1
+      }
+      at = step(f.source, at)
+    }
+  }
+  return column - f.used
+}
+
+function lay(mut f: Flow, from: int, to: int, limit: int) {
+  let at = from
+  while (at < to) {
+    const c = f.source.charCodeAt(at)
+    if (c == 27) {
+      const end = sequence(f.source, at)
+      escape(f, at, end)
+      at = end
+    } else if (c == 32 && f.used < limit) {
+      mark(f, at, at + 1)
+      f.used += 1
+      f.drawn = true
+      at += 1
+    } else if (c == 9) {
+      tab(f, limit)
+      at += 1
+    } else {
+      at = step(f.source, at)
+    }
+  }
+}
+
+function put(mut f: Flow, from: int, to: int, wide: int) {
+  let at = from
+  while (at < to) {
+    const c = f.source.charCodeAt(at)
+    if (c == 27) {
+      const end = sequence(f.source, at)
+      escape(f, at, end)
+      at = end
+    } else if (c < 32 || c == 127 || c == 194 && control(f.source, at)) {
+      at = step(f.source, at)
+    } else {
+      let run = at + 1
+      while (run < to) {
+        const d = f.source.charCodeAt(run)
+        if (d < 32 || d == 127 || d == 194 && control(f.source, run)) {
+          break
+        }
+        run += 1
+      }
+      mark(f, at, run)
+      at = run
+    }
+  }
+  f.used += wide
+  f.drawn = true
+}
+
+function chop(mut f: Flow, from: int, to: int) {
+  let at = from
+  while (at < to) {
+    const c = f.source.charCodeAt(at)
+    if (c == 27) {
+      const end = sequence(f.source, at)
+      escape(f, at, end)
+      at = end
+    } else if (control(f.source, at)) {
+      at = step(f.source, at)
+    } else {
+      const end = step(f.source, at)
+      const w = measure(f.source, at, end)
+      if (f.drawn && f.used + w > f.room) {
+        finish(f)
+        begin(f)
+      }
+      mark(f, at, end)
+      f.used += w
+      f.drawn = true
+      at = end
+    }
+  }
+}
+
+function cut(source: string, stop: int, limit: int): string {
+  let f = flow(source, limit)
+  let at = 0
+  while (at < stop) {
+    const c = source.charCodeAt(at)
+    if (c == 27) {
+      const end = sequence(source, at)
+      escape(f, at, end)
+      at = end
+    } else if (c == 9) {
+      if (f.used + 8 - f.used % 8 > limit) {
+        tab(f, limit)
+        break
+      }
+      tab(f, limit)
+      at += 1
+    } else if (control(source, at)) {
+      at = step(source, at)
+    } else {
+      const end = step(source, at)
+      const w = measure(source, at, end)
+      if (f.used + w > limit) {
+        break
+      }
+      mark(f, at, end)
+      f.used += w
+      f.drawn = true
+      at = end
+    }
+  }
+  finish(f)
+  return f.rows[0]
+}
+
+function tab(mut f: Flow, limit: int) {
+  let count = 8 - f.used % 8
+  if (f.used + count > limit) {
+    count = limit - f.used
+  }
+  if (count > 0) {
+    flush(f)
+    f.parts.push(BLANKS.slice(0, count))
+    f.used += count
+    f.drawn = true
+  }
+}
+
+function escape(mut f: Flow, at: int, end: int) {
+  const kind = kept(f.source, at, end)
+  if (kind == 0) {
+    return
+  }
+  if (kind == 1) {
+    f.held = style.apply(f.held, f.source.slice(at + 2, end - 1))
+  } else if (kind == 2) {
+    f.link = f.source.slice(at, end)
+  } else {
+    f.link = ""
+  }
+  mark(f, at, end)
+}
+
+function mark(mut f: Flow, from: int, to: int) {
+  if (f.from >= 0 && f.to == from) {
+    f.to = to
+    return
+  }
+  flush(f)
+  f.from = from
+  f.to = to
+}
+
+function flush(mut f: Flow) {
+  if (f.from >= 0 && f.to > f.from) {
+    f.parts.push(f.source.slice(f.from, f.to))
+  }
+  f.from = -1
+}
+
+function begin(mut f: Flow) {
+  f.parts = []
+  f.used = 0
+  f.drawn = false
+  f.from = -1
+  const opened = style.open(f.held)
+  if (opened.length > 0) {
+    f.parts.push(opened)
+  }
+  if (f.link.length > 0) {
+    f.parts.push(f.link)
+  }
+}
+
+function finish(mut f: Flow) {
+  flush(f)
+  if (!f.drawn) {
+    f.rows.push("")
+    return
+  }
+  if (f.link.length > 0) {
+    f.parts.push(UNLINK)
+  }
+  if (style.open(f.held).length > 0) {
+    f.parts.push(RESET)
+  }
+  f.rows.push(f.parts.join(""))
+}
