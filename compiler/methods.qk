@@ -77,7 +77,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       case "push":
         return apply(t, b, s, id, name, [item], builtin.PUSH, typekey.VOID)
       case "pop":
-        return apply(t, b, s, id, name, [], builtin.POP, absent(item))
+        return apply(t, b, s, id, name, [], builtin.POP, typekey.optional(item))
       case "slice":
         return apply(t, b, s, id, name, range, builtin.SLICE, ty)
       case "join":
@@ -91,7 +91,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     const keyType = typekey.key(ty)
     switch (name) {
       case "get":
-        return apply(t, b, s, id, name, [keyType], builtin.GET, absent(typekey.value(ty)))
+        return apply(t, b, s, id, name, [keyType], builtin.GET, typekey.optional(typekey.value(ty)))
       case "set":
         return apply(t, b, s, id, name, [keyType, typekey.value(ty)], builtin.SET, typekey.VOID)
       case "has":
@@ -117,11 +117,4 @@ function apply(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     expressions.infer(t, b, s, args[i], wants[i])
   }
   return result
-}
-
-function absent(ty: string): string {
-  if (typekey.form(ty) == typekey.OPTIONAL) {
-    return ty
-  }
-  return typekey.optional(ty)
 }
