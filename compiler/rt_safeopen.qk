@@ -78,6 +78,9 @@ function record(h: int, linux: int, path: int): int {
   if (dir < 0) {
     return dir
   }
+  if (rt_posixstore.unowned(h, linux, dir, literal("record: the record is on "), literal(", which keeps no owners; give the record a folder elsewhere\n"))) {
+    return shut(dir, REFUSED)
+  }
   const name = path + layout.TEXT + cut
   const block = guard(h)
   const seen = look(h, linux, dir, name)

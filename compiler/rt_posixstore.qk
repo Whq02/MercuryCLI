@@ -210,13 +210,20 @@ function open(linux: int, at: int, path: int, flags: int): int {
 
 function judged(h: int, linux: int, fd: int, kind: int): int {
   const size = check(h, linux, fd, kind)
-  const place = size == -1 ? ownerless(h, linux, fd) : 0
-  if (place > 0) {
-    tell(literal("secrets: the store is on "))
-    tell(place)
-    tell(literal(", which keeps no owners; give --secrets a folder elsewhere\n"))
+  if (size == -1) {
+    unowned(h, linux, fd, literal("secrets: the store is on "), literal(", which keeps no owners; give --secrets a folder elsewhere\n"))
   }
   return size
+}
+
+function unowned(h: int, linux: int, fd: int, who: int, remedy: int): bool {
+  const place = ownerless(h, linux, fd)
+  if (place > 0) {
+    tell(who)
+    tell(place)
+    tell(remedy)
+  }
+  return place != 0
 }
 
 function tell(text: int): int {
@@ -249,7 +256,7 @@ function ownerless(h: int, linux: int, fd: int): int {
     return -2
   }
   if (linux == 0) {
-    return (load(facts + 64) & 0x200000) == 0 ? 0 : literal("a noowners volume")
+    return (load(facts + 64) & 0x200000) == 0 ? 0 : rt_text.join(h, rt_text.join(h, rt_text.join(h, rt_text.from(h, facts + 88, rt_bytes.strlen(facts + 88)), literal(" (")), rt_text.from(h, facts + 72, rt_bytes.strlen(facts + 72))), literal(", mounted noowners)"))
   }
   const kind = load(facts)
   return kind == 0x6a656a63 ? literal("fakeowner") : kind == 0x65735546 ? literal("FUSE") : kind == 0x1021997 ? literal("9p") : kind == 0x4d44 ? literal("FAT") : kind == 0x2011bab0 ? literal("exFAT") : 0
