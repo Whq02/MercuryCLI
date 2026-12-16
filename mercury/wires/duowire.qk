@@ -8,11 +8,11 @@ function body(r: dialog.Request, workflow: string): string | null {
   if (r.effort != "") {
     return null
   }
-  let tools: string[] = []
+  let offered: string[] = []
   let names: string[] = []
   for (const tool of r.tools) {
     const name = wirecore.quote(tool.name)
-    tools.push(`{"name":${name},"description":${wirecore.quote(tool.description)},"inputSchema":${wirecore.quote(tool.schema)}}`)
+    offered.push(`{"name":${name},"description":${wirecore.quote(tool.description)},"inputSchema":${wirecore.quote(tool.schema)}}`)
     names.push(name)
   }
   const single = r.history.length == 1 && r.history[0].role == "user" && r.history[0].parts.length == 1 && r.history[0].parts[0].kind == "text"
@@ -23,7 +23,7 @@ function body(r: dialog.Request, workflow: string): string | null {
   const goal = single ? r.history[0].parts[0].text : transcript(r.history)
   const prompt = `{"name":"mercury","prompt_id":"mercury","unit_primitives":["duo_agent_platform"],"prompt_template":{"system":${wirecore.quote(literal(system))},"user":"{{goal}}","placeholder":"history"}}`
   const flow = `{"version":"v1","environment":"ambient","components":[{"name":"mercury","type":"AgentComponent","prompt_id":"mercury","inputs":["context:goal"],"ui_log_events":["on_agent_reasoning","on_agent_final_answer"]}],"routers":[{"from":"mercury","to":"end"}],"flow":{"entry_point":"mercury"},"prompts":[${prompt}]}`
-  return `{"startRequest":{"workflowID":${wirecore.quote(workflow)},"clientVersion":"1.0","workflowDefinition":"ambient","goal":${wirecore.quote(goal)},"clientCapabilities":["incremental_streaming"],"mcpTools":[${tools.join(",")}],"preapproved_tools":[${names.join(",")}],"flowConfigSchemaVersion":"v1","flowConfig":${flow},"streaming":true}}`
+  return `{"startRequest":{"workflowID":${wirecore.quote(workflow)},"clientVersion":"1.0","workflowDefinition":"ambient","goal":${wirecore.quote(goal)},"clientCapabilities":["incremental_streaming"],"mcpTools":[${offered.join(",")}],"preapproved_tools":[${names.join(",")}],"flowConfigSchemaVersion":"v1","flowConfig":${flow},"streaming":true}}`
 }
 
 function transcript(past: dialog.Turn[]): string {
