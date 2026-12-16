@@ -1,0 +1,12 @@
+function choose(model: string): route.Target | null {
+  const slash = model.indexOf("/")
+  const head = slash < 0 ? "" : model.slice(0, slash).toLowerCase()
+  const at = head.indexOf("@")
+  const kind = at < 0 ? head : head.slice(0, at)
+  const preset = kind == "ollama" ? 11434 : kind == "lmstudio" ? 1234 : kind == "vllm" ? 8000 : kind == "llamacpp" ? 8080 : 0
+  const port = at >= 0 ? parseInt(head.slice(at + 11, head.length)) : preset
+  if (preset == 0 || port == null || (at >= 0 && head.slice(at + 1, head.length) != `127.0.0.1:${port}`)) {
+    return null
+  }
+  return route.local(kind == "ollama" ? "ollamachat" : "completions", model.slice(slash + 1, model.length), port)
+}
