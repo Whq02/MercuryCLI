@@ -109,11 +109,7 @@ function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, li
     ilist.binary(p, "+")
     ilist.read(p)
   } else {
-    ilist.load(p, b.byNode[id].slot)
-    ilist.dup(p)
-    emitexpr.raw(p, layout.FIELDS)
-    ilist.save(p, b.byNode[id].slot)
-    emitexpr.raw(p, layout.FIELDS + 8)
+    pairs.apart(t, b, p, id)
   }
   ilist.save(p, b.byNode[second].slot)
 }

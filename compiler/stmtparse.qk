@@ -67,8 +67,9 @@ function local(mut t: schema.Tree): int {
   const fixed = syntax.eat(t, "const")
   if (!fixed) {
     syntax.want(t, "let")
-  } else if (syntax.sees(t, "[")) {
-    return pairs.unpack(t)
+  }
+  if (syntax.sees(t, "[")) {
+    return pairs.declare(t, fixed)
   }
   if (syntax.sees(t, "{")) {
     return destructure.declare(t, fixed)
@@ -123,21 +124,16 @@ function each(mut t: schema.Tree): int {
   if (syntax.sees(t, "{")) {
     return destructure.each(t)
   }
-  const apart = syntax.eat(t, "[")
+  if (syntax.sees(t, "[")) {
+    return pairs.each(t)
+  }
   const spelling = syntax.text(t)
   const at = syntax.name(t)
-  let second = -1
-  if (apart) {
-    syntax.want(t, ",")
-    const tok = syntax.name(t)
-    second = ast.add(t, tag.CONST_DECL, t.tokens[tok].text, tok, [-1, -1])
-    syntax.want(t, "]")
-  }
   syntax.want(t, "of")
   const iterable = exprparse.expr(t)
   syntax.want(t, ")")
   const body = clause(t)
-  return ast.add(t, tag.FOR_OF, spelling, at, second < 0 ? [iterable, body] : [iterable, body, second])
+  return ast.add(t, tag.FOR_OF, spelling, at, [iterable, body])
 }
 
 function choice(mut t: schema.Tree): int {

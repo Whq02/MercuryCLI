@@ -11,29 +11,136 @@ function arm(mut t: schema.Tree): int {
   return ast.add(t, tag.ARM, "", open, [ast.add(t, tag.FIELD, "0", open, [first]), ast.add(t, tag.FIELD, "1", open, [second])])
 }
 
-function unpack(mut t: schema.Tree): int {
-  const open = syntax.want(t, "[")
-  const first = syntax.name(t)
-  syntax.want(t, ",")
-  const second = syntax.name(t)
-  syntax.want(t, "]")
+function declare(mut t: schema.Tree, fixed: bool): int {
+  const open = t.cursor
+  let own: int[] = []
+  let reads: int[] = []
+  const rest = places(t, fixed, own, reads)
+  const annotation = syntax.eat(t, ":") ? declparse.typeName(t) : -1
   syntax.want(t, "=")
   const value = exprparse.expr(t)
   let items: int[] = []
-  let parts = t.error == "" && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 2 ? t.nodes[value].kids : []
-  if (parts.length == 0) {
-    const hidden = `[${open}]`
-    items.push(ast.add(t, tag.CONST_DECL, hidden, open, [-1, value]))
-    parts = [part(t, open, hidden, "0"), part(t, open, hidden, "1")]
+  if (annotation < 0 && written(t, value)) {
+    fill(t, value, reads, rest)
+  } else {
+    items.push(rescue.wrap(t, ast.add(t, tag.CONST_DECL, `[${open}]`, open, [annotation, value])))
   }
-  items.push(ast.add(t, tag.CONST_DECL, t.tokens[first].text, first, [-1, parts[0]]))
-  items.push(ast.add(t, tag.CONST_DECL, t.tokens[second].text, second, [-1, parts[1]]))
+  for (const item of own) {
+    items.push(item)
+  }
   return ast.add(t, tag.BLOCK, "", open, items)
 }
 
-function part(mut t: schema.Tree, tok: int, hidden: string, index: string): int {
-  const name = ast.add(t, tag.NAME, hidden, tok, [])
-  return ast.add(t, tag.INDEX, "", tok, [name, ast.makeInteger(t, tok, index)])
+function each(mut t: schema.Tree): int {
+  const open = t.cursor
+  let own: int[] = []
+  let reads: int[] = []
+  const rest = places(t, true, own, reads)
+  syntax.want(t, "of")
+  const iterable = exprparse.expr(t)
+  syntax.want(t, ")")
+  const body = stmtparse.clause(t)
+  if (t.error != "" || rest >= 0 || reads.length != 2) {
+    own.push(body)
+    return ast.add(t, tag.FOR_OF, `[${open}]`, open, [iterable, ast.add(t, tag.BLOCK, "", open, own)])
+  }
+  const first = reads[0] < 0 ? open : t.nodes[reads[0]].tok
+  const second = ast.add(t, tag.CONST_DECL, reads[1] < 0 ? `[${open}]` : t.nodes[reads[1]].text, reads[1] < 0 ? open : t.nodes[reads[1]].tok, [-1, -1])
+  let inner: int[] = []
+  for (const item of own) {
+    if (item != reads[0] && item != reads[1]) {
+      inner.push(item)
+    }
+  }
+  inner.push(body)
+  return ast.add(t, tag.FOR_OF, reads[0] < 0 ? `[${open}]` : t.nodes[reads[0]].text, first, [iterable, inner.length == 1 ? body : ast.add(t, tag.BLOCK, "", open, inner), second])
+}
+
+function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[]): int {
+  const open = syntax.want(t, "[")
+  let rest = -1
+  let named = false
+  while (t.error == "" && !syntax.eat(t, "]")) {
+    const tok = t.cursor
+    if (syntax.sees(t, ",")) {
+      reads.push(-1)
+    } else if (syntax.eat(t, "...")) {
+      const name = syntax.name(t)
+      const tail = ast.add(t, tag.MEMBER, "slice", tok, [ast.add(t, tag.NAME, `[${open}]`, open, [])])
+      rest = local(t, fixed, name, ast.makeCall(t, tok, tail, [ast.makeInteger(t, tok, `${reads.length}`)]))
+      own.push(rest)
+      named = true
+      if (!syntax.eat(t, "]")) {
+        diag.bad(t, t.cursor, "end the pattern with its ...rest")
+      }
+      break
+    } else if (syntax.sees(t, "[")) {
+      const inner = ast.add(t, tag.CONST_DECL, `[${tok}]`, tok, [-1, reading(t, open, tok, reads.length)])
+      reads.push(inner)
+      own.push(inner)
+      let nested: int[] = []
+      places(t, fixed, own, nested)
+      named = true
+    } else {
+      const name = syntax.name(t)
+      if (syntax.sees(t, "=")) {
+        diag.bad(t, t.cursor, "drop the default: a list too short for its pattern stops the program")
+      }
+      const item = local(t, fixed, name, reading(t, open, name, reads.length))
+      reads.push(item)
+      own.push(item)
+      named = true
+    }
+    if (!syntax.eat(t, ",")) {
+      syntax.want(t, "]")
+      break
+    }
+  }
+  if (!named) {
+    diag.bad(t, open, "name at least one place of the pattern")
+  }
+  return rest
+}
+
+function local(mut t: schema.Tree, fixed: bool, name: int, value: int): int {
+  const spelling = t.tokens[name].text
+  return fixed ? ast.add(t, tag.CONST_DECL, spelling, name, [-1, value]) : ast.add(t, tag.LET_DECL, spelling, name, [-1, value])
+}
+
+function reading(mut t: schema.Tree, open: int, tok: int, at: int): int {
+  return ast.add(t, tag.INDEX, "", tok, [ast.add(t, tag.NAME, `[${open}]`, open, []), ast.makeInteger(t, tok, `${at}`)])
+}
+
+function written(t: schema.Tree, value: int): bool {
+  if (t.error != "" || t.nodes[value].tag != tag.LIST_LIT) {
+    return false
+  }
+  for (const item of t.nodes[value].kids) {
+    if (t.nodes[item].tag == tag.ENTRY) {
+      return false
+    }
+  }
+  return true
+}
+
+function fill(mut t: schema.Tree, value: int, reads: int[], rest: int) {
+  const values = t.nodes[value].kids
+  if (values.length < reads.length) {
+    diag.bad(t, t.nodes[value].tok, `write ${reads.length} values here, one for each place of the pattern`)
+    return
+  }
+  for (let i = 0; i < reads.length; i += 1) {
+    if (reads[i] < 0) {
+      diag.bad(t, t.nodes[values[i]].tok, "leave this value out instead of skipping its place")
+    } else {
+      t.nodes[reads[i]].kids[1] = values[i]
+    }
+  }
+  if (rest >= 0) {
+    t.nodes[rest].kids[1] = ast.add(t, tag.LIST_LIT, "", t.nodes[rest].tok, values.slice(reads.length, values.length))
+  } else if (values.length > reads.length) {
+    diag.bad(t, t.nodes[values[reads.length]].tok, "name this value in the pattern, or take the rest with ...rest")
+  }
 }
 
 function spill(t: schema.Tree, mut items: int[], id: int) {
@@ -85,7 +192,59 @@ function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string 
   return b.byNode[field].ty
 }
 
+function hidden(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.NAME && t.nodes[id].text.startsWith("[")
+}
+
+function part(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
+  if (held(ty)) {
+    const offset = t.nodes[id].kids[1]
+    if (t.nodes[offset].text != "0" && t.nodes[offset].text != "1") {
+      diag.reject(t, b, offset, "take a pair apart into two names, as in const [a, b] = p")
+      return ""
+    }
+    return read(t, b, id, ty)
+  }
+  if (typekey.form(ty) == typekey.LIST) {
+    expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.INT)
+    return typekey.element(ty)
+  }
+  diag.reject(t, b, t.nodes[id].kids[0], `take apart a list or a pair here, not ${ty}`)
+  return ""
+}
+
+function rest(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: string): string {
+  if (typekey.form(ty) != typekey.LIST) {
+    diag.reject(t, b, id, held(ty) ? "take a pair apart into two names, as in const [a, b] = p" : `take apart a list or a pair here, not ${ty}`)
+    return typekey.VOID
+  }
+  return methods.apply(t, b, s, id, "slice", [typekey.INT], builtin.SLICE, ty)
+}
+
 function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
+  if (typekey.form(ty) == typekey.LIST) {
+    return [typekey.element(ty), typekey.element(ty)]
+  }
+  if (!held(ty)) {
+    return []
+  }
   const fields = t.nodes[records.armsOf(t, b, id, ty)[0]].kids
   return [b.byNode[fields[0]].ty, b.byNode[fields[1]].ty]
+}
+
+function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const slot = b.byNode[id].slot
+  ilist.load(p, slot)
+  ilist.dup(p)
+  if (held(typekey.element(b.byNode[t.nodes[id].kids[0]].ty))) {
+    emitexpr.raw(p, layout.FIELDS)
+    ilist.save(p, slot)
+    emitexpr.raw(p, layout.FIELDS + 8)
+    return
+  }
+  ilist.number(p, 0)
+  ilist.call(p, "rt_list.get", 2)
+  ilist.save(p, slot)
+  ilist.number(p, 1)
+  ilist.call(p, "rt_list.get", 2)
 }

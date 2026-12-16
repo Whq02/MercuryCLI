@@ -318,10 +318,11 @@ function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): strin
   if (typekey.form(ty) == typekey.MAP) {
     return [typekey.key(ty), typekey.value(ty)]
   }
-  if (typekey.form(ty) == typekey.LIST && pairs.held(typekey.element(ty))) {
-    return pairs.halves(t, b, id, typekey.element(ty))
+  const found = typekey.form(ty) == typekey.LIST ? pairs.halves(t, b, id, typekey.element(ty)) : []
+  if (found.length == 2) {
+    return found
   }
-  diag.reject(t, b, t.nodes[id].kids[0], `take apart a map or a list of pairs here, not ${ty}`)
+  diag.reject(t, b, t.nodes[id].kids[0], `take apart a map, a list of pairs or a list of lists here, not ${ty}`)
   return [""]
 }
 
