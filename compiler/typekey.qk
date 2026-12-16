@@ -58,7 +58,7 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (spelling == "files.Entry") {
     return "rt_fileops.Entry"
   }
-  if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "shell.TimedOut") {
+  if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed" || spelling == "network.Untrusted" || spelling == "shell.TimedOut") {
     return named("rt_netfail", spelling.slice(dot + 1, spelling.length))
   }
   if (spelling == "secrets.Exposed" || spelling == "secrets.Denied") {
@@ -85,7 +85,7 @@ function kin(door: string, rest: string): string[] {
   const whole = rest == "Error" || rest == "Failure" || rest == "Failed"
   const one = door + "." + (rest == "Missing" ? "NotFound" : rest == "Timeout" ? "TimedOut" : rest)
   let found: string[] = []
-  for (const each of ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "shell.TimedOut", "shell.NotStarted", "json.BadJson"]) {
+  for (const each of ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "shell.TimedOut", "shell.NotStarted", "json.BadJson"]) {
     if (whole ? each.startsWith(door + ".") : each == one) {
       found.push(each)
     }
