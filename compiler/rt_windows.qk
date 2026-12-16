@@ -688,7 +688,7 @@ function entry(path: int, state: int): int {
   const attributes = load(found) & 0xffffffff
   const tag = load(found + 36) & 0xffffffff
   const kind = (attributes & 0x10) != 0 ? 4 : 8
-  store8(state + 608, (attributes & 0x400) == 0 ? kind : tag == 0xa000000c || tag == 0xa0000003 ? 10 : tag == 0x80000023 ? 0 : kind)
+  store8(state + 608, (attributes & 0x400) == 0 ? kind : (tag & 0x20000000) != 0 ? 10 : tag >= 0x80000023 && tag <= 0x80000026 ? 0 : kind)
   syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, found + 44, -1, state + 609, 1024)
   return state + 609
 }
