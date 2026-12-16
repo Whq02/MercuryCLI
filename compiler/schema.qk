@@ -1,4 +1,4 @@
-type Source = { name: string, path: string, text: string }
+type Source = { name: string, path: string, text: string, supplied: bool }
 
 type Token = { kind: string, text: string, unit: int, line: int, at: int }
 

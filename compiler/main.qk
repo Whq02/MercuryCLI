@@ -40,7 +40,7 @@ function main(args: string[]): int uses files, screen {
     screen.error(b.error)
     return 1
   }
-  const image = targets.build(lower.program(t, b), target)
+  const image = targets.build(reachable.program(lower.program(t, b)), target)
   if (image.error != "") {
     screen.error(image.error)
     return 1

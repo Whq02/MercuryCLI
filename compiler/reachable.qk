@@ -1,0 +1,25 @@
+function program(lowered: schema.Program): schema.Program {
+  let pending: Map<string, schema.Piece | null> = new Map()
+  for (const piece of lowered.functions) {
+    pending.set(piece.name, piece)
+  }
+  let queue = ["rt_heap.begin", "rt_os.args", "main.main", "rt_os.leave"]
+  for (let i = 0; i < queue.length; i += 1) {
+    const piece = pending.get(queue[i])
+    if (piece != null) {
+      pending.set(queue[i], null)
+      for (const op of piece.ops) {
+        if (op.code == opcode.CALL) {
+          queue.push(op.text)
+        }
+      }
+    }
+  }
+  let functions: schema.Piece[] = []
+  for (const piece of lowered.functions) {
+    if (pending.get(piece.name) == null) {
+      functions.push(piece)
+    }
+  }
+  return { functions: functions, shapes: lowered.shapes }
+}

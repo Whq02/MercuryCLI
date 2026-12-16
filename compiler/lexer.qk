@@ -1,5 +1,5 @@
-const JOINED = " == != <= >= += -= *= && || ++ << >> === !== // /* => "
-const SINGLE = " ( ) [ ] { } , ; . : ? = + - * / % & | ^ ! < > "
+const JOINED = " == != <= >= += -= *= && || ++ << >> => ?. ?? === !== ... // /* "
+const SINGLE = ".()[],:{}=!<>+-?*/%&|^;"
 
 function scan(mut t: schema.Tree, unit: int) {
   let l: schema.Scan = { unit: unit, src: t.files[unit].text, pos: 0, line: 1 }
@@ -8,56 +8,58 @@ function scan(mut t: schema.Tree, unit: int) {
 }
 
 function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
+  const src = l.src
   const open = t.tokens.length - 1
+  let pos = l.pos
   let depth = 0
-  while (t.error == "") {
-    if (l.pos >= l.src.length) {
-      if (interpolation) {
-        diag.bad(t, open, "close the interpolation with }")
+  while (pos < src.length) {
+    const start = pos
+    const c = src.charCodeAt(pos)
+    pos += 1
+    if (c == 10) {
+      l.line += 1
+    } else if (c == 34 || c == 39 || c == 96) {
+      l.pos = start
+      if (c == 96) {
+        quotes.template(t, l)
+      } else {
+        quotes.quoted(t, l)
       }
-      return
-    }
-    const start = l.pos
-    const c = l.src[start]
-    if (c == " " || c == "\t" || c == "\r" || c == "\n") {
-      if (c == "\n") {
-        l.line += 1
+      if (t.error != "") {
+        return
       }
-      l.pos += 1
-    } else if (c == "\"" || c == "'") {
-      quotes.quoted(t, l)
-    } else if (c == "`") {
-      quotes.template(t, l)
-    } else if (alnum(c)) {
-      while (l.pos < l.src.length && alnum(l.src[l.pos])) {
-        l.pos += 1
+      pos = l.pos
+    } else if (word(c)) {
+      while (pos < src.length && word(src.charCodeAt(pos))) {
+        pos += 1
       }
-      const word = l.src.slice(start, l.pos)
-      push(t, l, digit(c) ? tokenkind.NUMBER : tokenkind.ID, word, start, l.line)
-      if (digit(c) && !numeral(word)) {
+      const text = src.slice(start, pos)
+      push(t, l, c < 58 ? tokenkind.NUMBER : tokenkind.ID, text, start, l.line)
+      if (c < 58 && !numeral(text)) {
         diag.bad(t, t.tokens.length - 1, "write decimal or 0x hex digits with _ only between digits")
+        return
       }
-    } else if (c == "}" && depth == 0 && interpolation) {
-      l.pos += 1
+    } else if (c == 125 && depth == 0 && interpolation) {
+      l.pos = pos
       return
-    } else {
-      let size = 1
-      while (start + size < l.src.length && JOINED.indexOf(" " + l.src.slice(start, start + size + 1) + " ") >= 0) {
-        size += 1
+    } else if (c != 32 && c != 9 && c != 13) {
+      let size = pos < src.length && src.charCodeAt(pos) > 32 && !word(src.charCodeAt(pos)) ? 3 : 1
+      while (size > 1 && (start + size > src.length || JOINED.indexOf(" " + src.slice(start, start + size) + " ") < 0)) {
+        size -= 1
       }
-      const s = l.src.slice(start, start + size)
-      l.pos += size
-      push(t, l, tokenkind.PUNCT, s, start, l.line)
-      if (s == "{") {
-        depth += 1
-      } else if (s == "}") {
-        depth -= 1
-      }
-      const fix = refusal(s)
-      if (fix != "") {
-        diag.bad(t, t.tokens.length - 1, fix)
+      pos = start + size
+      const text = src.slice(start, pos)
+      push(t, l, tokenkind.PUNCT, text, start, l.line)
+      depth += c == 123 ? 1 : c == 125 ? -1 : 0
+      if (size == 2 && c == 47 || size == 1 && SINGLE.indexOf(text) < 0) {
+        diag.bad(t, t.tokens.length - 1, size == 2 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + text : "remove the byte " + String(c))
+        return
       }
     }
+  }
+  l.pos = pos
+  if (interpolation) {
+    diag.bad(t, open, "close the interpolation with }")
   }
 }
 
@@ -65,41 +67,19 @@ function push(mut t: schema.Tree, mut l: schema.Scan, kind: string, text: string
   t.tokens.push({ kind: kind, text: text, unit: l.unit, line: line, at: at })
 }
 
-function digit(c: string): bool {
-  return c >= "0" && c <= "9"
+function word(c: int): bool {
+  return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
 }
 
-function alnum(c: string): bool {
-  return digit(c) || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_"
-}
-
-function numeral(word: string): bool {
-  const hex = word.startsWith("0x")
-  const digits = hex ? "0123456789abcdefABCDEF" : "0123456789"
-  let last = "_"
-  for (let i = hex ? 2 : 0; i < word.length; i += 1) {
-    const c = word[i]
-    if (c == "_" ? last == "_" : digits.indexOf(c) < 0) {
+function numeral(text: string): bool {
+  const hex = text.startsWith("0x")
+  let last = 95
+  for (let i = hex ? 2 : 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 95 ? last == 95 : c > 57 && !(hex && (c | 32) >= 97 && (c | 32) <= 102)) {
       return false
     }
     last = c
   }
-  return last != "_"
-}
-
-function refusal(s: string): string {
-  if (s == "//" || s == "/*") {
-    return "remove the comment"
-  }
-  if (s == "=>") {
-    return "write a named function instead of an arrow function"
-  }
-  if (s.length > 1 || SINGLE.indexOf(" " + s + " ") >= 0) {
-    return ""
-  }
-  const code = s.charCodeAt(0)
-  if (code > 32 && code < 127) {
-    return "remove the character " + s
-  }
-  return "remove the byte " + String(code)
+  return last != 95
 }
