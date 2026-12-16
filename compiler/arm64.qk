@@ -314,8 +314,10 @@ function intrinsic(mut a: schema.Code, mut s: Stack, op: schema.Op, target: sche
       put(a, s, 0x39000000, 0x38000000, 0)
       hold(s, NUMBER, 0, 0, 0)
     case "syscall":
-      flush(a, s)
-      system(a, op.n, target)
+      if (!arm64fast.direct(a, s, op.n, target)) {
+        flush(a, s)
+        system(a, op.n, target)
+      }
       hold(s, VALUE, 0, 0, 0)
     default: a.error = "arm64: unknown intrinsic " + op.text
   }

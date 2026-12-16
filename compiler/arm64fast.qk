@@ -79,6 +79,64 @@ function unique(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.hold(s, arm64.VALUE, r, 0, 0)
 }
 
+function direct(mut a: schema.Code, mut s: arm64.Stack, n: int, target: schema.Target): bool {
+  const count = s.items.length
+  if (target.system == "windows" || n < 1 || n > 7 || count < n) { return false }
+  const linux = target.system == "linux"
+  const top = s.items.slice(count - n, count)
+  let dests: int[] = [linux ? 8 : 16]
+  for (let i = 1; i < n; i += 1) { dests.push(i - 1) }
+  const steps = order(top, dests)
+  if (steps.length == 0) { return false }
+  s.items = s.items.slice(0, count - n)
+  arm64.flush(a, s)
+  for (const i of steps) {
+    const item = top[i]
+    if (i > 0 || !linux) {
+      arm64.place(a, item, dests[i])
+    } else if (item.kind == arm64.NUMBER) {
+      arm64.move(a, 8, (item.n >> 16) & 0xffff)
+    } else {
+      let r = item.r
+      if (item.kind != arm64.VALUE) {
+        arm64.place(a, item, 8)
+        r = 8
+      }
+      arm64.word(a, 0xd3507c08 | (r << 5))
+    }
+  }
+  if (linux) {
+    arm64.word(a, 0xd4000001)
+  } else {
+    arm64.word(a, 0xd4001001)
+    arm64.word(a, 0xda803400)
+  }
+  return true
+}
+
+function order(top: arm64.Item[], dests: int[]): int[] {
+  let steps: int[] = []
+  let left = (1 << top.length) - 1
+  while (left != 0) {
+    let pick = -1
+    for (let i = 0; i < top.length; i += 1) {
+      if (pick < 0 && ((left >> i) & 1) != 0 && ((reads(top, left - (1 << i)) >> dests[i]) & 1) == 0) { pick = i }
+    }
+    if (pick < 0) { return [] }
+    left -= 1 << pick
+    steps.push(pick)
+  }
+  return steps
+}
+
+function reads(top: arm64.Item[], left: int): int {
+  let used = 0
+  for (let j = 0; j < top.length; j += 1) {
+    if (((left >> j) & 1) != 0) { used = used | arm64.mask(top[j]) }
+  }
+  return used
+}
+
 function note(mut s: arm64.Stack, code: int) {
   for (const known of s.sites) {
     if (known == code) { return }
