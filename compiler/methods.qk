@@ -50,7 +50,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && !s.names.has(t.nodes[receiver].name)) {
     if (owner == "Number" && name == "isNaN") {
-      return apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
+      apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
+      for (const arg of ast.callArguments(t, id)) {
+        if (typekey.absent(b.byNode[arg].ty)) {
+          diag.reject(t, b, arg, `test ${b.byNode[arg].ty} against null first: null is never a number`)
+        }
+      }
+      return typekey.BOOL
     }
     if (owner == "string" && name == "fromCode" && bindings.namespace(t, owner) == "") {
       return character(t, b, s, id, name, "string.fromCode")
