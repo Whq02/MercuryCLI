@@ -244,15 +244,55 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   let session: Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands) }
   request.history.push({ role: "user", parts: [dialog.text(text)] })
   const status = answer(target, request, session, allowCommands)
-  crew.end(session)
+  crew.close()
   debug.close("")
   return status
 }
 
-function run(target: route.Target, selector: string, allowCommands: bool): int uses files, shell, screen, network, clock, random, secrets {
+function written(line: string): bool {
+  return line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")
+}
+
+function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   let request = crew.offer(initial(selector))
-  let session: Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands) }
+  const past = conversation.recall(before)
+  const note: conversation.Begin = json.parse(begun)
+  let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed) }
+  request.history = past.history
+  const prior = request.history.length
   let status = 0
+  if (note.parts.length == 0 && written(note.line)) {
+    status = direct(note.line, request, session, allowed, target)
+  } else {
+    request.history.push({ role: "user", parts: note.parts })
+    status = answer(target, request, session, allowed)
+    if (status != 0 && request.history.length == prior + 1) {
+      request.history.pop()
+    }
+  }
+  return conversation.ended(note.turn, status, request.history.slice(prior), session.user, session.model)
+}
+
+function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets {
+  const opened = conversation.open(target, selector, allowCommands, record, setting)
+  if (opened == null) {
+    return 70
+  }
+  if (opened.last == text) {
+    return opened.status
+  }
+  const kept = conversation.run(target, selector, allowCommands, opened, text, [dialog.text(text)])
+  crew.close()
+  return kept == null ? 70 : kept.status
+}
+
+function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets {
+  const opened = conversation.open(target, selector, allowCommands, record, setting)
+  if (opened == null) {
+    return 70
+  }
+  let kept = opened
+  let status = kept.status
   let pending: dialog.Part | null = null
   while (true) {
     if (screen.isTerminal()) {
@@ -260,9 +300,11 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
     }
     const line = screen.readLine()
     if (line == null) {
-      crew.end(session)
+      crew.close()
       return status
     }
+    let parts: dialog.Part[] = []
+    let sending = false
     if (line == "/image" || line.startsWith("/image ")) {
       pending = null
       if (line.length <= 7) {
@@ -281,14 +323,13 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
           status = 1
         }
       }
-    } else if (line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")) {
-      status = direct(line, request, session, allowCommands, target)
     } else if (line == "/voice" || line.startsWith("/voice ")) {
       try {
         const heard = voice.transcribe(target, line.length <= 7 ? "" : line.slice(7, line.length))
         screen.error(`> heard: ${visible(heard)}`)
-        status = say(target, request, session, allowCommands, pending, heard)
+        parts = message(pending, heard)
         pending = null
+        sending = true
       } catch (e: tools.Refused) {
         screen.error(visible(e.why))
         status = 1
@@ -298,7 +339,7 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
       }
     } else if (line == "/speak" || line.startsWith("/speak ")) {
       try {
-        screen.error(voice.speak(target, voice.last(request.history), line.length <= 7 ? "" : line.slice(7, line.length)))
+        screen.error(voice.speak(target, voice.last(conversation.history(kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
         status = 0
       } catch (e: tools.Refused) {
         screen.error(visible(e.why))
@@ -308,23 +349,29 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
         status = 1
       }
     } else if (line.length > 0) {
-      status = say(target, request, session, allowCommands, pending, line)
-      pending = null
+      if (!written(line)) {
+        parts = message(pending, line)
+        pending = null
+      }
+      sending = true
+    }
+    if (sending) {
+      const next = conversation.run(target, selector, allowCommands, kept, line, parts)
+      if (next == null) {
+        crew.close()
+        return 70
+      }
+      kept = next
+      status = kept.status
     }
   }
 }
 
-function say(target: route.Target, mut request: dialog.Request, mut session: Session, allowed: bool, attachment: dialog.Part | null, text: string): int uses files, shell, screen, network, clock, random, secrets {
-  const prior = request.history.length
+function message(attachment: dialog.Part | null, text: string): dialog.Part[] {
   let parts: dialog.Part[] = []
   if (attachment != null) {
     parts.push(attachment)
   }
   parts.push(dialog.text(text))
-  request.history.push({ role: "user", parts: parts })
-  const status = answer(target, request, session, allowed)
-  if (status != 0 && request.history.length == prior + 1) {
-    request.history.pop()
-  }
-  return status
+  return parts
 }

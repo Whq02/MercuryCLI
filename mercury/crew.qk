@@ -4,8 +4,9 @@ const PAUSE = 200
 const LONGEST = 600000
 
 type Line = { from: string, to: string, kind: string, text: string }
-type Seat = { name: string, job: Job<int fails shell.NotStarted> }
-type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seats: Seat[], seen: int }
+type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
+
+let seats: Map<string, int> = new Map()
 
 function catalogue(): dialog.Tool[] {
   return [
@@ -71,7 +72,7 @@ function offer(request: dialog.Request): dialog.Request {
 }
 
 function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
-  return { name: LEAD, target, selector, allowed, seats: [], seen: cursor() }
+  return { name: LEAD, target, selector, allowed, seen: cursor() }
 }
 
 function cursor(): int uses files {
@@ -141,10 +142,10 @@ function act(name: string, given: json.Value, mut crew: Crew): string uses files
     case "board":
       return read(tools.only(given, 1), crew)
     case "stop":
-      return stop(tools.field(tools.only(given, 1), "name"), crew)
+      return stop(tools.field(tools.only(given, 1), "name"))
   }
   tools.only(given, 0)
-  return status(crew)
+  return status()
 }
 
 function launch(args: Map<string, json.Value>, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -156,7 +157,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   if (name == LEAD) {
     fail tools.Refused { why: `${LEAD} is you: name the seat otherwise` }
   }
-  if (running(crew, name) >= 0) {
+  if (held(name)) {
     fail tools.Refused { why: `seat ${name} is running: post to it, or stop it first` }
   }
   const kept = worktree.present(`${HOME}/${name}/work`)
@@ -168,7 +169,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
     fail tools.Refused { why: `cannot launch ${name}: its board is not writable` }
   }
-  crew.seats.push({ name, job: spawn seat(crew.target, crew.selector, name, crew.allowed, start) })
+  hold(name, begin(crew.target, crew.selector, name, crew.allowed, start))
   return `launched seat ${name}: ${made} Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
 }
 
@@ -181,8 +182,8 @@ function send(args: Map<string, json.Value>, crew: Crew): string uses files, scr
   if (to == crew.name) {
     fail tools.Refused { why: "post to main or to another seat, not to yourself" }
   }
-  if (crew.name == LEAD ? running(crew, to) < 0 : to != LEAD && !open(to)) {
-    fail tools.Refused { why: `no seat ${to} is running` }
+  if (crew.name == LEAD ? !held(to) : to != LEAD && !open(to)) {
+    fail tools.Refused { why: crew.name == LEAD && open(to) ? ended(to) : `no seat ${to} is running` }
   }
   const text = tools.field(args, "text")
   if (text == "") {
@@ -226,41 +227,81 @@ function read(args: Map<string, json.Value>, mut crew: Crew): string uses files,
   return shown.length == 0 ? `nothing new after ${waited} ms` : shown.join("\n\n")
 }
 
-function stop(name: string, mut crew: Crew): string uses files, screen fails tools.Refused {
-  const at = running(crew, name)
-  if (at < 0) {
-    fail tools.Refused { why: `no seat ${name} is running` }
+function stop(name: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  const token = drop(name)
+  if (token < 0) {
+    fail tools.Refused { why: open(name) ? ended(name) : `no seat ${name} is running` }
   }
-  const job = crew.seats[at].job
-  crew.seats = crew.seats.slice(0, at).concat(crew.seats.slice(at + 1))
   let posted = false
   try {
     posted = mailbox.write({ from: LEAD, to: name, kind: "stop", text: "stop after this turn" })
   } catch (e: Interrupted) {
     mailbox.close(name)
   }
-  try {
-    await job
-  } catch (e: shell.NotStarted) {
-    return `stopped seat ${name}: a command of its could not start`
+  const why = finish(token)
+  if (why != "") {
+    return `stopped seat ${name}: ${why}`
   }
   return posted ? `stopped seat ${name}: its copy and board are kept` : `stopped seat ${name}: its stop could not be confirmed on the board`
 }
 
-function end(mut session: chat.Session) uses files, screen {
-  let crew = session.crew
-  while (crew.seats.length > 0) {
-    const name = crew.seats[0].name
+function close() uses files, shell, screen, network, clock, random, secrets {
+  for (const name of names()) {
     try {
-      stop(name, crew)
+      stop(name)
     } catch (e: tools.Refused) {
-      crew.seats = crew.seats.slice(1)
+      screen.error(`seat ${name}: ${e.why}`)
     }
   }
-  session.crew = crew
 }
 
-function status(crew: Crew): string uses files {
+function ended(name: string): string {
+  return `seat ${name} ended with the process that launched it when this chat was picked up: launch it again to go on`
+}
+
+door function held(name: string): bool {
+  return seats.has(name)
+}
+
+door function hold(name: string, token: int) {
+  seats.set(name, token)
+}
+
+door function drop(name: string): int {
+  const token = seats.get(name)
+  if (token == null) {
+    return -1
+  }
+  seats.delete(name)
+  return token
+}
+
+door function names(): string[] {
+  let found: string[] = []
+  for (const name of seats.keys()) {
+    found.push(name)
+  }
+  return found
+}
+
+door function begin(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn seat(target, selector, name, allowed, start))
+}
+
+door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<int fails shell.NotStarted> | null = jobs.taken(token)
+  if (job == null) {
+    return "it had ended with the process that launched it"
+  }
+  try {
+    await job
+  } catch (e: shell.NotStarted) {
+    return "a command of its could not start"
+  }
+  return ""
+}
+
+function status(): string uses files {
   let shown: string[] = []
   try {
     for (const entry of files.listIn(".", HOME)) {
@@ -271,22 +312,13 @@ function status(crew: Crew): string uses files {
             last = `${line.kind}: ${line.text}`
           }
         }
-        shown.push(`${entry.name} ${running(crew, entry.name) >= 0 ? "running" : "stopped"}, last posted ${last}`)
+        shown.push(`${entry.name} ${held(entry.name) ? "running" : open(entry.name) ? "ended with the process that launched it" : "stopped"}, last posted ${last}`)
       }
     }
   } catch (e: NotFound | Denied) {
     return "no seats"
   }
   return shown.length == 0 ? "no seats" : shown.join("\n")
-}
-
-function running(crew: Crew, name: string): int {
-  for (let i = 0; i < crew.seats.length; i += 1) {
-    if (crew.seats[i].name == name) {
-      return i
-    }
-  }
-  return -1
 }
 
 function heard(line: Line): string {
@@ -323,7 +355,7 @@ function line(row: string): Line {
 
 function seat(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
   let request: dialog.Request = { model: selector, instructions: brief(name), history: [], tools: kit(), maxOutput: 0, effort: "" }
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seats: [], seen: 0 } }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seen: 0 } }
   let seen = start
   while (true) {
     const mail = mailbox.read(name) catch (e: Interrupted) {

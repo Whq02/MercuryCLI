@@ -134,7 +134,8 @@ function help(): int uses screen {
   screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
   screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
   screen.print("--rules FILE: one rule per line: deny or grant, then read, write, shell or door, then a pattern (* matches any text). A grant makes an exception. Under --ask a command runs unasked only if the whole line and every simple command are granted. A door rule can only narrow what quick may use.")
-  screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. Reopen a record with the option it was started with; --allow-commands, the old spelling of the default, reopens its records.")
+  screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. --allow-commands is the old spelling of the default.")
+  screen.print("RECORD keeps the conversation for any later build: a turn cut off is not sent again, and one in flight under another build is reported interrupted.")
   screen.print("/image PATH attaches a project image to the next message. /image clears it.")
   screen.print("/voice PATH transcribes a recording and sends the words. /speak PATH writes the last reply as AI speech, replacing any file there.")
   screen.print("schedule start chat|local RECORDS ... runs in the background in this project. schedule status checks it; schedule stop stops it after the current turn.")
@@ -223,16 +224,17 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   if (request.scheduling) {
     return schedule.run(target, selector, !asking, args[1], request.at, request.fixed)
   }
+  const setting = `${asking ? "--ask " : ""}${args[0]} ${args.slice(2, args.length).join(" ")}`
   const message = request.message
   if (message != null) {
     if (name != null) {
       screen.planHidden(signin.notice())
     }
-    const reply = spawn chat.once(target, selector, !asking, message) record args[1]
-    return await reply
+    const delivered = chat.single(target, selector, !asking, message, args[1], setting)
+    debug.close("")
+    return delivered
   }
-  const session = spawn chat.run(target, selector, !asking) record args[1]
-  const status = await session
+  const status = chat.run(target, selector, !asking, args[1], setting)
   debug.close("")
   return status
 }

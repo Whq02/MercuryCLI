@@ -107,6 +107,10 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_heldprocess.run(h, a, load(b), load(b + 16), load(b + 8), true)
     case 49:
       return rt_screen.ready(h)
+    case 50:
+      return rt_files.note(h, a, b)
+    case 51:
+      return rt_files.notes(h, a)
   }
   return rt_fail.stop(1)
 }

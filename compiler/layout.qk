@@ -99,6 +99,8 @@ function doors(): string[] {
     "48 shell.run.kept(string, int): shell.TimedOutput raise rt_shellfail.starting then rt_heldprocess.kept pair env",
     "48 shell.run.partial(string, int): shell.Output raise rt_shellfail.running last then rt_heldprocess.kept pair env",
     "49 screen.ready(): bool scalar quiet",
+    "50 files.note(string, string): void raise rt_files.fault",
+    "51 files.notes(string): string|null raise rt_files.fault",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"
@@ -111,6 +113,7 @@ function direct(): string[] {
     "0 files.target(): string",
     "0 files.system(): string",
     "0 screen.planHidden(string): void call rt_job.plan",
+    "0 files.build(): string",
     "0 screen.readHiddenConnecting(string, string, int, int): string|null call rt_screen.connecting",
     "0 secrets.get(string): string|null raise rt_secrets.fault call rt_secrets.get",
     "0 secrets.set(string, string): void raise rt_secrets.fault call rt_secrets.set",

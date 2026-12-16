@@ -44,6 +44,56 @@ function unrecorded(h: int, fd: int): int {
   return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size, -1)
 }
 
+function note(h: int, path: int, line: int): int {
+  const fd = rt_ospath.record(h, path)
+  const had = fd < 0 ? fd : take(h, fd)
+  if (had < 0) {
+    return fd < 0 ? fd : shut(fd, had)
+  }
+  const end = finished(had)
+  if (end < 0) {
+    return shut(fd, REFUSED)
+  }
+  const ending = rt_text.make(h, 1)
+  store8(ending + layout.TEXT, 10)
+  if ((end != load(had + layout.LENGTH) && rt_os.jobTrim(fd, end) != 0) || rt_stream.send(fd, line + layout.TEXT, load(line + layout.LENGTH)) != 0 || rt_stream.send(fd, ending + layout.TEXT, 1) != 0 || rt_os.jobSync(fd) != 0) {
+    return shut(fd, REFUSED)
+  }
+  return shut(fd, 0)
+}
+
+function notes(h: int, path: int): int {
+  const fd = rt_ospath.record(h, path)
+  const text = fd < 0 ? fd : drain(h, fd)
+  if (text < 0) {
+    return text
+  }
+  const end = finished(text)
+  if (end < 0) {
+    return 0
+  }
+  store(text + layout.LENGTH, end)
+  store8(text + layout.TEXT + end, 0)
+  return text
+}
+
+function finished(text: int): int {
+  const at = text + layout.TEXT
+  let end = load(text + layout.LENGTH)
+  if (end >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8)) {
+    return -1
+  }
+  while (end > 0 && load8(at + end - 1) != 10) {
+    end -= 1
+  }
+  return end
+}
+
+function shut(fd: int, result: int): int {
+  rt_os.close(fd)
+  return result
+}
+
 function take(h: int, fd: int): int {
   return fill(h, fd, rt_text.make(h, CHUNK), 0, -1)
 }

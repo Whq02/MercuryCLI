@@ -1,0 +1,313 @@
+type Note =
+  | { kind: "chat" }
+  | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[] }
+  | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
+  | { kind: "lost", turn: int, line: string }
+
+type Begin = { turn: int, line: string, parts: dialog.Part[] }
+
+type Past = { history: dialog.Turn[], user: int, model: int }
+
+type Kept = { record: string, setting: string, status: int, last: string }
+
+type Read = { text: string, turn: int, status: int, last: string, begun: string, start: int }
+
+function open(target: route.Target, selector: string, allowed: bool, record: string, setting: string): Kept | null uses files, shell, screen, network, clock, random, secrets {
+  const found = read(record)
+  if (found == null) {
+    return null
+  }
+  const kept: Kept = { record: record, setting: setting, status: found.status, last: found.last }
+  const path = `${record}.turn`
+  const present = entries(path) catch (e) {
+    screen.error("cannot open the record")
+    return null
+  }
+  const exists = present.has(path.slice(separator(path) + 1))
+  if (found.begun == "" && !exists) {
+    return kept
+  }
+  let job = false
+  if (exists) {
+    const other = files.notes(path) catch (e) {
+      screen.error("cannot open the record")
+      return null
+    }
+    job = other == null
+    if (other != null && (found.begun == "" || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
+      screen.error(`cannot open the record: ${path} is not a turn journal`)
+      return null
+    }
+    if (found.begun == "") {
+      const saved = aside(path, `${found.turn}`) catch (e) {
+        screen.error("cannot open the record")
+        return null
+      }
+      screen.error(`The previous turn's record is kept as ${saved}.`)
+      return kept
+    }
+  }
+  const note: Note = json.parse(found.begun) catch (e) {
+    screen.error(`record: ${record} is damaged`)
+    return null
+  }
+  if (note.kind != "begin") {
+    return null
+  }
+  if (job && note.build == files.build() && note.setting == setting) {
+    return pick(target, selector, allowed, kept, found.text.slice(0, found.start), found.begun, note.turn, note.line)
+  }
+  let moved = ""
+  try {
+    moved = aside(`${record}.turn`, `${note.turn}`)
+  } catch (e: NotFound) {
+    return lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped. Its journal is missing. It was interrupted: its outcome is unknown and it was not repeated.`)
+  } catch (e: Denied) {
+    screen.error("cannot open the record")
+    return null
+  }
+  return lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+}
+
+function read(record: string): Read | null uses files, screen {
+  const found = files.notes(record) catch (e) {
+    screen.error("cannot open the record")
+    return null
+  }
+  let text = ""
+  if (found == null) {
+    const older = aside(record, "older") catch (e) {
+      screen.error("cannot open the record")
+      return null
+    }
+    screen.error(`The record ${record} was kept as a job's record, by an older mercury or another program, and this build cannot read its turns. It is kept as ${older}, and this chat starts afresh. If that chat was in a turn, the turn was interrupted: its outcome is unknown and nothing was repeated.`)
+  } else {
+    text = found
+  }
+  if (text == "") {
+    text = "{\"kind\":\"chat\"}\n"
+    if (!keep(record, "{\"kind\":\"chat\"}")) {
+      return null
+    }
+  }
+  let read: Read = { text: text, turn: 0, status: 0, last: "", begun: "", start: 0 }
+  let line = ""
+  let at = 0
+  for (const each of text.split("\n")) {
+    if (each != "") {
+      const note: Note = json.parse(each) catch (e) {
+        screen.error(`record: ${record} is damaged`)
+        return null
+      }
+      switch (note.kind) {
+        case "begin":
+          read.begun = each
+          read.start = at
+          line = note.line
+        case "end":
+          read.turn = note.turn
+          read.status = note.status
+          read.last = line
+          read.begun = ""
+        case "lost":
+          read.turn = note.turn
+          read.status = 1
+          read.last = note.line
+          read.begun = ""
+      }
+    }
+    at += each.length + 1
+  }
+  return read
+}
+
+function run(target: route.Target, selector: string, allowed: bool, mut kept: Kept, line: string, given: dialog.Part[]): Kept | null uses files, shell, screen, network, clock, random, secrets {
+  const found = read(kept.record)
+  if (found == null) {
+    return null
+  }
+  if (found.begun != "") {
+    screen.error("another turn is in progress")
+    return null
+  }
+  const turn = found.turn + 1
+  let out: string[] = [`{"kind":"begin","turn":${turn}`]
+  text("build", files.build(), out)
+  text("setting", kept.setting, out)
+  text("line", line, out)
+  out.push(",\"parts\":[")
+  parts(given, out)
+  out.push("]}")
+  const begun = out.join("")
+  if (!keep(kept.record, begun)) {
+    return null
+  }
+  return pick(target, selector, allowed, kept, found.text, begun, turn, line)
+}
+
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: Kept, before: string, begun: string, turn: int, line: string): Kept | null uses files, shell, screen, network, clock, random, secrets {
+  try {
+    const job = spawn chat.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
+    const ended = await job
+    const note: Note = json.parse(ended)
+    if (note.kind != "end" || !keep(kept.record, ended) || !clear(kept.record)) {
+      return null
+    }
+    kept.status = note.status
+    kept.last = line
+    return kept
+  } catch (e: Interrupted) {
+    const moved = aside(`${kept.record}.turn`, `${turn}`) catch (f) {
+      screen.error("cannot open the record")
+      return null
+    }
+    return lose(kept, turn, line, `Turn ${turn} was interrupted at ${e.door}.${e.call}: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+  } catch (e: json.BadJson | json.Mismatch) {
+    screen.error(`record: ${kept.record} is damaged`)
+    return null
+  }
+}
+
+function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null uses files, screen {
+  let out: string[] = [`{"kind":"lost","turn":${turn}`]
+  text("line", line, out)
+  out.push("}")
+  if (!keep(kept.record, out.join(""))) {
+    return null
+  }
+  screen.error(why)
+  kept.status = 1
+  kept.last = line
+  return kept
+}
+
+function clear(record: string): bool uses files, screen {
+  try {
+    files.remove(`${record}.turn`)
+  } catch (e: NotFound) {
+    return true
+  } catch (e: Denied) {
+    screen.error("cannot write the record")
+    return false
+  }
+  return true
+}
+
+function keep(record: string, line: string): bool uses files, screen {
+  files.note(record, line) catch (e) {
+    screen.error("cannot write the record")
+    return false
+  }
+  return true
+}
+
+function separator(path: string): int uses files {
+  const slash = path.lastIndexOf("/")
+  return files.system() == "windows" ? Math.max(slash, path.lastIndexOf("\\")) : slash
+}
+
+function entries(path: string): Map<string, bool> uses files fails NotFound | Denied {
+  const cut = separator(path)
+  const folder = cut < 0 ? "." : path.slice(0, cut + 1)
+  let taken: Map<string, bool> = new Map()
+  for (const entry of files.list(folder)) {
+    taken.set(entry.name, true)
+  }
+  return taken
+}
+
+function aside(path: string, suffix: string): string uses files fails NotFound | Denied {
+  const cut = separator(path)
+  const base = path.slice(cut + 1)
+  const taken = entries(path)
+  let name = `${base}.${suffix}`
+  let n = 1
+  while (taken.has(name)) {
+    n += 1
+    name = `${base}.${suffix}-${n}`
+  }
+  const moved = cut < 0 ? name : `${path.slice(0, cut + 1)}${name}`
+  files.rename(path, moved)
+  return moved
+}
+
+function history(record: string): dialog.Turn[] uses files {
+  const text = files.notes(record) catch (e) {
+    return []
+  }
+  if (text == null) {
+    return []
+  }
+  const past = recall(text) catch (e) {
+    return []
+  }
+  return past.history
+}
+
+function recall(before: string): Past fails json.BadJson | json.Mismatch {
+  let past: Past = { history: [], user: 0, model: 0 }
+  for (const text of before.split("\n")) {
+    if (text != "") {
+      const note: Note = json.parse(text)
+      switch (note.kind) {
+        case "end":
+          for (const turn of note.turns) {
+            past.history.push(turn)
+          }
+          past.user = note.user
+          past.model = note.model
+        case "lost":
+          past.history.push({ role: "user", parts: [dialog.text(`This request was in flight when the chat stopped, and it was interrupted: its outcome is unknown and it was not repeated. Inspect the current state before relying on it. The request was: ${note.line}`)] })
+      }
+    }
+  }
+  return past
+}
+
+function ended(turn: int, status: int, turns: dialog.Turn[], user: int, model: int): string {
+  let out: string[] = [`{"kind":"end","turn":${turn},"status":${status},"user":${user},"model":${model},"turns":[`]
+  for (let i = 0; i < turns.length; i += 1) {
+    out.push(i == 0 ? "{" : ",{")
+    out.push("\"role\":")
+    json.quote(turns[i].role, out)
+    out.push(",\"parts\":[")
+    parts(turns[i].parts, out)
+    out.push("]}")
+  }
+  out.push("]}")
+  return out.join("")
+}
+
+function parts(given: dialog.Part[], mut out: string[]) {
+  for (let i = 0; i < given.length; i += 1) {
+    const p = given[i]
+    out.push(i == 0 ? "{\"kind\":" : ",{\"kind\":")
+    json.quote(p.kind, out)
+    switch (p.kind) {
+      case "text":
+        text("id", p.id, out)
+        text("text", p.text, out)
+      case "thinking":
+        text("id", p.id, out)
+        text("binding", p.binding, out)
+        text("text", p.text, out)
+      case "call":
+        text("id", p.id, out)
+        text("name", p.name, out)
+        text("text", p.text, out)
+      case "result":
+        text("id", p.id, out)
+        text("text", p.text, out)
+        out.push(p.failed ? ",\"failed\":true" : ",\"failed\":false")
+      case "image":
+        text("media", p.media, out)
+        text("data", p.data, out)
+    }
+    out.push("}")
+  }
+}
+
+function text(name: string, value: string, mut out: string[]) {
+  out.push(`,"${name}":`)
+  json.quote(value, out)
+}
