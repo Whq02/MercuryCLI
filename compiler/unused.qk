@@ -1,2 +1,183 @@
 function check(t: schema.Tree, mut b: schema.Table) {
+  let live: Map<int, bool> = new Map()
+  let seen: Map<string, bool> = new Map()
+  let work: int[] = []
+  let decls: int[] = []
+  const entry = b.symbols.get(typekey.named("main", "main"))
+  if (entry != none) {
+    keep(t, live, work, entry)
+  }
+  for (const seed of t.roots) {
+    if (t.nodes[seed].tag == tag.FN && bindings.moduleOf(t, seed).startsWith("rt_")) {
+      keep(t, live, work, seed)
+    }
+  }
+  while (work.length > 0) {
+    const id = work[work.length - 1]
+    work.pop()
+    const note = b.byNode[id]
+    if (note.ref >= 0) {
+      keep(t, live, work, note.ref)
+    }
+    mention(t, b, live, work, seen, note.ty)
+    const kind = t.nodes[id].tag
+    if (noun(kind) != "" && !top(kind)) {
+      decls.push(id)
+    }
+    for (const kid of parts(t, id)) {
+      if (kid >= 0) {
+        work.push(kid)
+      }
+    }
+  }
+  let best = -1
+  for (const decl of decls) {
+    if (!live.has(decl) && !b.byNode[decl].used && earlier(t, b, decl, best)) {
+      best = decl
+    }
+  }
+  for (const root of t.roots) {
+    if (!live.has(root) && earlier(t, b, root, best)) {
+      best = root
+    }
+  }
+  if (best >= 0) {
+    const node = t.nodes[best]
+    diag.reject(t, b, best, `remove unused ${noun(node.tag)} ${node.text}`)
+  }
+}
+
+function keep(t: schema.Tree, mut live: Map<int, bool>, mut work: int[], id: int) {
+  if (!live.has(id)) {
+    live.set(id, true)
+    if (top(t.nodes[id].tag)) {
+      work.push(id)
+    }
+  }
+}
+
+function mention(t: schema.Tree, b: schema.Table, mut live: Map<int, bool>, mut work: int[], mut seen: Map<string, bool>, ty: string) {
+  if (ty == "" || seen.has(ty)) {
+    return
+  }
+  seen.set(ty, true)
+  const form = typekey.form(ty)
+  if (form == typekey.LIST) {
+    mention(t, b, live, work, seen, typekey.element(ty))
+  } else if (form == typekey.OPTIONAL) {
+    mention(t, b, live, work, seen, typekey.base(ty))
+  } else if (form == typekey.MAP) {
+    mention(t, b, live, work, seen, typekey.key(ty))
+    mention(t, b, live, work, seen, typekey.value(ty))
+  } else if (form == typekey.NAMED) {
+    const found = b.symbols.get(ty)
+    if (found != none) {
+      keep(t, live, work, found)
+    }
+  }
+}
+
+function top(kind: string): bool {
+  return kind == tag.FN || kind == tag.GLOBAL || kind == tag.TYPE_DECL
+}
+
+function noun(kind: string): string {
+  switch (kind) {
+    case tag.FN:
+      return "function"
+    case tag.TYPE_DECL:
+      return "type"
+    case tag.FIELD:
+      return "field"
+    case tag.GLOBAL:
+      return "constant"
+    case tag.PARAM:
+    case tag.MUT_PARAM:
+      return "parameter"
+    case tag.LET_DECL:
+    case tag.CONST_DECL:
+    case tag.FOR_OF:
+      return "local"
+  }
+  return ""
+}
+
+function earlier(t: schema.Tree, b: schema.Table, id: int, best: int): bool {
+  if (best < 0) {
+    return true
+  }
+  if (b.byNode[id].used != b.byNode[best].used) {
+    return b.byNode[best].used
+  }
+  return t.nodes[id].tok < t.nodes[best].tok
+}
+
+function parts(t: schema.Tree, id: int): int[] {
+  switch (t.nodes[id].tag) {
+    case tag.FN:
+      return [ast.fnParams(t, id), ast.fnResult(t, id), ast.fnBody(t, id)]
+    case tag.PARAMS:
+      return ast.paramsParameters(t, id)
+    case tag.PARAM:
+      return [ast.paramTypeNode(t, id)]
+    case tag.MUT_PARAM:
+      return [ast.mutParamTypeNode(t, id)]
+    case tag.TYPE_DECL:
+      return ast.typeDeclArms(t, id)
+    case tag.ARM:
+      return ast.armFields(t, id)
+    case tag.FIELD:
+      return [ast.fieldTypeNode(t, id)]
+    case tag.GLOBAL:
+      return [ast.globalAnnotation(t, id), ast.globalValue(t, id)]
+    case tag.BLOCK:
+      return ast.blockStatements(t, id)
+    case tag.LET_DECL:
+      return [ast.letDeclAnnotation(t, id), ast.letDeclValue(t, id)]
+    case tag.CONST_DECL:
+      return [ast.constDeclAnnotation(t, id), ast.constDeclValue(t, id)]
+    case tag.ASSIGN:
+      return [ast.assignDestination(t, id), ast.assignValue(t, id)]
+    case tag.IF_STMT:
+      return [ast.ifStmtCondition(t, id), ast.ifStmtThenBody(t, id), ast.ifStmtElseBody(t, id)]
+    case tag.WHILE_STMT:
+      return [ast.whileStmtCondition(t, id), ast.whileStmtBody(t, id)]
+    case tag.FOR_STMT:
+      return [ast.forStmtInit(t, id), ast.forStmtCondition(t, id), ast.forStmtStep(t, id), ast.forStmtBody(t, id)]
+    case tag.FOR_OF:
+      return [ast.forOfIterable(t, id), ast.forOfBody(t, id)]
+    case tag.SWITCH_STMT:
+      let cases = ast.switchStmtCases(t, id)
+      cases.push(ast.switchStmtSubject(t, id))
+      return cases
+    case tag.CASE_STMT:
+      return [ast.caseStmtMatch(t, id), ast.caseStmtBody(t, id)]
+    case tag.RETURN_STMT:
+      return [ast.returnStmtValue(t, id)]
+    case tag.CALL_STMT:
+      return [ast.callStmtCall(t, id)]
+    case tag.LIST_LIT:
+      return ast.listLitElements(t, id)
+    case tag.RECORD_LIT:
+      return ast.recordLitEntries(t, id)
+    case tag.ENTRY:
+      return [ast.entryValue(t, id)]
+    case tag.TEMPLATE:
+      return ast.templateParts(t, id)
+    case tag.UNARY:
+      return [ast.unaryOperand(t, id)]
+    case tag.BINARY:
+      return [ast.binaryLeft(t, id), ast.binaryRight(t, id)]
+    case tag.TERNARY:
+      return [ast.ternaryCondition(t, id), ast.ternaryYes(t, id), ast.ternaryNo(t, id)]
+    case tag.MEMBER:
+      return [ast.memberReceiver(t, id)]
+    case tag.INDEX:
+      return [ast.indexReceiver(t, id), ast.indexOffset(t, id)]
+    case tag.CALL:
+      let kids = ast.callArguments(t, id)
+      kids.push(ast.callCallee(t, id))
+      return kids
+  }
+  return []
 }
