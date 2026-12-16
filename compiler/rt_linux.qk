@@ -15,7 +15,8 @@ const NO_FILE = -1
 const INTERRUPTED = -4
 const READ_WRITE = 3
 const ANONYMOUS = 0x22
-const REPLACE = 0x241
+const PRIVATE = 0x80000
+const REPLACE = 0x80241
 const PLAIN = 0x1a4
 const RUNNABLE = 0x1ed
 
@@ -33,7 +34,7 @@ function write(fd: int, ptr: int, size: int): int {
 }
 
 function openRead(path: int): int {
-  return retrying(OPEN, HERE, path, 0, 0)
+  return retrying(OPEN, HERE, path, PRIVATE, 0)
 }
 
 function openWrite(path: int, executable: int): int {
@@ -75,6 +76,7 @@ function close(fd: int): int {
 }
 
 function args(h: int, count: int, vector: int): int {
+  store(h + layout.ENVIRONMENT, vector + 8 * count + 8)
   return rt_args.vector(h, count, vector)
 }
 
@@ -132,11 +134,15 @@ function millis(h: int, source: int): int {
 }
 
 function pause(h: int, ms: int): int {
+  syscall(NAP, span(h, ms, 1000000), 0, 0, 0, 0, 0)
+  return now(h)
+}
+
+function span(h: int, ms: int, unit: int): int {
   const time = rt_heap.alloc(h, 16)
   store(time, ms / 1000)
-  store(time + 8, ms % 1000 * 1000000)
-  syscall(NAP, time, 0, 0, 0, 0, 0)
-  return now(h)
+  store(time + 8, ms % 1000 * unit)
+  return time
 }
 
 const UNREACHABLE = -113
@@ -174,13 +180,7 @@ function datagram(h: int, address: int, port: int): int {
 }
 
 function limited(h: int, fd: int, option: int, limit: int): int {
-  if (limit <= 0) {
-    return EXPIRED
-  }
-  const time = rt_heap.alloc(h, 16)
-  store(time, limit / 1000)
-  store(time + 8, limit % 1000 * 1000)
-  return syscall(SET_OPTION, fd, SOCKET_LEVEL, option, time, 16, 0)
+  return limit <= 0 ? EXPIRED : syscall(SET_OPTION, fd, SOCKET_LEVEL, option, span(h, limit, 1000), 16, 0)
 }
 
 function reach(h: int, fd: int, address: int, port: int): int {
@@ -211,4 +211,124 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
     done = limited(h, fd, SEND_LIMIT, limit)
   }
   return settle(fd, done)
+}
+
+const PIPE = 0x3b0125
+const CLONE = 0xdc0038
+const VFORK = 0x4111
+const MOVE = 0x180124
+const GROUP = 0x9a006d
+const EXECUTE = 0xdd003b
+const PIDFD = 0x1b201b2
+const POLL = 0x49010f
+const READABLE = 0x100000000
+const KILL = 0x81003e
+const REAP = 0x104003d
+const CONTROL = 0x190048
+const ACTION = 0x86000d
+const ASK = 0x1d0010
+
+function start(h: int, command: int): int {
+  const words = rt_heap.alloc(h, 72)
+  syscall(ACTION, 17, words, 0, 8, 0, 0)
+  store(words, 0x68732f6e69622f)
+  store(words + 8, 0x632d)
+  store(words + 16, words)
+  store(words + 24, words + 8)
+  store(words + 32, command)
+  store(words + 48, 0x6c756e2f7665642f)
+  store(words + 56, 0x6c)
+  const process = rt_heap.alloc(h, 40)
+  const quiet = high(retrying(OPEN, HERE, words + 48, PRIVATE, 0))
+  const out = pipe(h, process)
+  const err = pipe(h, process + 8)
+  const pid = quiet < 0 ? quiet : out < 0 ? out : err < 0 ? err : syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
+  if (pid == 0) {
+    syscall(MOVE, quiet, 0, 0, 0, 0, 0)
+    syscall(MOVE, out, 1, 0, 0, 0, 0)
+    syscall(MOVE, err, 2, 0, 0, 0, 0)
+    syscall(GROUP, 0, 0, 0, 0, 0, 0)
+    store(words + 64, syscall(EXECUTE, words, words + 16, load(h + layout.ENVIRONMENT), 0, 0, 0))
+    syscall(EXIT, 127, 0, 0, 0, 0, 0)
+  }
+  close(quiet)
+  close(out)
+  close(err)
+  if (pid < 0) {
+    close(load(process))
+    close(load(process + 8))
+    return pid
+  }
+  store(process + 16, pid)
+  store(process + 32, syscall(PIDFD, pid, 0, 0, 0, 0, 0))
+  const failed = load(words + 64) < 0 ? load(words + 64) : load(process + 32)
+  if (failed < 0) {
+    finish(h, process)
+    return failed
+  }
+  return process
+}
+
+function pipe(h: int, at: int): int {
+  const ends = rt_heap.alloc(h, 16)
+  const made = syscall(PIPE, ends, PRIVATE, 0, 0, 0, 0)
+  store(at, made < 0 ? -1 : load(ends) & 0xffffffff)
+  return made < 0 ? made : high(load(ends) >> 32)
+}
+
+function high(fd: int): int {
+  if (fd < 0 || fd > 2) {
+    return fd
+  }
+  const moved = syscall(CONTROL, fd, 0x406, 3, 0, 0, 0)
+  close(fd)
+  return moved
+}
+
+function output(h: int, process: int, limit: int): int {
+  if (load(process) < 0 && load(process + 8) < 0) {
+    return 0
+  }
+  const cells = rt_heap.alloc(h, 16)
+  store(cells, load(process) & 0xffffffff | READABLE)
+  store(cells + 8, load(process + 8) & 0xffffffff | READABLE)
+  const ready = retrying(POLL, cells, 2, span(h, limit, 1000000), 0)
+  if (ready <= 0) {
+    return ready == 0 ? EXPIRED : ready
+  }
+  const slot = load(cells) >> 48 == 0 ? 8 : 0
+  const fd = load(process + slot)
+  const size = rt_heap.alloc(h, 16)
+  syscall(ASK, fd, 0x541b, size, 0, 0, 0)
+  const text = rt_text.make(h, load(size))
+  store(process + 24, slot / 8 + 1)
+  if (load(size) == 0) {
+    close(fd)
+    store(process + slot, -1)
+  } else {
+    retrying(READ, fd, text + layout.TEXT, load(size), 0)
+  }
+  return text
+}
+
+function ended(h: int, process: int, limit: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, load(process + 32) | READABLE)
+  return retrying(POLL, cell, 1, span(h, limit, 1000000), 0)
+}
+
+function finish(h: int, process: int): int {
+  const pid = load(process + 16)
+  if (pid != 0) {
+    syscall(KILL, -pid, 9, 0, 0, 0, 0)
+    const status = rt_heap.alloc(h, 16)
+    retrying(REAP, pid, status, 0, 0)
+    close(load(process))
+    close(load(process + 8))
+    close(load(process + 32))
+    const word = load(status)
+    store(process + 16, 0)
+    store(process + 24, (word & 0x7f) == 0 ? word >> 8 & 0xff : 128 + (word & 0x7f))
+  }
+  return load(process + 24)
 }
