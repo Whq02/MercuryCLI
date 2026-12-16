@@ -123,7 +123,7 @@ function read(h: int, linux: int, root: int, relative: int): int {
     rt_os.close(parent)
     return fd < 0 ? fd : shut(fd, REFUSED)
   }
-  const text = rt_files.take(h, fd)
+  const text = rt_files.unrecorded(h, fd)
   const settled = settle(h, linux, parent)
   const named = linux == 0 || linked(h, fd, parent, name)
   const after = look(h, linux, parent, name)

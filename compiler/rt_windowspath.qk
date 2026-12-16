@@ -125,7 +125,7 @@ function readIn(h: int, root: int, relative: int): int {
   if (fd < 0) {
     return fd
   }
-  return same(block, fd) && only(h, block, fd, folder) ? rt_files.drain(h, fd) : shut(fd, REFUSED)
+  return shut(fd, same(block, fd) && only(h, block, fd, folder) ? rt_files.unrecorded(h, fd) : REFUSED)
 }
 
 function only(h: int, block: int, fd: int, folder: int): bool {

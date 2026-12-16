@@ -18,10 +18,26 @@ function drain(h: int, fd: int): int {
   return text
 }
 
-function take(h: int, fd: int): int {
-  let room = CHUNK
-  let text = rt_text.make(h, room)
+function unrecorded(h: int, fd: int): int {
+  const text = rt_text.make(h, CHUNK)
+  const at = text + layout.TEXT
   let size = 0
+  let got = 1
+  while (got > 0 && size < 16) {
+    got = rt_os.read(fd, at + size, CHUNK - size)
+    size += got > 0 ? got : 0
+  }
+  return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size)
+}
+
+function take(h: int, fd: int): int {
+  return fill(h, fd, rt_text.make(h, CHUNK), 0)
+}
+
+function fill(h: int, fd: int, start: int, had: int): int {
+  let room = CHUNK
+  let text = start
+  let size = had
   let got = 1
   while (got > 0) {
     if (size == room) {
