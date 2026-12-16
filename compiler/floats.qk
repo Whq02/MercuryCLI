@@ -164,7 +164,7 @@ function owner(t: schema.Tree, id: int): int {
 
 function origin(t: schema.Tree, id: int): int {
   const kind = t.nodes[id].tag
-  return kind == tag.INDEX ? origin(t, t.nodes[id].kids[0]) : kind == tag.NAME || kind == tag.MEMBER ? t.nodes[id].ref : -1
+  return kind == tag.INDEX ? origin(t, t.nodes[id].kids[0]) : kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL ? t.nodes[id].ref : -1
 }
 
 function local(t: schema.Tree, id: int, given: string): string {
