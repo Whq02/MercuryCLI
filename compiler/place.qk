@@ -1,2 +1,97 @@
 function writable(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): string {
+  if (bare && t.nodes[id].tag != tag.NAME) {
+    diag.reject(t, b, id, "pass a let name or a mut parameter here")
+    return ""
+  }
+  return reach(t, b, s, id, true)
+}
+
+function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool): string {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return root(t, b, s, id, whole)
+  }
+  if (kind == tag.MEMBER) {
+    const holder = reach(t, b, s, ast.memberReceiver(t, id), false)
+    if (holder == "") {
+      return ""
+    }
+    return field(t, b, id, holder)
+  }
+  if (kind != tag.INDEX) {
+    diag.reject(t, b, id, "change a let name, a mut parameter, or a field or element of one")
+    return ""
+  }
+  const owner = reach(t, b, s, ast.indexReceiver(t, id), false)
+  if (owner == "") {
+    return ""
+  }
+  if (typekey.form(owner) != typekey.LIST) {
+    diag.reject(t, b, id, `change elements by index only in a list; ${owner} is not one`)
+    return ""
+  }
+  expressions.infer(t, b, s, ast.indexOffset(t, id), typekey.INT)
+  b.byNode[id].ty = typekey.element(owner)
+  return b.byNode[id].ty
+}
+
+function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool): string {
+  const name = t.nodes[id].text
+  const found = s.names.get(name)
+  if (found != none) {
+    const kind = t.nodes[found].tag
+    if (kind == tag.LET_DECL || kind == tag.MUT_PARAM) {
+      b.byNode[id].ref = found
+      b.byNode[found].used = true
+      b.byNode[id].ty = b.byNode[found].ty
+      if (!whole) {
+        const narrowed = s.narrow.get(found)
+        if (narrowed != none) {
+          b.byNode[id].ty = narrowed
+        }
+      }
+      return b.byNode[id].ty
+    }
+    if (kind == tag.PARAM) {
+      diag.reject(t, b, id, `mark parameter ${name} mut to change it`)
+      return ""
+    }
+  }
+  diag.reject(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
+  return ""
+}
+
+function field(t: schema.Tree, mut b: schema.Table, id: int, owner: string): string {
+  const name = t.nodes[id].text
+  const decl = b.symbols.get(typekey.base(owner))
+  let ty = ""
+  if (decl != none) {
+    if (t.nodes[decl].tag == tag.TYPE_DECL) {
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        for (const each of ast.armFields(t, arm)) {
+          if (t.nodes[each].text == name) {
+            if (t.nodes[ast.fieldTypeNode(t, each)].tag == tag.KIND_TYPE) {
+              diag.reject(t, b, id, `build a new record instead of changing ${name}`)
+              return ""
+            }
+            if (ty == "") {
+              ty = b.byNode[each].ty
+              b.byNode[id].ref = each
+            }
+            if (ty != b.byNode[each].ty) {
+              diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
+              return ""
+            }
+            b.byNode[each].used = true
+          }
+        }
+      }
+    }
+  }
+  if (ty == "") {
+    diag.reject(t, b, id, `${owner} has no field ${name} to change`)
+    return ""
+  }
+  b.byNode[id].ty = ty
+  return ty
 }
