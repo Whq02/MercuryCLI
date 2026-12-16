@@ -20,6 +20,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (code != "") {
       return machine(t, b, s, id, code)
     }
+  } else if ((name == "max" || name == "min") && bindings.found(b, typekey.named(module, name)) < 0) {
+    file = bindings.unit(t, "math")
+    module = "math"
   }
   const found = name == t.nodes[callee].text ? bindings.global(t, b, callee, file, module) : bindings.symbol(t, b, callee, typekey.named(module, name))
   const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found) : found

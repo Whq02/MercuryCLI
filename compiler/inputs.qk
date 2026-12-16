@@ -81,7 +81,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     const pieces = texts[q].split(".")
     for (const name of faced) {
       const unit = units.get(name)
-      if (unit != null && !wanted.has(name) && names(pieces, name)) {
+      if (unit != null && !wanted.has(name) && (names(pieces, name) || name == "math" && called(texts[q]))) {
         wanted.set(name, true)
         texts.push(data.slice(unit.at, unit.end))
       }
@@ -260,4 +260,9 @@ function names(pieces: string[], name: string): bool {
     }
   }
   return false
+}
+
+function called(text: string): bool {
+  const pieces = text.split("(")
+  return names(pieces, "max") || names(pieces, "min")
 }
