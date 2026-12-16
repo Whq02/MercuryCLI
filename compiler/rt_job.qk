@@ -10,9 +10,9 @@ const PROGRAM = 32
 const LIVE = 40
 const PENDING = 48
 const SHAPES = 56
-const ATOMIC = 64
-const FAILED = 72
-const OPENED = 80
+const FAILED = 64
+const OPEN = 72
+const INNER = 80
 const HOLD = 88
 const POOL = 96
 const INSIDE = 0x100000000
@@ -29,6 +29,8 @@ const LOST = 40
 const FAULT = 48
 const GROUP = 56
 const SEEN = 64
+const ATOMIC = 72
+const OPENED = 80
 
 const PC = 8
 const PARENT = 16
@@ -92,8 +94,8 @@ function handles(h: int): int {
   if (state == 0 || load(h + JOURNAL) == 0) {
     return h + 80
   }
-  const g = load(load(state + CURRENT) + GROUP)
-  return g + (load(state + ATOMIC) == 0 ? 24 : 32)
+  const task = load(state + CURRENT)
+  return load(task + GROUP) + (load(task + ATOMIC) == 0 ? 24 : 32)
 }
 
 function group(h: int): int {
@@ -102,16 +104,20 @@ function group(h: int): int {
   return g
 }
 
-function create(h: int, f: int, g: int): int {
+function create(h: int, f: int, g: int, inner: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 72)
-  const serial = load(g + SERIAL) + 1
-  store(g + SERIAL, serial)
+  const task = rt_heap.alloc(h, 88)
+  if (inner == 0) {
+    const serial = load(g + SERIAL) + 1
+    store(g + SERIAL, serial)
+    store(task + ID, serial)
+  }
   store(g + MEMBERS, load(g + MEMBERS) + 1)
   store(task + GROUP, g)
+  store(task + ATOMIC, inner)
+  store(state + INNER, load(state + INNER) + inner)
   store(state + LIVE, load(state + LIVE) + 1)
   store(task + FRAME, f)
-  store(task + ID, serial)
   queue(state, task)
   return task
 }
@@ -132,12 +138,12 @@ function begin(h: int, args: int, program: int, code: int, words: int, namedRoot
   store(state + SHAPES, rt_list.make(h, 0, 16))
   const f = frame(h, code, words, 0)
   store(f + LOCALS, input)
-  store(state + ROOT, create(h, f, group(h)))
+  store(state + ROOT, create(h, f, group(h), 0))
   return 0
 }
 
 function ready(state: int, task: int): int {
-  if ((load(state + ATOMIC) == 0 && load(state + HOLD) == 0) || load(state + HEAD) == 0) {
+  if ((load(task + ATOMIC) == 0 && load(state + HOLD) == 0) || load(state + HEAD) == 0) {
     return queue(state, task)
   }
   store(task + NEXT, load(state + HEAD))
@@ -168,9 +174,10 @@ function enter(h: int, f: int, code: int, count: int, words: int, pc: int): int 
 }
 
 function launch(h: int, f: int, code: int, count: int, words: int, pc: int): int {
+  const parent = load(load(h + STATE) + CURRENT)
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
-  push(f, create(h, child, load(load(load(h + STATE) + CURRENT) + GROUP)))
+  push(f, create(h, child, load(parent + GROUP), load(parent + ATOMIC)))
   return again(h, f, pc)
 }
 
@@ -187,7 +194,7 @@ function named(h: int, f: int, code: int, count: int, words: int, pc: int): int 
   rt_journal.begin(h, argv, load(load(h + STATE) + PROGRAM))
   const child = frame(h, code, words, 0)
   arguments(f, child, count)
-  push(f, create(h, child, group(h)))
+  push(f, create(h, child, group(h), load(load(load(h + STATE) + CURRENT) + ATOMIC)))
   store(h + JOURNAL, parent)
   return again(h, f, pc)
 }
@@ -220,6 +227,7 @@ function settle(h: int, state: int, task: int, value: int): int {
   store(task + FRAME, 0)
   store(task + VALUE, value)
   store(state + LIVE, load(state + LIVE) - 1)
+  store(state + INNER, load(state + INNER) - load(task + ATOMIC))
   let waiter = load(task + WAITING)
   while (waiter != 0) {
     const rest = load(waiter + NEXT)
@@ -259,14 +267,24 @@ function leave(h: int, f: int, failure: int, value: int): int {
 
 function next(h: int): int {
   const state = load(h + STATE)
-  const task = load(state + HEAD)
+  const open = load(state + OPEN)
+  let before = 0
+  let task = load(state + HEAD)
+  while (task != 0 && open != 0 && load(task + ATOMIC) == 0) {
+    before = task
+    task = load(task + NEXT)
+  }
   if (task == 0) {
     return 0
   }
   const rest = load(task + NEXT)
-  store(state + HEAD, rest)
+  if (before == 0) {
+    store(state + HEAD, rest)
+  } else {
+    store(before + NEXT, rest)
+  }
   if (rest == 0) {
-    store(state + TAIL, 0)
+    store(state + TAIL, before)
   }
   store(state + CURRENT, task)
   store(h + JOURNAL, load(load(task + GROUP)))
@@ -275,12 +293,12 @@ function next(h: int): int {
 
 function active(h: int): int {
   const state = load(h + STATE)
-  return state != 0 && load(h + JOURNAL) != 0 && load(state + ATOMIC) == 0 ? 1 : 0
+  return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + ATOMIC) == 0 ? 1 : 0
 }
 
 function inside(h: int): int {
   const state = load(h + STATE)
-  return state != 0 && load(h + JOURNAL) != 0 && load(state + ATOMIC) != 0 ? INSIDE : 0
+  return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + ATOMIC) != 0 ? INSIDE : 0
 }
 
 function hold(h: int, delta: int): int {
@@ -357,24 +375,32 @@ function finish(h: int): int uses screen {
 
 function inspect(h: int, request: int, name: string): int fails Interrupted {
   const state = load(h + STATE)
-  const answer = rt_journal.inspect(h, load(load(state + CURRENT) + ID), 100, request)
+  const task = load(state + CURRENT)
+  const answer = rt_journal.inspect(h, load(task + ID), 100, request)
   if (load(state + PENDING) != 0) {
     store(state + PENDING, 0)
     fail Interrupted { door: "function", call: name }
   }
   if (answer == 0) {
-    store(state + ATOMIC, 1)
-    store(state + OPENED, rt_handles.count(h))
+    store(task + ATOMIC, 1)
+    store(task + OPENED, rt_handles.count(h))
+    store(state + OPEN, task)
   }
   return answer
 }
 
 function seal(h: int, value: int, heap: int, failed: int): int {
   const state = load(h + STATE)
+  const task = load(state + CURRENT)
+  if (load(state + INNER) != 0) {
+    rt_fail.say(0x203a64726f636572, 0x6574696177616e75, 0xa626f6a2064, 22)
+    return rt_os.leave(70)
+  }
   const data = rt_codec.start(h, failed)
   rt_codec.put(h, data, value, heap)
   rt_journal.conclude(h, rt_codec.bytes(h, data))
-  rt_handles.closeFrom(h, load(state + OPENED))
-  store(state + ATOMIC, 0)
+  rt_handles.closeFrom(h, load(task + OPENED))
+  store(task + ATOMIC, 0)
+  store(state + OPEN, 0)
   return value
 }
