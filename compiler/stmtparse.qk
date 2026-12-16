@@ -5,9 +5,14 @@ function block(mut t: schema.Tree): int {
 function sequence(mut t: schema.Tree, arm: bool): int {
   const at = syntax.want(t, arm ? lex.COLON : lex.LC)
   let items: int[] = []
+  let local = false
   while (open(t) && (!arm || syntax.text(t) != "case" && syntax.text(t) != "default")) {
     let item = -1
-    if (arm && syntax.sees(t, lex.LC)) {
+    if (syntax.eat(t, lex.FUNCTION) || syntax.sees(t, lex.FN) && (t.sites[t.cursor + 1] & 7) == tokenkind.ID && syntax.eat(t, lex.FN)) {
+      item = declparse.functionDecl(t)
+      syntax.end(t)
+      local = true
+    } else if (arm && syntax.sees(t, lex.LC)) {
       item = block(t)
     } else {
       item = rescue.wrap(t, form(t))
@@ -18,7 +23,9 @@ function sequence(mut t: schema.Tree, arm: bool): int {
   if (!arm) {
     syntax.want(t, lex.RC)
   }
-  return ast.branch(t, tag.BLOCK, at, items)
+  const blockId = ast.branch(t, tag.BLOCK, at, items)
+  if (local) { t.nodes[blockId].text = "function" }
+  return blockId
 }
 
 function clause(mut t: schema.Tree): int {

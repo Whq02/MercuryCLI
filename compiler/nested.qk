@@ -1,0 +1,210 @@
+type Edge = { owner: int, call: int, target: int }
+
+type Group = { locals: Map<int, int>, helpers: Map<int, int>, captures: Map<int, int[]>, writes: Map<int, bool>, edges: Edge[] }
+
+function alias(decl: int): string {
+  return "capture[" + String(decl) + "]"
+}
+
+function keep(mut g: Group, fn: int, decl: int): bool {
+  const held = g.captures.get(fn)
+  if (held != null) {
+    for (const old of held) {
+      if (old == decl) { return false }
+    }
+  }
+  let items: int[] = held == null ? [] : held
+  items.push(decl)
+  g.captures.set(fn, items)
+  return true
+}
+
+function scan(mut t: schema.Tree, mut b: schema.Table, mut g: Group, owner: int, id: int, names: Map<int, bool>, direct: bool) {
+  if (id < 0 || b.error != "") { return }
+  const kind = t.nodes[id].tag
+  const word = ast.key(t, id)
+  const kids = t.nodes[id].kids
+  if (kind == tag.NAME && !names.has(word)) {
+    const target = g.helpers.get(word)
+    if (target != null) {
+      diag.reject(t, b, id, "call a local function directly instead of passing it as a value")
+    } else if (owner >= 0) {
+      const decl: int | null = t.nodes[id].ref >= 0 ? t.nodes[id].ref : g.locals.get(word)
+      if (decl != null) {
+        keep(g, owner, decl)
+        ast.rename(t, id, alias(decl))
+        if (t.nodes[id].ref >= 0) { g.writes.set(decl, true) }
+        t.nodes[id].ref = -1
+      }
+    }
+    return
+  }
+  let bound = names
+  if (kind == tag.BLOCK && t.nodes[id].text == "function") {
+    for (const item of kids) {
+      if (t.nodes[item].tag == tag.FN || t.nodes[item].tag == tag.GENERIC) {
+        bound.set(ast.key(t, item), true)
+      }
+    }
+  }
+  if (owner >= 0 && kind == tag.ASSIGN && t.nodes[kids[0]].tag == tag.NAME) {
+    const name = ast.key(t, kids[0])
+    const decl = g.locals.get(name)
+    if (decl != null && !bound.has(name)) { g.writes.set(decl, true) }
+  }
+  if (kind == tag.CALL && t.nodes[kids[0]].tag == tag.NAME) {
+    const callee = kids[0]
+    const name = ast.key(t, callee)
+    const fn = g.helpers.get(name)
+    if (fn != null && !bound.has(name)) {
+      if (!direct) {
+        diag.reject(t, b, callee, "call a local function directly, not in a job or an arrow")
+        return
+      }
+      ast.rename(t, callee, t.nodes[fn].text)
+      g.edges.push({ owner: owner, call: id, target: fn })
+    }
+  }
+  if (kind == tag.FOR_OF) {
+    scan(t, b, g, owner, kids[0], bound, direct)
+    bound.set(word, true)
+    const other = ast.forOfSecond(t, id)
+    if (other >= 0) { bound.set(ast.key(t, other), true) }
+    scan(t, b, g, owner, kids[1], bound, direct)
+    return
+  }
+  if (kind == tag.MATCH_ARM) {
+    for (let i = 0; i + 1 < kids.length; i += 1) {
+      pattern(t, bound, kids[i])
+    }
+    scan(t, b, g, owner, kids[kids.length - 1], bound, direct)
+    return
+  }
+  if (kind == tag.CATCH) { bound.set(word, true) }
+  if (kind == tag.ARROW || kind == tag.FN) {
+    for (const p of t.nodes[kids[0]].kids) { bound.set(ast.key(t, p), true) }
+  }
+  const immediate = direct && kind != tag.ARROW && !(kind == tag.UNARY && t.nodes[id].text == "spawn")
+  for (const kid of kids) {
+    scan(t, b, g, owner, kid, bound, immediate)
+    if (kid >= 0 && (t.nodes[kid].tag == tag.LET_DECL || t.nodes[kid].tag == tag.CONST_DECL)) {
+      bound.set(ast.key(t, kid), true)
+    }
+  }
+}
+
+function pattern(t: schema.Tree, mut names: Map<int, bool>, id: int) {
+  if (id < 0) { return }
+  if (t.nodes[id].tag == tag.CONST_DECL) { names.set(ast.key(t, id), true) }
+  for (const kid of t.nodes[id].kids) { pattern(t, names, kid) }
+}
+
+function body(t: schema.Tree, id: int): int {
+  return t.nodes[id].tag == tag.GENERIC ? t.nodes[id].kids[0] : id
+}
+
+function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int) {
+  let g: Group = { locals: new Map(), helpers: new Map(), captures: new Map(), writes: new Map(), edges: [] }
+  for (let i = 0; i < s.top; i += 1) {
+    const decl = t.chain[i * 2 + 1]
+    if (t.nodes[decl].tag != tag.MEMORY) { g.locals.set(t.chain[i * 2], decl) }
+  }
+  let functions: int[] = []
+  let items: int[] = []
+  for (const item of t.nodes[id].kids) {
+    const kind = t.nodes[item].tag
+    const word = ast.key(t, item)
+    if (kind == tag.FN || kind == tag.GENERIC) {
+      if (g.helpers.has(word) || scopes.reserved(t.nodes[item].text)) {
+        diag.reject(t, b, item, "rename local function " + t.nodes[item].text)
+        return
+      }
+      functions.push(item)
+      g.helpers.set(word, item)
+      const list = t.nodes[body(t, item)].kids[0]
+      t.nodes[list].ref = t.nodes[list].kids.length
+      const name = t.nodes[item].text + "[local" + String(item) + "]"
+      ast.rename(t, item, name)
+      if (kind == tag.GENERIC) { ast.rename(t, body(t, item), name) }
+    } else {
+      items.push(item)
+      if (kind == tag.LET_DECL || kind == tag.CONST_DECL) { g.locals.set(word, item) }
+    }
+  }
+  t.nodes[id].kids = items
+  for (const item of items) {
+    if ((t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL) && g.helpers.has(ast.key(t, item))) {
+      diag.reject(t, b, item, "rename " + t.nodes[item].text + ": a local function has that name")
+      return
+    }
+  }
+  for (const fn of functions) {
+    scan(t, b, g, fn, body(t, fn), new Map(), true)
+  }
+  scan(t, b, g, -1, id, new Map(), true)
+  if (b.error != "") { return }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const edge of g.edges) {
+      if (edge.owner >= 0 && edge.owner != edge.target) {
+        const held = g.captures.get(edge.target)
+        if (held != null) {
+          for (const decl of held) {
+            if (keep(g, edge.owner, decl)) { changed = true }
+          }
+        }
+      }
+    }
+  }
+  for (const fn of functions) {
+    const params = t.nodes[body(t, fn)].kids[0]
+    const held = g.captures.get(fn)
+    if (held != null) {
+      for (const decl of held) {
+        const kind = t.nodes[decl].tag
+        const share = kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.PARAM && g.writes.has(decl)
+        const param = ast.add(t, share ? tag.MUT_PARAM : tag.PARAM, alias(decl), t.nodes[fn].tok, [-1])
+        t.nodes[param].ref = decl
+        t.nodes[params].kids.push(param)
+      }
+    }
+    bindings.declare(t, b, typekey.named(s.module, t.nodes[fn].text), fn)
+    t.roots.push(fn)
+  }
+  for (const edge of g.edges) {
+    const held = g.captures.get(edge.target)
+    if (held != null) {
+      for (const decl of held) {
+        const arg = ast.add(t, tag.NAME, alias(decl), t.nodes[edge.call].tok, [])
+        if (edge.owner < 0) { t.nodes[arg].ref = decl }
+        t.nodes[edge.call].kids.push(arg)
+      }
+    }
+  }
+  typekey.settle(t, b)
+}
+
+function types(mut t: schema.Tree, params: int) {
+  for (let i = t.nodes[params].ref; i < t.nodes[params].kids.length; i += 1) {
+    const param = t.nodes[params].kids[i]
+    t.nodes[param].ty = t.nodes[t.nodes[param].ref].ty
+  }
+}
+
+function arguments(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int) {
+  types(t, params)
+  for (let i = t.nodes[params].ref; i < t.nodes[params].kids.length; i += 1) {
+    const arg = t.nodes[id].kids[i + 1]
+    const decl = t.nodes[arg].ref
+    if (decl >= 0) {
+      let at = s.top - 1
+      while (at >= 0 && t.chain[at * 2 + 1] != decl) { at -= 1 }
+      if (at < 0) {
+        diag.reject(t, b, id, "call this function after declaring " + t.nodes[decl].text)
+        return
+      }
+      scopes.add(t, s, ast.key(t, arg), decl)
+    }
+  }
+}

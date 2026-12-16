@@ -67,17 +67,27 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     diag.reject(t, b, callee, "call another function: nothing calls main")
     return ""
   }
-  const params = t.nodes[t.nodes[decl].kids[0]].kids
+  const list = t.nodes[decl].kids[0]
+  const params = t.nodes[list].kids
   const kids = t.nodes[id].kids
   if (kids.length - 1 != params.length) {
+    const count = t.nodes[list].ref < 0 ? params.length : t.nodes[list].ref
+    const label = t.nodes[list].ref < 0 ? typekey.named(module, name) : name.slice(0, name.indexOf("["))
     let spelled: string[] = []
-    for (const param of params) {
+    for (let i = 0; i < count; i += 1) {
+      const param = params[i]
       spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + t.nodes[param].ty)
     }
-    diag.reject(t, b, callee, "pass " + String(params.length) + (params.length == 1 ? " argument" : " arguments") + " to " + typekey.named(module, name) + "(" + spelled.join(", ") + ")")
+    diag.reject(t, b, callee, "pass " + String(count) + (count == 1 ? " argument" : " arguments") + " to " + label + "(" + spelled.join(", ") + ")")
     return ""
   }
+  const top = s.top
+  if (t.nodes[list].ref >= 0) {
+    nested.arguments(t, b, s, id, list)
+    if (b.error != "") { s.top = top; return "" }
+  }
   lend(t, b, s, id, params, 0)
+  s.top = top
   if (b.wrote > before) {
     t.nodes[id].m = t.nodes[id].m | 16
   }
@@ -120,7 +130,9 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       continue
     }
     b.wrote += 1
-    const given = place.writable(t, b, s, arg, true)
+    const captured = t.nodes[param].ref
+    const local = captured >= 0 && t.nodes[captured].tag == tag.PARAM && t.nodes[s.fn].tag == tag.FN
+    const given = local ? expressions.infer(t, b, s, arg, t.nodes[param].ty) : place.writable(t, b, s, arg, true)
     if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
       ast.convert(t, t.nodes[arg].ref, builtin.SHARED)
     }
@@ -133,7 +145,7 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     }
     for (let k = 0; k < at; k += 1) {
       if (t.nodes[params[k]].tag == tag.MUT_PARAM && t.nodes[t.nodes[id].kids[k + 1]].ref == t.nodes[arg].ref) {
-        diag.reject(t, b, arg, "pass " + t.nodes[arg].text + " to only one mut parameter")
+        diag.reject(t, b, arg, "pass " + (captured >= 0 ? t.nodes[captured].text : t.nodes[arg].text) + " to only one mut parameter")
       }
     }
     lend(t, b, s, id, params, at + 1)

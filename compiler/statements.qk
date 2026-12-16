@@ -5,6 +5,8 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
     const id = b.functions[i]
     if (b.error == "") {
       const count = b.locals.length
+      const params = t.nodes[id].kids[0]
+      if (t.nodes[params].ref >= 0) { nested.types(t, params) }
       let s = scopes.begin(t, b, id)
       const body = t.nodes[id].kids[3]
       const out = walk(t, b, s, body)
@@ -30,6 +32,10 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
       const top = s.top
+      if (t.nodes[id].text == "function") {
+        nested.lift(t, b, s, id)
+        if (b.error != "") { return 1 }
+      }
       const items = t.nodes[id].kids
       let out = 1
       for (let i = 0; i < items.length; i += 1) {
