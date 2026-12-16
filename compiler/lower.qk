@@ -7,19 +7,20 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
       functions.push(lowered(t, b, wanted, root))
-    } else if (t.nodes[root].tag == tag.TYPE_DECL) {
-      for (const arm of ast.typeDeclArms(t, root)) {
-        let keys: int[] = []
-        let heap: bool[] = []
-        for (const field of ast.armFields(t, arm)) {
-          const key = b.fields.get(t.nodes[field].text)
-          if (key != null) {
-            keys.push(key)
-            heap.push(typekey.heap(b.byNode[field].ty))
-          }
+    }
+  }
+  for (let arm = 0; arm < t.nodes.length; arm += 1) {
+    if (t.nodes[arm].tag == tag.ARM && b.byNode[arm].ty != "") {
+      let keys: int[] = []
+      let heap: bool[] = []
+      for (const field of ast.armFields(t, arm)) {
+        const key = b.fields.get(t.nodes[field].text)
+        if (key != null) {
+          keys.push(key)
+          heap.push(typekey.heap(b.byNode[field].ty))
         }
-        shapes.push({ id: arm, keys: keys, heap: heap })
       }
+      shapes.push({ id: arm, keys: keys, heap: heap })
     }
   }
   for (let i = 0; i < wanted.length; i += 1) {

@@ -96,10 +96,26 @@ function typeDecl(mut t: schema.Tree): int {
   syntax.want(t, "=")
   syntax.eat(t, "|")
   let arms: int[] = []
+  let nullable = false
   let going = true
   while (going && t.error == "") {
-    arms.push(arm(t))
+    const start = t.cursor
+    if (syntax.eat(t, "null") || syntax.eat(t, "none")) {
+      nullable = true
+    } else if (syntax.kind(t) == tokenkind.STRING || syntax.text(t) == "{" && t.tokens[start + 1].text != "[") {
+      arms.push(arm(t))
+    } else {
+      const spelling = plain(t)
+      const label = typekey.label(spelling)
+      arms.push(ast.makeArm(t, start, [ast.makeField(t, start, "kind", ast.makeKindType(t, start, label)), ast.makeField(t, start, label, ast.makeTypeName(t, start, spelling))]))
+    }
     going = syntax.eat(t, "|")
+  }
+  if (arms.length == 0) {
+    diag.bad(t, at, `give ${t.tokens[at].text} a type besides null`)
+  }
+  if (nullable) {
+    arms.push(-1)
   }
   return ast.makeTypeDecl(t, at, t.tokens[at].text, arms)
 }
@@ -122,8 +138,12 @@ function arm(mut t: schema.Tree): int {
 
 function field(mut t: schema.Tree): int {
   const at = syntax.name(t)
+  const absent = syntax.eat(t, "?")
   syntax.want(t, ":")
-  const ty = t.tokens[at].text == "kind" && syntax.kind(t) == tokenkind.STRING ? label(t) : typeName(t)
+  const ty = !absent && t.tokens[at].text == "kind" && syntax.kind(t) == tokenkind.STRING ? label(t) : typeName(t)
+  if (absent) {
+    t.nodes[ty].text = typekey.optional(t.nodes[ty].text)
+  }
   return ast.makeField(t, at, t.tokens[at].text, ty)
 }
 
@@ -173,23 +193,33 @@ function spell(mut t: schema.Tree): string {
 }
 
 function plain(mut t: schema.Tree): string {
-  const at = t.cursor
-  if (syntax.eat(t, "{")) {
-    diag.bad(t, at, "declare the record with type and use its name")
-    return ""
-  }
-  const first = syntax.name(t)
-  const word = t.tokens[first].text
-  let spelling = word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
-  if (word == "Map" && syntax.eat(t, "<")) {
+  let spelling = ""
+  if (syntax.sees(t, "{") && t.tokens[t.cursor + 1].text == "[") {
+    syntax.take(t)
+    syntax.take(t)
+    syntax.name(t)
+    syntax.want(t, ":")
     const keyType = spell(t)
-    syntax.want(t, ",")
-    const valueType = spell(t)
-    close(t)
-    spelling = typekey.map(keyType, valueType)
-  } else if (syntax.eat(t, ".")) {
-    const member = syntax.name(t)
-    spelling = typekey.named(word, t.tokens[member].text)
+    syntax.want(t, "]")
+    syntax.want(t, ":")
+    spelling = typekey.map(keyType, spell(t))
+    syntax.want(t, "}")
+  } else if (syntax.sees(t, "{")) {
+    const record = arm(t)
+    spelling = "{" + String(ast.makeTypeDecl(t, t.nodes[record].tok, "", [record])) + "}"
+  } else {
+    const first = syntax.name(t)
+    const word = t.tokens[first].text
+    spelling = word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
+    if ((word == "Map" || word == "Record") && syntax.eat(t, "<")) {
+      const keyType = spell(t)
+      syntax.want(t, ",")
+      spelling = typekey.map(keyType, spell(t))
+      close(t)
+    } else if (syntax.eat(t, ".")) {
+      const member = syntax.name(t)
+      spelling = typekey.named(word, t.tokens[member].text)
+    }
   }
   while (t.error == "" && syntax.eat(t, "[")) {
     syntax.want(t, "]")

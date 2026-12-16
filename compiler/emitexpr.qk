@@ -1,5 +1,10 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const node = t.nodes[id]
+  const convert = b.byNode[id].convert
+  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? b.byNode[id].slot : -1
+  if (arm >= 0) {
+    wrap(t, p, arm)
+  }
   switch (node.tag) {
     case tag.INTEGER:
       ilist.number(p, integer(node.text))
@@ -31,7 +36,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.CALL:
       emitcall.value(t, b, p, id)
   }
-  const convert = b.byNode[id].convert
   if (convert == builtin.BOX) {
     ilist.heap(p)
     ilist.swap(p)
@@ -39,6 +43,24 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (convert == builtin.UNBOX) {
     raw(p, layout.FIELDS)
   }
+  if (arm >= 0) {
+    shared(p, b.byNode[id].ty)
+    ilist.put(p)
+  }
+}
+
+function wrap(t: schema.Tree, mut p: schema.Piece, arm: int) {
+  ilist.heap(p)
+  ilist.shape(p, arm)
+  ilist.call(p, "rt_record.make", 2)
+  ilist.dup(p)
+  ilist.number(p, layout.FIELDS)
+  ilist.binary(p, "+")
+  stringValue(p, t.nodes[ast.fieldTypeNode(t, ast.armFields(t, arm)[0])].text)
+  ilist.put(p)
+  ilist.dup(p)
+  ilist.number(p, layout.FIELDS + 8)
+  ilist.binary(p, "+")
 }
 
 function shared(mut p: schema.Piece, ty: string) {

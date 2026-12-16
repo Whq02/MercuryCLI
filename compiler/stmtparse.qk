@@ -155,6 +155,9 @@ function result(mut t: schema.Tree): int {
 
 function failure(mut t: schema.Tree): int {
   const at = syntax.take(t)
+  if (syntax.sees(t, "{")) {
+    diag.bad(t, at, "write fail Name { fields }")
+  }
   const typeNode = declparse.typeName(t)
   const value = exprparse.expr(t)
   if (t.error == "" && t.nodes[value].tag != tag.RECORD_LIT) {

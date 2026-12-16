@@ -12,6 +12,7 @@ const COMMA = 44
 const MORE = 62
 const CLOSE = 93
 const BAR = 124
+const BRACE = 123
 
 function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
   if (t.nodes[id].tag == tag.KIND_TYPE) {
@@ -75,6 +76,9 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   if (shape != NAMED) {
     return spelling
   }
+  if (spelling.charCodeAt(0) == BRACE) {
+    return record(t, b, module, spelling)
+  }
   const qualified = qualifiedName(b, module, spelling)
   const decl = bindings.symbol(t, b, id, qualified)
   if (decl < 0) {
@@ -84,7 +88,45 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     diag.reject(t, b, id, `write a type here: ${qualified} is not one`)
     return ""
   }
-  return qualified
+  return ast.typeDeclNullable(t, decl) ? optional(qualified) : qualified
+}
+
+function record(t: schema.Tree, mut b: schema.Table, module: string, spelling: string): string {
+  let decl = 0
+  for (let i = 1; i < spelling.length - 1; i += 1) {
+    decl = decl * 10 + spelling.charCodeAt(i) - 48
+  }
+  const arm = ast.typeDeclArms(t, decl)[0]
+  const fields = ast.armFields(t, arm)
+  declarations.unique(t, b, fields, "field")
+  let parts: string[] = []
+  for (const field of fields) {
+    const typeNode = ast.fieldTypeNode(t, field)
+    if (t.nodes[typeNode].tag == tag.KIND_TYPE) {
+      diag.reject(t, b, typeNode, "declare the record with type to give kind a quoted label")
+      return ""
+    }
+    const ty = resolve(t, b, typeNode, module)
+    if (ty == "") {
+      return ""
+    }
+    b.byNode[field].ty = ty
+    const part = t.nodes[field].text + ":" + ty
+    let i = parts.length
+    parts.push(part)
+    while (i > 0 && parts[i - 1] > part) {
+      parts[i] = parts[i - 1]
+      i -= 1
+    }
+    parts[i] = part
+  }
+  const key = "{" + parts.join(",") + "}"
+  if (!b.symbols.has(key)) {
+    b.symbols.set(key, decl)
+    b.byNode[decl].ty = key
+    b.byNode[arm].ty = key
+  }
+  return key
 }
 
 function base(name: string): string {
@@ -102,6 +144,12 @@ function key(name: string): string {
 
 function value(name: string): string {
   return name.slice(name.charCodeAt(7) == COMMA ? 8 : 11, name.length - 1)
+}
+
+function label(name: string): string {
+  const present = base(name)
+  const shape = form(present)
+  return shape == NAMED ? present.slice(present.indexOf(".") + 1, present.length) : shape
 }
 
 function heap(name: string): bool {
@@ -170,7 +218,7 @@ function labels(t: schema.Tree, b: schema.Table, ty: string): int[] {
   if (decl == null || t.nodes[t.nodes[decl].kids[0]].tag != tag.KIND_TYPE) {
     return []
   }
-  return t.nodes[decl].kids
+  return ast.typeDeclArms(t, decl)
 }
 
 function plain(t: schema.Tree, b: schema.Table, ty: string): string {

@@ -17,7 +17,7 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     const name = t.nodes[entry].text
     const field = find(t, ast.armFields(t, arm), name)
     if (field < 0 || find(t, entries, name) != entry) {
-      diag.reject(t, b, entry, field < 0 ? `${ty} has no field ${name}; use one of ${fields(t, b, [arm], [])}` : `give ${name} once`)
+      diag.reject(t, b, entry, field < 0 ? `${ty} has no field ${name}; use one of ${fields(t, b, [arm], [], false)}` : `give ${name} once`)
       return ""
     }
     const value = ast.entryValue(t, entry)
@@ -30,8 +30,11 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
     expressions.infer(t, b, s, value, b.byNode[field].ty)
   }
   if (entries.length < ast.armFields(t, arm).length) {
-    diag.reject(t, b, id, `add ${fields(t, b, [arm], entries)} to this ${ty}`)
-    return ""
+    const missing = fields(t, b, [arm], entries, true)
+    if (missing != "{}") {
+      diag.reject(t, b, id, `add ${missing} to this ${ty}`)
+      return ""
+    }
   }
   return ty
 }
@@ -88,7 +91,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     }
   }
   if (found < 0) {
-    diag.reject(t, b, id, `${ty} has no field ${name}; use one of ${fields(t, b, arms, [])}`)
+    diag.reject(t, b, id, `${ty} has no field ${name}; use one of ${fields(t, b, arms, [], false)}`)
     return ""
   }
   b.byNode[id].ref = found
@@ -117,6 +120,26 @@ function armsOf(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int[]
   return decl < 0 ? [] : ast.typeDeclArms(t, decl)
 }
 
+function holder(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
+  const decl = b.symbols.get(typekey.base(expected))
+  if (decl == null) {
+    return -1
+  }
+  const label = typekey.label(actual)
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const fields = ast.armFields(t, arm)
+    if (fields.length == 2 && t.nodes[fields[1]].text == label && b.byNode[fields[1]].ty == actual) {
+      const kind = ast.fieldTypeNode(t, fields[0])
+      if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == label) {
+        b.byNode[fields[0]].used = true
+        b.byNode[fields[1]].used = true
+        return arm
+      }
+    }
+  }
+  return -1
+}
+
 function spells(t: schema.Tree, label: int, value: int): bool {
   return t.nodes[value].tag == tag.STRING_LIT && t.nodes[value].text == t.nodes[label].text
 }
@@ -130,13 +153,13 @@ function find(t: schema.Tree, ids: int[], name: string): int {
   return -1
 }
 
-function fields(t: schema.Tree, b: schema.Table, arms: int[], entries: int[]): string {
+function fields(t: schema.Tree, b: schema.Table, arms: int[], entries: int[], required: bool): string {
   let shapes: string[] = []
   for (const arm of arms) {
     let each: string[] = []
     for (const field of ast.armFields(t, arm)) {
       const label = ast.fieldTypeNode(t, field)
-      if (find(t, entries, t.nodes[field].text) < 0) {
+      if (find(t, entries, t.nodes[field].text) < 0 && !(required && typekey.form(b.byNode[field].ty) == typekey.OPTIONAL)) {
         each.push(`${t.nodes[field].text}: ${t.nodes[label].tag == tag.KIND_TYPE ? `"${t.nodes[label].text}"` : b.byNode[field].ty}`)
       }
     }

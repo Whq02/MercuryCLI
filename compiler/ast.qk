@@ -65,7 +65,13 @@ function makeTypeDecl(mut t: schema.Tree, tok: int, name: string, arms: int[]): 
 }
 
 function typeDeclArms(t: schema.Tree, id: int): int[] {
-  return t.nodes[id].kids
+  const kids = t.nodes[id].kids
+  return kids[kids.length - 1] < 0 ? kids.slice(0, kids.length - 1) : kids
+}
+
+function typeDeclNullable(t: schema.Tree, id: int): bool {
+  const kids = t.nodes[id].kids
+  return kids[kids.length - 1] < 0
 }
 
 function makeArm(mut t: schema.Tree, tok: int, fields: int[]): int {

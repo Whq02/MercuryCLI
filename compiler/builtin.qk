@@ -31,6 +31,7 @@ const SYSCALL = "#syscall"
 
 const BOX = "box"
 const UNBOX = "unbox"
+const WRAP = "wrap"
 const RANDOM = "#random.bytes"
 const OPEN = "#network.open"
 const SEND = "#network.send"
