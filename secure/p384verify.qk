@@ -28,6 +28,382 @@ function curve(): p256.Curve {
   }
 }
 
+const MASK = 0xffffffffffff
+const K0 = 0x10000ffffffff
+const K2 = 0xfffefffffffe
+
+function finish(mut w: int[], dst: int, c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int) {
+  c1 += c0 >> 48
+  c2 += c1 >> 48
+  c3 += c2 >> 48
+  c4 += c3 >> 48
+  c5 += c4 >> 48
+  c6 += c5 >> 48
+  c7 += c6 >> 48
+  const q = c7 >> 48
+  const z = dst * 8
+  w[z + 0] = K0 + (c0 & MASK) + q - (q << 32)
+  w[z + 1] = MASK + (c1 & MASK)
+  w[z + 2] = K2 + (c2 & MASK) + q + (q << 32)
+  w[z + 3] = MASK + (c3 & MASK)
+  w[z + 4] = MASK + (c4 & MASK)
+  w[z + 5] = MASK + (c5 & MASK)
+  w[z + 6] = MASK + (c6 & MASK)
+  w[z + 7] = MASK + (c7 & MASK)
+}
+
+function zero(w: int[], ix: int): bool {
+  const a = ix * 8
+  const q = (w[a + 0] & MASK) == 0xffffffff ? 1 : 2
+  let c = w[a + 0] - q * K0
+  let d = c & MASK
+  c = w[a + 1] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 2] - q * K2 + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 3] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 4] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 5] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 6] - q * MASK + (c >> 48)
+  d = d | (c & MASK)
+  c = w[a + 7] - q * MASK + (c >> 48)
+  return (d | c) == 0
+}
+
+function lin(mut w: int[], dst: int, ix: int, k: int, iy: int, l: int) {
+  const a = ix * 8
+  const b = iy * 8
+  finish(w, dst, 
+    k * w[a + 0] + l * w[b + 0], k * w[a + 1] + l * w[b + 1],
+    k * w[a + 2] + l * w[b + 2], k * w[a + 3] + l * w[b + 3],
+    k * w[a + 4] + l * w[b + 4], k * w[a + 5] + l * w[b + 5],
+    k * w[a + 6] + l * w[b + 6], k * w[a + 7] + l * w[b + 7]
+  )
+}
+
+function read(mut w: int[], dst: int, bytes: int[], at: int) {
+  const z = dst * 8
+  w[z + 0] = part(bytes, at + 42)
+  w[z + 1] = part(bytes, at + 36)
+  w[z + 2] = part(bytes, at + 30)
+  w[z + 3] = part(bytes, at + 24)
+  w[z + 4] = part(bytes, at + 18)
+  w[z + 5] = part(bytes, at + 12)
+  w[z + 6] = part(bytes, at + 6)
+  w[z + 7] = part(bytes, at + 0)
+}
+
+function part(bytes: int[], at: int): int {
+  let v = 0
+  for (let i = 0; i < 6; i += 1) {
+    v = (v << 8) | bytes[at + i]
+  }
+  return v
+}
+
+function fold(mut w: int[], dst: int, c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int, c8: int, c9: int, c10: int, c11: int, c12: int, c13: int, c14: int, c15: int) {
+  const l15 = (c15 & 65535) << 32
+  const h15 = c15 >> 16
+  c7 += c15 - l15
+  c8 -= h15
+  c9 += c15 + l15
+  c10 += h15
+  const l14 = (c14 & 65535) << 32
+  const h14 = c14 >> 16
+  c6 += c14 - l14
+  c7 -= h14
+  c8 += c14 + l14
+  c9 += h14
+  const l13 = (c13 & 65535) << 32
+  const h13 = c13 >> 16
+  c5 += c13 - l13
+  c6 -= h13
+  c7 += c13 + l13
+  c8 += h13
+  const l12 = (c12 & 65535) << 32
+  const h12 = c12 >> 16
+  c4 += c12 - l12
+  c5 -= h12
+  c6 += c12 + l12
+  c7 += h12
+  const l11 = (c11 & 65535) << 32
+  const h11 = c11 >> 16
+  c3 += c11 - l11
+  c4 -= h11
+  c5 += c11 + l11
+  c6 += h11
+  const l10 = (c10 & 65535) << 32
+  const h10 = c10 >> 16
+  c2 += c10 - l10
+  c3 -= h10
+  c4 += c10 + l10
+  c5 += h10
+  const l9 = (c9 & 65535) << 32
+  const h9 = c9 >> 16
+  c1 += c9 - l9
+  c2 -= h9
+  c3 += c9 + l9
+  c4 += h9
+  const l8 = (c8 & 65535) << 32
+  const h8 = c8 >> 16
+  c0 += c8 - l8
+  c1 -= h8
+  c2 += c8 + l8
+  c3 += h8
+  finish(w, dst, c0, c1, c2, c3, c4, c5, c6, c7)
+}
+
+function mul(mut w: int[], dst: int, ix: int, iy: int) {
+  const a = ix * 8
+  const b = iy * 8
+  const a0 = w[a + 0]
+  const a1 = w[a + 1]
+  const a2 = w[a + 2]
+  const a3 = w[a + 3]
+  const a4 = w[a + 4]
+  const a5 = w[a + 5]
+  const a6 = w[a + 6]
+  const a7 = w[a + 7]
+  const b0 = w[b + 0]
+  const b1 = w[b + 1]
+  const b2 = w[b + 2]
+  const b3 = w[b + 3]
+  const b4 = w[b + 4]
+  const b5 = w[b + 5]
+  const b6 = w[b + 6]
+  const b7 = w[b + 7]
+  const u0 = a0 << 8
+  const u1 = a1 << 8
+  const u2 = a2 << 8
+  const u3 = a3 << 8
+  const u4 = a4 << 8
+  const u5 = a5 << 8
+  const u6 = a6 << 8
+  const u7 = a7 << 8
+  const v0 = b0 << 8
+  const v1 = b1 << 8
+  const v2 = b2 << 8
+  const v3 = b3 << 8
+  const v4 = b4 << 8
+  const v5 = b5 << 8
+  const v6 = b6 << 8
+  const v7 = b7 << 8
+  const h0 = umulh(u0, v0)
+  const c0 = a0 * b0 - (h0 << 48)
+  const h1 = umulh(u0, v1) + umulh(u1, v0)
+  const c1 = h0 + a0 * b1 + a1 * b0 - (h1 << 48)
+  const h2 = umulh(u0, v2) + umulh(u1, v1) + umulh(u2, v0)
+  const c2 = h1 + a0 * b2 + a1 * b1 + a2 * b0 - (h2 << 48)
+  const h3 = umulh(u0, v3) + umulh(u1, v2) + umulh(u2, v1) + umulh(u3, v0)
+  const c3 = h2 + a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 - (h3 << 48)
+  const h4 = umulh(u0, v4) + umulh(u1, v3) + umulh(u2, v2) + umulh(u3, v1) + umulh(u4, v0)
+  const c4 = h3 + a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0 - (h4 << 48)
+  const h5 = umulh(u0, v5) + umulh(u1, v4) + umulh(u2, v3) + umulh(u3, v2) + umulh(u4, v1) + umulh(u5, v0)
+  const c5 = h4 + a0 * b5 + a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1 + a5 * b0 - (h5 << 48)
+  const h6 = umulh(u0, v6) + umulh(u1, v5) + umulh(u2, v4) + umulh(u3, v3) + umulh(u4, v2) + umulh(u5, v1) + umulh(u6, v0)
+  const c6 = h5 + a0 * b6 + a1 * b5 + a2 * b4 + a3 * b3 + a4 * b2 + a5 * b1 + a6 * b0 - (h6 << 48)
+  const h7 = umulh(u0, v7) + umulh(u1, v6) + umulh(u2, v5) + umulh(u3, v4) + umulh(u4, v3) + umulh(u5, v2) + umulh(u6, v1) + umulh(u7, v0)
+  const c7 = h6 + a0 * b7 + a1 * b6 + a2 * b5 + a3 * b4 + a4 * b3 + a5 * b2 + a6 * b1 + a7 * b0 - (h7 << 48)
+  const h8 = umulh(u1, v7) + umulh(u2, v6) + umulh(u3, v5) + umulh(u4, v4) + umulh(u5, v3) + umulh(u6, v2) + umulh(u7, v1)
+  const c8 = h7 + a1 * b7 + a2 * b6 + a3 * b5 + a4 * b4 + a5 * b3 + a6 * b2 + a7 * b1 - (h8 << 48)
+  const h9 = umulh(u2, v7) + umulh(u3, v6) + umulh(u4, v5) + umulh(u5, v4) + umulh(u6, v3) + umulh(u7, v2)
+  const c9 = h8 + a2 * b7 + a3 * b6 + a4 * b5 + a5 * b4 + a6 * b3 + a7 * b2 - (h9 << 48)
+  const h10 = umulh(u3, v7) + umulh(u4, v6) + umulh(u5, v5) + umulh(u6, v4) + umulh(u7, v3)
+  const c10 = h9 + a3 * b7 + a4 * b6 + a5 * b5 + a6 * b4 + a7 * b3 - (h10 << 48)
+  const h11 = umulh(u4, v7) + umulh(u5, v6) + umulh(u6, v5) + umulh(u7, v4)
+  const c11 = h10 + a4 * b7 + a5 * b6 + a6 * b5 + a7 * b4 - (h11 << 48)
+  const h12 = umulh(u5, v7) + umulh(u6, v6) + umulh(u7, v5)
+  const c12 = h11 + a5 * b7 + a6 * b6 + a7 * b5 - (h12 << 48)
+  const h13 = umulh(u6, v7) + umulh(u7, v6)
+  const c13 = h12 + a6 * b7 + a7 * b6 - (h13 << 48)
+  const h14 = umulh(u7, v7)
+  const c14 = h13 + a7 * b7 - (h14 << 48)
+  fold(w, dst, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, h14)
+}
+
+function square(mut w: int[], dst: int, ix: int) {
+  const a = ix * 8
+  const a0 = w[a + 0]
+  const a1 = w[a + 1]
+  const a2 = w[a + 2]
+  const a3 = w[a + 3]
+  const a4 = w[a + 4]
+  const a5 = w[a + 5]
+  const a6 = w[a + 6]
+  const a7 = w[a + 7]
+  const u0 = a0 << 8
+  const u1 = a1 << 8
+  const u2 = a2 << 8
+  const u3 = a3 << 8
+  const u4 = a4 << 8
+  const u5 = a5 << 8
+  const u6 = a6 << 8
+  const u7 = a7 << 8
+  const h0 = umulh(u0, u0)
+  const c0 = a0 * a0 - (h0 << 48)
+  const h1 = umulh(u0 << 1, u1)
+  const c1 = h0 + (a0 << 1) * a1 - (h1 << 48)
+  const h2 = umulh(u0 << 1, u2) + umulh(u1, u1)
+  const c2 = h1 + (a0 << 1) * a2 + a1 * a1 - (h2 << 48)
+  const h3 = umulh(u0 << 1, u3) + umulh(u1 << 1, u2)
+  const c3 = h2 + (a0 << 1) * a3 + (a1 << 1) * a2 - (h3 << 48)
+  const h4 = umulh(u0 << 1, u4) + umulh(u1 << 1, u3) + umulh(u2, u2)
+  const c4 = h3 + (a0 << 1) * a4 + (a1 << 1) * a3 + a2 * a2 - (h4 << 48)
+  const h5 = umulh(u0 << 1, u5) + umulh(u1 << 1, u4) + umulh(u2 << 1, u3)
+  const c5 = h4 + (a0 << 1) * a5 + (a1 << 1) * a4 + (a2 << 1) * a3 - (h5 << 48)
+  const h6 = umulh(u0 << 1, u6) + umulh(u1 << 1, u5) + umulh(u2 << 1, u4) + umulh(u3, u3)
+  const c6 = h5 + (a0 << 1) * a6 + (a1 << 1) * a5 + (a2 << 1) * a4 + a3 * a3 - (h6 << 48)
+  const h7 = umulh(u0 << 1, u7) + umulh(u1 << 1, u6) + umulh(u2 << 1, u5) + umulh(u3 << 1, u4)
+  const c7 = h6 + (a0 << 1) * a7 + (a1 << 1) * a6 + (a2 << 1) * a5 + (a3 << 1) * a4 - (h7 << 48)
+  const h8 = umulh(u1 << 1, u7) + umulh(u2 << 1, u6) + umulh(u3 << 1, u5) + umulh(u4, u4)
+  const c8 = h7 + (a1 << 1) * a7 + (a2 << 1) * a6 + (a3 << 1) * a5 + a4 * a4 - (h8 << 48)
+  const h9 = umulh(u2 << 1, u7) + umulh(u3 << 1, u6) + umulh(u4 << 1, u5)
+  const c9 = h8 + (a2 << 1) * a7 + (a3 << 1) * a6 + (a4 << 1) * a5 - (h9 << 48)
+  const h10 = umulh(u3 << 1, u7) + umulh(u4 << 1, u6) + umulh(u5, u5)
+  const c10 = h9 + (a3 << 1) * a7 + (a4 << 1) * a6 + a5 * a5 - (h10 << 48)
+  const h11 = umulh(u4 << 1, u7) + umulh(u5 << 1, u6)
+  const c11 = h10 + (a4 << 1) * a7 + (a5 << 1) * a6 - (h11 << 48)
+  const h12 = umulh(u5 << 1, u7) + umulh(u6, u6)
+  const c12 = h11 + (a5 << 1) * a7 + a6 * a6 - (h12 << 48)
+  const h13 = umulh(u6 << 1, u7)
+  const c13 = h12 + (a6 << 1) * a7 - (h13 << 48)
+  const h14 = umulh(u7, u7)
+  const c14 = h13 + a7 * a7 - (h14 << 48)
+  fold(w, dst, c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, h14)
+}
+
+const ACC = 8
+const PICK = 11
+const G = 14
+const Q = 38
+
+function twice(mut w: int[], dst: int, a: int) {
+  square(w, 0, a + 2)
+  square(w, 1, a + 1)
+  mul(w, 2, a, 1)
+  lin(w, 3, a, 1, 0, -1)
+  lin(w, 4, a, 3, 0, 3)
+  mul(w, 3, 3, 4)
+  mul(w, 5, a + 1, a + 2)
+  lin(w, dst + 2, 5, 1, 5, 1)
+  square(w, 4, 3)
+  lin(w, dst, 4, 1, 2, -8)
+  lin(w, 5, 2, 4, dst, -1)
+  mul(w, 5, 3, 5)
+  square(w, 6, 1)
+  lin(w, dst + 1, 5, 1, 6, -8)
+}
+
+function add(mut w: int[], dst: int, a: int, b: int): bool {
+  square(w, 0, a + 2)
+  square(w, 1, b + 2)
+  mul(w, 2, a, 1)
+  mul(w, 3, b, 0)
+  mul(w, 4, a + 1, b + 2)
+  mul(w, 4, 4, 1)
+  mul(w, 5, b + 1, a + 2)
+  mul(w, 5, 5, 0)
+  lin(w, 3, 3, 1, 2, -1)
+  lin(w, 5, 5, 1, 4, -1)
+  if (zero(w, 3)) {
+    if (!zero(w, 5)) return false
+    twice(w, dst, a)
+    return true
+  }
+  square(w, 6, 3)
+  mul(w, 7, 3, 6)
+  mul(w, 6, 2, 6)
+  mul(w, 0, a + 2, b + 2)
+  mul(w, dst + 2, 0, 3)
+  square(w, 1, 5)
+  lin(w, 1, 1, 1, 7, -1)
+  lin(w, dst, 1, 1, 6, -2)
+  lin(w, 6, 6, 1, dst, -1)
+  mul(w, 6, 5, 6)
+  mul(w, 4, 4, 7)
+  lin(w, dst + 1, 6, 1, 4, -1)
+  return true
+}
+
+function multiples(mut w: int[], base: int): bool {
+  twice(w, PICK, base)
+  for (let i = 1; i < 8; i += 1) {
+    const d = base + 3 * i
+    if (!add(w, d, d - 3, PICK)) return false
+  }
+  return true
+}
+
+function accumulate(mut w: int[], state: int, table: int, digit: int): int {
+  if (digit == 0) return state
+  const sign = digit < 0 ? -1 : 1
+  const pick = table + 3 * ((digit * sign) >> 1)
+  if (state == 0) {
+    for (let j = 0; j < 24; j += 1) {
+      w[8 * ACC + j] = w[8 * pick + j]
+    }
+  } else {
+    if (sign != state) lin(w, ACC + 1, ACC + 1, -1, ACC + 1, 0)
+    if (!add(w, ACC, ACC, pick)) return 0
+  }
+  return sign
+}
+
+function valid(mut w: int[], p: int): bool {
+  square(w, 0, p)
+  mul(w, 0, 0, p)
+  square(w, 1, p + 1)
+  lin(w, 0, 0, 1, p, -3)
+  lin(w, 0, 0, 1, 2, 1)
+  lin(w, 0, 0, 1, 1, -1)
+  return zero(w, 0)
+}
+
+function equalX(mut w: int[], r: int[]): bool {
+  read(w, 1, r, 0)
+  mul(w, 1, 1, 0)
+  lin(w, 1, 1, 1, ACC, -1)
+  return zero(w, 1)
+}
+
 function verify(point: int[], digest: int[], signature: int[]): bool {
-  return p256verify.ecdsa(curve(), point, digest, signature)
+  const c = curve()
+  const values = p256verify.coefficients(c, digest, signature)
+  if (values == null || point.length != 97 || point[0] != 4) return false
+  if (!p256.normalized(c.p) || !p256.inRange(c.b, c.p, 0) || !p256.inRange(c.gx, c.p, 0) || !p256.inRange(c.gy, c.p, 0)) return false
+  if (!p256.inRange(point.slice(1, 49), c.p, 0) || !p256.inRange(point.slice(49), c.p, 0)) return false
+  if (!p256.inRange(values.u, c.n, 0) || !p256.inRange(values.v, c.n, 0)) return false
+  let w = repeat(0, 8 * (Q + 24))
+  read(w, G, c.gx, 0)
+  read(w, G + 1, c.gy, 0)
+  w[(G + 2) * 8] = 1
+  read(w, Q, point, 1)
+  read(w, Q + 1, point, 49)
+  w[(Q + 2) * 8] = 1
+  read(w, 2, c.b, 0)
+  if (!valid(w, G) || !valid(w, Q)) return false
+  if (!multiples(w, G) || !multiples(w, Q)) return false
+  const du = p256.recode(values.u)
+  const dv = p256.recode(values.v)
+  let state = 0
+  for (let i = 384; i >= 0; i -= 1) {
+    if (state != 0) twice(w, ACC, ACC)
+    state = accumulate(w, state, G, p256.digitAt(du, i))
+    state = accumulate(w, state, Q, p256.digitAt(dv, i))
+  }
+  const r = values.r
+  if (state == 0 || zero(w, ACC + 2) || !p256.inRange(r, c.p, 0)) return false
+  square(w, 0, ACC + 2)
+  if (equalX(w, r)) return true
+  let other = r
+  let carry = 0
+  for (let i = 47; i >= 0; i -= 1) {
+    const digit = r[i] + c.n[i] + carry
+    other[i] = digit & 255
+    carry = digit >> 8
+  }
+  return carry == 0 && p256.inRange(other, c.p, 0) && equalX(w, other)
 }
