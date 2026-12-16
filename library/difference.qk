@@ -1,0 +1,308 @@
+type Change = { before: int, removed: int, after: int, added: int }
+type Difference = { before: string[], after: string[], changes: Change[] }
+
+function lines(text: string): string[] {
+  let out: string[] = []
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) == 10) {
+      out.push(text.slice(start, i + 1))
+      start = i + 1
+    }
+  }
+  if (start < text.length) {
+    out.push(text.slice(start, text.length))
+  }
+  return out
+}
+
+function between(before: string, after: string): Difference {
+  const was = lines(before)
+  const now = lines(after)
+  return { before: was, after: now, changes: changes(was, now) }
+}
+
+function changes(before: string[], after: string[]): Change[] {
+  const n = before.length
+  const m = after.length
+  let gone: bool[] = []
+  let came: bool[] = []
+  for (let i = 0; i < n; i += 1) {
+    gone.push(false)
+  }
+  for (let j = 0; j < m; j += 1) {
+    came.push(false)
+  }
+  let lo = 0
+  while (lo < n && lo < m && before[lo] == after[lo]) {
+    lo += 1
+  }
+  let ha = n
+  let hb = m
+  while (ha > lo && hb > lo && before[ha - 1] == after[hb - 1]) {
+    ha -= 1
+    hb -= 1
+  }
+  let ids: Map<string, int> = new Map()
+  let sides: int[] = []
+  let ia: int[] = []
+  let ib: int[] = []
+  for (let i = lo; i < ha; i += 1) {
+    ia.push(intern(ids, sides, before[i], 1))
+  }
+  for (let j = lo; j < hb; j += 1) {
+    ib.push(intern(ids, sides, after[j], 2))
+  }
+  let xa: int[] = []
+  let pa: int[] = []
+  let xb: int[] = []
+  let pb: int[] = []
+  for (let i = lo; i < ha; i += 1) {
+    const id = ia[i - lo]
+    if ((sides[id] & 2) == 0) {
+      gone[i] = true
+    } else {
+      xa.push(id)
+      pa.push(i)
+    }
+  }
+  for (let j = lo; j < hb; j += 1) {
+    const id = ib[j - lo]
+    if ((sides[id] & 1) == 0) {
+      came[j] = true
+    } else {
+      xb.push(id)
+      pb.push(j)
+    }
+  }
+  compare(xa, xb, pa, pb, gone, came)
+  shift(before, gone, came)
+  shift(after, came, gone)
+  let out: Change[] = []
+  let i = 0
+  let j = 0
+  while (i < n || j < m) {
+    if (i < n && j < m && !gone[i] && !came[j]) {
+      i += 1
+      j += 1
+    } else {
+      const si = i
+      const sj = j
+      while (i < n && gone[i]) {
+        i += 1
+      }
+      while (j < m && came[j]) {
+        j += 1
+      }
+      out.push({ before: si, removed: i - si, after: sj, added: j - sj })
+    }
+  }
+  return out
+}
+
+function intern(mut ids: Map<string, int>, mut sides: int[], line: string, side: int): int {
+  const known = ids.get(line)
+  if (known == null) {
+    ids.set(line, sides.length)
+    sides.push(side)
+    return sides.length - 1
+  }
+  sides[known] = sides[known] | side
+  return known
+}
+
+function compare(xa: int[], xb: int[], pa: int[], pb: int[], mut gone: bool[], mut came: bool[]) {
+  const n = xa.length
+  const m = xb.length
+  const off = m + 1
+  const big = n + m + 2
+  let fd: int[] = []
+  let bd: int[] = []
+  for (let k = 0; k < n + m + 3; k += 1) {
+    fd.push(0)
+    bd.push(0)
+  }
+  let boxes: int[] = [0, n, 0, m]
+  let depth = 4
+  while (depth > 0) {
+    depth -= 4
+    let xoff = boxes[depth]
+    let xlim = boxes[depth + 1]
+    let yoff = boxes[depth + 2]
+    let ylim = boxes[depth + 3]
+    while (xoff < xlim && yoff < ylim && xa[xoff] == xb[yoff]) {
+      xoff += 1
+      yoff += 1
+    }
+    while (xoff < xlim && yoff < ylim && xa[xlim - 1] == xb[ylim - 1]) {
+      xlim -= 1
+      ylim -= 1
+    }
+    if (xoff == xlim) {
+      for (let y = yoff; y < ylim; y += 1) {
+        came[pb[y]] = true
+      }
+    } else if (yoff == ylim) {
+      for (let x = xoff; x < xlim; x += 1) {
+        gone[pa[x]] = true
+      }
+    } else {
+      const dmin = xoff - ylim
+      const dmax = xlim - yoff
+      const fmid = xoff - yoff
+      const bmid = xlim - ylim
+      const odd = ((fmid - bmid) & 1) != 0
+      let fmin = fmid
+      let fmax = fmid
+      let bmin = bmid
+      let bmax = bmid
+      fd[fmid + off] = xoff
+      bd[bmid + off] = xlim
+      let xmid = -1
+      let ymid = -1
+      while (xmid < 0) {
+        if (fmin > dmin) {
+          fmin -= 1
+          fd[fmin - 1 + off] = -1
+        } else {
+          fmin += 1
+        }
+        if (fmax < dmax) {
+          fmax += 1
+          fd[fmax + 1 + off] = -1
+        } else {
+          fmax -= 1
+        }
+        let d = fmax
+        let high = fd[d + 1 + off]
+        while (d >= fmin && xmid < 0) {
+          const low = fd[d - 1 + off]
+          let x = low < high ? high : low + 1
+          let y = x - d
+          while (x < xlim && y < ylim && xa[x] == xb[y]) {
+            x += 1
+            y += 1
+          }
+          fd[d + off] = x
+          if (odd && bmin <= d && d <= bmax && bd[d + off] <= x) {
+            xmid = x
+            ymid = y
+          }
+          high = low
+          d -= 2
+        }
+        if (xmid < 0) {
+          if (bmin > dmin) {
+            bmin -= 1
+            bd[bmin - 1 + off] = big
+          } else {
+            bmin += 1
+          }
+          if (bmax < dmax) {
+            bmax += 1
+            bd[bmax + 1 + off] = big
+          } else {
+            bmax -= 1
+          }
+          d = bmax
+          let rise = bd[d + 1 + off]
+          while (d >= bmin && xmid < 0) {
+            const fall = bd[d - 1 + off]
+            let x = fall < rise ? fall : rise - 1
+            let y = x - d
+            while (x > xoff && y > yoff && xa[x - 1] == xb[y - 1]) {
+              x -= 1
+              y -= 1
+            }
+            bd[d + off] = x
+            if (!odd && fmin <= d && d <= fmax && x <= fd[d + off]) {
+              xmid = x
+              ymid = y
+            }
+            rise = fall
+            d -= 2
+          }
+        }
+      }
+      while (boxes.length < depth + 8) {
+        boxes.push(0)
+      }
+      boxes[depth] = xmid
+      boxes[depth + 1] = xlim
+      boxes[depth + 2] = ymid
+      boxes[depth + 3] = ylim
+      boxes[depth + 4] = xoff
+      boxes[depth + 5] = xmid
+      boxes[depth + 6] = yoff
+      boxes[depth + 7] = ymid
+      depth += 8
+    }
+  }
+}
+
+function shift(text: string[], mut changed: bool[], other: bool[]) {
+  const total = text.length
+  const far = other.length
+  let i = 0
+  let j = 0
+  while (i < total) {
+    if (!changed[i]) {
+      while (other[j]) {
+        j += 1
+      }
+      j += 1
+      i += 1
+    } else {
+      let start = i
+      while (i < total && changed[i]) {
+        i += 1
+      }
+      while (j < far && other[j]) {
+        j += 1
+      }
+      let corresponding = total
+      let run = -1
+      while (run != i - start) {
+        run = i - start
+        while (start > 0 && text[start - 1] == text[i - 1]) {
+          start -= 1
+          changed[start] = true
+          i -= 1
+          changed[i] = false
+          while (start > 0 && changed[start - 1]) {
+            start -= 1
+          }
+          j -= 1
+          while (other[j]) {
+            j -= 1
+          }
+        }
+        corresponding = j > 0 && other[j - 1] ? i : total
+        while (i < total && text[start] == text[i]) {
+          changed[start] = false
+          start += 1
+          changed[i] = true
+          i += 1
+          while (i < total && changed[i]) {
+            i += 1
+          }
+          j += 1
+          while (j < far && other[j]) {
+            corresponding = i
+            j += 1
+          }
+        }
+      }
+      while (corresponding < i) {
+        start -= 1
+        changed[start] = true
+        i -= 1
+        changed[i] = false
+        j -= 1
+        while (other[j]) {
+          j -= 1
+        }
+      }
+    }
+  }
+}
