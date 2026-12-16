@@ -1,0 +1,37 @@
+function choose(model: string): route.Target | null {
+  const ladder = "none+minimal+low+medium+high+xhigh+max"
+  const name = model.toLowerCase()
+  const cut = name.indexOf("/")
+  const plan = name.slice(0, cut + 1)
+  const id = name.slice(cut + 1, name.length)
+  for (const road of [
+    ["", "dashscope-intl.aliyuncs.com", "/compatible-mode/v1", "payg"],
+    ["beijing/", "dashscope.aliyuncs.com", "/compatible-mode/v1", "payg"],
+    ["hongkong/", "cn-hongkong.dashscope.aliyuncs.com", "/compatible-mode/v1", "payg"],
+    ["qwencloud/", "maas.qwencloudapi.com", "/compatible-mode/v1", "payg"],
+    ["qwencloud-token-plan/", "token-plan.maas.qwencloudapi.com", "/compatible-mode/v1", "token"],
+    ["coding-intl/", "coding-intl.dashscope.aliyuncs.com", "/v1", "coding"],
+    ["coding-cn/", "coding.dashscope.aliyuncs.com", "/v1", "coding"],
+    ["token-plan-intl/", "token-plan.ap-southeast-1.maas.aliyuncs.com", "/compatible-mode/v1", "token"],
+    ["token-plan-cn/", "token-plan.cn-beijing.maas.aliyuncs.com", "/compatible-mode/v1", "token"]]) {
+    if (road[0] == plan) {
+      for (const fit of [
+        ["qwen4-max", "payg token", `replay+${ladder}`],
+        ["qwen4-35b-a3b", "payg", `max_tokens+${ladder}`],
+        ["qwen3.8-max", "payg token", `replay+${ladder}`],
+        ["qwen3.8-flash", "payg token", `replay+${ladder}`],
+        ["qwen3.8-omni-flash", "payg", `max_tokens+replay+${ladder}`],
+        ["qwen3.7-max", "payg token", "noeffort"],
+        ["qwen3.7-plus", "payg coding token", "noeffort"],
+        ["qwen3.7-flash", "payg", "noeffort"],
+        ["qwen3.6-flash", "payg token", ladder],
+        ["qwen3-coder-flash", "payg", "max_tokens+noeffort"],
+        ["auto", "token", "max_tokens+noeffort"]]) {
+        if (fit[0] == id && fit[1].indexOf(road[3]) >= 0) {
+          return { family: "qwen", wire: "completions", host: road[1], port: 443, path: `${road[2]}/chat/completions`, model: id, auth: "bearer", variant: cut < 0 ? fit[2] : `${name.slice(0, cut)}+${fit[2]}` }
+        }
+      }
+    }
+  }
+  return null
+}
