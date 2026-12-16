@@ -166,7 +166,8 @@ function reverse(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const top = ilist.label(p)
   const done = ilist.label(p)
   if (emitcall.root(t, b, receiver) >= 0) {
-    emitwrite.mutable(t, b, p, receiver, -1)
+    const taken = emitwrite.ahead(t, b, p, receiver, [])
+    emitwrite.mutable(t, b, p, receiver, taken)
   } else {
     ilist.heap(p)
     emitbuiltin.subject(t, b, p, id)

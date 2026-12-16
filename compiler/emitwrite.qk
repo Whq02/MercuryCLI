@@ -25,7 +25,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     rebind(t, p, target)
   } else {
     const late = operator != "=" && !quiet(t, source)
-    const taken = late || ordered(t, b, target, source) ? first(t, b, p, target) : -1
+    const taken = late || moves(t, b, target) || ordered(t, b, target, source) ? first(t, b, p, target) : -1
     let value = source
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
@@ -68,12 +68,19 @@ function compound(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: 
 }
 
 function ahead(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, args: int[]): int {
+  let late = moves(t, b, id)
   for (const arg of args) {
-    if (!quiet(t, arg)) {
-      return first(t, b, p, id)
-    }
+    late = late || !quiet(t, arg)
   }
-  return -1
+  return late ? first(t, b, p, id) : -1
+}
+
+function moves(t: schema.Tree, b: schema.Table, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind != tag.MEMBER && kind != tag.INDEX) {
+    return false
+  }
+  return kind == tag.INDEX && emitcall.writes(t, b, t.nodes[id].kids[1], emitcall.root(t, b, id)) || moves(t, b, t.nodes[id].kids[0])
 }
 
 function first(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): int {

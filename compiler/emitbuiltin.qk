@@ -230,8 +230,9 @@ function receiver(t: schema.Tree, id: int): int {
 }
 
 function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxed: bool) {
+  const taken = emitwrite.ahead(t, b, p, receiver(t, id), [])
   ilist.heap(p)
-  emitwrite.mutable(t, b, p, receiver(t, id), -1)
+  emitwrite.mutable(t, b, p, receiver(t, id), taken)
   ilist.number(p, boxed ? 1 : 0)
   runtime(p, "rt_list", "pop", 3)
 }
