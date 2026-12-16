@@ -1,5 +1,5 @@
 const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
-const FLAGS = "+max_tokens+parsed+replay+noeffort+nousage+coding+local+beijing+hongkong+qwencloud+qwencloud-token-plan+coding-intl+coding-cn+token-plan-intl+token-plan-cn+"
+const FLAGS = "+max_tokens+parsed+replay+noeffort+nousage+coding+local+nested+beijing+hongkong+qwencloud+qwencloud-token-plan+coding-intl+coding-cn+token-plan-intl+token-plan-cn+"
 const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
 const FAILED = "the provider reported an error during the reply"
@@ -32,12 +32,15 @@ function body(r: dialog.Request, variant: string): string | null {
       if (part.kind == "text") {
         words.push(part.text)
       } else if (turn.role != "assistant") {
-        if (part.kind == "result") {
-          said.push(`{"role":"tool","tool_call_id":${wirecore.quote(part.id)},"content":${wirecore.quote(part.text)}}`)
+        if (part.kind != "result") {
+          return null
         }
+        said.push(`{"role":"tool","tool_call_id":${wirecore.quote(part.id)},"content":${wirecore.quote(part.text)}}`)
       } else if (part.kind == "call") {
         asked.push(`{"id":${wirecore.quote(part.id)},"type":"function","function":{"name":${wirecore.quote(part.name)},"arguments":${wirecore.quote(part.text)}}}`)
-      } else if (part.kind == "sealed" && has(variant, "replay")) {
+      } else if (part.kind != "sealed") {
+        return null
+      } else if (has(variant, "replay")) {
         const seal = wirecore.parse(part.text)
         if (seal != null && seal.kind == "object") {
           for (const key of seal.object.keys()) {
@@ -65,7 +68,7 @@ function body(r: dialog.Request, variant: string): string | null {
   }
   const field = has(variant, "max_tokens") || has(variant, "local") ? "max_tokens" : "max_completion_tokens"
   const cap = r.maxOutput > 0 ? `,"${field}":${r.maxOutput}` : ""
-  const depth = r.effort == "" ? "" : `,"reasoning_effort":${wirecore.quote(r.effort)}`
+  const depth = r.effort == "" ? "" : has(variant, "nested") ? `,"reasoning":{"effort":${wirecore.quote(r.effort)}}` : `,"reasoning_effort":${wirecore.quote(r.effort)}`
   const parsed = has(variant, "parsed") ? `,"reasoning_format":"parsed"` : ""
   const offer = offered.length == 0 ? "" : `,"tools":[${offered.join(",")}]`
   const counted = has(variant, "nousage") ? "" : `,"stream_options":{"include_usage":true}`
@@ -114,6 +117,7 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (e.event == "error" || error.kind != "null") {
     return failed(state, out, sort(error))
   }
+  let kind = ""
   for (const choice of wirecore.list(chunk, "choices")) {
     if (wirecore.number(choice, "index") > 0) {
       return failed(state, out, "protocol")
@@ -139,16 +143,20 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
       }
     }
     tally(state, out, wirecore.at(choice, "usage"))
+    const problem = wirecore.at(choice, "error")
     const reason = wirecore.text(choice, "finish_reason")
-    const kind = ending(reason)
+    kind = problem.kind == "null" ? ending(reason) : sort(problem)
     if (kind != "") {
-      return failed(state, out, kind)
+      break
     }
     if (state.stop == "") {
       state.stop = reason
     }
   }
   tally(state, out, wirecore.at(chunk, "usage"))
+  if (kind != "") {
+    return failed(state, out, kind)
+  }
   return out
 }
 
@@ -264,6 +272,10 @@ function sort(error: json.Value): string {
   switch (wirecore.text(error, "code")) {
     case "context_length_exceeded":
       return "context_length"
+    case "rate_limit":
+      return "rate_limit"
+    case "content_filter":
+      return "bad_request"
     case "credit_balance_exhausted":
     case "organization_spend_limit_exceeded":
     case "project_spend_limit_exceeded":
