@@ -4,12 +4,12 @@ function choose(model: string): route.Target | null {
     case "kimi-k3.1-pro":
     case "kimi-k3.1-pro-highspeed":
     case "kimi-k3":
-      return { family: "moonshot", wire: "completions", host: "api.moonshot.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "replay+low+high+max" }
+      return { family: "moonshot", wire: "completions", host: "api.moonshot.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "autotool+replay+low+high+max" }
     case "kimi-k2.7-code":
     case "kimi-k2.7-code-highspeed":
-      return { family: "moonshot", wire: "completions", host: "api.moonshot.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "replay+noeffort" }
+      return { family: "moonshot", wire: "completions", host: "api.moonshot.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "autotool+replay+noeffort" }
     case "kimi-k2.6":
-      return { family: "moonshot", wire: "completions", host: "api.moonshot.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "noeffort" }
+      return { family: "moonshot", wire: "completions", host: "api.moonshot.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: "autotool+noeffort" }
   }
   for (const site of ["kimi.ai", "kimi.com"]) {
     if (name.startsWith(`${site}/`)) {
@@ -20,9 +20,9 @@ function choose(model: string): route.Target | null {
         case "k3":
         case "k3-256k":
         case "kimi-for-coding":
-          return { family: "moonshot", wire: "completions", host: `api.${site}`, port: 443, path: "/coding/v1/chat/completions", model: id, auth: "bearer", variant: "coding+replay+low+high+max" }
+          return { family: "moonshot", wire: "completions", host: `api.${site}`, port: 443, path: "/coding/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+coding+replay+low+high+max" }
         case "kimi-for-coding-highspeed":
-          return { family: "moonshot", wire: "completions", host: `api.${site}`, port: 443, path: "/coding/v1/chat/completions", model: id, auth: "bearer", variant: "coding+replay+noeffort" }
+          return { family: "moonshot", wire: "completions", host: `api.${site}`, port: 443, path: "/coding/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+coding+replay+noeffort" }
       }
     }
   }
