@@ -2,6 +2,7 @@ type Value =
   | { kind: "null" }
   | { kind: "bool", bool: bool }
   | { kind: "number", number: int }
+  | { kind: "decimal", literal: string }
   | { kind: "string", string: string }
   | { kind: "array", array: Value[] }
   | { kind: "object", object: Map<string, Value> }
@@ -83,7 +84,7 @@ function scalar(text: string, mut at: int): Value fails BadJson {
     return { kind: "string", string: quoted(text, at) }
   }
   if (c == 45 || (c >= 48 && c <= 57)) {
-    return { kind: "number", number: integer(text, at) }
+    return numeral(text, at)
   }
   const spelling = c == 116 ? "true" : c == 102 ? "false" : "null"
   if (text.slice(at, at + spelling.length) != spelling) {
@@ -96,7 +97,7 @@ function scalar(text: string, mut at: int): Value fails BadJson {
   return { kind: "bool", bool: c == 116 }
 }
 
-function integer(text: string, mut at: int): int fails BadJson {
+function numeral(text: string, mut at: int): Value fails BadJson {
   const start = at
   const whole = code(text, start) == 45 ? start + 1 : start
   const point = code(text, whole) == 48 ? whole + 1 : digits(text, whole)
@@ -109,6 +110,7 @@ function integer(text: string, mut at: int): int fails BadJson {
   if (gap >= 0) {
     fail BadJson { at: gap }
   }
+  at = end
   let shift = 0
   for (let i = first; i < end && shift < 1 << 50; i += 1) {
     shift = shift * 10 + text.charCodeAt(i) - 48
@@ -133,10 +135,9 @@ function integer(text: string, mut at: int): int fails BadJson {
     scale -= 1
   }
   if (n > 0 || (n < 0 && scale < 0) || (n == 1 << 63 && whole == start)) {
-    fail BadJson { at: start }
+    return { kind: "decimal", literal: text.slice(start, end) }
   }
-  at = end
-  return whole > start ? n : 0 - n
+  return { kind: "number", number: whole > start ? n : 0 - n }
 }
 
 function grow(n: int, d: int): int {
@@ -260,6 +261,8 @@ function stringify(v: Value): string {
         quote(value.string, out)
       case "number":
         out.push(String(value.number))
+      case "decimal":
+        out.push(value.literal)
       case "bool":
         out.push(value.bool ? "true" : "false")
       case "array":
