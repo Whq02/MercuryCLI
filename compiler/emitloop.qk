@@ -105,7 +105,9 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       pairs.apart(t, p, id)
     }
     ilist.save(p, t.nodes[second].slot)
+    own(t, b, p, id, second)
   }
+  own(t, b, p, id, id)
   enclose(t, b, p, t.nodes[id].kids[1], next, done)
   if (text) {
     ilist.jump(p, top)
@@ -118,6 +120,27 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.zero(p, top)
   }
   ilist.here(p, done)
+}
+
+function own(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: int) {
+  const body = t.nodes[id].kids[1]
+  if (fresh.held(t.nodes[name].ty) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
+    ilist.load(p, t.nodes[name].slot)
+    ilist.call(p, "rt_share.mark", 1)
+    ilist.drop(p)
+  }
+}
+
+function assigns(t: schema.Tree, b: schema.Table, id: int, name: int): bool {
+  if (t.nodes[id].tag == tag.ASSIGN && emitcall.root(t, b, t.nodes[id].kids[0]) == name) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && assigns(t, b, kid, name)) {
+      return true
+    }
+  }
+  return false
 }
 
 function head(mut p: schema.Piece, list: int, index: int, top: int, done: int) {
