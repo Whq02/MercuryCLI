@@ -40,6 +40,13 @@ function apply(args: Map<string, json.Value>): string uses files fails tools.Ref
   if (found.length == 0) {
     return `nothing to apply: ${root}/work has no changes`
   }
+  for (const c of found) {
+    try {
+      tools.target(c.relative)
+    } catch (e: tools.Refused) {
+      fail tools.Refused { why: `nothing applied from ${root}/work: ${e.why}` }
+    }
+  }
   let texts: string[] = []
   let problems: string[] = []
   for (const c of found) {
