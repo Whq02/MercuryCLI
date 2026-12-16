@@ -41,7 +41,7 @@ function request(host: string, method: string, path: string, headers: Map<string
   if (canonical == null) {
     return null
   }
-  return frame(canonical, method, path, headers, body)
+  return compose(canonical, method, path, headers, body, true)
 }
 
 function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
@@ -57,37 +57,47 @@ function local(port: int, method: string, path: string, headers: Map<string, str
 }
 
 function frame(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  if (address(authority) == 1) {
+    for (const key of headers.keys()) {
+      const value = headers.get(key)
+      const name = bytes(key)
+      const folded = spell(name, 0, name.length, true)
+      if (value == null || LOCAL.indexOf(` ${folded} `) < 0 && !pinned(folded, value)) {
+        return null
+      }
+    }
+  }
   return compose(authority, method, path, headers, body, true)
 }
 
 function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): int[] | null {
-  const form = address(authority)
-  if (form < 0 || (method != "GET" && method != "POST") || (method == "GET" && body != "") || !target(path)) {
+  if (address(authority) < 0 || (method != "GET" && method != "POST") || (method == "GET" && body != "") || !target(path)) {
     return null
   }
   let seen: Map<string, bool> = new Map()
-  let lines: string[] = [`${method} ${path} HTTP/1.1`, `Host: ${authority}`]
+  let out = bytes(`${method} ${path} HTTP/1.1\r\nHost: ${authority}\r\n`)
   for (const key of headers.keys()) {
     const value = headers.get(key)
     const name = bytes(key)
     const folded = spell(name, 0, name.length, true)
-    if (value == null || name.length == 0 || token(name, 0) != name.length || seen.has(folded) || CONTROLLED.indexOf(` ${folded} `) >= 0 || folded.startsWith("proxy-") || (form == 1 && LOCAL.indexOf(` ${folded} `) < 0 && !pinned(folded, value)) || !clean(value)) {
+    if (value == null || name.length == 0 || token(name, 0) != name.length || seen.has(folded) || CONTROLLED.indexOf(` ${folded} `) >= 0 || folded.startsWith("proxy-")) {
       return null
     }
     seen.set(folded, true)
-    lines.push(`${key}: ${value}`)
+    header(out, key, value)
   }
   if (!seen.has("user-agent")) {
-    lines.push("User-Agent: quicksilver")
+    header(out, "User-Agent", "quicksilver")
   }
-  lines.push("Accept-Encoding: identity")
+  header(out, "Accept-Encoding", "identity")
   if (close) {
-    lines.push("Connection: close")
+    header(out, "Connection", "close")
   }
   if (method == "POST") {
-    lines.push(`Content-Length: ${body.length}`)
+    header(out, "Content-Length", `${body.length}`)
   }
-  let out = bytes(`${lines.join("\r\n")}\r\n\r\n`)
+  out.push(13)
+  out.push(10)
   for (let i = 0; i < body.length; i += 1) {
     out.push(body.charCodeAt(i))
   }
@@ -150,16 +160,18 @@ function target(path: string): bool {
   return bad == 0
 }
 
-function clean(value: string): bool {
-  let bad = 0
+function header(mut out: int[], name: string, value: string) {
+  for (let i = 0; i < name.length; i += 1) {
+    out.push(name.charCodeAt(i))
+  }
+  out.push(58)
+  out.push(32)
   for (let i = 0; i < value.length; i += 1) {
     const c = value.charCodeAt(i)
-    bad = bad | (1 - (inside(c, 32, 126) | inside(c, 9, 9)))
+    out.push(32 + inside(c, 33, 126) * (c - 32))
   }
-  if (value.length > 0) {
-    bad = bad | (1 - inside(value.charCodeAt(0), 33, 126)) | (1 - inside(value.charCodeAt(value.length - 1), 33, 126))
-  }
-  return bad == 0
+  out.push(13)
+  out.push(10)
 }
 
 function inside(c: int, low: int, high: int): int {

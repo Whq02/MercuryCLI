@@ -79,7 +79,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     }
     request.history.push({ role: turn.role, parts: parts })
   }
-  let wired = headers
+  let wired: Map<string, string> = new Map()
   wired.set("content-type", "application/json")
   if (media(target.wire) == SSE) {
     wired.set("accept", SSE)
@@ -124,7 +124,14 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   } else if (local) {
     s.loop = loophttp.request(target.port, "POST", target.path, wired, body, limitMs)
   } else {
-    s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs)
+    let joined = headers
+    for (const name of wired.keys()) {
+      const value = wired.get(name)
+      if (value != null) {
+        joined.set(name, value)
+      }
+    }
+    s.tls = secureio.request(target.host, "POST", target.path, joined, body, limitMs)
   }
   return s
 }

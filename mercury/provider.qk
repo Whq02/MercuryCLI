@@ -106,11 +106,10 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       if (key == null) {
         return problem("auth", `Sign in with mercury login ${loginName(id)}. Use the same --secrets directory as this chat.`)
       }
-      const value = key.split("\r").join("").split("\n").join("").split("\0").join("").trim()
       if (target.auth == "bearer") {
-        headers.set("authorization", `Bearer ${value}`)
+        headers.set("authorization", `Bearer ${key}`)
       } else {
-        headers.set(target.auth, value)
+        headers.set(target.auth, key)
       }
     } catch (e: secrets.Exposed) {
       return problem("auth", "The sign-in store is not private.")
