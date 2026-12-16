@@ -79,7 +79,7 @@ function journal(block: int, dir: int, name: int, length: int): int {
     return MISSING
   }
   aim(block, dir, units, 0x1040)
-  const status = syscall(CREATE, block, JOURNAL, block + ATTRIBUTES, block + STATUS, 0, 0x80, 1, 3, 0x60, 0, 0) & 0xffffffff
+  const status = syscall(CREATE, block, JOURNAL, block + ATTRIBUTES, block + STATUS, 0, 0x80, 1, load(block + SEEN + 16) == -1 ? 2 : 1, 0x60, 0, 0) & 0xffffffff
   if (status >= 0x80000000) {
     return word(status)
   }
