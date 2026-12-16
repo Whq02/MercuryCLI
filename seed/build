@@ -14,3 +14,8 @@ p=$d/climb.$$
 "$s" "$p" "$d/sign"
 "$s" + seed/core/runtime.forge seed/syntax/values.forge seed/core/core.forge seed/core/io.forge seed/core/seal.forge seed/core/store.forge seed/core/scan.forge seed/core/names.forge seed/core/expressions.forge seed/core/statements.forge seed/metal/metal.forge | "$d/forge" | "$d/sign" > "$p"
 "$s" "$p" "$d/core"
+GLOBIGNORE='compiler/rt_*.qk:compiler/json.qk:compiler/math.qk:compiler/shell.qk'
+"$d/core" compiler/*.qk > "$p"
+"$s" "$p" "$d/compiler"
+unset GLOBIGNORE
+"$d/compiler" "$d/quick" compiler/*.qk
