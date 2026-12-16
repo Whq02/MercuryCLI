@@ -1,8 +1,8 @@
 function make(h: int, heap: int, capacity: int): int {
-  const ptr = rt_heap.alloc(h, layout.DATA + 8 + capacity * 8)
+  const ptr = rt_heap.alloc(h, layout.ITEMS + capacity * 8)
   store(ptr + layout.SHAPE, heap != 0 ? h + layout.REFS_SHAPE : h + layout.INTS_SHAPE)
   store(ptr + layout.CAPACITY, capacity)
-  store(ptr + layout.DATA, ptr + layout.DATA + 8)
+  store(ptr + layout.DATA, ptr + layout.ITEMS)
   return ptr
 }
 
@@ -54,7 +54,7 @@ function push(h: int, ptr: int, value: int): int {
   return 0
 }
 
-function fresh(h: int, ptr: int, value: int): int {
+function add(ptr: int, value: int, h: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY)) {
     const capacity = length * 2 + 8

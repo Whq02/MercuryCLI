@@ -2,6 +2,7 @@ const GET = 1
 const SPOT = 2
 const UNIQUE = 3
 const OWN = 4
+const PUSH = 5
 
 function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): bool {
   const count = s.items.length
@@ -11,6 +12,8 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): b
     access(a, s, SPOT)
   } else if (n == 2 && count >= 2 && (text == "rt_share.unique" || text == "rt_share.own") && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
     unique(a, s, text == "rt_share.own" ? OWN : UNIQUE)
+  } else if (n == 3 && count >= 1 && text == "rt_list.add" && s.items[count - 1].kind == arm64.VALUE && s.items[count - 1].r == 28) {
+    push(a, s)
   } else if (n == 1 && text == "rt_share.mark") {
     mark(a, s)
   } else {
@@ -59,6 +62,27 @@ function unique(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   arm64.word(a, 0xb4000050)
   arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
   arm64.hold(s, arm64.VALUE, r, 0, 0)
+}
+
+function push(mut a: schema.Code, mut s: arm64.Stack) {
+  s.items.pop()
+  const item = arm64.take(a, s, 0)
+  const list = arm64.take(a, s, arm64.mask(item))
+  arm64.flags(a, s, arm64.mask(item) | arm64.mask(list))
+  const v = arm64.operand(a, s, item, arm64.mask(list))
+  const l = arm64.value(a, s, list, 1 << v)
+  const code = site(PUSH, l, v, 0, 0, arm64.busy(s) & arm64.POOL)
+  note(a, s, code)
+  field(a, 0xf9400010, layout.LENGTH, l)
+  field(a, 0xf9400011, layout.CAPACITY, l)
+  arm64.word(a, 0xeb11021f)
+  arm64.word(a, 0x54000041)
+  arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
+  field(a, 0xf9400011, layout.DATA, l)
+  arm64.word(a, 0xf8307a20 | v)
+  arm64.word(a, 0x91000610)
+  field(a, 0xf9000010, layout.LENGTH, l)
+  arm64.hold(s, arm64.NUMBER, 0, 0, 0)
 }
 
 function mark(mut a: schema.Code, mut s: arm64.Stack) {
@@ -192,15 +216,20 @@ function stub(mut a: schema.Code, code: int) {
   }
   arm64.push(a, 30)
   for (let k = 0; k < saved.length; k += 2) { cell(a, saved, k, 0xa9bf03e0, 0xf81f0fe0) }
-  arm64.push(a, 28)
+  if (kind != PUSH) { arm64.push(a, 28) }
   if (at != 0) { arm64.word(a, 0x91000011 | (at << 13) | (l << 5)) }
   arm64.push(a, at != 0 ? 17 : l)
-  arm64.call(a, kind == OWN ? "rt_share.own" : "rt_share.unique")
-  const moved = (keep & 1) != 0
+  if (kind == PUSH) {
+    arm64.push(a, i)
+    arm64.push(a, 28)
+  }
+  arm64.call(a, kind == PUSH ? "rt_list.add" : kind == OWN ? "rt_share.own" : "rt_share.unique")
+  const moved = kind != PUSH && (keep & 1) != 0
   if (moved) { arm64.word(a, 0xaa0003f0) }
   for (let k = ((saved.length + 1) >> 1) * 2 - 2; k >= 0; k -= 2) { cell(a, saved, k, 0xa8c103e0, 0xf84107e0) }
   if (moved || d != 0) { arm64.word(a, 0xaa0003e0 | ((moved ? 16 : 0) << 16) | d) }
   arm64.pop(a, 30)
+  if (kind == PUSH) { arm64.word(a, 0x910043de) }
   arm64.word(a, 0xd65f03c0)
 }
 

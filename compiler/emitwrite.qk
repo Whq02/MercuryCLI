@@ -41,7 +41,8 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  if (t.nodes[id].tag == tag.NAME) {
+  const root = t.nodes[id].tag == tag.NAME
+  if (root && !forwarded(t, b, id)) {
     ilist.heap(p)
     current(t, b, p, id)
     emitexpr.some(p, b.byNode[id].ty)
@@ -49,9 +50,13 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.dup(p)
     rebind(t, b, p, id)
   } else {
-    locate(t, b, p, id)
-    if (!direct(t, b, id)) {
-      ilist.call(p, access(t, id, "spot"), 2)
+    if (root) {
+      pointer(t, b, p, id)
+    } else {
+      locate(t, b, p, id)
+      if (!direct(t, b, id)) {
+        ilist.call(p, access(t, id, "spot"), 2)
+      }
     }
     if (typekey.absent(b.byNode[id].ty)) {
       ilist.dup(p)

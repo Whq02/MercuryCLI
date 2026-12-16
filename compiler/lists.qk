@@ -57,13 +57,13 @@ function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = t.nodes[t.nodes[id].kids[0]].kids[0]
   const args = ast.callArguments(t, id)
-  ilist.heap(p)
-  emitwrite.mutable(t, b, p, list)
   if (args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY) {
-    emitexpr.value(t, b, p, args[0])
-    ilist.call(p, adder(t, b, args[0]), 3)
+    emitwrite.mutable(t, b, p, list)
+    add(t, b, p, typekey.base(b.byNode[list].ty), args[0])
     return
   }
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, list)
   if (args.length == 1) {
     emitexpr.value(t, b, p, t.nodes[args[0]].kids[0])
   } else {
@@ -85,15 +85,31 @@ function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.call(p, "rt_list.spread", 3)
   ilist.drop(p)
   for (const arg of args) {
-    put(t, b, p, arg, b.byNode[arg].ty == ty)
+    put(t, b, p, ty, arg, b.byNode[arg].ty == ty)
   }
 }
 
 function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, items: int[]) {
   make(p, ty, items.length)
-  for (const item of items) {
-    const spread = t.nodes[item].tag == tag.ENTRY
-    put(t, b, p, spread ? t.nodes[item].kids[0] : item, spread)
+  let first = 0
+  while (first < items.length && t.nodes[items[first]].tag != tag.ENTRY) {
+    ilist.dup(p)
+    ilist.number(p, layout.ITEMS + 8 * first)
+    ilist.binary(p, "+")
+    item(t, b, p, ty, items[first])
+    ilist.put(p)
+    first += 1
+  }
+  if (first > 0) {
+    ilist.dup(p)
+    ilist.number(p, layout.LENGTH)
+    ilist.binary(p, "+")
+    ilist.number(p, first)
+    ilist.put(p)
+  }
+  for (let i = first; i < items.length; i += 1) {
+    const spread = t.nodes[items[i]].tag == tag.ENTRY
+    put(t, b, p, ty, spread ? t.nodes[items[i]].kids[0] : items[i], spread)
   }
 }
 
@@ -104,16 +120,28 @@ function make(mut p: schema.Piece, ty: string, count: int) {
   ilist.call(p, "rt_list.make", 3)
 }
 
-function put(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, spread: bool) {
+function put(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, id: int, spread: bool) {
   ilist.dup(p)
-  ilist.heap(p)
-  ilist.swap(p)
-  emitexpr.value(t, b, p, id)
-  ilist.call(p, spread ? "rt_list.spread" : adder(t, b, id), 3)
+  if (spread) {
+    ilist.heap(p)
+    ilist.swap(p)
+    emitexpr.value(t, b, p, id)
+    ilist.call(p, "rt_list.spread", 3)
+  } else {
+    add(t, b, p, ty, id)
+  }
   ilist.drop(p)
 }
 
-function adder(t: schema.Tree, b: schema.Table, id: int): string {
-  const ty = b.byNode[id].ty
-  return typekey.scalar(ty) || fresh.held(ty) && fresh.value(t, b, id) ? "rt_list.fresh" : "rt_list.push"
+function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, id: int) {
+  item(t, b, p, ty, id)
+  ilist.heap(p)
+  ilist.call(p, "rt_list.add", 3)
+}
+
+function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string, id: int) {
+  emitexpr.value(t, b, p, id)
+  if (typekey.heap(typekey.element(ty)) && !(fresh.held(b.byNode[id].ty) && fresh.value(t, b, id))) {
+    ilist.call(p, "rt_share.mark", 1)
+  }
 }

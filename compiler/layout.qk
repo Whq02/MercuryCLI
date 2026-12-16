@@ -3,6 +3,7 @@ const SHARED = 8
 const LENGTH = 16
 const CAPACITY = 24
 const DATA = 32
+const ITEMS = 40
 const TEXT = 24
 const FIELDS = 16
 const VALUES = 40
