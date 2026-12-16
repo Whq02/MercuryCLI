@@ -104,7 +104,7 @@ function contents(h: int, first: int, second: int, size: int): int {
   const path = rt_text.make(h, size)
   store(path + layout.TEXT, first)
   store(path + layout.TEXT + 8, second)
-  const text = rt_files.read(h, path)
+  const text = rt_files.raw(h, path)
   return text > 0 ? text : rt_text.make(h, 0)
 }
 

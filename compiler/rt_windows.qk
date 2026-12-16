@@ -761,7 +761,7 @@ function mode(fd: int, bits: int): int {
 
 function openAppend(h: int, path: int): int {
   const name = widen(h, path)
-  return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 4, 7, 0, 4, 0x80))
+  return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x84, 7, 0, 4, 0x80))
 }
 
 function remove(h: int, path: int): int {

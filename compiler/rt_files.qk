@@ -1,4 +1,5 @@
 const CHUNK = 65536
+const REFUSED = -13
 
 function fault(word: int, path: string): int fails NotFound | Denied {
   if (word == -2 || word == -20 || word == -36 || word == -40) {
@@ -8,6 +9,18 @@ function fault(word: int, path: string): int fails NotFound | Denied {
 }
 
 function read(h: int, path: int): int {
+  const fd = rt_fileops.plain(path) ? rt_os.openRead(path + layout.TEXT) : -2
+  if (fd < 0) {
+    return fd
+  }
+  if (!rt_ospath.away(h, fd, path)) {
+    rt_os.close(fd)
+    return REFUSED
+  }
+  return drain(h, fd)
+}
+
+function raw(h: int, path: int): int {
   const fd = rt_fileops.plain(path) ? rt_os.openRead(path + layout.TEXT) : -2
   return fd < 0 ? fd : drain(h, fd)
 }
@@ -52,12 +65,12 @@ function fill(h: int, fd: int, start: int, had: int): int {
 }
 
 function write(h: int, path: int, text: int): int {
-  const bits = rt_fileops.plain(path) ? rt_os.permission(h, path + layout.TEXT) : -2
+  const bits = !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : rt_os.permission(h, path + layout.TEXT)
   return bits < 0 ? bits : publish(h, path, bits, text + layout.TEXT, load(text + layout.LENGTH), 0)
 }
 
 function program(h: int, path: int, list: int): int {
-  return rt_fileops.plain(path) ? publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1) : -2
+  return !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1)
 }
 
 function publish(h: int, path: int, bits: int, from: int, size: int, form: int): int {

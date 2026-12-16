@@ -17,3 +17,11 @@ function enroll(h: int, root: int): int {
 function record(h: int, path: int): int {
   return rt_safeopen.record(h, 1, path)
 }
+
+function away(h: int, fd: int, path: int): bool {
+  return rt_safeopen.away(h, 1, fd, path)
+}
+
+function abroad(h: int, path: int, whole: bool): bool {
+  return rt_safeopen.abroad(h, 1, path, whole)
+}

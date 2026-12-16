@@ -3,7 +3,7 @@ type Entry = { name: string, kind: string }
 const STATE = 8192
 
 function list(h: int, path: int): int {
-  return plain(path) ? gather(h, path + layout.TEXT, rt_heap.alloc(h, STATE)) : -2
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, true) ? rt_files.REFUSED : gather(h, path + layout.TEXT, rt_heap.alloc(h, STATE))
 }
 
 function gather(h: int, path: int, state: int): int {
@@ -52,9 +52,13 @@ function entries(packed: string): Entry[] {
 }
 
 function append(h: int, path: int, text: int): int {
-  const fd = plain(path) ? rt_os.openAppend(h, path + layout.TEXT) : -2
+  const fd = !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.openAppend(h, path + layout.TEXT)
   if (fd < 0) {
     return fd
+  }
+  if (!rt_ospath.away(h, fd, path)) {
+    rt_os.close(fd)
+    return rt_files.REFUSED
   }
   const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
   const closed = rt_os.close(fd)
@@ -62,15 +66,15 @@ function append(h: int, path: int, text: int): int {
 }
 
 function remove(h: int, path: int): int {
-  return plain(path) ? rt_os.remove(h, path + layout.TEXT) : -2
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.remove(h, path + layout.TEXT)
 }
 
 function rename(h: int, from: int, to: int): int {
-  return plain(from) && plain(to) ? rt_os.rename(h, from + layout.TEXT, to + layout.TEXT) : -2
+  return !plain(from) || !plain(to) ? -2 : !rt_ospath.abroad(h, from, false) || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : rt_os.rename(h, from + layout.TEXT, to + layout.TEXT)
 }
 
 function mkdir(h: int, path: int): int {
-  return plain(path) ? rt_os.mkdir(h, path + layout.TEXT) : -2
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.mkdir(h, path + layout.TEXT)
 }
 
 function plain(path: int): bool {

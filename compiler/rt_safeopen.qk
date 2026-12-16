@@ -430,7 +430,7 @@ function listed(h: int, linux: int): int {
   const name = rt_text.make(h, 11)
   store(name + layout.TEXT, 0x7361702f6374652f)
   store(name + layout.TEXT + 3, 0x6477737361702f63)
-  const text = rt_files.read(h, name)
+  const text = rt_files.raw(h, name)
   if (text < 0) {
     return MISSING
   }
@@ -466,16 +466,11 @@ function listed(h: int, linux: int): int {
 }
 
 function stowed(h: int, linux: int, fd: int): bool {
-  const path = rt_heap.alloc(h, 1024)
-  let size = 0
-  if (linux == 0) {
-    size = retry(MAC_CONTROL, fd, MAC_GET_PATH, path, 0, 0) < 0 ? REFUSED : rt_bytes.strlen(path)
-  } else {
-    size = retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), path, 1024, 0)
-  }
-  if (size < 0 || size >= 1024) {
-    return true
-  }
+  const where = whereabouts(h, linux, fd, 1024)
+  return where < 0 || hidden(h, where + layout.TEXT, load(where + layout.LENGTH))
+}
+
+function hidden(h: int, path: int, size: int): bool {
   const pair = rt_posixstore.under(h, path, 0) + layout.TEXT
   for (let at = 0; at + 21 <= size; at += 1) {
     let matched = 0
@@ -487,6 +482,17 @@ function stowed(h: int, linux: int, fd: int): bool {
     }
   }
   return false
+}
+
+function whereabouts(h: int, linux: int, fd: int, room: int): int {
+  const path = rt_heap.alloc(h, room)
+  const size = linux != 0 ? retry(LINUX_READ_LINK, LINUX_HERE, proc(h, fd), path, room, 0) : retry(MAC_CONTROL, fd, MAC_GET_PATH, path, 0, 0) < 0 ? REFUSED : rt_bytes.strlen(path)
+  if (size < 0 || size >= room) {
+    return REFUSED
+  }
+  const text = rt_text.make(h, size)
+  rt_bytes.copy(text + layout.TEXT, path, size)
+  return text
 }
 
 function other(h: int, linux: int, here: int, dir: int): bool {
@@ -717,4 +723,112 @@ function retry(n: int, a: int, b: int, c: int, d: int, e: int): int {
     result = syscall(n, a, b, c, d, e, 0)
   }
   return result
+}
+
+
+function away(h: int, linux: int, fd: int, path: int): bool {
+  const found = describe(h, linux, fd)
+  if (found < 0) {
+    return false
+  }
+  if (mark(linux, found) != FILE) {
+    return true
+  }
+  const cut = base(path)
+  const dir = parent(h, linux, path, cut)
+  if (dir >= 0) {
+    const named = look(h, linux, dir, path + layout.TEXT + cut)
+    if (named >= 0 && device(linux, named) == device(linux, found) && inode(linux, named) == inode(linux, found)) {
+      const there = describe(h, linux, dir)
+      const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
+      rt_os.close(dir)
+      return there >= 0 && where >= 0 && homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH)) && (links(linux, found) == 1 || unlinked(h, linux, found))
+    }
+    rt_os.close(dir)
+  }
+  const where = whereabouts(h, linux, fd, linux == 0 ? 1024 : 4096)
+  if (where < 0) {
+    return false
+  }
+  const end = base(where)
+  const folder = rt_heap.alloc(h, end + 1)
+  rt_bytes.copy(folder, where + layout.TEXT, end)
+  const named = seen(h, linux, where + layout.TEXT, false)
+  const there = seen(h, linux, folder, true)
+  if (named < 0 || there < 0 || device(linux, named) != device(linux, found) || inode(linux, named) != inode(linux, found)) {
+    return false
+  }
+  return homeless(h, linux, there, where + layout.TEXT, end > 1 ? end - 1 : 0) && (links(linux, found) == 1 || unlinked(h, linux, found))
+}
+
+function abroad(h: int, linux: int, path: int, whole: bool): bool {
+  const dir = parent(h, linux, path, whole ? load(path + layout.LENGTH) : base(path))
+  if (dir < 0) {
+    return dir == MISSING || dir == NOT_FOLDER
+  }
+  const there = describe(h, linux, dir)
+  const where = whereabouts(h, linux, dir, linux == 0 ? 1024 : 4096)
+  rt_os.close(dir)
+  return there >= 0 && where >= 0 && homeless(h, linux, there, where + layout.TEXT, load(where + layout.LENGTH))
+}
+
+function homeless(h: int, linux: int, there: int, path: int, size: int): bool {
+  const block = guard(h)
+  if (marked(h, linux, there) || load(block + VAULT) != 0 && device(linux, there) == load(block + VAULT_DEVICE) && inode(linux, there) == load(block + VAULT_INODE) || hidden(h, path, size)) {
+    return false
+  }
+  return unlike(h, linux, there, load(h + rt_secrets.STORE)) && unlike(h, linux, there, rt_posixstore.root(h)) && unlike(h, linux, there, account(h, linux))
+}
+
+function unlike(h: int, linux: int, there: int, dir: int): bool {
+  if (dir <= 0) {
+    return true
+  }
+  const store = seen(h, linux, dir + layout.TEXT, true)
+  return store < 0 || device(linux, store) != device(linux, there) || inode(linux, store) != inode(linux, there)
+}
+
+function unlinked(h: int, linux: int, found: int): bool {
+  const pin = load(guard(h) + VAULT)
+  const held = pin == 0 ? -1 : again(h, linux, pin - 1)
+  if (pin != 0 && held < 0) {
+    return false
+  }
+  return (held < 0 || alone(h, linux, found, 0, held)) && alone(h, linux, found, load(h + rt_secrets.STORE), -1) && alone(h, linux, found, rt_posixstore.root(h), -1) && alone(h, linux, found, account(h, linux), -1)
+}
+
+function alone(h: int, linux: int, found: int, dir: int, fd: int): bool {
+  if (fd < 0 && dir <= 0) {
+    return true
+  }
+  const state = rt_heap.alloc(h, rt_fileops.STATE)
+  if (fd >= 0) {
+    store(state, fd + 1)
+  }
+  const raw = fd >= 0 ? 0 : dir + layout.TEXT
+  const size = fd >= 0 ? 0 : load(dir + layout.LENGTH)
+  let clear = true
+  let name = rt_os.entry(raw, state)
+  while (name > 0) {
+    const other = fd >= 0 ? look(h, linux, fd, name) : seen(h, linux, joined(h, raw, size, name, rt_bytes.strlen(name)), false)
+    if (other >= 0 && mark(linux, other) == FILE && device(linux, other) == device(linux, found) && inode(linux, other) == inode(linux, found)) {
+      clear = false
+    }
+    name = rt_os.entry(raw, state)
+  }
+  return clear && (name == 0 || name == MISSING || name == NOT_FOLDER)
+}
+
+function joined(h: int, dir: int, size: int, name: int, length: int): int {
+  const path = rt_heap.alloc(h, size + length + 2)
+  rt_bytes.copy(path, dir, size)
+  store8(path + size, 47)
+  rt_bytes.copy(path + size + 1, name, length)
+  return path
+}
+
+function seen(h: int, linux: int, path: int, follow: bool): int {
+  const buffer = rt_heap.alloc(h, STAT)
+  const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : retry(LINUX_STATX, LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_KIND, buffer)
+  return done < 0 ? spelled(linux, done) : buffer
 }

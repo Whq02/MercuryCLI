@@ -717,3 +717,68 @@ function shut(fd: int, result: int): int {
   rt_os.close(fd)
   return result
 }
+
+function away(h: int, fd: int, path: int): bool {
+  const block = rt_heap.alloc(h, BLOCK)
+  if (!describe(block, fd)) {
+    return false
+  }
+  if ((load(block + INFO) & 0x10) != 0) {
+    return true
+  }
+  const volume = serial(block)
+  const links = rt_heap.alloc(h, LINKS)
+  const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
+  if (status >= 0x80000000) {
+    return !stored(h, volume, -1)
+  }
+  let entry = links + 8
+  let left = load(links + 4) & 0xffffffff
+  while (left > 0) {
+    if (stored(h, volume, load(entry + 8))) {
+      return false
+    }
+    const next = load(entry) & 0xffffffff
+    left = next == 0 ? 0 : left - 1
+    entry += next
+  }
+  return true
+}
+
+function abroad(h: int, path: int, whole: bool): bool {
+  const block = rt_heap.alloc(h, BLOCK)
+  const dir = parent(h, block, path, whole ? load(path + layout.LENGTH) : base(path))
+  if (dir < 0) {
+    return dir == MISSING || dir == NOT_FOLDER
+  }
+  rt_os.close(dir)
+  return !stored(h, serial(block), index(block))
+}
+
+function stored(h: int, volume: int, file: int): bool {
+  const kept = guard(h)
+  const marks = load(kept + MARKS)
+  for (let i = 0; i < load(marks + layout.LENGTH); i += 2) {
+    const at = load(marks + layout.DATA) + i * 8
+    if (load(at) == volume && (file < 0 || load(at + 8) == file)) {
+      return true
+    }
+  }
+  if (load(kept + VAULT) != 0 && load(kept + VAULT_SERIAL) == volume && (file < 0 || load(kept + VAULT_INDEX) == file)) {
+    return true
+  }
+  return named(h, load(h + rt_secrets.STORE), volume, file) || named(h, rt_winstore.root(h), volume, file)
+}
+
+function named(h: int, dir: int, volume: int, file: int): bool {
+  if (dir <= 0) {
+    return false
+  }
+  const block = rt_heap.alloc(h, BLOCK)
+  const fd = rooted(h, block, dir + layout.TEXT)
+  if (fd < 0) {
+    return false
+  }
+  rt_os.close(fd)
+  return serial(block) == volume && (file < 0 || index(block) == file)
+}
