@@ -42,7 +42,6 @@ const CLOSE_HANDLE = 6
 const GET_COMMAND_LINE = 7
 const WIDE_CHAR_TO_MULTI_BYTE = 8
 const GET_LAST_ERROR = 9
-const COMMAND_LINE_TO_ARGV = 11
 const BCRYPT_GEN_RANDOM = 13
 
 function reserve(size: int): int {
@@ -87,14 +86,87 @@ function args(h: int, count: int, vector: int): int {
   if (vector != 0) {
     return rt_args.vector(h, count, vector)
   }
-  const cell = rt_heap.alloc(h, 8)
-  const wide = syscall(COMMAND_LINE_TO_ARGV, syscall(GET_COMMAND_LINE, 0, 0, 0, 0, 0, 0), cell, 0, 0, 0, 0)
-  const n = load(cell)
-  const utf8 = rt_heap.alloc(h, n * 8)
-  for (let i = 0; i < n; i += 1) {
-    store(utf8 + i * 8, narrow(h, load(wide + i * 8)))
+  const line = syscall(GET_COMMAND_LINE, 0, 0, 0, 0, 0, 0)
+  let size = 0
+  while (unit(line, size) != 0) {
+    size += 1
+  }
+  const out = rt_heap.alloc(h, 4 * size + 8)
+  const utf8 = rt_heap.alloc(h, 8 * size + 16)
+  const quoted = unit(line, 0) == 34
+  let s = quoted ? 1 : 0
+  while (quoted ? unit(line, s) != 34 && unit(line, s) != 0 : unit(line, s) > 32) {
+    s += 1
+  }
+  if (unit(line, s) != 0) {
+    s += 1
+  }
+  s = blanks(line, s)
+  let open = unit(line, s) != 0
+  let n = 1
+  let d = 0
+  let start = 0
+  let quotes = 0
+  let slashes = 0
+  while (unit(line, s) != 0) {
+    const c = unit(line, s)
+    s += 1
+    if ((c == 32 || c == 9) && quotes == 0) {
+      d = put(out, d, 0)
+      store(utf8 + 8 * n, narrow(h, out + 2 * start))
+      n += 1
+      s = blanks(line, s)
+      open = unit(line, s) != 0
+      start = d
+      slashes = 0
+    } else if (c == 34) {
+      d -= slashes / 2 + (slashes & 1)
+      if ((slashes & 1) == 0) {
+        quotes += 1
+      } else {
+        d = put(out, d, 34)
+      }
+      slashes = 0
+      while (unit(line, s) == 34) {
+        s += 1
+        quotes += 1
+        if (quotes == 3) {
+          d = put(out, d, 34)
+          quotes = 0
+        }
+      }
+      if (quotes == 2) {
+        quotes = 0
+      }
+    } else {
+      d = put(out, d, c)
+      slashes = c == 92 ? slashes + 1 : 0
+    }
+  }
+  if (open) {
+    put(out, d, 0)
+    store(utf8 + 8 * n, narrow(h, out + 2 * start))
+    n += 1
   }
   return args(h, n, utf8)
+}
+
+function unit(wide: int, at: int): int {
+  return load8(wide + 2 * at) | load8(wide + 2 * at + 1) << 8
+}
+
+function put(out: int, at: int, value: int): int {
+  store8(out + 2 * at, value & 255)
+  store8(out + 2 * at + 1, value >> 8)
+  return at + 1
+}
+
+function blanks(wide: int, at: int): int {
+  let next = at
+  while (unit(wide, next) == 32 || unit(wide, next) == 9) {
+    next += 1
+  }
+  return next
 }
 
 const IS_WOW64_PROCESS2 = 81
