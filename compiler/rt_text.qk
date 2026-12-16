@@ -102,31 +102,31 @@ function codes(h: int, list: int, start: int, end: int): int {
   return out
 }
 
-function lower(h: int, text: int): int {
+function cased(h: int, text: int, first: int): int {
   const size = load(text + layout.LENGTH)
   let out = text
   for (let i = 0; i < size; i += 1) {
     const c = load8(text + layout.TEXT + i)
-    if (c >= 65 && c <= 90) {
+    if (c >= first && c < first + 26) {
       if (out == text) {
         out = make(h, size)
         rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
       }
-      store8(out + layout.TEXT + i, c + 32)
+      store8(out + layout.TEXT + i, c ^ 32)
     }
   }
   return out == text ? rt_share.mark(text) : out
 }
 
-function trim(h: int, text: int, both: int): int {
+function trim(h: int, text: int, sides: int): int {
   const base = text + layout.TEXT
   const size = load(text + layout.LENGTH)
   let end = size
-  while (end > 0 && blank(load8(base + end - 1))) {
+  while ((sides & 2) != 0 && end > 0 && blank(load8(base + end - 1))) {
     end -= 1
   }
   let start = 0
-  while (both != 0 && start < end && blank(load8(base + start))) {
+  while ((sides & 1) != 0 && start < end && blank(load8(base + start))) {
     start += 1
   }
   return end - start == size ? rt_share.mark(text) : from(h, base + start, end - start)

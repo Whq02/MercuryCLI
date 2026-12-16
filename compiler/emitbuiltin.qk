@@ -76,19 +76,15 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       runtime(p, "rt_utf8", "point", 2)
     case builtin.LOWER:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      runtime(p, "rt_text", "lower", 2)
+      edit(t, b, p, id, "cased", 65)
+    case builtin.UPPER:
+      edit(t, b, p, id, "cased", 97)
     case builtin.TRIM:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      ilist.number(p, 1)
-      runtime(p, "rt_text", "trim", 3)
+      edit(t, b, p, id, "trim", 3)
+    case builtin.TRIM_START:
+      edit(t, b, p, id, "trim", 1)
     case builtin.TRIM_END:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      ilist.number(p, 0)
-      runtime(p, "rt_text", "trim", 3)
+      edit(t, b, p, id, "trim", 2)
     case builtin.STARTS:
       search(t, b, p, id, "starts", "startsAt")
     case builtin.INDEX:
@@ -177,6 +173,13 @@ function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const r = receiver(t, id)
   emitexpr.value(t, b, p, r)
   emitexpr.some(p, b.byNode[r].ty)
+}
+
+function edit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: string, how: int) {
+  ilist.heap(p)
+  subject(t, b, p, id)
+  ilist.number(p, how)
+  runtime(p, "rt_text", name, 3)
 }
 
 function held(t: schema.Tree, b: schema.Table, id: int): string {

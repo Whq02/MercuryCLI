@@ -157,8 +157,12 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
       case "toLowerCase":
         return apply(t, b, s, id, name, [], builtin.LOWER, typekey.STRING)
+      case "toUpperCase":
+        return apply(t, b, s, id, name, [], builtin.UPPER, typekey.STRING)
       case "trim":
         return apply(t, b, s, id, name, [], builtin.TRIM, typekey.STRING)
+      case "trimStart":
+        return apply(t, b, s, id, name, [], builtin.TRIM_START, typekey.STRING)
       case "trimEnd":
         return apply(t, b, s, id, name, [], builtin.TRIM_END, typekey.STRING)
       case "startsWith":
@@ -221,7 +225,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
-  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys, values")
+  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, toLowerCase, toUpperCase, trim, trimStart, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys, values")
   return typekey.VOID
 }
 
