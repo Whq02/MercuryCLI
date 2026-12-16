@@ -102,16 +102,21 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
     if (wire.length == 0) {
       fill(c, deadline - clock.now())
     } else {
-      transmit(c, tlshandshake.receive(s, wire, clock.now(), deadline))
-      if (s.error == certchain.TIMEOUT) {
-        stop(c, -1, "timeout", `${c.host} timed out during the TLS handshake`)
-      } else if (s.error != "" || tlsrecord.size(wire) != wire.length) {
-        stop(c, -1, "untrusted", `the TLS handshake with ${c.host} failed: ${s.error}`)
-      } else if (s.ready && !c.done) {
+      let flight = tlshandshake.receive(s, wire, clock.now(), deadline)
+      const failed = s.error != "" || tlsrecord.size(wire) != wire.length
+      if (s.ready && !failed) {
         c.read = s.read
         c.write = s.write
         c.group = s.group
-        send(c, message)
+        seal(c, flight, message.slice(0, RECORD))
+      }
+      transmit(c, flight)
+      if (s.error == certchain.TIMEOUT) {
+        stop(c, -1, "timeout", `${c.host} timed out during the TLS handshake`)
+      } else if (failed) {
+        stop(c, -1, "untrusted", `the TLS handshake with ${c.host} failed: ${s.error}`)
+      } else if (s.ready && !c.done) {
+        send(c, message.slice(RECORD, message.length))
       }
     }
   }
@@ -144,6 +149,11 @@ function close(mut c: Connection) uses network {
 
 function send(mut c: Connection, data: int[]) uses network {
   let wire: int[] = []
+  seal(c, wire, data)
+  transmit(c, wire)
+}
+
+function seal(mut c: Connection, mut wire: int[], data: int[]) uses network {
   let write = c.write
   for (let at = 0; at < data.length; at += RECORD) {
     const sealed = tlsrecord.seal(write, 23, data.slice(at, at + RECORD))
@@ -156,7 +166,6 @@ function send(mut c: Connection, data: int[]) uses network {
     }
   }
   c.write = write
-  transmit(c, wire)
 }
 
 function take(mut c: Connection): int[] {
