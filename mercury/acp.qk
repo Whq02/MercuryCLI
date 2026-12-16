@@ -342,9 +342,8 @@ door function permit(ref: string, session: Session): string uses screen {
       return said == "cancelled" ? said : said == "selected" ? wirecore.text(outcome, "optionId") : "reject-once"
     }
     if (cancels(line, session.id)) {
-      halted = true
-    } else {
-      held.push(line)
+      return "cancelled"
     }
+    held.push(line)
   }
 }
