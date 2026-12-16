@@ -1,0 +1,301 @@
+type Style = "posix" | "windows"
+
+type Parsed = { root: string, names: string[] }
+
+function parse(system: Style, text: string): Parsed {
+  return pieces(system == "windows", text)
+}
+
+function format(system: Style, parsed: Parsed): string {
+  return spelled(system == "windows", parsed)
+}
+
+function normalize(system: Style, text: string): string {
+  const win = system == "windows"
+  return spelled(win, settled(win, text))
+}
+
+function join(system: Style, base: string, tail: string): string {
+  const win = system == "windows"
+  const after = pieces(win, tail)
+  const lead = after.root
+  if (absolute(win, lead)) {
+    return spelled(win, settled(win, tail))
+  }
+  const before = settled(win, base)
+  let root = before.root
+  let names = before.names
+  if (anchored(lead)) {
+    root = top(before.root)
+    names = []
+  } else if (lead.length > 0) {
+    const d = drive(before.root)
+    if (d == 0 || !same(true, before.root.slice(0, d), lead)) {
+      return spelled(win, settled(win, tail))
+    }
+    root = lead + before.root.slice(d)
+  }
+  return spelled(win, { root: root, names: fold(names, after.names, anchored(root)) })
+}
+
+function relative(system: Style, from: string, to: string): string | null {
+  const win = system == "windows"
+  const a = settled(win, from)
+  const b = settled(win, to)
+  if (!same(win, a.root, b.root)) {
+    return null
+  }
+  let k = 0
+  while (k < a.names.length && k < b.names.length && same(win, a.names[k], b.names[k])) {
+    k += 1
+  }
+  let out: string[] = []
+  for (let i = k; i < a.names.length; i += 1) {
+    if (dots(a.names[i]) == 2) {
+      return null
+    }
+    out.push("..")
+  }
+  const verbatim = literal(win, to)
+  for (let i = k; i < b.names.length; i += 1) {
+    if (verbatim && !plain(b.names[i])) {
+      return null
+    }
+    out.push(b.names[i])
+  }
+  return spelled(win, { root: "", names: out })
+}
+
+function within(system: Style, outer: string, inner: string): bool {
+  const win = system == "windows"
+  const a = settled(win, outer)
+  const b = settled(win, inner)
+  if (!same(win, a.root, b.root) || a.names.length > b.names.length) {
+    return false
+  }
+  for (let i = 0; i < b.names.length; i += 1) {
+    if (i < a.names.length ? !same(win, a.names[i], b.names[i]) : !plain(b.names[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function isAbsolute(system: Style, text: string): bool {
+  const win = system == "windows"
+  return absolute(win, pieces(win, text).root)
+}
+
+function dirname(system: Style, text: string): string {
+  const win = system == "windows"
+  const p = pieces(win, text)
+  const keep = p.names.length > 0 ? p.names.length - 1 : 0
+  return spelled(win, { root: p.root, names: p.names.slice(0, keep) })
+}
+
+function basename(system: Style, text: string): string {
+  const all = pieces(system == "windows", text).names
+  return all.length > 0 ? all[all.length - 1] : ""
+}
+
+function extname(system: Style, text: string): string {
+  const name = basename(system, text)
+  let i = 0
+  while (i < name.length && name.charCodeAt(i) == 46) {
+    i += 1
+  }
+  let dot = -1
+  while (i < name.length) {
+    if (name.charCodeAt(i) == 46) {
+      dot = i
+    }
+    i += 1
+  }
+  return dot < 0 ? "" : name.slice(dot)
+}
+
+function expandHome(system: Style, home: string, text: string): string {
+  const win = system == "windows"
+  if (text.length == 0 || text.charCodeAt(0) != 126 || text.length > 1 && !separator(text.charCodeAt(1), win, false)) {
+    return text
+  }
+  const base = settled(win, home)
+  return spelled(win, { root: base.root, names: fold(base.names, segments(text, 1, win, false), anchored(base.root)) })
+}
+
+function pieces(win: bool, text: string): Parsed {
+  const n = text.length
+  if (!win) {
+    let i = 0
+    while (i < n && text.charCodeAt(i) == 47) {
+      i += 1
+    }
+    return { root: i > 0 ? "/" : "", names: segments(text, i, false, false) }
+  }
+  if (n == 0 || !separator(text.charCodeAt(0), true, false)) {
+    const d = drive(text)
+    if (d == 0) {
+      return { root: "", names: segments(text, 0, true, false) }
+    }
+    if (n > d && separator(text.charCodeAt(d), true, false)) {
+      return { root: text.slice(0, d) + "\\", names: segments(text, d + 1, true, false) }
+    }
+    return { root: text.slice(0, d), names: segments(text, d, true, false) }
+  }
+  if (text.startsWith("\\??\\")) {
+    return device(text, "\\??\\", 4, true)
+  }
+  if (n < 3 || !separator(text.charCodeAt(1), true, false) || separator(text.charCodeAt(2), true, false)) {
+    return { root: "\\", names: segments(text, 1, true, false) }
+  }
+  const mark = text.charCodeAt(2)
+  if ((mark == 46 || mark == 63) && (n == 3 || separator(text.charCodeAt(3), true, false))) {
+    return device(text, mark == 46 ? "\\\\.\\" : "\\\\?\\", n == 3 ? 3 : 4, text.startsWith("\\\\?\\"))
+  }
+  return share(text, "\\\\", 2, false)
+}
+
+function device(text: string, prefix: string, from: int, verbatim: bool): Parsed {
+  const start = skip(text, from, verbatim)
+  const end = span(text, start, verbatim)
+  const name = text.slice(start, end)
+  if (end < text.length && name.toLowerCase() == "unc") {
+    return share(text, prefix + name + "\\", end, verbatim)
+  }
+  const root = end < text.length && end > start ? prefix + name + "\\" : prefix + name
+  return { root: root, names: segments(text, end, true, verbatim) }
+}
+
+function share(text: string, prefix: string, from: int, verbatim: bool): Parsed {
+  const start = skip(text, from, verbatim)
+  const server = span(text, start, verbatim)
+  const next = skip(text, server, verbatim)
+  const end = span(text, next, verbatim)
+  const root = prefix + text.slice(start, server)
+  return { root: end > next ? root + "\\" + text.slice(next, end) : root, names: segments(text, end, true, verbatim) }
+}
+
+function settled(win: bool, text: string): Parsed {
+  const p = pieces(win, text)
+  if (literal(win, text)) {
+    return p
+  }
+  return { root: p.root, names: fold([], p.names, anchored(p.root)) }
+}
+
+function spelled(win: bool, p: Parsed): string {
+  if (p.names.length == 0) {
+    return p.root.length > 0 ? p.root : "."
+  }
+  const mark = win ? "\\" : "/"
+  let lead = p.root
+  if (p.root.length > 1 && anchored(p.root) && p.root.charCodeAt(p.root.length - 1) != 92) {
+    lead = p.root + mark
+  } else if (win && (p.root.length == 0 && drive(p.names[0]) > 0 || p.root == "\\" && p.names[0] == "??")) {
+    lead = p.root + "." + mark
+  }
+  return lead + p.names.join(mark)
+}
+
+function fold(start: string[], more: string[], fixed: bool): string[] {
+  let out = start
+  for (const name of more) {
+    const kind = dots(name)
+    if (kind == 2) {
+      if (out.length > 0 && dots(out[out.length - 1]) != 2) {
+        out.pop()
+      } else if (!fixed) {
+        out.push(name)
+      }
+    } else if (kind == 0) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function segments(text: string, from: int, win: bool, verbatim: bool): string[] {
+  let out: string[] = []
+  let start = from
+  for (let i = from; i <= text.length; i += 1) {
+    if (i == text.length || separator(text.charCodeAt(i), win, verbatim)) {
+      if (i > start) {
+        out.push(text.slice(start, i))
+      }
+      start = i + 1
+    }
+  }
+  return out
+}
+
+function separator(c: int, win: bool, verbatim: bool): bool {
+  return win ? c == 92 || c == 47 && !verbatim : c == 47
+}
+
+function skip(text: string, from: int, verbatim: bool): int {
+  let i = from
+  while (i < text.length && separator(text.charCodeAt(i), true, verbatim)) {
+    i += 1
+  }
+  return i
+}
+
+function span(text: string, from: int, verbatim: bool): int {
+  let i = from
+  while (i < text.length && !separator(text.charCodeAt(i), true, verbatim)) {
+    i += 1
+  }
+  return i
+}
+
+function drive(text: string): int {
+  if (text.length < 2 || separator(text.charCodeAt(0), true, false)) {
+    return 0
+  }
+  const c = text.charCodeAt(0)
+  const k = c < 192 ? 1 : c < 224 ? 2 : c < 240 ? 3 : 0
+  return k > 0 && text.length > k && text.charCodeAt(k) == 58 ? k + 1 : 0
+}
+
+function literal(win: bool, text: string): bool {
+  return win && (text.startsWith("\\\\?\\") || text.startsWith("\\??\\"))
+}
+
+function plain(name: string): bool {
+  if (dots(name) > 0) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    if (name.charCodeAt(i) == 47) {
+      return false
+    }
+  }
+  return true
+}
+
+function dots(name: string): int {
+  if (name.length == 1 && name.charCodeAt(0) == 46) {
+    return 1
+  }
+  return name.length == 2 && name.charCodeAt(0) == 46 && name.charCodeAt(1) == 46 ? 2 : 0
+}
+
+function anchored(root: string): bool {
+  return root.length > 0 && drive(root) != root.length
+}
+
+function absolute(win: bool, root: string): bool {
+  return win ? root.length > 1 && anchored(root) : root.length > 0
+}
+
+function top(root: string): string {
+  const d = drive(root)
+  if (d > 0) {
+    return root.slice(0, d) + "\\"
+  }
+  return root.length > 1 ? root : "\\"
+}
+
+function same(win: bool, a: string, b: string): bool {
+  return win ? a.toLowerCase() == b.toLowerCase() : a == b
+}
