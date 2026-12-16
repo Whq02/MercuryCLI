@@ -5,7 +5,7 @@ const TEST = 4
 const SUM = 5
 const PRODUCT = 6
 const SCALED = 7
-const POOL = 0xf0ff
+const POOL = 0xff
 const TOP = 1
 const MEMORY = 2
 const LOST = -0x10000000000
@@ -69,9 +69,9 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { items: [], modes: [], homes: [], pinned: 0xf00, fixed: 0xf00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  let s: Stack = { items: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
-  let limit = 13
+  let limit = 17
   let leaf = true
   let entry = true
   for (const op of p.ops) {
@@ -90,27 +90,27 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
     }
   }
   let pins = 0
-  let free = 15
+  let free = 7
   for (let k = 0; k < p.slots; k += 1) {
     const seen = s.homes[k]
     let to = seen == 0 ? -2 : -1
-    if (seen > 0 && pins < 7 && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
+    if (seen > 0 && pins < 3 && k < p.argc && s.above == 0 && (seen & SAVED) == 0 && (leaf || (seen & LATE) == 0)) {
       to = k
-    } else if (seen > 0 && pins < 7 && k >= p.argc && leaf && (free > 11 || free >= p.argc)) {
+    } else if (seen > 0 && pins < 3 && k >= p.argc && leaf && free >= p.argc) {
       to = free
-      free = free == 12 ? 7 : free - 1
+      free -= 1
     } else if (seen > 0 && (seen & 0xfffff) > (k < p.argc ? 1 : 2) && s.kept < limit) {
       to = preserved(s.kept)
       s.kept += 1
     }
-    if (to >= 0 && ((POOL >> to) & 1) != 0) {
+    if (to >= 0 && to < 8) {
       s.pinned = s.pinned | (1 << to)
       pins += 1
     }
     s.homes[k] = to
     framed = framed || to == -1
   }
-  if (limit == 9) { s.kept = 13 }
+  if (limit == 9) { s.kept = 17 }
   if (leaf) {
     s.fixed = s.pinned
     while (((s.pinned >> s.top) & 1) != 0) { s.top += 1 }
@@ -266,7 +266,7 @@ function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
     used = avoid | busy(s)
   }
   let r = 0
-  while (r < 15 && ((used >> r) & 1) != 0) { r += 1 }
+  while (r < 7 && ((used >> r) & 1) != 0) { r += 1 }
   return r
 }
 
