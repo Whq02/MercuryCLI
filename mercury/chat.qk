@@ -37,11 +37,11 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
   return dialog.result(part.id, "No tool by that name was offered.", true)
 }
 
-door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses shell, screen {
+door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
   const order = tools.order(part, "command") catch (e) {
     return dialog.result(part.id, e.why, true)
   }
-  const refusal = approve(order.command, allowed)
+  const refusal = prompt(order.command, allowed, files.system())
   if (refusal != "") {
     return dialog.result(part.id, refusal, true)
   }
@@ -53,6 +53,10 @@ door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses file
 }
 
 door function approve(command: string, allowed: bool): string uses screen {
+  return prompt(command, allowed, "")
+}
+
+door function prompt(command: string, allowed: bool, system: string): string uses screen {
   const shown = visible(command)
   if (allowed || always) {
     screen.error(shown)
@@ -64,7 +68,8 @@ door function approve(command: string, allowed: bool): string uses screen {
   }
   const lines = shown.split("\n").length
   const question = lines == 1 ? "Run it?" : `Run these ${lines} lines?`
-  screen.error(`Mercury wants to run this command:\n${shown}\n${question} y once, a for this chat, anything else refuses:`)
+  const effects = system == "" ? "" : `File effects (programs and links not checked): ${visible(shellplan.describe(command, system))}\n`
+  screen.error(`Mercury wants to run this command:\n${shown}\n${effects}${question} y once, a for this chat, anything else refuses:`)
   const reply = screen.readLine()
   if (reply == "a") {
     always = true

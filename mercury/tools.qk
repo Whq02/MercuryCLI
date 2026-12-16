@@ -272,7 +272,11 @@ function order(part: dialog.Part, name: string): Order fails Refused {
   }
 }
 
-function execute(id: string, given: Order, confined: bool): dialog.Part uses shell {
+function execute(id: string, given: Order, confined: bool): dialog.Part uses files, shell {
+  const unread = files.system() == "windows" ? "" : shellread.refusal(given.command)
+  if (unread != "") {
+    return dialog.result(id, unread, true)
+  }
   try {
     const done = shell.run(given.command, { timeout: given.limit, env: new Map(), confine: confined })
     return dialog.result(id, cut(`status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`), done.code != 0)

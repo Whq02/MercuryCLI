@@ -1,0 +1,1093 @@
+type Word = { text: string, known: bool, at: int, end: int }
+
+type Redirect = { op: string, target: Word }
+
+type Command = { words: Word[], redirects: Redirect[], at: int }
+
+type Reading = { commands: Command[], fault: string, at: int, sure: bool, first: int, unclear: string, windows: bool }
+
+type Doc = { end: string, strip: bool, expand: bool }
+
+type Reader = { line: string, at: int, commands: Command[], fault: string, spot: int, sure: bool, soft: int, docs: Doc[], first: int, depth: int, nest: int, subs: int, vague: bool, unclear: string, known: bool }
+
+const RESERVED = " ! { } if then elif else fi do done case esac while until for select function time in [[ "
+const CLOSERS = " } then elif else fi do done esac in "
+const REDIRECTS = " < > >> >| <> <& >& << <<- <<< &> &>> "
+const NEST = 500
+const OPERATORS = [";;&", "&>>", "<<-", "<<<", "&&", "||", ";;", ";&", "|&", "&>", "<<", ">>", ">|", "<>", "<&", ">&"]
+
+function read(line: string): Reading {
+  return reading(line, 0)
+}
+
+function reading(line: string, nest: int): Reading {
+  let r: Reader = { line: line, at: 0, commands: [], fault: "", spot: -1, sure: true, soft: 0, docs: [], first: -1, depth: 0, nest: nest, subs: 0, vague: line.indexOf("\\\n") >= 0, unclear: "", known: true }
+  if (r.vague) {
+    r.unclear = "line continuation"
+  }
+  body(r, "")
+  if (r.fault == "" && r.at < line.length) {
+    fault(r, r.at, `${shown(r)} at ${place(line, r.at)} is not expected here`)
+  }
+  return { commands: r.commands, fault: r.fault, at: r.spot, sure: r.sure, first: r.first < 0 ? line.length + 1 : r.first, unclear: r.unclear, windows: false }
+}
+
+function refusal(line: string): string {
+  const reading = read(line)
+  if (reading.fault == "" || !reading.sure || reading.at >= reading.first) {
+    return ""
+  }
+  return `the shell cannot read this command: ${reading.fault}. Nothing ran.`
+}
+
+function commands(line: string): string[] {
+  return list(line, read(line))
+}
+
+function list(line: string, parsed: Reading): string[] {
+  let found: string[] = []
+  for (const command of parsed.commands) {
+    let words: string[] = []
+    for (const word of command.words) {
+      if (parsed.windows || words.length > 0 || !assignment(line, word)) {
+        words.push(word.known ? word.text : spelling(line, word))
+      }
+    }
+    if (words.length > 0) {
+      found.push(words.join(" "))
+    }
+  }
+  return found
+}
+
+function unknown(line: string): string {
+  return reason(line, read(line))
+}
+
+function reason(line: string, reading: Reading): string {
+  if (reading.fault != "") {
+    return `the reader cannot read this command: ${reading.fault}`
+  }
+  if (reading.unclear != "") {
+    return reading.unclear
+  }
+  for (const command of reading.commands) {
+    for (const word of command.words) {
+      if (reading.windows || !assignment(line, word)) {
+        if (!word.known) {
+          return `${spelling(line, word)} at ${place(line, word.at)} decides what runs`
+        }
+        break
+      }
+    }
+  }
+  return ""
+}
+
+function uncertain(mut r: Reader, what: string) {
+  if (r.unclear == "") {
+    r.unclear = `${what} at ${place(r.line, r.at)}`
+  }
+}
+
+function assignment(line: string, word: Word): bool {
+  const text = spelling(line, word)
+  const equals = text.indexOf("=")
+  return equals > 0 && name(text.slice(0, equals))
+}
+
+function spelling(line: string, word: Word): string {
+  return word.known || word.text == "" ? line.slice(word.at, word.end) : word.text
+}
+
+function name(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (i > 0 && c >= 48 && c <= 57))) {
+      return false
+    }
+  }
+  return text.length > 0
+}
+
+function body(mut r: Reader, stops: string): int {
+  let count = 0
+  while (r.fault == "") {
+    space(r, r.depth == 0 && count > 0 ? 2 : 1)
+    if (r.at >= r.line.length || ended(r, stops)) {
+      return count
+    }
+    andor(r)
+    count += 1
+    space(r, 0)
+    const op = operator(r)
+    if (op == ";" || op == "&") {
+      r.at += 1
+    } else if (op != "\n" && r.at < r.line.length && !ended(r, stops) && r.fault == "") {
+      fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+    }
+  }
+  return count
+}
+
+function ended(r: Reader, stops: string): bool {
+  if (stops == "" || r.at >= r.line.length) {
+    return false
+  }
+  const op = operator(r)
+  if (op == ";;" || op == ";&" || op == ";;&") {
+    return stops.indexOf(" ;; ") >= 0
+  }
+  if (op == ")") {
+    return stops.indexOf(" ) ") >= 0
+  }
+  const word = keyword(r)
+  return word != "" && stops.indexOf(` ${word} `) >= 0
+}
+
+function andor(mut r: Reader) {
+  pipeline(r)
+  while (r.fault == "") {
+    space(r, 0)
+    const op = operator(r)
+    if (op != "&&" && op != "||") {
+      return
+    }
+    const at = r.at
+    r.at += 2
+    space(r, 1)
+    if (r.at >= r.line.length) {
+      fault(r, at, `${op} at ${place(r.line, at)} has no command after it`)
+      return
+    }
+    pipeline(r)
+  }
+}
+
+function pipeline(mut r: Reader) {
+  space(r, 0)
+  const at = r.at
+  const timed = keyword(r) == "time"
+  if (timed) {
+    uncertain(r, "time")
+    r.vague = true
+    r.soft += 1
+    r.at += 4
+    space(r, 0)
+    if (r.line.startsWith("-p", r.at) && delimits(r.line, r.at + 2)) {
+      r.at += 2
+      space(r, 0)
+    }
+  }
+  const op = operator(r)
+  if (timed && (op == "|" || op == "|&")) {
+    r.at = at
+  }
+  if (!timed || (r.at < r.line.length && !stopper(op)) || r.at == at) {
+    piped(r)
+  }
+  r.soft -= timed ? 1 : 0
+}
+
+function piped(mut r: Reader) {
+  if (keyword(r) == "!") {
+    const bang = r.at
+    r.at += 1
+    space(r, 0)
+    const op = operator(r)
+    if (op == "&&" || op == "||" || op == "&" || op == "|" || op == "|&") {
+      fault(r, bang, `! at ${place(r.line, bang)} has no command after it`)
+      return
+    }
+    if (r.at >= r.line.length || stopper(op)) {
+      return
+    }
+  }
+  command(r)
+  while (r.fault == "") {
+    space(r, 0)
+    const op = operator(r)
+    if (op != "|" && op != "|&") {
+      return
+    }
+    const at = r.at
+    r.at += op.length
+    space(r, 1)
+    r.soft += op == "|&" ? 1 : 0
+    if (r.at >= r.line.length) {
+      fault(r, at, `${op} at ${place(r.line, at)} has no command after it`)
+    } else if (keyword(r) == "!") {
+      fault(r, r.at, `! at ${place(r.line, r.at)} is not expected here`)
+    } else {
+      command(r)
+    }
+    r.soft -= op == "|&" ? 1 : 0
+  }
+}
+
+function stopper(op: string): bool {
+  return op != "" && op != "(" && REDIRECTS.indexOf(` ${op} `) < 0
+}
+
+function command(mut r: Reader) {
+  space(r, 0)
+  if (deep(r)) {
+    return
+  }
+  r.nest += 1
+  compound(r)
+  r.nest -= 1
+}
+
+function deep(mut r: Reader): bool {
+  if (r.nest < NEST) {
+    return false
+  }
+  r.soft += 1
+  fault(r, r.at, `the command nests more than ${NEST} deep at ${place(r.line, r.at)}`)
+  r.soft -= 1
+  return true
+}
+
+function compound(mut r: Reader) {
+  const at = r.at
+  const op = operator(r)
+  if (op == "(") {
+    let nested = true
+    if (r.line.startsWith("((", at)) {
+      uncertain(r, "arithmetic or nested command")
+      r.soft += 1
+      r.at += 2
+      nested = !arith(r, at, "((")
+      r.soft -= 1
+    }
+    if (nested) {
+      r.at = at + 1
+      r.depth += 1
+      const count = body(r, " ) ")
+      r.depth -= 1
+      if (r.fault == "" && count == 0 && r.at < r.line.length) {
+        fault(r, at, `the ( at ${place(r.line, at)} holds no command`)
+      }
+      close(r, at, "(")
+    }
+    tail(r, at)
+    return
+  }
+  if (stopper(op)) {
+    fault(r, at, `a command is missing before ${shown(r)} at ${place(r.line, at)}`)
+    return
+  }
+  const key = keyword(r)
+  if (key == "select" || key == "function" || key == "[[") {
+    r.vague = true
+  }
+  if (key == "select" || key == "function" || key == "[[" || key == "for" || key == "case" || key == "!") {
+    uncertain(r, key)
+  }
+  if (key == "{") {
+    r.at += 1
+    block(r, " } ")
+    expect(r, "}", at, "{")
+    tail(r, at)
+  } else if (key == "if") {
+    r.at += 2
+    block(r, " then ")
+    expect(r, "then", at, "if")
+    block(r, " elif else fi ")
+    while (r.fault == "" && keyword(r) == "elif") {
+      const from = r.at
+      r.at += 4
+      block(r, " then ")
+      expect(r, "then", from, "elif")
+      block(r, " elif else fi ")
+    }
+    if (r.fault == "" && keyword(r) == "else") {
+      r.at += 4
+      block(r, " fi ")
+    }
+    expect(r, "fi", at, "if")
+    tail(r, at)
+  } else if (key == "while" || key == "until") {
+    r.at += key.length
+    block(r, " do ")
+    expect(r, "do", at, key)
+    block(r, " done ")
+    expect(r, "done", at, key)
+    tail(r, at)
+  } else if (key == "for" || key == "select") {
+    loop(r, at, key)
+  } else if (key == "case") {
+    choice(r, at)
+  } else if (key == "function") {
+    r.soft += 1
+    r.at += 8
+    space(r, 0)
+    if (r.at < r.line.length && operator(r) == "") {
+      word(r)
+      space(r, 0)
+      if (r.line.startsWith("()", r.at)) {
+        r.at += 2
+      }
+      space(r, 1)
+      command(r)
+    }
+    r.soft -= 1
+  } else if (key == "[[") {
+    test(r, at)
+  } else if (key != "" && CLOSERS.indexOf(` ${key} `) >= 0) {
+    fault(r, at, `${key} at ${place(r.line, at)} is not expected here`)
+  } else {
+    simple(r)
+  }
+}
+
+function block(mut r: Reader, stops: string) {
+  r.depth += 1
+  const count = body(r, stops)
+  r.depth -= 1
+  if (r.fault == "" && count == 0 && r.at < r.line.length) {
+    fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} comes before any command`)
+  }
+}
+
+function expect(mut r: Reader, word: string, at: int, opener: string) {
+  if (r.fault != "") {
+    return
+  }
+  if (keyword(r) == word) {
+    r.at += word.length
+  } else if (r.at >= r.line.length) {
+    fault(r, at, `the ${opener} at ${place(r.line, at)} has no ${word}`)
+  } else {
+    fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+  }
+}
+
+function close(mut r: Reader, at: int, opener: string) {
+  if (r.fault != "") {
+    return
+  }
+  if (r.at < r.line.length && r.line[r.at] == ")") {
+    r.at += 1
+  } else {
+    fault(r, at, `the ${opener} at ${place(r.line, at)} is never closed`)
+  }
+}
+
+function loop(mut r: Reader, at: int, key: string) {
+  r.at += key.length
+  space(r, 0)
+  if (r.line.startsWith("((", r.at)) {
+    r.soft += 1
+    const from = r.at
+    r.at += 2
+    const closed = arith(r, from, "((")
+    r.soft -= 1
+    if (!closed) {
+      fault(r, from, `the (( at ${place(r.line, from)} is never closed`)
+    }
+  } else {
+    if (r.at >= r.line.length || operator(r) != "") {
+      fault(r, at, `the ${key} at ${place(r.line, at)} has no name`)
+      return
+    }
+    word(r)
+    space(r, 1)
+    if (bare(r, "in")) {
+      r.at += 2
+      while (r.fault == "") {
+        space(r, 0)
+        if (r.at >= r.line.length || operator(r) != "") {
+          break
+        }
+        word(r)
+      }
+    }
+  }
+  space(r, 0)
+  if (operator(r) == ";") {
+    r.at += 1
+  }
+  space(r, 1)
+  if (keyword(r) == "{") {
+    r.soft += 1
+    command(r)
+    r.soft -= 1
+    return
+  }
+  expect(r, "do", at, key)
+  block(r, " done ")
+  expect(r, "done", at, key)
+  tail(r, at)
+}
+
+function choice(mut r: Reader, at: int) {
+  r.vague = r.vague || r.subs > 0
+  r.at += 4
+  space(r, 0)
+  if (r.at >= r.line.length || operator(r) != "") {
+    fault(r, at, `the case at ${place(r.line, at)} has no word`)
+    return
+  }
+  word(r)
+  space(r, 1)
+  if (!bare(r, "in")) {
+    if (r.at >= r.line.length) {
+      fault(r, at, `the case at ${place(r.line, at)} has no in`)
+    } else {
+      fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+    }
+    return
+  }
+  r.at += 2
+  while (r.fault == "") {
+    space(r, 1)
+    if (keyword(r) == "esac") {
+      r.at += 4
+      tail(r, at)
+      return
+    }
+    if (r.at >= r.line.length) {
+      fault(r, at, `the case at ${place(r.line, at)} has no esac`)
+      return
+    }
+    if (r.line[r.at] == "(") {
+      r.at += 1
+    }
+    while (r.fault == "") {
+      space(r, 0)
+      const from = r.at
+      word(r)
+      if (r.at == from) {
+        fault(r, from, `a pattern is missing at ${place(r.line, from)}`)
+        return
+      }
+      space(r, 0)
+      if (r.at >= r.line.length || r.line[r.at] != "|") {
+        break
+      }
+      r.at += 1
+    }
+    if (r.fault != "") {
+      return
+    }
+    if (r.at >= r.line.length || r.line[r.at] != ")") {
+      if (r.at >= r.line.length) {
+        fault(r, at, `the case at ${place(r.line, at)} has no esac`)
+      } else {
+        fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+      }
+      return
+    }
+    r.at += 1
+    r.depth += 1
+    body(r, " esac ;; ")
+    r.depth -= 1
+    const op = operator(r)
+    if (op == ";;" || op == ";&" || op == ";;&") {
+      r.at += op.length
+    }
+  }
+}
+
+function test(mut r: Reader, at: int) {
+  r.soft += 1
+  r.at += 2
+  while (r.fault == "") {
+    space(r, 1)
+    if (r.at >= r.line.length) {
+      fault(r, at, `the [[ at ${place(r.line, at)} has no ]]`)
+      break
+    }
+    if (r.line.startsWith("]]", r.at) && delimits(r.line, r.at + 2)) {
+      r.at += 2
+      break
+    }
+    const op = operator(r)
+    if (op != "") {
+      r.at += op.length
+    } else {
+      word(r)
+    }
+  }
+  r.soft -= 1
+  tail(r, at)
+}
+
+function tail(mut r: Reader, at: int) {
+  let c: Command = { words: [], redirects: [], at: at }
+  while (r.fault == "") {
+    space(r, 0)
+    if (!redirect(r, c)) {
+      break
+    }
+  }
+  if (c.redirects.length > 0) {
+    r.commands.push(c)
+  }
+}
+
+function simple(mut r: Reader) {
+  let c: Command = { words: [], redirects: [], at: r.at }
+  while (r.fault == "") {
+    space(r, 0)
+    if (r.at >= r.line.length || redirect(r, c)) {
+      if (r.at >= r.line.length) {
+        break
+      }
+      continue
+    }
+    const op = operator(r)
+    if (op == "(" && c.words.length == 1 && c.redirects.length == 0) {
+      uncertain(r, "function definition")
+      defined(r)
+      return
+    }
+    if (op != "") {
+      break
+    }
+    const from = r.at
+    c.words.push(word(r))
+    if (r.at == from) {
+      break
+    }
+  }
+  r.commands.push(c)
+}
+
+function defined(mut r: Reader) {
+  const at = r.at
+  r.at += 1
+  space(r, 0)
+  if (r.at >= r.line.length || r.line[r.at] != ")") {
+    fault(r, at, `the ( at ${place(r.line, at)} needs ) to define a function`)
+    return
+  }
+  r.at += 1
+  space(r, 1)
+  if (r.at >= r.line.length) {
+    fault(r, at, `the function at ${place(r.line, at)} has no body`)
+    return
+  }
+  if (keyword(r) == "!") {
+    fault(r, r.at, `! at ${place(r.line, r.at)} is not expected here`)
+    return
+  }
+  command(r)
+}
+
+function redirect(mut r: Reader, mut c: Command): bool {
+  let i = r.at
+  while (i < r.line.length && r.line.charCodeAt(i) >= 48 && r.line.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  const op = operatorAt(r.line, i)
+  if (op == "" || REDIRECTS.indexOf(` ${op} `) < 0) {
+    return false
+  }
+  const at = r.at
+  if ((op == "<" || op == ">") && r.line.startsWith("(", i + 1) && i == r.at) {
+    r.soft += 1
+    r.at = i + 2
+    r.depth += 1
+    body(r, " ) ")
+    r.depth -= 1
+    close(r, at, op + "(")
+    r.soft -= 1
+    c.words.push({ text: "", known: false, at: at, end: r.at })
+    return true
+  }
+  r.at = i + op.length
+  space(r, 0)
+  let digits = r.at
+  while (digits < r.line.length && r.line.charCodeAt(digits) >= 48 && r.line.charCodeAt(digits) <= 57) {
+    digits += 1
+  }
+  const descriptor = digits > r.at && (r.line.startsWith("<", digits) || r.line.startsWith(">", digits))
+  if (r.at >= r.line.length || operator(r) != "" || descriptor) {
+    const vague = descriptor ? digits > r.at + 1 || op == ">&" || op == "<&" : op == "&>" || op == "&>>" || op == "<<<"
+    r.soft += vague ? 1 : 0
+    fault(r, at, `${op} at ${place(r.line, at)} has no file after it`)
+    r.soft -= vague ? 1 : 0
+    return true
+  }
+  const target = word(r)
+  c.redirects.push({ op: op, target: target })
+  if (op == "<<" || op == "<<-") {
+    uncertain(r, "here-document")
+    const raw = r.line.slice(target.at, target.end)
+    r.docs.push({ end: unquoted(r.line, target.at, target.end), strip: op == "<<-", expand: raw.indexOf("'") < 0 && raw.indexOf("\"") < 0 && raw.indexOf("\\") < 0 })
+  }
+  return true
+}
+
+function word(mut r: Reader): Word {
+  const at = r.at
+  r.known = true
+  while (r.at < r.line.length && r.fault == "") {
+    const c = r.line[r.at]
+    if (c == " " || c == "\t" || c == "\n" || c == ";" || c == "&" || c == "|" || c == "<" || c == ">" || c == ")") {
+      break
+    }
+    if (c == "(") {
+      if (r.at > at && r.line[r.at - 1] == "=" && name(r.line.slice(at, r.at - 1))) {
+        array(r)
+        r.known = false
+        continue
+      }
+      break
+    }
+    if (c == "\\") {
+      r.at += r.at + 1 < r.line.length ? 2 : 1
+    } else if (c == "'") {
+      single(r)
+    } else if (c == "\"") {
+      double(r)
+    } else if (c == "`") {
+      backquote(r)
+    } else if (c == "$") {
+      dollar(r)
+    } else {
+      if (c == "*" || c == "?" || (c == "~" && r.at == at) || ((c == "[" || c == "{") && !delimits(r.line, r.at + 1))) {
+        r.known = false
+      }
+      r.at += 1
+    }
+  }
+  const end = r.at > r.line.length ? r.line.length : r.at
+  return { text: r.known ? unquoted(r.line, at, end) : "", known: r.known, at: at, end: end }
+}
+
+function unquoted(line: string, at: int, end: int): string {
+  let parts: string[] = []
+  let from = at
+  let quote = ""
+  let i = at
+  while (i < end) {
+    const c = line[i]
+    if (quote == "'") {
+      if (c == "'") {
+        parts.push(line.slice(from, i))
+        quote = ""
+        from = i + 1
+      }
+      i += 1
+    } else if (c == "\\" && i + 1 < end) {
+      parts.push(line.slice(from, i))
+      const next = line[i + 1]
+      from = next == "\n" ? i + 2 : quote == "\"" && next != "$" && next != "`" && next != "\"" && next != "\\" ? i : i + 1
+      i += 2
+    } else if ((c == "'" && quote == "") || c == "\"") {
+      parts.push(line.slice(from, i))
+      quote = quote == "" ? c : ""
+      i += 1
+      from = i
+    } else {
+      i += 1
+    }
+  }
+  parts.push(line.slice(from, end))
+  return parts.join("")
+}
+
+function single(mut r: Reader) {
+  const at = r.at
+  const end = r.line.indexOf("'", at + 1)
+  if (end < 0) {
+    fault(r, at, `the ' at ${place(r.line, at)} is never closed`)
+    r.at = r.line.length
+    return
+  }
+  r.at = end + 1
+}
+
+function double(mut r: Reader) {
+  const at = r.at
+  r.at += 1
+  while (r.at < r.line.length && r.fault == "") {
+    const c = r.line[r.at]
+    if (c == "\"") {
+      r.at += 1
+      return
+    }
+    if (c == "\\" && r.at + 1 < r.line.length) {
+      r.at += 2
+    } else if (c == "`") {
+      backquote(r)
+    } else if (c == "$" && !r.line.startsWith("$\"", r.at) && !r.line.startsWith("$'", r.at)) {
+      dollar(r)
+    } else {
+      r.at += 1
+    }
+  }
+  fault(r, at, `the " at ${place(r.line, at)} is never closed`)
+}
+
+function dollar(mut r: Reader) {
+  if (deep(r)) {
+    return
+  }
+  r.nest += 1
+  expansion(r)
+  r.nest -= 1
+}
+
+function expansion(mut r: Reader) {
+  const at = r.at
+  const next = at + 1 < r.line.length ? r.line.charCodeAt(at + 1) : 0
+  if (r.line.startsWith("$((", at)) {
+    r.at += 3
+    if (!arith(r, at, "$((")) {
+      uncertain(r, "arithmetic or subshell")
+      r.at = at + 2
+      comsub(r, at)
+    }
+    r.known = false
+  } else if (next == 40) {
+    r.at += 2
+    comsub(r, at)
+    r.known = false
+  } else if (next == 123) {
+    r.at += 2
+    brace(r, at)
+    r.known = false
+  } else if (next == 39) {
+    r.vague = true
+    r.known = false
+    r.at += 1
+    quoted(r, at)
+  } else if (next == 34) {
+    r.at += 1
+    double(r)
+    r.known = false
+  } else if (next == 91) {
+    r.known = false
+    r.at += 1
+  } else if (next == 95 || (next >= 65 && next <= 90) || (next >= 97 && next <= 122)) {
+    r.known = false
+    r.at += 2
+    while (r.at < r.line.length && name(r.line[r.at])) {
+      r.at += 1
+    }
+    while (r.at < r.line.length && r.line.charCodeAt(r.at) >= 48 && r.line.charCodeAt(r.at) <= 57) {
+      r.at += 1
+    }
+  } else if ((next >= 48 && next <= 57) || next == 64 || next == 42 || next == 35 || next == 63 || next == 45 || next == 36 || next == 33) {
+    r.known = false
+    r.at += 2
+  } else {
+    r.at += 1
+  }
+}
+
+function comsub(mut r: Reader, at: int) {
+  r.soft += 1
+  r.depth += 1
+  r.subs += 1
+  body(r, " ) ")
+  r.subs -= 1
+  r.depth -= 1
+  r.soft -= 1
+  close(r, at, "$(")
+}
+
+function arith(mut r: Reader, at: int, opener: string): bool {
+  let depth = 0
+  r.soft += 1
+  while (r.at < r.line.length && r.fault == "") {
+    const c = r.line[r.at]
+    if (c == "(") {
+      depth += 1
+      r.at += 1
+    } else if (c == ")") {
+      if (depth == 0) {
+        r.soft -= 1
+        r.at += 2
+        return r.line.startsWith("))", r.at - 2)
+      }
+      depth -= 1
+      r.at += 1
+    } else if (c == "$") {
+      dollar(r)
+    } else if (c == "`") {
+      backquote(r)
+    } else if (c == "'") {
+      single(r)
+    } else if (c == "\"") {
+      double(r)
+    } else if (c == "\\") {
+      r.at += 2
+    } else {
+      r.at += 1
+    }
+  }
+  fault(r, at, `the ${opener} at ${place(r.line, at)} is never closed`)
+  r.soft -= 1
+  return true
+}
+
+function brace(mut r: Reader, at: int) {
+  r.soft += 1
+  while (r.at < r.line.length && r.fault == "") {
+    const c = r.line[r.at]
+    if (c == "}") {
+      r.at += 1
+      r.soft -= 1
+      return
+    }
+    if (c == "\\") {
+      r.at += 2
+    } else if (c == "'") {
+      single(r)
+    } else if (c == "\"") {
+      double(r)
+    } else if (c == "`") {
+      backquote(r)
+    } else if (c == "$") {
+      dollar(r)
+    } else {
+      r.at += 1
+    }
+  }
+  fault(r, at, "the $" + `{ at ${place(r.line, at)} is never closed`)
+  r.soft -= 1
+}
+
+function quoted(mut r: Reader, at: int) {
+  r.soft += 1
+  r.at += 1
+  while (r.at < r.line.length) {
+    const c = r.line[r.at]
+    if (c == "'") {
+      r.at += 1
+      r.soft -= 1
+      return
+    }
+    r.at += c == "\\" ? 2 : 1
+  }
+  fault(r, at, `the $' at ${place(r.line, at)} is never closed`)
+  r.soft -= 1
+}
+
+function array(mut r: Reader) {
+  const at = r.at
+  r.known = false
+  r.soft += 1
+  r.at += 1
+  let depth = 0
+  while (r.at < r.line.length && r.fault == "") {
+    const c = r.line[r.at]
+    if (c == ")") {
+      if (depth == 0) {
+        r.at += 1
+        r.soft -= 1
+        return
+      }
+      depth -= 1
+      r.at += 1
+    } else if (c == "(") {
+      depth += 1
+      r.at += 1
+    } else if (c == "\\") {
+      r.at += 2
+    } else if (c == "'") {
+      single(r)
+    } else if (c == "\"") {
+      double(r)
+    } else if (c == "`") {
+      backquote(r)
+    } else if (c == "$") {
+      dollar(r)
+    } else {
+      r.at += 1
+    }
+  }
+  fault(r, at, `the ( at ${place(r.line, at)} is never closed`)
+  r.soft -= 1
+}
+
+function backquote(mut r: Reader) {
+  const at = r.at
+  r.known = false
+  let parts: string[] = []
+  let from = at + 1
+  let i = at + 1
+  while (i < r.line.length) {
+    const c = r.line[i]
+    if (c == "`") {
+      parts.push(r.line.slice(from, i))
+      r.at = i + 1
+      const text = parts.join("")
+      const inner = reading(text, r.nest + 1)
+      for (const command of inner.commands) {
+        let words: Word[] = []
+        for (const w of command.words) {
+          words.push({ text: text.slice(w.at, w.end), known: false, at: at, end: r.at })
+        }
+        let redirects: Redirect[] = []
+        for (const d of command.redirects) {
+          redirects.push({ op: d.op, target: { text: text.slice(d.target.at, d.target.end), known: false, at: at, end: r.at } })
+        }
+        r.commands.push({ words: words, redirects: redirects, at: at })
+      }
+      if (inner.fault != "" && r.fault == "") {
+        r.fault = `in the \` at ${place(r.line, at)}, ${inner.fault}`
+        r.spot = at
+        r.sure = false
+      }
+      return
+    }
+    if (c == "\\" && i + 1 < r.line.length) {
+      const next = r.line[i + 1]
+      if (next == "`" || next == "\\" || next == "$") {
+        parts.push(r.line.slice(from, i))
+        from = i + 1
+      }
+      i += 2
+    } else {
+      i += 1
+    }
+  }
+  fault(r, at, `the \` at ${place(r.line, at)} is never closed`)
+  r.at = r.line.length
+}
+
+function space(mut r: Reader, lines: int) {
+  while (r.at < r.line.length) {
+    const c = r.line[r.at]
+    if (c == " " || c == "\t") {
+      r.at += 1
+    } else if (r.line.startsWith("\\\n", r.at)) {
+      r.at += 2
+    } else if (c == "#") {
+      r.vague = r.vague || r.subs > 0
+      while (r.at < r.line.length && r.line[r.at] != "\n") {
+        r.at += 1
+      }
+    } else if (c == "\n" && lines > 0) {
+      newline(r)
+      if (lines == 2 && r.first < 0) {
+        r.first = r.at
+      }
+    } else {
+      return
+    }
+  }
+}
+
+function newline(mut r: Reader) {
+  r.at += 1
+  r.vague = r.vague || (r.subs > 0 && r.docs.length > 0)
+  const docs = r.docs
+  r.docs = []
+  for (const doc of docs) {
+    while (r.at < r.line.length) {
+      let end = r.line.indexOf("\n", r.at)
+      if (end < 0) {
+        end = r.line.length
+      }
+      let start = r.at
+      while (doc.strip && start < end && r.line[start] == "\t") {
+        start += 1
+      }
+      if (r.line.slice(start, end) == doc.end) {
+        r.at = end < r.line.length ? end + 1 : end
+        break
+      }
+      r.soft += 1
+      while (doc.expand && r.at < end && r.fault == "") {
+        const c = r.line[r.at]
+        if (c == "\\") {
+          r.at += 2
+        } else if (r.line.startsWith("$(", r.at) || r.line.startsWith("$" + "{", r.at)) {
+          dollar(r)
+        } else if (r.line.startsWith("$$", r.at)) {
+          r.at += 2
+        } else if (c == "`") {
+          backquote(r)
+        } else {
+          r.at += 1
+        }
+      }
+      r.soft -= 1
+      if (r.fault != "") {
+        return
+      }
+      r.at = end < r.line.length ? end + 1 : end
+    }
+  }
+}
+
+function fault(mut r: Reader, at: int, why: string) {
+  if (r.fault == "") {
+    r.fault = why
+    r.spot = at
+    r.sure = r.soft == 0 && !r.vague
+  }
+}
+
+function bare(r: Reader, word: string): bool {
+  return r.line.startsWith(word, r.at) && delimits(r.line, r.at + word.length)
+}
+
+function keyword(r: Reader): string {
+  let end = r.at
+  while (end < r.line.length && !delimits(r.line, end)) {
+    end += 1
+  }
+  const word = r.line.slice(r.at, end)
+  return word != "" && RESERVED.indexOf(` ${word} `) >= 0 ? word : ""
+}
+
+function delimits(line: string, at: int): bool {
+  if (at >= line.length) {
+    return true
+  }
+  const c = line[at]
+  return c == " " || c == "\t" || c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "<" || c == ">"
+}
+
+function operator(r: Reader): string {
+  return operatorAt(r.line, r.at)
+}
+
+function operatorAt(line: string, at: int): string {
+  if (at >= line.length) {
+    return ""
+  }
+  for (const op of OPERATORS) {
+    if (line.startsWith(op, at)) {
+      return op
+    }
+  }
+  const c = line[at]
+  return c == "&" || c == "|" || c == ";" || c == "(" || c == ")" || c == "<" || c == ">" || c == "\n" ? c : ""
+}
+
+function shown(r: Reader): string {
+  const op = operator(r)
+  if (op == "\n") {
+    return "the line's end"
+  }
+  if (op != "") {
+    return op
+  }
+  let end = r.at
+  while (end < r.line.length && !delimits(r.line, end) && end - r.at < 20) {
+    end += 1
+  }
+  return r.line.slice(r.at, end)
+}
+
+function place(line: string, at: int): string {
+  let row = 1
+  let start = 0
+  for (let i = 0; i < at && i < line.length; i += 1) {
+    if (line.charCodeAt(i) == 10) {
+      row += 1
+      start = i + 1
+    }
+  }
+  return `${row}:${at - start + 1}`
+}
