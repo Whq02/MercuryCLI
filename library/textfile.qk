@@ -1,0 +1,205 @@
+type Line = { number: int, at: int, text: string, cut: bool }
+type Page = { kind: "text", lines: Line[], more: bool } | { kind: "binary", at: int }
+type Want = { first: int, count: int, width: int, most: int }
+type Reader = { first: int, count: int, width: int, most: int, number: int, at: int, size: int, carry: string, length: int, cr: bool, need: int, low: int, high: int, lead: int, bad: int, ended: bool, more: bool }
+
+function start(want: Want): Reader {
+  let count = 0
+  if (want.count > 0) {
+    count = want.first < 1 ? want.count - 1 + want.first : want.count
+  }
+  return { first: want.first < 1 ? 1 : want.first, count: count > 0 ? count : 0, width: want.width > 0 ? want.width : 0, most: want.most > 0 ? want.most : 0, number: 1, at: 0, size: 0, carry: "", length: 0, cr: false, need: 0, low: 128, high: 191, lead: 0, bad: -1, ended: false, more: false }
+}
+
+function feed(mut r: Reader, piece: string): Line[] {
+  let out: Line[] = []
+  if (r.bad >= 0) {
+    return out
+  }
+  if (r.ended || r.size == r.most) {
+    if (piece.length > 0) {
+      r.more = true
+    }
+    return out
+  }
+  let take = piece.length
+  if (take > r.most - r.size) {
+    take = r.most - r.size
+    r.more = true
+  }
+  let from = 0
+  while (from <= take) {
+    const end = scan(r, piece, from, take)
+    if (end < 0) {
+      return []
+    }
+    const begin = r.at > r.size ? r.at - r.size : 0
+    if (end == take) {
+      keep(r, piece, begin, take)
+      r.size += take
+      return out
+    }
+    out.push(line(r, piece, begin, end))
+    r.ended = r.number - r.first == r.count - 1
+    r.number += 1
+    r.at = r.size + end + 1
+    if (r.length > 0) {
+      r.carry = ""
+      r.length = 0
+      r.cr = false
+    }
+    from = end + 1
+    if (r.ended) {
+      r.size += from
+      r.more = from < piece.length
+      return out
+    }
+  }
+  return out
+}
+
+function finish(mut r: Reader): Page {
+  if (r.bad < 0 && r.need > 0 && !r.more) {
+    r.bad = r.lead
+  }
+  if (r.bad >= 0) {
+    return { kind: "binary", at: r.bad }
+  }
+  let lines: Line[] = []
+  if (!r.ended && r.length > 0) {
+    const content = r.need > 0 ? r.lead - r.at : r.length
+    lines.push({ number: r.number, at: r.at, text: r.carry.slice(0, fit(r.carry, 0, content, r.width)), cut: r.more || content > r.width })
+  }
+  return { kind: "text", lines: lines, more: r.more }
+}
+
+function read(path: string, most: int): string | null uses files fails NotFound | Denied {
+  const text = files.read(path)
+  if (text.length > most) {
+    return null
+  }
+  let r = start({ first: 1, count: 0, width: 0, most: most })
+  feed(r, text)
+  if (finish(r).kind == "binary") {
+    return null
+  }
+  return text
+}
+
+function window(path: string, want: Want): Page uses files fails NotFound | Denied {
+  let r = start(want)
+  let lines = feed(r, files.read(path))
+  const last = finish(r)
+  switch (last.kind) {
+    case "binary":
+      return last
+    case "text":
+      for (const l of last.lines) {
+        lines.push(l)
+      }
+      return { kind: "text", lines: lines, more: last.more }
+  }
+  return last
+}
+
+function scan(mut r: Reader, piece: string, from: int, to: int): int {
+  const base = r.size
+  const first = r.first
+  const count = r.count
+  let number = r.number
+  let at = r.at
+  let need = r.need
+  let low = r.low
+  let high = r.high
+  let lead = r.lead
+  let i = from
+  while (i < to) {
+    const c = piece.charCodeAt(i)
+    if (c < 128 && need == 0) {
+      if (c < 32) {
+        if (c == 10) {
+          if (number >= first && number - first < count) {
+            break
+          }
+          number += 1
+          at = base + i + 1
+        } else if (c == 0) {
+          r.bad = base + i
+          return -1
+        }
+      }
+    } else if (need > 0) {
+      if (c < low || c > high) {
+        r.bad = lead
+        return -1
+      }
+      need -= 1
+      low = 128
+      high = 191
+    } else {
+      lead = base + i
+      if (c >= 194 && c <= 223) {
+        need = 1
+      } else if (c >= 224 && c <= 239) {
+        need = 2
+        if (c == 224) {
+          low = 160
+        } else if (c == 237) {
+          high = 159
+        }
+      } else if (c >= 240 && c <= 244) {
+        need = 3
+        if (c == 240) {
+          low = 144
+        } else if (c == 244) {
+          high = 143
+        }
+      } else {
+        r.bad = lead
+        return -1
+      }
+    }
+    i += 1
+  }
+  r.number = number
+  r.at = at
+  r.need = need
+  r.low = low
+  r.high = high
+  r.lead = lead
+  return i
+}
+
+function keep(mut r: Reader, piece: string, from: int, to: int) {
+  if (to > from && r.number >= r.first && r.number - r.first < r.count) {
+    const room = r.width + 1 - r.carry.length
+    if (room > 0) {
+      r.carry = r.carry + piece.slice(from, to - from < room ? to : from + room)
+    }
+    r.length += to - from
+    r.cr = piece.charCodeAt(to - 1) == 13
+  }
+}
+
+function line(r: Reader, piece: string, from: int, end: int): Line {
+  const full = r.length + end - from
+  const content = (end > from ? piece.charCodeAt(end - 1) == 13 : r.cr) ? full - 1 : full
+  const cut = content > r.width
+  if (r.length == 0) {
+    return { number: r.number, at: r.at, text: piece.slice(from, from + fit(piece, from, content, r.width)), cut: cut }
+  }
+  const room = r.width + 1 - r.carry.length
+  const joined = r.carry + piece.slice(from, end - from < room ? end : from + room)
+  return { number: r.number, at: r.at, text: joined.slice(0, fit(joined, 0, content, r.width)), cut: cut }
+}
+
+function fit(text: string, from: int, content: int, width: int): int {
+  if (content <= width) {
+    return content
+  }
+  let k = width
+  while (k > 0 && (text.charCodeAt(from + k) & 192) == 128) {
+    k -= 1
+  }
+  return k
+}
