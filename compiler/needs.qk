@@ -93,12 +93,18 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, bool
 }
 
 function escape(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, mut found: Map<string, bool>) {
+  let all = ""
   for (const failure of thrown(t, b, id)) {
-    if (fn >= 0) {
-      cover(t, b, fn, allowed, id, failure)
-    } else if (!allowed.has(failure)) {
+    if (!allowed.has(failure)) {
       found.set(failure, true)
+      const name = fn < 0 ? "" : cover(t, b, fn, id, failure)
+      if (name != "" && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
+        all = all == "" ? name : `${all} | ${name}`
+      }
     }
+  }
+  if (all != "") {
+    diag.reject(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}`)
   }
 }
 
@@ -122,7 +128,7 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   if (t.nodes[id].tag == tag.FAIL_STMT) {
     return typekey.members(b.byNode[id].ty)
   }
-  if (awaits(t, id)) {
+  if (t.nodes[id].tag == tag.UNARY) {
     return jobtypes.failures(b.byNode[t.nodes[id].kids[0]].ty)
   }
   if (b.byNode[id].target == closures.ARROW) {
@@ -179,8 +185,14 @@ function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<stri
   } else if (called.fixed && !pinned(t, b, ast.callArguments(t, id)[0])) {
     diag.reject(t, b, ast.callArguments(t, id)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
   } else {
+    let missing = ""
     for (const door of opened(t, b, id, callee)) {
-      demand(t, b, fn, allowed, id, door)
+      if (!allowed.has(door)) {
+        missing = missing == "" ? door : `${missing}, ${door}`
+      }
+    }
+    if (missing != "") {
+      diag.reject(t, b, id, remedy(t, fn, "uses", missing))
     }
   }
 }
@@ -246,34 +258,25 @@ function pinned(t: schema.Tree, b: schema.Table, id: int): bool {
   return decl >= 0 && (t.nodes[decl].tag == tag.GLOBAL || t.nodes[decl].tag == tag.FOR_OF && pinned(t, b, t.nodes[decl].kids[0]))
 }
 
-function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, door: string) {
-  if (!allowed.has(door)) {
-    diag.reject(t, b, id, remedy(t, fn, "uses", door))
-  }
-}
-
-function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, failure: string) {
-  if (!allowed.has(failure)) {
-    if (declarations.entry(t, fn)) {
-      const decl = b.symbols.get(failure)
-      if (decl != null && failure != "rt_job.Interrupted") {
-        b.escaping.set(decl, true)
-        return
-      }
+function cover(t: schema.Tree, mut b: schema.Table, fn: int, id: int, failure: string): string {
+  if (declarations.entry(t, fn)) {
+    const decl = b.symbols.get(failure)
+    if (decl != null && failure != "rt_job.Interrupted") {
+      b.escaping.set(decl, true)
+      return ""
     }
-    const dot = failure.indexOf(".")
-    const module = failure.slice(0, dot)
-    const rest = failure.slice(dot, failure.length)
-    const name = module == "faults" ? typekey.known(doorFor(t, b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
-    diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", name)}`)
   }
+  const dot = failure.indexOf(".")
+  const module = failure.slice(0, dot)
+  const rest = failure.slice(dot, failure.length)
+  return module == "faults" ? typekey.known(doorFor(t, b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
 }
 
 function remedy(t: schema.Tree, fn: int, clause: string, word: string): string {
   if (t.nodes[fn].tag == tag.ARROW) {
     return `give the arrow a function type with ${clause} ${word}`
   }
-  const listed = clause == "uses" ? t.nodes[t.nodes[fn].kids[2]].kids.length : ast.fnFailures(t, fn).length
+  const listed = clause == "uses" ? uses(t, fn).length : ast.fnFailures(t, fn).length
   if (listed == 0) {
     return `add ${clause} ${word} to ${t.nodes[fn].text}`
   }
@@ -289,10 +292,6 @@ function parts(t: schema.Tree, id: int): int[] {
     return node.kids.slice(0, 2)
   }
   return node.kids
-}
-
-function awaits(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "await"
 }
 
 function launched(t: schema.Tree, id: int): int[] {
