@@ -8,6 +8,7 @@ type Order = { command: string, limit: int }
 
 function catalogue(): dialog.Tool[] {
   return [
+    codemode.tool(),
     { name: "read", description: "Read a text file. Every path is relative to the project folder and stays inside it.", schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}' },
     { name: "write", description: "Create a file, or replace everything in it, with text.", schema: '{"type":"object","properties":{"path":{"type":"string"},"text":{"type":"string"}},"required":["path","text"],"additionalProperties":false}' },
     schedule.offer(),
@@ -257,14 +258,14 @@ function lines(path: string, needle: string, mut found: string[]): bool uses fil
   }
 }
 
-function order(part: dialog.Part): Order fails Refused {
+function order(part: dialog.Part, name: string): Order fails Refused {
   try {
     const args = only(json.parse(part.text), 2)
     const limit = args.get("timeoutMs")
     if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
       fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
     }
-    return { command: field(args, "command"), limit: limit.int }
+    return { command: field(args, name), limit: limit.int }
   } catch (e: json.BadJson) {
     fail Refused { why: unreadable(e.at) }
   }

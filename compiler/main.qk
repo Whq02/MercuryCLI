@@ -30,12 +30,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0
   const runtime = files.catalog()
-  let built = read(sources, target, runtime, "", carrying, check, counting, meter)
-  let door = ""
-  while (built.lacks != "" && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
-    door = door + built.lacks + ". "
-    built = read(sources, target, runtime, door, carrying, check, counting, built.meter)
-  }
+  const built = build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
   meter = built.meter
   if (built.error != "") {
     screen.error(built.error)
@@ -57,34 +52,6 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
   times.mark(meter, "write")
   times.report(meter)
   return 0
-}
-
-function read(sources: string[], target: schema.Target, runtime: string, door: string, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
-  let t = schema.empty([], target)
-  let timing = meter
-  shelf.open(t, sources, runtime, door)
-  times.mark(timing, "open")
-  if (t.error != "") {
-    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false }
-    return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing }
-  }
-  const pack = t.catalog.length
-  if (carrying) {
-    t.catalog = t.catalog + inputs.packed(false)
-  }
-  if (check) {
-    return settled(t, runtime, pack, front.compile(t, true, counting, timing))
-  }
-  return settled(t, runtime, pack, arena front.compile(t, false, counting, timing))
-}
-
-function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Front): front.Front uses files fails NotFound | Denied {
-  if (built.error != "" || !built.claims) {
-    return built
-  }
-  let named: string[] = []
-  inputs.settle(t, named, runtime, pack, false)
-  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter }
 }
 
 function source(path: string): bool {

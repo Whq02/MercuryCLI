@@ -1,6 +1,6 @@
 type Unit = { at: int, end: int }
 
-function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
+function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>, target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
   let spaces: Map<string, string> = new Map()
   for (const each of targets.all()) {
     for (const rest of ["", "path"]) {
@@ -51,7 +51,8 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       t.error = `${path}: rt_ names belong to the runtime; rename the file`
       return
     }
-    const text = files.read(path)
+    const held = given.get(path)
+    const text = held != null ? held : files.read(path)
     texts.push(text)
     if (unit != null && text.length == unit.end - unit.at && text == data.slice(unit.at, unit.end)) {
       kept.set(name, text)

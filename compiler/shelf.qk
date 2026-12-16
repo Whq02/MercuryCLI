@@ -166,7 +166,7 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
 
 function section(mut bytes: int[], mut words: Map<string, int>, target: schema.Target, raw: string, first: bool): string uses files fails NotFound | Denied {
   let t = schema.empty([], target)
-  inputs.collect(t, [], target, raw, 0, raw.length, "", raw.length)
+  inputs.collect(t, [], new Map(), target, raw, 0, raw.length, "", raw.length)
   let headers: string[] = []
   let ends: int[] = []
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
@@ -314,7 +314,7 @@ function list(mut t: schema.Tree, module: string) {
   t.index.names.set(module, names)
 }
 
-function open(mut t: schema.Tree, paths: string[], data: string, door: string) uses files fails NotFound | Denied {
+function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, data: string, door: string) uses files fails NotFound | Denied {
   let packed = data
   if (!packed.startsWith("QIR2")) {
     if (packed == "") {
@@ -339,7 +339,7 @@ function open(mut t: schema.Tree, paths: string[], data: string, door: string) u
     t.error = "invalid runtime archive"
     return
   }
-  inputs.collect(t, paths, t.target, packed, from, from + size, door, r.at)
+  inputs.collect(t, paths, given, t.target, packed, from, from + size, door, r.at)
   t.catalog = r.at == packed.length ? packed : packed.slice(0, r.at)
 }
 

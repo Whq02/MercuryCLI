@@ -1,0 +1,55 @@
+const HANDED = ["screen", "clock", "random"]
+
+function tool(): dialog.Tool {
+  return { name: "quick", description: "Build a Quicksilver program from its text and run it in the project folder, answering its status, stdout and stderr, or why it did not build. It is one file with `function main(): int uses screen`; main may use only the screen, clock and random doors, so it reads no file, starts no command and reaches no network. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"program":{"type":"string","minLength":1},"timeoutMs":{"type":"integer","minimum":1,"maximum":${tools.LONGEST}}},"required":["program","timeoutMs"],"additionalProperties":false}` }
+}
+
+function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell, clock {
+  const order = tools.order(part, "program") catch (e) {
+    return dialog.result(part.id, e.why, true)
+  }
+  const target = targets.choose(files.target())
+  if (target == null) {
+    return dialog.result(part.id, "this system has no target to build for", true)
+  }
+  const image = `.quick-${clock.ticks()}${target.system == "windows" ? ".exe" : ""}`
+  const refusal = make(image, order.command, target) catch (e) {
+    return dialog.result(part.id, `the program was not built: ${e.path} could not be written`, true)
+  }
+  if (refusal != "") {
+    return dialog.result(part.id, tools.cut(refusal), true)
+  }
+  const answer = tools.execute(part.id, { command: target.system == "windows" ? image : `./${image}`, limit: order.limit }, confined)
+  try {
+    files.remove(image)
+  } catch (e: NotFound | Denied) {
+  }
+  return answer
+}
+
+function make(image: string, text: string, target: schema.Target): string uses files, clock fails NotFound | Denied {
+  let given: Map<string, string> = new Map()
+  given.set("main.qk", text)
+  const built = build.program(["main.qk"], given, target, files.catalog(), false, false, false, false, times.start(false))
+  if (built.lacks != "" && inputs.listed(built.lacks)) {
+    return refused(built.lacks)
+  }
+  if (built.error != "") {
+    return built.error
+  }
+  for (const door of built.doors) {
+    if (!HANDED.includes(door)) {
+      return refused(door)
+    }
+  }
+  const made = targets.build(built.program, target)
+  if (made.error != "") {
+    return made.error
+  }
+  files.image(image, made.words, made.size)
+  return ""
+}
+
+function refused(door: string): string {
+  return `${door} is not handed to a program here: main may use only ${HANDED.join(", ")}`
+}
