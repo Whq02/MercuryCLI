@@ -34,7 +34,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function binary(mut p: schema.Piece, op: string, ty: string) {
-  if (ty == typekey.STRING && op == "+") {
+  if (op == "in") {
+    ilist.swap(p)
+    ilist.call(p, "rt_lookup.has", 2)
+  } else if (ty == typekey.STRING && op == "+") {
     const slot = ilist.temp(p)
     ilist.save(p, slot)
     ilist.heap(p)

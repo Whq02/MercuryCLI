@@ -84,7 +84,7 @@ function items(mut t: schema.Tree): int[] {
 }
 
 function ahead(t: schema.Tree): string {
-  if (t.error == "" && syntax.more(t) && syntax.kind(t) == tokenkind.PUNCT) {
+  if (t.error == "" && syntax.more(t) && (syntax.kind(t) == tokenkind.PUNCT || syntax.sees(t, "in"))) {
     return syntax.text(t)
   }
   return ""
@@ -113,6 +113,7 @@ function strength(op: string): int {
     case "<=":
     case ">":
     case ">=":
+    case "in":
       return 8
     case "<<":
     case ">>":

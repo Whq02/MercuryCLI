@@ -144,8 +144,21 @@ function binary(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     case ">=":
       numeric(t, b, s, id, true)
       return typekey.BOOL
+    case "in":
+      within(t, b, s, id)
+      return typekey.BOOL
   }
   return numeric(t, b, s, id, t.nodes[id].text == "+")
+}
+
+function within(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
+  const left = ast.binaryLeft(t, id)
+  const ty = infer(t, b, s, ast.binaryRight(t, id), "")
+  if (typekey.form(ty) != typekey.MAP) {
+    diag.reject(t, b, id, `put a map after in, not ${ty}`)
+  } else {
+    infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(ty) : typekey.plain(t, b, typekey.key(ty)))
+  }
 }
 
 function numeric(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
