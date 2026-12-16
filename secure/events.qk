@@ -1,79 +1,103 @@
 type Event = { event: string, data: string, id: string }
 
-type Stream = { line: int[], cr: bool, fresh: bool, data: string[], event: string, id: string, retry: int }
+type Stream = { parts: string[], size: int, cr: bool, fresh: bool, data: string[], held: int, event: string, id: string, retry: int, failed: bool }
+
+const LIMIT = 16_777_216
 
 const MAX = 0x7fffffffffffffff
 
 function start(): Stream {
-  return { line: [], cr: false, fresh: true, data: [], event: "", id: "", retry: -1 }
+  return { parts: [], size: 0, cr: false, fresh: true, data: [], held: 0, event: "", id: "", retry: -1, failed: false }
 }
 
 function feed(mut s: Stream, chunk: int[]): Event[] | null {
   let bits = 0
-  let ends: int[] = []
-  for (let i = 0; i < chunk.length; i += 1) {
-    const b = chunk[i]
+  for (const b of chunk) {
     bits = bits | b
-    if (b == 10 || b == 13) {
-      ends.push(i)
-    }
   }
-  if (bits >> 8 != 0) {
+  s.failed = s.failed || bits >> 8 != 0
+  if (s.failed) {
     return null
   }
+  const text = String.fromCharCode(...chunk)
   let out: Event[] = []
   let at = 0
-  for (const i of ends) {
-    if (chunk[i] == 13 || (i > 0 ? chunk[i - 1] != 13 : !s.cr)) {
-      if (s.line.length == 0) {
-        take(s, out, chunk, at, i)
-      } else {
-        for (let k = at; k < i; k += 1) {
-          s.line.push(chunk[k])
+  for (let i = 0; i < chunk.length; i += 1) {
+    const b = chunk[i]
+    if (b == 10 || b == 13) {
+      if (b == 13 || (i > 0 ? chunk[i - 1] != 13 : !s.cr)) {
+        take(s, out, text, at, i, bits < 0x80)
+        if (s.failed) {
+          return null
         }
-        take(s, out, s.line, 0, s.line.length)
-        s.line = []
       }
+      at = i + 1
     }
-    at = i + 1
   }
-  for (let k = at; k < chunk.length; k += 1) {
-    s.line.push(chunk[k])
+  if (at < chunk.length) {
+    s.parts.push(at == 0 ? text : text.slice(at))
+    s.size += chunk.length - at
+    s.failed = s.held + s.size > LIMIT
   }
   s.cr = chunk.length > 0 ? chunk[chunk.length - 1] == 13 : s.cr
-  return out
+  return s.failed ? null : out
 }
 
-function take(mut s: Stream, mut out: Event[], line: int[], from: int, to: int) {
-  const at = s.fresh && to - from > 2 && line[from] == 0xef && line[from + 1] == 0xbb && line[from + 2] == 0xbf ? from + 3 : from
+function take(mut s: Stream, mut out: Event[], text: string, from: int, to: int, ascii: bool) {
+  s.failed = s.held + s.size + to - from > LIMIT
+  if (s.failed) {
+    return
+  }
+  if (s.size == 0) {
+    field(s, out, text, from, to, ascii)
+    return
+  }
+  s.parts.push(text.slice(from, to))
+  const line = s.parts.join("")
+  s.parts = []
+  s.size = 0
+  field(s, out, line, 0, line.length, false)
+}
+
+function field(mut s: Stream, mut out: Event[], line: string, from: int, to: int, ascii: bool) {
+  const at = s.fresh && to - from > 2 && line.charCodeAt(from) == 0xef && line.charCodeAt(from + 1) == 0xbb && line.charCodeAt(from + 2) == 0xbf ? from + 3 : from
   s.fresh = false
   if (at == to) {
     if (s.data.length > 0) {
-      out.push({ event: s.event == "" ? "message" : s.event, data: s.data.join("\n"), id: s.id })
+      out.push({ event: s.event.length > 0 ? s.event : "message", data: s.data.length == 1 ? s.data[0] : s.data.join("\n"), id: s.id })
     }
     s.data = []
+    s.held = 0
     s.event = ""
     return
   }
+  let key = 1
   let colon = at
-  while (colon < to && line[colon] != 58) {
+  while (colon < to && line.charCodeAt(colon) != 58) {
+    key = colon - at < 5 ? key * 256 + line.charCodeAt(colon) : 0
     colon += 1
   }
-  const value = colon + 1 < to && line[colon + 1] == 32 ? colon + 2 : colon + 1
-  switch (text(line, at, colon)) {
-    case "data":
-      s.data.push(text(line, value, to))
-    case "event":
-      s.event = text(line, value, to)
-    case "id":
-      const id = text(line, value, to)
-      if (id.indexOf("\0") < 0) {
-        s.id = id
+  const value = colon + 1 < to && line.charCodeAt(colon + 1) == 32 ? colon + 2 : colon + 1
+  switch (key) {
+    case 0x164617461:
+      const data = text(line, value, to, ascii)
+      s.held += data.length + 1
+      s.failed = s.held > LIMIT
+      s.data.push(data)
+    case 0x16576656e74:
+      s.event = text(line, value, to, ascii)
+    case 0x16964:
+      let k = value
+      while (k < to && line.charCodeAt(k) != 0) {
+        k += 1
       }
-    case "retry":
+      if (k >= to) {
+        s.id = text(line, value, to, ascii)
+      }
+    case 0x17265747279:
       let ms = 0
       for (let i = value; i < to; i += 1) {
-        const d = line[i] - 48
+        const d = line.charCodeAt(i) - 48
         ms = ms < 0 || d < 0 || d > 9 ? -1 : ms > (MAX - d) / 10 ? MAX : ms * 10 + d
       }
       if (ms >= 0) {
@@ -82,30 +106,45 @@ function take(mut s: Stream, mut out: Event[], line: int[], from: int, to: int) 
   }
 }
 
-function text(bytes: int[], from: int, to: int): string {
-  let out: string[] = []
-  let i = from
+function text(line: string, from: int, to: int, ascii: bool): string {
+  let i = ascii ? to : from
   while (i < to) {
-    const b = bytes[i]
-    let j = i + 1
-    if (b > 0x7f) {
-      const end = b < 0xc2 ? j : b < 0xe0 ? j + 1 : b < 0xf0 ? j + 2 : b < 0xf5 ? j + 3 : j
-      let low = b == 0xe0 ? 0xa0 : b == 0xf0 ? 0x90 : 0x80
-      let high = b == 0xed ? 0x9f : b == 0xf4 ? 0x8f : 0xbf
-      while (j < end && j < to && bytes[j] >= low && bytes[j] <= high) {
-        low = 0x80
-        high = 0xbf
-        j += 1
-      }
-      if (j < end || b < 0xc2 || b > 0xf4) {
-        out.push("\xef\xbf\xbd")
-        i = j
-      }
+    const end = line.charCodeAt(i) < 0x80 ? i + 1 : unit(line, i, to)
+    if (end < 0) {
+      return repaired(line, from, i, to)
     }
-    while (i < j) {
-      out.push(String.fromCharCode(bytes[i]))
-      i += 1
-    }
+    i = end
   }
+  return line.slice(from, to)
+}
+
+function repaired(line: string, from: int, at: int, to: int): string {
+  let out: string[] = []
+  let run = from
+  let i = at
+  while (i < to) {
+    const end = line.charCodeAt(i) < 0x80 ? i + 1 : unit(line, i, to)
+    if (end < 0) {
+      out.push(line.slice(run, i))
+      out.push("\xef\xbf\xbd")
+      run = -end
+    }
+    i = end < 0 ? -end : end
+  }
+  out.push(line.slice(run, to))
   return out.join("")
+}
+
+function unit(line: string, at: int, to: int): int {
+  const b = line.charCodeAt(at)
+  const end = b < 0xc2 ? at + 1 : b < 0xe0 ? at + 2 : b < 0xf0 ? at + 3 : b < 0xf5 ? at + 4 : at + 1
+  let low = b == 0xe0 ? 0xa0 : b == 0xf0 ? 0x90 : 0x80
+  let high = b == 0xed ? 0x9f : b == 0xf4 ? 0x8f : 0xbf
+  let j = at + 1
+  while (j < end && j < to && line.charCodeAt(j) >= low && line.charCodeAt(j) <= high) {
+    low = 0x80
+    high = 0xbf
+    j += 1
+  }
+  return j < end || b < 0xc2 || b > 0xf4 ? -j : j
 }
