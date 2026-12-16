@@ -323,17 +323,49 @@ function sample(mut w: int[], to: int, rho: int[], a: int, b: int) {
 }
 
 function noise(mut w: int[], at: int, seed: int[], nonce: int) {
+  const bias = 0xd0100000d01
+  const top = 0x72ff000072ff
+  const q = Q
+  let v = 0
+  let e = 0
+  let c = 0
   let state = seedState(seed, nonce | 31 << 8, 16)
   keccak.permute(state, keccak.RC)
   for (let lane = 0; lane < 16; lane += 1) {
     const x = state[lane]
-    let t = (x & 0x5555555555555555) + (x >> 1 & 0x5555555555555555)
-    for (let j = at; j < at + 8; j += 1) {
-      const low = (t & 3) - (t >> 2 & 3)
-      const high = (t >> 4 & 3) - (t >> 6 & 3)
-      w[j] = low + (low >> 63 & Q) | (high + (high >> 63 & Q)) << 32
-      t = t >> 8
-    }
+    const t = (x & 0x5555555555555555) + (x >> 1 & 0x5555555555555555)
+    v = t & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 8 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 1] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 16 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 2] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 24 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 3] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 32 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 4] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 40 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 5] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 48 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 6] = c - ((c + top) >> 15 & 0x100000001) * q
+    v = t >> 56 & 255
+    e = v | v << 28
+    c = (e & 0x300000003) + bias - (e >> 2 & 0x300000003)
+    w[at + 7] = c - ((c + top) >> 15 & 0x100000001) * q
     at += 8
   }
 }
