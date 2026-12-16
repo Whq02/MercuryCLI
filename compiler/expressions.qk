@@ -10,7 +10,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
         actual = narrowed
       }
     case tag.MEMBER:
-      actual = records.member(t, b, s, id)
+      actual = records.member(t, b, s, id, false)
     case tag.CALL:
       actual = calls.infer(t, b, s, id)
     case tag.RECORD_LIT:
@@ -43,7 +43,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
         infer(t, b, s, ast.unaryOperand(t, id), actual)
       }
     case tag.BINARY:
-      actual = binary(t, b, s, id)
+      actual = t.nodes[id].text == "??" ? coalesce(t, b, s, id, expected) : binary(t, b, s, id)
     case tag.TERNARY:
       actual = choose(t, b, s, id, expected)
     case tag.INDEX:
@@ -53,6 +53,8 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     case tag.ENTRY:
       diag.reject(t, b, id, "spread a list only into String.fromCharCode")
       actual = expected
+    case tag.OPTIONAL_MEMBER:
+      actual = records.member(t, b, s, id, true)
   }
   b.byNode[id].ty = typekey.plain(t, b, actual)
   fit(t, b, id, actual, expected)
@@ -161,6 +163,17 @@ function within(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   }
 }
 
+function coalesce(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  const whole = infer(t, b, s, ast.binaryLeft(t, id), "")
+  if (typekey.form(whole) != typekey.OPTIONAL) {
+    diag.reject(t, b, id, `put a value that may be null before ??, not ${whole}`)
+    return ""
+  }
+  const ty = expected == whole ? whole : typekey.base(whole)
+  infer(t, b, s, ast.binaryRight(t, id), ty)
+  return ty
+}
+
 function numeric(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
   const left = ast.binaryLeft(t, id)
   const actual = infer(t, b, s, left, "")
@@ -175,15 +188,16 @@ function equality(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const right = ast.binaryRight(t, id)
   const ty = infer(t, b, s, left, "")
   const other = infer(t, b, s, right, "")
+  const bare = typekey.base(ty)
   if (ty == typekey.NONE && other != typekey.VOID) {
     fit(t, b, right, other, typekey.optional(other))
   } else if (other == typekey.NONE && ty != typekey.VOID) {
     fit(t, b, left, ty, typekey.optional(ty))
   } else if (typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
-  } else if (typekey.plain(t, b, ty) == typekey.STRING) {
-    fit(t, b, right, other, t.nodes[right].tag == tag.STRING_LIT ? ty : typekey.STRING)
-    fit(t, b, left, ty, t.nodes[left].tag == tag.STRING_LIT ? other : typekey.STRING)
+  } else if (typekey.plain(t, b, bare) == typekey.STRING) {
+    fit(t, b, right, typekey.base(other), t.nodes[right].tag == tag.STRING_LIT ? bare : typekey.STRING)
+    fit(t, b, left, bare, t.nodes[left].tag == tag.STRING_LIT ? typekey.base(other) : typekey.STRING)
   } else {
     diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with null")
   }

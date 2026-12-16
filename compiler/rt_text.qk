@@ -33,6 +33,10 @@ function compare(left: int, right: int): int {
   return order != 0 ? order : a - b
 }
 
+function differ(left: int, right: int): int {
+  return left == 0 || right == 0 ? left - right : compare(left, right)
+}
+
 function clip(index: int, size: int): int {
   const at = index < 0 ? index + size : index
   if (at < 0) {

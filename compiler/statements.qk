@@ -134,6 +134,9 @@ function present(t: schema.Tree, b: schema.Table, id: int): bool {
   if (t.nodes[id].tag == tag.TERNARY) {
     return present(t, b, ast.ternaryYes(t, id)) && present(t, b, ast.ternaryNo(t, id))
   }
+  if (t.nodes[id].tag == tag.BINARY && t.nodes[id].text == "??") {
+    return present(t, b, ast.binaryRight(t, id))
+  }
   return typekey.optional(b.byNode[id].ty) != b.byNode[id].ty
 }
 

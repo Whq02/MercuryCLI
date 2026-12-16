@@ -87,13 +87,18 @@ function update(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entrie
   return ty
 }
 
-function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
   const receiver = ast.memberReceiver(t, id)
   const name = t.nodes[id].text
-  if (bindings.home(t, s, receiver) != "") {
+  const file = bindings.home(t, s, receiver) != ""
+  if (file && !optional) {
     return bindings.resolve(t, b, s, id)
   }
-  let whole = expressions.infer(t, b, s, receiver, "")
+  let whole = file ? t.nodes[receiver].text : expressions.infer(t, b, s, receiver, "")
+  if (optional && typekey.optional(whole) != whole) {
+    diag.reject(t, b, id, `write .${name} here: ${whole} is never null`)
+    return ""
+  }
   if (b.byNode[receiver].target == builtin.HELD) {
     const union = b.byNode[b.byNode[receiver].ref].ty
     for (const arm of armsOf(t, b, id, typekey.base(union))) {
@@ -108,7 +113,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   const shape = typekey.form(typekey.plain(t, b, ty))
   if (name == "length" && (shape == typekey.STRING || shape == typekey.LIST) || name == "size" && shape == typekey.MAP) {
     b.byNode[id].target = name == "size" ? builtin.SIZE : builtin.LENGTH
-    return typekey.INT
+    return optional ? typekey.optional(typekey.INT) : typekey.INT
   }
   if (shape != typekey.NAMED) {
     diag.reject(t, b, id, `${whole} has no member ${name}`)
@@ -140,7 +145,8 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     return ""
   }
   b.byNode[id].ref = found
-  return plain ? b.byNode[found].ty : typekey.labelled(labels)
+  const read = plain ? b.byNode[found].ty : typekey.labelled(labels)
+  return optional ? typekey.optional(read) : read
 }
 
 function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: string): int {

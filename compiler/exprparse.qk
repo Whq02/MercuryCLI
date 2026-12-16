@@ -5,7 +5,9 @@ function expr(mut t: schema.Tree): int {
 function climb(mut t: schema.Tree, floor: int): int {
   let left = prefix(t)
   let op = ahead(t)
-  while (strength(op) > floor) {
+  let level = strength(op)
+  let family = floor
+  while (level > floor) {
     const tok = syntax.take(t)
     if (op == "?") {
       const yes = climb(t, 0)
@@ -13,10 +15,18 @@ function climb(mut t: schema.Tree, floor: int): int {
       const no = climb(t, 0)
       left = ast.makeTernary(t, tok, left, yes, no)
     } else {
-      const right = climb(t, strength(op))
+      const kind = op == "??" ? 1 : level
+      if (kind < 4) {
+        if (family > 0 && (family == 1) != (kind == 1)) {
+          diag.bad(t, tok, "use parentheses to mix ?? with && or ||")
+        }
+        family = kind
+      }
+      const right = climb(t, kind)
       left = ast.makeBinary(t, tok, plain(op), left, right)
     }
     op = ahead(t)
+    level = strength(op)
   }
   return left
 }
@@ -50,20 +60,25 @@ function prefix(mut t: schema.Tree): int {
 
 function postfix(mut t: schema.Tree, atom: int): int {
   let left = atom
+  let absent = false
   let op = ahead(t)
-  while (op == "." || op == "(" || op == "[") {
+  while (op == "." || op == "(" || op == "[" || op == "?.") {
     const tok = syntax.take(t)
-    if (op == ".") {
-      const label = syntax.text(t)
-      const field = syntax.name(t)
-      left = ast.makeMember(t, field, label, left)
-    } else if (op == "(") {
+    if (absent && op != "?.") {
+      diag.bad(t, tok, "after ?. write ?. again, or check for null first")
+    }
+    if (op == "(") {
       const values = items(t)
       left = ast.makeCall(t, t.nodes[left].tok, left, values)
-    } else {
+    } else if (op == "[") {
       const offset = expr(t)
       syntax.want(t, "]")
       left = ast.makeIndex(t, tok, left, offset)
+    } else {
+      const label = syntax.text(t)
+      const field = syntax.name(t)
+      absent = op == "?."
+      left = absent ? ast.makeOptionalMember(t, field, label, left) : ast.makeMember(t, field, label, left)
     }
     op = ahead(t)
   }
@@ -94,6 +109,7 @@ function strength(op: string): int {
   switch (op) {
     case "?":
       return 1
+    case "??":
     case "||":
       return 2
     case "&&":

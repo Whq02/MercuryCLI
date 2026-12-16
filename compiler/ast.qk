@@ -375,6 +375,10 @@ function memberReceiver(t: schema.Tree, id: int): int {
   return t.nodes[id].kids[0]
 }
 
+function makeOptionalMember(mut t: schema.Tree, tok: int, name: string, receiver: int): int {
+  return add(t, tag.OPTIONAL_MEMBER, name, tok, [receiver])
+}
+
 function makeIndex(mut t: schema.Tree, tok: int, receiver: int, offset: int): int {
   return add(t, tag.INDEX, "", tok, [receiver, offset])
 }

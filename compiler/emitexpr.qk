@@ -37,11 +37,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitcall.value(t, b, p, id)
     case matching.MATCH:
       matching.emit(t, b, p, id)
+    case tag.OPTIONAL_MEMBER:
+      present(t, b, p, id)
   }
   if (convert == builtin.BOX) {
-    ilist.heap(p)
-    ilist.swap(p)
-    ilist.call(p, "rt_heap.box", 2)
+    box(p)
   } else if (convert == builtin.UNBOX) {
     raw(p, layout.FIELDS)
   }
@@ -90,18 +90,13 @@ function integer(text: string): int {
 
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const note = b.byNode[id]
-  if (note.target == builtin.LENGTH || note.target == builtin.SIZE) {
-    const receiver = ast.memberReceiver(t, id)
-    value(t, b, p, receiver)
-    some(p, b.byNode[receiver].ty)
-    raw(p, layout.LENGTH)
-    return
-  }
-  const decl = t.nodes[note.ref].tag
+  const decl = note.target == builtin.LENGTH || note.target == builtin.SIZE ? tag.FIELD : t.nodes[note.ref].tag
   if (decl == tag.GLOBAL) {
     value(t, b, p, ast.globalValue(t, note.ref))
   } else if (decl == tag.FIELD) {
-    field(t, b, p, id)
+    const receiver = ast.memberReceiver(t, id)
+    value(t, b, p, receiver)
+    field(t, b, p, id, b.byNode[receiver].ty)
   } else {
     ilist.load(p, b.byNode[note.ref].slot)
     if (decl == tag.MUT_PARAM) {
@@ -113,11 +108,28 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   }
 }
 
-function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+function present(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const receiver = ast.memberReceiver(t, id)
-  const name = t.nodes[id].text
+  const note = b.byNode[id]
+  const absent = ilist.label(p)
   value(t, b, p, receiver)
-  const at = position(t, b, b.byNode[receiver].ty, name)
+  ilist.dup(p)
+  ilist.zero(p, absent)
+  field(t, b, p, id, typekey.base(b.byNode[receiver].ty))
+  if (note.target != "" || typekey.scalar(b.byNode[note.ref].ty)) {
+    box(p)
+  }
+  ilist.here(p, absent)
+}
+
+function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ty: string) {
+  if (b.byNode[id].target != "") {
+    some(p, ty)
+    raw(p, layout.LENGTH)
+    return
+  }
+  const name = t.nodes[id].text
+  const at = position(t, b, ty, name)
   if (at >= 0) {
     raw(p, layout.FIELDS + at * 8)
     return
@@ -174,6 +186,12 @@ function some(mut p: schema.Piece, ty: string) {
   if (typekey.absent(ty)) {
     ilist.call(p, "rt_fail.some", 1)
   }
+}
+
+function box(mut p: schema.Piece) {
+  ilist.heap(p)
+  ilist.swap(p)
+  ilist.call(p, "rt_heap.box", 2)
 }
 
 function raw(mut p: schema.Piece, offset: int) {

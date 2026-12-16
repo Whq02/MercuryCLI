@@ -289,6 +289,8 @@ function parts(t: schema.Tree, id: int): int[] {
       return [ast.indexReceiver(t, id), ast.indexOffset(t, id)]
     case tag.CALL:
       return prepend(ast.callCallee(t, id), ast.callArguments(t, id))
+    case tag.OPTIONAL_MEMBER:
+      return [ast.memberReceiver(t, id)]
   }
   return t.nodes[id].kids
 }

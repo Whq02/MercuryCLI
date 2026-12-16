@@ -109,6 +109,7 @@ function main(args: string[]): int uses files, screen {
 - `+ - * / %` on `int`. `/` drops the remainder. `& | ^ << >>`. `+` joins strings.
 - `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.
+- `x?.field` is `null` when `x` is, and chains as `x?.a?.b`. `a ?? b` is `a` unless it is `null`, and only then runs `b`; next to `&&` or `||` it takes parentheses. `==` and `!=` also take a `string | null`.
 - Literals: `12`, `0xff`, `1_000`, `"text"`, `` `text ${expr}` ``, `true`, `false`, `null`, `[a, b]`, `{ field: value }`, `new Map()`.
 - `${x}` takes any value but a function or a job. A string goes in as it is, and every other value as an escaping failure writes its fields: `5`, `true`, `null`, `{x=1 y=2}`, `[1, 2]`, `{"a": 1}`, with each string inside them quoted and escaped, as `"a\n"`.
 - Escapes: `\n \t \r \0 \\ \" \' \` \$ \xHH`.

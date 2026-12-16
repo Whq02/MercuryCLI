@@ -24,12 +24,29 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.drop(p)
     emitexpr.value(t, b, p, ast.binaryRight(t, id))
     ilist.here(p, skip)
+  } else if (op == "??") {
+    const absent = ilist.label(p)
+    const done = ilist.label(p)
+    emitexpr.value(t, b, p, ast.binaryLeft(t, id))
+    ilist.dup(p)
+    ilist.zero(p, absent)
+    if (typekey.scalar(b.byNode[id].ty)) {
+      emitexpr.raw(p, layout.FIELDS)
+    }
+    ilist.jump(p, done)
+    ilist.here(p, absent)
+    ilist.drop(p)
+    emitexpr.value(t, b, p, ast.binaryRight(t, id))
+    ilist.here(p, done)
   } else {
     const left = ast.binaryLeft(t, id)
     const right = ast.binaryRight(t, id)
     emitexpr.value(t, b, p, left)
     emitexpr.value(t, b, p, right)
-    binary(p, op, b.byNode[right].ty == typekey.NONE ? typekey.NONE : b.byNode[left].ty)
+    const lt = b.byNode[left].ty
+    const rt = b.byNode[right].ty
+    const absent = typekey.absent(lt) ? rt != typekey.NONE : typekey.absent(rt) && lt != typekey.NONE
+    binary(p, op, absent ? typekey.optional(typekey.STRING) : rt == typekey.NONE ? rt : lt)
   }
 }
 
@@ -44,8 +61,8 @@ function binary(mut p: schema.Piece, op: string, ty: string) {
     ilist.swap(p)
     ilist.load(p, slot)
     ilist.call(p, "rt_text.join", 3)
-  } else if (ty == typekey.STRING) {
-    ilist.call(p, "rt_text.compare", 2)
+  } else if (typekey.base(ty) == typekey.STRING) {
+    ilist.call(p, ty == typekey.STRING ? "rt_text.compare" : "rt_text.differ", 2)
     ilist.number(p, 0)
     ilist.binary(p, op)
   } else if (op == "/" && !p.name.startsWith("rt_")) {
