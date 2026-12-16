@@ -257,57 +257,14 @@ function remedy(t: schema.Tree, fn: int, clause: string, word: string): string {
 }
 
 function parts(t: schema.Tree, id: int): int[] {
-  switch (t.nodes[id].tag) {
-    case tag.BLOCK:
-      return t.nodes[id].kids
-    case tag.LET_DECL:
-      return [t.nodes[id].kids[1]]
-    case tag.CONST_DECL:
-      return [t.nodes[id].kids[1]]
-    case tag.ASSIGN:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
-    case tag.IF_STMT:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1], t.nodes[id].kids[2]]
-    case tag.WHILE_STMT:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
-    case tag.FOR_STMT:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1], t.nodes[id].kids[2], t.nodes[id].kids[3]]
-    case tag.FOR_OF:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
-    case tag.SWITCH_STMT:
-      return prepend(t.nodes[id].kids[0], ast.switchStmtCases(t, id))
-    case tag.CASE_STMT:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
-    case tag.RETURN_STMT:
-      return [t.nodes[id].kids[0]]
-    case tag.CALL_STMT:
-      return [t.nodes[id].kids[0]]
-    case tag.FAIL_STMT:
-      return [t.nodes[id].kids[1]]
-    case tag.LIST_LIT:
-      return t.nodes[id].kids
-    case tag.RECORD_LIT:
-      return t.nodes[id].kids
-    case tag.ENTRY:
-      return [t.nodes[id].kids[0]]
-    case tag.TEMPLATE:
-      return t.nodes[id].kids
-    case tag.UNARY:
-      return t.nodes[id].kids
-    case tag.BINARY:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
-    case tag.TERNARY:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1], t.nodes[id].kids[2]]
-    case tag.MEMBER:
-      return [t.nodes[id].kids[0]]
-    case tag.INDEX:
-      return [t.nodes[id].kids[0], t.nodes[id].kids[1]]
-    case tag.CALL:
-      return prepend(t.nodes[id].kids[0], ast.callArguments(t, id))
-    case tag.OPTIONAL_MEMBER:
-      return [t.nodes[id].kids[0]]
+  const node = t.nodes[id]
+  if (node.tag == tag.LET_DECL || node.tag == tag.CONST_DECL || node.tag == tag.FAIL_STMT) {
+    return [node.kids[1]]
   }
-  return t.nodes[id].kids
+  if (node.tag == tag.FOR_OF && node.kids.length > 2) {
+    return node.kids.slice(0, 2)
+  }
+  return node.kids
 }
 
 function spawns(t: schema.Tree, id: int): bool {
@@ -324,12 +281,4 @@ function launched(t: schema.Tree, id: int): int[] {
     kids.push(t.nodes[id].kids[i])
   }
   return kids
-}
-
-function prepend(first: int, rest: int[]): int[] {
-  let joined: int[] = [first]
-  for (const id of rest) {
-    joined.push(id)
-  }
-  return joined
 }

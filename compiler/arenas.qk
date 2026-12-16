@@ -35,21 +35,10 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
 }
 
 function verify(t: schema.Tree, mut b: schema.Table) {
-  let calls: int[] = []
-  let spawning = false
-  for (let id = 0; id < t.nodes.length; id += 1) {
-    if (t.nodes[id].tag == tag.UNARY) {
-      if (t.nodes[id].text == WORD) {
-        calls.push(id)
-      } else if (t.nodes[id].text == "spawn") {
-        spawning = true
-      }
-    }
-  }
-  for (const id of calls) {
+  for (const id of t.arenas) {
     const call = t.nodes[id].kids[0]
     reach(t, b, call, b.byNode[call].ref)
-    b.byNode[id].target = spawning ? "" : RUNTIME
+    b.byNode[id].target = t.spawning ? "" : RUNTIME
   }
 }
 

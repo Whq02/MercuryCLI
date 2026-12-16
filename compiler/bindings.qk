@@ -3,25 +3,22 @@ function collect(mut t: schema.Tree): schema.Table {
   for (const root of t.roots) {
     b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
-  const parsed = t.nodes.length
   note(t, b)
-  for (let id = 0; id < parsed; id += 1) {
-    if (t.nodes[id].tag == tag.FN) {
-      spell(t, b, id, 4, t.nodes[id].kids.length)
-    } else if (t.nodes[id].tag == tag.CATCH) {
-      spell(t, b, id, 0, t.nodes[id].kids.length - 1)
-    }
-  }
   failnames.declare(t, b)
   note(t, b)
   return b
 }
 
-function note(t: schema.Tree, mut b: schema.Table) {
+function note(mut t: schema.Tree, mut b: schema.Table) {
   for (let id = b.byNode.length; id < t.nodes.length; id += 1) {
     b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
-    if (t.nodes[id].tag == tag.FIELD && !b.fields.has(t.nodes[id].text)) {
-      b.fields.set(t.nodes[id].text, b.fields.size + 1)
+    const node = t.nodes[id]
+    if (node.tag == tag.FIELD && !b.fields.has(node.text)) {
+      b.fields.set(node.text, b.fields.size + 1)
+    } else if (node.tag == tag.FN && node.kids.length > 4) {
+      spell(t, b, id, 4, node.kids.length)
+    } else if (node.tag == tag.CATCH && node.kids.length > 1) {
+      spell(t, b, id, 0, node.kids.length - 1)
     }
   }
 }

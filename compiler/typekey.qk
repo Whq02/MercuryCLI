@@ -432,6 +432,11 @@ function primitive(name: string): bool {
   return n == 6 && name == STRING
 }
 
+function labelledType(t: schema.Tree, b: schema.Table, ty: string): int {
+  const decl = b.symbols.get(ty)
+  return decl != null && t.nodes[t.nodes[decl].kids[0]].tag == tag.KIND_TYPE ? decl : -1
+}
+
 function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
   let found: string[] = []
   if (quoted(ty)) {
@@ -455,8 +460,8 @@ function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
     }
     return found
   }
-  const decl = b.symbols.get(ty)
-  if (decl != null && t.nodes[t.nodes[decl].kids[0]].tag == tag.KIND_TYPE) {
+  const decl = labelledType(t, b, ty)
+  if (decl >= 0) {
     for (const arm of ast.typeDeclArms(t, decl)) {
       found.push(t.nodes[arm].text)
     }
@@ -465,7 +470,7 @@ function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
 }
 
 function plain(t: schema.Tree, b: schema.Table, ty: string): string {
-  return quoted(ty) || labels(t, b, ty).length > 0 ? STRING : ty
+  return !primitive(ty) && (quoted(ty) || labelledType(t, b, ty) >= 0) ? STRING : ty
 }
 
 function allows(t: schema.Tree, b: schema.Table, ty: string, label: string): bool {

@@ -4,6 +4,12 @@ function add(mut t: schema.Tree, kind: string, text: string, tok: int, kids: int
     t.arrows.push(id)
   } else if (kind == tag.ARM) {
     t.arms.push(id)
+  } else if (kind == tag.UNARY) {
+    if (text == arenas.WORD) {
+      t.arenas.push(id)
+    } else if (text == "spawn") {
+      t.spawning = true
+    }
   }
   t.nodes.push({ tag: kind, text: text, tok: tok, kids: kids, name: names.span(t, text, 0, text.length) })
   return id
