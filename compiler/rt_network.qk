@@ -12,7 +12,7 @@ function open(h: int, host: int, port: int, limit: int): int {
     return -110
   }
   const fd = rt_os.netOpen(h, host, port, limit < LONGEST ? limit : LONGEST)
-  return fd < 0 ? fd : rt_handles.issue(h, fd)
+  return fd < 0 ? fd : rt_handles.open(h, fd)
 }
 
 function send(h: int, fd: int, bytes: int, limit: int): int {
@@ -70,7 +70,11 @@ function receive(h: int, fd: int, max: int, limit: int): int {
 
 function close(h: int, fd: int): int {
   const native = rt_handles.release(h, fd)
-  return native < 0 ? native : rt_os.netClose(native < LISTENER ? native : native - LISTENER)
+  return native < 0 ? native : shut(native)
+}
+
+function shut(native: int): int {
+  return rt_os.netClose(native < LISTENER ? native : native - LISTENER)
 }
 
 function listen(h: int, host: int, port: int): int {
@@ -81,11 +85,11 @@ function listen(h: int, host: int, port: int): int {
     return -22
   }
   const fd = rt_os.netListen(h, port)
-  return fd < 0 ? fd : rt_handles.issue(h, fd + LISTENER)
+  return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
 }
 
 function accept(h: int, fd: int, limit: int): int {
-  const native = rt_handles.find(h, fd)
+  const native = rt_handles.held(h, fd)
   if (native < LISTENER) {
     return native < 0 ? native : -9
   }
@@ -93,11 +97,11 @@ function accept(h: int, fd: int, limit: int): int {
     return -110
   }
   const peer = rt_os.netAccept(h, native - LISTENER, limit < LONGEST ? limit : LONGEST)
-  return peer < 0 ? peer : rt_handles.issue(h, peer)
+  return peer < 0 ? peer : rt_handles.open(h, peer)
 }
 
 function connection(h: int, fd: int): int {
-  const native = rt_handles.find(h, fd)
+  const native = rt_handles.held(h, fd)
   return native < LISTENER ? native : -9
 }
 

@@ -13,7 +13,9 @@ const SHAPES = 56
 const ATOMIC = 64
 const FAILED = 72
 const DRAWN = 80
-const POOL = 88
+const OPENED = 88
+const POOL = 96
+const INSIDE = 0x100000000
 
 const SERIAL = 8
 const MEMBERS = 16
@@ -276,6 +278,11 @@ function active(h: int): int {
   return state != 0 && load(h + JOURNAL) != 0 && load(state + ATOMIC) == 0 ? 1 : 0
 }
 
+function inside(h: int): int {
+  const state = load(h + STATE)
+  return state != 0 && load(h + JOURNAL) != 0 && load(state + ATOMIC) != 0 ? INSIDE : 0
+}
+
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   if (operation == 25 || active(h) == 0) {
@@ -393,6 +400,7 @@ function inspect(h: int, request: int, name: string): int fails Interrupted {
   }
   if (answer == 0) {
     store(state + ATOMIC, 1)
+    store(state + OPENED, rt_handles.count(h))
   }
   return answer
 }
@@ -404,6 +412,7 @@ function seal(h: int, value: int, heap: int, failed: int): int {
   rt_codec.scan(load(state + DRAWN), load(data + layout.DATA), load(data + layout.LENGTH) * 8)
   store(state + DRAWN, 0)
   rt_journal.conclude(h, rt_codec.bytes(h, data))
+  rt_handles.closeFrom(h, load(state + OPENED))
   store(state + ATOMIC, 0)
   return value
 }

@@ -11,6 +11,10 @@ function issue(h: int, native: int): int {
   return load(table + layout.LENGTH)
 }
 
+function open(h: int, native: int): int {
+  return issue(h, native) + rt_job.inside(h)
+}
+
 function retire(h: int, id: int): int {
   const next = issue(h, RETIRED)
   return next == id ? 0 : CLOSED
@@ -24,10 +28,35 @@ function find(h: int, id: int): int {
   return load(load(table + layout.DATA) + id * 8 - 8)
 }
 
+function held(h: int, id: int): int {
+  return find(h, id - rt_job.inside(h))
+}
+
 function release(h: int, id: int): int {
-  const native = find(h, id)
+  const index = id - rt_job.inside(h)
+  const native = find(h, index)
   if (native >= 0) {
-    store(load(load(rt_job.handles(h)) + layout.DATA) + id * 8 - 8, CLOSED)
+    store(load(load(rt_job.handles(h)) + layout.DATA) + index * 8 - 8, CLOSED)
   }
   return native
+}
+
+function count(h: int): int {
+  const table = load(rt_job.handles(h))
+  return table == 0 ? 0 : load(table + layout.LENGTH)
+}
+
+function closeFrom(h: int, first: int): int {
+  const table = load(rt_job.handles(h))
+  if (table != 0) {
+    const data = load(table + layout.DATA)
+    for (let i = first; i < load(table + layout.LENGTH); i += 1) {
+      const native = load(data + i * 8)
+      if (native >= 0) {
+        store(data + i * 8, CLOSED)
+        rt_network.shut(native)
+      }
+    }
+  }
+  return 0
 }
