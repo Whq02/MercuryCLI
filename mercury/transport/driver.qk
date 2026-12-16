@@ -88,15 +88,15 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   switch (target.wire) {
     case "anthropic":
       wired.set("anthropic-version", VERSION)
-      body = anthropic.body(request)
+      body = permits(target, request.effort) ? anthropic.body(request) : null
     case "responses":
       body = responses.body(request, target.variant)
     case "completions":
       body = completions.body(request, target.variant)
     case "generatecontent":
-      body = generatecontent.body(request)
+      body = permits(target, request.effort) ? generatecontent.body(request) : null
     case "interactions":
-      body = interactions.body(request)
+      body = permits(target, request.effort) ? interactions.body(request) : null
     case "ollamachat":
       body = ollamachat.body(request)
     case "connectwire":
@@ -128,6 +128,10 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs, fresh.slice(0, 192))
   }
   return s
+}
+
+function permits(target: route.Target, effort: string): bool {
+  return effort == "" || (completions.known(completions.EFFORTS, effort) && completions.has(target.variant, effort))
 }
 
 function same(a: route.Target | null, b: route.Target): bool {
