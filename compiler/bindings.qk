@@ -79,17 +79,33 @@ function home(t: schema.Tree, s: schema.Scope, id: int): string {
 }
 
 function namespace(t: schema.Tree, word: string): string {
-  for (const source of t.files) {
-    if (source.name == word) {
-      return word
+  let low = 0
+  let high = t.files.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (t.files[middle].name < word) {
+      low = middle + 1
+    } else {
+      high = middle
     }
   }
+  if (low < t.files.length && t.files[low].name == word) {
+    return word
+  }
   let folded = ""
+  let capital = false
+  for (let i = 0; i < word.length && !capital; i += 1) {
+    const c = word.charCodeAt(i)
+    capital = c >= 65 && c <= 90
+  }
+  if (!capital) {
+    return ""
+  }
   for (let i = 0; i < word.length; i += 1) {
     const c = word.charCodeAt(i)
     folded = folded + String.fromCharCode(c >= 65 && c <= 90 ? c + 32 : c)
   }
-  return folded == word ? "" : namespace(t, folded)
+  return namespace(t, folded)
 }
 
 function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
