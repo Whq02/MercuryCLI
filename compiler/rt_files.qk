@@ -74,6 +74,24 @@ function program(h: int, path: int, list: int): int {
   return !rt_fileops.plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? REFUSED : publish(h, path, 0x1ed, load(list + layout.DATA), load(list + layout.LENGTH), 1)
 }
 
+function image(h: int, path: int, list: int, size: int): int {
+  const count = (size + 3) >> 2
+  if (size < 0 || count > load(list + layout.LENGTH) || !rt_fileops.plain(path) || !rt_ospath.abroad(h, path, false)) {
+    return rt_fail.stop(5)
+  }
+  const words = load(list + layout.DATA)
+  const buffer = rt_heap.alloc(h, 4 * count + 8)
+  let i = 0
+  while (i + 2 <= count) {
+    store(buffer + 4 * i, (load(words + 8 * i) & 0xffffffff) | load(words + 8 * i + 8) << 32)
+    i += 2
+  }
+  if (i < count) {
+    store(buffer + 4 * i, load(words + 8 * i))
+  }
+  return publish(h, path, 0x1ed, buffer, size, 2) < 0 ? rt_fail.stop(5) : 0
+}
+
 function publish(h: int, path: int, bits: int, from: int, size: int, form: int): int {
   const raw = path + layout.TEXT
   let cut = load(path + layout.LENGTH)
