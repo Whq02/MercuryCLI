@@ -190,6 +190,16 @@ function armsOf(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int[]
 }
 
 function holder(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
+  const arm = held(t, b, expected, actual)
+  if (arm >= 0) {
+    for (const field of ast.armFields(t, arm)) {
+      b.byNode[field].used = true
+    }
+  }
+  return arm
+}
+
+function held(t: schema.Tree, b: schema.Table, expected: string, actual: string): int {
   const decl = b.symbols.get(typekey.base(expected))
   if (decl == null) {
     return -1
@@ -200,13 +210,61 @@ function holder(t: schema.Tree, mut b: schema.Table, expected: string, actual: s
     if (fields.length == 2 && t.nodes[fields[1]].text == label && b.byNode[fields[1]].ty == actual) {
       const kind = ast.fieldTypeNode(t, fields[0])
       if (t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == label) {
-        b.byNode[fields[0]].used = true
-        b.byNode[fields[1]].used = true
         return arm
       }
     }
   }
-  return typekey.plain(t, b, actual) == actual ? -1 : holder(t, b, expected, typekey.STRING)
+  return typekey.plain(t, b, actual) == actual ? -1 : held(t, b, expected, typekey.STRING)
+}
+
+function copy(t: schema.Tree, mut b: schema.Table, expected: string, actual: string): int {
+  const arm = copied(t, b, expected, actual, [])
+  if (arm >= 0) {
+    const from = ast.armFields(t, only(t, b, actual))
+    for (const field of ast.armFields(t, arm)) {
+      const had = find(t, from, t.nodes[field].text)
+      b.byNode[field].used = true
+      b.byNode[had].used = true
+      holder(t, b, b.byNode[field].ty, b.byNode[had].ty)
+      copy(t, b, b.byNode[field].ty, b.byNode[had].ty)
+    }
+  }
+  return arm
+}
+
+function copied(t: schema.Tree, b: schema.Table, expected: string, actual: string, seen: int[]): int {
+  const arm = only(t, b, typekey.base(expected))
+  const from = only(t, b, actual)
+  if (arm < 0 || from < 0 || arm == from || ast.armFields(t, arm).length != ast.armFields(t, from).length) {
+    return -1
+  }
+  for (const other of seen) {
+    if (other == arm) {
+      return -1
+    }
+  }
+  let path = seen
+  path.push(arm)
+  for (const field of ast.armFields(t, arm)) {
+    const had = find(t, ast.armFields(t, from), t.nodes[field].text)
+    if (had < 0 || !fits(t, b, b.byNode[had].ty, b.byNode[field].ty, path)) {
+      return -1
+    }
+  }
+  return arm
+}
+
+function fits(t: schema.Tree, b: schema.Table, actual: string, expected: string, seen: int[]): bool {
+  return actual == expected || typekey.optional(actual) == expected || typekey.base(expected) == typekey.plain(t, b, actual) || held(t, b, expected, actual) >= 0 || copied(t, b, expected, actual, seen) >= 0
+}
+
+function only(t: schema.Tree, b: schema.Table, ty: string): int {
+  const decl = b.symbols.get(ty)
+  if (decl == null) {
+    return -1
+  }
+  const arms = ast.typeDeclArms(t, decl)
+  return arms.length == 1 && t.nodes[arms[0]].tag == tag.ARM ? arms[0] : -1
 }
 
 function spells(t: schema.Tree, label: int, value: int): bool {

@@ -44,6 +44,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     box(p)
   } else if (convert == builtin.UNBOX) {
     raw(p, layout.FIELDS)
+  } else if (convert == builtin.COPY) {
+    copy(t, b, p, b.byNode[id].ty, b.byNode[id].slot)
   }
   if (arm >= 0) {
     shared(p, b.byNode[id].ty)
@@ -63,6 +65,42 @@ function wrap(t: schema.Tree, mut p: schema.Piece, arm: int) {
   ilist.dup(p)
   ilist.number(p, layout.FIELDS + 8)
   ilist.binary(p, "+")
+}
+
+function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: string, arm: int) {
+  const source = ilist.temp(p)
+  ilist.save(p, source)
+  ilist.heap(p)
+  ilist.shape(p, arm)
+  ilist.call(p, "rt_record.make", 2)
+  const from = ast.armFields(t, records.only(t, b, actual))
+  for (const field of ast.armFields(t, arm)) {
+    const key = b.fields.get(t.nodes[field].text)
+    if (key != null) {
+      const have = b.byNode[records.find(t, from, t.nodes[field].text)].ty
+      const want = b.byNode[field].ty
+      const held = have == want ? -1 : records.held(t, b, want, have)
+      const into = have == want || held >= 0 ? -1 : records.copied(t, b, want, have, [])
+      ilist.dup(p)
+      ilist.number(p, key)
+      if (held >= 0) {
+        wrap(t, p, held)
+      }
+      ilist.load(p, source)
+      ilist.number(p, key)
+      ilist.call(p, "rt_record.get", 2)
+      if (held >= 0) {
+        shared(p, have)
+        ilist.put(p)
+      } else if (into >= 0) {
+        copy(t, b, p, have, into)
+      } else if (typekey.scalar(have) && typekey.optional(have) == want) {
+        box(p)
+      }
+      ilist.call(p, "rt_record.set", 3)
+      ilist.drop(p)
+    }
+  }
 }
 
 function shared(mut p: schema.Piece, ty: string) {

@@ -84,6 +84,12 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
     b.byNode[id].convert = b.byNode[id].convert == builtin.UNBOX ? builtin.UNBOX : builtin.WRAP
     return true
   }
+  const into = records.copy(t, b, expected, actual)
+  if (into >= 0) {
+    b.byNode[id].slot = into
+    b.byNode[id].convert = builtin.COPY
+    return true
+  }
   diag.reject(t, b, id, `use ${expected} here, not ${actual}`)
   return false
 }
@@ -118,7 +124,7 @@ function listed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       if (ty == typekey.VOID) {
         diag.reject(t, b, item, "put a value here, not a call that returns nothing")
       }
-      wanted = typekey.list(ty)
+      wanted = ty == "" ? "" : typekey.list(ty)
     }
   }
   if (wanted == "") {
