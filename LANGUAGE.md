@@ -63,8 +63,7 @@ function count(mut seen: Map<string, int>, word: string) {
 }
 
 function main(args: string[]): int uses files, screen {
-  const src = files.read(args[0])
-  if (src == null) {
+  const src = files.read(args[0]) catch {
     screen.error(`cannot read ${args[0]}`)
     return 1
   }
