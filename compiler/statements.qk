@@ -4,9 +4,13 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   for (let i = 0; i < b.functions.length; i += 1) {
     const id = b.functions[i]
     if (b.error == "") {
+      const count = b.locals.length
       let s = scopes.begin(t, b, id)
       const body = t.nodes[id].kids[3]
       const out = walk(t, b, s, body)
+      if (b.locals.length > count && b.error == "") {
+        b.locals = remaining(t, b)
+      }
       if (b.error != "" && b.pending.length > 0) {
         b.needed = b.pending
         b.pending = []
@@ -598,4 +602,49 @@ function meld(joined: Map<int, string> | null, bits: int, path: Map<int, string>
     }
   }
   return both
+}
+
+function remaining(t: schema.Tree, b: schema.Table): int[] {
+  const root: string | null = b.mains.length > 0 ? folder(t.files[syntax.unit(t, t.nodes[b.mains[0]].tok)].path) : null
+  let best = -1
+  for (const id of b.locals) {
+    const n = t.nodes[id]
+    if (n.used || n.text.startsWith("[") || best >= 0 && n.tok >= t.nodes[best].tok) {
+      continue
+    }
+    const file = t.files[syntax.unit(t, n.tok)]
+    if (file.supplied) {
+      const dir = folder(file.path)
+      if (root == null || (root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root))) {
+        best = id
+      }
+    }
+  }
+  return best < 0 ? [] : [best]
+}
+
+function finish(mut t: schema.Tree, mut b: schema.Table) {
+  const id = b.locals[0]
+  const n = t.nodes[id]
+  const kind = n.tag == tag.PARAM || n.tag == tag.MUT_PARAM ? "parameter" : "local"
+  diag.reject(t, b, id, `remove unused ${kind} ${n.text}`)
+}
+
+function folder(path: string): string {
+  let parts: string[] = []
+  let at = 0
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] == "/" || path[i] == "\\") {
+      const part = path.slice(at, i)
+      if (part == ".." && parts.length > 0 && parts[parts.length - 1] != "..") {
+        if (parts[parts.length - 1] != "") {
+          parts.pop()
+        }
+      } else if (i == 0 || part != "" && part != ".") {
+        parts.push(part)
+      }
+      at = i + 1
+    }
+  }
+  return parts.length == 0 ? "" : parts.join("/") + "/"
 }

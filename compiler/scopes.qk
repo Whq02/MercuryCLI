@@ -34,6 +34,13 @@ function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   t.nodes[s.fn].slot += 1
 }
 
+function read(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  t.nodes[id].used = true
+  while (b.locals.length > 0 && t.nodes[b.locals[b.locals.length - 1]].used) {
+    b.locals.pop()
+  }
+}
+
 function add(mut t: schema.Tree, mut s: schema.Scope, word: int, decl: int) {
   const at = s.top * 2
   if (at < t.chain.length) {

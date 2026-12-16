@@ -67,7 +67,7 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {
       t.nodes[id].ref = found
       if (op != "=" || kind == tag.MUT_PARAM) {
-        unused.read(t, b, found)
+        scopes.read(t, b, found)
       }
       t.nodes[id].ty = t.nodes[found].ty
       if (!whole) {

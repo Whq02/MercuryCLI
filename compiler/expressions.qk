@@ -8,7 +8,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       } else {
         t.nodes[id].ref = local
         if (!t.nodes[local].used) {
-          unused.read(t, b, local)
+          scopes.read(t, b, local)
         }
         actual = t.nodes[local].ty
       }

@@ -73,8 +73,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     times.mark(timing, "secrecy")
   }
   if (b.error == "" && b.locals.length > 0) {
-    unused.check(tree, b)
-    times.mark(timing, "unused")
+    statements.finish(tree, b)
   }
   let lowered = program
   if (b.error == "") {
