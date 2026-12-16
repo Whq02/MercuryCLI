@@ -1,27 +1,35 @@
 function choose(model: string): route.Target | null {
   const id = model.toLowerCase()
+  let variant = ""
   switch (id) {
     case "gpt-6-astra":
     case "gpt-6.2-astra":
     case "gpt-6.3-astra":
     case "gpt-6.1-sol":
     case "gpt-6.2-sol":
+      variant = "low+medium+high+xhigh+max"
     case "gpt-6.1-terra":
     case "gpt-6-sol":
     case "gpt-6-luna":
     case "gpt-5.6-sol":
     case "gpt-5.6-terra":
     case "gpt-5.6-luna":
+      variant = "none+low+medium+high+xhigh+max"
+    case "gpt-5.2":
+      variant = "none+low+medium+high+xhigh"
+    case "gpt-5.2-pro":
+      variant = "medium+high+xhigh"
     case "gpt-5.5":
+    case "gpt-5.5-pro":
     case "gpt-5.4":
     case "gpt-5.4-mini":
     case "gpt-5.4-nano":
-    case "gpt-5.2":
-    case "gpt-5.2-pro":
-    case "gpt-5.5-pro":
     case "gpt-5.6-cyber":
     case "gpt-6-cyber":
-      return { family: "openai", wire: "responses", host: "api.openai.com", port: 443, path: "/v1/responses", model: id, auth: "bearer", variant: "" }
+      variant = "noeffort"
   }
-  return null
+  if (variant == "") {
+    return null
+  }
+  return { family: "openai", wire: "responses", host: "api.openai.com", port: 443, path: "/v1/responses", model: id, auth: "bearer", variant: variant }
 }
