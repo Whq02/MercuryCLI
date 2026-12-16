@@ -1,0 +1,235 @@
+type Request = { method: string, url: string, headers?: Map<string, string>, body?: string, timeout?: int, timeoutMs?: int }
+
+type Response = { status: int, headers: Map<string, string>, body: string }
+
+type Stream = { status: int, headers: Map<string, string>, lines: Lines }
+
+type Lines =
+  | { kind: "secure", tls: secureio.Connection, cut: linecut.Cut, fd: int, limit: int, ended: bool }
+  | { kind: "plain", loop: loophttp.Connection, cut: linecut.Cut, fd: int, limit: int, ended: bool }
+
+type Target = { secure: bool, host: string, port: int, path: string }
+
+const LIMIT = 300000
+const CONNECT = 30000
+const FRESH = 192
+
+door function request(r: Request): Response uses network, clock, files, secrets fails Unreachable | TimedOut | Untrusted | Closed {
+  const at = target(r.url)
+  let lines = open(at, r, at.secure ? secrets.random(FRESH) : [], true)
+  let parts: string[] = []
+  while (!lines.ended) {
+    const got = pull(lines)
+    if (got.length > 0) {
+      parts.push(String.fromCharCode(...got))
+    }
+  }
+  return { status: code(lines), headers: heads(lines), body: parts.join("") }
+}
+
+function get(url: string): Response uses network, clock, files, secrets fails Unreachable | TimedOut | Untrusted | Closed {
+  return request({ method: "GET", url })
+}
+
+function stream(r: Request, fresh: int[]): Stream uses network, clock, files fails Unreachable | TimedOut | Untrusted | Closed {
+  let lines = open(target(r.url), r, fresh, false)
+  while (!lines.ended && code(lines) == 0) {
+    const got = pull(lines)
+    if (got.length > 0) {
+      let cut = lines.cut
+      linecut.add(cut, got)
+      lines.cut = cut
+    }
+  }
+  return { status: code(lines), headers: heads(lines), lines }
+}
+
+function next(mut lines: Lines): string | null uses network, clock fails TimedOut | Closed {
+  let cut = lines.cut
+  let line = linecut.take(cut)
+  while (line == null && !lines.ended) {
+    const got = pull(lines)
+    if (got.length > 0) {
+      if (!linecut.add(cut, got)) {
+        stop(lines)
+        fail Closed { fd: lines.fd }
+      }
+      line = linecut.take(cut)
+    }
+  }
+  if (line == null) {
+    line = linecut.rest(cut)
+  }
+  lines.cut = cut
+  return line
+}
+
+function stop(mut lines: Lines) uses network {
+  lines.ended = true
+  if (lines.kind == "plain") {
+    let c = lines.loop
+    loophttp.close(c)
+    lines.loop = c
+  } else {
+    let c = lines.tls
+    secureio.close(c)
+    lines.tls = c
+  }
+}
+
+function open(at: Target, r: Request, fresh: int[], whole: bool): Lines uses network, clock, files fails Unreachable | TimedOut | Untrusted | Closed {
+  const limit = timeout(r)
+  const connect = limit < CONNECT ? limit : CONNECT
+  let headers: Map<string, string> = new Map()
+  const given = r.headers
+  if (given != null) {
+    headers = given
+  }
+  let body = ""
+  const sent = r.body
+  if (sent != null) {
+    body = sent
+  }
+  if (!at.secure) {
+    if (httpwire.local(at.port, r.method, at.path, headers, body) == null) {
+      fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
+    }
+    let c = loophttp.request(at.port, r.method, at.path, headers, body, limit)
+    c.raw = true
+    if (whole) {
+      c.deadline = c.began + limit
+    }
+    failed(c.fault, at.host, c.error, c.fd, connect)
+    return { kind: "plain", loop: c, cut: linecut.start(), fd: c.fd, limit, ended: false }
+  }
+  const message = httpwire.frame(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers, body)
+  if (message == null) {
+    fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
+  }
+  let c = secureio.connect(at.host, at.port, message, limit, fresh)
+  c.raw = true
+  if (whole) {
+    c.deadline = c.began + limit
+  }
+  failed(c.fault, at.host, c.error, c.fd, connect)
+  return { kind: "secure", tls: c, cut: linecut.start(), fd: c.fd, limit, ended: false }
+}
+
+function pull(mut lines: Lines): int[] uses network, clock fails TimedOut | Closed {
+  let got: int[] = []
+  let fault = ""
+  if (lines.kind == "plain") {
+    let c = lines.loop
+    got = loophttp.next(c)
+    lines.loop = c
+    lines.ended = c.done
+    fault = c.fault
+  } else {
+    let c = lines.tls
+    got = secureio.next(c)
+    lines.tls = c
+    lines.ended = c.done
+    fault = c.fault
+  }
+  if (fault == "timeout") {
+    fail TimedOut { ms: lines.limit }
+  }
+  if (fault != "") {
+    fail Closed { fd: lines.fd }
+  }
+  return got
+}
+
+function failed(fault: string, host: string, reason: string, fd: int, connect: int) fails Unreachable | TimedOut | Untrusted | Closed {
+  if (fault == "timeout") {
+    fail TimedOut { ms: connect }
+  }
+  if (fault == "untrusted") {
+    fail Untrusted { host, reason }
+  }
+  if (fault == "closed") {
+    fail Closed { fd }
+  }
+  if (fault != "") {
+    fail Unreachable { host }
+  }
+}
+
+function code(lines: Lines): int {
+  return lines.kind == "plain" ? lines.loop.http.code : lines.tls.http.code
+}
+
+function heads(lines: Lines): Map<string, string> {
+  return lines.kind == "plain" ? lines.loop.http.headers : lines.tls.http.headers
+}
+
+function target(url: string): Target fails Unreachable | Untrusted {
+  const scheme = url.slice(0, 8).toLowerCase()
+  const secure = scheme == "https://"
+  if (!secure && !scheme.startsWith("http://")) {
+    fail Unreachable { host: url }
+  }
+  const from = secure ? 8 : 7
+  let end = from
+  while (end < url.length && url[end] != "/" && url[end] != "?" && url[end] != "#") {
+    end += 1
+  }
+  const authority = url.slice(from, end)
+  const colon = authority.indexOf(":")
+  const named = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
+  const port = colon < 0 ? (secure ? 443 : 80) : number(authority.slice(colon + 1, authority.length))
+  if (port < 1 || port > 65535) {
+    fail Unreachable { host: authority }
+  }
+  const host = !secure && named == "localhost" ? "127.0.0.1" : named
+  if (!secure && host != "127.0.0.1") {
+    fail Untrusted { host, reason: "plain http reaches only this machine" }
+  }
+  const canonical = secure ? certnames.host(host) : host
+  if (canonical == null) {
+    fail Unreachable { host: authority }
+  }
+  if (canonical != host) {
+    fail Unreachable { host: authority }
+  }
+  let path = url.slice(end, url.length)
+  const mark = path.indexOf("#")
+  if (mark >= 0) {
+    path = path.slice(0, mark)
+  }
+  if (!path.startsWith("/")) {
+    path = "/" + path
+  }
+  return { secure, host, port, path }
+}
+
+function refusal(method: string, path: string): string {
+  return `HTTP/1.1 cannot carry this ${method} ${path}: use GET or POST, no body on GET, and leave Host, Content-Length, Transfer-Encoding, Connection and credentials for this machine to the library`
+}
+
+function timeout(r: Request): int {
+  let limit = LIMIT
+  const ms = r.timeoutMs
+  const given = r.timeout
+  if (ms != null) {
+    limit = ms
+  } else if (given != null) {
+    limit = given
+  }
+  return limit < 1 ? 1 : limit
+}
+
+function number(digits: string): int {
+  if (digits.length == 0 || digits.length > 5) {
+    return -1
+  }
+  let n = 0
+  for (let i = 0; i < digits.length; i += 1) {
+    const c = digits.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return -1
+    }
+    n = n * 10 + c - 48
+  }
+  return n
+}
