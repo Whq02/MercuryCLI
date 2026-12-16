@@ -15,12 +15,23 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]): 
   if (codes.size == 0) {
     return false
   }
+  let index: Map<string, int> = new Map()
+  for (let i = 0; i < functions.length; i += 1) {
+    index.set(functions[i].name, i)
+  }
+  let on: bool[] = []
+  let calls: int[][] = []
+  for (const p of functions) {
+    on.push(codes.has(p.name))
+    calls.push(on[on.length - 1] || p.name.startsWith("rt_") ? [] : waits(p, codes, index))
+  }
   let grew = true
   while (grew) {
     grew = false
-    for (const each of functions) {
-      if (!codes.has(each.name) && !each.name.startsWith("rt_") && waits(each, codes)) {
-        codes.set(each.name, codes.size)
+    for (let i = 0; i < functions.length; i += 1) {
+      if (!on[i] && coded(calls[i], on)) {
+        codes.set(functions[i].name, codes.size)
+        on[i] = true
         grew = true
       }
     }
@@ -38,10 +49,8 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]): 
   functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
   for (let i = 0; i < functions.length; i += 1) {
     for (let k = 0; k < functions[i].ops.length; k += 1) {
-      const op = functions[i].ops[k]
-      const routed = target(op.code, op.text)
-      if (routed != op.text) {
-        functions[i].ops[k].text = routed
+      if (functions[i].ops[k].code == opcode.CALL && functions[i].ops[k].text == "rt_door.call") {
+        functions[i].ops[k].text = "rt_job.door"
       }
     }
   }
@@ -52,9 +61,25 @@ function target(code: int, text: string): string {
   return code == opcode.CALL && text == "rt_door.call" ? "rt_job.door" : text
 }
 
-function waits(p: schema.Piece, codes: Map<string, int>): bool {
+function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {
+  let out: int[] = []
   for (const op of p.ops) {
     if (op.code == opcode.SPAWN || op.code == opcode.NAMED || op.code == opcode.AWAIT || op.code == opcode.CALL && (op.text == "rt_door.call" || codes.has(op.text))) {
+      return [-1]
+    }
+    if (op.code == opcode.CALL) {
+      const to = index.get(op.text)
+      if (to != null) {
+        out.push(to)
+      }
+    }
+  }
+  return out
+}
+
+function coded(calls: int[], on: bool[]): bool {
+  for (const k of calls) {
+    if (k < 0 || on[k]) {
       return true
     }
   }
