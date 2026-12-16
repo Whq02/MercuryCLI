@@ -43,6 +43,7 @@
   #2e expect #64616572 take [ &rtread R ] #6574697277 take [ &rtwrite R ]
   #676f6c61746163 take [ &rtcatalog R ]
   #746567726174 take [ &rttarget R ]
+  #6567616d69 take [ &rtimage R ]
   name q #6f72506574697277 = #0 = [ #23 fail ] &rtprogram R
  ]
  @k #6e6565726373 = [ #2e expect #746e697270 take [ &rtprint R ] #726f727265 expect &rterror R ]

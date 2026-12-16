@@ -408,6 +408,14 @@
 
 :rtwrite #1a4 rtoutput ;
 :rtprogram #1ed rtoutput ;
+:rtimage
+ rtvalue !n !a rtpath #1ed osmake !f @f #ffffffffffffffff = [ #1 rtstart ]
+ @a rtvalue !c @c #2 < rtalloc !b
+ ( @c [ @c #1 - !c @a rtdata @c #3 < + q rtvalue @b @c #2 < + v #1 | #0 ] )
+ @f @b @n rtsend
+ @f #1ed osmode #ffffffffffffffff = [ #1 rtstart ]
+ @f osclose #0
+;
 :rtcatalog #0 #0 rtstring ;
 :rttarget
  #10 rtalloc !p @p @p osname rtstring
