@@ -13,7 +13,7 @@ const LOST = -0x10000000000
 const SAVED = 0x100000
 const LATE = 0x200000
 
-type Stack = { items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
+type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
@@ -134,7 +134,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
-  let s: Stack = { items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  let s: Stack = { name: p.name, items: [], held: 0, wide: [], modes: [], homes: [], pinned: 0xff00, fixed: 0xff00, top: 0, kept: 0, made: 0, above: p.argc > 8 ? p.argc : 0, frame: 0, depth: 0, base: framed ? 29 : 31, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
   let leaf = true
@@ -348,6 +348,7 @@ function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
   }
   let r = 0
   while (r < 7 && ((used >> r) & 1) != 0) { r += 1 }
+  if (((used >> r) & 1) != 0 && a.error == "") { a.error = `arm64: every scratch register is in use in ${s.name}` }
   return r
 }
 
