@@ -15,9 +15,9 @@ function doors(t: schema.Tree, mut b: schema.Table, fn: int) {
   for (const id of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
     const name = t.nodes[id].text
     if (name != FILES && name != SCREEN) {
-      diag.reject(t, b, id, `drop ${name}: the doors are files and screen`)
+      diag.reject(t, b, id, `drop ${name} from uses: the doors are files and screen`)
     } else if (seen.has(name)) {
-      diag.reject(t, b, id, `name ${name} once after needs`)
+      diag.reject(t, b, id, `name ${name} once after uses`)
     }
     seen.set(name, true)
   }
@@ -69,12 +69,17 @@ function doorFor(target: string): string {
 }
 
 function demand(t: schema.Tree, mut b: schema.Table, fn: int, id: int, door: string) {
-  for (const named of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
+  const declared = ast.doorsDoorNames(t, ast.fnDoors(t, fn))
+  for (const named of declared) {
     if (t.nodes[named].text == door) {
       return
     }
   }
-  diag.reject(t, b, id, `add ${door} to the needs of ${t.nodes[fn].text}`)
+  if (declared.length == 0) {
+    diag.reject(t, b, id, `add uses ${door} to ${t.nodes[fn].text}`)
+  } else {
+    diag.reject(t, b, id, `add ${door} after uses in ${t.nodes[fn].text}`)
+  }
 }
 
 function parts(t: schema.Tree, id: int): int[] {
