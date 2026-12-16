@@ -4,7 +4,7 @@ const PIECE = 65536
 
 type Answer = { status: int, retry: string, body: string, fault: string }
 
-type Picture = { encoded: string, url: string, revised: string, said: string }
+type Picture = { encoded: string, url: string, file: string, revised: string, said: string }
 
 function tool(): dialog.Tool {
   return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it as a new file in the project. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
@@ -17,6 +17,7 @@ function roads(): string[][] {
     ["xai", "xai", "api.x.ai", "/v1/images/generations", "grok-imagine-image-2.0", "bearer"],
     ["together", "together", "api.together.ai", "/v1/images/generations", "black-forest-labs/FLUX.2-dev", "bearer"],
     ["minimax", "minimax", "api.minimax.io", "/v1/images/generations", "MiniMax-H3-Image", "bearer"],
+    ["mistral", "conversations", "api.mistral.ai", "/v1/conversations", "mistral-medium-latest", "bearer"],
     ["gemini", "interactions", "generativelanguage.googleapis.com", "/v1beta/interactions", "gemini-nano-banana-3", "x-goog-api-key"],
     ["qwen", "dashscope", "dashscope-intl.aliyuncs.com", "/api/v1/services/aigc/multimodal-generation/generation", "qwen-image-2.0", "bearer"],
     ["qwen", "dashscope", "dashscope.aliyuncs.com", "/api/v1/services/aigc/multimodal-generation/generation", "qwen-image-2.0", "bearer"]]
@@ -59,7 +60,7 @@ function drawn(wire: string): string[] {
   if (wire == "xai") {
     return ["jpeg"]
   }
-  if (wire == "dashscope") {
+  if (wire == "dashscope" || wire == "conversations") {
     return ["png"]
   }
   if (wire == "together" || wire == "interactions") {
@@ -80,6 +81,8 @@ function body(target: route.Target, prompt: string, kind: string): string {
       return `{"model":${model},"prompt":${words},"n":1,"size":"1024x1024","output_format":"${kind}","response_format":"b64_json"}`
     case "interactions":
       return `{"model":${model},"input":[{"type":"text","text":${words}}],"response_format":{"type":"image","mime_type":"image/${kind}","aspect_ratio":"1:1"}}`
+    case "conversations":
+      return `{"model":${model},"inputs":${words},"tools":[{"type":"image_generation"}],"completion_args":{"tool_choice":"any"},"store":false}`
     case "dashscope":
       return `{"model":${model},"input":{"messages":[{"role":"user","content":[{"text":${words}}]}]},"parameters":{"size":"1024*1024","watermark":false}}`
   }
@@ -114,11 +117,11 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   }
   screen.error(`image: ${target.model} at ${target.host}, ${kind}`)
   const sent = body(target, prompt, kind)
-  const answer = target.auth == "none" ? nearby(target, sent) : remote(target, sent)
+  const answer = target.auth == "none" ? nearby(target, sent) : remote(target, "POST", target.path, sent)
   const reply = wirecore.parse(checked(answer))
-  const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : listed(reply)
+  const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : target.wire == "conversations" ? talked(reply) : listed(reply)
   const bytes = wirebase64.decode(picture.encoded)
-  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(picture.url) : ""
+  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(picture.url) : picture.file != "" ? checked(remote(target, "GET", `/v1/files/${picture.file}/content`, "")) : ""
   if (data == "") {
     fail tools.Refused { why: `The provider's answer held no image.${picture.said} No image was saved.` }
   }
@@ -162,9 +165,9 @@ function quoted(words: string): string {
 function listed(reply: json.Value): Picture {
   const items = wirecore.list(reply, "data")
   if (items.length == 0) {
-    return { encoded: "", url: "", revised: "", said: "" }
+    return { encoded: "", url: "", file: "", revised: "", said: "" }
   }
-  return { encoded: wirecore.text(items[0], "b64_json"), url: "", revised: wirecore.text(items[0], "revised_prompt"), said: said(wirecore.at(items[0], "error")) }
+  return { encoded: wirecore.text(items[0], "b64_json"), url: "", file: "", revised: wirecore.text(items[0], "revised_prompt"), said: said(wirecore.at(items[0], "error")) }
 }
 
 function stepped(reply: json.Value): Picture {
@@ -173,13 +176,39 @@ function stepped(reply: json.Value): Picture {
     if (wirecore.text(step, "type") == "model_output") {
       for (const block of wirecore.list(step, "content")) {
         if (wirecore.text(block, "type") == "image") {
-          return { encoded: wirecore.text(block, "data"), url: "", revised: "", said: "" }
+          return { encoded: wirecore.text(block, "data"), url: "", file: "", revised: "", said: "" }
         }
         words += wirecore.text(block, "text")
       }
     }
   }
-  return { encoded: "", url: "", revised: "", said: quoted(words) }
+  return { encoded: "", url: "", file: "", revised: "", said: quoted(words) }
+}
+
+function talked(reply: json.Value): Picture {
+  let words = ""
+  for (const entry of wirecore.list(reply, "outputs")) {
+    if (wirecore.text(entry, "type") == "message.output") {
+      for (const chunk of wirecore.list(entry, "content")) {
+        const file = wirecore.text(chunk, "file_id")
+        if (wirecore.text(chunk, "type") == "tool_file" && named(file)) {
+          return { encoded: "", url: "", file: file, revised: "", said: "" }
+        }
+        words += wirecore.text(chunk, "text")
+      }
+    }
+  }
+  return { encoded: "", url: "", file: "", revised: "", said: quoted(words.trim()) }
+}
+
+function named(file: string): bool {
+  for (let i = 0; i < file.length; i += 1) {
+    const c = file.charCodeAt(i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45)) {
+      return false
+    }
+  }
+  return file.length > 0
 }
 
 function chosen(reply: json.Value): Picture {
@@ -188,11 +217,11 @@ function chosen(reply: json.Value): Picture {
     for (const part of wirecore.list(wirecore.at(choices[0], "message"), "content")) {
       const url = wirecore.text(part, "image")
       if (url != "") {
-        return { encoded: "", url: url, revised: "", said: "" }
+        return { encoded: "", url: url, file: "", revised: "", said: "" }
       }
     }
   }
-  return { encoded: "", url: "", revised: "", said: said(reply) }
+  return { encoded: "", url: "", file: "", revised: "", said: said(reply) }
 }
 
 function joined(bytes: int[]): string {
@@ -233,7 +262,7 @@ function nearby(target: route.Target, sent: string): Answer uses network {
   return { status: c.http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > LARGEST ? "the answer is larger than 64 MiB" : c.fault == "" ? "" : c.error }
 }
 
-door function remote(target: route.Target, sent: string): Answer uses network, secrets fails tools.Refused {
+door function remote(target: route.Target, method: string, path: string, sent: string): Answer uses network, secrets fails tools.Refused {
   const id = route.account(target)
   if (id == null) {
     fail tools.Refused { why: `Mercury keeps no sign-in for ${target.host}.` }
@@ -250,7 +279,7 @@ door function remote(target: route.Target, sent: string): Answer uses network, s
   } catch (e: provider.Unsigned) {
     fail tools.Refused { why: e.why }
   }
-  let c = secureio.request(target.host, "POST", target.path, headers, sent, DEADLINE)
+  let c = secureio.request(target.host, method, path, headers, sent, DEADLINE)
   return pulled(c)
 }
 
