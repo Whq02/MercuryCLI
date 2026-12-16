@@ -1,0 +1,127 @@
+const WORD = "arena"
+const RUNTIME = "rt_arena"
+const SHAPE = "put arena before a call of a named function, as in arena build(x)"
+
+function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const call = ast.unaryOperand(t, id)
+  if (t.nodes[call].tag != tag.CALL) {
+    diag.reject(t, b, id, SHAPE)
+    return ""
+  }
+  const ty = expressions.infer(t, b, s, call, "")
+  const fn = b.byNode[call].ref
+  if (fn < 0 || t.nodes[fn].tag != tag.FN) {
+    diag.reject(t, b, call, SHAPE)
+    return ty
+  }
+  const name = b.byNode[call].target
+  for (const param of ast.paramsParameters(t, ast.fnParams(t, fn))) {
+    if (t.nodes[param].tag == tag.MUT_PARAM) {
+      diag.reject(t, b, call, "pass every argument by value to an arena call: " + name + " takes " + t.nodes[param].text + " as mut")
+    }
+  }
+  if (ast.fnFailures(t, fn).length > 0) {
+    diag.reject(t, b, call, "call a function that cannot fail in arena: " + name + " fails")
+  }
+  if (ty == typekey.VOID) {
+    diag.reject(t, b, call, "keep what an arena call gives: " + name + " gives nothing")
+  }
+  for (const door of ast.doorsDoorNames(t, ast.fnDoors(t, fn))) {
+    if (t.nodes[door].text != "clock") {
+      diag.reject(t, b, call, "use no door but clock in an arena call: " + name + " uses " + t.nodes[door].text)
+    }
+  }
+  return ty
+}
+
+function verify(t: schema.Tree, mut b: schema.Table) {
+  let calls: int[] = []
+  let spawning = false
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.UNARY) {
+      if (t.nodes[id].text == WORD) {
+        calls.push(id)
+      } else if (t.nodes[id].text == "spawn") {
+        spawning = true
+      }
+    }
+  }
+  for (const id of calls) {
+    const call = ast.unaryOperand(t, id)
+    reach(t, b, call, b.byNode[call].ref)
+    b.byNode[id].target = spawning ? "" : RUNTIME
+  }
+}
+
+function reach(t: schema.Tree, mut b: schema.Table, call: int, root: int) {
+  let seen: Map<int, bool> = new Map()
+  let queue = [root]
+  seen.set(root, true)
+  for (let i = 0; i < queue.length && b.error == ""; i += 1) {
+    const fn = queue[i]
+    if (ast.isDoor(t, fn)) {
+      diag.reject(t, b, call, "keep door functions out of an arena call: " + b.byNode[call].target + " reaches " + t.nodes[fn].text)
+      return
+    }
+    let nodes = [ast.fnBody(t, fn)]
+    for (let k = 0; k < nodes.length; k += 1) {
+      const node = nodes[k]
+      const kind = t.nodes[node].tag
+      if (kind == tag.CALL || kind == tag.FOR_OF) {
+        enter(t, seen, queue, b.byNode[node].ref)
+      }
+      if (kind == tag.FOR_OF) {
+        enter(t, seen, queue, bindings.found(b, b.byNode[node].target))
+      }
+      for (const kid of t.nodes[node].kids) {
+        if (kid >= 0) {
+          nodes.push(kid)
+        }
+      }
+    }
+  }
+}
+
+function enter(t: schema.Tree, mut seen: Map<int, bool>, mut queue: int[], fn: int) {
+  if (fn >= 0 && t.nodes[fn].tag == tag.FN && !seen.has(fn)) {
+    seen.set(fn, true)
+    queue.push(fn)
+  }
+}
+
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const call = ast.unaryOperand(t, id)
+  if (b.byNode[id].target != RUNTIME) {
+    emitexpr.value(t, b, p, call)
+    return
+  }
+  ilist.heap(p)
+  ilist.call(p, "rt_arena.open", 1)
+  ilist.drop(p)
+  ilist.heap(p)
+  emitexpr.value(t, b, p, call)
+  ilist.number(p, typekey.heap(b.byNode[call].ty) ? 1 : 0)
+  ilist.call(p, "rt_arena.close", 3)
+}
+
+function route(mut program: schema.Program) {
+  let opened = false
+  for (const piece of program.functions) {
+    if (piece.name == "rt_arena.open") {
+      opened = true
+    }
+  }
+  if (!opened) {
+    return
+  }
+  for (let i = 0; i < program.functions.length; i += 1) {
+    if (!program.functions[i].name.startsWith("rt_arena.")) {
+      for (let k = 0; k < program.functions[i].ops.length; k += 1) {
+        const op = program.functions[i].ops[k]
+        if (op.code == opcode.CALL && op.text == "rt_heap.alloc") {
+          program.functions[i].ops[k].text = "rt_arena.alloc"
+        }
+      }
+    }
+  }
+}

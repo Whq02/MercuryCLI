@@ -22,6 +22,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.UNARY:
       if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
         jobemit.value(t, b, p, id)
+      } else if (t.nodes[id].text == "arena") {
+        arenas.value(t, b, p, id)
       } else {
         emitop.value(t, b, p, id)
       }

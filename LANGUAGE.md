@@ -94,6 +94,7 @@ function main(args: string[]): int uses files, screen {
 - `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`. A local `const` that its function changes is read as `let`; a top-level `const` never changes.
 - A function changes its caller's value only through a `mut` parameter. The argument is a `let` name or a `mut` parameter.
 - `s += x` on a local string or a `mut` string parameter adds x's bytes in place, so text built a piece at a time costs time and memory in proportion to its length. Once s is bound, passed, stored, returned or put in a template, its next `+=` copies it first.
+- `arena f(x)` calls `f` in memory of its own and keeps only the value it gives: everything else the call made is freed when it returns, and that memory is used again. `f` is a named function with no `mut` parameter and no `fails` that gives a value, uses no door but `clock` and reaches no door function. In a program that spawns, `arena f(x)` is `f(x)`.
 - A record type is written only in a `type`. Signatures and locals use names.
 
 ### Statements

@@ -1,0 +1,319 @@
+const CHUNK = 0x4000000
+const HEAD = 32
+const LINK = 0
+const SIZE = 8
+const HIGH = 16
+const CURRENT = 0
+const SPARE = 8
+const BASE = 16
+const CONTROL = 24
+const PARENT = 0
+const SAVED_NEXT = 8
+const SAVED_LIMIT = 16
+const NEWEST = 24
+const RECORD = 32
+const MOVED = 1
+const PEAK = 8
+const ENTRIES = 16
+
+function alloc(h: int, size: int): int {
+  const at = load(h + layout.NEXT)
+  const next = at + ((size + 15) & -16)
+  if ((size | (load(h + layout.LIMIT) - next)) >= 0) {
+    store(h + layout.NEXT, next)
+    return at
+  }
+  return grow(h, size)
+}
+
+function grow(h: int, size: int): int {
+  const c = load(h + layout.ARENA)
+  const need = (size + 15) & -16
+  if (c == 0 || (size | need) < 0) {
+    return rt_heap.alloc(h, size)
+  }
+  const r = load(c + CURRENT)
+  if (r == 0 && load(c + SPARE) == 0) {
+    return rt_heap.alloc(h, size)
+  }
+  const chunk = take(c, need)
+  if (r == 0) {
+    store(c + BASE, chunk)
+  } else {
+    const newest = load(r + NEWEST)
+    high(h, newest)
+    store(chunk + LINK, newest)
+    store(r + NEWEST, chunk)
+  }
+  jump(h, chunk + HEAD, chunk + HEAD + need)
+  store(h + layout.LIMIT, chunk + load(chunk + SIZE))
+  return chunk + HEAD
+}
+
+function jump(h: int, from: int, next: int): int {
+  store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - from)
+  store(h + layout.NEXT, next)
+  return 0
+}
+
+function open(h: int): int {
+  let c = load(h + layout.ARENA)
+  if (c == 0) {
+    c = rt_heap.alloc(h, CONTROL)
+    store(h + layout.ARENA, c)
+  }
+  const chunk = take(c, RECORD)
+  const r = chunk + HEAD
+  store(r + PARENT, load(c + CURRENT))
+  store(r + SAVED_NEXT, load(h + layout.NEXT))
+  store(r + SAVED_LIMIT, load(h + layout.LIMIT))
+  store(r + NEWEST, chunk)
+  store(c + CURRENT, r)
+  jump(h, r + RECORD, r + RECORD)
+  store(h + layout.LIMIT, chunk + load(chunk + SIZE))
+  return 0
+}
+
+function close(h: int, value: int, refs: int): int {
+  const c = load(h + layout.ARENA)
+  const r = load(c + CURRENT)
+  const chain = load(r + NEWEST)
+  high(h, chain)
+  store(c + CURRENT, load(r + PARENT))
+  jump(h, load(r + SAVED_NEXT), load(r + SAVED_NEXT))
+  store(h + layout.LIMIT, load(r + SAVED_LIMIT))
+  const kept = refs != 0 && inside(chain, value) ? move(h, c, chain, value) : value
+  release(c, chain)
+  if (load(r + PARENT) == 0) {
+    settle(h, c)
+  }
+  return kept
+}
+
+function settle(h: int, c: int): int {
+  const base = load(c + BASE)
+  const at = load(h + layout.NEXT)
+  if (load(c + SPARE) == 0 || base != 0 && at >= base && at <= base + load(base + SIZE)) {
+    return 0
+  }
+  const chunk = take(c, 0)
+  store(c + BASE, chunk)
+  jump(h, chunk + HEAD, chunk + HEAD)
+  store(h + layout.LIMIT, chunk + load(chunk + SIZE))
+  return 0
+}
+
+function high(h: int, chunk: int): int {
+  const at = load(h + layout.NEXT)
+  const end = chunk + load(chunk + SIZE)
+  store(chunk + HIGH, at >= chunk + HEAD && at <= end ? at : end)
+  return 0
+}
+
+function take(c: int, need: int): int {
+  let previous = 0
+  let chunk = load(c + SPARE)
+  while (chunk != 0) {
+    const rest = load(chunk + LINK)
+    if (load(chunk + SIZE) - HEAD >= need) {
+      if (previous == 0) {
+        store(c + SPARE, rest)
+      } else {
+        store(previous + LINK, rest)
+      }
+      clear(chunk + HEAD, load(chunk + HIGH))
+      store(chunk + HIGH, chunk + HEAD)
+      store(chunk + LINK, 0)
+      return chunk
+    }
+    previous = chunk
+    chunk = rest
+  }
+  const size = need + HEAD > CHUNK ? (need + HEAD + 0xfffff) & -0x100000 : CHUNK
+  const fresh = rt_os.reserve(size)
+  if (fresh == 0) {
+    return rt_fail.stop(4)
+  }
+  store(fresh + SIZE, size)
+  store(fresh + HIGH, fresh + HEAD)
+  return fresh
+}
+
+function release(c: int, chain: int): int {
+  let chunk = chain
+  while (chunk != 0) {
+    const rest = load(chunk + LINK)
+    store(chunk + LINK, load(c + SPARE))
+    store(c + SPARE, chunk)
+    chunk = rest
+  }
+  return 0
+}
+
+function clear(at: int, end: int): int {
+  let p = at
+  while (p < end) {
+    store(p, 0)
+    store(p + 8, 0)
+    p += 16
+  }
+  return 0
+}
+
+function inside(chain: int, p: int): bool {
+  let chunk = chain
+  while (chunk != 0) {
+    if (p >= chunk && p < chunk + load(chunk + SIZE)) {
+      return true
+    }
+    chunk = load(chunk + LINK)
+  }
+  return false
+}
+
+function move(h: int, c: int, chain: int, value: int): int {
+  let used = 0
+  let chunk = chain
+  while (chunk != 0) {
+    used += load(chunk + HIGH) - chunk
+    chunk = load(chunk + LINK)
+  }
+  const stack = take(c, used / 2 + ENTRIES)
+  const s = stack + HEAD
+  store(s, s + ENTRIES)
+  store(s + PEAK, s + ENTRIES)
+  const kept = forward(h, s, chain, value)
+  let top = load(s)
+  while (top > s + ENTRIES) {
+    store(s, top - 8)
+    scan(h, s, chain, load(top - 8))
+    top = load(s)
+  }
+  store(stack + HIGH, load(s + PEAK))
+  store(stack + LINK, load(c + SPARE))
+  store(c + SPARE, stack)
+  return kept
+}
+
+function forward(h: int, s: int, chain: int, v: int): int {
+  const shape = load(v)
+  if (shape == MOVED) {
+    return load(v + layout.SHARED)
+  }
+  const text = shape == 0 || shape == h + layout.STRING_SHAPE
+  const kind = text ? 0 : load(shape)
+  if (kind < 0 && kind != layout.BOX_TAG) {
+    return copied(h, s, v, shape, kind)
+  }
+  const size = text ? layout.TEXT + load(v + layout.LENGTH) + 1 : kind < 0 ? layout.FIELDS + 8 : layout.FIELDS + kind * 8
+  let q = load(h + layout.NEXT)
+  const next = q + ((size + 15) & -16)
+  if (next <= load(h + layout.LIMIT)) {
+    store(h + layout.NEXT, next)
+  } else {
+    q = grow(h, size)
+  }
+  if (size > 64) {
+    rt_bytes.copy(q, v, size)
+  } else {
+    let i = 0
+    while (i < size) {
+      store(q + i, load(v + i))
+      i += 8
+    }
+  }
+  if (text) {
+    store(q, h + layout.STRING_SHAPE)
+  } else if (kind > 0) {
+    push(s, q)
+  }
+  store(v, MOVED)
+  store(v + layout.SHARED, q)
+  return q
+}
+
+function push(s: int, q: int): int {
+  const top = load(s)
+  store(top, q)
+  store(s, top + 8)
+  if (top + 8 > load(s + PEAK)) {
+    store(s + PEAK, top + 8)
+  }
+  return 0
+}
+
+function slots(h: int, s: int, chain: int, at: int, count: int): int {
+  const end = at + count * 8
+  let p = at
+  while (p < end) {
+    const v = load(p)
+    let chunk = v == 0 ? 0 : chain
+    while (chunk != 0) {
+      if (v >= chunk && v < chunk + load(chunk + SIZE)) {
+        store(p, forward(h, s, chain, v))
+        chunk = 0
+      } else {
+        chunk = load(chunk + LINK)
+      }
+    }
+    p += 8
+  }
+  return 0
+}
+
+function scan(h: int, s: int, chain: int, q: int): int {
+  const shape = load(q)
+  const kind = load(shape)
+  if (kind > 0) {
+    for (let i = 0; i < kind; i += 1) {
+      if (load(shape + 16 + i * 16) != 0) {
+        slots(h, s, chain, q + layout.FIELDS + i * 8, 1)
+      }
+    }
+  } else if (kind == layout.REFS_TAG) {
+    slots(h, s, chain, load(q + layout.DATA), load(q + layout.LENGTH))
+  } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    if (load(q + layout.STRING_KEYS) != 0) {
+      slots(h, s, chain, load(q + layout.DATA), load(q + layout.LENGTH))
+    }
+    if (kind == layout.MAP_REFS_TAG) {
+      slots(h, s, chain, load(q + layout.VALUES), load(q + layout.LENGTH))
+    }
+  }
+  return 0
+}
+
+function copied(h: int, s: int, v: int, shape: int, kind: int): int {
+  let q = 0
+  if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+    const length = load(v + layout.LENGTH)
+    q = alloc(h, layout.DATA + 8 + length * 8)
+    store(q, shape)
+    store(q + layout.SHARED, load(v + layout.SHARED))
+    store(q + layout.LENGTH, length)
+    store(q + layout.CAPACITY, length)
+    store(q + layout.DATA, q + layout.DATA + 8)
+    rt_bytes.copy(q + layout.DATA + 8, load(v + layout.DATA), length * 8)
+  } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    q = alloc(h, layout.BUCKETS + 8)
+    rt_bytes.copy(q, v, layout.BUCKETS + 8)
+    if (load(v + layout.DATA) != 0) {
+      const capacity = load(v + layout.CAPACITY)
+      const length = load(v + layout.LENGTH)
+      const block = alloc(h, capacity * 32)
+      rt_bytes.copy(block, load(v + layout.DATA), length * 8)
+      rt_bytes.copy(block + capacity * 8, load(v + layout.VALUES), length * 8)
+      rt_bytes.copy(block + capacity * 16, load(v + layout.BUCKETS), capacity * 16)
+      store(q + layout.DATA, block)
+      store(q + layout.VALUES, block + capacity * 8)
+      store(q + layout.BUCKETS, block + capacity * 16)
+    }
+  } else {
+    rt_fail.say(0x75203a616e657261, 0x6b206e776f6e6b6e, 0xa646e69, 20)
+    return rt_os.leave(70)
+  }
+  push(s, q)
+  store(v, MOVED)
+  store(v + layout.SHARED, q)
+  return q
+}

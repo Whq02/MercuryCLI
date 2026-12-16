@@ -1,4 +1,4 @@
-const RESERVED = " type function const let mut needs uses if else while for of switch case default break continue return new true false none null fails fail try job spawn await with "
+const RESERVED = " type function const let mut needs uses if else while for of switch case default break continue return new true false none null fails fail try job spawn await arena with "
 
 function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   let s: schema.Scope = { module: bindings.moduleOf(t, id), fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }

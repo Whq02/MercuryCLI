@@ -36,7 +36,7 @@ function climb(mut t: schema.Tree, floor: int): int {
 }
 
 function prefix(mut t: schema.Tree): int {
-  if (syntax.sees(t, "spawn") || syntax.sees(t, "await")) {
+  if (syntax.sees(t, "spawn") || syntax.sees(t, "await") || syntax.sees(t, "arena")) {
     const word = syntax.text(t)
     const tok = syntax.take(t)
     const operand = prefix(t)

@@ -26,6 +26,9 @@ function compile(t: schema.Tree, check: bool, counting: bool): Front {
     needs.check(tree, b)
   }
   if (b.error == "") {
+    arenas.verify(tree, b)
+  }
+  if (b.error == "") {
     unused.check(tree, b)
   }
   if (b.error != "" || check) {
@@ -34,5 +37,6 @@ function compile(t: schema.Tree, check: bool, counting: bool): Front {
   appends.plan(tree, b)
   const lowered = lower.program(tree, b)
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
+  arenas.route(program)
   return { program: program, error: tree.error }
 }

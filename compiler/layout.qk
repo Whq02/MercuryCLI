@@ -29,6 +29,7 @@ const WORKSPACE = 128
 const WATCH = 136
 const MEMORY = 144
 const SPENT = 152
+const ARENA = 160
 const WORD = 0x40
 const PAIR = 0x80
 const SCALAR = 0x100
