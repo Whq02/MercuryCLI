@@ -15,13 +15,6 @@ function bind(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
     diag.reject(t, b, id, "rename " + name + ": it is a reserved word")
     return
   }
-  const own = t.files[t.tokens[t.nodes[id].tok].unit].supplied
-  for (const file of t.files) {
-    if (file.supplied == own && file.name == name) {
-      diag.reject(t, b, id, "rename " + name + ": a local never takes a file's name")
-      return
-    }
-  }
   s.names.set(name, id)
   b.byNode[id].ty = ty
   b.byNode[id].slot = b.byNode[s.fn].slot
