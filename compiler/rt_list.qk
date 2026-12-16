@@ -115,11 +115,9 @@ function room(h: int, ptr: int, need: int): int {
   const capacity = load(ptr + layout.CAPACITY)
   if (need > capacity) {
     const doubled = capacity * 2 + 8
-    const grown = need + (need >> 3) > doubled ? need + (need >> 3) : doubled
-    const data = rt_heap.alloc(h, grown * 8)
-    rt_bytes.copy(data, load(ptr + layout.DATA), load(ptr + layout.LENGTH) * 8)
+    const grown = need > doubled ? need : doubled
+    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), capacity * 8, grown * 8))
     store(ptr + layout.CAPACITY, grown)
-    store(ptr + layout.DATA, data)
   }
   return load(ptr + layout.DATA)
 }
