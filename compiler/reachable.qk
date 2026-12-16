@@ -384,7 +384,7 @@ function operation(ops: schema.Op[], depth: int[], at: int): int {
   return i > 0 && depth[i] == base && ops[i].code == opcode.CONST && ops[i - 1].code == opcode.HEAP && depth[i - 1] == base - 1 ? ops[i].n & 63 : -1
 }
 
-function spill(ops: schema.Op[], at: int, code: string): bool {
+function spill(ops: schema.Op[], at: int, code: int): bool {
   return at + 3 < ops.length && ops[at].code == opcode.LOAD && ops[at].n == 0 && ops[at + 1].code == opcode.CONST && ops[at + 2].code == opcode.BINARY && ops[at + 2].text == "+" && ops[at + 3].code == code
 }
 

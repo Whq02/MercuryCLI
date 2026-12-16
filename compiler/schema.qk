@@ -39,7 +39,7 @@ type Scope = {
 
 type Shape = { id: int, keys: int[], heap: bool[] }
 
-type Op = { code: string, n: int, text: string }
+type Op = { code: int, n: int, text: string }
 
 type Exit = { slot: int, stop: int, handler: int }
 

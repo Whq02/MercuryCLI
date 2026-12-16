@@ -78,7 +78,7 @@ function body(mut out: int[], mut words: Map<string, int>, arms: Map<int, string
       n = 0
     }
     const flags = (n == 0 ? 0 : 1) + (text == "" ? 0 : 2)
-    put(out, intern(words, op.code) * 4 + flags)
+    put(out, op.code * 4 + flags)
     if (n != 0) {
       put(out, n)
     }
@@ -102,7 +102,7 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
   const count = get(r)
   for (let k = 0; k < count; k += 1) {
     const packed = get(r)
-    const code = t.index.words[packed >> 2]
+    const code = packed >> 2
     let n = (packed & 1) == 0 ? 0 : get(r)
     let text = (packed & 2) == 0 ? "" : t.index.words[get(r)]
     if (code == opcode.SHAPE) {
@@ -244,7 +244,7 @@ function create(mut t: schema.Tree, raw: string): string uses files fails NotFou
   }
   put(header, seen.size)
   put(header, raw.length)
-  return "QIR1" + bytesText(header) + raw + bytesText(bodyBytes)
+  return "QIR2" + bytesText(header) + raw + bytesText(bodyBytes)
 }
 
 function read(mut r: Reader, mut index: Index, target: string) {
@@ -287,7 +287,7 @@ function read(mut r: Reader, mut index: Index, target: string) {
 
 function open(mut t: schema.Tree, paths: string[], data: string) uses files fails NotFound | Denied {
   let packed = data
-  if (!packed.startsWith("QIR1")) {
+  if (!packed.startsWith("QIR2")) {
     if (packed == "") {
       packed = inputs.source()
     }

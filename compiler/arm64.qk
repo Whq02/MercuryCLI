@@ -115,7 +115,7 @@ function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Ta
     case opcode.RAISE:
       settle(a, s, 1)
       leave(a)
-    default: a.error = "arm64: unknown op " + op.code
+    default: a.error = `arm64: unknown op ${op.code}`
   }
 }
 
