@@ -578,6 +578,7 @@ const TERMINATE_PROCESS = 77
 const GET_EXIT_CODE = 78
 const PEEK_NAMED_PIPE = 79
 const LIMIT_JOB = 80
+const QUERY_JOB = 82
 
 function start(h: int, command: int, env: int): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
@@ -696,9 +697,11 @@ function ended(h: int, process: int, limit: int): int {
 function finish(h: int, process: int): int {
   const child = load(process + 16)
   if (child != -1) {
-    syscall(TERMINATE_JOB, load(process + 32), 1, 0, 0, 0, 0)
+    const cell = rt_heap.alloc(h, 48)
+    while ((syscall(TERMINATE_JOB, load(process + 32), 1, 0, 0, 0, 0) & 0xffffffff) != 0 && (syscall(QUERY_JOB, load(process + 32), 1, cell, 48, 0, 0) & 0xffffffff) != 0 && (load(cell + 40) & 0xffffffff) != 0) {
+      syscall(SLEEP, 1, 0, 0, 0, 0, 0)
+    }
     syscall(WAIT, child, -1, 0, 0, 0, 0)
-    const cell = rt_heap.alloc(h, 8)
     const known = syscall(GET_EXIT_CODE, child, cell, 0, 0, 0, 0) & 0xffffffff
     store(process + 24, known == 0 ? failure() : load(cell) & 0xffffffff)
   }
