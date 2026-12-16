@@ -4,12 +4,14 @@ const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const LIMIT = 16777216
 const LOOPBACK = "127.0.0.1"
 
-function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool): Socket uses files, clock, network, random {
-  const key = wirebase64.encode(random.bytes(16))
+function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool, fresh: int[]): Socket uses files, clock, network {
+  const key = fresh.length == 208 ? wirebase64.encode(fresh.slice(192, 208)) : ""
   const name = certnames.host(host)
   let s: Socket = { tls: null, fd: -1, wait: limitMs == 0 ? 300000 : limitMs, host: local ? LOOPBACK : name == null ? "" : name, done: false, error: "", status: 0, headers: new Map(), input: [], message: [], opcode: 0, pongs: [], sent: false, fault: 0, code: 1006 }
-  if (!local) {
-    keep(s, secureio.connect(host, port, name == null ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs))
+  if (key == "") {
+    halt(s, "invalid WebSocket entropy")
+  } else if (!local) {
+    keep(s, secureio.connect(host, port, name == null ? [] : upgrade(port == 443 ? name : `${name}:${port}`, path, headers, key), limitMs, fresh.slice(0, 192)))
   } else if (host != LOOPBACK || path != "/" || port < 1 || port > 65535 || headers.size > 0 || limitMs < 0) {
     halt(s, "invalid local WebSocket target")
   } else {
