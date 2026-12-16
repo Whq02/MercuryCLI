@@ -1,0 +1,93 @@
+const LIMB = 0x3ffffff
+
+function word(src: int[], at: int, mut seen: int): int {
+  const a = src[at]
+  const b = src[at + 1]
+  const c = src[at + 2]
+  const d = src[at + 3]
+  seen = seen | a | b | c | d
+  return (a | (b << 8) | (c << 16) | (d << 24)) & 0xffffffff
+}
+
+function tag(key: int[], data: int[]): int[] {
+  if (key.length != 32) {
+    return []
+  }
+  let seen = 0
+  const k0 = word(key, 0, seen) & 0x0fffffff
+  const k1 = word(key, 4, seen) & 0x0ffffffc
+  const k2 = word(key, 8, seen) & 0x0ffffffc
+  const k3 = word(key, 12, seen) & 0x0ffffffc
+  const r0 = k0 & LIMB
+  const r1 = ((k0 >> 26) | (k1 << 6)) & LIMB
+  const r2 = ((k1 >> 20) | (k2 << 12)) & LIMB
+  const r3 = ((k2 >> 14) | (k3 << 18)) & LIMB
+  const r4 = k3 >> 8
+  let h0 = 0
+  let h1 = 0
+  let h2 = 0
+  let h3 = 0
+  let h4 = 0
+  let src = data
+  let at = 0
+  while (at < src.length) {
+    let high = 1 << 24
+    if (src.length - at < 16) {
+      src = src.slice(at, src.length)
+      src.push(1)
+      while (src.length < 16) {
+        src.push(0)
+      }
+      at = 0
+      high = 0
+    }
+    const w0 = word(src, at, seen)
+    const w1 = word(src, at + 4, seen)
+    const w2 = word(src, at + 8, seen)
+    const w3 = word(src, at + 12, seen)
+    h0 += w0 & LIMB
+    h1 += ((w0 >> 26) | (w1 << 6)) & LIMB
+    h2 += ((w1 >> 20) | (w2 << 12)) & LIMB
+    h3 += ((w2 >> 14) | (w3 << 18)) & LIMB
+    h4 += (w3 >> 8) | high
+    const t0 = h0 * r0 + 5 * (h1 * r4 + h2 * r3 + h3 * r2 + h4 * r1)
+    const t1 = (t0 >> 26) + h0 * r1 + h1 * r0 + 5 * (h2 * r4 + h3 * r3 + h4 * r2)
+    const t2 = (t1 >> 26) + h0 * r2 + h1 * r1 + h2 * r0 + 5 * (h3 * r4 + h4 * r3)
+    const t3 = (t2 >> 26) + h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + 5 * h4 * r4
+    const t4 = (t3 >> 26) + h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+    const low = (t0 & LIMB) + 5 * (t4 >> 26)
+    h0 = low & LIMB
+    h1 = (t1 & LIMB) + (low >> 26)
+    h2 = t2 & LIMB
+    h3 = t3 & LIMB
+    h4 = t4 & LIMB
+    at += 16
+  }
+  return finish([h0, h1, h2, h3, h4], key, seen)
+}
+
+function finish(h: int[], key: int[], seen: int): int[] {
+  let overflow = 5
+  for (const limb of h) {
+    overflow = (limb + overflow) >> 26
+  }
+  let carry = 5 * overflow
+  let bits = 0
+  let all = seen
+  let out: int[] = []
+  for (const limb of h) {
+    carry += limb << bits
+    bits += 26
+    while (bits >= 8) {
+      const pad = key[16 + out.length]
+      all = all | pad
+      carry += pad & 255
+      out.push(carry & 255)
+      carry = carry >> 8
+      bits -= 8
+    }
+  }
+  const extra = all >> 8
+  const invalid = ((extra | -extra) >> 63) & 1
+  return out.slice(0, 16 - 16 * invalid)
+}
