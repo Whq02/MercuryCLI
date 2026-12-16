@@ -1,0 +1,54 @@
+type State = { parts: string[], size: int, cr: bool, failed: bool }
+
+const LIMIT = 16_777_216
+
+function start(): State {
+  return { parts: [], size: 0, cr: false, failed: false }
+}
+
+function feed(mut s: State, chunk: int[]): events.Event[] | null {
+  let out: events.Event[] = []
+  let chars: string[] = []
+  for (let i = 0; i < chunk.length && !s.failed; i += 1) {
+    const b = chunk[i]
+    if (b >> 8 != 0 || (s.cr && b != 10)) {
+      s.failed = true
+    } else if (b == 10) {
+      s.parts.push(chars.join(""))
+      chars = []
+      take(s, out)
+    } else if (b == 13) {
+      s.cr = true
+    } else {
+      chars.push(String.fromCharCode(b))
+      s.size += 1
+      s.failed = s.size > LIMIT
+    }
+  }
+  s.parts.push(chars.join(""))
+  return s.failed ? null : out
+}
+
+function finish(mut s: State): events.Event[] | null {
+  let out: events.Event[] = []
+  s.failed = s.failed || s.cr
+  if (!s.failed) {
+    take(s, out)
+  }
+  return s.failed ? null : out
+}
+
+function take(mut s: State, mut out: events.Event[]) {
+  const line = s.parts.join("")
+  s.parts = []
+  s.size = 0
+  s.cr = false
+  if (line.length > 0) {
+    try {
+      json.parse(line)
+      out.push({ event: "message", data: line, id: "" })
+    } catch (e: json.BadJson) {
+      s.failed = true
+    }
+  }
+}
