@@ -20,19 +20,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_utf8", "encode", 2)
     case builtin.CODES:
       ilist.heap(p)
-      const codes = ast.entryValue(t, ast.callArguments(t, id)[0])
-      if (b.byNode[codes].target == builtin.SLICE) {
-        subject(t, b, p, codes)
-        operands(t, b, p, codes)
-        if (ast.callArguments(t, codes).length == 1) {
-          ilist.number(p, 0x7fffffffffffffff)
-        }
-      } else {
-        emitexpr.value(t, b, p, codes)
-        ilist.number(p, 0)
-        ilist.number(p, 0x7fffffffffffffff)
-      }
+      span(t, b, p, ast.entryValue(t, ast.callArguments(t, id)[0]))
       runtime(p, "rt_text", "codes", 4)
+    case builtin.BYTES:
+      ilist.heap(p)
+      span(t, b, p, receiver(t, id))
+      runtime(p, "rt_text", "bytes", 4)
     case builtin.PARSE:
       ilist.heap(p)
       operands(t, b, p, id)
@@ -175,6 +168,21 @@ function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const r = receiver(t, id)
   emitexpr.value(t, b, p, r)
   emitexpr.some(p, b.byNode[r].ty)
+}
+
+function span(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (b.byNode[id].target == builtin.SLICE) {
+    subject(t, b, p, id)
+    operands(t, b, p, id)
+    if (ast.callArguments(t, id).length == 1) {
+      ilist.number(p, 0x7fffffffffffffff)
+    }
+  } else {
+    emitexpr.value(t, b, p, id)
+    emitexpr.some(p, b.byNode[id].ty)
+    ilist.number(p, 0)
+    ilist.number(p, 0x7fffffffffffffff)
+  }
 }
 
 function edit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: string, how: int) {

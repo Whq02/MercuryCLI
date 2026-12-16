@@ -102,6 +102,21 @@ function codes(h: int, list: int, start: int, end: int): int {
   return out
 }
 
+function bytes(h: int, text: int, start: int, end: int): int {
+  const size = load(text + layout.LENGTH)
+  const a = clip(start, size)
+  const b = clip(end, size)
+  const count = b > a ? b - a : 0
+  const out = rt_list.make(h, 0, count)
+  const data = load(out + layout.DATA)
+  const from = text + layout.TEXT + a
+  for (let i = 0; i < count; i += 1) {
+    store(data + i * 8, load8(from + i))
+  }
+  store(out + layout.LENGTH, count)
+  return out
+}
+
 function cased(h: int, text: int, first: int): int {
   const size = load(text + layout.LENGTH)
   let out = text
