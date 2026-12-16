@@ -136,7 +136,7 @@ function main(args: string[]): int uses files, screen {
 
 A function reaches the machine only through a door, and names each door it or its callees use after `uses`.
 
-- `files.read(path)` gives `string | null`. `files.write(path, text)` writes a string. `files.writeProgram(path, bytes)` takes `int[]` and writes a runnable file whole: it fills an owner-only sibling and renames it over the path, so a cut-off write leaves the old file, never part of the new one.
+- `files.read(path)` gives a `string`, or fails `files.NotFound` or `files.Denied`. `files.write(path, text)` writes a string. `files.writeProgram(path, bytes)` takes `int[]` and writes a runnable file whole: it fills an owner-only sibling and renames it over the path, so a cut-off write leaves the old file, never part of the new one.
 - `screen.print(x)` writes a line to standard output and `screen.error(x)` one to standard error. `x` is any value but a function or a job, written as `${x}` writes it.
 
 ### It stops
