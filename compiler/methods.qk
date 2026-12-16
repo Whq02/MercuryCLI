@@ -91,7 +91,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (word != owner) {
       ast.rename(t, receiver, word)
     }
-    if (word == "network") {
+    if (word == "network" && bindings.meant(t, receiver) >= 0 && bindings.found(b, "network.streamText") >= 0) {
       const read = handed(t, b, s, id, name)
       if (read != "") {
         return read
@@ -117,14 +117,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     }
   }
   const kind = t.nodes[receiver].tag
-  if (kind == tag.MEMBER && t.nodes[receiver].text == "body" && t.nodes[id].kids.length == 1 && (name == "text" || name == "lines")) {
-    const whole = t.nodes[receiver].kids[0]
-    const read = declared(t, s, whole)
-    if (read != "") {
-      expressions.infer(t, b, s, whole, "")
-      return reply(t, b, id, whole, name, read)
-    }
-  }
+  const body = kind == tag.MEMBER && t.nodes[receiver].text == "body" && t.nodes[id].kids.length == 1 && (name == "text" || name == "lines")
   const mutates = name == "push" || name == "pop" || name == "set" || name == "delete" || ((name == "sort" || name == "reverse") && (kind == tag.NAME || kind == tag.MEMBER || kind == tag.INDEX))
   if (mutates) {
     b.wrote += 1
@@ -137,7 +130,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return pairs.rest(t, b, s, id, found)
   }
   const ty = typekey.base(found)
-  if ((found == "network.Response" || found == "network.Stream") && t.nodes[id].kids.length == 1 && suffix(name) != "") {
+  if (body) {
+    const whole = t.nodes[receiver].kids[0]
+    if (isReply(t.nodes[whole].ty)) {
+      return reply(t, b, id, whole, name, t.nodes[whole].ty)
+    }
+  }
+  if (isReply(found) && t.nodes[id].kids.length == 1 && suffix(name) != "") {
     return reply(t, b, id, receiver, name, found)
   }
   if (found == "network.Lines" && name == "join" && t.nodes[id].kids.length == 2) {
@@ -433,20 +432,32 @@ function suffix(name: string): string {
   return ""
 }
 
-function declared(t: schema.Tree, s: schema.Scope, id: int): string {
-  const decl = t.nodes[id].tag == tag.NAME ? scopes.local(t, s, t.nodes[id].name) : -1
-  const ty = decl < 0 ? "" : t.nodes[decl].ty
-  return ty == "network.Response" || ty == "network.Stream" ? ty : ""
+function isReply(ty: string): bool {
+  return ty == "network.Response" || ty == "network.Stream"
 }
 
 function handed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
-  const args = ast.callArguments(t, id)
-  const ty = args.length == 1 && suffix(name) != "" ? declared(t, s, args[0]) : ""
-  if (ty == "") {
+  if (t.nodes[id].kids.length != 2 || suffix(name) == "") {
     return ""
   }
-  expressions.infer(t, b, s, args[0], "")
-  return reply(t, b, id, args[0], name, ty)
+  const arg = t.nodes[id].kids[1]
+  const kind = t.nodes[arg].tag
+  if (name == "lines" || name == "next") {
+    const decl = kind == tag.NAME ? scopes.local(t, s, t.nodes[arg].name) : -1
+    if (decl >= 0 ? !isReply(typekey.base(t.nodes[decl].ty)) : kind != tag.CALL && kind != tag.MEMBER && kind != tag.INDEX) {
+      return ""
+    }
+  }
+  const ty = expressions.infer(t, b, s, arg, "")
+  if (isReply(ty)) {
+    return reply(t, b, id, arg, name, ty)
+  }
+  if (name == "lines") {
+    expressions.fit(t, b, arg, ty, "network.Request")
+    return lowered(t, b, id, name, [arg])
+  }
+  diag.reject(t, b, arg, name == "next" && ty == "network.Lines" ? "pass a let name or a mut parameter here" : "pass network." + name + " a network.Response or network.Stream")
+  return typekey.VOID
 }
 
 function reply(mut t: schema.Tree, mut b: schema.Table, id: int, receiver: int, name: string, ty: string): string {
