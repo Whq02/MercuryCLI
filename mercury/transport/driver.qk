@@ -48,11 +48,20 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
   let request = r
   request.model = target.model
   request.history = []
+  let pictured = true
   for (const turn of r.history) {
     let parts: dialog.Part[] = []
     for (const part of turn.parts) {
-      if (part.kind != "sealed" || part.name == binding(target)) {
-        parts.push(part)
+      switch (part.kind) {
+        case "thinking":
+          if (part.binding == binding(target)) {
+            parts.push(part)
+          }
+        case "image":
+          pictured = pictured && turn.role == "user" && part.data != "" && accepts(target.wire, part.media) && wirebase64.valid(part.data)
+          parts.push(part)
+        default:
+          parts.push(part)
       }
     }
     request.history.push({ role: turn.role, parts: parts })
@@ -90,8 +99,9 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
   }
   const local = target.host == "127.0.0.1"
   const fitted = fresh.length == (target.wire == "duowire" || !local ? 208 : 0)
-  if (body == null || !approved(r, target, headers, local) || !fitted) {
-    s.fault = { kind: "bad_request", message: fitted ? "the route for this model was refused" : "the connection was given the wrong number of fresh bytes", retryMs: -1 }
+  const allowed = approved(r, target, headers, local)
+  if (body == null || !pictured || !allowed || !fitted) {
+    s.fault = { kind: "bad_request", message: !fitted ? "the connection was given the wrong number of fresh bytes" : !allowed ? "the route for this model was refused" : !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s
   }
   if (target.wire == "duowire") {
@@ -133,6 +143,22 @@ function media(wire: string): string {
       return "application/vnd.amazon.eventstream"
   }
   return SSE
+}
+
+function accepts(wire: string, format: string): bool {
+  switch (wire) {
+    case "anthropic":
+    case "responses":
+    case "completions":
+    case "generatecontent":
+    case "interactions":
+    case "connectwire":
+    case "kirowire":
+      return format == "image/png" || format == "image/jpeg" || format == "image/gif" || format == "image/webp"
+    case "ollamachat":
+      return format == "image/png"
+  }
+  return false
 }
 
 function next(mut s: Stream): dialog.Event[] uses clock, network, random {
@@ -324,10 +350,17 @@ function finish(mut s: Stream): dialog.Reply uses clock, network, random {
   }
   let parts: dialog.Part[] = []
   for (const part of reply.parts) {
-    if (reply.fault == null) {
-      parts.push(part.kind == "sealed" ? { ...part, name: binding(s.target) } : part)
-    } else if (part.kind == "text") {
-      parts.push(part)
+    switch (part.kind) {
+      case "text":
+        parts.push(part)
+      case "thinking":
+        if (reply.fault == null) {
+          parts.push({ kind: "thinking", id: part.id, binding: binding(s.target), text: part.text })
+        }
+      default:
+        if (reply.fault == null) {
+          parts.push(part)
+        }
     }
   }
   reply.parts = parts

@@ -36,6 +36,7 @@ function main(args: string[]): int uses files, shell, screen, network, clock, ra
     screen.print(USAGE)
     screen.print("Omit WIRE to use a registered model's protocol on loopback.")
     screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
+    screen.print("/image PATH attaches a project image to the next message. /image clears it.")
     return 0
   }
   if (args.length == 2 && args[0] == "login") {

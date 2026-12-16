@@ -28,7 +28,7 @@ function choose(model: string): route.Target | null {
         ["qwen3-coder-flash", "payg", "max_tokens+noeffort"],
         ["auto", "token", "max_tokens+noeffort"]]) {
         if (fit[0] == id && fit[1].indexOf(road[3]) >= 0) {
-          return { family: "qwen", wire: "completions", host: road[1], port: 443, path: `${road[2]}/chat/completions`, model: id, auth: "bearer", variant: cut < 0 ? fit[2] : `${name.slice(0, cut)}+${fit[2]}` }
+          return { family: "qwen", wire: "completions", host: road[1], port: 443, path: `${road[2]}/chat/completions`, model: id, auth: "bearer", variant: cut < 0 ? `qwenempty+${fit[2]}` : `${name.slice(0, cut)}+qwenempty+${fit[2]}` }
         }
       }
     }

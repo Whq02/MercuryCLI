@@ -101,6 +101,7 @@ function run(target: route.Target, selector: string): int uses files, shell, scr
   let request: dialog.Request = { model: selector, instructions: INSTRUCTIONS, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
   let counts: Counts = { user: 0, model: 0 }
   let status = 0
+  let pending: dialog.Part | null = null
   while (true) {
     if (screen.isTerminal()) {
       screen.write("> ")
@@ -109,11 +110,36 @@ function run(target: route.Target, selector: string): int uses files, shell, scr
     if (line == null) {
       return status
     }
-    if (line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")) {
+    if (line == "/image" || line.startsWith("/image ")) {
+      pending = null
+      if (line.length <= 7) {
+        screen.error("No image attached. Use /image PATH to attach one.")
+        status = 0
+      } else {
+        try {
+          pending = tools.attach(line.slice(7, line.length))
+          screen.error("Image attached to your next message. Use /image to clear it.")
+          status = 0
+        } catch (e: tools.Refused) {
+          screen.error(e.why)
+          status = 1
+        } catch (e: Interrupted) {
+          screen.error("Image read was interrupted. No image attached.")
+          status = 1
+        }
+      }
+    } else if (line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")) {
       status = direct(line, request, counts)
     } else if (line.length > 0) {
       const prior = request.history.length
-      request.history.push({ role: "user", parts: [dialog.text(line)] })
+      let parts: dialog.Part[] = []
+      const attachment = pending
+      if (attachment != null) {
+        parts.push(attachment)
+        pending = null
+      }
+      parts.push(dialog.text(line))
+      request.history.push({ role: "user", parts: parts })
       status = answer(target, request, counts)
       if (status != 0 && request.history.length == prior + 1) {
         request.history.pop()

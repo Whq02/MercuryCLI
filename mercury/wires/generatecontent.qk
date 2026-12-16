@@ -2,62 +2,101 @@ type Block = { kind: string, id: string, name: string, seal: string, native: str
 
 type Stream = { blocks: Block[], response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string {
-  let contents: string[] = []
+function body(r: dialog.Request): string | null {
+  let out: string[] = ["{\"contents\":["]
   let names: Map<string, string> = new Map()
   let natives: Map<string, bool> = new Map()
+  let gap = ""
   for (const turn of r.history) {
-    let parts: string[] = []
+    out.push(`${gap}{"role":"${turn.role == "assistant" ? "model" : "user"}","parts":[`)
+    const opened = out.length
     let cover = ""
     for (const part of turn.parts) {
-      if (part.kind == "call") {
-        names.set(part.id, part.name)
-      }
-      if (part.kind == "sealed") {
-        parts.push(part.text)
-        cover = part.id
-        if (cover != "") {
-          const sent = wirecore.parse(part.text)
-          if (sent != null && wirecore.text(wirecore.at(sent, "functionCall"), "id") == cover) {
-            natives.set(cover, true)
+      const comma = out.length > opened ? "," : ""
+      const covered = cover
+      cover = ""
+      switch (part.kind) {
+        case "thinking":
+          out.push(comma)
+          out.push(part.text)
+          cover = part.id
+          if (cover != "") {
+            const sent = wirecore.parse(part.text)
+            if (sent != null && wirecore.text(wirecore.at(sent, "functionCall"), "id") == cover) {
+              natives.set(cover, true)
+            }
           }
-        }
-      } else {
-        const called = names.get(part.id)
-        const piece = cover != "" && part.id == cover ? "" : plain(part, called == null ? "" : called, natives.has(part.id))
-        if (piece != "") {
-          parts.push(piece)
-        }
-        cover = ""
+        case "text":
+          if (part.text != "" && (covered == "" || part.id != covered)) {
+            out.push(`${comma}{"text":`)
+            json.quote(part.text, out)
+            out.push("}")
+          }
+        case "call":
+          names.set(part.id, part.name)
+          if (covered == "" || part.id != covered) {
+            out.push(`${comma}{"functionCall":{"name":`)
+            json.quote(part.name, out)
+            out.push(",\"args\":")
+            out.push(part.text == "" ? "{}" : part.text)
+            out.push("}}")
+          }
+        case "result":
+          const called = names.get(part.id)
+          out.push(`${comma}{"functionResponse":{`)
+          if (natives.has(part.id)) {
+            out.push("\"id\":")
+            json.quote(part.id, out)
+            out.push(",")
+          }
+          out.push("\"name\":")
+          json.quote(called == null ? "" : called, out)
+          out.push(part.failed ? ",\"response\":{\"error\":" : ",\"response\":{\"output\":")
+          json.quote(part.text, out)
+          out.push("}}}")
+        case "image":
+          if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
+            return null
+          }
+          out.push(`${comma}{"inlineData":{"mimeType":`)
+          json.quote(part.media, out)
+          out.push(",\"data\":")
+          json.quote(part.data, out)
+          out.push("}}")
       }
     }
-    if (parts.length > 0) {
-      contents.push(`{"role":"${turn.role == "assistant" ? "model" : "user"}","parts":[${parts.join(",")}]}`)
+    if (out.length == opened) {
+      out.pop()
+    } else {
+      out.push("]}")
+      gap = ","
     }
   }
-  let declared: string[] = []
-  for (const tool of r.tools) {
-    const schema = tool.schema == "" ? "" : `,"parametersJsonSchema":${tool.schema}`
-    declared.push(`{"name":${wirecore.quote(tool.name)},"description":${wirecore.quote(tool.description)}${schema}}`)
+  out.push("]")
+  if (r.instructions != "") {
+    out.push(",\"systemInstruction\":{\"parts\":[{\"text\":")
+    json.quote(r.instructions, out)
+    out.push("}]}")
   }
-  const system = r.instructions == "" ? "" : `,"systemInstruction":{"parts":[{"text":${wirecore.quote(r.instructions)}}]}`
-  const offered = declared.length == 0 ? "" : `,"tools":[{"functionDeclarations":[${declared.join(",")}]}]`
-  const limit = r.maxOutput > 0 ? `"maxOutputTokens":${r.maxOutput},` : ""
-  const level = r.effort == "" ? "" : `,"thinkingLevel":${wirecore.quote(r.effort)}`
-  return `{"contents":[${contents.join(",")}]${system}${offered},"generationConfig":{${limit}"thinkingConfig":{"includeThoughts":true${level}}}}`
-}
-
-function plain(part: dialog.Part, called: string, native: bool): string {
-  switch (part.kind) {
-    case "text":
-      return part.text == "" ? "" : `{"text":${wirecore.quote(part.text)}}`
-    case "call":
-      return `{"functionCall":{"name":${wirecore.quote(part.name)},"args":${part.text == "" ? "{}" : part.text}}}`
-    case "result":
-      const id = native ? `"id":${wirecore.quote(part.id)},` : ""
-      return `{"functionResponse":{${id}"name":${wirecore.quote(called)},"response":{"${part.failed ? "error" : "output"}":${wirecore.quote(part.text)}}}}`
+  for (let i = 0; i < r.tools.length; i += 1) {
+    out.push(i == 0 ? ",\"tools\":[{\"functionDeclarations\":[{\"name\":" : ",{\"name\":")
+    json.quote(r.tools[i].name, out)
+    out.push(",\"description\":")
+    json.quote(r.tools[i].description, out)
+    if (r.tools[i].schema != "") {
+      out.push(",\"parametersJsonSchema\":")
+      out.push(r.tools[i].schema)
+    }
+    out.push(i + 1 == r.tools.length ? "}]}]" : "}")
   }
-  return ""
+  out.push(r.maxOutput > 0 ? `,"generationConfig":{"maxOutputTokens":${r.maxOutput},` : ",\"generationConfig\":{")
+  out.push("\"thinkingConfig\":{\"includeThoughts\":true")
+  if (r.effort != "") {
+    out.push(",\"thinkingLevel\":")
+    json.quote(r.effort, out)
+  }
+  out.push("}}}")
+  return out.join("")
 }
 
 function start(): Stream {
@@ -170,21 +209,17 @@ function finish(state: Stream): dialog.Reply {
     const signed = block.seal == "" ? "" : `,"thoughtSignature":${wirecore.quote(block.seal)}`
     if (block.kind == "text") {
       if (sound && signed != "") {
-        reply.parts.push(sealed(block.id, `{"text":${wirecore.quote(words)}${signed}}`))
+        reply.parts.push(dialog.thinking(block.id, `{"text":${wirecore.quote(words)}${signed}}`))
       }
-      reply.parts.push({ kind: "text", id: block.id, name: "", text: words, failed: false })
+      reply.parts.push({ kind: "text", id: block.id, text: words })
     } else if (block.kind == "call") {
       if (sound && state.stop == "STOP") {
-        reply.parts.push(sealed(block.id, block.native))
+        reply.parts.push(dialog.thinking(block.id, block.native))
         reply.parts.push(dialog.call(block.id, block.name, words))
       }
     } else if (sound) {
-      reply.parts.push(sealed("", block.kind == "thought" ? `{"text":${wirecore.quote(words)},"thought":true${signed}}` : block.native))
+      reply.parts.push(dialog.thinking("", block.kind == "thought" ? `{"text":${wirecore.quote(words)},"thought":true${signed}}` : block.native))
     }
   }
   return reply
-}
-
-function sealed(id: string, text: string): dialog.Part {
-  return { kind: "sealed", id: id, name: "", text: text, failed: false }
 }

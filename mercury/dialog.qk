@@ -1,5 +1,10 @@
 type Tool = { name: string, description: string, schema: string }
-type Part = { kind: string, id: string, name: string, text: string, failed: bool }
+type Part =
+  | { kind: "text", id: string, text: string }
+  | { kind: "thinking", id: string, binding: string, text: string }
+  | { kind: "call", id: string, name: string, text: string }
+  | { kind: "result", id: string, text: string, failed: bool }
+  | { kind: "image", media: string, data: string }
 type Turn = { role: string, parts: Part[] }
 type Request = { model: string, instructions: string, history: Turn[], tools: Tool[], maxOutput: int, effort: string }
 type Usage = { input: int, output: int, cached: int, reasoning: int }
@@ -8,13 +13,17 @@ type Event = { kind: string, index: int, id: string, name: string, text: string,
 type Reply = { parts: Part[], stop: string, usage: Usage, fault: Fault | null }
 
 function text(value: string): Part {
-  return { kind: "text", id: "", name: "", text: value, failed: false }
+  return { kind: "text", id: "", text: value }
+}
+
+function thinking(id: string, rawText: string): Part {
+  return { kind: "thinking", id: id, binding: "", text: rawText }
 }
 
 function call(id: string, name: string, arguments: string): Part {
-  return { kind: "call", id: id, name: name, text: arguments, failed: false }
+  return { kind: "call", id: id, name: name, text: arguments }
 }
 
 function result(id: string, value: string, failed: bool): Part {
-  return { kind: "result", id: id, name: "", text: value, failed: failed }
+  return { kind: "result", id: id, text: value, failed: failed }
 }

@@ -3,44 +3,104 @@ type Step = { kind: string, id: string, name: string, seal: string, pieces: stri
 type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request): string {
-  let input: string[] = []
+  let out: string[] = ["{\"model\":"]
+  json.quote(r.model, out)
+  out.push(",\"input\":[")
   let names: Map<string, string> = new Map()
+  let gap = ""
   for (const turn of r.history) {
-    for (let i = 0; i < turn.parts.length; i += 1) {
-      const part = turn.parts[i]
+    let open = false
+    let shadow = ""
+    for (const part of turn.parts) {
+      const shadowed = shadow
+      shadow = ""
       switch (part.kind) {
         case "text":
-          const kind = turn.role == "assistant" ? "model_output" : "user_input"
           if (part.text != "") {
-            input.push(`{"type":"${kind}","content":[{"type":"text","text":${wirecore.quote(part.text)}}]}`)
+            enter(out, open, gap, turn.role)
+            out.push("{\"type\":\"text\",\"text\":")
+            json.quote(part.text, out)
+            out.push("}")
           }
+        case "image":
+          enter(out, open, gap, turn.role)
+          out.push("{\"type\":\"image\",\"mime_type\":")
+          json.quote(part.media, out)
+          out.push(",\"data\":")
+          json.quote(part.data, out)
+          out.push("}")
+        case "thinking":
+          place(out, open, gap)
+          out.push(part.text)
+          shadow = part.id
         case "call":
           names.set(part.id, part.name)
-          if (i == 0 || turn.parts[i - 1].kind != "sealed" || turn.parts[i - 1].id != part.id) {
-            input.push(call(part.id, part.name, part.text, ""))
+          if (shadowed == "" || shadowed != part.id) {
+            place(out, open, gap)
+            call(part.id, part.name, part.text, "", out)
           }
         case "result":
-          let named = ""
+          place(out, open, gap)
+          out.push("{\"type\":\"function_result\",\"call_id\":")
+          json.quote(part.id, out)
           const name = names.get(part.id)
           if (name != null) {
-            named = `,"name":${wirecore.quote(name)}`
+            out.push(",\"name\":")
+            json.quote(name, out)
           }
-          const flagged = part.failed ? `,"is_error":true` : ""
-          input.push(`{"type":"function_result","call_id":${wirecore.quote(part.id)}${named},"result":${wirecore.quote(part.text)}${flagged}}`)
-        case "sealed":
-          input.push(part.text)
+          out.push(",\"result\":")
+          json.quote(part.text, out)
+          out.push(part.failed ? ",\"is_error\":true}" : "}")
       }
     }
+    if (open) {
+      out.push("]}")
+    }
   }
-  let offers: string[] = []
-  for (const tool of r.tools) {
-    offers.push(`{"type":"function","name":${wirecore.quote(tool.name)},"description":${wirecore.quote(tool.description)},"parameters":${tool.schema}}`)
+  out.push("],\"stream\":true,\"store\":false")
+  if (r.instructions != "") {
+    out.push(",\"system_instruction\":")
+    json.quote(r.instructions, out)
   }
-  const system = r.instructions == "" ? "" : `,"system_instruction":${wirecore.quote(r.instructions)}`
-  const offered = offers.length == 0 ? "" : `,"tools":[${offers.join(",")}]`
-  const limit = r.maxOutput > 0 ? `,"max_output_tokens":${r.maxOutput}` : ""
-  const level = r.effort == "" ? "" : `,"thinking_level":${wirecore.quote(r.effort)}`
-  return `{"model":${wirecore.quote(r.model)},"input":[${input.join(",")}],"stream":true,"store":false${system}${offered},"generation_config":{"thinking_summaries":"auto"${limit}${level}}}`
+  for (let i = 0; i < r.tools.length; i += 1) {
+    out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"name\":" : ",{\"type\":\"function\",\"name\":")
+    json.quote(r.tools[i].name, out)
+    out.push(",\"description\":")
+    json.quote(r.tools[i].description, out)
+    out.push(",\"parameters\":")
+    out.push(r.tools[i].schema)
+    out.push(i + 1 == r.tools.length ? "}]" : "}")
+  }
+  out.push(",\"generation_config\":{\"thinking_summaries\":\"auto\"")
+  if (r.maxOutput > 0) {
+    out.push(`,"max_output_tokens":${r.maxOutput}`)
+  }
+  if (r.effort != "") {
+    out.push(",\"thinking_level\":")
+    json.quote(r.effort, out)
+  }
+  out.push("}}")
+  return out.join("")
+}
+
+function enter(mut out: string[], mut open: bool, mut gap: string, role: string) {
+  if (open) {
+    out.push(",")
+  } else {
+    out.push(gap)
+    out.push(role == "assistant" ? "{\"type\":\"model_output\",\"content\":[" : "{\"type\":\"user_input\",\"content\":[")
+    gap = ","
+    open = true
+  }
+}
+
+function place(mut out: string[], mut open: bool, mut gap: string) {
+  if (open) {
+    out.push("]}")
+    open = false
+  }
+  out.push(gap)
+  gap = ","
 }
 
 function start(): Stream {
@@ -215,10 +275,12 @@ function finish(state: Stream): dialog.Reply {
     if (step.kind == "model_output" && whole != "") {
       reply.parts.push(dialog.text(whole))
     } else if (sound && step.kind == "thought" && (step.seal != "" || whole != "")) {
-      reply.parts.push(sealed("", thought(step)))
+      reply.parts.push(dialog.thinking("", thought(step)))
     } else if (sound && step.kind == "function_call" && state.status == "requires_action") {
       if (step.seal != "") {
-        reply.parts.push(sealed(step.id, call(step.id, step.name, whole, step.seal)))
+        let replay: string[] = []
+        call(step.id, step.name, whole, step.seal, replay)
+        reply.parts.push(dialog.thinking(step.id, replay.join("")))
       }
       reply.parts.push(dialog.call(step.id, step.name, object(whole)))
     }
@@ -227,26 +289,35 @@ function finish(state: Stream): dialog.Reply {
 }
 
 function thought(step: Step): string {
-  let items: string[] = []
-  for (const piece of step.pieces) {
-    items.push(`{"type":"text","text":${wirecore.quote(piece)}}`)
+  let out: string[] = ["{\"type\":\"thought\""]
+  sign(step.seal, out)
+  for (let i = 0; i < step.pieces.length; i += 1) {
+    out.push(i == 0 ? ",\"summary\":[{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
+    json.quote(step.pieces[i], out)
+    out.push(i + 1 == step.pieces.length ? "}]" : "}")
   }
-  const summary = items.length == 0 ? "" : `,"summary":[${items.join(",")}]`
-  return `{"type":"thought"${signature(step.seal)}${summary}}`
+  out.push("}")
+  return out.join("")
 }
 
-function call(id: string, name: string, args: string, seal: string): string {
-  return `{"type":"function_call","id":${wirecore.quote(id)},"name":${wirecore.quote(name)},"arguments":${object(args)}${signature(seal)}}`
+function call(id: string, name: string, args: string, seal: string, mut out: string[]) {
+  out.push("{\"type\":\"function_call\",\"id\":")
+  json.quote(id, out)
+  out.push(",\"name\":")
+  json.quote(name, out)
+  out.push(",\"arguments\":")
+  out.push(object(args))
+  sign(seal, out)
+  out.push("}")
 }
 
-function signature(seal: string): string {
-  return seal == "" ? "" : `,"signature":${wirecore.quote(seal)}`
+function sign(seal: string, mut out: string[]) {
+  if (seal != "") {
+    out.push(",\"signature\":")
+    json.quote(seal, out)
+  }
 }
 
 function object(text: string): string {
   return text == "" ? "{}" : text
-}
-
-function sealed(id: string, text: string): dialog.Part {
-  return { kind: "sealed", id: id, name: "", text: text, failed: false }
 }

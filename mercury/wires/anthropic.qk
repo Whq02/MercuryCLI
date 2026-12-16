@@ -25,7 +25,7 @@ function body(r: dialog.Request): string | null {
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        if (!wire(turn.parts[i], out)) {
+        if (!wire(turn.parts[i], turn.role, out)) {
           return null
         }
       }
@@ -46,7 +46,7 @@ function body(r: dialog.Request): string | null {
   return out.join("")
 }
 
-function wire(part: dialog.Part, mut out: string[]): bool {
+function wire(part: dialog.Part, role: string, mut out: string[]): bool {
   switch (part.kind) {
     case "text":
       out.push("{\"type\":\"text\",\"text\":")
@@ -60,8 +60,17 @@ function wire(part: dialog.Part, mut out: string[]): bool {
       out.push(",\"input\":")
       out.push(part.text)
       out.push("}")
-    case "sealed":
+    case "thinking":
       out.push(part.text)
+    case "image":
+      if (role != "user" || part.data == "" || (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp")) {
+        return false
+      }
+      out.push("{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":")
+      json.quote(part.media, out)
+      out.push(",\"data\":")
+      json.quote(part.data, out)
+      out.push("}}")
     case "result":
       out.push("{\"type\":\"tool_result\",\"tool_use_id\":")
       json.quote(part.id, out)
@@ -232,17 +241,14 @@ function finish(state: Stream): dialog.Reply {
     } else if (block.kind == "tool_use" && sound && state.stop == "tool_use") {
       reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
     } else if (block.kind == "thinking" && sound) {
-      reply.parts.push(sealed(`{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
+      reply.parts.push(dialog.thinking("", `{"type":"thinking","thinking":${quote(whole)},"signature":${quote(block.seal)}}`))
     } else if (block.kind == "redacted_thinking" && sound) {
-      reply.parts.push(sealed(`{"type":"redacted_thinking","data":${quote(block.seal)}}`))
+      reply.parts.push(dialog.thinking("", `{"type":"redacted_thinking","data":${quote(block.seal)}}`))
     }
   }
   return reply
 }
 
-function sealed(block: string): dialog.Part {
-  return { kind: "sealed", id: "", name: "", text: block, failed: false }
-}
 
 function member(v: json.Value | null, name: string): json.Value | null {
   if (v == null || v.kind != "object") {

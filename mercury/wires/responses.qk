@@ -1,5 +1,7 @@
 const MALFORMED = "The provider sent a stream this client cannot follow."
 const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
+const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
+const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
@@ -19,42 +21,92 @@ function body(r: dialog.Request, variant: string): string | null {
   if (r.effort != "" && ladder && !named) {
     return null
   }
-  let input: string[] = []
+  let out: string[] = []
+  put(out, "{\"model\":", r.model)
+  if (r.instructions != "") {
+    put(out, ",\"instructions\":", r.instructions)
+  }
+  out.push(",\"input\":[")
+  let gap = ""
   for (const turn of r.history) {
     let phase = ""
+    let held = 0
     for (const part of turn.parts) {
-      const words = wirecore.quote(part.text)
       switch (part.kind) {
         case "text":
           if (turn.role == "assistant") {
-            const labelled = phase == "" ? "" : `,"phase":${wirecore.quote(phase)}`
-            input.push(`{"type":"message","role":"assistant","content":[{"type":"output_text","text":${words}}]${labelled}}`)
+            put(out, `${gap}{"type":"message","role":"assistant","content":[{"type":"output_text","text":`, part.text)
+            out.push("}]")
+            if (phase != "") {
+              put(out, ",\"phase\":", phase)
+            }
+            out.push("}")
           } else {
-            input.push(`{"type":"message","role":"user","content":[{"type":"input_text","text":${words}}]}`)
+            out.push(held == 1 ? "," : held == 2 ? `]},${USER}` : gap + USER)
+            put(out, "{\"type\":\"input_text\",\"text\":", part.text)
+            out.push("}")
+            held = 2
           }
           phase = ""
+          gap = ","
+        case "image":
+          if (turn.role != "user" || part.data == "" || MEDIA.indexOf(`+${part.media}+`) < 0) {
+            return null
+          }
+          out.push(held > 0 ? "," : gap + USER)
+          put(out, "{\"type\":\"input_image\",\"image_url\":", `data:${part.media};base64,${part.data}`)
+          out.push("}")
+          held = held == 0 ? 1 : held
+          gap = ","
         case "call":
-          input.push(`{"type":"function_call","call_id":${wirecore.quote(part.id)},"name":${wirecore.quote(part.name)},"arguments":${words}}`)
+          put(out, `${held > 0 ? "]}," : gap}{"type":"function_call","call_id":`, part.id)
+          put(out, ",\"name\":", part.name)
+          put(out, ",\"arguments\":", part.text)
+          out.push("}")
+          held = 0
+          gap = ","
         case "result":
-          input.push(`{"type":"function_call_output","call_id":${wirecore.quote(part.id)},"output":${words}}`)
-        case "sealed":
+          put(out, `${held > 0 ? "]}," : gap}{"type":"function_call_output","call_id":`, part.id)
+          put(out, ",\"output\":", part.text)
+          out.push("}")
+          held = 0
+          gap = ","
+        case "thinking":
           if (part.text.startsWith("{")) {
-            input.push(part.text)
+            out.push(held > 0 ? "]}," : gap)
+            out.push(part.text)
+            held = 0
+            gap = ","
           } else {
             phase = part.text
           }
       }
     }
+    if (held > 0) {
+      out.push("]}")
+    }
   }
-  let offers: string[] = []
-  for (const tool of r.tools) {
-    offers.push(`{"type":"function","name":${wirecore.quote(tool.name)},"description":${wirecore.quote(tool.description)},"parameters":${tool.schema}}`)
+  out.push("]")
+  for (let i = 0; i < r.tools.length; i += 1) {
+    put(out, i == 0 ? ",\"tools\":[{\"type\":\"function\",\"name\":" : ",{\"type\":\"function\",\"name\":", r.tools[i].name)
+    put(out, ",\"description\":", r.tools[i].description)
+    out.push(",\"parameters\":")
+    out.push(r.tools[i].schema)
+    out.push(i + 1 == r.tools.length ? "}]" : "}")
   }
-  const instructions = r.instructions == "" ? "" : `,"instructions":${wirecore.quote(r.instructions)}`
-  const offered = offers.length == 0 ? "" : `,"tools":[${offers.join(",")}]`
-  const effort = r.effort == "" ? "" : `"effort":${wirecore.quote(r.effort)},`
-  const limit = r.maxOutput > 0 ? `,"max_output_tokens":${r.maxOutput}` : ""
-  return `{"model":${wirecore.quote(r.model)}${instructions},"input":[${input.join(",")}]${offered},"reasoning":{${effort}"summary":"auto"}${limit},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`
+  out.push(",\"reasoning\":{")
+  if (r.effort != "") {
+    put(out, "\"effort\":", r.effort)
+    out.push(",")
+  }
+  out.push(r.maxOutput > 0 ? `"summary":"auto"},"max_output_tokens":${r.maxOutput}` : "\"summary\":\"auto\"}")
+  out.push(",\"store\":false,\"stream\":true,\"include\":[\"reasoning.encrypted_content\"]}")
+  return out.join("")
+}
+
+function put(mut out: string[], before: string, value: string) {
+  out.push(before)
+  json.quote(value, out)
 }
 
 function start(): Stream {
@@ -247,18 +299,14 @@ function finish(state: Stream): dialog.Reply {
     const whole = item.pieces.join("")
     if (item.kind == "message" && whole != "") {
       if (sound && item.seal != "") {
-        reply.parts.push(sealed(item.id, item.seal))
+        reply.parts.push(dialog.thinking(item.id, item.seal))
       }
       reply.parts.push(dialog.text(whole))
     } else if (item.kind == "function_call" && sound && item.done) {
       reply.parts.push(dialog.call(item.call, item.name, whole))
     } else if (item.kind == "reasoning" && sound && item.seal != "") {
-      reply.parts.push(sealed(item.id, item.seal))
+      reply.parts.push(dialog.thinking(item.id, item.seal))
     }
   }
   return reply
-}
-
-function sealed(id: string, text: string): dialog.Part {
-  return { kind: "sealed", id: id, name: "", text: text, failed: false }
 }

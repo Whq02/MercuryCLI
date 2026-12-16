@@ -1,5 +1,6 @@
 const EFFORTS = "+none+minimal+low+medium+high+xhigh+max+"
-const FLAGS = "+max_tokens+parsed+replay+noeffort+nousage+coding+local+nested+beijing+hongkong+qwencloud+qwencloud-token-plan+coding-intl+coding-cn+token-plan-intl+token-plan-cn+"
+const FLAGS = "+max_tokens+parsed+replay+noeffort+nousage+noimage+qwenempty+coding+local+nested+beijing+hongkong+qwencloud+qwencloud-token-plan+coding-intl+coding-cn+token-plan-intl+token-plan-cn+"
+const MEDIA = "+image/png+image/jpeg+image/gif+image/webp+"
 const BROKEN = "the provider sent a reply that could not be read"
 const CUT = "the reply ended before the provider finished it"
 const FAILED = "the provider reported an error during the reply"
@@ -19,60 +20,99 @@ function body(r: dialog.Request, variant: string): string | null {
   if (r.effort != "" && (has(variant, "noeffort") || has(variant, "local") || (ladder && !(known(EFFORTS, r.effort) && has(variant, r.effort))))) {
     return null
   }
-  let said: string[] = []
+  let out: string[] = ["{\"model\":"]
+  json.quote(r.model, out)
+  out.push(",\"messages\":[")
+  let gap = ""
   if (r.instructions != "") {
-    said.push(`{"role":"system","content":${wirecore.quote(r.instructions)}}`)
+    out.push("{\"role\":\"system\",\"content\":")
+    json.quote(r.instructions, out)
+    out.push("}")
+    gap = ","
   }
   for (const turn of r.history) {
-    let words: string[] = []
-    let asked: string[] = []
-    let kept = ""
-    let thought = ""
+    const mine = turn.role == "assistant"
+    let texts = 0
+    let images = 0
+    let calls = 0
+    let thought: string[] = []
+    let reasoned: string[] = []
+    let mused: string[] = []
     for (const part of turn.parts) {
-      if (part.kind == "text") {
-        words.push(part.text)
-      } else if (turn.role != "assistant") {
-        if (part.kind != "result") {
-          return null
-        }
-        said.push(`{"role":"tool","tool_call_id":${wirecore.quote(part.id)},"content":${wirecore.quote(part.text)}}`)
-      } else if (part.kind == "call") {
-        asked.push(`{"id":${wirecore.quote(part.id)},"type":"function","function":{"name":${wirecore.quote(part.name)},"arguments":${wirecore.quote(part.text)}}}`)
-      } else if (part.kind != "sealed") {
-        return null
-      } else if (has(variant, "replay")) {
-        const seal = wirecore.parse(part.text)
-        if (seal != null && seal.kind == "object") {
-          for (const key of seal.object.keys()) {
-            if (key == "thinking") {
-              thought = wirecore.text(seal, key)
-            } else {
-              kept = `${kept},${wirecore.quote(key)}:${wirecore.quote(wirecore.text(seal, key))}`
-            }
+      switch (part.kind) {
+        case "text":
+          texts += 1
+        case "image":
+          if (mine || part.data == "" || !known(MEDIA, part.media) || has(variant, "noimage")) {
+            return null
           }
-        }
+          images += 1
+        case "result":
+          if (mine) {
+            return null
+          }
+          out.push(`${gap}{"role":"tool","tool_call_id":`)
+          json.quote(part.id, out)
+          out.push(",\"content\":")
+          json.quote(part.text, out)
+          out.push("}")
+          gap = ","
+        case "call":
+          if (!mine) {
+            return null
+          }
+          calls += 1
+        case "thinking":
+          if (!mine || (has(variant, "replay") && !recall(part.text, thought, reasoned, mused))) {
+            return null
+          }
       }
     }
-    if (turn.role != "assistant") {
-      if (words.length > 0) {
-        said.push(`{"role":"user","content":${content(words, "")}}`)
+    if (texts + images + calls > 0) {
+      out.push(mine ? `${gap}{"role":"assistant","content":` : `${gap}{"role":"user","content":`)
+      gap = ","
+      const idea = thought.join("")
+      content(turn.parts, idea, idea == "" && images == 0 && texts < 2, has(variant, "qwenempty") ? "\"\"" : "null", out)
+      if (reasoned.length > 0) {
+        out.push(",\"reasoning_content\":")
+        json.quote(reasoned.join(""), out)
       }
-    } else if (words.length > 0 || asked.length > 0) {
-      const called = asked.length == 0 ? "" : `,"tool_calls":[${asked.join(",")}]`
-      said.push(`{"role":"assistant","content":${content(words, thought)}${kept}${called}}`)
+      if (mused.length > 0) {
+        out.push(",\"reasoning\":")
+        json.quote(mused.join(""), out)
+      }
+      if (calls > 0) {
+        called(turn.parts, out)
+      }
+      out.push("}")
     }
   }
-  let offered: string[] = []
-  for (const tool of r.tools) {
-    offered.push(`{"type":"function","function":{"name":${wirecore.quote(tool.name)},"description":${wirecore.quote(tool.description)},"parameters":${tool.schema}}}`)
+  out.push("],\"stream\":true")
+  if (!has(variant, "nousage")) {
+    out.push(",\"stream_options\":{\"include_usage\":true}")
   }
-  const field = has(variant, "max_tokens") || has(variant, "local") ? "max_tokens" : "max_completion_tokens"
-  const cap = r.maxOutput > 0 ? `,"${field}":${r.maxOutput}` : ""
-  const depth = r.effort == "" ? "" : has(variant, "nested") ? `,"reasoning":{"effort":${wirecore.quote(r.effort)}}` : `,"reasoning_effort":${wirecore.quote(r.effort)}`
-  const parsed = has(variant, "parsed") ? `,"reasoning_format":"parsed"` : ""
-  const offer = offered.length == 0 ? "" : `,"tools":[${offered.join(",")}]`
-  const counted = has(variant, "nousage") ? "" : `,"stream_options":{"include_usage":true}`
-  return `{"model":${wirecore.quote(r.model)},"messages":[${said.join(",")}],"stream":true${counted}${cap}${depth}${parsed}${offer}}`
+  if (r.maxOutput > 0) {
+    out.push(has(variant, "max_tokens") || has(variant, "local") ? `,"max_tokens":${r.maxOutput}` : `,"max_completion_tokens":${r.maxOutput}`)
+  }
+  if (r.effort != "") {
+    out.push(has(variant, "nested") ? ",\"reasoning\":{\"effort\":" : ",\"reasoning_effort\":")
+    json.quote(r.effort, out)
+    out.push(has(variant, "nested") ? "}" : "")
+  }
+  if (has(variant, "parsed")) {
+    out.push(",\"reasoning_format\":\"parsed\"")
+  }
+  for (let i = 0; i < r.tools.length; i += 1) {
+    out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":" : ",{\"type\":\"function\",\"function\":{\"name\":")
+    json.quote(r.tools[i].name, out)
+    out.push(",\"description\":")
+    json.quote(r.tools[i].description, out)
+    out.push(",\"parameters\":")
+    out.push(r.tools[i].schema)
+    out.push(i + 1 == r.tools.length ? "}}]" : "}}")
+  }
+  out.push("}")
+  return out.join("")
 }
 
 function has(variant: string, word: string): bool {
@@ -83,18 +123,86 @@ function known(list: string, word: string): bool {
   return word != "" && word.indexOf("+") < 0 && list.indexOf("+" + word + "+") >= 0
 }
 
-function content(words: string[], thought: string): string {
-  if (thought == "" && words.length < 2) {
-    return words.length == 0 ? "null" : wirecore.quote(words[0])
+function content(parts: dialog.Part[], idea: string, lone: bool, blank: string, mut out: string[]) {
+  if (lone) {
+    let empty = true
+    for (const part of parts) {
+      switch (part.kind) {
+        case "text":
+          json.quote(part.text, out)
+          empty = false
+      }
+    }
+    if (empty) {
+      out.push(blank)
+    }
+    return
   }
-  let pieces: string[] = []
-  if (thought != "") {
-    pieces.push(`{"type":"thinking","thinking":[{"type":"text","text":${wirecore.quote(thought)}}]}`)
+  out.push("[")
+  let gap = ""
+  if (idea != "") {
+    out.push("{\"type\":\"thinking\",\"thinking\":[{\"type\":\"text\",\"text\":")
+    json.quote(idea, out)
+    out.push("}]}")
+    gap = ","
   }
-  for (const word of words) {
-    pieces.push(`{"type":"text","text":${wirecore.quote(word)}}`)
+  for (const part of parts) {
+    switch (part.kind) {
+      case "text":
+        out.push(`${gap}{"type":"text","text":`)
+        json.quote(part.text, out)
+        out.push("}")
+        gap = ","
+      case "image":
+        out.push(`${gap}{"type":"image_url","image_url":{"url":`)
+        json.quote(`data:${part.media};base64,${part.data}`, out)
+        out.push("}}")
+        gap = ","
+    }
   }
-  return `[${pieces.join(",")}]`
+  out.push("]")
+}
+
+function called(parts: dialog.Part[], mut out: string[]) {
+  out.push(",\"tool_calls\":[")
+  let gap = ""
+  for (const part of parts) {
+    switch (part.kind) {
+      case "call":
+        out.push(`${gap}{"id":`)
+        json.quote(part.id, out)
+        out.push(",\"type\":\"function\",\"function\":{\"name\":")
+        json.quote(part.name, out)
+        out.push(",\"arguments\":")
+        json.quote(part.text, out)
+        out.push("}}")
+        gap = ","
+    }
+  }
+  out.push("]")
+}
+
+function recall(raw: string, mut thought: string[], mut reasoned: string[], mut mused: string[]): bool {
+  const seal = wirecore.parse(raw)
+  if (seal != null && seal.kind == "object") {
+    for (const key of seal.object.keys()) {
+      if (wirecore.at(seal, key).kind != "string") {
+        return false
+      }
+      switch (key) {
+        case "thinking":
+          thought.push(wirecore.text(seal, key))
+        case "reasoning_content":
+          reasoned.push(wirecore.text(seal, key))
+        case "reasoning":
+          mused.push(wirecore.text(seal, key))
+        default:
+          return false
+      }
+    }
+    return true
+  }
+  return false
 }
 
 function start(): Stream {
@@ -344,7 +452,7 @@ function finish(state: Stream): dialog.Reply {
   }
   const sound = reply.fault == null
   if (sound && state.field != "") {
-    reply.parts.push({ kind: "sealed", id: "", name: "", text: `{${wirecore.quote(state.field)}:${wirecore.quote(state.thinking.join(""))}}`, failed: false })
+    reply.parts.push(dialog.thinking("", `{${wirecore.quote(state.field)}:${wirecore.quote(state.thinking.join(""))}}`))
   }
   const words = state.text.join("")
   if (words != "") {

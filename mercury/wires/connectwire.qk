@@ -6,62 +6,138 @@ const ONE = 0x3ff0000000000000
 const NUCLEUS = 0x3fee666660000000
 const HEX = "0123456789abcdef"
 
-type Prompt = { source: int, text: string, calls: dialog.Part[], reply: string }
+type Prompt = { source: int, texts: string[], calls: string[], images: string[], reply: string }
 
 type Item = { kind: string, id: string, name: string, pieces: string[], size: int }
 
 type Stream = { held: int[], items: Item[], calls: int[], reason: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string {
+function body(r: dialog.Request): string | null {
   let prompts: Prompt[] = []
   for (const turn of r.history) {
+    const speaker = turn.role == "assistant"
+    if (!speaker && turn.role != "user") {
+      return null
+    }
     let words: string[] = []
-    let calls: dialog.Part[] = []
+    let calls: string[] = []
+    let images: string[] = []
     for (const part of turn.parts) {
-      if (part.kind == "text") {
-        words.push(part.text)
-      } else if (part.kind == "call") {
-        calls.push(part)
-      } else if (part.kind == "result") {
-        add(prompts, { source: 4, text: part.text, calls: [], reply: named(part.id) })
+      switch (part.kind) {
+        case "text":
+          words.push(part.text)
+        case "call":
+          if (!speaker) {
+            return null
+          }
+          let encoded: string[] = []
+          field(encoded, 1, named(part.id))
+          field(encoded, 2, part.name)
+          field(encoded, 3, part.text)
+          wrap(calls, 6, encoded)
+        case "result":
+          if (speaker) {
+            return null
+          }
+          add(prompts, { source: 4, texts: part.text == "" ? [] : [part.text], calls: [], images: [], reply: named(part.id) })
+        case "image":
+          if (speaker || part.data == "" || !pictured(part.media) || r.model == "swe-1-6" || r.model == "swe-1-6-fast") {
+            return null
+          }
+          let picture: string[] = []
+          field(picture, 1, part.data)
+          field(picture, 2, part.media)
+          wrap(images, 10, picture)
+        case "thinking":
+          return null
       }
     }
-    add(prompts, { source: turn.role == "assistant" ? 2 : 1, text: words.join("\n"), calls: calls, reply: "" })
+    const said = words.join("\n")
+    add(prompts, { source: speaker ? 2 : 1, texts: said == "" ? [] : [said], calls: calls, images: images, reply: "" })
   }
   let first: string[] = [r.instructions]
   if (r.history.length > 0) {
     for (const part of r.history[0].parts) {
-      first.push(part.text)
+      switch (part.kind) {
+        case "text":
+          first.push(part.text)
+      }
     }
   }
   const cascade = uuid(first.join("\0"))
-  let request: string[] = [protobuf.message(1, protobuf.text(1, "devin-cli") + protobuf.text(2, VERSION) + protobuf.text(4, "en") + protobuf.text(7, VERSION) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT)), protobuf.text(2, r.instructions)]
+  let out: string[] = ["", protobuf.message(1, protobuf.text(1, "devin-cli") + protobuf.text(2, VERSION) + protobuf.text(4, "en") + protobuf.text(7, VERSION) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT))]
+  field(out, 2, r.instructions)
   for (let i = 0; i < prompts.length; i += 1) {
     const p = prompts[i]
-    let calls: string[] = []
-    for (const call of p.calls) {
-      calls.push(protobuf.message(6, protobuf.text(1, named(call.id)) + protobuf.text(2, call.name) + protobuf.text(3, call.text)))
+    let message: string[] = []
+    field(message, 1, uuid(`${cascade}\0${i}\0${p.source}\0${p.reply}`))
+    message.push(protobuf.varint(2, p.source))
+    field(message, 3, p.texts.length == 1 ? p.texts[0] : p.texts.join("\n\n"))
+    for (const piece of p.calls) {
+      message.push(piece)
     }
-    request.push(protobuf.message(3, protobuf.text(1, uuid(`${cascade}\0${i}\0${p.source}\0${p.reply}`)) + protobuf.varint(2, p.source) + protobuf.text(3, p.text) + calls.join("") + protobuf.text(7, p.reply)))
+    field(message, 7, p.reply)
+    for (const piece of p.images) {
+      message.push(piece)
+    }
+    wrap(out, 3, message)
   }
-  request.push(protobuf.varint(7, 5))
-  request.push(protobuf.message(8, protobuf.varint(1, 1) + protobuf.varint(2, r.maxOutput > 0 ? r.maxOutput : OUTPUT) + protobuf.varint(3, 400) + protobuf.fixed64(5, ONE) + protobuf.varint(7, 40) + protobuf.fixed64(8, NUCLEUS)))
+  out.push(protobuf.varint(7, 5))
+  out.push(protobuf.message(8, protobuf.varint(1, 1) + protobuf.varint(2, r.maxOutput > 0 ? r.maxOutput : OUTPUT) + protobuf.varint(3, 400) + protobuf.fixed64(5, ONE) + protobuf.varint(7, 40) + protobuf.fixed64(8, NUCLEUS)))
   for (const tool of r.tools) {
-    request.push(protobuf.message(10, protobuf.text(1, tool.name) + protobuf.text(2, tool.description) + protobuf.text(3, tool.schema)))
+    let offer: string[] = []
+    field(offer, 1, tool.name)
+    field(offer, 2, tool.description)
+    field(offer, 3, tool.schema)
+    wrap(out, 10, offer)
   }
-  request.push(protobuf.message(12, protobuf.text(1, "auto")) + protobuf.message(13, protobuf.varint(1, 1)) + protobuf.text(16, cascade) + protobuf.varint(20, 1) + protobuf.text(21, r.model))
-  const message = request.join("")
-  const whole = message + protobuf.text(22, uuid(message))
-  const n = whole.length
-  return String.fromCharCode(0) + String.fromCharCode((n >> 24) & 255) + String.fromCharCode((n >> 16) & 255) + String.fromCharCode((n >> 8) & 255) + String.fromCharCode(n & 255) + whole
+  out.push(protobuf.message(12, protobuf.text(1, "auto")))
+  out.push(protobuf.message(13, protobuf.varint(1, 1)))
+  field(out, 16, cascade)
+  out.push(protobuf.varint(20, 1))
+  field(out, 21, r.model)
+  field(out, 22, uuid(`${cascade}\0${prompts.length}\0${measure(out)}`))
+  const n = measure(out)
+  out[0] = String.fromCharCode(0) + String.fromCharCode((n >> 24) & 255) + String.fromCharCode((n >> 16) & 255) + String.fromCharCode((n >> 8) & 255) + String.fromCharCode(n & 255)
+  return out.join("")
+}
+
+function pictured(media: string): bool {
+  return media == "image/png" || media == "image/jpeg" || media == "image/gif" || media == "image/webp"
+}
+
+function field(mut out: string[], number: int, data: string) {
+  if (data != "") {
+    out.push(protobuf.base128(number << 3 | 2) + protobuf.base128(data.length))
+    out.push(data)
+  }
+}
+
+function wrap(mut out: string[], number: int, inner: string[]) {
+  out.push(protobuf.base128(number << 3 | 2) + protobuf.base128(measure(inner)))
+  for (const piece of inner) {
+    out.push(piece)
+  }
+}
+
+function measure(pieces: string[]): int {
+  let size = 0
+  for (const piece of pieces) {
+    size += piece.length
+  }
+  return size
 }
 
 function add(mut prompts: Prompt[], next: Prompt) {
   const last = prompts.length - 1
   if (last >= 0 && prompts[last].source == next.source && next.source != 4 && prompts[last].calls.length == 0 && next.calls.length == 0) {
-    const was = prompts[last].text
-    prompts[last].text = was == "" ? next.text : next.text == "" ? was : `${was}\n\n${next.text}`
-  } else if (next.text != "" || next.calls.length > 0 || next.reply != "") {
+    for (const piece of next.texts) {
+      prompts[last].texts.push(piece)
+    }
+    for (const piece of next.images) {
+      prompts[last].images.push(piece)
+    }
+  } else if (next.texts.length > 0 || next.calls.length > 0 || next.images.length > 0 || next.reply != "") {
     prompts.push(next)
   }
 }

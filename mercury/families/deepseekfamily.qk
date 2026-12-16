@@ -1,9 +1,13 @@
 function choose(model: string): route.Target | null {
   const id = model.toLowerCase()
+  let variant = ""
   switch (id) {
     case "deepseek-flash":
+      variant = "max_tokens+replay+none+low+high+max"
     case "deepseek-v4-pro":
-      return { family: "deepseek", wire: "completions", host: "api.deepseek.com", port: 443, path: "/chat/completions", model: id, auth: "bearer", variant: "max_tokens+replay+none+low+high+max" }
+      variant = "max_tokens+replay+noimage+none+low+high+max"
+    default:
+      return null
   }
-  return null
+  return { family: "deepseek", wire: "completions", host: "api.deepseek.com", port: 443, path: "/chat/completions", model: id, auth: "bearer", variant: variant }
 }

@@ -2,79 +2,160 @@ const EMPTY = "{\"type\":\"object\",\"properties\":{}}"
 
 type Block = { kind: string, id: string, name: string, pieces: string[], done: bool }
 
-type Stream = { blocks: Block[], signature: string, hidden: string[], usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { blocks: Block[], signature: string[], hidden: string[], usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string {
+function body(r: dialog.Request): string | null {
   let named: Map<string, bool> = new Map()
   let specs: string[] = []
   for (const tool of r.tools) {
     named.set(tool.name, true)
-    specs.push(spec(tool.name, tool.description, tool.schema))
+    spec(tool.name, tool.description, tool.schema, specs)
   }
   const tail = r.history.length > 0 && r.history[r.history.length - 1].role != "assistant" ? r.history.length - 1 : r.history.length
-  let earlier: string[] = []
   for (let i = 0; i < tail; i += 1) {
-    const turn = r.history[i]
-    if (turn.role == "assistant") {
-      earlier.push(`{"assistantResponseMessage":${assistant(turn.parts)}}`)
-      for (const part of turn.parts) {
-        if (part.kind == "call" && !named.has(part.name)) {
-          named.set(part.name, true)
-          specs.push(spec(part.name, part.name, EMPTY))
-        }
+    for (const part of r.history[i].parts) {
+      switch (part.kind) {
+        case "call":
+          if (!named.has(part.name)) {
+            named.set(part.name, true)
+            spec(part.name, part.name, EMPTY, specs)
+          }
       }
-    } else {
-      earlier.push(`{"userInputMessage":${user(r, turn.parts, i == 0, "")}}`)
     }
   }
   let current: dialog.Part[] = []
   if (tail < r.history.length) {
     current = r.history[tail].parts
   }
-  const offered = specs.length == 0 ? "" : `"tools":[${specs.join(",")}]`
-  const past = earlier.length == 0 ? "" : `,"history":[${earlier.join(",")}]`
-  return `{"conversationState":{"chatTriggerType":"MANUAL","agentTaskType":"vibe","currentMessage":{"userInputMessage":${user(r, current, tail == 0, offered)}}${past}},"agentMode":"vibe"${thinking(r)}}`
+  let out: string[] = ["{\"conversationState\":{\"chatTriggerType\":\"MANUAL\",\"agentTaskType\":\"vibe\",\"currentMessage\":{\"userInputMessage\":"]
+  if (!user(r, current, tail == 0, specs, out)) {
+    return null
+  }
+  out.push("}")
+  for (let i = 0; i < tail; i += 1) {
+    out.push(i == 0 ? ",\"history\":[" : ",")
+    if (r.history[i].role == "assistant") {
+      out.push("{\"assistantResponseMessage\":")
+      if (!assistant(r.history[i].parts, out)) {
+        return null
+      }
+    } else {
+      out.push("{\"userInputMessage\":")
+      if (!user(r, r.history[i].parts, i == 0, [], out)) {
+        return null
+      }
+    }
+    out.push("}")
+  }
+  out.push(tail == 0 ? "},\"agentMode\":\"vibe\"" : "]},\"agentMode\":\"vibe\"")
+  out.push(thinking(r))
+  out.push("}")
+  return out.join("")
 }
 
-function user(r: dialog.Request, parts: dialog.Part[], first: bool, offered: string): string {
+function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: string[], mut out: string[]): bool {
   let texts: string[] = []
   if (first && r.instructions != "") {
     texts.push(r.instructions)
   }
+  let images: string[] = []
   let results: string[] = []
   for (const part of parts) {
-    if (part.kind == "text" && part.text != "") {
-      texts.push(part.text)
-    } else if (part.kind == "result") {
-      results.push(`{"toolUseId":${wirecore.quote(ident(part.id))},"content":[{"text":${wirecore.quote(part.text)}}],"status":"${part.failed ? "error" : "success"}"}`)
+    switch (part.kind) {
+      case "text":
+        if (part.text != "") {
+          texts.push(part.text)
+        }
+      case "image":
+        if (part.media != "image/png" && part.media != "image/jpeg" && part.media != "image/gif" && part.media != "image/webp") {
+          return false
+        }
+        images.push(`${images.length == 0 ? "" : ","}{"format":"${part.media.slice(6)}","source":{"bytes":`)
+        json.quote(part.data, images)
+        images.push("}}")
+      case "result":
+        results.push(results.length == 0 ? "{\"toolUseId\":" : ",{\"toolUseId\":")
+        json.quote(ident(part.id), results)
+        results.push(",\"content\":[{\"text\":")
+        json.quote(part.text, results)
+        results.push(part.failed ? "}],\"status\":\"error\"}" : "}],\"status\":\"success\"}")
+      default:
+        return false
     }
   }
-  let context: string[] = []
-  if (results.length > 0) {
-    context.push(`"toolResults":[${results.join(",")}]`)
+  out.push("{\"content\":")
+  json.quote(texts.join("\n\n"), out)
+  out.push(",\"modelId\":")
+  json.quote(r.model, out)
+  out.push(",\"origin\":\"KIRO_CLI\"")
+  if (images.length > 0) {
+    out.push(",\"images\":[")
+    for (const piece of images) {
+      out.push(piece)
+    }
+    out.push("]")
   }
-  if (offered != "") {
-    context.push(offered)
+  if (results.length > 0 || specs.length > 0) {
+    out.push(",\"userInputMessageContext\":{")
+    if (results.length > 0) {
+      out.push("\"toolResults\":[")
+      for (const piece of results) {
+        out.push(piece)
+      }
+      out.push(specs.length == 0 ? "]" : "],")
+    }
+    if (specs.length > 0) {
+      out.push("\"tools\":[")
+      for (const piece of specs) {
+        out.push(piece)
+      }
+      out.push("]")
+    }
+    out.push("}")
   }
-  const extra = context.length == 0 ? "" : `,"userInputMessageContext":{${context.join(",")}}`
-  return `{"content":${wirecore.quote(texts.join("\n\n"))},"modelId":${wirecore.quote(r.model)},"origin":"KIRO_CLI"${extra}}`
+  out.push("}")
+  return true
 }
 
-function assistant(parts: dialog.Part[]): string {
+function assistant(parts: dialog.Part[], mut out: string[]): bool {
   let texts: string[] = []
   let calls: string[] = []
   let reasoning = ""
   for (const part of parts) {
-    if (part.kind == "text") {
-      texts.push(part.text)
-    } else if (part.kind == "call") {
-      calls.push(`{"toolUseId":${wirecore.quote(ident(part.id))},"name":${wirecore.quote(part.name)},"input":${part.text}}`)
-    } else if (part.kind == "sealed") {
-      reasoning = `,"reasoningContent":${part.text}`
+    switch (part.kind) {
+      case "text":
+        texts.push(part.text)
+      case "call":
+        calls.push(calls.length == 0 ? ",\"toolUses\":[{\"toolUseId\":" : ",{\"toolUseId\":")
+        json.quote(ident(part.id), calls)
+        calls.push(",\"name\":")
+        json.quote(part.name, calls)
+        calls.push(",\"input\":")
+        calls.push(part.text)
+        calls.push("}")
+      case "thinking":
+        if (reasoning != "" || !part.binding.startsWith("kirowire/")) {
+          return false
+        }
+        reasoning = part.text
+      default:
+        return false
     }
   }
-  const used = calls.length == 0 ? "" : `,"toolUses":[${calls.join(",")}]`
-  return `{"content":${wirecore.quote(texts.join(""))}${used}${reasoning}}`
+  out.push("{\"content\":")
+  json.quote(texts.join(""), out)
+  if (calls.length > 0) {
+    for (const piece of calls) {
+      out.push(piece)
+    }
+    out.push("]")
+  }
+  if (reasoning != "") {
+    out.push(",\"reasoningContent\":")
+    out.push(reasoning)
+  }
+  out.push("}")
+  return true
 }
 
 function ident(id: string): string {
@@ -86,8 +167,14 @@ function ident(id: string): string {
   return out.join("")
 }
 
-function spec(name: string, description: string, schema: string): string {
-  return `{"toolSpecification":{"name":${wirecore.quote(name)},"description":${wirecore.quote(description)},"inputSchema":{"json":${schema}}}}`
+function spec(name: string, description: string, schema: string, mut specs: string[]) {
+  specs.push(specs.length == 0 ? "{\"toolSpecification\":{\"name\":" : ",{\"toolSpecification\":{\"name\":")
+  json.quote(name, specs)
+  specs.push(",\"description\":")
+  json.quote(description, specs)
+  specs.push(",\"inputSchema\":{\"json\":")
+  specs.push(schema)
+  specs.push("}}}")
 }
 
 function thinking(r: dialog.Request): string {
@@ -103,7 +190,7 @@ function thinking(r: dialog.Request): string {
 }
 
 function start(): Stream {
-  return { blocks: [], signature: "", hidden: [], usage: wirecore.unknown(), fault: null }
+  return { blocks: [], signature: [], hidden: [], usage: wirecore.unknown(), fault: null }
 }
 
 function feed(mut state: Stream, e: events.Event): dialog.Event[] {
@@ -124,7 +211,10 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     case "assistantResponseEvent":
       return grow(state, "text", wirecore.text(data, "content"))
     case "reasoningContentEvent":
-      state.signature += wirecore.text(data, "signature")
+      const signature = wirecore.text(data, "signature")
+      if (signature != "") {
+        state.signature.push(signature)
+      }
       const hidden = wirecore.text(data, "redactedContent")
       if (hidden != "") {
         state.hidden.push(hidden)
@@ -236,10 +326,20 @@ function finish(state: Stream, ended: bool): dialog.Reply {
     reply.fault = wirefault.transport("cut_off")
   }
   const sound = reply.fault == null
-  if (sound && state.signature != "" && state.hidden.length == 0) {
-    reply.parts.push(sealed(`{"reasoningText":{"text":${wirecore.quote(thought.join(""))},"signature":${wirecore.quote(state.signature)}}}`))
-  } else if (sound && state.signature == "" && state.hidden.length == 1) {
-    reply.parts.push(sealed(`{"redactedContent":${wirecore.quote(state.hidden[0])}}`))
+  let replay: string[] = []
+  if (sound && state.signature.length > 0 && state.hidden.length == 0) {
+    replay.push("{\"reasoningText\":{\"text\":")
+    json.quote(thought.join(""), replay)
+    replay.push(",\"signature\":")
+    json.quote(state.signature.join(""), replay)
+    replay.push("}}")
+  } else if (sound && state.signature.length == 0 && state.hidden.length == 1) {
+    replay.push("{\"redactedContent\":")
+    json.quote(state.hidden[0], replay)
+    replay.push("}")
+  }
+  if (replay.length > 0) {
+    reply.parts.push(dialog.thinking("", replay.join("")))
   }
   for (const block of state.blocks) {
     const whole = block.pieces.join("")
@@ -250,8 +350,4 @@ function finish(state: Stream, ended: bool): dialog.Reply {
     }
   }
   return reply
-}
-
-function sealed(text: string): dialog.Part {
-  return { kind: "sealed", id: "", name: "", text: text, failed: false }
 }
