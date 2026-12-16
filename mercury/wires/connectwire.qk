@@ -196,18 +196,17 @@ function feed(mut state: Stream, chunk: int[]): dialog.Event[] {
     if (state.held.length - at - 5 < size) {
       break
     }
-    let bytes: string[] = []
-    for (let i = at + 5; i < at + 5 + size; i += 1) {
-      bytes.push(String.fromCharCode(state.held[i]))
-    }
+    const payload = String.fromCharCode(...state.held.slice(at + 5, at + 5 + size))
     at += 5 + size
     if (flags == 2) {
-      settle(state, out, bytes.join(""))
+      settle(state, out, payload)
     } else {
-      read(state, out, bytes.join(""))
+      read(state, out, payload)
     }
   }
-  state.held = state.held.slice(at, state.held.length)
+  if (at > 0) {
+    state.held = state.held.slice(at, state.held.length)
+  }
   if (state.done && state.fault == null && state.held.length > 0) {
     halt(state, out, "protocol")
   }
