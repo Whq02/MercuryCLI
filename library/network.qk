@@ -1,6 +1,6 @@
 type Request = { method: string, url: string, headers?: Map<string, string>, body?: string, timeout?: int, timeoutMs?: int }
 
-type Response = { status: int, headers: Map<string, string>, body: string, id: int }
+type Response = { status: int, headers: Map<string, string>, body: string, id?: int }
 
 type Stream = { status: int, headers: Map<string, string>, lines: Lines }
 
@@ -108,9 +108,13 @@ function bodyLines(r: Response): string[] {
 }
 
 function bodyNext(r: Response): string | null fails Closed {
-  const at = place(r.id)
+  const id = r.id
+  if (id == null) {
+    fail Closed { fd: -1 }
+  }
+  const at = place(id)
   const size = r.body.length
-  if (at == size) {
+  if (at >= size) {
     return null
   }
   let end = at
@@ -120,7 +124,7 @@ function bodyNext(r: Response): string | null fails Closed {
   if (end < size) {
     end += r.body.charCodeAt(end) == 13 && end + 1 < size && r.body.charCodeAt(end + 1) == 10 ? 2 : 1
   }
-  moved(r.id, end)
+  moved(id, end)
   return r.body.slice(at, end)
 }
 
