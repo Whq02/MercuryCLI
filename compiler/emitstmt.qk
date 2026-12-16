@@ -1,2 +1,55 @@
 function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  switch (t.nodes[id].tag) {
+    case tag.BLOCK:
+      for (const item of ast.blockStatements(t, id)) {
+        walk(t, b, p, item)
+      }
+    case tag.LET_DECL:
+      bind(t, b, p, id, ast.letDeclValue(t, id))
+    case tag.CONST_DECL:
+      bind(t, b, p, id, ast.constDeclValue(t, id))
+    case tag.ASSIGN:
+      emitwrite.assign(t, b, p, id)
+    case tag.IF_STMT:
+      branch(t, b, p, id)
+    case tag.RETURN_STMT:
+      if (ast.returnStmtValue(t, id) == -1) {
+        ilist.number(p, 0)
+      } else {
+        emitexpr.value(t, b, p, ast.returnStmtValue(t, id))
+      }
+      ilist.finish(p)
+    case tag.CALL_STMT:
+      emitexpr.value(t, b, p, ast.callStmtCall(t, id))
+      ilist.drop(p)
+    case tag.BREAK_STMT:
+      ilist.jump(p, p.breaks[p.breaks.length - 1])
+    case tag.CONTINUE_STMT:
+      ilist.jump(p, p.continues[p.continues.length - 1])
+    default:
+      emitloop.walk(t, b, p, id)
+  }
+}
+
+function bind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int) {
+  emitexpr.value(t, b, p, value)
+  emitexpr.shared(p, b.byNode[id].ty)
+  ilist.save(p, b.byNode[id].slot)
+}
+
+function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const skip = ilist.label(p)
+  emitexpr.value(t, b, p, ast.ifStmtCondition(t, id))
+  ilist.zero(p, skip)
+  walk(t, b, p, ast.ifStmtThenBody(t, id))
+  const other = ast.ifStmtElseBody(t, id)
+  if (other == -1) {
+    ilist.here(p, skip)
+  } else {
+    const done = ilist.label(p)
+    ilist.jump(p, done)
+    ilist.here(p, skip)
+    walk(t, b, p, other)
+    ilist.here(p, done)
+  }
 }
