@@ -138,6 +138,7 @@ Index out of range, a field or method of `null`, division by zero: the program p
 - A function, type, field, parameter, local or constant nothing uses.
 - A door not named in `uses`. A failure not named in `fails`.
 - A name from outside the tree.
+- A call whose argument count no form of its callee takes. A built-in or a door is refused with each of its forms and their types: `pass 1 or 2 arguments to slice(int) or slice(int, int)`.
 - Classes, `undefined`, `any`, casts, globals that change.
 
 ## After the compiler builds itself

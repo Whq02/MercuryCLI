@@ -61,21 +61,25 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
   if (plain.env || timed.takes.length == 2) {
     return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
   }
-  const row = timed.name != "" && ast.callArguments(t, id).length == timed.takes.length ? timed : plain
-  return apply(t, b, s, id, op, row.takes, "#" + row.name, row.gives)
+  let forms: overloads.Form[] = [{ name: op, takes: plain.takes, target: "#" + plain.name, gives: plain.gives }]
+  if (timed.name != "") {
+    forms.push({ name: op, takes: timed.takes, target: "#" + timed.name, gives: timed.gives })
+  }
+  return overloads.resolve(t, b, s, id, forms)
 }
 
 function lifetime(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): string {
   const args = ast.callArguments(t, id)
+  const options = keys == LIMITS ? "{ timeout: ms }" : keys == " env " ? "{ env: vars }" : "{ timeout: ms, env: vars }"
   b.byNode[id].target = "#" + op
   if (args.length == 0 || args.length > 2) {
-    diag.reject(t, b, id, `pass 1 or 2 arguments to ${op}`)
+    overloads.refuse(t, b, id, overloads.optional(op, row.takes, options, "#" + op, row.gives))
     return row.gives
   }
   expressions.infer(t, b, s, args[0], row.takes[0])
   if (args.length == 2) {
     if (!fits(t, args[1], keys)) {
-      diag.reject(t, b, args[1], `write ${keys == LIMITS ? "{ timeout: ms }" : keys == " env " ? "{ env: vars }" : "{ timeout: ms, env: vars }"} here`)
+      diag.reject(t, b, args[1], `write ${options} here`)
       return row.gives
     }
     const value = limit(t, args[1])
@@ -129,13 +133,11 @@ function entry(t: schema.Tree, id: int, keys: string): int {
 }
 
 function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string): string {
-  const range = ast.callArguments(t, id).length == 1 ? [typekey.INT] : [typekey.INT, typekey.INT]
   const form = typekey.form(ty)
   if (form == typekey.STRING) {
-    const search = ast.callArguments(t, id).length > 1 ? [typekey.STRING, typekey.INT] : [typekey.STRING]
     switch (name) {
       case "slice":
-        return apply(t, b, s, id, name, range, builtin.SLICE, typekey.STRING)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.SLICE, typekey.STRING))
       case "endsWith":
         return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
       case "split":
@@ -149,11 +151,11 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       case "trimEnd":
         return apply(t, b, s, id, name, [], builtin.TRIM_END, typekey.STRING)
       case "startsWith":
-        return apply(t, b, s, id, name, search, builtin.STARTS, typekey.BOOL)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.STARTS, typekey.BOOL))
       case "indexOf":
-        return apply(t, b, s, id, name, search, builtin.INDEX, typekey.INT)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.INDEX, typekey.INT))
       case "includes":
-        return apply(t, b, s, id, name, search, builtin.INCLUDES, typekey.BOOL)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.INCLUDES, typekey.BOOL))
     }
   }
   if (form == typekey.LIST) {
@@ -164,7 +166,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       case "pop":
         return apply(t, b, s, id, name, [], builtin.POP, typekey.optional(item))
       case "slice":
-        return apply(t, b, s, id, name, range, builtin.SLICE, ty)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.SLICE, ty))
       case "join":
         if (typekey.plain(t, b, item) != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
@@ -198,18 +200,5 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 }
 
 function apply(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: string[], target: string, result: string): string {
-  b.byNode[id].target = target
-  const args = ast.callArguments(t, id)
-  if (args.length != wants.length) {
-    diag.reject(t, b, id, `pass ${wants.length} arguments to ${name}`)
-    return result
-  }
-  for (let i = 0; i < args.length; i += 1) {
-    if (wants[i] == layout.SHOWN) {
-      expressions.shown(t, b, s, args[i], "write")
-    } else {
-      expressions.infer(t, b, s, args[i], wants[i])
-    }
-  }
-  return result
+  return overloads.resolve(t, b, s, id, [{ name: name, takes: wants, target: target, gives: result }])
 }

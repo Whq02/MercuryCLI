@@ -1,0 +1,62 @@
+type Form = { name: string, takes: string[], target: string, gives: string }
+
+function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, forms: Form[]): string {
+  const args = ast.callArguments(t, id)
+  for (const form of forms) {
+    if (form.takes.length == args.length) {
+      b.byNode[id].target = form.target
+      for (let i = 0; i < args.length; i += 1) {
+        if (form.takes[i] == layout.SHOWN) {
+          expressions.shown(t, b, s, args[i], "write")
+        } else {
+          expressions.infer(t, b, s, args[i], form.takes[i])
+        }
+      }
+      return form.gives
+    }
+  }
+  b.byNode[id].target = forms[0].target
+  refuse(t, b, id, forms)
+  return forms[0].gives
+}
+
+function optional(name: string, takes: string[], last: string, target: string, gives: string): Form[] {
+  let longer: string[] = []
+  for (const each of takes) {
+    longer.push(each)
+  }
+  longer.push(last)
+  return [{ name: name, takes: takes, target: target, gives: gives }, { name: name, takes: longer, target: target, gives: gives }]
+}
+
+function refuse(t: schema.Tree, mut b: schema.Table, id: int, forms: Form[]) {
+  let counts: string[] = []
+  let last = -1
+  for (const form of forms) {
+    if (form.takes.length != last) {
+      last = form.takes.length
+      counts.push(String(last))
+    }
+  }
+  diag.reject(t, b, id, "pass " + series(counts) + (counts.length == 1 && last == 1 ? " argument" : " arguments") + " to " + spell(forms))
+}
+
+function spell(forms: Form[]): string {
+  let written: string[] = []
+  for (const form of forms) {
+    let types = ""
+    for (let i = 0; i < form.takes.length; i += 1) {
+      types = types + (i == 0 ? "" : ", ") + (form.takes[i] == layout.SHOWN ? "value" : form.takes[i])
+    }
+    written.push(form.name + "(" + types + ")")
+  }
+  return series(written)
+}
+
+function series(words: string[]): string {
+  let out = ""
+  for (let i = 0; i < words.length; i += 1) {
+    out = out + (i == 0 ? "" : i == words.length - 1 ? " or " : ", ") + words[i]
+  }
+  return out
+}
