@@ -3,10 +3,11 @@ type Front = { program: schema.Program, error: string, lacks: string, claims: bo
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
   let tree = t
   let timing = meter
+  let b = bindings.empty()
   for (let unit = 0; unit < tree.files.length && tree.error == ""; unit += 1) {
     lexer.begin(tree, unit)
     if (tree.error == "") {
-      declparse.file(tree)
+      declparse.file(tree, b, unit)
     }
     lexer.finish(tree)
     times.mark(timing, "read")
@@ -15,7 +16,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   if (tree.error != "") {
     return { program: program, error: tree.error, lacks: "", claims: false, meter: timing, doors: [] }
   }
-  let b = bindings.collect(tree)
+  bindings.finish(tree, b)
   times.mark(timing, "bind")
   if (b.error == "") {
     specialize.expand(tree, b)

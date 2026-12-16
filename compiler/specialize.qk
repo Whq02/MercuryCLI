@@ -220,7 +220,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   if (kind == tag.TYPE_NAME || kind == tag.CALL && t.nodes[id].text != "") {
     t.nodes[id].text = canon(t, b, id, t.nodes[id].text, f)
   } else if (kind == tag.FN && f.given.size > 0) {
-    widen(t, b, id, f)
+    widen(t, id, f)
   } else if (kind == tag.TRY_STMT && f.given.size > 0) {
     attempt(t, b, id, f)
   }
@@ -230,11 +230,11 @@ function walk(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   }
 }
 
-function widen(mut t: schema.Tree, mut b: schema.Table, fn: int, f: Frame) {
+function widen(mut t: schema.Tree, fn: int, f: Frame) {
   const kids = t.nodes[fn].kids
   const doors = kids[2]
-  t.nodes[doors].kids = place(t, b, [], t.nodes[doors].kids, "uses", f)
-  t.nodes[fn].kids = place(t, b, kids.slice(0, 4), ast.fnFailures(t, fn), "fails", f)
+  t.nodes[doors].kids = place(t, [], t.nodes[doors].kids, "uses", f)
+  t.nodes[fn].kids = place(t, kids.slice(0, 4), ast.fnFailures(t, fn), "fails", f)
 }
 
 function attempt(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
@@ -242,7 +242,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, id: int, f: Frame) {
   let kept = [kids[0]]
   for (const handler of ast.tryStmtHandlers(t, id)) {
     const listed = ast.catchTypes(t, handler)
-    let placed = place(t, b, [], listed, "fails", f)
+    let placed = place(t, [], listed, "fails", f)
     if (listed.length == 0 || placed.length > 0) {
       placed.push(ast.catchBody(t, handler))
       t.nodes[handler].kids = placed
@@ -278,7 +278,7 @@ function mark(mut t: schema.Tree, mut b: schema.Table, id: int, mut names: Map<s
   }
 }
 
-function place(mut t: schema.Tree, mut b: schema.Table, kept: int[], nodes: int[], clause: string, f: Frame): int[] {
+function place(mut t: schema.Tree, kept: int[], nodes: int[], clause: string, f: Frame): int[] {
   let out = kept
   let have: Map<string, bool> = new Map()
   for (const node of nodes) {
@@ -286,7 +286,7 @@ function place(mut t: schema.Tree, mut b: schema.Table, kept: int[], nodes: int[
     for (const name of spread([text], clause, f)) {
       if (!have.has(name)) {
         have.set(name, true)
-        const made = name == text ? node : copy(t, b, node)
+        const made = name == text ? node : copy(t, node)
         ast.rename(t, made, name)
         out.push(made)
       }
@@ -318,7 +318,7 @@ function canon(mut t: schema.Tree, mut b: schema.Table, site: int, ty: string, f
     if (decl == null) {
       return ty
     }
-    const copied = f.given.size == 0 ? decl : copy(t, b, decl)
+    const copied = f.given.size == 0 ? decl : copy(t, decl)
     walk(t, b, copied, f)
     return `{${copied}}`
   }
@@ -410,7 +410,7 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
     return ""
   }
   t.nodes[generic].used = true
-  const root = copy(t, b, t.nodes[generic].kids[0])
+  const root = copy(t, t.nodes[generic].kids[0])
   ast.rename(t, root, text)
   t.nodes[root].ref = generic
   bindings.declare(t, b, key, root)
@@ -423,17 +423,15 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
   return key
 }
 
-function copy(mut t: schema.Tree, mut b: schema.Table, id: int): int {
+function copy(mut t: schema.Tree, id: int): int {
   if (id < 0) {
     return id
   }
   let kids: int[] = []
   for (const kid of t.nodes[id].kids) {
-    kids.push(copy(t, b, kid))
+    kids.push(copy(t, kid))
   }
-  const made = ast.twin(t, id, kids)
-  b.noted = t.nodes.length
-  return made
+  return ast.twin(t, id, kids)
 }
 
 function params(t: schema.Tree, generic: int): string[] {

@@ -265,7 +265,7 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   }
   const roots = t.roots.length
   const first = t.nodes.length
-  source(t, m.lines.join("\n"))
+  source(t, b, m.lines.join("\n"))
   if (t.error != "") {
     b.error = t.error
     return -1
@@ -277,9 +277,6 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
     }
   }
   bindings.note(t, b)
-  for (let i = roots; i < t.roots.length; i += 1) {
-    bindings.declare(t, b, typekey.named("json", t.nodes[t.roots[i]].text), t.roots[i])
-  }
   bindings.declare(t, b, key, t.roots[roots])
   for (let i = 0; i < m.pending.length; i += 1) {
     bindings.declare(t, b, "json." + way + "<" + m.pending[i] + ">", t.roots[roots + 1 + i])
@@ -288,11 +285,11 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   return t.roots[roots]
 }
 
-function source(mut t: schema.Tree, text: string) {
+function source(mut t: schema.Tree, mut b: schema.Table, text: string) {
   const unit = t.files.length
   t.files.push({ name: "json", path: "compiler/json.qk", text: text, supplied: false })
   lexer.begin(t, unit)
-  declparse.file(t)
+  declparse.file(t, b, unit)
   lexer.finish(t)
 }
 
@@ -304,14 +301,13 @@ function predicate(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
   const key = "json.is" + fn
   const known = bindings.found(b, key)
   if (known >= 0) { return known }
-  source(t, "function is" + fn + "(v: Value): bool {\ntry {\n" + fn + "(v)\n} catch { return false }\nreturn true\n}")
+  source(t, b, "function is" + fn + "(v: Value): bool {\ntry {\n" + fn + "(v)\n} catch { return false }\nreturn true\n}")
   if (t.error != "") {
     b.error = t.error
     return -1
   }
   const made = t.roots[t.roots.length - 1]
   bindings.note(t, b)
-  bindings.declare(t, b, key, made)
   typekey.settle(t, b)
   return made
 }

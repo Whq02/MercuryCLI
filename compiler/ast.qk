@@ -34,8 +34,11 @@ function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, k
     t.arrows.push(id)
   } else if (kind == tag.ARM) {
     t.arms.push(id)
-  } else if (kind == tag.CATCH) {
-    t.catches.push(id)
+    for (const field of kids) {
+      if (field >= 0 && t.nodes[field].tag == tag.FIELD && !t.fieldIds.has(t.nodes[field].text)) {
+        t.fieldIds.set(t.nodes[field].text, t.fieldIds.size + 1)
+      }
+    }
   } else if (kind == tag.UNARY) {
     if (text == arenas.WORD) {
       t.arenas.push(id)
@@ -121,7 +124,11 @@ function tryStmtHandlers(t: schema.Tree, id: int): int[] {
 function makeCatch(mut t: schema.Tree, tok: int, name: string, types: int[], body: int): int {
   let children = types
   children.push(body)
-  return at(t, tag.CATCH, name, tok, children)
+  const id = at(t, tag.CATCH, name, tok, children)
+  if (children.length > 1) {
+    t.failures.push(id)
+  }
+  return id
 }
 
 function catchTypes(t: schema.Tree, id: int): int[] {

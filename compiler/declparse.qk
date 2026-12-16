@@ -1,9 +1,9 @@
-function file(mut t: schema.Tree) {
+function file(mut t: schema.Tree, mut b: schema.Table, unit: int) {
   while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
     const id = declaration(t)
     syntax.end(t)
     if (t.error == "") {
-      t.roots.push(id)
+      bindings.root(t, b, id, unit)
     }
   }
   t.cursor += 1

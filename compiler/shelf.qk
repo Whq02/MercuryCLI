@@ -167,6 +167,7 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
 function section(mut bytes: int[], mut words: Map<string, int>, target: schema.Target, raw: string, first: bool): string uses files fails NotFound | Denied {
   let t = schema.empty([], target)
   inputs.collect(t, [], new Map(), target, raw, 0, raw.length, "", raw.length)
+  let b = bindings.empty()
   let headers: string[] = []
   let ends: int[] = []
   for (let unit = 0; unit < t.files.length && t.error == ""; unit += 1) {
@@ -177,7 +178,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
       const root = declparse.declaration(t)
       syntax.end(t)
       if (t.error == "") {
-        t.roots.push(root)
+        bindings.root(t, b, root, unit)
         if (t.nodes[root].tag == tag.TYPE_DECL) {
           parts.push(t.files[unit].text.slice(from, ((t.sites[t.cursor] >> 3) - t.starts[unit])))
         }
@@ -191,7 +192,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
   if (t.error != "") {
     return t.error
   }
-  let b = bindings.collect(t)
+  bindings.finish(t, b)
   entry.finish(t, b, false)
   if (b.error == "") {
     statements.check(t, b)
