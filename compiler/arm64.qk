@@ -698,10 +698,9 @@ function flags(mut a: schema.Code, mut s: Stack, avoid: int) {
 function logic(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int, immediate: int) {
   if ((left & 7) == NUMBER) {
     logic(a, s, right, left, op, immediate)
-  } else if ((right & 7) == NUMBER && bitmask(amount(s, right)) >= 0) {
-    single(a, s, left, immediate | bitmask(amount(s, right)), 5)
   } else {
-    plain(a, s, left, right, op)
+    const m = (right & 7) == NUMBER ? bitmask(amount(s, right)) : -1
+    if (m >= 0) { single(a, s, left, immediate | m, 5) } else { plain(a, s, left, right, op) }
   }
 }
 
