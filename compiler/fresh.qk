@@ -3,41 +3,24 @@ function value(t: schema.Tree, b: schema.Table, id: int): bool {
 }
 
 function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
-  let returned: Map<int, int[]> = new Map()
   let ready: Map<int, bool> = new Map()
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
       ready.set(root, true)
     }
   }
-  for (let i = 0; i < b.returns.length; i += 2) {
-    const known = returned.get(b.returns[i])
-    let values: int[] = known == null ? [] : known
-    values.push(b.returns[i + 1])
-    returned.set(b.returns[i], values)
-  }
   let changed = true
   while (changed) {
     changed = false
-    for (const root of returned.keys()) {
-      const values = returned.get(root)
-      if (values != null && holds(ready, root) && !kept(t, b, ready, values)) {
-        ready.set(root, false)
+    for (let i = 0; i < b.returns.length; i += 2) {
+      const value = b.returns[i + 1]
+      if (holds(ready, b.returns[i]) && !(t.nodes[value].tag == tag.NAME && b.declared.has(b.byNode[value].ref)) && !settled(t, b, ready, value)) {
+        ready.set(b.returns[i], false)
         changed = true
       }
     }
   }
   return ready
-}
-
-function kept(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, values: int[]): bool {
-  for (const value of values) {
-    const local = t.nodes[value].tag == tag.NAME && b.declared.has(b.byNode[value].ref)
-    if (!local && !settled(t, b, ready, value)) {
-      return false
-    }
-  }
-  return true
 }
 
 function settled(t: schema.Tree, b: schema.Table, ready: Map<int, bool>, id: int): bool {
