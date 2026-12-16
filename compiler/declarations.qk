@@ -117,7 +117,10 @@ function declareConstant(mut t: schema.Tree, mut b: schema.Table, id: int, modul
   t.nodes[id].ty = declared == "" ? actual : declared
 }
 
-function literal(t: schema.Tree, id: int): int {
+function literal(mut t: schema.Tree, id: int): int {
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].text == "undefined") {
+    t.nodes[id].tag = tag.NONE_LIT
+  }
   const kind = t.nodes[id].tag
   if (kind != tag.INTEGER && kind != tag.STRING_LIT && kind != tag.BOOL_LIT && kind != tag.NONE_LIT && kind != tag.MAP_LIT && kind != tag.LIST_LIT && kind != tag.RECORD_LIT && kind != tag.ENTRY) {
     return id
