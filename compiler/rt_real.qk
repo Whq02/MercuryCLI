@@ -64,6 +64,11 @@ function space(s: string, i: int): int {
   return code == 0xefbbbf || code == 0xe19a80 || code == 0xe2819f || code == 0xe38080 ? 3 : 0
 }
 
+function maybe(h: int, text: string): int {
+  const value = parse(text)
+  return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)
+}
+
 function parse(text: string): int {
   let i = 0
   while (i < text.length) {

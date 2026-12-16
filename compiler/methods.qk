@@ -17,6 +17,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
       return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
     }
+    if (name == "char" && bindings.found(b, typekey.named(s.module, name)) < 0) {
+      return character(t, b, s, id, name, name)
+    }
+    if (name == "float" && bindings.found(b, typekey.named(s.module, name)) < 0) {
+      return apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
+    }
     if (name == "parseFloat" && bindings.found(b, typekey.named(s.module, name)) < 0) {
       return apply(t, b, s, id, name, [typekey.STRING], builtin.REAL, typekey.FLOAT)
     }
@@ -48,6 +54,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (t.nodes[receiver].tag == tag.NAME && !s.names.has(owner)) {
     if (owner == "Number" && name == "isNaN") {
       return apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
+    }
+    if (owner == "string" && name == "fromCode" && bindings.namespace(t, owner) == "") {
+      return character(t, b, s, id, name, "string.fromCode")
+    }
+    if (owner == "int" && name == "parse" && bindings.namespace(t, owner) == "") {
+      return overloads.resolve(t, b, s, id, overloads.optional("int.parse", [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
     }
     if (owner == "float" && name == "parse") {
       return apply(t, b, s, id, "float.parse", [typekey.STRING], builtin.REAL, typekey.FLOAT)
