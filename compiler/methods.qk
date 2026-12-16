@@ -40,14 +40,13 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
 }
 
 function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
-  const bytes = [typekey.STRING, typekey.list(typekey.INT)]
   switch (op) {
     case "files.read":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.READ, typekey.optional(typekey.STRING))
     case "files.write":
-      return apply(t, b, s, id, op, bytes, builtin.WRITE, typekey.VOID)
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.WRITE, typekey.VOID)
     case "files.writeProgram":
-      return apply(t, b, s, id, op, bytes, builtin.WRITE_PROGRAM, typekey.VOID)
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.list(typekey.INT)], builtin.WRITE_PROGRAM, typekey.VOID)
     case "screen.print":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
     case "screen.error":
