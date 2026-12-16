@@ -65,19 +65,16 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
     const name = t.nodes[param].text
     const mutable = t.nodes[param].tag == tag.MUT_PARAM
     const ty = typekey.resolve(t, b, mutable ? ast.mutParamTypeNode(t, param) : ast.paramTypeNode(t, param), module)
-    const form = typekey.form(ty)
     b.byNode[param].ty = ty
     if (isFile(t, name)) {
       diag.reject(t, b, param, `rename parameter ${name}: ${name}.qk is a file`)
-    } else if (mutable && form != typekey.NAMED && form != typekey.LIST && form != typekey.MAP) {
-      diag.reject(t, b, param, `drop mut from ${name}: only a record, list or map changes in place`)
     }
   }
   unique(t, b, doors, "door")
   for (const door of doors) {
     const word = t.nodes[door].text
     if (word != "files" && word != "screen") {
-      diag.reject(t, b, door, `needs takes files and screen only, not ${word}`)
+      diag.reject(t, b, door, `uses takes only files and screen, not ${word}`)
     }
   }
 }
