@@ -289,7 +289,7 @@ function own(t: schema.Tree, fn: int): string[] {
   if (file.name == "models" && !file.supplied) {
     for (const door of uses(t, fn)) {
       if (door == "models") {
-        for (const inner of ["network", "clock", "random", "secrets"]) {
+        for (const inner of ["network", "clock", "random", "secrets", "files"]) {
           doors.push(inner)
         }
       }
