@@ -49,6 +49,7 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   if (kind == CODE) {
     arm64.word(a, fixed ? 0x39400000 | ((layout.TEXT + at) << 10) | (l << 5) | r : 0x91000010 | (layout.TEXT << 10) | (l << 5))
     if (!fixed) { arm64.word(a, 0x38606800 | (i << 16) | 0x200 | r) }
+    s.made = a.size
     arm64.hold(s, arm64.VALUE | (r << 4))
     return
   }
@@ -58,6 +59,7 @@ function access(mut a: schema.Code, mut s: arm64.Stack, kind: int) {
   } else if (!fixed) {
     arm64.word(a, 0x8b000e00 | (i << 16) | r)
   }
+  s.made = a.size
   arm64.hold(s, (kind == SPOT && fixed ? arm64.SUM : arm64.VALUE) | (r << 4) | ((kind == SPOT ? at * 8 : 0) << 15))
 }
 
