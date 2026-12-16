@@ -1,0 +1,40 @@
+function digest(data: int[]): int[] {
+  const k = [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6]
+  let m: int[] = []
+  for (const v of data) {
+    if (v < 0 || v > 255) return []
+    m.push(v)
+  }
+  m.push(128)
+  while (m.length % 64 != 56) m.push(0)
+  for (let s = 56; s >= 0; s -= 8) m.push(data.length * 8 >> s & 255)
+  let h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+  for (let at = 0; at < m.length; at += 64) {
+    let w: int[] = []
+    let a = h[0]
+    let b = h[1]
+    let c = h[2]
+    let d = h[3]
+    let e = h[4]
+    for (let t = 0; t < 80; t += 1) {
+      if (t < 16) {
+        const p = at + 4 * t
+        w.push(m[p] << 24 | m[p + 1] << 16 | m[p + 2] << 8 | m[p + 3])
+      } else {
+        const x = w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]
+        w.push((x << 1 | x >> 31) & 0xffffffff)
+      }
+      const f = t < 20 ? d ^ b & (c ^ d) : t >= 40 && t < 60 ? b & c | d & (b | c) : b ^ c ^ d
+      const y = ((a << 5 | a >> 27) & 0xffffffff) + f + e + k[t / 20] + w[t] & 0xffffffff
+      e = d
+      d = c
+      c = (b << 30 | b >> 2) & 0xffffffff
+      b = a
+      a = y
+    }
+    h = [h[0] + a & 0xffffffff, h[1] + b & 0xffffffff, h[2] + c & 0xffffffff, h[3] + d & 0xffffffff, h[4] + e & 0xffffffff]
+  }
+  let out: int[] = []
+  for (let i = 0; i < 20; i += 1) out.push(h[i >> 2] >> 24 - 8 * (i & 3) & 255)
+  return out
+}
