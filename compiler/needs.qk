@@ -1,6 +1,16 @@
 function check(t: schema.Tree, mut b: schema.Table) {
+  let calm: Map<int, bool> = new Map()
+  let open: Map<int, bool> = new Map()
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.FN) {
+    if (t.nodes[root].tag == tag.FN && t.nodes[root].kids.length == 4 && t.nodes[t.nodes[root].kids[2]].kids.length == 0) {
+      calm.set(root, true)
+      if (!runtime(t, root)) {
+        open.set(root, true)
+      }
+    }
+  }
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && b.error == "") {
       let doors: string[] = []
       for (const door of t.nodes[t.nodes[root].kids[2]].kids) {
         doors.push(t.nodes[door].text)
@@ -9,7 +19,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
       if (!declarations.entry(t, root)) {
         listed = failures(t, b, root)
       }
-      walk(t, b, root, permits(doors, listed), t.nodes[root].kids[3])
+      walk(t, b, root, runtime(t, root) ? calm : open, permits(doors, listed), t.nodes[root].kids[3])
     }
   }
 }
@@ -28,8 +38,8 @@ function permits(doors: string[], failures: string[]): Map<string, bool> {
   return allowed
 }
 
-function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
-  if (id < 0 || b.error != "") {
+function walk(t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, bool>, allowed: Map<string, bool>, id: int) {
+  if (id < 0) {
     return
   }
   const kind = t.nodes[id].tag
@@ -40,38 +50,56 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string,
         inner.set(key, true)
       }
     }
-    walk(t, b, fn, inner, t.nodes[id].kids[0])
+    walk(t, b, fn, quiet, inner, t.nodes[id].kids[0])
     for (const handler of ast.tryStmtHandlers(t, id)) {
-      walk(t, b, fn, allowed, ast.catchBody(t, handler))
+      walk(t, b, fn, quiet, allowed, ast.catchBody(t, handler))
     }
     return
   }
-  if (spawns(t, id)) {
-    const call = t.nodes[id].kids[0]
-    inspect(t, b, fn, allowed, call, b.byNode[call].ref)
-    for (const kid of launched(t, id)) {
-      walk(t, b, fn, allowed, kid)
+  if (kind == tag.UNARY) {
+    if (t.nodes[id].text == "spawn") {
+      const call = t.nodes[id].kids[0]
+      inspect(t, b, fn, allowed, call, b.byNode[call].ref)
+      for (const kid of launched(t, id)) {
+        walk(t, b, fn, quiet, allowed, kid)
+      }
+      return
     }
-    return
-  }
-  if (kind == tag.ARROW && b.byNode[id].target == "") {
-    const sig = typekey.signature(b.byNode[id].ty)
-    walk(t, b, id, permits(sig.doors, sig.failures), t.nodes[id].kids[1])
-    return
-  }
-  if (kind == tag.CALL || kind == tag.FOR_OF) {
+    if (t.nodes[id].text == "await") {
+      escape(t, b, fn, allowed, id)
+    }
+  } else if (kind == tag.ARROW) {
+    if (b.byNode[id].target == "") {
+      const sig = typekey.signature(b.byNode[id].ty)
+      walk(t, b, id, quiet, permits(sig.doors, sig.failures), t.nodes[id].kids[1])
+      return
+    }
+  } else if (kind == tag.CALL) {
+    if (b.byNode[id].target == closures.ARROW || !quiet.has(b.byNode[id].ref)) {
+      inspect(t, b, fn, allowed, id, b.byNode[id].ref)
+      escape(t, b, fn, allowed, id)
+    }
+  } else if (kind == tag.FOR_OF) {
     inspect(t, b, fn, allowed, id, b.byNode[id].ref)
-  }
-  if (kind == tag.FOR_OF) {
     inspect(t, b, fn, allowed, id, bindings.found(b, b.byNode[id].target))
+    escape(t, b, fn, allowed, id)
+  } else if (kind == tag.FAIL_STMT) {
+    escape(t, b, fn, allowed, id)
   }
-  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF || awaits(t, id)) {
-    for (const failure of thrown(t, b, id)) {
-      cover(t, b, fn, allowed, id, failure)
-    }
+  const kids = t.nodes[id].kids
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FAIL_STMT) {
+    walk(t, b, fn, quiet, allowed, kids[1])
+    return
   }
-  for (const kid of parts(t, id)) {
-    walk(t, b, fn, allowed, kid)
+  const count = kind == tag.FOR_OF && kids.length > 2 ? 2 : kids.length
+  for (let i = 0; i < count; i += 1) {
+    walk(t, b, fn, quiet, allowed, kids[i])
+  }
+}
+
+function escape(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
+  for (const failure of thrown(t, b, id)) {
+    cover(t, b, fn, allowed, id, failure)
   }
 }
 
