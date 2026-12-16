@@ -16,38 +16,37 @@ function verify(bits: int, modulus: int[], exponent: int[], digest: int[], signa
     keep = (keep << 1) | 1
   }
   const last = em.length - 1
-  const seed = em.slice(last - h, last)
-  let db = em.slice(0, last - h)
+  const end = last - h
+  const delimiter = end - h - 1
+  let input = [...em.slice(end, last), 0, 0, 0, 0]
+  let salted = [0, 0, 0, 0, 0, 0, 0, 0, ...digest, ...em.slice(delimiter + 1, end)]
   let diff = (em[last] ^ 0xbc) | (em[0] & (255 ^ keep))
+  for (let i = 0; i < h; i += 1) {
+    diff = diff | (digest[i] >> 8)
+    salted[8 + i] = digest[i] & 255
+  }
   let at = keep == 0 ? 1 : 0
-  for (let counter = 0; at < db.length; counter += 1) {
-    let input = seed
-    for (let shift = 24; shift >= 0; shift -= 8) {
-      input.push((counter >> shift) & 255)
-    }
+  for (let counter = 0; at < end; counter += 1) {
+    input[h + 3] = counter
     const mask = hash(bits, input)
-    for (let i = 0; i < h && at < db.length; i += 1) {
-      db[at] = db[at] ^ mask[i]
+    for (let i = 0; i < h && at < end; i += 1) {
+      let byte = em[at] ^ mask[i]
+      if (at == 0) {
+        byte = byte & keep
+      }
+      if (at < delimiter) {
+        diff = diff | byte
+      } else if (at == delimiter) {
+        diff = diff | (byte ^ 1)
+      } else {
+        salted[at - delimiter + 7 + h] = byte
+      }
       at += 1
     }
   }
-  db[0] = db[0] & keep
-  const delimiter = db.length - h - 1
-  for (let i = 0; i < delimiter; i += 1) {
-    diff = diff | db[i]
-  }
-  diff = diff | (db[delimiter] ^ 1)
-  let salted = [0, 0, 0, 0, 0, 0, 0, 0]
-  for (const byte of digest) {
-    diff = diff | (byte >> 8)
-    salted.push(byte & 255)
-  }
-  for (let i = delimiter + 1; i < db.length; i += 1) {
-    salted.push(db[i])
-  }
   const expected = hash(bits, salted)
   for (let i = 0; i < h; i += 1) {
-    diff = diff | (expected[i] ^ seed[i])
+    diff = diff | (expected[i] ^ input[i])
   }
   return diff == 0
 }
