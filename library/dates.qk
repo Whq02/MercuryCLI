@@ -1,0 +1,144 @@
+type Civil = { year: int, month: int, day: int, hour: int, minute: int, second: int, milli: int }
+
+type BadDate = { at: int }
+
+const DAY = 86400000
+const FIRST = -62167219200000
+const LAST = 253402300799999
+const ERA = 146097
+const EPOCH = 865565
+
+function civil(ms: int): Civil | null {
+  if (ms < FIRST || ms > LAST) {
+    return null
+  }
+  const time = (ms - FIRST) % DAY
+  const n = (ms - FIRST) / DAY + EPOCH - 719528
+  const era = n / ERA
+  const doe = n - era * ERA
+  const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  const doy = doe - 365 * yoe - yoe / 4 + yoe / 100
+  const shifted = (5 * doy + 2) / 153
+  const month = shifted < 10 ? shifted + 3 : shifted - 9
+  return {
+    year: era * 400 + yoe - (month > 2 ? 400 : 399),
+    month: month,
+    day: doy - (153 * shifted + 2) / 5 + 1,
+    hour: time / 3600000,
+    minute: time / 60000 % 60,
+    second: time / 1000 % 60,
+    milli: time % 1000
+  }
+}
+
+function instant(c: Civil): int | null {
+  if (c.year < 0 || c.year > 9999 || c.month < 1 || c.month > 12 || c.day < 1 || c.day > length(c.year, c.month)) {
+    return null
+  }
+  if (c.hour < 0 || c.hour > 23 || c.minute < 0 || c.minute > 59 || c.milli < 0 || c.milli > 999) {
+    return null
+  }
+  if (c.second < 0 || c.second > (c.hour == 23 && c.minute == 59 ? 60 : 59)) {
+    return null
+  }
+  const ms = stamp(c.year, c.month, c.day, (c.hour * 60 + c.minute) * 60 + c.second, c.milli)
+  return ms > LAST ? null : ms
+}
+
+function weekday(ms: int): int {
+  return ((ms / DAY - (ms % DAY < 0 ? 1 : 0)) % 7 + 11) % 7
+}
+
+function format(ms: int): string | null {
+  const c = civil(ms)
+  if (c == null) {
+    return null
+  }
+  const d = String(((((((10000 + c.year) * 100 + c.month) * 100 + c.day) * 100 + c.hour) * 100 + c.minute) * 100 + c.second) * 1000 + c.milli)
+  return `${d.slice(1, 5)}-${d.slice(5, 7)}-${d.slice(7, 9)}T${d.slice(9, 11)}:${d.slice(11, 13)}:${d.slice(13, 15)}.${d.slice(15, 18)}Z`
+}
+
+function parse(text: string): int fails BadDate {
+  const year = number(text, 0, 4, 0, 9999)
+  mark(text, 4, 45, 45)
+  const month = number(text, 5, 2, 1, 12)
+  mark(text, 7, 45, 45)
+  const day = number(text, 8, 2, 1, length(year, month))
+  mark(text, 10, 84, 116)
+  const hour = number(text, 11, 2, 0, 23)
+  mark(text, 13, 58, 58)
+  const minute = number(text, 14, 2, 0, 59)
+  mark(text, 16, 58, 58)
+  const second = number(text, 17, 2, 0, 60)
+  let at = 19
+  let milli = 0
+  if (at < text.length && text.charCodeAt(at) == 46) {
+    at += 1
+    let scale = 100
+    while (at < text.length && text.charCodeAt(at) >= 48 && text.charCodeAt(at) <= 57) {
+      milli += scale * (text.charCodeAt(at) - 48)
+      scale = scale / 10
+      at += 1
+    }
+    if (at == 20) {
+      fail BadDate { at: at }
+    }
+  }
+  const zone = at
+  let offset = 0
+  if (at < text.length && (text.charCodeAt(at) == 43 || text.charCodeAt(at) == 45)) {
+    const hours = number(text, at + 1, 2, 0, 23)
+    mark(text, at + 3, 58, 58)
+    offset = (hours * 60 + number(text, at + 4, 2, 0, 59)) * (text.charCodeAt(at) == 45 ? -60000 : 60000)
+    at += 6
+  } else {
+    mark(text, at, 90, 122)
+    at += 1
+  }
+  if (at < text.length) {
+    fail BadDate { at: at }
+  }
+  const ms = stamp(year, month, day, (hour * 60 + minute) * 60 + second, milli) - offset
+  if (second == 60 && (ms - milli) % DAY != 0) {
+    fail BadDate { at: 17 }
+  }
+  if (ms < FIRST || ms > LAST) {
+    fail BadDate { at: zone }
+  }
+  return ms
+}
+
+function stamp(year: int, month: int, day: int, seconds: int, milli: int): int {
+  const y = year + (month > 2 ? 400 : 399)
+  const era = y / 400
+  const yoe = y - era * 400
+  const n = era * ERA + yoe * 365 + yoe / 4 - yoe / 100 + (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+  return (n - EPOCH) * DAY + seconds * 1000 + milli
+}
+
+function length(year: int, month: int): int {
+  if (month == 2) {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28
+  }
+  return 30 + (month + month / 8) % 2
+}
+
+function number(text: string, at: int, width: int, low: int, high: int): int fails BadDate {
+  let value = 0
+  for (let i = at; i < at + width; i += 1) {
+    if (i >= text.length || text.charCodeAt(i) < 48 || text.charCodeAt(i) > 57) {
+      fail BadDate { at: i }
+    }
+    value = value * 10 + text.charCodeAt(i) - 48
+  }
+  if (value < low || value > high) {
+    fail BadDate { at: at }
+  }
+  return value
+}
+
+function mark(text: string, at: int, a: int, b: int) fails BadDate {
+  if (at >= text.length || text.charCodeAt(at) != a && text.charCodeAt(at) != b) {
+    fail BadDate { at: at }
+  }
+}
