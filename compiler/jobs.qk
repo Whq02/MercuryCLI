@@ -338,7 +338,7 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.number(q, named)
   ilist.call(q, "rt_job.begin", 6)
   ilist.drop(q)
-  jobemit.shapes(t, q)
+  jobemit.shapes(t, b, q)
   ilist.jump(q, top)
   for (const name of codes.keys()) {
     stops.push(ilist.label(q))

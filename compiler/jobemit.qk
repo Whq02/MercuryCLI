@@ -41,15 +41,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   p.ops.push({ code: key >= 0 ? opcode.NAMED : opcode.SPAWN, n: actuals.length, text: note.target })
 }
 
-function shapes(t: schema.Tree, mut p: schema.Piece) {
-  for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.TYPE_DECL && bindings.moduleOf(t, root) != "rt_os") {
-      for (const arm of ast.typeDeclArms(t, root)) {
-        ilist.heap(p)
-        ilist.shape(p, arm)
-        ilist.call(p, "rt_codec.register", 2)
-        ilist.drop(p)
-      }
+function shapes(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
+  for (const arm of t.arms) {
+    if (b.byNode[arm].ty != "") {
+      ilist.heap(p)
+      ilist.shape(p, arm)
+      ilist.call(p, "rt_codec.register", 2)
+      ilist.drop(p)
     }
   }
 }
