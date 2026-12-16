@@ -1,62 +1,71 @@
 type Target = { family: string, wire: string, host: string, port: int, path: string, model: string, auth: string, variant: string }
 
+type Choice = { known: bool, target: Target | null }
+
 function resolve(family: string, model: string): Target | null {
-  const name = bare(family, model)
+  return dispatch(family, bare(family, model)).target
+}
+
+function knownFamily(name: string): bool {
+  return dispatch(name, "").known
+}
+
+function dispatch(family: string, name: string): Choice {
   switch (family) {
     case "anthropic":
-      return anthropicfamily.choose(name)
+      return { known: true, target: anthropicfamily.choose(name) }
     case "openai":
-      return openaifamily.choose(name)
+      return { known: true, target: openaifamily.choose(name) }
     case "zai":
-      return zaifamily.choose(name)
+      return { known: true, target: zaifamily.choose(name) }
     case "moonshot":
-      return moonshotfamily.choose(name)
+      return { known: true, target: moonshotfamily.choose(name) }
     case "deepseek":
-      return deepseekfamily.choose(name)
+      return { known: true, target: deepseekfamily.choose(name) }
     case "xai":
-      return xaifamily.choose(name)
+      return { known: true, target: xaifamily.choose(name) }
     case "meta":
-      return metafamily.choose(name)
+      return { known: true, target: metafamily.choose(name) }
     case "openai-compat":
-      return openaicompatfamily.choose(name)
+      return { known: true, target: openaicompatfamily.choose(name) }
     case "openrouter":
-      return openrouterfamily.choose(name)
+      return { known: true, target: openrouterfamily.choose(name) }
     case "gemini":
-      return geminifamily.choose(name)
+      return { known: true, target: geminifamily.choose(name) }
     case "huggingface":
-      return huggingfacefamily.choose(name)
+      return { known: true, target: huggingfacefamily.choose(name) }
     case "local":
-      return localfamily.choose(name)
+      return { known: true, target: localfamily.choose(name) }
     case "mistral":
-      return mistralfamily.choose(name)
+      return { known: true, target: mistralfamily.choose(name) }
     case "nous":
-      return nousfamily.choose(name)
+      return { known: true, target: nousfamily.choose(name) }
     case "zen":
-      return zenfamily.choose(name)
+      return { known: true, target: zenfamily.choose(name) }
     case "minimax":
-      return minimaxfamily.choose(name)
+      return { known: true, target: minimaxfamily.choose(name) }
     case "together":
-      return togetherfamily.choose(name)
+      return { known: true, target: togetherfamily.choose(name) }
     case "cohere":
-      return coherefamily.choose(name)
+      return { known: true, target: coherefamily.choose(name) }
     case "groq":
-      return groqfamily.choose(name)
+      return { known: true, target: groqfamily.choose(name) }
     case "melious":
-      return meliousfamily.choose(name)
+      return { known: true, target: meliousfamily.choose(name) }
     case "orcarouter":
-      return orcarouterfamily.choose(name)
+      return { known: true, target: orcarouterfamily.choose(name) }
     case "cerebras":
-      return cerebrasfamily.choose(name)
+      return { known: true, target: cerebrasfamily.choose(name) }
     case "fireworks":
-      return fireworksfamily.choose(name)
+      return { known: true, target: fireworksfamily.choose(name) }
     case "qwen":
-      return qwenfamily.choose(name)
+      return { known: true, target: qwenfamily.choose(name) }
     case "devin":
-      return devinfamily.choose(name)
+      return { known: true, target: devinfamily.choose(name) }
     case "bedrock":
-      return bedrockfamily.choose(name)
+      return { known: true, target: bedrockfamily.choose(name) }
   }
-  return null
+  return { known: false, target: null }
 }
 
 function pick(model: string): Target | null {
@@ -93,9 +102,18 @@ function bare(family: string, model: string): string {
 function local(wire: string, model: string, port: int): Target | null {
   const path = wire == "anthropic" ? "/v1/messages" : wire == "completions" ? "/v1/chat/completions" : wire == "responses" ? "/v1/responses" :
     wire == "ollamachat" ? "/api/chat" : wire == "generatecontent" ? `/v1beta/models/${percent.encode(model)}:streamGenerateContent?alt=sse` :
-    wire == "interactions" ? "/v1beta/interactions" : wire == "connectwire" ? "/exa.api_server_pb.ApiServerService/GetChatMessage" : wire == "kirowire" ? "/" : ""
+    wire == "interactions" ? "/v1beta/interactions" : wire == "connectwire" ? "/exa.api_server_pb.ApiServerService/GetChatMessage" :
+    wire == "kirowire" || (wire == "duowire" && workflow(model)) ? "/" : ""
   if (path == "" || model == "" || port < 1 || port > 65535) {
     return null
   }
   return { family: "local", wire: wire, host: "127.0.0.1", port: port, path: path, model: model, auth: "none", variant: "local" }
+}
+
+function workflow(model: string): bool {
+  const id = parseInt(model)
+  if (id == null) {
+    return false
+  }
+  return id > 0 && String(id) == model
 }
