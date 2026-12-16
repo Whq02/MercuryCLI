@@ -4,19 +4,14 @@ const DIGITS = "0123456789abcdef"
 type Session = { user: int, model: int }
 
 let always = false
-let confining = false
 
-door function confine() {
-  confining = true
-}
-
-function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool): dialog.Part uses files, shell, screen {
+function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, confined: bool): dialog.Part uses files, shell, screen {
   for (const tool of offered) {
     if (part.name == tool.name) {
       screen.error(`> ${source}: ${tool.name}`)
       try {
         if (part.name == "shell") {
-          return guarded(part, allowed)
+          return guarded(part, allowed, confined)
         }
         return tools.invoke(part)
       } catch (e: Interrupted) {
@@ -28,14 +23,14 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
   return dialog.result(part.id, "No tool by that name was offered.", true)
 }
 
-door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses shell, screen {
+door function guarded(part: dialog.Part, allowed: bool, confined: bool): dialog.Part uses shell, screen {
   const order = tools.order(part) catch (e) {
     return dialog.result(part.id, e.why, true)
   }
   const shown = visible(order.command)
   if (allowed || always) {
     screen.error(shown)
-    return tools.execute(part.id, order, confining)
+    return tools.execute(part.id, order, confined)
   }
   if (!screen.canAsk()) {
     screen.error(shown)
@@ -50,7 +45,7 @@ door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses shell,
   } else if (reply != "y") {
     return dialog.result(part.id, "The user refused this command, so it did not run.", true)
   }
-  return tools.execute(part.id, order, confining)
+  return tools.execute(part.id, order, confined)
 }
 
 function visible(command: string): string {
@@ -130,14 +125,14 @@ function command(line: string, id: string): dialog.Part | null {
   return dialog.call(id, line.slice(6, end), line.slice(end + 1))
 }
 
-function direct(line: string, mut request: dialog.Request, mut session: Session, allowed: bool): int uses files, shell, screen {
+function direct(line: string, mut request: dialog.Request, mut session: Session, allowed: bool, confined: bool): int uses files, shell, screen {
   const part = command(line, `user-${session.user + 1}`)
   if (part == null) {
     screen.error("usage: /tool NAME JSON or !COMMAND")
     return 2
   }
   session.user += 1
-  const result = invoke(part, request.tools, `user ${session.user}`, allowed)
+  const result = invoke(part, request.tools, `user ${session.user}`, allowed, confined)
   const outcome = result.failed ? "failed" : "succeeded"
   const body = `Tool run by the user: ${part.name} ${part.text}\nResult (${outcome}):\n${result.text}`
   request.history.push({ role: "user", parts: [dialog.text(body)] })
@@ -154,7 +149,7 @@ function direct(line: string, mut request: dialog.Request, mut session: Session,
   return 0
 }
 
-function answer(target: route.Target, mut request: dialog.Request, mut session: Session, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
+function answer(target: route.Target, mut request: dialog.Request, mut session: Session, allowed: bool, confined: bool): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     try {
       const reply = provider.ask(target, request)
@@ -178,7 +173,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       for (const part of reply.parts) {
         if (part.kind == "call") {
           session.model += 1
-          results.push(invoke(part, request.tools, `model ${session.model}`, allowed))
+          results.push(invoke(part, request.tools, `model ${session.model}`, allowed, confined))
         }
       }
       if (results.length == 0) {
@@ -196,14 +191,14 @@ function initial(selector: string): dialog.Request {
   return { model: selector, instructions: INSTRUCTIONS, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
 }
 
-function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
+function once(target: route.Target, selector: string, allowCommands: bool, confined: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   let request = initial(selector)
   let session: Session = { user: 0, model: 0 }
   request.history.push({ role: "user", parts: [dialog.text(text)] })
-  return answer(target, request, session, allowCommands)
+  return answer(target, request, session, allowCommands, confined)
 }
 
-function run(target: route.Target, selector: string, allowCommands: bool): int uses files, shell, screen, network, clock, random, secrets {
+function run(target: route.Target, selector: string, allowCommands: bool, confined: bool): int uses files, shell, screen, network, clock, random, secrets {
   let request = initial(selector)
   let session: Session = { user: 0, model: 0 }
   let status = 0
@@ -235,7 +230,7 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
         }
       }
     } else if (line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")) {
-      status = direct(line, request, session, allowCommands)
+      status = direct(line, request, session, allowCommands, confined)
     } else if (line.length > 0) {
       const prior = request.history.length
       let parts: dialog.Part[] = []
@@ -246,7 +241,7 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
       }
       parts.push(dialog.text(line))
       request.history.push({ role: "user", parts: parts })
-      status = answer(target, request, session, allowCommands)
+      status = answer(target, request, session, allowCommands, confined)
       if (status != 0 && request.history.length == prior + 1) {
         request.history.pop()
       }
