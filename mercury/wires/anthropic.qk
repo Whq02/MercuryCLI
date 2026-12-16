@@ -7,16 +7,6 @@ type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: di
 function body(r: dialog.Request): string | null {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
-  out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput},"stream":true`)
-  if (r.instructions != "") {
-    out.push(",\"system\":")
-    json.quote(r.instructions, out)
-  }
-  if (r.effort != "") {
-    out.push(",\"output_config\":{\"effort\":")
-    json.quote(r.effort, out)
-    out.push("}")
-  }
   out.push(",\"messages\":[")
   let gap = ""
   for (const turn of r.history) {
@@ -32,18 +22,30 @@ function body(r: dialog.Request): string | null {
       out.push("]}")
     }
   }
-  out.push("]")
+  out.push("],\"system\":[")
+  if (r.instructions != "") {
+    out.push("{\"type\":\"text\",\"text\":")
+    json.quote(r.instructions, out)
+    out.push("}")
+  }
+  out.push("],\"tools\":[")
   for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? ",\"tools\":[{\"name\":" : ",{\"name\":")
+    out.push(i == 0 ? "{\"name\":" : ",{\"name\":")
     json.quote(r.tools[i].name, out)
     out.push(",\"description\":")
     json.quote(r.tools[i].description, out)
     out.push(",\"input_schema\":")
     if (!object(r.tools[i].schema)) return null
     out.push(r.tools[i].schema)
-    out.push(i + 1 == r.tools.length ? "}]" : "}")
+    out.push("}")
   }
-  out.push("}")
+  out.push(`],"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput}`)
+  if (r.effort != "") {
+    out.push(",\"output_config\":{\"effort\":")
+    json.quote(r.effort, out)
+    out.push("}")
+  }
+  out.push(",\"stream\":true}")
   return out.join("")
 }
 
@@ -121,7 +123,11 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
   const last = state.blocks.length - 1
   switch (name) {
     case "message_start":
-      return tally(state, member(member(data, "message"), "usage"))
+      const message = member(data, "message")
+      const model = text(member(message, "model"))
+      let start: dialog.Event[] = []
+      if (model != "") start.push(said("served-model", -1, "", "", model))
+      return [...start, ...tally(state, member(message, "usage"))]
     case "content_block_start":
       const block = member(data, "content_block")
       const kind = text(member(block, "type"))
@@ -142,7 +148,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       if (kind == "tool_use") {
         return [said("call_start", index, id, called, "")]
       }
-      return heard(kind == "text" ? kind : "", index, lead)
+      return kind == "text" ? [said("text-item-start", index, "", "", ""), ...heard(kind, index, lead)] : []
     case "content_block_delta":
       if (!state.open || index != last) {
         return failed(state, "protocol", "a delta arrived outside its content block")
@@ -162,6 +168,7 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
         return failed(state, "protocol", "a content block stopped that was not open")
       }
       state.open = false
+      if (state.blocks[last].kind == "text") return [said("text-item-done", index, "", "", "")]
       if (state.blocks[last].kind == "tool_use") {
         const whole = state.blocks[last].pieces.join("")
         if (whole != "" && !object(whole)) return failed(state, "protocol", "tool input must be a JSON object")
