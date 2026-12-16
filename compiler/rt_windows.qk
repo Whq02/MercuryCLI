@@ -621,13 +621,17 @@ function openNew(h: int, path: int): int {
   return name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, 0, 1, 0x80))
 }
 
-function writable(h: int, path: int): int {
+function permission(h: int, path: int): int {
   const name = widen(h, path)
   if (name == 0) {
     return -2
   }
   const attributes = syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
   return attributes != 0xffffffff && (attributes & 1) != 0 ? -13 : 0
+}
+
+function seal(fd: int, bits: int): int {
+  return jobSync(fd)
 }
 
 function openAppend(h: int, path: int): int {

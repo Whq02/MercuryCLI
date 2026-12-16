@@ -26,6 +26,7 @@ const LIST = 0x3d00d9
 const APPEND = 0x80441
 const FRESH = 0x800c1
 const ACCESS = 0x30010d
+const UMASK = 0xa6005f
 const REMOVE_FOLDER = 0x200
 const FOLDER_MODE = 0x1ff
 const IS_FOLDER = -21
@@ -68,11 +69,27 @@ function openWrite(path: int): int {
 }
 
 function openNew(h: int, path: int): int {
-  return retrying(OPEN, HERE, path, FRESH, PLAIN)
+  return retrying(OPEN, HERE, path, FRESH, 0x180)
 }
 
-function writable(h: int, path: int): int {
-  return retrying(ACCESS, HERE, path, 2, 0)
+function permission(h: int, path: int): int {
+  const allowed = retrying(ACCESS, HERE, path, 2, 0)
+  if (allowed == -2) {
+    const mask = retrying(UMASK, 0, 0, 0, 0)
+    retrying(UMASK, mask, 0, 0, 0)
+    return PLAIN - (PLAIN & mask)
+  }
+  if (allowed < 0) {
+    return allowed
+  }
+  const facts = rt_heap.alloc(h, 256)
+  const found = syscall(DESCRIBE, HERE, path, 0, 2, facts, 0)
+  return found < 0 ? found : load(facts + 28) & 0x1ff
+}
+
+function seal(fd: int, bits: int): int {
+  const changed = retrying(CHANGE_MODE, fd, bits, 0, 0)
+  return changed < 0 ? changed : jobSync(fd)
 }
 
 function openAppend(h: int, path: int): int {

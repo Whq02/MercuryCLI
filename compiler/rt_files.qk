@@ -55,9 +55,9 @@ function write(h: int, path: int, text: int): int {
   if (rt_bytes.strlen(raw) != size) {
     return -2
   }
-  const allowed = rt_os.writable(h, raw)
-  if (allowed < 0 && allowed != -2) {
-    return allowed
+  const bits = rt_os.permission(h, raw)
+  if (bits < 0) {
+    return bits
   }
   let cut = size
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
@@ -81,9 +81,9 @@ function write(h: int, path: int, text: int): int {
     return fd
   }
   const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
-  const synced = sent < 0 ? sent : rt_os.jobSync(fd)
+  const sealed = sent < 0 ? sent : rt_os.seal(fd, bits)
   const closed = rt_os.close(fd)
-  const failed = synced < 0 ? synced : closed < 0 ? closed : rt_os.rename(h, temp, raw)
+  const failed = sealed < 0 ? sealed : closed < 0 ? closed : rt_os.rename(h, temp, raw)
   if (failed < 0) {
     rt_os.remove(h, temp)
   }

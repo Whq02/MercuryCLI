@@ -30,11 +30,27 @@ function openWrite(path: int): int {
 }
 
 function openNew(h: int, path: int): int {
-  return linux(retry(5, path, 0x1000a01, 0x1a4))
+  return linux(retry(5, path, 0x1000a01, 0x180))
 }
 
-function writable(h: int, path: int): int {
-  return linux(retry(33, path, 2, 0))
+function permission(h: int, path: int): int {
+  const allowed = linux(retry(33, path, 2, 0))
+  if (allowed == -2) {
+    const mask = retry(60, 0, 0, 0)
+    retry(60, mask, 0, 0)
+    return 0x1a4 - (0x1a4 & mask)
+  }
+  if (allowed < 0) {
+    return allowed
+  }
+  const facts = rt_heap.alloc(h, 144)
+  const found = linux(retry(338, path, facts, 0))
+  return found < 0 ? found : load(facts + 4) & 0x1ff
+}
+
+function seal(fd: int, bits: int): int {
+  const changed = linux(retry(124, fd, bits, 0))
+  return changed < 0 ? changed : jobSync(fd)
 }
 
 function openAppend(h: int, path: int): int {
