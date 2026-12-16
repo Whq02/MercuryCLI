@@ -1,0 +1,609 @@
+type Options = { braces: bool, dot: bool }
+
+type Step = { kind: int, text: string, code: int[] }
+
+type Pattern = {
+  error: string,
+  at: int,
+  base: string,
+  literal: string,
+  dot: bool,
+  steps: Step[],
+  sets: int[],
+  firsts: int[],
+  begins: int[],
+  deeps: int[],
+  mores: int[],
+  exits: int[],
+  folders: int[]
+}
+
+type Head = { root: int, names: string[], whole: bool }
+
+const EXACT = 0
+const DEEP = 1
+const MORE = 2
+const END = 3
+const ANY = 4
+const SUFFIX = 5
+const PREFIX = 6
+const WILD = 7
+const STAR = -1
+const ONE = -2
+const CHOICES = 4096
+const SEGMENTS = 64
+
+function compile(text: string, options: Options): Pattern {
+  let p: Pattern = { error: "", at: 0, base: "", literal: "", dot: options.dot, steps: [], sets: [], firsts: [], begins: [], deeps: [], mores: [], exits: [], folders: [] }
+  if (text.length == 0) {
+    p.error = "empty pattern"
+    return p
+  }
+  check(p, text, options.braces)
+  let choices: string[] = [text]
+  if (p.error.length == 0 && options.braces) {
+    choices = expand(p, text)
+  }
+  let heads: Head[] = []
+  for (const choice of choices) {
+    if (p.error.length == 0) {
+      heads.push(alternative(p, choice))
+    }
+  }
+  if (p.error.length > 0) {
+    p.steps = []
+    p.firsts = []
+    return p
+  }
+  settle(p, heads)
+  return p
+}
+
+function matches(p: Pattern, path: string, from: int, folder: bool): bool {
+  const start = slashes(path, from)
+  const kind = root(start - from)
+  for (let c = 0; c < p.firsts.length; c += 1) {
+    const begin = p.begins[3 * c + kind]
+    if (begin != 0) {
+      const done = trace(p, c, path, start, begin) & p.exits[c]
+      if ((folder ? done : done & (p.folders[c] ^ -1)) != 0) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function inside(p: Pattern, path: string, from: int): bool {
+  const start = slashes(path, from)
+  const kind = root(start - from)
+  for (let c = 0; c < p.firsts.length; c += 1) {
+    const begin = p.begins[3 * c + kind]
+    if (begin != 0 && (trace(p, c, path, start, begin) & (p.exits[c] ^ -1)) != 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function trace(p: Pattern, c: int, path: string, start: int, begin: int): int {
+  const first = p.firsts[c]
+  const deep = p.deeps[c]
+  const more = p.mores[c]
+  const names = ((deep | more | p.exits[c]) ^ -1) & 0x7fffffffffffffff
+  let live = begin | ((begin & deep) << 1)
+  let s = start
+  while (s < path.length && live != 0) {
+    let e = s
+    while (e < path.length && path.charCodeAt(e) != 47) {
+      e += 1
+    }
+    if (e > s + 1 || (e == s + 1 && path.charCodeAt(s) != 46)) {
+      let after = 0
+      if (loose(p, path, s, e)) {
+        after = (live & (deep | more)) | ((live & more) << 1)
+      }
+      let rest = live & names
+      let i = 0
+      while (rest != 0) {
+        if ((rest & 1) == 1 && fits(p, p.steps[first + i], path, s, e)) {
+          after = after | (1 << (i + 1))
+        }
+        rest = rest >> 1
+        i += 1
+      }
+      live = after | ((after & deep) << 1)
+    }
+    s = e + 1
+  }
+  return live
+}
+
+function slashes(path: string, from: int): int {
+  let at = from
+  while (at < path.length && path.charCodeAt(at) == 47) {
+    at += 1
+  }
+  return at
+}
+
+function root(lead: int): int {
+  if (lead == 0 || lead == 2) {
+    return lead
+  }
+  return 1
+}
+
+function loose(p: Pattern, path: string, s: int, e: int): bool {
+  if (path.charCodeAt(s) != 46) {
+    return true
+  }
+  return p.dot && !(e - s == 2 && path.charCodeAt(s + 1) == 46)
+}
+
+function fits(p: Pattern, step: Step, path: string, s: int, e: int): bool {
+  if (step.kind == EXACT) {
+    return e - s == step.text.length && path.startsWith(step.text, s)
+  }
+  if (e - s == 2 && path.charCodeAt(s) == 46 && path.charCodeAt(s + 1) == 46) {
+    return false
+  }
+  const code = step.code
+  if (!p.dot && path.charCodeAt(s) == 46 && code[0] != 46) {
+    return false
+  }
+  if (step.kind == ANY) {
+    return true
+  }
+  if (step.kind == SUFFIX) {
+    return e - s >= step.text.length && path.startsWith(step.text, e - step.text.length)
+  }
+  if (step.kind == PREFIX) {
+    return e - s >= step.text.length && path.startsWith(step.text, s)
+  }
+  let t = s
+  let k = 0
+  let star = -1
+  let back = s
+  while (t < e) {
+    if (k < code.length && code[k] == STAR) {
+      star = k
+      back = t
+      k += 1
+    } else if (k < code.length && byte(p, code[k], path.charCodeAt(t))) {
+      k += 1
+      t += 1
+    } else if (star >= 0) {
+      back += 1
+      t = back
+      k = star + 1
+    } else {
+      return false
+    }
+  }
+  while (k < code.length && code[k] == STAR) {
+    k += 1
+  }
+  return k == code.length
+}
+
+function byte(p: Pattern, token: int, b: int): bool {
+  if (token >= 0) {
+    return token == b
+  }
+  if (token == ONE) {
+    return true
+  }
+  return ((p.sets[(-3 - token) * 4 + (b >> 6)] >> (b & 63)) & 1) == 1
+}
+
+function check(mut p: Pattern, text: string, braces: bool) {
+  let bits: int[] = [0, 0, 0, 0]
+  let opens: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 92) {
+      if (i + 1 == text.length) {
+        p.error = "lone trailing \\"
+        p.at = i
+        return
+      }
+      i += 2
+    } else if (c == 91) {
+      const end = klass(text, i, bits)
+      if (end < 0) {
+        p.error = end == -1 ? "unclosed [" : "unknown [:class:]"
+        p.at = i
+        return
+      }
+      i = end
+    } else {
+      if (braces && c == 123) {
+        opens.push(i)
+      } else if (braces && c == 125 && opens.length > 0) {
+        opens.pop()
+      }
+      i += 1
+    }
+  }
+  if (opens.length > 0) {
+    p.error = "unclosed {"
+    p.at = opens[0]
+  }
+}
+
+function klass(text: string, at: int, mut bits: int[]): int {
+  for (let k = 0; k < 4; k += 1) {
+    bits[k] = 0
+  }
+  let i = at + 1
+  let negated = false
+  if (i < text.length && (text.charCodeAt(i) == 33 || text.charCodeAt(i) == 94)) {
+    negated = true
+    i += 1
+  }
+  let prev = -1
+  let first = true
+  while (true) {
+    if (i >= text.length) {
+      return -1
+    }
+    let c = text.charCodeAt(i)
+    if (c == 93 && !first) {
+      break
+    }
+    first = false
+    if (c == 92) {
+      i += 1
+      if (i >= text.length) {
+        return -1
+      }
+      c = text.charCodeAt(i)
+      mark(bits, c, c)
+      prev = c
+      i += 1
+    } else if (c == 45 && prev >= 0 && i + 1 < text.length && text.charCodeAt(i + 1) != 93) {
+      i += 1
+      let high = text.charCodeAt(i)
+      if (high == 92) {
+        i += 1
+        if (i >= text.length) {
+          return -1
+        }
+        high = text.charCodeAt(i)
+      }
+      mark(bits, prev, high)
+      prev = -1
+      i += 1
+    } else if (c == 91 && i + 1 < text.length && text.charCodeAt(i + 1) == 58) {
+      const close = text.indexOf("]", i + 2)
+      if (close < 0) {
+        return -1
+      }
+      if (close - 1 < i + 2 || text.charCodeAt(close - 1) != 58) {
+        mark(bits, 91, 91)
+        prev = 91
+        i += 1
+      } else {
+        if (!posix(text.slice(i + 2, close - 1), bits)) {
+          return -2
+        }
+        prev = -1
+        i = close + 1
+      }
+    } else {
+      mark(bits, c, c)
+      prev = c
+      i += 1
+    }
+  }
+  if (negated) {
+    for (let k = 0; k < 4; k += 1) {
+      bits[k] = bits[k] ^ -1
+    }
+  }
+  return i + 1
+}
+
+function mark(mut bits: int[], low: int, high: int) {
+  for (let c = low; c <= high; c += 1) {
+    bits[c >> 6] = bits[c >> 6] | (1 << (c & 63))
+  }
+}
+
+function posix(name: string, mut bits: int[]): bool {
+  switch (name) {
+    case "alnum":
+      mark(bits, 48, 57)
+      mark(bits, 65, 90)
+      mark(bits, 97, 122)
+    case "alpha":
+      mark(bits, 65, 90)
+      mark(bits, 97, 122)
+    case "blank":
+      mark(bits, 9, 9)
+      mark(bits, 32, 32)
+    case "cntrl":
+      mark(bits, 0, 31)
+      mark(bits, 127, 127)
+    case "digit":
+      mark(bits, 48, 57)
+    case "graph":
+      mark(bits, 33, 126)
+    case "lower":
+      mark(bits, 97, 122)
+    case "print":
+      mark(bits, 32, 126)
+    case "punct":
+      mark(bits, 33, 47)
+      mark(bits, 58, 64)
+      mark(bits, 91, 96)
+      mark(bits, 123, 126)
+    case "space":
+      mark(bits, 9, 10)
+      mark(bits, 13, 13)
+      mark(bits, 32, 32)
+    case "upper":
+      mark(bits, 65, 90)
+    case "xdigit":
+      mark(bits, 48, 57)
+      mark(bits, 65, 70)
+      mark(bits, 97, 102)
+    default:
+      return false
+  }
+  return true
+}
+
+function expand(mut p: Pattern, text: string): string[] {
+  let done: string[] = []
+  let work: string[] = [text]
+  let k = 0
+  while (k < work.length) {
+    const t = work[k]
+    k += 1
+    const marks = group(t)
+    if (marks.length == 0) {
+      done.push(t)
+    } else {
+      const head = t.slice(0, marks[0])
+      const tail = t.slice(marks[marks.length - 1] + 1, t.length)
+      for (let m = 0; m + 1 < marks.length; m += 1) {
+        work.push(head + t.slice(marks[m] + 1, marks[m + 1]) + tail)
+      }
+    }
+    if (done.length + work.length - k > CHOICES) {
+      p.error = "too many alternatives"
+      p.at = 0
+      return []
+    }
+  }
+  return done
+}
+
+function group(t: string): int[] {
+  let bits: int[] = [0, 0, 0, 0]
+  let marks: int[] = []
+  let depth = 0
+  let i = 0
+  while (i < t.length) {
+    const c = t.charCodeAt(i)
+    if (c == 92) {
+      i += 2
+    } else if (c == 91) {
+      i = klass(t, i, bits)
+    } else {
+      if (c == 123) {
+        if (depth == 0) {
+          marks.push(i)
+        }
+        depth += 1
+      } else if (c == 125 && depth > 0) {
+        depth -= 1
+        if (depth == 0) {
+          marks.push(i)
+          return marks
+        }
+      } else if (c == 44 && depth == 1) {
+        marks.push(i)
+      }
+      i += 1
+    }
+  }
+  return []
+}
+
+function alternative(mut p: Pattern, text: string): Head {
+  let bits: int[] = [0, 0, 0, 0]
+  let parts: string[] = []
+  let lead = 0
+  let start = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 47 || (c == 92 && text.charCodeAt(i + 1) == 47)) {
+      if (i > start) {
+        parts.push(text.slice(start, i))
+      } else if (parts.length == 0) {
+        lead += 1
+      }
+      i += c == 47 ? 1 : 2
+      start = i
+    } else if (c == 92) {
+      i += 2
+    } else if (c == 91) {
+      i = klass(text, i, bits)
+    } else {
+      i += 1
+    }
+  }
+  const folder = start == text.length && parts.length > 0
+  if (start < text.length) {
+    parts.push(text.slice(start, text.length))
+  }
+  let steps: Step[] = []
+  for (const part of parts) {
+    if (globstar(part)) {
+      if (steps.length == 0 || steps[steps.length - 1].kind != DEEP) {
+        steps.push({ kind: DEEP, text: "", code: [] })
+      }
+    } else {
+      const step = piece(p, part)
+      if (step.code.length > 0 || step.text != ".") {
+        steps.push(step)
+      }
+    }
+  }
+  if (steps.length >= SEGMENTS) {
+    p.error = "too many segments"
+    p.at = 0
+    return { root: 0, names: [], whole: false }
+  }
+  if (steps.length > 0 && steps[steps.length - 1].kind == DEEP) {
+    steps[steps.length - 1].kind = MORE
+  }
+  if (p.firsts.length == 0 || p.steps.length + steps.length >= p.firsts[p.firsts.length - 1] + SEGMENTS) {
+    p.firsts.push(p.steps.length)
+    for (let k = 0; k < 3; k += 1) {
+      p.begins.push(0)
+    }
+    p.deeps.push(0)
+    p.mores.push(0)
+    p.exits.push(0)
+    p.folders.push(0)
+  }
+  const c = p.firsts.length - 1
+  const at = p.steps.length - p.firsts[c]
+  p.begins[3 * c + root(lead)] = p.begins[3 * c + root(lead)] | (1 << at)
+  let names: string[] = []
+  let whole = true
+  for (let i = 0; i < steps.length; i += 1) {
+    if (steps[i].kind == DEEP) {
+      p.deeps[c] = p.deeps[c] | (1 << (at + i))
+    } else if (steps[i].kind == MORE) {
+      p.mores[c] = p.mores[c] | (1 << (at + i))
+    }
+    if (steps[i].kind != EXACT) {
+      whole = false
+    } else if (whole) {
+      names.push(steps[i].text)
+    }
+    p.steps.push(steps[i])
+  }
+  p.exits[c] = p.exits[c] | (1 << (at + steps.length))
+  if (folder) {
+    p.folders[c] = p.folders[c] | (1 << (at + steps.length))
+  }
+  p.steps.push({ kind: END, text: "", code: [] })
+  return { root: root(lead), names, whole }
+}
+
+function globstar(part: string): bool {
+  for (let i = 0; i < part.length; i += 1) {
+    if (part.charCodeAt(i) != 42) {
+      return false
+    }
+  }
+  return part.length > 1
+}
+
+function piece(mut p: Pattern, part: string): Step {
+  let code: int[] = []
+  let plain = ""
+  let from = 0
+  let wild = false
+  let i = 0
+  while (i < part.length) {
+    const c = part.charCodeAt(i)
+    if (c == 92) {
+      code.push(part.charCodeAt(i + 1))
+      plain = plain + part.slice(from, i)
+      from = i + 1
+      i += 2
+    } else if (c == 42) {
+      if (code.length == 0 || code[code.length - 1] != STAR) {
+        code.push(STAR)
+      }
+      wild = true
+      i += 1
+    } else if (c == 63) {
+      code.push(ONE)
+      wild = true
+      i += 1
+    } else if (c == 91) {
+      let bits: int[] = [0, 0, 0, 0]
+      i = klass(part, i, bits)
+      code.push(-3 - p.sets.length / 4)
+      for (const b of bits) {
+        p.sets.push(b)
+      }
+      wild = true
+    } else {
+      code.push(c)
+      i += 1
+    }
+  }
+  if (!wild) {
+    return { kind: EXACT, text: plain + part.slice(from, part.length), code: [] }
+  }
+  if (code.length == 1 && code[0] == STAR) {
+    return { kind: ANY, text: "", code }
+  }
+  if (code[0] == STAR && bytes(code, 1, code.length)) {
+    return { kind: SUFFIX, text: spell(code, 1, code.length), code }
+  }
+  if (code[code.length - 1] == STAR && bytes(code, 0, code.length - 1)) {
+    return { kind: PREFIX, text: spell(code, 0, code.length - 1), code }
+  }
+  return { kind: WILD, text: "", code }
+}
+
+function bytes(code: int[], from: int, to: int): bool {
+  for (let i = from; i < to; i += 1) {
+    if (code[i] < 0) {
+      return false
+    }
+  }
+  return true
+}
+
+function spell(code: int[], from: int, to: int): string {
+  let text = ""
+  for (let i = from; i < to; i += 1) {
+    text = text + String.fromCharCode(code[i])
+  }
+  return text
+}
+
+function settle(mut p: Pattern, heads: Head[]) {
+  let common: string[] = []
+  for (let k = 0; k < heads.length; k += 1) {
+    let names = heads[k].names
+    if (heads[k].whole && heads.length == 1) {
+      p.literal = top(heads[k].root) + names.join("/")
+    }
+    if (heads[k].whole && names.length > 0) {
+      names = names.slice(0, names.length - 1)
+    }
+    if (k == 0) {
+      common = names
+    } else if (heads[k].root != heads[0].root) {
+      return
+    } else {
+      let n = 0
+      while (n < common.length && n < names.length && common[n] == names[n]) {
+        n += 1
+      }
+      common = common.slice(0, n)
+    }
+  }
+  p.base = top(heads[0].root) + common.join("/")
+}
+
+function top(kind: int): string {
+  if (kind == 2) {
+    return "//"
+  }
+  return kind == 1 ? "/" : ""
+}
