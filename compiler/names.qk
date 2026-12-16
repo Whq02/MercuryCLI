@@ -9,32 +9,40 @@ function empty(): Table {
 }
 
 function span(mut t: schema.Tree, src: string, at: int, end: int): int {
-  const first = head(src, at, end)
-  const rest = tail(src, at, end)
-  const found = seek(t, src, at, end, first, rest)
-  return found >= 0 ? found : keep(t, -1 - found, src.slice(at, end), first, rest)
-}
-
-function head(src: string, at: int, end: int): int {
-  let value = 0
+  let first = 0
+  let rest = end - at
   for (let i = end < at + 8 ? end - 1 : at + 7; i >= at; i -= 1) {
-    value = (value << 8) | src.charCodeAt(i)
+    first = (first << 8) | src.charCodeAt(i)
   }
-  return value
-}
-
-function tail(src: string, at: int, end: int): int {
-  let value = end - at
   if (end - at >= 16) {
     for (let i = at + 8; i < end; i += 1) {
-      value = (value ^ src.charCodeAt(i)) * 1099511628211
+      rest = (rest ^ src.charCodeAt(i)) * 1099511628211
     }
-    return value | (1 << 63)
+    rest = rest | (1 << 63)
+  } else {
+    for (let i = end - 1; i >= at + 8; i -= 1) {
+      rest = (rest << 8) | src.charCodeAt(i)
+    }
   }
-  for (let i = end - 1; i >= at + 8; i -= 1) {
-    value = (value << 8) | src.charCodeAt(i)
+  const mask = t.names.slots.length - 1
+  let slot = home(first, rest) & mask
+  let id = t.names.slots[slot] - 1
+  while (id >= 0) {
+    if (t.names.heads[id] == first && t.names.tails[id] == rest && (rest >= 0 || same(t.names.texts[id], src, at, end))) {
+      return id
+    }
+    slot = (slot + 1) & mask
+    id = t.names.slots[slot] - 1
   }
-  return value
+  id = t.names.texts.length
+  t.names.texts.push(src.slice(at, end))
+  t.names.heads.push(first)
+  t.names.tails.push(rest)
+  t.names.slots[slot] = id + 1
+  if (id * 2 >= mask) {
+    grow(t)
+  }
+  return id
 }
 
 function home(first: int, rest: int): int {
@@ -42,25 +50,7 @@ function home(first: int, rest: int): int {
   return (x ^ (x >> 32)) * 6364136223846793005 >> 32
 }
 
-function seek(t: schema.Tree, src: string, at: int, end: int, first: int, rest: int): int {
-  const mask = t.names.slots.length - 1
-  let slot = home(first, rest) & mask
-  let id = t.names.slots[slot] - 1
-  while (id >= 0 && !same(t, id, src, at, end, first, rest)) {
-    slot = (slot + 1) & mask
-    id = t.names.slots[slot] - 1
-  }
-  return id >= 0 ? id : -1 - slot
-}
-
-function same(t: schema.Tree, id: int, src: string, at: int, end: int, first: int, rest: int): bool {
-  if (t.names.heads[id] != first || t.names.tails[id] != rest) {
-    return false
-  }
-  if (rest >= 0) {
-    return true
-  }
-  const text = t.names.texts[id]
+function same(text: string, src: string, at: int, end: int): bool {
   if (text.length != end - at) {
     return false
   }
@@ -70,18 +60,6 @@ function same(t: schema.Tree, id: int, src: string, at: int, end: int, first: in
     }
   }
   return true
-}
-
-function keep(mut t: schema.Tree, slot: int, text: string, first: int, rest: int): int {
-  const id = t.names.texts.length
-  t.names.texts.push(text)
-  t.names.heads.push(first)
-  t.names.tails.push(rest)
-  t.names.slots[slot] = id + 1
-  if (id * 2 >= t.names.slots.length) {
-    grow(t)
-  }
-  return id
 }
 
 function grow(mut t: schema.Tree) {
