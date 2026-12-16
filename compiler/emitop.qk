@@ -87,8 +87,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.unary(p, "!")
     }
   } else if (op == "is") {
-    const item = ilist.temp(p)
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
+    if (t.nodes[id].ref >= 0) {
+      ilist.call(p, t.nodes[t.nodes[id].ref].target, 1)
+      return
+    }
+    const item = ilist.temp(p)
     ilist.save(p, item)
     ilist.number(p, 0)
     for (const label of typekey.labels(t, b, t.nodes[id].target)) {

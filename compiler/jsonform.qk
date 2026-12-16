@@ -263,9 +263,7 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
   }
   const roots = t.roots.length
   const first = t.nodes.length
-  t.files.push({ name: "json", path: "compiler/json.qk", text: m.lines.join("\n"), supplied: false })
-  lexer.scan(t, m.base)
-  declparse.file(t)
+  source(t, m.lines.join("\n"))
   if (t.error != "") {
     b.error = t.error
     return -1
@@ -288,6 +286,33 @@ function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string):
     declarations.root(t, b, t.roots[i])
   }
   return t.roots[roots]
+}
+
+function source(mut t: schema.Tree, text: string) {
+  const unit = t.files.length
+  t.files.push({ name: "json", path: "compiler/json.qk", text: text, supplied: false })
+  lexer.scan(t, unit)
+  declparse.file(t)
+}
+
+function predicate(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
+  if (make(t, b, ty) < 0) { return -1 }
+  const read = bindings.found(b, "json.take<" + ty + ">")
+  if (read < 0) { return -1 }
+  const fn = t.nodes[read].text
+  const key = "json.is" + fn
+  const known = bindings.found(b, key)
+  if (known >= 0) { return known }
+  source(t, "function is" + fn + "(v: Value): bool {\ntry {\n" + fn + "(v)\n} catch { return false }\nreturn true\n}")
+  if (t.error != "") {
+    b.error = t.error
+    return -1
+  }
+  const made = t.roots[t.roots.length - 1]
+  bindings.note(t, b)
+  bindings.declare(t, b, key, made)
+  declarations.root(t, b, made)
+  return made
 }
 
 function spot(mut m: Make, ty: string): string {

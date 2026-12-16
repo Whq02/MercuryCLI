@@ -15,7 +15,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const narrowed = s.narrow.size > 0 ? s.narrow.get(t.nodes[id].ref) : null
       if (narrowed != null) {
         const held = scopes.held(t, b, actual, narrowed)
-        t.nodes[id].target = held ? builtin.HELD : ""
+        const read = held && jsonform.raw(actual) && typekey.form(narrowed) == typekey.NAMED ? bindings.found(b, "json.take<" + narrowed + ">") : -1
+        t.nodes[id].target = read >= 0 ? t.nodes[read].target : held ? builtin.HELD : ""
         t.nodes[id].convert = !held && typekey.scalar(narrowed) ? builtin.UNBOX : 0
         actual = narrowed
       } else if (t.nodes[id].target != "") {
@@ -298,6 +299,14 @@ function belongs(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const want = typekey.qualify(t, b, right, s.module, t.nodes[right].text)
   if (ty == typekey.STRING && want != "" && typekey.labels(t, b, want).length > 0) {
     t.nodes[id].target = want
+  } else if (jsonform.raw(ty) && want != "" && typekey.form(want) == typekey.NAMED && !jsonform.raw(want) && typekey.plain(b, want) == want) {
+    const predicate = jsonform.predicate(t, b, want)
+    if (predicate < 0) {
+      diag.reject(t, b, right, "json.parse cannot read " + want)
+    } else {
+      t.nodes[id].ref = predicate
+      t.nodes[id].target = want
+    }
   } else if (want != "") {
     diag.reject(t, b, id, `test a string against a label type with is, not ${ty} against ${want}`)
   }

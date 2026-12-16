@@ -229,6 +229,9 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     emitwrite.current(t, p, id)
     if (target == builtin.HELD) {
       raw(p, layout.FIELDS + 8)
+    } else if (target.startsWith("json.t")) {
+      ilist.call(p, target, 1)
+      ilist.check(p, ilist.handler(p))
     }
   } else {
     ilist.load(p, t.nodes[ref].slot)
