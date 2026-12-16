@@ -96,6 +96,17 @@ function block(t: schema.Tree, b: schema.Table, mut p: schema.Piece, kids: int[]
 }
 
 function carries(t: schema.Tree, p: schema.Piece, kids: int[]): int[] {
+  let shifted = false
+  for (let i = 1; i < kids.length; i += 1) {
+    const kind = t.nodes[kids[i]].tag
+    const v = kind == tag.ASSIGN || kind == tag.LET_DECL || kind == tag.CONST_DECL ? t.nodes[kids[i]].kids[1] : -1
+    if (v >= 0 && t.nodes[v].tag == tag.BINARY && t.nodes[v].text == ">>") {
+      shifted = true
+    }
+  }
+  if (!shifted) {
+    return []
+  }
   let plan: int[] = []
   let found = false
   let live = -1

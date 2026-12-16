@@ -132,7 +132,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.call(p, "rt_text.alike", 2)
       ilist.binary(p, "|")
     }
-  } else if (flagged(t, id, true).length == 2 || flagged(t, id, false).length == 2) {
+  } else if (op == ">>" && (flagged(t, id, true).length == 2 || flagged(t, id, false).length == 2)) {
     const plus = flagged(t, id, true).length == 2
     for (const kid of flagged(t, id, plus)) {
       emitexpr.value(t, b, p, kid)
