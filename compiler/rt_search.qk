@@ -1,14 +1,37 @@
 function at(h: int, text: int, index: int): int {
+  return character(h, code(text, index))
 }
 
 function code(text: int, index: int): int {
+  if (index < 0 || index >= load(text + rt_layout.LENGTH)) {
+    return rt_fail.stop(1)
+  }
+  return load8(text + rt_layout.TEXT + index)
 }
 
 function character(h: int, value: int): int {
+  const out = rt_text.make(h, 1)
+  store8(out + rt_layout.TEXT, value)
+  return out
 }
 
 function starts(text: int, prefix: int): int {
+  const size = load(prefix + rt_layout.LENGTH)
+  if (size <= load(text + rt_layout.LENGTH) && rt_bytes.compare(text + rt_layout.TEXT, prefix + rt_layout.TEXT, size) == 0) {
+    return 1
+  }
+  return 0
 }
 
 function find(text: int, part: int): int {
+  const size = load(part + rt_layout.LENGTH)
+  const last = load(text + rt_layout.LENGTH) - size
+  let i = 0
+  while (i <= last) {
+    if (rt_bytes.compare(text + rt_layout.TEXT + i, part + rt_layout.TEXT, size) == 0) {
+      return i
+    }
+    i += 1
+  }
+  return -1
 }
