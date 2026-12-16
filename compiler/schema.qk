@@ -57,6 +57,7 @@ type Tree = {
   plains: int[],
   lists: int[],
   nulls: int[],
+  unions: bool[],
   sigs: typekey.Signature[],
   homes: int[],
   error: string,
@@ -155,7 +156,7 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int, slots: int }
 
 function empty(files: Source[], target: Target): Tree {
-  let t: Tree = { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, changing: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, skimming: false, whole: false, file: 0, kept: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], sigs: [], error: "" }
+  let t: Tree = { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, changing: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, skimming: false, whole: false, file: 0, kept: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], unions: [], sigs: [], error: "" }
   typekey.open(t)
   return t
 }

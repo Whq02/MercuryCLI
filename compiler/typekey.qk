@@ -25,6 +25,7 @@ function open(mut t: schema.Tree) {
     t.plains.push(made)
     t.lists.push(-1)
     t.nulls.push(made)
+    t.unions.push(false)
   }
   for (let i = 0; i <= SHOWN; i += 1) {
     if (i != NONE) {
@@ -44,6 +45,7 @@ function add(mut t: schema.Tree, name: string, form: int, inner: int, outer: int
   t.plains.push(plain < 0 ? made : plain)
   t.lists.push(-1)
   t.nulls.push(made)
+  t.unions.push(form == NAMED && name.indexOf(" or ") > 0)
   if (form == LIST && syntax.list(t.types[inner]) == name) {
     t.lists[inner] = made
   }

@@ -263,7 +263,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ab
     raw(p, layout.LENGTH)
   } else {
     const name = t.nodes[id].text
-    const at = t.types[ty].indexOf(" or ") > 0 ? union(t, b, t.types[ty], ast.key(t, id)) : ast.home(t, ref)
+    const at = t.unions[ty] ? union(t, b, t.types[ty], ast.key(t, id)) : ast.home(t, ref)
     if (at >= 0 && !typekey.absent(t, ty)) {
       raw(p, layout.FIELDS + at * 8)
     } else {
