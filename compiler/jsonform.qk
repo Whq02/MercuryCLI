@@ -174,6 +174,7 @@ function matched(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, id, t.nodes[id].text != "" ? "match a json value in a statement" : t.nodes[subject].tag != tag.NAME ? "match a json value held in a name" : "add _ to this match")
     return
   }
+  const held = ast.add(t, tag.CONST_DECL, `match:${id}`, t.nodes[id].tok, [-1, subject])
   let tail = t.nodes[kids[kids.length - 1]].kids[0]
   for (let i = kids.length - 2; i > 0; i -= 1) {
     const parts = t.nodes[kids[i]].kids
@@ -185,7 +186,7 @@ function matched(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     let test = -1
     let items: int[] = []
     for (let k = 0; k < parts.length - 1; k += 1) {
-      const one = tests(t, b, parts[k], subject, [], items, parts.length == 2)
+      const one = tests(t, b, parts[k], held, [], items, parts.length == 2)
       test = test < 0 ? one : one < 0 ? test : ast.add(t, tag.BINARY, "||", tok, [test, one])
     }
     items.push(parts[parts.length - 1])
@@ -193,7 +194,7 @@ function matched(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   t.nodes[id].tag = tag.BLOCK
   ast.rename(t, id, "")
-  t.nodes[id].kids = [tail]
+  t.nodes[id].kids = kids.length == 2 ? [tail] : [held, tail]
   bindings.note(t, b)
   statements.walk(t, b, s, id)
 }
@@ -202,6 +203,12 @@ function tests(mut t: schema.Tree, mut b: schema.Table, pattern: int, subject: i
   if (t.nodes[pattern].tag != tag.RECORD_LIT) {
     diag.reject(t, b, pattern, "match a json value with a record pattern")
     return -1
+  }
+  if (t.nodes[pattern].kids.length == 0) {
+    const tok = t.nodes[pattern].tok
+    const direct = path.length == 0 && t.nodes[t.nodes[subject].kids[1]].ty != VALUE
+    const kind = ast.add(t, direct ? tag.MEMBER : tag.OPTIONAL_MEMBER, "kind", tok, [chain(t, subject, path, tok)])
+    return ast.add(t, tag.BINARY, "==", tok, [kind, ast.add(t, tag.STRING_LIT, "map", tok, t.emptyKids)])
   }
   let test = -1
   for (const entry of t.nodes[pattern].kids) {
@@ -213,8 +220,9 @@ function tests(mut t: schema.Tree, mut b: schema.Table, pattern: int, subject: i
       where.push(name)
     }
     where.push(t.nodes[entry].text)
-    let one = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "has", tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), chain(t, subject, path, tok), ast.add(t, tag.STRING_LIT, t.nodes[entry].text, tok, t.emptyKids)])
-    const inner = kind == tag.RECORD_LIT ? tests(t, b, value, subject, where, binds, alone) : kind == tag.CONST_DECL || kind == tag.NAME ? -1 : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "matches", tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), chain(t, subject, where, tok), value])
+    const module = ast.put(t, tag.NAME, "json", -1, tok, t.emptyKids)
+    let one = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "has", tok, [module]), chain(t, subject, path, tok), ast.add(t, tag.STRING_LIT, t.nodes[entry].text, tok, t.emptyKids)])
+    const inner = kind == tag.RECORD_LIT ? tests(t, b, value, subject, where, binds, alone) : kind == tag.CONST_DECL || kind == tag.NAME ? -1 : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "matches", tok, [module]), chain(t, subject, where, tok), value])
     if (kind == tag.CONST_DECL || kind == tag.NAME) {
       if (!alone) {
         diag.reject(t, b, value, "bind names only in an arm with one pattern")
