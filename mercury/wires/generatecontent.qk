@@ -44,13 +44,12 @@ function body(r: dialog.Request): string | null {
         case "result":
           const called = names.get(part.id)
           out.push(`${comma}{"functionResponse":{`)
-          if (natives.has(part.id)) {
-            out.push("\"id\":")
-            json.quote(part.id, out)
-            out.push(",")
-          }
-          out.push("\"name\":")
+          out.push('"name":')
           json.quote(called == null ? "" : called, out)
+          if (natives.has(part.id)) {
+            out.push(',"id":')
+            json.quote(part.id, out)
+          }
           out.push(part.failed ? ",\"response\":{\"error\":" : ",\"response\":{\"output\":")
           json.quote(part.text, out)
           out.push("}}}")
@@ -89,13 +88,27 @@ function body(r: dialog.Request): string | null {
     }
     out.push(i + 1 == r.tools.length ? "}]}]" : "}")
   }
-  out.push(r.maxOutput > 0 ? `,"generationConfig":{"maxOutputTokens":${r.maxOutput},` : ",\"generationConfig\":{")
-  out.push("\"thinkingConfig\":{\"includeThoughts\":true")
-  if (r.effort != "") {
-    out.push(",\"thinkingLevel\":")
-    json.quote(r.effort, out)
+  if (r.tools.length > 0) {
+    out.push(',"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}')
   }
-  out.push("}}}")
+  if (r.maxOutput > 0 || r.effort != "") {
+    out.push(',"generationConfig":{')
+    if (r.maxOutput > 0) out.push(`"maxOutputTokens":${r.maxOutput}`)
+    if (r.effort != "") {
+      if (r.maxOutput > 0) out.push(",")
+      out.push('"thinkingConfig":{')
+      if (r.model.startsWith("gemini-2.5")) {
+        const budget = r.effort == "low" ? 1024 : r.effort == "medium" ? 8192 : 24576
+        out.push(`"thinkingBudget":${budget}`)
+      } else {
+        out.push('"thinkingLevel":')
+        json.quote(r.effort.toUpperCase(), out)
+      }
+      out.push("}")
+    }
+    out.push("}")
+  }
+  out.push("}")
   return out.join("")
 }
 
@@ -153,7 +166,7 @@ function take(mut state: Stream, part: json.Value, mut out: dialog.Event[]) {
     const name = wirecore.text(call, "name")
     state.blocks.push({ kind: "call", id: id, name: name, seal: seal, native: json.stringify(part), pieces: [args] })
     out.push(wirecore.event("call_start", at, id, name, ""))
-    out.push(wirecore.event("arguments", at, "", "", args))
+    out.push(wirecore.event("arguments", at, id, name, args))
     out.push(wirecore.event("call_stop", at, id, name, args))
   } else if (words != "") {
     const thought = wirecore.at(part, "thought")
@@ -186,7 +199,7 @@ function tally(mut state: Stream, meta: json.Value, mut out: dialog.Event[]) {
     output: math.max(wirecore.number(meta, "candidatesTokenCount"), 0) + thoughts,
     cached: math.max(wirecore.number(meta, "cachedContentTokenCount"), 0),
     reasoning: thoughts,
-    total: wirecore.number(meta, "totalTokenCount"), written: -1
+    total: -1, written: -1
   }
   if (usage.input != state.usage.input || usage.output != state.usage.output || usage.cached != state.usage.cached || usage.reasoning != state.usage.reasoning) {
     state.usage = usage
