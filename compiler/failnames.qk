@@ -1,0 +1,80 @@
+function read(t: schema.Tree, b: schema.Table, module: string, spelling: string): string[] {
+  let found: string[] = []
+  let opened: Map<string, bool> = new Map()
+  gather(t, b, module, module, spelling, found, opened)
+  return found
+}
+
+function gather(t: schema.Tree, b: schema.Table, user: string, home: string, spelling: string, mut found: string[], mut opened: Map<string, bool>) {
+  const kin = typekey.failures(b, home, spelling)
+  if (kin.length > 1) {
+    for (const each of kin) {
+      found.push(each)
+    }
+    return
+  }
+  const key = typekey.qualifiedName(t, b, home, spelling)
+  const decl = b.symbols.get(key)
+  if (decl == null || !union(t, decl)) {
+    found.push(home == user ? spelling : key)
+    return
+  }
+  if (opened.has(key)) {
+    return
+  }
+  opened.set(key, true)
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const member = ast.fieldTypeNode(t, ast.armFields(t, arm)[1])
+    gather(t, b, user, bindings.moduleOf(t, decl), t.nodes[member].text, found, opened)
+  }
+}
+
+function union(t: schema.Tree, decl: int): bool {
+  if (t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, decl)) {
+    return false
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    if (!wrapped(t, arm)) {
+      return false
+    }
+  }
+  return true
+}
+
+function wrapped(t: schema.Tree, arm: int): bool {
+  const fields = ast.armFields(t, arm)
+  return t.nodes[arm].tag == tag.ARM && fields.length == 2 && t.nodes[fields[0]].tok == t.nodes[arm].tok
+}
+
+function failure(t: schema.Tree, b: schema.Table, ty: string): bool {
+  const decl = b.symbols.get(ty)
+  if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclNullable(t, decl)) {
+    return false
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    if (t.nodes[arm].tag != tag.ARM || wrapped(t, arm)) {
+      return false
+    }
+  }
+  return true
+}
+
+function declare(mut t: schema.Tree, mut b: schema.Table) {
+  const count = t.roots.length
+  for (let i = 0; i < count; i += 1) {
+    const root = t.roots[i]
+    if (t.nodes[root].tag == tag.FN) {
+      const module = bindings.moduleOf(t, root)
+      for (const listed of ast.fnFailures(t, root)) {
+        const name = t.nodes[listed].text
+        const key = typekey.named(module, name)
+        if (name.indexOf(".") < 0 && !b.symbols.has(key) && typekey.failures(b, module, name).length == 1 && typekey.qualifiedName(t, b, module, name) == key) {
+          const tok = t.nodes[listed].tok
+          const decl = ast.makeTypeDecl(t, tok, name, [ast.makeArm(t, tok, [])])
+          t.roots.push(decl)
+          b.symbols.set(key, decl)
+        }
+      }
+    }
+  }
+}

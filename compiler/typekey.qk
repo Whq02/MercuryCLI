@@ -146,7 +146,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     }
     let failed: string[] = []
     for (const spelled of sig.failures) {
-      for (const member of failures(b, module, spelled)) {
+      for (const member of failnames.read(t, b, module, spelled)) {
         failed.push(qualify(t, b, id, module, member))
       }
     }

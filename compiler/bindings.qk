@@ -4,6 +4,7 @@ function collect(mut t: schema.Tree): schema.Table {
     b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
   const parsed = t.nodes.length
+  note(t, b)
   for (let id = 0; id < parsed; id += 1) {
     if (t.nodes[id].tag == tag.FN) {
       spell(t, b, id, 4, t.nodes[id].kids.length)
@@ -11,34 +12,49 @@ function collect(mut t: schema.Tree): schema.Table {
       spell(t, b, id, 0, t.nodes[id].kids.length - 1)
     }
   }
-  for (let id = 0; id < t.nodes.length; id += 1) {
+  failnames.declare(t, b)
+  note(t, b)
+  return b
+}
+
+function note(t: schema.Tree, mut b: schema.Table) {
+  for (let id = b.byNode.length; id < t.nodes.length; id += 1) {
     b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
     if (t.nodes[id].tag == tag.FIELD && !b.fields.has(t.nodes[id].text)) {
       b.fields.set(t.nodes[id].text, b.fields.size + 1)
     }
   }
-  return b
 }
 
-function spell(mut t: schema.Tree, b: schema.Table, id: int, from: int, to: int) {
+function spell(mut t: schema.Tree, mut b: schema.Table, id: int, from: int, to: int) {
   const module = moduleOf(t, id)
   const kids = t.nodes[id].kids
   let seen: Map<string, bool> = new Map()
+  let same = 0
   for (let i = from; i < to; i += 1) {
-    const read = typekey.failures(b, module, t.nodes[kids[i]].text)
-    if (read.length == 1) {
-      seen.set(typekey.qualifiedName(t, b, module, read[0]), true)
+    const text = t.nodes[kids[i]].text
+    const read = failnames.read(t, b, module, text)
+    if (read.length == 1 && read[0] == text) {
+      seen.set(typekey.qualifiedName(t, b, module, text), true)
+      same += 1
     }
   }
-  if (seen.size == to - from) {
+  if (same == to - from) {
     return
   }
   let spelled = kids.slice(0, from)
+  let origins: int[] = []
   for (let i = from; i < to; i += 1) {
-    const read = typekey.failures(b, module, t.nodes[kids[i]].text)
-    if (read.length == 1) {
+    const text = t.nodes[kids[i]].text
+    const read = failnames.read(t, b, module, text)
+    const named = typekey.qualifiedName(t, b, module, text)
+    if (read.length == 1 && read[0] == text) {
       spelled.push(kids[i])
     } else {
+      if (b.symbols.has(named)) {
+        b.byNode[kids[i]].ty = named
+        origins.push(kids[i])
+      }
       for (const member of read) {
         const key = typekey.qualifiedName(t, b, module, member)
         if (!seen.has(key)) {
@@ -47,6 +63,9 @@ function spell(mut t: schema.Tree, b: schema.Table, id: int, from: int, to: int)
         }
       }
     }
+  }
+  if (spelled.length > from) {
+    t.nodes[spelled[from]].kids = origins
   }
   for (const kid of kids.slice(to, kids.length)) {
     spelled.push(kid)

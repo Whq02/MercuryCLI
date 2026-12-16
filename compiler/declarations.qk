@@ -91,9 +91,8 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   }
   for (const failure of ast.fnFailures(t, id)) {
     const ty = typekey.resolve(t, b, failure, module)
-    const decl = b.symbols.get(ty)
     b.byNode[failure].ty = ty
-    if (failures.has(ty) || decl == null || ast.typeDeclArms(t, decl).length != 1 || typekey.labels(t, b, ty).length > 0) {
+    if (failures.has(ty) || !failnames.failure(t, b, ty)) {
       diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
     }
     failures.set(ty, true)

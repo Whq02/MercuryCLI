@@ -270,12 +270,15 @@ function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: in
   for (const each of listed) {
     const decl = b.symbols.get(b.byNode[each].ty)
     if (decl != null) {
-      const arm = ast.typeDeclArms(t, decl)[0]
-      const name = records.discriminant(t, arm)
-      const kind = records.find(t, ast.recordLitEntries(t, value), name)
-      const field = records.find(t, ast.armFields(t, arm), name)
-      const label = field < 0 ? -1 : ast.fieldTypeNode(t, field)
-      if (listed.length == 1 || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, ast.entryValue(t, kind))) {
+      let fits = listed.length == 1
+      for (const arm of ast.typeDeclArms(t, decl)) {
+        const name = records.discriminant(t, arm)
+        const kind = records.find(t, ast.recordLitEntries(t, value), name)
+        const field = records.find(t, ast.armFields(t, arm), name)
+        const label = field < 0 ? -1 : ast.fieldTypeNode(t, field)
+        fits = fits || kind >= 0 && label >= 0 && t.nodes[label].tag == tag.KIND_TYPE && records.spells(t, label, ast.entryValue(t, kind))
+      }
+      if (fits) {
         chosen = chosen == -1 ? each : -2
       }
     }
@@ -339,10 +342,10 @@ function failure(t: schema.Tree, mut b: schema.Table, typeNode: int, module: str
 
 function record(t: schema.Tree, mut b: schema.Table, id: int, ty: string): int {
   const decl = b.symbols.get(ty)
-  if (decl != null && ast.typeDeclArms(t, decl).length == 1 && typekey.labels(t, b, ty).length == 0) {
+  if (decl != null && failnames.failure(t, b, ty)) {
     return ast.typeDeclArms(t, decl)[0]
   }
-  diag.reject(t, b, id, `fail and catch take only a one-arm record type; ${ty} is not one`)
+  diag.reject(t, b, id, `fail and catch take a record type, or records told apart by a label; ${ty} is neither`)
   return -1
 }
 
