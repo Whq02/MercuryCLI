@@ -37,5 +37,5 @@ function choose(model: string): route.Target | null {
       return null
   }
   const coding = id.startsWith("coding/")
-  return { family: "zai", wire: "completions", host: "api.z.ai", port: 443, path: coding ? "/api/coding/paas/v4/chat/completions" : "/api/paas/v4/chat/completions", model: coding ? id.slice(7) : id, auth: "bearer", variant: `${coding ? "coding+" : ""}max_tokens+nousage+replay+${words}` }
+  return { family: "zai", wire: "completions", host: "api.z.ai", port: 443, path: coding ? "/api/coding/paas/v4/chat/completions" : "/api/paas/v4/chat/completions", model: coding ? id.slice(7) : id, auth: "bearer", variant: `autotool+${coding ? "coding+" : ""}max_tokens+nousage+replay+${words}` }
 }
