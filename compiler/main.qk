@@ -76,7 +76,10 @@ function read(sources: string[], target: schema.Target, runtime: string, door: s
   if (carrying) {
     t.catalog = t.catalog + inputs.packed()
   }
-  return front.compile(t, check, counting, timing)
+  if (check) {
+    return front.compile(t, true, counting, timing)
+  }
+  return arena front.compile(t, false, counting, timing)
 }
 
 function source(path: string): bool {
