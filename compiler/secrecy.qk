@@ -122,6 +122,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
     let refs = [fn]
     if (f.kind[fn] != RUNTIME) {
       dependencies(t, f, t.nodes[fn].kids[3], refs, params)
+      params = whole(t, f, t.nodes[fn].kids[3], params)
       graph.push(refs)
     }
     f.reads.push(params)
@@ -170,6 +171,32 @@ function dependencies(t: schema.Tree, mut f: Flow, id: int, mut edges: int[], mu
     }
   }
   for (const kid of node.kids) { dependencies(t, f, kid, edges, reads) }
+}
+
+function whole(t: schema.Tree, mut f: Flow, body: int, reads: int[]): int[] {
+  let replaced: int[] = []
+  assigns(t, body, replaced)
+  if (replaced.length == 0) { return reads }
+  let kept: int[] = []
+  for (const read of reads) {
+    const p = t.nodes[read].tag == tag.MEMBER ? t.nodes[t.nodes[read].kids[0]].ref : -1
+    let gone = false
+    for (const q of replaced) {
+      if (q == p) { gone = true }
+    }
+    if (gone) { f.slot[read] = 0 } else { kept.push(read) }
+  }
+  return kept
+}
+
+function assigns(t: schema.Tree, id: int, mut out: int[]) {
+  if (id < 0) { return }
+  const node = t.nodes[id]
+  if (node.tag == tag.ASSIGN) {
+    const dest = t.nodes[node.kids[0]]
+    if (dest.tag == tag.NAME && dest.ref >= 0 && t.nodes[dest.ref].tag == tag.PARAM) { out.push(dest.ref) }
+  }
+  for (const kid of node.kids) { assigns(t, kid, out) }
 }
 
 function stale(f: Flow, refs: int[], seen: int): bool {
