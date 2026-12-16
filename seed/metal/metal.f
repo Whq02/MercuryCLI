@@ -24,8 +24,8 @@
 
 :mtjump #14000000 X mtlink ;
 :mtcall #94000000 X mtlink ;
-:mtjumpf #f8408660 emit #f9400400 emit #b5000040 emit mtjump ;
-:mtjumpt #f8408660 emit #f9400400 emit #b4000040 emit mtjump ;
+:mtjumpf #f8408660 emit #b4000060 emit #f9400400 emit #b5000040 emit mtjump ;
+:mtjumpt #f8408660 emit #b4000080 emit #f9400400 emit #b4000040 emit mtjump ;
 
 :mtentry G #2008 + q ;
 
@@ -123,8 +123,8 @@
  @u #2b = [ &rtadd mtrt R ]
  @u #2d = [ &rtsub mtrt R ]
  @u #2a = [ &rtmul mtrt R ]
- @u #2f = [ &rtdiv mtrt R ]
- &rtmod mtrt
+ @u #2f = [ site &rtdiv mtrt R ]
+ site &rtmod mtrt
 ;
 
 :mtbinary
