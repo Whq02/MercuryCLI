@@ -192,6 +192,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.SYSTEM:
     case builtin.BUILT:
       ilist.data(p, t.target.system)
+    case "#files.runtime":
+      ilist.data(p, shelf.runtime(t))
     case builtin.CATALOG:
       ilist.data(p, t.catalog)
     case builtin.TARGET:

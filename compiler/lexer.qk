@@ -28,7 +28,11 @@ function begin(mut t: schema.Tree, unit: int) {
   t.ready = 0
   t.resume = 0
   t.pos = 0
-  ensure(t, 3)
+  if (!t.files[unit].supplied && t.catalog.startsWith("QRT2") && t.src.startsWith("\x00")) {
+    shelf.restore(t, t.src, t.start)
+  } else {
+    ensure(t, 3)
+  }
 }
 
 function ensure(mut t: schema.Tree, through: int) {

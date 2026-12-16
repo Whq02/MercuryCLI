@@ -318,7 +318,7 @@ function list(mut t: schema.Tree, module: string) {
 
 function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, data: string, door: string) uses files fails NotFound | Denied {
   let packed = data
-  if (!packed.startsWith("QIR2")) {
+  if (!packed.startsWith("QIR2") && !packed.startsWith("QRT2")) {
     if (packed == "") {
       packed = inputs.packed(true)
     }
@@ -343,6 +343,84 @@ function open(mut t: schema.Tree, paths: string[], given: Map<string, string>, d
   }
   inputs.collect(t, paths, given, t.target, packed, from, from + size, door, r.at)
   t.catalog = r.at == packed.length ? packed : packed.slice(0, r.at)
+}
+
+function interface(text: string, target: schema.Target): string {
+  if (text == "") { return "" }
+  let t = schema.empty([{ name: "", path: "", supplied: false, text: text }], target)
+  lexer.begin(t, 0)
+  lexer.finish(t)
+  let out: int[] = [0]
+  while (syntax.kind(t) != tokenkind.EOF) {
+    const word = syntax.text(t)
+    out.push(syntax.kind(t))
+    put(out, word.length)
+    out.push(syntax.fresh(t) ? 10 : 0)
+    bytebuf.text(out, word)
+    t.cursor += 1
+  }
+  return bytesText(out)
+}
+
+function restore(mut t: schema.Tree, data: string, start: int) {
+  t.resume = -1
+  let r: Reader = { data: data, at: 1 }
+  while (r.at < data.length) {
+    const kind = get(r)
+    const size = get(r)
+    const at = r.at + 1
+    r.at = at + size
+    const word = data.slice(at, r.at)
+    const id = kind == tokenkind.STRING || kind >= tokenkind.HEAD ? lexer.store(t, word) : lexer.intern(t, word)
+    lexer.push(t, kind, id, start + at)
+  }
+  lexer.push(t, tokenkind.EOF, 0, start + r.at)
+}
+
+function runtime(t: schema.Tree): string {
+  const data = t.catalog
+  let r: Reader = { data: data, at: 4 }
+  const words = get(r)
+  pass(r, words)
+  const systems = get(r)
+  const mark = r.at
+  const size = get(r)
+  const end = r.at + size
+  const units = inputs.carried(data.slice(0, end), r.at)
+  let parts: string[] = []
+  let i = 0
+  for (const name of inputs.catalogue()) {
+    const u = units[i]
+    const unit = name.startsWith("rt_") ? "" : interface(data.slice(u.at, u.end), t.target)
+    parts.push(String(unit.length) + ":" + unit)
+    i += 1
+  }
+  const kept = parts.join("")
+  let body: int[] = []
+  put(body, kept.length)
+  bytebuf.text(body, kept)
+  r.at = end
+  for (let section = 0; section < systems; section += 1) {
+    while (true) {
+      const system = stringIn(r)
+      const name = stringIn(r)
+      stringOut(body, system)
+      stringOut(body, name)
+      if (name == "") { break }
+      stringOut(body, interface(stringIn(r), t.target))
+      const from = r.at
+      while (data.charCodeAt(r.at) != 0) {
+        pass(r, 1)
+        const count = get(r)
+        pass(r, count)
+        const span = fixed(r, 4)
+        r.at += span
+      }
+      r.at += 1
+      bytebuf.text(body, data.slice(from, r.at))
+    }
+  }
+  return "QRT2" + data.slice(4, mark) + bytesText(body)
 }
 
 function bytesText(values: int[]): string {

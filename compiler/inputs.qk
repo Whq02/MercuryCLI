@@ -54,7 +54,7 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     const held = given.get(path)
     const text = held != null ? held : files.read(path)
     texts.push(text)
-    if (unit != null && text.length == unit.end - unit.at && text == data.slice(unit.at, unit.end)) {
+    if (unit != null && text.length == unit.end - unit.at && !data.startsWith("QRT2") && text == data.slice(unit.at, unit.end)) {
       kept.set(name, text)
     } else if (!privileged) {
       add(t, { name: name, path: path, text: text, supplied: true })
@@ -66,6 +66,9 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     }
   }
   if (kept.size == units.size) {
+    const runtime = layout.read("0 files.runtime(): string")
+    t.doors.names.set(runtime.name, runtime)
+    t.doors.names.set("#" + runtime.name, runtime)
     const image = target.system == "macos" ? layout.read("0 shell.image(string): int raise rt_shellfail.starting call rt_os.generated") : doortable.find(t.doors, "shell.start")
     t.doors.names.set("shell.image", image)
     t.doors.names.set("#shell.image", image)

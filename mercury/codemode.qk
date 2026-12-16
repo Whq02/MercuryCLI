@@ -55,7 +55,7 @@ function discard(image: string) uses files {
 function make(image: string, text: string, target: schema.Target): string uses files, clock fails NotFound | Denied {
   let given: Map<string, string> = new Map()
   given.set("main.qk", text)
-  const built = build.program(["main.qk"], given, target, files.catalog(), false, false, false, false, times.start(false))
+  const built = build.program(["main.qk"], given, target, files.runtime(), false, false, false, false, times.start(false))
   if (built.lacks != "" && build.fromTree(built.lacks)) {
     return refused(built.lacks)
   }
