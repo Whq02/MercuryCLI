@@ -103,6 +103,7 @@ type Code = {
   shapes: Map<int, int>,
   pooled: int[],
   patches: Patch[],
+  checked: Map<string, bool>,
   local: int,
   error: string
 }

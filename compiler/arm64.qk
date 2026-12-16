@@ -8,10 +8,11 @@ const SCALED = 7
 const POOL = 0xffff
 const TOP = 1
 const MEMORY = 2
+const LOST = -0x10000000000
 
 type Item = { kind: int, r: int, q: int, n: int }
 
-type Stack = { items: Item[], modes: int[], direct: int[], argc: int, frame: int, anchored: bool, live: bool, sites: int[], spots: int[] }
+type Stack = { items: Item[], modes: int[], argc: int, frame: int, depth: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
@@ -32,61 +33,52 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
     word(a, 0xaa1f03f3)
     word(a, 0xaa1f03f4)
   }
-  call(a, "rt_heap.begin", 0)
+  call(a, "rt_heap.begin")
   word(a, 0xaa0003fc)
   const arguments = reachable.arguments(program)
   if (arguments) {
     push(a, 28)
     push(a, 19)
     push(a, 20)
-    call(a, "rt_os.args", 3)
+    call(a, "rt_os.args")
     push(a, 0)
   } else if (target.system != "windows") {
     word(a, 0x8b130e80)
     word(a, 0x91002000)
     word(a, 0xf9000380 | ((layout.ENVIRONMENT >> 3) << 10))
   }
-  call(a, "main.main", arguments ? 1 : 0)
+  call(a, "main.main")
   push(a, 0)
-  call(a, "rt_os.leave", 1)
+  call(a, "rt_os.leave")
   word(a, 0xd4200000)
 }
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[]) {
   assembly.enter(a, p.name, p.labels)
   if (target.system == "macos" && p.name == "layout.sha256Blocks" && p.argc == 5) { sha256Blocks(a) }
-  word(a, 0xa9bf7bfd)
+  let s: Stack = { items: [], modes: [], argc: p.argc, frame: 16 * (p.slots - p.argc + 1), depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
+  if (s.frame > 512) {
+    stack(a, 0xd1000000, s.frame)
+    word(a, 0xa9007bfd)
+  } else {
+    word(a, 0xa9807bfd | ((((0 - s.frame) >> 3) & 0x7f) << 15))
+  }
   word(a, 0x910003fd)
-  let s: Stack = { items: [], modes: [], direct: [], argc: p.argc, frame: 16 * p.slots, anchored: false, live: true, sites: [], spots: [] }
-  stack(a, 0xd1000000, s.frame)
   for (let k = 0; k < p.labels; k += 1) { s.modes.push(0) }
-  for (let k = 0; k < p.argc; k += 1) { s.direct.push(1) }
-  for (const op of p.ops) {
-    if ((op.code == opcode.SAVE || op.code == opcode.ADDR) && op.n < p.argc) { s.direct[op.n] = 0 }
-  }
-  for (let k = 0; k < p.argc; k += 1) {
-    if (s.direct[k] == 0) {
-      fetch(a, 9, 29, p.argc - k)
-      slot(a, s, 0xf8000000, 9, k)
-    }
-  }
   for (const op of p.ops) {
     if (!s.live && op.code != opcode.LABEL) { continue }
-    if (s.anchored && op.code != opcode.LOAD && op.code != opcode.SAVE && op.code != opcode.CONST &&
-        op.code != opcode.BINARY && (op.code != opcode.INTR || op.text != "umulh")) {
-      s.anchored = false
-    }
     switch (op.code) {
-      case opcode.LOAD: load(a, s, op.n)
+      case opcode.LOAD: slot(a, 0xf9400000, claim(a, s), home(s, op.n))
       case opcode.CONST: hold(s, NUMBER, 0, 0, op.n)
       case opcode.CALL:
         if (!arm64fast.inline(a, s, op)) {
           flush(a, s)
-          call(a, op.text, op.n)
+          call(a, op.text)
+          s.depth -= op.n
           hold(s, VALUE, 0, 0, 0)
         }
       case opcode.HEAP: hold(s, VALUE, 28, 0, 0)
-      case opcode.SAVE: slot(a, s, 0xf8000000, operand(a, s, take(a, s, 0), 0), op.n)
+      case opcode.SAVE: slot(a, 0xf9000000, operand(a, s, take(a, s, 0), 0), home(s, op.n))
       case opcode.DROP: drop(a, s)
       case opcode.BINARY: binary(a, s, op.text)
       case opcode.ZERO: branch(a, s, op.n)
@@ -95,9 +87,9 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
       case opcode.DATA: page(a, s, assembly.literal(a, op.text))
       case opcode.RETURN:
         settle(a, s, 0)
-        word(a, 0xaa1f03e1)
-        leave(a)
-      case opcode.ADDR: point(a, claim(a, s), op.n)
+        if (s.clears) { word(a, 0xaa1f03e1) }
+        leave(a, s)
+      case opcode.ADDR: point(a, claim(a, s), home(s, op.n))
       case opcode.SHAPE: page(a, s, assembly.shape(a, op.n))
       case opcode.FUNC: page(a, s, assembly.named(a, op.text))
       case opcode.DUP: dup(a, s)
@@ -110,9 +102,14 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
       case opcode.CHECK: check(a, s, op.n)
       case opcode.RAISE:
         settle(a, s, 1)
-        leave(a)
+        leave(a, s)
       default: a.error = `arm64: unknown op ${op.code}`
     }
+  }
+  if (s.exit >= 0) {
+    assembly.place(a, s.exit)
+    s.depth = LOST
+    leave(a, s)
   }
   arm64fast.trampolines(a, s, codes)
 }
@@ -152,6 +149,7 @@ function fresh(mut a: schema.Code, mut s: Stack, avoid: int): int {
 
 function spill(mut a: schema.Code, mut s: Stack) {
   out(a, s.items[0])
+  s.depth += 1
   s.items = s.items.slice(1, s.items.length)
 }
 
@@ -168,6 +166,7 @@ function out(mut a: schema.Code, item: Item) {
 
 function flush(mut a: schema.Code, mut s: Stack) {
   for (const item of s.items) { out(a, item) }
+  s.depth += s.items.length
   s.items = []
 }
 
@@ -176,6 +175,7 @@ function take(mut a: schema.Code, mut s: Stack, avoid: int): Item {
   if (top != null) { return top }
   const r = fresh(a, s, avoid)
   pop(a, r)
+  s.depth -= 1
   return { kind: VALUE, r: r, q: 0, n: 0 }
 }
 
@@ -234,15 +234,11 @@ function place(mut a: schema.Code, item: Item, reg: int) {
   }
 }
 
-function load(mut a: schema.Code, mut s: Stack, k: int) {
-  const r = fresh(a, s, 0)
-  if (k < s.argc && s.direct[k] == 1) { word(a, 0xf94003a0 | ((2 * (s.argc - k)) << 10) | r) }
-  else { slot(a, s, 0xf8400000, r, k) }
-  hold(s, VALUE, r, 0, 0)
-}
-
 function drop(mut a: schema.Code, mut s: Stack) {
-  if (s.items.length == 0) { word(a, 0x910043ff) } else { s.items.pop() }
+  if (s.items.pop() == null) {
+    word(a, 0x910043ff)
+    s.depth -= 1
+  }
 }
 
 function dup(mut a: schema.Code, mut s: Stack) {
@@ -305,13 +301,15 @@ function intrinsic(mut a: schema.Code, mut s: Stack, op: schema.Op, target: sche
       if (!arm64fast.direct(a, s, op.n, target)) {
         flush(a, s)
         system(a, op.n, target)
+        s.depth -= op.n
       }
       hold(s, VALUE, 0, 0, 0)
     case "invoke":
       flush(a, s)
       fetch(a, 16, 31, op.n - 1)
       word(a, 0xd63f0200)
-      stack(a, 0x91000000, 16 * op.n)
+      word(a, 0x910043ff)
+      s.depth -= op.n
       hold(s, VALUE, 0, 0, 0)
     case "f+":
     case "f-":
@@ -320,6 +318,7 @@ function intrinsic(mut a: schema.Code, mut s: Stack, op: schema.Op, target: sche
       flush(a, s)
       pop(a, 1)
       pop(a, 0)
+      s.depth -= 2
       word(a, 0x9e670000)
       word(a, 0x9e670021)
       word(a, op.text == "f+" ? 0x1e612800 : op.text == "f-" ? 0x1e613800 : op.text == "f*" ? 0x1e610800 : 0x1e611800)
@@ -561,13 +560,15 @@ function unary(mut a: schema.Code, mut s: Stack, operator: string) {
   }
 }
 
-function mode(mut s: Stack, label: int, chosen: int): int {
-  if (s.modes[label] == 0) { s.modes[label] = chosen }
-  return s.modes[label]
+function mode(mut a: schema.Code, mut s: Stack, label: int, chosen: int, total: int): int {
+  const known = s.modes[label]
+  if (known == 0) { s.modes[label] = chosen | (total << 2) }
+  else if (total >= 0 && known >= 0 && (known >> 2) != total) { a.error = "arm64: a label is reached at two stack depths" }
+  return s.modes[label] & 3
 }
 
 function conform(mut a: schema.Code, mut s: Stack, label: int) {
-  if (mode(s, label, s.items.length > 0 ? TOP : MEMORY) == MEMORY) {
+  if (mode(a, s, label, s.items.length > 0 ? TOP : MEMORY, s.depth + s.items.length) == MEMORY) {
     flush(a, s)
   } else {
     const top = take(a, s, 0)
@@ -579,7 +580,8 @@ function conform(mut a: schema.Code, mut s: Stack, label: int) {
 
 function here(mut a: schema.Code, mut s: Stack, label: int) {
   if (s.live) { conform(a, s, label) }
-  const chosen = mode(s, label, MEMORY)
+  const chosen = mode(a, s, label, MEMORY, LOST)
+  if (!s.live) { s.depth = (s.modes[label] >> 2) - (chosen == TOP ? 1 : 0) }
   assembly.place(a, assembly.local(a, label))
   s.items = []
   if (chosen == TOP) { hold(s, VALUE, 0, 0, 0) }
@@ -601,7 +603,7 @@ function branch(mut a: schema.Code, mut s: Stack, label: int) {
   }
   if (test.kind != VALUE && test.kind != FLAG && test.kind != TEST) { test = { kind: VALUE, r: value(a, s, test, 0), q: 0, n: 0 } }
   const count = s.items.length
-  const chosen = mode(s, label, count > 0 ? TOP : MEMORY)
+  const chosen = mode(a, s, label, count > 0 ? TOP : MEMORY, s.depth + count)
   const shared = count > 0 && s.items[count - 1].kind == VALUE && s.items[count - 1].r == 0
   if (chosen == TOP && (mask(test) & 1) != 0 && !shared) {
     const r = fresh(a, s, 1)
@@ -614,13 +616,12 @@ function branch(mut a: schema.Code, mut s: Stack, label: int) {
 
 function check(mut a: schema.Code, mut s: Stack, handler: int) {
   if (handler < 0) {
-    word(a, 0xb4000081)
-    leave(a)
+    if (s.exit < 0) { s.exit = assembly.fresh(a, 1) }
+    fixup(a, assembly.BRANCH19, s.exit, 0xb5000001)
   } else {
-    word(a, 0xb40000a1)
-    word(a, 0xd14003bf | ((s.frame >> 12) << 10))
-    word(a, 0xd10003ff | ((s.frame & 0xfff) << 10))
-    if (mode(s, handler, TOP) == TOP) { word(a, 0xaa0103e0) } else { push(a, 1) }
+    word(a, s.depth == 0 ? 0xb4000061 : 0xb4000081)
+    if (s.depth != 0) { word(a, 0x910003bf) }
+    if (mode(a, s, handler, TOP, 1) == TOP) { word(a, 0xaa0103e0) } else { push(a, 1) }
     fixup(a, assembly.BRANCH26, assembly.local(a, handler), 0x14000000)
   }
 }
@@ -631,9 +632,15 @@ function settle(mut a: schema.Code, mut s: Stack, reg: int) {
   s.live = false
 }
 
-function leave(mut a: schema.Code) {
-  word(a, 0x910003bf)
-  word(a, 0xa8c17bfd)
+function leave(mut a: schema.Code, s: Stack) {
+  const size = s.frame + 16 * s.argc
+  if (s.depth != 0) { word(a, 0x910003bf) }
+  if (size < 512) {
+    word(a, 0xa8c07bfd | (size << 12))
+  } else {
+    word(a, 0xa9407bfd)
+    stack(a, 0x91000000, size)
+  }
   word(a, 0xd65f03c0)
 }
 
@@ -659,9 +666,8 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   }
 }
 
-function call(mut a: schema.Code, name: string, argc: int) {
+function call(mut a: schema.Code, name: string) {
   fixup(a, assembly.BRANCH26, assembly.named(a, name), 0x94000000)
-  stack(a, 0x91000000, 16 * argc)
 }
 
 function fixup(mut a: schema.Code, kind: int, label: int, base: int) {
@@ -678,28 +684,25 @@ function fetch(mut a: schema.Code, reg: int, base: int, k: int) {
   word(a, 0xf9400000 | ((2 * k) << 10) | (base << 5) | reg)
 }
 
-function slot(mut a: schema.Code, mut s: Stack, base: int, reg: int, k: int) {
-  if (k < 16) {
-    word(a, base | (((0 - 16 - 16 * k) & 0x1ff) << 12) | 0x3a0 | reg)
-  } else if (s.frame < 4096) {
-    if (!s.anchored) {
-      word(a, 0xd10003b0 | (s.frame << 10))
-      s.anchored = true
-    }
-    word(a, base | 0x1000200 | ((s.frame - 16 - 16 * k) << 7) | reg)
+function slot(mut a: schema.Code, op: int, reg: int, at: int) {
+  if (at < 32768) {
+    word(a, op | (at << 7) | 0x3a0 | reg)
   } else {
-    point(a, 16, k)
-    word(a, base | 0x200 | reg)
+    point(a, 16, at)
+    word(a, op | 0x200 | reg)
   }
 }
 
-function point(mut a: schema.Code, reg: int, k: int) {
-  const offset = 16 + 16 * k
-  if (offset < 4096) {
-    word(a, 0xd10003a0 | (offset << 10) | reg)
+function home(s: Stack, k: int): int {
+  return k < s.argc ? s.frame + 16 * (s.argc - 1 - k) : 16 * (k - s.argc + 1)
+}
+
+function point(mut a: schema.Code, reg: int, at: int) {
+  if (at < 4096) {
+    word(a, 0x910003a0 | (at << 10) | reg)
   } else {
-    move(a, reg, offset)
-    word(a, 0xcb0003a0 | (reg << 16) | reg)
+    move(a, reg, at)
+    word(a, 0x8b0003a0 | (reg << 16) | reg)
   }
 }
 
@@ -830,6 +833,7 @@ function sha256Blocks(mut a: schema.Code) {
   word(a, 0xad000400)
   word(a, 0xad010c02)
   word(a, 0xd2800000)
+  word(a, 0x910143ff)
   word(a, 0xd65f03c0)
   assembly.place(a, scalar)
 }

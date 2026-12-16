@@ -221,12 +221,12 @@ function stub(mut a: schema.Code, code: int) {
     arm64.push(a, i == 31 ? 17 : i)
   }
   if (stops) {
-    arm64.call(a, kind == GET ? "rt_list.get" : "rt_list.spot", 0)
+    arm64.call(a, kind == GET ? "rt_list.get" : "rt_list.spot")
     arm64.word(a, 0xd4200000)
     return
   }
   if (kind == SET) { arm64.push(a, (code >> 25) & 31) }
-  arm64.call(a, kind == SET ? "rt_list.set" : kind == OWN ? "rt_share.own" : "rt_share.unique", kind == SET ? 3 : 2)
+  arm64.call(a, kind == SET ? "rt_list.set" : kind == OWN ? "rt_share.own" : "rt_share.unique")
   const moved = kind != SET && (keep & 1) != 0
   if (moved) { arm64.word(a, 0xaa0003f0) }
   for (let k = ((saved.length + 1) >> 1) * 2 - 2; k >= 0; k -= 2) { cell(a, saved, k, 0xa8c103e0, 0xf84107e0) }

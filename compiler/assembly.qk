@@ -7,11 +7,19 @@ const PAGE = 4
 
 function begin(program: schema.Program, front: int): schema.Code {
   let used: Map<int, bool> = new Map()
+  let checked: Map<string, bool> = new Map()
   for (const piece of program.functions) {
+    let i = 0
     for (const op of piece.ops) {
       if (op.code == opcode.SHAPE) {
         used.set(op.n, true)
+      } else if (op.code == opcode.FUNC) {
+        checked.set(op.text, true)
+      } else if (op.code == opcode.CHECK) {
+        const before = piece.ops[i > 0 ? i - 1 : 0]
+        checked.set(before.code == opcode.CALL ? before.text : before.code == opcode.INTR || before.code == opcode.FLAG ? "!" : "", true)
       }
+      i += 1
     }
   }
   let data: int[] = []
@@ -32,7 +40,7 @@ function begin(program: schema.Program, front: int): schema.Code {
   }
   let bytes: int[] = []
   bytebuf.pad(bytes, front)
-  return { bytes: bytes, data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], local: 0, error: "" }
+  return { bytes: bytes, data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, error: "" }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
