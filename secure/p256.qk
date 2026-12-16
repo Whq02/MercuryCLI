@@ -31,6 +31,73 @@ const T7 = 11
 const ACC = 12
 const PICK = 15
 const TABLE = 18
+const GTABLE = 42
+
+const GENERATOR: int[] = [
+  0x18a9143c18905f, 0x5d570179e730d4, 0x251075ba95fc47, 0xc6616b142b7762, 0x76bdc7b4,
+  0xce95560a8571ff, 0xa7e55cddf25357, 0xf3258b4ab8e434, 0x854d768788dd21, 0x18aafa5c,
+  0x4eebc12726936a, 0xea17fbffac3f90, 0xbc98b027f849e1, 0x7e401a0ddd87cb, 0x3fdd92de,
+  0xc983a7ebd5f06a, 0x71941ab04c5c1f, 0xe98e583e47ac32, 0x6a2919e311a2e, 0x2abb7836,
+  0xc45c61f5c90796, 0xb1bd7dbe1b8aae, 0xc20c90ec6499cb, 0xc7cb151faad076, 0x6520cb9,
+  0xe7ba4f1073a076, 0x4b122beb309b4a, 0x1f6873c568ef72, 0x15c1a033877e7a, 0xbba1725f,
+  0xa0173b4f13ba51, 0x81aff70746354e, 0xbb082bd20213be, 0x3e08459b50c23, 0x19d6cc8f,
+  0x3f5b9d4deaedd9, 0xb8a2dd2847d030, 0x41956742f2f172, 0x6704a562dc77c9, 0x165911e1,
+  0x264e20e8e05b30, 0x4c784175c96e8f, 0xeb00abe6bfec79, 0x6a4c656c0444c8, 0x81d12011,
+  0xa45f3314086659, 0xf6ece31eb7777a, 0x2f1a56af7bedc5, 0x9b2307a89a88b1, 0xce05e9b8,
+  0x6245e4043e7090, 0xf4fe0ea7d260a, 0x1ab59de4079530, 0x72e18314158dac, 0xf1a30d20,
+  0x2b944e88689300, 0xec61c81a768561, 0x643d250f939e7c, 0x8da37aaa891ead, 0x2449b8b8,
+  0x4b2ed709738477, 0xeb5c0dccc42563, 0x98110e35676911, 0x5949385d3f559e, 0xacc71a2e,
+  0xc00ee17ffbc087, 0x6e4be335752b90, 0x5bc16874838f78, 0x96810fdd22bd1f, 0x6ac5a83e,
+  0xbc60055be2aa0e, 0x38704b72bcd8b7, 0x937003cc23ed74, 0x90b896624e481, 0x43ed7de8,
+  0x6383c45d204217, 0x62042540b8524f, 0x4797d766355422, 0xf444ad8fde778a, 0xa90bbc4,
+  0xd53c5c9dc1a35c, 0x66bb7b97091dcb, 0x2dfff17624b5ea, 0x4def4ddd752cfe, 0xb2e1db3,
+  0x93e79987ebd512, 0xc7a60e227d3146, 0x83bb0575bf2ffc, 0xcf4379127f0d18, 0x271e49d5,
+  0xa5659ae8fe545c, 0x8d456efea912ba, 0x41ac68363ab927, 0xfbba2fc677752c, 0x2926ec1f,
+  0xdc4c696bf720ee, 0x8889c52d36e9e7, 0x8c15806244a04, 0x7a8e45709be395, 0x26643347,
+  0xc135b208ecead9, 0x991b7d562e4cec, 0x3b3074e1b2645a, 0xfb803f776c5a3f, 0xf5ae523b,
+  0xe286e5b9c086d5, 0x346761f29dd4b2, 0x29a41b0fadbfc3, 0xa2b9ee2d3e7fac, 0xf289ce54,
+  0x2de45068af2cea, 0x1356ef4f87653, 0x406937c7a7e7ef, 0x42215575a2a358, 0x7cc654a9,
+  0x9e4785a983d068, 0x59374a0360a4fb, 0x2f71e5fda49ba3, 0x6ec436261371ac, 0x7c1447ce,
+  0xd837879f966742, 0x425b0a4a319ac, 0xf3af6fc1b49e57, 0x2e4d2e573332f1, 0xebfbaa6c,
+  0xb49662287b948d, 0x5fac504b8dc9fe, 0x31ee96cc6311c8, 0x679671fb59c9b7, 0xc3d28c26,
+  0x97e2feb49f8aa5, 0x34ce13042c2af4, 0xfdd7d36a42d70f, 0x69aa4824eb084f, 0x4bce826c,
+  0x9895e702d4310, 0x74eb589200b7ba, 0x4cbb3bd0c66fb0, 0x310054c10878eb, 0x69058eee,
+  0xcb66e132e266f9, 0x2b5f805e5db46a, 0xb9e2f1be96392b, 0x47b1e377270317, 0x5a2ac736,
+  0x5c208899379814, 0x6304a398db6673, 0x619f904724476b, 0x1b52fe5539777c, 0x2a61d3f6,
+  0x6755ff89948dc4, 0xa253e6e2f73c69, 0x600ddd3cf7e6b2, 0xb3fa67a49d3cf7, 0xf9468a4b,
+  0x4ea53299f38ae8, 0x607828d9e9fe81, 0x3fc2d921ca1a5, 0x45076205fd0c98, 0x9241062f,
+  0xf66453433ec68, 0x7c890387151456, 0x8ab985ceae7c17, 0xc781d5cae6557, 0x69243119,
+  0x3a8ec1f1b16c43, 0xdb92ef6ac4832b, 0x15745509d127a6, 0xc4479d1d4f763f, 0x4749ba6,
+  0xdec67ef5ca640b, 0xda6bb7fd16847f, 0xb4c8742ee46358, 0x20412a3634efc2, 0x870d07f0,
+  0x8ceb6aa92ba901, 0xcf51d5653a0190, 0x7af7313c300c28, 0xf7f93baa126b23, 0x62b75d7b,
+  0x8cce08b52763a3, 0xb3ea5500467bc5, 0xd806b636458c57, 0xeb9e10e8aea677, 0x88070737,
+  0x7d3cebb658b361, 0x6d7750a12b448a, 0x462ce7adda3e16, 0xa89d8b5be51558, 0x43bab3e9,
+  0xa059c1425853e4, 0xb7af46a9d89488, 0x36646f5ae714a6, 0xabae3b3f7d16fb, 0xc48e856a,
+  0x63c52f980c0bc0, 0x76c876e2d87d23, 0x7b1c2ec4a76675, 0x83baca4fae14e, 0xe57524e4,
+  0x2ed22e9198100a, 0xf71e22624d6049, 0x22716fdfe0b4d6, 0x4f56ba071539ce, 0x5073116b,
+  0xa35c628ff70bfe, 0x729c47b6b0daa2, 0xd9ceb6f94d2dd1, 0x7acf6b34591d57, 0xecfa9448,
+  0x248a7d06179c85, 0xebeefa4ff23ffd, 0x598180c5bfb46f, 0x94a03d28900574, 0xdb554c9e,
+  0x61a6966c47795f, 0x6386a8ba41b062, 0xa3184d82d052a3, 0xa057186e3ba5e6, 0x4fdd2c3c,
+  0xd5cd79bfe94f7d, 0x1cf1181ee426cc, 0x7f580032940aab, 0x7731cf0de05747, 0x3556d1af,
+  0x782ba21ad73acb, 0xf068a5c747cb96, 0xc81c52544691f, 0xb49ff42bdec7f8, 0xff0414b1,
+  0xcaa760974b9699, 0x31a006283c7513, 0xf2c70a624fa8eb, 0xfd1f8a16ec715a, 0x75373e24,
+  0xd921d60e9bbff8, 0xeed213220755cc, 0x93d49b944e0fdf, 0x2668c1a5515ded, 0x6f099df5,
+  0x1ff6acd3abdbe6, 0x830921950b42, 0x6127ffe70483a8, 0x2b5370eab22876, 0x8fb93c1,
+  0x5e1109e8d39407, 0xd0545a837c9228, 0x8ed826147d2720, 0x3579e4ee92f781, 0x7fc5dc01,
+  0x3b3f64c9d20ebe, 0x50213f508cec1c, 0x18d4e20bc0b94c, 0x43080f2d852f43, 0xe2e4e62,
+  0x73241ea3d731e3, 0xe87c65370b4ea7, 0x1c6261f1511b86, 0x2cc273ff3d8268, 0x847a272f,
+  0x546c4d8dec3a31, 0xb8157997359638, 0xacd95f9c3fc3a6, 0xafa4f45aeda8c8, 0x8e1ca065,
+  0xc31cb264fba1da, 0x7f39f280167f41, 0xe1973db82f6e56, 0x82b5b3e2d2dcaf, 0x5a3ee82c,
+  0xe73056835cee84, 0xd7e6258bbbf9, 0x14c131eea5beab, 0xdcb0fc8a4a46c8, 0x4a04a5b4,
+  0xa0182bde25e801, 0x3fa5b4eab495c5, 0x18caee759f8778, 0xf49ce7696880e5, 0x401734f4,
+  0x7acaca28c13298, 0x5c3293ec832e7, 0xaf381bfeea5706, 0xcb454f7ae3fd1e, 0x312c0224,
+  0x2aac9e59da44c6, 0x1cb22ab909f2db, 0x7a015748060cdc, 0x25eb666032c79b, 0xc6da463c,
+  0x5c46aa8e4c2bab, 0xa4b8d169d44ed6, 0x7c362100d5d35c, 0xb77f6b7ceaa2d1, 0x1bd708fe,
+  0x15426704a06249, 0xd5a2eaa084e90c, 0x77f8778afcd307, 0x8ac5efae017ce4, 0x98e75dc3,
+  0x7f4c04cc994a44, 0xf60b843667eb1a, 0xb50a595566210f, 0xf9d883b2537ece, 0xa734cd79,
+  0xdbeb9b690d1bc7, 0xb86e0dd7faf819, 0xbba2473c5680e1, 0xf3a949bd66da44, 0x809447a2,
+  0x9ff91fe50763a4, 0xedeaedb8d3d931, 0xcb26039c4800e8, 0x8d8e5fd2329182, 0x348a5ffa,
+  0x383e76ba90876a, 0xc71797707c04d5, 0xde0ac98b92ff1, 0x700238128f9123, 0x1d11d05]
 
 function curve(): Curve {
   return {
@@ -437,30 +504,29 @@ function recode(scalar: int[]): int[] {
   return packed
 }
 
+function windows(scalar: int[], width: int): int[] {
+  let digits = repeat(0, 8 * scalar.length + 1)
+  let carry = 0
+  let at = 0
+  while (at <= 8 * scalar.length) {
+    if (bitAt(scalar, at) == carry) {
+      at += 1
+    } else {
+      let window = carry
+      for (let j = 0; j < width; j += 1) {
+        window += bitAt(scalar, at + j) << j
+      }
+      carry = window >> (width - 1)
+      digits[at] = window - (carry << width)
+      at += width
+    }
+  }
+  return digits
+}
+
 function digitAt(packed: int[], at: int): int {
   const window = (packed[at / 12] >> (5 * (at % 12))) & 31
   return window - ((window & 16) << 1)
-}
-
-function jacobianDouble(mut w: int[], f: Field, dst: int, a: int) {
-  if (f.publicP) {
-    twice(w, dst, a)
-    return
-  }
-  square(w, f, T0, a + 2)
-  square(w, f, T1, a + 1)
-  mul(w, f, T2, a, T1)
-  lin(w, f, T3, a, 1, T0, -1, T0, 0)
-  lin(w, f, T4, a, 3, T0, 3, T0, 0)
-  mul(w, f, T3, T3, T4)
-  mul(w, f, T5, a + 1, a + 2)
-  lin(w, f, dst + 2, T5, 2, T5, 0, T5, 0)
-  square(w, f, T4, T3)
-  lin(w, f, dst, T4, 1, T2, -8, T2, 0)
-  lin(w, f, T5, T2, 4, dst, -1, dst, 0)
-  mul(w, f, T5, T3, T5)
-  square(w, f, T6, T1)
-  lin(w, f, dst + 1, T5, 1, T6, -8, T6, 0)
 }
 
 function jacobianAdd(mut w: int[], f: Field, dst: int, a: int, b: int) {
@@ -470,7 +536,7 @@ function jacobianAdd(mut w: int[], f: Field, dst: int, a: int, b: int) {
     copy(w, f, dst + 2, b + 2)
     return
   }
-  if (f.publicP && sum(w, f, dst, a, b)) return
+  if (sum(w, f, dst, a, b)) return
   square(w, f, T0, a + 2)
   square(w, f, T1, b + 2)
   mul(w, f, T2, a, T1)
@@ -483,7 +549,7 @@ function jacobianAdd(mut w: int[], f: Field, dst: int, a: int, b: int) {
   lin(w, f, T5, T5, 1, T4, -1, T4, 0)
   if (zero(w, f, T3)) {
     if (zero(w, f, T5)) {
-      jacobianDouble(w, f, dst, a)
+      twice(w, dst, a)
     } else {
       lin(w, f, dst + 2, T3, 0, T3, 0, T3, 0)
     }
@@ -1261,11 +1327,388 @@ function sum(mut w: int[], f: Field, dst: int, a: int, b: int): bool {
   return true
 }
 
+function mixed(mut w: int[], f: Field, dst: int, a: int, k: int): bool {
+  if (zero(w, f, a + 2)) return false
+  const base = a * 5
+  const ax0 = w[base + 0]
+  const ax1 = w[base + 1]
+  const ax2 = w[base + 2]
+  const ax3 = w[base + 3]
+  const ax4 = w[base + 4]
+  const ay0 = w[base + 5]
+  const ay1 = w[base + 6]
+  const ay2 = w[base + 7]
+  const ay3 = w[base + 8]
+  const ay4 = w[base + 9]
+  const az0 = w[base + 10]
+  const az1 = w[base + 11]
+  const az2 = w[base + 12]
+  const az3 = w[base + 13]
+  const az4 = w[base + 14]
+  const at = (GTABLE + 2 * k) * 5
+  const bx0 = w[at + 0]
+  const bx1 = w[at + 1]
+  const bx2 = w[at + 2]
+  const bx3 = w[at + 3]
+  const bx4 = w[at + 4]
+  const by0 = w[at + 5]
+  const by1 = w[at + 6]
+  const by2 = w[at + 7]
+  const by3 = w[at + 8]
+  const by4 = w[at + 9]
+  const m101_u0 = az0 << 8
+  const m101_u1 = az1 << 8
+  const m101_u2 = az2 << 8
+  const m101_u3 = az3 << 8
+  const m101_q0 = (az0 * az0) & MASK
+  const m101_s1 = 2 * ((az0 * az1) & MASK) + umulh(m101_u0, az0) + ((m101_q0 << 40) & MASK)
+  const m101_q1 = m101_s1 & MASK
+  const m101_s2 = (m101_s1 >> 56) + 2 * (((az0 * az2) & MASK) + umulh(m101_u0, az1)) + ((az1 * az1) & MASK) + ((m101_q1 << 40) & MASK) + (m101_q0 >> 16)
+  const m101_q2 = m101_s2 & MASK
+  const m101_s3 = (m101_s2 >> 56) + 2 * (((az0 * az3) & MASK) + ((az1 * az2) & MASK) + umulh(m101_u0, az2)) + umulh(m101_u1, az1) + ((m101_q2 << 40) & MASK) + (m101_q1 >> 16) + ((m101_q0 << 24) & MASK)
+  const m101_q3 = m101_s3 & MASK
+  const m101_s4 = (m101_s3 >> 56) + 2 * (((az0 * az4) & MASK) + ((az1 * az3) & MASK) + umulh(m101_u0, az3) + umulh(m101_u1, az2)) + ((az2 * az2) & MASK) + ((m101_q3 << 40) & MASK) + (m101_q2 >> 16) + ((m101_q1 << 24) & MASK) + (m101_q0 >> 32) + ((m101_q0 << 32) & MASK) - m101_q0
+  const m101_q4 = m101_s4 & MASK
+  const m101_s5 = (m101_s4 >> 56) + 2 * (((az1 * az4) & MASK) + ((az2 * az3) & MASK) + umulh(m101_u0, az4) + umulh(m101_u1, az3)) + umulh(m101_u2, az2) + ((m101_q4 << 40) & MASK) + (m101_q3 >> 16) + ((m101_q2 << 24) & MASK) + (m101_q1 >> 32) + ((m101_q1 << 32) & MASK) - m101_q1 + (m101_q0 >> 24)
+  const m101_s6 = (m101_s5 >> 56) + 2 * (((az2 * az4) & MASK) + umulh(m101_u1, az4) + umulh(m101_u2, az3)) + ((az3 * az3) & MASK) + (m101_q4 >> 16) + ((m101_q3 << 24) & MASK) + (m101_q2 >> 32) + ((m101_q2 << 32) & MASK) - m101_q2 + (m101_q1 >> 24)
+  const m101_s7 = (m101_s6 >> 56) + 2 * (((az3 * az4) & MASK) + umulh(m101_u2, az4)) + umulh(m101_u3, az3) + ((m101_q4 << 24) & MASK) + (m101_q3 >> 32) + ((m101_q3 << 32) & MASK) - m101_q3 + (m101_q2 >> 24)
+  const m101_s8 = (m101_s7 >> 56) + ((az4 * az4) & MASK) + 2 * umulh(m101_u3, az4) + (m101_q4 >> 32) + ((m101_q4 << 32) & MASK) - m101_q4 + (m101_q3 >> 24)
+  const za0 = m101_s5 & MASK
+  const za1 = m101_s6 & MASK
+  const za2 = m101_s7 & MASK
+  const za3 = m101_s8 & MASK
+  const za4 = (m101_s8 >> 56) + umulh(az4 << 8, az4) + (m101_q4 >> 24)
+  const m102_u0 = bx0 << 8
+  const m102_u1 = bx1 << 8
+  const m102_u2 = bx2 << 8
+  const m102_u3 = bx3 << 8
+  const m102_u4 = bx4 << 8
+  const m102_q0 = (bx0 * za0) & MASK
+  const m102_s1 = ((bx0 * za1) & MASK) + ((bx1 * za0) & MASK) + umulh(m102_u0, za0) + ((m102_q0 << 40) & MASK)
+  const m102_q1 = m102_s1 & MASK
+  const m102_s2 = (m102_s1 >> 56) + ((bx0 * za2) & MASK) + ((bx1 * za1) & MASK) + ((bx2 * za0) & MASK) + umulh(m102_u0, za1) + umulh(m102_u1, za0) + ((m102_q1 << 40) & MASK) + (m102_q0 >> 16)
+  const m102_q2 = m102_s2 & MASK
+  const m102_s3 = (m102_s2 >> 56) + ((bx0 * za3) & MASK) + ((bx1 * za2) & MASK) + ((bx2 * za1) & MASK) + ((bx3 * za0) & MASK) + umulh(m102_u0, za2) + umulh(m102_u1, za1) + umulh(m102_u2, za0) + ((m102_q2 << 40) & MASK) + (m102_q1 >> 16) + ((m102_q0 << 24) & MASK)
+  const m102_q3 = m102_s3 & MASK
+  const m102_s4 = (m102_s3 >> 56) + ((bx0 * za4) & MASK) + ((bx1 * za3) & MASK) + ((bx2 * za2) & MASK) + ((bx3 * za1) & MASK) + ((bx4 * za0) & MASK) + umulh(m102_u0, za3) + umulh(m102_u1, za2) + umulh(m102_u2, za1) + umulh(m102_u3, za0) + ((m102_q3 << 40) & MASK) + (m102_q2 >> 16) + ((m102_q1 << 24) & MASK) + (m102_q0 >> 32) + ((m102_q0 << 32) & MASK) - m102_q0
+  const m102_q4 = m102_s4 & MASK
+  const m102_s5 = (m102_s4 >> 56) + ((bx1 * za4) & MASK) + ((bx2 * za3) & MASK) + ((bx3 * za2) & MASK) + ((bx4 * za1) & MASK) + umulh(m102_u0, za4) + umulh(m102_u1, za3) + umulh(m102_u2, za2) + umulh(m102_u3, za1) + umulh(m102_u4, za0) + ((m102_q4 << 40) & MASK) + (m102_q3 >> 16) + ((m102_q2 << 24) & MASK) + (m102_q1 >> 32) + ((m102_q1 << 32) & MASK) - m102_q1 + (m102_q0 >> 24)
+  const m102_s6 = (m102_s5 >> 56) + ((bx2 * za4) & MASK) + ((bx3 * za3) & MASK) + ((bx4 * za2) & MASK) + umulh(m102_u1, za4) + umulh(m102_u2, za3) + umulh(m102_u3, za2) + umulh(m102_u4, za1) + (m102_q4 >> 16) + ((m102_q3 << 24) & MASK) + (m102_q2 >> 32) + ((m102_q2 << 32) & MASK) - m102_q2 + (m102_q1 >> 24)
+  const m102_s7 = (m102_s6 >> 56) + ((bx3 * za4) & MASK) + ((bx4 * za3) & MASK) + umulh(m102_u2, za4) + umulh(m102_u3, za3) + umulh(m102_u4, za2) + ((m102_q4 << 24) & MASK) + (m102_q3 >> 32) + ((m102_q3 << 32) & MASK) - m102_q3 + (m102_q2 >> 24)
+  const m102_s8 = (m102_s7 >> 56) + ((bx4 * za4) & MASK) + umulh(m102_u3, za4) + umulh(m102_u4, za3) + (m102_q4 >> 32) + ((m102_q4 << 32) & MASK) - m102_q4 + (m102_q3 >> 24)
+  const t0 = m102_s5 & MASK
+  const t1 = m102_s6 & MASK
+  const t2 = m102_s7 & MASK
+  const t3 = m102_s8 & MASK
+  const t4 = (m102_s8 >> 56) + umulh(m102_u4, za4) + (m102_q4 >> 24)
+  const m103_u0 = by0 << 8
+  const m103_u1 = by1 << 8
+  const m103_u2 = by2 << 8
+  const m103_u3 = by3 << 8
+  const m103_u4 = by4 << 8
+  const m103_q0 = (by0 * az0) & MASK
+  const m103_s1 = ((by0 * az1) & MASK) + ((by1 * az0) & MASK) + umulh(m103_u0, az0) + ((m103_q0 << 40) & MASK)
+  const m103_q1 = m103_s1 & MASK
+  const m103_s2 = (m103_s1 >> 56) + ((by0 * az2) & MASK) + ((by1 * az1) & MASK) + ((by2 * az0) & MASK) + umulh(m103_u0, az1) + umulh(m103_u1, az0) + ((m103_q1 << 40) & MASK) + (m103_q0 >> 16)
+  const m103_q2 = m103_s2 & MASK
+  const m103_s3 = (m103_s2 >> 56) + ((by0 * az3) & MASK) + ((by1 * az2) & MASK) + ((by2 * az1) & MASK) + ((by3 * az0) & MASK) + umulh(m103_u0, az2) + umulh(m103_u1, az1) + umulh(m103_u2, az0) + ((m103_q2 << 40) & MASK) + (m103_q1 >> 16) + ((m103_q0 << 24) & MASK)
+  const m103_q3 = m103_s3 & MASK
+  const m103_s4 = (m103_s3 >> 56) + ((by0 * az4) & MASK) + ((by1 * az3) & MASK) + ((by2 * az2) & MASK) + ((by3 * az1) & MASK) + ((by4 * az0) & MASK) + umulh(m103_u0, az3) + umulh(m103_u1, az2) + umulh(m103_u2, az1) + umulh(m103_u3, az0) + ((m103_q3 << 40) & MASK) + (m103_q2 >> 16) + ((m103_q1 << 24) & MASK) + (m103_q0 >> 32) + ((m103_q0 << 32) & MASK) - m103_q0
+  const m103_q4 = m103_s4 & MASK
+  const m103_s5 = (m103_s4 >> 56) + ((by1 * az4) & MASK) + ((by2 * az3) & MASK) + ((by3 * az2) & MASK) + ((by4 * az1) & MASK) + umulh(m103_u0, az4) + umulh(m103_u1, az3) + umulh(m103_u2, az2) + umulh(m103_u3, az1) + umulh(m103_u4, az0) + ((m103_q4 << 40) & MASK) + (m103_q3 >> 16) + ((m103_q2 << 24) & MASK) + (m103_q1 >> 32) + ((m103_q1 << 32) & MASK) - m103_q1 + (m103_q0 >> 24)
+  const m103_s6 = (m103_s5 >> 56) + ((by2 * az4) & MASK) + ((by3 * az3) & MASK) + ((by4 * az2) & MASK) + umulh(m103_u1, az4) + umulh(m103_u2, az3) + umulh(m103_u3, az2) + umulh(m103_u4, az1) + (m103_q4 >> 16) + ((m103_q3 << 24) & MASK) + (m103_q2 >> 32) + ((m103_q2 << 32) & MASK) - m103_q2 + (m103_q1 >> 24)
+  const m103_s7 = (m103_s6 >> 56) + ((by3 * az4) & MASK) + ((by4 * az3) & MASK) + umulh(m103_u2, az4) + umulh(m103_u3, az3) + umulh(m103_u4, az2) + ((m103_q4 << 24) & MASK) + (m103_q3 >> 32) + ((m103_q3 << 32) & MASK) - m103_q3 + (m103_q2 >> 24)
+  const m103_s8 = (m103_s7 >> 56) + ((by4 * az4) & MASK) + umulh(m103_u3, az4) + umulh(m103_u4, az3) + (m103_q4 >> 32) + ((m103_q4 << 32) & MASK) - m103_q4 + (m103_q3 >> 24)
+  const yb0 = m103_s5 & MASK
+  const yb1 = m103_s6 & MASK
+  const yb2 = m103_s7 & MASK
+  const yb3 = m103_s8 & MASK
+  const yb4 = (m103_s8 >> 56) + umulh(m103_u4, az4) + (m103_q4 >> 24)
+  const m104_u0 = yb0 << 8
+  const m104_u1 = yb1 << 8
+  const m104_u2 = yb2 << 8
+  const m104_u3 = yb3 << 8
+  const m104_u4 = yb4 << 8
+  const m104_q0 = (yb0 * za0) & MASK
+  const m104_s1 = ((yb0 * za1) & MASK) + ((yb1 * za0) & MASK) + umulh(m104_u0, za0) + ((m104_q0 << 40) & MASK)
+  const m104_q1 = m104_s1 & MASK
+  const m104_s2 = (m104_s1 >> 56) + ((yb0 * za2) & MASK) + ((yb1 * za1) & MASK) + ((yb2 * za0) & MASK) + umulh(m104_u0, za1) + umulh(m104_u1, za0) + ((m104_q1 << 40) & MASK) + (m104_q0 >> 16)
+  const m104_q2 = m104_s2 & MASK
+  const m104_s3 = (m104_s2 >> 56) + ((yb0 * za3) & MASK) + ((yb1 * za2) & MASK) + ((yb2 * za1) & MASK) + ((yb3 * za0) & MASK) + umulh(m104_u0, za2) + umulh(m104_u1, za1) + umulh(m104_u2, za0) + ((m104_q2 << 40) & MASK) + (m104_q1 >> 16) + ((m104_q0 << 24) & MASK)
+  const m104_q3 = m104_s3 & MASK
+  const m104_s4 = (m104_s3 >> 56) + ((yb0 * za4) & MASK) + ((yb1 * za3) & MASK) + ((yb2 * za2) & MASK) + ((yb3 * za1) & MASK) + ((yb4 * za0) & MASK) + umulh(m104_u0, za3) + umulh(m104_u1, za2) + umulh(m104_u2, za1) + umulh(m104_u3, za0) + ((m104_q3 << 40) & MASK) + (m104_q2 >> 16) + ((m104_q1 << 24) & MASK) + (m104_q0 >> 32) + ((m104_q0 << 32) & MASK) - m104_q0
+  const m104_q4 = m104_s4 & MASK
+  const m104_s5 = (m104_s4 >> 56) + ((yb1 * za4) & MASK) + ((yb2 * za3) & MASK) + ((yb3 * za2) & MASK) + ((yb4 * za1) & MASK) + umulh(m104_u0, za4) + umulh(m104_u1, za3) + umulh(m104_u2, za2) + umulh(m104_u3, za1) + umulh(m104_u4, za0) + ((m104_q4 << 40) & MASK) + (m104_q3 >> 16) + ((m104_q2 << 24) & MASK) + (m104_q1 >> 32) + ((m104_q1 << 32) & MASK) - m104_q1 + (m104_q0 >> 24)
+  const m104_s6 = (m104_s5 >> 56) + ((yb2 * za4) & MASK) + ((yb3 * za3) & MASK) + ((yb4 * za2) & MASK) + umulh(m104_u1, za4) + umulh(m104_u2, za3) + umulh(m104_u3, za2) + umulh(m104_u4, za1) + (m104_q4 >> 16) + ((m104_q3 << 24) & MASK) + (m104_q2 >> 32) + ((m104_q2 << 32) & MASK) - m104_q2 + (m104_q1 >> 24)
+  const m104_s7 = (m104_s6 >> 56) + ((yb3 * za4) & MASK) + ((yb4 * za3) & MASK) + umulh(m104_u2, za4) + umulh(m104_u3, za3) + umulh(m104_u4, za2) + ((m104_q4 << 24) & MASK) + (m104_q3 >> 32) + ((m104_q3 << 32) & MASK) - m104_q3 + (m104_q2 >> 24)
+  const m104_s8 = (m104_s7 >> 56) + ((yb4 * za4) & MASK) + umulh(m104_u3, za4) + umulh(m104_u4, za3) + (m104_q4 >> 32) + ((m104_q4 << 32) & MASK) - m104_q4 + (m104_q3 >> 24)
+  const sb0 = m104_s5 & MASK
+  const sb1 = m104_s6 & MASK
+  const sb2 = m104_s7 & MASK
+  const sb3 = m104_s8 & MASK
+  const sb4 = (m104_s8 >> 56) + umulh(m104_u4, za4) + (m104_q4 >> 24)
+  const c105_top = t4 - ax4
+  const c105_q = (c105_top >> 32) - 1
+  let c105_t = t0 - ax0 + c105_q
+  const hh0 = c105_t & MASK
+  c105_t = (c105_t >> 56) + t1 - ax1 - (c105_q << 40)
+  const hh1 = c105_t & MASK
+  c105_t = (c105_t >> 56) + t2 - ax2
+  const hh2 = c105_t & MASK
+  c105_t = (c105_t >> 56) + t3 - ax3 - (c105_q << 24)
+  const hh3 = c105_t & MASK
+  const hh4 = (c105_t >> 56) + c105_top - (c105_q << 32) + c105_q
+  const c106_top = sb4 - ay4
+  const c106_q = (c106_top >> 32) - 1
+  let c106_t = sb0 - ay0 + c106_q
+  const rr0 = c106_t & MASK
+  c106_t = (c106_t >> 56) + sb1 - ay1 - (c106_q << 40)
+  const rr1 = c106_t & MASK
+  c106_t = (c106_t >> 56) + sb2 - ay2
+  const rr2 = c106_t & MASK
+  c106_t = (c106_t >> 56) + sb3 - ay3 - (c106_q << 24)
+  const rr3 = c106_t & MASK
+  const rr4 = (c106_t >> 56) + c106_top - (c106_q << 32) + c106_q
+  const held = T3 * 5
+  w[held + 0] = hh0
+  w[held + 1] = hh1
+  w[held + 2] = hh2
+  w[held + 3] = hh3
+  w[held + 4] = hh4
+  if (zero(w, f, T3)) return false
+  const m107_u0 = hh0 << 8
+  const m107_u1 = hh1 << 8
+  const m107_u2 = hh2 << 8
+  const m107_u3 = hh3 << 8
+  const m107_q0 = (hh0 * hh0) & MASK
+  const m107_s1 = 2 * ((hh0 * hh1) & MASK) + umulh(m107_u0, hh0) + ((m107_q0 << 40) & MASK)
+  const m107_q1 = m107_s1 & MASK
+  const m107_s2 = (m107_s1 >> 56) + 2 * (((hh0 * hh2) & MASK) + umulh(m107_u0, hh1)) + ((hh1 * hh1) & MASK) + ((m107_q1 << 40) & MASK) + (m107_q0 >> 16)
+  const m107_q2 = m107_s2 & MASK
+  const m107_s3 = (m107_s2 >> 56) + 2 * (((hh0 * hh3) & MASK) + ((hh1 * hh2) & MASK) + umulh(m107_u0, hh2)) + umulh(m107_u1, hh1) + ((m107_q2 << 40) & MASK) + (m107_q1 >> 16) + ((m107_q0 << 24) & MASK)
+  const m107_q3 = m107_s3 & MASK
+  const m107_s4 = (m107_s3 >> 56) + 2 * (((hh0 * hh4) & MASK) + ((hh1 * hh3) & MASK) + umulh(m107_u0, hh3) + umulh(m107_u1, hh2)) + ((hh2 * hh2) & MASK) + ((m107_q3 << 40) & MASK) + (m107_q2 >> 16) + ((m107_q1 << 24) & MASK) + (m107_q0 >> 32) + ((m107_q0 << 32) & MASK) - m107_q0
+  const m107_q4 = m107_s4 & MASK
+  const m107_s5 = (m107_s4 >> 56) + 2 * (((hh1 * hh4) & MASK) + ((hh2 * hh3) & MASK) + umulh(m107_u0, hh4) + umulh(m107_u1, hh3)) + umulh(m107_u2, hh2) + ((m107_q4 << 40) & MASK) + (m107_q3 >> 16) + ((m107_q2 << 24) & MASK) + (m107_q1 >> 32) + ((m107_q1 << 32) & MASK) - m107_q1 + (m107_q0 >> 24)
+  const m107_s6 = (m107_s5 >> 56) + 2 * (((hh2 * hh4) & MASK) + umulh(m107_u1, hh4) + umulh(m107_u2, hh3)) + ((hh3 * hh3) & MASK) + (m107_q4 >> 16) + ((m107_q3 << 24) & MASK) + (m107_q2 >> 32) + ((m107_q2 << 32) & MASK) - m107_q2 + (m107_q1 >> 24)
+  const m107_s7 = (m107_s6 >> 56) + 2 * (((hh3 * hh4) & MASK) + umulh(m107_u2, hh4)) + umulh(m107_u3, hh3) + ((m107_q4 << 24) & MASK) + (m107_q3 >> 32) + ((m107_q3 << 32) & MASK) - m107_q3 + (m107_q2 >> 24)
+  const m107_s8 = (m107_s7 >> 56) + ((hh4 * hh4) & MASK) + 2 * umulh(m107_u3, hh4) + (m107_q4 >> 32) + ((m107_q4 << 32) & MASK) - m107_q4 + (m107_q3 >> 24)
+  const h20 = m107_s5 & MASK
+  const h21 = m107_s6 & MASK
+  const h22 = m107_s7 & MASK
+  const h23 = m107_s8 & MASK
+  const h24 = (m107_s8 >> 56) + umulh(hh4 << 8, hh4) + (m107_q4 >> 24)
+  const m108_u0 = hh0 << 8
+  const m108_u1 = hh1 << 8
+  const m108_u2 = hh2 << 8
+  const m108_u3 = hh3 << 8
+  const m108_u4 = hh4 << 8
+  const m108_q0 = (hh0 * h20) & MASK
+  const m108_s1 = ((hh0 * h21) & MASK) + ((hh1 * h20) & MASK) + umulh(m108_u0, h20) + ((m108_q0 << 40) & MASK)
+  const m108_q1 = m108_s1 & MASK
+  const m108_s2 = (m108_s1 >> 56) + ((hh0 * h22) & MASK) + ((hh1 * h21) & MASK) + ((hh2 * h20) & MASK) + umulh(m108_u0, h21) + umulh(m108_u1, h20) + ((m108_q1 << 40) & MASK) + (m108_q0 >> 16)
+  const m108_q2 = m108_s2 & MASK
+  const m108_s3 = (m108_s2 >> 56) + ((hh0 * h23) & MASK) + ((hh1 * h22) & MASK) + ((hh2 * h21) & MASK) + ((hh3 * h20) & MASK) + umulh(m108_u0, h22) + umulh(m108_u1, h21) + umulh(m108_u2, h20) + ((m108_q2 << 40) & MASK) + (m108_q1 >> 16) + ((m108_q0 << 24) & MASK)
+  const m108_q3 = m108_s3 & MASK
+  const m108_s4 = (m108_s3 >> 56) + ((hh0 * h24) & MASK) + ((hh1 * h23) & MASK) + ((hh2 * h22) & MASK) + ((hh3 * h21) & MASK) + ((hh4 * h20) & MASK) + umulh(m108_u0, h23) + umulh(m108_u1, h22) + umulh(m108_u2, h21) + umulh(m108_u3, h20) + ((m108_q3 << 40) & MASK) + (m108_q2 >> 16) + ((m108_q1 << 24) & MASK) + (m108_q0 >> 32) + ((m108_q0 << 32) & MASK) - m108_q0
+  const m108_q4 = m108_s4 & MASK
+  const m108_s5 = (m108_s4 >> 56) + ((hh1 * h24) & MASK) + ((hh2 * h23) & MASK) + ((hh3 * h22) & MASK) + ((hh4 * h21) & MASK) + umulh(m108_u0, h24) + umulh(m108_u1, h23) + umulh(m108_u2, h22) + umulh(m108_u3, h21) + umulh(m108_u4, h20) + ((m108_q4 << 40) & MASK) + (m108_q3 >> 16) + ((m108_q2 << 24) & MASK) + (m108_q1 >> 32) + ((m108_q1 << 32) & MASK) - m108_q1 + (m108_q0 >> 24)
+  const m108_s6 = (m108_s5 >> 56) + ((hh2 * h24) & MASK) + ((hh3 * h23) & MASK) + ((hh4 * h22) & MASK) + umulh(m108_u1, h24) + umulh(m108_u2, h23) + umulh(m108_u3, h22) + umulh(m108_u4, h21) + (m108_q4 >> 16) + ((m108_q3 << 24) & MASK) + (m108_q2 >> 32) + ((m108_q2 << 32) & MASK) - m108_q2 + (m108_q1 >> 24)
+  const m108_s7 = (m108_s6 >> 56) + ((hh3 * h24) & MASK) + ((hh4 * h23) & MASK) + umulh(m108_u2, h24) + umulh(m108_u3, h23) + umulh(m108_u4, h22) + ((m108_q4 << 24) & MASK) + (m108_q3 >> 32) + ((m108_q3 << 32) & MASK) - m108_q3 + (m108_q2 >> 24)
+  const m108_s8 = (m108_s7 >> 56) + ((hh4 * h24) & MASK) + umulh(m108_u3, h24) + umulh(m108_u4, h23) + (m108_q4 >> 32) + ((m108_q4 << 32) & MASK) - m108_q4 + (m108_q3 >> 24)
+  const h30 = m108_s5 & MASK
+  const h31 = m108_s6 & MASK
+  const h32 = m108_s7 & MASK
+  const h33 = m108_s8 & MASK
+  const h34 = (m108_s8 >> 56) + umulh(m108_u4, h24) + (m108_q4 >> 24)
+  const m109_u0 = ax0 << 8
+  const m109_u1 = ax1 << 8
+  const m109_u2 = ax2 << 8
+  const m109_u3 = ax3 << 8
+  const m109_u4 = ax4 << 8
+  const m109_q0 = (ax0 * h20) & MASK
+  const m109_s1 = ((ax0 * h21) & MASK) + ((ax1 * h20) & MASK) + umulh(m109_u0, h20) + ((m109_q0 << 40) & MASK)
+  const m109_q1 = m109_s1 & MASK
+  const m109_s2 = (m109_s1 >> 56) + ((ax0 * h22) & MASK) + ((ax1 * h21) & MASK) + ((ax2 * h20) & MASK) + umulh(m109_u0, h21) + umulh(m109_u1, h20) + ((m109_q1 << 40) & MASK) + (m109_q0 >> 16)
+  const m109_q2 = m109_s2 & MASK
+  const m109_s3 = (m109_s2 >> 56) + ((ax0 * h23) & MASK) + ((ax1 * h22) & MASK) + ((ax2 * h21) & MASK) + ((ax3 * h20) & MASK) + umulh(m109_u0, h22) + umulh(m109_u1, h21) + umulh(m109_u2, h20) + ((m109_q2 << 40) & MASK) + (m109_q1 >> 16) + ((m109_q0 << 24) & MASK)
+  const m109_q3 = m109_s3 & MASK
+  const m109_s4 = (m109_s3 >> 56) + ((ax0 * h24) & MASK) + ((ax1 * h23) & MASK) + ((ax2 * h22) & MASK) + ((ax3 * h21) & MASK) + ((ax4 * h20) & MASK) + umulh(m109_u0, h23) + umulh(m109_u1, h22) + umulh(m109_u2, h21) + umulh(m109_u3, h20) + ((m109_q3 << 40) & MASK) + (m109_q2 >> 16) + ((m109_q1 << 24) & MASK) + (m109_q0 >> 32) + ((m109_q0 << 32) & MASK) - m109_q0
+  const m109_q4 = m109_s4 & MASK
+  const m109_s5 = (m109_s4 >> 56) + ((ax1 * h24) & MASK) + ((ax2 * h23) & MASK) + ((ax3 * h22) & MASK) + ((ax4 * h21) & MASK) + umulh(m109_u0, h24) + umulh(m109_u1, h23) + umulh(m109_u2, h22) + umulh(m109_u3, h21) + umulh(m109_u4, h20) + ((m109_q4 << 40) & MASK) + (m109_q3 >> 16) + ((m109_q2 << 24) & MASK) + (m109_q1 >> 32) + ((m109_q1 << 32) & MASK) - m109_q1 + (m109_q0 >> 24)
+  const m109_s6 = (m109_s5 >> 56) + ((ax2 * h24) & MASK) + ((ax3 * h23) & MASK) + ((ax4 * h22) & MASK) + umulh(m109_u1, h24) + umulh(m109_u2, h23) + umulh(m109_u3, h22) + umulh(m109_u4, h21) + (m109_q4 >> 16) + ((m109_q3 << 24) & MASK) + (m109_q2 >> 32) + ((m109_q2 << 32) & MASK) - m109_q2 + (m109_q1 >> 24)
+  const m109_s7 = (m109_s6 >> 56) + ((ax3 * h24) & MASK) + ((ax4 * h23) & MASK) + umulh(m109_u2, h24) + umulh(m109_u3, h23) + umulh(m109_u4, h22) + ((m109_q4 << 24) & MASK) + (m109_q3 >> 32) + ((m109_q3 << 32) & MASK) - m109_q3 + (m109_q2 >> 24)
+  const m109_s8 = (m109_s7 >> 56) + ((ax4 * h24) & MASK) + umulh(m109_u3, h24) + umulh(m109_u4, h23) + (m109_q4 >> 32) + ((m109_q4 << 32) & MASK) - m109_q4 + (m109_q3 >> 24)
+  const v0 = m109_s5 & MASK
+  const v1 = m109_s6 & MASK
+  const v2 = m109_s7 & MASK
+  const v3 = m109_s8 & MASK
+  const v4 = (m109_s8 >> 56) + umulh(m109_u4, h24) + (m109_q4 >> 24)
+  const m110_u0 = az0 << 8
+  const m110_u1 = az1 << 8
+  const m110_u2 = az2 << 8
+  const m110_u3 = az3 << 8
+  const m110_u4 = az4 << 8
+  const m110_q0 = (az0 * hh0) & MASK
+  const m110_s1 = ((az0 * hh1) & MASK) + ((az1 * hh0) & MASK) + umulh(m110_u0, hh0) + ((m110_q0 << 40) & MASK)
+  const m110_q1 = m110_s1 & MASK
+  const m110_s2 = (m110_s1 >> 56) + ((az0 * hh2) & MASK) + ((az1 * hh1) & MASK) + ((az2 * hh0) & MASK) + umulh(m110_u0, hh1) + umulh(m110_u1, hh0) + ((m110_q1 << 40) & MASK) + (m110_q0 >> 16)
+  const m110_q2 = m110_s2 & MASK
+  const m110_s3 = (m110_s2 >> 56) + ((az0 * hh3) & MASK) + ((az1 * hh2) & MASK) + ((az2 * hh1) & MASK) + ((az3 * hh0) & MASK) + umulh(m110_u0, hh2) + umulh(m110_u1, hh1) + umulh(m110_u2, hh0) + ((m110_q2 << 40) & MASK) + (m110_q1 >> 16) + ((m110_q0 << 24) & MASK)
+  const m110_q3 = m110_s3 & MASK
+  const m110_s4 = (m110_s3 >> 56) + ((az0 * hh4) & MASK) + ((az1 * hh3) & MASK) + ((az2 * hh2) & MASK) + ((az3 * hh1) & MASK) + ((az4 * hh0) & MASK) + umulh(m110_u0, hh3) + umulh(m110_u1, hh2) + umulh(m110_u2, hh1) + umulh(m110_u3, hh0) + ((m110_q3 << 40) & MASK) + (m110_q2 >> 16) + ((m110_q1 << 24) & MASK) + (m110_q0 >> 32) + ((m110_q0 << 32) & MASK) - m110_q0
+  const m110_q4 = m110_s4 & MASK
+  const m110_s5 = (m110_s4 >> 56) + ((az1 * hh4) & MASK) + ((az2 * hh3) & MASK) + ((az3 * hh2) & MASK) + ((az4 * hh1) & MASK) + umulh(m110_u0, hh4) + umulh(m110_u1, hh3) + umulh(m110_u2, hh2) + umulh(m110_u3, hh1) + umulh(m110_u4, hh0) + ((m110_q4 << 40) & MASK) + (m110_q3 >> 16) + ((m110_q2 << 24) & MASK) + (m110_q1 >> 32) + ((m110_q1 << 32) & MASK) - m110_q1 + (m110_q0 >> 24)
+  const m110_s6 = (m110_s5 >> 56) + ((az2 * hh4) & MASK) + ((az3 * hh3) & MASK) + ((az4 * hh2) & MASK) + umulh(m110_u1, hh4) + umulh(m110_u2, hh3) + umulh(m110_u3, hh2) + umulh(m110_u4, hh1) + (m110_q4 >> 16) + ((m110_q3 << 24) & MASK) + (m110_q2 >> 32) + ((m110_q2 << 32) & MASK) - m110_q2 + (m110_q1 >> 24)
+  const m110_s7 = (m110_s6 >> 56) + ((az3 * hh4) & MASK) + ((az4 * hh3) & MASK) + umulh(m110_u2, hh4) + umulh(m110_u3, hh3) + umulh(m110_u4, hh2) + ((m110_q4 << 24) & MASK) + (m110_q3 >> 32) + ((m110_q3 << 32) & MASK) - m110_q3 + (m110_q2 >> 24)
+  const m110_s8 = (m110_s7 >> 56) + ((az4 * hh4) & MASK) + umulh(m110_u3, hh4) + umulh(m110_u4, hh3) + (m110_q4 >> 32) + ((m110_q4 << 32) & MASK) - m110_q4 + (m110_q3 >> 24)
+  const nz0 = m110_s5 & MASK
+  const nz1 = m110_s6 & MASK
+  const nz2 = m110_s7 & MASK
+  const nz3 = m110_s8 & MASK
+  const nz4 = (m110_s8 >> 56) + umulh(m110_u4, hh4) + (m110_q4 >> 24)
+  const m111_u0 = rr0 << 8
+  const m111_u1 = rr1 << 8
+  const m111_u2 = rr2 << 8
+  const m111_u3 = rr3 << 8
+  const m111_q0 = (rr0 * rr0) & MASK
+  const m111_s1 = 2 * ((rr0 * rr1) & MASK) + umulh(m111_u0, rr0) + ((m111_q0 << 40) & MASK)
+  const m111_q1 = m111_s1 & MASK
+  const m111_s2 = (m111_s1 >> 56) + 2 * (((rr0 * rr2) & MASK) + umulh(m111_u0, rr1)) + ((rr1 * rr1) & MASK) + ((m111_q1 << 40) & MASK) + (m111_q0 >> 16)
+  const m111_q2 = m111_s2 & MASK
+  const m111_s3 = (m111_s2 >> 56) + 2 * (((rr0 * rr3) & MASK) + ((rr1 * rr2) & MASK) + umulh(m111_u0, rr2)) + umulh(m111_u1, rr1) + ((m111_q2 << 40) & MASK) + (m111_q1 >> 16) + ((m111_q0 << 24) & MASK)
+  const m111_q3 = m111_s3 & MASK
+  const m111_s4 = (m111_s3 >> 56) + 2 * (((rr0 * rr4) & MASK) + ((rr1 * rr3) & MASK) + umulh(m111_u0, rr3) + umulh(m111_u1, rr2)) + ((rr2 * rr2) & MASK) + ((m111_q3 << 40) & MASK) + (m111_q2 >> 16) + ((m111_q1 << 24) & MASK) + (m111_q0 >> 32) + ((m111_q0 << 32) & MASK) - m111_q0
+  const m111_q4 = m111_s4 & MASK
+  const m111_s5 = (m111_s4 >> 56) + 2 * (((rr1 * rr4) & MASK) + ((rr2 * rr3) & MASK) + umulh(m111_u0, rr4) + umulh(m111_u1, rr3)) + umulh(m111_u2, rr2) + ((m111_q4 << 40) & MASK) + (m111_q3 >> 16) + ((m111_q2 << 24) & MASK) + (m111_q1 >> 32) + ((m111_q1 << 32) & MASK) - m111_q1 + (m111_q0 >> 24)
+  const m111_s6 = (m111_s5 >> 56) + 2 * (((rr2 * rr4) & MASK) + umulh(m111_u1, rr4) + umulh(m111_u2, rr3)) + ((rr3 * rr3) & MASK) + (m111_q4 >> 16) + ((m111_q3 << 24) & MASK) + (m111_q2 >> 32) + ((m111_q2 << 32) & MASK) - m111_q2 + (m111_q1 >> 24)
+  const m111_s7 = (m111_s6 >> 56) + 2 * (((rr3 * rr4) & MASK) + umulh(m111_u2, rr4)) + umulh(m111_u3, rr3) + ((m111_q4 << 24) & MASK) + (m111_q3 >> 32) + ((m111_q3 << 32) & MASK) - m111_q3 + (m111_q2 >> 24)
+  const m111_s8 = (m111_s7 >> 56) + ((rr4 * rr4) & MASK) + 2 * umulh(m111_u3, rr4) + (m111_q4 >> 32) + ((m111_q4 << 32) & MASK) - m111_q4 + (m111_q3 >> 24)
+  const r20 = m111_s5 & MASK
+  const r21 = m111_s6 & MASK
+  const r22 = m111_s7 & MASK
+  const r23 = m111_s8 & MASK
+  const r24 = (m111_s8 >> 56) + umulh(rr4 << 8, rr4) + (m111_q4 >> 24)
+  const c112_top = r24 - h34 - 2 * v4
+  const c112_q = (c112_top >> 32) - 1
+  let c112_t = r20 - h30 - 2 * v0 + c112_q
+  const nx0 = c112_t & MASK
+  c112_t = (c112_t >> 56) + r21 - h31 - 2 * v1 - (c112_q << 40)
+  const nx1 = c112_t & MASK
+  c112_t = (c112_t >> 56) + r22 - h32 - 2 * v2
+  const nx2 = c112_t & MASK
+  c112_t = (c112_t >> 56) + r23 - h33 - 2 * v3 - (c112_q << 24)
+  const nx3 = c112_t & MASK
+  const nx4 = (c112_t >> 56) + c112_top - (c112_q << 32) + c112_q
+  const c113_top = v4 - nx4
+  const c113_q = (c113_top >> 32) - 1
+  let c113_t = v0 - nx0 + c113_q
+  const dv0 = c113_t & MASK
+  c113_t = (c113_t >> 56) + v1 - nx1 - (c113_q << 40)
+  const dv1 = c113_t & MASK
+  c113_t = (c113_t >> 56) + v2 - nx2
+  const dv2 = c113_t & MASK
+  c113_t = (c113_t >> 56) + v3 - nx3 - (c113_q << 24)
+  const dv3 = c113_t & MASK
+  const dv4 = (c113_t >> 56) + c113_top - (c113_q << 32) + c113_q
+  const m114_u0 = rr0 << 8
+  const m114_u1 = rr1 << 8
+  const m114_u2 = rr2 << 8
+  const m114_u3 = rr3 << 8
+  const m114_u4 = rr4 << 8
+  const m114_q0 = (rr0 * dv0) & MASK
+  const m114_s1 = ((rr0 * dv1) & MASK) + ((rr1 * dv0) & MASK) + umulh(m114_u0, dv0) + ((m114_q0 << 40) & MASK)
+  const m114_q1 = m114_s1 & MASK
+  const m114_s2 = (m114_s1 >> 56) + ((rr0 * dv2) & MASK) + ((rr1 * dv1) & MASK) + ((rr2 * dv0) & MASK) + umulh(m114_u0, dv1) + umulh(m114_u1, dv0) + ((m114_q1 << 40) & MASK) + (m114_q0 >> 16)
+  const m114_q2 = m114_s2 & MASK
+  const m114_s3 = (m114_s2 >> 56) + ((rr0 * dv3) & MASK) + ((rr1 * dv2) & MASK) + ((rr2 * dv1) & MASK) + ((rr3 * dv0) & MASK) + umulh(m114_u0, dv2) + umulh(m114_u1, dv1) + umulh(m114_u2, dv0) + ((m114_q2 << 40) & MASK) + (m114_q1 >> 16) + ((m114_q0 << 24) & MASK)
+  const m114_q3 = m114_s3 & MASK
+  const m114_s4 = (m114_s3 >> 56) + ((rr0 * dv4) & MASK) + ((rr1 * dv3) & MASK) + ((rr2 * dv2) & MASK) + ((rr3 * dv1) & MASK) + ((rr4 * dv0) & MASK) + umulh(m114_u0, dv3) + umulh(m114_u1, dv2) + umulh(m114_u2, dv1) + umulh(m114_u3, dv0) + ((m114_q3 << 40) & MASK) + (m114_q2 >> 16) + ((m114_q1 << 24) & MASK) + (m114_q0 >> 32) + ((m114_q0 << 32) & MASK) - m114_q0
+  const m114_q4 = m114_s4 & MASK
+  const m114_s5 = (m114_s4 >> 56) + ((rr1 * dv4) & MASK) + ((rr2 * dv3) & MASK) + ((rr3 * dv2) & MASK) + ((rr4 * dv1) & MASK) + umulh(m114_u0, dv4) + umulh(m114_u1, dv3) + umulh(m114_u2, dv2) + umulh(m114_u3, dv1) + umulh(m114_u4, dv0) + ((m114_q4 << 40) & MASK) + (m114_q3 >> 16) + ((m114_q2 << 24) & MASK) + (m114_q1 >> 32) + ((m114_q1 << 32) & MASK) - m114_q1 + (m114_q0 >> 24)
+  const m114_s6 = (m114_s5 >> 56) + ((rr2 * dv4) & MASK) + ((rr3 * dv3) & MASK) + ((rr4 * dv2) & MASK) + umulh(m114_u1, dv4) + umulh(m114_u2, dv3) + umulh(m114_u3, dv2) + umulh(m114_u4, dv1) + (m114_q4 >> 16) + ((m114_q3 << 24) & MASK) + (m114_q2 >> 32) + ((m114_q2 << 32) & MASK) - m114_q2 + (m114_q1 >> 24)
+  const m114_s7 = (m114_s6 >> 56) + ((rr3 * dv4) & MASK) + ((rr4 * dv3) & MASK) + umulh(m114_u2, dv4) + umulh(m114_u3, dv3) + umulh(m114_u4, dv2) + ((m114_q4 << 24) & MASK) + (m114_q3 >> 32) + ((m114_q3 << 32) & MASK) - m114_q3 + (m114_q2 >> 24)
+  const m114_s8 = (m114_s7 >> 56) + ((rr4 * dv4) & MASK) + umulh(m114_u3, dv4) + umulh(m114_u4, dv3) + (m114_q4 >> 32) + ((m114_q4 << 32) & MASK) - m114_q4 + (m114_q3 >> 24)
+  const rv0 = m114_s5 & MASK
+  const rv1 = m114_s6 & MASK
+  const rv2 = m114_s7 & MASK
+  const rv3 = m114_s8 & MASK
+  const rv4 = (m114_s8 >> 56) + umulh(m114_u4, dv4) + (m114_q4 >> 24)
+  const m115_u0 = ay0 << 8
+  const m115_u1 = ay1 << 8
+  const m115_u2 = ay2 << 8
+  const m115_u3 = ay3 << 8
+  const m115_u4 = ay4 << 8
+  const m115_q0 = (ay0 * h30) & MASK
+  const m115_s1 = ((ay0 * h31) & MASK) + ((ay1 * h30) & MASK) + umulh(m115_u0, h30) + ((m115_q0 << 40) & MASK)
+  const m115_q1 = m115_s1 & MASK
+  const m115_s2 = (m115_s1 >> 56) + ((ay0 * h32) & MASK) + ((ay1 * h31) & MASK) + ((ay2 * h30) & MASK) + umulh(m115_u0, h31) + umulh(m115_u1, h30) + ((m115_q1 << 40) & MASK) + (m115_q0 >> 16)
+  const m115_q2 = m115_s2 & MASK
+  const m115_s3 = (m115_s2 >> 56) + ((ay0 * h33) & MASK) + ((ay1 * h32) & MASK) + ((ay2 * h31) & MASK) + ((ay3 * h30) & MASK) + umulh(m115_u0, h32) + umulh(m115_u1, h31) + umulh(m115_u2, h30) + ((m115_q2 << 40) & MASK) + (m115_q1 >> 16) + ((m115_q0 << 24) & MASK)
+  const m115_q3 = m115_s3 & MASK
+  const m115_s4 = (m115_s3 >> 56) + ((ay0 * h34) & MASK) + ((ay1 * h33) & MASK) + ((ay2 * h32) & MASK) + ((ay3 * h31) & MASK) + ((ay4 * h30) & MASK) + umulh(m115_u0, h33) + umulh(m115_u1, h32) + umulh(m115_u2, h31) + umulh(m115_u3, h30) + ((m115_q3 << 40) & MASK) + (m115_q2 >> 16) + ((m115_q1 << 24) & MASK) + (m115_q0 >> 32) + ((m115_q0 << 32) & MASK) - m115_q0
+  const m115_q4 = m115_s4 & MASK
+  const m115_s5 = (m115_s4 >> 56) + ((ay1 * h34) & MASK) + ((ay2 * h33) & MASK) + ((ay3 * h32) & MASK) + ((ay4 * h31) & MASK) + umulh(m115_u0, h34) + umulh(m115_u1, h33) + umulh(m115_u2, h32) + umulh(m115_u3, h31) + umulh(m115_u4, h30) + ((m115_q4 << 40) & MASK) + (m115_q3 >> 16) + ((m115_q2 << 24) & MASK) + (m115_q1 >> 32) + ((m115_q1 << 32) & MASK) - m115_q1 + (m115_q0 >> 24)
+  const m115_s6 = (m115_s5 >> 56) + ((ay2 * h34) & MASK) + ((ay3 * h33) & MASK) + ((ay4 * h32) & MASK) + umulh(m115_u1, h34) + umulh(m115_u2, h33) + umulh(m115_u3, h32) + umulh(m115_u4, h31) + (m115_q4 >> 16) + ((m115_q3 << 24) & MASK) + (m115_q2 >> 32) + ((m115_q2 << 32) & MASK) - m115_q2 + (m115_q1 >> 24)
+  const m115_s7 = (m115_s6 >> 56) + ((ay3 * h34) & MASK) + ((ay4 * h33) & MASK) + umulh(m115_u2, h34) + umulh(m115_u3, h33) + umulh(m115_u4, h32) + ((m115_q4 << 24) & MASK) + (m115_q3 >> 32) + ((m115_q3 << 32) & MASK) - m115_q3 + (m115_q2 >> 24)
+  const m115_s8 = (m115_s7 >> 56) + ((ay4 * h34) & MASK) + umulh(m115_u3, h34) + umulh(m115_u4, h33) + (m115_q4 >> 32) + ((m115_q4 << 32) & MASK) - m115_q4 + (m115_q3 >> 24)
+  const sh0 = m115_s5 & MASK
+  const sh1 = m115_s6 & MASK
+  const sh2 = m115_s7 & MASK
+  const sh3 = m115_s8 & MASK
+  const sh4 = (m115_s8 >> 56) + umulh(m115_u4, h34) + (m115_q4 >> 24)
+  const c116_top = rv4 - sh4
+  const c116_q = (c116_top >> 32) - 1
+  let c116_t = rv0 - sh0 + c116_q
+  const ny0 = c116_t & MASK
+  c116_t = (c116_t >> 56) + rv1 - sh1 - (c116_q << 40)
+  const ny1 = c116_t & MASK
+  c116_t = (c116_t >> 56) + rv2 - sh2
+  const ny2 = c116_t & MASK
+  c116_t = (c116_t >> 56) + rv3 - sh3 - (c116_q << 24)
+  const ny3 = c116_t & MASK
+  const ny4 = (c116_t >> 56) + c116_top - (c116_q << 32) + c116_q
+  const out = dst * 5
+  w[out + 0] = nx0
+  w[out + 1] = nx1
+  w[out + 2] = nx2
+  w[out + 3] = nx3
+  w[out + 4] = nx4
+  w[out + 5] = ny0
+  w[out + 6] = ny1
+  w[out + 7] = ny2
+  w[out + 8] = ny3
+  w[out + 9] = ny4
+  w[out + 10] = nz0
+  w[out + 11] = nz1
+  w[out + 12] = nz2
+  w[out + 13] = nz3
+  w[out + 14] = nz4
+  return true
+}
+
 function multiples(mut w: int[], f: Field, base: int) {
-  jacobianDouble(w, f, PICK, base)
+  twice(w, PICK, base)
   for (let i = 1; i < 8; i += 1) {
     jacobianAdd(w, f, base + 3 * i, base + 3 * i - 3, PICK)
   }
+}
+
+function fixed(mut w: int[], f: Field, digit: int, negated: bool): bool {
+  if (digit == 0) {
+    return negated
+  }
+  if ((digit < 0) != negated) {
+    lin(w, f, ACC + 1, ACC + 1, -1, ACC + 1, 0, ACC + 1, 0)
+  }
+  const k = (digit < 0 ? 0 - digit : digit) >> 1
+  if (!mixed(w, f, ACC, ACC, k)) {
+    copy(w, f, PICK, GTABLE + 2 * k)
+    copy(w, f, PICK + 1, GTABLE + 2 * k + 1)
+    copy(w, f, PICK + 2, ONE)
+    jacobianAdd(w, f, ACC, ACC, PICK)
+  }
+  return digit < 0
 }
 
 function accumulate(mut w: int[], f: Field, digit: int, base: int, negated: bool): bool {
@@ -1297,51 +1740,38 @@ function finish(mut w: int[], f: Field, full: bool): int[] {
   return out
 }
 
-function joint(c: Curve, u: int[], v: int[], point: int[], mut w: int[]): Field | null {
-  if (!normalized(c.p) || !normalized(c.n) || c.p.length != c.n.length || !inRange(c.b, c.p, 0)) {
-    return null
-  }
+function joint(u: int[], v: int[], point: int[], mut w: int[]): Field | null {
+  const c = curve()
   if (!inRange(u, c.n, 0) || !inRange(v, c.n, 0)) {
     return null
   }
   let f = field(c.p)
-  init(w, f, TABLE + 48)
+  f.publicP = true
+  init(w, f, GTABLE + 64)
+  const table = GENERATOR
+  for (let i = 0; i < 320; i += 1) w[GTABLE * 5 + i] = table[i]
   put(w, f, B, c.b)
-  if (!affine(w, f, TABLE, c, c.gx, c.gy) || !decode(w, f, TABLE + 24, c, point)) {
+  if (!decode(w, f, TABLE, c, point)) {
     return null
   }
-  f.publicP = prime(f)
   multiples(w, f, TABLE)
-  multiples(w, f, TABLE + 24)
-  const du = recode(u)
+  const du = windows(u, 7)
   const dv = recode(v)
   let top = 8 * u.length
-  while (top > 0 && digitAt(du, top) == 0 && digitAt(dv, top) == 0) {
+  while (top > 0 && du[top] == 0 && digitAt(dv, top) == 0) {
     top -= 1
   }
   copy(w, f, ACC + 1, ONE)
   let negated = false
   for (let i = top; i >= 0; i -= 1) {
-    jacobianDouble(w, f, ACC, ACC)
-    negated = accumulate(w, f, digitAt(du, i), TABLE, negated)
-    negated = accumulate(w, f, digitAt(dv, i), TABLE + 24, negated)
+    twice(w, ACC, ACC)
+    negated = fixed(w, f, du[i], negated)
+    negated = accumulate(w, f, digitAt(dv, i), TABLE, negated)
   }
   if (zero(w, f, ACC + 2)) {
     return null
   }
   return f
-}
-
-function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
-  let w: int[] = []
-  const f = joint(c, u, v, point, w)
-  if (f == null) return null
-  power(w, f, T0, ACC + 2, TABLE)
-  mul(w, f, T1, T0, T0)
-  mul(w, f, ACC, ACC, T1)
-  let out: int[] = []
-  encode(w, f, ACC, out)
-  return out
 }
 
 function exchange(secret: int[], point: int[], full: bool): int[] | null {
