@@ -26,16 +26,24 @@
 ;
 
 :rtstop
- !e @e #4 L [ rtlocation ] G #1040 + !p
+ !e @e #4 = #0 = [ rtlocation ] G #1040 + !p
  @e #1 = [
   #756f207865646e69 @p s #6e617220666f2074 @p #8 + s #a6567 @p #10 + v #13
  | @e #2 = [
   #666f20646c656966 @p s #a6c6c756e20 @p #8 + s #e
  | @e #3 = [
   #6e6f697369766964 @p s #6f72657a20796220 @p #8 + s #a @p #10 + c #11
+ | @e #5 = [
+  #20676e697373696d @p s #a79656b @p #8 + s #c
+ | @e #6 = [
+  #2061207865646e69 @p s #2061202c7473696c @p #8 + s #6f20676e69727473 @p #10 + s #a70616d20612072 @p #18 + s #20
+ | @e #7 = [
+  #652065676e616863 @p s #2073746e656d656c @p #8 + s #7865646e69207962 @p #10 + s #6e6920796c6e6f20 @p #18 + s #207473696c206120 @p #20 + s #70616d206120726f @p #28 + s #a @p #30 + s #31
+ | @e #8 = [
+  #646c656966206f6e @p s #206874676e656c20 @p #8 + s #20657a697320726f @p #10 + s #676e616863206f74 @p #18 + s #a65 @p #20 + s #22
  |
   #6d20666f2074756f @p s #a79726f6d65 @p #8 + s #e
- ] ] ] !n
+ ] ] ] ] ] ] ] !n
  #2 @p @n rtsend #46 rtstart
 ;
 
@@ -239,13 +247,31 @@
  @i @a rtvalue L #0 = [ #1 rtstop ]
 ;
 
+:rtentry
+ !k !m @m @k rtfind !i @i #0 = [ #5 rtstop ] @m rtdata @i #4 < + #8 -
+;
+
 :rtindex
- rtvalue !i !a @a @i rtcheck
+ !k !a @a #0 = [ #2 rtstop ]
+ @a q #5 = [ @a @k rtentry q R ]
+ @a q #2 = @a q #3 = ~ #0 = [ #6 rtstop ]
+ @k rtvalue !i @a @i rtcheck
  @a q #2 = [ @a rtdata @i + b rtbyte | @a rtdata @i #3 < + q ]
 ;
 
 :rtcharcode rtvalue !i !a @a @i rtcheck @a rtdata @i + b rtint ;
-:rtindexref rtvalue !i q rtunique !a @a @i rtcheck @a rtdata @i #3 < + ;
+
+:rtindexref
+ !k q rtunique !a @a #0 = [ #2 rtstop ]
+ @a q #5 = [ @a @k rtentry R ]
+ @a q #3 = #0 = [ #7 rtstop ]
+ @k rtvalue !i @a @i rtcheck @a rtdata @i #3 < +
+;
+
+:rtindexput
+ !k !r @r q !a @a [ @a q #5 = [ @a @k rtfind #0 = [ @a @k #0 rtset P ] ] ]
+ @r @k rtindexref
+;
 
 :rtfieldptr
  !k !a @a #0 = [ #2 rtstop ]
@@ -257,6 +283,16 @@
 
 :rtfield rtfieldptr q ;
 :rtfieldref !k q rtunique @k rtfieldptr ;
+
+:rtsize
+ !k !a @a [ @a q #4 = [ @a @k rtfield R ] ]
+ @a rtlen
+;
+
+:rtsizeref
+ !k !r @r q !a @a #0 = [ #2 rtstop ] @a q #4 = [ @r @k rtfieldref R ]
+ #8 rtstop
+;
 
 :rtfind
  !k !m @m rtvalue #0 = [ #0 R ] @m @k rtbucket q

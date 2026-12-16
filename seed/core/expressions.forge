@@ -63,13 +63,13 @@
  !r
  (
   #5b take [
-   G #68 + q !i expr #5d expect @i siteat @r [ &rtindexref | &rtindex ] mtrt
+   G #68 + q !i expr #5d expect @i siteat @r [ op #3d = [ &rtindexput | &rtindexref ] | &rtindex ] mtrt
   | #2e take [
    name !n @n q !k
    op #28 = [
     @r [ mtload #0 !r ] G #68 + q !i #0 arguments !c @i siteat @k method @c = #0 = [ #26 fail ] mtrt
    | @k #6874676e656c = @k #657a6973 = ~ [
-    @r [ mtload #0 !r ] site &rtlen mtrt
+    @n G - mtlit site @r [ &rtsizeref | &rtsize ] mtrt
    |
     @n G - mtlit site @r [ &rtfieldref | &rtfield ] mtrt
    ] ]
