@@ -41,9 +41,7 @@ function named(mut t: schema.Tree, mut b: schema.Table, id: int, callee: int): i
   const hidden = `[${tok}]`
   const params = ast.add(t, tag.PARAMS, "", tok, [ast.add(t, tag.PARAM, hidden, tok, [-1])])
   const made = ast.add(t, tag.ARROW, "", tok, [params, ast.makeCall(t, tok, callee, [ast.add(t, tag.NAME, hidden, tok, [])])])
-  while (b.byNode.length < t.nodes.length) {
-    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: 0 })
-  }
+  bindings.note(t, b)
   t.nodes[id].kids[1] = made
   return made
 }
@@ -152,8 +150,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.call(p, "rt_record.make", 2)
   for (let i = 0; i <= held.length; i += 1) {
     ilist.dup(p)
-    ilist.number(p, layout.FIELDS + 8 * i)
-    ilist.binary(p, "+")
+    copies.apply(p, "+", layout.FIELDS + 8 * i)
     if (i == 0) {
       ilist.func(p, ARROW + String(id))
     } else {
@@ -175,9 +172,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const args = ast.callArguments(t, id)
   emitexpr.value(t, b, p, callee)
   ilist.dup(p)
-  ilist.number(p, layout.FIELDS)
-  ilist.binary(p, "+")
-  ilist.read(p)
+  emitexpr.raw(p, layout.FIELDS)
   ilist.swap(p)
   for (let i = 0; i < args.length; i += 1) {
     emitexpr.value(t, b, p, args[i])
@@ -223,9 +218,7 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
   ilist.save(p, env)
   for (let i = 0; i < held.length; i += 1) {
     ilist.load(p, env)
-    ilist.number(p, layout.FIELDS + 8 + 8 * i)
-    ilist.binary(p, "+")
-    ilist.read(p)
+    emitexpr.raw(p, layout.FIELDS + 8 + 8 * i)
     if (t.nodes[held[i]].tag == tag.MUT_PARAM) {
       const cell = ilist.temp(p)
       ilist.save(p, cell)
