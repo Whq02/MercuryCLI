@@ -6,11 +6,16 @@ const CHAIN = 24
 const BASE = 32
 const END_TASK = 40
 const END_OPERATION = 48
+const MISSING = 56
 const SEED = 0x44524f4345525351
 const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
+const NAMED = 5
+const STORED = 1
+const INHERITED = 2
+const TYPED = 3
 
 function begin(h: int, args: int, program: int): int {
   const count = load(args + layout.LENGTH)
@@ -24,7 +29,7 @@ function begin(h: int, args: int, program: int): int {
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 56)
+    const j = rt_heap.alloc(h, 64)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
@@ -32,6 +37,7 @@ function begin(h: int, args: int, program: int): int {
     store(j + CHAIN, SEED)
     store(j + BASE, base)
     store(j + END_TASK, 0)
+    store(j + MISSING, 0)
     let size = 40
     for (let i = 2; i < count; i += 1) {
       size += span(load(words + i * 8))
@@ -44,7 +50,7 @@ function begin(h: int, args: int, program: int): int {
     for (let i = 2; i < count; i += 1) {
       at = put(h, at, load(words + i * 8))
     }
-    const past = take(j)
+    const past = take(h, j)
     if (past != 0) {
       if ((load(past) & 7) != HEAD || load(past + 16) != program) {
         return wrong()
@@ -66,7 +72,8 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
   const operation = word & 63
   const j = load(h + STATE)
   pendingEnd(h, j)
-  if ((word & layout.ENDS) != 0 && load(j + AT) == load(j + LIMIT)) {
+  if ((word & layout.ENDS) != 0 && settle(h, j) == 0 && load(j + AT) == load(j + LIMIT)) {
+    armed(j)
     const line = rt_door.perform(h, operation, a, b)
     if (line == 0) {
       store(j + END_TASK, task)
@@ -137,14 +144,14 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   store(ask + 16, task)
   store(ask + 24, operation)
   put(h, put(h, ask + 32, first), second)
-  const past = take(j)
+  const past = take(h, j)
   if (past == 0) {
     return append(h, j, ask, size, flush)
   }
   if (!same(past, ask, size)) {
     return wrong()
   }
-  const after = take(j)
+  const after = take(h, j)
   if (after != 0 && (load(after) & 7) == ANSWER) {
     return after
   }
@@ -172,7 +179,22 @@ function pair(h: int, b: int, refs: int): int {
   return list
 }
 
-function take(j: int): int {
+function take(h: int, j: int): int {
+  const frame = settle(h, j)
+  return frame == 0 ? 0 : pass(j, frame)
+}
+
+function settle(h: int, j: int): int {
+  let frame = read(j)
+  while (frame != 0 && (load(frame) & 7) == NAMED) {
+    restore(h, j, frame)
+    pass(j, frame)
+    frame = read(j)
+  }
+  return frame
+}
+
+function read(j: int): int {
   const at = load(j + AT)
   const room = load(j + LIMIT) - at
   if (room < 16) {
@@ -184,15 +206,44 @@ function take(j: int): int {
   if (seal != load(at + 8) || size < 24 || (size <= room && fold(seal, at + 16, last) != load(last))) {
     return damaged()
   }
-  if (size > room) {
-    return 0
+  return size > room ? 0 : at
+}
+
+function pass(j: int, frame: int): int {
+  store(j + AT, edge(frame) + 8)
+  store(j + CHAIN, load(edge(frame)))
+  return frame
+}
+
+function named(h: int, source: int, name: int, value: int): int {
+  const j = load(h + STATE)
+  if (value > 0 && load(value + layout.LENGTH) > 0 && rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
+    const size = 32 + span(name)
+    const frame = rt_heap.alloc(h, size)
+    store(frame, size + NAMED)
+    store(frame + 16, source)
+    put(h, frame + 24, name)
+    append(h, j, frame, size, 1)
   }
-  store(j + AT, at + size)
-  store(j + CHAIN, load(last))
-  return at
+  return value
+}
+
+function restore(h: int, j: int, frame: int): int {
+  const source = load(frame + 16)
+  const name = get(h, frame + 24, edge(frame))
+  const value = name == 0 ? 0 : source == STORED ? rt_secrets.get(h, name) : source == INHERITED ? rt_secrets.env(h, name) : 0
+  if (value <= 0) {
+    store(j + MISSING, 1)
+  }
+  return value
+}
+
+function armed(j: int): int {
+  return load(j + MISSING) == 0 ? 0 : stop(0x203a64726f636572, 0x6d20746572636573, 0xa676e69737369, 23)
 }
 
 function append(h: int, j: int, frame: int, size: int, flush: int): int {
+  armed(j)
   const fd = load(j + FD)
   const at = load(j + AT)
   const last = frame + size - 8

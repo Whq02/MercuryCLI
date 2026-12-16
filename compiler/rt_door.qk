@@ -71,7 +71,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 24:
       return rt_screen.line(h)
     case 25:
-      return rt_codec.issue(h, rt_screen.secret(h))
+      return rt_journal.named(h, rt_journal.TYPED, 0, rt_codec.issue(h, rt_screen.secret(h)))
     case 34:
       return rt_os.roots(h, a)
     case 35:
