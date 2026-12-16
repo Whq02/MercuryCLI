@@ -137,8 +137,9 @@ function next(mut c: Connection): int[] uses clock, network {
   let r = c.http
   let stream = c.stream
   const shown = c.status
+  const flowing = shown != "" && httpwire.streaming(r)
   while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
-    const left = remaining(c, clock.now())
+    const left = remaining(c, flowing, clock.now())
     if (left <= 0) {
       stop(c, 0, "timeout", `${c.host} timed out before the response completed`)
     } else {
@@ -155,9 +156,9 @@ function next(mut c: Connection): int[] uses clock, network {
   return body
 }
 
-function remaining(c: Connection, now: int): int {
+function remaining(c: Connection, flowing: bool, now: int): int {
   const elapsed = now > c.began ? now - c.began : 0
-  const left = c.status == "" ? c.silence - elapsed : c.silence
+  const left = flowing ? c.silence : c.silence - elapsed
   if (c.deadline == 0) {
     return left
   }
