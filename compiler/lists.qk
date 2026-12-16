@@ -57,19 +57,37 @@ function bounds(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = t.nodes[t.nodes[id].kids[0]].kids[0]
   const args = ast.callArguments(t, id)
-  if (args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY) {
-    emitwrite.mutable(t, b, p, list)
-    add(t, b, p, typekey.base(t.nodes[list].ty), args[0])
-    return
+  const single = args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY
+  const taken = emitwrite.ahead(t, b, p, list, args)
+  const held = ilist.temp(p)
+  if (taken >= 0) {
+    pushed(t, b, p, list, args, single)
+    ilist.save(p, held)
   }
-  ilist.heap(p)
-  emitwrite.mutable(t, b, p, list)
-  if (args.length == 1) {
+  if (!single) {
+    ilist.heap(p)
+  }
+  emitwrite.mutable(t, b, p, list, taken)
+  if (taken >= 0) {
+    ilist.load(p, held)
+  } else {
+    pushed(t, b, p, list, args, single)
+  }
+  if (single) {
+    ilist.heap(p)
+  }
+  ilist.call(p, single ? "rt_list.add" : "rt_list.extend", 3)
+}
+
+function pushed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, list: int, args: int[], single: bool) {
+  const ty = typekey.base(t.nodes[list].ty)
+  if (single) {
+    item(t, b, p, ty, args[0])
+  } else if (args.length == 1) {
     emitexpr.value(t, b, p, t.nodes[args[0]].kids[0])
   } else {
-    gather(t, b, p, typekey.base(t.nodes[list].ty), args)
+    gather(t, b, p, ty, args)
   }
-  ilist.call(p, "rt_list.extend", 3)
 }
 
 function joined(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

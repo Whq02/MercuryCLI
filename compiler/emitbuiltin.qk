@@ -20,10 +20,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.number(p, typekey.scalar(typekey.value(held(t, id))) ? 1 : 0)
       runtime(p, "rt_lookup", "get", 4)
     case builtin.SET:
-      ilist.heap(p)
-      emitwrite.mutable(t, b, p, receiver(t, id))
-      operands(t, b, p, id)
-      runtime(p, "rt_map", "set", 4)
+      written(t, b, p, id, "set")
     case builtin.CODE:
       subject(t, b, p, id)
       operands(t, b, p, id)
@@ -178,10 +175,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.RANGE:
       traverse.range(t, b, p, id)
     case builtin.DELETE:
-      ilist.heap(p)
-      emitwrite.mutable(t, b, p, receiver(t, id))
-      operands(t, b, p, id)
-      runtime(p, "rt_map", "erase", 3)
+      written(t, b, p, id, "erase")
     case builtin.VALUES:
       ilist.heap(p)
       subject(t, b, p, id)
@@ -200,13 +194,36 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
+function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, verb: string) {
+  const args = ast.callArguments(t, id)
+  const taken = emitwrite.ahead(t, b, p, receiver(t, id), args)
+  const held = p.slots
+  if (taken >= 0) {
+    p.slots += args.length
+    for (let i = 0; i < args.length; i += 1) {
+      emitexpr.value(t, b, p, args[i])
+      ilist.save(p, held + i)
+    }
+  }
+  ilist.heap(p)
+  emitwrite.mutable(t, b, p, receiver(t, id), taken)
+  for (let i = 0; i < args.length; i += 1) {
+    if (taken >= 0) {
+      ilist.load(p, held + i)
+    } else {
+      emitexpr.value(t, b, p, args[i])
+    }
+  }
+  runtime(p, "rt_map", verb, args.length + 2)
+}
+
 function receiver(t: schema.Tree, id: int): int {
   return t.nodes[t.nodes[id].kids[0]].kids[0]
 }
 
 function pop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, boxed: bool) {
   ilist.heap(p)
-  emitwrite.mutable(t, b, p, receiver(t, id))
+  emitwrite.mutable(t, b, p, receiver(t, id), -1)
   ilist.number(p, boxed ? 1 : 0)
   runtime(p, "rt_list", "pop", 3)
 }
@@ -272,17 +289,20 @@ function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function sort(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const list = receiver(t, id)
   const owned = emitcall.root(t, b, list) >= 0 ? 1 : 0
+  const args = ast.callArguments(t, id)
+  const taken = owned == 1 ? emitwrite.ahead(t, b, p, list, args) : -1
   ilist.heap(p)
-  if (ast.callArguments(t, id).length == 0) {
+  if (owned == 0) {
+    subject(t, b, p, id)
+  }
+  if (args.length == 0) {
     ilist.number(p, 0)
   }
   operands(t, b, p, id)
   if (owned == 1) {
-    emitwrite.mutable(t, b, p, list)
-  } else {
-    subject(t, b, p, id)
+    emitwrite.mutable(t, b, p, list, taken)
+    ilist.swap(p)
   }
-  ilist.swap(p)
   ilist.number(p, owned)
   runtime(p, "rt_sequence", "sort", 4)
 }

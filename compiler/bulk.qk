@@ -14,7 +14,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
   emitexpr.value(t, b, p, source)
   ilist.save(p, held)
   ilist.heap(p)
-  emitwrite.mutable(t, b, p, receiver)
+  emitwrite.mutable(t, b, p, receiver, -1)
   ilist.load(p, held)
   ilist.call(p, typekey.named("rt_list", each ? "extend" : "codes"), 3)
   ilist.drop(p)
