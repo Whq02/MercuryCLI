@@ -2,31 +2,33 @@ function verify(point: int[], digest: int[], signature: int[]): bool {
   return ecdsa(p256.curve(), point, digest, signature)
 }
 
-function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[]): bool {
+type Coefficients = { u: int[], v: int[], r: int[] }
+
+function coefficients(curve: p256.Curve, digest: int[], signature: int[]): Coefficients | null {
   const n = curve.n
   let bits = 0
   for (const octet of digest) {
     bits = bits | octet
   }
   if ((digest.length != 32 && digest.length != 48) || bits >> 8 != 0 || !p256.normalized(n)) {
-    return false
+    return null
   }
   const pair = der.read(signature, 0, signature.length)
   if (pair == null || pair.tag != 0x30 || pair.end != signature.length) {
-    return false
+    return null
   }
   const first = der.read(signature, pair.start, pair.end)
   if (first == null) {
-    return false
+    return null
   }
   const second = der.read(signature, first.end, pair.end)
   if (second == null || second.end != pair.end) {
-    return false
+    return null
   }
   const r = scalar(signature, first, n)
   const s = scalar(signature, second, n)
   if (r == null || s == null) {
-    return false
+    return null
   }
   const f = p256.field(n)
   let w: int[] = []
@@ -41,8 +43,16 @@ function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[])
   p256.encode(w, f, p256.T0, u)
   let v: int[] = []
   p256.encode(w, f, p256.T2, v)
+  return { u, v, r }
+}
+
+function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[]): bool {
+  const values = coefficients(curve, digest, signature)
+  if (values == null) return false
+  const r = values.r
+  const n = curve.n
   let pair: int[] = []
-  const field = p256.joint(curve, u, v, point, pair)
+  const field = p256.joint(curve, values.u, values.v, point, pair)
   if (field == null || !p256.inRange(r, curve.p, 0)) return false
   p256.mul(pair, field, p256.T0, p256.ACC + 2, p256.ACC + 2)
   if (equalX(pair, field, r)) return true
