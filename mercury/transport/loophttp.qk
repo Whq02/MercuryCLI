@@ -2,8 +2,8 @@ type Connection = {
   fd: int,
   host: string,
   idle: int,
+  began: int,
   deadline: int,
-  totalDeadline: int,
   http: httpwire.Response,
   stream: events.Stream,
   status: string,
@@ -25,8 +25,8 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     fd: -1,
     host: `${HOST}:${port}`,
     idle: limit,
-    deadline: clock.now() + limit,
-    totalDeadline: 0,
+    began: clock.now(),
+    deadline: 0,
     http: httpwire.start(),
     stream: events.start(),
     status: "",
@@ -44,7 +44,7 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     stop(c, "invalid HTTP request")
     return c
   }
-  const left = c.deadline - clock.now()
+  const left = c.began + c.idle - clock.now()
   try {
     c.fd = network.open(HOST, port, left < CAP ? left : CAP)
     network.send(c.fd, message)
@@ -66,9 +66,9 @@ function next(mut c: Connection): int[] uses clock, network {
   const shown = c.status
   while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
     const now = clock.now()
-    const left = c.totalDeadline < now ? 0 : c.totalDeadline - now
-    let wait = r.status == "" ? c.deadline - now : c.idle
-    if (c.totalDeadline != 0 && left < wait) {
+    const left = c.deadline < now ? 0 : c.deadline - now
+    let wait = r.status == "" ? c.began + c.idle - now : c.idle
+    if (c.deadline != 0 && left < wait) {
       wait = left
     }
     let wire: int[] = []
