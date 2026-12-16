@@ -44,12 +44,12 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     stop(c, "invalid HTTP request")
     return c
   }
-  const left = c.began + c.idle - clock.now()
+  const until = c.began + (c.idle < CAP ? c.idle : CAP)
   try {
-    c.fd = network.open(HOST, port, left < CAP ? left : CAP)
-    network.send(c.fd, message)
+    c.fd = network.open(HOST, port, until - clock.now())
+    network.send(c.fd, message, until - clock.now())
   } catch (e: network.TimedOut) {
-    stop(c, `connecting to ${c.host} timed out`)
+    stop(c, `${c.host} timed out before the request was sent`)
   } catch (e: network.Unreachable) {
     stop(c, `${c.host} is unreachable`)
   } catch (e: network.Closed) {
