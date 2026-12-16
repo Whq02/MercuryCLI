@@ -184,6 +184,7 @@ function search(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, w
 function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op: int) {
   const args = ast.callArguments(t, id)
   const raiser = needs.raiser(b.byNode[id].target)
+  const shows = needs.doorFor(b.byNode[id].target) == "screen"
   const subject = raiser == "" ? -1 : ilist.temp(p)
   const limit = args.length == 3 ? ilist.temp(p) : -1
   ilist.heap(p)
@@ -192,7 +193,11 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op:
     if (i == 1 && limit >= 0) {
       ilist.heap(p)
     }
-    emitexpr.value(t, b, p, args[i])
+    if (shows) {
+      emitexpr.shown(t, b, p, args[i])
+    } else {
+      emitexpr.value(t, b, p, args[i])
+    }
     if (i == 0 && subject >= 0) {
       ilist.dup(p)
       ilist.save(p, subject)

@@ -56,13 +56,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
           ilist.heap(p)
           ilist.swap(p)
         }
-        emitexpr.value(t, b, p, part)
-        const shown = b.byNode[part].ty
-        if (typekey.scalar(shown)) {
-          ilist.heap(p)
-          ilist.swap(p)
-          ilist.call(p, typekey.named("rt_num", shown == typekey.INT ? "text" : "boolean"), 2)
-        }
+        emitexpr.shown(t, b, p, part)
         if (joined) {
           ilist.call(p, typekey.named("rt_text", "join"), 3)
         }

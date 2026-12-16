@@ -75,9 +75,9 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
     case "files.roots":
       return apply(t, b, s, id, op, [typekey.list(typekey.list(typekey.INT))], builtin.ROOTS, typekey.optional(typekey.list(typekey.list(typekey.INT))))
     case "screen.print":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
+      return shown(t, b, s, id, op, builtin.PRINT)
     case "screen.error":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.ERROR, typekey.VOID)
+      return shown(t, b, s, id, op, builtin.ERROR)
     case "network.open":
       return apply(t, b, s, id, op, [typekey.STRING, typekey.INT, typekey.INT], builtin.OPEN, typekey.INT)
     case "network.send":
@@ -91,7 +91,7 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
     case "clock.sleep":
       return apply(t, b, s, id, op, [typekey.INT], builtin.SLEEP, typekey.VOID)
     case "screen.write":
-      return apply(t, b, s, id, op, [typekey.STRING], builtin.SHOW, typekey.VOID)
+      return shown(t, b, s, id, op, builtin.SHOW)
     case "screen.readLine":
       return apply(t, b, s, id, op, [], builtin.LINE, typekey.optional(typekey.STRING))
     case "screen.isTerminal":
@@ -209,4 +209,14 @@ function apply(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     expressions.infer(t, b, s, args[i], wants[i])
   }
   return result
+}
+
+function shown(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, target: string): string {
+  const args = ast.callArguments(t, id)
+  if (args.length != 1) {
+    return apply(t, b, s, id, name, [typekey.STRING], target, typekey.VOID)
+  }
+  b.byNode[id].target = target
+  expressions.shown(t, b, s, args[0], "write")
+  return typekey.VOID
 }

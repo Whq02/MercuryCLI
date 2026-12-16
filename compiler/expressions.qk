@@ -32,10 +32,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     case tag.TEMPLATE:
       actual = typekey.STRING
       for (const part of ast.templateParts(t, id)) {
-        const ty = infer(t, b, s, part, "")
-        if (typekey.plain(t, b, ty) != typekey.STRING && !typekey.scalar(ty)) {
-          diag.reject(t, b, part, `interpolate a string, int or bool, not ${ty}`)
-        }
+        shown(t, b, s, part, "interpolate")
       }
     case tag.UNARY:
       if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
@@ -198,4 +195,11 @@ function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   }
   diag.reject(t, b, id, `index a list or a string, not ${ty}`)
   return ""
+}
+
+function shown(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, verb: string) {
+  const ty = infer(t, b, s, id, "")
+  if (typekey.plain(t, b, ty) != typekey.STRING && !typekey.scalar(ty)) {
+    diag.reject(t, b, id, `${verb} a string, int or bool, not ${ty}`)
+  }
 }
