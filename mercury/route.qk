@@ -91,7 +91,9 @@ function bare(family: string, model: string): string {
 }
 
 function local(wire: string, model: string, port: int): Target | null {
-  const path = wire == "anthropic" ? "/v1/messages" : wire == "completions" ? "/v1/chat/completions" : wire == "responses" ? "/v1/responses" : wire == "ollamachat" ? "/api/chat" : ""
+  const path = wire == "anthropic" ? "/v1/messages" : wire == "completions" ? "/v1/chat/completions" : wire == "responses" ? "/v1/responses" :
+    wire == "ollamachat" ? "/api/chat" : wire == "generatecontent" ? `/v1beta/models/${percent.encode(model)}:streamGenerateContent?alt=sse` :
+    wire == "interactions" ? "/v1beta/interactions" : wire == "connectwire" ? "/exa.api_server_pb.ApiServerService/GetChatMessage" : wire == "kirowire" ? "/" : ""
   if (path == "" || model == "" || port < 1 || port > 65535) {
     return null
   }
