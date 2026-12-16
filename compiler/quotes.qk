@@ -2,7 +2,7 @@ const HEX = "0123456789abcdef0123456789ABCDEF"
 const NAMED = "ntr0bf\\\"'`$"
 const BYTES = "\n\t\r\0\x08\x0c\\\"'`$"
 
-function quoted(mut t: schema.Tree, mut l: schema.Scan) {
+function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
   const close = l.src[l.pos]
   let at = l.pos
   let line = l.line
@@ -13,7 +13,9 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan) {
   while (t.error == "") {
     const c = l.pos < l.src.length ? l.src[l.pos] : ""
     const open = c == "$" && close == "`" && l.pos + 1 < l.src.length && l.src[l.pos + 1] == "{"
-    if (c == "") {
+    if (c == "" && nested) {
+      return
+    } else if (c == "") {
       stop(t, l, at, line, "end the text with " + close)
     } else if (c == close || open) {
       out = out + l.src.slice(run, l.pos)
@@ -42,10 +44,6 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan) {
       l.pos += 1
     }
   }
-}
-
-function template(mut t: schema.Tree, mut l: schema.Scan) {
-  quoted(t, l)
 }
 
 function escape(mut t: schema.Tree, mut l: schema.Scan): string {

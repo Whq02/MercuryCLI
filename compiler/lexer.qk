@@ -9,7 +9,8 @@ function scan(mut t: schema.Tree, unit: int) {
 
 function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
   const src = l.src
-  const open = t.tokens.length - 1
+  const open = l.pos - 2
+  const line = l.line
   let pos = l.pos
   let depth = 0
   while (pos < src.length) {
@@ -20,11 +21,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
       l.line += 1
     } else if (c == 34 || c == 39 || c == 96) {
       l.pos = start
-      if (c == 96) {
-        quotes.template(t, l)
-      } else {
-        quotes.quoted(t, l)
-      }
+      quotes.quoted(t, l, interpolation)
       if (t.error != "") {
         return
       }
@@ -54,7 +51,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
   }
   l.pos = pos
   if (interpolation) {
-    diag.bad(t, open, "close the interpolation with }")
+    quotes.stop(t, l, open, line, "close the interpolation with }")
   }
 }
 
