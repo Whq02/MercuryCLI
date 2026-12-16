@@ -1,4 +1,4 @@
-const USAGE = "usage: mercury local RECORD WIRE MODEL PORT"
+const USAGE = "usage: mercury [--secrets DIR] local RECORD [WIRE] MODEL PORT"
 
 function number(text: string): int {
   if (text.length == 0 || text.length > 5) {
@@ -15,20 +15,37 @@ function number(text: string): int {
   return value
 }
 
+function endpoint(args: string[], at: int): route.Target | null {
+  const port = number(args[args.length - 1])
+  if (args.length == at + 5) {
+    return route.local(args[at + 2], args[at + 3], port)
+  }
+  const selected = route.pick(args[at + 2])
+  if (selected == null) {
+    return null
+  }
+  return route.local(selected.wire, selected.model, port)
+}
+
 function main(args: string[]): int uses files, screen, network, shell, clock, random {
   const at = args.length >= 2 && args[0] == "--secrets" && args[1] != "" ? 2 : 0
   if (args.length == at + 1 && (args[at] == "--help" || args[at] == "-h")) {
     screen.print(USAGE)
+    screen.print("Omit WIRE to use a registered model's protocol on loopback.")
     screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
     return 0
   }
-  if (args.length != at + 5 || args[at] != "local" || args[at + 1] == "") {
+  if ((args.length != at + 4 && args.length != at + 5) || args[at] != "local" || args[at + 1] == "") {
     screen.error(USAGE)
     return 2
   }
-  const target = route.local(args[at + 2], args[at + 3], number(args[at + 4]))
+  const target = endpoint(args, at)
   if (target == null) {
-    screen.error("Invalid local provider or port.")
+    if (args.length == at + 4 && route.knownFamily(args[at + 2])) {
+      screen.error("Expected a model, not a provider. Use FAMILY/MODEL or supply WIRE MODEL.")
+    } else {
+      screen.error("Unknown model or invalid local endpoint. Specify WIRE for an unregistered model.")
+    }
     return 2
   }
   const session = spawn chat.run(target) record args[at + 1]
