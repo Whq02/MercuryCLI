@@ -143,7 +143,7 @@ function read(h: int, linux: int, dir: int, name: int): int {
   if (fd < 0) {
     return fd == -3 ? 0 : fd
   }
-  const size = check(h, linux, fd, 0x8000)
+  const size = judged(h, linux, fd, 0x8000)
   const text = size < 0 ? size : contents(h, fd, size)
   rt_os.close(fd)
   return text
@@ -190,7 +190,7 @@ function opened(h: int, linux: int, dir: int, name: int): int {
   if (fd < 0) {
     return fd == -3 && rt_safeopen.vaulted(h) ? -1 : fd
   }
-  const kind = check(h, linux, fd, 0x4000)
+  const kind = judged(h, linux, fd, 0x4000)
   if (kind < 0 || !rt_safeopen.kept(h, linux, fd)) {
     rt_os.close(fd)
     return kind < 0 ? kind : -1
@@ -204,6 +204,21 @@ function open(linux: int, at: int, path: int, flags: int): int {
     return fd
   }
   return fd == -2 ? -3 : fd == (linux == 0 ? -62 : -40) ? -1 : -2
+}
+
+function judged(h: int, linux: int, fd: int, kind: int): int {
+  const size = check(h, linux, fd, kind)
+  const place = size == -1 ? ownerless(h, linux, fd) : 0
+  if (place > 0) {
+    tell(literal("secrets: the store is on "))
+    tell(place)
+    tell(literal(", which keeps no owners; give --secrets a folder elsewhere\n"))
+  }
+  return size
+}
+
+function tell(text: int): int {
+  return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
 }
 
 function check(h: int, linux: int, fd: int, kind: int): int {
@@ -222,14 +237,20 @@ function check(h: int, linux: int, fd: int, kind: int): int {
 }
 
 function owned(h: int, linux: int, fd: int): int {
-  if (linux != 0) {
-    return 0
-  }
+  const place = ownerless(h, linux, fd)
+  return place > 0 ? -1 : place
+}
+
+function ownerless(h: int, linux: int, fd: int): int {
   const facts = rt_heap.alloc(h, 2168)
-  if (call(0, 346, 0, fd, facts, 0, 0, 0) < 0) {
+  if (call(linux, 346, 0x2c008a, fd, facts, 0, 0, 0) < 0) {
     return -2
   }
-  return (load(facts + 64) & 0x200000) == 0 ? 0 : -1
+  if (linux == 0) {
+    return (load(facts + 64) & 0x200000) == 0 ? 0 : literal("a noowners volume")
+  }
+  const kind = load(facts)
+  return kind == 0x6a656a63 ? literal("fakeowner") : kind == 0x65735546 ? literal("FUSE") : kind == 0x1021997 ? literal("9p") : kind == 0x4d44 ? literal("FAT") : kind == 0x2011bab0 ? literal("exFAT") : 0
 }
 
 function contents(h: int, fd: int, size: int): int {
@@ -306,7 +327,7 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   if (fd < 0) {
     return -2
   }
-  const fresh = check(h, linux, fd, 0x8000)
+  const fresh = judged(h, linux, fd, 0x8000)
   const sent = fresh < 0 ? fresh : rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
   const synced = sent < 0 ? sent : flush(linux, fd)
   const closed = rt_os.close(fd)
