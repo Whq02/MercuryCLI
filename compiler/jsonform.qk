@@ -54,7 +54,7 @@ function make(mut t: schema.Tree, mut b: schema.Table, ty: string): int {
 function prepare(mut t: schema.Tree, id: int) {
   const kind = t.nodes[id].tag
   const kids = t.nodes[id].kids
-  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT) {
+  if (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[id].text == "") {
     for (const kid of kids) {
       if (kind == tag.RECORD_LIT) {
         prepare(t, t.nodes[kid].kids[0])
@@ -81,7 +81,7 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const value = kids[kids.length - 1]
   const kind = t.nodes[value].tag
-  if (!item && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.TERNARY || kind == tag.MAP_LIT)) {
+  if (!item && (kind == tag.LIST_LIT || kind == tag.RECORD_LIT && t.nodes[value].text == "" || kind == tag.TERNARY || kind == tag.MAP_LIT)) {
     prepare(t, value)
     return ""
   }

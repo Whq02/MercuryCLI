@@ -199,6 +199,15 @@ function items(mut t: schema.Tree, close: int, first: int): int[] {
   return found
 }
 
+function spelled(t: schema.Tree, id: int): string {
+  const kind = t.nodes[id].tag
+  if (kind == tag.NAME) {
+    return t.nodes[id].text
+  }
+  const inner = kind == tag.MEMBER ? spelled(t, t.nodes[id].kids[0]) : ""
+  return inner == "" ? "" : inner + "." + t.nodes[id].text
+}
+
 function entry(mut t: schema.Tree): int {
   const label = syntax.text(t)
   const quoted = syntax.kind(t) == tokenkind.STRING

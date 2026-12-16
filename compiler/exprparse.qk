@@ -77,6 +77,14 @@ function expr(mut t: schema.Tree, floor: int): int {
       suffix = op
       continue
     }
+    const typed = op == lex.LC && suffix != 0 && !syntax.fresh(t) ? atoms.spelled(t, left) : ""
+    if (typed != "") {
+      syntax.advance(t, 1)
+      const entries = atoms.items(t, lex.RC, -1)
+      left = ast.put(t, tag.RECORD_LIT, typed, -1, site, entries)
+      suffix = op
+      continue
+    }
     if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && (t.sites[tok + 1] & 7) == tokenkind.ID) {
       syntax.advance(t, 1)
       const named = t.cursor

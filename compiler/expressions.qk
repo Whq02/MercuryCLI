@@ -47,7 +47,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.INDEX:
       actual = indexed(t, b, s, id)
     case tag.RECORD_LIT:
-      actual = records.literal(t, b, s, id, expected)
+      const named = t.nodes[id].text == "" ? expected : typekey.qualify(t, b, id, s.module, t.nodes[id].text)
+      actual = named == "" && t.nodes[id].text != "" ? "" : records.literal(t, b, s, id, named)
     case tag.INTEGER:
       actual = typekey.INT
     case tag.FLOAT_LIT:

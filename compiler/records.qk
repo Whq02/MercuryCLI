@@ -9,7 +9,7 @@ function initial(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
 
 function mapped(t: schema.Tree, id: int): bool {
   const entries = t.nodes[id].kids
-  return t.nodes[id].tag == tag.RECORD_LIT && entries.length > 0 && (t.nodes[entries[0]].tok & 7) != tokenkind.PUNCT
+  return t.nodes[id].tag == tag.RECORD_LIT && t.nodes[id].text == "" && entries.length > 0 && (t.nodes[entries[0]].tok & 7) != tokenkind.PUNCT
 }
 
 function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {

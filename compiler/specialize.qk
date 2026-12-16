@@ -523,7 +523,7 @@ function bind(mut t: schema.Tree, mut b: schema.Table, site: int, name: string, 
 
 function loose(t: schema.Tree, id: int): bool {
   const kind = t.nodes[id].tag
-  return kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.NONE_LIT || kind == tag.ARROW || kind == tag.LIST_LIT && t.nodes[id].kids.length == 0
+  return kind == tag.RECORD_LIT && t.nodes[id].text == "" || kind == tag.MAP_LIT || kind == tag.NONE_LIT || kind == tag.ARROW || kind == tag.LIST_LIT && t.nodes[id].kids.length == 0
 }
 
 function ordered(items: string[]): string[] {
