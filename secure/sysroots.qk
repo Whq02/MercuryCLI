@@ -181,7 +181,7 @@ function prepared(text: string, names: string[]): int[][] {
       if (length < 60 || length > size - offset || data > length - 60 || data > MAX_CERT) {
         return []
       }
-      if (names.length > 0 && unrelated(text, at + 60, at + 60 + data, names)) {
+      if (names.length > 0 && !candidate(text, at + 60, at + 60 + data, names)) {
         continue
       }
       const cert = text.slice(at + 60, at + 60 + data).bytes()
@@ -220,92 +220,19 @@ function inside(s: string, at: int): int {
   return n < 128 ? at + 2 : at + n - 126
 }
 
-function octets(s: string, at: int, end: int): bool {
-  if (through(s, at, end, 0x03) != end) { return false }
-  const start = inside(s, at)
-  return start < end && s.charCodeAt(start) == 0
-}
-
-function section(s: string, start: int, last: int, depth: int): bool {
-  if (start < 0 || last < 0 || last > s.length || last - start > MAX_CERT) { return derSection(s, start, last, depth) }
-  let at = start
-  while (at < last) {
-    if (depth == 0 || last - at < 2) { return false }
-    const tag = s.charCodeAt(at)
-    const n = s.charCodeAt(at + 1)
-    const end = n < 128 ? at + 2 + n : through(s, at, last, tag)
-    if (end < 0 || end > last) { return false }
-    const p = n < 128 ? at + 2 : inside(s, at)
-    if (tag == 0x30 || tag == 0x31 || tag == 0xa0 || tag == 0xa3) {
-      if (tag == 0x31 && through(s, p, end, 0x30) != end) { return derSection(s, at, last, depth) }
-      if (!section(s, p, end, depth - 1)) { return false }
-    } else if (tag == 6 && n <= 9) {
-      let prev = 0
-      for (let i = p; i < end; i += 1) {
-        const c = s.charCodeAt(i)
-        if (c == 128 && prev < 128) { return false }
-        prev = c
-      }
-      if (n == 0 || prev >= 128) { return false }
-    } else if (tag == 0x13 || tag == 0x0c) {
-      for (let i = p; i < end; i += 1) {
-        const c = s.charCodeAt(i)
-        const letter = c | 32
-        if (tag == 0x0c ? c >= 128 : !(letter >= 97 && letter <= 122) && !(c >= 48 && c <= 57) && c != 32 && !(c >= 44 && c <= 46)) {
-          return derSection(s, at, last, depth)
-        }
-      }
-    } else if (tag == 0x17 || tag == 0x18) {
-      if (n != (tag == 0x17 ? 13 : 15) || s.charCodeAt(end - 1) != 90) { return false }
-      for (let i = p; i < end - 1; i += 1) {
-        const c = s.charCodeAt(i)
-        if (c < 48 || c > 57) { return false }
-      }
-    } else if (tag == 2) {
-      if (n == 0) { return false }
-      if (n > 1) {
-        const sign = (s.charCodeAt(p) << 1) | (s.charCodeAt(p + 1) >> 7)
-        if (sign == 0 || sign == 511) { return false }
-      }
-    } else if (tag != 4 && !(tag == 5 && n == 0) && !(tag == 1 && n == 1 && s.charCodeAt(p) == 255)) {
-      return derSection(s, at, last, depth)
-    }
-    at = end
-  }
-  return true
-}
-
-function derSection(s: string, at: int, last: int, depth: int): bool {
-  const bytes = s.slice(at, last).bytes()
-  let at = 0
-  while (at < bytes.length) {
-    at = der.span(bytes, at, bytes.length, depth)
-    if (at < 0) { return false }
-  }
-  return true
-}
-
-function unrelated(s: string, at: int, end: int, names: string[]): bool {
-  if (through(s, at, end, 0x30) != end) { return false }
+function candidate(s: string, at: int, end: int, names: string[]): bool {
+  if (through(s, at, end, 0x30) != end) { return true }
   const tbs = inside(s, at)
   const body = through(s, tbs, end, 0x30)
-  if (body < 0) { return false }
-  const start = inside(s, tbs)
-  const serial = through(s, start, body, 0xa0)
-  const scheme = through(s, serial, body, 0x02)
-  const nameAt = through(s, scheme, body, 0x30)
-  const dates = through(s, nameAt, body, 0x30)
-  const subject = through(s, dates, body, 0x30)
-  if (subject < 0) { return false }
-  const key = subject + dates - nameAt
-  const sig = body + nameAt - scheme
-  const tail = through(s, key, body, 0x30)
-  if (tail < 0 || !octets(s, sig, end)) { return false }
-  const alg = inside(s, key)
-  const bits = through(s, alg, tail, 0x30)
-  if (bits < 0 || !octets(s, bits, tail)) { return false }
-  const name = s.slice(nameAt, dates)
-  return !names.includes(name) && name == s.slice(subject, key) && s.slice(scheme, nameAt) == s.slice(body, sig) && section(s, start, subject, der.DEPTH - 2) && section(s, alg, bits, der.DEPTH - 3) && section(s, tail, body, der.DEPTH - 2)
+  if (body < 0) { return true }
+  let p = inside(s, tbs)
+  if (p < body && s.charCodeAt(p) == 0xa0) {
+    p = through(s, p, body, 0xa0)
+  }
+  p = through(s, through(s, through(s, through(s, p, body, 0x02), body, 0x30), body, 0x30), body, 0x30)
+  if (p < 0 || body - p < 2) { return true }
+  const last = through(s, p, body, s.charCodeAt(p))
+  return last < 0 || names.includes(s.slice(p, last))
 }
 
 function word(text: string, at: int): int {
