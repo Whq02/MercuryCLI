@@ -1,7 +1,22 @@
 function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
   const each = t.nodes[id].tag == tag.FOR_OF
-  const call = pushed(t, each ? t.nodes[id].kids[1] : t.nodes[id].kids[3])
-  if (call < 0) {
+  const body = t.nodes[id].kids[each ? 1 : 3]
+  let statement = body
+  if (t.nodes[body].tag == tag.BLOCK) {
+    const statements = t.nodes[body].kids
+    if (statements.length != 1) {
+      return false
+    }
+    statement = statements[0]
+  }
+  if (!each && t.nodes[statement].tag == tag.ASSIGN && t.nodes[statement].text == "=") {
+    return update(t, b, p, id, statement)
+  }
+  if (t.nodes[statement].tag != tag.CALL_STMT) {
+    return false
+  }
+  const call = t.nodes[statement].kids[0]
+  if (t.nodes[call].tag != tag.CALL || t.nodes[call].target != builtin.PUSH || ast.callArguments(t, call).length != 1) {
     return false
   }
   const receiver = emitbuiltin.receiver(t, call)
@@ -35,20 +50,12 @@ function items(t: schema.Tree, id: int, call: int): int {
 }
 
 function codes(t: schema.Tree, id: int, call: int): int {
+  const bound = limit(t, id, "0")
   const init = t.nodes[id].kids[0]
-  const condition = t.nodes[id].kids[1]
-  const step = t.nodes[id].kids[2]
   const into = t.nodes[emitbuiltin.receiver(t, call)].ty
-  if (init == -1 || condition == -1 || step == -1 || t.nodes[init].tag != tag.LET_DECL || !integer(t, t.nodes[init].kids[1], "0") || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
+  if (bound < 0 || typekey.form(into) != typekey.LIST || typekey.element(into) != typekey.INT) {
     return -1
   }
-  if (t.nodes[step].tag != tag.ASSIGN || t.nodes[step].text != "+=" || !named(t, t.nodes[step].kids[0], init) || !integer(t, t.nodes[step].kids[1], "1")) {
-    return -1
-  }
-  if (t.nodes[condition].tag != tag.BINARY || t.nodes[condition].text != "<" || !named(t, t.nodes[condition].kids[0], init)) {
-    return -1
-  }
-  const bound = t.nodes[condition].kids[1]
   const code = ast.callArguments(t, call)[0]
   if (t.nodes[bound].tag != tag.MEMBER || t.nodes[bound].target != builtin.LENGTH || t.nodes[code].tag != tag.CALL || t.nodes[code].target != builtin.CODE) {
     return -1
@@ -65,27 +72,12 @@ function codes(t: schema.Tree, id: int, call: int): int {
   return text
 }
 
-function pushed(t: schema.Tree, body: int): int {
-  let statement = body
-  if (t.nodes[body].tag == tag.BLOCK) {
-    const statements = t.nodes[body].kids
-    if (statements.length != 1) {
-      return -1
-    }
-    statement = statements[0]
-  }
-  if (t.nodes[statement].tag != tag.CALL_STMT) {
-    return -1
-  }
-  const call = t.nodes[statement].kids[0]
-  if (t.nodes[call].tag != tag.CALL || t.nodes[call].target != builtin.PUSH || ast.callArguments(t, call).length != 1) {
-    return -1
-  }
-  return call
+function plain(t: schema.Tree, id: int): bool {
+  return t.nodes[id].tag == tag.NAME && t.nodes[id].convert == 0 && t.nodes[id].target == ""
 }
 
 function named(t: schema.Tree, id: int, decl: int): bool {
-  return t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl && t.nodes[id].convert == 0 && t.nodes[id].target == ""
+  return plain(t, id) && t.nodes[id].ref == decl
 }
 
 function integer(t: schema.Tree, id: int, value: string): bool {
@@ -101,4 +93,99 @@ function place(t: schema.Tree, id: int, decl: int): bool {
     at = t.nodes[at].kids[0]
   }
   return t.nodes[at].tag == tag.NAME && t.nodes[at].ref != decl && t.nodes[at].convert == 0
+}
+
+function limit(t: schema.Tree, id: int, start: string): int {
+  const init = t.nodes[id].kids[0]
+  const condition = t.nodes[id].kids[1]
+  const step = t.nodes[id].kids[2]
+  if (init == -1 || condition == -1 || step == -1 || t.nodes[init].tag != tag.LET_DECL || !integer(t, t.nodes[init].kids[1], start)) {
+    return -1
+  }
+  if (t.nodes[step].tag != tag.ASSIGN || t.nodes[step].text != "+=" || !named(t, t.nodes[step].kids[0], init) || !integer(t, t.nodes[step].kids[1], "1")) {
+    return -1
+  }
+  if (t.nodes[condition].tag != tag.BINARY || t.nodes[condition].text != "<" || !named(t, t.nodes[condition].kids[0], init)) {
+    return -1
+  }
+  return t.nodes[condition].kids[1]
+}
+
+function scalar(t: schema.Tree, id: int, init: int): bool {
+  if (!plain(t, id) || t.nodes[id].ref == init || t.nodes[t.nodes[id].ref].ty != typekey.INT) {
+    return false
+  }
+  const kind = t.nodes[t.nodes[id].ref].tag
+  return kind == tag.PARAM || kind == tag.CONST_DECL || kind == tag.LET_DECL
+}
+
+function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, statement: int): bool {
+  const loop = t.nodes[id].kids
+  const init = loop[0]
+  const target = t.nodes[statement].kids[0]
+  const expr = t.nodes[statement].kids[1]
+  if (t.nodes[target].tag != tag.INDEX || t.nodes[expr].tag != tag.BINARY || t.nodes[expr].ty != typekey.INT || t.nodes[expr].convert != 0) {
+    return false
+  }
+  const list = t.nodes[target].kids[0]
+  const at = t.nodes[target].kids[1]
+  const read = t.nodes[expr].kids[0]
+  const by = t.nodes[expr].kids[1]
+  if (!plain(t, list) || t.nodes[list].ty != typekey.list(typekey.INT) || t.nodes[read].tag != tag.INDEX || t.nodes[read].convert != 0) {
+    return false
+  }
+  const root = t.nodes[list].ref
+  if ((t.nodes[root].tag != tag.MUT_PARAM && t.nodes[root].tag != tag.LET_DECL) || !named(t, t.nodes[read].kids[0], root) || !scalar(t, by, init)) {
+    return false
+  }
+  const back = !named(t, at, init)
+  const end = limit(t, id, back ? "1" : "0")
+  if (end < 0 || !scalar(t, end, init) || t.nodes[init].ty != typekey.INT || !named(t, t.nodes[read].kids[1], init)) {
+    return false
+  }
+  if (back && (t.nodes[at].tag != tag.BINARY || t.nodes[at].text != "-" || !named(t, t.nodes[at].kids[0], init) || !integer(t, t.nodes[at].kids[1], "1"))) {
+    return false
+  }
+  const slow = ilist.label(p)
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  const cursor = ilist.temp(p)
+  const stop = t.nodes[init].slot
+  emitstmt.walk(t, b, p, init)
+  emitop.test(t, b, p, loop[1], done, false)
+  emitwrite.current(t, p, list)
+  ilist.save(p, cursor)
+  ilist.load(p, cursor)
+  ilist.fetch(p, layout.SHARED)
+  ilist.unary(p, "!")
+  ilist.zero(p, slow)
+  const count = emitwrite.slot(t, end)
+  ilist.load(p, count)
+  traverse.length(p, cursor)
+  ilist.binary(p, "<=")
+  ilist.zero(p, slow)
+  traverse.item(p, cursor, count)
+  if (back) { copies.apply(p, "-", 8) }
+  ilist.save(p, stop)
+  ilist.load(p, cursor)
+  ilist.fetch(p, layout.DATA)
+  ilist.save(p, cursor)
+  ilist.here(p, top)
+  ilist.load(p, cursor)
+  ilist.dup(p)
+  ilist.fetch(p, back ? 8 : 0)
+  ilist.load(p, emitwrite.slot(t, by))
+  emitop.binary(p, t.nodes[expr].text, typekey.INT)
+  ilist.put(p)
+  copies.plus(p, cursor, 8)
+  ilist.save(p, cursor)
+  ilist.load(p, cursor)
+  ilist.load(p, stop)
+  ilist.binary(p, "==")
+  ilist.zero(p, top)
+  ilist.jump(p, done)
+  ilist.here(p, slow)
+  emitloop.repeat(t, b, p, loop[1], loop[3], loop[2])
+  ilist.here(p, done)
+  return true
 }
