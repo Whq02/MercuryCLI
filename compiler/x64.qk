@@ -1,2 +1,257 @@
 function emit(program: schema.Program, target: schema.Target): schema.Image {
+  let a = assembly.begin(program)
+  out(a, [0x48, 0x89, 0xe5, 0x48, 0x83, 0xe4, 0xf0])
+  call(a, "rt_heap.begin", 0)
+  out(a, [0x49, 0x89, 0xc7])
+  if (target.system == "windows") {
+    out(a, [0x31, 0xc0])
+    push(a, 0)
+    push(a, 0)
+  } else {
+    mem(a, 0x8b, 0, 5, 0)
+    push(a, 0)
+    mem(a, 0x8d, 0, 5, 8)
+    push(a, 0)
+  }
+  call(a, "rt_os.args", 3)
+  call(a, "main.main", 1)
+  call(a, "rt_os.leave", 1)
+  for (const f of program.functions) {
+    assembly.label(a, f.name)
+    out(a, [0x55, 0x48, 0x89, 0xe5])
+    stack(a, -16 * f.slots)
+    for (let i = 0; i < f.argc; i += 1) {
+      mem(a, 0x8b, 0, 5, 16 * (f.argc - i))
+      mem(a, 0x89, 0, 5, slot(i))
+    }
+    for (const o of f.ops) {
+      op(a, f.name, o, target)
+    }
+  }
+  assembly.finish(a)
+  let bytes = a.bytes
+  for (const p of a.patches) {
+    const at = a.labels.get(p.target)
+    if (at != none) {
+      bytebuf.put32(bytes, p.at, at - p.at - 4)
+    }
+  }
+  return { bytes: bytes, error: a.error }
+}
+
+function op(mut a: schema.Code, name: string, o: schema.Op, target: schema.Target) {
+  switch (o.code) {
+    case opcode.CONST:
+      out(a, [0x48, 0xb8])
+      imm(a, o.n, 8)
+      push(a, 0)
+    case opcode.HEAP:
+      out(a, [0x41, 0x57, 0x41, 0x57])
+    case opcode.DATA:
+      const key = assembly.literal(a, o.text)
+      rel(a, [0x48, 0x8d, 0x05], key)
+      push(a, 0)
+    case opcode.SHAPE:
+      rel(a, [0x48, 0x8d, 0x05], `@shape:${o.n}`)
+      push(a, 0)
+    case opcode.LOAD:
+      mem(a, 0x8b, 0, 5, slot(o.n))
+      push(a, 0)
+    case opcode.SAVE:
+      pop(a, 0)
+      mem(a, 0x89, 0, 5, slot(o.n))
+    case opcode.ADDR:
+      mem(a, 0x8d, 0, 5, slot(o.n))
+      push(a, 0)
+    case opcode.READ:
+      pop(a, 0)
+      out(a, [0x48, 0x8b, 0x00])
+      push(a, 0)
+    case opcode.PUT:
+      pop(a, 1)
+      pop(a, 0)
+      out(a, [0x48, 0x89, 0x08])
+    case opcode.DUP:
+      out(a, [0x48, 0x8b, 0x04, 0x24])
+      push(a, 0)
+    case opcode.DROP:
+      stack(a, 16)
+    case opcode.SWAP:
+      pop(a, 0)
+      pop(a, 1)
+      push(a, 0)
+      push(a, 1)
+    case opcode.UNARY:
+      pop(a, 1)
+      out(a, [0x31, 0xc0])
+      binary(a, o.text == "!" ? "==" : o.text)
+      push(a, 0)
+    case opcode.BINARY:
+      pop(a, 1)
+      pop(a, 0)
+      binary(a, o.text)
+      push(a, 0)
+    case opcode.LABEL:
+      assembly.label(a, `${name}#${o.n}`)
+    case opcode.JUMP:
+      rel(a, [0xe9], `${name}#${o.n}`)
+    case opcode.ZERO:
+      pop(a, 0)
+      rel(a, [0x48, 0x85, 0xc0, 0x0f, 0x84], `${name}#${o.n}`)
+    case opcode.CALL:
+      call(a, o.text, o.n)
+    case opcode.INTR:
+      intrinsic(a, o, target)
+    case opcode.RETURN:
+      pop(a, 0)
+      out(a, [0x31, 0xd2, 0xc9, 0xc3])
+  }
+}
+
+function intrinsic(mut a: schema.Code, o: schema.Op, target: schema.Target) {
+  switch (o.text) {
+    case "load":
+      pop(a, 0)
+      out(a, [0x48, 0x8b, 0x00])
+    case "load8":
+      pop(a, 0)
+      out(a, [0x0f, 0xb6, 0x00])
+    case "store":
+      pop(a, 1)
+      pop(a, 0)
+      out(a, [0x48, 0x89, 0x08, 0x31, 0xc0])
+    case "store8":
+      pop(a, 1)
+      pop(a, 0)
+      out(a, [0x88, 0x08, 0x31, 0xc0])
+    case "syscall":
+      system(a, o.n, target)
+  }
+  push(a, 0)
+}
+
+function system(mut a: schema.Code, n: int, target: schema.Target) {
+  const windows = target.system == "windows"
+  const registers = windows ? [1, 2, 8, 9] : [7, 6, 2, 10, 8, 9]
+  const top = 16 * (n - 1) + (windows ? 64 : 0)
+  if (windows) {
+    stack(a, -64)
+    out(a, [0x31, 0xc0])
+    for (let k = 5; k < 9; k += 1) {
+      mem(a, 0x89, 0, 4, 8 * k - 8)
+    }
+  }
+  for (let k = 1; k < n; k += 1) {
+    if (k > registers.length) {
+      mem(a, 0x8b, 0, 4, top - 16 * k)
+      mem(a, 0x89, 0, 4, 8 * k - 8)
+    } else {
+      mem(a, 0x8b, registers[k - 1], 4, top - 16 * k)
+    }
+  }
+  if (windows) {
+    mem(a, 0x8b, 11, 4, top)
+    out(a, [0x48, 0x8d, 0x05])
+    imm(a, target.iat - target.start - a.bytes.length - 4, 4)
+    out(a, [0x42, 0xff, 0x14, 0xd8])
+  } else {
+    mem(a, 0x8b, 0, 4, top)
+    out(a, [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
+  }
+  stack(a, top + 16)
+}
+
+function binary(mut a: schema.Code, operator: string) {
+  switch (operator) {
+    case "+":
+      out(a, [0x48, 0x01, 0xc8])
+    case "-":
+      out(a, [0x48, 0x29, 0xc8])
+    case "*":
+      out(a, [0x48, 0x0f, 0xaf, 0xc1])
+    case "/":
+    case "%":
+      out(a, [0x48, 0x83, 0xf9, 0xff, 0x75, 0x07, 0x48, 0xf7, 0xd8, 0x31, 0xd2, 0xeb, 0x05, 0x48, 0x99, 0x48, 0xf7, 0xf9])
+      if (operator == "%") {
+        out(a, [0x48, 0x89, 0xd0])
+      }
+    case "&":
+      out(a, [0x48, 0x21, 0xc8])
+    case "|":
+      out(a, [0x48, 0x09, 0xc8])
+    case "^":
+      out(a, [0x48, 0x31, 0xc8])
+    case "<<":
+      out(a, [0x48, 0xd3, 0xe0])
+    case ">>":
+      out(a, [0x48, 0xd3, 0xf8])
+    default:
+      out(a, [0x48, 0x39, 0xc8, 0x0f, condition(operator), 0xc0, 0x0f, 0xb6, 0xc0])
+  }
+}
+
+function condition(operator: string): int {
+  switch (operator) {
+    case "==":
+      return 0x94
+    case "!=":
+      return 0x95
+    case "<":
+      return 0x9c
+    case "<=":
+      return 0x9e
+    case ">":
+      return 0x9f
+  }
+  return 0x9d
+}
+
+function call(mut a: schema.Code, name: string, argc: int) {
+  rel(a, [0xe8], name)
+  stack(a, 16 * argc)
+  push(a, 0)
+}
+
+function rel(mut a: schema.Code, code: int[], name: string) {
+  out(a, code)
+  assembly.patch(a, "rel32", a.bytes.length, name)
+  out(a, [0, 0, 0, 0])
+}
+
+function mem(mut a: schema.Code, code: int, reg: int, base: int, disp: int) {
+  const near = disp >= -128 && disp < 128
+  out(a, [0x48 + (reg >> 3) * 4, code, (near ? 0x40 : 0x80) + (reg & 7) * 8 + base])
+  if (base == 4) {
+    out(a, [0x24])
+  }
+  imm(a, disp, near ? 1 : 4)
+}
+
+function stack(mut a: schema.Code, delta: int) {
+  out(a, [0x48, 0x81, 0xc4])
+  imm(a, delta, 4)
+}
+
+function push(mut a: schema.Code, reg: int) {
+  out(a, [0x50 + reg, 0x50 + reg])
+}
+
+function pop(mut a: schema.Code, reg: int) {
+  out(a, [0x58 + reg, 0x41, 0x5b])
+}
+
+function slot(n: int): int {
+  return -16 * (n + 1)
+}
+
+function imm(mut a: schema.Code, value: int, size: int) {
+  let le: int[] = []
+  bytebuf.u64(le, value)
+  out(a, le.slice(0, size))
+}
+
+function out(mut a: schema.Code, code: int[]) {
+  for (const b of code) {
+    a.bytes.push(b)
+  }
 }
