@@ -2,9 +2,9 @@ const SLAB = 0x4000000
 const BIG = 0x100000
 
 function begin(): int {
-  const h = fresh(SLAB)
+  const h = fresh(BIG)
   store(h + layout.NEXT, h + 144)
-  store(h + layout.LIMIT, h + SLAB)
+  store(h + layout.LIMIT, h + BIG)
   store(h + layout.STRING_SHAPE, layout.STRING_TAG)
   store(h + layout.INTS_SHAPE, layout.INTS_TAG)
   store(h + layout.REFS_SHAPE, layout.REFS_TAG)
@@ -15,14 +15,15 @@ function begin(): int {
 }
 
 function alloc(h: int, size: int): int {
-  const need = ((size + 15) >> 4) << 4
-  if (size < 0 || need < size) {
-    return rt_fail.stop(4)
-  }
   const at = load(h + layout.NEXT)
-  if (need <= load(h + layout.LIMIT) - at) {
-    store(h + layout.NEXT, at + need)
+  const next = at + ((size + 15) & -16)
+  if ((size | (load(h + layout.LIMIT) - next)) >= 0) {
+    store(h + layout.NEXT, next)
     return at
+  }
+  const need = next - at
+  if ((size | need) < 0) {
+    return rt_fail.stop(4)
   }
   if (need > BIG) {
     return fresh(need)
