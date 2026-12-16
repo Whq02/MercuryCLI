@@ -392,8 +392,7 @@ function heap(name: string): bool {
 }
 
 function scalar(name: string): bool {
-  const n = name.length
-  return (n == 3 && name == INT) || (n == 4 && name == BOOL) || (n == 5 && name == FLOAT)
+  return name == INT || name == BOOL || name == FLOAT
 }
 
 function shelled(t: schema.Tree, id: int): bool {
@@ -459,14 +458,7 @@ function absent(name: string): bool {
 }
 
 function primitive(name: string): bool {
-  const n = name.length
-  if (n == 3) {
-    return name == INT
-  }
-  if (n == 4) {
-    return name == BOOL || name == NONE || name == VOID
-  }
-  return n == 5 && name == FLOAT || n == 6 && name == STRING
+  return name == INT || name == STRING || name == BOOL || name == FLOAT || name == NONE || name == VOID
 }
 
 function labelledType(b: schema.Table, ty: string): int {
@@ -614,7 +606,10 @@ function settle(mut t: schema.Tree, mut b: schema.Table) {
     } else if (kind == tag.FN && t.nodes[id].ty != "") {
       clauses(t, b, id, module)
     } else {
-      t.nodes[id].ty = resolve(t, b, t.nodes[id].kids[kind == tag.FN ? 1 : 0], module)
+      const site = t.nodes[id].kids[kind == tag.FN ? 1 : 0]
+      const text = t.nodes[site].text
+      const decl = b.symbols.get(text)
+      t.nodes[id].ty = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) ? text : qualify(t, b, site, module, text)
     }
   }
   b.signatures = []
