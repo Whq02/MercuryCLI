@@ -2,13 +2,14 @@ type Change = { before: int, removed: int, after: int, added: int }
 type Difference = { before: string[], after: string[], changes: Change[] }
 
 function lines(text: string): string[] {
+  const newline = "\n"
   let out: string[] = []
   let start = 0
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) == 10) {
-      out.push(text.slice(start, i + 1))
-      start = i + 1
-    }
+  let end = text.indexOf(newline, start)
+  while (end >= 0) {
+    out.push(text.slice(start, end + 1))
+    start = end + 1
+    end = text.indexOf(newline, start)
   }
   if (start < text.length) {
     out.push(text.slice(start, text.length))
