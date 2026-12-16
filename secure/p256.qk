@@ -94,19 +94,16 @@ function reduce(value: int[], modulus: int[]): int[] {
   return out
 }
 
-function unpack(bytes: int[]): int[] {
-  let out: int[] = []
-  for (let i = 0; i < bytes.length; i += 1) {
-    if (i % 7 == 0) {
-      out.push(0)
-    }
-    out[i / 7] = out[i / 7] | (bytes[bytes.length - 1 - i] << (8 * (i % 7)))
-  }
-  return out
+function digit(bytes: int[], end: int): int {
+  let value = 0
+  for (let i = end < 7 ? 0 : end - 7; i < end; i += 1) value = (value << 8) | bytes[i]
+  return value
 }
 
 function field(modulus: int[]): Field {
-  let m = unpack(modulus)
+  let m = repeat(0, 7)
+  const words = (modulus.length + 6) / 7
+  for (let i = 0; i < words; i += 1) m[i] = digit(modulus, modulus.length - 7 * i)
   let inv = 1
   for (let j = 0; j < 6; j += 1) {
     inv = inv * (2 - inv * m[0])
@@ -124,10 +121,6 @@ function field(modulus: int[]): Field {
     carry += 255 - modulus[i]
     excess[i] = carry & 255
     carry = carry >> 8
-  }
-  const words = m.length
-  while (m.length < 7) {
-    m.push(0)
   }
   return {
     words,
@@ -175,17 +168,41 @@ function copy(mut w: int[], f: Field, dst: int, src: int) {
 }
 
 function raw(mut w: int[], f: Field, dst: int, value: int[]) {
-  const digits = unpack(value)
-  for (let i = 0; i < f.words; i += 1) {
-    w[dst * f.words + i] = digits[i]
-  }
+  const start = dst * f.words
+  for (let i = 0; i < f.words; i += 1) w[start + i] = digit(value, value.length - 7 * i)
+}
+
+function prime(f: Field): bool {
+  return f.words == 5 && f.m0 == MASK && f.m1 == 0xffffffffff && f.m2 == 0 && f.m3 == 0x1000000 && f.m4 == 0xffffffff
 }
 
 function init(mut w: int[], f: Field, slots: int) {
-  while (w.length < slots * f.words) {
-    w.push(0)
+  w = repeat(0, slots * f.words)
+  w[0] = 1
+  if (prime(f)) {
+    w[5] = 0x1000000
+    w[7] = 0xffffffffffff00
+    w[8] = 0xfeffffffffffff
+    w[9] = 0xffffff
+    w[10] = 0x3000000050000
+    w[12] = 0xfffffbfffffffa
+    w[13] = 0xfffafffffffeff
+    w[14] = 0x2ffff
+    return
   }
-  w[UNIT * f.words] = 1
+  if (f.words == 5 && f.m0 == 0xb9cac2fc632551 && f.m1 == 0xfaada7179e84f3 && f.m2 == 0xffffffffffbce6 && f.m3 == 0xffffff && f.m4 == 0xffffffff) {
+    w[5] = 0x39cdaaf000000
+    w[6] = 0xe8617b0c46353d
+    w[7] = 0x4319055258
+    w[8] = 0xff000000000000
+    w[9] = 0xffffff
+    w[10] = 0x7fbc24cfb36926
+    w[11] = 0xa0a7b8636a7aea
+    w[12] = 0x9076ab51d14956
+    w[13] = 0x84a3d0b1ec5961
+    w[14] = 0x83b51c1e
+    return
+  }
   raw(w, f, ONE, f.excess)
   for (let i = 8 * f.exponent.length; i < 56 * f.words; i += 1) {
     lin(w, f, ONE, ONE, 2, ONE, 0, ONE, 0)
@@ -401,10 +418,7 @@ function bitAt(scalar: int[], at: int): int {
 }
 
 function recode(scalar: int[]): int[] {
-  let packed: int[] = []
-  while (12 * packed.length <= 8 * scalar.length) {
-    packed.push(0)
-  }
+  let packed = repeat(0, (8 * scalar.length) / 12 + 1)
   let carry = 0
   let at = 0
   while (at <= 8 * scalar.length) {
@@ -532,7 +546,7 @@ function joint(c: Curve, u: int[], v: int[], point: int[], mut w: int[]): Field 
   if (!affine(w, f, TABLE, c, c.gx, c.gy) || !decode(w, f, TABLE + 24, c, point)) {
     return null
   }
-  f.publicP = f.words == 5 && f.m0 == MASK && f.m1 == 0xffffffffff && f.m2 == 0 && f.m3 == 0x1000000 && f.m4 == 0xffffffff
+  f.publicP = prime(f)
   multiples(w, f, TABLE)
   multiples(w, f, TABLE + 24)
   const du = recode(u)
