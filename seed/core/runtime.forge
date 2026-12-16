@@ -55,7 +55,7 @@
   @p #ffffffffffffffff = [ #4 rtstop ]
   @p @z + G #1008 + s
  ]
- @p @n + G #1000 + s @p
+ @p @n + G #1000 + s G #1010 + q @n + G #1010 + s @p
 ;
 
 :rtcopy
@@ -421,6 +421,13 @@
 
 :rtprint #1 rtline ;
 :rterror #2 rtline ;
+:rtticks
+ #10 rtalloc !c
+ #0 #0 @c #0 #0 #0 #74 S P
+ @c #8 + #0 #0 #0 #0 #0 #ffffffffffffffa7 S P
+ @c #8 + q !r @c q @r #ffffffff & * @r #20 > / rtint
+;
+:rtallocated G #1010 + q rtint ;
 
 :rtpair rtvalue X rtvalue X ;
 :rtsub rtpair - rtint ;
