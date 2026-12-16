@@ -117,6 +117,7 @@ function runtime(t: schema.Tree, id: int): bool {
 function raiser(target: string): string {
   switch (target) {
     case builtin.READ:
+    case builtin.WRITE:
     case builtin.LIST:
     case builtin.APPEND:
     case builtin.REMOVE:

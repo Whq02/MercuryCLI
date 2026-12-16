@@ -58,7 +58,7 @@ function openRead(path: int): int {
 }
 
 function openWrite(path: int, executable: int): int {
-  return syscall(CREATE_FILE, path, 0x40000000 | executable << 29, 7, 0, 2, 0x80)
+  return moved(syscall(CREATE_FILE, path, 0x40000000 | executable << 29, 7, 0, 2, 0x80))
 }
 
 function read(fd: int, ptr: int, size: int): int {

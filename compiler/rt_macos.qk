@@ -17,7 +17,7 @@ function openRead(path: int): int {
 
 function openWrite(path: int, executable: int): int {
   if (executable == 0) {
-    return retry(5, path, 0x1000601, 0x1a4)
+    return linux(retry(5, path, 0x1000601, 0x1a4))
   }
   retry(10, path, 0, 0)
   const fd = retry(5, path, 0x1000601, 0x1ed)

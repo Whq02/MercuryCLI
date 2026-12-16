@@ -52,11 +52,11 @@ function read(h: int, path: int): int {
 function write(h: int, path: int, list: int, executable: int): int {
   const raw = path + layout.TEXT
   if (rt_bytes.strlen(raw) != load(path + layout.LENGTH)) {
-    return rt_fail.stop(5)
+    return -2
   }
   const fd = rt_os.openWrite(raw, executable)
   if (fd < 0) {
-    return rt_fail.stop(5)
+    return fd
   }
   const count = load(list + layout.LENGTH)
   let failed = 0
@@ -76,8 +76,6 @@ function write(h: int, path: int, list: int, executable: int): int {
       failed = rt_stream.send(fd, buffer, part)
     }
   }
-  if (failed != 0 || rt_os.close(fd) != 0) {
-    return rt_fail.stop(5)
-  }
-  return 0
+  const closed = rt_os.close(fd)
+  return failed != 0 ? failed : closed
 }
