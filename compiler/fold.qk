@@ -1,0 +1,86 @@
+function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, item: string, expected: string): string {
+  b.byNode[id].target = builtin.REDUCE
+  const args = ast.callArguments(t, id)
+  if (args.length != 2 || t.nodes[args[0]].tag != tag.ARROW) {
+    diag.reject(t, b, id, "pass an arrow and a start, as in xs.reduce((total, x) => total + x, 0)")
+    return expected
+  }
+  const arrow = args[0]
+  const start = args[1]
+  const found = expressions.infer(t, b, s, start, expected)
+  const total = expected == "" ? found : expected
+  if (b.error != "") {
+    return total
+  }
+  if (total == typekey.VOID) {
+    diag.reject(t, b, start, "put a value here, not a call that returns nothing")
+    return ""
+  }
+  if (total == typekey.NONE) {
+    diag.reject(t, b, start, "give the total a type where it goes, as in const best: int | null = xs.reduce((best, x) => x, null)")
+    return ""
+  }
+  b.byNode[arrow].target = builtin.REDUCE
+  closures.check(t, b, s, arrow, [total, item].slice(0, t.nodes[t.nodes[arrow].kids[0]].kids.length), total)
+  b.byNode[s.fn].slot = b.byNode[arrow].slot
+  let read = closures.captures(t, b, arrow)
+  const list = emitcall.root(t, b, emitbuiltin.receiver(t, id))
+  if (list >= 0) {
+    read.push(list)
+  }
+  for (const decl of read) {
+    if (emitcall.writes(t, b, start, decl)) {
+      diag.reject(t, b, start, `compute the start on its own line first: it changes ${t.nodes[decl].text}, which the fold reads`)
+      return total
+    }
+  }
+  return total
+}
+
+function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const args = ast.callArguments(t, id)
+  const arrow = args[0]
+  const params = t.nodes[t.nodes[arrow].kids[0]].kids
+  const list = ilist.temp(p)
+  const count = ilist.temp(p)
+  const index = ilist.temp(p)
+  const total = params.length > 0 ? b.byNode[params[0]].slot : ilist.temp(p)
+  const env = t.nodes[t.nodes[arrow].kids[1]].tag == tag.BLOCK ? ilist.temp(p) : -1
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  emitbuiltin.subject(t, b, p, id)
+  ilist.save(p, list)
+  if (env >= 0) {
+    closures.value(t, b, p, arrow)
+    ilist.save(p, env)
+  }
+  emitexpr.value(t, b, p, args[1])
+  ilist.save(p, total)
+  ilist.load(p, list)
+  ilist.number(p, layout.LENGTH)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.save(p, count)
+  ilist.number(p, 0)
+  ilist.save(p, index)
+  ilist.here(p, top)
+  ilist.load(p, index)
+  ilist.load(p, count)
+  ilist.binary(p, "<")
+  ilist.zero(p, done)
+  if (params.length > 1) {
+    ilist.load(p, list)
+    ilist.load(p, index)
+    ilist.call(p, "rt_list.get", 2)
+    ilist.save(p, b.byNode[params[1]].slot)
+  }
+  emitloop.apply(t, b, p, arrow, env)
+  ilist.save(p, total)
+  ilist.load(p, index)
+  ilist.number(p, 1)
+  ilist.binary(p, "+")
+  ilist.save(p, index)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.load(p, total)
+}

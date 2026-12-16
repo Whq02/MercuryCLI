@@ -159,7 +159,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.call(p, "rt_list.get", 2)
   ilist.save(p, item)
   if (keep) {
-    apply(t, b, p, arrow, env, item)
+    apply(t, b, p, arrow, env)
     ilist.zero(p, next)
   }
   ilist.heap(p)
@@ -167,7 +167,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (keep) {
     ilist.load(p, item)
   } else {
-    apply(t, b, p, arrow, env, item)
+    apply(t, b, p, arrow, env)
   }
   ilist.call(p, "rt_list.push", 3)
   ilist.drop(p)
@@ -181,17 +181,17 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.load(p, out)
 }
 
-function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int, env: int, item: int) {
+function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int, env: int) {
   if (env < 0) {
     emitexpr.value(t, b, p, t.nodes[arrow].kids[1])
     return
   }
-  const count = t.nodes[t.nodes[arrow].kids[0]].kids.length
+  const params = t.nodes[t.nodes[arrow].kids[0]].kids
   ilist.load(p, env)
-  if (count > 0) {
-    ilist.load(p, item)
+  for (const param of params) {
+    ilist.load(p, b.byNode[param].slot)
   }
-  ilist.call(p, closures.ARROW + String(arrow), count + 1)
+  ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
   ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
 }
 
