@@ -24,7 +24,7 @@ type Stream = {
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string }
 
-function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int): Stream uses files, clock, network, random {
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, fresh: int[]): Stream uses files, clock, network, random {
   let s: Stream = {
     done: false,
     target: target,
@@ -89,12 +89,13 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
       body = duowire.body(request, target.model)
   }
   const local = target.host == "127.0.0.1"
-  if (body == null || !approved(r, target, headers, local)) {
-    s.fault = { kind: "bad_request", message: "the route for this model was refused", retryMs: -1 }
+  const fitted = fresh.length == (target.wire == "duowire" || !local ? 208 : 0)
+  if (body == null || !approved(r, target, headers, local) || !fitted) {
+    s.fault = { kind: "bad_request", message: fitted ? "the route for this model was refused" : "the connection was given the wrong number of fresh bytes", retryMs: -1 }
     return s
   }
   if (target.wire == "duowire") {
-    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
+    let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local, fresh)
     if (!socket.done) {
       websocket.send(socket, body)
     }
@@ -102,7 +103,7 @@ function open(r: dialog.Request, target: route.Target, headers: Map<string, stri
   } else if (local) {
     s.loop = loophttp.request(target.port, "POST", target.path, wired, body, limitMs)
   } else {
-    s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs)
+    s.tls = secureio.request(target.host, "POST", target.path, wired, body, limitMs, fresh.slice(0, 192))
   }
   return s
 }
