@@ -1,0 +1,671 @@
+const BYTES = 0
+const SPLIT = 1
+const LOOK = 2
+const SAVE = 3
+const MATCH = 4
+const EMPTY = 5
+
+const LINE_START = 0
+const LINE_END = 1
+const TEXT_START = 2
+const TEXT_END = 3
+const WORD = 4
+const NOT_WORD = 5
+
+const LIMIT = 100000
+const CAP = 255
+
+type Program = { kinds: int[], xs: int[], ys: int[], lows: int[], highs: int[], targets: int[], start: int, search: int, slots: int, classes: int[], needle: string, fold: bool, lead: bool }
+
+type TooBig = { size: int, limit: int }
+
+type Build = { kinds: int[], xs: int[], ys: int[], lows: int[], highs: int[], targets: int[], lines: bool, words: bool }
+
+type Frag = { start: int, end: int }
+
+type Trie = { trans: int[], lo: int, hi: int }
+
+type Facts = { exact: bool, prefix: string, suffix: string, best: string }
+
+function compile(node: regexparse.Node): Program fails TooBig {
+  let b: Build = { kinds: [], xs: [], ys: [], lows: [], highs: [], targets: [], lines: false, words: false }
+  const body = piece(b, node)
+  const done = state(b, MATCH, 0, 0)
+  const close = state(b, SAVE, done, 1)
+  b.xs[body.end] = close
+  const open = state(b, SAVE, body.start, 0)
+  const loop = state(b, SPLIT, open, b.kinds.length + 1)
+  edge(b, 0, 255, loop)
+  state(b, BYTES, b.lows.length - 1, b.lows.length)
+  room(b, 0)
+  const plain = facts(node, false)
+  const folded = facts(node, true)
+  const fold = pick(folded).length > pick(plain).length
+  const f = fold ? folded : plain
+  const needle = pick(f)
+  let p: Program = { kinds: [], xs: [], ys: [], lows: [], highs: [], targets: [], start: 0, search: 0, slots: 2 * (top(node) + 1), classes: [], needle: needle, fold: fold, lead: needle.length > 0 && f.prefix.length == needle.length }
+  pack(b, open, loop, p)
+  return p
+}
+
+function piece(mut b: Build, node: regexparse.Node): Frag fails TooBig {
+  switch (node.kind) {
+    case "empty":
+      return hole(b)
+    case "text":
+      return text(b, node.text)
+    case "class":
+      return scalars(b, node.ranges)
+    case "look":
+      return look(b, node.look)
+    case "group":
+      return group(b, node.index, node.inner)
+    case "repeat":
+      return repeat(b, node.inner, node.min, node.max, node.greedy)
+    case "concat":
+      return chain(b, node.items)
+    default:
+      return either(b, node.items)
+  }
+}
+
+function state(mut b: Build, kind: int, x: int, y: int): int {
+  b.kinds.push(kind)
+  b.xs.push(x)
+  b.ys.push(y)
+  return b.kinds.length - 1
+}
+
+function edge(mut b: Build, lo: int, hi: int, to: int) {
+  b.lows.push(lo)
+  b.highs.push(hi)
+  b.targets.push(to)
+}
+
+function room(b: Build, more: int) fails TooBig {
+  const size = b.kinds.length + b.lows.length + more
+  if (size > LIMIT) {
+    fail TooBig { size: size, limit: LIMIT }
+  }
+}
+
+function hole(mut b: Build): Frag {
+  const end = state(b, EMPTY, -1, 0)
+  return { start: end, end: end }
+}
+
+function text(mut b: Build, literal: string): Frag fails TooBig {
+  room(b, 2 * literal.length + 1)
+  const first = b.kinds.length
+  for (let i = 0; i < literal.length; i += 1) {
+    const c = literal.charCodeAt(i)
+    edge(b, c, c, first + i + 1)
+    state(b, BYTES, b.lows.length - 1, b.lows.length)
+  }
+  const end = state(b, EMPTY, -1, 0)
+  return { start: first, end: end }
+}
+
+function look(mut b: Build, kind: regexparse.Look): Frag {
+  const code = assertion(kind)
+  b.lines = b.lines || code == LINE_START || code == LINE_END
+  b.words = b.words || code == WORD || code == NOT_WORD
+  const end = state(b, EMPTY, -1, 0)
+  const start = state(b, LOOK, end, code)
+  return { start: start, end: end }
+}
+
+function assertion(kind: regexparse.Look): int {
+  switch (kind) {
+    case "lineStart":
+      return LINE_START
+    case "lineEnd":
+      return LINE_END
+    case "textStart":
+      return TEXT_START
+    case "textEnd":
+      return TEXT_END
+    case "word":
+      return WORD
+    case "notWord":
+      return NOT_WORD
+  }
+}
+
+function group(mut b: Build, index: int, inner: regexparse.Node): Frag fails TooBig {
+  const open = state(b, SAVE, -1, 2 * index)
+  const body = piece(b, inner)
+  b.xs[open] = body.start
+  const end = state(b, EMPTY, -1, 0)
+  const close = state(b, SAVE, end, 2 * index + 1)
+  b.xs[body.end] = close
+  return { start: open, end: end }
+}
+
+function chain(mut b: Build, items: regexparse.Node[]): Frag fails TooBig {
+  const first = piece(b, items[0])
+  let end = first.end
+  for (let i = 1; i < items.length; i += 1) {
+    const next = piece(b, items[i])
+    b.xs[end] = next.start
+    end = next.end
+  }
+  return { start: first.start, end: end }
+}
+
+function either(mut b: Build, items: regexparse.Node[]): Frag fails TooBig {
+  const end = state(b, EMPTY, -1, 0)
+  let starts: int[] = []
+  for (const item of items) {
+    const f = piece(b, item)
+    b.xs[f.end] = end
+    starts.push(f.start)
+  }
+  let start = starts[starts.length - 1]
+  for (let i = starts.length - 2; i >= 0; i -= 1) {
+    start = state(b, SPLIT, starts[i], start)
+  }
+  return { start: start, end: end }
+}
+
+function repeat(mut b: Build, inner: regexparse.Node, min: int, max: int, greedy: bool): Frag fails TooBig {
+  if (max == 0) {
+    return hole(b)
+  }
+  const from = b.kinds.length
+  const edges = b.lows.length
+  const body = piece(b, inner)
+  const to = b.kinds.length
+  const edgesTo = b.lows.length
+  const copies = max < 0 ? math.max(min, 1) : max
+  room(b, (copies - 1) * (to - from + edgesTo - edges) + copies + 1)
+  let parts: Frag[] = [body]
+  for (let i = 1; i < copies; i += 1) {
+    parts.push(copy(b, from, to, edges, edgesTo, body))
+  }
+  const end = state(b, EMPTY, -1, 0)
+  if (max < 0 && min == 0) {
+    const again = fork(b, greedy, body.start, end)
+    b.xs[body.end] = again
+    if (nullable(inner)) {
+      const start = fork(b, greedy, body.start, end)
+      return { start: start, end: end }
+    }
+    return { start: again, end: end }
+  }
+  let start = -1
+  let tail = -1
+  for (let i = 0; i < copies; i += 1) {
+    let entry = parts[i].start
+    if (i >= min) {
+      entry = fork(b, greedy, entry, end)
+    }
+    if (tail < 0) {
+      start = entry
+    } else {
+      b.xs[tail] = entry
+    }
+    tail = parts[i].end
+  }
+  if (max < 0) {
+    const last = parts[copies - 1]
+    b.xs[tail] = fork(b, greedy, last.start, end)
+  } else {
+    b.xs[tail] = end
+  }
+  return { start: start, end: end }
+}
+
+function fork(mut b: Build, greedy: bool, body: int, exit: int): int {
+  if (greedy) {
+    return state(b, SPLIT, body, exit)
+  }
+  return state(b, SPLIT, exit, body)
+}
+
+function copy(mut b: Build, from: int, to: int, edges: int, edgesTo: int, f: Frag): Frag {
+  const shift = b.kinds.length - from
+  const moved = b.lows.length - edges
+  for (let s = from; s < to; s += 1) {
+    const kind = b.kinds[s]
+    const x = b.xs[s]
+    if (kind == BYTES) {
+      state(b, BYTES, x + moved, b.ys[s] + moved)
+    } else if (kind == SPLIT) {
+      state(b, SPLIT, x + shift, b.ys[s] + shift)
+    } else {
+      state(b, kind, x < 0 ? x : x + shift, b.ys[s])
+    }
+  }
+  for (let e = edges; e < edgesTo; e += 1) {
+    edge(b, b.lows[e], b.highs[e], b.targets[e] + shift)
+  }
+  return { start: f.start + shift, end: f.end + shift }
+}
+
+function nullable(node: regexparse.Node): bool {
+  switch (node.kind) {
+    case "empty":
+      return true
+    case "text":
+      return false
+    case "class":
+      return false
+    case "look":
+      return true
+    case "group":
+      return nullable(node.inner)
+    case "repeat":
+      return node.min == 0 || nullable(node.inner)
+    case "concat":
+      for (const item of node.items) {
+        if (!nullable(item)) {
+          return false
+        }
+      }
+      return true
+    default:
+      for (const item of node.items) {
+        if (nullable(item)) {
+          return true
+        }
+      }
+      return false
+  }
+}
+
+function scalars(mut b: Build, ranges: int[]): Frag fails TooBig {
+  const end = state(b, EMPTY, -1, 0)
+  let cache: Map<string, int> = new Map()
+  let trie: Trie[] = [{ trans: [], lo: -1, hi: -1 }]
+  for (let i = 0; i + 1 < ranges.length; i += 2) {
+    let pending: int[] = [ranges[i], ranges[i + 1]]
+    while (pending.length > 0) {
+      const hi = pending[pending.length - 1]
+      pending.pop()
+      const lo = pending[pending.length - 1]
+      pending.pop()
+      const cut = split(lo, hi)
+      if (cut < 0) {
+        insert(b, cache, trie, encode(lo, hi), end)
+      } else {
+        pending.push(cut)
+        pending.push(hi)
+        pending.push(lo)
+        pending.push(cut - 1)
+      }
+    }
+  }
+  settle(b, cache, trie, 0, end)
+  const start = shape(b, cache, trie[0].trans)
+  room(b, 0)
+  return { start: start, end: end }
+}
+
+function split(lo: int, hi: int): int {
+  if (lo <= 0x7f && hi > 0x7f) {
+    return 0x80
+  }
+  if (lo <= 0x7ff && hi > 0x7ff) {
+    return 0x800
+  }
+  if (lo <= 0xffff && hi > 0xffff) {
+    return 0x10000
+  }
+  if (hi <= 0x7f) {
+    return -1
+  }
+  for (let i = 6; i <= 18; i += 6) {
+    const m = (1 << i) - 1
+    if ((lo >> i) != (hi >> i)) {
+      if ((lo & m) != 0) {
+        return (lo | m) + 1
+      }
+      if ((hi & m) != m) {
+        return hi - (hi & m)
+      }
+    }
+  }
+  return -1
+}
+
+function encode(lo: int, hi: int): int[] {
+  const a = utf(lo)
+  const z = utf(hi)
+  let out: int[] = []
+  for (let k = 0; k < a.length; k += 1) {
+    out.push(a[k])
+    out.push(z[k])
+  }
+  return out
+}
+
+function utf(c: int): int[] {
+  if (c < 0x80) {
+    return [c]
+  }
+  if (c < 0x800) {
+    return [0xc0 | (c >> 6), 0x80 | (c & 0x3f)]
+  }
+  if (c < 0x10000) {
+    return [0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)]
+  }
+  return [0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)]
+}
+
+function insert(mut b: Build, mut cache: Map<string, int>, mut trie: Trie[], seq: int[], end: int) {
+  let same = 0
+  while (2 * same < seq.length && same < trie.length && trie[same].lo == seq[2 * same] && trie[same].hi == seq[2 * same + 1]) {
+    same += 1
+  }
+  settle(b, cache, trie, same, end)
+  trie[same].lo = seq[2 * same]
+  trie[same].hi = seq[2 * same + 1]
+  for (let k = same + 1; 2 * k < seq.length; k += 1) {
+    trie.push({ trans: [], lo: seq[2 * k], hi: seq[2 * k + 1] })
+  }
+}
+
+function settle(mut b: Build, mut cache: Map<string, int>, mut trie: Trie[], from: int, end: int) {
+  let next = end
+  while (from + 1 < trie.length) {
+    const node = trie[trie.length - 1]
+    trie.pop()
+    next = shape(b, cache, close(node, next))
+  }
+  trie[from].trans = close(trie[from], next)
+  trie[from].lo = -1
+}
+
+function close(node: Trie, next: int): int[] {
+  let trans = node.trans
+  const n = trans.length
+  if (node.lo < 0) {
+    return trans
+  }
+  if (n > 0 && trans[n - 1] == next && trans[n - 2] + 1 == node.lo) {
+    trans[n - 2] = node.hi
+  } else {
+    trans.push(node.lo)
+    trans.push(node.hi)
+    trans.push(next)
+  }
+  return trans
+}
+
+function shape(mut b: Build, mut cache: Map<string, int>, trans: int[]): int {
+  let words: string[] = []
+  for (const v of trans) {
+    words.push(String(v))
+  }
+  const key = words.join(",")
+  const seen = cache.get(key)
+  if (seen != null) {
+    return seen
+  }
+  const first = b.lows.length
+  for (let t = 0; t + 2 < trans.length; t += 3) {
+    edge(b, trans[t], trans[t + 1], trans[t + 2])
+  }
+  const s = state(b, BYTES, first, b.lows.length)
+  cache.set(key, s)
+  return s
+}
+
+function pack(b: Build, open: int, loop: int, mut p: Program) {
+  const n = b.kinds.length
+  let land: int[] = []
+  let id: int[] = []
+  for (let s = 0; s < n; s += 1) {
+    land.push(-1)
+    id.push(-1)
+  }
+  id[open] = 0
+  id[loop] = 0
+  let work: int[] = [open, loop]
+  while (work.length > 0) {
+    const s = work[work.length - 1]
+    work.pop()
+    const kind = b.kinds[s]
+    if (kind == BYTES) {
+      for (let t = b.xs[s]; t < b.ys[s]; t += 1) {
+        visit(b, land, id, work, b.targets[t])
+      }
+    } else if (kind != MATCH) {
+      visit(b, land, id, work, b.xs[s])
+      if (kind == SPLIT) {
+        visit(b, land, id, work, b.ys[s])
+      }
+    }
+  }
+  let count = 0
+  for (let s = 0; s < n; s += 1) {
+    if (id[s] >= 0) {
+      id[s] = count
+      count += 1
+    }
+  }
+  for (let s = 0; s < n; s += 1) {
+    if (id[s] >= 0) {
+      emit(b, land, id, s, p)
+    }
+  }
+  p.start = id[open]
+  p.search = id[loop]
+  p.classes = classes(p.lows, p.highs, b.lines, b.words)
+}
+
+function visit(b: Build, mut land: int[], mut id: int[], mut work: int[], s: int) {
+  const t = through(b, land, s)
+  if (id[t] < 0) {
+    id[t] = 0
+    work.push(t)
+  }
+}
+
+function through(b: Build, mut land: int[], s: int): int {
+  let at = s
+  while (b.kinds[at] == EMPTY && land[at] < 0) {
+    at = b.xs[at]
+  }
+  const end = b.kinds[at] == EMPTY ? land[at] : at
+  let step = s
+  while (step != at) {
+    land[step] = end
+    step = b.xs[step]
+  }
+  return end
+}
+
+function emit(b: Build, mut land: int[], id: int[], s: int, mut p: Program) {
+  const kind = b.kinds[s]
+  p.kinds.push(kind)
+  if (kind == BYTES) {
+    p.xs.push(p.lows.length)
+    for (let t = b.xs[s]; t < b.ys[s]; t += 1) {
+      p.lows.push(b.lows[t])
+      p.highs.push(b.highs[t])
+      p.targets.push(id[through(b, land, b.targets[t])])
+    }
+    p.ys.push(p.lows.length)
+  } else if (kind == MATCH) {
+    p.xs.push(0)
+    p.ys.push(0)
+  } else {
+    p.xs.push(id[through(b, land, b.xs[s])])
+    p.ys.push(kind == SPLIT ? id[through(b, land, b.ys[s])] : b.ys[s])
+  }
+}
+
+function classes(lows: int[], highs: int[], lines: bool, words: bool): int[] {
+  let cut: int[] = []
+  for (let c = 0; c <= 256; c += 1) {
+    cut.push(0)
+  }
+  for (let t = 0; t < lows.length; t += 1) {
+    cut[lows[t]] = 1
+    cut[highs[t] + 1] = 1
+  }
+  if (lines) {
+    for (const c of [10, 11, 13, 14]) {
+      cut[c] = 1
+    }
+  }
+  if (words) {
+    for (const c of [48, 58, 65, 91, 95, 96, 97, 123]) {
+      cut[c] = 1
+    }
+  }
+  let out: int[] = []
+  let n = 0
+  for (let c = 0; c < 256; c += 1) {
+    if (c > 0 && cut[c] == 1) {
+      n += 1
+    }
+    out.push(n)
+  }
+  return out
+}
+
+function top(node: regexparse.Node): int {
+  switch (node.kind) {
+    case "group":
+      return math.max(node.index, top(node.inner))
+    case "repeat":
+      return top(node.inner)
+    case "concat":
+      return most(node.items)
+    case "either":
+      return most(node.items)
+    default:
+      return 0
+  }
+}
+
+function most(items: regexparse.Node[]): int {
+  let n = 0
+  for (const item of items) {
+    n = math.max(n, top(item))
+  }
+  return n
+}
+
+function facts(node: regexparse.Node, fold: bool): Facts {
+  switch (node.kind) {
+    case "empty":
+      return known("")
+    case "text":
+      return known(fold ? node.text.toLowerCase() : node.text)
+    case "class":
+      return letter(node.ranges, fold)
+    case "look":
+      return known("")
+    case "group":
+      return facts(node.inner, fold)
+    case "repeat":
+      return repeated(facts(node.inner, fold), node.min, node.max)
+    case "concat":
+      let f = known("")
+      for (const item of node.items) {
+        f = follow(f, facts(item, fold))
+      }
+      return f
+    default:
+      return choice(node.items, fold)
+  }
+}
+
+function letter(ranges: int[], fold: bool): Facts {
+  if (fold && ranges.length == 4 && ranges[0] == ranges[1] && ranges[2] == ranges[3] && ranges[0] >= 65 && ranges[0] <= 90 && ranges[2] == ranges[0] + 32) {
+    return known(String.fromCharCode(ranges[2]))
+  }
+  return loose("", "", "")
+}
+
+function known(literal: string): Facts {
+  if (literal.length > CAP) {
+    return loose(literal, literal, literal)
+  }
+  return { exact: true, prefix: literal, suffix: literal, best: literal }
+}
+
+function loose(prefix: string, suffix: string, best: string): Facts {
+  const head = prefix.length > CAP ? prefix.slice(0, CAP) : prefix
+  const tail = suffix.length > CAP ? suffix.slice(suffix.length - CAP, suffix.length) : suffix
+  const inside = best.length > CAP ? best.slice(0, CAP) : best
+  return { exact: false, prefix: head, suffix: tail, best: longer(longer(inside, head), tail) }
+}
+
+function longer(a: string, b: string): string {
+  return b.length > a.length ? b : a
+}
+
+function follow(a: Facts, b: Facts): Facts {
+  const join = a.suffix + b.prefix
+  if (a.exact && b.exact) {
+    return known(join)
+  }
+  return loose(a.exact ? join : a.prefix, b.exact ? join : b.suffix, longer(longer(a.best, b.best), join))
+}
+
+function choice(items: regexparse.Node[], fold: bool): Facts {
+  const first = facts(items[0], fold)
+  let prefix = first.prefix
+  let suffix = first.suffix
+  let same = first.exact
+  for (let i = 1; i < items.length; i += 1) {
+    const f = facts(items[i], fold)
+    same = same && f.exact && f.prefix == first.prefix
+    prefix = common(prefix, f.prefix)
+    suffix = ending(suffix, f.suffix)
+  }
+  if (same) {
+    return first
+  }
+  return loose(prefix, suffix, "")
+}
+
+function common(a: string, b: string): string {
+  let n = 0
+  while (n < a.length && n < b.length && a.charCodeAt(n) == b.charCodeAt(n)) {
+    n += 1
+  }
+  return a.slice(0, n)
+}
+
+function ending(a: string, b: string): string {
+  let n = 0
+  while (n < a.length && n < b.length && a.charCodeAt(a.length - 1 - n) == b.charCodeAt(b.length - 1 - n)) {
+    n += 1
+  }
+  return a.slice(a.length - n, a.length)
+}
+
+function repeated(f: Facts, min: int, max: int): Facts {
+  if (max == 0) {
+    return known("")
+  }
+  if (min == 0) {
+    return loose("", "", "")
+  }
+  if (!f.exact || f.prefix.length == 0) {
+    return f
+  }
+  let run = f.prefix
+  let count = 1
+  while (count < min && run.length + f.prefix.length <= CAP) {
+    run = run + f.prefix
+    count += 1
+  }
+  if (count == min && min == max) {
+    return known(run)
+  }
+  return loose(run, run, run)
+}
+
+function pick(f: Facts): string {
+  if (f.prefix.length >= f.best.length) {
+    return f.prefix
+  }
+  return f.best
+}
