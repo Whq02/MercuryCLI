@@ -125,7 +125,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     if (account == null) {
       return 2
     }
-    if (remote && (route.account(target) != account || (target.auth != "bearer" && target.auth != "x-api-key" && target.auth != "x-goog-api-key"))) {
+    if (remote && (route.account(target) != account || (target.auth != "bearer" && target.auth != "x-api-key" && target.auth != "x-goog-api-key" && target.auth != "basic"))) {
       screen.error("Choose the sign-in provider for this model.")
       return 2
     }

@@ -1,3 +1,5 @@
+const SESSION = "devin-session-token$"
+
 function printable(value: string): bool {
   for (let i = 0; i < value.length; i += 1) {
     const c = value.charCodeAt(i)
@@ -6,6 +8,13 @@ function printable(value: string): bool {
     }
   }
   return value.length > 0
+}
+
+function wire(id: string, key: string): string {
+  if (id != "devin" || key.startsWith(SESSION) || key.split(".").length != 3) {
+    return key
+  }
+  return SESSION + key
 }
 
 function identify(name: string): string | null uses screen {
@@ -42,7 +51,7 @@ function notice(): string uses files {
   return protection + "\nA command a model runs can read what you can read.\nInput is hidden. Cancel to leave sign-in unchanged."
 }
 
-door function read(target: route.Target | null): string | null uses files, screen, network {
+door function read(id: string, target: route.Target | null): string | null uses files, screen, network {
   const prompt = notice()
   if (target == null) {
     screen.error(prompt)
@@ -56,15 +65,16 @@ door function read(target: route.Target | null): string | null uses files, scree
     screen.error("No key supplied. Sign-in unchanged.")
     return null
   }
-  if (key.length < 8 || key.length > 65536) {
+  const line = wire(id, key)
+  if (line.length < 8 || line.length > 65536) {
     screen.error("Use a key of 8 to 65,536 bytes. Sign-in unchanged.")
     return null
   }
-  if (!printable(key)) {
+  if (!printable(line)) {
     screen.error("Use a single key without spaces or control characters. Sign-in unchanged.")
     return null
   }
-  return key
+  return line
 }
 
 door function store(id: string, key: string): int uses screen, secrets {
@@ -87,7 +97,7 @@ door function save(name: string): int uses files, screen, secrets, network {
   if (id == null) {
     return 2
   }
-  const key = read(null)
+  const key = read(id, null)
   if (key == null) {
     return 1
   }

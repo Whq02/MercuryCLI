@@ -35,6 +35,8 @@ function variable(id: string): string | null {
   switch (id) {
     case "anthropic":
       return "ANTHROPIC_API_KEY"
+    case "devin":
+      return "WINDSURF_API_KEY"
     case "openai":
       return "OPENAI_API_KEY"
     case "zai":
@@ -112,7 +114,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
     if (bound == null || target.port != 443 || bound.port != target.port || bound.family != target.family || bound.variant != target.variant || bound.host != target.host || bound.path != target.path || bound.auth != target.auth || bound.model != target.model || bound.wire != target.wire) {
       return problem("bad_request", "The provider does not match the selected model.")
     }
-    if (target.auth != "x-api-key" && target.auth != "bearer" && target.auth != "x-goog-api-key") {
+    if (target.auth != "x-api-key" && target.auth != "bearer" && target.auth != "x-goog-api-key" && target.auth != "basic") {
       return problem("auth", "This provider needs a different sign-in method.")
     }
     const id = route.account(target)
@@ -123,7 +125,7 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   }
   let typed: string | null = null
   if (joining != "") {
-    typed = signin.read(target)
+    typed = signin.read(joining, target)
     if (typed == null) {
       return problem("auth", "No request sent.")
     }
@@ -134,6 +136,8 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       const key = typed == null ? credential(id) : typed
       if (target.auth == "bearer") {
         headers.set("authorization", `Bearer ${key}`)
+      } else if (target.auth == "basic") {
+        headers.set("authorization", `Basic ${key}-${key}`)
       } else {
         headers.set(target.auth, key)
       }
