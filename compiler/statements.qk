@@ -130,6 +130,10 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }
   scopes.bind(t, b, s, id, declared == "" ? actual : declared)
+  t.nodes[id].convert = t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0
+  if (t.nodes[id].convert != 0) {
+    t.nodes[s.fn].slot += 1
+  }
   hold(t, b, s, id, declared, value)
 }
 

@@ -10,7 +10,30 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   switch (kind) {
     case tag.NAME:
     case tag.MEMBER:
-      reference(t, b, p, id)
+      const unboxed = convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX
+      const cell = found(t, id)
+      if (cell < 0) {
+        reference(t, b, p, id)
+        if (unboxed) {
+          raw(p, layout.FIELDS)
+        }
+      } else if (convert == builtin.TESTED) {
+        ilist.load(p, cell + 1)
+        ilist.number(p, 0)
+        ilist.binary(p, "!=")
+        return
+      } else if (unboxed) {
+        ilist.load(p, cell + 1)
+      } else {
+        const absent = ilist.label(p)
+        ilist.load(p, cell)
+        ilist.dup(p)
+        ilist.zero(p, absent)
+        ilist.drop(p)
+        ilist.load(p, cell + 1)
+        box(p)
+        ilist.here(p, absent)
+      }
     case tag.CALL:
       emitcall.value(t, b, p, id)
     case tag.BINARY:
@@ -51,9 +74,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (convert == 0) {
     return
   }
-  if (convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX) {
-    raw(p, layout.FIELDS)
-  }
   if (convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
     ilist.call(p, "rt_num.widen", 1)
   }
@@ -69,6 +89,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     shared(p, ty)
     ilist.put(p)
   }
+}
+
+function found(t: schema.Tree, id: int): int {
+  return t.nodes[id].tag == tag.NAME && t.nodes[t.nodes[id].ref].convert == builtin.FOUND ? t.nodes[t.nodes[id].ref].slot : -1
 }
 
 function tested(b: schema.Table, mut p: schema.Piece, ty: string) {

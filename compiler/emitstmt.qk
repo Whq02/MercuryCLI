@@ -6,6 +6,17 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     case tag.LET_DECL:
     case tag.CONST_DECL:
+      if (t.nodes[id].convert == builtin.FOUND) {
+        const absent = ilist.label(p)
+        emitop.slot(t, b, p, t.nodes[id].kids[1])
+        ilist.save(p, t.nodes[id].slot)
+        ilist.dup(p)
+        ilist.zero(p, absent)
+        ilist.read(p)
+        ilist.here(p, absent)
+        ilist.save(p, t.nodes[id].slot + 1)
+        return
+      }
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       if (!fresh.value(t, b, t.nodes[id].kids[1])) {
         emitexpr.shared(p, t.nodes[id].ty)

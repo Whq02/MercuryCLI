@@ -35,10 +35,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const left = t.nodes[id].kids[0]
     const scalar = typekey.scalar(t.nodes[id].ty)
     if (scalar && slotted(t, left)) {
-      emitbuiltin.subject(t, b, p, left)
-      emitbuiltin.operands(t, b, p, left)
-      ilist.call(p, "rt_lookup.slot", 2)
-      ilist.dup(p)
+      slot(t, b, p, left)
       ilist.zero(p, absent)
       ilist.read(p)
     } else {
@@ -69,7 +66,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         return
       }
     }
-    emitexpr.value(t, b, p, left)
+    const flag = rt == typekey.NONE && t.nodes[left].convert == 0 ? emitexpr.found(t, left) : -1
+    if (flag < 0) {
+      emitexpr.value(t, b, p, left)
+    } else {
+      ilist.load(p, flag)
+    }
     emitexpr.value(t, b, p, right)
     const absent = typekey.absent(lt) ? rt != typekey.NONE : typekey.absent(rt) && lt != typekey.NONE
     binary(p, op, absent ? typekey.optional(typekey.STRING) : rt == typekey.NONE ? rt : rt == typekey.FLOAT && lt == typekey.INT ? rt : lt)
@@ -101,6 +103,13 @@ function spelled(mut p: schema.Piece, text: string, op: string) {
   if (op == "!=") {
     ilist.unary(p, "!")
   }
+}
+
+function slot(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  emitbuiltin.subject(t, b, p, id)
+  emitbuiltin.operands(t, b, p, id)
+  ilist.call(p, "rt_lookup.slot", 2)
+  ilist.dup(p)
 }
 
 function slotted(t: schema.Tree, id: int): bool {

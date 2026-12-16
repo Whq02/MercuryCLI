@@ -109,6 +109,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
       diag.reject(t, b, id, "end every path through the arrow with a return")
     }
   }
+  for (const each of captures(t, b, id)) {
+    t.nodes[each].convert = 0
+  }
 }
 
 function returns(t: schema.Tree, id: int, mut found: int[]) {
