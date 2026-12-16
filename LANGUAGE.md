@@ -100,7 +100,7 @@ function main(args: string[]): int uses files, screen {
 `const` `let` `=` `+=` `-=` `*=` `/=` `%=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
 
 - Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line.
-- A `case` ends at the next `case`. Empty cases share the body below them. `default` is allowed.
+- A `case` ends at the next `case`, and its body may be one block: `case "red": { … }`. Empty cases share the body below them. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
 - Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int`, `boolean` for `bool`, `: void` for no result, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`, `,` for `|` between failures.
 
@@ -171,7 +171,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 }
 ```
 
-- Labels: `type Color = "red" | "green"`, or in place, as in `op: "+" | "-"`. Every quoted value of `Color` is a label, and a switch covering all labels needs no default. Labels fit any label type holding them all. Where `c == "+" || c == "-"` holds, a string `c` is `"+" | "-"`.
+- Labels: `type Color = "red" | "green"`, or in place, as in `op: "+" | "-"`. Every quoted value of `Color` is a label. A switch whose cases cover every label of its subject, or of the union whose quoted label it reads, or both bools needs no default; a literal case comes once and never outside them. Labels fit any label type holding them all. Where `c == "+" || c == "-"` holds, a string `c` is `"+" | "-"`.
 - `match (x) { "a" | "b" => 1, _ => 2 }` takes the first arm equal to `x`, an `int`, `bool` or string, as a value or as a statement. Arms end at `,` or a line end. They cover every label of `x`, or of the union whose quoted label `x` reads, or both bools, or end with `_`, and `_` must be reachable. A value arm is a value, `fail` or `return`; a statement arm is a statement or a block, and its `break` and `continue` reach the loop around the match. A record `x` takes patterns such as `{ kind: "tool", callId }`: a field given a literal must equal it, and a field alone or given a name binds that name in an arm with no `|`. A pattern takes the arms of `x`'s union that have its fields and labels, and covers them when it tests only labels.
 - Time: a decimal integer followed immediately by `ms`, `s`, `m` or `h` is a duration in milliseconds. `30s` is `30000`.
 - Strings: `text.slice(start)`, `text.indexOf(part, start)`, `text.startsWith(part, start)`, `text.endsWith(part)`, `text.toLowerCase()` (ASCII), `text.split(separator)`. A `for of` over a string takes one byte as a string at a time. `\uXXXX` accepts one scalar or a paired surrogate.

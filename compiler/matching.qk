@@ -92,7 +92,7 @@ function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, kids[0], "match on an int, a bool, a string or a record")
     return ""
   }
-  const domain = arms.length > 0 ? ids(arms) : plain == typekey.BOOL ? ["true", "false"] : labels(t, b, kids[0], ty)
+  const domain = arms.length > 0 ? ids(arms) : labels(t, b, kids[0], ty)
   let covered: Map<string, bool> = new Map()
   let wanted = expected
   let joined: Map<int, string> | null = null
@@ -107,8 +107,8 @@ function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     for (const each of parts.slice(0, parts.length - 1)) {
       if (arms.length > 0) {
         record(t, b, inner, plain, arms, each, parts.length == 2, covered)
-      } else {
-        literal(t, b, s, plain, domain, each, covered)
+      } else if (!literal(t, b, s, plain, domain, each, covered)) {
+        diag.reject(t, b, each, "match a string, an int, true or false here")
       }
     }
     const kind = t.nodes[body].tag
@@ -148,11 +148,10 @@ function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   return wanted
 }
 
-function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: string, domain: string[], id: int, mut covered: Map<string, bool>) {
+function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: string, domain: string[], id: int, mut covered: Map<string, bool>): bool {
   const kind = t.nodes[id].tag
   if (kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
-    diag.reject(t, b, id, "match a string, an int, true or false here")
-    return
+    return false
   }
   expressions.infer(t, b, s, id, plain)
   const text = t.nodes[id].text
@@ -160,6 +159,7 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain
     diag.reject(t, b, id, covered.has(text) ? `match ${shown(plain, text)} once` : `match one of ${listed(plain, domain)} here`)
   }
   covered.set(text, true)
+  return true
 }
 
 function record(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: string, arms: int[], id: int, alone: bool, mut covered: Map<string, bool>) {
@@ -294,6 +294,9 @@ function describe(t: schema.Tree, b: schema.Table, id: int): string {
 }
 
 function labels(t: schema.Tree, mut b: schema.Table, subject: int, ty: string): string[] {
+  if (ty == typekey.BOOL) {
+    return ["true", "false"]
+  }
   let found = typekey.labels(t, b, ty)
   if (found.length > 0 || t.nodes[subject].tag != tag.MEMBER) {
     return found

@@ -140,7 +140,7 @@ function choice(mut t: schema.Tree): int {
     const colon = syntax.want(t, ":")
     let items: int[] = []
     while (open(t) && syntax.text(t) != "case" && syntax.text(t) != "default") {
-      const item = statement(t)
+      const item = syntax.sees(t, "{") ? block(t) : statement(t)
       pairs.spill(t, items, item)
     }
     const body = ast.makeBlock(t, colon, items)
