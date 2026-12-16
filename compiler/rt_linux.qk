@@ -413,6 +413,8 @@ const ACTION = 0x86000d
 const ASK = 0x1d0010
 const COUPLE = 0xc70035
 const SELF = 0xac0027
+const PARENT = 0xad006e
+const TETHER = 0xa7009d
 const SETTLE = 0x310050
 const CLOSE_ALL = 0x1b401b4
 const LIMITS = 0x105012e
@@ -439,13 +441,17 @@ function start(h: int, command: int, env: int): int {
   const feed = pipe(h, process + 40, 32)
   const out = pipe(h, process, 0)
   const err = pipe(h, process + 8, 0)
+  const parent = syscall(SELF, 0, 0, 0, 0, 0, 0)
   const pid = feed < 0 ? feed : out < 0 ? out : err < 0 ? err : syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
   if (pid == 0) {
     syscall(MOVE, feed, 0, 0, 0, 0, 0)
     syscall(MOVE, out, 1, 0, 0, 0, 0)
     syscall(MOVE, err, 2, 0, 0, 0, 0)
     syscall(GROUP, 0, 0, 0, 0, 0, 0)
-    store(words + 64, enroll(guard, words + 72))
+    store(words + 64, tether(parent))
+    if (load(words + 64) == 0) {
+      store(words + 64, enroll(guard, words + 72))
+    }
     if (load(words + 64) == 0) {
       store(words + 64, syscall(EXECUTE, words, words + 16, vars, 0, 0, 0))
     }
@@ -609,6 +615,11 @@ function watch(h: int): int {
   }
   store(h + layout.WATCH, mine | pid << 32)
   return mine
+}
+
+function tether(parent: int): int {
+  const set = syscall(TETHER, 1, 9, 0, 0, 0, 0)
+  return set < 0 ? set : syscall(PARENT, 0, 0, 0, 0, 0, 0) == parent ? 0 : -3
 }
 
 function enroll(fd: int, at: int): int {
