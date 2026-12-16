@@ -1,27 +1,38 @@
-function split(h: int, text: int, sep: int): int {
+function split(h: int, text: int, sep: int, limit: int): int {
+  const most = limit & 0xffffffff
   const gap = load(sep + layout.LENGTH)
-  const last = text + layout.TEXT + load(text + layout.LENGTH) - gap
+  const size = load(text + layout.LENGTH)
   const out = rt_list.make(h, 1, 0)
   let start = text + layout.TEXT
-  let at = start
   if (gap == 0) {
-    while (at < last) {
-      rt_list.push(h, out, rt_search.character(h, load8(at)))
-      at += 1
+    const stop = start + (size < most ? size : most)
+    while (start < stop) {
+      rt_list.push(h, out, rt_search.character(h, load8(start)))
+      start += 1
     }
     return out
   }
+  if (most == 0) {
+    return out
+  }
+  const end = start + size
   const first = load8(sep + layout.TEXT)
-  while (at <= last) {
+  let at = start
+  let kept = 0
+  while (at <= end - gap) {
     if (load8(at) == first && rt_bytes.compare(at, sep + layout.TEXT, gap) == 0) {
       rt_list.push(h, out, rt_text.from(h, start, at - start))
+      kept += 1
+      if (kept == most) {
+        return out
+      }
       at += gap
       start = at
     } else {
       at += 1
     }
   }
-  rt_list.push(h, out, rt_text.from(h, start, last + gap - start))
+  rt_list.push(h, out, rt_text.from(h, start, end - start))
   return out
 }
 

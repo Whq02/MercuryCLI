@@ -141,7 +141,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       case "endsWith":
         return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
       case "split":
-        return apply(t, b, s, id, name, [typekey.STRING], builtin.SPLIT, typekey.list(typekey.STRING))
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.SPLIT, typekey.list(typekey.STRING)))
       case "charCodeAt":
         return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
       case "toLowerCase":
@@ -171,7 +171,7 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         if (typekey.plain(t, b, item) != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
         }
-        return apply(t, b, s, id, name, [typekey.STRING], builtin.JOIN, typekey.STRING)
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.STRING, builtin.JOIN, typekey.STRING))
       case "sort":
         const order = typekey.plain(t, b, item)
         if (!typekey.scalar(order) && order != typekey.STRING) {

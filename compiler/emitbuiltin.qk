@@ -49,7 +49,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       operands(t, b, p, id)
-      runtime(p, "rt_strings", "split", 3)
+      if (ast.callArguments(t, id).length == 1) {
+        ilist.number(p, 0xffffffff)
+      }
+      runtime(p, "rt_strings", "split", 4)
     case builtin.CODE:
       subject(t, b, p, id)
       operands(t, b, p, id)
@@ -90,6 +93,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       operands(t, b, p, id)
+      if (ast.callArguments(t, id).length == 0) {
+        emitexpr.stringValue(p, ",")
+      }
       runtime(p, "rt_sequence", "join", 3)
     case builtin.SORT:
       sort(t, b, p, id)
