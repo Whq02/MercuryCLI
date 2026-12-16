@@ -1,0 +1,329 @@
+const VERSION = "3000.15.14"
+const CLIENT = "chisel"
+const OUTPUT = 64000
+const LIMIT = 16777216
+const ONE = 0x3ff0000000000000
+const NUCLEUS = 0x3fee666660000000
+const HEX = "0123456789abcdef"
+
+type Prompt = { source: int, text: string, calls: dialog.Part[], reply: string }
+
+type Item = { kind: string, id: string, name: string, pieces: string[], size: int }
+
+type Stream = { held: int[], items: Item[], calls: int[], reason: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+
+function body(r: dialog.Request): string {
+  let prompts: Prompt[] = []
+  for (const turn of r.history) {
+    let words: string[] = []
+    let calls: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        words.push(part.text)
+      } else if (part.kind == "call") {
+        calls.push(part)
+      } else if (part.kind == "result") {
+        add(prompts, { source: 4, text: part.text, calls: [], reply: named(part.id) })
+      }
+    }
+    add(prompts, { source: turn.role == "assistant" ? 2 : 1, text: words.join("\n"), calls: calls, reply: "" })
+  }
+  let first: string[] = [r.instructions]
+  if (r.history.length > 0) {
+    for (const part of r.history[0].parts) {
+      first.push(part.text)
+    }
+  }
+  const cascade = uuid(first.join("\0"))
+  let request: string[] = [protobuf.message(1, protobuf.text(1, "devin-cli") + protobuf.text(2, VERSION) + protobuf.text(4, "en") + protobuf.text(7, VERSION) + protobuf.text(12, CLIENT) + protobuf.text(28, CLIENT)), protobuf.text(2, r.instructions)]
+  for (let i = 0; i < prompts.length; i += 1) {
+    const p = prompts[i]
+    let calls: string[] = []
+    for (const call of p.calls) {
+      calls.push(protobuf.message(6, protobuf.text(1, named(call.id)) + protobuf.text(2, call.name) + protobuf.text(3, call.text)))
+    }
+    request.push(protobuf.message(3, protobuf.text(1, uuid(`${cascade}\0${i}\0${p.source}\0${p.reply}`)) + protobuf.varint(2, p.source) + protobuf.text(3, p.text) + calls.join("") + protobuf.text(7, p.reply)))
+  }
+  request.push(protobuf.varint(7, 5))
+  request.push(protobuf.message(8, protobuf.varint(1, 1) + protobuf.varint(2, r.maxOutput > 0 ? r.maxOutput : OUTPUT) + protobuf.varint(3, 400) + protobuf.fixed64(5, ONE) + protobuf.varint(7, 40) + protobuf.fixed64(8, NUCLEUS)))
+  for (const tool of r.tools) {
+    request.push(protobuf.message(10, protobuf.text(1, tool.name) + protobuf.text(2, tool.description) + protobuf.text(3, tool.schema)))
+  }
+  request.push(protobuf.message(12, protobuf.text(1, "auto")) + protobuf.message(13, protobuf.varint(1, 1)) + protobuf.text(16, cascade) + protobuf.varint(20, 1) + protobuf.text(21, r.model))
+  const message = request.join("")
+  const whole = message + protobuf.text(22, uuid(message))
+  const n = whole.length
+  return String.fromCharCode(0) + String.fromCharCode((n >> 24) & 255) + String.fromCharCode((n >> 16) & 255) + String.fromCharCode((n >> 8) & 255) + String.fromCharCode(n & 255) + whole
+}
+
+function add(mut prompts: Prompt[], next: Prompt) {
+  const last = prompts.length - 1
+  if (last >= 0 && prompts[last].source == next.source && next.source != 4 && prompts[last].calls.length == 0 && next.calls.length == 0) {
+    const was = prompts[last].text
+    prompts[last].text = was == "" ? next.text : next.text == "" ? was : `${was}\n\n${next.text}`
+  } else if (next.text != "" || next.calls.length > 0 || next.reply != "") {
+    prompts.push(next)
+  }
+}
+
+function named(id: string): string {
+  let plain = id.length > 0 && id.length <= 40
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    plain = plain && (c == 45 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122))
+  }
+  return plain ? id : `call_${hexed(id).slice(0, 32)}`
+}
+
+function uuid(seed: string): string {
+  const hex = hexed(seed)
+  const variant = HEX[(HEX.indexOf(hex[16]) & 3) | 8]
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+function hexed(seed: string): string {
+  let data: int[] = []
+  for (let i = 0; i < seed.length; i += 1) {
+    data.push(seed.charCodeAt(i))
+  }
+  let out: string[] = []
+  for (const b of shash256.digest(data)) {
+    out.push(HEX[b >> 4] + HEX[b & 15])
+  }
+  return out.join("")
+}
+
+function start(): Stream {
+  return { held: [], items: [], calls: [], reason: 0, stop: "", done: false, usage: wirecore.unknown(), fault: null }
+}
+
+function feed(mut state: Stream, chunk: int[]): dialog.Event[] {
+  let out: dialog.Event[] = []
+  if (state.fault != null) {
+    return out
+  }
+  for (const b of chunk) {
+    if (b >> 8 != 0) {
+      halt(state, out, "protocol")
+      return out
+    }
+    state.held.push(b)
+  }
+  let at = 0
+  while (state.fault == null && !state.done && state.held.length - at >= 5) {
+    const flags = state.held[at]
+    const size = (state.held[at + 1] << 24) | (state.held[at + 2] << 16) | (state.held[at + 3] << 8) | state.held[at + 4]
+    if ((flags != 0 && flags != 2) || size > LIMIT) {
+      halt(state, out, "protocol")
+      return out
+    }
+    if (state.held.length - at - 5 < size) {
+      break
+    }
+    let bytes: string[] = []
+    for (let i = at + 5; i < at + 5 + size; i += 1) {
+      bytes.push(String.fromCharCode(state.held[i]))
+    }
+    at += 5 + size
+    if (flags == 2) {
+      settle(state, out, bytes.join(""))
+    } else {
+      read(state, out, bytes.join(""))
+    }
+  }
+  state.held = state.held.slice(at, state.held.length)
+  if (state.done && state.fault == null && state.held.length > 0) {
+    halt(state, out, "protocol")
+  }
+  return out
+}
+
+function read(mut state: Stream, mut out: dialog.Event[], payload: string) {
+  const fields = protobuf.fields(payload)
+  if (fields == null) {
+    halt(state, out, "protocol")
+    return
+  }
+  for (const f of fields) {
+    if (f.wire == 2 && (f.field == 3 || f.field == 9)) {
+      if (!protobuf.utf8(f.data)) {
+        halt(state, out, "protocol")
+        return
+      }
+      if (f.data != "" && f.field == 9) {
+        out.push(wirecore.event("thinking", -1, "", "", f.data))
+      } else if (f.data != "") {
+        const last = state.items.length - 1
+        if (last >= 0 && state.items[last].kind == "text") {
+          state.items[last].pieces.push(f.data)
+        } else {
+          state.items.push({ kind: "text", id: "", name: "", pieces: [f.data], size: 0 })
+        }
+        out.push(wirecore.event("text", -1, "", "", f.data))
+      }
+    } else if (f.wire == 2 && f.field == 6) {
+      if (!call(state, out, f.data)) {
+        halt(state, out, "protocol")
+        return
+      }
+    } else if (f.wire == 2 && f.field == 7) {
+      const counts = protobuf.fields(f.data)
+      if (counts == null) {
+        halt(state, out, "protocol")
+        return
+      }
+      let seen = [0, 0, 0, 0, 0, 0]
+      for (const c of counts) {
+        if (c.wire == 0 && c.field >= 2 && c.field <= 5) {
+          seen[c.field] = c.value
+        }
+      }
+      if (seen[2] < 0 || seen[3] < 0 || seen[4] < 0 || seen[5] < 0) {
+        halt(state, out, "protocol")
+        return
+      }
+      state.usage = { input: seen[2] + seen[4] + seen[5], output: seen[3], cached: seen[5], reasoning: -1 }
+      out.push({ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage })
+    } else if (f.wire == 0 && f.field == 5) {
+      state.reason = f.value
+    }
+  }
+}
+
+function call(mut state: Stream, mut out: dialog.Event[], data: string): bool {
+  const fields = protobuf.fields(data)
+  if (fields == null) {
+    return false
+  }
+  let id = ""
+  let name = ""
+  let arguments = ""
+  for (const f of fields) {
+    if (f.wire == 2 && f.field >= 1 && f.field <= 3 && !protobuf.utf8(f.data)) {
+      return false
+    }
+    if (f.wire == 2 && f.field == 1) {
+      id = f.data
+    } else if (f.wire == 2 && f.field == 2) {
+      name = f.data
+    } else if (f.wire == 2 && f.field == 3) {
+      arguments = f.data
+    }
+  }
+  let index = id == "" ? state.calls.length - 1 : -1
+  for (let i = 0; i < state.calls.length; i += 1) {
+    if (id != "" && state.items[state.calls[i]].id == id) {
+      index = i
+    }
+  }
+  if (id != "" && index < 0) {
+    index = state.calls.length
+    state.calls.push(state.items.length)
+    state.items.push({ kind: "call", id: id, name: name, pieces: [], size: 0 })
+    out.push(wirecore.event("call_start", index, id, name, ""))
+  }
+  if (index < 0) {
+    return true
+  }
+  const at = state.calls[index]
+  if (name != "") {
+    state.items[at].name = name
+  }
+  let piece = arguments
+  if (arguments.length >= state.items[at].size) {
+    const whole = state.items[at].pieces.join("")
+    state.items[at].pieces = [whole]
+    piece = arguments.startsWith(whole) ? arguments.slice(whole.length, arguments.length) : arguments
+  }
+  if (piece != "") {
+    state.items[at].pieces.push(piece)
+    state.items[at].size += piece.length
+    out.push(wirecore.event("arguments", index, "", "", piece))
+  }
+  return true
+}
+
+function settle(mut state: Stream, mut out: dialog.Event[], payload: string) {
+  const trailer = wirecore.parse(payload)
+  if (trailer == null || trailer.kind != "object") {
+    halt(state, out, "protocol")
+    return
+  }
+  if (trailer.object.has("error")) {
+    const code = wirecore.text(wirecore.at(trailer, "error"), "code")
+    halt(state, out, refusal(code))
+    return
+  }
+  state.done = true
+  for (let i = 0; i < state.calls.length; i += 1) {
+    const item = state.items[state.calls[i]]
+    const whole = item.pieces.join("")
+    out.push(wirecore.event("call_stop", i, item.id, item.name, whole == "" ? "{}" : whole))
+  }
+  state.stop = state.reason == 3 ? "length" : state.reason == 11 ? "content_filter" : state.calls.length > 0 ? "tool_calls" : "stop"
+  out.push(wirecore.event("stop", -1, "", "", state.stop))
+}
+
+function refusal(code: string): string {
+  switch (code) {
+    case "unauthenticated":
+      return "auth"
+    case "resource_exhausted":
+      return "rate_limit"
+    case "unknown":
+    case "deadline_exceeded":
+    case "internal":
+    case "unavailable":
+    case "data_loss":
+      return "overloaded"
+    case "canceled":
+      return "cut_off"
+    case "invalid_argument":
+    case "not_found":
+    case "already_exists":
+    case "permission_denied":
+    case "failed_precondition":
+    case "aborted":
+    case "out_of_range":
+    case "unimplemented":
+      return "bad_request"
+  }
+  return "protocol"
+}
+
+function halt(mut state: Stream, mut out: dialog.Event[], kind: string) {
+  const fault = kind == "cut_off" ? wirefault.transport("cut_off") : wirecore.fault(kind, said(kind))
+  state.fault = fault
+  out.push({ ...wirecore.event("error", -1, "", "", ""), fault: fault })
+}
+
+function said(kind: string): string {
+  switch (kind) {
+    case "auth":
+      return "The provider refused the sign-in."
+    case "rate_limit":
+      return "The provider is limiting requests."
+    case "overloaded":
+      return "The provider is unavailable or overloaded."
+    case "bad_request":
+      return "The provider refused the request."
+  }
+  return "The provider sent a stream that could not be read."
+}
+
+function finish(state: Stream): dialog.Reply {
+  let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
+  if (reply.fault == null && !state.done) {
+    reply.fault = wirefault.transport("cut_off")
+  }
+  const sound = reply.fault == null && state.stop == "tool_calls"
+  for (const item of state.items) {
+    const whole = item.pieces.join("")
+    if (item.kind == "text") {
+      reply.parts.push(dialog.text(whole))
+    } else if (sound) {
+      reply.parts.push(dialog.call(item.id, item.name, whole == "" ? "{}" : whole))
+    }
+  }
+  return reply
+}
