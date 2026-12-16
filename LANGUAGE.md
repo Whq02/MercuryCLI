@@ -86,8 +86,9 @@ function main(args: string[]): int uses files, screen {
 ### Values
 
 - `int` is 64-bit and wraps. `bool`. `string` is bytes that never change. `null`.
+- `fromCharCode(n)`, `fromCharCode(...bytes)` and `fromCodePoint(n)` are the short forms of the same `String` calls. A local name or a function in the same file takes precedence over a short form, including `toNumber`.
 - `parseInt(s)` reads a whole signed decimal string or a `0x` hexadecimal bit pattern. `parseInt(s, radix)` takes digits in base 2 through 36, with an optional sign. Base 16 allows `0x`; 0 selects the one-argument rule. A bad base, extra text or overflow gives `null`.
-- `Number(s)` reads an exact integer. It strips outer ASCII whitespace; empty text gives zero. Decimal text can have a sign, a point and an exponent: `Number("2.50e1")` is 25. Unsigned `0x`, `0o` and `0b` forms are allowed. A fraction, invalid text or a value outside the signed range stops the program with `not a whole number`, exit 70.
+- `Number(s)` (also `toNumber(s)`) reads an exact integer. It strips outer ASCII whitespace; empty text gives zero. Decimal text can have a sign, a point and an exponent: `Number("2.50e1")` is 25. Unsigned `0x`, `0o` and `0b` forms are allowed. A fraction, invalid text or a value outside the signed range stops the program with `not a whole number`, exit 70.
 - `T[]` is a list. `Map<K, V>` has `string` or `int` keys and keeps insertion order.
 - A record has the fields its `type` names. A union is records told apart by one field holding a quoted label, such as `kind: "num"` or `role: "user"`: the first such field of its first arm. Its arms may be named records, as in `type Problem = Duplicate | Unreadable` where each holds `kind` with its own label: `p.kind` reads that label, every field reads from the record, `{ kind: "duplicate", … }` builds one, and a test or `case` on the label makes `p` that record.
 - `T | null` is a value that may be absent.
