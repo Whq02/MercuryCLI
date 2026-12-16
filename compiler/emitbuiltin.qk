@@ -6,6 +6,59 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     return
   }
   switch (target) {
+    case builtin.PUSH:
+      lists.append(t, b, p, id)
+    case builtin.SLICE:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      lists.bounds(t, b, p, id)
+      runtime(p, held(t, b, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
+    case builtin.GET:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      ilist.number(p, typekey.scalar(typekey.value(held(t, b, id))) ? 1 : 0)
+      runtime(p, "rt_lookup", "get", 4)
+    case builtin.SET:
+      ilist.heap(p)
+      emitwrite.mutable(t, b, p, receiver(t, id))
+      operands(t, b, p, id)
+      runtime(p, "rt_map", "set", 4)
+    case builtin.CODE:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_search", "code", 2)
+    case builtin.HAS:
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      runtime(p, "rt_lookup", "has", 2)
+    case builtin.STARTS:
+      search(t, b, p, id, "starts", "startsAt")
+    case builtin.JOIN:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      operands(t, b, p, id)
+      if (ast.callArguments(t, id).length == 0) {
+        ilist.data(p, ",")
+      }
+      runtime(p, "rt_sequence", "join", 3)
+    case builtin.INDEX:
+      search(t, b, p, id, "find", "findFrom")
+    case builtin.POP:
+      pop(t, b, p, id, typekey.scalar(typekey.element(held(t, b, id))))
+    case builtin.STRING:
+      if (b.byNode[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
+        operands(t, b, p, id)
+        runtime(p, "rt_real", "text", 1)
+      } else {
+        ilist.heap(p)
+        operands(t, b, p, id)
+        runtime(p, "rt_num", "text", 2)
+      }
+    case builtin.KEYS:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      runtime(p, "rt_lookup", "keys", 2)
     case builtin.MAYBE_REAL:
       ilist.heap(p)
       operands(t, b, p, id)
@@ -27,15 +80,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       } else {
         ilist.drop(p)
         ilist.number(p, 0)
-      }
-    case builtin.STRING:
-      if (b.byNode[ast.callArguments(t, id)[0]].ty == typekey.FLOAT) {
-        operands(t, b, p, id)
-        runtime(p, "rt_real", "text", 1)
-      } else {
-        ilist.heap(p)
-        operands(t, b, p, id)
-        runtime(p, "rt_num", "text", 2)
       }
     case builtin.CHAR:
       ilist.heap(p)
@@ -64,11 +108,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.number(p, 0)
       }
       runtime(p, "rt_num", "parse", 3)
-    case builtin.SLICE:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      lists.bounds(t, b, p, id)
-      runtime(p, held(t, b, id) == typekey.STRING ? "rt_text" : "rt_sequence", "slice", 4)
     case builtin.ENDS:
       subject(t, b, p, id)
       operands(t, b, p, id)
@@ -81,10 +120,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.number(p, 0xffffffff)
       }
       runtime(p, "rt_strings", "split", 4)
-    case builtin.CODE:
-      subject(t, b, p, id)
-      operands(t, b, p, id)
-      runtime(p, "rt_search", "code", 2)
     case builtin.CHAR_AT:
       ilist.heap(p)
       subject(t, b, p, id)
@@ -109,10 +144,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       edit(t, b, p, id, "trim", 1)
     case builtin.TRIM_END:
       edit(t, b, p, id, "trim", 2)
-    case builtin.STARTS:
-      search(t, b, p, id, "starts", "startsAt")
-    case builtin.INDEX:
-      search(t, b, p, id, "find", "findFrom")
     case builtin.LAST:
       subject(t, b, p, id)
       operands(t, b, p, id)
@@ -124,20 +155,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       search(t, b, p, id, "find", "findFrom")
       ilist.number(p, 0)
       ilist.binary(p, ">=")
-    case builtin.PUSH:
-      lists.append(t, b, p, id)
     case builtin.CONCAT:
       lists.joined(t, b, p, id)
-    case builtin.POP:
-      pop(t, b, p, id, typekey.scalar(typekey.element(held(t, b, id))))
-    case builtin.JOIN:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      operands(t, b, p, id)
-      if (ast.callArguments(t, id).length == 0) {
-        ilist.data(p, ",")
-      }
-      runtime(p, "rt_sequence", "join", 3)
     case builtin.SORT:
       sort(t, b, p, id)
     case builtin.POSITION:
@@ -160,30 +179,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       traverse.reverse(t, b, p, id)
     case builtin.RANGE:
       traverse.range(t, b, p, id)
-    case builtin.GET:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      operands(t, b, p, id)
-      ilist.number(p, typekey.scalar(typekey.value(held(t, b, id))) ? 1 : 0)
-      runtime(p, "rt_lookup", "get", 4)
-    case builtin.SET:
-      ilist.heap(p)
-      emitwrite.mutable(t, b, p, receiver(t, id))
-      operands(t, b, p, id)
-      runtime(p, "rt_map", "set", 4)
-    case builtin.HAS:
-      subject(t, b, p, id)
-      operands(t, b, p, id)
-      runtime(p, "rt_lookup", "has", 2)
     case builtin.DELETE:
       ilist.heap(p)
       emitwrite.mutable(t, b, p, receiver(t, id))
       operands(t, b, p, id)
       runtime(p, "rt_map", "erase", 3)
-    case builtin.KEYS:
-      ilist.heap(p)
-      subject(t, b, p, id)
-      runtime(p, "rt_lookup", "keys", 2)
     case builtin.VALUES:
       ilist.heap(p)
       subject(t, b, p, id)
