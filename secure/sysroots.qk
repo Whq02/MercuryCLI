@@ -1,31 +1,158 @@
-const MAX_BUNDLE = 4_194_304
+const MAX_FILE = 4_194_304
 const MAX_CERT = 65_536
 const MAX_ROOTS = 2048
+const KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
+const CERTIFICATES = 0x80001000
 
 function load(chain: int[][]): int[][] uses files {
-  const system = files.roots(chain)
-  if (system != null) {
-    return system
-  }
-  for (const path of [
-    "/etc/ssl/certs/ca-certificates.crt",
-    "/etc/pki/tls/certs/ca-bundle.crt",
-    "/etc/ssl/ca-bundle.pem",
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
-  ]) {
-    try {
-      return bundle(files.read(path))
-    } catch (e: files.NotFound) {
-      continue
-    } catch (e: files.Denied) {
-      return []
-    }
+  switch (files.system()) {
+    case "windows":
+      const anchors = files.roots(chain)
+      return anchors == null ? [] : anchors
+    case "macos":
+      try {
+        return keychain(files.read(KEYCHAIN))
+      } catch (e: files.NotFound) {
+        return []
+      } catch (e: files.Denied) {
+        return []
+      }
+    case "linux":
+      for (const path of [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/ca-bundle.pem",
+        "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+        "/etc/ssl/cert.pem"
+      ]) {
+        try {
+          return bundle(files.read(path))
+        } catch (e: files.NotFound) {
+          continue
+        } catch (e: files.Denied) {
+          return []
+        }
+      }
   }
   return []
 }
 
+function keychain(text: string): int[][] {
+  const n = text.length
+  if (n < 28 || n > MAX_FILE || word(text, 0) != 0x6b796368 || word(text, 4) != 0x10000) {
+    return []
+  }
+  const schema = word(text, 12)
+  if (schema < 20 || schema > n - 8) {
+    return []
+  }
+  const tables = word(text, schema + 4)
+  if (tables > (n - schema - 8) / 4) {
+    return []
+  }
+  let table = -1
+  for (let i = 0; i < tables; i += 1) {
+    const at = schema + word(text, schema + 8 + 4 * i)
+    if (at < schema + 8 + 4 * tables || at > n - 28 || word(text, at) > n - at) {
+      return []
+    }
+    if (word(text, at + 4) == CERTIFICATES) {
+      if (table >= 0) {
+        return []
+      }
+      table = at
+    }
+  }
+  if (table < 0) {
+    return []
+  }
+  const size = word(text, table)
+  const slots = word(text, table + 24)
+  if (size < 28 || slots > MAX_ROOTS || slots > (size - 28) / 4) {
+    return []
+  }
+  let roots: int[][] = []
+  let records = 0
+  for (let i = 0; i < slots; i += 1) {
+    const offset = word(text, table + 28 + 4 * i)
+    if (offset != 0 && (offset & 3) == 0) {
+      records += 1
+      if (offset < 28 + 4 * slots || offset > size - 60) {
+        return []
+      }
+      const at = table + offset
+      const length = word(text, at)
+      const data = word(text, at + 16)
+      if (length < 60 || length > size - offset || data > length - 60 || data > MAX_CERT) {
+        return []
+      }
+      let cert: int[] = []
+      for (let j = at + 60; j < at + 60 + data; j += 1) {
+        cert.push(text.charCodeAt(j))
+      }
+      const kind = anchor(cert)
+      if (kind < 0) {
+        return []
+      }
+      if (kind > 0) {
+        roots.push(cert)
+      }
+    }
+  }
+  return records == word(text, table + 8) ? roots : []
+}
+
+function word(text: string, at: int): int {
+  return (text.charCodeAt(at) << 24) | (text.charCodeAt(at + 1) << 16) | (text.charCodeAt(at + 2) << 8) | text.charCodeAt(at + 3)
+}
+
+function anchor(bytes: int[]): int {
+  const whole = der.read(bytes, 0, bytes.length)
+  if (whole == null || whole.tag != 0x30 || whole.end != bytes.length) {
+    return -1
+  }
+  const body = der.read(bytes, whole.start, whole.end)
+  if (body == null || body.tag != 0x30) {
+    return -1
+  }
+  let at = body.start
+  const version = der.read(bytes, at, body.end)
+  if (version != null && version.tag == 0xa0) {
+    at = version.end
+  }
+  const serial = der.read(bytes, at, body.end)
+  if (serial == null || serial.tag != 0x02) {
+    return -1
+  }
+  const scheme = der.read(bytes, serial.end, body.end)
+  if (scheme == null || scheme.tag != 0x30) {
+    return -1
+  }
+  const issuer = der.read(bytes, scheme.end, body.end)
+  if (issuer == null || issuer.tag != 0x30) {
+    return -1
+  }
+  const validity = der.read(bytes, issuer.end, body.end)
+  if (validity == null || validity.tag != 0x30) {
+    return -1
+  }
+  const subject = der.read(bytes, validity.end, body.end)
+  if (subject == null || subject.tag != 0x30) {
+    return -1
+  }
+  const span = issuer.end - scheme.end
+  if (subject.end - validity.end != span) {
+    return 0
+  }
+  let differ = 0
+  for (let i = 0; i < span; i += 1) {
+    differ = differ | (bytes[scheme.end + i] ^ bytes[validity.end + i])
+  }
+  return differ == 0 ? 1 : 0
+}
+
 function bundle(text: string): int[][] {
-  if (text.length > MAX_BUNDLE) {
+  if (text.length > MAX_FILE) {
     return []
   }
   let roots: int[][] = []
