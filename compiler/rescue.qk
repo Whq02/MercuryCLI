@@ -6,6 +6,5 @@ function wrap(mut t: schema.Tree, id: int): int {
   if (kind != tag.CONST_DECL && kind != tag.LET_DECL && kind != tag.ASSIGN && kind != tag.CALL_STMT) {
     return id
   }
-  const at = t.cursor
-  return ast.makeTryStmt(t, at, id, stmtparse.handlers(t))
+  return stmtparse.caught(t, t.cursor, id, false)
 }

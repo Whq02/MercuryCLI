@@ -6,8 +6,13 @@ function at(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]):
   return put(t, kind, text, named(t, kind, text), t.sites[tok], kids)
 }
 
+function branch(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
+  return put(t, kind, "", -1, t.sites[tok], kids)
+}
+
 function word(mut t: schema.Tree, kind: int, tok: int, kids: int[]): int {
-  return put(t, kind, t.words[t.tokens[tok]], t.tokens[tok], t.sites[tok], kids)
+  const name = t.tokens[tok]
+  return put(t, kind, t.words[name], name, t.sites[tok], kids)
 }
 
 function add(mut t: schema.Tree, kind: int, text: string, tok: int, kids: int[]): int {
@@ -87,7 +92,7 @@ function switchStmtCases(t: schema.Tree, id: int): int[] {
 }
 
 function makeInteger(mut t: schema.Tree, tok: int, spelling: string): int {
-  return leaf(t, tag.INTEGER, spelling, tok)
+  return put(t, tag.INTEGER, spelling, -1, t.sites[tok], t.emptyKids)
 }
 
 function makeCall(mut t: schema.Tree, tok: int, callee: int, arguments: int[]): int {
@@ -103,21 +108,9 @@ function callArguments(t: schema.Tree, id: int): int[] {
   return children.slice(1, children.length)
 }
 
-function addFailure(mut t: schema.Tree, fn: int, typeNode: int) {
-  t.nodes[fn].kids.push(typeNode)
-}
-
 function fnFailures(t: schema.Tree, id: int): int[] {
   const children = t.nodes[id].kids
   return children.slice(4, children.length)
-}
-
-function makeTryStmt(mut t: schema.Tree, tok: int, body: int, handlers: int[]): int {
-  let children = [body]
-  for (const handler of handlers) {
-    children.push(handler)
-  }
-  return at(t, tag.TRY_STMT, "", tok, children)
 }
 
 function tryStmtHandlers(t: schema.Tree, id: int): int[] {

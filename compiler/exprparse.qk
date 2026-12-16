@@ -3,8 +3,10 @@ function expr(mut t: schema.Tree, floor: int): int {
   const written = t.tokens[start]
   const code = written >= lex.START && written <= lex.WAIT ? job(t, start, written) : written
   let left = -1
-  let suffix = 0
+  const site = t.sites[start]
+  let suffix = code
   if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
+    suffix = 0
     syntax.advance(t, 1)
     if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
       left = atoms.number(t, start)
@@ -19,10 +21,27 @@ function expr(mut t: schema.Tree, floor: int): int {
         left = ast.at(t, tag.UNARY, t.words[code], start, kids)
       }
     }
-  } else {
+  } else if ((site & 7) != tokenkind.ID) {
     left = atoms.primary(t, code)
-    suffix = code
-    if (code > lex.MATCH && t.error == "" && t.nodes[left].tag == tag.NAME && t.nodes[left].text == "typeof" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && syntax.text(t) != "is" && !syntax.fresh(t)) {
+  } else if (code == lex.TRUE || code == lex.FALSE) {
+    left = ast.leaf(t, tag.BOOL_LIT, t.words[code], syntax.take(t))
+  } else if (code == lex.NULL || code == lex.NONE) {
+    left = ast.leaf(t, tag.NONE_LIT, "", syntax.take(t))
+  } else if (code == lex.NEW) {
+    syntax.advance(t, 1)
+    syntax.want(t, lex.MAP)
+    syntax.want(t, lex.LP)
+    syntax.want(t, lex.RP)
+    left = ast.leaf(t, tag.MAP_LIT, "", start)
+  } else if (code == lex.MATCH && matching.ahead(t)) {
+    left = matching.parse(t, true)
+  } else if (t.tokens[start + 1] == lex.ARROW) {
+    left = atoms.lambda(t)
+  } else {
+    syntax.advance(t, 1)
+    const word = t.words[code]
+    left = ast.put(t, tag.NAME, word, code, site, t.emptyKids)
+    if (code > lex.MATCH && t.error == "" && word == "typeof" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && syntax.text(t) != "is" && !syntax.fresh(t)) {
       left = ast.at(t, tag.UNARY, "typeof", start, [expr(t, 12)])
       suffix = 0
     }
@@ -31,7 +50,10 @@ function expr(mut t: schema.Tree, floor: int): int {
   while (t.error == "") {
     const tok = t.cursor
     const op = t.tokens[tok]
-    if (suffix != 0 && (op >= lex.DOT && op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))) {
+    if (op < lex.DOT) {
+      break
+    }
+    if (suffix != 0 && (op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))) {
       syntax.advance(t, 1)
       if (suffix == lex.OPTION && op != lex.OPTION) {
         diag.bad(t, tok, "after ?. write ?. again, or check for null first")
@@ -43,11 +65,11 @@ function expr(mut t: schema.Tree, floor: int): int {
           syntax.want(t, lex.LP)
         }
         const kids = atoms.items(t, lex.RP, left)
-        left = ast.add(t, tag.CALL, given, t.nodes[left].tok, kids)
+        left = ast.put(t, tag.CALL, given, -1, t.nodes[left].tok, kids)
       } else if (op == lex.LB) {
         const offset = expr(t, 0)
         syntax.want(t, lex.RB)
-        left = ast.at(t, tag.INDEX, "", tok, [left, offset])
+        left = ast.branch(t, tag.INDEX, tok, [left, offset])
       } else {
         const field = syntax.name(t)
         left = ast.word(t, op == lex.OPTION ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
@@ -82,7 +104,7 @@ function expr(mut t: schema.Tree, floor: int): int {
       const yes = expr(t, 0)
       syntax.want(t, lex.COLON)
       const no = expr(t, 0)
-      left = ast.at(t, tag.TERNARY, "", tok, [left, yes, no])
+      left = ast.branch(t, tag.TERNARY, tok, [left, yes, no])
     } else {
       const kind = op == lex.COALESCE ? 1 : level
       if (kind < 4) {
@@ -96,7 +118,7 @@ function expr(mut t: schema.Tree, floor: int): int {
       }
       const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : expr(t, op == lex.POW ? kind - 1 : kind)
       const word = op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
-      left = ast.at(t, tag.BINARY, word, tok, [left, right])
+      left = ast.put(t, tag.BINARY, word, -1, t.sites[tok], [left, right])
     }
   }
   return left

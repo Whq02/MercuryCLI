@@ -44,11 +44,14 @@ function want(mut t: schema.Tree, word: int): int {
 }
 
 function name(mut t: schema.Tree): int {
-  const word = t.tokens[t.cursor]
-  if (kind(t) != tokenkind.ID || word >= lex.IF && word <= lex.FUNCTION) {
-    diag.bad(t, t.cursor, `write a name instead of ${seen(t)}`)
+  const at = t.cursor
+  const word = t.tokens[at]
+  if ((t.sites[at] & 7) != tokenkind.ID || word >= lex.IF && word <= lex.FUNCTION) {
+    diag.bad(t, at, `write a name instead of ${seen(t)}`)
+    return take(t)
   }
-  return take(t)
+  advance(t, 1)
+  return at
 }
 
 function end(mut t: schema.Tree) {

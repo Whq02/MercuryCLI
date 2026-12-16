@@ -3,31 +3,6 @@ const NUMERAL = "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h"
 function primary(mut t: schema.Tree, code: int): int {
   const tok = t.cursor
   const kind = t.sites[tok] & 7
-  if (kind == tokenkind.ID) {
-    if (code <= lex.MATCH) {
-      if (code == lex.TRUE || code == lex.FALSE) {
-        return ast.leaf(t, tag.BOOL_LIT, t.words[code], syntax.take(t))
-      }
-      if (code == lex.NULL || code == lex.NONE) {
-        return ast.leaf(t, tag.NONE_LIT, "", syntax.take(t))
-      }
-      if (code == lex.NEW) {
-        syntax.advance(t, 1)
-        syntax.want(t, lex.MAP)
-        syntax.want(t, lex.LP)
-        syntax.want(t, lex.RP)
-        return ast.leaf(t, tag.MAP_LIT, "", tok)
-      }
-      if (code == lex.MATCH && matching.ahead(t)) {
-        return matching.parse(t, true)
-      }
-    }
-    if (t.tokens[tok + 1] == lex.ARROW) {
-      return lambda(t)
-    }
-    syntax.advance(t, 1)
-    return ast.word(t, tag.NAME, tok, t.emptyKids)
-  }
   if (kind == tokenkind.STRING) {
     return literal(t)
   }
@@ -49,15 +24,16 @@ function primary(mut t: schema.Tree, code: int): int {
   if (code == lex.LB || code == lex.LC) {
     syntax.advance(t, 1)
     const list = code == lex.LB
-    return ast.at(t, list ? tag.LIST_LIT : tag.RECORD_LIT, "", tok, items(t, list ? lex.RB : lex.RC, -1))
+    return ast.branch(t, list ? tag.LIST_LIT : tag.RECORD_LIT, tok, items(t, list ? lex.RB : lex.RC, -1))
   }
   diag.bad(t, tok, "write an expression here")
   return -1
 }
 
 function number(mut t: schema.Tree, sign: int): int {
-  const tok = syntax.take(t)
-  const text = syntax.at(t, tok)
+  const tok = t.cursor
+  syntax.advance(t, 1)
+  const text = t.words[t.tokens[tok]]
   const x = text.length > 1 && text.charCodeAt(0) == 48 ? text.charCodeAt(1) | 32 : 0
   const radix = x == 120 ? 16 : x == 111 ? 8 : x == 98 ? 2 : 10
   const least = -9223372036854775807 - (sign < 0 ? 0 : 1)
@@ -99,7 +75,7 @@ function number(mut t: schema.Tree, sign: int): int {
     }
     i += 1
   }
-  const unit = text.slice(i, text.length)
+  const unit = i == text.length ? "" : text.slice(i, text.length)
   const tens = unit == "" ? 0 : radix != 10 ? -1 : unit == "ms" ? 0 : unit == "s" ? 3 : unit == "m" ? 4 : unit == "h" ? 5 : -1
   let up = zeros + scale * power - places + tens
   if (gap || tens < 0) {
@@ -165,7 +141,7 @@ function lambda(mut t: schema.Tree): int {
   t.nodes[params].kids = names
   const tok = syntax.want(t, lex.ARROW)
   const body = syntax.sees(t, lex.LC) ? stmtparse.block(t) : exprparse.expr(t, 0)
-  return ast.at(t, tag.ARROW, "", tok, [params, body])
+  return ast.branch(t, tag.ARROW, tok, [params, body])
 }
 
 function param(mut t: schema.Tree): int {
@@ -180,8 +156,7 @@ function literal(mut t: schema.Tree): int {
 
 function template(mut t: schema.Tree): int {
   const head = t.cursor
-  let parts: int[] = [literal(t)]
-  parts.push(exprparse.expr(t, 0))
+  let parts = [literal(t), exprparse.expr(t, 0)]
   while (t.error == "" && syntax.kind(t) == tokenkind.MIDDLE) {
     parts.push(literal(t))
     parts.push(exprparse.expr(t, 0))
@@ -191,7 +166,7 @@ function template(mut t: schema.Tree): int {
   } else {
     diag.bad(t, t.cursor, "end the interpolation with } right after its expression")
   }
-  return ast.at(t, tag.TEMPLATE, "", head, parts)
+  return ast.branch(t, tag.TEMPLATE, head, parts)
 }
 
 function items(mut t: schema.Tree, close: int, first: int): int[] {
