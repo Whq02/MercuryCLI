@@ -19,11 +19,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
 function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: string, ty: string): string {
   b.byNode[id].target = target
   const args = ast.callArguments(t, id)
-  if (args.length != 1 || t.nodes[args[0]].tag != tag.ARROW) {
-    diag.reject(t, b, id, "pass one arrow, as in xs.map(x => x + 1)")
+  const kind = args.length == 1 ? t.nodes[args[0]].tag : ""
+  if (kind != tag.ARROW && kind != tag.NAME && kind != tag.MEMBER) {
+    diag.reject(t, b, id, `pass an arrow or a function's name, as in xs.${t.nodes[t.nodes[id].kids[0]].text}(x => x > 0)`)
     return ty
   }
-  const arrow = args[0]
+  const arrow = kind == tag.ARROW ? args[0] : named(t, b, id, args[0])
   const types: string[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
   const found = ty == "" ? result(t, b, s, arrow, types) : ty
   b.byNode[arrow].target = target
@@ -33,6 +34,18 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
     diag.reject(t, b, arrow, "return a value from the arrow")
   }
   return found
+}
+
+function named(mut t: schema.Tree, mut b: schema.Table, id: int, callee: int): int {
+  const tok = t.nodes[callee].tok
+  const hidden = `[${tok}]`
+  const params = ast.add(t, tag.PARAMS, "", tok, [ast.add(t, tag.PARAM, hidden, tok, [-1])])
+  const made = ast.add(t, tag.ARROW, "", tok, [params, ast.makeCall(t, tok, callee, [ast.add(t, tag.NAME, hidden, tok, [])])])
+  while (b.byNode.length < t.nodes.length) {
+    b.byNode.push({ ty: "", target: "", ref: -1, slot: -1, used: false, convert: "" })
+  }
+  t.nodes[id].kids[1] = made
+  return made
 }
 
 function result(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: string[]): string {

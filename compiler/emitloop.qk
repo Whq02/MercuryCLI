@@ -121,7 +121,9 @@ function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, li
 function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const arrow = ast.callArguments(t, id)[0]
   const params = t.nodes[t.nodes[arrow].kids[0]].kids
-  const keep = b.byNode[id].target == builtin.FILTER
+  const target = b.byNode[id].target
+  const keep = target == builtin.FILTER
+  const ask = !keep && target != builtin.MAP
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const out = ilist.temp(p)
@@ -136,13 +138,17 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     closures.value(t, b, p, arrow)
     ilist.save(p, env)
   }
-  ilist.heap(p)
-  ilist.number(p, typekey.heap(typekey.element(b.byNode[id].ty)) ? 1 : 0)
-  ilist.load(p, list)
-  ilist.number(p, layout.LENGTH)
-  ilist.binary(p, "+")
-  ilist.read(p)
-  ilist.call(p, "rt_list.make", 3)
+  if (ask) {
+    ilist.number(p, target == builtin.EVERY ? 1 : 0)
+  } else {
+    ilist.heap(p)
+    ilist.number(p, typekey.heap(typekey.element(b.byNode[id].ty)) ? 1 : 0)
+    ilist.load(p, list)
+    ilist.number(p, layout.LENGTH)
+    ilist.binary(p, "+")
+    ilist.read(p)
+    ilist.call(p, "rt_list.make", 3)
+  }
   ilist.save(p, out)
   ilist.number(p, 0)
   ilist.save(p, index)
@@ -158,19 +164,35 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.load(p, index)
   ilist.call(p, "rt_list.get", 2)
   ilist.save(p, item)
-  if (keep) {
+  if (keep || ask) {
     apply(t, b, p, arrow, env)
+    if (target == builtin.EVERY) {
+      ilist.unary(p, "!")
+    }
     ilist.zero(p, next)
   }
-  ilist.heap(p)
-  ilist.load(p, out)
-  if (keep) {
-    ilist.load(p, item)
+  if (ask) {
+    if (target == builtin.FIND) {
+      ilist.load(p, item)
+      if (typekey.scalar(typekey.element(emitbuiltin.held(t, b, id)))) {
+        emitexpr.box(p)
+      }
+    } else {
+      ilist.number(p, target == builtin.SOME ? 1 : 0)
+    }
+    ilist.save(p, out)
+    ilist.jump(p, done)
   } else {
-    apply(t, b, p, arrow, env)
+    ilist.heap(p)
+    ilist.load(p, out)
+    if (keep) {
+      ilist.load(p, item)
+    } else {
+      apply(t, b, p, arrow, env)
+    }
+    ilist.call(p, "rt_list.push", 3)
+    ilist.drop(p)
   }
-  ilist.call(p, "rt_list.push", 3)
-  ilist.drop(p)
   ilist.here(p, next)
   ilist.load(p, index)
   ilist.number(p, 1)

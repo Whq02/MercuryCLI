@@ -121,6 +121,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       seek(t, b, p, id)
     case builtin.MAP:
     case builtin.FILTER:
+    case builtin.FIND:
+    case builtin.SOME:
+    case builtin.EVERY:
       emitloop.each(t, b, p, id)
     case builtin.REDUCE:
       fold.emit(t, b, p, id)

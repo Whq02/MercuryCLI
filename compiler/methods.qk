@@ -236,6 +236,15 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return ty
       case "reduce":
         return fold.method(t, b, s, id, item, expected)
+      case "find":
+        closures.each(t, b, s, id, builtin.FIND, item, typekey.BOOL)
+        return typekey.optional(item)
+      case "some":
+        closures.each(t, b, s, id, builtin.SOME, item, typekey.BOOL)
+        return typekey.BOOL
+      case "every":
+        closures.each(t, b, s, id, builtin.EVERY, item, typekey.BOOL)
+        return typekey.BOOL
     }
   }
   if (form == typekey.MAP) {
@@ -260,7 +269,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
-  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, bytes, toLowerCase, toUpperCase, trim, trimStart, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, at, slice, join, sort, reverse, indexOf, includes, map, filter, reduce; map get, set, has, delete, keys, values")
+  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, bytes, toLowerCase, toUpperCase, trim, trimStart, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, at, slice, join, sort, reverse, indexOf, includes, map, filter, reduce, find, some, every; map get, set, has, delete, keys, values")
   return typekey.VOID
 }
 
