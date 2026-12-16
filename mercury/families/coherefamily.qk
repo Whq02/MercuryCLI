@@ -25,5 +25,5 @@ function choose(model: string): route.Target | null {
     default:
       return null
   }
-  return { family: "cohere", wire: "completions", host: "api.cohere.ai", port: 443, path: "/compatibility/v1/chat/completions", model: id, auth: "bearer", variant: variant }
+  return { family: "cohere", wire: "completions", host: "api.cohere.ai", port: 443, path: "/compatibility/v1/chat/completions", model: id, auth: "bearer", variant: "autotool+" + variant }
 }
