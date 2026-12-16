@@ -1,4 +1,6 @@
 const MINUTE = 60000
+const HOUR = 3600000
+const DAY = 86400000
 const YEAR = 527040
 const FOLDER = ".quicksilver"
 const SCHEDULES = ".quicksilver/schedules"
@@ -6,10 +8,11 @@ const COUNT = ".quicksilver/count"
 const RECEIPTS = ".quicksilver/receipts"
 const USAGE = "usage: mercury schedule list | add JSON | cancel ID\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] chat RECORDS MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] local RECORDS [WIRE] MODEL PORT"
 
-type Entry = { id: string, at: int, every: int, text: string, soon: bool, fault: string }
+type Entry = { id: string, at: int, every: int, cron: string, text: string, soon: bool, fault: string }
+type Cron = { minutes: int, hours: int, days: int, months: int, weekdays: int, anyDay: bool, anyWeekday: bool }
 
 function offer(): dialog.Tool {
-  return { name: "schedule", description: `Keep a message for this project's model to get later as a turn of its own: once at at, an RFC 3339 UTC instant such as 2026-12-17T09:00:00Z, or every everyMinutes minutes from it. Without at, the first turn is the runner's next look. {} lists the schedules and {"cancel":"ID"} removes one. A schedule runs only while the schedule runner runs in this project.`, schema: `{"type":"object","properties":{"text":{"type":"string","minLength":1},"at":{"type":"string"},"everyMinutes":{"type":"integer","minimum":1,"maximum":${YEAR}},"cancel":{"type":"string"}},"additionalProperties":false}` }
+  return { name: "schedule", description: `Keep a message for this project's model to get later as a turn of its own: once at at, an RFC 3339 UTC instant such as 2026-12-17T09:00:00Z, every everyMinutes minutes from it, or at each instant cron names: five fields in UTC, minute hour day month weekday, such as "30 9 * * 1-5". Without at, the first turn is the runner's next look. {} lists the schedules and {"cancel":"ID"} removes one. A schedule runs only while the schedule runner runs in this project.`, schema: `{"type":"object","properties":{"text":{"type":"string","minLength":1},"at":{"type":"string"},"everyMinutes":{"type":"integer","minimum":1,"maximum":${YEAR}},"cron":{"type":"string"},"cancel":{"type":"string"}},"additionalProperties":false}` }
 }
 
 function call(given: json.Value): string uses files fails tools.Refused {
@@ -28,15 +31,15 @@ function call(given: json.Value): string uses files fails tools.Refused {
     return listing()
   }
   const asked = check("", args)
-  const made: Entry = { id: fresh(), at: asked.at, every: asked.every, text: asked.text, soon: asked.soon, fault: "" }
+  const made: Entry = { id: fresh(), at: asked.at, every: asked.every, cron: asked.cron, text: asked.text, soon: asked.soon, fault: "" }
   keep(made)
   return `scheduled ${describe(made)}`
 }
 
 function check(id: string, args: Map<string, json.Value>): Entry fails tools.Refused {
   for (const key of args.keys()) {
-    if (key != "text" && key != "at" && key != "everyMinutes") {
-      fail tools.Refused { why: `pass text, at and everyMinutes, not ${key}` }
+    if (key != "text" && key != "at" && key != "everyMinutes" && key != "cron") {
+      fail tools.Refused { why: `pass text, at, everyMinutes and cron, not ${key}` }
     }
   }
   const text = args.get("text")
@@ -62,12 +65,26 @@ function check(id: string, args: Map<string, json.Value>): Entry fails tools.Ref
     }
     every = minutes.int * MINUTE
   }
-  return { id: id, at: at, every: every, text: text.string, soon: when == null, fault: "" }
+  let spec = ""
+  const table = args.get("cron")
+  if (table != null) {
+    if (table.kind != "string" || minutes != null) {
+      fail tools.Refused { why: "pass cron as a string of five fields, such as \"30 9 * * 1-5\", and without everyMinutes" }
+    }
+    crontab(table.string)
+    const first = coming(table.string, when == null ? 0 : at)
+    if (first == null) {
+      fail tools.Refused { why: `cron ${table.string} comes at no instant` }
+    }
+    spec = table.string
+    at = when == null ? 0 : first
+  }
+  return { id: id, at: at, every: every, cron: spec, text: text.string, soon: when == null, fault: "" }
 }
 
 function describe(e: Entry): string {
   const first = e.soon ? "at the runner's next look" : "at " + stamp(e.at)
-  const repeat = e.every == 0 ? "once" : e.every == MINUTE ? "every minute" : `every ${e.every / MINUTE} minutes`
+  const repeat = e.cron != "" ? "cron " + e.cron : e.every == 0 ? "once" : e.every == MINUTE ? "every minute" : `every ${e.every / MINUTE} minutes`
   return `${e.id} ${first}, ${repeat}: ${quote(e.text)}`
 }
 
@@ -165,7 +182,7 @@ function load(id: string): Entry uses files {
 }
 
 function broken(id: string, why: string): Entry {
-  return { id: id, at: 0, every: 0, text: "", soon: false, fault: why }
+  return { id: id, at: 0, every: 0, cron: "", text: "", soon: false, fault: why }
 }
 
 function written(e: Entry): string {
@@ -175,6 +192,9 @@ function written(e: Entry): string {
   }
   if (e.every > 0) {
     fields.push(`"everyMinutes":${e.every / MINUTE}`)
+  }
+  if (e.cron != "") {
+    fields.push(`"cron":${quote(e.cron)}`)
   }
   fields.push(`"text":${quote(e.text)}`)
   return "{" + fields.join(",") + "}\n"
@@ -281,17 +301,15 @@ function tick(target: route.Target, selector: string, allowed: bool, records: st
   let status = 0
   const before = begun(records)
   for (const listed of entries()) {
-    if (listed.fault != "") {
-      screen.error(`schedule ${listed.id} cannot be read: ${listed.fault}`)
+    const e = listed.soon && listed.fault == "" ? pin(listed, now) : listed
+    if (e.fault != "") {
+      screen.error(`schedule ${e.id}: ${e.fault}`)
       status = 1
-    } else if (listed.soon || listed.at <= now) {
-      const e: Entry = { id: listed.id, at: listed.soon ? now : listed.at, every: listed.every, text: listed.text, soon: false, fault: "" }
+    } else if (e.at <= now) {
       const name = `${e.id}-${e.at}`
       const path = `${records}/${name}`
       screen.error(`schedule ${e.id}, due ${stamp(e.at)}`)
-      if (listed.soon && !pinned(e)) {
-        status = 1
-      } else if (before.has(name)) {
+      if (before.has(name)) {
         screen.error("Its turn began in an earlier run and was cut off: its outcome is unknown, so it is not sent again.")
         receipt(`${stamp(now)} ${e.id} due ${stamp(e.at)} interrupted ${path}`)
         advance(e, now)
@@ -310,14 +328,21 @@ function tick(target: route.Target, selector: string, allowed: bool, records: st
   return status
 }
 
-function pinned(e: Entry): bool uses files, screen {
-  try {
-    files.write(`${SCHEDULES}/${e.id}`, written(e))
-    return true
-  } catch (x: NotFound | Denied) {
-    screen.error(`cannot write ${x.path}, so ${e.id} does not run`)
-    return false
+function pin(e: Entry, now: int): Entry uses files {
+  let at: int | null = now
+  if (e.cron != "") {
+    at = coming(e.cron, now)
   }
+  if (at == null) {
+    return broken(e.id, `cron ${e.cron} comes at no instant after ${stamp(now)}`)
+  }
+  const pinned: Entry = { id: e.id, at: at, every: e.every, cron: e.cron, text: e.text, soon: false, fault: "" }
+  try {
+    files.write(`${SCHEDULES}/${e.id}`, written(pinned))
+  } catch (x: NotFound | Denied) {
+    return broken(e.id, `cannot write ${x.path}, so it does not run`)
+  }
+  return pinned
 }
 
 function receipt(line: string) uses files, screen {
@@ -331,17 +356,86 @@ function receipt(line: string) uses files, screen {
 
 function advance(e: Entry, now: int) uses files, screen {
   const kept = load(e.id)
-  if (kept.fault != "" || kept.at != e.at || kept.every != e.every || kept.soon || kept.text != e.text) {
+  if (kept.fault != "" || kept.at != e.at || kept.every != e.every || kept.cron != e.cron || kept.soon || kept.text != e.text) {
     return
   }
   const path = `${SCHEDULES}/${e.id}`
+  let next: int | null = null
+  if (e.cron != "") {
+    next = coming(e.cron, now - now % MINUTE + MINUTE)
+  } else if (e.every > 0) {
+    next = e.at + e.every * ((now - e.at) / e.every + 1)
+  }
   try {
-    if (e.every == 0) {
+    if (next == null) {
       files.remove(path)
     } else {
-      files.write(path, written({ id: e.id, at: e.at + e.every * ((now - e.at) / e.every + 1), every: e.every, text: e.text, soon: false, fault: "" }))
+      files.write(path, written({ id: e.id, at: next, every: e.every, cron: e.cron, text: e.text, soon: false, fault: "" }))
     }
   } catch (x: NotFound | Denied) {
     screen.error(`cannot change ${x.path}`)
   }
+}
+
+function crontab(spec: string): Cron fails tools.Refused {
+  const parts = spec.split(" ").filter((part) => part != "")
+  if (parts.length != 5) {
+    fail tools.Refused { why: `pass cron as five fields, minute hour day month weekday, in UTC, not ${spec}` }
+  }
+  const weekdays = field(parts[4], 0, 7, "weekday")
+  return { minutes: field(parts[0], 0, 59, "minute"), hours: field(parts[1], 0, 23, "hour"), days: field(parts[2], 1, 31, "day"), months: field(parts[3], 1, 12, "month"), weekdays: (weekdays | (weekdays >> 7)) & 127, anyDay: parts[2] == "*", anyWeekday: parts[4] == "*" }
+}
+
+function field(text: string, low: int, high: int, name: string): int fails tools.Refused {
+  let mask = 0
+  for (const part of text.split(",")) {
+    const slash = part.indexOf("/")
+    const range = slash < 0 ? part : part.slice(0, slash)
+    const step = slash < 0 ? 1 : number(part.slice(slash + 1, part.length))
+    const dash = range.indexOf("-")
+    const first = range == "*" ? low : number(dash < 0 ? range : range.slice(0, dash))
+    const last = range == "*" || (dash < 0 && slash >= 0) ? high : dash < 0 ? first : number(range.slice(dash + 1, range.length))
+    if (step < 1 || first < low || last > high || first > last) {
+      fail tools.Refused { why: `pass the ${name} field of cron as numbers from ${low} to ${high} with *, -, / and commas, not ${text}` }
+    }
+    for (let v = first; v <= last; v += step) {
+      mask = mask | (1 << v)
+    }
+  }
+  return mask
+}
+
+function coming(spec: string, from: int): int | null {
+  const c = crontab(spec) catch {
+    return null
+  }
+  let t = from % MINUTE == 0 ? from : from - from % MINUTE + MINUTE
+  for (let guard = 0; guard < 100000; guard += 1) {
+    const d = dates.civil(t)
+    if (d == null) {
+      return null
+    }
+    if (((c.months >> d.month) & 1) == 0) {
+      const next = dates.instant({ year: d.month == 12 ? d.year + 1 : d.year, month: d.month == 12 ? 1 : d.month + 1, day: 1, hour: 0, minute: 0, second: 0, milli: 0 })
+      if (next == null) {
+        return null
+      }
+      t = next
+    } else if (!dated(c, d.day, dates.weekday(t))) {
+      t = t - d.hour * HOUR - d.minute * MINUTE + DAY
+    } else if (((c.hours >> d.hour) & 1) == 0) {
+      t = t - d.minute * MINUTE + HOUR
+    } else if (((c.minutes >> d.minute) & 1) == 0) {
+      t += MINUTE
+    } else {
+      return t
+    }
+  }
+  return null
+}
+
+function dated(c: Cron, day: int, weekday: int): bool {
+  const inMonth = ((c.days >> day) & 1) == 1
+  const inWeek = ((c.weekdays >> weekday) & 1) == 1
+  return c.anyDay || c.anyWeekday ? inMonth && inWeek : inMonth || inWeek
 }
