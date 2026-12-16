@@ -19,6 +19,8 @@ function roads(): string[][] {
     ["minimax", "minimax", "api.minimax.io", "/v1/images/generations", "MiniMax-H3-Image", "bearer"],
     ["mistral", "conversations", "api.mistral.ai", "/v1/conversations", "mistral-medium-latest", "bearer"],
     ["gemini", "interactions", "generativelanguage.googleapis.com", "/v1beta/interactions", "gemini-nano-banana-3", "x-goog-api-key"],
+    ["openai-compat", "venice", "api.venice.ai", "/api/v1/image/generate", "gpt-image-2", "bearer"],
+    ["openai-compat", "siliconflow", "api.siliconflow.com", "/v1/images/generations", "black-forest-labs/FLUX.2-pro", "bearer"],
     ["bedrock", "invoke", "bedrock-runtime.us-west-2.amazonaws.com", "/model/stability.stable-image-core-v1%3A1/invoke", "stability.stable-image-core-v1:1", "bearer"],
     ["qwen", "dashscope", "dashscope-intl.aliyuncs.com", "/api/v1/services/aigc/multimodal-generation/generation", "qwen-image-2.0", "bearer"],
     ["qwen", "dashscope", "dashscope.aliyuncs.com", "/api/v1/services/aigc/multimodal-generation/generation", "qwen-image-2.0", "bearer"]]
@@ -64,7 +66,7 @@ function drawn(wire: string): string[] {
   if (wire == "dashscope" || wire == "conversations") {
     return ["png"]
   }
-  if (wire == "together" || wire == "interactions" || wire == "invoke") {
+  if (wire == "together" || wire == "interactions" || wire == "invoke" || wire == "siliconflow") {
     return ["png", "jpeg"]
   }
   return ["png", "jpeg", "webp"]
@@ -84,6 +86,10 @@ function body(target: route.Target, prompt: string, kind: string): string {
       return `{"model":${model},"input":[{"type":"text","text":${words}}],"response_format":{"type":"image","mime_type":"image/${kind}","aspect_ratio":"1:1"}}`
     case "conversations":
       return `{"model":${model},"inputs":${words},"tools":[{"type":"image_generation"}],"completion_args":{"tool_choice":"any"},"store":false}`
+    case "venice":
+      return `{"model":${model},"prompt":${words},"format":"${kind}","aspect_ratio":"1:1","resolution":"1K","return_binary":false}`
+    case "siliconflow":
+      return `{"model":${model},"prompt":${words},"image_size":"512x512","output_format":"${kind}"}`
     case "invoke":
       return `{"prompt":${words},"aspect_ratio":"1:1","output_format":"${kind}"}`
     case "dashscope":
@@ -122,7 +128,7 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   const sent = body(target, prompt, kind)
   const answer = target.auth == "none" ? nearby(target, sent) : remote(target, "POST", target.path, sent)
   const reply = wirecore.parse(checked(answer))
-  const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : target.wire == "conversations" ? talked(reply) : target.wire == "invoke" ? invoked(reply) : listed(reply)
+  const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : target.wire == "conversations" ? talked(reply) : target.wire == "invoke" || target.wire == "venice" ? invoked(reply) : target.wire == "siliconflow" ? linked(reply) : listed(reply)
   const bytes = wirebase64.decode(picture.encoded)
   const data = bytes != null ? joined(bytes) : picture.url != "" ? download(picture.url) : picture.file != "" ? checked(remote(target, "GET", `/v1/files/${picture.file}/content`, "")) : ""
   if (data == "") {
@@ -219,6 +225,11 @@ function invoked(reply: json.Value): Picture {
   const reasons = wirecore.list(reply, "finish_reasons")
   const reason = reasons.length == 0 || reasons[0] == null || reasons[0].kind != "string" ? "" : reasons[0].string
   return { encoded: images.length == 0 || images[0] == null || images[0].kind != "string" ? "" : images[0].string, url: "", file: "", revised: "", said: quoted(reason) }
+}
+
+function linked(reply: json.Value): Picture {
+  const images = wirecore.list(reply, "images")
+  return { encoded: "", url: images.length == 0 ? "" : wirecore.text(images[0], "url"), file: "", revised: "", said: "" }
 }
 
 function chosen(reply: json.Value): Picture {
