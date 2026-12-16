@@ -1,8 +1,20 @@
 function get(h: int, ptr: int, key: int, scalar: int): int {
+  const at = rt_hash.index(ptr, key)
+  if (at < 0) {
+    return 0
+  }
+  const value = load(load(ptr + rt_layout.VALUES) + at * 8)
+  return scalar == 0 ? value : rt_heap.box(h, value)
 }
 
 function has(ptr: int, key: int): int {
+  return rt_hash.index(ptr, key) < 0 ? 0 : 1
 }
 
 function keys(h: int, ptr: int): int {
+  const count = load(ptr + rt_layout.LENGTH)
+  const out = rt_list.make(h, load(ptr + rt_layout.STRING_KEYS), count)
+  rt_bytes.copy(load(out + rt_layout.DATA), load(ptr + rt_layout.DATA), count * 8)
+  store(out + rt_layout.LENGTH, count)
+  return out
 }
