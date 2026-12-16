@@ -155,16 +155,21 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     raw(p, layout.FIELDS + 8 * integer(t.nodes[offset].text))
     return
   }
-  const text = b.byNode[receiver].ty == typekey.STRING
-  if (text) {
+  const ty = b.byNode[receiver].ty
+  const keyed = typekey.form(ty) == typekey.MAP
+  const text = ty == typekey.STRING
+  if (text || keyed) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
   if (emitcall.writes(t, b, offset, emitcall.root(t, b, receiver))) {
-    shared(p, b.byNode[receiver].ty)
+    shared(p, ty)
   }
   value(t, b, p, offset)
-  ilist.call(p, text ? "rt_search.at" : "rt_list.get", text ? 3 : 2)
+  if (keyed) {
+    ilist.number(p, typekey.scalar(typekey.value(ty)) ? 1 : 0)
+  }
+  ilist.call(p, keyed ? "rt_lookup.get" : text ? "rt_search.at" : "rt_list.get", keyed ? 4 : text ? 3 : 2)
 }
 
 function raw(mut p: schema.Piece, offset: int) {

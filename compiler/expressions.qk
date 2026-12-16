@@ -192,14 +192,17 @@ function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   if (pairs.held(ty)) {
     return pairs.read(t, b, id, ty)
   }
-  infer(t, b, s, ast.indexOffset(t, id), typekey.INT)
+  infer(t, b, s, ast.indexOffset(t, id), typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
+  if (typekey.form(ty) == typekey.MAP) {
+    return typekey.optional(typekey.value(ty))
+  }
   if (typekey.plain(t, b, ty) == typekey.STRING) {
     return typekey.STRING
   }
   if (typekey.form(ty) == typekey.LIST) {
     return typekey.element(ty)
   }
-  diag.reject(t, b, id, `index a list or a string, not ${ty}`)
+  diag.reject(t, b, id, `index a list, a string or a map, not ${ty}`)
   return ""
 }
 

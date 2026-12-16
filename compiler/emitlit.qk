@@ -1,7 +1,21 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kind = t.nodes[id].tag
   const ty = b.byNode[id].ty
-  if (kind == tag.RECORD_LIT) {
+  if (typekey.form(ty) == typekey.MAP) {
+    ilist.heap(p)
+    ilist.number(p, typekey.key(ty) == typekey.STRING ? 1 : 0)
+    ilist.number(p, typekey.heap(typekey.value(ty)) ? 1 : 0)
+    ilist.call(p, typekey.named("rt_map", "make"), 3)
+    for (const entry of ast.recordLitEntries(t, id)) {
+      ilist.dup(p)
+      ilist.heap(p)
+      ilist.swap(p)
+      emitexpr.stringValue(p, t.nodes[entry].text)
+      emitexpr.value(t, b, p, ast.entryValue(t, entry))
+      ilist.call(p, typekey.named("rt_map", "set"), 4)
+      ilist.drop(p)
+    }
+  } else if (kind == tag.RECORD_LIT) {
     const entries = ast.recordLitEntries(t, id)
     ilist.heap(p)
     if (b.byNode[id].ref < 0) {
@@ -21,11 +35,6 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.drop(p)
       }
     }
-  } else if (kind == tag.MAP_LIT) {
-    ilist.heap(p)
-    ilist.number(p, typekey.key(ty) == typekey.STRING ? 1 : 0)
-    ilist.number(p, typekey.heap(typekey.value(ty)) ? 1 : 0)
-    ilist.call(p, typekey.named("rt_map", "make"), 3)
   } else if (kind == tag.LIST_LIT && b.byNode[id].ref >= 0) {
     pairs.value(t, b, p, id)
   } else if (kind == tag.LIST_LIT) {

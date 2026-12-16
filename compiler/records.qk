@@ -1,8 +1,11 @@
 function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const ty = typekey.base(expected)
   const entries = ast.recordLitEntries(t, id)
-  if (entries.length > 0 && t.nodes[entries[0]].text == "...") {
+  if (entries.length > 0 && t.tokens[t.nodes[entries[0]].tok].kind == tokenkind.PUNCT) {
     return update(t, b, s, entries, ty)
+  }
+  if (typekey.form(ty) == typekey.MAP) {
+    return keyed(t, b, s, entries, ty)
   }
   if (expected == "" || typekey.form(typekey.plain(t, b, ty)) != typekey.NAMED || ty.indexOf(" or ") > 0) {
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
@@ -35,6 +38,18 @@ function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
       diag.reject(t, b, id, `add ${missing} to this ${ty}`)
       return ""
     }
+  }
+  return ty
+}
+
+function keyed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, entries: int[], ty: string): string {
+  for (const entry of entries) {
+    const name = t.nodes[entry].text
+    if (typekey.key(ty) != typekey.STRING || find(t, entries, name) != entry) {
+      diag.reject(t, b, entry, typekey.key(ty) == typekey.STRING ? `give ${name} once` : `fill ${ty} with .set(key, value); a literal's keys are strings`)
+      return ""
+    }
+    expressions.infer(t, b, s, ast.entryValue(t, entry), typekey.value(ty))
   }
   return ty
 }

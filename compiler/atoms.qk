@@ -131,11 +131,12 @@ function items(mut t: schema.Tree, close: string): int[] {
 
 function entry(mut t: schema.Tree): int {
   const label = syntax.text(t)
-  const tok = syntax.name(t)
-  if (syntax.eat(t, ":")) {
-    const value = exprparse.expr(t)
-    return ast.makeEntry(t, tok, label, value)
+  const quoted = syntax.kind(t) == tokenkind.STRING
+  const tok = quoted ? syntax.take(t) : syntax.name(t)
+  if (quoted) {
+    syntax.want(t, ":")
+  } else if (!syntax.eat(t, ":")) {
+    return ast.makeEntry(t, tok, label, ast.makeName(t, tok, label))
   }
-  const shorthand = ast.makeName(t, tok, label)
-  return ast.makeEntry(t, tok, label, shorthand)
+  return ast.makeEntry(t, tok, label, exprparse.expr(t))
 }
