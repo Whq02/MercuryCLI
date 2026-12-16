@@ -1,16 +1,42 @@
 function hash(ptr: int, key: int): int {
   let value = key
   if (load(ptr + layout.STRING_KEYS) != 0) {
-    value = -3750763034362895579
     let at = key + layout.TEXT
     const end = at + load(key + layout.LENGTH)
-    while (at < end) {
-      value = (value ^ load8(at)) * 1099511628211
-      at += 1
+    const last = end - 8
+    value = end - at
+    while (at <= last) {
+      value = (value ^ load(at)) * 6364136223846793005
+      value = value ^ (value >> 32)
+      at += 8
+    }
+    if (at < end) {
+      value = (value ^ (load(at) & ((1 << ((end - at) * 8)) - 1))) * 6364136223846793005
+      value = value ^ (value >> 32)
     }
   }
   value = value * 6364136223846793005
   return value ^ (value >> 32)
+}
+
+function same(left: int, right: int): int {
+  const size = load(left + layout.LENGTH)
+  if (size != load(right + layout.LENGTH)) {
+    return 0
+  }
+  let at = layout.TEXT
+  const end = layout.TEXT + size
+  const last = end - 8
+  while (at <= last) {
+    if (load(left + at) != load(right + at)) {
+      return 0
+    }
+    at += 8
+  }
+  if (at < end && ((load(left + at) ^ load(right + at)) & ((1 << ((end - at) * 8)) - 1)) != 0) {
+    return 0
+  }
+  return 1
 }
 
 function probe(ptr: int, key: int): int {
@@ -18,21 +44,19 @@ function probe(ptr: int, key: int): int {
   const buckets = load(ptr + layout.BUCKETS)
   const keys = load(ptr + layout.DATA)
   const text = load(ptr + layout.STRING_KEYS)
-  const start = hash(ptr, key)
-  let step = 0
-  while (step <= mask) {
-    const bucket = buckets + ((start + step) & mask) * 8
-    const entry = load(bucket)
-    if (entry == 0) {
-      return 0
-    }
-    if (entry > 0) {
-      const stored = load(keys + entry * 8 - 8)
-      if (stored == key || (text != 0 && rt_text.compare(stored, key) == 0)) {
-        return bucket
+  const code = hash(ptr, key)
+  const tag = code >> 32
+  let at = code & mask
+  let entry = load(buckets + at * 8)
+  while (entry != 0) {
+    if ((entry >> 32) == tag) {
+      const stored = load(keys + (entry & 4294967295) * 8 - 8)
+      if (stored == key || (text != 0 && same(stored, key) != 0)) {
+        return buckets + at * 8
       }
     }
-    step += 1
+    at = (at + 1) & mask
+    entry = load(buckets + at * 8)
   }
   return 0
 }
@@ -42,17 +66,18 @@ function index(ptr: int, key: int): int {
   if (bucket == 0) {
     return -1
   }
-  return load(bucket) - 1
+  return (load(bucket) & 4294967295) - 1
 }
 
 function insert(ptr: int, index: int): int {
   const mask = load(ptr + layout.CAPACITY) * 2 - 1
   const buckets = load(ptr + layout.BUCKETS)
-  let at = hash(ptr, load(load(ptr + layout.DATA) + index * 8))
+  const code = hash(ptr, load(load(ptr + layout.DATA) + index * 8))
+  let at = code
   while (load(buckets + (at & mask) * 8) > 0) {
     at += 1
   }
-  store(buckets + (at & mask) * 8, index + 1)
+  store(buckets + (at & mask) * 8, ((code >> 32) << 32) + index + 1)
   return 0
 }
 
@@ -61,7 +86,7 @@ function remove(ptr: int, key: int): int {
   if (bucket == 0) {
     return -1
   }
-  const entry = load(bucket) - 1
+  const entry = (load(bucket) & 4294967295) - 1
   store(bucket, -1)
   return entry
 }
