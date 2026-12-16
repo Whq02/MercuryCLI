@@ -71,15 +71,25 @@ function read(sources: string[], target: schema.Target, runtime: string, door: s
   times.mark(timing, "open")
   if (t.error != "") {
     const nothing: schema.Program = { functions: [], shapes: [], scheduled: false }
-    return { program: nothing, error: t.error, lacks: "", meter: timing }
+    return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing }
   }
+  const pack = t.catalog.length
   if (carrying) {
     t.catalog = t.catalog + inputs.packed()
   }
   if (check) {
-    return front.compile(t, true, counting, timing)
+    return settled(t, runtime, pack, front.compile(t, true, counting, timing))
   }
-  return arena front.compile(t, false, counting, timing)
+  return settled(t, runtime, pack, arena front.compile(t, false, counting, timing))
+}
+
+function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Front): front.Front uses files fails NotFound | Denied {
+  if (built.error != "" || !built.claims) {
+    return built
+  }
+  let named: string[] = []
+  inputs.settle(t, named, runtime, pack, false)
+  return { program: built.program, error: t.error, lacks: "", claims: true, meter: built.meter }
 }
 
 function source(path: string): bool {

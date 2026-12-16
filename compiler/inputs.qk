@@ -116,34 +116,41 @@ function source(): string uses files fails NotFound | Denied {
 }
 
 function borrow(mut t: schema.Tree, mut texts: string[], door: string, data: string, pack: int) uses files fails NotFound | Denied {
-  const listed = library()
-  const units = carried(data, pack)
-  if (pack < data.length && units.length != listed.length) {
+  if (pack < data.length && carried(data, pack).length != library().length) {
     t.error = "the carried library does not match the compiler"
     return
   }
-  let offered = false
-  for (const path of listed) {
-    if (stem(path) == door) {
-      offered = true
-    }
+  if (listed(door) && supplied(t, door) < 0) {
+    settle(t, texts, data, pack, true)
   }
-  if (!offered || supplied(t, door) >= 0) {
-    return
-  }
-  for (let i = 0; i < listed.length; i += 1) {
-    const path = listed[i]
+}
+
+function settle(mut t: schema.Tree, mut texts: string[], data: string, pack: int, adding: bool) uses files fails NotFound | Denied {
+  const paths = library()
+  const units = carried(data, pack)
+  for (let i = 0; i < paths.length; i += 1) {
+    const path = paths[i]
     const text = units.length == 0 ? files.read(path) : data.slice(units[i].at, units[i].end)
     const name = stem(path)
     const mine = supplied(t, name)
-    if (mine < 0) {
-      texts.push(text)
-      add(t, { name: name, path: path, text: text, supplied: false })
-    } else if (t.files[mine].text != text) {
-      t.error = `${t.files[mine].path}: namespace ${name} is also ${path}, which ${door} stands on; rename the file`
+    if (mine >= 0 && t.files[mine].text != text) {
+      t.error = `${t.files[mine].path}: namespace ${name} is also ${path}, which network stands on; rename the file`
       return
     }
+    if (mine < 0 && adding) {
+      texts.push(text)
+      add(t, { name: name, path: path, text: text, supplied: false })
+    }
   }
+}
+
+function listed(name: string): bool {
+  for (const path of library()) {
+    if (stem(path) == name) {
+      return true
+    }
+  }
+  return false
 }
 
 function carried(data: string, pack: int): Unit[] {

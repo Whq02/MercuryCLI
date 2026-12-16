@@ -1,7 +1,7 @@
 type Table = { names: Map<string, layout.Door>, spaces: Map<string, bool>, none: layout.Door }
 
 function table(): Table {
-  let found: Table = { names: new Map(), spaces: new Map(), none: { operation: 0, name: "", takes: [], gives: "", raiser: "", then: "", call: "", ask: "", last: false, env: false, subject: 0, word: 0 } }
+  let found: Table = { names: new Map(), spaces: new Map(), none: { operation: 0, name: "", takes: [], gives: "", raiser: "", then: "", call: "", ask: "", last: false, env: false, own: false, fixed: false, subject: 0, word: 0 } }
   for (const row of layout.doors()) {
     add(found, row)
   }

@@ -42,7 +42,7 @@ const PRIVATE = 0x2000
 const TEXTS = 0x4000
 const SHOWN = "shown"
 
-type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, call: string, ask: string, last: bool, env: bool, subject: int, word: int }
+type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, call: string, ask: string, last: bool, env: bool, own: bool, fixed: bool, subject: int, word: int }
 
 function doors(): string[] {
   return [
@@ -86,7 +86,10 @@ function doors(): string[] {
     "44 network.listen(string, int): int raise rt_netfail.listening last pair scalar issues",
     "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues",
     "46 clock.ticks(): int scalar quiet",
-    "47 clock.allocated(): int scalar quiet"
+    "47 clock.allocated(): int scalar quiet",
+    "11 network.now(): int scalar quiet own",
+    "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
+    "34 network.judged(int[][]): int[][]|null quiet own"
   ]
 }
 
@@ -100,7 +103,9 @@ function direct(): string[] {
     "0 secrets.remove(string): void raise rt_secrets.fault call rt_secrets.remove",
     "0 secrets.random(int): int[] call rt_random.secret",
     "0 secrets.env(string): string|null call rt_secrets.env",
-    "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll"
+    "0 files.enroll(string): void raise rt_files.fault call rt_ospath.enroll",
+    "0 network.system(): string own",
+    "0 network.fresh(int): int[] call rt_random.secret own fixed"
   ]
 }
 
@@ -132,7 +137,7 @@ function read(row: string): Door {
   for (let i = 0; i < space; i += 1) {
     operation = operation * 10 + row.charCodeAt(i) - 48
   }
-  let found: Door = { operation: operation, name: row.slice(space + 1, open), takes: [], gives: words[0], raiser: "", then: "", call: "", ask: "", last: false, env: false, subject: 0, word: operation }
+  let found: Door = { operation: operation, name: row.slice(space + 1, open), takes: [], gives: words[0], raiser: "", then: "", call: "", ask: "", last: false, env: false, own: false, fixed: false, subject: 0, word: operation }
   if (close > open + 1) {
     found.takes = row.slice(open + 1, close).split(", ")
   }
@@ -157,6 +162,10 @@ function read(row: string): Door {
         found.last = true
       case "env":
         found.env = true
+      case "own":
+        found.own = true
+      case "fixed":
+        found.fixed = true
       case "second":
         found.subject = 1
       case "word":

@@ -80,7 +80,7 @@ function character(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope,
 
 function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
   const plain = doortable.find(t.doors, op)
-  if (plain.name == "") {
+  if (plain.name == "" || plain.own && !library(t, b, id)) {
     return ""
   }
   const timed = doortable.find(t.doors, op + ".timed")
@@ -92,6 +92,17 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     forms.push({ name: op, takes: timed.takes, target: "#" + timed.name, gives: timed.gives })
   }
   return overloads.resolve(t, b, s, id, forms)
+}
+
+function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
+  const file = t.files[t.tokens[t.nodes[id].tok].unit]
+  if (!inputs.listed(file.name)) {
+    return false
+  }
+  if (file.supplied) {
+    b.claims = true
+  }
+  return true
 }
 
 function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): string {

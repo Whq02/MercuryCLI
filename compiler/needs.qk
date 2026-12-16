@@ -158,10 +158,14 @@ function failures(t: schema.Tree, b: schema.Table, fn: int): string[] {
 
 function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int) {
   const direct = b.byNode[id].target != closures.ARROW
+  const called = doortable.called(t.doors, callee < 0 ? b.byNode[id].target : "")
+  const held = called.name.startsWith("secrets.") ? "secrets" : called.call == "rt_random.secret" ? called.name : ""
   if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
     diag.reject(t, b, id, `call ${b.byNode[callee].target} only from rt_ files`)
-  } else if (direct && callee < 0 && doorFor(t, b.byNode[id].target) == "secrets" && !ast.isDoor(t, fn)) {
-    diag.reject(t, b, id, "call secrets only inside a door function")
+  } else if (held != "" && !ast.isDoor(t, fn)) {
+    diag.reject(t, b, id, `call ${held} only inside a door function`)
+  } else if (called.fixed && !pinned(t, b, ast.callArguments(t, id)[0])) {
+    diag.reject(t, b, ast.callArguments(t, id)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
   } else {
     for (const door of opened(t, b, id, callee)) {
       demand(t, b, fn, allowed, id, door)
@@ -220,6 +224,23 @@ function runtime(t: schema.Tree, id: int): bool {
 function doorFor(t: schema.Tree, target: string): string {
   const name = doortable.called(t.doors, target).name
   return name == "" ? "" : name.slice(0, name.indexOf("."))
+}
+
+function pinned(t: schema.Tree, b: schema.Table, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.LIST_LIT) {
+    for (const each of t.nodes[id].kids) {
+      if (!pinned(t, b, each)) {
+        return false
+      }
+    }
+    return true
+  }
+  if (kind != tag.NAME) {
+    return kind == tag.INTEGER || kind == tag.STRING_LIT
+  }
+  const decl = b.byNode[id].ref
+  return decl >= 0 && (t.nodes[decl].tag == tag.GLOBAL || t.nodes[decl].tag == tag.FOR_OF && pinned(t, b, t.nodes[decl].kids[0]))
 }
 
 function demand(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, door: string) {

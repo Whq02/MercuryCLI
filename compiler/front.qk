@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string, lacks: string, meter: times.Meter }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter }
 
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
   let tree = t
@@ -13,7 +13,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false }
   if (tree.error != "") {
-    return { program: program, error: tree.error, lacks: "", meter: timing }
+    return { program: program, error: tree.error, lacks: "", claims: false, meter: timing }
   }
   let b = bindings.collect(tree)
   times.mark(timing, "bind")
@@ -51,10 +51,10 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     times.mark(timing, "lower")
   }
   if (b.error != "" || check) {
-    return { program: program, error: b.error, lacks: b.lacks, meter: timing }
+    return { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing }
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   arenas.route(program)
   times.mark(timing, "reach")
-  return { program: program, error: tree.error, lacks: "", meter: timing }
+  return { program: program, error: tree.error, lacks: "", claims: b.claims, meter: timing }
 }

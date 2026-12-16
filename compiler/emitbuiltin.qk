@@ -164,6 +164,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.ENTRIES:
       subject(t, b, p, id)
     case builtin.SYSTEM:
+    case builtin.BUILT:
       emitexpr.stringValue(p, t.target.system)
     case builtin.CATALOG:
       emitexpr.stringValue(p, t.catalog)

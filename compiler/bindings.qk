@@ -1,5 +1,5 @@
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", error: "" }
+  let b: schema.Table = { symbols: new Map(), fields: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
