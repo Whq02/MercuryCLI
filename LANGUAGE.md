@@ -89,6 +89,7 @@ function main(args: string[]): int uses files, screen {
 - `T[]` is a list. `Map<K, V>` has `string` or `int` keys and keeps insertion order.
 - A record has the fields its `type` names. A union is records told apart by `kind`.
 - `T | null` is a value that may be absent.
+- A local of type `T | null` reads as `T` where it cannot be `null`: under a check against `null`, after an `if` whose `null` side ends in `return`, `break`, `continue` or `fail`, and once it is given a value that is never `null`.
 - Every value is plain data. Binding, passing, storing or returning one never lets a later change show through anywhere else.
 - `let` changes: `xs.push(x)`, `p.at = 3`, `xs[i].text = "a"`, `i += 1`. A local `const` that its function changes is read as `let`; a top-level `const` never changes.
 - A function changes its caller's value only through a `mut` parameter. The argument is a `let` name or a `mut` parameter.
