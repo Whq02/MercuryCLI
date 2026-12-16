@@ -59,7 +59,7 @@ function direct(line: string, mut request: dialog.Request, mut counts: Counts): 
   return 0
 }
 
-function answer(target: route.Target, mut request: dialog.Request, mut counts: Counts): int uses files, shell, screen, network, clock, random {
+function answer(target: route.Target, mut request: dialog.Request, mut counts: Counts): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     try {
       const reply = provider.ask(target, request)
@@ -97,8 +97,8 @@ function answer(target: route.Target, mut request: dialog.Request, mut counts: C
   }
 }
 
-function run(target: route.Target): int uses files, shell, screen, network, clock, random {
-  let request: dialog.Request = { model: target.model, instructions: INSTRUCTIONS, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
+function run(target: route.Target, selector: string): int uses files, shell, screen, network, clock, random, secrets {
+  let request: dialog.Request = { model: selector, instructions: INSTRUCTIONS, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
   let counts: Counts = { user: 0, model: 0 }
   let status = 0
   while (true) {
