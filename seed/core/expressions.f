@@ -4,9 +4,9 @@
 ;
 
 :arguments
- !m #28 expect #29 take [ R ]
+ !m @m !u #28 expect #29 take [ R ]
  (
-  @m #1 & [ module name lookup !p @p #0 = [ #21 fail ] @p reference | expr ]
+  @m #1 & [ module name lookup !p @p #0 = [ #21 fail ] @p reference | expr @u [ &rtshare mtrt ] ]
   @m #1 > !m #2c take [ op #29 = #0 = | #0 ]
  ) #29 expect
 ;
@@ -35,11 +35,11 @@
 
 :builtin
  !k
- @k #676e69727453 = [ #2e take [ #726168436d6f7266 expect &rtfromchar | &rtshow ] R ]
+ @k #676e69727453 = [ #2e take [ name q #726168436d6f7266 = #0 = [ #23 fail ] &rtfromchar | &rtshow ] R ]
  @k #746e496573726170 = [ &rtparse R ]
  @k #73656c6966 = [
   #2e expect #64616572 take [ &rtread R ] #6574697277 take [ &rtwrite R ]
-  #6f72506574697277 expect &rtprogram R
+  name q #6f72506574697277 = #0 = [ #23 fail ] &rtprogram R
  ]
  @k #6e6565726373 = [ #2e expect #746e697270 take [ &rtprint R ] #726f727265 expect &rterror R ]
  #23 fail
@@ -75,7 +75,7 @@
 
 :action
  named trail #0 = [ mtdrop R ]
- #3d take [ expr mtstore R ]
+ #3d take [ expr &rtshare mtrt mtstore R ]
  mtdup mtload
  #2b2b take [ #1 mtint &rtadd mtrt mtstore R ]
  #3d2b take [ &rtadd | #3d2d take [ &rtsub | #3d2a expect &rtmul ] ]
@@ -105,6 +105,22 @@
  ) next
 ;
 
+:mutating
+ (
+  op #5b = [ skipitem |
+   #2e take #0 = [ #0 R ] op !t next
+   op #28 = [ @t #706f70 = @t #746573 = ~ @t #68737570 = ~ @t #6574656c6564 = ~ R ]
+  ] #1
+ )
+;
+
+:readplace
+ op #2e = op #5b = ~ [
+  pos !p mutating !m @p rewind @m [ #1 trail [ mtload ] R ]
+ ]
+ mtload
+;
+
 :atom
  kind #2 = [ val mtint next R ]
  kind #3 = [ text len mtstr next R ]
@@ -113,7 +129,7 @@
  #6c6c756e take [ #0 mtlit R ] #656e6f6e take [ #0 mtlit R ]
  #77656e take [ #70614d expect #28 expect #29 expect &rtmap mtrt R ]
  #28 take [ expr #29 expect R ] #5b take [ arraylit R ] #7b take [ recordlit R ]
- named [ mtload ]
+ named [ readplace ]
 ;
 
 :primary
