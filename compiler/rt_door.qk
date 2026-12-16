@@ -10,6 +10,7 @@ const RECEIVE = 9
 const CLOSE = 10
 const NOW = 11
 const SLEEP = 12
+const RUN = 13
 const SHOW = 15
 const TERMINAL = 20
 const LINE = 24
@@ -52,6 +53,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_os.now(h)
     case SLEEP:
       return rt_clock.sleep(h, a)
+    case RUN:
+      return rt_process.run(h, a, b)
     case SHOW:
       return rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH))
     case TERMINAL:
