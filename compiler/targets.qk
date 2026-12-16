@@ -24,6 +24,9 @@ function front(target: schema.Target): int {
 function build(program: schema.Program, chosen: schema.Target): schema.Image {
   const target = chosen.format == "pe" ? pe.place(program, chosen) : chosen
   let a = assembly.begin(program, front(target))
+  if (target.format == "elf" && elf.direct(a, program, target)) {
+    return a.error == "" ? elf.write(a, target) : { bytes: [], error: a.error }
+  }
   if (target.chip == "arm64") {
     arm64.emit(a, program, target)
   } else if (target.chip == "x86-64") {

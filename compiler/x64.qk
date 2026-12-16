@@ -761,3 +761,32 @@ function out(mut a: schema.Code, code: int[]) {
     a.bytes.push(b)
   }
 }
+
+function span(mut a: schema.Code, piece: elf.Span, data: int, send: int, next: int) {
+  constant(a, 7, piece.fd)
+  rel(a, [0x48, 0x8d, 0x35], data)
+  if (piece.text.length > 0) {
+    constant(a, 2, piece.text.length)
+    rel(a, [0xe8], send)
+    if (piece.line) { rel(a, [0x48, 0x85, 0xd2, 0x0f, 0x85], next) }
+  }
+  if (piece.line) {
+    constant(a, 2, 1)
+    rel(a, [0xe8], send)
+  }
+}
+
+function finish(mut a: schema.Code, status: int, send: int, writing: bool) {
+  constant(a, 7, status)
+  constant(a, 0, 231)
+  out(a, [0x0f, 0x05])
+  if (writing) {
+    assembly.place(a, send)
+    constant(a, 0, 1)
+    rel(a, [0x0f, 0x05, 0x48, 0x83, 0xf8, 0xfc, 0x0f, 0x84], send)
+    rel(a, [0x48, 0x85, 0xc0, 0x0f, 0x8e], send + 1)
+    rel(a, [0x48, 0x01, 0xc6, 0x48, 0x29, 0xc2, 0x0f, 0x85], send)
+    assembly.place(a, send + 1)
+    out(a, [0xc3])
+  }
+}
