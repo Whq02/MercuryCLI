@@ -391,7 +391,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
 }
 
 function refusal(method: string, path: string): string {
-  return `HTTP/1.1 cannot carry this ${method} ${path}: use GET or POST, no body on GET, and leave Host, Content-Length, Transfer-Encoding, Connection and credentials for this machine to the library`
+  return `HTTP/1.1 cannot carry this ${method} ${path}: use GET or DELETE without a body, or POST, and leave Host, Content-Length, Transfer-Encoding, Connection and credentials for this machine to the library`
 }
 
 function timeout(r: Request): int {
