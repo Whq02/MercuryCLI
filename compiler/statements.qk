@@ -288,11 +288,13 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
 function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: int): int {
   const listed = ast.fnFailures(t, s.fn)
   let chosen = -1
+  let shaped = -1
   for (const each of listed) {
     const decl = b.symbols.get(b.byNode[each].ty)
     if (decl != null) {
+      const arms = ast.typeDeclArms(t, decl)
       let fits = listed.length == 1
-      for (const arm of ast.typeDeclArms(t, decl)) {
+      for (const arm of arms) {
         const name = records.discriminant(t, arm)
         const kind = records.find(t, t.nodes[value].kids, name)
         const field = records.find(t, t.nodes[arm].kids, name)
@@ -302,12 +304,30 @@ function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: in
       if (fits) {
         chosen = chosen == -1 ? each : -2
       }
+      if (arms.length == 1 && same(t, t.nodes[arms[0]].kids, t.nodes[value].kids)) {
+        shaped = shaped == -1 || shaped >= 0 && b.byNode[shaped].ty == b.byNode[each].ty ? each : -2
+      }
     }
+  }
+  if (chosen == -1) {
+    chosen = shaped
   }
   if (chosen < 0) {
     diag.reject(t, b, value, "write fail Name { fields }, naming one type from fails")
   }
   return chosen
+}
+
+function same(t: schema.Tree, fields: int[], entries: int[]): bool {
+  if (fields.length != entries.length) {
+    return false
+  }
+  for (const entry of entries) {
+    if (records.find(t, fields, t.nodes[entry].text) < 0) {
+      return false
+    }
+  }
+  return true
 }
 
 function element(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
