@@ -1,22 +1,47 @@
-const SIZE = "1024x1024"
-const DEADLINE = 300000
+const DEADLINE = 600000
 const LARGEST = 67108864
 const PIECE = 65536
 
 type Answer = { status: int, retry: string, body: string, fault: string }
 
+type Picture = { encoded: string, url: string, revised: string, said: string }
+
 function tool(): dialog.Tool {
-  return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it as a new file in the project. The path's ending chooses the format: .png, .jpg, .jpeg or .webp.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
+  return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it as a new file in the project. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
+}
+
+function roads(): string[][] {
+  return [["openai", "images", "api.openai.com", "/v1/images/generations", "gpt-image-2.6-flare", "bearer"],
+    ["openrouter", "images", "openrouter.ai", "/api/v1/images", "openai/gpt-image-2.6-sunburst", "bearer"],
+    ["meta", "images", "api.meta.ai", "/v1/images/generations", "muse-image-1.0", "bearer"],
+    ["xai", "xai", "api.x.ai", "/v1/images/generations", "grok-imagine-image-2.0", "bearer"],
+    ["together", "together", "api.together.ai", "/v1/images/generations", "black-forest-labs/FLUX.2-dev", "bearer"],
+    ["minimax", "minimax", "api.minimax.io", "/v1/images/generations", "MiniMax-H3-Image", "bearer"],
+    ["gemini", "interactions", "generativelanguage.googleapis.com", "/v1beta/interactions", "gemini-nano-banana-3", "x-goog-api-key"],
+    ["qwen", "dashscope", "dashscope-intl.aliyuncs.com", "/api/v1/services/aigc/multimodal-generation/generation", "qwen-image-2.0", "bearer"],
+    ["qwen", "dashscope", "dashscope.aliyuncs.com", "/api/v1/services/aigc/multimodal-generation/generation", "qwen-image-2.0", "bearer"]]
 }
 
 function road(chat: route.Target): route.Target | null {
-  switch (chat.family) {
-    case "openai":
-      return { family: "openai", wire: "images", host: "api.openai.com", port: 443, path: "/v1/images/generations", model: "gpt-image-2.6-flare", auth: "bearer", variant: "" }
-    case "local":
-      return { family: "local", wire: "images", host: "127.0.0.1", port: chat.port, path: "/v1/images/generations", model: chat.model, auth: "none", variant: "local" }
+  if (chat.family == "local") {
+    return { family: "local", wire: "images", host: "127.0.0.1", port: chat.port, path: "/v1/images/generations", model: chat.model, auth: "none", variant: "local" }
+  }
+  for (const row of roads()) {
+    if (row[0] == chat.family && row[2] == chat.host) {
+      return { family: row[0], wire: row[1], host: row[2], port: 443, path: row[3], model: row[4], auth: row[5], variant: "" }
+    }
   }
   return null
+}
+
+function offered(): string {
+  let names: string[] = []
+  for (const row of roads()) {
+    if (!names.includes(row[0])) {
+      names.push(row[0])
+    }
+  }
+  return names.join(", ")
 }
 
 function format(path: string): string {
@@ -28,6 +53,37 @@ function format(path: string): string {
     return "jpeg"
   }
   return lowered.endsWith(".webp") ? "webp" : ""
+}
+
+function drawn(wire: string): string[] {
+  if (wire == "xai") {
+    return ["jpeg"]
+  }
+  if (wire == "dashscope") {
+    return ["png"]
+  }
+  if (wire == "together" || wire == "interactions") {
+    return ["png", "jpeg"]
+  }
+  return ["png", "jpeg", "webp"]
+}
+
+function body(target: route.Target, prompt: string, kind: string): string {
+  const model = wirecore.quote(target.model)
+  const words = wirecore.quote(prompt)
+  switch (target.wire) {
+    case "xai":
+      return `{"model":${model},"prompt":${words},"n":1,"aspect_ratio":"1:1","response_format":"b64_json"}`
+    case "together":
+      return `{"model":${model},"prompt":${words},"n":1,"width":1024,"height":1024,"response_format":"base64","output_format":"${kind}"}`
+    case "minimax":
+      return `{"model":${model},"prompt":${words},"n":1,"size":"1024x1024","output_format":"${kind}","response_format":"b64_json"}`
+    case "interactions":
+      return `{"model":${model},"input":[{"type":"text","text":${words}}],"response_format":{"type":"image","mime_type":"image/${kind}","aspect_ratio":"1:1"}}`
+    case "dashscope":
+      return `{"model":${model},"input":{"messages":[{"role":"user","content":[{"text":${words}}]}]},"parameters":{"size":"1024*1024","watermark":false}}`
+  }
+  return `{"model":${model},"prompt":${words},"n":1,"size":"1024x1024","output_format":"${kind}"}`
 }
 
 function invoke(part: dialog.Part, chat: route.Target): dialog.Part uses files, screen, network, clock, random, secrets {
@@ -50,39 +106,93 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   }
   const target = road(chat)
   if (target == null) {
-    fail tools.Refused { why: `${chat.family} gives no images through Mercury yet; choose an openai model or a local server that answers /v1/images/generations` }
+    fail tools.Refused { why: `${chat.family} at ${chat.host} gives no images through Mercury yet; choose a model from ${offered()}, or a local server that answers /v1/images/generations` }
   }
-  screen.error(`image: ${target.model} at ${target.host}, ${SIZE} ${kind}`)
-  const body = `{"model":${wirecore.quote(target.model)},"prompt":${wirecore.quote(prompt)},"n":1,"size":"${SIZE}","output_format":"${kind}"}`
-  const answer = target.auth == "none" ? nearby(target, body) : remote(target, body)
-  if (answer.fault != "") {
-    fail tools.Refused { why: `${wirefault.transport(answer.fault).message} No image was saved.` }
+  const kinds = drawn(target.wire)
+  if (!kinds.includes(kind)) {
+    fail tools.Refused { why: `${target.model} draws only ${kinds.map((k) => k == "jpeg" ? ".jpg or .jpeg" : `.${k}`).join(" or ")}, not ${path}` }
   }
-  const reply = wirecore.parse(answer.body)
-  const refusal = wirefault.http(answer.status, answer.retry, clock.now())
-  if (refusal != null) {
-    const problem = wirecore.at(reply, "error")
-    const said = wirecore.text(problem, "message")
-    const code = wirecore.text(problem, "code")
-    const words = said == "" ? "" : ` It said: ${said}${code == "" ? "" : ` (${code})`}`
-    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
-    fail tools.Refused { why: `${refusal.message}${words}${wait}${refusal.kind == "auth" ? " Sign in again." : ""}` }
+  screen.error(`image: ${target.model} at ${target.host}, ${kind}`)
+  const sent = body(target, prompt, kind)
+  const answer = target.auth == "none" ? nearby(target, sent) : remote(target, sent)
+  const reply = wirecore.parse(checked(answer))
+  const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : listed(reply)
+  const bytes = wirebase64.decode(picture.encoded)
+  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(picture.url) : ""
+  if (data == "") {
+    fail tools.Refused { why: `The provider's answer held no image.${picture.said} No image was saved.` }
   }
-  const items = wirecore.list(reply, "data")
-  const encoded = items.length == 0 ? "" : wirecore.text(items[0], "b64_json")
-  const bytes = wirebase64.decode(encoded)
-  if (bytes == null || bytes.length == 0) {
-    fail tools.Refused { why: "The provider's answer held no image. No image was saved." }
-  }
-  const data = joined(bytes)
   const media = tools.media(data)
   if (media != `image/${kind}`) {
     fail tools.Refused { why: `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.` }
   }
   tools.save(path, data)
   screen.error(`image: saved ${path}, ${data.length} bytes`)
-  const revised = wirecore.text(items[0], "revised_prompt")
-  return `saved ${path}: ${media}, ${data.length} bytes, made by ${target.model}${revised == "" ? "" : `\nThe provider drew it from: ${revised}`}`
+  return `saved ${path}: ${media}, ${data.length} bytes, made by ${target.model}${picture.revised == "" ? "" : `\nThe provider drew it from: ${picture.revised}`}`
+}
+
+function checked(answer: Answer): string uses clock fails tools.Refused {
+  if (answer.fault != "") {
+    fail tools.Refused { why: `${wirefault.transport(answer.fault).message} No image was saved.` }
+  }
+  const refusal = wirefault.http(answer.status, answer.retry, clock.now())
+  if (refusal != null) {
+    const reply = wirecore.parse(answer.body)
+    const problem = wirecore.at(reply, "error")
+    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
+    fail tools.Refused { why: `${refusal.message}${said(problem == null ? reply : problem)}${wait}${refusal.kind == "auth" ? " Sign in again." : ""}` }
+  }
+  return answer.body
+}
+
+function said(problem: json.Value): string {
+  if (problem != null && problem.kind == "string") {
+    return quoted(problem.string)
+  }
+  const message = wirecore.text(problem, "message")
+  const code = wirecore.text(problem, "code")
+  const status = code == "" ? wirecore.text(problem, "status") : code
+  return message == "" ? "" : quoted(`${message}${status == "" ? "" : ` (${status})`}`)
+}
+
+function quoted(words: string): string {
+  return words == "" ? "" : ` It said: ${words}${words.endsWith(".") ? "" : "."}`
+}
+
+function listed(reply: json.Value): Picture {
+  const items = wirecore.list(reply, "data")
+  if (items.length == 0) {
+    return { encoded: "", url: "", revised: "", said: "" }
+  }
+  return { encoded: wirecore.text(items[0], "b64_json"), url: "", revised: wirecore.text(items[0], "revised_prompt"), said: said(wirecore.at(items[0], "error")) }
+}
+
+function stepped(reply: json.Value): Picture {
+  let words = ""
+  for (const step of wirecore.list(reply, "steps")) {
+    if (wirecore.text(step, "type") == "model_output") {
+      for (const block of wirecore.list(step, "content")) {
+        if (wirecore.text(block, "type") == "image") {
+          return { encoded: wirecore.text(block, "data"), url: "", revised: "", said: "" }
+        }
+        words += wirecore.text(block, "text")
+      }
+    }
+  }
+  return { encoded: "", url: "", revised: "", said: quoted(words) }
+}
+
+function chosen(reply: json.Value): Picture {
+  const choices = wirecore.list(wirecore.at(reply, "output"), "choices")
+  if (choices.length > 0) {
+    for (const part of wirecore.list(wirecore.at(choices[0], "message"), "content")) {
+      const url = wirecore.text(part, "image")
+      if (url != "") {
+        return { encoded: "", url: url, revised: "", said: "" }
+      }
+    }
+  }
+  return { encoded: "", url: "", revised: "", said: said(reply) }
 }
 
 function joined(bytes: int[]): string {
@@ -93,10 +203,22 @@ function joined(bytes: int[]): string {
   return parts.join("")
 }
 
-function nearby(target: route.Target, body: string): Answer uses network {
+function download(url: string): string uses network, clock fails tools.Refused {
+  const rest = url.startsWith("https://") ? url.slice(8, url.length) : ""
+  const slash = rest.indexOf("/")
+  const host = slash < 0 ? rest : rest.slice(0, slash)
+  if (host == "" || host.includes(":") || host.includes("@")) {
+    fail tools.Refused { why: "The provider gave its image only at an address that is not https on port 443, which Mercury does not fetch. No image was saved." }
+  }
+  let headers: Map<string, string> = new Map()
+  let c = secureio.request(host, "GET", slash < 0 ? "/" : rest.slice(slash, rest.length), headers, "", DEADLINE)
+  return checked(pulled(c))
+}
+
+function nearby(target: route.Target, sent: string): Answer uses network {
   let headers: Map<string, string> = new Map()
   headers.set("content-type", "application/json")
-  let c = loophttp.request(target.port, "POST", target.path, headers, body, DEADLINE)
+  let c = loophttp.request(target.port, "POST", target.path, headers, sent, DEADLINE)
   let parts: string[] = []
   let size = 0
   while (!c.done && size <= LARGEST) {
@@ -111,7 +233,7 @@ function nearby(target: route.Target, body: string): Answer uses network {
   return { status: c.http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > LARGEST ? "the answer is larger than 64 MiB" : c.fault == "" ? "" : c.error }
 }
 
-door function remote(target: route.Target, body: string): Answer uses network, secrets fails tools.Refused {
+door function remote(target: route.Target, sent: string): Answer uses network, secrets fails tools.Refused {
   const id = route.account(target)
   if (id == null) {
     fail tools.Refused { why: `Mercury keeps no sign-in for ${target.host}.` }
@@ -119,11 +241,20 @@ door function remote(target: route.Target, body: string): Answer uses network, s
   let headers: Map<string, string> = new Map()
   headers.set("content-type", "application/json")
   try {
-    headers.set("authorization", `Bearer ${provider.credential(id)}`)
+    const key = provider.credential(id)
+    if (target.auth == "bearer") {
+      headers.set("authorization", `Bearer ${key}`)
+    } else {
+      headers.set(target.auth, key)
+    }
   } catch (e: provider.Unsigned) {
     fail tools.Refused { why: e.why }
   }
-  let c = secureio.request(target.host, "POST", target.path, headers, body, DEADLINE)
+  let c = secureio.request(target.host, "POST", target.path, headers, sent, DEADLINE)
+  return pulled(c)
+}
+
+function pulled(mut c: secureio.Connection): Answer uses network {
   let parts: string[] = []
   let size = 0
   while (!c.done && size <= LARGEST) {
