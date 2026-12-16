@@ -863,19 +863,44 @@ function span(mut a: schema.Code, piece: elf.Span, data: int, send: int, next: i
   }
 }
 
-function finish(mut a: schema.Code, status: int, send: int, writing: bool) {
-  constant(a, 7, status)
+function small(mut a: schema.Code, reg: int, n: int) {
+  if (n > 0 && n < 128) { out(a, 0x158006a | (reg << 16) | (n << 8)) }
+  else { constant(a, reg, n) }
+}
+
+function short(mut a: schema.Code, code: int, label: int) {
+  out(a, code)
+  assembly.patch(a, assembly.REL8, a.size + a.stage.length, label)
+  a.stage.push(0)
+}
+
+function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) {
+  const single = writes.length == 1
+  const pending = single && writes[0].line && writes[0].text.length > 0
+  if (writes.length > 1) { exitGroup(a, status) }
+  if (writes.length > 0) {
+    if (single) {
+      const n = writes[0].text.length
+      small(a, 7, writes[0].fd)
+      rel(a, 0x1358d48, send + 2)
+      small(a, 2, n == 0 ? 1 : n)
+      if (pending) { out(a, 0x15b016a) }
+    }
+    assembly.place(a, send)
+    out(a, 0x1050f58016a)
+    short(a, 0x174fcf883, send)
+    short(a, 0x17ec085, send + 1)
+    out(a, 0x1c60148)
+    short(a, 0x175c22948, send)
+    if (pending) { short(a, 0x175d285da87, send) }
+    assembly.place(a, send + 1)
+    if (!single) { out(a, 0x1c3) }
+  }
+  if (writes.length < 2) { exitGroup(a, status) }
+}
+
+function exitGroup(mut a: schema.Code, status: int) {
+  small(a, 7, status)
   constant(a, 0, 231)
   out(a, 0x1050f)
-  if (writing) {
-    assembly.place(a, send)
-    constant(a, 0, 1)
-    out(a, 0x10f)
-    rel(a, 0x1840ffcf8834805, send)
-    rel(a, 0x18e0fc08548, send + 1)
-    out(a, 0x148)
-    rel(a, 0x1850fc22948c601, send)
-    assembly.place(a, send + 1)
-    out(a, 0x1c3)
-  }
 }

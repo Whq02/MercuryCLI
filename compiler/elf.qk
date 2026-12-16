@@ -69,7 +69,7 @@ function output(p: schema.Piece, mut writes: Span[]): int | null {
         if (name == "rt_stream.line" && n == 3) {
           writes.push({ fd: code, text: text, line: true })
         } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (code == 4 || code == 5 || code == 15)) {
-          writes.push({ fd: code == 5 ? 2 : 1, text: text, line: code != 15 })
+          if (code != 15 || text.length > 0) { writes.push({ fd: code == 5 ? 2 : 1, text: text, line: code != 15 }) }
         } else {
           return null
         }
@@ -93,6 +93,7 @@ function output(p: schema.Piece, mut writes: Span[]): int | null {
 function stream(mut a: schema.Code, target: schema.Target, writes: Span[], status: int) {
   const send = assembly.fresh(a, 2 + writes.length)
   const arm = target.chip == "arm64"
+  const single = target.format == "elf" && writes.length == 1
   if (target.format == "pe") {
     if (arm) {
       arm64.locate(a, assembly.IMPORTS, 23)
@@ -101,7 +102,7 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
       x64.rel(a, 0x1258d4c, assembly.IMPORTS)
     }
   }
-  for (let i = 0; i < writes.length; i += 1) {
+  for (let i = 0; !single && i < writes.length; i += 1) {
     const piece = writes[i]
     const data = send + 2 + i
     const next = assembly.fresh(a, 1)
@@ -115,9 +116,9 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
   if (target.format == "pe") {
     pe.finish(a, arm, send, status & 0xffffffff, writes.length > 0)
   } else if (arm) {
-    arm64.finish(a, status & 255, send, writes.length > 0)
+    arm64.finish(a, status & 255, send, writes)
   } else {
-    x64.finish(a, status & 255, send, writes.length > 0)
+    x64.finish(a, status & 255, send, writes)
   }
   for (let i = 0; i < writes.length; i += 1) {
     assembly.place(a, send + 2 + i)
@@ -127,5 +128,7 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
     }
     if (piece.line) { a.stage.push(10) }
   }
+  const end = a.size + a.stage.length
   assembly.link(a, target)
+  if (target.format == "elf") { a.size = end }
 }

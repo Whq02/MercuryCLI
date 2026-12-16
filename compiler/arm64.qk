@@ -1109,25 +1109,43 @@ function span(mut a: schema.Code, piece: elf.Span, data: int, send: int, next: i
   }
 }
 
-function finish(mut a: schema.Code, status: int, send: int, writing: bool) {
-  move(a, 0, status)
-  move(a, 8, 94)
-  word(a, 0xd4000001)
-  if (writing) {
+function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) {
+  const single = writes.length == 1
+  const pending = single && writes[0].line && writes[0].text.length > 0
+  if (writes.length > 1) { exitGroup(a, status) }
+  if (writes.length > 0) {
+    if (single) {
+      fixup(a, assembly.BRANCH19, send + 2, 0x10000001)
+      move(a, 2, writes[0].text.length == 0 ? 1 : writes[0].text.length)
+      if (pending) { move(a, 3, 1) }
+    }
+    const retry = assembly.fresh(a, 1)
     assembly.place(a, send)
-    word(a, 0xaa0303e0)
     move(a, 8, 64)
+    assembly.place(a, retry)
+    if (single) { move(a, 0, writes[0].fd) } else { word(a, 0xaa0303e0) }
     word(a, 0xd4000001)
     word(a, 0xb100101f)
-    fixup(a, assembly.BRANCH19, send, 0x54000000)
+    fixup(a, assembly.BRANCH19, retry, 0x54000000)
     word(a, 0xf100001f)
     fixup(a, assembly.BRANCH19, send + 1, 0x5400000d)
     word(a, 0x8b000021)
     word(a, 0xeb000042)
-    fixup(a, assembly.BRANCH19, send, 0x54000001)
+    if (pending) {
+      word(a, 0x9a820062)
+      word(a, 0x9a8303e3)
+    }
+    fixup(a, assembly.BRANCH19, retry, 0xb5000002)
     assembly.place(a, send + 1)
-    word(a, 0xd65f03c0)
+    if (!single) { word(a, 0xd65f03c0) }
   }
+  if (writes.length < 2) { exitGroup(a, status) }
+}
+
+function exitGroup(mut a: schema.Code, status: int) {
+  move(a, 0, status)
+  move(a, 8, 94)
+  word(a, 0xd4000001)
 }
 
 function sha256Blocks(mut a: schema.Code) {
