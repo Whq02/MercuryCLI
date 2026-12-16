@@ -55,6 +55,9 @@ function assigned(t: schema.Tree, b: schema.Table, mut s: schema.Scope, destinat
 }
 
 function forget(mut s: schema.Scope, decl: int) {
+  if (s.narrow.size == 0) {
+    return
+  }
   s.narrow.delete(decl)
   for (const each of s.narrow.keys()) {
     if (each < -1 && (-1 - each) % SPAN == decl) {

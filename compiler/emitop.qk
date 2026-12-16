@@ -59,13 +59,24 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else {
     const left = t.nodes[id].kids[0]
     const right = t.nodes[id].kids[1]
-    emitexpr.value(t, b, p, left)
-    emitexpr.value(t, b, p, right)
     const lt = b.byNode[left].ty
     const rt = b.byNode[right].ty
+    if ((op == "==" || op == "!=") && lt == typekey.STRING && rt == typekey.STRING && (empty(t, b, left) || empty(t, b, right))) {
+      emitexpr.value(t, b, p, empty(t, b, left) ? right : left)
+      emitexpr.raw(p, layout.LENGTH)
+      ilist.number(p, 0)
+      ilist.binary(p, op)
+      return
+    }
+    emitexpr.value(t, b, p, left)
+    emitexpr.value(t, b, p, right)
     const absent = typekey.absent(lt) ? rt != typekey.NONE : typekey.absent(rt) && lt != typekey.NONE
     binary(p, op, absent ? typekey.optional(typekey.STRING) : rt == typekey.NONE ? rt : rt == typekey.FLOAT && lt == typekey.INT ? rt : lt)
   }
+}
+
+function empty(t: schema.Tree, b: schema.Table, id: int): bool {
+  return t.nodes[id].tag == tag.STRING_LIT && t.nodes[id].text.length == 0 && b.byNode[id].convert == 0
 }
 
 function slotted(t: schema.Tree, b: schema.Table, id: int): bool {

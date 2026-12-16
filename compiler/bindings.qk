@@ -15,7 +15,8 @@ function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
   b.symbols.set(key, decl)
   if (t.nodes[decl].name >= 0) {
     const file = syntax.unit(t, t.nodes[decl].tok)
-    if (key == typekey.named(t.files[file].name, t.nodes[decl].text)) {
+    const module = t.files[file].name
+    if (key.length == module.length + 1 + t.nodes[decl].text.length && key.charCodeAt(module.length) == 46 && key.startsWith(module) && key.endsWith(t.nodes[decl].text)) {
       b.globals.set(file * SPAN + t.nodes[decl].name, decl)
     }
   }

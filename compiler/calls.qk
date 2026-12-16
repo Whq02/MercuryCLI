@@ -44,6 +44,27 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     diag.reject(t, b, callee, "pass " + String(params.length) + (params.length == 1 ? " argument" : " arguments") + " to " + typekey.named(module, name) + "(" + spelled.join(", ") + ")")
     return ""
   }
+  let mutable = false
+  for (const param of params) {
+    mutable = mutable || t.nodes[param].tag == tag.MUT_PARAM
+  }
+  if (mutable) {
+    lend(t, b, s, id, params)
+  } else {
+    for (let i = 0; i < params.length; i += 1) {
+      expressions.infer(t, b, s, kids[i + 1], b.byNode[params[i]].ty)
+    }
+  }
+  if (b.wrote > before) {
+    b.writing.set(id, true)
+  }
+  b.byNode[id].target = b.byNode[decl].target
+  b.byNode[id].ref = decl
+  return b.byNode[decl].ty
+}
+
+function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, params: int[]) {
+  const kids = t.nodes[id].kids
   let written: int[] = []
   let kept: string[] = []
   for (let i = 0; i < params.length; i += 1) {
@@ -77,12 +98,6 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       s.narrow.set(written[i], kept[i])
     }
   }
-  if (b.wrote > before) {
-    b.writing.set(id, true)
-  }
-  b.byNode[id].target = b.byNode[decl].target
-  b.byNode[id].ref = decl
-  return b.byNode[decl].ty
 }
 
 function spelled(module: string, name: string): string {
