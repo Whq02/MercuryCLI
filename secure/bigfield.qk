@@ -34,6 +34,18 @@ function window(w: int[], from: int, count: int, at: int): int {
   return value
 }
 
+function subtract(mut w: int[], at: int, size: int, a: int, b: int) {
+  let prev = 0
+  let carry = 0
+  for (let j = 0; j < size; j += 1) {
+    const n = w[j]
+    const d = w[at + j] - (a * prev & MASK) - (b * n & MASK) + carry
+    w[at + j] = d & MASK
+    carry = (d >> WORD) - umulh(prev << SHIFT, a) - umulh(n << SHIFT, b)
+    prev = n
+  }
+}
+
 function convert(mut w: int[], x: int, size: int, top: int) {
   const at = top - 61
   const high = window(w, 0, size, at)
@@ -56,15 +68,7 @@ function convert(mut w: int[], x: int, size: int, top: int) {
     const s = ((next << HALF) - r * upper) / divisor
     const a = (p << HALF) + q
     const b = (r << HALF) + s
-    let prev = 0
-    let carry = 0
-    for (let j = 0; j < size; j += 1) {
-      const n = w[j]
-      const d = w[i + j] - (a * prev & MASK) - (b * n & MASK) + carry
-      w[i + j] = d & MASK
-      carry = (d >> WORD) - umulh(prev << SHIFT, a) - umulh(n << SHIFT, b)
-      prev = n
-    }
+    subtract(w, i, size, a, b)
   }
   for (let j = 0; j < size; j += 1) {
     w[x + size + j] = w[x + j]
