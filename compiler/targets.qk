@@ -22,12 +22,16 @@ function front(target: schema.Target): int {
 }
 
 function build(program: schema.Program, chosen: schema.Target): schema.Image {
-  const target = chosen.format == "pe" ? pe.place(program, chosen) : chosen
+  let writes: elf.Span[] = []
+  let status: int | null = null
+  if (chosen.format != "macho") { status = elf.direct(program, writes) }
+  let plan: pe.Plan | null = null
+  if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0) }
+  const target = plan == null ? chosen : pe.place(plan, chosen)
   let a = assembly.begin(program, front(target))
-  if (target.format == "elf" && elf.direct(a, program, target)) {
-    return a.error == "" ? elf.write(a, target) : { words: [], size: 0, error: a.error }
-  }
-  if (target.chip == "arm64") {
+  if (status != null) {
+    elf.stream(a, target, writes, status)
+  } else if (target.chip == "arm64") {
     arm64.emit(a, program, target)
   } else if (target.chip == "x86-64") {
     x64.emit(a, program, target)
@@ -43,8 +47,8 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
   if (target.format == "elf") {
     return elf.write(a, target)
   }
-  if (target.format == "pe") {
-    return pe.write(program, a, target)
+  if (plan != null) {
+    return pe.write(plan, a, target, status != null)
   }
   return { words: [], size: 0, error: `no writer for format ${target.format}` }
 }

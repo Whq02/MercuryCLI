@@ -4,8 +4,7 @@ const NT = 16
 
 type Plan = { bytes: int[], iat: int, slots: int, table: int, runs: int, start: int, error: string }
 
-function place(program: schema.Program, target: schema.Target): schema.Target {
-  const p = plan(program)
+function place(p: Plan, target: schema.Target): schema.Target {
   return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat }
 }
 
@@ -13,28 +12,37 @@ function rva(at: int): int {
   return at < FILE ? at : at - FILE + PAGE
 }
 
-function write(program: schema.Program, mut a: schema.Code, target: schema.Target): schema.Image {
-  const p = plan(program)
+function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool): schema.Image {
   if (p.error != "") {
     return { words: [], size: 0, error: p.error }
   }
+  const nt = direct ? 64 : NT
   const size = a.size - FILE
-  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, size, 40, 4, target.start, 44, 4, NT, 48, 8, 0x140000000, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, PAGE + bytebuf.align(size, PAGE), 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, size, 260, 4, FILE, 276, 4, 0x60000020]
+  const raw = direct ? bytebuf.align(size, FILE) : size
+  while (a.words.length * 4 < FILE + raw) { a.words.push(0) }
+  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, 0x140000000, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, PAGE + bytebuf.align(size, PAGE), 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
   let out = p.bytes
   text(out, 0, "MZ")
-  text(out, NT, "PE")
-  text(out, NT + 240, ".text")
+  put(out, 60, 4, nt)
+  text(out, nt, "PE")
+  text(out, nt + 240, ".text")
   for (let k = 0; k < fields.length; k += 3) {
-    put(out, NT + fields[k], fields[k + 1], fields[k + 2])
+    put(out, nt + fields[k], fields[k + 1], fields[k + 2])
   }
   const error = bytebuf.front(a, out, targets.front(target))
-  return { words: a.words, size: a.size, error: error }
+  return { words: a.words, size: FILE + raw, error: error }
 }
 
-function plan(program: schema.Program): Plan {
-  const names = winapi.names()
+function plan(program: schema.Program, direct: bool, writing: bool): Plan {
+  let names = winapi.names()
   let marks: bool[] = []
-  const error = used(program, names, marks)
+  let error = ""
+  if (direct) {
+    names = [names[1], names[2], names[4]]
+    marks = [true, writing, writing]
+  } else {
+    error = used(program, names, marks)
+  }
   let slots = 0
   let runs: int[] = []
   for (let k = 0; k < marks.length; k += 1) {
@@ -45,14 +53,16 @@ function plan(program: schema.Program): Plan {
       }
     }
   }
-  let ends = [NT + 280, FILE]
+  let ends = [direct ? FILE : NT + 280, FILE]
   let out: int[] = []
   const iat = spot(ends, 8 * slots)
+  const lookup = direct ? spot(ends, 8 * slots) : iat
   const table = spot(ends, 20 * runs.length + 20)
   for (let k = 0; k < marks.length; k += 1) {
     if (marks[k]) {
       const at = spot(ends, bytebuf.align(names[k].length + 3, 2))
       put(out, iat + 8 * k, 8, rva(at))
+      if (direct) { put(out, lookup + 8 * k, 8, rva(at)) }
       text(out, at + 2, names[k])
     }
   }
@@ -63,6 +73,7 @@ function plan(program: schema.Program): Plan {
     const at = known == null ? spot(ends, library.length + 1) : known
     libraries.set(library, at)
     text(out, at, library)
+    if (direct) { put(out, table + 20 * r, 4, rva(lookup)) }
     put(out, table + 20 * r + 12, 4, rva(at))
     put(out, table + 20 * r + 16, 4, rva(iat) + 8 * runs[r])
   }
@@ -189,4 +200,46 @@ function taken(word: int): int {
       return word >> 32
   }
   return 0x7fffffff
+}
+
+function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: bool) {
+  if (arm) {
+    arm64.move(a, 0, status)
+    arm64.word(a, 0xf94002f0)
+    arm64.word(a, 0xd61f0200)
+  } else {
+    x64.constant(a, 1, status)
+    x64.out(a, 0x12414ff41)
+  }
+  if (!writing) { return }
+  const again = assembly.fresh(a, 1)
+  assembly.place(a, send)
+  if (arm) {
+    arm64.word(a, 0xaa1e03f6)
+    arm64.word(a, 0xaa0303f3)
+    assembly.place(a, again)
+    arm64.word(a, 0xaa0103f4)
+    arm64.word(a, 0xaa0203f5)
+    arm64.move(a, 0, -10)
+    for (const op of [0x4b130000, 0xf94006f0, 0xd63f0200, 0xaa1403e1, 0xaa1503e2, 0xf9400af0, 0xd63f0200, 0xaa1303e3, 0xaa1503e2, 0x7100001f]) { arm64.word(a, op) }
+    arm64.fixup(a, assembly.BRANCH19, send + 1, 0x5400000d)
+    arm64.word(a, 0x8b204281)
+    arm64.word(a, 0xeb2042a2)
+    arm64.fixup(a, assembly.BRANCH19, again, 0x54000001)
+    assembly.place(a, send + 1)
+    arm64.word(a, 0xd65f02c0)
+  } else {
+    x64.out(a, 0x128ec8348)
+    assembly.place(a, again)
+    x64.out(a, 0x1fffffff6b9d389)
+    x64.out(a, 0x1082454ff41f929)
+    x64.out(a, 0x1f28948c189)
+    x64.out(a, 0x1d88941)
+    x64.out(a, 0x1102454ff41)
+    x64.rel(a, 0x18e0fc085da89, send + 1)
+    x64.out(a, 0x1c60148c089)
+    x64.rel(a, 0x1850fc22948, again)
+    assembly.place(a, send + 1)
+    x64.out(a, 0x1c328c48348)
+  }
 }

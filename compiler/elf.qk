@@ -29,19 +29,18 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
 
 type Span = { fd: int, text: string, line: bool }
 
-function direct(mut a: schema.Code, program: schema.Program, target: schema.Target): bool {
+function direct(program: schema.Program, mut writes: Span[]): int | null {
   if (!program.scheduled) {
     for (const p of program.functions) {
       if (p.name == "main.main" && p.argc == 0) {
-        return output(a, p, target)
+        return output(p, writes)
       }
     }
   }
-  return false
+  return null
 }
 
-function output(mut a: schema.Code, p: schema.Piece, target: schema.Target): bool {
-  let writes: Span[] = []
+function output(p: schema.Piece, mut writes: Span[]): int | null {
   let stack: int[] = []
   let locals: Map<int, int> = new Map()
   for (let i = 0; i < p.ops.length; i += 1) {
@@ -54,15 +53,15 @@ function output(mut a: schema.Code, p: schema.Piece, target: schema.Target): boo
         stack.push(word)
       case opcode.SAVE:
         const item = stack.pop()
-        if (item == null) { return false }
+        if (item == null) { return null }
         locals.set(n, item)
       case opcode.LOAD:
         const found = locals.get(n)
-        if (found == null) { return false }
+        if (found == null) { return null }
         stack.push(found)
       case opcode.CALL:
         if (stack.length != n || n < 3 || (stack[0] & 127) != opcode.HEAP || (stack[1] & 127) != opcode.CONST || (stack[2] & 127) != opcode.DATA) {
-          return false
+          return null
         }
         const code = ilist.value(p, stack[1])
         const name = ilist.text(p, word)
@@ -72,29 +71,36 @@ function output(mut a: schema.Code, p: schema.Piece, target: schema.Target): boo
         } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (code == 4 || code == 5 || code == 15)) {
           writes.push({ fd: code == 5 ? 2 : 1, text: text, line: code != 15 })
         } else {
-          return false
+          return null
         }
         if (i + 2 >= p.ops.length || (p.ops[i + 1] & 127) != opcode.CHECK || p.ops[i + 1] >> 32 != -1 || (p.ops[i + 2] & 127) != opcode.DROP) {
-          return false
+          return null
         }
         stack = []
         i += 2
       case opcode.RETURN:
         if (i + 1 != p.ops.length || stack.length != 1 || (stack[0] & 127) != opcode.CONST) {
-          return false
+          return null
         }
-        stream(a, target, writes, ilist.value(p, stack[0]) & 255)
-        return true
+        return ilist.value(p, stack[0])
       default:
-        return false
+        return null
     }
   }
-  return false
+  return null
 }
 
 function stream(mut a: schema.Code, target: schema.Target, writes: Span[], status: int) {
   const send = assembly.fresh(a, 2 + writes.length)
   const arm = target.chip == "arm64"
+  if (target.format == "pe") {
+    if (arm) {
+      arm64.locate(a, assembly.IMPORTS, 23)
+    } else {
+      x64.out(a, 0x128ec8348)
+      x64.rel(a, 0x1258d4c, assembly.IMPORTS)
+    }
+  }
   for (let i = 0; i < writes.length; i += 1) {
     const piece = writes[i]
     const data = send + 2 + i
@@ -106,10 +112,12 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
     }
     assembly.place(a, next)
   }
-  if (arm) {
-    arm64.finish(a, status, send, writes.length > 0)
+  if (target.format == "pe") {
+    pe.finish(a, arm, send, status & 0xffffffff, writes.length > 0)
+  } else if (arm) {
+    arm64.finish(a, status & 255, send, writes.length > 0)
   } else {
-    x64.finish(a, status, send, writes.length > 0)
+    x64.finish(a, status & 255, send, writes.length > 0)
   }
   for (let i = 0; i < writes.length; i += 1) {
     assembly.place(a, send + 2 + i)
