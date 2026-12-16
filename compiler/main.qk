@@ -75,7 +75,7 @@ function read(sources: string[], target: schema.Target, runtime: string, door: s
   }
   const pack = t.catalog.length
   if (carrying) {
-    t.catalog = t.catalog + inputs.packed()
+    t.catalog = t.catalog + inputs.packed(false)
   }
   if (check) {
     return settled(t, runtime, pack, front.compile(t, true, counting, timing))

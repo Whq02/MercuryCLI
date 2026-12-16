@@ -317,7 +317,7 @@ function open(mut t: schema.Tree, paths: string[], data: string, door: string) u
   let packed = data
   if (!packed.startsWith("QIR2")) {
     if (packed == "") {
-      packed = inputs.source()
+      packed = inputs.packed(true)
     }
     packed = create(t, packed)
     if (t.error != "") {

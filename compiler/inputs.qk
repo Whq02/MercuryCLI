@@ -53,9 +53,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     }
     const text = files.read(path)
     texts.push(text)
-    if (unit == null) {
-      add(t, { name: name, path: path, text: text, supplied: true })
-    } else if (text.length == unit.end - unit.at && text == data.slice(unit.at, unit.end)) {
+    if (unit != null && text.length == unit.end - unit.at && text == data.slice(unit.at, unit.end)) {
       kept.set(name, text)
     } else if (!privileged) {
       add(t, { name: name, path: path, text: text, supplied: true })
@@ -66,7 +64,11 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       return
     }
   }
-  borrow(t, texts, door, data, pack)
+  if (pack < data.length && carried(data, pack).length != library().length) {
+    t.error = "the carried library does not match the compiler"
+  } else if (listed(door) && supplied(t, door) < 0) {
+    settle(t, texts, data, pack, true)
+  }
   if (t.error != "") {
     return
   }
@@ -102,27 +104,6 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
         t.files[i].text = data.slice(unit.at, unit.end)
       }
     }
-  }
-}
-
-function source(): string uses files fails NotFound | Denied {
-  let chunks: string[] = []
-  for (const name of catalogue()) {
-    const text = files.read(`compiler/${name}.qk`)
-    chunks.push(String(text.length))
-    chunks.push(":")
-    chunks.push(text)
-  }
-  return chunks.join("")
-}
-
-function borrow(mut t: schema.Tree, mut texts: string[], door: string, data: string, pack: int) uses files fails NotFound | Denied {
-  if (pack < data.length && carried(data, pack).length != library().length) {
-    t.error = "the carried library does not match the compiler"
-    return
-  }
-  if (listed(door) && supplied(t, door) < 0) {
-    settle(t, texts, data, pack, true)
   }
 }
 
@@ -183,12 +164,11 @@ function supplied(t: schema.Tree, name: string): int {
   return -1
 }
 
-function packed(): string uses files fails NotFound | Denied {
+function packed(runtime: bool): string uses files fails NotFound | Denied {
   let chunks: string[] = []
-  for (const path of library()) {
-    const text = files.read(path)
-    chunks.push(String(text.length))
-    chunks.push(":")
+  for (const each of runtime ? catalogue() : library()) {
+    const text = files.read(runtime ? `compiler/${each}.qk` : each)
+    chunks.push(String(text.length) + ":")
     chunks.push(text)
   }
   return chunks.join("")
