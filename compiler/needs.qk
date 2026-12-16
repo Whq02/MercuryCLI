@@ -136,7 +136,8 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   }
   let found: string[] = []
   const callee = b.byNode[id].ref
-  const name = callee < 0 ? doortable.called(t.doors, b.byNode[id].target).raiser : ""
+  const target = b.byNode[id].target
+  const name = callee >= 0 ? "" : target == builtin.TO_NUMBER ? "rt_num.checked" : doortable.called(t.doors, target).raiser
   if (name != "") {
     const recorded = t.index.throws.get(name)
     if (recorded != null) {
@@ -269,7 +270,7 @@ function cover(t: schema.Tree, mut b: schema.Table, fn: int, id: int, failure: s
   const dot = failure.indexOf(".")
   const module = failure.slice(0, dot)
   const rest = failure.slice(dot, failure.length)
-  return module == "faults" ? typekey.known(doorFor(t, b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
+  return module == "faults" ? typekey.known(doorFor(t, b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) || module.startsWith("rt_") ? rest.slice(1, rest.length) : failure
 }
 
 function remedy(t: schema.Tree, fn: int, clause: string, word: string): string {

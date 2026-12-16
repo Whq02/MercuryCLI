@@ -556,10 +556,11 @@ function call(mut f: Flow, id: int): Mark {
     write(f, receiver, mark(data, first, op == builtin.PUSH ? 0 : first, args.size), false)
   }
   if (draw) {
-    for (const predicate of [builtin.PARSE, builtin.NUMBER, builtin.REAL, builtin.NAN, builtin.ROUND, builtin.FLOOR, builtin.TRUNC, builtin.TO_REAL, builtin.STARTS, builtin.ENDS, builtin.INCLUDES, builtin.INDEX, builtin.LAST, builtin.POSITION, builtin.CONTAINS, builtin.HAS]) {
+    for (const predicate of [builtin.PARSE, builtin.NUMBER, builtin.TO_NUMBER, builtin.REAL, builtin.NAN, builtin.ROUND, builtin.FLOOR, builtin.TRUNC, builtin.TO_REAL, builtin.STARTS, builtin.ENDS, builtin.INCLUDES, builtin.INDEX, builtin.LAST, builtin.POSITION, builtin.CONTAINS, builtin.HAS]) {
       if (op == predicate) { return f.empty }
     }
   }
+  if (op == builtin.TO_NUMBER && x.data != 0) { leak(f, id, x.data, "argument", id, -1) }
   switch (op) {
     case builtin.SLICE: return mark(data, data, x.size | a, x.part)
     case builtin.BYTES:

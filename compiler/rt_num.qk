@@ -1,3 +1,5 @@
+type NotANumber = {}
+
 function text(h: int, value: int): int {
   let size = value < 0 ? 2 : 1
   let rest = value / 10
@@ -33,6 +35,14 @@ function parse(h: int, text: int, radix: int): int {
 function number(h: int, text: int): int {
   const found = read(h, text, -1)
   return found == 0 ? rt_fail.stop(11) : load(found + layout.FIELDS)
+}
+
+function checked(h: int, text: int): int fails NotANumber {
+  const found = read(h, text, -1)
+  if (found == 0) {
+    fail NotANumber {}
+  }
+  return load(found + layout.FIELDS)
 }
 
 function read(h: int, text: int, radix: int): int {

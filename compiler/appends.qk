@@ -157,6 +157,7 @@ function quiet(target: string): bool {
     case builtin.TRIM_END:
     case builtin.PARSE:
     case builtin.NUMBER:
+    case builtin.TO_NUMBER:
     case builtin.GET:
     case builtin.HAS:
     case builtin.DELETE:

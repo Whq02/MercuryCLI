@@ -244,42 +244,36 @@ function entry(t: schema.Tree, id: int, keys: string): int {
 function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string, expected: string): string {
   const form = typekey.form(ty)
   if (form == typekey.STRING) {
-    if (name == "toFloat") { return apply(t, b, s, id, name, [], builtin.TO_REAL, typekey.FLOAT) }
     switch (name) {
       case "slice":
         return overloads.resolve(t, b, s, id, lists.slices(name, typekey.STRING))
+      case "startsWith":
+      case "includes":
+      case "indexOf":
+      case "lastIndexOf":
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, "#" + name, name.endsWith("Of") ? typekey.INT : typekey.BOOL))
+      case "charAt":
+      case "charCodeAt":
+      case "codePointAt":
+        return apply(t, b, s, id, name, [typekey.INT], "#" + name, name == "charAt" ? typekey.STRING : typekey.INT)
       case "endsWith":
         return apply(t, b, s, id, name, [typekey.STRING], builtin.ENDS, typekey.BOOL)
       case "split":
         return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.SPLIT, typekey.list(typekey.STRING)))
-      case "charAt":
-        return apply(t, b, s, id, name, [typekey.INT], builtin.CHAR_AT, typekey.STRING)
+      case "toLowerCase":
+      case "toUpperCase":
+      case "trim":
+      case "trimStart":
+      case "trimEnd":
+        return apply(t, b, s, id, name, [], "#" + name, typekey.STRING)
       case "at":
         return apply(t, b, s, id, name, [typekey.INT], builtin.STRING_AT, typekey.optional(typekey.STRING))
-      case "codePointAt":
-        return apply(t, b, s, id, name, [typekey.INT], builtin.POINT, typekey.INT)
-      case "charCodeAt":
-        return apply(t, b, s, id, name, [typekey.INT], builtin.CODE, typekey.INT)
       case "bytes":
         return apply(t, b, s, id, name, [], builtin.BYTES, typekey.list(typekey.INT))
-      case "toLowerCase":
-        return apply(t, b, s, id, name, [], builtin.LOWER, typekey.STRING)
-      case "toUpperCase":
-        return apply(t, b, s, id, name, [], builtin.UPPER, typekey.STRING)
-      case "trim":
-        return apply(t, b, s, id, name, [], builtin.TRIM, typekey.STRING)
-      case "trimStart":
-        return apply(t, b, s, id, name, [], builtin.TRIM_START, typekey.STRING)
-      case "trimEnd":
-        return apply(t, b, s, id, name, [], builtin.TRIM_END, typekey.STRING)
-      case "startsWith":
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.STARTS, typekey.BOOL))
-      case "indexOf":
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.INDEX, typekey.INT))
-      case "lastIndexOf":
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.LAST, typekey.INT))
-      case "includes":
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.INCLUDES, typekey.BOOL))
+      case "toFloat":
+        return apply(t, b, s, id, name, [], builtin.TO_REAL, typekey.FLOAT)
+      case "toNumber":
+        return apply(t, b, s, id, name, [], builtin.TO_NUMBER, typekey.INT)
     }
   }
   if (form == typekey.LIST) {
