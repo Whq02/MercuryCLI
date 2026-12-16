@@ -404,10 +404,12 @@ function runtime(t: schema.Tree): string {
     while (true) {
       const system = stringIn(r)
       const name = stringIn(r)
-      stringOut(body, system)
-      stringOut(body, name)
-      if (name == "") { break }
-      stringOut(body, interface(stringIn(r), t.target))
+      if (name == "") {
+        stringOut(body, system)
+        stringOut(body, name)
+        break
+      }
+      const face = stringIn(r)
       const from = r.at
       while (data.charCodeAt(r.at) != 0) {
         pass(r, 1)
@@ -417,7 +419,12 @@ function runtime(t: schema.Tree): string {
         r.at += span
       }
       r.at += 1
-      bytebuf.text(body, data.slice(from, r.at))
+      if (system == "" || system == "*" || system == t.target.system) {
+        stringOut(body, system)
+        stringOut(body, name)
+        stringOut(body, interface(face, t.target))
+        bytebuf.text(body, data.slice(from, r.at))
+      }
     }
   }
   return "QRT2" + data.slice(4, mark) + bytesText(body)
