@@ -27,6 +27,7 @@
  @m #7379656b = [ &rtkeys R ]
  @m #6957737472617473 = [ &rtstarts R ]
  @m #664f7865646e69 = [ &rtindexof R ]
+ @m #74696c7073 = [ &rtsplit R ]
  @m #6e696f6a = [ &rtjoin R ]
  @m #6574656c6564 = [ &rtdelete R ]
  @m #736168 = [ &rthas R ]
