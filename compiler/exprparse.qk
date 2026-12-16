@@ -1,6 +1,7 @@
 function expr(mut t: schema.Tree, floor: int): int {
   const start = t.cursor
-  const code = t.tokens[start]
+  const written = t.tokens[start]
+  const code = written >= lex.START && written <= lex.WAIT ? job(t, start, written) : written
   let left = -1
   let suffix = 0
   if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
@@ -95,4 +96,18 @@ function expr(mut t: schema.Tree, floor: int): int {
     }
   }
   return left
+}
+
+function job(mut t: schema.Tree, at: int, written: int): int {
+  if ((t.sites[at] & 7) != tokenkind.ID) { return written }
+  const next = t.tokens[at + 1]
+  if (written == lex.WAIT) {
+    if (next != lex.LB || at + 3 >= t.tokens.length || t.tokens[at + 3] != lex.COMMA || (t.sites[at + 2] & 7) != tokenkind.ID) { return written }
+  } else if ((t.sites[at + 1] & 7) != tokenkind.ID || next < lex.START) {
+    return written
+  }
+  t.cursor = at + 1
+  const apart = syntax.fresh(t)
+  t.cursor = at
+  return apart ? written : written == lex.WAIT ? lex.AWAIT : lex.SPAWN
 }
