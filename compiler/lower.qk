@@ -8,12 +8,19 @@ function program(mut t: schema.Tree, mut b: schema.Table): schema.Program {
     t.nodes[b.spots[i]].slot = b.spots[i + 1]
   }
   let functions: schema.Piece[] = []
-  let shapes: schema.Shape[] = []
-  let lets: int[] = []
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN) {
       functions.push(lowered(t, b, root))
-    } else if (t.nodes[root].tag == tag.MEMORY) {
+    }
+  }
+  return close(t, b, functions)
+}
+
+function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): schema.Program {
+  let shapes: schema.Shape[] = []
+  let lets: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.MEMORY) {
       lets.push(root)
     }
   }
