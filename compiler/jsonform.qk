@@ -22,7 +22,7 @@ function given(t: schema.Tree, left: int): bool {
     depth += op == lex.LT ? 1 : op == lex.GT ? -1 : op == lex.SHR ? -2 : 0
     at += 1
   }
-  return reader && calls.spelled("json", name) == "parse" && at > t.cursor + 2 && t.tokens[at] == lex.LP
+  return reader && depth == -1 && calls.spelled("json", name) == "parse" && at > t.cursor + 2 && t.tokens[at] == lex.LP
 }
 
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
