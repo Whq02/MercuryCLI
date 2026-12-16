@@ -93,7 +93,27 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (t.nodes[id].target == builtin.SAME) {
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
-    ilist.call(p, "rt_share.same", 2)
+    if (typekey.base(t.nodes[t.nodes[id].kids[0]].ty) == typekey.FLOAT) {
+      const right = ilist.temp(p)
+      const absent = ilist.label(p)
+      const done = ilist.label(p)
+      ilist.save(p, right)
+      ilist.dup(p)
+      ilist.zero(p, absent)
+      ilist.load(p, right)
+      ilist.zero(p, absent)
+      emitexpr.raw(p, layout.FIELDS)
+      ilist.load(p, right)
+      emitexpr.raw(p, layout.FIELDS)
+      binary(p, "==", typekey.FLOAT)
+      ilist.jump(p, done)
+      ilist.here(p, absent)
+      ilist.load(p, right)
+      ilist.binary(p, "==")
+      ilist.here(p, done)
+    } else {
+      ilist.call(p, "rt_share.same", 2)
+    }
     if (op == "!=") {
       ilist.unary(p, "!")
     }
