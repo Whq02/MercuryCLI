@@ -474,7 +474,8 @@ function multiply(mut w: int[], roots: int[], add: bool) {
     const pair = prior + a * x + b * y + c * z
     const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
     const even = (pair & 0xffffffff) + (high - (high * 1290167 >> 32) * Q) * roots[128 + i]
-    w[ACC + i] = reduce(even) | reduce(pair >> 32) << 32
+    const odd = pair >> 32
+    w[ACC + i] = even - (even * 1290167 >> 32) * Q | (odd - (odd * 1290167 >> 32) * Q) << 32
   }
 }
 
@@ -492,13 +493,9 @@ function transpose(mut w: int[], roots: int[], matrix: int[][], at: int) {
     const pair = a * x + b * y + c * z
     const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
     const even = (pair & 0xffffffff) + (high - (high * 1290167 >> 32) * Q) * roots[128 + i]
-    w[ACC + i] = reduce(even) | reduce(pair >> 32) << 32
+    const odd = pair >> 32
+    w[ACC + i] = even - (even * 1290167 >> 32) * Q | (odd - (odd * 1290167 >> 32) * Q) << 32
   }
-}
-
-function reduce(x: int): int {
-  const r = x - (x * 1290167 >> 32) * Q - Q
-  return r + (r >> 63 & Q)
 }
 
 function compress(x: int, bits: int): int {
@@ -508,8 +505,10 @@ function compress(x: int, bits: int): int {
 function pack12(mut out: int[], mut w: int[], at: int) {
   for (let j = at; j < at + 128; j += 1) {
     const v = w[j]
-    const lo = reduce(v & 65535)
-    const hi = reduce(v >> 32)
+    const partial = v - (v * 19 >> 16 & BOTH) * Q
+    const pair = partial - ((partial + 0x72ff000072ff) >> 15 & 0x100000001) * Q
+    const lo = pair & 4095
+    const hi = pair >> 32
     out.push(lo & 255)
     out.push(lo >> 8 | (hi & 15) << 4)
     out.push(hi >> 4)
@@ -522,7 +521,8 @@ function unpack12(mut w: int[], at: int, src: int[], offset: int) {
     const middle = src[pos + 1]
     const lo = src[pos] | (middle & 15) << 8
     const hi = (middle >> 4) | (src[pos + 2] << 4)
-    w[j] = reduce(lo) | reduce(hi) << 32
+    const pair = lo | hi << 32
+    w[j] = pair - ((pair + 0x72ff000072ff) >> 15 & 0x100000001) * Q
     pos += 3
   }
 }
@@ -540,11 +540,13 @@ function unpack10(mut w: int[], at: int, src: int[], offset: int) {
 }
 
 function pack10(mut out: int[], mut w: int[]) {
+  const by = 20642678
+  const half = 1 << 25
   for (let i = 0; i < 128; i += 2) {
     const a = w[ACC + i] + w[TEMP + i]
     const b = w[ACC + i + 1] + w[TEMP + i + 1]
-    const lo = compress(reduce(a & 65535), 10) | compress(reduce(a >> 32), 10) << 10
-    const hi = compress(reduce(b & 65535), 10) | compress(reduce(b >> 32), 10) << 10
+    const lo = (((a & 65535) * by + half) >> 26 & 1023) | (((a >> 32) * by + half) >> 26 & 1023) << 10
+    const hi = (((b & 65535) * by + half) >> 26 & 1023) | (((b >> 32) * by + half) >> 26 & 1023) << 10
     const data = lo | hi << 20
     out.push(data & 255)
     out.push(data >> 8 & 255)
