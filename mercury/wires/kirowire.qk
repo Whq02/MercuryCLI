@@ -1,0 +1,257 @@
+const EMPTY = "{\"type\":\"object\",\"properties\":{}}"
+
+type Block = { kind: string, id: string, name: string, pieces: string[], done: bool }
+
+type Stream = { blocks: Block[], signature: string, hidden: string[], usage: dialog.Usage, fault: dialog.Fault | null }
+
+function body(r: dialog.Request): string {
+  let named: Map<string, bool> = new Map()
+  let specs: string[] = []
+  for (const tool of r.tools) {
+    named.set(tool.name, true)
+    specs.push(spec(tool.name, tool.description, tool.schema))
+  }
+  const tail = r.history.length > 0 && r.history[r.history.length - 1].role != "assistant" ? r.history.length - 1 : r.history.length
+  let earlier: string[] = []
+  for (let i = 0; i < tail; i += 1) {
+    const turn = r.history[i]
+    if (turn.role == "assistant") {
+      earlier.push(`{"assistantResponseMessage":${assistant(turn.parts)}}`)
+      for (const part of turn.parts) {
+        if (part.kind == "call" && !named.has(part.name)) {
+          named.set(part.name, true)
+          specs.push(spec(part.name, part.name, EMPTY))
+        }
+      }
+    } else {
+      earlier.push(`{"userInputMessage":${user(r, turn.parts, i == 0, "")}}`)
+    }
+  }
+  let current: dialog.Part[] = []
+  if (tail < r.history.length) {
+    current = r.history[tail].parts
+  }
+  const offered = specs.length == 0 ? "" : `"tools":[${specs.join(",")}]`
+  const past = earlier.length == 0 ? "" : `,"history":[${earlier.join(",")}]`
+  return `{"conversationState":{"chatTriggerType":"MANUAL","agentTaskType":"vibe","currentMessage":{"userInputMessage":${user(r, current, tail == 0, offered)}}${past}},"agentMode":"vibe"${thinking(r)}}`
+}
+
+function user(r: dialog.Request, parts: dialog.Part[], first: bool, offered: string): string {
+  let texts: string[] = []
+  if (first && r.instructions != "") {
+    texts.push(r.instructions)
+  }
+  let results: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text" && part.text != "") {
+      texts.push(part.text)
+    } else if (part.kind == "result") {
+      results.push(`{"toolUseId":${wirecore.quote(ident(part.id))},"content":[{"text":${wirecore.quote(part.text)}}],"status":"${part.failed ? "error" : "success"}"}`)
+    }
+  }
+  let context: string[] = []
+  if (results.length > 0) {
+    context.push(`"toolResults":[${results.join(",")}]`)
+  }
+  if (offered != "") {
+    context.push(offered)
+  }
+  const extra = context.length == 0 ? "" : `,"userInputMessageContext":{${context.join(",")}}`
+  return `{"content":${wirecore.quote(texts.join("\n\n"))},"modelId":${wirecore.quote(r.model)},"origin":"KIRO_CLI"${extra}}`
+}
+
+function assistant(parts: dialog.Part[]): string {
+  let texts: string[] = []
+  let calls: string[] = []
+  let reasoning = ""
+  for (const part of parts) {
+    if (part.kind == "text") {
+      texts.push(part.text)
+    } else if (part.kind == "call") {
+      calls.push(`{"toolUseId":${wirecore.quote(ident(part.id))},"name":${wirecore.quote(part.name)},"input":${part.text}}`)
+    } else if (part.kind == "sealed") {
+      reasoning = `,"reasoningContent":${part.text}`
+    }
+  }
+  const used = calls.length == 0 ? "" : `,"toolUses":[${calls.join(",")}]`
+  return `{"content":${wirecore.quote(texts.join(""))}${used}${reasoning}}`
+}
+
+function ident(id: string): string {
+  let out: string[] = []
+  for (let i = 0; i < id.length && i < 64; i += 1) {
+    const c = id.charCodeAt(i)
+    out.push((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95 ? id[i] : "_")
+  }
+  return out.join("")
+}
+
+function spec(name: string, description: string, schema: string): string {
+  return `{"toolSpecification":{"name":${wirecore.quote(name)},"description":${wirecore.quote(description)},"inputSchema":{"json":${schema}}}}`
+}
+
+function thinking(r: dialog.Request): string {
+  if (r.effort == "") {
+    return ""
+  }
+  const effort = wirecore.quote(r.effort)
+  if (r.model.toLowerCase().indexOf("claude") < 0) {
+    return `,"additionalModelRequestFields":{"reasoning":{"effort":${effort}}}`
+  }
+  const cap = r.maxOutput > 0 ? `,"max_tokens":${r.maxOutput}` : ""
+  return `,"additionalModelRequestFields":{"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":${effort}}${cap}}`
+}
+
+function start(): Stream {
+  return { blocks: [], signature: "", hidden: [], usage: wirecore.unknown(), fault: null }
+}
+
+function feed(mut state: Stream, e: events.Event): dialog.Event[] {
+  if (state.fault != null) {
+    return []
+  }
+  if (e.id != "") {
+    return failed(state, sort(e.event, e.id == "exception" ? e.data : ""), "The provider reported an error during the reply.")
+  }
+  if (e.event != "assistantResponseEvent" && e.event != "reasoningContentEvent" && e.event != "toolUseEvent" && e.event != "metadataEvent") {
+    return []
+  }
+  const data = wirecore.parse(e.data)
+  if (data == null || data.kind != "object") {
+    return failed(state, "protocol", "The provider sent an event that could not be read.")
+  }
+  switch (e.event) {
+    case "assistantResponseEvent":
+      return grow(state, "text", wirecore.text(data, "content"))
+    case "reasoningContentEvent":
+      state.signature += wirecore.text(data, "signature")
+      const hidden = wirecore.text(data, "redactedContent")
+      if (hidden != "") {
+        state.hidden.push(hidden)
+      }
+      return grow(state, "thinking", wirecore.text(data, "text"))
+    case "toolUseEvent":
+      return use(state, data)
+  }
+  return tally(state, wirecore.at(data, "tokenUsage"))
+}
+
+function grow(mut state: Stream, kind: string, piece: string): dialog.Event[] {
+  if (piece == "") {
+    return []
+  }
+  const last = state.blocks.length - 1
+  if (last < 0 || state.blocks[last].kind != kind) {
+    state.blocks.push({ kind: kind, id: "", name: "", pieces: [], done: false })
+  }
+  const index = state.blocks.length - 1
+  state.blocks[index].pieces.push(piece)
+  return [wirecore.event(kind, index, "", "", piece)]
+}
+
+function use(mut state: Stream, data: json.Value): dialog.Event[] {
+  const id = wirecore.text(data, "toolUseId")
+  const name = wirecore.text(data, "name")
+  if (id == "" || name == "") {
+    return failed(state, "protocol", "The provider sent a tool call without an id or a name.")
+  }
+  let index = 0
+  while (index < state.blocks.length && (state.blocks[index].kind != "call" || state.blocks[index].id != id)) {
+    index += 1
+  }
+  let out: dialog.Event[] = []
+  if (index == state.blocks.length) {
+    state.blocks.push({ kind: "call", id: id, name: name, pieces: [], done: false })
+    out.push(wirecore.event("call_start", index, id, name, ""))
+  }
+  if (state.blocks[index].done) {
+    return out
+  }
+  const piece = wirecore.text(data, "input")
+  if (piece != "") {
+    state.blocks[index].pieces.push(piece)
+    out.push(wirecore.event("arguments", index, "", "", piece))
+  }
+  const stop = wirecore.at(data, "stop")
+  if (stop.kind == "bool" && stop.bool) {
+    const whole = state.blocks[index].pieces.join("")
+    state.blocks[index].done = true
+    out.push(wirecore.event("call_stop", index, id, state.blocks[index].name, whole == "" ? "{}" : whole))
+  }
+  return out
+}
+
+function tally(mut state: Stream, tokens: json.Value): dialog.Event[] {
+  if (tokens.kind != "object") {
+    return []
+  }
+  const fresh = wirecore.number(tokens, "uncachedInputTokens")
+  const cached = wirecore.number(tokens, "cacheReadInputTokens")
+  const written = wirecore.number(tokens, "cacheWriteInputTokens")
+  state.usage = { input: fresh < 0 ? -1 : fresh + math.max(cached, 0) + math.max(written, 0), output: wirecore.number(tokens, "outputTokens"), cached: cached, reasoning: -1 }
+  return [{ ...wirecore.event("usage", -1, "", "", ""), usage: state.usage }]
+}
+
+function failed(mut state: Stream, kind: string, message: string): dialog.Event[] {
+  const fault = wirecore.fault(kind, message)
+  state.fault = fault
+  return [{ ...wirecore.event("error", -1, "", "", ""), fault: fault }]
+}
+
+function sort(name: string, detail: string): string {
+  const parsed = wirecore.parse(detail)
+  const reason = parsed == null ? "" : wirecore.text(parsed, "reason")
+  const word = name.toLowerCase()
+  if (reason == "CONTENT_LENGTH_EXCEEDS_THRESHOLD") {
+    return "context_length"
+  }
+  if (reason == "INSUFFICIENT_MODEL_CAPACITY" || word == "error" || word.startsWith("internalserver") || word.startsWith("serviceunavailable") || word.startsWith("modeltimeout")) {
+    return "overloaded"
+  }
+  if (word.startsWith("throttling")) {
+    return "rate_limit"
+  }
+  if (word.startsWith("accessdenied")) {
+    return "auth"
+  }
+  if (word.startsWith("validation")) {
+    return "bad_request"
+  }
+  return "protocol"
+}
+
+function finish(state: Stream, ended: bool): dialog.Reply {
+  let complete = ended && state.blocks.length > 0
+  let thought: string[] = []
+  for (const block of state.blocks) {
+    if (block.kind == "call" && !block.done) {
+      complete = false
+    }
+    if (block.kind == "thinking") {
+      thought.push(block.pieces.join(""))
+    }
+  }
+  let reply: dialog.Reply = { parts: [], stop: "", usage: state.usage, fault: state.fault }
+  if (reply.fault == null && !complete) {
+    reply.fault = wirefault.transport("cut_off")
+  }
+  const sound = reply.fault == null
+  if (sound && state.signature != "" && state.hidden.length == 0) {
+    reply.parts.push(sealed(`{"reasoningText":{"text":${wirecore.quote(thought.join(""))},"signature":${wirecore.quote(state.signature)}}}`))
+  } else if (sound && state.signature == "" && state.hidden.length == 1) {
+    reply.parts.push(sealed(`{"redactedContent":${wirecore.quote(state.hidden[0])}}`))
+  }
+  for (const block of state.blocks) {
+    const whole = block.pieces.join("")
+    if (block.kind == "text") {
+      reply.parts.push(dialog.text(whole))
+    } else if (block.kind == "call" && sound) {
+      reply.parts.push(dialog.call(block.id, block.name, whole == "" ? "{}" : whole))
+    }
+  }
+  return reply
+}
+
+function sealed(text: string): dialog.Part {
+  return { kind: "sealed", id: "", name: "", text: text, failed: false }
+}
