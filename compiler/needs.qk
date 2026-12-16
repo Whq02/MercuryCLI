@@ -136,10 +136,11 @@ function runtime(t: schema.Tree, id: int): bool {
 }
 
 function raiser(target: string): string {
-  if (doorFor(target) == "secrets") {
-    return "rt_secrets.fault"
-  }
   switch (target) {
+    case builtin.SECRETS_GET:
+    case builtin.SECRETS_SET:
+    case builtin.SECRETS_REMOVE:
+      return "rt_secrets.fault"
     case builtin.READ:
     case builtin.WRITE:
     case builtin.LIST:
@@ -169,7 +170,7 @@ function doorFor(target: string): string {
   if (target == builtin.NOW || target == builtin.SLEEP) {
     return "clock"
   }
-  if (target == builtin.SECRETS_GET || target == builtin.SECRETS_SET || target == builtin.SECRETS_REMOVE) {
+  if (target.startsWith("#secrets.")) {
     return "secrets"
   }
   if (target == builtin.RANDOM) {

@@ -108,6 +108,8 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.STRING, typekey.STRING], builtin.SECRETS_SET, typekey.VOID)
     case "secrets.remove":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.SECRETS_REMOVE, typekey.VOID)
+    case "secrets.random":
+      return apply(t, b, s, id, op, [typekey.INT], builtin.SECRETS_RANDOM, typekey.list(typekey.INT))
   }
   return ""
 }

@@ -12,7 +12,8 @@ const PENDING = 48
 const SHAPES = 56
 const ATOMIC = 64
 const FAILED = 72
-const POOL = 80
+const DRAWN = 80
+const POOL = 88
 
 const SERIAL = 8
 const MEMBERS = 16
@@ -393,9 +394,23 @@ function inspect(h: int, request: int, name: string): int fails Interrupted {
 }
 
 function seal(h: int, value: int, heap: int, failed: int): int {
+  const state = load(h + STATE)
   const data = rt_codec.start(h, failed)
   rt_codec.put(h, data, value, heap)
+  rt_codec.scan(load(state + DRAWN), load(data + layout.DATA), load(data + layout.LENGTH) * 8)
+  store(state + DRAWN, 0)
   rt_journal.conclude(h, rt_codec.bytes(h, data))
-  store(load(h + STATE) + ATOMIC, 0)
+  store(state + ATOMIC, 0)
   return value
+}
+
+function drawn(h: int, bytes: int): int {
+  const state = load(h + STATE)
+  if (state != 0 && load(state + ATOMIC) != 0) {
+    if (load(state + DRAWN) == 0) {
+      store(state + DRAWN, rt_list.make(h, 1, 4))
+    }
+    rt_codec.hide(h, load(state + DRAWN), bytes)
+  }
+  return bytes
 }

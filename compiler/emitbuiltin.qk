@@ -153,6 +153,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       secret(t, b, p, id, "set")
     case builtin.SECRETS_REMOVE:
       secret(t, b, p, id, "remove")
+    case builtin.SECRETS_RANDOM:
+      ilist.heap(p)
+      emitexpr.value(t, b, p, ast.callArguments(t, id)[0])
+      runtime(p, "rt_random", "secret", 2)
   }
 }
 
