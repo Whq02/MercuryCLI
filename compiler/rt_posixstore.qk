@@ -14,42 +14,108 @@ function secret(h: int, linux: int, op: int, dir: int, name: int, value: int): i
 
 function root(h: int): int {
   const key = rt_heap.alloc(h, 8)
-  store(key, 0x3d454d4f48)
-  let at = load(h + layout.ENVIRONMENT)
-  while (at != 0 && load(at) != 0) {
-    if (rt_bytes.compare(load(at), key, 5) == 0) {
-      const home = load(at) + 5
-      const size = rt_bytes.strlen(home)
-      if (load8(home) != 47) {
-        return -2
-      }
-      const path = rt_text.make(h, size + 21)
-      rt_bytes.copy(path + layout.TEXT, home, size)
-      store(path + layout.TEXT + size, 0x736b636975712e2f)
-      store(path + layout.TEXT + size + 8, 0x65732f7265766c69)
-      store(path + layout.TEXT + size + 13, 0x737465726365732f)
-      return path
-    }
-    at += 8
+  store(key, 0x454d4f48)
+  const entry = lookup(h, key, 4, false)
+  if (entry == 0 || load8(entry + 5) != 47) {
+    return -2
   }
-  return -2
+  const home = entry + 5
+  const size = rt_bytes.strlen(home)
+  const path = rt_text.make(h, size + 21)
+  rt_bytes.copy(path + layout.TEXT, home, size)
+  store(path + layout.TEXT + size, 0x736b636975712e2f)
+  store(path + layout.TEXT + size + 8, 0x65732f7265766c69)
+  store(path + layout.TEXT + size + 13, 0x737465726365732f)
+  return path
 }
 
 function env(h: int, name: int): int {
   const size = load(name + layout.LENGTH)
+  let entry = kept(h, name + layout.TEXT, size, true)
+  if (entry == 0) {
+    entry = take(h, name + layout.TEXT, size)
+  }
+  return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+}
+
+function lookup(h: int, name: int, size: int, folded: bool): int {
+  const entry = kept(h, name, size, folded)
   let at = load(h + layout.ENVIRONMENT)
-  while (at != 0 && load(at) != 0) {
-    const entry = load(at)
-    let i = 0
-    while (i < size && fold(load8(entry + i)) == load8(name + layout.TEXT + i)) {
-      i += 1
+  while (entry == 0 && at != 0 && load(at) != 0) {
+    if (named(load(at), name, size, folded)) {
+      return load(at)
     }
-    if (i == size && load8(entry + size) == 61) {
-      return rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+    at += 8
+  }
+  return entry
+}
+
+function kept(h: int, name: int, size: int, folded: bool): int {
+  const start = load(h + layout.ENVIRONMENT)
+  if (start == 0 || load(start - 8) != start) {
+    return 0
+  }
+  let at = start
+  while (load(at) != 0) {
+    at += 8
+  }
+  at += 8
+  while (load(at) != 0) {
+    if (named(load(at) + layout.TEXT, name, size, folded)) {
+      return load(at) + layout.TEXT
     }
     at += 8
   }
   return 0
+}
+
+function take(h: int, name: int, size: int): int {
+  const start = load(h + layout.ENVIRONMENT)
+  let count = 0
+  let found = false
+  while (start != 0 && load(start + count * 8) != 0) {
+    found = found || named(load(start + count * 8), name, size, true)
+    count += 1
+  }
+  if (!found) {
+    return 0
+  }
+  let held = 0
+  while (load(start - 8) == start && load(start + count * 8 + 8 + held * 8) != 0) {
+    held += 1
+  }
+  const vector = rt_list.make(h, 1, count + held + 2)
+  const data = load(vector + layout.DATA)
+  let live = 0
+  let copy = 0
+  for (let i = 0; i < count; i += 1) {
+    const entry = load(start + i * 8)
+    if (named(entry, name, size, true)) {
+      const length = rt_bytes.strlen(entry)
+      if (copy == 0) {
+        copy = rt_text.from(h, entry, length)
+      }
+      for (let k = 0; k < length; k += 1) {
+        store8(entry + k, 0)
+      }
+    } else {
+      store(data + live * 8, entry)
+      live += 1
+    }
+  }
+  rt_bytes.copy(data + live * 8 + 8, start + count * 8 + 8, held * 8)
+  store(data + (live + held + 1) * 8, copy)
+  store(vector + layout.LENGTH, live + held + 2)
+  store(h + layout.ENVIRONMENT, data)
+  return copy + layout.TEXT
+}
+
+function named(entry: int, name: int, size: int, folded: bool): bool {
+  let i = 0
+  while (i < size && (folded ? fold(load8(entry + i)) : load8(entry + i)) == load8(name + i)) {
+    i += 1
+  }
+  return i == size && load8(entry + size) == 61
 }
 
 function fold(c: int): int {

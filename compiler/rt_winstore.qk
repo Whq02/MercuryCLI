@@ -13,6 +13,7 @@ const DELETE_FILE = 59
 const LOCAL_FREE = 60
 const GET_FOLDER_PATH = 62
 const GET_ENVIRONMENT_VARIABLE = 91
+const SET_ENVIRONMENT_VARIABLE = 92
 const LONGEST_NAME = 64
 const LARGEST_VALUE = 0x10000
 const SMALLEST_BLOB = 48
@@ -51,22 +52,51 @@ function root(h: int): int {
 }
 
 function env(h: int, name: int): int {
+  const known = kept(h, name)
+  if (known != 0) {
+    return known
+  }
   const wide = widen(h, name + layout.TEXT)
   const units = wide < 0 ? 0 : syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff
   if (units == 0) {
     return 0
   }
   const value = rt_heap.alloc(h, 2 * units)
-  if ((syscall(GET_ENVIRONMENT_VARIABLE, wide, value, units, 0, 0, 0) & 0xffffffff) >= units) {
-    return 0
+  const got = syscall(GET_ENVIRONMENT_VARIABLE, wide, value, units, 0, 0, 0) & 0xffffffff
+  const size = got >= units ? 0 : syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, 0, 0) & 0xffffffff
+  const text = size == 0 ? 0 : rt_text.make(h, size - 1)
+  if (text != 0) {
+    syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, text + layout.TEXT, size)
   }
-  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, 0, 0) & 0xffffffff
-  if (size == 0) {
-    return 0
+  for (let at = 0; at < 2 * units; at += 8) {
+    store(value + at, 0)
   }
-  const text = rt_text.make(h, size - 1)
-  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, value, -1, text + layout.TEXT, size)
+  let gone = false
+  while (!gone) {
+    gone = (syscall(GET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff) == 0 || (syscall(SET_ENVIRONMENT_VARIABLE, wide, 0, 0, 0, 0, 0) & 0xffffffff) == 0
+  }
+  if (text != 0) {
+    remember(h, name, text)
+  }
   return text
+}
+
+function kept(h: int, name: int): int {
+  const list = load(h + layout.ENVIRONMENT)
+  for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {
+    if (rt_text.compare(rt_list.get(list, i), name) == 0) {
+      return rt_list.get(list, i + 1)
+    }
+  }
+  return 0
+}
+
+function remember(h: int, name: int, text: int): int {
+  if (load(h + layout.ENVIRONMENT) == 0) {
+    store(h + layout.ENVIRONMENT, rt_list.make(h, 1, 2))
+  }
+  rt_list.push(h, load(h + layout.ENVIRONMENT), name)
+  return rt_list.push(h, load(h + layout.ENVIRONMENT), text)
 }
 
 function read(h: int, dir: int, name: int): int {
