@@ -195,27 +195,52 @@ function attempt(mut t: schema.Tree): int {
     return simple(t)
   }
   const body = block(t)
-  let handlers: int[] = [handler(t)]
+  let caught = handlers(t)
   while (t.error == "" && syntax.text(t) == "catch") {
-    handlers.push(handler(t))
+    for (const arm of handlers(t)) {
+      caught.push(arm)
+    }
   }
-  return ast.makeTryStmt(t, at, body, handlers)
+  return ast.makeTryStmt(t, at, body, caught)
 }
 
-function handler(mut t: schema.Tree): int {
-  let at = syntax.want(t, "catch")
+function handlers(mut t: schema.Tree): int[] {
+  const at = syntax.want(t, "catch")
+  if (syntax.sees(t, "{") && t.tokens[t.cursor + 1].kind == tokenkind.ID && atoms.punct(t, t.cursor + 2, "=>")) {
+    syntax.take(t)
+    let found: int[] = []
+    while (t.error == "" && !syntax.sees(t, "}")) {
+      const start = syntax.name(t)
+      if (t.error != "") {
+        return found
+      }
+      const name = t.tokens[start].text
+      const initial = name.charCodeAt(0)
+      const typed = initial >= 65 && initial <= 90
+      const types = typed ? [ast.add(t, tag.TYPE_NAME, name, start, [])] : []
+      syntax.want(t, "=>")
+      const body = clause(t)
+      found.push(ast.makeCatch(t, start, typed || name == "_" ? "" : name, types, body))
+      if (!syntax.sees(t, "}")) {
+        syntax.end(t)
+      }
+    }
+    syntax.want(t, "}")
+    return found
+  }
+  let site = at
   let spelling = ""
   let types: int[] = []
   if (syntax.eat(t, "(")) {
     spelling = syntax.text(t)
-    at = syntax.name(t)
+    site = syntax.name(t)
     if (syntax.eat(t, ":")) {
       types = declparse.failures(t)
     }
     syntax.want(t, ")")
   }
   const body = block(t)
-  return ast.makeCatch(t, at, spelling, types, body)
+  return [ast.makeCatch(t, site, spelling, types, body)]
 }
 
 function simple(mut t: schema.Tree): int {
