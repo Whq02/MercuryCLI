@@ -17,13 +17,13 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
   if (value < 0) { return false }
   const receiver = emitbuiltin.receiver(t, call)
   const into = t.nodes[receiver].ty
-  if (typekey.form(into) != typekey.LIST || !place(t, receiver, each ? id : kids[0])) { return false }
+  if (t.forms[into] != typekey.LIST || !place(t, receiver, each ? id : kids[0])) { return false }
   let source = kids[0]
   if (each) {
     const from = t.nodes[source].ty
-    if (ast.forOfSecond(t, id) >= 0 || typekey.form(from) != typekey.LIST || typekey.element(from) != typekey.element(into) || !named(t, value, id)) { return false }
+    if (ast.forOfSecond(t, id) >= 0 || t.forms[from] != typekey.LIST || typekey.element(t, from) != typekey.element(t, into) || !named(t, value, id)) { return false }
   } else {
-    if (typekey.element(into) != typekey.INT) { return false }
+    if (typekey.element(t, into) != typekey.INT) { return false }
     source = codes(t, kids, value)
     if (source < 0) { return false }
   }
@@ -33,7 +33,7 @@ function loop(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bo
   ilist.heap(p)
   emitwrite.mutable(t, b, p, receiver, -1)
   ilist.load(p, held)
-  ilist.call(p, typekey.named("rt_list", each ? "extend" : "codes"), 3)
+  ilist.call(p, syntax.named("rt_list", each ? "extend" : "codes"), 3)
   ilist.drop(p)
   return true
 }
@@ -100,7 +100,7 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[
   const list = target.kids[0]
   const read = t.nodes[expr.kids[0]]
   const by = expr.kids[1]
-  if (!plain(t, list) || t.nodes[list].ty != typekey.list(typekey.INT) || read.tag != tag.INDEX || (read.m & 15) != 0) { return false }
+  if (!plain(t, list) || t.nodes[list].ty != t.lists[typekey.INT] || read.tag != tag.INDEX || (read.m & 15) != 0) { return false }
   const root = t.nodes[list].ref
   const kind = t.nodes[root].tag
   if ((kind != tag.MUT_PARAM && kind != tag.LET_DECL) || !named(t, read.kids[0], root) || !scalar(t, by, init)) { return false }
@@ -137,7 +137,7 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[
   ilist.dup(p)
   ilist.fetch(p, back ? 8 : 0)
   ilist.load(p, emitwrite.slot(t, by))
-  emitop.binary(p, expr.text, typekey.INT)
+  emitop.binary(t, p, expr.text, typekey.INT)
   ilist.put(p)
   copies.plus(p, cursor, 8)
   copies.keep(p, cursor)

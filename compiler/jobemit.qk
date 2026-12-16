@@ -4,7 +4,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     emitexpr.value(t, b, p, operand)
     p.ops.push(opcode.AWAIT)
     ilist.check(p, ilist.handler(p))
-    emitexpr.shared(p, t.nodes[id].ty)
+    emitexpr.shared(t, p, t.nodes[id].ty)
     return
   }
   const actuals = ast.tail(t, operand, 1)
@@ -20,14 +20,14 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   for (let i = 0; i < actuals.length; i += 1) {
     emitexpr.value(t, b, p, actuals[i])
-    emitexpr.shared(p, t.nodes[params[i]].ty)
+    emitexpr.shared(t, p, t.nodes[params[i]].ty)
     if (key >= 0) {
       ilist.dup(p)
       ilist.heap(p)
       ilist.swap(p)
       ilist.load(p, key)
       ilist.swap(p)
-      ilist.number(p, typekey.heap(t.nodes[params[i]].ty) ? 1 : 0)
+      ilist.number(p, typekey.heap(t, t.nodes[params[i]].ty) ? 1 : 0)
       ilist.call(p, "rt_codec.put", 4)
       ilist.drop(p)
     }
@@ -43,7 +43,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function shapes(t: schema.Tree, mut p: schema.Piece) {
   for (const arm of t.arms) {
-    if (t.nodes[arm].ty != "") {
+    if (t.nodes[arm].ty != 0) {
       ilist.heap(p)
       ilist.shape(p, arm)
       ilist.call(p, "rt_codec.register", 2)
@@ -134,7 +134,7 @@ function failing(t: schema.Tree, b: schema.Table): int[] {
   let decls: int[] = []
   for (let id = 0; id < t.nodes.length; id += 1) {
     if (t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn") {
-      for (const key of jobtypes.failures(t.nodes[id].ty)) {
+      for (const key of jobtypes.failures(t.types[t.nodes[id].ty])) {
         const decl = b.symbols.get(key)
         if (decl != null && bindings.moduleOf(t, decl) != "rt_job" && !known.has(decl)) {
           known.set(decl, true)

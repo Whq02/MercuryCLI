@@ -74,13 +74,13 @@ function fieldOf(f: Flow, id: int): int {
   }
 }
 
-function copyFields(t: schema.Tree, b: schema.Table, mut f: Flow, actual: string, target: int) {
+function copyFields(t: schema.Tree, b: schema.Table, mut f: Flow, actual: int, target: int) {
   const from = records.only(t, b, actual)
   if (from < 0 || target < 0) {
     return
   }
   for (const field of t.nodes[target].kids) {
-    const source = records.source(t, actual, from, t.nodes[field].text)
+    const source = records.source(t, t.types[actual], from, t.nodes[field].text)
     const first = fieldOf(f, source)
     const second = fieldOf(f, field)
     if (source >= 0 && first != second) {
@@ -108,7 +108,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
   if ((sources & DRAW) != 0) {
     for (const note of t.nodes) {
       if ((note.m & 15) == builtin.COPY) { copyFields(t, b, f, note.ty, ast.atSlot(t, note.m)) }
-      if ((note.m & 15) == builtin.COPIES) { copyFields(t, b, f, typekey.element(note.ty), ast.atSlot(t, note.m)) }
+      if ((note.m & 15) == builtin.COPIES) { copyFields(t, b, f, typekey.element(t, note.ty), ast.atSlot(t, note.m)) }
     }
   }
   let graph: int[][] = []
@@ -230,7 +230,7 @@ function follow(t: schema.Tree, b: schema.Table, initial: Flow, graph: int[][], 
         const params = f.reads[f.slot[fn]]
         for (let i = 0; i < params.length; i += 1) {
           const p = params[i]
-          const map = typekey.form(t.nodes[p].ty) == typekey.MAP
+          const map = t.forms[t.nodes[p].ty] == typekey.MAP
           f.at[p] = mark(bit(4 * i), bit(4 * i + (map ? 1 : 0)), source == SECRET ? bit(4 * i + 2) : 0, source == SECRET ? bit(4 * i + 3) : 0)
         }
       }
@@ -559,7 +559,7 @@ function call(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
   const x = value(t, b, f, arrow ? head : door ? -1 : receiver)
   const a = args.data
   const data = a | (op == builtin.KEYS || op == builtin.HAS ? x.keys : x.data)
-  if (arrow && typekey.signature(t.nodes[head].ty).doors.length > 0) { leak(t, f, id, data, "argument", id, -1) }
+  if (arrow && t.sigs[t.outer[t.nodes[head].ty]].doors.length > 0) { leak(t, f, id, data, "argument", id, -1) }
   if (op == builtin.PUSH || op == builtin.SET || op == builtin.DELETE) {
     write(t, b, f, receiver, mark(data, first, op == builtin.PUSH ? 0 : first, args.size), false)
   }

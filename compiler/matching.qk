@@ -82,18 +82,18 @@ function part(mut t: schema.Tree): int {
   return ast.at(t, tag.CONST_DECL, label, syntax.name(t), [-1, -1])
 }
 
-function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const kids = t.nodes[id].kids
-  const ty = expressions.infer(t, b, s, kids[0], "")
-  if (jsonform.raw(ty)) {
+  const ty = expressions.infer(t, b, s, kids[0], 0)
+  if (jsonform.raw(t.types[ty])) {
     jsonform.matched(t, b, id)
-    return ""
+    return 0
   }
-  const plain = typekey.plain(b, ty)
+  const plain = t.plains[ty]
   const arms = members(t, b, plain)
   if (!typekey.scalar(plain) && plain != typekey.STRING && arms.length == 0) {
     diag.reject(t, b, kids[0], "match on an int, a bool, a string or a record")
-    return ""
+    return 0
   }
   let domain: string[] = arms.length > 0 ? [] : labels(t, b, ty)
   for (const each of arms) {
@@ -102,13 +102,13 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let covered: Map<string, bool> = new Map()
   let rows: Choice[][] = []
   let wanted = expected
-  let joined: Map<int, string> | null = null
+  let joined: Map<int, int> | null = null
   for (let i = 1; i < kids.length && b.error == ""; i += 1) {
     const parts = t.nodes[kids[i]].kids
     const body = parts[parts.length - 1]
     if (parts.length == 1 && (i < kids.length - 1 || domain.length > 0 && covered.size == domain.length)) {
       diag.reject(t, b, kids[i], i < kids.length - 1 ? "put _ in the last arm" : "remove _: the arms above match every value")
-      return ""
+      return 0
     }
     const tests = parts.slice(0, parts.length - 1)
     const top = s.top
@@ -131,11 +131,11 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
     }
     if (plain == typekey.STRING) {
-      selected(t, s, kids[0], tests)
+      selected(t, b, s, kids[0], tests)
     }
     const kind = t.nodes[body].tag
     if (b.error != "") {
-      return ""
+      return 0
     }
     let path = 1
     if (t.nodes[id].text == "" || kind == tag.FAIL_STMT || kind == tag.RETURN_STMT) {
@@ -143,7 +143,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       joined = statements.meld(joined, path, s.narrow)
     } else {
       const got = expressions.infer(t, b, s, body, wanted)
-      wanted = wanted == "" ? got : wanted
+      wanted = wanted == 0 ? got : wanted
       if (kind == tag.MATCH) {
         path = flow(t, body)
       }
@@ -153,7 +153,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     s.narrow = narrow
   }
   if (b.error != "") {
-    return ""
+    return 0
   }
   if (kids.length == 1 || t.nodes[kids[kids.length - 1]].kids.length > 1) {
     let missing: string[] = []
@@ -164,10 +164,10 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     }
     if (domain.length == 0 || missing.length > 0) {
       diag.reject(t, b, id, `add ${missing.join(", ")}${missing.length == 0 ? "" : " or "}_ to this match`)
-      return ""
+      return 0
     }
   }
-  if (t.nodes[id].text != "" && wanted == "") {
+  if (t.nodes[id].text != "" && wanted == 0) {
     diag.reject(t, b, id, "give an arm of this match a value")
   }
   if (joined != null) {
@@ -176,7 +176,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return wanted
 }
 
-function selected(t: schema.Tree, mut s: schema.Scope, subject: int, tests: int[]) {
+function selected(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, tests: int[]) {
   if (tests.length == 0 || t.nodes[subject].tag != tag.NAME) { return }
   const decl = t.nodes[subject].ref
   if (decl < 0 || (t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.PARAM)) { return }
@@ -185,10 +185,11 @@ function selected(t: schema.Tree, mut s: schema.Scope, subject: int, tests: int[
     if (test < 0 || t.nodes[test].tag != tag.STRING_LIT) { return }
     labels.push(t.nodes[test].text)
   }
-  scopes.narrowed(t, s, subject, typekey.labelled(labels))
+  const ty = typekey.labelled(t, b, labels)
+  scopes.narrowed(t, s, subject, ty)
 }
 
-function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: string, domain: string[], id: int, mut covered: Map<string, bool>): bool {
+function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, plain: int, domain: string[], id: int, mut covered: Map<string, bool>): bool {
   const kind = t.nodes[id].tag
   if (kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
     return false
@@ -240,9 +241,9 @@ function covers(rows: Choice[][], path: string, arm: int): bool {
   return true
 }
 
-function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: string, arms: int[], id: int, alone: bool, covered: Map<string, bool>, path: string, mut row: Choice[]): bool {
+function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty: int, arms: int[], id: int, alone: bool, covered: Map<string, bool>, path: string, mut row: Choice[]): bool {
   if (t.nodes[id].tag != tag.RECORD_LIT) {
-    diag.reject(t, b, id, `match a record of ${ty} here`)
+    diag.reject(t, b, id, `match a record of ${t.types[ty]} here`)
     return false
   }
   const entries = t.nodes[id].kids
@@ -251,7 +252,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     const kind = t.nodes[t.nodes[entry].kids[0]].tag
     const twice = records.find(t, entries, name) != entry
     if (twice || !claim(t, arms, name)) {
-      diag.reject(t, b, entry, twice ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
+      diag.reject(t, b, entry, twice ? `give ${name} once` : `remove ${name}: no arm of ${t.types[ty]} has it`)
       return false
     }
     if (kind == tag.CONST_DECL ? !alone : kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT && kind != tag.RECORD_LIT) {
@@ -265,7 +266,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     fresh = fresh || path != "" || !covered.has(String(each))
   }
   if (!fresh) {
-    diag.reject(t, b, id, chosen.length == 0 ? `no arm of ${ty} fits this pattern; use one of ${records.fields(t, arms, [], false)}` : "remove this pattern: an earlier one matches it")
+    diag.reject(t, b, id, chosen.length == 0 ? `no arm of ${t.types[ty]} fits this pattern; use one of ${records.fields(t, arms, [], false)}` : "remove this pattern: an earlier one matches it")
     return false
   }
   if (path == "" || chosen.length < arms.length) {
@@ -280,7 +281,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     for (const each of chosen) {
       const found = records.find(t, t.nodes[each].kids, name)
       if (first >= 0 && t.nodes[found].ty != t.nodes[first].ty) {
-        diag.reject(t, b, entry, `narrow this pattern: ${name} has two types in ${ty}`)
+        diag.reject(t, b, entry, `narrow this pattern: ${name} has two types in ${t.types[ty]}`)
         return false
       }
       first = found
@@ -289,30 +290,30 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     if (bound) {
       scopes.bind(t, b, s, value, field)
     } else if (t.nodes[value].tag == tag.RECORD_LIT) {
-      const inner = members(t, b, typekey.plain(b, field))
+      const inner = members(t, b, t.plains[field])
       if (inner.length == 0) {
-        diag.reject(t, b, value, `match ${name} with a value or a name: it is ${field}`)
+        diag.reject(t, b, value, `match ${name} with a value or a name: it is ${t.types[field]}`)
         return false
       }
       if (!record(t, b, s, field, inner, value, alone, covered, path + "." + name, row)) {
         open = true
       }
-    } else if (typekey.scalar(typekey.plain(b, field)) || typekey.plain(b, field) == typekey.STRING) {
+    } else if (typekey.scalar(t.plains[field]) || t.plains[field] == typekey.STRING) {
       open = open || !fixed(t, chosen, name)
       expressions.infer(t, b, s, value, field)
     } else {
-      diag.reject(t, b, value, `bind ${name} to a name: it is ${field}`)
+      diag.reject(t, b, value, `bind ${name} to a name: it is ${t.types[field]}`)
     }
   }
   return !open
 }
 
-function members(t: schema.Tree, b: schema.Table, ty: string): int[] {
+function members(t: schema.Tree, b: schema.Table, ty: int): int[] {
   let found: int[] = []
-  if (typekey.form(ty) != typekey.NAMED) {
+  if (t.forms[ty] != typekey.NAMED) {
     return found
   }
-  for (const key of typekey.members(ty)) {
+  for (const key of syntax.members(t.types[ty])) {
     const decl = b.symbols.get(key)
     if (decl == null || ast.typeDeclNullable(t, decl)) {
       return []
@@ -374,7 +375,7 @@ function describe(t: schema.Tree, id: int): string {
   return each.length == 0 ? records.fields(t, [id], [], false) : `{ ${each.join(", ")} }`
 }
 
-function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
+function labels(t: schema.Tree, b: schema.Table, ty: int): string[] {
   return ty == typekey.BOOL ? ["true", "false"] : typekey.labels(t, b, ty)
 }
 
@@ -387,11 +388,11 @@ function within(domain: string[], text: string): bool {
   return false
 }
 
-function shown(plain: string, text: string): string {
+function shown(plain: int, text: string): string {
   return plain == typekey.STRING ? `"${text}"` : text
 }
 
-function listed(plain: string, domain: string[]): string {
+function listed(plain: int, domain: string[]): string {
   let out: string[] = []
   for (const each of domain) {
     out.push(shown(plain, each))
@@ -438,12 +439,12 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.here(p, done)
 }
 
-function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, ty: string, arms: int[], parts: int[], next: int) {
+function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, ty: int, arms: int[], parts: int[], next: int) {
   if (arms.length == 0) {
     for (let k = 0; k < parts.length - 1; k += 1) {
       ilist.load(p, held)
       emitexpr.value(t, b, p, parts[k])
-      emitop.binary(p, "==", ty)
+      emitop.binary(t, p, "==", ty)
       if (k > 0) {
         ilist.binary(p, "|")
       }
@@ -486,15 +487,15 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
       const inner = ilist.temp(p)
       fetch(t, b, p, held, chosen, name)
       ilist.save(p, inner)
-      test(t, b, p, inner, members(t, b, typekey.plain(b, t.nodes[records.find(t, t.nodes[chosen[0]].kids, name)].ty)), value, miss)
+      test(t, b, p, inner, members(t, b, t.plains[t.nodes[records.find(t, t.nodes[chosen[0]].kids, name)].ty]), value, miss)
     } else if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
-        emitexpr.shared(p, t.nodes[value].ty)
+        emitexpr.shared(t, p, t.nodes[value].ty)
         ilist.save(p, ast.home(t, value))
       } else {
         emitexpr.value(t, b, p, value)
-        emitop.binary(p, "==", t.nodes[value].ty)
+        emitop.binary(t, p, "==", t.nodes[value].ty)
         ilist.zero(p, miss)
       }
     }

@@ -7,7 +7,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[target].tag == tag.NAME) {
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (fresh.held(ty)) {
+      if (fresh.held(t, ty)) {
         fresh.mark(t, p, source)
       }
     } else if (t.nodes[id].target != "") {
@@ -29,7 +29,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     let value = source
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (fresh.held(ty)) {
+      if (fresh.held(t, ty)) {
         fresh.mark(t, p, source)
       }
     } else {
@@ -55,13 +55,13 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function compound(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int, operator: string, ty: string) {
+function compound(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: int, source: int, operator: string, ty: int) {
   const boxed = (t.nodes[target].m & 15) == builtin.UNBOX
   if (boxed) {
     emitexpr.raw(p, layout.FIELDS)
   }
   emitexpr.value(t, b, p, source)
-  emitop.binary(p, operator.slice(0, operator.length - 1), ty)
+  emitop.binary(t, p, operator.slice(0, operator.length - 1), ty)
   if (boxed) {
     emitexpr.box(p)
   }
@@ -154,7 +154,7 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
   if (root && !forwarded(t, id)) {
     ilist.heap(p)
     current(t, p, id)
-    emitexpr.some(p, t.nodes[id].ty)
+    emitexpr.some(t, p, t.nodes[id].ty)
     ilist.call(p, "rt_share.unique", 2)
     ilist.dup(p)
     rebind(t, p, id)
@@ -164,7 +164,7 @@ function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     } else if (!direct(t, id, locate(t, b, p, id, taken))) {
       ilist.call(p, access(t, id, "spot"), 2)
     }
-    if (typekey.absent(t.nodes[id].ty)) {
+    if (typekey.absent(t, t.nodes[id].ty)) {
       ilist.dup(p)
       ilist.read(p)
       ilist.call(p, "rt_fail.some", 1)
@@ -212,7 +212,7 @@ function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, v
   if (at >= 0) {
     emitexpr.fill(t, p, arms(t, b, id), at, value)
   } else if (direct(t, id, at)) {
-    if (typekey.heap(t.nodes[id].ty)) {
+    if (typekey.heap(t, t.nodes[id].ty)) {
       fresh.mark(t, p, value)
     }
     ilist.put(p)
@@ -264,7 +264,7 @@ function access(t: schema.Tree, id: int, verb: string): string {
 }
 
 function keyed(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.INDEX && typekey.form(t.nodes[t.nodes[id].kids[0]].ty) == typekey.MAP
+  return t.nodes[id].tag == tag.INDEX && t.forms[t.nodes[t.nodes[id].kids[0]].ty] == typekey.MAP
 }
 
 function arms(t: schema.Tree, b: schema.Table, id: int): int[] {

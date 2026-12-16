@@ -1,7 +1,7 @@
-function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, takes: string[], least: int, target: string, gives: string): string {
+function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, takes: int[], least: int, target: string, gives: int): int {
   const kids = t.nodes[id].kids
   if (kids.length - 1 < least || kids.length - 1 > takes.length) {
-    let forms: string[][] = []
+    let forms: int[][] = []
     for (let i = least; i <= takes.length; i += 1) {
       forms.push(takes.slice(0, i))
     }
@@ -11,7 +11,7 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   t.nodes[id].target = target
   for (let i = 1; i < kids.length; i += 1) {
     const want = takes[i - 1]
-    if (want == layout.SHOWN) {
+    if (want == typekey.SHOWN) {
       expressions.shown(t, b, s, kids[i], "write")
     } else {
       expressions.infer(t, b, s, kids[i], want)
@@ -20,7 +20,7 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   return gives
 }
 
-function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, forms: string[][]) {
+function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, forms: int[][]) {
   let counts: string[] = []
   let written: string[] = []
   let last = -1
@@ -31,7 +31,7 @@ function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, 
     }
     let types = ""
     for (let i = 0; i < takes.length; i += 1) {
-      types = types + (i == 0 ? "" : ", ") + (takes[i] == layout.SHOWN ? "value" : takes[i])
+      types = types + (i == 0 ? "" : ", ") + (takes[i] == typekey.SHOWN ? "value" : t.types[takes[i]])
     }
     written.push(name + "(" + types + ")")
   }

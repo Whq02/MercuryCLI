@@ -93,7 +93,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (t.nodes[id].target == builtin.SAME) {
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
-    if (typekey.base(t.nodes[t.nodes[id].kids[0]].ty) == typekey.FLOAT) {
+    if (typekey.base(t, t.nodes[t.nodes[id].kids[0]].ty) == typekey.FLOAT) {
       const right = ilist.temp(p)
       const absent = ilist.label(p)
       const done = ilist.label(p)
@@ -105,7 +105,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.raw(p, layout.FIELDS)
       ilist.load(p, right)
       emitexpr.raw(p, layout.FIELDS)
-      binary(p, "==", typekey.FLOAT)
+      binary(t, p, "==", typekey.FLOAT)
       ilist.jump(p, done)
       ilist.here(p, absent)
       ilist.load(p, right)
@@ -126,7 +126,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const item = ilist.temp(p)
     ilist.save(p, item)
     ilist.number(p, 0)
-    for (const label of typekey.labels(t, b, t.nodes[id].target)) {
+    for (const label of typekey.spelled(t, b, t.nodes[id].target)) {
       ilist.load(p, item)
       ilist.data(p, label)
       ilist.call(p, "rt_text.alike", 2)
@@ -158,25 +158,25 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.load(p, flag)
     }
     emitexpr.value(t, b, p, right)
-    const absent = typekey.absent(lt) ? rt != typekey.NONE : typekey.absent(rt) && lt != typekey.NONE
-    binary(p, op, absent ? typekey.optional(typekey.STRING) : rt == typekey.NONE ? rt : rt == typekey.FLOAT && lt == typekey.INT ? rt : lt)
+    const absent = typekey.absent(t, lt) ? rt != typekey.NONE : typekey.absent(t, rt) && lt != typekey.NONE
+    binary(t, p, op, absent ? t.nulls[typekey.STRING] : rt == typekey.NONE ? rt : rt == typekey.FLOAT && lt == typekey.INT ? rt : lt)
   }
 }
 
 function identify(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, array: bool) {
   const ty = t.nodes[id].ty
-  const base = typekey.base(ty)
+  const base = typekey.base(t, ty)
   const done = ilist.label(p)
   const item = ilist.temp(p)
   emitexpr.value(t, b, p, id)
   ilist.save(p, item)
   const fallback = ilist.label(p)
-  if (typekey.absent(ty)) {
+  if (typekey.absent(t, ty)) {
     ilist.load(p, item)
     ilist.zero(p, fallback)
   }
   for (const arm of emitexpr.arms(t, b, base)) {
-    const name = tagged.category(t, b, base, arm, array)
+    const name = tagged.category(t, base, arm, array)
     if (name != "" && name != "object") {
       const next = ilist.label(p)
       ilist.load(p, item)
@@ -189,8 +189,8 @@ function identify(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int,
       ilist.here(p, next)
     }
   }
-  if (array ? typekey.form(base) == typekey.LIST : tagged.data(base) != "object") {
-    if (array) { ilist.number(p, 1) } else { ilist.data(p, tagged.data(base)) }
+  if (array ? t.forms[base] == typekey.LIST : tagged.data(t, base) != "object") {
+    if (array) { ilist.number(p, 1) } else { ilist.data(p, tagged.data(t, base)) }
     ilist.jump(p, done)
   }
   ilist.here(p, fallback)
@@ -351,10 +351,10 @@ function slot(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function slotted(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.GET && (t.nodes[id].m & 15) == 0 && typekey.scalar(typekey.value(emitbuiltin.held(t, id)))
+  return t.nodes[id].tag == tag.CALL && t.nodes[id].target == builtin.GET && (t.nodes[id].m & 15) == 0 && typekey.scalar(typekey.value(t, emitbuiltin.held(t, id)))
 }
 
-function binary(mut p: schema.Piece, op: string, ty: string) {
+function binary(t: schema.Tree, mut p: schema.Piece, op: string, ty: int) {
   if (op == "in") {
     ilist.swap(p)
     ilist.call(p, "rt_lookup.has", 2)
@@ -372,7 +372,7 @@ function binary(mut p: schema.Piece, op: string, ty: string) {
     if (op == "!=") {
       ilist.unary(p, "!")
     }
-  } else if (typekey.base(ty) == typekey.STRING) {
+  } else if (typekey.base(t, ty) == typekey.STRING) {
     ilist.call(p, ty == typekey.STRING ? "rt_text.compare" : "rt_text.differ", 2)
     ilist.number(p, 0)
     ilist.binary(p, op)

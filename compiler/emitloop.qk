@@ -46,12 +46,12 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const second = ast.forOfSecond(t, id)
   const list = ilist.temp(p)
   const index = ilist.temp(p)
-  const gap = second >= 0 && typekey.form(ty) == typekey.MAP ? ilist.temp(p) : -1
+  const gap = second >= 0 && t.forms[ty] == typekey.MAP ? ilist.temp(p) : -1
   const top = ilist.label(p)
   const next = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  if (fresh.held(ty)) {
+  if (fresh.held(t, ty)) {
     fresh.mark(t, p, iterable)
   }
   ilist.save(p, list)
@@ -123,7 +123,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
 
 function own(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name: int) {
   const body = t.nodes[id].kids[1]
-  if (fresh.held(t.nodes[name].ty) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
+  if (fresh.held(t, t.nodes[name].ty) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
     ilist.load(p, ast.home(t, name))
     ilist.call(p, "rt_share.mark", 1)
     ilist.drop(p)
@@ -176,7 +176,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.number(p, target == builtin.EVERY ? 1 : 0)
   } else {
     ilist.heap(p)
-    ilist.number(p, typekey.heap(typekey.element(t.nodes[id].ty)) ? 1 : 0)
+    ilist.number(p, typekey.heap(t, typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
     traverse.length(p, list)
     ilist.call(p, "rt_list.make", 3)
   }
@@ -196,7 +196,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (ask) {
     if (target == builtin.FIND) {
       ilist.load(p, item)
-      if (typekey.scalar(typekey.element(emitbuiltin.held(t, id)))) {
+      if (typekey.scalar(typekey.element(t, emitbuiltin.held(t, id)))) {
         emitexpr.box(p)
       }
     } else {
@@ -248,13 +248,13 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const failed = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  emitexpr.shared(p, t.nodes[iterable].ty)
+  emitexpr.shared(t, p, t.nodes[iterable].ty)
   ilist.save(p, exit.slot)
   ilist.here(p, top)
   ilist.address(p, exit.slot)
   ilist.call(p, t.nodes[next].target, 1)
   emitcall.check(t, p, next, outer)
-  emitexpr.shared(p, t.nodes[next].ty)
+  emitexpr.shared(t, p, t.nodes[next].ty)
   ilist.save(p, item)
   ilist.load(p, item)
   ilist.zero(p, done)
@@ -323,7 +323,7 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         emitop.spelled(p, t.nodes[fixed].text, "!=")
       } else {
         emitexpr.value(t, b, p, match)
-        emitop.binary(p, "!=", t.nodes[subject].ty)
+        emitop.binary(t, p, "!=", t.nodes[subject].ty)
       }
       ilist.zero(p, mark)
     }

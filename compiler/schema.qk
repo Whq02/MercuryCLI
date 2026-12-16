@@ -1,6 +1,6 @@
 type Source = { name: string, path: string, text: string, supplied: bool }
 
-type Node = { tag: int, text: string, m: int, tok: int, kids: int[], ty: string, target: string, ref: int }
+type Node = { tag: int, text: string, m: int, tok: int, kids: int[], ty: int, target: string, ref: int }
 
 type Spelling = { id: int }
 
@@ -49,12 +49,21 @@ type Tree = {
   depth: int,
   chain: int[],
   heads: int[],
+  types: string[],
+  typeIds: Map<string, int>,
+  forms: int[],
+  inner: int[],
+  outer: int[],
+  plains: int[],
+  lists: int[],
+  nulls: int[],
+  sigs: typekey.Signature[],
   homes: int[],
   error: string,
 }
 
 
-type Read = { opened: string, found: int, read: string }
+type Read = { opened: int, found: int, read: int }
 
 type Table = {
   symbols: Map<string, int>,
@@ -64,7 +73,7 @@ type Table = {
   mains: int[],
   globals: Map<int, int>,
   fields: Map<string, int>,
-  reads: Map<string, Read>,
+  reads: Map<int, Read>,
   labels: Map<string, int>,
   spots: int[],
   returns: int[],
@@ -82,7 +91,7 @@ type Table = {
   deferred: int,
   pending: int[],
   misfit: int,
-  wanted: string,
+  wanted: int,
   lacks: string,
   claims: bool,
   error: string
@@ -94,7 +103,7 @@ type Scope = {
   root: int,
   fn: int,
   top: int,
-  narrow: Map<int, string>,
+  narrow: Map<int, int>,
   loops: int,
   switches: int
 }
@@ -146,5 +155,7 @@ type Image = { words: int[], size: int, error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int, slots: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, changing: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, skimming: false, whole: false, file: 0, kept: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], error: "" }
+  let t: Tree = { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], words: [""], tokens: [], starts: [], nodes: [], spill: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], fieldIds: new Map(), arenas: [], failures: [], spawning: false, recording: false, changing: new Map(), waits: new Map(), floated: new Map(), inferred: new Map(), ready: 0, resume: -1, pos: 0, start: 0, src: "", lateNames: [], cursor: 0, skimming: false, whole: false, file: 0, kept: [], bodies: [], groups: [], group: 0, depth: 0, chain: [], heads: [], homes: [-1], types: [], typeIds: new Map(), forms: [], inner: [], outer: [], plains: [], lists: [], nulls: [], sigs: [], error: "" }
+  typekey.open(t)
+  return t
 }

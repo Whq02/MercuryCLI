@@ -1,21 +1,21 @@
-function place(t: schema.Tree, b: schema.Table, id: int, expected: string): int {
+function place(t: schema.Tree, b: schema.Table, id: int, expected: int): int {
   const actual = t.nodes[id].ty
-  if (typekey.absent(actual) && (expected == typekey.INT || expected == typekey.FLOAT || expected == typekey.STRING)) {
+  if (typekey.absent(t, actual) && (expected == typekey.INT || expected == typekey.FLOAT || expected == typekey.STRING)) {
     return parsed(t, id)
   }
-  const back = slot(actual, expected)
+  const back = slot(t.types[actual], t.types[expected])
   if (back >= 0) {
     const source = origin(t, id)
-    return source < 0 ? -1 : declared(t, source, actual, back)
+    return source < 0 ? -1 : declared(t, source, t.types[actual], back)
   }
-  const union = actual == typekey.FLOAT ? b.symbols.get(typekey.base(expected)) : null
+  const union = actual == typekey.FLOAT ? b.symbols.get(t.types[typekey.base(t, expected)]) : null
   if (union == null) {
-    return into(t, id, expected, actual)
+    return into(t, id, t.types[expected], t.types[actual])
   }
   if (t.nodes[union].tag == tag.TYPE_DECL) {
     for (const arm of ast.typeDeclArms(t, union)) {
       const field = records.wrapper(t, arm)
-      if (field >= 0 && t.nodes[field].ty == typekey.INT && t.nodes[t.nodes[field].kids[0]].text == typekey.INT) {
+      if (field >= 0 && t.nodes[field].ty == typekey.INT && t.nodes[t.nodes[field].kids[0]].text == syntax.INT) {
         return word(t, t.nodes[t.nodes[field].kids[0]].tok, 0)
       }
     }
@@ -32,7 +32,7 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
   const kind = t.nodes[parent].tag
   const kids = t.nodes[parent].kids
   if (kind == tag.LIST_LIT) {
-    return into(t, parent, typekey.list(expected), typekey.list(actual))
+    return into(t, parent, syntax.list(expected), syntax.list(actual))
   }
   if (kind == tag.TERNARY) {
     return into(t, parent, expected, actual)
@@ -52,7 +52,7 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
   } else if (kind == tag.CALL && t.nodes[parent].target == builtin.PUSH) {
     decl = origin(t, t.nodes[kids[0]].kids[0])
   } else if (kind == tag.CALL && t.nodes[parent].target == builtin.SET && kids[2] == id) {
-    want = t.nodes[t.nodes[kids[0]].kids[0]].ty
+    want = t.types[t.nodes[t.nodes[kids[0]].kids[0]].ty]
     at += ints(want.slice(0, want.length - expected.length - 1))
     decl = origin(t, t.nodes[kids[0]].kids[0])
   } else if (kind == tag.CALL && t.nodes[parent].ref >= 0 && t.nodes[t.nodes[parent].ref].tag == tag.FN) {
@@ -65,7 +65,7 @@ function into(t: schema.Tree, id: int, expected: string, actual: string): int {
   } else {
     const literal = owner(t, parent)
     if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref < 0 && kids.length > 0 && kids[0] == id) {
-      return into(t, literal, typekey.map(typekey.STRING, expected), typekey.map(typekey.STRING, actual))
+      return into(t, literal, syntax.map(syntax.STRING, expected), syntax.map(syntax.STRING, actual))
     }
     if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref >= 0 && kids.length > 0 && kids[0] == id) {
       decl = records.find(t, t.nodes[t.nodes[literal].ref].kids, t.nodes[parent].text)
@@ -78,12 +78,12 @@ function declared(t: schema.Tree, decl: int, expected: string, k: int): int {
   const kind = t.nodes[decl].tag
   const kids = t.nodes[decl].kids
   const ty = kids.length == 0 ? -1 : kids[kind == tag.FN ? 1 : 0]
-  const whole = t.nodes[decl].ty
-  if (ty < 0 && kind == tag.LET_DECL && whole != typekey.INT && origin(t, kids[1]) >= 0) {
+  const whole = t.types[t.nodes[decl].ty]
+  if (ty < 0 && kind == tag.LET_DECL && whole != syntax.INT && origin(t, kids[1]) >= 0) {
     return declared(t, origin(t, kids[1]), expected, k)
   }
   if (ty < 0) {
-    return k == 0 && (kind == tag.LET_DECL || kind == tag.MEMORY) && (whole == typekey.INT || whole == typekey.list(typekey.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : -1
+    return k == 0 && (kind == tag.LET_DECL || kind == tag.MEMORY) && (whole == syntax.INT || whole == syntax.list(syntax.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : -1
   }
   const count = ints(whole)
   if (t.nodes[ty].tag != tag.TYPE_NAME || t.nodes[ty].text != whole || count == 0 || count > 1 && expected != whole) {
@@ -110,7 +110,7 @@ function word(t: schema.Tree, site: int, k: int): int {
         end += 1
       }
       const name = text.slice(at, end)
-      if (name == "number" || name == typekey.INT || name == "duration") {
+      if (name == "number" || name == syntax.INT || name == "duration") {
         if (left == 0) {
           return name == "number" ? (t.starts[file] + at) << 3 : -1
         }
@@ -131,7 +131,7 @@ function slot(expected: string, actual: string): int {
   while (i < expected.length && i < actual.length && expected.charCodeAt(i) == actual.charCodeAt(i)) {
     i += 1
   }
-  if (i + 3 > expected.length || i + 5 > actual.length || expected.slice(i, i + 3) != typekey.INT || actual.slice(i, i + 5) != typekey.FLOAT || !bounded(expected, i)) {
+  if (i + 3 > expected.length || i + 5 > actual.length || expected.slice(i, i + 3) != syntax.INT || actual.slice(i, i + 5) != syntax.FLOAT || !bounded(expected, i)) {
     return -1
   }
   return ints(expected.slice(0, i))
@@ -140,7 +140,7 @@ function slot(expected: string, actual: string): int {
 function ints(text: string): int {
   let count = 0
   for (let i = 0; i + 3 <= text.length; i += 1) {
-    if (text.slice(i, i + 3) == typekey.INT && bounded(text, i)) {
+    if (text.slice(i, i + 3) == syntax.INT && bounded(text, i)) {
       count += 1
     }
   }
@@ -167,11 +167,11 @@ function origin(t: schema.Tree, id: int): int {
   return kind == tag.INDEX ? origin(t, t.nodes[id].kids[0]) : kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL ? t.nodes[id].ref : -1
 }
 
-function local(t: schema.Tree, id: int, given: string): string {
+function local(mut t: schema.Tree, id: int, given: int): int {
   if (t.floated.size == 0 || !t.floated.has(t.nodes[id].tok)) {
     return given
   }
-  return t.nodes[t.nodes[id].kids[1]].tag == tag.LIST_LIT ? typekey.list(typekey.FLOAT) : typekey.FLOAT
+  return t.nodes[t.nodes[id].kids[1]].tag == tag.LIST_LIT ? typekey.list(t, typekey.FLOAT) : typekey.FLOAT
 }
 
 function since(t: schema.Tree, id: int): string {

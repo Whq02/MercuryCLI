@@ -56,9 +56,9 @@ function functionDecl(mut t: schema.Tree): int {
   if (guarded) {
     syntax.advance(t, 2)
   }
-  const spelling = written < 0 ? typekey.VOID : spell(t)
-  const result = spelling == typekey.VOID ? -1 : ast.leaf(t, tag.TYPE_NAME, guarded ? typekey.BOOL : spelling, written)
-  if (guarded && spelling == typekey.VOID) {
+  const spelling = written < 0 ? syntax.VOID : spell(t)
+  const result = spelling == syntax.VOID ? -1 : ast.leaf(t, tag.TYPE_NAME, guarded ? syntax.BOOL : spelling, written)
+  if (guarded && spelling == syntax.VOID) {
     diag.bad(t, written + 2, "give a value type after is, not void")
   } else if (guarded) {
     t.nodes[result].kids.push(ast.leaf(t, tag.TYPE_NAME, spelling, written + 2))
@@ -81,7 +81,7 @@ function functionDecl(mut t: schema.Tree): int {
   if (t.inferred.size > 0) {
     const inferred = t.inferred.get((t.tokens[at] >> 24))
     if (inferred != null) {
-      for (const key of typekey.members(inferred)) {
+      for (const key of syntax.members(inferred)) {
         const failure = ast.leaf(t, tag.TYPE_NAME, key, at)
         t.nodes[id].kids.push(failure)
       }
@@ -120,15 +120,15 @@ function fields(mut t: schema.Tree, params: bool): int {
     syntax.want(t, lex.COLON)
     const ty = !params && !absent && syntax.kind(t) == tokenkind.STRING && syntax.at(t, t.cursor + 1) != "|" ? label(t) : typeName(t)
     if (absent) {
-      t.nodes[ty].text = typekey.optional(t.nodes[ty].text)
+      t.nodes[ty].text = syntax.optional(t.nodes[ty].text)
     } else if (params && t.inferred.size > 0) {
       const inferred = t.inferred.get((t.tokens[at] >> 24))
-      if (inferred != null && typekey.form(t.nodes[ty].text) == typekey.FUNCTION) {
-        let sig = typekey.signature(t.nodes[ty].text)
-        for (const key of typekey.members(inferred)) {
+      if (inferred != null && syntax.form(t.nodes[ty].text) == syntax.FUNCTION) {
+        let sig = syntax.signature(t.nodes[ty].text)
+        for (const key of syntax.members(inferred)) {
           sig.failures.push(key)
         }
-        t.nodes[ty].text = typekey.callable(sig)
+        t.nodes[ty].text = syntax.callable(sig)
       }
     }
     items.push(ast.word(t, params && t.changing.size > 0 && t.changing.has((t.tokens[at] >> 24)) ? tag.MUT_PARAM : kind, at, [ty]))
@@ -183,7 +183,7 @@ function typeDecl(mut t: schema.Tree): int {
       arms.push(arm(t))
     } else {
       const spelling = plain(t)
-      const label = typekey.label(spelling)
+      const label = syntax.label(spelling)
       arms.push(ast.branch(t, tag.ARM, start, [ast.at(t, tag.FIELD, "kind", start, [ast.leaf(t, tag.KIND_TYPE, label, start)]), ast.at(t, tag.FIELD, label, start, [ast.leaf(t, tag.TYPE_NAME, spelling, start)])]))
     }
     going = syntax.eat(t, lex.OR)
@@ -245,7 +245,7 @@ function spell(mut t: schema.Tree): string {
   if (!syntax.eat(t, lex.NONE)) {
     syntax.want(t, lex.NULL)
   }
-  return typekey.optional(spelling)
+  return syntax.optional(spelling)
 }
 
 function plain(mut t: schema.Tree): string {
@@ -263,7 +263,7 @@ function plain(mut t: schema.Tree): string {
     const keyType = spell(t)
     syntax.want(t, lex.RB)
     syntax.want(t, lex.COLON)
-    spelling = typekey.map(keyType, spell(t))
+    spelling = syntax.map(keyType, spell(t))
     syntax.want(t, lex.RC)
   } else if (syntax.sees(t, lex.LC) || syntax.sees(t, lex.LB)) {
     const record = syntax.sees(t, lex.LC) ? arm(t) : pairs.arm(t)
@@ -276,20 +276,20 @@ function plain(mut t: schema.Tree): string {
       texts.push(syntax.text(t))
       syntax.take(t)
     }
-    spelling = typekey.labelled(texts)
+    spelling = syntax.labelled(texts)
   } else {
     const first = syntax.name(t)
     const word = syntax.at(t, first)
-    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? typekey.FLOAT : word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
+    spelling = word == "number" && t.floated.size > 0 && t.floated.has((t.tokens[first] >> 24)) ? syntax.FLOAT : word == "number" || word == "duration" ? syntax.INT : word == "boolean" ? syntax.BOOL : word
     if ((word == "Map" || word == "Record") && syntax.eat(t, lex.LT)) {
       const keyType = spell(t)
       syntax.want(t, lex.COMMA)
-      spelling = typekey.map(keyType, spell(t))
+      spelling = syntax.map(keyType, spell(t))
       close(t)
     } else {
       if (syntax.eat(t, lex.DOT)) {
         const member = syntax.name(t)
-        spelling = typekey.named(word, syntax.at(t, member))
+        spelling = syntax.named(word, syntax.at(t, member))
       }
       if (syntax.eat(t, lex.LT)) {
         t.generic = true
@@ -304,14 +304,14 @@ function plain(mut t: schema.Tree): string {
     }
     if (syntax.sees(t, lex.LB) && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.STRING) {
       syntax.advance(t, 1)
-      spelling = typekey.indexed(spelling, syntax.text(t))
+      spelling = syntax.indexed(spelling, syntax.text(t))
       syntax.take(t)
       syntax.want(t, lex.RB)
     }
   }
   while (t.error == "" && syntax.eat(t, lex.LB)) {
     syntax.want(t, lex.RB)
-    spelling = typekey.list(spelling)
+    spelling = syntax.list(spelling)
   }
   return spelling
 }
@@ -336,7 +336,7 @@ function functionType(mut t: schema.Tree): string {
     doors.push(t.nodes[door].text)
   }
   const failed: string[] = syntax.eat(t, lex.FAILS) ? failureNames(t) : []
-  return typekey.callable({ params: params, result: result, doors: doors, failures: failed })
+  return syntax.callable({ params: params, result: result, doors: doors, failures: failed })
 }
 
 function close(mut t: schema.Tree) {

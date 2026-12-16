@@ -2,10 +2,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kind = t.nodes[id].tag
   const ty = t.nodes[id].ty
   const arm = t.nodes[id].ref
-  if (typekey.form(ty) == typekey.MAP) {
+  if (t.forms[ty] == typekey.MAP) {
     ilist.heap(p)
-    ilist.number(p, typekey.key(ty) == typekey.INT ? 0 : 1)
-    ilist.number(p, typekey.heap(typekey.value(ty)) ? 1 : 0)
+    ilist.number(p, typekey.key(t, ty) == typekey.INT ? 0 : 1)
+    ilist.number(p, typekey.heap(t, typekey.value(t, ty)) ? 1 : 0)
     ilist.call(p, "rt_map.make", 3)
     for (const entry of t.nodes[id].kids) {
       ilist.dup(p)
@@ -51,7 +51,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const items = t.nodes[id].kids
     if (items.length == 1 && t.nodes[items[0]].tag == tag.ENTRY) {
       emitexpr.value(t, b, p, t.nodes[items[0]].kids[0])
-      emitexpr.shared(p, ty)
+      emitexpr.shared(t, p, ty)
       return
     }
     lists.gather(t, b, p, ty, items)

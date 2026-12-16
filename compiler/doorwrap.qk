@@ -39,7 +39,7 @@ function seal(mut p: schema.Piece, heap: int, failed: int) {
 function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: string): schema.Piece {
   const params = t.nodes[t.nodes[decl].kids[0]].kids
   let p = lower.piece(symbol, params.length, params.length)
-  const heap = typekey.heap(t.nodes[decl].ty) ? 1 : 0
+  const heap = typekey.heap(t, t.nodes[decl].ty) ? 1 : 0
   const direct = ilist.label(p)
   const fresh = ilist.label(p)
   const failure = ilist.label(p)
@@ -56,7 +56,7 @@ function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: 
     ilist.heap(p)
     ilist.load(p, packet)
     ilist.load(p, i)
-    ilist.number(p, typekey.heap(t.nodes[params[i]].ty) ? 1 : 0)
+    ilist.number(p, typekey.heap(t, t.nodes[params[i]].ty) ? 1 : 0)
     ilist.call(p, "rt_codec.put", 4)
     ilist.drop(p)
   }

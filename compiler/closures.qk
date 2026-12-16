@@ -5,18 +5,18 @@ function captured(t: schema.Tree, fn: int, decl: int): bool {
   return t.nodes[fn].tag == tag.ARROW && slot >= 0 && slot < ast.home(t, t.nodes[fn].kids[0])
 }
 
-function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, expected: string): string {
-  const wanted = typekey.base(expected)
-  if (typekey.form(wanted) != typekey.FUNCTION) {
+function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, expected: int): int {
+  const wanted = typekey.base(t, expected)
+  if (t.forms[wanted] != typekey.FUNCTION) {
     diag.reject(t, b, id, "pass the arrow where its function type is known, as in const f: (x: int) => int = x => x + 1")
-    return ""
+    return 0
   }
-  const sig = typekey.signature(wanted)
+  const sig = t.sigs[t.outer[wanted]]
   check(t, b, s, id, sig.params, sig.result)
   return wanted
 }
 
-function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: string, ty: string): string {
+function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: int, ty: int): int {
   t.nodes[id].target = target
   const args = ast.tail(t, id, 1)
   const kind = args.length == 1 ? t.nodes[args[0]].tag : 0
@@ -25,9 +25,9 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
     return ty
   }
   const arrow = kind == tag.ARROW ? args[0] : named(t, b, id, args[0])
-  const types: string[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
+  const types: int[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
   const start = b.needed.length
-  const found = ty == "" ? result(t, b, s, arrow, types) : ty
+  const found = ty == 0 ? result(t, b, s, arrow, types) : ty
   while (b.needed.length > start) { b.needed.pop() }
   t.nodes[arrow].target = target
   check(t, b, s, arrow, types, found)
@@ -48,23 +48,23 @@ function named(mut t: schema.Tree, mut b: schema.Table, id: int, callee: int): i
   return made
 }
 
-function result(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: string[]): string {
+function result(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: int[]): int {
   const body = t.nodes[id].kids[1]
   if (t.nodes[body].tag != tag.BLOCK) {
-    check(t, b, s, id, types, "")
-    return b.error == "" ? t.nodes[body].ty : ""
+    check(t, b, s, id, types, 0)
+    return b.error == "" ? t.nodes[body].ty : 0
   }
   let found: int[] = []
   returns(t, body, found)
-  check(t, b, s, id, types, found.length == 0 ? typekey.VOID : "")
+  check(t, b, s, id, types, found.length == 0 ? typekey.VOID : 0)
   if (b.error != "" || found.length == 0) {
-    return b.error == "" ? typekey.VOID : ""
+    return b.error == "" ? typekey.VOID : 0
   }
   const ty = t.nodes[found[0]].ty
   for (const value of found) {
     if (t.nodes[value].ty != ty) {
-      diag.reject(t, b, value, `return ${ty} here, not ${t.nodes[value].ty}: the arrow's returns give one type`)
-      return ""
+      diag.reject(t, b, value, `return ${t.types[ty]} here, not ${t.types[t.nodes[value].ty]}: the arrow's returns give one type`)
+      return 0
     }
   }
   return ty
@@ -78,7 +78,7 @@ function arity(mut t: schema.Tree, mut b: schema.Table, id: int, count: int): bo
   return false
 }
 
-function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: string[], ty: string) {
+function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: int[], ty: int) {
   if (!arity(t, b, id, types.length)) {
     return
   }
@@ -128,17 +128,17 @@ function returns(t: schema.Tree, id: int, mut found: int[]) {
   }
 }
 
-function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const ty = expressions.infer(t, b, s, t.nodes[id].kids[0], "")
+function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
+  const ty = expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
   const args = ast.tail(t, id, 1)
-  if (typekey.form(ty) != typekey.FUNCTION) {
-    diag.reject(t, b, id, `call a function, not ${ty}`)
-    return ""
+  if (t.forms[ty] != typekey.FUNCTION) {
+    diag.reject(t, b, id, `call a function, not ${t.types[ty]}`)
+    return 0
   }
-  const sig = typekey.signature(ty)
+  const sig = t.sigs[t.outer[ty]]
   if (args.length != sig.params.length) {
     diag.reject(t, b, id, `pass ${sig.params.length} arguments`)
-    return ""
+    return 0
   }
   for (let i = 0; i < args.length; i += 1) {
     expressions.infer(t, b, s, args[i], sig.params[i])
@@ -162,7 +162,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
         ilist.read(p)
       }
-      emitexpr.shared(p, t.nodes[held[i - 1]].ty)
+      emitexpr.shared(t, p, t.nodes[held[i - 1]].ty)
       if (t.nodes[held[i - 1]].ty == typekey.STRING) {
         ilist.call(p, "rt_share.mark", 1)
       }
@@ -181,11 +181,11 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   for (let i = 0; i < args.length; i += 1) {
     emitexpr.value(t, b, p, args[i])
     if (emitcall.writes(t, b, id, emitcall.root(t, b, args[i]))) {
-      emitexpr.shared(p, t.nodes[args[i]].ty)
+      emitexpr.shared(t, p, t.nodes[args[i]].ty)
     }
   }
   ilist.intr(p, "invoke", args.length + 2)
-  const sig = typekey.signature(t.nodes[callee].ty)
+  const sig = t.sigs[t.outer[t.nodes[callee].ty]]
   if (sig.failures.length > 0 || sig.doors.length > 0) {
     ilist.check(p, ilist.handler(p))
   }
@@ -193,13 +193,13 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 
 function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mut shapes: schema.Shape[]) {
   for (const id of t.arrows) {
-    if (t.nodes[id].ty != "" && (t.nodes[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)) {
+    if (t.nodes[id].ty != 0 && (t.nodes[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)) {
       const held = captures(t, b, id)
       let keys: int[] = [-1]
       let heap: bool[] = [false]
       for (const decl of held) {
         keys.push(decl)
-        heap.push(typekey.heap(t.nodes[decl].ty))
+        heap.push(typekey.heap(t, t.nodes[decl].ty))
       }
       shapes.push({ id: id, keys: keys, heap: heap })
       functions.push(entry(t, b, id, held))

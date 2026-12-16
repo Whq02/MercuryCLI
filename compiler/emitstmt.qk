@@ -16,7 +16,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         return
       }
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
-      if (fresh.held(t.nodes[id].ty)) {
+      if (fresh.held(t, t.nodes[id].ty)) {
         fresh.mark(t, p, t.nodes[id].kids[1])
       }
       ilist.save(p, ast.home(t, id))
@@ -307,7 +307,7 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     ilist.dup(p)
     ilist.save(p, ast.home(t, clause))
     ilist.number(p, 0)
-    for (const key of typekey.members(t.nodes[clause].ty)) {
+    for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
       const decl = b.symbols.get(key)
       if (decl != null) {
         for (const arm of ast.typeDeclArms(t, decl)) {

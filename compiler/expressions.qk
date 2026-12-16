@@ -10,8 +10,8 @@ function operands(mut t: schema.Tree, id: int) {
   }
 }
 
-function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  let actual = ""
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  let actual = 0
   switch (t.nodes[id].tag) {
     case tag.NAME:
       const local = scopes.local(t, s, ast.key(t, id))
@@ -27,7 +27,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const narrowed = s.narrow.size > 0 ? s.narrow.get(t.nodes[id].ref) : null
       if (narrowed != null) {
         const held = scopes.held(t, b, actual, narrowed)
-        const read = held && jsonform.raw(actual) && typekey.form(narrowed) == typekey.NAMED ? bindings.found(b, "json.take<" + narrowed + ">") : -1
+        const read = held && jsonform.raw(t.types[actual]) && t.forms[narrowed] == typekey.NAMED ? bindings.found(b, "json.take<" + t.types[narrowed] + ">") : -1
         t.nodes[id].target = read >= 0 ? t.nodes[read].target : held ? builtin.HELD : ""
         ast.convert(t, id, !held && typekey.scalar(narrowed) ? builtin.UNBOX : 0)
         actual = narrowed
@@ -53,7 +53,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         diag.reject(t, b, id, `write a type here: ${spelled} is not one`)
       } else {
         const named = spelled == "" ? expected : typekey.qualify(t, b, id, s.module, spelled)
-        actual = named == "" && spelled != "" ? "" : records.literal(t, b, s, id, named)
+        actual = named == 0 && spelled != "" ? 0 : records.literal(t, b, s, id, named)
       }
     case tag.INTEGER:
       actual = typekey.INT
@@ -68,17 +68,18 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.LIST_LIT:
       actual = listed(t, b, s, id, expected)
     case tag.JSON_ITEM:
-      if (expected == jsonform.VALUE) {
-        return jsonform.write(t, b, s, id)
+      if (t.types[expected] == jsonform.VALUE) {
+        const made = jsonform.write(t, b, s, id)
+        return typekey.id(t, b, made)
       }
       t.nodes[id] = t.nodes[t.nodes[id].kids[0]]
       return infer(t, b, s, id, expected)
     case tag.MAP_LIT:
-      actual = shaped(expected, typekey.MAP)
-      if (actual == "") {
+      actual = shaped(t, expected, typekey.MAP)
+      if (actual == 0) {
         actual = records.valued(t, b, expected, typekey.MAP)
       }
-      if (actual == "") {
+      if (actual == 0) {
         diag.reject(t, b, id, "give new Map() a type, as in const m: Map<string, int> = new Map()")
       }
     case tag.TEMPLATE:
@@ -93,7 +94,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       } else if (t.nodes[id].text == "arena") {
         actual = arenas.check(t, b, s, id)
       } else if (t.nodes[id].text == "typeof") {
-        infer(t, b, s, t.nodes[id].kids[0], "")
+        infer(t, b, s, t.nodes[id].kids[0], 0)
         t.nodes[id].target = builtin.TYPEOF
         actual = typekey.STRING
       } else if (t.nodes[id].text == "catch") {
@@ -103,7 +104,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         test(t, b, s, t.nodes[id].kids[0])
       } else {
         const operand = t.nodes[id].kids[0]
-        const ty = infer(t, b, s, operand, "")
+        const ty = infer(t, b, s, operand, 0)
         actual = ty == typekey.FLOAT && t.nodes[id].text == "-" ? typekey.FLOAT : typekey.INT
         fit(t, b, operand, ty, actual)
       }
@@ -121,41 +122,41 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       actual = closures.infer(t, b, s, id, expected)
       needs.end(b, start)
   }
-  t.nodes[id].ty = typekey.plain(b, actual)
-  if (expected != "" && expected != actual) {
+  t.nodes[id].ty = t.plains[actual]
+  if (expected != 0 && expected != actual) {
     fit(t, b, id, actual, expected)
   }
   return actual
 }
 
-function receiver(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
-  const ty = infer(t, b, s, id, "")
-  if (!optional && typekey.absent(ty) && typekey.base(ty) == typekey.STRING && floats.parsed(t, id) >= 0) {
+function receiver(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): int {
+  const ty = infer(t, b, s, id, 0)
+  if (!optional && typekey.absent(t, ty) && typekey.base(t, ty) == typekey.STRING && floats.parsed(t, id) >= 0) {
     fit(t, b, id, ty, typekey.STRING)
   }
   return ty
 }
 
-function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
-  if (expected == "" || actual == expected) {
+function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expected: int): bool {
+  if (expected == 0 || actual == expected) {
     return true
   }
-  if (actual == typekey.INT && (expected == typekey.FLOAT || expected.length == 10 && expected == typekey.optional(typekey.FLOAT))) {
+  if (actual == typekey.INT && (expected == typekey.FLOAT || expected == t.nulls[typekey.FLOAT])) {
     const scalar = (t.nodes[id].m & 15) == builtin.UNBOX
     ast.convert(t, id, expected == typekey.FLOAT ? scalar ? builtin.UNBOX_WIDE : builtin.WIDEN : scalar ? builtin.UNBOX_WIDE_BOX : builtin.WIDE_BOX)
     return true
   }
-  if (t.nodes[id].target == builtin.HELD && typekey.base(stored(t, b, id)) == typekey.base(expected)) {
+  if (t.nodes[id].target == builtin.HELD && typekey.base(t, stored(t, b, id)) == typekey.base(t, expected)) {
     t.nodes[id].target = ""
-    t.nodes[id].ty = typekey.plain(b, expected)
+    t.nodes[id].ty = t.plains[expected]
     return true
   }
-  if (actual == typekey.NONE ? typekey.form(expected) == typekey.OPTIONAL : typekey.optional(actual) == expected) {
+  if (actual == typekey.NONE ? t.forms[expected] == typekey.OPTIONAL : t.nulls[actual] == expected) {
     ast.convert(t, id, typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : 0)
     return true
   }
-  const want = typekey.base(expected)
-  if (want == typekey.plain(b, actual) || t.nodes[id].tag == tag.STRING_LIT && typekey.allows(t, b, want, t.nodes[id].text) || typekey.within(t, b, actual, want) || tagged.fits(t, b, actual, want)) {
+  const want = typekey.base(t, expected)
+  if (want == t.plains[actual] || t.nodes[id].tag == tag.STRING_LIT && typekey.allows(t, b, want, t.nodes[id].text) || typekey.within(t, b, actual, want) || tagged.fits(t, b, actual, want)) {
     return true
   }
   const arm = records.held(t, b, expected, actual)
@@ -170,89 +171,89 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, e
     ast.convert(t, id, builtin.COPY)
     return true
   }
-  const each = typekey.form(want) == typekey.LIST && typekey.form(actual) == typekey.LIST ? records.copied(t, b, typekey.element(want), typekey.element(actual), []) : -1
+  const each = t.forms[want] == typekey.LIST && t.forms[actual] == typekey.LIST ? records.copied(t, b, typekey.element(t, want), typekey.element(t, actual), []) : -1
   if (each >= 0) {
     ast.locate(t, id, each)
     ast.convert(t, id, builtin.COPIES)
     return true
   }
-  if (jsonform.typed(t, b, id, actual, expected)) {
+  if (jsonform.typed(t, b, id, t.types[actual], t.types[expected])) {
     return true
   }
   if (b.error == "") {
     b.misfit = id
     b.wanted = expected
   }
-  diag.reject(t, b, id, `use ${expected} here, not ${actual}${floats.since(t, id)}`)
+  diag.reject(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}`)
   return false
 }
 
-function stored(t: schema.Tree, b: schema.Table, id: int): string {
-  return b.error != "" ? "" : nulls.declared(t, id)
+function stored(t: schema.Tree, b: schema.Table, id: int): int {
+  return b.error != "" ? 0 : nulls.declared(t, id)
 }
 
-function shaped(expected: string, kind: string): string {
-  const present = typekey.base(expected)
-  return typekey.form(present) == kind ? present : ""
+function shaped(t: schema.Tree, expected: int, kind: int): int {
+  const present = typekey.base(t, expected)
+  return t.forms[present] == kind ? present : 0
 }
 
-function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  if (pairs.held(typekey.base(expected))) {
-    return pairs.literal(t, b, s, id, typekey.base(expected))
+function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  if (pairs.held(t, typekey.base(t, expected))) {
+    return pairs.literal(t, b, s, id, typekey.base(t, expected))
   }
-  let wanted = shaped(expected, typekey.LIST)
-  if (wanted == "") {
+  let wanted = shaped(t, expected, typekey.LIST)
+  if (wanted == 0) {
     wanted = records.valued(t, b, expected, typekey.LIST)
   }
   let integers = false
-  let next = ""
+  let next = 0
   for (const item of t.nodes[id].kids) {
     if (t.nodes[item].tag == tag.ENTRY) {
       integers = false
       wanted = infer(t, b, s, t.nodes[item].kids[0], wanted)
-      if (typekey.form(wanted) != typekey.LIST) {
-        diag.reject(t, b, item, `spread a list here, not ${wanted}`)
+      if (t.forms[wanted] != typekey.LIST) {
+        diag.reject(t, b, item, `spread a list here, not ${t.types[wanted]}`)
       }
     } else if (integers) {
-      next = infer(t, b, s, item, "")
+      next = infer(t, b, s, item, 0)
       if (next == typekey.FLOAT) {
         for (const prior of t.nodes[id].kids) {
           if (prior == item) { break }
           fit(t, b, prior, typekey.INT, typekey.FLOAT)
         }
-        wanted = typekey.list(typekey.FLOAT)
+        wanted = typekey.list(t, typekey.FLOAT)
         integers = false
       } else {
         fit(t, b, item, next, typekey.INT)
       }
-    } else if (wanted != "") {
-      next = infer(t, b, s, item, typekey.element(wanted))
+    } else if (wanted != 0) {
+      next = infer(t, b, s, item, typekey.element(t, wanted))
     } else {
-      const ty = infer(t, b, s, item, "")
+      const ty = infer(t, b, s, item, 0)
       if (ty == typekey.VOID) {
         diag.reject(t, b, item, "put a value here, not a call that returns nothing")
       }
       integers = ty == typekey.INT
-      wanted = ty == "" ? "" : typekey.list(ty)
+      wanted = ty == 0 ? 0 : typekey.list(t, ty)
     }
   }
-  if (b.misfit >= 0 && b.error != "" && expected == "" && t.nodes[id].kids.length == 2 && t.nodes[id].kids[1] == b.misfit && b.wanted != typekey.NONE && t.nodes[b.misfit].ty != typekey.VOID && t.nodes[t.nodes[id].kids[0]].ty == b.wanted) {
+  if (b.misfit >= 0 && b.error != "" && expected == 0 && t.nodes[id].kids.length == 2 && t.nodes[id].kids[1] == b.misfit && b.wanted != typekey.NONE && t.nodes[b.misfit].ty != typekey.VOID && t.nodes[t.nodes[id].kids[0]].ty == b.wanted) {
     const site = floats.place(t, b, b.misfit, b.wanted)
     if (site < 0 || t.floated.has(site)) {
       const types = [b.wanted, next]
       b.error = ""
       b.misfit = -1
-      b.wanted = ""
+      b.wanted = 0
       return pairs.made(t, b, id, types)
     }
   }
-  if (wanted == "") {
+  if (wanted == 0) {
     diag.reject(t, b, id, "give the empty list a type, as in let xs: int[] = []")
   }
   return wanted
 }
 
-function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function binary(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
   switch (t.nodes[id].text) {
     case "&&":
     case "||":
@@ -298,21 +299,21 @@ function test(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     t.nodes[id].ty = typekey.BOOL
     return
   }
-  const actual = infer(t, b, s, id, "")
-  const inside = typekey.plain(b, typekey.base(actual))
-  if (typekey.form(actual) == typekey.OPTIONAL ? inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true) : inside == typekey.STRING) {
+  const actual = infer(t, b, s, id, 0)
+  const inside = t.plains[typekey.base(t, actual)]
+  if (t.forms[actual] == typekey.OPTIONAL ? inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true) : inside == typekey.STRING) {
     ast.convert(t, id, builtin.TESTED)
   } else {
     fit(t, b, id, actual, typekey.BOOL)
   }
 }
 
-function whole(t: schema.Tree, b: schema.Table, ty: string, deep: bool): bool {
-  const kind = typekey.form(ty)
+function whole(t: schema.Tree, b: schema.Table, ty: int, deep: bool): bool {
+  const kind = t.forms[ty]
   if (kind == typekey.LIST || kind == typekey.MAP) {
     return true
   }
-  const decl = b.symbols.get(ty)
+  const decl = b.symbols.get(t.types[ty])
   if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
     return false
   }
@@ -332,54 +333,55 @@ function whole(t: schema.Tree, b: schema.Table, ty: string, deep: bool): bool {
 function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const left = t.nodes[id].kids[0]
   const start = b.needed.length
-  const ty = infer(t, b, s, t.nodes[id].kids[1], "")
-  if (typekey.form(ty) != typekey.MAP) {
-    diag.reject(t, b, id, `put a map after in, not ${ty}`)
+  const ty = infer(t, b, s, t.nodes[id].kids[1], 0)
+  if (t.forms[ty] != typekey.MAP) {
+    diag.reject(t, b, id, `put a map after in, not ${t.types[ty]}`)
   } else {
     const split = b.needed.length
-    infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(ty) : typekey.plain(b, typekey.key(ty)))
+    infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(t, ty) : t.plains[typekey.key(t, ty)])
     needs.order(b, start, split)
   }
 }
 
 function belongs(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const right = t.nodes[id].kids[1]
-  const ty = typekey.plain(b, infer(t, b, s, t.nodes[id].kids[0], ""))
+  const found = infer(t, b, s, t.nodes[id].kids[0], 0)
+  const ty = t.plains[found]
   t.nodes[right].ty = typekey.STRING
   const want = typekey.qualify(t, b, right, s.module, t.nodes[right].text)
-  if (ty == typekey.STRING && want != "" && typekey.labels(t, b, want).length > 0) {
-    t.nodes[id].target = want
-  } else if (jsonform.raw(ty) && want != "" && typekey.form(want) == typekey.NAMED && !jsonform.raw(want) && typekey.plain(b, want) == want) {
-    const predicate = jsonform.predicate(t, b, want)
+  if (ty == typekey.STRING && want != 0 && typekey.labels(t, b, want).length > 0) {
+    t.nodes[id].target = t.types[want]
+  } else if (jsonform.raw(t.types[ty]) && want != 0 && t.forms[want] == typekey.NAMED && !jsonform.raw(t.types[want]) && t.plains[want] == want) {
+    const predicate = jsonform.predicate(t, b, t.types[want])
     if (predicate < 0) {
-      diag.reject(t, b, right, "json.parse cannot read " + want)
+      diag.reject(t, b, right, "json.parse cannot read " + t.types[want])
     } else {
       t.nodes[id].ref = predicate
-      t.nodes[id].target = want
+      t.nodes[id].target = t.types[want]
     }
-  } else if (want != "") {
-    diag.reject(t, b, id, `test a string against a label type with is, not ${ty} against ${want}`)
+  } else if (want != 0) {
+    diag.reject(t, b, id, `test a string against a label type with is, not ${t.types[ty]} against ${t.types[want]}`)
   }
 }
 
-function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const left = t.nodes[id].kids[0]
-  let whole = infer(t, b, s, left, "")
+  let whole = infer(t, b, s, left, 0)
   if (emitwrite.keyed(t, left)) {
-    whole = typekey.optional(whole)
-    t.nodes[left].ty = typekey.plain(b, whole)
+    whole = t.nulls[whole]
+    t.nodes[left].ty = t.plains[whole]
     t.nodes[left].target = builtin.GET
   }
-  if (typekey.form(whole) != typekey.OPTIONAL && (t.nodes[left].m & 15) == builtin.UNBOX && typekey.absent(stored(t, b, left))) {
+  if (t.forms[whole] != typekey.OPTIONAL && (t.nodes[left].m & 15) == builtin.UNBOX && typekey.absent(t, stored(t, b, left))) {
     whole = stored(t, b, left)
     t.nodes[left].ty = whole
     ast.convert(t, left, 0)
   }
-  if (typekey.form(whole) != typekey.OPTIONAL) {
-    diag.reject(t, b, id, `put a value that may be null before ??, not ${whole}`)
-    return ""
+  if (t.forms[whole] != typekey.OPTIONAL) {
+    diag.reject(t, b, id, `put a value that may be null before ??, not ${t.types[whole]}`)
+    return 0
   }
-  const ty = expected == whole ? whole : typekey.base(whole)
+  const ty = expected == whole ? whole : typekey.base(t, whole)
   const right = t.nodes[id].kids[1]
   if (t.nodes[right].tag == tag.FAIL_STMT) {
     statements.walk(t, b, s, right)
@@ -389,20 +391,20 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   return ty
 }
 
-function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
+function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): int {
   const before = b.wrote
   const left = t.nodes[id].kids[0]
-  const actual = infer(t, b, s, left, "")
+  const actual = infer(t, b, s, left, 0)
   const right = t.nodes[id].kids[1]
   const op = t.nodes[id].text
-  if (joins && typekey.plain(b, actual) == typekey.STRING) {
+  if (joins && t.plains[actual] == typekey.STRING) {
     infer(t, b, s, right, typekey.STRING)
     if (op != "+" && before == b.wrote) {
       operands(t, id)
     }
     return typekey.STRING
   }
-  const other = infer(t, b, s, right, "")
+  const other = infer(t, b, s, right, 0)
   const real = (actual == typekey.FLOAT || other == typekey.FLOAT) && (joins || op == "-" || op == "*" || op == "/")
   const ty = real ? typekey.FLOAT : typekey.INT
   fit(t, b, left, actual, ty)
@@ -426,8 +428,9 @@ function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return false
   }
   let arm = -1
-  for (const key of typekey.members(t.nodes[decl].ty)) {
-    const each = records.only(t, b, key)
+  for (const key of syntax.members(t.types[t.nodes[decl].ty])) {
+    const made = typekey.id(t, b, key)
+    const each = records.only(t, b, made)
     if (each < 0 || records.find(t, t.nodes[each].kids, "kind") >= 0) {
       return false
     }
@@ -436,7 +439,7 @@ function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (arm < 0) {
     return false
   }
-  infer(t, b, s, subject, "")
+  infer(t, b, s, subject, 0)
   t.nodes[id].kids = [left, right]
   t.nodes[id].target = builtin.SHAPED
   t.nodes[id].ref = arm
@@ -447,11 +450,11 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   const before = b.wrote
   const left = t.nodes[id].kids[0]
   const right = t.nodes[id].kids[1]
-  const first = infer(t, b, s, left, "")
-  const second = infer(t, b, s, right, "")
+  const first = infer(t, b, s, left, 0)
+  const second = infer(t, b, s, right, 0)
   const ty = jsonform.compared(t, b, left, first, second)
   const other = jsonform.compared(t, b, right, second, ty)
-  const bare = typekey.base(ty)
+  const bare = typekey.base(t, ty)
   if (ty == typekey.NONE || other == typekey.NONE) {
     const value = ty == typekey.NONE ? right : left
     const decl = t.nodes[value].tag == tag.NAME ? t.nodes[value].ref : -1
@@ -461,60 +464,57 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     }
   }
   if (ty == typekey.NONE && other != typekey.VOID) {
-    fit(t, b, right, other, typekey.optional(other))
+    fit(t, b, right, other, t.nulls[other])
   } else if (other == typekey.NONE && ty != typekey.VOID) {
-    fit(t, b, left, ty, typekey.optional(ty))
+    fit(t, b, left, ty, t.nulls[ty])
   } else if ((first != ty || second != other) && typekey.scalar(bare)) {
-    fit(t, b, left, ty, typekey.optional(bare))
-    fit(t, b, right, other, typekey.optional(bare))
+    fit(t, b, left, ty, t.nulls[bare])
+    fit(t, b, right, other, t.nulls[bare])
     t.nodes[id].target = builtin.SAME
   } else if (ty == typekey.INT && other == typekey.FLOAT) {
     fit(t, b, left, ty, other)
   } else if (typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
-  } else if (typekey.plain(b, bare) == typekey.STRING) {
-    fit(t, b, right, typekey.base(other), t.nodes[right].tag == tag.STRING_LIT ? bare : typekey.STRING)
-    fit(t, b, left, bare, t.nodes[left].tag == tag.STRING_LIT ? typekey.base(other) : typekey.STRING)
+  } else if (t.plains[bare] == typekey.STRING) {
+    fit(t, b, right, typekey.base(t, other), t.nodes[right].tag == tag.STRING_LIT ? bare : typekey.STRING)
+    fit(t, b, left, bare, t.nodes[left].tag == tag.STRING_LIT ? typekey.base(t, other) : typekey.STRING)
     if (before == b.wrote) {
       operands(t, id)
     }
-  } else if (typekey.plain(b, bare) == typekey.plain(b, typekey.base(other)) && typekey.heap(bare) && comparable(t, b, typekey.plain(b, bare))) {
+  } else if (t.plains[bare] == t.plains[typekey.base(t, other)] && typekey.heap(t, bare) && comparable(t, b, t.plains[bare])) {
     t.nodes[id].target = builtin.SAME
   } else {
     diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with null")
   }
 }
 
-function comparable(t: schema.Tree, b: schema.Table, ty: string): bool {
-  let seen: Map<string, bool> = new Map()
+function comparable(t: schema.Tree, b: schema.Table, ty: int): bool {
+  let seen: Map<int, bool> = new Map()
   return held(t, b, ty, seen)
 }
 
-function held(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<string, bool>): bool {
-  const shape = typekey.form(ty)
-  if (shape == typekey.OPTIONAL) {
-    return held(t, b, typekey.base(ty), seen)
-  }
-  if (shape == typekey.LIST) {
-    return held(t, b, typekey.element(ty), seen)
+function held(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, bool>): bool {
+  const shape = t.forms[ty]
+  if (shape == typekey.OPTIONAL || shape == typekey.LIST) {
+    return held(t, b, t.inner[ty], seen)
   }
   if (shape == typekey.MAP) {
-    return held(t, b, typekey.key(ty), seen) && held(t, b, typekey.value(ty), seen)
+    return held(t, b, t.inner[ty], seen) && held(t, b, t.outer[ty], seen)
   }
   if (shape != typekey.NAMED) {
-    return shape != typekey.FUNCTION && shape != "job"
+    return shape != typekey.FUNCTION && shape != typekey.JOB
   }
   if (seen.has(ty)) {
     return true
   }
   seen.set(ty, true)
-  const decl = bindings.found(b, ty)
+  const decl = bindings.found(b, t.types[ty])
   if (decl < 0 || t.nodes[decl].tag != tag.TYPE_DECL) {
     return true
   }
   for (const arm of ast.typeDeclArms(t, decl)) {
     for (const field of t.nodes[arm].kids) {
-      if (t.nodes[field].ty != "" && !held(t, b, typekey.plain(b, t.nodes[field].ty), seen)) {
+      if (t.nodes[field].ty != 0 && !held(t, b, t.plains[t.nodes[field].ty], seen)) {
         return false
       }
     }
@@ -522,7 +522,7 @@ function held(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<string,
   return true
 }
 
-function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const condition = t.nodes[id].kids[0]
   test(t, b, s, condition)
   const narrow = s.narrow
@@ -530,8 +530,8 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const ty = infer(t, b, s, t.nodes[id].kids[1], expected)
   s.narrow = narrow
   scopes.branch(t, b, s, condition, false)
-  if (expected == "" && ty == typekey.INT) {
-    const other = infer(t, b, s, t.nodes[id].kids[2], "")
+  if (expected == 0 && ty == typekey.INT) {
+    const other = infer(t, b, s, t.nodes[id].kids[2], 0)
     s.narrow = narrow
     if (other == typekey.FLOAT) {
       fit(t, b, t.nodes[id].kids[1], ty, other)
@@ -540,44 +540,46 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     fit(t, b, t.nodes[id].kids[2], other, ty)
     return ty
   }
-  const wanted = expected == "" ? ty : expected
+  const wanted = expected == 0 ? ty : expected
   infer(t, b, s, t.nodes[id].kids[2], wanted)
   s.narrow = narrow
   return wanted
 }
 
-function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
   const before = b.wrote
-  const ty = infer(t, b, s, t.nodes[id].kids[0], "")
+  const ty = infer(t, b, s, t.nodes[id].kids[0], 0)
   if (pairs.hidden(t, t.nodes[id].kids[0])) {
     return pairs.part(t, b, s, id, ty)
   }
-  if (pairs.held(ty)) {
+  if (pairs.held(t, ty)) {
     return pairs.read(t, b, id, ty)
   }
-  if (jsonform.raw(ty)) {
-    return jsonform.at(t, b, s, id, t.nodes[id].kids[1])
+  if (jsonform.raw(t.types[ty])) {
+    const made = jsonform.at(t, b, s, id, t.nodes[id].kids[1])
+    return typekey.id(t, b, made)
   }
-  infer(t, b, s, t.nodes[id].kids[1], typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
+  infer(t, b, s, t.nodes[id].kids[1], t.forms[typekey.base(t, ty)] == typekey.MAP ? typekey.key(t, ty) : typekey.INT)
   if (before == b.wrote && (ty == typekey.STRING || t.nodes[t.nodes[id].kids[1]].ty == typekey.STRING)) {
     operands(t, id)
   }
-  if (typekey.form(ty) == typekey.MAP) {
-    return typekey.value(ty)
+  if (t.forms[ty] == typekey.MAP) {
+    return typekey.value(t, ty)
   }
-  if (typekey.plain(b, ty) == typekey.STRING) {
+  if (t.plains[ty] == typekey.STRING) {
     return typekey.STRING
   }
-  if (typekey.form(ty) == typekey.LIST) {
-    return typekey.element(ty)
+  if (t.forms[ty] == typekey.LIST) {
+    return typekey.element(t, ty)
   }
-  diag.reject(t, b, id, `index a list, a string or a map, not ${ty}`)
-  return ""
+  diag.reject(t, b, id, `index a list, a string or a map, not ${t.types[ty]}`)
+  return 0
 }
 
 function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, verb: string) {
-  const ty = jsonform.shown(t, b, id, infer(t, b, s, id, ""))
+  const found = infer(t, b, s, id, 0)
+  const ty = jsonform.shown(t, b, id, t.types[found]) == syntax.STRING ? typekey.STRING : found
   if (!lower.plain(t, b, ty)) {
-    diag.reject(t, b, id, `${verb} plain data, not ${ty}`)
+    diag.reject(t, b, id, `${verb} plain data, not ${t.types[ty]}`)
   }
 }

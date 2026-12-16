@@ -169,7 +169,7 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
         t.nodes[params].kids.push(param)
       }
     }
-    bindings.declare(t, b, typekey.named(s.module, t.nodes[fn].text), fn)
+    bindings.declare(t, b, syntax.named(s.module, t.nodes[fn].text), fn)
     t.roots.push(fn)
   }
   for (const edge of g.edges) {

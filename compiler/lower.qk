@@ -33,14 +33,14 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     functions.push(made(t, b, lets))
   }
   for (const arm of t.arms) {
-    if (t.nodes[arm].ty != "") {
+    if (t.nodes[arm].ty != 0) {
       let keys: int[] = []
       let heap: bool[] = []
       for (const field of t.nodes[arm].kids) {
         const key = b.fields.get(t.nodes[field].text)
         if (key != null) {
           keys.push(key)
-          heap.push(typekey.heap(t.nodes[field].ty))
+          heap.push(typekey.heap(t, t.nodes[field].ty))
         }
       }
       shapes.push({ id: arm, keys: keys, heap: heap })
@@ -61,7 +61,8 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     for (const ty of functions[i].shows) {
       if (!made.has(ty)) {
         made.set(ty, true)
-        functions.push(shown(t, b, ty))
+        const each = typekey.id(t, b, ty)
+        functions.push(shown(t, b, each))
       }
     }
   }
@@ -146,7 +147,7 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
   ilist.save(p, 0)
   for (const root of lets) {
     emitexpr.value(t, b, p, t.nodes[root].kids[1])
-    emitexpr.shared(p, t.nodes[root].ty)
+    emitexpr.shared(t, p, t.nodes[root].ty)
     copies.plus(p, 0, 8 * ast.home(t, root))
     ilist.swap(p)
     ilist.put(p)
@@ -162,7 +163,7 @@ function made(t: schema.Tree, b: schema.Table, lets: int[]): schema.Piece {
 
 function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int[]) {
   const n = params.length
-  const rest = n > 0 && t.nodes[params[n - 1]].ty == typekey.list(typekey.STRING)
+  const rest = n > 0 && t.nodes[params[n - 1]].ty == t.lists[typekey.STRING]
   if (n == 0 || rest && n == 1) {
     return
   }
@@ -200,9 +201,9 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
       ilist.load(p, k)
       emitexpr.raw(p, layout.FIELDS)
     }
-    if (labels.length == 0 && typekey.form(ty) == typekey.NAMED) {
+    if (labels.length == 0 && t.forms[ty] == typekey.NAMED) {
       bad = bad < 0 ? ilist.label(p) : bad
-      ilist.call(p, t.nodes[bindings.found(b, "json.read<" + ty + ">")].target, 1)
+      ilist.call(p, t.nodes[bindings.found(b, "json.read<" + t.types[ty] + ">")].target, 1)
       ilist.check(p, bad)
       word = word + ":json"
     }
@@ -308,42 +309,43 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
 function field(t: schema.Tree, mut p: schema.Piece, fields: int[], slot: int, j: int) {
   ilist.load(p, slot)
   emitexpr.raw(p, layout.FIELDS + 8 * j)
-  show(p, t.nodes[fields[j]].ty)
+  show(t, p, t.nodes[fields[j]].ty)
 }
 
-function show(mut p: schema.Piece, ty: string) {
-  const shape = typekey.form(ty)
+function show(t: schema.Tree, mut p: schema.Piece, ty: int) {
+  const shape = t.forms[ty]
+  const name = t.types[ty]
   if (shape == typekey.NONE || shape == typekey.FUNCTION) {
     ilist.drop(p)
-    ilist.data(p, ty)
+    ilist.data(p, name)
   } else if (typekey.primitive(ty)) {
     ilist.heap(p)
     ilist.swap(p)
     ilist.call(p, shape == typekey.INT ? "rt_num.text" : shape == typekey.BOOL ? "rt_num.boolean" : shape == typekey.FLOAT ? "rt_real.text" : "rt_text.quote", 2)
   } else {
-    p.shows.push(ty)
-    ilist.call(p, SHOW + ty, 1)
+    p.shows.push(name)
+    ilist.call(p, SHOW + name, 1)
   }
 }
 
-function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
+function plain(t: schema.Tree, b: schema.Table, ty: int): bool {
   let pending = [ty]
-  let seen: Map<string, bool> = new Map()
+  let seen: Map<int, bool> = new Map()
   for (let i = 0; i < pending.length; i += 1) {
-    const each = typekey.plain(b, pending[i])
-    const shape = typekey.form(each)
+    const each = t.plains[pending[i]]
+    const shape = t.forms[each]
     if (seen.has(each)) {
       continue
     }
     seen.set(each, true)
     if (shape == typekey.OPTIONAL) {
-      pending.push(typekey.base(each))
+      pending.push(typekey.base(t, each))
     } else if (shape == typekey.LIST) {
-      pending.push(typekey.element(each))
+      pending.push(typekey.element(t, each))
     } else if (shape == typekey.MAP) {
-      pending.push(typekey.value(each))
+      pending.push(typekey.value(t, each))
     } else if (shape == typekey.NAMED) {
-      const decl = b.symbols.get(each)
+      const decl = b.symbols.get(t.types[each])
       if (decl == null) {
         return false
       }
@@ -359,40 +361,40 @@ function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
   return true
 }
 
-function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
-  let p = piece(SHOW + ty, 1, 1)
-  const shape = typekey.form(typekey.plain(b, ty))
+function shown(t: schema.Tree, b: schema.Table, ty: int): schema.Piece {
+  let p = piece(SHOW + t.types[ty], 1, 1)
+  const shape = t.forms[t.plains[ty]]
   if (shape == typekey.OPTIONAL) {
     const absent = ilist.label(p)
     ilist.load(p, 0)
     ilist.zero(p, absent)
     ilist.load(p, 0)
-    if (typekey.scalar(typekey.base(ty))) {
+    if (typekey.scalar(typekey.base(t, ty))) {
       emitexpr.raw(p, layout.FIELDS)
     }
-    show(p, typekey.base(ty))
+    show(t, p, typekey.base(t, ty))
     ilist.finish(p)
     ilist.here(p, absent)
     ilist.data(p, "null")
     ilist.finish(p)
   } else if (shape == typekey.NAMED) {
-    dispatch(t, p, tagged.decls(t, b, ty), 0, false)
+    dispatch(t, p, tagged.decls(t, b, t.types[ty]), 0, false)
   } else if (shape == typekey.STRING) {
     ilist.load(p, 0)
-    show(p, shape)
+    show(t, p, shape)
     ilist.finish(p)
   } else {
-    sequence(p, ty, shape)
+    sequence(t, p, ty, shape)
   }
   return p
 }
 
-function sequence(mut p: schema.Piece, ty: string, shape: string) {
+function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
   const parts = ilist.temp(p)
   const i = ilist.temp(p)
   const top = ilist.label(p)
   const done = ilist.label(p)
-  lists.make(p, typekey.list(typekey.STRING), 0)
+  lists.make(t, p, t.lists[typekey.STRING], 0)
   ilist.save(p, parts)
   emitloop.head(p, 0, i, top, done)
   ilist.heap(p)
@@ -401,15 +403,15 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   ilist.load(p, i)
   ilist.call(p, "rt_list.get", 2)
   if (shape == typekey.MAP) {
-    show(p, typekey.key(ty))
+    show(t, p, typekey.key(t, ty))
     ilist.data(p, ": ")
     ilist.load(p, 0)
     ilist.load(p, i)
     ilist.call(p, "rt_lookup.value", 2)
-    show(p, typekey.value(ty))
+    show(t, p, typekey.value(t, ty))
     joins.call(p, "ttt")
   } else {
-    show(p, typekey.element(ty))
+    show(t, p, typekey.element(t, ty))
   }
   ilist.call(p, "rt_list.push", 3)
   ilist.drop(p)

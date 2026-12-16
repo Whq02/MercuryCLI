@@ -1,16 +1,16 @@
 const LIMITS = " timeout timeoutMs limitMs "
 
-function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const callee = t.nodes[id].kids[0]
   const name = t.nodes[callee].text
   if (t.nodes[callee].tag == tag.NAME) {
     if (scopes.local(t, s, ast.key(t, callee)) >= 0) {
-      return ""
+      return 0
     }
     if (name == "String") {
       const args = ast.tail(t, id, 1)
       if (args.length == 1) {
-        const ty = expressions.infer(t, b, s, args[0], "")
+        const ty = expressions.infer(t, b, s, args[0], 0)
         if (ty != typekey.FLOAT && ty != typekey.BOOL) { expressions.fit(t, b, args[0], ty, typekey.INT) }
         t.nodes[id].target = builtin.STRING
         return typekey.STRING
@@ -21,16 +21,16 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return whole(t, b, s, id, name)
     }
     if (name == "float" || name == "parseFloat" || name == "parseNumber" || name == "isNaN" || name == "int" || name == "Number" || name == "toNumber" || name == "typeof" || name == "repeat" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
-      if (bindings.found(b, typekey.named(s.module, name)) >= 0) {
-        return ""
+      if (bindings.found(b, syntax.named(s.module, name)) >= 0) {
+        return 0
       }
       switch (name) {
         case "isNaN":
           return nan(t, b, s, id, name)
         case "parseNumber":
-          return apply(t, b, s, id, name, [typekey.STRING], builtin.DECIMAL, typekey.optional(typekey.FLOAT))
+          return apply(t, b, s, id, name, [typekey.STRING], builtin.DECIMAL, t.nulls[typekey.FLOAT])
         case "float":
-          return t.floated.has(t.nodes[id].tok) ? apply(t, b, s, id, name, [typekey.STRING], builtin.SURE, typekey.FLOAT) : apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
+          return t.floated.has(t.nodes[id].tok) ? apply(t, b, s, id, name, [typekey.STRING], builtin.SURE, typekey.FLOAT) : apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, t.nulls[typekey.FLOAT])
         case "parseFloat":
           return apply(t, b, s, id, name, [typekey.STRING], builtin.REAL, typekey.FLOAT)
         case "int":
@@ -39,9 +39,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
         case "toNumber":
           return apply(t, b, s, id, name, [typekey.STRING], builtin.NUMBER, typekey.INT)
         case "range":
-          return overloads.resolve(t, b, s, id, name, [typekey.INT, typekey.INT], 1, builtin.RANGE, typekey.list(typekey.INT))
+          return overloads.resolve(t, b, s, id, name, [typekey.INT, typekey.INT], 1, builtin.RANGE, typekey.list(t, typekey.INT))
         case "typeof":
-          return apply(t, b, s, id, name, [""], builtin.TYPEOF, typekey.STRING)
+          return apply(t, b, s, id, name, [0], builtin.TYPEOF, typekey.STRING)
         case "repeat":
           return repeat(t, b, s, id, expected)
         case "umulh":
@@ -49,23 +49,23 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
       return character(t, b, s, id, name, name)
     }
-    return ""
+    return 0
   }
   if (t.nodes[callee].tag != tag.MEMBER) {
-    return ""
+    return 0
   }
   const receiver = t.nodes[callee].kids[0]
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && scopes.local(t, s, ast.key(t, receiver)) < 0) {
-    if (owner == "Array" && name == "isArray" && bindings.namespace(t, owner) == "" && bindings.found(b, typekey.named(s.module, owner)) < 0) {
-      return apply(t, b, s, id, "Array.isArray", [""], builtin.ARRAY_TEST, typekey.BOOL)
+    if (owner == "Array" && name == "isArray" && bindings.namespace(t, owner) == "" && bindings.found(b, syntax.named(s.module, owner)) < 0) {
+      return apply(t, b, s, id, "Array.isArray", [0], builtin.ARRAY_TEST, typekey.BOOL)
     }
-    if (owner == "Object" && name == "keys" && bindings.namespace(t, owner) == "" && bindings.found(b, typekey.named(s.module, owner)) < 0) {
-      const result = apply(t, b, s, id, "Object.keys", [""], builtin.OBJECT_KEYS, typekey.list(typekey.STRING))
+    if (owner == "Object" && name == "keys" && bindings.namespace(t, owner) == "" && bindings.found(b, syntax.named(s.module, owner)) < 0) {
+      const result = apply(t, b, s, id, "Object.keys", [0], builtin.OBJECT_KEYS, t.lists[typekey.STRING])
       if (b.error == "") {
         const ty = t.nodes[t.nodes[id].kids[1]].ty
-        if (typekey.form(ty) != typekey.MAP || typekey.plain(b, typekey.key(ty)) != typekey.STRING) {
-          diag.reject(t, b, id, "give Object.keys a map with string keys, not " + ty)
+        if (t.forms[ty] != typekey.MAP || t.plains[typekey.key(t, ty)] != typekey.STRING) {
+          diag.reject(t, b, id, "give Object.keys a map with string keys, not " + t.types[ty])
         }
       }
       return result
@@ -91,20 +91,20 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     }
     if (word == "network" && bindings.meant(t, receiver) >= 0 && bindings.found(b, "network.streamText") >= 0) {
       const read = handed(t, b, s, id, name)
-      if (read != "") {
+      if (read != 0) {
         return read
       }
     }
     const space = t.doors.spaces.has(word)
-    const known = space ? door(t, b, s, id, `${word}.${name}`, expected) : ""
-    if (known != "") {
+    const known = space ? door(t, b, s, id, `${word}.${name}`, expected) : 0
+    if (known != 0) {
       return known
     }
     if (owner == "String" && (name == "fromCharCode" || name == "fromCodePoint")) {
       return character(t, b, s, id, name, "String." + name)
     }
     if (bindings.meant(t, receiver) >= 0) {
-      return ""
+      return 0
     }
     if (space) {
       if (b.error == "") {
@@ -124,59 +124,60 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     b.wrote += 1
   }
   const found = mutates ? place.writable(t, b, s, receiver, false) : expressions.receiver(t, b, s, receiver, false)
-  if (found == "") {
+  if (found == 0) {
     return typekey.VOID
   }
   if (pairs.hidden(t, receiver)) {
     return pairs.rest(t, b, s, id, found)
   }
-  const ty = typekey.base(found)
+  const ty = typekey.base(t, found)
   if (body) {
     const whole = t.nodes[receiver].kids[0]
-    if (isReply(t.nodes[whole].ty)) {
+    if (isReply(t.types[t.nodes[whole].ty])) {
       return reply(t, b, id, whole, name, t.nodes[whole].ty)
     }
   }
-  if (isReply(found) && t.nodes[id].kids.length == 1 && suffix(name) != "") {
+  if (isReply(t.types[found]) && t.nodes[id].kids.length == 1 && suffix(name) != "") {
     return reply(t, b, id, receiver, name, found)
   }
-  if (found == "network.Lines" && name == "join" && t.nodes[id].kids.length == 2) {
+  if (t.types[found] == "network.Lines" && name == "join" && t.nodes[id].kids.length == 2) {
     const sep = t.nodes[id].kids[1]
     expressions.infer(t, b, s, sep, typekey.STRING)
     return lowered(t, b, id, "joined", [receiver, sep])
   }
-  return method(t, b, s, id, name, typekey.plain(b, ty), expected)
+  return method(t, b, s, id, name, t.plains[ty], expected)
 }
 
-function character(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, spelling: string): string {
+function character(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, spelling: string): int {
   const byte = name == "fromCharCode"
   if (byte && t.nodes[id].kids.length == 2) {
     const arg = t.nodes[id].kids[1]
     if (t.nodes[arg].tag == tag.ENTRY) {
       t.nodes[id].target = builtin.CODES
-      expressions.infer(t, b, s, t.nodes[arg].kids[0], typekey.list(typekey.INT))
+      expressions.infer(t, b, s, t.nodes[arg].kids[0], typekey.list(t, typekey.INT))
       return typekey.STRING
     }
   }
   return apply(t, b, s, id, spelling, [typekey.INT], byte ? builtin.CHAR : builtin.FROM_POINT, typekey.STRING)
 }
 
-function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const args = ast.tail(t, id, 1)
   if (args.length != 2) {
-    return apply(t, b, s, id, "repeat", [layout.SHOWN, typekey.INT], builtin.REPEAT, typekey.list(""))
+    const empty = typekey.list(t, 0)
+    return apply(t, b, s, id, "repeat", [typekey.SHOWN, typekey.INT], builtin.REPEAT, empty)
   }
-  const want = expressions.shaped(expected, typekey.LIST)
-  const item = expressions.infer(t, b, s, args[0], want == "" ? "" : typekey.element(want))
+  const want = expressions.shaped(t, expected, typekey.LIST)
+  const item = expressions.infer(t, b, s, args[0], want == 0 ? 0 : typekey.element(t, want))
   expressions.infer(t, b, s, args[1], typekey.INT)
   t.nodes[id].target = builtin.REPEAT
-  return typekey.list(item)
+  return typekey.list(t, item)
 }
 
-function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, expected: string): string {
+function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, expected: int): int {
   const plain = doortable.find(t.doors, op)
   if (plain.name == "" || plain.own && !library(t, b, id)) {
-    return ""
+    return 0
   }
   b.needed.push(id)
   if (plain.gives == "job" || plain.takes.length == 1 && plain.takes[0] == "job") {
@@ -190,37 +191,38 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
   const count = t.nodes[id].kids.length - 1
   const row = count != plain.takes.length && timed.name != "" && count == timed.takes.length ? timed : plain
-  const gives = row.gives
+  const gives = typekey.id(t, b, row.gives)
   if (count == row.takes.length) {
-    apply(t, b, s, id, op, row.takes, "#" + row.name, gives)
+    const takes = typekey.ids(t, b, row.takes)
+    apply(t, b, s, id, op, takes, "#" + row.name, gives)
   } else {
-    let forms: string[][] = []
+    let forms: int[][] = []
     const space = op.slice(0, op.indexOf("."))
     if (inputs.listed(space)) {
       const own = bindings.found(b, op)
       const written = own >= 0 && t.nodes[own].tag == tag.FN
       const params = written ? t.nodes[t.nodes[own].kids[0]].kids : []
       if (bindings.namespace(t, space) == "" || written && params.length == count) {
-        return ""
+        return 0
       }
       if (written) {
-        let takes: string[] = []
+        let takes: int[] = []
         for (const param of params) {
           takes.push(t.nodes[param].ty)
         }
         forms.push(takes)
       }
     }
-    forms.push(plain.takes)
+    forms.push(typekey.ids(t, b, plain.takes))
     if (timed.name != "") {
-      forms.push(timed.takes)
+      forms.push(typekey.ids(t, b, timed.takes))
     }
     overloads.refuse(t, b, id, op, forms)
   }
   b.sources = b.sources | secrecy.origin(t.nodes[id].target)
-  if (t.floated.has(t.nodes[id].tok) && typekey.absent(gives)) {
+  if (t.floated.has(t.nodes[id].tok) && typekey.absent(t, gives)) {
     ast.convert(t, id, builtin.UNSET)
-    return typekey.base(gives)
+    return typekey.base(t, gives)
   }
   return gives
 }
@@ -236,22 +238,23 @@ function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
   return true
 }
 
-function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): string {
+function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): int {
   const options = keys == LIMITS ? "{ timeout: ms }" : keys == " env " ? "{ env: vars, confine: true }" : "{ timeout: ms, env: vars, confine: true }"
   const unnamed = row.env ? named(t, id) : -1
   if (unnamed >= 0) {
     diag.reject(t, b, unnamed, `write { command, ${options.slice(2, options.length)} here`)
-    return row.gives
+    return typekey.id(t, b, row.gives)
   }
   const args = ast.tail(t, id, 1)
   t.nodes[id].target = "#" + op
   if (args.length == 0 || args.length > 2) {
-    let longer = row.takes.slice(0, row.takes.length)
-    longer.push(options)
-    overloads.refuse(t, b, id, op, [row.takes, longer])
-    return row.gives
+    const takes = typekey.ids(t, b, row.takes)
+    let longer = takes.slice(0, takes.length)
+    longer.push(typekey.id(t, b, options))
+    overloads.refuse(t, b, id, op, [takes, longer])
+    return typekey.id(t, b, row.gives)
   }
-  expressions.infer(t, b, s, args[0], row.takes[0])
+  expressions.infer(t, b, s, args[0], typekey.id(t, b, row.takes[0]))
   if (args.length == 2) {
     const value = keys == " env " ? -1 : entry(t, args[1], LIMITS)
     const vars = row.env ? entry(t, args[1], " env ") : -1
@@ -260,7 +263,7 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     const plain = boxed < 0 || t.nodes[boxed].tag == tag.BOOL_LIT || t.nodes[boxed].tag == tag.NAME
     if (count == 0 || count != (value < 0 ? 0 : 1) + (vars < 0 ? 0 : 1) + (boxed < 0 ? 0 : 1) || !plain) {
       diag.reject(t, b, args[1], keys != " env " && entry(t, args[1], " limit ") >= 0 ? "write timeout: ms here: limit names no unit" : `write ${options} here`)
-      return row.gives
+      return typekey.id(t, b, row.gives)
     }
     const first = b.needed.length
     if (value >= 0) {
@@ -268,19 +271,20 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
       expressions.infer(t, b, s, value, typekey.INT)
       if (op == "shell.wait" && t.waits.has(t.nodes[id].tok)) {
         t.nodes[id].target = "#shell.wait.nullable"
-        return typekey.optional(row.gives)
+        const gives = typekey.id(t, b, row.gives)
+        return t.nulls[gives]
       }
     }
     if (vars >= 0) {
       const split = b.needed.length
-      expressions.infer(t, b, s, vars, typekey.map(typekey.STRING, typekey.STRING))
+      expressions.infer(t, b, s, vars, typekey.map(t, typekey.STRING, typekey.STRING))
       if (vars < value) { needs.order(b, first, split) }
     }
     if (boxed >= 0) {
       expressions.infer(t, b, s, boxed, typekey.BOOL)
     }
   }
-  return row.gives
+  return typekey.id(t, b, row.gives)
 }
 
 function named(mut t: schema.Tree, id: int): int {
@@ -315,8 +319,8 @@ function entry(t: schema.Tree, id: int, keys: string): int {
   return -1
 }
 
-function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: string, expected: string): string {
-  const form = typekey.form(ty)
+function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, ty: int, expected: int): int {
+  const form = t.forms[ty]
   if (name == "slice" && (form == typekey.STRING || form == typekey.LIST)) {
     return overloads.resolve(t, b, s, id, name, [typekey.INT, typekey.INT], 0, builtin.SLICE, ty)
   }
@@ -327,7 +331,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "indexOf":
       case "lastIndexOf":
       case "split":
-        const result = name == "split" ? typekey.list(typekey.STRING) : name.endsWith("Of") ? typekey.INT : typekey.BOOL
+        const result = name == "split" ? t.lists[typekey.STRING] : name.endsWith("Of") ? typekey.INT : typekey.BOOL
         return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.INT], 1, "#" + name, result)
       case "charAt":
       case "charCodeAt":
@@ -343,9 +347,9 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "trimEnd":
         return apply(t, b, s, id, name, [], name == "toLower" ? builtin.LOWER : "#" + name, typekey.STRING)
       case "at":
-        return apply(t, b, s, id, name, [typekey.INT], builtin.STRING_AT, typekey.optional(typekey.STRING))
+        return apply(t, b, s, id, name, [typekey.INT], builtin.STRING_AT, t.nulls[typekey.STRING])
       case "bytes":
-        return apply(t, b, s, id, name, [], builtin.BYTES, typekey.list(typekey.INT))
+        return apply(t, b, s, id, name, [], builtin.BYTES, typekey.list(t, typekey.INT))
       case "toFloat":
         return apply(t, b, s, id, name, [], builtin.TO_REAL, typekey.FLOAT)
       case "toNumber":
@@ -353,19 +357,19 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
   }
   if (form == typekey.LIST) {
-    const item = typekey.element(ty)
+    const item = typekey.element(t, ty)
     switch (name) {
       case "push":
         return lists.push(t, b, s, id, ty)
       case "pop":
       case "at":
-        return apply(t, b, s, id, name, name == "at" ? [typekey.INT] : [], "#" + name, typekey.optional(item))
+        return apply(t, b, s, id, name, name == "at" ? [typekey.INT] : [], "#" + name, t.nulls[item])
       case "reverse":
         return apply(t, b, s, id, name, [], builtin.REVERSE, ty)
       case "concat":
         return lists.concat(t, b, s, id, ty)
       case "join":
-        if (typekey.plain(b, item) != typekey.STRING) {
+        if (t.plains[item] != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
         }
         return overloads.resolve(t, b, s, id, name, [typekey.STRING], 0, builtin.JOIN, typekey.STRING)
@@ -380,22 +384,22 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
           t.nodes[callee].kids = [copy]
           ast.rename(t, callee, "sort")
         }
-        const order = typekey.plain(b, item)
+        const order = t.plains[item]
         if (ast.tail(t, id, 1).length == 0 && order != typekey.INT && order != typekey.BOOL && order != typekey.STRING) {
-          diag.reject(t, b, id, `pass ${name} a comparator (a, b) => int to order ${item} items`)
+          diag.reject(t, b, id, `pass ${name} a comparator (a, b) => int to order ${t.types[item]} items`)
         }
-        const compare = typekey.callable({ params: [item, item], result: typekey.INT, doors: [], failures: [] })
+        const compare = typekey.callable(t, b, { params: [item, item], result: typekey.INT, doors: [], failures: [] })
         return overloads.resolve(t, b, s, id, name, [compare], 0, builtin.SORT, ty)
       case "indexOf":
       case "includes":
-        if (!typekey.scalar(item) && typekey.plain(b, item) != typekey.STRING) {
-          diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${ty}`)
+        if (!typekey.scalar(item) && t.plains[item] != typekey.STRING) {
+          diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${t.types[ty]}`)
         }
         const position = name == "indexOf"
         return overloads.resolve(t, b, s, id, name, [item, typekey.INT], 1, position ? builtin.POSITION : builtin.CONTAINS, position ? typekey.INT : typekey.BOOL)
       case "map":
-        const want = expressions.shaped(expected, typekey.LIST)
-        return typekey.list(closures.each(t, b, s, id, builtin.MAP, item, want == "" ? "" : typekey.element(want)))
+        const want = expressions.shaped(t, expected, typekey.LIST)
+        return typekey.list(t, closures.each(t, b, s, id, builtin.MAP, item, want == 0 ? 0 : typekey.element(t, want)))
       case "reduce":
         return fold.method(t, b, s, id, item, expected)
       case "filter":
@@ -403,21 +407,21 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "some":
       case "every":
         closures.each(t, b, s, id, "#" + name, item, typekey.BOOL)
-        return name == "filter" ? ty : name == "find" ? typekey.optional(item) : typekey.BOOL
+        return name == "filter" ? ty : name == "find" ? t.nulls[item] : typekey.BOOL
     }
   }
   if (form == typekey.MAP) {
-    const keyType = typekey.key(ty)
+    const keyType = typekey.key(t, ty)
     switch (name) {
       case "get":
       case "has":
       case "delete":
-        return apply(t, b, s, id, name, [keyType], "#" + name, name == "get" ? typekey.optional(typekey.value(ty)) : name == "has" ? typekey.BOOL : typekey.VOID)
+        return apply(t, b, s, id, name, [keyType], "#" + name, name == "get" ? t.nulls[typekey.value(t, ty)] : name == "has" ? typekey.BOOL : typekey.VOID)
       case "set":
-        return apply(t, b, s, id, name, [keyType, typekey.value(ty)], builtin.SET, typekey.VOID)
+        return apply(t, b, s, id, name, [keyType, typekey.value(t, ty)], builtin.SET, typekey.VOID)
       case "keys":
       case "values":
-        return apply(t, b, s, id, name, [], "#" + name, typekey.list(name == "keys" ? keyType : typekey.value(ty)))
+        return apply(t, b, s, id, name, [], "#" + name, typekey.list(t, name == "keys" ? keyType : typekey.value(t, ty)))
       case "entries":
         if (t.nodes[id].target != builtin.ENTRIES) {
           diag.reject(t, b, id, "take a map's entries with for (const [key, value] of m)")
@@ -429,7 +433,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   return typekey.VOID
 }
 
-function apply(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: string[], target: string, result: string): string {
+function apply(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: int[], target: string, result: int): int {
   return overloads.resolve(t, b, s, id, name, wants, wants.length, target, result)
 }
 
@@ -439,7 +443,7 @@ function started(t: schema.Tree, s: schema.Scope, receiver: int): bool {
   return init >= 0 && t.nodes[init].target == "#shell.start"
 }
 
-function child(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
+function child(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): int {
   const args = ast.tail(t, id, 1)
   const tok = t.nodes[id].tok
   const until = name == "wait" && args.length == 1 && t.nodes[args[0]].kids.length == 1 ? entry(t, args[0], " until ") : -1
@@ -454,12 +458,12 @@ function child(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   t.nodes[id].kids = kids
   bindings.note(t, b)
-  const ty = door(t, b, s, id, "shell." + name, "")
+  const ty = door(t, b, s, id, "shell." + name, 0)
   if (until < 0) {
     return ty
   }
   t.nodes[id].target = "#shell.wait.nullable"
-  return typekey.optional(ty)
+  return t.nulls[ty]
 }
 
 function suffix(name: string): string {
@@ -483,38 +487,39 @@ function isReply(ty: string): bool {
   return ty == "network.Response" || ty == "network.Stream"
 }
 
-function handed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
+function handed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): int {
   if (t.nodes[id].kids.length != 2 || suffix(name) == "") {
-    return ""
+    return 0
   }
   const arg = t.nodes[id].kids[1]
   const kind = t.nodes[arg].tag
   if (name == "lines" || name == "next") {
     const decl = kind == tag.NAME ? scopes.local(t, s, ast.key(t, arg)) : -1
-    if (decl >= 0 ? !isReply(typekey.base(t.nodes[decl].ty)) : kind != tag.CALL && kind != tag.MEMBER && kind != tag.INDEX) {
-      return ""
+    if (decl >= 0 ? !isReply(t.types[typekey.base(t, t.nodes[decl].ty)]) : kind != tag.CALL && kind != tag.MEMBER && kind != tag.INDEX) {
+      return 0
     }
   }
-  const ty = expressions.infer(t, b, s, arg, "")
-  if (isReply(ty)) {
+  const ty = expressions.infer(t, b, s, arg, 0)
+  if (isReply(t.types[ty])) {
     return reply(t, b, id, arg, name, ty)
   }
   if (name == "lines") {
-    expressions.fit(t, b, arg, ty, "network.Request")
+    const request = typekey.id(t, b, "network.Request")
+    expressions.fit(t, b, arg, ty, request)
     return lowered(t, b, id, name, [arg])
   }
-  diag.reject(t, b, arg, name == "next" && ty == "network.Lines" ? "pass a let name or a mut parameter here" : "pass network." + name + " a network.Response or network.Stream")
+  diag.reject(t, b, arg, name == "next" && t.types[ty] == "network.Lines" ? "pass a let name or a mut parameter here" : "pass network." + name + " a network.Response or network.Stream")
   return typekey.VOID
 }
 
-function reply(mut t: schema.Tree, mut b: schema.Table, id: int, receiver: int, name: string, ty: string): string {
-  return lowered(t, b, id, (ty == "network.Stream" ? "stream" : "body") + suffix(name), [receiver])
+function reply(mut t: schema.Tree, mut b: schema.Table, id: int, receiver: int, name: string, ty: int): int {
+  return lowered(t, b, id, (t.types[ty] == "network.Stream" ? "stream" : "body") + suffix(name), [receiver])
 }
 
-function lowered(mut t: schema.Tree, mut b: schema.Table, id: int, helper: string, args: int[]): string {
-  const fn = bindings.found(b, typekey.named("network", helper))
+function lowered(mut t: schema.Tree, mut b: schema.Table, id: int, helper: string, args: int[]): int {
+  const fn = bindings.found(b, syntax.named("network", helper))
   if (fn < 0) {
-    return ""
+    return 0
   }
   const tok = t.nodes[id].tok
   let kids = [ast.add(t, tag.MEMBER, helper, tok, [ast.add(t, tag.NAME, "network", tok, t.emptyKids)])]
@@ -531,8 +536,9 @@ function lowered(mut t: schema.Tree, mut b: schema.Table, id: int, helper: strin
 
 function events(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const given = t.nodes[id].text
-  const want = typekey.qualify(t, b, id, s.module, given)
-  if (want == "" || jsonform.make(t, b, want) < 0) {
+  const made = typekey.qualify(t, b, id, s.module, given)
+  const want = t.types[made]
+  if (made == 0 || jsonform.make(t, b, want) < 0) {
     if (b.error == "") {
       diag.reject(t, b, id, "network.stream cannot read " + given)
     }
@@ -571,11 +577,11 @@ function typed(mut t: schema.Tree, mut b: schema.Table, id: int) {
   bindings.note(t, b)
 }
 
-function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
-  if (ty == "network.Lines") {
+function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {
+  if (t.types[ty] == "network.Lines") {
     typed(t, b, id)
   }
-  if (ty != "network.Stream") {
+  if (t.types[ty] != "network.Stream") {
     return ty
   }
   const iterated = t.nodes[id].kids[0]
@@ -586,17 +592,17 @@ function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): s
   return reply(t, b, call, iterated, "lines", ty)
 }
 
-function whole(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
+function whole(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): int {
   const sure = t.floated.has(t.nodes[id].tok)
-  return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.INT], 1, sure ? builtin.SURE : builtin.PARSE, sure ? typekey.INT : typekey.optional(typekey.INT))
+  return overloads.resolve(t, b, s, id, name, [typekey.STRING, typekey.INT], 1, sure ? builtin.SURE : builtin.PARSE, sure ? typekey.INT : t.nulls[typekey.INT])
 }
 
-function nan(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): string {
-  apply(t, b, s, id, name, [""], builtin.NAN, typekey.BOOL)
+function nan(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string): int {
+  apply(t, b, s, id, name, [0], builtin.NAN, typekey.BOOL)
   for (const arg of ast.tail(t, id, 1)) {
     const said = t.nodes[arg].ty
-    if (typekey.base(said) != typekey.INT && typekey.base(said) != typekey.FLOAT) {
-      diag.reject(t, b, arg, `give ${name} an int or a float, not ${said}`)
+    if (typekey.base(t, said) != typekey.INT && typekey.base(t, said) != typekey.FLOAT) {
+      diag.reject(t, b, arg, `give ${name} an int or a float, not ${t.types[said]}`)
     }
   }
   return typekey.BOOL

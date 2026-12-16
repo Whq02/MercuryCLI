@@ -6,7 +6,7 @@ function outside(t: schema.Tree, decl: int): string {
 
 function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
   const file = t.nodes[id].tag == tag.NAME ? s.module : bindings.home(t, s, t.nodes[id].kids[0])
-  const decl = file == "" ? -1 : bindings.found(b, typekey.named(file, t.nodes[id].text))
+  const decl = file == "" ? -1 : bindings.found(b, syntax.named(file, t.nodes[id].text))
   return decl >= 0 && t.nodes[decl].tag == tag.MEMORY ? decl : -1
 }
 
@@ -15,7 +15,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.MEMORY) {
       any = true
-      let seen: Map<string, bool> = new Map()
+      let seen: Map<int, bool> = new Map()
       if (callable(t, b, t.nodes[root].ty, seen)) {
         diag.reject(t, b, root, `keep plain data in ${t.nodes[root].text}: a top-level let holds no function`)
       }
@@ -32,25 +32,25 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   }
 }
 
-function callable(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<string, bool>): bool {
-  if (ty == "" || seen.has(ty)) {
+function callable(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, bool>): bool {
+  if (ty == 0 || seen.has(ty)) {
     return false
   }
   seen.set(ty, true)
-  const form = typekey.form(ty)
+  const form = t.forms[ty]
   if (form == typekey.FUNCTION) {
     return true
   }
   if (form == typekey.LIST) {
-    return callable(t, b, typekey.element(ty), seen)
+    return callable(t, b, typekey.element(t, ty), seen)
   }
   if (form == typekey.OPTIONAL) {
-    return callable(t, b, typekey.base(ty), seen)
+    return callable(t, b, typekey.base(t, ty), seen)
   }
   if (form == typekey.MAP) {
-    return callable(t, b, typekey.key(ty), seen) || callable(t, b, typekey.value(ty), seen)
+    return callable(t, b, typekey.key(t, ty), seen) || callable(t, b, typekey.value(t, ty), seen)
   }
-  const decl = b.symbols.get(ty)
+  const decl = b.symbols.get(t.types[ty])
   if (form != typekey.NAMED || decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
     return false
   }

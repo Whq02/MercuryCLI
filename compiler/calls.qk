@@ -1,7 +1,7 @@
-function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const before = b.wrote
   const known = methods.infer(t, b, s, id, expected)
-  if (known != "") {
+  if (known != 0) {
     if (before == b.wrote && b.error == "" && quiet(t.nodes[id].target)) {
       const named = t.nodes[id].kids[0]
       if (t.nodes[named].tag == tag.MEMBER) {
@@ -18,7 +18,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return closures.call(t, b, s, id)
     }
     diag.reject(t, b, callee, name + " takes no type argument")
-    return ""
+    return 0
   }
   let module = s.module
   let file = s.unit
@@ -31,60 +31,66 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (code != "") {
       return machine(t, b, s, id, code)
     }
-  } else if ((name == "max" || name == "min") && bindings.found(b, typekey.named(module, name)) < 0) {
+  } else if ((name == "max" || name == "min") && bindings.found(b, syntax.named(module, name)) < 0) {
     file = bindings.unit(t, "math")
     module = "math"
-  } else if (spelled("json", name) != name && name != "read" && name != "write" && bindings.found(b, typekey.named(module, name)) < 0) {
+  } else if (spelled("json", name) != name && name != "read" && name != "write" && bindings.found(b, syntax.named(module, name)) < 0) {
     file = bindings.unit(t, "json")
     module = "json"
     name = spelled(module, name)
   }
   if (module == "json" && (name == "parse" || name == "stringify")) {
-    const read = name == "parse" ? jsonform.call(t, b, s, id, expected) : jsonform.write(t, b, s, id)
-    if (read != "" || b.error != "") {
+    let read = 0
+    if (name == "parse") {
+      read = jsonform.call(t, b, s, id, expected)
+    } else {
+      const made = jsonform.write(t, b, s, id)
+      read = typekey.id(t, b, made)
+    }
+    if (read != 0 || b.error != "") {
       return read
     }
   }
   if (t.nodes[id].text != "" && module == "network" && name == "stream") {
     name = methods.events(t, b, s, id)
     if (name == "") {
-      return ""
+      return 0
     }
   } else if (t.nodes[id].text != "" && module != "json") {
-    diag.reject(t, b, callee, typekey.named(module, name) + " takes no type argument")
-    return ""
+    diag.reject(t, b, callee, syntax.named(module, name) + " takes no type argument")
+    return 0
   }
-  const found = name == t.nodes[callee].text ? bindings.global(t, b, callee, file, module) : bindings.symbol(t, b, callee, typekey.named(module, name))
+  const found = name == t.nodes[callee].text ? bindings.global(t, b, callee, file, module) : bindings.symbol(t, b, callee, syntax.named(module, name))
   const decl = found >= 0 && t.nodes[found].tag == tag.GENERIC ? specialize.call(t, b, s, id, found) : found
   if (decl < 0) {
-    return ""
+    return 0
   }
   if (t.nodes[decl].tag != tag.FN) {
-    diag.reject(t, b, callee, "call a function, " + typekey.named(module, name) + " is not one")
-    return ""
+    diag.reject(t, b, callee, "call a function, " + syntax.named(module, name) + " is not one")
+    return 0
   }
   if (name == "main" && entry.isMain(t, decl)) {
     diag.reject(t, b, callee, "call another function: nothing calls main")
-    return ""
+    return 0
   }
   const list = t.nodes[decl].kids[0]
   const params = t.nodes[list].kids
   const kids = t.nodes[id].kids
   if (kids.length - 1 != params.length) {
     const count = t.nodes[list].ref < 0 ? params.length : t.nodes[list].ref
-    const label = t.nodes[list].ref < 0 ? typekey.named(module, name) : name.slice(0, name.indexOf("["))
+    const label = t.nodes[list].ref < 0 ? syntax.named(module, name) : name.slice(0, name.indexOf("["))
     let spelled: string[] = []
     for (let i = 0; i < count; i += 1) {
       const param = params[i]
-      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + t.nodes[param].ty)
+      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + t.types[t.nodes[param].ty])
     }
     diag.reject(t, b, callee, "pass " + String(count) + (count == 1 ? " argument" : " arguments") + " to " + label + "(" + spelled.join(", ") + ")")
-    return ""
+    return 0
   }
   const top = s.top
   if (t.nodes[list].ref >= 0) {
     nested.arguments(t, b, s, id, list)
-    if (b.error != "") { s.top = top; return "" }
+    if (b.error != "") { s.top = top; return 0 }
   }
   lend(t, b, s, id, params, 0)
   s.top = top
@@ -136,12 +142,12 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
       ast.convert(t, t.nodes[arg].ref, builtin.SHARED)
     }
-    if (given == "" && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
+    if (given == 0 && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
       place.infer(t, s, arg)
     }
     const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
     if (given != t.nodes[param].ty && !lent) {
-      diag.reject(t, b, arg, "pass a let or mut " + t.nodes[param].ty + " to " + t.nodes[param].text)
+      diag.reject(t, b, arg, "pass a let or mut " + t.types[t.nodes[param].ty] + " to " + t.nodes[param].text)
     }
     for (let k = 0; k < at; k += 1) {
       if (t.nodes[params[k]].tag == tag.MUT_PARAM && t.nodes[t.nodes[id].kids[k + 1]].ref == t.nodes[arg].ref) {
@@ -199,13 +205,13 @@ function intrinsic(name: string): string {
   return ""
 }
 
-function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): string {
+function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, code: string): int {
   const callee = t.nodes[id].kids[0]
   const args = ast.tail(t, id, 1)
   if (code == builtin.LITERAL) {
     if (args.length != 1 || t.nodes[args[0]].tag != tag.STRING_LIT) {
       diag.reject(t, b, callee, "give literal one string literal")
-      return ""
+      return 0
     }
     expressions.infer(t, b, s, args[0], typekey.STRING)
     t.nodes[id].target = code
@@ -221,7 +227,7 @@ function machine(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   if (args.length != count) {
     diag.reject(t, b, callee, "give " + t.nodes[callee].text + " " + String(count) + " int arguments")
-    return ""
+    return 0
   }
   for (const arg of args) {
     expressions.infer(t, b, s, arg, typekey.INT)

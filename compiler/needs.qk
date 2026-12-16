@@ -73,7 +73,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
       if (kind == tag.TRY_STMT) {
         let inner = allowed
         for (const handler of ast.tail(t, id, 1)) {
-          for (const key of typekey.members(t.nodes[handler].ty)) {
+          for (const key of syntax.members(t.types[t.nodes[handler].ty])) {
             inner.set(key, true)
           }
         }
@@ -81,8 +81,8 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
       } else if (kind == tag.UNARY) {
         scan(t, b, fn, allowed, body, i + 1, true)
       } else if (fn >= 0) {
-        const sig = typekey.signature(t.nodes[id].ty)
-        scan(t, b, id, permits(sig.doors, sig.failures), body, i + 1, false)
+        const sig = t.sigs[t.outer[t.nodes[id].ty]]
+        scan(t, b, id, permits(sig.doors, typekey.texts(t, sig.failures)), body, i + 1, false)
       }
     } else if (kind == tag.UNARY && t.nodes[id].text == "spawn") {
       const call = t.nodes[id].kids[0]
@@ -95,7 +95,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
     } else if (kind == tag.CALL) {
       inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
     } else if (!caught) {
-      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? typekey.members(t.nodes[id].ty) : jobtypes.failures(t.nodes[t.nodes[id].kids[0]].ty))
+      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? syntax.members(t.types[t.nodes[id].ty]) : jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]))
     }
   }
 }
@@ -167,7 +167,7 @@ function failures(t: schema.Tree, fn: int): string[] {
     }
   }
   for (const failed of ast.tail(t, fn, 4)) {
-    const key = t.nodes[failed].ty
+    const key = t.types[t.nodes[failed].ty]
     found.push(key)
     if (key == "shell.NotStarted") {
       shellDoor = false
@@ -198,9 +198,9 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   let opened: string[] = []
   let raised: string[] = []
   if (!direct) {
-    const sig = typekey.signature(t.nodes[t.nodes[id].kids[0]].ty)
+    const sig = t.sigs[t.outer[t.nodes[t.nodes[id].kids[0]].ty]]
     opened = sig.doors
-    raised = sig.failures
+    raised = typekey.texts(t, sig.failures)
   } else if (callee >= 0) {
     opened = uses(t, callee)
   } else if (called.name != "") {
@@ -268,7 +268,7 @@ function effects(mut t: schema.Tree, mut b: schema.Table, start: int): typekey.S
       failures.push(key)
     }
   }
-  return { params: [], result: "", doors: typekey.sorted(doors), failures: typekey.sorted(failures) }
+  return { params: [], result: 0, doors: syntax.sorted(doors), failures: typekey.ids(t, b, syntax.sorted(failures)) }
 }
 
 function runtime(t: schema.Tree, id: int): bool {

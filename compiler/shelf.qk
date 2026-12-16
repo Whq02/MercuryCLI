@@ -209,7 +209,7 @@ function section(mut bytes: int[], mut words: Map<string, int>, target: schema.T
     if (t.nodes[root].tag == tag.TYPE_DECL) {
       const variants = ast.typeDeclArms(t, root)
       for (let k = 0; k < variants.length; k += 1) {
-        arms.set(variants[k], typekey.named(bindings.moduleOf(t, root), t.nodes[root].text))
+        arms.set(variants[k], syntax.named(bindings.moduleOf(t, root), t.nodes[root].text))
         order.set(variants[k], k)
       }
     }

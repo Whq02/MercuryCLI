@@ -2,13 +2,13 @@ const WORD = "arena"
 const RUNTIME = "rt_arena"
 const SHAPE = "put arena before a call of a named function, as in arena build(x)"
 
-function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
   const call = t.nodes[id].kids[0]
   if (t.nodes[call].tag != tag.CALL) {
     diag.reject(t, b, id, SHAPE)
-    return ""
+    return 0
   }
-  const ty = expressions.infer(t, b, s, call, "")
+  const ty = expressions.infer(t, b, s, call, 0)
   const fn = t.nodes[call].ref
   if (fn < 0 || t.nodes[fn].tag != tag.FN) {
     diag.reject(t, b, call, SHAPE)
@@ -97,7 +97,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.drop(p)
   ilist.heap(p)
   emitexpr.value(t, b, p, call)
-  ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
+  ilist.number(p, typekey.heap(t, t.nodes[call].ty) ? 1 : 0)
   ilist.call(p, "rt_arena.close", 3)
 }
 

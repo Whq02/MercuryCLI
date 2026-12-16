@@ -1,41 +1,252 @@
-const INT = "int"
-const FLOAT = "float"
-const BOOL = "bool"
-const STRING = "string"
-const NONE = "null"
-const VOID = "void"
-const LIST = "list"
-const MAP = "map"
-const OPTIONAL = "optional"
-const NAMED = "named"
-const FUNCTION = "function"
-const SPACE = 32
-const LEFT = 40
-const RIGHT = 41
-const COMMA = 44
-const LESS = 60
-const EQUALS = 61
-const MORE = 62
-const CLOSE = 93
-const BAR = 124
-const BRACE = 123
-const SHUT = 125
-const QUOTE = 34
-const ESCAPE = 92
-const ELL = 108
+const INT = 1
+const FLOAT = 2
+const BOOL = 3
+const STRING = 4
+const NONE = 5
+const VOID = 6
+const SHOWN = 7
+const LIST = -1
+const MAP = -2
+const OPTIONAL = -3
+const NAMED = -4
+const FUNCTION = -5
+const JOB = -6
 
-type Signature = { params: string[], result: string, doors: string[], failures: string[] }
+type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 
-function resolve(mut t: schema.Tree, mut b: schema.Table, id: int, module: string): string {
-  if (t.nodes[id].tag == tag.KIND_TYPE) {
+function open(mut t: schema.Tree) {
+  for (const name of ["", syntax.INT, syntax.FLOAT, syntax.BOOL, syntax.STRING, syntax.NONE, syntax.VOID, layout.SHOWN]) {
+    const made = t.types.length
+    t.types.push(name)
+    t.typeIds.set(name, made)
+    t.forms.push(made == 0 || made == SHOWN ? NAMED : made)
+    t.inner.push(-1)
+    t.outer.push(-1)
+    t.plains.push(made)
+    t.lists.push(-1)
+    t.nulls.push(made)
+  }
+  for (let i = 0; i <= SHOWN; i += 1) {
+    if (i != NONE) {
+      t.nulls[i] = add(t, syntax.optional(t.types[i]), i == 0 ? NAMED : OPTIONAL, i == 0 ? -1 : i, -1, -1)
+    }
+  }
+  list(t, STRING)
+}
+
+function add(mut t: schema.Tree, name: string, form: int, inner: int, outer: int, plain: int): int {
+  const made = t.types.length
+  t.types.push(name)
+  t.typeIds.set(name, made)
+  t.forms.push(form)
+  t.inner.push(inner)
+  t.outer.push(outer)
+  t.plains.push(plain < 0 ? made : plain)
+  t.lists.push(-1)
+  t.nulls.push(made)
+  if (form == LIST && syntax.list(t.types[inner]) == name) {
+    t.lists[inner] = made
+  }
+  if (form != OPTIONAL) {
+    t.nulls[made] = add(t, syntax.optional(name), name == "" ? NAMED : OPTIONAL, name == "" ? -1 : made, -1, -1)
+  }
+  return made
+}
+
+function id(mut t: schema.Tree, b: schema.Table, name: string): int {
+  const known = t.typeIds.get(name)
+  if (known != null) {
+    return known
+  }
+  const shape = syntax.form(name)
+  if (shape == syntax.LIST) {
+    const item = id(t, b, syntax.element(name))
+    const made = list(t, item)
+    return t.types[made] == name ? made : add(t, name, LIST, item, -1, -1)
+  }
+  if (shape == syntax.MAP) {
+    const keyed = id(t, b, syntax.key(name))
+    const held = id(t, b, syntax.value(name))
+    const made = map(t, keyed, held)
+    return t.types[made] == name ? made : add(t, name, MAP, keyed, held, -1)
+  }
+  if (shape == syntax.OPTIONAL) {
+    const present = id(t, b, syntax.base(name))
+    const made = t.nulls[present]
+    return t.types[made] == name ? made : add(t, name, OPTIONAL, present, -1, -1)
+  }
+  if (shape == syntax.FUNCTION) {
+    const sig = syntax.signature(name)
+    let found: Signature = { params: [], result: id(t, b, sig.result), doors: sig.doors, failures: [] }
+    for (const param of sig.params) {
+      found.params.push(id(t, b, param))
+    }
+    for (const failure of sig.failures) {
+      found.failures.push(id(t, b, failure))
+    }
+    t.sigs.push(found)
+    return add(t, name, FUNCTION, -1, t.sigs.length - 1, -1)
+  }
+  return add(t, name, shape == "job" ? JOB : NAMED, -1, -1, syntax.quoted(name) || b.labels.has(name) ? STRING : -1)
+}
+
+function ids(mut t: schema.Tree, b: schema.Table, names: string[]): int[] {
+  let found: int[] = []
+  for (const name of names) {
+    found.push(id(t, b, name))
+  }
+  return found
+}
+
+function texts(t: schema.Tree, xs: int[]): string[] {
+  let found: string[] = []
+  for (const x of xs) {
+    found.push(t.types[x])
+  }
+  return found
+}
+
+function find(t: schema.Tree, name: string): int {
+  const known = t.typeIds.get(name)
+  return known == null ? -1 : known
+}
+
+function base(t: schema.Tree, x: int): int {
+  return t.forms[x] == OPTIONAL ? t.inner[x] : x
+}
+
+function element(t: schema.Tree, x: int): int {
+  return t.forms[x] == LIST ? t.inner[x] : -1
+}
+
+function key(t: schema.Tree, x: int): int {
+  return t.forms[x] == MAP ? t.inner[x] : -1
+}
+
+function value(t: schema.Tree, x: int): int {
+  return t.forms[x] == MAP ? t.outer[x] : -1
+}
+
+function list(mut t: schema.Tree, x: int): int {
+  const made = t.lists[x]
+  return made >= 0 ? made : add(t, syntax.list(t.types[x]), LIST, x, -1, -1)
+}
+
+function map(mut t: schema.Tree, keyed: int, held: int): int {
+  const name = syntax.map(t.types[keyed], t.types[held])
+  const known = t.typeIds.get(name)
+  return known != null ? known : add(t, name, MAP, keyed, held, -1)
+}
+
+function callable(mut t: schema.Tree, b: schema.Table, sig: Signature): int {
+  let params: string[] = []
+  for (const param of sig.params) {
+    params.push(t.types[param])
+  }
+  let failed: string[] = []
+  for (const failure of sig.failures) {
+    failed.push(t.types[failure])
+  }
+  return id(t, b, syntax.callable({ params: params, result: t.types[sig.result], doors: sig.doors, failures: failed }))
+}
+
+function scalar(x: int): bool {
+  return x == INT || x == BOOL || x == FLOAT
+}
+
+function heap(t: schema.Tree, x: int): bool {
+  return t.forms[x] != JOB && !scalar(x) && x != NONE && x != VOID
+}
+
+function absent(t: schema.Tree, x: int): bool {
+  return t.forms[x] == OPTIONAL
+}
+
+function primitive(x: int): bool {
+  return x >= INT && x <= VOID
+}
+
+function quoted(t: schema.Tree, x: int): bool {
+  return syntax.quoted(t.types[x])
+}
+
+function labels(t: schema.Tree, b: schema.Table, x: int): string[] {
+  return spelled(t, b, t.types[x])
+}
+
+function spelled(t: schema.Tree, b: schema.Table, ty: string): string[] {
+  let found: string[] = []
+  if (syntax.quoted(ty)) {
+    let text = ""
+    let run = 1
+    let i = 1
+    while (i < ty.length) {
+      const c = ty.charCodeAt(i)
+      if (c == syntax.ESCAPE) {
+        text = text + ty.slice(run, i)
+        run = i + 1
+        i += 2
+      } else if (c == syntax.QUOTE) {
+        found.push(text + ty.slice(run, i))
+        text = ""
+        i += 3
+        run = i
+      } else {
+        i += 1
+      }
+    }
+    return found
+  }
+  const decl = b.labels.get(ty)
+  if (decl != null) {
+    for (const arm of ast.typeDeclArms(t, decl)) {
+      found.push(t.nodes[arm].text)
+    }
+  }
+  return found
+}
+
+function allows(t: schema.Tree, b: schema.Table, x: int, label: string): bool {
+  for (const each of labels(t, b, x)) {
+    if (each == label) {
+      return true
+    }
+  }
+  return false
+}
+
+function within(t: schema.Tree, b: schema.Table, x: int, want: int): bool {
+  const have = labels(t, b, x)
+  for (const each of have) {
+    if (!allows(t, b, want, each)) {
+      return false
+    }
+  }
+  return have.length > 0
+}
+
+function joined(mut t: schema.Tree, b: schema.Table, one: int, other: int): int {
+  let texts = labels(t, b, one)
+  for (const text of labels(t, b, other)) {
+    texts.push(text)
+  }
+  return labelled(t, b, texts)
+}
+
+function labelled(mut t: schema.Tree, b: schema.Table, texts: string[]): int {
+  return id(t, b, syntax.labelled(texts))
+}
+
+function resolve(mut t: schema.Tree, mut b: schema.Table, node: int, module: string): int {
+  if (t.nodes[node].tag == tag.KIND_TYPE) {
     return STRING
   }
-  return qualify(t, b, id, module, t.nodes[id].text)
+  return qualify(t, b, node, module, t.nodes[node].text)
 }
 
 function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling: string): string {
   const dot = spelling.indexOf(".")
-  const written = dot < 0 ? named(module, spelling) : spelling
+  const written = dot < 0 ? syntax.named(module, spelling) : spelling
   if (b.symbols.has(written)) {
     return written
   }
@@ -57,7 +268,7 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   }
   const listed = known(dot < 0 ? "" : spelling.slice(0, dot), name)
   if (listed == spelling) {
-    const fault = named("faults", name)
+    const fault = syntax.named("faults", name)
     return b.symbols.has(fault) ? fault : spelling
   }
   if (dot < 0 && listed != "") {
@@ -65,8 +276,8 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   }
   if (dot < 0) {
     for (const source of t.files) {
-      if (source.name.startsWith("rt_") && b.symbols.has(named(source.name, spelling))) {
-        return named(source.name, spelling)
+      if (source.name.startsWith("rt_") && b.symbols.has(syntax.named(source.name, spelling))) {
+        return syntax.named(source.name, spelling)
       }
     }
   }
@@ -74,14 +285,14 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
     return "rt_fileops.Entry"
   }
   if (spelling == "secrets.Exposed" || spelling == "secrets.Denied") {
-    return named("rt_secrets", spelling.slice(dot + 1, spelling.length))
+    return syntax.named("rt_secrets", spelling.slice(dot + 1, spelling.length))
   }
   return written
 }
 
 function failures(b: schema.Table, module: string, spelling: string): string[] {
   const read = family(spelling)
-  return read.length > 1 && !b.symbols.has(named(module, spelling)) ? read : [spelling]
+  return read.length > 1 && !b.symbols.has(syntax.named(module, spelling)) ? read : [spelling]
 }
 
 function family(word: string): string[] {
@@ -122,86 +333,87 @@ function doors(): string[] {
   return ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "network.Untrusted", "network.Taken", "network.Status", "shell.TimedOut", "shell.NotStarted", "shell.Closed", "json.BadJson", "json.Mismatch", "models.ModelError"]
 }
 
-function qualify(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
-  const shape = form(spelling)
-  if (shape == LIST) {
-    const item = qualify(t, b, id, module, element(spelling))
-    return item == "" ? "" : list(item)
+function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: string, spelling: string): int {
+  const shape = syntax.form(spelling)
+  if (shape == syntax.LIST) {
+    const item = qualify(t, b, node, module, syntax.element(spelling))
+    return item == 0 ? 0 : list(t, item)
   }
-  if (shape == OPTIONAL) {
-    const present = qualify(t, b, id, module, base(spelling))
-    return present == "" ? "" : optional(present)
+  if (shape == syntax.OPTIONAL) {
+    const present = qualify(t, b, node, module, syntax.base(spelling))
+    return present == 0 ? 0 : t.nulls[present]
   }
-  if (shape == MAP) {
-    const spelled = key(spelling)
-    const keyed = form(spelled) == NAMED ? qualify(t, b, id, module, spelled) : spelled
-    if (keyed != INT && keyed != STRING && keyed != "" && plain(b, keyed) != STRING) {
-      diag.reject(t, b, id, "key the Map by string, int or a label type")
-      return ""
+  if (shape == syntax.MAP) {
+    const spelled = syntax.key(spelling)
+    const keyed = syntax.form(spelled) == syntax.NAMED ? qualify(t, b, node, module, spelled) : id(t, b, spelled)
+    if (keyed != INT && keyed != STRING && keyed != 0 && t.plains[keyed] != STRING) {
+      diag.reject(t, b, node, "key the Map by string, int or a label type")
+      return 0
     }
-    const held = qualify(t, b, id, module, value(spelling))
-    return keyed == "" || held == "" ? "" : map(keyed, held)
+    const held = qualify(t, b, node, module, syntax.value(spelling))
+    return keyed == 0 || held == 0 ? 0 : map(t, keyed, held)
   }
-  if (shape == VOID) {
-    diag.reject(t, b, id, "remove void: it names no type")
-    return ""
+  if (shape == syntax.VOID) {
+    diag.reject(t, b, node, "remove void: it names no type")
+    return 0
   }
-  if (shape == FUNCTION) {
-    let sig = signature(spelling)
-    for (let i = 0; i < sig.params.length; i += 1) {
-      sig.params[i] = qualify(t, b, id, module, sig.params[i])
+  if (shape == syntax.FUNCTION) {
+    const spelled = syntax.signature(spelling)
+    let sig: Signature = { params: [], result: VOID, doors: spelled.doors, failures: [] }
+    for (const param of spelled.params) {
+      sig.params.push(qualify(t, b, node, module, param))
     }
-    if (sig.result != VOID) {
-      sig.result = qualify(t, b, id, module, sig.result)
+    if (spelled.result != syntax.VOID) {
+      sig.result = qualify(t, b, node, module, spelled.result)
     }
-    let failed: string[] = []
-    for (const spelled of sig.failures) {
-      for (const member of failnames.read(t, b, module, spelled)) {
-        failed.push(qualify(t, b, id, module, member))
+    for (const failure of spelled.failures) {
+      for (const member of failnames.read(t, b, module, failure)) {
+        sig.failures.push(qualify(t, b, node, module, member))
       }
     }
-    sig.failures = failed
-    return b.error == "" ? callable(sig) : ""
+    return b.error == "" ? callable(t, b, sig) : 0
   }
   if (shape == "job") {
-    const held = qualify(t, b, id, module, jobtypes.result(spelling))
+    const held = qualify(t, b, node, module, jobtypes.result(spelling))
     let failed: string[] = []
     for (const spelled of jobtypes.failures(spelling)) {
       for (const member of failnames.read(t, b, module, spelled)) {
-        failed.push(qualify(t, b, id, module, member))
+        const made = qualify(t, b, node, module, member)
+        failed.push(t.types[made])
       }
     }
-    return held == "" || b.error != "" ? "" : jobtypes.OPEN + held + (failed.length == 0 ? "" : jobtypes.FAILS + sorted(failed).join(jobtypes.OR)) + ">"
+    return held == 0 || b.error != "" ? 0 : id(t, b, jobtypes.OPEN + t.types[held] + (failed.length == 0 ? "" : jobtypes.FAILS + syntax.sorted(failed).join(jobtypes.OR)) + ">")
   }
-  if (shape != NAMED || quoted(spelling)) {
-    return spelling
+  if (shape != syntax.NAMED || syntax.quoted(spelling)) {
+    return id(t, b, spelling)
   }
-  if (spelling.charCodeAt(spelling.length - 1) == QUOTE) {
-    return member(t, b, id, module, spelling)
+  if (spelling.charCodeAt(spelling.length - 1) == syntax.QUOTE) {
+    return member(t, b, node, module, spelling)
   }
-  if (spelling.charCodeAt(0) == BRACE) {
-    return b.symbols.has(spelling) ? spelling : record(t, b, id, module, spelling)
+  if (spelling.charCodeAt(0) == syntax.BRACE) {
+    return b.symbols.has(spelling) ? id(t, b, spelling) : record(t, b, node, module, spelling)
   }
-  const qualified = spelling == "Output" && !b.symbols.has(named(module, spelling)) && shelled(t, id) ? "shell.Output" : qualifiedName(t, b, module, spelling)
+  const qualified = spelling == "Output" && !b.symbols.has(syntax.named(module, spelling)) && shelled(t, node) ? "shell.Output" : qualifiedName(t, b, module, spelling)
   if (spelling == "Duration" && !b.symbols.has(qualified)) {
     return INT
   }
-  const decl = bindings.symbol(t, b, id, qualified)
+  const decl = bindings.symbol(t, b, node, qualified)
   if (decl < 0) {
-    return ""
+    return 0
   }
   if (t.nodes[decl].tag != tag.TYPE_DECL) {
-    diag.reject(t, b, id, `write a type here: ${qualified} is not one`)
-    return ""
+    diag.reject(t, b, node, `write a type here: ${qualified} is not one`)
+    return 0
   }
-  return ast.typeDeclNullable(t, decl) ? optional(qualified) : qualified
+  const made = id(t, b, qualified)
+  return ast.typeDeclNullable(t, decl) ? t.nulls[made] : made
 }
 
-function record(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+function record(mut t: schema.Tree, mut b: schema.Table, node: int, module: string, spelling: string): int {
   const decl = parseInt(spelling.slice(1, spelling.length - 1))
   if (decl == null || decl < 0 || decl >= t.nodes.length || t.nodes[decl].tag != tag.TYPE_DECL) {
-    diag.reject(t, b, id, "give the record a declared type here")
-    return ""
+    diag.reject(t, b, node, "give the record a declared type here")
+    return 0
   }
   const arm = ast.typeDeclArms(t, decl)[0]
   const fields = t.nodes[arm].kids
@@ -210,189 +422,68 @@ function record(mut t: schema.Tree, mut b: schema.Table, id: int, module: string
   for (const field of fields) {
     const typeNode = t.nodes[field].kids[0]
     const ty = resolve(t, b, typeNode, module)
-    if (ty == "") {
-      return ""
+    if (ty == 0) {
+      return 0
     }
     t.nodes[field].ty = ty
-    parts.push(t.nodes[field].text + ":" + (t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : ty))
+    parts.push(t.nodes[field].text + ":" + (t.nodes[typeNode].tag == tag.KIND_TYPE ? syntax.quote(t.nodes[typeNode].text) : t.types[ty]))
   }
-  const key = "{" + sorted(parts).join(",") + "}"
+  const key = "{" + syntax.sorted(parts).join(",") + "}"
+  const made = id(t, b, key)
   if (!b.symbols.has(key)) {
     bindings.declare(t, b, key, decl)
-    t.nodes[decl].ty = key
-    t.nodes[arm].ty = key
+    t.nodes[decl].ty = made
+    t.nodes[arm].ty = made
   }
-  return key
+  return made
 }
 
-function member(mut t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+function member(mut t: schema.Tree, mut b: schema.Table, node: int, module: string, spelling: string): int {
   const dot = spelling.indexOf(".\"")
-  const owner = qualify(t, b, id, module, spelling.slice(0, dot))
-  const name = labels(t, b, spelling.slice(dot + 1, spelling.length))[0]
-  const decl = bindings.found(b, owner)
+  const owner = qualify(t, b, node, module, spelling.slice(0, dot))
+  const name = spelled(t, b, spelling.slice(dot + 1, spelling.length))[0]
+  const decl = bindings.found(b, t.types[owner])
   if (decl < 0) {
-    diag.reject(t, b, id, `${owner} has no field ${name}`)
-    return ""
+    diag.reject(t, b, node, `${t.types[owner]} has no field ${name}`)
+    return 0
   }
-  let types: string[] = []
+  let types: int[] = []
   let texts: string[] = []
   let plain = false
   for (const arm of ast.typeDeclArms(t, decl)) {
     const field = records.find(t, t.nodes[arm].kids, name)
     if (field < 0) {
-      diag.reject(t, b, id, `${owner} has no field ${name}`)
-      return ""
+      diag.reject(t, b, node, `${t.types[owner]} has no field ${name}`)
+      return 0
     }
     const typeNode = t.nodes[field].kids[0]
-    let ty = t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : t.nodes[field].ty
-    if (ty == "") {
+    let ty = t.nodes[typeNode].tag == tag.KIND_TYPE ? id(t, b, syntax.quote(t.nodes[typeNode].text)) : t.nodes[field].ty
+    if (ty == 0) {
       t.nodes[field].ty = VOID
       ty = resolve(t, b, typeNode, bindings.moduleOf(t, decl))
       t.nodes[field].ty = ty
     }
     if (ty == VOID) {
-      diag.reject(t, b, id, `give ${name} a type that does not name itself`)
-      return ""
+      diag.reject(t, b, node, `give ${name} a type that does not name itself`)
+      return 0
     }
     const own = labels(t, b, ty)
     plain = plain || own.length == 0
-    types.push(ty)
+    if (types.length == 0 || types[0] != ty) {
+      types.push(ty)
+    }
     for (const text of own) {
       texts.push(text)
     }
   }
-  if (sorted(types).length == 1) {
+  if (types.length == 1) {
     return types[0]
   }
   if (plain) {
-    diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
-    return ""
+    diag.reject(t, b, node, `give ${name} one type in every arm of ${t.types[owner]}`)
+    return 0
   }
-  return labelled(texts)
-}
-
-function members(key: string): string[] {
-  return key == "" ? [] : key.split(" or ")
-}
-
-function signature(key: string): Signature {
-  let found: Signature = { params: [], result: "", doors: [], failures: [] }
-  let depth = 0
-  let part = 0
-  let start = 2
-  for (let i = 2; i < key.length; i += 1) {
-    const c = key.charCodeAt(i)
-    if (c == QUOTE) {
-      i = closing(key, i)
-    } else if (c == LEFT || c == LESS || c == BRACE) {
-      depth += 1
-    } else if (depth > 0) {
-      if (c == RIGHT || c == SHUT || (c == MORE && key.charCodeAt(i - 1) != EQUALS)) {
-        depth -= 1
-      }
-    } else {
-      const mark = c == SPACE ? word(key, i) : 0
-      if (mark > 0 || c == RIGHT || (c == COMMA && part != 1)) {
-        const piece = key.slice(start, i)
-        if (part == 1) {
-          found.result = piece
-        } else if (part == 2) {
-          found.doors.push(piece)
-        } else if (part == 3) {
-          found.failures.push(piece)
-        } else if (piece.length > 0) {
-          found.params.push(piece)
-        }
-        if (mark > 0) {
-          part = mark
-          i += mark + 3
-        } else if (part == 0 && c == RIGHT) {
-          part = 1
-          i += 2
-        }
-        start = i + 1
-      }
-    }
-  }
-  return found
-}
-
-function word(key: string, at: int): int {
-  if (key.slice(at, at + 6) == " uses ") {
-    return 2
-  }
-  return key.slice(at, at + 7) == " fails " ? 3 : 0
-}
-
-function closing(key: string, at: int): int {
-  let i = at + 1
-  while (key.charCodeAt(i) != QUOTE) {
-    i += key.charCodeAt(i) == ESCAPE ? 2 : 1
-  }
-  return i
-}
-
-function callable(sig: Signature): string {
-  let key = `((${sig.params.join(",")})=>${sig.result}`
-  if (sig.doors.length > 0) {
-    key = `${key} uses ${sorted(sig.doors).join(",")}`
-  }
-  if (sig.failures.length > 0) {
-    key = `${key} fails ${sorted(sig.failures).join(",")}`
-  }
-  return key + ")"
-}
-
-function sorted(items: string[]): string[] {
-  let out: string[] = []
-  for (const item of items) {
-    let i = out.length
-    while (i > 0 && out[i - 1] > item) {
-      i -= 1
-    }
-    if (i == 0 || out[i - 1] != item) {
-      out.push(item)
-      for (let j = out.length - 1; j > i; j -= 1) {
-        out[j] = out[j - 1]
-      }
-      out[i] = item
-    }
-  }
-  return out
-}
-
-function base(name: string): string {
-  return absent(name) ? name.slice(0, name.length - 5) : name
-}
-
-function element(name: string): string {
-  const n = name.length
-  return name.charCodeAt(n - 3) == RIGHT ? name.slice(1, n - 3) : name.slice(0, n - 2)
-}
-
-function key(name: string): string {
-  return name.slice(4, name.indexOf(","))
-}
-
-function value(name: string): string {
-  return name.slice(name.indexOf(",") + 1, name.length - 1)
-}
-
-function label(name: string): string {
-  const present = base(name)
-  const shape = form(present)
-  return shape == NAMED ? present.slice(present.indexOf(".") + 1, present.length) : shape
-}
-
-function heap(name: string): bool {
-  if (name.startsWith("Job<") && name.charCodeAt(name.length - 1) == MORE) {
-    return false
-  }
-  return !scalar(name) && name != NONE && name != VOID
-}
-
-function scalar(name: string): bool {
-  return name == INT || name == BOOL || name == FLOAT
+  return labelled(t, b, texts)
 }
 
 function shelled(t: schema.Tree, id: int): bool {
@@ -410,148 +501,6 @@ function shelled(t: schema.Tree, id: int): bool {
     }
   }
   return false
-}
-
-function named(module: string, name: string): string {
-  return module + "." + name
-}
-
-function indexed(name: string, field: string): string {
-  return name + "." + quote(field)
-}
-
-function optional(name: string): string {
-  return absent(name) || (name.length == 4 && name == NONE) ? name : name + "|null"
-}
-
-function list(name: string): string {
-  return absent(name) ? "(" + name + ")[]" : name + "[]"
-}
-
-function map(keyType: string, valueType: string): string {
-  return "Map<" + keyType + "," + valueType + ">"
-}
-
-function form(name: string): string {
-  const n = name.length
-  if (n > 2) {
-    const last = name.charCodeAt(n - 1)
-    if (last == CLOSE) {
-      return LIST
-    }
-    if (last == MORE) {
-      return name.startsWith("Map<") ? MAP : name.startsWith("Job<") ? "job" : NAMED
-    }
-    if (last == RIGHT) {
-      return FUNCTION
-    }
-    if (absent(name)) {
-      return OPTIONAL
-    }
-  }
-  return primitive(name) ? name : NAMED
-}
-
-function absent(name: string): bool {
-  const n = name.length
-  return n > 5 && name.charCodeAt(n - 5) == BAR && name.charCodeAt(n - 1) == ELL
-}
-
-function primitive(name: string): bool {
-  return name == INT || name == STRING || name == BOOL || name == FLOAT || name == NONE || name == VOID
-}
-
-function labelledType(b: schema.Table, ty: string): int {
-  const decl = b.labels.get(ty)
-  return decl == null ? -1 : decl
-}
-
-function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
-  let found: string[] = []
-  if (quoted(ty)) {
-    let text = ""
-    let run = 1
-    let i = 1
-    while (i < ty.length) {
-      const c = ty.charCodeAt(i)
-      if (c == ESCAPE) {
-        text = text + ty.slice(run, i)
-        run = i + 1
-        i += 2
-      } else if (c == QUOTE) {
-        found.push(text + ty.slice(run, i))
-        text = ""
-        i += 3
-        run = i
-      } else {
-        i += 1
-      }
-    }
-    return found
-  }
-  const decl = labelledType(b, ty)
-  if (decl >= 0) {
-    for (const arm of ast.typeDeclArms(t, decl)) {
-      found.push(t.nodes[arm].text)
-    }
-  }
-  return found
-}
-
-function plain(b: schema.Table, ty: string): string {
-  return quoted(ty) || b.labels.size > 0 && !primitive(ty) && labelledType(b, ty) >= 0 ? STRING : ty
-}
-
-function allows(t: schema.Tree, b: schema.Table, ty: string, label: string): bool {
-  for (const each of labels(t, b, ty)) {
-    if (each == label) {
-      return true
-    }
-  }
-  return false
-}
-
-function within(t: schema.Tree, b: schema.Table, ty: string, want: string): bool {
-  const have = labels(t, b, ty)
-  for (const each of have) {
-    if (!allows(t, b, want, each)) {
-      return false
-    }
-  }
-  return have.length > 0
-}
-
-function joined(t: schema.Tree, b: schema.Table, one: string, other: string): string {
-  let texts = labels(t, b, one)
-  for (const text of labels(t, b, other)) {
-    texts.push(text)
-  }
-  return labelled(texts)
-}
-
-function labelled(texts: string[]): string {
-  let parts: string[] = []
-  for (const text of texts) {
-    parts.push(quote(text))
-  }
-  return sorted(parts).join("|")
-}
-
-function quoted(ty: string): bool {
-  return ty.length > 1 && ty.charCodeAt(0) == QUOTE && ty.charCodeAt(ty.length - 1) == QUOTE
-}
-
-function quote(text: string): string {
-  let out = "\""
-  let run = 0
-  for (let i = 0; i < text.length; i += 1) {
-    const c = text.charCodeAt(i)
-    if (c == QUOTE || c == ESCAPE) {
-      out = out + text.slice(run, i) + "\\"
-      run = i
-    }
-  }
-  return out + text.slice(run, text.length) + "\""
 }
 
 function header(mut t: schema.Tree, mut b: schema.Table, id: int, unit: int) {
@@ -577,7 +526,7 @@ function header(mut t: schema.Tree, mut b: schema.Table, id: int, unit: int) {
     const kind = t.nodes[kids[1]].tag
     if (t.nodes[id].tag == tag.GLOBAL && kids[0] < 0 && t.floated.size == 0 && kind >= tag.INTEGER && kind <= tag.NONE_LIT) {
       let s = scopes.empty(t, id, unit)
-      statements.declare(t, b, s, id, "")
+      statements.declare(t, b, s, id, 0)
     } else {
       b.initializers.push(id)
     }
@@ -585,9 +534,9 @@ function header(mut t: schema.Tree, mut b: schema.Table, id: int, unit: int) {
 }
 
 function attach(mut t: schema.Tree, mut b: schema.Table, id: int, site: int) {
-  const text = site < 0 ? VOID : t.nodes[site].text
-  if (site < 0 || primitive(text) && text != VOID) {
-    t.nodes[id].ty = text
+  const text = site < 0 ? syntax.VOID : t.nodes[site].text
+  if (site < 0 || syntax.primitive(text) && text != syntax.VOID) {
+    t.nodes[id].ty = find(t, text)
   } else {
     b.signatures.push(id)
   }
@@ -603,13 +552,14 @@ function settle(mut t: schema.Tree, mut b: schema.Table) {
       diag.reject(t, b, id, kind == tag.MUT_PARAM ? `declare a door function with no mut parameter; ${name} is mut` : `rename ${name}: ${module}.qk declares it twice`)
     } else if (kind == tag.TYPE_DECL) {
       declareType(t, b, id, module)
-    } else if (kind == tag.FN && t.nodes[id].ty != "") {
+    } else if (kind == tag.FN && t.nodes[id].ty != 0) {
       clauses(t, b, id, module)
     } else {
       const site = t.nodes[id].kids[kind == tag.FN ? 1 : 0]
       const text = t.nodes[site].text
       const decl = b.symbols.get(text)
-      t.nodes[id].ty = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) ? text : qualify(t, b, site, module, text)
+      const made = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) ? t.nodes[decl].ty : qualify(t, b, site, module, text)
+      t.nodes[id].ty = made
     }
   }
   b.signatures = []
@@ -664,12 +614,12 @@ function clauses(mut t: schema.Tree, mut b: schema.Table, id: int, module: strin
       diag.reject(t, b, door, `uses takes ${spaces.slice(0, spaces.length - 1).join(", ")} or ${spaces[spaces.length - 1]}, not ${word}`)
     }
   }
-  let failures: Map<string, bool> = new Map()
+  let failures: Map<int, bool> = new Map()
   for (let i = 4; i < kids.length; i += 1) {
     const failure = kids[i]
     const ty = resolve(t, b, failure, module)
     t.nodes[failure].ty = ty
-    if (failures.has(ty) || !failnames.failure(t, b, ty)) {
+    if (failures.has(ty) || !failnames.failure(t, b, t.types[ty])) {
       diag.reject(t, b, failure, `fails takes record types, each once: fix ${t.nodes[failure].text}`)
     }
     failures.set(ty, true)

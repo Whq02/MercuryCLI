@@ -18,7 +18,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       operands(t, b, p, id)
-      ilist.number(p, typekey.scalar(typekey.value(held(t, id))) ? 1 : 0)
+      ilist.number(p, typekey.scalar(typekey.value(t, held(t, id))) ? 1 : 0)
       runtime(p, "rt_lookup", "get", 4)
     case builtin.SET:
       written(t, b, p, id, "set")
@@ -43,7 +43,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case builtin.INDEX:
       search(t, b, p, id, "find", "findFrom")
     case builtin.POP:
-      pop(t, b, p, id, typekey.scalar(typekey.element(held(t, id))))
+      pop(t, b, p, id, typekey.scalar(typekey.element(t, held(t, id))))
     case builtin.STRING:
       ilist.heap(p)
       operands(t, b, p, id)
@@ -78,8 +78,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       if (t.nodes[ast.tail(t, id, 1)[0]].ty == typekey.FLOAT) {
         runtime(p, "rt_num", "unordered", 1)
-      } else if (typekey.absent(t.nodes[ast.tail(t, id, 1)[0]].ty)) {
-        ilist.number(p, t.nodes[ast.tail(t, id, 1)[0]].ty == typekey.optional(typekey.FLOAT) ? 1 : 0)
+      } else if (typekey.absent(t, t.nodes[ast.tail(t, id, 1)[0]].ty)) {
+        ilist.number(p, t.nodes[ast.tail(t, id, 1)[0]].ty == t.nulls[typekey.FLOAT] ? 1 : 0)
         runtime(p, "rt_num", "absent", 2)
       } else {
         ilist.drop(p)
@@ -249,7 +249,7 @@ function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       if (t.nodes[arg].tag != tag.ARROW) {
         const slot = ilist.temp(p)
         emitexpr.value(t, b, p, arg)
-        if (fresh.held(t.nodes[arg].ty)) {
+        if (fresh.held(t, t.nodes[arg].ty)) {
           fresh.mark(t, p, arg)
         }
         ilist.save(p, slot)
@@ -263,7 +263,7 @@ function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     emitwrite.follow(p, t, r, taken)
   }
   emitexpr.value(t, b, p, r)
-  emitexpr.some(p, t.nodes[r].ty)
+  emitexpr.some(t, p, t.nodes[r].ty)
 }
 
 function span(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -272,7 +272,7 @@ function span(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     lists.bounds(t, b, p, id)
   } else {
     emitexpr.value(t, b, p, id)
-    emitexpr.some(p, t.nodes[id].ty)
+    emitexpr.some(t, p, t.nodes[id].ty)
     ilist.number(p, 0)
     ilist.number(p, 0x7fffffffffffffff)
   }
@@ -285,8 +285,8 @@ function edit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, nam
   runtime(p, "rt_text", name, 3)
 }
 
-function held(t: schema.Tree, id: int): string {
-  return typekey.base(t.nodes[receiver(t, id)].ty)
+function held(t: schema.Tree, id: int): int {
+  return typekey.base(t, t.nodes[receiver(t, id)].ty)
 }
 
 function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -308,7 +308,7 @@ function seek(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (ast.tail(t, id, 1).length == 1) {
     ilist.number(p, 0)
   }
-  const element = typekey.element(held(t, id))
+  const element = typekey.element(t, held(t, id))
   if (element == typekey.FLOAT) {
     ilist.number(p, t.nodes[id].target == builtin.CONTAINS ? 1 : 0)
     runtime(p, "rt_num", "find", 4)
@@ -427,7 +427,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     runtime(p, "rt_door", "call", 4)
     ilist.check(p, handler)
   } else if (row.name.startsWith("jobs.")) {
-    ilist.number(p, jobemit.mix(0, typekey.base(typekey.plain(b, row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty))))
+    ilist.number(p, jobemit.mix(0, t.types[typekey.base(t, t.plains[row.gives == "job" ? t.nodes[id].ty : t.nodes[args[0]].ty])]))
     ilist.call(p, row.call, 3)
   } else {
     ilist.call(p, row.call, folded ? 3 : args.length + 1)
@@ -481,5 +481,5 @@ function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, han
 }
 
 function runtime(mut p: schema.Piece, module: string, name: string, argc: int) {
-  ilist.call(p, typekey.named(module, name), argc)
+  ilist.call(p, syntax.named(module, name), argc)
 }

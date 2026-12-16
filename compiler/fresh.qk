@@ -82,12 +82,12 @@ function waits(t: schema.Tree, id: int, mut on: int[]): bool {
         return true
       }
       const target = t.nodes[id].target
-      return !held(t.nodes[id].ty) || target == builtin.SLICE || target == builtin.SPLIT || target == builtin.KEYS || target == builtin.POP
+      return !held(t, t.nodes[id].ty) || target == builtin.SLICE || target == builtin.SPLIT || target == builtin.KEYS || target == builtin.POP
     case tag.BINARY:
       if (t.nodes[id].text == "??") {
         return waits(t, t.nodes[id].kids[0], on) && waits(t, t.nodes[id].kids[1], on)
       }
-      return !held(t.nodes[id].ty)
+      return !held(t, t.nodes[id].ty)
     case tag.INTEGER:
     case tag.BOOL_LIT:
     case tag.NONE_LIT:
@@ -101,12 +101,12 @@ function waits(t: schema.Tree, id: int, mut on: int[]): bool {
       return waits(t, t.nodes[id].kids[1], on) && waits(t, t.nodes[id].kids[2], on)
     case tag.UNARY:
       const text = t.nodes[id].text
-      return text == "await" || text == "spawn" || text == "catch" || !held(t.nodes[id].ty)
+      return text == "await" || text == "spawn" || text == "catch" || !held(t, t.nodes[id].ty)
   }
   return false
 }
 
-function held(ty: string): bool {
-  const kind = typekey.form(typekey.base(ty))
+function held(t: schema.Tree, ty: int): bool {
+  const kind = t.forms[typekey.base(t, ty)]
   return kind == typekey.LIST || kind == typekey.MAP || kind == typekey.NAMED
 }

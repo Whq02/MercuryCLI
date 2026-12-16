@@ -1,12 +1,12 @@
 const SPAN = 16777216
 
 function empty(): schema.Table {
-  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], returns: [], fresh: [], wrote: 0, locals: [], escaping: new Map(), sources: 0, needed: [], callbacks: new Map(), collected: new Map(), effectError: "", effectLacks: "", inferred: new Map(), deferred: -1, pending: [], misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
+  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], returns: [], fresh: [], wrote: 0, locals: [], escaping: new Map(), sources: 0, needed: [], callbacks: new Map(), collected: new Map(), effectError: "", effectLacks: "", inferred: new Map(), deferred: -1, pending: [], misfit: -1, wanted: 0, lacks: "", claims: false, error: "" }
 }
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
   t.roots.push(root)
-  enter(t, b, typekey.named(t.files[file].name, t.nodes[root].text), root, file)
+  enter(t, b, syntax.named(t.files[file].name, t.nodes[root].text), root, file)
   const id = t.nodes[root].tag == tag.GENERIC ? t.nodes[root].kids[0] : root
   if (t.nodes[id].tag == tag.FN && t.nodes[id].kids.length > 4) {
     t.failures.push(root)
@@ -21,7 +21,7 @@ function finish(mut t: schema.Tree, mut b: schema.Table) {
   for (const listed of missing) {
     const module = moduleOf(t, listed)
     const name = t.nodes[listed].text
-    const key = typekey.named(module, name)
+    const key = syntax.named(module, name)
     if (!b.symbols.has(key) && typekey.failures(b, module, name).length == 1 && typekey.qualifiedName(t, b, module, name) == key) {
       const tok = t.nodes[listed].tok
       const decl = ast.add(t, tag.TYPE_DECL, name, tok, [ast.add(t, tag.ARM, "", tok, [])])
@@ -33,7 +33,7 @@ function finish(mut t: schema.Tree, mut b: schema.Table) {
 
 function declare(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
   const file = syntax.unit(t, t.nodes[decl].tok)
-  enter(t, b, key, decl, key == typekey.named(t.files[file].name, t.nodes[decl].text) ? file : -1)
+  enter(t, b, key, decl, key == syntax.named(t.files[file].name, t.nodes[decl].text) ? file : -1)
 }
 
 function enter(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int, file: int) {
@@ -46,7 +46,8 @@ function enter(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int, 
       b.signatures.push(-1 - decl)
     } else if (kind != tag.GENERIC) {
       if (kind == tag.TYPE_DECL) {
-        t.nodes[decl].ty = key
+        const made = typekey.id(t, b, key)
+        t.nodes[decl].ty = made
       } else {
         t.nodes[decl].target = key
       }
@@ -62,7 +63,9 @@ function enter(mut t: schema.Tree, mut b: schema.Table, key: string, decl: int, 
   }
   if (t.nodes[arms[0]].tag == tag.KIND_TYPE) {
     b.labels.set(key, decl)
-  } else if (typekey.form(key) == typekey.NAMED) {
+    const made = typekey.id(t, b, key)
+    t.plains[made] = typekey.STRING
+  } else if (syntax.form(key) == syntax.NAMED) {
     for (const field of t.nodes[arms[0]].kids) {
       const word = ast.key(t, field)
       const at = word < 0 ? position(t, arms, t.nodes[field].text) : emitexpr.spot(t, arms, word)
@@ -85,7 +88,7 @@ function note(mut t: schema.Tree, mut b: schema.Table): int[] {
     if (t.nodes[root].tag == tag.FN) {
       for (const listed of ast.tail(t, id, 4)) {
         const name = t.nodes[listed].text
-        if (name.indexOf(".") < 0 && !b.symbols.has(typekey.named(module, name))) {
+        if (name.indexOf(".") < 0 && !b.symbols.has(syntax.named(module, name))) {
           missing.push(listed)
         }
       }
@@ -120,7 +123,7 @@ function spell(mut t: schema.Tree, mut b: schema.Table, id: int, module: string,
     } else {
       const named = typekey.qualifiedName(t, b, module, t.nodes[kids[i]].text)
       if (b.symbols.has(named)) {
-        t.nodes[kids[i]].ty = named
+        t.nodes[kids[i]].ty = typekey.id(t, b, named)
         origins.push(kids[i])
       }
       for (const member of read) {
@@ -179,7 +182,7 @@ function namespace(t: schema.Tree, word: string): string {
 
 function receiver(t: schema.Tree, b: schema.Table, module: string, id: int): string {
   const word = t.nodes[id].text
-  return meant(t, id) < 0 && found(b, typekey.named(module, word)) < 0 ? doortable.long(word) : word
+  return meant(t, id) < 0 && found(b, syntax.named(module, word)) < 0 ? doortable.long(word) : word
 }
 
 function unit(t: schema.Tree, word: string): int {
@@ -211,10 +214,10 @@ function global(mut t: schema.Tree, mut b: schema.Table, id: int, file: int, spa
       return known
     }
   }
-  return symbol(t, b, id, typekey.named(space, t.nodes[id].text))
+  return symbol(t, b, id, syntax.named(space, t.nodes[id].text))
 }
 
-function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
   const name = t.nodes[id].text
   let space = s.module
   let file = s.unit
@@ -223,7 +226,7 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     space = file < 0 ? "" : t.files[file].name
     if (space.startsWith("rt_") && !s.module.startsWith("rt_")) {
       diag.reject(t, b, id, `write the value itself: only rt_ files name ${space}`)
-      return ""
+      return 0
     }
   } else if (name == "undefined") {
     t.nodes[id].tag = tag.NONE_LIT
@@ -231,15 +234,15 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   const decl = global(t, b, id, file, space)
   if (decl < 0) {
-    return ""
+    return 0
   }
   if (t.nodes[decl].tag == tag.MEMORY) {
     diag.reject(t, b, id, memory.outside(t, decl))
-    return ""
+    return 0
   }
   if (t.nodes[decl].tag != tag.GLOBAL) {
-    diag.reject(t, b, id, `${typekey.named(space, name)} is not a value`)
-    return ""
+    diag.reject(t, b, id, `${syntax.named(space, name)} is not a value`)
+    return 0
   }
   t.nodes[id].ref = decl
   return t.nodes[decl].ty

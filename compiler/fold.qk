@@ -1,4 +1,4 @@
-function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, item: string, expected: string): string {
+function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, item: int, expected: int): int {
   t.nodes[id].target = builtin.REDUCE
   const args = ast.tail(t, id, 1)
   if (args.length != 2 || t.nodes[args[0]].tag != tag.ARROW) {
@@ -10,17 +10,17 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const first = b.needed.length
   const found = expressions.infer(t, b, s, start, expected)
   const split = b.needed.length
-  const total = expected == "" ? found : expected
+  const total = expected == 0 ? found : expected
   if (b.error != "") {
     return total
   }
   if (total == typekey.VOID) {
     diag.reject(t, b, start, "put a value here, not a call that returns nothing")
-    return ""
+    return 0
   }
   if (total == typekey.NONE) {
     diag.reject(t, b, start, "give the total a type where it goes, as in const best: int | null = xs.reduce((best, x) => x, null)")
-    return ""
+    return 0
   }
   t.nodes[arrow].target = builtin.REDUCE
   closures.check(t, b, s, arrow, [total, item].slice(0, t.nodes[t.nodes[arrow].kids[0]].kids.length), total)

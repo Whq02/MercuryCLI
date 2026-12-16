@@ -1,9 +1,9 @@
-type Arm = { label: string, ty: string }
+type Arm = { label: string, ty: int }
 
 type Union = { field: string, arms: Arm[] }
 
-function union(t: schema.Tree, b: schema.Table, ty: string): Union {
-  const decl = b.symbols.get(ty)
+function union(t: schema.Tree, b: schema.Table, ty: int): Union {
+  const decl = b.symbols.get(t.types[ty])
   if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
     return { field: "", arms: [] }
   }
@@ -11,7 +11,7 @@ function union(t: schema.Tree, b: schema.Table, ty: string): Union {
   if (arms.length < 2 || t.nodes[arms[0]].tag != tag.ARM) {
     return { field: "", arms: [] }
   }
-  const inside = boxed(t, b, ty)
+  const inside = boxed(t, b, t.types[ty])
   let found: Arm[] = []
   if (inside.length > 0) {
     const field = records.discriminant(t, only(t, b, inside[0]))
@@ -23,18 +23,25 @@ function union(t: schema.Tree, b: schema.Table, ty: string): Union {
   const field = records.discriminant(t, arms[0])
   for (const arm of arms) {
     const fields = t.nodes[arm].kids
-    found.push({ label: label(t, arm, field), ty: held(t, arm) ? t.nodes[fields[1]].ty : "" })
+    found.push({ label: label(t, arm, field), ty: held(t, arm) ? t.nodes[fields[1]].ty : 0 })
   }
   return { field: field, arms: found }
 }
 
-function opened(t: schema.Tree, b: schema.Table, ty: string): string {
-  return boxed(t, b, ty).join(" or ")
+function opened(mut t: schema.Tree, b: schema.Table, ty: int): int {
+  let texts: string[] = []
+  for (const each of boxed(t, b, t.types[ty])) {
+    texts.push(t.types[each])
+  }
+  return typekey.id(t, b, texts.join(" or "))
 }
 
-function fits(t: schema.Tree, b: schema.Table, actual: string, want: string): bool {
-  const inside = boxed(t, b, want)
-  const each = typekey.members(actual)
+function fits(t: schema.Tree, b: schema.Table, actual: int, want: int): bool {
+  let inside: string[] = []
+  for (const each of boxed(t, b, t.types[want])) {
+    inside.push(t.types[each])
+  }
+  const each = syntax.members(t.types[actual])
   for (const one of each) {
     if (!named(inside, one)) {
       return false
@@ -46,7 +53,7 @@ function fits(t: schema.Tree, b: schema.Table, actual: string, want: string): bo
 function decls(t: schema.Tree, b: schema.Table, ty: string): int[] {
   let found: int[] = []
   const inside = boxed(t, b, ty)
-  for (const key of inside.length > 0 ? inside : [ty]) {
+  for (const key of inside.length > 0 ? typekey.texts(t, inside) : [ty]) {
     const decl = b.symbols.get(key)
     if (decl != null && t.nodes[decl].tag == tag.TYPE_DECL) {
       found.push(decl)
@@ -55,13 +62,13 @@ function decls(t: schema.Tree, b: schema.Table, ty: string): int[] {
   return found
 }
 
-function boxed(t: schema.Tree, b: schema.Table, ty: string): string[] {
-  const decl = b.symbols.get(ty)
+function boxed(t: schema.Tree, b: schema.Table, key: string): int[] {
+  const decl = b.symbols.get(key)
   if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
     return []
   }
   const arms = ast.typeDeclArms(t, decl)
-  let found: string[] = []
+  let found: int[] = []
   let labels: string[] = []
   let field = ""
   for (const arm of arms) {
@@ -89,8 +96,8 @@ function held(t: schema.Tree, arm: int): bool {
   return t.nodes[arm].tag == tag.ARM && fields.length == 2 && t.nodes[fields[1]].tok == t.nodes[arm].tok
 }
 
-function only(t: schema.Tree, b: schema.Table, ty: string): int {
-  const decl = b.symbols.get(ty)
+function only(t: schema.Tree, b: schema.Table, ty: int): int {
+  const decl = b.symbols.get(t.types[ty])
   if (decl == null || t.nodes[decl].tag != tag.TYPE_DECL || ast.typeDeclArms(t, decl).length != 1) {
     return -1
   }
@@ -117,49 +124,49 @@ function named(labels: string[], text: string): bool {
   return false
 }
 
-function data(ty: string): string {
+function data(t: schema.Tree, ty: int): string {
   if (ty == typekey.INT || ty == typekey.FLOAT) { return "number" }
   if (ty == typekey.BOOL) { return "boolean" }
   if (ty == typekey.STRING) { return "string" }
-  if (typekey.form(ty) == typekey.FUNCTION) { return "function" }
+  if (t.forms[ty] == typekey.FUNCTION) { return "function" }
   return "object"
 }
 
-function category(t: schema.Tree, b: schema.Table, base: string, arm: int, array: bool): string {
+function category(t: schema.Tree, base: int, arm: int, array: bool): string {
   const inner = variant(t, arm)
-  if (array) { return typekey.form(inner) == typekey.LIST ? builtin.ARRAY_TEST : "" }
-  return jsonform.raw(base) && inner == "" ? "number" : data(typekey.plain(b, inner))
+  if (array) { return t.forms[inner] == typekey.LIST ? builtin.ARRAY_TEST : "" }
+  return jsonform.raw(t.types[base]) && inner == 0 ? "number" : data(t, t.plains[inner])
 }
 
-function variant(t: schema.Tree, arm: int): string {
-  return held(t, arm) ? t.nodes[t.nodes[arm].kids[1]].ty : ""
+function variant(t: schema.Tree, arm: int): int {
+  return held(t, arm) ? t.nodes[t.nodes[arm].kids[1]].ty : 0
 }
 
 function refine(t: schema.Tree, b: schema.Table, mut s: schema.Scope, subject: int, what: string, positive: bool) {
   const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
   if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) { return }
   const ty = t.nodes[subject].ty
-  const base = typekey.base(ty)
+  const base = typekey.base(t, ty)
   const array = what == builtin.ARRAY_TEST
   if (array && !positive) {
-    s.narrow.set(-1 - decl, what)
+    s.narrow.set(-1 - decl, 0)
   }
-  if (typekey.absent(ty) && (what == "object") == positive) { return }
+  if (typekey.absent(t, ty) && (what == "object") == positive) { return }
   const noList = s.narrow.has(-1 - decl)
-  let choice = ""
-  const symbol = bindings.found(b, base)
+  let choice = 0
+  const symbol = bindings.found(b, t.types[base])
   if (symbol >= 0 && t.nodes[symbol].tag == tag.TYPE_DECL) {
     for (const arm of ast.typeDeclArms(t, symbol)) {
       const inner = variant(t, arm)
-      if ((category(t, b, base, arm, array) == what) == positive && (!noList || typekey.form(inner) != typekey.LIST)) {
-        if (inner == "" || choice != "") { return }
+      if ((category(t, base, arm, array) == what) == positive && (!noList || t.forms[inner] != typekey.LIST)) {
+        if (inner == 0 || choice != 0) { return }
         choice = inner
       }
     }
-  } else if (typekey.absent(ty) && (array ? typekey.form(base) == typekey.LIST : data(base) == what) == positive) {
+  } else if (typekey.absent(t, ty) && (array ? t.forms[base] == typekey.LIST : data(t, base) == what) == positive) {
     choice = base
   }
-  if (choice != "") { s.narrow.set(decl, choice) }
+  if (choice != 0) { s.narrow.set(decl, choice) }
 }
 
 function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int, positive: bool) {
@@ -176,19 +183,19 @@ function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: in
   if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) {
     return
   }
-  const u = union(t, b, typekey.base(t.nodes[decl].ty))
+  const u = union(t, b, typekey.base(t, t.nodes[decl].ty))
   if (u.field != t.nodes[member].text) {
     return
   }
   for (const arm of u.arms) {
-    if (arm.label == t.nodes[label].text && arm.ty != "") {
+    if (arm.label == t.nodes[label].text && arm.ty != 0) {
       s.narrow.set(decl, arm.ty)
       return
     }
   }
 }
 
-function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int {
   const u = union(t, b, ty)
   const entry = records.find(t, t.nodes[id].kids, u.field)
   const value = entry < 0 ? -1 : t.nodes[entry].kids[0]
@@ -199,6 +206,6 @@ function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): s
     }
     labels.push(`"${arm.label}"`)
   }
-  diag.reject(t, b, id, `set ${u.field} to one of ${labels.join(", ")} for this ${ty}`)
-  return ""
+  diag.reject(t, b, id, `set ${u.field} to one of ${labels.join(", ")} for this ${t.types[ty]}`)
+  return 0
 }

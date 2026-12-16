@@ -13,7 +13,7 @@ function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
       return
     }
     let s = scopes.empty(t, id, syntax.unit(t, t.nodes[id].tok))
-    statements.declare(t, b, s, id, "")
+    statements.declare(t, b, s, id, 0)
     if (!fixed) {
       ast.locate(t, id, memories)
       memories += 1
@@ -31,20 +31,21 @@ function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
   }
   const params = t.nodes[t.nodes[found].kids[0]].kids
   for (const param of params) {
-    if (t.nodes[param].ty == typekey.map(typekey.STRING, typekey.STRING)) {
+    const ty = t.nodes[param].ty
+    if (t.forms[ty] == typekey.MAP && typekey.key(t, ty) == typekey.STRING && typekey.value(t, ty) == typekey.STRING) {
       diag.reject(t, b, param, "read a variable with shell.env(name), or a secret with secrets.env(name) inside a door function: main takes no environment")
     }
   }
   for (let k = 0; k < params.length; k += 1) {
     const ty = t.nodes[params[k]].ty
-    const plain = ty == typekey.STRING || ty == typekey.INT || typekey.labels(t, b, ty).length > 0 || k == params.length - 1 && ty == typekey.list(typekey.STRING)
-    if (t.nodes[params[k]].tag != tag.PARAM || !plain && (typekey.form(ty) != typekey.NAMED || b.error == "" && jsonform.make(t, b, ty) < 0)) {
+    const plain = ty == typekey.STRING || ty == typekey.INT || typekey.labels(t, b, ty).length > 0 || k == params.length - 1 && ty == typekey.list(t, typekey.STRING)
+    if (t.nodes[params[k]].tag != tag.PARAM || !plain && (t.forms[ty] != typekey.NAMED || b.error == "" && jsonform.make(t, b, t.types[ty]) < 0)) {
       diag.reject(t, b, params[k], "give main string, int or label parameters, records json.parse reads, and a string[] only last")
     }
   }
   const result = t.nodes[found].ty
   if (result != typekey.INT && result != typekey.VOID && !lower.plain(t, b, result)) {
-    diag.reject(t, b, found, `make main return int, nothing or a value screen.print writes, not ${result}`)
+    diag.reject(t, b, found, `make main return int, nothing or a value screen.print writes, not ${t.types[result]}`)
   }
 }
 
@@ -57,7 +58,7 @@ function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) 
   ilist.heap(p)
   ilist.number(p, doortable.find(t.doors, "screen.print").word)
   emitexpr.value(t, b, p, value)
-  emitexpr.text(b, p, result)
+  emitexpr.text(t, p, result)
   ilist.number(p, 0)
   ilist.call(p, "rt_door.call", 4)
   ilist.check(p, ilist.handler(p))

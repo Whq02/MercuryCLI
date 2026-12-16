@@ -2,20 +2,20 @@ const OPEN = "Job<"
 const FAILS = " fails "
 const OR = " | "
 
-function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
   let operand = t.nodes[id].kids[0]
   const thunk = t.nodes[operand].tag == tag.ARROW && t.nodes[id].text == "spawn"
   if (thunk && t.nodes[t.nodes[operand].kids[0]].kids.length == 0 && t.nodes[t.nodes[operand].kids[1]].tag == tag.CALL) {
     operand = t.nodes[operand].kids[1]
     t.nodes[id].kids[0] = operand
   }
-  const found = thunk && t.nodes[operand].tag == tag.ARROW ? "" : expressions.infer(t, b, s, operand, "")
+  const found = thunk && t.nodes[operand].tag == tag.ARROW ? 0 : expressions.infer(t, b, s, operand, 0)
   if (t.nodes[id].text == "await") {
-    if (typekey.form(found) == "job") {
-      return result(found)
+    if (t.forms[found] == typekey.JOB) {
+      return typekey.id(t, b, result(t.types[found]))
     }
-    diag.reject(t, b, operand, `await a job, not ${found}`)
-    return ""
+    diag.reject(t, b, operand, `await a job, not ${t.types[found]}`)
+    return 0
   }
   if (t.nodes[id].kids.length == 2) {
     expressions.infer(t, b, s, t.nodes[id].kids[1], typekey.STRING)
@@ -23,14 +23,14 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const decl = spawned(t, b, operand)
   if (decl < 0 || t.nodes[decl].tag != tag.FN || s.module.startsWith("rt_")) {
     diag.reject(t, b, operand, "spawn a call to a function the tree declares")
-    return ""
+    return 0
   }
   for (const param of t.nodes[t.nodes[decl].kids[0]].kids) {
     if (t.nodes[param].tag == tag.MUT_PARAM) {
       diag.reject(t, b, operand, `spawn a function with no mut parameter; ${t.nodes[param].text} is mut`)
     }
   }
-  return OPEN + found + listed(t, decl) + ">"
+  return typekey.id(t, b, OPEN + t.types[found] + listed(t, decl) + ">")
 }
 
 function result(ty: string): string {
@@ -48,7 +48,7 @@ function mark(ty: string): int {
   for (let i = OPEN.length; i < ty.length - 1; i += 1) {
     const c = ty.charCodeAt(i)
     if (c == 34) {
-      i = typekey.closing(ty, i)
+      i = syntax.closing(ty, i)
     } else if (c == 40 || c == 60 || c == 123) {
       depth += 1
     } else if (c == 41 || c == 125 || (c == 62 && ty.charCodeAt(i - 1) != 61)) {
@@ -63,11 +63,11 @@ function mark(ty: string): int {
 function listed(t: schema.Tree, decl: int): string {
   let keys: string[] = []
   for (const failed of needs.failures(t, decl)) {
-    for (const key of typekey.members(failed)) {
+    for (const key of syntax.members(failed)) {
       keys.push(key)
     }
   }
-  keys = typekey.sorted(keys)
+  keys = syntax.sorted(keys)
   return keys.length == 0 ? "" : FAILS + keys.join(OR)
 }
 
@@ -94,25 +94,26 @@ function spawned(mut t: schema.Tree, mut b: schema.Table, call: int): int {
   return fn
 }
 
-function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door, expected: string): string {
+function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door, expected: int): int {
   const args = ast.tail(t, id, 1)
   t.nodes[id].target = "#" + row.name
   if (args.length != 1 || t.nodes[id].text != "") {
-    overloads.refuse(t, b, id, row.name, [row.takes])
-    return ""
+    const takes = typekey.ids(t, b, row.takes)
+    overloads.refuse(t, b, id, row.name, [takes])
+    return 0
   }
   if (row.gives != "job") {
-    const ty = expressions.infer(t, b, s, args[0], "")
-    if (b.error == "" && typekey.form(typekey.plain(b, ty)) != "job") {
-      diag.reject(t, b, args[0], `keep a job, not ${ty}`)
+    const ty = expressions.infer(t, b, s, args[0], 0)
+    if (b.error == "" && t.forms[t.plains[ty]] != typekey.JOB) {
+      diag.reject(t, b, args[0], `keep a job, not ${t.types[ty]}`)
     }
-    return row.gives
+    return typekey.id(t, b, row.gives)
   }
   expressions.infer(t, b, s, args[0], typekey.INT)
-  const want = typekey.plain(b, expected)
-  if (!typekey.absent(want) || typekey.form(typekey.base(want)) != "job") {
+  const want = t.plains[expected]
+  if (!typekey.absent(t, want) || t.forms[typekey.base(t, want)] != typekey.JOB) {
     diag.reject(t, b, id, `give ${row.name} the type it takes back: const job: Job<T> | null = ${row.name}(token)`)
-    return ""
+    return 0
   }
   return want
 }

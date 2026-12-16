@@ -33,7 +33,7 @@ function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, k
   if (((0x1004000000100 >> kind) & 1) != 0) {
     track(t, id, kind, text, kids)
   }
-  t.nodes.push({ tag: kind, text: text, m: name < 0x7ffffff ? (name + 1) << 5 : pair(t, name, -1), tok: tok, kids: kids, ty: "", target: "", ref: -1 })
+  t.nodes.push({ tag: kind, text: text, m: name < 0x7ffffff ? (name + 1) << 5 : pair(t, name, -1), tok: tok, kids: kids, ty: 0, target: "", ref: -1 })
   return id
 }
 

@@ -18,7 +18,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   emitexpr.value(t, b, p, args[1])
   ilist.save(p, left)
   ilist.heap(p)
-  ilist.number(p, typekey.heap(typekey.element(t.nodes[id].ty)) ? 1 : 0)
+  ilist.number(p, typekey.heap(t, typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
   ilist.number(p, 0)
   ilist.load(p, left)
   ilist.binary(p, "<")
@@ -127,7 +127,7 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const done = ilist.label(p)
   emitbuiltin.subject(t, b, p, id)
   if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
-    emitexpr.shared(p, t.nodes[receiver].ty)
+    emitexpr.shared(t, p, t.nodes[receiver].ty)
   }
   ilist.save(p, list)
   emitexpr.argument(t, b, p, offset)
@@ -148,7 +148,7 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.zero(p, outside)
   item(p, list, index)
   ilist.read(p)
-  if (typekey.scalar(typekey.element(emitbuiltin.held(t, id)))) {
+  if (typekey.scalar(typekey.element(t, emitbuiltin.held(t, id)))) {
     emitexpr.box(p)
   }
   ilist.jump(p, done)

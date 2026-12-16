@@ -1,49 +1,52 @@
 const EMPTY = "drop catch: nothing here fails"
 
-function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int): string {
+function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int): int {
   if (annotation != -1) {
     diag.reject(t, b, annotation, "drop this type: catch gives the outcome's own, with ok, value and failure")
-    return ""
+    return 0
   }
   const child = t.nodes[id].kids[0]
   const start = needs.begin(b, id)
-  const value = expressions.infer(t, b, s, child, "")
+  const value = expressions.infer(t, b, s, child, 0)
   const limit = needs.end(b, start)
-  if (b.error != "") { return "" }
+  if (b.error != "") { return 0 }
   let raised: string[] = []
   for (const key of needs.gathered(t, b, start, limit).keys()) {
     if (key.indexOf(".") > 0) { raised.push(key) }
   }
-  const failures = typekey.sorted(raised)
+  const failures = syntax.sorted(raised)
   if (failures.length == 0) {
     if (b.deferred < 0) { b.deferred = id }
     b.pending = b.needed.slice(start - 2, limit)
     diag.reject(t, b, id, EMPTY)
-    return ""
+    return 0
   }
-  const key = `Caught<${value.split(" or ").join(" | ")} fails ${failures.join(" | ")}>`
+  const key = `Caught<${t.types[value].split(" or ").join(" | ")} fails ${failures.join(" | ")}>`
+  const made = typekey.id(t, b, key)
   if (bindings.found(b, key) < 0) {
     const site = t.nodes[id].tok
+    const failed = typekey.id(t, b, failures.join(" or "))
     const ok = field(t, site, "ok", typekey.BOOL)
-    const arms = [ast.add(t, tag.ARM, "", site, value == typekey.VOID ? [ok] : [ok, field(t, site, "value", value)]), ast.add(t, tag.ARM, "", site, [field(t, site, "ok", typekey.BOOL), field(t, site, "failure", failures.join(" or "))])]
+    const arms = [ast.add(t, tag.ARM, "", site, value == typekey.VOID ? [ok] : [ok, field(t, site, "value", value)]), ast.add(t, tag.ARM, "", site, [field(t, site, "ok", typekey.BOOL), field(t, site, "failure", failed)])]
     const decl = ast.add(t, tag.TYPE_DECL, key, site, arms)
-    t.nodes[decl].ty = key
+    t.nodes[decl].ty = made
     for (const arm of arms) {
-      t.nodes[arm].ty = key
+      t.nodes[arm].ty = made
     }
     bindings.declare(t, b, key, decl)
     bindings.note(t, b)
   }
-  t.nodes[id].ty = key
-  return key
+  t.nodes[id].ty = made
+  return made
 }
 
-function guard(t: schema.Tree, mut s: schema.Scope, id: int, yes: bool) {
+function guard(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, id: int, yes: bool) {
   if (t.nodes[id].tag == tag.MEMBER && t.nodes[id].text == "ok") {
     const owner = t.nodes[id].kids[0]
     const decl = t.nodes[owner].ref
-    if (decl >= 0 && t.nodes[owner].tag == tag.NAME && t.nodes[owner].ty.startsWith("Caught<")) {
-      s.narrow.set(nulls.path(decl, decl), yes ? "value" : "failure")
+    if (decl >= 0 && t.nodes[owner].tag == tag.NAME && t.types[t.nodes[owner].ty].startsWith("Caught<")) {
+      const side = typekey.id(t, b, yes ? "value" : "failure")
+      s.narrow.set(nulls.path(decl, decl), side)
     }
   }
 }
@@ -52,19 +55,20 @@ function access(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: in
   const owner = t.nodes[id].kids[0]
   const decl = t.nodes[owner].ref
   const field = t.nodes[id].text
-  if (decl < 0 || t.nodes[owner].tag != tag.NAME || s.narrow.get(nulls.path(decl, decl)) != field) {
+  const side = s.narrow.get(nulls.path(decl, decl))
+  if (decl < 0 || t.nodes[owner].tag != tag.NAME || side == null || side != typekey.find(t, field)) {
     diag.reject(t, b, id, `test the outcome's ok first: ${field} belongs on the ${field == "value" ? "true" : "false"} side`)
   }
 }
 
-function field(mut t: schema.Tree, site: int, name: string, ty: string): int {
-  const id = ast.add(t, tag.FIELD, name, site, [ast.add(t, tag.TYPE_NAME, ty, site, t.emptyKids)])
+function field(mut t: schema.Tree, site: int, name: string, ty: int): int {
+  const id = ast.add(t, tag.FIELD, name, site, [ast.add(t, tag.TYPE_NAME, t.types[ty], site, t.emptyKids)])
   t.nodes[id].ty = ty
   return id
 }
 
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const arms = ast.typeDeclArms(t, bindings.found(b, t.nodes[id].ty))
+  const arms = ast.typeDeclArms(t, bindings.found(b, t.types[t.nodes[id].ty]))
   const child = t.nodes[id].kids[0]
   const failed = ilist.label(p)
   const done = ilist.label(p)
