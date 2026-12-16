@@ -26,29 +26,22 @@ function number(data: int[], at: int, width: int): int {
   return value
 }
 
-function put(mut out: int[], value: int, width: int) {
-  for (let i = 1; i <= width; i += 1) {
-    out.push((value >> (8 * (width - i))) & 255)
-  }
-}
-
-function append(mut out: int[], data: int[]) {
-  for (const b of data) {
-    out.push(b)
-  }
-}
-
 function vector(width: int, data: int[]): int[] {
-  let out: int[] = []
-  put(out, data.length, width)
-  append(out, data)
-  return out
+  const n = data.length
+  if (width == 1) {
+    return [n & 255, ...data]
+  }
+  if (width == 2) {
+    return [(n >> 8) & 255, n & 255, ...data]
+  }
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, ...data]
 }
 
 function pairs(values: int[]): int[] {
   let out: int[] = []
   for (const v of values) {
-    put(out, v, 2)
+    out.push((v >> 8) & 255)
+    out.push(v & 255)
   }
   return out
 }
@@ -111,40 +104,33 @@ function protocols(): int[] {
   return vector(2, vector(1, text(PROTOCOL)))
 }
 
-function add(mut out: int[], kind: int, data: int[]) {
-  put(out, kind, 2)
-  append(out, vector(2, data))
+function entry(kind: int, data: int[]): int[] {
+  const n = data.length
+  return [(kind >> 8) & 255, kind & 255, (n >> 8) & 255, n & 255, ...data]
 }
 
 function hello(name: string, randomBytes: int[], shares: int[], cookie: int[]): int[] | null {
-  let entry = [0]
-  append(entry, vector(2, text(name)))
-  let certificates = signatures()
-  certificates.push(0x0401)
-  certificates.push(0x0501)
-  let offers: int[] = []
-  add(offers, 0, vector(2, entry))
-  add(offers, 10, vector(2, pairs(groups())))
-  add(offers, 13, vector(2, pairs(signatures())))
-  add(offers, 16, protocols())
-  add(offers, 43, vector(1, pairs([VERSION])))
+  let cookies: int[] = []
   if (cookie.length > 0) {
-    add(offers, 44, vector(2, cookie))
+    cookies = entry(44, vector(2, cookie))
   }
-  add(offers, 50, vector(2, pairs(certificates)))
-  add(offers, 51, vector(2, shares))
+  const n = shares.length
+  const offers = [
+    ...entry(0, vector(2, [0, ...vector(2, text(name))])),
+    ...entry(10, vector(2, pairs(groups()))),
+    ...entry(13, vector(2, pairs(signatures()))),
+    ...entry(16, protocols()),
+    ...entry(43, vector(1, pairs([VERSION]))),
+    ...cookies,
+    ...entry(50, vector(2, pairs([...signatures(), 0x0401, 0x0501]))),
+    0, 51, ((n + 2) >> 8) & 255, (n + 2) & 255, (n >> 8) & 255, n & 255, ...shares
+  ]
   if (offers.length > 65535) {
     return null
   }
-  let body = pairs([LEGACY])
-  append(body, randomBytes)
-  body.push(0)
-  append(body, vector(2, pairs(suites())))
-  append(body, vector(1, [0]))
-  append(body, vector(2, offers))
-  let message = [1]
-  append(message, vector(3, body))
-  return message
+  const head = [...pairs([LEGACY]), ...randomBytes, 0, ...vector(2, pairs(suites())), 1, 0]
+  const size = head.length + 2 + offers.length
+  return [1, (size >> 16) & 255, (size >> 8) & 255, size & 255, ...head, (offers.length >> 8) & 255, offers.length & 255, ...offers]
 }
 
 function client(host: string, randomBytes: int[], hybridShare: int[], xShare: int[]): int[] | null {
@@ -156,10 +142,7 @@ function client(host: string, randomBytes: int[], hybridShare: int[], xShare: in
       !octets(randomBytes) || !octets(hybridShare) || !octets(xShare)) {
     return null
   }
-  let shares: int[] = []
-  add(shares, HYBRID, hybridShare)
-  add(shares, X25519, xShare)
-  return hello(name, randomBytes, shares, [])
+  return hello(name, randomBytes, [...entry(HYBRID, hybridShare), ...entry(X25519, xShare)], [])
 }
 
 function second(host: string, randomBytes: int[], pShare: int[], cookie: int[]): int[] | null {
@@ -171,9 +154,7 @@ function second(host: string, randomBytes: int[], pShare: int[], cookie: int[]):
       !octets(cookie) || pShare[0] != 4) {
     return null
   }
-  let shares: int[] = []
-  add(shares, P256, pShare)
-  return hello(name, randomBytes, shares, cookie)
+  return hello(name, randomBytes, entry(P256, pShare), cookie)
 }
 
 function framed(message: int[]): bool {
