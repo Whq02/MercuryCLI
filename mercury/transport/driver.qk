@@ -1,4 +1,5 @@
-const VERSION = "2026-10-21"
+const VERSION = "2023-06-01"
+const PRODUCT = "mercury/1.1.9"
 const SSE = "text/event-stream"
 const FINITE = 16777216
 
@@ -83,12 +84,25 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   let wired: Map<string, string> = new Map()
   wired.set("content-type", "application/json")
   if (media(target.wire) == SSE) {
-    wired.set("accept", SSE)
+    wired.set("accept", target.wire == "anthropic" ? "application/json" : SSE)
+  } else if (target.wire == "ollamachat") {
+    wired.set("accept", media(target.wire))
+  }
+  if (target.wire == "completions" || target.wire == "responses" || target.wire == "anthropic" || target.wire == "ollamachat" || target.wire == "connectwire") {
+    wired.set("user-agent", PRODUCT)
+  }
+  if (target.family == "openrouter") {
+    wired.set("HTTP-Referer", "https://mercury-cli.ai")
+    wired.set("X-Title", "Mercury CLI")
+  } else if (target.family == "orcarouter") {
+    wired.set("X-OrcaRouter-Include-Cost", "true")
   }
   let body: string | null = null
   switch (target.wire) {
     case "anthropic":
       wired.set("anthropic-version", VERSION)
+      wired.set("x-app", "cli")
+      wired.set("anthropic-dangerous-direct-browser-access", "true")
       body = permits(target, request.effort) ? anthropic.body(request) : null
     case "responses":
       body = responses.encode(request, target.variant, target.family)

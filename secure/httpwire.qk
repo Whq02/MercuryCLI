@@ -105,7 +105,11 @@ function compose(authority: string, method: string, path: string, headers: Map<s
 }
 
 function pinned(name: string, value: string): bool {
-  return (name == "connect-protocol-version" && value == "1") || (name == "x-amz-target" && value == "AmazonCodeWhispererStreamingService.GenerateAssistantResponse")
+  return (name == "connect-protocol-version" && value == "1") ||
+    (name == "x-amz-target" && value == "AmazonCodeWhispererStreamingService.GenerateAssistantResponse") ||
+    (name == "http-referer" && value == "https://mercury-cli.ai") || (name == "x-title" && value == "Mercury CLI") ||
+    (name == "x-orcarouter-include-cost" && value == "true") || (name == "x-app" && value == "cli") ||
+    (name == "anthropic-dangerous-direct-browser-access" && value == "true")
 }
 
 function address(authority: string): int {
