@@ -1,16 +1,18 @@
 const FILE = 512
 const PAGE = 4096
-const HEADERS = 344
-
-type Names = { bytes: int[], at: int[], dll: int[] }
+const NT = 16
 
 type Reach = { marks: bool[], error: string }
 
-type Plan = { marks: bool[], spans: int[], names: Names, slots: int, iat: int, table: int, text: int, start: int, error: string }
+type Plan = { marks: bool[], spans: int[], dll: int[], libraries: string[], slots: int, at: int[], start: int, error: string }
 
 function place(program: schema.Program, target: schema.Target): schema.Target {
   const p = plan(program)
-  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat }
+  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: rva(p.at[0]) }
+}
+
+function rva(at: int): int {
+  return at < FILE ? at : at - FILE + PAGE
 }
 
 function write(program: schema.Program, body: int[], target: schema.Target): schema.Image {
@@ -18,79 +20,96 @@ function write(program: schema.Program, body: int[], target: schema.Target): sch
   if (p.error != "") {
     return { bytes: [], error: p.error }
   }
-  const size = target.start - PAGE + body.length
-  let slots: int[] = []
+  const names = winapi.names()
+  let iat: int[] = []
+  let entries: int[][] = []
   for (let k = 0; k < p.slots; k += 1) {
-    bytebuf.u64(slots, k < p.marks.length && p.marks[k] ? p.text + p.names.at[k] : 0)
+    const marked = k < p.marks.length && p.marks[k]
+    bytebuf.u64(iat, marked ? rva(p.at[2 + entries.length]) : 0)
+    if (marked) {
+      let entry: int[] = []
+      bytebuf.u16(entry, 0)
+      bytebuf.text(entry, names[k])
+      bytebuf.pad(entry, bytebuf.align(entry.length + 1, 2))
+      entries.push(entry)
+    }
+  }
+  const first = 2 + entries.length
+  for (const library of p.libraries) {
+    let entry: int[] = []
+    bytebuf.text(entry, library)
+    entry.push(0)
+    entries.push(entry)
   }
   let table: int[] = []
   for (let r = 0; r < p.spans.length; r += 2) {
-    bytebuf.u64(table, 0)
-    bytebuf.u32(table, 0)
-    bytebuf.u32(table, p.text + p.names.dll[r / 2])
-    bytebuf.u32(table, p.iat + 8 * p.spans[r])
+    bytebuf.pad(table, table.length + 12)
+    bytebuf.u32(table, rva(p.at[first + p.dll[r / 2]]))
+    bytebuf.u32(table, rva(p.at[0]) + 8 * p.spans[r])
   }
   bytebuf.pad(table, table.length + 20)
-  const pieces = [slots, table, p.names.bytes]
-  const places = [p.iat, p.table, p.text]
+  let pieces = [iat, table]
+  for (const entry of entries) {
+    pieces.push(entry)
+  }
+  const size = target.start - PAGE + body.length
   let out: int[] = []
   bytebuf.text(out, "MZ")
-  bytebuf.pad(out, 60)
-  bytebuf.u32(out, 64)
+  bytebuf.pad(out, NT)
   bytebuf.text(out, "PE")
-  bytebuf.pad(out, 68)
+  bytebuf.pad(out, NT + 4)
   bytebuf.u16(out, target.chip == "arm64" ? 0xaa64 : 0x8664)
   bytebuf.u16(out, 1)
-  bytebuf.pad(out, 84)
+  bytebuf.pad(out, NT + 20)
   bytebuf.u16(out, 216)
   bytebuf.u16(out, 0x22)
   bytebuf.u16(out, 0x20b)
-  bytebuf.pad(out, 92)
+  bytebuf.pad(out, NT + 28)
   bytebuf.u32(out, size)
-  bytebuf.pad(out, 104)
+  bytebuf.pad(out, NT + 40)
   bytebuf.u32(out, target.start)
-  bytebuf.u32(out, PAGE)
+  bytebuf.u32(out, NT)
   bytebuf.u64(out, 0x140000000)
   bytebuf.u32(out, PAGE)
   bytebuf.u32(out, FILE)
   bytebuf.u16(out, 6)
-  bytebuf.pad(out, 136)
+  bytebuf.pad(out, NT + 72)
   bytebuf.u16(out, 6)
-  bytebuf.pad(out, 144)
+  bytebuf.pad(out, NT + 80)
   bytebuf.u32(out, PAGE + bytebuf.align(size, PAGE))
   bytebuf.u32(out, FILE)
-  bytebuf.pad(out, 156)
+  bytebuf.pad(out, NT + 92)
   bytebuf.u16(out, 3)
   bytebuf.u16(out, 0x8160)
   bytebuf.u64(out, 0x800000)
   bytebuf.u64(out, 0x800000)
   bytebuf.u64(out, 0x100000)
   bytebuf.u64(out, PAGE)
-  bytebuf.pad(out, 196)
+  bytebuf.pad(out, NT + 132)
   bytebuf.u32(out, 13)
-  bytebuf.pad(out, 208)
-  bytebuf.u32(out, p.table)
+  bytebuf.pad(out, NT + 144)
+  bytebuf.u32(out, rva(p.at[1]))
   bytebuf.u32(out, table.length)
-  bytebuf.pad(out, 296)
-  bytebuf.u32(out, p.iat)
-  bytebuf.u32(out, slots.length)
+  bytebuf.pad(out, NT + 232)
+  bytebuf.u32(out, rva(p.at[0]))
+  bytebuf.u32(out, iat.length)
   bytebuf.text(out, ".text")
-  bytebuf.pad(out, 312)
+  bytebuf.pad(out, NT + 248)
   bytebuf.u32(out, size)
   bytebuf.u32(out, PAGE)
   bytebuf.u32(out, size)
   bytebuf.u32(out, FILE)
-  bytebuf.pad(out, 340)
+  bytebuf.pad(out, NT + 276)
   bytebuf.u32(out, 0x60000020)
-  for (let k = 0; k < 3; k += 1) {
-    if (places[k] < PAGE) {
-      bytebuf.pad(out, places[k])
+  for (let k = 0; k < pieces.length; k += 1) {
+    if (p.at[k] < FILE) {
+      bytebuf.pad(out, p.at[k])
       bytebuf.append(out, pieces[k])
     }
   }
-  for (let k = 0; k < 3; k += 1) {
-    if (places[k] >= PAGE) {
-      bytebuf.pad(out, places[k] - PAGE + FILE)
+  for (let k = 0; k < pieces.length; k += 1) {
+    if (p.at[k] >= FILE) {
+      bytebuf.pad(out, p.at[k])
       bytebuf.append(out, pieces[k])
     }
   }
@@ -103,36 +122,43 @@ function plan(program: schema.Program): Plan {
   const reach = used(program)
   const marks = reach.marks
   const spans = runs(marks)
-  const names = catalog(marks, spans)
+  const names = winapi.names()
   const slots = spans.length == 0 ? 0 : spans[spans.length - 1] + 2
-  const sizes = [8 * slots, bytebuf.align(20 * (spans.length / 2 + 1), 8), bytebuf.align(names.bytes.length, 8)]
-  let best = 0
-  let most = 0
-  for (let mask = 1; mask < 8; mask += 1) {
-    let total = 0
-    for (let k = 0; k < 3; k += 1) {
-      if ((mask >> k) % 2 == 1) {
-        total += sizes[k]
+  let sizes = [8 * slots, 10 * spans.length + 20]
+  for (let k = 0; k < marks.length; k += 1) {
+    if (marks[k]) {
+      sizes.push(bytebuf.align(names[k].length + 3, 2))
+    }
+  }
+  let libraries: string[] = []
+  let dll: int[] = []
+  for (let r = 0; r < spans.length; r += 2) {
+    const library = winapi.library(spans[r])
+    let index = libraries.length
+    for (let j = 0; j < libraries.length; j += 1) {
+      if (libraries[j] == library) {
+        index = j
       }
     }
-    if (total <= FILE - HEADERS && total > most) {
-      best = mask
-      most = total
+    if (index == libraries.length) {
+      libraries.push(library)
+      sizes.push(library.length + 1)
     }
+    dll.push(index)
   }
   let at: int[] = []
-  let low = HEADERS
-  let high = PAGE
-  for (let k = 0; k < 3; k += 1) {
-    if ((best >> k) % 2 == 1) {
+  let low = NT + 280
+  let high = FILE
+  for (const size of sizes) {
+    if (low + size <= FILE) {
       at.push(low)
-      low += sizes[k]
+      low += size
     } else {
       at.push(high)
-      high += sizes[k]
+      high += size
     }
   }
-  return { marks: marks, spans: spans, names: names, slots: slots, iat: at[0], table: at[1], text: at[2], start: high, error: reach.error }
+  return { marks: marks, spans: spans, dll: dll, libraries: libraries, slots: slots, at: at, start: rva(bytebuf.align(high, 8)), error: reach.error }
 }
 
 function used(program: schema.Program): Reach {
@@ -250,36 +276,4 @@ function runs(marks: bool[]): int[] {
     }
   }
   return spans
-}
-
-function catalog(marks: bool[], spans: int[]): Names {
-  const names = winapi.names()
-  let bytes: int[] = []
-  let at: int[] = []
-  for (let k = 0; k < marks.length; k += 1) {
-    at.push(bytes.length)
-    if (marks[k]) {
-      bytebuf.u16(bytes, 0)
-      bytebuf.text(bytes, names[k])
-      bytes.push(0)
-      bytebuf.pad(bytes, bytebuf.align(bytes.length, 2))
-    }
-  }
-  let dll: int[] = []
-  for (let r = 0; r < spans.length; r += 2) {
-    const library = winapi.library(spans[r])
-    let found = -1
-    for (let s = 0; s < r; s += 2) {
-      if (winapi.library(spans[s]) == library) {
-        found = dll[s / 2]
-      }
-    }
-    if (found < 0) {
-      found = bytes.length
-      bytebuf.text(bytes, library)
-      bytes.push(0)
-    }
-    dll.push(found)
-  }
-  return { bytes: bytes, at: at, dll: dll }
 }
