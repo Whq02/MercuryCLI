@@ -1,14 +1,27 @@
+const DISPATCH = "rt_door.perform"
+
 function program(lowered: schema.Program): schema.Program {
   let pending: Map<string, schema.Piece | null> = new Map()
   for (const piece of lowered.functions) {
     pending.set(piece.name, piece)
   }
+  const door = pending.get(DISPATCH)
+  let used: Map<int, bool> = new Map()
+  let served = -1
+  let arms: schema.Op[] = []
   let queue = ["rt_heap.begin", "rt_os.args", "main.main", "rt_os.leave"]
   for (let i = 0; i < queue.length; i += 1) {
     const piece = pending.get(queue[i])
     if (piece != null) {
       pending.set(queue[i], null)
-      for (const op of piece.ops) {
+      if (piece.name != DISPATCH) {
+        follow(piece, queue, used)
+      }
+    }
+    if (i == queue.length - 1 && door != null && pending.get(DISPATCH) == null && served < used.size) {
+      served = used.size
+      arms = prune(door.ops, used)
+      for (const op of arms) {
         if (op.code == opcode.CALL) {
           queue.push(op.text)
         }
@@ -19,7 +32,83 @@ function program(lowered: schema.Program): schema.Program {
   for (const piece of lowered.functions) {
     if (pending.get(piece.name) == null) {
       functions.push(piece)
+      if (piece.name == DISPATCH) {
+        functions[functions.length - 1].ops = arms
+      }
     }
   }
   return { functions: functions, shapes: lowered.shapes }
+}
+
+function follow(p: schema.Piece, mut queue: string[], mut used: Map<int, bool>) {
+  let depth: int[] = []
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const op = p.ops[i]
+    if (op.code == opcode.CALL) {
+      queue.push(op.text)
+      if (op.text == "rt_door.call") {
+        if (depth.length == 0) {
+          depth = jobs.depths(p)
+        }
+        used.set(operation(p.ops, depth, i), true)
+      }
+    }
+  }
+}
+
+function operation(ops: schema.Op[], depth: int[], at: int): int {
+  const base = depth[at] - 3
+  let i = at - 1
+  while (i > 0 && (depth[i] > base || depth[i] == base && spill(ops, i, opcode.READ))) {
+    if (depth[i] == base) {
+      const word = ops[i + 1].n
+      while (i > 0 && !(depth[i] == base + 1 && spill(ops, i, opcode.SWAP) && ops[i + 1].n == word)) {
+        i -= 1
+      }
+    }
+    i -= 1
+  }
+  return i > 0 && depth[i] == base && ops[i].code == opcode.CONST && ops[i - 1].code == opcode.HEAP && depth[i - 1] == base - 1 ? ops[i].n : -1
+}
+
+function spill(ops: schema.Op[], at: int, code: string): bool {
+  return at + 3 < ops.length && ops[at].code == opcode.LOAD && ops[at].n == 0 && ops[at + 1].code == opcode.CONST && ops[at + 2].code == opcode.BINARY && ops[at + 2].text == "+" && ops[at + 3].code == code
+}
+
+function prune(ops: schema.Op[], used: Map<int, bool>): schema.Op[] {
+  if (used.has(-1) || ops.length < 2 || ops[0].code != opcode.LOAD || ops[0].n != 1 || ops[1].code != opcode.SAVE) {
+    return ops
+  }
+  const held = ops[1].n
+  let kept: schema.Op[] = []
+  let i = 0
+  while (i < ops.length) {
+    if (i + 3 < ops.length && ops[i].code == opcode.LOAD && ops[i].n == held && ops[i + 1].code == opcode.CONST && !used.has(ops[i + 1].n) && ops[i + 2].code == opcode.BINARY && ops[i + 2].text == "!=" && ops[i + 3].code == opcode.ZERO) {
+      i += 4
+    } else {
+      kept.push(ops[i])
+      i += 1
+    }
+  }
+  let size = -1
+  while (kept.length != size) {
+    size = kept.length
+    let aimed: Map<int, bool> = new Map()
+    for (const op of kept) {
+      if (op.code == opcode.JUMP || op.code == opcode.ZERO || op.code == opcode.CHECK) {
+        aimed.set(op.n, true)
+      }
+    }
+    let next: schema.Op[] = []
+    let live = true
+    for (const op of kept) {
+      live = live || op.code == opcode.LABEL && aimed.has(op.n)
+      if (live) {
+        next.push(op)
+      }
+      live = live && op.code != opcode.JUMP && op.code != opcode.RETURN && op.code != opcode.RAISE
+    }
+    kept = next
+  }
+  return kept
 }

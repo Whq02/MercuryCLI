@@ -75,6 +75,7 @@ function shift(op: schema.Op): int {
     case opcode.PUT:
       return -2
     case opcode.CALL:
+    case opcode.INTR:
     case "spawn":
       return 1 - op.n
     case "named":
