@@ -88,6 +88,16 @@ function next(mut lines: Lines): string | null uses network fails TimedOut | Clo
   return line
 }
 
+function lines(r: Request): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  const reply = stream(r)
+  let got = reply.lines
+  if (reply.status < 200 || reply.status > 299) {
+    stop(got)
+    fail Status { status: reply.status }
+  }
+  return got
+}
+
 function stop(mut lines: Lines) uses network {
   lines.ended = true
   shut(lines.id)
