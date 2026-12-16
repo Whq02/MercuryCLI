@@ -19,6 +19,7 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const owner = reach(t, b, s, t.nodes[id].kids[0], false, "")
   if (owner == "") {
+    if (kind == tag.MEMBER && op != "") { infer(t, s, id) }
     return ""
   }
   if (kind == tag.MEMBER) {
@@ -40,6 +41,17 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return t.nodes[id].ty
 }
 
+function infer(mut t: schema.Tree, s: schema.Scope, id: int) {
+  let base = id
+  while (t.nodes[base].tag == tag.MEMBER) { base = t.nodes[base].kids[0] }
+  if (t.nodes[base].tag == tag.NAME && t.nodes[s.fn].tag == tag.FN) {
+    const decl = scopes.local(t, s, t.nodes[base].name)
+    if (decl >= 0 && t.nodes[decl].tag == tag.PARAM) {
+      t.changing.set(t.nodes[decl].tok, true)
+    }
+  }
+}
+
 function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, op: string): string {
   const name = t.nodes[id].text
   const found = scopes.local(t, s, t.nodes[id].name)
@@ -47,6 +59,9 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
     const kind = t.nodes[found].tag
     if (closures.captured(t, s.fn, found)) {
       return refuse(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
+    }
+    if (op != "" && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
+      return refuse(t, b, id, "mark parameter " + name + " mut to replace the caller's whole value")
     }
     const arrow = t.nodes[s.fn].tag == tag.ARROW
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {

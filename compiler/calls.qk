@@ -113,6 +113,9 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     b.appends.push(id)
   }
   const given = place.writable(t, b, s, arg, true)
+  if (given == "" && t.nodes[arg].tag == tag.NAME && t.changing.has(t.nodes[param].tok)) {
+    place.infer(t, s, arg)
+  }
   const lent = given != t.nodes[param].ty && nulls.lends(t, s, arg, given, t.nodes[param].ty)
   if (given != t.nodes[param].ty && !lent) {
     diag.reject(t, b, arg, "pass a let or mut " + t.nodes[param].ty + " to " + t.nodes[param].text)

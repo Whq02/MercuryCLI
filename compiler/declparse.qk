@@ -112,7 +112,7 @@ function parameters(mut t: schema.Tree): int {
         t.nodes[ty].text = typekey.callable(sig)
       }
     }
-    items.push(ast.word(t, kind, at, [ty]))
+    items.push(ast.word(t, t.changing.size > 0 && t.changing.has(t.sites[at]) ? tag.MUT_PARAM : kind, at, [ty]))
     if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, lex.RP)
       break

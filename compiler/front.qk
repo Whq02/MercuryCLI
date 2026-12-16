@@ -28,6 +28,11 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     statements.check(tree, b)
     times.mark(timing, "check")
   }
+  if (tree.changing.size > t.changing.size) {
+    let again = t
+    again.changing = tree.changing
+    return compile(again, check, counting, timing)
+  }
   const site = b.misfit < 0 ? -1 : floats.place(tree, b, b.misfit, b.wanted)
   if (site >= 0 && !t.floated.has(site)) {
     let again = t
