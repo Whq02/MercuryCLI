@@ -1,0 +1,301 @@
+type Input = { text: string, at: int, goal: int, cut: string, history: history.History }
+
+type Act = "edit" | "submit" | "close" | "other"
+
+type Step = { input: Input, act: Act, text: string }
+
+function create(h: history.History): Input {
+  return { text: "", at: 0, goal: -1, cut: "", history: h }
+}
+
+function apply(s: Input, key: keys.Key, width: int, look: drawinput.Look): Step {
+  if (key.name == "text" && key.ctrl) {
+    return control(s, key.text, width, look)
+  }
+  if (key.name == "text" && key.alt) {
+    return meta(s, key.text)
+  }
+  switch (key.name) {
+    case "text":
+    case "paste":
+      return moved(insert(s, key.text))
+    case "enter":
+      return enter(s, key.shift || key.alt)
+    case "left":
+      return moved(key.ctrl || key.alt ? wordLeft(s) : left(s))
+    case "right":
+      return moved(key.ctrl || key.alt ? wordRight(s) : right(s))
+    case "home":
+      return moved(key.ctrl ? first(s) : home(s))
+    case "end":
+      return moved(key.ctrl ? last(s) : end(s))
+    case "up":
+      return moved(climb(s, width, look))
+    case "down":
+      return moved(descend(s, width, look))
+    case "backspace":
+      return moved(key.ctrl || key.alt ? killWord(s) : backspace(s))
+    case "delete":
+      return moved(key.alt ? killNext(s) : erase(s))
+  }
+  return { input: s, act: "other", text: "" }
+}
+
+function control(s: Input, letter: string, width: int, look: drawinput.Look): Step {
+  switch (letter) {
+    case "a":
+      return moved(home(s))
+    case "b":
+      return moved(left(s))
+    case "d":
+      if (s.text == "") {
+        return { input: s, act: "close", text: "" }
+      }
+      return moved(erase(s))
+    case "e":
+      return moved(end(s))
+    case "f":
+      return moved(right(s))
+    case "h":
+      return moved(backspace(s))
+    case "j":
+      return moved(insert(s, "\n"))
+    case "k":
+      return moved(killEnd(s))
+    case "n":
+      return moved(descend(s, width, look))
+    case "p":
+      return moved(climb(s, width, look))
+    case "u":
+      return moved(killStart(s))
+    case "w":
+      return moved(killWord(s))
+    case "y":
+      return moved(yank(s))
+  }
+  return { input: s, act: "other", text: "" }
+}
+
+function meta(s: Input, letter: string): Step {
+  switch (letter) {
+    case "b":
+      return moved(wordLeft(s))
+    case "d":
+      return moved(killNext(s))
+    case "f":
+      return moved(wordRight(s))
+  }
+  return { input: s, act: "other", text: "" }
+}
+
+function enter(s: Input, newline: bool): Step {
+  if (newline) {
+    return moved(insert(s, "\n"))
+  }
+  if (s.at > 0 && s.text.charCodeAt(s.at - 1) == 92) {
+    return moved({ ...s, text: s.text.slice(0, s.at - 1) + "\n" + s.text.slice(s.at), goal: -1 })
+  }
+  let h = s.history
+  history.add(h, s.text)
+  return { input: { text: "", at: 0, goal: -1, cut: s.cut, history: h }, act: "submit", text: s.text }
+}
+
+function moved(s: Input): Step {
+  return { input: s, act: "edit", text: "" }
+}
+
+function climb(s: Input, width: int, look: drawinput.Look): Input {
+  const row = up(s, width, look)
+  if (row != null) {
+    return row
+  }
+  const entry = older(s, width, look)
+  if (entry != null) {
+    return entry
+  }
+  return s
+}
+
+function descend(s: Input, width: int, look: drawinput.Look): Input {
+  const row = down(s, width, look)
+  if (row != null) {
+    return row
+  }
+  const entry = newer(s)
+  if (entry != null) {
+    return entry
+  }
+  return s
+}
+
+function up(s: Input, width: int, look: drawinput.Look): Input | null {
+  const l = drawinput.layout(s.text, s.at, width, look)
+  if (l.row == 0) {
+    return null
+  }
+  const goal = s.goal < 0 ? l.column : s.goal
+  return { ...s, at: drawinput.offset(l, l.row - 1, goal), goal }
+}
+
+function down(s: Input, width: int, look: drawinput.Look): Input | null {
+  const l = drawinput.layout(s.text, s.at, width, look)
+  if (l.row + 1 >= l.rows.length) {
+    return null
+  }
+  const goal = s.goal < 0 ? l.column : s.goal
+  return { ...s, at: drawinput.offset(l, l.row + 1, goal), goal }
+}
+
+function older(s: Input, width: int, look: drawinput.Look): Input | null {
+  let h = s.history
+  const text = history.older(h, s.text)
+  if (text == null) {
+    return null
+  }
+  const l = drawinput.layout(text, text.length, width, look)
+  return { text, at: l.rows.length > 1 ? 0 : text.length, goal: -1, cut: s.cut, history: h }
+}
+
+function newer(s: Input): Input | null {
+  let h = s.history
+  const text = history.newer(h, s.text)
+  if (text == null) {
+    return null
+  }
+  return { text, at: text.length, goal: -1, cut: s.cut, history: h }
+}
+
+function clear(s: Input): Input {
+  let h = s.history
+  history.reset(h)
+  return { text: "", at: 0, goal: -1, cut: s.cut, history: h }
+}
+
+function left(s: Input): Input {
+  return { ...s, at: grapheme.previous(s.text, s.at), goal: -1 }
+}
+
+function right(s: Input): Input {
+  return { ...s, at: grapheme.next(s.text, s.at), goal: -1 }
+}
+
+function wordLeft(s: Input): Input {
+  return { ...s, at: wordStart(s.text, s.at), goal: -1 }
+}
+
+function wordRight(s: Input): Input {
+  return { ...s, at: wordEnd(s.text, s.at), goal: -1 }
+}
+
+function home(s: Input): Input {
+  return { ...s, at: lineStart(s.text, s.at), goal: -1 }
+}
+
+function end(s: Input): Input {
+  return { ...s, at: lineEnd(s.text, s.at), goal: -1 }
+}
+
+function first(s: Input): Input {
+  return { ...s, at: 0, goal: -1 }
+}
+
+function last(s: Input): Input {
+  return { ...s, at: s.text.length, goal: -1 }
+}
+
+function insert(s: Input, text: string): Input {
+  const joined = s.text.slice(0, s.at) + text + s.text.slice(s.at)
+  return { ...s, text: joined, at: fit(joined, s.at + text.length), goal: -1 }
+}
+
+function yank(s: Input): Input {
+  return insert(s, s.cut)
+}
+
+function backspace(s: Input): Input {
+  return remove(s, grapheme.previous(s.text, s.at), s.at, false)
+}
+
+function erase(s: Input): Input {
+  return remove(s, s.at, grapheme.next(s.text, s.at), false)
+}
+
+function killEnd(s: Input): Input {
+  const stop = lineEnd(s.text, s.at)
+  return remove(s, s.at, stop == s.at && stop < s.text.length ? stop + 1 : stop, true)
+}
+
+function killStart(s: Input): Input {
+  const start = lineStart(s.text, s.at)
+  return remove(s, start == s.at && start > 0 ? start - 1 : start, s.at, true)
+}
+
+function killWord(s: Input): Input {
+  return remove(s, wordStart(s.text, s.at), s.at, true)
+}
+
+function killNext(s: Input): Input {
+  return remove(s, s.at, wordEnd(s.text, s.at), true)
+}
+
+function remove(s: Input, from: int, to: int, kill: bool): Input {
+  if (from >= to) {
+    return { ...s, goal: -1 }
+  }
+  const joined = s.text.slice(0, from) + s.text.slice(to)
+  return { text: joined, at: fit(joined, from), goal: -1, cut: kill ? s.text.slice(from, to) : s.cut, history: s.history }
+}
+
+function fit(text: string, at: int): int {
+  return at <= 0 ? 0 : grapheme.next(text, at - 1)
+}
+
+function lineStart(text: string, at: int): int {
+  let i = at
+  while (i > 0 && text.charCodeAt(i - 1) != 10) {
+    i -= 1
+  }
+  return i
+}
+
+function lineEnd(text: string, at: int): int {
+  let i = at
+  while (i < text.length && text.charCodeAt(i) != 10) {
+    i += 1
+  }
+  return i
+}
+
+function wordStart(text: string, at: int): int {
+  let i = at
+  let inside = false
+  while (i > 0) {
+    const before = grapheme.previous(text, i)
+    const letter = word(text.charCodeAt(before))
+    if (inside && !letter) {
+      return i
+    }
+    inside = inside || letter
+    i = before
+  }
+  return 0
+}
+
+function wordEnd(text: string, at: int): int {
+  let i = at
+  let inside = false
+  while (i < text.length) {
+    const letter = word(text.charCodeAt(i))
+    if (inside && !letter) {
+      return i
+    }
+    inside = inside || letter
+    i = grapheme.next(text, i)
+  }
+  return text.length
+}
+
+function word(c: int): bool {
+  const lower = c | 32
+  return c >= 128 || c == 95 || (c >= 48 && c <= 57) || (lower >= 97 && lower <= 122)
+}
