@@ -1,4 +1,4 @@
-const USAGE = "usage: mercury [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL\n       mercury [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       quicksilver [--secrets DIR] login [NAME [--browser]]\n       quicksilver [--secrets DIR] logout NAME"
+const USAGE = "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL\n       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT\n       quicksilver [--secrets DIR] login [NAME [--browser]]\n       quicksilver [--secrets DIR] logout NAME"
 
 function port(text: string): int {
   if (text.length == 0 || text.length > 5) {
@@ -171,7 +171,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     return 2
   }
   if (remote && target.family == "local") {
-    screen.error("Use mercury local RECORD [WIRE] MODEL PORT for loopback models.")
+    screen.error("Use quicksilver local RECORD [WIRE] MODEL PORT for loopback models.")
     return 2
   }
   const name = joining ? argv[login + 1] : ""
