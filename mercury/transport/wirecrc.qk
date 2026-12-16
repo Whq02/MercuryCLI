@@ -1,10 +1,8 @@
 function sum(data: int[], start: int, end: int): int {
   let c = 0xffffffff
   for (let i = start; i < end; i += 1) {
-    c = c ^ data[i]
-    for (let k = 0; k < 8; k += 1) {
-      c = c >> 1 ^ (c & 1) * 0xedb88320
-    }
+    const b = c ^ data[i]
+    c = b >> 8 ^ (b & 1) * 0x77073096 ^ (b >> 1 & 1) * 0xee0e612c ^ (b >> 2 & 1) * 0x076dc419 ^ (b >> 3 & 1) * 0x0edb8832 ^ (b >> 4 & 1) * 0x1db71064 ^ (b >> 5 & 1) * 0x3b6e20c8 ^ (b >> 6 & 1) * 0x76dc4190 ^ (b >> 7 & 1) * 0xedb88320
   }
   return c ^ 0xffffffff
 }
