@@ -141,40 +141,78 @@ function workspace(): int[] {
   return w
 }
 
+function seedState(seed: int[], suffix: int, last: int): int[] {
+  let state = [0, 0, 0, 0, suffix, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 0; i < 32; i += 8) {
+    state[i >> 3] = seed[i] | seed[i + 1] << 8 | seed[i + 2] << 16 | seed[i + 3] << 24 | seed[i + 4] << 32 | seed[i + 5] << 40 | seed[i + 6] << 48 | seed[i + 7] << 56
+  }
+  state[last] = 1 << 63
+  return state
+}
+
 function sample(mut w: int[], to: int, rho: int[], a: int, b: int) {
-  let seed = rho
-  seed.push(a)
-  seed.push(b)
-  let n = 0
-  for (let size = 504; n < 256; size += 168) {
-    const stream = keccak.shake128(seed, size)
-    n = 0
-    for (let at = 0; at < size && n < 256; at += 3) {
-      const low = stream[at] | (stream[at + 1] & 15) << 8
-      const high = stream[at + 1] >> 4 | stream[at + 2] << 4
-      if (low < Q) {
-        w[to + n] = low
-        n += 1
-      }
-      if (high < Q && n < 256) {
-        w[to + n] = high
-        n += 1
+  let state = seedState(rho, a | b << 8 | 31 << 16, 20)
+  let n = to
+  const end = to + 256
+  const rc = keccak.RC
+  while (n < end) {
+    keccak.permute(state, rc)
+    for (let lane = 0; lane < 21; lane += 3) {
+      const x = state[lane]
+      const y = state[lane + 1]
+      const z = state[lane + 2]
+      let bits = x
+      for (let part = 0; part < 4; part += 1) {
+        const u = bits & 4095
+        const v = bits >> 12 & 4095
+        const p = bits >> 24 & 4095
+        const q = bits >> 36 & 4095
+        if (u < Q) {
+          w[n] = u
+          n += 1
+          if (n == end) { return }
+        }
+        if (v < Q) {
+          w[n] = v
+          n += 1
+          if (n == end) { return }
+        }
+        if (p < Q) {
+          w[n] = p
+          n += 1
+          if (n == end) { return }
+        }
+        if (q < Q) {
+          w[n] = q
+          n += 1
+          if (n == end) { return }
+        }
+        if (part == 0) {
+          bits = (x >> 48 & 65535) | y << 16
+        } else if (part == 1) {
+          bits = (y >> 32 & 0xffffffff) | z << 32
+        } else {
+          bits = z >> 16
+        }
       }
     }
   }
 }
 
 function noise(mut w: int[], at: int, seed: int[], nonce: int) {
-  let input = seed
-  input.push(nonce)
-  const stream = keccak.shake256(input, 128)
-  for (let i = 0; i < 128; i += 1) {
-    const b = stream[i]
-    const t = (b & 0x55) + (b >> 1 & 0x55)
-    const low = (t & 3) - (t >> 2 & 3)
-    const high = (t >> 4 & 3) - (t >> 6 & 3)
-    w[at + 2 * i] = low + (low >> 63 & Q)
-    w[at + 2 * i + 1] = high + (high >> 63 & Q)
+  let state = seedState(seed, nonce | 31 << 8, 16)
+  keccak.permute(state, keccak.RC)
+  for (let lane = 0; lane < 16; lane += 1) {
+    const x = state[lane]
+    let t = (x & 0x5555555555555555) + (x >> 1 & 0x5555555555555555)
+    for (let j = at; j < at + 16; j += 2) {
+      const low = (t & 3) - (t >> 2 & 3)
+      const high = (t >> 4 & 3) - (t >> 6 & 3)
+      w[j] = low + (low >> 63 & Q)
+      w[j + 1] = high + (high >> 63 & Q)
+      t = t >> 8
+    }
+    at += 16
   }
 }
 
