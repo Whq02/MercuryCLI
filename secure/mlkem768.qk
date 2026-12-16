@@ -332,6 +332,8 @@ function noise(mut w: int[], at: int, seed: int[], nonce: int) {
 }
 
 function ntt(mut w: int[], at: int, roots: int[]) {
+  const bias = BIAS
+  const q = Q
   let a = 0
   let b = 0
   let c = 0
@@ -349,9 +351,9 @@ function ntt(mut w: int[], at: int, roots: int[]) {
   for (let j = at; j < at + 64; j += 1) {
     a = w[j]
     b = w[j + 64]
-    t = b * z - (b * m >> 16 & BOTH) * Q
+    t = b * z - (b * m >> 16 & BOTH) * q
     w[j] = a + t
-    w[j + 64] = a + BIAS - t
+    w[j + 64] = a + bias - t
   }
   let first = 2
   for (let stride = 8; stride > 0; stride >>= 3) {
@@ -369,59 +371,59 @@ function ntt(mut w: int[], at: int, roots: int[]) {
         z = roots[k]
         m = z >> 32
         z = z & 4095
-        t = e * z - (e * m >> 16 & BOTH) * Q
-        e = a + BIAS - t
+        t = e * z - (e * m >> 16 & BOTH) * q
+        e = a + bias - t
         a += t
-        t = f * z - (f * m >> 16 & BOTH) * Q
-        f = b + BIAS - t
+        t = f * z - (f * m >> 16 & BOTH) * q
+        f = b + bias - t
         b += t
-        t = g * z - (g * m >> 16 & BOTH) * Q
-        g = c + BIAS - t
+        t = g * z - (g * m >> 16 & BOTH) * q
+        g = c + bias - t
         c += t
-        t = h * z - (h * m >> 16 & BOTH) * Q
-        h = d + BIAS - t
+        t = h * z - (h * m >> 16 & BOTH) * q
+        h = d + bias - t
         d += t
         z = roots[2 * k]
         m = z >> 32
         z = z & 4095
-        t = c * z - (c * m >> 16 & BOTH) * Q
-        c = a + BIAS - t
+        t = c * z - (c * m >> 16 & BOTH) * q
+        c = a + bias - t
         a += t
-        t = d * z - (d * m >> 16 & BOTH) * Q
-        d = b + BIAS - t
+        t = d * z - (d * m >> 16 & BOTH) * q
+        d = b + bias - t
         b += t
         z = roots[2 * k + 1]
         m = z >> 32
         z = z & 4095
-        t = g * z - (g * m >> 16 & BOTH) * Q
-        g = e + BIAS - t
+        t = g * z - (g * m >> 16 & BOTH) * q
+        g = e + bias - t
         e += t
-        t = h * z - (h * m >> 16 & BOTH) * Q
-        h = f + BIAS - t
+        t = h * z - (h * m >> 16 & BOTH) * q
+        h = f + bias - t
         f += t
         z = roots[4 * k]
         m = z >> 32
         z = z & 4095
-        t = b * z - (b * m >> 16 & BOTH) * Q
-        b = a + BIAS - t
+        t = b * z - (b * m >> 16 & BOTH) * q
+        b = a + bias - t
         a += t
         z = roots[4 * k + 1]
         m = z >> 32
         z = z & 4095
-        t = d * z - (d * m >> 16 & BOTH) * Q
-        d = c + BIAS - t
+        t = d * z - (d * m >> 16 & BOTH) * q
+        d = c + bias - t
         c += t
         z = roots[4 * k + 2]
         m = z >> 32
         z = z & 4095
-        t = f * z - (f * m >> 16 & BOTH) * Q
-        f = e + BIAS - t
+        t = f * z - (f * m >> 16 & BOTH) * q
+        f = e + bias - t
         e += t
         z = roots[4 * k + 3]
         m = z >> 32
         z = z & 4095
-        t = h * z - (h * m >> 16 & BOTH) * Q
-        h = g + BIAS - t
+        t = h * z - (h * m >> 16 & BOTH) * q
+        h = g + bias - t
         g += t
         w[j] = a
         w[j + stride] = b
@@ -439,6 +441,8 @@ function ntt(mut w: int[], at: int, roots: int[]) {
 }
 
 function invert(mut w: int[], roots: int[]) {
+  const bias = BIAS
+  const q = Q
   let a = 0
   let b = 0
   let c = 0
@@ -466,64 +470,64 @@ function invert(mut w: int[], roots: int[]) {
         z = roots[4 * k + 3]
         m = z >> 32
         z = z & 4095
-        t = b + BIAS - a
+        t = b + bias - a
         a += b
-        b = t * z - (t * m >> 16 & BOTH) * Q
+        b = t * z - (t * m >> 16 & BOTH) * q
         z = roots[4 * k + 2]
         m = z >> 32
         z = z & 4095
-        t = d + BIAS - c
+        t = d + bias - c
         c += d
-        d = t * z - (t * m >> 16 & BOTH) * Q
+        d = t * z - (t * m >> 16 & BOTH) * q
         z = roots[4 * k + 1]
         m = z >> 32
         z = z & 4095
-        t = f + BIAS - e
+        t = f + bias - e
         e += f
-        f = t * z - (t * m >> 16 & BOTH) * Q
+        f = t * z - (t * m >> 16 & BOTH) * q
         z = roots[4 * k]
         m = z >> 32
         z = z & 4095
-        t = h + BIAS - g
+        t = h + bias - g
         g += h
-        h = t * z - (t * m >> 16 & BOTH) * Q
+        h = t * z - (t * m >> 16 & BOTH) * q
         z = roots[2 * k + 1]
         m = z >> 32
         z = z & 4095
-        t = c + 2 * BIAS - a
+        t = c + 2 * bias - a
         a += c
-        c = t * z - (t * m >> 16 & BOTH) * Q
-        t = d + 2 * BIAS - b
+        c = t * z - (t * m >> 16 & BOTH) * q
+        t = d + 2 * bias - b
         b += d
-        d = t * z - (t * m >> 16 & BOTH) * Q
+        d = t * z - (t * m >> 16 & BOTH) * q
         z = roots[2 * k]
         m = z >> 32
         z = z & 4095
-        t = g + 2 * BIAS - e
+        t = g + 2 * bias - e
         e += g
-        g = t * z - (t * m >> 16 & BOTH) * Q
-        t = h + 2 * BIAS - f
+        g = t * z - (t * m >> 16 & BOTH) * q
+        t = h + 2 * bias - f
         f += h
-        h = t * z - (t * m >> 16 & BOTH) * Q
+        h = t * z - (t * m >> 16 & BOTH) * q
         z = roots[k]
         m = z >> 32
         z = z & 4095
-        t = e + 4 * BIAS - a
+        t = e + 4 * bias - a
         a += e
-        e = t * z - (t * m >> 16 & BOTH) * Q
-        a -= (a * 19 >> 16 & BOTH) * Q
-        t = f + 4 * BIAS - b
+        e = t * z - (t * m >> 16 & BOTH) * q
+        a -= (a * 19 >> 16 & BOTH) * q
+        t = f + 4 * bias - b
         b += f
-        f = t * z - (t * m >> 16 & BOTH) * Q
-        b -= (b * 19 >> 16 & BOTH) * Q
-        t = g + 4 * BIAS - c
+        f = t * z - (t * m >> 16 & BOTH) * q
+        b -= (b * 19 >> 16 & BOTH) * q
+        t = g + 4 * bias - c
         c += g
-        g = t * z - (t * m >> 16 & BOTH) * Q
-        c -= (c * 19 >> 16 & BOTH) * Q
-        t = h + 4 * BIAS - d
+        g = t * z - (t * m >> 16 & BOTH) * q
+        c -= (c * 19 >> 16 & BOTH) * q
+        t = h + 4 * bias - d
         d += h
-        h = t * z - (t * m >> 16 & BOTH) * Q
-        d -= (d * 19 >> 16 & BOTH) * Q
+        h = t * z - (t * m >> 16 & BOTH) * q
+        d -= (d * 19 >> 16 & BOTH) * q
         w[j] = a
         w[j + stride] = b
         w[j + 2 * stride] = c
@@ -541,13 +545,15 @@ function invert(mut w: int[], roots: int[]) {
     t = w[j]
     const u = w[j + 64]
     const sum = t + u
-    const gap = u + BIAS - t
-    w[j] = 3303 * sum - (sum * ((3303 << 16) / Q) >> 16 & BOTH) * Q
-    w[j + 64] = 1652 * gap - (gap * ((1652 << 16) / Q) >> 16 & BOTH) * Q
+    const gap = u + bias - t
+    w[j] = 3303 * sum - (sum * ((3303 << 16) / Q) >> 16 & BOTH) * q
+    w[j + 64] = 1652 * gap - (gap * ((1652 << 16) / Q) >> 16 & BOTH) * q
   }
 }
 
 function multiply(mut w: int[], roots: int[], add: bool) {
+  const q = Q
+  const barrett = 1290167
   for (let i = 0; i < 128; i += 1) {
     const a = w[TEMP + i]
     const b = w[TEMP + 128 + i]
@@ -558,13 +564,15 @@ function multiply(mut w: int[], roots: int[], add: bool) {
     const prior = add ? w[ACC + i] : 0
     const pair = prior + a * x + b * y + c * z
     const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
-    const even = (pair & 0xffffffff) + (high - (high * 1290167 >> 32) * Q) * roots[128 + i]
+    const even = (pair & 0xffffffff) + (high - (high * barrett >> 32) * q) * roots[128 + i]
     const odd = pair >> 32
-    w[ACC + i] = even - (even * 1290167 >> 32) * Q | (odd - (odd * 1290167 >> 32) * Q) << 32
+    w[ACC + i] = even - (even * barrett >> 32) * q | (odd - (odd * barrett >> 32) * q) << 32
   }
 }
 
 function transpose(mut w: int[], roots: int[], matrix: int[][], at: int) {
+  const q = Q
+  const barrett = 1290167
   const left = matrix[0]
   const middle = matrix[1]
   const right = matrix[2]
@@ -577,9 +585,9 @@ function transpose(mut w: int[], roots: int[], matrix: int[][], at: int) {
     const z = w[256 + i]
     const pair = a * x + b * y + c * z
     const high = (a >> 32) * (x >> 32) + (b >> 32) * (y >> 32) + (c >> 32) * (z >> 32)
-    const even = (pair & 0xffffffff) + (high - (high * 1290167 >> 32) * Q) * roots[128 + i]
+    const even = (pair & 0xffffffff) + (high - (high * barrett >> 32) * q) * roots[128 + i]
     const odd = pair >> 32
-    w[ACC + i] = even - (even * 1290167 >> 32) * Q | (odd - (odd * 1290167 >> 32) * Q) << 32
+    w[ACC + i] = even - (even * barrett >> 32) * q | (odd - (odd * barrett >> 32) * q) << 32
   }
 }
 
