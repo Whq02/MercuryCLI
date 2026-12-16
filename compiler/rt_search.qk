@@ -45,13 +45,16 @@ function findFrom(text: int, part: int, index: int): int {
     return i < length ? i : length
   }
   const base = text + layout.TEXT
+  const needle = part + layout.TEXT
   const tail = size - 1
-  const first = load8(part + layout.TEXT)
-  const final = load8(part + layout.TEXT + tail)
+  const first = load8(needle)
+  const final = load8(needle + tail)
   const ones = 0x0101010101010101
   const highs = ones << 7
   const heads = first * ones
   const ends = final * ones
+  const begin = i
+  let spent = 0
   while (i <= last) {
     while (i + tail + 8 <= length) {
       const x = (load(base + i) ^ heads) | (load(base + i + tail) ^ ends)
@@ -62,11 +65,107 @@ function findFrom(text: int, part: int, index: int): int {
     }
     const stop = i + 8
     while (i < stop && i <= last) {
-      if (load8(base + i) == first && load8(base + i + tail) == final && rt_bytes.compare(base + i, part + layout.TEXT, size) == 0) {
-        return i
+      if (load8(base + i) == first && load8(base + i + tail) == final) {
+        let k = 0
+        while (k + 8 <= size && load(base + i + k) == load(needle + k)) {
+          k += 8
+        }
+        while (k < size && load8(base + i + k) == load8(needle + k)) {
+          k += 1
+        }
+        if (k == size) {
+          return i
+        }
+        spent += k
+        if (spent > ((i - begin) << 3) + 65536) {
+          return twoWay(base, length, needle, size, i + 1)
+        }
       }
       i += 1
     }
   }
   return -1
+}
+
+function twoWay(base: int, length: int, needle: int, size: int, from: int): int {
+  const up = suffix(needle, size, 1)
+  const down = suffix(needle, size, -1)
+  const pick = up >> 32 > down >> 32 ? up : down
+  const ell = (pick >> 32) - 1
+  const period = pick & 0xffffffff
+  const last = length - size
+  let j = from
+  if (rt_bytes.compare(needle, needle + period, ell + 1) == 0) {
+    let memory = -1
+    while (j <= last) {
+      let i = (ell > memory ? ell : memory) + 1
+      while (i < size && load8(needle + i) == load8(base + i + j)) {
+        i += 1
+      }
+      if (i < size) {
+        j += i - ell
+        memory = -1
+      } else {
+        i = ell
+        while (i > memory && load8(needle + i) == load8(base + i + j)) {
+          i -= 1
+        }
+        if (i <= memory) {
+          return j
+        }
+        j += period
+        memory = size - period - 1
+      }
+    }
+    return -1
+  }
+  const shift = (ell + 1 > size - ell - 1 ? ell + 1 : size - ell - 1) + 1
+  while (j <= last) {
+    let i = ell + 1
+    while (i < size && load8(needle + i) == load8(base + i + j)) {
+      i += 1
+    }
+    if (i < size) {
+      j += i - ell
+    } else {
+      i = ell
+      while (i >= 0 && load8(needle + i) == load8(base + i + j)) {
+        i -= 1
+      }
+      if (i < 0) {
+        return j
+      }
+      j += shift
+    }
+  }
+  return -1
+}
+
+function suffix(needle: int, size: int, order: int): int {
+  let ms = -1
+  let j = 0
+  let k = 1
+  let p = 1
+  while (j + k < size) {
+    const a = load8(needle + j + k) * order
+    const b = load8(needle + ms + k) * order
+    if (a < b) {
+      j += k
+      k = 1
+      p = j - ms
+    } else if (a == b) {
+      if (k != p) {
+        k += 1
+      } else {
+        j += p
+        k = 1
+      }
+    } else {
+      ms = j
+      j = ms + 1
+      k = 1
+      p = 1
+    }
+  }
+  return (ms + 1) << 32 | p
 }
