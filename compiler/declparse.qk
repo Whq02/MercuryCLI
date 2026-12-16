@@ -334,7 +334,9 @@ function functionType(mut t: schema.Tree): string {
 
 function close(mut t: schema.Tree) {
   const text = syntax.text(t)
-  if (text == ">>" || text == ">=") {
+  if (t.tokens[t.cursor] == lex.SHR_SET) {
+    t.tokens[t.cursor] = lex.GE
+  } else if (text == ">>" || text == ">=") {
     t.tokens[t.cursor] = syntax.kind(t) == tokenkind.PUNCT ? (text == ">>" ? lex.GT : lex.ASSIGN) : lexer.store(t, text.slice(1, text.length))
   } else {
     syntax.want(t, lex.GT)

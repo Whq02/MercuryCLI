@@ -1,4 +1,4 @@
-const SPELLINGS = ") ] } ; , : = += -= *= /= %= . ( [ { ! ++ -- => ?. ... // /* ? ?? || && | ^ & == != === !== < <= > >= in << >> + - * / % ** if for let new try case else fail true await break catch const fails false spawn while return switch default continue function null none Map arena record of door fn type failure error mut uses needs _ match is"
+const SPELLINGS = ") ] } ; , : = += -= *= /= %= . ( [ { ! ++ -- => ?. ... // /* ? ?? || && | ^ & == != === !== < <= > >= in << >> + - * / % ** if for let new try case else fail true await break catch const fails false spawn while return switch default continue function null none Map arena record of door fn type failure error mut uses needs _ match is &= |= ^= <<= **= >>="
 
 const RP = 1
 const RB = 2
@@ -29,6 +29,7 @@ const EXACT = 34
 const DISTINCT = 35
 const LT = 36
 const GT = 38
+const GE = 39
 const IN = 40
 const SHR = 42
 const MINUS = 44
@@ -71,3 +72,5 @@ const USES = 83
 const NEEDS = 84
 const IGNORE = 85
 const MATCH = 86
+const AND_SET = 88
+const SHR_SET = 93

@@ -107,7 +107,7 @@ function main(args: string[]): int uses files, screen {
 
 ### Statements
 
-`const` `let` `=` `+=` `-=` `*=` `/=` `%=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
+`const` `let` `=` `+=` `-=` `*=` `/=` `%=` `**=` `&=` `|=` `^=` `<<=` `>>=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
 
 - Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line. `case a, b:` is `case a: case b:`.
 - A `case` ends at the next `case`, and its body may be one block: `case "red": { … }`. Empty cases share the body below them. A final empty case or a `break` can continue after the switch. `default` is allowed.
@@ -116,6 +116,7 @@ function main(args: string[]): int uses files, screen {
 
 ### Expressions
 
+- `x op= y` means `x = x op y`. Read the target once, then evaluate `y`, then store in the target as it now stands.
 - `+ - * / % **` on `int`. `/` drops the remainder. `a ** b` multiplies `a` by itself `b` times, wrapping as `*` does; a negative `b` drops the fraction as `/` does. `**` binds tighter than `*` and groups from the right, and a minus on its left takes parentheses: `(-2) ** 3`. `& | ^ << >>`. `umulh(a, b)` is the upper 64 bits of the 128-bit product of `a` and `b`, each read as unsigned; a function of that name in the same file is called instead. `+` joins strings.
 - `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.

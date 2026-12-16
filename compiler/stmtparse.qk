@@ -248,7 +248,7 @@ function simple(mut t: schema.Tree): int {
     return ast.at(t, tag.ASSIGN, t.tokens[at] == lex.INC ? "+=" : "-=", at, [target, one])
   }
   const op = t.tokens[at]
-  if (op >= lex.ASSIGN && op <= lex.MOD_SET) {
+  if (op >= lex.ASSIGN && op <= lex.MOD_SET || op >= lex.AND_SET && op <= lex.SHR_SET) {
     t.cursor += 1
     const value = exprparse.expr(t, 0)
     return ast.at(t, tag.ASSIGN, t.words[op], at, [target, value])
