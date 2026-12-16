@@ -36,6 +36,6 @@
 
 :main
  G #8000000 + G s image #400 + G #8 + s
- loadfiles #0 usefile genbegin parse genend
+ loadfiles #0 usefile mtbegin parse mtend
  #1 image container send
 ;
