@@ -121,6 +121,14 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return actual
 }
 
+function receiver(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, optional: bool): string {
+  const ty = infer(t, b, s, id, "")
+  if (!optional && typekey.absent(ty) && typekey.base(ty) == typekey.STRING && floats.parsed(t, id) >= 0) {
+    fit(t, b, id, ty, typekey.STRING)
+  }
+  return ty
+}
+
 function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
   if (expected == "" || actual == expected) {
     return true

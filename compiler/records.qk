@@ -130,7 +130,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (file && !optional) {
     return bindings.resolve(t, b, s, id)
   }
-  let whole = file ? t.nodes[receiver].text : expressions.infer(t, b, s, receiver, "")
+  let whole = file ? t.nodes[receiver].text : expressions.receiver(t, b, s, receiver, optional)
   const said = nulls.declared(t, receiver)
   if (optional && typekey.optional(whole) != whole && typekey.optional(said) != said) {
     diag.reject(t, b, id, `write .${name} here: ${whole} is never null`)

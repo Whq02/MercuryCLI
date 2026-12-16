@@ -123,7 +123,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (mutates) {
     b.wrote += 1
   }
-  const found = mutates ? place.writable(t, b, s, receiver, false) : expressions.infer(t, b, s, receiver, "")
+  const found = mutates ? place.writable(t, b, s, receiver, false) : expressions.receiver(t, b, s, receiver, false)
   if (found == "") {
     return typekey.VOID
   }
