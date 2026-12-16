@@ -35,6 +35,7 @@ const SEEN = 64
 const ATOMIC = 72
 const OPENED = 80
 const PROMPT = 88
+const OWNER = 96
 
 const PC = 8
 const PARENT = 16
@@ -110,8 +111,9 @@ function group(h: int): int {
 
 function create(h: int, f: int, g: int, inner: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 96)
+  const task = rt_heap.alloc(h, 104)
   store(task + PROMPT, 0)
+  store(task + OWNER, load(state + CURRENT))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
     store(g + SERIAL, serial)
@@ -427,6 +429,14 @@ function detach(h: int, task: int): int {
   }
   const g = rt_heap.alloc(h, 48)
   store(g + APART, 1)
+  const from = load(task + GROUP)
+  const all = live(h, state)
+  for (let i = 0; i < load(all + layout.LENGTH); i += 1) {
+    const other = rt_list.get(all, i)
+    if (load(other + GROUP) == from && descends(other, task)) {
+      move(state, other, g, 0)
+    }
+  }
   move(state, task, g, 0)
   return state + TOKENS
 }
@@ -434,8 +444,45 @@ function detach(h: int, task: int): int {
 function attach(h: int, task: int): int {
   const state = load(h + STATE)
   const current = load(state + CURRENT)
+  const g = load(task + GROUP)
+  const all = live(h, state)
+  for (let i = 0; i < load(all + layout.LENGTH); i += 1) {
+    const other = rt_list.get(all, i)
+    if (other != task && load(other + GROUP) == g) {
+      move(state, other, load(current + GROUP), load(current + ATOMIC))
+    }
+  }
   move(state, task, load(current + GROUP), load(current + ATOMIC))
   return task
+}
+
+function descends(task: int, top: int): bool {
+  let owner = load(task + OWNER)
+  while (owner != 0) {
+    if (owner == top) {
+      return true
+    }
+    owner = load(owner + OWNER)
+  }
+  return false
+}
+
+function live(h: int, state: int): int {
+  const all = rt_list.make(h, 0, 16)
+  rt_list.push(h, all, load(state + CURRENT))
+  let task = load(state + HEAD)
+  while (task != 0) {
+    rt_list.push(h, all, task)
+    task = load(task + NEXT)
+  }
+  for (let i = 0; i < load(all + layout.LENGTH); i += 1) {
+    let waiter = load(rt_list.get(all, i) + WAITING)
+    while (waiter != 0) {
+      rt_list.push(h, all, waiter)
+      waiter = load(waiter + NEXT)
+    }
+  }
+  return all
 }
 
 function tokens(h: int): int {
