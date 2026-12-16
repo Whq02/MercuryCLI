@@ -69,6 +69,9 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       const ty = methods.stream(t, b, id, typekey.plain(b, iterated))
       const second = ast.forOfSecond(t, id)
       const items = second >= 0 ? halves(t, b, id, ty) : [element(t, b, id, ty)]
+      if (t.nodes[id].ref >= 0 || t.nodes[id].target != "") {
+        b.needed.set(s.root, true)
+      }
       if (items[0] == "") {
         return 1
       }
@@ -110,6 +113,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.CALL_STMT:
       expressions.infer(t, b, s, t.nodes[id].kids[0], "")
     case tag.FAIL_STMT:
+      b.needed.set(s.root, true)
       const kids = t.nodes[id].kids
       if (kids.length == 3) {
         const decl = bindings.found(b, typekey.named(s.module, t.nodes[kids[2]].text))

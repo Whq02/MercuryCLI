@@ -11,7 +11,7 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   }
   let found: Map<string, bool> = new Map()
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.FN && b.error == "") {
+    if (t.nodes[root].tag == tag.FN && b.error == "" && b.needed.has(root)) {
       let listed: string[] = []
       if (!declarations.entry(t, root)) {
         listed = failures(t, root)
@@ -19,6 +19,11 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       walk(t, b, root, runtime(t, root) ? calm : open, permits(uses(t, root), listed), t.nodes[root].kids[3], found)
     }
   }
+}
+
+function quiet(t: schema.Tree, s: schema.Scope, fn: int): bool {
+  const kids = t.nodes[fn].kids
+  return t.nodes[fn].tag == tag.FN && kids.length == 4 && t.nodes[kids[2]].kids.length == 0 && (s.module.startsWith("rt_") || !t.nodes[fn].target.startsWith("rt_"))
 }
 
 function permits(doors: string[], failures: string[]): Map<string, bool> {

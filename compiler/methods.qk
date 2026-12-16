@@ -136,6 +136,7 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (plain.name == "" || plain.own && !library(t, b, id)) {
     return ""
   }
+  b.needed.set(s.root, true)
   const timed = doortable.find(t.doors, op + ".timed")
   if (plain.env || timed.takes.length == 2) {
     return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
@@ -278,6 +279,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "toFloat":
         return apply(t, b, s, id, name, [], builtin.TO_REAL, typekey.FLOAT)
       case "toNumber":
+        b.needed.set(s.root, true)
         return apply(t, b, s, id, name, [], builtin.TO_NUMBER, typekey.INT)
     }
   }
