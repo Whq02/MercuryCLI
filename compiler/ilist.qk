@@ -10,6 +10,15 @@ function temp(mut p: schema.Piece): int {
   return slot
 }
 
+function handler(p: schema.Piece): int {
+  return p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
+}
+
+function open(p: schema.Piece): bool {
+  const last = p.ops.length == 0 ? opcode.LABEL : p.ops[p.ops.length - 1].code
+  return last != opcode.JUMP && last != opcode.RETURN && last != opcode.RAISE
+}
+
 function number(mut p: schema.Piece, value: int) {
   p.ops.push({ code: opcode.CONST, n: value, text: "" })
 }

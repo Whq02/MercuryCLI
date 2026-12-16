@@ -185,14 +185,14 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
     ilist.load(p, b.byNode[param].slot)
   }
   ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
-  ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+  ilist.check(p, ilist.handler(p))
 }
 
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const iterable = t.nodes[id].kids[0]
   const next = b.byNode[id].ref
   const item = b.byNode[id].slot
-  const outer = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
+  const outer = ilist.handler(p)
   const exit: schema.Exit = { slot: ilist.temp(p), stop: bindings.found(b, b.byNode[id].target), handler: outer }
   const top = ilist.label(p)
   const again = ilist.label(p)
@@ -243,11 +243,15 @@ function release(t: schema.Tree, b: schema.Table, mut p: schema.Piece, exit: sch
 
 function enclose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, body: int, next: int, done: int) {
   p.continues.push(next)
+  p.continues.push(0)
   p.breaks.push(done)
   emitstmt.walk(t, b, p, body)
-  p.continues.pop()
   p.breaks.pop()
-  ilist.here(p, next)
+  if (p.continues[p.continues.length - 1] == 1) {
+    ilist.here(p, next)
+  }
+  p.continues.pop()
+  p.continues.pop()
 }
 
 function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -281,7 +285,9 @@ function choose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   for (let i = 0; i < blocks.length; i += 1) {
     ilist.here(p, marks[i])
     emitstmt.walk(t, b, p, blocks[i])
-    ilist.jump(p, mark)
+    if (i + 1 < blocks.length && ilist.open(p)) {
+      ilist.jump(p, mark)
+    }
   }
   p.breaks.pop()
   ilist.here(p, mark)

@@ -183,7 +183,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.intr(p, "invoke", args.length + 2)
   const sig = typekey.signature(b.byNode[callee].ty)
   if (sig.failures.length > 0 || sig.doors.length > 0) {
-    ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+    ilist.check(p, ilist.handler(p))
   }
 }
 

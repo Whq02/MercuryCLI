@@ -366,7 +366,7 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     }
     ilist.call(p, row.ask, 3)
   }
-  const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
+  const handler = ilist.handler(p)
   if (row.call == "") {
     for (let i = folded ? 2 : args.length; i < 2; i += 1) {
       ilist.number(p, 0)

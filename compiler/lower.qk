@@ -97,8 +97,10 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     ilist.drop(p)
   }
   emitstmt.walk(t, b, p, t.nodes[fn].kids[3])
-  ilist.number(p, 0)
-  ilist.finish(p)
+  if (ilist.open(p)) {
+    ilist.number(p, 0)
+    ilist.finish(p)
+  }
   if (failures.length > 0) {
     const payload = ilist.temp(p)
     ilist.here(p, p.handlers[0])

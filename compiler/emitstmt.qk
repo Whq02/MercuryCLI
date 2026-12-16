@@ -5,9 +5,12 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         walk(t, b, p, item)
       }
     case tag.LET_DECL:
-      bind(t, b, p, id, t.nodes[id].kids[1])
     case tag.CONST_DECL:
-      bind(t, b, p, id, t.nodes[id].kids[1])
+      emitexpr.value(t, b, p, t.nodes[id].kids[1])
+      if (!fresh.value(t, b, t.nodes[id].kids[1])) {
+        emitexpr.shared(p, b.byNode[id].ty)
+      }
+      ilist.save(p, b.byNode[id].slot)
     case tag.ASSIGN:
       emitwrite.assign(t, b, p, id)
     case tag.IF_STMT:
@@ -33,7 +36,8 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.BREAK_STMT:
       ilist.jump(p, p.breaks[p.breaks.length - 1])
     case tag.CONTINUE_STMT:
-      ilist.jump(p, p.continues[p.continues.length - 1])
+      p.continues[p.continues.length - 1] = 1
+      ilist.jump(p, p.continues[p.continues.length - 2])
     case tag.FAIL_STMT:
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       forward(p)
@@ -46,14 +50,6 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function bind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int) {
-  emitexpr.value(t, b, p, value)
-  if (!fresh.value(t, b, value)) {
-    emitexpr.shared(p, b.byNode[id].ty)
-  }
-  ilist.save(p, b.byNode[id].slot)
-}
-
 function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const skip = ilist.label(p)
   emitexpr.value(t, b, p, t.nodes[id].kids[0])
@@ -64,10 +60,15 @@ function branch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.here(p, skip)
   } else {
     const done = ilist.label(p)
-    ilist.jump(p, done)
+    const open = ilist.open(p)
+    if (open) {
+      ilist.jump(p, done)
+    }
     ilist.here(p, skip)
     walk(t, b, p, other)
-    ilist.here(p, done)
+    if (open) {
+      ilist.here(p, done)
+    }
   }
 }
 

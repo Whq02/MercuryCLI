@@ -52,7 +52,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       }
     }
     ilist.call(p, b.byNode[id].target, kids.length - 1)
-    check(t, p, fn, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+    check(t, p, fn, ilist.handler(p))
     return
   }
   const target = b.byNode[id].target
