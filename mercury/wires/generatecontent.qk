@@ -1,6 +1,6 @@
 type Block = { kind: string, id: string, name: string, seal: string, native: string, pieces: string[] }
 
-type Stream = { blocks: Block[], assist: bool, response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { blocks: Block[], response: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request): string {
   let contents: string[] = []
@@ -41,10 +41,10 @@ function body(r: dialog.Request): string {
     declared.push(`{"name":${wirecore.quote(tool.name)},"description":${wirecore.quote(tool.description)}${schema}}`)
   }
   const system = r.instructions == "" ? "" : `,"systemInstruction":{"parts":[{"text":${wirecore.quote(r.instructions)}}]}`
-  const tools = declared.length == 0 ? "" : `,"tools":[{"functionDeclarations":[${declared.join(",")}]}]`
+  const offered = declared.length == 0 ? "" : `,"tools":[{"functionDeclarations":[${declared.join(",")}]}]`
   const limit = r.maxOutput > 0 ? `"maxOutputTokens":${r.maxOutput},` : ""
   const level = r.effort == "" ? "" : `,"thinkingLevel":${wirecore.quote(r.effort)}`
-  return `{"contents":[${contents.join(",")}]${system}${tools},"generationConfig":{${limit}"thinkingConfig":{"includeThoughts":true${level}}}}`
+  return `{"contents":[${contents.join(",")}]${system}${offered},"generationConfig":{${limit}"thinkingConfig":{"includeThoughts":true${level}}}}`
 }
 
 function plain(part: dialog.Part, called: string, native: bool): string {
@@ -60,17 +60,8 @@ function plain(part: dialog.Part, called: string, native: bool): string {
   return ""
 }
 
-function envelope(r: dialog.Request, project: string): string {
-  const owner = project == "" ? "" : `,"project":${wirecore.quote(project)}`
-  return `{"model":${wirecore.quote(r.model)}${owner},"request":${body(r)}}`
-}
-
 function start(): Stream {
-  return { blocks: [], assist: false, response: "", stop: "", done: false, usage: wirecore.unknown(), fault: null }
-}
-
-function assist(): Stream {
-  return { ...start(), assist: true }
+  return { blocks: [], response: "", stop: "", done: false, usage: wirecore.unknown(), fault: null }
 }
 
 function feed(mut state: Stream, e: events.Event): dialog.Event[] {
@@ -81,21 +72,17 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   if (data == null || data.kind != "object") {
     return [failed(state, wirecore.fault("protocol", "the provider sent an event that could not be read"))]
   }
-  const answer = state.assist ? wirecore.at(data, "response") : data
-  const problem = wirecore.at(data, "error").kind != "null" ? wirecore.at(data, "error") : wirecore.at(answer, "error")
+  const problem = wirecore.at(data, "error")
   if (problem.kind != "null") {
     const code = wirecore.number(problem, "code")
     const fault = code >= 400 ? wirefault.http(code, "", 0) : null
     return [failed(state, fault == null ? wirecore.fault("protocol", "the provider reported an error without a status") : fault)]
   }
-  if (answer.kind != "object") {
-    return []
-  }
   if (state.response == "") {
-    state.response = wirecore.text(answer, "responseId")
+    state.response = wirecore.text(data, "responseId")
   }
   let out: dialog.Event[] = []
-  const candidates = wirecore.list(answer, "candidates")
+  const candidates = wirecore.list(data, "candidates")
   const candidate: json.Value = candidates.length > 0 ? candidates[0] : { kind: "null" }
   for (const part of wirecore.list(wirecore.at(candidate, "content"), "parts")) {
     if (part.kind != "object") {
@@ -104,8 +91,8 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     }
     take(state, part, out)
   }
-  tally(state, wirecore.at(answer, "usageMetadata"), out)
-  const reason = candidates.length > 0 ? wirecore.text(candidate, "finishReason") : wirecore.text(wirecore.at(answer, "promptFeedback"), "blockReason")
+  tally(state, wirecore.at(data, "usageMetadata"), out)
+  const reason = candidates.length > 0 ? wirecore.text(candidate, "finishReason") : wirecore.text(wirecore.at(data, "promptFeedback"), "blockReason")
   if (reason != "") {
     state.stop = reason
     state.done = true
