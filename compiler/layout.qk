@@ -89,6 +89,7 @@ function doors(): string[] {
     "40 files.readIn(string, string): string raise rt_files.fault second quiet",
     "41 files.writeIn(string, string, string): void raise rt_files.fault second texts",
     "52 files.createIn(string, string, string): void raise rt_files.fault second texts",
+    "53 files.mkdirIn(string, string): void raise rt_files.fault second",
     "42 files.listIn(string, string): rt_fileops.Entry[] raise rt_files.fault second then rt_fileops.entries quiet",
     "44 network.listen(string, int): int raise rt_netfail.listening last pair scalar issues",
     "45 network.accept(int, int): int raise rt_netfail.reading last word pair scalar link issues",

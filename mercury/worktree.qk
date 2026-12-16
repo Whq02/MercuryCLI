@@ -136,7 +136,7 @@ function present(path: string): bool uses files {
 function folder(path: string) uses files fails tools.Refused {
   if (!present(path)) {
     try {
-      files.mkdir(path)
+      files.mkdirIn(".", path)
     } catch (e: NotFound | Denied) {
       fail tools.Refused { why: `cannot make the folder ${e.path}` }
     }

@@ -91,6 +91,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 41:
     case 52:
       return rt_ospath.writeIn(h, a, load(b), load(b + 8), (operation & 63) == 52)
+    case 53:
+      return rt_ospath.mkdirIn(h, a, b)
     case 42:
       return rt_ospath.listIn(h, a, b)
     case 44:

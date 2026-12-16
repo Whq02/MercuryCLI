@@ -193,6 +193,7 @@ function save(path: string, body: string) uses files fails Refused {
 function write(args: Map<string, json.Value>): string uses files fails Refused {
   const path = target(field(args, "path"))
   const body = field(args, "text")
+  worktree.parents(path)
   save(path, body)
   return `wrote ${body.length} bytes to ${path}`
 }

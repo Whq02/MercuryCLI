@@ -10,6 +10,10 @@ function listIn(h: int, root: int, relative: int): int {
   return rt_safeopen.list(h, 1, root, relative)
 }
 
+function mkdirIn(h: int, root: int, relative: int): int {
+  return rt_safeopen.mkdir(h, 1, root, relative)
+}
+
 function enroll(h: int, root: int): int {
   return rt_safeopen.enroll(h, 1, root)
 }

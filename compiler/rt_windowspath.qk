@@ -215,6 +215,25 @@ function listIn(h: int, root: int, relative: int): int {
   return error == 18 ? rt_fileops.pack(h, items, size) : REFUSED
 }
 
+function mkdirIn(h: int, root: int, relative: int): int {
+  const count = parts(relative)
+  if (count <= 0) {
+    return count == 0 ? REFUSED : count
+  }
+  const block = rt_heap.alloc(h, BLOCK)
+  const parent = walk(h, block, root, relative, count - 1, FOLDER)
+  if (parent < 0) {
+    return parent
+  }
+  if (!outside(h, block, parent)) {
+    return shut(parent, REFUSED)
+  }
+  const at = tail(relative)
+  const child = openAt(block, parent, relative + layout.TEXT + at, load(relative + layout.LENGTH) - at, FOLDER, 0x21, 3)
+  rt_os.close(parent)
+  return child < 0 ? child : shut(child, outside(h, block, child) ? 0 : REFUSED)
+}
+
 function parts(relative: int): int {
   const size = load(relative + layout.LENGTH)
   const text = relative + layout.TEXT
@@ -617,12 +636,16 @@ function index(block: int): int {
 }
 
 function beneath(block: int, parent: int, name: int, length: int, access: int, options: int): int {
+  return openAt(block, parent, name, length, access, options, 1)
+}
+
+function openAt(block: int, parent: int, name: int, length: int, access: int, options: int, disposition: int): int {
   const units = widen(block, name, length)
   if (units == 0) {
     return MISSING
   }
   aim(block, parent, units, 0x1040)
-  const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, 7, 1, options, 0, 0) & 0xffffffff
+  const status = syscall(CREATE, block, access, block + ATTRIBUTES, block + STATUS, 0, 0, 7, disposition, options, 0, 0) & 0xffffffff
   if (status >= 0x80000000) {
     return word(status)
   }
