@@ -5,11 +5,15 @@ function expr(mut t: schema.Tree): int {
 function climb(mut t: schema.Tree, floor: int): int {
   const start = t.cursor
   let left = prefix(t)
-  let op = ahead(t)
-  let level = strength(op)
   let family = floor
-  while (level > floor) {
-    const tok = syntax.take(t)
+  while (t.error == "") {
+    const op = t.tokens[t.cursor]
+    const level = strength(op)
+    if (level <= floor || op == lex.IN && syntax.fresh(t)) {
+      break
+    }
+    const tok = t.cursor
+    t.cursor += 1
     if (op == lex.QUESTION) {
       const yes = climb(t, 0)
       syntax.want(t, lex.COLON)
@@ -29,8 +33,6 @@ function climb(mut t: schema.Tree, floor: int): int {
       const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : climb(t, op == lex.POW ? kind - 1 : kind)
       left = ast.at(t, tag.BINARY, plain(t, op), tok, [left, right])
     }
-    op = ahead(t)
-    level = strength(op)
   }
   return left
 }
@@ -38,7 +40,7 @@ function climb(mut t: schema.Tree, floor: int): int {
 function prefix(mut t: schema.Tree): int {
   const code = t.tokens[t.cursor]
   if (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA) {
-    const word = syntax.text(t)
+    const word = t.words[code]
     const tok = syntax.take(t)
     const operand = prefix(t)
     if (code == lex.SPAWN && syntax.eat(t, lex.RECORD)) {
@@ -47,14 +49,13 @@ function prefix(mut t: schema.Tree): int {
     }
     return code == lex.AWAIT && t.error == "" && t.nodes[operand].tag == tag.LIST_LIT ? pairs.awaited(t, tok, operand) : ast.at(t, tag.UNARY, word, tok, [operand])
   }
-  const op = ahead(t)
-  if (op == lex.NOT || op == lex.MINUS) {
+  if (t.error == "" && (code == lex.NOT || code == lex.MINUS)) {
     const tok = syntax.take(t)
-    if (op == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
+    if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
       return atoms.number(t, tok)
     }
     const operand = prefix(t)
-    return ast.at(t, tag.UNARY, t.words[op], tok, [operand])
+    return ast.at(t, tag.UNARY, t.words[code], tok, [operand])
   }
   if (syntax.eat(t, lex.TRY)) {
     return prefix(t)
@@ -66,9 +67,13 @@ function prefix(mut t: schema.Tree): int {
 function postfix(mut t: schema.Tree, atom: int): int {
   let left = atom
   let absent = false
-  let op = ahead(t)
-  while (op == lex.DOT || op == lex.LP || op == lex.LB || op == lex.OPTION) {
-    const tok = syntax.take(t)
+  while (t.error == "") {
+    const op = t.tokens[t.cursor]
+    if (op != lex.DOT && op != lex.LP && op != lex.LB && op != lex.OPTION) {
+      break
+    }
+    const tok = t.cursor
+    t.cursor += 1
     if (absent && op != lex.OPTION) {
       diag.bad(t, tok, "after ?. write ?. again, or check for null first")
     }
@@ -84,45 +89,18 @@ function postfix(mut t: schema.Tree, atom: int): int {
       absent = op == lex.OPTION
       left = ast.word(t, absent ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
     }
-    op = ahead(t)
   }
   return left
-}
-
-function ahead(t: schema.Tree): int {
-  if (t.error != "") {
-    return 0
-  }
-  const op = t.tokens[t.cursor]
-  return op == lex.IN && syntax.fresh(t) ? 0 : op
 }
 
 function strength(op: int): int {
   if (op < lex.QUESTION || op > lex.POW) {
     return 0
   }
-  if (op == lex.QUESTION) {
-    return 1
-  }
-  if (op <= lex.EITHER) {
-    return 2
-  }
   if (op <= lex.AND) {
-    return 2 + op - lex.EITHER
+    return op == lex.QUESTION ? 1 : op == lex.COALESCE ? 2 : op - lex.EITHER + 2
   }
-  if (op <= lex.DISTINCT) {
-    return 7
-  }
-  if (op <= lex.IN) {
-    return 8
-  }
-  if (op <= lex.SHR) {
-    return 9
-  }
-  if (op <= lex.MINUS) {
-    return 10
-  }
-  return op == lex.POW ? 12 : 11
+  return op <= lex.DISTINCT ? 7 : op <= lex.IN ? 8 : op <= lex.SHR ? 9 : op <= lex.MINUS ? 10 : op == lex.POW ? 12 : 11
 }
 
 function plain(t: schema.Tree, op: int): string {

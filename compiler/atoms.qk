@@ -12,20 +12,22 @@ function primary(mut t: schema.Tree): int {
   if (kind == tokenkind.NUMBER) {
     return number(t, -1)
   }
-  if (syntax.eat(t, lex.TRUE) || syntax.eat(t, lex.FALSE)) {
-    return ast.leaf(t, tag.BOOL_LIT, syntax.at(t, tok), tok)
+  const code = t.tokens[tok]
+  if (code == lex.TRUE || code == lex.FALSE) {
+    return ast.leaf(t, tag.BOOL_LIT, t.words[code], syntax.take(t))
   }
-  if (syntax.eat(t, lex.NULL) || syntax.eat(t, lex.NONE)) {
-    return ast.leaf(t, tag.NONE_LIT, "", tok)
+  if (code == lex.NULL || code == lex.NONE) {
+    return ast.leaf(t, tag.NONE_LIT, "", syntax.take(t))
   }
-  if (syntax.eat(t, lex.NEW)) {
+  if (code == lex.NEW) {
+    t.cursor += 1
     syntax.want(t, lex.MAP)
     syntax.want(t, lex.LP)
     syntax.want(t, lex.RP)
     return ast.leaf(t, tag.MAP_LIT, "", tok)
   }
   if (kind == tokenkind.ID) {
-    if (t.tokens[tok] == lex.MATCH && matching.ahead(t)) {
+    if (code == lex.MATCH && matching.ahead(t)) {
       return matching.parse(t, true)
     }
     if (t.tokens[tok + 1] == lex.ARROW) {
@@ -34,7 +36,7 @@ function primary(mut t: schema.Tree): int {
     syntax.take(t)
     return ast.word(t, tag.NAME, tok, t.emptyKids)
   }
-  if (syntax.sees(t, lex.LP)) {
+  if (code == lex.LP) {
     if (t.tokens[tok + 1] == lex.RP || ((t.sites[tok + 1] & 7) == tokenkind.ID && (t.tokens[tok + 2] == lex.COMMA || (t.tokens[tok + 2] == lex.RP && t.tokens[tok + 3] == lex.ARROW)))) {
       return lambda(t)
     }

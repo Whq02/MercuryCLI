@@ -1,13 +1,19 @@
 function scan(mut t: schema.Tree, unit: int) {
   const start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0) {
+    for (let c = 0; c < 256; c += 1) {
+      t.first.push(word(c) ? -1 : 0)
+    }
     for (const sign of lex.SPELLINGS.split(" ")) {
       let key = 0
       for (let i = 0; i < sign.length; i += 1) {
         key = (key << 8) | sign.charCodeAt(i)
       }
-      t.spellings.set(key, { id: t.words.length })
-      t.words.push(sign)
+      const id = store(t, sign)
+      t.spellings.set(key, { id: id })
+      if (key < 256 && t.first[key] == 0) {
+        t.first[key] = id
+      }
     }
   }
   t.starts.push(start)
@@ -20,6 +26,7 @@ function scan(mut t: schema.Tree, unit: int) {
 
 function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
   const src = l.src
+  const first = t.first
   const open = l.pos - 2
   let pos = l.pos
   let depth = 0
@@ -27,6 +34,10 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
     const start = pos
     const c = src.charCodeAt(pos)
     pos += 1
+    if (c == 32 || c == 10 || c == 9 || c == 13) {
+      continue
+    }
+    let mark = first[c]
     if (c == 34 || c == 39 || c == 96) {
       l.pos = start
       quotes.quoted(t, l, interpolation)
@@ -34,11 +45,11 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
         return
       }
       pos = l.pos
-    } else if (word(c)) {
+    } else if (mark < 0) {
       let key = c
       while (pos < src.length) {
         const next = src.charCodeAt(pos)
-        if (!word(next) && (c >= 58 || !joins(src, start, pos))) {
+        if (first[next] >= 0 && (c >= 58 || !joins(src, start, pos))) {
           break
         }
         key = (key << 8) | next
@@ -48,26 +59,26 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
     } else if (c == 125 && depth == 0 && interpolation) {
       l.pos = pos
       return
-    } else if (c != 32 && c != 9 && c != 10 && c != 13) {
-      let key = c
-      if (c != 0 && pos < src.length && src.charCodeAt(pos) > 32 && !word(src.charCodeAt(pos))) {
-        key = (key << 8) | src.charCodeAt(pos)
+    } else {
+      if ((mark > lex.LC || mark == lex.ASSIGN || mark == lex.DOT) && pos < src.length && first[src.charCodeAt(pos)] > 0) {
+        let key = (c << 8) | src.charCodeAt(pos)
         if (pos + 1 < src.length) {
           key = (key << 8) | src.charCodeAt(pos + 1)
         }
+        let both = t.spellings.get(key)
+        if (both == null && key > 65535) {
+          both = t.spellings.get(key >> 8)
+        }
+        if (both != null) {
+          mark = both.id
+          pos = start + t.words[mark].length
+        }
       }
-      let found = t.spellings.get(key)
-      while (found == null && key > 255) {
-        key = key >> 8
-        found = t.spellings.get(key)
-      }
-      const mark = found == null ? 0 : found.id
       push(t, l, tokenkind.PUNCT, mark, start)
       if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
         diag.bad(t, t.count - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
         return
       }
-      pos = start + (key > 65535 ? 3 : key > 255 ? 2 : 1)
       depth += c == 123 ? 1 : c == 125 ? -1 : 0
     }
   }
@@ -78,48 +89,35 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
 }
 
 function spelling(mut t: schema.Tree, src: string, start: int, end: int, key: int): int {
-  if (end - start > 8) {
-    const text = src.slice(start, end)
-    const found = t.longWords.get(text)
-    if (found != null) {
-      return found.id
-    }
-    const id = store(t, text)
-    t.longWords.set(text, { id: id })
-    return id
-  }
-  const prior = t.spellings.get(key)
-  if (prior != null) {
-    return prior.id
-  }
-  const id = store(t, src.slice(start, end))
-  t.spellings.set(key, { id: id })
-  return id
-}
-
-function intern(mut t: schema.Tree, text: string): int {
-  if (text.length <= 8) {
-    let key = 0
-    for (let i = 0; i < text.length; i += 1) {
-      key = (key << 8) | text.charCodeAt(i)
-    }
+  if (end - start <= 8) {
     const prior = t.spellings.get(key)
     if (prior != null) {
       return prior.id
     }
-    if (text.length > 0 && word(text.charCodeAt(0))) {
-      const made = store(t, text)
-      t.spellings.set(key, { id: made })
-      return made
+    if (end > start && word(src.charCodeAt(start))) {
+      const id = store(t, src.slice(start, end))
+      t.spellings.set(key, { id: id })
+      return id
     }
   }
+  const text = src.slice(start, end)
   const found = t.longWords.get(text)
   if (found != null) {
     return found.id
   }
-  const made = store(t, text)
-  t.longWords.set(text, { id: made })
-  return made
+  const id = store(t, text)
+  t.longWords.set(text, { id: id })
+  return id
+}
+
+function intern(mut t: schema.Tree, text: string): int {
+  let key = 0
+  if (text.length <= 8) {
+    for (let i = 0; i < text.length; i += 1) {
+      key = (key << 8) | text.charCodeAt(i)
+    }
+  }
+  return spelling(t, text, 0, text.length, key)
 }
 
 function store(mut t: schema.Tree, text: string): int {
@@ -130,14 +128,15 @@ function store(mut t: schema.Tree, text: string): int {
 
 function push(mut t: schema.Tree, mut l: schema.Scan, kind: int, id: int, at: int) {
   const site = ((l.start + at) << 3) | kind
-  if (t.count < t.tokens.length) {
-    t.tokens[t.count] = id
-    t.sites[t.count] = site
+  const i = t.count
+  if (i < t.tokens.length) {
+    t.tokens[i] = id
+    t.sites[i] = site
   } else {
     t.tokens.push(id)
     t.sites.push(site)
   }
-  t.count += 1
+  t.count = i + 1
 }
 
 function joins(src: string, start: int, at: int): bool {
@@ -150,5 +149,6 @@ function joins(src: string, start: int, at: int): bool {
 }
 
 function word(c: int): bool {
-  return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
+  const lower = c | 32
+  return lower >= 97 && lower <= 122 || c >= 48 && c <= 57 || c == 95
 }
