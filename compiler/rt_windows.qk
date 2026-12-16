@@ -579,6 +579,7 @@ const DUPLICATE_TOKEN = 108
 const SET_TOKEN = 109
 const CREATE_PROCESS_AS = 110
 const SET_LABEL = 111
+const GET_ATTRIBUTES = 56
 const LOW = 0x1000
 const MEDIUM = 0x2000
 
@@ -676,6 +677,9 @@ function confine(h: int): int {
   if (both < 0) {
     return both
   }
+  if (!held(h, given) || !held(h, home)) {
+    return -95
+  }
   const kept = load(h + layout.WORKSPACE)
   if (kept != 0 && load(kept) != 0) {
     label(h, load(kept + rt_ospath.SPELLING), LOW, 1)
@@ -726,7 +730,7 @@ function shared(h: int, folder: int): bool {
 
 function label(h: int, path: int, level: int, mask: int): int {
   const wide = path <= 0 ? 0 : widen(h, path + layout.TEXT)
-  if (wide == 0 || level == LOW && labelled(h, wide)) {
+  if (wide == 0 || level == LOW && labelled(h, wide, LOW, 1)) {
     return 0
   }
   const list = rt_heap.alloc(h, 32)
@@ -738,7 +742,12 @@ function label(h: int, path: int, level: int, mask: int): int {
   return error == 0 || error == 2 || error == 3 ? 0 : -error
 }
 
-function labelled(h: int, wide: int): bool {
+function held(h: int, path: int): bool {
+  const wide = path <= 0 ? 0 : widen(h, path + layout.TEXT)
+  return wide == 0 || (syscall(GET_ATTRIBUTES, wide, 0, 0, 0, 0, 0) & 0xffffffff) == 0xffffffff || labelled(h, wide, MEDIUM, 3)
+}
+
+function labelled(h: int, wide: int, level: int, mask: int): bool {
   const fd = syscall(CREATE_WIDE_FILE, wide, 0x20000, 7, 0, 3, 0x2000000, 0)
   if (fd == -1) {
     return false
@@ -747,7 +756,7 @@ function labelled(h: int, wide: int): bool {
   const status = syscall(READ_SECURITY, fd, 0x10, sd, 504, sd + 504, 0) & 0xffffffff
   close(fd)
   const at = status == 0 ? load(sd + 12) & 0xffffffff : 0
-  return at != 0 && at < 472 && (load(sd + at + 4) & 0xffff) == 1 && (load(sd + at + 8) & 0xffff) == 0x0311 && (load(sd + at + 24) & 0xffffffff) == LOW
+  return at != 0 && at < 472 && (load(sd + at + 4) & 0xffff) == 1 && (load(sd + at + 8) & 0xffff) == 0x0311 && (load(sd + at + 12) & mask) == mask && (load(sd + at + 24) & 0xffffffff) == level
 }
 
 function temp(h: int): int {
