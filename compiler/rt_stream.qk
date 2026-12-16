@@ -1,5 +1,20 @@
 function send(fd: int, ptr: int, size: int): int {
+  let done = 0
+  while (done < size) {
+    const wrote = rt_os.write(fd, ptr + done, size - done)
+    if (wrote <= 0) {
+      return -1
+    }
+    done += wrote
+  }
+  return 0
 }
 
-function line(fd: int, text: int): int {
+function line(h: int, fd: int, text: int): int {
+  if (send(fd, text + rt_layout.TEXT, load(text + rt_layout.LENGTH)) == 0) {
+    const newline = rt_heap.alloc(h, 1)
+    store8(newline, 10)
+    send(fd, newline, 1)
+  }
+  return 0
 }
