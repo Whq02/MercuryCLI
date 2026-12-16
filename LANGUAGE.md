@@ -101,7 +101,7 @@ function main(args: string[]): int uses files, screen {
 
 `const` `let` `=` `+=` `-=` `*=` `/=` `%=` `if` `else` `while` `for (const x of xs)` `for (let i = 0; i < n; i += 1)` `switch` `break` `continue` `return`, and a call.
 
-- Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line.
+- Conditions take parentheses. Bodies take braces. An `if`, `else`, `while` or `for` body may instead be one statement on the same line. `case a, b:` is `case a: case b:`.
 - A `case` ends at the next `case`, and its body may be one block: `case "red": { … }`. Empty cases share the body below them. `default` is allowed.
 - A statement starts with a keyword or a name. A line that starts with anything else continues the line above. A line that ends in an operator, `,`, `(`, `[`, `{`, `=`, `.`, `?` or `:` continues below.
 - Read and then dropped by the compiler: `;` at a statement's end, `===` for `==`, `!==` for `!=`, `i++` for `i += 1`, `i--` for `i -= 1`, `fn` for `function`, `number` or `duration` for `int`, `boolean` for `bool`, `: void` for no result, `'text'` for `"text"`, `needs` for `uses`, `none` for `null`, `,` for `|` between failures.

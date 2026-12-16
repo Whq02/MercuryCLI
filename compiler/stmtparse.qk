@@ -26,7 +26,7 @@ function statement(mut t: schema.Tree): int {
 }
 
 function open(t: schema.Tree): bool {
-  return t.error == "" && syntax.text(t) != "}" && syntax.kind(t) != tokenkind.EOF
+  return t.error == "" && !syntax.sees(t, "}") && syntax.kind(t) != tokenkind.EOF
 }
 
 function form(mut t: schema.Tree): int {
@@ -145,6 +145,10 @@ function choice(mut t: schema.Tree): int {
     if (!syntax.eat(t, "default")) {
       syntax.want(t, "case")
       match = exprparse.expr(t)
+      while (syntax.eat(t, ",")) {
+        arms.push(ast.makeCaseStmt(t, label, match, ast.makeBlock(t, t.cursor - 1, [])))
+        match = exprparse.expr(t)
+      }
     }
     const colon = syntax.want(t, ":")
     let items: int[] = []
