@@ -29,6 +29,8 @@ function put(mut t: schema.Tree, kind: int, text: string, name: int, tok: int, k
     t.arrows.push(id)
   } else if (kind == tag.ARM) {
     t.arms.push(id)
+  } else if (kind == tag.CATCH) {
+    t.catches.push(id)
   } else if (kind == tag.UNARY) {
     if (text == arenas.WORD) {
       t.arenas.push(id)

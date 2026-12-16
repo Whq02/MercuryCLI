@@ -1,9 +1,14 @@
 const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, armed: 0, rooted: 0, caught: 0, returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
+  let unit = 0
   for (const root of t.roots) {
-    declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
+    const site = t.nodes[root].tok >> 3
+    if (site < t.starts[unit] || unit + 1 < t.starts.length && site >= t.starts[unit + 1]) {
+      unit = syntax.unit(t, t.nodes[root].tok)
+    }
+    enter(t, b, typekey.named(t.files[unit].name, t.nodes[root].text), root, unit)
   }
   note(t, b)
   failnames.declare(t, b)
@@ -12,9 +17,12 @@ function collect(mut t: schema.Tree): schema.Table {
 }
 
 function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
+  enter(t, b, key, decl, syntax.unit(t, t.nodes[decl].tok))
+}
+
+function enter(t: schema.Tree, mut b: schema.Table, key: string, decl: int, file: int) {
   b.symbols.set(key, decl)
   if (t.nodes[decl].name >= 0) {
-    const file = syntax.unit(t, t.nodes[decl].tok)
     const module = t.files[file].name
     if (key.length == module.length + 1 + t.nodes[decl].text.length && key.charCodeAt(module.length) == 46 && key.startsWith(module) && key.endsWith(t.nodes[decl].text)) {
       b.globals.set(file * SPAN + t.nodes[decl].name, decl)
@@ -41,14 +49,30 @@ function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
 }
 
 function note(mut t: schema.Tree, mut b: schema.Table) {
-  for (let id = b.noted; id < t.nodes.length; id += 1) {
-    const kind = t.nodes[id].tag
-    if (kind == tag.FIELD && !b.fields.has(t.nodes[id].text)) {
-      b.fields.set(t.nodes[id].text, b.fields.size + 1)
-    } else if (kind == tag.FN && t.nodes[id].kids.length > 4) {
-      spell(t, b, id, 4, t.nodes[id].kids.length)
-    } else if (kind == tag.CATCH && t.nodes[id].kids.length > 1) {
-      spell(t, b, id, 0, t.nodes[id].kids.length - 1)
+  while (b.armed < t.arms.length) {
+    if (t.arms[b.armed] >= b.noted) {
+      for (const field of t.nodes[t.arms[b.armed]].kids) {
+        if (field >= 0 && t.nodes[field].tag == tag.FIELD && !b.fields.has(t.nodes[field].text)) {
+          b.fields.set(t.nodes[field].text, b.fields.size + 1)
+        }
+      }
+    }
+    b.armed += 1
+  }
+  while (b.rooted < t.roots.length || b.caught < t.catches.length) {
+    if (b.caught == t.catches.length || b.rooted < t.roots.length && t.roots[b.rooted] < t.catches[b.caught]) {
+      const root = t.roots[b.rooted]
+      const id = t.nodes[root].tag == tag.GENERIC ? t.nodes[root].kids[0] : root
+      b.rooted += 1
+      if (id >= b.noted && t.nodes[id].tag == tag.FN && t.nodes[id].kids.length > 4) {
+        spell(t, b, id, 4, t.nodes[id].kids.length)
+      }
+    } else {
+      const id = t.catches[b.caught]
+      b.caught += 1
+      if (id >= b.noted && t.nodes[id].kids.length > 1) {
+        spell(t, b, id, 0, t.nodes[id].kids.length - 1)
+      }
     }
   }
   b.noted = t.nodes.length

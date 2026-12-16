@@ -46,6 +46,9 @@ function controlled(m: Mark, c: int): Mark {
 }
 
 function origin(target: string): int {
+  if (target.length < 12 || target.charCodeAt(1) != 115) {
+    return 0
+  }
   if (target == "#secrets.random") {
     return DRAW
   }
