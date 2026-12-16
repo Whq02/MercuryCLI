@@ -1,0 +1,42 @@
+function choose(model: string): route.Target | null {
+  const name = model.toLowerCase()
+  const colon = name.indexOf(":")
+  const flavor = colon < 0 ? "balanced" : name.slice(colon + 1, name.length)
+  let effort = ""
+  switch (colon < 0 ? name : name.slice(0, colon)) {
+    case "deepseek-v4-flash-0731":
+    case "deepseek-v4.1-flash":
+    case "gemma-4-26b-a4b":
+    case "gemma-4-31b":
+    case "glm-5.3":
+    case "kimi-k2.6":
+    case "mistral-small-4-119b-instruct":
+    case "qwen3.5-122b-a10b":
+    case "qwen3.5-397b-a17b":
+    case "qwen3.5-9b":
+    case "qwen3.6-27b":
+    case "qwen3.6-35b-a3b":
+    case "qwen3.8-27b":
+      effort = "none+minimal+low+medium+high+xhigh+max"
+    case "amazon-ergo":
+    case "deepseek-v4.1-flash-1017":
+    case "deepseek-v4.1-flash-1214":
+    case "glm-5.3-flash":
+    case "gpt-oss-120b":
+    case "gpt-oss-20b":
+    case "kimi-k2.7-code":
+    case "kimi-k3.1-pro":
+    case "qwen3.8-max":
+      effort = "minimal+low+medium+high+xhigh+max"
+    case "llama-3.3-70b-instruct":
+    case "mistral-small-3.2-24b-instruct":
+    case "qwen3-235b-a22b-instruct":
+    case "qwen3-coder-next":
+    case "unlimited-ocr-2":
+      effort = "noeffort"
+  }
+  if (effort == "" || (flavor != "balanced" && flavor != "speed" && flavor != "price" && flavor != "eco" && flavor != "batch")) {
+    return null
+  }
+  return { family: "melious", wire: "completions", host: "api.melious.ai", port: 443, path: "/v1/chat/completions", model: name, auth: "bearer", variant: `max_tokens+${effort}` }
+}
