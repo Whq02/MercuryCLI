@@ -1,0 +1,172 @@
+function place(t: schema.Tree, b: schema.Table, id: int, expected: string): int {
+  const actual = t.nodes[id].ty
+  const union = actual == typekey.FLOAT ? b.symbols.get(typekey.base(expected)) : null
+  if (union == null) {
+    return into(t, id, expected, actual)
+  }
+  if (t.nodes[union].tag == tag.TYPE_DECL) {
+    for (const arm of ast.typeDeclArms(t, union)) {
+      const field = records.wrapper(t, arm)
+      if (field >= 0 && t.nodes[field].ty == typekey.INT && t.nodes[t.nodes[field].kids[0]].text == typekey.INT) {
+        return word(t, t.nodes[t.nodes[field].kids[0]].tok, 0)
+      }
+    }
+  }
+  return -1
+}
+
+function into(t: schema.Tree, id: int, expected: string, actual: string): int {
+  const k = slot(expected, actual)
+  const parent = k < 0 ? -1 : owner(t, id)
+  if (parent < 0) {
+    return -1
+  }
+  const kind = t.nodes[parent].tag
+  const kids = t.nodes[parent].kids
+  if (kind == tag.LIST_LIT) {
+    return into(t, parent, typekey.list(expected), typekey.list(actual))
+  }
+  let decl = -1
+  if (kind == tag.ASSIGN && kids[1] == id) {
+    decl = origin(t, kids[0])
+  } else if ((kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.GLOBAL || kind == tag.MEMORY) && kids[1] == id) {
+    decl = parent
+  } else if (kind == tag.RETURN_STMT) {
+    decl = owner(t, parent)
+    while (decl >= 0 && t.nodes[decl].tag != tag.FN && t.nodes[decl].tag != tag.ARROW) {
+      decl = owner(t, decl)
+    }
+  } else if (kind == tag.CALL && t.nodes[parent].target == builtin.PUSH) {
+    decl = origin(t, t.nodes[kids[0]].kids[0])
+  } else if (kind == tag.CALL && t.nodes[parent].ref >= 0 && t.nodes[t.nodes[parent].ref].tag == tag.FN) {
+    const params = t.nodes[t.nodes[t.nodes[parent].ref].kids[0]].kids
+    for (let i = 1; i < kids.length && i <= params.length; i += 1) {
+      if (kids[i] == id) {
+        decl = params[i - 1]
+      }
+    }
+  } else {
+    const literal = owner(t, parent)
+    if (literal >= 0 && t.nodes[literal].tag == tag.RECORD_LIT && t.nodes[literal].ref >= 0 && kids.length > 0 && kids[0] == id) {
+      decl = records.find(t, t.nodes[t.nodes[literal].ref].kids, t.nodes[parent].text)
+    }
+  }
+  return decl < 0 ? -1 : declared(t, decl, expected, k)
+}
+
+function declared(t: schema.Tree, decl: int, expected: string, k: int): int {
+  const kind = t.nodes[decl].tag
+  const kids = t.nodes[decl].kids
+  const ty = kids.length == 0 ? -1 : kids[kind == tag.FN ? 1 : 0]
+  const whole = t.nodes[decl].ty
+  if (ty < 0) {
+    return k == 0 && (kind == tag.LET_DECL || kind == tag.MEMORY) && (whole == typekey.INT || whole == typekey.list(typekey.INT) && t.nodes[kids[1]].tag == tag.LIST_LIT) ? t.nodes[decl].tok : -1
+  }
+  const count = ints(whole)
+  if (t.nodes[ty].tag != tag.TYPE_NAME || t.nodes[ty].text != whole || count == 0 || count > 1 && expected != whole) {
+    return -1
+  }
+  return word(t, t.nodes[ty].tok, count == 1 ? 0 : k)
+}
+
+function word(t: schema.Tree, site: int, k: int): int {
+  const file = syntax.unit(t, site)
+  const text = t.files[file].text
+  let at = (site >> 3) - t.starts[file]
+  let left = k
+  while (at < text.length) {
+    let end = at + 1
+    const c = text.charCodeAt(at)
+    if (c == 34) {
+      while (end < text.length && text.charCodeAt(end) != 34) {
+        end += text.charCodeAt(end) == 92 ? 2 : 1
+      }
+      end += 1
+    } else if (letter(c)) {
+      while (end < text.length && (letter(text.charCodeAt(end)) || text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57)) {
+        end += 1
+      }
+      const name = text.slice(at, end)
+      if (name == "number" || name == typekey.INT || name == "duration") {
+        if (left == 0) {
+          return name == "number" ? (t.starts[file] + at) << 3 : -1
+        }
+        left -= 1
+      }
+    }
+    at = end
+  }
+  return -1
+}
+
+function letter(c: int): bool {
+  return c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+}
+
+function slot(expected: string, actual: string): int {
+  let i = 0
+  while (i < expected.length && i < actual.length && expected.charCodeAt(i) == actual.charCodeAt(i)) {
+    i += 1
+  }
+  if (i + 3 > expected.length || i + 5 > actual.length || expected.slice(i, i + 3) != typekey.INT || actual.slice(i, i + 5) != typekey.FLOAT || !bounded(expected, i)) {
+    return -1
+  }
+  return ints(expected.slice(0, i))
+}
+
+function ints(text: string): int {
+  let count = 0
+  for (let i = 0; i + 3 <= text.length; i += 1) {
+    if (text.slice(i, i + 3) == typekey.INT && bounded(text, i)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function bounded(text: string, i: int): bool {
+  return (i == 0 || "<,(|:>".indexOf(text[i - 1]) >= 0) && (i + 3 == text.length || ">,)|[=:".indexOf(text[i + 3]) >= 0)
+}
+
+function owner(t: schema.Tree, id: int): int {
+  for (let i = 0; i < t.nodes.length; i += 1) {
+    for (const kid of t.nodes[i].kids) {
+      if (kid == id) {
+        return i
+      }
+    }
+  }
+  return -1
+}
+
+function origin(t: schema.Tree, id: int): int {
+  const kind = t.nodes[id].tag
+  return kind == tag.INDEX ? origin(t, t.nodes[id].kids[0]) : kind == tag.NAME || kind == tag.MEMBER ? t.nodes[id].ref : -1
+}
+
+function local(t: schema.Tree, id: int, given: string): string {
+  if (t.floated.size == 0 || !t.floated.has(t.nodes[id].tok)) {
+    return given
+  }
+  return t.nodes[t.nodes[id].kids[1]].tag == tag.LIST_LIT ? typekey.list(typekey.FLOAT) : typekey.FLOAT
+}
+
+function since(t: schema.Tree, id: int): string {
+  const kind = t.nodes[id].tag
+  const decl = t.floated.size > 0 && (kind == tag.NAME || kind == tag.MEMBER) ? t.nodes[id].ref : -1
+  if (decl < 0) {
+    return ""
+  }
+  const kids = t.nodes[decl].kids
+  let cause = t.floated.get(t.nodes[decl].tok)
+  if (cause == null && kids.length > 0 && kids[0] >= 0) {
+    cause = t.floated.get(t.nodes[kids[0]].tok)
+  }
+  if (cause == null) {
+    return ""
+  }
+  const at = diag.at(t, cause, "")
+  const file = syntax.unit(t, cause)
+  const skip = file == syntax.unit(t, t.nodes[id].tok) ? t.files[file].path.length + 1 : 0
+  return `: ${t.nodes[id].text} became a float at ${at.slice(skip, at.length - 2)}`
+}

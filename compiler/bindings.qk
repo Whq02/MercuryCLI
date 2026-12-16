@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], noted: 0, returns: [], appends: [], wrote: 0, writing: new Map(), declared: new Map(), locals: [], escaping: new Map(), fresh: new Map(), misfit: -1, wanted: "", lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
     declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }

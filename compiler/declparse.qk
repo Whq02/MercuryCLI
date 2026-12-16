@@ -269,7 +269,7 @@ function plain(mut t: schema.Tree): string {
   } else {
     const first = syntax.name(t)
     const word = syntax.at(t, first)
-    spelling = word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
+    spelling = word == "number" && t.floated.size > 0 && t.floated.has(t.sites[first]) ? typekey.FLOAT : word == "number" || word == "duration" ? typekey.INT : word == "boolean" ? typekey.BOOL : word
     if ((word == "Map" || word == "Record") && syntax.eat(t, lex.LT)) {
       const keyType = spell(t)
       syntax.want(t, lex.COMMA)

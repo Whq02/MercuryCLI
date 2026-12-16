@@ -52,8 +52,11 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (owner == "Number" && name == "isNaN") {
       apply(t, b, s, id, "Number.isNaN", [""], builtin.NAN, typekey.BOOL)
       for (const arg of ast.callArguments(t, id)) {
-        if (typekey.absent(t.nodes[arg].ty)) {
-          diag.reject(t, b, arg, `test ${t.nodes[arg].ty} against null first: null is never a number`)
+        const said = t.nodes[arg].ty
+        if (typekey.absent(said)) {
+          diag.reject(t, b, arg, `test ${said} against null first: null is never a number`)
+        } else if (said != typekey.INT && said != typekey.FLOAT) {
+          diag.reject(t, b, arg, `give Number.isNaN an int or a float, not ${said}`)
         }
       }
       return typekey.BOOL

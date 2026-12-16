@@ -28,6 +28,12 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     statements.check(tree, b)
     times.mark(timing, "check")
   }
+  const site = b.misfit < 0 ? -1 : floats.place(tree, b, b.misfit, b.wanted)
+  if (site >= 0 && !t.floated.has(site)) {
+    let again = t
+    again.floated.set(site, tree.nodes[b.misfit].tok)
+    return compile(again, check, counting, timing)
+  }
   if (b.error == "") {
     memory.check(tree, b)
     times.mark(timing, "check")
