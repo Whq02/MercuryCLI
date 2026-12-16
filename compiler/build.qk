@@ -1,11 +1,15 @@
 function program(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, reach: bool, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
   let built = read(sources, given, target, runtime, "", carrying, check, counting, meter)
   let door = ""
-  while (built.lacks != "" && (reach || !inputs.listed(built.lacks)) && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
+  while (built.lacks != "" && (reach || !fromTree(built.lacks)) && (" " + door).indexOf(" " + built.lacks + ".") < 0) {
     door = door + built.lacks + ". "
     built = read(sources, given, target, runtime, door, carrying, check, counting, built.meter)
   }
   return built
+}
+
+function fromTree(name: string): bool {
+  return name == "models" || inputs.listed(name)
 }
 
 function read(sources: string[], given: Map<string, string>, target: schema.Target, runtime: string, door: string, carrying: bool, check: bool, counting: bool, meter: times.Meter): front.Front uses files, clock fails NotFound | Denied {
