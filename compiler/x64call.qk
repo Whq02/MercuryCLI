@@ -1,5 +1,9 @@
 function inline(mut a: schema.Code, mut s: x64.Stack, f: schema.Piece, o: schema.Op): bool {
   const count = s.cells.length
+  if (o.text == "rt_share.mark" && o.n == 1 && count >= 1) {
+    mark(a, s)
+    return true
+  }
   const put = o.text == "rt_list.set" && o.n == 3
   const owned = o.text == "rt_share.unique" && o.n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
   if (!(put || owned || o.text == "rt_list.get" && o.n == 2) || count < o.n) {
@@ -56,6 +60,21 @@ function inline(mut a: schema.Code, mut s: x64.Stack, f: schema.Piece, o: schema
   }
   x64.mark(a, s, `${slow}.`)
   return true
+}
+
+function mark(mut a: schema.Code, mut s: x64.Stack) {
+  const r = x64.own(a, s, x64.take(a, s))
+  x64.pair(a, [0x85], r, r)
+  x64.out(a, [0x74, 0])
+  const absent = a.bytes.length
+  x64.move(a, [0x83], 7, r, layout.SHARED)
+  x64.out(a, [0, 0x75, 0])
+  const held = a.bytes.length
+  x64.move(a, [0xc7], 0, r, layout.SHARED)
+  x64.imm(a, 1, 4)
+  x64.hop(a, s, absent)
+  x64.hop(a, s, held)
+  s.cells.push({ kind: x64.REG, n: r, k: 0 })
 }
 
 function element(mut a: schema.Code, code: int[], reg: int, base: int, i: x64.Cell) {
