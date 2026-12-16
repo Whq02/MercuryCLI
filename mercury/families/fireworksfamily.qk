@@ -6,12 +6,13 @@ function choose(model: string): route.Target | null {
     switch (id) {
       case "accounts/fireworks/models/kimi-k3":
       case "accounts/fireworks/routers/kimi-k3-fast":
-      case "accounts/fireworks/routers/kimi-fast-latest":
       case "accounts/fireworks/models/deepseek-v4p1-flash":
       case "accounts/fireworks/models/deepseek-v4p1-flash-1017":
       case "accounts/fireworks/models/deepseek-v4p1-flash-1214":
       case "accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast":
       case "accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex":
+        variant = "replay+noimage+none+low+high+max"
+      case "accounts/fireworks/routers/kimi-fast-latest":
         variant = "replay+none+low+high+max"
       case "accounts/fireworks/models/ember-1":
       case "accounts/fireworks/models/muse-spark-open":
@@ -25,14 +26,15 @@ function choose(model: string): route.Target | null {
       case "accounts/fireworks/models/minimax-m3":
       case "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b":
       case "accounts/fireworks/models/nemotron-3-ultra-nvfp4":
-        variant = "replay+none+low+medium+high+xhigh+max"
+        variant = "replay+noimage+none+low+medium+high+xhigh+max"
       case "accounts/fireworks/models/minimax-m3p1-flash":
         variant = "replay+low+medium+high+xhigh+max"
       case "accounts/fireworks/models/kimi-k3p1-pro":
-      case "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast":
       case "accounts/fireworks/models/inkling-2-small":
       case "accounts/fireworks/models/inkling-2-mini":
         variant = "replay+noeffort"
+      case "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast":
+        variant = "replay+noimage+noeffort"
       case "accounts/fireworks/models/qwen4-max":
       case "accounts/fireworks/models/hy4-flash":
       case "accounts/fireworks/models/ultramarine-1-flash-us":
