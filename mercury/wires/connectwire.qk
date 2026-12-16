@@ -13,6 +13,7 @@ type Item = { kind: string, id: string, name: string, pieces: string[], size: in
 type Stream = { held: int[], items: Item[], calls: int[], reason: int, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request): string | null {
+  if (r.effort != "") return null
   let prompts: Prompt[] = []
   for (const turn of r.history) {
     const speaker = turn.role == "assistant"
