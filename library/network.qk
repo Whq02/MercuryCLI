@@ -1,16 +1,14 @@
 type Request = { method: string, url: string, headers?: Map<string, string>, body?: string, timeout?: int, timeoutMs?: int }
 
-type Response = { status: int, headers: Map<string, string>, body: string }
+type Response = { status: int, headers: Map<string, string>, body: string, id: int }
 
 type Stream = { status: int, headers: Map<string, string>, lines: Lines }
 
-type Lines = { id: int, fd: int, cut: linecut.Cut, ended: bool }
+type Lines = { id: int, fd: int }
 
 type Held =
   | { kind: "secure", tls: secureio.Connection, fd: int, limit: int, ended: bool }
   | { kind: "plain", loop: loophttp.Connection, fd: int, limit: int, ended: bool }
-
-type Piece = { bytes: int[], ended: bool }
 
 type Target = { secure: bool, host: string, port: int, path: string }
 
@@ -18,6 +16,10 @@ const LIMIT = 300000
 const CONNECT = 30000
 
 let held: Map<int, Held> = new Map()
+let cuts: Map<int, linecut.Cut> = new Map()
+let reads: Map<int, int> = new Map()
+let born = 0
+let made = 0
 
 door function request(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
   let h = dial(target(r.url), r, true)
@@ -28,7 +30,7 @@ door function request(r: Request): Response uses network fails Unreachable | Tim
       parts.push(String.fromCharCode(...got))
     }
   }
-  return { status: code(h), headers: heads(h), body: parts.join("") }
+  return { status: code(h), headers: heads(h), body: parts.join(""), id: mint() }
 }
 
 function get(url: string): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
@@ -50,17 +52,13 @@ door function stream(r: Request): Stream uses network fails Unreachable | TimedO
   }
   const status = code(h)
   const headers = heads(h)
-  let id = 0
+  const id = mint()
   if (!h.ended) {
-    const drawn = network.fresh(16)
-    for (let i = 0; i < 7; i += 1) {
-      id = id * 256 + drawn[i]
-    }
     adopt(h, network.kept(wire(h)))
     held.set(id, h)
   }
-  const lines: Lines = { id, fd: h.fd, cut, ended: h.ended }
-  return { status, headers, lines }
+  cuts.set(id, cut)
+  return { status, headers, lines: { id, fd: h.fd } }
 }
 
 function open(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
@@ -68,24 +66,7 @@ function open(r: Request): Stream uses network fails Unreachable | TimedOut | Un
 }
 
 function next(mut lines: Lines): string | null uses network fails TimedOut | Closed {
-  let cut = lines.cut
-  let line = linecut.take(cut)
-  while (line == null && !lines.ended) {
-    const got = more(lines.id, lines.fd)
-    lines.ended = got.ended
-    if (got.bytes.length > 0) {
-      if (!linecut.add(cut, got.bytes)) {
-        stop(lines)
-        fail Closed { fd: lines.fd }
-      }
-      line = linecut.take(cut)
-    }
-  }
-  if (line == null) {
-    line = linecut.rest(cut)
-  }
-  lines.cut = cut
-  return line
+  return line(lines.id, lines.fd)
 }
 
 function lines(r: Request): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
@@ -99,7 +80,6 @@ function lines(r: Request): Lines uses network fails Unreachable | TimedOut | Un
 }
 
 function stop(mut lines: Lines) uses network {
-  lines.ended = true
   shut(lines.id)
 }
 
@@ -127,38 +107,124 @@ function bodyLines(r: Response): string[] {
   return lines
 }
 
-function streamText(s: Stream): string uses network fails TimedOut | Closed {
-  let rest = s.lines
-  let parts: string[] = []
-  let line = next(rest)
-  while (line != null) {
-    parts.push(line)
-    line = next(rest)
+function bodyNext(r: Response): string | null fails Closed {
+  const at = place(r.id)
+  const size = r.body.length
+  if (at == size) {
+    return null
   }
-  return parts.join("")
+  let end = at
+  while (end < size && r.body.charCodeAt(end) != 10 && r.body.charCodeAt(end) != 13) {
+    end += 1
+  }
+  if (end < size) {
+    end += r.body.charCodeAt(end) == 13 && end + 1 < size && r.body.charCodeAt(end + 1) == 10 ? 2 : 1
+  }
+  moved(r.id, end)
+  return r.body.slice(at, end)
+}
+
+function bodyLine(r: Response): string | null fails Closed {
+  return bare(bodyNext(r))
+}
+
+function streamText(s: Stream): string uses network fails TimedOut | Closed {
+  return joined(s.lines, "")
+}
+
+function joined(lines: Lines, between: string): string uses network fails TimedOut | Closed {
+  let parts: string[] = []
+  let got = line(lines.id, lines.fd)
+  while (got != null) {
+    parts.push(got)
+    got = line(lines.id, lines.fd)
+  }
+  return parts.join(between)
 }
 
 function streamLines(s: Stream): Lines {
   return s.lines
 }
 
-door function more(id: int, fd: int): Piece uses network fails TimedOut | Closed {
-  const kept = held.get(id)
+function streamNext(s: Stream): string | null uses network fails TimedOut | Closed {
+  return line(s.lines.id, s.lines.fd)
+}
+
+function streamLine(s: Stream): string | null uses network fails TimedOut | Closed {
+  return bare(line(s.lines.id, s.lines.fd))
+}
+
+function bare(got: string | null): string | null {
+  if (got == null) {
+    return null
+  }
+  return got.slice(0, got.length - (got.endsWith("\r\n") ? 2 : got.endsWith("\n") || got.endsWith("\r") ? 1 : 0))
+}
+
+door function mint(): int uses network {
+  if (born == 0) {
+    const drawn = network.fresh(16)
+    born = 1
+    for (let i = 0; i < 6; i += 1) {
+      born = born * 256 + drawn[i]
+    }
+  }
+  made += 1
+  return born + made
+}
+
+door function place(id: int): int fails Closed {
+  const at = reads.get(id)
+  if (at != null) {
+    return at
+  }
+  if (id <= born || id > born + made) {
+    fail Closed { fd: -1 }
+  }
+  return 0
+}
+
+door function moved(id: int, at: int) {
+  reads.set(id, at)
+}
+
+door function line(id: int, fd: int): string | null uses network fails TimedOut | Closed {
+  const kept = cuts.get(id)
   if (kept == null) {
     fail Closed { fd }
   }
-  let h = kept
-  held.delete(id)
-  adopt(h, network.taken(wire(h)))
-  const bytes = pull(h)
-  if (!h.ended) {
-    adopt(h, network.kept(wire(h)))
-    held.set(id, h)
+  let cut = kept
+  cuts.delete(id)
+  let got = linecut.take(cut)
+  const live = held.get(id)
+  if (got == null && live != null) {
+    let h = live
+    held.delete(id)
+    adopt(h, network.taken(wire(h)))
+    while (got == null && !h.ended) {
+      const bytes = pull(h)
+      if (bytes.length > 0) {
+        if (!linecut.add(cut, bytes)) {
+          release(h)
+          fail Closed { fd }
+        }
+        got = linecut.take(cut)
+      }
+    }
+    if (!h.ended) {
+      adopt(h, network.kept(wire(h)))
+      held.set(id, h)
+    }
   }
-  return { bytes, ended: h.ended }
+  if (got == null) {
+    got = linecut.rest(cut)
+  }
+  cuts.set(id, cut)
+  return got
 }
 
 door function shut(id: int) uses network {
+  cuts.delete(id)
   const kept = held.get(id)
   if (kept != null) {
     let h = kept
