@@ -11,12 +11,13 @@ function quoted(mut t: schema.Tree, mut l: schema.Scan, nested: bool) {
     const c = src.charCodeAt(pos)
     if (c > 96 || c > 39 && c < 92) {
       pos += 1
-    } else if (c == close) {
-      l.pos = pos + 1
-      lexer.push(t, l, first ? tokenkind.STRING : tokenkind.TAIL, lexer.store(t, decoded(parts, src, run, pos)), at)
-      return
-    } else if (c == 36 && close == 96 && pos + 1 < size && src.charCodeAt(pos + 1) == 123) {
-      lexer.push(t, l, first ? tokenkind.HEAD : tokenkind.MIDDLE, lexer.store(t, decoded(parts, src, run, pos)), at)
+    } else if (c == close || c == 36 && close == 96 && pos + 1 < size && src.charCodeAt(pos + 1) == 123) {
+      const kind = c == close ? (first ? tokenkind.STRING : tokenkind.TAIL) : first ? tokenkind.HEAD : tokenkind.MIDDLE
+      lexer.push(t, l, kind, lexer.store(t, decoded(parts, src, run, pos)), at)
+      if (c == close) {
+        l.pos = pos + 1
+        return
+      }
       l.pos = pos + 2
       lexer.inside(t, l, true)
       if (t.error != "") {

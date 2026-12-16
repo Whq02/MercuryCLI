@@ -11,7 +11,8 @@ function climb(mut t: schema.Tree, floor: int): int {
     if (op < lex.QUESTION || op > lex.POW) {
       break
     }
-    const level = strength(op)
+    const level = op <= lex.AND ? (op == lex.QUESTION ? 1 : op == lex.COALESCE ? 2 : op - lex.EITHER + 2)
+      : op <= lex.DISTINCT ? 7 : op <= lex.IN ? 8 : op <= lex.SHR ? 9 : op <= lex.MINUS ? 10 : op == lex.POW ? 12 : 11
     if (level <= floor || op == lex.IN && syntax.fresh(t)) {
       break
     }
@@ -34,7 +35,8 @@ function climb(mut t: schema.Tree, floor: int): int {
         diag.bad(t, tok, "write (-a) ** b or -(a ** b): a minus before ** needs parentheses")
       }
       const right = op == lex.COALESCE && syntax.sees(t, lex.FAIL) ? stmtparse.failure(t) : climb(t, op == lex.POW ? kind - 1 : kind)
-      left = ast.at(t, tag.BINARY, plain(t, op), tok, [left, right])
+      const word = op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
+      left = ast.at(t, tag.BINARY, word, tok, [left, right])
     }
   }
   return left
@@ -91,15 +93,4 @@ function prefix(mut t: schema.Tree): int {
     }
   }
   return left
-}
-
-function strength(op: int): int {
-  if (op <= lex.AND) {
-    return op == lex.QUESTION ? 1 : op == lex.COALESCE ? 2 : op - lex.EITHER + 2
-  }
-  return op <= lex.DISTINCT ? 7 : op <= lex.IN ? 8 : op <= lex.SHR ? 9 : op <= lex.MINUS ? 10 : op == lex.POW ? 12 : 11
-}
-
-function plain(t: schema.Tree, op: int): string {
-  return op == lex.EXACT ? "==" : op == lex.DISTINCT ? "!=" : t.words[op]
 }

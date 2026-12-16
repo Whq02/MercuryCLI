@@ -44,13 +44,10 @@ function primary(mut t: schema.Tree, code: int): int {
     syntax.want(t, lex.RP)
     return inner
   }
-  if (syntax.eat(t, lex.LB)) {
-    const elements = items(t, lex.RB, -1)
-    return ast.at(t, tag.LIST_LIT, "", tok, elements)
-  }
-  if (syntax.eat(t, lex.LC)) {
-    const entries = items(t, lex.RC, -1)
-    return ast.at(t, tag.RECORD_LIT, "", tok, entries)
+  if (code == lex.LB || code == lex.LC) {
+    t.cursor += 1
+    const list = code == lex.LB
+    return ast.at(t, list ? tag.LIST_LIT : tag.RECORD_LIT, "", tok, items(t, list ? lex.RB : lex.RC, -1))
   }
   diag.bad(t, tok, "write an expression here")
   return -1
@@ -175,9 +172,8 @@ function param(mut t: schema.Tree): int {
 }
 
 function literal(mut t: schema.Tree): int {
-  const text = syntax.text(t)
   const tok = syntax.take(t)
-  return ast.leaf(t, tag.STRING_LIT, text, tok)
+  return ast.leaf(t, tag.STRING_LIT, syntax.at(t, tok), tok)
 }
 
 function template(mut t: schema.Tree): int {
