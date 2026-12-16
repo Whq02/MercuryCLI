@@ -11,7 +11,7 @@ const MEMORY = 2
 
 type Item = { kind: int, r: int, q: int, n: int }
 
-type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, live: bool, sites: int[], spots: int[] }
+type Stack = { items: Item[], modes: Map<int, int>, direct: int[], argc: int, frame: int, anchored: bool, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
   entry(a, program, target)
@@ -57,7 +57,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   if (target.system == "macos" && p.name == "layout.sha256Blocks" && p.argc == 5) { sha256Blocks(a) }
   word(a, 0xa9bf7bfd)
   word(a, 0x910003fd)
-  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, live: true, sites: [], spots: [] }
+  let s: Stack = { items: [], modes: new Map(), direct: [], argc: p.argc, frame: 16 * p.slots, anchored: false, live: true, sites: [], spots: [] }
   stack(a, 0xd1000000, s.frame)
   for (let k = 0; k < p.argc; k += 1) { s.direct.push(1) }
   for (const op of p.ops) {
@@ -66,7 +66,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   for (let k = 0; k < p.argc; k += 1) {
     if (s.direct[k] == 0) {
       word(a, 0xf94003a9 | ((2 * (p.argc - k)) << 10))
-      slot(a, 0xf8000000, 9, k)
+      slot(a, s, 0xf8000000, 9, k)
     }
   }
   for (const op of p.ops) {
@@ -76,6 +76,10 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
 }
 
 function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Target) {
+  if (s.anchored && op.code != opcode.LOAD && op.code != opcode.SAVE && op.code != opcode.CONST &&
+      op.code != opcode.BINARY && (op.code != opcode.INTR || op.text != "umulh")) {
+    s.anchored = false
+  }
   switch (op.code) {
     case opcode.LOAD: load(a, s, op.n)
     case opcode.CONST: hold(s, NUMBER, 0, 0, op.n)
@@ -218,14 +222,14 @@ function place(mut a: schema.Code, item: Item, reg: int) {
 function load(mut a: schema.Code, mut s: Stack, k: int) {
   const r = fresh(a, s, 0)
   if (k < s.argc && s.direct[k] == 1) { word(a, 0xf94003a0 | ((2 * (s.argc - k)) << 10) | r) }
-  else { slot(a, 0xf8400000, r, k) }
+  else { slot(a, s, 0xf8400000, r, k) }
   hold(s, VALUE, r, 0, 0)
 }
 
 function save(mut a: schema.Code, mut s: Stack, k: int) {
   const item = take(a, s, 0)
-  if (item.kind == NUMBER && item.n == 0) { slot(a, 0xf8000000, 31, k) }
-  else { slot(a, 0xf8000000, value(a, s, item, 0), k) }
+  if (item.kind == NUMBER && item.n == 0) { slot(a, s, 0xf8000000, 31, k) }
+  else { slot(a, s, 0xf8000000, value(a, s, item, 0), k) }
 }
 
 function address(mut a: schema.Code, mut s: Stack, k: int) {
@@ -714,9 +718,15 @@ function fixup(mut a: schema.Code, kind: int, label: int, base: int) {
   word(a, base)
 }
 
-function slot(mut a: schema.Code, base: int, reg: int, k: int) {
+function slot(mut a: schema.Code, mut s: Stack, base: int, reg: int, k: int) {
   if (k < 16) {
     word(a, base | (((0 - 16 - 16 * k) & 0x1ff) << 12) | 0x3a0 | reg)
+  } else if (s.frame < 4096) {
+    if (!s.anchored) {
+      word(a, 0xd10003b0 | (s.frame << 10))
+      s.anchored = true
+    }
+    word(a, base | 0x1000200 | ((s.frame - 16 - 16 * k) << 7) | reg)
   } else {
     point(a, 16, k)
     word(a, base | 0x200 | reg)
