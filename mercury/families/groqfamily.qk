@@ -1,15 +1,21 @@
 function choose(model: string): route.Target | null {
   const id = model.toLowerCase()
+  let variant = ""
   switch (id) {
     case "llama-3.1-8b-instant":
     case "llama-3.3-70b-versatile":
+      variant = "noeffort"
     case "openai/gpt-oss-120b":
     case "openai/gpt-oss-20b":
-      return { family: "groq", wire: "completions", host: "api.groq.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: "" }
+      variant = "low+medium+high"
     case "meta-models/muse-spark-open":
+      variant = "parsed+low+medium+high+xhigh"
     case "minimaxai/minimax-m2.7":
+      variant = "parsed+replay+noeffort"
     case "qwen/qwen3.8-27b":
-      return { family: "groq", wire: "completions", host: "api.groq.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: "parsed" }
+      variant = "parsed+none+low+medium+high"
+    default:
+      return null
   }
-  return null
+  return { family: "groq", wire: "completions", host: "api.groq.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: variant }
 }
