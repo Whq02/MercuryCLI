@@ -50,7 +50,7 @@ function expr(mut t: schema.Tree, floor: int): int {
       suffix = op
       continue
     }
-    if (floor < 8 && syntax.at(t, tok) == "is" && !syntax.fresh(t) && (t.sites[tok + 1] & 7) == tokenkind.ID) {
+    if (floor < 8 && syntax.kind(t) == tokenkind.ID && syntax.at(t, tok) == "is" && !syntax.fresh(t) && (t.sites[tok + 1] & 7) == tokenkind.ID) {
       t.cursor += 1
       const named = t.cursor
       let spelling = syntax.at(t, named)
