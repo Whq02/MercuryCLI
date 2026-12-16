@@ -27,13 +27,18 @@ function expr(mut t: schema.Tree, floor: int): int {
     const tok = t.cursor
     const op = t.tokens[tok]
     if (suffix != 0 && (op >= lex.DOT && op <= lex.LB || op == lex.OPTION || op == lex.LT && jsonform.given(t, left))) {
-      t.cursor += op == lex.LT ? 4 : 1
+      t.cursor += 1
       if (suffix == lex.OPTION && op != lex.OPTION) {
         diag.bad(t, tok, "after ?. write ?. again, or check for null first")
       }
       if (op == lex.LP || op == lex.LT) {
+        const given = op == lex.LT ? declparse.spell(t) : ""
+        if (op == lex.LT) {
+          declparse.close(t)
+          syntax.want(t, lex.LP)
+        }
         const kids = atoms.items(t, lex.RP, left)
-        left = ast.add(t, tag.CALL, op == lex.LT ? t.words[t.tokens[tok + 1]] : "", t.nodes[left].tok, kids)
+        left = ast.add(t, tag.CALL, given, t.nodes[left].tok, kids)
       } else if (op == lex.LB) {
         const offset = expr(t, 0)
         syntax.want(t, lex.RB)

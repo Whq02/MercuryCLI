@@ -8,11 +8,21 @@ function raw(ty: string): bool {
 }
 
 function given(t: schema.Tree, left: int): bool {
-  const at = t.cursor + 1
   const owner = t.nodes[left].tag == tag.MEMBER ? t.nodes[t.nodes[left].kids[0]].text : ""
   const name = t.nodes[left].text
   const reader = owner == "json" || owner == "JSON" || t.nodes[left].tag == tag.NAME && name != "parse" && name != "read"
-  return reader && calls.spelled("json", name) == "parse" && (t.sites[at] & 7) == tokenkind.ID && t.tokens[at + 1] == lex.GT && t.tokens[at + 2] == lex.LP
+  let at = t.cursor + 1
+  let depth = 0
+  while (reader && depth >= 0) {
+    const kind = t.sites[at] & 7
+    const op = kind == tokenkind.PUNCT ? t.tokens[at] : -1
+    if (kind != tokenkind.ID && kind != tokenkind.STRING && op != lex.DOT && op != lex.COMMA && op != lex.OR && op != lex.LB && op != lex.RB && op != lex.LC && op != lex.RC && op != lex.COLON && op != lex.QUESTION && op != lex.LT && op != lex.GT && op != lex.SHR) {
+      return false
+    }
+    depth += op == lex.LT ? 1 : op == lex.GT ? -1 : op == lex.SHR ? -2 : 0
+    at += 1
+  }
+  return reader && calls.spelled("json", name) == "parse" && at > t.cursor + 2 && t.tokens[at] == lex.LP
 }
 
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
