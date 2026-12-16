@@ -69,6 +69,9 @@ function pattern(mut t: schema.Tree): int {
 }
 
 function part(mut t: schema.Tree): int {
+  if (syntax.sees(t, lex.LC)) {
+    return pattern(t)
+  }
   if (syntax.kind(t) != tokenkind.ID || " true false null ".indexOf(` ${syntax.text(t)} `) >= 0) {
     return exprparse.expr(t, 12)
   }
@@ -195,7 +198,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
       diag.reject(t, b, entry, twice ? `give ${name} once` : `remove ${name}: no arm of ${ty} has it`)
       return
     }
-    if (kind == tag.CONST_DECL ? !alone : kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT) {
+    if (kind == tag.CONST_DECL ? !alone : kind != tag.STRING_LIT && kind != tag.INTEGER && kind != tag.BOOL_LIT && kind != tag.RECORD_LIT) {
       diag.reject(t, b, t.nodes[entry].kids[0], kind == tag.CONST_DECL ? "bind names only in an arm with one pattern" : "match a string, an int, true, false or a name here")
       return
     }
@@ -227,6 +230,14 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     const field = t.nodes[first].ty
     if (bound) {
       scopes.bind(t, b, s, value, field)
+    } else if (t.nodes[value].tag == tag.RECORD_LIT) {
+      const inner = members(t, b, typekey.plain(b, field))
+      if (inner.length == 0) {
+        diag.reject(t, b, value, `match ${name} with a value or a name: it is ${field}`)
+        return
+      }
+      let nested: Map<string, bool> = new Map()
+      record(t, b, s, field, inner, value, alone, nested)
     } else if (typekey.scalar(typekey.plain(b, field)) || typekey.plain(b, field) == typekey.STRING) {
       expressions.infer(t, b, s, value, field)
     } else {
@@ -412,7 +423,12 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
   for (const entry of t.nodes[id].kids) {
     const value = t.nodes[entry].kids[0]
     const name = t.nodes[entry].text
-    if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
+    if (t.nodes[value].tag == tag.RECORD_LIT) {
+      const inner = ilist.temp(p)
+      fetch(t, b, p, held, chosen, name)
+      ilist.save(p, inner)
+      test(t, b, p, inner, members(t, b, typekey.plain(b, t.nodes[records.find(t, t.nodes[chosen[0]].kids, name)].ty)), value, miss)
+    } else if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
         emitexpr.shared(p, t.nodes[value].ty)
