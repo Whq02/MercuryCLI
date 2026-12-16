@@ -47,8 +47,14 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.INDEX:
       actual = indexed(t, b, s, id)
     case tag.RECORD_LIT:
-      const named = t.nodes[id].text == "" ? expected : typekey.qualify(t, b, id, s.module, t.nodes[id].text)
-      actual = named == "" && t.nodes[id].text != "" ? "" : records.literal(t, b, s, id, named)
+      const spelled = t.nodes[id].text
+      const root = spelled.indexOf(".") < 0 ? spelled : spelled.slice(0, spelled.indexOf("."))
+      if (spelled != "" && scopes.local(t, s, lexer.intern(t, root)) >= 0 && !b.symbols.has(typekey.qualifiedName(t, b, s.module, spelled))) {
+        diag.reject(t, b, id, `write a type here: ${spelled} is not one`)
+      } else {
+        const named = spelled == "" ? expected : typekey.qualify(t, b, id, s.module, spelled)
+        actual = named == "" && spelled != "" ? "" : records.literal(t, b, s, id, named)
+      }
     case tag.INTEGER:
       actual = typekey.INT
     case tag.FLOAT_LIT:
