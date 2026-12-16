@@ -9,7 +9,7 @@ function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
 function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool): string {
   const kind = t.nodes[id].tag
   if (kind == tag.NAME) {
-    return root(t, b, s, id, whole, true)
+    return root(t, b, s, id, whole, true, false)
   }
   if (kind == tag.MEMBER) {
     const stray = memory.held(t, b, s, id)
@@ -42,7 +42,7 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   return b.byNode[id].ty
 }
 
-function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, read: bool): string {
+function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, whole: bool, read: bool, own: bool): string {
   const name = t.nodes[id].text
   const found = s.names.get(t.nodes[id].name)
   if (found != null) {
@@ -51,7 +51,8 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
       diag.reject(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
       return ""
     }
-    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY) {
+    const arrow = t.nodes[s.fn].tag == tag.ARROW
+    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && own && !arrow)) {
       b.byNode[id].ref = found
       if (read || kind == tag.MUT_PARAM) {
         b.byNode[found].used = true
@@ -66,7 +67,7 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
       return b.byNode[id].ty
     }
     if (kind == tag.PARAM) {
-      diag.reject(t, b, id, t.nodes[s.fn].tag == tag.ARROW ? `copy ${name} into a let to change it: an arrow's parameters never change` : `mark parameter ${name} mut to change it`)
+      diag.reject(t, b, id, arrow ? `copy ${name} into a let to change it: an arrow's parameters never change` : `mark parameter ${name} mut to change it`)
       return ""
     }
   }
