@@ -393,32 +393,78 @@ function selectPoint(mut w: int[], f: Field, digit: int) {
   }
 }
 
-function multiply(mut w: int[], f: Field, u: int[], v: int[]) {
-  const joint = v.length != 0
-  const step = joint ? 2 : 4
+function multiply(mut w: int[], f: Field, scalar: int[]) {
   copy(w, f, TABLE + 1, ONE)
   copy(w, f, ACC + 1, ONE)
   for (let i = 2; i < 16; i += 1) {
-    const unit = joint && i % 4 == 0 ? 4 : 1
-    if (joint ? i == 2 * unit : i % 2 == 0) {
+    if (i % 2 == 0) {
       dbl(w, f, TABLE + 3 * i, TABLE + 3 * (i / 2))
-    } else if (!joint || i != 4) {
-      add(w, f, TABLE + 3 * i, TABLE + 3 * (i - unit), TABLE + 3 * unit)
+    } else {
+      add(w, f, TABLE + 3 * i, TABLE + 3 * (i - 1), TABLE + 3)
     }
   }
-  for (let i = 0; i < u.length; i += 1) {
-    for (let shift = 8 - step; shift >= 0; shift -= step) {
-      for (let j = 0; j < step; j += 1) {
+  for (let i = 0; i < scalar.length; i += 1) {
+    for (let shift = 4; shift >= 0; shift -= 4) {
+      for (let j = 0; j < 4; j += 1) {
         dbl(w, f, ACC, ACC)
       }
-      let digit = (u[i] >> shift) & ((1 << step) - 1)
-      if (joint) {
-        digit = digit | (((v[i] >> shift) & 3) << 2)
-      }
-      selectPoint(w, f, digit)
+      selectPoint(w, f, (scalar[i] >> shift) & 15)
       add(w, f, ACC, ACC, PICK)
     }
   }
+}
+
+function bitAt(scalar: int[], at: int): int {
+  if (at >= 8 * scalar.length) {
+    return 0
+  }
+  return (scalar[scalar.length - 1 - (at >> 3)] >> (at & 7)) & 1
+}
+
+function recode(scalar: int[]): int[] {
+  let packed: int[] = []
+  while (12 * packed.length <= 8 * scalar.length) {
+    packed.push(0)
+  }
+  let carry = 0
+  let at = 0
+  while (at <= 8 * scalar.length) {
+    if (bitAt(scalar, at) == carry) {
+      at += 1
+    } else {
+      let window = carry
+      for (let j = 0; j < 5; j += 1) {
+        window += bitAt(scalar, at + j) << j
+      }
+      carry = window >> 4
+      packed[at / 12] = packed[at / 12] | (window << (5 * (at % 12)))
+      at += 5
+    }
+  }
+  return packed
+}
+
+function digitAt(packed: int[], at: int): int {
+  const window = (packed[at / 12] >> (5 * (at % 12))) & 31
+  return window - ((window & 16) << 1)
+}
+
+function multiples(mut w: int[], f: Field, base: int) {
+  dbl(w, f, PICK, base)
+  for (let i = 1; i < 8; i += 1) {
+    add(w, f, base + 3 * i, base + 3 * i - 3, PICK)
+  }
+}
+
+function accumulate(mut w: int[], f: Field, digit: int, base: int, negated: bool): bool {
+  if (digit == 0) {
+    return negated
+  }
+  if ((digit < 0) != negated) {
+    lin(w, f, ACC + 1, ACC + 1, -1, ACC + 1, 0, ACC + 1, 0)
+  }
+  add(w, f, ACC, ACC, base + 3 * ((digit < 0 ? 0 - digit : digit) >> 1))
+  return digit < 0
 }
 
 function finish(mut w: int[], f: Field, full: bool): int[] {
@@ -450,10 +496,24 @@ function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
   let w: int[] = []
   init(w, f, TABLE + 48)
   put(w, f, B, c.b)
-  if (!affine(w, f, TABLE + 3, c, c.gx, c.gy) || !decode(w, f, TABLE + 12, c, point)) {
+  if (!affine(w, f, TABLE, c, c.gx, c.gy) || !decode(w, f, TABLE + 24, c, point)) {
     return null
   }
-  multiply(w, f, u, v)
+  multiples(w, f, TABLE)
+  multiples(w, f, TABLE + 24)
+  const du = recode(u)
+  const dv = recode(v)
+  let top = 8 * u.length
+  while (top > 0 && digitAt(du, top) == 0 && digitAt(dv, top) == 0) {
+    top -= 1
+  }
+  copy(w, f, ACC + 1, ONE)
+  let negated = false
+  for (let i = top; i >= 0; i -= 1) {
+    dbl(w, f, ACC, ACC)
+    negated = accumulate(w, f, digitAt(du, i), TABLE, negated)
+    negated = accumulate(w, f, digitAt(dv, i), TABLE + 24, negated)
+  }
   if (zero(w, f, ACC + 2)) {
     return null
   }
@@ -472,7 +532,7 @@ function exchange(secret: int[], point: int[], full: bool): int[] | null {
   if (!decode(w, f, TABLE + 3, c, point)) {
     return null
   }
-  multiply(w, f, secret, [])
+  multiply(w, f, secret)
   return finish(w, f, full)
 }
 
