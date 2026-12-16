@@ -59,22 +59,24 @@ function failures(b: schema.Table, module: string, spelling: string): string[] {
 }
 
 function family(word: string): string[] {
-  switch (word) {
-    case "Missing":
-      return ["files.NotFound"]
-    case "Timeout":
-      return ["network.TimedOut"]
-    case "JsonError":
-      return ["json.BadJson"]
-    case "FileError":
-      return ["files.NotFound", "files.Denied"]
-    case "NetworkError":
-    case "NetError":
-      return ["network.Unreachable", "network.TimedOut", "network.Closed"]
-    case "ShellError":
-      return ["shell.TimedOut", "shell.NotStarted"]
+  for (const prefix of ["Files", "File", "Network", "Net", "Shell", "Json", "JSON"]) {
+    if (word.length > prefix.length && word.startsWith(prefix)) {
+      return kin(prefix.startsWith("File") ? "files" : prefix.startsWith("Net") ? "network" : prefix == "Shell" ? "shell" : "json", word.slice(prefix.length, word.length))
+    }
   }
-  return []
+  return kin(word == "Missing" ? "files" : word == "Timeout" ? "network" : "", word)
+}
+
+function kin(door: string, rest: string): string[] {
+  const whole = rest == "Error" || rest == "Failure" || rest == "Failed"
+  const one = door + "." + (rest == "Missing" ? "NotFound" : rest == "Timeout" ? "TimedOut" : rest)
+  let found: string[] = []
+  for (const each of ["files.NotFound", "files.Denied", "network.Unreachable", "network.TimedOut", "network.Closed", "shell.TimedOut", "shell.NotStarted", "json.BadJson"]) {
+    if (whole ? each.startsWith(door + ".") : each == one) {
+      found.push(each)
+    }
+  }
+  return found
 }
 
 function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
