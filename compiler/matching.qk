@@ -115,15 +115,19 @@ function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     const kind = t.nodes[body].tag
     if (b.error != "") {
       return ""
-    } else if (t.nodes[id].text == "") {
-      statements.walk(t, b, s, body)
-      joined = statements.meld(joined, statements.flow(t, b, body), s.narrow)
-    } else if (kind == tag.FAIL_STMT || kind == tag.RETURN_STMT) {
-      statements.walk(t, b, s, body)
+    }
+    let path = 1
+    if (t.nodes[id].text == "" || kind == tag.FAIL_STMT || kind == tag.RETURN_STMT) {
+      path = statements.walk(t, b, s, body)
+      joined = statements.meld(joined, path, s.narrow)
     } else {
       const got = expressions.infer(t, b, s, body, wanted)
       wanted = wanted == "" ? got : wanted
+      if (kind == tag.MATCH) {
+        path = flow(t, body)
+      }
     }
+    t.nodes[kids[i]].slot = path
     s.top = top
     s.narrow = narrow
   }
@@ -325,12 +329,11 @@ function listed(plain: string, domain: string[]): string {
   return out.join(", ")
 }
 
-function flow(t: schema.Tree, b: schema.Table, id: int): int {
+function flow(t: schema.Tree, id: int): int {
   const kids = t.nodes[id].kids
   let out = 0
   for (let i = 1; i < kids.length; i += 1) {
-    const parts = t.nodes[kids[i]].kids
-    out = out | statements.flow(t, b, parts[parts.length - 1])
+    out = out | t.nodes[kids[i]].slot
   }
   return out
 }
@@ -356,7 +359,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     run(t, b, p, t.nodes[id].text == "", body)
     if (!last) {
-      if ((statements.flow(t, b, body) & 1) == 1) {
+      if ((t.nodes[kids[i]].slot & 1) == 1) {
         ilist.jump(p, done)
       }
       ilist.here(p, next)

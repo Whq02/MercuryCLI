@@ -104,8 +104,8 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   if (t.nodes[body].tag != tag.BLOCK) {
     expressions.infer(t, b, inner, body, ty)
   } else {
-    statements.walk(t, b, inner, body)
-    if (ty != typekey.VOID && (statements.flow(t, b, body) & 1) == 1) {
+    const out = statements.walk(t, b, inner, body)
+    if (ty != typekey.VOID && (out & 1) == 1) {
       diag.reject(t, b, id, "end every path through the arrow with a return")
     }
   }
