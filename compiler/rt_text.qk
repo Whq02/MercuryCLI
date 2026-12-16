@@ -15,14 +15,39 @@ function join(h: int, left: int, right: int): int {
   const a = load(left + layout.LENGTH)
   const b = load(right + layout.LENGTH)
   if (a == 0) {
-    return right
+    return rt_share.mark(right)
   }
   if (b == 0) {
-    return left
+    return rt_share.mark(left)
   }
   const out = make(h, a + b)
   rt_bytes.copy(out + layout.TEXT, left + layout.TEXT, a)
   rt_bytes.copy(out + layout.TEXT + a, right + layout.TEXT, b)
+  return out
+}
+
+function append(h: int, text: int, piece: int): int {
+  const size = load(text + layout.LENGTH)
+  const more = load(piece + layout.LENGTH)
+  if (more == 0) {
+    return text
+  }
+  const end = layout.TEXT + size
+  const room = end | 63
+  if (load(text + layout.SHAPE) == 0 && load(text + layout.SHARED) == 0 && (room ^ (end + more | 63)) < room) {
+    rt_bytes.copy(text + end, piece + layout.TEXT, more)
+    store(text + layout.LENGTH, size + more)
+    store8(text + end + more, 0)
+    return text
+  }
+  let block = 64
+  while (block <= end + more) {
+    block = block * 2
+  }
+  const out = rt_heap.alloc(h, block)
+  rt_bytes.copy(out + layout.TEXT, text + layout.TEXT, size)
+  rt_bytes.copy(out + end, piece + layout.TEXT, more)
+  store(out + layout.LENGTH, size + more)
   return out
 }
 
@@ -86,7 +111,7 @@ function lower(h: int, text: int): int {
       store8(out + layout.TEXT + i, c + 32)
     }
   }
-  return out
+  return out == text ? rt_share.mark(text) : out
 }
 
 function trim(h: int, text: int, both: int): int {
@@ -100,7 +125,7 @@ function trim(h: int, text: int, both: int): int {
   while (both != 0 && start < end && blank(load8(base + start))) {
     start += 1
   }
-  return end - start == size ? text : from(h, base + start, end - start)
+  return end - start == size ? rt_share.mark(text) : from(h, base + start, end - start)
 }
 
 function blank(c: int): bool {
