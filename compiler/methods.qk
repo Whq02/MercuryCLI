@@ -25,6 +25,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
       return character(t, b, s, id, name, name)
     }
+    if (name == "umulh" && bindings.found(b, typekey.named(s.module, name)) < 0) {
+      return apply(t, b, s, id, name, [typekey.INT, typekey.INT], builtin.UMULH, typekey.INT)
+    }
     return ""
   }
   if (t.nodes[callee].tag != tag.MEMBER) {

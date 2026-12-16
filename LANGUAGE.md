@@ -111,7 +111,7 @@ function main(args: string[]): int uses files, screen {
 
 ### Expressions
 
-- `+ - * / % **` on `int`. `/` drops the remainder. `a ** b` multiplies `a` by itself `b` times, wrapping as `*` does; a negative `b` drops the fraction as `/` does. `**` binds tighter than `*` and groups from the right, and a minus on its left takes parentheses: `(-2) ** 3`. `& | ^ << >>`. `+` joins strings.
+- `+ - * / % **` on `int`. `/` drops the remainder. `a ** b` multiplies `a` by itself `b` times, wrapping as `*` does; a negative `b` drops the fraction as `/` does. `**` binds tighter than `*` and groups from the right, and a minus on its left takes parentheses: `(-2) ** 3`. `& | ^ << >>`. `umulh(a, b)` is the upper 64 bits of the 128-bit product of `a` and `b`, each read as unsigned; a function of that name in the same file is called instead. `+` joins strings.
 - `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.
 - `x?.field` is `null` when `x` is, and chains as `x?.a?.b`. `a ?? b` is `a` unless it is `null`, and only then runs `b`; next to `&&` or `||` it takes parentheses. `a ?? fail Name { fields }` fails as `fail` does when `a` is `null`. `==` and `!=` also take a `string | null`.

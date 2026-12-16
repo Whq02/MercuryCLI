@@ -321,6 +321,9 @@ function intrinsic(mut a: schema.Code, mut s: Stack, op: schema.Op, target: sche
       word(a, 0xd63f0200)
       stack(a, 0x91000000, 16 * op.n)
       hold(s, VALUE, 0, 0, 0)
+    case "umulh":
+      const right = take(a, s, 0)
+      plain(a, s, take(a, s, mask(right)), right, 0x9bc07c00)
     default: a.error = "arm64: unknown intrinsic " + op.text
   }
 }

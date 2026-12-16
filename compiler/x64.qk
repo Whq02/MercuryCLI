@@ -183,6 +183,8 @@ function intrinsic(mut a: schema.Code, mut s: Stack, o: schema.Op, target: schem
     out(a, [0xff, 0xd0])
     stack(a, 16 * o.n)
     result(s)
+  } else if (o.text == "umulh") {
+    high(a, s)
   } else {
     wrong(a, `x64: unknown intrinsic ${o.text}`)
   }
@@ -470,6 +472,37 @@ function shift(mut a: schema.Code, mut s: Stack, digit: int, left: Cell, right: 
   out(a, [0xd3, 0xc0 + digit * 8 + (r & 7)])
   s.used = s.used & -3
   s.cells.push({ kind: REG, n: r, k: 0 })
+}
+
+function high(mut a: schema.Code, mut s: Stack) {
+  const right = take(a, s)
+  const left = take(a, s)
+  let last = -1
+  for (let i = 0; i < s.cells.length; i += 1) {
+    if (held(s.cells[i]) && s.cells[i].n == RAX) {
+      last = i
+    }
+  }
+  flush(a, s, last + 1)
+  const swapped = held(right) && right.n == RAX
+  const x = swapped ? right : left
+  const y = swapped ? left : right
+  if (!mine(x) || x.n != RAX) {
+    fill(a, RAX, x)
+    release(s, x)
+    s.used = s.used | 1
+  }
+  if (y.kind == SLOT) {
+    move(a, [0xf7], 4, RBP, y.k)
+  } else {
+    const r = y.kind == REG ? y.n : R11
+    fill(a, r, y)
+    a.bytes.push(0x48 + (r >> 3))
+    out(a, [0xf7, 0xe0 + (r & 7)])
+  }
+  release(s, y)
+  pair(a, [0x89], RDX, RAX)
+  s.cells.push({ kind: REG, n: RAX, k: 0 })
 }
 
 function divide(mut a: schema.Code, mut s: Stack, remainder: bool) {
