@@ -1,2 +1,122 @@
 function expr(mut t: schema.Tree): int {
+  return climb(t, 0)
+}
+
+function climb(mut t: schema.Tree, floor: int): int {
+  let left = prefix(t)
+  let op = ahead(t)
+  while (strength(op) > floor) {
+    const tok = syntax.take(t)
+    if (op == "?") {
+      const yes = climb(t, 0)
+      syntax.want(t, ":")
+      const no = climb(t, 0)
+      left = ast.makeTernary(t, tok, left, yes, no)
+    } else {
+      const right = climb(t, strength(op))
+      left = ast.makeBinary(t, tok, plain(op), left, right)
+    }
+    op = ahead(t)
+  }
+  return left
+}
+
+function prefix(mut t: schema.Tree): int {
+  const op = ahead(t)
+  if (op == "!" || op == "-") {
+    const tok = syntax.take(t)
+    const operand = prefix(t)
+    return ast.makeUnary(t, tok, op, operand)
+  }
+  const atom = atoms.primary(t)
+  return postfix(t, atom)
+}
+
+function postfix(mut t: schema.Tree, atom: int): int {
+  let left = atom
+  let op = ahead(t)
+  while (op == "." || op == "(" || op == "[") {
+    const tok = syntax.take(t)
+    if (op == ".") {
+      const label = syntax.text(t)
+      const field = syntax.name(t)
+      left = ast.makeMember(t, field, label, left)
+    } else if (op == "(") {
+      const values = items(t)
+      left = ast.makeCall(t, tok, left, values)
+    } else {
+      const offset = expr(t)
+      syntax.want(t, "]")
+      left = ast.makeIndex(t, tok, left, offset)
+    }
+    op = ahead(t)
+  }
+  return left
+}
+
+function items(mut t: schema.Tree): int[] {
+  let out: int[] = []
+  while (t.error == "" && !syntax.eat(t, ")")) {
+    out.push(expr(t))
+    if (!syntax.eat(t, ",")) {
+      syntax.want(t, ")")
+      return out
+    }
+  }
+  return out
+}
+
+function ahead(t: schema.Tree): string {
+  if (t.error == "" && syntax.more(t) && syntax.kind(t) == tokenkind.PUNCT) {
+    return syntax.text(t)
+  }
+  return ""
+}
+
+function strength(op: string): int {
+  switch (op) {
+    case "?":
+      return 1
+    case "||":
+      return 2
+    case "&&":
+      return 3
+    case "|":
+      return 4
+    case "^":
+      return 5
+    case "&":
+      return 6
+    case "==":
+    case "!=":
+    case "===":
+    case "!==":
+      return 7
+    case "<":
+    case "<=":
+    case ">":
+    case ">=":
+      return 8
+    case "<<":
+    case ">>":
+      return 9
+    case "+":
+    case "-":
+      return 10
+    case "*":
+    case "/":
+    case "%":
+      return 11
+  }
+  return 0
+}
+
+function plain(op: string): string {
+  if (op == "===") {
+    return "=="
+  }
+  if (op == "!==") {
+    return "!="
+  }
+  return op
 }
