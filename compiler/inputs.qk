@@ -38,6 +38,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
     return
   }
   let kept: Map<string, string> = new Map()
+  let texts: string[] = []
   for (const path of paths) {
     const name = stem(path)
     if (name == "") {
@@ -51,6 +52,7 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       return
     }
     const text = files.read(path)
+    texts.push(text)
     if (unit == null) {
       add(t, { name: name, path: path, text: text, supplied: true })
     } else if (text.length == unit.end - unit.at && text == data.slice(unit.at, unit.end)) {
@@ -64,16 +66,35 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       return
     }
   }
-  const face = t.index.faces.get("json")
+  let faced: string[] = []
+  for (const file of t.files) {
+    if (!file.supplied && !file.name.startsWith("rt_") && !kept.has(file.name) && t.index.faces.has(file.name)) {
+      faced.push(file.name)
+    }
+  }
+  let wanted: Map<string, bool> = new Map()
+  for (let q = 0; q < texts.length && wanted.size < faced.length; q += 1) {
+    const pieces = texts[q].split(".")
+    for (const name of faced) {
+      const unit = units.get(name)
+      if (unit != null && !wanted.has(name) && names(pieces, name)) {
+        wanted.set(name, true)
+        texts.push(data.slice(unit.at, unit.end))
+      }
+    }
+  }
   for (let i = 0; i < t.files.length; i += 1) {
     const file = t.files[i]
     const unit = units.get(file.name)
     if (unit != null && !file.supplied && !file.name.startsWith("rt_")) {
       const known = kept.get(file.name)
-      if (file.name == "json" && face != null && !mentionsJson(t)) {
+      const face = t.index.faces.get(file.name)
+      if (known != null) {
+        t.files[i].text = known
+      } else if (face != null && !wanted.has(file.name)) {
         t.files[i].text = face
       } else {
-        t.files[i].text = known == null ? data.slice(unit.at, unit.end) : known
+        t.files[i].text = data.slice(unit.at, unit.end)
       }
     }
   }
@@ -130,19 +151,25 @@ function stem(path: string): string {
   return path.slice(start, path.length - 3)
 }
 
-function mentionsJson(t: schema.Tree): bool {
-  for (const file of t.files) {
-    if (file.supplied && refersToJson(file.text)) {
-      return true
+function names(pieces: string[], name: string): bool {
+  const last = name.charCodeAt(name.length - 1)
+  for (let i = 0; i + 1 < pieces.length; i += 1) {
+    const piece = pieces[i]
+    let end = piece.length
+    let c = end > 0 ? piece.charCodeAt(end - 1) : 0
+    while (end > 0 && (c <= 32 || c == 63)) {
+      end -= 1
+      c = end > 0 ? piece.charCodeAt(end - 1) : 0
     }
-  }
-  return false
-}
-
-function refersToJson(text: string): bool {
-  for (let i = 0; i + 3 < text.length; i += 1) {
-    if ((text.charCodeAt(i) | 32) == 106 && (text.charCodeAt(i + 1) | 32) == 115 && (text.charCodeAt(i + 2) | 32) == 111 && (text.charCodeAt(i + 3) | 32) == 110) {
-      return true
+    if (c == last || c + 32 == last) {
+      let k = name.length
+      while (k > 0 && end > 0 && (piece.charCodeAt(end - 1) == name.charCodeAt(k - 1) || piece.charCodeAt(end - 1) + 32 == name.charCodeAt(k - 1))) {
+        k -= 1
+        end -= 1
+      }
+      if (k == 0) {
+        return true
+      }
     }
   }
   return false
