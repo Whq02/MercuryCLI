@@ -52,8 +52,6 @@ type Table = {
   returns: int[],
   appends: int[],
   wrote: int,
-  writing: Map<int, bool>,
-  declared: Map<int, bool>,
   locals: int[],
   escaping: Map<int, bool>,
   fresh: Map<int, bool>,

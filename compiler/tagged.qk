@@ -117,27 +117,25 @@ function named(labels: string[], text: string): bool {
   return false
 }
 
-function tested(t: schema.Tree, b: schema.Table, s: schema.Scope, member: int, label: int): schema.Scope {
+function tested(t: schema.Tree, b: schema.Table, mut s: schema.Scope, member: int, label: int) {
   if (t.nodes[member].tag != tag.MEMBER || t.nodes[label].tag != tag.STRING_LIT) {
-    return s
+    return
   }
   const subject = t.nodes[member].kids[0]
   const decl = t.nodes[subject].tag == tag.NAME ? t.nodes[subject].ref : -1
   if (decl < 0 || t.nodes[decl].tag == tag.GLOBAL) {
-    return s
+    return
   }
   const u = union(t, b, typekey.base(t.nodes[decl].ty))
   if (u.field != t.nodes[member].text) {
-    return s
+    return
   }
   for (const arm of u.arms) {
     if (arm.label == t.nodes[label].text && arm.ty != "") {
-      let next = s
-      next.narrow.set(decl, arm.ty)
-      return next
+      s.narrow.set(decl, arm.ty)
+      return
     }
   }
-  return s
 }
 
 function chosen(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {

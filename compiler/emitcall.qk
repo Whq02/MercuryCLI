@@ -40,7 +40,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kids = t.nodes[id].kids
   if (fn >= 0) {
     const parameters = t.nodes[t.nodes[fn].kids[0]].kids
-    const written = b.writing.has(id)
+    const written = t.nodes[id].used
     for (let i = 1; i < kids.length; i += 1) {
       if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
         emitwrite.address(t, p, kids[i])

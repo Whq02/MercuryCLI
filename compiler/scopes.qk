@@ -80,101 +80,101 @@ function reserved(word: string): bool {
   return false
 }
 
-function branch(t: schema.Tree, b: schema.Table, s: schema.Scope, condition: int, positive: bool): schema.Scope {
+function branch(t: schema.Tree, b: schema.Table, mut s: schema.Scope, condition: int, positive: bool) {
   const kind = t.nodes[condition].tag
   const text = t.nodes[condition].text
   if (kind == tag.UNARY && text == "!") {
-    return branch(t, b, s, t.nodes[condition].kids[0], !positive)
+    branch(t, b, s, t.nodes[condition].kids[0], !positive)
+  } else if (t.nodes[condition].convert == builtin.TESTED) {
+    if (positive) {
+      nulls.tested(t, s, condition)
+    }
+  } else if (kind == tag.CALL) {
+    if (positive) {
+      guarded(t, b, s, condition)
+    }
+  } else if (kind == tag.BINARY) {
+    const left = t.nodes[condition].kids[0]
+    const right = t.nodes[condition].kids[1]
+    if (text == "in") {
+      const ty = t.nodes[right].ty
+      if (positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0) {
+        narrowed(t, s, left, typekey.key(ty))
+      }
+    } else if (text == (positive ? "&&" : "||")) {
+      branch(t, b, s, left, positive)
+      branch(t, b, s, right, positive)
+    } else if (text == (positive ? "||" : "&&")) {
+      const base = s.narrow
+      branch(t, b, s, left, positive)
+      const one = s.narrow
+      s.narrow = base
+      branch(t, b, s, right, positive)
+      const other = s.narrow
+      s.narrow = base
+      either(t, b, s, one, other)
+    } else if (text == (positive ? "==" : "!=")) {
+      tagged.tested(t, b, s, left, right)
+      tagged.tested(t, b, s, right, left)
+      spelled(t, b, s, left, right)
+    } else if (text == (positive ? "!=" : "==")) {
+      if (t.nodes[left].tag == tag.NONE_LIT) {
+        nulls.tested(t, s, right)
+      } else if (t.nodes[right].tag == tag.NONE_LIT) {
+        nulls.tested(t, s, left)
+      }
+    }
   }
-  if (t.nodes[condition].convert == builtin.TESTED) {
-    return positive ? nulls.tested(t, s, condition) : s
-  }
-  if (kind == tag.CALL) {
-    return positive ? guarded(t, b, s, condition) : s
-  }
-  if (kind != tag.BINARY) {
-    return s
-  }
-  const left = t.nodes[condition].kids[0]
-  const right = t.nodes[condition].kids[1]
-  if (text == "in") {
-    const ty = t.nodes[right].ty
-    return positive && typekey.form(ty) == typekey.MAP && typekey.labels(t, b, typekey.key(ty)).length > 0 ? narrowed(t, s, left, typekey.key(ty)) : s
-  }
-  if (text == (positive ? "&&" : "||")) {
-    return branch(t, b, branch(t, b, s, left, positive), right, positive)
-  }
-  if (text == (positive ? "||" : "&&")) {
-    return either(t, b, s, branch(t, b, s, left, positive), branch(t, b, s, right, positive))
-  }
-  if (text == (positive ? "==" : "!=")) {
-    return spelled(t, b, tagged.tested(t, b, tagged.tested(t, b, s, left, right), right, left), left, right)
-  }
-  if (text != (positive ? "!=" : "==")) {
-    return s
-  }
-  if (t.nodes[left].tag == tag.NONE_LIT) {
-    return nulls.tested(t, s, right)
-  }
-  return t.nodes[right].tag == tag.NONE_LIT ? nulls.tested(t, s, left) : s
 }
 
-function guarded(t: schema.Tree, b: schema.Table, s: schema.Scope, call: int): schema.Scope {
+function guarded(t: schema.Tree, b: schema.Table, mut s: schema.Scope, call: int) {
   const fn = bindings.found(b, t.nodes[call].target)
   const guard = fn < 0 ? -1 : ast.fnGuard(t, fn)
   if (guard < 0) {
-    return s
+    return
   }
   const name = syntax.guard(t, t.nodes[t.nodes[fn].kids[1]].tok)
   const params = t.nodes[t.nodes[fn].kids[0]].kids
   const args = ast.callArguments(t, call)
   for (let i = 0; i < params.length; i += 1) {
     if (t.nodes[params[i]].text == name) {
-      return narrowed(t, s, args[i], t.nodes[guard].ty)
+      narrowed(t, s, args[i], t.nodes[guard].ty)
+      return
     }
   }
-  return s
 }
 
-function narrowed(t: schema.Tree, s: schema.Scope, subject: int, ty: string): schema.Scope {
+function narrowed(t: schema.Tree, mut s: schema.Scope, subject: int, ty: string) {
   const decl = t.nodes[subject].tag == tag.NAME ? local(t, s, t.nodes[subject].name) : -1
-  if (decl < 0) {
-    return s
+  if (decl >= 0) {
+    s.narrow.set(decl, ty)
   }
-  let next = s
-  next.narrow.set(decl, ty)
-  return next
 }
 
-function either(t: schema.Tree, b: schema.Table, s: schema.Scope, one: schema.Scope, other: schema.Scope): schema.Scope {
-  let next = s
-  for (const key of one.narrow.keys()) {
-    const mine = one.narrow.get(key)
-    const theirs = other.narrow.get(key)
+function either(t: schema.Tree, b: schema.Table, mut s: schema.Scope, one: Map<int, string>, other: Map<int, string>) {
+  for (const key of one.keys()) {
+    const mine = one.get(key)
+    const theirs = other.get(key)
     if (mine != null && theirs != null && (mine == theirs || typekey.quoted(mine) && typekey.quoted(theirs))) {
-      next.narrow.set(key, mine == theirs ? mine : typekey.joined(t, b, mine, theirs))
+      s.narrow.set(key, mine == theirs ? mine : typekey.joined(t, b, mine, theirs))
     }
   }
-  return next
 }
 
-function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, right: int): schema.Scope {
+function spelled(t: schema.Tree, b: schema.Table, mut s: schema.Scope, left: int, right: int) {
   const subject = t.nodes[left].tag == tag.STRING_LIT ? right : left
   const text = subject == left ? right : left
   if (t.nodes[subject].tag != tag.NAME || t.nodes[text].tag != tag.STRING_LIT) {
-    return s
+    return
   }
   const decl = local(t, s, t.nodes[subject].name)
   if (decl < 0) {
-    return s
+    return
   }
   const narrowed = s.narrow.get(decl)
-  if (typekey.plain(b, narrowed == null ? t.nodes[decl].ty : narrowed) != typekey.STRING) {
-    return s
+  if (typekey.plain(b, narrowed == null ? t.nodes[decl].ty : narrowed) == typekey.STRING) {
+    s.narrow.set(decl, typekey.labelled([t.nodes[text].text]))
   }
-  let next = s
-  next.narrow.set(decl, typekey.labelled([t.nodes[text].text]))
-  return next
 }
 
 function held(t: schema.Tree, b: schema.Table, declared: string, narrowed: string): bool {

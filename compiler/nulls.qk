@@ -1,18 +1,17 @@
 const SPAN = 2147483648
 
-function tested(t: schema.Tree, s: schema.Scope, subject: int): schema.Scope {
+function tested(t: schema.Tree, mut s: schema.Scope, subject: int) {
   if (key(t, s, subject) == -1) {
-    return s
+    return
   }
-  let next = s
   let step = subject
   while (member(t, step)) {
-    narrow(next, key(t, s, step), t.nodes[t.nodes[step].ref].ty)
+    const path = key(t, s, step)
+    narrow(s, path, t.nodes[t.nodes[step].ref].ty)
     step = t.nodes[step].kids[0]
   }
   const decl = key(t, s, step)
-  narrow(next, decl, t.nodes[decl].ty)
-  return next
+  narrow(s, decl, t.nodes[decl].ty)
 }
 
 function known(t: schema.Tree, s: schema.Scope, id: int, ty: string): string {

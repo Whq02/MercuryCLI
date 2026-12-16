@@ -20,19 +20,19 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   }
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
-      let inner = s
+      const top = s.top
       const items = t.nodes[id].kids
       for (let i = 0; i < items.length; i += 1) {
         const item = items[i]
         if (b.error == "" && (t.nodes[item].tag == tag.LET_DECL || t.nodes[item].tag == tag.CONST_DECL)) {
-          b.declared.set(item, true)
-          const given = consumer(t, b, inner, items, i)
-          declare(t, b, inner, item, given)
+          t.nodes[item].ref = id
+          const given = consumer(t, b, s, items, i)
+          declare(t, b, s, item, given)
         } else {
-          walk(t, b, inner, item)
+          walk(t, b, s, item)
         }
       }
-      s.narrow = inner.narrow
+      s.top = top
     case tag.LET_DECL:
     case tag.CONST_DECL:
       declare(t, b, s, id, "")
@@ -45,10 +45,13 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       repeat(t, b, s, t.nodes[id].kids[0], t.nodes[id].kids[1])
     case tag.FOR_STMT:
       settle(t, b, s, id)
-      let head = s
-      walk(t, b, head, t.nodes[id].kids[0])
-      repeat(t, b, head, t.nodes[id].kids[1], t.nodes[id].kids[3])
-      walk(t, b, head, t.nodes[id].kids[2])
+      const top = s.top
+      const narrow = s.narrow
+      walk(t, b, s, t.nodes[id].kids[0])
+      repeat(t, b, s, t.nodes[id].kids[1], t.nodes[id].kids[3])
+      walk(t, b, s, t.nodes[id].kids[2])
+      s.top = top
+      s.narrow = narrow
     case tag.FOR_OF:
       const iterable = t.nodes[id].kids[0]
       if (t.nodes[iterable].tag == tag.CALL && t.nodes[t.nodes[iterable].kids[0]].tag == tag.MEMBER && t.nodes[t.nodes[iterable].kids[0]].text == "entries") {
@@ -62,13 +65,17 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
         return
       }
       settle(t, b, s, id)
-      let inner = s
-      inner.loops += 1
-      scopes.bind(t, b, inner, id, items[0])
+      const top = s.top
+      const narrow = s.narrow
+      s.loops += 1
+      scopes.bind(t, b, s, id, items[0])
       if (second >= 0) {
-        scopes.bind(t, b, inner, second, items[1])
+        scopes.bind(t, b, s, second, items[1])
       }
-      walk(t, b, inner, t.nodes[id].kids[1])
+      walk(t, b, s, t.nodes[id].kids[1])
+      s.loops -= 1
+      s.top = top
+      s.narrow = narrow
     case tag.SWITCH_STMT:
       choose(t, b, s, id)
     case tag.BREAK_STMT:
@@ -251,7 +258,9 @@ function proves(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, value:
     return
   }
   const name = syntax.guard(t, t.nodes[t.nodes[s.fn].kids[1]].tok)
-  const narrowed = scopes.branch(t, b, s, value, true).narrow.get(records.find(t, t.nodes[t.nodes[s.fn].kids[0]].kids, name))
+  let proof = s
+  scopes.branch(t, b, proof, value, true)
+  const narrowed = proof.narrow.get(records.find(t, t.nodes[t.nodes[s.fn].kids[0]].kids, name))
   if (narrowed == null || !typekey.within(t, b, narrowed, t.nodes[guard].ty)) {
     diag.reject(t, b, value, `return false or a test that proves ${name} is ${t.nodes[guard].ty}`)
   }
@@ -260,26 +269,40 @@ function proves(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, value:
 function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const condition = t.nodes[id].kids[0]
   expressions.test(t, b, s, condition)
-  let yes = scopes.branch(t, b, s, condition, true)
-  let no = scopes.branch(t, b, s, condition, false)
+  const top = s.top
+  const before = s.narrow
   const yesBody = t.nodes[id].kids[1]
   const noBody = t.nodes[id].kids[2]
-  walk(t, b, yes, yesBody)
-  walk(t, b, no, noBody)
-  const joined = meld(meld(null, flow(t, b, yesBody), yes.narrow), flow(t, b, noBody), no.narrow)
+  scopes.branch(t, b, s, condition, true)
+  walk(t, b, s, yesBody)
+  const yes = s.narrow
+  s.top = top
+  s.narrow = before
+  scopes.branch(t, b, s, condition, false)
+  walk(t, b, s, noBody)
+  const no = s.narrow
+  s.top = top
+  s.narrow = before
+  const joined = meld(meld(null, flow(t, b, yesBody), yes), flow(t, b, noBody), no)
   if (joined != null) {
     s.narrow = joined
   }
 }
 
 function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int) {
-  let inner = s
   if (condition != -1) {
     expressions.test(t, b, s, condition)
-    inner = scopes.branch(t, b, s, condition, true)
   }
-  inner.loops += 1
-  walk(t, b, inner, body)
+  const top = s.top
+  const narrow = s.narrow
+  if (condition != -1) {
+    scopes.branch(t, b, s, condition, true)
+  }
+  s.loops += 1
+  walk(t, b, s, body)
+  s.loops -= 1
+  s.top = top
+  s.narrow = narrow
 }
 
 function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
@@ -306,14 +329,20 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       expressions.infer(t, b, s, match, plain)
     }
     fallback = fallback || match == -1
-    let inner = shared || match == -1 ? s : tagged.tested(t, b, s, subject, match)
+    const top = s.top
+    const narrow = s.narrow
     if (plain == typekey.STRING && t.nodes[subject].tag == tag.NAME) {
       if (!shared) { tests = [] }
       tests.push(match)
-      inner = matching.selected(t, s, subject, tests)
+      matching.selected(t, s, subject, tests)
+    } else if (!shared && match != -1) {
+      tagged.tested(t, b, s, subject, match)
     }
-    inner.switches += 1
-    walk(t, b, inner, t.nodes[option].kids[1])
+    s.switches += 1
+    walk(t, b, s, t.nodes[option].kids[1])
+    s.switches -= 1
+    s.top = top
+    s.narrow = narrow
     shared = t.nodes[t.nodes[option].kids[1]].kids.length == 0
   }
   if (covered.size > 0 && covered.size == domain.length) {
@@ -323,12 +352,14 @@ function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 
 function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const body = t.nodes[id].kids[0]
-  let entry = s
-  settle(t, b, entry, body)
-  let trial = s
-  walk(t, b, trial, body)
-  const kept = t.chain.slice(s.top * 2, trial.top * 2)
-  let joined = meld(null, flow(t, b, body), trial.narrow)
+  const top = s.top
+  const before = s.narrow
+  settle(t, b, s, body)
+  const entry = s.narrow
+  s.narrow = before
+  walk(t, b, s, body)
+  const kept = t.chain.slice(top * 2, s.top * 2)
+  let joined = meld(null, flow(t, b, body), s.narrow)
   let caught: Map<string, bool> = new Map()
   let last = false
   for (const handler of ast.tryStmtHandlers(t, id)) {
@@ -359,17 +390,20 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       }
       last = true
     }
-    let inner = entry
-    scopes.bind(t, b, inner, handler, keys.join(" or "))
+    s.top = top
+    s.narrow = entry
+    scopes.bind(t, b, s, handler, keys.join(" or "))
     const handled = ast.catchBody(t, handler)
-    walk(t, b, inner, handled)
+    walk(t, b, s, handled)
     const out = flow(t, b, handled)
     if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK) {
       diag.reject(t, b, handled, "end the catch with return, fail, continue or break")
       return
     }
-    joined = meld(joined, out, inner.narrow)
+    joined = meld(joined, out, s.narrow)
   }
+  s.top = top
+  s.narrow = before
   for (let i = 0; i < kept.length; i += 2) {
     scopes.add(t, s, kept[i], kept[i + 1])
   }

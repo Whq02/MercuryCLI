@@ -14,7 +14,7 @@ function results(t: schema.Tree, b: schema.Table): Map<int, bool> {
     changed = false
     for (let i = 0; i < b.returns.length; i += 2) {
       const value = b.returns[i + 1]
-      if (holds(ready, b.returns[i]) && !(t.nodes[value].tag == tag.NAME && b.declared.has(t.nodes[value].ref)) && !settled(t, b, ready, value)) {
+      if (holds(ready, b.returns[i]) && !(t.nodes[value].tag == tag.NAME && t.nodes[t.nodes[value].ref].ref >= 0) && !settled(t, b, ready, value)) {
         ready.set(b.returns[i], false)
         changed = true
       }
