@@ -13,8 +13,10 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
     return true
   }
   const put = o.text == "rt_list.set" && o.n == 3
-  const owned = o.text == "rt_share.unique" && o.n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
-  if (!(put || owned || o.text == "rt_list.get" && o.n == 2) || count < o.n) {
+  const spot = o.text == "rt_list.spot"
+  const lone = o.text == "rt_share.unique"
+  const owned = (lone || o.text == "rt_share.own") && o.n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
+  if (!(put || owned || (spot || o.text == "rt_list.get") && o.n == 2) || count < o.n) {
     return false
   }
   x64.flush(a, s, count - o.n)
@@ -22,11 +24,16 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
   s.cells = []
   const slow = assembly.fresh(a, 2)
   if (owned) {
-    const r = x64.cell(x64.REG, x64.own(a, s, args[1]))
+    const from = lone ? args[1] : x64.point(a, s, args[1])
+    const r = x64.cell(x64.REG, lone ? x64.own(a, s, from) : x64.fresh(a, s))
+    if (!lone) {
+      x64.form(a, [0x8b], r.n, from)
+      x64.release(s, from)
+    }
     const at = sharing(a, r.n)
     x64.branch(a, s, 5, slow)
     x64.hop(a, s, at)
-    s.stubs.push(key("unique", [args[0], r]))
+    s.stubs.push(key(o.text, lone ? [args[0], r] : [args[0], from, r]))
     s.cells.push(r)
   } else {
     const p = x64.cell(x64.REG, x64.own(a, s, args[0]))
@@ -49,10 +56,12 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
     }
     x64.branch(a, s, constant ? 6 : 3, slow)
     x64.move(a, [0x8b], t, p.n, layout.DATA)
-    const code = v.kind == x64.IMM ? [0xc7] : put ? [0x89] : [0x8b]
+    const code = v.kind == x64.IMM ? [0xc7] : put ? [0x89] : spot ? [0x8d] : [0x8b]
     const reg = v.kind == x64.IMM ? 0 : v.n
     if (i.kind == x64.IMM) {
-      x64.move(a, code, reg, t, 8 * i.n)
+      if (!spot) {
+        x64.move(a, code, reg, t, 8 * i.n)
+      }
     } else {
       a.bytes.push(0x48 + ((reg >> 3) << 2) + ((i.n >> 3) << 1) + (t >> 3))
       x64.out(a, code)
@@ -60,11 +69,11 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
       x64.out(a, (t & 7) == 5 ? [0] : [])
     }
     x64.imm(a, v.n, v.kind == x64.IMM ? 4 : 0)
-    s.stubs.push(put ? key("set", [p, i, v]) : key("get", [p, i]))
+    s.stubs.push(key(o.text, put ? [p, i, v] : [p, i]))
     for (const c of put ? [i, v, x64.cell(x64.REG, t), p] : [i]) {
       x64.release(s, c)
     }
-    s.cells.push(put ? x64.cell(x64.IMM, 0) : p)
+    s.cells.push(put ? x64.cell(x64.IMM, 0) : spot && constant ? { kind: x64.SUM, n: p.n, k: 8 * i.n } : p)
   }
   s.slows.push(slow)
   x64.mark(a, s, slow + 1)
@@ -80,10 +89,10 @@ function sharing(mut a: schema.Code, r: int): int {
   return at
 }
 
-function key(kind: string, cells: x64.Cell[]): string {
-  let text = `!${kind}`
+function key(name: string, cells: x64.Cell[]): string {
+  let text = `!${name}`
   for (const c of cells) {
-    text = `${text}:${c.kind == x64.IMM ? "#" : ""}${c.n}`
+    text = `${text}:${c.kind == x64.IMM ? "#" : ""}${c.n}${c.kind == x64.SUM ? `+${c.k}` : ""}`
   }
   return text
 }
@@ -104,16 +113,23 @@ function shared(mut a: schema.Code, specs: string[]) {
       let cells: x64.Cell[] = []
       for (const part of parts.slice(1, parts.length)) {
         const number = part.startsWith("#")
-        const n = parseInt(number ? part.slice(1, part.length) : part)
-        cells.push(x64.cell(number ? x64.IMM : x64.REG, n == null ? 0 : n))
+        const sum = part.split("+")
+        const n = parseInt(number ? part.slice(1, part.length) : sum[0])
+        const k = sum.length > 1 ? parseInt(sum[1]) : null
+        cells.push({ kind: number ? x64.IMM : k == null ? x64.REG : x64.SUM, n: n == null ? 0 : n, k: k == null ? 0 : k })
+      }
+      const name = parts[0].slice(1, parts[0].length)
+      const to = cells[name == "rt_share.own" ? 2 : name == "rt_share.unique" ? 1 : 0].n
+      if (name == "rt_share.own") {
+        cells.pop()
       }
       assembly.place(a, label)
       x64.stack(a, -8)
       spread(a, cells)
-      direct(a, parts[0] == "!get" ? "rt_list.get" : parts[0] == "!set" ? "rt_list.set" : "rt_share.unique", 0)
+      direct(a, name, 0)
       x64.stack(a, 16 * cells.length + 8)
-      if (parts[0] != "!set") {
-        x64.fill(a, cells[parts[0] == "!get" ? 0 : 1].n, x64.cell(x64.REG, x64.RAX))
+      if (name != "rt_list.set") {
+        x64.fill(a, to, x64.cell(x64.REG, x64.RAX))
       }
       a.bytes.push(0xc3)
     }
