@@ -83,6 +83,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   if (convert == builtin.COPY) {
     copy(t, b, p, ty, t.nodes[id].slot)
+  } else if (convert == builtin.COPIES) {
+    copyEach(t, b, p, typekey.element(ty), t.nodes[id].slot)
   } else if (convert == builtin.TESTED) {
     tested(b, p, ty)
   }
@@ -157,6 +159,33 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
       ilist.drop(p)
     }
   }
+}
+
+function copyEach(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: string, arm: int) {
+  const list = ilist.temp(p)
+  const index = ilist.temp(p)
+  const out = ilist.temp(p)
+  const top = ilist.label(p)
+  const done = ilist.label(p)
+  ilist.save(p, list)
+  ilist.heap(p)
+  ilist.number(p, 1)
+  traverse.length(p, list)
+  ilist.call(p, "rt_list.make", 3)
+  ilist.save(p, out)
+  emitloop.head(p, list, index, top, done)
+  ilist.heap(p)
+  ilist.load(p, out)
+  ilist.load(p, list)
+  ilist.load(p, index)
+  ilist.call(p, "rt_list.get", 2)
+  copy(t, b, p, actual, arm)
+  ilist.call(p, "rt_list.push", 3)
+  ilist.drop(p)
+  copies.step(p, index)
+  ilist.jump(p, top)
+  ilist.here(p, done)
+  ilist.load(p, out)
 }
 
 function shared(mut p: schema.Piece, ty: string) {

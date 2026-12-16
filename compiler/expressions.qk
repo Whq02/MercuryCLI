@@ -117,6 +117,12 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, e
     t.nodes[id].convert = builtin.COPY
     return true
   }
+  const each = typekey.form(want) == typekey.LIST && typekey.form(actual) == typekey.LIST ? records.copied(t, b, typekey.element(want), typekey.element(actual), []) : -1
+  if (each >= 0) {
+    t.nodes[id].slot = each
+    t.nodes[id].convert = builtin.COPIES
+    return true
+  }
   if (b.error == "") {
     b.misfit = id
     b.wanted = expected

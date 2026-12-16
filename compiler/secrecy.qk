@@ -109,6 +109,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
   if ((sources & DRAW) != 0) {
     for (const note of t.nodes) {
       if (note.convert == builtin.COPY) { copyFields(t, b, f, note.ty, note.slot) }
+      if (note.convert == builtin.COPIES) { copyFields(t, b, f, typekey.element(note.ty), note.slot) }
     }
   }
   let graph: int[][] = []
