@@ -77,50 +77,61 @@ type Flow = {
 
 function check(t: schema.Tree, mut b: schema.Table) {
   let present = 0
-  for (let id = 0; id < b.byNode.length; id += 1) {
-    present = present | origin(b.byNode[id].target)
+  for (let id = 0; id < b.byNode.length && present != (SECRET | DRAW); id += 1) {
+    if (b.byNode[id].target != "") {
+      present = present | origin(b.byNode[id].target)
+    }
   }
+  if (present == 0) {
+    return
+  }
+  let f: Flow = { source: present, kind: [], taint: [], sends: [], sinks: [], outside: [], outer: [], stamp: [], live: [], now: 1, result: -1, version: [], copies: new Map(), recent: [], stack: [], top: 0, changed: false, dirty: false, report: false }
+  for (let i = 0; i < t.nodes.length; i += 1) {
+    f.kind.push(OTHER)
+    f.outside.push(false)
+    f.outer.push(false)
+  }
+  const fns = classify(t, b, f)
+  let first: int[] = []
+  let edges: int[] = []
+  reach(t, b, f, fns, first, edges)
   if ((present & SECRET) != 0) {
-    follow(t, b, SECRET)
+    follow(t, b, f, fns, first, edges, SECRET)
   }
   if ((present & DRAW) != 0 && b.error == "") {
-    follow(t, b, DRAW)
+    follow(t, b, f, fns, first, edges, DRAW)
   }
 }
 
-function follow(t: schema.Tree, mut b: schema.Table, source: int) {
-  let f: Flow = { source: source, kind: [], taint: [], sends: [], sinks: [], outside: [], outer: [], stamp: [], live: [], now: 0, result: -1, version: [], copies: new Map(), recent: [], stack: [], top: 0, changed: false, dirty: false, report: false }
+function follow(t: schema.Tree, mut b: schema.Table, mut f: Flow, fns: int[], first: int[], edges: int[], source: int) {
+  f.source = source
+  f.now = 1
+  f.report = false
+  f.taint = []
+  f.sends = []
+  f.sinks = []
+  f.live = []
+  f.stamp = []
+  f.version = []
   for (let i = 0; i < t.nodes.length; i += 1) {
-    f.kind.push(OTHER)
     f.taint.push(0)
     f.sends.push(0)
     f.sinks.push(0)
-    f.outside.push(false)
-    f.outer.push(false)
-    f.stamp.push(0)
     f.live.push(0)
+    f.stamp.push(f.kind[i] == SOURCE && origin(b.byNode[i].target) == source ? 1 : 0)
     f.version.push(-1)
   }
-  const fns = classify(t, b, f)
-  reach(t, b, f, fns)
-  settle(t, b, f, fns)
-  f.report = true
-  for (const fn of fns) {
-    walk(t, b, f, fn, t.nodes[fn].kids[3])
-  }
-}
-
-function settle(t: schema.Tree, mut b: schema.Table, mut f: Flow, fns: int[]) {
-  let first: int[] = []
-  let edges: int[] = []
   let seen: int[] = []
   for (const fn of fns) {
-    first.push(edges.length)
-    edges.push(fn)
-    callees(t, b, f, t.nodes[fn].kids[3], false, edges)
-    seen.push(-1)
+    if (source == DRAW && respells(t, fn)) {
+      f.taint[fn] = bit(0)
+    }
+    const params = t.nodes[t.nodes[fn].kids[0]].kids
+    for (let i = 0; i < params.length; i += 1) {
+      f.taint[params[i]] = bit(i)
+    }
+    seen.push(0)
   }
-  first.push(edges.length)
   let busy = true
   while (busy) {
     busy = false
@@ -141,12 +152,15 @@ function settle(t: schema.Tree, mut b: schema.Table, mut f: Flow, fns: int[]) {
       }
     }
   }
+  f.report = true
+  for (let i = 0; i < fns.length; i += 1) {
+    if (seen[i] != 0) {
+      walk(t, b, f, fns[i], t.nodes[fns[i]].kids[3])
+    }
+  }
 }
 
 function stale(f: Flow, edges: int[], from: int, to: int, seen: int): bool {
-  if (seen < 0) {
-    return true
-  }
   for (let k = from; k < to; k += 1) {
     if (edges[k] >= 0 && f.stamp[edges[k]] > seen) {
       return true
@@ -177,13 +191,6 @@ function classify(t: schema.Tree, b: schema.Table, mut f: Flow): int[] {
       } else {
         f.kind[root] = ast.isDoor(t, root) ? DOOR : declarations.entry(t, root) ? ENTRY : PLAIN
         fns.push(root)
-        if (f.source == DRAW && respells(t, root)) {
-          f.taint[root] = bit(0)
-        }
-        const params = t.nodes[t.nodes[root].kids[0]].kids
-        for (let i = 0; i < params.length; i += 1) {
-          f.taint[params[i]] = bit(i)
-        }
       }
     }
   }
@@ -195,10 +202,8 @@ function classify(t: schema.Tree, b: schema.Table, mut f: Flow): int[] {
   codes.set(tag.INDEX, INDEX)
   codes.set(tag.RECORD_LIT, RECORD)
   codes.set(tag.UNARY, UNARY)
-  if (f.source == DRAW) {
-    codes.set(tag.BINARY, DISCARD)
-    codes.set(tag.TERNARY, CHOICE)
-  }
+  codes.set(tag.BINARY, DISCARD)
+  codes.set(tag.TERNARY, CHOICE)
   codes.set(matching.MATCH, VALUE_MATCH)
   codes.set(tag.BLOCK, BLOCK)
   codes.set(tag.LET_DECL, LET)
@@ -221,18 +226,18 @@ function classify(t: schema.Tree, b: schema.Table, mut f: Flow): int[] {
   let seen: Map<string, int> = new Map()
   const spawning = "spawn"
   for (let id = 0; id < t.nodes.length; id += 1) {
-    if (f.source == DRAW && b.byNode[id].convert == builtin.COPY) {
+    if ((f.source & DRAW) != 0 && b.byNode[id].convert == builtin.COPY) {
       copyFields(t, b, f, b.byNode[id].ty, b.byNode[id].slot)
     }
     const code = codes.get(t.nodes[id].tag)
     if (code != null) {
       if (code == UNARY) {
         const op = t.nodes[id].text
-        f.kind[id] = op == spawning ? SPAWN : f.source == DRAW && (op == "-" || op == "!") ? DISCARD : OTHER
+        f.kind[id] = op == spawning ? SPAWN : (op == "-" || op == "!") ? DISCARD : OTHER
       } else if (code == DISCARD) {
         const op = t.nodes[id].text
         f.kind[id] = op == "??" || op == "+" && b.byNode[id].ty == typekey.STRING ? OTHER : DISCARD
-      } else if (code == MEMBER && f.source == DRAW && (b.byNode[id].target == builtin.LENGTH || b.byNode[id].target == builtin.SIZE)) {
+      } else if (code == MEMBER && (b.byNode[id].target == builtin.LENGTH || b.byNode[id].target == builtin.SIZE)) {
         f.kind[id] = DISCARD
       } else if (code == VALUE_MATCH && t.nodes[id].text.length == 0) {
         f.kind[id] = STATEMENT_MATCH
@@ -574,11 +579,11 @@ function value(t: schema.Tree, mut b: schema.Table, mut f: Flow, fn: int, id: in
         reachValue(f, fieldOf(f, field), SECRET)
       }
     }
-    if (kind != CHOICE || i != 0) {
+    if (f.source != DRAW || kind != CHOICE || i != 0) {
       mask = mask | each
     }
   }
-  return kind == DISCARD ? 0 : selected(b, f, id, mask)
+  return f.source == DRAW && kind == DISCARD ? 0 : selected(b, f, id, mask)
 }
 
 function literal(t: schema.Tree, b: schema.Table, f: Flow, id: int): int {
@@ -792,37 +797,54 @@ function offsets(t: schema.Tree, mut b: schema.Table, mut f: Flow, fn: int, id: 
   return kind == MEMBER ? offsets(t, b, f, fn, t.nodes[id].kids[0]) : 0
 }
 
-function reach(t: schema.Tree, b: schema.Table, mut f: Flow, fns: int[]) {
+function reach(t: schema.Tree, b: schema.Table, mut f: Flow, fns: int[], mut first: int[], mut edges: int[]) {
   let work: int[] = []
+  let index: Map<int, int> = new Map()
   for (const fn of fns) {
     if (f.kind[fn] == ENTRY) {
       work.push(fn)
     }
-    callees(t, b, f, t.nodes[fn].kids[3], true, work)
+    index.set(fn, first.length)
+    first.push(edges.length)
+    edges.push(fn)
+    callees(t, b, f, t.nodes[fn].kids[3], work, edges)
   }
+  first.push(edges.length)
   for (let i = 0; i < work.length; i += 1) {
     const fn = work[i]
     if (fn >= 0 && f.kind[fn] == DOOR) {
       f.outer[fn] = true
     } else if (fn >= 0 && (f.kind[fn] == PLAIN || f.kind[fn] == ENTRY) && !f.outside[fn]) {
       f.outside[fn] = true
-      callees(t, b, f, t.nodes[fn].kids[3], false, work)
+      const slot = index.get(fn)
+      if (slot != null) {
+        for (let k = first[slot] + 1; k < first[slot + 1]; k += 1) {
+          const callee = edges[k]
+          if (callee >= 0 && f.kind[callee] >= PLAIN && f.kind[callee] <= ENTRY) {
+            work.push(callee)
+          }
+        }
+      }
     }
   }
 }
 
-function callees(t: schema.Tree, b: schema.Table, f: Flow, id: int, spawns: bool, mut found: int[]) {
+function callees(t: schema.Tree, b: schema.Table, f: Flow, id: int, mut work: int[], mut found: int[]) {
   if (id < 0) {
     return
   }
   const kind = f.kind[id]
   if (kind == SPAWN) {
-    found.push(b.byNode[t.nodes[id].kids[0]].ref)
-  } else if (!spawns && (kind == USER || kind == MEMBER || kind == NAME && b.byNode[id].ref >= 0 && f.kind[b.byNode[id].ref] == MEMORY)) {
+    const callee = b.byNode[t.nodes[id].kids[0]].ref
+    work.push(callee)
+    found.push(callee)
+  } else if (kind == SOURCE) {
+    found.push(id)
+  } else if (kind == USER || kind == MEMBER || kind == NAME && b.byNode[id].ref >= 0 && f.kind[b.byNode[id].ref] == MEMORY) {
     found.push(fieldOf(f, b.byNode[id].ref))
   }
   const kids = t.nodes[id].kids
   for (let i = 0; i < kids.length; i += 1) {
-    callees(t, b, f, kids[i], spawns, found)
+    callees(t, b, f, kids[i], work, found)
   }
 }
