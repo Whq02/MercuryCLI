@@ -70,6 +70,7 @@ function connecting(h: int, prompt: int, host: int, port: int, limit: int): int 
   if (asking(h) == 0) {
     return 0
   }
+  rt_journal.announce(h, rt_journal.TYPED, 0)
   const saved = hide(h)
   if (saved == 0) {
     return 0
@@ -80,7 +81,7 @@ function connecting(h: int, prompt: int, host: int, port: int, limit: int): int 
   if (value == 0 || load(value + layout.LENGTH) == 0) {
     rt_network.discard(h)
   }
-  return rt_journal.named(h, rt_journal.TYPED, 0, rt_codec.issue(h, value))
+  return rt_codec.issue(h, value)
 }
 
 function hide(h: int): int {

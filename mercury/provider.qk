@@ -81,6 +81,8 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   if (target.family == "local" && (target.auth != "none" || target.host != "127.0.0.1")) {
     return problem("bad_request", "Local providers must use loopback without credentials.")
   }
+  const joining = signin.claim()
+  let account = ""
   let headers: Map<string, string> = new Map()
   if (target.family != "local") {
     const bound = route.pick(request.model)
@@ -91,13 +93,24 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
       return problem("auth", "This provider needs a different sign-in method.")
     }
     const id = route.account(target)
-    if (id == null) {
+    if (id == null || (joining != "" && id != joining)) {
       return problem("bad_request", "No registered sign-in matches this provider and host.")
     }
+    account = id
+  }
+  let typed: string | null = null
+  if (joining != "") {
+    typed = signin.read(target)
+    if (typed == null) {
+      return problem("auth", "No request sent.")
+    }
+  }
+  if (target.family != "local") {
+    const id = account
     try {
       const name = variable(id)
-      let key: string | null = null
-      if (name != null && !signin.preferred(id)) {
+      let key: string | null = typed
+      if (key == null && name != null && !signin.preferred(id)) {
         key = secrets.env(name)
       }
       if (key == null) {
@@ -136,6 +149,9 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
   }
   if (newline) {
     screen.print("")
+  }
+  if (typed != null && fault == null && signin.store(joining, typed) != 0) {
+    reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
   }
   return reply
 }

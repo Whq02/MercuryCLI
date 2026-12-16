@@ -64,7 +64,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (help || args.length == 1 && (args[0] == "--help" || args[0] == "-h")) {
     screen.print(USAGE)
     screen.print("Omit WIRE to use a registered model's protocol on loopback.")
-    screen.print("--login NAME saves a key at the hidden prompt and starts this chat. For chat, NAME must match the model's provider.")
+    screen.print("--login NAME prompts before the first request and saves after a successful reply. For chat, NAME must match the model's provider.")
     screen.print("For local, --login saves the named sign-in separately. No key is sent to loopback.")
     screen.print("--say TEXT sends one message and exits after the reply. Use a project folder and keep RECORD outside it.")
     screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
@@ -79,7 +79,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     if (!enroll()) {
       return 1
     }
-    return signin.save(args[1], null)
+    return signin.save(args[1])
   }
   const remote = args.length == 3 && args[0] == "chat"
   const local = (args.length == 4 || args.length == 5) && args[0] == "local"
@@ -110,15 +110,10 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
       screen.error("Choose the sign-in provider for this model.")
       return 2
     }
+    signin.prepare(account)
   }
   if (!enroll()) {
     return 1
-  }
-  if (joining) {
-    const saved = signin.save(name, target)
-    if (saved != 0) {
-      return saved
-    }
   }
   const selector = remote ? args[2] : target.model
   if (once) {

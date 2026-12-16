@@ -280,16 +280,23 @@ function pass(j: int, frame: int): int {
 }
 
 function named(h: int, source: int, name: int, value: int): int {
+  if (value > 0 && load(value + layout.LENGTH) > 0) {
+    announce(h, source, name)
+  }
+  return value
+}
+
+function announce(h: int, source: int, name: int): int {
   const j = load(h + STATE)
-  if (value > 0 && load(value + layout.LENGTH) > 0 && rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
+  if (rt_job.inside(h) != 0 && load(j + AT) == load(j + LIMIT)) {
     const size = 32 + span(name)
     const frame = rt_heap.alloc(h, size)
     store(frame, size + NAMED)
     store(frame + 16, source)
     put(h, frame + 24, name)
-    append(h, j, frame, size, 1)
+    return append(h, j, frame, size, 1)
   }
-  return value
+  return 0
 }
 
 function restore(h: int, j: int, frame: int): int {

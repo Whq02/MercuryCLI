@@ -21,16 +21,23 @@ function validate(name: string): bool uses screen {
 }
 
 let selected = ""
+let pending = ""
+
+door function prepare(id: string) {
+  pending = id
+}
+
+door function claim(): string {
+  const id = pending
+  pending = ""
+  return id
+}
 
 door function preferred(id: string): bool {
   return selected == id
 }
 
-door function save(name: string, target: route.Target | null): int uses files, screen, secrets, network {
-  const id = identify(name)
-  if (id == null) {
-    return 2
-  }
+door function read(target: route.Target | null): string | null uses files, screen, network {
   if (files.system() == "windows") {
     screen.error("Windows protects each saved key for your user account.")
   } else {
@@ -44,16 +51,24 @@ door function save(name: string, target: route.Target | null): int uses files, s
   const key = target == null ? screen.readHidden() : screen.readHiddenConnecting(prompt, target.host, target.port, 350)
   if (key == null) {
     screen.error("No key received. Type the key at a terminal. Sign-in unchanged.")
-    return 1
+    return null
   }
   if (key.length == 0) {
     screen.error("No key supplied. Sign-in unchanged.")
-    return 1
+    return null
+  }
+  if (key.length < 8 || key.length > 65536) {
+    screen.error("Use a key of 8 to 65,536 bytes. Sign-in unchanged.")
+    return null
   }
   if (!printable(key)) {
     screen.error("Use a single key without spaces or control characters. Sign-in unchanged.")
-    return 1
+    return null
   }
+  return key
+}
+
+door function store(id: string, key: string): int uses screen, secrets {
   try {
     secrets.set(id, key)
   } catch (e: secrets.Exposed) {
@@ -66,4 +81,16 @@ door function save(name: string, target: route.Target | null): int uses files, s
   selected = id
   screen.error("Sign-in saved.")
   return 0
+}
+
+door function save(name: string): int uses files, screen, secrets, network {
+  const id = identify(name)
+  if (id == null) {
+    return 2
+  }
+  const key = read(null)
+  if (key == null) {
+    return 1
+  }
+  return store(id, key)
 }
