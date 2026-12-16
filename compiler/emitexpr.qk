@@ -220,12 +220,12 @@ function integer(text: string): int {
 }
 
 function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ref: int) {
-  if (t.nodes[id].target == "#captured") {
+  const target = t.nodes[id].target
+  const named = target != ""
+  if (named && target == "#captured") {
     ilist.load(p, ast.home(t, id))
     return
   }
-  const target = t.nodes[id].target
-  const named = target != ""
   const decl = named && (target == builtin.LENGTH || target == builtin.SIZE) ? tag.FIELD : t.nodes[ref].tag
   if (decl == tag.GLOBAL) {
     value(t, b, p, t.nodes[ref].kids[1])
