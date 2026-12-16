@@ -8,7 +8,7 @@ function choose(model: string): route.Target | null {
     case "gpt-5.2": case "gpt-5.2-codex": case "gpt-5.1": case "gpt-5.1-codex": case "gpt-5.1-codex-max": case "gpt-5.1-codex-mini":
     case "gpt-5": case "gpt-5-codex": case "gpt-5-nano": case "grok-4.7": case "grok-4.6": case "grok-4.5": case "grok-build-0.1":
     case "muse-ember-1.0": case "muse-wonder-1.0": case "muse-spark-1.3": case "muse-spark-1.2":
-      return { family: "zen", wire: "responses", host: "opencode.ai", port: 443, path: "/zen/v1/responses", model: id, auth: "bearer", variant: "" }
+      return { family: "zen", wire: "responses", host: "opencode.ai", port: 443, path: "/zen/v1/responses", model: id, auth: "bearer", variant: "noeffort" }
     case "deepseek-v4.1-flash-fast": case "minimax-m3": case "minimax-m2.7": case "minimax-m2.5": case "kimi-k2.5": case "kimi-k2.6":
       variant = "noeffort"
     case "deepseek-v4.1-flash-ultra-fast": case "deepseek-v4.1-flash": case "glm-5.3-flash": case "glm-5.3":
