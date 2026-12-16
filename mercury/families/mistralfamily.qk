@@ -14,11 +14,15 @@ function choose(model: string): route.Target | null {
     case "zai-glm-5-3":
     case "zai-glm-5":
     case "zai-glm-latest":
+      variant = "max_tokens+nousage+replay+noimage+low+high+max"
     case "zai-glm-5-3-flash":
       variant = "max_tokens+nousage+replay+low+high+max"
     case "zai-glm-5-4":
     case "deepseek-v4-1-flash-1017":
       variant = "max_tokens+nousage+replay+noeffort"
+    case "codestral-2508":
+    case "codestral-latest":
+      variant = "max_tokens+nousage+noimage+noeffort"
     case "ministral-14b-2512":
     case "ministral-14b-latest":
     case "ministral-8b-2512":
@@ -26,8 +30,6 @@ function choose(model: string): route.Target | null {
     case "ministral-3b-2512":
     case "ministral-3b-latest":
     case "mistral-large-2512":
-    case "codestral-2508":
-    case "codestral-latest":
       break
     default:
       return null
