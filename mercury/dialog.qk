@@ -1,0 +1,20 @@
+type Tool = { name: string, description: string, schema: string }
+type Part = { kind: string, id: string, name: string, text: string, failed: bool }
+type Turn = { role: string, parts: Part[] }
+type Request = { model: string, instructions: string, history: Turn[], tools: Tool[], maxOutput: int, effort: string }
+type Usage = { input: int, output: int, cached: int, reasoning: int }
+type Fault = { kind: string, message: string, retryMs: int }
+type Event = { kind: string, index: int, id: string, name: string, text: string, usage: Usage | null, fault: Fault | null }
+type Reply = { parts: Part[], stop: string, usage: Usage, fault: Fault | null }
+
+function text(value: string): Part {
+  return { kind: "text", id: "", name: "", text: value, failed: false }
+}
+
+function call(id: string, name: string, arguments: string): Part {
+  return { kind: "call", id: id, name: name, text: arguments, failed: false }
+}
+
+function result(id: string, value: string, failed: bool): Part {
+  return { kind: "result", id: id, name: "", text: value, failed: failed }
+}
