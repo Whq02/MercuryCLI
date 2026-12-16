@@ -15,10 +15,19 @@ function set(ptr: int, key: int, value: int): int {
 function copy(h: int, ptr: int): int {
   const shape = load(ptr + layout.SHAPE)
   const out = make(h, shape)
-  let i = 0
-  while (i < load(shape)) {
-    put(out, i, load(ptr + layout.FIELDS + i * 8))
-    i += 1
+  const end = out + layout.FIELDS + load(shape) * 8
+  let to = out + layout.FIELDS
+  let from = ptr + layout.FIELDS
+  let heap = shape + 16
+  while (to < end) {
+    const value = load(from)
+    if (load(heap) != 0) {
+      rt_share.mark(value)
+    }
+    store(to, value)
+    to += 8
+    from += 8
+    heap += 16
   }
   return out
 }
@@ -28,8 +37,9 @@ function slot(ptr: int, key: int): int {
     return rt_fail.stop(2)
   }
   const shape = load(ptr + layout.SHAPE)
+  const count = load(shape)
   let i = 0
-  while (i < load(shape)) {
+  while (i < count) {
     if (load(shape + 8 + i * 16) == key) {
       return i
     }
