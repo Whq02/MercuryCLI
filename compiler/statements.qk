@@ -40,6 +40,7 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
       repeat(t, b, head, ast.forStmtCondition(t, id), ast.forStmtBody(t, id))
       walk(t, b, head, ast.forStmtStep(t, id))
     case tag.FOR_OF:
+      entries(t, b, ast.forOfIterable(t, id))
       const iterated = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
       const ty = typekey.plain(t, b, iterated)
       const second = ast.forOfSecond(t, id)
@@ -301,6 +302,12 @@ function element(t: schema.Tree, mut b: schema.Table, id: int, ty: string): stri
     return ""
   }
   return pulled(t, b, id, ty)
+}
+
+function entries(t: schema.Tree, mut b: schema.Table, id: int) {
+  if (t.nodes[id].tag == tag.CALL && t.nodes[ast.callCallee(t, id)].tag == tag.MEMBER && t.nodes[ast.callCallee(t, id)].text == "entries") {
+    b.byNode[id].target = builtin.ENTRIES
+  }
 }
 
 function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {

@@ -212,9 +212,16 @@ function method(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
         return apply(t, b, s, id, name, [keyType], builtin.DELETE, typekey.VOID)
       case "keys":
         return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
+      case "values":
+        return apply(t, b, s, id, name, [], builtin.VALUES, typekey.list(typekey.value(ty)))
+      case "entries":
+        if (b.byNode[id].target != builtin.ENTRIES) {
+          diag.reject(t, b, id, "take a map's entries with for (const [key, value] of m)")
+        }
+        return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
-  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys")
+  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, toLowerCase, trim, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, slice, join, sort, indexOf, includes; map get, set, has, delete, keys, values")
   return typekey.VOID
 }
 

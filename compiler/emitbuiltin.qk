@@ -154,6 +154,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.heap(p)
       subject(t, b, p, id)
       runtime(p, "rt_lookup", "keys", 2)
+    case builtin.VALUES:
+      ilist.heap(p)
+      subject(t, b, p, id)
+      runtime(p, "rt_lookup", "values", 2)
+    case builtin.ENTRIES:
+      subject(t, b, p, id)
     case builtin.SYSTEM:
       emitexpr.stringValue(p, t.target.system)
     case builtin.CATALOG:
