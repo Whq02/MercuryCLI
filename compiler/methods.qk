@@ -56,6 +56,16 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const receiver = t.nodes[callee].kids[0]
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && scopes.local(t, s, t.nodes[receiver].name) < 0) {
+    if (owner == "Object" && name == "keys" && bindings.namespace(t, owner) == "" && bindings.found(b, typekey.named(s.module, owner)) < 0) {
+      const result = apply(t, b, s, id, "Object.keys", [""], builtin.OBJECT_KEYS, typekey.list(typekey.STRING))
+      if (b.error == "") {
+        const ty = t.nodes[t.nodes[id].kids[1]].ty
+        if (typekey.form(ty) != typekey.MAP || typekey.plain(b, typekey.key(ty)) != typekey.STRING) {
+          diag.reject(t, b, id, "give Object.keys a map with string keys, not " + ty)
+        }
+      }
+      return result
+    }
     if (owner == "Number" && name == "isNaN") {
       return nan(t, b, s, id, "Number.isNaN")
     }

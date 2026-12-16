@@ -48,6 +48,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       operands(t, b, p, id)
       const shown = t.nodes[ast.callArguments(t, id)[0]].ty
       runtime(p, shown == typekey.FLOAT ? "rt_real" : "rt_num", shown == typekey.BOOL ? "boolean" : "text", 2)
+    case builtin.OBJECT_KEYS:
+      ilist.heap(p)
+      operands(t, b, p, id)
+      runtime(p, "rt_lookup", "objectKeys", 2)
     case builtin.KEYS:
       ilist.heap(p)
       subject(t, b, p, id)

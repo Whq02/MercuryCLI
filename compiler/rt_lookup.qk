@@ -41,6 +41,15 @@ function keys(h: int, ptr: int): int {
   return out
 }
 
+function objectKeys(h: int, ptr: int): int {
+  const list = keys(h, ptr)
+  const count = load(list + layout.LENGTH)
+  if (count > 1) {
+    rt_sequence.order(h, load(list + layout.DATA), count, 0, rt_sequence.INDEX_KEYS)
+  }
+  return list
+}
+
 function values(h: int, ptr: int): int {
   const count = load(ptr + layout.LENGTH)
   const out = rt_list.make(h, load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0, count)

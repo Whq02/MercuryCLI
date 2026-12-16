@@ -85,12 +85,27 @@ function merge(f: int, skip: int, from: int, into: int, low: int, high: int) {
   }
 }
 
+const INDEX_KEYS = -2
+
+function position(key: int): int {
+  const last = 4294967295
+  const n = load(key + layout.LENGTH)
+  if (n == 0 || n > 10 || n > 1 && load8(key + layout.TEXT) == 48) { return last }
+  let value = 0
+  for (let i = 0; i < n; i += 1) {
+    const digit = load8(key + layout.TEXT + i) - 48
+    if (digit < 0 || digit > 9) { return last }
+    value = value * 10 + digit
+  }
+  return value < last ? value : last
+}
+
 function after(f: int, skip: int, a: int, b: int): bool {
   if (f != 0) {
     return invoke(load(f + layout.FIELDS), f, a, b) > 0
   }
   if (skip < 0) {
-    return a > b
+    return skip == INDEX_KEYS ? position(a) > position(b) : a > b
   }
   const m = load(a + layout.LENGTH)
   const n = load(b + layout.LENGTH)
