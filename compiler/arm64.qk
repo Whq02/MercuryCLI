@@ -520,6 +520,15 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     case "umulh":
       const right = take(a, s, 0)
       plain(a, s, take(a, s, mask(right)), right, 0x9bc07c00)
+    case "carry":
+    case "borrow":
+      const second = take(a, s, 0)
+      const first = take(a, s, mask(second))
+      flags(a, s, mask(first) | mask(second))
+      const l = value(a, s, first, mask(second))
+      const r = value(a, s, second, 1 << l)
+      word(a, (text == "carry" ? 0xab00001f : 0xeb00001f) | (r << 16) | (l << 5))
+      result(a, s, l, r, text == "carry" ? 0xda9f33e0 : 0xda9f23e0)
     default: a.error = "arm64: unknown intrinsic " + text
   }
 }

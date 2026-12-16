@@ -226,6 +226,8 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
     result(s)
   } else if (text == "umulh") {
     high(a, s)
+  } else if (text == "carry" || text == "borrow") {
+    flag(a, s, text == "carry" ? 0 : 5)
   } else {
     wrong(a, `x64: unknown intrinsic ${text}`)
   }
@@ -468,6 +470,15 @@ function high(mut a: schema.Code, mut s: Stack) {
   release(s, y)
   pair(a, 0x189, RDX, RAX)
   hold(s, RAX)
+}
+
+function flag(mut a: schema.Code, mut s: Stack, digit: int) {
+  const y = settle(a, s, take(a, s))
+  const r = own(a, s, take(a, s))
+  operate(a, digit, cell(REG, r), y)
+  release(s, y)
+  pair(a, 0x119, r, r)
+  hold(s, r)
 }
 
 function divide(mut a: schema.Code, mut s: Stack, remainder: bool) {

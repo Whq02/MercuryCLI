@@ -132,6 +132,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.call(p, "rt_text.alike", 2)
       ilist.binary(p, "|")
     }
+  } else if (flagged(t, id, true).length == 2 || flagged(t, id, false).length == 2) {
+    const plus = flagged(t, id, true).length == 2
+    for (const kid of flagged(t, id, plus)) {
+      emitexpr.value(t, b, p, kid)
+    }
+    ilist.intr(p, plus ? "carry" : "borrow", 2)
   } else {
     const left = t.nodes[id].kids[0]
     const right = t.nodes[id].kids[1]
@@ -190,6 +196,84 @@ function identify(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int,
   ilist.here(p, fallback)
   if (array) { ilist.number(p, 0) } else { ilist.data(p, "object") }
   ilist.here(p, done)
+}
+
+function flagged(t: schema.Tree, id: int, plus: bool): int[] {
+  const k = t.nodes[id].kids
+  if (t.nodes[id].tag != tag.BINARY || t.nodes[id].text != ">>" || t.nodes[id].ty != typekey.INT || !number(t, k[1], 63) || !operation(t, k[0], "|")) {
+    return []
+  }
+  for (let side = 0; side < 2; side += 1) {
+    const both = t.nodes[k[0]].kids[side]
+    const rest = t.nodes[k[0]].kids[1 - side]
+    const x = operation(t, both, "&") ? split(t, both, plus) : []
+    if (x.length == 2 && operation(t, rest, "&")) {
+      for (let turn = 0; turn < 2; turn += 1) {
+        const either = t.nodes[rest].kids[turn]
+        const low = plus ? flipped(t, t.nodes[rest].kids[1 - turn]) : t.nodes[rest].kids[1 - turn]
+        const y = operation(t, either, "|") ? split(t, either, plus) : []
+        if (y.length == 2 && same(t, x[0], y[0]) && same(t, x[1], y[1]) && low >= 0 && fixed(t, low)) {
+          const made = t.nodes[t.nodes[low].ref]
+          if (made.tag == tag.CONST_DECL && made.kids[1] >= 0 && operation(t, made.kids[1], plus ? "+" : "-")) {
+            const sum = t.nodes[made.kids[1]].kids
+            if (fixed(t, sum[0]) && fixed(t, sum[1]) && (same(t, sum[0], x[0]) && same(t, sum[1], x[1]) || plus && same(t, sum[0], x[1]) && same(t, sum[1], x[0]))) {
+              return x
+            }
+          }
+        }
+      }
+    }
+  }
+  return []
+}
+
+function split(t: schema.Tree, id: int, plus: bool): int[] {
+  const k = t.nodes[id].kids
+  for (let turn = 0; turn < 2; turn += 1) {
+    const first = plus ? k[turn] : flipped(t, k[turn])
+    if (first >= 0 && fixed(t, first) && fixed(t, k[1 - turn])) {
+      return [first, k[1 - turn]]
+    }
+  }
+  return []
+}
+
+function flipped(t: schema.Tree, id: int): int {
+  if (!operation(t, id, "^")) {
+    return -1
+  }
+  const f = t.nodes[id].kids
+  return number(t, f[1], -1) ? f[0] : number(t, f[0], -1) ? f[1] : -1
+}
+
+function operation(t: schema.Tree, id: int, op: string): bool {
+  return t.nodes[id].tag == tag.BINARY && t.nodes[id].text == op && t.nodes[id].ty == typekey.INT && (t.nodes[id].m & 15) == 0
+}
+
+function pair(t: schema.Tree, x: int, y: int): bool {
+  const p = t.nodes[x].kids
+  const q = t.nodes[y].kids
+  return fixed(t, p[0]) && fixed(t, p[1]) && (same(t, p[0], q[0]) && same(t, p[1], q[1]) || same(t, p[0], q[1]) && same(t, p[1], q[0]))
+}
+
+function same(t: schema.Tree, x: int, y: int): bool {
+  return t.nodes[x].ref == t.nodes[y].ref
+}
+
+function fixed(t: schema.Tree, id: int): bool {
+  const ref = t.nodes[id].ref
+  if (t.nodes[id].tag != tag.NAME || (t.nodes[id].m & 15) != 0 || t.nodes[id].target != "" || t.nodes[id].ty != typekey.INT || ref < 0) {
+    return false
+  }
+  return t.nodes[ref].tag == tag.CONST_DECL || t.nodes[ref].tag == tag.PARAM
+}
+
+function number(t: schema.Tree, id: int, value: int): bool {
+  const n = t.nodes[id]
+  if (n.tag == tag.UNARY && n.text == "-") {
+    return number(t, n.kids[0], 0 - value)
+  }
+  return n.tag == tag.INTEGER && (n.m & 15) == 0 && emitexpr.integer(n.text) == value
 }
 
 function short(t: schema.Tree, id: int): int {
