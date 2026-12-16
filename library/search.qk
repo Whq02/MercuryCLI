@@ -1,0 +1,69 @@
+type Match = { path: string, line: int, text: string }
+
+const MOST = 268435456
+
+function find(path: string, text: string, limit: int): Match[] uses files fails NotFound | Denied {
+  try {
+    return folder(path, text, limit)
+  } catch (e: NotFound) {
+    return file(path, text, limit)
+  }
+}
+
+function folder(root: string, text: string, limit: int): Match[] uses files fails NotFound | Denied {
+  let found: Match[] = []
+  let w = walk.start(root, {})
+  if (text.indexOf("\n") >= 0) {
+    return found
+  }
+  while (found.length < limit) {
+    const item = walk.next(w)
+    if (item == null) {
+      return found
+    }
+    if (item.kind == "file") {
+      try {
+        const body = textfile.read(item.path, MOST)
+        if (body != null) {
+          scan(found, item.path, body, text, limit)
+        }
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  }
+  return found
+}
+
+function file(path: string, text: string, limit: int): Match[] uses files fails NotFound | Denied {
+  let found: Match[] = []
+  const body = textfile.read(path, MOST)
+  if (body != null) {
+    scan(found, path, body, text, limit)
+  }
+  return found
+}
+
+function scan(mut found: Match[], path: string, body: string, text: string, limit: int) {
+  const newline = "\n"
+  let line = 1
+  let start = 0
+  let at = body.indexOf(text)
+  while (at >= 0 && start < body.length && found.length < limit) {
+    let end = body.indexOf(newline, start)
+    while (end >= 0 && end < at) {
+      line += 1
+      start = end + 1
+      end = body.indexOf(newline, start)
+    }
+    if (end < 0) {
+      end = body.length
+    }
+    const stop = end > start && body.charCodeAt(end - 1) == 13 ? end - 1 : end
+    if (at + text.length <= stop) {
+      found.push({ path, line, text: body.slice(start, stop) })
+    }
+    line += 1
+    start = end + 1
+    at = body.indexOf(text, start)
+  }
+}
