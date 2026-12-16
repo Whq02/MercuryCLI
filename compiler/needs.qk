@@ -9,17 +9,14 @@ function check(t: schema.Tree, mut b: schema.Table) {
       }
     }
   }
+  let found: Map<string, bool> = new Map()
   for (const root of t.roots) {
     if (t.nodes[root].tag == tag.FN && b.error == "") {
-      let doors: string[] = []
-      for (const door of t.nodes[t.nodes[root].kids[2]].kids) {
-        doors.push(t.nodes[door].text)
-      }
       let listed: string[] = []
       if (!declarations.entry(t, root)) {
         listed = failures(t, b, root)
       }
-      walk(t, b, root, runtime(t, root) ? calm : open, permits(doors, listed), t.nodes[root].kids[3])
+      walk(t, b, root, runtime(t, root) ? calm : open, permits(uses(t, root), listed), t.nodes[root].kids[3], found)
     }
   }
 }
@@ -38,7 +35,7 @@ function permits(doors: string[], failures: string[]): Map<string, bool> {
   return allowed
 }
 
-function walk(t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, bool>, allowed: Map<string, bool>, id: int) {
+function walk(t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, bool>, allowed: Map<string, bool>, id: int, mut found: Map<string, bool>) {
   if (id < 0) {
     return
   }
@@ -50,95 +47,74 @@ function walk(t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, bool
         inner.set(key, true)
       }
     }
-    walk(t, b, fn, quiet, inner, t.nodes[id].kids[0])
+    walk(t, b, fn, quiet, inner, t.nodes[id].kids[0], found)
     for (const handler of ast.tryStmtHandlers(t, id)) {
-      walk(t, b, fn, quiet, allowed, ast.catchBody(t, handler))
+      walk(t, b, fn, quiet, allowed, ast.catchBody(t, handler), found)
     }
     return
   }
   if (kind == tag.UNARY) {
     if (t.nodes[id].text == "spawn") {
       const call = t.nodes[id].kids[0]
-      inspect(t, b, fn, allowed, call, b.byNode[call].ref)
+      inspect(t, b, fn, allowed, call, b.byNode[call].ref, found)
       for (const kid of launched(t, id)) {
-        walk(t, b, fn, quiet, allowed, kid)
+        walk(t, b, fn, quiet, allowed, kid, found)
       }
       return
     }
     if (t.nodes[id].text == "await") {
-      escape(t, b, fn, allowed, id)
+      escape(t, b, fn, allowed, id, found)
     }
   } else if (kind == tag.ARROW) {
     if (b.byNode[id].target == "") {
-      const sig = typekey.signature(b.byNode[id].ty)
-      walk(t, b, id, quiet, permits(sig.doors, sig.failures), t.nodes[id].kids[1])
+      if (fn >= 0) {
+        const sig = typekey.signature(b.byNode[id].ty)
+        walk(t, b, id, quiet, permits(sig.doors, sig.failures), t.nodes[id].kids[1], found)
+      }
       return
     }
   } else if (kind == tag.CALL) {
     if (b.byNode[id].target == closures.ARROW || !quiet.has(b.byNode[id].ref)) {
-      inspect(t, b, fn, allowed, id, b.byNode[id].ref)
-      escape(t, b, fn, allowed, id)
+      inspect(t, b, fn, allowed, id, b.byNode[id].ref, found)
+      escape(t, b, fn, allowed, id, found)
     }
   } else if (kind == tag.FOR_OF) {
-    inspect(t, b, fn, allowed, id, b.byNode[id].ref)
-    inspect(t, b, fn, allowed, id, bindings.found(b, b.byNode[id].target))
-    escape(t, b, fn, allowed, id)
+    inspect(t, b, fn, allowed, id, b.byNode[id].ref, found)
+    inspect(t, b, fn, allowed, id, bindings.found(b, b.byNode[id].target), found)
+    escape(t, b, fn, allowed, id, found)
   } else if (kind == tag.FAIL_STMT) {
-    escape(t, b, fn, allowed, id)
+    escape(t, b, fn, allowed, id, found)
   }
-  const kids = t.nodes[id].kids
-  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FAIL_STMT) {
-    walk(t, b, fn, quiet, allowed, kids[1])
-    return
-  }
-  const count = kind == tag.FOR_OF && kids.length > 2 ? 2 : kids.length
-  for (let i = 0; i < count; i += 1) {
-    if (kids[i] >= 0 && t.nodes[kids[i]].kids.length > 0) {
-      walk(t, b, fn, quiet, allowed, kids[i])
+  for (const kid of parts(t, id)) {
+    if (kid >= 0 && t.nodes[kid].kids.length > 0) {
+      walk(t, b, fn, quiet, allowed, kid, found)
     }
   }
 }
 
-function escape(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int) {
+function escape(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, mut found: Map<string, bool>) {
   for (const failure of thrown(t, b, id)) {
-    cover(t, b, fn, allowed, id, failure)
+    if (fn >= 0) {
+      cover(t, b, fn, allowed, id, failure)
+    } else if (!allowed.has(failure)) {
+      found.set(failure, true)
+    }
   }
+}
+
+function gathered(t: schema.Tree, mut b: schema.Table, id: int): Map<string, bool> {
+  let found: Map<string, bool> = new Map()
+  let quiet: Map<int, bool> = new Map()
+  let allowed: Map<string, bool> = new Map()
+  walk(t, b, -1, quiet, allowed, id, found)
+  return found
 }
 
 function raised(t: schema.Tree, mut b: schema.Table, id: int, mut found: Map<string, bool>) {
-  if (id < 0 || (t.nodes[id].tag == tag.ARROW && b.byNode[id].target == "")) {
-    return
-  }
-  if (t.nodes[id].tag == tag.TRY_STMT) {
-    let inner: Map<string, bool> = new Map()
-    raised(t, b, t.nodes[id].kids[0], inner)
-    for (const handler of ast.tryStmtHandlers(t, id)) {
-      for (const key of typekey.members(b.byNode[handler].ty)) {
-        inner.delete(key)
-      }
-    }
-    for (const key of inner.keys()) {
+  for (const key of gathered(t, b, id).keys()) {
+    if (key.indexOf(".") > 0) {
       found.set(key, true)
     }
-    for (const handler of ast.tryStmtHandlers(t, id)) {
-      raised(t, b, ast.catchBody(t, handler), found)
-    }
-    return
-  }
-  if (spawns(t, id)) {
-    for (const kid of launched(t, id)) {
-      raised(t, b, kid, found)
-    }
-    return
-  }
-  const kind = t.nodes[id].tag
-  if (kind == tag.CALL || kind == tag.FAIL_STMT || kind == tag.FOR_OF || awaits(t, id)) {
-    for (const key of thrown(t, b, id)) {
-      found.set(key, true)
-    }
-  }
-  for (const kid of parts(t, id)) {
-    raised(t, b, kid, found)
   }
 }
 
@@ -186,7 +162,13 @@ function failures(t: schema.Tree, b: schema.Table, fn: int): string[] {
   return found
 }
 
-function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int) {
+function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string, bool>, id: int, callee: int, mut found: Map<string, bool>) {
+  if (fn < 0) {
+    for (const door of opened(t, b, id, callee)) {
+      found.set(door, true)
+    }
+    return
+  }
   const direct = b.byNode[id].target != closures.ARROW
   const called = doortable.called(t.doors, callee < 0 ? b.byNode[id].target : "")
   const held = called.name.startsWith("secrets.") ? "secrets" : called.call == "rt_random.secret" || called.call.startsWith("rt_handles.") ? called.name : ""
@@ -214,8 +196,12 @@ function opened(t: schema.Tree, b: schema.Table, id: int, callee: int): string[]
     const need = doorFor(t, b.byNode[id].target)
     return need == "" ? [] : [need]
   }
+  return uses(t, callee)
+}
+
+function uses(t: schema.Tree, fn: int): string[] {
   let doors: string[] = []
-  for (const door of t.nodes[t.nodes[callee].kids[2]].kids) {
+  for (const door of t.nodes[t.nodes[fn].kids[2]].kids) {
     doors.push(t.nodes[door].text)
   }
   return doors
@@ -223,31 +209,15 @@ function opened(t: schema.Tree, b: schema.Table, id: int, callee: int): string[]
 
 function effects(t: schema.Tree, mut b: schema.Table, id: int): typekey.Signature {
   let doors: Map<string, bool> = new Map()
-  demanded(t, b, t.nodes[id].kids[1], doors)
   let failures: Map<string, bool> = new Map()
-  raised(t, b, t.nodes[id].kids[1], failures)
-  failures.delete("rt_job.Interrupted")
+  for (const key of gathered(t, b, t.nodes[id].kids[1]).keys()) {
+    if (key.indexOf(".") < 0) {
+      doors.set(key, true)
+    } else if (key != "rt_job.Interrupted") {
+      failures.set(key, true)
+    }
+  }
   return { params: [], result: "", doors: typekey.sorted(doors.keys()), failures: typekey.sorted(failures.keys()) }
-}
-
-function demanded(t: schema.Tree, b: schema.Table, id: int, mut found: Map<string, bool>) {
-  if (id < 0 || (t.nodes[id].tag == tag.ARROW && b.byNode[id].target == "")) {
-    return
-  }
-  const kind = t.nodes[id].tag
-  if (kind == tag.CALL || kind == tag.FOR_OF) {
-    for (const door of opened(t, b, id, b.byNode[id].ref)) {
-      found.set(door, true)
-    }
-  }
-  if (kind == tag.FOR_OF) {
-    for (const door of opened(t, b, id, bindings.found(b, b.byNode[id].target))) {
-      found.set(door, true)
-    }
-  }
-  for (const kid of parts(t, id)) {
-    demanded(t, b, kid, found)
-  }
 }
 
 function runtime(t: schema.Tree, id: int): bool {
@@ -319,10 +289,6 @@ function parts(t: schema.Tree, id: int): int[] {
     return node.kids.slice(0, 2)
   }
   return node.kids
-}
-
-function spawns(t: schema.Tree, id: int): bool {
-  return t.nodes[id].tag == tag.UNARY && t.nodes[id].text == "spawn"
 }
 
 function awaits(t: schema.Tree, id: int): bool {
