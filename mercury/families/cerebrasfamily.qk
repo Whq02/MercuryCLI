@@ -1,0 +1,15 @@
+function choose(model: string): route.Target | null {
+  const id = model.toLowerCase()
+  let variant = ""
+  switch (id) {
+    case "inkling-2-small":
+      variant = "replay"
+    case "gpt-oss-120b":
+      variant = "low+medium+high"
+    case "qwen-3.8-27b":
+      variant = "replay+none+low+medium+high"
+    default:
+      return null
+  }
+  return { family: "cerebras", wire: "completions", host: "api.cerebras.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: variant }
+}
