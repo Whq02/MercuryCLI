@@ -31,7 +31,11 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   const params = ast.paramsParameters(t, ast.fnParams(t, decl))
   const args = ast.callArguments(t, id)
   if (args.length != params.length) {
-    diag.reject(t, b, callee, "give " + key + " " + String(params.length) + " arguments")
+    let spelled: string[] = []
+    for (const param of params) {
+      spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + b.byNode[param].ty)
+    }
+    diag.reject(t, b, callee, "pass " + String(params.length) + (params.length == 1 ? " argument" : " arguments") + " to " + key + "(" + spelled.join(", ") + ")")
     return ""
   }
   let written: int[] = []
