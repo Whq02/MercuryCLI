@@ -1,14 +1,13 @@
-const SIGNS = ". ( ) [ ] , : { } = ! < > + - ? * / % & | ^ ; == != <= >= += -= *= /= %= ** && || ++ -- << >> => ?. ?? === !== ... // /*"
-
 function scan(mut t: schema.Tree, unit: int) {
   const start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0) {
-    for (const sign of SIGNS.split(" ")) {
+    for (const sign of lex.SPELLINGS.split(" ")) {
       let key = 0
       for (let i = 0; i < sign.length; i += 1) {
         key = (key << 8) | sign.charCodeAt(i)
       }
-      t.spellings.set(key, sign)
+      t.spellings.set(key, { id: t.words.length })
+      t.words.push(sign)
     }
   }
   t.starts.push(start)
@@ -16,7 +15,7 @@ function scan(mut t: schema.Tree, unit: int) {
   t.cursor = 0
   let l: schema.Scan = { start: start, src: t.files[unit].text, pos: 0 }
   inside(t, l, false)
-  push(t, l, tokenkind.EOF, "", l.pos)
+  push(t, l, tokenkind.EOF, 0, l.pos)
 }
 
 function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
@@ -57,18 +56,18 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
           key = (key << 8) | src.charCodeAt(pos + 1)
         }
       }
-      let text = t.spellings.get(key)
-      while (text == null && key > 255) {
+      let found = t.spellings.get(key)
+      while (found == null && key > 255) {
         key = key >> 8
-        text = t.spellings.get(key)
+        found = t.spellings.get(key)
       }
-      const mark = text == null ? src.slice(start, pos) : text
+      const mark = found == null ? 0 : found.id
       push(t, l, tokenkind.PUNCT, mark, start)
-      if (text == null || mark == "//" || mark == "/*") {
-        diag.bad(t, t.count - 1, text != null ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + mark : "remove the byte " + String(c))
+      if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
+        diag.bad(t, t.count - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
         return
       }
-      pos = start + mark.length
+      pos = start + (key > 65535 ? 3 : key > 255 ? 2 : 1)
       depth += c == 123 ? 1 : c == 125 ? -1 : 0
     }
   }
@@ -78,26 +77,39 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
   }
 }
 
-function spelling(mut t: schema.Tree, src: string, start: int, end: int, key: int): string {
+function spelling(mut t: schema.Tree, src: string, start: int, end: int, key: int): int {
   if (end - start > 8) {
-    return src.slice(start, end)
+    const text = src.slice(start, end)
+    const found = t.longWords.get(text)
+    if (found != null) {
+      return found.id
+    }
+    const id = store(t, text)
+    t.longWords.set(text, { id: id })
+    return id
   }
   const prior = t.spellings.get(key)
   if (prior != null) {
-    return prior
+    return prior.id
   }
-  const text = src.slice(start, end)
-  t.spellings.set(key, text)
-  return text
+  const id = store(t, src.slice(start, end))
+  t.spellings.set(key, { id: id })
+  return id
 }
 
-function push(mut t: schema.Tree, mut l: schema.Scan, kind: int, text: string, at: int) {
+function store(mut t: schema.Tree, text: string): int {
+  const id = t.words.length
+  t.words.push(text)
+  return id
+}
+
+function push(mut t: schema.Tree, mut l: schema.Scan, kind: int, id: int, at: int) {
   const site = ((l.start + at) << 3) | kind
   if (t.count < t.tokens.length) {
-    t.tokens[t.count] = text
+    t.tokens[t.count] = id
     t.sites[t.count] = site
   } else {
-    t.tokens.push(text)
+    t.tokens.push(id)
     t.sites.push(site)
   }
   t.count += 1

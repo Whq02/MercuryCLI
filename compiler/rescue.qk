@@ -1,5 +1,5 @@
 function wrap(mut t: schema.Tree, id: int): int {
-  if (t.error != "" || !syntax.sees(t, "catch")) {
+  if (t.error != "" || !syntax.sees(t, lex.CATCH)) {
     return id
   }
   const kind = t.nodes[id].tag

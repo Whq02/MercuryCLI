@@ -2,8 +2,8 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   const open = t.cursor
   let items: int[] = []
   fields(t, fixed, items)
-  const annotation = syntax.eat(t, ":") ? declparse.typeName(t) : -1
-  syntax.want(t, "=")
+  const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
+  syntax.want(t, lex.ASSIGN)
   const value = exprparse.expr(t)
   let block: int[] = [rescue.wrap(t, ast.at(t, tag.CONST_DECL, hidden(open), open, [annotation, value]))]
   for (const item of items) {
@@ -16,9 +16,9 @@ function each(mut t: schema.Tree): int {
   const open = t.cursor
   let items: int[] = []
   fields(t, true, items)
-  syntax.want(t, "of")
+  syntax.want(t, lex.OF)
   const iterable = exprparse.expr(t)
-  syntax.want(t, ")")
+  syntax.want(t, lex.RP)
   const body = stmtparse.clause(t)
   for (const item of t.nodes[body].kids) {
     items.push(item)
@@ -28,19 +28,19 @@ function each(mut t: schema.Tree): int {
 }
 
 function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
-  const open = syntax.want(t, "{")
-  if (syntax.sees(t, "}")) {
+  const open = syntax.want(t, lex.LC)
+  if (syntax.sees(t, lex.RC)) {
     diag.bad(t, t.cursor, "name a field to take, as in const { x } = p")
   }
-  while (t.error == "" && !syntax.eat(t, "}")) {
-    if (syntax.sees(t, "...")) {
+  while (t.error == "" && !syntax.eat(t, lex.RC)) {
+    if (syntax.sees(t, lex.SPREAD)) {
       diag.bad(t, t.cursor, "name each field to take: a record pattern takes no ...rest")
       return
     }
     const field = syntax.name(t)
-    let read = ast.at(t, tag.MEMBER, t.tokens[field], field, [ast.leaf(t, tag.NAME, hidden(open), field)])
-    const target = syntax.eat(t, ":") ? t.cursor : field
-    const nested = target != field && syntax.sees(t, "{")
+    let read = ast.at(t, tag.MEMBER, syntax.at(t, field), field, [ast.leaf(t, tag.NAME, hidden(open), field)])
+    const target = syntax.eat(t, lex.COLON) ? t.cursor : field
+    const nested = target != field && syntax.sees(t, lex.LC)
     let inner: int[] = []
     if (nested) {
       fields(t, fixed, inner)
@@ -48,7 +48,7 @@ function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
       syntax.name(t)
     }
     const fallback = t.cursor
-    if (syntax.eat(t, "=")) {
+    if (syntax.eat(t, lex.ASSIGN)) {
       read = ast.at(t, tag.BINARY, "??", fallback, [read, exprparse.expr(t)])
     }
     if (nested) {
@@ -57,11 +57,11 @@ function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
         items.push(item)
       }
     } else {
-      const name = t.tokens[target]
+      const name = syntax.at(t, target)
       items.push(fixed ? ast.at(t, tag.CONST_DECL, name, target, [-1, read]) : ast.at(t, tag.LET_DECL, name, target, [-1, read]))
     }
-    if (!syntax.eat(t, ",")) {
-      syntax.want(t, "}")
+    if (!syntax.eat(t, lex.COMMA)) {
+      syntax.want(t, lex.RC)
       break
     }
   }

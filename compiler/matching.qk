@@ -1,71 +1,67 @@
 function ahead(t: schema.Tree): bool {
-  if (!punct(t, t.cursor + 1, "(")) {
+  if (t.tokens[t.cursor + 1] != lex.LP) {
     return false
   }
   let depth = 0
   let at = t.cursor + 1
   while ((t.sites[at] & 7) != tokenkind.EOF) {
-    depth += punct(t, at, "(") ? 1 : punct(t, at, ")") ? -1 : 0
+    depth += t.tokens[at] == lex.LP ? 1 : t.tokens[at] == lex.RP ? -1 : 0
     at += 1
     if (depth == 0) {
-      return punct(t, at, "{")
+      return t.tokens[at] == lex.LC
     }
   }
   return false
 }
 
-function punct(t: schema.Tree, at: int, text: string): bool {
-  return (t.sites[at] & 7) == tokenkind.PUNCT && t.tokens[at] == text
-}
-
 function parse(mut t: schema.Tree, value: bool): int {
   const at = syntax.take(t)
   let kids: int[] = [stmtparse.guard(t)]
-  syntax.want(t, "{")
+  syntax.want(t, lex.LC)
   while (stmtparse.open(t)) {
     kids.push(arm(t, value))
-    if (!syntax.eat(t, ",") && stmtparse.open(t) && !syntax.fresh(t)) {
+    if (!syntax.eat(t, lex.COMMA) && stmtparse.open(t) && !syntax.fresh(t)) {
       diag.bad(t, t.cursor, `put , or a new line before ${syntax.seen(t)}`)
     }
   }
-  syntax.want(t, "}")
+  syntax.want(t, lex.RC)
   return ast.at(t, tag.MATCH, value ? "value" : "", at, kids)
 }
 
 function arm(mut t: schema.Tree, value: bool): int {
   const at = t.cursor
   let kids: int[] = []
-  if (!syntax.eat(t, "_")) {
+  if (!syntax.eat(t, lex.IGNORE)) {
     kids.push(pattern(t))
-    while (syntax.eat(t, "|")) {
+    while (syntax.eat(t, lex.OR)) {
       kids.push(pattern(t))
     }
   }
-  syntax.want(t, "=>")
-  if (value && (syntax.sees(t, "break") || syntax.sees(t, "continue"))) {
+  syntax.want(t, lex.ARROW)
+  if (value && (syntax.sees(t, lex.BREAK) || syntax.sees(t, lex.CONTINUE))) {
     diag.bad(t, t.cursor, `use ${syntax.text(t)} only in a match statement`)
   }
-  if (value && !syntax.sees(t, "fail") && !syntax.sees(t, "return")) {
+  if (value && !syntax.sees(t, lex.FAIL) && !syntax.sees(t, lex.RETURN)) {
     kids.push(exprparse.expr(t))
   } else {
-    kids.push(!value && syntax.sees(t, "{") ? stmtparse.block(t) : stmtparse.form(t))
+    kids.push(!value && syntax.sees(t, lex.LC) ? stmtparse.block(t) : stmtparse.form(t))
   }
   return ast.at(t, tag.MATCH_ARM, "", at, kids)
 }
 
 function pattern(mut t: schema.Tree): int {
-  if (!syntax.sees(t, "{")) {
+  if (!syntax.sees(t, lex.LC)) {
     return exprparse.prefix(t)
   }
   const at = syntax.take(t)
   let entries: int[] = []
-  while (t.error == "" && !syntax.eat(t, "}")) {
+  while (t.error == "" && !syntax.eat(t, lex.RC)) {
     const label = syntax.text(t)
     const tok = syntax.name(t)
-    const value = syntax.eat(t, ":") ? part(t) : ast.at(t, tag.CONST_DECL, label, tok, [-1, -1])
+    const value = syntax.eat(t, lex.COLON) ? part(t) : ast.at(t, tag.CONST_DECL, label, tok, [-1, -1])
     entries.push(ast.at(t, tag.ENTRY, label, tok, [value]))
-    if (!syntax.eat(t, ",")) {
-      syntax.want(t, "}")
+    if (!syntax.eat(t, lex.COMMA)) {
+      syntax.want(t, lex.RC)
       break
     }
   }

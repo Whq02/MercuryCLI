@@ -1,11 +1,11 @@
 function block(mut t: schema.Tree): int {
-  const at = syntax.want(t, "{")
+  const at = syntax.want(t, lex.LC)
   let items: int[] = []
   while (open(t)) {
     const item = statement(t)
     pairs.spill(t, items, item)
   }
-  syntax.want(t, "}")
+  syntax.want(t, lex.RC)
   return ast.at(t, tag.BLOCK, "", at, items)
 }
 
@@ -26,7 +26,7 @@ function statement(mut t: schema.Tree): int {
 }
 
 function open(t: schema.Tree): bool {
-  return t.error == "" && !syntax.sees(t, "}") && syntax.kind(t) != tokenkind.EOF
+  return t.error == "" && !syntax.sees(t, lex.RC) && syntax.kind(t) != tokenkind.EOF
 }
 
 function form(mut t: schema.Tree): int {
@@ -34,28 +34,28 @@ function form(mut t: schema.Tree): int {
     diag.bad(t, t.cursor, "start the statement with a keyword or a name")
     return -1
   }
-  switch (syntax.text(t)) {
-    case "const":
-    case "let":
+  switch (t.tokens[t.cursor]) {
+    case lex.CONST:
+    case lex.LET:
       return local(t)
-    case "if":
+    case lex.IF:
       return branch(t)
-    case "while":
+    case lex.WHILE:
       return loop(t)
-    case "for":
+    case lex.FOR:
       return iteration(t)
-    case "switch":
+    case lex.SWITCH:
       return choice(t)
-    case "break":
-    case "continue":
+    case lex.BREAK:
+    case lex.CONTINUE:
       return leave(t)
-    case "return":
+    case lex.RETURN:
       return result(t)
-    case "fail":
+    case lex.FAIL:
       return failure(t)
-    case "try":
+    case lex.TRY:
       return attempt(t)
-    case "match":
+    case lex.MATCH:
       if (matching.ahead(t)) {
         return matching.parse(t, false)
       }
@@ -64,28 +64,28 @@ function form(mut t: schema.Tree): int {
 }
 
 function local(mut t: schema.Tree): int {
-  const fixed = syntax.eat(t, "const")
+  const fixed = syntax.eat(t, lex.CONST)
   if (!fixed) {
-    syntax.want(t, "let")
+    syntax.want(t, lex.LET)
   }
-  if (syntax.sees(t, "[")) {
+  if (syntax.sees(t, lex.LB)) {
     return pairs.declare(t, fixed)
   }
-  if (syntax.sees(t, "{")) {
+  if (syntax.sees(t, lex.LC)) {
     return destructure.declare(t, fixed)
   }
   const spelling = syntax.text(t)
   const at = syntax.name(t)
-  const annotation = syntax.eat(t, ":") ? declparse.typeName(t) : -1
-  syntax.want(t, "=")
+  const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
+  syntax.want(t, lex.ASSIGN)
   const value = exprparse.expr(t)
   return fixed ? ast.at(t, tag.CONST_DECL, spelling, at, [annotation, value]) : ast.at(t, tag.LET_DECL, spelling, at, [annotation, value])
 }
 
 function guard(mut t: schema.Tree): int {
-  syntax.want(t, "(")
+  syntax.want(t, lex.LP)
   const condition = exprparse.expr(t)
-  syntax.want(t, ")")
+  syntax.want(t, lex.RP)
   return condition
 }
 
@@ -93,7 +93,7 @@ function branch(mut t: schema.Tree): int {
   const at = syntax.take(t)
   const condition = guard(t)
   const thenBody = clause(t)
-  const elseBody = !syntax.eat(t, "else") ? -1 : syntax.text(t) == "if" ? branch(t) : clause(t)
+  const elseBody = !syntax.eat(t, lex.ELSE) ? -1 : syntax.text(t) == "if" ? branch(t) : clause(t)
   return ast.at(t, tag.IF_STMT, "", at, [condition, thenBody, elseBody])
 }
 
@@ -106,32 +106,32 @@ function loop(mut t: schema.Tree): int {
 
 function iteration(mut t: schema.Tree): int {
   const at = syntax.take(t)
-  syntax.want(t, "(")
-  if (syntax.eat(t, "const")) {
+  syntax.want(t, lex.LP)
+  if (syntax.eat(t, lex.CONST)) {
     return each(t)
   }
-  const init = syntax.sees(t, ";") ? -1 : local(t)
-  syntax.want(t, ";")
-  const condition = syntax.sees(t, ";") ? -1 : exprparse.expr(t)
-  syntax.want(t, ";")
-  const step = syntax.sees(t, ")") ? -1 : simple(t)
-  syntax.want(t, ")")
+  const init = syntax.sees(t, lex.SEMI) ? -1 : local(t)
+  syntax.want(t, lex.SEMI)
+  const condition = syntax.sees(t, lex.SEMI) ? -1 : exprparse.expr(t)
+  syntax.want(t, lex.SEMI)
+  const step = syntax.sees(t, lex.RP) ? -1 : simple(t)
+  syntax.want(t, lex.RP)
   const body = clause(t)
   return ast.at(t, tag.FOR_STMT, "", at, [init, condition, step, body])
 }
 
 function each(mut t: schema.Tree): int {
-  if (syntax.sees(t, "{")) {
+  if (syntax.sees(t, lex.LC)) {
     return destructure.each(t)
   }
-  if (syntax.sees(t, "[")) {
+  if (syntax.sees(t, lex.LB)) {
     return pairs.each(t)
   }
   const spelling = syntax.text(t)
   const at = syntax.name(t)
-  syntax.want(t, "of")
+  syntax.want(t, lex.OF)
   const iterable = exprparse.expr(t)
-  syntax.want(t, ")")
+  syntax.want(t, lex.RP)
   const body = clause(t)
   return ast.at(t, tag.FOR_OF, spelling, at, [iterable, body])
 }
@@ -139,35 +139,35 @@ function each(mut t: schema.Tree): int {
 function choice(mut t: schema.Tree): int {
   const at = syntax.take(t)
   const subject = guard(t)
-  syntax.want(t, "{")
+  syntax.want(t, lex.LC)
   let arms: int[] = [subject]
   while (open(t)) {
     const label = t.cursor
     let match = -1
-    if (!syntax.eat(t, "default")) {
-      syntax.want(t, "case")
+    if (!syntax.eat(t, lex.DEFAULT)) {
+      syntax.want(t, lex.CASE)
       match = exprparse.expr(t)
-      while (syntax.eat(t, ",")) {
+      while (syntax.eat(t, lex.COMMA)) {
         arms.push(ast.at(t, tag.CASE_STMT, "", label, [match, ast.leaf(t, tag.BLOCK, "", t.cursor - 1)]))
         match = exprparse.expr(t)
       }
     }
-    const colon = syntax.want(t, ":")
+    const colon = syntax.want(t, lex.COLON)
     let items: int[] = []
     while (open(t) && syntax.text(t) != "case" && syntax.text(t) != "default") {
-      const item = syntax.sees(t, "{") ? block(t) : statement(t)
+      const item = syntax.sees(t, lex.LC) ? block(t) : statement(t)
       pairs.spill(t, items, item)
     }
     const body = ast.at(t, tag.BLOCK, "", colon, items)
     arms.push(ast.at(t, tag.CASE_STMT, "", label, [match, body]))
   }
-  syntax.want(t, "}")
+  syntax.want(t, lex.RC)
   return ast.at(t, tag.SWITCH_STMT, "", at, arms)
 }
 
 function leave(mut t: schema.Tree): int {
   const at = syntax.take(t)
-  return t.tokens[at] == "break" ? ast.leaf(t, tag.BREAK_STMT, "", at) : ast.leaf(t, tag.CONTINUE_STMT, "", at)
+  return t.tokens[at] == lex.BREAK ? ast.leaf(t, tag.BREAK_STMT, "", at) : ast.leaf(t, tag.CONTINUE_STMT, "", at)
 }
 
 function result(mut t: schema.Tree): int {
@@ -179,9 +179,9 @@ function result(mut t: schema.Tree): int {
 function failure(mut t: schema.Tree): int {
   const at = syntax.take(t)
   const start = t.cursor
-  const typeNode = syntax.sees(t, "{") ? -1 : declparse.typeName(t)
+  const typeNode = syntax.sees(t, lex.LC) ? -1 : declparse.typeName(t)
   if (typeNode != -1 && t.cursor == start + 1 && !syntax.more(t)) {
-    const caught = ast.leaf(t, tag.NAME, t.tokens[start], start)
+    const caught = ast.leaf(t, tag.NAME, syntax.at(t, start), start)
     return ast.at(t, tag.FAIL_STMT, "", at, [-1, caught])
   }
   const value = exprparse.expr(t)
@@ -207,39 +207,39 @@ function attempt(mut t: schema.Tree): int {
 }
 
 function handlers(mut t: schema.Tree): int[] {
-  const at = syntax.want(t, "catch")
-  if (syntax.sees(t, "{") && (t.sites[t.cursor + 1] & 7) == tokenkind.ID && atoms.punct(t, t.cursor + 2, "=>")) {
+  const at = syntax.want(t, lex.CATCH)
+  if (syntax.sees(t, lex.LC) && (t.sites[t.cursor + 1] & 7) == tokenkind.ID && t.tokens[t.cursor + 2] == lex.ARROW) {
     syntax.take(t)
     let found: int[] = []
-    while (t.error == "" && !syntax.sees(t, "}")) {
+    while (t.error == "" && !syntax.sees(t, lex.RC)) {
       const start = syntax.name(t)
       if (t.error != "") {
         return found
       }
-      const name = t.tokens[start]
+      const name = syntax.at(t, start)
       const initial = name.charCodeAt(0)
       const typed = initial >= 65 && initial <= 90
       const types = typed ? [ast.leaf(t, tag.TYPE_NAME, name, start)] : []
-      syntax.want(t, "=>")
+      syntax.want(t, lex.ARROW)
       const body = clause(t)
       found.push(ast.makeCatch(t, start, typed || name == "_" ? "" : name, types, body))
-      if (!syntax.sees(t, "}")) {
+      if (!syntax.sees(t, lex.RC)) {
         syntax.end(t)
       }
     }
-    syntax.want(t, "}")
+    syntax.want(t, lex.RC)
     return found
   }
   let site = at
   let spelling = ""
   let types: int[] = []
-  if (syntax.eat(t, "(")) {
+  if (syntax.eat(t, lex.LP)) {
     spelling = syntax.text(t)
     site = syntax.name(t)
-    if (syntax.eat(t, ":")) {
+    if (syntax.eat(t, lex.COLON)) {
       types = declparse.failures(t)
     }
-    syntax.want(t, ")")
+    syntax.want(t, lex.RP)
   }
   const body = block(t)
   return [ast.makeCatch(t, site, spelling, types, body)]
@@ -249,15 +249,15 @@ function simple(mut t: schema.Tree): int {
   const start = t.cursor
   const target = exprparse.expr(t)
   const at = t.cursor
-  if (syntax.eat(t, "++") || syntax.eat(t, "--")) {
+  if (syntax.eat(t, lex.INC) || syntax.eat(t, lex.DEC)) {
     const one = ast.makeInteger(t, at, "1")
-    return ast.at(t, tag.ASSIGN, t.tokens[at] == "++" ? "+=" : "-=", at, [target, one])
+    return ast.at(t, tag.ASSIGN, t.tokens[at] == lex.INC ? "+=" : "-=", at, [target, one])
   }
-  for (const operator of ["=", "+=", "-=", "*=", "/=", "%="]) {
-    if (syntax.eat(t, operator)) {
-      const value = exprparse.expr(t)
-      return ast.at(t, tag.ASSIGN, operator, at, [target, value])
-    }
+  const op = t.tokens[at]
+  if (op >= lex.ASSIGN && op <= lex.MOD_SET) {
+    t.cursor += 1
+    const value = exprparse.expr(t)
+    return ast.at(t, tag.ASSIGN, t.words[op], at, [target, value])
   }
   if (t.error == "" && t.nodes[target].tag != tag.CALL && !(t.nodes[target].tag == tag.UNARY && t.nodes[target].text == "await")) {
     diag.bad(t, start, "make the statement a call, an assignment or a declaration")

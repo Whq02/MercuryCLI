@@ -2,12 +2,16 @@ function kind(t: schema.Tree): int {
   return t.sites[t.cursor] & 7
 }
 
-function text(t: schema.Tree): string {
-  return t.tokens[t.cursor]
+function at(t: schema.Tree, index: int): string {
+  return t.words[t.tokens[index]]
 }
 
-function eat(mut t: schema.Tree, text: string): bool {
-  if (!sees(t, text)) {
+function text(t: schema.Tree): string {
+  return at(t, t.cursor)
+}
+
+function eat(mut t: schema.Tree, word: int): bool {
+  if (t.tokens[t.cursor] != word) {
     return false
   }
   t.cursor += 1
@@ -22,36 +26,30 @@ function take(mut t: schema.Tree): int {
   return at
 }
 
-function want(mut t: schema.Tree, text: string): int {
+function want(mut t: schema.Tree, word: int): int {
   const at = t.cursor
-  if (!eat(t, text)) {
-    diag.bad(t, at, `write ${text} before ${seen(t)}`)
+  if (!eat(t, word)) {
+    diag.bad(t, at, `write ${t.words[word]} before ${seen(t)}`)
   }
   return at
 }
 
 function name(mut t: schema.Tree): int {
-  if (kind(t) != tokenkind.ID || reserved(text(t))) {
+  const word = t.tokens[t.cursor]
+  if (kind(t) != tokenkind.ID || word >= lex.IF && word <= lex.FUNCTION) {
     diag.bad(t, t.cursor, `write a name instead of ${seen(t)}`)
   }
   return take(t)
 }
 
 function end(mut t: schema.Tree) {
-  if (!eat(t, ";") && more(t)) {
+  if (!eat(t, lex.SEMI) && more(t)) {
     diag.bad(t, t.cursor, `put ; or a new line before ${seen(t)}`)
   }
 }
 
 function more(t: schema.Tree): bool {
-  const which = kind(t)
-  if (which == tokenkind.PUNCT) {
-    return ") ] } ; , :".indexOf(t.tokens[t.cursor]) < 0
-  }
-  if (which != tokenkind.ID) {
-    return which != tokenkind.EOF
-  }
-  return !fresh(t)
+  return t.tokens[t.cursor] > lex.COLON && (kind(t) != tokenkind.ID || !fresh(t))
 }
 
 function seen(t: schema.Tree): string {
@@ -60,9 +58,9 @@ function seen(t: schema.Tree): string {
     return "the end of the file"
   }
   if (which == tokenkind.ID || which == tokenkind.PUNCT || which == tokenkind.NUMBER) {
-    return t.tokens[t.cursor]
+    return text(t)
   }
-  return `"${t.tokens[t.cursor]}"`
+  return `"${text(t)}"`
 }
 
 function fresh(t: schema.Tree): bool {
@@ -75,29 +73,8 @@ function fresh(t: schema.Tree): bool {
   return i < 0 || src.charCodeAt(i) == 10
 }
 
-function sees(t: schema.Tree, word: string): bool {
-  const which = kind(t)
-  return t.tokens[t.cursor] == word && (which == tokenkind.PUNCT || which == tokenkind.ID)
-}
-
-function reserved(word: string): bool {
-  switch (word.length) {
-    case 2:
-      return word == "if"
-    case 3:
-      return word == "for" || word == "let" || word == "new" || word == "try"
-    case 4:
-      return word == "case" || word == "else" || word == "fail" || word == "true"
-    case 5:
-      return word == "await" || word == "break" || word == "catch" || word == "const" || word == "fails" || word == "false" || word == "spawn" || word == "while"
-    case 6:
-      return word == "return" || word == "switch"
-    case 7:
-      return word == "default"
-    case 8:
-      return word == "continue" || word == "function"
-  }
-  return false
+function sees(t: schema.Tree, word: int): bool {
+  return t.tokens[t.cursor] == word
 }
 
 function unit(t: schema.Tree, site: int): int {

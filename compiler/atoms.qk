@@ -3,7 +3,6 @@ const NUMERAL = "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h"
 function primary(mut t: schema.Tree): int {
   const tok = t.cursor
   const kind = syntax.kind(t)
-  const word = syntax.text(t)
   if (kind == tokenkind.STRING) {
     return literal(t)
   }
@@ -13,43 +12,43 @@ function primary(mut t: schema.Tree): int {
   if (kind == tokenkind.NUMBER) {
     return number(t, -1)
   }
-  if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
-    return ast.leaf(t, tag.BOOL_LIT, word, tok)
+  if (syntax.eat(t, lex.TRUE) || syntax.eat(t, lex.FALSE)) {
+    return ast.leaf(t, tag.BOOL_LIT, syntax.at(t, tok), tok)
   }
-  if (syntax.eat(t, "null") || syntax.eat(t, "none")) {
+  if (syntax.eat(t, lex.NULL) || syntax.eat(t, lex.NONE)) {
     return ast.leaf(t, tag.NONE_LIT, "", tok)
   }
-  if (syntax.eat(t, "new")) {
-    syntax.want(t, "Map")
-    syntax.want(t, "(")
-    syntax.want(t, ")")
+  if (syntax.eat(t, lex.NEW)) {
+    syntax.want(t, lex.MAP)
+    syntax.want(t, lex.LP)
+    syntax.want(t, lex.RP)
     return ast.leaf(t, tag.MAP_LIT, "", tok)
   }
   if (kind == tokenkind.ID) {
-    if (word == "match" && matching.ahead(t)) {
+    if (t.tokens[tok] == lex.MATCH && matching.ahead(t)) {
       return matching.parse(t, true)
     }
-    if (punct(t, tok + 1, "=>")) {
+    if (t.tokens[tok + 1] == lex.ARROW) {
       return lambda(t)
     }
     syntax.take(t)
-    return ast.leaf(t, tag.NAME, word, tok)
+    return ast.leaf(t, tag.NAME, syntax.at(t, tok), tok)
   }
-  if (syntax.sees(t, "(")) {
-    if (punct(t, tok + 1, ")") || ((t.sites[tok + 1] & 7) == tokenkind.ID && (punct(t, tok + 2, ",") || (punct(t, tok + 2, ")") && punct(t, tok + 3, "=>"))))) {
+  if (syntax.sees(t, lex.LP)) {
+    if (t.tokens[tok + 1] == lex.RP || ((t.sites[tok + 1] & 7) == tokenkind.ID && (t.tokens[tok + 2] == lex.COMMA || (t.tokens[tok + 2] == lex.RP && t.tokens[tok + 3] == lex.ARROW)))) {
       return lambda(t)
     }
     syntax.take(t)
     const inner = exprparse.expr(t)
-    syntax.want(t, ")")
+    syntax.want(t, lex.RP)
     return inner
   }
-  if (syntax.eat(t, "[")) {
-    const elements = items(t, "]", -1)
+  if (syntax.eat(t, lex.LB)) {
+    const elements = items(t, lex.RB, -1)
     return ast.at(t, tag.LIST_LIT, "", tok, elements)
   }
-  if (syntax.eat(t, "{")) {
-    const entries = items(t, "}", -1)
+  if (syntax.eat(t, lex.LC)) {
+    const entries = items(t, lex.RC, -1)
     return ast.at(t, tag.RECORD_LIT, "", tok, entries)
   }
   diag.bad(t, tok, "write an expression here")
@@ -58,7 +57,7 @@ function primary(mut t: schema.Tree): int {
 
 function number(mut t: schema.Tree, sign: int): int {
   const tok = syntax.take(t)
-  const text = t.tokens[tok]
+  const text = syntax.at(t, tok)
   const x = text.length > 1 && text.charCodeAt(0) == 48 ? text.charCodeAt(1) | 32 : 0
   const radix = x == 120 ? 16 : x == 111 ? 8 : x == 98 ? 2 : 10
   const least = -9223372036854775807 - (sign < 0 ? 0 : 1)
@@ -151,31 +150,27 @@ function room(n: int, d: int, radix: int, least: int): bool {
   return radix == 10 ? n >= (least + d) / 10 : (0 - n) >> (radix == 16 ? 60 : radix == 8 ? 61 : 63) == 0
 }
 
-function punct(t: schema.Tree, at: int, text: string): bool {
-  return t.tokens[at] == text && (t.sites[at] & 7) == tokenkind.PUNCT
-}
-
 function lambda(mut t: schema.Tree): int {
   const params = ast.leaf(t, tag.PARAMS, "", t.cursor)
   let names: int[] = []
-  if (!syntax.eat(t, "(")) {
+  if (!syntax.eat(t, lex.LP)) {
     names.push(param(t))
-  } else if (!syntax.eat(t, ")")) {
+  } else if (!syntax.eat(t, lex.RP)) {
     names.push(param(t))
-    while (syntax.eat(t, ",")) {
+    while (syntax.eat(t, lex.COMMA)) {
       names.push(param(t))
     }
-    syntax.want(t, ")")
+    syntax.want(t, lex.RP)
   }
   t.nodes[params].kids = names
-  const tok = syntax.want(t, "=>")
-  const body = syntax.sees(t, "{") ? stmtparse.block(t) : exprparse.expr(t)
+  const tok = syntax.want(t, lex.ARROW)
+  const body = syntax.sees(t, lex.LC) ? stmtparse.block(t) : exprparse.expr(t)
   return ast.at(t, tag.ARROW, "", tok, [params, body])
 }
 
 function param(mut t: schema.Tree): int {
   const at = syntax.name(t)
-  return ast.at(t, tag.PARAM, t.tokens[at], at, [-1])
+  return ast.at(t, tag.PARAM, syntax.at(t, at), at, [-1])
 }
 
 function literal(mut t: schema.Tree): int {
@@ -200,22 +195,22 @@ function template(mut t: schema.Tree): int {
   return ast.at(t, tag.TEMPLATE, "", head, parts)
 }
 
-function items(mut t: schema.Tree, close: string, first: int): int[] {
+function items(mut t: schema.Tree, close: int, first: int): int[] {
   let found: int[] = first < 0 ? [] : [first]
   while (t.error == "" && !syntax.eat(t, close)) {
     const tok = t.cursor
-    if (syntax.eat(t, "...")) {
-      if (close == "}" && found.length > 0) {
+    if (syntax.eat(t, lex.SPREAD)) {
+      if (close == lex.RC && found.length > 0) {
         diag.bad(t, tok, "spread one record, at the start")
       }
       const value = exprparse.expr(t)
       found.push(ast.at(t, tag.ENTRY, "...", tok, [value]))
-    } else if (close == "}") {
+    } else if (close == lex.RC) {
       found.push(entry(t))
     } else {
       found.push(exprparse.expr(t))
     }
-    if (!syntax.eat(t, ",")) {
+    if (!syntax.eat(t, lex.COMMA)) {
       syntax.want(t, close)
       break
     }
@@ -228,8 +223,8 @@ function entry(mut t: schema.Tree): int {
   const quoted = syntax.kind(t) == tokenkind.STRING
   const tok = quoted ? syntax.take(t) : syntax.name(t)
   if (quoted) {
-    syntax.want(t, ":")
-  } else if (!syntax.eat(t, ":")) {
+    syntax.want(t, lex.COLON)
+  } else if (!syntax.eat(t, lex.COLON)) {
     return ast.at(t, tag.ENTRY, label, tok, [ast.leaf(t, tag.NAME, label, tok)])
   }
   return ast.at(t, tag.ENTRY, label, tok, [exprparse.expr(t)])

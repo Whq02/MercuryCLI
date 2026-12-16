@@ -3,11 +3,11 @@ function held(ty: string): bool {
 }
 
 function arm(mut t: schema.Tree): int {
-  const open = syntax.want(t, "[")
+  const open = syntax.want(t, lex.LB)
   const first = declparse.typeName(t)
-  syntax.want(t, ",")
+  syntax.want(t, lex.COMMA)
   const second = declparse.typeName(t)
-  syntax.want(t, "]")
+  syntax.want(t, lex.RB)
   return ast.at(t, tag.ARM, "", open, [ast.at(t, tag.FIELD, "0", open, [first]), ast.at(t, tag.FIELD, "1", open, [second])])
 }
 
@@ -16,8 +16,8 @@ function declare(mut t: schema.Tree, fixed: bool): int {
   let own: int[] = []
   let reads: int[] = []
   const rest = places(t, fixed, own, reads)
-  const annotation = syntax.eat(t, ":") ? declparse.typeName(t) : -1
-  syntax.want(t, "=")
+  const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
+  syntax.want(t, lex.ASSIGN)
   const value = exprparse.expr(t)
   let items: int[] = []
   if (annotation < 0 && written(t, value)) {
@@ -36,9 +36,9 @@ function each(mut t: schema.Tree): int {
   let own: int[] = []
   let reads: int[] = []
   const rest = places(t, true, own, reads)
-  syntax.want(t, "of")
+  syntax.want(t, lex.OF)
   const iterable = exprparse.expr(t)
-  syntax.want(t, ")")
+  syntax.want(t, lex.RP)
   const body = stmtparse.clause(t)
   if (t.error != "" || rest >= 0 || reads.length != 2) {
     own.push(body)
@@ -57,24 +57,24 @@ function each(mut t: schema.Tree): int {
 }
 
 function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[]): int {
-  const open = syntax.want(t, "[")
+  const open = syntax.want(t, lex.LB)
   let rest = -1
   let named = false
-  while (t.error == "" && !syntax.eat(t, "]")) {
+  while (t.error == "" && !syntax.eat(t, lex.RB)) {
     const tok = t.cursor
-    if (syntax.sees(t, ",")) {
+    if (syntax.sees(t, lex.COMMA)) {
       reads.push(-1)
-    } else if (syntax.eat(t, "...")) {
+    } else if (syntax.eat(t, lex.SPREAD)) {
       const name = syntax.name(t)
       const tail = ast.at(t, tag.MEMBER, "slice", tok, [ast.leaf(t, tag.NAME, `[${open}]`, open)])
       rest = local(t, fixed, name, ast.makeCall(t, t.sites[tok], tail, [ast.makeInteger(t, tok, `${reads.length}`)]))
       own.push(rest)
       named = true
-      if (!syntax.eat(t, "]")) {
+      if (!syntax.eat(t, lex.RB)) {
         diag.bad(t, t.cursor, "end the pattern with its ...rest")
       }
       break
-    } else if (syntax.sees(t, "[")) {
+    } else if (syntax.sees(t, lex.LB)) {
       const inner = ast.at(t, tag.CONST_DECL, `[${tok}]`, tok, [-1, reading(t, open, tok, reads.length)])
       reads.push(inner)
       own.push(inner)
@@ -83,7 +83,7 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
       named = true
     } else {
       const name = syntax.name(t)
-      if (syntax.sees(t, "=")) {
+      if (syntax.sees(t, lex.ASSIGN)) {
         diag.bad(t, t.cursor, "drop the default: a list too short for its pattern stops the program")
       }
       const item = local(t, fixed, name, reading(t, open, name, reads.length))
@@ -91,8 +91,8 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
       own.push(item)
       named = true
     }
-    if (!syntax.eat(t, ",")) {
-      syntax.want(t, "]")
+    if (!syntax.eat(t, lex.COMMA)) {
+      syntax.want(t, lex.RB)
       break
     }
   }
@@ -103,7 +103,7 @@ function places(mut t: schema.Tree, fixed: bool, mut own: int[], mut reads: int[
 }
 
 function local(mut t: schema.Tree, fixed: bool, name: int, value: int): int {
-  const spelling = t.tokens[name]
+  const spelling = syntax.at(t, name)
   return fixed ? ast.at(t, tag.CONST_DECL, spelling, name, [-1, value]) : ast.at(t, tag.LET_DECL, spelling, name, [-1, value])
 }
 

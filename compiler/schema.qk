@@ -2,6 +2,8 @@ type Source = { name: string, path: string, text: string, supplied: bool }
 
 type Node = { tag: int, text: string, tok: int, kids: int[] }
 
+type Spelling = { id: int }
+
 type Tree = {
   files: Source[],
   catalog: string,
@@ -9,8 +11,10 @@ type Tree = {
   doors: doortable.Table,
   target: Target,
   spaces: Map<string, int>,
-  spellings: Map<int, string>,
-  tokens: string[],
+  spellings: Map<int, Spelling>,
+  longWords: Map<string, Spelling>,
+  words: string[],
+  tokens: int[],
   sites: int[],
   starts: int[],
   count: int,
@@ -98,5 +102,5 @@ type Image = { bytes: int[], error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), spellings: new Map(), tokens: [], sites: [], starts: [], count: 0, nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], spawning: false, cursor: 0, error: "" }
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), spellings: new Map(), longWords: new Map(), words: [""], tokens: [], sites: [], starts: [], count: 0, nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], spawning: false, cursor: 0, error: "" }
 }
