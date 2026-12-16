@@ -14,6 +14,8 @@ function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): b
     unique(a, s, text == "rt_share.own" ? OWN : UNIQUE)
   } else if (n == 3 && count >= 1 && text == "rt_list.add" && s.items[count - 1].kind == arm64.VALUE && s.items[count - 1].r == 28) {
     push(a, s)
+  } else if (n == 3 && count >= 2 && text == "rt_text.same" && s.items[count - 1].kind == arm64.NUMBER && s.items[count - 2].kind == arm64.NUMBER) {
+    same(a, s)
   } else if (n == 1 && text == "rt_share.mark") {
     mark(a, s)
   } else {
@@ -83,6 +85,22 @@ function push(mut a: schema.Code, mut s: arm64.Stack) {
   arm64.word(a, 0x91000610)
   field(a, 0xf9000010, layout.LENGTH, l)
   arm64.hold(s, arm64.NUMBER, 0, 0, 0)
+}
+
+function same(mut a: schema.Code, mut s: arm64.Stack) {
+  const word = arm64.take(a, s, 0).n
+  const length = arm64.take(a, s, 0).n
+  const item = arm64.take(a, s, 0)
+  arm64.flags(a, s, arm64.mask(item))
+  const t = arm64.value(a, s, item, 0)
+  field(a, 0xf9400010, layout.LENGTH, t)
+  arm64.word(a, 0xf100021f | (length << 10))
+  arm64.move(a, 17, word)
+  arm64.word(a, length < 8 ? 0x54000081 : 0x54000061)
+  field(a, 0xf9400010, layout.TEXT, t)
+  if (length < 8) { arm64.word(a, 0x92000210 | arm64.bitmask((1 << (length * 8)) - 1)) }
+  arm64.word(a, 0xeb11021f)
+  arm64.hold(s, arm64.FLAG, 0, 0, 0)
 }
 
 function mark(mut a: schema.Code, mut s: arm64.Stack) {
