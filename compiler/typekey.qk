@@ -137,6 +137,9 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   if (shape != NAMED || quoted(spelling)) {
     return spelling
   }
+  if (spelling.charCodeAt(spelling.length - 1) == QUOTE) {
+    return member(t, b, id, module, spelling)
+  }
   if (spelling.charCodeAt(0) == BRACE) {
     return record(t, b, module, spelling)
   }
@@ -177,6 +180,53 @@ function record(t: schema.Tree, mut b: schema.Table, module: string, spelling: s
     b.byNode[arm].ty = key
   }
   return key
+}
+
+function member(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
+  const dot = spelling.indexOf(".\"")
+  const owner = qualify(t, b, id, module, spelling.slice(0, dot))
+  const name = labels(t, b, spelling.slice(dot + 1, spelling.length))[0]
+  const decl = bindings.found(b, owner)
+  if (decl < 0) {
+    diag.reject(t, b, id, `${owner} has no field ${name}`)
+    return ""
+  }
+  let types: string[] = []
+  let texts: string[] = []
+  let plain = false
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const field = records.find(t, ast.armFields(t, arm), name)
+    if (field < 0) {
+      diag.reject(t, b, id, `${owner} has no field ${name}`)
+      return ""
+    }
+    const typeNode = ast.fieldTypeNode(t, field)
+    let ty = t.nodes[typeNode].tag == tag.KIND_TYPE ? quote(t.nodes[typeNode].text) : b.byNode[field].ty
+    if (ty == "") {
+      b.byNode[field].ty = VOID
+      ty = resolve(t, b, typeNode, bindings.moduleOf(t, decl))
+      b.byNode[field].ty = ty
+    }
+    if (ty == VOID) {
+      diag.reject(t, b, id, `give ${name} a type that does not name itself`)
+      return ""
+    }
+    b.byNode[field].used = true
+    const own = labels(t, b, ty)
+    plain = plain || own.length == 0
+    types.push(ty)
+    for (const text of own) {
+      texts.push(text)
+    }
+  }
+  if (sorted(types).length == 1) {
+    return types[0]
+  }
+  if (plain) {
+    diag.reject(t, b, id, `give ${name} one type in every arm of ${owner}`)
+    return ""
+  }
+  return labelled(texts)
 }
 
 function members(key: string): string[] {
@@ -306,6 +356,10 @@ function scalar(name: string): bool {
 
 function named(module: string, name: string): string {
   return module + "." + name
+}
+
+function indexed(name: string, field: string): string {
+  return name + "." + quote(field)
 }
 
 function optional(name: string): string {

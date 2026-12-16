@@ -246,6 +246,11 @@ function plain(mut t: schema.Tree): string {
       const member = syntax.name(t)
       spelling = typekey.named(word, t.tokens[member].text)
     }
+    if (syntax.sees(t, "[") && t.tokens[t.cursor + 1].kind == tokenkind.STRING) {
+      t.cursor += 1
+      spelling = typekey.indexed(spelling, t.tokens[syntax.take(t)].text)
+      syntax.want(t, "]")
+    }
   }
   while (t.error == "" && syntax.eat(t, "[")) {
     syntax.want(t, "]")
