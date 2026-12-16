@@ -69,10 +69,6 @@ function byte(mut a: schema.Code, value: int) {
   a.size += 1
 }
 
-function at(code: schema.Code, i: int): int {
-  return (code.words[i >> 2] >> (8 * (i & 3))) & 255
-}
-
 function set(mut a: schema.Code, i: int, value: int) {
   const k = 8 * (i & 3)
   a.words[i >> 2] = (a.words[i >> 2] & (0xffffffff ^ (255 << k))) | ((value & 255) << k)
