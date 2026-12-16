@@ -26,44 +26,118 @@ function boolean(h: int, value: int): int {
   return out
 }
 
-function parse(h: int, text: int): int {
+function parse(h: int, text: int, radix: int): int {
+  return radix == 0 || radix > 1 && radix < 37 ? read(h, text, radix) : 0
+}
+
+function number(h: int, text: int): int {
+  const found = read(h, text, -1)
+  return found == 0 ? rt_fail.stop(11) : load(found + layout.FIELDS)
+}
+
+function read(h: int, text: int, radix: int): int {
   let at = text + layout.TEXT
-  const end = at + load(text + layout.LENGTH)
-  const sign = load8(at)
-  if (sign == 43 || sign == 45) {
+  let end = at + load(text + layout.LENGTH)
+  while (radix < 0 && at < end && blank(load8(at))) {
     at += 1
   }
-  let base = 10
-  if (end - at > 2 && load8(at) == 48 && (load8(at + 1) | 32) == 120) {
-    base = 16
-    at += 2
+  while (radix < 0 && end > at && blank(load8(end - 1))) {
+    end -= 1
   }
   if (at == end) {
-    return 0
+    return radix < 0 ? rt_heap.box(h, 0) : 0
   }
-  const least = 1 << 63
-  let total = 0
-  while (at < end) {
-    let digit = load8(at) - 48
-    if (digit < 0 || digit > 9) {
-      digit = (load8(at) | 32) - 87
-      if (digit < 10 || digit >= base) {
-        return 0
+  const sign = load8(at)
+  const signed = sign == 43 || sign == 45
+  if (signed) {
+    at += 1
+  }
+  let base = radix > 0 ? radix : 10
+  if (end - at > 2 && load8(at) == 48) {
+    const mark = load8(at + 1) | 32
+    const prefix = mark == 120 ? 16 : radix >= 0 ? 0 : mark == 111 ? 8 : mark == 98 ? 2 : 0
+    if (prefix > 0 && (radix < 0 ? !signed : radix == 0 || radix == 16)) {
+      base = prefix
+      at += 2
+    }
+  }
+  const start = at
+  while (at < end && digit(load8(at)) < base) {
+    at += 1
+  }
+  const whole = at - start
+  let fraction = 0
+  let exponent = 0
+  if (radix < 0 && base == 10) {
+    if (at < end && load8(at) == 46) {
+      at += 1
+      while (at < end && digit(load8(at)) < 10) {
+        at += 1
+        fraction += 1
       }
     }
-    if (base == 16 ? ((0 - total) >> 60) != 0 : total < (least + digit) / 10) {
+    if (whole + fraction > 0 && at < end && (load8(at) | 32) == 101) {
+      at += 1
+      const below = at < end && load8(at) == 45
+      if (below || at < end && load8(at) == 43) {
+        at += 1
+      }
+      const first = at
+      while (at < end && digit(load8(at)) < 10) {
+        exponent = exponent > end - start + 20 ? exponent : exponent * 10 + digit(load8(at))
+        at += 1
+      }
+      if (at == first) {
+        return 0
+      }
+      if (below) {
+        exponent = 0 - exponent
+      }
+    }
+  }
+  if (at != end || whole + fraction == 0) {
+    return 0
+  }
+  const pattern = radix >= 0 && base == 16
+  const least = 1 << 63
+  const scale = exponent - fraction
+  const keep = whole + fraction + (scale < 0 ? scale : 0)
+  let total = 0
+  for (let i = 0; i < whole + fraction; i += 1) {
+    const value = digit(load8(i < whole ? start + i : start + i + 1))
+    if (i >= keep) {
+      if (value != 0) {
+        return 0
+      }
+    } else {
+      if (pattern ? ((0 - total) >> 60) != 0 : total < (least + value) / base) {
+        return 0
+      }
+      total = total * base - value
+    }
+  }
+  for (let i = 0; i < scale && total != 0; i += 1) {
+    if (total < least / 10) {
       return 0
     }
-    total = total * base - digit
-    at += 1
+    total = total * 10
   }
   if (sign == 45) {
     return rt_heap.box(h, total)
   }
-  if (base == 10 && total == least) {
+  if (!pattern && total == least) {
     return 0
   }
   return rt_heap.box(h, 0 - total)
+}
+
+function digit(c: int): int {
+  const letter = c | 32
+  return c >= 48 && c <= 57 ? c - 48 : letter >= 97 && letter <= 122 ? letter - 87 : 99
+}
+
+function blank(c: int): bool {
+  return c == 32 || c >= 9 && c <= 13
 }
 
 function divide(left: int, right: int): int {

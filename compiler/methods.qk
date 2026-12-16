@@ -11,8 +11,11 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (name == "String") {
       return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
     }
+    if (name == "Number" && bindings.found(b, typekey.named(s.module, name)) < 0) {
+      return apply(t, b, s, id, name, [typekey.STRING], builtin.NUMBER, typekey.INT)
+    }
     if (name == "parseInt") {
-      return apply(t, b, s, id, name, [typekey.STRING], builtin.PARSE, typekey.optional(typekey.INT))
+      return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
     }
     if (name == "range" && bindings.found(b, typekey.named(s.module, name)) < 0) {
       return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.RANGE, typekey.list(typekey.INT)))

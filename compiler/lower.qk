@@ -177,7 +177,8 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
     } else if (ty == typekey.INT) {
       ilist.heap(p)
       item(p, k)
-      ilist.call(p, "rt_num.parse", 2)
+      ilist.number(p, 0)
+      ilist.call(p, "rt_num.parse", 3)
       ilist.save(p, k)
       ilist.load(p, k)
       ilist.zero(p, usage)

@@ -31,6 +31,8 @@ function stop(reason: int): int {
       rt_stream.send(2, literal("byte out of range\n") + layout.TEXT, 18)
     case 10:
       rt_stream.send(2, literal("code point out of range\n") + layout.TEXT, 24)
+    case 11:
+      rt_stream.send(2, literal("not a whole number\n") + layout.TEXT, 19)
   }
   return rt_os.leave(70)
 }
