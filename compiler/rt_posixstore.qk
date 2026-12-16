@@ -146,13 +146,13 @@ function read(h: int, linux: int, dir: int, name: int): int {
     return fd == -3 ? 0 : fd
   }
   const size = judged(h, linux, fd, 0x8000)
-  const text = size < 0 ? size : contents(h, fd, size)
+  const text = size < 0 ? size : size > rt_secrets.LARGEST ? -2 : contents(h, fd, size)
   rt_os.close(fd)
   return text
 }
 
 function write(h: int, linux: int, dir: int, name: int, value: int): int {
-  let folder = load(value + layout.LENGTH) > 65536 ? -2 : opened(h, linux, dir, name)
+  let folder = load(value + layout.LENGTH) > rt_secrets.LARGEST ? -2 : opened(h, linux, dir, name)
   if (folder == -3) {
     folder = make(h, linux, dir) < 0 ? -1 : opened(h, linux, dir, name)
   }

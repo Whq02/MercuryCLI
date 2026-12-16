@@ -16,7 +16,6 @@ const SET_ENVIRONMENT_VARIABLE = 92
 const READ_SECURITY = 102
 const QUERY_TOKEN = 104
 const LONGEST_NAME = 64
-const LARGEST_VALUE = 0x10000
 const SMALLEST_BLOB = 48
 const LARGEST_BLOB = 0x20000
 
@@ -132,7 +131,7 @@ function read(h: int, dir: int, name: int): int {
   }
   const size = load(blobs + 32) & 0xffffffff
   const plain = load(blobs + 40)
-  const text = rt_text.from(h, plain, size)
+  const text = size > rt_secrets.LARGEST ? -2 : rt_text.from(h, plain, size)
   for (let i = 0; i < size; i += 1) {
     store8(plain + i, 0)
   }
@@ -142,7 +141,7 @@ function read(h: int, dir: int, name: int): int {
 
 function write(h: int, dir: int, name: int, value: int): int {
   const count = load(value + layout.LENGTH)
-  const path = count > LARGEST_VALUE ? -2 : place(h, dir, name)
+  const path = count > rt_secrets.LARGEST ? -2 : place(h, dir, name)
   if (path < 0) {
     return path
   }
