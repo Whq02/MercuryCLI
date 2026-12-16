@@ -9,6 +9,7 @@ const SET = 100
 const ASK = 101
 const READ_ACL = 102
 const WRITE_ACL = 103
+const QUERY_VOLUME = 115
 const STATUS = 8
 const NAME = 24
 const ATTRIBUTES = 40
@@ -56,6 +57,9 @@ function record(h: int, path: int): int {
   if (dir < 0) {
     return dir
   }
+  if (unowned(h, block, dir)) {
+    return shut(dir, REFUSED)
+  }
   const kept = guard(h)
   const name = path + layout.TEXT + cut
   const length = load(path + layout.LENGTH) - cut
@@ -80,6 +84,24 @@ function record(h: int, path: int): int {
   rt_list.push(h, load(kept + MARKS), serial(block))
   rt_list.push(h, load(kept + MARKS), index(block))
   return fd
+}
+
+function unowned(h: int, block: int, dir: int): bool {
+  const facts = rt_heap.alloc(h, 64)
+  if ((syscall(QUERY_VOLUME, dir, block + STATUS, facts, 64, 5, 0) & 0xffffffff) >= 0x80000000) {
+    return false
+  }
+  const units = (load(facts + 8) & 0xffffffff) / 2
+  const kind = rt_text.make(h, units)
+  for (let i = 0; i < units; i += 1) {
+    store8(kind + layout.TEXT + i, load8(facts + 12 + 2 * i))
+  }
+  if (rt_text.alike(kind, literal("FAT")) == 0 && rt_text.alike(kind, literal("FAT32")) == 0 && rt_text.alike(kind, literal("exFAT")) == 0) {
+    return false
+  }
+  const line = rt_text.join(h, rt_text.join(h, literal("record: the record is on "), kind), literal(", which keeps no owners; give the record a folder elsewhere\n"))
+  rt_stream.send(2, line + layout.TEXT, load(line + layout.LENGTH))
+  return true
 }
 
 function journal(block: int, dir: int, name: int, length: int): int {
