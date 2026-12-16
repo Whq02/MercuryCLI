@@ -443,19 +443,19 @@ function digitAt(packed: int[], at: int): int {
 }
 
 function jacobianDouble(mut w: int[], f: Field, dst: int, a: int) {
-  mul(w, f, T0, a + 2, a + 2)
-  mul(w, f, T1, a + 1, a + 1)
+  square(w, f, T0, a + 2)
+  square(w, f, T1, a + 1)
   mul(w, f, T2, a, T1)
   lin(w, f, T3, a, 1, T0, -1, T0, 0)
   lin(w, f, T4, a, 3, T0, 3, T0, 0)
   mul(w, f, T3, T3, T4)
   mul(w, f, T5, a + 1, a + 2)
   lin(w, f, dst + 2, T5, 2, T5, 0, T5, 0)
-  mul(w, f, T4, T3, T3)
+  square(w, f, T4, T3)
   lin(w, f, dst, T4, 1, T2, -8, T2, 0)
   lin(w, f, T5, T2, 4, dst, -1, dst, 0)
   mul(w, f, T5, T3, T5)
-  mul(w, f, T6, T1, T1)
+  square(w, f, T6, T1)
   lin(w, f, dst + 1, T5, 1, T6, -8, T6, 0)
 }
 
@@ -466,8 +466,8 @@ function jacobianAdd(mut w: int[], f: Field, dst: int, a: int, b: int) {
     copy(w, f, dst + 2, b + 2)
     return
   }
-  mul(w, f, T0, a + 2, a + 2)
-  mul(w, f, T1, b + 2, b + 2)
+  square(w, f, T0, a + 2)
+  square(w, f, T1, b + 2)
   mul(w, f, T2, a, T1)
   mul(w, f, T3, b, T0)
   mul(w, f, T4, a + 1, b + 2)
@@ -484,12 +484,12 @@ function jacobianAdd(mut w: int[], f: Field, dst: int, a: int, b: int) {
     }
     return
   }
-  mul(w, f, T6, T3, T3)
+  square(w, f, T6, T3)
   mul(w, f, T7, T3, T6)
   mul(w, f, T6, T2, T6)
   mul(w, f, T0, a + 2, b + 2)
   mul(w, f, dst + 2, T0, T3)
-  mul(w, f, T1, T5, T5)
+  square(w, f, T1, T5)
   lin(w, f, dst, T1, 1, T7, -1, T6, -2)
   lin(w, f, T6, T6, 1, dst, -1, dst, 0)
   mul(w, f, T6, T5, T6)
@@ -610,6 +610,42 @@ function publicKey(secret: int[]): int[] | null {
 
 function shared(secret: int[], peer: int[]): int[] | null {
   return exchange(secret, peer, false)
+}
+
+function square(mut w: int[], f: Field, d: int, a: int) {
+  if (!f.publicP) {
+    mul(w, f, d, a, a)
+    return
+  }
+  const x = a * 5
+  const a0 = w[x]
+  const a1 = w[x + 1]
+  const a2 = w[x + 2]
+  const a3 = w[x + 3]
+  const a4 = w[x + 4]
+  const u0 = a0 << 8
+  const u1 = a1 << 8
+  const u2 = a2 << 8
+  const u3 = a3 << 8
+  const q0 = (a0 * a0) & MASK
+  const s1 = 2 * ((a0 * a1) & MASK) + umulh(u0, a0) + ((q0 << 40) & MASK)
+  const q1 = s1 & MASK
+  const s2 = (s1 >> 56) + 2 * (((a0 * a2) & MASK) + umulh(u0, a1)) + ((a1 * a1) & MASK) + ((q1 << 40) & MASK) + (q0 >> 16)
+  const q2 = s2 & MASK
+  const s3 = (s2 >> 56) + 2 * (((a0 * a3) & MASK) + ((a1 * a2) & MASK) + umulh(u0, a2)) + umulh(u1, a1) + ((q2 << 40) & MASK) + (q1 >> 16) + ((q0 << 24) & MASK)
+  const q3 = s3 & MASK
+  const s4 = (s3 >> 56) + 2 * (((a0 * a4) & MASK) + ((a1 * a3) & MASK) + umulh(u0, a3) + umulh(u1, a2)) + ((a2 * a2) & MASK) + ((q3 << 40) & MASK) + (q2 >> 16) + ((q1 << 24) & MASK) + (q0 >> 32) + ((q0 << 32) & MASK) - q0
+  const q4 = s4 & MASK
+  const s5 = (s4 >> 56) + 2 * (((a1 * a4) & MASK) + ((a2 * a3) & MASK) + umulh(u0, a4) + umulh(u1, a3)) + umulh(u2, a2) + ((q4 << 40) & MASK) + (q3 >> 16) + ((q2 << 24) & MASK) + (q1 >> 32) + ((q1 << 32) & MASK) - q1 + (q0 >> 24)
+  const s6 = (s5 >> 56) + 2 * (((a2 * a4) & MASK) + umulh(u1, a4) + umulh(u2, a3)) + ((a3 * a3) & MASK) + (q4 >> 16) + ((q3 << 24) & MASK) + (q2 >> 32) + ((q2 << 32) & MASK) - q2 + (q1 >> 24)
+  const s7 = (s6 >> 56) + 2 * (((a3 * a4) & MASK) + umulh(u2, a4)) + umulh(u3, a3) + ((q4 << 24) & MASK) + (q3 >> 32) + ((q3 << 32) & MASK) - q3 + (q2 >> 24)
+  const s8 = (s7 >> 56) + ((a4 * a4) & MASK) + 2 * umulh(u3, a4) + (q4 >> 32) + ((q4 << 32) & MASK) - q4 + (q3 >> 24)
+  const z = d * 5
+  w[z] = s5 & MASK
+  w[z + 1] = s6 & MASK
+  w[z + 2] = s7 & MASK
+  w[z + 3] = s8 & MASK
+  w[z + 4] = (s8 >> 56) + umulh(a4 << 8, a4) + (q4 >> 24)
 }
 
 function product(mut w: int[], d: int, a: int, b: int) {
