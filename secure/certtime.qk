@@ -23,8 +23,8 @@ function pair(bytes: int[], at: int): int {
   return (bytes[at] - 48) * 10 + (bytes[at + 1] - 48)
 }
 
-function daysThrough(year: int): int {
-  return year * 365 + year / 4 - year / 100 + year / 400
+function daysBefore(year: int): int {
+  return year * 365 + (year + 3) / 4 - (year + 99) / 100 + (year + 399) / 400
 }
 
 function instant(bytes: int[]): int | null {
@@ -44,9 +44,6 @@ function instant(bytes: int[]): int | null {
   const at = utc ? 4 : 6
   const yy = pair(bytes, at - 2)
   const year = utc ? (yy < 50 ? 2000 : 1900) + yy : pair(bytes, 2) * 100 + yy
-  if (!utc && year < 2050) {
-    return null
-  }
   const month = pair(bytes, at)
   const day = pair(bytes, at + 2)
   const hour = pair(bytes, at + 4)
@@ -57,7 +54,7 @@ function instant(bytes: int[]): int | null {
   if (month < 1 || month > 12 || day < 1 || day > months[month - 1] || hour > 23 || minute > 59 || second > 59) {
     return null
   }
-  let days = daysThrough(year - 1) - daysThrough(1969) + day - 1
+  let days = daysBefore(year) - daysBefore(1970) + day - 1
   for (let i = 1; i < month; i += 1) {
     days += months[i - 1]
   }
