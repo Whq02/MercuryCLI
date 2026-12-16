@@ -11,7 +11,8 @@ const PARENT = 0
 const SAVED_NEXT = 8
 const SAVED_LIMIT = 16
 const NEWEST = 24
-const RECORD = 32
+const SAVED_FREE = 32
+const RECORD = 40
 const MOVED = 1
 const PEAK = 8
 const ENTRIES = 16
@@ -58,6 +59,8 @@ function open(h: int): int {
   store(r + SAVED_NEXT, load(h + layout.NEXT))
   store(r + SAVED_LIMIT, load(h + layout.LIMIT))
   store(r + NEWEST, chunk)
+  store(r + SAVED_FREE, load(h + layout.FREE))
+  store(h + layout.FREE, load(h + layout.FREE) >> 63)
   store(c + CURRENT, r)
   jump(h, r + RECORD, r + RECORD)
   store(h + layout.LIMIT, chunk + load(chunk + SIZE))
@@ -72,6 +75,7 @@ function close(h: int, value: int, refs: int): int {
   store(c + CURRENT, load(r + PARENT))
   jump(h, load(r + SAVED_NEXT), load(r + SAVED_NEXT))
   store(h + layout.LIMIT, load(r + SAVED_LIMIT))
+  store(h + layout.FREE, load(r + SAVED_FREE))
   const kept = refs != 0 && inside(chain, value) ? move(h, c, chain, value) : value
   release(c, chain)
   if (load(r + PARENT) == 0) {

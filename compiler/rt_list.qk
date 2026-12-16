@@ -11,7 +11,7 @@ function spread(h: int, ptr: int, from: int): int {
   if (count > 1) {
     const old = load(ptr + layout.CAPACITY)
     const capacity = old + count - 1
-    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), old * 8, capacity * 8))
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, old * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
   return extend(h, ptr, from)
@@ -43,7 +43,7 @@ function push(h: int, ptr: int, value: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY)) {
     const capacity = length * 2 + 8
-    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), length * 8, capacity * 8))
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, length * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
@@ -58,7 +58,7 @@ function add(ptr: int, value: int, h: int): int {
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY)) {
     const capacity = length * 2 + 8
-    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), length * 8, capacity * 8))
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, length * 8, capacity * 8))
     store(ptr + layout.CAPACITY, capacity)
   }
   store(load(ptr + layout.DATA) + length * 8, value)
@@ -127,7 +127,7 @@ function room(h: int, ptr: int, need: int): int {
   if (need > capacity) {
     const doubled = capacity * 2 + 8
     const grown = need > doubled ? need : doubled
-    store(ptr + layout.DATA, rt_heap.resize(h, load(ptr + layout.DATA), capacity * 8, grown * 8))
+    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, capacity * 8, grown * 8))
     store(ptr + layout.CAPACITY, grown)
   }
   return load(ptr + layout.DATA)

@@ -34,6 +34,7 @@ const ARENA = 160
 const KEPT = 168
 const EMPTY_INTS = 176
 const EMPTY_REFS = 216
+const FREE = 256
 const REALS = 0x7E0
 const COPIES = 0xFE0
 const WORD = 0x40

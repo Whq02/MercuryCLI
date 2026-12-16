@@ -45,6 +45,7 @@ function alloc(h: int, size: int): int {
 }
 
 function begin(h: int): int {
+  store(h + layout.FREE, -1)
   store(h + BUDGET, MINIMUM)
   store(h + LOW, 0x7fffffffffffffff)
   return open(h, slab(h))

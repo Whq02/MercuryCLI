@@ -59,6 +59,68 @@ function resize(h: int, ptr: int, old: int, size: int): int {
   return rt_bytes.copy(alloc(h, size), ptr, old)
 }
 
+function regrow(h: int, list: int, old: int, size: int): int {
+  const ptr = load(list + layout.DATA)
+  if (size <= old) {
+    return size < 0 ? rt_fail.stop(4) : ptr
+  }
+  const next = (ptr + size + 15) & -16
+  if (((ptr + old + 15) & -16) == load(h + layout.NEXT) && load(h + layout.LIMIT) - next >= 0) {
+    store(h + layout.NEXT, next)
+    return ptr
+  }
+  let table = load(h + layout.FREE)
+  let out = 0
+  if (table > 0) {
+    const slot = table + rank(size) * 8
+    const block = load(slot)
+    if (block != 0 && load(block + 8) >= size) {
+      store(slot, load(block))
+      out = block
+    }
+  }
+  if (out == 0) {
+    out = alloc(h, size)
+  }
+  rt_bytes.copy(out, ptr, old)
+  if (table >= 0 && ptr != list + layout.ITEMS && old >= 16) {
+    if (table == 0) {
+      table = alloc(h, 256)
+      for (let i = 0; i < 256; i += 8) {
+        store(table + i, 0)
+      }
+      store(h + layout.FREE, table)
+    }
+    const slot = table + rank(old) * 8
+    store(ptr, load(slot))
+    store(ptr + 8, old)
+    store(slot, ptr)
+  }
+  return out
+}
+
+function rank(size: int): int {
+  let n = size
+  let k = 0
+  if (n >= 0x10000) {
+    n = n >> 16
+    k = 16
+  }
+  if (n >= 0x100) {
+    n = n >> 8
+    k += 8
+  }
+  if (n >= 0x10) {
+    n = n >> 4
+    k += 4
+  }
+  if (n >= 4) {
+    n = n >> 2
+    k += 2
+  }
+  return n >= 2 ? k + 1 : k
+}
+
 function trim(h: int, ptr: int, old: int, size: int): int {
   if (((ptr + old + 15) & -16) == load(h + layout.NEXT)) {
     store(h + layout.NEXT, (ptr + size + 15) & -16)
