@@ -1,6 +1,7 @@
 const WIDE_CHAR_TO_MULTI_BYTE = 8
 const GET_LAST_ERROR = 9
 const FLUSH_FILE_BUFFERS = 29
+const SLEEP = 32
 const MULTI_BYTE_TO_WIDE_CHAR = 35
 const PROTECT = 51
 const UNPROTECT = 52
@@ -11,6 +12,9 @@ const MOVE_FILE = 58
 const DELETE_FILE = 59
 const LOCAL_FREE = 60
 const GET_FOLDER_PATH = 62
+const FIND_FIRST_FILE = 64
+const FIND_NEXT_FILE = 65
+const FIND_CLOSE = 66
 const GET_ENVIRONMENT_VARIABLE = 91
 const SET_ENVIRONMENT_VARIABLE = 92
 const READ_SECURITY = 102
@@ -18,6 +22,7 @@ const QUERY_TOKEN = 104
 const LONGEST_NAME = 64
 const SMALLEST_BLOB = 48
 const LARGEST_BLOB = 0x20000
+const LONGEST_WAIT = 1000
 
 function secret(h: int, op: int, dir: int, name: int, value: int): int {
   switch (op) {
@@ -111,7 +116,8 @@ function read(h: int, dir: int, name: int): int {
   if (path <= 0) {
     return path
   }
-  const fd = syscall(CREATE_FILE, widen(h, path), 0x80000000, 5, 0, 3, 0x2200000)
+  tidy(h, dir, false)
+  const fd = syscall(CREATE_FILE, widen(h, path), 0x80000000, 7, 0, 3, 0x2200000)
   if (fd == -1) {
     return missing() ? 0 : -2
   }
@@ -145,6 +151,7 @@ function write(h: int, dir: int, name: int, value: int): int {
   if (path < 0) {
     return path
   }
+  tidy(h, dir, false)
   const blobs = rt_heap.alloc(h, 48)
   store(blobs, count)
   store(blobs + 8, value + layout.TEXT)
@@ -164,7 +171,7 @@ function remove(h: int, dir: int, name: int): int {
   if (path <= 0) {
     return path
   }
-  if ((syscall(DELETE_FILE, widen(h, path), 0, 0, 0, 0, 0) & 0xffffffff) != 0 || missing()) {
+  if (tidy(h, dir, true) == 0 && ((syscall(DELETE_FILE, widen(h, path), 0, 0, 0, 0, 0) & 0xffffffff) != 0 || missing())) {
     return 0
   }
   return -2
@@ -315,7 +322,7 @@ function replace(h: int, path: int, data: int, size: int): int {
   store8(path + end, 46)
   hex(path + end + 1, noise, 8)
   const temp = widen(h, path)
-  const fd = syscall(CREATE_FILE, temp, 0x40000000, 0, 0, 1, 0x80)
+  const fd = syscall(CREATE_FILE, temp, 0x40000000, 5, 0, 1, 0x80)
   if (fd == -1) {
     return -2
   }
@@ -325,12 +332,70 @@ function replace(h: int, path: int, data: int, size: int): int {
     step = rt_os.write(fd, data + done, size - done)
     done += step > 0 ? step : 0
   }
-  const flushed = done == size && (syscall(FLUSH_FILE_BUFFERS, fd, 0, 0, 0, 0, 0) & 0xffffffff) != 0
-  if (rt_os.close(fd) == 0 && flushed && (syscall(MOVE_FILE, temp, target, 9, 0, 0, 0) & 0xffffffff) != 0) {
+  const moved = done == size && (syscall(FLUSH_FILE_BUFFERS, fd, 0, 0, 0, 0, 0) & 0xffffffff) != 0 && (syscall(MOVE_FILE, temp, target, 9, 0, 0, 0) & 0xffffffff) != 0
+  rt_os.close(fd)
+  if (moved) {
     return 0
   }
   syscall(DELETE_FILE, temp, 0, 0, 0, 0, 0)
   return -2
+}
+
+function tidy(h: int, dir: int, wait: bool): int {
+  const size = load(dir + layout.LENGTH)
+  const wide = rt_heap.alloc(h, 2 * size + 4 * LONGEST_NAME + 38)
+  const found = rt_heap.alloc(h, 592)
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, dir + layout.TEXT, -1, wide, size + 1) & 0xffffffff
+  if (units == 0) {
+    return -2
+  }
+  store(wide + 2 * units - 2, 0x2a005c)
+  const search = syscall(FIND_FIRST_FILE, wide, 1, found, 0, 0, 2)
+  if (search == -1) {
+    return -2
+  }
+  let waited = wait ? 0 : LONGEST_WAIT
+  let swept = true
+  let more = true
+  while (more) {
+    const length = stale(found)
+    if (length > 0) {
+      rt_bytes.copy(wide + 2 * units, found + 44, 2 * length + 2)
+      let gone = clear(wide)
+      while (!gone && waited < LONGEST_WAIT) {
+        syscall(SLEEP, 10, 0, 0, 0, 0, 0)
+        waited += 10
+        gone = clear(wide)
+      }
+      swept = swept && gone
+    }
+    more = (syscall(FIND_NEXT_FILE, search, found, 0, 0, 0, 0) & 0xffffffff) != 0
+  }
+  const ended = (syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff) == 18
+  syscall(FIND_CLOSE, search, 0, 0, 0, 0, 0)
+  return swept && ended ? 0 : -2
+}
+
+function stale(found: int): int {
+  let length = 0
+  while (length < 2 * LONGEST_NAME + 18 && (load(found + 44 + 2 * length) & 0xffff) != 0) {
+    length += 1
+  }
+  if ((load(found) & 0x10) != 0 || length < 19 || length > 2 * LONGEST_NAME + 17 || (length & 1) == 0) {
+    return 0
+  }
+  for (let i = 0; i < length; i += 1) {
+    const unit = load(found + 44 + 2 * i) & 0xffff
+    if (i == length - 17 ? unit != 46 : (unit < 48 || unit > 57) && (unit < 97 || unit > 102)) {
+      return 0
+    }
+  }
+  return length
+}
+
+function clear(wide: int): bool {
+  const fd = syscall(CREATE_FILE, wide, 0x10000, 0, 0, 3, 0x4200000)
+  return fd == -1 ? missing() : rt_os.close(fd) == 0
 }
 
 function cut(h: int, path: int, at: int): int {
