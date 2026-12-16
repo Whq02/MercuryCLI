@@ -1100,3 +1100,68 @@ function waiting(h: int): int {
   }
   return screen(0, cell, 0) < 0 || (syscall(WAIT, input, 0, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
 }
+
+const MODULE_PATH = 86
+const SAME_HANDLE = 88
+
+function scheduler(h: int, startRunner: int): int {
+  const project = load(h + layout.WORKSPACE)
+  if (project == 0 || load(project) == 0 || load(h + rt_journal.STATE) != 0) {
+    return -1
+  }
+  const label = literal("Local\\quicksilver-schedule-")
+  const size = load(label + layout.LENGTH)
+  const name = rt_heap.alloc(h, size + 33)
+  rt_bytes.copy(name, label + layout.TEXT, size)
+  const digits = literal("0123456789abcdef") + layout.TEXT
+  for (let i = 0; i < 16; i += 1) {
+    const byte = load8(project + rt_ospath.SERIAL + i)
+    store8(name + size + i * 2, load8(digits + (byte >> 4)))
+    store8(name + size + i * 2 + 1, load8(digits + (byte & 15)))
+  }
+  const key = widen(h, name)
+  if (key == 0) {
+    return -1
+  }
+  const event = syscall(CREATE_EVENT, 0, 1, 0, key, 0, 0)
+  const existed = (syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff) == 183
+  if (event == 0) {
+    return -1
+  }
+  if (existed || startRunner == 0) {
+    const input = syscall(GET_STD_HANDLE, -10, 0, 0, 0, 0, 0)
+    const worker = existed && startRunner != 0 && (syscall(SAME_HANDLE, input, event, 0, 0, 0, 0) & 0xffffffff) != 0
+    close(event)
+    if (worker) {
+      return (syscall(SET_HANDLE_INFORMATION, input, 1, 0, 0, 0, 0) & 0xffffffff) == 0 ? -1 : 2
+    }
+    return existed ? 3 : 0
+  }
+  const app = rt_heap.alloc(h, 65536)
+  const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
+  const cell = rt_heap.alloc(h, 128)
+  store(cell, 104)
+  store(cell + 56, 0x100 << 32)
+  store(cell + 80, event)
+  const raw = syscall(GET_COMMAND_LINE, 0, 0, 0, 0, 0, 0)
+  const line = rt_heap.alloc(h, 65536)
+  let at = 0
+  while (at < 65534 && (load8(raw + at) | load8(raw + at + 1)) != 0) {
+    at += 2
+  }
+  rt_bytes.copy(line, raw, at)
+  for (let stream = -10; stream >= -12; stream -= 1) {
+    const inherited = syscall(GET_STD_HANDLE, stream, 0, 0, 0, 0, 0)
+    if (inherited != 0 && inherited != -1) {
+      syscall(SET_HANDLE_INFORMATION, inherited, 1, 0, 0, 0, 0)
+    }
+  }
+  const ok = length > 0 && length < 32768 && (syscall(SET_HANDLE_INFORMATION, event, 1, 1, 0, 0, 0) & 0xffffffff) != 0 && (syscall(CREATE_PROCESS, app, line, 0, 0, 1, 8, 0, 0, cell, cell + 104) & 0xffffffff) != 0
+  close(event)
+  if (!ok) {
+    return -1
+  }
+  close(load(cell + 104))
+  close(load(cell + 112))
+  return 1
+}

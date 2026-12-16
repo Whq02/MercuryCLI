@@ -238,7 +238,10 @@ function moment(text: string): int | null {
   }
 }
 
-function command(args: string[]): int uses files, screen {
+function command(args: string[]): int uses files, screen, shell, clock {
+  if (args.length == 1 && (args[0] == "status" || args[0] == "stop")) {
+    return control(args[0] == "stop")
+  }
   let given = "{}"
   if (args.length == 2 && args[0] == "add") {
     given = args[1]
@@ -260,13 +263,92 @@ function command(args: string[]): int uses files, screen {
   }
 }
 
+const RUNNER = ".quicksilver/runner"
+
+function marker(): string uses files {
+  try {
+    return files.readIn(".", RUNNER)
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function control(stop: bool): int uses shell, files, screen, clock {
+  const state = shell.scheduler(false)
+  if (state < 0) {
+    screen.error("Cannot check this project's schedule runner.")
+    return 1
+  }
+  if (state == 0) {
+    screen.print("Schedule runner stopped.")
+    return 0
+  }
+  if (!stop) {
+    screen.print(marker() == "stop" ? "Schedule runner stopping." : "Schedule runner running.")
+    return 0
+  }
+  try {
+    files.writeIn(".", RUNNER, "stop")
+  } catch (e: NotFound | Denied) {
+    screen.error("Cannot ask this project's schedule runner to stop.")
+    return 1
+  }
+  for (let i = 0; i < 60; i += 1) {
+    clock.sleep(25)
+    if (shell.scheduler(false) == 0) {
+      screen.print("Schedule runner stopped.")
+      return 0
+    }
+  }
+  screen.print("Schedule runner stopping after its current turn.")
+  return 0
+}
+
+function background(target: route.Target, selector: string, allowed: bool, records: string): int uses files, shell, screen, network, clock, random, secrets {
+  ready(records)
+  const previous = marker()
+  const state = shell.scheduler(true)
+  if (state == 3) {
+    screen.error("A schedule runner is already running in this project. Use quicksilver schedule stop before starting another.")
+    return 1
+  }
+  if (state == 2) {
+    const owner = `${clock.now()} ${random.bytes(12)}`
+    try {
+      files.writeIn(".", RUNNER, owner)
+    } catch (e: NotFound | Denied) {
+      return 1
+    }
+    while (marker() == owner) {
+      tick(target, selector, allowed, records, clock.now(), owner)
+      clock.sleep(500)
+    }
+    return 0
+  }
+  if (state == 1) {
+    for (let i = 0; i < 120; i += 1) {
+      clock.sleep(25)
+      if (shell.scheduler(false) != 3) {
+        break
+      }
+      const current = marker()
+      if (current != "" && current != "stop" && current != previous) {
+        screen.print("Schedule runner started. Use quicksilver schedule status or quicksilver schedule stop.")
+        return 0
+      }
+    }
+  }
+  screen.error("Could not start this project's schedule runner. Check its folder access and run schedule status.")
+  return 1
+}
+
 function run(target: route.Target, selector: string, allowed: bool, records: string, at: int, fixed: bool): int uses files, shell, screen, network, clock, random, secrets {
   ready(records)
   if (fixed) {
-    return tick(target, selector, allowed, records, at)
+    return tick(target, selector, allowed, records, at, "")
   }
   while (true) {
-    tick(target, selector, allowed, records, clock.now())
+    tick(target, selector, allowed, records, clock.now(), "")
     const now = clock.now()
     let wait = MINUTE
     for (const e of entries()) {
@@ -301,10 +383,13 @@ function begun(records: string): Map<string, bool> uses files {
   return names
 }
 
-function tick(target: route.Target, selector: string, allowed: bool, records: string, now: int): int uses files, shell, screen, network, clock, random, secrets {
+function tick(target: route.Target, selector: string, allowed: bool, records: string, now: int, owner: string): int uses files, shell, screen, network, clock, random, secrets {
   let status = 0
   const before = begun(records)
   for (const listed of entries()) {
+    if (owner != "" && marker() != owner) {
+      break
+    }
     if (listed.fault == "" && !same(load(listed.id), listed)) {
       continue
     }

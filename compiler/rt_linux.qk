@@ -1063,3 +1063,42 @@ function waiting(h: int): int {
   store(cell, 1 << 32)
   return retrying(POLL, cell, 1, span(h, 0, 1), 0) > 0 ? 1 : 0
 }
+
+function scheduler(h: int, startRunner: int): int {
+  const project = load(h + layout.WORKSPACE)
+  if (project == 0 || load(project) == 0 || load(h + rt_journal.STATE) != 0) {
+    return -1
+  }
+  const fd = openRead(literal(".") + layout.TEXT)
+  if (fd < 0) {
+    return -1
+  }
+  const locked = syscall(LOCK, fd, 6, 0, 0, 0, 0)
+  if (locked != 0 || startRunner == 0) {
+    close(fd)
+    return locked == 0 ? 0 : locked == -11 ? 3 : -1
+  }
+  const sink = retrying(OPEN, HERE, literal("/dev/null") + layout.TEXT, PRIVATE | 2, 0)
+  if (sink < 0) {
+    close(fd)
+    return -1
+  }
+  const pid = syscall(CLONE, 17, 0, 0, 0, 0, 0)
+  if (pid == 0) {
+    if (syscall(0x9d0070, 0, 0, 0, 0, 0, 0) < 0) {
+      syscall(EXIT, 1, 0, 0, 0, 0, 0)
+    }
+    for (let stream = 0; stream < 3; stream += 1) {
+      if (sink != stream && syscall(MOVE, sink, stream, 0, 0, 0, 0) < 0) {
+        syscall(EXIT, 1, 0, 0, 0, 0, 0)
+      }
+    }
+    if (sink > 2) {
+      close(sink)
+    }
+    return 2
+  }
+  close(sink)
+  close(fd)
+  return pid < 0 ? -1 : 1
+}

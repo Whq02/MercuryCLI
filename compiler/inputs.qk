@@ -75,6 +75,9 @@ function collect(mut t: schema.Tree, paths: string[], given: Map<string, string>
     const bare = layout.read("0 files.image.timed(string, int[], int): void call rt_files.words")
     t.doors.names.set(bare.name, bare)
     t.doors.names.set("#" + bare.name, bare)
+    const scheduler = layout.read("0 shell.scheduler(bool): int call rt_os.scheduler")
+    t.doors.names.set(scheduler.name, scheduler)
+    t.doors.names.set("#" + scheduler.name, scheduler)
   }
   let opened = false
   let asked = false
