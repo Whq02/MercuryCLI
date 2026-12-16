@@ -1,5 +1,138 @@
 function literal(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
+  const ty = typekey.base(expected)
+  if (expected == "" || typekey.form(ty) != typekey.NAMED) {
+    diag.reject(t, b, id, "record literal needs a record type from its context")
+    return ""
+  }
+  const decl = bindings.symbol(t, b, id, ty)
+  if (decl < 0) {
+    return ""
+  }
+  const arm = choose(t, b, id, decl, ty)
+  if (arm < 0) {
+    return ""
+  }
+  b.byNode[id].ref = arm
+  let given: Map<string, bool> = new Map()
+  for (const entry of ast.recordLitEntries(t, id)) {
+    const name = t.nodes[entry].text
+    const field = fieldNamed(t, arm, name)
+    if (field < 0) {
+      diag.reject(t, b, entry, `${ty} has no field ${name}`)
+      return ""
+    }
+    if (given.has(name)) {
+      diag.reject(t, b, entry, `give ${name} once`)
+      return ""
+    }
+    const value = ast.entryValue(t, entry)
+    if (pinned(t, field) && !spells(t, field, value)) {
+      diag.reject(t, b, value, `set ${name} to "${t.nodes[ast.fieldTypeNode(t, field)].text}"`)
+      return ""
+    }
+    given.set(name, true)
+    b.byNode[field].used = true
+    expressions.infer(t, b, s, value, b.byNode[field].ty)
+  }
+  for (const field of ast.armFields(t, arm)) {
+    if (!given.has(t.nodes[field].text)) {
+      diag.reject(t, b, id, `add field ${t.nodes[field].text} to this ${ty}`)
+      return ""
+    }
+  }
+  return ty
 }
 
 function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const receiver = ast.memberReceiver(t, id)
+  const name = t.nodes[id].text
+  if (t.nodes[receiver].tag == tag.NAME && isFile(t, t.nodes[receiver].text)) {
+    return bindings.resolve(t, b, s, id)
+  }
+  const whole = expressions.infer(t, b, s, receiver, "")
+  const ty = typekey.base(whole)
+  const shape = typekey.form(ty)
+  if (name == "length" && (shape == typekey.STRING || shape == typekey.LIST)) {
+    b.byNode[id].target = builtin.LENGTH
+    return typekey.INT
+  }
+  if (name == "size" && shape == typekey.MAP) {
+    b.byNode[id].target = builtin.SIZE
+    return typekey.INT
+  }
+  if (shape != typekey.NAMED) {
+    diag.reject(t, b, id, `${whole} has no member ${name}`)
+    return ""
+  }
+  const decl = bindings.symbol(t, b, id, ty)
+  if (decl < 0) {
+    return ""
+  }
+  let found = -1
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const field = fieldNamed(t, arm, name)
+    if (field >= 0 && found >= 0 && b.byNode[field].ty != b.byNode[found].ty) {
+      diag.reject(t, b, id, `give ${name} one type in every arm of ${ty}`)
+      return ""
+    }
+    if (field >= 0) {
+      b.byNode[field].used = true
+    }
+    if (found < 0) {
+      found = field
+    }
+  }
+  if (found < 0) {
+    diag.reject(t, b, id, `${ty} has no field ${name}`)
+    return ""
+  }
+  b.byNode[id].ref = found
+  return b.byNode[found].ty
+}
+
+function choose(t: schema.Tree, mut b: schema.Table, id: int, decl: int, ty: string): int {
+  const arms = ast.typeDeclArms(t, decl)
+  for (const arm of arms) {
+    if (arms.length == 1 || picks(t, id, arm)) {
+      return arm
+    }
+  }
+  diag.reject(t, b, id, `set kind to a string literal naming one arm of ${ty}`)
+  return -1
+}
+
+function picks(t: schema.Tree, id: int, arm: int): bool {
+  for (const entry of ast.recordLitEntries(t, id)) {
+    const field = fieldNamed(t, arm, t.nodes[entry].text)
+    if (field >= 0 && pinned(t, field) && spells(t, field, ast.entryValue(t, entry))) {
+      return true
+    }
+  }
+  return false
+}
+
+function pinned(t: schema.Tree, field: int): bool {
+  return t.nodes[ast.fieldTypeNode(t, field)].tag == tag.KIND_TYPE
+}
+
+function spells(t: schema.Tree, field: int, value: int): bool {
+  return t.nodes[value].tag == tag.STRING_LIT && t.nodes[value].text == t.nodes[ast.fieldTypeNode(t, field)].text
+}
+
+function fieldNamed(t: schema.Tree, arm: int, name: string): int {
+  for (const field of ast.armFields(t, arm)) {
+    if (t.nodes[field].text == name) {
+      return field
+    }
+  }
+  return -1
+}
+
+function isFile(t: schema.Tree, name: string): bool {
+  for (const source of t.files) {
+    if (source.name == name) {
+      return true
+    }
+  }
+  return false
 }
