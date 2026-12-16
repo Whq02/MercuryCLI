@@ -216,20 +216,43 @@ function forward(h: int, s: int, chain: int, v: int): int {
   if (size > 64) {
     rt_bytes.copy(q, v, size)
   } else {
-    let i = 0
+    store(q + 8, load(v + 8))
+    let i = 16
     while (i < size) {
       store(q + i, load(v + i))
       i += 8
     }
   }
-  if (text) {
-    store(q, h + layout.STRING_SHAPE)
-  } else if (kind > 0) {
-    push(s, q)
-  }
+  store(q, text ? h + layout.STRING_SHAPE : shape)
   store(v, MOVED)
   store(v + layout.SHARED, q)
+  if (kind > 0) {
+    fields(h, s, chain, q, shape, kind)
+  }
   return q
+}
+
+function fields(h: int, s: int, chain: int, q: int, shape: int, kind: int): int {
+  const high = chain + load(chain + SIZE)
+  const rest = load(chain + LINK)
+  let later = false
+  for (let i = 0; i < kind; i += 1) {
+    const v = load(shape + 16 + i * 16) != 0 ? load(q + layout.FIELDS + i * 8) : 0
+    if (v >= chain && v < high || rest != 0 && v != 0 && inside(rest, v)) {
+      const mark = load(v)
+      if (mark == MOVED) {
+        store(q + layout.FIELDS + i * 8, load(v + layout.SHARED))
+      } else if (mark == 0 || mark == h + layout.STRING_SHAPE) {
+        store(q + layout.FIELDS + i * 8, forward(h, s, chain, v))
+      } else {
+        later = true
+      }
+    }
+  }
+  if (later) {
+    push(s, q)
+  }
+  return 0
 }
 
 function push(s: int, q: int): int {
@@ -244,10 +267,12 @@ function push(s: int, q: int): int {
 
 function slots(h: int, s: int, chain: int, at: int, count: int): int {
   const end = at + count * 8
+  const high = chain + load(chain + SIZE)
+  const rest = load(chain + LINK)
   let p = at
   while (p < end) {
     const v = load(p)
-    if (v != 0 && inside(chain, v)) {
+    if (v >= chain && v < high || rest != 0 && v != 0 && inside(rest, v)) {
       store(p, forward(h, s, chain, v))
     }
     p += 8
