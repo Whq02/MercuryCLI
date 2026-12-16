@@ -10,10 +10,13 @@ type Stream = { items: Item[], stop: string, done: bool, usage: dialog.Usage, fa
 function body(r: dialog.Request, variant: string): string | null {
   let ladder = false
   let named = false
+  let blind = false
   for (const word of variant.split("+")) {
     if (EFFORTS.indexOf(`+${word}+`) >= 0) {
       ladder = true
       named = named || word == r.effort
+    } else if (word == "noimage") {
+      blind = true
     } else if (word == "noeffort" ? r.effort != "" : word != "local" && variant != "") {
       return null
     }
@@ -50,7 +53,7 @@ function body(r: dialog.Request, variant: string): string | null {
           phase = ""
           gap = ","
         case "image":
-          if (turn.role != "user" || part.data == "" || MEDIA.indexOf(`+${part.media}+`) < 0) {
+          if (blind || turn.role != "user" || part.data == "" || MEDIA.indexOf(`+${part.media}+`) < 0) {
             return null
           }
           out.push(held > 0 ? "," : gap + USER)
