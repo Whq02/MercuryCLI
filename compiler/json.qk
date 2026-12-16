@@ -146,29 +146,44 @@ function digits(text: string, at: int): int {
   return end
 }
 
-function quoted(text: string, mut at: int): string fails BadJson {
-  let parts: string[] = []
-  let i = at + 1
-  let run = i
-  while (true) {
-    const c = i < text.length ? text.charCodeAt(i) : -1
-    if (c == 34) {
-      parts.push(text.slice(run, i))
-      at = i + 1
-      return parts.join("")
+function stop(s: string, mut i: int): int {
+  while (i < s.length) {
+    const c = s.charCodeAt(i)
+    if (c < 32 || c == 34 || c == 92) {
+      return c
     }
-    if (c == 92) {
-      parts.push(text.slice(run, i))
-      parts.push(escape(text, i))
-      run = i
-    } else {
-      const size = c >= 32 && c < 128 ? 1 : rune(text, i, c)
-      if (size < 0) {
-        fail BadJson { at: i }
-      }
-      i += size
+    const n = c < 128 ? 1 : rune(s, i, c)
+    if (n < 0) {
+      return n
     }
+    i += n
   }
+  return -1
+}
+
+function quoted(text: string, mut at: int): string fails BadJson {
+  let start = at + 1
+  let i = start
+  let c = stop(text, i)
+  if (c == 34) {
+    at = i + 1
+    return text.slice(start, i)
+  }
+  let parts: string[] = []
+  while (c == 92) {
+    if (start < i) {
+      parts.push(text.slice(start, i))
+    }
+    parts.push(escape(text, i))
+    start = i
+    c = stop(text, i)
+  }
+  if (c != 34) {
+    fail BadJson { at: i }
+  }
+  at = i + 1
+  parts.push(text.slice(start, i))
+  return parts.join("")
 }
 
 function escape(text: string, mut at: int): string fails BadJson {
@@ -307,25 +322,16 @@ function stringify(v: Value): string {
 
 function quote(s: string, mut out: string[]) {
   out.push("\"")
-  let run = 0
   let i = 0
   while (i < s.length) {
-    const c = s.charCodeAt(i)
-    if (c >= 32 && c < 128 && c != 34 && c != 92) {
-      i += 1
-    } else {
-      const size = c < 128 ? 1 : rune(s, i, c)
-      if (size > 1) {
-        i += size
-      } else {
-        const short = RAW.indexOf(s[i])
-        out.push(s.slice(run, i))
-        out.push(size < 0 ? "\xef\xbf\xbd" : short < 0 ? "\\u00" + HEX[c >> 4] + HEX[c & 15] : "\\" + SHORT[short])
-        i += size < 0 ? -size : 1
-        run = i
-      }
+    const start = i
+    const c = stop(s, i)
+    out.push(start == 0 && i == s.length ? s : s.slice(start, i))
+    if (i < s.length) {
+      const short = RAW.indexOf(s[i])
+      out.push(c < 0 ? "\xef\xbf\xbd" : short < 0 ? "\\u00" + HEX[c >> 4] + HEX[c & 15] : "\\" + SHORT[short])
+      i += c < 0 ? -c : 1
     }
   }
-  out.push(run == 0 ? s : s.slice(run, s.length))
   out.push("\"")
 }
