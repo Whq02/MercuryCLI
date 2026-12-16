@@ -92,7 +92,7 @@ function check(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     diag.reject(t, b, kids[0], "match on an int, a bool, a string or a record")
     return ""
   }
-  const domain = arms.length > 0 ? ids(arms) : labels(t, b, kids[0], ty)
+  const domain = arms.length > 0 ? ids(arms) : labels(t, b, ty)
   let covered: Map<string, bool> = new Map()
   let wanted = expected
   let joined: Map<int, string> | null = null
@@ -293,22 +293,8 @@ function describe(t: schema.Tree, b: schema.Table, id: int): string {
   return each.length == 0 ? records.fields(t, b, [id], [], false) : `{ ${each.join(", ")} }`
 }
 
-function labels(t: schema.Tree, mut b: schema.Table, subject: int, ty: string): string[] {
-  if (ty == typekey.BOOL) {
-    return ["true", "false"]
-  }
-  let found = typekey.labels(t, b, ty)
-  if (found.length > 0 || t.nodes[subject].tag != tag.MEMBER) {
-    return found
-  }
-  for (const each of records.armsOf(t, b, subject, typekey.base(b.byNode[ast.memberReceiver(t, subject)].ty))) {
-    const field = records.find(t, ast.armFields(t, each), t.nodes[subject].text)
-    if (field < 0 || t.nodes[ast.fieldTypeNode(t, field)].tag != tag.KIND_TYPE) {
-      return []
-    }
-    found.push(t.nodes[ast.fieldTypeNode(t, field)].text)
-  }
-  return found
+function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
+  return ty == typekey.BOOL ? ["true", "false"] : typekey.labels(t, b, ty)
 }
 
 function within(domain: string[], text: string): bool {

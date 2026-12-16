@@ -168,7 +168,7 @@ function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     return
   }
   settle(t, b, s, id)
-  const domain = matching.labels(t, b, subject, ty)
+  const domain = matching.labels(t, b, ty)
   let fallback = false
   let shared = false
   let covered: Map<string, bool> = new Map()

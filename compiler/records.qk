@@ -116,6 +116,8 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
   }
   const arms = armsOf(t, b, id, ty)
   let found = -1
+  let labels: string[] = []
+  let plain = false
   for (const arm of arms) {
     const field = find(t, ast.armFields(t, arm), name)
     if (field >= 0) {
@@ -125,6 +127,12 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
       }
       b.byNode[field].used = true
       found = found < 0 ? field : found
+      const label = ast.fieldTypeNode(t, field)
+      if (t.nodes[label].tag == tag.KIND_TYPE) {
+        labels.push(t.nodes[label].text)
+      } else {
+        plain = true
+      }
     }
   }
   if (found < 0) {
@@ -132,7 +140,7 @@ function member(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     return ""
   }
   b.byNode[id].ref = found
-  return b.byNode[found].ty
+  return plain ? b.byNode[found].ty : typekey.labelled(labels)
 }
 
 function choose(t: schema.Tree, mut b: schema.Table, id: int, arms: int[], ty: string): int {
