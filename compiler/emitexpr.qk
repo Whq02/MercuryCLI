@@ -234,7 +234,8 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   const ty = b.byNode[receiver].ty
   const text = ty == typekey.STRING
-  if (text) {
+  const lookup = b.byNode[id].target == builtin.GET
+  if (text || lookup) {
     ilist.heap(p)
   }
   value(t, b, p, receiver)
@@ -242,7 +243,10 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     shared(p, ty)
   }
   value(t, b, p, offset)
-  ilist.call(p, text ? "rt_search.at" : typekey.form(ty) == typekey.MAP ? "rt_lookup.at" : "rt_list.get", text ? 3 : 2)
+  if (lookup) {
+    ilist.number(p, typekey.scalar(typekey.value(ty)) ? 1 : 0)
+  }
+  ilist.call(p, lookup ? "rt_lookup.get" : text ? "rt_search.at" : typekey.form(ty) == typekey.MAP ? "rt_lookup.at" : "rt_list.get", lookup ? 4 : text ? 3 : 2)
 }
 
 function some(mut p: schema.Piece, ty: string) {

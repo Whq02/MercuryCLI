@@ -47,7 +47,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.jump(p, done)
     ilist.here(p, absent)
     ilist.drop(p)
-    emitexpr.value(t, b, p, ast.binaryRight(t, id))
+    matching.run(t, b, p, false, ast.binaryRight(t, id))
     ilist.here(p, done)
   } else {
     const left = ast.binaryLeft(t, id)

@@ -26,7 +26,7 @@ function climb(mut t: schema.Tree, floor: int): int {
       if (op == "**" && t.tokens[start].text == "-") {
         diag.bad(t, tok, "write (-a) ** b or -(a ** b): a minus before ** needs parentheses")
       }
-      const right = climb(t, op == "**" ? kind - 1 : kind)
+      const right = op == "??" && syntax.sees(t, "fail") ? stmtparse.failure(t) : climb(t, op == "**" ? kind - 1 : kind)
       left = ast.makeBinary(t, tok, plain(op), left, right)
     }
     op = ahead(t)

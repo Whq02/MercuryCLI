@@ -175,13 +175,24 @@ function within(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
 }
 
 function coalesce(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  const whole = infer(t, b, s, ast.binaryLeft(t, id), "")
+  const left = ast.binaryLeft(t, id)
+  let whole = infer(t, b, s, left, "")
+  if (emitwrite.keyed(t, b, left)) {
+    whole = typekey.optional(whole)
+    b.byNode[left].ty = typekey.plain(t, b, whole)
+    b.byNode[left].target = builtin.GET
+  }
   if (typekey.form(whole) != typekey.OPTIONAL) {
     diag.reject(t, b, id, `put a value that may be null before ??, not ${whole}`)
     return ""
   }
   const ty = expected == whole ? whole : typekey.base(whole)
-  infer(t, b, s, ast.binaryRight(t, id), ty)
+  const right = ast.binaryRight(t, id)
+  if (t.nodes[right].tag == tag.FAIL_STMT) {
+    statements.walk(t, b, s, right)
+  } else {
+    infer(t, b, s, right, ty)
+  }
   return ty
 }
 

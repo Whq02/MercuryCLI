@@ -111,6 +111,7 @@ function step(mut a: schema.Code, mut s: Stack, op: schema.Op, target: schema.Ta
     case opcode.PUT: put(a, s, 0xf9000000, 0xf8000000, 3)
     case opcode.UNARY: unary(a, s, op.text)
     case opcode.INTR: intrinsic(a, s, op, target)
+    case opcode.FLAG: place(a, take(a, s, 0), 1)
     case opcode.CHECK: check(a, s, op.n)
     case opcode.RAISE:
       settle(a, s, 1)
