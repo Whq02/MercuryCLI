@@ -453,7 +453,44 @@ function lowered(mut t: schema.Tree, mut b: schema.Table, id: int, helper: strin
   return t.nodes[fn].ty
 }
 
-function stream(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+function events(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const given = t.nodes[id].text
+  const want = typekey.qualify(t, b, id, s.module, given)
+  if (want == "" || jsonform.make(t, b, want) < 0) {
+    if (b.error == "") {
+      diag.reject(t, b, id, "network.stream cannot read " + given)
+    }
+    return ""
+  }
+  t.nodes[id].text = want
+  return ast.callArguments(t, id).length == 2 ? "eventsAt" : "events"
+}
+
+function typed(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int) {
+  const iterated = t.nodes[id].kids[0]
+  const decl = t.nodes[iterated].tag == tag.NAME ? scopes.local(t, s, t.nodes[iterated].name) : -1
+  const made = decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL ? t.nodes[decl].kids[1] : iterated
+  if (t.nodes[made].tag != tag.CALL || t.nodes[made].text == "") {
+    return
+  }
+  const tok = t.nodes[id].tok
+  const hidden = `[${tok}]`
+  const reader = jsonform.make(t, b, t.nodes[made].text)
+  const read = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, t.nodes[reader].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), ast.add(t, tag.NAME, hidden, tok, t.emptyKids)])
+  const body = t.nodes[id].kids[1]
+  let kids = [ast.add(t, tag.CONST_DECL, t.nodes[id].text, tok, [-1, read])]
+  for (const kid of t.nodes[body].kids) {
+    kids.push(kid)
+  }
+  t.nodes[body].kids = kids
+  ast.rename(t, id, hidden)
+  bindings.note(t, b)
+}
+
+function stream(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, ty: string): string {
+  if (ty == "network.Lines") {
+    typed(t, b, s, id)
+  }
   if (ty != "network.Stream") {
     return ty
   }

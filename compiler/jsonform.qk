@@ -10,7 +10,7 @@ function raw(ty: string): bool {
 function given(t: schema.Tree, left: int): bool {
   const owner = t.nodes[left].tag == tag.MEMBER ? t.nodes[t.nodes[left].kids[0]].text : ""
   const name = t.nodes[left].text
-  const reader = owner == "json" || owner == "JSON" || t.nodes[left].tag == tag.NAME && name != "parse" && name != "read"
+  const reader = (owner == "json" || owner == "JSON" || t.nodes[left].tag == tag.NAME && name != "parse" && name != "read") && calls.spelled("json", name) == "parse" || owner == "network" && name == "stream"
   let at = t.cursor + 1
   let depth = 0
   while (reader && depth >= 0) {
@@ -22,7 +22,7 @@ function given(t: schema.Tree, left: int): bool {
     depth += op == lex.LT ? 1 : op == lex.GT ? -1 : op == lex.SHR ? -2 : 0
     at += 1
   }
-  return reader && depth == -1 && calls.spelled("json", name) == "parse" && at > t.cursor + 2 && t.tokens[at] == lex.LP
+  return reader && depth == -1 && at > t.cursor + 2 && t.tokens[at] == lex.LP
 }
 
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {

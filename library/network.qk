@@ -4,7 +4,9 @@ type Response = { status: int, headers: Map<string, string>, body: string, id?: 
 
 type Stream = { status: int, headers: Map<string, string>, lines: Lines }
 
-type Lines = { id: int, fd: int }
+type Init = { method: string, headers?: Map<string, string>, body?: string, timeout?: int, timeoutMs?: int }
+
+type Lines = { id: int, fd: int, frame: string }
 
 type Held =
   | { kind: "secure", tls: secureio.Connection, fd: int, limit: int, ended: bool }
@@ -58,7 +60,7 @@ door function stream(r: Request): Stream uses network fails Unreachable | TimedO
     held.set(id, h)
   }
   cuts.set(id, cut)
-  return { status, headers, lines: { id, fd: h.fd } }
+  return { status, headers, lines: { id, fd: h.fd, frame: "" } }
 }
 
 function open(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
@@ -66,17 +68,60 @@ function open(r: Request): Stream uses network fails Unreachable | TimedOut | Un
 }
 
 function next(mut lines: Lines): string | null uses network fails TimedOut | Closed {
-  return line(lines.id, lines.fd)
+  let got = line(lines.id, lines.fd)
+  if (lines.frame == "") {
+    return got
+  }
+  if (lines.frame == "json") {
+    while (got != null && got.trim() == "") {
+      got = line(lines.id, lines.fd)
+    }
+    return bare(got)
+  }
+  let reader = events.start()
+  reader.fresh = lines.frame == "start"
+  lines.frame = "events"
+  let ready: events.Event[] = []
+  while (got != null) {
+    const text = plain(got)
+    events.field(reader, ready, text, 0, text.length, false)
+    if (reader.failed) {
+      stop(lines)
+      fail Closed { fd: lines.fd }
+    }
+    if (ready.length > 0) {
+      const data = ready[0].data
+      return data == "[DONE]" ? null : data
+    }
+    got = line(lines.id, lines.fd)
+  }
+  return null
 }
 
 function lines(r: Request): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
-  const reply = stream(r)
+  return opened(r).lines
+}
+
+function events(r: Request): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  const reply = opened(r)
+  const kind = reply.headers.get("content-type")
   let got = reply.lines
+  got.frame = kind != null && kind.split(";")[0].trim().toLowerCase() == "text/event-stream" ? "start" : "json"
+  return got
+}
+
+function eventsAt(url: string, init: Init): Lines uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  return events({ method: init.method, url, headers: init.headers, body: init.body, timeout: init.timeout, timeoutMs: init.timeoutMs })
+}
+
+function opened(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed | Status {
+  const reply = stream(r)
   if (reply.status < 200 || reply.status > 299) {
+    let got = reply.lines
     stop(got)
     fail Status { status: reply.status }
   }
-  return got
+  return reply
 }
 
 function stop(mut lines: Lines) uses network {
@@ -159,10 +204,11 @@ function streamLine(s: Stream): string | null uses network fails TimedOut | Clos
 }
 
 function bare(got: string | null): string | null {
-  if (got == null) {
-    return null
-  }
-  return got.slice(0, got.length - (got.endsWith("\r\n") ? 2 : got.endsWith("\n") || got.endsWith("\r") ? 1 : 0))
+  return got == null ? null : plain(got)
+}
+
+function plain(line: string): string {
+  return line.slice(0, line.length - (line.endsWith("\r\n") ? 2 : line.endsWith("\n") || line.endsWith("\r") ? 1 : 0))
 }
 
 door function mint(): int uses network {

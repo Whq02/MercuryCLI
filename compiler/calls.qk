@@ -38,7 +38,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return read
     }
   }
-  if (t.nodes[id].text != "" && module != "json") {
+  if (t.nodes[id].text != "" && module == "network" && name == "stream") {
+    name = methods.events(t, b, s, id)
+    if (name == "") {
+      return ""
+    }
+  } else if (t.nodes[id].text != "" && module != "json") {
     diag.reject(t, b, callee, typekey.named(module, name) + " takes no type argument")
     return ""
   }

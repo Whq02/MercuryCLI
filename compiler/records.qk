@@ -52,7 +52,7 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       diag.reject(t, b, value, `set ${name} to "${t.nodes[label].text}"`)
       return ""
     }
-    if (ty == "network.Request" && name == "body" && t.nodes[value].tag == tag.RECORD_LIT) {
+    if ((ty == "network.Request" || ty == "network.Init") && name == "body" && t.nodes[value].tag == tag.RECORD_LIT) {
       const tok = t.nodes[value].tok
       t.nodes[entry].kids[0] = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "stringify", tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), value])
       bindings.note(t, b)
