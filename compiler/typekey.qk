@@ -163,6 +163,9 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
     return record(t, b, module, spelling)
   }
   const qualified = qualifiedName(t, b, module, spelling)
+  if (spelling == "Duration" && !b.symbols.has(qualified)) {
+    return INT
+  }
   const decl = bindings.symbol(t, b, id, qualified)
   if (decl < 0) {
     return ""
