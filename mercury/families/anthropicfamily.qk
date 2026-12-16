@@ -1,4 +1,5 @@
 function choose(model: string): route.Target | null {
+  let variant = ""
   switch (model) {
     case "claude-fable-5-2":
     case "claude-mythos-5-2":
@@ -13,13 +14,17 @@ function choose(model: string): route.Target | null {
     case "claude-opus-5":
     case "claude-opus-4-8":
     case "claude-opus-4-7":
+      variant = "messages+low+medium+high+xhigh+max"
     case "claude-opus-4-6":
     case "claude-sonnet-4-6":
-    case "claude-haiku-4-5":
-    case "claude-haiku-4-5-20251001":
     case "claude-opus-4-5":
     case "claude-opus-4-5-20251101":
-      return { family: "anthropic", wire: "anthropic", host: "api.anthropic.com", port: 443, path: "/v1/messages", model: model, auth: "x-api-key", variant: "messages" }
+      variant = "messages+low+medium+high+max"
+    case "claude-haiku-4-5":
+    case "claude-haiku-4-5-20251001":
+      variant = "messages+noeffort"
+    default:
+      return null
   }
-  return null
+  return { family: "anthropic", wire: "anthropic", host: "api.anthropic.com", port: 443, path: "/v1/messages", model: model, auth: "x-api-key", variant: variant }
 }
