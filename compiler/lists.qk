@@ -61,8 +61,7 @@ function append(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   emitwrite.mutable(t, b, p, list)
   if (args.length == 1 && t.nodes[args[0]].tag != tag.ENTRY) {
     emitexpr.value(t, b, p, args[0])
-    const ty = b.byNode[args[0]].ty
-    ilist.call(p, typekey.scalar(ty) || fresh.held(ty) && fresh.value(t, b, args[0]) ? "rt_list.fresh" : "rt_list.push", 3)
+    ilist.call(p, adder(t, b, args[0]), 3)
     return
   }
   if (args.length == 1) {
@@ -110,6 +109,11 @@ function put(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, spre
   ilist.heap(p)
   ilist.swap(p)
   emitexpr.value(t, b, p, id)
-  ilist.call(p, spread ? "rt_list.spread" : "rt_list.push", 3)
+  ilist.call(p, spread ? "rt_list.spread" : adder(t, b, id), 3)
   ilist.drop(p)
+}
+
+function adder(t: schema.Tree, b: schema.Table, id: int): string {
+  const ty = b.byNode[id].ty
+  return typekey.scalar(ty) || fresh.held(ty) && fresh.value(t, b, id) ? "rt_list.fresh" : "rt_list.push"
 }

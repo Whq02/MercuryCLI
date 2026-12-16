@@ -2,8 +2,11 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
   const count = s.cells.length
   if (o.text == "rt_share.mark" && o.n == 1 && count >= 1) {
     const r = x64.own(a, s, x64.take(a, s))
-    const absent = sharing(a, r)
-    x64.out(a, [0x75, 0])
+    x64.pair(a, [0x85], r, r)
+    x64.out(a, [0x74, 0])
+    const absent = a.bytes.length
+    x64.move(a, [0x83], 7, r, layout.SHARED)
+    x64.out(a, [0, 0x75, 0])
     const held = a.bytes.length
     x64.move(a, [0xc7], 0, r, layout.SHARED)
     x64.imm(a, 1, 4)
@@ -12,14 +15,13 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
     x64.hold(s, r)
     return true
   }
-  const put = o.text == "rt_list.set" && o.n == 3
   const spot = o.text == "rt_list.spot"
   const lone = o.text == "rt_share.unique"
   const owned = (lone || o.text == "rt_share.own") && o.n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
-  if (!(put || owned || (spot || o.text == "rt_list.get") && o.n == 2) || count < o.n) {
+  if (!(owned || (spot || o.text == "rt_list.get") && o.n == 2) || count < 2) {
     return false
   }
-  x64.flush(a, s, count - o.n)
+  x64.flush(a, s, count - 2)
   const args = s.cells
   s.cells = []
   const slow = assembly.fresh(a, 2)
@@ -30,24 +32,15 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
       x64.form(a, [0x8b], r.n, from)
       x64.release(s, from)
     }
-    const at = sharing(a, r.n)
+    x64.move(a, [0x83], 7, r.n, layout.SHARED)
+    x64.out(a, [0])
     x64.branch(a, s, 5, slow)
-    x64.hop(a, s, at)
     s.stubs.push(key(o.text, lone ? [args[0], r] : [args[0], from, r]))
     s.cells.push(r)
   } else {
     const p = x64.cell(x64.REG, x64.own(a, s, args[0]))
     const constant = args[1].kind == x64.IMM && args[1].n >= 0 && args[1].n < 0x1000000
     const i = constant ? args[1] : x64.cell(x64.REG, x64.own(a, s, args[1]))
-    const held = put && !(args[2].kind == x64.REG || args[2].kind == x64.IMM && x64.wide(args[2].n))
-    const v = !put ? p : held ? x64.cell(x64.REG, x64.own(a, s, args[2])) : args[2]
-    const t = put ? x64.fresh(a, s) : p.n
-    if (put) {
-      x64.move(a, [0x8b], t, p.n, layout.SHAPE)
-      x64.move(a, [0x83], 7, t, 0)
-      x64.out(a, [layout.REFS_TAG & 255])
-      x64.branch(a, s, 4, slow)
-    }
     if (constant) {
       x64.move(a, [i.n < 128 ? 0x83 : 0x81], 7, p.n, layout.LENGTH)
       x64.imm(a, i.n, i.n < 128 ? 1 : 4)
@@ -55,38 +48,22 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
       x64.move(a, [0x3b], i.n, p.n, layout.LENGTH)
     }
     x64.branch(a, s, constant ? 6 : 3, slow)
-    x64.move(a, [0x8b], t, p.n, layout.DATA)
-    const code = v.kind == x64.IMM ? [0xc7] : put ? [0x89] : spot ? [0x8d] : [0x8b]
-    const reg = v.kind == x64.IMM ? 0 : v.n
-    if (i.kind == x64.IMM) {
-      if (!spot) {
-        x64.move(a, code, reg, t, 8 * i.n)
-      }
-    } else {
-      a.bytes.push(0x48 + ((reg >> 3) << 2) + ((i.n >> 3) << 1) + (t >> 3))
-      x64.out(a, code)
-      x64.out(a, [((t & 7) == 5 ? 0x44 : 0x04) + (reg & 7) * 8, 0xc0 + (i.n & 7) * 8 + (t & 7)])
+    const t = p.n
+    x64.move(a, [0x8b], t, t, layout.DATA)
+    if (!constant) {
+      a.bytes.push(0x48 + ((t >> 3) << 2) + ((i.n >> 3) << 1) + (t >> 3))
+      x64.out(a, [spot ? 0x8d : 0x8b, ((t & 7) == 5 ? 0x44 : 0x04) + (t & 7) * 8, 0xc0 + (i.n & 7) * 8 + (t & 7)])
       x64.out(a, (t & 7) == 5 ? [0] : [])
+    } else if (!spot) {
+      x64.move(a, [0x8b], t, t, 8 * i.n)
     }
-    x64.imm(a, v.n, v.kind == x64.IMM ? 4 : 0)
-    s.stubs.push(key(o.text, put ? [p, i, v] : [p, i]))
-    for (const c of put ? [i, v, x64.cell(x64.REG, t), p] : [i]) {
-      x64.release(s, c)
-    }
-    s.cells.push(put ? x64.cell(x64.IMM, 0) : spot && constant ? { kind: x64.SUM, n: p.n, k: 8 * i.n } : p)
+    s.stubs.push(key(o.text, [p, i]))
+    x64.release(s, i)
+    s.cells.push(spot && constant ? { kind: x64.SUM, n: t, k: 8 * i.n } : p)
   }
   s.slows.push(slow)
   x64.mark(a, s, slow + 1)
   return true
-}
-
-function sharing(mut a: schema.Code, r: int): int {
-  x64.pair(a, [0x85], r, r)
-  x64.out(a, [0x74, 0])
-  const at = a.bytes.length
-  x64.move(a, [0x83], 7, r, layout.SHARED)
-  x64.out(a, [0])
-  return at
 }
 
 function key(name: string, cells: x64.Cell[]): string {
@@ -128,9 +105,7 @@ function shared(mut a: schema.Code, specs: string[]) {
       spread(a, cells)
       direct(a, name, 0)
       x64.stack(a, 16 * cells.length + 8)
-      if (name != "rt_list.set") {
-        x64.fill(a, to, x64.cell(x64.REG, x64.RAX))
-      }
+      x64.fill(a, to, x64.cell(x64.REG, x64.RAX))
       a.bytes.push(0xc3)
     }
   }
