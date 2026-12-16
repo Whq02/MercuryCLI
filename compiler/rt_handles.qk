@@ -1,0 +1,34 @@
+const STATE = 80
+const CLOSED = -9
+const RETIRED = -2147483647
+
+function issue(h: int, native: int): int {
+  let table = load(h + STATE)
+  if (table == 0) {
+    table = rt_list.make(h, 0, 8)
+    store(h + STATE, table)
+  }
+  rt_list.push(h, table, native)
+  return load(table + layout.LENGTH)
+}
+
+function retire(h: int, id: int): int {
+  const next = issue(h, RETIRED)
+  return next == id ? 0 : CLOSED
+}
+
+function find(h: int, id: int): int {
+  const table = load(h + STATE)
+  if (table == 0 || id < 1 || id > load(table + layout.LENGTH)) {
+    return CLOSED
+  }
+  return load(load(table + layout.DATA) + id * 8 - 8)
+}
+
+function release(h: int, id: int): int {
+  const native = find(h, id)
+  if (native >= 0) {
+    store(load(load(h + STATE) + layout.DATA) + id * 8 - 8, CLOSED)
+  }
+  return native
+}

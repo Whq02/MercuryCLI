@@ -120,3 +120,77 @@ function pause(h: int, ms: int): int {
   syscall(NAP, time, 0, 0, 0, 0, 0)
   return now(h)
 }
+
+const UNREACHABLE = -113
+const EXPIRED = -110
+const IN_PROGRESS = -115
+const AGAIN = -11
+const STEADY = 1
+const NO_SIGNAL = 0x4000
+const SEND_LIMIT = 21
+const RECEIVE_LIMIT = 20
+const SOCKET_LEVEL = 1
+const DATAGRAM = 0x80002
+const STREAM = 0x80001
+const INET = 2
+const SET_OPTION = 0xd00036
+const SEND = 0xce002c
+const CONNECT = 0xcb002a
+const SOCKET = 0xc60029
+function netSend(fd: int, ptr: int, size: int): int {
+  return timed(retrying(SEND, fd, ptr, size, NO_SIGNAL))
+}
+
+function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
+  const bounded = limited(h, fd, RECEIVE_LIMIT, limit)
+  return bounded < 0 ? bounded : timed(retrying(READ, fd, ptr, size, 0))
+}
+
+function netClose(fd: int): int {
+  return close(fd)
+}
+
+function datagram(h: int, address: int, port: int): int {
+  const fd = syscall(SOCKET, INET, DATAGRAM, 0, 0, 0, 0)
+  return fd < 0 ? fd : settle(fd, reach(h, fd, address, port))
+}
+
+function limited(h: int, fd: int, option: int, limit: int): int {
+  if (limit <= 0) {
+    return EXPIRED
+  }
+  const time = rt_heap.alloc(h, 16)
+  store(time, limit / 1000)
+  store(time + 8, limit % 1000 * 1000)
+  return syscall(SET_OPTION, fd, SOCKET_LEVEL, option, time, 16, 0)
+}
+
+function reach(h: int, fd: int, address: int, port: int): int {
+  const peer = rt_heap.alloc(h, 16)
+  store(peer, INET | (port >> 8 & 255) << 16 | (port & 255) << 24 | address << 32)
+  return syscall(CONNECT, fd, peer, 16, 0, 0, 0)
+}
+
+function timed(result: int): int {
+  return result == AGAIN || result == IN_PROGRESS ? EXPIRED : result == EXPIRED ? UNREACHABLE : result
+}
+
+function netOpen(h: int, host: int, port: int, limit: int): int {
+  const start = millis(h, STEADY)
+  const address = rt_dns.lookup(h, host, limit)
+  if (address < 0) {
+    return address
+  }
+  const fd = syscall(SOCKET, INET, STREAM, 0, 0, 0, 0)
+  if (fd < 0) {
+    return fd
+  }
+  let done = limited(h, fd, SEND_LIMIT, limit - (millis(h, STEADY) - start))
+  if (done == 0) {
+    done = timed(reach(h, fd, address, port))
+  }
+  if (done == 0) {
+    done = limited(h, fd, SEND_LIMIT, limit)
+  }
+  return settle(fd, done)
+}

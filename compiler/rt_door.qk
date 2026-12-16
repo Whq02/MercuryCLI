@@ -4,12 +4,23 @@ const WRITE_PROGRAM = 3
 const PRINT = 4
 const ERROR = 5
 const RANDOM = 6
+const OPEN = 7
+const SEND = 8
+const RECEIVE = 9
+const CLOSE = 10
 const NOW = 11
 const SLEEP = 12
 const SHOW = 15
 
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
   return rt_job.door(h, operation, a, b)
+}
+
+function pair(h: int, first: int, second: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, first)
+  store(cell + 8, second)
+  return cell
 }
 
 function perform(h: int, operation: int, a: int, b: int): int {
@@ -26,6 +37,14 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_stream.line(h, 2, a)
     case RANDOM:
       return rt_random.bytes(h, a)
+    case OPEN:
+      return rt_network.open(h, a, load(b), load(b + 8))
+    case SEND:
+      return rt_network.send(h, a, b)
+    case RECEIVE:
+      return rt_network.receive(h, a, load(b), load(b + 8))
+    case CLOSE:
+      return rt_network.close(h, a)
     case NOW:
       return rt_os.now(h)
     case SLEEP:

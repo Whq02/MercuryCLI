@@ -20,6 +20,26 @@ function resolve(t: schema.Tree, mut b: schema.Table, id: int, module: string): 
   return qualify(t, b, id, module, t.nodes[id].text)
 }
 
+function qualifiedName(b: schema.Table, module: string, spelling: string): string {
+  if (spelling == "Interrupted") {
+    return "rt_job.Interrupted"
+  }
+  if (spelling.indexOf(".") < 0) {
+    const local = named(module, spelling)
+    if (b.symbols.has(local)) {
+      return local
+    }
+    if (spelling == "TimedOut" || spelling == "Unreachable" || spelling == "Closed") {
+      return named("rt_netfail", spelling)
+    }
+    return local
+  }
+  if (spelling == "network.TimedOut" || spelling == "network.Unreachable" || spelling == "network.Closed") {
+    return "rt_netfail" + spelling.slice(7, spelling.length)
+  }
+  return spelling
+}
+
 function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, spelling: string): string {
   const shape = form(spelling)
   if (shape == LIST) {
@@ -46,7 +66,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   if (shape != NAMED) {
     return spelling
   }
-  const qualified = spelling == "Interrupted" ? "rt_job.Interrupted" : spelling.indexOf(".") < 0 ? named(module, spelling) : spelling
+  const qualified = qualifiedName(b, module, spelling)
   const decl = bindings.symbol(t, b, id, qualified)
   if (decl < 0) {
     return ""

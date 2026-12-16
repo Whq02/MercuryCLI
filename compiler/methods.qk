@@ -58,6 +58,14 @@ function door(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int,
       return apply(t, b, s, id, op, [typekey.STRING], builtin.PRINT, typekey.VOID)
     case "screen.error":
       return apply(t, b, s, id, op, [typekey.STRING], builtin.ERROR, typekey.VOID)
+    case "network.open":
+      return apply(t, b, s, id, op, [typekey.STRING, typekey.INT, typekey.INT], builtin.OPEN, typekey.INT)
+    case "network.send":
+      return apply(t, b, s, id, op, [typekey.INT, typekey.list(typekey.INT)], builtin.SEND, typekey.INT)
+    case "network.receive":
+      return apply(t, b, s, id, op, [typekey.INT, typekey.INT, typekey.INT], builtin.RECEIVE, typekey.list(typekey.INT))
+    case "network.close":
+      return apply(t, b, s, id, op, [typekey.INT], builtin.CLOSE, typekey.VOID)
     case "clock.now":
       return apply(t, b, s, id, op, [], builtin.NOW, typekey.INT)
     case "clock.sleep":

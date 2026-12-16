@@ -9,9 +9,9 @@ const HEAD = 1
 const ASK = 2
 const ANSWER = 3
 const LOST = 4
-const KNOWN = 0x987e
-const WORD = 0x1040
-const SCALAR = 0x800
+const KNOWN = 0x9ffe
+const WORD = 0x1740
+const SCALAR = 0xd80
 const QUIET = 0x1842
 
 function begin(h: int, args: int, program: int): int {
@@ -69,14 +69,19 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
   }
   const j = load(h + STATE)
   const first = marks(WORD, operation) != 0 ? rt_heap.box(h, a) : a
-  const size = 40 + span(first) + span(b)
+  const second = argumentsFor(h, operation, b)
+  const size = 40 + span(first) + span(second)
   const ask = rt_heap.alloc(h, size)
   store(ask, size + ASK)
   store(ask + 16, task)
   store(ask + 24, operation)
-  put(put(ask + 32, first), b)
+  put(put(ask + 32, first), second)
   const past = take(j)
   if (past == 0) {
+    if (operation >= 8 && operation <= 10 && rt_handles.find(h, a) == rt_handles.RETIRED) {
+      rt_job.interrupt(h, operation)
+      return 0
+    }
     append(j, ask, size, 1 - marks(QUIET, operation))
     const result = rt_door.perform(h, operation, a, b)
     const kept = (result < 0 || marks(SCALAR, operation) != 0) ? rt_heap.box(h, result) : result
@@ -93,7 +98,12 @@ function call(h: int, task: int, operation: int, a: int, b: int): int {
   const after = take(j)
   if (after != 0 && (load(after) & 7) == ANSWER) {
     const end = after + ((load(after) >> 3) << 3) - 8
-    return (load(after + 16) == 3 && end - after >= 32) ? load(after + 24) : get(h, after + 16, end)
+    const word = load(after + 16) == 3 && end - after >= 32
+    const result = word ? load(after + 24) : get(h, after + 16, end)
+    if (operation == 7 && result >= 0 && rt_handles.retire(h, result) != 0) {
+      return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+    }
+    return result
   }
   if (after == 0) {
     const lost = rt_heap.alloc(h, 24)
@@ -238,4 +248,16 @@ function damaged(): int {
 function stop(first: int, second: int, third: int, size: int): int {
   rt_fail.say(first, second, third, size)
   return rt_os.leave(70)
+}
+
+function argumentsFor(h: int, operation: int, value: int): int {
+  if (operation != 7 && operation != 9) {
+    return value
+  }
+  const pair = rt_list.make(h, 0, 2)
+  store(pair + layout.LENGTH, 2)
+  const data = load(pair + layout.DATA)
+  store(data, load(value))
+  store(data + 8, load(value + 8))
+  return pair
 }

@@ -1,0 +1,234 @@
+const PORT = 53
+const REPLY = 272
+const TARGET = 784
+const OWNER = 1040
+const AREA = 1296
+const DATAGRAM = 512
+const STRAY = -1
+const NOT_FOUND = -2
+const BROKEN = -5
+const SILENT = -11
+const INVALID = -22
+const NO_ADDRESS = -61
+const MALFORMED = -74
+const TRUNCATED = -90
+const EXPIRED = -110
+
+function question(name: int, size: int, out: int): int {
+  if (size > 253) {
+    return INVALID
+  }
+  let mark = 12
+  let run = 0
+  let labels = 0
+  for (let i = 0; i <= size; i += 1) {
+    const c = i < size ? load8(name + i) : 46
+    if (c != 46 && fits(c)) {
+      store8(out + mark + 1 + run, c)
+      run += 1
+    } else if (c != 46 || run == 0 || run > 63) {
+      return INVALID
+    } else {
+      store8(out + mark, run)
+      mark += run + 1
+      run = 0
+      labels += 1
+    }
+  }
+  if (labels < 2) {
+    return NOT_FOUND
+  }
+  store8(out + 2, 1)
+  store8(out + 5, 1)
+  store8(out + mark + 2, 1)
+  store8(out + mark + 4, 1)
+  return mark + 5
+}
+
+function fits(c: int): bool {
+  return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95
+}
+
+function ask(h: int, server: int, area: int, length: int, timeout: int): int {
+  const fd = rt_os.datagram(h, server, PORT)
+  if (fd < 0) {
+    return fd
+  }
+  const result = exchange(h, fd, area, length, timeout)
+  rt_os.netClose(fd)
+  return result
+}
+
+function exchange(h: int, fd: int, area: int, length: int, timeout: int): int {
+  const seeded = rt_os.randomFill(area, 2)
+  const sent = seeded < 0 ? seeded : rt_os.netSend(fd, area, length)
+  if (sent != length) {
+    return sent < 0 ? sent : BROKEN
+  }
+  const end = rt_os.now(h) + timeout
+  let verdict = STRAY
+  while (verdict == STRAY) {
+    const left = end - rt_os.now(h)
+    if (left <= 0) {
+      return EXPIRED
+    }
+    const got = rt_os.netRead(h, fd, area + REPLY, DATAGRAM, left < timeout ? left : timeout)
+    if (got < 0) {
+      return got
+    }
+    verdict = answer(area, length, got)
+  }
+  return verdict
+}
+
+function answer(area: int, length: int, size: int): int {
+  const reply = area + REPLY
+  const flags = pair(reply + 2)
+  if (size < length || pair(reply) != pair(area) || (flags & 0xf800) != 0x8000 || pair(reply + 4) != 1 || !alike(reply + 12, area + 12, length - 12)) {
+    return STRAY
+  }
+  if ((flags & 0x200) != 0) {
+    return TRUNCATED
+  }
+  const code = flags & 15
+  if (code == 3) {
+    return NOT_FOUND
+  }
+  if (code != 0) {
+    return BROKEN
+  }
+  return follow(area, size, length, pair(reply + 6))
+}
+
+function follow(area: int, size: int, start: int, count: int): int {
+  const reply = area + REPLY
+  const target = area + TARGET
+  const owner = area + OWNER
+  let width = decode(reply, size, 12, target)
+  let at = start
+  for (let i = 0; i < count; i += 1) {
+    const seen = decode(reply, size, at, owner)
+    const fields = skip(reply, size, at)
+    if (width < 0 || seen < 0 || fields < 0 || fields + 10 > size) {
+      return MALFORMED
+    }
+    const data = fields + 10
+    const extent = pair(reply + fields + 8)
+    if (data + extent > size) {
+      return MALFORMED
+    }
+    if (pair(reply + fields + 2) == 1 && seen == width && rt_bytes.compare(owner, target, width) == 0) {
+      const kind = pair(reply + fields)
+      if (kind == 1 && extent == 4) {
+        return load8(reply + data) | load8(reply + data + 1) << 8 | load8(reply + data + 2) << 16 | load8(reply + data + 3) << 24
+      }
+      if (kind == 5) {
+        width = skip(reply, size, data) == data + extent ? decode(reply, size, data, target) : -1
+      }
+    }
+    at = data + extent
+  }
+  return width < 0 ? MALFORMED : NO_ADDRESS
+}
+
+function decode(message: int, size: int, start: int, out: int): int {
+  let at = start
+  let floor = start
+  let width = 0
+  while (at < size) {
+    const label = load8(message + at)
+    if (label >= 0xc0) {
+      const jump = at + 1 < size ? (label & 0x3f) << 8 | load8(message + at + 1) : floor
+      if (jump >= floor) {
+        return -1
+      }
+      floor = jump
+      at = jump
+    } else if (label >= 0x40 || width + label >= 255 || at + label >= size) {
+      return -1
+    } else {
+      store8(out + width, label)
+      for (let k = 1; k <= label; k += 1) {
+        store8(out + width + k, lower(load8(message + at + k)))
+      }
+      width += label + 1
+      if (label == 0) {
+        return width
+      }
+      at += label + 1
+    }
+  }
+  return -1
+}
+
+function skip(message: int, size: int, start: int): int {
+  let at = start
+  while (at < size) {
+    const label = load8(message + at)
+    if (label == 0) {
+      return at + 1
+    }
+    if (label >= 0xc0) {
+      return at + 2 <= size ? at + 2 : -1
+    }
+    if (label >= 0x40) {
+      return -1
+    }
+    at += label + 1
+  }
+  return -1
+}
+
+function pair(ptr: int): int {
+  return load8(ptr) << 8 | load8(ptr + 1)
+}
+
+function lower(c: int): int {
+  return c >= 65 && c <= 90 ? c + 32 : c
+}
+
+function alike(a: int, b: int, size: int): bool {
+  for (let i = 0; i < size; i += 1) {
+    if (lower(load8(a + i)) != lower(load8(b + i))) {
+      return false
+    }
+  }
+  return true
+}
+
+function lookup(h: int, host: int, limit: int): int {
+  const end = rt_os.now(h) + limit
+  const name = host + layout.TEXT
+  const whole = load(host + layout.LENGTH)
+  const size = whole > 1 && load8(name + whole - 1) == 46 ? whole - 1 : whole
+  const numeric = rt_resolv.address(name, name + size)
+  if (numeric >= 0) {
+    return numeric
+  }
+  const listed = rt_resolv.host(h, name, name + size)
+  if (listed >= 0) {
+    return listed
+  }
+  const area = rt_heap.alloc(h, AREA)
+  const length = question(name, size, area)
+  if (length < 0) {
+    return length
+  }
+  const settings = rt_resolv.read(h)
+  const count = load(settings)
+  const timeout = load(settings + 32) * 1000
+  const tries = count * load(settings + 40)
+  let last = SILENT
+  for (let k = 0; k < tries; k += 1) {
+    const left = end - rt_os.now(h)
+    if (left <= 0) {
+      return EXPIRED
+    }
+    const result = ask(h, load(settings + 8 + 8 * (k % count)), area, length, left < timeout ? left : timeout)
+    if (result >= 0 || result == NOT_FOUND || result == NO_ADDRESS) {
+      return result
+    }
+    last = result == EXPIRED ? SILENT : result
+  }
+  return end - rt_os.now(h) <= 0 ? EXPIRED : last
+}

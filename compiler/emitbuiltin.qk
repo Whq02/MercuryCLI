@@ -81,6 +81,14 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       door(t, b, p, id, 5)
     case builtin.RANDOM:
       door(t, b, p, id, 6)
+    case builtin.OPEN:
+      door(t, b, p, id, 7)
+    case builtin.SEND:
+      door(t, b, p, id, 8)
+    case builtin.RECEIVE:
+      door(t, b, p, id, 9)
+    case builtin.CLOSE:
+      door(t, b, p, id, 10)
     case builtin.NOW:
       door(t, b, p, id, 11)
     case builtin.SLEEP:
@@ -105,14 +113,47 @@ function operands(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int)
 }
 
 function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, op: int) {
+  const args = ast.callArguments(t, id)
+  const raiser = needs.raiser(b.byNode[id].target)
+  const subject = raiser == "" ? -1 : ilist.temp(p)
+  const limit = args.length == 3 ? ilist.temp(p) : -1
+  const handler = p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1
   ilist.heap(p)
   ilist.number(p, op)
-  operands(t, b, p, id)
-  for (let i = ast.callArguments(t, id).length; i < 2; i += 1) {
+  for (let i = 0; i < args.length; i += 1) {
+    if (i == 1 && limit >= 0) {
+      ilist.heap(p)
+    }
+    emitexpr.value(t, b, p, args[i])
+    if (i == 0 && subject >= 0) {
+      ilist.dup(p)
+      ilist.save(p, subject)
+    }
+  }
+  if (limit >= 0) {
+    ilist.dup(p)
+    ilist.save(p, limit)
+    runtime(p, "rt_door", "pair", 3)
+  }
+  for (let i = args.length; i < 2; i += 1) {
     ilist.number(p, 0)
   }
   runtime(p, "rt_door", "call", 4)
-  ilist.check(p, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
+  ilist.check(p, handler)
+  if (subject >= 0) {
+    const done = ilist.label(p)
+    ilist.dup(p)
+    ilist.number(p, 0)
+    ilist.binary(p, "<")
+    ilist.zero(p, done)
+    ilist.load(p, subject)
+    if (limit >= 0) {
+      ilist.load(p, limit)
+    }
+    ilist.call(p, raiser, limit >= 0 ? 3 : 2)
+    ilist.check(p, handler)
+    ilist.here(p, done)
+  }
 }
 
 function runtime(mut p: schema.Piece, module: string, name: string, argc: int) {

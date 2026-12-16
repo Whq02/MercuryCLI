@@ -1,3 +1,13 @@
+const WSA_STARTUP = 15
+const SOCKET = 18
+const IOCTL_SOCKET = 19
+const CONNECT = 20
+const SELECT = 21
+const SEND = 22
+const RECV = 23
+const CLOSE_SOCKET = 24
+const SET_SOCK_OPT = 25
+const GET_SOCK_OPT = 26
 const GET_SYSTEM_TIME = 28
 const SLEEP = 32
 const VIRTUAL_ALLOC = 0
@@ -153,4 +163,113 @@ function now(h: int): int {
 function pause(h: int, ms: int): int {
   syscall(SLEEP, ms, 0, 0, 0, 0, 0)
   return now(h)
+}
+
+function netOpen(h: int, host: int, port: int, limit: int): int {
+  const begun = now(h)
+  const up = startup(h)
+  if (up != 0) {
+    return up
+  }
+  const at = host + layout.TEXT
+  const address = rt_resolv.address(at, at + load(host + layout.LENGTH))
+  if (address < 0) {
+    return -10022
+  }
+  const hints = rt_heap.alloc(h, 8)
+  const left = begun + limit - now(h)
+  if (left <= 0) {
+    return -110
+  }
+  const s = opened(h, 1, address, port, left)
+  if (s < 0) {
+    return s
+  }
+  store(hints, limit)
+  const bounded = moved(syscall(SET_SOCK_OPT, s, 0xffff, 0x1005, hints, 4, 0))
+  if (bounded < 0) {
+    syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
+    return bounded
+  }
+  return s
+}
+
+function netSend(fd: int, ptr: int, size: int): int {
+  return moved(syscall(SEND, fd, ptr, size, 0, 0, 0))
+}
+
+function netRead(h: int, fd: int, ptr: int, size: int, limit: int): int {
+  const waited = ready(h, fd, limit, 0)
+  if (waited < 0) {
+    return waited
+  }
+  return moved(syscall(RECV, fd, ptr, size, 0, 0, 0))
+}
+
+function netClose(fd: int): int {
+  return moved(syscall(CLOSE_SOCKET, fd, 0, 0, 0, 0, 0))
+}
+
+function datagram(h: int, address: int, port: int): int {
+  const up = startup(h)
+  if (up != 0) {
+    return up
+  }
+  return opened(h, 2, address, port, 0)
+}
+
+function startup(h: int): int {
+  return -(syscall(WSA_STARTUP, 0x202, rt_heap.alloc(h, 408), 0, 0, 0, 0) & 0xffffffff)
+}
+
+function opened(h: int, kind: int, address: int, port: int, wait: int): int {
+  const s = syscall(SOCKET, 2, kind, 0, 0, 0, 0)
+  if (s == -1) {
+    return failure()
+  }
+  const target = rt_heap.alloc(h, 24)
+  store(target, 2 | (port >> 8 & 255) << 16 | (port & 255) << 24 | (address & 0xffffffff) << 32)
+  const done = kind == 1 ? linked(h, s, target, wait) : moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
+  if (done < 0) {
+    syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
+    return done
+  }
+  return s
+}
+
+function linked(h: int, s: int, target: int, wait: int): int {
+  store(target + 16, 1)
+  const mode = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, target + 16, 0, 0, 0))
+  if (mode < 0) {
+    return mode
+  }
+  const started = moved(syscall(CONNECT, s, target, 16, 0, 0, 0))
+  if (started < 0 && started != -10035) {
+    return started
+  }
+  const waited = ready(h, s, wait, 1)
+  if (waited < 0) {
+    return waited
+  }
+  store(target + 16, 0)
+  return moved(syscall(IOCTL_SOCKET, s, 0x8004667e, target + 16, 0, 0, 0))
+}
+
+function ready(h: int, s: int, wait: int, connecting: int): int {
+  const sets = rt_heap.alloc(h, 48)
+  store(sets, 1)
+  store(sets + 8, s)
+  store(sets + 16, 1)
+  store(sets + 24, s)
+  store(sets + 32, wait / 1000 | wait % 1000 * 1000 << 32)
+  const n = moved(syscall(SELECT, 0, (1 - connecting) * sets, connecting * sets, connecting * (sets + 16), sets + 32, 0))
+  if (n == 0) {
+    return -110
+  }
+  if (n < 0 || connecting == 0 || (load(sets + 16) & 0xffffffff) == 0) {
+    return n
+  }
+  store(sets + 40, 4 << 32)
+  syscall(GET_SOCK_OPT, s, 0xffff, 0x1007, sets + 40, sets + 44, 0)
+  return -(load(sets + 40) & 0xffffffff)
 }

@@ -1,0 +1,23 @@
+type TimedOut = { ms: int }
+
+type Unreachable = { host: string }
+
+type Closed = { fd: int }
+
+function opening(word: int, host: string, ms: int): int fails TimedOut | Unreachable {
+  if (word == -110) {
+    fail TimedOut { ms }
+  }
+  fail Unreachable { host }
+}
+
+function reading(word: int, fd: int, ms: int): int fails TimedOut | Closed {
+  if (word == -110) {
+    fail TimedOut { ms }
+  }
+  fail Closed { fd }
+}
+
+function sending(word: int, fd: int): int fails Closed {
+  fail Closed { fd }
+}

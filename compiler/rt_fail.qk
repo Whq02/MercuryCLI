@@ -24,6 +24,8 @@ function stop(reason: int): int {
     say(0x20676e697373696d, 0xa646c656966, 0, 14)
   } else if (reason == 7) {
     say(0x75206d6f646e6172, 0x62616c696176616e, 0xa656c, 19)
+  } else if (reason == 8) {
+    say(0x2065766965636572, 0x6f6c65622078616d, 0xa312077, 20)
   }
   return rt_os.leave(70)
 }

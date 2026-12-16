@@ -1,0 +1,67 @@
+const CHUNK = 65536
+const LONGEST = 0x7fffffff
+
+function open(h: int, host: int, port: int, limit: int): int {
+  const size = load(host + layout.LENGTH)
+  if (port < 1 || port > 65535 || size == 0 || rt_bytes.strlen(host + layout.TEXT) != size) {
+    return -22
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const fd = rt_os.netOpen(h, host, port, limit < LONGEST ? limit : LONGEST)
+  return fd < 0 ? fd : rt_handles.issue(h, fd)
+}
+
+function send(h: int, fd: int, bytes: int): int {
+  const native = rt_handles.find(h, fd)
+  if (native < 0) {
+    return native
+  }
+  const size = load(bytes + layout.LENGTH)
+  const words = load(bytes + layout.DATA)
+  const raw = rt_heap.alloc(h, size)
+  for (let i = 0; i < size; i += 1) {
+    store8(raw + i, load(words + 8 * i))
+  }
+  let done = 0
+  while (done < size) {
+    const sent = rt_os.netSend(native, raw + done, size - done < CHUNK ? size - done : CHUNK)
+    if (sent <= 0) {
+      return sent == 0 ? -9 : sent
+    }
+    done += sent
+  }
+  return size
+}
+
+function receive(h: int, fd: int, max: int, limit: int): int {
+  if (max < 1) {
+    return rt_fail.stop(8)
+  }
+  const native = rt_handles.find(h, fd)
+  if (native < 0) {
+    return native
+  }
+  if (limit < 1) {
+    return -110
+  }
+  const room = max < CHUNK ? max : CHUNK
+  const raw = rt_heap.alloc(h, room)
+  const got = rt_os.netRead(h, native, raw, room, limit < LONGEST ? limit : LONGEST)
+  if (got < 0) {
+    return got
+  }
+  const list = rt_list.make(h, 0, got)
+  const words = load(list + layout.DATA)
+  for (let i = 0; i < got; i += 1) {
+    store(words + 8 * i, load8(raw + i))
+  }
+  store(list + layout.LENGTH, got)
+  return list
+}
+
+function close(h: int, fd: int): int {
+  const native = rt_handles.release(h, fd)
+  return native < 0 ? native : rt_os.netClose(native)
+}
