@@ -90,7 +90,9 @@ type Program = { functions: Piece[], shapes: Shape[], scheduled: bool }
 type Patch = { kind: int, at: int, target: int }
 
 type Code = {
-  bytes: int[],
+  words: int[],
+  size: int,
+  stage: int[],
   data: int[],
   texts: string[],
   extent: int,
@@ -105,7 +107,7 @@ type Code = {
   error: string
 }
 
-type Image = { bytes: int[], error: string }
+type Image = { words: int[], size: int, error: string }
 
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 

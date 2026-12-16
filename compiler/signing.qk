@@ -8,8 +8,7 @@ function size(limit: int): int {
   return 109 + NAME.length + 32 * pages(limit)
 }
 
-function blob(image: int[]): int[] {
-  const limit = image.length
+function blob(image: int[], limit: int): int[] {
   let hashes: int[] = []
   for (let page = 0; page < pages(limit); page += 1) {
     const end = page * 4096 + 4096

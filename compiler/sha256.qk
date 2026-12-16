@@ -11,17 +11,67 @@ function hash(data: int[], start: int, end: int): int[] {
   ]
   let state = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
   const at = end - (end - start) % 64
-  layout.sha256Blocks(state, k, data, start, at)
-  let tail = data.slice(at, end)
+  blocks(state, k, data, start, at)
+  let tail = data.slice(at >> 2, end >> 2)
   tail.push(0x80)
-  while (tail.length % 64 != 56) {
+  while (tail.length % 16 != 14) {
     tail.push(0)
   }
-  bytebuf.be64(tail, (end - start) * 8)
-  layout.sha256Blocks(state, k, tail, 0, tail.length)
+  tail.push(turned((end - start) >> 29))
+  tail.push(turned((end - start) << 3))
+  blocks(state, k, tail, 0, tail.length * 4)
   let out: int[] = []
   for (const v of state) {
     bytebuf.be32(out, v)
   }
   return out
+}
+
+function turned(x: int): int {
+  return ((x & 255) << 24) | (((x >> 8) & 255) << 16) | (((x >> 16) & 255) << 8) | ((x >> 24) & 255)
+}
+
+function blocks(mut state: int[], k: int[], src: int[], start: int, end: int) {
+  let w = k.slice(0, 64)
+  for (let at = start; at < end; at += 64) {
+    let a = state[0] & 0xffffffff
+    let b = state[1] & 0xffffffff
+    let c = state[2] & 0xffffffff
+    let d = state[3] & 0xffffffff
+    let e = state[4] & 0xffffffff
+    let f = state[5] & 0xffffffff
+    let g = state[6] & 0xffffffff
+    let h = state[7] & 0xffffffff
+    let x = 0
+    let y = 0
+    for (let r = 0; r < 64; r += 1) {
+      if (r < 16) {
+        x = src[(at >> 2) + r]
+        w[r] = ((x & 255) << 24) | (((x >> 8) & 255) << 16) | (((x >> 16) & 255) << 8) | ((x >> 24) & 255)
+      } else {
+        x = w[r - 2]
+        y = w[r - 15]
+        w[r] = (w[r - 16] + (((x * 0x100000001) >> 17) ^ ((x * 0x100000001) >> 19) ^ (x >> 10)) + w[r - 7] + (((y * 0x100000001) >> 7) ^ ((y * 0x100000001) >> 18) ^ (y >> 3))) & 0xffffffff
+      }
+      x = e | (e << 32)
+      y = h + ((x >> 6) ^ (x >> 11) ^ (x >> 25)) + (g ^ (e & (f ^ g))) + k[r] + w[r]
+      x = a | (a << 32)
+      h = g
+      g = f
+      f = e
+      e = (d + y) & 0xffffffff
+      d = c
+      c = b
+      b = a
+      a = (y + ((x >> 2) ^ (x >> 13) ^ (x >> 22)) + ((b & c) | (d & (b | c)))) & 0xffffffff
+    }
+    state[0] = (state[0] + a) & 0xffffffff
+    state[1] = (state[1] + b) & 0xffffffff
+    state[2] = (state[2] + c) & 0xffffffff
+    state[3] = (state[3] + d) & 0xffffffff
+    state[4] = (state[4] + e) & 0xffffffff
+    state[5] = (state[5] + f) & 0xffffffff
+    state[6] = (state[6] + g) & 0xffffffff
+    state[7] = (state[7] + h) & 0xffffffff
+  }
 }

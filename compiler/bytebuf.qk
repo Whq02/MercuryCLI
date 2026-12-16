@@ -49,7 +49,7 @@ function front(mut a: schema.Code, head: int[], size: int): string {
     return `a header of ${head.length} bytes passes the ${size} reserved before the code`
   }
   for (let i = 0; i < head.length; i += 1) {
-    a.bytes[i] = head[i]
+    bytebuf.set(a, i, head[i])
   }
   return ""
 }
@@ -62,4 +62,65 @@ function append(mut out: int[], data: int[]) {
 
 function align(n: int, size: int): int {
   return ((n + size - 1) / size) * size
+}
+
+function byte(mut a: schema.Code, value: int) {
+  const k = a.size & 3
+  if (k == 0) {
+    a.words.push(value & 255)
+  } else {
+    a.words[a.size >> 2] = a.words[a.size >> 2] | ((value & 255) << (8 * k))
+  }
+  a.size += 1
+}
+
+function at(a: schema.Code, i: int): int {
+  return (a.words[i >> 2] >> (8 * (i & 3))) & 255
+}
+
+function set(mut a: schema.Code, i: int, value: int) {
+  const k = 8 * (i & 3)
+  a.words[i >> 2] = (a.words[i >> 2] & (0xffffffff ^ (255 << k))) | ((value & 255) << k)
+}
+
+function run(mut a: schema.Code, data: int[]) {
+  let i = 0
+  while (i < data.length && (a.size & 3) != 0) {
+    byte(a, data[i])
+    i += 1
+  }
+  const from = i
+  while (i + 4 <= data.length) {
+    a.words.push((data[i] & 255) | ((data[i + 1] & 255) << 8) | ((data[i + 2] & 255) << 16) | ((data[i + 3] & 255) << 24))
+    i += 4
+  }
+  a.size += i - from
+  while (i < data.length) {
+    byte(a, data[i])
+    i += 1
+  }
+}
+
+function flush(mut a: schema.Code) {
+  const data = a.stage
+  a.stage = []
+  run(a, data)
+}
+
+function bytes(words: int[], size: int): int[] {
+  let out: int[] = []
+  let i = 0
+  while (i + 4 <= size) {
+    const w = words[i >> 2]
+    out.push(w & 255)
+    out.push((w >> 8) & 255)
+    out.push((w >> 16) & 255)
+    out.push(w >> 24)
+    i += 4
+  }
+  while (i < size) {
+    out.push((words[i >> 2] >> (8 * (i & 3))) & 255)
+    i += 1
+  }
+  return out
 }

@@ -55,7 +55,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
 
 function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[]) {
   assembly.enter(a, p.name, p.labels)
-  if (target.system == "macos" && p.name == "layout.sha256Blocks" && p.argc == 5) { sha256Blocks(a) }
+  if (target.system == "macos" && p.name == "sha256.blocks" && p.argc == 5) { sha256Blocks(a) }
   let s: Stack = { items: [], modes: [], homes: [], kept: 0, made: 0, argc: p.argc, frame: 0, depth: 0, clears: a.checked.has("") || a.checked.has(p.name), exit: -1, live: true, sites: [], spots: [] }
   for (let k = 0; k < p.slots; k += 1) { s.homes.push(0) }
   let limit = 17
@@ -94,7 +94,7 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
           hold(s, VALUE, s.homes[n], 0, 0)
         } else {
           slot(a, 0xf9400000, claim(a, s), home(s, n))
-          s.made = a.bytes.length
+          s.made = a.size
         }
       case opcode.CONST: hold(s, NUMBER, 0, 0, (op & 128) != 0 ? p.wide[n] : n)
       case opcode.CALL:
@@ -241,16 +241,16 @@ function dest(mut a: schema.Code, mut s: Stack, first: int, second: int): int {
 function result(mut a: schema.Code, mut s: Stack, first: int, second: int, code: int) {
   const d = dest(a, s, first, second)
   word(a, code | d)
-  s.made = a.bytes.length
+  s.made = a.size
   hold(s, VALUE, d, 0, 0)
 }
 
 function assign(mut a: schema.Code, mut s: Stack, reg: int) {
   const item = take(a, s, 0)
   if (((busy(s) >> reg) & 1) != 0) { flush(a, s) }
-  const at = a.bytes.length - 4
-  if (item.kind == VALUE && item.r < 8 && s.made == at + 4 && (a.bytes[at] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
-    a.bytes[at] = a.bytes[at] + reg - item.r
+  const at = a.size - 4
+  if (item.kind == VALUE && item.r < 8 && s.made == at + 4 && (a.words[at >> 2] & 31) == item.r && ((busy(s) >> item.r) & 1) == 0) {
+    a.words[at >> 2] = a.words[at >> 2] + reg - item.r
     s.made = 0
   } else {
     place(a, item, reg)
@@ -732,7 +732,7 @@ function call(mut a: schema.Code, name: string) {
 }
 
 function fixup(mut a: schema.Code, kind: int, label: int, base: int) {
-  assembly.patch(a, kind, a.bytes.length, label)
+  assembly.patch(a, kind, a.size, label)
   word(a, base)
 }
 
@@ -798,10 +798,8 @@ function pop(mut a: schema.Code, reg: int) {
 }
 
 function word(mut a: schema.Code, value: int) {
-  a.bytes.push(value & 255)
-  a.bytes.push((value >> 8) & 255)
-  a.bytes.push((value >> 16) & 255)
-  a.bytes.push((value >> 24) & 255)
+  a.words.push(value & 0xffffffff)
+  a.size += 4
 }
 
 function span(mut a: schema.Code, piece: elf.Span, data: int, send: int, next: int) {
@@ -848,7 +846,7 @@ function sha256Blocks(mut a: schema.Code) {
   fixup(a, assembly.BRANCH19, scalar, 0xb5000005)
   for (let i = 0; i < 3; i += 1) {
     word(a, 0xf9400005 | ((layout.LENGTH >> 3) << 10) | (i << 5))
-    word(a, i == 0 ? 0xf10020bf : i == 1 ? 0xf10100bf : 0xeb0400bf)
+    word(a, i == 0 ? 0xf10020bf : i == 1 ? 0xf10100bf : 0xeb4408bf)
     fixup(a, assembly.BRANCH19, scalar, 0x54000003)
     word(a, 0xf9400000 | ((layout.DATA >> 3) << 10) | (i << 5) | i)
   }
@@ -857,7 +855,9 @@ function sha256Blocks(mut a: schema.Code) {
   word(a, 0xcb030084)
   word(a, 0xf240149f)
   fixup(a, assembly.BRANCH19, scalar, 0x54000001)
-  word(a, 0x8b030c42)
+  word(a, 0xf240047f)
+  fixup(a, assembly.BRANCH19, scalar, 0x54000001)
+  word(a, 0x8b030442)
   word(a, 0x91008005)
   word(a, 0x4c408800)
   word(a, 0x4c4088a1)
@@ -866,10 +866,8 @@ function sha256Blocks(mut a: schema.Code) {
   word(a, 0x4ea11c23)
   word(a, 0xaa0103e6)
   for (let i = 4; i < 8; i += 1) {
-    word(a, 0x4cdf0050)
-    word(a, 0x4cdf0054)
-    word(a, 0x4e141a00 | i)
-    word(a, 0x6e200800 | (i << 5) | i)
+    word(a, 0x4cdf8850)
+    word(a, 0x6e200a00 | i)
   }
   for (let i = 0; i < 16; i += 1) {
     const r = 4 + (i & 3)

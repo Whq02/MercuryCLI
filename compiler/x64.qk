@@ -50,10 +50,11 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
 }
 
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
-  const start = a.bytes.length
+  const start = (a.size + a.stage.length)
   const patches = a.patches.length
   const s = body(a, f, target)
   x64jump.shorten(a, s, start, patches)
+  bytebuf.flush(a)
   for (const spec of s.stubs) {
     specs.push(spec)
   }
@@ -83,15 +84,15 @@ function mark(mut a: schema.Code, mut s: Stack, label: int) {
 }
 
 function branch(mut a: schema.Code, mut s: Stack, cc: int, label: int) {
-  s.jumps.push(a.bytes.length)
+  s.jumps.push((a.size + a.stage.length))
   s.targets.push(label)
   rel(a, cc < 0 ? [0xe9] : [0x0f, 0x80 + cc], label)
 }
 
 function hop(mut a: schema.Code, mut s: Stack, at: int) {
-  a.bytes[at - 1] = a.bytes.length - at
+  a.stage[at - 1 - a.size] = (a.size + a.stage.length) - at
   s.hops.push(at - 1)
-  s.lands.push(a.bytes.length)
+  s.lands.push((a.size + a.stage.length))
 }
 
 function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target: schema.Target): int {
@@ -384,7 +385,7 @@ function operate(mut a: schema.Code, digit: int, x: Cell, y: Cell) {
   if (digit > 8) {
     if ((y.n & 63) != 0) {
       form(a, [0xc1], digit - 8, x)
-      a.bytes.push(y.n & 63)
+      a.stage.push(y.n & 63)
     }
   } else if (y.kind == IMM) {
     immediate(a, 0x83, digit, x, y.n)
@@ -489,7 +490,7 @@ function leave(mut a: schema.Code, mut s: Stack, r: int, code: int[]) {
 
 function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) {
   out(a, [0x48, 0x85, 0xd2, 0x74, 0])
-  const at = a.bytes.length
+  const at = (a.size + a.stage.length)
   if (handler < 0) {
     out(a, [0xc9, 0xc3])
   } else {
@@ -637,12 +638,12 @@ function constant(mut a: schema.Code, r: int, value: int) {
 
 function rel(mut a: schema.Code, code: int[], label: int) {
   out(a, code)
-  assembly.patch(a, assembly.REL32, a.bytes.length, label)
+  assembly.patch(a, assembly.REL32, (a.size + a.stage.length), label)
   out(a, [0, 0, 0, 0])
 }
 
 function move(mut a: schema.Code, code: int[], reg: int, base: int, disp: int) {
-  a.bytes.push(0x48 + ((reg >> 3) << 2) + (base >> 3))
+  a.stage.push(0x48 + ((reg >> 3) << 2) + (base >> 3))
   out(a, code)
   memory(a, reg, base, disp)
 }
@@ -658,9 +659,9 @@ function access(mut a: schema.Code, byte: bool, code: int[], reg: int, at: Cell)
 }
 
 function pair(mut a: schema.Code, code: int[], reg: int, rm: int) {
-  a.bytes.push(0x48 + ((reg >> 3) << 2) + (rm >> 3))
+  a.stage.push(0x48 + ((reg >> 3) << 2) + (rm >> 3))
   out(a, code)
-  a.bytes.push(0xc0 + (reg & 7) * 8 + (rm & 7))
+  a.stage.push(0xc0 + (reg & 7) * 8 + (rm & 7))
 }
 
 function form(mut a: schema.Code, code: int[], reg: int, c: Cell) {
@@ -681,9 +682,9 @@ function memory(mut a: schema.Code, reg: int, base: int, disp: int) {
   const low = base & 7
   const near = disp >= -128 && disp < 128
   const mode = disp == 0 && low != 5 ? 0 : near ? 0x40 : 0x80
-  a.bytes.push(mode + (reg & 7) * 8 + low)
+  a.stage.push(mode + (reg & 7) * 8 + low)
   if (low == 4) {
-    a.bytes.push(0x24)
+    a.stage.push(0x24)
   }
   imm(a, disp, mode == 0x40 ? 1 : mode == 0x80 ? 4 : 0)
 }
@@ -700,7 +701,7 @@ function slot(f: schema.Piece, n: int): Cell {
 
 function imm(mut a: schema.Code, value: int, size: int) {
   for (let i = 0; i < size; i += 1) {
-    a.bytes.push((value >> (8 * i)) & 255)
+    a.stage.push((value >> (8 * i)) & 255)
   }
 }
 
@@ -710,7 +711,7 @@ function wrong(mut a: schema.Code, message: string) {
 
 function out(mut a: schema.Code, code: int[]) {
   for (const b of code) {
-    a.bytes.push(b)
+    a.stage.push(b)
   }
 }
 

@@ -16,9 +16,9 @@ function rva(at: int): int {
 function write(program: schema.Program, mut a: schema.Code, target: schema.Target): schema.Image {
   const p = plan(program)
   if (p.error != "") {
-    return { bytes: [], error: p.error }
+    return { words: [], size: 0, error: p.error }
   }
-  const size = a.bytes.length - FILE
+  const size = a.size - FILE
   const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, size, 40, 4, target.start, 44, 4, NT, 48, 8, 0x140000000, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, PAGE + bytebuf.align(size, PAGE), 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, size, 260, 4, FILE, 276, 4, 0x60000020]
   let out = p.bytes
   text(out, 0, "MZ")
@@ -28,7 +28,7 @@ function write(program: schema.Program, mut a: schema.Code, target: schema.Targe
     put(out, NT + fields[k], fields[k + 1], fields[k + 2])
   }
   const error = bytebuf.front(a, out, targets.front(target))
-  return { bytes: a.bytes, error: error }
+  return { words: a.words, size: a.size, error: error }
 }
 
 function plan(program: schema.Program): Plan {

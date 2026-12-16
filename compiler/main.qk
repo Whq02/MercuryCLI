@@ -58,7 +58,7 @@ function main(args: string[]): int uses files, screen, clock fails NotFound | De
     times.report(meter)
     return 1
   }
-  files.writeProgram(output, image.bytes)
+  files.writeProgram(output, bytebuf.bytes(image.words, image.size))
   times.mark(meter, "write")
   times.report(meter)
   return 0

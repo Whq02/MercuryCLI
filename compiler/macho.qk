@@ -2,7 +2,7 @@ const PAGE = 16384
 const BASE = 0x100000000
 
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
-  const text = bytebuf.align(a.bytes.length, PAGE)
+  const text = bytebuf.align(a.size, PAGE)
   const signature = signing.size(text)
   let out: int[] = []
   words(out, [0xfeedfacf, 0x0100000c, 0, 2, 9, 496, 0x200085, 0])
@@ -11,7 +11,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   name(out, "__text")
   name(out, "__TEXT")
   bytebuf.u64(out, BASE + target.start)
-  bytebuf.u64(out, a.bytes.length - target.start)
+  bytebuf.u64(out, a.size - target.start)
   words(out, [target.start, 2, 0, 0, 0x80000400, 0, 0, 0])
   segment(out, "__LINKEDIT", 0, BASE + text, bytebuf.align(signature, PAGE), text, signature, 1)
   command(out, 0x80000022, 48, [], "")
@@ -21,13 +21,12 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   command(out, 0x32, 24, [1, 0xd0000, 0xd0000], "")
   command(out, 0x1d, 16, [text, signature], "")
   const error = bytebuf.front(a, out, target.start)
-  while (a.bytes.length < text) {
-    a.bytes.push(0)
+  while (a.size < text) {
+    a.words.push(0)
+    a.size += 4
   }
-  for (const byte of signing.blob(a.bytes)) {
-    a.bytes.push(byte)
-  }
-  return { bytes: a.bytes, error: error }
+  bytebuf.run(a, signing.blob(a.words, a.size))
+  return { words: a.words, size: a.size, error: error }
 }
 
 function words(mut out: int[], values: int[]) {

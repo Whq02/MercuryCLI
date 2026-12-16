@@ -1,6 +1,6 @@
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const arm = target.chip == "arm64"
-  const size = a.bytes.length
+  const size = a.size
   let out: int[] = [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   bytebuf.u16(out, 3)
   bytebuf.u16(out, arm ? 183 : 62)
@@ -24,7 +24,7 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   bytebuf.u64(out, size)
   bytebuf.u64(out, arm ? 65536 : 4096)
   const error = bytebuf.front(a, out, target.start)
-  return { bytes: a.bytes, error: error }
+  return { words: a.words, size: a.size, error: error }
 }
 
 type Span = { fd: int, text: string, line: bool }
@@ -115,9 +115,9 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
     assembly.place(a, send + 2 + i)
     const piece = writes[i]
     for (let j = 0; j < piece.text.length; j += 1) {
-      a.bytes.push(piece.text.charCodeAt(j))
+      a.stage.push(piece.text.charCodeAt(j))
     }
-    if (piece.line) { a.bytes.push(10) }
+    if (piece.line) { a.stage.push(10) }
   }
   assembly.link(a, target)
 }

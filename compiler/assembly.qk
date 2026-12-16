@@ -39,9 +39,9 @@ function begin(program: schema.Program, front: int): schema.Code {
       }
     }
   }
-  let bytes: int[] = []
-  bytebuf.pad(bytes, front)
-  return { bytes: bytes, data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, error: "" }
+  let words: int[] = []
+  bytebuf.pad(words, (front + 3) >> 2)
+  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, error: "" }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
@@ -99,7 +99,7 @@ function place(mut a: schema.Code, label: int) {
   if (a.error == "" && a.labels[label] != -1) {
     a.error = `duplicate label ${name(a, label)}`
   }
-  a.labels[label] = a.bytes.length
+  a.labels[label] = a.size + a.stage.length
 }
 
 function patch(mut a: schema.Code, kind: int, at: int, label: int) {
@@ -107,29 +107,33 @@ function patch(mut a: schema.Code, kind: int, at: int, label: int) {
 }
 
 function link(mut a: schema.Code, target: schema.Target) {
-  while (a.bytes.length % 8 != 0) {
-    a.bytes.push(0)
+  bytebuf.flush(a)
+  while (a.size % 8 != 0) {
+    bytebuf.byte(a, 0)
   }
-  const base = a.bytes.length
+  const base = a.size
   for (const id of a.pooled) {
     a.labels[id] = a.labels[id] + base
   }
-  for (const byte of a.data) {
-    a.bytes.push(byte)
-  }
+  const data = a.data
+  bytebuf.run(a, data)
   for (const text of a.texts) {
-    for (const word of [0, 1, text.length]) {
-      for (let shift = 0; shift < 64; shift += 8) {
-        a.bytes.push((word >> shift) & 255)
-      }
+    for (const word of [0, 0, 1, 0, text.length, 0]) {
+      a.words.push(word)
     }
-    for (let i = 0; i < text.length; i += 1) {
-      a.bytes.push(text.charCodeAt(i))
+    const whole = text.length & -4
+    for (let i = 0; i < whole; i += 4) {
+      a.words.push(text.charCodeAt(i) | (text.charCodeAt(i + 1) << 8) | (text.charCodeAt(i + 2) << 16) | (text.charCodeAt(i + 3) << 24))
     }
-    a.bytes.push(0)
-    while (a.bytes.length % 8 != 0) {
-      a.bytes.push(0)
+    let last = 0
+    for (let i = text.length - 1; i >= whole; i -= 1) {
+      last = (last << 8) | text.charCodeAt(i)
     }
+    a.words.push(last)
+    if ((whole & 4) == 0) {
+      a.words.push(0)
+    }
+    a.size += 24 + ((whole + 11) & -8)
   }
   const shift = target.start - targets.front(target)
   if (target.system == "windows") {
@@ -144,7 +148,7 @@ function link(mut a: schema.Code, target: schema.Target) {
     } else if (p.kind == REL32) {
       put(a, p.at, reach(a, p, to - p.at - 4, 31))
     } else if (p.kind == REL8) {
-      a.bytes[p.at] = reach(a, p, to - p.at - 1, 7) & 255
+      bytebuf.set(a, p.at, reach(a, p, to - p.at - 1, 7) & 255)
     } else if (p.kind == BRANCH26) {
       put(a, p.at, fetch(a, p.at) | (reach(a, p, (to - p.at) >> 2, 25) & 0x3ffffff))
     } else if (p.kind == BRANCH19) {
@@ -165,14 +169,23 @@ function reach(mut a: schema.Code, p: schema.Patch, distance: int, bits: int): i
 }
 
 function fetch(a: schema.Code, at: int): int {
-  return a.bytes[at] | (a.bytes[at + 1] << 8) | (a.bytes[at + 2] << 16) | (a.bytes[at + 3] << 24)
+  const k = 8 * (at & 3)
+  if (k == 0) {
+    return a.words[at >> 2]
+  }
+  return ((a.words[at >> 2] >> k) | (a.words[(at >> 2) + 1] << (32 - k))) & 0xffffffff
 }
 
 function put(mut a: schema.Code, at: int, value: int) {
-  a.bytes[at] = value & 255
-  a.bytes[at + 1] = (value >> 8) & 255
-  a.bytes[at + 2] = (value >> 16) & 255
-  a.bytes[at + 3] = (value >> 24) & 255
+  const k = 8 * (at & 3)
+  const v = value & 0xffffffff
+  if (k == 0) {
+    a.words[at >> 2] = v
+  } else {
+    const low = (1 << k) - 1
+    a.words[at >> 2] = (a.words[at >> 2] & low) | ((v << k) & 0xffffffff)
+    a.words[(at >> 2) + 1] = (a.words[(at >> 2) + 1] & (0xffffffff ^ low)) | (v >> (32 - k))
+  }
 }
 
 function owner(a: schema.Code, at: int): string {
