@@ -7,6 +7,7 @@ const BASE = 32
 const END_TASK = 40
 const END_OPERATION = 48
 const MISSING = 56
+const KINDS = 64
 const SEED = 0x44524f4345525351
 const HEAD = 1
 const ASK = 2
@@ -16,6 +17,10 @@ const NAMED = 5
 const STORED = 1
 const INHERITED = 2
 const TYPED = 3
+const TEXT = 1
+const INTS = 2
+const LISTS = 4
+const NOTHING = 8
 
 function begin(h: int, args: int, program: int): int {
   const count = load(args + layout.LENGTH)
@@ -29,7 +34,7 @@ function begin(h: int, args: int, program: int): int {
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 64)
+    const j = rt_heap.alloc(h, 72)
     store(h + STATE, j)
     store(j + FD, fd)
     store(j + AT, base)
@@ -58,6 +63,7 @@ function begin(h: int, args: int, program: int): int {
       if (count > 2 && !same(past, head, size)) {
         return stop(0x203a64726f636572, 0x726120676e6f7277, 0xa73746e656d7567, 24)
       }
+      store(j + KINDS, table(h))
       return users(h, past)
     }
     if (length == 0 || length >= 16) {
@@ -91,7 +97,7 @@ function call(h: int, task: int, word: int, a: int, b: int): int {
     return 0
   }
   if (found != 0) {
-    const value = (load(found + 16) == 3 && edge(found) - found >= 32) ? load(found + 24) : get(h, found + 16, edge(found))
+    const value = recorded(h, found, word)
     if ((word & layout.ISSUES) != 0 && value > 0 && rt_handles.retire(h, value) != 0) {
       return wrong()
     }
@@ -119,7 +125,65 @@ function pendingEnd(h: int, j: int): int {
 function inspect(h: int, task: int, operation: int, key: int): int {
   pendingEnd(h, load(h + STATE))
   const found = seek(h, task, operation, key, 0, 1)
-  return found > 0 ? get(h, found + 16, edge(found)) : 0
+  return found > 0 ? due(h, found + 16, edge(found), TEXT) : 0
+}
+
+function recorded(h: int, frame: int, word: int): int {
+  const at = frame + 16
+  const end = edge(frame)
+  const scalar = (word & layout.SCALAR) != 0
+  if (load(at) == 3 && end - at == 16) {
+    const result = load(at + 8)
+    return (scalar || result < 0) ? result : rt_codec.damaged()
+  }
+  return scalar ? rt_codec.damaged() : due(h, at, end, rt_list.get(load(load(h + STATE) + KINDS), word & 63))
+}
+
+function due(h: int, at: int, end: int, kinds: int): int {
+  const value = get(h, at, end)
+  return fits(value, kinds) ? value : rt_codec.damaged()
+}
+
+function fits(value: int, kinds: int): bool {
+  if (value == 0) {
+    return (kinds & NOTHING) != 0
+  }
+  const kind = rt_share.kind(value)
+  if (kind == layout.REFS_TAG && (kinds & LISTS) != 0) {
+    for (let i = 0; i < load(value + layout.LENGTH); i += 1) {
+      const item = rt_list.get(value, i)
+      if (item == 0 || rt_share.kind(item) != layout.INTS_TAG) {
+        return false
+      }
+    }
+    return true
+  }
+  return kind == layout.STRING_TAG ? (kinds & TEXT) != 0 : kind == layout.INTS_TAG && (kinds & INTS) != 0
+}
+
+function table(h: int): int {
+  const kinds = rt_list.make(h, 0, 64)
+  for (let i = 0; i < 64; i += 1) {
+    rt_list.push(h, kinds, NOTHING)
+  }
+  for (const row of layout.doors()) {
+    const door = layout.read(row)
+    rt_list.set(kinds, door.operation, given(door))
+  }
+  return kinds
+}
+
+function given(door: layout.Door): int {
+  if (door.then != "" || door.gives == "string") {
+    return TEXT
+  }
+  if (door.gives == "string|null") {
+    return TEXT | NOTHING
+  }
+  if (door.gives == "int[]") {
+    return INTS
+  }
+  return door.gives == "int[][]|null" ? LISTS | NOTHING : NOTHING
 }
 
 function conclude(h: int, value: int): int {
@@ -230,7 +294,7 @@ function named(h: int, source: int, name: int, value: int): int {
 
 function restore(h: int, j: int, frame: int): int {
   const source = load(frame + 16)
-  const name = get(h, frame + 24, edge(frame))
+  const name = due(h, frame + 24, edge(frame), source == TYPED ? NOTHING : TEXT)
   const value = name == 0 ? 0 : source == STORED ? rt_secrets.get(h, name) : source == INHERITED ? rt_secrets.env(h, name) : 0
   if (value <= 0) {
     store(j + MISSING, 1)
@@ -359,7 +423,7 @@ function users(h: int, frame: int): int {
   }
   const list = rt_list.make(h, 1, count)
   for (let i = 0; i < count; i += 1) {
-    const text = get(h, at, end)
+    const text = due(h, at, end, TEXT)
     rt_list.push(h, list, text)
     at += span(text)
   }
