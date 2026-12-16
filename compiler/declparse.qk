@@ -65,7 +65,7 @@ function parameters(mut t: schema.Tree): int {
 function doorList(mut t: schema.Tree): int {
   const at = t.cursor
   let items: int[] = []
-  let going = syntax.eat(t, "needs")
+  let going = syntax.eat(t, "uses") || syntax.eat(t, "needs")
   while (going && t.error == "") {
     const door = syntax.name(t)
     items.push(ast.makeDoor(t, door, t.tokens[door].text))
@@ -170,7 +170,9 @@ function spell(mut t: schema.Tree): string {
     spelling = typekey.list(spelling)
   }
   if (syntax.eat(t, "|")) {
-    syntax.want(t, "none")
+    if (!syntax.eat(t, "none")) {
+      syntax.want(t, "null")
+    }
     spelling = typekey.optional(spelling)
   }
   return spelling
