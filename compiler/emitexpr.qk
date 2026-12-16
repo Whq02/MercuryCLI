@@ -32,12 +32,13 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.swap(p)
     ilist.call(p, "rt_heap.box", 2)
   } else if (convert == builtin.UNBOX) {
-    ilist.call(p, "rt_heap.unbox", 1)
+    raw(p, layout.FIELDS)
   }
 }
 
 function shared(mut p: schema.Piece, ty: string) {
-  if (typekey.heap(ty)) {
+  const kind = typekey.form(typekey.base(ty))
+  if (kind == typekey.LIST || kind == typekey.MAP || kind == typekey.NAMED) {
     ilist.call(p, "rt_share.mark", 1)
   }
 }
@@ -50,23 +51,13 @@ function stringValue(mut p: schema.Piece, text: string) {
 }
 
 function integer(spelling: string): int {
-  let radix = 10
-  let i = 0
-  if (spelling.startsWith("0x")) {
-    radix = 16
-    i = 2
-  }
+  const radix = spelling.startsWith("0x") ? 16 : 10
   let n = 0
-  while (i < spelling.length) {
+  for (let i = radix == 16 ? 2 : 0; i < spelling.length; i += 1) {
     const c = spelling.charCodeAt(i)
-    if (c >= 48 && c <= 57) {
-      n = n * radix + c - 48
-    } else if (c >= 97 && c <= 102) {
-      n = n * radix + c - 87
-    } else if (c >= 65 && c <= 70) {
-      n = n * radix + c - 55
+    if (c != 95) {
+      n = n * radix + (c <= 57 ? c - 48 : (c | 32) - 87)
     }
-    i += 1
   }
   return n
 }
@@ -75,21 +66,14 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   const note = b.byNode[id]
   if (note.target == builtin.LENGTH || note.target == builtin.SIZE) {
     value(t, b, p, ast.memberReceiver(t, id))
-    ilist.number(p, layout.LENGTH)
-    ilist.binary(p, "+")
-    ilist.read(p)
+    raw(p, layout.LENGTH)
     return
   }
   const decl = t.nodes[note.ref].tag
   if (decl == tag.GLOBAL) {
     value(t, b, p, ast.globalValue(t, note.ref))
   } else if (decl == tag.FIELD) {
-    value(t, b, p, ast.memberReceiver(t, id))
-    const key = b.fields.get(t.nodes[id].text)
-    if (key != null) {
-      ilist.number(p, key)
-    }
-    ilist.call(p, "rt_record.get", 2)
+    field(t, b, p, id)
   } else {
     ilist.load(p, b.byNode[note.ref].slot)
     if (decl == tag.MUT_PARAM) {
@@ -98,16 +82,55 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   }
 }
 
+function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = ast.memberReceiver(t, id)
+  const name = t.nodes[id].text
+  value(t, b, p, receiver)
+  const at = position(t, b, b.byNode[receiver].ty, name)
+  if (at >= 0) {
+    raw(p, layout.FIELDS + at * 8)
+    return
+  }
+  const key = b.fields.get(name)
+  if (key != null) {
+    ilist.number(p, key)
+  }
+  ilist.call(p, "rt_record.get", 2)
+}
+
+function position(t: schema.Tree, b: schema.Table, ty: string, name: string): int {
+  const decl = b.symbols.get(ty)
+  if (typekey.form(ty) != typekey.NAMED || decl == null) {
+    return -1
+  }
+  let found = -1
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    const fields = ast.armFields(t, arm)
+    let at = 0
+    while (at < fields.length && t.nodes[fields[at]].text != name) {
+      at += 1
+    }
+    if (at == fields.length || (found >= 0 && at != found)) {
+      return -1
+    }
+    found = at
+  }
+  return found
+}
+
 function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const receiver = ast.indexReceiver(t, id)
-  if (b.byNode[receiver].ty == typekey.STRING) {
+  const text = b.byNode[receiver].ty == typekey.STRING
+  if (text) {
     ilist.heap(p)
-    value(t, b, p, receiver)
-    value(t, b, p, ast.indexOffset(t, id))
-    ilist.call(p, "rt_search.at", 3)
-  } else {
-    value(t, b, p, receiver)
-    value(t, b, p, ast.indexOffset(t, id))
-    ilist.call(p, "rt_list.get", 2)
   }
+  value(t, b, p, receiver)
+  value(t, b, p, ast.indexOffset(t, id))
+  ilist.call(p, text ? "rt_search.at" : "rt_list.get", text ? 3 : 2)
+}
+
+function raw(mut p: schema.Piece, offset: int) {
+  ilist.number(p, offset)
+  ilist.binary(p, "+")
+  ilist.read(p)
 }
