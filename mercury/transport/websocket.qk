@@ -4,6 +4,7 @@ const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 const LIMIT = 16777216
 const LOOPBACK = "127.0.0.1"
 const CAP = 30000
+const STEP = 16384
 
 function open(host: string, port: int, path: string, headers: Map<string, string>, limitMs: int, local: bool, fresh: int[]): Socket uses files, clock, network {
   const began = clock.now()
@@ -136,21 +137,32 @@ function write(mut s: Socket, until: int, data: int[]) uses clock, network {
   const t = s.tls
   const left = until - clock.now()
   if (s.done) return
-  if (t != null) {
+  if (left <= 0) {
+    expire(s)
+  } else if (t != null) {
     let c = t
     c.deadline = until
     secureio.send(c, data)
     keep(s, c)
-  } else if (left <= 0) {
-    halt(s, `${s.host} timed out while data was being sent`)
   } else {
     try {
       network.send(s.fd, data, left)
     } catch (e: network.TimedOut) {
-      halt(s, `${s.host} timed out while data was being sent`)
+      expire(s)
     } catch (e: network.Closed) {
       halt(s, `${s.host} closed the connection while data was being sent`)
     }
+  }
+}
+
+function expire(mut s: Socket) uses network {
+  const t = s.tls
+  if (t == null) {
+    halt(s, `${s.host} timed out while data was being sent`)
+  } else {
+    let c = t
+    secureio.stop(c, -1, "timeout", `${c.host} timed out while data was being sent`)
+    keep(s, c)
   }
 }
 
@@ -199,7 +211,13 @@ function next(mut s: Socket): string[] uses clock, network, random {
 
 function send(mut s: Socket, text: string) uses clock, network, random {
   const until = due(s)
-  write(s, until, frame(1, httpwire.bytes(text), random.bytes(4)))
+  if (s.done) return
+  const parts = masked(text, random.bytes(4), until)
+  if (parts == null) {
+    expire(s)
+  } else {
+    for (const part of parts) write(s, until, part)
+  }
 }
 
 function close(mut s: Socket) uses clock, network, random {
@@ -209,12 +227,32 @@ function close(mut s: Socket) uses clock, network, random {
   while (!s.done) next(s)
 }
 
+function masked(text: string, mask: int[], until: int): int[][] | null uses clock {
+  let parts: int[][] = []
+  let part = head(1, text.length, mask)
+  for (let i = 0; i < text.length; i += 1) {
+    if (part.length == STEP) {
+      parts.push(part)
+      part = []
+      if (clock.now() >= until) return null
+    }
+    part.push(text.charCodeAt(i) ^ mask[i % 4])
+  }
+  parts.push(part)
+  return parts
+}
+
 function frame(op: int, payload: int[], mask: int[]): int[] {
-  const n = payload.length
+  let out = head(op, payload.length, mask)
+  for (let i = 0; i < payload.length; i += 1) out.push(payload[i] ^ mask[i % 4])
+  return out
+}
+
+function head(op: int, n: int, mask: int[]): int[] {
   const wide = n < 126 ? 0 : n < 65536 ? 2 : 8
   let out: int[] = [128 | op, 128 | (wide == 0 ? n : wide == 2 ? 126 : 127)]
   for (let k = wide - 1; k >= 0; k -= 1) out.push(n >> 8 * k & 255)
-  for (let i = 0; i < 4 + n; i += 1) out.push(i < 4 ? mask[i] : payload[i - 4] ^ mask[i % 4])
+  for (const b of mask) out.push(b)
   return out
 }
 
