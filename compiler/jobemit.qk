@@ -1,0 +1,35 @@
+function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const operand = ast.unaryOperand(t, id)
+  if (t.nodes[id].text == "await") {
+    emitexpr.value(t, b, p, operand)
+    p.ops.push({ code: "await", n: 0, text: "" })
+    emitexpr.shared(p, b.byNode[id].ty)
+    return
+  }
+  const actuals = ast.callArguments(t, operand)
+  const note = b.byNode[operand]
+  const params = ast.paramsParameters(t, ast.fnParams(t, note.ref))
+  for (let i = 0; i < actuals.length; i += 1) {
+    emitexpr.value(t, b, p, actuals[i])
+    emitexpr.shared(p, b.byNode[params[i]].ty)
+  }
+  p.ops.push({ code: "spawn", n: actuals.length, text: note.target })
+}
+
+function mix(state: int, text: string): int {
+  let bits = (state ^ text.length) * 0x100000001b3
+  for (let i = 0; i < text.length; i += 1) {
+    bits = (bits ^ text.charCodeAt(i)) * 0x100000001b3
+  }
+  return bits
+}
+
+function fingerprint(t: schema.Tree): int {
+  let bits = 0xcbf29ce484222325
+  for (const source of t.files) {
+    if (source.name != "layout" && !source.name.startsWith("rt_")) {
+      bits = mix(mix(bits, source.name), source.text)
+    }
+  }
+  return bits
+}

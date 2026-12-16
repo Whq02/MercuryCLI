@@ -31,5 +31,6 @@ function program(t: schema.Tree, b: schema.Table): schema.Program {
       }
     }
   }
+  jobs.lower(t, functions)
   return { functions: functions, shapes: shapes }
 }

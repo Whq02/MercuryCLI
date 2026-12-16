@@ -1,0 +1,249 @@
+type Interrupted = { door: string, call: string }
+
+const STATE = 72
+const HEAD = 0
+const TAIL = 8
+const CURRENT = 16
+const ROOT = 24
+const SERIAL = 32
+const LIVE = 40
+const POOL = 48
+
+const FRAME = 0
+const VALUE = 8
+const ID = 16
+const NEXT = 24
+const WAITING = 32
+const LAST = 40
+const FAULT = 48
+
+const PC = 8
+const PARENT = 16
+const STACK = 24
+const LOCALS = 32
+
+function queue(pair: int, task: int): int {
+  const tail = load(pair + TAIL)
+  store(task + NEXT, 0)
+  if (tail == 0) {
+    store(pair + HEAD, task)
+  } else {
+    store(tail + NEXT, task)
+  }
+  store(pair + TAIL, task)
+  return 0
+}
+
+function bucket(state: int, code: int): int {
+  return state + POOL + (code & 63) * 8
+}
+
+function frame(h: int, code: int, words: int, parent: int): int {
+  const pool = bucket(load(h + STATE), code)
+  let f = load(pool)
+  if (f == 0 || load(f - 8) < words) {
+    f = rt_heap.alloc(h, LOCALS + (words + 1) * 8) + 8
+    store(f - 8, words)
+  } else {
+    store(pool, load(f))
+  }
+  store(f, code)
+  store(f + PC, 0)
+  store(f + PARENT, parent)
+  store(f + STACK, f + LOCALS + words * 8)
+  return f
+}
+
+function recycle(state: int, f: int): int {
+  const pool = bucket(state, load(f))
+  store(f, load(pool))
+  store(pool, f)
+  return 0
+}
+
+function push(f: int, value: int): int {
+  const p = load(f + STACK) - 8
+  store(p, value)
+  store(f + STACK, p)
+  return 0
+}
+
+function pop(f: int): int {
+  const p = load(f + STACK)
+  store(f + STACK, p + 8)
+  return load(p)
+}
+
+function create(h: int, f: int): int {
+  const state = load(h + STATE)
+  const task = rt_heap.alloc(h, 56)
+  const serial = load(state + SERIAL) + 1
+  store(state + SERIAL, serial)
+  store(state + LIVE, load(state + LIVE) + 1)
+  store(task + FRAME, f)
+  store(task + ID, serial)
+  queue(state, task)
+  return task
+}
+
+function begin(h: int, args: int, program: int, code: int, words: int): int {
+  const input = rt_journal.begin(h, args, program)
+  const state = rt_heap.alloc(h, POOL + 512)
+  store(h + STATE, state)
+  const f = frame(h, code, words, 0)
+  store(f + LOCALS, input)
+  store(state + ROOT, create(h, f))
+  return 0
+}
+
+function again(h: int, f: int, pc: int): int {
+  const state = load(h + STATE)
+  store(f + PC, pc)
+  return queue(state, load(state + CURRENT))
+}
+
+function arguments(f: int, child: int, count: int): int {
+  let i = count
+  while (i > 0) {
+    i -= 1
+    store(child + LOCALS + i * 8, pop(f))
+  }
+  return 0
+}
+
+function enter(h: int, f: int, code: int, count: int, words: int, pc: int): int {
+  const child = frame(h, code, words, f)
+  arguments(f, child, count)
+  store(load(load(h + STATE) + CURRENT) + FRAME, child)
+  return again(h, f, pc)
+}
+
+function launch(h: int, f: int, code: int, count: int, words: int, pc: int): int {
+  const child = frame(h, code, words, 0)
+  arguments(f, child, count)
+  push(f, create(h, child))
+  return again(h, f, pc)
+}
+
+function deliver(state: int, task: int, source: int): int {
+  store(task + FAULT, load(source + FAULT))
+  push(load(task + FRAME), load(source + VALUE))
+  return queue(state, task)
+}
+
+function join(h: int, f: int, source: int, pc: int): int {
+  const state = load(h + STATE)
+  const task = load(state + CURRENT)
+  store(f + PC, pc)
+  if (load(source + FRAME) == 0) {
+    return deliver(state, task, source)
+  }
+  return queue(source + WAITING, task)
+}
+
+function settle(state: int, task: int, value: int): int {
+  store(task + FRAME, 0)
+  store(task + VALUE, value)
+  store(state + LIVE, load(state + LIVE) - 1)
+  let waiter = load(task + WAITING)
+  while (waiter != 0) {
+    const rest = load(waiter + NEXT)
+    deliver(state, waiter, task)
+    waiter = rest
+  }
+  store(task + WAITING, 0)
+  store(task + LAST, 0)
+  return 0
+}
+
+function complete(h: int, f: int, value: int): int {
+  const state = load(h + STATE)
+  const task = load(state + CURRENT)
+  const parent = load(f + PARENT)
+  recycle(state, f)
+  if (parent == 0) {
+    return settle(state, task, value)
+  }
+  store(task + FRAME, parent)
+  push(parent, value)
+  return queue(state, task)
+}
+
+function next(h: int): int {
+  const state = load(h + STATE)
+  while (load(state + HEAD) != 0) {
+    const task = load(state + HEAD)
+    const rest = load(task + NEXT)
+    store(state + HEAD, rest)
+    if (rest == 0) {
+      store(state + TAIL, 0)
+    }
+    store(state + CURRENT, task)
+    if (load(task + FAULT) == 0) {
+      return load(task + FRAME)
+    }
+    settle(state, task, 0)
+  }
+  return 0
+}
+
+function door(h: int, operation: int, a: int, b: int): int {
+  const state = load(h + STATE)
+  if (state == 0) {
+    return rt_door.perform(h, operation, a, b)
+  }
+  return rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
+}
+
+function interrupt(h: int, operation: int): int {
+  store(load(load(h + STATE) + CURRENT) + FAULT, operation)
+  return 0
+}
+
+function fault(operation: int): Interrupted {
+  switch (operation) {
+    case 1:
+      return { door: "files", call: "read" }
+    case 2:
+      return { door: "files", call: "write" }
+    case 3:
+      return { door: "files", call: "writeProgram" }
+    case 4:
+      return { door: "screen", call: "print" }
+    case 5:
+      return { door: "screen", call: "error" }
+    case 6:
+      return { door: "random", call: "bytes" }
+    case 7:
+      return { door: "network", call: "open" }
+    case 8:
+      return { door: "network", call: "send" }
+    case 9:
+      return { door: "network", call: "receive" }
+    case 10:
+      return { door: "network", call: "close" }
+    case 11:
+      return { door: "clock", call: "now" }
+    case 12:
+      return { door: "clock", call: "sleep" }
+  }
+  return { door: "unknown", call: String(operation) }
+}
+
+function finish(h: int): int uses screen {
+  const state = load(h + STATE)
+  const root = load(state + ROOT)
+  rt_journal.close(h)
+  store(h + STATE, 0)
+  if (load(state + LIVE) != 0) {
+    screen.error("job deadlock")
+    return 70
+  }
+  const failure = load(root + FAULT)
+  if (failure != 0) {
+    const lost = fault(failure)
+    screen.error(`Interrupted: outcome unknown for ${lost.door}.${lost.call}`)
+    return 70
+  }
+  return load(root + VALUE)
+}

@@ -1,0 +1,227 @@
+const STATE = 64
+const FD = 0
+const AT = 8
+const LIMIT = 16
+const CHAIN = 24
+const BASE = 32
+const SEED = 0x44524f4345525351
+const HEAD = 1
+const ASK = 2
+const ANSWER = 3
+const LOST = 4
+const RANDOM = 6
+
+function begin(h: int, args: int, program: int): int {
+  const count = load(args + layout.LENGTH)
+  const words = load(args + layout.DATA)
+  if (count < 2 || load(load(words) + layout.LENGTH) != 8 || load(load(words) + layout.TEXT) != 0x64726f6365722d2d) {
+    return stop(0x65722d2d20747570, 0x5441502064726f63, 0xa74737269662048, 24)
+  }
+  const path = load(words + 8)
+  const fd = rt_os.jobOpen(path + layout.TEXT)
+  const tape = fd < 0 ? 0 : rt_files.read(h, path)
+  if (tape != 0) {
+    const base = tape + layout.TEXT
+    const length = load(tape + layout.LENGTH)
+    const j = rt_heap.alloc(h, 40)
+    store(h + STATE, j)
+    store(j + FD, fd)
+    store(j + AT, base)
+    store(j + LIMIT, base + length)
+    store(j + CHAIN, SEED)
+    store(j + BASE, base)
+    let size = 40
+    for (let i = 2; i < count; i += 1) {
+      size += span(load(words + i * 8))
+    }
+    const head = rt_heap.alloc(h, size)
+    store(head, size + HEAD)
+    store(head + 16, program)
+    store(head + 24, count - 2)
+    let at = head + 32
+    for (let i = 2; i < count; i += 1) {
+      at = put(at, load(words + i * 8))
+    }
+    const past = take(j)
+    if (past != 0) {
+      if ((load(past) & 7) != HEAD || load(past + 16) != program) {
+        return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+      }
+      if (count > 2 && !same(past, head, size)) {
+        return stop(0x203a64726f636572, 0x726120676e6f7277, 0xa73746e656d7567, 24)
+      }
+      return users(h, past)
+    }
+    if (length == 0 || length >= 16) {
+      append(j, head, size)
+      return users(h, head)
+    }
+  }
+  return stop(0x6f20746f6e6e6163, 0x20656874206e6570, 0xa64726f636572, 23)
+}
+
+function call(h: int, task: int, operation: int, a: int, b: int): int {
+  const j = load(h + STATE)
+  const first = operation == RANDOM ? rt_heap.box(h, a) : a
+  const size = 40 + span(first) + span(b)
+  const ask = rt_heap.alloc(h, size)
+  store(ask, size + ASK)
+  store(ask + 16, task)
+  store(ask + 24, operation)
+  put(put(ask + 32, first), b)
+  const past = take(j)
+  if (past == 0) {
+    append(j, ask, size)
+    const result = rt_door.perform(h, operation, a, b)
+    const most = 24 + span(result)
+    const answer = rt_heap.alloc(h, most)
+    store(answer, most + ANSWER)
+    put(answer + 16, result)
+    append(j, answer, most)
+    return result
+  }
+  if (!same(past, ask, size)) {
+    return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+  }
+  const after = take(j)
+  if (after != 0 && (load(after) & 7) == ANSWER) {
+    return get(h, after + 16, after + ((load(after) >> 3) << 3) - 8)
+  }
+  if (after == 0) {
+    const lost = rt_heap.alloc(h, 24)
+    store(lost, 24 + LOST)
+    append(j, lost, 24)
+  }
+  rt_job.interrupt(h, operation)
+  return 0
+}
+
+function close(h: int): int {
+  return rt_os.close(load(load(h + STATE) + FD))
+}
+
+function take(j: int): int {
+  const at = load(j + AT)
+  const room = load(j + LIMIT) - at
+  if (room < 16) {
+    return 0
+  }
+  const seal = fold(load(j + CHAIN), at, at + 8)
+  const size = (load(at) >> 3) << 3
+  const last = at + size - 8
+  if (seal != load(at + 8) || size < 24 || (size <= room && fold(seal, at + 16, last) != load(last))) {
+    return damaged()
+  }
+  if (size > room) {
+    return 0
+  }
+  store(j + AT, at + size)
+  store(j + CHAIN, load(last))
+  return at
+}
+
+function append(j: int, frame: int, size: int): int {
+  const fd = load(j + FD)
+  const at = load(j + AT)
+  const last = frame + size - 8
+  const seal = fold(load(j + CHAIN), frame, frame + 8)
+  const cut = at == load(j + LIMIT) ? 0 : rt_os.jobTrim(fd, at - load(j + BASE))
+  store(frame + 8, seal)
+  store(last, fold(seal, frame + 16, last))
+  store(j + CHAIN, load(last))
+  store(j + LIMIT, at)
+  if (cut != 0 || rt_stream.send(fd, frame, size) != 0 || rt_os.jobSync(fd) != 0) {
+    return stop(0x7720746f6e6e6163, 0x6568742065746972, 0xa64726f63657220, 24)
+  }
+  return 0
+}
+
+function fold(chain: int, at: int, end: int): int {
+  let value = chain
+  for (let p = at; p < end; p += 8) {
+    value = (value ^ load(p)) * 1099511628211
+    value = value ^ ((value >> 32) & 0xffffffff)
+  }
+  return value
+}
+
+function same(past: int, frame: int, size: int): bool {
+  return load(past) == load(frame) && rt_bytes.compare(past + 16, frame + 16, size - 24) == 0
+}
+
+function span(value: int): int {
+  if (value == 0) {
+    return 8
+  }
+  const kind = load(load(value + layout.SHAPE))
+  const count = load(value + layout.LENGTH)
+  if (kind == layout.BOX_TAG) {
+    return 16
+  }
+  if (kind == layout.STRING_TAG) {
+    return 8 + (((count + 7) >> 3) << 3)
+  }
+  return 8 + count * 8
+}
+
+function put(at: int, value: int): int {
+  if (value != 0) {
+    const kind = load(load(value + layout.SHAPE))
+    const count = load(value + layout.LENGTH)
+    if (kind == layout.BOX_TAG) {
+      store(at, 3)
+      store(at + 8, rt_heap.unbox(value))
+    } else if (kind == layout.STRING_TAG) {
+      store(at, count * 4 + 1)
+      rt_bytes.copy(at + 8, value + layout.TEXT, count)
+    } else {
+      store(at, count * 4 + 2)
+      rt_bytes.copy(at + 8, load(value + layout.DATA), count * 8)
+    }
+  }
+  return at + span(value)
+}
+
+function get(h: int, at: int, end: int): int {
+  const room = end - at - 8
+  const cell = room < 0 ? -1 : load(at)
+  const count = cell >> 2
+  if (cell == 0) {
+    return 0
+  }
+  if (count >= 0 && (cell & 3) == 1 && count <= room) {
+    return rt_text.from(h, at + 8, count)
+  }
+  if (count >= 0 && (cell & 3) == 2 && count <= (room >> 3)) {
+    const list = rt_list.make(h, 0, count)
+    rt_bytes.copy(load(list + layout.DATA), at + 8, count * 8)
+    store(list + layout.LENGTH, count)
+    return list
+  }
+  return damaged()
+}
+
+function users(h: int, frame: int): int {
+  const end = frame + ((load(frame) >> 3) << 3) - 8
+  const count = load(frame + 24)
+  let at = frame + 32
+  if (count < 0 || count > ((end - at) >> 3)) {
+    return damaged()
+  }
+  const list = rt_list.make(h, 1, count)
+  for (let i = 0; i < count; i += 1) {
+    const text = get(h, at, end)
+    rt_list.push(h, list, text)
+    at += span(text)
+  }
+  return list
+}
+
+function damaged(): int {
+  return stop(0x203a64726f636572, 0xa646567616d6164, 0, 16)
+}
+
+function stop(first: int, second: int, third: int, size: int): int {
+  rt_fail.say(first, second, third, size)
+  return rt_os.leave(70)
+}

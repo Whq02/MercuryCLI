@@ -72,3 +72,30 @@ function retrying(n: int, a: int, b: int, c: int, d: int): int {
   }
   return result
 }
+
+const LOCK = 0x200049
+const SYNC = 0x53004b
+const TRUNCATE = 0x2e004d
+const JOURNAL = 0x80442
+const EXCLUSIVE = 6
+
+function jobOpen(path: int): int {
+  const fd = retrying(OPEN, HERE, path, JOURNAL, 0x180)
+  return fd < 0 ? fd : settle(fd, retrying(LOCK, fd, EXCLUSIVE, 0, 0))
+}
+
+function settle(fd: int, done: int): int {
+  if (done < 0) {
+    close(fd)
+    return done
+  }
+  return fd
+}
+
+function jobSync(fd: int): int {
+  return retrying(SYNC, fd, 0, 0, 0)
+}
+
+function jobTrim(fd: int, size: int): int {
+  return retrying(TRUNCATE, fd, size, 0, 0)
+}

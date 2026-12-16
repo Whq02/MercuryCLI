@@ -76,6 +76,9 @@ function value(name: string): string {
 }
 
 function heap(name: string): bool {
+  if (name.startsWith("Job<") && name.charCodeAt(name.length - 1) == MORE) {
+    return false
+  }
   return name.length > 4 || !primitive(name)
 }
 
@@ -108,7 +111,7 @@ function form(name: string): string {
       return LIST
     }
     if (last == MORE) {
-      return MAP
+      return name.charCodeAt(0) == 74 ? "job" : MAP
     }
     if (absent(name)) {
       return OPTIONAL

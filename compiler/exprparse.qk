@@ -22,6 +22,12 @@ function climb(mut t: schema.Tree, floor: int): int {
 }
 
 function prefix(mut t: schema.Tree): int {
+  if (syntax.sees(t, "spawn") || syntax.sees(t, "await")) {
+    const word = syntax.text(t)
+    const tok = syntax.take(t)
+    const operand = prefix(t)
+    return ast.makeUnary(t, tok, word, operand)
+  }
   const op = ahead(t)
   if (op == "!" || op == "-") {
     const tok = syntax.take(t)

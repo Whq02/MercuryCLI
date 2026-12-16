@@ -1,0 +1,255 @@
+function lower(t: schema.Tree, mut functions: schema.Piece[]) {
+  let codes: Map<string, int> = new Map()
+  let sizes: Map<string, int> = new Map()
+  for (const p of functions) {
+    for (const op of p.ops) {
+      if (op.code == "spawn" && !codes.has(op.text)) {
+        codes.set(op.text, codes.size)
+      }
+    }
+  }
+  if (codes.size == 0) {
+    return
+  }
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const each of functions) {
+      if (!codes.has(each.name) && !each.name.startsWith("rt_") && waits(each, codes)) {
+        codes.set(each.name, codes.size)
+        grew = true
+      }
+    }
+  }
+  for (const piece of functions) {
+    if (codes.has(piece.name)) {
+      sizes.set(piece.name, piece.slots + depths(piece)[piece.ops.length] + 1)
+    }
+  }
+  for (let i = 0; i < functions.length; i += 1) {
+    if (codes.has(functions[i].name)) {
+      functions[i] = step(functions[i], codes, sizes)
+    }
+  }
+  functions.push(driver(codes, at(sizes, "main.main"), jobemit.fingerprint(t)))
+}
+
+function waits(p: schema.Piece, codes: Map<string, int>): bool {
+  for (const op of p.ops) {
+    if (op.code == "spawn" || op.code == "await" || op.code == opcode.CALL && (op.text == "rt_door.call" || codes.has(op.text))) {
+      return true
+    }
+  }
+  return false
+}
+
+function at(table: Map<string, int>, key: string): int {
+  const found = table.get(key)
+  if (found != null) {
+    return found
+  }
+  return 0
+}
+
+function shift(op: schema.Op): int {
+  switch (op.code) {
+    case opcode.CONST:
+    case opcode.HEAP:
+    case opcode.DATA:
+    case opcode.SHAPE:
+    case opcode.LOAD:
+    case opcode.ADDR:
+    case opcode.DUP:
+      return 1
+    case opcode.SAVE:
+    case opcode.DROP:
+    case opcode.ZERO:
+    case opcode.BINARY:
+    case opcode.RETURN:
+      return -1
+    case opcode.PUT:
+      return -2
+    case opcode.CALL:
+    case "spawn":
+      return 1 - op.n
+  }
+  return 0
+}
+
+function depths(p: schema.Piece): int[] {
+  let before: int[] = []
+  let known: Map<int, int> = new Map()
+  let depth = 0
+  let peak = 0
+  for (const op of p.ops) {
+    if (op.code == opcode.LABEL) {
+      const joined = known.get(op.n)
+      if (joined != null) {
+        depth = joined
+      }
+    }
+    before.push(depth)
+    depth += shift(op)
+    if (depth > peak) {
+      peak = depth
+    }
+    if (op.code == opcode.JUMP || op.code == opcode.ZERO) {
+      known.set(op.n, depth)
+    }
+  }
+  before.push(peak)
+  return before
+}
+
+function cell(mut q: schema.Piece, index: int) {
+  ilist.load(q, 0)
+  ilist.number(q, 32 + 8 * index)
+  ilist.binary(q, "+")
+}
+
+function park(mut q: schema.Piece, words: int, count: int) {
+  for (let i = words - count; i < words; i += 1) {
+    cell(q, i)
+    ilist.swap(q)
+    ilist.put(q)
+  }
+}
+
+function unpark(mut q: schema.Piece, words: int, count: int) {
+  for (let i = 1; i <= count; i += 1) {
+    cell(q, words - i)
+    ilist.read(q)
+  }
+}
+
+function pause(mut q: schema.Piece, mut stops: int[], call: string, argc: int) {
+  ilist.number(q, stops.length)
+  stops.push(ilist.label(q))
+  ilist.call(q, call, argc)
+  ilist.finish(q)
+  ilist.here(q, stops[stops.length - 1])
+}
+
+function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
+  if (low == high) {
+    ilist.jump(q, stops[low])
+    return
+  }
+  const middle = (low + high + 1) >> 1
+  const right = ilist.label(q)
+  ilist.load(q, 1)
+  ilist.number(q, middle)
+  ilist.binary(q, "<")
+  ilist.zero(q, right)
+  route(q, stops, low, middle - 1)
+  ilist.here(q, right)
+  route(q, stops, middle, high)
+}
+
+function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>): schema.Piece {
+  const levels = depths(p)
+  const words = at(sizes, p.name)
+  let q: schema.Piece = { name: p.name + "#", argc: 1, slots: 2, ops: [], labels: p.labels, breaks: [], continues: [] }
+  const pick = ilist.label(q)
+  let stops: int[] = [ilist.label(q)]
+  ilist.jump(q, pick)
+  ilist.here(q, stops[0])
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const op = p.ops[i]
+    const depth = levels[i]
+    const to = op.code == "spawn" ? "rt_job.launch" : op.code == opcode.CALL && codes.has(op.text) ? "rt_job.enter" : ""
+    if (to != "") {
+      park(q, words, depth)
+      cell(q, -1)
+      cell(q, words - depth)
+      ilist.put(q)
+      ilist.heap(q)
+      ilist.load(q, 0)
+      ilist.number(q, at(codes, op.text))
+      ilist.number(q, op.n)
+      ilist.number(q, at(sizes, op.text))
+      pause(q, stops, to, 6)
+      unpark(q, words, depth - op.n + 1)
+    } else if (op.code == "await") {
+      ilist.save(q, 1)
+      park(q, words, depth - 1)
+      cell(q, -1)
+      cell(q, words - depth + 1)
+      ilist.put(q)
+      ilist.heap(q)
+      ilist.load(q, 0)
+      ilist.load(q, 1)
+      pause(q, stops, "rt_job.join", 4)
+      unpark(q, words, depth)
+    } else if (op.code == opcode.LOAD) {
+      cell(q, op.n)
+      ilist.read(q)
+    } else if (op.code == opcode.SAVE) {
+      cell(q, op.n)
+      ilist.swap(q)
+      ilist.put(q)
+    } else if (op.code == opcode.ADDR) {
+      cell(q, op.n)
+    } else if (op.code == opcode.RETURN) {
+      ilist.heap(q)
+      ilist.swap(q)
+      ilist.load(q, 0)
+      ilist.swap(q)
+      ilist.call(q, "rt_job.complete", 3)
+      ilist.finish(q)
+    } else {
+      q.ops.push(op)
+      if (op.code == opcode.CALL && op.text == "rt_door.call") {
+        park(q, words, depth - 3)
+        ilist.heap(q)
+        ilist.load(q, 0)
+        pause(q, stops, "rt_job.again", 3)
+        unpark(q, words, depth - 3)
+      }
+    }
+  }
+  ilist.here(q, pick)
+  cell(q, -3)
+  ilist.read(q)
+  ilist.save(q, 1)
+  route(q, stops, 0, stops.length - 1)
+  return q
+}
+
+function driver(codes: Map<string, int>, words: int, program: int): schema.Piece {
+  let q: schema.Piece = { name: "main.main", argc: 1, slots: 2, ops: [], labels: 0, breaks: [], continues: [] }
+  const top = ilist.label(q)
+  const done = ilist.label(q)
+  let stops: int[] = []
+  ilist.heap(q)
+  ilist.load(q, 0)
+  ilist.number(q, program)
+  ilist.number(q, at(codes, "main.main"))
+  ilist.number(q, words)
+  ilist.call(q, "rt_job.begin", 5)
+  ilist.drop(q)
+  ilist.jump(q, top)
+  for (const name of codes.keys()) {
+    stops.push(ilist.label(q))
+    ilist.here(q, stops[stops.length - 1])
+    ilist.load(q, 0)
+    ilist.call(q, name + "#", 1)
+    ilist.drop(q)
+    ilist.jump(q, top)
+  }
+  ilist.here(q, top)
+  ilist.heap(q)
+  ilist.call(q, "rt_job.next", 1)
+  ilist.dup(q)
+  ilist.save(q, 0)
+  ilist.zero(q, done)
+  ilist.load(q, 0)
+  ilist.read(q)
+  ilist.save(q, 1)
+  route(q, stops, 0, stops.length - 1)
+  ilist.here(q, done)
+  ilist.heap(q)
+  ilist.call(q, "rt_job.finish", 1)
+  ilist.finish(q)
+  return q
+}

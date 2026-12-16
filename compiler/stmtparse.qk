@@ -187,7 +187,7 @@ function simple(mut t: schema.Tree): int {
       return ast.makeAssign(t, at, operator, target, value)
     }
   }
-  if (t.nodes[target].tag != tag.CALL) {
+  if (t.nodes[target].tag != tag.CALL && !(t.nodes[target].tag == tag.UNARY && t.nodes[target].text == "await")) {
     diag.bad(t, start, "make the statement a call, an assignment or a declaration")
     return -1
   }

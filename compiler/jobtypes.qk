@@ -1,0 +1,24 @@
+const OPEN = "Job<"
+
+function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
+  const operand = ast.unaryOperand(t, id)
+  const found = expressions.infer(t, b, s, operand, "")
+  if (t.nodes[id].text == "await") {
+    if (found.startsWith(OPEN) && found.charCodeAt(found.length - 1) == 62) {
+      return found.slice(OPEN.length, found.length - 1)
+    }
+    diag.reject(t, b, operand, `await a job, not ${found}`)
+    return ""
+  }
+  const decl = b.byNode[operand].ref
+  if (decl < 0 || t.nodes[decl].tag != tag.FN || s.module.startsWith("rt_")) {
+    diag.reject(t, b, operand, "spawn a call to a function the tree declares")
+    return ""
+  }
+  for (const param of ast.paramsParameters(t, ast.fnParams(t, decl))) {
+    if (t.nodes[param].tag == tag.MUT_PARAM) {
+      diag.reject(t, b, operand, `spawn a function with no mut parameter; ${t.nodes[param].text} is mut`)
+    }
+  }
+  return OPEN + found + ">"
+}

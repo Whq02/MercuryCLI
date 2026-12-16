@@ -101,3 +101,43 @@ function narrow(h: int, wide: int): int {
   syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, wide, -1, bytes, size)
   return bytes
 }
+
+const FLUSH_FILE_BUFFERS = 29
+const SET_FILE_POINTER = 30
+const SET_END_OF_FILE = 31
+
+function jobOpen(path: int): int {
+  const fd = syscall(CREATE_FILE, path, 0xc0000000, 1, 0, 4, 0x80)
+  if (fd == -1) {
+    return failure()
+  }
+  const placed = done(syscall(SET_FILE_POINTER, fd, 0, 0, 2, 0, 0))
+  if (placed < 0) {
+    syscall(CLOSE_HANDLE, fd, 0, 0, 0, 0, 0)
+    return placed
+  }
+  return fd
+}
+
+function jobSync(fd: int): int {
+  return done(syscall(FLUSH_FILE_BUFFERS, fd, 0, 0, 0, 0, 0))
+}
+
+function jobTrim(fd: int, size: int): int {
+  const placed = done(syscall(SET_FILE_POINTER, fd, size, 0, 0, 0, 0))
+  if (placed < 0) {
+    return placed
+  }
+  return done(syscall(SET_END_OF_FILE, fd, 0, 0, 0, 0, 0))
+}
+
+function failure(): int {
+  return -(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+}
+
+function done(ok: int): int {
+  if ((ok & 0xffffffff) == 0) {
+    return failure()
+  }
+  return 0
+}

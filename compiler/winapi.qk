@@ -1,7 +1,13 @@
 function names(): string[] {
-  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", ""]
+  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", "", "WSAStartup", "getaddrinfo", "freeaddrinfo", "socket", "ioctlsocket", "connect", "select", "send", "recv", "closesocket", "setsockopt", "getsockopt", "", "GetSystemTimePreciseAsFileTime", "FlushFileBuffers", "SetFilePointerEx", "SetEndOfFile", ""]
 }
 
 function library(index: int): string {
-  return index < 11 ? "KERNEL32.dll" : index < 13 ? "SHELL32.dll" : "bcrypt.dll"
+  if (index < 11 || index >= 28) {
+    return "KERNEL32.dll"
+  }
+  if (index < 13) {
+    return "SHELL32.dll"
+  }
+  return index < 15 ? "bcrypt.dll" : "WS2_32.dll"
 }

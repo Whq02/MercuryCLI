@@ -63,3 +63,15 @@ function retry(n: int, a: int, b: int, c: int): int {
   }
   return result
 }
+
+function jobOpen(path: int): int {
+  return retry(5, path, 0x100022e, 0x180)
+}
+
+function jobSync(fd: int): int {
+  return retry(92, fd, 51, 0) == 0 ? 0 : retry(95, fd, 0, 0)
+}
+
+function jobTrim(fd: int, size: int): int {
+  return retry(201, fd, size, 0)
+}

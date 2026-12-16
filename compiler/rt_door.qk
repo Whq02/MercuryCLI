@@ -6,7 +6,7 @@ const ERROR = 5
 const RANDOM = 6
 
 function call(h: int, operation: int, a: int, b: int): int {
-  return perform(h, operation, a, b)
+  return rt_job.door(h, operation, a, b)
 }
 
 function perform(h: int, operation: int, a: int, b: int): int {
