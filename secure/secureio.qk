@@ -15,6 +15,7 @@ type Connection = {
   status: string,
   sse: bool,
   raw: bool,
+  origin: string,
   messages: events.Event[],
   done: bool,
   fault: string,
@@ -41,6 +42,48 @@ function request(host: string, method: string, path: string, headers: Map<string
   return connect(host, PORT, message, limitMs, fresh)
 }
 
+function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int, fresh: int[]): Connection uses files, clock, network {
+  const name = certnames.host(host)
+  let message: int[] = []
+  if (name != null) {
+    const built = httpwire.persistent(name, method, path, headers, body)
+    if (built != null) {
+      message = built
+    }
+  }
+  let c = connect(host, PORT, message, limitMs, fresh)
+  if (name != null) {
+    c.origin = `${name}:${PORT}`
+  }
+  return c
+}
+
+function reusable(c: Connection): bool {
+  return c.origin != "" && c.done && c.fault == "" && c.fd >= 0 && c.at == c.inbox.length && c.partial.length == 0 && httpwire.reusable(c.http)
+}
+
+function again(mut c: Connection, host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): bool uses clock, network {
+  const name = certnames.host(host)
+  if (name == null || `${name}:${PORT}` != c.origin || limitMs < 0 || !reusable(c)) {
+    return false
+  }
+  const message = httpwire.persistent(name, method, path, headers, body)
+  if (message == null) {
+    return false
+  }
+  c.http = httpwire.start()
+  c.stream = events.start()
+  c.status = ""
+  c.sse = false
+  c.messages = []
+  c.done = false
+  c.silence = limitMs == 0 ? IDLE : limitMs
+  c.began = clock.now()
+  c.deadline = 0
+  emit(c, message, 0, c.began + allowance(c))
+  return true
+}
+
 function connect(host: string, port: int, message: int[], limitMs: int, fresh: int[]): Connection uses files, clock, network {
   let c: Connection = {
     fd: -1,
@@ -59,6 +102,7 @@ function connect(host: string, port: int, message: int[], limitMs: int, fresh: i
     status: "",
     sse: false,
     raw: false,
+    origin: "",
     messages: [],
     done: false,
     fault: "",
@@ -170,7 +214,7 @@ function remaining(c: Connection, flowing: bool, now: int): int {
 }
 
 function close(mut c: Connection) uses network {
-  if (!c.done) {
+  if (!c.done || c.fd >= 0) {
     stop(c, 0, "", "")
   }
 }
@@ -374,7 +418,9 @@ function deliver(mut c: Connection, mut r: httpwire.Response, mut stream: events
     c.messages = found
     data = []
   }
-  if (r.done) {
+  if (r.done && c.origin != "" && httpwire.reusable(r) && c.at == c.inbox.length && c.partial.length == 0) {
+    c.done = true
+  } else if (r.done) {
     quit(c, 0, "", "", until - clock.now())
   }
   return data
