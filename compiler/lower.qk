@@ -189,7 +189,7 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut want
     }
   }
   for (let k = 0; k < arms.length; k += 1) {
-    if (k + 1 < arms.length) {
+    if (k + 1 < arms.length || top) {
       const next = ilist.label(p)
       ilist.load(p, slot)
       ilist.read(p)
@@ -201,6 +201,10 @@ function dispatch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, mut want
     } else {
       record(t, b, p, wanted, arms[k], owners[k], slot, top)
     }
+  }
+  if (top) {
+    ilist.load(p, slot)
+    ilist.raise(p)
   }
 }
 
