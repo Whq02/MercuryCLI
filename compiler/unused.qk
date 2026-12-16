@@ -3,8 +3,10 @@ function check(t: schema.Tree, mut b: schema.Table) {
   let seen: Map<string, bool> = new Map()
   let work: int[] = []
   let decls = t.roots
+  let entry = -1
   for (const root of t.roots) {
     if (declarations.entry(t, root)) {
+      entry = root
       keep(t, live, work, root)
     }
   }
@@ -26,9 +28,10 @@ function check(t: schema.Tree, mut b: schema.Table) {
       }
     }
   }
+  const own = programFiles(t, entry)
   let best = -1
   for (const decl of decls) {
-    if (t.files[t.tokens[t.nodes[decl].tok].unit].supplied && !live.has(decl) && (top(t.nodes[decl].tag) || !b.byNode[decl].used) && earlier(t, b, decl, best)) {
+    if (own[t.tokens[t.nodes[decl].tok].unit] && !live.has(decl) && (top(t.nodes[decl].tag) || !b.byNode[decl].used) && earlier(t, b, decl, best)) {
       best = decl
     }
   }
@@ -101,4 +104,37 @@ function earlier(t: schema.Tree, b: schema.Table, id: int, best: int): bool {
     return b.byNode[best].used
   }
   return t.nodes[id].tok < t.nodes[best].tok
+}
+
+function folder(path: string): string {
+  let parts: string[] = []
+  let at = 0
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] == "/" || path[i] == "\\") {
+      const part = path.slice(at, i)
+      if (part == ".." && parts.length > 0 && parts[parts.length - 1] != "..") {
+        if (parts[parts.length - 1] != "") {
+          parts.pop()
+        }
+      } else if (i == 0 || part != "" && part != ".") {
+        parts.push(part)
+      }
+      at = i + 1
+    }
+  }
+  return parts.length == 0 ? "" : parts.join("/") + "/"
+}
+
+function programFiles(t: schema.Tree, entry: int): bool[] {
+  const root = entry < 0 ? "" : folder(t.files[t.tokens[t.nodes[entry].tok].unit].path)
+  let result: bool[] = []
+  for (const file of t.files) {
+    let own = file.supplied
+    if (own && entry >= 0) {
+      const dir = folder(file.path)
+      own = root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root)
+    }
+    result.push(own)
+  }
+  return result
 }
