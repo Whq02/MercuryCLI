@@ -1,0 +1,94 @@
+type Secrets = { client: int[], server: int[], master: int[] }
+
+type Keys = { key: int[], iv: int[] }
+
+function hashLen(bits: int): int {
+  return bits == 256 || bits == 384 ? bits / 8 : 0
+}
+
+function valid(xs: int[], n: int): bool {
+  let bad = xs.length ^ n
+  for (const x of xs) {
+    bad = bad | (x >> 8)
+  }
+  return n > 0 && bad == 0
+}
+
+function expandLabel(bits: int, secret: int[], label: string, context: int[], length: int): int[] {
+  const full = "tls13 " + label
+  let info = [0, length, full.length]
+  for (let i = 0; i < full.length; i += 1) {
+    info.push(full.charCodeAt(i))
+  }
+  info.push(context.length)
+  for (const b of context) {
+    info.push(b)
+  }
+  const out = shkdf.expand(bits, secret, info, length)
+  return out == null ? [] : out
+}
+
+function handshake(bits: int, shared: int[], hash: int[]): Secrets | null {
+  const n = hashLen(bits)
+  if (!valid(shared, 32) || !valid(hash, n)) {
+    return null
+  }
+  let zeros: int[] = []
+  while (zeros.length < n) {
+    zeros.push(0)
+  }
+  const empty = shmac.digest(bits, [])
+  const secret = shkdf.extract(bits, expandLabel(bits, shkdf.extract(bits, zeros, zeros), "derived", empty, n), shared)
+  return {
+    client: expandLabel(bits, secret, "c hs traffic", hash, n),
+    server: expandLabel(bits, secret, "s hs traffic", hash, n),
+    master: shkdf.extract(bits, expandLabel(bits, secret, "derived", empty, n), zeros)
+  }
+}
+
+function application(bits: int, master: int[], hash: int[]): Secrets | null {
+  const n = hashLen(bits)
+  if (!valid(master, n) || !valid(hash, n)) {
+    return null
+  }
+  return {
+    client: expandLabel(bits, master, "c ap traffic", hash, n),
+    server: expandLabel(bits, master, "s ap traffic", hash, n),
+    master: master
+  }
+}
+
+function finished(bits: int, base: int[], hash: int[]): int[] {
+  const n = hashLen(bits)
+  if (!valid(base, n) || !valid(hash, n)) {
+    return []
+  }
+  return shmac.mac(bits, expandLabel(bits, base, "finished", [], n), hash)
+}
+
+function verify(bits: int, base: int[], hash: int[], received: int[]): bool {
+  const expected = finished(bits, base, hash)
+  if (expected.length == 0 || expected.length != received.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < expected.length; i += 1) {
+    diff = diff | (expected[i] ^ received[i])
+  }
+  return diff == 0
+}
+
+function traffic(bits: int, secret: int[], keyLength: int): Keys | null {
+  if (!valid(secret, hashLen(bits)) || (keyLength != 16 && keyLength != 32)) {
+    return null
+  }
+  return { key: expandLabel(bits, secret, "key", [], keyLength), iv: expandLabel(bits, secret, "iv", [], 12) }
+}
+
+function update(bits: int, secret: int[]): int[] {
+  const n = hashLen(bits)
+  if (!valid(secret, n)) {
+    return []
+  }
+  return expandLabel(bits, secret, "traffic upd", [], n)
+}
