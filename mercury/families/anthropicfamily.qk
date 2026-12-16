@@ -1,0 +1,25 @@
+function choose(model: string): route.Target | null {
+  switch (model) {
+    case "claude-fable-5-2":
+    case "claude-mythos-5-2":
+    case "claude-haiku-5-5":
+    case "claude-sonnet-5-5":
+    case "claude-fable-5-1":
+    case "claude-opus-5-5":
+    case "claude-mythos-5-1":
+    case "claude-sonnet-5":
+    case "claude-fable-5":
+    case "claude-mythos-5":
+    case "claude-opus-5":
+    case "claude-opus-4-8":
+    case "claude-opus-4-7":
+    case "claude-opus-4-6":
+    case "claude-sonnet-4-6":
+    case "claude-haiku-4-5":
+    case "claude-haiku-4-5-20251001":
+    case "claude-opus-4-5":
+    case "claude-opus-4-5-20251101":
+      return { family: "anthropic", wire: "anthropic", host: "api.anthropic.com", port: 443, path: "/v1/messages", model: model, auth: "x-api-key", variant: "messages" }
+  }
+  return null
+}
