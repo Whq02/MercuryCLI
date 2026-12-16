@@ -370,7 +370,7 @@ function instance(mut t: schema.Tree, mut b: schema.Table, site: int, generic: i
   const root = copy(t, b, t.nodes[generic].kids[0])
   t.nodes[root].text = text
   b.byNode[root].ref = generic
-  b.symbols.set(key, root)
+  bindings.declare(t, b, key, root)
   t.roots.push(root)
   let given: Map<string, string> = new Map()
   for (let i = 0; i < names.length; i += 1) {

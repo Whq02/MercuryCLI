@@ -19,7 +19,7 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   if (typekey.form(ty) == typekey.MAP) {
     return keyed(t, b, s, id, entries, ty)
   }
-  if (expected == "" || typekey.form(typekey.plain(t, b, ty)) != typekey.NAMED || ty.indexOf(" or ") > 0) {
+  if (expected == "" || typekey.form(typekey.plain(b, ty)) != typekey.NAMED || ty.indexOf(" or ") > 0) {
     diag.reject(t, b, id, expected == "" ? "give the record a type, as in const p: Point = { x: 0, y: 0 }" : `use ${expected} here, not a record`)
     return ""
   }
@@ -134,7 +134,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     for (const arm of armsOf(t, b, id, typekey.base(union))) {
       if (find(t, t.nodes[arm].kids, name) >= 0) {
         b.byNode[receiver].target = ""
-        b.byNode[receiver].ty = typekey.plain(t, b, union)
+        b.byNode[receiver].ty = typekey.plain(b, union)
         whole = union
       }
     }
@@ -154,7 +154,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     whole = opened
   }
   const ty = typekey.base(whole)
-  const shape = typekey.form(typekey.plain(t, b, ty))
+  const shape = typekey.form(typekey.plain(b, ty))
   if (name == "length" && (shape == typekey.STRING || shape == typekey.LIST) || name == "size" && shape == typekey.MAP) {
     b.byNode[id].target = name == "size" ? builtin.SIZE : builtin.LENGTH
     return optional ? typekey.optional(typekey.INT) : typekey.INT
@@ -281,7 +281,7 @@ function held(t: schema.Tree, b: schema.Table, expected: string, actual: string)
       }
     }
   }
-  return typekey.plain(t, b, actual) == actual ? -1 : held(t, b, expected, typekey.STRING)
+  return typekey.plain(b, actual) == actual ? -1 : held(t, b, expected, typekey.STRING)
 }
 
 function copied(t: schema.Tree, b: schema.Table, expected: string, actual: string, seen: int[]): int {
@@ -307,7 +307,7 @@ function copied(t: schema.Tree, b: schema.Table, expected: string, actual: strin
 }
 
 function fits(t: schema.Tree, b: schema.Table, actual: string, expected: string, seen: int[]): bool {
-  return actual == expected || typekey.optional(actual) == expected || typekey.base(expected) == typekey.plain(t, b, actual) || held(t, b, expected, actual) >= 0 || copied(t, b, expected, actual, seen) >= 0
+  return actual == expected || typekey.optional(actual) == expected || typekey.base(expected) == typekey.plain(b, actual) || held(t, b, expected, actual) >= 0 || copied(t, b, expected, actual, seen) >= 0
 }
 
 function only(t: schema.Tree, b: schema.Table, ty: string): int {

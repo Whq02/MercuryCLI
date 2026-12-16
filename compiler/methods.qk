@@ -84,7 +84,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return pairs.rest(t, b, s, id, found)
   }
   const ty = typekey.base(found)
-  return method(t, b, s, id, name, typekey.plain(t, b, ty), expected)
+  return method(t, b, s, id, name, typekey.plain(b, ty), expected)
 }
 
 function character(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, spelling: string): string {
@@ -248,12 +248,12 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "concat":
         return lists.concat(t, b, s, id, ty)
       case "join":
-        if (typekey.plain(t, b, item) != typekey.STRING) {
+        if (typekey.plain(b, item) != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
         }
         return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.STRING, builtin.JOIN, typekey.STRING))
       case "sort":
-        const order = typekey.plain(t, b, item)
+        const order = typekey.plain(b, item)
         if (ast.callArguments(t, id).length == 0 && order != typekey.INT && order != typekey.BOOL && order != typekey.STRING) {
           diag.reject(t, b, id, `pass sort a comparator (a, b) => int to order ${item} items`)
         }
@@ -315,7 +315,7 @@ function apply(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
 
 function compared(t: schema.Tree, mut b: schema.Table, id: int, name: string, ty: string) {
   const item = typekey.element(ty)
-  if (!typekey.scalar(item) && typekey.plain(t, b, item) != typekey.STRING) {
+  if (!typekey.scalar(item) && typekey.plain(b, item) != typekey.STRING) {
     diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${ty}`)
   }
 }

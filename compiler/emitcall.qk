@@ -5,9 +5,9 @@ function writes(t: schema.Tree, b: schema.Table, id: int, from: int): bool {
   if (t.nodes[id].tag == tag.CALL) {
     const fn = b.byNode[id].ref
     const target = b.byNode[id].target
-    const args = ast.callArguments(t, id)
-    for (let j = 0; fn >= 0 && j < args.length; j += 1) {
-      if (t.nodes[t.nodes[t.nodes[fn].kids[0]].kids[j]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, args[j]) == from)) {
+    const kids = t.nodes[id].kids
+    for (let j = 1; fn >= 0 && j < kids.length; j += 1) {
+      if (t.nodes[t.nodes[t.nodes[fn].kids[0]].kids[j - 1]].tag == tag.MUT_PARAM && (from < 0 || root(t, b, kids[j]) == from)) {
         return true
       }
     }
@@ -37,31 +37,32 @@ function root(t: schema.Tree, b: schema.Table, id: int): int {
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = b.byNode[id].target
   const fn = b.byNode[id].ref
-  const args = ast.callArguments(t, id)
+  const kids = t.nodes[id].kids
   if (target == builtin.LITERAL) {
-    ilist.data(p, t.nodes[args[0]].text)
+    ilist.data(p, t.nodes[kids[1]].text)
   } else if (target == closures.ARROW) {
     closures.emit(t, b, p, id)
   } else if (target == builtin.LOAD || target == builtin.STORE || target == builtin.LOAD8 || target == builtin.STORE8 || target == builtin.SYSCALL || target == builtin.INVOKE || target == builtin.UMULH) {
-    for (const arg of args) {
-      emitexpr.value(t, b, p, arg)
+    for (let i = 1; i < kids.length; i += 1) {
+      emitexpr.value(t, b, p, kids[i])
     }
-    ilist.intr(p, target.slice(1, target.length), args.length)
+    ilist.intr(p, target.slice(1, target.length), kids.length - 1)
   } else if (fn < 0) {
     emitbuiltin.value(t, b, p, id)
   } else {
     const parameters = t.nodes[t.nodes[fn].kids[0]].kids
-    for (let i = 0; i < args.length; i += 1) {
-      if (t.nodes[parameters[i]].tag == tag.MUT_PARAM) {
-        emitwrite.address(t, b, p, args[i])
+    const written = kids.length > 1 && writes(t, b, id, -1)
+    for (let i = 1; i < kids.length; i += 1) {
+      if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
+        emitwrite.address(t, b, p, kids[i])
       } else {
-        emitexpr.value(t, b, p, args[i])
-        if (writes(t, b, id, root(t, b, args[i])) && !fresh.value(t, b, args[i])) {
-          emitexpr.shared(p, b.byNode[parameters[i]].ty)
+        emitexpr.value(t, b, p, kids[i])
+        if (written && writes(t, b, id, root(t, b, kids[i])) && !fresh.value(t, b, kids[i])) {
+          emitexpr.shared(p, b.byNode[parameters[i - 1]].ty)
         }
       }
     }
-    ilist.call(p, target, args.length)
+    ilist.call(p, target, kids.length - 1)
     check(t, p, fn, p.handlers.length > 0 ? p.handlers[p.handlers.length - 1] : -1)
   }
 }

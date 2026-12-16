@@ -72,7 +72,7 @@ function declare(mut t: schema.Tree, mut b: schema.Table) {
           const tok = t.nodes[listed].tok
           const decl = ast.add(t, tag.TYPE_DECL, name, tok, [ast.add(t, tag.ARM, "", tok, [])])
           t.roots.push(decl)
-          b.symbols.set(key, decl)
+          bindings.declare(t, b, key, decl)
         }
       }
     }

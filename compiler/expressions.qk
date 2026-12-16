@@ -70,7 +70,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.ARROW:
       actual = closures.infer(t, b, s, id, expected)
   }
-  b.byNode[id].ty = typekey.plain(t, b, actual)
+  b.byNode[id].ty = typekey.plain(b, actual)
   fit(t, b, id, actual, expected)
   return actual
 }
@@ -86,7 +86,7 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
   }
   if (b.byNode[id].target == builtin.HELD && typekey.base(stored(t, b, id)) == typekey.base(expected)) {
     b.byNode[id].target = ""
-    b.byNode[id].ty = typekey.plain(t, b, expected)
+    b.byNode[id].ty = typekey.plain(b, expected)
     return true
   }
   if (actual == typekey.NONE ? typekey.form(expected) == typekey.OPTIONAL : typekey.optional(actual) == expected) {
@@ -94,7 +94,7 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
     return true
   }
   const want = typekey.base(expected)
-  if (want == typekey.plain(t, b, actual) || t.nodes[id].tag == tag.STRING_LIT && typekey.allows(t, b, want, t.nodes[id].text) || typekey.within(t, b, actual, want) || tagged.fits(t, b, actual, want)) {
+  if (want == typekey.plain(b, actual) || t.nodes[id].tag == tag.STRING_LIT && typekey.allows(t, b, want, t.nodes[id].text) || typekey.within(t, b, actual, want) || tagged.fits(t, b, actual, want)) {
     return true
   }
   const arm = records.held(t, b, expected, actual)
@@ -204,7 +204,7 @@ function test(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return
   }
   const actual = infer(t, b, s, id, "")
-  const inside = typekey.plain(t, b, typekey.base(actual))
+  const inside = typekey.plain(b, typekey.base(actual))
   if (typekey.form(actual) == typekey.OPTIONAL && (inside == typekey.STRING || typekey.scalar(inside) || whole(t, b, inside, true))) {
     b.byNode[id].convert = builtin.TESTED
   } else {
@@ -240,7 +240,7 @@ function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   if (typekey.form(ty) != typekey.MAP) {
     diag.reject(t, b, id, `put a map after in, not ${ty}`)
   } else {
-    infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(ty) : typekey.plain(t, b, typekey.key(ty)))
+    infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(ty) : typekey.plain(b, typekey.key(ty)))
   }
 }
 
@@ -249,7 +249,7 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   let whole = infer(t, b, s, left, "")
   if (emitwrite.keyed(t, b, left)) {
     whole = typekey.optional(whole)
-    b.byNode[left].ty = typekey.plain(t, b, whole)
+    b.byNode[left].ty = typekey.plain(b, whole)
     b.byNode[left].target = builtin.GET
   }
   if (typekey.form(whole) != typekey.OPTIONAL && b.byNode[left].convert == builtin.UNBOX && typekey.absent(stored(t, b, left))) {
@@ -276,7 +276,7 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const actual = infer(t, b, s, left, "")
   const right = t.nodes[id].kids[1]
   const op = t.nodes[id].text
-  if (joins && typekey.plain(t, b, actual) == typekey.STRING) {
+  if (joins && typekey.plain(b, actual) == typekey.STRING) {
     infer(t, b, s, right, typekey.STRING)
     return typekey.STRING
   }
@@ -302,7 +302,7 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     fit(t, b, left, ty, other)
   } else if (typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
-  } else if (typekey.plain(t, b, bare) == typekey.STRING) {
+  } else if (typekey.plain(b, bare) == typekey.STRING) {
     fit(t, b, right, typekey.base(other), t.nodes[right].tag == tag.STRING_LIT ? bare : typekey.STRING)
     fit(t, b, left, bare, t.nodes[left].tag == tag.STRING_LIT ? typekey.base(other) : typekey.STRING)
   } else {
@@ -342,7 +342,7 @@ function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   if (typekey.form(ty) == typekey.MAP) {
     return typekey.value(ty)
   }
-  if (typekey.plain(t, b, ty) == typekey.STRING) {
+  if (typekey.plain(b, ty) == typekey.STRING) {
     return typekey.STRING
   }
   if (typekey.form(ty) == typekey.LIST) {

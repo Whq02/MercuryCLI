@@ -83,7 +83,7 @@ function part(mut t: schema.Tree): int {
 function check(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const kids = t.nodes[id].kids
   const ty = expressions.infer(t, b, s, kids[0], "")
-  const plain = typekey.plain(t, b, ty)
+  const plain = typekey.plain(b, ty)
   const arms = members(t, b, plain)
   if (!typekey.scalar(plain) && plain != typekey.STRING && arms.length == 0) {
     diag.reject(t, b, kids[0], "match on an int, a bool, a string or a record")
@@ -204,7 +204,7 @@ function record(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, ty
     const field = b.byNode[first].ty
     if (bound) {
       scopes.bind(t, b, s, value, field)
-    } else if (typekey.scalar(typekey.plain(t, b, field)) || typekey.plain(t, b, field) == typekey.STRING) {
+    } else if (typekey.scalar(typekey.plain(b, field)) || typekey.plain(b, field) == typekey.STRING) {
       expressions.infer(t, b, s, value, field)
     } else {
       diag.reject(t, b, value, `bind ${name} to a name: it is ${field}`)

@@ -58,7 +58,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   } else if (convert == builtin.COPY) {
     copy(t, b, p, b.byNode[id].ty, b.byNode[id].slot)
   } else if (convert == builtin.TESTED) {
-    tested(t, b, p, b.byNode[id].ty)
+    tested(b, p, b.byNode[id].ty)
   }
   if (arm >= 0) {
     shared(p, b.byNode[id].ty)
@@ -66,8 +66,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function tested(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string) {
-  const inner = typekey.plain(t, b, typekey.base(ty))
+function tested(b: schema.Table, mut p: schema.Piece, ty: string) {
+  const inner = typekey.plain(b, typekey.base(ty))
   if (inner == typekey.STRING || typekey.scalar(inner)) {
     const absent = ilist.label(p)
     ilist.dup(p)
@@ -187,7 +187,7 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ty
     return
   }
   const name = t.nodes[id].text
-  const at = position(t, b, ty, name)
+  const at = position(b, ty, name)
   if (at >= 0) {
     raw(p, layout.FIELDS + at * 8)
     return
@@ -199,8 +199,9 @@ function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ty
   ilist.call(p, "rt_record.get", 2)
 }
 
-function position(t: schema.Tree, b: schema.Table, ty: string, name: string): int {
-  return spot(t, arms(t, b, ty), name)
+function position(b: schema.Table, ty: string, name: string): int {
+  const at = b.spots.get(ty + " " + name)
+  return at == null ? -1 : at
 }
 
 function arms(t: schema.Tree, b: schema.Table, ty: string): int[] {
@@ -293,11 +294,11 @@ function raw(mut p: schema.Piece, offset: int) {
 
 function shown(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   value(t, b, p, id)
-  text(t, b, p, b.byNode[id].ty)
+  text(b, p, b.byNode[id].ty)
 }
 
-function text(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: string) {
-  if (typekey.plain(t, b, typekey.base(ty)) != typekey.STRING) {
+function text(b: schema.Table, mut p: schema.Piece, ty: string) {
+  if (typekey.plain(b, typekey.base(ty)) != typekey.STRING) {
     lower.show(p, ty)
   } else if (ty != typekey.base(ty)) {
     const absent = ilist.label(p)

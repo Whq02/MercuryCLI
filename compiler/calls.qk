@@ -33,8 +33,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     return ""
   }
   const params = t.nodes[t.nodes[decl].kids[0]].kids
-  const args = ast.callArguments(t, id)
-  if (args.length != params.length) {
+  const kids = t.nodes[id].kids
+  if (kids.length - 1 != params.length) {
     let spelled: string[] = []
     for (const param of params) {
       spelled.push((t.nodes[param].tag == tag.MUT_PARAM ? "mut " : "") + t.nodes[param].text + ": " + b.byNode[param].ty)
@@ -44,8 +44,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   let written: int[] = []
   let kept: string[] = []
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i]
+  for (let i = 0; i < params.length; i += 1) {
+    const arg = kids[i + 1]
     const param = params[i]
     if (t.nodes[param].tag == tag.MUT_PARAM) {
       const given = place.writable(t, b, s, arg, true)

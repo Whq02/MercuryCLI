@@ -43,7 +43,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.FOR_OF:
       entries(t, b, t.nodes[id].kids[0])
       const iterated = expressions.infer(t, b, s, t.nodes[id].kids[0], "")
-      const ty = typekey.plain(t, b, iterated)
+      const ty = typekey.plain(b, iterated)
       const second = ast.forOfSecond(t, id)
       const items = second >= 0 ? halves(t, b, id, ty) : [element(t, b, id, ty)]
       if (items[0] == "") {
@@ -186,7 +186,7 @@ function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, co
 function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const subject = t.nodes[id].kids[0]
   const ty = expressions.infer(t, b, s, subject, "")
-  const plain = typekey.plain(t, b, ty)
+  const plain = typekey.plain(b, ty)
   if (!typekey.scalar(plain) && plain != typekey.STRING) {
     diag.reject(t, b, subject, "switch on an int, a bool or a string")
     return

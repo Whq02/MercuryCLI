@@ -126,7 +126,7 @@ function qualify(t: schema.Tree, mut b: schema.Table, id: int, module: string, s
   if (shape == MAP) {
     const spelled = key(spelling)
     const keyed = form(spelled) == NAMED ? qualify(t, b, id, module, spelled) : spelled
-    if (keyed != INT && keyed != STRING && keyed != "" && plain(t, b, keyed) != STRING) {
+    if (keyed != INT && keyed != STRING && keyed != "" && plain(b, keyed) != STRING) {
       diag.reject(t, b, id, "key the Map by string, int or a label type")
       return ""
     }
@@ -199,7 +199,7 @@ function record(t: schema.Tree, mut b: schema.Table, id: int, module: string, sp
   }
   const key = "{" + sorted(parts).join(",") + "}"
   if (!b.symbols.has(key)) {
-    b.symbols.set(key, decl)
+    bindings.declare(t, b, key, decl)
     b.byNode[decl].ty = key
     b.byNode[arm].ty = key
   }
@@ -433,9 +433,9 @@ function primitive(name: string): bool {
   return n == 5 && name == FLOAT || n == 6 && name == STRING
 }
 
-function labelledType(t: schema.Tree, b: schema.Table, ty: string): int {
-  const decl = b.symbols.get(ty)
-  return decl != null && t.nodes[t.nodes[decl].kids[0]].tag == tag.KIND_TYPE ? decl : -1
+function labelledType(b: schema.Table, ty: string): int {
+  const decl = b.labels.get(ty)
+  return decl == null ? -1 : decl
 }
 
 function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
@@ -461,7 +461,7 @@ function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
     }
     return found
   }
-  const decl = labelledType(t, b, ty)
+  const decl = labelledType(b, ty)
   if (decl >= 0) {
     for (const arm of ast.typeDeclArms(t, decl)) {
       found.push(t.nodes[arm].text)
@@ -470,8 +470,8 @@ function labels(t: schema.Tree, b: schema.Table, ty: string): string[] {
   return found
 }
 
-function plain(t: schema.Tree, b: schema.Table, ty: string): string {
-  return !primitive(ty) && (quoted(ty) || labelledType(t, b, ty) >= 0) ? STRING : ty
+function plain(b: schema.Table, ty: string): string {
+  return !primitive(ty) && (quoted(ty) || labelledType(b, ty) >= 0) ? STRING : ty
 }
 
 function allows(t: schema.Tree, b: schema.Table, ty: string, label: string): bool {

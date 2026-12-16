@@ -319,7 +319,7 @@ function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
   let pending = [ty]
   let seen: Map<string, bool> = new Map()
   for (let i = 0; i < pending.length; i += 1) {
-    const each = typekey.plain(t, b, pending[i])
+    const each = typekey.plain(b, pending[i])
     const shape = typekey.form(each)
     if (seen.has(each)) {
       continue
@@ -350,7 +350,7 @@ function plain(t: schema.Tree, b: schema.Table, ty: string): bool {
 
 function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
   let p = piece(SHOW + ty, 1, 1)
-  const shape = typekey.form(typekey.plain(t, b, ty))
+  const shape = typekey.form(typekey.plain(b, ty))
   if (shape == typekey.OPTIONAL) {
     const absent = ilist.label(p)
     ilist.load(p, 0)

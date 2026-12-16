@@ -138,7 +138,7 @@ function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, ri
     return s
   }
   const narrowed = s.narrow.get(decl)
-  if (typekey.plain(t, b, narrowed == null ? b.byNode[decl].ty : narrowed) != typekey.STRING) {
+  if (typekey.plain(b, narrowed == null ? b.byNode[decl].ty : narrowed) != typekey.STRING) {
     return s
   }
   let next = s
@@ -147,5 +147,5 @@ function spelled(t: schema.Tree, b: schema.Table, s: schema.Scope, left: int, ri
 }
 
 function held(t: schema.Tree, b: schema.Table, declared: string, narrowed: string): bool {
-  return narrowed != typekey.base(declared) && typekey.form(typekey.plain(t, b, typekey.base(declared))) == typekey.NAMED && tagged.opened(t, b, typekey.base(declared)) == ""
+  return narrowed != typekey.base(declared) && typekey.form(typekey.plain(b, typekey.base(declared))) == typekey.NAMED && tagged.opened(t, b, typekey.base(declared)) == ""
 }

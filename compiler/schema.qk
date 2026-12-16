@@ -36,6 +36,8 @@ type Table = {
   symbols: Map<string, int>,
   fields: Map<string, int>,
   reads: Map<string, Read>,
+  labels: Map<string, int>,
+  spots: Map<string, int>,
   byNode: Note[],
   locals: int[],
   escaping: Map<int, bool>,

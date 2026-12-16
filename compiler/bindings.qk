@@ -1,12 +1,33 @@
 function collect(mut t: schema.Tree): schema.Table {
-  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
+  let b: schema.Table = { symbols: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: new Map(), byNode: [], locals: [], escaping: new Map(), fresh: new Map(), lacks: "", claims: false, error: "" }
   for (const root of t.roots) {
-    b.symbols.set(typekey.named(moduleOf(t, root), t.nodes[root].text), root)
+    declare(t, b, typekey.named(moduleOf(t, root), t.nodes[root].text), root)
   }
   note(t, b)
   failnames.declare(t, b)
   note(t, b)
   return b
+}
+
+function declare(t: schema.Tree, mut b: schema.Table, key: string, decl: int) {
+  b.symbols.set(key, decl)
+  if (t.nodes[decl].tag != tag.TYPE_DECL) {
+    return
+  }
+  const arms = ast.typeDeclArms(t, decl)
+  if (arms.length == 0) {
+    return
+  }
+  if (t.nodes[arms[0]].tag == tag.KIND_TYPE) {
+    b.labels.set(key, decl)
+  } else if (typekey.form(key) == typekey.NAMED) {
+    for (const field of t.nodes[arms[0]].kids) {
+      const at = emitexpr.spot(t, arms, t.nodes[field].text)
+      if (at >= 0) {
+        b.spots.set(key + " " + t.nodes[field].text, at)
+      }
+    }
+  }
 }
 
 function note(mut t: schema.Tree, mut b: schema.Table) {
