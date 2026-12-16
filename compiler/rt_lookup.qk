@@ -12,6 +12,10 @@ function slot(ptr: int, key: int): int {
   return at < 0 ? 0 : load(ptr + layout.VALUES) + at * 8
 }
 
+function value(ptr: int, at: int): int {
+  return load(load(ptr + layout.VALUES) + at * 8)
+}
+
 function at(ptr: int, key: int): int {
   const slot = rt_hash.index(ptr, key)
   if (slot < 0) {

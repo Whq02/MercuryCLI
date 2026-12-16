@@ -380,14 +380,6 @@ function shown(t: schema.Tree, b: schema.Table, ty: string): schema.Piece {
 function sequence(mut p: schema.Piece, ty: string, shape: string) {
   const parts = ilist.temp(p)
   const i = ilist.temp(p)
-  let items = 0
-  if (shape == typekey.MAP) {
-    items = ilist.temp(p)
-    ilist.heap(p)
-    ilist.load(p, 0)
-    ilist.call(p, "rt_lookup.keys", 2)
-    ilist.save(p, items)
-  }
   const top = ilist.label(p)
   const done = ilist.label(p)
   ilist.heap(p)
@@ -399,7 +391,7 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   ilist.save(p, i)
   ilist.here(p, top)
   ilist.load(p, i)
-  ilist.load(p, items)
+  ilist.load(p, 0)
   ilist.number(p, layout.LENGTH)
   ilist.binary(p, "+")
   ilist.read(p)
@@ -407,7 +399,7 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
   ilist.zero(p, done)
   ilist.heap(p)
   ilist.load(p, parts)
-  ilist.load(p, items)
+  ilist.load(p, 0)
   ilist.load(p, i)
   ilist.call(p, "rt_list.get", 2)
   if (shape == typekey.MAP) {
@@ -415,13 +407,9 @@ function sequence(mut p: schema.Piece, ty: string, shape: string) {
     literal(p, ": ")
     ilist.heap(p)
     ilist.swap(p)
-    ilist.heap(p)
     ilist.load(p, 0)
-    ilist.load(p, items)
     ilist.load(p, i)
-    ilist.call(p, "rt_list.get", 2)
-    ilist.number(p, 0)
-    ilist.call(p, "rt_lookup.get", 4)
+    ilist.call(p, "rt_lookup.value", 2)
     show(p, typekey.value(ty))
     ilist.call(p, "rt_text.join", 3)
   } else {
