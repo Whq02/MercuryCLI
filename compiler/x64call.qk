@@ -1,7 +1,15 @@
 function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
   const count = s.cells.length
   if (o.text == "rt_share.mark" && o.n == 1 && count >= 1) {
-    mark(a, s)
+    const r = x64.own(a, s, x64.take(a, s))
+    const absent = sharing(a, r)
+    x64.out(a, [0x75, 0])
+    const held = a.bytes.length
+    x64.move(a, [0xc7], 0, r, layout.SHARED)
+    x64.imm(a, 1, 4)
+    x64.hop(a, s, absent)
+    x64.hop(a, s, held)
+    x64.hold(s, r)
     return true
   }
   const put = o.text == "rt_list.set" && o.n == 3
@@ -14,85 +22,68 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
   s.cells = []
   const slow = assembly.fresh(a, 2)
   if (owned) {
-    const r = x64.own(a, s, args[1])
-    x64.pair(a, [0x85], r, r)
-    x64.out(a, [0x74, 0])
-    const at = a.bytes.length
-    x64.move(a, [0x83], 7, r, layout.SHARED)
-    x64.out(a, [0])
+    const r = x64.cell(x64.REG, x64.own(a, s, args[1]))
+    const at = sharing(a, r.n)
     x64.branch(a, s, 5, slow)
     x64.hop(a, s, at)
-    s.stubs.push(key("unique", [args[0], { kind: x64.REG, n: r, k: 0 }]))
-    s.cells.push({ kind: x64.REG, n: r, k: 0 })
+    s.stubs.push(key("unique", [args[0], r]))
+    s.cells.push(r)
   } else {
-    const p = x64.own(a, s, args[0])
+    const p = x64.cell(x64.REG, x64.own(a, s, args[0]))
     const constant = args[1].kind == x64.IMM && args[1].n >= 0 && args[1].n < 0x1000000
-    const n = constant ? -1 : x64.own(a, s, args[1])
-    const i: x64.Cell = constant ? args[1] : { kind: x64.REG, n: n, k: 0 }
+    const i = constant ? args[1] : x64.cell(x64.REG, x64.own(a, s, args[1]))
     const held = put && !(args[2].kind == x64.REG || args[2].kind == x64.IMM && x64.wide(args[2].n))
-    const w = held ? x64.own(a, s, args[2]) : -1
-    const v: x64.Cell = !put ? i : held ? { kind: x64.REG, n: w, k: 0 } : args[2]
-    const t = put ? x64.fresh(a, s) : p
+    const v = !put ? p : held ? x64.cell(x64.REG, x64.own(a, s, args[2])) : args[2]
+    const t = put ? x64.fresh(a, s) : p.n
     if (put) {
-      x64.move(a, [0x8b], t, p, layout.SHAPE)
+      x64.move(a, [0x8b], t, p.n, layout.SHAPE)
       x64.move(a, [0x83], 7, t, 0)
       x64.out(a, [layout.REFS_TAG & 255])
       x64.branch(a, s, 4, slow)
     }
     if (constant) {
-      x64.move(a, [i.n < 128 ? 0x83 : 0x81], 7, p, layout.LENGTH)
+      x64.move(a, [i.n < 128 ? 0x83 : 0x81], 7, p.n, layout.LENGTH)
       x64.imm(a, i.n, i.n < 128 ? 1 : 4)
     } else {
-      x64.move(a, [0x3b], i.n, p, layout.LENGTH)
+      x64.move(a, [0x3b], i.n, p.n, layout.LENGTH)
     }
     x64.branch(a, s, constant ? 6 : 3, slow)
-    x64.move(a, [0x8b], t, p, layout.DATA)
-    element(a, !put ? [0x8b] : v.kind == x64.IMM ? [0xc7] : [0x89], !put ? p : v.kind == x64.IMM ? 0 : v.n, t, i)
-    x64.imm(a, v.n, put && v.kind == x64.IMM ? 4 : 0)
-    x64.release(s, i)
-    s.stubs.push(put ? key("set", [{ kind: x64.REG, n: p, k: 0 }, i, v]) : key("get", [{ kind: x64.REG, n: p, k: 0 }, i]))
-    if (put) {
-      x64.release(s, v)
-      x64.release(s, { kind: x64.REG, n: t, k: 0 })
-      x64.release(s, { kind: x64.REG, n: p, k: 0 })
+    x64.move(a, [0x8b], t, p.n, layout.DATA)
+    const code = v.kind == x64.IMM ? [0xc7] : put ? [0x89] : [0x8b]
+    const reg = v.kind == x64.IMM ? 0 : v.n
+    if (i.kind == x64.IMM) {
+      x64.move(a, code, reg, t, 8 * i.n)
+    } else {
+      a.bytes.push(0x48 + ((reg >> 3) << 2) + ((i.n >> 3) << 1) + (t >> 3))
+      x64.out(a, code)
+      x64.out(a, [((t & 7) == 5 ? 0x44 : 0x04) + (reg & 7) * 8, 0xc0 + (i.n & 7) * 8 + (t & 7)])
+      x64.out(a, (t & 7) == 5 ? [0] : [])
     }
-    s.cells.push(put ? { kind: x64.IMM, n: 0, k: 0 } : { kind: x64.REG, n: p, k: 0 })
+    x64.imm(a, v.n, v.kind == x64.IMM ? 4 : 0)
+    s.stubs.push(put ? key("set", [p, i, v]) : key("get", [p, i]))
+    for (const c of put ? [i, v, x64.cell(x64.REG, t), p] : [i]) {
+      x64.release(s, c)
+    }
+    s.cells.push(put ? x64.cell(x64.IMM, 0) : p)
   }
   s.slows.push(slow)
   x64.mark(a, s, slow + 1)
   return true
 }
 
-function mark(mut a: schema.Code, mut s: x64.Stack) {
-  const r = x64.own(a, s, x64.take(a, s))
+function sharing(mut a: schema.Code, r: int): int {
   x64.pair(a, [0x85], r, r)
   x64.out(a, [0x74, 0])
-  const absent = a.bytes.length
+  const at = a.bytes.length
   x64.move(a, [0x83], 7, r, layout.SHARED)
-  x64.out(a, [0, 0x75, 0])
-  const held = a.bytes.length
-  x64.move(a, [0xc7], 0, r, layout.SHARED)
-  x64.imm(a, 1, 4)
-  x64.hop(a, s, absent)
-  x64.hop(a, s, held)
-  x64.hold(s, r)
-}
-
-function element(mut a: schema.Code, code: int[], reg: int, base: int, i: x64.Cell) {
-  if (i.kind == x64.IMM) {
-    x64.move(a, code, reg, base, 8 * i.n)
-    return
-  }
-  a.bytes.push(0x48 + ((reg >> 3) << 2) + ((i.n >> 3) << 1) + (base >> 3))
-  x64.out(a, code)
-  x64.out(a, [((base & 7) == 5 ? 0x44 : 0x04) + (reg & 7) * 8, 0xc0 + (i.n & 7) * 8 + (base & 7)])
-  x64.out(a, (base & 7) == 5 ? [0] : [])
+  x64.out(a, [0])
+  return at
 }
 
 function key(kind: string, cells: x64.Cell[]): string {
   let text = `!${kind}`
   for (const c of cells) {
-    text = c.kind == x64.IMM ? `${text}:#${c.n}` : `${text}:${c.n}`
+    text = `${text}:${c.kind == x64.IMM ? "#" : ""}${c.n}`
   }
   return text
 }
@@ -100,7 +91,7 @@ function key(kind: string, cells: x64.Cell[]): string {
 function stubs(mut a: schema.Code, mut s: x64.Stack) {
   for (let k = 0; k < s.stubs.length; k += 1) {
     x64.mark(a, s, s.slows[k])
-    x64.rel(a, [0xe8], assembly.named(a, s.stubs[k]))
+    direct(a, s.stubs[k], 0)
     x64.branch(a, s, -1, s.slows[k] + 1)
   }
 }
@@ -111,18 +102,18 @@ function shared(mut a: schema.Code, specs: string[]) {
     if (a.labels[label] == -1) {
       const parts = spec.split(":")
       let cells: x64.Cell[] = []
-      for (let k = 1; k < parts.length; k += 1) {
-        const n = parseInt(parts[k].startsWith("#") ? parts[k].slice(1, parts[k].length) : parts[k])
-        cells.push({ kind: parts[k].startsWith("#") ? x64.IMM : x64.REG, n: n == null ? 0 : n, k: 0 })
+      for (const part of parts.slice(1, parts.length)) {
+        const number = part.startsWith("#")
+        const n = parseInt(number ? part.slice(1, part.length) : part)
+        cells.push(x64.cell(number ? x64.IMM : x64.REG, n == null ? 0 : n))
       }
       assembly.place(a, label)
       x64.stack(a, -8)
-      let t: x64.Stack = { cells: cells, used: 0, stubs: [], slows: [], jumps: [], targets: [], marks: [], hops: [], lands: [] }
-      call(a, t, cells.length)
-      x64.rel(a, [0xe8], assembly.named(a, parts[0] == "!get" ? "rt_list.get" : parts[0] == "!set" ? "rt_list.set" : "rt_share.unique"))
+      spread(a, cells)
+      direct(a, parts[0] == "!get" ? "rt_list.get" : parts[0] == "!set" ? "rt_list.set" : "rt_share.unique", 0)
       x64.stack(a, 16 * cells.length + 8)
       if (parts[0] != "!set") {
-        x64.fill(a, cells[parts[0] == "!get" ? 0 : 1].n, { kind: x64.REG, n: x64.RAX, k: 0 })
+        x64.fill(a, cells[parts[0] == "!get" ? 0 : 1].n, x64.cell(x64.REG, x64.RAX))
       }
       a.bytes.push(0xc3)
     }
@@ -130,18 +121,20 @@ function shared(mut a: schema.Code, specs: string[]) {
 }
 
 function call(mut a: schema.Code, mut s: x64.Stack, argc: int) {
-  const top = argc < s.cells.length ? argc : s.cells.length
-  x64.flush(a, s, s.cells.length - top)
-  if (top > 1) {
-    x64.stack(a, 8 - 16 * top)
-    for (let i = 0; i < top; i += 1) {
-      const d = i == top - 1 ? -1 : 16 * (top - i) - 24
-      lay(a, pushable(a, s.cells[i], d < 0), d)
-      x64.release(s, s.cells[i])
-    }
+  x64.flush(a, s, argc < s.cells.length ? s.cells.length - argc : 0)
+  if (s.cells.length > 1) {
+    spread(a, s.cells)
     s.cells = []
   }
   x64.settled(a, s)
+}
+
+function spread(mut a: schema.Code, cells: x64.Cell[]) {
+  x64.stack(a, 8 - 16 * cells.length)
+  for (let i = 0; i < cells.length; i += 1) {
+    const d = 16 * (cells.length - i) - 24
+    lay(a, pushable(a, cells[i], d < 0), d)
+  }
 }
 
 function pushable(mut a: schema.Code, c: x64.Cell, push: bool): x64.Cell {
@@ -175,58 +168,38 @@ function direct(mut a: schema.Code, name: string, argc: int) {
 
 function kernel(mut a: schema.Code, mut s: x64.Stack, n: int, target: schema.Target): bool {
   const count = s.cells.length
-  if (target.system == "windows" || n > 7 || count < n) {
+  if (target.system == "windows" || n > 7 || n < 1 || count < n) {
     return false
   }
   const top = s.cells.slice(count - n, count)
-  for (const c of top) {
-    if (c.kind == x64.TEST) {
-      return false
-    }
-  }
-  const dests = [x64.RAX, 7, 6, 2, 10, 8, 9].slice(0, n)
-  const steps = order(top, dests)
-  if (steps.length == 0) {
-    return false
-  }
-  x64.flush(a, s, count - n)
-  for (const j of steps) {
-    if (j == 0 && top[0].kind == x64.IMM) {
-      x64.constant(a, x64.RAX, top[0].n & 0xffff)
-    } else {
-      x64.fill(a, dests[j], top[j])
-    }
-  }
-  x64.out(a, top[0].kind == x64.IMM ? [0x0f, 0x05] : [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
-  s.cells = []
-  s.used = 0
-  return true
-}
-
-function order(cells: x64.Cell[], dests: int[]): int[] {
+  const dests = [x64.RAX, 7, 6, 2, 10, 8, 9]
   let steps: int[] = []
-  let placed: bool[] = []
-  while (placed.length < cells.length) {
-    placed.push(false)
-  }
-  while (steps.length < cells.length) {
+  let placed = 0
+  while (steps.length < n) {
     let pick = -1
-    for (let j = 0; j < cells.length && pick < 0; j += 1) {
-      let free = !placed[j]
-      for (let k = 0; k < cells.length && free; k += 1) {
-        free = k == j || placed[k] || !(x64.held(cells[k]) && cells[k].n == dests[j])
+    for (let j = 0; j < n && pick < 0; j += 1) {
+      let free = ((placed >> j) & 1) == 0 && top[j].kind != x64.TEST
+      for (let k = 0; k < n && free; k += 1) {
+        free = k == j || ((placed >> k) & 1) != 0 || !(x64.held(top[k]) && top[k].n == dests[j])
       }
       if (free) {
         pick = j
       }
     }
     if (pick < 0) {
-      return []
+      return false
     }
-    placed[pick] = true
+    placed = placed | (1 << pick)
     steps.push(pick)
   }
-  return steps
+  x64.flush(a, s, count - n)
+  for (const j of steps) {
+    x64.fill(a, dests[j], j == 0 && top[0].kind == x64.IMM ? x64.cell(x64.IMM, top[0].n & 0xffff) : top[j])
+  }
+  x64.out(a, top[0].kind == x64.IMM ? [0x0f, 0x05] : [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
+  s.cells = []
+  s.used = 0
+  return true
 }
 
 function system(mut a: schema.Code, n: int, target: schema.Target) {
@@ -235,27 +208,25 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   const extra = n > 9 ? n - 5 : 4
   const room = windows ? 32 + ((8 * extra + 15) & -16) : 0
   const top = 16 * (n - 1) + room
+  x64.stack(a, -room)
   if (windows) {
-    x64.stack(a, -room)
     x64.out(a, n < 9 ? [0x31, 0xc0] : [])
     for (let k = n; k < 9; k += 1) {
       x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
     }
   }
   for (let k = 1; k < n; k += 1) {
-    if (k > registers.length) {
-      x64.move(a, [0x8b], x64.RAX, x64.RSP, top - 16 * k)
+    const far = k > registers.length
+    x64.move(a, [0x8b], far ? x64.RAX : registers[k - 1], x64.RSP, top - 16 * k)
+    if (far) {
       x64.move(a, [0x89], x64.RAX, x64.RSP, 8 * k - 8)
-    } else {
-      x64.move(a, [0x8b], registers[k - 1], x64.RSP, top - 16 * k)
     }
   }
+  x64.move(a, [0x8b], windows ? x64.R11 : x64.RAX, x64.RSP, top)
   if (windows) {
-    x64.move(a, [0x8b], x64.R11, x64.RSP, top)
     x64.rel(a, [0x48, 0x8d, 0x05], assembly.IMPORTS)
     x64.out(a, [0x42, 0xff, 0x14, 0xd8])
   } else {
-    x64.move(a, [0x8b], x64.RAX, x64.RSP, top)
     x64.out(a, [0x0f, 0xb7, 0xc0, 0x0f, 0x05])
   }
   x64.stack(a, top + 16)
