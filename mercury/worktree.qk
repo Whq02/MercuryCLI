@@ -1,0 +1,232 @@
+const HOME = ".crew"
+
+type Change = { relative: string, before: string | null, after: string | null }
+
+function make(args: Map<string, json.Value>): string uses files fails tools.Refused {
+  const name = seat(args)
+  const root = `${HOME}/${name}`
+  if (present(root)) {
+    fail tools.Refused { why: `${root} is already a copy: changes and apply take it, or name another` }
+  }
+  const staging = `${root}.copying`
+  folder(HOME)
+  if (present(staging)) {
+    clear(staging)
+  }
+  folder(staging)
+  folder(`${staging}/base`)
+  folder(`${staging}/work`)
+  const count = copy("", staging)
+  try {
+    files.rename(staging, root)
+  } catch (e: NotFound | Denied) {
+    fail tools.Refused { why: `cannot rename ${staging} to ${root}` }
+  }
+  return `copied ${count} files of the project into ${root}/work. Edit and build there: put ${root}/work/ before each path, and cd ${root}/work in the shell. changes ${name} shows the patch and apply ${name} brings it into the project.`
+}
+
+function changes(args: Map<string, json.Value>): string uses files fails tools.Refused {
+  const root = existing(seat(args))
+  let patches: patch.Patch[] = []
+  for (const c of differ(root)) {
+    patches.push(made(c))
+  }
+  return patches.length == 0 ? `nothing changed in ${root}/work` : patch.write(patches)
+}
+
+function apply(args: Map<string, json.Value>): string uses files fails tools.Refused {
+  const root = existing(seat(args))
+  const found = differ(root)
+  if (found.length == 0) {
+    return `nothing to apply: ${root}/work has no changes`
+  }
+  let texts: string[] = []
+  let problems: string[] = []
+  for (const c of found) {
+    const current = read(c.relative)
+    const before = c.before
+    const after = c.after
+    if (current == after) {
+      texts.push(after == null ? "" : after)
+    } else if (before == null) {
+      if (current != null) {
+        problems.push(`${c.relative}: the project made this file too`)
+      }
+      texts.push(after == null ? "" : after)
+    } else if (after == null) {
+      if (current != before) {
+        problems.push(`${c.relative}: the project changed the file the copy removes`)
+      }
+      texts.push("")
+    } else {
+      try {
+        texts.push(patch.apply(current == null ? "" : current, made(c)))
+      } catch (e: patch.Mismatch) {
+        problems.push(`${c.relative}: hunk ${e.hunk}, line ${e.line}: ${e.reason}`)
+        texts.push("")
+      }
+    }
+  }
+  if (problems.length > 0) {
+    fail tools.Refused { why: `nothing applied: the project moved under ${root}\n${problems.join("\n")}` }
+  }
+  let names: string[] = []
+  for (let i = 0; i < found.length; i += 1) {
+    const c = found[i]
+    const after = c.after
+    if (after == null) {
+      if (read(c.relative) != null) {
+        remove(c.relative)
+      }
+      remove(`${root}/base/${c.relative}`)
+    } else {
+      parents(c.relative)
+      tools.save(c.relative, texts[i])
+      parents(`${root}/base/${c.relative}`)
+      tools.save(`${root}/base/${c.relative}`, after)
+    }
+    names.push(c.relative)
+  }
+  return `applied ${found.length} ${found.length == 1 ? "file" : "files"} from ${root}/work: ${names.join(", ")}`
+}
+
+function seat(args: Map<string, json.Value>): string fails tools.Refused {
+  const name = tools.field(args, "name")
+  if (name == "" || name.length > 40) {
+    fail tools.Refused { why: "name the copy with 1 to 40 letters, digits, - or _" }
+  }
+  for (const c of name) {
+    if (!(c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9" || c == "-" || c == "_")) {
+      fail tools.Refused { why: `name the copy with letters, digits, - or _, not ${name}` }
+    }
+  }
+  return name
+}
+
+function existing(name: string): string uses files fails tools.Refused {
+  const root = `${HOME}/${name}`
+  if (!present(`${root}/work`) || !present(`${root}/base`)) {
+    fail tools.Refused { why: `no copy named ${name}: copy ${name} makes one` }
+  }
+  return root
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.listIn(".", path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function folder(path: string) uses files fails tools.Refused {
+  if (!present(path)) {
+    try {
+      files.mkdir(path)
+    } catch (e: NotFound | Denied) {
+      fail tools.Refused { why: `cannot make the folder ${e.path}` }
+    }
+  }
+}
+
+function parents(path: string) uses files fails tools.Refused {
+  const names = path.split("/")
+  let at = ""
+  for (let i = 0; i + 1 < names.length; i += 1) {
+    at = at == "" ? names[i] : `${at}/${names[i]}`
+    folder(at)
+  }
+}
+
+function entries(path: string): files.Entry[] uses files fails tools.Refused {
+  try {
+    return files.listIn(".", path)
+  } catch (e: NotFound | Denied) {
+    fail tools.Refused { why: `cannot list ${e.path}` }
+  }
+}
+
+function copy(path: string, root: string): int uses files fails tools.Refused {
+  let count = 0
+  for (const entry of entries(path)) {
+    if (!entry.name.startsWith(".")) {
+      const child = path == "" ? entry.name : `${path}/${entry.name}`
+      if (entry.kind == "folder") {
+        folder(`${root}/base/${child}`)
+        folder(`${root}/work/${child}`)
+        count += copy(child, root)
+      } else if (entry.kind == "file") {
+        const body = tools.content(child)
+        tools.save(`${root}/base/${child}`, body)
+        tools.save(`${root}/work/${child}`, body)
+        count += 1
+      }
+    }
+  }
+  return count
+}
+
+function read(path: string): string | null uses files fails tools.Refused {
+  try {
+    return files.readIn(".", path)
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    fail tools.Refused { why: `cannot read ${e.path}` }
+  }
+}
+
+function clear(path: string) uses files fails tools.Refused {
+  for (const entry of entries(path)) {
+    const child = `${path}/${entry.name}`
+    if (entry.kind == "folder") {
+      clear(child)
+    } else {
+      remove(child)
+    }
+  }
+  remove(path)
+}
+
+function remove(path: string) uses files fails tools.Refused {
+  try {
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+    fail tools.Refused { why: `cannot remove ${e.path}` }
+  }
+}
+
+function differ(root: string): Change[] uses files fails tools.Refused {
+  let seen: Map<string, bool> = new Map()
+  let order: string[] = []
+  gather(`${root}/base`, "", seen, order)
+  gather(`${root}/work`, "", seen, order)
+  let out: Change[] = []
+  for (const relative of order) {
+    const before = read(`${root}/base/${relative}`)
+    const after = read(`${root}/work/${relative}`)
+    if (before != after) {
+      out.push({ relative, before, after })
+    }
+  }
+  return out
+}
+
+function gather(top: string, path: string, mut seen: Map<string, bool>, mut order: string[]) uses files fails tools.Refused {
+  for (const entry of entries(path == "" ? top : `${top}/${path}`)) {
+    const child = path == "" ? entry.name : `${path}/${entry.name}`
+    if (entry.kind == "folder") {
+      gather(top, child, seen, order)
+    } else if (entry.kind == "file" && !seen.has(child)) {
+      seen.set(child, true)
+      order.push(child)
+    }
+  }
+}
+
+function made(c: Change): patch.Patch {
+  const before = c.before
+  const after = c.after
+  return patch.make(before == null ? patch.ABSENT : `a/${c.relative}`, after == null ? patch.ABSENT : `b/${c.relative}`, before == null ? "" : before, after == null ? "" : after, 3)
+}
