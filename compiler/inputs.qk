@@ -1,2 +1,52 @@
 function collect(mut t: schema.Tree, paths: string[], target: schema.Target) needs files {
+  for (const path of paths) {
+    const leaf = basename(path)
+    if (leaf.length < 4 || leaf.slice(leaf.length - 3, leaf.length) != ".qk") {
+      t.error = `${path}: rename it to end in .qk or leave it out`
+      return
+    }
+    let name = leaf.slice(0, leaf.length - 3)
+    if (runtime(name)) {
+      if (name != "rt_" + target.system) {
+        continue
+      }
+      name = "rt_os"
+    }
+    const text = files.read(path)
+    if (text == none) {
+      t.error = `${path}: cannot read it; fix the path or its permissions`
+      return
+    }
+    const source: schema.Source = { name: name, path: path, text: text }
+    t.files.push(source)
+    let i = t.files.length - 1
+    while (i > 0 && t.files[i - 1].name > name) {
+      t.files[i] = t.files[i - 1]
+      t.files[i - 1] = source
+      i -= 1
+    }
+    if (i > 0 && t.files[i - 1].name == name) {
+      t.error = `${path}: namespace ${name} is also ${t.files[i - 1].path}; rename one of them`
+      return
+    }
+  }
+}
+
+function basename(path: string): string {
+  let start = 0
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] == "/" || path[i] == "\\") {
+      start = i + 1
+    }
+  }
+  return path.slice(start, path.length)
+}
+
+function runtime(name: string): bool {
+  for (const each of targets.all()) {
+    if (name == "rt_" + each.system) {
+      return true
+    }
+  }
+  return false
 }
