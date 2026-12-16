@@ -2,7 +2,12 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
   let actual = ""
   switch (t.nodes[id].tag) {
     case tag.NAME:
-      actual = reference(t, b, s, id)
+      actual = bindings.resolve(t, b, s, id)
+      const narrowed = s.narrow.get(b.byNode[id].ref)
+      if (narrowed != null) {
+        actual = narrowed
+        b.byNode[id].convert = typekey.scalar(narrowed) ? builtin.UNBOX : ""
+      }
     case tag.MEMBER:
       actual = records.member(t, b, s, id)
     case tag.CALL:
@@ -28,7 +33,7 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       actual = typekey.STRING
       for (const part of ast.templateParts(t, id)) {
         const ty = infer(t, b, s, part, "")
-        if (ty != typekey.STRING && ty != typekey.INT && ty != typekey.BOOL) {
+        if (ty != typekey.STRING && !typekey.scalar(ty)) {
           diag.reject(t, b, part, `interpolate a string, int or bool, not ${ty}`)
         }
       }
@@ -41,8 +46,6 @@ function infer(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
       actual = choose(t, b, s, id, expected)
     case tag.INDEX:
       actual = indexed(t, b, s, id)
-    default:
-      diag.reject(t, b, id, "write a value here")
   }
   b.byNode[id].ty = actual
   fit(t, b, id, actual, expected)
@@ -53,27 +56,12 @@ function fit(t: schema.Tree, mut b: schema.Table, id: int, actual: string, expec
   if (expected == "" || actual == expected) {
     return true
   }
-  if (typekey.form(expected) == typekey.OPTIONAL && (actual == typekey.NONE || actual == typekey.base(expected))) {
-    b.byNode[id].convert = ""
-    if (typekey.scalar(actual) && stored(t, b, id) != expected) {
-      b.byNode[id].convert = builtin.BOX
-    }
+  if (actual == typekey.NONE ? typekey.form(expected) == typekey.OPTIONAL : typekey.optional(actual) == expected) {
+    b.byNode[id].convert = typekey.scalar(actual) && stored(t, b, id) != expected ? builtin.BOX : ""
     return true
   }
   diag.reject(t, b, id, `use ${expected} here, not ${actual}`)
   return false
-}
-
-function reference(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
-  const ty = bindings.resolve(t, b, s, id)
-  const narrowed = s.narrow.get(b.byNode[id].ref)
-  if (narrowed == null) {
-    return ty
-  }
-  if (typekey.scalar(narrowed) && stored(t, b, id) != narrowed) {
-    b.byNode[id].convert = builtin.UNBOX
-  }
-  return narrowed
 }
 
 function stored(t: schema.Tree, b: schema.Table, id: int): string {
@@ -84,37 +72,25 @@ function stored(t: schema.Tree, b: schema.Table, id: int): string {
 }
 
 function shaped(expected: string, kind: string): string {
-  if (expected == "" || typekey.form(typekey.base(expected)) != kind) {
-    return ""
-  }
-  return typekey.base(expected)
-}
-
-function maybe(ty: string): string {
-  if (ty == typekey.NONE || typekey.form(ty) == typekey.OPTIONAL) {
-    return ty
-  }
-  return typekey.optional(ty)
+  const present = typekey.base(expected)
+  return typekey.form(present) == kind ? present : ""
 }
 
 function listed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  const items = ast.listLitElements(t, id)
-  const wanted = shaped(expected, typekey.LIST)
-  let item = ""
-  let first = 0
-  if (wanted != "") {
-    item = typekey.element(wanted)
-  } else if (items.length > 0) {
-    item = infer(t, b, s, items[0], "")
-    first = 1
-  } else {
+  let wanted = shaped(expected, typekey.LIST)
+  for (const item of ast.listLitElements(t, id)) {
+    if (wanted != "") {
+      infer(t, b, s, item, typekey.element(wanted))
+    } else {
+      const ty = infer(t, b, s, item, "")
+      if (ty == typekey.VOID) {
+        diag.reject(t, b, item, "put a value here, not a call that returns nothing")
+      }
+      wanted = typekey.list(ty)
+    }
+  }
+  if (wanted == "") {
     diag.reject(t, b, id, "give the empty list a type, as in let xs: int[] = []")
-  }
-  for (let i = first; i < items.length; i += 1) {
-    infer(t, b, s, items[i], item)
-  }
-  if (wanted == "" && item != "") {
-    return typekey.list(item)
   }
   return wanted
 }
@@ -125,10 +101,8 @@ function binary(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     case "||":
       const left = ast.binaryLeft(t, id)
       infer(t, b, s, left, typekey.BOOL)
-      if (b.error == "") {
-        let inner = scopes.branch(t, b, s, left, t.nodes[id].text == "&&")
-        infer(t, b, inner, ast.binaryRight(t, id), typekey.BOOL)
-      }
+      let inner = scopes.branch(t, b, s, left, t.nodes[id].text == "&&")
+      infer(t, b, inner, ast.binaryRight(t, id), typekey.BOOL)
       return typekey.BOOL
     case "==":
     case "!=":
@@ -140,33 +114,17 @@ function binary(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: in
     case ">=":
       numeric(t, b, s, id, true)
       return typekey.BOOL
-    case "+":
-      return numeric(t, b, s, id, true)
-    case "-":
-    case "*":
-    case "/":
-    case "%":
-    case "&":
-    case "|":
-    case "^":
-    case "<<":
-    case ">>":
-      return numeric(t, b, s, id, false)
   }
-  diag.reject(t, b, id, `use an operator Quicksilver has, not ${t.nodes[id].text}`)
-  return ""
+  return numeric(t, b, s, id, t.nodes[id].text == "+")
 }
 
 function numeric(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, joins: bool): string {
   const left = ast.binaryLeft(t, id)
-  const ty = infer(t, b, s, left, "")
-  if (joins && ty == typekey.STRING) {
-    infer(t, b, s, ast.binaryRight(t, id), typekey.STRING)
-    return typekey.STRING
-  }
-  fit(t, b, left, ty, typekey.INT)
-  infer(t, b, s, ast.binaryRight(t, id), typekey.INT)
-  return typekey.INT
+  const actual = infer(t, b, s, left, "")
+  const ty = joins && actual == typekey.STRING ? typekey.STRING : typekey.INT
+  fit(t, b, left, actual, ty)
+  infer(t, b, s, ast.binaryRight(t, id), ty)
+  return ty
 }
 
 function equality(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
@@ -174,54 +132,32 @@ function equality(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const right = ast.binaryRight(t, id)
   const ty = infer(t, b, s, left, "")
   const other = infer(t, b, s, right, "")
-  if (b.error != "") {
-    return
-  }
   if (ty == typekey.NONE && other != typekey.VOID) {
-    fit(t, b, right, other, maybe(other))
+    fit(t, b, right, other, typekey.optional(other))
   } else if (other == typekey.NONE && ty != typekey.VOID) {
-    fit(t, b, left, ty, maybe(ty))
-  } else if (ty == typekey.INT || ty == typekey.STRING || ty == typekey.BOOL) {
+    fit(t, b, left, ty, typekey.optional(ty))
+  } else if (ty == typekey.STRING || typekey.scalar(ty)) {
     fit(t, b, right, other, ty)
   } else {
-    diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with none")
+    diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with null")
   }
 }
 
 function choose(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const condition = ast.ternaryCondition(t, id)
   infer(t, b, s, condition, typekey.BOOL)
-  if (b.error != "") {
-    return ""
-  }
-  let yesScope = scopes.branch(t, b, s, condition, true)
-  let noScope = scopes.branch(t, b, s, condition, false)
-  const yes = ast.ternaryYes(t, id)
-  const no = ast.ternaryNo(t, id)
-  const yesTy = infer(t, b, yesScope, yes, expected)
-  const noTy = infer(t, b, noScope, no, expected)
-  if (expected != "") {
-    return expected
-  }
-  if (yesTy == noTy || b.error != "") {
-    return yesTy
-  }
-  let wide = yesTy
-  if (yesTy == typekey.NONE || typekey.form(noTy) == typekey.OPTIONAL) {
-    wide = noTy
-  }
-  if (yesTy == typekey.NONE || noTy == typekey.NONE) {
-    wide = maybe(wide)
-  }
-  fit(t, b, yes, yesTy, wide)
-  fit(t, b, no, noTy, wide)
-  return wide
+  let yes = scopes.branch(t, b, s, condition, true)
+  let no = scopes.branch(t, b, s, condition, false)
+  const ty = infer(t, b, yes, ast.ternaryYes(t, id), expected)
+  const wanted = expected == "" ? ty : expected
+  infer(t, b, no, ast.ternaryNo(t, id), wanted)
+  return wanted
 }
 
 function indexed(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): string {
   const ty = infer(t, b, s, ast.indexReceiver(t, id), "")
   infer(t, b, s, ast.indexOffset(t, id), typekey.INT)
-  if (b.error != "" || ty == typekey.STRING) {
+  if (ty == typekey.STRING) {
     return ty
   }
   if (typekey.form(ty) == typekey.LIST) {
