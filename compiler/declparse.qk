@@ -1,5 +1,186 @@
 function file(mut t: schema.Tree) {
+  while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
+    const id = declaration(t)
+    syntax.end(t)
+    if (t.error == "") {
+      t.roots.push(id)
+    }
+  }
+  t.cursor += 1
 }
 
 function typeName(mut t: schema.Tree): int {
+  const at = t.cursor
+  const spelling = spell(t)
+  return ast.makeTypeName(t, at, spelling)
+}
+
+function declaration(mut t: schema.Tree): int {
+  if (syntax.eat(t, "function")) {
+    return functionDecl(t)
+  }
+  if (syntax.eat(t, "type")) {
+    return typeDecl(t)
+  }
+  if (syntax.eat(t, "const")) {
+    return constant(t)
+  }
+  diag.bad(t, t.cursor, "start each top-level declaration with type, function or const")
+  return -1
+}
+
+function functionDecl(mut t: schema.Tree): int {
+  const at = syntax.name(t)
+  const params = parameters(t)
+  let result = -1
+  if (syntax.eat(t, ":")) {
+    result = typeName(t)
+  }
+  const doors = doorList(t)
+  const body = stmtparse.block(t)
+  return ast.makeFn(t, at, t.tokens[at].text, params, result, doors, body)
+}
+
+function parameters(mut t: schema.Tree): int {
+  const open = syntax.want(t, "(")
+  let items: int[] = []
+  while (t.error == "" && !syntax.eat(t, ")")) {
+    const mutable = syntax.eat(t, "mut")
+    const at = syntax.name(t)
+    syntax.want(t, ":")
+    const ty = typeName(t)
+    if (mutable) {
+      items.push(ast.makeMutParam(t, at, t.tokens[at].text, ty))
+    } else {
+      items.push(ast.makeParam(t, at, t.tokens[at].text, ty))
+    }
+    if (!syntax.eat(t, ",")) {
+      syntax.want(t, ")")
+      break
+    }
+  }
+  return ast.makeParams(t, open, items)
+}
+
+function doorList(mut t: schema.Tree): int {
+  const at = t.cursor
+  let items: int[] = []
+  let going = syntax.eat(t, "needs")
+  while (going && t.error == "") {
+    const door = syntax.name(t)
+    items.push(ast.makeDoor(t, door, t.tokens[door].text))
+    going = syntax.eat(t, ",")
+  }
+  return ast.makeDoors(t, at, items)
+}
+
+function typeDecl(mut t: schema.Tree): int {
+  const at = syntax.name(t)
+  syntax.want(t, "=")
+  syntax.eat(t, "|")
+  let arms: int[] = []
+  let going = true
+  while (going && t.error == "") {
+    arms.push(arm(t))
+    going = syntax.eat(t, "|")
+  }
+  return ast.makeTypeDecl(t, at, t.tokens[at].text, arms)
+}
+
+function arm(mut t: schema.Tree): int {
+  const open = syntax.want(t, "{")
+  let fields: int[] = []
+  while (t.error == "" && !syntax.eat(t, "}")) {
+    fields.push(field(t))
+    if (!syntax.eat(t, ",")) {
+      syntax.want(t, "}")
+      break
+    }
+  }
+  return ast.makeArm(t, open, fields)
+}
+
+function field(mut t: schema.Tree): int {
+  const at = syntax.name(t)
+  syntax.want(t, ":")
+  let ty = -1
+  if (t.tokens[at].text == "kind" && syntax.kind(t) == tokenkind.STRING) {
+    const label = syntax.take(t)
+    ty = ast.makeKindType(t, label, t.tokens[label].text)
+  } else {
+    ty = typeName(t)
+  }
+  return ast.makeField(t, at, t.tokens[at].text, ty)
+}
+
+function constant(mut t: schema.Tree): int {
+  const at = syntax.name(t)
+  let annotation = -1
+  if (syntax.eat(t, ":")) {
+    annotation = typeName(t)
+  }
+  syntax.want(t, "=")
+  const value = literal(t)
+  return ast.makeGlobal(t, at, t.tokens[at].text, annotation, value)
+}
+
+function literal(mut t: schema.Tree): int {
+  const at = t.cursor
+  const kind = syntax.kind(t)
+  const text = syntax.text(t)
+  if (kind == tokenkind.NUMBER) {
+    syntax.take(t)
+    return ast.makeInteger(t, at, text)
+  }
+  if (kind == tokenkind.STRING) {
+    syntax.take(t)
+    return ast.makeStringLit(t, at, text)
+  }
+  if (syntax.eat(t, "true") || syntax.eat(t, "false")) {
+    return ast.makeBoolLit(t, at, text)
+  }
+  if (syntax.eat(t, "-") && syntax.kind(t) == tokenkind.NUMBER) {
+    const operand = literal(t)
+    return ast.makeUnary(t, at, "-", operand)
+  }
+  diag.bad(t, at, "give a top-level const a literal value")
+  return -1
+}
+
+function spell(mut t: schema.Tree): string {
+  const at = t.cursor
+  if (syntax.eat(t, "{")) {
+    diag.bad(t, at, "declare the record with type and use its name")
+    return ""
+  }
+  const first = syntax.name(t)
+  let spelling = typekey.named("", t.tokens[first].text)
+  if (t.tokens[first].text == "Map" && syntax.eat(t, "<")) {
+    const keyType = spell(t)
+    syntax.want(t, ",")
+    const valueType = spell(t)
+    close(t)
+    spelling = typekey.map(keyType, valueType)
+  } else if (syntax.eat(t, ".")) {
+    const member = syntax.name(t)
+    spelling = typekey.named(t.tokens[first].text, t.tokens[member].text)
+  }
+  while (t.error == "" && syntax.eat(t, "[")) {
+    syntax.want(t, "]")
+    spelling = typekey.list(spelling)
+  }
+  if (syntax.eat(t, "|")) {
+    syntax.want(t, "none")
+    spelling = typekey.optional(spelling)
+  }
+  return spelling
+}
+
+function close(mut t: schema.Tree) {
+  const text = syntax.text(t)
+  if (text == ">>" || text == ">=") {
+    t.tokens[t.cursor].text = text.slice(1, text.length)
+  } else {
+    syntax.want(t, ">")
+  }
 }
