@@ -1,0 +1,118 @@
+const MAX_BUNDLE = 4_194_304
+const MAX_CERT = 65_536
+const MAX_ROOTS = 2048
+
+function load(chain: int[][]): int[][] uses files {
+  const system = files.roots(chain)
+  if (system != null) {
+    return system
+  }
+  for (const path of [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
+  ]) {
+    try {
+      return bundle(files.read(path))
+    } catch (e: files.NotFound) {
+      continue
+    } catch (e: files.Denied) {
+      return []
+    }
+  }
+  return []
+}
+
+function bundle(text: string): int[][] {
+  if (text.length > MAX_BUNDLE) {
+    return []
+  }
+  let roots: int[][] = []
+  let bytes: int[] = []
+  let inside = false
+  let last = false
+  let at = 0
+  while (at < text.length) {
+    const start = at
+    while (at < text.length && text.charCodeAt(at) != 10 && text.charCodeAt(at) != 13) {
+      at += 1
+    }
+    const end = at
+    const ended = at < text.length
+    if (ended) {
+      at += 1
+      if (text.charCodeAt(end) == 13 && at < text.length && text.charCodeAt(at) == 10) {
+        at += 1
+      }
+    }
+    const boundary = end > start && text.charCodeAt(start) == 45
+    if (!inside) {
+      if (boundary) {
+        const line = text.slice(start, end)
+        if (line == "-----BEGIN CERTIFICATE-----") {
+          if (roots.length == MAX_ROOTS) {
+            return []
+          }
+          bytes = []
+          inside = true
+          last = false
+        } else if (line.startsWith("-----BEGIN") || line.startsWith("-----END")) {
+          return []
+        }
+      }
+    } else if (boundary) {
+      if (!ended || bytes.length == 0 || text.slice(start, end) != "-----END CERTIFICATE-----") {
+        return []
+      }
+      roots.push(bytes)
+      inside = false
+    } else {
+      if (last || !decode(text, start, end, bytes)) {
+        return []
+      }
+      last = end - start < 64 || text.charCodeAt(end - 1) == 61
+    }
+  }
+  return inside ? [] : roots
+}
+
+function decode(text: string, start: int, end: int, mut bytes: int[]): bool {
+  const n = end - start
+  if (n == 0 || n > 64 || n % 4 != 0) {
+    return false
+  }
+  const pad = text.charCodeAt(end - 1) != 61 ? 0 : text.charCodeAt(end - 2) == 61 ? 2 : 1
+  if (bytes.length + n / 4 * 3 - pad > MAX_CERT) {
+    return false
+  }
+  let bits = 0
+  let carry = 0
+  for (let i = start; i < end - pad; i += 1) {
+    const value = sextet(text.charCodeAt(i))
+    if (value < 0) {
+      return false
+    }
+    carry = (carry << 6) | value
+    bits += 6
+    if (bits >= 8) {
+      bits -= 8
+      bytes.push(carry >> bits)
+      carry = carry & ((1 << bits) - 1)
+    }
+  }
+  return carry == 0
+}
+
+function sextet(c: int): int {
+  if (c >= 65 && c <= 90) {
+    return c - 65
+  }
+  if (c >= 97 && c <= 122) {
+    return c - 71
+  }
+  if (c >= 48 && c <= 57) {
+    return c + 4
+  }
+  return c == 43 ? 62 : c == 47 ? 63 : -1
+}
