@@ -31,7 +31,7 @@ function choose(model: string): route.Target | null {
     if (id.toLowerCase() == wanted) {
       const effort = id == "zai-org/GLM-5.3" ? "low+medium+high+max" : id == "moonshotai/Kimi-K3" ? "low+high+max" : "noeffort"
       const sight = "+deepseek-ai/DeepSeek-V4.1-Flash-1017-fast+deepseek-ai/DeepSeek-V4.1-Flash-1017-spot+deepseek-ai/DeepSeek-V4.1-Flash-1214+elorian-labs/glimpse-1.0+Qwen/Qwen3.7-Max+ricursive-ai/Ripple-65B-Preview+zai-org/GLM-5.2+zai-org/GLM-5.3+".includes(`+${id}+`) ? "noimage+" : ""
-      return { family: "together", wire: "completions", host: "api.together.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: `max_tokens+replay+${sight}${effort}` }
+      return { family: "together", wire: "completions", host: "api.together.ai", port: 443, path: "/v1/chat/completions", model: id, auth: "bearer", variant: `autotool+max_tokens+replay+${sight}${effort}` }
     }
   }
   return null
