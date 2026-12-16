@@ -1,0 +1,194 @@
+const VOXTRAL = "voxtral-mini-tts-3-0"
+const WAIT = 300000
+const LISTEN = 1048576
+const SPOKEN = 67108864
+
+type Road = { prefix: string, hearer: string, largest: int, speaker: string, voice: string, formats: string[], longest: int }
+
+function road(chat: route.Target): Road | null {
+  if (chat.family == "local") {
+    return { prefix: "/v1/audio/", hearer: "whisper-1", largest: 25000000, speaker: "tts-1", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
+  }
+  if (chat.port != 443) {
+    return null
+  }
+  if (chat.family == "openai" && chat.host == "api.openai.com") {
+    return { prefix: "/v1/audio/", hearer: "gpt-transcribe", largest: 25000000, speaker: "gpt-4o-mini-tts", voice: "alloy", formats: ["mp3", "wav", "opus", "aac", "flac", "pcm"], longest: 4096 }
+  }
+  if (chat.family == "groq" && chat.host == "api.groq.com") {
+    return { prefix: "/openai/v1/audio/", hearer: "whisper-large-v3-turbo", largest: 25000000, speaker: "canopylabs/orpheus-v1-english", voice: "troy", formats: ["mp3", "wav", "flac", "ogg"], longest: 0 }
+  }
+  if (chat.family == "together" && chat.host == "api.together.ai") {
+    return { prefix: "/v1/audio/", hearer: "openai/whisper-large-v3", largest: 80000000, speaker: "hexgrad/Kokoro-82M", voice: "af_heart", formats: ["mp3", "wav"], longest: 0 }
+  }
+  if (chat.family == "mistral" && chat.host == "api.mistral.ai") {
+    return { prefix: "/v1/audio/", hearer: "voxtral-mini-transcribe-3-0", largest: 25000000, speaker: VOXTRAL, voice: "gb_jane_neutral", formats: ["mp3", "wav", "flac", "opus", "pcm"], longest: 0 }
+  }
+  return null
+}
+
+function chosen(chat: route.Target): Road fails tools.Refused {
+  const found = road(chat)
+  if (found == null) {
+    fail tools.Refused { why: `${chat.family} at ${chat.host} has no speech road in Mercury yet: /voice and /speak work with OpenAI, Groq, Together, Mistral or a local server` }
+  }
+  return found
+}
+
+function sound(data: string): string {
+  if (data.length >= 12 && data.startsWith("RIFF") && data.slice(8, 12) == "WAVE") {
+    return "wav"
+  }
+  if (data.startsWith("ID3") || (data.length >= 2 && data.charCodeAt(0) == 255 && (data.charCodeAt(1) & 224) == 224)) {
+    return "mp3"
+  }
+  if (data.startsWith("fLaC")) {
+    return "flac"
+  }
+  if (data.startsWith("OggS")) {
+    return "ogg"
+  }
+  if (data.length >= 4 && data.charCodeAt(0) == 26 && data.charCodeAt(1) == 69 && data.charCodeAt(2) == 223 && data.charCodeAt(3) == 163) {
+    return "webm"
+  }
+  if (data.length >= 12 && data.slice(4, 8) == "ftyp") {
+    return "m4a"
+  }
+  return ""
+}
+
+function media(kind: string): string {
+  switch (kind) {
+    case "wav":
+      return "audio/wav"
+    case "mp3":
+      return "audio/mpeg"
+    case "m4a":
+      return "audio/mp4"
+  }
+  return `audio/${kind}`
+}
+
+function format(path: string): string {
+  let dot = path.length - 1
+  while (dot >= 0 && path.charCodeAt(dot) != 46 && path.charCodeAt(dot) != 47) {
+    dot -= 1
+  }
+  const ending = dot < 0 || path.charCodeAt(dot) != 46 ? "" : path.slice(dot + 1, path.length).toLowerCase()
+  for (const known of ["mp3", "wav", "opus", "aac", "flac", "pcm", "ogg"]) {
+    if (ending == known) {
+      return ending
+    }
+  }
+  return ""
+}
+
+function characters(text: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if ((text.charCodeAt(i) & 192) != 128) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function mark(data: string): string {
+  let n = 0
+  let boundary = "mercury-voice-0"
+  while (data.indexOf(boundary) >= 0) {
+    n += 1
+    boundary = `mercury-voice-${n}`
+  }
+  return boundary
+}
+
+door function transcribe(target: route.Target, path: string): string uses files, network, clock, secrets fails tools.Refused {
+  if (path == "") {
+    fail tools.Refused { why: "Use /voice PATH to send a recording in the project as your next message." }
+  }
+  const way = chosen(target)
+  const data = tools.content(tools.file(path))
+  const kind = sound(data)
+  if (kind == "") {
+    fail tools.Refused { why: "Choose a WAV, MP3, M4A, OGG, WebM or FLAC recording in the project." }
+  }
+  if (data.length > way.largest) {
+    fail tools.Refused { why: `The recording is ${data.length} bytes; ${way.hearer} takes ${way.largest} at most.` }
+  }
+  const boundary = mark(data)
+  const body = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${way.hearer}\r\n`,
+    `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="recording.${kind}"\r\nContent-Type: ${media(kind)}\r\n\r\n`,
+    data,
+    `\r\n--${boundary}--\r\n`
+  ].join("")
+  const answer = hosted.call(target, target, "POST", `${way.prefix}transcriptions`, `multipart/form-data; boundary=${boundary}`, body, WAIT, LISTEN)
+  const text = wirecore.text(wirecore.parse(hosted.checked(answer, " Nothing was sent.")), "text")
+  if (text.trim() == "") {
+    fail tools.Refused { why: "The speech endpoint heard no words in the recording. Nothing was sent." }
+  }
+  return text
+}
+
+function spoken(way: Road, text: string, shape: string): string {
+  const field = way.speaker == VOXTRAL ? "voice_id" : "voice"
+  return `{"model":${wirecore.quote(way.speaker)},"input":${wirecore.quote(text)},"${field}":${wirecore.quote(way.voice)},"response_format":${wirecore.quote(shape)}}`
+}
+
+function audio(way: Road, body: string, shape: string): string fails tools.Refused {
+  let data = body
+  if (way.speaker == VOXTRAL) {
+    const encoded = wirecore.text(wirecore.parse(body), "audio_data")
+    const bytes = wirebase64.decode(encoded)
+    if (bytes == null) {
+      fail tools.Refused { why: "Voxtral returned no valid base64 audio. No speech was saved." }
+    }
+    data = images.joined(bytes)
+  }
+  if (data.length == 0) {
+    fail tools.Refused { why: "The speech endpoint answered with no audio. No speech was saved." }
+  }
+  if ((shape == "wav" || shape == "mp3" || shape == "flac" || shape == "ogg") && sound(data) != shape) {
+    fail tools.Refused { why: `The speech endpoint did not return ${shape} audio. No speech was saved.` }
+  }
+  return data
+}
+
+door function speak(target: route.Target, text: string, path: string): string uses files, network, clock, secrets fails tools.Refused {
+  if (path == "") {
+    fail tools.Refused { why: "Use /speak PATH to save the last reply as speech in the project." }
+  }
+  const way = chosen(target)
+  const out = tools.target(path)
+  const shape = format(out)
+  if (!way.formats.includes(shape)) {
+    fail tools.Refused { why: `${way.speaker} speaks only ${way.formats.map((f) => `.${f}`).join(", ")}, not ${out}` }
+  }
+  if (text == "") {
+    fail tools.Refused { why: "There is no reply to speak yet." }
+  }
+  const count = characters(text)
+  if (way.longest > 0 && count > way.longest) {
+    fail tools.Refused { why: `The last reply is ${count} characters; ${way.speaker} reads ${way.longest} at most.` }
+  }
+  const answer = hosted.call(target, target, "POST", `${way.prefix}speech`, "application/json", spoken(way, text, shape), WAIT, SPOKEN)
+  const data = audio(way, hosted.checked(answer, " No speech was saved."), shape)
+  tools.save(out, data)
+  return `Saved ${data.length} bytes of speech to ${out}.`
+}
+
+function last(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      let words: string[] = []
+      for (const part of history[i].parts) {
+        if (part.kind == "text") {
+          words.push(part.text)
+        }
+      }
+      return words.join("")
+    }
+  }
+  return ""
+}

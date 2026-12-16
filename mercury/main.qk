@@ -104,6 +104,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     screen.print("--rules FILE: one rule per line: deny or grant, then read, write, shell or door, then a pattern (* matches any text). A grant makes an exception. Under --ask a command runs unasked only if the whole line and every simple command are granted. A door rule can only narrow what quick may use.")
     screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. Reopen a record with the option it was started with; --allow-commands, the old spelling of the default, reopens its records.")
     screen.print("/image PATH attaches a project image to the next message. /image clears it.")
+    screen.print("/voice PATH transcribes a recording and sends the words. /speak PATH writes the last reply as AI speech, replacing any file there.")
     screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
     screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask the editor is asked only about commands the rules and the current session have not decided.")
     return 0

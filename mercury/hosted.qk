@@ -1,0 +1,115 @@
+type Answer = { status: int, retry: string, body: string, fault: string }
+
+door function call(chat: route.Target, target: route.Target, method: string, path: string, kind: string, sent: string, limitMs: int, most: int): Answer uses network, secrets fails tools.Refused {
+  if (target.auth == "none") {
+    if (chat.family != "local" || chat.host != "127.0.0.1" || chat.auth != "none" || target.port != chat.port) {
+      fail tools.Refused { why: "A local media request must use the local chat's own endpoint." }
+    }
+    let plain: Map<string, string> = new Map()
+    plain.set("content-type", kind)
+    let c = loophttp.request(target.port, method, path, plain, sent, limitMs)
+    return near(c, most)
+  }
+  if (target.host != chat.host || target.port != chat.port || target.family != chat.family) {
+    fail tools.Refused { why: `Mercury sends the key for ${chat.host} to no other host, and not to ${target.host}.` }
+  }
+  const id = route.account(chat)
+  if (id == null) {
+    fail tools.Refused { why: `Mercury keeps no sign-in for ${chat.host}.` }
+  }
+  let signed: Map<string, string> = new Map()
+  signed.set("content-type", kind)
+  try {
+    const key = provider.credential(id)
+    if (target.auth == "bearer") {
+      signed.set("authorization", `Bearer ${key}`)
+    } else {
+      signed.set(target.auth, key)
+    }
+  } catch (e: provider.Unsigned) {
+    fail tools.Refused { why: e.why }
+  }
+  let c = secureio.request(target.host, method, path, signed, sent, limitMs)
+  return far(c, most)
+}
+
+function fetch(target: route.Target, url: string, limitMs: int, most: int): Answer | null uses network {
+  let headers: Map<string, string> = new Map()
+  if (target.auth == "none") {
+    const own = `http://127.0.0.1:${target.port}/`
+    if (!url.startsWith(own)) {
+      return null
+    }
+    let c = loophttp.request(target.port, "GET", url.slice(own.length - 1, url.length), headers, "", limitMs)
+    return near(c, most)
+  }
+  const rest = url.startsWith("https://") ? url.slice(8, url.length) : ""
+  const slash = rest.indexOf("/")
+  const host = slash < 0 ? rest : rest.slice(0, slash)
+  if (host == "" || host.includes(":") || host.includes("@")) {
+    return null
+  }
+  let c = secureio.request(host, "GET", slash < 0 ? "/" : rest.slice(slash, rest.length), headers, "", limitMs)
+  return far(c, most)
+}
+
+function near(mut c: loophttp.Connection, most: int): Answer uses network {
+  let parts: string[] = []
+  let size = 0
+  while (!c.done && size <= most) {
+    const piece = loophttp.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+      size += piece.length
+    }
+  }
+  loophttp.close(c)
+  return whole(c.http, parts, size, most, c.fault == "" ? "" : c.error)
+}
+
+function far(mut c: secureio.Connection, most: int): Answer uses network {
+  let parts: string[] = []
+  let size = 0
+  while (!c.done && size <= most) {
+    const piece = secureio.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+      size += piece.length
+    }
+  }
+  secureio.close(c)
+  return whole(c.http, parts, size, most, c.fault == "" ? "" : c.error)
+}
+
+function whole(r: httpwire.Response, parts: string[], size: int, most: int, fault: string): Answer {
+  const retry = r.headers.get("retry-after")
+  return { status: r.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > most ? `the answer is larger than ${most / 1048576} MiB` : fault }
+}
+
+function checked(answer: Answer, after: string): string uses clock fails tools.Refused {
+  if (answer.fault != "") {
+    fail tools.Refused { why: `${wirefault.transport(answer.fault).message}${after}` }
+  }
+  const refusal = wirefault.http(answer.status, answer.retry, clock.now())
+  if (refusal != null) {
+    const reply = wirecore.parse(answer.body)
+    const problem = wirecore.at(reply, "error")
+    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
+    fail tools.Refused { why: `${refusal.message}${said(problem == null ? reply : problem)}${wait}${answer.status == 401 || answer.status == 403 ? " Sign in again." : ""}` }
+  }
+  return answer.body
+}
+
+function said(problem: json.Value): string {
+  if (problem != null && problem.kind == "string") {
+    return quoted(problem.string)
+  }
+  const message = wirecore.text(problem, "message")
+  const code = wirecore.text(problem, "code")
+  const status = code == "" ? wirecore.text(problem, "status") : code
+  return message == "" ? "" : quoted(`${message}${status == "" ? "" : ` (${status})`}`)
+}
+
+function quoted(words: string): string {
+  return words == "" ? "" : ` It said: ${words}${words.endsWith(".") ? "" : "."}`
+}

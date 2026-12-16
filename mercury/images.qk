@@ -2,8 +2,6 @@ const DEADLINE = 600000
 const LARGEST = 67108864
 const PIECE = 65536
 
-type Answer = { status: int, retry: string, body: string, fault: string }
-
 type Picture = { encoded: string, url: string, file: string, revised: string, said: string }
 
 function tool(): dialog.Tool {
@@ -131,11 +129,10 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   }
   screen.error(`image: ${target.model} at ${target.host}, ${kind}`)
   const sent = body(target, prompt, kind)
-  const answer = target.auth == "none" ? nearby(target, sent) : remote(target, "POST", target.path, sent)
-  const reply = wirecore.parse(checked(answer))
+  const reply = wirecore.parse(hosted.checked(hosted.call(chat, target, "POST", target.path, "application/json", sent, DEADLINE, LARGEST), " No image was saved."))
   const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : target.wire == "conversations" ? talked(reply) : target.wire == "invoke" || target.wire == "venice" ? invoked(reply) : target.wire == "siliconflow" ? linked(reply) : listed(reply)
   const bytes = wirebase64.decode(picture.encoded)
-  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(picture.url) : picture.file != "" ? checked(remote(target, "GET", `/v1/files/${picture.file}/content`, "")) : ""
+  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(target, picture.url) : picture.file != "" ? hosted.checked(hosted.call(chat, target, "GET", `/v1/files/${picture.file}/content`, "application/json", "", DEADLINE, LARGEST), " No image was saved.") : ""
   if (data == "") {
     fail tools.Refused { why: `The provider's answer held no image.${picture.said} No image was saved.` }
   }
@@ -148,40 +145,12 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   return `saved ${path}: ${media}, ${data.length} bytes, made by ${target.model}${picture.revised == "" ? "" : `\nThe provider drew it from: ${picture.revised}`}`
 }
 
-function checked(answer: Answer): string uses clock fails tools.Refused {
-  if (answer.fault != "") {
-    fail tools.Refused { why: `${wirefault.transport(answer.fault).message} No image was saved.` }
-  }
-  const refusal = wirefault.http(answer.status, answer.retry, clock.now())
-  if (refusal != null) {
-    const reply = wirecore.parse(answer.body)
-    const problem = wirecore.at(reply, "error")
-    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
-    fail tools.Refused { why: `${refusal.message}${said(problem == null ? reply : problem)}${wait}${refusal.kind == "auth" ? " Sign in again." : ""}` }
-  }
-  return answer.body
-}
-
-function said(problem: json.Value): string {
-  if (problem != null && problem.kind == "string") {
-    return quoted(problem.string)
-  }
-  const message = wirecore.text(problem, "message")
-  const code = wirecore.text(problem, "code")
-  const status = code == "" ? wirecore.text(problem, "status") : code
-  return message == "" ? "" : quoted(`${message}${status == "" ? "" : ` (${status})`}`)
-}
-
-function quoted(words: string): string {
-  return words == "" ? "" : ` It said: ${words}${words.endsWith(".") ? "" : "."}`
-}
-
 function listed(reply: json.Value): Picture {
   const items = wirecore.list(reply, "data")
   if (items.length == 0) {
     return { encoded: "", url: "", file: "", revised: "", said: "" }
   }
-  return { encoded: wirecore.text(items[0], "b64_json"), url: "", file: "", revised: wirecore.text(items[0], "revised_prompt"), said: said(wirecore.at(items[0], "error")) }
+  return { encoded: wirecore.text(items[0], "b64_json"), url: "", file: "", revised: wirecore.text(items[0], "revised_prompt"), said: hosted.said(wirecore.at(items[0], "error")) }
 }
 
 function stepped(reply: json.Value): Picture {
@@ -196,7 +165,7 @@ function stepped(reply: json.Value): Picture {
       }
     }
   }
-  return { encoded: "", url: "", file: "", revised: "", said: quoted(words) }
+  return { encoded: "", url: "", file: "", revised: "", said: hosted.quoted(words) }
 }
 
 function talked(reply: json.Value): Picture {
@@ -212,7 +181,7 @@ function talked(reply: json.Value): Picture {
       }
     }
   }
-  return { encoded: "", url: "", file: "", revised: "", said: quoted(words.trim()) }
+  return { encoded: "", url: "", file: "", revised: "", said: hosted.quoted(words.trim()) }
 }
 
 function named(file: string): bool {
@@ -229,7 +198,7 @@ function invoked(reply: json.Value): Picture {
   const images = wirecore.list(reply, "images")
   const reasons = wirecore.list(reply, "finish_reasons")
   const reason = reasons.length == 0 || reasons[0] == null || reasons[0].kind != "string" ? "" : reasons[0].string
-  return { encoded: images.length == 0 || images[0] == null || images[0].kind != "string" ? "" : images[0].string, url: "", file: "", revised: "", said: quoted(reason) }
+  return { encoded: images.length == 0 || images[0] == null || images[0].kind != "string" ? "" : images[0].string, url: "", file: "", revised: "", said: hosted.quoted(reason) }
 }
 
 function linked(reply: json.Value): Picture {
@@ -247,7 +216,7 @@ function chosen(reply: json.Value): Picture {
       }
     }
   }
-  return { encoded: "", url: "", file: "", revised: "", said: said(reply) }
+  return { encoded: "", url: "", file: "", revised: "", said: hosted.said(reply) }
 }
 
 function joined(bytes: int[]): string {
@@ -258,68 +227,10 @@ function joined(bytes: int[]): string {
   return parts.join("")
 }
 
-function download(url: string): string uses network, clock fails tools.Refused {
-  const rest = url.startsWith("https://") ? url.slice(8, url.length) : ""
-  const slash = rest.indexOf("/")
-  const host = slash < 0 ? rest : rest.slice(0, slash)
-  if (host == "" || host.includes(":") || host.includes("@")) {
+function download(target: route.Target, url: string): string uses network, clock fails tools.Refused {
+  const answer = hosted.fetch(target, url, DEADLINE, LARGEST)
+  if (answer == null) {
     fail tools.Refused { why: "The provider gave its image only at an address that is not https on port 443, which Mercury does not fetch. No image was saved." }
   }
-  let headers: Map<string, string> = new Map()
-  let c = secureio.request(host, "GET", slash < 0 ? "/" : rest.slice(slash, rest.length), headers, "", DEADLINE)
-  return checked(pulled(c))
-}
-
-function nearby(target: route.Target, sent: string): Answer uses network {
-  let headers: Map<string, string> = new Map()
-  headers.set("content-type", "application/json")
-  let c = loophttp.request(target.port, "POST", target.path, headers, sent, DEADLINE)
-  let parts: string[] = []
-  let size = 0
-  while (!c.done && size <= LARGEST) {
-    const piece = loophttp.next(c)
-    if (piece.length > 0) {
-      parts.push(String.fromCharCode(...piece))
-      size += piece.length
-    }
-  }
-  loophttp.close(c)
-  const retry = c.http.headers.get("retry-after")
-  return { status: c.http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > LARGEST ? "the answer is larger than 64 MiB" : c.fault == "" ? "" : c.error }
-}
-
-door function remote(target: route.Target, method: string, path: string, sent: string): Answer uses network, secrets fails tools.Refused {
-  const id = route.account(target)
-  if (id == null) {
-    fail tools.Refused { why: `Mercury keeps no sign-in for ${target.host}.` }
-  }
-  let headers: Map<string, string> = new Map()
-  headers.set("content-type", "application/json")
-  try {
-    const key = provider.credential(id)
-    if (target.auth == "bearer") {
-      headers.set("authorization", `Bearer ${key}`)
-    } else {
-      headers.set(target.auth, key)
-    }
-  } catch (e: provider.Unsigned) {
-    fail tools.Refused { why: e.why }
-  }
-  let c = secureio.request(target.host, method, path, headers, sent, DEADLINE)
-  return pulled(c)
-}
-
-function pulled(mut c: secureio.Connection): Answer uses network {
-  let parts: string[] = []
-  let size = 0
-  while (!c.done && size <= LARGEST) {
-    const piece = secureio.next(c)
-    if (piece.length > 0) {
-      parts.push(String.fromCharCode(...piece))
-      size += piece.length
-    }
-  }
-  secureio.close(c)
-  const retry = c.http.headers.get("retry-after")
-  return { status: c.http.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > LARGEST ? "the answer is larger than 64 MiB" : c.fault == "" ? "" : c.error }
+  return hosted.checked(answer, " No image was saved.")
 }

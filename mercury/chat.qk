@@ -276,20 +276,48 @@ function run(target: route.Target, selector: string, allowCommands: bool): int u
       }
     } else if (line == "/tool" || line.startsWith("/tool ") || line.startsWith("!")) {
       status = direct(line, request, session, allowCommands, target)
-    } else if (line.length > 0) {
-      const prior = request.history.length
-      let parts: dialog.Part[] = []
-      const attachment = pending
-      if (attachment != null) {
-        parts.push(attachment)
+    } else if (line == "/voice" || line.startsWith("/voice ")) {
+      try {
+        const heard = voice.transcribe(target, line.length <= 7 ? "" : line.slice(7, line.length))
+        screen.error(`> heard: ${visible(heard)}`)
+        status = say(target, request, session, allowCommands, pending, heard)
         pending = null
+      } catch (e: tools.Refused) {
+        screen.error(visible(e.why))
+        status = 1
+      } catch (e: Interrupted) {
+        screen.error("The recording's transcription was interrupted. Its outcome is unknown; no chat message was sent.")
+        status = 1
       }
-      parts.push(dialog.text(line))
-      request.history.push({ role: "user", parts: parts })
-      status = answer(target, request, session, allowCommands)
-      if (status != 0 && request.history.length == prior + 1) {
-        request.history.pop()
+    } else if (line == "/speak" || line.startsWith("/speak ")) {
+      try {
+        screen.error(voice.speak(target, voice.last(request.history), line.length <= 7 ? "" : line.slice(7, line.length)))
+        status = 0
+      } catch (e: tools.Refused) {
+        screen.error(visible(e.why))
+        status = 1
+      } catch (e: Interrupted) {
+        screen.error("Speech was interrupted. Its outcome is unknown; check the file before using it.")
+        status = 1
       }
+    } else if (line.length > 0) {
+      status = say(target, request, session, allowCommands, pending, line)
+      pending = null
     }
   }
+}
+
+function say(target: route.Target, mut request: dialog.Request, mut session: Session, allowed: bool, attachment: dialog.Part | null, text: string): int uses files, shell, screen, network, clock, random, secrets {
+  const prior = request.history.length
+  let parts: dialog.Part[] = []
+  if (attachment != null) {
+    parts.push(attachment)
+  }
+  parts.push(dialog.text(text))
+  request.history.push({ role: "user", parts: parts })
+  const status = answer(target, request, session, allowed)
+  if (status != 0 && request.history.length == prior + 1) {
+    request.history.pop()
+  }
+  return status
 }
