@@ -196,19 +196,9 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       diag.reject(t, b, id, `write the value itself: only rt_ files name ${space}`)
       return ""
     }
-  } else {
-    const local = scopes.local(t, s, t.nodes[id].name)
-    if (local >= 0) {
-      t.nodes[id].ref = local
-      if (!t.nodes[local].used) {
-        t.nodes[local].used = true
-      }
-      return t.nodes[local].ty
-    }
-    if (name == "undefined") {
-      t.nodes[id].tag = tag.NONE_LIT
-      return typekey.NONE
-    }
+  } else if (name == "undefined") {
+    t.nodes[id].tag = tag.NONE_LIT
+    return typekey.NONE
   }
   const decl = global(t, b, id, file, space)
   if (decl < 0) {

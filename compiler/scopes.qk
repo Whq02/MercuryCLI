@@ -22,7 +22,7 @@ function bind(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return
   }
   const kind = t.nodes[id].tag
-  if (kind != tag.CATCH && !(kind == tag.FOR_OF && name == "_")) {
+  if (!t.nodes[id].used && kind != tag.CATCH && !(kind == tag.FOR_OF && name == "_")) {
     b.locals.push(id)
   }
   add(t, s, t.nodes[id].name, id)

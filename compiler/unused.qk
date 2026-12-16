@@ -1,21 +1,36 @@
+function read(mut t: schema.Tree, mut b: schema.Table, id: int) {
+  t.nodes[id].used = true
+  while (b.locals.length > 0 && t.nodes[b.locals[b.locals.length - 1]].used) {
+    b.locals.pop()
+  }
+}
+
 function check(mut t: schema.Tree, mut b: schema.Table) {
-  let entry = -1
+  let root: string | null = null
   for (const id of t.roots) {
     if (declarations.entry(t, id)) {
-      entry = id
+      root = folder(t.files[syntax.unit(t, t.nodes[id].tok)].path)
       break
     }
   }
-  const own = programFiles(t, entry)
   let best = -1
   for (const id of b.locals) {
-    if (!t.nodes[id].used && !t.nodes[id].text.startsWith("[") && own[syntax.unit(t, t.nodes[id].tok)] && (best < 0 || t.nodes[id].tok < t.nodes[best].tok)) {
-      best = id
+    const n = t.nodes[id]
+    if (n.used || n.text.startsWith("[") || best >= 0 && n.tok >= t.nodes[best].tok) {
+      continue
+    }
+    const file = t.files[syntax.unit(t, n.tok)]
+    if (file.supplied) {
+      const dir = folder(file.path)
+      if (root == null || (root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root))) {
+        best = id
+      }
     }
   }
   if (best >= 0) {
-    const kind = t.nodes[best].tag == tag.PARAM || t.nodes[best].tag == tag.MUT_PARAM ? "parameter" : "local"
-    diag.reject(t, b, best, `remove unused ${kind} ${t.nodes[best].text}`)
+    const n = t.nodes[best]
+    const kind = n.tag == tag.PARAM || n.tag == tag.MUT_PARAM ? "parameter" : "local"
+    diag.reject(t, b, best, `remove unused ${kind} ${n.text}`)
   }
 }
 
@@ -36,18 +51,4 @@ function folder(path: string): string {
     }
   }
   return parts.length == 0 ? "" : parts.join("/") + "/"
-}
-
-function programFiles(t: schema.Tree, entry: int): bool[] {
-  const root = entry < 0 ? "" : folder(t.files[syntax.unit(t, t.nodes[entry].tok)].path)
-  let result: bool[] = []
-  for (const file of t.files) {
-    let own = file.supplied
-    if (own && entry >= 0) {
-      const dir = folder(file.path)
-      own = root == "" ? !dir.startsWith("../") && !dir.startsWith("/") && dir.indexOf(":/") < 0 : dir.startsWith(root)
-    }
-    result.push(own)
-  }
-  return result
 }

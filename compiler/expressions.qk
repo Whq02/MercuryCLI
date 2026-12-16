@@ -2,11 +2,21 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   let actual = ""
   switch (t.nodes[id].tag) {
     case tag.NAME:
-      actual = bindings.resolve(t, b, s, id)
-      const narrowed = s.narrow.get(t.nodes[id].ref)
+      const local = scopes.local(t, s, t.nodes[id].name)
+      if (local < 0) {
+        actual = bindings.resolve(t, b, s, id)
+      } else {
+        t.nodes[id].ref = local
+        if (!t.nodes[local].used) {
+          unused.read(t, b, local)
+        }
+        actual = t.nodes[local].ty
+      }
+      const narrowed = s.narrow.size > 0 ? s.narrow.get(t.nodes[id].ref) : null
       if (narrowed != null) {
-        t.nodes[id].target = scopes.held(t, b, actual, narrowed) ? builtin.HELD : ""
-        t.nodes[id].convert = typekey.scalar(narrowed) && t.nodes[id].target == "" ? builtin.UNBOX : 0
+        const held = scopes.held(t, b, actual, narrowed)
+        t.nodes[id].target = held ? builtin.HELD : ""
+        t.nodes[id].convert = !held && typekey.scalar(narrowed) ? builtin.UNBOX : 0
         actual = narrowed
       } else if (t.nodes[id].target != "") {
         t.nodes[id].target = ""
