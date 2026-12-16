@@ -103,8 +103,14 @@ function primitive(bytes: int[], tag: int, start: int, end: int): bool {
       return true
   }
   let bits = 0
-  for (let i = start; i < end; i += 1) {
+  let i = start
+  while (i <= end - 8) {
+    bits = bits | bytes[i] | bytes[i + 1] | bytes[i + 2] | bytes[i + 3] | bytes[i + 4] | bytes[i + 5] | bytes[i + 6] | bytes[i + 7]
+    i += 8
+  }
+  while (i < end) {
     bits = bits | bytes[i]
+    i += 1
   }
   if (bits >> 8 != 0) {
     return false
