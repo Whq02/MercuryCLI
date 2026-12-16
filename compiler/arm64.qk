@@ -175,7 +175,7 @@ function take(mut a: schema.Code, mut s: Stack, avoid: int): Item {
     return { kind: VALUE, r: r, q: 0, n: 0 }
   }
   const top = s.items[count - 1]
-  s.items = s.items.slice(0, count - 1)
+  s.items.pop()
   return top
 }
 
@@ -239,7 +239,7 @@ function address(mut a: schema.Code, mut s: Stack, k: int) {
 }
 
 function drop(mut a: schema.Code, mut s: Stack) {
-  if (s.items.length == 0) { word(a, 0x910043ff) } else { s.items = s.items.slice(0, s.items.length - 1) }
+  if (s.items.length == 0) { word(a, 0x910043ff) } else { s.items.pop() }
 }
 
 function dup(mut a: schema.Code, mut s: Stack) {

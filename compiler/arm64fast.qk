@@ -63,7 +63,8 @@ function set(mut a: schema.Code, mut s: arm64.Stack) {
 function unique(mut a: schema.Code, mut s: arm64.Stack) {
   const count = s.items.length
   const item = s.items[count - 1]
-  s.items = s.items.slice(0, count - 2)
+  s.items.pop()
+  s.items.pop()
   arm64.flags(a, s, arm64.mask(item))
   let r = item.r
   if (item.kind != arm64.VALUE || r > 15 || ((arm64.busy(s) >> r) & 1) != 0) {
@@ -105,7 +106,7 @@ function direct(mut a: schema.Code, mut s: arm64.Stack, n: int, target: schema.T
   for (let i = 1; i < n; i += 1) { dests.push(i - 1) }
   const steps = order(top, dests)
   if (steps.length == 0) { return false }
-  s.items = s.items.slice(0, count - n)
+  for (let i = 0; i < n; i += 1) { s.items.pop() }
   arm64.flush(a, s)
   for (const i of steps) {
     const item = top[i]
