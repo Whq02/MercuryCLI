@@ -1,5 +1,4 @@
 const LIMITS = " timeout timeoutMs limitMs "
-const LIBRARY = " network.request network.get network.stream network.next network.stop "
 
 function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
   const callee = t.nodes[id].kids[0]
@@ -49,8 +48,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return ""
     }
     if (space) {
-      const op = `${owner}.${name}`
-      diag.reject(t, b, id, LIBRARY.indexOf(` ${op} `) >= 0 ? `name library/network.qk with library/linecut.qk, mercury/transport/loophttp.qk and secure/*.qk to call ${op}` : `call a door operation that LANGUAGE.md lists, not ${op}`)
+      if (b.error == "") {
+        b.lacks = owner
+      }
+      diag.reject(t, b, id, `call a door operation that LANGUAGE.md lists, not ${owner}.${name}`)
       return typekey.VOID
     }
   }

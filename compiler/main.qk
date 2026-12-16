@@ -2,9 +2,13 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   let first = 0
   let name = files.target()
   let counting = false
-  while (first < args.length && (args[first] == "--copies" || args[first] == "--target" && first + 1 < args.length)) {
+  let carrying = false
+  while (first < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--target" && first + 1 < args.length)) {
     if (args[first] == "--copies") {
       counting = true
+      first += 1
+    } else if (args[first] == "--carry") {
+      carrying = true
       first += 1
     } else {
       name = args[first + 1]
@@ -12,7 +16,7 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     }
   }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] OUTPUT|--check PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] OUTPUT|--check PROGRAM.qk ...")
     return 1
   }
   const output = args[first]
@@ -26,13 +30,12 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
     screen.error(`--target ${name}: unknown target`)
     return 1
   }
-  let t = schema.empty([], target)
-  shelf.open(t, args.slice(first + 1, args.length), files.catalog())
-  if (t.error != "") {
-    screen.error(t.error)
-    return 1
+  const sources = args.slice(first + 1, args.length)
+  const runtime = files.catalog()
+  let built = read(sources, target, runtime, "", carrying, check, counting)
+  if (built.lacks != "") {
+    built = read(sources, target, runtime, built.lacks, carrying, check, counting)
   }
-  const built = front.compile(t, check, counting)
   if (built.error != "") {
     screen.error(built.error)
     return 1
@@ -47,6 +50,19 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   }
   files.writeProgram(output, image.bytes)
   return 0
+}
+
+function read(sources: string[], target: schema.Target, runtime: string, door: string, carrying: bool, check: bool, counting: bool): front.Front uses files fails NotFound | Denied {
+  let t = schema.empty([], target)
+  shelf.open(t, sources, runtime, door)
+  if (t.error != "") {
+    const nothing: schema.Program = { functions: [], shapes: [], scheduled: false }
+    return { program: nothing, error: t.error, lacks: "" }
+  }
+  if (carrying) {
+    t.catalog = t.catalog + inputs.packed()
+  }
+  return front.compile(t, check, counting)
 }
 
 function source(path: string): bool {

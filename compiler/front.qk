@@ -1,4 +1,4 @@
-type Front = { program: schema.Program, error: string }
+type Front = { program: schema.Program, error: string, lacks: string }
 
 function compile(t: schema.Tree, check: bool, counting: bool): Front {
   let tree = t
@@ -10,7 +10,7 @@ function compile(t: schema.Tree, check: bool, counting: bool): Front {
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false }
   if (tree.error != "") {
-    return { program: program, error: tree.error }
+    return { program: program, error: tree.error, lacks: "" }
   }
   let b = bindings.collect(tree)
   if (b.error == "") {
@@ -40,9 +40,9 @@ function compile(t: schema.Tree, check: bool, counting: bool): Front {
     lowered = lower.program(tree, b)
   }
   if (b.error != "" || check) {
-    return { program: program, error: b.error }
+    return { program: program, error: b.error, lacks: b.lacks }
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
   arenas.route(program)
-  return { program: program, error: tree.error }
+  return { program: program, error: tree.error, lacks: "" }
 }

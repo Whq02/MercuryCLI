@@ -28,6 +28,7 @@ type Table = {
   locals: int[],
   escaping: Map<int, bool>,
   fresh: Map<int, bool>,
+  lacks: string,
   error: string
 }
 

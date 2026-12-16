@@ -1,6 +1,6 @@
 type Unit = { at: int, end: int }
 
-function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string, from: int, to: int) uses files fails NotFound | Denied {
+function collect(mut t: schema.Tree, paths: string[], target: schema.Target, data: string, from: int, to: int, door: string, pack: int) uses files fails NotFound | Denied {
   let spaces: Map<string, string> = new Map()
   for (const each of targets.all()) {
     for (const rest of ["", "path"]) {
@@ -66,6 +66,10 @@ function collect(mut t: schema.Tree, paths: string[], target: schema.Target, dat
       return
     }
   }
+  borrow(t, texts, door, data, pack)
+  if (t.error != "") {
+    return
+  }
   let faced: string[] = []
   for (const file of t.files) {
     if (!file.supplied && !file.name.startsWith("rt_") && !kept.has(file.name) && t.index.faces.has(file.name)) {
@@ -111,6 +115,77 @@ function source(): string uses files fails NotFound | Denied {
   return chunks.join("")
 }
 
+function borrow(mut t: schema.Tree, mut texts: string[], door: string, data: string, pack: int) uses files fails NotFound | Denied {
+  const listed = library()
+  const units = carried(data, pack)
+  if (pack < data.length && units.length != listed.length) {
+    t.error = "the carried library does not match the compiler"
+    return
+  }
+  let offered = false
+  for (const path of listed) {
+    if (stem(path) == door) {
+      offered = true
+    }
+  }
+  if (!offered || supplied(t, door) >= 0) {
+    return
+  }
+  for (let i = 0; i < listed.length; i += 1) {
+    const path = listed[i]
+    const text = units.length == 0 ? files.read(path) : data.slice(units[i].at, units[i].end)
+    const name = stem(path)
+    const mine = supplied(t, name)
+    if (mine < 0) {
+      texts.push(text)
+      add(t, { name: name, path: path, text: text, supplied: false })
+    } else if (t.files[mine].text != text) {
+      t.error = `${t.files[mine].path}: namespace ${name} is also ${path}, which ${door} stands on; rename the file`
+      return
+    }
+  }
+}
+
+function carried(data: string, pack: int): Unit[] {
+  let found: Unit[] = []
+  let at = pack
+  while (at < data.length) {
+    let size = 0
+    let digits = 0
+    while (at < data.length && digits < 12 && data.charCodeAt(at) >= 48 && data.charCodeAt(at) <= 57) {
+      size = size * 10 + data.charCodeAt(at) - 48
+      at += 1
+      digits += 1
+    }
+    if (digits == 0 || at >= data.length || data.charCodeAt(at) != 58 || size > data.length - at - 1) {
+      return []
+    }
+    found.push({ at: at + 1, end: at + 1 + size })
+    at += size + 1
+  }
+  return found
+}
+
+function supplied(t: schema.Tree, name: string): int {
+  for (let i = 0; i < t.files.length; i += 1) {
+    if (t.files[i].supplied && t.files[i].name == name) {
+      return i
+    }
+  }
+  return -1
+}
+
+function packed(): string uses files fails NotFound | Denied {
+  let chunks: string[] = []
+  for (const path of library()) {
+    const text = files.read(path)
+    chunks.push(String(text.length))
+    chunks.push(":")
+    chunks.push(text)
+  }
+  return chunks.join("")
+}
+
 function add(mut t: schema.Tree, source: schema.Source) {
   let at = t.files.length
   while (at > 0 && t.files[at - 1].name > source.name) {
@@ -131,6 +206,10 @@ function add(mut t: schema.Tree, source: schema.Source) {
     i -= 1
   }
   t.files[at] = source
+}
+
+function library(): string[] {
+  return ["library/network.qk", "library/linecut.qk", "mercury/transport/loophttp.qk", "secure/aesblock.qk", "secure/aesgcm.qk", "secure/bigfield.qk", "secure/certchain.qk", "secure/certnames.qk", "secure/certpolicy.qk", "secure/certtime.qk", "secure/chacha.qk", "secure/chachapoly.qk", "secure/der.qk", "secure/events.qk", "secure/ghash.qk", "secure/httpwire.qk", "secure/keccak.qk", "secure/mlkem768.qk", "secure/p256.qk", "secure/p256verify.qk", "secure/p384verify.qk", "secure/poly1305.qk", "secure/rsapkcs.qk", "secure/rsapss.qk", "secure/secureio.qk", "secure/shash256.qk", "secure/shash384.qk", "secure/shkdf.qk", "secure/shmac.qk", "secure/sysroots.qk", "secure/tlsalerts.qk", "secure/tlshandshake.qk", "secure/tlshello.qk", "secure/tlsrecord.qk", "secure/tlsschedule.qk", "secure/x25519.qk", "secure/x509.qk"]
 }
 
 function catalogue(): string[] {
