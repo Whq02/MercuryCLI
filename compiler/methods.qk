@@ -20,13 +20,15 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (name == "parseInt") {
       return whole(t, b, s, id, name)
     }
-    if (name == "float" || name == "parseFloat" || name == "isNaN" || name == "int" || name == "Number" || name == "toNumber" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
+    if (name == "float" || name == "parseFloat" || name == "parseNumber" || name == "isNaN" || name == "int" || name == "Number" || name == "toNumber" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
       if (bindings.found(b, typekey.named(s.module, name)) >= 0) {
         return ""
       }
       switch (name) {
         case "isNaN":
           return nan(t, b, s, id, name)
+        case "parseNumber":
+          return apply(t, b, s, id, name, [typekey.STRING], builtin.DECIMAL, typekey.optional(typekey.FLOAT))
         case "float":
           return t.floated.has(t.nodes[id].tok) ? apply(t, b, s, id, name, [typekey.STRING], builtin.SURE, typekey.FLOAT) : apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
         case "parseFloat":

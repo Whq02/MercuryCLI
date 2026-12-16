@@ -79,6 +79,30 @@ function sure(h: int, text: int): int {
   return rt_num.unordered(value) ? rt_fail.unread(text) : value
 }
 
+function whole(h: int, text: int): int {
+  let at = text + layout.TEXT
+  const end = at + load(text + layout.LENGTH)
+  if (at < end && (load8(at) == 43 || load8(at) == 45)) at += 1
+  let digits = 0
+  let point = false
+  while (at < end && (load8(at) >= 48 && load8(at) <= 57 || load8(at) == 46 && !point)) {
+    if (load8(at) == 46) {
+      point = true
+    } else {
+      digits += 1
+    }
+    at += 1
+  }
+  if (digits > 0 && at < end && (load8(at) | 32) == 101) {
+    at += 1
+    if (at < end && (load8(at) == 43 || load8(at) == 45)) at += 1
+    const mark = at
+    while (at < end && load8(at) >= 48 && load8(at) <= 57) at += 1
+    if (at == mark) digits = 0
+  }
+  return digits == 0 || at != end ? 0 : maybe(h, text)
+}
+
 function maybe(h: int, text: int): int {
   const value = parse(h, text)
   return rt_num.unordered(value) ? 0 : rt_heap.box(h, value)

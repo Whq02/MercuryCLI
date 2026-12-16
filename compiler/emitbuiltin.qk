@@ -52,11 +52,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       subject(t, b, p, id)
       runtime(p, "rt_lookup", "keys", 2)
     case builtin.MAYBE_REAL:
+    case builtin.DECIMAL:
     case builtin.REAL:
     case builtin.TO_REAL:
       ilist.heap(p)
       if (target == builtin.TO_REAL) { subject(t, b, p, id) } else { operands(t, b, p, id) }
-      runtime(p, "rt_real", target == builtin.MAYBE_REAL ? "maybe" : "parse", 2)
+      runtime(p, "rt_real", target == builtin.MAYBE_REAL ? "maybe" : target == builtin.DECIMAL ? "whole" : "parse", 2)
     case builtin.FLOOR:
     case builtin.ROUND:
     case builtin.TRUNC:

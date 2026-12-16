@@ -565,7 +565,7 @@ function call(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
     write(t, b, f, receiver, mark(data, first, op == builtin.PUSH ? 0 : first, args.size), false)
   }
   if (draw) {
-    for (const predicate of [builtin.PARSE, builtin.NUMBER, builtin.TO_NUMBER, builtin.REAL, builtin.NAN, builtin.ROUND, builtin.FLOOR, builtin.TRUNC, builtin.TO_REAL, builtin.STARTS, builtin.ENDS, builtin.INCLUDES, builtin.INDEX, builtin.LAST, builtin.POSITION, builtin.CONTAINS, builtin.HAS]) {
+    for (const predicate of [builtin.PARSE, builtin.NUMBER, builtin.TO_NUMBER, builtin.REAL, builtin.DECIMAL, builtin.NAN, builtin.ROUND, builtin.FLOOR, builtin.TRUNC, builtin.TO_REAL, builtin.STARTS, builtin.ENDS, builtin.INCLUDES, builtin.INDEX, builtin.LAST, builtin.POSITION, builtin.CONTAINS, builtin.HAS]) {
       if (op == predicate) { return f.empty }
     }
   }
