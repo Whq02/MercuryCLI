@@ -1,2 +1,340 @@
+const PAGE = "page"
+const CALL = "call"
+const JUMP = "jump"
+const ZERO = "zero"
+
 function emit(program: schema.Program, target: schema.Target): schema.Image {
+  let a = assembly.begin(program)
+  entry(a, target)
+  for (const p of program.functions) {
+    piece(a, p, target)
+  }
+  assembly.finish(a)
+  if (a.error != "") {
+    return { bytes: [], error: a.error }
+  }
+  return resolve(a, target)
+}
+
+function entry(mut a: schema.Code, target: schema.Target) {
+  if (target.system == "macos") {
+    word(a, 0xaa0003f3)
+    word(a, 0xaa0103f4)
+  } else if (target.system == "linux") {
+    word(a, 0xf94003f3)
+    word(a, 0x910023f4)
+  } else {
+    word(a, 0xaa1f03f3)
+    word(a, 0xaa1f03f4)
+  }
+  call(a, "rt_heap.begin", 0)
+  word(a, 0xaa0003fc)
+  push(a, 28)
+  push(a, 19)
+  push(a, 20)
+  call(a, "rt_os.args", 3)
+  push(a, 0)
+  call(a, "main.main", 1)
+  push(a, 0)
+  call(a, "rt_os.leave", 1)
+  word(a, 0xd4200000)
+}
+
+function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target) {
+  assembly.label(a, p.name)
+  word(a, 0xa9bf7bfd)
+  word(a, 0x910003fd)
+  stack(a, 0xd1000000, 16 * p.slots)
+  for (let k = 0; k < p.argc; k += 1) {
+    word(a, 0xf94003a9 | ((2 * (p.argc - k)) << 10))
+    slot(a, 0xf8000000, 9, k)
+  }
+  const prefix = p.name + "#"
+  for (const op of p.ops) {
+    step(a, prefix, op, target)
+  }
+}
+
+function step(mut a: schema.Code, prefix: string, op: schema.Op, target: schema.Target) {
+  switch (op.code) {
+    case opcode.LOAD:
+      slot(a, 0xf8400000, 0, op.n)
+      push(a, 0)
+    case opcode.CONST:
+      move(a, 0, op.n)
+      push(a, 0)
+    case opcode.CALL:
+      call(a, op.text, op.n)
+      push(a, 0)
+    case opcode.HEAP:
+      push(a, 28)
+    case opcode.SAVE:
+      pop(a, 0)
+      slot(a, 0xf8000000, 0, op.n)
+    case opcode.DROP:
+      word(a, 0x910043ff)
+    case opcode.BINARY:
+      binary(a, op.text)
+    case opcode.ZERO:
+      pop(a, 0)
+      fixup(a, ZERO, prefix + String(op.n))
+    case opcode.LABEL:
+      assembly.label(a, prefix + String(op.n))
+    case opcode.JUMP:
+      fixup(a, JUMP, prefix + String(op.n))
+    case opcode.DATA:
+      const key = assembly.literal(a, op.text)
+      page(a, key)
+    case opcode.RETURN:
+      pop(a, 0)
+      word(a, 0xaa1f03e1)
+      word(a, 0x910003bf)
+      word(a, 0xa8c17bfd)
+      word(a, 0xd65f03c0)
+    case opcode.ADDR:
+      point(a, 0, op.n)
+      push(a, 0)
+    case opcode.SHAPE:
+      page(a, "@shape:" + String(op.n))
+    case opcode.DUP:
+      word(a, 0xf94003e0)
+      push(a, 0)
+    case opcode.SWAP:
+      word(a, 0xf94003e0)
+      word(a, 0xf9400be1)
+      word(a, 0xf9000be0)
+      word(a, 0xf90003e1)
+    case opcode.READ:
+      pop(a, 0)
+      word(a, 0xf9400000)
+      push(a, 0)
+    case opcode.PUT:
+      pop(a, 1)
+      pop(a, 0)
+      word(a, 0xf9000001)
+    case opcode.UNARY:
+      unary(a, op.text)
+    case opcode.INTR:
+      intrinsic(a, op, target)
+      push(a, 0)
+    default:
+      a.error = "arm64: unknown op " + op.code
+  }
+}
+
+function binary(mut a: schema.Code, operator: string) {
+  pop(a, 1)
+  pop(a, 0)
+  switch (operator) {
+    case "+":
+      word(a, 0x8b010000)
+    case "==":
+      compare(a, 1)
+    case "<":
+      compare(a, 10)
+    case "-":
+      word(a, 0xcb010000)
+    case "!=":
+      compare(a, 0)
+    case ">=":
+      compare(a, 11)
+    case ">":
+      compare(a, 13)
+    case "<=":
+      compare(a, 12)
+    case "*":
+      word(a, 0x9b017c00)
+    case "&":
+      word(a, 0x8a010000)
+    case "|":
+      word(a, 0xaa010000)
+    case "^":
+      word(a, 0xca010000)
+    case "<<":
+      word(a, 0x9ac12000)
+    case ">>":
+      word(a, 0x9ac12800)
+    case "/":
+      word(a, 0x9ac10c00)
+    case "%":
+      word(a, 0x9ac10c02)
+      word(a, 0x9b018040)
+    default:
+      a.error = "arm64: unknown operator " + operator
+  }
+  push(a, 0)
+}
+
+function compare(mut a: schema.Code, inverse: int) {
+  word(a, 0xeb01001f)
+  word(a, 0x9a9f07e0 | (inverse << 12))
+}
+
+function unary(mut a: schema.Code, operator: string) {
+  if (operator == "-") {
+    pop(a, 0)
+    word(a, 0xcb0003e0)
+    push(a, 0)
+  } else if (operator == "!") {
+    pop(a, 0)
+    word(a, 0xf100001f)
+    word(a, 0x9a9f17e0)
+    push(a, 0)
+  } else if (operator != "+") {
+    a.error = "arm64: unknown operator " + operator
+  }
+}
+
+function intrinsic(mut a: schema.Code, op: schema.Op, target: schema.Target) {
+  switch (op.text) {
+    case "load":
+      pop(a, 0)
+      word(a, 0xf9400000)
+    case "load8":
+      pop(a, 0)
+      word(a, 0x39400000)
+    case "store":
+      pop(a, 1)
+      pop(a, 0)
+      word(a, 0xf9000001)
+      word(a, 0xd2800000)
+    case "store8":
+      pop(a, 1)
+      pop(a, 0)
+      word(a, 0x39000001)
+      word(a, 0xd2800000)
+    case "syscall":
+      system(a, op.n, target)
+    default:
+      a.error = "arm64: unknown intrinsic " + op.text
+  }
+}
+
+function system(mut a: schema.Code, n: int, target: schema.Target) {
+  for (let i = 1; i < n; i += 1) {
+    word(a, 0xf94003e0 | ((2 * (n - 1 - i)) << 10) | (i - 1))
+  }
+  const number = target.system == "macos" ? 16 : 9
+  word(a, 0xf94003e0 | ((2 * (n - 1)) << 10) | number)
+  stack(a, 0x91000000, 16 * n)
+  if (target.system == "macos") {
+    word(a, 0xd4001001)
+    word(a, 0xda803400)
+  } else if (target.system == "linux") {
+    word(a, 0xd3507d28)
+    word(a, 0xd4000001)
+  } else {
+    word(a, adrp(16, target.start + a.bytes.length, target.iat))
+    word(a, 0x91000210 | ((target.iat & 0xfff) << 10))
+    word(a, 0xf8697a10)
+    word(a, 0xaa1f03e6)
+    word(a, 0xaa1f03e7)
+    word(a, 0xd63f0200)
+  }
+}
+
+function call(mut a: schema.Code, name: string, argc: int) {
+  fixup(a, CALL, name)
+  stack(a, 0x91000000, 16 * argc)
+}
+
+function page(mut a: schema.Code, key: string) {
+  fixup(a, PAGE, key)
+  word(a, 0)
+  push(a, 0)
+}
+
+function fixup(mut a: schema.Code, kind: string, key: string) {
+  assembly.patch(a, kind, a.bytes.length, key)
+  word(a, 0)
+}
+
+function adrp(reg: int, from: int, to: int): int {
+  const delta = (to >> 12) - (from >> 12)
+  return 0x90000000 | ((delta & 3) << 29) | (((delta >> 2) & 0x7ffff) << 5) | reg
+}
+
+function slot(mut a: schema.Code, base: int, reg: int, k: int) {
+  if (k < 16) {
+    word(a, base | (((0 - 16 - 16 * k) & 0x1ff) << 12) | 0x3a0 | reg)
+  } else {
+    point(a, 16, k)
+    word(a, base | 0x200 | reg)
+  }
+}
+
+function point(mut a: schema.Code, reg: int, k: int) {
+  const offset = 16 + 16 * k
+  if (offset < 4096) {
+    word(a, 0xd10003a0 | (offset << 10) | reg)
+  } else {
+    move(a, reg, offset)
+    word(a, 0xcb0003a0 | (reg << 16) | reg)
+  }
+}
+
+function stack(mut a: schema.Code, base: int, size: int) {
+  if (size >= 4096) {
+    word(a, base | 0x4003ff | ((size >> 12) << 10))
+  }
+  if ((size & 0xfff) != 0) {
+    word(a, base | 0x3ff | ((size & 0xfff) << 10))
+  }
+}
+
+function move(mut a: schema.Code, reg: int, value: int) {
+  let balance = 0
+  for (let i = 0; i < 4; i += 1) {
+    const half = (value >> (16 * i)) & 0xffff
+    if (half == 0) {
+      balance += 1
+    } else if (half == 0xffff) {
+      balance -= 1
+    }
+  }
+  const fill = balance < 0 ? 0xffff : 0
+  let base = balance < 0 ? 0x92800000 : 0xd2800000
+  for (let i = 0; i < 4; i += 1) {
+    const half = (value >> (16 * i)) & 0xffff
+    if (half != fill || (i == 3 && base != 0xf2800000)) {
+      word(a, base | (i << 21) | ((base == 0xf2800000 ? half : half ^ fill) << 5) | reg)
+      base = 0xf2800000
+    }
+  }
+}
+
+function push(mut a: schema.Code, reg: int) {
+  word(a, 0xf81f0fe0 | reg)
+}
+
+function pop(mut a: schema.Code, reg: int) {
+  word(a, 0xf84107e0 | reg)
+}
+
+function word(mut a: schema.Code, value: int) {
+  a.bytes.push(value & 255)
+  a.bytes.push((value >> 8) & 255)
+  a.bytes.push((value >> 16) & 255)
+  a.bytes.push((value >> 24) & 255)
+}
+
+function resolve(a: schema.Code, target: schema.Target): schema.Image {
+  let out = a.bytes
+  for (const fix of a.patches) {
+    const found = a.labels.get(fix.target)
+    if (found != none) {
+      const distance = (found - fix.at) >> 2
+      if (fix.kind == PAGE) {
+        bytebuf.put32(out, fix.at, adrp(0, target.start + fix.at, target.start + found))
+        bytebuf.put32(out, fix.at + 4, 0x91000000 | (((target.start + found) & 0xfff) << 10))
+      } else if (fix.kind == ZERO) {
+        bytebuf.put32(out, fix.at, 0xb4000000 | ((distance & 0x7ffff) << 5))
+      } else if (fix.kind == JUMP) {
+        bytebuf.put32(out, fix.at, 0x14000000 | (distance & 0x3ffffff))
+      } else {
+        bytebuf.put32(out, fix.at, 0x94000000 | (distance & 0x3ffffff))
+      }
+    }
+  }
+  return { bytes: out, error: "" }
 }
