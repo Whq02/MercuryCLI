@@ -4,7 +4,7 @@ const HEX = "0123456789abcdef"
 type Make = { base: int, way: string, holders: Map<string, string>, names: Map<string, string>, pending: string[], lines: string[] }
 
 function raw(ty: string): bool {
-  return ty == VALUE || ty == typekey.base(VALUE)
+  return ty == VALUE || ty == "json.Value"
 }
 
 function given(t: schema.Tree, left: int): bool {
@@ -112,6 +112,46 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   t.nodes[id].target = t.nodes[to].target
   t.nodes[id].ref = to
   return b.error == "" ? item ? VALUE : typekey.STRING : ""
+}
+
+function at(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, key: int): string {
+  const ty = expressions.infer(t, b, s, key, "")
+  const fn = bindings.found(b, ty == typekey.STRING ? "json.field" : "json.item")
+  if (ty != typekey.STRING && ty != typekey.INT || fn < 0) {
+    diag.reject(t, b, key, "read a json value by a string or an int, not " + ty)
+    return ""
+  }
+  const tok = t.nodes[id].tok
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[fn].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), t.nodes[id].kids[0], key]
+  t.nodes[id].tag = tag.CALL
+  ast.rename(t, id, "")
+  bindings.note(t, b)
+  t.nodes[id].target = t.nodes[fn].target
+  t.nodes[id].ref = fn
+  return t.nodes[fn].ty
+}
+
+function typed(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, expected: string): bool {
+  const fn = t.nodes[id].ref
+  if (!raw(actual) || raw(expected) || t.nodes[id].tag != tag.CALL || fn < 0 || fn != bindings.found(b, "json.field") && fn != bindings.found(b, "json.item") || make(t, b, expected) < 0) {
+    return false
+  }
+  const check = bindings.found(b, "json.take<" + expected + ">")
+  const tok = t.nodes[id].tok
+  const read = ast.add(t, tag.CALL, "", tok, t.nodes[id].kids)
+  t.nodes[read].ref = fn
+  t.nodes[read].target = t.nodes[id].target
+  t.nodes[read].ty = t.nodes[id].ty
+  t.nodes[id].kids = [ast.add(t, tag.MEMBER, t.nodes[check].text, tok, [ast.add(t, tag.NAME, "json", tok, t.emptyKids)]), read]
+  bindings.note(t, b)
+  t.nodes[id].target = t.nodes[check].target
+  t.nodes[id].ref = check
+  t.nodes[id].ty = typekey.plain(b, expected)
+  return true
+}
+
+function compared(mut t: schema.Tree, mut b: schema.Table, id: int, ty: string, other: string): string {
+  return raw(ty) && t.nodes[id].tag == tag.CALL && other != "" && other != typekey.NONE && !raw(other) && expressions.fit(t, b, id, ty, typekey.optional(other)) ? typekey.optional(other) : ty
 }
 
 function form(mut t: schema.Tree, mut b: schema.Table, ty: string, way: string): int {

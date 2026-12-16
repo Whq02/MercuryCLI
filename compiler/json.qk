@@ -248,6 +248,14 @@ function code(text: string, at: int): int {
   return at < text.length ? text.charCodeAt(at) : -1
 }
 
+function field(v: Value, name: string): Value {
+  return v != null && v.kind == "map" ? v.map.get(name) : null
+}
+
+function item(v: Value, i: int): Value {
+  return v != null && v.kind == "list" && i >= 0 && i < v.list.length ? v.list[i] : null
+}
+
 function stringify(v: Value): string {
   let out: string[] = []
   let open: Open[] = []

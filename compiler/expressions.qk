@@ -141,6 +141,9 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: string, e
     t.nodes[id].convert = builtin.COPIES
     return true
   }
+  if (jsonform.typed(t, b, id, actual, expected)) {
+    return true
+  }
   if (b.error == "") {
     b.misfit = id
     b.wanted = expected
@@ -347,8 +350,10 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
 function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const left = t.nodes[id].kids[0]
   const right = t.nodes[id].kids[1]
-  const ty = infer(t, b, s, left, "")
-  const other = infer(t, b, s, right, "")
+  const first = infer(t, b, s, left, "")
+  const second = infer(t, b, s, right, "")
+  const ty = jsonform.compared(t, b, left, first, second)
+  const other = jsonform.compared(t, b, right, second, ty)
   const bare = typekey.base(ty)
   if (ty == typekey.NONE && other != typekey.VOID) {
     fit(t, b, right, other, typekey.optional(other))
@@ -436,6 +441,9 @@ function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   if (pairs.held(ty)) {
     return pairs.read(t, b, id, ty)
+  }
+  if (jsonform.raw(ty)) {
+    return jsonform.at(t, b, s, id, t.nodes[id].kids[1])
   }
   infer(t, b, s, t.nodes[id].kids[1], typekey.form(typekey.base(ty)) == typekey.MAP ? typekey.key(ty) : typekey.INT)
   if (typekey.form(ty) == typekey.MAP) {

@@ -197,6 +197,9 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       }
     }
   }
+  if (found < 0 && jsonform.raw(whole)) {
+    return jsonform.at(t, b, s, id, ast.add(t, tag.STRING_LIT, name, t.nodes[id].tok, t.emptyKids))
+  }
   if (found < 0) {
     diag.reject(t, b, id, ty == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${ty} has no field ${name}; use one of ${fields(t, arms, [], false)}`)
     return ""
