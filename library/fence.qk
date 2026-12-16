@@ -1,0 +1,120 @@
+type Fence = { mark: string, indent: int, info: string }
+
+const TAB = 9
+const SPACE = 32
+const BACKTICK = 96
+const TILDE = 126
+
+function open(line: string): Fence | null {
+  const at = skip(line, 0)
+  const indent = columns(line, at)
+  if (indent > 3 || at == line.length) {
+    return null
+  }
+  const c = line.charCodeAt(at)
+  const end = run(line, at)
+  if ((c != BACKTICK && c != TILDE) || end - at < 3 || (c == BACKTICK && line.indexOf("`", end) >= 0)) {
+    return null
+  }
+  return { mark: line.slice(at, end), indent: indent, info: trim(line, end) }
+}
+
+function closes(f: Fence, line: string): bool {
+  const at = skip(line, 0)
+  if (columns(line, at) > 3 || at == line.length || line.charCodeAt(at) != f.mark.charCodeAt(0)) {
+    return false
+  }
+  const end = run(line, at)
+  return end - at >= f.mark.length && skip(line, end) == line.length
+}
+
+function strip(f: Fence, line: string): string {
+  let at = 0
+  let column = 0
+  while (at < line.length && column < f.indent) {
+    const c = line.charCodeAt(at)
+    if (c == TAB) {
+      const next = column + 4 - column % 4
+      if (next > f.indent) {
+        return "   ".slice(0, next - f.indent) + line.slice(at + 1)
+      }
+      column = next
+    } else if (c == SPACE) {
+      column += 1
+    } else {
+      break
+    }
+    at += 1
+  }
+  return at == 0 ? line : line.slice(at)
+}
+
+function opening(partial: string): bool {
+  const at = skip(partial, 0)
+  if (columns(partial, at) > 3) {
+    return false
+  }
+  if (at == partial.length) {
+    return true
+  }
+  const c = partial.charCodeAt(at)
+  const end = run(partial, at)
+  return (c == BACKTICK || c == TILDE) && (end == partial.length || (end - at >= 3 && (c == TILDE || partial.indexOf("`", end) < 0)))
+}
+
+function closing(f: Fence, partial: string): bool {
+  const at = skip(partial, 0)
+  if (columns(partial, at) > 3) {
+    return false
+  }
+  if (at == partial.length) {
+    return true
+  }
+  const end = run(partial, at)
+  return partial.charCodeAt(at) == f.mark.charCodeAt(0) && (end == partial.length || (end - at >= f.mark.length && skip(partial, end) == partial.length))
+}
+
+function head(f: Fence): string {
+  return style.paint(f.mark + f.info, style.role("dim"))
+}
+
+function code(text: string): string {
+  return style.paint(text, style.role("code"))
+}
+
+function foot(f: Fence): string {
+  return style.paint(f.mark, style.role("dim"))
+}
+
+function skip(text: string, from: int): int {
+  let at = from
+  while (at < text.length && (text.charCodeAt(at) == SPACE || text.charCodeAt(at) == TAB)) {
+    at += 1
+  }
+  return at
+}
+
+function columns(text: string, end: int): int {
+  let column = 0
+  for (let i = 0; i < end; i += 1) {
+    column += text.charCodeAt(i) == TAB ? 4 - column % 4 : 1
+  }
+  return column
+}
+
+function run(text: string, at: int): int {
+  let end = at
+  while (end < text.length && text.charCodeAt(end) == text.charCodeAt(at)) {
+    end += 1
+  }
+  return end
+}
+
+function trim(text: string, from: int): string {
+  const start = skip(text, from)
+  let end = text.length
+  while (end > start && (text.charCodeAt(end - 1) == SPACE || text.charCodeAt(end - 1) == TAB)) {
+    end -= 1
+  }
+  return text.slice(start, end)
+}
