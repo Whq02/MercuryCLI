@@ -1,3 +1,5 @@
+const NUMERAL = "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h"
+
 function primary(mut t: schema.Tree): int {
   const tok = t.cursor
   const kind = syntax.kind(t)
@@ -50,35 +52,112 @@ function primary(mut t: schema.Tree): int {
 function number(mut t: schema.Tree, sign: int): int {
   const tok = syntax.take(t)
   const text = t.tokens[tok].text
-  const hex = text.startsWith("0x")
-  const least = -9223372036854775807 - (sign < 0 ? 0 : 1)
+  const radix = text.length > 1 && text.charCodeAt(0) == 48 ? prefix(text.charCodeAt(1) | 32) : 10
+  const value = radix == 10 ? decimal(t, tok, text, -9223372036854775807 - (sign < 0 ? 0 : 1)) : 0 - bits(t, tok, text, radix)
+  return ast.makeInteger(t, sign < 0 ? tok : sign, String(sign < 0 ? -value : value))
+}
+
+function prefix(c: int): int {
+  return c == 120 ? 16 : c == 111 ? 8 : c == 98 ? 2 : 10
+}
+
+function bits(mut t: schema.Tree, tok: int, text: string, radix: int): int {
+  const width = radix == 16 ? 4 : radix == 8 ? 3 : 1
   let n = 0
   let fits = true
   let gap = true
-  let i = hex ? 2 : 0
+  let i = 2
   while (i < text.length) {
     const c = text.charCodeAt(i)
     const d = c < 58 ? c - 48 : (c | 32) - 87
     if (c == 95 && !gap) {
       gap = true
-    } else if (d >= 0 && d < (hex ? 16 : 10)) {
-      fits = fits && (hex ? n >> 60 == 0 : n >= (least + d) / 10)
-      n = hex ? n * 16 + d : n * 10 - d
+    } else if (d >= 0 && d < radix) {
+      fits = fits && n >> (64 - width) == 0
+      n = n * radix + d
       gap = false
     } else {
       break
     }
     i += 1
   }
-  const unit = text.slice(i, text.length)
-  const scale = unit == "" ? 1 : hex ? 0 : unit == "ms" ? 1 : unit == "s" ? 1000 : unit == "m" ? 60000 : unit == "h" ? 3600000 : 0
-  if (gap || scale == 0) {
-    diag.bad(t, tok, "write a number as in 12, 1_000, 0xff, 250ms, 30s, 10m or 1h")
-  } else if (!fits || !hex && n < least / scale) {
-    diag.bad(t, tok, hex ? "write at most 16 hex digits" : "write an int from -9223372036854775808 to 9223372036854775807")
+  if (gap || i < text.length) {
+    diag.bad(t, tok, NUMERAL)
+  } else if (!fits) {
+    diag.bad(t, tok, radix == 16 ? "write at most 16 hex digits" : radix == 8 ? "write at most 0o1777777777777777777777" : "write at most 64 binary digits")
   }
-  const value = hex ? -n : n * scale
-  return ast.makeInteger(t, sign < 0 ? tok : sign, String(sign < 0 ? -value : value))
+  return n
+}
+
+function decimal(mut t: schema.Tree, tok: int, text: string, least: int): int {
+  let n = 0
+  let zeros = 0
+  let places = 0
+  let point = false
+  let gap = true
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 95 && !gap || c == 46 && !gap && !point) {
+      point = point || c == 46
+      gap = true
+    } else if (c >= 48 && c <= 57) {
+      if (c == 48) {
+        zeros += 1
+      } else {
+        while (zeros > 0) {
+          n = shift(n, 0, least)
+          zeros -= 1
+        }
+        n = shift(n, c - 48, least)
+      }
+      places += point ? 1 : 0
+      gap = false
+    } else {
+      break
+    }
+    i += 1
+  }
+  let power = 0
+  if (i < text.length && !gap && (text.charCodeAt(i) | 32) == 101) {
+    i += 1
+    const negative = i < text.length && text.charCodeAt(i) == 45
+    i += negative || i < text.length && text.charCodeAt(i) == 43 ? 1 : 0
+    gap = true
+    while (i < text.length && (text.charCodeAt(i) == 95 && !gap || text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57)) {
+      const c = text.charCodeAt(i)
+      power = c == 95 || power > 99999 ? power : power * 10 + c - 48
+      gap = c == 95
+      i += 1
+    }
+    power = negative ? -power : power
+  }
+  const unit = text.slice(i, text.length)
+  const tens = unit == "" || unit == "ms" ? 0 : unit == "s" ? 3 : unit == "m" ? 4 : unit == "h" ? 5 : -1
+  let up = zeros + power - places + tens
+  const second = text.length > 1 ? text.charCodeAt(1) : 0
+  if (gap || tens < 0) {
+    diag.bad(t, tok, NUMERAL)
+  } else if (text.charCodeAt(0) == 48 && (second == 95 || second >= 48 && second <= 57)) {
+    diag.bad(t, tok, "remove the leading 0, or write octal as 0o755")
+  } else if (n != 0 && up < 0) {
+    diag.bad(t, tok, unit == "" ? "write a whole number, as 100ms for 0.1s: an int has no fraction" : "write a duration in whole milliseconds, as in 1500ms")
+  } else {
+    while (up > 0 && n < 0) {
+      n = shift(n, 0, least)
+      up -= 1
+    }
+    const times = tens == 4 ? 6 : tens == 5 ? 36 : 1
+    n = n > 0 || n < least / times ? 1 : n * times
+    if (n > 0) {
+      diag.bad(t, tok, "write an int from -9223372036854775808 to 9223372036854775807")
+    }
+  }
+  return n
+}
+
+function shift(n: int, d: int, least: int): int {
+  return n > 0 || n < (least + d) / 10 ? 1 : n * 10 - d
 }
 
 function literal(mut t: schema.Tree): int {

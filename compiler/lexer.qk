@@ -27,7 +27,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
       }
       pos = l.pos
     } else if (word(c)) {
-      while (pos < src.length && (word(src.charCodeAt(pos)) || c < 58 && src.charCodeAt(pos) == 46 && pos + 1 < src.length && word(src.charCodeAt(pos + 1)))) {
+      while (pos < src.length && (word(src.charCodeAt(pos)) || c < 58 && joins(src, start, pos))) {
         pos += 1
       }
       push(t, l, c < 58 ? tokenkind.NUMBER : tokenkind.ID, src.slice(start, pos), start, l.line)
@@ -57,6 +57,15 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
 
 function push(mut t: schema.Tree, mut l: schema.Scan, kind: string, text: string, at: int, line: int) {
   t.tokens.push({ kind: kind, text: text, unit: l.unit, line: line, at: at })
+}
+
+function joins(src: string, start: int, at: int): bool {
+  const c = src.charCodeAt(at)
+  const next = at + 1 < src.length ? src.charCodeAt(at + 1) : 0
+  if (c == 46) {
+    return word(next)
+  }
+  return (c == 43 || c == 45) && next >= 48 && next <= 57 && (src.charCodeAt(at - 1) | 32) == 101 && (src.charCodeAt(start) != 48 || (src.charCodeAt(start + 1) | 32) != 120)
 }
 
 function word(c: int): bool {
