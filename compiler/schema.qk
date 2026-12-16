@@ -62,6 +62,8 @@ type Patch = { kind: string, at: int, target: string }
 type Code = {
   bytes: int[],
   data: int[],
+  texts: string[],
+  extent: int,
   labels: Map<string, int>,
   pool: Map<string, int>,
   patches: Patch[],

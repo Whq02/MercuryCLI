@@ -19,7 +19,7 @@ function begin(program: schema.Program): schema.Code {
       }
     }
   }
-  return { bytes: [], data: data, labels: new Map(), pool: pool, patches: [], error: "" }
+  return { bytes: [], data: data, texts: [], extent: data.length, labels: new Map(), pool: pool, patches: [], error: "" }
 }
 
 function label(mut a: schema.Code, name: string) {
@@ -36,19 +36,9 @@ function patch(mut a: schema.Code, kind: string, at: int, name: string) {
 function literal(mut a: schema.Code, text: string): string {
   const key = `@data:${text}`
   if (!a.pool.has(key)) {
-    a.pool.set(key, a.data.length)
-    for (const word of [0, 1, text.length]) {
-      for (let shift = 0; shift < 64; shift += 8) {
-        a.data.push((word >> shift) & 255)
-      }
-    }
-    for (let i = 0; i < text.length; i += 1) {
-      a.data.push(text.charCodeAt(i))
-    }
-    a.data.push(0)
-    while (a.data.length % 8 != 0) {
-      a.data.push(0)
-    }
+    a.pool.set(key, a.extent)
+    a.texts.push(text)
+    a.extent += 24 + bytebuf.align(text.length + 1, 8)
   }
   return key
 }
@@ -65,6 +55,20 @@ function finish(mut a: schema.Code) {
   }
   for (const byte of a.data) {
     a.bytes.push(byte)
+  }
+  for (const text of a.texts) {
+    for (const word of [0, 1, text.length]) {
+      for (let shift = 0; shift < 64; shift += 8) {
+        a.bytes.push((word >> shift) & 255)
+      }
+    }
+    for (let i = 0; i < text.length; i += 1) {
+      a.bytes.push(text.charCodeAt(i))
+    }
+    a.bytes.push(0)
+    while (a.bytes.length % 8 != 0) {
+      a.bytes.push(0)
+    }
   }
   for (const p of a.patches) {
     if (a.error == "" && !a.labels.has(p.target)) {
