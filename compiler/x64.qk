@@ -340,7 +340,8 @@ function unary(mut a: schema.Code, mut s: Stack, operator: string) {
   if (operator == "+") {
     s.cells.push(c)
   } else if (operator == "!") {
-    s.cells.push(negation(a, s, c))
+    const t = negation(a, s, c)
+    s.cells.push(t)
   } else if (operator != "-") {
     wrong(a, `x64: unknown operator ${operator}`)
   } else if (c.kind == IMM) {
@@ -377,14 +378,16 @@ function binary(mut a: schema.Code, mut s: Stack, operator: string) {
   const left = take(a, s)
   const k = digit == 5 ? 0 - right.n : right.n
   if (cc >= 0) {
-    s.cells.push(cell(TEST, compare(a, s, left, right, cc)))
+    const flags = compare(a, s, left, right, cc)
+    s.cells.push(cell(TEST, flags))
   } else if (left.kind == IMM && right.kind == IMM) {
     s.cells.push(cell(IMM, fold(operator, left.n, right.n)))
   } else if (digit > 8 && right.kind != IMM) {
     shift(a, s, digit, left, right)
   } else if ((digit == 0 || digit == 5) && right.kind == IMM && wide(k)) {
     const keep = left.kind == SUM && wide(left.k + k)
-    s.cells.push({ kind: SUM, n: keep ? left.n : own(a, s, left), k: keep ? left.k + k : k })
+    const base = keep ? left.n : own(a, s, left)
+    s.cells.push({ kind: SUM, n: base, k: keep ? left.k + k : k })
   } else {
     arithmetic(a, s, digit, left, right)
   }
