@@ -87,9 +87,5 @@ function word(b: int[], at: int): int {
 }
 
 function text(b: int[], from: int, to: int): string {
-  let out: string[] = []
-  for (let i = from; i < to; i += 1) {
-    out.push(String.fromCharCode(b[i]))
-  }
-  return out.join("")
+  return String.fromCharCode(...b.slice(from, to))
 }
