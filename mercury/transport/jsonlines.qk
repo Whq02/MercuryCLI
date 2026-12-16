@@ -8,25 +8,27 @@ function start(): State {
 
 function feed(mut s: State, chunk: int[]): events.Event[] | null {
   let out: events.Event[] = []
-  let chars: string[] = []
+  let from = 0
   for (let i = 0; i < chunk.length && !s.failed; i += 1) {
     const b = chunk[i]
     if (b >> 8 != 0 || (s.cr && b != 10)) {
       s.failed = true
     } else if (b == 10) {
-      s.parts.push(chars.join(""))
-      chars = []
+      s.parts.push(String.fromCharCode(...chunk.slice(from, s.cr && i > from ? i - 1 : i)))
+      from = i + 1
       take(s, out)
     } else if (b == 13) {
       s.cr = true
     } else {
-      chars.push(String.fromCharCode(b))
       s.size += 1
       s.failed = s.size > LIMIT
     }
   }
-  s.parts.push(chars.join(""))
-  return s.failed ? null : out
+  if (s.failed) {
+    return null
+  }
+  s.parts.push(String.fromCharCode(...chunk.slice(from, s.cr && chunk.length > from ? chunk.length - 1 : chunk.length)))
+  return out
 }
 
 function finish(mut s: State): events.Event[] | null {
