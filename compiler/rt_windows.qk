@@ -449,4 +449,145 @@ function der(h: int, cert: int): int {
   }
   store(list + layout.LENGTH, size)
   return list
+
+const CREATE_PIPE = 69
+const SET_HANDLE_INFORMATION = 70
+const CREATE_PROCESS = 71
+const GET_SYSTEM_DIRECTORY = 72
+const CREATE_JOB = 73
+const ASSIGN_JOB = 74
+const RESUME_THREAD = 75
+const TERMINATE_JOB = 76
+const TERMINATE_PROCESS = 77
+const GET_EXIT_CODE = 78
+const PEEK_NAMED_PIPE = 79
+
+function start(h: int, command: int): int {
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
+  if (units == 0) {
+    return failure()
+  }
+  const line = rt_heap.alloc(h, 2 * units + 48)
+  store(line, 0x2e0064006d0063)
+  store(line + 8, 0x20006500780065)
+  store(line + 16, 0x2f00200064002f)
+  store(line + 24, 0x63002f00200073)
+  store(line + 32, 0x220020)
+  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, line + 36, units)
+  store(line + 34 + 2 * units, 0x22)
+  const app = rt_heap.alloc(h, 520)
+  const size = syscall(GET_SYSTEM_DIRECTORY, app, 240, 0, 0, 0, 0) & 0xffffffff
+  if (size == 0 || size >= 240) {
+    return size == 0 ? failure() : -206
+  }
+  store(app + 2 * size, 0x64006d0063005c)
+  store(app + 2 * size + 8, 0x6500780065002e)
+  store(app + 2 * size + 16, 0)
+  const process = rt_heap.alloc(h, 64)
+  for (let at = 0; at < 64; at += 8) {
+    store(process + at, at == 24 ? 0 : -1)
+  }
+  const cell = rt_heap.alloc(h, 160)
+  store(cell, 24)
+  store(cell + 16, 1)
+  store(cell + 152, 0x4c554e)
+  store(process + 32, syscall(CREATE_JOB, 0, 0, 0, 0, 0, 0))
+  let ok = load(process + 32) != 0 && pipe(process, 0, cell) && pipe(process, 8, cell)
+  if (ok) {
+    store(process + 56, syscall(CREATE_FILE, cell + 152, 0x80000000, 3, cell, 3, 0))
+    ok = load(process + 56) != -1
+  }
+  if (ok) {
+    store(cell + 24, 104)
+    store(cell + 80, 0x100 << 32)
+    store(cell + 104, load(process + 56))
+    store(cell + 112, load(process + 40))
+    store(cell + 120, load(process + 48))
+    ok = (syscall(CREATE_PROCESS, app, line, 0, 0, 1, 0x8000004, 0, 0, cell + 24, cell + 128) & 0xffffffff) != 0
+  }
+  let failed = ok ? 0 : failure()
+  if (ok) {
+    store(process + 16, load(cell + 128))
+    if ((syscall(ASSIGN_JOB, load(process + 32), load(process + 16), 0, 0, 0, 0) & 0xffffffff) == 0) {
+      failed = failure()
+      syscall(TERMINATE_PROCESS, load(process + 16), 1, 0, 0, 0, 0)
+    } else {
+      syscall(RESUME_THREAD, load(cell + 136), 0, 0, 0, 0, 0)
+    }
+    close(load(cell + 136))
+  }
+  for (let at = 40; at < 64; at += 8) {
+    shut(process + at)
+  }
+  if (failed != 0) {
+    finish(h, process)
+    return failed
+  }
+  return process
+}
+
+function pipe(process: int, at: int, security: int): bool {
+  return (syscall(CREATE_PIPE, process + at, process + at + 40, security, 65536, 0, 0) & 0xffffffff) != 0 && (syscall(SET_HANDLE_INFORMATION, load(process + at), 1, 0, 0, 0, 0) & 0xffffffff) != 0
+}
+
+function shut(at: int) {
+  if (load(at) != -1 && load(at) != 0) {
+    close(load(at))
+  }
+  store(at, -1)
+}
+
+function output(h: int, process: int, limit: int): int {
+  if (load(process) < 0 && load(process + 8) < 0) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 8)
+  const end = now(h) + limit
+  while (true) {
+    for (let stream = 1; stream <= 2; stream += 1) {
+      const at = process + stream * 8 - 8
+      if (load(at) >= 0) {
+        const error = (syscall(PEEK_NAMED_PIPE, load(at), 0, 0, 0, cell, 0) & 0xffffffff) == 0 ? failure() : 0
+        const size = load(cell) & 0xffffffff
+        if (error != 0 || size > 0) {
+          store(process + 24, stream)
+          if (error != 0) {
+            shut(at)
+            return error == -109 ? rt_text.make(h, 0) : error
+          }
+          const text = rt_text.make(h, size)
+          const got = read(load(at), text + layout.TEXT, size)
+          store(text + layout.LENGTH, got)
+          return got < 0 ? got : text
+        }
+      }
+    }
+    const left = end - now(h)
+    if (left <= 0) {
+      return -110
+    }
+    syscall(SLEEP, left < 16 ? left : 16, 0, 0, 0, 0, 0)
+  }
+}
+
+function ended(h: int, process: int, limit: int): int {
+  const waited = syscall(WAIT, load(process + 16), limit, 0, 0, 0, 0) & 0xffffffff
+  return waited == 0 ? 1 : waited == 258 ? 0 : failure()
+}
+
+function finish(h: int, process: int): int {
+  const child = load(process + 16)
+  if (child != -1) {
+    syscall(TERMINATE_JOB, load(process + 32), 1, 0, 0, 0, 0)
+    syscall(WAIT, child, -1, 0, 0, 0, 0)
+    const cell = rt_heap.alloc(h, 8)
+    const known = syscall(GET_EXIT_CODE, child, cell, 0, 0, 0, 0) & 0xffffffff
+    store(process + 24, known == 0 ? failure() : load(cell) & 0xffffffff)
+  }
+  for (let at = 0; at < 40; at += 8) {
+    if (at != 24) {
+      shut(process + at)
+    }
+  }
+  return load(process + 24)
 }
