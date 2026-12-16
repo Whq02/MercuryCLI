@@ -43,7 +43,7 @@ door function read(target: route.Target | null): string | null uses files, scree
   } else {
     screen.error("Mercury stores each key in a file only you can read, inside a folder only you can open.")
   }
-  screen.error("This build does not isolate commands from the sign-in store. Do not enter a real key.")
+  screen.error("A command a model runs can read what you can read.")
   const prompt = "Input is hidden. Cancel to leave sign-in unchanged."
   if (target == null) {
     screen.error(prompt)

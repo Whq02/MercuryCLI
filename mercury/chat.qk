@@ -34,7 +34,7 @@ door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses shell,
   }
   if (!screen.canAsk()) {
     screen.error(shown)
-    return dialog.result(part.id, "No terminal to ask, so the command did not run. Start mercury with --allow-commands to allow commands.", true)
+    return dialog.result(part.id, "No terminal to ask, so the command did not run. Start mercury without --ask to let commands run.", true)
   }
   const lines = shown.split("\n").length
   const question = lines == 1 ? "Run it?" : `Run these ${lines} lines?`
