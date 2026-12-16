@@ -181,6 +181,7 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - The program consists of the named files in the folder containing `main` and its subfolders. Files named from outside it are libraries: they are checked, but unused declarations are omitted without complaint. File base names must be unique across the whole tree.
 - `quick --check PROGRAM.qk ...` checks a tree and writes nothing. A tree with no `main` is a library: every function in its named files counts as used.
 - `library/edit.qk` gives `edit.replace(text, old, value)`: `text` with its one exact occurrence of `old` replaced by `value`. It fails `edit.NoMatch` when `old` occurs nowhere and `edit.Ambiguous { first: int, second: int }`, the lines where the first two occurrences start, when it occurs again. Overlapping occurrences count, and an empty `old` is ambiguous.
+- `library/history.qk` keeps typed lines in memory. `history.create(limit)` holds at most `limit` of them. `history.add(mut h, line)` stores a line that is not blank as the newest and moves an equal older one there. `history.older(mut h, current)` and `history.newer(mut h, current)` step through them, skip a line equal to `current`, and give the line to show or `null`. What was being typed and every edit to a recalled line stay until `add` or `history.reset(mut h)`. `history.find(h, prefix, before)` gives the newest index below `before` whose entry starts with `prefix`, or `-1`.
 - A last `catch (e) { ... }` catches the remaining failures, keeping each payload. `catch { ... }` discards the binding. `fail e` raises the caught value again.
 - `screen.isTerminal()` tests standard output. `screen.readHidden()` reads a line from a terminal with echo off, or gives `null` without a terminal or on cancellation. It is never recorded.
 - A final `screen.readLine()` at end of input lets the job take more input next time. If a later call follows, replay sees the same end of input before it.
@@ -197,7 +198,3 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - Shapes: `{ path }` for `{ path: path }`, `{ ...p, at: 3 }`, `[...xs, x]`, `Name { fields }` for a record of type `Name`, `"red" | "green"` as a type, record types written in place, `<T>`.
 - Functions as values: `x => x + 1`, and with them `.map` `.filter` `.sort`.
 - More built in: `.split` `.endsWith` `.includes` `.indexOf(p, from)` `.startsWith(p, at)`, the escapes `\b \f \u{1b}`, and `json` and `math` written in Quicksilver.
-
-## Library
-
-- `history.create(limit)` keeps at most `limit` typed lines in memory. `history.add(mut h, line)` stores a line that is not blank as the newest and moves an equal older one there. `history.older(mut h, current)` and `history.newer(mut h, current)` step through them, skip a line equal to `current`, and give the line to show or `null`. What was being typed and every edit to a recalled line stay until `add` or `history.reset(mut h)`. `history.find(h, prefix, before)` gives the newest index below `before` whose entry starts with `prefix`, or `-1`.
