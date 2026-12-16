@@ -17,29 +17,29 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
       return apply(t, b, s, id, name, [typekey.INT], builtin.STRING, typekey.STRING)
     }
-    if (name == "float" && bindings.found(b, typekey.named(s.module, name)) < 0) {
-      return apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
-    }
-    if (name == "parseFloat" && bindings.found(b, typekey.named(s.module, name)) < 0) {
-      return apply(t, b, s, id, name, [typekey.STRING], builtin.REAL, typekey.FLOAT)
-    }
-    if (name == "parseInt" || (name == "int" && bindings.found(b, typekey.named(s.module, name)) < 0)) {
+    if (name == "parseInt") {
       return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
     }
-    if (name == "Number" || name == "toNumber" || name == "range" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
+    if (name == "float" || name == "parseFloat" || name == "int" || name == "Number" || name == "toNumber" || name == "range" || name == "umulh" || name == "char" || name == "fromCode" || name == "fromCharCode" || name == "fromCodePoint") {
       if (bindings.found(b, typekey.named(s.module, name)) >= 0) {
         return ""
       }
-      if (name == "range") {
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.RANGE, typekey.list(typekey.INT)))
-      }
-      if (name == "Number" || name == "toNumber") {
-        return apply(t, b, s, id, name, [typekey.STRING], builtin.NUMBER, typekey.INT)
+      switch (name) {
+        case "float":
+          return apply(t, b, s, id, name, [typekey.STRING], builtin.MAYBE_REAL, typekey.optional(typekey.FLOAT))
+        case "parseFloat":
+          return apply(t, b, s, id, name, [typekey.STRING], builtin.REAL, typekey.FLOAT)
+        case "int":
+          return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.STRING], typekey.INT, builtin.PARSE, typekey.optional(typekey.INT)))
+        case "Number":
+        case "toNumber":
+          return apply(t, b, s, id, name, [typekey.STRING], builtin.NUMBER, typekey.INT)
+        case "range":
+          return overloads.resolve(t, b, s, id, overloads.optional(name, [typekey.INT], typekey.INT, builtin.RANGE, typekey.list(typekey.INT)))
+        case "umulh":
+          return apply(t, b, s, id, name, [typekey.INT, typekey.INT], builtin.UMULH, typekey.INT)
       }
       return character(t, b, s, id, name, name)
-    }
-    if (name == "umulh" && bindings.found(b, typekey.named(s.module, name)) < 0) {
-      return apply(t, b, s, id, name, [typekey.INT, typekey.INT], builtin.UMULH, typekey.INT)
     }
     return ""
   }
@@ -283,9 +283,8 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "push":
         return lists.push(t, b, s, id, ty)
       case "pop":
-        return apply(t, b, s, id, name, [], builtin.POP, typekey.optional(item))
       case "at":
-        return apply(t, b, s, id, name, [typekey.INT], builtin.AT, typekey.optional(item))
+        return apply(t, b, s, id, name, name == "at" ? [typekey.INT] : [], "#" + name, typekey.optional(item))
       case "reverse":
         return apply(t, b, s, id, name, [], builtin.REVERSE, ty)
       case "slice":
@@ -304,45 +303,37 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         }
         return overloads.resolve(t, b, s, id, overloads.optional(name, [], typekey.callable({ params: [item, item], result: typekey.INT, doors: [], failures: [] }), builtin.SORT, ty))
       case "indexOf":
-        compared(t, b, id, name, ty)
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [item], typekey.INT, builtin.POSITION, typekey.INT))
       case "includes":
-        compared(t, b, id, name, ty)
-        return overloads.resolve(t, b, s, id, overloads.optional(name, [item], typekey.INT, builtin.CONTAINS, typekey.BOOL))
+        if (!typekey.scalar(item) && typekey.plain(b, item) != typekey.STRING) {
+          diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${ty}`)
+        }
+        const position = name == "indexOf"
+        return overloads.resolve(t, b, s, id, overloads.optional(name, [item], typekey.INT, position ? builtin.POSITION : builtin.CONTAINS, position ? typekey.INT : typekey.BOOL))
       case "map":
         const want = expressions.shaped(expected, typekey.LIST)
         return typekey.list(closures.each(t, b, s, id, builtin.MAP, item, want == "" ? "" : typekey.element(want)))
-      case "filter":
-        closures.each(t, b, s, id, builtin.FILTER, item, typekey.BOOL)
-        return ty
       case "reduce":
         return fold.method(t, b, s, id, item, expected)
+      case "filter":
       case "find":
-        closures.each(t, b, s, id, builtin.FIND, item, typekey.BOOL)
-        return typekey.optional(item)
       case "some":
-        closures.each(t, b, s, id, builtin.SOME, item, typekey.BOOL)
-        return typekey.BOOL
       case "every":
-        closures.each(t, b, s, id, builtin.EVERY, item, typekey.BOOL)
-        return typekey.BOOL
+        closures.each(t, b, s, id, "#" + name, item, typekey.BOOL)
+        return name == "filter" ? ty : name == "find" ? typekey.optional(item) : typekey.BOOL
     }
   }
   if (form == typekey.MAP) {
     const keyType = typekey.key(ty)
     switch (name) {
       case "get":
-        return apply(t, b, s, id, name, [keyType], builtin.GET, typekey.optional(typekey.value(ty)))
+      case "has":
+      case "delete":
+        return apply(t, b, s, id, name, [keyType], "#" + name, name == "get" ? typekey.optional(typekey.value(ty)) : name == "has" ? typekey.BOOL : typekey.VOID)
       case "set":
         return apply(t, b, s, id, name, [keyType, typekey.value(ty)], builtin.SET, typekey.VOID)
-      case "has":
-        return apply(t, b, s, id, name, [keyType], builtin.HAS, typekey.BOOL)
-      case "delete":
-        return apply(t, b, s, id, name, [keyType], builtin.DELETE, typekey.VOID)
       case "keys":
-        return apply(t, b, s, id, name, [], builtin.KEYS, typekey.list(keyType))
       case "values":
-        return apply(t, b, s, id, name, [], builtin.VALUES, typekey.list(typekey.value(ty)))
+        return apply(t, b, s, id, name, [], "#" + name, typekey.list(name == "keys" ? keyType : typekey.value(ty)))
       case "entries":
         if (b.byNode[id].target != builtin.ENTRIES) {
           diag.reject(t, b, id, "take a map's entries with for (const [key, value] of m)")
@@ -356,13 +347,6 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 
 function apply(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: string[], target: string, result: string): string {
   return overloads.resolve(t, b, s, id, [{ name: name, takes: wants, target: target, gives: result }])
-}
-
-function compared(t: schema.Tree, mut b: schema.Table, id: int, name: string, ty: string) {
-  const item = typekey.element(ty)
-  if (!typekey.scalar(item) && typekey.plain(b, item) != typekey.STRING) {
-    diag.reject(t, b, id, `call ${name} on an int, bool or string list, not ${ty}`)
-  }
 }
 
 function reply(mut t: schema.Tree, mut b: schema.Table, id: int, name: string, ty: string): string {
