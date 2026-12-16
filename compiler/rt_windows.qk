@@ -15,6 +15,7 @@ const LISTEN = 96
 const ACCEPT = 97
 const GET_SYSTEM_TIME = 28
 const SLEEP = 32
+const INTERRUPT_TIME = 105
 const CREATE_EVENT = 33
 const WAIT = 34
 const MULTI_BYTE_TO_WIDE_CHAR = 35
@@ -181,8 +182,9 @@ function now(h: int): int {
 }
 
 function steady(h: int): int {
+  const cell = rt_heap.alloc(h, 8)
   const bias = load(0x7ffe03b0)
-  const time = load(0x7ffe0008)
+  const time = syscall(INTERRUPT_TIME, cell, 0, 0, 0, 0, 0)
   return bias == load(0x7ffe03b0) ? (time - bias) * 100 : steady(h)
 }
 
