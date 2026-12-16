@@ -160,11 +160,11 @@ function runtime(t: schema.Tree, id: int): bool {
 }
 
 function raiser(target: string): string {
-  return target.startsWith("#") ? layout.door(target.slice(1, target.length)).raiser : ""
+  return target.startsWith("#") && target.indexOf(".") > 0 ? layout.door(target.slice(1, target.length)).raiser : ""
 }
 
 function doorFor(target: string): string {
-  const name = target.startsWith("#") ? layout.door(target.slice(1, target.length)).name : ""
+  const name = target.startsWith("#") && target.indexOf(".") > 0 ? layout.door(target.slice(1, target.length)).name : ""
   return name == "" ? "" : name.slice(0, name.indexOf("."))
 }
 
