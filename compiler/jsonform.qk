@@ -168,6 +168,7 @@ function wrap(mut t: schema.Tree, mut b: schema.Table, id: int, fn: int, ty: str
   t.nodes[id].ref = fn
   t.nodes[id].ty = ty
   t.nodes[id].convert = 0
+  b.needed.push(id)
 }
 
 function matched(mut t: schema.Tree, mut b: schema.Table, id: int) {
