@@ -499,7 +499,7 @@ function finish(mut w: int[], f: Field, full: bool): int[] {
   return out
 }
 
-function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
+function joint(c: Curve, u: int[], v: int[], point: int[], mut w: int[]): Field | null {
   if (!normalized(c.p) || !normalized(c.n) || c.p.length != c.n.length || !inRange(c.b, c.p, 0)) {
     return null
   }
@@ -507,7 +507,6 @@ function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
     return null
   }
   const f = field(c.p)
-  let w: int[] = []
   init(w, f, TABLE + 48)
   put(w, f, B, c.b)
   if (!affine(w, f, TABLE, c, c.gx, c.gy) || !decode(w, f, TABLE + 24, c, point)) {
@@ -531,6 +530,13 @@ function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
   if (zero(w, f, ACC + 2)) {
     return null
   }
+  return f
+}
+
+function linear(c: Curve, u: int[], v: int[], point: int[]): int[] | null {
+  let w: int[] = []
+  const f = joint(c, u, v, point, w)
+  if (f == null) return null
   power(w, f, T0, ACC + 2, TABLE)
   mul(w, f, T1, T0, T0)
   mul(w, f, ACC, ACC, T1)

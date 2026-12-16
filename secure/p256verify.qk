@@ -41,16 +41,26 @@ function ecdsa(curve: p256.Curve, point: int[], digest: int[], signature: int[])
   p256.encode(w, f, p256.T0, u)
   let v: int[] = []
   p256.encode(w, f, p256.T2, v)
-  const x = p256.linear(curve, u, v, point)
-  if (x == null) {
-    return false
+  let pair: int[] = []
+  const field = p256.joint(curve, u, v, point, pair)
+  if (field == null || !p256.inRange(r, curve.p, 0)) return false
+  p256.mul(pair, field, p256.T0, p256.ACC + 2, p256.ACC + 2)
+  if (equalX(pair, field, r)) return true
+  let secondX = r
+  let carry = 0
+  for (let i = n.length - 1; i >= 0; i -= 1) {
+    const digit = r[i] + n[i] + carry
+    secondX[i] = digit & 255
+    carry = digit >> 8
   }
-  const check = p256.reduce(x, n)
-  let mismatch = check.length ^ r.length
-  for (let i = 0; i < r.length && i < check.length; i += 1) {
-    mismatch = mismatch | (check[i] ^ r[i])
-  }
-  return mismatch == 0
+  return carry == 0 && p256.inRange(secondX, curve.p, 0) && equalX(pair, field, secondX)
+}
+
+function equalX(mut w: int[], f: p256.Field, x: int[]): bool {
+  p256.put(w, f, p256.T1, x)
+  p256.mul(w, f, p256.T1, p256.T1, p256.T0)
+  p256.lin(w, f, p256.T1, p256.ACC, 1, p256.T1, -1, p256.T1, 0)
+  return p256.zero(w, f, p256.T1)
 }
 
 function scalar(bytes: int[], item: der.Item, n: int[]): int[] | null {
