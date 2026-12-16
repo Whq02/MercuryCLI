@@ -191,9 +191,6 @@ function shaped(expected: string, kind: string): string {
 }
 
 function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: string): string {
-  if (expected == "" && t.paired.size > 0 && t.paired.has(pairs.key(t, s, id))) {
-    return pairs.made(t, b, s, id)
-  }
   if (pairs.held(typekey.base(expected))) {
     return pairs.literal(t, b, s, id, typekey.base(expected))
   }
@@ -202,6 +199,7 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     wanted = records.valued(t, b, expected, typekey.LIST)
   }
   let integers = false
+  let next = ""
   for (const item of t.nodes[id].kids) {
     if (t.nodes[item].tag == tag.ENTRY) {
       integers = false
@@ -210,7 +208,7 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         diag.reject(t, b, item, `spread a list here, not ${wanted}`)
       }
     } else if (integers) {
-      const next = infer(t, b, s, item, "")
+      next = infer(t, b, s, item, "")
       if (next == typekey.FLOAT) {
         for (const prior of t.nodes[id].kids) {
           if (prior == item) { break }
@@ -222,7 +220,7 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         fit(t, b, item, next, typekey.INT)
       }
     } else if (wanted != "") {
-      infer(t, b, s, item, typekey.element(wanted))
+      next = infer(t, b, s, item, typekey.element(wanted))
     } else {
       const ty = infer(t, b, s, item, "")
       if (ty == typekey.VOID) {
@@ -233,7 +231,14 @@ function listed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     }
   }
   if (b.misfit >= 0 && b.error != "" && expected == "" && t.nodes[id].kids.length == 2 && t.nodes[id].kids[1] == b.misfit && b.wanted != typekey.NONE && t.nodes[b.misfit].ty != typekey.VOID && t.nodes[t.nodes[id].kids[0]].ty == b.wanted) {
-    t.paired.set(pairs.key(t, s, id), true)
+    const site = floats.place(t, b, b.misfit, b.wanted)
+    if (site < 0 || t.floated.has(site)) {
+      const types = [b.wanted, next]
+      b.error = ""
+      b.misfit = -1
+      b.wanted = ""
+      return pairs.made(t, b, id, types)
+    }
   }
   if (wanted == "") {
     diag.reject(t, b, id, "give the empty list a type, as in let xs: int[] = []")

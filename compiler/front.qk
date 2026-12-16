@@ -41,11 +41,6 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     again.floated.set(site, tree.nodes[b.misfit].tok)
     return compile(again, check, counting, timing)
   }
-  if (tree.paired.size > t.paired.size) {
-    let again = t
-    again.paired = tree.paired
-    return compile(again, check, counting, timing)
-  }
   if (b.error == "" && b.deferred < 0) {
     memory.check(tree, b)
     times.mark(timing, "check")
