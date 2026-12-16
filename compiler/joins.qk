@@ -48,8 +48,7 @@ function piece(name: string): schema.Piece | null {
   ilist.heap(p)
   ilist.number(p, 0)
   for (let k = 0; k < count; k += 1) {
-    ilist.load(p, k)
-    emitexpr.raw(p, layout.LENGTH)
+    traverse.length(p, k)
     ilist.binary(p, "+")
   }
   ilist.call(p, "rt_text.make", 2)

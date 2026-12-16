@@ -18,8 +18,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         }
       } else if (convert == builtin.TESTED) {
         ilist.load(p, cell + 1)
-        ilist.number(p, 0)
-        ilist.binary(p, "!=")
+        copies.apply(p, "!=", 0)
         return
       } else if (unboxed) {
         ilist.load(p, cell + 1)
@@ -113,8 +112,7 @@ function tested(t: schema.Tree, mut p: schema.Piece, ty: int) {
     raw(p, inner == typekey.STRING ? layout.LENGTH : layout.FIELDS)
     ilist.here(p, absent)
   }
-  ilist.number(p, 0)
-  ilist.binary(p, "!=")
+  copies.apply(p, "!=", 0)
 }
 
 function wrap(t: schema.Tree, mut p: schema.Piece, arm: int) {

@@ -157,8 +157,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       runtime(p, "rt_search", "findLast", 3)
     case builtin.INCLUDES:
       search(t, b, p, id, "find", "findFrom")
-      ilist.number(p, 0)
-      ilist.binary(p, ">=")
+      copies.apply(p, ">=", 0)
     case builtin.CONCAT:
       lists.joined(t, b, p, id)
     case builtin.SORT:
@@ -175,8 +174,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       fold.emit(t, b, p, id)
     case builtin.CONTAINS:
       seek(t, b, p, id)
-      ilist.number(p, 0)
-      ilist.binary(p, ">=")
+      copies.apply(p, ">=", 0)
     case builtin.AT:
       traverse.at(t, b, p, id)
     case builtin.REVERSE:
@@ -468,8 +466,7 @@ function hold(mut p: schema.Piece, slot: int) {
 function fault(mut p: schema.Piece, raiser: string, subject: int, last: int, handler: int) {
   const done = ilist.label(p)
   ilist.dup(p)
-  ilist.number(p, 0)
-  ilist.binary(p, "<")
+  copies.apply(p, "<", 0)
   ilist.zero(p, done)
   if (subject >= 0) {
     ilist.load(p, subject)

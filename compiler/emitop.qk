@@ -41,8 +41,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     emitexpr.value(t, b, p, t.nodes[id].kids[0])
     if (t.nodes[id].ty == typekey.FLOAT) {
-      ilist.number(p, 0x8000000000000000)
-      ilist.binary(p, "^")
+      copies.apply(p, "^", 0x8000000000000000)
     } else {
       ilist.unary(p, op)
     }

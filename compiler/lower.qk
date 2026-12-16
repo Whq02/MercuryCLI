@@ -199,8 +199,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
     if (ty == typekey.INT) {
       ilist.number(p, 0)
       ilist.call(p, "rt_num.parse", 3)
-      ilist.save(p, k)
-      ilist.load(p, k)
+      copies.keep(p, k)
       ilist.zero(p, usage)
       ilist.load(p, k)
       emitexpr.raw(p, layout.FIELDS)
