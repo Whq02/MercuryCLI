@@ -9,12 +9,11 @@ const RUNTIME = 4
 
 type Mark = { data: int, keys: int, size: int, part: int }
 type Flow = {
-  tree: schema.Tree, table: schema.Table,
   source: int, fn: int, result: int, control: int,
   at: Mark[], empty: Mark, live: int[], sinks: int[], sends: int[],
   kind: int[], copies: Map<int, int>, reads: int[][],
-  stamp: int[], now: int, changed: bool, report: bool,
-  version: int[], recent: int[], error: string
+  stamp: int[], now: int, changed: bool,
+  slot: int[], recent: int[], error: string
 }
 
 function mark(data: int, keys: int, size: int, part: int): Mark {
@@ -29,14 +28,14 @@ function combine(a: Mark, b: Mark): Mark {
   return mark(a.data | b.data, a.keys | b.keys, a.size | b.size, a.part | b.part)
 }
 
-function put(mut f: Flow, id: int, m: Mark) {
+function put(t: schema.Tree, mut f: Flow, id: int, m: Mark) {
   if (id < 0) { return }
   const a = f.at[id]
   const r = combine(a, m)
   if (r.data != a.data || r.keys != a.keys || r.size != a.size || r.part != a.part) {
     f.at[id] = r
-    const k = f.tree.nodes[id].tag
-    if (f.kind[id] != 0 || k == tag.MEMORY) { f.stamp[id] = f.now }
+    const k = t.nodes[id].tag
+    if (k == tag.FN || k == tag.MEMORY) { f.stamp[id] = f.now }
     if (k == tag.MUT_PARAM) { f.stamp[f.fn] = f.now }
     f.changed = true
   }
@@ -98,15 +97,12 @@ function check(t: schema.Tree, mut b: schema.Table) {
   if (sources == 0) { return }
   let zero: int[] = []
   let marks: Mark[] = []
-  let reads: int[][] = []
-  const absent: int[] = []
   const empty = scalar(0)
   for (let i = 0; i < t.nodes.length; i += 1) {
     zero.push(0)
     marks.push(empty)
-    reads.push(absent)
   }
-  let f: Flow = { tree: t, table: b, source: 0, fn: -1, result: -1, control: 0, at: marks, empty: empty, live: zero, sinks: zero, sends: zero, kind: zero, copies: new Map(), reads: reads, stamp: zero, now: 1, changed: false, report: false, version: zero, recent: [], error: "" }
+  let f: Flow = { source: 0, fn: -1, result: -1, control: 0, at: marks, empty: empty, live: zero, sinks: zero, sends: zero, kind: zero, copies: new Map(), reads: [], stamp: zero, now: 1, changed: false, slot: zero, recent: [], error: "" }
   if ((sources & DRAW) != 0) {
     for (const note of t.nodes) {
       if (note.convert == builtin.COPY) { copyFields(t, b, f, note.ty, note.slot) }
@@ -116,27 +112,25 @@ function check(t: schema.Tree, mut b: schema.Table) {
   for (const fn of t.roots) {
     if (t.nodes[fn].tag != tag.FN) { continue }
     let params = t.nodes[t.nodes[fn].kids[0]].kids
-    for (let i = 0; i < params.length; i += 1) { f.version[params[i]] = -1 - i }
-    if (needs.runtime(t, fn)) {
-      f.reads[fn] = params
-      f.kind[fn] = RUNTIME
-      continue
-    }
-    f.kind[fn] = ast.isDoor(t, fn) ? DOOR : declarations.entry(t, fn) ? ENTRY : PLAIN
-    if (f.kind[fn] == ENTRY) { f.version[fn] = 1 }
+    for (let i = 0; i < params.length; i += 1) { f.slot[params[i]] = -1 - i }
+    f.kind[fn] = needs.runtime(t, fn) ? RUNTIME : ast.isDoor(t, fn) ? DOOR : declarations.entry(t, fn) ? ENTRY : PLAIN
+    if (f.kind[fn] == ENTRY) { f.live[fn] = 1 }
+    f.slot[fn] = f.reads.length
     let refs = [fn]
-    dependencies(f, t.nodes[fn].kids[3], refs, params)
-    f.reads[fn] = params
-    graph.push(refs)
+    if (f.kind[fn] != RUNTIME) {
+      dependencies(t, f, t.nodes[fn].kids[3], refs, params)
+      graph.push(refs)
+    }
+    f.reads.push(params)
   }
   let more = true
   while (more) {
     more = false
     for (const refs of graph) {
-      if (f.version[refs[0]] == 0 || f.kind[refs[0]] == DOOR) { continue }
+      if (f.live[refs[0]] == 0 || f.kind[refs[0]] == DOOR) { continue }
       for (const ref of refs) {
-        if (f.kind[ref] != 0 && f.version[ref] == 0) {
-          f.version[ref] = 1
+        if (f.kind[ref] != 0 && f.live[ref] == 0) {
+          f.live[ref] = 1
           more = true
         }
       }
@@ -144,37 +138,35 @@ function check(t: schema.Tree, mut b: schema.Table) {
   }
   for (const source of [SECRET, TYPED, DRAW]) {
     if ((sources & source) != 0) {
-      b.error = follow(f, graph, source)
+      b.error = follow(t, b, f, graph, source)
       if (b.error != "") { return }
     }
   }
 }
 
-function dependencies(mut f: Flow, id: int, mut edges: int[], mut reads: int[]) {
+function dependencies(t: schema.Tree, mut f: Flow, id: int, mut edges: int[], mut reads: int[]) {
   if (id < 0) { return }
-  const t = f.tree
-  const kids = t.nodes[id].kids
-  const target = t.nodes[id].target
-  const ref = t.nodes[id].ref
-  const k = t.nodes[id].tag
-  if (k == tag.UNARY && t.nodes[id].text == "spawn") {
-    const fn = t.nodes[kids[0]].ref
-    if (fn >= 0) { f.version[fn] = 1 }
-  } else if (k == tag.CALL && origin(target) != 0) {
-    f.stamp[id] = -origin(target)
+  const node = t.nodes[id]
+  const ref = node.ref
+  const k = node.tag
+  const source = k == tag.CALL ? origin(node.target) : 0
+  if (k == tag.UNARY && node.text == "spawn") {
+    const fn = t.nodes[node.kids[0]].ref
+    if (fn >= 0) { f.live[fn] = 1 }
+  } else if (source != 0) {
+    f.stamp[id] = -source
     edges.push(id)
   } else if (ref >= 0 && (k == tag.CALL || k == tag.MEMBER || k == tag.OPTIONAL_MEMBER || k == tag.NAME && t.nodes[ref].tag == tag.MEMORY)) {
     edges.push(fieldOf(f, ref))
     if (k == tag.MEMBER && t.nodes[ref].tag == tag.FIELD) {
-      const root = kids[0]
-      const p = t.nodes[root].ref
-      if (p >= 0 && t.nodes[p].tag == tag.PARAM && f.version[p] < 0) {
+      const p = t.nodes[node.kids[0]].ref
+      if (p >= 0 && f.slot[p] < 0 && t.nodes[p].tag == tag.PARAM) {
         reads.push(id)
-        f.version[id] = f.version[p]
+        f.slot[id] = f.slot[p]
       }
     }
   }
-  for (const kid of kids) { dependencies(f, kid, edges, reads) }
+  for (const kid of node.kids) { dependencies(t, f, kid, edges, reads) }
 }
 
 function stale(f: Flow, refs: int[], seen: int): bool {
@@ -189,27 +181,27 @@ function bit(i: int): int {
   return 1 << (i < 61 ? i + 1 : 63)
 }
 
-function follow(initial: Flow, graph: int[][], source: int): string {
+function follow(t: schema.Tree, b: schema.Table, initial: Flow, graph: int[][], source: int): string {
   let f = initial
   f.source = source
-  const t = f.tree
   let seen: int[] = []
+  let report = false
   while (true) {
     const before = f.now
     for (let i = 0; i < graph.length; i += 1) {
       if (i == seen.length) { seen.push(0) }
       const refs = graph[i]
-      if (f.report ? seen[i] == 0 : !stale(f, refs, seen[i])) { continue }
+      if (report ? seen[i] == 0 : !stale(f, refs, seen[i])) { continue }
       const fn = refs[0]
       f.fn = fn
       f.now += 1
       if (seen[i] == 0) {
-        if (source == DRAW && respells(t, fn)) { put(f, fn, scalar(bit(0))) }
-        const params = f.reads[fn]
+        if (source == DRAW && respells(t, fn)) { put(t, f, fn, scalar(bit(0))) }
+        const params = f.reads[f.slot[fn]]
         for (let i = 0; i < params.length; i += 1) {
           const p = params[i]
-          const keys = typekey.form(f.tree.nodes[p].ty) == typekey.MAP ? bit(4 * i + 1) : bit(4 * i)
-          f.at[p] = mark(bit(4 * i), keys, source == SECRET ? bit(4 * i + 2) : 0, source == SECRET ? bit(4 * i + 3) : 0)
+          const map = typekey.form(t.nodes[p].ty) == typekey.MAP
+          f.at[p] = mark(bit(4 * i), bit(4 * i + (map ? 1 : 0)), source == SECRET ? bit(4 * i + 2) : 0, source == SECRET ? bit(4 * i + 3) : 0)
         }
       }
       seen[i] = f.now
@@ -217,14 +209,13 @@ function follow(initial: Flow, graph: int[][], source: int): string {
       while (f.changed) {
         f.changed = false
         f.control = source == SECRET ? CONTROL : 0
-        walk(f, t.nodes[f.fn].kids[3])
-        if (f.report) { break }
+        walk(t, b, f, t.nodes[fn].kids[3])
+        if (report) { break }
       }
-      if (f.report && f.error != "") { return f.error }
     }
-    if (f.report || before == f.now && f.error == "") { return "" }
-    f.report = before == f.now
-    if (f.report) { f.error = "" }
+    if (report || before == f.now && f.error == "") { return f.error }
+    report = before == f.now
+    if (report) { f.error = "" }
   }
 }
 
@@ -238,7 +229,7 @@ function reachValue(mut f: Flow, id: int, bits: int) {
 
 function join(mut f: Flow) {
   while (f.recent.length > 0) {
-    f.version[f.recent[f.recent.length - 1]] = 0
+    f.slot[f.recent[f.recent.length - 1]] = 0
     f.recent.pop()
   }
 }
@@ -266,13 +257,13 @@ function refusal(t: schema.Tree, fn: int, why: string, call: int, param: int): s
   return param < 0 ? pass : `${pass} as ${t.nodes[param].text}`
 }
 
-function leak(mut f: Flow, id: int, data: int, why: string, call: int, param: int) {
+function leak(t: schema.Tree, mut f: Flow, id: int, data: int, why: string, call: int, param: int) {
   const fn = f.fn
   const wire = why == "send"
   if (wire && f.kind[fn] == DOOR) { return }
   const mask = wire ? data : data | f.control
-  if ((mask & SECRET) != 0 && (!wire || f.version[fn] != 0) && f.error == "") {
-    f.error = diag.at(f.tree, f.tree.nodes[id].tok, refusal(f.tree, fn, why, call, param))
+  if ((mask & SECRET) != 0 && (!wire || (f.live[fn] & SECRET) != 0) && f.error == "") {
+    f.error = diag.at(t, t.nodes[id].tok, refusal(t, fn, why, call, param))
   }
   const old = wire ? f.sends[fn] : f.sinks[fn]
   const next = old | (mask & -2)
@@ -287,22 +278,21 @@ function active(f: Flow, mask: int): bool {
   return (mask & (SECRET | f.live[f.fn])) != 0
 }
 
-function write(mut f: Flow, id: int, m: Mark, assign: bool) {
-  const kind = f.tree.nodes[id].tag
-  const kids = f.tree.nodes[id].kids
-  const ref = f.tree.nodes[id].ref
+function write(t: schema.Tree, b: schema.Table, mut f: Flow, id: int, m: Mark, assign: bool) {
+  const node = t.nodes[id]
+  const ref = node.ref
   const r = controlled(m, f.control)
-  if (kind == tag.MEMBER || kind == tag.INDEX) {
-    const key = assign && kind == tag.INDEX ? value(f, kids[1]).data : 0
-    write(f, kids[0], assign ? mark(r.data | key, key, key, r.size) : r, assign)
-    if (kind == tag.MEMBER && active(f, r.data)) { reachValue(f, fieldOf(f, ref), SECRET) }
-  } else if (kind == tag.NAME && ref >= 0) {
-    const k = f.tree.nodes[ref].tag
-    if (k == tag.LET_DECL) { f.version[ref] = 0 }
+  if (node.tag == tag.MEMBER || node.tag == tag.INDEX) {
+    const key = assign && node.tag == tag.INDEX ? value(t, b, f, node.kids[1]).data : 0
+    write(t, b, f, node.kids[0], assign ? mark(r.data | key, key, key, r.size) : r, assign)
+    if (node.tag == tag.MEMBER && active(f, r.data)) { reachValue(f, fieldOf(f, ref), SECRET) }
+  } else if (node.tag == tag.NAME && ref >= 0) {
+    const k = t.nodes[ref].tag
+    if (k == tag.LET_DECL) { f.slot[ref] = 0 }
     if (k == tag.MEMORY) {
       reachValue(f, ref, active(f, r.data) ? SECRET : 0)
-      put(f, ref, mark(f.live[ref], f.live[ref], active(f, r.size) ? SECRET : 0, active(f, r.part) ? SECRET : 0))
-    } else if (k != tag.GLOBAL) { put(f, ref, r) }
+      put(t, f, ref, mark(f.live[ref], f.live[ref], active(f, r.size) ? SECRET : 0, active(f, r.part) ? SECRET : 0))
+    } else if (k != tag.GLOBAL) { put(t, f, ref, r) }
   }
 }
 
@@ -310,91 +300,90 @@ function decide(mut f: Flow, mask: int) {
   if (f.source == SECRET) { f.control = f.control | mask }
 }
 
-function walk(mut f: Flow, id: int) {
+function walk(t: schema.Tree, b: schema.Table, mut f: Flow, id: int) {
   if (id < 0) { return }
-  const t = f.tree
-  const k = t.nodes[id].tag
-  const kids = t.nodes[id].kids
+  const node = t.nodes[id]
+  const k = node.tag
+  const kids = node.kids
   const branch = k == tag.BLOCK || k >= tag.IF_STMT && k <= tag.SWITCH_STMT || k == tag.TRY_STMT || k == tag.MATCH
   if (branch) { join(f) }
   switch (k) {
     case tag.BLOCK:
-      for (const child of kids) { walk(f, child) }
+      for (const child of kids) { walk(t, b, f, child) }
     case tag.LET_DECL:
     case tag.CONST_DECL:
-      const init = value(f, kids[1])
-      const record = kids[1] >= 0 && t.nodes[kids[1]].tag == tag.RECORD_LIT && f.tree.nodes[kids[1]].ref >= 0
-      put(f, id, controlled(record ? f.empty : init, f.control))
+      const init = value(t, b, f, kids[1])
+      const record = kids[1] >= 0 && t.nodes[kids[1]].tag == tag.RECORD_LIT && t.nodes[kids[1]].ref >= 0
+      put(t, f, id, controlled(record ? f.empty : init, f.control))
     case tag.ASSIGN:
       const dest = kids[0]
-      const rhs = value(f, kids[1])
-      const scalarDraw = f.source == DRAW && f.tree.nodes[dest].ty == typekey.INT
-      const m = scalarDraw && t.nodes[id].text != "=" ? f.empty : rhs
-      write(f, dest, m, true)
-      const decl = f.tree.nodes[dest].ref
+      const rhs = value(t, b, f, kids[1])
+        const scalarDraw = f.source == DRAW && t.nodes[dest].ty == typekey.INT
+      const m = scalarDraw && node.text != "=" ? f.empty : rhs
+      write(t, b, f, dest, m, true)
+      const decl = t.nodes[dest].ref
       if (scalarDraw && t.nodes[dest].tag == tag.NAME && decl >= 0 && t.nodes[decl].tag == tag.LET_DECL) {
-        put(f, id, m)
-        f.version[decl] = id + 1
+        put(t, f, id, m)
+        f.slot[decl] = id + 1
         f.recent.push(decl)
       }
     case tag.IF_STMT:
-      decide(f, value(f, kids[0]).data)
+      decide(f, value(t, b, f, kids[0]).data)
       const test = f.control
-      walk(f, kids[1])
+      walk(t, b, f, kids[1])
       const yes = f.control
       f.control = test
-      walk(f, kids[2])
+      walk(t, b, f, kids[2])
       decide(f, yes)
     case tag.FOR_STMT:
     case tag.WHILE_STMT:
     case tag.FOR_OF:
       const regular = k == tag.FOR_STMT
-      if (regular) { walk(f, kids[0]) }
-      decide(f, f.version[id])
-      const items = value(f, kids[regular ? 1 : 0])
+      if (regular) { walk(t, b, f, kids[0]) }
+      decide(f, f.slot[id])
+      const items = value(t, b, f, kids[regular ? 1 : 0])
       if (k == tag.FOR_OF) {
         decide(f, items.size)
-        put(f, id, mark(items.data, items.data, items.part, items.data))
-        put(f, ast.forOfSecond(t, id), items)
+        put(t, f, id, mark(items.data, items.data, items.part, items.data))
+        put(t, f, ast.forOfSecond(t, id), items)
       } else { decide(f, items.data) }
-      walk(f, kids[regular ? 3 : 1])
-      if (regular) { walk(f, kids[2]) }
-      if (f.version[id] != f.control) {
-        f.version[id] = f.control
+      walk(t, b, f, kids[regular ? 3 : 1])
+      if (regular) { walk(t, b, f, kids[2]) }
+      if (f.slot[id] != f.control) {
+        f.slot[id] = f.control
         f.changed = true
       }
     case tag.SWITCH_STMT:
-      decide(f, value(f, kids[0]).data)
+      decide(f, value(t, b, f, kids[0]).data)
       for (let i = 1; i < kids.length; i += 1) {
         const arm = t.nodes[kids[i]].kids
-        decide(f, value(f, arm[0]).data)
-        walk(f, arm[1])
+        decide(f, value(t, b, f, arm[0]).data)
+        walk(t, b, f, arm[1])
       }
     case tag.RETURN_STMT:
-      const answer = controlled(value(f, kids[0]), f.control)
-      if (f.result >= 0) { put(f, f.result, answer) }
-      else if (f.kind[f.fn] == ENTRY) { leak(f, id, answer.data, "exit", -1, -1) }
+      const answer = controlled(value(t, b, f, kids[0]), f.control)
+      if (f.result >= 0) { put(t, f, f.result, answer) }
+      else if (f.kind[f.fn] == ENTRY) { leak(t, f, id, answer.data, "exit", -1, -1) }
       else {
-        put(f, f.fn, answer)
-        if (f.kind[f.fn] == DOOR && f.version[f.fn] != 0) { leak(f, id, answer.data, "result", -1, -1) }
+        put(t, f, f.fn, answer)
+        if (f.kind[f.fn] == DOOR && (f.live[f.fn] & SECRET) != 0) { leak(t, f, id, answer.data, "result", -1, -1) }
       }
     case tag.CALL_STMT:
-      value(f, kids[0])
+      value(t, b, f, kids[0])
     case tag.FAIL_STMT:
-      leak(f, id, value(f, kids[1]).data, "fail", -1, -1)
+      leak(t, f, id, value(t, b, f, kids[1]).data, "fail", -1, -1)
     case tag.TRY_STMT:
-      walk(f, kids[0])
-      for (let i = 1; i < kids.length; i += 1) { walk(f, ast.catchBody(t, kids[i])) }
+      walk(t, b, f, kids[0])
+      for (let i = 1; i < kids.length; i += 1) { walk(t, b, f, ast.catchBody(t, kids[i])) }
     case tag.MATCH:
-      matched(f, id)
+      matched(t, b, f, id)
   }
   if (branch) { join(f) }
 }
 
-function matched(mut f: Flow, id: int): Mark {
-  const t = f.tree
+function matched(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
   const kids = t.nodes[id].kids
-  const subject = value(f, kids[0])
+  const subject = value(t, b, f, kids[0])
   decide(f, subject.data)
   for (let i = 1; i < kids.length; i += 1) {
     const parts = t.nodes[kids[i]].kids
@@ -403,43 +392,43 @@ function matched(mut f: Flow, id: int): Mark {
       if (part != last && t.nodes[part].tag == tag.RECORD_LIT) {
         for (const e of t.nodes[part].kids) {
           const name = t.nodes[e].kids[0]
-          if (t.nodes[name].tag == tag.CONST_DECL) { put(f, name, subject) }
+          if (t.nodes[name].tag == tag.CONST_DECL) { put(t, f, name, subject) }
         }
       }
     }
     const k = t.nodes[last].tag
-    if (t.nodes[id].text == "" || k == tag.FAIL_STMT || k == tag.RETURN_STMT) { walk(f, last) }
-    else { put(f, id, controlled(value(f, last), f.control)) }
+    if (t.nodes[id].text == "" || k == tag.FAIL_STMT || k == tag.RETURN_STMT) { walk(t, b, f, last) }
+    else { put(t, f, id, controlled(value(t, b, f, last), f.control)) }
   }
   return f.at[id]
 }
 
-function value(mut f: Flow, id: int): Mark {
+function value(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
   if (id < 0) { return f.empty }
-  const t = f.tree
-  const b = f.table
-  const k = t.nodes[id].tag
-  if (t.nodes[id].kids.length == 0 && k != tag.NAME) { return f.empty }
-  const kids = t.nodes[id].kids
-  const op = t.nodes[id].text
+  const n = t.nodes[id]
+  const k = n.tag
+  const kids = n.kids
+  if (kids.length == 0 && k != tag.NAME) { return f.empty }
+  const op = n.text
   const member = k == tag.MEMBER || k == tag.OPTIONAL_MEMBER
   const draw = f.source == DRAW
-  if (k == tag.CALL) { return call(f, id) }
-  if (k == tag.MATCH) { return matched(f, id) }
+  const absent = member && draw && n.ref >= 0 && t.nodes[n.ref].tag == tag.FIELD && f.live[fieldOf(f, n.ref)] == 0
+  if (k == tag.CALL) { return call(t, b, f, id) }
+  if (k == tag.MATCH) { return matched(t, b, f, id) }
   if (k == tag.ARROW) {
-    let m = closure(f, id)
+    let m = closure(t, b, f, id)
     for (const held of closures.captures(t, b, id)) { m = combine(m, f.at[held]) }
     return m
   }
-  if (member && (t.nodes[id].target == builtin.LENGTH || t.nodes[id].target == builtin.SIZE)) {
-    const a = value(f, kids[0])
-    return scalar(draw ? 0 : t.nodes[id].target == builtin.SIZE ? a.keys : f.source == TYPED ? a.data : a.size)
+  if (member && (n.target == builtin.LENGTH || n.target == builtin.SIZE)) {
+    const a = value(t, b, f, kids[0])
+    return scalar(draw ? 0 : n.target == builtin.SIZE ? a.keys : f.source == TYPED ? a.data : a.size)
   }
   if (k == tag.NAME || member && t.nodes[kids[0]].tag == tag.NAME) {
-    const ref = t.nodes[k == tag.NAME ? id : kids[0]].ref
+    const ref = member ? t.nodes[kids[0]].ref : n.ref
     if (ref < 0 || f.kind[ref] != 0 || t.nodes[ref].tag == tag.GLOBAL) { return f.empty }
-    if (draw && f.version[ref] > 0) { return f.at[f.version[ref] - 1] }
-    let held = f.at[f.version[id] < 0 ? id : ref]
+    if (draw && f.slot[ref] > 0) { return f.at[f.slot[ref] - 1] }
+    let held = f.at[f.slot[id] < 0 ? id : ref]
     if (t.nodes[ref].tag == tag.LET_DECL || t.nodes[ref].tag == tag.CONST_DECL) {
       const init = t.nodes[ref].kids[1]
       if (init >= 0 && t.nodes[init].tag == tag.RECORD_LIT) {
@@ -447,14 +436,14 @@ function value(mut f: Flow, id: int): Mark {
         held = combine(held, f.at[field < 0 ? init : field])
       }
     }
-    return select(f, member ? t.nodes[id].ref : -1, held)
+    return absent ? f.empty : held
   }
   if (k == tag.UNARY && op == "spawn") {
     const target = kids[0]
     const args = t.nodes[target].kids
-    if (args.length == 1) { leak(f, id, 0, "spawn", target, -1) }
-    for (let i = 1; i < args.length; i += 1) { leak(f, args[i], value(f, args[i]).data, "spawn", target, -1) }
-    if (kids.length > 1) { leak(f, kids[1], value(f, kids[1]).data, "record", -1, -1) }
+    if (args.length == 1) { leak(t, f, id, 0, "spawn", target, -1) }
+    for (let i = 1; i < args.length; i += 1) { leak(t, f, args[i], value(t, b, f, args[i]).data, "spawn", target, -1) }
+    if (kids.length > 1) { leak(t, f, kids[1], value(t, b, f, kids[1]).data, "record", -1, -1) }
     const callee = t.nodes[target].ref
     return scalar(callee < 0 ? 0 : f.at[callee].data & SECRET)
   }
@@ -462,100 +451,94 @@ function value(mut f: Flow, id: int): Mark {
   for (let i = 0; i < kids.length; i += 1) {
     const kid = kids[i]
     if (kid < 0) { continue }
-    let m = value(f, kid)
+    let m = value(t, b, f, kid)
     if (i == 0 && (k == tag.TERNARY || k == tag.BINARY && (op == "&&" || op == "||"))) {
       decide(f, m.data)
       continue
     }
     if (k == tag.RECORD_LIT) {
-      put(f, kid, m)
+      put(t, f, kid, m)
       if (draw && active(f, m.data)) {
-        const field = t.nodes[id].ref < 0 ? t.nodes[kid].ref : records.find(t, t.nodes[t.nodes[id].ref].kids, t.nodes[kid].text)
+        const field = n.ref < 0 ? t.nodes[kid].ref : records.find(t, t.nodes[n.ref].kids, t.nodes[kid].text)
         reachValue(f, fieldOf(f, field), SECRET)
       }
-      if (t.nodes[id].ref < 0 && t.nodes[kid].text != "...") { m = mark(m.data, 0, 0, m.size) }
+      if (n.ref < 0 && t.nodes[kid].text != "...") { m = mark(m.data, 0, 0, m.size) }
     } else if (k == tag.LIST_LIT) { m = mark(m.data, m.keys, 0, m.size) }
     else if (k == tag.INDEX) { m = mark(m.data, m.keys, i == 0 ? m.part : m.data, m.data) }
     else if (k == tag.TEMPLATE && t.nodes[kid].ty != typekey.STRING) { m = mark(m.data, m.keys, m.data, 0) }
     result = i == 0 ? m : combine(result, m)
   }
-  if (k == tag.RECORD_LIT) { put(f, id, result) }
+  if (k == tag.RECORD_LIT) { put(t, f, id, result) }
   if (k == tag.BINARY && (op == "==" || op == "!=") && (t.nodes[kids[0]].tag == tag.NONE_LIT || t.nodes[kids[1]].tag == tag.NONE_LIT)) { return scalar(result.size) }
-  if (draw && (k == tag.UNARY && (op == "-" || op == "!") || k == tag.BINARY && op != "??" && !(op == "+" && t.nodes[id].ty == typekey.STRING))) { return f.empty }
-  return select(f, member ? t.nodes[id].ref : -1, result)
+  if (draw && (k == tag.UNARY && (op == "-" || op == "!") || k == tag.BINARY && op != "??" && !(op == "+" && n.ty == typekey.STRING))) { return f.empty }
+  return absent ? f.empty : result
 }
 
-function select(f: Flow, ref: int, m: Mark): Mark {
-  if (f.source == DRAW && ref >= 0 && f.tree.nodes[ref].tag == tag.FIELD && f.live[fieldOf(f, ref)] == 0) { return f.empty }
-  return m
-}
-
-function closure(mut f: Flow, id: int): Mark {
-  const body = f.tree.nodes[id].kids[1]
+function closure(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
+  const body = t.nodes[id].kids[1]
   const caller = f.control
   const outer = f.result
   f.result = id
-  if (f.tree.nodes[body].tag == tag.BLOCK) { walk(f, body) }
-  else { put(f, id, controlled(value(f, body), f.control)) }
+  if (t.nodes[body].tag == tag.BLOCK) { walk(t, b, f, body) }
+  else { put(t, f, id, controlled(value(t, b, f, body), f.control)) }
   f.result = outer
   f.control = caller
   return f.at[id]
 }
 
-function call(mut f: Flow, id: int): Mark {
-  const t = f.tree
-  const op = f.tree.nodes[id].target
-  const kids = t.nodes[id].kids
+function call(t: schema.Tree, b: schema.Table, mut f: Flow, id: int): Mark {
+  const note = t.nodes[id]
+  const op = note.target
+  const kids = note.kids
   const head = kids[0]
-  if (f.tree.nodes[id].ref >= 0 && f.kind[f.tree.nodes[id].ref] != 0) { return invoke(f, id, f.tree.nodes[id].ref) }
+  if (note.ref >= 0 && f.kind[note.ref] != 0) { return invoke(t, b, f, id, note.ref) }
   const draw = f.source == DRAW
   const arrow = op == closures.ARROW
-  const transform = op == builtin.MAP || op == builtin.FILTER || op == builtin.SORT && kids.length > 1
   const receiver = t.nodes[head].tag == tag.MEMBER ? t.nodes[head].kids[0] : -1
-  if (arrow || transform) {
+  if (arrow || op == builtin.MAP || op == builtin.FILTER || op == builtin.SORT && kids.length > 1) {
     const arg = arrow ? head : kids[1]
-    const ref = f.tree.nodes[arg].ref
+    const ref = t.nodes[arg].ref
     const fn = t.nodes[arg].tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.CONST_DECL ? t.nodes[ref].kids[1] : arg
-    const items = value(f, arrow ? -1 : receiver)
+    const items = value(t, b, f, arrow ? -1 : receiver)
     if (fn >= 0 && t.nodes[fn].tag == tag.ARROW) {
       const params = t.nodes[t.nodes[fn].kids[0]].kids
       for (let i = 0; i < params.length; i += 1) {
-        put(f, params[i], arrow ? value(f, kids[i + 1]) : mark(items.data, items.data, items.part, items.data))
+        put(t, f, params[i], arrow ? value(t, b, f, kids[i + 1]) : mark(items.data, items.data, items.part, items.data))
       }
-      const m = fn == arg ? closure(f, fn) : f.at[fn]
+      const m = fn == arg ? closure(t, b, f, fn) : f.at[fn]
       if (arrow) { return m }
-      if (op == builtin.SORT) { write(f, receiver, m, false) }
+      if (op == builtin.SORT) { write(t, b, f, receiver, m, false) }
       const data = op == builtin.MAP && draw ? m.data : items.data | m.data
       return mark(data, data, op == builtin.FILTER ? data : items.size, op == builtin.MAP ? m.size : items.part)
     }
   }
   const door = doortable.called(t.doors, op).name != ""
   const send = op == "#network.send" || op == "#network.send.timed"
-  if (door && kids.length == 1) { leak(f, id, 0, "argument", id, -1) }
+  if (door && kids.length == 1) { leak(t, f, id, 0, "argument", id, -1) }
   let args = f.empty
   let first = 0
   for (let i = 1; i < kids.length; i += 1) {
-    const m = value(f, kids[i])
+    const m = value(t, b, f, kids[i])
     if (i == 1) { first = m.data }
     if (!door || send && i == 2) { args = combine(args, m) }
-    if (door) { leak(f, kids[i], op == "#secrets.set" && i == 2 ? m.size : m.data, send && i == 2 ? "send" : "argument", id, -1) }
+    if (door) { leak(t, f, kids[i], op == "#secrets.set" && i == 2 ? m.size : m.data, send && i == 2 ? "send" : "argument", id, -1) }
   }
   const source = origin(op)
   if (source != 0) { return scalar(source == f.source ? SECRET : 0) }
   if (op == builtin.CODES) { return args }
-  const x = value(f, arrow ? head : door ? -1 : receiver)
+  const x = value(t, b, f, arrow ? head : door ? -1 : receiver)
   const a = args.data
   const data = a | (op == builtin.KEYS || op == builtin.HAS ? x.keys : x.data)
-  if (arrow && typekey.signature(f.tree.nodes[head].ty).doors.length > 0) { leak(f, id, data, "argument", id, -1) }
+  if (arrow && typekey.signature(t.nodes[head].ty).doors.length > 0) { leak(t, f, id, data, "argument", id, -1) }
   if (op == builtin.PUSH || op == builtin.SET || op == builtin.DELETE) {
-    write(f, receiver, mark(data, first, op == builtin.PUSH ? 0 : first, args.size), false)
+    write(t, b, f, receiver, mark(data, first, op == builtin.PUSH ? 0 : first, args.size), false)
   }
   if (draw) {
     for (const predicate of [builtin.PARSE, builtin.NUMBER, builtin.TO_NUMBER, builtin.REAL, builtin.NAN, builtin.ROUND, builtin.FLOOR, builtin.TRUNC, builtin.TO_REAL, builtin.STARTS, builtin.ENDS, builtin.INCLUDES, builtin.INDEX, builtin.LAST, builtin.POSITION, builtin.CONTAINS, builtin.HAS]) {
       if (op == predicate) { return f.empty }
     }
   }
-  if (op == builtin.TO_NUMBER && x.data != 0) { leak(f, id, x.data, "argument", id, -1) }
+  if (op == builtin.TO_NUMBER && x.data != 0) { leak(t, f, id, x.data, "argument", id, -1) }
   switch (op) {
     case builtin.SLICE: return mark(data, data, x.size | a, x.part)
     case builtin.BYTES:
@@ -587,20 +570,19 @@ function bind(f: Flow, id: int, args: int[]): Mark {
   return mark(apply(f, m.data, args), apply(f, m.keys, args), apply(f, m.size, args), apply(f, m.part, args))
 }
 
-function invoke(mut f: Flow, id: int, callee: int): Mark {
-  const t = f.tree
+function invoke(t: schema.Tree, b: schema.Table, mut f: Flow, id: int, callee: int): Mark {
   const kids = t.nodes[id].kids
-  const params = f.reads[callee]
-  const record = f.kind[callee] == DOOR && f.kind[f.fn] != DOOR && f.version[f.fn] != 0
+  const params = f.reads[f.slot[callee]]
+  const record = f.kind[callee] == DOOR && f.kind[f.fn] != DOOR && (f.live[f.fn] & SECRET) != 0
   let args: int[] = []
-  for (let i = 0; i < params.length; i += 1) {
-    const param = params[i]
-    const direct = i + 1 < kids.length
-    const arg = kids[-f.version[param]]
-    const field = direct || t.nodes[arg].tag != tag.RECORD_LIT ? -1 : records.find(t, t.nodes[arg].kids, t.nodes[param].text)
-    const m = direct ? value(f, arg) : f.at[field < 0 ? arg : field]
+  for (const param of params) {
+    const direct = t.nodes[param].tag != tag.MEMBER
+    const arg = kids[-f.slot[param]]
+    const node = t.nodes[arg]
+    const field = !direct && node.tag == tag.RECORD_LIT ? records.find(t, node.kids, t.nodes[param].text) : -1
+    const m = direct ? value(t, b, f, arg) : f.at[field < 0 ? arg : field]
     if (direct && params.length >= kids.length) { f.at[arg] = m }
-    if (record) { leak(f, arg, m.data, "door", id, -1) }
+    if (record) { leak(t, f, arg, m.data, "door", id, -1) }
     args.push(m.data)
     args.push(m.keys)
     args.push(m.size)
@@ -608,16 +590,16 @@ function invoke(mut f: Flow, id: int, callee: int): Mark {
   }
   if (record || f.kind[callee] == RUNTIME) { return f.empty }
   if (active(f, f.control)) { reachValue(f, callee, CONTROL) }
-  if ((f.sinks[callee] & CONTROL) != 0) { leak(f, id, f.control, "control", id, -1) }
+  if ((f.sinks[callee] & CONTROL) != 0) { leak(t, f, id, f.control, "control", id, -1) }
   for (let i = 0; i < args.length; i += 1) {
     const flag = bit(i)
-    const slot = -f.version[params[i / 4]]
+    const slot = -f.slot[params[i / 4]]
     const param = params[slot - 1]
     const arg = kids[slot]
     if (active(f, args[i])) { reachValue(f, callee, flag) }
-    if ((f.sinks[callee] & flag) != 0) { leak(f, arg, args[i], "argument", id, param) }
-    if ((f.sends[callee] & flag) != 0) { leak(f, arg, args[i], "send", id, param) }
-    if (i % 4 == 0 && t.nodes[param].tag == tag.MUT_PARAM) { write(f, arg, bind(f, param, args), false) }
+    if ((f.sinks[callee] & flag) != 0) { leak(t, f, arg, args[i], "argument", id, param) }
+    if ((f.sends[callee] & flag) != 0) { leak(t, f, arg, args[i], "send", id, param) }
+    if (i % 4 == 0 && t.nodes[param].tag == tag.MUT_PARAM) { write(t, b, f, arg, bind(f, param, args), false) }
   }
   return bind(f, callee, args)
 }
