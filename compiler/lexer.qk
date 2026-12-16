@@ -2,13 +2,10 @@ function scan(mut t: schema.Tree, unit: int) {
   const start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0) {
     for (let c = 0; c < 256; c += 1) {
-      t.first.push(word(c) ? -1 : 0)
+      t.first.push(word(c) ? -1 : c == 32 || c == 10 || c == 9 || c == 13 ? -2 : c == 34 || c == 39 || c == 96 ? -3 : 0)
     }
     for (const sign of lex.SPELLINGS.split(" ")) {
-      let key = 0
-      for (let i = 0; i < sign.length; i += 1) {
-        key = (key << 8) | sign.charCodeAt(i)
-      }
+      const key = packed(sign)
       const id = store(t, sign)
       t.spellings.set(key, { id: id })
       if (key < 256 && t.first[key] == 0) {
@@ -34,11 +31,11 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
     const start = pos
     const c = src.charCodeAt(pos)
     pos += 1
-    if (c == 32 || c == 10 || c == 9 || c == 13) {
+    let mark = first[c]
+    if (mark == -2) {
       continue
     }
-    let mark = first[c]
-    if (c == 34 || c == 39 || c == 96) {
+    if (mark == -3) {
       l.pos = start
       quotes.quoted(t, l, interpolation)
       if (t.error != "") {
@@ -49,7 +46,7 @@ function inside(mut t: schema.Tree, mut l: schema.Scan, interpolation: bool) {
       let key = c
       while (pos < src.length) {
         const next = src.charCodeAt(pos)
-        if (first[next] >= 0 && (c >= 58 || !joins(src, start, pos))) {
+        if (first[next] != -1 && (c >= 58 || !joins(src, start, pos))) {
           break
         }
         key = (key << 8) | next
@@ -110,14 +107,16 @@ function spelling(mut t: schema.Tree, src: string, start: int, end: int, key: in
   return id
 }
 
-function intern(mut t: schema.Tree, text: string): int {
+function packed(text: string): int {
   let key = 0
-  if (text.length <= 8) {
-    for (let i = 0; i < text.length; i += 1) {
-      key = (key << 8) | text.charCodeAt(i)
-    }
+  for (let i = 0; i < text.length; i += 1) {
+    key = (key << 8) | text.charCodeAt(i)
   }
-  return spelling(t, text, 0, text.length, key)
+  return key
+}
+
+function intern(mut t: schema.Tree, text: string): int {
+  return spelling(t, text, 0, text.length, text.length <= 8 ? packed(text) : 0)
 }
 
 function store(mut t: schema.Tree, text: string): int {

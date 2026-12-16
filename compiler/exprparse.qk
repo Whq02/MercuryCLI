@@ -8,6 +8,9 @@ function climb(mut t: schema.Tree, floor: int): int {
   let family = floor
   while (t.error == "") {
     const op = t.tokens[t.cursor]
+    if (op < lex.QUESTION || op > lex.POW) {
+      break
+    }
     const level = strength(op)
     if (level <= floor || op == lex.IN && syntax.fresh(t)) {
       break
@@ -41,7 +44,8 @@ function prefix(mut t: schema.Tree): int {
   const code = t.tokens[t.cursor]
   if (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA) {
     const word = t.words[code]
-    const tok = syntax.take(t)
+    const tok = t.cursor
+    t.cursor += 1
     const operand = prefix(t)
     if (code == lex.SPAWN && syntax.eat(t, lex.RECORD)) {
       const path = expr(t)
@@ -57,19 +61,15 @@ function prefix(mut t: schema.Tree): int {
     const operand = prefix(t)
     return ast.at(t, tag.UNARY, t.words[code], tok, [operand])
   }
-  if (syntax.eat(t, lex.TRY)) {
+  if (code == lex.TRY) {
+    t.cursor += 1
     return prefix(t)
   }
-  const atom = atoms.primary(t)
-  return postfix(t, atom)
-}
-
-function postfix(mut t: schema.Tree, atom: int): int {
-  let left = atom
+  let left = atoms.primary(t, code)
   let absent = false
   while (t.error == "") {
     const op = t.tokens[t.cursor]
-    if (op != lex.DOT && op != lex.LP && op != lex.LB && op != lex.OPTION) {
+    if ((op < lex.DOT || op > lex.LB) && op != lex.OPTION) {
       break
     }
     const tok = t.cursor
@@ -94,9 +94,6 @@ function postfix(mut t: schema.Tree, atom: int): int {
 }
 
 function strength(op: int): int {
-  if (op < lex.QUESTION || op > lex.POW) {
-    return 0
-  }
   if (op <= lex.AND) {
     return op == lex.QUESTION ? 1 : op == lex.COALESCE ? 2 : op - lex.EITHER + 2
   }

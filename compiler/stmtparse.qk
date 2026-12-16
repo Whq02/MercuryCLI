@@ -68,17 +68,14 @@ function local(mut t: schema.Tree): int {
   if (!fixed) {
     syntax.want(t, lex.LET)
   }
-  if (syntax.sees(t, lex.LB)) {
+  const word = t.tokens[t.cursor]
+  if (word == lex.LB) {
     return pairs.declare(t, fixed)
   }
-  if (syntax.sees(t, lex.LC)) {
+  if (word == lex.LC) {
     return destructure.declare(t, fixed)
   }
-  const at = syntax.name(t)
-  const annotation = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
-  syntax.want(t, lex.ASSIGN)
-  const value = exprparse.expr(t)
-  return ast.word(t, fixed ? tag.CONST_DECL : tag.LET_DECL, at, [annotation, value])
+  return declparse.binding(t, fixed ? tag.CONST_DECL : tag.LET_DECL)
 }
 
 function guard(mut t: schema.Tree): int {

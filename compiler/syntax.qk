@@ -20,7 +20,7 @@ function eat(mut t: schema.Tree, word: int): bool {
 
 function take(mut t: schema.Tree): int {
   const at = t.cursor
-  if (kind(t) != tokenkind.EOF) {
+  if (t.tokens[at] != 0) {
     t.cursor += 1
   }
   return at
@@ -28,7 +28,9 @@ function take(mut t: schema.Tree): int {
 
 function want(mut t: schema.Tree, word: int): int {
   const at = t.cursor
-  if (!eat(t, word)) {
+  if (t.tokens[at] == word) {
+    t.cursor += 1
+  } else {
     diag.bad(t, at, `write ${t.words[word]} before ${seen(t)}`)
   }
   return at
@@ -67,10 +69,14 @@ function fresh(t: schema.Tree): bool {
   const file = t.starts.length - 1
   const src = t.files[file].text
   let i = (t.sites[t.cursor] >> 3) - t.starts[file] - 1
-  while (i >= 0 && (src.charCodeAt(i) == 32 || src.charCodeAt(i) == 9 || src.charCodeAt(i) == 13)) {
+  while (i >= 0) {
+    const c = src.charCodeAt(i)
+    if (c != 32 && c != 9 && c != 13) {
+      return c == 10
+    }
     i -= 1
   }
-  return i < 0 || src.charCodeAt(i) == 10
+  return true
 }
 
 function sees(t: schema.Tree, word: int): bool {

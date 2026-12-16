@@ -38,10 +38,10 @@ function declaration(mut t: schema.Tree): int {
     return ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, [record])
   }
   if (syntax.eat(t, lex.CONST)) {
-    return constant(t, true)
+    return binding(t, tag.GLOBAL)
   }
   if (syntax.eat(t, lex.LET)) {
-    return constant(t, false)
+    return binding(t, tag.MEMORY)
   }
   diag.bad(t, t.cursor, "start each top-level declaration with type, function, const or let")
   return -1
@@ -223,15 +223,12 @@ function label(mut t: schema.Tree): int {
   return ast.leaf(t, tag.KIND_TYPE, syntax.at(t, at), at)
 }
 
-function constant(mut t: schema.Tree, fixed: bool): int {
+function binding(mut t: schema.Tree, kind: int): int {
   const at = syntax.name(t)
-  let annotation = -1
-  if (syntax.eat(t, lex.COLON)) {
-    annotation = typeName(t)
-  }
+  const annotation = syntax.eat(t, lex.COLON) ? typeName(t) : -1
   syntax.want(t, lex.ASSIGN)
   const value = exprparse.expr(t)
-  return ast.word(t, fixed ? tag.GLOBAL : tag.MEMORY, at, [annotation, value])
+  return ast.word(t, kind, at, [annotation, value])
 }
 
 function spell(mut t: schema.Tree): string {
