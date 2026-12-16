@@ -205,7 +205,19 @@ function check(h: int, linux: int, fd: int, kind: int): int {
   if ((mode & 0xf000) != kind || (mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) {
     return -1
   }
-  return load(area + (linux == 0 ? 96 : 40))
+  const volume = owned(h, linux, fd)
+  return volume < 0 ? volume : load(area + (linux == 0 ? 96 : 40))
+}
+
+function owned(h: int, linux: int, fd: int): int {
+  if (linux != 0) {
+    return 0
+  }
+  const facts = rt_heap.alloc(h, 2168)
+  if (call(0, 346, 0, fd, facts, 0, 0, 0) < 0) {
+    return -2
+  }
+  return (load(facts + 64) & 0x200000) == 0 ? 0 : -1
 }
 
 function contents(h: int, fd: int, size: int): int {
