@@ -1,0 +1,41 @@
+type Table = { names: Map<string, layout.Door>, spaces: Map<string, bool>, none: layout.Door }
+
+function table(): Table {
+  let found: Table = { names: new Map(), spaces: new Map(), none: { operation: 0, name: "", takes: [], gives: "", raiser: "", then: "", call: "", ask: "", last: false, env: false, subject: 0, word: 0 } }
+  for (const row of layout.doors()) {
+    add(found, row)
+  }
+  for (const row of layout.direct()) {
+    add(found, row)
+  }
+  return found
+}
+
+function add(mut found: Table, row: string) {
+  const door = layout.read(row)
+  keep(found, door.name, door)
+  const also = row.indexOf(" also ")
+  if (also >= 0) {
+    keep(found, row.slice(also + 6, row.length), door)
+  }
+}
+
+function keep(mut found: Table, name: string, door: layout.Door) {
+  if (!found.names.has(name)) {
+    found.names.set(name, door)
+    found.names.set("#" + name, door)
+  }
+  found.spaces.set(name.slice(0, name.indexOf(".")), true)
+}
+
+function find(found: Table, name: string): layout.Door {
+  const door = found.names.get(name)
+  if (door != null) {
+    return door
+  }
+  return found.none
+}
+
+function called(found: Table, target: string): layout.Door {
+  return find(found, target.startsWith("#") ? target : "")
+}

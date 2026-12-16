@@ -137,7 +137,7 @@ function symbol(t: schema.Tree, mut b: schema.Table, id: int, key: string): int 
   const decl = b.symbols.get(key)
   if (decl == null) {
     const dot = key.indexOf(".")
-    if (b.error == "" && dot > 0 && layout.space(key.slice(0, dot))) {
+    if (b.error == "" && dot > 0 && t.doors.spaces.has(key.slice(0, dot))) {
       b.lacks = key.slice(0, dot)
     }
     diag.reject(t, b, id, `declare ${key} or fix the spelling: nothing outside the tree can be named`)

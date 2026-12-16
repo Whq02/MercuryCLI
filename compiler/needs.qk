@@ -124,7 +124,7 @@ function thrown(t: schema.Tree, mut b: schema.Table, id: int): string[] {
   }
   let found: string[] = []
   const callee = b.byNode[id].ref
-  const name = callee < 0 ? raiser(b.byNode[id].target) : ""
+  const name = callee < 0 ? doortable.called(t.doors, b.byNode[id].target).raiser : ""
   if (name != "") {
     const recorded = t.index.throws.get(name)
     if (recorded != null) {
@@ -160,7 +160,7 @@ function inspect(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<stri
   const direct = b.byNode[id].target != closures.ARROW
   if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
     diag.reject(t, b, id, `call ${b.byNode[callee].target} only from rt_ files`)
-  } else if (direct && callee < 0 && doorFor(b.byNode[id].target) == "secrets" && !ast.isDoor(t, fn)) {
+  } else if (direct && callee < 0 && doorFor(t, b.byNode[id].target) == "secrets" && !ast.isDoor(t, fn)) {
     diag.reject(t, b, id, "call secrets only inside a door function")
   } else {
     for (const door of opened(t, b, id, callee)) {
@@ -174,7 +174,7 @@ function opened(t: schema.Tree, b: schema.Table, id: int, callee: int): string[]
     return typekey.signature(b.byNode[t.nodes[id].kids[0]].ty).doors
   }
   if (callee < 0) {
-    const need = doorFor(b.byNode[id].target)
+    const need = doorFor(t, b.byNode[id].target)
     return need == "" ? [] : [need]
   }
   let doors: string[] = []
@@ -217,12 +217,8 @@ function runtime(t: schema.Tree, id: int): bool {
   return bindings.moduleOf(t, id).startsWith("rt_")
 }
 
-function raiser(target: string): string {
-  return target.startsWith("#") && target.indexOf(".") > 0 ? layout.door(target.slice(1, target.length)).raiser : ""
-}
-
-function doorFor(target: string): string {
-  const name = target.startsWith("#") && target.indexOf(".") > 0 ? layout.door(target.slice(1, target.length)).name : ""
+function doorFor(t: schema.Tree, target: string): string {
+  const name = doortable.called(t.doors, target).name
   return name == "" ? "" : name.slice(0, name.indexOf("."))
 }
 
@@ -244,7 +240,7 @@ function cover(t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<string
     const dot = failure.indexOf(".")
     const module = failure.slice(0, dot)
     const rest = failure.slice(dot, failure.length)
-    const name = module == "faults" ? typekey.known(doorFor(b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
+    const name = module == "faults" ? typekey.known(doorFor(t, b.byNode[id].target), rest.slice(1, rest.length)) : module == "rt_secrets" ? "secrets" + rest : module == bindings.moduleOf(t, fn) ? rest.slice(1, rest.length) : failure
     diag.reject(t, b, id, `catch ${name} or ${remedy(t, fn, "fails", name)}`)
   }
 }

@@ -87,8 +87,8 @@ function declareFunction(t: schema.Tree, mut b: schema.Table, id: int, module: s
   unique(t, b, doors, "door")
   for (const door of doors) {
     const word = t.nodes[door].text
-    if (!layout.space(word)) {
-      const spaces = layout.spaces()
+    if (!t.doors.spaces.has(word)) {
+      const spaces = t.doors.spaces.keys()
       diag.reject(t, b, door, `uses takes ${spaces.slice(0, spaces.length - 1).join(", ")} or ${spaces[spaces.length - 1]}, not ${word}`)
     }
   }

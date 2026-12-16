@@ -104,50 +104,6 @@ function direct(): string[] {
   ]
 }
 
-function rows(): string[] {
-  let all = doors()
-  for (const row of direct()) {
-    all.push(row)
-  }
-  return all
-}
-
-function door(name: string): Door {
-  const key = " " + name + "("
-  const also = " also " + name
-  for (const row of rows()) {
-    const at = row.indexOf(also)
-    if (row.indexOf(key) == row.indexOf(" ") || (at >= 0 && at + also.length == row.length)) {
-      return read(row)
-    }
-  }
-  return { operation: 0, name: "", takes: [], gives: "", raiser: "", then: "", call: "", ask: "", last: false, env: false, subject: 0, word: 0 }
-}
-
-function spaces(): string[] {
-  let found: string[] = []
-  let seen = " "
-  for (const row of rows()) {
-    const start = row.indexOf(" ") + 1
-    const space = row.slice(start, row.indexOf("."))
-    if (seen.indexOf(" " + space + " ") < 0) {
-      seen = seen + space + " "
-      found.push(space)
-    }
-  }
-  return found
-}
-
-function space(word: string): bool {
-  const key = " " + word + "."
-  for (const row of rows()) {
-    if (row.indexOf(key) == row.indexOf(" ")) {
-      return true
-    }
-  }
-  return false
-}
-
 function named(operation: int): string {
   for (const row of doors()) {
     let at = 0

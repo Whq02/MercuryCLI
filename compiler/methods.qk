@@ -36,7 +36,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const receiver = t.nodes[callee].kids[0]
   const owner = t.nodes[receiver].text
   if (t.nodes[receiver].tag == tag.NAME && !s.names.has(owner)) {
-    const space = layout.space(owner)
+    const space = t.doors.spaces.has(owner)
     const known = space ? door(t, b, s, id, `${owner}.${name}`) : ""
     if (known != "") {
       return known
@@ -79,11 +79,11 @@ function character(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope,
 }
 
 function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string): string {
-  const plain = layout.door(op)
+  const plain = doortable.find(t.doors, op)
   if (plain.name == "") {
     return ""
   }
-  const timed = layout.door(op + ".timed")
+  const timed = doortable.find(t.doors, op + ".timed")
   if (plain.env || timed.takes.length == 2) {
     return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
   }

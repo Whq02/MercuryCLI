@@ -1,11 +1,9 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = b.byNode[id].target
-  if (target.startsWith("#") && target.indexOf(".") > 0) {
-    const row = layout.door(target.slice(1, target.length))
-    if (row.operation != 0 || row.call != "") {
-      door(t, b, p, id, row)
-      return
-    }
+  const row = doortable.called(t.doors, target)
+  if (row.operation != 0 || row.call != "") {
+    door(t, b, p, id, row)
+    return
   }
   switch (target) {
     case builtin.STRING:

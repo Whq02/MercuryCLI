@@ -8,6 +8,7 @@ type Tree = {
   files: Source[],
   catalog: string,
   index: shelf.Index,
+  doors: doortable.Table,
   target: Target,
   tokens: Token[],
   nodes: Node[],
@@ -86,5 +87,5 @@ type Image = { bytes: int[], error: string }
 type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
 
 function empty(files: Source[], target: Target): Tree {
-  return { files: files, catalog: "", index: shelf.empty(), target: target, tokens: [], nodes: [], roots: [], generic: false, arrows: [], arms: [], cursor: 0, error: "", names: names.empty() }
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, tokens: [], nodes: [], roots: [], generic: false, arrows: [], arms: [], cursor: 0, error: "", names: names.empty() }
 }
