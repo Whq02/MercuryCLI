@@ -42,14 +42,18 @@ function walk(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int)
     case tag.FOR_OF:
       const iterated = expressions.infer(t, b, s, ast.forOfIterable(t, id), "")
       const ty = typekey.plain(t, b, iterated)
-      const item = ty == typekey.STRING ? ty : typekey.form(ty) == typekey.LIST ? typekey.element(ty) : pulled(t, b, id, ty)
-      if (item == "") {
+      const second = ast.forOfSecond(t, id)
+      const items = second >= 0 ? halves(t, b, id, ty) : [element(t, b, id, ty)]
+      if (items[0] == "") {
         return
       }
       settle(t, b, s, id)
       let inner = s
       inner.loops += 1
-      scopes.bind(t, b, inner, id, item)
+      scopes.bind(t, b, inner, id, items[0])
+      if (second >= 0) {
+        scopes.bind(t, b, inner, second, items[1])
+      }
       walk(t, b, inner, ast.forOfBody(t, id))
     case tag.SWITCH_STMT:
       choose(t, b, s, id)
@@ -262,6 +266,31 @@ function implied(t: schema.Tree, mut b: schema.Table, s: schema.Scope, value: in
     diag.reject(t, b, value, "write fail Name { fields }, naming one type from fails")
   }
   return chosen
+}
+
+function element(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {
+  if (ty == typekey.STRING) {
+    return ty
+  }
+  if (typekey.form(ty) == typekey.LIST) {
+    return typekey.element(ty)
+  }
+  if (typekey.form(ty) == typekey.MAP) {
+    diag.reject(t, b, ast.forOfIterable(t, id), "take each entry of a map apart, as in for (const [key, value] of m)")
+    return ""
+  }
+  return pulled(t, b, id, ty)
+}
+
+function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
+  if (typekey.form(ty) == typekey.MAP) {
+    return [typekey.key(ty), typekey.value(ty)]
+  }
+  if (typekey.form(ty) == typekey.LIST && pairs.held(typekey.element(ty))) {
+    return pairs.halves(t, b, id, typekey.element(ty))
+  }
+  diag.reject(t, b, ast.forOfIterable(t, id), `take apart a map or a list of pairs here, not ${ty}`)
+  return [""]
 }
 
 function pulled(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string {

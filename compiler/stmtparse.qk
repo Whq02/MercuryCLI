@@ -117,13 +117,21 @@ function iteration(mut t: schema.Tree): int {
 }
 
 function each(mut t: schema.Tree): int {
+  const apart = syntax.eat(t, "[")
   const spelling = syntax.text(t)
   const at = syntax.name(t)
+  let second = -1
+  if (apart) {
+    syntax.want(t, ",")
+    const tok = syntax.name(t)
+    second = ast.makeConstDecl(t, tok, t.tokens[tok].text, -1, -1)
+    syntax.want(t, "]")
+  }
   syntax.want(t, "of")
   const iterable = exprparse.expr(t)
   syntax.want(t, ")")
   const body = clause(t)
-  return ast.makeForOf(t, at, spelling, iterable, body)
+  return ast.makeForOf(t, at, spelling, iterable, body, second)
 }
 
 function choice(mut t: schema.Tree): int {

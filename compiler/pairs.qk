@@ -86,6 +86,13 @@ function read(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string 
   return b.byNode[field].ty
 }
 
+function halves(t: schema.Tree, mut b: schema.Table, id: int, ty: string): string[] {
+  const fields = ast.armFields(t, records.armsOf(t, b, id, ty)[0])
+  b.byNode[fields[0]].used = true
+  b.byNode[fields[1]].used = true
+  return [b.byNode[fields[0]].ty, b.byNode[fields[1]].ty]
+}
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.heap(p)
   ilist.shape(p, b.byNode[id].ref)

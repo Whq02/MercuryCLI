@@ -206,8 +206,8 @@ function forStmtBody(t: schema.Tree, id: int): int {
   return t.nodes[id].kids[3]
 }
 
-function makeForOf(mut t: schema.Tree, tok: int, name: string, iterable: int, body: int): int {
-  return add(t, tag.FOR_OF, name, tok, [iterable, body])
+function makeForOf(mut t: schema.Tree, tok: int, name: string, iterable: int, body: int, second: int): int {
+  return add(t, tag.FOR_OF, name, tok, second < 0 ? [iterable, body] : [iterable, body, second])
 }
 
 function forOfIterable(t: schema.Tree, id: int): int {
@@ -216,6 +216,10 @@ function forOfIterable(t: schema.Tree, id: int): int {
 
 function forOfBody(t: schema.Tree, id: int): int {
   return t.nodes[id].kids[1]
+}
+
+function forOfSecond(t: schema.Tree, id: int): int {
+  return t.nodes[id].kids.length > 2 ? t.nodes[id].kids[2] : -1
 }
 
 function makeSwitchStmt(mut t: schema.Tree, tok: int, subject: int, cases: int[]): int {

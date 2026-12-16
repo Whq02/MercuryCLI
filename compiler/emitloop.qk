@@ -59,6 +59,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   ilist.load(p, index)
   ilist.call(p, text ? "rt_search.at" : "rt_list.get", text ? 3 : 2)
   ilist.save(p, b.byNode[id].slot)
+  apart(t, b, p, id, list, index)
   enclose(t, b, p, ast.forOfBody(t, id), next, done)
   ilist.load(p, index)
   ilist.number(p, 1)
@@ -66,6 +67,29 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   ilist.save(p, index)
   ilist.jump(p, top)
   ilist.here(p, done)
+}
+
+function apart(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, list: int, index: int) {
+  const second = ast.forOfSecond(t, id)
+  if (second < 0) {
+    return
+  }
+  if (typekey.form(b.byNode[ast.forOfIterable(t, id)].ty) == typekey.MAP) {
+    ilist.load(p, list)
+    emitexpr.raw(p, layout.VALUES)
+    ilist.load(p, index)
+    ilist.number(p, 8)
+    ilist.binary(p, "*")
+    ilist.binary(p, "+")
+    ilist.read(p)
+  } else {
+    ilist.load(p, b.byNode[id].slot)
+    ilist.dup(p)
+    emitexpr.raw(p, layout.FIELDS)
+    ilist.save(p, b.byNode[id].slot)
+    emitexpr.raw(p, layout.FIELDS + 8)
+  }
+  ilist.save(p, b.byNode[second].slot)
 }
 
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
