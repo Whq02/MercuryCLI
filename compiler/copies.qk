@@ -1,76 +1,52 @@
 const LIMIT = 1024
-const BASE = 0xC100
-const SITE = 0xC108
 const SHOWN = 20
 const MAIN = "main.main$copies"
 const REPORT = "@copies:report"
 
 function mark(t: schema.Tree, program: schema.Program): schema.Program {
-  let argc = -1
-  for (const p of program.functions) {
-    if (p.name == "main.main") {
-      argc = p.argc
-    }
-  }
-  if (argc < 0) {
-    return program
-  }
   const places = declared(t)
-  let known: Map<string, string> = new Map()
   let names = ["-:0 entry -#0"]
   let functions: schema.Piece[] = []
+  let argc = -1
   for (let i = 0; i < program.functions.length; i += 1) {
     let p = program.functions[i]
-    let place = "-:0"
-    if (i < places.length) {
-      place = places[i]
-      known.set(stem(p.name), place)
-    } else {
-      const seen = known.get(stem(p.name))
-      if (seen != null) {
-        place = seen
-      }
-    }
+    const found = places.get(stem(p.name))
+    const place = found == null ? "-:0" : found
     let calls: Map<string, int> = new Map()
-    let ops: schema.Op[] = []
+    let q = lower.piece(p.name, 0, 0)
     for (const op of p.ops) {
       if (op.code == opcode.CALL && op.text.startsWith("rt_") && !op.text.startsWith("rt_fail.")) {
         const before = calls.get(op.text)
         const k = before == null ? 1 : before + 1
         calls.set(op.text, k)
-        ops.push({ code: opcode.HEAP, n: 0, text: "" })
-        ops.push({ code: opcode.CONST, n: SITE, text: "" })
-        ops.push({ code: opcode.BINARY, n: 0, text: "+" })
-        ops.push({ code: opcode.CONST, n: names.length, text: "" })
-        ops.push({ code: opcode.PUT, n: 0, text: "" })
+        ilist.heap(q)
+        ilist.number(q, layout.COPIES + 8)
+        ilist.binary(q, "+")
+        ilist.number(q, names.length)
+        ilist.put(q)
         names.push(`${place} ${p.name} ${op.text}#${k}`)
       }
-      ops.push(op)
+      q.ops.push(op)
     }
-    p.ops = ops
+    p.ops = q.ops
     if (p.name == "main.main") {
       p.name = MAIN
+      argc = p.argc
     }
     functions.push(p)
   }
-  functions.push(entry(argc))
-  functions.push(report(names))
+  if (argc >= 0) {
+    functions.push(entry(argc, names.length))
+    functions.push(report(names))
+  }
   return { functions: functions, shapes: program.shapes, scheduled: program.scheduled }
 }
 
 function link(program: schema.Program): schema.Program {
-  let sites = 0
-  for (const p of program.functions) {
-    if (p.name == REPORT) {
-      sites = p.ops[0].n
-    }
-  }
   let functions: schema.Piece[] = []
   for (const p of program.functions) {
-    if (sites == 0) {
-      functions.push(p)
-    } else if (p.name == "rt_heap.begin") {
-      functions.push(begin(p, sites))
+    if (p.name == "rt_heap.begin") {
+      functions.push(reserve(p))
     } else if (p.name == "rt_bytes.copy") {
       functions.push(counted(p, 2, -1))
     } else if (p.name == "rt_list.copy") {
@@ -84,8 +60,8 @@ function link(program: schema.Program): schema.Program {
   return { functions: functions, shapes: program.shapes, scheduled: program.scheduled }
 }
 
-function declared(t: schema.Tree): string[] {
-  let out: string[] = []
+function declared(t: schema.Tree): Map<string, string> {
+  let out: Map<string, string> = new Map()
   let unit = -1
   let at = 0
   let line = 1
@@ -104,7 +80,7 @@ function declared(t: schema.Tree): string[] {
         }
         at += 1
       }
-      out.push(`${t.files[unit].path}:${line}`)
+      out.set(`${t.files[unit].name}.${t.nodes[id].text}`, `${t.files[unit].path}:${line}`)
     }
   }
   return out
@@ -112,15 +88,27 @@ function declared(t: schema.Tree): string[] {
 
 function stem(name: string): string {
   for (let i = 0; i < name.length; i += 1) {
-    if (name[i] == "$" || name[i] == "#") {
+    const c = name.charCodeAt(i)
+    if (c == 36 || c == 35) {
       return name.slice(0, i)
     }
   }
   return name
 }
 
-function entry(argc: int): schema.Piece {
+function entry(argc: int, sites: int): schema.Piece {
   let p = lower.piece("main.main", argc, argc + 1)
+  const bad = ilist.label(p)
+  ilist.number(p, 16 * sites)
+  ilist.call(p, "rt_os.reserve", 1)
+  ilist.save(p, argc)
+  ilist.load(p, argc)
+  ilist.zero(p, bad)
+  ilist.heap(p)
+  ilist.number(p, layout.COPIES)
+  ilist.binary(p, "+")
+  ilist.load(p, argc)
+  ilist.put(p)
   for (let k = 0; k < argc; k += 1) {
     ilist.load(p, k)
   }
@@ -130,36 +118,30 @@ function entry(argc: int): schema.Piece {
   ilist.drop(p)
   ilist.load(p, argc)
   ilist.finish(p)
+  ilist.here(p, bad)
+  say(p, "copies: no memory for the copy table\n")
+  ilist.number(p, 70)
+  ilist.call(p, "rt_os.leave", 1)
+  ilist.finish(p)
   return p
 }
 
 function report(names: string[]): schema.Piece {
-  let p = lower.piece(REPORT, 0, 10)
-  ilist.number(p, names.length)
+  let p = lower.piece(REPORT, 0, 6)
+  ilist.heap(p)
+  ilist.number(p, layout.COPIES)
+  ilist.binary(p, "+")
+  ilist.dup(p)
+  ilist.read(p)
   ilist.save(p, 0)
   ilist.number(p, 0)
+  ilist.put(p)
+  ilist.heap(p)
+  ilist.data(p, names.join("\n"))
+  ilist.data(p, "\n")
+  ilist.number(p, -1)
+  ilist.call(p, "rt_strings.split", 4)
   ilist.save(p, 5)
-  ilist.number(p, 0)
-  ilist.save(p, 6)
-  ilist.number(p, 0)
-  ilist.save(p, 1)
-  const sum = ilist.label(p)
-  const summed = ilist.label(p)
-  ilist.here(p, sum)
-  below(p, 1, 0, summed)
-  ilist.load(p, 5)
-  cell(p, 1, 0)
-  ilist.read(p)
-  ilist.binary(p, "+")
-  ilist.save(p, 5)
-  ilist.load(p, 6)
-  cell(p, 1, 8)
-  ilist.read(p)
-  ilist.binary(p, "+")
-  ilist.save(p, 6)
-  step(p, 1)
-  ilist.jump(p, sum)
-  ilist.here(p, summed)
   ilist.number(p, 0)
   ilist.save(p, 4)
   const rank = ilist.label(p)
@@ -169,8 +151,6 @@ function report(names: string[]): schema.Piece {
   ilist.number(p, SHOWN)
   ilist.binary(p, "<")
   ilist.zero(p, done)
-  ilist.number(p, -1)
-  ilist.save(p, 2)
   ilist.number(p, 0)
   ilist.save(p, 3)
   ilist.number(p, 0)
@@ -179,7 +159,10 @@ function report(names: string[]): schema.Piece {
   const scanned = ilist.label(p)
   const smaller = ilist.label(p)
   ilist.here(p, scan)
-  below(p, 1, 0, scanned)
+  ilist.load(p, 1)
+  ilist.number(p, names.length)
+  ilist.binary(p, "<")
+  ilist.zero(p, scanned)
   cell(p, 1, 0)
   ilist.read(p)
   ilist.load(p, 3)
@@ -194,15 +177,19 @@ function report(names: string[]): schema.Piece {
   step(p, 1)
   ilist.jump(p, scan)
   ilist.here(p, scanned)
-  const found = ilist.label(p)
-  ilist.load(p, 2)
-  ilist.number(p, 0)
-  ilist.binary(p, "<")
-  ilist.zero(p, found)
-  ilist.jump(p, done)
-  ilist.here(p, found)
+  ilist.load(p, 3)
+  ilist.zero(p, done)
   say(p, "copies ")
-  site(p, names.join("\n") + "\n")
+  ilist.load(p, 5)
+  ilist.number(p, layout.DATA)
+  ilist.binary(p, "+")
+  ilist.read(p)
+  ilist.load(p, 2)
+  ilist.number(p, 8)
+  ilist.binary(p, "*")
+  ilist.binary(p, "+")
+  ilist.read(p)
+  text(p)
   say(p, " ")
   cell(p, 2, 0)
   ilist.read(p)
@@ -219,68 +206,15 @@ function report(names: string[]): schema.Piece {
   ilist.jump(p, rank)
   ilist.here(p, done)
   say(p, "copies total ")
-  ilist.load(p, 5)
+  word(p, 16)
   decimal(p)
   say(p, " ")
-  ilist.load(p, 6)
+  word(p, 24)
   decimal(p)
   say(p, "\n")
   ilist.number(p, 0)
   ilist.finish(p)
   return p
-}
-
-function site(mut p: schema.Piece, all: string) {
-  ilist.data(p, all)
-  ilist.number(p, layout.TEXT)
-  ilist.binary(p, "+")
-  ilist.save(p, 7)
-  ilist.load(p, 2)
-  ilist.save(p, 8)
-  const find = ilist.label(p)
-  const there = ilist.label(p)
-  ilist.here(p, find)
-  ilist.load(p, 8)
-  ilist.zero(p, there)
-  line(p, 7)
-  step(p, 7)
-  ilist.load(p, 8)
-  ilist.number(p, 1)
-  ilist.binary(p, "-")
-  ilist.save(p, 8)
-  ilist.jump(p, find)
-  ilist.here(p, there)
-  ilist.load(p, 7)
-  ilist.save(p, 8)
-  line(p, 8)
-  ilist.number(p, 2)
-  ilist.load(p, 7)
-  ilist.load(p, 8)
-  ilist.load(p, 7)
-  ilist.binary(p, "-")
-  ilist.call(p, "rt_os.write", 3)
-  ilist.drop(p)
-}
-
-function line(mut p: schema.Piece, slot: int) {
-  const look = ilist.label(p)
-  const end = ilist.label(p)
-  ilist.here(p, look)
-  ilist.load(p, slot)
-  ilist.intr(p, "load8", 1)
-  ilist.number(p, 10)
-  ilist.binary(p, "!=")
-  ilist.zero(p, end)
-  step(p, slot)
-  ilist.jump(p, look)
-  ilist.here(p, end)
-}
-
-function below(mut p: schema.Piece, slot: int, limit: int, out: int) {
-  ilist.load(p, slot)
-  ilist.load(p, limit)
-  ilist.binary(p, "<")
-  ilist.zero(p, out)
 }
 
 function step(mut p: schema.Piece, slot: int) {
@@ -290,15 +224,8 @@ function step(mut p: schema.Piece, slot: int) {
   ilist.save(p, slot)
 }
 
-function table(mut p: schema.Piece) {
-  ilist.heap(p)
-  ilist.number(p, BASE)
-  ilist.binary(p, "+")
-  ilist.read(p)
-}
-
 function cell(mut p: schema.Piece, slot: int, offset: int) {
-  table(p)
+  ilist.load(p, 0)
   ilist.load(p, slot)
   ilist.number(p, 16)
   ilist.binary(p, "*")
@@ -307,27 +234,35 @@ function cell(mut p: schema.Piece, slot: int, offset: int) {
   ilist.binary(p, "+")
 }
 
-function say(mut p: schema.Piece, text: string) {
-  ilist.number(p, 2)
-  ilist.data(p, text)
-  ilist.number(p, layout.TEXT)
+function word(mut p: schema.Piece, offset: int) {
+  ilist.heap(p)
+  ilist.number(p, layout.COPIES + offset)
   ilist.binary(p, "+")
-  ilist.number(p, text.length)
-  ilist.call(p, "rt_os.write", 3)
-  ilist.drop(p)
+  ilist.read(p)
+}
+
+function say(mut p: schema.Piece, words: string) {
+  ilist.data(p, words)
+  text(p)
 }
 
 function decimal(mut p: schema.Piece) {
-  ilist.save(p, 9)
+  const value = ilist.temp(p)
+  ilist.save(p, value)
   ilist.heap(p)
-  ilist.load(p, 9)
+  ilist.load(p, value)
   ilist.call(p, "rt_num.text", 2)
-  ilist.save(p, 9)
+  text(p)
+}
+
+function text(mut p: schema.Piece) {
+  const at = ilist.temp(p)
+  ilist.save(p, at)
   ilist.number(p, 2)
-  ilist.load(p, 9)
+  ilist.load(p, at)
   ilist.number(p, layout.TEXT)
   ilist.binary(p, "+")
-  ilist.load(p, 9)
+  ilist.load(p, at)
   ilist.number(p, layout.LENGTH)
   ilist.binary(p, "+")
   ilist.read(p)
@@ -339,6 +274,7 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   let q = lower.piece(p.name, p.argc, p.slots)
   q.labels = p.labels
   const size = ilist.temp(q)
+  const top = ilist.temp(q)
   const at = ilist.temp(q)
   const skip = ilist.label(q)
   ilist.load(q, subject)
@@ -357,31 +293,28 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   ilist.number(q, LIMIT)
   ilist.binary(q, ">")
   ilist.zero(q, skip)
-  table(q)
   ilist.heap(q)
-  ilist.number(q, SITE)
+  ilist.number(q, layout.COPIES)
+  ilist.binary(q, "+")
+  ilist.save(q, top)
+  ilist.load(q, top)
+  ilist.read(q)
+  ilist.save(q, at)
+  ilist.load(q, at)
+  ilist.zero(q, skip)
+  ilist.load(q, at)
+  ilist.load(q, top)
+  ilist.number(q, 8)
   ilist.binary(q, "+")
   ilist.read(q)
   ilist.number(q, 16)
   ilist.binary(q, "*")
   ilist.binary(q, "+")
   ilist.save(q, at)
-  ilist.load(q, at)
-  ilist.load(q, at)
-  ilist.read(q)
-  ilist.load(q, size)
-  ilist.binary(q, "+")
-  ilist.put(q)
-  ilist.load(q, at)
-  ilist.number(q, 8)
-  ilist.binary(q, "+")
-  ilist.load(q, at)
-  ilist.number(q, 8)
-  ilist.binary(q, "+")
-  ilist.read(q)
-  ilist.number(q, 1)
-  ilist.binary(q, "+")
-  ilist.put(q)
+  add(q, at, 0, size)
+  add(q, at, 8, -1)
+  add(q, top, 16, size)
+  add(q, top, 24, -1)
   ilist.here(q, skip)
   for (const op of p.ops) {
     q.ops.push(op)
@@ -389,63 +322,60 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   return q
 }
 
-function begin(p: schema.Piece, sites: int): schema.Piece {
-  const why = "copies: no room for the copy table at the heap's start; move BASE in compiler/copies.qk\n"
+function reserve(p: schema.Piece): schema.Piece {
   let q = lower.piece(p.name, p.argc, p.slots)
   q.labels = p.labels
   const h = ilist.temp(q)
-  const counts = ilist.temp(q)
+  const gap = ilist.temp(q)
   for (const op of p.ops) {
     if (op.code != opcode.RETURN) {
       q.ops.push(op)
     } else {
-      const bad = ilist.label(q)
+      const done = ilist.label(q)
       ilist.save(q, h)
       ilist.load(q, h)
+      ilist.number(q, layout.COPIES + 32)
+      ilist.binary(q, "+")
+      ilist.load(q, h)
       ilist.number(q, layout.NEXT)
       ilist.binary(q, "+")
       ilist.read(q)
-      ilist.load(q, h)
-      ilist.number(q, BASE)
-      ilist.binary(q, "+")
-      ilist.binary(q, "<=")
-      ilist.zero(q, bad)
-      ilist.load(q, h)
-      ilist.number(q, BASE + 16)
-      ilist.binary(q, "+")
-      ilist.load(q, h)
-      ilist.number(q, layout.LIMIT)
-      ilist.binary(q, "+")
-      ilist.read(q)
-      ilist.binary(q, "<=")
-      ilist.zero(q, bad)
-      ilist.number(q, 16 * sites)
-      ilist.call(q, "rt_os.reserve", 1)
-      ilist.save(q, counts)
-      ilist.load(q, counts)
-      ilist.zero(q, bad)
-      ilist.load(q, h)
-      ilist.number(q, BASE)
-      ilist.binary(q, "+")
-      ilist.load(q, counts)
-      ilist.put(q)
-      ilist.load(q, h)
-      ilist.number(q, layout.NEXT)
-      ilist.binary(q, "+")
-      ilist.load(q, h)
-      ilist.number(q, BASE + 16)
-      ilist.binary(q, "+")
-      ilist.put(q)
-      ilist.load(q, h)
-      ilist.finish(q)
-      ilist.here(q, bad)
-      say(q, why)
-      ilist.number(q, 70)
-      ilist.call(q, "rt_os.leave", 1)
-      ilist.drop(q)
+      ilist.binary(q, "-")
+      ilist.save(q, gap)
+      ilist.load(q, gap)
+      ilist.number(q, 1)
+      ilist.binary(q, "-")
+      ilist.number(q, layout.COPIES + 32)
+      ilist.load(q, gap)
+      ilist.binary(q, "-")
+      ilist.binary(q, "|")
+      ilist.number(q, 0)
+      ilist.binary(q, ">=")
+      ilist.zero(q, done)
+      add(q, h, layout.NEXT, gap)
+      ilist.load(q, gap)
+      ilist.unary(q, "-")
+      ilist.save(q, gap)
+      add(q, h, layout.SPENT, gap)
+      ilist.here(q, done)
       ilist.load(q, h)
       ilist.finish(q)
     }
   }
   return q
+}
+
+function add(mut p: schema.Piece, at: int, offset: int, value: int) {
+  ilist.load(p, at)
+  ilist.number(p, offset)
+  ilist.binary(p, "+")
+  ilist.dup(p)
+  ilist.read(p)
+  if (value < 0) {
+    ilist.number(p, 1)
+  } else {
+    ilist.load(p, value)
+  }
+  ilist.binary(p, "+")
+  ilist.put(p)
 }
