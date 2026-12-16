@@ -1,8 +1,113 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const node = t.nodes[id]
+  switch (node.tag) {
+    case tag.INTEGER:
+      ilist.number(p, integer(node.text))
+    case tag.BOOL_LIT:
+      ilist.number(p, node.text == "true" ? 1 : 0)
+    case tag.NONE_LIT:
+      ilist.number(p, 0)
+    case tag.STRING_LIT:
+      stringValue(p, node.text)
+    case tag.NAME:
+    case tag.MEMBER:
+      reference(t, b, p, id)
+    case tag.INDEX:
+      index(t, b, p, id)
+    case tag.UNARY:
+    case tag.BINARY:
+    case tag.TERNARY:
+      emitop.value(t, b, p, id)
+    case tag.LIST_LIT:
+    case tag.RECORD_LIT:
+    case tag.MAP_LIT:
+    case tag.TEMPLATE:
+      emitlit.value(t, b, p, id)
+    case tag.CALL:
+      emitcall.value(t, b, p, id)
+  }
+  const convert = b.byNode[id].convert
+  if (convert == builtin.BOX) {
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.call(p, "rt_heap.box", 2)
+  } else if (convert == builtin.UNBOX) {
+    ilist.call(p, "rt_heap.unbox", 1)
+  }
 }
 
 function shared(mut p: schema.Piece, ty: string) {
+  if (typekey.heap(ty)) {
+    ilist.call(p, "rt_share.mark", 1)
+  }
 }
 
 function stringValue(mut p: schema.Piece, text: string) {
+  ilist.heap(p)
+  ilist.data(p, text)
+  ilist.number(p, text.length)
+  ilist.call(p, "rt_text.from", 3)
+}
+
+function integer(spelling: string): int {
+  let radix = 10
+  let i = 0
+  if (spelling.startsWith("0x")) {
+    radix = 16
+    i = 2
+  }
+  let n = 0
+  while (i < spelling.length) {
+    const c = spelling.charCodeAt(i)
+    if (c >= 48 && c <= 57) {
+      n = n * radix + c - 48
+    } else if (c >= 97 && c <= 102) {
+      n = n * radix + c - 87
+    } else if (c >= 65 && c <= 70) {
+      n = n * radix + c - 55
+    }
+    i += 1
+  }
+  return n
+}
+
+function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const note = b.byNode[id]
+  if (note.target == builtin.LENGTH || note.target == builtin.SIZE) {
+    value(t, b, p, ast.memberReceiver(t, id))
+    ilist.number(p, rt_layout.LENGTH)
+    ilist.binary(p, "+")
+    ilist.read(p)
+    return
+  }
+  const decl = t.nodes[note.ref].tag
+  if (decl == tag.GLOBAL) {
+    value(t, b, p, ast.globalValue(t, note.ref))
+  } else if (decl == tag.FIELD) {
+    value(t, b, p, ast.memberReceiver(t, id))
+    const key = b.fields.get(t.nodes[id].text)
+    if (key != none) {
+      ilist.number(p, key)
+    }
+    ilist.call(p, "rt_record.get", 2)
+  } else {
+    ilist.load(p, b.byNode[note.ref].slot)
+    if (decl == tag.MUT_PARAM) {
+      ilist.read(p)
+    }
+  }
+}
+
+function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const receiver = ast.indexReceiver(t, id)
+  if (b.byNode[receiver].ty == typekey.STRING) {
+    ilist.heap(p)
+    value(t, b, p, receiver)
+    value(t, b, p, ast.indexOffset(t, id))
+    ilist.call(p, "rt_search.at", 3)
+  } else {
+    value(t, b, p, receiver)
+    value(t, b, p, ast.indexOffset(t, id))
+    ilist.call(p, "rt_list.get", 2)
+  }
 }
