@@ -1,0 +1,184 @@
+type Facts = { calls: int[], sites: int[], waits: int, names: int[] }
+
+function outside(t: schema.Tree, decl: int): string {
+  return `name ${t.nodes[decl].text} bare, inside a door function of ${bindings.moduleOf(t, decl)}.qk: a top-level let is that file's door memory`
+}
+
+function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
+  const node = t.nodes[id]
+  const file = node.tag == tag.NAME ? s.module : bindings.home(t, s, ast.memberReceiver(t, id))
+  const decl = file == "" ? -1 : bindings.found(b, typekey.named(file, node.text))
+  return decl >= 0 && t.nodes[decl].tag == tag.MEMORY ? decl : -1
+}
+
+function check(t: schema.Tree, mut b: schema.Table) {
+  let any = false
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.MEMORY) {
+      any = true
+      let seen: Map<string, bool> = new Map()
+      if (callable(t, b, b.byNode[root].ty, seen)) {
+        diag.reject(t, b, root, `keep plain data in ${t.nodes[root].text}: a top-level let holds no function`)
+      }
+    }
+  }
+  if (!any) {
+    return
+  }
+  let known: Map<int, Facts> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && ast.isDoor(t, root) && b.error == "") {
+      alone(t, b, root, known)
+    }
+  }
+}
+
+function callable(t: schema.Tree, b: schema.Table, ty: string, mut seen: Map<string, bool>): bool {
+  if (ty == "" || seen.has(ty)) {
+    return false
+  }
+  seen.set(ty, true)
+  const form = typekey.form(ty)
+  if (form == typekey.FUNCTION) {
+    return true
+  }
+  if (form == typekey.LIST) {
+    return callable(t, b, typekey.element(ty), seen)
+  }
+  if (form == typekey.OPTIONAL) {
+    return callable(t, b, typekey.base(ty), seen)
+  }
+  if (form == typekey.MAP) {
+    return callable(t, b, typekey.key(ty), seen) || callable(t, b, typekey.value(ty), seen)
+  }
+  const decl = b.symbols.get(ty)
+  if (form != typekey.NAMED || decl == null || t.nodes[decl].tag != tag.TYPE_DECL) {
+    return false
+  }
+  for (const arm of ast.typeDeclArms(t, decl)) {
+    for (const field of ast.armFields(t, arm)) {
+      if (callable(t, b, b.byNode[field].ty, seen)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function alone(t: schema.Tree, mut b: schema.Table, door: int, mut known: Map<int, Facts>) {
+  const own = facts(t, b, door, known)
+  if (own.names.length == 0) {
+    return
+  }
+  const name = t.nodes[door].text
+  const memory = t.nodes[own.names[0]].text
+  if (own.waits >= 0) {
+    diag.reject(t, b, own.waits, `await outside door function ${name}: it names ${memory} and runs alone, with no other job inside it`)
+    return
+  }
+  let seen: Map<int, bool> = new Map()
+  for (let i = 0; i < own.calls.length && b.error == ""; i += 1) {
+    const callee = own.calls[i]
+    const found = reach(t, b, callee, own.names, seen, known)
+    if (found >= 0) {
+      const via = found == callee ? `${t.nodes[callee].text} ` : `${t.nodes[callee].text} reaches ${t.nodes[found].text}, which `
+      const shared = common(t, b, found, own.names, known)
+      const why = shared >= 0 ? `${via}names ${t.nodes[shared].text} too, and ${name} runs alone with it` : `${via}awaits, and ${name} names ${memory} and runs alone`
+      diag.reject(t, b, own.sites[i], `call ${t.nodes[callee].text} outside door function ${name}: ${why}`)
+    }
+  }
+}
+
+function reach(t: schema.Tree, b: schema.Table, fn: int, names: int[], mut seen: Map<int, bool>, mut known: Map<int, Facts>): int {
+  if (seen.has(fn)) {
+    return -1
+  }
+  seen.set(fn, true)
+  const mine = facts(t, b, fn, known)
+  if (mine.waits >= 0 || common(t, b, fn, names, known) >= 0) {
+    return fn
+  }
+  for (const callee of mine.calls) {
+    const found = reach(t, b, callee, names, seen, known)
+    if (found >= 0) {
+      return found
+    }
+  }
+  return -1
+}
+
+function common(t: schema.Tree, b: schema.Table, fn: int, names: int[], mut known: Map<int, Facts>): int {
+  if (!ast.isDoor(t, fn)) {
+    return -1
+  }
+  for (const each of facts(t, b, fn, known).names) {
+    for (const name of names) {
+      if (each == name) {
+        return each
+      }
+    }
+  }
+  return -1
+}
+
+function facts(t: schema.Tree, b: schema.Table, fn: int, mut known: Map<int, Facts>): Facts {
+  const kept = known.get(fn)
+  if (kept != null) {
+    return kept
+  }
+  const found = learn(t, b, fn)
+  known.set(fn, found)
+  return found
+}
+
+function learn(t: schema.Tree, b: schema.Table, fn: int): Facts {
+  let found: Facts = { calls: [], sites: [], waits: -1, names: [] }
+  walk(t, b, ast.fnBody(t, fn), found)
+  return found
+}
+
+function walk(t: schema.Tree, b: schema.Table, id: int, mut found: Facts) {
+  if (id < 0) {
+    return
+  }
+  const node = t.nodes[id]
+  if (node.tag == tag.UNARY && node.text == "spawn") {
+    for (const kid of t.nodes[ast.unaryOperand(t, id)].kids) {
+      walk(t, b, kid, found)
+    }
+    for (let i = 1; i < node.kids.length; i += 1) {
+      walk(t, b, node.kids[i], found)
+    }
+    return
+  }
+  if (node.tag == tag.UNARY && node.text == "await" && found.waits < 0) {
+    found.waits = id
+  }
+  const ref = b.byNode[id].ref
+  if ((node.tag == tag.CALL || node.tag == tag.FOR_OF) && ref >= 0 && t.nodes[ref].tag == tag.FN) {
+    found.calls.push(ref)
+    found.sites.push(id)
+  }
+  if (node.tag == tag.FOR_OF && b.byNode[id].target != "") {
+    const stop = bindings.found(b, b.byNode[id].target)
+    if (stop >= 0 && t.nodes[stop].tag == tag.FN) {
+      found.calls.push(stop)
+      found.sites.push(id)
+    }
+  }
+  if (node.tag == tag.NAME && ref >= 0 && t.nodes[ref].tag == tag.MEMORY && !listed(found.names, ref)) {
+    found.names.push(ref)
+  }
+  for (const kid of node.kids) {
+    walk(t, b, kid, found)
+  }
+}
+
+function listed(items: int[], item: int): bool {
+  for (const each of items) {
+    if (each == item) {
+      return true
+    }
+  }
+  return false
+}

@@ -97,6 +97,10 @@ function resolve(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: i
   if (decl < 0) {
     return ""
   }
+  if (t.nodes[decl].tag == tag.MEMORY) {
+    diag.reject(t, b, id, memory.outside(t, decl))
+    return ""
+  }
   if (t.nodes[decl].tag != tag.GLOBAL) {
     diag.reject(t, b, id, `${key} is not a value`)
     return ""

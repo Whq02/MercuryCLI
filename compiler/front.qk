@@ -20,6 +20,9 @@ function compile(t: schema.Tree, check: bool, counting: bool): Front {
     statements.check(tree, b)
   }
   if (b.error == "") {
+    memory.check(tree, b)
+  }
+  if (b.error == "") {
     needs.check(tree, b)
   }
   if (b.error == "") {

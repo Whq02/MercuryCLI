@@ -12,6 +12,11 @@ function reach(t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int
     return root(t, b, s, id, whole)
   }
   if (kind == tag.MEMBER) {
+    const stray = memory.held(t, b, s, id)
+    if (stray >= 0) {
+      diag.reject(t, b, id, memory.outside(t, stray))
+      return ""
+    }
     const holder = reach(t, b, s, ast.memberReceiver(t, id), false)
     if (holder == "") {
       return ""
@@ -41,7 +46,7 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
   const found = s.names.get(name)
   if (found != null) {
     const kind = t.nodes[found].tag
-    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM) {
+    if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY) {
       b.byNode[id].ref = found
       b.byNode[found].used = true
       b.byNode[id].ty = b.byNode[found].ty
@@ -57,6 +62,11 @@ function root(t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, who
       diag.reject(t, b, id, `mark parameter ${name} mut to change it`)
       return ""
     }
+  }
+  const stray = found == null ? memory.held(t, b, s, id) : -1
+  if (stray >= 0) {
+    diag.reject(t, b, id, memory.outside(t, stray))
+    return ""
   }
   diag.reject(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
   return ""

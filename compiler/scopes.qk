@@ -3,6 +3,13 @@ const RESERVED = " type function const let mut needs uses if else while for of s
 function begin(t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   let s: schema.Scope = { module: bindings.moduleOf(t, id), fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
   b.byNode[id].slot = 0
+  if (ast.isDoor(t, id)) {
+    for (const root of t.roots) {
+      if (t.nodes[root].tag == tag.MEMORY && bindings.moduleOf(t, root) == s.module) {
+        s.names.set(t.nodes[root].text, root)
+      }
+    }
+  }
   for (const p of ast.paramsParameters(t, ast.fnParams(t, id))) {
     bind(t, b, s, p, b.byNode[p].ty)
   }
