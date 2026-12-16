@@ -59,6 +59,12 @@ function walk(mut t: schema.Tree, mut b: schema.Table, fn: int, quiet: Map<int, 
     return
   }
   if (kind == tag.UNARY) {
+    if (t.nodes[id].text == "catch") {
+      let inner = allowed
+      raised(t, b, t.nodes[id].kids[0], inner)
+      walk(t, b, fn, quiet, inner, t.nodes[id].kids[0], found)
+      return
+    }
     if (t.nodes[id].text == "spawn") {
       const call = t.nodes[id].kids[0]
       inspect(t, b, fn, allowed, call, t.nodes[call].ref, found)

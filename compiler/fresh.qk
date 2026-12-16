@@ -45,7 +45,7 @@ function value(t: schema.Tree, b: schema.Table, id: int): bool {
       return value(t, b, t.nodes[id].kids[1]) && value(t, b, t.nodes[id].kids[2])
     case tag.UNARY:
       const text = t.nodes[id].text
-      return text == "await" || text == "spawn" || !held(t.nodes[id].ty)
+      return text == "await" || text == "spawn" || text == "catch" || !held(t.nodes[id].ty)
   }
   return false
 }

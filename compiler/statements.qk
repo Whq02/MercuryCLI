@@ -116,8 +116,12 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       b.needed.set(s.root, true)
       const kids = t.nodes[id].kids
       if (kids.length == 3) {
-        const decl = bindings.found(b, typekey.named(s.module, t.nodes[kids[2]].text))
-        t.nodes[id].kids = scopes.local(t, s, t.nodes[kids[2]].name) >= 0 || decl >= 0 && t.nodes[decl].tag != tag.TYPE_DECL ? [-1, kids[2]] : [kids[0], kids[1]]
+        let root = kids[2]
+        while (t.nodes[root].tag == tag.MEMBER) {
+          root = t.nodes[root].kids[0]
+        }
+        const decl = bindings.found(b, typekey.named(s.module, t.nodes[root].text))
+        t.nodes[id].kids = scopes.local(t, s, t.nodes[root].name) >= 0 || root == kids[2] && decl >= 0 && t.nodes[decl].tag != tag.TYPE_DECL ? [-1, kids[2]] : [kids[0], kids[1]]
       }
       const named = t.nodes[id].kids[0]
       const raised = t.nodes[id].kids[1]
@@ -150,7 +154,7 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const annotation = t.nodes[id].kids[0]
   const value = t.nodes[id].kids[1]
   const declared = annotation == -1 ? floats.local(t, id, given) : typekey.resolve(t, b, annotation, s.module)
-  const actual = records.initial(t, b, s, value, declared)
+  const actual = t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
   if (actual == typekey.VOID || (declared == "" && actual == typekey.NONE)) {
     diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }

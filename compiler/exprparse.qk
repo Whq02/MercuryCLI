@@ -3,7 +3,7 @@ function expr(mut t: schema.Tree, floor: int): int {
   const code = t.tokens[start]
   let left = -1
   let suffix = 0
-  if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
+  if (code <= lex.MATCH && (code == lex.SPAWN || code == lex.AWAIT || code == lex.ARENA || code == lex.TRY || code == lex.CATCH || t.error == "" && (code == lex.NOT || code == lex.MINUS))) {
     t.cursor += 1
     if (code == lex.MINUS && syntax.kind(t) == tokenkind.NUMBER) {
       left = atoms.number(t, start)

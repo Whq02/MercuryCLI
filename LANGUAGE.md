@@ -245,7 +245,131 @@ function patient(url: string): string uses network, clock fails Unreachable {
 - A model can work in a copy of the project: `copy` NAME copies it into `.crew/NAME/work`, leaving behind names that start with a dot, `changes` NAME shows what changed there as a unified patch, and `apply` NAME brings every change into the project, or writes nothing when the project has moved under one of them. `mercury login devin` takes a Devin API key or session token and keeps a session token in the `devin-session-token$` form Devin's server reads; `WINDSURF_API_KEY`, read before a saved key as the old mercury read it, is sent as written.
 - `mercury schedule` keeps a project's schedules, one file each in `.quicksilver/schedules`: a message for the model, once at an instant, every so many minutes from it, or at each instant a cron line names: five fields in UTC, minute hour day month weekday, with `*`, ranges, steps and lists, where a day and a weekday both given match either. A schedule with a cron line and no instant takes the line's first instant at the runner's first look. `mercury schedule add JSON`, `list` and `cancel ID` change them, as the model's schedule tool does. `mercury schedule chat RECORDS MODEL`, or `local RECORDS [WIRE] MODEL PORT`, runs each one due as a turn of its own, recorded in `RECORDS` as `ID-INSTANT`, the instant it was due; a schedule with no instant is given the runner's first look as its instant before its turn begins, and a turn whose record is already there began in an earlier run, so it is reported interrupted, its outcome unknown, and never sent again, whichever build began it; each run appends a line to `.quicksilver/receipts` and moves the schedule to its next instant, or removes it once run. It keeps to the clock until it is stopped, and `--at TIME` runs what is due at `TIME` once. Nothing is given to the system's own scheduler.
 - A last `catch (e) { ... }` catches the remaining failures, keeping each payload. `catch { ... }` discards the binding. `fail e` raises the caught value again.
-- `const v = f() catch (e) { ... }` or `f() catch { ... }` handles only that statement's failures, and its block must leave by return, fail, continue or break. `catch { Missing => return 0; e => fail e }` gives one or more handlers. A name starting with a capital names a failure type, a lower-case name binds the remaining failure, and `_` discards it. Each arrow takes a statement or a block.
+- `const v = f() catch (e) { ... }` or `f() catch { ... }` handles only that statement's failures, and its block must leave by return, fail, continue or break. `catch { Missing => return 0; e => fail e }` gives one or more handlers. type Source = { name: string, path: string, text: string, supplied: bool }
+
+type Node = { tag: int, text: string, name: int, tok: int, kids: int[], ty: string, target: string, ref: int, slot: int, used: bool, convert: int }
+
+type Spelling = { id: int }
+
+type Tree = {
+  files: Source[],
+  catalog: string,
+  index: shelf.Index,
+  doors: doortable.Table,
+  target: Target,
+  spaces: Map<string, int>,
+  first: int[],
+  slots: int[],
+  longWords: Map<string, Spelling>,
+  words: string[],
+  tokens: int[],
+  sites: int[],
+  starts: int[],
+  nodes: Node[],
+  emptyKids: int[],
+  roots: int[],
+  generic: bool,
+  arrows: int[],
+  arms: int[],
+  arenas: int[],
+  catches: int[],
+  spawning: bool,
+  floated: Map<int, int>,
+  inferred: Map<int, string>,
+  cursor: int,
+  chain: int[],
+  heads: int[],
+  homes: int[],
+  error: string,
+}
+
+type Scan = { start: int, src: string, pos: int }
+
+type Read = { opened: string, found: int, read: string }
+
+type Table = {
+  symbols: Map<string, int>,
+  globals: Map<int, int>,
+  fields: Map<string, int>,
+  reads: Map<string, Read>,
+  labels: Map<string, int>,
+  spots: int[],
+  noted: int,
+  armed: int,
+  rooted: int,
+  caught: int,
+  returns: int[],
+  appends: int[],
+  wrote: int,
+  locals: int[],
+  escaping: Map<int, bool>,
+  needed: Map<int, bool>,
+  inferred: Map<int, string>,
+  misfit: int,
+  wanted: string,
+  lacks: string,
+  claims: bool,
+  error: string
+}
+
+type Scope = {
+  module: string,
+  unit: int,
+  root: int,
+  fn: int,
+  top: int,
+  narrow: Map<int, string>,
+  loops: int,
+  switches: int
+}
+
+type Shape = { id: int, keys: int[], heap: bool[] }
+
+type Exit = { slot: int, stop: int, handler: int }
+
+type Piece = {
+  name: string,
+  argc: int,
+  slots: int,
+  ops: int[],
+  texts: string[],
+  wide: int[],
+  shows: string[],
+  labels: int,
+  breaks: int[],
+  continues: int[],
+  handlers: int[],
+  exits: Exit[]
+}
+
+type Program = { functions: Piece[], shapes: Shape[], scheduled: bool }
+
+type Code = {
+  words: int[],
+  size: int,
+  stage: int[],
+  data: int[],
+  texts: string[],
+  extent: int,
+  labels: int[],
+  names: Map<string, int>,
+  pool: Map<string, int>,
+  shapes: Map<int, int>,
+  pooled: int[],
+  patches: int[],
+  checked: Map<string, bool>,
+  local: int,
+  depth: int,
+  error: string
+}
+
+type Image = { words: int[], size: int, error: string }
+
+type Target = { name: string, system: string, chip: string, format: string, start: int, iat: int }
+
+function empty(files: Source[], target: Target): Tree {
+  return { files: files, catalog: "", index: shelf.empty(), doors: doortable.table(), target: target, spaces: new Map(), first: [], slots: [], longWords: new Map(), words: [""], tokens: [], sites: [], starts: [], nodes: [], emptyKids: [], roots: [], generic: false, arrows: [], arms: [], arenas: [], catches: [], spawning: false, floated: new Map(), inferred: new Map(), cursor: 0, chain: [], heads: [], homes: [-1], error: "" }
+}
 - `screen.isTerminal()` tests standard output. `screen.canAsk()` is true when standard input and standard error are both terminals, so a question written with `screen.error` can be answered through `screen.readLine()`; it reads nothing. `screen.readHidden()` reads a line from a terminal with echo off, or gives `null` without a terminal or on cancellation. It is never recorded. `screen.ready()` is true when `screen.readLine()` would give a line, or `null` at the end of input, without waiting; a line that has begun counts too, and its reading waits for the rest.
 - `screen.readHiddenConnecting(prompt, host, port, limitMs)` needs both `screen` and `network`. It needs a terminal on standard input and standard error. It hides input before writing the prompt on standard error, then reads as `screen.readHidden()` does. Outside a record, while you type, it tries a TCP connection to that host and port for at most `limitMs` milliseconds or one second, whichever is less. It sends no request. The next live `network.open` can use the connection once, only for that host and port and only if it is still idle and less than fifteen seconds old. Otherwise the connection is closed and `open` starts afresh. The connection is never written to a record.
 - A final `screen.readLine()` at end of input lets the job take more input next time. If a later call follows, replay sees the same end of input before it.

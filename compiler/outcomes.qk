@@ -1,0 +1,76 @@
+function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int): string {
+  if (annotation != -1) {
+    diag.reject(t, b, annotation, "drop this type: catch gives the outcome's own, with ok, value and failure")
+    return ""
+  }
+  const child = t.nodes[id].kids[0]
+  const value = expressions.infer(t, b, s, child, "")
+  let found: Map<string, bool> = new Map()
+  needs.raised(t, b, child, found)
+  const failures = typekey.sorted(found.keys())
+  if (failures.length == 0) {
+    diag.reject(t, b, id, "drop catch: nothing here fails")
+    return ""
+  }
+  const key = `Caught<${value.split(" or ").join(" | ")} fails ${failures.join(" | ")}>`
+  if (bindings.found(b, key) < 0) {
+    const site = t.nodes[id].tok
+    const ok = field(t, site, "ok", typekey.BOOL)
+    const arms = [ast.add(t, tag.ARM, "", site, value == typekey.VOID ? [ok] : [ok, field(t, site, "value", value)]), ast.add(t, tag.ARM, "", site, [field(t, site, "ok", typekey.BOOL), field(t, site, "failure", failures.join(" or "))])]
+    const decl = ast.add(t, tag.TYPE_DECL, key, site, arms)
+    t.nodes[decl].ty = key
+    for (const arm of arms) {
+      t.nodes[arm].ty = key
+    }
+    bindings.declare(t, b, key, decl)
+    bindings.note(t, b)
+  }
+  t.nodes[id].ty = key
+  return key
+}
+
+function field(mut t: schema.Tree, site: int, name: string, ty: string): int {
+  const id = ast.add(t, tag.FIELD, name, site, [ast.add(t, tag.TYPE_NAME, ty, site, t.emptyKids)])
+  t.nodes[id].ty = ty
+  return id
+}
+
+function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const arms = ast.typeDeclArms(t, bindings.found(b, t.nodes[id].ty))
+  const child = t.nodes[id].kids[0]
+  const failed = ilist.label(p)
+  const done = ilist.label(p)
+  const held = ilist.temp(p)
+  p.handlers.push(failed)
+  emitexpr.value(t, b, p, child)
+  p.handlers.pop()
+  made(t, b, p, arms[0], held, child)
+  ilist.jump(p, done)
+  ilist.here(p, failed)
+  made(t, b, p, arms[1], held, -1)
+  ilist.here(p, done)
+}
+
+function made(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arm: int, held: int, value: int) {
+  const more = t.nodes[arm].kids.length > 1
+  if (more) {
+    ilist.save(p, held)
+  } else {
+    ilist.drop(p)
+  }
+  ilist.heap(p)
+  ilist.shape(p, arm)
+  ilist.call(p, "rt_record.make", 2)
+  ilist.dup(p)
+  ilist.number(p, layout.FIELDS)
+  ilist.binary(p, "+")
+  ilist.number(p, value < 0 ? 0 : 1)
+  ilist.put(p)
+  if (more) {
+    ilist.dup(p)
+    ilist.number(p, layout.FIELDS + 8)
+    ilist.binary(p, "+")
+    ilist.load(p, held)
+    emitexpr.fill(t, b, p, [arm], 1, value)
+  }
+}

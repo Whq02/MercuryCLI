@@ -52,6 +52,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         jobemit.value(t, b, p, id)
       } else if (text == "arena") {
         arenas.value(t, b, p, id)
+      } else if (text == "catch") {
+        outcomes.emit(t, b, p, id)
       } else {
         emitop.value(t, b, p, id)
       }

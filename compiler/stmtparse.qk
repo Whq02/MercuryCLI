@@ -175,8 +175,13 @@ function failure(mut t: schema.Tree): int {
   const at = syntax.take(t)
   const start = t.cursor
   const typeNode = syntax.sees(t, lex.LC) ? -1 : declparse.typeName(t)
-  if (typeNode != -1 && t.cursor == start + 1 && !syntax.more(t)) {
-    return ast.at(t, tag.FAIL_STMT, "", at, [typeNode, ast.at(t, tag.RECORD_LIT, "", start, []), ast.leaf(t, tag.NAME, syntax.at(t, start), start)])
+  if (typeNode != -1 && !syntax.more(t)) {
+    const empty = ast.at(t, tag.RECORD_LIT, "", start, [])
+    if (t.cursor == start + 1) {
+      return ast.at(t, tag.FAIL_STMT, "", at, [typeNode, empty, ast.leaf(t, tag.NAME, syntax.at(t, start), start)])
+    }
+    t.cursor = start
+    return ast.at(t, tag.FAIL_STMT, "", at, [typeNode, empty, exprparse.expr(t, 0)])
   }
   const value = exprparse.expr(t, 0)
   if (t.error == "" && t.nodes[value].tag != tag.RECORD_LIT) {
