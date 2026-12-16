@@ -104,7 +104,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 
 function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, annotation: int, value: int) {
   const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, s.module)
-  const actual = expressions.infer(t, b, s, value, declared)
+  const actual = records.initial(t, b, s, value, declared)
   if (actual == typekey.VOID || (declared == "" && actual == typekey.NONE)) {
     diag.reject(t, b, value, "annotate this local or give it a value with a type")
   }

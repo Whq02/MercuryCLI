@@ -113,7 +113,7 @@ function declareConstant(mut t: schema.Tree, mut b: schema.Table, id: int, modul
   }
   let s: schema.Scope = { module: module, fn: id, names: new Map(), narrow: new Map(), loops: 0, switches: 0 }
   const declared = annotation == -1 ? "" : typekey.resolve(t, b, annotation, module)
-  const actual = expressions.infer(t, b, s, value, declared)
+  const actual = records.initial(t, b, s, value, declared)
   b.byNode[id].ty = declared == "" ? actual : declared
 }
 
