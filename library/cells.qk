@@ -1,0 +1,190 @@
+function width(text: string): int {
+  return columns(text, 0, text.length)
+}
+
+function columns(text: string, at: int, end: int): int {
+  const stop = end < text.length ? end : text.length
+  let total = 0
+  let i = at > 0 ? at : 0
+  let c = i < stop ? text.charCodeAt(i) : 0
+  while (i < stop) {
+    const d = i + 1 < stop ? text.charCodeAt(i + 1) : 0
+    if (c < 0x80 && d < 0x80) {
+      if (c >= 0x20 && c != 0x7F) {
+        total += 1
+      }
+      i += 1
+      c = d
+    } else {
+      const after = bound(text, i, stop)
+      total += cluster(text, i, after)
+      i = after
+      c = i < stop ? text.charCodeAt(i) : 0
+    }
+  }
+  return total
+}
+
+function fit(text: string, at: int, end: int, limit: int): int {
+  const stop = end < text.length ? end : text.length
+  const start = at > 0 ? at : 0
+  let i = start < stop ? start : stop
+  let used = 0
+  let c = i < stop ? text.charCodeAt(i) : 0
+  while (i < stop) {
+    const d = i + 1 < stop ? text.charCodeAt(i + 1) : 0
+    let after = i + 1
+    let size = 0
+    if (c < 0x80 && d < 0x80) {
+      size = c >= 0x20 && c != 0x7F ? 1 : 0
+    } else {
+      after = bound(text, i, stop)
+      size = cluster(text, i, after)
+    }
+    if (used + size > limit) {
+      return i
+    }
+    used += size
+    c = after == i + 1 ? d : after < stop ? text.charCodeAt(after) : 0
+    i = after
+  }
+  return i
+}
+
+function cluster(text: string, at: int, end: int): int {
+  const stop = end < text.length ? end : text.length
+  let i = at > 0 ? at : 0
+  let base = 0
+  let size = 0
+  while (size == 0 && i < stop) {
+    base = utf8.point(text, i)
+    size = scalar(base)
+    i = utf8.next(text, i)
+  }
+  if (size == 0 || i >= stop) {
+    return size
+  }
+  if (regional(base)) {
+    return regional(utf8.point(text, i)) ? 2 : size
+  }
+  const emoji = grapheme.pictographic(base)
+  if (!emoji && !keycap(base)) {
+    return size
+  }
+  while (i < stop) {
+    const c = utf8.point(text, i)
+    i = utf8.next(text, i)
+    if (c == 0xFE0E) {
+      return 1
+    }
+    if (c == 0xFE0F || modifier(c) && modifiable(base) || emoji && c == 0x200D && i < stop && grapheme.pictographic(utf8.point(text, i))) {
+      return 2
+    }
+  }
+  return size
+}
+
+function bound(text: string, at: int, stop: int): int {
+  const after = grapheme.next(text, at)
+  return after < stop ? after : stop
+}
+
+function scalar(c: int): int {
+  if (c < 0x300) {
+    return c < 0x20 || c >= 0x7F && c < 0xA0 ? 0 : 1
+  }
+  if (c >= 0x3250 && c <= 0xA4CF || c >= 0xAC00 && c <= 0xD7A3 || c >= 0x20000 && c <= 0x3FFFD || modifier(c)) {
+    return 2
+  }
+  if (format(c) || grapheme.extend(c)) {
+    return 0
+  }
+  return wide(c) ? 2 : 1
+}
+
+function modifier(c: int): bool {
+  return c >= 0x1F3FB && c <= 0x1F3FF
+}
+
+function modifiable(c: int): bool {
+  return c == 0x261D || c == 0x26F9 || c == 0x270C || c == 0x270D || c == 0x1F3CB || c == 0x1F3CC || c == 0x1F574 ||
+    c == 0x1F575 || c == 0x1F590
+}
+
+function regional(c: int): bool {
+  return c >= 0x1F1E6 && c <= 0x1F1FF
+}
+
+function keycap(c: int): bool {
+  return c == 0x23 || c == 0x2A || c >= 0x30 && c <= 0x39
+}
+
+function format(c: int): bool {
+  if (c < 0x2000) {
+    return c >= 0x600 && c <= 0x605 || c == 0x61C || c == 0x6DD || c == 0x70F || c == 0x890 || c == 0x891 || c == 0x8E2 ||
+      c >= 0x1160 && c <= 0x11FF || c == 0x180E
+  }
+  if (c < 0x10000) {
+    return c >= 0x200B && c <= 0x200F || c >= 0x2028 && c <= 0x202E || c >= 0x2060 && c <= 0x206F ||
+      c >= 0xD7B0 && c <= 0xD7FF || c == 0xFEFF || c >= 0xFFF0 && c <= 0xFFFB
+  }
+  return c == 0x110BD || c == 0x110CD || c >= 0x13430 && c <= 0x1343F || c >= 0x1BCA0 && c <= 0x1BCA3 ||
+    c >= 0x1D173 && c <= 0x1D17A || c >= 0xE0000 && c <= 0xE0FFF
+}
+
+function wide(c: int): bool {
+  if (c < 0x2E80) {
+    return c >= 0x1100 && c <= 0x115F || c >= 0x231A && c <= 0x2B55 && symbol(c)
+  }
+  if (c < 0x3250) {
+    return c <= 0x303E || c >= 0x3041 && c <= 0x3247
+  }
+  if (c < 0x10000) {
+    return c >= 0xA960 && c <= 0xA97F || c >= 0xF900 && c <= 0xFAFF || c >= 0xFE10 && c <= 0xFE19 ||
+      c >= 0xFE30 && c <= 0xFE6F || c >= 0xFF01 && c <= 0xFF60 || c >= 0xFFE0 && c <= 0xFFE6
+  }
+  if (c < 0x1F000) {
+    return c >= 0x16FE0 && c <= 0x1B2FB || c >= 0x1D300 && c <= 0x1D376
+  }
+  return c < 0x20000 && pictograph(c)
+}
+
+function symbol(c: int): bool {
+  if (c < 0x2600) {
+    return c <= 0x231B || c == 0x2329 || c == 0x232A || c >= 0x23E9 && c <= 0x23EC || c == 0x23F0 || c == 0x23F3 ||
+      c == 0x25FD || c == 0x25FE
+  }
+  if (c < 0x2700) {
+    return c == 0x2614 || c == 0x2615 || c >= 0x2630 && c <= 0x2637 || c >= 0x2648 && c <= 0x2653 || c == 0x267F ||
+      c >= 0x268A && c <= 0x268F || c == 0x2693 || c == 0x26A1 || c == 0x26AA || c == 0x26AB || c == 0x26BD ||
+      c == 0x26BE || c == 0x26C4 || c == 0x26C5 || c == 0x26CE || c == 0x26D4 || c == 0x26EA || c == 0x26F2 ||
+      c == 0x26F3 || c == 0x26F5 || c == 0x26FA || c == 0x26FD
+  }
+  return c == 0x2705 || c == 0x270A || c == 0x270B || c == 0x2728 || c == 0x274C || c == 0x274E ||
+    c >= 0x2753 && c <= 0x2755 || c == 0x2757 || c >= 0x2795 && c <= 0x2797 || c == 0x27B0 || c == 0x27BF ||
+    c == 0x2B1B || c == 0x2B1C || c == 0x2B50 || c == 0x2B55
+}
+
+function pictograph(c: int): bool {
+  if (c < 0x1F300) {
+    return c == 0x1F004 || c == 0x1F0CF || c == 0x1F18E || c >= 0x1F191 && c <= 0x1F19A || c >= 0x1F200
+  }
+  if (c < 0x1F400) {
+    return c <= 0x1F320 || c >= 0x1F32D && c <= 0x1F335 || c >= 0x1F337 && c <= 0x1F37C || c >= 0x1F37E && c <= 0x1F393 ||
+      c >= 0x1F3A0 && c <= 0x1F3CA || c >= 0x1F3CF && c <= 0x1F3D3 || c >= 0x1F3E0 && c <= 0x1F3F0 || c == 0x1F3F4 ||
+      c >= 0x1F3F8
+  }
+  if (c < 0x1F500) {
+    return c <= 0x1F43E || c == 0x1F440 || c >= 0x1F442 && c <= 0x1F4FC || c >= 0x1F4FF
+  }
+  if (c < 0x1F680) {
+    return c <= 0x1F53D || c >= 0x1F54B && c <= 0x1F54E || c >= 0x1F550 && c <= 0x1F567 || c == 0x1F57A || c == 0x1F595 ||
+      c == 0x1F596 || c == 0x1F5A4 || c >= 0x1F5FB && c <= 0x1F64F
+  }
+  if (c < 0x1F700) {
+    return c <= 0x1F6C5 || c == 0x1F6CC || c >= 0x1F6D0 && c <= 0x1F6D2 || c >= 0x1F6D5 && c <= 0x1F6DF || c == 0x1F6EB ||
+      c == 0x1F6EC || c >= 0x1F6F4 && c <= 0x1F6FC
+  }
+  return c >= 0x1F7E0 && c <= 0x1F7F0 || c >= 0x1F90C && c <= 0x1F93A || c >= 0x1F93C && c <= 0x1F945 ||
+    c >= 0x1F947 && c <= 0x1F9FF || c >= 0x1FA70 && c <= 0x1FAF8
+}
