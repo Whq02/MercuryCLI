@@ -64,12 +64,13 @@ function output(p: schema.Piece, mut writes: Span[]): int | null {
           return null
         }
         const code = ilist.value(p, stack[1])
+        const operation = code & 63
         const name = ilist.text(p, word)
         const text = ilist.text(p, stack[2])
         if (name == "rt_stream.line" && n == 3) {
           writes.push({ fd: code, text: text, line: true })
-        } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (code == 4 || code == 5 || code == 15)) {
-          if (code != 15 || text.length > 0) { writes.push({ fd: code == 5 ? 2 : 1, text: text, line: code != 15 }) }
+        } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (operation == 4 || operation == 5 || operation == 15)) {
+          if (operation != 15 || text.length > 0) { writes.push({ fd: operation == 5 ? 2 : 1, text: text, line: operation != 15 }) }
         } else {
           return null
         }
