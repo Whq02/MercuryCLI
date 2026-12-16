@@ -81,10 +81,20 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
 }
 
 function doors(t: schema.Tree): string[] {
+  let required: string[] = []
   for (const root of t.roots) {
     if (declarations.entry(t, root)) {
-      return needs.uses(t, root)
+      required = needs.uses(t, root)
+      break
     }
   }
-  return []
+  if (t.spawning) {
+    for (const node of t.nodes) {
+      if (node.tag == tag.UNARY && node.text == "spawn" && node.kids.length > 1) {
+        required.push("record")
+        break
+      }
+    }
+  }
+  return required
 }
