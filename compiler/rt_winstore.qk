@@ -12,6 +12,8 @@ const MOVE_FILE = 58
 const DELETE_FILE = 59
 const LOCAL_FREE = 60
 const GET_FOLDER_PATH = 62
+const GET_FILE_ATTRIBUTES = 56
+const REG_GET_VALUE = 120
 const FIND_FIRST_FILE = 64
 const FIND_NEXT_FILE = 65
 const FIND_CLOSE = 66
@@ -40,7 +42,7 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
 
 function root(h: int): int {
   const wide = rt_heap.alloc(h, 520)
-  if ((syscall(GET_FOLDER_PATH, 0, 0x801c, 0, 0, wide, 0) & 0xffffffff) != 0) {
+  if (!listed(h, wide) && (syscall(GET_FOLDER_PATH, 0, 0x801c, 0, 0, wide, 0) & 0xffffffff) != 0) {
     return -2
   }
   const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, wide, -1, 0, 0) & 0xffffffff
@@ -54,6 +56,40 @@ function root(h: int): int {
   store(tail + layout.TEXT + 8, 0x6365535c7265766c)
   store(tail + layout.TEXT + 16, 0x73746572)
   return rt_text.join(h, base, tail)
+}
+
+function listed(h: int, wide: int): bool {
+  const names = rt_heap.alloc(h, 96)
+  store(names + 0, 0x6572617774666f53)
+  store(names + 8, 0x6f736f7263694d5c)
+  store(names + 16, 0x6f646e69575c7466)
+  store(names + 24, 0x65727275435c7377)
+  store(names + 32, 0x6f6973726556746e)
+  store(names + 40, 0x726f6c7078455c6e)
+  store(names + 48, 0x20726573555c7265)
+  store(names + 56, 0x6f46206c6c656853)
+  store(names + 64, 0x737265646c)
+  store(names + 72, 0x7041206c61636f4c)
+  store(names + 80, 0x6174614470)
+  store(names + 88, 520)
+  if ((syscall(REG_GET_VALUE, -2147483647, widen(h, names), widen(h, names + 72), 2, 0, wide, names + 88) & 0xffffffff) != 0) {
+    return false
+  }
+  let at = 0
+  while (unit(wide, at) != 0) {
+    if (unit(wide, at) == 37) {
+      return false
+    }
+    at += 1
+  }
+  const drive = unit(wide, 1) == 58 && unit(wide, 2) == 92
+  const shared = unit(wide, 0) == 92 && unit(wide, 1) == 92
+  const kind = syscall(GET_FILE_ATTRIBUTES, wide, 0, 0, 0, 0, 0) & 0xffffffff
+  return (drive || shared) && unit(wide, at - 1) != 92 && kind != 0xffffffff && (kind & 16) != 0
+}
+
+function unit(wide: int, at: int): int {
+  return load8(wide + 2 * at) | load8(wide + 2 * at + 1) << 8
 }
 
 function env(h: int, name: int): int {
