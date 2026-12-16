@@ -1,67 +1,70 @@
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const node = t.nodes[id]
-  const convert = b.byNode[id].convert
-  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? b.byNode[id].slot : -1
+  const note = b.byNode[id]
+  const convert = note.convert
+  const arm = convert == builtin.WRAP || convert == builtin.UNBOX ? note.slot : -1
   if (arm >= 0) {
     wrap(t, p, arm)
   }
   switch (node.tag) {
-    case tag.INTEGER:
-      ilist.number(p, integer(node.text))
-    case tag.FLOAT_LIT:
-      stringValue(p, node.text)
-      ilist.call(p, "rt_real.parse", 1)
-    case tag.BOOL_LIT:
-      ilist.number(p, node.text == "true" ? 1 : 0)
-    case tag.NONE_LIT:
-      ilist.number(p, 0)
-    case tag.STRING_LIT:
-      stringValue(p, node.text)
     case tag.NAME:
     case tag.MEMBER:
       reference(t, b, p, id)
+    case tag.CALL:
+      emitcall.value(t, b, p, id)
+    case tag.BINARY:
+    case tag.TERNARY:
+      emitop.value(t, b, p, id)
+    case tag.INTEGER:
+    case tag.BOOL_LIT:
+    case tag.NONE_LIT:
+      ilist.number(p, node.tag == tag.INTEGER ? integer(node.text) : node.text == "true" ? 1 : 0)
+    case tag.STRING_LIT:
+      stringValue(p, node.text)
     case tag.INDEX:
       index(t, b, p, id)
     case tag.UNARY:
-      if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
+      if (node.text == "spawn" || node.text == "await") {
         jobemit.value(t, b, p, id)
-      } else if (t.nodes[id].text == "arena") {
+      } else if (node.text == "arena") {
         arenas.value(t, b, p, id)
       } else {
         emitop.value(t, b, p, id)
       }
-    case tag.BINARY:
-    case tag.TERNARY:
-      emitop.value(t, b, p, id)
     case tag.LIST_LIT:
     case tag.RECORD_LIT:
     case tag.MAP_LIT:
     case tag.TEMPLATE:
       emitlit.value(t, b, p, id)
-    case tag.CALL:
-      emitcall.value(t, b, p, id)
+    case tag.OPTIONAL_MEMBER:
+      field(t, b, p, id, ilist.label(p))
+    case tag.FLOAT_LIT:
+      stringValue(p, node.text)
+      ilist.call(p, "rt_real.parse", 1)
     case tag.MATCH:
       matching.emit(t, b, p, id)
-    case tag.OPTIONAL_MEMBER:
-      present(t, b, p, id)
     case tag.ARROW:
       closures.value(t, b, p, id)
   }
-  if (convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
-    if (convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX) { raw(p, layout.FIELDS) }
-    ilist.call(p, "rt_num.widen", 1)
-    if (convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) { box(p) }
-  } else if (convert == builtin.BOX) {
-    box(p)
-  } else if (convert == builtin.UNBOX) {
+  if (convert == 0) {
+    return
+  }
+  if (convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX) {
     raw(p, layout.FIELDS)
-  } else if (convert == builtin.COPY) {
-    copy(t, b, p, b.byNode[id].ty, b.byNode[id].slot)
+  }
+  if (convert == builtin.WIDEN || convert == builtin.UNBOX_WIDE || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
+    ilist.call(p, "rt_num.widen", 1)
+  }
+  if (convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
+    box(p)
+  }
+  if (convert == builtin.COPY) {
+    copy(t, b, p, note.ty, note.slot)
   } else if (convert == builtin.TESTED) {
-    tested(b, p, b.byNode[id].ty)
+    tested(b, p, note.ty)
   }
   if (arm >= 0) {
-    shared(p, b.byNode[id].ty)
+    shared(p, note.ty)
     ilist.put(p)
   }
 }
@@ -130,8 +133,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: stri
 }
 
 function shared(mut p: schema.Piece, ty: string) {
-  const kind = typekey.form(typekey.base(ty))
-  if (kind == typekey.LIST || kind == typekey.MAP || kind == typekey.NAMED) {
+  if (fresh.held(ty)) {
     ilist.call(p, "rt_share.mark", 1)
   }
 }
@@ -155,9 +157,7 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   if (decl == tag.GLOBAL) {
     value(t, b, p, t.nodes[note.ref].kids[1])
   } else if (decl == tag.FIELD) {
-    const receiver = t.nodes[id].kids[0]
-    value(t, b, p, receiver)
-    field(t, b, p, id, b.byNode[receiver].ty)
+    field(t, b, p, id, -1)
   } else {
     emitwrite.current(t, b, p, id)
     if (note.target == builtin.HELD) {
@@ -166,42 +166,38 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   }
 }
 
-function present(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
-  const receiver = t.nodes[id].kids[0]
+function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, absent: int) {
   const note = b.byNode[id]
-  const absent = ilist.label(p)
+  const receiver = t.nodes[id].kids[0]
   value(t, b, p, receiver)
-  ilist.dup(p)
-  ilist.zero(p, absent)
-  field(t, b, p, id, typekey.base(b.byNode[receiver].ty))
-  if (note.target != "" || typekey.scalar(b.byNode[note.ref].ty)) {
-    box(p)
+  let ty = b.byNode[receiver].ty
+  if (absent >= 0) {
+    ilist.dup(p)
+    ilist.zero(p, absent)
+    ty = typekey.base(ty)
   }
-  ilist.here(p, absent)
-}
-
-function field(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, ty: string) {
-  if (b.byNode[id].target != "") {
+  if (note.target != "") {
     some(p, ty)
     raw(p, layout.LENGTH)
-    return
+  } else {
+    const name = t.nodes[id].text
+    const at = b.spots.get(ty + " " + name)
+    if (at != null) {
+      raw(p, layout.FIELDS + at * 8)
+    } else {
+      const key = b.fields.get(name)
+      if (key != null) {
+        ilist.field(p, key, name)
+      }
+      ilist.call(p, "rt_record.get", 2)
+    }
   }
-  const name = t.nodes[id].text
-  const at = position(b, ty, name)
-  if (at >= 0) {
-    raw(p, layout.FIELDS + at * 8)
-    return
+  if (absent >= 0) {
+    if (note.target != "" || typekey.scalar(b.byNode[note.ref].ty)) {
+      box(p)
+    }
+    ilist.here(p, absent)
   }
-  const key = b.fields.get(name)
-  if (key != null) {
-    ilist.field(p, key, name)
-  }
-  ilist.call(p, "rt_record.get", 2)
-}
-
-function position(b: schema.Table, ty: string, name: string): int {
-  const at = b.spots.get(ty + " " + name)
-  return at == null ? -1 : at
 }
 
 function arms(t: schema.Tree, b: schema.Table, ty: string): int[] {
