@@ -15,106 +15,153 @@ function handler(p: schema.Piece): int {
 }
 
 function open(p: schema.Piece): bool {
-  const last = p.ops.length == 0 ? opcode.LABEL : p.ops[p.ops.length - 1].code
+  const last = p.ops.length == 0 ? opcode.LABEL : p.ops[p.ops.length - 1] & 127
   return last != opcode.JUMP && last != opcode.RETURN && last != opcode.RAISE
 }
 
-function number(mut p: schema.Piece, value: int) {
-  p.ops.push({ code: opcode.CONST, n: value, text: "" })
+function pack(mut p: schema.Piece, code: int, n: int, name: string): int {
+  let at = 0
+  if (name != "") {
+    at = p.texts.length
+    p.texts.push(name)
+  }
+  if (n << 32 >> 32 == n) {
+    return code | at << 8 | n << 32
+  }
+  p.wide.push(n)
+  return code | 128 | at << 8 | (p.wide.length - 1) << 32
+}
+
+function op(mut p: schema.Piece, code: int, n: int, name: string) {
+  const word = pack(p, code, n, name)
+  p.ops.push(word)
+}
+
+function carry(mut q: schema.Piece, p: schema.Piece, word: int): int {
+  return (word & 0xffffff80) == 0 ? word : pack(q, word & 127, value(p, word), text(p, word))
+}
+
+function copy(mut q: schema.Piece, p: schema.Piece, word: int) {
+  const moved = carry(q, p, word)
+  q.ops.push(moved)
+}
+
+function text(p: schema.Piece, word: int): string {
+  return p.texts[word >> 8 & 0xffffff]
+}
+
+function value(p: schema.Piece, word: int): int {
+  return (word & 128) != 0 ? p.wide[word >> 32] : word >> 32
+}
+
+function number(mut p: schema.Piece, n: int) {
+  if (n << 32 >> 32 == n) {
+    p.ops.push(opcode.CONST | n << 32)
+  } else {
+    p.ops.push(opcode.CONST | 128 | p.wide.length << 32)
+    p.wide.push(n)
+  }
 }
 
 function field(mut p: schema.Piece, key: int, name: string) {
-  p.ops.push({ code: opcode.CONST, n: key, text: name })
+  p.ops.push(opcode.CONST | p.texts.length << 8 | key << 32)
+  p.texts.push(name)
 }
 
 function heap(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.HEAP, n: 0, text: "" })
+  p.ops.push(opcode.HEAP)
 }
 
 function data(mut p: schema.Piece, literal: string) {
-  p.ops.push({ code: opcode.DATA, n: 0, text: literal })
+  p.ops.push(opcode.DATA | p.texts.length << 8)
+  p.texts.push(literal)
 }
 
 function shape(mut p: schema.Piece, arm: int) {
-  p.ops.push({ code: opcode.SHAPE, n: arm, text: "" })
+  p.ops.push(opcode.SHAPE | arm << 32)
 }
 
 function load(mut p: schema.Piece, slot: int) {
-  p.ops.push({ code: opcode.LOAD, n: slot, text: "" })
+  p.ops.push(opcode.LOAD | slot << 32)
 }
 
 function save(mut p: schema.Piece, slot: int) {
-  p.ops.push({ code: opcode.SAVE, n: slot, text: "" })
+  p.ops.push(opcode.SAVE | slot << 32)
 }
 
 function address(mut p: schema.Piece, slot: int) {
-  p.ops.push({ code: opcode.ADDR, n: slot, text: "" })
+  p.ops.push(opcode.ADDR | slot << 32)
 }
 
 function read(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.READ, n: 0, text: "" })
+  p.ops.push(opcode.READ)
 }
 
 function put(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.PUT, n: 0, text: "" })
+  p.ops.push(opcode.PUT)
 }
 
 function dup(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.DUP, n: 0, text: "" })
+  p.ops.push(opcode.DUP)
 }
 
 function drop(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.DROP, n: 0, text: "" })
+  p.ops.push(opcode.DROP)
 }
 
 function swap(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.SWAP, n: 0, text: "" })
+  p.ops.push(opcode.SWAP)
 }
 
 function unary(mut p: schema.Piece, operator: string) {
-  p.ops.push({ code: opcode.UNARY, n: 0, text: operator })
+  p.ops.push(opcode.UNARY | p.texts.length << 8)
+  p.texts.push(operator)
 }
 
 function binary(mut p: schema.Piece, operator: string) {
-  p.ops.push({ code: opcode.BINARY, n: 0, text: operator })
+  p.ops.push(opcode.BINARY | p.texts.length << 8)
+  p.texts.push(operator)
 }
 
 function here(mut p: schema.Piece, labelId: int) {
-  p.ops.push({ code: opcode.LABEL, n: labelId, text: "" })
+  p.ops.push(opcode.LABEL | labelId << 32)
 }
 
 function jump(mut p: schema.Piece, labelId: int) {
-  p.ops.push({ code: opcode.JUMP, n: labelId, text: "" })
+  p.ops.push(opcode.JUMP | labelId << 32)
 }
 
 function zero(mut p: schema.Piece, labelId: int) {
-  p.ops.push({ code: opcode.ZERO, n: labelId, text: "" })
+  p.ops.push(opcode.ZERO | labelId << 32)
 }
 
 function call(mut p: schema.Piece, name: string, argc: int) {
-  p.ops.push({ code: opcode.CALL, n: argc, text: name })
+  p.ops.push(opcode.CALL | p.texts.length << 8 | argc << 32)
+  p.texts.push(name)
 }
 
 function intr(mut p: schema.Piece, name: string, argc: int) {
-  p.ops.push({ code: opcode.INTR, n: argc, text: name })
+  p.ops.push(opcode.INTR | p.texts.length << 8 | argc << 32)
+  p.texts.push(name)
 }
 
 function finish(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.RETURN, n: 0, text: "" })
+  p.ops.push(opcode.RETURN)
 }
 
 function raise(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.RAISE, n: 0, text: "" })
+  p.ops.push(opcode.RAISE)
 }
 
 function flag(mut p: schema.Piece) {
-  p.ops.push({ code: opcode.FLAG, n: 0, text: "" })
+  p.ops.push(opcode.FLAG)
 }
 
 function check(mut p: schema.Piece, handler: int) {
-  p.ops.push({ code: opcode.CHECK, n: handler, text: "" })
+  p.ops.push(opcode.CHECK | handler << 32)
 }
 
 function func(mut p: schema.Piece, name: string) {
-  p.ops.push({ code: opcode.FUNC, n: 0, text: name })
+  p.ops.push(opcode.FUNC | p.texts.length << 8)
+  p.texts.push(name)
 }

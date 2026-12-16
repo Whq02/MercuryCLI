@@ -33,54 +33,57 @@ function direct(mut a: schema.Code, program: schema.Program, target: schema.Targ
   if (!program.scheduled) {
     for (const p of program.functions) {
       if (p.name == "main.main" && p.argc == 0) {
-        return output(a, p.ops, target)
+        return output(a, p, target)
       }
     }
   }
   return false
 }
 
-function output(mut a: schema.Code, ops: schema.Op[], target: schema.Target): bool {
+function output(mut a: schema.Code, p: schema.Piece, target: schema.Target): bool {
   let writes: Span[] = []
-  let stack: schema.Op[] = []
-  let locals: Map<int, schema.Op> = new Map()
-  for (let i = 0; i < ops.length; i += 1) {
-    const op = ops[i]
-    switch (op.code) {
+  let stack: int[] = []
+  let locals: Map<int, int> = new Map()
+  for (let i = 0; i < p.ops.length; i += 1) {
+    const word = p.ops[i]
+    const n = word >> 32
+    switch (word & 127) {
       case opcode.CONST:
       case opcode.HEAP:
       case opcode.DATA:
-        stack.push(op)
+        stack.push(word)
       case opcode.SAVE:
         const item = stack.pop()
         if (item == null) { return false }
-        locals.set(op.n, item)
+        locals.set(n, item)
       case opcode.LOAD:
-        const found = locals.get(op.n)
+        const found = locals.get(n)
         if (found == null) { return false }
         stack.push(found)
       case opcode.CALL:
-        if (stack.length != op.n || op.n < 3 || stack[0].code != opcode.HEAP || stack[1].code != opcode.CONST || stack[2].code != opcode.DATA) {
+        if (stack.length != n || n < 3 || (stack[0] & 127) != opcode.HEAP || (stack[1] & 127) != opcode.CONST || (stack[2] & 127) != opcode.DATA) {
           return false
         }
-        const code = stack[1].n
-        if (op.text == "rt_stream.line" && op.n == 3) {
-          writes.push({ fd: code, text: stack[2].text, line: true })
-        } else if (op.text == "rt_door.perform" && op.n == 4 && stack[3].code == opcode.CONST && (code == 4 || code == 5 || code == 15)) {
-          writes.push({ fd: code == 5 ? 2 : 1, text: stack[2].text, line: code != 15 })
+        const code = ilist.value(p, stack[1])
+        const name = ilist.text(p, word)
+        const text = ilist.text(p, stack[2])
+        if (name == "rt_stream.line" && n == 3) {
+          writes.push({ fd: code, text: text, line: true })
+        } else if (name == "rt_door.perform" && n == 4 && (stack[3] & 127) == opcode.CONST && (code == 4 || code == 5 || code == 15)) {
+          writes.push({ fd: code == 5 ? 2 : 1, text: text, line: code != 15 })
         } else {
           return false
         }
-        if (i + 2 >= ops.length || ops[i + 1].code != opcode.CHECK || ops[i + 1].n != -1 || ops[i + 2].code != opcode.DROP) {
+        if (i + 2 >= p.ops.length || (p.ops[i + 1] & 127) != opcode.CHECK || p.ops[i + 1] >> 32 != -1 || (p.ops[i + 2] & 127) != opcode.DROP) {
           return false
         }
         stack = []
         i += 2
       case opcode.RETURN:
-        if (i + 1 != ops.length || stack.length != 1 || stack[0].code != opcode.CONST) {
+        if (i + 1 != p.ops.length || stack.length != 1 || (stack[0] & 127) != opcode.CONST) {
           return false
         }
-        stream(a, target, writes, stack[0].n & 255)
+        stream(a, target, writes, ilist.value(p, stack[0]) & 255)
         return true
       default:
         return false

@@ -1,6 +1,6 @@
-function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
+function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): bool {
   const count = s.cells.length
-  if (o.text == "rt_share.mark" && o.n == 1 && count >= 1) {
+  if (text == "rt_share.mark" && n == 1 && count >= 1) {
     const r = x64.own(a, s, x64.take(a, s))
     x64.pair(a, [0x85], r, r)
     x64.out(a, [0x74, 0])
@@ -15,10 +15,10 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
     x64.hold(s, r)
     return true
   }
-  const spot = o.text == "rt_list.spot"
-  const lone = o.text == "rt_share.unique"
-  const owned = (lone || o.text == "rt_share.own") && o.n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
-  if (!(owned || (spot || o.text == "rt_list.get") && o.n == 2) || count < 2) {
+  const spot = text == "rt_list.spot"
+  const lone = text == "rt_share.unique"
+  const owned = (lone || text == "rt_share.own") && n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
+  if (!(owned || (spot || text == "rt_list.get") && n == 2) || count < 2) {
     return false
   }
   x64.flush(a, s, count - 2)
@@ -35,7 +35,7 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
     x64.move(a, [0x83], 7, r.n, layout.SHARED)
     x64.out(a, [0])
     x64.branch(a, s, 5, slow)
-    s.stubs.push(key(o.text, lone ? [args[0], r] : [args[0], from, r]))
+    s.stubs.push(key(text, lone ? [args[0], r] : [args[0], from, r]))
     s.cells.push(r)
   } else {
     const p = x64.cell(x64.REG, x64.own(a, s, args[0]))
@@ -57,7 +57,7 @@ function inline(mut a: schema.Code, mut s: x64.Stack, o: schema.Op): bool {
     } else if (!spot) {
       x64.move(a, [0x8b], t, t, 8 * i.n)
     }
-    s.stubs.push(key(o.text, [p, i]))
+    s.stubs.push(key(text, [p, i]))
     x64.release(s, i)
     s.cells.push(spot && constant ? { kind: x64.SUM, n: t, k: 8 * i.n } : p)
   }

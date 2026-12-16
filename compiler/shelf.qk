@@ -92,10 +92,11 @@ function body(mut out: int[], mut words: Map<string, int>, arms: Map<int, string
   put(out, p.slots)
   put(out, p.labels)
   put(out, p.ops.length)
-  for (const op of p.ops) {
-    let n = op.n
-    let text = op.text
-    if (op.code == opcode.SHAPE) {
+  for (const word of p.ops) {
+    const code = word & 127
+    let n = ilist.value(p, word)
+    let text = ilist.text(p, word)
+    if (code == opcode.SHAPE) {
       const key = arms.get(n)
       const arm = order.get(n)
       if (key == null || arm == null) {
@@ -105,7 +106,7 @@ function body(mut out: int[], mut words: Map<string, int>, arms: Map<int, string
       n = arm
     }
     const flags = (n == 0 ? 0 : 1) + (text == "" ? 0 : 2)
-    put(out, op.code * 4 + flags)
+    put(out, code * 4 + flags)
     if (n != 0) {
       put(out, n)
     }
@@ -158,7 +159,7 @@ function unfold(mut t: schema.Tree, b: schema.Table, name: string, scheduled: bo
       n = key
       text = ""
     }
-    p.ops.push({ code: code, n: n, text: scheduled ? jobs.target(code, text) : text })
+    ilist.op(p, code, n, scheduled ? jobs.target(code, text) : text)
   }
   return p
 }

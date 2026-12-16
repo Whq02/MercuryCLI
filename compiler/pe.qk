@@ -97,13 +97,14 @@ function used(program: schema.Program, names: string[], mut marks: bool[]): stri
   for (const piece of program.functions) {
     let depth: int[] = []
     for (let at = 0; at < piece.ops.length; at += 1) {
-      if (piece.ops[at].code == opcode.INTR && piece.ops[at].text == "syscall") {
+      const word = piece.ops[at]
+      if ((word & 127) == opcode.INTR && ilist.text(piece, word) == "syscall") {
         if (depth.length == 0) {
           depth = jobs.depths(piece)
         }
         let seen: Map<int, bool> = new Map()
         let found: int[] = []
-        if (!trace(piece.ops, depth, at, depth[at] - piece.ops[at].n, seen, found)) {
+        if (!trace(piece, depth, at, depth[at] - (word >> 32), seen, found)) {
           found = [-1]
         }
         for (const index of found) {
@@ -128,26 +129,30 @@ function used(program: schema.Program, names: string[], mut marks: bool[]): stri
   return ""
 }
 
-function trace(ops: schema.Op[], depth: int[], from: int, base: int, mut seen: Map<int, bool>, mut found: int[]): bool {
+function trace(p: schema.Piece, depth: int[], from: int, base: int, mut seen: Map<int, bool>, mut found: int[]): bool {
+  const ops = p.ops
   for (let k = from - 1; k >= 0; k -= 1) {
+    const code = ops[k] & 127
     if (depth[k] - taken(ops[k]) <= base) {
-      if (ops[k].code != opcode.CONST || depth[k] != base) {
+      if (code != opcode.CONST || depth[k] != base) {
         return false
       }
-      found.push(ops[k].n)
+      found.push(ilist.value(p, ops[k]))
       return true
     }
-    if (ops[k].code == opcode.LABEL) {
+    if (code == opcode.LABEL) {
       if (seen.has(k)) {
         return true
       }
       seen.set(k, true)
       for (let j = 0; j < ops.length; j += 1) {
-        if (ops[j].n == ops[k].n && (ops[j].code == opcode.CHECK || (ops[j].code == opcode.JUMP || ops[j].code == opcode.ZERO) && !trace(ops, depth, j + 1, base, seen, found))) {
+        const aim = ops[j] & 127
+        if (ops[j] >> 32 == ops[k] >> 32 && (aim == opcode.CHECK || (aim == opcode.JUMP || aim == opcode.ZERO) && !trace(p, depth, j + 1, base, seen, found))) {
           return false
         }
       }
-      if (k > 0 && (ops[k - 1].code == opcode.JUMP || ops[k - 1].code == opcode.RETURN || ops[k - 1].code == opcode.RAISE)) {
+      const last = k > 0 ? ops[k - 1] & 127 : opcode.LABEL
+      if (last == opcode.JUMP || last == opcode.RETURN || last == opcode.RAISE) {
         return true
       }
     }
@@ -155,8 +160,8 @@ function trace(ops: schema.Op[], depth: int[], from: int, base: int, mut seen: M
   return false
 }
 
-function taken(op: schema.Op): int {
-  switch (op.code) {
+function taken(word: int): int {
+  switch (word & 127) {
     case opcode.CONST:
     case opcode.HEAP:
     case opcode.DATA:
@@ -181,7 +186,7 @@ function taken(op: schema.Op): int {
       return 2
     case opcode.CALL:
     case opcode.INTR:
-      return op.n
+      return word >> 32
   }
   return 0x7fffffff
 }

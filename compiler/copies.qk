@@ -14,19 +14,22 @@ function mark(t: schema.Tree, program: schema.Program): schema.Program {
     const place = found == null ? "-:0" : found
     let calls: Map<string, int> = new Map()
     let q = lower.piece(p.name, 0, 0)
-    for (const op of p.ops) {
-      if (op.code == opcode.CALL && op.text.startsWith("rt_") && !op.text.startsWith("rt_fail.")) {
-        const before = calls.get(op.text)
+    for (const word of p.ops) {
+      const text = ilist.text(p, word)
+      if ((word & 127) == opcode.CALL && text.startsWith("rt_") && !text.startsWith("rt_fail.")) {
+        const before = calls.get(text)
         const k = before == null ? 1 : before + 1
-        calls.set(op.text, k)
+        calls.set(text, k)
         header(q, 8)
         ilist.number(q, names.length)
         ilist.put(q)
-        names.push(`${place} ${p.name} ${op.text}#${k}`)
+        names.push(`${place} ${p.name} ${text}#${k}`)
       }
-      q.ops.push(op)
+      ilist.copy(q, p, word)
     }
     p.ops = q.ops
+    p.texts = q.texts
+    p.wide = q.wide
     if (p.name == "main.main") {
       p.name = MAIN
       argc = p.argc
@@ -258,8 +261,8 @@ function counted(p: schema.Piece, subject: int, offset: int): schema.Piece {
   add(q, top, 16, size)
   add(q, top, 24, -1)
   ilist.here(q, skip)
-  for (const op of p.ops) {
-    q.ops.push(op)
+  for (const word of p.ops) {
+    ilist.copy(q, p, word)
   }
   return q
 }
@@ -269,9 +272,9 @@ function reserve(p: schema.Piece): schema.Piece {
   q.labels = p.labels
   const h = ilist.temp(q)
   const gap = ilist.temp(q)
-  for (const op of p.ops) {
-    if (op.code != opcode.RETURN) {
-      q.ops.push(op)
+  for (const word of p.ops) {
+    if ((word & 127) != opcode.RETURN) {
+      ilist.copy(q, p, word)
     } else {
       const done = ilist.label(q)
       ilist.save(q, h)

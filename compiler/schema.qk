@@ -70,15 +70,15 @@ type Scope = {
 
 type Shape = { id: int, keys: int[], heap: bool[] }
 
-type Op = { code: int, n: int, text: string }
-
 type Exit = { slot: int, stop: int, handler: int }
 
 type Piece = {
   name: string,
   argc: int,
   slots: int,
-  ops: Op[],
+  ops: int[],
+  texts: string[],
+  wide: int[],
   shows: string[],
   labels: int,
   breaks: int[],

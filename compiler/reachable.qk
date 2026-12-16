@@ -115,34 +115,35 @@ function forwarded(p: schema.Piece): string {
     return ""
   }
   for (let i = 0; i < n; i += 1) {
-    if (p.ops[i].code != opcode.LOAD || p.ops[i].n != i) {
+    if (p.ops[i] != (opcode.LOAD | i << 32)) {
       return ""
     }
   }
   for (let i = n + 2; i < p.ops.length; i += 1) {
-    if (p.ops[i].code == opcode.LABEL) {
+    if ((p.ops[i] & 127) == opcode.LABEL) {
       return ""
     }
   }
-  return p.ops[n].text
+  return ilist.text(p, p.ops[n])
 }
 
 function tail(p: schema.Piece, n: int): bool {
-  return n >= 0 && n + 1 < p.ops.length && p.ops[n].code == opcode.CALL && p.ops[n].n == n && p.ops[n].text != p.name && p.ops[n + 1].code == opcode.RETURN
+  return n >= 0 && n + 1 < p.ops.length && (p.ops[n] & 127) == opcode.CALL && p.ops[n] >> 32 == n && ilist.text(p, p.ops[n]) != p.name && p.ops[n + 1] == opcode.RETURN
 }
 
-function pure(op: schema.Op): bool {
-  return op.code == opcode.LOAD || op.code == opcode.CONST || op.code == opcode.HEAP || op.code == opcode.DATA
+function pure(word: int): bool {
+  const code = word & 127
+  return code == opcode.LOAD || code == opcode.CONST || code == opcode.HEAP || code == opcode.DATA
 }
 
-function value(ops: schema.Op[]): int {
+function value(p: schema.Piece, ops: int[]): int {
   let need = 1
   let i = ops.length
   while (need > 0 && i > 0) {
-    const op = ops[i - 1]
-    if (pure(op)) {
+    const word = ops[i - 1]
+    if (pure(word)) {
       need -= 1
-    } else if (op.code == opcode.BINARY && op.text != "/" && op.text != "%") {
+    } else if ((word & 127) == opcode.BINARY && ilist.text(p, word) != "/" && ilist.text(p, word) != "%") {
       need += 1
     } else {
       return -1
@@ -152,28 +153,30 @@ function value(ops: schema.Op[]): int {
   return need == 0 ? i : -1
 }
 
-function tidy(ops: schema.Op[], argc: int, slots: int): schema.Op[] {
+function tidy(mut p: schema.Piece) {
   let read: Map<int, bool> = new Map()
-  for (const op of ops) {
-    if (op.code == opcode.LOAD || op.code == opcode.ADDR) {
-      read.set(op.n, true)
+  for (const word of p.ops) {
+    const code = word & 127
+    if (code == opcode.LOAD || code == opcode.ADDR) {
+      read.set(word >> 32, true)
     }
   }
-  let out: schema.Op[] = []
-  for (const op of ops) {
-    if (op.code == opcode.SAVE && op.n >= argc && op.n < slots && !read.has(op.n)) {
-      const from = value(out)
+  let out: int[] = []
+  for (const word of p.ops) {
+    const n = word >> 32
+    if ((word & 127) == opcode.SAVE && n >= p.argc && n < p.slots && !read.has(n)) {
+      const from = value(p, out)
       if (from < 0) {
-        out.push({ code: opcode.DROP, n: 0, text: "" })
+        out.push(opcode.DROP)
       }
       while (from >= 0 && out.length > from) {
         out.pop()
       }
     } else {
-      out.push(op)
+      out.push(word)
     }
   }
-  return out
+  p.ops = out
 }
 
 function wrapper(p: schema.Piece): int {
@@ -182,14 +185,14 @@ function wrapper(p: schema.Piece): int {
     return -1
   }
   for (let i = 0; i < n; i += 1) {
-    if (!pure(p.ops[i]) || p.ops[i].code == opcode.LOAD && p.ops[i].n >= p.argc) {
+    if (!pure(p.ops[i]) || (p.ops[i] & 127) == opcode.LOAD && p.ops[i] >> 32 >= p.argc) {
       return -1
     }
   }
   return n
 }
 
-function rewrite(p: schema.Piece, at: int, w: schema.Piece): schema.Op[] {
+function rewrite(mut p: schema.Piece, at: int, w: schema.Piece): bool {
   const ops = p.ops
   const count = w.argc
   const body = wrapper(w)
@@ -201,11 +204,11 @@ function rewrite(p: schema.Piece, at: int, w: schema.Piece): schema.Op[] {
   let last = -1
   let ordered = true
   for (let k = 0; k < body; k += 1) {
-    if (w.ops[k].code == opcode.LOAD) {
+    if ((w.ops[k] & 127) == opcode.LOAD) {
       if (first < 0) {
         first = k
       }
-      ordered = ordered && w.ops[k].n == k - first && (last < 0 || last == k - 1)
+      ordered = ordered && w.ops[k] >> 32 == k - first && (last < 0 || last == k - 1)
       last = k
     }
   }
@@ -213,41 +216,52 @@ function rewrite(p: schema.Piece, at: int, w: schema.Piece): schema.Op[] {
   let start = at - count
   if (!simple) {
     if (!ordered || count == 0) {
-      return []
+      return false
     }
     const depth = jobs.depths(p)
     const base = depth[at] - count
     let i = at - 1
     while (i >= 0 && depth[i] > base) {
-      if (ops[i].code == opcode.LABEL || ops[i].code == opcode.JUMP || ops[i].code == opcode.ZERO || ops[i].code == opcode.CHECK || ops[i].code == opcode.RAISE || ops[i].code == opcode.RETURN) {
-        return []
+      const code = ops[i] & 127
+      if (code == opcode.LABEL || code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK || code == opcode.RAISE || code == opcode.RETURN) {
+        return false
       }
       i -= 1
     }
     if (i < 0 || depth[i] != base) {
-      return []
+      return false
     }
     start = i
   }
-  let out: schema.Op[] = []
+  let out: int[] = []
   copy(out, ops, 0, start)
   if (simple) {
     for (let k = 0; k < body; k += 1) {
-      out.push(w.ops[k].code == opcode.LOAD ? ops[start + w.ops[k].n] : w.ops[k])
+      const word = w.ops[k]
+      const moved = (word & 127) == opcode.LOAD ? ops[start + (word >> 32)] : ilist.carry(p, w, word)
+      out.push(moved)
     }
   } else {
-    copy(out, w.ops, 0, first)
+    graft(out, p, w, 0, first)
     copy(out, ops, start, at)
-    copy(out, w.ops, last + 1, body)
+    graft(out, p, w, last + 1, body)
   }
-  out.push(w.ops[body])
+  graft(out, p, w, body, body + 1)
   copy(out, ops, at + 1, ops.length)
-  return out
+  p.ops = out
+  return true
 }
 
-function copy(mut out: schema.Op[], ops: schema.Op[], from: int, to: int) {
+function copy(mut out: int[], ops: int[], from: int, to: int) {
   for (let k = from; k < to; k += 1) {
     out.push(ops[k])
+  }
+}
+
+function graft(mut out: int[], mut p: schema.Piece, w: schema.Piece, from: int, to: int) {
+  for (let k = from; k < to; k += 1) {
+    const word = ilist.carry(p, w, w.ops[k])
+    out.push(word)
   }
 }
 
@@ -274,7 +288,7 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
           live(w, p, k)
         }
         if (n == w.doors[0] || n == w.doors[1]) {
-          p.ops = tidy(p.ops, p.argc, p.slots)
+          tidy(p)
         }
         w.linked[k] = p
         bodies[k] = wrapper(p)
@@ -303,14 +317,11 @@ function closed(mut w: Web, order: int[], roots: int): schema.Piece[] {
       changed = false
       rounds += 1
       for (let at = 0; at < p.ops.length; at += 1) {
-        if (p.ops[at].code == opcode.CALL && p.ops[at].text != p.name) {
-          const j = w.spot[number(w, p.ops[at].text, false)]
-          if (j >= 0 && bodies[j] >= 0 && (bodies[j] <= w.linked[j].argc || calls[j] == 1)) {
-            const next = rewrite(p, at, w.linked[j])
-            if (next.length > 0) {
-              p.ops = next
-              changed = true
-            }
+        const word = p.ops[at]
+        if ((word & 127) == opcode.CALL && p.texts[word >> 8 & 0xffffff] != p.name) {
+          const j = w.spot[number(w, p.texts[word >> 8 & 0xffffff], false)]
+          if (j >= 0 && bodies[j] >= 0 && (bodies[j] <= w.linked[j].argc || calls[j] == 1) && rewrite(p, at, w.linked[j])) {
+            changed = true
           }
         }
       }
@@ -367,24 +378,24 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
   let on = true
   let clean = true
   let i = 0
-  for (const op of p.ops) {
-    const code = op.code
+  for (const word of p.ops) {
+    const code = word & 127
     if (!on && code != opcode.LABEL) {
       clean = false
     }
     if (code >= opcode.LABEL) {
       if (code == opcode.CALL || code == opcode.FUNC) {
-        const c = number(w, op.text, linking)
+        const c = number(w, p.texts[word >> 8 & 0xffffff], linking)
         w.calls.push(c * 2 + (code == opcode.FUNC ? 1 : 0))
         if (linking) {
           if (c == w.doors[0]) {
-            w.reasons.set(i > 0 && p.ops[i - 1].code == opcode.CONST ? p.ops[i - 1].n : -1, true)
+            w.reasons.set(i > 0 && (p.ops[i - 1] & 127) == opcode.CONST ? ilist.value(p, p.ops[i - 1]) : -1, true)
           }
           if (c == w.doors[1] || c == w.doors[2] || c == w.doors[3]) {
             if (depth.length == 0) {
               depth = jobs.depths(p)
             }
-            const found = operation(p.ops, depth, i)
+            const found = operation(p, depth, i)
             if (found >= 0 || !relay) {
               w.used.set(found, true)
             }
@@ -394,22 +405,23 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
         on = false
         ended = -1
       } else if (code == opcode.LABEL || code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) {
-        while (aim.length <= op.n) {
+        const n = word >> 32
+        while (aim.length <= n) {
           aim.push(0)
         }
         if (code != opcode.LABEL) {
-          if (op.n >= 0) {
-            aim[op.n] = 2
+          if (n >= 0) {
+            aim[n] = 2
           }
           if (code == opcode.JUMP) {
             on = false
-            ended = op.n
+            ended = n
           }
         } else {
-          if (op.n < 0 || !on && ended == op.n) {
+          if (n < 0 || !on && ended == n) {
             clean = false
-          } else if (aim[op.n] == 0) {
-            aim[op.n] = 1
+          } else if (aim[n] == 0) {
+            aim[n] = 1
           }
           on = true
         }
@@ -423,73 +435,76 @@ function follow(mut w: Web, p: schema.Piece, n: int, linking: bool) {
   w.calls.push(clean ? -2 : -1)
 }
 
-function operation(ops: schema.Op[], depth: int[], at: int): int {
+function operation(p: schema.Piece, depth: int[], at: int): int {
+  const ops = p.ops
   const base = depth[at] - 3
   let i = at - 1
-  while (i > 0 && (depth[i] > base || depth[i] == base && shape(ops, i, 0, "+", opcode.READ))) {
+  while (i > 0 && (depth[i] > base || depth[i] == base && shape(p, i, 0, "+", opcode.READ))) {
     if (depth[i] == base) {
-      const word = ops[i + 1].n
-      while (i > 0 && !(depth[i] == base + 1 && shape(ops, i, 0, "+", opcode.SWAP) && ops[i + 1].n == word)) {
+      const word = ilist.value(p, ops[i + 1])
+      while (i > 0 && !(depth[i] == base + 1 && shape(p, i, 0, "+", opcode.SWAP) && ilist.value(p, ops[i + 1]) == word)) {
         i -= 1
       }
     }
     i -= 1
   }
-  return i > 0 && depth[i] == base && ops[i].code == opcode.CONST && ops[i - 1].code == opcode.HEAP && depth[i - 1] == base - 1 ? ops[i].n & 63 : -1
+  return i > 0 && depth[i] == base && (ops[i] & 127) == opcode.CONST && (ops[i - 1] & 127) == opcode.HEAP && depth[i - 1] == base - 1 ? ilist.value(p, ops[i]) & 63 : -1
 }
 
-function shape(ops: schema.Op[], at: int, load: int, binary: string, code: int): bool {
-  return at + 3 < ops.length && ops[at].code == opcode.LOAD && ops[at].n == load && ops[at + 1].code == opcode.CONST && ops[at + 2].code == opcode.BINARY && ops[at + 2].text == binary && ops[at + 3].code == code
+function shape(p: schema.Piece, at: int, load: int, binary: string, code: int): bool {
+  return at + 3 < p.ops.length && p.ops[at] == (opcode.LOAD | load << 32) && (p.ops[at + 1] & 127) == opcode.CONST && (p.ops[at + 2] & 127) == opcode.BINARY && ilist.text(p, p.ops[at + 2]) == binary && (p.ops[at + 3] & 127) == code
 }
 
-function head(ops: schema.Op[], subject: int): int {
-  if (ops.length > 1 && ops[0].code == opcode.LOAD && ops[0].n == subject && ops[1].code == opcode.SAVE) {
+function head(p: schema.Piece, subject: int): int {
+  if (p.ops.length > 1 && p.ops[0] == (opcode.LOAD | subject << 32) && (p.ops[1] & 127) == opcode.SAVE) {
     return 2
   }
-  return shape(ops, 0, subject, "&", opcode.SAVE) ? 4 : -1
+  return shape(p, 0, subject, "&", opcode.SAVE) ? 4 : -1
 }
 
 function prune(mut w: Web, mut p: schema.Piece, k: int, used: Map<int, bool>, subject: int) {
   const ops = p.ops
-  const top = head(ops, subject)
+  const top = head(p, subject)
   if (used.has(-1) || top < 0) {
     return
   }
-  const held = ops[top - 1].n
-  let kept: schema.Op[] = []
+  const held = ops[top - 1] >> 32
+  let kept: int[] = []
   let i = 0
   while (i < ops.length) {
-    if (shape(ops, i, held, "!=", opcode.ZERO) && !used.has(ops[i + 1].n)) {
+    if (shape(p, i, held, "!=", opcode.ZERO) && !used.has(ilist.value(p, ops[i + 1]))) {
       i += 4
     } else {
       kept.push(ops[i])
       i += 1
     }
   }
-  p.ops = settle(kept, used, held, top)
+  p.ops = kept
+  settle(p, used, held, top)
   live(w, p, k)
 }
 
-function settle(ops: schema.Op[], used: Map<int, bool>, held: int, top: int): schema.Op[] {
+function settle(mut p: schema.Piece, used: Map<int, bool>, held: int, top: int) {
+  const ops = p.ops
   let end = top
   let cases: Map<int, bool> = new Map()
-  while (shape(ops, end, held, "!=", opcode.ZERO)) {
-    cases.set(ops[end + 1].n, true)
+  while (shape(p, end, held, "!=", opcode.ZERO)) {
+    cases.set(ilist.value(p, ops[end + 1]), true)
     end += 4
   }
-  if (end == top || end >= ops.length || ops[end].code != opcode.JUMP) {
-    return ops
+  if (end == top || end >= ops.length || (ops[end] & 127) != opcode.JUMP) {
+    return
   }
   for (const k of used.keys()) {
     if (!cases.has(k)) {
-      return ops
+      return
     }
   }
-  let out: schema.Op[] = []
+  let out: int[] = []
   copy(out, ops, 0, end - 4)
-  out.push({ code: opcode.JUMP, n: ops[end - 1].n, text: "" })
+  out.push(opcode.JUMP | ops[end - 1] >> 32 << 32)
   copy(out, ops, end, ops.length)
-  return out
+  p.ops = out
 }
 
 function live(mut w: Web, mut p: schema.Piece, k: int) {
@@ -498,28 +513,31 @@ function live(mut w: Web, mut p: schema.Piece, k: int) {
     again = false
     const kept = p.ops
     let aimed: bool[] = []
-    for (const op of kept) {
-      if (op.code > opcode.LABEL && op.n >= 0 && (op.code == opcode.JUMP || op.code == opcode.ZERO || op.code == opcode.CHECK)) {
-        while (aimed.length <= op.n) {
+    for (const word of kept) {
+      const code = word & 127
+      const n = word >> 32
+      if (code > opcode.LABEL && n >= 0 && (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK)) {
+        while (aimed.length <= n) {
           aimed.push(false)
         }
-        aimed[op.n] = true
+        aimed[n] = true
       }
     }
-    let next: schema.Op[] = []
+    let next: int[] = []
     let on = true
     let i = 0
     let from = w.first[k]
     w.first[k] = w.calls.length
-    for (const op of kept) {
-      const code = op.code
+    for (const word of kept) {
+      const code = word & 127
+      const n = word >> 32
       const label = code == opcode.LABEL
       const calling = code >= opcode.CALL && (code == opcode.CALL || code == opcode.FUNC)
-      if (label && op.n >= 0 && op.n < aimed.length && aimed[op.n]) {
+      if (label && n >= 0 && n < aimed.length && aimed[n]) {
         on = true
-        next.push(op)
+        next.push(word)
       } else if (on && !label) {
-        if (code == opcode.JUMP && i + 1 < kept.length && kept[i + 1].code == opcode.LABEL && kept[i + 1].n == op.n) {
+        if (code == opcode.JUMP && i + 1 < kept.length && kept[i + 1] == (opcode.LABEL | n << 32)) {
           again = true
         } else if (calling) {
           const c = w.calls[from] >> 1
@@ -527,14 +545,17 @@ function live(mut w: Web, mut p: schema.Piece, k: int) {
           for (let steps = 0; code == opcode.CALL && steps < w.forwards && w.onward[to] >= 0; steps += 1) {
             to = w.onward[to]
           }
-          next.push(to == c ? op : { code: code, n: op.n, text: w.names[to] })
+          if (to != c) {
+            p.texts[word >> 8 & 0xffffff] = w.names[to]
+          }
+          next.push(word)
           w.calls.push(to * 2 + (w.calls[from] & 1))
         } else {
-          next.push(op)
+          next.push(word)
           on = code != opcode.JUMP && code != opcode.RETURN && code != opcode.RAISE
         }
       } else {
-        again = again || !label && (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) || next.length > 0 && next[next.length - 1].code == opcode.JUMP
+        again = again || !label && (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK) || next.length > 0 && (next[next.length - 1] & 127) == opcode.JUMP
       }
       if (calling) {
         from += 1

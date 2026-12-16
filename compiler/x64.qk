@@ -68,7 +68,7 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   while (i < f.ops.length) {
     i += step(a, s, f, i, target)
     const count = s.cells.length
-    if (count > 0 && s.cells[count - 1].kind == TEST && !(i < f.ops.length && (f.ops[i].code == opcode.ZERO || f.ops[i].code == opcode.UNARY && f.ops[i].text == "!"))) {
+    if (count > 0 && s.cells[count - 1].kind == TEST && !(i < f.ops.length && ((f.ops[i] & 127) == opcode.ZERO || (f.ops[i] & 127) == opcode.UNARY && ilist.text(f, f.ops[i]) == "!"))) {
       hold(s, own(a, s, take(a, s)))
     }
   }
@@ -95,10 +95,12 @@ function hop(mut a: schema.Code, mut s: Stack, at: int) {
 }
 
 function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target: schema.Target): int {
-  const o = f.ops[i]
-  switch (o.code) {
+  const word = f.ops[i]
+  const n = word >> 32
+  const text = ilist.text(f, word)
+  switch (word & 127) {
     case opcode.CONST:
-      s.cells.push(cell(IMM, o.n))
+      s.cells.push(cell(IMM, ilist.value(f, word)))
     case opcode.LOAD:
       return local(a, s, f, i)
     case opcode.SAVE:
@@ -106,14 +108,14 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
     case opcode.HEAP:
       hold(s, HEAP)
     case opcode.DATA:
-      address(a, s, assembly.literal(a, o.text))
+      address(a, s, assembly.literal(a, text))
     case opcode.SHAPE:
-      address(a, s, assembly.shape(a, o.n))
+      address(a, s, assembly.shape(a, n))
     case opcode.FUNC:
-      address(a, s, assembly.named(a, o.text))
+      address(a, s, assembly.named(a, text))
     case opcode.ADDR:
       const r = fresh(a, s)
-      move(a, [0x8d], r, RBP, slot(f, o.n).k)
+      move(a, [0x8d], r, RBP, slot(f, n).k)
       hold(s, r)
     case opcode.READ:
       fetch(a, s, false)
@@ -129,25 +131,25 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       s.cells.push(top)
       s.cells.push(below)
     case opcode.UNARY:
-      unary(a, s, o.text)
+      unary(a, s, text)
     case opcode.BINARY:
-      binary(a, s, o.text)
+      binary(a, s, text)
     case opcode.LABEL:
       settled(a, s)
-      mark(a, s, assembly.local(a, o.n))
+      mark(a, s, assembly.local(a, n))
     case opcode.JUMP:
       settled(a, s)
-      branch(a, s, -1, assembly.local(a, o.n))
+      branch(a, s, -1, assembly.local(a, n))
     case opcode.ZERO:
-      zero(a, s, assembly.local(a, o.n))
+      zero(a, s, assembly.local(a, n))
     case opcode.CALL:
-      if (!x64call.inline(a, s, o)) {
-        x64call.call(a, s, o.n)
-        x64call.direct(a, o.text, o.n)
+      if (!x64call.inline(a, s, n, text)) {
+        x64call.call(a, s, n)
+        x64call.direct(a, text, n)
         result(s)
       }
     case opcode.INTR:
-      intrinsic(a, s, o, target)
+      intrinsic(a, s, n, text, target)
     case opcode.RETURN:
       leave(a, s, RAX, [0x31, 0xd2, 0xc9, 0xc3])
     case opcode.RAISE:
@@ -157,55 +159,56 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       fill(a, RDX, flagged)
       release(s, flagged)
     case opcode.CHECK:
-      check(a, s, f, o.n)
+      check(a, s, f, n)
     default:
-      wrong(a, `x64: unknown op ${o.code}`)
+      wrong(a, `x64: unknown op ${word & 127}`)
   }
   return 1
 }
 
-function intrinsic(mut a: schema.Code, mut s: Stack, o: schema.Op, target: schema.Target) {
-  const op = o.text == "f+" ? 0x58 : o.text == "f-" ? 0x5c : o.text == "f*" ? 0x59 : o.text == "f/" ? 0x5e : 0
-  if (o.text == "load" || o.text == "load8") {
-    fetch(a, s, o.text == "load8")
-  } else if (o.text == "store" || o.text == "store8") {
-    deposit(a, s, o.text == "store8", true)
-  } else if (o.text == "syscall") {
-    if (!x64call.kernel(a, s, o.n, target)) {
+function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, target: schema.Target) {
+  const op = text == "f+" ? 0x58 : text == "f-" ? 0x5c : text == "f*" ? 0x59 : text == "f/" ? 0x5e : 0
+  if (text == "load" || text == "load8") {
+    fetch(a, s, text == "load8")
+  } else if (text == "store" || text == "store8") {
+    deposit(a, s, text == "store8", true)
+  } else if (text == "syscall") {
+    if (!x64call.kernel(a, s, n, target)) {
       settled(a, s)
-      x64call.system(a, o.n, target)
+      x64call.system(a, n, target)
     }
     result(s)
-  } else if (o.text == "invoke" || op > 0) {
+  } else if (text == "invoke" || op > 0) {
     settled(a, s)
     if (op > 0) {
       out(a, [0xf2, 0x0f, 0x10, 0x44, 0x24, 16, 0xf2, 0x0f, op, 4, 0x24, 0x66, 0x48, 0x0f, 0x7e, 0xc0])
     } else {
-      move(a, [0x8b], RAX, RSP, 16 * (o.n - 1))
+      move(a, [0x8b], RAX, RSP, 16 * (n - 1))
       out(a, [0xff, 0xd0])
     }
-    stack(a, op > 0 ? 32 : 16 * o.n)
+    stack(a, op > 0 ? 32 : 16 * n)
     result(s)
-  } else if (o.text == "umulh") {
+  } else if (text == "umulh") {
     high(a, s)
   } else {
-    wrong(a, `x64: unknown intrinsic ${o.text}`)
+    wrong(a, `x64: unknown intrinsic ${text}`)
   }
 }
 
 function local(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
-  const n = f.ops[i].n
+  const n = f.ops[i] >> 32
   const at = slot(f, n)
-  if (i + 3 < f.ops.length && f.ops[i + 2].code == opcode.BINARY && f.ops[i + 3].code == opcode.SAVE && f.ops[i + 3].n == n) {
-    const next = f.ops[i + 1]
-    const digit = group(f.ops[i + 2].text)
+  if (i + 3 < f.ops.length && (f.ops[i + 2] & 127) == opcode.BINARY && (f.ops[i + 3] & 127) == opcode.SAVE && f.ops[i + 3] >> 32 == n) {
+    const next = f.ops[i + 1] & 127
+    const m = ilist.value(f, f.ops[i + 1])
+    const digit = group(ilist.text(f, f.ops[i + 2]))
     const simple = digit >= 0 && digit < 8
-    if (next.code == opcode.CONST && (digit > 8 || simple && wide(next.n)) || next.code == opcode.LOAD && simple) {
+    if (next == opcode.CONST && (digit > 8 || simple && wide(m)) || next == opcode.LOAD && simple) {
       detach(a, s, true, n)
-      if (next.code == opcode.LOAD) {
-        fill(a, R11, slot(f, next.n))
+      if (next == opcode.LOAD) {
+        fill(a, R11, slot(f, m))
       }
-      operate(a, digit, at, next.code == opcode.LOAD ? cell(REG, R11) : cell(IMM, next.n))
+      operate(a, digit, at, next == opcode.LOAD ? cell(REG, R11) : cell(IMM, m))
       return 4
     }
   }
@@ -214,14 +217,14 @@ function local(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
 }
 
 function save(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
-  const n = f.ops[i].n
+  const n = f.ops[i] >> 32
   const c = take(a, s)
   detach(a, s, true, n)
   const v = settle(a, s, c)
   if (v.kind != SLOT || v.n != n) {
     store(a, v, slot(f, n), false)
   }
-  if (mine(v) && i + 1 < f.ops.length && f.ops[i + 1].code == opcode.LOAD && f.ops[i + 1].n == n) {
+  if (mine(v) && i + 1 < f.ops.length && (f.ops[i + 1] & 127) == opcode.LOAD && f.ops[i + 1] >> 32 == n) {
     hold(s, v.n)
     return 2
   }

@@ -2,7 +2,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const operand = t.nodes[id].kids[0]
   if (t.nodes[id].text == "await") {
     emitexpr.value(t, b, p, operand)
-    p.ops.push({ code: opcode.AWAIT, n: 0, text: "" })
+    p.ops.push(opcode.AWAIT)
     ilist.check(p, ilist.handler(p))
     emitexpr.shared(p, b.byNode[id].ty)
     return
@@ -38,7 +38,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.load(p, key)
     ilist.call(p, "rt_codec.bytes", 2)
   }
-  p.ops.push({ code: key >= 0 ? opcode.NAMED : opcode.SPAWN, n: actuals.length, text: note.target })
+  ilist.op(p, key >= 0 ? opcode.NAMED : opcode.SPAWN, actuals.length, note.target)
 }
 
 function shapes(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {

@@ -3,15 +3,15 @@ const SPOT = 2
 const UNIQUE = 3
 const OWN = 4
 
-function inline(mut a: schema.Code, mut s: arm64.Stack, op: schema.Op): bool {
+function inline(mut a: schema.Code, mut s: arm64.Stack, n: int, text: string): bool {
   const count = s.items.length
-  if (op.n == 2 && op.text == "rt_list.get") {
+  if (n == 2 && text == "rt_list.get") {
     access(a, s, GET)
-  } else if (op.n == 2 && op.text == "rt_list.spot") {
+  } else if (n == 2 && text == "rt_list.spot") {
     access(a, s, SPOT)
-  } else if (op.n == 2 && count >= 2 && (op.text == "rt_share.unique" || op.text == "rt_share.own") && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
-    unique(a, s, op.text == "rt_share.own" ? OWN : UNIQUE)
-  } else if (op.n == 1 && op.text == "rt_share.mark") {
+  } else if (n == 2 && count >= 2 && (text == "rt_share.unique" || text == "rt_share.own") && s.items[count - 2].kind == arm64.VALUE && s.items[count - 2].r == 28) {
+    unique(a, s, text == "rt_share.own" ? OWN : UNIQUE)
+  } else if (n == 1 && text == "rt_share.mark") {
     mark(a, s)
   } else {
     return false

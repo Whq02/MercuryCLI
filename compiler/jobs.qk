@@ -6,11 +6,13 @@ function lower(t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[
   let sizes: Map<string, int> = new Map()
   let named = 0
   for (const p of functions) {
-    for (const op of p.ops) {
-      if ((op.code == opcode.SPAWN || op.code == opcode.NAMED) && !codes.has(op.text)) {
-        codes.set(op.text, codes.size)
+    for (const word of p.ops) {
+      const code = word & 127
+      const text = ilist.text(p, word)
+      if ((code == opcode.SPAWN || code == opcode.NAMED) && !codes.has(text)) {
+        codes.set(text, codes.size)
       }
-      if (op.code == opcode.NAMED) {
+      if (code == opcode.NAMED) {
         named = 1
       }
     }
@@ -57,8 +59,10 @@ function lower(t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[
   functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
   for (let i = 0; i < functions.length; i += 1) {
     for (let k = 0; k < functions[i].ops.length; k += 1) {
-      if (functions[i].ops[k].code == opcode.CALL && functions[i].ops[k].text == "rt_door.call") {
-        functions[i].ops[k].text = "rt_job.door"
+      const word = functions[i].ops[k]
+      const at = word >> 8 & 0xffffff
+      if ((word & 127) == opcode.CALL && functions[i].texts[at] == "rt_door.call") {
+        functions[i].texts[at] = "rt_job.door"
       }
     }
   }
@@ -74,12 +78,14 @@ function target(code: int, text: string): string {
 
 function waits(p: schema.Piece, codes: Map<string, int>, index: Map<string, int>): int[] {
   let out: int[] = []
-  for (const op of p.ops) {
-    if (op.code == opcode.SPAWN || op.code == opcode.NAMED || op.code == opcode.AWAIT || op.code == opcode.CALL && (op.text == "rt_door.call" || codes.has(op.text))) {
+  for (const word of p.ops) {
+    const code = word & 127
+    const text = ilist.text(p, word)
+    if (code == opcode.SPAWN || code == opcode.NAMED || code == opcode.AWAIT || code == opcode.CALL && (text == "rt_door.call" || codes.has(text))) {
       return [-1]
     }
-    if (op.code == opcode.CALL) {
-      const to = index.get(op.text)
+    if (code == opcode.CALL) {
+      const to = index.get(text)
       if (to != null) {
         out.push(to)
       }
@@ -102,8 +108,8 @@ function at(table: Map<string, int>, key: string): int {
   return found == null ? 0 : found
 }
 
-function shift(op: schema.Op): int {
-  switch (op.code) {
+function shift(word: int): int {
+  switch (word & 127) {
     case opcode.CONST:
     case opcode.HEAP:
     case opcode.DATA:
@@ -126,9 +132,9 @@ function shift(op: schema.Op): int {
     case opcode.CALL:
     case opcode.INTR:
     case opcode.SPAWN:
-      return 1 - op.n
+      return 1 - (word >> 32)
     case opcode.NAMED:
-      return -1 - op.n
+      return -1 - (word >> 32)
   }
   return 0
 }
@@ -138,21 +144,23 @@ function depths(p: schema.Piece): int[] {
   let known: Map<int, int> = new Map()
   let depth = 0
   let peak = 0
-  for (const op of p.ops) {
-    if (op.code == opcode.LABEL) {
-      const joined = known.get(op.n)
+  for (const word of p.ops) {
+    const code = word & 127
+    const n = word >> 32
+    if (code == opcode.LABEL) {
+      const joined = known.get(n)
       if (joined != null) {
         depth = joined
       }
     }
     before.push(depth)
-    depth += shift(op)
+    depth += shift(word)
     peak = depth > peak ? depth : peak
-    if (op.code == opcode.JUMP || op.code == opcode.ZERO) {
-      known.set(op.n, depth)
+    if (code == opcode.JUMP || code == opcode.ZERO) {
+      known.set(n, depth)
     }
-    if (op.code == opcode.CHECK && op.n >= 0) {
-      known.set(op.n, 1)
+    if (code == opcode.CHECK && n >= 0) {
+      known.set(n, 1)
     }
   }
   before.push(peak)
@@ -251,53 +259,56 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
   ilist.jump(q, pick)
   ilist.here(q, stops[0])
   for (let i = 0; i < p.ops.length; i += 1) {
-    const op = p.ops[i]
+    const word = p.ops[i]
+    const code = word & 127
+    const n = word >> 32
+    const text = ilist.text(p, word)
     const depth = levels[i]
-    const to = op.code == opcode.SPAWN ? "rt_job.launch" : op.code == opcode.NAMED ? "rt_job.named" : op.code == opcode.CALL && codes.has(op.text) ? "rt_job.enter" : ""
+    const to = code == opcode.SPAWN ? "rt_job.launch" : code == opcode.NAMED ? "rt_job.named" : code == opcode.CALL && codes.has(text) ? "rt_job.enter" : ""
     let handler = -1
-    if ((op.code == opcode.CALL || op.code == opcode.INTR || op.code == opcode.AWAIT) && p.ops[i + 1].code == opcode.CHECK) {
-      handler = p.ops[i + 1].n < 0 ? exit : p.ops[i + 1].n
+    if ((code == opcode.CALL || code == opcode.INTR || code == opcode.AWAIT) && (p.ops[i + 1] & 127) == opcode.CHECK) {
+      handler = p.ops[i + 1] < 0 ? exit : p.ops[i + 1] >> 32
       i += 1
     }
-    if (handler == exit || op.code == opcode.RAISE) {
+    if (handler == exit || code == opcode.RAISE) {
       raised = true
     }
     if (to != "") {
       enter(q, words, depth)
-      ilist.number(q, at(codes, op.text))
-      ilist.number(q, op.n)
-      ilist.number(q, at(sizes, op.text))
+      ilist.number(q, at(codes, text))
+      ilist.number(q, n)
+      ilist.number(q, at(sizes, text))
       pause(q, stops, to, 6)
-      if (op.code == opcode.CALL) {
-        settle(q, words, depth - op.n, handler)
+      if (code == opcode.CALL) {
+        settle(q, words, depth - n, handler)
       } else {
-        unpark(q, words, depth - op.n + (op.code == opcode.SPAWN ? 1 : -1))
+        unpark(q, words, depth - n + (code == opcode.SPAWN ? 1 : -1))
       }
-    } else if (op.code == opcode.AWAIT) {
+    } else if (code == opcode.AWAIT) {
       ilist.save(q, 1)
       enter(q, words, depth - 1)
       ilist.load(q, 1)
       pause(q, stops, "rt_job.join", 4)
       settle(q, words, depth - 1, handler)
-    } else if (op.code == opcode.LOAD) {
-      cell(q, op.n)
+    } else if (code == opcode.LOAD) {
+      cell(q, n)
       ilist.read(q)
-    } else if (op.code == opcode.SAVE) {
-      cell(q, op.n)
+    } else if (code == opcode.SAVE) {
+      cell(q, n)
       ilist.swap(q)
       ilist.put(q)
-    } else if (op.code == opcode.ADDR) {
-      cell(q, op.n)
-    } else if (op.code == opcode.RETURN) {
+    } else if (code == opcode.ADDR) {
+      cell(q, n)
+    } else if (code == opcode.RETURN) {
       quit(q, "rt_job.complete")
-    } else if (op.code == opcode.RAISE) {
+    } else if (code == opcode.RAISE) {
       ilist.jump(q, exit)
     } else {
-      q.ops.push(op)
+      ilist.copy(q, p, word)
       if (handler >= 0) {
         ilist.check(q, handler)
       }
-      if (op.code == opcode.CALL && op.text == "rt_door.call") {
+      if (code == opcode.CALL && text == "rt_door.call") {
         park(q, words, depth - 3)
         ilist.heap(q)
         ilist.load(q, 0)

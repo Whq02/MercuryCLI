@@ -103,9 +103,10 @@ function route(mut program: schema.Program) {
   }
   if (scoped && heap >= 0) {
     for (let k = 0; k < program.functions[heap].ops.length; k += 1) {
-      const op = program.functions[heap].ops[k]
-      if (op.code == opcode.CALL && op.text == "rt_heap.grow") {
-        program.functions[heap].ops[k].text = "rt_arena.grow"
+      const word = program.functions[heap].ops[k]
+      const at = word >> 8 & 0xffffff
+      if ((word & 127) == opcode.CALL && program.functions[heap].texts[at] == "rt_heap.grow") {
+        program.functions[heap].texts[at] = "rt_arena.grow"
       }
     }
   }
