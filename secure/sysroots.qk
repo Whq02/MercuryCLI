@@ -137,42 +137,26 @@ function anchor(bytes: int[]): int {
   if (whole == null || whole.tag != 0x30 || whole.end != bytes.length) {
     return -1
   }
-  const body = der.read(bytes, whole.start, whole.end)
-  if (body == null || body.tag != 0x30) {
+  const body = certchain.after(bytes, whole.start, whole.end, 0x30)
+  let at = body < 0 ? -1 : certchain.inner(bytes, whole.start)
+  if (at >= 0 && at < body && bytes[at] == 0xa0) {
+    at = certchain.after(bytes, at, body, 0xa0)
+  }
+  const scheme = certchain.after(bytes, at, body, 0x02)
+  const issuer = certchain.after(bytes, scheme, body, 0x30)
+  const validity = certchain.after(bytes, issuer, body, 0x30)
+  const subject = certchain.after(bytes, validity, body, 0x30)
+  const end = certchain.after(bytes, subject, body, 0x30)
+  if (end < 0) {
     return -1
   }
-  let at = body.start
-  const version = der.read(bytes, at, body.end)
-  if (version != null && version.tag == 0xa0) {
-    at = version.end
-  }
-  const serial = der.read(bytes, at, body.end)
-  if (serial == null || serial.tag != 0x02) {
-    return -1
-  }
-  const scheme = der.read(bytes, serial.end, body.end)
-  if (scheme == null || scheme.tag != 0x30) {
-    return -1
-  }
-  const issuer = der.read(bytes, scheme.end, body.end)
-  if (issuer == null || issuer.tag != 0x30) {
-    return -1
-  }
-  const validity = der.read(bytes, issuer.end, body.end)
-  if (validity == null || validity.tag != 0x30) {
-    return -1
-  }
-  const subject = der.read(bytes, validity.end, body.end)
-  if (subject == null || subject.tag != 0x30) {
-    return -1
-  }
-  const span = issuer.end - scheme.end
-  if (subject.end - validity.end != span) {
+  const span = validity - issuer
+  if (end - subject != span) {
     return 0
   }
   let differ = 0
   for (let i = 0; i < span; i += 1) {
-    differ = differ | (bytes[scheme.end + i] ^ bytes[validity.end + i])
+    differ = differ | (bytes[issuer + i] ^ bytes[subject + i])
   }
   return differ == 0 ? 1 : 0
 }
