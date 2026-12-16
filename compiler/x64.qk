@@ -146,11 +146,12 @@ function intrinsic(mut a: schema.Code, o: schema.Op, target: schema.Target) {
 function system(mut a: schema.Code, n: int, target: schema.Target) {
   const windows = target.system == "windows"
   const registers = windows ? [1, 2, 8, 9] : [7, 6, 2, 10, 8, 9]
-  const top = 16 * (n - 1) + (windows ? 64 : 0)
+  const room = windows ? (n > 9 ? 80 : 64) : 0
+  const top = 16 * (n - 1) + room
   if (windows) {
-    stack(a, -64)
-    out(a, [0x31, 0xc0])
-    for (let k = 5; k < 9; k += 1) {
+    stack(a, -room)
+    out(a, n < 9 ? [0x31, 0xc0] : [])
+    for (let k = n; k < 9; k += 1) {
       mem(a, 0x89, 0, 4, 8 * k - 8)
     }
   }

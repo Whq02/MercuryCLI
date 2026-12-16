@@ -233,9 +233,13 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
   for (let i = 1; i < n; i += 1) {
     word(a, 0xf94003e0 | ((2 * (n - 1 - i)) << 10) | (i - 1))
   }
+  const spill = n > 9 ? 16 * n : 0
+  if (spill > 0) {
+    word(a, 0xa90027e8)
+  }
   const number = target.system == "macos" ? 16 : 9
   word(a, 0xf94003e0 | ((2 * (n - 1)) << 10) | number)
-  stack(a, 0x91000000, 16 * n)
+  stack(a, 0x91000000, 16 * n - spill)
   if (target.system == "macos") {
     word(a, 0xd4001001)
     word(a, 0xda803400)
@@ -246,9 +250,11 @@ function system(mut a: schema.Code, n: int, target: schema.Target) {
     word(a, adrp(16, target.start + a.bytes.length, target.iat))
     word(a, 0x91000210 | ((target.iat & 0xfff) << 10))
     word(a, 0xf8697a10)
-    word(a, 0xaa1f03e6)
-    word(a, 0xaa1f03e7)
+    for (let k = n - 1; k < 8; k += 1) {
+      word(a, 0xaa1f03e0 | k)
+    }
     word(a, 0xd63f0200)
+    stack(a, 0x91000000, spill)
   }
 }
 

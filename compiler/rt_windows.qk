@@ -1,4 +1,6 @@
 const WSA_STARTUP = 15
+const GET_ADDR_INFO = 16
+const FREE_ADDR_INFO = 17
 const SOCKET = 18
 const IOCTL_SOCKET = 19
 const CONNECT = 20
@@ -10,6 +12,11 @@ const SET_SOCK_OPT = 25
 const GET_SOCK_OPT = 26
 const GET_SYSTEM_TIME = 28
 const SLEEP = 32
+const CREATE_EVENT = 33
+const WAIT = 34
+const MULTI_BYTE_TO_WIDE_CHAR = 35
+const ADDR_INFO_RESULT = 37
+const ADDR_INFO_CANCEL = 38
 const VIRTUAL_ALLOC = 0
 const EXIT_PROCESS = 1
 const GET_STD_HANDLE = 2
@@ -167,14 +174,16 @@ function pause(h: int, ms: int): int {
 
 function netOpen(h: int, host: int, port: int, limit: int): int {
   const begun = now(h)
+  reapLookup(h)
   const up = startup(h)
   if (up != 0) {
     return up
   }
   const at = host + layout.TEXT
-  const address = rt_resolv.address(at, at + load(host + layout.LENGTH))
+  const numeric = rt_resolv.address(at, at + load(host + layout.LENGTH))
+  const address = numeric < 0 ? lookup(h, host, begun + limit) : numeric
   if (address < 0) {
-    return -10022
+    return address
   }
   const hints = rt_heap.alloc(h, 8)
   const left = begun + limit - now(h)
@@ -192,6 +201,62 @@ function netOpen(h: int, host: int, port: int, limit: int): int {
     return bounded
   }
   return s
+}
+
+function reapLookup(h: int) {
+  const query = load(h + layout.PENDING_LOOKUP)
+  if (query != 0) {
+    const event = load(query + 96)
+    if ((syscall(WAIT, event, 0, 0, 0, 0, 0) & 0xffffffff) == 0) {
+      syscall(ADDR_INFO_RESULT, query + 72, 0, 0, 0, 0, 0)
+      const info = load(query + 104)
+      if (info != 0) {
+        syscall(FREE_ADDR_INFO, info, 0, 0, 0, 0, 0)
+      }
+      syscall(CLOSE_HANDLE, event, 0, 0, 0, 0, 0)
+      store(h + layout.PENDING_LOOKUP, 0)
+    }
+  }
+}
+
+function lookup(h: int, host: int, end: int): int {
+  if (load(h + layout.PENDING_LOOKUP) != 0) {
+    return -10035
+  }
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, host + layout.TEXT, -1, 0, 0) & 0xffffffff
+  if (units == 0) {
+    return failure()
+  }
+  const query = rt_heap.alloc(h, 120 + 2 * units)
+  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, host + layout.TEXT, -1, query + 120, units)
+  const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
+  if (event == 0) {
+    return failure()
+  }
+  store(query, 2 << 32)
+  store(query + 8, 1 | 6 << 32)
+  store(query + 96, event)
+  let status = syscall(GET_ADDR_INFO, query + 120, 0, 0, 0, query, query + 104, 0, query + 72, 0, query + 112) & 0xffffffff
+  if (status == 997) {
+    const remaining = end - now(h)
+    const wait = remaining <= 0 ? 0 : remaining > 0x7fffffff ? 0x7fffffff : remaining
+    const waited = syscall(WAIT, event, wait, 0, 0, 0, 0) & 0xffffffff
+    if (waited != 0) {
+      syscall(ADDR_INFO_CANCEL, query + 112, 0, 0, 0, 0, 0)
+      store(h + layout.PENDING_LOOKUP, query)
+      reapLookup(h)
+      return waited == 258 ? -110 : -10022
+    }
+    status = syscall(ADDR_INFO_RESULT, query + 72, 0, 0, 0, 0, 0) & 0xffffffff
+  }
+  syscall(CLOSE_HANDLE, event, 0, 0, 0, 0, 0)
+  if (status != 0) {
+    return -status
+  }
+  const info = load(query + 104)
+  const address = load(load(info + 32) + 4) & 0xffffffff
+  syscall(FREE_ADDR_INFO, info, 0, 0, 0, 0, 0)
+  return address
 }
 
 function netSend(fd: int, ptr: int, size: int): int {

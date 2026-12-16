@@ -1,9 +1,9 @@
 function names(): string[] {
-  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", "", "WSAStartup", "getaddrinfo", "freeaddrinfo", "socket", "ioctlsocket", "connect", "select", "send", "recv", "closesocket", "setsockopt", "getsockopt", "", "GetSystemTimePreciseAsFileTime", "FlushFileBuffers", "SetFilePointerEx", "SetEndOfFile", "Sleep", ""]
+  return ["VirtualAlloc", "ExitProcess", "GetStdHandle", "_lread", "_lwrite", "CreateFileA", "CloseHandle", "GetCommandLineW", "WideCharToMultiByte", "GetLastError", "", "CommandLineToArgvW", "", "BCryptGenRandom", "", "WSAStartup", "GetAddrInfoExW", "FreeAddrInfoExW", "socket", "ioctlsocket", "connect", "select", "send", "recv", "closesocket", "setsockopt", "getsockopt", "", "GetSystemTimePreciseAsFileTime", "FlushFileBuffers", "SetFilePointerEx", "SetEndOfFile", "Sleep", "CreateEventW", "WaitForSingleObject", "MultiByteToWideChar", "", "GetAddrInfoExOverlappedResult", "GetAddrInfoExCancel", ""]
 }
 
 function library(index: int): string {
-  if (index < 11 || index >= 28) {
+  if (index < 11 || index >= 28 && index < 37) {
     return "KERNEL32.dll"
   }
   if (index < 13) {
