@@ -7,12 +7,14 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
       let s = scopes.begin(t, b, id)
       const body = t.nodes[id].kids[3]
       const out = walk(t, b, s, body)
-      if (b.error != "" && b.deferred.has(id)) {
-        b.needed.set(id, true)
+      if (b.error != "" && b.pending.length > 0) {
+        b.needed = b.pending
+        b.pending = []
         b.error = ""
       } else if (t.nodes[id].kids[1] != -1 && (out & 1) == 1) {
         diag.reject(t, b, id, "end every path through this function with a return or a fail")
       }
+      if (b.needed.length > 0) { needs.settle(t, b, id) }
     }
   }
 }
@@ -51,6 +53,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.WHILE_STMT:
       settle(t, b, s, id)
       const condition = t.nodes[id].kids[0]
+      expressions.test(t, b, s, condition)
       const loop = repeat(t, b, s, condition, t.nodes[id].kids[1])
       return t.nodes[condition].tag == tag.BOOL_LIT && t.nodes[condition].text == "true" ? loop >> 1 : 1
     case tag.FOR_STMT:
@@ -58,23 +61,28 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       const top = s.top
       const narrow = s.narrow
       walk(t, b, s, t.nodes[id].kids[0])
-      const loop = repeat(t, b, s, t.nodes[id].kids[1], t.nodes[id].kids[3])
+      const condition = t.nodes[id].kids[1]
+      if (condition != -1) { expressions.test(t, b, s, condition) }
+      const start = b.needed.length
+      const loop = repeat(t, b, s, condition, t.nodes[id].kids[3])
+      const split = b.needed.length
       walk(t, b, s, t.nodes[id].kids[2])
+      needs.order(b, start, split)
       s.top = top
       s.narrow = narrow
       return t.nodes[id].kids[1] == -1 ? loop >> 1 : 1
     case tag.FOR_OF:
+      const start = b.needed.length
       const iterable = t.nodes[id].kids[0]
       if (t.nodes[iterable].tag == tag.CALL && t.nodes[t.nodes[iterable].kids[0]].tag == tag.MEMBER && t.nodes[t.nodes[iterable].kids[0]].text == "entries") {
         t.nodes[iterable].target = builtin.ENTRIES
       }
       const iterated = expressions.infer(t, b, s, iterable, "")
       const ty = methods.stream(t, b, s, id, typekey.plain(b, iterated))
+      if (iterable != t.nodes[id].kids[0]) { needs.prepend(b, start, t.nodes[id].kids[0]) }
       const second = ast.forOfSecond(t, id)
       const items = second >= 0 ? halves(t, b, id, ty) : [element(t, b, id, ty)]
-      if (t.nodes[id].ref >= 0 || t.nodes[id].target != "") {
-        b.needed.set(s.root, true)
-      }
+      if (t.nodes[id].ref >= 0 || t.nodes[id].target != "") { needs.prepend(b, start, id) }
       if (items[0] == "") {
         return 1
       }
@@ -116,7 +124,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.CALL_STMT:
       expressions.infer(t, b, s, t.nodes[id].kids[0], "")
     case tag.FAIL_STMT:
-      b.needed.set(s.root, true)
+      b.needed.push(id)
       const kids = t.nodes[id].kids
       if (kids.length == 3) {
         let root = kids[2]
@@ -327,9 +335,6 @@ function fork(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 }
 
 function repeat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, condition: int, body: int): int {
-  if (condition != -1) {
-    expressions.test(t, b, s, condition)
-  }
   const top = s.top
   const narrow = s.narrow
   if (condition != -1) {
@@ -401,7 +406,9 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   settle(t, b, s, body)
   const entry = s.narrow
   s.narrow = before
+  const start = needs.begin(b, id)
   let paths = walk(t, b, s, body)
+  const limit = needs.end(b, start)
   const kept = t.chain.slice(top * 2, s.top * 2)
   let joined = meld(null, paths, s.narrow)
   let caught: Map<string, bool> = new Map()
@@ -425,10 +432,8 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       keys.push(t.nodes[arm].ty)
     }
     if (listed.length == 0) {
-      let found: Map<string, bool> = new Map()
-      needs.raised(t, b, body, found)
-      for (const key of found.keys()) {
-        if (!caught.has(key)) {
+      for (const key of needs.gathered(t, b, start, limit).keys()) {
+        if (key.indexOf(".") > 0 && !caught.has(key)) {
           keys.push(key)
         }
       }

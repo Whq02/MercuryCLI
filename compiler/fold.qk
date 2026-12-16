@@ -7,7 +7,9 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const arrow = args[0]
   const start = args[1]
+  const first = b.needed.length
   const found = expressions.infer(t, b, s, start, expected)
+  const split = b.needed.length
   const total = expected == "" ? found : expected
   if (b.error != "") {
     return total
@@ -22,6 +24,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   t.nodes[arrow].target = builtin.REDUCE
   closures.check(t, b, s, arrow, [total, item].slice(0, t.nodes[t.nodes[arrow].kids[0]].kids.length), total)
+  needs.order(b, first, split)
   t.nodes[s.fn].slot = t.nodes[arrow].slot
   let read = closures.captures(t, b, arrow)
   const list = emitcall.root(t, b, emitbuiltin.receiver(t, id))

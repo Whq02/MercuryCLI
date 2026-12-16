@@ -86,6 +86,13 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   t.nodes[id].target = t.nodes[decl].target
   t.nodes[id].ref = decl
+  if (t.arrows.length > 0) {
+    for (let i = 0; i < params.length; i += 1) {
+      if (t.nodes[kids[i + 1]].tag == tag.ARROW) {
+        b.callbacks.set(kids[i + 1], params[i])
+      }
+    }
+  }
   return t.nodes[decl].ty
 }
 

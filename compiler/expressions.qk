@@ -25,9 +25,10 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.MEMBER:
       actual = records.member(t, b, s, id, false)
     case tag.CALL:
+      const start = b.needed.length
       actual = calls.infer(t, b, s, id, expected)
-      if (t.nodes[id].target == closures.ARROW || t.nodes[id].ref >= 0 && !needs.quiet(t, s, t.nodes[id].ref)) {
-        b.needed.set(s.root, true)
+      if (t.nodes[id].target == builtin.TO_NUMBER || t.nodes[id].target == closures.ARROW || t.nodes[id].ref >= 0 && !needs.quiet(t, s, t.nodes[id].ref)) {
+        needs.prepend(b, start, id)
       }
     case tag.BINARY:
       actual = t.nodes[id].text == "??" ? coalesce(t, b, s, id, expected) : binary(t, b, s, id)
@@ -68,8 +69,8 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
     case tag.UNARY:
       if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
+        b.needed.push(id)
         actual = jobtypes.infer(t, b, s, id)
-        b.needed.set(s.root, true)
       } else if (t.nodes[id].text == "arena") {
         actual = arenas.check(t, b, s, id)
       } else if (t.nodes[id].text == "catch") {
@@ -93,7 +94,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     case tag.OPTIONAL_MEMBER:
       actual = records.member(t, b, s, id, true)
     case tag.ARROW:
+      const start = needs.begin(b, id)
       actual = closures.infer(t, b, s, id, expected)
+      needs.end(b, start)
   }
   t.nodes[id].ty = typekey.plain(b, actual)
   if (expected != "" && expected != actual) {
@@ -287,11 +290,14 @@ function whole(t: schema.Tree, b: schema.Table, ty: string, deep: bool): bool {
 
 function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const left = t.nodes[id].kids[0]
+  const start = b.needed.length
   const ty = infer(t, b, s, t.nodes[id].kids[1], "")
   if (typekey.form(ty) != typekey.MAP) {
     diag.reject(t, b, id, `put a map after in, not ${ty}`)
   } else {
+    const split = b.needed.length
     infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(ty) : typekey.plain(b, typekey.key(ty)))
+    needs.order(b, start, split)
   }
 }
 

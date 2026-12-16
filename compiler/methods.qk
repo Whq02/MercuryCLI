@@ -172,7 +172,7 @@ function door(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (plain.name == "" || plain.own && !library(t, b, id)) {
     return ""
   }
-  b.needed.set(s.root, true)
+  b.needed.push(id)
   const timed = doortable.find(t.doors, op + ".timed")
   if (plain.env || timed.takes.length == 2) {
     return lifetime(t, b, s, id, op, plain, (timed.name != "" ? LIMITS : " ") + (plain.env ? "env " : ""))
@@ -242,12 +242,15 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
       diag.reject(t, b, args[1], keys != " env " && entry(t, args[1], " limit ") >= 0 ? "write timeout: ms here: limit names no unit" : `write ${options} here`)
       return row.gives
     }
+    const first = b.needed.length
     if (value >= 0) {
       t.nodes[id].target = "#" + op + ".timed"
       expressions.infer(t, b, s, value, typekey.INT)
     }
     if (vars >= 0) {
+      const split = b.needed.length
       expressions.infer(t, b, s, vars, typekey.map(typekey.STRING, typekey.STRING))
+      if (vars < value) { needs.order(b, first, split) }
     }
     if (boxed >= 0) {
       expressions.infer(t, b, s, boxed, typekey.BOOL)
@@ -320,7 +323,6 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "toFloat":
         return apply(t, b, s, id, name, [], builtin.TO_REAL, typekey.FLOAT)
       case "toNumber":
-        b.needed.set(s.root, true)
         return apply(t, b, s, id, name, [], builtin.TO_NUMBER, typekey.INT)
       case "toLower":
         return apply(t, b, s, id, name, [], builtin.LOWER, typekey.STRING)

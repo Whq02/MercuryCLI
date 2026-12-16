@@ -40,13 +40,12 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     again.paired.set(pair, true)
     return compile(again, check, counting, timing)
   }
-  if (b.error == "" && b.deferred.size == 0) {
+  if (b.error == "" && b.deferred < 0) {
     memory.check(tree, b)
     times.mark(timing, "check")
   }
   if (b.error == "") {
-    needs.check(tree, b)
-    times.mark(timing, "needs")
+    needs.publish(tree, b)
   }
   if (b.error == "" && b.inferred.size > 0) {
     let again = t

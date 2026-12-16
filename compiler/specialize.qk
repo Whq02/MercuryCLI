@@ -32,6 +32,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     return -1
   }
   const names = params(t, generic)
+  const start = b.needed.length
   let f: Frame = { module: module, given: new Map(), from: s.fn, names: names }
   for (let i = 0; i < actual.length; i += 1) {
     const ty = flat(t, t.nodes[t.nodes[formal[i]].kids[0]].text)
@@ -61,6 +62,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     }
     args.push(found)
   }
+  while (b.needed.length > start) { b.needed.pop() }
   const first = t.roots.length
   const name = instance(t, b, id, generic, args, s.fn)
   for (let i = first; i < t.roots.length; i += 1) {
@@ -139,11 +141,12 @@ function arrow(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     }
     params.push(typekey.qualify(t, b, id, f.module, known))
   }
+  const start = b.needed.length
   const result = closures.result(t, b, s, id, params)
   if (b.error != "") {
     return false
   }
-  const made = needs.effects(t, b, id)
+  const made = needs.effects(t, b, start)
   return unify(t, b, id, flat(t, sig.result), result, f) && effect(t, b, id, sig.doors, made.doors, "uses", f) && effect(t, b, id, sig.failures, made.failures, "fails", f)
 }
 

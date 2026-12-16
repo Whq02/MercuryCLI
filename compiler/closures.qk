@@ -26,7 +26,9 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   }
   const arrow = kind == tag.ARROW ? args[0] : named(t, b, id, args[0])
   const types: string[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
+  const start = b.needed.length
   const found = ty == "" ? result(t, b, s, arrow, types) : ty
+  while (b.needed.length > start) { b.needed.pop() }
   t.nodes[arrow].target = target
   check(t, b, s, arrow, types, found)
   t.nodes[s.fn].slot = t.nodes[arrow].slot
