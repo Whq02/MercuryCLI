@@ -10,6 +10,11 @@ function check(t: schema.Tree, mut b: schema.Table) {
       keep(t, live, work, root)
     }
   }
+  for (const root of t.roots) {
+    if (entry < 0 && t.nodes[root].tag == tag.FN && t.files[t.tokens[t.nodes[root].tok].unit].supplied) {
+      keep(t, live, work, root)
+    }
+  }
   while (work.length > 0) {
     const id = work[work.length - 1]
     work.pop()

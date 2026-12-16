@@ -2,10 +2,11 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   const flagged = args.length > 0 && args[0] == "--target"
   const first = flagged ? 2 : 0
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] OUTPUT PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] OUTPUT|--check PROGRAM.qk ...")
     return 1
   }
   const output = args[first]
+  const check = output == "--check"
   if (source(output)) {
     screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
     return 1
@@ -30,7 +31,7 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   }
   let b = bindings.collect(t)
   if (b.error == "") {
-    declarations.check(t, b)
+    declarations.check(t, b, !check)
   }
   if (b.error == "") {
     statements.check(t, b)
@@ -44,6 +45,9 @@ function main(args: string[]): int uses files, screen fails NotFound | Denied {
   if (b.error != "") {
     screen.error(b.error)
     return 1
+  }
+  if (check) {
+    return 0
   }
   const image = targets.build(reachable.program(lower.program(t, b)), target)
   if (image.error != "") {

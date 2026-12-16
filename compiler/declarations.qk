@@ -1,4 +1,4 @@
-function check(t: schema.Tree, mut b: schema.Table) {
+function check(t: schema.Tree, mut b: schema.Table, build: bool) {
   let seen: Map<string, bool> = new Map()
   for (const id of t.roots) {
     const module = bindings.moduleOf(t, id)
@@ -19,7 +19,7 @@ function check(t: schema.Tree, mut b: schema.Table) {
       }
     }
   }
-  entryPoint(t, b)
+  entryPoint(t, b, build)
 }
 
 function declareType(t: schema.Tree, mut b: schema.Table, id: int, module: string, key: string) {
@@ -95,7 +95,7 @@ function declareConstant(t: schema.Tree, mut b: schema.Table, id: int, module: s
   b.byNode[id].ty = declared
 }
 
-function entryPoint(t: schema.Tree, mut b: schema.Table) {
+function entryPoint(t: schema.Tree, mut b: schema.Table, build: bool) {
   let found = -1
   for (const id of t.roots) {
     if (entry(t, id)) {
@@ -106,7 +106,9 @@ function entryPoint(t: schema.Tree, mut b: schema.Table) {
     }
   }
   if (found < 0) {
-    diag.reject(t, b, -1, "declare function main: the program starts there")
+    if (build) {
+      diag.reject(t, b, -1, "declare function main: the program starts there")
+    }
     return
   }
   const params = ast.paramsParameters(t, ast.fnParams(t, found))
