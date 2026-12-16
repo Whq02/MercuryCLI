@@ -692,3 +692,19 @@ function entry(path: int, state: int): int {
   syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, found + 44, -1, state + 609, 1024)
   return state + 609
 }
+
+function secretRoot(h: int): int {
+  return rt_winstore.root(h)
+}
+
+function secretRead(h: int, dir: int, name: int): int {
+  return rt_winstore.read(h, dir, name)
+}
+
+function secretWrite(h: int, dir: int, name: int, value: int): int {
+  return rt_winstore.write(h, dir, name, value)
+}
+
+function secretRemove(h: int, dir: int, name: int): int {
+  return rt_winstore.remove(h, dir, name)
+}

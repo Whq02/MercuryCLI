@@ -1,0 +1,228 @@
+const WIDE_CHAR_TO_MULTI_BYTE = 8
+const GET_LAST_ERROR = 9
+const FLUSH_FILE_BUFFERS = 29
+const MULTI_BYTE_TO_WIDE_CHAR = 35
+const PROTECT = 51
+const UNPROTECT = 52
+const CREATE_FILE = 54
+const CREATE_DIRECTORY = 55
+const GET_FILE_ATTRIBUTES = 56
+const GET_FILE_INFORMATION = 57
+const MOVE_FILE = 58
+const DELETE_FILE = 59
+const LOCAL_FREE = 60
+const GET_FOLDER_PATH = 62
+const LONGEST_NAME = 64
+const LARGEST_VALUE = 0x10000
+const SMALLEST_BLOB = 48
+const LARGEST_BLOB = 0x20000
+
+function root(h: int): int {
+  const wide = rt_heap.alloc(h, 520)
+  if ((syscall(GET_FOLDER_PATH, 0, 0x801c, 0, 0, wide, 0) & 0xffffffff) != 0) {
+    return -2
+  }
+  const size = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, wide, -1, 0, 0) & 0xffffffff
+  if (size == 0) {
+    return -2
+  }
+  const base = rt_text.make(h, size - 1)
+  syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0x80, wide, -1, base + layout.TEXT, size)
+  const tail = rt_text.make(h, 20)
+  store(tail + layout.TEXT, 0x69736b636975515c)
+  store(tail + layout.TEXT + 8, 0x6365535c7265766c)
+  store(tail + layout.TEXT + 16, 0x73746572)
+  return rt_text.join(h, base, tail)
+}
+
+function read(h: int, dir: int, name: int): int {
+  const path = place(h, dir, name, false)
+  if (path <= 0) {
+    return path
+  }
+  const fd = syscall(CREATE_FILE, widen(h, path), 0x80000000, 5, 0, 3, 0x2200000)
+  if (fd == -1) {
+    return missing() ? 0 : -2
+  }
+  const blobs = contents(h, fd)
+  rt_os.close(fd)
+  if (blobs < 0) {
+    return blobs
+  }
+  if ((load(blobs + 88) & 4) != 0) {
+    return -1
+  }
+  store(blobs + 16, load(name + layout.LENGTH))
+  store(blobs + 24, name + layout.TEXT)
+  if ((syscall(UNPROTECT, blobs, 0, blobs + 16, 0, 0, 1, blobs + 32) & 0xffffffff) == 0) {
+    const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+    return error == 13 || error == 1325 || error == 0xd000000d ? -1 : -2
+  }
+  const size = load(blobs + 32) & 0xffffffff
+  const plain = load(blobs + 40)
+  const text = rt_text.from(h, plain, size)
+  for (let i = 0; i < size; i += 1) {
+    store8(plain + i, 0)
+  }
+  syscall(LOCAL_FREE, plain, 0, 0, 0, 0, 0)
+  return text
+}
+
+function write(h: int, dir: int, name: int, value: int): int {
+  const count = load(value + layout.LENGTH)
+  const path = count > LARGEST_VALUE ? -2 : place(h, dir, name, true)
+  if (path < 0) {
+    return path
+  }
+  const blobs = rt_heap.alloc(h, 48)
+  store(blobs, count)
+  store(blobs + 8, value + layout.TEXT)
+  store(blobs + 16, load(name + layout.LENGTH))
+  store(blobs + 24, name + layout.TEXT)
+  if ((syscall(PROTECT, blobs, 0, blobs + 16, 0, 0, 1, blobs + 32) & 0xffffffff) == 0) {
+    return -2
+  }
+  const sealed = load(blobs + 40)
+  const done = replace(h, path, sealed, load(blobs + 32) & 0xffffffff)
+  syscall(LOCAL_FREE, sealed, 0, 0, 0, 0, 0)
+  return done
+}
+
+function remove(h: int, dir: int, name: int): int {
+  const path = place(h, dir, name, false)
+  if (path <= 0) {
+    return path
+  }
+  if ((syscall(DELETE_FILE, widen(h, path), 0, 0, 0, 0, 0) & 0xffffffff) != 0 || missing()) {
+    return 0
+  }
+  return -2
+}
+
+function place(h: int, dir: int, name: int, create: bool): int {
+  const size = load(dir + layout.LENGTH)
+  if (!named(name) || size == 0 || rt_bytes.strlen(dir + layout.TEXT) != size) {
+    return -2
+  }
+  const path = rt_heap.alloc(h, size + 2 * load(name + layout.LENGTH) + 19)
+  rt_bytes.copy(path, dir + layout.TEXT, size)
+  store8(path + size, 92)
+  hex(path + size + 1, name + layout.TEXT, load(name + layout.LENGTH))
+  const folder = cut(h, path, size)
+  if (folder < 0) {
+    return folder
+  }
+  for (let i = 1; create && i <= size; i += 1) {
+    const byte = load8(path + i)
+    if (byte == 92 || byte == 47) {
+      syscall(CREATE_DIRECTORY, i == size ? folder : cut(h, path, i), 0, 0, 0, 0, 0)
+    }
+  }
+  const kind = syscall(GET_FILE_ATTRIBUTES, folder, 0, 0, 0, 0, 0) & 0xffffffff
+  if (kind == 0xffffffff) {
+    return create || !missing() ? -2 : 0
+  }
+  return (kind & 0x410) == 0x10 ? path : -1
+}
+
+function named(name: int): bool {
+  const count = load(name + layout.LENGTH)
+  if (count < 1 || count > LONGEST_NAME || load8(name + layout.TEXT) == 46) {
+    return false
+  }
+  for (let i = 0; i < count; i += 1) {
+    const byte = load8(name + layout.TEXT + i)
+    if (byte == 0 || byte == 47) {
+      return false
+    }
+  }
+  return true
+}
+
+function contents(h: int, fd: int): int {
+  const info = rt_heap.alloc(h, 56)
+  if ((syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    return -2
+  }
+  const sizes = load(info + 32)
+  const size = (sizes & 0xffffffff) << 32 | sizes >> 32 & 0xffffffff
+  if ((load(info) & 0x410) != 0 || (load(info + 40) & 0xffffffff) != 1 || size < SMALLEST_BLOB || size > LARGEST_BLOB) {
+    return -1
+  }
+  const blobs = rt_heap.alloc(h, 48 + size)
+  let got = 0
+  let step = 1
+  while (got < size && step > 0) {
+    step = rt_os.read(fd, blobs + 48 + got, size - got)
+    got += step > 0 ? step : 0
+  }
+  if (got != size) {
+    return -2
+  }
+  store(blobs, size)
+  store(blobs + 8, blobs + 48)
+  return blobs
+}
+
+function replace(h: int, path: int, data: int, size: int): int {
+  const target = widen(h, path)
+  const end = rt_bytes.strlen(path)
+  const noise = rt_heap.alloc(h, 8)
+  if (rt_os.randomFill(noise, 8) != 0) {
+    return -2
+  }
+  store8(path + end, 46)
+  hex(path + end + 1, noise, 8)
+  const temp = widen(h, path)
+  const fd = syscall(CREATE_FILE, temp, 0x40000000, 0, 0, 1, 0x80)
+  if (fd == -1) {
+    return -2
+  }
+  let done = 0
+  let step = 1
+  while (done < size && step > 0) {
+    step = rt_os.write(fd, data + done, size - done)
+    done += step > 0 ? step : 0
+  }
+  const flushed = done == size && (syscall(FLUSH_FILE_BUFFERS, fd, 0, 0, 0, 0, 0) & 0xffffffff) != 0
+  if (rt_os.close(fd) == 0 && flushed && (syscall(MOVE_FILE, temp, target, 9, 0, 0, 0) & 0xffffffff) != 0) {
+    return 0
+  }
+  syscall(DELETE_FILE, temp, 0, 0, 0, 0, 0)
+  return -2
+}
+
+function cut(h: int, path: int, at: int): int {
+  const byte = load8(path + at)
+  store8(path + at, 0)
+  const wide = widen(h, path)
+  store8(path + at, byte)
+  return wide
+}
+
+function widen(h: int, bytes: int): int {
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, 0, 0) & 0xffffffff
+  if (units == 0) {
+    return -2
+  }
+  const wide = rt_heap.alloc(h, 2 * units)
+  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, wide, units)
+  return wide
+}
+
+function missing(): bool {
+  const error = syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff
+  return error == 2 || error == 3
+}
+
+function hex(at: int, source: int, count: int) {
+  for (let i = 0; i < count; i += 1) {
+    const byte = load8(source + i)
+    store8(at + 2 * i, digit(byte >> 4))
+    store8(at + 2 * i + 1, digit(byte & 15))
+  }
+}
+
+function digit(nibble: int): int {
+  return nibble < 10 ? 48 + nibble : 87 + nibble
+}
