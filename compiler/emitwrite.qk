@@ -1,8 +1,127 @@
 function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const target = ast.assignDestination(t, id)
+  const source = ast.assignValue(t, id)
+  const ty = b.byNode[source].ty
+  const operator = t.nodes[id].text
+  const op = operator.slice(0, operator.length - 1)
+  if (t.nodes[target].tag == tag.NAME) {
+    if (operator == "=") {
+      emitexpr.value(t, b, p, source)
+      emitexpr.shared(p, ty)
+    } else {
+      current(t, b, p, target)
+      emitexpr.value(t, b, p, source)
+      emitop.binary(p, op, ty)
+    }
+    rebind(t, b, p, target)
+  } else if (operator == "=") {
+    emitexpr.value(t, b, p, source)
+    emitexpr.shared(p, ty)
+    const held = ilist.temp(p)
+    ilist.save(p, held)
+    locate(t, b, p, target)
+    ilist.load(p, held)
+    ilist.call(p, access(t, target, "set"), 3)
+    ilist.drop(p)
+  } else {
+    const key = fetch(t, b, p, target)
+    emitexpr.value(t, b, p, source)
+    emitop.binary(p, op, ty)
+    install(t, p, target, key)
+  }
 }
 
 function mutable(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (t.nodes[id].tag == tag.NAME) {
+    ilist.heap(p)
+    current(t, b, p, id)
+    ilist.call(p, typekey.named("rt_share", "unique"), 2)
+    ilist.dup(p)
+    rebind(t, b, p, id)
+  } else {
+    const key = fetch(t, b, p, id)
+    ilist.heap(p)
+    ilist.swap(p)
+    ilist.call(p, typekey.named("rt_share", "unique"), 2)
+    const held = ilist.temp(p)
+    ilist.dup(p)
+    ilist.save(p, held)
+    install(t, p, id, key)
+    ilist.load(p, held)
+    ilist.dup(p)
+    ilist.number(p, 8)
+    ilist.binary(p, "+")
+    ilist.number(p, 0)
+    ilist.put(p)
+  }
 }
 
 function address(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (forwarded(t, b, id)) {
+    ilist.load(p, slot(b, id))
+  } else {
+    ilist.address(p, slot(b, id))
+  }
+}
+
+function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): int {
+  locate(t, b, p, id)
+  const key = ilist.temp(p)
+  ilist.save(p, key)
+  ilist.dup(p)
+  ilist.load(p, key)
+  ilist.call(p, access(t, id, "get"), 2)
+  return key
+}
+
+function install(t: schema.Tree, mut p: schema.Piece, id: int, key: int) {
+  ilist.load(p, key)
+  ilist.swap(p)
+  ilist.call(p, access(t, id, "set"), 3)
+  ilist.drop(p)
+}
+
+function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (t.nodes[id].tag == tag.MEMBER) {
+    mutable(t, b, p, ast.memberReceiver(t, id))
+    const key = b.fields.get(t.nodes[id].text)
+    if (key != none) {
+      ilist.number(p, key)
+    }
+  } else {
+    mutable(t, b, p, ast.indexReceiver(t, id))
+    emitexpr.value(t, b, p, ast.indexOffset(t, id))
+  }
+}
+
+function access(t: schema.Tree, id: int, verb: string): string {
+  if (t.nodes[id].tag == tag.MEMBER) {
+    return typekey.named("rt_record", verb)
+  }
+  return typekey.named("rt_list", verb)
+}
+
+function current(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  ilist.load(p, slot(b, id))
+  if (forwarded(t, b, id)) {
+    ilist.read(p)
+  }
+}
+
+function rebind(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (forwarded(t, b, id)) {
+    ilist.load(p, slot(b, id))
+    ilist.swap(p)
+    ilist.put(p)
+  } else {
+    ilist.save(p, slot(b, id))
+  }
+}
+
+function forwarded(t: schema.Tree, b: schema.Table, id: int): bool {
+  return t.nodes[b.byNode[id].ref].tag == tag.MUT_PARAM
+}
+
+function slot(b: schema.Table, id: int): int {
+  return b.byNode[b.byNode[id].ref].slot
 }
