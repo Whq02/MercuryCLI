@@ -365,55 +365,69 @@ function start(h: int, command: int, env: int): int {
     return profile
   }
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
-  const cell = rt_heap.alloc(h, 136)
+  const cell = rt_heap.alloc(h, 176)
   syscall(46, 20, cell, 0, 0, 0, 0)
   const feed = pair(h)
   const out = feed < 0 ? feed : pair(h)
   const err = out < 0 ? out : pair(h)
   const report = err < 0 ? err : pair(h)
-  if (report < 0) {
+  const keep = report < 0 ? report : pair(h)
+  if (keep < 0) {
     drop(feed)
     drop(out)
     drop(err)
-    return report
+    drop(report)
+    return keep
   }
+  const script = literal("set -m; ( ( exec 0</dev/null 1>/dev/null 2>&1; read -u$2 x; /bin/sh -c 'echo $PPID' | read me; n=0; while (( n < 100 )); do k=0; /bin/ps -A -o stat=,pid= | while read s p; do [[ $s == Z* ]] || (( p == me || p == 0 )) || { kill -9 $p && (( k++ )); }; done; (( k == 0 )) && break; (( n++ )); done ) & ); fd=$2; exec {fd}<&-; typeset +i SHLVL; SHLVL=$((SHLVL-1)); exec /bin/sh -c \"$1\"")
+  const text = rt_text.make(h, load(script + layout.LENGTH))
+  put(text + layout.TEXT, 0, script)
+  store8(text + layout.TEXT + load(script + layout.LENGTH), 0)
   store(cell, 1)
-  store(cell + 16, 0x68732f6e69622f)
-  store(cell + 24, 0x632d)
-  store(cell + 32, 0x702d)
-  store(cell + 40, 0x6e69622f7273752f)
-  store(cell + 48, 0x786f62646e61732f)
-  store(cell + 56, 0x636578652d)
-  store(cell + 64, cell + 49)
-  store(cell + 72, cell + 32)
-  store(cell + 80, profile + layout.TEXT)
-  store(cell + 88, cell + 16)
-  store(cell + 96, cell + 24)
-  store(cell + 104, command)
-  store(cell + 112, 0)
+  store(cell + 16, 0x68736b2f6e69622f)
+  store(cell + 24, 0)
+  store(cell + 32, 0x632d)
+  store(cell + 40, 0x702d)
+  store(cell + 48, 0x6e69622f7273752f)
+  store(cell + 56, 0x786f62646e61732f)
+  store(cell + 64, 0x636578652d)
+  number(cell + 72, keep >> 32)
+  store(cell + 80, cell + 57)
+  store(cell + 88, cell + 40)
+  store(cell + 96, profile + layout.TEXT)
+  store(cell + 104, cell + 16)
+  store(cell + 112, cell + 32)
+  store(cell + 120, text + layout.TEXT)
+  store(cell + 128, cell + 21)
+  store(cell + 136, command)
+  store(cell + 144, cell + 72)
+  store(cell + 152, 0)
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const pid = syscall(2, 0, 0, 0, 0, 0, 0)
   if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
     syscall(90, feed >> 32, 0, 0, 0, 0, 0)
     syscall(90, out >> 32, 1, 0, 0, 0, 0)
     syscall(90, err >> 32, 2, 0, 0, 0, 0)
+    syscall(92, keep >> 32, 2, 0, 0, 0, 0)
     syscall(82, 0, 0, 0, 0, 0, 0)
-    store(cell + 120, enroll(guard, cell + 128))
-    if (load(cell + 120) == 0) {
-      store(cell + 120, syscall(59, cell + 40, cell + 64, vars, 0, 0, 0))
+    store(cell + 160, enroll(guard, cell + 168))
+    if (load(cell + 160) == 0) {
+      store(cell + 160, syscall(59, cell + 48, cell + 80, vars, 0, 0, 0))
     }
-    syscall(4, report >> 32, cell + 120, 8, 0, 0, 0)
+    syscall(4, report >> 32, cell + 160, 8, 0, 0, 0)
     syscall(1, 127, 0, 0, 0, 0, 0)
   }
   close(feed >> 32)
   close(out >> 32)
   close(err >> 32)
   close(report >> 32)
-  const got = read(report & 0xffffffff, cell + 120, 8)
+  close(keep >> 32)
+  const got = read(report & 0xffffffff, cell + 160, 8)
   close(report & 0xffffffff)
   const quiet = syscall(105, feed & 0xffffffff, 0xffff, 0x1022, cell, 4, 0)
-  const failed = pid < 0 ? pid : got > 0 ? load(cell + 120) : quiet
+  const failed = pid < 0 ? pid : got > 0 ? load(cell + 160) : quiet
   if (failed != 0) {
+    close(keep & 0xffffffff)
     if (pid > 0) {
       syscall(37, -pid, 9, 1, 0, 0, 0)
       forget(h, pid)
@@ -428,8 +442,24 @@ function start(h: int, command: int, env: int): int {
   store(process, out & 0xffffffff)
   store(process + 8, err & 0xffffffff)
   store(process + 16, pid)
+  store(process + 32, keep & 0xffffffff)
   store(process + 40, feed & 0xffffffff)
   return process
+}
+
+function number(at: int, value: int) {
+  let digits = 1
+  let rest = value
+  while (rest >= 10) {
+    rest = rest / 10
+    digits += 1
+  }
+  rest = value
+  for (let i = digits - 1; i >= 0; i -= 1) {
+    store8(at + i, 48 + rest % 10)
+    rest = rest / 10
+  }
+  store8(at + digits, 0)
 }
 
 function confine(h: int): int {
@@ -449,7 +479,7 @@ function confine(h: int): int {
 }
 
 function profile(out: int, first: int, second: int): int {
-  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))"))
+  let at = put(out, 0, literal("(version 1)(allow default)(deny lsopen)(allow process-exec (literal \"/bin/ps\") (literal \"/usr/bin/top\") (with no-sandbox))(deny signal)(allow signal (target self))(allow signal (target children))(allow signal (signal-number 0))(with-filter (process-path \"/bin/ksh\") (allow signal (target same-sandbox)))(deny process-exec (require-all (literal \"/bin/ksh\") (require-not (process-path \"/usr/bin/sandbox-exec\"))))"))
   if (first == 0 && second == 0) {
     return at
   }
@@ -633,6 +663,7 @@ function finish(h: int, process: int): int {
   if (pid == 0) {
     return load(process + 24)
   }
+  shut(process + 32)
   syscall(37, -pid, 9, 1, 0, 0, 0)
   forget(h, pid)
   const cell = rt_heap.alloc(h, 8)
