@@ -258,10 +258,12 @@ function plain(mut t: schema.Tree): string {
     const record = syntax.sees(t, lex.LC) ? arm(t) : pairs.arm(t)
     spelling = "{" + String(ast.add(t, tag.TYPE_DECL, "", t.nodes[record].tok, [record])) + "}"
   } else if (syntax.kind(t) == tokenkind.STRING) {
-    let texts: string[] = [syntax.at(t, syntax.take(t))]
+    let texts: string[] = [syntax.text(t)]
+    syntax.take(t)
     while (syntax.sees(t, lex.OR) && (t.sites[t.cursor + 1] & 7) == tokenkind.STRING) {
       syntax.take(t)
-      texts.push(syntax.at(t, syntax.take(t)))
+      texts.push(syntax.text(t))
+      syntax.take(t)
     }
     spelling = typekey.labelled(texts)
   } else {
@@ -290,7 +292,8 @@ function plain(mut t: schema.Tree): string {
     }
     if (syntax.sees(t, lex.LB) && (t.sites[t.cursor + 1] & 7) == tokenkind.STRING) {
       t.cursor += 1
-      spelling = typekey.indexed(spelling, syntax.at(t, syntax.take(t)))
+      spelling = typekey.indexed(spelling, syntax.text(t))
+      syntax.take(t)
       syntax.want(t, lex.RB)
     }
   }
