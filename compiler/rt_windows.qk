@@ -570,9 +570,20 @@ const GET_EXIT_CODE = 78
 const PEEK_NAMED_PIPE = 79
 const LIMIT_JOB = 80
 const QUERY_JOB = 82
+const GET_FILE_INFORMATION = 57
+const SET_ENVIRONMENT_VARIABLE = 92
+const READ_SECURITY = 102
+const QUERY_TOKEN = 104
+const OPEN_TOKEN = 107
+const DUPLICATE_TOKEN = 108
+const SET_TOKEN = 109
+const CREATE_PROCESS_AS = 110
+const SET_LABEL = 111
+const LOW = 0x1000
+const MEDIUM = 0x2000
 
 function start(h: int, command: int, env: int, confined: int): int {
-  const shielded = confined == 0 ? shield(h) : -95
+  const shielded = shield(h)
   if (shielded < 0) {
     return shielded
   }
@@ -597,6 +608,16 @@ function start(h: int, command: int, env: int, confined: int): int {
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
   store(app + 2 * size + 16, 0)
+  const token = confined == 0 ? 0 : confine(h)
+  if (token < 0) {
+    return token
+  }
+  const shelter = token == 0 ? 0 : temp(h)
+  const before = shelter == 0 ? 0 : variable(h, literal("TEMP"))
+  const after = shelter == 0 ? 0 : variable(h, literal("TMP"))
+  if (shelter != 0) {
+    point(h, shelter, shelter)
+  }
   const process = rt_heap.alloc(h, 72)
   for (let at = 0; at < 72; at += 8) {
     store(process + at, at == 24 ? 0 : -1)
@@ -613,9 +634,17 @@ function start(h: int, command: int, env: int, confined: int): int {
     store(cell + 104, load(process + 64))
     store(cell + 112, load(process + 48))
     store(cell + 120, load(process + 56))
-    ok = (syscall(CREATE_PROCESS, app, line, 0, 0, 1, vars == 0 ? 0x8000004 : 0x8000404, vars, 0, cell + 24, cell + 128) & 0xffffffff) != 0
+    const flags = vars == 0 ? 0x8000004 : 0x8000404
+    const made = token == 0 ? syscall(CREATE_PROCESS, app, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, app, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128)
+    ok = (made & 0xffffffff) != 0
   }
   let failed = ok ? 0 : failure()
+  if (shelter != 0) {
+    point(h, before, after)
+  }
+  if (token != 0) {
+    close(token)
+  }
   if (ok) {
     store(process + 16, load(cell + 128))
     if ((syscall(ASSIGN_JOB, load(process + 32), load(process + 16), 0, 0, 0, 0) & 0xffffffff) == 0) {
@@ -634,6 +663,133 @@ function start(h: int, command: int, env: int, confined: int): int {
     return failed
   }
   return process
+}
+
+function confine(h: int): int {
+  const given = load(h + rt_secrets.STORE)
+  const home = rt_winstore.root(h)
+  if (shared(h, given) || shared(h, home)) {
+    return -31
+  }
+  const sealed = label(h, given, MEDIUM, 3)
+  const both = sealed < 0 ? sealed : label(h, home, MEDIUM, 3)
+  if (both < 0) {
+    return both
+  }
+  const kept = load(h + layout.WORKSPACE)
+  if (kept != 0 && load(kept) != 0) {
+    label(h, load(kept + rt_ospath.SPELLING), LOW, 1)
+  }
+  const closed = above(h)
+  return closed < 0 ? closed : low(h)
+}
+
+function above(h: int): int {
+  const info = rt_heap.alloc(h, 64)
+  if ((syscall(QUERY_TOKEN, -4, 25, info, 48, info + 56, 0) & 0xffffffff) != 0) {
+    return -5
+  }
+  const sd = rt_heap.alloc(h, 56)
+  store(sd, 0x80100001)
+  store(sd + 8, 24 << 32)
+  store(sd + 16, 0)
+  store(sd + 24, 0x1001c0002)
+  store(sd + 32, 0x700140011)
+  store(sd + 40, 0x1000000000000101)
+  store(sd + 48, load(load(info) + 8) & 0xffffffff)
+  return (syscall(rt_ospath.WRITE_ACL, -1, 0x10, sd, 0, 0, 0) & 0xffffffff) == 0 ? 0 : -5
+}
+
+function shared(h: int, folder: int): bool {
+  if (folder <= 0) {
+    return false
+  }
+  const state = rt_heap.alloc(h, 8192)
+  const info = rt_heap.alloc(h, 56)
+  let name = entry(folder + layout.TEXT, state)
+  while (name > 0) {
+    const path = rt_text.join(h, rt_text.join(h, folder, literal("\\")), rt_text.from(h, name, rt_bytes.strlen(name)))
+    const wide = widen(h, path + layout.TEXT)
+    const fd = wide == 0 ? -1 : syscall(CREATE_WIDE_FILE, wide, 0, 7, 0, 3, 0x2200000, 0)
+    const links = fd == -1 || (syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : load(info + 40) & 0xffffffff
+    if (fd != -1) {
+      close(fd)
+    }
+    if (load8(state + 608) != 4 && links > 1) {
+      syscall(FIND_CLOSE, load(state), 0, 0, 0, 0, 0)
+      return true
+    }
+    name = entry(folder + layout.TEXT, state)
+  }
+  return false
+}
+
+function label(h: int, path: int, level: int, mask: int): int {
+  const wide = path <= 0 ? 0 : widen(h, path + layout.TEXT)
+  if (wide == 0 || level == LOW && labelled(h, wide)) {
+    return 0
+  }
+  const list = rt_heap.alloc(h, 32)
+  store(list, 0x1001c0002)
+  store(list + 8, 0x140311 | mask << 32)
+  store(list + 16, 0x1000000000000101)
+  store(list + 24, level)
+  const error = syscall(SET_LABEL, wide, 1, 0x10, 0, 0, 0, list) & 0xffffffff
+  return error == 0 || error == 2 || error == 3 ? 0 : -error
+}
+
+function labelled(h: int, wide: int): bool {
+  const fd = syscall(CREATE_WIDE_FILE, wide, 0x20000, 7, 0, 3, 0x2000000, 0)
+  if (fd == -1) {
+    return false
+  }
+  const sd = rt_heap.alloc(h, 512)
+  const status = syscall(READ_SECURITY, fd, 0x10, sd, 504, sd + 504, 0) & 0xffffffff
+  close(fd)
+  const at = status == 0 ? load(sd + 12) & 0xffffffff : 0
+  return at != 0 && at < 472 && (load(sd + at + 4) & 0xffff) == 1 && (load(sd + at + 8) & 0xffff) == 0x0311 && (load(sd + at + 24) & 0xffffffff) == LOW
+}
+
+function temp(h: int): int {
+  const base = variable(h, literal("TEMP"))
+  if (base == 0) {
+    return 0
+  }
+  const folder = rt_text.join(h, base, literal("\\quicksilver-low"))
+  const wide = widen(h, folder + layout.TEXT)
+  if (wide == 0) {
+    return 0
+  }
+  syscall(CREATE_DIRECTORY, wide, 0, 0, 0, 0, 0)
+  return label(h, folder, LOW, 1) == 0 ? folder : 0
+}
+
+function point(h: int, temp: int, tmp: int) {
+  syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("TEMP") + layout.TEXT), temp == 0 ? 0 : widen(h, temp + layout.TEXT), 0, 0, 0, 0)
+  syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("TMP") + layout.TEXT), tmp == 0 ? 0 : widen(h, tmp + layout.TEXT), 0, 0, 0, 0)
+}
+
+function low(h: int): int {
+  const cell = rt_heap.alloc(h, 48)
+  if ((syscall(OPEN_TOKEN, -1, 0x8b, cell, 0, 0, 0) & 0xffffffff) == 0) {
+    return failure()
+  }
+  const made = syscall(DUPLICATE_TOKEN, load(cell), 0x2000000, 0, 2, 1, cell + 8) & 0xffffffff
+  const failed = made == 0 ? failure() : 0
+  close(load(cell))
+  if (failed != 0) {
+    return failed
+  }
+  store(cell + 16, cell + 32)
+  store(cell + 24, 0x20)
+  store(cell + 32, 0x1000000000000101)
+  store(cell + 40, LOW)
+  if ((syscall(SET_TOKEN, load(cell + 8), 25, cell + 16, 28, 0, 0) & 0xffffffff) == 0) {
+    const refused = failure()
+    close(load(cell + 8))
+    return refused
+  }
+  return load(cell + 8)
 }
 
 function shield(h: int): int {
