@@ -156,10 +156,41 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     } else {
       ilist.load(p, flag)
     }
+    const bits = op == "&" || op == "|" || op == "^"
+    const flipped = bits && inverted(p)
     emitexpr.value(t, b, p, right)
+    if (flipped || bits && inverted(p)) {
+      ilist.binary(p, flipped ? "~" + op : op + "~")
+      return
+    }
+    if (t.nodes[right].text == "&" && (op == "|" || op == "+") && turn(p, p.ops.length - 8)) {
+      return
+    }
     const absent = typekey.absent(t, lt) ? rt != typekey.NONE : typekey.absent(t, rt) && lt != typekey.NONE
     binary(t, p, op, absent ? t.nulls[typekey.STRING] : rt == typekey.NONE ? rt : rt == typekey.FLOAT && lt == typekey.INT ? rt : lt)
   }
+}
+
+function turn(mut p: schema.Piece, i: int): bool {
+  if (i < 0 || (p.ops[i + 7] & 127) != opcode.BINARY || ilist.text(p, p.ops[i + 7]) != "&") { return false }
+  const slot = p.ops[i] >> 32
+  if (!reachable.shape(p, i, slot, "<<", opcode.LOAD) || !reachable.shape(p, i + 3, slot, ">>", opcode.CONST)) { return false }
+  const n = ilist.value(p, p.ops[i + 1])
+  if (n < 1 || n > 63 || ilist.value(p, p.ops[i + 4]) != 64 - n || ilist.value(p, p.ops[i + 6]) != (1 << n) - 1) { return false }
+  while (p.ops.length > i + 3) { p.ops.pop() }
+  p.texts.pop()
+  p.texts.pop()
+  p.texts[p.texts.length - 1] = "rotl"
+  return true
+}
+
+function inverted(mut p: schema.Piece): bool {
+  const n = p.ops.length
+  if (n < 2 || (p.ops[n - 2] & 127) != opcode.CONST || ilist.value(p, p.ops[n - 2]) != -1 || (p.ops[n - 1] & 127) != opcode.BINARY || (p.ops[n - 1] >> 8 & 0xffffff) != p.texts.length - 1 || ilist.text(p, p.ops[n - 1]) != "^") { return false }
+  p.ops.pop()
+  p.ops.pop()
+  p.texts.pop()
+  return true
 }
 
 function identify(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, array: bool) {

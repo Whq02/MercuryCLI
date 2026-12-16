@@ -439,6 +439,30 @@ function binary(mut a: schema.Code, mut s: Stack, operator: string) {
     divide(a, s, operator == "%")
     return
   }
+  if (operator == "rotl") {
+    const n = take(a, s).n & 63
+    const r = own(a, s, take(a, s))
+    pair(a, 0x1c1, 0, r)
+    a.stage.push(n)
+    hold(s, r)
+    return
+  }
+  if (operator.length == 2 && (operator.charCodeAt(0) == 126 || operator.charCodeAt(1) == 126)) {
+    const head = operator.charCodeAt(0) == 126
+    const right = take(a, s)
+    const left = take(a, s)
+    const flipped = head ? left : right
+    s.cells.push(head ? right : left)
+    if (flipped.kind == IMM) {
+      s.cells.push(cell(IMM, flipped.n ^ -1))
+    } else {
+      const r = own(a, s, flipped)
+      pair(a, 0x1f7, 2, r)
+      hold(s, r)
+    }
+    binary(a, s, operator.slice(head ? 1 : 0, head ? 2 : 1))
+    return
+  }
   const cc = condition(operator)
   const digit = group(operator)
   if (cc < 0 && digit < 0) {

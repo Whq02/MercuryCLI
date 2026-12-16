@@ -667,6 +667,11 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
 function binary(mut a: schema.Code, mut s: Stack, operator: string) {
   const right = take(a, s, 0)
   const left = take(a, s, mask(right))
+  if (operator.length == 2 && (operator.charCodeAt(0) == 126 || operator.charCodeAt(1) == 126)) {
+    const head = operator.charCodeAt(0) == 126
+    flip(a, s, head ? right : left, head ? left : right, operator.slice(head ? 1 : 0, head ? 2 : 1))
+    return
+  }
   if ((left & 7) == NUMBER && (right & 7) == NUMBER && operator != "/" && operator != "%") {
     const n = amount(s, right)
     if ((operator != "<<" && operator != ">>") || (n >= 0 && n < 64)) {
@@ -687,6 +692,9 @@ function binary(mut a: schema.Code, mut s: Stack, operator: string) {
     case "&": logic(a, s, left, right, 0x8a000000, 0x92000000)
     case "|": logic(a, s, left, right, 0xaa000000, 0xb2000000)
     case "^": logic(a, s, left, right, 0xca000000, 0xd2000000)
+    case "rotl":
+      const r = value(a, s, left, 0)
+      result(a, s, r, r, 0x93c00000 | r << 16 | (64 - amount(s, right)) << 10 | r << 5)
     case "<<": shift(a, s, left, right, 0x9ac02000)
     case ">>": shift(a, s, left, right, 0x9ac02800)
     case "/": plain(a, s, left, right, 0x9ac00c00)
@@ -840,7 +848,19 @@ function logic(mut a: schema.Code, mut s: Stack, left: int, right: int, op: int,
     logic(a, s, right, left, op, immediate)
   } else {
     const m = (right & 7) == NUMBER ? bitmask(amount(s, right)) : -1
-    if (m >= 0) { single(a, s, left, immediate | m, 5) } else { plain(a, s, left, right, op) }
+    if (m >= 0) { single(a, s, left, immediate | m, 5) }
+    else if (op == 0xca000000 && (right & 7) == NUMBER && amount(s, right) == -1) { single(a, s, left, 0xaa2003e0, 16) }
+    else { plain(a, s, left, right, op) }
+  }
+}
+
+function flip(mut a: schema.Code, mut s: Stack, kept: int, flipped: int, operator: string) {
+  if ((flipped & 7) == NUMBER) {
+    hold(s, kept)
+    hold(s, number(s, amount(s, flipped) ^ -1))
+    binary(a, s, operator)
+  } else {
+    plain(a, s, kept, flipped, operator == "&" ? 0x8a200000 : operator == "|" ? 0xaa200000 : 0xca200000)
   }
 }
 
