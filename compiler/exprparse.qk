@@ -3,6 +3,7 @@ function expr(mut t: schema.Tree): int {
 }
 
 function climb(mut t: schema.Tree, floor: int): int {
+  const start = t.cursor
   let left = prefix(t)
   let op = ahead(t)
   let level = strength(op)
@@ -22,7 +23,10 @@ function climb(mut t: schema.Tree, floor: int): int {
         }
         family = kind
       }
-      const right = climb(t, kind)
+      if (op == "**" && t.tokens[start].text == "-") {
+        diag.bad(t, tok, "write (-a) ** b or -(a ** b): a minus before ** needs parentheses")
+      }
+      const right = climb(t, op == "**" ? kind - 1 : kind)
       left = ast.makeBinary(t, tok, plain(op), left, right)
     }
     op = ahead(t)
@@ -141,6 +145,8 @@ function strength(op: string): int {
     case "/":
     case "%":
       return 11
+    case "**":
+      return 12
   }
   return 0
 }

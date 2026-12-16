@@ -106,7 +106,7 @@ function main(args: string[]): int uses files, screen {
 
 ### Expressions
 
-- `+ - * / %` on `int`. `/` drops the remainder. `& | ^ << >>`. `+` joins strings.
+- `+ - * / % **` on `int`. `/` drops the remainder. `a ** b` multiplies `a` by itself `b` times, wrapping as `*` does; a negative `b` drops the fraction as `/` does. `**` binds tighter than `*` and groups from the right, and a minus on its left takes parentheses: `(-2) ** 3`. `& | ^ << >>`. `+` joins strings.
 - `== != < <= > >=` on `int` and `string`. `==` and `!=` also on `bool` and `null`.
 - `&& || !`, `c ? a : b`, calls, `x.field`, `xs[i]`.
 - `x?.field` is `null` when `x` is, and chains as `x?.a?.b`. `a ?? b` is `a` unless it is `null`, and only then runs `b`; next to `&&` or `||` it takes parentheses. `==` and `!=` also take a `string | null`.

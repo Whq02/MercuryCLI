@@ -85,3 +85,23 @@ function remain(left: int, right: int): int {
   }
   return left % right
 }
+
+function power(base: int, exponent: int): int {
+  if (exponent < 0) {
+    if (base == 0) {
+      return rt_fail.stop(3)
+    }
+    return base == 1 || base == -1 && (exponent & 1) == 0 ? 1 : base == -1 ? -1 : 0
+  }
+  let result = 1
+  let factor = base
+  let rest = exponent
+  while (rest > 0) {
+    if ((rest & 1) == 1) {
+      result = result * factor
+    }
+    factor = factor * factor
+    rest = rest >> 1
+  }
+  return result
+}

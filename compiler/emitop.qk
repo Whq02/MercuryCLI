@@ -69,6 +69,8 @@ function binary(mut p: schema.Piece, op: string, ty: string) {
     ilist.call(p, "rt_num.divide", 2)
   } else if (op == "%" && !p.name.startsWith("rt_")) {
     ilist.call(p, "rt_num.remain", 2)
+  } else if (op == "**") {
+    ilist.call(p, "rt_num.power", 2)
   } else {
     ilist.binary(p, op)
   }
