@@ -1,0 +1,742 @@
+type Span = { text: string, strong: bool, emphasis: bool, strike: bool, code: bool, link: string, image: bool }
+
+type Parse = { text: string, end: int, start: int, kinds: int[], ats: int[], ends: int[], values: int[], marks: int[], counts: int[], flags: int[], prevs: int[], nexts: int[], opened: int[], closed: int[], openers: int[], bottoms: int[], dead: int, urls: string[], last: int, runs: Map<int, int>, counted: bool }
+
+type Out = { text: string, spans: Span[], pieces: string[], from: int, to: int, shape: int, id: int, href: string, em: int, strong: int, strike: int, depth: int, link: int, url: string, image: bool, shown: bool }
+
+const ESCAPE = 1
+const CODE = 2
+const ENTITY = 3
+const DELIMITER = 4
+const OPEN = 5
+const CLOSE = 6
+const AUTOLINK = 7
+const WEB = 8
+const BREAK = 9
+
+const BLANK = 0
+const MARK = 1
+const WORD = 2
+
+const OPENS = 1
+const CLOSES = 2
+const TWO = 0x100000000
+
+function spans(text: string): Span[] {
+  return render(parse(text))
+}
+
+function parse(text: string): Parse {
+  let end = text.length
+  while (end > 0 && blank(text.charCodeAt(end - 1))) end -= 1
+  let i = 0
+  while (i < end && blank(text.charCodeAt(i))) i += 1
+  let p: Parse = { text: text, end: end, start: i, kinds: [], ats: [], ends: [], values: [], marks: [0], counts: [0], flags: [0], prevs: [-1], nexts: [-1], opened: [0], closed: [0], openers: [], bottoms: [], dead: 0, urls: [], last: 0, runs: new Map(), counted: false }
+  while (i < end) {
+    switch (text.charCodeAt(i)) {
+      case 92: i = escape(p, i)
+      case 96: i = code(p, i)
+      case 42:
+      case 95:
+      case 126: i = delimiter(p, i)
+      case 91: i = bracket(p, i, 1)
+      case 33:
+        if (i + 1 < end && text.charCodeAt(i + 1) == 91) {
+          i = bracket(p, i, 2)
+        } else i += 1
+      case 93: i = close(p, i)
+      case 60: i = angle(p, i)
+      case 38: i = entity(p, i)
+      case 10:
+      case 13: i = lineEnd(p, i)
+      case 104:
+      case 119: i = web(p, i)
+      default:
+        i += 1
+    }
+  }
+  emphasis(p, 0)
+  return p
+}
+
+function add(mut p: Parse, kind: int, at: int, end: int, value: int): int {
+  p.kinds.push(kind)
+  p.ats.push(at)
+  p.ends.push(end)
+  p.values.push(value)
+  p.start = end
+  return p.kinds.length - 1
+}
+
+function escape(mut p: Parse, i: int): int {
+  if (i + 1 >= p.end) return i + 1
+  const c = p.text.charCodeAt(i + 1)
+  if (c == 10 || c == 13) return lineBreak(p, i, i + 1)
+  if (punctuation(c)) {
+    add(p, ESCAPE, i, i + 2, 0)
+    return i + 2
+  }
+  return i + 1
+}
+
+function lineEnd(mut p: Parse, i: int): int {
+  let from = i
+  while (from > p.start && space(p.text.charCodeAt(from - 1))) from -= 1
+  return lineBreak(p, from, i)
+}
+
+function lineBreak(mut p: Parse, from: int, i: int): int {
+  const s = p.text
+  let j = i + 1
+  if (s.charCodeAt(i) == 13 && j < p.end && s.charCodeAt(j) == 10) j += 1
+  while (j < p.end && space(s.charCodeAt(j))) j += 1
+  add(p, BREAK, from, j, 0)
+  return j
+}
+
+function code(mut p: Parse, i: int): int {
+  const s = p.text
+  let j = i
+  while (j < p.end && s.charCodeAt(j) == 96) j += 1
+  if (!p.counted) count(p)
+  const last = p.runs.get(j - i)
+  if (last == null) return j
+  if (last < j) return j
+  let k = j
+  while (k < p.end) {
+    if (s.charCodeAt(k) == 96) {
+      let m = k
+      while (m < p.end && s.charCodeAt(m) == 96) m += 1
+      if (m - k == j - i) {
+        add(p, CODE, i, m, j - i)
+        return m
+      }
+      k = m
+    } else k += 1
+  }
+  return j
+}
+
+function count(mut p: Parse) {
+  const s = p.text
+  let k = 0
+  while (k < p.end) {
+    if (s.charCodeAt(k) == 96) {
+      let m = k
+      while (m < p.end && s.charCodeAt(m) == 96) m += 1
+      p.runs.set(m - k, k)
+      k = m
+    } else k += 1
+  }
+  p.counted = true
+}
+
+function delimiter(mut p: Parse, i: int): int {
+  const s = p.text
+  const c = s.charCodeAt(i)
+  let j = i
+  while (j < p.end && s.charCodeAt(j) == c) j += 1
+  if (c == 126 && j - i != 2) return j
+  const a = kind(before(s, i))
+  const b = j < p.end ? kind(after(s, j)) : BLANK
+  const left = b != BLANK && (b != MARK || a != WORD)
+  const right = a != BLANK && (a != MARK || b != WORD)
+  const opens = c == 95 ? left && (!right || a == MARK) : left
+  const closes = c == 95 ? right && (!left || b == MARK) : right
+  if (!opens && !closes) return j
+  const d = p.marks.length
+  add(p, DELIMITER, i, j, d)
+  p.marks.push(c + 256 * (j - i))
+  p.counts.push(j - i)
+  p.flags.push((opens ? OPENS : 0) + (closes ? CLOSES : 0))
+  p.prevs.push(p.last)
+  p.nexts.push(-1)
+  p.opened.push(0)
+  p.closed.push(0)
+  p.nexts[p.last] = d
+  p.last = d
+  return j
+}
+
+function before(s: string, i: int): int {
+  if (i == 0) return -1
+  const c = s.charCodeAt(i - 1)
+  return c < 128 ? c : utf8.point(s, utf8.previous(s, i))
+}
+
+function after(s: string, j: int): int {
+  const c = s.charCodeAt(j)
+  return c < 128 ? c : utf8.point(s, j)
+}
+
+function bracket(mut p: Parse, i: int, n: int): int {
+  p.openers.push(add(p, OPEN, i, i + n, -1))
+  p.bottoms.push(p.last)
+  return i + n
+}
+
+function close(mut p: Parse, i: int): int {
+  const n = p.openers.length - 1
+  if (n < 0) return i + 1
+  const node = p.openers[n]
+  const bottom = p.bottoms[n]
+  p.openers.pop()
+  p.bottoms.pop()
+  const image = p.ends[node] - p.ats[node] == 2
+  const live = image || n >= p.dead
+  if (p.dead > n) p.dead = n
+  if (!live) return i + 1
+  const end = target(p, i + 1)
+  if (end < 0) return i + 1
+  p.values[node] = p.urls.length - 1
+  add(p, CLOSE, i, end, 0)
+  emphasis(p, bottom)
+  if (!image) p.dead = n
+  return end
+}
+
+function target(mut p: Parse, i: int): int {
+  const s = p.text
+  if (i >= p.end || s.charCodeAt(i) != 40) return -1
+  let j = gap(p, i + 1)
+  const from = j < p.end && s.charCodeAt(j) == 60 ? j + 1 : j
+  let to = from
+  if (from > j) {
+    while (to < p.end && s.charCodeAt(to) != 62) {
+      const c = s.charCodeAt(to)
+      if (c == 10 || c == 13 || c == 60) return -1
+      to += escaped(s, to, p.end) ? 2 : 1
+    }
+    if (to >= p.end) return -1
+    j = to + 1
+  } else {
+    let depth = 0
+    while (to < p.end) {
+      const c = s.charCodeAt(to)
+      if (escaped(s, to, p.end)) {
+        to += 1
+      } else if (c == 40) {
+        depth += 1
+        if (depth > 32) return -1
+      } else if (c == 41) {
+        if (depth == 0) break
+        depth -= 1
+      } else if (c <= 32 || c == 127) {
+        break
+      }
+      to += 1
+    }
+    if (depth > 0) return -1
+    j = to
+  }
+  let k = gap(p, j)
+  if (k > j && k < p.end) {
+    const q = s.charCodeAt(k)
+    if (q == 34 || q == 39 || q == 40) {
+      const shut = q == 40 ? 41 : q
+      k += 1
+      while (k < p.end && s.charCodeAt(k) != shut) {
+        if (q == 40 && s.charCodeAt(k) == 40) return -1
+        k += escaped(s, k, p.end) ? 2 : 1
+      }
+      if (k >= p.end) return -1
+      k = gap(p, k + 1)
+    }
+  }
+  if (k >= p.end || s.charCodeAt(k) != 41) return -1
+  p.urls.push(unescape(s, from, to))
+  return k + 1
+}
+
+function gap(p: Parse, at: int): int {
+  const s = p.text
+  let k = at
+  while (k < p.end && space(s.charCodeAt(k))) k += 1
+  if (k < p.end && (s.charCodeAt(k) == 10 || s.charCodeAt(k) == 13)) {
+    k += s.charCodeAt(k) == 13 && k + 1 < p.end && s.charCodeAt(k + 1) == 10 ? 2 : 1
+    while (k < p.end && space(s.charCodeAt(k))) k += 1
+  }
+  return k
+}
+
+function escaped(s: string, k: int, end: int): bool {
+  return s.charCodeAt(k) == 92 && k + 1 < end && punctuation(s.charCodeAt(k + 1))
+}
+
+function unescape(s: string, from: int, to: int): string {
+  let parts: string[] = []
+  let run = from
+  let k = from
+  while (k < to) {
+    const end = s.charCodeAt(k) == 38 ? reference(s, k, to) : -1
+    if (escaped(s, k, to)) {
+      parts.push(s.slice(run, k))
+      run = k + 1
+      k += 2
+    } else if (end > 0) {
+      parts.push(s.slice(run, k))
+      parts.push(character(s, k, end))
+      run = end
+      k = end
+    } else k += 1
+  }
+  if (run == from) return s.slice(from, to)
+  parts.push(s.slice(run, to))
+  return parts.join("")
+}
+
+function angle(mut p: Parse, i: int): int {
+  const uri = scheme(p, i + 1)
+  if (uri > 0) {
+    add(p, AUTOLINK, i, uri, 0)
+    return uri
+  }
+  const mail = address(p, i + 1)
+  if (mail > 0) {
+    add(p, AUTOLINK, i, mail, 1)
+    return mail
+  }
+  return i + 1
+}
+
+function scheme(p: Parse, i: int): int {
+  const s = p.text
+  if (i >= p.end || !letter(s.charCodeAt(i))) return -1
+  let k = i + 1
+  while (k < p.end && (alphanumeric(s.charCodeAt(k)) || s.charCodeAt(k) == 43 || s.charCodeAt(k) == 45 || s.charCodeAt(k) == 46)) k += 1
+  if (k - i < 2 || k - i > 32 || k >= p.end || s.charCodeAt(k) != 58) return -1
+  k += 1
+  while (k < p.end) {
+    const c = s.charCodeAt(k)
+    if (c == 62) return k + 1
+    if (c <= 32 || c == 60 || c == 127) return -1
+    k += 1
+  }
+  return -1
+}
+
+function address(p: Parse, i: int): int {
+  const s = p.text
+  let k = i
+  while (k < p.end && local(s.charCodeAt(k))) k += 1
+  if (k == i || k >= p.end || s.charCodeAt(k) != 64) return -1
+  k += 1
+  let label = k
+  while (k < p.end) {
+    const c = s.charCodeAt(k)
+    if (alphanumeric(c) || c == 45) {
+      k += 1
+    } else if ((c == 46 || c == 62) && k > label && k - label <= 63 && s.charCodeAt(label) != 45 && s.charCodeAt(k - 1) != 45) {
+      if (c == 62) return k + 1
+      k += 1
+      label = k
+    } else return -1
+  }
+  return -1
+}
+
+function entity(mut p: Parse, i: int): int {
+  const end = reference(p.text, i, p.end)
+  if (end < 0) return i + 1
+  add(p, ENTITY, i, end, 0)
+  return end
+}
+
+function reference(s: string, i: int, limit: int): int {
+  let k = i + 1
+  if (k < limit && s.charCodeAt(k) == 35) {
+    k += 1
+    const hex = k < limit && (s.charCodeAt(k) | 32) == 120
+    if (hex) k += 1
+    const first = k
+    let value = 0
+    while (k < limit && k - first < 8 && digit(s.charCodeAt(k), hex) >= 0) {
+      value = value * (hex ? 16 : 10) + digit(s.charCodeAt(k), hex)
+      k += 1
+    }
+    if (k == first || k - first > (hex ? 6 : 7) || k >= limit || s.charCodeAt(k) != 59 || (value > 0 && value < 32) || (value >= 127 && value < 160)) return -1
+    return k + 1
+  }
+  while (k < limit && k - i <= 32 && alphanumeric(s.charCodeAt(k))) k += 1
+  if (k >= limit || s.charCodeAt(k) != 59 || k - i < 3) return -1
+  return named(s.slice(i + 1, k)).length > 0 ? k + 1 : -1
+}
+
+function character(s: string, at: int, end: int): string {
+  if (s.charCodeAt(at + 1) != 35) return named(s.slice(at + 1, end - 1))
+  const hex = (s.charCodeAt(at + 2) | 32) == 120
+  let value = 0
+  for (let k = hex ? at + 3 : at + 2; k < end - 1; k += 1) value = value * (hex ? 16 : 10) + digit(s.charCodeAt(k), hex)
+  try {
+    return utf8.char(value == 0 ? 0xfffd : value)
+  } catch (e: utf8.BadScalar) {
+    return "\ufffd"
+  }
+}
+
+function named(name: string): string {
+  switch (name) {
+    case "amp": return "&"
+    case "lt": return "<"
+    case "gt": return ">"
+    case "quot": return "\""
+    case "apos": return "'"
+    case "nbsp": return "\u00a0"
+    case "copy": return "\u00a9"
+    case "reg": return "\u00ae"
+    case "trade": return "\u2122"
+    case "deg": return "\u00b0"
+    case "plusmn": return "\u00b1"
+    case "times": return "\u00d7"
+    case "divide": return "\u00f7"
+    case "middot": return "\u00b7"
+    case "bull": return "\u2022"
+    case "hellip": return "\u2026"
+    case "ndash": return "\u2013"
+    case "mdash": return "\u2014"
+    case "lsquo": return "\u2018"
+    case "rsquo": return "\u2019"
+    case "ldquo": return "\u201c"
+    case "rdquo": return "\u201d"
+    case "laquo": return "\u00ab"
+    case "raquo": return "\u00bb"
+    case "larr": return "\u2190"
+    case "uarr": return "\u2191"
+    case "rarr": return "\u2192"
+    case "darr": return "\u2193"
+    case "harr": return "\u2194"
+    case "ne": return "\u2260"
+    case "le": return "\u2264"
+    case "ge": return "\u2265"
+    case "euro": return "\u20ac"
+    case "pound": return "\u00a3"
+    case "sect":
+      return "\u00a7"
+  }
+  return ""
+}
+
+function web(mut p: Parse, i: int): int {
+  const s = p.text
+  if (p.openers.length > 0 || (i > 0 && !opening(s.charCodeAt(i - 1)))) return i + 1
+  let k = -1
+  if (s.charCodeAt(i) == 119) {
+    if (i + 4 < p.end && s.charCodeAt(i + 1) == 119 && s.charCodeAt(i + 2) == 119 && s.charCodeAt(i + 3) == 46) k = i
+  } else if (i + 7 < p.end && s.charCodeAt(i + 1) == 116 && s.charCodeAt(i + 2) == 116 && s.charCodeAt(i + 3) == 112) {
+    const j = s.charCodeAt(i + 4) == 115 ? i + 5 : i + 4
+    if (j + 3 < p.end && s.charCodeAt(j) == 58 && s.charCodeAt(j + 1) == 47 && s.charCodeAt(j + 2) == 47) k = j + 3
+  }
+  const host = k == i ? k + 4 : k
+  if (k < 0 || !alphanumeric(s.charCodeAt(host)) || !domain(s, k, p.end)) return i + 1
+  let e = host
+  while (e < p.end && s.charCodeAt(e) > 32 && s.charCodeAt(e) != 60) e += 1
+  e = trim(s, i, e)
+  if (e <= host) return i + 1
+  add(p, WEB, i, e, k == i ? 1 : 0)
+  return e
+}
+
+function domain(s: string, k: int, end: int): bool {
+  let last = 0
+  let prior = 0
+  let j = k
+  while (j < end) {
+    const c = s.charCodeAt(j)
+    if (c == 95) {
+      last += 1
+    } else if (c == 46) {
+      prior = last
+      last = 0
+    } else if (!alphanumeric(c) && c != 45) {
+      break
+    }
+    j += 1
+    if (j - k > 255) return false
+  }
+  return prior == 0 && last == 0
+}
+
+function trim(s: string, from: int, to: int): int {
+  let open = 0
+  let shut = 0
+  for (let k = from; k < to; k += 1) {
+    if (s.charCodeAt(k) == 40) {
+      open += 1
+    } else if (s.charCodeAt(k) == 41) {
+      shut += 1
+    }
+  }
+  let e = to
+  while (e > from) {
+    const c = s.charCodeAt(e - 1)
+    if (c == 63 || c == 33 || c == 46 || c == 44 || c == 58 || c == 42 || c == 95 || c == 126 || c == 39 || c == 34) {
+      e -= 1
+    } else if (c == 59) {
+      let k = e - 2
+      while (k > from && letter(s.charCodeAt(k))) k -= 1
+      e = k < e - 2 && s.charCodeAt(k) == 38 ? k : e - 1
+    } else if (c == 41 && shut > open) {
+      shut -= 1
+      e -= 1
+    } else return e
+  }
+  return e
+}
+
+function emphasis(mut p: Parse, bottom: int) {
+  let c = p.nexts[bottom]
+  if (c < 0) return
+  let floors = [bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom, bottom]
+  while (c >= 0) {
+    const flags = p.flags[c]
+    if ((flags & CLOSES) == 0) {
+      c = p.nexts[c]
+    } else {
+      const mark = p.marks[c] & 255
+      const slot = (mark == 42 ? 0 : mark == 95 ? 6 : 12) + ((flags & OPENS) != 0 ? 3 : 0) + (p.marks[c] >> 8) % 3
+      let o = p.prevs[c]
+      while (o > floors[slot] && !mates(p, o, c)) o = p.prevs[o]
+      if (o > floors[slot]) {
+        join(p, o, c)
+        if (p.counts[c] == 0) c = unlink(p, c)
+      } else {
+        floors[slot] = p.prevs[c]
+        c = (flags & OPENS) != 0 ? p.nexts[c] : unlink(p, c)
+      }
+    }
+  }
+  p.nexts[bottom] = -1
+  p.last = bottom
+}
+
+function mates(p: Parse, o: int, c: int): bool {
+  const mark = p.marks[c] & 255
+  if ((p.flags[o] & OPENS) == 0 || (p.marks[o] & 255) != mark) return false
+  const a = p.marks[o] >> 8
+  const b = p.marks[c] >> 8
+  return mark == 126 || !(((p.flags[o] & CLOSES) != 0 || (p.flags[c] & OPENS) != 0) && (a + b) % 3 == 0 && (a % 3 != 0 || b % 3 != 0))
+}
+
+function join(mut p: Parse, o: int, c: int) {
+  const two = (p.marks[c] & 255) == 126 || (p.counts[c] >= 2 && p.counts[o] >= 2)
+  p.counts[o] -= two ? 2 : 1
+  p.counts[c] -= two ? 2 : 1
+  p.opened[o] += two ? TWO : 1
+  p.closed[c] += two ? TWO : 1
+  p.nexts[o] = c
+  p.prevs[c] = o
+  if (p.counts[o] == 0) unlink(p, o)
+}
+
+function unlink(mut p: Parse, e: int): int {
+  const a = p.prevs[e]
+  const b = p.nexts[e]
+  p.nexts[a] = b
+  if (b >= 0) {
+    p.prevs[b] = a
+  } else p.last = a
+  return b
+}
+
+function render(p: Parse): Span[] {
+  let o: Out = { text: p.text, spans: [], pieces: [], from: 0, to: 0, shape: 0, id: -1, href: "", em: 0, strong: 0, strike: 0, depth: 0, link: -1, url: "", image: false, shown: false }
+  const newline = "\n"
+  let at = 0
+  while (at < p.end && blank(p.text.charCodeAt(at))) at += 1
+  for (let k = 0; k < p.kinds.length; k += 1) {
+    const from = p.ats[k]
+    const to = p.ends[k]
+    const value = p.values[k]
+    range(o, at, from, false)
+    at = to
+    switch (p.kinds[k]) {
+      case ESCAPE: range(o, from + 1, to, false)
+      case CODE: verbatim(o, from + value, to - value)
+      case ENTITY: piece(o, character(p.text, from, to), false)
+      case DELIMITER:
+        const shut = p.closed[value]
+        const open = p.opened[value]
+        const tilde = (p.marks[value] & 255) == 126
+        o.strike -= tilde ? shut / TWO : 0
+        o.em -= tilde ? 0 : shut % TWO
+        o.strong -= tilde ? 0 : shut / TWO
+        range(o, from + shut % TWO + 2 * (shut / TWO), to - open % TWO - 2 * (open / TWO), false)
+        o.strike += tilde ? open / TWO : 0
+        o.em += tilde ? 0 : open % TWO
+        o.strong += tilde ? 0 : open / TWO
+      case OPEN:
+        if (value < 0) {
+          range(o, from, to, false)
+        } else enter(o, k, p.urls[value], to - from == 2)
+      case CLOSE: leave(o)
+      case AUTOLINK:
+        const address = p.text.slice(from + 1, to - 1)
+        alone(o, k, from + 1, to - 1, value == 1 ? "mailto:" + address : address)
+      case WEB:
+        const location = p.text.slice(from, to)
+        alone(o, k, from, to, value == 1 ? "http://" + location : location)
+      case BREAK: piece(o, newline, false)
+    }
+  }
+  range(o, at, p.end, false)
+  settle(o)
+  return o.spans
+}
+
+function enter(mut o: Out, id: int, url: string, image: bool) {
+  if (o.depth == 0) {
+    o.link = id
+    o.url = url
+    o.image = image
+    o.shown = false
+  }
+  o.depth += 1
+}
+
+function leave(mut o: Out) {
+  o.depth -= 1
+  if (o.depth == 0) {
+    if (!o.shown && o.url.length > 0) piece(o, o.url, false)
+    o.link = -1
+    o.url = ""
+    o.image = false
+  }
+}
+
+function alone(mut o: Out, id: int, from: int, to: int, url: string) {
+  if (o.depth > 0) {
+    range(o, from, to, false)
+  } else {
+    o.link = id
+    o.url = url
+    range(o, from, to, false)
+    o.link = -1
+    o.url = ""
+  }
+}
+
+function verbatim(mut o: Out, from: int, to: int) {
+  const s = o.text
+  let parts: string[] = []
+  let run = from
+  let k = from
+  while (k < to) {
+    const c = s.charCodeAt(k)
+    if (c == 10 || c == 13) {
+      parts.push(s.slice(run, k))
+      parts.push(" ")
+      k += c == 13 && k + 1 < to && s.charCodeAt(k + 1) == 10 ? 2 : 1
+      run = k
+    } else k += 1
+  }
+  if (parts.length == 0) {
+    const strip = to - from >= 2 && s.charCodeAt(from) == 32 && s.charCodeAt(to - 1) == 32 && !spaces(s, from, to)
+    range(o, strip ? from + 1 : from, strip ? to - 1 : to, true)
+    return
+  }
+  parts.push(s.slice(run, to))
+  const text = parts.join("")
+  const strip = text.length >= 2 && text.charCodeAt(0) == 32 && text.charCodeAt(text.length - 1) == 32 && !spaces(text, 0, text.length)
+  piece(o, strip ? text.slice(1, text.length - 1) : text, true)
+}
+
+function spaces(s: string, from: int, to: int): bool {
+  for (let k = from; k < to; k += 1) {
+    if (s.charCodeAt(k) != 32) return false
+  }
+  return true
+}
+
+function look(mut o: Out, code: bool) {
+  const shape = (o.strong > 0 ? 1 : 0) + (o.em > 0 ? 2 : 0) + (o.strike > 0 ? 4 : 0) + (code ? 8 : 0) + (o.image ? 16 : 0)
+  if (shape != o.shape || o.link != o.id) {
+    settle(o)
+    o.shape = shape
+    o.id = o.link
+    o.href = o.url
+  }
+  if (o.depth > 0) o.shown = true
+}
+
+function range(mut o: Out, from: int, to: int, code: bool) {
+  if (to <= from) return
+  look(o, code)
+  if (from != o.to) {
+    gather(o)
+    o.from = from
+  }
+  o.to = to
+}
+
+function piece(mut o: Out, text: string, code: bool) {
+  if (text.length == 0) return
+  look(o, code)
+  gather(o)
+  o.pieces.push(text)
+}
+
+function gather(mut o: Out) {
+  if (o.to > o.from) o.pieces.push(o.text.slice(o.from, o.to))
+  o.from = o.to
+}
+
+function settle(mut o: Out) {
+  if (o.pieces.length == 0) {
+    if (o.to > o.from) emit(o, o.text.slice(o.from, o.to))
+    o.from = o.to
+    return
+  }
+  gather(o)
+  emit(o, o.pieces.length == 1 ? o.pieces[0] : o.pieces.join(""))
+  o.pieces = []
+}
+
+function emit(mut o: Out, text: string) {
+  o.spans.push({ text: text, strong: (o.shape & 1) != 0, emphasis: (o.shape & 2) != 0, strike: (o.shape & 4) != 0, code: (o.shape & 8) != 0, link: o.href, image: (o.shape & 16) != 0 })
+}
+
+function kind(c: int): int {
+  if (c < 0 || c == 32 || c == 9 || c == 10 || c == 12 || c == 13) return BLANK
+  if (c < 128) return punctuation(c) ? MARK : WORD
+  if (c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x202f || c == 0x205f || c == 0x3000) return BLANK
+  return symbol(c) ? MARK : WORD
+}
+
+function symbol(c: int): bool {
+  if (c < 0x2000) return (c >= 0xa1 && c <= 0xa9) || c == 0xab || c == 0xac || (c >= 0xae && c <= 0xb1) || c == 0xb4 || (c >= 0xb6 && c <= 0xb8) || c == 0xbb || c == 0xbf || c == 0xd7 || c == 0xf7
+  if (c < 0x3000) return (c >= 0x2010 && c <= 0x2027) || (c >= 0x2030 && c <= 0x205e) || (c >= 0x207a && c <= 0x207e) || (c >= 0x208a && c <= 0x208e) || (c >= 0x20a0 && c <= 0x20c0) || (c >= 0x2190 && c <= 0x2775) || (c >= 0x2794 && c <= 0x2bff) || (c >= 0x2e00 && c <= 0x2e7f)
+  return (c >= 0x3001 && c <= 0x3004) || (c >= 0x3008 && c <= 0x3020) || c == 0x3030 || (c >= 0xfe10 && c <= 0xfe19) || (c >= 0xfe30 && c <= 0xfe6b) || (c >= 0xff01 && c <= 0xff0f) || (c >= 0xff1a && c <= 0xff20) || (c >= 0xff3b && c <= 0xff40) || (c >= 0xff5b && c <= 0xff65) || (c >= 0xffe0 && c <= 0xffee) || c == 0xfffd || (c >= 0x1f000 && c <= 0x1fbff)
+}
+
+function punctuation(c: int): bool {
+  return (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126)
+}
+
+function letter(c: int): bool {
+  return (c | 32) >= 97 && (c | 32) <= 122
+}
+
+function alphanumeric(c: int): bool {
+  return letter(c) || (c >= 48 && c <= 57)
+}
+
+function digit(c: int, hex: bool): int {
+  if (c >= 48 && c <= 57) return c - 48
+  return hex && (c | 32) >= 97 && (c | 32) <= 102 ? (c | 32) - 87 : -1
+}
+
+function local(c: int): bool {
+  return alphanumeric(c) || c == 33 || (c >= 35 && c <= 39) || c == 42 || c == 43 || c == 45 || c == 46 || c == 47 || c == 61 || c == 63 || (c >= 94 && c <= 96) || (c >= 123 && c <= 126)
+}
+
+function opening(c: int): bool {
+  return c == 32 || c == 9 || c == 10 || c == 13 || c == 42 || c == 95 || c == 126 || c == 40
+}
+
+function blank(c: int): bool {
+  return c == 32 || c == 9 || c == 10 || c == 13
+}
+
+function space(c: int): bool {
+  return c == 32 || c == 9
+}
