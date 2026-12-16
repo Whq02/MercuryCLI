@@ -1,26 +1,43 @@
 type Curve = { p: int[], n: int[], b: int[], gx: int[], gy: int[] }
 
-type Field = { m: int[], factor: int, exponent: int[] }
+type Field = {
+  size: int,
+  words: int,
+  factor: int,
+  exponent: int[],
+  excess: int[],
+  m0: int,
+  m1: int,
+  m2: int,
+  m3: int,
+  m4: int,
+  m5: int,
+  m6: int,
+  m7: int,
+  m8: int,
+  m9: int,
+  m10: int,
+  m11: int,
+  m12: int,
+  m13: int
+}
 
-const MASK = 0x7fffffff
-const UNIT = 1
-const ONE = 2
-const R2 = 3
-const B = 4
-const XX = 5
-const YY = 6
-const ZZ = 7
-const XY = 8
-const XZ = 9
-const YZ = 10
-const LOW = 11
-const HIGH = 12
-const U = 13
-const V = 14
-const TEMP = 15
-const ACC = 16
-const PICK = 19
-const TABLE = 22
+const MASK = 0x1fffffff
+const UNIT = 0
+const ONE = 1
+const R2 = 2
+const B = 3
+const T0 = 4
+const T1 = 5
+const T2 = 6
+const T3 = 7
+const T4 = 8
+const T5 = 9
+const T6 = 10
+const T7 = 11
+const ACC = 12
+const PICK = 15
+const TABLE = 18
 
 function curve(): Curve {
   return {
@@ -52,7 +69,7 @@ function inRange(value: int[], limit: int[], minimum: int): bool {
 }
 
 function normalized(m: int[]): bool {
-  if ((m.length != 32 && m.length != 48) || m[0] < 128 || (m[m.length - 1] & 1) == 0) {
+  if ((m.length != 32 && m.length != 48) || (m[0] & m[1] & m[2] & m[3]) != 255 || (m[m.length - 1] & 1) == 0) {
     return false
   }
   let bits = 0
@@ -91,10 +108,10 @@ function unpack(bytes: int[]): int[] {
   for (let i = bytes.length - 1; i >= 0; i -= 1) {
     part = part | (bytes[i] << bits)
     bits += 8
-    if (bits >= 31) {
+    if (bits >= 29) {
       out.push(part & MASK)
-      part = part >> 31
-      bits -= 31
+      part = part >> 29
+      bits -= 29
     }
   }
   if (bits != 0) {
@@ -104,7 +121,7 @@ function unpack(bytes: int[]): int[] {
 }
 
 function field(modulus: int[]): Field {
-  const m = unpack(modulus)
+  let m = unpack(modulus)
   let inv = 1
   for (let j = 0; j < 5; j += 1) {
     inv = (inv * (2 - inv * m[0])) & MASK
@@ -116,116 +133,111 @@ function field(modulus: int[]): Field {
     exponent[i] = borrow & 255
     borrow = borrow >> 8
   }
-  return { m, factor: (-inv) & MASK, exponent }
-}
-
-function correct(mut w: int[], f: Field, at: int, mask: int) {
-  let c = 0
-  for (let i = 0; i < f.m.length; i += 1) {
-    c += w[at + i] + (f.m[i] & mask)
-    w[at + i] = c & MASK
-    c = c >> 31
+  let excess = modulus
+  let carry = 1
+  for (let i = modulus.length - 1; i >= 0; i -= 1) {
+    carry += 255 - modulus[i]
+    excess[i] = carry & 255
+    carry = carry >> 8
   }
-}
-
-function add(mut w: int[], f: Field, dst: int, a: int, b: int) {
-  const size = f.m.length
-  const out = dst * size
-  const left = a * size
-  const right = b * size
-  let c = 0
-  for (let i = 0; i < size; i += 1) {
-    c += w[left + i] + w[right + i] - f.m[i]
-    w[out + i] = c & MASK
-    c = c >> 31
-  }
-  correct(w, f, out, c)
-}
-
-function sub(mut w: int[], f: Field, dst: int, a: int, b: int) {
-  const size = f.m.length
-  const out = dst * size
-  const left = a * size
-  const right = b * size
-  let c = 0
-  for (let i = 0; i < size; i += 1) {
-    c += w[left + i] - w[right + i]
-    w[out + i] = c & MASK
-    c = c >> 31
-  }
-  correct(w, f, out, c)
-}
-
-function mul(mut w: int[], f: Field, dst: int, a: int, b: int) {
-  const m = f.m
   const size = m.length
-  const left = a * size
-  const right = b * size
-  const out = dst * size
-  for (let i = 0; i < size; i += 1) {
-    w[i] = 0
+  while (m.length < 14) {
+    m.push(0)
   }
-  for (let i = 0; i < size; i += 1) {
-    const digit = w[left + i]
-    const lo = w[0] + digit * w[right]
-    const q = (lo * f.factor) & MASK
-    let carry = (lo + q * m[0]) >> 31
-    for (let j = 1; j < size; j += 1) {
-      const t = w[j] + digit * w[right + j] + q * m[j] + carry
-      w[j - 1] = t & MASK
-      carry = t >> 31
-    }
-    w[size - 1] = carry
+  return {
+    size,
+    words: (size + 1) / 2,
+    factor: (-inv) & MASK,
+    exponent,
+    excess,
+    m0: m[0],
+    m1: m[1],
+    m2: m[2],
+    m3: m[3],
+    m4: m[4],
+    m5: m[5],
+    m6: m[6],
+    m7: m[7],
+    m8: m[8],
+    m9: m[9],
+    m10: m[10],
+    m11: m[11],
+    m12: m[12],
+    m13: m[13]
   }
-  let c = 0
-  for (let i = 0; i < size; i += 1) {
-    c += w[i] - m[i]
-    w[out + i] = c & MASK
-    c = c >> 31
+}
+
+function mul(mut w: int[], f: Field, d: int, a: int, b: int) {
+  if (f.size == 9) {
+    mul9(w, f, d, a, b)
+  } else {
+    mul14(w, f, d, a, b)
   }
-  correct(w, f, out, c)
+}
+
+function lin(mut w: int[], f: Field, d: int, a: int, ka: int, b: int, kb: int, c: int, kc: int) {
+  const k = (ka < 0 ? 0 - ka : 0) + (kb < 0 ? 0 - kb : 0) + (kc < 0 ? 0 - kc : 0)
+  if (f.size == 9) {
+    lin9(w, f, d, a, ka, b, kb, c, kc, k)
+  } else {
+    lin14(w, f, d, a, ka, b, kb, c, kc, k)
+  }
 }
 
 function copy(mut w: int[], f: Field, dst: int, src: int) {
-  const size = f.m.length
-  for (let i = 0; i < size; i += 1) {
-    w[dst * size + i] = w[src * size + i]
+  for (let i = 0; i < f.words; i += 1) {
+    w[dst * f.words + i] = w[src * f.words + i]
+  }
+}
+
+function raw(mut w: int[], f: Field, dst: int, value: int[]) {
+  const limbs = unpack(value)
+  for (let i = 0; i < f.words; i += 1) {
+    let word = limbs[2 * i]
+    if (2 * i + 1 < f.size) {
+      word = word | (limbs[2 * i + 1] << 29)
+    }
+    w[dst * f.words + i] = word
   }
 }
 
 function init(mut w: int[], f: Field, slots: int) {
-  const size = f.m.length
-  while (w.length < size * slots) {
+  while (w.length < slots * f.words) {
     w.push(0)
   }
-  w[UNIT * size] = 1
-  copy(w, f, ONE, UNIT)
-  for (let i = 0; i < 31 * size; i += 1) {
-    add(w, f, ONE, ONE, ONE)
+  w[UNIT * f.words] = 1
+  raw(w, f, ONE, f.excess)
+  for (let i = 8 * f.exponent.length; i < 29 * f.size; i += 1) {
+    lin(w, f, ONE, ONE, 2, ONE, 0, ONE, 0)
   }
   copy(w, f, R2, ONE)
-  for (let i = 0; i < 31 * size; i += 1) {
-    add(w, f, R2, R2, R2)
+  for (let bit = 8; bit >= 0; bit -= 1) {
+    mul(w, f, R2, R2, R2)
+    if ((((29 * f.size) >> bit) & 1) != 0) {
+      lin(w, f, R2, R2, 2, R2, 0, R2, 0)
+    }
   }
 }
 
 function put(mut w: int[], f: Field, dst: int, value: int[]) {
-  const words = unpack(value)
-  for (let i = 0; i < words.length; i += 1) {
-    w[dst * f.m.length + i] = words[i]
-  }
+  raw(w, f, dst, value)
   mul(w, f, dst, dst, R2)
 }
 
 function encode(mut w: int[], f: Field, src: int, mut out: int[]) {
   mul(w, f, src, src, UNIT)
-  const start = src * f.m.length
+  let limbs: int[] = []
+  for (let i = 0; i < f.words; i += 1) {
+    const word = w[src * f.words + i]
+    limbs.push(word & MASK)
+    limbs.push(word >> 29)
+  }
   for (let i = f.exponent.length - 1; i >= 0; i -= 1) {
-    const at = start + (i * 8) / 31
-    const shift = (i * 8) % 31
-    let value = w[at] >> shift
-    if (shift > 23) {
-      value = value | (w[at + 1] << (31 - shift))
+    const at = (i * 8) / 29
+    const shift = (i * 8) % 29
+    let value = limbs[at] >> shift
+    if (shift > 21) {
+      value = value | (limbs[at + 1] << (29 - shift))
     }
     out.push(value & 255)
   }
@@ -249,11 +261,11 @@ function inverse(value: int[], modulus: int[]): int[] {
   }
   const f = field(modulus)
   let w: int[] = []
-  init(w, f, YY + 1)
-  put(w, f, XX, value)
-  invert(w, f, YY, XX)
+  init(w, f, T1 + 1)
+  put(w, f, T0, value)
+  invert(w, f, T1, T0)
   let out: int[] = []
-  encode(w, f, YY, out)
+  encode(w, f, T1, out)
   return out
 }
 
@@ -263,24 +275,19 @@ function product(a: int[], b: int[], modulus: int[]): int[] {
   }
   const f = field(modulus)
   let w: int[] = []
-  init(w, f, YY + 1)
-  put(w, f, XX, a)
-  put(w, f, YY, b)
-  mul(w, f, XX, XX, YY)
+  init(w, f, T1 + 1)
+  put(w, f, T0, a)
+  put(w, f, T1, b)
+  mul(w, f, T0, T0, T1)
   let out: int[] = []
-  encode(w, f, XX, out)
+  encode(w, f, T0, out)
   return out
-}
-
-function triple(mut w: int[], f: Field, dst: int, src: int) {
-  add(w, f, TEMP, src, src)
-  add(w, f, dst, TEMP, src)
 }
 
 function zero(w: int[], f: Field, src: int): bool {
   let bits = 0
-  for (let i = 0; i < f.m.length; i += 1) {
-    bits = bits | w[src * f.m.length + i]
+  for (let i = 0; i < f.words; i += 1) {
+    bits = bits | w[src * f.words + i]
   }
   return bits == 0
 }
@@ -292,14 +299,12 @@ function affine(mut w: int[], f: Field, dst: int, c: Curve, x: int[], y: int[]):
   put(w, f, dst, x)
   put(w, f, dst + 1, y)
   copy(w, f, dst + 2, ONE)
-  mul(w, f, XX, dst, dst)
-  mul(w, f, YY, dst + 1, dst + 1)
-  mul(w, f, XX, XX, dst)
-  triple(w, f, U, dst)
-  sub(w, f, XX, XX, U)
-  add(w, f, XX, XX, B)
-  sub(w, f, XX, XX, YY)
-  return zero(w, f, XX)
+  mul(w, f, T0, dst, dst)
+  mul(w, f, T0, T0, dst)
+  mul(w, f, T1, dst + 1, dst + 1)
+  lin(w, f, T0, T0, 1, dst, -3, B, 1)
+  lin(w, f, T0, T0, 1, T1, -1, T1, 0)
+  return zero(w, f, T0)
 }
 
 function decode(mut w: int[], f: Field, dst: int, c: Curve, point: int[]): bool {
@@ -321,53 +326,70 @@ function validPoint(c: Curve, point: int[]): bool {
   return decode(w, f, ACC, c, point)
 }
 
-function cross(mut w: int[], f: Field, dst: int, a: int, b: int, i: int, j: int) {
-  add(w, f, dst, a + i, a + j)
-  add(w, f, TEMP, b + i, b + j)
-  mul(w, f, dst, dst, TEMP)
-  sub(w, f, dst, dst, XX + i)
-  sub(w, f, dst, dst, XX + j)
+function dbl(mut w: int[], f: Field, dst: int, a: int) {
+  mul(w, f, T0, a, a)
+  mul(w, f, T1, a + 1, a + 1)
+  mul(w, f, T2, a + 2, a + 2)
+  mul(w, f, T3, a, a + 1)
+  mul(w, f, T4, a, a + 2)
+  mul(w, f, T5, a + 1, a + 2)
+  mul(w, f, T6, B, T2)
+  lin(w, f, T6, T6, 3, T4, -6, T4, 0)
+  lin(w, f, T7, T1, 1, T6, -1, T6, 0)
+  lin(w, f, T6, T1, 1, T6, 1, T6, 0)
+  mul(w, f, T6, T7, T6)
+  mul(w, f, T7, T7, T3)
+  mul(w, f, T4, B, T4)
+  lin(w, f, T4, T4, 6, T2, -9, T0, -3)
+  lin(w, f, T0, T0, 3, T2, -3, T2, 0)
+  mul(w, f, T0, T0, T4)
+  lin(w, f, dst + 1, T6, 1, T0, 1, T0, 0)
+  mul(w, f, T4, T5, T4)
+  lin(w, f, dst, T7, 2, T4, -2, T4, 0)
+  mul(w, f, T5, T5, T1)
+  lin(w, f, dst + 2, T5, 8, T5, 0, T5, 0)
 }
 
-function compose(mut w: int[], f: Field, dst: int, a: int, b: int) {
-  mul(w, f, XX, a, b)
-  mul(w, f, YY, a + 1, b + 1)
-  mul(w, f, ZZ, a + 2, b + 2)
-  cross(w, f, XY, a, b, 0, 1)
-  cross(w, f, XZ, a, b, 0, 2)
-  cross(w, f, YZ, a, b, 1, 2)
-  mul(w, f, HIGH, B, ZZ)
-  sub(w, f, HIGH, HIGH, XZ)
-  triple(w, f, HIGH, HIGH)
-  sub(w, f, LOW, YY, HIGH)
-  add(w, f, HIGH, YY, HIGH)
-  sub(w, f, U, XX, ZZ)
-  triple(w, f, U, U)
-  mul(w, f, V, B, XZ)
-  sub(w, f, V, V, XX)
-  triple(w, f, ZZ, ZZ)
-  sub(w, f, V, V, ZZ)
-  triple(w, f, V, V)
-  mul(w, f, dst, XY, LOW)
-  mul(w, f, TEMP, YZ, V)
-  sub(w, f, dst, dst, TEMP)
-  mul(w, f, dst + 1, LOW, HIGH)
-  mul(w, f, TEMP, U, V)
-  add(w, f, dst + 1, dst + 1, TEMP)
-  mul(w, f, dst + 2, YZ, HIGH)
-  mul(w, f, TEMP, XY, U)
-  add(w, f, dst + 2, dst + 2, TEMP)
+function add(mut w: int[], f: Field, dst: int, a: int, b: int) {
+  mul(w, f, T0, a, b)
+  mul(w, f, T1, a + 1, b + 1)
+  mul(w, f, T2, a + 2, b + 2)
+  mul(w, f, T3, a, b + 1)
+  mul(w, f, T4, b, a + 1)
+  lin(w, f, T3, T3, 1, T4, 1, T4, 0)
+  mul(w, f, T4, a + 1, b + 2)
+  mul(w, f, T5, b + 1, a + 2)
+  lin(w, f, T4, T4, 1, T5, 1, T5, 0)
+  mul(w, f, T5, a, b + 2)
+  mul(w, f, T6, b, a + 2)
+  lin(w, f, T5, T5, 1, T6, 1, T6, 0)
+  mul(w, f, T6, B, T2)
+  lin(w, f, T6, T5, 3, T6, -3, T6, 0)
+  lin(w, f, T7, T1, 1, T6, -1, T6, 0)
+  lin(w, f, T6, T1, 1, T6, 1, T6, 0)
+  mul(w, f, T5, B, T5)
+  lin(w, f, T5, T5, 3, T2, -9, T0, -3)
+  lin(w, f, T0, T0, 3, T2, -3, T2, 0)
+  mul(w, f, T1, T4, T5)
+  mul(w, f, T2, T0, T5)
+  mul(w, f, T5, T6, T7)
+  lin(w, f, dst + 1, T5, 1, T2, 1, T2, 0)
+  mul(w, f, T6, T3, T6)
+  lin(w, f, dst, T6, 1, T1, -1, T1, 0)
+  mul(w, f, T7, T4, T7)
+  mul(w, f, T1, T3, T0)
+  lin(w, f, dst + 2, T7, 1, T1, 1, T1, 0)
 }
 
 function selectPoint(mut w: int[], f: Field, digit: int) {
-  const size = f.m.length
-  for (let i = 0; i < 3 * size; i += 1) {
+  const size = 3 * f.words
+  for (let i = 0; i < size; i += 1) {
     let word = 0
     for (let j = 0; j < 16; j += 1) {
       const mask = ((j ^ digit) - 1) >> 63
-      word = word | (w[(TABLE + 3 * j) * size + i] & mask)
+      word = word | (w[(TABLE + 3 * j) * f.words + i] & mask)
     }
-    w[PICK * size + i] = word
+    w[PICK * f.words + i] = word
   }
 }
 
@@ -377,37 +399,38 @@ function multiply(mut w: int[], f: Field, u: int[], v: int[]) {
   copy(w, f, TABLE + 1, ONE)
   copy(w, f, ACC + 1, ONE)
   for (let i = 2; i < 16; i += 1) {
-    if (joint && i == 4) {
-      continue
+    const unit = joint && i % 4 == 0 ? 4 : 1
+    if (joint ? i == 2 * unit : i % 2 == 0) {
+      dbl(w, f, TABLE + 3 * i, TABLE + 3 * (i / 2))
+    } else if (!joint || i != 4) {
+      add(w, f, TABLE + 3 * i, TABLE + 3 * (i - unit), TABLE + 3 * unit)
     }
-    const stride = joint && i % 4 == 0 ? 4 : 1
-    compose(w, f, TABLE + i * 3, TABLE + (i - stride) * 3, TABLE + stride * 3)
   }
   for (let i = 0; i < u.length; i += 1) {
     for (let shift = 8 - step; shift >= 0; shift -= step) {
       for (let j = 0; j < step; j += 1) {
-        compose(w, f, ACC, ACC, ACC)
+        dbl(w, f, ACC, ACC)
       }
       let digit = (u[i] >> shift) & ((1 << step) - 1)
       if (joint) {
         digit = digit | (((v[i] >> shift) & 3) << 2)
       }
       selectPoint(w, f, digit)
-      compose(w, f, ACC, ACC, PICK)
+      add(w, f, ACC, ACC, PICK)
     }
   }
 }
 
 function finish(mut w: int[], f: Field, full: bool): int[] {
-  invert(w, f, U, ACC + 2)
-  mul(w, f, ACC, ACC, U)
+  invert(w, f, T0, ACC + 2)
+  mul(w, f, ACC, ACC, T0)
   let out: int[] = []
   if (full) {
     out.push(4)
   }
   encode(w, f, ACC, out)
   if (full) {
-    mul(w, f, ACC + 1, ACC + 1, U)
+    mul(w, f, ACC + 1, ACC + 1, T0)
     encode(w, f, ACC + 1, out)
   }
   for (let i = 0; i < w.length; i += 1) {
@@ -467,4 +490,644 @@ function publicKey(secret: int[]): int[] | null {
 
 function shared(secret: int[], peer: int[]): int[] | null {
   return exchange(secret, peer, false)
+}
+
+function mul9(mut w: int[], f: Field, d: int, a: int, b: int) {
+  const x = a * 5
+  const y = b * 5
+  let u = w[x]
+  const a0 = u & MASK
+  const a1 = u >> 29
+  u = w[x + 1]
+  const a2 = u & MASK
+  const a3 = u >> 29
+  u = w[x + 2]
+  const a4 = u & MASK
+  const a5 = u >> 29
+  u = w[x + 3]
+  const a6 = u & MASK
+  const a7 = u >> 29
+  const a8 = w[x + 4]
+  u = w[y]
+  const b0 = u & MASK
+  const b1 = u >> 29
+  u = w[y + 1]
+  const b2 = u & MASK
+  const b3 = u >> 29
+  u = w[y + 2]
+  const b4 = u & MASK
+  const b5 = u >> 29
+  u = w[y + 3]
+  const b6 = u & MASK
+  const b7 = u >> 29
+  const b8 = w[y + 4]
+  const m0 = f.m0
+  const m1 = f.m1
+  const m2 = f.m2
+  const m3 = f.m3
+  const m4 = f.m4
+  const m5 = f.m5
+  const m6 = f.m6
+  const m7 = f.m7
+  const m8 = f.m8
+  const k = f.factor
+  let s = a0 * b0
+  const q0 = ((s & MASK) * k) & MASK
+  s = (s + q0 * m0) >> 29
+  s = s + a0 * b1 + a1 * b0 + q0 * m1
+  const q1 = ((s & MASK) * k) & MASK
+  s = (s + q1 * m0) >> 29
+  s = s + a0 * b2 + a1 * b1 + a2 * b0 + q0 * m2 + q1 * m1
+  const q2 = ((s & MASK) * k) & MASK
+  s = (s + q2 * m0) >> 29
+  s = s + a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + q0 * m3 + q1 * m2 + q2 * m1
+  const q3 = ((s & MASK) * k) & MASK
+  s = (s + q3 * m0) >> 29
+  s = s + a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0 + q0 * m4 + q1 * m3 + q2 * m2 + q3 * m1
+  const q4 = ((s & MASK) * k) & MASK
+  s = (s + q4 * m0) >> 29
+  s = s + a0 * b5 + a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1 + a5 * b0 + q0 * m5 + q1 * m4 + q2 * m3 + q3 * m2 + q4 * m1
+  const q5 = ((s & MASK) * k) & MASK
+  s = (s + q5 * m0) >> 29
+  s = s + a0 * b6 + a1 * b5 + a2 * b4 + a3 * b3 + a4 * b2 + a5 * b1 + a6 * b0 + q0 * m6 + q1 * m5 + q2 * m4 + q3 * m3 + q4 * m2 + q5 * m1
+  const q6 = ((s & MASK) * k) & MASK
+  s = (s + q6 * m0) >> 29
+  s = s + a0 * b7 + a1 * b6 + a2 * b5 + a3 * b4 + a4 * b3 + a5 * b2 + a6 * b1 + a7 * b0 + q0 * m7 + q1 * m6 + q2 * m5 + q3 * m4 + q4 * m3 + q5 * m2 + q6 * m1
+  const q7 = ((s & MASK) * k) & MASK
+  s = (s + q7 * m0) >> 29
+  s = s + a0 * b8 + a1 * b7 + a2 * b6 + a3 * b5 + a4 * b4 + a5 * b3 + a6 * b2 + a7 * b1 + a8 * b0 + q0 * m8 + q1 * m7 + q2 * m6 + q3 * m5 + q4 * m4 + q5 * m3 + q6 * m2 + q7 * m1
+  const q8 = ((s & MASK) * k) & MASK
+  s = (s + q8 * m0) >> 29
+  s = s + a1 * b8 + a2 * b7 + a3 * b6 + a4 * b5 + a5 * b4 + a6 * b3 + a7 * b2 + a8 * b1 + q1 * m8 + q2 * m7 + q3 * m6 + q4 * m5 + q5 * m4 + q6 * m3 + q7 * m2 + q8 * m1
+  const t0 = s & MASK
+  s = s >> 29
+  s = s + a2 * b8 + a3 * b7 + a4 * b6 + a5 * b5 + a6 * b4 + a7 * b3 + a8 * b2 + q2 * m8 + q3 * m7 + q4 * m6 + q5 * m5 + q6 * m4 + q7 * m3 + q8 * m2
+  const t1 = s & MASK
+  s = s >> 29
+  s = s + a3 * b8 + a4 * b7 + a5 * b6 + a6 * b5 + a7 * b4 + a8 * b3 + q3 * m8 + q4 * m7 + q5 * m6 + q6 * m5 + q7 * m4 + q8 * m3
+  const t2 = s & MASK
+  s = s >> 29
+  s = s + a4 * b8 + a5 * b7 + a6 * b6 + a7 * b5 + a8 * b4 + q4 * m8 + q5 * m7 + q6 * m6 + q7 * m5 + q8 * m4
+  const t3 = s & MASK
+  s = s >> 29
+  s = s + a5 * b8 + a6 * b7 + a7 * b6 + a8 * b5 + q5 * m8 + q6 * m7 + q7 * m6 + q8 * m5
+  const t4 = s & MASK
+  s = s >> 29
+  s = s + a6 * b8 + a7 * b7 + a8 * b6 + q6 * m8 + q7 * m7 + q8 * m6
+  const t5 = s & MASK
+  s = s >> 29
+  s = s + a7 * b8 + a8 * b7 + q7 * m8 + q8 * m7
+  const t6 = s & MASK
+  s = s >> 29
+  s = s + a8 * b8 + q8 * m8
+  const t7 = s & MASK
+  s = s >> 29
+  const t8 = s
+  let e = t0 - m0
+  const r0 = e & MASK
+  e = (e >> 29) + t1 - m1
+  const r1 = e & MASK
+  e = (e >> 29) + t2 - m2
+  const r2 = e & MASK
+  e = (e >> 29) + t3 - m3
+  const r3 = e & MASK
+  e = (e >> 29) + t4 - m4
+  const r4 = e & MASK
+  e = (e >> 29) + t5 - m5
+  const r5 = e & MASK
+  e = (e >> 29) + t6 - m6
+  const r6 = e & MASK
+  e = (e >> 29) + t7 - m7
+  const r7 = e & MASK
+  e = (e >> 29) + t8 - m8
+  const keep = e >> 63
+  const z = d * 5
+  w[z] = (r0 ^ ((t0 ^ r0) & keep)) | ((r1 ^ ((t1 ^ r1) & keep)) << 29)
+  w[z + 1] = (r2 ^ ((t2 ^ r2) & keep)) | ((r3 ^ ((t3 ^ r3) & keep)) << 29)
+  w[z + 2] = (r4 ^ ((t4 ^ r4) & keep)) | ((r5 ^ ((t5 ^ r5) & keep)) << 29)
+  w[z + 3] = (r6 ^ ((t6 ^ r6) & keep)) | ((r7 ^ ((t7 ^ r7) & keep)) << 29)
+  w[z + 4] = (e ^ ((t8 ^ e) & keep))
+}
+
+function lin9(mut w: int[], f: Field, d: int, a: int, ka: int, b: int, kb: int, c: int, kc: int, k: int) {
+  const x = a * 5
+  let u = w[x]
+  const a0 = u & MASK
+  const a1 = u >> 29
+  u = w[x + 1]
+  const a2 = u & MASK
+  const a3 = u >> 29
+  u = w[x + 2]
+  const a4 = u & MASK
+  const a5 = u >> 29
+  u = w[x + 3]
+  const a6 = u & MASK
+  const a7 = u >> 29
+  const a8 = w[x + 4]
+  let b0 = 0
+  let b1 = 0
+  let b2 = 0
+  let b3 = 0
+  let b4 = 0
+  let b5 = 0
+  let b6 = 0
+  let b7 = 0
+  let b8 = 0
+  if (kb != 0) {
+    const bx = b * 5
+    u = w[bx]
+    b0 = u & MASK
+    b1 = u >> 29
+    u = w[bx + 1]
+    b2 = u & MASK
+    b3 = u >> 29
+    u = w[bx + 2]
+    b4 = u & MASK
+    b5 = u >> 29
+    u = w[bx + 3]
+    b6 = u & MASK
+    b7 = u >> 29
+    b8 = w[bx + 4]
+  }
+  let c0 = 0
+  let c1 = 0
+  let c2 = 0
+  let c3 = 0
+  let c4 = 0
+  let c5 = 0
+  let c6 = 0
+  let c7 = 0
+  let c8 = 0
+  if (kc != 0) {
+    const cx = c * 5
+    u = w[cx]
+    c0 = u & MASK
+    c1 = u >> 29
+    u = w[cx + 1]
+    c2 = u & MASK
+    c3 = u >> 29
+    u = w[cx + 2]
+    c4 = u & MASK
+    c5 = u >> 29
+    u = w[cx + 3]
+    c6 = u & MASK
+    c7 = u >> 29
+    c8 = w[cx + 4]
+  }
+  const m0 = f.m0
+  const m1 = f.m1
+  const m2 = f.m2
+  const m3 = f.m3
+  const m4 = f.m4
+  const m5 = f.m5
+  const m6 = f.m6
+  const m7 = f.m7
+  const m8 = f.m8
+  let s = ka * a0 + kb * b0 + kc * c0 + k * m0
+  const v0 = s & MASK
+  s = (s >> 29) + ka * a1 + kb * b1 + kc * c1 + k * m1
+  const v1 = s & MASK
+  s = (s >> 29) + ka * a2 + kb * b2 + kc * c2 + k * m2
+  const v2 = s & MASK
+  s = (s >> 29) + ka * a3 + kb * b3 + kc * c3 + k * m3
+  const v3 = s & MASK
+  s = (s >> 29) + ka * a4 + kb * b4 + kc * c4 + k * m4
+  const v4 = s & MASK
+  s = (s >> 29) + ka * a5 + kb * b5 + kc * c5 + k * m5
+  const v5 = s & MASK
+  s = (s >> 29) + ka * a6 + kb * b6 + kc * c6 + k * m6
+  const v6 = s & MASK
+  s = (s >> 29) + ka * a7 + kb * b7 + kc * c7 + k * m7
+  const v7 = s & MASK
+  s = (s >> 29) + ka * a8 + kb * b8 + kc * c8 + k * m8
+  const q = s >> 24
+  let e = v0 - q * m0
+  const r0 = e & MASK
+  e = (e >> 29) + v1 - q * m1
+  const r1 = e & MASK
+  e = (e >> 29) + v2 - q * m2
+  const r2 = e & MASK
+  e = (e >> 29) + v3 - q * m3
+  const r3 = e & MASK
+  e = (e >> 29) + v4 - q * m4
+  const r4 = e & MASK
+  e = (e >> 29) + v5 - q * m5
+  const r5 = e & MASK
+  e = (e >> 29) + v6 - q * m6
+  const r6 = e & MASK
+  e = (e >> 29) + v7 - q * m7
+  const r7 = e & MASK
+  e = (e >> 29) + s - q * m8
+  const r8 = e
+  let g = r0 - m0
+  const h0 = g & MASK
+  g = (g >> 29) + r1 - m1
+  const h1 = g & MASK
+  g = (g >> 29) + r2 - m2
+  const h2 = g & MASK
+  g = (g >> 29) + r3 - m3
+  const h3 = g & MASK
+  g = (g >> 29) + r4 - m4
+  const h4 = g & MASK
+  g = (g >> 29) + r5 - m5
+  const h5 = g & MASK
+  g = (g >> 29) + r6 - m6
+  const h6 = g & MASK
+  g = (g >> 29) + r7 - m7
+  const h7 = g & MASK
+  g = (g >> 29) + r8 - m8
+  const keep = g >> 63
+  const z = d * 5
+  w[z] = (h0 ^ ((r0 ^ h0) & keep)) | ((h1 ^ ((r1 ^ h1) & keep)) << 29)
+  w[z + 1] = (h2 ^ ((r2 ^ h2) & keep)) | ((h3 ^ ((r3 ^ h3) & keep)) << 29)
+  w[z + 2] = (h4 ^ ((r4 ^ h4) & keep)) | ((h5 ^ ((r5 ^ h5) & keep)) << 29)
+  w[z + 3] = (h6 ^ ((r6 ^ h6) & keep)) | ((h7 ^ ((r7 ^ h7) & keep)) << 29)
+  w[z + 4] = (g ^ ((r8 ^ g) & keep))
+}
+
+function mul14(mut w: int[], f: Field, d: int, a: int, b: int) {
+  const x = a * 7
+  const y = b * 7
+  let u = w[x]
+  const a0 = u & MASK
+  const a1 = u >> 29
+  u = w[x + 1]
+  const a2 = u & MASK
+  const a3 = u >> 29
+  u = w[x + 2]
+  const a4 = u & MASK
+  const a5 = u >> 29
+  u = w[x + 3]
+  const a6 = u & MASK
+  const a7 = u >> 29
+  u = w[x + 4]
+  const a8 = u & MASK
+  const a9 = u >> 29
+  u = w[x + 5]
+  const a10 = u & MASK
+  const a11 = u >> 29
+  u = w[x + 6]
+  const a12 = u & MASK
+  const a13 = u >> 29
+  u = w[y]
+  const b0 = u & MASK
+  const b1 = u >> 29
+  u = w[y + 1]
+  const b2 = u & MASK
+  const b3 = u >> 29
+  u = w[y + 2]
+  const b4 = u & MASK
+  const b5 = u >> 29
+  u = w[y + 3]
+  const b6 = u & MASK
+  const b7 = u >> 29
+  u = w[y + 4]
+  const b8 = u & MASK
+  const b9 = u >> 29
+  u = w[y + 5]
+  const b10 = u & MASK
+  const b11 = u >> 29
+  u = w[y + 6]
+  const b12 = u & MASK
+  const b13 = u >> 29
+  const m0 = f.m0
+  const m1 = f.m1
+  const m2 = f.m2
+  const m3 = f.m3
+  const m4 = f.m4
+  const m5 = f.m5
+  const m6 = f.m6
+  const m7 = f.m7
+  const m8 = f.m8
+  const m9 = f.m9
+  const m10 = f.m10
+  const m11 = f.m11
+  const m12 = f.m12
+  const m13 = f.m13
+  const k = f.factor
+  let s = a0 * b0
+  const q0 = ((s & MASK) * k) & MASK
+  s = (s + q0 * m0) >> 29
+  s = s + a0 * b1 + a1 * b0 + q0 * m1
+  const q1 = ((s & MASK) * k) & MASK
+  s = (s + q1 * m0) >> 29
+  s = s + a0 * b2 + a1 * b1 + a2 * b0 + q0 * m2 + q1 * m1
+  const q2 = ((s & MASK) * k) & MASK
+  s = (s + q2 * m0) >> 29
+  s = s + a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0 + q0 * m3 + q1 * m2 + q2 * m1
+  const q3 = ((s & MASK) * k) & MASK
+  s = (s + q3 * m0) >> 29
+  s = s + a0 * b4 + a1 * b3 + a2 * b2 + a3 * b1 + a4 * b0 + q0 * m4 + q1 * m3 + q2 * m2 + q3 * m1
+  const q4 = ((s & MASK) * k) & MASK
+  s = (s + q4 * m0) >> 29
+  s = s + a0 * b5 + a1 * b4 + a2 * b3 + a3 * b2 + a4 * b1 + a5 * b0 + q0 * m5 + q1 * m4 + q2 * m3 + q3 * m2 + q4 * m1
+  const q5 = ((s & MASK) * k) & MASK
+  s = (s + q5 * m0) >> 29
+  s = s + a0 * b6 + a1 * b5 + a2 * b4 + a3 * b3 + a4 * b2 + a5 * b1 + a6 * b0 + q0 * m6 + q1 * m5 + q2 * m4 + q3 * m3 + q4 * m2 + q5 * m1
+  const q6 = ((s & MASK) * k) & MASK
+  s = (s + q6 * m0) >> 29
+  s = s + a0 * b7 + a1 * b6 + a2 * b5 + a3 * b4 + a4 * b3 + a5 * b2 + a6 * b1 + a7 * b0 + q0 * m7 + q1 * m6 + q2 * m5 + q3 * m4 + q4 * m3 + q5 * m2 + q6 * m1
+  const q7 = ((s & MASK) * k) & MASK
+  s = (s + q7 * m0) >> 29
+  s = s + a0 * b8 + a1 * b7 + a2 * b6 + a3 * b5 + a4 * b4 + a5 * b3 + a6 * b2 + a7 * b1 + a8 * b0 + q0 * m8 + q1 * m7 + q2 * m6 + q3 * m5 + q4 * m4 + q5 * m3 + q6 * m2 + q7 * m1
+  const q8 = ((s & MASK) * k) & MASK
+  s = (s + q8 * m0) >> 29
+  s = s + a0 * b9 + a1 * b8 + a2 * b7 + a3 * b6 + a4 * b5 + a5 * b4 + a6 * b3 + a7 * b2 + a8 * b1 + a9 * b0 + q0 * m9 + q1 * m8 + q2 * m7 + q3 * m6 + q4 * m5 + q5 * m4 + q6 * m3 + q7 * m2 + q8 * m1
+  const q9 = ((s & MASK) * k) & MASK
+  s = (s + q9 * m0) >> 29
+  s = s + a0 * b10 + a1 * b9 + a2 * b8 + a3 * b7 + a4 * b6 + a5 * b5 + a6 * b4 + a7 * b3 + a8 * b2 + a9 * b1 + a10 * b0 + q0 * m10 + q1 * m9 + q2 * m8 + q3 * m7 + q4 * m6 + q5 * m5 + q6 * m4 + q7 * m3 + q8 * m2 + q9 * m1
+  const q10 = ((s & MASK) * k) & MASK
+  s = (s + q10 * m0) >> 29
+  s = s + a0 * b11 + a1 * b10 + a2 * b9 + a3 * b8 + a4 * b7 + a5 * b6 + a6 * b5 + a7 * b4 + a8 * b3 + a9 * b2 + a10 * b1 + a11 * b0 + q0 * m11 + q1 * m10 + q2 * m9 + q3 * m8 + q4 * m7 + q5 * m6 + q6 * m5 + q7 * m4 + q8 * m3 + q9 * m2 + q10 * m1
+  const q11 = ((s & MASK) * k) & MASK
+  s = (s + q11 * m0) >> 29
+  s = s + a0 * b12 + a1 * b11 + a2 * b10 + a3 * b9 + a4 * b8 + a5 * b7 + a6 * b6 + a7 * b5 + a8 * b4 + a9 * b3 + a10 * b2 + a11 * b1 + a12 * b0 + q0 * m12 + q1 * m11 + q2 * m10 + q3 * m9 + q4 * m8 + q5 * m7 + q6 * m6 + q7 * m5 + q8 * m4 + q9 * m3 + q10 * m2 + q11 * m1
+  const q12 = ((s & MASK) * k) & MASK
+  s = (s + q12 * m0) >> 29
+  s = s + a0 * b13 + a1 * b12 + a2 * b11 + a3 * b10 + a4 * b9 + a5 * b8 + a6 * b7 + a7 * b6 + a8 * b5 + a9 * b4 + a10 * b3 + a11 * b2 + a12 * b1 + a13 * b0 + q0 * m13 + q1 * m12 + q2 * m11 + q3 * m10 + q4 * m9 + q5 * m8 + q6 * m7 + q7 * m6 + q8 * m5 + q9 * m4 + q10 * m3 + q11 * m2 + q12 * m1
+  const q13 = ((s & MASK) * k) & MASK
+  s = (s + q13 * m0) >> 29
+  s = s + a1 * b13 + a2 * b12 + a3 * b11 + a4 * b10 + a5 * b9 + a6 * b8 + a7 * b7 + a8 * b6 + a9 * b5 + a10 * b4 + a11 * b3 + a12 * b2 + a13 * b1 + q1 * m13 + q2 * m12 + q3 * m11 + q4 * m10 + q5 * m9 + q6 * m8 + q7 * m7 + q8 * m6 + q9 * m5 + q10 * m4 + q11 * m3 + q12 * m2 + q13 * m1
+  const t0 = s & MASK
+  s = s >> 29
+  s = s + a2 * b13 + a3 * b12 + a4 * b11 + a5 * b10 + a6 * b9 + a7 * b8 + a8 * b7 + a9 * b6 + a10 * b5 + a11 * b4 + a12 * b3 + a13 * b2 + q2 * m13 + q3 * m12 + q4 * m11 + q5 * m10 + q6 * m9 + q7 * m8 + q8 * m7 + q9 * m6 + q10 * m5 + q11 * m4 + q12 * m3 + q13 * m2
+  const t1 = s & MASK
+  s = s >> 29
+  s = s + a3 * b13 + a4 * b12 + a5 * b11 + a6 * b10 + a7 * b9 + a8 * b8 + a9 * b7 + a10 * b6 + a11 * b5 + a12 * b4 + a13 * b3 + q3 * m13 + q4 * m12 + q5 * m11 + q6 * m10 + q7 * m9 + q8 * m8 + q9 * m7 + q10 * m6 + q11 * m5 + q12 * m4 + q13 * m3
+  const t2 = s & MASK
+  s = s >> 29
+  s = s + a4 * b13 + a5 * b12 + a6 * b11 + a7 * b10 + a8 * b9 + a9 * b8 + a10 * b7 + a11 * b6 + a12 * b5 + a13 * b4 + q4 * m13 + q5 * m12 + q6 * m11 + q7 * m10 + q8 * m9 + q9 * m8 + q10 * m7 + q11 * m6 + q12 * m5 + q13 * m4
+  const t3 = s & MASK
+  s = s >> 29
+  s = s + a5 * b13 + a6 * b12 + a7 * b11 + a8 * b10 + a9 * b9 + a10 * b8 + a11 * b7 + a12 * b6 + a13 * b5 + q5 * m13 + q6 * m12 + q7 * m11 + q8 * m10 + q9 * m9 + q10 * m8 + q11 * m7 + q12 * m6 + q13 * m5
+  const t4 = s & MASK
+  s = s >> 29
+  s = s + a6 * b13 + a7 * b12 + a8 * b11 + a9 * b10 + a10 * b9 + a11 * b8 + a12 * b7 + a13 * b6 + q6 * m13 + q7 * m12 + q8 * m11 + q9 * m10 + q10 * m9 + q11 * m8 + q12 * m7 + q13 * m6
+  const t5 = s & MASK
+  s = s >> 29
+  s = s + a7 * b13 + a8 * b12 + a9 * b11 + a10 * b10 + a11 * b9 + a12 * b8 + a13 * b7 + q7 * m13 + q8 * m12 + q9 * m11 + q10 * m10 + q11 * m9 + q12 * m8 + q13 * m7
+  const t6 = s & MASK
+  s = s >> 29
+  s = s + a8 * b13 + a9 * b12 + a10 * b11 + a11 * b10 + a12 * b9 + a13 * b8 + q8 * m13 + q9 * m12 + q10 * m11 + q11 * m10 + q12 * m9 + q13 * m8
+  const t7 = s & MASK
+  s = s >> 29
+  s = s + a9 * b13 + a10 * b12 + a11 * b11 + a12 * b10 + a13 * b9 + q9 * m13 + q10 * m12 + q11 * m11 + q12 * m10 + q13 * m9
+  const t8 = s & MASK
+  s = s >> 29
+  s = s + a10 * b13 + a11 * b12 + a12 * b11 + a13 * b10 + q10 * m13 + q11 * m12 + q12 * m11 + q13 * m10
+  const t9 = s & MASK
+  s = s >> 29
+  s = s + a11 * b13 + a12 * b12 + a13 * b11 + q11 * m13 + q12 * m12 + q13 * m11
+  const t10 = s & MASK
+  s = s >> 29
+  s = s + a12 * b13 + a13 * b12 + q12 * m13 + q13 * m12
+  const t11 = s & MASK
+  s = s >> 29
+  s = s + a13 * b13 + q13 * m13
+  const t12 = s & MASK
+  s = s >> 29
+  const t13 = s
+  let e = t0 - m0
+  const r0 = e & MASK
+  e = (e >> 29) + t1 - m1
+  const r1 = e & MASK
+  e = (e >> 29) + t2 - m2
+  const r2 = e & MASK
+  e = (e >> 29) + t3 - m3
+  const r3 = e & MASK
+  e = (e >> 29) + t4 - m4
+  const r4 = e & MASK
+  e = (e >> 29) + t5 - m5
+  const r5 = e & MASK
+  e = (e >> 29) + t6 - m6
+  const r6 = e & MASK
+  e = (e >> 29) + t7 - m7
+  const r7 = e & MASK
+  e = (e >> 29) + t8 - m8
+  const r8 = e & MASK
+  e = (e >> 29) + t9 - m9
+  const r9 = e & MASK
+  e = (e >> 29) + t10 - m10
+  const r10 = e & MASK
+  e = (e >> 29) + t11 - m11
+  const r11 = e & MASK
+  e = (e >> 29) + t12 - m12
+  const r12 = e & MASK
+  e = (e >> 29) + t13 - m13
+  const keep = e >> 63
+  const z = d * 7
+  w[z] = (r0 ^ ((t0 ^ r0) & keep)) | ((r1 ^ ((t1 ^ r1) & keep)) << 29)
+  w[z + 1] = (r2 ^ ((t2 ^ r2) & keep)) | ((r3 ^ ((t3 ^ r3) & keep)) << 29)
+  w[z + 2] = (r4 ^ ((t4 ^ r4) & keep)) | ((r5 ^ ((t5 ^ r5) & keep)) << 29)
+  w[z + 3] = (r6 ^ ((t6 ^ r6) & keep)) | ((r7 ^ ((t7 ^ r7) & keep)) << 29)
+  w[z + 4] = (r8 ^ ((t8 ^ r8) & keep)) | ((r9 ^ ((t9 ^ r9) & keep)) << 29)
+  w[z + 5] = (r10 ^ ((t10 ^ r10) & keep)) | ((r11 ^ ((t11 ^ r11) & keep)) << 29)
+  w[z + 6] = (r12 ^ ((t12 ^ r12) & keep)) | ((e ^ ((t13 ^ e) & keep)) << 29)
+}
+
+function lin14(mut w: int[], f: Field, d: int, a: int, ka: int, b: int, kb: int, c: int, kc: int, k: int) {
+  const x = a * 7
+  let u = w[x]
+  const a0 = u & MASK
+  const a1 = u >> 29
+  u = w[x + 1]
+  const a2 = u & MASK
+  const a3 = u >> 29
+  u = w[x + 2]
+  const a4 = u & MASK
+  const a5 = u >> 29
+  u = w[x + 3]
+  const a6 = u & MASK
+  const a7 = u >> 29
+  u = w[x + 4]
+  const a8 = u & MASK
+  const a9 = u >> 29
+  u = w[x + 5]
+  const a10 = u & MASK
+  const a11 = u >> 29
+  u = w[x + 6]
+  const a12 = u & MASK
+  const a13 = u >> 29
+  let b0 = 0
+  let b1 = 0
+  let b2 = 0
+  let b3 = 0
+  let b4 = 0
+  let b5 = 0
+  let b6 = 0
+  let b7 = 0
+  let b8 = 0
+  let b9 = 0
+  let b10 = 0
+  let b11 = 0
+  let b12 = 0
+  let b13 = 0
+  if (kb != 0) {
+    const bx = b * 7
+    u = w[bx]
+    b0 = u & MASK
+    b1 = u >> 29
+    u = w[bx + 1]
+    b2 = u & MASK
+    b3 = u >> 29
+    u = w[bx + 2]
+    b4 = u & MASK
+    b5 = u >> 29
+    u = w[bx + 3]
+    b6 = u & MASK
+    b7 = u >> 29
+    u = w[bx + 4]
+    b8 = u & MASK
+    b9 = u >> 29
+    u = w[bx + 5]
+    b10 = u & MASK
+    b11 = u >> 29
+    u = w[bx + 6]
+    b12 = u & MASK
+    b13 = u >> 29
+  }
+  let c0 = 0
+  let c1 = 0
+  let c2 = 0
+  let c3 = 0
+  let c4 = 0
+  let c5 = 0
+  let c6 = 0
+  let c7 = 0
+  let c8 = 0
+  let c9 = 0
+  let c10 = 0
+  let c11 = 0
+  let c12 = 0
+  let c13 = 0
+  if (kc != 0) {
+    const cx = c * 7
+    u = w[cx]
+    c0 = u & MASK
+    c1 = u >> 29
+    u = w[cx + 1]
+    c2 = u & MASK
+    c3 = u >> 29
+    u = w[cx + 2]
+    c4 = u & MASK
+    c5 = u >> 29
+    u = w[cx + 3]
+    c6 = u & MASK
+    c7 = u >> 29
+    u = w[cx + 4]
+    c8 = u & MASK
+    c9 = u >> 29
+    u = w[cx + 5]
+    c10 = u & MASK
+    c11 = u >> 29
+    u = w[cx + 6]
+    c12 = u & MASK
+    c13 = u >> 29
+  }
+  const m0 = f.m0
+  const m1 = f.m1
+  const m2 = f.m2
+  const m3 = f.m3
+  const m4 = f.m4
+  const m5 = f.m5
+  const m6 = f.m6
+  const m7 = f.m7
+  const m8 = f.m8
+  const m9 = f.m9
+  const m10 = f.m10
+  const m11 = f.m11
+  const m12 = f.m12
+  const m13 = f.m13
+  let s = ka * a0 + kb * b0 + kc * c0 + k * m0
+  const v0 = s & MASK
+  s = (s >> 29) + ka * a1 + kb * b1 + kc * c1 + k * m1
+  const v1 = s & MASK
+  s = (s >> 29) + ka * a2 + kb * b2 + kc * c2 + k * m2
+  const v2 = s & MASK
+  s = (s >> 29) + ka * a3 + kb * b3 + kc * c3 + k * m3
+  const v3 = s & MASK
+  s = (s >> 29) + ka * a4 + kb * b4 + kc * c4 + k * m4
+  const v4 = s & MASK
+  s = (s >> 29) + ka * a5 + kb * b5 + kc * c5 + k * m5
+  const v5 = s & MASK
+  s = (s >> 29) + ka * a6 + kb * b6 + kc * c6 + k * m6
+  const v6 = s & MASK
+  s = (s >> 29) + ka * a7 + kb * b7 + kc * c7 + k * m7
+  const v7 = s & MASK
+  s = (s >> 29) + ka * a8 + kb * b8 + kc * c8 + k * m8
+  const v8 = s & MASK
+  s = (s >> 29) + ka * a9 + kb * b9 + kc * c9 + k * m9
+  const v9 = s & MASK
+  s = (s >> 29) + ka * a10 + kb * b10 + kc * c10 + k * m10
+  const v10 = s & MASK
+  s = (s >> 29) + ka * a11 + kb * b11 + kc * c11 + k * m11
+  const v11 = s & MASK
+  s = (s >> 29) + ka * a12 + kb * b12 + kc * c12 + k * m12
+  const v12 = s & MASK
+  s = (s >> 29) + ka * a13 + kb * b13 + kc * c13 + k * m13
+  const q = s >> 7
+  let e = v0 - q * m0
+  const r0 = e & MASK
+  e = (e >> 29) + v1 - q * m1
+  const r1 = e & MASK
+  e = (e >> 29) + v2 - q * m2
+  const r2 = e & MASK
+  e = (e >> 29) + v3 - q * m3
+  const r3 = e & MASK
+  e = (e >> 29) + v4 - q * m4
+  const r4 = e & MASK
+  e = (e >> 29) + v5 - q * m5
+  const r5 = e & MASK
+  e = (e >> 29) + v6 - q * m6
+  const r6 = e & MASK
+  e = (e >> 29) + v7 - q * m7
+  const r7 = e & MASK
+  e = (e >> 29) + v8 - q * m8
+  const r8 = e & MASK
+  e = (e >> 29) + v9 - q * m9
+  const r9 = e & MASK
+  e = (e >> 29) + v10 - q * m10
+  const r10 = e & MASK
+  e = (e >> 29) + v11 - q * m11
+  const r11 = e & MASK
+  e = (e >> 29) + v12 - q * m12
+  const r12 = e & MASK
+  e = (e >> 29) + s - q * m13
+  const r13 = e
+  let g = r0 - m0
+  const h0 = g & MASK
+  g = (g >> 29) + r1 - m1
+  const h1 = g & MASK
+  g = (g >> 29) + r2 - m2
+  const h2 = g & MASK
+  g = (g >> 29) + r3 - m3
+  const h3 = g & MASK
+  g = (g >> 29) + r4 - m4
+  const h4 = g & MASK
+  g = (g >> 29) + r5 - m5
+  const h5 = g & MASK
+  g = (g >> 29) + r6 - m6
+  const h6 = g & MASK
+  g = (g >> 29) + r7 - m7
+  const h7 = g & MASK
+  g = (g >> 29) + r8 - m8
+  const h8 = g & MASK
+  g = (g >> 29) + r9 - m9
+  const h9 = g & MASK
+  g = (g >> 29) + r10 - m10
+  const h10 = g & MASK
+  g = (g >> 29) + r11 - m11
+  const h11 = g & MASK
+  g = (g >> 29) + r12 - m12
+  const h12 = g & MASK
+  g = (g >> 29) + r13 - m13
+  const keep = g >> 63
+  const z = d * 7
+  w[z] = (h0 ^ ((r0 ^ h0) & keep)) | ((h1 ^ ((r1 ^ h1) & keep)) << 29)
+  w[z + 1] = (h2 ^ ((r2 ^ h2) & keep)) | ((h3 ^ ((r3 ^ h3) & keep)) << 29)
+  w[z + 2] = (h4 ^ ((r4 ^ h4) & keep)) | ((h5 ^ ((r5 ^ h5) & keep)) << 29)
+  w[z + 3] = (h6 ^ ((r6 ^ h6) & keep)) | ((h7 ^ ((r7 ^ h7) & keep)) << 29)
+  w[z + 4] = (h8 ^ ((r8 ^ h8) & keep)) | ((h9 ^ ((r9 ^ h9) & keep)) << 29)
+  w[z + 5] = (h10 ^ ((r10 ^ h10) & keep)) | ((h11 ^ ((r11 ^ h11) & keep)) << 29)
+  w[z + 6] = (h12 ^ ((r12 ^ h12) & keep)) | ((g ^ ((r13 ^ g) & keep)) << 29)
 }
