@@ -159,11 +159,49 @@ function window(h: int): int {
 }
 
 function guard(h: int, saved: int, leave: int): int {
-  return 0
+  const cell = rt_heap.alloc(h, 8)
+  if (syscall(COUPLE, 1, STREAM, 0, cell, 0, 0) < 0) {
+    return 0
+  }
+  const mine = high(load(cell) & 0xffffffff)
+  const theirs = high(load(cell) >> 32)
+  const pid = mine < 0 || theirs < 0 ? -1 : syscall(CLONE, 17, 0, 0, 0, 0, 0)
+  if (pid == 0) {
+    guardian(h, theirs, saved, leave)
+  }
+  close(theirs)
+  if (pid < 0) {
+    close(mine)
+    return 0
+  }
+  return mine | pid << 32
+}
+
+function guardian(h: int, fd: int, saved: int, leave: int) {
+  const cell = rt_heap.alloc(h, 32)
+  store(cell, 1)
+  let signals = 0x1615140f0d030201
+  while (signals != 0) {
+    syscall(ACTION, signals & 0xff, cell, 0, 8, 0, 0)
+    signals = signals >> 8
+  }
+  syscall(MOVE, fd, 2, 0, 0, 0, 0)
+  shed(h, 3)
+  if (read(2, cell, 1) == 0) {
+    write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    retrying(IOCTL, 0, 0x5402, saved, 0)
+  }
+  syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
 
 function unguard(h: int, held: int): int {
-  return 0
+  if (held == 0) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 16)
+  retrying(SEND, held & 0xffffffff, cell, 1, NO_SIGNAL)
+  close(held & 0xffffffff)
+  return retrying(REAP, held >> 32, cell, 0, 0)
 }
 
 function awaited(h: int, ms: int): int {
@@ -618,7 +656,7 @@ function keep(h: int, plan: int) {
   }
   syscall(GROUP, 0, 0, 0, 0, 0, 0)
   syscall(MOVE, load(plan + 48), 0, 0, 0, 0, 0)
-  shed(h)
+  shed(h, 1)
   while (read(0, cell + 32, 8) > 0) {
   }
   if (armed && !first) {
@@ -1004,7 +1042,7 @@ function warden(h: int, fd: int) {
   store(cell + 32, 0x2f)
   syscall(SETTLE, cell + 32, 0, 0, 0, 0, 0)
   syscall(MOVE, fd, 0, 0, 0, 0, 0)
-  shed(h)
+  shed(h, 1)
   write(0, cell, 8)
   const words = rt_heap.alloc(h, 4096)
   let groups = rt_heap.alloc(h, 512)
@@ -1049,8 +1087,8 @@ function warden(h: int, fd: int) {
   syscall(EXIT, 0, 0, 0, 0, 0, 0)
 }
 
-function shed(h: int) {
-  if (syscall(CLOSE_ALL, 1, -1, 0, 0, 0, 0) >= 0) {
+function shed(h: int, first: int) {
+  if (syscall(CLOSE_ALL, first, -1, 0, 0, 0, 0) >= 0) {
     return
   }
   const cell = rt_heap.alloc(h, 4096)
@@ -1060,7 +1098,7 @@ function shed(h: int) {
   if (dir < 0) {
     syscall(LIMITS, 0, 7, 0, cell, 0, 0)
     const last = load(cell) > 0 && load(cell) < 0x100000 ? load(cell) : 0x100000
-    for (let fd = 1; fd < last; fd += 1) {
+    for (let fd = first; fd < last; fd += 1) {
       close(fd)
     }
     return
@@ -1075,7 +1113,7 @@ function shed(h: int) {
         fd = fd * 10 + load8(cell + i) - 48
         i += 1
       }
-      if (fd > 0 && fd != dir) {
+      if (fd >= first && fd != dir) {
         close(fd)
       }
       at += load(cell + at + 16) & 0xffff
