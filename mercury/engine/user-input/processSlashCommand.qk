@@ -1,0 +1,106 @@
+type Answer = "raw" | "done" | "close"
+
+function looksLikeCommand(commandName: string): bool {
+  if (commandName == "") {
+    return false
+  }
+  for (let i = 0; i < commandName.length; i += 1) {
+    const c = commandName.charCodeAt(i)
+    const lower = c | 32
+    if (!((lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) || c == 58 || c == 95 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function isExistingPath(name: string): bool uses files {
+  const entries = files.list("/") catch {
+    return false
+  }
+  return entries.some(entry => entry.name == name)
+}
+
+function unknownCommandLine(name: string, list: commands.Command[]): string {
+  const top = commandSuggestions.generateCommandSuggestions(`/${name}`, list.map(command => ({ ...command, description: "" })))
+  const near = top.length > 0 ? top[0].name : name
+  return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""} \u{b7} /help lists commands`
+}
+
+function unbuilt(command: commands.Command): Answer uses screen {
+  chat.note(`/${command.name} is not built yet`)
+  return "done"
+}
+
+function captured(args: string): Answer uses screen, clock {
+  if (!chat.capture(args.trim().toLowerCase(), clock.now())) {
+    chat.say("mouse capture works only on the full screen")
+  }
+  return "done"
+}
+
+function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+  const parsed = slashCommandParsing.parseSlashCommand(input)
+  if (parsed == null) {
+    return "raw"
+  }
+  const list = commands.builtinCommands()
+  const command = commands.findCommand(parsed.commandName, list)
+  if (command == null) {
+    if (!looksLikeCommand(parsed.commandName) || isExistingPath(parsed.commandName)) {
+      return "raw"
+    }
+    chat.note(unknownCommandLine(parsed.commandName, list))
+    return "done"
+  }
+  return call(command, parsed.args, chatting)
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+  chatting.status = 0
+  switch (command.name) {
+    case "clear":
+      return unbuilt(command)
+    case "compact":
+      return unbuilt(command)
+    case "config":
+      return unbuilt(command)
+    case "handoff":
+      return unbuilt(command)
+    case "copy":
+      return unbuilt(command)
+    case "context":
+      return unbuilt(command)
+    case "effort":
+      return unbuilt(command)
+    case "zen":
+      return unbuilt(command)
+    case "exit":
+      return "close"
+    case "help":
+      return unbuilt(command)
+    case "keybindings":
+      return unbuilt(command)
+    case "keys":
+      return unbuilt(command)
+    case "model":
+      return unbuilt(command)
+    case "title":
+      return unbuilt(command)
+    case "usage":
+      return unbuilt(command)
+    case "permissions":
+      return unbuilt(command)
+    case "export":
+      return unbuilt(command)
+    case "logout":
+      return unbuilt(command)
+    case "logins":
+      return unbuilt(command)
+    case "mouse":
+      return captured(args)
+    case "palette":
+      return unbuilt(command)
+  }
+  return unbuilt(command)
+}

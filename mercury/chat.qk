@@ -8,7 +8,7 @@ const NOTICE = 4000
 
 type Session = { user: int, model: int, crew: crew.Crew }
 
-type Chatting = { kept: conversation.Kept, status: int, pending: dialog.Part | null }
+type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null }
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[] }
 
@@ -320,7 +320,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   if (opened == null) {
     return 70
   }
-  let chatting: Chatting = { kept: opened, status: opened.status, pending: null }
+  let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null }
   const status = begin() ? shown(target, selector, allowCommands, chatting) : lined(target, selector, allowCommands, chatting)
   crew.close()
   return status
@@ -335,10 +335,21 @@ function lined(target: route.Target, selector: string, allowCommands: bool, mut 
     if (line == null) {
       return chatting.status
     }
-    if (!entered(target, selector, allowCommands, chatting, line)) {
+    const ran = commanded(chatting, line)
+    if (ran == "close") {
+      return chatting.status
+    }
+    if (ran == "raw" && !entered(target, selector, allowCommands, chatting, line)) {
       return 70
     }
   }
+}
+
+function commanded(mut chatting: Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
+    return "raw"
+  }
+  return processSlashCommand.processSlashCommand(line, chatting)
 }
 
 function shown(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
@@ -346,9 +357,14 @@ function shown(target: route.Target, selector: string, allowCommands: bool, mut 
   watch()
   while (true) {
     const act = await spawn asked()
-    if (act.kind == "close") {
+    const ran = act.kind == "close" ? "close" : commanded(chatting, act.text)
+    if (ran == "close") {
       end()
       return chatting.status
+    }
+    if (ran == "done") {
+      repaint(clock.now())
+      continue
     }
     began(act.text, clock.now())
     const alive = entered(target, selector, allowCommands, chatting, act.text)
@@ -380,12 +396,7 @@ function looking(): int uses screen, clock {
 function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string): bool uses files, shell, screen, network, clock, random, secrets {
   let parts: dialog.Part[] = []
   let sending = false
-  if (line == "/mouse" || line.startsWith("/mouse ")) {
-    if (!capture(line.slice(6).trim().toLowerCase(), clock.now())) {
-      say("mouse capture works only on the full screen")
-    }
-    chatting.status = 0
-  } else if (line == "/image" || line.startsWith("/image ")) {
+  if (line == "/image" || line.startsWith("/image ")) {
     chatting.pending = null
     if (line.length <= 7) {
       note("No image attached. Use /image PATH to attach one.")
@@ -499,6 +510,12 @@ door function begin(): bool uses screen {
 door function dressed(state: AppStateStore.AppState, now: int) uses screen {
   if (app != null) {
     app.state = state
+    paint(app, now)
+  }
+}
+
+door function repaint(now: int) uses screen {
+  if (app != null) {
     paint(app, now)
   }
 }

@@ -1,0 +1,88 @@
+type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string }
+
+type Ranked = { command: commands.Command, tier: int, tieBreak: int, order: int }
+
+function isCommandInput(input: string): bool {
+  return input.startsWith("/")
+}
+
+function hasCommandArgs(input: string): bool {
+  if (!isCommandInput(input)) {
+    return false
+  }
+  const spaceIndex = input.indexOf(" ")
+  if (spaceIndex == -1) {
+    return false
+  }
+  return spaceIndex != input.length - 1 || input.trimEnd().includes(" ")
+}
+
+function formatCommand(name: string): string {
+  return `/${name} `
+}
+
+function suggestionIdentifier(command: commands.Command): string {
+  return `${commands.getCommandName(command)}-${command.type}`
+}
+
+function toSuggestionItem(command: commands.Command, typedQuery: string, commandInput: string): CommandSuggestionItem {
+  const name = commands.getCommandName(command)
+  let aliasSuffix = ""
+  if (typedQuery != "") {
+    const matchedAlias = command.aliases.find(alias => alias.toLowerCase().startsWith(typedQuery) && !name.toLowerCase().startsWith(alias.toLowerCase()))
+    if (matchedAlias != null) {
+      aliasSuffix = ` (${matchedAlias})`
+    }
+  }
+  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description: commands.formatDescriptionWithSource(command), name }
+}
+
+function rankOf(command: commands.Command, query: string, order: int): Ranked {
+  const name = commands.getCommandName(command).toLowerCase()
+  const aliases = command.aliases.map(alias => alias.toLowerCase())
+  if (name == query) {
+    return { command, tier: 0, tieBreak: 0, order }
+  }
+  if (aliases.includes(query)) {
+    return { command, tier: 1, tieBreak: 0, order }
+  }
+  if (name.startsWith(query)) {
+    return { command, tier: 2, tieBreak: name.length, order }
+  }
+  const matchingAlias = aliases.find(alias => alias.startsWith(query))
+  if (matchingAlias != null) {
+    return { command, tier: 3, tieBreak: matchingAlias.length, order }
+  }
+  return { command, tier: 4, tieBreak: 0, order }
+}
+
+function sortByName(list: commands.Command[]): commands.Command[] {
+  return list.sorted((a, b) => commands.getCommandName(a) < commands.getCommandName(b) ? -1 : (commands.getCommandName(a) > commands.getCommandName(b) ? 1 : 0))
+}
+
+function generateCommandSuggestions(input: string, list: commands.Command[]): CommandSuggestionItem[] {
+  if (!isCommandInput(input) || hasCommandArgs(input)) {
+    return []
+  }
+  const query = input.slice(1).toLowerCase().trim()
+  const visible = list.filter(command => !command.isHidden)
+  if (query == "") {
+    return sortByName(visible).map(command => toSuggestionItem(command, "", input))
+  }
+  let ranked: Ranked[] = []
+  for (let i = 0; i < visible.length; i += 1) {
+    const hit = rankOf(visible[i], query, i)
+    if (hit.tier < 4) {
+      ranked.push(hit)
+    }
+  }
+  ranked.sort((a, b) => a.tier != b.tier ? a.tier - b.tier : (a.tieBreak != b.tieBreak ? a.tieBreak - b.tieBreak : a.order - b.order))
+  let found = ranked.map(hit => hit.command)
+  if (!found.some(command => commands.getCommandName(command).toLowerCase() == query)) {
+    const hiddenExact = list.find(command => command.isHidden && commands.getCommandName(command).toLowerCase() == query)
+    if (hiddenExact != null) {
+      found = [hiddenExact, ...found]
+    }
+  }
+  return found.map(command => toSuggestionItem(command, query, input))
+}
