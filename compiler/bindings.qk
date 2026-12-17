@@ -231,6 +231,12 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   } else if (name == "undefined") {
     t.nodes[id].tag = tag.NONE_LIT
     return typekey.NONE
+  } else if (b.globals.get(file * SPAN + ast.key(t, id)) == null && !b.symbols.has(syntax.named(space, name))) {
+    const near = nearby(t, s, name)
+    if (near != "") {
+      diag.reject(t, b, id, `write ${near}: nothing here is named ${name}`)
+      return 0
+    }
   }
   const decl = global(t, b, id, file, space)
   if (decl < 0) {
@@ -292,6 +298,20 @@ function elsewhere(b: schema.Table, key: string, bare: bool): string {
     return `write ${found.join(" or ")}: ${module}.qk declares no ${name}`
   }
   return ""
+}
+
+function nearby(t: schema.Tree, s: schema.Scope, name: string): string {
+  let near = ""
+  let best = 3
+  for (let i = 0; i < s.top; i += 1) {
+    const text = t.nodes[t.chain[i * 2 + 1]].text
+    const apart = text.indexOf("[") < 0 ? distance(name, text) : 3
+    if (apart < best) {
+      best = apart
+      near = text
+    }
+  }
+  return near
 }
 
 function distance(a: string, b: string): int {
