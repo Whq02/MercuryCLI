@@ -93,7 +93,7 @@ function ErrorCard(tok: mercuryTokens.Tokens, text: string, verbose: bool, width
   const folded: Split = verbose ? { head: split.rest, rest: "" } : foldJsonBlobs(split.rest, split.head)
   let out = wrap.flowed(color.bold(split.head, tok.failure), width)
   if (folded.head != "") {
-    for (const row of wrap.flowed(style.paint(folded.head, style.role("dim")), width)) {
+    for (const row of wrap.flowed(ThemedText.dimColor(folded.head), width)) {
       out.push(row)
     }
   }

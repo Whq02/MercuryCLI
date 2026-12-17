@@ -3,5 +3,5 @@ function exitChordNoticeText(keyName: string): string {
 }
 
 function ExitChordNotice(keyName: string): string {
-  return style.paint(exitChordNoticeText(keyName), { ...style.plain(), dim: true })
+  return style.paint(exitChordNoticeText(keyName), ThemedText.dim())
 }

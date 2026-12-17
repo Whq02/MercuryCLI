@@ -46,5 +46,5 @@ function TurnReceiptRow(tok: mercuryTokens.Tokens, c: turnReceipt.TurnReceiptCou
   if (contextDelta != null) {
     parts.push(turnReceipt.formatContextDelta(contextDelta))
   }
-  return style.paint(`${rowGlyphs.BULLET_OPERATOR} ${parts.join(" \u{b7} ")}`, style.role("dim"))
+  return ThemedText.dimColor(`${rowGlyphs.BULLET_OPERATOR} ${parts.join(" \u{b7} ")}`)
 }

@@ -145,7 +145,7 @@ function footer(p: Picker, count: int): string[] {
 
 function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: mercuryTokens.Tokens, index: int): string {
   if (row.heading) {
-    return style.paint(wrap.clip(row.label, inner, "\u{2026}"), { ...style.plain(), bold: true, dim: true })
+    return style.paint(wrap.clip(row.label, inner, "\u{2026}"), { ...ThemedText.dim(), bold: true })
   }
   const lead = color.paint(selected ? "\u{25b8} " : "  ", selected ? tok.accent : tok.textMuted)
   const name = color.paint(labelColumn > 0 ? glyphs.padTo(row.label, labelColumn) : row.label, selected ? tok.textPrimary : tok.textSecondary)
@@ -193,7 +193,7 @@ function inside(p: Picker, inner: int, room: int, tok: mercuryTokens.Tokens): st
   for (let i = win.start; i < win.end; i += 1) {
     const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
     const drawn = rowOf(p.rows[found[i]], i == p.cursor, labelColumn, scrolls ? inner - 1 : inner, tok, i)
-    rows.push(scrolls ? compositor.fit(drawn, inner - 1) + style.paint(mark, { ...style.plain(), dim: true }) : drawn)
+    rows.push(scrolls ? compositor.fit(drawn, inner - 1) + style.paint(mark, ThemedText.dim()) : drawn)
   }
   return rows
 }

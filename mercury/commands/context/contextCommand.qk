@@ -101,7 +101,7 @@ function percent(tokens: int, window: int): string {
 
 function ContextVisualization(data: ContextData, signedOut: bool, columns: int): string {
   const theme = useMercuryTokens.theme()
-  const dim = style.role("dim")
+  const dim = ThemedText.dim()
   let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
   lines.push(style.paint(data.model, { ...style.plain(), bold: true }) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, false)} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
   if (signedOut) {

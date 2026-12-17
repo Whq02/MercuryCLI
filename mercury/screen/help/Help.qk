@@ -94,7 +94,7 @@ function Help(s: State, facts: composer.Facts, columns: int, termRows: int, slot
   }
   const bodyCap = bodyCapOf(center, facts, columns, slotRows)
   const top = topOf(s, l, bodyCap)
-  const quiet = { ...style.plain(), dim: true }
+  const quiet = ThemedText.dim()
   let shown: string[] = []
   for (let i = top; i < min(l.body.length, top + bodyCap); i += 1) {
     const mark = i == top && top > 0 ? "\u{2191}" : (i == top + bodyCap - 1 && top + bodyCap < l.body.length ? "\u{2193}" : " ")

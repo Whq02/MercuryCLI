@@ -15,7 +15,7 @@ function summary(theme: themeTheme.Theme, added: int, removed: int): string {
     out += `${added == 0 ? "Removed " : "removed "}${color.bold(`${removed}`, theme.text)} ${removed > 1 ? "lines" : "line"}`
   }
   if (added == 0 && removed == 0) {
-    out += style.paint("No changes", style.role("dim"))
+    out += ThemedText.dimColor("No changes")
   }
   return out
 }
@@ -46,7 +46,7 @@ function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: st
       body.push(row)
     }
   }
-  const connector = style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim"))
+  const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
   let out: string[] = []
   for (let i = 0; i < body.length; i += 1) {
     out.push((i == 0 ? connector : "    ") + body[i])

@@ -23,7 +23,7 @@ function OutputLine(content: string, verbose: bool, ink: int, width: int): strin
   const painted = ink < 0 ? text : color.paint(text, ink)
   let out = MessageResponse.MessageResponse(painted, width, 0)
   if (hidden > 0) {
-    out.push(`    ${style.paint(`\u{2026} +${hidden} lines`, style.role("dim"))}`)
+    out.push(`    ${ThemedText.dimColor(`\u{2026} +${hidden} lines`)}`)
   }
   return out
 }

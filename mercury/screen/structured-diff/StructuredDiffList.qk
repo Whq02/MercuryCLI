@@ -2,7 +2,7 @@ function StructuredDiffList(theme: themeTheme.Theme, hunks: structuredDiffFallba
   let rows: string[] = []
   for (let i = 0; i < hunks.length; i += 1) {
     if (i > 0) {
-      rows.push(style.paint("...", style.role("dim")))
+      rows.push(ThemedText.dimColor("..."))
     }
     for (const row of structuredDiffFallback.StructuredDiffFallback(theme, hunks[i], dim, width)) {
       rows.push(row)

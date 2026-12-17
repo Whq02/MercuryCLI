@@ -37,7 +37,7 @@ function foldReceiptWords(fold: conversation.Fold, landing: int): string[] {
 }
 
 function FoldBoundaryMessage(summary: string, fold: conversation.Fold | null, landing: int, expanded: bool, width: int): string[] {
-  const dim = style.role("dim")
+  const dim = ThemedText.dim()
   let words: string[] = []
   if (fold != null) {
     words = foldReceiptWords(fold, landing)

@@ -1,11 +1,11 @@
 type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool }
 
 function dim(text: string): string {
-  return style.paint(text, { ...style.plain(), dim: true })
+  return ThemedText.dimColor(text)
 }
 
 function muted(text: string, tokens: mercuryTokens.Tokens): string {
-  return style.paint(text, { ...color.ink(tokens.textMuted), dim: true })
+  return color.paint(text, tokens.textMuted)
 }
 
 function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string {

@@ -92,7 +92,7 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, chec
   }
   facts.push(check)
   const head = `Compacted \u{2014} ${facts.join(" \u{b7} ")}`
-  const dim = style.role("dim")
+  const dim = ThemedText.dim()
   return `${style.paint(head, dim)}\n${style.paint("(ctrl+o reads the full summary \u{2014} what the agent retains)", dim)}\n`
 }
 

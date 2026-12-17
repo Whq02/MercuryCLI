@@ -39,7 +39,7 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
   for (let i = 0; i < h.rules.length; i += 1) {
     const chosen = i == request.position
     const lead = chosen ? color.paint("\u{276f} ", theme.suggestion) : "  "
-    const said = h.rules[i].said > 1 ? style.paint(` (said ${h.rules[i].said} times)`, style.role("dim")) : ""
+    const said = h.rules[i].said > 1 ? ThemedText.dimColor(` (said ${h.rules[i].said} times)`) : ""
     const text = chosen && h.editing ? field(h.draft, h.cursor) : h.rules[i].text + said
     const found = wrap.flowed(text, max(1, geometry.inner - 2))
     for (let k = 0; k < found.length; k += 1) {

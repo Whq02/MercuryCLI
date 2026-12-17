@@ -40,19 +40,19 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     head += color.paint(` ${target}`, theme.subtle)
   }
   if (use.running && use.now - use.startedAt >= ELAPSED_VISIBLE_MS && use.startedAt > 0) {
-    head += style.paint(` \u{b7} ${(use.now - use.startedAt) / 1000}s`, style.role("dim"))
+    head += ThemedText.dimColor(` \u{b7} ${(use.now - use.startedAt) / 1000}s`)
   }
   let editMeta = ""
   if (showCompactMeta && call.name == "replace") {
     const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(input))
     if (added > 0 || removed > 0) {
-      editMeta = style.paint(" \u{b7} ", style.role("dim")) + color.paint(`+${added}`, tok.success) + style.paint("/", style.role("dim")) + color.paint(`-${removed}`, tok.failure)
+      editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
     }
   }
   const summary = showCompactMeta ? toolViewsRegistry.summarizeToolResult(call.name, output) : ""
   const summaryWidth = wrap.width(summary)
   const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
-  const tailText = editMeta + (showInlineSummary ? style.paint(` ${summary}`, style.role("dim")) : "")
+  const tailText = editMeta + (showInlineSummary ? ThemedText.dimColor(` ${summary}`) : "")
   const room = max(1, width - wrap.width(lead) - wrap.width(plate) - wrap.width(tailText))
   let rows: string[] = []
   if (verbose && target.includes("\n")) {
@@ -67,21 +67,21 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     rows.push(lead + plate + (wrap.width(head) > room ? truncateMiddle(head, room) : head) + tailText)
   }
   if (summary != "" && !showInlineSummary) {
-    for (const row of MessageResponse.MessageResponse(style.paint(summary, style.role("dim")), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(summary), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }
   if (use.running && call.name == "shell") {
-    for (const row of MessageResponse.MessageResponse(style.paint(color.paint("running\u{2026}", mercuryPalette.FAINT), style.role("dim")), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("running\u{2026}", mercuryPalette.FAINT)), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   } else if (use.running) {
-    for (const row of MessageResponse.MessageResponse(style.paint("Running\u{2026}", style.role("dim")), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor("Running\u{2026}"), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }
   if (use.queued) {
-    for (const row of MessageResponse.MessageResponse(style.paint("waiting for your answer", style.role("dim")), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor("waiting for your answer"), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }

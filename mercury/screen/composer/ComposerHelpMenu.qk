@@ -29,7 +29,7 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
   for (const group of columnGroups) {
     height = max(height, group.length)
   }
-  const look = dimColor ? { ...style.plain(), dim: true } : style.plain()
+  const look = dimColor ? ThemedText.dim() : style.plain()
   let out: string[] = []
   if (viewedLive != null && cockpitActive) {
     out.push(style.paint(wrap.clip(`tab \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click its rail row`, max(1, availableColumns), "\u{2026}"), look))

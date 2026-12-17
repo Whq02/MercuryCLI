@@ -7,7 +7,7 @@ function StandardRow(item: commandSuggestions.CommandSuggestionItem, columns: in
   const descriptionBudget = max(0, columns - nameColumn - 4)
   const collapsed = item.description.split("\n").join(" ").trim()
   const descriptionText = collapsed != "" && descriptionBudget > 0 ? glyphs.truncateToWidth(collapsed, descriptionBudget) : ""
-  const quiet = { ...style.plain(), dim: true }
+  const quiet = ThemedText.dim()
   if (!selected) {
     return style.paint(paddedName + descriptionText, quiet)
   }
@@ -38,13 +38,13 @@ function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSugges
   }
   if (hasOverflow) {
     const counterIndex = min(max(1, selected + 1), suggestions.length)
-    rows.push(style.paint(`   ${counterIndex} of ${suggestions.length}`, { ...style.plain(), dim: true }))
+    rows.push(style.paint(`   ${counterIndex} of ${suggestions.length}`, ThemedText.dim()))
   }
   return rows
 }
 
 function UnifiedRow(item: fileSuggestions.SuggestionItem, columns: int, selected: bool, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme): string {
-  const quiet = { ...style.plain(), dim: true }
+  const quiet = ThemedText.dim()
   const display = truncate.truncatePathMiddle(item.displayText, max(8, columns - 2 - 4 - 3 - (item.description == "" ? 0 : 20)))
   const collapsed = item.description.split("\n").join(" ").trim()
   const description = collapsed == "" ? "" : style.paint(` \u{2013} ${glyphs.truncateToWidth(collapsed, max(0, columns - 2 - glyphs.displayWidth(display) - 3 - 4))}`, quiet)
@@ -76,7 +76,7 @@ function UnifiedSuggestions(suggestions: fileSuggestions.SuggestionItem[], selec
     rows.push(click.zone(" \u{258f}" + drawn, `suggest ${i}`))
   }
   if (hasOverflow) {
-    rows.push(style.paint(`   ${min(max(1, selected + 1), suggestions.length)} of ${suggestions.length}`, { ...style.plain(), dim: true }))
+    rows.push(style.paint(`   ${min(max(1, selected + 1), suggestions.length)} of ${suggestions.length}`, ThemedText.dim()))
   }
   return rows
 }

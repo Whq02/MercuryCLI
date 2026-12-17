@@ -136,11 +136,11 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     if (showOtps) {
       figures += `${shownSegments.length > 0 ? " \u{b7} " : ""}${otps}`
     }
-    row += style.paint(`${figures})`, style.role("dim"))
+    row += ThemedText.dimColor(`${figures})`)
   }
   let rows = inWorkCapsule ? [wrap.clip(row, columns, "\u{2026}")] : ["", wrap.clip(row, columns, "\u{2026}")]
   if (elapsedMs > LONG_TURN_TIP_MS) {
-    for (const line of wrap.lines(style.paint(LONG_TURN_TIP, style.role("dim")), columns)) {
+    for (const line of wrap.lines(ThemedText.dimColor(LONG_TURN_TIP), columns)) {
       rows.push(line)
     }
   }

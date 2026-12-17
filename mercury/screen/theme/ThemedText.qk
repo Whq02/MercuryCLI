@@ -1,0 +1,7 @@
+function dim(): style.Style {
+  return color.ink(useMercuryTokens.theme().inactive)
+}
+
+function dimColor(text: string): string {
+  return style.paint(text, dim())
+}

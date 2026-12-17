@@ -88,7 +88,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   }
   const given = lineage.noteGivenLine(now)
   if (given != null) {
-    chat.view(`${style.paint(given, style.role("dim"))}\n`)
+    chat.view(`${ThemedText.dimColor(given)}\n`)
   }
   chat.note(`Note kept for the next session (${inThousands(size)} characters).`)
   return "done"

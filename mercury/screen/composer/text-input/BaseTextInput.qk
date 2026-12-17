@@ -12,7 +12,7 @@ function argumentHintText(value: string, argumentHint: string): string {
 }
 
 function look(placeholder: string, hint: string, maxVisibleLines: int, userTextColor: int): drawinput.Look {
-  const quiet = { ...style.plain(), dim: true }
+  const quiet = ThemedText.dim()
   return { prompt: "", indent: "", placeholder, hint, rows: maxVisibleLines, accent: style.plain(), ink: color.ink(userTextColor), quiet }
 }
 

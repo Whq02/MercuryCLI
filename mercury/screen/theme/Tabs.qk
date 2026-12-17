@@ -3,7 +3,7 @@ function header(titles: string[], selected: int, headerFocused: bool, action: st
   let parts: string[] = []
   for (let i = 0; i < titles.length; i += 1) {
     const isSelected = i == selected
-    const look: style.Style = isSelected ? { ...color.ink(theme.permission), bold: true, inverse: headerFocused } : { ...style.plain(), dim: true }
+    const look: style.Style = isSelected ? { ...color.ink(theme.permission), bold: true, inverse: headerFocused } : ThemedText.dim()
     parts.push(click.bare(style.paint(` ${titles[i]} `, look), `${action} ${i}`))
   }
   return parts.join(" ")

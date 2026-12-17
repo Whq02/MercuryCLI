@@ -1,6 +1,6 @@
 function InterruptedByUser(why: string): string {
   const lead = color.paint(`${glyphs.GLYPH.conflict} `, mercuryPalette.CRIMSON)
-  const dim = style.role("dim")
+  const dim = ThemedText.dim()
   if (why == "") {
     return lead + style.paint("Interrupted ", dim) + style.paint("\u{b7} What should Mercury do instead?", dim)
   }

@@ -1,6 +1,6 @@
 function CtrlOToExpand(inVirtualList: bool): string {
   if (inVirtualList) {
-    return style.paint(glyphs.GLYPH.chevronDown, style.role("dim"))
+    return ThemedText.dimColor(glyphs.GLYPH.chevronDown)
   }
-  return style.paint("(ctrl+o to expand)", style.role("dim"))
+  return ThemedText.dimColor("(ctrl+o to expand)")
 }

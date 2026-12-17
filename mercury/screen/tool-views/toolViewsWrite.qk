@@ -2,7 +2,7 @@ const MAX_LINES_TO_RENDER = 10
 
 function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: string, verbose: bool, width: int): string[] {
   const lines = toolViewsRegistry.lineCount(content)
-  const connector = style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim"))
+  const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
   let body: string[] = []
   if (verbose) {
     body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(filePath)}`)

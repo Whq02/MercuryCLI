@@ -85,7 +85,7 @@ function CrewmateStatusRow(crewmate: useCrewmateView.CrewmateInView, compact: bo
   const out: int | null = spent == null ? null : spent.output
   const tokenText: string | null = out != null && out > 0 ? `\u{2193} ${liveCounterWords.formatTokens(out)}` : null
   const meta = tokenText != null ? `${elapsed} \u{b7} ${tokenText}` : elapsed
-  const tail = style.paint(compact ? ` \u{b7} ${meta}` : ` (${meta})`, style.role("dim"))
+  const tail = ThemedText.dimColor(compact ? ` \u{b7} ${meta}` : ` (${meta})`)
   const head = wrap.clip(color.paint(`${shown.glyph} ${shown.label}`, shown.color), max(0, columns - wrap.width(tail)), "\u{2026}")
   return compact || inWorkCapsule ? [head + tail] : ["", head + tail]
 }

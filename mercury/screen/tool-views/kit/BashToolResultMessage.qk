@@ -33,7 +33,7 @@ function BashToolResultMessage(content: BashResultContent, verbose: bool, tok: m
   }
   if (stdoutEmpty && stderrBlank) {
     const note = content.code == 0 ? "No output" : `Exited with code ${content.code}`
-    out = MessageResponse.MessageResponse(style.paint(color.paint(note, mercuryPalette.FAINT), style.role("dim")), width, 1)
+    out = MessageResponse.MessageResponse(ThemedText.dimColor(color.paint(note, mercuryPalette.FAINT)), width, 1)
   }
   return out
 }

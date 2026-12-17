@@ -12,7 +12,7 @@ const SESSION_SPEND_LABEL = "This session"
 type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, tok: mercuryTokens.Tokens }
 
 function dim(text: string, look: Look): string[] {
-  return wrap.lines(text, look.colW).map(line => style.paint(line, { ...style.plain(), dim: true }))
+  return wrap.lines(text, look.colW).map(line => style.paint(line, ThemedText.dim()))
 }
 
 function fillFor(pct: int, tok: mercuryTokens.Tokens): int {
@@ -81,7 +81,7 @@ function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: i
 }
 
 function IdentityLine(usage: providerUsage.ActiveSourceUsage, look: Look): string[] {
-  let rows = [style.paint(wrap.clip(providerIdentitySentence(usage), look.colW, "\u{2026}"), { ...style.plain(), dim: true })]
+  let rows = [style.paint(wrap.clip(providerIdentitySentence(usage), look.colW, "\u{2026}"), ThemedText.dim())]
   const credits = usageCreditsLine(usage.credits, look.now)
   if (credits != null) {
     for (const row of dim(credits, look)) {

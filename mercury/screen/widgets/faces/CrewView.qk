@@ -172,7 +172,7 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
   const view = state.crewView
   if (view.boardTab) {
     const closing: widgetsComponents.Center = { view: "crew", subtitle: "", footer: "", footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
-    const head = style.paint("Crew", style.role("dim")) + " \u{b7} " + style.paint("Board", { ...style.plain(), bold: true })
+    const head = ThemedText.dimColor("Crew") + " \u{b7} " + style.paint("Board", { ...style.plain(), bold: true })
     return widgetsComponents.CommandCenter(closing, [head, ...SwarmPanel(state, max(1, columns - 6), max(1, termRows - 8), tokens)], boxWidth, termRows, false, tokens)
   }
   const l = laid(state, columns, termRows)

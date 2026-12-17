@@ -1,5 +1,5 @@
 function MessageResponse(content: string, width: int, height: int): string[] {
-  const connector = click.unselectable(style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim")))
+  const connector = click.unselectable(ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`))
   const room = max(1, width - 4)
   const found = wrap.flowed(content, room)
   let out: string[] = []

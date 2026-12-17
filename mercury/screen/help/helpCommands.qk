@@ -35,7 +35,7 @@ function pageFocus(listed: useSelectNavigation.Option[], visibleCount: int, down
 }
 
 function Commands(listed: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, headerFocused: bool, title: string, emptyMessage: string, width: int): string[] {
-  const quiet = { ...style.plain(), dim: true }
+  const quiet = ThemedText.dim()
   if (listed.length == 0 && emptyMessage != "") {
     return ["", style.paint(emptyMessage, quiet), ""]
   }

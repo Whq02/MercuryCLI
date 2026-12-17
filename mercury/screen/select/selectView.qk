@@ -5,7 +5,7 @@ function compactVertical(options: useSelectNavigation.Option[], nav: useSelectNa
   const below = options.length - nav.visibleToIndex
   const scrolls = above > 0 || below > 0
   const room = scrolls ? max(1, width - 1) : width
-  const quiet = { ...style.plain(), dim: true }
+  const quiet = ThemedText.dim()
   let rows: string[] = []
   for (let i = nav.visibleFromIndex; i < min(nav.visibleToIndex, options.length); i += 1) {
     const option = options[i]
@@ -16,7 +16,7 @@ function compactVertical(options: useSelectNavigation.Option[], nav: useSelectNa
     const banded = isFocused && !option.disabled ? celltint.paint(line, 0, room, celltint.ground(tokens.selectionBand), "49") : line
     rows.push(option.disabled || isDisabled ? banded : click.bare(banded, `${action} ${i}`))
     if (option.description != "") {
-      const ink = isFocused ? { ...color.ink(theme.suggestion), dim: true } : quiet
+      const ink = isFocused ? ThemedText.dim() : quiet
       rows.push(compositor.fit("    " + style.paint(wrap.clip(option.description, max(0, room - 4), "\u{2026}"), ink), room))
     }
   }

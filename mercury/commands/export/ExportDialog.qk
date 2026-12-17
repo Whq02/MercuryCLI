@@ -44,7 +44,7 @@ function field(h: Held): string {
 function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
-  const dim = style.role("dim")
+  const dim = ThemedText.dim()
   const h = held(request.note)
   let lines = [style.paint("Export conversation", { ...style.plain(), bold: true }), "", style.paint(h.stats, dim), ""]
   if (h.step == "method") {

@@ -111,7 +111,7 @@ function UsageFull(state: AppStateStore.AppState, width: int, rowBudget: int, po
   }
   let rows = compositor.block(content.slice(view.offset, view.offset + view.height), columns, l.capacity)
   if (l.footerRows > 0) {
-    rows.push(style.paint(wrap.clip(moreLine(l, view), columns, "\u{2026}"), { ...style.plain(), dim: true }))
+    rows.push(style.paint(wrap.clip(moreLine(l, view), columns, "\u{2026}"), ThemedText.dim()))
   }
   return rows
 }

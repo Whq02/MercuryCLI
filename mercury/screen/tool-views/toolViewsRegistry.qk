@@ -57,7 +57,7 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     case "Grep", "Glob": {
       const path = field(input, "path")
       const text = wrap.plain(field(input, "pattern"))
-      return path == "" ? text : text + style.paint(` in ${wrap.plain(path)}`, style.role("dim"))
+      return path == "" ? text : text + ThemedText.dimColor(` in ${wrap.plain(path)}`)
     }
   }
   if (input == null || input.kind != "map") {
