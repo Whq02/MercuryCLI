@@ -1,0 +1,92 @@
+function looks(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): bool {
+  const block = t.nodes[id].ref
+  const value = t.nodes[id].kids[1]
+  const ty = t.nodes[id].ty
+  if (block < 0 || value < 0 || (t.nodes[id].m & 15) != 0 || t.nodes[block].tag != tag.BLOCK || !typekey.heap(t, ty) || typekey.scalar(typekey.base(t, ty))) {
+    return false
+  }
+  const root = through(t, value)
+  if (root < 0) {
+    return false
+  }
+  const items = t.nodes[block].kids
+  let at = 0
+  while (at < items.length && items[at] != id) {
+    at += 1
+  }
+  if (at == items.length) {
+    return false
+  }
+  for (let i = at + 1; i < items.length; i += 1) {
+    if (changes(t, b, items[i], root, id)) {
+      return false
+    }
+  }
+  const kind = t.nodes[root].tag
+  if (kind != tag.GLOBAL && kind != tag.MEMORY && kind != tag.MUT_PARAM) {
+    p.lends.push(ast.home(t, id))
+    p.lends.push(ast.home(t, root))
+  }
+  return true
+}
+
+function through(t: schema.Tree, id: int): int {
+  const node = t.nodes[id]
+  if ((node.m & 15) != 0 || node.target != "") {
+    return -1
+  }
+  if (node.tag == tag.NAME) {
+    return source(t, node.ref)
+  }
+  if (node.tag == tag.MEMBER) {
+    return node.ref >= 0 && t.nodes[node.ref].tag == tag.GLOBAL ? source(t, node.ref) : through(t, node.kids[0])
+  }
+  if (node.tag == tag.INDEX && t.nodes[node.kids[0]].ty != typekey.STRING) {
+    return through(t, node.kids[0])
+  }
+  return -1
+}
+
+function source(t: schema.Tree, decl: int): int {
+  if (decl < 0 || (t.nodes[decl].m & 15) != 0) {
+    return -1
+  }
+  const kind = t.nodes[decl].tag
+  return kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.CATCH || kind == tag.GLOBAL || kind == tag.MEMORY ? decl : -1
+}
+
+function changes(t: schema.Tree, b: schema.Table, id: int, root: int, self: int): bool {
+  const node = t.nodes[id]
+  const kids = node.kids
+  if (node.tag == tag.ASSIGN) {
+    const target = emitcall.root(t, b, kids[0])
+    if (target == root || target == self) {
+      return true
+    }
+  } else if (node.tag == tag.CALL) {
+    const fn = node.ref
+    const method = node.target
+    if (fn >= 0) {
+      const params = t.nodes[t.nodes[fn].kids[0]].kids
+      for (let j = 1; j < kids.length; j += 1) {
+        if (t.nodes[params[j - 1]].tag == tag.MUT_PARAM) {
+          const passed = emitcall.root(t, b, kids[j])
+          if (passed == root || passed == self) {
+            return true
+          }
+        }
+      }
+    } else if (method == builtin.PUSH || method == builtin.POP || method == builtin.SET || method == builtin.DELETE || method == builtin.SORT || method == builtin.REVERSE) {
+      const changed = emitcall.root(t, b, t.nodes[kids[0]].kids[0])
+      if (changed == root || changed == self) {
+        return true
+      }
+    }
+  }
+  for (const kid of kids) {
+    if (kid >= 0 && changes(t, b, kid, root, self)) {
+      return true
+    }
+  }
+  return false
+}
