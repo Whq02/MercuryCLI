@@ -13,7 +13,7 @@ function primary(mut t: schema.Tree, code: int): int {
     return number(t, -1)
   }
   if (code == lex.LP) {
-    if ((t.tokens[tok + 1] & 16777215) == lex.RP || (((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID && ((t.tokens[tok + 2] & 16777215) == lex.COMMA || ((t.tokens[tok + 2] & 16777215) == lex.RP && (t.tokens[tok + 3] & 16777215) == lex.ARROW)))) {
+    if ((t.tokens[tok + 1] & 16777215) == lex.RP || (((t.tokens[tok + 1] >> 24) & 7) == tokenkind.ID && ((t.tokens[tok + 2] & 16777215) == lex.COMMA || (t.tokens[tok + 2] & 16777215) == lex.COLON || ((t.tokens[tok + 2] & 16777215) == lex.RP && (t.tokens[tok + 3] & 16777215) == lex.ARROW)))) {
       return lambda(t)
     }
     syntax.advance(t, 1)
@@ -174,14 +174,15 @@ function lambda(mut t: schema.Tree): int {
     syntax.want(t, lex.RP)
   }
   t.nodes[params].kids = names
+  const result = syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1
   const tok = syntax.want(t, lex.ARROW)
   const body = syntax.sees(t, lex.LC) ? stmtparse.block(t) : exprparse.expr(t, 0)
-  return ast.branch(t, tag.ARROW, tok, [params, body])
+  return ast.branch(t, tag.ARROW, tok, result < 0 ? [params, body] : [params, body, result])
 }
 
 function param(mut t: schema.Tree): int {
   const at = syntax.name(t)
-  return ast.word(t, tag.PARAM, at, [-1])
+  return ast.word(t, tag.PARAM, at, [syntax.eat(t, lex.COLON) ? declparse.typeName(t) : -1])
 }
 
 function literal(mut t: schema.Tree): int {

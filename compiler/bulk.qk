@@ -78,7 +78,7 @@ function place(t: schema.Tree, id: int, decl: int): bool {
 
 function limit(t: schema.Tree, kids: int[], start: string): int {
   const init = kids[0]
-  if (init == -1 || kids[1] == -1 || kids[2] == -1 || t.nodes[init].tag != tag.LET_DECL || !integer(t, t.nodes[init].kids[1], start)) { return -1 }
+  if (init == -1 || kids[1] == -1 || kids[2] == -1 || t.nodes[init].tag != tag.LET_DECL || closures.shared(t, init) || !integer(t, t.nodes[init].kids[1], start)) { return -1 }
   const step = t.nodes[kids[2]]
   const test = t.nodes[kids[1]]
   if (step.tag != tag.ASSIGN || step.text != "+=" || !named(t, step.kids[0], init) || !integer(t, step.kids[1], "1")) { return -1 }
@@ -89,7 +89,7 @@ function scalar(t: schema.Tree, id: int, init: int): bool {
   const ref = t.nodes[id].ref
   if (!plain(t, id) || ref == init || t.nodes[ref].ty != typekey.INT) { return false }
   const kind = t.nodes[ref].tag
-  return kind == tag.PARAM || kind == tag.CONST_DECL || kind == tag.LET_DECL
+  return kind == tag.PARAM || (kind == tag.CONST_DECL || kind == tag.LET_DECL) && !closures.shared(t, ref)
 }
 
 function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[], assign: int[]): bool {
@@ -103,7 +103,7 @@ function update(t: schema.Tree, b: schema.Table, mut p: schema.Piece, loop: int[
   if (!plain(t, list) || t.nodes[list].ty != t.lists[typekey.INT] || read.tag != tag.INDEX || (read.m & 15) != 0) { return false }
   const root = t.nodes[list].ref
   const kind = t.nodes[root].tag
-  if ((kind != tag.MUT_PARAM && kind != tag.LET_DECL) || !named(t, read.kids[0], root) || !scalar(t, by, init)) { return false }
+  if ((kind != tag.MUT_PARAM && kind != tag.LET_DECL) || closures.shared(t, root) || !named(t, read.kids[0], root) || !scalar(t, by, init)) { return false }
   const back = !named(t, target.kids[1], init)
   const end = limit(t, loop, back ? "1" : "0")
   if (end < 0 || !scalar(t, end, init) || t.nodes[init].ty != typekey.INT || !named(t, read.kids[1], init)) { return false }

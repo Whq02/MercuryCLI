@@ -57,8 +57,11 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   const found = scopes.local(t, s, ast.key(t, id))
   if (found >= 0) {
     const kind = t.nodes[found].tag
-    if (closures.captured(t, s.fn, found)) {
-      return refuse(t, b, id, `change ${name} outside the arrow: an arrow only reads what it captures`)
+    if (closures.captured(t, s.fn, found) && !closures.shared(t, found)) {
+      if (!closures.shares(t, found)) {
+        return refuse(t, b, id, `copy ${name} into a let and change that: an arrow shares a let or a const with the function around it, never a parameter or a loop's item`)
+      }
+      t.changing.set(t.nodes[found].tok, true)
     }
     if (op != "" && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
       return refuse(t, b, id, "mark parameter " + name + " mut to replace the caller's whole value")
