@@ -3,7 +3,7 @@ const CHUNK = 65536
 function state(h: int): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, 64)
+    current = rt_heap.alloc(h, 72)
     store(h + layout.SCREEN, current)
   }
   return current

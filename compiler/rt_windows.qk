@@ -27,8 +27,8 @@ const SCREEN_BUFFER = 68
 const READ_CONSOLE = 83
 const PEEK_CONSOLE_INPUT = 84
 const READ_CONSOLE_INPUT = 90
-const OUTPUT_CODE_PAGE = 93
-const SET_OUTPUT_CODE_PAGE = 121
+const WRITE_CONSOLE = 93
+const SCRATCH = 8192
 const CREATE_WIDE_FILE = 54
 const CREATE_DIRECTORY = 55
 const GET_FILE_ATTRIBUTES = 56
@@ -60,7 +60,32 @@ function leave(status: int): int {
 }
 
 function write(fd: int, ptr: int, size: int): int {
-  return moved(syscall(LWRITE, handle(fd), ptr, capped(size), 0, 0, 0))
+  const out = handle(fd)
+  const scratch = fd < 3 ? console(heap()) : 0
+  if (scratch != 0 && (syscall(GET_CONSOLE_MODE, out, scratch + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0) {
+    return shown(out, scratch, ptr, size)
+  }
+  return moved(syscall(LWRITE, out, ptr, capped(size), 0, 0, 0))
+}
+
+function console(h: int): int {
+  const state = rt_screen.state(h)
+  if (load(state + 64) == 0) {
+    store(state + 64, rt_heap.alloc(h, SCRATCH + 64))
+  }
+  return load(state + 64)
+}
+
+function shown(out: int, scratch: int, ptr: int, size: int): int {
+  let take = size < SCRATCH / 2 ? size : SCRATCH / 2
+  while (take < size && take > SCRATCH / 2 - 4 && (load8(ptr + take) & 0xc0) == 0x80) {
+    take -= 1
+  }
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 0, ptr, take, scratch, SCRATCH / 2) & 0xffffffff
+  if (units == 0 || (syscall(WRITE_CONSOLE, out, scratch, units, scratch + SCRATCH, 0, 0) & 0xffffffff) == 0) {
+    return failure()
+  }
+  return take
 }
 
 function openRead(path: int): int {
@@ -68,8 +93,9 @@ function openRead(path: int): int {
 }
 
 function read(fd: int, ptr: int, size: int): int {
-  if (fd == 0 && typing(heap())) {
-    return typed(heap(), ptr, size)
+  const scratch = fd == 0 ? console(heap()) : 0
+  if (scratch != 0 && (syscall(GET_CONSOLE_MODE, handle(0), scratch + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0 && (load(scratch + SCRATCH) & 0x202) != 0) {
+    return typed(scratch, ptr, size)
   }
   const got = moved(syscall(LREAD, handle(fd), ptr, capped(size), 0, 0, 0))
   if (got == -109) {
@@ -88,7 +114,6 @@ function screen(fd: int, saved: int, how: int): int {
   }
   if (how == 2 && load(saved + 8) != 0) {
     syscall(SET_CONSOLE_MODE, handle(1), load(saved + 8) & 0xffffffff, 0, 0, 0, 0)
-    syscall(SET_OUTPUT_CODE_PAGE, load(saved + 16), 0, 0, 0, 0, 0)
   }
   return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & (how == 1 ? 0xfffffff8 : 0xffffffff), 0, 0, 0, 0))
 }
@@ -98,31 +123,27 @@ function raw(fd: int, saved: int): int {
   const out = handle(1)
   if (failed == 0 && (syscall(GET_CONSOLE_MODE, out, saved + 8, 0, 0, 0, 0) & 0xffffffff) != 0) {
     store(saved + 8, load(saved + 8) | 1 << 32)
-    store(saved + 16, syscall(OUTPUT_CODE_PAGE, 0, 0, 0, 0, 0, 0) & 0xffffffff)
     syscall(SET_CONSOLE_MODE, out, load(saved + 8) & 0xffffffff | 5, 0, 0, 0, 0)
-    syscall(SET_OUTPUT_CODE_PAGE, 65001, 0, 0, 0, 0, 0)
   }
   return failed
 }
 
-function typing(h: int): bool {
-  const cell = rt_heap.alloc(h, 8)
-  return (syscall(GET_CONSOLE_MODE, handle(0), cell, 0, 0, 0, 0) & 0xffffffff) != 0 && (load(cell) & 0x202) == 0x200
-}
-
-function typed(h: int, ptr: int, size: int): int {
-  const input = handle(0)
-  const units = size < 6 ? 1 : size / 3 < 1024 ? size / 3 - 1 : 1023
-  const wide = rt_heap.alloc(h, 2 * units + 16)
-  const cell = wide + 2 * units + 8
+function typed(scratch: int, ptr: int, size: int): int {
+  const most = size / 3 < SCRATCH / 2 ? size / 3 - 1 : SCRATCH / 2 - 1
+  const units = most < 1 ? 1 : most
+  const cell = scratch + SCRATCH + 8
   let count = 0
-  while (count == 0 || count <= units && (load8(wide + 2 * count - 1) & 0xfc) == 0xd8) {
-    if ((syscall(READ_CONSOLE, input, wide + 2 * count, count == 0 ? units : 1, cell, 0, 0) & 0xffffffff) == 0) {
+  while (count == 0 || count <= units && (load8(scratch + 2 * count - 1) & 0xfc) == 0xd8) {
+    if ((syscall(READ_CONSOLE, handle(0), scratch + 2 * count, count == 0 ? units : 1, cell, 0, 0) & 0xffffffff) == 0) {
       return failure()
     }
     count += load(cell) & 0xffffffff
   }
-  const got = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, wide, count, ptr, size, 0, 0) & 0xffffffff
+  const first = load(scratch) & 0xffff
+  if ((load(scratch + SCRATCH) & 2) != 0 && (first == 4 || first == 26)) {
+    return 0
+  }
+  const got = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, scratch, count, ptr, size, 0, 0) & 0xffffffff
   return got == 0 ? failure() : got
 }
 
@@ -1145,24 +1166,24 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
 
 function waiting(h: int): int {
   const input = handle(0)
-  const cell = rt_heap.alloc(h, 32)
+  const cell = console(h) + SCRATCH
   if ((syscall(PEEK_NAMED_PIPE, input, 0, 0, 0, cell, 0) & 0xffffffff) != 0) {
     return (load(cell) & 0xffffffff) > 0 ? 1 : 0
   }
   if ((syscall(GET_CONSOLE_MODE, input, cell, 0, 0, 0, 0) & 0xffffffff) == 0) {
     return 1
   }
-  while ((syscall(PEEK_CONSOLE_INPUT, input, cell, 1, cell + 24, 0, 0) & 0xffffffff) != 0 && (load(cell + 24) & 0xffffffff) != 0) {
-    if ((load(cell) & 0xffff) == 1 && (load(cell + 4) & 0xffffffff) != 0 && (load(cell + 14) & 0xffff) != 0) {
+  while ((syscall(PEEK_CONSOLE_INPUT, input, cell + 8, 1, cell, 0, 0) & 0xffffffff) != 0 && (load(cell) & 0xffffffff) != 0) {
+    if ((load(cell + 8) & 0xffff) == 1 && (load(cell + 12) & 0xffffffff) != 0 && (load(cell + 22) & 0xffff) != 0) {
       return 1
     }
-    syscall(READ_CONSOLE_INPUT, input, cell, 1, cell + 24, 0, 0)
+    syscall(READ_CONSOLE_INPUT, input, cell + 8, 1, cell, 0, 0)
   }
   return 0
 }
 
 function window(h: int): int {
-  const info = rt_heap.alloc(h, 24)
+  const info = console(h) + SCRATCH + 8
   if ((syscall(SCREEN_BUFFER, handle(1), info, 0, 0, 0, 0) & 0xffffffff) == 0) {
     return 0
   }
