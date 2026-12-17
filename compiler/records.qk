@@ -223,7 +223,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return typekey.id(t, b, made)
   }
   if (found < 0) {
-    diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}`)
+    diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}${t.types[ty].indexOf(" or ") > 0 ? `, or catch each failure by name, as catch (e: ${t.types[ty].slice(0, t.types[ty].indexOf(" or "))}), to read its own fields` : ""}`)
     return 0
   }
   t.nodes[id].ref = found

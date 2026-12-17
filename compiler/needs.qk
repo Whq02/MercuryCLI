@@ -216,7 +216,11 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     }
   }
   if (missing != "") {
-    diag.reject(t, b, id, remedy(t, fn, "uses", missing))
+    let all = missing.split(", ")
+    if (t.nodes[fn].tag == tag.FN) {
+      lacking(t, t.nodes[fn].kids[3], allowed, all)
+    }
+    diag.reject(t, b, id, remedy(t, fn, "uses", all.join(", ")))
   }
   if (!raises) { return }
   if (callee >= 0 && direct) {
@@ -234,6 +238,24 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     }
   }
   escape(t, b, fn, allowed, id, raised)
+}
+
+function lacking(t: schema.Tree, id: int, allowed: Map<string, bool>, mut all: string[]) {
+  if (id < 0 || t.nodes[id].tag == tag.ARROW) {
+    return
+  }
+  if (t.nodes[id].tag == tag.CALL) {
+    const decl = t.nodes[id].ref
+    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? uses(t, decl) : [doorFor(t, t.nodes[id].target)]
+    for (const door of doors) {
+      if (door != "" && !allowed.has(door) && all.indexOf(door) < 0) {
+        all.push(door)
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    lacking(t, kid, allowed, all)
+  }
 }
 
 function uses(t: schema.Tree, fn: int): string[] {

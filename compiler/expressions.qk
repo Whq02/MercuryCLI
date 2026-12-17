@@ -422,7 +422,7 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     ast.convert(t, left, 0)
   }
   if (t.forms[whole] != typekey.OPTIONAL) {
-    diag.reject(t, b, id, `put a value that may be null before ??, not ${t.types[whole]}`)
+    diag.reject(t, b, id, `put a value that may be null before ??, not ${t.types[whole]}${t.nodes[left].tag == tag.INDEX && t.forms[t.nodes[t.nodes[left].kids[0]].ty] == typekey.LIST ? ": an index out of range stops the program, so write xs.at(i) ?? fallback" : ""}`)
     return 0
   }
   const ty = expected == whole ? whole : typekey.base(t, whole)
