@@ -10,7 +10,7 @@ type Row =
   | { kind: "queued", text: string }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
-  | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool }
+  | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
   | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
@@ -37,7 +37,8 @@ type Walk = {
   work: int,
   described: Map<string, string>,
   joined: Map<string, int>,
-  slots: Map<string, int>
+  slots: Map<string, int>,
+  thoughts: int
 }
 
 function start(): State {
@@ -116,7 +117,7 @@ function keyOf(list: Row[], index: int): string {
       return first.kind == "call" ? `group:${first.id}` : ""
     }
     case "thinking":
-      return `thinking:${index}`
+      return row.seq < 0 ? "" : `thinking:${row.seq}`
     case "prompt", "reply":
       return `row:${index}`
     case "task":
@@ -259,7 +260,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let calls: Map<string, dialog.Part> = new Map()
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map() }
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1, described: new Map(), joined: new Map(), slots: new Map(), thoughts: 0 }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   for (let at = 0; at < history.length; at += 1) {
@@ -339,7 +340,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       noticed += 1
     }
     if (block.kind == "thinking") {
-      w.rows.push({ kind: "thinking", texts: [block.text], signed: false, redacted: false, live: true })
+      pondering(w, block.text)
     } else if (block.kind == "text") {
       w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false })
     } else {
@@ -423,7 +424,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
 
 function thought(mut w: Walk, read: wirethought.Thought) {
   if (read.kind == "redacted") {
-    w.rows.push({ kind: "thinking", texts: [], signed: false, redacted: true, live: false })
+    w.rows.push({ kind: "thinking", texts: [], signed: false, redacted: true, live: false, seq: -1 })
     return
   }
   if (read.kind != "thinking") {
@@ -444,16 +445,34 @@ function thought(mut w: Walk, read: wirethought.Thought) {
   if (lead >= 0) {
     const run = w.rows[lead]
     if (run.kind == "thinking" && !run.live && !run.redacted) {
-      w.rows[lead] = { kind: "thinking", texts: [...run.texts, read.text], signed: run.signed, redacted: false, live: false }
+      w.rows[lead] = { kind: "thinking", texts: [...run.texts, read.text], signed: run.signed, redacted: false, live: false, seq: run.seq }
       return
     }
   }
-  w.rows.push({ kind: "thinking", texts: [read.text], signed: read.signed, redacted: false, live: false })
+  w.rows.push({ kind: "thinking", texts: [read.text], signed: read.signed, redacted: false, live: false, seq: w.thoughts })
+  w.thoughts += 1
+}
+
+function pondering(mut w: Walk, text: string) {
+  if (text.trim() == "") {
+    return
+  }
+  const last = w.rows.length - 1
+  if (last >= 0) {
+    const run = w.rows[last]
+    if (run.kind == "thinking" && run.live) {
+      w.rows[last] = { kind: "thinking", texts: [...run.texts, text], signed: false, redacted: false, live: true, seq: run.seq }
+      return
+    }
+  }
+  w.rows.push({ kind: "thinking", texts: [text], signed: false, redacted: false, live: true, seq: w.thoughts })
+  w.thoughts += 1
 }
 
 function disclose(mut w: Walk, target: int) {
   if (target < 0 || target >= w.rows.length) {
-    w.rows.push({ kind: "thinking", texts: [], signed: true, redacted: false, live: false })
+    w.rows.push({ kind: "thinking", texts: [], signed: true, redacted: false, live: false, seq: w.thoughts })
+    w.thoughts += 1
     return
   }
   const row = w.rows[target]
@@ -465,7 +484,8 @@ function disclose(mut w: Walk, target: int) {
     case "receipt":
       w.rows[target] = { kind: "receipt", counts: row.counts, delta: row.delta, withheld: true }
     default:
-      w.rows.push({ kind: "thinking", texts: [], signed: true, redacted: false, live: false })
+      w.rows.push({ kind: "thinking", texts: [], signed: true, redacted: false, live: false, seq: w.thoughts })
+      w.thoughts += 1
   }
 }
 
@@ -590,7 +610,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       } else {
         body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.texts.length == 1 ? row.texts[0] : "", row.signed, expanded, opened && !verbose, width)
       }
-      clickable = !verbose && !row.live && (row.texts.length > 0 || row.signed)
+      clickable = !verbose && (row.texts.length > 0 || row.signed)
     case "reply": {
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
