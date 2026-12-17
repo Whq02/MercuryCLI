@@ -35,7 +35,7 @@ function wrote(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
 function caught(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
   const from = origin(t, decl)
   t.caught.set(from, true)
-  if (t.written.has(from)) {
+  if (t.written.has(from) || t.nodes[from].tag == tag.MUT_PARAM) {
     share(t, b, from, site)
   }
 }
