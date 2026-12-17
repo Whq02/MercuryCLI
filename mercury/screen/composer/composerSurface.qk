@@ -10,6 +10,7 @@ function actions(): MercuryCommandPalette.PaletteAction[] {
   return [
     { label: "open a file", detail: "", run: "app:fileOpen", kind: "open", action: "app:fileOpen", context: "Global" },
     { label: "search file contents", detail: "", run: "app:contentSearch", kind: "open", action: "app:contentSearch", context: "Global" },
+    { label: "reverse history search", detail: "", run: "action history:search", kind: "open", action: "", context: "" },
     { label: "open the model picker", detail: "", run: "/model", kind: "open", action: "chat:modelPicker", context: "Chat" }
   ]
 }

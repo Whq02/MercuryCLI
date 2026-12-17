@@ -6,8 +6,9 @@ function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, col
   if (facts.compact) {
     return null
   }
+  const searchField = c.search.searching ? HistorySearchInput.HistorySearchInput(c.search.query, c.search.failed) : ""
   if (c.mode == "bash") {
-    return footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)
+    return searchField != "" ? searchField : footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)
   }
   let parts: string[] = []
   const viewedLive = facts.viewedLive
@@ -24,6 +25,8 @@ function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, col
     parts,
     noticeStands,
     hintsShow: !noticeStands && parts.length > 0,
-    idleHintShows: parts.length == 0 && !noticeStands
+    idleHintShows: parts.length == 0 && !noticeStands,
+    rowHasContent: searchField != "",
+    searchField
   }, tokens)
 }

@@ -1,4 +1,4 @@
-type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool }
+type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string }
 
 function dim(text: string): string {
   return ThemedText.dimColor(text)
@@ -9,7 +9,7 @@ function muted(text: string, tokens: mercuryTokens.Tokens): string {
 }
 
 function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string {
-  let row = ""
+  let row = cluster.searchField
   if (cluster.hintsShow) {
     let joined: string[] = []
     for (let i = 0; i < cluster.parts.length; i += 1) {
@@ -21,7 +21,7 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
     row += click.bare(cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts"), "run /help")
   }
   if (cluster.noticeStands && cluster.noticeText != "") {
-    row += dim(cluster.noticeText)
+    row += (cluster.rowHasContent ? muted(" \u{b7} ", tokens) : "") + dim(Notifications.footerNoticeLine(cluster.noticeText))
   }
   return row == "" ? " " : row
 }

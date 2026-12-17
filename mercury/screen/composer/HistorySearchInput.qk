@@ -1,0 +1,4 @@
+function HistorySearchInput(value: string, historyFailedMatch: bool): string {
+  const label = historyFailedMatch ? "no matching prompt:" : "search prompts:"
+  return `${ThemedText.dimColor(label)} ${ThemedText.dimColor(value)}${style.paint(" ", { ...ThemedText.dim(), inverse: true })}`
+}

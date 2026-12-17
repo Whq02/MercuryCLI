@@ -1,0 +1,102 @@
+type OriginalDraft = { input: string, cursorOffset: int, mode: textInput.InputMode, pastedContents: Map<int, configSchema.PastedContent> }
+
+type HistorySearch = { searching: bool, query: string, match: configSchema.HistoryEntry | null, failed: bool, seen: string[], scanned: int, original: OriginalDraft | null }
+
+type Executed = { composer: composer.Composer, submit: configSchema.HistoryEntry | null }
+
+function idle(): HistorySearch {
+  return { searching: false, query: "", match: null, failed: false, seen: [], scanned: 0, original: null }
+}
+
+function cursorForPreview(display: string, query: string): int {
+  const stripped = inputModes.getValueFromInput(display)
+  const idx = stripped.lastIndexOf(query)
+  return idx >= 0 ? idx : max(0, display.lastIndexOf(query))
+}
+
+function written(c: composer.Composer, text: string, at: int): composer.Composer {
+  return { ...c, input: { ...c.input, text, at: min(at, text.length), goal: -1 } }
+}
+
+function applyMatch(c: composer.Composer, entry: configSchema.HistoryEntry, query: string): composer.Composer {
+  return { ...written(c, entry.display, cursorForPreview(entry.display, query)), mode: inputModes.getModeFromInput(entry.display), pastedContents: entry.pastedContents }
+}
+
+function handleStartSearch(c: composer.Composer): composer.Composer {
+  return { ...c, help: false, search: { ...idle(), searching: true, original: { input: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents } } }
+}
+
+function runScan(c: composer.Composer, query: string, continueScan: bool): composer.Composer {
+  const scanned = scan.scanOf(c.search, query, continueScan)
+  const match = scanned.match
+  const next = { ...c, search: scanned.search }
+  return match == null ? next : applyMatch(next, match, query)
+}
+
+function setHistoryQuery(c: composer.Composer, query: string): composer.Composer {
+  const s = { ...c.search, query }
+  if (query == "") {
+    const cleared = { ...c, search: { ...s, match: null, seen: [], scanned: 0, failed: false } }
+    const orig = s.original
+    if (orig == null) {
+      return cleared
+    }
+    return { ...written(cleared, orig.input, orig.cursorOffset), mode: orig.mode, pastedContents: orig.pastedContents }
+  }
+  return runScan({ ...c, search: s }, query, false)
+}
+
+function handleNext(c: composer.Composer): composer.Composer {
+  if (c.search.query == "") {
+    return c
+  }
+  return runScan(c, c.search.query, true)
+}
+
+function handleAccept(c: composer.Composer): composer.Composer {
+  const orig = c.search.original
+  const match = c.search.match
+  const next = { ...c, search: idle() }
+  if (match != null) {
+    return { ...written(next, inputModes.getValueFromInput(match.display), next.input.at), mode: inputModes.getModeFromInput(match.display), pastedContents: match.pastedContents }
+  }
+  if (orig != null) {
+    return { ...next, pastedContents: orig.pastedContents }
+  }
+  return next
+}
+
+function handleCancel(c: composer.Composer): composer.Composer {
+  const orig = c.search.original
+  const next = { ...c, search: idle() }
+  if (orig == null) {
+    return next
+  }
+  return { ...written(next, orig.input, orig.cursorOffset), pastedContents: orig.pastedContents }
+}
+
+function handleExecute(c: composer.Composer): Executed {
+  const query = c.search.query
+  const orig = c.search.original
+  const match = c.search.match
+  const next = { ...c, search: idle() }
+  if (query == "") {
+    return { composer: next, submit: orig != null ? { display: orig.input, pastedContents: orig.pastedContents } : { display: c.input.text, pastedContents: c.pastedContents } }
+  }
+  if (match == null) {
+    return { composer: next, submit: null }
+  }
+  return { composer: { ...next, mode: inputModes.getModeFromInput(match.display) }, submit: { display: inputModes.getValueFromInput(match.display), pastedContents: match.pastedContents } }
+}
+
+function typed(c: composer.Composer, key: keys.Key, width: int, shape: drawinput.Look): composer.Composer {
+  if (c.search.query == "" && key.name == "backspace") {
+    return handleCancel(c)
+  }
+  const field: input.Input = { text: c.search.query, at: c.search.query.length, goal: -1, cut: c.input.cut, history: history.create(0) }
+  const step = input.apply(field, key.name == "paste" ? { ...key, text: key.text.split("\n").join(" ") } : key, width, shape)
+  if (step.act != "edit" || step.input.text == c.search.query) {
+    return c
+  }
+  return setHistoryQuery(c, step.input.text)
+}

@@ -1,0 +1,11 @@
+type Scanned = { search: useHistorySearch.HistorySearch, match: configSchema.HistoryEntry | null }
+
+function scanOf(s: useHistorySearch.HistorySearch, query: string, continueScan: bool): Scanned {
+  let seen: string[] = continueScan ? s.seen : []
+  const found = promptHistory.findInCorpus(query, continueScan ? s.scanned : 0, seen)
+  if (found == null) {
+    return { search: { ...s, seen, scanned: promptHistory.corpusSize(), failed: true }, match: null }
+  }
+  seen.push(found.entry.display)
+  return { search: { ...s, seen, scanned: found.scanned, match: found.entry, failed: false }, match: found.entry }
+}

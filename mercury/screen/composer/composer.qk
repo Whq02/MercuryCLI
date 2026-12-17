@@ -16,14 +16,14 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int, color?: "warning" }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, command: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State, recall: useArrowKeyHistory.ArrowKeyHistory, pastedContents: Map<int, configSchema.PastedContent> }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, command: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State, recall: useArrowKeyHistory.ArrowKeyHistory, pastedContents: Map<int, configSchema.PastedContent>, search: useHistorySearch.HistorySearch }
 
 function create(): Composer {
-  return { input: input.create(history.create(0)), recall: useArrowKeyHistory.start(), pastedContents: new Map(), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, command: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
+  return { input: input.create(history.create(0)), recall: useArrowKeyHistory.start(), pastedContents: new Map(), search: useHistorySearch.idle(), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, command: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
-  if (c.recall.historyIndex != 0) {
+  if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
   return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now)
@@ -53,7 +53,7 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
   const shown = suggested(c, facts)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
   const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
-  return { rows: [...lead, ...body.rows], row: covered(c) ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
+  return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
 
 function opened(c: Composer, p: picker.Picker): Composer {
@@ -96,6 +96,9 @@ function modaled(c: Composer, pressed: panes.Pressed): Pressed {
 }
 
 function invokeAction(c: Composer, action: string): Pressed | null {
+  if (action == "history:search") {
+    return edited(useHistorySearch.handleStartSearch({ ...c, surface: null }))
+  }
   return action == "app:redraw" ? { composer: c, act: "redraw", text: "" } : null
 }
 
@@ -150,7 +153,7 @@ function acted(c: Composer, action: string): Pressed {
 }
 
 function emptyPlainPrompt(c: Composer): bool {
-  return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help
+  return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help && !c.search.searching
 }
 
 function hovered(c: Composer, line: string, facts: Facts): Composer {
@@ -218,7 +221,7 @@ function noted(before: Composer, after: Composer, now: int): Composer {
 }
 
 function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int): Pressed {
-  const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
+  const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, c.search.searching ? ["Global", "HistorySearch"] : ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
   c = { ...c, chords: chord.chords }
   if (chord.kind == "consumed") {
     return edited(c)
@@ -236,7 +239,29 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
   return { ...out, composer: noted(c, out.composer, facts.now) }
 }
 
+function searched(c: Composer, key: keys.Key, bound: string, facts: Facts, columns: int, rows: int): Pressed {
+  switch (bound) {
+    case "historySearch:next":
+      return edited(useHistorySearch.handleNext(c))
+    case "historySearch:accept":
+      return edited(useHistorySearch.handleAccept(c))
+    case "historySearch:cancel":
+      return edited(useHistorySearch.handleCancel(c))
+    case "historySearch:execute":
+      const done = useHistorySearch.handleExecute(c)
+      const entry = done.submit
+      if (entry == null) {
+        return edited(done.composer)
+      }
+      return submitted({ ...done.composer, pastedContents: entry.pastedContents, input: { ...done.composer.input, text: entry.display, at: entry.display.length, goal: -1 } }, facts.now)
+  }
+  return edited(useHistorySearch.typed(c, key, composerFrame.textColumnsOf(rows, columns), BaseTextInput.look("", "", 1, 0)))
+}
+
 function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns: int, rows: int): Pressed {
+  if (c.search.searching && !covered(c)) {
+    return searched(c, key, bound, facts, columns, rows)
+  }
   if (key.name == "text" && key.ctrl && key.text == "c") {
     return interrupt(c, facts)
   }
@@ -272,6 +297,9 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
   }
   if (bound == "chat:modelPicker" || bound.startsWith("command:") || composerSurface.opened(bound) != null) {
     return acted(c, bound)
+  }
+  if (bound == "history:search") {
+    return edited(useHistorySearch.handleStartSearch(c))
   }
   const width = composerFrame.textColumnsOf(rows, columns)
   const shape = BaseTextInput.look("", "", composerFrame.maxVisibleLinesOf(rows), 0)
@@ -317,10 +345,10 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
     return edited({ ...c, mode: "bash", help: false })
   }
   if ((key.name == "up" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "p")) {
-    return edited(climb(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact)))
+    return edited(climb(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact), facts))
   }
   if ((key.name == "down" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "n")) {
-    return edited(descend(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact)))
+    return edited(descend(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact), facts))
   }
   const step = input.apply(c.input, key.name == "paste" ? { ...key, text: expandTabs(key.text) } : key, width, shape)
   if (step.act == "other") {
@@ -404,6 +432,10 @@ function enter(c: Composer, key: keys.Key, now: int): Pressed {
   if (broken != null) {
     return edited(changed(c, broken))
   }
+  return submitted(c, now)
+}
+
+function submitted(c: Composer, now: int): Pressed {
   if (c.input.text.trim() == "") {
     return edited(c)
   }
@@ -418,26 +450,27 @@ function trimEnd(text: string): string {
   return text.slice(0, end)
 }
 
-function climb(c: Composer, width: int, shape: drawinput.Look, recallWidth: int): Composer {
+function climb(c: Composer, width: int, shape: drawinput.Look, recallWidth: int, facts: Facts): Composer {
   const row = input.up(c.input, width, shape)
   if (row != null) {
     return { ...c, input: row }
   }
-  return recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, recallWidth))
+  return recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, recallWidth), facts)
 }
 
-function descend(c: Composer, width: int, shape: drawinput.Look, recallWidth: int): Composer {
+function descend(c: Composer, width: int, shape: drawinput.Look, recallWidth: int, facts: Facts): Composer {
   const row = input.down(c.input, width, shape)
   if (row != null) {
     return { ...c, input: row }
   }
-  return recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, recallWidth))
+  return recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, recallWidth), facts)
 }
 
-function recalled(c: Composer, step: useArrowKeyHistory.Step): Composer {
+function recalled(c: Composer, step: useArrowKeyHistory.Step, facts: Facts): Composer {
   const entry = step.recalled
   if (entry == null) {
     return { ...c, recall: step.history }
   }
-  return { ...c, recall: step.history, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
+  const notice: Notice = step.searchHint ? { text: KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("history:search", "Global", "ctrl+r", facts.system), "searches history", false), until: facts.now + Notifications.FOOTER_TEMPORARY_STATUS_TIMEOUT } : c.notice
+  return { ...c, recall: step.history, notice, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
 }
