@@ -826,7 +826,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request {
   return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
-function heardFrom(found: Line[], seen: int, name: string): Heard[] {
+function heardFrom(found: Line[], seen: int, name: string, opening: int): Heard[] {
   let batches: Heard[] = []
   for (let i = seen; i < found.length; i += 1) {
     const row = found[i]
@@ -834,7 +834,7 @@ function heardFrom(found: Line[], seen: int, name: string): Heard[] {
       continue
     }
     const operator = row.from == OPERATOR && row.kind == SAY
-    const said = row.from == OPERATOR ? row.text : heard(row)
+    const said = row.from == OPERATOR || (i == opening && row.from == LEAD && row.kind == "ask") ? row.text : heard(row)
     if (batches.length > 0 && batches[batches.length - 1].operator == operator) {
       batches[batches.length - 1].texts.push(said)
     } else {
@@ -851,6 +851,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
   }
   let request = asked(first.on.selector, name, first.on.effort)
   request.history = first.history
+  const opening = first.history.length == 0 ? start : -1
   let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "" }
   let seen = start
   while (true) {
@@ -865,7 +866,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
         ending = true
       }
     }
-    const batches = heardFrom(found, seen, name)
+    const batches = heardFrom(found, seen, name, opening)
     seen = found.length > seen ? found.length : seen
     for (const batch of batches) {
       const now = current(name)
