@@ -18,7 +18,10 @@ function choose(name: string): schema.Target | null {
 }
 
 function debugging(target: schema.Target): schema.Target {
-  return { ...target, start: target.format == "macho" ? macho.ROOM : target.start, debug: true }
+  let out = target
+  out.start = target.format == "macho" ? macho.ROOM : target.start
+  out.debug = true
+  return out
 }
 
 function front(target: schema.Target): int {
