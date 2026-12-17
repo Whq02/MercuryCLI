@@ -5,3 +5,29 @@ type ProviderUsability = { provider: string, usable: bool, blockers: string[], d
 function usabilityForRoute(route: string): ProviderUsability fails NotYet {
   fail NotYet { asked: `whether the ${routeLaw.providerDisplayName(route)} lane is usable right now` }
 }
+
+const KEY_LANE_BLOCKERS: Map<string, string> = {
+  zai: "no Z.AI API key \u{2014} /logins zai (or ZAI_API_KEY)",
+  moonshot: "no Kimi sign-in or Moonshot API key \u{2014} /logins moonshot (or MOONSHOT_API_KEY)",
+  deepseek: "no DeepSeek API key \u{2014} /logins deepseek (or DEEPSEEK_API_KEY)",
+  xai: "no Grok sign-in or xAI API key \u{2014} /logins xai (or XAI_API_KEY)",
+  meta: "no Meta API key \u{2014} /logins meta (or MODEL_API_KEY)",
+  mistral: "no Mistral API key \u{2014} /logins mistral (or MISTRAL_API_KEY)",
+  nous: "no Nous Portal API key \u{2014} /logins nous (or NOUS_API_KEY)",
+  zen: "no OpenCode Zen API key \u{2014} /logins zen (or OPENCODE_API_KEY)",
+  minimax: "no MiniMax API key \u{2014} /logins minimax (or MINIMAX_API_KEY)",
+  together: "no Together AI API key \u{2014} /logins together (or TOGETHER_API_KEY)",
+  cohere: "no Cohere API key \u{2014} /logins cohere (or COHERE_API_KEY)",
+  groq: "no Groq API key \u{2014} /logins groq (or GROQ_API_KEY)",
+  melious: "no Melious AI API key \u{2014} /logins melious (or MELIOUS_API_KEY)",
+  orcarouter: "no OrcaRouter API key \u{2014} /logins orcarouter (or ORCAROUTER_API_KEY)",
+  cerebras: "no Cerebras API key \u{2014} /logins cerebras (or CEREBRAS_API_KEY)",
+  fireworks: "no Fireworks API key \u{2014} /logins fireworks (or FIREWORKS_API_KEY)",
+  qwen: "no QwenCloud or Model Studio API key \u{2014} /logins qwen (or DASHSCOPE_API_KEY)",
+  devin: "no Devin sign-in or API key \u{2014} /logins devin (or WINDSURF_API_KEY)",
+  bedrock: "no Amazon Bedrock API key \u{2014} /logins bedrock (or AWS_BEARER_TOKEN_BEDROCK)"
+}
+
+function keyLaneBlocker(family: string): string {
+  return KEY_LANE_BLOCKERS.get(family) ?? "not connected"
+}

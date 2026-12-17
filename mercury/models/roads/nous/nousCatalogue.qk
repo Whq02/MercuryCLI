@@ -1,0 +1,21 @@
+const NOUS_MODEL_GROUP = "Mercury \u{2014} Nous Portal models"
+const NOUS_CONNECT_OPTION_VALUE = "__mercury_nous_connect__"
+
+failure NotYet { asked: string }
+
+function signedOutReason(): string {
+  return `${catalogueGate.connectToBrowseReason("nous")} \u{2014} /logins nous connects`
+}
+
+function getNousModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Nous Portal account" }
+  }
+  return [{
+    value: NOUS_CONNECT_OPTION_VALUE,
+    label: "Nous Portal \u{2014} add a key",
+    description: `${catalogueGate.connectToBrowseReason("nous")} \u{2014} \u{21b5} runs /logins nous`,
+    descriptionForModel: "The Nous Portal group is not connected \u{2014} no catalogue is fetched without a key; the operator stores one with /logins nous and the model list then derives live from the Portal catalogue.",
+    group: NOUS_MODEL_GROUP
+  }]
+}

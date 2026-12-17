@@ -1,0 +1,8 @@
+failure NotYet { asked: string }
+
+function cohereCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Cohere account" }
+  }
+  return []
+}

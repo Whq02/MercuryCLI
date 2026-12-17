@@ -1,0 +1,14 @@
+function floorRows(): modelOptions.KeyLanePin[] {
+  let rows: modelOptions.KeyLanePin[] = []
+  for (const id of glmPins.GLM_STATIC_FLOOR_IDS) {
+    const pin = glmPins.glmDisplayPin(id)
+    if (pin != null) {
+      rows.push({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false })
+    }
+  }
+  return rows
+}
+
+function zaiCatalogueRows(): modelOptions.KeyLanePin[] {
+  return floorRows()
+}

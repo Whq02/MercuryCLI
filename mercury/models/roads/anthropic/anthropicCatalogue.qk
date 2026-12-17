@@ -1,0 +1,190 @@
+const CATALOGUE_FETCH_TIMEOUT_MS = 15000
+const ANTHROPIC_CATALOGUE_TTL_MS = 300000
+const ANTHROPIC_VERSION = "2023-06-01"
+const ANTHROPIC_PAGE_LIMIT = 1000
+const ANTHROPIC_MAX_PAGES = 5
+
+const ANTHROPIC_DOORS: AnthropicDoor[] = ["subscription", "api-key"]
+
+type AnthropicDoor = "subscription" | "api-key"
+
+type AnthropicLiveModel = { id: string, displayName?: string, createdAt?: string }
+
+type AnthropicDoorSnapshot = { door: AnthropicDoor, label: string, models: AnthropicLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, lastStatus?: int }
+
+type AnthropicLiveRow = { id: string, displayName?: string, doors: string[] }
+
+type Listed = { models: AnthropicLiveModel[], error: string, status: int }
+
+let cache: Map<string, AnthropicDoorSnapshot> = new Map()
+
+function doorLabel(door: AnthropicDoor): string {
+  return door == "subscription" ? "Claude subscription" : "Anthropic API key"
+}
+
+function decodeAnthropicModel(raw: json.Value): AnthropicLiveModel | null {
+  const id = wirecore.text(raw, "id").trim()
+  if (id == "") {
+    return null
+  }
+  const displayName = wirecore.text(raw, "display_name")
+  const createdAt = wirecore.text(raw, "created_at")
+  return { id, displayName: displayName.trim() == "" ? null : displayName, createdAt: createdAt.trim() == "" ? null : createdAt }
+}
+
+function ask(after: string, headers: Map<string, string>): fetchDeadline.Answered uses network {
+  const page = after == "" ? "" : `&after_id=${after}`
+  return fetchDeadline.fetchWithProviderDeadline("anthropic", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${oauth.BASE_API_URL}/v1/models?limit=${ANTHROPIC_PAGE_LIMIT}${page}`, headers, "")
+}
+
+function common(): Map<string, string> {
+  return { accept: "application/json", "anthropic-version": ANTHROPIC_VERSION, "user-agent": requestHeaders.getMercuryUserAgent() }
+}
+
+door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.Answered uses network, secrets {
+  let headers = common()
+  if (door == "subscription") {
+    const token = oauthLifecycle.accessToken() catch {
+      return { status: 0, body: "", error: "no claude.ai sign-in", headers: new Map() }
+    }
+    headers.set("authorization", `Bearer ${token}`)
+    headers.set("anthropic-beta", oauth.OAUTH_BETA_HEADER)
+    const answered = ask(after, headers)
+    if (answered.status != 401 || oauthLifecycle.handleOAuth401Error(now) != "") {
+      return answered
+    }
+    const renewed = oauthLifecycle.accessToken() catch {
+      return answered
+    }
+    headers.set("authorization", `Bearer ${renewed}`)
+    return ask(after, headers)
+  }
+  const key = provider.credential("anthropic") catch {
+    return { status: 0, body: "", error: "no Anthropic API key", headers: new Map() }
+  }
+  headers.set("x-api-key", key)
+  return ask(after, headers)
+}
+
+function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses network, secrets {
+  let models: AnthropicLiveModel[] = []
+  let after = ""
+  for (const _ of range(ANTHROPIC_MAX_PAGES)) {
+    const answered = page(door, after, now)
+    if (answered.status == 0) {
+      return { models: [], error: answered.error, status: 0 }
+    }
+    if (answered.status != 200) {
+      return { models: [], error: answered.status == 401 || answered.status == 403 ? `anthropic models endpoint refused the credential (HTTP ${answered.status})` : `anthropic models endpoint returned HTTP ${answered.status}`, status: answered.status }
+    }
+    const parsed = wirecore.parse(answered.body)
+    for (const raw of wirecore.list(parsed, "data")) {
+      const model = decodeAnthropicModel(raw)
+      if (model != null) {
+        models.push(model)
+      }
+    }
+    const more = wirecore.at(parsed, "has_more")
+    const lastId = wirecore.text(parsed, "last_id")
+    if (more == null || more.kind != "bool" || !more.bool || lastId.trim() == "") {
+      break
+    }
+    after = lastId
+  }
+  return { models, error: "", status: 200 }
+}
+
+door function getCachedAnthropicDoorCatalogue(door: AnthropicDoor): AnthropicDoorSnapshot | null {
+  return cache.get(door)
+}
+
+door function due(door: AnthropicDoor, force: bool, now: int): bool {
+  const cached = cache.get(door)
+  if (cached == null || force) {
+    return true
+  }
+  return now - (cached.lastAttemptAtMs ?? cached.fetchedAtMs) >= ANTHROPIC_CATALOGUE_TTL_MS
+}
+
+function sameRows(a: AnthropicLiveModel[], b: AnthropicLiveModel[]): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index].id != b[index].id || a[index].displayName != b[index].displayName) {
+      return false
+    }
+  }
+  return true
+}
+
+door function settled(door: AnthropicDoor, listed: Listed, now: int): bool {
+  const cached = cache.get(door)
+  const before = cached?.models ?? []
+  const next: AnthropicDoorSnapshot = listed.error == ""
+    ? { door, label: doorLabel(door), models: listed.models, fetchedAtMs: now, lastAttemptAtMs: now }
+    : { door, label: doorLabel(door), models: before, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: listed.error, lastStatus: listed.status == 0 ? null : listed.status }
+  cache.set(door, next)
+  return next.lastError != cached?.lastError || !sameRows(next.models, before)
+}
+
+door function forget() {
+  cache = new Map()
+}
+
+function anthropicDoors(): AnthropicDoor[] {
+  let doors: AnthropicDoor[] = []
+  for (const slot of accountSlots.familySlotGroup("anthropic")?.slots ?? []) {
+    const door: AnthropicDoor = slot.kind == "api-key" ? "api-key" : "subscription"
+    if (slot.signedIn && !doors.includes(door)) {
+      doors.push(door)
+    }
+  }
+  return ANTHROPIC_DOORS.filter(door => doors.includes(door))
+}
+
+function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses network, secrets {
+  if (!due(door, force, now)) {
+    return false
+  }
+  if (settled(door, fetchAnthropicLiveModels(door, now), now)) {
+    catalogueEpoch.bumpCatalogueEpoch()
+    return true
+  }
+  return false
+}
+
+function anthropicLiveUnion(): AnthropicLiveRow[] {
+  let rows: AnthropicLiveRow[] = []
+  for (const door of anthropicDoors()) {
+    const snapshot = getCachedAnthropicDoorCatalogue(door)
+    if (snapshot == null) {
+      continue
+    }
+    for (const model of snapshot.models) {
+      const key = model.id.trim().toLowerCase()
+      let at = -1
+      for (let i = 0; i < rows.length && at < 0; i += 1) {
+        if (rows[i].id.toLowerCase() == key) {
+          at = i
+        }
+      }
+      if (at >= 0) {
+        if (!rows[at].doors.includes(snapshot.label)) {
+          rows[at].doors.push(snapshot.label)
+        }
+        if (rows[at].displayName == null) {
+          rows[at].displayName = model.displayName
+        }
+        continue
+      }
+      rows.push({ id: model.id.trim(), displayName: model.displayName, doors: [snapshot.label] })
+    }
+  }
+  return rows
+}
+
+function anthropicListedModel(id: string): AnthropicLiveRow | null {
+  const key = factsCapabilities.normalizeForEnginePins(id)
+  return anthropicLiveUnion().find(row => row.id.toLowerCase() == key)
+}

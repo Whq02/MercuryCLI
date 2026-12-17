@@ -1,16 +1,41 @@
-type DeepseekDisplayPin = {
-  id: string,
-  displayName: string,
-  observedAt: string,
-  contextWindow?: int,
-  outputMax?: int,
-  images?: bool,
-  costInPerMtok?: float,
-  costOutPerMtok?: float,
-  cachedInPerMtok?: float
-}
+const DEEPSEEK_EFFORTS = ["low", "high", "max"]
+
+const DEEPSEEK_RETIRED_ALIASES: Map<string, string> = { "deepseek-v4-flash": "deepseek-flash", "deepseek-v4-flash-vision-exp": "deepseek-flash", "deepseek-chat": "deepseek-flash", "deepseek-reasoner": "deepseek-flash" }
+
+const DEEPSEEK_PRICING_SOURCE = "https://api-docs.deepseek.com/quick_start/pricing/"
+const DEEPSEEK_PRICING_OBSERVED_AT = "2026-10-31"
+
+type DeepseekDisplayPin = { id: string, displayName: string, observedAt: string, contextWindow?: int, outputMax?: int, images?: bool, costInPerMtok?: float, costOutPerMtok?: float, cachedInPerMtok?: float }
 
 const DEEPSEEK_DISPLAY_PINS: DeepseekDisplayPin[] = [
-  { id: "deepseek-v4-pro", displayName: "DeepSeek V4 Pro", observedAt: "2026-10-31", contextWindow: 1048576, outputMax: 393216, images: false, costInPerMtok: 1.32, costOutPerMtok: 3.96, cachedInPerMtok: 0.044 },
-  { id: "deepseek-flash", displayName: "DeepSeek V4.1 Flash", observedAt: "2026-10-31", contextWindow: 1048576, outputMax: 393216, images: true, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.006 }
+  { id: "deepseek-v4-pro", displayName: "DeepSeek V4 Pro", observedAt: "2026-10-31", contextWindow: 1_048_576, outputMax: 393_216, images: false, costInPerMtok: 1.32, costOutPerMtok: 3.96, cachedInPerMtok: 0.044 },
+  { id: "deepseek-flash", displayName: "DeepSeek V4.1 Flash", observedAt: "2026-10-31", contextWindow: 1_048_576, outputMax: 393_216, images: true, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.006 }
 ]
+
+function deepseekRetiredAliasTarget(id: string): string | null {
+  return DEEPSEEK_RETIRED_ALIASES.get(id.trim().toLowerCase())
+}
+
+function deepseekCurrentModelId(id: string): string {
+  return deepseekRetiredAliasTarget(id) ?? id
+}
+
+function deepseekDisplayPin(id: string): DeepseekDisplayPin | null {
+  const current = deepseekCurrentModelId(id.trim().toLowerCase())
+  return DEEPSEEK_DISPLAY_PINS.find(p => p.id == current)
+}
+
+function deepseekEfforts(model: string, served: string[] | null): string[] {
+  if (served != null) {
+    return served
+  }
+  return deepseekDisplayPin(model) != null ? DEEPSEEK_EFFORTS : []
+}
+
+function deepseekDisplayName(id: string): string {
+  const pin = deepseekDisplayPin(id)
+  if (pin != null) {
+    return pin.displayName
+  }
+  return id.trim().toLowerCase().split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ")
+}

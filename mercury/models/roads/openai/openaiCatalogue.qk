@@ -1,0 +1,307 @@
+const OPENAI_CATALOGUE_TTL_MS = 300000
+const CATALOGUE_FETCH_TIMEOUT_MS = 15000
+const OPENAI_API_BASE = "https://api.openai.com/v1"
+const VISIBLE = ["list", "visible", "public"]
+
+type OpenaiAccountSourceKind = "chatgpt-subscription" | "api-key"
+
+type OpenaiAccount = { kind: OpenaiAccountSourceKind, label: string }
+
+type OpenaiLiveModel = {
+  id: string,
+  displayName?: string,
+  defaultReasoningEffort?: string,
+  supportedReasoningEfforts: string[],
+  reasoningEffortsStated: bool,
+  effortWordsFromRow?: bool,
+  visibility?: string,
+  supportedInApi?: bool,
+  priority?: int,
+  contextWindow?: int,
+  maxContextWindow?: int,
+  inputModalities?: string[]
+}
+
+type OpenaiCatalogueSnapshot = { sourceKind: OpenaiAccountSourceKind, models: OpenaiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: OpenaiLiveModel[], error: string }
+
+type GptCandidate = { canonicalId: string, unparsed: bool, live: OpenaiLiveModel, displayName: string, pin?: gptPins.GptDisplayPin }
+
+type GptDisqualification = { reason: "account-source-unavailable" | "catalogue-unavailable" | "not-in-live-catalogue" | "hidden-or-retired" | "other-endpoint" | "not-gpt-family" | "unparseable-id" | "effort-catalogue-undecodable", detail?: string }
+
+type Evaluated = { candidate?: GptCandidate, why?: GptDisqualification }
+
+type GptSeatDisabledWhy = "no-account" | "auth-expired" | "catalogue-pending" | "catalogue-error" | "no-qualified-ids" | "traffic-off"
+
+type GptSeatAvailability = { state: "disabled" | "ready", why?: GptSeatDisabledWhy, reason: string, ids: string[], source: string, sourceKind?: OpenaiAccountSourceKind }
+
+let cache: Map<string, OpenaiCatalogueSnapshot> = new Map()
+
+function resolveOpenaiAccount(): OpenaiAccount | null {
+  const slot = accountSlots.activeSlot("openai")
+  if (slot == null) {
+    return null
+  }
+  return slot.kind == "subscription" ? { kind: "chatgpt-subscription", label: `ChatGPT ${slot.kindLabel}` } : { kind: "api-key", label: "OpenAI API key" }
+}
+
+function whole(v: json.Value, key: string): int | null {
+  const found = wirecore.at(v, key)
+  return found != null && found.kind == "int" ? found.int : null
+}
+
+function word(v: json.Value, key: string): string | null {
+  const found = wirecore.at(v, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function decodeLiveModel(raw: json.Value): OpenaiLiveModel | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const id = word(raw, "slug") ?? wirecore.text(raw, "id")
+  if (id == "") {
+    return null
+  }
+  let efforts: string[] = []
+  const levels = wirecore.at(raw, "supported_reasoning_levels")
+  const stated = levels != null && levels.kind == "list"
+  for (const level of wirecore.list(raw, "supported_reasoning_levels")) {
+    if (level != null && level.kind == "string") {
+      efforts.push(level.string)
+    } else {
+      const value = word(level, "effort") ?? word(level, "value") ?? wirecore.text(level, "level")
+      if (value != "") {
+        efforts.push(value)
+      }
+    }
+  }
+  let modalities: string[] | null = null
+  const stating = wirecore.at(raw, "input_modalities")
+  if (stating != null && stating.kind == "list") {
+    let found: string[] = []
+    for (const item of stating.list) {
+      if (item != null && item.kind == "string") {
+        found.push(item.string)
+      }
+    }
+    modalities = found
+  }
+  const supported = wirecore.at(raw, "supported_in_api")
+  return {
+    id,
+    displayName: word(raw, "display_name"),
+    defaultReasoningEffort: word(raw, "default_reasoning_level"),
+    supportedReasoningEfforts: efforts,
+    reasoningEffortsStated: stated,
+    visibility: word(raw, "visibility"),
+    supportedInApi: supported != null && supported.kind == "bool" ? supported.bool : null,
+    priority: whole(raw, "priority"),
+    contextWindow: whole(raw, "context_window"),
+    maxContextWindow: whole(raw, "max_context_window"),
+    inputModalities: modalities
+  }
+}
+
+door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadline.Answered uses files, shell, network, secrets {
+  const query = `/models?client_version=${requestHeaders.VERSION}`
+  let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
+  if (sourceKind == "api-key") {
+    const key = provider.credential("openai") catch {
+      return { status: 0, body: "", error: "account-source-unavailable", headers: new Map() }
+    }
+    headers.set("authorization", `Bearer ${key}`)
+    return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${OPENAI_API_BASE}${query}`, headers, "")
+  }
+  openaiAccounts.currentSubscriptionTokens(now)
+  const token = openaiAccounts.accessToken() catch {
+    return { status: 0, body: "", error: "account-source-unavailable", headers: new Map() }
+  }
+  headers.set("authorization", `Bearer ${token}`)
+  const account = openaiAccounts.readAuthFile().accountId ?? ""
+  if (account != "") {
+    headers.set("ChatGPT-Account-Id", account)
+  }
+  const base = `https://${openaiClient.OPENAI_CHATGPT_HOST}${openaiClient.OPENAI_CHATGPT_PATH}`
+  return fetchDeadline.fetchWithProviderDeadline("openai", CATALOGUE_FETCH_TIMEOUT_MS, "GET", `${base.slice(0, base.lastIndexOf("/"))}${query}`, headers, "")
+}
+
+function fetchOpenaiLiveModels(sourceKind: OpenaiAccountSourceKind, now: int): Listed uses files, shell, network, secrets {
+  const answered = listed(sourceKind, now)
+  if (answered.status == 0) {
+    return { models: [], error: answered.error }
+  }
+  if (answered.status != 200) {
+    return { models: [], error: `http-${answered.status}` }
+  }
+  const body = wirecore.parse(answered.body)
+  const data = wirecore.at(body, "data")
+  let models: OpenaiLiveModel[] = []
+  for (const raw of data != null && data.kind == "list" ? data.list : wirecore.list(body, "models")) {
+    const decoded = decodeLiveModel(raw)
+    if (decoded != null) {
+      models.push(decoded)
+    }
+  }
+  return { models, error: "" }
+}
+
+door function getCachedOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind): OpenaiCatalogueSnapshot | null {
+  return cache.get(sourceKind)
+}
+
+door function due(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool {
+  const cached = cache.get(sourceKind)
+  if (cached == null || force) {
+    return true
+  }
+  return now - (cached.lastAttemptAtMs ?? cached.fetchedAtMs) >= OPENAI_CATALOGUE_TTL_MS
+}
+
+function byPriority(models: OpenaiLiveModel[]): OpenaiLiveModel[] {
+  return models.sorted((a, b) => (a.priority ?? 2147483647) - (b.priority ?? 2147483647))
+}
+
+door function settled(sourceKind: OpenaiAccountSourceKind, read: Listed, now: int): bool {
+  const cached = cache.get(sourceKind)
+  const before = cached?.models ?? []
+  const next: OpenaiCatalogueSnapshot = read.error == ""
+    ? { sourceKind, models: read.models, fetchedAtMs: now }
+    : { sourceKind, models: before, fetchedAtMs: cached?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: read.error }
+  cache.set(sourceKind, next)
+  return next.lastError != cached?.lastError || byPriority(next.models) != byPriority(before)
+}
+
+door function forget() {
+  cache = new Map()
+}
+
+function refreshOpenaiCatalogue(sourceKind: OpenaiAccountSourceKind, force: bool, now: int): bool uses files, shell, network, secrets {
+  if (!due(sourceKind, force, now)) {
+    return false
+  }
+  if (settled(sourceKind, fetchOpenaiLiveModels(sourceKind, now), now)) {
+    catalogueEpoch.bumpCatalogueEpoch()
+    return true
+  }
+  return false
+}
+
+function rowAsWireServes(live: OpenaiLiveModel, sourceKind: OpenaiAccountSourceKind): OpenaiLiveModel {
+  const pin = sourceKind == "api-key" ? gptPins.gptDisplayPin(live.id) : null
+  let row = live
+  if (pin != null) {
+    const efforts = pin.supportedReasoningEfforts
+    if (!row.reasoningEffortsStated && row.supportedReasoningEfforts.length == 0 && efforts != null) {
+      row = { ...row, supportedReasoningEfforts: efforts, reasoningEffortsStated: true, effortWordsFromRow: true, defaultReasoningEffort: row.defaultReasoningEffort ?? pin.defaultReasoningEffort }
+    }
+    if (row.inputModalities == null && pin.inputModalities != null) {
+      row = { ...row, inputModalities: pin.inputModalities }
+    }
+  }
+  return row
+}
+
+function evaluateGptCandidate(modelId: string, sourceKind: OpenaiAccountSourceKind): Evaluated {
+  const identity = gptPins.parseGptModelId(modelId)
+  const canonicalId = identity != null ? identity.canonicalId : gptPins.stripGptServedWindowSuffix(modelId).trim().toLowerCase()
+  const snapshot = getCachedOpenaiCatalogue(sourceKind)
+  let live: OpenaiLiveModel | null = null
+  if (snapshot != null) {
+    live = snapshot.models.find(m => m.id.toLowerCase() == canonicalId)
+  }
+  if (identity == null && live == null) {
+    return { why: { reason: canonicalId.startsWith("gpt") ? "unparseable-id" : "not-gpt-family" } }
+  }
+  if (snapshot == null || (snapshot.models.length == 0 && snapshot.lastError != null)) {
+    return { why: { reason: "catalogue-unavailable", detail: snapshot?.lastError } }
+  }
+  if (live == null) {
+    return { why: { reason: "not-in-live-catalogue" } }
+  }
+  const otherEndpoint = gptPins.gptOtherEndpointOf(canonicalId)
+  if (otherEndpoint != null) {
+    return { why: { reason: "other-endpoint", detail: otherEndpoint } }
+  }
+  const visibility = live.visibility
+  if (visibility != null && visibility != "" && !VISIBLE.includes(visibility)) {
+    return { why: { reason: "hidden-or-retired", detail: visibility } }
+  }
+  const pin = gptPins.gptDisplayPin(canonicalId)
+  return { candidate: { canonicalId, unparsed: identity == null, live: rowAsWireServes(live, sourceKind), displayName: live.displayName ?? pin?.displayName ?? canonicalId, pin } }
+}
+
+function qualifiedGptCandidates(sourceKind: OpenaiAccountSourceKind): GptCandidate[] {
+  const snapshot = getCachedOpenaiCatalogue(sourceKind)
+  if (snapshot == null) {
+    return []
+  }
+  let out: GptCandidate[] = []
+  for (const model of snapshot.models) {
+    const candidate = evaluateGptCandidate(model.id, sourceKind).candidate
+    if (candidate != null) {
+      out.push(candidate)
+    }
+  }
+  return out.sorted((a, b) => a.unparsed != b.unparsed ? (a.unparsed ? 1 : -1) : (a.live.priority ?? 2147483647) - (b.live.priority ?? 2147483647))
+}
+
+function disabled(why: GptSeatDisabledWhy, reason: string): GptSeatAvailability {
+  return { state: "disabled", why, reason, ids: [], source: "" }
+}
+
+function getGptSeatAvailability(): GptSeatAvailability {
+  const account = resolveOpenaiAccount()
+  if (account == null) {
+    return disabled("no-account", `${catalogueGate.connectToBrowseReason("openai")} \u{2014} /logins connects`)
+  }
+  const snapshot = getCachedOpenaiCatalogue(account.kind)
+  if (snapshot == null) {
+    return disabled("catalogue-pending", "live catalogue not fetched yet \u{2014} retry shortly")
+  }
+  const failed = snapshot.lastError
+  if (snapshot.models.length == 0 && failed != null) {
+    if (failed == "account-source-unavailable") {
+      return disabled("auth-expired", "OpenAI sign-in expired or unavailable \u{2014} /logins re-connects")
+    }
+    return disabled("catalogue-error", `live catalogue unreachable (${failed})`)
+  }
+  const ids = qualifiedGptCandidates(account.kind).map(c => c.canonicalId)
+  if (ids.length == 0) {
+    return disabled("no-qualified-ids", "the live catalogue offers no usable GPT ids")
+  }
+  return { state: "ready", reason: "", ids, source: account.label, sourceKind: account.kind }
+}
+
+function liveGptModel(modelId: string): OpenaiLiveModel | null {
+  const account = resolveOpenaiAccount()
+  if (account == null) {
+    return null
+  }
+  const identity = gptPins.parseGptModelId(modelId)
+  const canonicalId = identity != null ? identity.canonicalId : gptPins.stripGptServedWindowSuffix(modelId).trim().toLowerCase()
+  const snapshot = getCachedOpenaiCatalogue(account.kind)
+  if (snapshot == null) {
+    return null
+  }
+  const row = snapshot.models.find(m => m.id.toLowerCase() == canonicalId)
+  return row == null ? null : rowAsWireServes(row, account.kind)
+}
+
+function liveGptContextWindow(modelId: string): int | null {
+  return liveGptModel(modelId)?.contextWindow
+}
+
+function liveGptContextCeiling(modelId: string): int | null {
+  const model = liveGptModel(modelId)
+  if (model == null) {
+    return null
+  }
+  const ceiling = model.maxContextWindow
+  const window = model.contextWindow
+  if (ceiling == null || (window != null && ceiling <= window)) {
+    return null
+  }
+  return ceiling
+}

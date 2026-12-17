@@ -1,0 +1,8 @@
+failure NotYet { asked: string }
+
+function moonshotCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Kimi or Moonshot account" }
+  }
+  return kimiPins.KIMI_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
+}

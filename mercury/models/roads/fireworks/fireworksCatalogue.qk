@@ -1,0 +1,8 @@
+failure NotYet { asked: string }
+
+function fireworksCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Fireworks account" }
+  }
+  return []
+}

@@ -1,0 +1,21 @@
+const OPENROUTER_MODEL_GROUP = "Mercury \u{2014} OpenRouter models"
+const OPENROUTER_CONNECT_OPTION_VALUE = "__mercury_openrouter_connect__"
+
+failure NotYet { asked: string }
+
+function signedOutReason(): string {
+  return `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} /logins connects`
+}
+
+function getOpenrouterModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected OpenRouter account" }
+  }
+  return [{
+    value: OPENROUTER_CONNECT_OPTION_VALUE,
+    label: "OpenRouter \u{2014} sign in",
+    description: `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} \u{21b5} runs /logins`,
+    descriptionForModel: "The OpenRouter group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the OpenRouter catalogue.",
+    group: OPENROUTER_MODEL_GROUP
+  }]
+}

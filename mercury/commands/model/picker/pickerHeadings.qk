@@ -1,7 +1,30 @@
 const MODEL_GROUP_FAMILIES: string[][] = [
   ["Mercury \u{2014} Anthropic models", "anthropic"],
   ["Mercury \u{2014} OpenAI models", "openai"],
-  ["Mercury \u{2014} local models", "local"]
+  ["Mercury \u{2014} OpenRouter models", "openrouter"],
+  ["Mercury \u{2014} Gemini models", "gemini"],
+  ["Mercury \u{2014} Hugging Face models", "huggingface"],
+  ["Mercury \u{2014} Z.AI models", "zai"],
+  ["Mercury \u{2014} Moonshot models", "moonshot"],
+  ["Mercury \u{2014} DeepSeek models", "deepseek"],
+  ["Mercury \u{2014} xAI models", "xai"],
+  ["Mercury \u{2014} Meta models", "meta"],
+  ["Mercury \u{2014} OpenCode Zen models", "zen"],
+  ["Mercury \u{2014} MiniMax models", "minimax"],
+  ["Mercury \u{2014} Together AI models", "together"],
+  ["Mercury \u{2014} Cohere models", "cohere"],
+  ["Mercury \u{2014} Groq models", "groq"],
+  ["Mercury \u{2014} Melious AI models", "melious"],
+  ["Mercury \u{2014} OrcaRouter models", "orcarouter"],
+  ["Mercury \u{2014} Cerebras models", "cerebras"],
+  ["Mercury \u{2014} Fireworks models", "fireworks"],
+  ["Mercury \u{2014} Qwen models", "qwen"],
+  ["Mercury \u{2014} Devin models", "devin"],
+  ["Mercury \u{2014} Amazon Bedrock models", "bedrock"],
+  ["Mercury \u{2014} custom endpoint", "openai-compat"],
+  ["Mercury \u{2014} Mistral models", "mistral"],
+  ["Mercury \u{2014} local models", "local"],
+  ["Mercury \u{2014} Nous Portal models", "nous"]
 ]
 
 type AnthropicDoor = "subscription" | "api-key" | "bearer"
@@ -101,17 +124,42 @@ function nameOf(family: string): string {
   return routeLaw.providerDisplayName(family).toUpperCase()
 }
 
-function signedInHeading(family: string, reason: string, shown: bool): modelPickerGroups.ProviderHeading {
+function doorsOf(family: string, shown: bool): modelPickerGroups.ProviderDoor[] {
   const group = accountSlots.familySlotGroup(family)
   if (group == null || !group.credentialed) {
-    return { name: nameOf(family), doors: [], reason }
+    return []
   }
-  return { name: nameOf(family), doors: signedInDoorsOf(family, group.slots, group.identity, shown) }
+  return signedInDoorsOf(family, group.slots, group.identity, shown)
+}
+
+function readyHeading(family: string, shown: bool): modelPickerGroups.ProviderHeading {
+  return { name: nameOf(family), doors: doorsOf(family, shown) }
+}
+
+function keyLaneHeading(family: string, shown: bool): modelPickerGroups.ProviderHeading {
+  const doors = doorsOf(family, shown)
+  if (doors.length == 0) {
+    return { name: nameOf(family), doors: [], reason: providerUsability.keyLaneBlocker(family) }
+  }
+  return { name: nameOf(family), doors }
+}
+
+function doorHeading(family: string, reason: string, shown: bool): modelPickerGroups.ProviderHeading {
+  return accountSlots.credentialed(family) ? readyHeading(family, shown) : { name: nameOf(family), doors: [], reason }
 }
 
 function providerHeadingsOf(identityShown: bool): Map<string, modelPickerGroups.ProviderHeading> {
   let headings: Map<string, modelPickerGroups.ProviderHeading> = new Map()
-  headings.set(modelOptions.ANTHROPIC_MODEL_GROUP, signedInHeading("anthropic", "not signed in \u{2014} /logins anthropic", identityShown))
-  headings.set(modelOptions.OPENAI_MODEL_GROUP, signedInHeading("openai", "connect OpenAI to browse its models \u{2014} /logins connects", identityShown))
+  headings.set(modelOptions.ANTHROPIC_MODEL_GROUP, accountSlots.credentialed("anthropic") ? readyHeading("anthropic", identityShown) : { name: nameOf("anthropic"), doors: [], reason: modelOptions.anthropicNotSignedInReason() })
+  const gpt = openaiCatalogue.getGptSeatAvailability()
+  headings.set(modelOptions.OPENAI_MODEL_GROUP, gpt.state == "ready" ? readyHeading("openai", identityShown) : { name: nameOf("openai"), doors: [], reason: gpt.reason })
+  for (const lane of modelOptions.keyLanes()) {
+    headings.set(lane.group, keyLaneHeading(lane.provider, identityShown))
+  }
+  headings.set(openrouterCatalogue.OPENROUTER_MODEL_GROUP, doorHeading("openrouter", openrouterCatalogue.signedOutReason(), identityShown))
+  headings.set(geminiCatalogue.GEMINI_MODEL_GROUP, doorHeading("gemini", geminiCatalogue.signedOutReason(), identityShown))
+  headings.set(huggingfaceCatalogue.HUGGINGFACE_MODEL_GROUP, doorHeading("huggingface", huggingfaceCatalogue.signedOutReason(), identityShown))
+  headings.set(nousCatalogue.NOUS_MODEL_GROUP, doorHeading("nous", nousCatalogue.signedOutReason(), identityShown))
+  headings.set(modelOptions.COMPAT_MODEL_GROUP, readyHeading("openai-compat", identityShown))
   return headings
 }

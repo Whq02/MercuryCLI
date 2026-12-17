@@ -1,0 +1,8 @@
+failure NotYet { asked: string }
+
+function meliousCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Melious AI account" }
+  }
+  return []
+}

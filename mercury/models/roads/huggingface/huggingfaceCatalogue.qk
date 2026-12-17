@@ -1,0 +1,21 @@
+const HUGGINGFACE_MODEL_GROUP = "Mercury \u{2014} Hugging Face models"
+const HUGGINGFACE_CONNECT_OPTION_VALUE = "__mercury_huggingface_connect__"
+
+failure NotYet { asked: string }
+
+function signedOutReason(): string {
+  return `${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} /logins connects (or HF_TOKEN)`
+}
+
+function getHuggingfaceModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Hugging Face account" }
+  }
+  return [{
+    value: HUGGINGFACE_CONNECT_OPTION_VALUE,
+    label: "Hugging Face \u{2014} sign in",
+    description: `${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} \u{21b5} runs /logins (HF_TOKEN works too)`,
+    descriptionForModel: "The Hugging Face group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins (device-code OAuth or a pasted token) and the rows then derive live from the router catalogue.",
+    group: HUGGINGFACE_MODEL_GROUP
+  }]
+}

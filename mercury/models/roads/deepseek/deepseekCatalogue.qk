@@ -1,0 +1,3 @@
+function deepseekCatalogueRows(): modelOptions.KeyLanePin[] {
+  return deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
+}

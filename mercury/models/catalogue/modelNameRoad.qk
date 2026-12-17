@@ -20,7 +20,9 @@ function isModelFamilyWord(word: string): bool {
 function reachableModelEntries(): modelNameMatcher.ModelNameEntry[] {
   let entries: modelNameMatcher.ModelNameEntry[] = []
   for (const option of modelOptions.getModelOptions()) {
-    entries.push({ id: option.value, name: option.label })
+    if (!modelOptions.isProviderActionRow(option.value)) {
+      entries.push({ id: option.value, name: option.label })
+    }
   }
   return entries
 }
@@ -44,7 +46,8 @@ function matchReachableModelName(typed: string): modelNameMatcher.ModelNameMatch
       return null
     }
   }
-  const window = engineModel.hasContext1mSuffix(lowered) ? typed.trim().slice(typed.trim().length - engineModel.CONTEXT_SUFFIX.length) : ""
+  const served = gptPins.hasGptServedWindowSuffix(lowered) && gptPins.parseGptModelId(lowered) != null
+  const window = served ? gptPins.GPT_SERVED_WINDOW_SUFFIX : engineModel.hasContext1mSuffix(lowered) ? typed.trim().slice(typed.trim().length - engineModel.CONTEXT_SUFFIX.length) : ""
   const bare = typed.trim().slice(0, typed.trim().length - window.length)
   const matched = modelNameMatcher.matchModelName(bare, entriesOnRoadOf(bare), engineModel.declaredIds())
   if (window != "" && matched.kind == "exact") {

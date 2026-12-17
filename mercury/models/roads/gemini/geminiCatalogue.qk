@@ -1,0 +1,20 @@
+const GEMINI_MODEL_GROUP = "Mercury \u{2014} Gemini models"
+const GEMINI_CONNECT_OPTION_VALUE = "__mercury_gemini_connect__"
+
+failure NotYet { asked: string }
+
+function signedOutReason(): string {
+  return `${catalogueGate.connectToBrowseReason("gemini")} \u{2014} /logins connects`
+}
+
+function getGeminiModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected Gemini account" }
+  }
+  return [{
+    value: GEMINI_CONNECT_OPTION_VALUE,
+    label: "Gemini \u{2014} sign in",
+    description: `${catalogueGate.connectToBrowseReason("gemini")} (Sign in with Google, an API key, or your own OAuth client) \u{2014} \u{21b5} runs /logins`,
+    group: GEMINI_MODEL_GROUP
+  }]
+}

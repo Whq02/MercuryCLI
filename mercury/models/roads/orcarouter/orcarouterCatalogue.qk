@@ -1,0 +1,8 @@
+failure NotYet { asked: string }
+
+function orcarouterCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
+  if (credentialed) {
+    fail NotYet { asked: "the live model list of a connected OrcaRouter account" }
+  }
+  return []
+}

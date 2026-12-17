@@ -1,0 +1,133 @@
+const FORCED_EFFORTS = ["low", "high", "max"]
+
+const GLM_MODEL_EFFORTS: Map<string, string[]> = {
+  "glm-5.4": ["low", "high", "max"],
+  "glm-5.2": ["max", "xhigh", "high", "medium", "low", "minimal", "none"],
+  "glm-5.3": ["low", "high", "max"],
+  "glm-5.3-flash": ["low", "high", "max"],
+  "glm-5.3-flashx": ["low", "high", "max"],
+  "glm-5.3-flashx-legal": ["low", "high", "max"]
+}
+
+type GlmDisplayPin = { id: string, displayName: string, observedAt: string, source?: string, images?: bool, contextWindow?: int, outputMax?: int }
+
+type GlmPricePin = { id: string, observedAt: string, source: string, costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float }
+
+const GLM_DISPLAY_PINS: GlmDisplayPin[] = [
+  { id: "glm-5.4", displayName: "GLM-5.4", observedAt: "2026-12-09", source: "https://docs.z.ai/guides/llm/glm-5.4", contextWindow: 1_000_000, outputMax: 131_072, images: true },
+  { id: "glm-5.3", displayName: "GLM-5.3", observedAt: "2026-10-05", contextWindow: 1_000_000, outputMax: 131_072 },
+  { id: "glm-5.3-flash", displayName: "GLM-5.3-Flash", observedAt: "2026-10-25", source: "https://docs.z.ai/api-reference/llm/chat-completion", contextWindow: 1_000_000, outputMax: 131_072, images: true },
+  { id: "glm-5.3-flashx", displayName: "GLM-5.3-FlashX", observedAt: "2026-10-25", source: "https://docs.z.ai/api-reference/llm/chat-completion", contextWindow: 1_000_000, outputMax: 131_072, images: true },
+  { id: "glm-5.3-flashx-legal", displayName: "GLM-5.3-FlashX-Legal", observedAt: "2026-12-12", source: "https://docs.z.ai/guides/vlm/glm-5.3-flash", contextWindow: 1_000_000, outputMax: 131_072, images: true },
+  { id: "glm-4.6v", displayName: "GLM-4.6V", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", images: true },
+  { id: "glm-4.6v-flashx", displayName: "GLM-4.6V-FlashX", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", images: true },
+  { id: "glm-4.6v-flash", displayName: "GLM-4.6V-Flash", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", images: true },
+  { id: "glm-4.5v", displayName: "GLM-4.5V", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", images: true },
+  { id: "glm-5.2", displayName: "GLM-5.2", observedAt: "2026-10-05", contextWindow: 1_000_000, outputMax: 131_072 },
+  { id: "glm-5.1", displayName: "GLM-5.1", observedAt: "2026-10-05", contextWindow: 200_000, outputMax: 131_072 },
+  { id: "glm-5", displayName: "GLM-5", observedAt: "2026-10-05", contextWindow: 200_000, outputMax: 131_072 },
+  { id: "glm-5-turbo", displayName: "GLM-5-Turbo", observedAt: "2026-11-20", source: "https://docs.z.ai/guides/llm/glm-5-turbo", contextWindow: 200_000, outputMax: 131_072 },
+  { id: "glm-4.7", displayName: "GLM-4.7", observedAt: "2026-10-05", contextWindow: 200_000, outputMax: 131_072 },
+  { id: "glm-4.7-flashx", displayName: "GLM-4.7-FlashX", observedAt: "2026-10-05", contextWindow: 200_000 },
+  { id: "glm-4.7-flash", displayName: "GLM-4.7-Flash", observedAt: "2026-10-05", contextWindow: 200_000 },
+  { id: "glm-4.6", displayName: "GLM-4.6", observedAt: "2026-10-05", contextWindow: 200_000, outputMax: 131_072 },
+  { id: "glm-4.5", displayName: "GLM-4.5", observedAt: "2026-10-05", contextWindow: 128_000 },
+  { id: "glm-4.5-x", displayName: "GLM-4.5-X", observedAt: "2026-10-05", contextWindow: 128_000 },
+  { id: "glm-4.5-air", displayName: "GLM-4.5-Air", observedAt: "2026-10-05", contextWindow: 128_000 },
+  { id: "glm-4.5-airx", displayName: "GLM-4.5-AirX", observedAt: "2026-10-05", contextWindow: 128_000 },
+  { id: "glm-4.5-flash", displayName: "GLM-4.5-Flash", observedAt: "2026-10-05", contextWindow: 200_000 },
+  { id: "glm-4-32b-0414-128k", displayName: "GLM-4-32B-0414-128K", observedAt: "2026-10-05", contextWindow: 128_000 }
+]
+
+const GLM_STATIC_FLOOR_IDS = ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2"]
+
+const GLM_PRICE_PINS: GlmPricePin[] = [
+  { id: "glm-5.4", observedAt: "2026-12-08", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26 },
+  { id: "glm-5.3", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26 },
+  { id: "glm-5.3-flash", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.15, costOutPerMtok: 0.5, cachedInPerMtok: 0.03 },
+  { id: "glm-5.3-flashx", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.37, costOutPerMtok: 1.25, cachedInPerMtok: 0.075 },
+  { id: "glm-5.3-flashx-legal", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.37, costOutPerMtok: 1.25, cachedInPerMtok: 0.075 },
+  { id: "glm-4.6v", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.3, costOutPerMtok: 0.9, cachedInPerMtok: 0.05 },
+  { id: "glm-4.6v-flashx", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.04, costOutPerMtok: 0.4, cachedInPerMtok: 0.004 },
+  { id: "glm-4.6v-flash", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0 },
+  { id: "glm-4.5v", observedAt: "2026-10-25", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.6, costOutPerMtok: 1.8, cachedInPerMtok: 0.11 },
+  { id: "glm-5.2", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26 },
+  { id: "glm-5.1", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 1.4, costOutPerMtok: 4.4, cachedInPerMtok: 0.26 },
+  { id: "glm-5", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 1, costOutPerMtok: 3.2, cachedInPerMtok: 0.2 },
+  { id: "glm-4.7", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.6, costOutPerMtok: 2.2, cachedInPerMtok: 0.11 },
+  { id: "glm-4.7-flashx", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.07, costOutPerMtok: 0.4, cachedInPerMtok: 0.01 },
+  { id: "glm-4.7-flash", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0 },
+  { id: "glm-4.6", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.6, costOutPerMtok: 2.2, cachedInPerMtok: 0.11 },
+  { id: "glm-4.5", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.6, costOutPerMtok: 2.2, cachedInPerMtok: 0.11 },
+  { id: "glm-4.5-x", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 2.2, costOutPerMtok: 8.9, cachedInPerMtok: 0.45 },
+  { id: "glm-4.5-air", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.2, costOutPerMtok: 1.1, cachedInPerMtok: 0.03 },
+  { id: "glm-4.5-airx", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 1.1, costOutPerMtok: 4.5, cachedInPerMtok: 0.22 },
+  { id: "glm-4.5-flash", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0, costOutPerMtok: 0, cachedInPerMtok: 0 },
+  { id: "glm-4-32b-0414-128k", observedAt: "2026-10-05", source: "https://docs.z.ai/guides/overview/pricing", costInPerMtok: 0.1, costOutPerMtok: 0.1 }
+]
+
+function glmEffortsFor(model: string): string[] | null {
+  return GLM_MODEL_EFFORTS.get(model.trim().toLowerCase())
+}
+
+function isGlmModelId(model: string): bool {
+  const m = model.trim().toLowerCase()
+  return m == "glm" || m.startsWith("glm-")
+}
+
+function glmDisplayPin(id: string): GlmDisplayPin | null {
+  const lower = id.trim().toLowerCase()
+  return GLM_DISPLAY_PINS.find(pin => pin.id == lower)
+}
+
+function visionId(lower: string): bool {
+  if (!lower.startsWith("glm-")) {
+    return false
+  }
+  let at = 4
+  while (at < lower.length && lower.charCodeAt(at) >= 48 && lower.charCodeAt(at) <= 57) {
+    at += 1
+  }
+  if (at == 4) {
+    return false
+  }
+  if (at + 1 < lower.length && lower[at] == "." && lower.charCodeAt(at + 1) >= 48 && lower.charCodeAt(at + 1) <= 57) {
+    at += 1
+    while (at < lower.length && lower.charCodeAt(at) >= 48 && lower.charCodeAt(at) <= 57) {
+      at += 1
+    }
+  }
+  if (at >= lower.length || lower[at] != "v") {
+    return false
+  }
+  return at + 1 == lower.length || lower[at + 1] == "-" || lower[at + 1] == "["
+}
+
+function glmTakesImages(model: string): bool {
+  return (glmDisplayPin(model)?.images ?? false) || visionId(model.trim().toLowerCase())
+}
+
+function glmAcceptsEffort(model: string, effort: string): bool {
+  return (glmEffortsFor(model) ?? []).includes(effort)
+}
+
+function glmThinkingLocked(model: string): bool {
+  return glmEffortsFor(model) == FORCED_EFFORTS
+}
+
+function glmDisplayName(id: string): string {
+  const pin = glmDisplayPin(id)
+  if (pin != null) {
+    return pin.displayName
+  }
+  let parts: string[] = []
+  for (const part of id.trim().toLowerCase().split("-")) {
+    parts.push(parts.length == 0 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1))
+  }
+  return parts.join("-")
+}
+
+function glmPricePin(model: string): GlmPricePin | null {
+  const lower = model.trim().toLowerCase()
+  return GLM_PRICE_PINS.find(p => p.id == lower)
+}

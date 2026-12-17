@@ -159,9 +159,14 @@ function identityShown(): bool uses files, shell {
   return !(stated != null && stated.kind == "bool" && !stated.bool)
 }
 
+function facts() uses files, shell, secrets {
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  modelOptions.read()
+}
+
 function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets {
   const no1m = factsCapabilities.is1mContextDisabled()
-  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  facts()
   let options: modelOptions.ModelOption[] = []
   for (const option of modelOptions.getModelOptions()) {
     if (seat == null || !modelOptions.isProviderActionRow(option.value) || modelOptions.isCatalogueDoorRow(option.value)) {

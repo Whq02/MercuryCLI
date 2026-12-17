@@ -1,0 +1,30 @@
+const FAMILY_NAMES: Map<string, string> = {
+  "openai-compat": "Custom endpoint",
+  anthropic: "Anthropic",
+  huggingface: "Hugging Face",
+  openrouter: "OpenRouter",
+  gemini: "Gemini",
+  openai: "OpenAI",
+  deepseek: "DeepSeek",
+  xai: "xAI",
+  meta: "Meta",
+  moonshot: "Moonshot",
+  zai: "Z.AI",
+  mistral: "Mistral",
+  nous: "Nous Portal",
+  zen: "OpenCode Zen",
+  minimax: "MiniMax",
+  together: "Together AI",
+  cohere: "Cohere",
+  groq: "Groq",
+  melious: "Melious AI",
+  orcarouter: "OrcaRouter",
+  cerebras: "Cerebras",
+  fireworks: "Fireworks",
+  qwen: "Qwen",
+  devin: "Devin"
+}
+
+function connectToBrowseReason(family: string): string {
+  return `connect ${FAMILY_NAMES.get(family) ?? family} to browse its models`
+}

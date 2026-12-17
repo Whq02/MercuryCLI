@@ -70,6 +70,7 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
+  mercuryModel.facts()
   if (trimmed == "" && mercuryModel.call(chatting, null)) {
     return "done"
   }
