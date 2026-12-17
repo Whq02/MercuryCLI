@@ -1,0 +1,3 @@
+src/boot/main/sessionChoices.ts -> mercury/boot/main/sessionChoices.qk
+src/boot/process-state/processState.ts -> mercury/boot/process-state/processState.qk
+src/boot/process-state/typingActivity.ts -> mercury/boot/process-state/typingActivity.qk

@@ -1,0 +1,7 @@
+src/sessions/mneme/entryPage.ts -> mercury/sessions/mneme/entryPage.qk
+src/sessions/mneme/handoffNovelty.ts -> mercury/sessions/mneme/handoffNovelty.qk
+src/sessions/mneme/ledger.ts -> mercury/sessions/mneme/ledger.qk
+src/sessions/mneme/mnemeText.ts -> mercury/sessions/mneme/mnemeText.qk
+src/sessions/pasteStore.ts -> mercury/sessions/pasteStore.qk
+src/sessions/promptHistory.ts -> mercury/sessions/promptHistory.qk
+src/sessions/transcripts/sessionStoragePortable.ts -> mercury/sessions/transcripts/sessionStoragePortable.qk

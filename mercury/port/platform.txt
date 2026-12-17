@@ -1,0 +1,39 @@
+src/platform/cache-clock/cacheClock.ts -> mercury/platform/cache-clock/cacheClock.qk (NotYet inside)
+src/platform/cache-clock/cacheClockCore.ts -> mercury/platform/cache-clock/cacheClockCore.qk
+src/platform/cache-clock/cacheDomain.ts -> mercury/platform/cache-clock/cacheDomain.qk
+src/platform/config/derived.ts -> mercury/platform/config/derived.qk
+src/platform/editor/externalEditor.ts -> mercury/platform/editor/externalEditor.qk
+src/platform/environment/envUtils.ts -> mercury/platform/environment/envUtils.qk
+src/platform/git/git.ts -> mercury/platform/git/git.qk
+src/platform/git/gitRoot.ts -> mercury/platform/git/gitRoot.qk
+src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
+src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk (NotYet inside)
+src/platform/host-os/programs.ts -> mercury/platform/host-os/programs.qk
+src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
+src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (NotYet inside)
+src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (NotYet inside)
+src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (NotYet inside)
+src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk (NotYet inside)
+src/platform/primitives/hash.ts -> mercury/platform/primitives/hash.qk
+src/platform/processes/cleanupRegistry.ts -> mercury/platform/processes/cleanupRegistry.qk
+src/platform/processes/resolvedInvocation.ts -> mercury/platform/processes/resolvedInvocation.qk
+src/platform/processes/which.ts -> mercury/platform/processes/which.qk
+src/platform/secrets/redactSecrets.ts -> mercury/platform/secrets/redactSecrets.qk
+src/platform/settings/projectConfig.ts -> mercury/platform/settings/projectConfig.qk
+src/platform/settings/settings.ts -> mercury/platform/settings/settings.qk
+src/platform/shell/bash/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk
+src/platform/shell/bash/shellCompletion.ts -> mercury/platform/shell/bash/shellCompletion.qk
+src/platform/shell/bash/shellQuote.ts -> mercury/platform/shell/bash/shellQuote.qk
+src/platform/shell/outputLimits.ts -> mercury/platform/shell/outputLimits.qk
+src/platform/shell/ripgrep.ts -> mercury/platform/shell/ripgrep.qk
+src/platform/shell/shellOutput.ts -> mercury/platform/shell/shellOutput.qk
+src/platform/shell/shellProcess.ts -> mercury/platform/shell/shellProcess.qk
+src/platform/storage/projectStoreIdentity.ts -> mercury/platform/storage/projectStoreIdentity.qk (NotYet inside)
+src/platform/substrate/bootNotes.ts -> mercury/platform/substrate/bootNotes.qk (NotYet inside)
+src/platform/substrate/flagOff.ts -> mercury/platform/substrate/flagOff.qk
+src/platform/substrate/flagRegistry.ts -> mercury/platform/substrate/flagRegistry.qk
+src/platform/substrate/startupMenu.ts -> mercury/platform/substrate/startupMenu.qk (NotYet inside)
+src/platform/text/cutOutput.ts -> mercury/platform/text/cutOutput.qk
+src/platform/text/fuzzyMatch.ts -> mercury/platform/text/fuzzyMatch.qk
+src/platform/text/normaliseForMatch.ts -> mercury/platform/text/normaliseForMatch.qk (NotYet inside)
+src/platform/text/truncate.ts -> mercury/platform/text/truncate.qk

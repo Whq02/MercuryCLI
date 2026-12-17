@@ -1,0 +1,11 @@
+src/commands/caching/caching.tsx -> mercury/commands/caching/caching.qk
+src/commands/catalogue/commands.ts -> mercury/commands/catalogue/commands.qk
+src/commands/catalogue/slashCommandParsing.ts -> mercury/commands/catalogue/slashCommandParsing.qk
+src/commands/effort/EffortPopup.tsx -> mercury/commands/effort/EffortPopup.qk
+src/commands/export/ExportDialog.tsx -> mercury/commands/export/ExportDialog.qk
+src/commands/help/help.tsx -> mercury/commands/help/help.qk
+src/commands/model/TransitionPreviewCard.tsx -> mercury/commands/model/TransitionPreviewCard.qk
+src/commands/model/mercuryModel.tsx -> mercury/commands/model/mercuryModel.qk (NotYet inside)
+src/commands/model/persistModelChoice.ts -> mercury/commands/model/persistModelChoice.qk
+src/commands/model/picker/MercuryModelPicker.tsx -> mercury/commands/model/picker/MercuryModelPicker.qk (NotYet inside)
+src/commands/palette/palette.tsx -> mercury/commands/palette/palette.qk

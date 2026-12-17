@@ -1,0 +1,3 @@
+src/crew/board/party.ts -> mercury/crew/board/party.qk
+src/crew/crewmates/crewmateTranscriptReader.ts -> mercury/crew/crewmates/crewmateTranscriptReader.qk (NotYet inside)
+src/crew/crewmates/crewmateView.ts -> mercury/crew/crewmates/crewmateView.qk

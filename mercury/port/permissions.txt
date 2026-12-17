@@ -1,0 +1,2 @@
+src/permissions/rules/getNextPermissionMode.ts -> mercury/permissions/rules/getNextPermissionMode.qk
+src/permissions/rules/permissionMode.ts -> mercury/permissions/rules/permissionMode.qk

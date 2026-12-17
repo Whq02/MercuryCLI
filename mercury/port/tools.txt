@@ -1,0 +1,28 @@
+src/tools/browser/BrowserTool.ts -> mercury/tools/browser/BrowserTool.qk
+src/tools/browser/ops/downloads.ts -> mercury/tools/browser/ops/downloads.qk
+src/tools/browser/ops/failures.ts -> mercury/tools/browser/ops/failures.qk
+src/tools/browser/ops/human.ts -> mercury/tools/browser/ops/human.qk (NotYet inside)
+src/tools/browser/ops/navigateOps.ts -> mercury/tools/browser/ops/navigateOps.qk
+src/tools/browser/ops/page.ts -> mercury/tools/browser/ops/page.qk
+src/tools/browser/ops/pointerOps.ts -> mercury/tools/browser/ops/pointerOps.qk (NotYet inside)
+src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk (NotYet inside)
+src/tools/browser/ops/sessionOps.ts -> mercury/tools/browser/ops/sessionOps.qk (NotYet inside)
+src/tools/browser/ops/typeOp.ts -> mercury/tools/browser/ops/typeOp.qk (NotYet inside)
+src/tools/browser/ops/upload.ts -> mercury/tools/browser/ops/upload.qk (NotYet inside)
+src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk (NotYet inside)
+src/tools/crewmate/promptCategory.ts -> mercury/tools/crewmate/promptCategory.qk
+src/tools/glob/GlobTool.ts -> mercury/tools/glob/GlobTool.qk
+src/tools/glob/globPattern.ts -> mercury/tools/glob/globPattern.qk
+src/tools/glob/globPrefix.ts -> mercury/tools/glob/globPrefix.qk (NotYet inside)
+src/tools/grep/GrepTool.ts -> mercury/tools/grep/GrepTool.qk
+src/tools/grep/documentSearch.ts -> mercury/tools/grep/documentSearch.qk (NotYet inside)
+src/tools/grep/rankedSearch.ts -> mercury/tools/grep/rankedSearch.qk (NotYet inside)
+src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (NotYet inside)
+src/tools/kit/gitOperationTracking.ts -> mercury/tools/kit/gitOperationTracking.qk
+src/tools/kit/names/crewmate.ts -> mercury/tools/kit/names/crewmate.qk
+src/tools/kit/timeouts.ts -> mercury/tools/kit/timeouts.qk
+src/tools/kit/truncatedOutput.ts -> mercury/tools/kit/truncatedOutput.qk
+src/tools/shell/BashTool.ts -> mercury/tools/shell/BashTool.qk
+src/tools/shell/commandSemantics.ts -> mercury/tools/shell/commandSemantics.qk
+src/tools/shell/resultBlock.ts -> mercury/tools/shell/resultBlock.qk
+src/tools/task-stop/TaskStopTool.ts -> mercury/tools/task-stop/TaskStopTool.qk

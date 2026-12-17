@@ -1,0 +1,117 @@
+src/models/catalogue/computedDefault.ts -> mercury/models/catalogue/computedDefault.qk
+src/models/catalogue/engineModel.ts -> mercury/models/catalogue/engineModel.qk
+src/models/catalogue/frontierPolicy.ts -> mercury/models/catalogue/frontierPolicy.qk
+src/models/catalogue/modelNameRoad.ts -> mercury/models/catalogue/modelNameRoad.qk
+src/models/catalogue/modelOptions.ts -> mercury/models/catalogue/modelOptions.qk (NotYet inside)
+src/models/catalogue/modelSpellingFold.ts -> mercury/models/catalogue/modelSpellingFold.qk
+src/models/catalogue/modelTransition.ts -> mercury/models/catalogue/modelTransition.qk
+src/models/effort/effortLadder.ts -> mercury/models/effort/effortLadder.qk
+src/models/effort/thinking.ts -> mercury/models/effort/thinking.qk
+src/models/facts/builtInModelTable.ts -> mercury/models/facts/builtInModelTable.qk
+src/models/facts/contextWindowUpgradeCheck.ts -> mercury/models/facts/contextWindowUpgradeCheck.qk (NotYet inside)
+src/models/facts/liveModelName.ts -> mercury/models/facts/liveModelName.qk
+src/models/facts/modelNameMatcher.ts -> mercury/models/facts/modelNameMatcher.qk
+src/models/facts/modelPickerFooter.ts -> mercury/models/facts/modelPickerFooter.qk
+src/models/facts/modelPickerGroups.ts -> mercury/models/facts/modelPickerGroups.qk
+src/models/facts/modelUseLedger.ts -> mercury/models/facts/modelUseLedger.qk
+src/models/facts/pins/bedrockPins.ts -> mercury/models/facts/pins/bedrockPins.qk
+src/models/facts/pins/cerebrasPins.ts -> mercury/models/facts/pins/cerebrasPins.qk
+src/models/facts/pins/coherePins.ts -> mercury/models/facts/pins/coherePins.qk
+src/models/facts/pins/deepseekPins.ts -> mercury/models/facts/pins/deepseekPins.qk
+src/models/facts/pins/fireworksPins.ts -> mercury/models/facts/pins/fireworksPins.qk
+src/models/facts/pins/glmPins.ts -> mercury/models/facts/pins/glmPins.qk
+src/models/facts/pins/gptPins.ts -> mercury/models/facts/pins/gptPins.qk
+src/models/facts/pins/groqPins.ts -> mercury/models/facts/pins/groqPins.qk
+src/models/facts/pins/kimiPins.ts -> mercury/models/facts/pins/kimiPins.qk
+src/models/facts/pins/metaPins.ts -> mercury/models/facts/pins/metaPins.qk
+src/models/facts/pins/minimaxPins.ts -> mercury/models/facts/pins/minimaxPins.qk
+src/models/facts/pins/mistralPins.ts -> mercury/models/facts/pins/mistralPins.qk
+src/models/facts/pins/togetherPins.ts -> mercury/models/facts/pins/togetherPins.qk
+src/models/facts/pins/xaiPins.ts -> mercury/models/facts/pins/xaiPins.qk
+src/models/facts/pins/zenPins.ts -> mercury/models/facts/pins/zenPins.qk
+src/models/facts/providers.ts -> mercury/models/facts/providers.qk
+src/models/local-server/localServerMemory.ts -> mercury/models/local-server/localServerMemory.qk
+src/models/roads/accountSlots.ts -> mercury/models/roads/accountSlots.qk
+src/models/roads/anthropic/anthropicCatalogue.ts -> mercury/models/roads/anthropic/anthropicCatalogue.qk
+src/models/roads/anthropic/anthropicClient.ts -> mercury/models/roads/anthropic/anthropicClient.qk
+src/models/roads/anthropic/anthropicLimits.ts -> mercury/models/roads/anthropic/anthropicLimits.qk
+src/models/roads/anthropic/anthropicUsageState.ts -> mercury/models/roads/anthropic/anthropicUsageState.qk
+src/models/roads/anthropic/cacheAndUsage.ts -> mercury/models/roads/anthropic/cacheAndUsage.qk
+src/models/roads/anthropic/messageParams.ts -> mercury/models/roads/anthropic/messageParams.qk
+src/models/roads/anthropic/requestParams.ts -> mercury/models/roads/anthropic/requestParams.qk
+src/models/roads/anthropic/stream-core/requestPlan.ts -> mercury/models/roads/anthropic/stream-core/requestPlan.qk
+src/models/roads/anthropic/stream-core/streamEvents.ts -> mercury/models/roads/anthropic/stream-core/streamEvents.qk (NotYet inside)
+src/models/roads/anthropic/stream-core/wireParams.ts -> mercury/models/roads/anthropic/stream-core/wireParams.qk
+src/models/roads/anthropic/thinkingDisplay.ts -> mercury/models/roads/anthropic/thinkingDisplay.qk
+src/models/roads/attributionHeader.ts -> mercury/models/roads/attributionHeader.qk
+src/models/roads/bedrock/bedrockCatalogue.ts -> mercury/models/roads/bedrock/bedrockCatalogue.qk
+src/models/roads/betaHeaders.ts -> mercury/models/roads/betaHeaders.qk
+src/models/roads/callModelRouter.ts -> mercury/models/roads/callModelRouter.qk
+src/models/roads/catalogueBody.ts -> mercury/models/roads/catalogueBody.qk
+src/models/roads/catalogueEpoch.ts -> mercury/models/roads/catalogueEpoch.qk
+src/models/roads/catalogueGate.ts -> mercury/models/roads/catalogueGate.qk
+src/models/roads/cerebras/cerebrasAccounts.ts -> mercury/models/roads/cerebras/cerebrasAccounts.qk
+src/models/roads/cerebras/cerebrasCatalogue.ts -> mercury/models/roads/cerebras/cerebrasCatalogue.qk
+src/models/roads/cohere/cohereAccounts.ts -> mercury/models/roads/cohere/cohereAccounts.qk
+src/models/roads/cohere/cohereCatalogue.ts -> mercury/models/roads/cohere/cohereCatalogue.qk
+src/models/roads/deepseek/deepseekAccounts.ts -> mercury/models/roads/deepseek/deepseekAccounts.qk
+src/models/roads/deepseek/deepseekCatalogue.ts -> mercury/models/roads/deepseek/deepseekCatalogue.qk
+src/models/roads/devin/devinCatalogue.ts -> mercury/models/roads/devin/devinCatalogue.qk (NotYet inside)
+src/models/roads/fetchDeadline.ts -> mercury/models/roads/fetchDeadline.qk
+src/models/roads/fireworks/fireworksAccounts.ts -> mercury/models/roads/fireworks/fireworksAccounts.qk
+src/models/roads/fireworks/fireworksCatalogue.ts -> mercury/models/roads/fireworks/fireworksCatalogue.qk
+src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/geminiCatalogue.qk (NotYet inside)
+src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/groq/groqAccounts.qk
+src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
+src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk (NotYet inside)
+src/models/roads/idSpaces.ts -> mercury/models/roads/idSpaces.qk
+src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (NotYet inside)
+src/models/roads/local/localCatalogue.ts -> mercury/models/roads/local/localCatalogue.qk
+src/models/roads/local/localDiscovery.ts -> mercury/models/roads/local/localDiscovery.qk
+src/models/roads/local/localWindow.ts -> mercury/models/roads/local/localWindow.qk (NotYet inside)
+src/models/roads/melious/meliousAccounts.ts -> mercury/models/roads/melious/meliousAccounts.qk
+src/models/roads/melious/meliousCatalogue.ts -> mercury/models/roads/melious/meliousCatalogue.qk
+src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/meta/metaAccounts.qk
+src/models/roads/meta/metaCatalogue.ts -> mercury/models/roads/meta/metaCatalogue.qk
+src/models/roads/minimax/minimaxAccounts.ts -> mercury/models/roads/minimax/minimaxAccounts.qk
+src/models/roads/minimax/minimaxCatalogue.ts -> mercury/models/roads/minimax/minimaxCatalogue.qk
+src/models/roads/mistral/mistralAccounts.ts -> mercury/models/roads/mistral/mistralAccounts.qk
+src/models/roads/mistral/mistralCatalogue.ts -> mercury/models/roads/mistral/mistralCatalogue.qk
+src/models/roads/moonshot/moonshotCatalogue.ts -> mercury/models/roads/moonshot/moonshotCatalogue.qk (NotYet inside)
+src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk (NotYet inside)
+src/models/roads/openai/openaiAccounts.ts -> mercury/models/roads/openai/openaiAccounts.qk
+src/models/roads/openai/openaiCatalogue.ts -> mercury/models/roads/openai/openaiCatalogue.qk
+src/models/roads/openai/openaiClient.ts -> mercury/models/roads/openai/openaiClient.qk
+src/models/roads/openai/openaiConversation.ts -> mercury/models/roads/openai/openaiConversation.qk
+src/models/roads/openai/openaiLimitState.ts -> mercury/models/roads/openai/openaiLimitState.qk
+src/models/roads/openai/openaiLogin.ts -> mercury/models/roads/openai/openaiLogin.qk
+src/models/roads/openai/openaiUsageState.ts -> mercury/models/roads/openai/openaiUsageState.qk
+src/models/roads/openaicompat/compatRoadCatalogue.ts -> mercury/models/roads/openaicompat/compatRoadCatalogue.qk
+src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat/compatWire.qk
+src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (NotYet inside)
+src/models/roads/orcarouter/orcarouterCatalogue.ts -> mercury/models/roads/orcarouter/orcarouterCatalogue.qk (NotYet inside)
+src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk (NotYet inside)
+src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
+src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (NotYet inside)
+src/models/roads/requestHeaders.ts -> mercury/models/roads/requestHeaders.qk
+src/models/roads/routeLaw.ts -> mercury/models/roads/routeLaw.qk
+src/models/roads/spendSpelling.ts -> mercury/models/roads/spendSpelling.qk
+src/models/roads/streamIdleBudget.ts -> mercury/models/roads/streamIdleBudget.qk (NotYet inside)
+src/models/roads/together/togetherAccounts.ts -> mercury/models/roads/together/togetherAccounts.qk
+src/models/roads/together/togetherCatalogue.ts -> mercury/models/roads/together/togetherCatalogue.qk
+src/models/roads/toolEconomy.ts -> mercury/models/roads/toolEconomy.qk
+src/models/roads/transitionPreview.ts -> mercury/models/roads/transitionPreview.qk
+src/models/roads/usageFreshness.ts -> mercury/models/roads/usageFreshness.qk
+src/models/roads/xai/xaiAccounts.ts -> mercury/models/roads/xai/xaiAccounts.qk
+src/models/roads/xai/xaiCatalogue.ts -> mercury/models/roads/xai/xaiCatalogue.qk (NotYet inside)
+src/models/roads/zai/zaiAccounts.ts -> mercury/models/roads/zai/zaiAccounts.qk
+src/models/roads/zai/zaiCatalogue.ts -> mercury/models/roads/zai/zaiCatalogue.qk
+src/models/roads/zen/zenAccounts.ts -> mercury/models/roads/zen/zenAccounts.qk
+src/models/roads/zen/zenCatalogue.ts -> mercury/models/roads/zen/zenCatalogue.qk
+src/models/sign-in/flow-cards/SignInFlow.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk
+src/models/sign-in/lifecycle/oauthLifecycle.ts -> mercury/models/sign-in/lifecycle/oauthLifecycle.qk
+src/models/sign-in/oauth-shapes/getOauthProfile.ts -> mercury/models/sign-in/oauth-shapes/getOauthProfile.qk
+src/models/sign-in/oauth/crypto.ts -> mercury/models/sign-in/oauth/crypto.qk
+src/models/sign-in/oauth/oauth.ts -> mercury/models/sign-in/oauth/oauth.qk
+src/models/usage/anthropicUsageFetch.ts -> mercury/models/usage/anthropicUsageFetch.qk
+src/models/usage/modelCost.ts -> mercury/models/usage/modelCost.qk (NotYet inside)
