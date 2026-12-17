@@ -8,6 +8,7 @@ const EVERYDAY: Section = {
     { action: "app:commandPalette", context: "Global", fallback: "ctrl+x p", label: "command palette \u{2014} every command, fuzzy-searched" },
     { action: "app:interrupt", context: "Global", fallback: "ctrl+c", label: "interrupt the turn" },
     { action: "history:search", context: "Global", fallback: "ctrl+r", label: "search prompt history" },
+    { action: "chat:cycleMode", context: "Chat", fallback: "shift+tab", label: "cycle permission mode" },
     { action: "app:exit", context: "Global", fallback: "ctrl+d", label: "exit" }
   ]
 }

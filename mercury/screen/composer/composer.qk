@@ -10,7 +10,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw"
+type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode"
 
 type Pressed = { composer: Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -309,6 +309,9 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
   }
   if (bound == "history:search") {
     return edited(useHistorySearch.handleStartSearch(c))
+  }
+  if (bound == "chat:cycleMode") {
+    return { composer: { ...c, help: false }, act: "cycleMode", text: "" }
   }
   if (key.name == "paste") {
     return edited(useComposerAttachments.handleTextPaste({ ...c, typeahead: useTypeahead.start() }, key.text, rows))

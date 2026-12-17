@@ -1,0 +1,43 @@
+const BUILT: permissionMode.PermissionMode[] = ["default", "sovereign"]
+
+function sovereignAvailable(available: bool): bool {
+  return available
+}
+
+function canCycleToFlow(): bool {
+  return BUILT.includes("flow")
+}
+
+function built(mode: permissionMode.PermissionMode): bool {
+  return BUILT.includes(mode)
+}
+
+function getNextPermissionMode(mode: permissionMode.PermissionMode, bypassAvailable: bool): permissionMode.PermissionMode {
+  switch (mode) {
+    case "default":
+      return built("implement") ? "implement" : afterImplement(bypassAvailable)
+    case "implement":
+      return afterImplement(bypassAvailable)
+    case "apollo":
+      return afterApollo(bypassAvailable)
+    case "flow":
+      return sovereignAvailable(bypassAvailable) ? "sovereign" : "default"
+    case "sovereign", "dontAsk":
+      return "default"
+  }
+}
+
+function afterImplement(bypassAvailable: bool): permissionMode.PermissionMode {
+  return built("apollo") ? "apollo" : afterApollo(bypassAvailable)
+}
+
+function afterApollo(bypassAvailable: bool): permissionMode.PermissionMode {
+  if (canCycleToFlow()) {
+    return "flow"
+  }
+  return sovereignAvailable(bypassAvailable) ? "sovereign" : "default"
+}
+
+function cyclePermissionMode(mode: permissionMode.PermissionMode, bypassAvailable: bool): permissionMode.PermissionMode {
+  return getNextPermissionMode(mode, bypassAvailable)
+}

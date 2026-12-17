@@ -81,7 +81,7 @@ door function guarded(part: dialog.Part, allowed: bool, seat: string, stopOffere
       told(seat, visible(input.command))
       return dialog.result(part.id, check.refusal, true)
     }
-    const refusal = prompt(input.command, allowed || check.granted, files.system(), seat)
+    const refusal = prompt(input.command, liveAllowed(allowed, seat) || check.granted, files.system(), seat)
     if (refusal != "") {
       return dialog.result(part.id, refusal, true)
     }
@@ -94,7 +94,11 @@ door function guarded(part: dialog.Part, allowed: bool, seat: string, stopOffere
 }
 
 door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
-  return debug.invoke(part, allowed, confined(), acp.current())
+  return debug.invoke(part, liveAllowed(allowed, ""), confined(), acp.current())
+}
+
+door function liveAllowed(allowed: bool, seat: string): bool {
+  return seat == "" && app != null ? app.state.permissionMode == "sovereign" : allowed
 }
 
 door function approve(command: string, allowed: bool): string uses screen {
@@ -663,6 +667,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
+  state.sovereignAvailable = allowCommands
   const past = conversation.past(record)
   state.history = past.history
   state.fold = past.fold
@@ -1487,6 +1492,8 @@ function press(mut s: Screen, bytes: string, now: int) {
         }
       case "redraw":
         s.previous = compositor.start()
+      case "cycleMode":
+        s.state.permissionMode = getNextPermissionMode.cyclePermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
       case "other":
         let messages = s.state.messages
         if (Messages.press(messages, key, height)) {
