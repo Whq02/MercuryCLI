@@ -5,7 +5,7 @@ type Part =
   | { kind: "call", id: string, name: string, text: string }
   | { kind: "result", id: string, text: string, failed: bool }
   | { kind: "image", media: string, data: string }
-type Turn = { role: string, parts: Part[] }
+type Turn = { role: string, parts: Part[], at?: int, usage?: Usage }
 type Request = { model: string, instructions: string, history: Turn[], tools: Tool[], maxOutput: int, effort: string }
 type Usage = { input: int, output: int, cached: int, reasoning: int, total: int, written: int }
 type Fault = { kind: string, message: string, retryMs: int }
