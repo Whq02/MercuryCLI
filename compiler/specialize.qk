@@ -30,7 +30,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const actual = ast.tail(t, id, 1)
   if (actual.length != formal.length) {
     const count = t.nodes[list].ref < 0 ? formal.length : t.nodes[list].ref
-    const label = t.nodes[list].ref < 0 ? key : key.slice(0, key.indexOf("["))
+    const label = t.nodes[list].ref < 0 ? key : t.nodes[generic].text
     diag.reject(t, b, callee, `give ${label} ${count} arguments`)
     return -1
   }
