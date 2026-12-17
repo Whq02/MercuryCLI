@@ -19,13 +19,12 @@ function start(): Listener uses network, random {
   return { fd: fd, port: port }
 }
 
-function openBrowser(url: string): bool uses files, shell {
+function openBrowser(url: string) uses files, shell {
   const system = files.system()
-  const command = system == "macos" ? `open '${url}'` : system == "windows" ? `start "" "${url}"` : `xdg-open '${url}' >/dev/null 2>&1`
+  const command = system == "macos" ? `open '${url}'` : system == "windows" ? `explorer "${url}"` : `xdg-open '${url}' >/dev/null 2>&1`
   try {
-    return shell.run(command, { timeout: 10000 }).code == 0
+    shell.run(command, { timeout: 10000 })
   } catch {
-    return false
   }
 }
 
