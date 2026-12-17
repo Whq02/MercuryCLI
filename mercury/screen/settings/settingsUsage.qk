@@ -1,0 +1,155 @@
+const FULL_BAR_WIDTH = 50
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+const INACTIVE_SLOT_LINE = "not the active billing source this session"
+
+const SESSION_SPEND_NONE = "This session: 0 tokens."
+
+type Presence = { id: string, title: string, usage: providerUsage.ActiveSourceUsage }
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | null {
+  if (resetsAtMs == null) {
+    return null
+  }
+  const at = dates.civil(localtime.local(zone, resetsAtMs))
+  if (at == null) {
+    return null
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${at.minute < 10 ? "0" : ""}${at.minute} ${at.hour < 12 ? "AM" : "PM"}`
+}
+
+function meter(title: string, w: providerUsage.UsageWindowView, zone: localtime.Zone, now: int): string[] {
+  const used = w.usedPct
+  if (used == null) {
+    return []
+  }
+  const pct = Math.floor(used)
+  const filled = min(FULL_BAR_WIDTH, max(0, pct * FULL_BAR_WIDTH / 100))
+  let rows = ["", `${title} \u{b7} ${pct}%`, repeat(glyphs.GLYPH.barFull, filled).join("") + repeat(glyphs.GLYPH.barEmpty, FULL_BAR_WIDTH - filled).join("")]
+  const observed = usageFreshness.usageSourceWords(providerUsage.windowFacts(w), now)
+  if (observed != null) {
+    rows.push(observed)
+  }
+  const reset = resetLineOf(w.resetsAtMs, zone)
+  if (reset != null) {
+    rows.push(reset)
+  }
+  return rows
+}
+
+function tokensLine(spend: providerUsage.ProviderSessionSpend): string {
+  if (spend.models == 0) {
+    return SESSION_SPEND_NONE
+  }
+  return `This session: ${grouped(spend.inputTokens)} input \u{b7} ${grouped(spend.outputTokens)} output tokens`
+}
+
+function creditsLine(usage: providerUsage.ActiveSourceUsage): string | null {
+  const credits = usage.credits
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return `credits: ${credits.reason ?? providerUsage.CREDITS_UNREPORTED_WORDS}`
+  }
+  return `credits: ${credits.display ?? ""}`
+}
+
+function identitySentence(usage: providerUsage.ActiveSourceUsage): string {
+  return usage.identity.includes("@") ? `Signed in as ${usage.identity}` : usage.identity
+}
+
+function windowTitle(w: providerUsage.UsageWindowView): string {
+  if (w.key == "5h") {
+    return "Current session"
+  }
+  if (w.key == "7d") {
+    return "Current week (all models)"
+  }
+  return `Window (${w.label})`
+}
+
+function section(p: Presence, active: bool, zone: localtime.Zone, now: int): string[] {
+  const usage = p.usage
+  if (usage.sourceKind == "none") {
+    return [`${p.title} usage \u{b7} ${usage.whyNot ?? "not connected"}`]
+  }
+  let rows = ["", `${p.title} usage`, identitySentence(usage)]
+  const credits = creditsLine(usage)
+  if (credits != null) {
+    rows.push(credits)
+  }
+  if (usage.shape == "subscription-windows") {
+    rows.push("")
+    rows.push("Subscription")
+    const note = usage.readerNote
+    const live = usage.windows.concat(usage.pools).filter(w => w.state == "live")
+    if (note != null) {
+      rows.push(note)
+    } else if (live.length == 0) {
+      rows.push(usage.absence ?? usageFreshness.NO_USAGE_READ_WORDS)
+    } else {
+      for (const w of usage.windows) {
+        for (const row of meter(windowTitle(w), w, zone, now)) {
+          rows.push(row)
+        }
+      }
+      for (const w of usage.pools) {
+        for (const row of meter(`Current week (${w.label})`, w, zone, now)) {
+          rows.push(row)
+        }
+      }
+      if (providerUsage.usageWindowReached(usage, now) == "full") {
+        const carry = usage.carry
+        rows.push(`A usage window reads 100%${carry == null ? "" : ` \u{b7} ${carry.display}`}.`)
+      }
+    }
+    rows.push(active ? tokensLine(usage.spend) : INACTIVE_SLOT_LINE)
+    rows.push("")
+    rows.push("API key")
+    rows.push("none \u{2014} a pasted key attaches one \u{b7} n/a")
+    return rows
+  }
+  rows.push("")
+  rows.push("API key")
+  rows.push(active ? tokensLine(usage.spend) : INACTIVE_SLOT_LINE)
+  const absence = usage.absence
+  if (active && absence != null) {
+    rows.push(absence)
+  }
+  return rows
+}
+
+function usageRows(line: string, families: Presence[], activeProvider: string, zone: localtime.Zone, now: int): string[] {
+  let rows = [line]
+  for (const p of families) {
+    if (p.usage.sourceKind != "none") {
+      for (const row of section(p, p.id == activeProvider, zone, now)) {
+        rows.push(row)
+      }
+    }
+  }
+  rows.push("")
+  for (const p of families) {
+    if (p.usage.sourceKind == "none") {
+      for (const row of section(p, false, zone, now)) {
+        rows.push(row)
+      }
+    }
+  }
+  return rows
+}

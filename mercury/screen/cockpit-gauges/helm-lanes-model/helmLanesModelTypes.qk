@@ -16,8 +16,8 @@ type LanesRowSpec =
     verb?: string, verbColor?: int, verbPulse?: bool, marked?: bool, directActivate?: bool, tint?: int, row?: helmFocus.HelmRow
   }
   | { kind: "text", key: string, text: string, color: int }
-  | { kind: "card", key: string, lines: string[] | null, row: helmFocus.HelmRow }
-  | { kind: "more", key: string, n: int, row: helmFocus.HelmRow }
+  | { kind: "card", key: string, lines: string[] | null, row?: helmFocus.HelmRow }
+  | { kind: "more", key: string, n: int, row?: helmFocus.HelmRow }
 
 type LanesSectionSpec = { key: string, glyph: string, label: string, count?: string, open?: string, rows: LanesRowSpec[], marginAlways?: bool }
 

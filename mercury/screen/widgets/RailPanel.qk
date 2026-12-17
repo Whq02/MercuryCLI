@@ -6,9 +6,10 @@ function innerWidth(width: int): int {
   return max(8, width - 2 - 2 * railPanelPad(width))
 }
 
-function rows(glyph: string, label: string, count: string, width: int, body: string[]): string[] {
+function rows(glyph: string, label: string, count: string, width: int, body: string[], action: string): string[] {
   const tokens = useMercuryTokens.tokens()
   const tail = count == "" ? "" : color.paint(` ${count}`, tokens.textMuted)
   const header = color.paint(`${glyph} `, tokens.info) + color.bold(label, tokens.info) + tail
-  return compositor.box([header, ...body], width, body.length + 3, color.ink(tokens.borderStrong), railPanelPad(width))
+  const head = action == "" ? header : click.zone(glyphs.padTo(header, innerWidth(width)), action)
+  return compositor.box([head, ...body], width, body.length + 3, color.ink(tokens.borderStrong), railPanelPad(width))
 }

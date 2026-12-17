@@ -54,6 +54,19 @@ function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, tok: mercuryTo
   }
 }
 
+function rowAction(spec: helmVitalsModel.VitalsRowSpec): string {
+  switch (spec.kind) {
+    case "meter", "spend":
+      return "run /usage"
+    case "ctx":
+      return "run /context"
+    case "health":
+      return "run /health"
+    case "text", "empty":
+      return ""
+  }
+}
+
 function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
@@ -74,10 +87,12 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
   for (const section of model.sections) {
     let body: string[] = []
     for (const spec of section.rows) {
-      body.push(paintRow(spec, model.rowW, tok))
+      const action = rowAction(spec)
+      const row = paintRow(spec, model.rowW, tok)
+      body.push(action == "" ? row : click.zone(glyphs.padTo(row, model.rowW), action))
     }
     const glyph = section.key == "usage" ? glyphs.SPARK[5] : section.glyph
-    for (const row of RailPanel.rows(glyph, section.label, section.count, width, body)) {
+    for (const row of RailPanel.rows(glyph, section.label, section.count, width, body, `run ${section.open}`)) {
       out.push(row)
     }
   }

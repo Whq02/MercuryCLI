@@ -90,7 +90,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "title":
       return unbuilt(command)
     case "usage":
-      return unbuilt(command)
+      return usageCommand.call(chatting)
     case "permissions":
       return unbuilt(command)
     case "export":

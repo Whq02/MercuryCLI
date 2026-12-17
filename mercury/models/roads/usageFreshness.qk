@@ -96,3 +96,28 @@ function usageAgeWords(facts: UsageFreshnessFacts, now: int): string | null {
       return `read ${formatUsageAge(fresh.ageMs)} ago`
   }
 }
+
+function usageFeedWord(source: UsageFeed | null): string | null {
+  if (source == "endpoint") {
+    return "endpoint-fed"
+  }
+  if (source == "headers") {
+    return "header-fed"
+  }
+  return null
+}
+
+function usageSourceWords(facts: UsageFreshnessFacts, now: int): string | null {
+  const feed = usageFeedWord(facts.source)
+  const fresh = usageFreshness(facts, now)
+  let parts: string[] = []
+  if (feed != null) {
+    parts.push(feed)
+  }
+  if (fresh.state == "live") {
+    parts.push(`read ${formatUsageAge(fresh.ageMs)} ago`)
+  } else if (fresh.state == "stale") {
+    parts.push(`stale \u{b7} last read ${formatUsageAge(fresh.ageMs)} ago`)
+  }
+  return parts.length > 0 ? parts.join(" \u{b7} ") : null
+}

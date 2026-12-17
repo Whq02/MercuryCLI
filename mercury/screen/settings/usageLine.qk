@@ -1,0 +1,24 @@
+function sessionFamilyLabel(label: string): string {
+  return label.endsWith(" usage") && label != "API usage" ? label.slice(0, label.length - 6) : label
+}
+
+function usageLead(usage: providerUsage.ActiveSourceUsage): string {
+  const family = sessionFamilyLabel(usage.label)
+  return usage.sourceKind == "none" ? `${family} not signed in` : `${family} session on`
+}
+
+function usagePopupLine(usage: providerUsage.ActiveSourceUsage, subscriptions: int, now: int): string {
+  let meters: string[] = []
+  for (const window of usage.windows) {
+    const used = window.usedPct
+    if (window.state == "live" && used != null) {
+      const word = window.key == "5h" ? "session" : window.key == "7d" ? "week" : window.label
+      meters.push(`${word} ${Math.floor(used)}%`)
+    }
+  }
+  const limited = usage.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    meters.push(`${limited.windowName ?? "limit"} reached \u{b7} resets ${quota.formatCountdown(limited.resetsAtMs - now)}`)
+  }
+  return `${usageLead(usage)} \u{b7} ${subscriptions} subscription${subscriptions == 1 ? "" : "s"} signed in${meters.length > 0 ? ` \u{b7} ${meters.join(" \u{b7} ")}` : ""}`
+}

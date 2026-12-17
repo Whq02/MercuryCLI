@@ -481,6 +481,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.history = conversation.history(record)
   state.sent = conversation.sent(record)
+  state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.usage = providerUsage.activeSourceUsage(selector)
   return state
@@ -738,6 +739,7 @@ door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceU
 
 function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   s.state.history = history
+  s.state.contextUsedPct = contextUsageLive.getLiveContextUsage(history, s.state.model).usedPct
   s.state.usage = usage
   s.state.live = streamToScreen.ended(s.state.live)
   s.state.busy = false

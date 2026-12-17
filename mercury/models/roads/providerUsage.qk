@@ -53,6 +53,7 @@ type ActiveSourceUsage = {
   carry?: UsageCarryView,
   spend: ProviderSessionSpend,
   limited?: UsageLimited,
+  readerNote?: string,
   readerNoteCompact?: string,
   absence?: string,
   whyNot?: string
@@ -333,25 +334,12 @@ function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
   return { ...view, binding: bindingWindowOf(view, model) }
 }
 
-door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
-  const target = route.pick(model)
-  if (target == null) {
-    return absent("unrecognised")
-  }
-  const provider = target.family
-  const title = routeLaw.providerDisplayName(provider)
-  if (provider == "anthropic" && oauthLifecycle.subscribed()) {
-    return anthropicSubscriptionUsage(target.model)
-  }
-  const account = route.account(target)
-  if (account == null || !keyed(account)) {
-    return absent(provider)
-  }
+function keyUsage(provider: string): ActiveSourceUsage {
   return {
     provider,
     sourceKind: "api-key",
     label: "API usage",
-    identity: `${title} API key`,
+    identity: `${routeLaw.providerDisplayName(provider)} API key`,
     shape: "api-spend",
     windows: [],
     pools: [],
@@ -362,6 +350,34 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
     spend: noSpend(),
     absence: API_KEY_USAGE_ABSENCE_NOTE
   }
+}
+
+door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses secrets {
+  if (provider == "anthropic" && oauthLifecycle.subscribed()) {
+    return anthropicSubscriptionUsage(model)
+  }
+  for (const row of route.ACCOUNTS) {
+    if (row[1] == provider && keyed(row[0])) {
+      return keyUsage(provider)
+    }
+  }
+  return absent(provider)
+}
+
+door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
+  const target = route.pick(model)
+  if (target == null) {
+    return absent("unrecognised")
+  }
+  const provider = target.family
+  if (provider == "anthropic" && oauthLifecycle.subscribed()) {
+    return anthropicSubscriptionUsage(target.model)
+  }
+  const account = route.account(target)
+  if (account == null || !keyed(account)) {
+    return absent(provider)
+  }
+  return keyUsage(provider)
 }
 
 function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses network, secrets, clock {

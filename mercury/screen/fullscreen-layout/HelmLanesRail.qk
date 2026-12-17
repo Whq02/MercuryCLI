@@ -124,6 +124,37 @@ function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, 
   }
 }
 
+function rowAction(row: helmFocus.HelmRow | null): string {
+  if (row == null) {
+    return ""
+  }
+  switch (row.kind) {
+    case "command":
+      return `run ${row.command}`
+    case "crewmate":
+      return `run /crewmates ${row.id}`
+    case "main", "files":
+      return ""
+  }
+}
+
+function openAction(open: string | null): string {
+  return open != null && open.startsWith("/") ? `run ${open}` : ""
+}
+
+function rowOf(spec: helmLanesModelTypes.LanesRowSpec): helmFocus.HelmRow | null {
+  switch (spec.kind) {
+    case "text":
+      return null
+    case "card", "more", "rail":
+      return spec.row
+  }
+}
+
+function zoned(lines: string[], action: string, width: int): string[] {
+  return action == "" ? lines : lines.map(line => click.zone(glyphs.padTo(line, width), action))
+}
+
 function sectionHeader(label: string, count: string | null, width: int, tok: mercuryTokens.Tokens): string {
   const tail = count == null || count == "" ? "" : color.paint(` ${count}`, tok.textMuted)
   return glyphs.truncateToWidth(color.bold(label, tok.info) + tail, width)
@@ -171,19 +202,21 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
     const s = model.sections[i]
     let body: string[] = []
     for (const spec of s.rows) {
-      for (const line of paintRow(spec, model.rowW, state.now, tok)) {
+      for (const line of zoned(paintRow(spec, model.rowW, state.now, tok), rowAction(rowOf(spec)), model.rowW)) {
         body.push(line)
       }
     }
     if (model.boxed) {
-      for (const row of RailPanel.rows(s.glyph, s.label, s.count ?? "", width, body)) {
+      for (const row of RailPanel.rows(s.glyph, s.label, s.count ?? "", width, body, openAction(s.open))) {
         out.push(row)
       }
     } else {
       if (i > 0 || s.marginAlways) {
         out.push("")
       }
-      out.push(sectionHeader(s.label, s.count, model.rowW, tok))
+      for (const line of zoned([sectionHeader(s.label, s.count, model.rowW, tok)], openAction(s.open), model.rowW)) {
+        out.push(line)
+      }
       for (const line of body) {
         out.push(line)
       }

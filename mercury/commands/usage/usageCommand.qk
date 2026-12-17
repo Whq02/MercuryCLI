@@ -1,0 +1,15 @@
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets {
+  providerUsage.refreshProviderUsage(chatting.selector, "operator")
+  const now = clock.now()
+  const spend = providerUsageSpend.spendForRoute(conversation.history(chatting.kept.record))
+  const read = providerUsage.activeSourceUsage(chatting.selector)
+  const active: providerUsage.ActiveSourceUsage = { ...read, spend, readerNote: read.provider == "anthropic" ? anthropicUsageState.anthropicUsageReaderNote(now, false) : null }
+  let families: settingsUsage.Presence[] = []
+  for (const id of routeLaw.SIGN_IN_FAMILIES) {
+    families.push({ id, title: routeLaw.providerDisplayName(id), usage: id == active.provider ? active : providerUsage.usageForProvider(id, chatting.selector) })
+  }
+  const line = usageLine.usagePopupLine(active, oauthLifecycle.subscribed() ? 1 : 0, now)
+  chat.show(settingsUsage.usageRows(line, families, active.provider, localtime.load(), now).join("\n"))
+  chat.metered(read, now)
+  return "done"
+}
