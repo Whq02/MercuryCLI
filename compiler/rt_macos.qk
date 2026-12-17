@@ -147,13 +147,9 @@ function guardian(h: int, fd: int, saved: int, leave: int) {
     syscall(46, signals & 0xff, cell, 0, 0, 0, 0)
     signals = signals >> 8
   }
-  const last = syscall(89, 0, 0, 0, 0, 0, 0)
-  for (let other = 2; other < last; other += 1) {
-    if (other != fd) {
-      close(other)
-    }
-  }
-  if (read(fd, cell, 1) == 0) {
+  syscall(90, fd, 2, 0, 0, 0, 0)
+  shed(h, 3)
+  if (read(2, cell, 1) == 0) {
     write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
     retry(54, 0, 0x80487414, saved)
   }
@@ -884,7 +880,7 @@ function warden(h: int, fd: int) {
   store(cell + 24, 0x2f)
   syscall(12, cell + 24, 0, 0, 0, 0, 0)
   syscall(90, fd, 0, 0, 0, 0, 0)
-  shed(h)
+  shed(h, 1)
   write(0, cell, 8)
   const words = rt_heap.alloc(h, 4096)
   let groups = rt_heap.alloc(h, 512)
@@ -942,7 +938,7 @@ function sweep(group: int) {
   }
 }
 
-function shed(h: int) {
+function shed(h: int, first: int) {
   const me = syscall(20, 0, 0, 0, 0, 0, 0)
   const list = rt_heap.alloc(h, 4096)
   let size = 4096
@@ -950,7 +946,7 @@ function shed(h: int) {
     size = syscall(336, 2, me, 1, 0, list, 4096)
     let at = 0
     while (at < size) {
-      if ((load(list + at) & 0xffffffff) != 0) {
+      if ((load(list + at) & 0xffffffff) >= first) {
         close(load(list + at) & 0xffffffff)
       }
       at += 8
@@ -958,7 +954,7 @@ function shed(h: int) {
   }
   if (size < 0) {
     const last = syscall(89, 0, 0, 0, 0, 0, 0)
-    for (let fd = 1; fd < last; fd += 1) {
+    for (let fd = first; fd < last; fd += 1) {
       close(fd)
     }
   }
