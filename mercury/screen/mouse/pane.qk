@@ -76,6 +76,11 @@ function point(p: Pane, row: int, column: int): selection.Point | null {
   return { item: p.items[y], line: p.lines[y], column: above ? 0 : below ? p.width - 1 : max(0, min(p.width - 1, column - p.left)) }
 }
 
+function link(p: Pane, row: int, column: int): string {
+  const y = row - p.top - p.lead
+  return holds(p, row, column) && y >= 0 && y < p.rows.length ? links.at(p.rows[y], column - p.left) : ""
+}
+
 function word(p: Pane, row: int, column: int): [int, int] {
   if (p.items.length == 0) {
     return [0, 0]

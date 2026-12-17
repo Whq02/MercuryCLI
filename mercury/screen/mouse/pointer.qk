@@ -4,7 +4,7 @@ const AUTOSCROLL_STEP_ROWS = 2
 
 type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int }
 
-type Heard = { action: string, copy: bool, scroll: int }
+type Heard = { action: string, copy: bool, scroll: int, tapped: bool, again: bool }
 
 function start(): Pointer {
   return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0 }
@@ -15,7 +15,7 @@ function open(p: Pointer, key: string): bool {
 }
 
 function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.Key, now: int): Heard {
-  let out: Heard = { action: "", copy: false, scroll: 0 }
+  let out: Heard = { action: "", copy: false, scroll: 0, tapped: false, again: false }
   const m = key.mouse
   if (m == null) {
     return out
@@ -33,6 +33,7 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.clickColumn = m.column
     p.down = true
     p.pressed = p.hover
+    out.again = p.clicks > 1
     const at = pane.holds(view, m.row, m.column) && (p.clicks == 1 || p.hover == "") ? pane.point(view, m.row, m.column) : null
     p.selection = at == null ? selection.idle() : selection.begun(at, p.clicks == 1 ? "cell" : p.clicks == 2 ? "word" : "line", span(view, m.row, m.column, p.clicks == 2))
     return out
@@ -50,6 +51,7 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     if (selection.slop(p.selection)) {
       p.selection = selection.idle()
       out.action = p.hover == p.pressed ? p.hover : ""
+      out.tapped = p.hover == "" && p.pressed == ""
     } else {
       p.selection.dragging = false
       out.copy = true

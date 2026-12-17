@@ -12,7 +12,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int }
 
 type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
@@ -405,6 +405,14 @@ function looking(): int uses files, shell, screen, clock {
   let wait = 0
   while (wait >= 0) {
     wait = pass(screen.keys(wait), clock.now())
+    const url = followed(clock.now())
+    if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
+      const fault = links.open(url)
+      if (fault != "") {
+        note(fault)
+        repaint(clock.now())
+      }
+    }
     const text = copied()
     if (text != "") {
       const receipt = clipboard.copy(text)
@@ -537,7 +545,7 @@ door function begin(): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "" }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0 }
   return true
 }
 
@@ -597,6 +605,15 @@ door function capture(word: string, now: int): bool uses screen {
   }
   app.state.composer.notice = { text, until: now + NOTICE }
   return true
+}
+
+door function followed(now: int): string {
+  if (app == null || app.opening == "" || now < app.opens) {
+    return ""
+  }
+  const url = app.opening
+  app.opening = ""
+  return url
 }
 
 door function copied(): string {
@@ -806,7 +823,7 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
 function advance(mut s: Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   paint(s, now)
-  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 ? TICK : IDLE
+  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" ? TICK : IDLE
 }
 
 function heard(mut s: Screen, event: dialog.Event, now: int) uses screen {
@@ -840,6 +857,13 @@ function press(mut s: Screen, bytes: string, now: int) {
       const did = pointer.heard(hand, s.zones, s.state.composer.picker == null ? s.pane : pane.idle(), key, now)
       s.state.pointer = hand
       dragged += did.scroll
+      const m = key.mouse
+      if (did.again) {
+        s.opening = ""
+      } else if (did.tapped && m != null) {
+        s.opening = pane.link(s.pane, m.row, m.column)
+        s.opens = now + pointer.MULTI_CLICK_WINDOW_MS
+      }
       if (did.copy) {
         s.copying = pane.text(s.state, s.pane.width)
       }

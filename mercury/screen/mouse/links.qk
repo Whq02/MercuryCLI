@@ -1,0 +1,152 @@
+const URL_DELIMITERS = "<>\"'`"
+const TRAILING_PUNCT = ".,;:!?"
+const OPENERS = "([{"
+const CLOSERS = ")]}"
+const SCHEMES = ["http://", "https://", "file://"]
+const OPEN_TIMEOUT_MS = 10000
+const START_PROCESS_SCRIPT = "$target = [Console]::In.ReadLine(); Start-Process $target"
+
+function at(row: string, column: int): string {
+  const linked = hyperlink(row, column)
+  return linked != "" ? linked : plainTextUrl(wrap.plain(row), column)
+}
+
+function hyperlink(row: string, column: int): string {
+  let url = ""
+  let used = 0
+  let i = 0
+  while (i < row.length) {
+    if (row.charCodeAt(i) == 27) {
+      const end = wrap.sequence(row, i)
+      const kind = wrap.kept(row, i, end)
+      if (kind == 2) {
+        const stop = row.charCodeAt(end - 1) == 7 ? end - 1 : end - 2
+        url = row.slice(row.indexOf(";", i + 4) + 1, stop)
+      } else if (kind == 3) {
+        url = ""
+      }
+      i = end
+    } else {
+      const end = wrap.step(row, i)
+      used += wrap.measure(row, i, end)
+      if (used > column) {
+        return url
+      }
+      i = end
+    }
+  }
+  return ""
+}
+
+function plainTextUrl(text: string, column: int): string {
+  const clicked = cells.fit(text, 0, text.length, column)
+  if (clicked >= text.length || !urlByte(text.charCodeAt(clicked))) {
+    return ""
+  }
+  let left = clicked
+  while (left > 0 && urlByte(text.charCodeAt(left - 1))) {
+    left -= 1
+  }
+  let right = clicked + 1
+  while (right < text.length && urlByte(text.charCodeAt(right))) {
+    right += 1
+  }
+  const run = text.slice(left, right)
+  const offset = clicked - left
+  let start = -1
+  let end = run.length
+  for (const scheme of SCHEMES) {
+    let found = run.indexOf(scheme)
+    while (found >= 0) {
+      if (found <= offset) {
+        start = max(start, found)
+      } else {
+        end = min(end, found)
+      }
+      found = run.indexOf(scheme, found + 1)
+    }
+  }
+  if (start < 0) {
+    return ""
+  }
+  const trimmed = trimTrailingPunctuation(run.slice(start, end))
+  return offset - start < trimmed.length ? trimmed : ""
+}
+
+function urlByte(c: int): bool {
+  return c >= 33 && c <= 126 && !URL_DELIMITERS.includes(String.fromCharCode(c))
+}
+
+function trimTrailingPunctuation(raw: string): string {
+  let text = raw
+  while (text.length > 0) {
+    const last = text[text.length - 1]
+    const pair = CLOSERS.indexOf(last)
+    if (TRAILING_PUNCT.includes(last) || (pair >= 0 && hasNegativeBalance(text, OPENERS[pair], last))) {
+      text = text.slice(0, text.length - 1)
+    } else {
+      break
+    }
+  }
+  return text
+}
+
+function hasNegativeBalance(text: string, opener: string, closer: string): bool {
+  let balance = 0
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] == opener) {
+      balance += 1
+    } else if (text[i] == closer) {
+      balance -= 1
+    }
+  }
+  return balance < 0
+}
+
+function open(url: string): string uses files, shell {
+  const filed = url.startsWith("file:")
+  const target = filed ? path(url) : url
+  if (!filed && !url.startsWith("http://") && !url.startsWith("https://")) {
+    return failed(url, "only http: and https: are supported")
+  }
+  for (let i = 0; i < target.length; i += 1) {
+    if (target.charCodeAt(i) < 32 || target.charCodeAt(i) == 127) {
+      return failed(target, "it holds a control character")
+    }
+  }
+  const system = files.system()
+  const command = system == "macos" ? "IFS= read -r target; open \"$target\"" :
+    system == "windows" ? `powershell -NoProfile -NonInteractive -Command "${START_PROCESS_SCRIPT}"` : "IFS= read -r target; xdg-open \"$target\" >/dev/null 2>&1"
+  try {
+    const child = shell.start(command)
+    shell.write(child, `${target}\n`)
+    const done = shell.wait(child, OPEN_TIMEOUT_MS)
+    return done.code == 0 ? "" : failed(target, done.stderr.trim() != "" ? done.stderr.trim() : `exit code ${done.code}`)
+  } catch (e: shell.NotStarted | shell.TimedOut | shell.Closed) {
+    return failed(target, "the opener did not run")
+  }
+}
+
+function failed(target: string, why: string): string {
+  return `${target} could not be opened (${why}) \u{2014} open it yourself`
+}
+
+function path(url: string): string {
+  const rest = url.startsWith("file://") ? url.slice(7) : url.slice(5)
+  const slash = rest.indexOf("/")
+  const local = slash <= 0 ? rest : rest.slice(slash)
+  let parts: string[] = []
+  let from = 0
+  let i = local.indexOf("%")
+  while (i >= 0 && i + 2 < local.length) {
+    const byte = parseInt(local.slice(i + 1, i + 3), 16)
+    if (byte != null) {
+      parts.push(local.slice(from, i))
+      parts.push(String.fromCharCode(byte))
+      from = i + 3
+    }
+    i = local.indexOf("%", i + 1)
+  }
+  parts.push(local.slice(from))
+  return parts.join("")
+}
