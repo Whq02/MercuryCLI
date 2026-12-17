@@ -33,7 +33,7 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   check(t, b, s, arrow, types, found)
   ast.locate(t, s.fn, ast.home(t, arrow))
   if (found == typekey.VOID) {
-    diag.reject(t, b, arrow, "return a value from the arrow")
+    diag.reject(t, b, arrow, "return a value from the arrow, or loop with for (const x of xs) to act on each item")
   }
   return found
 }
