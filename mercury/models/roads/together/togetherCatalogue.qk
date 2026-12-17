@@ -1,8 +1,168 @@
-failure NotYet { asked: string }
+type TogetherPricing = { input?: float, output?: float }
 
-function togetherCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Together AI account" }
+type TogetherLiveModel = { id: string, kind: string, displayName?: string, contextLength?: int, pricing?: TogetherPricing }
+
+type TogetherCatalogueRow = { id: string, displayName: string, observedAt: string, contextWindow?: int, free: bool, listedLive: bool }
+
+type TogetherCatalogueRows = { rows: TogetherCatalogueRow[], source: compatRoadCatalogue.Source }
+
+type TogetherCatalogueSnapshot = { models: TogetherLiveModel[], otherKinds: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: TogetherLiveModel[], otherKinds: int, error: string, status: int }
+
+let models: TogetherLiveModel[] = []
+
+function decodeTogetherModel(raw: json.Value): TogetherLiveModel | null {
+  const id = wirecore.text(raw, "id").trim()
+  if (id == "") {
+    return null
   }
-  return []
+  const stated = wirecore.at(raw, "type")
+  const kind = stated != null && stated.kind == "string" ? stated.string.trim().toLowerCase() : togetherPins.togetherDisplayPin(id) != null ? "chat" : ""
+  const rates = wirecore.at(raw, "pricing")
+  let pricing: TogetherPricing | null = null
+  if (rates != null && rates.kind == "map") {
+    const read: TogetherPricing = { input: rate(wirecore.at(rates, "input")), output: rate(wirecore.at(rates, "output")) }
+    if (read.input != null || read.output != null) {
+      pricing = read
+    }
+  }
+  return { id, kind, displayName: catalogueBody.str(wirecore.at(raw, "display_name")), contextLength: catalogueBody.positive(raw, "context_length"), pricing }
+}
+
+function rate(value: json.Value): float | null {
+  const read = catalogueBody.amount(value)
+  return read != null && read >= 0 ? read : null
+}
+
+function pinRank(id: string): int {
+  const wanted = id.toLowerCase()
+  for (let index = 0; index < togetherPins.TOGETHER_DISPLAY_PINS.length; index += 1) {
+    if (togetherPins.TOGETHER_DISPLAY_PINS[index].id.toLowerCase() == wanted) {
+      return index
+    }
+  }
+  return togetherPins.TOGETHER_DISPLAY_PINS.length
+}
+
+function order(a: TogetherLiveModel, b: TogetherLiveModel): int {
+  const rank = pinRank(a.id) - pinRank(b.id)
+  return rank != 0 ? rank : compatRoadCatalogue.ordered(a.id, b.id)
+}
+
+function fetchTogetherLiveModels(): Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("together", "Together AI", `${togetherAccounts.togetherApiBase()}/models`)
+  if (got.error != "") {
+    return { models: [], otherKinds: 0, error: got.error, status: got.status }
+  }
+  let data = got.parsed
+  if (data == null || data.kind != "list") {
+    data = wirecore.at(data, "data")
+  }
+  if (data == null || data.kind != "list") {
+    return { models: [], otherKinds: 0, error: "Together AI models endpoint returned neither a model array nor a data array", status: got.status }
+  }
+  let seen: string[] = []
+  let read: TogetherLiveModel[] = []
+  let otherKinds = 0
+  for (const raw of data.list) {
+    const model = decodeTogetherModel(raw)
+    if (model == null) {
+      continue
+    }
+    if (model.kind != "chat") {
+      otherKinds += 1
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { models: read.sorted((a, b) => order(a, b)), otherKinds, error: catalogueBody.checkCatalogueRows("together", true, data.list.length, read.length), status: got.status }
+}
+
+door function kept(): TogetherLiveModel[] {
+  return models
+}
+
+door function keep(next: TogetherLiveModel[]): bool {
+  const changed = models != next
+  models = next
+  return changed
+}
+
+function getCachedTogetherCatalogue(): TogetherCatalogueSnapshot | null {
+  const reading = compatRoadCatalogue.reading("together")
+  if (reading == null || !accountSlots.credentialed("together")) {
+    return null
+  }
+  return { models: kept(), otherKinds: reading.tally, fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+}
+
+function refreshTogetherCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (!accountSlots.credentialed("together") || !compatRoadCatalogue.due("together", force, now)) {
+    return "idle"
+  }
+  const before = compatRoadCatalogue.reading("together")
+  const listed = fetchTogetherLiveModels()
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
+    compatRoadCatalogue.landed("together", listed.otherKinds, now)
+  } else if (compatRoadCatalogue.failed("together", listed.error, listed.status, now)) {
+    keep([])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function togetherListedModel(snapshot: TogetherCatalogueSnapshot | null, id: string): TogetherLiveModel | null {
+  if (snapshot == null) {
+    return null
+  }
+  const wanted = togetherPins.togetherWireId(id).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
+}
+
+function togetherPinRows(): TogetherCatalogueRow[] {
+  return togetherPins.TOGETHER_DISPLAY_PINS.map(pin => ({ id: togetherPins.togetherQualifiedId(pin.id), displayName: pin.displayName, observedAt: togetherPins.TOGETHER_OBSERVED_AT, contextWindow: pin.contextWindow, free: pin.free ?? false, listedLive: false }))
+}
+
+function costsNothing(model: TogetherLiveModel): bool {
+  const input = model.pricing?.input
+  const output = model.pricing?.output
+  return input != null && output != null && input == 0 && output == 0
+}
+
+function togetherCatalogueRows(): TogetherCatalogueRows {
+  const snapshot = getCachedTogetherCatalogue()
+  if (snapshot == null) {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (state == "unread") {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  if (state == "pins") {
+    return { rows: togetherPinRows(), source: compatRoadCatalogue.pins() }
+  }
+  let rows: TogetherCatalogueRow[] = []
+  for (const model of snapshot.models) {
+    const pin = togetherPins.togetherDisplayPin(model.id)
+    rows.push({
+      id: togetherPins.togetherQualifiedId(model.id),
+      displayName: pin?.displayName ?? model.displayName ?? model.id,
+      observedAt: pin != null ? togetherPins.TOGETHER_OBSERVED_AT : compatRoadCatalogue.day(snapshot.fetchedAtMs),
+      contextWindow: model.contextLength ?? pin?.contextWindow,
+      free: (pin?.free ?? false) || costsNothing(model),
+      listedLive: true
+    })
+  }
+  return { rows, source: compatRoadCatalogue.live(rows.length, snapshot.otherKinds, snapshot.fetchedAtMs) }
+}
+
+function togetherContextWindowFor(model: string): int | null {
+  return togetherListedModel(getCachedTogetherCatalogue(), model)?.contextLength ?? togetherPins.togetherDisplayPin(model)?.contextWindow
 }

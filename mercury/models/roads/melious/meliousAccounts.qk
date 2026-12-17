@@ -1,0 +1,5 @@
+const MELIOUS_API_BASE = "https://api.melious.ai/v1"
+
+function meliousApiBase(): string {
+  return MELIOUS_API_BASE
+}

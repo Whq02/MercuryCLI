@@ -485,7 +485,7 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
   return { kind: "unread", count: 0, reading: failed == null, error: failed }
 }
 
-function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xaiCatalogue.NotYet | zenCatalogue.NotYet | togetherCatalogue.NotYet | meliousCatalogue.NotYet | orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xaiCatalogue.NotYet | zenCatalogue.NotYet | orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
   switch (provider) {
     case "zai": return { pins: zaiCatalogue.zaiCatalogueRows() }
     case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
@@ -504,7 +504,10 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xa
       const minimax = minimaxCatalogue.minimaxCatalogueRows()
       const minimaxRead = minimaxCatalogue.getCachedMinimaxCatalogue()
       return { pins: minimax.rows.map(row => pinOf(row, minimaxPins.minimaxDisplayPin(row.id) == null)), state: listStateOf(minimax.source, minimaxRead?.lastError) }
-    case "together": return { pins: togetherCatalogue.togetherCatalogueRows(credentialed) }
+    case "together":
+      const together = togetherCatalogue.togetherCatalogueRows()
+      const togetherRead = togetherCatalogue.getCachedTogetherCatalogue()
+      return { pins: together.rows.map(row => ({ id: row.id, displayName: row.free && !row.displayName.endsWith("(free)") ? `${row.displayName} (free)` : row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: togetherPins.togetherDisplayPin(row.id) == null ? true : null })), state: listStateOf(together.source, togetherRead?.lastError) }
     case "cohere":
       const cohere = cohereCatalogue.cohereCatalogueRows()
       const cohereRead = cohereCatalogue.getCachedCohereCatalogue()
@@ -513,7 +516,10 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xa
       const groq = groqCatalogue.groqCatalogueRows()
       const groqRead = groqCatalogue.getCachedGroqCatalogue()
       return { pins: groq.rows.map(row => pinOf(row, groqPins.groqDisplayPin(row.id) == null)), state: listStateOf(groq.source, groqRead?.lastError) }
-    case "melious": return { pins: meliousCatalogue.meliousCatalogueRows(credentialed) }
+    case "melious":
+      const melious = meliousCatalogue.meliousCatalogueRows()
+      const meliousRead = meliousCatalogue.getCachedMeliousCatalogue()
+      return { pins: melious.rows.map(row => pinOf(row, false)), state: listStateOf(melious.source, meliousRead?.lastError) }
     case "orcarouter": return { pins: orcarouterCatalogue.orcarouterCatalogueRows(credentialed) }
     case "cerebras":
       const cerebras = cerebrasCatalogue.cerebrasCatalogueRows()

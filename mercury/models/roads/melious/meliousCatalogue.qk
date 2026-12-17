@@ -1,8 +1,199 @@
-failure NotYet { asked: string }
+const MELIOUS_FLAVORS = ["balanced", "speed", "price", "eco", "batch", "free"]
+const MELIOUS_LISTED_FLAVORS = ["speed", "price", "eco", "batch"]
+const MELIOUS_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
-function meliousCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Melious AI account" }
+type MeliousPricing = { inputPerMtokEUR: float, outputPerMtokEUR: float, cacheReadPerMtokEUR?: float }
+
+type MeliousLiveModel = {
+  id: string,
+  contextWindow?: int,
+  outputMax?: int,
+  reasoning?: bool,
+  reasoningType?: "reasoning" | "non_reasoning" | "hybrid",
+  defaultEffort?: string,
+  images?: bool,
+  tools?: bool,
+  pricing?: MeliousPricing
+}
+
+type MeliousCatalogueSnapshot = { models: MeliousLiveModel[], otherLines: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: MeliousLiveModel[], otherLines: int, error: string, status: int }
+
+let models: MeliousLiveModel[] = []
+
+function isMeliousModelId(id: string): bool {
+  return id.trim().toLowerCase().startsWith("melious/")
+}
+
+function meliousWireId(id: string): string {
+  return builtInModelTable.stripContextAnnotations(routeLaw.qualifiedWireId(id))
+}
+
+function baseId(id: string): string {
+  const wire = meliousWireId(id)
+  const colon = wire.lastIndexOf(":")
+  return colon >= 0 && MELIOUS_FLAVORS.includes(wire.slice(colon + 1).toLowerCase()) ? wire.slice(0, colon) : wire
+}
+
+function word(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+function listedId(id: string): bool {
+  const colon = id.indexOf(":")
+  const name = colon < 0 ? id : id.slice(0, colon)
+  if (name == "" || !word(name.charCodeAt(0))) {
+    return false
   }
-  return []
+  for (let i = 1; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    if (!word(c) && c != 46 && c != 95 && c != 47 && c != 45) {
+      return false
+    }
+  }
+  if (colon < 0) {
+    return true
+  }
+  const flavor = id.slice(colon + 1)
+  for (let i = 0; i < flavor.length; i += 1) {
+    const c = flavor.charCodeAt(i)
+    if (!word(c) && c != 95 && c != 45) {
+      return false
+    }
+  }
+  return flavor != ""
+}
+
+function decodeMeliousModel(raw: json.Value): MeliousLiveModel | null {
+  const id = wirecore.text(raw, "id")
+  const meta = wirecore.at(raw, "_meta")
+  if (!listedId(id) || wirecore.text(meta, "type") != "chat") {
+    return null
+  }
+  const capabilities = wirecore.at(meta, "capabilities")
+  const rates = wirecore.at(meta, "pricing")
+  const input = catalogueBody.price(wirecore.at(rates, "input_cost_per_million_eur"))
+  const output = catalogueBody.price(wirecore.at(rates, "output_cost_per_million_eur"))
+  let pricing: MeliousPricing | null = null
+  if (wirecore.text(rates, "currency") == "EUR" && input != null && output != null) {
+    pricing = { inputPerMtokEUR: input, outputPerMtokEUR: output, cacheReadPerMtokEUR: catalogueBody.price(wirecore.at(rates, "cache_read_cost_per_million_eur")) }
+  }
+  const kind = wirecore.text(meta, "reasoning_type")
+  let images = catalogueBody.flag(capabilities, "vision")
+  const modalities = wirecore.at(meta, "input_modalities")
+  if (modalities != null && modalities.kind == "list") {
+    images = modalities.list.some(item => item != null && item.kind == "string" && item.string == "image")
+  }
+  const effort = wirecore.at(meta, "reasoning_effort")
+  return {
+    id,
+    contextWindow: catalogueBody.positive(meta, "context_length"),
+    outputMax: catalogueBody.positive(meta, "max_output_tokens"),
+    reasoning: catalogueBody.flag(capabilities, "reasoning"),
+    reasoningType: kind == "reasoning" ? "reasoning" : kind == "non_reasoning" ? "non_reasoning" : kind == "hybrid" ? "hybrid" : null,
+    defaultEffort: effort != null && effort.kind == "string" ? effort.string : null,
+    images,
+    tools: catalogueBody.flag(capabilities, "function_calling"),
+    pricing
+  }
+}
+
+function fetchMeliousLiveModels(): Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("melious", "Melious AI", `${meliousAccounts.meliousApiBase()}/models?include_meta=true`)
+  if (got.error != "") {
+    return { models: [], otherLines: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], otherLines: 0, error: "Melious AI models endpoint returned no data array", status: got.status }
+  }
+  let seen: string[] = []
+  let read: MeliousLiveModel[] = []
+  let otherLines = 0
+  for (const raw of data.list) {
+    const model = decodeMeliousModel(raw)
+    if (model == null) {
+      otherLines += 1
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { models: read, otherLines, error: "", status: got.status }
+}
+
+door function kept(): MeliousLiveModel[] {
+  return models
+}
+
+door function keep(next: MeliousLiveModel[]): bool {
+  const changed = models != next
+  models = next
+  return changed
+}
+
+function getCachedMeliousCatalogue(): MeliousCatalogueSnapshot | null {
+  const reading = compatRoadCatalogue.reading("melious")
+  if (reading == null || !accountSlots.credentialed("melious")) {
+    return null
+  }
+  return { models: kept(), otherLines: reading.tally, fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+}
+
+function refreshMeliousCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (!accountSlots.credentialed("melious") || !compatRoadCatalogue.due("melious", force, now)) {
+    return "idle"
+  }
+  const before = compatRoadCatalogue.reading("melious")
+  const listed = fetchMeliousLiveModels()
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
+    compatRoadCatalogue.landed("melious", listed.otherLines, now)
+  } else if (compatRoadCatalogue.failed("melious", listed.error, listed.status, now)) {
+    keep([])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function meliousListedModel(id: string): MeliousLiveModel | null {
+  const snapshot = getCachedMeliousCatalogue()
+  if (snapshot == null) {
+    return null
+  }
+  const wire = meliousWireId(id).toLowerCase()
+  const base = baseId(id).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wire) ?? snapshot.models.find(row => row.id.toLowerCase() == base)
+}
+
+function meliousEffortVocabulary(id: string): string[] {
+  return meliousListedModel(id)?.defaultEffort != null ? MELIOUS_EFFORTS : []
+}
+
+function meliousContextWindowFor(id: string): int | null {
+  return meliousListedModel(id)?.contextWindow
+}
+
+function meliousOutputMaxFor(id: string): int | null {
+  return meliousListedModel(id)?.outputMax
+}
+
+function meliousCatalogueRows(): compatRoadCatalogue.Rows {
+  const snapshot = getCachedMeliousCatalogue()
+  if (snapshot == null) {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  let rows: compatRoadCatalogue.Row[] = []
+  for (const model of snapshot.models) {
+    const ids = model.id.includes(":") ? [model.id] : [model.id, ...MELIOUS_LISTED_FLAVORS.map(flavor => `${model.id}:${flavor}`)]
+    for (const id of ids) {
+      rows.push({ id: `melious/${id}`, displayName: id, observedAt: compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: model.contextWindow, listedLive: true })
+    }
+  }
+  return { rows, source: snapshot.fetchedAtMs > 0 ? compatRoadCatalogue.live(snapshot.models.length, snapshot.otherLines, snapshot.fetchedAtMs) : compatRoadCatalogue.unread() }
 }
