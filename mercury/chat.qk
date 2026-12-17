@@ -618,7 +618,7 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.stopping = true
       case "other":
         let messages = s.state.messages
-        Messages.press(messages, key, s.rows)
+        Messages.press(messages, key, frame.paneRows(s.state, s.columns, s.rows))
         s.state.messages = messages
       case "edit":
     }
