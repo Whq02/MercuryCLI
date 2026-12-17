@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const ROLLUP_FLUSH_EVERY = 8
 const ROLLUP_KEEP_FILES = 200
 const PRIOR_SCAN_LIMIT = 100
@@ -20,6 +18,8 @@ type OwnerClock = {
 }
 
 type Owned = { key: string, owner: OwnerClock }
+
+type Dated = { name: string, mtime: float }
 
 type ClockState = {
   sessionsDir: string,
@@ -96,11 +96,26 @@ function sessionsDir(): string uses files, shell {
   return paths.join(style, paths.join(style, project, "cache-clock"), "sessions")
 }
 
-function newestFirst(dir: string, names: string[], most: int): string[] fails NotYet {
-  if (names.length > most) {
-    fail NotYet { asked: `the ${most} newest of the ${names.length} files in ${dir} (the files door gives no modification time)` }
+function mtimeMs(modified: int): float {
+  const seconds: float = modified / 1000000000
+  const nanos: float = modified % 1000000000
+  return seconds * 1000.0 + nanos / 1000000.0
+}
+
+function newestFirst(dir: string, names: string[]): string[] uses files {
+  let dated: Dated[] = []
+  for (const name of names) {
+    try {
+      dated.push({ name, mtime: mtimeMs(files.stat(paths.join(gitRoot.style(), dir, name)).modified) })
+    } catch (e: NotFound | Denied) {
+    }
   }
-  return names
+  dated.sort((a, b) => b.mtime > a.mtime ? 1 : b.mtime < a.mtime ? -1 : 0)
+  let sorted: string[] = []
+  for (const each of dated) {
+    sorted.push(each.name)
+  }
+  return sorted
 }
 
 function rollupNames(dir: string): string[] uses files fails NotFound | Denied {
@@ -116,7 +131,7 @@ function rollupNames(dir: string): string[] uses files fails NotFound | Denied {
 function readPrior(dir: string, sessionId: string): cacheClockCore.CadencePrior uses files {
   const own = `${sessionId}.json`
   try {
-    const names = newestFirst(dir, rollupNames(dir).filter(name => name != own), PRIOR_SCAN_LIMIT)
+    const names = newestFirst(dir, rollupNames(dir).filter(name => name != own))
     let rollups: json.Value[] = []
     for (const name of names.slice(0, PRIOR_SCAN_LIMIT)) {
       try {
@@ -141,7 +156,7 @@ function readOwnLease(dir: string, sessionId: string): cacheClockCore.TierLease 
 
 function reapOldRollups(dir: string) uses files {
   try {
-    const names = newestFirst(dir, rollupNames(dir), ROLLUP_KEEP_FILES)
+    const names = newestFirst(dir, rollupNames(dir))
     for (const name of names.slice(ROLLUP_KEEP_FILES)) {
       try {
         files.remove(paths.join(gitRoot.style(), dir, name))

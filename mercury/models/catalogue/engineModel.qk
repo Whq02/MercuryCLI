@@ -117,11 +117,19 @@ function declaredIds(): string[] {
   return [...DISPLAY_NAMES.keys()]
 }
 
-function getDefaultSonnetModel(): string {
+function getDefaultSonnetModel(): string uses shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_SONNET_MODEL")
+  if (pin != null && pin != "") {
+    return pin
+  }
   return ALIASES.get("sonnet") ?? ""
 }
 
-function getDefaultOpusModel(): string {
+function getDefaultOpusModel(): string uses shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_OPUS_MODEL")
+  if (pin != null && pin != "") {
+    return pin
+  }
   return ALIASES.get("opus") ?? ""
 }
 
