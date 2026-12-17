@@ -1,0 +1,64 @@
+type Thought = { kind: "none" | "thinking" | "redacted", text: string, signed: bool }
+
+const NONE: Thought = { kind: "none", text: "", signed: false }
+
+function thinking(text: string, signed: bool): Thought {
+  return { kind: "thinking", text, signed }
+}
+
+function summed(parts: json.Value[]): string {
+  let texts: string[] = []
+  for (const part of parts) {
+    const text = wirecore.text(part, "text")
+    if (text != "") {
+      texts.push(text)
+    }
+  }
+  return texts.join("\n\n")
+}
+
+function read(part: dialog.Part): Thought {
+  if (part.kind != "thinking") {
+    return NONE
+  }
+  const slash = part.binding.indexOf("/")
+  const wire = slash < 0 ? part.binding : part.binding.slice(0, slash)
+  if (wire == "ollamachat" || wire == "duowire") {
+    return part.text == "" ? NONE : thinking(part.text, false)
+  }
+  const value = wirecore.parse(part.text)
+  if (value == null || value.kind != "map") {
+    return NONE
+  }
+  switch (wire) {
+    case "anthropic": {
+      const kind = wirecore.text(value, "type")
+      if (kind == "redacted_thinking") {
+        return { kind: "redacted", text: "", signed: false }
+      }
+      return kind == "thinking" ? thinking(wirecore.text(value, "thinking"), wirecore.text(value, "signature") != "") : NONE
+    }
+    case "completions": {
+      for (const [_, held] of value.map) {
+        return held != null && held.kind == "string" ? thinking(held.string, false) : NONE
+      }
+      return NONE
+    }
+    case "responses":
+      return wirecore.text(value, "type") == "reasoning" ? thinking(summed(wirecore.list(value, "summary")), wirecore.text(value, "encrypted_content") != "") : NONE
+    case "interactions":
+      return wirecore.text(value, "type") == "thought" ? thinking(summed(wirecore.list(value, "summary")), wirecore.text(value, "signature") != "") : NONE
+    case "generatecontent": {
+      const flagged = wirecore.at(value, "thought")
+      return flagged != null && flagged.kind == "bool" && flagged.bool ? thinking(wirecore.text(value, "text"), wirecore.text(value, "thoughtSignature") != "") : NONE
+    }
+    case "kirowire": {
+      const reasoning = wirecore.at(value, "reasoningText")
+      if (reasoning != null) {
+        return thinking(wirecore.text(reasoning, "text"), wirecore.text(reasoning, "signature") != "")
+      }
+      return wirecore.at(value, "redactedContent") != null ? { kind: "redacted", text: "", signed: false } : NONE
+    }
+  }
+  return NONE
+}
