@@ -435,28 +435,31 @@ function shown(mut s: Session, variable: json.Value, depth: int, frame: int): st
   if (quoted > 0) {
     return value.slice(quoted + 1)
   }
+  if (value.startsWith("0x") && value.slice(2).split("0").join("") == "" || value.endsWith(" @ 0x0")) {
+    return "null"
+  }
   if (reference <= 0 || depth == 0 || value.startsWith("\"")) {
     return value
   }
-  const children = listing(s, reference)
-  const pointee = value.startsWith("0x") && children.length == 1 ? listing(s, count(member(children[0], "variablesReference"))) : children
-  if (value.startsWith("0x") && pointee.length == 2 && text(member(pointee[0], "name")) == "length" && text(member(pointee[1], "name")) == "text") {
+  const listed = listing(s, reference)
+  const children = value.startsWith("0x") && listed.length == 1 ? listing(s, count(member(listed[0], "variablesReference"))) : listed
+  if (value.startsWith("0x") && children.length == 2 && text(member(children[0], "name")) == "length" && text(member(children[1], "name")) == "text") {
     const spelled = text(member(offered(s, "evaluate", `{"expression":"(char *)((struct text *)${value})->text","frameId":${frame},"context":"watch"}`), "result"))
     const at = spelled.indexOf("\"")
     return at < 0 ? value : spelled.slice(at)
   }
   let parts: string[] = []
-  let listed = true
+  let indexed = true
   for (const child of children) {
     const name = text(member(child, "name"))
-    listed = listed && (name.startsWith("[") || name.length > 0 && name.charCodeAt(0) >= 48 && name.charCodeAt(0) <= 57)
+    indexed = indexed && (name.startsWith("[") || name.length > 0 && name.charCodeAt(0) >= 48 && name.charCodeAt(0) <= 57)
     if (parts.length < ITEMS) {
-      parts.push(listed ? shown(s, child, depth - 1, frame) : `${name} = ${shown(s, child, depth - 1, frame)}`)
+      parts.push(indexed ? shown(s, child, depth - 1, frame) : `${name} = ${shown(s, child, depth - 1, frame)}`)
     } else if (parts.length == ITEMS) {
       parts.push("…")
     }
   }
-  return listed ? `[${parts.join(", ")}]` : `{${parts.join(", ")}}`
+  return indexed ? `[${parts.join(", ")}]` : `{${parts.join(", ")}}`
 }
 
 function listing(mut s: Session, reference: int): json.Value[] uses shell fails Refused {
