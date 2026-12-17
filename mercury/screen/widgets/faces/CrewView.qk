@@ -38,6 +38,10 @@ function alive(seat: helmLanesModelTypes.CrewSeat): bool {
   return seat.state == "running" || seat.state == "idle"
 }
 
+function seated(seat: helmLanesModelTypes.CrewSeat): bool {
+  return seat.state != "stopped" && seat.state != "ended"
+}
+
 function crewmatesOf(seats: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewSeat[] {
   return seats.sorted((a, b) => alive(a) != alive(b) ? (alive(a) ? -1 : 1) : (a.began != b.began ? b.began - a.began : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))))
 }
@@ -72,7 +76,7 @@ function crewStopArmed(h: Held, name: string, now: int): bool {
 }
 
 function doorKeys(seat: helmLanesModelTypes.CrewSeat | null): string[] {
-  return seat == null ? [] : alive(seat) ? ["x x stop"] : ["c clear"]
+  return seat == null ? [] : seated(seat) ? ["x x stop"] : ["c clear"]
 }
 
 function toneOf(seat: helmLanesModelTypes.CrewSeat, tok: mercuryTokens.Tokens): int {
@@ -237,7 +241,7 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
   if (target == null || key.name != "text" || key.ctrl || key.alt) {
     return { position: at }
   }
-  if (key.text == "x" && alive(target)) {
+  if (key.text == "x" && seated(target)) {
     if (!crewStopArmed(h, target.name, state.now)) {
       return { position: at, note: kept({ ...h, armed: target.name, at: state.now, said: "", on }) }
     }
@@ -245,8 +249,8 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
     return { position: at, note: kept({ ...h, armed: "", at: 0, said: "", on }) }
   }
   if (key.text == "c") {
-    if (alive(target)) {
-      return { position: at, note: kept({ ...h, armed: "", at: 0, said: `${target.name} is running \u{2014} x x stops it; only a finished row clears`, on }) }
+    if (seated(target)) {
+      return { position: at, note: kept({ ...h, armed: "", at: 0, said: `${target.name} is ${target.state} \u{2014} x x stops it; only a stopped row clears`, on }) }
     }
     state.crewOrders.push(`clear ${target.name}`)
     return { position: min(at, max(0, last - 1)), note: kept({ card: "", armed: "", at: 0, said: `${target.name} cleared \u{2014} its copy and board stay in .crew/${target.name}`, on: "" }) }

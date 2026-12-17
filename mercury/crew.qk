@@ -258,7 +258,7 @@ door function worked(name: string, doing: string): helmLanesModelTypes.CrewSeat[
 door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
   let kept: helmLanesModelTypes.CrewSeat[] = []
   for (const seat of roster) {
-    if (seat.name != name || seat.state == "running" || seat.state == "idle") {
+    if (seat.name != name || seats.has(name)) {
       kept.push(seat)
     }
   }
