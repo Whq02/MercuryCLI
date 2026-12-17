@@ -15,6 +15,50 @@ function inline(mut a: schema.Code, mut s: x64.Stack, n: int, text: string): boo
     x64.hold(s, r)
     return true
   }
+  if (text == "rt_share.gain" && n == 1 && count >= 1) {
+    const top = x64.take(a, s)
+    if (top.kind == x64.IMM && top.n == 0) {
+      s.cells.push(top)
+      return true
+    }
+    const r = x64.own(a, s, top)
+    x64.pair(a, 0x185, r, r)
+    x64.out(a, 0x10074)
+    const absent = (a.size + a.stage.length)
+    x64.move(a, 0x183, 7, r, layout.SHARED)
+    x64.out(a, 0x1007c00)
+    const fixed = (a.size + a.stage.length)
+    x64.move(a, 0x1ff, 0, r, layout.SHARED)
+    x64.hop(a, s, absent)
+    x64.hop(a, s, fixed)
+    x64.hold(s, r)
+    return true
+  }
+  if (text == "rt_share.lose" && n == 2 && a.counts) {
+    const top = x64.take(a, s)
+    x64.release(s, x64.take(a, s))
+    x64.flush(a, s, s.cells.length)
+    if (top.kind != x64.IMM || top.n != 0) {
+      const gone = assembly.fresh(a, 2)
+      const r = x64.cell(x64.REG, x64.own(a, s, top))
+      x64.pair(a, 0x185, r.n, r.n)
+      x64.out(a, 0x10074)
+      const absent = (a.size + a.stage.length)
+      x64.move(a, 0x183, 7, r.n, layout.SHARED)
+      x64.out(a, 0x1007c00)
+      const fixed = (a.size + a.stage.length)
+      x64.branch(a, s, 4, gone)
+      x64.move(a, 0x1ff, 1, r.n, layout.SHARED)
+      x64.hop(a, s, absent)
+      x64.hop(a, s, fixed)
+      s.stubs.push(key(text, [x64.cell(x64.REG, x64.HEAP), r]))
+      s.slows.push(gone)
+      x64.mark(a, s, gone + 1)
+      x64.release(s, r)
+    }
+    s.cells.push(x64.cell(x64.IMM, 0))
+    return true
+  }
   const spot = text == "rt_list.spot"
   const lone = text == "rt_share.unique"
   const owned = (lone || text == "rt_share.own") && n == 2 && count >= 2 && s.cells[count - 2].kind == x64.REG && s.cells[count - 2].n == x64.HEAP
@@ -96,7 +140,7 @@ function shared(mut a: schema.Code, specs: string[]) {
         cells.push({ kind: number ? x64.IMM : k == null ? x64.REG : x64.SUM, n: n == null ? 0 : n, k: k == null ? 0 : k })
       }
       const name = parts[0].slice(1, parts[0].length)
-      const to = cells[name == "rt_share.own" ? 2 : name == "rt_share.unique" ? 1 : 0].n
+      const to = name == "rt_share.lose" ? x64.RAX : cells[name == "rt_share.own" ? 2 : name == "rt_share.unique" ? 1 : 0].n
       if (name == "rt_share.own") {
         cells.pop()
       }

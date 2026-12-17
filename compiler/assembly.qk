@@ -9,15 +9,19 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   let used: Map<int, bool> = new Map()
   let checked: Map<string, bool> = new Map()
   let error = ""
+  let counts = false
   for (const piece of program.functions) {
     if (piece.texts.length > 0xffffff) {
       error = `split ${piece.name}: it names more than 16777215 calls, operators and texts`
     }
+    const written = !counts && !piece.name.startsWith("rt_")
     let before = 0
     for (const word of piece.ops) {
       const code = word & 127
       if (code == opcode.SHAPE) {
         used.set(word >> 32, true)
+      } else if (written && code == opcode.CALL && ilist.text(piece, word) == "rt_share.lose") {
+        counts = true
       } else if (code == opcode.FUNC) {
         checked.set(ilist.text(piece, word), true)
       } else if (code == opcode.CHECK) {
@@ -45,7 +49,7 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   }
   let words: int[] = []
   bytebuf.pad(words, (front + 3) >> 2)
-  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, depth: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
+  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, counts: counts, local: 0, depth: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
