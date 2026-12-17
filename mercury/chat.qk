@@ -481,6 +481,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.history = conversation.history(record)
   state.sent = conversation.sent(record)
+  state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.usage = providerUsage.activeSourceUsage(selector)
   return state
 }
@@ -588,6 +589,12 @@ function metering(): int uses screen, network, clock, secrets {
     model = metered(null, clock.now())
   }
   return 0
+}
+
+door function zen(on: bool) {
+  if (app != null) {
+    app.state.chrome = { ...app.state.chrome, zen: on }
+  }
 }
 
 door function metered(usage: providerUsage.ActiveSourceUsage | null, now: int): string | null uses screen {

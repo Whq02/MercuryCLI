@@ -74,7 +74,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "effort":
       return effortCommand.call(args, chatting)
     case "zen":
-      return unbuilt(command)
+      return zenCommand.call(args)
     case "exit":
       return "close"
     case "help":

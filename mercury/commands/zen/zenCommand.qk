@@ -1,0 +1,31 @@
+const ZEN_WORDS = ["on", "off"]
+
+type ZenCommandResult = { message: string, zen: bool | null }
+
+function executeZen(args: string): ZenCommandResult uses files, shell {
+  const word = args.trim()
+  const token = word.toLowerCase()
+  const on = zenMode.zenModeOn()
+  if (token != "" && !ZEN_WORDS.includes(token)) {
+    return { message: `Valid options: ${ZEN_WORDS.join("|")} \u{2014} "${word}" is not a zen option.`, zen: null }
+  }
+  const next = token == "" ? !on : token == "on"
+  if (next == on) {
+    return { message: `zen is already ${on ? "on" : "off"}`, zen: null }
+  }
+  const error = zenMode.setZenMode(next)
+  if (error != "") {
+    return { message: `Could not save the zen setting: ${error}`, zen: null }
+  }
+  return { message: next ? "zen on \u{2014} rails hidden \u{b7} saved for later boots" : "zen off \u{2014} rails back \u{b7} saved for later boots", zen: next }
+}
+
+function call(args: string): processSlashCommand.Answer uses files, shell, screen {
+  const result = executeZen(args)
+  const zen = result.zen
+  if (zen != null) {
+    chat.zen(zen)
+  }
+  chat.note(result.message)
+  return "done"
+}

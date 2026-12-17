@@ -21,6 +21,9 @@ function compact(state: AppStateStore.AppState, columns: int, rows: int): string
   if (chip != null) {
     parts.push({ id: "mode", text: chip.text, priority: 4 })
   }
+  if (state.chrome.zen) {
+    parts.push({ id: "zen", text: "zen", priority: 0 })
+  }
   if (band == 0) {
     parts.push({ id: "model", text: glyphs.truncateToWidth(state.model == "" ? "model unreported" : state.model, columns), priority: 2 })
     parts.push({ id: "ctx", text: `ctx ${CompactIdentityBand.contextPercentLabel(state.contextUsedPct)}`, priority: 1 })

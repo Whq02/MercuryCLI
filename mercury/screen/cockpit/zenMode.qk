@@ -1,0 +1,8 @@
+function zenModeOn(): bool uses files, shell {
+  const zen = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "zen")
+  return zen != null && zen.kind == "bool" && zen.bool
+}
+
+function setZenMode(on: bool): string uses files, shell {
+  return settings.updateSettingsForSource("view", "zen", on ? { kind: "bool", bool: true } : null)
+}
