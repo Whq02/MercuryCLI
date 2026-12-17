@@ -290,6 +290,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130
       }
+      makeRequest.afterTools(session)
     } catch (e: Interrupted) {
       note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
       return 1

@@ -591,7 +591,9 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "view":
       body = MessageResponse.MessageResponse(row.text.trimEnd(), width, 0)
     case "fault":
-      body = AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
+      body = row.text.startsWith(overflowRecovery.PROMPT_TOO_LONG_ERROR_MESSAGE)
+        ? AssistantTextMessage.AssistantTextMessage(theme, row.text, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: true, queued: false }, user, state.crewmatePlate), width)
+        : AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
     case "notice":
       body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
     case "folding":

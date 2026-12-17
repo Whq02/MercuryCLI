@@ -33,7 +33,7 @@ function opened(mut session: chat.Session, history: dialog.Turn[]) {
   if (history.length > 0) {
     const opener = history[history.length - 1]
     const said = opener.parts.find(part => part.kind == "text")
-    session.fold.asked.push({ turn: session.fold.turn, at: opener.at ?? 0, line: said == null ? "" : said.text })
+    session.fold.asked.push({ turn: session.fold.turn > 0 ? session.fold.turn : session.fold.asked.length + 1, at: opener.at ?? 0, line: said == null ? "" : said.text })
   }
 }
 
