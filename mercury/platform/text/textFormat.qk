@@ -56,3 +56,36 @@ function formatDuration(ms: int, mostSignificantOnly: bool): string {
   const parts = days > 0 ? [`${days}d`, `${hours}h`, `${minutes}m`] : hours > 0 ? [`${hours}h`, `${minutes}m`, `${seconds}s`] : [`${minutes}m`, `${seconds}s`]
   return mostSignificantOnly ? parts[0] : parts.join(" ")
 }
+
+function formatFileSize(bytes: int): string {
+  if (bytes < 1024) {
+    return `${bytes} bytes`
+  }
+  const power = bytes < 1048576 ? 1 : bytes < 1073741824 ? 2 : 3
+  const unit = power == 1 ? 1024 : power == 2 ? 1048576 : 1073741824
+  const tenths = (bytes * 20 + unit) / (2 * unit)
+  if (tenths == 10240 && power < 3) {
+    return `1${power == 1 ? "MB" : "GB"}`
+  }
+  const label = power == 1 ? "KB" : power == 2 ? "MB" : "GB"
+  return tenths % 10 == 0 ? `${tenths / 10}${label}` : `${tenths / 10}.${tenths % 10}${label}`
+}
+
+function formatTimeLimit(ms: int): string {
+  if (ms < 0) {
+    return "unbounded"
+  }
+  if (ms % 1000 == 0 && (ms < 86400000 || ms % 60000 == 0) && ms >= 60000) {
+    return formatDuration(ms, false)
+  }
+  const whole = ms / 1000
+  const rest = ms % 1000
+  if (rest == 0) {
+    return `${whole}s`
+  }
+  let fraction = `${rest + 1000}`.slice(1)
+  while (fraction.endsWith("0")) {
+    fraction = fraction.slice(0, fraction.length - 1)
+  }
+  return `${whole}.${fraction}s`
+}
