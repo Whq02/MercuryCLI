@@ -1,4 +1,4 @@
-type CrewSeat = { name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", last: string }
+type CrewSeat = { name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, last: string }
 
 type GlanceReads = {
   sessionModel: string,

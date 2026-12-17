@@ -227,10 +227,11 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           return 130
         }
         const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
-        failed(`${fault.message}${retry}`)
+        crew.failed(session.crew, `${fault.message}${retry}`)
         return 1
       }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage })
+      crew.replied(session.crew, reply.usage)
       const halted = stopped()
       let results: dialog.Part[] = []
       for (const part of reply.parts) {
@@ -242,9 +243,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           } else if (input.kind == "result") {
             results.push(input)
           } else {
-            running(part)
+            crew.running(session.crew, part)
             const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target)
-            finished(result)
+            crew.finished(session.crew, result)
             results.push(result)
           }
         }
@@ -639,6 +640,12 @@ door function show(text: string) uses screen {
     if (!text.endsWith("\n")) {
       screen.print("")
     }
+  }
+}
+
+door function crewed(seats: helmLanesModelTypes.CrewSeat[]) {
+  if (app != null) {
+    app.state.crew = seats
   }
 }
 

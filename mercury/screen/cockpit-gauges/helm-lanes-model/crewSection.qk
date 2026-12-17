@@ -1,5 +1,96 @@
-failure NotYet { asked: string }
+const CREW_ROWS = 6
+const LEAD_ROW_NAME = "Mercury Lead"
+const DETAIL_INDENT = "    "
 
-function crewSection(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec | null fails NotYet {
-  fail NotYet { asked: `the crew card for ${facts.input.crew.length} seats` }
+function formatTokens(n: int): string {
+  if (n < 1000) {
+    return `${n}`
+  }
+  let unit = "k"
+  let tenths = (n + 50) / 100
+  if (tenths >= 10000) {
+    unit = "m"
+    tenths = (n + 50000) / 100000
+  }
+  return tenths % 10 == 0 ? `${tenths / 10}${unit}` : `${tenths / 10}.${tenths % 10}${unit}`
+}
+
+function alive(seat: helmLanesModelTypes.CrewSeat): bool {
+  return seat.state == "running" || seat.state == "idle"
+}
+
+function ordered(seats: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewSeat[] {
+  let first: helmLanesModelTypes.CrewSeat[] = []
+  let rest: helmLanesModelTypes.CrewSeat[] = []
+  for (const seat of seats) {
+    if (alive(seat)) {
+      first.push(seat)
+    } else {
+      rest.push(seat)
+    }
+  }
+  return first.concat(rest)
+}
+
+function modelLine(seat: helmLanesModelTypes.CrewSeat): string {
+  return seat.effort == "" ? seat.model : `${seat.model} \u{b7} ${seat.effort}`
+}
+
+function wordLine(seat: helmLanesModelTypes.CrewSeat): string {
+  const said = seat.state == "running" && seat.doing != "" ? seat.doing : seat.last
+  return said == "" ? "\u{2014}" : said
+}
+
+function standing(facts: helmLanesModelSections.SectionFacts): int {
+  const chrome = facts.input.mergedVitals ? 2 : 3
+  let rows = 0
+  for (const s of [helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts), helmLanesModelSections.workbenchSection(facts)]) {
+    if (s != null) {
+      rows += helmLanesModel.costOf(s, chrome)
+    }
+  }
+  return rows
+}
+
+function detail(facts: helmLanesModelSections.SectionFacts, shown: int, more: int): int {
+  const chrome = facts.input.mergedVitals ? 2 : 3
+  const room = facts.input.availRows - standing(facts) - chrome - 1 - (more > 0 ? 1 : 0)
+  return shown * 3 <= room ? 2 : shown * 2 <= room ? 1 : 0
+}
+
+function crewSection(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const tok = facts.tok
+  const seats = ordered(facts.input.crew)
+  if (seats.length == 0) {
+    return null
+  }
+  const shown = seats.slice(0, CREW_ROWS)
+  const more = seats.length - shown.length
+  const depth = detail(facts, shown.length, more)
+  let rows: helmLanesModelTypes.LanesRowSpec[] = [{
+    kind: "rail", key: "crewroot", glyph: glyphs.GLYPH.spark, glyphColor: facts.accent, name: LEAD_ROW_NAME, nameColor: facts.accent, nameBold: true,
+    marked: true, directActivate: true, row: { kind: "main", label: "crew:root" }
+  }]
+  for (const seat of shown) {
+    const live = seat.state == "running"
+    const failed = seat.state == "failed"
+    const greyed = !alive(seat) && !failed
+    rows.push({
+      kind: "rail", key: `crew:${seat.name}`, glyph: live ? glyphs.GLYPH.busy : " ", glyphColor: live ? tok.success : tok.textMuted, glyphLive: live,
+      name: seat.name, nameColor: greyed ? tok.textMuted : tok.textPrimary, nameBold: false,
+      verb: live && seat.tokens > 0 ? `${formatTokens(seat.tokens)} context` : seat.state,
+      verbColor: greyed ? tok.textMuted : failed ? tok.failure : tok.success,
+      directActivate: true, row: { kind: "crewmate", id: seat.name, label: seat.name }
+    })
+    if (depth > 0) {
+      rows.push({ kind: "text", key: `crew:${seat.name}:model`, text: `${DETAIL_INDENT}${modelLine(seat)}`, color: tok.textMuted })
+    }
+    if (depth > 1) {
+      rows.push({ kind: "text", key: `crew:${seat.name}:word`, text: `${DETAIL_INDENT}${wordLine(seat)}`, color: live ? tok.textSecondary : tok.textMuted })
+    }
+  }
+  if (more > 0) {
+    rows.push({ kind: "more", key: "crew:more", n: more, row: { kind: "command", command: "/crewmates", label: "crew:more" } })
+  }
+  return { key: "crew", glyph: glyphs.GLYPH.fisheye, label: "crew", count: `${seats.length}`, open: "/crewmates", rows }
 }

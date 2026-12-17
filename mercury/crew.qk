@@ -2,13 +2,17 @@ const HOME = ".crew"
 const LEAD = "main"
 const PAUSE = 200
 const LONGEST = 600000
+const THINKING = "thinking"
+const INTERRUPTED = "interrupted"
 
 type Line = { from: string, to: string, kind: string, text: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Chosen = { target: route.Target, selector: string, effort: string }
+type Chosen = { target: route.Target, selector: string, effort: string, label: string }
+type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string }
 
 let seats: Map<string, int> = new Map()
 let choosing = false
+let roster: helmLanesModelTypes.CrewSeat[] = []
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
@@ -147,20 +151,94 @@ function named(given: json.Value): int {
   return (given.map.has("model") ? 1 : 0) + (given.map.has("effort") ? 1 : 0)
 }
 
-function chosen(args: Map<string, json.Value>, crew: Crew): Chosen fails tools.Refused {
-  const effort = args.has("effort") ? tools.field(args, "effort") : ""
-  if (args.has("effort") && effort != "low" && effort != "medium" && effort != "high" && effort != "xhigh" && effort != "max") {
-    fail tools.Refused { why: prompts.EFFORT }
+function chosen(args: Map<string, json.Value>, crew: Crew): Chosen uses secrets fails tools.Refused {
+  if (!args.has("model") && !args.has("effort")) {
+    return { target: crew.target, selector: crew.selector, effort: "", label: "" }
   }
-  if (!args.has("model")) {
-    return { target: crew.target, selector: crew.selector, effort }
+  const model = args.has("model") ? tools.field(args, "model") : crew.target.family == "local" ? localfamily.name(crew.target) : crew.selector
+  try {
+    const opened = callModelRouter.open(model, args.has("effort") ? tools.field(args, "effort") : "")
+    return { target: opened.target, selector: opened.selector, effort: opened.effort, label: opened.label }
+  } catch (e: callModelRouter.Refused) {
+    fail tools.Refused { why: e.kind == "model" ? prompts.noModel(e.model) : e.kind == "effort" ? prompts.EFFORT : prompts.seatSignIn(e.model, e.login) }
   }
-  const selector = tools.field(args, "model")
-  const target = route.pick(selector)
-  if (target == null) {
-    fail tools.Refused { why: prompts.noModel(selector) }
+}
+
+function running(crew: Crew, call: dialog.Part) {
+  if (crew.name == LEAD) {
+    chat.running(call)
+  } else {
+    chat.crewed(change(crew.name, { doing: activity(call) }))
   }
-  return { target, selector, effort }
+}
+
+function finished(crew: Crew, result: dialog.Part) {
+  if (crew.name == LEAD) {
+    chat.finished(result)
+  } else {
+    chat.crewed(change(crew.name, { doing: THINKING }))
+  }
+}
+
+function replied(crew: Crew, usage: dialog.Usage) {
+  if (crew.name != LEAD && usage.input >= 0 && usage.input + max(0, usage.output) > 0) {
+    chat.crewed(change(crew.name, { tokens: usage.input + max(0, usage.output) }))
+  }
+}
+
+function failed(crew: Crew, text: string) uses screen {
+  if (crew.name == LEAD) {
+    chat.failed(text)
+  } else {
+    chat.say(`seat ${crew.name}: ${text}`)
+    chat.crewed(change(crew.name, { last: brief(text) }))
+  }
+}
+
+function activity(call: dialog.Part): string {
+  if (call.kind != "call") {
+    return THINKING
+  }
+  const given = json.parse(call.text) catch {
+    return call.name
+  }
+  if (given.kind != "map") {
+    return call.name
+  }
+  const word = given.map.get(call.name == "shell" ? "command" : call.name == "search" ? "text" : call.name == "post" ? "to" : "path")
+  return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
+}
+
+function brief(text: string): string {
+  let words: string[] = []
+  for (const word of text.split("\n").join(" ").split("\t").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  const line = words.join(" ")
+  return line.length > 200 ? line.slice(0, 200) : line
+}
+
+door function enrol(name: string, model: string, effort: string): helmLanesModelTypes.CrewSeat[] {
+  let kept: helmLanesModelTypes.CrewSeat[] = []
+  for (const seat of roster) {
+    if (seat.name != name) {
+      kept.push(seat)
+    }
+  }
+  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, last: "" })
+  roster = kept
+  return kept
+}
+
+door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i] = { ...roster[i], state: to.state ?? roster[i].state, doing: to.doing ?? roster[i].doing, tokens: to.tokens ?? roster[i].tokens, last: to.last ?? roster[i].last }
+    }
+  }
+  return roster
 }
 
 function launch(args: Map<string, json.Value>, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -186,6 +264,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
   hold(name, begin(on, name, crew.allowed, start))
+  chat.crewed(enrol(name, engineModel.renderModelName(on.selector), on.label))
   return prompts.launched(name, made)
 }
 
@@ -255,6 +334,7 @@ function stop(name: string): string uses files, shell, screen, network, clock, r
     mailbox.close(name)
   }
   const why = finish(token)
+  chat.crewed(change(name, { state: why == prompts.SEAT_GONE ? "ended" : "stopped", doing: "" }))
   return prompts.stoppedSeat(name, why != "" ? why : posted ? prompts.SEAT_KEPT : prompts.SEAT_UNCONFIRMED)
 }
 
@@ -392,14 +472,17 @@ function seat(on: Chosen, name: string, allowed: bool, start: int): int uses fil
     seen = found.length > seen ? found.length : seen
     if (heardNow.length > 0) {
       request.history.push({ role: "user", parts: [dialog.text(heardNow.join("\n\n"))] })
+      chat.crewed(change(name, { state: "running", doing: THINKING }))
       let status = 1
       try {
         status = chat.answer(target, request, session, allowed)
       } catch (e) {
         chat.say(`seat ${name}: its turn stopped`)
       }
+      const said = report(request, status)
+      chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said) } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED } : said == prompts.TURN_FAILED ? { state: "failed", doing: "" } : { state: "failed", doing: "", last: brief(said) }))
       try {
-        mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: report(request, status) })
+        mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said })
       } catch (e: Interrupted) {
         chat.say(`seat ${name}: its report was interrupted`)
       }

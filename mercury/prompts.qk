@@ -24,7 +24,7 @@ function offered(longest: int, matches: int, debugging: int, year: int): dialog.
 
 const LAUNCH = "Start seat name on task. It works at the same time as you, in its own copy of the project at .crew/NAME/work, made now, or kept from when it last stopped. Each time it ends a turn, its last words come to your board as a result."
 
-const LAUNCH_ON = "model names the model the seat runs on, as the user names one to start a chat, from any provider the user is signed in to; without model the seat runs on yours. effort is how hard the seat's model thinks: low, medium, high, xhigh or max; without effort it is the model's own."
+const LAUNCH_ON = "model names the model the seat runs on, as the user names one to start a chat, from any provider the user is signed in to; without model the seat runs on yours. effort is how hard the seat's model thinks: low, medium, high, xhigh or max; a level its model does not take becomes the nearest one it does, and without effort it is the model's own."
 
 function crewing(longest: int, choosing: bool): dialog.Tool[] {
   return [
@@ -90,6 +90,10 @@ function noModel(model: string): string {
 }
 
 const EFFORT = "pass effort as low, medium, high, xhigh or max"
+
+function seatSignIn(model: string, login: string): string {
+  return `${model} needs the user's ${login} sign-in, and none is saved: launch the seat on another model, or ask the user to run quicksilver login ${login}`
+}
 
 function seatRunning(name: string): string {
   return `seat ${name} is running: post to it, or stop it first`
