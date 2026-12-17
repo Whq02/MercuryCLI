@@ -622,6 +622,14 @@ door function pick(p: picker.Picker): bool {
   return true
 }
 
+door function modal(view: panes.Modal): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.showed(app.state.composer, view)
+  return true
+}
+
 door function popup(request: settingsPopup.SettingsPopupRequest): bool {
   if (app == null) {
     return false

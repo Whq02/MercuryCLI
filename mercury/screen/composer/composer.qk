@@ -15,10 +15,10 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer): useTypeahead.Shown {
@@ -41,19 +41,48 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
 }
 
 function opened(c: Composer, p: picker.Picker): Composer {
-  return { ...c, picker: p, popup: null, surface: null, help: false }
+  return { ...c, picker: p, popup: null, surface: null, modal: null, help: false }
 }
 
 function popped(c: Composer, request: settingsPopup.SettingsPopupRequest): Composer {
-  return { ...c, picker: null, popup: request, surface: null, help: false }
+  return { ...c, picker: null, popup: request, surface: null, modal: null, help: false }
 }
 
 function covered(c: Composer): bool {
-  return c.picker != null || c.popup != null || c.surface != null
+  return c.picker != null || c.popup != null || c.surface != null || c.modal != null
 }
 
 function dismissed(c: Composer): Composer {
-  return { ...c, surface: null }
+  return { ...c, surface: null, modal: null }
+}
+
+function showed(c: Composer, modal: panes.Modal): Composer {
+  return { ...c, picker: null, popup: null, surface: null, modal, help: false }
+}
+
+function modaled(c: Composer, pressed: panes.Pressed): Pressed {
+  const next = { ...c, modal: pressed.modal }
+  if (pressed.act == "stage") {
+    return edited({ ...next, mode: "prompt", input: input.insert(input.clear(next.input), pressed.text), typeahead: useTypeahead.start() })
+  }
+  if (pressed.act == "run") {
+    return { composer: next, act: "submit", text: pressed.text }
+  }
+  return edited(next)
+}
+
+function modalTapped(c: Composer, verb: string, index: int): Composer {
+  const modal = c.modal
+  return modal == null ? c : { ...c, modal: panes.clicked(modal, verb, index) }
+}
+
+function exitNotice(c: Composer, now: int): string {
+  return c.exit.key != "" && now < c.exit.until ? ExitChordNotice.exitChordNoticeText(c.exit.key) : ""
+}
+
+function listing(c: Composer): picker.Picker | null {
+  const modal = c.modal
+  return c.picker ?? (modal != null && modal.kind == "palette" ? modal.palette : null)
 }
 
 function tapped(c: Composer, index: int, facts: Facts): Pressed {
@@ -94,7 +123,7 @@ function emptyPlainPrompt(c: Composer): bool {
 }
 
 function picked(c: Composer, index: int): Pressed {
-  const open = c.picker
+  const open = listing(c)
   if (open == null) {
     return edited(c)
   }
@@ -102,7 +131,7 @@ function picked(c: Composer, index: int): Pressed {
   if (index < 0 || index >= found.length || open.rows[found[index]].run == "") {
     return edited(c)
   }
-  return chose({ ...c, picker: null }, open.rows[found[index]].run)
+  return chose({ ...c, picker: null, modal: null }, open.rows[found[index]].run)
 }
 
 function chose(c: Composer, run: string): Pressed {
@@ -157,6 +186,10 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
       return edited({ ...c, popup: null })
     }
     return { composer: c, act: "popup", text: "" }
+  }
+  const modal = c.modal
+  if (modal != null) {
+    return modaled(c, panes.press(modal, key, facts, columns, rows, max(0, rows - 1)))
   }
   const surface = c.surface
   if (surface != null) {

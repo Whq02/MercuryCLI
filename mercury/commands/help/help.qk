@@ -1,5 +1,5 @@
 function call(command: commands.Command): processSlashCommand.Answer uses screen {
-  if (!chat.pick(helpCommands.Commands(commands.builtinCommands(), "Browse default commands"))) {
+  if (!chat.modal(panes.help())) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
   }
   return "done"

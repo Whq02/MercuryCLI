@@ -200,7 +200,7 @@ function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.Ap
     const armed = crewStopArmed(h, open.name, state.now)
     const center: widgetsComponents.Center = {
       view: `crew \u{203a} ${open.name}`, subtitle: "", footer: armed ? "esc back" : [...doorKeys(open), "esc back"].join(" \u{b7} "),
-      footerWarning: armed ? crewStopHint(open.name) : "", captureInput: false, closeKeys: "esc-arrow"
+      footerWarning: armed ? crewStopHint(open.name) : "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false
     }
     return { rows: framed(center, ["", ...RosterWorkDetail(open, h, state.now, width, tok)], geometry, tok) }
   }
@@ -210,7 +210,7 @@ function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.Ap
   const guide = seats.length == 0 ? ["esc close"] : ["\u{2191}\u{2193} move", "pgup/pgdn page", "\u{21b5} open", ...doorKeys(selected), "esc close"]
   const center: widgetsComponents.Center = {
     view: "crew", subtitle: crewCountLabel(seats), footer: armed ? "esc close" : guide.join(" \u{b7} "),
-    footerWarning: armed && selected != null ? crewStopHint(selected.name) : "", captureInput: false, closeKeys: "esc-arrow"
+    footerWarning: armed && selected != null ? crewStopHint(selected.name) : "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false
   }
   return { rows: framed(center, ["", ...list(seats, h, at, state.now, width, geometry.rowBudget + 2 - CHROME_ROWS, tok)], geometry, tok) }
 }

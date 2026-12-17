@@ -1,0 +1,32 @@
+function compactVertical(options: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, isDisabled: bool, width: int, action: string): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const above = nav.visibleFromIndex
+  const below = options.length - nav.visibleToIndex
+  const scrolls = above > 0 || below > 0
+  const room = scrolls ? max(1, width - 1) : width
+  const quiet = { ...style.plain(), dim: true }
+  let rows: string[] = []
+  for (let i = nav.visibleFromIndex; i < min(nav.visibleToIndex, options.length); i += 1) {
+    const option = options[i]
+    const isFocused = !isDisabled && nav.focused == i
+    const indicator = isFocused && !option.disabled ? color.paint("\u{276f}", theme.suggestion) : " "
+    const label = option.disabled ? style.paint(option.label, { ...quiet, bold: true }) : (isFocused ? color.paint(option.label, theme.suggestion) : option.label)
+    const line = compositor.fit(wrap.clip(`${indicator} ${label}`, room, "\u{2026}"), room)
+    const banded = isFocused && !option.disabled ? celltint.paint(line, 0, room, celltint.ground(tokens.selectionBand), "49") : line
+    rows.push(option.disabled || isDisabled ? banded : click.bare(banded, `${action} ${i}`))
+    if (option.description != "") {
+      const ink = isFocused ? { ...color.ink(theme.suggestion), dim: true } : quiet
+      rows.push(compositor.fit("    " + style.paint(wrap.clip(option.description, max(0, room - 4), "\u{2026}"), ink), room))
+    }
+  }
+  if (!scrolls) {
+    return rows
+  }
+  let out: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const mark = i == 0 && above > 0 ? "\u{2191}" : (i == rows.length - 1 && below > 0 ? "\u{2193}" : " ")
+    out.push(rows[i] + style.paint(mark, quiet))
+  }
+  return out
+}

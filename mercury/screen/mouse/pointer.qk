@@ -203,6 +203,8 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       return taken.act == "submit" ? taken.text : null
     case "dismiss":
       state.composer = composer.dismissed(state.composer)
+    case "help", "helptab":
+      state.composer = composer.modalTapped(state.composer, verb, parseInt(rest) ?? -1)
     case "type":
       state.composer.input = input.insert(input.clear(state.composer.input), rest)
     case "helm":

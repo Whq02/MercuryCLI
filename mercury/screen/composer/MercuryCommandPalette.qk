@@ -231,7 +231,7 @@ function MercuryCommandPalette(s: State, total: int, found: PaletteItem[], colum
     }
   }
   const verb = found.length > 0 && found[sel].run != "" ? "run" : "insert"
-  const center: widgetsComponents.Center = { view: "command palette", subtitle: "", footer: footerOf(total, found.length, verb), footerWarning: "", captureInput: false, closeKeys: "esc-arrow" }
+  const center: widgetsComponents.Center = { view: "command palette", subtitle: "", footer: footerOf(total, found.length, verb), footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   const rows = widgetsComponents.CommandCenter(center, body, columns, termRows, isCompact, tokens)
   const edge = isCompact ? 0 : 1
   return { rows, row: edge + (isCompact && termRows <= 1 ? 0 : 1) + 1 + typed.row, column: 2 * edge + 2 + typed.column }

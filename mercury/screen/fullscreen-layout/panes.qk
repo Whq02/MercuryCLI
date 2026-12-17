@@ -1,0 +1,42 @@
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker }
+
+type Pressed = { modal: Modal | null, act: "none" | "stage" | "run", text: string }
+
+function help(): Modal {
+  return { kind: "help", help: Help.open() }
+}
+
+function palette(p: picker.Picker): Modal {
+  return { kind: "palette", palette: p }
+}
+
+function ModalPaneBody(modal: Modal, facts: composer.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
+  switch (modal.kind) {
+    case "help":
+      return Help.Help(modal.help, facts, columns, termRows, slotRows, exitNotice)
+    case "palette":
+      return picker.pane(modal.palette, columns, slotRows, facts.compact)
+  }
+}
+
+function press(modal: Modal, key: keys.Key, facts: composer.Facts, columns: int, termRows: int, slotRows: int): Pressed {
+  switch (modal.kind) {
+    case "help":
+      const pressed = Help.press(modal.help, key, facts, columns, termRows, slotRows)
+      const state = pressed.state
+      return { modal: state == null ? null : { kind: "help", help: state }, act: pressed.stage == "" ? "none" : "stage", text: pressed.stage }
+    case "palette":
+      const chosen = picker.press(modal.palette, key)
+      const open = chosen.picker
+      return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
+  }
+}
+
+function clicked(modal: Modal, verb: string, index: int): Modal {
+  switch (modal.kind) {
+    case "help":
+      return { kind: "help", help: Help.clicked(modal.help, verb, index) }
+    case "palette":
+      return modal
+  }
+}

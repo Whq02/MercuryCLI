@@ -1,0 +1,147 @@
+type Option = { label: string, value: string, description: string, disabled: bool }
+
+type NavigationState = { focused: int, visibleFromIndex: int, visibleToIndex: int }
+
+function firstEnabled(options: Option[]): int {
+  for (let i = 0; i < options.length; i += 1) {
+    if (!options[i].disabled) {
+      return i
+    }
+  }
+  return -1
+}
+
+function lastEnabled(options: Option[]): int {
+  for (let i = options.length - 1; i >= 0; i -= 1) {
+    if (!options[i].disabled) {
+      return i
+    }
+  }
+  return -1
+}
+
+function countOf(options: Option[], visibleOptionCount: int): int {
+  return min(visibleOptionCount, options.length)
+}
+
+function createNavigationState(options: Option[], visibleOptionCount: int, initialFocus: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  const explicit = initialFocus >= 0 && initialFocus < options.length
+  const focused = explicit ? initialFocus : (firstEnabled(options) >= 0 ? firstEnabled(options) : (options.length > 0 ? 0 : -1))
+  let from = 0
+  let to = count
+  if (focused >= to) {
+    to = focused + 1
+    from = to - count
+  }
+  from = max(0, min(from, options.length))
+  return { focused, visibleFromIndex: from, visibleToIndex: max(from, min(to, options.length)) }
+}
+
+function focusFirstOption(s: NavigationState, options: Option[], visibleOptionCount: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  const landing = firstEnabled(options)
+  if (landing < 0 || landing == s.focused) {
+    return s
+  }
+  const to = min(options.length, max(count, landing + 1))
+  return { focused: landing, visibleFromIndex: max(0, to - count), visibleToIndex: to }
+}
+
+function focusLastOption(s: NavigationState, options: Option[], visibleOptionCount: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  const landing = lastEnabled(options)
+  if (landing < 0 || landing == s.focused) {
+    return s
+  }
+  const from = max(0, min(landing, options.length - count))
+  return { focused: landing, visibleFromIndex: from, visibleToIndex: min(options.length, from + count) }
+}
+
+function focusNextOption(s: NavigationState, options: Option[], visibleOptionCount: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  if (s.focused < 0) {
+    return s
+  }
+  let next = s.focused + 1
+  while (next < options.length && options[next].disabled) {
+    next += 1
+  }
+  if (next >= options.length) {
+    const landing = firstEnabled(options)
+    return landing < 0 || landing == s.focused ? s : { focused: landing, visibleFromIndex: 0, visibleToIndex: count }
+  }
+  if (next >= s.visibleToIndex) {
+    const to = min(options.length, max(next + 1, s.visibleToIndex + 1))
+    return { focused: next, visibleFromIndex: to - count, visibleToIndex: to }
+  }
+  return { ...s, focused: next }
+}
+
+function focusPreviousOption(s: NavigationState, options: Option[], visibleOptionCount: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  if (s.focused < 0) {
+    return s
+  }
+  let previous = s.focused - 1
+  while (previous >= 0 && options[previous].disabled) {
+    previous -= 1
+  }
+  if (previous < 0) {
+    const landing = lastEnabled(options)
+    return landing < 0 || landing == s.focused ? s : { focused: landing, visibleFromIndex: max(0, options.length - count), visibleToIndex: options.length }
+  }
+  if (previous <= s.visibleFromIndex) {
+    const from = max(0, min(previous, s.visibleFromIndex - 1))
+    return { focused: previous, visibleFromIndex: from, visibleToIndex: from + count }
+  }
+  return { ...s, focused: previous }
+}
+
+function focusNextPage(s: NavigationState, options: Option[], visibleOptionCount: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  if (s.focused < 0) {
+    return s
+  }
+  const target = min(s.focused + count, options.length - 1)
+  let landing = -1
+  for (let i = target; i < options.length && landing < 0; i += 1) {
+    if (!options[i].disabled) {
+      landing = i
+    }
+  }
+  for (let i = target; i > s.focused && landing < 0; i -= 1) {
+    if (!options[i].disabled) {
+      landing = i
+    }
+  }
+  if (landing < 0) {
+    return s
+  }
+  const to = min(options.length, max(landing + 1, count))
+  return { focused: landing, visibleFromIndex: max(0, to - count), visibleToIndex: to }
+}
+
+function focusPreviousPage(s: NavigationState, options: Option[], visibleOptionCount: int): NavigationState {
+  const count = countOf(options, visibleOptionCount)
+  if (s.focused < 0) {
+    return s
+  }
+  const target = max(s.focused - count, 0)
+  let landing = -1
+  for (let i = target; i >= 0 && landing < 0; i -= 1) {
+    if (!options[i].disabled) {
+      landing = i
+    }
+  }
+  for (let i = target; i < s.focused && landing < 0; i += 1) {
+    if (!options[i].disabled) {
+      landing = i
+    }
+  }
+  if (landing < 0) {
+    return s
+  }
+  const from = max(0, min(landing, options.length - count))
+  return { focused: landing, visibleFromIndex: from, visibleToIndex: min(options.length, from + count) }
+}

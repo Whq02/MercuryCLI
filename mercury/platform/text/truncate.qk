@@ -39,3 +39,12 @@ function truncateKeepingTail(text: string, maxWidth: int): string {
   const head = text.slice(0, text.length - tail.length)
   return takeCells(head, room, false).trimEnd() + ELLIPSIS + tail
 }
+
+function truncate(str: string, maxWidth: int, singleLine: bool): string {
+  const newline = singleLine ? str.indexOf("\n") : -1
+  if (newline < 0) {
+    return glyphs.truncateToWidth(str, maxWidth)
+  }
+  const line = str.slice(0, newline)
+  return wrap.width(line) + 1 > maxWidth ? glyphs.truncateToWidth(line, maxWidth) : line + "\u{2026}"
+}

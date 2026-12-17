@@ -1,22 +1,51 @@
-function options(list: commands.Command[]): picker.Row[] {
+type Drawn = { rows: string[], visibleCount: int }
+
+function visibleCountOf(maxHeight: int): int {
+  return max(1, (maxHeight - 13) / 2)
+}
+
+function options(list: commands.Command[], columns: int): useSelectNavigation.Option[] {
+  const maxWidth = max(1, columns - 10)
   let seen: string[] = []
   let unique: commands.Command[] = []
   for (const command of list) {
-    if (!command.isHidden && !seen.includes(command.name)) {
+    if (!seen.includes(command.name)) {
       seen.push(command.name)
       unique.push(command)
     }
   }
-  let out: picker.Row[] = []
+  let out: useSelectNavigation.Option[] = []
   for (const group of commandDomains.groupCommandsByDomain(unique)) {
-    out.push(picker.heading(`\u{2500} ${group.label} \u{2500}`))
+    out.push({ label: `\u{2500} ${group.label} \u{2500}`, value: `__domain:${group.key}`, description: "", disabled: true })
     for (const command of group.commands) {
-      out.push(picker.item(`/${command.name}`, commands.formatDescriptionWithSource(command), `/${command.name} `))
+      out.push({ label: `/${command.name}`, value: command.name, description: truncate.truncate(commands.formatDescriptionWithSource(command), maxWidth, true), disabled: false })
     }
   }
   return out
 }
 
-function Commands(list: commands.Command[], title: string): picker.Picker {
-  return { ...picker.list("help", title, options(list)), hint: ["\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} stage \u{b7} esc close", "\u{21b5} stages the command in the composer \u{2014} nothing runs until you send it"] }
+function pageFocus(listed: useSelectNavigation.Option[], visibleCount: int, down: bool): int {
+  const start = down ? min(visibleCount, listed.length - 1) : 0
+  for (let i = max(0, start); i < listed.length; i += 1) {
+    if (!listed[i].disabled) {
+      return i
+    }
+  }
+  return useSelectNavigation.firstEnabled(listed)
+}
+
+function Commands(listed: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, headerFocused: bool, title: string, emptyMessage: string, width: int): string[] {
+  const quiet = { ...style.plain(), dim: true }
+  if (listed.length == 0 && emptyMessage != "") {
+    return ["", style.paint(emptyMessage, quiet), ""]
+  }
+  let rows = ["", title, ""]
+  for (const line of selectView.compactVertical(listed, nav, headerFocused, width, "help")) {
+    rows.push(line)
+  }
+  rows.push("")
+  rows.push(style.paint("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} stage \u{b7} esc close", quiet))
+  rows.push(style.paint("\u{21b5} stages the command in the composer \u{2014} nothing runs until you send it", quiet))
+  rows.push("")
+  return rows
 }

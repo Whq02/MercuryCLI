@@ -1,0 +1,180 @@
+const TAB_IDS = ["general", "commands", "custom-commands", "shortcuts"]
+
+type State = { tab: int, headerFocused: bool, nav: useSelectNavigation.NavigationState, scroll: int }
+
+type Pressed = { state: State | null, stage: string }
+
+type Laid = { body: string[], focusRow: int, listed: useSelectNavigation.Option[], nav: useSelectNavigation.NavigationState, visibleCount: int }
+
+function selected(tab: int): State {
+  return { tab: Tabs.wrapped(tab, TAB_IDS.length), headerFocused: true, nav: { focused: -1, visibleFromIndex: 0, visibleToIndex: 0 }, scroll: 0 }
+}
+
+function open(): State {
+  return selected(0)
+}
+
+function budgetOf(rows: int): int {
+  return min(max(rows / 2, min(rows - 6, 30)), max(rows - 6, 1))
+}
+
+function listedOf(tab: int, columns: int): useSelectNavigation.Option[] {
+  return tab == 1 ? helpCommands.options(commands.builtinCommands().filter(command => !command.isHidden), columns) : []
+}
+
+function innerOf(facts: composer.Facts, columns: int): int {
+  return facts.compact ? max(1, columns) : max(1, columns - 4)
+}
+
+function laid(s: State, facts: composer.Facts, columns: int, termRows: int): Laid {
+  const inner = innerOf(facts, columns)
+  const visibleCount = helpCommands.visibleCountOf(budgetOf(termRows))
+  const listed = listedOf(s.tab, columns)
+  const nav = s.nav.visibleToIndex == 0 ? useSelectNavigation.createNavigationState(listed, visibleCount, -1) : s.nav
+  let body = [Tabs.header(TAB_IDS, s.tab, s.headerFocused, "helptab"), ""]
+  let focusRow = -1
+  let content: string[] = []
+  switch (s.tab) {
+    case 0:
+      content = General.General(inner, facts.system)
+    case 1:
+      content = helpCommands.Commands(listed, nav, s.headerFocused, "Browse default commands", "", inner)
+      if (!s.headerFocused) {
+        focusRow = 5
+        for (let i = nav.visibleFromIndex; i < nav.focused; i += 1) {
+          focusRow += listed[i].description == "" ? 1 : 2
+        }
+      }
+    case 2:
+      content = helpCommands.Commands([], nav, s.headerFocused, "Browse custom commands", "This project has no custom commands yet.", inner)
+    default:
+      content = ShortcutsTab.ShortcutsTab(facts.system)
+  }
+  for (const line of content) {
+    body.push(line)
+  }
+  return { body, focusRow, listed, nav, visibleCount }
+}
+
+function topOf(s: State, l: Laid, bodyCap: int): int {
+  const most = max(0, l.body.length - bodyCap)
+  let top = max(0, min(s.scroll, most))
+  if (l.focusRow >= 0 && l.focusRow < top) {
+    top = l.focusRow
+  }
+  if (l.focusRow >= top + bodyCap) {
+    top = l.focusRow - bodyCap + 1
+  }
+  return max(0, min(top, most))
+}
+
+function centerOf(s: State, facts: composer.Facts, scrolls: bool, exitNotice: string): widgetsComponents.Center {
+  const tabRowSelectable = s.tab == 0 || s.tab == 3
+  const footer = exitNotice != "" ? exitNotice : (tabRowSelectable && !scrolls ? "\u{2191}\u{2193} switch tabs" : facts.folder)
+  return { view: "help", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: scrolls && tabRowSelectable }
+}
+
+function bodyCapOf(center: widgetsComponents.Center, facts: composer.Facts, columns: int, slotRows: int): int {
+  const guide = widgetsComponents.guideRows(center, columns)
+  if (facts.compact) {
+    return max(0, slotRows - (slotRows > 1 ? 1 : 0) - (slotRows > 2 ? min(guide, slotRows - 2) : 0))
+  }
+  return max(1, slotRows - 5 - (guide - 1))
+}
+
+function Help(s: State, facts: composer.Facts, columns: int, termRows: int, slotRows: int, exitNotice: string): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const inner = innerOf(facts, columns)
+  const l = laid(s, facts, columns, termRows)
+  const plain = centerOf(s, facts, false, exitNotice)
+  const scrolls = l.body.length > bodyCapOf(plain, facts, columns, slotRows)
+  const center = centerOf(s, facts, scrolls, exitNotice)
+  if (!scrolls) {
+    return widgetsComponents.CommandCenter(center, l.body, columns, slotRows, facts.compact, tokens)
+  }
+  const bodyCap = bodyCapOf(center, facts, columns, slotRows)
+  const top = topOf(s, l, bodyCap)
+  const quiet = { ...style.plain(), dim: true }
+  let shown: string[] = []
+  for (let i = top; i < min(l.body.length, top + bodyCap); i += 1) {
+    const mark = i == top && top > 0 ? "\u{2191}" : (i == top + bodyCap - 1 && top + bodyCap < l.body.length ? "\u{2193}" : " ")
+    shown.push(compositor.fit(l.body[i], inner - 1) + style.paint(mark, quiet))
+  }
+  return widgetsComponents.CommandCenter(center, shown, columns, slotRows, facts.compact, tokens)
+}
+
+function press(s: State, key: keys.Key, facts: composer.Facts, columns: int, termRows: int, slotRows: int): Pressed {
+  const l = laid(s, facts, columns, termRows)
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (key.name == "escape") {
+    return { state: null, stage: "" }
+  }
+  if ((key.name == "tab" && !key.shift) || key.name == "right") {
+    return { state: selected(s.tab + 1), stage: "" }
+  }
+  if ((key.name == "tab" && key.shift) || key.name == "left") {
+    return { state: selected(s.tab - 1), stage: "" }
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (s.tab == 0 || s.tab == 3) {
+    const bodyCap = bodyCapOf(centerOf(s, facts, false, ""), facts, columns, slotRows)
+    if (l.body.length <= bodyCap) {
+      const delta = key.name == "down" || key.name == "pagedown" ? 1 : (key.name == "up" || key.name == "pageup" ? -1 : 0)
+      return { state: delta == 0 ? s : selected(s.tab + delta), stage: "" }
+    }
+    const capped = bodyCapOf(centerOf(s, facts, true, ""), facts, columns, slotRows)
+    if (action == null) {
+      return { state: s, stage: "" }
+    }
+    return { state: { ...s, scroll: navSemantics.applyNavMotion(action, topOf(s, l, capped), max(1, l.body.length - capped + 1), 1, max(1, capped - 1)) ?? s.scroll }, stage: "" }
+  }
+  if (s.headerFocused) {
+    if (key.name == "down") {
+      return { state: { ...s, headerFocused: false, nav: useSelectNavigation.createNavigationState(l.listed, l.visibleCount, -1) }, stage: "" }
+    }
+    if ((key.name == "pagedown" || key.name == "pageup") && l.listed.length > 0) {
+      return { state: { ...s, headerFocused: false, nav: useSelectNavigation.createNavigationState(l.listed, l.visibleCount, helpCommands.pageFocus(l.listed, l.visibleCount, key.name == "pagedown")) }, stage: "" }
+    }
+    return { state: s, stage: "" }
+  }
+  if (l.listed.length == 0) {
+    return { state: s, stage: "" }
+  }
+  const nav = l.nav
+  if (action == "movePrevious" || typed == "k") {
+    if (nav.focused == useSelectNavigation.firstEnabled(l.listed) && nav.visibleFromIndex == 0) {
+      return { state: { ...s, headerFocused: true }, stage: "" }
+    }
+    return { state: { ...s, nav: useSelectNavigation.focusPreviousOption(nav, l.listed, l.visibleCount) }, stage: "" }
+  }
+  if (action == "moveNext" || typed == "j") {
+    return { state: { ...s, nav: useSelectNavigation.focusNextOption(nav, l.listed, l.visibleCount) }, stage: "" }
+  }
+  if (action == "pagePrevious") {
+    return { state: { ...s, nav: useSelectNavigation.focusPreviousPage(nav, l.listed, l.visibleCount) }, stage: "" }
+  }
+  if (action == "pageNext") {
+    return { state: { ...s, nav: useSelectNavigation.focusNextPage(nav, l.listed, l.visibleCount) }, stage: "" }
+  }
+  if (action == "first") {
+    return { state: { ...s, nav: useSelectNavigation.focusFirstOption(nav, l.listed, l.visibleCount) }, stage: "" }
+  }
+  if (action == "last") {
+    return { state: { ...s, nav: useSelectNavigation.focusLastOption(nav, l.listed, l.visibleCount) }, stage: "" }
+  }
+  if (action == "activate" && nav.focused >= 0 && nav.focused < l.listed.length && !l.listed[nav.focused].disabled) {
+    return { state: null, stage: `/${l.listed[nav.focused].value} ` }
+  }
+  return { state: s, stage: "" }
+}
+
+function clicked(s: State, verb: string, index: int): State {
+  if (verb == "helptab") {
+    return selected(index)
+  }
+  const listed = listedOf(s.tab, 80)
+  if (s.headerFocused || index < 0 || index >= listed.length || listed[index].disabled) {
+    return s
+  }
+  return { ...s, nav: { ...s.nav, focused: index } }
+}

@@ -1,0 +1,14 @@
+function header(titles: string[], selected: int, headerFocused: bool, action: string): string {
+  const theme = useMercuryTokens.theme()
+  let parts: string[] = []
+  for (let i = 0; i < titles.length; i += 1) {
+    const isSelected = i == selected
+    const look: style.Style = isSelected ? { ...color.ink(theme.permission), bold: true, inverse: headerFocused } : { ...style.plain(), dim: true }
+    parts.push(click.bare(style.paint(` ${titles[i]} `, look), `${action} ${i}`))
+  }
+  return parts.join(" ")
+}
+
+function wrapped(index: int, count: int): int {
+  return ((index % count) + count) % count
+}

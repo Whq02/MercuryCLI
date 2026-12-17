@@ -140,7 +140,7 @@ function footer(p: Picker, count: int): string[] {
   if (!p.filter) {
     return ["\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} esc close"]
   }
-  return [(count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen") + " \u{b7} esc close"]
+  return [footerHint.composeFooterHint(count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen", "esc-arrow", false)]
 }
 
 function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: mercuryTokens.Tokens, index: int): string {
@@ -148,58 +148,68 @@ function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: merc
     return style.paint(wrap.clip(row.label, inner, "\u{2026}"), { ...style.plain(), bold: true, dim: true })
   }
   const lead = color.paint(selected ? "\u{25b8} " : "  ", selected ? tok.accent : tok.textMuted)
-  const name = color.paint(glyphs.padTo(row.label, labelColumn), selected ? tok.textPrimary : tok.textSecondary)
+  const name = color.paint(labelColumn > 0 ? glyphs.padTo(row.label, labelColumn) : row.label, selected ? tok.textPrimary : tok.textSecondary)
   const state = row.state == "" ? "" : color.paint(` ${row.state}`, tok.success)
-  const used = 2 + labelColumn + wrap.width(state)
+  const used = 2 + max(labelColumn, wrap.width(row.label)) + wrap.width(state)
   const description = row.description == "" || inner - used - 2 < 4 ? "" : color.paint("  " + glyphs.truncateToWidth(row.description, inner - used - 2), tok.textMuted)
   return click.zone(wrap.clip(lead + name + state + description, inner, ""), `pick ${index}`)
+}
+
+function inside(p: Picker, inner: int, room: int, tok: mercuryTokens.Tokens): string[] {
+  const found = results(p)
+  let rows: string[] = []
+  if (p.filter) {
+    rows.push("")
+    const shownQuery = glyphs.truncateToWidth(p.query, max(8, inner - 4))
+    rows.push(color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) + color.paint(shownQuery, tok.textPrimary) + color.paint(p.query == "" ? "type to fuzzy-match\u{2026}" : "\u{258c}", tok.textMuted))
+  }
+  if (p.title != "") {
+    rows.push("")
+    rows.push(wrap.clip(p.title, inner, "\u{2026}"))
+  }
+  if (p.section != "") {
+    rows.push("")
+    rows.push(widgetsComponents.SectionHeader(p.section, found.filter(index => !p.rows[index].heading).length, inner, tok))
+  } else if (p.title != "") {
+    rows.push("")
+  }
+  if (found.length == 0) {
+    for (const line of widgetsComponents.EmptyState("No command matches", "esc / \u{2190} close \u{b7} backspace to widen the query", "gated", tok)) {
+      rows.push(line)
+    }
+    return rows
+  }
+  let labelColumn = 0
+  if (!p.filter || p.grouped) {
+    for (const index of found) {
+      if (!p.rows[index].heading) {
+        labelColumn = max(labelColumn, wrap.width(p.rows[index].label))
+      }
+    }
+    labelColumn = min(labelColumn, max(8, inner / 2))
+  }
+  const win = paneWindow.paneWindow(found.length, p.cursor, max(1, room - rows.length))
+  const scrolls = win.above > 0 || win.below > 0
+  for (let i = win.start; i < win.end; i += 1) {
+    const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
+    const drawn = rowOf(p.rows[found[i]], i == p.cursor, labelColumn, scrolls ? inner - 1 : inner, tok, i)
+    rows.push(scrolls ? compositor.fit(drawn, inner - 1) + style.paint(mark, { ...style.plain(), dim: true }) : drawn)
+  }
+  return rows
 }
 
 function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
   const tok = useMercuryTokens.tokens()
   const width = PopupGutter.popupWidth(panelWidth(hostColumns), hostColumns)
   const inner = max(1, width - 4)
-  const found = results(p)
-  let head: string[] = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok)]
-  if (p.filter) {
-    head.push("")
-    const shownQuery = glyphs.truncateToWidth(p.query, max(8, inner - 4))
-    head.push(color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) + color.paint(shownQuery, tok.textPrimary) + color.paint(p.query == "" ? "type to fuzzy-match\u{2026}" : "\u{258c}", tok.textMuted))
-  }
-  if (p.title != "") {
-    head.push("")
-    head.push(wrap.clip(p.title, inner, "\u{2026}"))
-  }
-  if (p.section != "") {
-    head.push("")
-    head.push(widgetsComponents.SectionHeader(p.section, found.filter(index => !p.rows[index].heading).length, inner, tok))
-  } else if (p.title != "") {
-    head.push("")
-  }
-  let foot = [""]
-  for (const line of footer(p, found.length)) {
-    foot.push(color.paint(wrap.clip(line, inner, "\u{2026}"), tok.textMuted))
-  }
-  let labelColumn = 0
-  for (const index of found) {
-    if (!p.rows[index].heading) {
-      labelColumn = max(labelColumn, wrap.width(p.rows[index].label))
-    }
-  }
-  labelColumn = min(labelColumn, max(8, inner / 2))
-  let body: string[] = []
-  if (found.length == 0) {
-    body = widgetsComponents.EmptyState("No command matches", "esc / \u{2190} close \u{b7} backspace to widen the query", "gated", tok)
-  } else {
-    const room = max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 2 - head.length - foot.length)
-    const win = paneWindow.paneWindow(found.length, p.cursor, room)
-    for (let i = win.start; i < win.end; i += 1) {
-      const scrolls = win.above > 0 || win.below > 0
-      const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
-      const drawn = rowOf(p.rows[found[i]], i == p.cursor, labelColumn, scrolls ? inner - 1 : inner, tok, i)
-      body.push(scrolls ? compositor.fit(drawn, inner - 1) + style.paint(mark, { ...style.plain(), dim: true }) : drawn)
-    }
-  }
-  const lines = [...head, ...body, ...foot]
+  const foot = footer(p, results(p).length).map(line => color.paint(wrap.clip(line, inner, "\u{2026}"), tok.textMuted))
+  const lines = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok), ...inside(p, inner, max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 4 - foot.length), tok), "", ...foot]
   return { rows: compositor.box(lines, width, lines.length + 2, color.ink(tok.borderStrong), 1), width }
+}
+
+function pane(p: Picker, columns: int, slotRows: int, isCompact: bool): string[] {
+  const tok = useMercuryTokens.tokens()
+  const count = results(p).length
+  const center: widgetsComponents.Center = { view: p.view, subtitle: "", footer: count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen", footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, inside(p, isCompact ? max(1, columns) : max(1, columns - 4), max(1, slotRows - 5), tok), columns, slotRows, isCompact, tok)
 }

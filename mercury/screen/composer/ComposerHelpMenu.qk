@@ -6,26 +6,37 @@ function widest(rows: string[]): int {
   return most
 }
 
-function ComposerHelpMenu(availableColumns: int): string[] {
+function formatShortcut(shortcut: string): string {
+  return shortcut.split("+").join(" + ")
+}
+
+function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool, fixedWidth: bool): string[] {
   const gap = 2
+  const paletteShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+x p", system))
+  const fileOpenShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:fileOpen", "Global", "ctrl+x f", system))
+  const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
   const groupPrefixes = ["! for shell mode", "/ for commands"]
   const groupChat = ["double tap esc to clear input", composerConfig.getNewlineInstructions()]
-  const need2 = widest(groupPrefixes) + gap + widest(groupChat)
-  const columnGroups = availableColumns >= need2 ? [groupPrefixes, groupChat] : [[...groupPrefixes, ...groupChat]]
+  const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${modelPickerShortcut} to switch model`]
+  const need3 = (fixedWidth ? 24 : widest(groupPrefixes)) + gap + (fixedWidth ? 35 : widest(groupChat)) + gap + widest(groupGlobal)
+  const need2 = max(widest(groupPrefixes), widest(groupChat)) + gap + widest(groupGlobal)
+  const colCount = availableColumns >= need3 ? 3 : (availableColumns >= need2 ? 2 : 1)
+  const columnGroups = colCount == 3 ? [groupPrefixes, groupChat, groupGlobal] : (colCount == 2 ? [[...groupPrefixes, ...groupChat], groupGlobal] : [[...groupPrefixes, ...groupChat, ...groupGlobal]])
   let height = 0
   for (const group of columnGroups) {
     height = max(height, group.length)
   }
-  const quiet = { ...style.plain(), dim: true }
+  const look = dimColor ? { ...style.plain(), dim: true } : style.plain()
   let out: string[] = []
   for (let i = 0; i < height; i += 1) {
     let line = ""
     for (let k = 0; k < columnGroups.length; k += 1) {
       const group = columnGroups[k]
       const text = i < group.length ? group[i] : ""
-      line += k == columnGroups.length - 1 ? text : glyphs.padTo(text, widest(group) + gap)
+      const wide = colCount == 3 && fixedWidth && k < 2 ? (k == 0 ? 24 : 35) : widest(group)
+      line += k == columnGroups.length - 1 ? text : glyphs.padTo(glyphs.truncateToWidth(text, wide), wide + gap)
     }
-    out.push(style.paint(line, quiet))
+    out.push(style.paint(wrap.clip(line, max(1, availableColumns), "\u{2026}"), look))
   }
   return out
 }

@@ -1,4 +1,4 @@
-type Center = { view: string, subtitle: string, footer: string, footerWarning: string, captureInput: bool, closeKeys: footerHint.FooterCloseKeys }
+type Center = { view: string, subtitle: string, footer: string, footerWarning: string, captureInput: bool, closeKeys: footerHint.FooterCloseKeys, bodyScrolls: bool }
 
 const CENTER_CLOSE = "dismiss"
 
@@ -24,12 +24,22 @@ function EmptyState(title: string, hint: string, tone: "idle" | "gated" | "dange
   return hint == "" ? [head] : [head, color.paint(hint, t.textMuted)]
 }
 
+function guideRows(center: Center, columns: int): int {
+  const words = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
+  if (!words.includes("pgup/pgdn")) {
+    return 1
+  }
+  return wrap.lines((center.footerWarning == "" ? "" : `${center.footerWarning} \u{b7} `) + words, max(1, columns - 4)).length
+}
+
 function CommandCenter(center: Center, body: string[], columns: int, slotRows: int, isCompact: bool, t: mercuryTokens.Tokens): string[] {
   const warnPrefix = center.footerWarning == "" ? "" : `${center.footerWarning} \u{b7} `
   const footerBudget = max(0, columns - 4)
   const footerWords = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
   const fullKeyGuide = footerWords.includes("pgup/pgdn")
-  const footerText = fullKeyGuide ? footerWords : footerHint.packFooter(footerWords, max(0, footerBudget - wrap.width(warnPrefix)))
+  const plainBudget = max(0, footerBudget - wrap.width(warnPrefix))
+  const packed = fullKeyGuide ? footerWords : footerHint.packFooter(footerWords, plainBudget)
+  const footerText = center.bodyScrolls ? footerHint.packFooter(`\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} ${packed}`, plainBudget) : packed
   const room = isCompact ? max(1, columns) : max(1, footerBudget)
   const drawn = (center.footerWarning == "" ? "" : color.paint(center.footerWarning, t.warning) + (footerText == "" ? "" : color.paint(" \u{b7} ", t.textMuted))) + color.paint(footerText, t.textMuted)
   const guide = (fullKeyGuide ? wrap.lines(drawn, room) : [wrap.clip(drawn, room, "\u{2026}")]).map(row => center.closeKeys == "none" ? row : click.bare(row, CENTER_CLOSE))
