@@ -23,7 +23,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     again.whole = true
     return compile(again, check, counting, timing)
   }
-  let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false }
+  let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   if (tree.error != "") {
     return { program: program, error: tree.error, lacks: "", claims: false, meter: timing, doors: [] }
   }

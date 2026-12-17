@@ -88,7 +88,7 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
   for (const n of made) {
     order.push(n)
   }
-  return { functions: closed(w, order, start), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own }
+  return { functions: closed(w, order, start), shapes: lowered.shapes, scheduled: lowered.scheduled, own: lowered.own, views: lowered.views }
 }
 
 function number(mut w: Web, name: string, wanted: bool): int {

@@ -70,9 +70,9 @@ function step(mut a: schema.Code, kind: int, register: int, amount: int) {
   }
 }
 
-function routine(mut a: schema.Code, name: string, start: int, first: int, opened: int) {
+function routine(mut a: schema.Code, name: string, start: int, first: int, opened: int, locals: dwarfvalues.Local[], homes: int[]) {
   if (a.debug) {
-    a.routines.push({ name: name, start: start, end: a.size + a.stage.length, first: first, last: a.rows.length, opened: opened, closed: a.steps.length })
+    a.routines.push({ name: name, start: start, end: a.size + a.stage.length, first: first, last: a.rows.length, opened: opened, closed: a.steps.length, locals: locals, homes: homes })
   }
 }
 
@@ -89,8 +89,10 @@ function sections(a: schema.Code, base: int, chip: string): Section[] {
   }
   let abbrev: int[] = []
   for (const v of [1, 0x11, 1, 0x25, 0x08, 0x13, 0x05, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0, 0]) { abbrev.push(v) }
-  for (const v of [2, 0x2e, 0, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0x3f, 0x19, 0, 0]) { abbrev.push(v) }
-  for (const v of [3, 0x2e, 0, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0x3a, 0x0f, 0x3b, 0x0f, 0x3f, 0x19, 0, 0, 0]) { abbrev.push(v) }
+  for (const v of [2, 0x2e, 1, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0x3f, 0x19, 0, 0]) { abbrev.push(v) }
+  for (const v of [3, 0x2e, 1, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0x3a, 0x0f, 0x3b, 0x0f, 0x3f, 0x19, 0, 0]) { abbrev.push(v) }
+  dwarfvalues.abbrevs(abbrev)
+  abbrev.push(0)
   let info: int[] = []
   bytebuf.u32(info, 0)
   bytebuf.u16(info, 4)
@@ -103,6 +105,7 @@ function sections(a: schema.Code, base: int, chip: string): Section[] {
   bytebuf.u32(info, 0)
   bytebuf.u64(info, base + (low < 0 ? 0 : low))
   bytebuf.u64(info, low < 0 ? 0 : high - low)
+  const offsets = dwarfvalues.types(info, a.views)
   for (const r of a.routines) {
     info.push(r.last > r.first ? 3 : 2)
     string(info, r.name)
@@ -112,6 +115,8 @@ function sections(a: schema.Code, base: int, chip: string): Section[] {
       uleb(info, a.rows[r.first + 1] + 1)
       uleb(info, a.rows[r.first + 2])
     }
+    dwarfvalues.variables(info, r.locals, r.homes, chip == "arm64" ? 29 : 6, offsets, a.views)
+    info.push(0)
   }
   info.push(0)
   bytebuf.put32(info, 0, info.length - 4)

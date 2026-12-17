@@ -1,0 +1,339 @@
+const BASE = 0
+const POINTER = 1
+const STRUCT = 2
+const ARRAY = 3
+const ALIAS = 4
+const WORD = 0
+const TEXT = 1
+const ITEMS = 2
+const OBJECT = 3
+const SHOWN = 256
+const FIRST = 20
+const NOWHERE = -0x7fffffffffffffff
+
+type Member = { name: string, at: int, view: int }
+
+type View = { kind: int, name: string, code: int, size: int, refer: int, members: Member[] }
+
+type Local = { name: string, slot: int, param: bool, forwarded: bool, shape: int, view: int, title: string }
+
+type Table = { views: View[], known: Map<int, int>, letter: int, whole: int }
+
+function table(): Table {
+  return { views: [], known: new Map(), letter: -1, whole: -1 }
+}
+
+function collect(t: schema.Tree, fn: int, slots: int): Local[] {
+  let found: Local[] = []
+  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+    note(t, param, slots, found)
+  }
+  walk(t, t.nodes[fn].kids[3], slots, found)
+  return found
+}
+
+function resolve(mut t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]): Table {
+  let v = table()
+  for (let i = 0; i < functions.length; i += 1) {
+    for (let k = 0; k < functions[i].locals.length; k += 1) {
+      functions[i].locals[k] = local(t, b, v, functions[i].locals[k])
+    }
+  }
+  return v
+}
+
+function walk(t: schema.Tree, id: int, slots: int, mut found: Local[]) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.ARROW || kind == tag.FN) {
+    return
+  }
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.CATCH) {
+    note(t, id, slots, found)
+  }
+  if (kind == tag.FOR_OF && ast.forOfSecond(t, id) >= 0) {
+    note(t, ast.forOfSecond(t, id), slots, found)
+  }
+  for (const kid of t.nodes[id].kids) {
+    walk(t, kid, slots, found)
+  }
+}
+
+function note(t: schema.Tree, id: int, slots: int, mut found: Local[]) {
+  const name = t.nodes[id].text
+  const first = name.length == 0 ? 0 : name.charCodeAt(0)
+  const named = first == 95 || first == 36 || (first | 32) >= 97 && (first | 32) <= 122
+  const kind = t.nodes[id].tag
+  const cell = (kind == tag.LET_DECL || kind == tag.CONST_DECL) && (t.nodes[id].m & 15) == builtin.FOUND
+  const slot = ast.home(t, id) + (cell ? 1 : 0)
+  const ty = cell ? typekey.base(t, t.nodes[id].ty) : t.nodes[id].ty
+  if (!named || slot < 0 || slot >= slots || ty <= 0 || ty == typekey.VOID) {
+    return
+  }
+  for (const seen of found) {
+    if (seen.slot == slot) {
+      return
+    }
+  }
+  found.push({ name: name, slot: slot, param: kind == tag.PARAM || kind == tag.MUT_PARAM, forwarded: kind == tag.MUT_PARAM, shape: WORD, view: 0, title: t.types[ty] })
+}
+
+function local(mut t: schema.Tree, b: schema.Table, mut v: Table, given: Local): Local {
+  const ty = typekey.id(t, b, given.title)
+  const plain = typekey.base(t, ty)
+  let made = given
+  if (plain == typekey.STRING || t.plains[plain] == typekey.STRING) {
+    v.whole = word(t, b, v, typekey.INT)
+    made.shape = TEXT
+    made.view = letter(v)
+    made.title = "string"
+  } else if (t.forms[plain] == typekey.LIST) {
+    v.whole = word(t, b, v, typekey.INT)
+    made.shape = ITEMS
+    made.view = word(t, b, v, t.inner[plain])
+    made.title = t.types[plain]
+  } else {
+    const held = word(t, b, v, ty)
+    const pointee = v.views[held].kind == POINTER ? v.views[held].refer : -1
+    made.shape = pointee >= 0 && v.views[pointee].kind == STRUCT ? OBJECT : WORD
+    made.view = made.shape == OBJECT ? pointee : held
+  }
+  return made
+}
+
+function letter(mut v: Table): int {
+  if (v.letter < 0) {
+    v.letter = add(v, BASE, "char", 6, 1, -1)
+  }
+  return v.letter
+}
+
+function add(mut v: Table, kind: int, name: string, code: int, size: int, refer: int): int {
+  v.views.push({ kind: kind, name: name, code: code, size: size, refer: refer, members: [] })
+  return v.views.length - 1
+}
+
+function member(mut v: Table, owner: int, name: string, at: int, view: int) {
+  v.views[owner].members.push({ name: name, at: at, view: view })
+}
+
+function word(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
+  const known = v.known.get(ty)
+  if (known != null) {
+    return known
+  }
+  const form = t.forms[ty]
+  if (ty == typekey.BOOL) {
+    const truth = add(v, BASE, "bool", 2, 1, -1)
+    v.known.set(ty, truth)
+    return truth
+  }
+  if (ty == typekey.INT || ty == typekey.FLOAT) {
+    const machine = add(v, BASE, ty == typekey.INT ? "long" : "double", ty == typekey.INT ? 5 : 4, 8, -1)
+    const named = add(v, ALIAS, t.types[ty], 0, 8, machine)
+    v.known.set(ty, named)
+    return named
+  }
+  if (ty != typekey.STRING && t.plains[ty] == typekey.STRING || form == typekey.OPTIONAL && !typekey.scalar(t.inner[ty])) {
+    const same = word(t, b, v, ty != typekey.STRING && t.plains[ty] == typekey.STRING ? typekey.STRING : t.inner[ty])
+    v.known.set(ty, same)
+    return same
+  }
+  const pointer = add(v, POINTER, "", 0, 8, -1)
+  v.known.set(ty, pointer)
+  const object = shaped(t, b, v, ty)
+  if (object < 0) {
+    v.views[pointer] = { kind: BASE, name: t.types[ty], code: 7, size: 8, refer: -1, members: [] }
+  } else {
+    v.views[pointer].refer = object
+  }
+  return pointer
+}
+
+function shaped(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
+  const form = t.forms[ty]
+  if (ty == typekey.STRING) {
+    const whole = word(t, b, v, typekey.INT)
+    const text = add(v, ARRAY, "", 0, SHOWN, letter(v))
+    const object = add(v, STRUCT, "text", 0, 24 + SHOWN, -1)
+    member(v, object, "length", 16, whole)
+    member(v, object, "text", 24, text)
+    return object
+  }
+  if (form == typekey.LIST) {
+    const whole = word(t, b, v, typekey.INT)
+    const item = word(t, b, v, t.inner[ty])
+    const items = add(v, POINTER, "", 0, 8, item)
+    const object = add(v, STRUCT, t.types[ty], 0, 40, -1)
+    member(v, object, "length", 16, whole)
+    member(v, object, "items", 32, items)
+    return object
+  }
+  if (form == typekey.MAP) {
+    const whole = word(t, b, v, typekey.INT)
+    const keys = add(v, POINTER, "", 0, 8, word(t, b, v, t.inner[ty]))
+    const values = add(v, POINTER, "", 0, 8, word(t, b, v, t.outer[ty]))
+    const object = add(v, STRUCT, t.types[ty], 0, 48, -1)
+    member(v, object, "size", 16, whole)
+    member(v, object, "keys", 32, keys)
+    member(v, object, "values", 40, values)
+    return object
+  }
+  if (form == typekey.OPTIONAL) {
+    const inner = word(t, b, v, t.inner[ty])
+    const object = add(v, STRUCT, t.types[ty], 0, 24, -1)
+    member(v, object, "value", 16, inner)
+    return object
+  }
+  const arms = form == typekey.NAMED ? emitexpr.arms(t, b, ty) : []
+  if (arms.length == 0) {
+    return -1
+  }
+  let fields = kept(t, b, arms[0])
+  for (const arm of arms) {
+    const other = kept(t, b, arm)
+    let same = 0
+    while (same < fields.length && same < other.length && t.nodes[fields[same]].text == t.nodes[other[same]].text && t.nodes[fields[same]].ty == t.nodes[other[same]].ty) {
+      same += 1
+    }
+    fields = fields.slice(0, same)
+  }
+  let views: int[] = []
+  for (const field of fields) {
+    views.push(word(t, b, v, t.nodes[field].ty))
+  }
+  const object = add(v, STRUCT, t.types[ty], 0, 16 + 8 * fields.length, -1)
+  for (let i = 0; i < fields.length; i += 1) {
+    member(v, object, t.nodes[fields[i]].text, 16 + 8 * i, views[i])
+  }
+  return object
+}
+
+function kept(t: schema.Tree, b: schema.Table, arm: int): int[] {
+  let fields: int[] = []
+  for (const field of t.nodes[arm].kids) {
+    if (b.fields.has(t.nodes[field].text)) {
+      fields.push(field)
+    }
+  }
+  return fields
+}
+
+function abbrevs(mut out: int[]) {
+  const forms = [
+    [0x24, 0, 0x03, 0x08, 0x3e, 0x0b, 0x0b, 0x0b],
+    [0x0f, 0, 0x0b, 0x0b, 0x49, 0x13],
+    [0x13, 1, 0x03, 0x08, 0x0b, 0x0f],
+    [0x0d, 0, 0x03, 0x08, 0x49, 0x13, 0x38, 0x0f],
+    [0x01, 1, 0x49, 0x13],
+    [0x21, 0, 0x37, 0x0f],
+    [0x21, 0, 0x37, 0x13],
+    [0x16, 0, 0x03, 0x08, 0x49, 0x13],
+    [0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18],
+    [0x05, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18],
+    [0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18, 0x34, 0x19]
+  ]
+  for (let i = 0; i < forms.length; i += 1) {
+    dwarf.uleb(out, FIRST + i)
+    for (const byte of forms[i]) {
+      out.push(byte)
+    }
+    out.push(0)
+    out.push(0)
+  }
+}
+
+function types(mut out: int[], v: Table): int[] {
+  let offsets: int[] = []
+  let patches: int[] = []
+  for (const view of v.views) {
+    offsets.push(out.length)
+    if (view.kind == BASE) {
+      dwarf.uleb(out, FIRST)
+      dwarf.string(out, view.name)
+      out.push(view.code)
+      out.push(view.size)
+    } else if (view.kind == POINTER) {
+      dwarf.uleb(out, FIRST + 1)
+      out.push(8)
+      refer(out, patches, view.refer)
+    } else if (view.kind == STRUCT) {
+      dwarf.uleb(out, FIRST + 2)
+      dwarf.string(out, view.name)
+      dwarf.uleb(out, view.size)
+      for (const m of view.members) {
+        dwarf.uleb(out, FIRST + 3)
+        dwarf.string(out, m.name)
+        refer(out, patches, m.view)
+        dwarf.uleb(out, m.at)
+      }
+      out.push(0)
+    } else if (view.kind == ARRAY) {
+      dwarf.uleb(out, FIRST + 4)
+      refer(out, patches, view.refer)
+      dwarf.uleb(out, FIRST + 5)
+      dwarf.uleb(out, view.size)
+      out.push(0)
+    } else {
+      dwarf.uleb(out, FIRST + 7)
+      dwarf.string(out, view.name)
+      refer(out, patches, view.refer)
+    }
+  }
+  for (let i = 0; i < patches.length; i += 2) {
+    bytebuf.put32(out, patches[i], offsets[patches[i + 1]])
+  }
+  return offsets
+}
+
+function refer(mut out: int[], mut patches: int[], view: int) {
+  patches.push(out.length)
+  patches.push(view)
+  bytebuf.u32(out, 0)
+}
+
+function variables(mut out: int[], locals: Local[], homes: int[], frame: int, offsets: int[], v: Table) {
+  for (const each of locals) {
+    if (each.slot < homes.length && homes[each.slot] != NOWHERE) {
+      let at: int[] = [0x70 + frame]
+      dwarf.sleb(at, homes[each.slot])
+      if (each.forwarded) {
+        at.push(0x06)
+      }
+      let ty = offsets[each.view]
+      if (each.shape == TEXT || each.shape == ITEMS) {
+        const counted = out.length
+        dwarf.uleb(out, FIRST + 10)
+        dwarf.string(out, `__count_${each.slot}`)
+        bytebuf.u32(out, offsets[v.whole])
+        expression(out, at, [0x06, 0x23, 16])
+        const array = out.length
+        dwarf.uleb(out, FIRST + 4)
+        bytebuf.u32(out, ty)
+        dwarf.uleb(out, FIRST + 6)
+        bytebuf.u32(out, counted)
+        out.push(0)
+        ty = out.length
+        dwarf.uleb(out, FIRST + 7)
+        dwarf.string(out, each.title)
+        bytebuf.u32(out, array)
+      }
+      dwarf.uleb(out, each.param ? FIRST + 9 : FIRST + 8)
+      dwarf.string(out, each.name)
+      bytebuf.u32(out, ty)
+      expression(out, at, each.shape == TEXT ? [0x06, 0x23, 24] : each.shape == ITEMS ? [0x06, 0x23, 32, 0x06] : each.shape == OBJECT ? [0x06] : [])
+    }
+  }
+}
+
+function expression(mut out: int[], at: int[], rest: int[]) {
+  dwarf.uleb(out, at.length + rest.length)
+  for (const byte of at) {
+    out.push(byte)
+  }
+  for (const byte of rest) {
+    out.push(byte)
+  }
+}

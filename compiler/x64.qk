@@ -44,7 +44,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   x64call.direct(a, "main.main")
   out(a, 0x150)
   x64call.direct(a, "rt_os.leave")
-  dwarf.routine(a, "start", start, 0, 0)
+  dwarf.routine(a, "start", start, 0, 0, [], [])
   let specs: string[] = []
   for (const f of program.functions) {
     piece(a, f, target, specs)
@@ -117,7 +117,7 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
   const steps = a.steps.length
   const s = body(a, f, target)
   x64jump.shorten(a, s, start, patches, rows, steps)
-  dwarf.routine(a, f.name, start, rows, steps)
+  dwarf.routine(a, f.name, start, rows, steps, f.locals, a.debug ? homes(f) : [])
   for (const spec of s.stubs) {
     specs.push(spec)
   }
@@ -138,6 +138,9 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
   }
   stack(a, 8 * (f.argc - f.slots))
   a.depth = 0
+  for (const each of f.locals) {
+    if (each.slot >= f.argc) { store(a, cell(IMM, 0), slot(a, f, each.slot), false) }
+  }
   let i = 0
   while (i < f.ops.length) {
     if (s.live || (f.ops[i] & 127) == opcode.LABEL) {
@@ -871,6 +874,14 @@ function stack(mut a: schema.Code, delta: int) {
   if (delta != 0) {
     immediate(a, 0x83, 0, cell(REG, RSP), delta)
   }
+}
+
+function homes(f: schema.Piece): int[] {
+  let found: int[] = []
+  for (let n = 0; n < f.slots; n += 1) {
+    found.push(n < f.argc ? 8 * (f.argc - n) + 8 : 8 * (f.argc - n - 1))
+  }
+  return found
 }
 
 function slot(a: schema.Code, f: schema.Piece, n: int): Cell {

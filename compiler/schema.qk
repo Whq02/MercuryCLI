@@ -130,10 +130,11 @@ type Piece = {
   handler: int,
   marks: int[],
   exits: Exit[],
-  given: int[]
+  given: int[],
+  locals: dwarfvalues.Local[]
 }
 
-type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool }
+type Program = { functions: Piece[], shapes: Shape[], scheduled: bool, own: bool, views: dwarfvalues.Table }
 
 type Code = {
   words: int[],
@@ -157,10 +158,12 @@ type Code = {
   sources: string[],
   places: Map<string, int>,
   routines: Routine[],
+  homes: int[],
+  views: dwarfvalues.Table,
   error: string
 }
 
-type Routine = { name: string, start: int, end: int, first: int, last: int, opened: int, closed: int }
+type Routine = { name: string, start: int, end: int, first: int, last: int, opened: int, closed: int, locals: dwarfvalues.Local[], homes: int[] }
 
 type Image = { words: int[], size: int, error: string }
 

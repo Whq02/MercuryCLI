@@ -71,7 +71,8 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   wrapMain(t, functions, b.mains.length == 0 ? -1 : b.mains[0])
-  return { functions: functions, shapes: shapes, scheduled: scheduled, own: t.doors.names.has("files.image") }
+  const views = t.target.debug ? dwarfvalues.resolve(t, b, functions) : dwarfvalues.table()
+  return { functions: functions, shapes: shapes, scheduled: scheduled, own: t.doors.names.has("files.image"), views: views }
 }
 
 function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
@@ -102,7 +103,7 @@ function wrapMain(t: schema.Tree, mut functions: schema.Piece[], start: int) {
 }
 
 function piece(name: string, argc: int, slots: int): schema.Piece {
-  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, handler: -1, marks: [], exits: [], given: [] }
+  return { name: name, argc: argc, slots: slots, ops: [], texts: [""], wide: [], shows: [], labels: 0, breakTo: -1, continueTo: -1, handler: -1, marks: [], exits: [], given: [], locals: [] }
 }
 
 function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
@@ -113,6 +114,9 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const failures: int[] = start ? b.escaping.keys() : []
   if (t.lines.length > 0) {
     dwarf.mark(t, p, t.nodes[fn].tok)
+  }
+  if (t.target.debug) {
+    p.locals = dwarfvalues.collect(t, fn, p.slots)
   }
   if (start) {
     adapt(t, b, p, params)

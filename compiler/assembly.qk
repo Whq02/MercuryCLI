@@ -45,7 +45,7 @@ function begin(program: schema.Program, front: int, debug: bool): schema.Code {
   }
   let words: int[] = []
   bytebuf.pad(words, (front + 3) >> 2)
-  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, depth: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], error: error }
+  return { words: words, size: front, stage: [], data: data, texts: [], extent: data.length, labels: labels, names: new Map(), pool: new Map(), shapes: shapes, pooled: pooled, patches: [], checked: checked, local: 0, depth: 0, debug: debug, rows: [], steps: [], sources: [], places: new Map(), routines: [], homes: [], views: program.views, error: error }
 }
 
 function enter(mut a: schema.Code, name: string, count: int) {
