@@ -13,7 +13,7 @@ import { compareClientContractVersions, readAnswerText } from '../../../engine/r
 
 const NOUS_PORTAL_CLIENT_ID = 'hermes-cli'
 const NOUS_PORTAL_SIGNIN_SCOPE = 'inference:invoke'
-const NOUS_CLIENT_CONTRACT_RELEASE = '1.0.4'
+const NOUS_CLIENT_CONTRACT_RELEASE = '1.0.6'
 const NOUS_CLIENT_CONTRACT_AS_OF = '2026-12-15'
 const NOUS_CLIENT_SOURCE_DEFAULT_BASE = 'https://api.github.com'
 const NOUS_CLIENT_SOURCE_REPO = 'NousResearch/hermes-agent'
