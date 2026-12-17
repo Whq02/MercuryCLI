@@ -48,8 +48,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   const joining = show ? signin.claim() : ""
   let account = ""
-  let headers: Map<string, string> = new Map()
-  let sender = connectwire.empty()
   if (target.family != "local") {
     const bound = route.pick(request.model)
     if (bound == null || target.port != 443 || bound.port != target.port || bound.family != target.family || bound.variant != target.variant || bound.host != target.host || bound.path != target.path || bound.auth != target.auth || bound.model != target.model || bound.wire != target.wire) {
@@ -71,23 +69,55 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return problem("auth", "No request sent.")
     }
   }
+  const road = target.family == "local" || typed != null ? anthropicClient.keyRoad() : signin.road(account)
+  if (road.kind == "claude") {
+    oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(clock.now())
+  }
+  let reply = attempt(target, request, show, account, typed, road)
+  let fault = reply.fault
+  if (road.kind == "claude" && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
+    const why = oauthLifecycle.handleOAuth401Error(clock.now())
+    reply = attempt(target, request, show, account, typed, road)
+    fault = reply.fault
+    if (fault != null && fault.kind == "auth") {
+      reply.fault = { kind: fault.kind, message: `${fault.message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: quicksilver login anthropic.`, retryMs: fault.retryMs }
+      return reply
+    }
+  }
+  if (target.family != "local" && fault != null && fault.kind == "auth") {
+    reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
+  }
+  if (typed != null && fault == null && signin.store(joining, typed) != 0) {
+    reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
+  }
+  return reply
+}
+
+door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, screen, network, clock, random, secrets {
+  let headers: Map<string, string> = new Map()
+  let sender = connectwire.empty()
   if (target.family != "local") {
-    const id = account
     try {
-      const key = typed == null ? credential(id) : typed
-      if (target.auth == "bearer") {
-        headers.set("authorization", `Bearer ${key}`)
-      } else if (target.auth == "basic") {
-        sender = connectwire.client(files.target(), key, random.bytes(16))
-        headers.set("authorization", `Basic ${key}-${key}`)
+      if (road.kind == "claude") {
+        headers.set("authorization", `Bearer ${oauthLifecycle.accessToken()}`)
       } else {
-        headers.set(target.auth, key)
+        const key = typed == null ? credential(account) : typed
+        if (target.auth == "bearer") {
+          headers.set("authorization", `Bearer ${key}`)
+        } else if (target.auth == "basic") {
+          sender = connectwire.client(files.target(), key, random.bytes(16))
+          headers.set("authorization", `Basic ${key}-${key}`)
+        } else {
+          headers.set(target.auth, key)
+        }
       }
     } catch (e: Unsigned) {
       return problem("auth", e.why)
+    } catch (e: oauthLifecycle.Unsigned) {
+      return problem("auth", e.why)
     }
   }
-  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender)
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender, road)
   let newline = false
   while (!stream.done && !acp.stopped() && !chat.stopped()) {
     const batch = driver.next(stream)
@@ -101,17 +131,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       }
     }
   }
-  let reply = driver.finish(stream)
+  const reply = driver.finish(stream)
   driver.close(stream)
-  const fault = reply.fault
-  if (target.family != "local" && fault != null && fault.kind == "auth") {
-    reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
-  }
   if (newline) {
     screen.print("")
-  }
-  if (typed != null && fault == null && signin.store(joining, typed) != 0) {
-    reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
   }
   return reply
 }

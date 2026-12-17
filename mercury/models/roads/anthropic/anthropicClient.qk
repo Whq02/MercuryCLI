@@ -1,0 +1,25 @@
+const CODING_20250219_BETA_HEADER = "claude-code-20250219"
+
+type Road = { kind: string, session: string, request: string, entrypoint: string, account: string }
+
+function keyRoad(): Road {
+  return { kind: "key", session: "", request: "", entrypoint: "", account: "" }
+}
+
+function getModelBetas(model: string): string {
+  return model.includes("haiku") ? oauth.OAUTH_BETA_HEADER : `${CODING_20250219_BETA_HEADER},${oauth.OAUTH_BETA_HEADER}`
+}
+
+function path(road: Road, path: string): string {
+  return road.kind == "claude" ? `${path}?beta=true` : path
+}
+
+function headers(road: Road, model: string, mut wired: Map<string, string>) {
+  if (road.kind != "claude") {
+    return
+  }
+  wired.set("user-agent", requestHeaders.getUserAgent(road.entrypoint))
+  wired.set("x-claude-code-session-id", road.session)
+  wired.set("x-client-request-id", road.request)
+  wired.set("anthropic-beta", getModelBetas(model))
+}

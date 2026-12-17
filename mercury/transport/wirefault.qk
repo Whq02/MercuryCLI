@@ -40,6 +40,21 @@ function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
   return { kind: kind, message: `The provider answered HTTP ${code}: ${meaning}.`, retryMs: delay(retryAfter, nowMs) }
 }
 
+function said(body: string): string {
+  const value = wirecore.parse(body)
+  const error = wirecore.at(value, "error")
+  const message = error != null && error.kind == "string" ? error.string : wirecore.text(error, "message") + wirecore.text(value, "detail")
+  let shown: string[] = []
+  for (let i = 0; i < message.length && shown.length < SHOWN; i += 1) {
+    const c = message.charCodeAt(i)
+    if (c >= 32 && c != 127) {
+      shown.push(message[i])
+    }
+  }
+  const text = shown.join("").trim()
+  return text == "" ? "" : text.endsWith(".") ? text : `${text}.`
+}
+
 function transport(reason: string): dialog.Fault {
   if (reason == "cut_off") {
     return { kind: "cut_off", message: "The reply ended before the provider finished it.", retryMs: -1 }

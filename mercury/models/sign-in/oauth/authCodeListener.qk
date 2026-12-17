@@ -1,0 +1,182 @@
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+const MANUAL_CODE_ERROR = "That is not the full code: copy the complete authorization code (it contains a # separator)."
+
+type Listener = { fd: int, port: int }
+
+type Caught = { fd: int, code: string, state: string, manual: bool }
+
+function start(): Listener uses network, random {
+  let fd = -1
+  let port = 0
+  for (let tries = 0; tries < 16 && fd < 0; tries += 1) {
+    const pick = random.bytes(2)
+    port = 49152 + (pick[0] * 256 + pick[1]) % 16384
+    try {
+      fd = network.listen("localhost", port)
+    } catch (e: network.Taken | network.Untrusted) {
+    }
+  }
+  return { fd: fd, port: port }
+}
+
+function openBrowser(url: string): bool uses files, shell {
+  const system = files.system()
+  const command = system == "macos" ? `open '${url}'` : system == "windows" ? `start "" "${url}"` : `xdg-open '${url}' >/dev/null 2>&1`
+  try {
+    return shell.run(command, { timeout: 10000 }).code == 0
+  } catch {
+    return false
+  }
+}
+
+function waitForAuthorization(listener: int, state: string, path: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock {
+  const until = clock.now() + limitMs
+  let typing = pasting
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      screen.error(`No sign-in reply came in ${limitMs / 60000} minutes. Sign-in unchanged.`)
+      return null
+    }
+    if (typing && screen.ready()) {
+      const line = screen.readLine()
+      if (line == null) {
+        typing = false
+        continue
+      }
+      const pasted = parseManualAuthCode(line)
+      if (pasted == null) {
+        screen.error(MANUAL_CODE_ERROR)
+        continue
+      }
+      if (pasted.state != state) {
+        screen.error("This code is not for the sign-in Quicksilver is waiting for. Paste the code this sign-in's page shows.")
+        continue
+      }
+      return pasted
+    }
+    let fd = -1
+    try {
+      fd = network.accept(listener, typing && left > 250 ? 250 : left)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      screen.error("The sign-in listener closed. Sign-in unchanged.")
+      return null
+    }
+    const target = asked(fd)
+    const mark = target.indexOf("?")
+    if (mark < 0 || target.slice(0, mark) != path) {
+      answer(fd, 404, "Not found.")
+      continue
+    }
+    const fields = query(target.slice(mark + 1, target.length))
+    const said = fields.get("state")
+    if (said != null && said != state) {
+      answer(fd, 400, "This reply is not for the sign-in Quicksilver is waiting for.")
+      continue
+    }
+    const refused = fields.get("error")
+    if (refused != null) {
+      answer(fd, 200, `${provider} did not authorize Quicksilver. Return to the terminal.`)
+      screen.error(`${provider} refused the sign-in: ${visible(refused)}. Sign-in unchanged.`)
+      return null
+    }
+    const code = fields.get("code")
+    if (said == null || code == null || !plain(code)) {
+      answer(fd, 400, "This reply holds no code Quicksilver can use.")
+      continue
+    }
+    return { fd: fd, code: code, state: said, manual: false }
+  }
+}
+
+function parseManualAuthCode(raw: string): Caught | null {
+  const halves = raw.trim().split("#")
+  if (halves.length != 2 || !plain(halves[0]) || halves[1] == "") {
+    return null
+  }
+  return { fd: -1, code: halves[0], state: halves[1], manual: true }
+}
+
+function asked(fd: int): string uses network {
+  let got = ""
+  try {
+    while (got.indexOf("\r\n") < 0 && got.length < 16384) {
+      const part = network.receive(fd, 4096, 10000)
+      if (part.length == 0) {
+        break
+      }
+      got = got + String.fromCharCode(...part)
+    }
+  } catch (e: network.TimedOut | network.Closed) {
+    return ""
+  }
+  const line = got.split("\r\n")[0].split(" ")
+  return line.length == 3 && line[0] == "GET" ? line[1] : ""
+}
+
+function query(text: string): Map<string, string> {
+  let fields: Map<string, string> = new Map()
+  for (const pair of text.split("&")) {
+    const equal = pair.indexOf("=")
+    if (equal > 0) {
+      fields.set(pair.slice(0, equal), decoded(pair.slice(equal + 1, pair.length)))
+    }
+  }
+  return fields
+}
+
+function decoded(text: string): string {
+  let codes: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    const high = i + 2 < text.length ? hex(text.charCodeAt(i + 1)) : -1
+    const low = i + 2 < text.length ? hex(text.charCodeAt(i + 2)) : -1
+    if (c == 37 && high >= 0 && low >= 0) {
+      codes.push(high * 16 + low)
+      i += 3
+    } else {
+      codes.push(c == 43 ? 32 : c)
+      i += 1
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function hex(c: int): int {
+  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
+}
+
+function plain(code: string): bool {
+  for (let i = 0; i < code.length; i += 1) {
+    if (LETTERS.indexOf(code.charAt(i)) < 0 && code.charAt(i) != "." && code.charAt(i) != "~") {
+      return false
+    }
+  }
+  return code.length > 0 && code.length <= 512
+}
+
+function visible(text: string): string {
+  let codes: int[] = []
+  for (let i = 0; i < text.length && codes.length < 200; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c >= 32 && c <= 126) {
+      codes.push(c)
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function answer(fd: int, status: int, text: string) uses network {
+  if (fd < 0) {
+    return
+  }
+  const head = status == 200 ? "200 OK" : status == 404 ? "404 Not Found" : "400 Bad Request"
+  try {
+    network.send(fd, `HTTP/1.1 ${head}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${text.length}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n${text}`.bytes(), 10000)
+  } catch (e: network.TimedOut | network.Closed) {
+  }
+  network.close(fd)
+}

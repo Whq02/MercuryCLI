@@ -1,0 +1,58 @@
+type ExchangeFailed = { why: string }
+
+type Profile = { subscriptionType: string, rateLimitTier: string, email: string, accountUuid: string }
+
+function redirectUri(isManual: bool, port: int): string {
+  return isManual ? oauth.MANUAL_REDIRECT_URL : `http://localhost:${port}/callback`
+}
+
+function buildAuthUrl(isManual: bool, port: int, codeChallenge: string, state: string): string {
+  return `${oauth.SUBSCRIPTION_AUTHORIZE_URL}?${percent.query([["code", "true"], ["client_id", oauth.CLIENT_ID], ["response_type", "code"], ["redirect_uri", redirectUri(isManual, port)], ["scope", oauth.scopes()], ["code_challenge", codeChallenge], ["code_challenge_method", "S256"], ["state", state]])}`
+}
+
+function exchangeCodeForTokens(code: string, state: string, verifier: string, port: int, useManualRedirect: bool): oauthShapesTypes.OAuthTokenExchangeResponse uses network fails ExchangeFailed {
+  let body: string[] = ["{\"grant_type\":\"authorization_code\",\"code\":"]
+  json.quote(code, body)
+  body.push(",\"redirect_uri\":")
+  json.quote(redirectUri(useManualRedirect, port), body)
+  body.push(",\"client_id\":")
+  json.quote(oauth.CLIENT_ID, body)
+  body.push(",\"code_verifier\":")
+  json.quote(verifier, body)
+  body.push(",\"state\":")
+  json.quote(state, body)
+  body.push("}")
+  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", oauthRefresh.EXCHANGE_TIMEOUT_MS, "POST", oauth.TOKEN_URL, oauthRefresh.tokenHeaders(), body.join(""))
+  const status = r.status
+  const text = r.body
+  if (status == 0) {
+    fail ExchangeFailed { why: r.error }
+  }
+  if (status == 401) {
+    fail ExchangeFailed { why: "Authentication failed: the authorization code is invalid or expired" }
+  }
+  if (status != 200) {
+    fail ExchangeFailed { why: `Token exchange failed with status ${status}${oauthRefresh.said(text)}` }
+  }
+  const data: oauthShapesTypes.OAuthTokenExchangeResponse = json.parse(text) catch {
+    fail ExchangeFailed { why: "Token exchange returned no access token" }
+  }
+  if (data.access_token == "") {
+    fail ExchangeFailed { why: "Token exchange returned no access token" }
+  }
+  return data
+}
+
+function normalizeProfile(profile: oauthShapesTypes.OAuthProfileResponse): Profile {
+  const kind = profile.organization.organization_type ?? ""
+  const subscription = kind == "claude_max" ? "max" : kind == "claude_pro" ? "pro" : kind == "claude_enterprise" ? "enterprise" : kind == "claude_team" ? "team" : ""
+  return { subscriptionType: subscription, rateLimitTier: profile.organization.rate_limit_tier ?? "", email: profile.account.email, accountUuid: profile.account.uuid }
+}
+
+function fetchProfileInfo(accessToken: string): Profile | null uses network {
+  const profile = getOauthProfile.getOauthProfileFromOauthToken(accessToken)
+  if (profile == null) {
+    return null
+  }
+  return normalizeProfile(profile)
+}

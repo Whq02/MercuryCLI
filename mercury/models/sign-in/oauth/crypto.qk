@@ -1,0 +1,27 @@
+function base64url(bytes: int[]): string {
+  const plain = wirebase64.encode(bytes)
+  let codes: int[] = []
+  for (let i = 0; i < plain.length; i += 1) {
+    const c = plain.charCodeAt(i)
+    if (c == 43) {
+      codes.push(45)
+    } else if (c == 47) {
+      codes.push(95)
+    } else if (c != 61) {
+      codes.push(c)
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function generateCodeVerifier(): string uses random {
+  return base64url(random.bytes(32))
+}
+
+function generateCodeChallenge(verifier: string): string {
+  return base64url(shash256.digest(verifier.bytes()))
+}
+
+function generateState(): string uses random {
+  return base64url(random.bytes(32))
+}

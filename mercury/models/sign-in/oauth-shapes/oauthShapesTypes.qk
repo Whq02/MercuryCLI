@@ -1,0 +1,29 @@
+type OAuthTokenAccount = { uuid: string, email_address: string }
+
+type OAuthTokenOrganization = { uuid: string }
+
+type OAuthTokenExchangeResponse = {
+  access_token: string,
+  refresh_token?: string,
+  expires_in: int,
+  scope?: string,
+  account?: OAuthTokenAccount,
+  organization?: OAuthTokenOrganization
+}
+
+type OAuthProfileAccount = { uuid: string, email: string, display_name?: string }
+
+type OAuthProfileOrganization = { uuid: string, organization_type?: string, rate_limit_tier?: string, billing_type?: string }
+
+type OAuthProfileResponse = { account: OAuthProfileAccount, organization: OAuthProfileOrganization }
+
+type OAuthTokens = {
+  accessToken: string,
+  refreshToken: string,
+  expiresAt: int,
+  scopes: string[],
+  subscriptionType: string,
+  rateLimitTier: string,
+  email: string,
+  accountUuid: string
+}

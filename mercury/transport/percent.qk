@@ -16,3 +16,26 @@ function encode(part: string): string {
   if (start < part.length) out.push(part.slice(start))
   return out.join("")
 }
+
+function form(value: string): string {
+  let out: string[] = []
+  let start = 0
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i)
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 42 || c == 45 || c == 46 || c == 95)) {
+      if (i > start) out.push(value.slice(start, i))
+      out.push(c == 32 ? "+" : ESCAPED.slice(c * 3, c * 3 + 3))
+      start = i + 1
+    }
+  }
+  if (start < value.length) out.push(value.slice(start))
+  return out.join("")
+}
+
+function query(pairs: string[][]): string {
+  let out: string[] = []
+  for (const pair of pairs) {
+    out.push(`${form(pair[0])}=${form(pair[1])}`)
+  }
+  return out.join("&")
+}

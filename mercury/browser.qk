@@ -1,11 +1,12 @@
-type Caught = { fd: int, code: string }
-
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
-door function signIn(name: string): int uses screen, network, random, clock, secrets {
+door function signIn(name: string): int uses files, screen, shell, network, random, clock, secrets {
   const id = signin.identify(name)
   if (id == null) {
     return 2
+  }
+  if (id == "anthropic") {
+    return oauthIndex.signIn()
   }
   if (id != "openrouter") {
     screen.error(`${provider.loginName(id)} signs in with a key: quicksilver login ${provider.loginName(id)}.`)
@@ -13,24 +14,15 @@ door function signIn(name: string): int uses screen, network, random, clock, sec
   }
   const verifier = word(random.bytes(64))
   const state = word(random.bytes(32))
-  let listener = -1
-  let port = 0
-  for (let tries = 0; tries < 16 && listener < 0; tries += 1) {
-    const pick = random.bytes(2)
-    port = 49152 + (pick[0] * 256 + pick[1]) % 16384
-    try {
-      listener = network.listen("127.0.0.1", port)
-    } catch (e: network.Taken | network.Untrusted) {
-    }
-  }
-  if (listener < 0) {
+  const listener = authCodeListener.start()
+  if (listener.fd < 0) {
     screen.error("No free port on 127.0.0.1 for the sign-in reply. Sign-in unchanged.")
     return 1
   }
   screen.error("Open this page on this computer to sign in to OpenRouter. Quicksilver waits 5 minutes for the reply.")
-  screen.error(`https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A${port}%2Fcallback&code_challenge=${challenge(verifier)}&code_challenge_method=S256&state=${state}&key_label=Quicksilver`)
-  const got = wait(listener, state)
-  network.close(listener)
+  screen.error(`https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A${listener.port}%2Fcallback&code_challenge=${crypto.generateCodeChallenge(verifier)}&code_challenge_method=S256&state=${state}&key_label=Quicksilver`)
+  const got = authCodeListener.waitForAuthorization(listener.fd, state, "/callback", 300000, "OpenRouter", false)
+  network.close(listener.fd)
   if (got == null) {
     return 1
   }
@@ -54,7 +46,7 @@ door function signIn(name: string): int uses screen, network, random, clock, sec
 }
 
 function failed(fd: int, why: string): int uses screen, network {
-  answer(fd, 200, `Sign-in failed. ${why} Return to the terminal.`)
+  authCodeListener.answer(fd, 200, `Sign-in failed. ${why} Return to the terminal.`)
   screen.error(`${why} Sign-in unchanged.`)
   return 1
 }
@@ -65,7 +57,7 @@ door function complete(fd: int, body: string): int uses screen, network, secrets
     return failed(fd, "OpenRouter's reply held no key Quicksilver can save.")
   }
   const result = signin.store("openrouter", minted)
-  answer(fd, 200, result == 0 ? "Signed in to OpenRouter. Return to the terminal." : "Sign-in was not saved. Return to the terminal.")
+  authCodeListener.answer(fd, 200, result == 0 ? "Signed in to OpenRouter. Return to the terminal." : "Sign-in was not saved. Return to the terminal.")
   return result
 }
 
@@ -73,22 +65,6 @@ function word(bytes: int[]): string {
   let codes: int[] = []
   for (const b of bytes) {
     codes.push(LETTERS.charCodeAt(b & 63))
-  }
-  return String.fromCharCode(...codes)
-}
-
-function challenge(verifier: string): string {
-  const plain = wirebase64.encode(shash256.digest(verifier.bytes()))
-  let codes: int[] = []
-  for (let i = 0; i < plain.length; i += 1) {
-    const c = plain.charCodeAt(i)
-    if (c == 43) {
-      codes.push(45)
-    } else if (c == 47) {
-      codes.push(95)
-    } else if (c != 61) {
-      codes.push(c)
-    }
   }
   return String.fromCharCode(...codes)
 }
@@ -109,111 +85,3 @@ function key(body: string): string | null {
   }
 }
 
-function wait(listener: int, state: string): Caught | null uses screen, network, clock {
-  const until = clock.now() + 300000
-  while (true) {
-    const left = until - clock.now()
-    if (left <= 0) {
-      screen.error("No sign-in reply came in 5 minutes. Sign-in unchanged.")
-      return null
-    }
-    let fd = -1
-    try {
-      fd = network.accept(listener, left)
-    } catch (e: network.TimedOut | network.Closed) {
-      screen.error("No sign-in reply came in 5 minutes. Sign-in unchanged.")
-      return null
-    }
-    const target = asked(fd)
-    const mark = target.indexOf("?")
-    if (mark < 0 || target.slice(0, mark) != "/callback") {
-      answer(fd, 404, "Not found.")
-      continue
-    }
-    const fields = query(target.slice(mark + 1, target.length))
-    const said = fields.get("state")
-    if (said != null && said != state) {
-      answer(fd, 400, "This reply is not for the sign-in Quicksilver is waiting for.")
-      continue
-    }
-    if (fields.get("error") != null) {
-      answer(fd, 200, "OpenRouter did not authorize Quicksilver. Return to the terminal.")
-      screen.error("OpenRouter did not authorize the sign-in. Sign-in unchanged.")
-      return null
-    }
-    const code = fields.get("code")
-    if (said == null || code == null || !plain(code)) {
-      answer(fd, 400, "This reply holds no code Quicksilver can use.")
-      continue
-    }
-    return { fd: fd, code: code }
-  }
-}
-
-function asked(fd: int): string uses network {
-  let got = ""
-  try {
-    while (got.indexOf("\r\n") < 0 && got.length < 16384) {
-      const part = network.receive(fd, 4096, 10000)
-      if (part.length == 0) {
-        break
-      }
-      got = got + String.fromCharCode(...part)
-    }
-  } catch (e: network.TimedOut | network.Closed) {
-    return ""
-  }
-  const line = got.split("\r\n")[0].split(" ")
-  return line.length == 3 && line[0] == "GET" ? line[1] : ""
-}
-
-function query(text: string): Map<string, string> {
-  let fields: Map<string, string> = new Map()
-  for (const pair of text.split("&")) {
-    const equal = pair.indexOf("=")
-    if (equal > 0) {
-      fields.set(pair.slice(0, equal), decoded(pair.slice(equal + 1, pair.length)))
-    }
-  }
-  return fields
-}
-
-function decoded(text: string): string {
-  let codes: int[] = []
-  let i = 0
-  while (i < text.length) {
-    const c = text.charCodeAt(i)
-    const high = i + 2 < text.length ? hex(text.charCodeAt(i + 1)) : -1
-    const low = i + 2 < text.length ? hex(text.charCodeAt(i + 2)) : -1
-    if (c == 37 && high >= 0 && low >= 0) {
-      codes.push(high * 16 + low)
-      i += 3
-    } else {
-      codes.push(c)
-      i += 1
-    }
-  }
-  return String.fromCharCode(...codes)
-}
-
-function hex(c: int): int {
-  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
-}
-
-function plain(code: string): bool {
-  for (let i = 0; i < code.length; i += 1) {
-    if (LETTERS.indexOf(code.charAt(i)) < 0 && code.charAt(i) != "." && code.charAt(i) != "~") {
-      return false
-    }
-  }
-  return code.length > 0 && code.length <= 512
-}
-
-function answer(fd: int, status: int, text: string) uses network {
-  const head = status == 200 ? "200 OK" : status == 404 ? "404 Not Found" : "400 Bad Request"
-  try {
-    network.send(fd, `HTTP/1.1 ${head}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${text.length}\r\nconnection: close\r\n\r\n${text}`.bytes(), 10000)
-  } catch (e: network.TimedOut | network.Closed) {
-  }
-  network.close(fd)
-}

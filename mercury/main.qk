@@ -128,8 +128,8 @@ function help(): int uses screen {
   screen.print("Omit WIRE to use a registered model's protocol on loopback.")
   screen.print("--login NAME prompts before the first request and saves after a successful reply. For chat, NAME must match the model's provider.")
   screen.print("For local, --login saves the named sign-in separately. No key is sent to loopback.")
-  screen.print("login lists sign-ins, hosts and key sources. login NAME saves a key. logout NAME removes the saved sign-in.")
-  screen.print("login openrouter --browser prints the link to sign in on OpenRouter's own page.")
+  screen.print("login lists sign-ins, hosts and key sources. login NAME saves a key; login anthropic offers your Claude subscription or an API key. logout NAME removes the saved sign-in.")
+  screen.print("login anthropic --browser signs in to your Claude subscription on Claude's own page. login openrouter --browser prints the link to sign in on OpenRouter's own page.")
   screen.print("--say TEXT sends one message and exits after the reply. Use a project folder and keep RECORD outside it.")
   screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
   screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
@@ -179,7 +179,7 @@ function signIn(args: string[]): int uses files, shell, screen, network, clock, 
   if (!enroll()) {
     return 1
   }
-  return args.length == 3 ? browser.signIn(args[1]) : signin.save(args[1])
+  return args.length == 3 ? browser.signIn(args[1]) : signin.choose(args[1])
 }
 
 function talk(args: string[], remote: bool, request: Launch): int uses files, shell, screen, network, clock, random, secrets {
@@ -228,6 +228,7 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   const setting = `${asking ? "--ask " : ""}${args[0]} ${args.slice(2, args.length).join(" ")}`
   const message = request.message
   if (message != null) {
+    requestHeaders.setEntrypoint("headless")
     if (name != null) {
       screen.planHidden(signin.notice())
     }
