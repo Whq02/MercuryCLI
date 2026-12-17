@@ -1,0 +1,235 @@
+type RawWindow = { utilization: float, resets_at: float, source?: usageFreshness.UsageFeed, observedAtMs?: int }
+
+type AnthropicMoney = { amount: float, currency: string, exponent: int }
+
+type AnthropicExtraUsageRecord = {
+  stated: bool,
+  enabled: bool,
+  used?: AnthropicMoney,
+  limit?: AnthropicMoney,
+  balance?: AnthropicMoney,
+  utilizationPct?: float,
+  disabledReason?: string,
+  limitReached?: bool,
+  period?: "month",
+  source: usageFreshness.UsageFeed,
+  observedAtMs: int
+}
+
+const WEEKLY_POOL_CLAIMS = ["seven_day_fable", "seven_day_opus", "seven_day_sonnet"]
+
+const WINDOW_CLAIMS = ["five_hour", "seven_day", "seven_day_fable", "seven_day_opus", "seven_day_sonnet"]
+
+let rawUtilization: Map<string, RawWindow> = new Map()
+let windowsAtMs = -1
+let endpointExtraUsage: AnthropicExtraUsageRecord | null = null
+
+function getRateLimitDisplayName(claim: string): string {
+  switch (claim) {
+    case "five_hour":
+      return "session limit"
+    case "seven_day":
+      return "weekly limit"
+    case "seven_day_opus":
+      return "Opus limit"
+    case "seven_day_sonnet":
+      return "Sonnet limit"
+    case "seven_day_fable":
+      return "Fable limit"
+    case "overage":
+      return "extra usage limit"
+  }
+  return claim
+}
+
+function weeklyPoolClaimForModel(model: string): string | null {
+  const id = model.toLowerCase()
+  if (id.includes("fable") || id.includes("mythos")) {
+    return "seven_day_fable"
+  }
+  if (id.includes("opus")) {
+    return "seven_day_opus"
+  }
+  if (id.includes("sonnet")) {
+    return "seven_day_sonnet"
+  }
+  return null
+}
+
+function finite(f: float): bool {
+  return !Number.isNaN(f) && !Number.isNaN(f - f)
+}
+
+function finiteNumber(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const whole: float = value.int
+    return whole
+  }
+  if (value.kind == "decimal") {
+    const read = parseFloat(value.literal)
+    return finite(read) ? read : null
+  }
+  return null
+}
+
+function wordOf(value: json.Value): string | null {
+  if (value == null || value.kind != "string") {
+    return null
+  }
+  const word = value.string.trim()
+  return word == "" ? null : word
+}
+
+function truth(value: json.Value): bool {
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function moneyOf(value: json.Value): AnthropicMoney | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const amount = finiteNumber(wirecore.at(value, "amount_minor"))
+  const exponent = finiteNumber(wirecore.at(value, "exponent"))
+  const currency = wirecore.text(value, "currency")
+  if (amount == null || exponent == null || currency == "") {
+    return null
+  }
+  return { amount, currency, exponent: Math.round(exponent) }
+}
+
+function decodeAnthropicExtraUsage(body: json.Value, observedAtMs: int): AnthropicExtraUsageRecord {
+  const extra = wirecore.at(body, "extra_usage")
+  const spend = wirecore.at(body, "spend")
+  const balance = moneyOf(wirecore.at(spend, "balance"))
+  if (extra != null && extra.kind == "map") {
+    const currency = wordOf(wirecore.at(extra, "currency"))
+    const spent = moneyOf(wirecore.at(spend, "used"))
+    const places = finiteNumber(wirecore.at(extra, "decimal_places"))
+    const exponent = places != null ? Math.round(places) : spent != null ? spent.exponent : 2
+    const usedCredits = finiteNumber(wirecore.at(extra, "used_credits"))
+    const monthly = finiteNumber(wirecore.at(extra, "monthly_limit"))
+    const limited = monthly != null && currency != null
+    return {
+      stated: true,
+      enabled: truth(wirecore.at(extra, "is_enabled")),
+      used: usedCredits == null || currency == null ? null : { amount: usedCredits, currency, exponent },
+      limit: monthly == null || currency == null ? null : { amount: monthly, currency, exponent },
+      balance,
+      utilizationPct: finiteNumber(wirecore.at(extra, "utilization")),
+      disabledReason: wordOf(wirecore.at(extra, "disabled_reason")),
+      limitReached: truth(wirecore.at(extra, "spend_limit_reached")) ? true : null,
+      period: limited ? "month" : null,
+      source: "endpoint",
+      observedAtMs
+    }
+  }
+  if (spend != null && spend.kind == "map") {
+    return {
+      stated: true,
+      enabled: truth(wirecore.at(spend, "enabled")),
+      used: moneyOf(wirecore.at(spend, "used")),
+      limit: moneyOf(wirecore.at(spend, "limit")),
+      balance,
+      utilizationPct: finiteNumber(wirecore.at(spend, "percent")),
+      disabledReason: wordOf(wirecore.at(spend, "disabled_reason")),
+      source: "endpoint",
+      observedAtMs
+    }
+  }
+  return { stated: false, enabled: false, source: "endpoint", observedAtMs }
+}
+
+function endpointWindow(utilization: float | null, resets: string | null): RawWindow | null {
+  if (utilization == null || resets == null) {
+    return null
+  }
+  const at = dates.parse(resets) catch {
+    return null
+  }
+  const ms: float = at
+  if (utilization < 0.0 || at < 0) {
+    return null
+  }
+  return { utilization: utilization / 100, resets_at: ms / 1000 }
+}
+
+function normalizeEndpointWindow(w: json.Value): RawWindow | null {
+  if (w == null || w.kind != "map") {
+    return null
+  }
+  return endpointWindow(finiteNumber(wirecore.at(w, "utilization")), wordOf(wirecore.at(w, "resets_at")))
+}
+
+function scopedWeeklyPools(limits: json.Value): Map<string, RawWindow> {
+  let pools: Map<string, RawWindow> = new Map()
+  if (limits == null || limits.kind != "list") {
+    return pools
+  }
+  for (const row of limits.list) {
+    const name = wordOf(wirecore.at(wirecore.at(wirecore.at(row, "scope"), "model"), "display_name"))
+    if (wirecore.text(row, "kind") != "weekly_scoped" || name == null) {
+      continue
+    }
+    const claim = weeklyPoolClaimForModel(name)
+    if (claim == null || pools.has(claim)) {
+      continue
+    }
+    const window = endpointWindow(finiteNumber(wirecore.at(row, "percent")), wordOf(wirecore.at(row, "resets_at")))
+    if (window != null) {
+      pools.set(claim, window)
+    }
+  }
+  return pools
+}
+
+function unstated(w: json.Value): bool {
+  return w == null || (w.kind == "map" && wirecore.at(w, "utilization") == null && wirecore.at(w, "resets_at") == null)
+}
+
+door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool {
+  const u = wirecore.parse(text)
+  if (u == null || u.kind != "map") {
+    return false
+  }
+  if (endpointExtraUsage != null && observedAtMs <= endpointExtraUsage.observedAtMs) {
+    return false
+  }
+  let next: Map<string, RawWindow> = new Map()
+  const scoped = scopedWeeklyPools(wirecore.at(u, "limits"))
+  for (const claim of WINDOW_CLAIMS) {
+    let window = normalizeEndpointWindow(wirecore.at(u, claim))
+    if (window == null) {
+      window = scoped.get(claim)
+    }
+    if (window != null) {
+      next.set(claim, { ...window, source: "endpoint", observedAtMs })
+    } else if (!unstated(wirecore.at(u, claim))) {
+      return false
+    }
+  }
+  rawUtilization = next
+  windowsAtMs = observedAtMs
+  endpointExtraUsage = decodeAnthropicExtraUsage(u, observedAtMs)
+  return true
+}
+
+door function resetLimitsForCredentialSwitch() {
+  rawUtilization = new Map()
+  windowsAtMs = -1
+  endpointExtraUsage = null
+}
+
+door function getRawUtilization(): Map<string, RawWindow> {
+  return rawUtilization
+}
+
+door function getEndpointExtraUsage(): AnthropicExtraUsageRecord | null {
+  return endpointExtraUsage
+}
+
+door function anthropicWindowsRead(): bool {
+  return windowsAtMs >= 0 || rawUtilization.size > 0
+}

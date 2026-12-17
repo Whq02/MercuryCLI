@@ -3,6 +3,7 @@ const NAP = 20
 const TICK = 16
 const HELD = 30
 const IDLE = 250
+const METER = 1000
 const PASTE = 1048576
 const NOTICE = 4000
 
@@ -358,6 +359,7 @@ function commanded(mut chatting: Chatting, line: string): processSlashCommand.An
 function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
   dressed(fresh(chatting, allowCommands), clock.now())
   watch()
+  follow()
   while (true) {
     const act = await spawn asked()
     const ran = act.kind == "close" ? "close" : commanded(chatting, act.text)
@@ -376,6 +378,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       return 70
     }
     settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    anthropicUsageState.want("open")
   }
 }
 
@@ -477,6 +480,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.history = conversation.history(record)
+  state.sent = conversation.sent(record)
   state.usage = providerUsage.activeSourceUsage(selector)
   return state
 }
@@ -567,6 +571,34 @@ door function capture(word: string, now: int): bool uses screen {
 
 door function watch(): int uses screen, clock {
   return jobs.kept(spawn looking())
+}
+
+door function follow(): int uses screen, network, clock, secrets {
+  return jobs.kept(spawn metering())
+}
+
+function metering(): int uses screen, network, clock, secrets {
+  let model = metered(null, clock.now())
+  while (model != null) {
+    const reason = anthropicUsageState.claimed()
+    if (reason != null && providerUsage.refreshProviderUsage(model, reason)) {
+      metered(providerUsage.activeSourceUsage(model), clock.now())
+    }
+    clock.sleep(METER)
+    model = metered(null, clock.now())
+  }
+  return 0
+}
+
+door function metered(usage: providerUsage.ActiveSourceUsage | null, now: int): string | null uses screen {
+  if (app == null) {
+    return null
+  }
+  if (usage != null) {
+    app.state.usage = usage
+    paint(app, now)
+  }
+  return app.state.model
 }
 
 door function pass(bytes: string | null, now: int): int uses screen {
@@ -683,6 +715,7 @@ door function finished(result: dialog.Part) {
 door function began(line: string, now: int) {
   if (app != null) {
     app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
+    app.state.sent.push(line)
     app.state.live = streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true

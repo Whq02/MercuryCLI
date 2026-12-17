@@ -151,7 +151,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     availRows: height,
     activity: state.busy ? "active" : "calm",
     crew: state.crew,
-    lastSentPrompt: promptsPanelRows.lastPromptText(state.history),
+    lastSentPrompt: promptsPanelRows.lastPromptText(state.sent),
     filesOff: false,
     filesFolder: state.folder,
     missionCondition: null,

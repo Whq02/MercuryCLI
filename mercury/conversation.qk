@@ -254,6 +254,24 @@ function history(record: string): dialog.Turn[] uses files {
   return past.history
 }
 
+function sent(record: string): string[] uses files {
+  const text = files.notes(record) catch {
+    return []
+  }
+  let lines: string[] = []
+  for (const each of (text ?? "").split("\n")) {
+    if (each != "") {
+      const note: Note = json.parse(each) catch {
+        return lines
+      }
+      if (note.kind == "begin") {
+        lines.push(note.line)
+      }
+    }
+  }
+  return lines
+}
+
 function recall(before: string): Past fails json.BadJson | json.Mismatch {
   let past: Past = { history: [], user: 0, model: 0 }
   for (const text of before.split("\n")) {
