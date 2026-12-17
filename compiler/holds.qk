@@ -1,0 +1,59 @@
+const MADE = 1
+const KEPT = 2
+const STORE = 3
+const PUT = 4
+const GAIN = "rt_share.mark"
+
+function tag(kind: int): int {
+  return opcode.HOLD | kind << 32
+}
+
+function made(mut p: schema.Piece) {
+  p.ops.push(tag(MADE))
+}
+
+function taken(mut p: schema.Piece) {
+  const last = p.ops.length - 1
+  if (last >= 0 && p.ops[last] == tag(MADE)) {
+    p.ops.pop()
+  } else {
+    p.ops.push(tag(KEPT))
+  }
+}
+
+function keep(t: schema.Tree, mut p: schema.Piece, id: int) {
+  fresh.mark(t, p, id)
+}
+
+function held(mut p: schema.Piece) {
+  ilist.call(p, GAIN, 1)
+  made(p)
+}
+
+function store(mut p: schema.Piece, slot: int) {
+  p.ops.push(tag(STORE))
+  ilist.save(p, slot)
+}
+
+function put(mut p: schema.Piece) {
+  p.ops.push(tag(PUT))
+  ilist.put(p)
+}
+
+function lower(mut functions: schema.Piece[]) {
+  for (let i = 0; i < functions.length; i += 1) {
+    let tagged = false
+    for (const word of functions[i].ops) {
+      tagged = tagged || (word & 127) == opcode.HOLD
+    }
+    if (tagged) {
+      let ops: int[] = []
+      for (const word of functions[i].ops) {
+        if ((word & 127) != opcode.HOLD) {
+          ops.push(word)
+        }
+      }
+      functions[i].ops = ops
+    }
+  }
+}

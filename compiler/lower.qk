@@ -58,6 +58,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       functions[i].ops = ops
     }
   }
+  holds.lower(functions)
   doorwrap.lower(t, b, functions)
   const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
