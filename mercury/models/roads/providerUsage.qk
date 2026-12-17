@@ -82,6 +82,225 @@ function absent(provider: string): ActiveSourceUsage {
   return { provider, sourceKind: "none", label: `${title} usage`, identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: `not connected \u{2014} /logins connects ${title}` }
 }
 
+const EXTRA_USAGE_OFF_WORDS = "extra usage off"
+
+const EXTRA_USAGE_UNSTATED_WORDS = "not stated by the endpoint"
+
+const EXTRA_USAGE_NO_FIGURE_WORDS = "extra usage on \u{2014} the endpoint states no figure"
+
+const CARRY_NOTHING_TAIL = "nothing carries requests until the reset"
+
+function poolLabel(claim: string): string {
+  switch (claim) {
+    case "seven_day_fable":
+      return "Fable"
+    case "seven_day_opus":
+      return "Opus"
+    case "seven_day_sonnet":
+      return "Sonnet"
+  }
+  return claim
+}
+
+function anthropicWindowViews(raw: Map<string, anthropicLimits.RawWindow>): UsageWindowView[] {
+  const read = quota.quotaWindows(raw)
+  let views: UsageWindowView[] = []
+  for (const w of [read.fiveHour, read.sevenDay]) {
+    if (w.state == "live") {
+      views.push({ key: w.key, label: w.key, state: "live", usedPct: w.usedPct, resetsAtMs: w.resetsAtMs, observedAtMs: w.observedAtMs, source: w.source, freshForMs: w.source == null ? null : usageFreshness.usageStaleAfterMs() })
+    }
+  }
+  return views
+}
+
+function anthropicPoolWindowViews(raw: Map<string, anthropicLimits.RawWindow>): UsageWindowView[] {
+  let views: UsageWindowView[] = []
+  for (const claim of anthropicLimits.WEEKLY_POOL_CLAIMS) {
+    const pool = raw.get(claim)
+    if (pool != null && anthropicLimits.finite(pool.utilization) && anthropicLimits.finite(pool.resets_at)) {
+      views.push({
+        key: claim,
+        label: poolLabel(claim),
+        state: "live",
+        usedPct: pool.utilization * 100,
+        resetsAtMs: Math.round(pool.resets_at * 1000),
+        observedAtMs: pool.observedAtMs,
+        source: pool.source,
+        freshForMs: pool.source == null ? null : usageFreshness.usageStaleAfterMs()
+      })
+    }
+  }
+  return views
+}
+
+function moneyFigure(m: anthropicLimits.AnthropicMoney): string {
+  const scale: float = 10 ** m.exponent
+  return spendSpelling.fixed(m.amount / scale, max(0, min(6, m.exponent)))
+}
+
+function moneyShort(m: anthropicLimits.AnthropicMoney): string {
+  let figure = moneyFigure(m)
+  if (!figure.includes(".")) {
+    return figure
+  }
+  while (figure.endsWith("0")) {
+    figure = figure.slice(0, figure.length - 1)
+  }
+  return figure.endsWith(".") ? figure.slice(0, figure.length - 1) : figure
+}
+
+function moneyWords(m: anthropicLimits.AnthropicMoney): string {
+  return `${m.currency} ${moneyFigure(m)}`
+}
+
+type Figure = { display: string, compact: string }
+
+function extraUsageFigure(record: anthropicLimits.AnthropicExtraUsageRecord, used: anthropicLimits.AnthropicMoney): Figure {
+  const cap = record.limit
+  const period = record.period == "month" ? " this month" : ""
+  if (cap != null) {
+    return { display: `${moneyWords(used)} of ${moneyFigure(cap)}${period}`, compact: `${moneyFigure(used)}/${moneyShort(cap)}` }
+  }
+  return { display: `${moneyWords(used)}${period}`, compact: moneyFigure(used) }
+}
+
+function extraUsageDisabledWords(reason: string | null): string {
+  if (reason == "org_level_disabled_until") {
+    return "Extra usage is temporarily disabled by your organisation"
+  }
+  if (reason == "out_of_credits") {
+    return "Extra usage is out of credits"
+  }
+  return reason != null && reason != "" ? "Extra usage is disabled" : EXTRA_USAGE_OFF_WORDS
+}
+
+function anthropicExtraUsageCredits(record: anthropicLimits.AnthropicExtraUsageRecord | null): UsageCreditsView {
+  if (record == null) {
+    return { state: "unreported", reason: EXTRA_USAGE_NOT_READ_WORDS, compact: "not read yet" }
+  }
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  if (!record.stated) {
+    return { state: "unreported", reason: EXTRA_USAGE_UNSTATED_WORDS, compact: "not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (!record.enabled) {
+    const off = record.disabledReason
+    const reason = off == "org_level_disabled_until"
+      ? "Extra usage is temporarily disabled by your organisation. Included plan usage continues within its limits."
+      : off != null && off != "" ? `${extraUsageDisabledWords(off)}.` : EXTRA_USAGE_OFF_WORDS
+    return { state: "unreported", reason, compact: "extra off", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const used = record.used
+  if (used == null) {
+    return { state: "unreported", reason: EXTRA_USAGE_NO_FIGURE_WORDS, compact: "not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const figure = extraUsageFigure(record, used)
+  const balance = record.balance
+  const reached = record.limitReached ? " \u{b7} limit reached" : ""
+  const held = balance != null ? ` \u{b7} balance ${moneyWords(balance)}` : ""
+  return { state: "reported", display: `extra usage ${figure.display}${reached}${held}`, compact: `extra ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+}
+
+function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRecord | null): UsageCarryView {
+  if (record == null) {
+    return { state: "unstated", display: `extra usage ${EXTRA_USAGE_NOT_READ_WORDS}`, compact: "extra usage not read yet" }
+  }
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  if (record.stated && record.enabled && record.limitReached) {
+    return { state: "nothing", display: `extra usage limit reached \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage limit reached", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (!record.stated) {
+    return { state: "unstated", display: `extra usage ${EXTRA_USAGE_UNSTATED_WORDS}`, compact: "extra usage not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (!record.enabled) {
+    return { state: "nothing", display: `${extraUsageDisabledWords(record.disabledReason)} \u{2014} ${CARRY_NOTHING_TAIL}`, compact: EXTRA_USAGE_OFF_WORDS, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const used = record.used
+  if (used == null) {
+    return { state: "carries", display: "on extra usage \u{2014} the endpoint states no figure", compact: "on extra usage", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  const figure = extraUsageFigure(record, used)
+  return { state: "carries", display: `on extra usage \u{b7} ${figure.display}`, compact: `on extra usage ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+}
+
+function worstLiveWindow(windows: UsageWindowView[]): UsageWindowView | null {
+  let worst: UsageWindowView | null = null
+  let most = -1.0
+  for (const w of windows) {
+    const used = w.usedPct
+    if (w.state == "live" && used != null && anthropicLimits.finite(used) && (worst == null || used > most)) {
+      worst = w
+      most = used
+    }
+  }
+  return worst
+}
+
+function anthropicClaimOf(view: UsageWindowView): string {
+  if (view.key == "5h") {
+    return "five_hour"
+  }
+  if (view.key == "7d") {
+    return "seven_day"
+  }
+  return view.key
+}
+
+function rateLimitWindowName(claim: string): string {
+  switch (claim) {
+    case "overage":
+      return "extra usage"
+    case "seven_day_opus":
+      return "Opus limit"
+    case "seven_day_fable":
+      return "Fable limit"
+    case "seven_day_sonnet":
+      return "Sonnet limit"
+    case "seven_day":
+      return "weekly limit"
+    case "five_hour":
+      return "session limit"
+  }
+  return "usage limit"
+}
+
+function usageWindowWord(view: UsageWindowView): string {
+  if (view.key == "cap" || view.label == "cap") {
+    return "credit cap"
+  }
+  if (view.label == "quota") {
+    return "quota"
+  }
+  if (view.label == "wk") {
+    return "weekly window"
+  }
+  if (view.label == "win") {
+    return "usage window"
+  }
+  return `${view.label} window`
+}
+
+function bindingWindowOf(view: ActiveSourceUsage, model: string): UsageBindingView | null {
+  const firstParty = view.provider == "anthropic" && view.shape == "subscription-windows"
+  let applicable = view.windows.slice()
+  if (firstParty) {
+    const claim = anthropicLimits.weeklyPoolClaimForModel(model)
+    for (const pool of view.pools) {
+      if (pool.key == claim) {
+        applicable.push(pool)
+      }
+    }
+  }
+  const worst = worstLiveWindow(applicable)
+  if (worst == null) {
+    return null
+  }
+  if (firstParty) {
+    const claim = anthropicClaimOf(worst)
+    return { window: worst, claim, windowName: rateLimitWindowName(claim) }
+  }
+  return { window: worst, windowName: usageWindowWord(worst) }
+}
+
 door function keyed(account: string): bool uses secrets {
   try {
     const name = modelaccess.variable(account)
@@ -89,6 +308,29 @@ door function keyed(account: string): bool uses secrets {
   } catch {
     return false
   }
+}
+
+function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
+  const raw = anthropicLimits.getRawUtilization()
+  const windows = anthropicWindowViews(raw)
+  const pools = anthropicPoolWindowViews(raw)
+  const record = anthropicLimits.getEndpointExtraUsage()
+  const email = anthropicUsageState.anthropicAccountEmail()
+  const view: ActiveSourceUsage = {
+    provider: "anthropic",
+    sourceKind: "subscription-oauth",
+    label: "Anthropic usage",
+    identity: email == "" ? "Claude subscription" : email,
+    shape: "subscription-windows",
+    windows,
+    pools,
+    credits: anthropicExtraUsageCredits(record),
+    carry: anthropicExtraUsageCarry(record),
+    spend: noSpend(),
+    readerNoteCompact: anthropicUsageState.anthropicUsageReaderNote(0, true),
+    absence: windows.length == 0 && pools.length == 0 && anthropicLimits.anthropicWindowsRead() ? usageFreshness.NO_WINDOWS_STATED : null
+  }
+  return { ...view, binding: bindingWindowOf(view, model) }
 }
 
 door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
@@ -99,19 +341,7 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
   const provider = target.family
   const title = routeLaw.providerDisplayName(provider)
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
-    return {
-      provider,
-      sourceKind: "subscription-oauth",
-      label: "Anthropic usage",
-      identity: "Claude subscription",
-      shape: "subscription-windows",
-      windows: [],
-      pools: [],
-      credits: { state: "unreported", reason: EXTRA_USAGE_NOT_READ_WORDS, compact: "not read yet" },
-      carry: { state: "unstated", display: `extra usage ${EXTRA_USAGE_NOT_READ_WORDS}`, compact: "extra usage not read yet" },
-      spend: noSpend(),
-      absence: usageFreshness.NO_USAGE_READ_WORDS
-    }
+    return anthropicSubscriptionUsage(target.model)
   }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
@@ -132,6 +362,14 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
     spend: noSpend(),
     absence: API_KEY_USAGE_ABSENCE_NOTE
   }
+}
+
+function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses network, secrets, clock {
+  const target = route.pick(model)
+  if (target == null || target.family != "anthropic") {
+    return false
+  }
+  return anthropicUsageState.refreshAnthropicUsage(reason)
 }
 
 function windowFacts(w: UsageWindowView): usageFreshness.UsageFreshnessFacts {

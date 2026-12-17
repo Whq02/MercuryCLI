@@ -1,3 +1,18 @@
+type QuotaWindow = { key: "5h" | "7d", usedPct: float | null, resetsAtMs: int | null, state: cockpitTypes.SnapshotState, source?: usageFreshness.UsageFeed, observedAtMs?: int }
+
+type QuotaWindows = { fiveHour: QuotaWindow, sevenDay: QuotaWindow }
+
+function normalizeWindow(key: "5h" | "7d", raw: anthropicLimits.RawWindow | null): QuotaWindow {
+  if (raw == null || !anthropicLimits.finite(raw.utilization) || !anthropicLimits.finite(raw.resets_at)) {
+    return { key, usedPct: null, resetsAtMs: null, state: "unavailable" }
+  }
+  return { key, usedPct: raw.utilization * 100, resetsAtMs: Math.round(raw.resets_at * 1000), state: "live", source: raw.source, observedAtMs: raw.observedAtMs }
+}
+
+function quotaWindows(raw: Map<string, anthropicLimits.RawWindow>): QuotaWindows {
+  return { fiveHour: normalizeWindow("5h", raw.get("five_hour")), sevenDay: normalizeWindow("7d", raw.get("seven_day")) }
+}
+
 function formatCountdownCoarse(deltaMs: int): string {
   if (deltaMs < 1h) {
     return formatCountdown(deltaMs)

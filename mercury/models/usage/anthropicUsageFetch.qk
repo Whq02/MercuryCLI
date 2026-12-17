@@ -1,0 +1,57 @@
+const USAGE_TIMEOUT_MS = 5000
+
+type Fetched = { kind: "ok" | "http" | "timeout" | "network" | "token", status: int, body: string, detail: string, refresh: string }
+
+function usageEndpointBase(): string {
+  return oauth.BASE_API_URL
+}
+
+function endpointHost(): string {
+  const base = usageEndpointBase()
+  return base.startsWith("https://") ? base.slice(8) : base
+}
+
+function ask(path: string, token: string): fetchDeadline.Answered uses network {
+  return fetchDeadline.fetchWithProviderDeadline("anthropic", USAGE_TIMEOUT_MS, "GET", `${usageEndpointBase()}${path}`, {
+    authorization: `Bearer ${token}`,
+    "anthropic-beta": oauth.OAUTH_BETA_HEADER,
+    "content-type": "application/json",
+    "user-agent": requestHeaders.getMercuryUserAgent()
+  }, "")
+}
+
+door function signed(path: string, now: int): Fetched uses network, secrets {
+  const token = oauthLifecycle.accessToken() catch {
+    return { kind: "token", status: 0, body: "", detail: "sign-in token missing", refresh: "refused" }
+  }
+  let answered = ask(path, token)
+  let refresh = ""
+  if (answered.status == 401) {
+    refresh = oauthLifecycle.handleOAuth401Error(now)
+    if (refresh != "") {
+      return { kind: "token", status: 401, body: "", detail: "sign-in expired \u{2014} the refresh grant was refused", refresh: "refused" }
+    }
+    const renewed = oauthLifecycle.accessToken() catch {
+      return { kind: "token", status: 401, body: "", detail: "sign-in token missing", refresh: "refused" }
+    }
+    answered = ask(path, renewed)
+  }
+  if (answered.status == 200) {
+    return { kind: "ok", status: 200, body: answered.body, detail: "", refresh }
+  }
+  if (answered.status > 0) {
+    return { kind: "http", status: answered.status, body: "", detail: `HTTP ${answered.status}`, refresh }
+  }
+  if (answered.error.startsWith("timed out")) {
+    return { kind: "timeout", status: 0, body: "", detail: `no answer within ${USAGE_TIMEOUT_MS / 1000} s`, refresh }
+  }
+  return { kind: "network", status: 0, body: "", detail: answered.error, refresh }
+}
+
+function fetchUtilization(now: int): Fetched uses network, secrets {
+  return signed("/api/oauth/usage", now)
+}
+
+function fetchProfile(now: int): Fetched uses network, secrets {
+  return signed("/api/oauth/profile", now)
+}

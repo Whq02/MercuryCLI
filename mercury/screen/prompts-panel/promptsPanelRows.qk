@@ -83,14 +83,10 @@ function classifyPrompt(raw: string): Classified {
   return { mode: "plain", text: trimmed }
 }
 
-function lastPromptText(history: dialog.Turn[]): string | null {
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const turn = history[i]
-    const raw = turn.role == "user" ? textOf(turn.parts) : null
-    if (raw != null) {
-      const classified = classifyPrompt(raw)
-      return classified.text == "" ? "(no prompt text)" : classified.text
-    }
+function lastPromptText(sent: string[]): string | null {
+  if (sent.length == 0) {
+    return null
   }
-  return null
+  const classified = typedLine(sent[sent.length - 1])
+  return classified.text == "" ? "(no prompt text)" : classified.text
 }
