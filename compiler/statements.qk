@@ -287,6 +287,9 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const value = t.nodes[id].kids[1]
   expressions.infer(t, b, s, value, operand)
+  if (op == "/=" && !real) {
+    expressions.dividing(t, b, value)
+  }
   if (t.nodes[destination].tag == tag.NAME) {
     const decl = t.nodes[destination].ref
     if (op == "+=" && ty == typekey.STRING && b.error == "") {

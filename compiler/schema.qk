@@ -82,6 +82,7 @@ type Table = {
   wrote: int,
   locals: int[],
   idle: Map<int, int>,
+  divided: int,
   escaping: Map<int, bool>,
   sources: int,
   needed: int[],

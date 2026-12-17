@@ -146,6 +146,9 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     secrecy.check(tree, b)
     times.mark(timing, "secrecy")
   }
+  if (b.error == "" && b.divided >= 0) {
+    expressions.divided(tree, b)
+  }
   if (b.error == "" && b.locals.length > 0) {
     statements.finish(tree, b)
   }
@@ -197,7 +200,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])
   }
-  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits) {
+  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits) {
     return { pieces: pieces, whole: true, shared: [], fresh: [], claims: false }
   }
   arenas.verify(tree, table)

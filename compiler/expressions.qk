@@ -407,9 +407,24 @@ function numeric(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const other = infer(t, b, s, right, 0)
   const real = (actual == typekey.FLOAT || other == typekey.FLOAT) && (joins || op == "-" || op == "*" || op == "/")
   const ty = real ? typekey.FLOAT : typekey.INT
+  if (op == "/" && ty == typekey.INT) {
+    dividing(t, b, left)
+    dividing(t, b, right)
+  }
   fit(t, b, left, actual, ty)
   fit(t, b, right, other, ty)
   return ty
+}
+
+function dividing(t: schema.Tree, mut b: schema.Table, id: int) {
+  if (b.divided < 0 && atoms.pointed(t, id) != "") {
+    b.divided = id
+  }
+}
+
+function divided(mut t: schema.Tree, mut b: schema.Table) {
+  const value = t.nodes[b.divided].text
+  diag.reject(t, b, b.divided, `${atoms.pointed(t, b.divided)} is the int ${value}, so this / drops the remainder: write ${value} to mean that, or put it in a float first, as in const f: float = ${value}`)
 }
 
 function caught(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): bool {

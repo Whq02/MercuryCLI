@@ -122,6 +122,40 @@ function fraction(mut t: schema.Tree, sign: int, tok: int, text: string): int {
   return ast.leaf(t, tag.FLOAT_LIT, raw, sign < 0 ? tok : sign)
 }
 
+function pointed(t: schema.Tree, id: int): string {
+  if (t.nodes[id].tag != tag.INTEGER) {
+    return ""
+  }
+  const site = t.nodes[id].tok
+  const file = syntax.unit(t, site)
+  const src = t.files[file].text
+  const first = (site >> 3) - t.starts[file]
+  let at = first
+  if (src.charCodeAt(at) == 45) {
+    at += 1
+    while (src.charCodeAt(at) == 32 || src.charCodeAt(at) == 9) {
+      at += 1
+    }
+  }
+  const digits = at
+  let shaped = false
+  while (at < src.length) {
+    const c = src.charCodeAt(at)
+    const after = at > digits && (src.charCodeAt(at - 1) | 32) == 101
+    if (c == 46 || (c | 32) == 101) {
+      shaped = true
+    } else if (!(c >= 48 && c <= 57 || c == 95 || after && (c == 43 || c == 45))) {
+      break
+    }
+    at += 1
+  }
+  const next = at < src.length ? src.charCodeAt(at) | 32 : 0
+  if (!shaped || at == digits || src.charCodeAt(digits) < 48 || src.charCodeAt(digits) > 57 || next >= 97 && next <= 122) {
+    return ""
+  }
+  return (digits > first ? "-" : "") + src.slice(digits, at)
+}
+
 function room(n: int, d: int, radix: int, least: int): bool {
   return radix == 10 ? n >= (least + d) / 10 : (0 - n) >> (radix == 16 ? 60 : radix == 8 ? 61 : 63) == 0
 }
