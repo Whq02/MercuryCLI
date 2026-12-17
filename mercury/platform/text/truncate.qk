@@ -1,0 +1,41 @@
+const ELLIPSIS = "\u{2026}"
+
+function takeCells(text: string, room: int, tail: bool): string {
+  let left = room
+  let at = tail ? text.length : 0
+  while (tail ? at > 0 : at < text.length) {
+    const start = tail ? grapheme.previous(text, at) : at
+    const end = tail ? at : grapheme.next(text, at)
+    const width = cells.columns(text, start, end)
+    if (width > left) {
+      break
+    }
+    left -= width
+    at = tail ? start : end
+  }
+  return tail ? text.slice(at) : text.slice(0, at)
+}
+
+function truncateStartToWidth(text: string, maxWidth: int): string {
+  if (wrap.width(text) <= maxWidth) {
+    return text
+  }
+  return maxWidth <= 1 ? ELLIPSIS : ELLIPSIS + takeCells(text, maxWidth - 1, true)
+}
+
+function truncateKeepingTail(text: string, maxWidth: int): string {
+  if (wrap.width(text) <= maxWidth) {
+    return text
+  }
+  if (maxWidth <= 1) {
+    return ELLIPSIS
+  }
+  const split = text.lastIndexOf(" \u{2014} ")
+  const tail = split < 0 ? "" : text.slice(split)
+  const room = maxWidth - wrap.width(tail) - 1
+  if (room <= 0) {
+    return truncateStartToWidth(ELLIPSIS + tail, maxWidth)
+  }
+  const head = text.slice(0, text.length - tail.length)
+  return takeCells(head, room, false).trimEnd() + ELLIPSIS + tail
+}

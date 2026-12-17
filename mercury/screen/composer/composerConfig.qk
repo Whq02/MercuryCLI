@@ -1,0 +1,3 @@
+function getNewlineInstructions(): string {
+  return "backslash (\\) + \u{21b5} for a new line"
+}

@@ -1,0 +1,13 @@
+const BASH_MODE_CHARACTER = "!"
+
+function getModeFromInput(text: string): textInput.InputMode {
+  return text.startsWith(BASH_MODE_CHARACTER) ? "bash" : "prompt"
+}
+
+function getValueFromInput(text: string): string {
+  return text.startsWith(BASH_MODE_CHARACTER) ? text.slice(1) : text
+}
+
+function isInputModeCharacter(char: string): bool {
+  return char == BASH_MODE_CHARACTER
+}

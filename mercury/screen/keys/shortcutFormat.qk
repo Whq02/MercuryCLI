@@ -1,0 +1,29 @@
+function platformOf(system: string): keysParser.DisplayPlatform {
+  if (system == "macos") {
+    return "macos"
+  }
+  if (system == "linux") {
+    return "linux"
+  }
+  if (system == "windows") {
+    return "windows"
+  }
+  return "unknown"
+}
+
+function getShortcutDisplay(action: string, context: string, fallback: string, system: string): string {
+  let found: string | null = null
+  for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
+    if (block.context == context) {
+      for (const [pattern, bound] of block.bindings) {
+        if (bound == action) {
+          found = pattern
+        }
+      }
+    }
+  }
+  if (found == null) {
+    return fallback
+  }
+  return keysParser.chordToDisplayString(keysParser.parseChord(found), platformOf(system))
+}

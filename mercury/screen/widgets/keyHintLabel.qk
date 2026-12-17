@@ -1,0 +1,6 @@
+function keyHintLabel(hint: string, system: string): string {
+  if (system == "macos") {
+    return hint
+  }
+  return hint.split("\u{2303}").join("ctrl+").split("\u{21e7}").join("shift+").split("\u{2325}").join("alt+").split("\u{2318}").join("super+")
+}

@@ -44,7 +44,8 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     permissionMode: state.permissionMode,
     busy: state.busy,
     status: state.status,
-    now: state.now
+    now: state.now,
+    system: state.system
   }
 }
 

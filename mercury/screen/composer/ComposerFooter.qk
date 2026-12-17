@@ -1,0 +1,6 @@
+function ComposerFooter(c: composer.Composer, facts: composer.Facts, columns: int): string[] {
+  if (c.help) {
+    return ComposerHelpMenu.ComposerHelpMenu(columns)
+  }
+  return [ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)]
+}

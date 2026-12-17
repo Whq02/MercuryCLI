@@ -1,0 +1,31 @@
+function widest(rows: string[]): int {
+  let most = 0
+  for (const row of rows) {
+    most = max(most, glyphs.displayWidth(row))
+  }
+  return most
+}
+
+function ComposerHelpMenu(availableColumns: int): string[] {
+  const gap = 2
+  const groupPrefixes = ["! for shell mode", "/ for commands"]
+  const groupChat = ["double tap esc to clear input", composerConfig.getNewlineInstructions()]
+  const need2 = widest(groupPrefixes) + gap + widest(groupChat)
+  const columnGroups = availableColumns >= need2 ? [groupPrefixes, groupChat] : [[...groupPrefixes, ...groupChat]]
+  let height = 0
+  for (const group of columnGroups) {
+    height = max(height, group.length)
+  }
+  const quiet = { ...style.plain(), dim: true }
+  let out: string[] = []
+  for (let i = 0; i < height; i += 1) {
+    let line = ""
+    for (let k = 0; k < columnGroups.length; k += 1) {
+      const group = columnGroups[k]
+      const text = i < group.length ? group[i] : ""
+      line += k == columnGroups.length - 1 ? text : glyphs.padTo(text, widest(group) + gap)
+    }
+    out.push(style.paint(line, quiet))
+  }
+  return out
+}
