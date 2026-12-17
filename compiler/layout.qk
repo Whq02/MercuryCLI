@@ -39,6 +39,10 @@ const EMPTY_REFS = 216
 const FREE = 256
 const CONSTS = 264
 const JOB_SHAPE = 272
+const HELD = 280
+const CAP = 288
+const GIVEN = 296
+const SCRATCH = 304
 const REALS = 0x7E0
 const COPIES = 0xFE0
 const WORD = 0x40
@@ -142,7 +146,10 @@ function direct(): string[] {
     "0 network.kept(int): int call rt_handles.keep own",
     "0 network.taken(int): int call rt_handles.take own",
     "0 jobs.kept(job): int call rt_handles.keepJob",
-    "0 jobs.taken(int): job call rt_handles.takeJob"
+    "0 jobs.taken(int): job call rt_handles.takeJob",
+    "0 memory.limit(): int call rt_heap.limit",
+    "0 memory.limit.timed(int): void call rt_heap.limited",
+    "0 memory.used(): int call rt_heap.used"
   ]
 }
 

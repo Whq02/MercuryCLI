@@ -46,6 +46,11 @@ function variable(h: int, name: int): int {
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
+function asked(h: int): int {
+  const entry = current(h, literal("QUICKSILVER_MEMORY") + layout.TEXT, 18, false)
+  return entry == 0 ? 0 : entry + 19
+}
+
 function lookup(h: int, name: int, size: int, folded: bool): int {
   const entry = kept(h, name, size, folded)
   return entry == 0 ? current(h, name, size, folded) : entry

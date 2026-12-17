@@ -29,6 +29,7 @@ const PEEK_CONSOLE_INPUT = 84
 const READ_CONSOLE_INPUT = 90
 const WRITE_CONSOLE = 93
 const GET_STARTUP_INFO = 121
+const MEMORY_STATUS = 122
 const SCRATCH = 8192
 const GUARDIAN = 0x2164726175677371
 const CREATE_WIDE_FILE = 54
@@ -54,6 +55,16 @@ const BCRYPT_GEN_RANDOM = 13
 
 function reserve(size: int): int {
   return syscall(VIRTUAL_ALLOC, 0, size, 0x3000, 4, 0, 0)
+}
+
+function asked(h: int): int {
+  return rt_winstore.asked(h)
+}
+
+function installed(h: int): int {
+  const status = h + layout.SCRATCH
+  store(status, 64)
+  return (syscall(MEMORY_STATUS, status, 0, 0, 0, 0, 0) & 0xffffffff) != 0 ? load(status + 8) : 0
 }
 
 function leave(status: int): int {

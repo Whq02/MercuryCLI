@@ -3,6 +3,18 @@ function reserve(size: int): int {
   return got < 0 ? 0 : got
 }
 
+function asked(h: int): int {
+  return rt_posixstore.asked(h)
+}
+
+function installed(h: int): int {
+  const cell = h + layout.SCRATCH
+  store(cell, 6 | 24 << 32)
+  store(cell + 8, 0)
+  store(cell + 16, 8)
+  return syscall(202, cell, 2, cell + 8, cell + 16, 0, 0) == 0 ? load(cell + 8) : 0
+}
+
 function leave(status: int): int {
   rt_screen.cooked(heap())
   return syscall(1, status, 0, 0, 0, 0, 0)
