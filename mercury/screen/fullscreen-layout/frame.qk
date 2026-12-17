@@ -81,3 +81,10 @@ function fullscreenFrame(a: Args): compositor.Frame {
   const row = below.row < 0 ? -1 : height + band.length + below.row
   return compositor.frame(rows, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), a.state.depth), a.state.depth)
 }
+
+function paneRows(state: AppStateStore.AppState, columns: int, rows: int): int {
+  const cockpit = useLayoutTier.latched(state.chrome, columns, rows).cockpit
+  const foot = MercuryFrame.rows(state, columns, rows, !cockpit).length + bottom(state, columns, rows).rows.length
+  const height = max(0, rows - foot)
+  return max(0, height - (cockpit ? 2 : CompactIdentityBand.rows(state, columns, rows).length))
+}
