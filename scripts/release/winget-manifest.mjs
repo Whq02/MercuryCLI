@@ -186,5 +186,4 @@ async function main() {
   for (const installer of installers) console.log(`  ${installer.architecture}: ${installer.asset} sha256 ${installer.sha256}`)
 }
 
-  main().catch(error => fail(error instanceof Error ? error.message : String(error), 1))
-}
+main().catch(error => fail(error instanceof Error ? error.message : String(error), 1))
