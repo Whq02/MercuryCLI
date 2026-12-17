@@ -24,6 +24,12 @@ type Verdict = { status: string, resetsAtMs?: int, claim?: string, onExtraUsage:
 
 const DEFAULT_WINDOW_TTL_SECONDS = 2820
 
+const MOST_SECONDS = 100000000000.0
+
+const MOST_PERCENT = 1000000.0
+
+const MOST_PLACES = 18.0
+
 const VERDICT_HEADERS = ["status", "reset", "representative-claim", "overage-status"]
 
 let rawUtilization: Map<string, RawWindow> = new Map()
@@ -63,7 +69,7 @@ function computeNewLimitsFromHeaders(headers: Map<string, string>, observedAtMs:
   const reset = parseFloat(unified(headers, "reset") ?? "")
   const claim = unified(headers, "representative-claim")
   const overage = unified(headers, "overage-status")
-  const resetsAtMs: int | null = finite(reset) && reset > 0.0 ? Math.round(reset * 1000.0) : null
+  const resetsAtMs: int | null = within(reset, MOST_SECONDS) && reset > 0.0 ? Math.round(reset * 1000.0) : null
   const rateLimitType: string | null = claim == "seven_day_overage_included" ? "seven_day_fable" : claim
   return {
     status: status == "allowed_warning" ? "allowed" : status,
@@ -87,7 +93,7 @@ function recomputeRawUtilization(headers: Map<string, string>, observedAtMs: int
     }
     const utilization = parseFloat(utilizationText.trim())
     const resets_at = parseFloat(resetText.trim())
-    if (!finite(utilization) || !finite(resets_at) || utilization < 0.0 || resets_at < 0.0) {
+    if (!within(utilization, MOST_PERCENT) || !within(resets_at, MOST_SECONDS)) {
       return null
     }
     stated.set(pair[0], { utilization, resets_at, source: "headers", observedAtMs })
@@ -111,6 +117,10 @@ function weeklyPoolClaimForModel(model: string): string | null {
 
 function finite(f: float): bool {
   return !Number.isNaN(f) && !Number.isNaN(f - f)
+}
+
+function within(f: float, most: float): bool {
+  return finite(f) && f >= 0.0 && f <= most
 }
 
 function finiteNumber(value: json.Value): float | null {
@@ -147,7 +157,7 @@ function moneyOf(value: json.Value): AnthropicMoney | null {
   const amount = finiteNumber(wirecore.at(value, "amount_minor"))
   const exponent = finiteNumber(wirecore.at(value, "exponent"))
   const currency = wirecore.text(value, "currency")
-  if (amount == null || exponent == null || currency == "") {
+  if (amount == null || exponent == null || currency == "" || !within(exponent, MOST_PLACES)) {
     return null
   }
   return { amount, currency, exponent: Math.round(exponent) }
@@ -161,7 +171,7 @@ function decodeAnthropicExtraUsage(body: json.Value, observedAtMs: int): Anthrop
     const currency = wordOf(wirecore.at(extra, "currency"))
     const spent = moneyOf(wirecore.at(spend, "used"))
     const places = finiteNumber(wirecore.at(extra, "decimal_places"))
-    const exponent = places != null ? Math.round(places) : spent != null ? spent.exponent : 2
+    const exponent = places != null && within(places, MOST_PLACES) ? Math.round(places) : spent != null ? spent.exponent : 2
     const usedCredits = finiteNumber(wirecore.at(extra, "used_credits"))
     const monthly = finiteNumber(wirecore.at(extra, "monthly_limit"))
     const limited = monthly != null && currency != null
@@ -203,7 +213,7 @@ function endpointWindow(utilization: float | null, resets: string | null): RawWi
     return null
   }
   const ms: float = at
-  if (utilization < 0.0 || at < 0) {
+  if (!within(utilization, MOST_PERCENT) || at < 0) {
     return null
   }
   return { utilization: utilization / 100, resets_at: ms / 1000 }

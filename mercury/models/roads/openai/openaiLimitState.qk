@@ -74,8 +74,8 @@ function endpointBand(raw: json.Value, observedAtMs: int): Band {
   }
   const seconds = finiteNumber(wirecore.at(raw, "limit_window_seconds"))
   const reset = finiteNumber(wirecore.at(raw, "reset_at"))
-  const windowMinutes: float | null = seconds != null && seconds > 0.0 ? seconds / 60.0 : null
-  const resetsAtMs: int | null = reset != null && reset > 0.0 ? Math.round(reset * 1000.0) : null
+  const windowMinutes: float | null = seconds != null && seconds > 0.0 && seconds <= anthropicLimits.MOST_SECONDS ? seconds / 60.0 : null
+  const resetsAtMs: int | null = reset != null && reset > 0.0 && reset <= anthropicLimits.MOST_SECONDS ? Math.round(reset * 1000.0) : null
   return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "endpoint" } }
 }
 
@@ -180,12 +180,12 @@ function headerBand(headers: Map<string, string>, band: string, observedAtMs: in
   const after = headerNumber(headers, `x-codex-${band}-reset-after-seconds`)
   const at = headerNumber(headers, `x-codex-${band}-reset-at`)
   let resetsAtMs: int | null = null
-  if (at != null && at > 0.0) {
+  if (at != null && at > 0.0 && at <= anthropicLimits.MOST_SECONDS) {
     resetsAtMs = Math.round(at * 1000.0)
-  } else if (after != null && after >= 0.0) {
+  } else if (after != null && after >= 0.0 && after <= anthropicLimits.MOST_SECONDS) {
     resetsAtMs = observedAtMs + Math.round(after * 1000.0)
   }
-  const windowMinutes: float | null = minutes != null && minutes > 0.0 ? minutes : null
+  const windowMinutes: float | null = minutes != null && minutes > 0.0 && minutes <= anthropicLimits.MOST_SECONDS ? minutes : null
   return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "headers" } }
 }
 
