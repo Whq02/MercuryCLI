@@ -4,6 +4,7 @@ function reserve(size: int): int {
 }
 
 function leave(status: int): int {
+  rt_screen.cooked(heap())
   return syscall(1, status, 0, 0, 0, 0, 0)
 }
 
@@ -95,15 +96,31 @@ function read(fd: int, ptr: int, size: int): int {
 }
 
 function screen(fd: int, saved: int, how: int): int {
-  if (how == 1) {
+  if (how == 1 || how == 3) {
     const next = saved + 72
     rt_bytes.copy(next, saved, 72)
     store(next + 24, (load(next + 24) | 0x598) ^ 0x598)
     store8(next + 48, 1)
     store8(next + 49, 0)
+    if (how == 3) {
+      store(next, (load(next) | 0x332) ^ 0x332)
+      store(next + 16, load(next + 16) | 0x300)
+      return retry(54, fd, 0x80487414, next)
+    }
     return retry(54, fd, 0x80487416, next)
   }
   return retry(54, fd, how == 0 ? 0x40487413 : 0x80487415, saved)
+}
+
+function window(h: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  return retry(54, 1, 0x40087468, cell) < 0 ? 0 : load(cell)
+}
+
+function awaited(h: int, ms: int): int {
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, 1 << 32)
+  return retry(230, cell, 1, ms) > 0 ? 1 : 0
 }
 
 function close(fd: int): int {

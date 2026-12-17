@@ -3,7 +3,7 @@ const CHUNK = 65536
 function state(h: int): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, 40)
+    current = rt_heap.alloc(h, 56)
     store(h + layout.SCREEN, current)
   }
   return current
@@ -150,4 +150,64 @@ function held(state: int): bool {
 
 function ready(h: int): int {
   return held(rt_screen.state(h)) ? 1 : rt_os.waiting(h)
+}
+
+function raw(h: int, leave: int): int {
+  const state = rt_screen.state(h)
+  if (load(state + 40) == 0) {
+    const saved = rt_heap.alloc(h, 160)
+    if (rt_os.screen(0, saved, 0) < 0 || rt_os.screen(0, saved, 3) < 0) {
+      return 0
+    }
+    store(state + 40, saved)
+  }
+  store(state + 48, leave)
+  return 1
+}
+
+function cooked(h: int): int {
+  const state = h == 0 ? 0 : load(h + layout.SCREEN)
+  const saved = state == 0 ? 0 : load(state + 40)
+  if (saved != 0) {
+    const leave = load(state + 48)
+    store(state + 40, 0)
+    rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    rt_os.screen(0, saved, 2)
+  }
+  return 0
+}
+
+function keys(h: int, limit: int): int {
+  const state = rt_screen.state(h)
+  if (load(state + 16) == 0) {
+    store(state + 16, CHUNK)
+    store(state + 24, rt_heap.alloc(h, CHUNK))
+  }
+  const data = load(state + 24)
+  const start = load(state)
+  const end = load(state + 8)
+  if (end > start) {
+    store(state, 0)
+    store(state + 8, 0)
+    return rt_text.from(h, data + start, end - start)
+  }
+  const until = rt_os.steady(h) / 1000000 + limit
+  let waiting = rt_os.awaited(h, 0)
+  while (waiting == 0) {
+    const left = until - rt_os.steady(h) / 1000000
+    if (left <= 0) {
+      return rt_text.from(h, data, 0)
+    }
+    waiting = rt_os.awaited(h, rt_job.step(h) != 0 ? 0 : left)
+  }
+  const got = rt_os.read(0, data, CHUNK)
+  return got <= 0 ? 0 : rt_text.from(h, data, got)
+}
+
+function columns(h: int): int {
+  return rt_os.window(h) >> 16 & 0xffff
+}
+
+function rows(h: int): int {
+  return rt_os.window(h) & 0xffff
 }

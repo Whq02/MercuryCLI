@@ -49,6 +49,7 @@ function reserve(size: int): int {
 }
 
 function leave(status: int): int {
+  rt_screen.cooked(heap())
   return syscall(EXIT_PROCESS, status, 0, 0, 0, 0, 0)
 }
 
@@ -71,6 +72,9 @@ function read(fd: int, ptr: int, size: int): int {
 function screen(fd: int, saved: int, how: int): int {
   if (how == 0) {
     return done(syscall(GET_CONSOLE_MODE, handle(fd), saved, 0, 0, 0, 0))
+  }
+  if (how == 3) {
+    return -1
   }
   return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & (how == 1 ? 0xfffffff8 : 0xffffffff), 0, 0, 0, 0))
 }
@@ -1099,6 +1103,19 @@ function waiting(h: int): int {
     return (load(cell) & 0xffffffff) > 0 ? 1 : 0
   }
   return screen(0, cell, 0) < 0 || (syscall(WAIT, input, 0, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
+}
+
+function window(h: int): int {
+  return 0
+}
+
+function awaited(h: int, ms: int): int {
+  let left = ms
+  while (left > 0 && waiting(h) == 0) {
+    syscall(SLEEP, left < 16 ? left : 16, 0, 0, 0, 0, 0)
+    left -= 16
+  }
+  return waiting(h)
 }
 
 const MODULE_PATH = 86

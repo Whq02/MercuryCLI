@@ -79,6 +79,7 @@ const STORE8 = "#store8"
 const SYSCALL = "#syscall"
 const LITERAL = "#literal"
 const INVOKE = "#invoke"
+const HEAP = "#heap"
 
 const BOX = 1
 const UNBOX = 2

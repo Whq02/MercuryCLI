@@ -111,6 +111,16 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_files.note(h, a, b)
     case 51:
       return rt_files.notes(h, a)
+    case 54:
+      return rt_screen.raw(h, a)
+    case 55:
+      return rt_screen.cooked(h)
+    case 56:
+      return rt_screen.keys(h, a)
+    case 57:
+      return rt_screen.columns(h)
+    case 58:
+      return rt_screen.rows(h)
   }
   return rt_fail.stop(1)
 }

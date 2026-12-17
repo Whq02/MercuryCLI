@@ -101,6 +101,11 @@ function doors(): string[] {
     "49 screen.ready(): bool scalar quiet",
     "50 files.note(string, string): void raise rt_files.fault",
     "51 files.notes(string): string|null raise rt_files.fault",
+    "54 screen.raw(string): bool scalar private",
+    "55 screen.cooked(): void private",
+    "56 screen.keys(int): string|null word private",
+    "57 screen.columns(): int scalar private",
+    "58 screen.rows(): int scalar private",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"
