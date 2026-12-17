@@ -123,7 +123,8 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
     packed.push(`${text.length}:${text}`)
   }
   const end = host.system == "windows" ? ".exe" : ""
-  const place = `.mercury/climb.${clock.ticks()}`
+  const place = ".mercury/climb"
+  clear(place)
   folders(place)
   const hybrid = `${place}/h1${end}`
   const first = `${place}/g1${end}`
