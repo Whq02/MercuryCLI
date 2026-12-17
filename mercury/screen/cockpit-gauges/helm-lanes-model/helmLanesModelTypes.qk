@@ -26,7 +26,5 @@ type LanesInput = {
   missionCondition: string | null,
   phone: phoneDoorGlance.PhoneReach | null,
   glance: GlanceReads | null,
-  nowMs: int,
-  tok: mercuryTokens.Tokens,
-  accent: int
+  tok: mercuryTokens.Tokens
 }

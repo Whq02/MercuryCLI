@@ -65,12 +65,12 @@ function fitRailName(name: string, budget: int): string {
   return glyphs.truncateToWidth(name, budget)
 }
 
-function railRow(spec: { glyph: string, glyphColor: int, name: string, nameColor: int, nameBold: bool, verb: string, verbColor: int }, width: int, tok: mercuryTokens.Tokens): string {
+function railRow(spec: { glyph: string, glyphColor: int, name: string, nameColor: int, nameBold: bool, verb: string, verbColor: int }, width: int): string {
   const glyphW = spec.glyph != "" ? 2 : 0
   const budgets = railRowBudgets(width - 2 - glyphW, glyphs.displayWidth(spec.name), spec.verb != "" ? glyphs.displayWidth(spec.verb) : 0)
   const verbT = spec.verb != "" && budgets.verb > 0 ? fitRailVerb(spec.verb, budgets.verb) : ""
   const nameT = fitRailName(spec.name, budgets.name)
-  let row = color.paint("  ", tok.textSecondary)
+  let row = "  "
   if (spec.glyph != "") {
     row += `${color.paint(spec.glyph, spec.glyphColor)} `
   }
@@ -81,18 +81,18 @@ function railRow(spec: { glyph: string, glyphColor: int, name: string, nameColor
   return glyphs.truncateToWidth(row, width)
 }
 
-function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, tok: mercuryTokens.Tokens, accent: int): string[] {
+function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, tok: mercuryTokens.Tokens): string[] {
   switch (spec.kind) {
     case "text":
       return [glyphs.truncateToWidth(color.paint(spec.text, spec.color), width)]
     case "card":
       const lines = spec.lines
       if (lines == null) {
-        return [glyphs.truncateToWidth(color.paint("  ", accent) + color.paint("no prompts yet", tok.textMuted), width)]
+        return [glyphs.truncateToWidth(`  ${color.paint("no prompts yet", tok.textMuted)}`, width)]
       }
-      return lines.map(line => glyphs.truncateToWidth(color.paint("  ", accent) + color.paint(line, tok.textPrimary), width))
+      return lines.map(line => glyphs.truncateToWidth(`  ${color.paint(line, tok.textPrimary)}`, width))
     case "rail":
-      return [railRow({ glyph: spec.glyph, glyphColor: spec.glyphColor, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold, verb: spec.verb, verbColor: spec.verbColor }, width, tok)]
+      return [railRow({ glyph: spec.glyph, glyphColor: spec.glyphColor, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold, verb: spec.verb, verbColor: spec.verbColor }, width)]
   }
 }
 
@@ -128,9 +128,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     missionCondition: null,
     phone: phone.ok ? phone.value.reach : "off",
     glance,
-    nowMs: state.now,
-    tok,
-    accent: tok.accent
+    tok
   }
 }
 
@@ -142,7 +140,7 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
     const s = model.sections[i]
     let body: string[] = []
     for (const spec of s.rows) {
-      for (const line of paintRow(spec, model.rowW, tok, tok.accent)) {
+      for (const line of paintRow(spec, model.rowW, tok)) {
         body.push(line)
       }
     }
