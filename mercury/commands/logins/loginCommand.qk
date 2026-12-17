@@ -111,7 +111,11 @@ function signingIn(id: string, name: string, first: string): int uses files, she
 
 function call(args: string, mut chatting: chat.Chatting, command: commands.Command): processSlashCommand.Answer uses files, shell, screen, network, random, clock, secrets {
   const words = args.trim().split(" ").filter(word => word != "")
-  const flag = words.length > 0 && words[0].startsWith("--") ? words[0] : ""
+  const typed = words.length > 0 && words[0].startsWith("--") ? words[0] : ""
+  const flag = typed == "--pick" ? (SignInFlow.clicked(words.length > 1 ? parseInt(words[1]) ?? -1 : -1, clock.now()) == SignInFlow.START_LINE ? "--start" : "--picked") : typed
+  if (flag == "--picked") {
+    return "done"
+  }
   if (flag == "--start") {
     const want = SignInFlow.wanted()
     if (want.way == "key") {

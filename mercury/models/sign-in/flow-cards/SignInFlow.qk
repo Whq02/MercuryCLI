@@ -12,6 +12,8 @@ const OPENAI_ARM_PICK_ROWS = [["ChatGPT subscription \u{2014} browser sign-in", 
 const ANTHROPIC_ARM_PICK_ROWS = [["Claude subscription \u{2014} browser sign-in", "browser"], ["Anthropic API key \u{2014} usage-based billing", "key"]]
 const OPENROUTER_ARM_PICK_ROWS = [["Sign in with the browser \u{2014} OAuth mints a scoped key", "browser"], ["Paste an API key (stored locally, mode 600)", "key"]]
 const LIST_CHROME = 5
+const PICK_LINE = "/logins --pick"
+const ENTER: keys.Key = { name: "enter", text: "", ctrl: false, alt: false, shift: false }
 const RE_LOGIN = "Sign in / re-login"
 const SWITCH_SLOT = "Switch active slot"
 const CONFIRM_MS = 8000
@@ -176,6 +178,28 @@ door function shot(): Shot {
     level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
     lines: [...flow.lines], typed: masked ? repeat("*", flow.field.length).join("") : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? []
   }
+}
+
+door function pointed(index: int): bool {
+  const rows = flow.level == "idle" ? shownRows(flow.filter).length : flow.level == "legs" ? armsOf(flow.id).length : flow.level == "account" ? choices(flow.slots.get(flow.id) ?? []).length : 0
+  if (index < 0 || index >= rows) {
+    return false
+  }
+  const was = flow.level == "idle" ? flow.cursor : flow.leg
+  if (flow.level == "idle") {
+    flow.cursor = index
+  } else {
+    flow = { ...flow, leg: index, armed: index == was ? flow.armed : "" }
+  }
+  return was == index
+}
+
+function clicked(index: int, now: int): string {
+  return pointed(index) ? pressed(ENTER, 1, now).run ?? "" : ""
+}
+
+function clickable(row: string, index: int): string {
+  return click.zone(row, `run ${PICK_LINE} ${index}`)
 }
 
 door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pressed {
@@ -367,7 +391,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     rows.push("")
     for (let i = view.offset; i < end; i += 1) {
       const state = view.states.get(all[i].id) ?? ""
-      rows.push(wrap.clip(chosen(all[i].label, i == view.cursor, tok) + (state == "" ? "" : color.paint(` \u{b7} ${state}`, tok.success)), inner, "\u{2026}"))
+      rows.push(clickable(wrap.clip(chosen(all[i].label, i == view.cursor, tok) + (state == "" ? "" : color.paint(` \u{b7} ${state}`, tok.success)), inner, "\u{2026}"), i))
     }
     if (end < all.length) {
       rows.push(color.paint(`\u{2026}and ${all.length - end} more below`, tok.textMuted))
@@ -393,7 +417,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     }
     rows.push("")
     for (let i = 0; i < offered.length; i += 1) {
-      rows.push(chosen(offered[i], i == view.leg, tok))
+      rows.push(clickable(chosen(offered[i], i == view.leg, tok), i))
     }
     if (view.note != "") {
       wrapped(rows, view.note, inner, tok.textPrimary)
@@ -407,7 +431,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     rows.push(title)
     rows.push("")
     for (let i = 0; i < arms.length; i += 1) {
-      rows.push(chosen(arms[i][0], i == view.leg, tok))
+      rows.push(clickable(chosen(arms[i][0], i == view.leg, tok), i))
     }
     if (view.note != "") {
       rows.push("")
