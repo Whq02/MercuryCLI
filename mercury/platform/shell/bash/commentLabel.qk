@@ -1,0 +1,13 @@
+function extractBashCommentLabel(command: string): string | null {
+  const cut = command.indexOf("\n")
+  const firstLine = (cut < 0 ? command : command.slice(0, cut)).trim()
+  if (firstLine.startsWith("#!") || !firstLine.startsWith("#")) {
+    return null
+  }
+  let at = 0
+  while (at < firstLine.length && firstLine[at] == "#") {
+    at += 1
+  }
+  const label = firstLine.slice(at).trimStart()
+  return label == "" ? null : label
+}

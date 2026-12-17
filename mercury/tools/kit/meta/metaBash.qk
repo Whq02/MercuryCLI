@@ -1,0 +1,53 @@
+const SEARCH_COMMANDS = ["find", "grep", "rg", "ag", "ack", "locate", "which", "whereis"]
+const READ_COMMANDS = ["cat", "head", "tail", "less", "more", "wc", "stat", "file", "strings", "jq", "awk", "cut", "sort", "uniq", "tr"]
+const LIST_COMMANDS = ["ls", "tree", "du"]
+const NEUTRAL_COMMANDS = ["echo", "printf", "true", "false", ":"]
+const REDIRECT_OPERATORS = [">", ">>", ">&"]
+const CONTROL_OPERATORS = ["||", "&&", "|", ";"]
+
+type SearchOrReadClassification = { isSearch: bool, isRead: bool, isList: bool }
+
+function classifyBashCommand(command: string): SearchOrReadClassification {
+  const neither: SearchOrReadClassification = { isSearch: false, isRead: false, isList: false }
+  const tokens = shellQuote.tryParseShellCommand(command).tokens
+  let isSearch = false
+  let isRead = false
+  let isList = false
+  let sawRecognized = false
+  let heads = true
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]
+    if (token.kind == "comment") {
+      break
+    }
+    if (token.kind == "op") {
+      if (REDIRECT_OPERATORS.includes(token.op)) {
+        i += 1
+      } else if (CONTROL_OPERATORS.includes(token.op)) {
+        heads = true
+      } else {
+        return neither
+      }
+      continue
+    }
+    if (!heads) {
+      continue
+    }
+    heads = false
+    const base = token.text
+    if (base == "" || NEUTRAL_COMMANDS.includes(base)) {
+      continue
+    }
+    const matchesSearch = SEARCH_COMMANDS.includes(base)
+    const matchesRead = READ_COMMANDS.includes(base)
+    const matchesList = LIST_COMMANDS.includes(base)
+    if (!matchesSearch && !matchesRead && !matchesList) {
+      return neither
+    }
+    sawRecognized = true
+    isSearch = isSearch || matchesSearch
+    isRead = isRead || matchesRead
+    isList = isList || matchesList
+  }
+  return sawRecognized ? { isSearch, isRead, isList } : neither
+}

@@ -13,6 +13,7 @@ type Row =
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool }
   | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
+  | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
   | { kind: "output", text: string }
   | { kind: "view", text: string }
@@ -111,6 +112,10 @@ function keyOf(list: Row[], index: int): string {
   switch (row.kind) {
     case "call":
       return row.call.kind == "call" ? `tool:${row.call.id}` : ""
+    case "group": {
+      const first = row.group.members[0].call
+      return first.kind == "call" ? `group:${first.id}` : ""
+    }
     case "thinking":
       return `thinking:${index}`
     case "prompt", "reply":
@@ -348,6 +353,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let headed = false
+  const liveAt: int | null = live.began > 0 ? live.began : null
   for (const block of live.blocks) {
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
       w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
@@ -361,11 +367,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       const result = results.get(block.id)
       if (grouped >= 2 && launched(block.name, result)) {
         if (!headed) {
-          w.rows.push({ kind: "launches", at: null, count: grouped })
+          w.rows.push({ kind: "launches", at: liveAt, count: grouped })
           headed = true
         }
       } else {
-        w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
+        w.rows.push({ kind: "call", at: liveAt, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
       }
       if (board != null && block.name == "launch" && result != null && result.kind == "result" && !result.failed) {
         enlisted(w, block.text, null)
@@ -397,7 +403,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
   }
-  return w.rows
+  return collapseReadSearch.collapseReadSearchGroups(w.rows)
 }
 
 function launched(name: string, result: dialog.Part | null): bool {
@@ -545,14 +551,18 @@ function userSide(row: Row): bool {
 }
 
 function agentSide(row: Row): bool {
-  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "fault" || row.kind == "launches"
+  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "group" || row.kind == "fault" || row.kind == "launches"
+}
+
+function stamps(row: Row): bool {
+  return row.kind == "reply" || row.kind == "group" || row.kind == "launches"
 }
 
 function isAssistantContinuationRow(list: Row[], index: int): bool {
   if (index <= 0 || index >= list.length) {
     return false
   }
-  return agentSide(list[index]) && agentSide(list[index - 1]) && list[index - 1].kind == "reply"
+  return agentSide(list[index]) && agentSide(list[index - 1]) && stamps(list[index - 1])
 }
 
 function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: string[], key: string, clickable: bool, grounded: bool, lead: int, skip: int, width: int): string[] {
@@ -582,7 +592,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "launches" && !(userSide(row) && userSide(list[index - 1]))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "launches" && row.kind != "group" && !(userSide(row) && userSide(list[index - 1]))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
@@ -623,8 +633,14 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       const result = row.result
       if (result != null) {
         under = UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`)
-        underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result)
+        underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result) && (opened || UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, true, verbose, max(1, width - 2)).map(line => `  ${line}`) != under)
       }
+    }
+    case "group": {
+      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, !expanded && state.pointer.hover == `toggle ${key}`, true, now, width)
+      clickable = !verbose
+      skip = wrap.width(plate) + 2
     }
     case "receipt":
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
@@ -654,7 +670,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       clickable = !verbose && row.block.lines.length > 0
       skip = max(0, wrap.width(body[0]) - 1)
   }
-  const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "receipt") && row.withheld
+  const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "group" || row.kind == "receipt") && row.withheld
   const disclosure = withheld ? AssistantThinkingMessage.AssistantThinkingMessage(theme, "", true, expanded, false, width) : []
   if (withheld && !verbose) {
     clickable = true

@@ -1,0 +1,201 @@
+const MAX_HINT_LENGTH = 300
+
+type SearchOrReadResult = { isCollapsible: bool, isSearch: bool, isRead: bool, isList: bool, isMemoryWrite: bool, absorbSilently: bool, isBashCommand: bool }
+
+type Member = { call: dialog.Part, result: dialog.Part | null, running: bool, started: int }
+
+type CollapsedReadSearchGroup = {
+  searchCount: int,
+  readCount: int,
+  listCount: int,
+  memorySearchCount: int,
+  memoryReadCount: int,
+  memoryWriteCount: int,
+  readFilePaths: string[],
+  searchArgs: string[],
+  latestDisplayHint: string | null,
+  members: Member[],
+  bashCount: int,
+  gitOpBashCount: int,
+  commits: gitOperationTracking.Commit[],
+  pushes: gitOperationTracking.Push[],
+  branches: gitOperationTracking.Branch[],
+  prs: gitOperationTracking.Pr[]
+}
+
+type OpenGroup = { group: CollapsedReadSearchGroup, at: int | null, withheld: bool, readOperationCount: int, deferred: Messages.Row[] }
+
+function notCollapsible(): SearchOrReadResult {
+  return { isCollapsible: false, isSearch: false, isRead: false, isList: false, isMemoryWrite: false, absorbSilently: false, isBashCommand: false }
+}
+
+function getToolSearchOrReadInfo(toolName: string, toolInput: json.Value): SearchOrReadResult {
+  switch (toolName) {
+    case "read":
+      return { ...notCollapsible(), isCollapsible: true, isRead: true }
+    case "Grep", "Glob":
+      return { ...notCollapsible(), isCollapsible: true, isSearch: true }
+    case "Bash": {
+      const flags = metaBash.classifyBashCommand(toolViewsRegistry.field(toolInput, "command"))
+      return { ...notCollapsible(), isCollapsible: true, isSearch: flags.isSearch, isRead: flags.isRead, isList: flags.isList, isBashCommand: !(flags.isSearch || flags.isRead) }
+    }
+  }
+  return notCollapsible()
+}
+
+function formatCommandHint(command: string): string {
+  let lines: string[] = []
+  for (const line of command.split("\n")) {
+    const flat = line.split("\t").join(" ").split(" ").filter(word => word != "").join(" ")
+    if (flat != "") {
+      lines.push(flat)
+    }
+  }
+  const hint = `$ ${lines.join("\n")}`
+  if (hint.length > MAX_HINT_LENGTH) {
+    return `${hint.slice(0, utf8.start(hint, MAX_HINT_LENGTH - 1))}\u{2026}`
+  }
+  return hint
+}
+
+function emptyGroup(): OpenGroup {
+  return {
+    group: { searchCount: 0, readCount: 0, listCount: 0, memorySearchCount: 0, memoryReadCount: 0, memoryWriteCount: 0, readFilePaths: [], searchArgs: [], latestDisplayHint: null, members: [], bashCount: 0, gitOpBashCount: 0, commits: [], pushes: [], branches: [], prs: [] },
+    at: null,
+    withheld: false,
+    readOperationCount: 0,
+    deferred: []
+  }
+}
+
+function absorbToolUse(mut open: OpenGroup, info: SearchOrReadResult, member: Member) {
+  const call = member.call
+  if (call.kind != "call" || info.absorbSilently) {
+    return
+  }
+  const input = toolViewsRegistry.parsed(call.text)
+  const command = toolViewsRegistry.field(input, "command")
+  if (info.isBashCommand) {
+    open.group.bashCount += 1
+    if (command != "") {
+      open.group.latestDisplayHint = commentLabel.extractBashCommentLabel(command) ?? formatCommandHint(command)
+      scanForGitOperations(open, command, member.result)
+    }
+    return
+  }
+  if (info.isList) {
+    open.group.listCount += 1
+    if (command != "") {
+      open.group.latestDisplayHint = formatCommandHint(command)
+    }
+    return
+  }
+  if (info.isSearch) {
+    open.group.searchCount += 1
+    const pattern = toolViewsRegistry.field(input, "pattern")
+    if (pattern != "") {
+      open.group.searchArgs.push(pattern)
+      open.group.latestDisplayHint = `"${pattern}"`
+    }
+    return
+  }
+  if (info.isRead) {
+    const filePath = call.name == "read" ? toolViewsRegistry.field(input, "path") : ""
+    if (filePath != "") {
+      if (!open.group.readFilePaths.includes(filePath)) {
+        open.group.readFilePaths.push(filePath)
+      }
+      open.group.latestDisplayHint = wrap.plain(filePath)
+    } else {
+      open.readOperationCount += 1
+      if (command != "") {
+        open.group.latestDisplayHint = formatCommandHint(command)
+      }
+    }
+  }
+}
+
+function scanForGitOperations(mut open: OpenGroup, command: string, result: dialog.Part | null) {
+  if (result == null || result.kind != "result" || result.text == "") {
+    return
+  }
+  const detected = gitOperationTracking.detectGitOperation(command, result.text)
+  let found = false
+  const commit = detected.commit
+  if (commit != null) {
+    open.group.commits.push(commit)
+    found = true
+  }
+  const push = detected.push
+  if (push != null) {
+    open.group.pushes.push(push)
+    found = true
+  }
+  const branch = detected.branch
+  if (branch != null) {
+    open.group.branches.push(branch)
+    found = true
+  }
+  const pr = detected.pr
+  if (pr != null) {
+    open.group.prs.push(pr)
+    found = true
+  }
+  if (found) {
+    open.group.gitOpBashCount += 1
+  }
+}
+
+function flush(mut out: Messages.Row[], mut open: OpenGroup) {
+  if (open.group.members.length > 0) {
+    open.group.readCount = open.group.readFilePaths.length > 0 ? open.group.readFilePaths.length : open.readOperationCount
+    out.push({ kind: "group", at: open.at, group: open.group, withheld: open.withheld })
+    for (const row of open.deferred) {
+      out.push(row)
+    }
+  }
+  open = emptyGroup()
+}
+
+function collapseReadSearchGroups(rows: Messages.Row[]): Messages.Row[] {
+  let out: Messages.Row[] = []
+  let open = emptyGroup()
+  for (const row of rows) {
+    if (row.kind == "call") {
+      const call = row.call
+      const info = call.kind == "call" ? getToolSearchOrReadInfo(call.name, toolViewsRegistry.parsed(call.text)) : notCollapsible()
+      if (info.isCollapsible && row.result == null && !row.running) {
+        flush(out, open)
+        out.push(row)
+      } else if (info.isCollapsible) {
+        if (open.group.members.length == 0) {
+          open.at = row.at
+        }
+        const member: Member = { call: row.call, result: row.result, running: row.running, started: row.started }
+        open.group.members.push(member)
+        open.withheld = open.withheld || row.withheld
+        absorbToolUse(open, info, member)
+      } else {
+        flush(out, open)
+        out.push(row)
+      }
+    } else if (row.kind == "thinking" || row.kind == "notice") {
+      if (open.group.members.length > 0) {
+        open.deferred.push(row)
+      } else {
+        out.push(row)
+      }
+    } else {
+      flush(out, open)
+      out.push(row)
+    }
+  }
+  flush(out, open)
+  return out
+}
+
+function collapsedGroupShowsNothing(group: CollapsedReadSearchGroup): bool {
+  const operations = group.readCount + group.searchCount + group.listCount + group.bashCount + group.memoryReadCount + group.memorySearchCount + group.memoryWriteCount
+  const gitOperations = group.commits.length + group.pushes.length + group.branches.length + group.prs.length
+  return operations == 0 && gitOperations == 0
+}
