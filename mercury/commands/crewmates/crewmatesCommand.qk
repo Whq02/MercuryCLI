@@ -40,9 +40,6 @@ function wordOf(seat: helmLanesModelTypes.CrewSeat): string {
 }
 
 function list(seats: helmLanesModelTypes.CrewSeat[], now: int): string {
-  if (seats.length == 0) {
-    return EMPTY
-  }
   let rows = [`crew \u{b7} ${countLabel(seats)}`, `Crewmates ${seats.length}`]
   for (const seat of seats) {
     rows.push(`  ${glyphOf(seat)} ${glyphs.padTo(seat.name, NAME_W)} ${glyphs.padTo(modelOf(seat), MODEL_W)} ${glyphs.padTo(seat.state, STATUS_W)} ${usageOf(seat)} \u{b7} ${elapsedOf(seat, now)}`)
@@ -51,8 +48,16 @@ function list(seats: helmLanesModelTypes.CrewSeat[], now: int): string {
       rows.push(`      ${word}`)
     }
   }
-  rows.push("/crewmates NAME shows one crewmate and its board \u{b7} /crewmates on|off")
   return rows.join("\n")
+}
+
+function view(seats: helmLanesModelTypes.CrewSeat[], now: int): picker.Picker {
+  let rows: picker.Row[] = []
+  for (const seat of seats) {
+    const word = wordOf(seat)
+    rows.push({ ...picker.item(seat.name, `${modelOf(seat)} \u{b7} ${usageOf(seat)} \u{b7} ${elapsedOf(seat, now)}${word == "" ? "" : ` \u{b7} ${word}`}`, `/crewmates ${seat.name}`), state: seat.state })
+  }
+  return { ...picker.list("crew", `Crewmates ${seats.length} \u{b7} ${countLabel(seats)}`, rows), hint: ["\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open \u{b7} esc close"] }
 }
 
 function card(seat: helmLanesModelTypes.CrewSeat, now: int): string uses files {
@@ -102,7 +107,11 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const seats = crew.seated()
   if (word == "") {
-    chat.show(`${list(seats, clock.now())}\n`)
+    if (seats.length == 0) {
+      chat.note(EMPTY)
+    } else if (!chat.pick(view(seats, clock.now()))) {
+      chat.show(`${list(seats, clock.now())}\n`)
+    }
     return "done"
   }
   for (const seat of seats) {
