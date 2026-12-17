@@ -20,7 +20,7 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
   const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
   const groupPrefixes = ["! for shell mode", "/ for commands", "@ for file paths"]
   const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", composerConfig.getNewlineInstructions()]
-  const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${undoShortcut} to undo`, `${redoShortcut} to redo`, `${modelPickerShortcut} to switch model`]
+  const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${undoShortcut} to undo`, `${redoShortcut} to redo`, `${modelPickerShortcut} to switch model`, "/keybindings to customize"]
   const need3 = (fixedWidth ? 24 : widest(groupPrefixes)) + gap + (fixedWidth ? 35 : widest(groupChat)) + gap + widest(groupGlobal)
   const need2 = max(widest(groupPrefixes), widest(groupChat)) + gap + widest(groupGlobal)
   const colCount = availableColumns >= need3 ? 3 : (availableColumns >= need2 ? 2 : 1)

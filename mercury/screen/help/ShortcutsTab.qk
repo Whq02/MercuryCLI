@@ -7,6 +7,7 @@ const EVERYDAY: Section = {
   rows: [
     { action: "app:commandPalette", context: "Global", fallback: "ctrl+x p", label: "command palette \u{2014} every command, fuzzy-searched" },
     { action: "app:interrupt", context: "Global", fallback: "ctrl+c", label: "interrupt the turn" },
+    { action: "history:search", context: "Global", fallback: "ctrl+r", label: "search prompt history" },
     { action: "app:exit", context: "Global", fallback: "ctrl+d", label: "exit" }
   ]
 }
@@ -18,6 +19,12 @@ const ADVANCED: Section[] = [
       { action: "app:fileOpen", context: "Global", fallback: "ctrl+x f", label: "file open (@path)" },
       { action: "app:contentSearch", context: "Global", fallback: "ctrl+x g", label: "content search (@file#L)" },
       { action: "command:copy", context: "Global", fallback: "ctrl+x y", label: "copy the last reply (/copy)" }
+    ]
+  },
+  {
+    head: "advanced",
+    rows: [
+      { action: "task:background", context: "Task", fallback: "ctrl+b", label: "background the running task" }
     ]
   }
 ]
