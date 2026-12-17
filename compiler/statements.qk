@@ -126,7 +126,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.RETURN_STMT:
       const value = t.nodes[id].kids[0]
       if ((value == -1) != (t.nodes[s.fn].ty == typekey.VOID)) {
-        diag.reject(t, b, id, value == -1 ? "return a value of the result type" : "return no value from a function without a result type")
+        diag.reject(t, b, id, value == -1 ? `return a value: ${t.nodes[s.fn].text} gives ${t.types[t.nodes[s.fn].ty]}` : `return no value, or give ${t.nodes[s.fn].text} a result type: it gives nothing`)
       } else if (value != -1) {
         expressions.infer(t, b, s, value, t.nodes[s.fn].ty)
         proves(t, b, s, value)
