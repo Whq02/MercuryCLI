@@ -61,8 +61,6 @@ function fitRailName(name: string, budget: int): string {
   return glyphs.truncateToWidth(name, budget)
 }
 
-const WORK_FRAMES = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"]
-
 const WORK_TICK_MS = 160
 
 type RailSpec = {
@@ -71,8 +69,8 @@ type RailSpec = {
 }
 
 function workGlyphForTime(time: int): string {
-  const idx = time / WORK_TICK_MS % WORK_FRAMES.length
-  return WORK_FRAMES[idx < 0 ? 0 : idx]
+  const idx = time / WORK_TICK_MS % glyphs.WORKING.length
+  return glyphs.WORKING[idx < 0 ? 0 : idx]
 }
 
 function tinted(row: string, width: int, tint: int | null): string {

@@ -44,6 +44,7 @@ type Glyphs = {
   ownUpstream: string,
   ownHybrid: string,
   chevronDown: string,
+  foldOpen: string,
   chevronRight: string,
   modeDefault: string,
   modeImplement: string,
@@ -51,7 +52,9 @@ type Glyphs = {
   modeDontAsk: string,
   modeSovereign: string,
   modeScribe: string,
-  modeApollo: string
+  modeApollo: string,
+  thinking: string,
+  compacted: string
 }
 
 const GLYPH: Glyphs = {
@@ -72,10 +75,10 @@ const GLYPH: Glyphs = {
   read: "\u{25cc}",
   handoff: "\u{21c4}",
   trace: "\u{27e1}",
-  spark: "\u{2736}",
-  star: "\u{2605}",
-  sparkBright: "\u{2726}",
-  sparkFaint: "\u{2727}",
+  spark: "\u{263f}",
+  star: "\u{25a3}",
+  sparkBright: "\u{25c6}",
+  sparkFaint: "\u{25c7}",
   cloud: "\u{229b}",
   cursor: "\u{25b8}",
   tokens: "\u{25c8}",
@@ -94,21 +97,26 @@ const GLYPH: Glyphs = {
   circledDash: "\u{229d}",
   circledSlash: "\u{2298}",
   uptri: "\u{25b2}",
-  barFull: "\u{2588}",
-  barEmpty: "\u{2591}",
+  barFull: "\u{2584}",
+  barEmpty: "\u{2584}",
   ownSubstrate: "\u{25c6}",
   ownUpstream: "\u{b7}",
   ownHybrid: "\u{229e}",
-  chevronDown: "\u{2304}",
+  chevronDown: "\u{25b8}",
+  foldOpen: "\u{25be}",
   chevronRight: "\u{203a}",
   modeDefault: "\u{25e6}",
   modeImplement: "\u{b1}",
-  modeFlow: "\u{2726}",
+  modeFlow: "\u{226b}",
   modeDontAsk: "\u{ac}",
   modeSovereign: "\u{22a0}",
   modeScribe: "\u{270e}",
-  modeApollo: "\u{25c7}"
+  modeApollo: "\u{25c7}",
+  thinking: "\u{2234}",
+  compacted: "\u{2261}"
 }
+
+const WORKING = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"]
 
 const SPARK = ["\u{2581}", "\u{2582}", "\u{2583}", "\u{2584}", "\u{2585}", "\u{2586}", "\u{2587}", "\u{2588}"]
 

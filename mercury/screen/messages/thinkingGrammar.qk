@@ -2,6 +2,6 @@ const THINKING_WORD = "thinking"
 const WITHHELD_THINKING_WORDS = "the provider returned no thinking text for this model"
 
 function ThinkingLabel(theme: themeTheme.Theme, count: int, children: string): string {
-  const label = `${rowGlyphs.TEARDROP_ASTERISK} ${THINKING_WORD}\u{2026}${count > 0 ? ` \u{d7}${count}` : ""}`
+  const label = `${glyphs.GLYPH.thinking} ${THINKING_WORD}\u{2026}${count > 0 ? ` \u{d7}${count}` : ""}`
   return style.paint(label + children, { ...color.ink(theme.subtle), italic: true })
 }

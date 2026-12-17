@@ -46,7 +46,7 @@ function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: s
     ? color.bold(`${title} `, fill) + color.paint(`\u{b7} ${pct}%`, fill)
     : style.paint(`${title} `, { ...style.plain(), bold: true }) + `\u{b7} ${pct}%`
   const share: float = pct
-  let rows = ["", ...wrap.lines(head, look.colW), ProgressBar.ProgressBar(share / 100.0, barWidth, fill, look.tok.surface2)]
+  let rows = ["", ...wrap.lines(head, look.colW), ProgressBar.ProgressBar(share / 100.0, barWidth, fill, look.tok.textMuted)]
   if (subtext != null) {
     for (const row of dim(subtext, look)) {
       rows.push(row)

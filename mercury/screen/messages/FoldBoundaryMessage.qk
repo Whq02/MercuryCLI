@@ -43,7 +43,7 @@ function FoldBoundaryMessage(summary: string, fold: conversation.Fold | null, la
     words = foldReceiptWords(fold, landing)
   }
   const facts = words.length > 0 ? ` \u{2014} ${words.join(" \u{b7} ")}` : ""
-  let rows = wrap.flowed(`\u{273b} Conversation compacted${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
+  let rows = wrap.flowed(`${glyphs.GLYPH.compacted} Conversation compacted${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
   if (expanded) {
     rows.push("")
     for (const line of wrap.flowed(summary, max(1, width))) {

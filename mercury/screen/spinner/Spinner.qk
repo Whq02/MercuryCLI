@@ -6,12 +6,11 @@ const SHIMMER_FRAME_MS = 48
 const SHIMMER_ROLL_DURATION_MS = 1920
 const SHIMMER_ROLL_INTERVAL_MS = 19200
 const SHIMMER_BAND_RADIUS = 4
-const FRAMES = ["\u{2736}", "\u{2738}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2737}", "\u{2737}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2738}", "\u{2736}"]
 const QUICKSILVER_SWING = [0, 0, 1, 2, 2, 3, 4, 5]
 
 function glyphAt(frame: int, quicksilver: bool): string {
   const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
-  return FRAMES[index % FRAMES.length]
+  return glyphs.WORKING[index % glyphs.WORKING.length]
 }
 
 function shimmerRollDurationMs(width: int): int {
