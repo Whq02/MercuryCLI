@@ -92,7 +92,12 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
         fail Refused { why: refusal }
       }
       close(scope)
-      s.child = shell.start(adapter, { env: new Map(), confine: confined })
+      let env: Map<string, string> = new Map()
+      const path = shell.env("PATH")
+      if (path != null) {
+        env.set("PATH", path)
+      }
+      s.child = shell.start(adapter, { env: env, confine: confined })
     } else {
       if (action == "evaluate") {
         const refusal = chat.approve(`debug evaluate: ${part.text}`, allowed)
@@ -399,7 +404,7 @@ function frame(mut s: Session, index: int): int uses shell fails Refused {
 }
 
 function locals(mut s: Session, id: int): string uses shell fails Refused {
-  const scopes = items(member(ask(s, "scopes", `{"frameId":${id}}`), "scopes"))
+  const scopes = items(member(offered(s, "scopes", `{"frameId":${id}}`), "scopes"))
   let chosen: int[] = []
   for (const scope of scopes) {
     const hint = text(member(scope, "presentationHint"))
@@ -411,7 +416,7 @@ function locals(mut s: Session, id: int): string uses shell fails Refused {
   let out: string[] = []
   for (const reference of chosen) {
     if (reference > 0) {
-      for (const variable of items(member(ask(s, "variables", `{"variablesReference":${reference}}`), "variables"))) {
+      for (const variable of items(member(offered(s, "variables", `{"variablesReference":${reference}}`), "variables"))) {
         if (out.length < VARIABLES) {
           const kind = text(member(variable, "type"))
           out.push(prompts.local(kind, text(member(variable, "name")), text(member(variable, "value"))))
@@ -449,6 +454,26 @@ function ask(mut s: Session, command: string, arguments: string): json.Value use
 }
 
 function answer(mut s: Session, seq: int, command: string): json.Value uses shell fails Refused {
+  const reply = taken(s, seq)
+  if (!granted(reply)) {
+    const why = text(member(reply, "message"))
+    const detail = text(member(member(member(reply, "body"), "error"), "format"))
+    fail Refused { why: prompts.adapterRefused(command, why, detail) }
+  }
+  return member(reply, "body")
+}
+
+function offered(mut s: Session, command: string, arguments: string): json.Value uses shell fails Refused {
+  const reply = taken(s, send(s, command, arguments))
+  return granted(reply) ? member(reply, "body") : null
+}
+
+function granted(reply: json.Value): bool {
+  const success = member(reply, "success")
+  return success != null && success.kind == "bool" && success.bool
+}
+
+function taken(mut s: Session, seq: int): json.Value uses shell fails Refused {
   let at = waiting(s, seq)
   while (at < 0) {
     note(s, message(s))
@@ -462,13 +487,7 @@ function answer(mut s: Session, seq: int, command: string): json.Value uses shel
     }
   }
   s.replies = rest
-  const success = member(reply, "success")
-  if (success == null || success.kind != "bool" || !success.bool) {
-    const why = text(member(reply, "message"))
-    const detail = text(member(member(member(reply, "body"), "error"), "format"))
-    fail Refused { why: prompts.adapterRefused(command, why, detail) }
-  }
-  return member(reply, "body")
+  return reply
 }
 
 function waiting(s: Session, seq: int): int {
