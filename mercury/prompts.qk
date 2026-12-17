@@ -44,3 +44,125 @@ const INTERRUPT_MESSAGE = "[Request interrupted by user]"
 const INTERRUPT_MESSAGE_FOR_TOOL_USE = "[Request interrupted by user for tool use]"
 
 const DUO_FRAME = "The goal is the conversation so far, a JSON array of its turns in order. Continue it as the assistant, and call tools only through your tools, never by writing calls out."
+
+function interrupted(tool: string): string {
+  return `${tool} was interrupted. Outcome unknown. Inspect the current state before deciding what to do next.`
+}
+
+const UNKNOWN_TOOL = "No tool by that name was offered."
+
+const STOPPED_BEFORE = "The user stopped the turn before this tool ran."
+
+const REFUSED = "The user refused this command, so it did not run."
+
+const CANCELLED = "The user cancelled the turn, so this call did not run."
+
+const NO_TERMINAL = "No terminal to ask, so the command did not run. Start quicksilver without --ask to let commands run."
+
+function ranByUser(name: string, input: string, failed: bool, output: string): string {
+  return `Tool run by the user: ${name} ${input}\nResult (${failed ? "failed" : "succeeded"}):\n${output}`
+}
+
+function lost(line: string): string {
+  return `This request was in flight when the chat stopped, and it was interrupted: its outcome is unknown and it was not repeated. Inspect the current state before relying on it. The request was: ${line}`
+}
+
+function crewInterrupted(tool: string): string {
+  return `${tool} was interrupted. Outcome unknown. Inspect the crew and the boards before deciding what to do next.`
+}
+
+function heard(from: string, kind: string, text: string): string {
+  return `${from} (${kind}): ${text}`
+}
+
+const NO_TASK = "give the seat a task"
+
+function isYou(name: string): string {
+  return `${name} is you: name the seat otherwise`
+}
+
+function seatRunning(name: string): string {
+  return `seat ${name} is running: post to it, or stop it first`
+}
+
+function keptCopy(name: string): string {
+  return `seat ${name} keeps its copy in ${crew.HOME}/${name}/work.`
+}
+
+function cannotLaunch(name: string): string {
+  return `cannot launch ${name}: its board is not writable`
+}
+
+function launched(name: string, made: string): string {
+  return `launched seat ${name}: ${made} Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
+}
+
+const KIND = "pass kind as ask, answer, result, blocker or correction"
+
+const NOT_YOURSELF = "post to main or to another seat, not to yourself"
+
+function noSeat(name: string): string {
+  return `no seat ${name} is running`
+}
+
+function ended(name: string): string {
+  return `seat ${name} ended with the process that launched it when this chat was picked up: launch it again to go on`
+}
+
+const NO_MESSAGE = "give a message to post"
+
+function cannotPost(name: string): string {
+  return `cannot post to ${name}: its board is not writable`
+}
+
+function posted(name: string): string {
+  return `posted to ${name}`
+}
+
+function waitRange(): string {
+  return `pass waitMs as a whole number from 0 to ${crew.LONGEST}`
+}
+
+const UNMARKED = "cannot mark the board read"
+
+function nothingNew(waited: int): string {
+  return `nothing new after ${waited} ms`
+}
+
+function stoppedSeat(name: string, why: string): string {
+  return `stopped seat ${name}: ${why}`
+}
+
+const SEAT_KEPT = "its copy and board are kept"
+
+const SEAT_UNCONFIRMED = "its stop could not be confirmed on the board"
+
+const SEAT_GONE = "it had ended with the process that launched it"
+
+const SEAT_COMMAND = "a command of its could not start"
+
+function seatLine(name: string, state: string, last: string): string {
+  return `${name} ${state}, last posted ${last}`
+}
+
+const RUNNING = "running"
+
+const ENDED = "ended with the process that launched it"
+
+const STOPPED = "stopped"
+
+const NOTHING_YET = "nothing yet"
+
+function lastPost(kind: string, text: string): string {
+  return `${kind}: ${text}`
+}
+
+const NO_SEATS = "no seats"
+
+function seatStopped(name: string): string {
+  return `seat ${name} stopped`
+}
+
+const NO_REPORT = "the turn ended without a report"
+
+const TURN_FAILED = "the turn failed: the lead's terminal shows why"
