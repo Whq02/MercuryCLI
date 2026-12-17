@@ -1,0 +1,25 @@
+const TMUX_MOUSE_HINT = "tmux detected: PageUp/PageDown scroll the transcript. Add `set -g mouse on` to ~/.tmux.conf to restore wheel scrolling."
+
+function inTmuxControlMode(): bool uses shell {
+  const program = shell.env("TERM_PROGRAM")
+  const term = shell.env("TERM") ?? ""
+  if (shell.env("TMUX") == null) {
+    return false
+  }
+  if (program == "iTerm.app" && !term.startsWith("screen") && !term.startsWith("tmux")) {
+    return true
+  }
+  if (program != null) {
+    return false
+  }
+  const asked = shell.run("tmux display-message -p '#{client_control_mode}'")
+  return asked.code == 0 && asked.stdout.trim() == "1"
+}
+
+function maybeGetTmuxMouseHint(): string | null uses shell {
+  if (shell.env("TMUX") == null || inTmuxControlMode()) {
+    return null
+  }
+  const shown = shell.run("tmux show -Av mouse")
+  return shown.code == 0 && shown.stdout.trim() != "on" ? TMUX_MOUSE_HINT : null
+}

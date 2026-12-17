@@ -8,6 +8,7 @@ const METER = 250
 const INDEX = 100
 const PASTE = 1048576
 const NOTICE = 4000
+const RECEIPT = 8000
 
 type Session = { user: int, model: int, crew: crew.Crew, rules: string }
 
@@ -405,6 +406,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   watch()
   follow()
   index()
+  hint()
   while (true) {
     const act = await spawn asked()
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(act.text, chatting) : commanded(chatting, act.text)
@@ -720,6 +722,19 @@ door function watch(): int uses files, shell, screen, network, clock, random, se
 
 door function follow(): int uses files, shell, screen, network, clock, secrets {
   return jobs.kept(spawn metering())
+}
+
+door function hint(): int uses shell, screen, clock {
+  return jobs.kept(spawn hinting())
+}
+
+function hinting(): int uses shell, screen, clock {
+  const words = fullscreen.maybeGetTmuxMouseHint()
+  if (words != null) {
+    toast(words, clock.now() + RECEIPT)
+    repaint(clock.now())
+  }
+  return 0
 }
 
 door function index(): int uses files, shell, screen, clock {
