@@ -8,18 +8,18 @@ const CREW_STOP_WINDOW_MS = 2000
 const CREW_EMPTY_LINE = "no crewmates running"
 const CREW_EMPTY_DOOR = "ask the chat to delegate work"
 
-type Held = { card: string, armed: string, at: int, warn: bool, said: string }
+type Held = { card: string, armed: string, at: int, said: string }
 
 function held(note: string): Held {
   const parts = note.split("\n")
-  if (parts.length < 5) {
-    return { card: "", armed: "", at: 0, warn: false, said: "" }
+  if (parts.length < 4) {
+    return { card: "", armed: "", at: 0, said: "" }
   }
-  return { card: parts[0], armed: parts[1], at: parseInt(parts[2]) ?? 0, warn: parts[3] == "warn", said: parts[4] }
+  return { card: parts[0], armed: parts[1], at: parseInt(parts[2]) ?? 0, said: parts[3] }
 }
 
 function kept(h: Held): string {
-  return [h.card, h.armed, `${h.at}`, h.warn ? "warn" : "muted", h.said].join("\n")
+  return [h.card, h.armed, `${h.at}`, h.said].join("\n")
 }
 
 function alive(seat: helmLanesModelTypes.CrewSeat): bool {
@@ -84,26 +84,25 @@ function list(seats: helmLanesModelTypes.CrewSeat[], h: Held, at: int, now: int,
   let rows = [widgetsComponents.SectionHeader("Crewmates", seats.length, geometry.inner, tok)]
   if (seats.length == 0) {
     rows.push(color.paint(`\u{b7} ${CREW_EMPTY_LINE} \u{2014} ${CREW_EMPTY_DOOR}`, tok.textMuted))
-    return rows
-  }
-  const room = max(1, geometry.rowBudget - 1 - (h.said == "" ? 0 : 1))
-  const span = seats.length <= room ? room : max(1, room - 2)
-  const win = paneWindow.paneWindow(seats.length, at, span)
-  let statusW = 8
-  for (let i = win.start; i < win.end; i += 1) {
-    statusW = max(statusW, seats[i].state.length)
-  }
-  if (win.above > 0) {
-    rows.push(color.paint(`  \u{2191} ${win.above} earlier`, tok.textMuted))
-  }
-  for (let i = win.start; i < win.end; i += 1) {
-    rows.push(CrewmateRow(seats[i], i == at, now, geometry.inner, geometry.inner >= 94 && geometry.inner < 110 ? 12 : NAME_W, min(STATUS_W, statusW), tok))
-  }
-  if (win.below > 0) {
-    rows.push(color.paint(`  \u{2193} ${win.below} later`, tok.textMuted))
+  } else {
+    const room = max(1, geometry.rowBudget - 1 - (h.said == "" ? 0 : 1))
+    const win = paneWindow.paneWindow(seats.length, at, seats.length <= room ? room : max(1, room - 2))
+    let statusW = 8
+    for (let i = win.start; i < win.end; i += 1) {
+      statusW = max(statusW, seats[i].state.length)
+    }
+    if (win.above > 0) {
+      rows.push(color.paint(`  \u{2191} ${win.above} earlier`, tok.textMuted))
+    }
+    for (let i = win.start; i < win.end; i += 1) {
+      rows.push(CrewmateRow(seats[i], i == at, now, geometry.inner, geometry.inner >= 94 && geometry.inner < 110 ? 12 : NAME_W, min(STATUS_W, statusW), tok))
+    }
+    if (win.below > 0) {
+      rows.push(color.paint(`  \u{2193} ${win.below} later`, tok.textMuted))
+    }
   }
   if (h.said != "") {
-    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, geometry.inner, "\u{2026}"), h.warn ? tok.warning : tok.textMuted))
+    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, geometry.inner, "\u{2026}"), tok.textMuted))
   }
   return rows
 }
@@ -143,7 +142,7 @@ function RosterWorkDetail(seat: helmLanesModelTypes.CrewSeat, h: Held, now: int,
     rows.push(pair("last", seat.last, tok.textSecondary, width, tok))
   }
   if (h.said != "") {
-    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, width, "\u{2026}"), h.warn ? tok.warning : tok.textMuted))
+    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, width, "\u{2026}"), tok.textMuted))
   }
   return rows.slice(0, max(1, geometry.rowBudget))
 }
@@ -192,7 +191,7 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
   const h = held(asked.note)
   const open = found(seats, h.card)
   if (key.name == "escape") {
-    return open == null ? { position: at, close: true } : { position: at, note: kept({ card: "", armed: "", at: 0, warn: false, said: "" }) }
+    return open == null ? { position: at, close: true } : { position: at, note: kept({ card: "", armed: "", at: 0, said: "" }) }
   }
   if (open == null) {
     const page = max(1, geometry.rowBudget - 3)
@@ -202,7 +201,7 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
       return { position: min(max(0, at + step), last), note: kept({ ...h, card: "", armed: "", at: 0 }) }
     }
     if (key.name == "enter" && seats.length > 0) {
-      return { position: at, note: kept({ card: seats[at].name, armed: "", at: 0, warn: false, said: "" }) }
+      return { position: at, note: kept({ card: seats[at].name, armed: "", at: 0, said: "" }) }
     }
   }
   const target: helmLanesModelTypes.CrewSeat | null = open != null ? open : seats.length == 0 ? null : seats[at]
@@ -214,14 +213,14 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
       return { position: at, note: kept({ ...h, armed: target.name, at: state.now, said: "" }) }
     }
     state.crewOrders.push(`stop ${target.name}`)
-    return { position: at, note: kept({ ...h, armed: "", at: 0, warn: false, said: "" }) }
+    return { position: at, note: kept({ ...h, armed: "", at: 0, said: "" }) }
   }
   if (key.text == "c") {
     if (alive(target)) {
-      return { position: at, note: kept({ ...h, armed: "", at: 0, warn: false, said: `${target.name} is running \u{2014} x x stops it; only a finished row clears` }) }
+      return { position: at, note: kept({ ...h, armed: "", at: 0, said: `${target.name} is running \u{2014} x x stops it; only a finished row clears` }) }
     }
     state.crewOrders.push(`clear ${target.name}`)
-    return { position: min(at, max(0, last - 1)), note: kept({ card: "", armed: "", at: 0, warn: false, said: `${target.name} cleared \u{2014} its copy and board stay in .crew/${target.name}` }) }
+    return { position: min(at, max(0, last - 1)), note: kept({ card: "", armed: "", at: 0, said: `${target.name} cleared \u{2014} its copy and board stay in .crew/${target.name}` }) }
   }
   return { position: at }
 }

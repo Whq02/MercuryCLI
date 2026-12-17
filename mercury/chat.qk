@@ -390,6 +390,9 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       screen.error(end())
       return 70
     }
+    if (chatting.status == 130 && crew.crewStillRunningLine() != "") {
+      note(crew.crewStillRunningLine())
+    }
     settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), clock.now())
     anthropicUsageState.want("open")
   }

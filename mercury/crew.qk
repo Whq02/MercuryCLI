@@ -432,6 +432,16 @@ function stop(name: string): string uses files, shell, screen, network, clock, r
   return prompts.stoppedSeat(name, why != "" ? why : posted ? prompts.SEAT_KEPT : prompts.SEAT_UNCONFIRMED)
 }
 
+function crewStillRunningLine(): string {
+  let agents = 0
+  for (const seat of seated()) {
+    if (seat.state == "running") {
+      agents += 1
+    }
+  }
+  return agents == 0 ? "" : `${agents} crewmate${agents == 1 ? "" : "s"} still running \u{2014} open the crew view (/crewmates) and press x twice on its row to stop one`
+}
+
 function leave() uses files, shell, screen, network, clock, random, secrets {
   for (const name of names()) {
     halt(name)
