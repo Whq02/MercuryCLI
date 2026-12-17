@@ -32,5 +32,5 @@ if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
         from=compiler
     fi
 fi
-"$quick" "$d/bin/builder" library/builder.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
+"$quick" "$d/bin/builder" library/builder.qk library/seedstop.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
 "$d/bin/builder" "$@"

@@ -10,5 +10,5 @@ if exist .mercury\quick.exe if exist .mercury\quick.src\main.qk (
 )
 set list=
 for %%f in (!from!\*.qk) do if /i not "%%~nxf"=="main.qk" set list=!list! %%f
-!quick! .mercury\bin\builder.exe library\builder.qk !list! || exit /b 1
+!quick! .mercury\bin\builder.exe library\builder.qk library\seedstop.qk !list! || exit /b 1
 .mercury\bin\builder.exe %*

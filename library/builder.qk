@@ -20,7 +20,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     const next = `.mercury/climb/builder${end}`
     folders(".mercury/climb")
-    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk ${tools().join(" ")}`))
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk library/seedstop.qk ${tools().join(" ")}`))
     if (rebuilt != 0) {
       return rebuilt
     }
@@ -82,6 +82,18 @@ function current(runtime: string, host: schema.Target, quick: string): bool uses
 }
 
 function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
+  if (host.system != "windows") {
+    const checked = shell.run("seed/build check")
+    if (checked.code != 0) {
+      const stop = checked.stderr.split("\n")[0]
+      const source = files.read(stop.split(":")[0]) catch {
+        screen.error(checked.stderr)
+        return checked.code
+      }
+      screen.error(seedstop.explain(stop, source))
+      return checked.code
+    }
+  }
   const old = units(runtime)
   if (old.size == 0) {
     screen.error("this quick carries no runtime catalogue to climb from")
@@ -228,7 +240,7 @@ function sources(): string[] uses files fails NotFound | Denied {
   walk("secure", found)
   found.sort()
   for (const path of listed("library", "download")) {
-    if (path != "library/models.qk" && path != "library/builder.qk") {
+    if (path != "library/models.qk" && path != "library/builder.qk" && path != "library/seedstop.qk") {
       found.push(path)
     }
   }
