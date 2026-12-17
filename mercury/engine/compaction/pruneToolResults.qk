@@ -15,7 +15,7 @@ type Projected = {
   gapMinutes: int,
   clearedReadPaths: string[],
   clearedIds: string[],
-  replacements: Replacement[],
+  replacements: conversation.Replaced[],
   firstModifiedIndex: int
 }
 
@@ -202,7 +202,7 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
   let firstModifiedIndex = -1
   let clearedIds: string[] = []
   let clearedReadPaths: string[] = []
-  let replacements: Replacement[] = []
+  let replacements: conversation.Replaced[] = []
   let nextMessages: dialog.Turn[] = []
   for (let msgIndex = 0; msgIndex < messages.length; msgIndex += 1) {
     const message = messages[msgIndex]
@@ -212,7 +212,8 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
     }
     let modified = false
     let nextContent: dialog.Part[] = []
-    for (const block of message.parts) {
+    for (let partIndex = 0; partIndex < message.parts.length; partIndex += 1) {
+      const block = message.parts[partIndex]
       if (block.kind != "result" || !clearIds.has(block.id) || pruneDigest.isClearedOrDigested(block.text)) {
         nextContent.push(block)
         continue
@@ -232,7 +233,7 @@ function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigge
       if (readPath != null) {
         clearedReadPaths.push(readPath)
       }
-      replacements.push({ id: block.id, text: replacement })
+      replacements.push({ turn: msgIndex, part: partIndex, id: block.id, text: replacement })
       modified = true
       nextContent.push({ ...block, text: replacement })
     }

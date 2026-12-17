@@ -887,7 +887,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
   let request = asked(first.on.selector, name, first.on.effort)
   request.history = first.history
   const opening = first.history.length == 0 ? start : -1
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "" }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
   let seen = start
   while (true) {
     clock.sleep(PAUSE)
@@ -910,6 +910,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
       request.effort = on.effort
       session.crew = { ...session.crew, target: on.target, selector: on.selector }
       request.history.push({ role: "user", parts: [dialog.text(batch.texts.join("\n\n"))], at: clock.now() })
+      makeRequest.opened(session, request.history)
       spoken(session.crew, request.history)
       chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0, model: brief(engineModel.renderModelName(on.selector)), effort: on.label, selector: on.selector, next: "" }))
       let status = 1

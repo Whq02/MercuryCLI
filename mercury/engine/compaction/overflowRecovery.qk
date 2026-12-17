@@ -114,3 +114,37 @@ function overflowRefusalText(signal: overflowSignal.OverflowSignal, why: string,
 function overflowGapFor(signal: overflowSignal.OverflowSignal): int | null {
   return overflowSignal.overflowGapTokens(signal)
 }
+
+type Split = { head: int, hasHistory: bool }
+
+function splitCarriedOperatorTail(history: dialog.Turn[]): Split {
+  let lastAssistant = -1
+  for (let index = history.length - 1; index >= 0 && lastAssistant < 0; index -= 1) {
+    if (history[index].role == "assistant") {
+      lastAssistant = index
+    }
+  }
+  let answered = 0
+  let operators = 0
+  let operatorAt = -1
+  for (let index = lastAssistant + 1; index < history.length; index += 1) {
+    if (history[index].role != "user") {
+      continue
+    }
+    if (history[index].parts.some(part => part.kind == "result")) {
+      answered = index - lastAssistant
+    } else {
+      operators += 1
+      operatorAt = index - lastAssistant - 1
+    }
+  }
+  if (operators != 1 || operatorAt < answered) {
+    return { head: history.length, hasHistory: lastAssistant != -1 }
+  }
+  return { head: lastAssistant + 1 + answered, hasHistory: lastAssistant != -1 }
+}
+
+function overWindowNotice(seat: string, s: autoFoldWindow.Seated, tokens: int, nonInteractive: bool): string | null {
+  const facts = windowHold.overWindowFacts(seat, s, tokens)
+  return facts == null ? null : overWindowWords(facts, nonInteractive, seat)
+}

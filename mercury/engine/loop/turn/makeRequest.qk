@@ -1,0 +1,257 @@
+type Pending = { signal: overflowSignal.OverflowSignal, rung: string }
+
+type Turning = {
+  tracking: autoFold.AutoFoldTrackingState | null,
+  episode: overflowRecovery.OverflowEpisode,
+  pending: Pending | null,
+  advance: foldPolicy.FoldPolicyState,
+  entries: foldEntries.Entry[],
+  now: string,
+  rules: conversation.Rule[],
+  asked: conversation.Asked[],
+  openerAt: int,
+  recorded: int,
+  turn: int,
+  notes: string[]
+}
+
+type Decision = "go" | "again" | "end"
+
+function unrecorded(): Turning {
+  return { tracking: null, episode: overflowRecovery.freshOverflowEpisode(), pending: null, advance: { lastFiredTurn: null, rearmed: true }, entries: [], now: "", rules: [], asked: [], openerAt: -1, recorded: 0, turn: 0, notes: [] }
+}
+
+function recalled(past: conversation.Past, turn: int): Turning {
+  return { ...unrecorded(), entries: past.entries, now: past.now, rules: past.rules, asked: past.asked, recorded: past.history.length, turn }
+}
+
+function opened(mut session: chat.Session, history: dialog.Turn[]) {
+  session.fold.openerAt = history.length - 1
+  session.fold.tracking = null
+  session.fold.episode = overflowRecovery.freshOverflowEpisode()
+  session.fold.pending = null
+  if (history.length > 0) {
+    const opener = history[history.length - 1]
+    const said = opener.parts.find(part => part.kind == "text")
+    session.fold.asked.push({ turn: session.fold.turn, at: opener.at ?? 0, line: said == null ? "" : said.text })
+  }
+}
+
+function flush(request: dialog.Request, mut session: chat.Session, upTo: int) {
+  if (session.fold.turn > 0 && upTo > session.fold.recorded) {
+    session.fold.notes.push(conversation.partNote(session.fold.turn, request.history.slice(session.fold.recorded, upTo), session.user, session.model))
+  }
+  session.fold.recorded = max(session.fold.recorded, upTo)
+}
+
+function notice(seat: string, text: string, at: int) uses screen {
+  if (seat == "") {
+    chat.warned(text, at)
+  }
+}
+
+function measureOverflow(signal: overflowSignal.OverflowSignal, history: dialog.Turn[], s: autoFoldWindow.Seated): overflowSignal.OverflowSignal {
+  if (signal.measuredTokens != null && signal.measuredWindow != null) {
+    return signal
+  }
+  const measuredTokens = messageContextFill.messageContextFill(history).tokens
+  const window = autoFoldWindow.windowHolding(s, measuredTokens).window
+  return { ...signal, measuredTokens, measuredWindow: window, measuredInputLimit: autoFoldWindow.autoFoldWindowIsInputLimit(s, window) }
+}
+
+function pruneSaving(history: dialog.Turn[], seat: string, now: int): int uses shell {
+  const projected = pruneToolResults.projectTimeBasedPrune(history, seat == "", pruneToolResults.pressure(), timeBasedPruneConfig.getTimeBasedPruneConfig(), pruneDigest.isPruneDigestEnabled(), now)
+  return projected == null ? 0 : projected.tokensSaved
+}
+
+function planContext(mut request: dialog.Request, mut session: chat.Session, head: int, now: int): int uses shell, screen {
+  const seat = request.seat ?? ""
+  const pending = session.fold.pending
+  const pressure = pending != null && pending.rung == "prune"
+  const projected = pruneToolResults.pruneMessages(request.history, seat == "", pressure ? pruneToolResults.pressure() : pruneToolResults.timeBased(), now)
+  let freed = 0
+  let cleared = 0
+  if (projected != null) {
+    flush(request, session, head)
+    if (session.fold.turn > 0) {
+      session.fold.notes.push(conversation.pruneNote(now, projected.replacements))
+    }
+    request.history = projected.messages
+    freed = projected.tokensSaved
+    cleared = projected.cleared
+  }
+  if (pending != null && pressure) {
+    notice(seat, overflowRecovery.overflowRecoveryNotice(pending.signal, "prune", { cleared, tokensSaved: freed }), request.history.length)
+  }
+  return freed
+}
+
+function landed(mut request: dialog.Request, mut session: chat.Session, result: foldResult.FoldResult, head: int, carry: dialog.Turn[], seated: autoFoldWindow.Seated, target: route.Target, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const seat = request.seat ?? ""
+  flush(request, session, head)
+  let history = result.history
+  let entries = result.entries
+  let lines = [conversation.foldNote(now, result)]
+  const rules = result.rules
+  if (rules != null) {
+    lines.push(conversation.rulesNote(now, rules))
+    session.fold.rules = rules
+    session.rules = conversation.block(rules)
+  }
+  const merged = foldConversation.mergedEntries(target, request, entries, seated)
+  if (merged != "") {
+    lines.push(conversation.mergeNote(clock.now(), merged))
+    entries = [{ from: entries[0].from, to: entries[1].to, text: merged }, ...entries.slice(2)]
+    history = [{ ...history[0], parts: [dialog.text(foldEntries.recap(entries, result.now, result.closes)), ...history[0].parts.slice(1)] }, ...history.slice(1)]
+  }
+  if (session.fold.turn > 0) {
+    for (const line of lines) {
+      session.fold.notes.push(line)
+    }
+  }
+  const openerAt = session.fold.openerAt
+  session.fold.openerAt = carry.length > 0 ? history.length : openerAt >= result.folded ? openerAt - result.folded + 1 : result.ask.length > 0 ? 0 : -1
+  session.fold.entries = entries
+  session.fold.now = result.now
+  session.fold.recorded = history.length
+  request.history = [...history, ...carry]
+  if (seat == "") {
+    chat.compacted(request.history, result.facts, now)
+  }
+}
+
+function makeRequest(target: route.Target, mut request: dialog.Request, mut session: chat.Session): Decision uses files, shell, screen, network, clock, random, secrets {
+  const seat = request.seat ?? ""
+  const now = clock.now()
+  const nonInteractive = !chat.screened()
+  const split = overflowRecovery.splitCarriedOperatorTail(request.history)
+  const pending = session.fold.pending
+  const prior = session.fold.tracking
+  const freed = planContext(request, session, split.head, now)
+  const seated = autoFoldWindow.seated(request.model)
+  let asked = autoFold.notFolded(prior == null ? null : prior.consecutiveFailures, null, null)
+  let forced: overflowSignal.OverflowSignal | null = null
+  if (pending != null && pending.rung == "fold") {
+    forced = pending.signal
+  }
+  const head = request.history.slice(0, split.head)
+  const carry = request.history.slice(split.head)
+  if (pending == null || pending.rung != "prune") {
+    let advance = session.fold.advance
+    asked = autoFold.autoFoldIfNeeded({
+      target,
+      selector: request.model,
+      seat,
+      request,
+      head,
+      carry,
+      entries: session.fold.entries,
+      now: session.fold.now,
+      rules: session.fold.rules,
+      asked: session.fold.asked,
+      openerAt: session.fold.openerAt >= split.head ? -1 : session.fold.openerAt,
+      zone: localtime.load(),
+      nonInteractive,
+      turnCounter: prior == null ? null : prior.turnCounter
+    }, prior, freed, forced, advance)
+    session.fold.advance = advance
+  }
+  session.fold.pending = null
+  const result = asked.result
+  const refusal = asked.refusal
+  if (asked.rapidRefillBreakerTripped) {
+    notice(seat, `${autoFold.autoFoldThrashMessage()} ${autoFold.rapidRefillPauseText(nonInteractive)}`, request.history.length)
+  }
+  const pauseHolds = (prior != null && prior.rapidRefillPaused) || asked.rapidRefillBreakerTripped
+  if (forced != null && result == null) {
+    const mayPrune = !crew.halted(seat) && (forced.source == "provider" || (refusal != null && refusal != foldLimits.ERROR_MESSAGE_USER_ABORT))
+    if (mayPrune) {
+      const decision = overflowRecovery.decideOverflowRecovery(session.fold.episode, overflowRecovery.overflowGapFor(forced), pruneSaving(request.history, seat, now), true, { available: false, why: "fold-failed", detail: null })
+      if (decision.kind == "recover" && decision.rung == "prune") {
+        session.fold.episode = { pruned: true, folded: true }
+        session.fold.pending = { signal: forced, rung: "prune" }
+        return "again"
+      }
+    }
+    const actual = forced.actualTokens
+    if (forced.source == "estimate" && refusal != foldLimits.ERROR_MESSAGE_USER_ABORT && autoFoldWindow.chosenBelowModel(seated) && actual != null && actual < autoFoldWindow.getModelBlockingLimit(seated)) {
+      windowHold.holdAt(seat, seated, actual)
+    } else {
+      crew.failed(session.crew, overflowRecovery.overflowRefusalText(forced, "fold-failed", refusal, nonInteractive, seated))
+      return "end"
+    }
+  }
+  if (forced == null && asked.paused && refusal != null) {
+    notice(seat, refusal, request.history.length)
+  }
+  if (result != null) {
+    landed(request, session, result, split.head, carry, seated, target, now)
+    session.fold.tracking = { folded: true, turnCounter: 0, turnId: `${now}`, consecutiveFailures: 0, consecutiveRapidRefills: asked.consecutiveRapidRefills, rapidRefillPaused: pauseHolds }
+    session.fold.episode = { pruned: session.fold.episode.pruned, folded: true }
+  } else if (asked.consecutiveFailures != null || pauseHolds) {
+    session.fold.tracking = { folded: prior != null && prior.folded, turnCounter: prior == null ? 0 : prior.turnCounter, turnId: prior == null ? "" : prior.turnId, consecutiveFailures: asked.consecutiveFailures, consecutiveRapidRefills: prior == null ? null : prior.consecutiveRapidRefills, rapidRefillPaused: pauseHolds }
+  }
+  const count = result != null ? result.truePostFoldTokenCount : max(0, (asked.measuredRawTokenCount ?? messageContextFill.messageContextFill(request.history).tokens) - freed)
+  const working = windowHold.workingWindow(seat, seated, count)
+  const headFoldFailed = (asked.consecutiveFailures ?? 0) > (prior == null ? 0 : prior.consecutiveFailures ?? 0)
+  if (autoFoldWindow.calculateTokenWarningState(count, seated, null, { kind: "line", tokens: working.foldLine }).level != "blocked") {
+    if (headFoldFailed && count >= autoFoldWindow.getBlockingLimit(seated, null)) {
+      windowHold.holdAt(seat, seated, count)
+    }
+    const words = overflowRecovery.overWindowNotice(seat, seated, count, nonInteractive)
+    if (words != null) {
+      notice(seat, words, request.history.length)
+    }
+    return "go"
+  }
+  const limit = count < working.wall ? working.blockingLimit : working.wall
+  const signal = overflowSignal.estimateOverflowSignal(target.family, count, limit)
+  const headFold = !split.hasHistory ? "" : headFoldFailed ? "failed" : autoFoldWindow.isAutoFoldEnabled(seated) ? "did-not-land" : ""
+  const decision = overflowRecovery.decideOverflowRecovery(session.fold.episode, max(1, count - limit), pruneSaving(request.history, seat, now), refusal != null && refusal != foldLimits.ERROR_MESSAGE_USER_ABORT, overflowRecovery.foldAvailability(session.fold.tracking, headFold, headFoldFailed ? refusal : null, split.hasHistory, flagRegistry.flagEnabled("MERCURY_COMPACT")))
+  if (decision.kind == "recover") {
+    if (decision.rung == "fold") {
+      notice(seat, overflowRecovery.overflowRecoveryNotice(signal, "fold", null), request.history.length)
+    }
+    session.fold.episode = { pruned: session.fold.episode.pruned || decision.rung == "prune", folded: session.fold.episode.folded || decision.rung == "fold" }
+    session.fold.pending = { signal, rung: decision.rung }
+    return "again"
+  }
+  if (count < working.wall && refusal != foldLimits.ERROR_MESSAGE_USER_ABORT) {
+    windowHold.holdAt(seat, seated, count)
+    const words = overflowRecovery.overWindowNotice(seat, seated, count, nonInteractive)
+    if (words != null) {
+      notice(seat, words, request.history.length)
+    }
+    return "go"
+  }
+  crew.failed(session.crew, overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, nonInteractive, seated))
+  return "end"
+}
+
+function overflowed(target: route.Target, request: dialog.Request, mut session: chat.Session, fault: dialog.Fault): Decision uses files, shell, screen, clock {
+  const seat = request.seat ?? ""
+  const found = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.kind == "context_length" ? "context_length_exceeded" : "", message: fault.message, measured: null })
+  if (found == null) {
+    return "go"
+  }
+  const seated = autoFoldWindow.seated(request.model)
+  const signal = measureOverflow(found, request.history, seated)
+  const decision = overflowRecovery.decideOverflowRecovery(session.fold.episode, overflowRecovery.overflowGapFor(signal), pruneSaving(request.history, seat, clock.now()), true, overflowRecovery.foldAvailability(session.fold.tracking, "", null, overflowRecovery.splitCarriedOperatorTail(request.history).hasHistory, flagRegistry.flagEnabled("MERCURY_COMPACT")))
+  if (decision.kind == "recover") {
+    if (decision.rung == "fold") {
+      notice(seat, overflowRecovery.overflowRecoveryNotice(signal, "fold", null), request.history.length)
+    }
+    session.fold.episode = { pruned: session.fold.episode.pruned || decision.rung == "prune", folded: session.fold.episode.folded || decision.rung == "fold" }
+    session.fold.pending = { signal, rung: decision.rung }
+    return "again"
+  }
+  crew.failed(session.crew, overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, !chat.screened(), seated))
+  return "end"
+}
+
+function afterTools(mut session: chat.Session) {
+  const tracking = session.fold.tracking
+  if (tracking != null && tracking.folded) {
+    session.fold.tracking = { ...tracking, turnCounter: tracking.turnCounter + 1 }
+  }
+}

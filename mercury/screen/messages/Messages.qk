@@ -263,6 +263,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
           } else if (part.text.startsWith(prompts.TURNOVER_INTRO)) {
             w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
+            break
           } else if (part.text.trim() != "") {
             w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
           }

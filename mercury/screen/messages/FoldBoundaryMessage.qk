@@ -14,9 +14,10 @@ function roundWords(fold: conversation.Fold): string {
     }
   }
   if (fold.rounds == 0) {
-    return `no recent rounds kept whole (${why})`
+    return fold.turnAsk ? `the turn's opening message kept whole, no recent rounds (${why})` : `no recent rounds kept whole (${why})`
   }
-  return `last ${fold.rounds} round${fold.rounds == 1 ? "" : "s"} kept whole (${why})`
+  const whole = fold.folded > 0 ? `kept, ${fold.folded} large result${fold.folded == 1 ? "" : "s"} folded into the summary` : "kept whole"
+  return `last ${fold.rounds} round${fold.rounds == 1 ? "" : "s"}${fold.turnAsk ? " and the turn's opening message" : ""} ${whole} (${why})`
 }
 
 function foldReceiptWords(fold: conversation.Fold, landing: int): string[] {
@@ -43,7 +44,13 @@ function FoldBoundaryMessage(summary: string, fold: conversation.Fold | null, la
     words = foldReceiptWords(fold, landing)
   }
   const facts = words.length > 0 ? ` \u{2014} ${words.join(" \u{b7} ")}` : ""
-  let rows = wrap.flowed(`${glyphs.GLYPH.compacted} Conversation compacted${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
+  let head = "Conversation compacted"
+  if (fold != null && fold.trigger == "overflow") {
+    head = `Context overflowed${fold.who == "" ? "" : ` (${fold.who})`} \u{2014} folded and retried`
+  } else if (fold != null && fold.trigger == "auto") {
+    head = "Context compacted automatically"
+  }
+  let rows = wrap.flowed(`${glyphs.GLYPH.compacted} ${head}${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
   if (expanded) {
     rows.push("")
     for (const line of wrap.flowed(summary, max(1, width))) {
