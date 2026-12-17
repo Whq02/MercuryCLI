@@ -1,0 +1,7 @@
+function getSystemThemeName(): string {
+  return "dark"
+}
+
+function resolveThemeSetting(setting: string): string {
+  return setting == "auto" ? getSystemThemeName() : setting
+}

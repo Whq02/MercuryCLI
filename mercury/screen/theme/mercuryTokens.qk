@@ -1,39 +1,8 @@
 const SPECTRAL_STOPS = 5
 
-const LINEAR = [
-  0, 2733928020015, 5467856040030, 8201784060045, 10935712080059, 13669640100074, 16403568120089, 19137496140104,
-  21871424160119, 24605352180134, 27339280200149, 30142914438557, 33115034029210, 36251428129543, 39554593446600, 43026971831237,
-  46670953379730, 50488879260050, 54483044295531, 58655699333863, 63009053425344, 67545275831026, 72266497878603, 77174814681601,
-  82272286735404, 87560941402022, 93042774294062, 98719750567132, 104593806128859, 110666848771797, 116940759236699, 123417392211947,
-  130098577274320, 136986119775777, 144081801680437, 151387382355559, 158904599319948, 166635168952886, 174580787166432, 182743130043645,
-  191123854445081, 199724598585711, 208546982584221, 217592608986479, 226863063264838, 236359914294785, 246084714810335, 256039001839457,
-  266224297120734, 276642107502350, 287293925324424, 298181228785650, 309305482295112, 320668136810083, 332270630160593, 344114387361453,
-  356200820912400, 368531331086989, 381107306210797, 393930122929487, 407001146467231, 420321730875970, 433893219275952, 447716944087965,
-  461794227257657, 476126380472316, 490714705370450, 505560493744495, 520665027736963, 536029580030318, 551655414030852, 567543784046829,
-  583695935461123, 600113104898610, 616796520388508, 633747401521883, 650966959604522, 668456397805353, 686216911300594, 704249687413794,
-  722555905751935, 741136738337739, 759993349738326, 779126897190362, 798538530721840, 818229393270586, 838200620799653, 858453342409677,
-  878988680448334, 899807750616977, 920911662074574, 942301517539016, 963978413385920, 985943439744972, 1008197680593926, 1030742213850325,
-  1053578111461015, 1076706439489536, 1100128258201450, 1123844622147672, 1147856580245884, 1172165175860068, 1196771446878236, 1221676425788408,
-  1246881139752892, 1272386610680914, 1298193855299657, 1324303885223743, 1350717707023229, 1377436322290132, 1404460727703541, 1431791915093368,
-  1459430871502749, 1487378579249165, 1515636015984296, 1544204154752655, 1573083964049035, 1602276407874800, 1631782445793056, 1661603032982721,
-  1691739120291543, 1722191654288080, 1752961577312670, 1784049827527427, 1815457338965280, 1847185041578087, 1879233861283841, 1911604720012994,
-  1944298535753931, 1977316222597596, 2010658690781312, 2044326846731796, 2078321593107418, 2112643828839672, 2147294449173948, 2182274345709557,
-  2217584406439059, 2253225515786922, 2289198554647485, 2325504400422301, 2362143927056815, 2399118005076429, 2436427501621971, 2474073280484556,
-  2512056202139864, 2550377123781876, 2589036899356018, 2628036379591804, 2667376412034924, 2707057841078812, 2747081507995736, 2787448250967360,
-  2828158905114846, 2869214302528472, 2910615272296782, 2952362640535306, 2994457230414804, 3036899862189100, 3079691353222486, 3122832518016702,
-  3166324168237521, 3210167112740924, 3254362157598894, 3298910106124821, 3343811758898530, 3389067913790956, 3434679365988440, 3480646908016692,
-  3526971329764391, 3573653418506456, 3620693958926992, 3668093733141886, 3715853520721119, 3763974098710730, 3812456241654501, 3861300721615326,
-  3910508308196290, 3960079768561454, 4010015867456367, 4060317367228281, 4110985027846114, 4162019606920129, 4213421859721350, 4265192539200738,
-  4317332396008083, 4369842178510674, 4422722632811714, 4475974502768481, 4529598530010290, 4583595453956171, 4637966011832375, 4692710938689616,
-  4747830967420104, 4803326828774379, 4859199251377903, 4915448961747474, 4972076684307418, 5029083141405573, 5086469053329102, 5144235138320081,
-  5202382112590923, 5260910690339591, 5319821583764640, 5379115503080077, 5438793156530035, 5498855250403276, 5559302489047531, 5620135574883643,
-  5681355208419576, 5742962088264237, 5804956911141139, 5867340371901921, 5930113163539685, 5993275977202203, 6056829502204963, 6120774426044056,
-  6185111434408941, 6249841211195031, 6314964438516175, 6380481796716970, 6446393964384945, 6512701618362614, 6579405433759387, 6646506083963362,
-  6714004240652976, 6781900573808519, 6850195751723556, 6918890441016183, 6987985306640201, 7057481011896133, 7127378218442149, 7197677586304871,
-  7268379773890044, 7339485437993119, 7410995233809710, 7482909814945935, 7555229833428674, 7627955939715689, 7701088782705656, 7774629009748102,
-  7848577266653211, 7922934197701563, 7997700445653745, 8072876651759883, 8148463455769073, 8224461495938690, 8300871409043668, 8377693830385621,
-  8454929393801894, 8532578731674548, 8610642474939217, 8689121253093910, 8768015694207710, 8847326424929382, 8927054070495922, 9007199254740992
-]
+const LINEAR = "\x00\x00\x00\x00\x00\x00\x00\x00\x13\xe4\x56\x78\x00\x00\x27\xc8\xac\xf0\x00\x00\x3b\xad\x03\x67\x00\x00\x4f\x91\x59\xdf\x00\x00\x63\x75\xb0\x57\x00\x00\x77\x5a\x06\xcf\x00\x00\x8b\x3e\x5d\x46\x00\x00\x9f\x22\xb3\xbe\x00\x00\xb3\x07\x0a\x36\x00\x00\xc6\xeb\x60\xae\x00\x00\xdb\x51\x8d\xa9\x00\x00\xf0\xf1\x8e\xb8\x00\x01\x07\xc3\x8b\xf8\x00\x01\x1f\xcc\x2b\xef\x00\x01\x39\x0f\xfa\xf9\x00\x01\x53\x93\x6c\xc8\x00\x01\x6f\x5a\xdd\xb5\x00\x01\x8c\x6a\x94\x03\x00\x01\xaa\xc6\xc0\xfc\x00\x01\xca\x73\x81\xfa\x00\x01\xeb\x74\xe1\x61\x00\x02\x0d\xce\xd7\x7b\x00\x02\x31\x85\x4b\x51\x00\x02\x56\x9c\x13\x68\x00\x02\x7d\x16\xf6\x78\x00\x02\xa4\xf9\xac\x16\x00\x02\xce\x47\xdd\x52\x00\x02\xf9\x05\x25\x48\x00\x03\x25\x35\x11\xad\x00\x03\x52\xdb\x23\x50\x00\x03\x81\xfa\xce\x93\x00\x03\xb2\x97\x7b\xe0\x00\x03\xe4\xb4\x88\x11\x00\x04\x18\x55\x44\xdd\x00\x04\x4d\x7c\xf9\x31\x00\x04\x84\x2e\xe1\x91\x00\x04\xbc\x6e\x30\x6c\x00\x04\xf6\x3e\x0e\x6e\x00\x05\x31\xa1\x9a\xd0\x00\x05\x6e\x9b\xeb\x9e\x00\x05\xad\x30\x0e\x03\x00\x05\xed\x61\x06\x87\x00\x06\x2f\x31\xd1\x51\x00\x06\x72\xa5\x62\x63\x00\x06\xb7\xbe\xa5\xd8\x00\x06\xfe\x80\x80\x16\x00\x07\x46\xed\xce\x07\x00\x07\x91\x09\x65\x49\x00\x07\xdc\xd6\x14\x61\x00\x08\x2a\x56\xa2\xec\x00\x08\x79\x8d\xd1\xc3\x00\x08\xca\x7e\x5b\x32\x00\x09\x1d\x2a\xf3\x15\x00\x09\x71\x96\x47\x0a\x00\x09\xc7\xc2\xfe\x91\x00\x0a\x1f\xb3\xbb\x32\x00\x0a\x79\x6b\x18\xa0\x00\x0a\xd4\xeb\xac\xdd\x00\x0b\x32\x38\x08\x59\x00\x0b\x91\x52\xb6\x11\x00\x0b\xf2\x3e\x3b\xaf\x00\x0c\x54\xfd\x19\xa5\x00\x0c\xb9\x91\xcb\x4c\x00\x0d\x1f\xfe\xc7\x00\x00\x0d\x88\x46\x7e\x36\x00\x0d\xf2\x6b\x5d\x99\x00\x0e\x5e\x6f\xcd\x23\x00\x0e\xcc\x56\x30\x34\x00\x0f\x3c\x20\xe5\xa8\x00\x0f\xad\xd2\x47\xef\x00\x10\x21\x6c\xad\x24\x00\x10\x96\xf2\x67\x1f\x00\x11\x0e\x65\xc3\x8a\x00\x11\x87\xc9\x0b\xf9\x00\x12\x03\x1e\x85\xf6\x00\x12\x80\x68\x73\x1a\x00\x12\xff\xa9\x11\x1d\x00\x13\x80\xe2\x99\xe5\x00\x14\x04\x17\x43\x9d\x00\x14\x89\x49\x40\xbe\x00\x15\x10\x7a\xc0\x26\x00\x15\x99\xad\xed\x24\x00\x16\x24\xe4\xef\x89\x00\x16\xb2\x21\xeb\xb5\x00\x17\x41\x67\x02\xa5\x00\x17\xd2\xb6\x52\x07\x00\x18\x66\x11\xf4\x3f\x00\x18\xfb\x7c\x00\x7a\x00\x19\x92\xf6\x8a\xbc\x00\x1a\x2c\x83\xa3\xe6\x00\x1a\xc8\x25\x59\xcb\x00\x1b\x65\xdd\xb7\x35\x00\x1c\x05\xae\xc3\xf5\x00\x1c\xa7\x9a\x84\xec\x00\x1d\x4b\xa2\xfc\x18\x00\x1d\xf1\xca\x28\x9d\x00\x1e\x9a\x12\x06\xd3\x00\x1f\x44\x7c\x90\x4d\x00\x1f\xf1\x0b\xbb\xe3\x00\x20\x9f\xc1\x7d\xc0\x00\x21\x50\x9f\xc7\x67\x00\x22\x03\xa8\x87\xc0\x00\x22\xb8\xdd\xab\x1e\x00\x23\x70\x41\x1b\x4c\x00\x24\x29\xd4\xbf\x93\x00\x24\xe5\x9a\x7c\xc2\x00\x25\xa3\x94\x35\x3a\x00\x26\x63\xc3\xc8\xf4\x00\x27\x26\x2b\x15\x87\x00\x27\xea\xcb\xf6\x35\x00\x28\xb1\xa8\x43\xee\x00\x29\x7a\xc1\xd5\x5c\x00\x2a\x46\x1a\x7e\xe7\x00\x2b\x13\xb4\x12\xbb\x00\x2b\xe3\x90\x60\xd6\x00\x2c\xb5\xb1\x37\x08\x00\x2d\x8a\x18\x60\xfd\x00\x2e\x60\xc7\xa8\x42\x00\x2f\x39\xc0\xd4\x4f\x00\x30\x15\x05\xaa\x8a\x00\x30\xf2\x97\xee\x50\x00\x31\xd2\x79\x60\xf7\x00\x32\xb4\xab\xc1\xda\x00\x33\x99\x30\xce\x5a\x00\x34\x80\x0a\x41\xe7\x00\x35\x69\x39\xd6\x04\x00\x36\x54\xc1\x42\x4c\x00\x37\x42\xa2\x3c\x7d\x00\x38\x32\xde\x78\x74\x00\x39\x25\x77\xa8\x3b\x00\x3a\x1a\x6f\x7c\x09\x00\x3b\x11\xc7\xa2\x4a\x00\x3c\x0b\x81\xc7\xa4\x00\x3d\x07\x9f\x96\xf8\x00\x3e\x06\x22\xb9\x6d\x00\x3f\x07\x0c\xd6\x71\x00\x40\x0a\x5f\x93\xbd\x00\x41\x10\x1c\x95\x5c\x00\x42\x18\x45\x7d\xb0\x00\x43\x22\xdb\xed\x72\x00\x44\x2f\xe1\x83\xbc\x00\x45\x3f\x57\xde\x0b\x00\x46\x51\x40\x98\x41\x00\x47\x65\x9d\x4c\xad\x00\x48\x7c\x6f\x94\x0d\x00\x49\x95\xb9\x05\x92\x00\x4a\xb1\x7b\x36\xe6\x00\x4b\xcf\xb7\xbc\x2c\x00\x4c\xf0\x70\x28\x08\x00\x4e\x13\xa6\x0b\xa0\x00\x4f\x39\x5a\xf6\xa1\x00\x50\x61\x90\x77\x43\x00\x51\x8c\x48\x1a\x4b\x00\x52\xb9\x83\x6b\x11\x00\x53\xe9\x43\xf3\x7f\x00\x55\x1b\x8b\x3c\x1d\x00\x56\x50\x5a\xcc\x09\x00\x57\x87\xb4\x29\x03\x00\x58\xc1\x98\xd7\x6f\x00\x59\xfe\x0a\x5a\x55\x00\x5b\x3d\x0a\x33\x66\x00\x5c\x7e\x99\xe2\xfe\x00\x5d\xc2\xba\xe8\x2c\x00\x5f\x09\x6e\xc0\xae\x00\x60\x52\xb6\xe8\xf8\x00\x61\x9e\x94\xdc\x38\x00\x62\xed\x0a\x14\x54\x00\x64\x3e\x18\x09\xf3\x00\x65\x91\xc0\x34\x7c\x00\x66\xe8\x04\x0a\x19\x00\x68\x40\xe4\xff\xbc\x00\x69\x9c\x64\x89\x1f\x00\x6a\xfa\x84\x18\xc8\x00\x6c\x5b\x45\x20\x0b\x00\x6d\xbe\xa9\x0f\x10\x00\x6f\x24\xb1\x54\xcf\x00\x70\x8d\x5f\x5f\x19\x00\x71\xf8\xb4\x9a\x96\x00\x73\x66\xb2\x72\xcb\x00\x74\xd7\x5a\x52\x18\x00\x76\x4a\xad\xa1\xc0\x00\x77\xc0\xad\xc9\xe7\x00\x79\x39\x5c\x31\x95\x00\x7a\xb4\xba\x3e\xbb\x00\x7c\x32\xc9\x56\x32\x00\x7d\xb3\x8a\xdb\xc0\x00\x7f\x37\x00\x32\x17\x00\x80\xbd\x2a\xba\xda\x00\x82\x46\x0b\xd6\x9e\x00\x83\xd1\xa4\xe4\xed\x00\x85\x5f\xf7\x44\x46\x00\x86\xf1\x04\x52\x22\x00\x88\x84\xcd\x6a\xf4\x00\x8a\x1b\x53\xea\x2b\x00\x8b\xb4\x99\x2a\x36\x00\x8d\x50\x9e\x84\x83\x00\x8e\xef\x65\x51\x84\x00\x90\x90\xee\xe8\xad\x00\x92\x35\x3c\xa0\x7c\x00\x93\xdc\x4f\xce\x74\x00\x95\x86\x29\xc7\x24\x00\x97\x32\xcb\xde\x26\x00\x98\xe2\x37\x66\x23\x00\x9a\x94\x6d\xb0\xd0\x00\x9c\x49\x70\x0e\xf9\x00\x9e\x01\x3f\xd0\x78\x00\x9f\xbb\xde\x44\x3e\x00\xa1\x79\x4c\xb8\x53\x00\xa3\x39\x8c\x79\xd6\x00\xa4\xfc\x9e\xd5\x00\x00\xa6\xc2\x85\x15\x26\x00\xa8\x8b\x40\x84\xba\x00\xaa\x56\xd2\x6d\x4c\x00\xac\x25\x3c\x17\x8d\x00\xad\xf6\x7e\xcb\x51\x00\xaf\xca\x9b\xcf\x8e\x00\xb1\xa1\x94\x6a\x5e\x00\xb3\x7b\x69\xe1\x04\x00\xb5\x58\x1d\x77\xea\x00\xb7\x37\xb0\x72\xa3\x00\xb9\x1a\x24\x13\xed\x00\xba\xff\x79\x9d\xb3\x00\xbc\xe7\xb2\x51\x0f\x00\xbe\xd2\xcf\x6e\x47\x00\xc0\xc0\xd2\x34\xd5\x00\xc2\xb1\xbb\xe3\x63\x00\xc4\xa5\x8d\xb7\xd0\x00\xc6\x9c\x48\xef\x2f\x00\xc8\x95\xee\xc5\xc9\x00\xca\x92\x80\x77\x1f\x00\xcc\x91\xff\x3d\xea\x00\xce\x94\x6c\x54\x1f\x00\xd0\x99\xc8\xf2\xed\x00\xd2\xa2\x16\x52\xbf\x00\xd4\xad\x55\xab\x40\x00\xd6\xbb\x88\x33\x58\x00\xd8\xcc\xaf\x21\x31\x00\xda\xe0\xcb\xaa\x37\x00\xdc\xf7\xdf\x03\x18\x00\xdf\x11\xea\x5f\xc5\x00\xe1\x2e\xee\xf3\x76\x00\xe3\x4e\xed\xf0\xaa\x00\xe5\x71\xe8\x89\x26\x00\xe7\x97\xdf\xed\xf9\x00\xe9\xc0\xd5\x4f\x79\x00\xeb\xec\xc9\xdd\x4c\x00\xee\x1b\xbe\xc6\x60\x00\xf0\x4d\xb5\x38\xf3\x00\xf2\x82\xae\x62\x8e\x00\xf4\xba\xab\x70\x0e\x00\xf6\xf5\xad\x8d\x9c\x00\xf9\x33\xb5\xe6\xb5\x00\xfb\x74\xc5\xa6\x29\x00\xfd\xb8\xdd\xf6\x1a\x01\x00\x00\x00\x00\x00"
+
+const LIGHT_BIAS = 549755813888000
 
 type AgentAccent = { name: string, color: int }
 
@@ -85,73 +54,116 @@ function mixAt(from: int, to: int, t: float): int {
   return (channel(from >> 16, to >> 16, t) << 16) | (channel(from >> 8, to >> 8, t) << 8) | channel(from, to, t)
 }
 
+function part(from: int, to: int, num: int, den: int): int {
+  const a = from & 255
+  const twice = 2 * (a * den + ((to & 255) - a) * num)
+  return twice % (2 * den) == den ? -1 : (twice + den) / (2 * den)
+}
+
+function blend(from: int, to: int, num: int, den: int): int {
+  const red = part(from >> 16, to >> 16, num, den)
+  const green = part(from >> 8, to >> 8, num, den)
+  const blue = part(from, to, num, den)
+  return red < 0 || green < 0 || blue < 0 ? -1 : (red << 16) | (green << 8) | blue
+}
+
+function walked(first: int, steps: int): float {
+  const start: float = first
+  let t = start / 100
+  for (const _ of range(steps)) {
+    t = t + 0.05
+  }
+  return t
+}
+
+function stepped(from: int, to: int, first: int, steps: int): int {
+  const exact = blend(from, to, first + 5 * steps, 100)
+  return exact >= 0 ? exact : mixAt(from, to, walked(first, steps))
+}
+
 function deriveAccentSoft(accent: int, primaryInk: int): int {
-  return mixAt(accent, primaryInk, 0.4)
+  return stepped(accent, primaryInk, 40, 0)
 }
 
 function deriveFocalRamp(accent: int, accentSoft: int, primaryInk: int): int[] {
-  return [accent, accentSoft, mixAt(accent, primaryInk, 0.7)]
+  return [accent, accentSoft, stepped(accent, primaryInk, 70, 0)]
 }
 
-function chan(v: int): float {
-  const level: float = LINEAR[v]
-  return level / 9007199254740992
+function chan(v: int): int {
+  let level = 0
+  for (let i = v * 6; i < v * 6 + 6; i += 1) {
+    level = (level << 8) | LINEAR.charCodeAt(i)
+  }
+  return level
 }
 
-function luminance(c: int): float {
-  return 0.2126 * chan((c >> 16) & 255) + 0.7152 * chan((c >> 8) & 255) + 0.0722 * chan(c & 255)
+function luminance(c: int): int {
+  return 2126 * chan((c >> 16) & 255) + 7152 * chan((c >> 8) & 255) + 722 * chan(c & 255)
 }
 
-function contrast(la: float, lb: float): float {
-  return la >= lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05)
+function reaches(la: int, lb: int, tenths: int): bool {
+  const high = la >= lb ? la : lb
+  const low = la >= lb ? lb : la
+  return 10 * (high + LIGHT_BIAS) >= tenths * (low + LIGHT_BIAS)
 }
 
 function contrastRatio(a: int, b: int): float {
-  return contrast(luminance(a), luminance(b))
+  const la = luminance(a)
+  const lb = luminance(b)
+  const high: float = (la >= lb ? la : lb) + LIGHT_BIAS
+  return high / ((la >= lb ? lb : la) + LIGHT_BIAS)
 }
 
 function deriveSelectionBand(accent: int, ground: int, primaryInk: int, mutedInk: int): int {
   const muted = luminance(mutedInk)
   const primary = luminance(primaryInk)
-  for (let t = 0.55; t <= 0.96; t += 0.05) {
-    const candidate = mixAt(accent, ground, t)
+  for (const step of range(9)) {
+    const candidate = stepped(accent, ground, 55, step)
     const lit = luminance(candidate)
-    if (contrast(lit, muted) >= 3 && contrast(lit, primary) >= 6) {
+    if (reaches(lit, muted, 30) && reaches(lit, primary, 60)) {
       return candidate
     }
   }
-  return mixAt(accent, ground, 0.95)
+  return stepped(accent, ground, 95, 0)
 }
 
-function deriveTextFloorInk(ink: int, primaryInk: int, ground: int, floor: float): int {
+function deriveTextFloorInk(ink: int, primaryInk: int, ground: int, tenths: int): int {
   const under = luminance(ground)
-  for (let t = 0.0; t <= 1.0001; t += 0.05) {
-    const candidate = mixAt(ink, primaryInk, t)
-    if (contrast(luminance(candidate), under) >= floor) {
+  for (const step of range(21)) {
+    const candidate = stepped(ink, primaryInk, 0, step)
+    if (reaches(luminance(candidate), under, tenths)) {
       return candidate
     }
   }
   return primaryInk
 }
 
-function spectralRamp(role: int, ground: int, stops: int, floor: float): int[] {
+function spectralRamp(role: int, ground: int, stops: int, tenths: int): int[] {
   if (stops < 2) {
     return [role]
   }
   const under = luminance(ground)
-  let tMin = 1.0
-  for (let t = 0.2; t <= 1.0001; t += 0.05) {
-    if (contrast(luminance(mixAt(ground, role, t)), under) >= floor) {
-      tMin = t
+  let first = -1
+  for (const step of range(17)) {
+    if (reaches(luminance(stepped(ground, role, 20, step)), under, tenths)) {
+      first = step
       break
     }
   }
-  if (tMin >= 1) {
+  if (first < 0 || first == 16) {
     return [role]
   }
+  const least = 20 + 5 * first
   let out: int[] = []
   for (let i = 0; i < stops; i += 1) {
-    out.push(mixAt(ground, role, tMin + (1 - tMin) * i / (stops - 1)))
+    const exact = blend(ground, role, least * (stops - 1) + (100 - least) * i, 100 * (stops - 1))
+    if (exact >= 0) {
+      out.push(exact)
+    } else {
+      const tMin = walked(20, first)
+      const share: float = i
+      out.push(mixAt(ground, role, tMin + (1 - tMin) * (share / (stops - 1))))
+    }
   }
   return out
 }
@@ -169,6 +181,10 @@ function agentAccentsOf(theme: themeTheme.Theme): AgentAccent[] {
   ]
 }
 
+function estateGroundBg(t: Tokens, depth: style.Depth): style.Style {
+  return depth == "rgb" ? { ...style.plain(), bg: { kind: "rgb", value: t.canvas } } : style.plain()
+}
+
 function isDarkThemeFamily(name: string): bool {
   return name == "dark" || name == "true-black"
 }
@@ -177,7 +193,7 @@ function resolveMercuryTokens(themeName: string, accent: int): Tokens {
   const theme = themeTheme.getTheme(themeName, accent)
   const ground = mercuryPalette.groundFamilyFor(themeName)
   const ivory = mercuryPalette.IVORY
-  const spectraBottom = mixAt(ground.NIGHT, mercuryPalette.OASIS, 0.25)
+  const spectraBottom = stepped(ground.NIGHT, mercuryPalette.OASIS, 25, 0)
   const accentSoft = accent == mercuryPalette.TERRA ? mercuryPalette.BELLY : deriveAccentSoft(accent, ivory)
   return {
     canvas: ground.NIGHT,
@@ -190,7 +206,7 @@ function resolveMercuryTokens(themeName: string, accent: int): Tokens {
     textPrimary: ivory,
     textSecondary: mercuryPalette.SECOND,
     textMuted: mercuryPalette.FAINT,
-    textInstruction: deriveTextFloorInk(mercuryPalette.FAINT, ivory, spectraBottom, 4.5),
+    textInstruction: deriveTextFloorInk(mercuryPalette.FAINT, ivory, spectraBottom, 45),
     textInverse: ground.NIGHT,
     accent,
     accentSoft,
@@ -199,22 +215,22 @@ function resolveMercuryTokens(themeName: string, accent: int): Tokens {
     selection: mercuryPalette.DUNE,
     selectionBand: deriveSelectionBand(accent, ground.NIGHT, ivory, mercuryPalette.FAINT),
     info: mercuryPalette.OASIS,
-    infoText: deriveTextFloorInk(mercuryPalette.OASIS, ivory, spectraBottom, 4.5),
+    infoText: deriveTextFloorInk(mercuryPalette.OASIS, ivory, spectraBottom, 45),
     success: mercuryPalette.TEAL,
     warning: mercuryPalette.AMBER,
     cardBrown: theme.cardBrown,
     failure: mercuryPalette.CRIMSON,
-    failureText: deriveTextFloorInk(mercuryPalette.CRIMSON, ivory, spectraBottom, 4.5),
+    failureText: deriveTextFloorInk(mercuryPalette.CRIMSON, ivory, spectraBottom, 45),
     diffAddRow: mercuryPalette.DIFF_ADD_BG,
     diffAddWord: mercuryPalette.DIFF_ADD_WORD,
     diffRemoveRow: mercuryPalette.DIFF_DEL_BG,
     diffRemoveWord: mercuryPalette.DIFF_DEL_WORD,
     spectral: {
-      oasis: spectralRamp(mercuryPalette.OASIS, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0),
-      terra: spectralRamp(accent, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0),
-      dune: spectralRamp(mercuryPalette.DUNE, ground.NIGHT_SOFT, SPECTRAL_STOPS, 1.5),
-      amber: spectralRamp(mercuryPalette.AMBER, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0),
-      crimson: spectralRamp(mercuryPalette.CRIMSON, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0)
+      oasis: spectralRamp(mercuryPalette.OASIS, ground.NIGHT_SOFT, SPECTRAL_STOPS, 30),
+      terra: spectralRamp(accent, ground.NIGHT_SOFT, SPECTRAL_STOPS, 30),
+      dune: spectralRamp(mercuryPalette.DUNE, ground.NIGHT_SOFT, SPECTRAL_STOPS, 15),
+      amber: spectralRamp(mercuryPalette.AMBER, ground.NIGHT_SOFT, SPECTRAL_STOPS, 30),
+      crimson: spectralRamp(mercuryPalette.CRIMSON, ground.NIGHT_SOFT, SPECTRAL_STOPS, 30)
     },
     agentAccents: agentAccentsOf(theme)
   }

@@ -131,8 +131,8 @@ function isMonochromeTheme(themeName: string): bool {
   return themeName == "mono"
 }
 
-function lerpHex(from: int, to: int, t: float): int {
-  return mercuryTokens.mixAt(from, to, t)
+function lerpHex(from: int, to: int, hundredths: int): int {
+  return mercuryTokens.stepped(from, to, hundredths, 0)
 }
 
 function base(themeName: string): Theme {
@@ -157,8 +157,8 @@ function base(themeName: string): Theme {
 function getTheme(themeName: string, accent: int): Theme {
   const ivory = mercuryPalette.IVORY
   const oasis = mercuryPalette.OASIS
-  const accentShimmer = lerpHex(accent, ivory, 0.4)
-  const companionShimmer = lerpHex(oasis, ivory, 0.4)
+  const accentShimmer = lerpHex(accent, ivory, 40)
+  const companionShimmer = lerpHex(oasis, ivory, 40)
   const ground = mercuryPalette.groundFamilyFor(themeName)
   return {
     ...base(themeName),
@@ -187,11 +187,11 @@ function getTheme(themeName: string, accent: int): Theme {
     success: mercuryPalette.TEAL,
     error: mercuryPalette.CRIMSON,
     warning: mercuryPalette.AMBER,
-    warningShimmer: lerpHex(mercuryPalette.AMBER, ivory, 0.4),
+    warningShimmer: lerpHex(mercuryPalette.AMBER, ivory, 40),
     text: ivory,
     subtle: mercuryPalette.SAND,
     inactive: mercuryPalette.FAINT,
-    inactiveShimmer: lerpHex(mercuryPalette.FAINT, ivory, 0.4),
+    inactiveShimmer: lerpHex(mercuryPalette.FAINT, ivory, 40),
     selectionBg: ground.ASH,
     userMessageBackground: ground.ASH_RAISED,
     userMessageBackgroundHover: ground.DUNE_FAINT,
@@ -201,7 +201,7 @@ function getTheme(themeName: string, accent: int): Theme {
     diffRemoved: mercuryPalette.DIFF_DEL_BG,
     diffAddedWord: mercuryPalette.DIFF_ADD_WORD,
     diffRemovedWord: mercuryPalette.DIFF_DEL_WORD,
-    diffAddedDimmed: lerpHex(mercuryPalette.DIFF_ADD_BG, ground.NIGHT, 0.45),
-    diffRemovedDimmed: lerpHex(mercuryPalette.DIFF_DEL_BG, ground.NIGHT, 0.45)
+    diffAddedDimmed: lerpHex(mercuryPalette.DIFF_ADD_BG, ground.NIGHT, 45),
+    diffRemovedDimmed: lerpHex(mercuryPalette.DIFF_DEL_BG, ground.NIGHT, 45)
   }
 }

@@ -1,7 +1,11 @@
+function themeName(): string {
+  return systemTheme.resolveThemeSetting(storedThemeSetting.initialThemeSetting(null, null))
+}
+
 function tokens(): mercuryTokens.Tokens {
-  return mercuryTokens.resolveMercuryTokens("dark", mercuryPalette.TERRA)
+  return mercuryTokens.resolveMercuryTokens(themeName(), mercuryPalette.TERRA)
 }
 
 function theme(): themeTheme.Theme {
-  return themeTheme.getTheme("dark", mercuryPalette.TERRA)
+  return themeTheme.getTheme(themeName(), mercuryPalette.TERRA)
 }

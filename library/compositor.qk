@@ -10,6 +10,8 @@ const SHOW = "\x1b[?25h"
 
 const CLEAR = "\x1b[2J"
 
+const BLANKS = "                                                                                                                                                                                                                                                                "
+
 function start(): Frame {
   return { rows: [], width: 0, height: 0, row: -1, column: 0 }
 }
@@ -22,22 +24,62 @@ function leave(): string {
   return LEAVE
 }
 
-function frame(rows: string[], width: int, height: int, row: int, column: int): Frame {
+function frame(rows: string[], width: int, height: int, row: int, column: int, ground: style.Style, depth: style.Depth): Frame {
   const shown = row >= 0 && row < height && column >= 0 && column < width
-  return { rows: block(rows, width, height), width, height, row: shown ? row : -1, column: shown ? column : 0 }
+  let painted: string[] = []
+  for (const fitted of block(rows, width, height)) {
+    const laid = style.paint(fitted, ground)
+    painted.push(depth == "rgb" ? laid : style.fit(laid, depth))
+  }
+  return { rows: painted, width, height, row: shown ? row : -1, column: shown ? column : 0 }
+}
+
+function depth(): style.Depth uses shell {
+  const term = shell.env("TERM") ?? ""
+  if (shell.env("NO_COLOR") != null || term == "dumb") {
+    return "none"
+  }
+  const colorterm = shell.env("COLORTERM") ?? ""
+  if (colorterm == "truecolor" || colorterm == "24bit") {
+    return "rgb"
+  }
+  return term.endsWith("256color") ? "palette" : "basic"
 }
 
 function spaces(count: int): string {
-  return repeat(" ", count).join("")
+  if (count <= BLANKS.length) {
+    return count <= 0 ? "" : BLANKS.slice(0, count)
+  }
+  let out = ""
+  for (let left = count; left > 0; left -= BLANKS.length) {
+    out += left < BLANKS.length ? BLANKS.slice(0, left) : BLANKS
+  }
+  return out
+}
+
+function simple(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 32 || c > 126) {
+      return false
+    }
+  }
+  return true
 }
 
 function fit(text: string, width: int): string {
   if (width <= 0) {
     return ""
   }
+  const used = simple(text) ? text.length : wrap.width(text)
+  if (used == width && text.indexOf("\n") < 0) {
+    return text
+  }
+  if (used < width && text.indexOf("\n") < 0) {
+    return text + spaces(width - used)
+  }
   const clipped = wrap.clip(text, width, "")
-  const used = wrap.width(clipped)
-  return used < width ? clipped + spaces(width - used) : clipped
+  return clipped + spaces(width - wrap.width(clipped))
 }
 
 function block(rows: string[], width: int, height: int): string[] {

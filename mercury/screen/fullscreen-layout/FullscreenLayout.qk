@@ -27,6 +27,7 @@ function show(): int uses files, shell, screen {
   state.user = shell.env("USER") ?? ""
   state.folder = paths.basename("posix", shell.env("PWD") ?? "")
   state.system = files.system()
+  state.depth = compositor.depth()
   state.permissionMode = "sovereign"
   const next = screen(state, columns, rows)
   if (!screen.isTerminal()) {

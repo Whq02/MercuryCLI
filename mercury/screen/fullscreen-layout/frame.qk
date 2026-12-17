@@ -92,5 +92,5 @@ function fullscreenFrame(a: Args): compositor.Frame {
     rows.push(row)
   }
   const row = below.row < 0 ? -1 : height + band.length + below.row
-  return compositor.frame(rows, a.columns, a.rows, row, below.column)
+  return compositor.frame(rows, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), a.state.depth), a.state.depth)
 }
