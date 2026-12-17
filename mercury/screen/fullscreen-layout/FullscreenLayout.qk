@@ -21,11 +21,12 @@ function size(): int[] uses shell {
   return [columns, rows]
 }
 
-function show(): int uses shell, screen {
+function show(): int uses files, shell, screen {
   const [columns, rows] = size()
   let state = AppStateStore.getDefaultAppState()
   state.user = shell.env("USER") ?? ""
   state.folder = paths.basename("posix", shell.env("PWD") ?? "")
+  state.system = files.system()
   state.permissionMode = "sovereign"
   const next = screen(state, columns, rows)
   if (!screen.isTerminal()) {
