@@ -1,0 +1,54 @@
+const QUICK_RETURN_MS = 500
+
+const QUICK_RETURN_SHOWN_MAX = 10
+
+function call(): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  chat.show(openKeybindings())
+  return "done"
+}
+
+function openKeybindings(): string uses files, shell, screen, clock, random {
+  const path = loadUserBindings.getKeybindingsPath()
+  if (path == null) {
+    return "no home folder is set"
+  }
+  let exists = true
+  try {
+    files.stat(path)
+  } catch {
+    exists = false
+  }
+  if (!exists) {
+    const template = keysTemplate.generateKeybindingsTemplate(files.system())
+    try {
+      files.write(path, template)
+    } catch (e: files.NotFound) {
+      files.mkdir(writeBindings.parentOf(path))
+      files.write(path, template)
+    }
+  }
+  const shown = filesPath.toTildePath(path)
+  const resolved = externalEditor.resolveExternalEditor()
+  if (!resolved.ok) {
+    if (resolved.reason == "none") {
+      return `EDITOR is unset \u{2014} edit ${shown} by hand`
+    }
+    return externalEditor.editorRefusalLine(resolved)
+  }
+  const named = resolved.variable == "default" ? externalEditor.editorDisplayName(resolved.executable) : `${resolved.variable}=${externalEditor.shownEditorValue(resolved.editor, QUICK_RETURN_SHOWN_MAX)}`
+  const before = files.read(path)
+  const startedAt = clock.now()
+  const result = promptEditor.editFileInEditor(path)
+  const content = result.content
+  if (content == null && result.error != "") {
+    return result.error
+  }
+  if (content != null && content == before && clock.now() - startedAt < QUICK_RETURN_MS) {
+    return `${named} returned at once; set an editor that waits`
+  }
+  if (content != null && content != before) {
+    KeybindingProviderSetup.load()
+    return `Saved ${shown} \u{2014} the change is read now`
+  }
+  return `Opened ${shown} \u{2014} /keys shows the map`
+}

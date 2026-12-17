@@ -16,7 +16,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool }
 
 type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string }
 
@@ -524,6 +524,10 @@ function asked(): Act uses files, clock {
 function looking(): int uses files, shell, screen, network, clock, random, secrets {
   let wait = 0
   while (wait >= 0) {
+    if (held()) {
+      clock.sleep(NAP)
+      continue
+    }
     wait = pass(screen.keys(wait), clock.now())
     const order = ordered()
     if (order != "") {
@@ -689,7 +693,7 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs) }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false }
   return true
 }
 
@@ -781,6 +785,18 @@ door function toast(text: string, until: int) {
   if (app != null) {
     app.state.composer.notice = { text, until }
   }
+}
+
+door function hold(on: bool): bool {
+  if (app == null) {
+    return false
+  }
+  app.away = on
+  return true
+}
+
+door function held(): bool {
+  return app != null && app.away
 }
 
 door function untoast(text: string) {
@@ -1487,7 +1503,7 @@ function press(mut s: Screen, bytes: string, now: int) {
 function paint(mut s: Screen, now: int) uses screen {
   const columns = screen.columns()
   const rows = screen.rows()
-  if (columns < 1 || rows < 1) {
+  if (columns < 1 || rows < 1 || s.away) {
     return
   }
   s.state.now = now

@@ -1,0 +1,37 @@
+type LookupWorld = { platform: string, path: string }
+
+let foundExecutables: Map<string, string> = new Map()
+
+function spawnableSpellings(command: string): string[] uses files {
+  return programs.spawnableCommandSpellings(command, files.system())
+}
+
+function hostLookupWorld(): LookupWorld uses files, shell {
+  return { platform: files.system(), path: shell.env("PATH") ?? "" }
+}
+
+function resolveExecutable(command: string, world: LookupWorld): string | null uses files {
+  return programs.resolveProgramInPath(command, world.path, world.platform)
+}
+
+door function found(key: string): string | null {
+  return foundExecutables.get(key)
+}
+
+door function keep(key: string, path: string) {
+  foundExecutables.set(key, path)
+}
+
+function whichSync(command: string): string | null uses files, shell {
+  const world = hostLookupWorld()
+  const key = `${command}\x00${world.path}`
+  const cached = found(key)
+  if (cached != null) {
+    return cached
+  }
+  const resolved = resolveExecutable(command, world)
+  if (resolved != null) {
+    keep(key, resolved)
+  }
+  return resolved
+}

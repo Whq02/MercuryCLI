@@ -51,3 +51,12 @@ function toRelativePath(absolutePath: string, baseDir: string): string uses file
   }
   return rel
 }
+
+function toTildePath(absolutePath: string): string uses files, shell {
+  const system = style()
+  const rel = paths.relative(system, homedir(), absolutePath)
+  if (rel == null || rel == "" || rel == "." || rel.startsWith("..") || paths.isAbsolute(system, rel)) {
+    return absolutePath
+  }
+  return `~${system == "windows" ? "\\" : "/"}${rel}`
+}

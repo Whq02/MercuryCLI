@@ -1,0 +1,270 @@
+const EDITOR_CANDIDATES = ["code", "nano", "vi"]
+
+const WINDOWS_DEFAULT_EDITOR = "notepad"
+
+const EDITOR_DISPLAY_NAMES: Map<string, string> = {
+  code: "VS Code",
+  "code-insiders": "VS Code Insiders",
+  codium: "VSCodium",
+  cursor: "Cursor",
+  windsurf: "Windsurf",
+  vim: "Vim",
+  nvim: "Neovim",
+  vi: "Vi",
+  emacs: "Emacs",
+  nano: "Nano",
+  pico: "Pico",
+  micro: "Micro",
+  subl: "Sublime Text",
+  sublime_text: "Sublime Text",
+  zed: "Zed",
+  hx: "Helix",
+  kak: "Kakoune",
+  mate: "TextMate",
+  kate: "Kate",
+  gedit: "gedit",
+  notepad: "Notepad",
+  "notepad++": "Notepad++"
+}
+
+const GENERIC_EDITOR_NAME = "your editor"
+
+const PLUS_LINE_EDITORS = ["vi", "vim", "nvim", "nano", "emacs", "pico", "micro", "helix", "hx"]
+
+const TERMINAL_EDITORS = ["vi", "vim", "nvim", "nano", "emacs", "pico", "micro", "helix", "hx", "kak"]
+
+const NON_EDITOR_NAMES = ["true", "false", ":", "cat", "echo", "printf", "rem", "exit"]
+
+const GUI_EDITORS = ["code", "codium", "cursor", "windsurf", "subl", "sublime_text", "zed", "atom", "mate", "kate", "gedit", "notepad++", "notepad"]
+
+const SHOWN_VALUE_MAX = 13
+
+type EditorVariable = "VISUAL" | "EDITOR" | "default"
+
+type EditorResolution = { ok: bool, reason: "" | "none" | "no-op" | "missing", editor: string, variable: EditorVariable, value: string, executable: string, args: string[] }
+
+function editorBaseName(token: string): string uses files {
+  const cut = files.system() == "windows" ? max(token.lastIndexOf("/"), token.lastIndexOf("\\")) : token.lastIndexOf("/")
+  const base = token.slice(cut + 1).toLowerCase()
+  for (const ext of [".exe", ".cmd", ".bat", ".app"]) {
+    if (base.endsWith(ext)) {
+      return base.slice(0, base.length - ext.length)
+    }
+  }
+  return base
+}
+
+function blankSplit(text: string): string[] {
+  let out: string[] = []
+  let start = -1
+  for (let i = 0; i <= text.length; i += 1) {
+    const c = i < text.length ? text.charCodeAt(i) : 32
+    const blank = c == 32 || (c >= 9 && c <= 13)
+    if (blank && start >= 0) {
+      out.push(text.slice(start, i))
+      start = -1
+    } else if (!blank && start < 0) {
+      start = i
+    }
+  }
+  return out
+}
+
+function editorDisplayName(editor: string | null): string uses files {
+  const trimmed = (editor ?? "").trim()
+  if (trimmed == "") {
+    return GENERIC_EDITOR_NAME
+  }
+  const tokens = blankSplit(trimmed)
+  let candidates = [trimmed]
+  for (const token of tokens) {
+    candidates.push(token)
+  }
+  for (const token of candidates) {
+    const known = EDITOR_DISPLAY_NAMES.get(editorBaseName(token))
+    if (known != null) {
+      return known
+    }
+  }
+  const base = editorBaseName(tokens.length > 0 ? tokens[0] : trimmed)
+  if (base == "") {
+    return GENERIC_EDITOR_NAME
+  }
+  return base.slice(0, 1).toUpperCase() + base.slice(1)
+}
+
+function wordChar(c: int): bool {
+  const lower = c | 32
+  return (lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) || c == 95
+}
+
+function plusLineEditor(base: string): bool {
+  let start = -1
+  for (let i = 0; i <= base.length; i += 1) {
+    const inside = i < base.length && wordChar(base.charCodeAt(i))
+    if (inside && start < 0) {
+      start = i
+    } else if (!inside && start >= 0) {
+      if (PLUS_LINE_EDITORS.includes(base.slice(start, i))) {
+        return true
+      }
+      start = -1
+    }
+  }
+  return false
+}
+
+function terminalEditor(base: string): bool {
+  for (const name of TERMINAL_EDITORS) {
+    if (base.startsWith(name)) {
+      const next = base.length > name.length ? base.charCodeAt(name.length) : 0
+      if (!(next >= 97 && next <= 122)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function getExternalEditor(): string | null uses files, shell {
+  const visual = (shell.env("VISUAL") ?? "").trim()
+  if (visual != "") {
+    return visual
+  }
+  const editor = (shell.env("EDITOR") ?? "").trim()
+  if (editor != "") {
+    return editor
+  }
+  if (files.system() == "windows") {
+    return WINDOWS_DEFAULT_EDITOR
+  }
+  for (const candidate of EDITOR_CANDIDATES) {
+    if (which.whichSync(candidate) != null) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function editorVariable(): EditorVariable uses shell {
+  if ((shell.env("VISUAL") ?? "").trim() != "") {
+    return "VISUAL"
+  }
+  if ((shell.env("EDITOR") ?? "").trim() != "") {
+    return "EDITOR"
+  }
+  return "default"
+}
+
+function shownEditorValue(value: string, most: int): string {
+  const trimmed = value.trim()
+  if (trimmed.length <= most) {
+    return trimmed
+  }
+  let cut = max(0, most - 1)
+  while (cut > 0 && cut < trimmed.length && (trimmed.charCodeAt(cut) & 192) == 128) {
+    cut -= 1
+  }
+  return `${trimmed.slice(0, cut)}\u{2026}`
+}
+
+function refused(reason: "none" | "no-op" | "missing", variable: EditorVariable, value: string, executable: string): EditorResolution {
+  return { ok: false, reason, editor: "", variable, value, executable, args: [] }
+}
+
+function resolveExternalEditor(): EditorResolution uses files, shell {
+  const editor = getExternalEditor()
+  const variable = editorVariable()
+  const world = which.hostLookupWorld()
+  const value = (editor ?? "").trim()
+  if (value == "") {
+    return refused("none", variable, "", "")
+  }
+  const parsed = hostSpawn.parseEditorCommandLine(value, world)
+  if (NON_EDITOR_NAMES.includes(editorBaseName(parsed.executable))) {
+    return refused("no-op", variable, value, parsed.executable)
+  }
+  if (which.resolveExecutable(parsed.executable, world) == null) {
+    return refused("missing", variable, value, parsed.executable)
+  }
+  return { ok: true, reason: "", editor: value, variable, value, executable: parsed.executable, args: parsed.args }
+}
+
+function editorRefusalLine(refusal: EditorResolution): string {
+  const named = refusal.variable == "default" ? "the default editor" : `${refusal.variable}=${shownEditorValue(refusal.value, SHOWN_VALUE_MAX)}`
+  const remedy = refusal.variable == "default" ? "set EDITOR to an editor" : `set ${refusal.variable} to an editor`
+  if (refusal.reason == "no-op") {
+    return `${named} is not an editor \u{2014} ${remedy}`
+  }
+  return `${named} is not on PATH \u{2014} ${remedy}`
+}
+
+function guiEditorArgs(name: string, filePath: string, line: int | null): string[] {
+  if (line == null) {
+    return [filePath]
+  }
+  switch (name) {
+    case "code", "codium", "cursor", "windsurf":
+      return ["--goto", `${filePath}:${line}`]
+    case "subl", "sublime_text", "zed", "atom":
+      return [`${filePath}:${line}`]
+    case "mate", "kate":
+      return ["-l", `${line}`, filePath]
+    case "gedit":
+      return [`+${line}`, filePath]
+    case "notepad++":
+      return [`-n${line}`, filePath]
+    default:
+      return [filePath]
+  }
+}
+
+function classifyGuiEditor(editor: string): string | null uses files {
+  for (const token of blankSplit(editor.trim())) {
+    const base = editorBaseName(token)
+    if (terminalEditor(base)) {
+      return null
+    }
+    for (const name of GUI_EDITORS) {
+      if (base.includes(name)) {
+        return name
+      }
+    }
+  }
+  return null
+}
+
+function shellQuoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function commandOf(spec: hostSpawn.ExternalEditorSpawnSpec): string {
+  if (spec.shell) {
+    return spec.command
+  }
+  let parts = [shellQuoted(spec.file)]
+  for (const arg of spec.args) {
+    parts.push(shellQuoted(arg))
+  }
+  return parts.join(" ")
+}
+
+function openFileInExternalEditor(filePath: string, line: int | null): bool uses files, shell, screen, clock {
+  const resolution = resolveExternalEditor()
+  if (!resolution.ok) {
+    return false
+  }
+  const guiFamily = classifyGuiEditor(resolution.editor)
+  if (guiFamily != null) {
+    const spec = hostSpawn.guiEditorSpawnSpec(resolution.editor, resolution.executable, resolution.args, guiEditorArgs(guiFamily, filePath, line))
+    const quiet = files.system() == "windows" ? `start "" ${commandOf(spec)}` : `${commandOf(spec)} < /dev/null > /dev/null 2>&1 &`
+    const started = shell.run(quiet) catch {
+      return false
+    }
+    return started.code == 0
+  }
+  const lineArgs = line != null && plusLineEditor(editorBaseName(resolution.executable)) ? [`+${line}`] : []
+  const spec = hostSpawn.terminalEditorSpawnSpec(resolution.editor, resolution.executable, resolution.args, lineArgs, filePath)
+  const ran = promptEditor.inTerminal(commandOf(spec), false)
+  return ran.started
+}

@@ -1,0 +1,105 @@
+const DOCS_LINE = "Run /keys in Mercury for the live effective binding table"
+
+type BindingEdit = { context: string, chord: string, action: string | null }
+
+type Applied = { ok: bool, content: string, error: string }
+
+type Written = { ok: bool, path: string, error: string }
+
+function serialize(docs: string, blocks: json.Value[]): string {
+  let top: Map<string, json.Value> = new Map()
+  top.set("$docs", docs)
+  top.set("bindings", { kind: "list", list: blocks })
+  return `${exportCommand.indented(json.stringify({ kind: "map", map: top }))}\n`
+}
+
+function actionValue(action: string | null): json.Value {
+  if (action == null) {
+    return null
+  }
+  return action
+}
+
+function applyBindingEdit(existing: string | null, edit: BindingEdit): Applied {
+  let blocks: json.Value[] = []
+  let docs = DOCS_LINE
+  if (existing != null && existing.trim() != "") {
+    const parsed = json.parse(loadUserBindings.lastWins(loadUserBindings.stripBOM(existing))) catch {
+      return { ok: false, content: "", error: "keybindings.json is not valid JSON \u{2014} fix it before rebinding here" }
+    }
+    if (parsed == null || parsed.kind != "map") {
+      return { ok: false, content: "", error: "keybindings.json must be a JSON object" }
+    }
+    const held = parsed.map.get("bindings")
+    if (parsed.map.has("bindings")) {
+      if (held == null || held.kind != "list") {
+        return { ok: false, content: "", error: "keybindings.json \"bindings\" must be an array" }
+      }
+      blocks = held.list
+    }
+    const said = parsed.map.get("$docs")
+    if (said != null && said.kind == "string") {
+      docs = said.string
+    }
+  }
+  let found = false
+  let out: json.Value[] = []
+  for (const block of blocks) {
+    if (!found && block != null && block.kind == "map") {
+      const context = block.map.get("context")
+      if (context != null && context.kind == "string" && context.string == edit.context) {
+        found = true
+        let whole = block.map
+        let bindings: Map<string, json.Value> = new Map()
+        const had = whole.get("bindings")
+        if (had != null && had.kind == "map") {
+          bindings = had.map
+        }
+        bindings.set(edit.chord, actionValue(edit.action))
+        whole.set("bindings", { kind: "map", map: bindings })
+        out.push({ kind: "map", map: whole })
+        continue
+      }
+    }
+    out.push(block)
+  }
+  if (!found) {
+    let bindings: Map<string, json.Value> = new Map()
+    bindings.set(edit.chord, actionValue(edit.action))
+    let added: Map<string, json.Value> = new Map()
+    added.set("context", edit.context)
+    added.set("bindings", { kind: "map", map: bindings })
+    out.push({ kind: "map", map: added })
+  }
+  return { ok: true, content: serialize(docs, out), error: "" }
+}
+
+function parentOf(path: string): string {
+  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return cut > 0 ? path.slice(0, cut) : path
+}
+
+function writeUserBinding(edit: BindingEdit): Written uses files, shell {
+  const path = loadUserBindings.getKeybindingsPath()
+  if (path == null) {
+    return { ok: false, path: "", error: "could not read keybindings.json: no home folder is set" }
+  }
+  let existing: string | null = null
+  try {
+    existing = files.read(path)
+  } catch (e: files.Denied) {
+    return { ok: false, path, error: `could not read ${path}` }
+  } catch (e: files.NotFound) {
+  }
+  const next = applyBindingEdit(existing, edit)
+  if (!next.ok) {
+    return { ok: false, path, error: next.error }
+  }
+  try {
+    files.write(path, next.content)
+  } catch (e: files.NotFound) {
+    files.mkdir(parentOf(path))
+    files.write(path, next.content)
+  }
+  return { ok: true, path, error: "" }
+}

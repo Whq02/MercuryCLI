@@ -1,0 +1,203 @@
+type EditorCommand = { executable: string, args: string[] }
+
+type PromptEditorSpawnSpec = { shell: bool, file: string, args: string[], commandLine: string, extraEnv: Map<string, string> }
+
+type ExternalEditorSpawnSpec = { shell: bool, command: string, file: string, args: string[] }
+
+function hostScriptDialect(): string uses files {
+  return files.system() == "windows" ? "powershell" : "posix-sh"
+}
+
+function parseWindowsCommandArgs(raw: string): string[] {
+  let tokens: string[] = []
+  let cur = ""
+  let started = false
+  let inQuotes = false
+  let i = 0
+  while (i < raw.length) {
+    let slashes = 0
+    while (i < raw.length && raw[i] == "\\") {
+      slashes += 1
+      i += 1
+    }
+    if (i < raw.length && raw[i] == "\"") {
+      cur += repeat("\\", slashes / 2).join("")
+      started = true
+      if (slashes % 2 == 1) {
+        cur += "\""
+      } else if (inQuotes && i + 1 < raw.length && raw[i + 1] == "\"") {
+        cur += "\""
+        i += 1
+      } else {
+        inQuotes = !inQuotes
+      }
+      i += 1
+      continue
+    }
+    if (slashes > 0) {
+      cur += repeat("\\", slashes).join("")
+      started = true
+    }
+    if (i >= raw.length) {
+      break
+    }
+    const c = raw[i]
+    if (!inQuotes && (c == " " || c == "\t")) {
+      if (started || cur.length > 0) {
+        tokens.push(cur)
+        cur = ""
+        started = false
+      }
+      i += 1
+      continue
+    }
+    cur += c
+    started = true
+    i += 1
+  }
+  if (started || cur.length > 0) {
+    tokens.push(cur)
+  }
+  return tokens
+}
+
+function blankEnds(text: string): int[] {
+  let ends: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 32 || (c >= 9 && c <= 13)) {
+      ends.push(i)
+      while (i < text.length && (text.charCodeAt(i) == 32 || (text.charCodeAt(i) >= 9 && text.charCodeAt(i) <= 13))) {
+        i += 1
+      }
+    } else {
+      i += 1
+    }
+  }
+  return ends
+}
+
+function parseEditorCommandLine(editor: string, world: which.LookupWorld): EditorCommand uses files {
+  if (world.platform == "windows" && !editor.startsWith("'")) {
+    if (!editor.startsWith("\"")) {
+      let boundaries = [editor.length]
+      const ends = blankEnds(editor)
+      for (let k = ends.length - 1; k >= 0; k -= 1) {
+        boundaries.push(ends[k])
+      }
+      for (const end of boundaries) {
+        const executable = editor.slice(0, end)
+        if (programs.resolveProgramInPath(executable, world.path, world.platform) != null) {
+          return { executable, args: parseWindowsCommandArgs(editor.slice(end).trim()) }
+        }
+      }
+    }
+    const tokens = parseWindowsCommandArgs(editor)
+    if (tokens.length > 0 && tokens[0].length > 0) {
+      return { executable: tokens[0], args: tokens.slice(1) }
+    }
+    return { executable: editor, args: [] }
+  }
+  const invocation = resolvedInvocation.parseLegacyCommandString(editor)
+  if (invocation.executablePath.length > 0) {
+    return { executable: invocation.executablePath, args: invocation.args }
+  }
+  return { executable: editor, args: [] }
+}
+
+function editorInvocationOf(editor: string, editorCommand: string, resolved: EditorCommand): resolvedInvocation.ResolvedInvocation uses files {
+  if (files.system() == "windows" && editorCommand == editor) {
+    return { executablePath: resolved.executable, args: resolved.args }
+  }
+  return resolvedInvocation.parseLegacyCommandString(editorCommand)
+}
+
+function editorShellCommandLine(editorExe: string, args: string[], filePath: string, platform: string): string {
+  const quotedPath = platform == "windows" ? "\"%MERCURY_EDITOR_FILE%\"" : `'${filePath.split("'").join("'\\''")}'`
+  let parts = [`"${editorExe}"`]
+  for (const arg of args) {
+    parts.push(`"${arg}"`)
+  }
+  parts.push(quotedPath)
+  return parts.join(" ")
+}
+
+function unquotedInterpreter(comSpec: string | null): string {
+  let text = (comSpec ?? "cmd.exe").trim()
+  while (text.startsWith("\"")) {
+    text = text.slice(1)
+  }
+  while (text.endsWith("\"")) {
+    text = text.slice(0, text.length - 1)
+  }
+  return text == "" ? "cmd.exe" : text
+}
+
+function isPowerShell(interpreter: string): bool {
+  let base = interpreter.toLowerCase()
+  const cut = max(base.lastIndexOf("/"), base.lastIndexOf("\\"))
+  base = base.slice(cut + 1)
+  return base == "pwsh" || base == "powershell" || base == "pwsh.exe" || base == "powershell.exe"
+}
+
+function psQuote(s: string): string {
+  return `'${s.split("'").join("''")}'`
+}
+
+function promptEditorSpawnSpec(editorExe: string, args: string[], filePath: string, comSpec: string | null): PromptEditorSpawnSpec uses files {
+  let extraEnv: Map<string, string> = new Map()
+  if (files.system() == "windows") {
+    const interpreter = unquotedInterpreter(comSpec)
+    extraEnv.set("MERCURY_EDITOR_FILE", filePath)
+    if (isPowerShell(interpreter)) {
+      const psArgs = args.map(arg => ` ${psQuote(arg)}`).join("")
+      return { shell: false, file: interpreter, args: ["-NoLogo", "-NoProfile", "-Command", `& ${psQuote(editorExe)}${psArgs} $env:MERCURY_EDITOR_FILE`], commandLine: "", extraEnv }
+    }
+    const cmdLine = editorShellCommandLine(editorExe, args, "", "windows")
+    return { shell: false, file: interpreter, args: ["/d", "/v:off", "/s", "/c", `"${cmdLine}"`], commandLine: "", extraEnv }
+  }
+  return { shell: true, file: "", args: [], commandLine: editorShellCommandLine(editorExe, args, filePath, files.system()), extraEnv }
+}
+
+function quoteForWindowsShell(value: string): string {
+  return `"${value}"`
+}
+
+function guiEditorSpawnSpec(editor: string, executable: string, args: string[], targetArgs: string[]): ExternalEditorSpawnSpec uses files {
+  if (files.system() == "windows") {
+    const exists = editor.includes(" ") && programs.isExecutableFile(editor)
+    let parts = [quoteForWindowsShell(exists ? editor : executable)]
+    if (!exists) {
+      for (const arg of args) {
+        parts.push(quoteForWindowsShell(arg))
+      }
+    }
+    for (const arg of targetArgs) {
+      parts.push(quoteForWindowsShell(arg))
+    }
+    return { shell: true, command: parts.join(" "), file: "", args: [] }
+  }
+  let all = args.slice()
+  for (const arg of targetArgs) {
+    all.push(arg)
+  }
+  return { shell: false, command: "", file: executable, args: all }
+}
+
+function terminalEditorSpawnSpec(editor: string, executable: string, args: string[], lineArgs: string[], filePath: string): ExternalEditorSpawnSpec uses files {
+  if (files.system() == "windows") {
+    let parts = [editor]
+    for (const arg of lineArgs) {
+      parts.push(arg)
+    }
+    parts.push(quoteForWindowsShell(filePath))
+    return { shell: true, command: parts.join(" "), file: "", args: [] }
+  }
+  let all = args.slice()
+  for (const arg of lineArgs) {
+    all.push(arg)
+  }
+  all.push(filePath)
+  return { shell: false, command: "", file: executable, args: all }
+}

@@ -1,0 +1,102 @@
+const WIN32_SPAWNABLE_EXTENSIONS = [".exe", ".com", ".cmd", ".bat"]
+
+function spawnableCommandSpellings(command: string, platform: string): string[] {
+  if (platform != "windows") {
+    return [command]
+  }
+  let out = WIN32_SPAWNABLE_EXTENSIONS.map(ext => `${command}${ext}`)
+  out.push(command)
+  return out
+}
+
+function isSpawnableSpelling(line: string): bool {
+  const lower = line.toLowerCase()
+  return WIN32_SPAWNABLE_EXTENSIONS.some(ext => lower.endsWith(ext))
+}
+
+function pickWin32ExecutableLine(lines: string[]): string | null {
+  const listed = lines.map(line => line.trim()).filter(line => line != "")
+  const spawnable = listed.find(isSpawnableSpelling)
+  if (spawnable != null) {
+    return spawnable
+  }
+  return listed.length > 0 ? listed[0] : null
+}
+
+function programSearchDirs(pathValue: string, platform: string): string[] {
+  const entries = pathValue.split(platform == "windows" ? ";" : ":")
+  if (platform == "windows") {
+    return entries.map(entry => entry.startsWith("\"") && entry.endsWith("\"") && entry.length >= 2 ? entry.slice(1, entry.length - 1) : entry).filter(entry => entry != "")
+  }
+  return entries.map(entry => entry == "" ? "." : entry)
+}
+
+function isExecutableFile(candidate: string): bool uses files {
+  const stat = files.stat(candidate) catch {
+    return false
+  }
+  return stat.kind == "file"
+}
+
+function commandHasDirectoryPart(command: string, platform: string): bool {
+  return command.includes("/") || (platform == "windows" && command.includes("\\"))
+}
+
+function joined(dir: string, name: string, platform: string): string {
+  const sep = platform == "windows" ? "\\" : "/"
+  return dir.endsWith("/") || dir.endsWith(sep) ? `${dir}${name}` : `${dir}${sep}${name}`
+}
+
+function resolveProgramInPath(command: string, pathValue: string, platform: string): string | null uses files {
+  if (command == "") {
+    return null
+  }
+  const spellings = spawnableCommandSpellings(command, platform)
+  if (commandHasDirectoryPart(command, platform)) {
+    for (const spelling of spellings) {
+      if (isExecutableFile(spelling)) {
+        return spelling
+      }
+    }
+    return null
+  }
+  if (platform == "windows") {
+    let listed: string[] = []
+    for (const dir of programSearchDirs(pathValue, platform)) {
+      for (const spelling of spellings) {
+        const candidate = joined(dir, spelling, platform)
+        if (isExecutableFile(candidate)) {
+          listed.push(candidate)
+        }
+      }
+      if (listed.some(isSpawnableSpelling)) {
+        break
+      }
+    }
+    return pickWin32ExecutableLine(listed)
+  }
+  for (const dir of programSearchDirs(pathValue, platform)) {
+    const candidate = joined(dir, command, platform)
+    if (isExecutableFile(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function pathDelimiter(platform: string): string {
+  return platform == "windows" ? ";" : ":"
+}
+
+function hostPathDelimiter(platform: string): string {
+  return pathDelimiter(platform)
+}
+
+function envPathDirs(platform: string): string[] uses shell {
+  const value = shell.env("PATH") ?? shell.env("Path") ?? ""
+  return value.split(hostPathDelimiter(platform)).filter(dir => dir != "")
+}
+
+function executableName(name: string, platform: string): string {
+  return platform == "windows" ? `${name}.exe` : name
+}

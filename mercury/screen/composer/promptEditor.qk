@@ -1,0 +1,127 @@
+const HANDOFF_SETTLE_MS = 300
+
+type EditorResult = { content: string | null, error: string }
+
+type Ran = { started: bool, code: int, error: string }
+
+let editorSessionActive = false
+
+door function opening(): bool {
+  if (editorSessionActive) {
+    return false
+  }
+  editorSessionActive = true
+  return true
+}
+
+door function closing() {
+  editorSessionActive = false
+}
+
+function editFileInEditor(filePath: string): EditorResult uses files, shell, screen, clock {
+  if (!opening()) {
+    return { content: null, error: "An editor session is already open. Close it before starting another." }
+  }
+  const result = editFileInEditorInner(filePath)
+  closing()
+  return result
+}
+
+function windowsLine(spec: hostSpawn.PromptEditorSpawnSpec): string {
+  let parts = [`"${spec.file}"`]
+  const verbatim = spec.args.length > 0 && spec.args[0] == "/d"
+  for (const arg of spec.args) {
+    parts.push(verbatim ? arg : `"${arg.split("\"").join("\\\"")}"`)
+  }
+  let sets = ""
+  for (const [name, value] of spec.extraEnv) {
+    sets += `set "${name}=${value}" && `
+  }
+  return sets + parts.join(" ")
+}
+
+function inTerminal(command: string, gui: bool): Ran uses files, shell, screen, clock {
+  if (!chat.hold(true)) {
+    return { started: false, code: -1, error: "Cannot pause rendering: no renderer instance is attached to stdout" }
+  }
+  clock.sleep(HANDOFF_SETTLE_MS)
+  if (!gui) {
+    chat.suspend()
+  }
+  const line = files.system() == "windows" ? command : `${command} < /dev/tty > /dev/tty 2>&1`
+  let ran: Ran = { started: true, code: 0, error: "" }
+  try {
+    const out = shell.run(line)
+    ran = { started: true, code: out.code, error: "" }
+  } catch (e: shell.NotStarted) {
+    ran = { started: false, code: e.code, error: `spawn ${e.command} failed (${e.code})` }
+  }
+  chat.resume()
+  chat.hold(false)
+  return ran
+}
+
+function editFileInEditorInner(filePath: string): EditorResult uses files, shell, screen, clock {
+  const resolved = externalEditor.resolveExternalEditor()
+  if (!resolved.ok) {
+    if (resolved.reason == "none") {
+      return { content: null, error: "" }
+    }
+    return { content: null, error: externalEditor.editorRefusalLine(resolved) }
+  }
+  const trimmedEditor = resolved.editor.trim()
+  const editorCommand = trimmedEditor == "code" ? "code -w" : trimmedEditor == "subl" ? "subl --wait" : trimmedEditor
+  const invocation = hostSpawn.editorInvocationOf(resolved.editor, editorCommand, { executable: resolved.executable, args: resolved.args })
+  if (invocation.executablePath == "") {
+    return { content: null, error: "" }
+  }
+  files.stat(filePath) catch {
+    return { content: null, error: `ENOENT: no such file or directory, stat '${filePath}'` }
+  }
+  const isGui = externalEditor.classifyGuiEditor(editorCommand) != null
+  const spec = hostSpawn.promptEditorSpawnSpec(invocation.executablePath, invocation.args, filePath, shell.env("ComSpec") ?? shell.env("COMSPEC"))
+  const ran = inTerminal(spec.shell ? spec.commandLine : windowsLine(spec), isGui)
+  if (!ran.started) {
+    return { content: null, error: ran.error }
+  }
+  if (ran.code != 0) {
+    const named = editorNamed(resolved.variable, resolved.editor, invocation.executablePath)
+    return { content: null, error: `${named} exited with code ${ran.code}` }
+  }
+  const content = files.read(filePath) catch {
+    return { content: null, error: `ENOENT: no such file or directory, open '${filePath}'` }
+  }
+  return { content, error: "" }
+}
+
+function editorNamed(variable: externalEditor.EditorVariable, value: string, executable: string): string uses files {
+  return variable == "default" ? externalEditor.editorDisplayName(externalEditor.editorBaseName(executable)) : `${variable}=${externalEditor.shownEditorValue(value, externalEditor.SHOWN_VALUE_MAX)}`
+}
+
+function tempFilePath(): string uses files, shell, random {
+  const folder = shell.env(files.system() == "windows" ? "TEMP" : "TMPDIR") ?? (files.system() == "windows" ? "." : "/tmp")
+  const name = `mercury-prompt-${oauthLifecycle.uuid(random.bytes(16))}.md`
+  const sep = files.system() == "windows" ? "\\" : "/"
+  return folder.endsWith(sep) ? `${folder}${name}` : `${folder}${sep}${name}`
+}
+
+function editPromptInEditor(currentPrompt: string): EditorResult uses files, shell, screen, clock, random {
+  const tempFile = tempFilePath()
+  files.write(tempFile, currentPrompt) catch {
+    return { content: null, error: `EACCES: permission denied, open '${tempFile}'` }
+  }
+  const result = editFileInEditor(tempFile)
+  try {
+    files.remove(tempFile)
+  } catch {
+  }
+  const content = result.content
+  if (content == null) {
+    return result
+  }
+  let edited = content
+  if (edited.endsWith("\n") && !edited.endsWith("\n\n")) {
+    edited = edited.slice(0, edited.length - 1)
+  }
+  return { content: edited, error: "" }
+}
