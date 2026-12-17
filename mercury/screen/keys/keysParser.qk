@@ -1,4 +1,4 @@
-type DisplayPlatform = "linux" | "macos" | "unknown" | "windows" | "wsl" | "none"
+type DisplayPlatform = "linux" | "macos" | "unknown" | "windows" | "wsl"
 
 const MODIFIER_TOKENS: Map<string, string> = { ctrl: "ctrl", control: "ctrl", alt: "alt", opt: "alt", option: "alt", shift: "shift", meta: "meta", cmd: "super", command: "super", super: "super", win: "super" }
 
@@ -57,36 +57,19 @@ function spellStroke(stroke: keysTypes.ParsedKeystroke, platform: DisplayPlatfor
   if (stroke.ctrl) {
     parts.push("ctrl")
   }
-  if (stroke.alt || (platform != "none" && stroke.meta)) {
+  if (stroke.alt || stroke.meta) {
     parts.push(platform == "macos" ? "opt" : "alt")
   }
   if (stroke.shift) {
     parts.push("shift")
   }
-  if (platform == "none" && stroke.meta) {
-    parts.push("meta")
-  }
   if (stroke.super) {
-    parts.push(platform == "none" || platform == "macos" ? "cmd" : "super")
+    parts.push(platform == "macos" ? "cmd" : "super")
   }
   parts.push(displayKey(stroke.key))
   return parts.join("+")
 }
 
-function chordToString(chord: keysTypes.ParsedKeystroke[]): string {
-  return chord.map(stroke => spellStroke(stroke, "none")).join(" ")
-}
-
 function chordToDisplayString(chord: keysTypes.ParsedKeystroke[], platform: DisplayPlatform): string {
   return chord.map(stroke => spellStroke(stroke, platform)).join(" ")
-}
-
-function parseBindings(blocks: keysTypes.KeybindingBlock[]): keysTypes.ParsedBinding[] {
-  let out: keysTypes.ParsedBinding[] = []
-  for (const block of blocks) {
-    for (const [pattern, action] of block.bindings) {
-      out.push({ chord: parseChord(pattern), action, context: block.context })
-    }
-  }
-  return out
 }
