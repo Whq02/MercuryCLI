@@ -91,6 +91,7 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
     otherUsages: otherWindowUsages(state, usage.provider),
     ctx,
     ctxTurns: ctx.window > 0 ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
+    crew: state.crew,
     cert: certSnapshot(),
     now: state.now,
     readNow: state.now,

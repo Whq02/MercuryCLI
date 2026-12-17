@@ -16,6 +16,7 @@ type VitalsInput = {
   otherUsages: providerUsage.ActiveSourceUsage[],
   ctx: contextUsageLive.LiveContextUsage,
   ctxTurns: int | null,
+  crew: helmLanesModelTypes.CrewSeat[],
   cert: cockpitTypes.Snapshot<healthCertCore.CertChip>,
   now: int,
   readNow: int,
@@ -133,6 +134,10 @@ function usageRowsOf(input: VitalsInput, rowW: int): VitalsRowSpec[] {
     } else {
       rows.push({ kind: "text", key: "usage:reader", text: `  ${note}`, color: tok.warning, fixed: false })
     }
+  }
+  const crewLine = crewFacts.crewUsageLine(crewFacts.crewmatesOf(input.crew))
+  if (crewLine != null) {
+    muted(rows, "usage:crew", crewLine, false, tok)
   }
   const limited = usage.limited
   if (limited != null && limited.resetsAtMs > now) {
