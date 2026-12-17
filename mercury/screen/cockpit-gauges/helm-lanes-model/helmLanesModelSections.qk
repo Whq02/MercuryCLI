@@ -3,7 +3,10 @@ type GlanceLabels = { usage: string, ctx: string, health: string, healthTone: in
 type SectionFacts = {
   input: helmLanesModelTypes.LanesInput,
   tok: mercuryTokens.Tokens,
+  accent: int,
+  nowMs: int,
   workbenchRows: string[] | null,
+  solo: bool,
   mission: string | null,
   hintCap: int
 }
@@ -66,35 +69,32 @@ function glanceLabelsOf(reads: helmLanesModelTypes.GlanceReads, tok: mercuryToke
   return { usage: usageGlanceLabel(reads), ctx: ctxLabel, health, healthTone, healthGlyph }
 }
 
-function rail(key: string, glyph: string, glyphColor: int, name: string, nameColor: int, verb: string, verbColor: int): helmLanesModelTypes.LanesRowSpec {
-  return { kind: "rail", key, glyph, glyphColor, name, nameColor, nameBold: false, verb, verbColor }
-}
-
 function workbenchSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec {
   return {
     key: "workbench",
     glyph: glyphs.GLYPH.prompt,
     label: "workbench",
-    count: "",
     open: "/workbench",
-    rows: [{ kind: "card", key: "workbench:last", lines: facts.workbenchRows }],
-    marginAlways: false
+    rows: [{ kind: "card", key: "workbench:last", lines: facts.workbenchRows, row: { kind: "command", command: "/workbench", label: "workbench:last" } }]
   }
 }
 
 function nextSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (!facts.solo) {
+    return null
+  }
   let hints = ["/health", "/memory"]
   if (facts.mission == null) {
     hints.push("/goal")
   }
   let rows: helmLanesModelTypes.LanesRowSpec[] = []
   for (const command of hints.slice(0, facts.hintCap)) {
-    rows.push(rail(`hint:${command}`, "", facts.tok.textMuted, command, facts.tok.textMuted, "", facts.tok.textMuted))
+    rows.push({ kind: "rail", key: `hint:${command}`, glyph: "", glyphColor: facts.tok.textMuted, name: command, nameColor: facts.tok.textMuted, row: { kind: "command", command, label: `hint:${command}` } })
   }
   if (rows.length == 0) {
     return null
   }
-  return { key: "next", glyph: glyphs.GLYPH.cursor, label: "next", count: "", open: "/help", rows, marginAlways: false }
+  return { key: "next", glyph: glyphs.GLYPH.cursor, label: "next", open: "/help", rows }
 }
 
 function filesSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
@@ -107,8 +107,7 @@ function filesSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec
     label: "files",
     count: facts.input.filesFolder,
     open: "files",
-    rows: [rail("files:browse", "\u{21b5}", facts.tok.textMuted, "browse", facts.tok.textMuted, "", facts.tok.textMuted)],
-    marginAlways: false
+    rows: [{ kind: "rail", key: "files:browse", glyph: "\u{21b5}", glyphColor: facts.tok.textMuted, name: "browse", nameColor: facts.tok.textMuted, row: { kind: "files", label: "files:browse" } }]
   }
 }
 
@@ -123,14 +122,16 @@ function phoneSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec
     key: "phone",
     glyph: glyphs.GLYPH.handoff,
     label: "phone",
-    count: "",
     open: "/phone",
     rows: [
-      rail("phone:tailscale", "", tone, "tailscale", tone, ready ? "" : "/phone", tone),
-      rail("phone:remote", "", facts.tok.textMuted, "remote", facts.tok.textMuted, "", facts.tok.textMuted)
-    ],
-    marginAlways: false
+      { kind: "rail", key: "phone:tailscale", glyph: "", glyphColor: tone, name: "tailscale", nameColor: tone, verb: ready ? null : "/phone", verbColor: tone, row: { kind: "command", command: "/phone", label: "phone:tailscale" } },
+      { kind: "rail", key: "phone:remote", glyph: "", glyphColor: facts.tok.textMuted, name: "remote", nameColor: facts.tok.textMuted }
+    ]
   }
+}
+
+function muted(name: string, label: string, command: string, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesRowSpec {
+  return { kind: "rail", key: label, glyph: "", glyphColor: tok.textMuted, name, nameColor: tok.textSecondary, row: { kind: "command", command, label } }
 }
 
 function glanceSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
@@ -144,13 +145,19 @@ function glanceSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpe
     key: "vitals",
     glyph: "",
     label: "usage",
-    count: "",
-    open: "",
+    marginAlways: true,
     rows: [
-      rail("tel:usage", "", tok.textMuted, labels.usage, tok.textSecondary, "", tok.textMuted),
-      rail("tel:ctx", "", tok.textMuted, labels.ctx, tok.textSecondary, "", tok.textMuted),
-      rail("tel:health", labels.healthGlyph, labels.healthTone == tok.textSecondary ? tok.textMuted : labels.healthTone, labels.health, labels.healthTone, "", tok.textMuted)
-    ],
-    marginAlways: true
+      muted(labels.usage, "tel:usage", "/usage", tok),
+      muted(labels.ctx, "tel:ctx", "/context", tok),
+      {
+        kind: "rail",
+        key: "tel:health",
+        glyph: labels.healthGlyph,
+        glyphColor: labels.healthTone == tok.textSecondary ? tok.textMuted : labels.healthTone,
+        name: labels.health,
+        nameColor: labels.healthTone,
+        row: { kind: "command", command: "/health", label: "tel:health" }
+      }
+    ]
   }
 }

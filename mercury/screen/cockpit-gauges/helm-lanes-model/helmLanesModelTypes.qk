@@ -1,3 +1,5 @@
+type CrewSeat = { name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", last: string }
+
 type GlanceReads = {
   sessionModel: string,
   usage: providerUsage.ActiveSourceUsage,
@@ -9,22 +11,29 @@ type GlanceReads = {
 }
 
 type LanesRowSpec =
-  | { kind: "rail", key: string, glyph: string, glyphColor: int, name: string, nameColor: int, nameBold: bool, verb: string, verbColor: int }
+  | {
+    kind: "rail", key: string, glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
+    verb?: string, verbColor?: int, verbPulse?: bool, marked?: bool, directActivate?: bool, tint?: int, row?: helmFocus.HelmRow
+  }
   | { kind: "text", key: string, text: string, color: int }
-  | { kind: "card", key: string, lines: string[] | null }
+  | { kind: "card", key: string, lines: string[] | null, row: helmFocus.HelmRow }
+  | { kind: "more", key: string, n: int, row: helmFocus.HelmRow }
 
-type LanesSectionSpec = { key: string, glyph: string, label: string, count: string, open: string, rows: LanesRowSpec[], marginAlways: bool }
+type LanesSectionSpec = { key: string, glyph: string, label: string, count?: string, open?: string, rows: LanesRowSpec[], marginAlways?: bool }
 
 type LanesInput = {
   width: int,
   mergedVitals: bool,
   availRows: int,
   activity: helmDensity.ActivityState,
+  crew: CrewSeat[],
   lastSentPrompt: string | null,
   filesOff: bool,
   filesFolder: string,
   missionCondition: string | null,
   phone: phoneDoorGlance.PhoneReach | null,
   glance: GlanceReads | null,
-  tok: mercuryTokens.Tokens
+  nowMs: int,
+  tok: mercuryTokens.Tokens,
+  accent: int
 }

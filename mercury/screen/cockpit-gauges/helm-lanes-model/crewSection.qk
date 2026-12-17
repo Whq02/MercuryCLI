@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function crewSection(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec | null fails NotYet {
+  fail NotYet { asked: `the crew card for ${facts.input.crew.length} seats` }
+}

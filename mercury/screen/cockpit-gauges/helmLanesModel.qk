@@ -1,6 +1,7 @@
 type LanesModel = {
   boxed: bool,
   rowW: int,
+  solo: bool,
   density: helmDensity.DensityPlan,
   sections: helmLanesModelTypes.LanesSectionSpec[],
   shed: string[],
@@ -159,6 +160,28 @@ function costOf(s: helmLanesModelTypes.LanesSectionSpec, chrome: int): int {
   return n
 }
 
+function soloOf(input: helmLanesModelTypes.LanesInput): bool {
+  return input.crew.length == 0
+}
+
+function crewOf(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const made = crewSection.crewSection(facts) catch {
+    return null
+  }
+  return made
+}
+
+function ordered(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec[] {
+  const lead: helmLanesModelTypes.LanesSectionSpec | null = facts.solo ? null : crewOf(facts)
+  let built: helmLanesModelTypes.LanesSectionSpec[] = []
+  for (const s of [lead, helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
+    if (s != null) {
+      built.push(s)
+    }
+  }
+  return built
+}
+
 function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   const tok = input.tok
   const boxed = !input.mergedVitals
@@ -166,13 +189,9 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   const prompt = input.lastSentPrompt
   const workbenchRows: string[] | null = prompt == null ? null : wrapRailRows(words(prompt).join(" "), max(6, rowW - 2), 2)
   const density = helmDensity.densityPlan(input.activity, input.availRows)
-  const facts: helmLanesModelSections.SectionFacts = { input, tok, workbenchRows, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density) }
-  let built: helmLanesModelTypes.LanesSectionSpec[] = [helmLanesModelSections.workbenchSection(facts)]
-  for (const s of [helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
-    if (s != null) {
-      built.push(s)
-    }
-  }
+  const solo = soloOf(input)
+  const facts: helmLanesModelSections.SectionFacts = { input, tok, accent: input.accent, nowMs: input.nowMs, workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density) }
+  const built = ordered(facts)
   const chrome = boxed ? 3 : 2
   const shedCeiling = input.availRows
   let mustKeep: string[] = helmDensity.HELM_DENSITY_FLOOR.concat(density.keep)
@@ -209,5 +228,5 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
     sections = kept
   }
   const pointer: string | null = shedSet.length > 0 && (!boxed || paintedRows < shedCeiling) ? shedPointerOf(shedSet) : null
-  return { boxed, rowW, density, sections, shed: shedSet, paintedRows, pointer }
+  return { boxed, rowW, solo, density, sections, shed: shedSet, paintedRows, pointer }
 }

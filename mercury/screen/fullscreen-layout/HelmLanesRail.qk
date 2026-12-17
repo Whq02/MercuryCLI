@@ -65,23 +65,46 @@ function fitRailName(name: string, budget: int): string {
   return glyphs.truncateToWidth(name, budget)
 }
 
-function railRow(spec: { glyph: string, glyphColor: int, name: string, nameColor: int, nameBold: bool, verb: string, verbColor: int }, width: int): string {
-  const glyphW = spec.glyph != "" ? 2 : 0
-  const budgets = railRowBudgets(width - 2 - glyphW, glyphs.displayWidth(spec.name), spec.verb != "" ? glyphs.displayWidth(spec.verb) : 0)
-  const verbT = spec.verb != "" && budgets.verb > 0 ? fitRailVerb(spec.verb, budgets.verb) : ""
+const WORK_FRAMES = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"]
+
+const WORK_TICK_MS = 160
+
+type RailSpec = {
+  glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
+  verb?: string, verbColor?: int, marked?: bool, tint?: int
+}
+
+function workGlyphForTime(time: int): string {
+  const idx = time / WORK_TICK_MS % WORK_FRAMES.length
+  return WORK_FRAMES[idx < 0 ? 0 : idx]
+}
+
+function tinted(row: string, width: int, tint: int | null): string {
+  if (tint == null) {
+    return row
+  }
+  return color.ground(glyphs.padTo(row, width), tint)
+}
+
+function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens): string {
+  const live = spec.glyphLive ?? false
+  const verb = spec.verb ?? ""
+  const hasGlyph = live || spec.glyph != ""
+  const budgets = railRowBudgets(width - 2 - (hasGlyph ? 2 : 0), glyphs.displayWidth(spec.name), verb != "" ? glyphs.displayWidth(verb) : 0)
+  const verbT = verb != "" && budgets.verb > 0 ? fitRailVerb(verb, budgets.verb) : ""
   const nameT = fitRailName(spec.name, budgets.name)
-  let row = "  "
-  if (spec.glyph != "") {
-    row += `${color.paint(spec.glyph, spec.glyphColor)} `
+  let row = spec.marked ? color.paint(`${glyphs.GLYPH.chevronRight} `, tok.textSecondary) : "  "
+  if (hasGlyph) {
+    row += `${color.paint(live ? workGlyphForTime(now) : spec.glyph, spec.glyphColor)} `
   }
   row += spec.nameBold ? color.bold(nameT, spec.nameColor) : color.paint(nameT, spec.nameColor)
   if (verbT != "") {
-    row += ` ${color.paint(verbT, spec.verbColor)}`
+    row += ` ${color.paint(verbT, spec.verbColor ?? tok.textMuted)}`
   }
-  return glyphs.truncateToWidth(row, width)
+  return tinted(glyphs.truncateToWidth(row, width), width, spec.tint)
 }
 
-function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, tok: mercuryTokens.Tokens): string[] {
+function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, tok: mercuryTokens.Tokens): string[] {
   switch (spec.kind) {
     case "text":
       return [glyphs.truncateToWidth(color.paint(spec.text, spec.color), width)]
@@ -91,13 +114,18 @@ function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, tok: mercu
         return [glyphs.truncateToWidth(`  ${color.paint("no prompts yet", tok.textMuted)}`, width)]
       }
       return lines.map(line => glyphs.truncateToWidth(`  ${color.paint(line, tok.textPrimary)}`, width))
+    case "more":
+      return [glyphs.truncateToWidth(`  ${color.paint(`+${spec.n} more`, tok.textMuted)}`, width)]
     case "rail":
-      return [railRow({ glyph: spec.glyph, glyphColor: spec.glyphColor, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold, verb: spec.verb, verbColor: spec.verbColor }, width)]
+      return [railRow({
+        glyph: spec.glyph, glyphColor: spec.glyphColor, glyphLive: spec.glyphLive, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
+        verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint
+      }, width, now, tok)]
   }
 }
 
-function sectionHeader(label: string, count: string, width: int, tok: mercuryTokens.Tokens): string {
-  const tail = count == "" ? "" : color.paint(` ${count}`, tok.textMuted)
+function sectionHeader(label: string, count: string | null, width: int, tok: mercuryTokens.Tokens): string {
+  const tail = count == null || count == "" ? "" : color.paint(` ${count}`, tok.textMuted)
   return glyphs.truncateToWidth(color.bold(label, tok.info) + tail, width)
 }
 
@@ -122,13 +150,16 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     mergedVitals: merged,
     availRows: height,
     activity: state.busy ? "active" : "calm",
+    crew: state.crew,
     lastSentPrompt: promptsPanelRows.lastPromptText(state.history),
     filesOff: false,
     filesFolder: state.folder,
     missionCondition: null,
     phone: phone.ok ? phone.value.reach : "off",
     glance,
-    tok
+    nowMs: state.now,
+    tok,
+    accent: tok.accent
   }
 }
 
@@ -140,12 +171,12 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
     const s = model.sections[i]
     let body: string[] = []
     for (const spec of s.rows) {
-      for (const line of paintRow(spec, model.rowW, tok)) {
+      for (const line of paintRow(spec, model.rowW, state.now, tok)) {
         body.push(line)
       }
     }
     if (model.boxed) {
-      for (const row of RailPanel.rows(s.glyph, s.label, s.count, width, body)) {
+      for (const row of RailPanel.rows(s.glyph, s.label, s.count ?? "", width, body)) {
         out.push(row)
       }
     } else {
