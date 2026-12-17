@@ -12,7 +12,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null }
 
 type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
@@ -545,7 +545,7 @@ door function begin(): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0 }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null }
   return true
 }
 
@@ -823,7 +823,7 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
 function advance(mut s: Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   paint(s, now)
-  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" ? TICK : IDLE
+  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : IDLE
 }
 
 function heard(mut s: Screen, event: dialog.Event, now: int) uses screen {
@@ -852,12 +852,16 @@ function press(mut s: Screen, bytes: string, now: int) {
   let scrolled = false
   for (const key of found) {
     if (key.name == "mouse") {
+      const m = key.mouse
+      const popup = s.popup
+      if (m != null && popup != null && m.action == "press" && m.button == "left" && (m.row < popup.top || m.row >= popup.top + popup.rows || m.column < popup.left || m.column >= popup.left + popup.width)) {
+        s.state.composer = composer.press(s.state.composer, { name: "escape", text: "", ctrl: false, alt: false, shift: false }, frame.facts(s.state), s.columns, s.rows).composer
+        continue
+      }
       notches += Messages.notch(key)
       let hand = s.state.pointer
       const did = pointer.heard(hand, s.zones, s.state.composer.picker == null ? s.pane : pane.idle(), key, now)
       s.state.pointer = hand
-      dragged += did.scroll
-      const m = key.mouse
       if (did.again) {
         s.opening = ""
       } else if (did.tapped && m != null) {
@@ -915,6 +919,9 @@ function press(mut s: Screen, bytes: string, now: int) {
       case "edit":
     }
   }
+  let hand = s.state.pointer
+  dragged += pointer.drift(hand, s.pane, now)
+  s.state.pointer = hand
   if (notches != 0 || dragged != 0 || scrolled) {
     let messages = s.state.messages
     Messages.wheel(messages, notches, height)
@@ -947,6 +954,9 @@ function paint(mut s: Screen, now: int) uses screen {
   s.previous = shown.frame
   s.zones = shown.zones
   s.pane = shown.pane
+  s.popup = shown.popup
+  s.state.messages.scroll = shown.pane.scroll
+  s.state.pointer.hold = shown.pane.hold
   s.columns = columns
   s.rows = rows
   s.painted = now

@@ -3,6 +3,8 @@ const LINK = "\x1b]8;"
 const SHUT = "\x1b]8;;\x1b\\"
 const END = "\x1b\\"
 const HEX = "0123456789ABCDEF"
+const UNSELECTABLE = "noselect"
+const GUTTER = "\x1b]8;qk=onoselect;"
 
 type Zone = { row: int, from: int, to: int, action: string, fill: bool }
 
@@ -14,6 +16,25 @@ function zone(text: string, action: string): string {
 
 function bare(text: string, action: string): string {
   return wrapped(text, action, "o")
+}
+
+function unselectable(text: string): string {
+  return wrapped(text, UNSELECTABLE, "o")
+}
+
+function gutter(row: string): int {
+  if (row.indexOf(GUTTER) < 0) {
+    return 0
+  }
+  let reach = 0
+  let zones: Zone[] = []
+  strip(row, 0, zones)
+  for (const zone of zones) {
+    if (zone.action == UNSELECTABLE) {
+      reach = max(reach, zone.to)
+    }
+  }
+  return reach
 }
 
 function wrapped(text: string, action: string, look: string): string {

@@ -1,10 +1,10 @@
 function MessageResponse(content: string, width: int, height: int): string[] {
-  const connector = style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim"))
+  const connector = click.unselectable(style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim")))
   const room = max(1, width - 4)
   const found = wrap.lines(content, room)
   let out: string[] = []
   for (let i = 0; i < found.length && (height <= 0 || i < height); i += 1) {
-    out.push(i == 0 ? connector + found[i] : `    ${found[i]}`)
+    out.push((i == 0 ? connector : click.unselectable("    ")) + found[i])
   }
   if (out.length == 0) {
     out.push(connector)

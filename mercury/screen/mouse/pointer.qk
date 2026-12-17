@@ -1,13 +1,17 @@
 const MULTI_CLICK_WINDOW_MS = 500
 const MULTI_CLICK_TOLERANCE_CELLS = 1
 const AUTOSCROLL_STEP_ROWS = 2
+const AUTOSCROLL_TICK_MS = 50
+const AUTOSCROLL_MAX_TICKS = 200
 
-type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int }
+type Hold = { item: int, line: int, scroll: int, last: int }
 
-type Heard = { action: string, copy: bool, scroll: int, tapped: bool, again: bool }
+type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null }
+
+type Heard = { action: string, copy: bool, tapped: bool, again: bool }
 
 function start(): Pointer {
-  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0 }
+  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0, row: -1, column: -1, drifted: 0, ticks: 0, hold: null }
 }
 
 function open(p: Pointer, key: string): bool {
@@ -15,12 +19,14 @@ function open(p: Pointer, key: string): bool {
 }
 
 function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.Key, now: int): Heard {
-  let out: Heard = { action: "", copy: false, scroll: 0, tapped: false, again: false }
+  let out: Heard = { action: "", copy: false, tapped: false, again: false }
   const m = key.mouse
   if (m == null) {
     return out
   }
   p.hover = click.hit(zones, m.row, m.column)
+  p.row = m.row
+  p.column = m.column
   if (m.action == "press") {
     if (m.button != "left") {
       p.clicks = 0
@@ -42,7 +48,6 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     const at = pane.point(view, m.row, m.column)
     if (m.button == "left" && p.down && p.selection.dragging && at != null) {
       p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
-      out.scroll = m.row < view.top ? AUTOSCROLL_STEP_ROWS : m.row >= view.top + view.height ? -AUTOSCROLL_STEP_ROWS : 0
     }
     return out
   }
@@ -59,6 +64,29 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.pressed = ""
   }
   return out
+}
+
+function drifting(p: Pointer, view: pane.Pane): int {
+  if (!p.down || !p.selection.dragging || view.items.length == 0) {
+    return 0
+  }
+  return p.row < view.top ? 1 : p.row >= view.top + view.height ? -1 : 0
+}
+
+function drift(mut p: Pointer, view: pane.Pane, now: int): int {
+  const way = drifting(p, view)
+  if (way == 0) {
+    p.ticks = 0
+    return 0
+  }
+  const at = pane.point(view, p.row, p.column)
+  if (at == null || now - p.drifted < AUTOSCROLL_TICK_MS || p.ticks >= AUTOSCROLL_MAX_TICKS) {
+    return 0
+  }
+  p.drifted = now
+  p.ticks += 1
+  p.selection = selection.dragged(p.selection, at, span(view, p.row, p.column, p.selection.unit == "word"))
+  return way * AUTOSCROLL_STEP_ROWS
 }
 
 function near(a: int, b: int): bool {

@@ -1,4 +1,4 @@
-type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane }
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null }
 
 type Centre = { rows: string[], pane: pane.Pane }
 
@@ -52,10 +52,13 @@ function fullscreenFrame(a: Args): Shown {
   }
   let rows = compositor.beside(columns)
   const open = a.state.composer.picker
+  let raised: PopupGutter.PopupGeometry | null = null
   if (open != null) {
     const host: PopupGutter.PopupBounds = { left: lanesW, top: 0, columns: centreW, rows: height }
     const popup = picker.draw(open, host.columns, host.rows)
-    rows = PopupGutter.PopupGutter(rows, popup.rows, PopupGutter.popupGeometry(host, popup.width, popup.rows.length))
+    const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length)
+    rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
+    raised = placed
   }
   for (const row of foot) {
     rows.push(row)
@@ -64,5 +67,5 @@ function fullscreenFrame(a: Args): Shown {
   const tokens = useMercuryTokens.tokens()
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
-  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.placed(middle.pane, middle.pane.top, middle.pane.left + lanesW, middle.pane.lead) }
+  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.placed(middle.pane, middle.pane.top, middle.pane.left + lanesW, middle.pane.lead), popup: raised }
 }
