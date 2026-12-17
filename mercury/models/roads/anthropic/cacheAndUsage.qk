@@ -1,0 +1,38 @@
+function buildSystemPromptBlocks(systemPrompt: string[], enablePromptCaching: bool): dialog.TextBlockParam[] {
+  let blocks: dialog.TextBlockParam[] = []
+  for (const block of apiSystemAndToolSchema.splitSystemPromptBlocks(systemPrompt)) {
+    blocks.push({ text: block.text, cacheControl: enablePromptCaching && block.cached ? requestParams.getCacheControl(null) : null })
+  }
+  return blocks
+}
+
+function assembleTurnSystemPrompt(attribution: string, systemPrompt: string[]): string[] {
+  if (recordedComposition.isWholeRecordedComposition(systemPrompt)) {
+    return systemPrompt
+  }
+  return [attribution, ...systemPrompt].filter(segment => segment != "")
+}
+
+function buildTurnSystemBlocks(attribution: string, systemPrompt: string[], enablePromptCaching: bool): dialog.TextBlockParam[] {
+  return buildSystemPromptBlocks(assembleTurnSystemPrompt(attribution, systemPrompt), enablePromptCaching)
+}
+
+function addCacheBreakpoints(messages: dialog.Turn[], enablePromptCaching: bool, skipCacheWrite: bool, cacheControl: dialog.CacheControl, outside: int): dialog.CacheMarker | null {
+  let markerIndex = messages.length - 1
+  if (skipCacheWrite) {
+    markerIndex = -1
+    for (let i = messages.length - 2; i >= 0; i -= 1) {
+      if (messages[i].role == "user") {
+        markerIndex = i
+        break
+      }
+    }
+  }
+  if (markerIndex < 0) {
+    return null
+  }
+  const msg = messages[markerIndex]
+  const rides = markerIndex == messages.length - 1 ? outside : 0
+  const part = msg.role == "user" ? messageParams.userMessageToMessageParam(msg, true, enablePromptCaching, rides) : messageParams.assistantMessageToMessageParam(msg, true, enablePromptCaching, rides)
+  return part < 0 ? null : { turn: markerIndex, part, cacheControl }
+}

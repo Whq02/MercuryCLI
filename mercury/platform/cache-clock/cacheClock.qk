@@ -1,0 +1,466 @@
+failure NotYet { asked: string }
+
+const ROLLUP_FLUSH_EVERY = 8
+const ROLLUP_KEEP_FILES = 200
+const PRIOR_SCAN_LIMIT = 100
+const LEASE_FLUSH_MS = 60000
+const OWNERS_MAX = 128
+const ROLLUP_FLUSH_ESCALATION_STREAK = 3
+const NO_REQUEST_YET = "no Anthropic request has gone out in this process"
+const NOT_ELIGIBLE = "the session is not eligible for the 1h tier"
+
+type OwnerClock = {
+  decision: cacheClockCore.Decision | null,
+  ineligible: string | null,
+  escalatedAtIso: string | null,
+  lastStart: int | null,
+  lastEligibleStart: int | null,
+  prefixKey: string | null,
+  baseline: cacheClockCore.SimCacheState
+}
+
+type Owned = { key: string, owner: OwnerClock }
+
+type ClockState = {
+  sessionsDir: string,
+  cls: cacheClockCore.CacheClockClass,
+  startedIso: string,
+  prior: cacheClockCore.CadencePrior,
+  owners: Owned[],
+  recent: OwnerClock | null,
+  priorLease: cacheClockCore.TierLease | null,
+  lease: cacheClockCore.TierLease | null,
+  leaseFlushedAt: int | null,
+  requests: int,
+  gapsOver5m: int,
+  gapsOver1h: int,
+  tokens: cacheClockCore.RollupTokens,
+  costActual: float,
+  costBaseline: float,
+  observesSinceFlush: int
+}
+
+type RollupFailure = { at: int, message: string }
+
+type FlushHealth = { streak: int, lastFailure: RollupFailure | null, lastRollupOkAt: int | null }
+
+type TtlArgs = { eligible: bool, ineligible: string | null, ownerKey: string, prefixKey: string | null, now: int }
+
+type ObserveArgs = {
+  ownerKey: string,
+  ttl: cacheClockCore.TtlChoice | null,
+  readMultiplier: float | null,
+  cacheReadTokens: int,
+  cacheCreationTotal: int,
+  cacheCreation5m: int | null,
+  cacheCreation1h: int | null,
+  uncachedInputTokens: int,
+  now: int,
+  prefixKey: string | null,
+  startedAt: int | null
+}
+
+type Snapshot = { engaged: bool, ttl: cacheClockCore.TtlChoice | null, cls: cacheClockCore.CacheClockClass | null, escalated: bool, reason: string | null }
+
+type Gate = { eligible: bool, reason: string | null }
+
+let clock: ClockState | null = null
+let health: FlushHealth = { streak: 0, lastFailure: null, lastRollupOkAt: null }
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? String(ms)
+}
+
+function clockEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_CACHE_CLOCK")
+}
+
+function resolvePin(): cacheClockCore.TtlChoice | null uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_CACHE_TTL") ?? "").trim().toLowerCase()
+  return raw == "5m" ? "5m" : raw == "1h" ? "1h" : null
+}
+
+function resolveClass(): cacheClockCore.CacheClockClass uses shell {
+  if ((flagRegistry.flagEnv("MERCURY_DAEMON_PERMISSION_MODE") ?? "") != "") {
+    return "worker"
+  }
+  return processState.getIsNonInteractiveSession() ? "headless" : "interactive"
+}
+
+function sessionsDir(): string uses files, shell {
+  const project = sessionStoragePortable.getProjectDir(processState.getOriginalCwd())
+  if (project == null) {
+    return ""
+  }
+  const style = gitRoot.style()
+  return paths.join(style, paths.join(style, project, "cache-clock"), "sessions")
+}
+
+function newestFirst(dir: string, names: string[], most: int): string[] fails NotYet {
+  if (names.length > most) {
+    fail NotYet { asked: `the ${most} newest of the ${names.length} files in ${dir} (the files door gives no modification time)` }
+  }
+  return names
+}
+
+function rollupNames(dir: string): string[] uses files fails NotFound | Denied {
+  let names: string[] = []
+  for (const entry of files.list(dir)) {
+    if (entry.name.endsWith(".json")) {
+      names.push(entry.name)
+    }
+  }
+  return names
+}
+
+function readPrior(dir: string, sessionId: string): cacheClockCore.CadencePrior uses files {
+  const own = `${sessionId}.json`
+  try {
+    const names = newestFirst(dir, rollupNames(dir).filter(name => name != own), PRIOR_SCAN_LIMIT)
+    let rollups: json.Value[] = []
+    for (const name of names.slice(0, PRIOR_SCAN_LIMIT)) {
+      try {
+        rollups.push(json.parse(files.read(paths.join(gitRoot.style(), dir, name))))
+      } catch {
+        rollups.push(null)
+      }
+    }
+    return cacheClockCore.priorFromRollups(rollups)
+  } catch {
+    return { sessions: 0, gapSessions: 0 }
+  }
+}
+
+function readOwnLease(dir: string, sessionId: string): cacheClockCore.TierLease | null uses files {
+  try {
+    return cacheClockCore.tierLeaseOf(json.parse(files.read(paths.join(gitRoot.style(), dir, `${sessionId}.json`))))
+  } catch {
+    return null
+  }
+}
+
+function reapOldRollups(dir: string) uses files {
+  try {
+    const names = newestFirst(dir, rollupNames(dir), ROLLUP_KEEP_FILES)
+    for (const name of names.slice(ROLLUP_KEEP_FILES)) {
+      try {
+        files.remove(paths.join(gitRoot.style(), dir, name))
+      } catch {
+      }
+    }
+  } catch {
+    return
+  }
+}
+
+function freshState(sessionId: string): ClockState uses files, shell, clock {
+  const dir = sessionsDir()
+  reapOldRollups(dir)
+  return {
+    sessionsDir: dir,
+    cls: resolveClass(),
+    startedIso: iso(clock.now()),
+    prior: readPrior(dir, sessionId),
+    owners: [],
+    recent: null,
+    priorLease: readOwnLease(dir, sessionId),
+    lease: null,
+    leaseFlushedAt: null,
+    requests: 0,
+    gapsOver5m: 0,
+    gapsOver1h: 0,
+    tokens: { read: 0, w5m: 0, w1h: 0, uncached: 0 },
+    costActual: 0.0,
+    costBaseline: 0.0,
+    observesSinceFlush: 0
+  }
+}
+
+function ensured(folder: string) uses files {
+  const style = gitRoot.style()
+  const parent = paths.dirname(style, folder)
+  if (parent != folder && parent != "" && gitRoot.kindOf(parent, paths.basename(style, folder)) == "") {
+    ensured(parent)
+  }
+  try {
+    files.mkdir(folder)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function rollupText(rollup: cacheClockCore.SessionRollup): string {
+  let lines = ["{", ` "v": ${rollup.v},`, ` "sessionId": ${wirecore.quote(rollup.sessionId)},`, ` "cls": ${wirecore.quote(rollup.cls)},`, ` "startedIso": ${wirecore.quote(rollup.startedIso)},`, ` "decidedTtl": ${wirecore.quote(rollup.decidedTtl)},`]
+  const escalated = rollup.escalatedAtIso
+  if (escalated != null) {
+    lines.push(` "escalatedAtIso": ${wirecore.quote(escalated)},`)
+  }
+  const tier = rollup.tier
+  if (tier != null) {
+    lines.push(" \"tier\": {")
+    lines.push(`  "ttl": ${wirecore.quote(tier.ttl)},`)
+    lines.push(`  "heldAtIso": ${wirecore.quote(tier.heldAtIso)},`)
+    lines.push(`  "sinceIso": ${wirecore.quote(tier.sinceIso)},`)
+    lines.push(`  "prefixKey": ${wirecore.quote(tier.prefixKey)}`)
+    lines.push(" },")
+  }
+  lines.push(` "requests": ${rollup.requests},`)
+  lines.push(` "gapsOver5m": ${rollup.gapsOver5m},`)
+  lines.push(` "gapsOver1h": ${rollup.gapsOver1h},`)
+  lines.push(" \"tokens\": {")
+  lines.push(`  "read": ${rollup.tokens.read},`)
+  lines.push(`  "w5m": ${rollup.tokens.w5m},`)
+  lines.push(`  "w1h": ${rollup.tokens.w1h},`)
+  lines.push(`  "uncached": ${rollup.tokens.uncached}`)
+  lines.push(" },")
+  lines.push(" \"costUnits\": {")
+  lines.push(`  "actual": ${rollup.costUnits.actual},`)
+  lines.push(`  "baseline5m": ${rollup.costUnits.baseline5m}`)
+  lines.push(" },")
+  lines.push(` "updatedIso": ${wirecore.quote(rollup.updatedIso)}`)
+  lines.push("}")
+  return lines.join("\n")
+}
+
+function written(state: ClockState, sessionId: string): string | null uses files, clock {
+  const owner = state.recent
+  const decision: cacheClockCore.Decision | null = owner == null ? null : owner.decision
+  const escalatedAtIso: string | null = owner == null ? null : owner.escalatedAtIso
+  const base: cacheClockCore.SessionRollup = {
+    v: 1,
+    sessionId,
+    cls: state.cls,
+    startedIso: state.startedIso,
+    decidedTtl: escalatedAtIso != null ? "5m" : decision == null ? "5m" : decision.ttl,
+    requests: state.requests,
+    gapsOver5m: state.gapsOver5m,
+    gapsOver1h: state.gapsOver1h,
+    tokens: state.tokens,
+    costUnits: { actual: Math.round(state.costActual), baseline5m: Math.round(state.costBaseline) },
+    updatedIso: iso(clock.now())
+  }
+  const dated: cacheClockCore.SessionRollup = escalatedAtIso == null ? base : { ...base, escalatedAtIso }
+  const lease = state.lease
+  const rollup: cacheClockCore.SessionRollup = lease == null ? dated : { ...dated, tier: lease }
+  ensured(state.sessionsDir)
+  try {
+    files.write(paths.join(gitRoot.style(), state.sessionsDir, `${rollup.sessionId}.json`), rollupText(rollup))
+    return null
+  } catch (e: NotFound) {
+    return `NotFound: ${e.path}`
+  } catch (e: Denied) {
+    return `Denied: ${e.path}`
+  }
+}
+
+function flushRollup(state: ClockState, health: FlushHealth, sessionId: string): FlushHealth uses files, clock {
+  const owner = state.recent
+  if ((owner == null || owner.decision == null) && state.requests == 0) {
+    return health
+  }
+  if (state.sessionsDir == "") {
+    return health
+  }
+  const failure = written(state, sessionId)
+  if (failure == null) {
+    return { streak: 0, lastFailure: null, lastRollupOkAt: clock.now() }
+  }
+  const streak = health.streak + 1
+  try {
+    debugLog.logForDebugging(`Failed to write cache-clock rollup (streak ${streak}): ${failure}`, streak >= ROLLUP_FLUSH_ESCALATION_STREAK ? "error" : "debug")
+  } catch (e: debugLog.NotYet) {
+  }
+  return { streak, lastFailure: { at: clock.now(), message: failure }, lastRollupOkAt: health.lastRollupOkAt }
+}
+
+door function getCacheClockFlushHealth(): FlushHealth {
+  return health
+}
+
+door function flushCacheClockNow() uses files, clock, random {
+  const state = clock
+  if (state == null) {
+    return
+  }
+  health = flushRollup(state, health, processState.getSessionId())
+  if (health.streak > 0) {
+    const failure = health.lastFailure
+    try {
+      debugLog.logForDebugging(`[cache-clock] teardown: session rollup unflushed (streak ${health.streak}): ${failure == null ? "unknown" : failure.message}`, "error")
+    } catch (e: debugLog.NotYet) {
+    }
+  }
+}
+
+function found(owners: Owned[], key: string): OwnerClock | null {
+  for (const owned of owners) {
+    if (owned.key == key) {
+      return owned.owner
+    }
+  }
+  return null
+}
+
+function kept(owners: Owned[], key: string, owner: OwnerClock): Owned[] {
+  let next = owners.filter(owned => owned.key != key)
+  next.push({ key, owner })
+  return next.length > OWNERS_MAX ? next.slice(next.length - OWNERS_MAX) : next
+}
+
+function placed(owners: Owned[], key: string, owner: OwnerClock): Owned[] {
+  let next: Owned[] = []
+  for (const owned of owners) {
+    next.push(owned.key == key ? { key, owner } : owned)
+  }
+  return next
+}
+
+door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | null uses files, shell, clock, random {
+  if (!clockEnabled()) {
+    return null
+  }
+  const sessionId = processState.getSessionId()
+  let state = clock ?? freshState(sessionId)
+  let owner: OwnerClock = found(state.owners, args.ownerKey) ?? { decision: null, ineligible: null, escalatedAtIso: null, lastStart: null, lastEligibleStart: null, prefixKey: null, baseline: cacheClockCore.newSimCacheState("5m") }
+  const pin = resolvePin()
+  const lastStart = owner.lastStart
+  const cold = lastStart == null || args.now - lastStart > cacheClockCore.ttlMs("5m")
+  owner.lastStart = args.now
+  if (!args.eligible && pin == null) {
+    owner.decision = null
+    owner.ineligible = args.ineligible ?? NOT_ELIGIBLE
+    owner.lastEligibleStart = null
+    owner.escalatedAtIso = null
+    owner.prefixKey = null
+    state.owners = kept(state.owners, args.ownerKey, owner)
+    state.recent = owner
+    clock = state
+    return null
+  }
+  if (owner.decision == null && (cold || pin != null)) {
+    owner.decision = cacheClockCore.decideInitialTtl({ enabled: true, pin, eligible: args.eligible, cls: state.cls, prior: state.prior })
+    owner.ineligible = null
+  }
+  const prefixKey = args.prefixKey
+  if (prefixKey != null && owner.prefixKey != prefixKey) {
+    owner.prefixKey = prefixKey
+    const lease = state.priorLease
+    const decided = owner.decision
+    if (decided != null && decided.escalation && lease != null && cacheClockCore.tierLeaseWarm(lease, prefixKey, args.now)) {
+      owner.decision = { ttl: "1h", escalation: false }
+      owner.escalatedAtIso = lease.sinceIso
+      state.lease = lease
+    }
+  }
+  const previous = owner.lastEligibleStart
+  owner.lastEligibleStart = args.now
+  state.owners = kept(state.owners, args.ownerKey, owner)
+  state.recent = owner
+  if (previous != null) {
+    const gap = args.now - previous
+    const kind = cacheClockCore.classifyGap(gap)
+    if (kind == "over5m") {
+      state.gapsOver5m += 1
+    }
+    if (kind == "over1h") {
+      state.gapsOver1h += 1
+    }
+    const decided = owner.decision
+    if (decided != null && cacheClockCore.shouldEscalate(decided, gap)) {
+      owner.decision = { ttl: "1h", escalation: false }
+      owner.escalatedAtIso = iso(args.now)
+      state.owners = placed(state.owners, args.ownerKey, owner)
+      state.recent = owner
+      health = flushRollup(state, health, sessionId)
+    }
+  }
+  clock = state
+  const settled = owner.decision
+  return settled == null ? null : settled.ttl
+}
+
+door function cacheClockObserve(args: ObserveArgs) uses files, shell, clock, random {
+  if (!clockEnabled()) {
+    return
+  }
+  let state = clock
+  if (state == null) {
+    return
+  }
+  const sessionId = processState.getSessionId()
+  let owner = found(state.owners, args.ownerKey)
+  const decision: cacheClockCore.Decision | null = owner == null ? null : owner.decision
+  const settled: cacheClockCore.TtlChoice | null = decision == null ? null : decision.ttl
+  const given = args.ttl
+  const decidedTtl: cacheClockCore.TtlChoice | null = given != null ? given : settled
+  if (decidedTtl == null) {
+    return
+  }
+  const readMultiplier = args.readMultiplier ?? cacheClockCore.CACHE_COST.read
+  state.requests += 1
+  const prefixKey = args.prefixKey
+  if (decidedTtl == "1h" && (args.cacheReadTokens > 0 || args.cacheCreationTotal > 0) && prefixKey != null && owner != null && prefixKey == owner.prefixKey) {
+    state.lease = { ttl: "1h", heldAtIso: iso(args.startedAt ?? args.now), sinceIso: owner.escalatedAtIso ?? state.startedIso, prefixKey }
+    const flushedAt = state.leaseFlushedAt
+    if (flushedAt == null || args.now - flushedAt >= LEASE_FLUSH_MS) {
+      state.leaseFlushedAt = args.now
+      state.observesSinceFlush = 0
+      health = flushRollup(state, health, sessionId)
+    }
+  }
+  const w1h = args.cacheCreation1h ?? (decidedTtl == "1h" ? args.cacheCreationTotal : 0)
+  const w5m = args.cacheCreation5m ?? (decidedTtl == "1h" ? 0 : args.cacheCreationTotal)
+  state.tokens = { read: state.tokens.read + args.cacheReadTokens, w5m: state.tokens.w5m + w5m, w1h: state.tokens.w1h + w1h, uncached: state.tokens.uncached + args.uncachedInputTokens }
+  const read: float = args.cacheReadTokens
+  const wrote5m: float = w5m
+  const wrote1h: float = w1h
+  const uncached: float = args.uncachedInputTokens
+  state.costActual += read * readMultiplier + wrote5m * cacheClockCore.CACHE_COST.write5m + wrote1h * cacheClockCore.CACHE_COST.write1h + uncached * cacheClockCore.CACHE_COST.uncached
+  let baseline = owner == null ? cacheClockCore.newSimCacheState("5m") : owner.baseline
+  const base = cacheClockCore.stepCache(baseline, args.startedAt ?? args.now, args.cacheReadTokens + args.cacheCreationTotal, "5m", readMultiplier)
+  if (owner != null) {
+    owner.baseline = baseline
+    state.owners = placed(state.owners, args.ownerKey, owner)
+  }
+  state.costBaseline += base.costUnits + uncached * cacheClockCore.CACHE_COST.uncached
+  state.observesSinceFlush += 1
+  if (state.requests == 3 || state.observesSinceFlush >= ROLLUP_FLUSH_EVERY) {
+    state.observesSinceFlush = 0
+    health = flushRollup(state, health, sessionId)
+  }
+  clock = state
+}
+
+door function cacheClockSnapshot(): Snapshot uses shell {
+  if (!clockEnabled()) {
+    return { engaged: false, ttl: null, cls: null, escalated: false, reason: "the clock is off (MERCURY_CACHE_CLOCK=0)" }
+  }
+  const state = clock
+  const recent: OwnerClock | null = state == null ? null : state.recent
+  if (state == null || recent == null) {
+    return { engaged: false, ttl: null, cls: null, escalated: false, reason: NO_REQUEST_YET }
+  }
+  const decision = recent.decision
+  return {
+    engaged: decision != null,
+    ttl: decision == null ? null : decision.ttl,
+    cls: state.cls,
+    escalated: recent.escalatedAtIso != null,
+    reason: decision != null ? null : recent.ineligible ?? NOT_ELIGIBLE
+  }
+}
+
+function cacheClockGateWords(gate: Gate): string uses shell {
+  const where = `${NO_REQUEST_YET} (a daemon-hosted session sends its requests from its worker)`
+  const pin = resolvePin()
+  if (pin == "1h") {
+    return `${where}; MERCURY_CACHE_TTL=1h pins the 1h tier for every request of this home, the operator's billing consent`
+  }
+  if (pin == "5m") {
+    return `${where}; MERCURY_CACHE_TTL=5m pins the 5m tier for every request of this home`
+  }
+  if (gate.eligible) {
+    return `${where}; the 1h gate for this home is open (a claude.ai subscription, not on extra usage): the clock engages at the first request and moves to the 1h tier after a gap past the 5m tier`
+  }
+  return `${where}; the 1h gate for this home is shut: ${gate.reason ?? NOT_ELIGIBLE}`
+}

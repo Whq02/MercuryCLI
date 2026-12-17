@@ -1,4 +1,10 @@
+type SectionEntry = { name: string, key: string | null, value: string | null, byKey: SectionKeyed[] }
+
+type SectionKeyed = { key: string, value: string | null }
+
 let sessionId = ""
+let isInteractive = false
+let systemPromptSectionCache: SectionEntry[] = []
 
 door function getSessionId(): string uses random {
   if (sessionId == "") {
@@ -13,4 +19,57 @@ door function switchSession(id: string) {
 
 function sessionIdFor(transcript: string): string {
   return oauthLifecycle.uuid(shash256.digest(transcript.bytes()))
+}
+
+door function getIsNonInteractiveSession(): bool {
+  return !isInteractive
+}
+
+door function setIsInteractive(value: bool) {
+  isInteractive = value
+}
+
+function getOriginalCwd(): string uses shell {
+  return shell.env("PWD") ?? "."
+}
+
+door function getSystemPromptSectionCache(): SectionEntry[] {
+  return systemPromptSectionCache
+}
+
+door function getSystemPromptSectionCacheEntry(name: string): SectionEntry | null {
+  for (const entry of systemPromptSectionCache) {
+    if (entry.name == name) {
+      return entry
+    }
+  }
+  return null
+}
+
+door function setSystemPromptSectionCacheEntry(name: string, value: string | null, key: string | null) {
+  let byKey: SectionKeyed[] = []
+  let at = -1
+  for (let i = 0; i < systemPromptSectionCache.length; i += 1) {
+    if (systemPromptSectionCache[i].name == name) {
+      at = i
+      byKey = systemPromptSectionCache[i].byKey
+    }
+  }
+  if (key == null) {
+    byKey = []
+  } else if (byKey.some(kept => kept.key == key)) {
+    byKey = byKey.map(kept => kept.key == key ? { key, value } : kept)
+  } else {
+    byKey.push({ key, value })
+  }
+  const entry: SectionEntry = { name, key, value, byKey }
+  if (at < 0) {
+    systemPromptSectionCache.push(entry)
+  } else {
+    systemPromptSectionCache[at] = entry
+  }
+}
+
+door function clearSystemPromptSectionState() {
+  systemPromptSectionCache = []
 }

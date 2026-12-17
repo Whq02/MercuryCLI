@@ -6,7 +6,11 @@ type Part =
   | { kind: "result", id: string, text: string, failed: bool }
   | { kind: "image", media: string, data: string }
 type Turn = { role: string, parts: Part[], at?: int, usage?: Usage }
-type Request = { model: string, systemPrompt: string[], history: Turn[], tools: Tool[], maxOutput: int, effort: string, seat?: string, cacheKey?: string }
+type CacheControl = { type: string, ttl: string }
+type TextBlockParam = { text: string, cacheControl: CacheControl | null }
+type CacheMarker = { turn: int, part: int, cacheControl: CacheControl }
+type WirePrefix = { system: TextBlockParam[], marker: CacheMarker | null }
+type Request = { model: string, systemPrompt: string[], history: Turn[], tools: Tool[], maxOutput: int, effort: string, seat?: string, cacheKey?: string, querySource?: string, enablePromptCaching?: bool, skipCacheWrite?: bool, prefix?: WirePrefix }
 type Usage = { input: int, output: int, cached: int, reasoning: int, total: int, written: int }
 type Fault = { kind: string, message: string, retryMs: int }
 type Event = { kind: string, index: int, id: string, name: string, text: string, usage: Usage | null, fault: Fault | null }

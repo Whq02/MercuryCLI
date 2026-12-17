@@ -1,7 +1,3 @@
-const SCRATCHPAD_RE = "^Scratchpad directory:|mercury-\\d+/[^/\\s]+/[^/\\s]+/scratchpad/"
-const LINEAGE_COUNT_RE = "# Lineage|First session of this work|\\bSession \\d+ of this work\\b|\\b\\d+ sessions? before it\\b"
-const TIMESTAMP_RE = "\\b20\\d{2}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}\\b"
-const UUID_RE = "\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b"
 const USER_TEXT_SECTIONS = ["memory", "constitution-override", "head", "env_info_simple", "local_env", "mission"]
 const CACHE_CLASSES: BehaviourCacheClass[] = ["product", "project", "session", "turn"]
 const ANTHROPIC_ONLY_SECTION_NAMES: string[] = []
@@ -52,11 +48,149 @@ function isSharedPrefixClass(cacheClass: BehaviourCacheClass): bool {
   return cacheClass == "product" || cacheClass == "project"
 }
 
-function found(pattern: string, flags: string, text: string): bool {
-  let re = regex.compile(pattern, flags) catch {
+function wordAt(text: string, at: int): bool {
+  if (at < 0 || at >= text.length) {
     return false
   }
-  return regex.test(re, text)
+  const c = text.charCodeAt(at)
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function digitAt(text: string, at: int): bool {
+  return at < text.length && text.charCodeAt(at) >= 48 && text.charCodeAt(at) <= 57
+}
+
+function digits(text: string, at: int, count: int): bool {
+  for (let i = 0; i < count; i += 1) {
+    if (!digitAt(text, at + i)) {
+      return false
+    }
+  }
+  return true
+}
+
+function hexes(text: string, at: int, count: int): bool {
+  for (let i = 0; i < count; i += 1) {
+    if (at + i >= text.length) {
+      return false
+    }
+    const c = text.charCodeAt(at + i)
+    if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) {
+      return false
+    }
+  }
+  return true
+}
+
+function spaceAt(text: string, at: int): int {
+  const c = text.charCodeAt(at)
+  if (c == 32 || (c >= 9 && c <= 13)) {
+    return 1
+  }
+  if (c < 128) {
+    return 0
+  }
+  const point = utf8.point(text, at)
+  const wide = point == 160 || point == 5760 || (point >= 8192 && point <= 8202) || point == 8232 || point == 8233 || point == 8239 || point == 8287 || point == 12288 || point == 65279
+  return wide ? utf8.next(text, at) - at : 0
+}
+
+function segment(text: string, at: int): int {
+  let end = at
+  while (end < text.length && text.charCodeAt(end) != 47 && spaceAt(text, end) == 0) {
+    end += 1
+  }
+  return end > at && end < text.length && text.charCodeAt(end) == 47 ? end + 1 : -1
+}
+
+function lineStart(text: string, at: int): bool {
+  if (at == 0) {
+    return true
+  }
+  const c = text.charCodeAt(at - 1)
+  return c == 10 || c == 13 || (at >= 3 && text.charCodeAt(at - 3) == 226 && text.charCodeAt(at - 2) == 128 && (c == 168 || c == 169))
+}
+
+function namesScratchpad(text: string): bool {
+  let at = text.indexOf("Scratchpad directory:")
+  while (at >= 0) {
+    if (lineStart(text, at)) {
+      return true
+    }
+    at = text.indexOf("Scratchpad directory:", at + 1)
+  }
+  at = text.indexOf("mercury-")
+  while (at >= 0) {
+    let end = at + 8
+    while (digitAt(text, end)) {
+      end += 1
+    }
+    if (end > at + 8 && end < text.length && text.charCodeAt(end) == 47) {
+      const first = segment(text, end + 1)
+      const second = first < 0 ? -1 : segment(text, first)
+      if (second >= 0 && text.startsWith("scratchpad/", second)) {
+        return true
+      }
+    }
+    at = text.indexOf("mercury-", at + 1)
+  }
+  return false
+}
+
+function namesLineage(text: string): bool {
+  if (text.includes("# Lineage") || text.includes("First session of this work")) {
+    return true
+  }
+  let at = text.indexOf("Session ")
+  while (at >= 0) {
+    if (!wordAt(text, at - 1)) {
+      let end = at + 8
+      while (digitAt(text, end)) {
+        end += 1
+      }
+      if (end > at + 8 && text.startsWith(" of this work", end) && !wordAt(text, end + 13)) {
+        return true
+      }
+    }
+    at = text.indexOf("Session ", at + 1)
+  }
+  for (let start = 0; start < text.length; start += 1) {
+    if (digitAt(text, start) && !wordAt(text, start - 1)) {
+      let end = start
+      while (digitAt(text, end)) {
+        end += 1
+      }
+      if (text.startsWith(" session", end)) {
+        const plural = text.startsWith("s", end + 8) && text.startsWith(" before it", end + 9)
+        const after = plural ? end + 19 : end + 18
+        if ((plural || text.startsWith(" before it", end + 8)) && !wordAt(text, after)) {
+          return true
+        }
+      }
+      start = end
+    }
+  }
+  return false
+}
+
+function namesTimestamp(text: string): bool {
+  let at = text.indexOf("20")
+  while (at >= 0) {
+    if (!wordAt(text, at - 1) && digits(text, at + 2, 2) && text.startsWith("-", at + 4) && digits(text, at + 5, 2) && text.startsWith("-", at + 7) && digits(text, at + 8, 2) && (text.startsWith(" ", at + 10) || text.startsWith("T", at + 10)) && digits(text, at + 11, 2) && text.startsWith(":", at + 13) && digits(text, at + 14, 2) && !wordAt(text, at + 16)) {
+      return true
+    }
+    at = text.indexOf("20", at + 1)
+  }
+  return false
+}
+
+function namesUuid(text: string): bool {
+  for (let at = 0; at + 36 <= text.length; at += 1) {
+    if (!wordAt(text, at - 1) && hexes(text, at, 8) && text.startsWith("-", at + 8) && hexes(text, at + 9, 4) && text.startsWith("-", at + 13) && hexes(text, at + 14, 4) && text.startsWith("-", at + 18) && hexes(text, at + 19, 4) && text.startsWith("-", at + 23) && hexes(text, at + 24, 12) && !wordAt(text, at + 36)) {
+      return true
+    }
+  }
+  return false
 }
 
 function findSharedPrefixViolations(sections: BehaviourSection[], sessionId: string): SharedPrefixViolation[] {
@@ -68,17 +202,17 @@ function findSharedPrefixViolations(sections: BehaviourSection[], sessionId: str
     if (sessionId.length >= 8 && section.text.includes(sessionId)) {
       violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names the live session id" })
     }
-    if (found(SCRATCHPAD_RE, "m", section.text)) {
+    if (namesScratchpad(section.text)) {
       violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a scratchpad path" })
     }
-    if (found(LINEAGE_COUNT_RE, "", section.text)) {
+    if (namesLineage(section.text)) {
       violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a session count or lineage" })
     }
     if (!USER_TEXT_SECTIONS.includes(section.name)) {
-      if (found(TIMESTAMP_RE, "", section.text)) {
+      if (namesTimestamp(section.text)) {
         violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a timestamp" })
       }
-      if (found(UUID_RE, "i", section.text)) {
+      if (namesUuid(section.text)) {
         violations.push({ name: section.name, cacheClass: section.cacheClass, reason: "names a session/UUID identifier" })
       }
     }
@@ -142,7 +276,7 @@ function withCrewmatePrefix(contract: BehaviourContract, sessionId: string): Beh
   }
   let environment = -1
   for (let i = 0; i < contract.sections.length && environment < 0; i += 1) {
-    if (found(SCRATCHPAD_RE, "m", contract.sections[i].text)) {
+    if (namesScratchpad(contract.sections[i].text)) {
       environment = i
     }
   }

@@ -12,9 +12,15 @@ function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses file
   }
 }
 
-function projectDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
-  const first = resolveDirectoryIdentity(git.findCanonicalGitRoot(dir) ?? dir)
-  const canonical = git.findCanonicalGitRoot(first.canonical) ?? first.canonical
+type StoreFold = "memory" | "project"
+
+function folded(rule: StoreFold, dir: string): string uses files {
+  return rule == "memory" ? mnemePaths.foldMemoryRoot(dir) : sessionStoragePortable.foldProjectConfigHomeTail(dir)
+}
+
+function projectDirectoryIdentity(dir: string, fold: StoreFold): StoreDirectoryIdentity uses files {
+  const first = resolveDirectoryIdentity(folded(fold, dir))
+  const canonical = folded(fold, first.canonical)
   return canonical == first.canonical ? first : resolveDirectoryIdentity(canonical)
 }
 

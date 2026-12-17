@@ -1,0 +1,38 @@
+const RECORDED_WHOLE = "recorded-composition"
+
+function recordedComposition(model: string | null): string[] | null {
+  const entry = processState.getSystemPromptSectionCacheEntry(RECORDED_WHOLE)
+  if (entry == null || (model != null && entry.key != model)) {
+    return null
+  }
+  const stored = entry.value
+  if (stored == null) {
+    return null
+  }
+  const value = wirecore.parse(`{"blocks":${stored}}`)
+  const blocks = wirecore.at(value, "blocks")
+  if (blocks == null || blocks.kind != "list") {
+    return null
+  }
+  let texts: string[] = []
+  for (const block of blocks.list) {
+    if (block == null || block.kind != "string") {
+      return null
+    }
+    texts.push(block.string)
+  }
+  return texts
+}
+
+function isWholeRecordedComposition(prompt: string[]): bool {
+  const recorded = recordedComposition(null)
+  if (recorded == null || recorded.length != prompt.length) {
+    return false
+  }
+  for (let index = 0; index < recorded.length; index += 1) {
+    if (recorded[index] != prompt[index]) {
+      return false
+    }
+  }
+  return true
+}

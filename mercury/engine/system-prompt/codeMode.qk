@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function codeModeInPrompt(prompt: string[]): bool fails NotYet {
+  fail NotYet { asked: `whether one of the ${prompt.length} sections of this system text is the Code mode section` }
+}

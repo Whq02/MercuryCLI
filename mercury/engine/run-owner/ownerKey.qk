@@ -1,0 +1,63 @@
+const KEY_PREFIX = "mo1"
+const MAIN_LANE = "main"
+const UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+const HEX = "0123456789ABCDEF"
+
+type OwnerIdentity = { workspace: string, sessionId: string, lane: string, querySource?: string }
+
+failure NotOwnerKey { key: string }
+
+function enc(s: string): string {
+  let out: string[] = []
+  for (const c of s.bytes()) {
+    out.push(c < 128 && UNRESERVED.includes(String.fromCharCode(c)) ? String.fromCharCode(c) : `%${HEX[c >> 4]}${HEX[c & 15]}`)
+  }
+  return out.join("")
+}
+
+function nibble(c: int): int {
+  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
+}
+
+function dec(s: string): string {
+  let codes: int[] = []
+  let i = 0
+  while (i < s.length) {
+    const high = i + 2 < s.length ? nibble(s.charCodeAt(i + 1)) : -1
+    const low = i + 2 < s.length ? nibble(s.charCodeAt(i + 2)) : -1
+    if (s.charCodeAt(i) == 37 && high >= 0 && low >= 0) {
+      codes.push(high * 16 + low)
+      i += 3
+    } else {
+      codes.push(s.charCodeAt(i))
+      i += 1
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function makeOwnerKey(id: OwnerIdentity): string {
+  return [KEY_PREFIX, enc(id.workspace), enc(id.sessionId), enc(id.lane), enc(id.querySource ?? "")].join("|")
+}
+
+function isOwnerKey(value: string): bool {
+  const parts = value.split("|")
+  return parts.length == 5 && parts[0] == KEY_PREFIX
+}
+
+function ownerEquals(a: string, b: string): bool {
+  return a == b
+}
+
+function parseOwnerKey(key: string): OwnerIdentity fails NotOwnerKey {
+  const parts = key.split("|")
+  if (parts.length != 5 || parts[0] != KEY_PREFIX) {
+    fail NotOwnerKey { key: key.slice(0, 40) }
+  }
+  const identity: OwnerIdentity = { workspace: dec(parts[1]), sessionId: dec(parts[2]), lane: dec(parts[3]) }
+  return parts[4] == "" ? identity : { ...identity, querySource: dec(parts[4]) }
+}
+
+function agentLane(agentId: string): string {
+  return `agent:${agentId}`
+}

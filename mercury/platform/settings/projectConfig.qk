@@ -1,0 +1,2 @@
+const MERCURY_PROJECT_DIR = ".quicksilver"
+const PROJECT_CONFIG_DIR_NAMES = [".quicksilver"]

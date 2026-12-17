@@ -117,6 +117,14 @@ function declaredIds(): string[] {
   return [...DISPLAY_NAMES.keys()]
 }
 
+function getDefaultSonnetModel(): string {
+  return ALIASES.get("sonnet") ?? ""
+}
+
+function getDefaultOpusModel(): string {
+  return ALIASES.get("opus") ?? ""
+}
+
 function parseUserSpecifiedModel(input: string): string {
   const bare = normalizeModelStringForAPI(input.trim()).trim()
   const reattach = hasContext1mSuffix(input.trim()) ? CONTEXT_SUFFIX : ""

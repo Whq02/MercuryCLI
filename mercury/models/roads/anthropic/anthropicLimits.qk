@@ -329,6 +329,11 @@ door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool
   return true
 }
 
+door function isUsingOverage(): bool {
+  const held = verdict
+  return held != null && held.onExtraUsage
+}
+
 door function resetLimitsForCredentialSwitch() {
   rawUtilization = new Map()
   windowsAtMs = -1

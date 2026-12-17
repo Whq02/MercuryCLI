@@ -1,0 +1,161 @@
+type TtlChoice = "5m" | "1h"
+
+type CacheClockClass = "worker" | "interactive" | "headless"
+
+type CacheCost = { read: float, write5m: float, write1h: float, uncached: float }
+
+type CadencePrior = { sessions: int, gapSessions: int }
+
+type DecisionInput = { enabled: bool, pin: TtlChoice | null, eligible: bool, cls: CacheClockClass, prior: CadencePrior }
+
+type Decision = { ttl: TtlChoice, escalation: bool }
+
+type GapKind = "none" | "over5m" | "over1h"
+
+type SimCacheState = { prefixTokens: int, lastUseAtMs: int | null, ttl: TtlChoice }
+
+type SimStepResult = { readTokens: int, writtenTokens: int, costUnits: float, coldRewrite: bool }
+
+type TierLease = { ttl: "1h", heldAtIso: string, sinceIso: string, prefixKey: string }
+
+type RollupTokens = { read: int, w5m: int, w1h: int, uncached: int }
+
+type RollupCost = { actual: int, baseline5m: int }
+
+type SessionRollup = {
+  v: int, sessionId: string, cls: CacheClockClass, startedIso: string, decidedTtl: TtlChoice, escalatedAtIso?: string, tier?: TierLease,
+  requests: int, gapsOver5m: int, gapsOver1h: int, tokens: RollupTokens, costUnits: RollupCost, updatedIso: string
+}
+
+const CACHE_COST: CacheCost = { read: 0.1, write5m: 1.25, write1h: 2.0, uncached: 1.0 }
+const PRIOR_GAP_SHARE_THRESHOLD = 0.4
+const PRIOR_MIN_SESSIONS = 3
+
+function ttlMs(ttl: TtlChoice): int {
+  return ttl == "1h" ? 60 * 60000 : 5 * 60000
+}
+
+function decideInitialTtl(i: DecisionInput): Decision | null {
+  if (!i.enabled) {
+    return null
+  }
+  const pin = i.pin
+  if (pin != null) {
+    return { ttl: pin, escalation: false }
+  }
+  if (!i.eligible) {
+    return null
+  }
+  if (i.cls == "worker") {
+    return { ttl: "1h", escalation: false }
+  }
+  if (i.cls == "interactive" && i.prior.sessions >= PRIOR_MIN_SESSIONS) {
+    const gapSessions: float = i.prior.gapSessions
+    const sessions: float = i.prior.sessions
+    if (gapSessions / sessions >= PRIOR_GAP_SHARE_THRESHOLD) {
+      return { ttl: "1h", escalation: false }
+    }
+  }
+  return { ttl: "5m", escalation: true }
+}
+
+function shouldEscalate(current: Decision, gapMs: int): bool {
+  return current.escalation && current.ttl == "5m" && gapMs > ttlMs("5m") && gapMs <= ttlMs("1h")
+}
+
+function classifyGap(gapMs: int): GapKind {
+  if (gapMs > ttlMs("1h")) {
+    return "over1h"
+  }
+  if (gapMs > ttlMs("5m")) {
+    return "over5m"
+  }
+  return "none"
+}
+
+function newSimCacheState(ttl: TtlChoice): SimCacheState {
+  return { prefixTokens: 0, lastUseAtMs: null, ttl }
+}
+
+function stepCache(mut state: SimCacheState, atMs: int, promptTokens: int, writeTtl: TtlChoice | null, readMultiplier: float): SimStepResult {
+  const last = state.lastUseAtMs
+  const hadPrefix = last != null && state.prefixTokens > 0
+  const withinTtl = last != null && atMs - last <= ttlMs(state.ttl)
+  const prompt: float = promptTokens
+  const prefix: float = state.prefixTokens
+  const contentBust = hadPrefix && prompt < prefix * 0.6
+  const alive = hadPrefix && withinTtl && !contentBust
+  const effectiveWriteTtl = writeTtl ?? state.ttl
+  const readTokens = alive ? min(state.prefixTokens, promptTokens) : 0
+  const writtenTokens = max(0, promptTokens - readTokens)
+  const writeMult = effectiveWriteTtl == "1h" ? CACHE_COST.write1h : CACHE_COST.write5m
+  const coldRewrite = hadPrefix && !withinTtl
+  state.prefixTokens = promptTokens
+  state.lastUseAtMs = atMs
+  state.ttl = effectiveWriteTtl
+  const read: float = readTokens
+  const written: float = writtenTokens
+  return { readTokens, writtenTokens, costUnits: read * readMultiplier + written * writeMult, coldRewrite }
+}
+
+function instantOf(iso: string): int | null {
+  try {
+    return dates.parse(iso)
+  } catch (e: dates.BadDate) {
+    return null
+  }
+}
+
+function tierLeaseOf(rollup: json.Value): TierLease | null {
+  const tier = wirecore.at(rollup, "tier")
+  if (tier == null || tier.kind != "map") {
+    return null
+  }
+  const held = wirecore.at(tier, "heldAtIso")
+  const prefixKey = wirecore.at(tier, "prefixKey")
+  if (wirecore.text(tier, "ttl") != "1h" || held == null || held.kind != "string" || prefixKey == null || prefixKey.kind != "string") {
+    return null
+  }
+  if (instantOf(held.string) == null) {
+    return null
+  }
+  const since = wirecore.at(tier, "sinceIso")
+  return { ttl: "1h", heldAtIso: held.string, sinceIso: since != null && since.kind == "string" ? since.string : held.string, prefixKey: prefixKey.string }
+}
+
+function tierLeaseWarm(lease: TierLease | null, prefixKey: string, nowMs: int): bool {
+  if (lease == null || lease.prefixKey != prefixKey) {
+    return false
+  }
+  const held = instantOf(lease.heldAtIso)
+  return held != null && nowMs >= held && nowMs - held <= ttlMs("1h")
+}
+
+function positive(value: json.Value): bool {
+  if (value == null) {
+    return false
+  }
+  if (value.kind == "int") {
+    return value.int > 0
+  }
+  if (value.kind == "decimal") {
+    const read = parseFloat(value.literal)
+    return !Number.isNaN(read) && read > 0.0
+  }
+  return false
+}
+
+function priorFromRollups(rollups: json.Value[]): CadencePrior {
+  let sessions = 0
+  let gapSessions = 0
+  for (const r of rollups) {
+    const v = wirecore.at(r, "v")
+    if (r != null && r.kind == "map" && v != null && v.kind == "int" && v.int == 1 && positive(wirecore.at(r, "requests"))) {
+      sessions += 1
+      if (positive(wirecore.at(r, "gapsOver5m"))) {
+        gapSessions += 1
+      }
+    }
+  }
+  return { sessions, gapSessions }
+}

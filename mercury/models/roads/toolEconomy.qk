@@ -1,0 +1,32 @@
+const HEX = "0123456789abcdef"
+
+function firstConversationRow(messages: dialog.Turn[]): string {
+  for (const message of messages) {
+    if (message.role == "assistant" || message.role == "user") {
+      const at = message.at
+      if (at != null) {
+        return String(at)
+      }
+      let said: string[] = []
+      for (const part of message.parts) {
+        said.push(part.kind == "image" ? part.data : part.text)
+      }
+      const digest = shash256.digest(said.join("\0").bytes())
+      let hex = ""
+      for (let i = 0; i < 16; i += 1) {
+        hex += HEX[digest[i] >> 4]
+        hex += HEX[digest[i] & 15]
+      }
+      return hex
+    }
+  }
+  return "empty"
+}
+
+function conversationRosterKey(latchKey: string, messages: dialog.Turn[], model: string): string {
+  return `${latchKey}|${firstConversationRow(messages)}|${model}`
+}
+
+function conversationKeyModel(key: string): string {
+  return key.slice(key.lastIndexOf("|") + 1)
+}

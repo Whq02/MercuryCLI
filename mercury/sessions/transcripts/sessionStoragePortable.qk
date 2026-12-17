@@ -21,3 +21,51 @@ function capSanitizedName(sanitized: string, original: string): string {
   const digest = hash.djb2Hash(original)
   return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${base36(digest < 0 ? -digest : digest)}`
 }
+
+function sanitizePath(name: string): string {
+  let sanitized = ""
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    sanitized += (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ? name[i] : "-"
+  }
+  return capSanitizedName(sanitized, name)
+}
+
+function getProjectsDir(home: string): string uses files {
+  return paths.join(gitRoot.style(), home, "projects")
+}
+
+function shortProjectHash(canonical: string): string {
+  const digest = shash256.digest(canonical.bytes())
+  let hex = ""
+  for (let i = 0; i < 4; i += 1) {
+    hex += BASE36[digest[i] >> 4]
+    hex += BASE36[digest[i] & 15]
+  }
+  return hex
+}
+
+function projectSlug(canonical: string): string {
+  return `${sanitizePath(canonical)}-${shortProjectHash(canonical)}`
+}
+
+function foldProjectConfigHomeTail(dir: string): string uses files {
+  const style = gitRoot.style()
+  const base = paths.basename(style, dir)
+  if (!projectConfig.PROJECT_CONFIG_DIR_NAMES.includes(base)) {
+    return dir
+  }
+  const parent = paths.dirname(style, dir)
+  const parentBase = paths.basename(style, parent)
+  return parentBase.length == 0 || parentBase == base ? dir : parent
+}
+
+function getProjectDir(projectDir: string): string | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const projects = getProjectsDir(home)
+  const identity = projectStoreIdentity.projectDirectoryIdentity(projectDir, "project")
+  return projectStoreIdentity.resolveProjectStore(projects, identity, projectSlug(identity.canonical))
+}

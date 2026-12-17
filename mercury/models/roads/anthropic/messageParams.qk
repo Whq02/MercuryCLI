@@ -1,0 +1,19 @@
+function contentWithCacheMarker(turn: dialog.Turn, enablePromptCaching: bool, outside: int): int {
+  const last = turn.parts.length - 1 - outside
+  if (last < 0 || !enablePromptCaching) {
+    return -1
+  }
+  return turn.role == "user" || turn.parts[last].kind != "thinking" ? last : -1
+}
+
+function encodeAnthropicTurn(turn: dialog.Turn, addCache: bool, enablePromptCaching: bool, outside: int): int {
+  return addCache ? contentWithCacheMarker(turn, enablePromptCaching, outside) : -1
+}
+
+function userMessageToMessageParam(message: dialog.Turn, addCache: bool, enablePromptCaching: bool, outside: int): int {
+  return encodeAnthropicTurn(message, addCache, enablePromptCaching, outside)
+}
+
+function assistantMessageToMessageParam(message: dialog.Turn, addCache: bool, enablePromptCaching: bool, outside: int): int {
+  return encodeAnthropicTurn(message, addCache, enablePromptCaching, outside)
+}

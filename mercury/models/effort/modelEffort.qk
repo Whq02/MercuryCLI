@@ -88,3 +88,10 @@ function getEffortSuffix(target: route.Target, requested: string): string {
   const resolution = resolveEffortTruth(target, requested)
   return resolution.wire == "" ? "" : ` with ${resolution.label} effort`
 }
+
+function isTurnOwningQuerySource(querySource: string | null): bool {
+  if (querySource == null) {
+    return false
+  }
+  return querySource.startsWith("main_thread") || querySource == "sdk" || querySource.startsWith("agent:")
+}
