@@ -3,6 +3,7 @@ set -euo pipefail
 cd "${0%/*}/.."
 d=.mercury/seed
 p=$d/climb.$$
+mode=${1:-}
 
 host=$(uname -sm)
 metal=seed/metal
@@ -58,6 +59,10 @@ for file in compiler/*.qk; do
     esac
     set -- "$@" "$file"
 done
+if [ "$mode" = check ]; then
+    "$d/core" "$@" > /dev/null
+    exit 0
+fi
 "$d/core" "$@" > "$p"
 "$s" "$p" "$d/compiler"
 "$d/compiler" "$d/quick" compiler/*.qk

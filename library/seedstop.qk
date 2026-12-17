@@ -1,0 +1,169 @@
+const DOORS = " files.read files.write files.catalog files.target files.image files.writeProgram screen.print screen.error clock.ticks clock.allocated "
+
+const METHODS = "get, set, push, pop, keys, charCodeAt, slice, startsWith, endsWith, indexOf, split, join, has and delete, with .length and .size"
+
+function explain(stop: string, source: string): string {
+  const gap = stop.lastIndexOf(" ")
+  const place = gap < 0 ? stop : stop.slice(0, gap)
+  const code = gap < 0 ? -1 : int(stop.slice(gap + 1)) ?? -1
+  const parts = place.split(":")
+  const line = parts.length >= 2 ? int(parts[1]) ?? 0 : 0
+  const lines = source.split("\n")
+  let found: string[] = []
+  let at = line
+  for (const row of [line - 1, line]) {
+    if (row >= 1 && row <= lines.length) {
+      for (const each of spellings(lines[row - 1])) {
+        if (!found.includes(each)) {
+          if (found.length == 0) {
+            at = row
+          }
+          found.push(each)
+        }
+      }
+    }
+  }
+  const file = parts[0]
+  const head = `${file}:${at}: the seed reads only Core, and stops here (${code})`
+  return found.length > 0 ? `${head}: ${found.join("; ")}` : `${head}: ${general(code)}`
+}
+
+function spellings(text: string): string[] {
+  let out: string[] = []
+  const code = text.trim()
+  for (const name of ["slice", "indexOf", "startsWith", "endsWith", "split", "join"]) {
+    const call = arguments(code, `.${name}(`)
+    if (call >= 0 && (name == "slice" ? call != 2 : call != 1)) {
+      out.push(name == "slice" ? "give slice both bounds, as in s.slice(a, s.length)" : `give ${name} one argument; for a start, slice first or loop over charCodeAt`)
+    }
+  }
+  if (code.includes("??")) out.push("write x == null ? fallback : x for ??")
+  if (code.includes("?.")) out.push("test x != null before reading x.field for ?.")
+  if (code.includes("...")) out.push("copy and change in place for a spread: let out = r, then out.field = v, or push each item")
+  if (code.includes("=>")) out.push("declare a function for an arrow: Core has none")
+  if (code.includes("\\${")) out.push("build that text with + outside the template, since Core has no \\${")
+  if (code.includes(".bytes()")) out.push("loop over charCodeAt(i) for .bytes()")
+  if (code.includes(" += \"") || code.includes(" += `")) out.push("write s = s + x for a string +=")
+  if (code.includes("int(") && !code.includes("parseInt(") && !code.includes("Int(")) out.push("read a number with parseInt(s) for int(s)")
+  for (const name of ["trim", "trimStart", "trimEnd", "includes", "at", "map", "filter", "find", "some", "every", "reduce", "concat", "reverse", "sort", "sorted", "toLowerCase", "toUpperCase", "lastIndexOf", "codePointAt", "charAt", "values", "entries", "repeat"]) {
+    if (code.includes(`.${name}(`)) {
+      out.push(`write ${name} out by hand: Core's methods are ${METHODS}`)
+    }
+  }
+  if (shorthand(code)) out.push("write each field as name: value, since Core has no { name } shorthand")
+  for (const door of ["files", "screen", "clock", "shell", "network", "random", "secrets", "jobs"]) {
+    const at = code.indexOf(`${door}.`)
+    if (at >= 0 && (at == 0 || !letter(code[at - 1]))) {
+      let end = at + door.length + 1
+      while (end < code.length && letter(code[end])) {
+        end += 1
+      }
+      const call = code.slice(at, end)
+      if (!DOORS.includes(` ${call} `)) {
+        out.push(`call no ${call} in compiler/: ${general(35)}`)
+      }
+    }
+  }
+  return out
+}
+
+function arguments(code: string, open: string): int {
+  const at = code.indexOf(open)
+  if (at < 0) {
+    return -1
+  }
+  let depth = 0
+  let count = 0
+  let quote = ""
+  for (let i = at + open.length; i < code.length; i += 1) {
+    const c = code[i]
+    if (quote != "") {
+      if (c == "\\") {
+        i += 1
+      } else if (c == quote) {
+        quote = ""
+      }
+    } else if (c == "\"" || c == "`" || c == "'") {
+      quote = c
+      count = count == 0 ? 1 : count
+    } else if (c == "(" || c == "[" || c == "{") {
+      depth += 1
+      count = count == 0 ? 1 : count
+    } else if (c == ")" || c == "]" || c == "}") {
+      if (depth == 0) {
+        return count
+      }
+      depth -= 1
+    } else if (c == "," && depth == 0) {
+      count += 1
+    } else if (c != " " && count == 0) {
+      count = 1
+    }
+  }
+  return count
+}
+
+function shorthand(code: string): bool {
+  let open: string[] = []
+  let quote = ""
+  let i = 0
+  while (i < code.length) {
+    const c = code[i]
+    if (quote != "") {
+      if (c == "\\") {
+        i += 1
+      } else if (c == quote) {
+        quote = ""
+      }
+      i += 1
+    } else if (c == "\"" || c == "`") {
+      quote = c
+      i += 1
+    } else if (c == "(" || c == "[" || c == "{") {
+      open.push(c)
+      i += 1
+    } else if (c == ")" || c == "]" || c == "}") {
+      open.pop()
+      i += 1
+    } else if (letter(c)) {
+      const first = i
+      while (i < code.length && (letter(code[i]) || code[i] >= "0" && code[i] <= "9")) {
+        i += 1
+      }
+      const word = code.slice(first, i)
+      if (open.at(-1) == "{" && edge(code, first, -1, "{,") && edge(code, i, 1, ",}") && !["break", "continue", "return"].includes(word)) {
+        return true
+      }
+    } else {
+      i += 1
+    }
+  }
+  return false
+}
+
+function letter(c: string): bool {
+  return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c == "_"
+}
+
+function edge(code: string, from: int, step: int, wanted: string): bool {
+  let i = step < 0 ? from - 1 : from
+  while (i >= 0 && i < code.length && code[i] == " ") {
+    i += step
+  }
+  return i >= 0 && i < code.length && wanted.includes(code[i])
+}
+
+function general(code: int): string {
+  switch (code) {
+    case 16: return "Core wants another token here: write each record field as name: value, and no ??, ?., =>, spread or cast"
+    case 17: return "write a name here"
+    case 32: return "this name is not a value Core can read"
+    case 33:
+    case 36: return "this file declares no such name"
+    case 34: return `Core's methods are ${METHODS}`
+    case 35: return "Core reaches only String.fromCharCode, String(x), parseInt, files.read, files.write, files.catalog, files.target, files.image, files.writeProgram, screen.print, screen.error, clock.ticks and clock.allocated"
+    case 37: return "end the template's ${ with } right after one expression, and build anything else with +"
+    case 38: return "Core's slice takes two arguments; get, push, charCodeAt, startsWith, endsWith, indexOf, split, join, has and delete take one; set takes two; pop and keys none"
+  }
+  return "write this line in Core, the subset LANGUAGE.md opens with"
+}
