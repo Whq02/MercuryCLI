@@ -1,8 +1,157 @@
-failure NotYet { asked: string }
+const FIREWORKS_TEXT_KINDS = ["chat", "text", "language", "model"]
 
-function fireworksCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Fireworks account" }
+type FireworksLiveModel = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int }
+
+type FireworksCatalogueSnapshot = { models: FireworksLiveModel[], otherLines: int, fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: FireworksLiveModel[], otherLines: int, error: string, status: int }
+
+let models: FireworksLiveModel[] = []
+
+function decodeFireworksModel(raw: json.Value): FireworksLiveModel | null {
+  const id = wirecore.text(raw, "id")
+  if (!fireworksPins.isFireworksTextModelId(id)) {
+    return null
   }
-  return []
+  const kind = wirecore.at(raw, "type")
+  if (kind != null && kind.kind == "string" && !FIREWORKS_TEXT_KINDS.includes(kind.string.toLowerCase())) {
+    return null
+  }
+  return { id: fireworksPins.fireworksWireId(id), created: catalogueBody.since(raw, "created"), contextWindow: catalogueBody.positive(raw, "context_length"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+}
+
+function pinRank(id: string): int {
+  const wanted = id.toLowerCase()
+  for (let index = 0; index < fireworksPins.FIREWORKS_DISPLAY_PINS.length; index += 1) {
+    if (fireworksPins.FIREWORKS_DISPLAY_PINS[index].id == wanted) {
+      return index
+    }
+  }
+  return fireworksPins.FIREWORKS_DISPLAY_PINS.length
+}
+
+function order(a: FireworksLiveModel, b: FireworksLiveModel): int {
+  const rank = pinRank(a.id) - pinRank(b.id)
+  if (rank != 0) {
+    return rank
+  }
+  return a.created != b.created ? b.created - a.created : compatRoadCatalogue.ordered(a.id, b.id)
+}
+
+function fetchFireworksLiveModels(): Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("fireworks", "Fireworks", `${fireworksAccounts.fireworksApiBase()}/models`)
+  if (got.error != "") {
+    return { models: [], otherLines: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], otherLines: 0, error: "Fireworks models endpoint returned no data array", status: got.status }
+  }
+  let seen: string[] = []
+  let read: FireworksLiveModel[] = []
+  let otherLines = 0
+  for (const raw of data.list) {
+    const model = decodeFireworksModel(raw)
+    if (model == null) {
+      otherLines += 1
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { models: read.sorted((a, b) => order(a, b)), otherLines, error: catalogueBody.checkCatalogueRows("fireworks", true, data.list.length, read.length), status: got.status }
+}
+
+door function kept(): FireworksLiveModel[] {
+  return models
+}
+
+door function keep(next: FireworksLiveModel[]): bool {
+  const changed = models != next
+  models = next
+  return changed
+}
+
+function getCachedFireworksCatalogue(): FireworksCatalogueSnapshot | null {
+  const reading = compatRoadCatalogue.reading("fireworks")
+  if (reading == null || !accountSlots.credentialed("fireworks")) {
+    return null
+  }
+  return { models: kept(), otherLines: reading.tally, fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+}
+
+function refreshFireworksCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (!accountSlots.credentialed("fireworks") || !compatRoadCatalogue.due("fireworks", force, now)) {
+    return "idle"
+  }
+  const before = compatRoadCatalogue.reading("fireworks")
+  const listed = fetchFireworksLiveModels()
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
+    compatRoadCatalogue.landed("fireworks", listed.otherLines, now)
+  } else if (compatRoadCatalogue.failed("fireworks", listed.error, listed.status, now)) {
+    keep([])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function fireworksListedModel(snapshot: FireworksCatalogueSnapshot | null, id: string): FireworksLiveModel | null {
+  if (snapshot == null) {
+    return null
+  }
+  const wanted = fireworksPins.fireworksWireId(id).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
+}
+
+function fireworksPinRows(): compatRoadCatalogue.Row[] {
+  return fireworksPins.FIREWORKS_DISPLAY_PINS.map(pin => ({ id: fireworksPins.fireworksQualifiedId(pin.id), displayName: pin.displayName, observedAt: pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT, contextWindow: pin.contextWindow, listedLive: false }))
+}
+
+function fireworksCatalogueRows(): compatRoadCatalogue.Rows {
+  const snapshot = getCachedFireworksCatalogue()
+  if (snapshot == null) {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (state == "unread") {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  if (state == "pins") {
+    return { rows: fireworksPinRows(), source: compatRoadCatalogue.pins() }
+  }
+  let rows: compatRoadCatalogue.Row[] = []
+  for (const model of snapshot.models) {
+    const pin = fireworksPins.fireworksDisplayPin(model.id)
+    rows.push({ id: fireworksPins.fireworksQualifiedId(model.id), displayName: fireworksPins.fireworksDisplayName(model.id), observedAt: pin != null ? (pin.observedAt ?? fireworksPins.FIREWORKS_OBSERVED_AT) : compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true })
+  }
+  return { rows, source: compatRoadCatalogue.live(rows.length, snapshot.otherLines, snapshot.fetchedAtMs) }
+}
+
+function fireworksCatalogueSourceWords(): string | null {
+  const snapshot = getCachedFireworksCatalogue()
+  const source = fireworksCatalogueRows().source
+  const failed = snapshot?.lastError
+  if (source.kind == "pins") {
+    return `pinned list \u{2014} ${failed != null && failed != "" ? `the live list could not be read: ${failed}` : "the live list returned no text models"}`
+  }
+  if (failed != null && failed != "") {
+    return failed
+  }
+  if (source.kind != "live") {
+    return null
+  }
+  return `${source.count} text ${source.count == 1 ? "model" : "models"} live${source.tally > 0 ? ` \u{b7} ${source.tally} of other lines not listed` : ""}`
+}
+
+function fireworksContextWindowFor(model: string): int | null {
+  return fireworksListedModel(getCachedFireworksCatalogue(), model)?.contextWindow ?? fireworksPins.fireworksDisplayPin(model)?.contextWindow
+}
+
+function fireworksOutputMaxFor(model: string): int | null {
+  return fireworksListedModel(getCachedFireworksCatalogue(), model)?.outputMax ?? fireworksPins.fireworksDisplayPin(model)?.outputMax
 }

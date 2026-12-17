@@ -1,8 +1,140 @@
-failure NotYet { asked: string }
+type CohereLiveModel = { id: string, created: int, ownedBy?: string }
 
-function cohereCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Cohere account" }
+type CohereModelFacts = { contextWindow?: int, outputMax?: int, reasoning?: bool, images?: bool, tools?: bool, efforts: string[] }
+
+type CohereCatalogueSnapshot = { models: CohereLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: CohereLiveModel[], error: string, status: int }
+
+let models: CohereLiveModel[] = []
+
+function decodeCohereModel(raw: json.Value): CohereLiveModel | null {
+  const id = wirecore.text(raw, "id")
+  if (!coherePins.isCohereChatModelId(id)) {
+    return null
   }
-  return []
+  return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
+}
+
+function pinRank(id: string): int {
+  const wanted = id.toLowerCase()
+  for (let index = 0; index < coherePins.COHERE_DISPLAY_PINS.length; index += 1) {
+    if (coherePins.COHERE_DISPLAY_PINS[index].id == wanted) {
+      return index
+    }
+  }
+  return coherePins.COHERE_DISPLAY_PINS.length
+}
+
+function order(a: CohereLiveModel, b: CohereLiveModel): int {
+  const rank = pinRank(a.id) - pinRank(b.id)
+  if (rank != 0) {
+    return rank
+  }
+  return a.created != b.created ? b.created - a.created : compatRoadCatalogue.ordered(a.id, b.id)
+}
+
+function fetchCohereLiveModels(): Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("cohere", "Cohere", `${cohereAccounts.cohereApiBase()}/models`)
+  if (got.error != "") {
+    return { models: [], error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], error: "Cohere models endpoint returned no data array", status: got.status }
+  }
+  let seen: string[] = []
+  let read: CohereLiveModel[] = []
+  for (const raw of data.list) {
+    const model = decodeCohereModel(raw)
+    if (model == null) {
+      continue
+    }
+    if (seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { models: read.sorted((a, b) => order(a, b)), error: catalogueBody.checkCatalogueRows("cohere", true, data.list.length, read.length), status: got.status }
+}
+
+door function kept(): CohereLiveModel[] {
+  return models
+}
+
+door function keep(next: CohereLiveModel[]): bool {
+  const changed = models != next
+  models = next
+  return changed
+}
+
+function getCachedCohereCatalogue(): CohereCatalogueSnapshot | null {
+  const reading = compatRoadCatalogue.reading("cohere")
+  if (reading == null || !accountSlots.credentialed("cohere")) {
+    return null
+  }
+  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+}
+
+function refreshCohereCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (!accountSlots.credentialed("cohere") || !compatRoadCatalogue.due("cohere", force, now)) {
+    return "idle"
+  }
+  const before = compatRoadCatalogue.reading("cohere")
+  const listed = fetchCohereLiveModels()
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
+    compatRoadCatalogue.landed("cohere", 0, now)
+  } else if (compatRoadCatalogue.failed("cohere", listed.error, listed.status, now)) {
+    keep([])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function cohereListedModel(snapshot: CohereCatalogueSnapshot | null, id: string): CohereLiveModel | null {
+  if (snapshot == null) {
+    return null
+  }
+  const wanted = id.trim().toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
+}
+
+function coherePinRows(): compatRoadCatalogue.Row[] {
+  return coherePins.COHERE_DISPLAY_PINS.map(pin => ({ id: pin.id, displayName: pin.displayName, observedAt: pin.observedAt, contextWindow: pin.contextWindow, listedLive: false }))
+}
+
+function cohereCatalogueRows(): compatRoadCatalogue.Rows {
+  const snapshot = getCachedCohereCatalogue()
+  if (snapshot == null) {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (state == "unread") {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  if (state == "pins") {
+    return { rows: coherePinRows(), source: compatRoadCatalogue.pins() }
+  }
+  let rows: compatRoadCatalogue.Row[] = []
+  for (const model of snapshot.models) {
+    const pin = coherePins.cohereDisplayPin(model.id)
+    rows.push({ id: model.id, displayName: coherePins.cohereDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: pin?.contextWindow, listedLive: true })
+  }
+  return { rows, source: compatRoadCatalogue.live(rows.length, 0, snapshot.fetchedAtMs) }
+}
+
+function newestCohereModel(): string | null {
+  const rows = cohereCatalogueRows().rows
+  return rows.length > 0 ? rows[0].id : null
+}
+
+function cohereModelFacts(id: string): CohereModelFacts {
+  const pin = coherePins.cohereDisplayPin(id)
+  if (pin == null) {
+    return { efforts: [] }
+  }
+  return { contextWindow: pin.contextWindow, outputMax: pin.outputMax, reasoning: pin.reasoning, images: pin.images, tools: pin.tools, efforts: pin.reasoning ? pin.efforts : [] }
 }

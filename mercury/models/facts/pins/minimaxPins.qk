@@ -1,0 +1,55 @@
+const MINIMAX_OBSERVED_AT = "2026-10-17"
+const MINIMAX_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+
+type MinimaxThinkingDial = "tunable" | "toggle"
+
+type MinimaxLongContext = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float }
+
+type MinimaxDisplayPin = {
+  id: string,
+  wireId: string,
+  displayName: string,
+  observedAt: string,
+  source?: string,
+  contextWindow: int,
+  outputMax?: int,
+  costInPerMtok?: float,
+  costOutPerMtok?: float,
+  cachedInPerMtok?: float,
+  longContextThreshold?: int,
+  longContext?: MinimaxLongContext,
+  thinking: MinimaxThinkingDial,
+  efforts: string[],
+  tools: bool,
+  images: bool
+}
+
+const MINIMAX_DISPLAY_PINS: MinimaxDisplayPin[] = [
+  { id: "minimax-m4", wireId: "MiniMax-M4", displayName: "MiniMax M4", observedAt: "2026-12-09", source: "https://platform.minimax.io/docs/pricing/overview.md", contextWindow: 1_000_000, tools: true, images: true, thinking: "tunable", efforts: ["low", "medium", "high", "xhigh", "max"], costInPerMtok: 0.8, costOutPerMtok: 3.1, cachedInPerMtok: 0.05 },
+  { id: "minimax-m3.1-flash", wireId: "MiniMax-M3.1-Flash", displayName: "MiniMax M3.1 Flash", observedAt: "2026-10-25", source: "https://platform.minimax.io/docs/pricing/overview.md", contextWindow: 1_000_000, tools: true, images: true, thinking: "tunable", efforts: ["low", "medium", "high", "xhigh", "max"], costInPerMtok: 0.15, costOutPerMtok: 0.6, cachedInPerMtok: 0.015 },
+  { observedAt: "2026-10-17", contextWindow: 1_000_000, outputMax: 524_288, tools: true, images: true, id: "minimax-m3", wireId: "MiniMax-M3", displayName: "MiniMax M3", thinking: "toggle", efforts: [], costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.06, longContextThreshold: 512_000, longContext: { costInPerMtok: 0.6, costOutPerMtok: 2.4, cachedInPerMtok: 0.12 } }
+]
+
+function bareId(id: string): string {
+  return builtInModelTable.stripContextAnnotations(id.trim().toLowerCase())
+}
+
+function isMinimaxModelId(model: string): bool {
+  const id = bareId(model)
+  return id == "minimax" || id.startsWith("minimax-")
+}
+
+function isMinimaxTextModelId(model: string): bool {
+  const id = bareId(model)
+  const digit = id.charCodeAt(9)
+  return id.startsWith("minimax-m") && id.length > 9 && digit >= 48 && digit <= 57
+}
+
+function minimaxDisplayPin(id: string): MinimaxDisplayPin | null {
+  const bare = bareId(id)
+  return MINIMAX_DISPLAY_PINS.find(pin => pin.id == bare)
+}
+
+function minimaxDisplayName(id: string): string {
+  return minimaxDisplayPin(id)?.displayName ?? liveModelName.deriveLiveModelName(id, null)
+}

@@ -1,0 +1,5 @@
+const FIREWORKS_API_BASE = "https://api.fireworks.ai/inference/v1"
+
+function fireworksApiBase(): string {
+  return FIREWORKS_API_BASE
+}

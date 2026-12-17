@@ -7,11 +7,15 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
   return `GPT catalogue unavailable \u{2014} \u{21b5} retries \u{b7} /logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
 }
 
-const KEY_ROADS = [["groq", "Groq"]]
+const KEY_ROADS = [["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"]]
 
 function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
   switch (lane) {
     case "groq": return groqCatalogue.refreshGroqCatalogue(true, now)
+    case "cerebras": return cerebrasCatalogue.refreshCerebrasCatalogue(true, now)
+    case "fireworks": return fireworksCatalogue.refreshFireworksCatalogue(true, now)
+    case "cohere": return cohereCatalogue.refreshCohereCatalogue(true, now)
+    case "minimax": return minimaxCatalogue.refreshMinimaxCatalogue(true, now)
   }
   return "idle"
 }

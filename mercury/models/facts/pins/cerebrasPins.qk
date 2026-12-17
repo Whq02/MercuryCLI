@@ -1,0 +1,55 @@
+const CEREBRAS_OBSERVED_AT = "2026-12-12"
+const CEREBRAS_MODEL_PREFIX = "cerebras/"
+const CEREBRAS_OTHER_LINES = ["embed", "rerank", "whisper", "tts", "guard"]
+
+type CerebrasDisplayPin = {
+  id: string,
+  displayName: string,
+  source?: string,
+  defaultEffort?: string,
+  contextWindow: int,
+  outputMax: int,
+  costInPerMtok: float,
+  costOutPerMtok: float,
+  cachedInPerMtok: float,
+  reasoning: "parsed" | "none",
+  efforts: string[],
+  images: bool
+}
+
+const CEREBRAS_DISPLAY_PINS: CerebrasDisplayPin[] = [
+  { contextWindow: 131_072, outputMax: 40_960, reasoning: "parsed", id: "gpt-oss-120b", displayName: "GPT OSS 120B", costInPerMtok: 0.35, costOutPerMtok: 0.75, cachedInPerMtok: 0.35, efforts: ["low", "medium", "high"], images: false },
+  { contextWindow: 131_072, outputMax: 40_960, reasoning: "parsed", id: "qwen-3.8-27b", displayName: "Qwen 3.8 27B", costInPerMtok: 0.99, costOutPerMtok: 1.49, cachedInPerMtok: 0.99, efforts: ["none", "low", "medium", "high"], images: true },
+  { contextWindow: 262_144, outputMax: 40_960, reasoning: "parsed", id: "inkling-2-small", displayName: "Inkling 2 Small (Preview)", source: "https://inference-docs.cerebras.ai/models/inkling-2-small", costInPerMtok: 0.19, costOutPerMtok: 1.5, cachedInPerMtok: 0.19, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"], defaultEffort: "high", images: true }
+]
+
+function isCerebrasModelId(model: string): bool {
+  return model.trim().toLowerCase().startsWith(CEREBRAS_MODEL_PREFIX)
+}
+
+function cerebrasWireId(model: string): string {
+  const trimmed = builtInModelTable.stripContextAnnotations(model.trim())
+  return isCerebrasModelId(trimmed) ? trimmed.slice(CEREBRAS_MODEL_PREFIX.length) : trimmed
+}
+
+function cerebrasQualifiedId(id: string): string {
+  return `${CEREBRAS_MODEL_PREFIX}${cerebrasWireId(id)}`
+}
+
+function isCerebrasTextModelId(model: string): bool {
+  const id = cerebrasWireId(model)
+  return routeLaw.slug(id) && !routeLaw.names(id, CEREBRAS_OTHER_LINES)
+}
+
+function cerebrasDisplayPin(id: string): CerebrasDisplayPin | null {
+  const wire = cerebrasWireId(id).toLowerCase()
+  return CEREBRAS_DISPLAY_PINS.find(pin => pin.id == wire)
+}
+
+function cerebrasDisplayName(id: string): string {
+  return cerebrasDisplayPin(id)?.displayName ?? liveModelName.deriveLiveModelName(id, null)
+}
+
+function cerebrasEffortVocabulary(id: string): string[] {
+  return cerebrasDisplayPin(id)?.efforts ?? []
+}
