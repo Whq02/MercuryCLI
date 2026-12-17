@@ -26,7 +26,7 @@ function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound
   const byGrace = held.pending.length > 0 && !live && now - held.until <= CHORD_TIMEOUT_GRACE_MS
   const pending = live || byGrace ? held.pending : []
   const wheel = key.mouse?.action
-  if ((wheel == "wheelup" || wheel == "wheeldown") && !live) {
+  if (key.name == "paste" || ((wheel == "wheelup" || wheel == "wheeldown") && !live)) {
     return { chords: held, kind: "pass", action: "" }
   }
   const result = keysResolver.resolveKeyWithChordState(key, contexts, bound, pending)
