@@ -3,7 +3,7 @@ const CHUNK = 65536
 function state(h: int): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, 56)
+    current = rt_heap.alloc(h, 64)
     store(h + layout.SCREEN, current)
   }
   return current
@@ -160,8 +160,11 @@ function raw(h: int, leave: int): int {
       return 0
     }
     store(state + 40, saved)
+  } else {
+    rt_os.unguard(h, load(state + 56))
   }
   store(state + 48, leave)
+  store(state + 56, rt_os.guard(h, load(state + 40), leave))
   return 1
 }
 
@@ -173,6 +176,7 @@ function cooked(h: int): int {
     store(state + 40, 0)
     rt_stream.send(1, leave + layout.TEXT, load(leave + layout.LENGTH))
     rt_os.screen(0, saved, 2)
+    rt_os.unguard(h, load(state + 56))
   }
   return 0
 }

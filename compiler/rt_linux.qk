@@ -158,6 +158,14 @@ function window(h: int): int {
   return retrying(IOCTL, 1, 0x5413, cell, 0) < 0 ? 0 : load(cell)
 }
 
+function guard(h: int, saved: int, leave: int): int {
+  return 0
+}
+
+function unguard(h: int, held: int): int {
+  return 0
+}
+
 function awaited(h: int, ms: int): int {
   const cell = rt_heap.alloc(h, 8)
   store(cell, 1 << 32)
