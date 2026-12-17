@@ -38,10 +38,28 @@ function want(mut t: schema.Tree, word: int): int {
   if ((t.tokens[at] & 16777215) == word) {
     advance(t, 1)
   } else {
-    const instead = stray(t)
+    const instead = wanted(t, word) != "" ? wanted(t, word) : stray(t)
     diag.bad(t, at, instead != "" ? instead : `write ${t.words[word]} before ${seen(t)}`)
   }
   return at
+}
+
+function wanted(t: schema.Tree, word: int): string {
+  const here = text(t)
+  const before = t.cursor > 0 ? at(t, t.cursor - 1) : ""
+  if (word == lex.LP && (before == "if" || before == "while" || before == "switch" || before == "for")) {
+    return before == "for" ? "put the loop's head in parentheses, as in for (const x of xs)" : before == "switch" ? "put the value in parentheses, as in switch (x)" : `put the condition in parentheses, as in ${before} (a > b)`
+  }
+  if (word == lex.LET && before == "(" && t.cursor > 1 && at(t, t.cursor - 2) == "for") {
+    return `write const before ${here}, as in for (const ${here} of xs)`
+  }
+  if (word == lex.RP && here == "=") {
+    return "write == to compare: = sets a local only on a line of its own"
+  }
+  if (word == lex.RB && here == ",") {
+    return "index with one value; to set two names at once, write const [c, d] = [b, a], then assign each"
+  }
+  return ""
 }
 
 function stray(t: schema.Tree): string {
@@ -65,7 +83,8 @@ function name(mut t: schema.Tree): int {
   const at = t.cursor
   const word = (t.tokens[at] & 16777215)
   if (((t.tokens[at] >> 24) & 7) != tokenkind.ID || word >= lex.IF && word <= lex.FUNCTION) {
-    diag.bad(t, at, ((t.tokens[at] >> 24) & 7) == tokenkind.ID ? `rename ${text(t)}: it is a keyword` : `write a name instead of ${seen(t)}`)
+    const keyed = ((t.tokens[at] >> 24) & 7) == tokenkind.NUMBER && (t.tokens[at + 1] & 16777215) == lex.COLON
+    diag.bad(t, at, ((t.tokens[at] >> 24) & 7) == tokenkind.ID ? `rename ${text(t)}: it is a keyword` : keyed ? `write the key as a string, "${text(t)}", or fill a Map<int, V> with .set(key, value)` : `write a name instead of ${seen(t)}`)
     return take(t)
   }
   advance(t, 1)
