@@ -102,7 +102,6 @@ function sectionHeader(label: string, count: string, width: int, tok: mercuryTok
 }
 
 function lanesInput(state: AppStateStore.AppState, width: int, height: int, merged: bool, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesInput {
-  const prompts = promptsPanelRows.promptRows(state.history)
   const phone = catch phoneGlance.readPhoneGlance()
   let glance: helmLanesModelTypes.GlanceReads | null = null
   if (merged) {
@@ -123,7 +122,7 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
     mergedVitals: merged,
     availRows: height,
     activity: state.busy ? "active" : "calm",
-    lastSentPrompt: prompts.length > 0 ? prompts[prompts.length - 1].text : null,
+    lastSentPrompt: promptsPanelRows.lastPromptText(state.history),
     filesOff: false,
     filesFolder: state.folder,
     missionCondition: null,

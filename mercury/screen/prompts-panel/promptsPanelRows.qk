@@ -1,7 +1,5 @@
 type PromptMode = "plain" | "bash" | "slash"
 
-type PromptRow = { kind: "prompt", key: string, n: int, at: int | null, mode: PromptMode, firstLine: string, text: string, lines: int, chars: int }
-
 type Classified = { mode: PromptMode, text: string }
 
 const USER_TOOL_RUN = "Tool run by the user: "
@@ -42,11 +40,6 @@ function firstLineOf(text: string): string {
     }
   }
   return ""
-}
-
-function lineCount(text: string): int {
-  const t = text.trim()
-  return t == "" ? 0 : t.split("\n").length
 }
 
 function typedLine(line: string): Classified {
@@ -90,26 +83,14 @@ function classifyPrompt(raw: string): Classified {
   return { mode: "plain", text: trimmed }
 }
 
-function promptRows(history: dialog.Turn[]): PromptRow[] {
-  let rows: PromptRow[] = []
-  for (let i = 0; i < history.length; i += 1) {
+function lastPromptText(history: dialog.Turn[]): string | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
     const turn = history[i]
     const raw = turn.role == "user" ? textOf(turn.parts) : null
     if (raw != null) {
       const classified = classifyPrompt(raw)
-      const body = classified.text == "" ? "(no prompt text)" : classified.text
-      rows.push({
-        kind: "prompt",
-        key: `prompt:${i}`,
-        n: rows.length + 1,
-        at: turn.at,
-        mode: classified.mode,
-        firstLine: firstLineOf(body),
-        text: body,
-        lines: max(1, lineCount(body)),
-        chars: body.length
-      })
+      return classified.text == "" ? "(no prompt text)" : classified.text
     }
   }
-  return rows
+  return null
 }

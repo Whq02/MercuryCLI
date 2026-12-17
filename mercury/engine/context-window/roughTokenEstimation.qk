@@ -5,10 +5,11 @@ const MEDIA_BLOCK_TOKENS = 2000
 function textQuarterTokens(text: string): int {
   let ascii = 0
   let wide = 0
-  for (const ch of text) {
-    if (ch.length == 1) {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 0x80) {
       ascii += 1
-    } else {
+    } else if (c >= 0xc0) {
       wide += 1
     }
   }
