@@ -13,9 +13,11 @@ type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
 
 type Rule = { text: string, said: int }
 
+type Asked = { turn: int, at: int, line: string }
+
 type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int }
 
-type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null, rules: Rule[], entries: foldEntries.Entry[], now: string }
+type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null, rules: Rule[], entries: foldEntries.Entry[], now: string, asked: Asked[] }
 
 type Kept = { record: string, setting: string, status: int, last: string, effort: string }
 
@@ -282,7 +284,7 @@ function sent(record: string): string[] uses files {
 }
 
 function recall(before: string): Past fails json.BadJson | json.Mismatch {
-  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "" }
+  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "", asked: [] }
   for (const text of before.split("\n")) {
     if (text != "") {
       const note: Note = json.parse(text)
@@ -290,6 +292,10 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
         case "end":
           for (const turn of note.turns) {
             past.history.push(turn)
+          }
+          if (note.turns.length > 0 && note.turns[0].role == "user") {
+            const said = note.turns[0].parts.find(part => part.kind == "text")
+            past.asked.push({ turn: note.turn, at: note.turns[0].at ?? 0, line: said == null ? "" : said.text })
           }
           past.user = note.user
           past.model = note.model
@@ -303,6 +309,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
           past.rules = []
           past.entries = []
           past.now = ""
+          past.asked = []
         case "fold": {
           const tail = past.history.slice(max(0, past.history.length - note.kept)).map(turn => verbatimTail.carried(turn))
           const parts = foldEntries.split(note.summary)
@@ -329,7 +336,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
 }
 
 function past(record: string): Past uses files {
-  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "" }
+  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "", asked: [] }
   const text = files.notes(record) catch (e) {
     return empty
   }

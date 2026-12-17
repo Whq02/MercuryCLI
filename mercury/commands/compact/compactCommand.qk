@@ -44,7 +44,48 @@ function nothingToFoldLine(context: int, history: dialog.Turn[], tail: verbatimT
   return `${NOTHING_TO_FOLD_YET_KEY}a summary would not shrink the ${tokens} tokens.`
 }
 
-function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): string {
+const NOT_CHECKED = "not checked: the checking request failed"
+
+type Checked = { text: string, dropped: int }
+
+function bullet(line: string): string {
+  const text = line.trim()
+  return text.startsWith("- ") ? operatorRules.normal(text.slice(2)) : operatorRules.normal(text)
+}
+
+function without(answer: string, listed: string): Checked {
+  let named: Map<string, bool> = new Map()
+  for (const line of listed.split("\n")) {
+    if (bullet(line) != "") {
+      named.set(bullet(line), true)
+    }
+  }
+  const rules = answer.indexOf("<rules>")
+  const summary = rules < 0 ? answer : answer.slice(0, rules)
+  let kept: string[] = []
+  let dropped = 0
+  for (const line of summary.split("\n")) {
+    if (line.trim().startsWith("- ") && named.has(bullet(line))) {
+      dropped += 1
+    } else {
+      kept.push(line)
+    }
+  }
+  return { text: `${kept.join("\n")}${rules < 0 ? "" : answer.slice(rules)}`, dropped }
+}
+
+function turnsListed(past: conversation.Past, from: int, zone: localtime.Zone): string[] {
+  let lines: string[] = []
+  for (const asked of past.asked) {
+    if (asked.at >= from) {
+      const words = operatorRules.normal(asked.line)
+      lines.push(prompts.turnLine(asked.turn, entryPage.stampLocal(zone, asked.at), words.length > 100 ? words.slice(0, utf8.start(words, 100)) : words))
+    }
+  }
+  return lines
+}
+
+function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, check: string): string {
   let facts: string[] = []
   if (folded > 0) {
     facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
@@ -55,7 +96,8 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): str
   if (kept > 0) {
     facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
   }
-  const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(" \u{b7} ")}` : "Compacted"
+  facts.push(check)
+  const head = `Compacted \u{2014} ${facts.join(" \u{b7} ")}`
   const dim = style.role("dim")
   return `${style.paint(head, dim)}\n${style.paint("(ctrl+o reads the full summary \u{2014} what the agent retains)", dim)}\n`
 }
@@ -87,8 +129,25 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return refused(chatting, `Error during compaction: ${ERROR_MESSAGE_INCOMPLETE_ROUND}`)
   }
   chat.working(FOLD_ROW_HEAD, clock.now())
-  const asking: dialog.Request = { ...request, history: [...history, { role: "user", parts: [dialog.text(prompts.foldPrompt(args))] }], effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
-  const answered = sideQuestion.ask(chatting.target, asking, prompts.FOLD_CALL_REFUSAL, SUMMARISER_TURNS, conversation.block(past.rules))
+  const zone = localtime.load()
+  const listed = turnsListed(past, head.length > 0 ? head[0].at ?? 0 : 0, zone)
+  const asking: dialog.Request = { ...request, history: [...history, { role: "user", parts: [dialog.text(prompts.foldPrompt(args, listed))] }], effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
+  const wrote = sideQuestion.ask(chatting.target, asking, prompts.FOLD_CALL_REFUSAL, SUMMARISER_TURNS, conversation.block(past.rules))
+  let answered = wrote
+  let check = NOT_CHECKED
+  if (wrote.reply.fault == null && wrote.text.trim() != "" && !chat.stopped()) {
+    const checking: dialog.Request = { ...asking, history: [...asking.history, ...wrote.asked, { role: "assistant", parts: wrote.reply.parts }, { role: "user", parts: [dialog.text(prompts.FOLD_CHECK)] }] }
+    const again = sideQuestion.ask(chatting.target, checking, prompts.FOLD_CALL_REFUSAL, SUMMARISER_TURNS, conversation.block(past.rules))
+    const listed = again.text.trim()
+    if (again.reply.fault == null && listed != "") {
+      const supported = listed.toUpperCase() == "NONE" || listed.toUpperCase() == "NONE."
+      const checked = without(wrote.text, supported ? "" : listed)
+      if (supported || checked.dropped > 0) {
+        check = checked.dropped == 0 ? "every line checked against its turns" : `${checked.dropped} line${checked.dropped == 1 ? "" : "s"} dropped by the check`
+        answered = { ...wrote, text: checked.text }
+      }
+    }
+  }
   const stopped = chat.stopped()
   const usage = providerUsage.activeSourceUsage(chatting.selector)
   const fault = answered.reply.fault
@@ -102,7 +161,6 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const now = clock.now()
   const carried = history.slice(history.length - kept).map(turn => verbatimTail.carried(turn))
-  const zone = localtime.load()
   const stamps = head.filter(turn => turn.at != null).map(turn => entryPage.stampLocal(zone, turn.at ?? 0))
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
@@ -129,6 +187,6 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     }
   }
   chat.renewed(conversation.past(chatting.kept.record), usage, now)
-  chat.view(manualFoldDisplayText(history.length - kept, context, landed, kept))
+  chat.view(manualFoldDisplayText(history.length - kept, context, landed, kept, check))
   return "done"
 }
