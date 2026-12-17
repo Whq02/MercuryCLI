@@ -110,7 +110,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   if (flag == "--copy") {
     const text = SignInFlow.offered()
     if (text != "") {
-      chat.note(clipboard.copy(text))
+      chat.copy(text)
     }
     return "done"
   }

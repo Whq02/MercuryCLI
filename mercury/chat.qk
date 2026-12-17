@@ -456,19 +456,23 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     }
     const text = copied()
     if (text != "") {
-      const system = files.system()
-      const path = osc.getClipboardPath(system)
-      const receipt = osc.setClipboardWithReceipt(text, system)
-      screen.write(receipt.sequence)
-      if (text.trim() != "") {
-        const settled = path == "osc52" || receipt.settled.length > 0
-        const said = osc.copyReceipt(settled ? path : "unsettled")
-        toast(said.detail == "" ? said.text : `${said.text} \u{b7} ${said.detail}`, clock.now() + (path == "native" && settled ? 2000 : 4000))
-        repaint(clock.now())
-      }
+      copy(text)
     }
   }
   return 0
+}
+
+function copy(text: string) uses files, shell, screen, clock {
+  const system = files.system()
+  const path = osc.getClipboardPath(system)
+  const receipt = osc.setClipboardWithReceipt(text, system)
+  screen.write(receipt.sequence)
+  if (text.trim() != "") {
+    const settled = path == "osc52" || receipt.settled.length > 0
+    const said = osc.copyReceipt(settled ? path : "unsettled")
+    toast(said.detail == "" ? said.text : `${said.text} \u{b7} ${said.detail}`, clock.now() + (path == "native" && settled ? 2000 : 4000))
+    repaint(clock.now())
+  }
 }
 
 function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string): bool uses files, shell, screen, network, clock, random, secrets {
