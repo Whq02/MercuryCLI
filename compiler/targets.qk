@@ -30,7 +30,7 @@ function build(program: schema.Program, chosen: schema.Target): schema.Image {
   let status: int | null = null
   if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
   let plan: pe.Plan | null = null
-  if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0) }
+  if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0, chosen.debug) }
   const target = plan == null ? chosen : pe.place(plan, chosen)
   let a = assembly.begin(program, front(target), target.debug)
   if (status != null) {

@@ -1,6 +1,7 @@
 const FILE = 512
 const PAGE = 4096
 const NT = 16
+const BASE = 0x140000000
 
 type Plan = { bytes: int[], iat: int, slots: int, lazy: int, table: int, runs: int, start: int, error: string }
 
@@ -16,12 +17,36 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
   if (p.error != "") {
     return { words: [], size: 0, error: p.error }
   }
+  const sections = target.debug ? dwarf.sections(a, BASE + PAGE - FILE, target.chip) : []
   const nt = direct ? 64 : NT
   const size = a.size - FILE
-  const raw = direct ? bytebuf.align(size, FILE) : size
+  const raw = direct || target.debug ? bytebuf.align(size, FILE) : size
   while (a.words.length * 4 < FILE + raw) { a.words.push(0) }
-  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, 0x140000000, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, PAGE + bytebuf.align(size, PAGE), 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
+  a.size = FILE + raw
   let out = p.bytes
+  let names = [0, 0, 0, 0]
+  let image = PAGE + bytebuf.align(size, PAGE)
+  for (let k = 0; k < sections.length; k += 1) {
+    const head = nt + 280 + 40 * k
+    const length = sections[k].bytes.length
+    text(out, head, `/${names.length}`)
+    put(out, head + 8, 4, length)
+    put(out, head + 12, 4, image)
+    put(out, head + 16, 4, bytebuf.align(length, FILE))
+    put(out, head + 20, 4, a.size)
+    put(out, head + 36, 4, 0x42000040)
+    bytebuf.text(names, `.${sections[k].name}`)
+    names.push(0)
+    for (const value of sections[k].bytes) { bytebuf.byte(a, value) }
+    while (a.size % FILE != 0) { bytebuf.byte(a, 0) }
+    image += bytebuf.align(length, PAGE)
+  }
+  const symbols = target.debug ? a.size : 0
+  if (target.debug) {
+    bytebuf.put32(names, 0, names.length)
+    for (const value of names) { bytebuf.byte(a, value) }
+  }
+  const fields = [4, 2, target.chip == "arm64" ? 0xaa64 : 0x8664, 6, 2, 1 + sections.length, 12, 4, symbols, 20, 2, 216, 22, 2, 0x22, 24, 2, 0x20b, 28, 4, raw, 40, 4, target.start, 44, 4, direct ? PAGE : NT, 48, 8, BASE, 56, 4, PAGE, 60, 4, FILE, 64, 2, 6, 72, 2, 6, 80, 4, image, 84, 4, FILE, 92, 2, 3, 94, 2, 0x8160, 96, 8, 0x800000, 104, 8, 0x800000, 112, 8, 0x100000, 120, 8, PAGE, 132, 4, 13, 144, 4, p.table, 148, 4, 20 * p.runs + 20, 232, 4, p.iat, 236, 4, 8 * p.slots, 248, 4, size, 252, 4, PAGE, 256, 4, raw, 260, 4, FILE, 276, 4, 0x60000020]
   text(out, 0, "MZ")
   put(out, 60, 4, nt)
   text(out, nt, "PE")
@@ -30,10 +55,10 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
     put(out, nt + fields[k], fields[k + 1], fields[k + 2])
   }
   const error = bytebuf.front(a, out, targets.front(target))
-  return { words: a.words, size: FILE + raw, error: error }
+  return { words: a.words, size: a.size, error: error }
 }
 
-function plan(program: schema.Program, direct: bool, writing: bool): Plan {
+function plan(program: schema.Program, direct: bool, writing: bool, debug: bool): Plan {
   let names = winapi.names()
   let marks: bool[] = []
   let error = ""
@@ -60,7 +85,7 @@ function plan(program: schema.Program, direct: bool, writing: bool): Plan {
       runs.push(k)
     }
   }
-  let ends = [direct ? FILE : NT + 280, FILE]
+  let ends = [direct || debug ? FILE : NT + 280, FILE]
   let out: int[] = []
   const iat = spot(ends, (lazy ? 16 : 8) * slots)
   const lookup = direct ? spot(ends, 8 * slots) : iat
