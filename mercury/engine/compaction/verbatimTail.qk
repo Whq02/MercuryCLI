@@ -2,7 +2,7 @@ const MIN_HEAD_ROUNDS = 2
 const DEFAULT_FOLD_TAIL_TOKENS = 30000
 const FOLD_TAIL_MAX_WINDOW_SHARE = 5
 
-type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, closed: bool }
+type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string, closed: bool }
 
 function fourthRoot(n: int): int {
   let low = 0
@@ -89,7 +89,8 @@ function computeVerbatimRecentTail(history: dialog.Turn[], tokenBudget: int): Ta
     rounds = n
   }
   const from = groups[groups.length - rounds]
-  return { keep: history.length - from, roundsKept: rounds, tokenBudget, estimatedTokens: tokens, closed: closedTail(history.slice(from)) }
+  const reason = tokens > tokenBudget ? "over-budget" : rounds < available ? "tail-budget" : "available-rounds"
+  return { keep: history.length - from, roundsKept: rounds, tokenBudget, estimatedTokens: tokens, reason, closed: closedTail(history.slice(from)) }
 }
 
 function workingRounds(history: dialog.Turn[]): int {

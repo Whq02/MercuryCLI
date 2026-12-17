@@ -6,7 +6,7 @@ type State = { scroll: int, expanded: bool, cursor: string }
 type Row =
   | { kind: "prompt", at: int | null, text: string }
   | { kind: "cut", why: string }
-  | { kind: "fold", text: string }
+  | { kind: "fold", text: string, landing: int }
   | { kind: "thinking", text: string }
   | { kind: "reply", at: int | null, text: string, live: bool }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int }
@@ -190,6 +190,16 @@ function pieces(state: AppStateStore.AppState, width: int, want: int, first: int
   return found.reverse()
 }
 
+function landing(history: dialog.Turn[]): int {
+  for (const turn of history) {
+    const prompt = turn.role == "assistant" ? turnReceipt.promptTokensOf(turn.usage) : -1
+    if (prompt >= 0) {
+      return prompt
+    }
+  }
+  return -1
+}
+
 function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
@@ -221,7 +231,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
           if (cut != null) {
             w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
           } else if (part.text.startsWith(prompts.TURNOVER_INTRO)) {
-            w.rows.push({ kind: "fold", text: part.text })
+            w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
           } else if (part.text.trim() != "") {
             w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
           }
@@ -379,7 +389,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":
-      body = FoldBoundaryMessage.FoldBoundaryMessage(row.text, state.messages.expanded, width)
+      body = FoldBoundaryMessage.FoldBoundaryMessage(row.text, state.fold, row.landing, state.messages.expanded, width)
     case "thinking":
       body = disclosed(theme, state, AssistantThinkingMessage.AssistantThinkingMessage(theme, row.text, expanded, width), key, width)
     case "reply": {

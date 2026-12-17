@@ -563,7 +563,9 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
-  state.history = conversation.history(record)
+  const past = conversation.past(record)
+  state.history = past.history
+  state.fold = past.fold
   state.sent = conversation.sent(record).filter(line => !crew.posted(line))
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
@@ -820,11 +822,12 @@ door function failed(text: string) uses screen {
   }
 }
 
-door function renewed(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
+door function renewed(past: conversation.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   if (app != null) {
     app.state.messages = Messages.start()
     app.state.live = streamToScreen.idle()
-    finish(app, history, usage, now)
+    app.state.fold = past.fold
+    finish(app, past.history, usage, now)
   }
 }
 

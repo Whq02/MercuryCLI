@@ -4,12 +4,14 @@ type Note =
   | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
   | { kind: "lost", turn: int, line: string }
   | { kind: "clear", at: int }
-  | { kind: "fold", at: int, summary: string, folded: int, kept: int }
+  | { kind: "fold", at: int, summary: string, folded: int, kept: int, rounds?: int, tail?: int, budget?: int, reason?: string, before?: int, after?: int }
   | { kind: "title", at: int, title: string }
 
 type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
 
-type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int }
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int }
+
+type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null }
 
 type Kept = { record: string, setting: string, status: int, last: string, effort: string }
 
@@ -276,7 +278,7 @@ function sent(record: string): string[] uses files {
 }
 
 function recall(before: string): Past fails json.BadJson | json.Mismatch {
-  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0 }
+  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null }
   for (const text of before.split("\n")) {
     if (text != "") {
       const note: Note = json.parse(text)
@@ -293,9 +295,11 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
           past.history = []
           past.title = ""
           past.began = note.at
+          past.fold = null
         case "fold": {
           const tail = past.history.slice(max(0, past.history.length - note.kept)).map(turn => verbatimTail.carried(turn))
           past.history = [{ role: "user", parts: [dialog.text(prompts.foldSummaryMessage(note.summary))], at: note.at }, ...tail]
+          past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1 }
         }
         case "title":
           past.title = note.title
@@ -306,7 +310,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
 }
 
 function past(record: string): Past uses files {
-  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0 }
+  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null }
   const text = files.notes(record) catch (e) {
     return empty
   }
@@ -323,10 +327,12 @@ function cleared(kept: Kept, at: int): bool uses files, screen {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
 }
 
-function folded(kept: Kept, at: int, summary: string, count: int, tail: int): bool uses files, screen {
+function folded(kept: Kept, at: int, summary: string, count: int, tail: int, facts: Fold): bool uses files, screen {
   let out: string[] = [`{"kind":"fold","at":${at}`]
   text("summary", summary, out)
-  out.push(`,"folded":${count},"kept":${tail}}`)
+  out.push(`,"folded":${count},"kept":${tail},"rounds":${facts.rounds},"tail":${facts.tail},"budget":${facts.budget}`)
+  text("reason", facts.reason, out)
+  out.push(`,"before":${facts.before},"after":${facts.after}}`)
   return keep(kept.record, out.join(""))
 }
 

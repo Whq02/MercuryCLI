@@ -99,12 +99,14 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     failure = `Error during compaction: ${ERROR_MESSAGE_NO_SUMMARY}`
   }
   const now = clock.now()
-  if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept)) {
+  const carried = history.slice(history.length - kept).map(turn => verbatimTail.carried(turn))
+  const landed = fixed + roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: [dialog.text(prompts.foldSummaryMessage(answered.text))] }, ...carried])
+  const facts: conversation.Fold = { rounds: tail.roundsKept, tail: tail.estimatedTokens, budget: tail.tokenBudget, reason: tail.reason, before: context, after: landed }
+  if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept, facts)) {
     chat.settled(history, usage, now)
     return refused(chatting, failure == "" ? "Error during compaction: the record could not be written" : failure)
   }
-  const after = conversation.history(chatting.kept.record)
-  chat.renewed(after, usage, now)
-  chat.view(manualFoldDisplayText(history.length - kept, context, fixed + roughTokenEstimation.roughTokenCountEstimationForMessages(after), kept))
+  chat.renewed(conversation.past(chatting.kept.record), usage, now)
+  chat.view(manualFoldDisplayText(history.length - kept, context, landed, kept))
   return "done"
 }

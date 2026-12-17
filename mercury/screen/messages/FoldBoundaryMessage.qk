@@ -1,6 +1,53 @@
-function FoldBoundaryMessage(summary: string, expanded: bool, width: int): string[] {
+const ROUND_REASONS = [["available-rounds", "all there were"], ["request-budget", "the request budget"], ["no-room", "no room left for a turn"], ["no-complete-tail", "no complete round"], ["disabled", "tail disabled"]]
+
+function formatTokens(n: int): string {
+  return compactCommand.formatTokens(n)
+}
+
+function roundWords(fold: conversation.Fold): string {
+  let why = fold.reason
+  if (fold.reason == "tail-budget") {
+    why = `${formatTokens(fold.tail)} of ${formatTokens(fold.budget)} tokens`
+  } else if (fold.reason == "over-budget") {
+    why = `${formatTokens(fold.tail)} tokens, over the ${formatTokens(fold.budget)} tail`
+  } else {
+    for (const known of ROUND_REASONS) {
+      if (known[0] == fold.reason) {
+        why = known[1]
+      }
+    }
+  }
+  if (fold.rounds == 0) {
+    return `no recent rounds kept whole (${why})`
+  }
+  return `last ${fold.rounds} round${fold.rounds == 1 ? "" : "s"} kept whole (${why})`
+}
+
+function foldReceiptWords(fold: conversation.Fold, landing: int): string[] {
+  if (fold.reason == "") {
+    return []
+  }
+  let words = [roundWords(fold), "nothing pruned"]
+  if (fold.before > 0) {
+    if (landing > 0) {
+      words.push(`${formatTokens(fold.before)} \u{2192} ${formatTokens(landing)} tokens (provider)`)
+    } else if (fold.after >= 0) {
+      words.push(`${formatTokens(fold.before)} \u{2192} ${formatTokens(fold.after)} tokens (estimate)`)
+    } else {
+      words.push(`folded ${formatTokens(fold.before)} tokens of history`)
+    }
+  }
+  return words
+}
+
+function FoldBoundaryMessage(summary: string, fold: conversation.Fold | null, landing: int, expanded: bool, width: int): string[] {
   const dim = style.role("dim")
-  let rows = [style.paint(wrap.clip("\u{273b} Conversation compacted (ctrl+o for history)", width, "\u{2026}"), dim)]
+  let words: string[] = []
+  if (fold != null) {
+    words = foldReceiptWords(fold, landing)
+  }
+  const facts = words.length > 0 ? ` \u{2014} ${words.join(" \u{b7} ")}` : ""
+  let rows = wrap.flowed(`\u{273b} Conversation compacted${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
   if (expanded) {
     rows.push("")
     for (const line of wrap.flowed(summary, max(1, width))) {
