@@ -35,6 +35,15 @@ function permission(h: int, path: int): int {
   return found < 0 ? found : load(facts + 4) & 0x1ff
 }
 
+function stat(h: int, path: int): int {
+  const facts = rt_heap.alloc(h, 144)
+  const found = linux(retry(338, path, facts, 0))
+  if (found < 0) {
+    return found
+  }
+  return rt_fileops.known(h, load(facts) >> 44 & 15, load(facts + 96), load(facts + 48) * 1000000000 + load(facts + 56))
+}
+
 function mode(fd: int, bits: int): int {
   return linux(retry(124, fd, bits, 0))
 }

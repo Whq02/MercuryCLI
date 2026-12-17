@@ -121,6 +121,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_screen.columns(h)
     case 58:
       return rt_screen.rows(h)
+    case 59:
+      return rt_fileops.stat(h, a)
   }
   return rt_fail.stop(1)
 }
