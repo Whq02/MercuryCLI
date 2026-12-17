@@ -485,7 +485,7 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
   return { kind: "unread", count: 0, reading: failed == null, error: failed }
 }
 
-function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails zenCatalogue.NotYet | orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
   switch (provider) {
     case "zai":
       const zai = zaiCatalogue.zaiCatalogueRows()
@@ -504,7 +504,15 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails ze
       const mistral = mistralCatalogue.mistralCatalogueRows()
       const mistralRead = mistralCatalogue.getCachedMistralCatalogue()
       return { pins: mistral.rows.map(row => pinOf(row, mistralPins.mistralDisplayPin(row.id) == null)), state: listStateOf(mistral.source, mistralRead?.lastError) }
-    case "zen": return { pins: zenCatalogue.zenCatalogueRows(credentialed) }
+    case "zen":
+      const zen = zenCatalogue.zenCatalogueRows()
+      const zenRead = zenCatalogue.getCachedZenCatalogue()
+      let zenPinned: KeyLanePin[] = []
+      for (const row of zen.rows) {
+        const pin = zenPins.zenDisplayPin(row.id)
+        zenPinned.push({ id: zenPins.zenQualifiedId(row.id), displayName: row.free ? `${row.displayName} (free)` : row.displayName, observedAt: pin != null ? zenPins.zenPinObservedAt(pin) : row.observedAt, contextWindow: row.contextWindow, listedLive: true, liveUnknown: pin == null ? true : null })
+      }
+      return { pins: zenPinned, state: listStateOf(zen.source, zenRead?.lastError) }
     case "minimax":
       const minimax = minimaxCatalogue.minimaxCatalogueRows()
       const minimaxRead = minimaxCatalogue.getCachedMinimaxCatalogue()

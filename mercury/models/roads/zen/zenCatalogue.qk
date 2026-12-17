@@ -1,8 +1,166 @@
-failure NotYet { asked: string }
+type ZenLivePrice = { costInPerMtok: float, costOutPerMtok: float, cachedInPerMtok?: float, cacheWritePerMtok?: float }
 
-function zenCatalogueRows(credentialed: bool): modelOptions.KeyLanePin[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected OpenCode Zen account" }
+type ZenLiveModel = { id: string, created: int, shape: zenPins.ZenServedShape, ownedBy?: string, price?: ZenLivePrice }
+
+type ZenCatalogueRow = { id: string, displayName: string, shape: zenPins.ZenWireShape, observedAt: string, contextWindow?: int, free: bool, listedLive: bool }
+
+type ZenCatalogueRows = { rows: ZenCatalogueRow[], source: compatRoadCatalogue.Source }
+
+type ZenCatalogueSnapshot = { models: ZenLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: ZenLiveModel[], error: string, status: int }
+
+let models: ZenLiveModel[] = []
+
+function rate(value: json.Value): float | null {
+  const read = catalogueBody.amount(value)
+  return read != null && read >= 0 ? read : null
+}
+
+function plainPriceOf(cost: json.Value): ZenLivePrice | null {
+  if (cost == null || cost.kind != "map" || cost.map.has("multipliers")) {
+    return null
   }
-  return []
+  const text = wirecore.at(cost, "text")
+  const input = wirecore.at(text, "input")
+  const output = wirecore.at(text, "output")
+  if (input == null || input.kind != "map" || output == null || output.kind != "map" || input.map.has("overrides") || output.map.has("overrides")) {
+    return null
+  }
+  const costInPerMtok = rate(wirecore.at(input, "price"))
+  const costOutPerMtok = rate(wirecore.at(output, "price"))
+  if (costInPerMtok == null || costOutPerMtok == null) {
+    return null
+  }
+  const cache = wirecore.at(input, "cache")
+  return { costInPerMtok, costOutPerMtok, cachedInPerMtok: rate(wirecore.at(cache, "read")), cacheWritePerMtok: rate(wirecore.at(cache, "write")) }
+}
+
+function decodeZenModel(raw: json.Value): ZenLiveModel | null {
+  const stated = wirecore.text(raw, "id")
+  if (stated.trim() == "" || stated.includes("/")) {
+    return null
+  }
+  const id = stated.trim()
+  return { id, created: catalogueBody.since(raw, "created"), shape: zenPins.zenServedShapeOf(id), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), price: plainPriceOf(wirecore.at(raw, "cost")) }
+}
+
+function listed(): compatRoadCatalogue.Body uses files, shell, network, secrets {
+  const base = zenAccounts.zenApiBase()
+  const first = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${base}/models`)
+  const fallback = zenAccounts.zenFallbackBase(base)
+  if ((first.status != 404 && first.status != 410) || fallback == null) {
+    return first
+  }
+  const second = compatRoadCatalogue.fetchRoadModelsBody("zen", "OpenCode Zen", `${fallback}/models`)
+  if (second.status == 404 || second.status == 410) {
+    return first
+  }
+  zenAccounts.moved(base)
+  return second
+}
+
+function fetchZenLiveModels(): Listed uses files, shell, network, secrets {
+  const got = listed()
+  if (got.error != "") {
+    return { models: [], error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], error: "OpenCode Zen models endpoint returned no data array", status: got.status }
+  }
+  let seen: string[] = []
+  let read: ZenLiveModel[] = []
+  for (const raw of data.list) {
+    const model = decodeZenModel(raw)
+    if (model == null || seen.includes(model.id.toLowerCase())) {
+      continue
+    }
+    seen.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { models: read, error: "", status: got.status }
+}
+
+door function kept(): ZenLiveModel[] {
+  return models
+}
+
+door function keep(next: ZenLiveModel[]): bool {
+  const changed = models != next
+  models = next
+  return changed
+}
+
+function getCachedZenCatalogue(): ZenCatalogueSnapshot | null {
+  const reading = compatRoadCatalogue.reading("zen")
+  if (reading == null || !accountSlots.credentialed("zen")) {
+    return null
+  }
+  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+}
+
+function refreshZenCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (!accountSlots.credentialed("zen") || !compatRoadCatalogue.due("zen", force, now)) {
+    return "idle"
+  }
+  const before = compatRoadCatalogue.reading("zen")
+  const listed = fetchZenLiveModels()
+  let changed = false
+  if (listed.error == "") {
+    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
+    compatRoadCatalogue.landed("zen", 0, now)
+  } else if (compatRoadCatalogue.failed("zen", listed.error, listed.status, now)) {
+    keep([])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function zenListedPrice(model: string): ZenLivePrice | null {
+  const snapshot = getCachedZenCatalogue()
+  if (snapshot == null) {
+    return null
+  }
+  const wire = zenPins.zenWireId(model).toLowerCase()
+  return snapshot.models.find(row => row.id.toLowerCase() == wire)?.price
+}
+
+function dispatchableZenModels(snapshot: ZenCatalogueSnapshot | null): ZenLiveModel[] {
+  return snapshot == null ? [] : snapshot.models.filter(model => model.shape == "chat" || model.shape == "responses")
+}
+
+function kickZenCatalogue(now: int): bool uses files, shell, network, secrets {
+  const snapshot = getCachedZenCatalogue()
+  if (snapshot != null && snapshot.lastError == null) {
+    return false
+  }
+  return refreshZenCatalogue(false, now) != "idle"
+}
+
+function rowOrder(a: ZenCatalogueRow, b: ZenCatalogueRow): int {
+  const free = (a.free ? 1 : 0) - (b.free ? 1 : 0)
+  return free != 0 ? free : (a.shape == "chat" ? 0 : 1) - (b.shape == "chat" ? 0 : 1)
+}
+
+function zenCatalogueRows(): ZenCatalogueRows {
+  const snapshot = getCachedZenCatalogue()
+  if (snapshot == null || snapshot.fetchedAtMs == 0) {
+    return { rows: [], source: compatRoadCatalogue.unread() }
+  }
+  const dispatchable = dispatchableZenModels(snapshot)
+  let rows: ZenCatalogueRow[] = []
+  for (const model of dispatchable) {
+    const pin = zenPins.zenDisplayPin(model.id)
+    rows.push({
+      id: model.id,
+      displayName: zenPins.zenDisplayName(model.id),
+      shape: model.shape == "responses" ? "responses" : "chat",
+      observedAt: pin != null ? "" : compatRoadCatalogue.day(snapshot.fetchedAtMs),
+      contextWindow: pin?.contextWindow,
+      free: (pin?.free ?? false) || model.id.toLowerCase().endsWith("-free") || model.id.toLowerCase() == "big-pickle",
+      listedLive: true
+    })
+  }
+  return { rows: rows.sorted((a, b) => rowOrder(a, b)), source: compatRoadCatalogue.live(rows.length, snapshot.models.length - dispatchable.length, snapshot.fetchedAtMs) }
 }

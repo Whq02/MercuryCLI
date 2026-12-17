@@ -1,0 +1,45 @@
+const ZEN_API_BASE_URL = "https://opencode.ai/zen/v1"
+const ZEN_GO_API_BASE_URL = "https://opencode.ai/zen/go/v1"
+const ZEN_ENV_KEY = "OPENCODE_API_KEY"
+
+let goneBases: string[] = []
+
+function zenFallbackBase(base: string): string | null {
+  if (base.endsWith("/zen/go/v1")) {
+    return `${base.slice(0, base.length - 10)}/inference/go/v1`
+  }
+  if (base.endsWith("/zen/v1")) {
+    return `${base.slice(0, base.length - 7)}/inference/v1`
+  }
+  return null
+}
+
+door function gone(base: string): bool {
+  return goneBases.includes(base)
+}
+
+door function moved(base: string) {
+  if (!goneBases.includes(base)) {
+    goneBases.push(base)
+  }
+}
+
+function zenServingBase(base: string): string {
+  return gone(base) ? (zenFallbackBase(base) ?? base) : base
+}
+
+function zenApiBase(): string {
+  return zenServingBase(ZEN_API_BASE_URL)
+}
+
+function zenGoApiBase(): string {
+  return zenServingBase(ZEN_GO_API_BASE_URL)
+}
+
+function zenChatCompletionsUrl(): string {
+  return `${zenApiBase()}/chat/completions`
+}
+
+function zenGoUsageUrl(): string {
+  return `${zenGoApiBase()}/usage`
+}
