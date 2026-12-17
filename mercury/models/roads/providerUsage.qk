@@ -559,6 +559,17 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   return anthropic || openai
 }
 
+function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {
+  let stated: Map<string, string> = new Map()
+  for (const name of headers.keys()) {
+    stated.set(name.toLowerCase(), headers[name])
+  }
+  if (road == "claude") {
+    return anthropicLimits.foldUtilizationFromHeaders(stated, now)
+  }
+  return road == "chatgpt" && openaiLimitState.recordOpenaiRateHeaders(stated, now)
+}
+
 function windowFacts(w: UsageWindowView): usageFreshness.UsageFreshnessFacts {
   return { source: w.source, observedAtMs: w.observedAtMs, freshForMs: w.freshForMs }
 }

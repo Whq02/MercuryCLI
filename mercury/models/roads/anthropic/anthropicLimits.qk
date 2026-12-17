@@ -189,6 +189,56 @@ function unstated(w: json.Value): bool {
   return w == null || (w.kind == "map" && wirecore.at(w, "utilization") == null && wirecore.at(w, "resets_at") == null)
 }
 
+type Merged = { moved: bool, windows: Map<string, RawWindow> }
+
+const HEADER_WINDOWS = [["five_hour", "5h"], ["seven_day", "7d"], ["seven_day_fable", "7d_oi"]]
+
+function mergeUsageWindows(held: Map<string, RawWindow>, previous: int, stated: Map<string, RawWindow>, fullAtMs: int): Merged {
+  let windows: Map<string, RawWindow> = new Map()
+  let moved = fullAtMs > previous
+  for (const key of WINDOW_CLAIMS) {
+    const incoming = stated.get(key)
+    const kept = held.get(key)
+    const at = incoming == null ? fullAtMs : incoming.observedAtMs ?? fullAtMs
+    if (at < 0 || at <= max(previous, kept == null ? -1 : kept.observedAtMs ?? -1)) {
+      if (kept != null) {
+        windows.set(key, kept)
+      }
+      continue
+    }
+    if (incoming != null) {
+      windows.set(key, incoming)
+    }
+    moved = true
+  }
+  return { moved, windows }
+}
+
+door function foldUtilizationFromHeaders(headers: Map<string, string>, observedAtMs: int): bool {
+  let stated: Map<string, RawWindow> = new Map()
+  for (const pair of HEADER_WINDOWS) {
+    const utilizationText = headers.get(`anthropic-ratelimit-unified-${pair[1]}-utilization`)
+    const resetText = headers.get(`anthropic-ratelimit-unified-${pair[1]}-reset`)
+    if (utilizationText == null && resetText == null) {
+      continue
+    }
+    if (utilizationText == null || resetText == null || utilizationText.trim() == "" || resetText.trim() == "") {
+      return false
+    }
+    const utilization = parseFloat(utilizationText.trim())
+    const resets_at = parseFloat(resetText.trim())
+    if (!finite(utilization) || !finite(resets_at) || utilization < 0.0 || resets_at < 0.0) {
+      return false
+    }
+    stated.set(pair[0], { utilization, resets_at, source: "headers", observedAtMs })
+  }
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated, -1)
+  if (merged.moved) {
+    rawUtilization = merged.windows
+  }
+  return merged.moved
+}
+
 door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool {
   const u = wirecore.parse(text)
   if (u == null || u.kind != "map") {
@@ -210,8 +260,11 @@ door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool
       return false
     }
   }
-  rawUtilization = next
-  windowsAtMs = observedAtMs
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, next, observedAtMs)
+  if (merged.moved) {
+    rawUtilization = merged.windows
+    windowsAtMs = max(windowsAtMs, observedAtMs)
+  }
   endpointExtraUsage = decodeAnthropicExtraUsage(u, observedAtMs)
   return true
 }
