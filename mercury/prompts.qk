@@ -748,3 +748,125 @@ function adapterGone(said: string): string {
 function adapterSaid(errors: string): string {
   return ` It said:\n${errors}`
 }
+
+function ruleRefused(file: string, line: int, verb: string, pattern: string): string {
+  return `refused by the rule at ${file}:${line}: deny ${verb} ${pattern}`
+}
+
+function ruleReason(refused: string, reason: string): string {
+  return refused + ": " + reason
+}
+
+function ruleUnclear(refused: string): string {
+  return refused + ": cannot determine the command to run"
+}
+
+function shellCannot(fault: string): string {
+  return `the shell cannot read this command: ${fault}. Nothing ran.`
+}
+
+function readerCannot(fault: string): string {
+  return `the reader cannot read this command: ${fault}`
+}
+
+function decides(word: string, at: string): string {
+  return `${word} at ${at} decides what runs`
+}
+
+function unclear(what: string, at: string): string {
+  return `${what} at ${at}`
+}
+
+const ARITHMETIC_OR_NESTED = "arithmetic or nested command"
+
+const FUNCTION_DEFINITION = "function definition"
+
+const HERE_DOCUMENT = "here-document"
+
+const ARITHMETIC_OR_SUBSHELL = "arithmetic or subshell"
+
+const LINE_END = "the line's end"
+
+function unexpected(what: string, at: string): string {
+  return `${what} at ${at} is not expected here`
+}
+
+function nothingAfter(op: string, at: string): string {
+  return `${op} at ${at} has no command after it`
+}
+
+function nests(depth: int, at: string): string {
+  return `the command nests more than ${depth} deep at ${at}`
+}
+
+function holdsNothing(at: string): string {
+  return `the ( at ${at} holds no command`
+}
+
+function missingBefore(what: string, at: string): string {
+  return `a command is missing before ${what} at ${at}`
+}
+
+function beforeAny(what: string, at: string): string {
+  return `${what} at ${at} comes before any command`
+}
+
+function hasNo(opener: string, at: string, word: string): string {
+  return `the ${opener} at ${at} has no ${word}`
+}
+
+function noName(key: string, at: string): string {
+  return `the ${key} at ${at} has no name`
+}
+
+function noWord(at: string): string {
+  return `the case at ${at} has no word`
+}
+
+function noPattern(at: string): string {
+  return `a pattern is missing at ${at}`
+}
+
+function functionParen(at: string): string {
+  return `the ( at ${at} needs ) to define a function`
+}
+
+function noBody(at: string): string {
+  return `the function at ${at} has no body`
+}
+
+function noTarget(op: string, at: string): string {
+  return `${op} at ${at} has no file after it`
+}
+
+function neverClosed(opener: string, at: string): string {
+  return `the ${opener} at ${at} is never closed`
+}
+
+function inBackquote(at: string, fault: string): string {
+  return `in the \` at ${at}, ${fault}`
+}
+
+const UNEXPECTED_PAREN = "unexpected )"
+
+const CMD_LINE_BREAK = "line break in cmd /c"
+
+const MISSING_COMMAND = "missing command"
+
+const UNMATCHED = "unmatched parentheses"
+
+const MISSING_TARGET = "missing redirection target"
+
+const STREAM_NUMBER = "unclear stream number"
+
+const CMD_CONTROL = "cmd control or nested command"
+
+const OUTER_QUOTES = "outer quotes in cmd /c"
+
+const CMD_CONTINUATION = "cmd continuation"
+
+const CMD_EXPANSION = "cmd expansion"
+
+const OPEN_QUOTE = "open double quote"
+
+const LINE_CONTINUATION = "line continuation"

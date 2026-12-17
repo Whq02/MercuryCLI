@@ -51,7 +51,7 @@ function key(verb: string, subject: string): string {
 }
 
 function refusal(file: string, rule: Rule): string {
-  return `refused by the rule at ${file}:${rule.line}: deny ${rule.verb} ${rule.pattern}`
+  return prompts.ruleRefused(file, rule.line, rule.verb, rule.pattern)
 }
 
 function decide(book: Rule[], file: string, verb: string, subject: string): Decision {
@@ -105,7 +105,7 @@ door function command(line: string): Decision uses files {
   const reason = shellread.reason(line, parsed)
   if (deny != null) {
     if (reason != "") {
-      return { refusal: refusal(named, deny) + ": " + reason, granted: false }
+      return { refusal: prompts.ruleReason(refusal(named, deny), reason), granted: false }
     }
     for (const part of parsed.commands) {
       const why = dispatch(held, named, deny, line, part.words, parsed.windows)
@@ -135,7 +135,7 @@ function dispatch(book: Rule[], file: string, deny: Rule, line: string, words: s
   while (!windows && first < words.length && shellread.assignment(line, words[first])) {
     first += 1
   }
-  const unclear = refusal(file, deny) + ": cannot determine the command to run"
+  const unclear = prompts.ruleUnclear(refusal(file, deny))
   let at = first
   while (at < words.length) {
     const word = words[at]

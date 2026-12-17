@@ -18,16 +18,16 @@ function read(line: string): shellread.Reading {
       need = at
     } else if (c == ")") {
       if (depth == 0 || need >= 0) {
-        doubt(r, at, "unexpected )")
+        doubt(r, at, prompts.UNEXPECTED_PAREN)
       }
       depth -= 1
       r.at += 1
       need = -1
     } else if (c == "&" || c == "|" || c == "\r" || c == "\n") {
       if (c == "\r" || c == "\n") {
-        doubt(r, at, "line break in cmd /c")
+        doubt(r, at, prompts.CMD_LINE_BREAK)
       } else if (need >= 0 || commands.length == 0) {
-        doubt(r, at, "missing command")
+        doubt(r, at, prompts.MISSING_COMMAND)
       }
       r.at += 1
       const pair = (c == "&" || c == "|") && line.startsWith(c, r.at)
@@ -41,17 +41,17 @@ function read(line: string): shellread.Reading {
     }
   }
   if (need >= 0) {
-    doubt(r, need, "missing command")
+    doubt(r, need, prompts.MISSING_COMMAND)
   }
   if (depth != 0) {
-    doubt(r, line.length, "unmatched parentheses")
+    doubt(r, line.length, prompts.UNMATCHED)
   }
   return { commands: commands, fault: "", at: -1, sure: false, first: 0, unclear: r.unclear, windows: true }
 }
 
 function doubt(mut r: Scan, at: int, why: string) {
   if (r.unclear == "") {
-    r.unclear = `${why} at ${shellread.place(r.line, at)}`
+    r.unclear = prompts.unclear(why, shellread.place(r.line, at))
   }
 }
 
@@ -95,12 +95,12 @@ function simple(mut r: Scan): shellread.Command {
       const op = line.slice(at, r.at)
       space(r)
       if (r.at >= line.length || separator(line[r.at]) || line[r.at] == "<" || line[r.at] == ">") {
-        doubt(r, at, "missing redirection target")
+        doubt(r, at, prompts.MISSING_TARGET)
         break
       }
       const target = word(r)
       if (dup && (target.text.length != 1 || !digit(target.text))) {
-        doubt(r, at, "unclear stream number")
+        doubt(r, at, prompts.STREAM_NUMBER)
       }
       cmd.redirects.push({ op: op, target: target })
     } else {
@@ -108,10 +108,10 @@ function simple(mut r: Scan): shellread.Command {
       if (cmd.words.length == 0) {
         const name = item.text.toLowerCase()
         if (name == "if" || name == "for" || name == "start" || name == "call" || name == "cmd" || name == "cmd.exe" || name == "rem" || name.startsWith(":")) {
-          doubt(r, at, "cmd control or nested command")
+          doubt(r, at, prompts.CMD_CONTROL)
         }
         if (line[at] == "\"" && at == 0) {
-          doubt(r, at, "outer quotes in cmd /c")
+          doubt(r, at, prompts.OUTER_QUOTES)
         }
       }
       cmd.words.push(item)
@@ -140,17 +140,17 @@ function word(mut r: Scan): shellread.Word {
       parts.push(line.slice(start, r.at))
       start = r.at + 1
       if (start >= line.length || line[start] == "\n" || line[start] == "\r") {
-        doubt(r, r.at, "cmd continuation")
+        doubt(r, r.at, prompts.CMD_CONTINUATION)
         literal = false
       } else {
         r.at += 1
         if (line[r.at] == "%" || line[r.at] == "!") {
-          doubt(r, r.at, "cmd expansion")
+          doubt(r, r.at, prompts.CMD_EXPANSION)
           literal = false
         }
       }
     } else if (c == "%" || c == "!") {
-      doubt(r, r.at, "cmd expansion")
+      doubt(r, r.at, prompts.CMD_EXPANSION)
       literal = false
     } else if (c == "*" || c == "?") {
       literal = false
@@ -158,7 +158,7 @@ function word(mut r: Scan): shellread.Word {
     r.at += 1
   }
   if (quoted) {
-    doubt(r, at, "open double quote")
+    doubt(r, at, prompts.OPEN_QUOTE)
     literal = false
   }
   parts.push(line.slice(start, r.at))
