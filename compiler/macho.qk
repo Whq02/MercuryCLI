@@ -5,7 +5,7 @@ const ROOM = 1104
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const code = a.size
   const text = bytebuf.align(code, PAGE)
-  const debug = a.debug ? dwarf.sections(a, BASE, target.chip) : []
+  const debug = a.debug ? dwarf.sections(a, BASE, target.chip, true) : []
   let span = 0
   for (const section of debug) {
     span += section.bytes.length

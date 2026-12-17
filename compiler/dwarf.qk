@@ -76,7 +76,7 @@ function routine(mut a: schema.Code, name: string, start: int, first: int, opene
   }
 }
 
-function sections(a: schema.Code, base: int, chip: string): Section[] {
+function sections(a: schema.Code, base: int, chip: string, shown: bool): Section[] {
   let low = -1
   let high = 0
   let unit = ""
@@ -137,7 +137,11 @@ function sections(a: schema.Code, base: int, chip: string): Section[] {
     }
   }
   bytebuf.put32(line, 0, line.length - 4)
-  return [{ name: "debug_abbrev", bytes: abbrev }, { name: "debug_info", bytes: info }, { name: "debug_line", bytes: line }, { name: "debug_frame", bytes: frames(a, base, chip == "arm64") }]
+  let all: Section[] = [{ name: "debug_abbrev", bytes: abbrev }, { name: "debug_info", bytes: info }, { name: "debug_line", bytes: line }, { name: "debug_frame", bytes: frames(a, base, chip == "arm64") }]
+  if (shown) {
+    all.push({ name: "lldbformatters", bytes: dwarfvalues.formatters() })
+  }
+  return all
 }
 
 function frames(a: schema.Code, base: int, arm: bool): int[] {

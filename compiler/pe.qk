@@ -17,7 +17,7 @@ function write(p: Plan, mut a: schema.Code, target: schema.Target, direct: bool)
   if (p.error != "") {
     return { words: [], size: 0, error: p.error }
   }
-  const sections = target.debug ? dwarf.sections(a, BASE + PAGE - FILE, target.chip) : []
+  const sections = target.debug ? dwarf.sections(a, BASE + PAGE - FILE, target.chip, false) : []
   const nt = direct ? 64 : NT
   const size = a.size - FILE
   const raw = direct || target.debug ? bytebuf.align(size, FILE) : size
