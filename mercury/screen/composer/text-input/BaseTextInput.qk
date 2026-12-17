@@ -16,9 +16,21 @@ function look(placeholder: string, hint: string, maxVisibleLines: int, userTextC
   return { prompt: "", indent: "", placeholder, hint, rows: maxVisibleLines, accent: style.plain(), ink: color.ink(userTextColor), quiet }
 }
 
-function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int): Drawn {
+function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, selectionHighlight: [int, int] | null): Drawn {
   const shape = look(placeholder, hint, maxVisibleLines, userTextColor)
   const l = drawinput.layout(value, cursorOffset, columns, shape)
   const f = drawinput.frame(l, shape, { ...drawinput.start(), top: max(0, l.rows.length - shape.rows) })
-  return { rows: f.rows, row: f.row, column: f.column }
+  if (selectionHighlight == null) {
+    return { rows: f.rows, row: f.row, column: f.column }
+  }
+  const selectionBg = celltint.ground(useMercuryTokens.theme().selectionBg)
+  let rows: string[] = []
+  for (let i = 0; i < f.rows.length; i += 1) {
+    const r = l.rows[f.top + i]
+    const from = r.start + r.lead
+    const start = max(from, selectionHighlight[0])
+    const end = min(r.end, selectionHighlight[1])
+    rows.push(start < end ? celltint.paint(f.rows[i], cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), selectionBg, "49") : f.rows[i])
+  }
+  return { rows, row: f.row, column: f.column }
 }

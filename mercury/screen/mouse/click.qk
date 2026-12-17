@@ -6,7 +6,9 @@ const HEX = "0123456789ABCDEF"
 const UNSELECTABLE = "noselect"
 const GUTTER = "\x1b]8;qk=onoselect;"
 
-type Zone = { row: int, from: int, to: int, action: string, fill: bool }
+type Zone = { row: int, from: int, to: int, action: string, fill: bool, field: bool }
+
+type Reach = { top: int, left: int, rows: int, width: int }
 
 type Read = { rows: string[], zones: Zone[] }
 
@@ -16,6 +18,35 @@ function zone(text: string, action: string): string {
 
 function bare(text: string, action: string): string {
   return wrapped(text, action, "o")
+}
+
+function field(text: string, name: string): string {
+  return wrapped(text, name, "g")
+}
+
+function spot(zones: Zone[], row: int, column: int): int {
+  for (let i = zones.length - 1; i >= 0; i -= 1) {
+    if (zones[i].row == row && column >= zones[i].from && column < zones[i].to) {
+      return i
+    }
+  }
+  return -1
+}
+
+function reach(zones: Zone[], name: string): Reach {
+  let top = -1
+  let bottom = -1
+  let left = -1
+  let right = -1
+  for (const zone of zones) {
+    if (zone.field && zone.action == name) {
+      top = top < 0 ? zone.row : min(top, zone.row)
+      bottom = max(bottom, zone.row)
+      left = left < 0 ? zone.from : min(left, zone.from)
+      right = max(right, zone.to)
+    }
+  }
+  return top < 0 ? { top: 0, left: 0, rows: 0, width: 0 } : { top, left, rows: bottom - top + 1, width: right - left }
 }
 
 function unselectable(text: string): string {
@@ -68,12 +99,8 @@ function read(rows: string[]): Read {
 }
 
 function hit(zones: Zone[], row: int, column: int): string {
-  for (let i = zones.length - 1; i >= 0; i -= 1) {
-    if (zones[i].row == row && column >= zones[i].from && column < zones[i].to) {
-      return zones[i].action
-    }
-  }
-  return ""
+  const at = spot(zones, row, column)
+  return at < 0 ? "" : zones[at].action
 }
 
 function strip(row: string, index: int, mut zones: Zone[]): string {
@@ -83,6 +110,7 @@ function strip(row: string, index: int, mut zones: Zone[]): string {
   let began = -1
   let action = ""
   let fill = false
+  let field = false
   let at = row.indexOf(LINK)
   while (at >= 0) {
     const end = row.indexOf(END, at + LINK.length)
@@ -96,11 +124,12 @@ function strip(row: string, index: int, mut zones: Zone[]): string {
       parts.push(piece)
       from = zoned || end == at + LINK.length + 1 ? end + END.length : at
       if (began >= 0 && column > began) {
-        zones.push({ row: index, from: began, to: column, action, fill })
+        zones.push({ row: index, from: began, to: column, action, fill, field })
       }
       began = -1
       if (zoned) {
         fill = row.charCodeAt(at + OPEN.length) == 102
+        field = row.charCodeAt(at + OPEN.length) == 103
         action = decode(row.slice(at + OPEN.length + 1, row.indexOf(";", at + OPEN.length)))
         began = column
       }
@@ -111,7 +140,7 @@ function strip(row: string, index: int, mut zones: Zone[]): string {
   if (began >= 0) {
     const reach = column + wrap.width(rest)
     if (reach > began) {
-      zones.push({ row: index, from: began, to: reach, action, fill })
+      zones.push({ row: index, from: began, to: reach, action, fill, field })
     }
   }
   parts.push(rest)

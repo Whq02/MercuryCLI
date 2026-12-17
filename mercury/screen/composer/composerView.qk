@@ -2,11 +2,11 @@ type Body = { rows: string[], row: int, column: int }
 
 function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry: composerFrame.Geometry, argumentHint: string): Body {
   const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits)
-  const drawn = BaseTextInput.BaseTextInput(c.input.text, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft)
+  const drawn = BaseTextInput.BaseTextInput(c.input.text, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, composerSelection.range(c))
   const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, 2)
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {
-    rows.push((i == 0 ? indicator : "  ") + drawn.rows[i])
+    rows.push((i == 0 ? indicator : "  ") + click.field(compositor.fit(drawn.rows[i], geometry.textColumns), "input"))
   }
   return { rows, row: drawn.row, column: 2 + drawn.column }
 }

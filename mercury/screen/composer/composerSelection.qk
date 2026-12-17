@@ -1,0 +1,88 @@
+type Chosen = { start: int, end: int, of: string }
+
+type Grip = { start: int, end: int, row: int, column: int, moved: bool }
+
+type State = { chosen: Chosen | null, grip: Grip | null }
+
+type Gestured = { composer: composer.Composer, copy: string }
+
+type Keyed = { composer: composer.Composer, done: bool }
+
+function idle(): State {
+  return { chosen: null, grip: null }
+}
+
+function range(c: composer.Composer): [int, int] | null {
+  const own = c.selection.chosen
+  if (own == null || own.of != c.input.text || own.start >= own.end) {
+    return null
+  }
+  return [own.start, own.end]
+}
+
+function text(c: composer.Composer): string {
+  const own = range(c)
+  return own == null ? "" : c.input.text.slice(own[0], own[1])
+}
+
+function cellSpanAt(c: composer.Composer, facts: composer.Facts, columns: int, rows: int, localRow: int, localCol: int): [int, int] {
+  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
+  const shape = BaseTextInput.look("", "", geometry.maxVisibleLines, 0)
+  const l = drawinput.layout(c.input.text, c.input.at, geometry.textColumns, shape)
+  const top = drawinput.frame(l, shape, { ...drawinput.start(), top: max(0, l.rows.length - shape.rows) }).top
+  const line = max(0, min(l.rows.length - 1, top + localRow))
+  const lineEnd = l.rows[line].end
+  const start = min(drawinput.offset(l, line, localCol), lineEnd)
+  return [start, start < lineEnd ? grapheme.next(c.input.text, start) : start]
+}
+
+function gesture(c: composer.Composer, g: pointer.Gesture, facts: composer.Facts, columns: int, rows: int): Gestured {
+  const input = c.input.text
+  if (input == "" || c.picker != null) {
+    return { composer: c, copy: "" }
+  }
+  if (g.kind == "release") {
+    return { composer: { ...c, selection: { ...c.selection, grip: null } }, copy: text(c) }
+  }
+  const cell = cellSpanAt(c, facts, columns, rows, g.row, g.column)
+  if (g.kind == "press") {
+    if (g.clicks >= 2) {
+      return { composer: { ...c, input: { ...c.input, at: input.length, goal: -1 }, selection: { chosen: { start: 0, end: input.length, of: input }, grip: null } }, copy: "" }
+    }
+    return { composer: { ...c, input: { ...c.input, at: cell[0], goal: -1 }, selection: { chosen: null, grip: { start: cell[0], end: cell[1], row: g.row, column: g.column, moved: false } } }, copy: "" }
+  }
+  const anchor = c.selection.grip
+  if (anchor == null || (!anchor.moved && g.row == anchor.row && g.column == anchor.column)) {
+    return { composer: c, copy: "" }
+  }
+  const forward = cell[0] >= anchor.start
+  const start = forward ? anchor.start : cell[0]
+  const end = forward ? max(cell[1], anchor.end) : anchor.end
+  return { composer: { ...c, input: { ...c.input, at: forward ? end : start, goal: -1 }, selection: { chosen: start < end ? { start, end, of: input } : null, grip: { ...anchor, moved: true } } }, copy: "" }
+}
+
+function key(c: composer.Composer, k: keys.Key): Keyed {
+  const own = range(c)
+  if (own == null) {
+    return { composer: c, done: false }
+  }
+  const consumed = { ...c, selection: idle() }
+  const bare = !k.shift && !k.ctrl && !k.alt
+  if (k.name == "backspace" || k.name == "delete") {
+    return { composer: composer.changed(consumed, input.remove(c.input, own[0], own[1], false)), done: true }
+  }
+  if ((k.name == "left" || k.name == "right") && bare) {
+    return { composer: { ...consumed, input: { ...c.input, at: k.name == "left" ? own[0] : own[1], goal: -1 } }, done: true }
+  }
+  if (k.name == "escape") {
+    return { composer: consumed, done: true }
+  }
+  if ((k.name == "text" && !k.ctrl && !k.alt) || k.name == "paste") {
+    const typed = k.name == "paste" ? composer.expandTabs(k.text) : k.text
+    return { composer: composer.changed(consumed, input.insert(input.remove(c.input, own[0], own[1], false), typed)), done: true }
+  }
+  if (bare && (k.name == "up" || k.name == "down" || k.name == "home" || k.name == "end" || k.name == "pageup" || k.name == "pagedown")) {
+    return { composer: consumed, done: false }
+  }
+  return { composer: c, done: false }
+}

@@ -13,10 +13,10 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, selection: composerSelection.State }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer): useTypeahead.Shown {
@@ -95,6 +95,11 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
   if (key.name == "text" && key.ctrl && key.text == "d" && c.input.text == "") {
     return exit(c, "Ctrl-D", facts.now)
   }
+  const ranged = composerSelection.key(c, key)
+  if (ranged.done) {
+    return edited(ranged.composer)
+  }
+  c = ranged.composer
   const suggestions = suggested(c).suggestions
   if (suggestions.length > 0) {
     if (key.name == "escape") {
