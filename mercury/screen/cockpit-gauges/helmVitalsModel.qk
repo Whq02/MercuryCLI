@@ -86,7 +86,7 @@ function ctxColorOf(ctx: contextUsageLive.LiveContextUsage, tok: mercuryTokens.T
   if (used == null) {
     return tok.textMuted
   }
-  switch (autoFoldWindow.calculateTokenWarningState(used, ctx.window)) {
+  switch (autoFoldWindow.calculateTokenWarningState(used, autoFoldWindow.ofWindow(ctx.window), null, { kind: "unset" }).level) {
     case "ok":
       return mercuryPalette.TEAL
     case "warn":

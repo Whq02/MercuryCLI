@@ -1,0 +1,15 @@
+function flagReadsOff(raw: string | null): bool {
+  if (raw == null) {
+    return false
+  }
+  let from = 0
+  let to = raw.length
+  while (from < to && (raw.charCodeAt(from) == 34 || raw.charCodeAt(from) == 39)) {
+    from += 1
+  }
+  while (to > from && (raw.charCodeAt(to - 1) == 34 || raw.charCodeAt(to - 1) == 39)) {
+    to -= 1
+  }
+  const folded = raw.slice(from, to).trim().toLowerCase()
+  return folded == "0" || folded == "false" || folded == "no" || folded == "off"
+}

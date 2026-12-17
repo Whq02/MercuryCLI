@@ -28,3 +28,66 @@ function resolveContextWindow(model: string): ContextResolution {
   }
   return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false }
 }
+
+const MAX_OUTPUT_TOKENS_DEFAULT = 32000
+const MAX_OUTPUT_TOKENS_UPPER_LIMIT = 64000
+const STATED_OUTPUT_DEFAULT_CEILING = 128000
+
+failure NotYet { asked: string }
+
+type OutputTokens = { byDefault: int, upperLimit: int }
+
+function statedOutputTokens(upperLimit: int): OutputTokens {
+  return { byDefault: min(upperLimit, STATED_OUTPUT_DEFAULT_CEILING), upperLimit }
+}
+
+function getContextWindowForModel(model: string): int {
+  return resolveContextWindow(model).effectiveWindow
+}
+
+function rowInputMaximum(model: string): int | null fails NotYet {
+  fail NotYet { asked: `the input maximum a provider's table pins for ${model}` }
+}
+
+function getModelInputCeiling(model: string): int {
+  const window = resolveContextWindow(model).effectiveWindow
+  const maximum = rowInputMaximum(model) catch (e: NotYet) {
+    return window
+  }
+  return maximum == null ? window : min(maximum, window)
+}
+
+function pinnedOutputMaximum(model: string): OutputTokens | null fails NotYet {
+  fail NotYet { asked: `the output maximum a provider's table pins for ${model}` }
+}
+
+function familyOutputTokens(model: string): OutputTokens {
+  const target = route.pick(model)
+  const m = target == null || target.family != "anthropic" ? "" : getCanonicalName(target.model.toLowerCase())
+  if (m.includes("fable-5") || m == "claude-haiku-5-5" || m.includes("sonnet-5") || m.includes("opus-5") || m.includes("opus-4-6") || m.includes("sonnet-4-6")) {
+    return statedOutputTokens(128000)
+  }
+  if (m.includes("opus-4-5") || m.includes("sonnet-4") || m.includes("haiku-4")) {
+    return statedOutputTokens(64000)
+  }
+  if (m.includes("opus-4-1") || m.includes("opus-4")) {
+    return statedOutputTokens(32000)
+  }
+  if (m.includes("claude-3-opus") || m.includes("claude-3-haiku")) {
+    return statedOutputTokens(4096)
+  }
+  if (m.includes("claude-3-sonnet") || m.includes("3-5-sonnet") || m.includes("3-5-haiku")) {
+    return statedOutputTokens(8192)
+  }
+  if (m.includes("3-7-sonnet")) {
+    return statedOutputTokens(64000)
+  }
+  return { byDefault: MAX_OUTPUT_TOKENS_DEFAULT, upperLimit: MAX_OUTPUT_TOKENS_UPPER_LIMIT }
+}
+
+function getModelMaxOutputTokens(model: string): OutputTokens {
+  const pinned = pinnedOutputMaximum(model) catch (e: NotYet) {
+    return familyOutputTokens(model)
+  }
+  return pinned ?? familyOutputTokens(model)
+}

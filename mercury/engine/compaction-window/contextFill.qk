@@ -1,0 +1,20 @@
+const FOLD_MAX_OUTPUT_TOKENS = 20000
+
+type Fill = { used: int | null, remaining: int | null }
+
+function contextFillPercent(usedTokens: int | null, contextWindowSize: int): Fill {
+  if (usedTokens == null || contextWindowSize <= 0) {
+    return { used: null, remaining: null }
+  }
+  const tokens: float = usedTokens
+  const size: float = contextWindowSize
+  const used = min(100, max(0, Math.round(100.0 * (tokens / size))))
+  return { used, remaining: 100 - used }
+}
+
+function calculateContextPercentages(currentUsage: dialog.Usage | null, contextWindowSize: int): Fill {
+  if (currentUsage == null) {
+    return { used: null, remaining: null }
+  }
+  return contextFillPercent(currentUsage.input + max(0, currentUsage.output), contextWindowSize)
+}

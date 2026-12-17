@@ -1,0 +1,15 @@
+type GlobalConfig = { autoCompactEnabled: bool, autoCompactWindow: int | null, compactTailTokens: int | null }
+
+function whole(value: json.Value): int | null {
+  return value != null && value.kind == "int" ? value.int : null
+}
+
+function getGlobalConfig(): GlobalConfig uses files, shell {
+  const stored = settings.getInitialSettings()
+  const enabled = wirecore.at(stored, "autoCompactEnabled")
+  return {
+    autoCompactEnabled: enabled == null || enabled.kind != "bool" ? true : enabled.bool,
+    autoCompactWindow: whole(wirecore.at(stored, "autoCompactWindow")),
+    compactTailTokens: whole(wirecore.at(stored, "compactTailTokens"))
+  }
+}

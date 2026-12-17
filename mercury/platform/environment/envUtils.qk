@@ -1,0 +1,15 @@
+function isEnvTruthy(v: string | null): bool {
+  if (v == null) {
+    return false
+  }
+  const folded = v.trim().toLowerCase()
+  return folded == "1" || folded == "true" || folded == "yes" || folded == "on"
+}
+
+function isEnvDefinedFalsy(v: string | null): bool {
+  if (v == null) {
+    return false
+  }
+  const folded = v.trim().toLowerCase()
+  return folded == "0" || folded == "false" || folded == "no" || folded == "off"
+}

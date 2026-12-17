@@ -1,45 +1,213 @@
+const MIN_AUTO_FOLD_WINDOW = 100000
+const MAX_AUTO_FOLD_WINDOW = 1000000
 const WARNING_THRESHOLD_BUFFER_TOKENS = 20000
-
 const MANUAL_FOLD_BUFFER_TOKENS = 3000
-
 const AUTO_FOLD_BUFFER_TOKENS = 20000
-
+const MIN_FOLD_TAIL_TOKENS = 5000
+const MAX_FOLD_TAIL_TOKENS = 200000
+const FOLD_TAIL_WINDOW_SHARE = 5
 const SUMMARY_OUTPUT_RESERVE_TOKENS = 20000
-
 const SUMMARY_RESERVE_MAX_WINDOW_DIVISOR = 4
-
 const WARNING_MIN_CEILING_NUMERATOR = 4
-
 const WARNING_MIN_CEILING_DENOMINATOR = 5
+
+type AutoFoldWindowSource = "settings" | "auto" | "experiment" | "model-default"
 
 type TokenWarningLevel = "ok" | "warn" | "compact" | "blocked"
 
-type FoldLimits = { summaryReserve: int, turnReserve: int, manualReserve: int, effective: int, blockingLimit: int, foldLine: int }
+type Seated = {
+  model: string,
+  modelMax: int,
+  fullWindow: int,
+  upperLimit: int,
+  autoCompactWindow: int | null,
+  compactTailTokens: int | null,
+  autoCompactEnabled: bool,
+  compactFlag: bool,
+  autoCompactFlag: bool
+}
 
-function foldWindowLimits(window: int): FoldLimits {
-  const summaryReserve = min(SUMMARY_OUTPUT_RESERVE_TOKENS, window / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR)
+type Resolved = { window: int, configured: int, source: AutoFoldWindowSource }
+
+type Limits = { summaryReserve: int, turnReserve: int, manualReserve: int, effective: int, blockingLimit: int, foldLine: int }
+
+type Holding = { window: int, effective: int, blockingLimit: int, own: bool }
+
+type Due = { kind: "unset" } | { kind: "unknown" } | { kind: "line", tokens: int }
+
+type Warning = { level: TokenWarningLevel, pctLeft: int }
+
+function seated(model: string): Seated uses files, shell {
+  const config = globalConfig.getGlobalConfig()
+  return {
+    model,
+    modelMax: factsCapabilities.getModelInputCeiling(model),
+    fullWindow: factsCapabilities.getContextWindowForModel(model),
+    upperLimit: factsCapabilities.getModelMaxOutputTokens(model).upperLimit,
+    autoCompactWindow: config.autoCompactWindow,
+    compactTailTokens: config.compactTailTokens,
+    autoCompactEnabled: config.autoCompactEnabled,
+    compactFlag: flagRegistry.flagEnabled("MERCURY_COMPACT"),
+    autoCompactFlag: flagRegistry.flagEnabled("MERCURY_AUTO_COMPACT")
+  }
+}
+
+function ofWindow(window: int): Seated {
+  return { model: "", modelMax: window, fullWindow: window, upperLimit: SUMMARY_OUTPUT_RESERVE_TOKENS, autoCompactWindow: null, compactTailTokens: null, autoCompactEnabled: true, compactFlag: true, autoCompactFlag: true }
+}
+
+function modelMaxWindow(s: Seated): int {
+  return s.modelMax
+}
+
+function autoFoldWindowIsInputLimit(s: Seated, window: int): bool {
+  return window == modelMaxWindow(s) && window < s.fullWindow
+}
+
+function resolveAutoFoldWindow(s: Seated, settingsWindow: int | null): Resolved {
+  const modelMax = modelMaxWindow(s)
+  const fromSettings = settingsWindow ?? s.autoCompactWindow ?? 0
+  if (fromSettings > 0) {
+    const configured = min(max(fromSettings, MIN_AUTO_FOLD_WINDOW), MAX_AUTO_FOLD_WINDOW)
+    return { window: min(configured, modelMax), configured, source: "settings" }
+  }
+  return { window: modelMax, configured: modelMax, source: "auto" }
+}
+
+function chosenWindow(s: Seated): int {
+  return resolveAutoFoldWindow(s, null).window
+}
+
+function resolveFoldTailSetting(s: Seated, settingsTail: int | null): int | null {
+  const fromSettings = settingsTail ?? s.compactTailTokens ?? 0
+  if (fromSettings <= 0) {
+    return null
+  }
+  return min(max(fromSettings, MIN_FOLD_TAIL_TOKENS), MAX_FOLD_TAIL_TOKENS)
+}
+
+function foldTailBudgetAt(window: int, setting: int | null): int {
+  const share = window / FOLD_TAIL_WINDOW_SHARE
+  return setting == null ? share : min(setting, share)
+}
+
+function getFoldTailTokenBudget(s: Seated, settingsTail: int | null): int {
+  return foldTailBudgetAt(chosenWindow(s), resolveFoldTailSetting(s, settingsTail))
+}
+
+function foldWindowLimits(s: Seated, window: int, fixedTokens: int): Limits {
+  const upper = s.upperLimit
+  const summaryReserve = min(upper, min(SUMMARY_OUTPUT_RESERVE_TOKENS, window / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR))
   const eighth = window / 8
-  const turnReserve = min(AUTO_FOLD_BUFFER_TOKENS, eighth)
+  const turnReserve = min(upper, min(AUTO_FOLD_BUFFER_TOKENS, eighth))
   const manualReserve = min(MANUAL_FOLD_BUFFER_TOKENS, eighth)
   const effective = window - summaryReserve
   const blockingLimit = max(1, effective - manualReserve)
-  const fixedFloor = (blockingLimit + 3) / 4
+  const fixedFloor = max(0, fixedTokens) + (blockingLimit + 3) / 4
   const foldLine = max(1, max(blockingLimit - turnReserve, fixedFloor))
   return { summaryReserve, turnReserve, manualReserve, effective, blockingLimit, foldLine }
 }
 
-function calculateTokenWarningState(tokenUsage: int, window: int): TokenWarningLevel {
-  const limits = foldWindowLimits(window)
-  const ceiling = limits.foldLine
-  const warningThreshold = max(ceiling - WARNING_THRESHOLD_BUFFER_TOKENS, (ceiling * WARNING_MIN_CEILING_NUMERATOR + WARNING_MIN_CEILING_DENOMINATOR - 1) / WARNING_MIN_CEILING_DENOMINATOR)
-  if (tokenUsage >= limits.blockingLimit) {
-    return "blocked"
+function getSummaryReserveTokens(s: Seated): int {
+  return foldWindowLimits(s, chosenWindow(s), 0).summaryReserve
+}
+
+function getEffectiveContextWindowSize(s: Seated, settingsWindow: int | null): int {
+  return foldWindowLimits(s, resolveAutoFoldWindow(s, settingsWindow).window, 0).effective
+}
+
+function getTurnReserveTokens(s: Seated): int {
+  return foldWindowLimits(s, chosenWindow(s), 0).turnReserve
+}
+
+function getAutoFoldThreshold(s: Seated): int {
+  return foldWindowLimits(s, chosenWindow(s), 0).foldLine
+}
+
+function getAutoFoldThresholdWithFixed(s: Seated, fixedTokens: int): int {
+  return foldWindowLimits(s, chosenWindow(s), fixedTokens).foldLine
+}
+
+function getModelFoldThreshold(s: Seated, fixedTokens: int): int {
+  return foldWindowLimits(s, modelMaxWindow(s), fixedTokens).foldLine
+}
+
+function autoFoldDisabledReason(s: Seated): string {
+  if (!s.compactFlag) {
+    return "MERCURY_COMPACT=0"
   }
-  if (tokenUsage >= ceiling) {
-    return "compact"
+  if (!s.autoCompactFlag) {
+    return "MERCURY_AUTO_COMPACT=0"
+  }
+  return s.autoCompactEnabled ? "" : "turned off in /config"
+}
+
+function isAutoFoldEnabled(s: Seated): bool {
+  return autoFoldDisabledReason(s) == ""
+}
+
+function foldSettingsText(s: Seated): string {
+  const reason = autoFoldDisabledReason(s)
+  if (reason == "") {
+    return "auto-compact on"
+  }
+  if (reason == "MERCURY_COMPACT=0") {
+    return "compaction disabled (MERCURY_COMPACT=0); emergency folding is disabled too"
+  }
+  if (reason == "turned off in /config") {
+    return "auto-compact turned off in /config; emergency folding remains enabled"
+  }
+  return `auto-compact off (${reason}); emergency folding remains enabled`
+}
+
+function getBlockingLimit(s: Seated, settingsWindow: int | null): int {
+  return foldWindowLimits(s, resolveAutoFoldWindow(s, settingsWindow).window, 0).blockingLimit
+}
+
+function getModelBlockingLimit(s: Seated): int {
+  return foldWindowLimits(s, modelMaxWindow(s), 0).blockingLimit
+}
+
+function chosenBelowModel(s: Seated): bool {
+  return getBlockingLimit(s, null) < getModelBlockingLimit(s)
+}
+
+function windowHolding(s: Seated, tokens: int): Holding {
+  const own = chosenBelowModel(s) && tokens >= getBlockingLimit(s, null)
+  const window = own ? modelMaxWindow(s) : chosenWindow(s)
+  const limits = foldWindowLimits(s, window, 0)
+  return { window, effective: limits.effective, blockingLimit: limits.blockingLimit, own }
+}
+
+function blockingLimitAt(s: Seated, foldLine: int, settingsWindow: int | null): int {
+  const lift = max(0, foldLine - getAutoFoldThreshold(s))
+  const chosen = getBlockingLimit(s, settingsWindow)
+  return lift == 0 ? chosen : min(getModelBlockingLimit(s), chosen + lift)
+}
+
+function calculateTokenWarningState(tokenUsage: int, s: Seated, settingsWindow: int | null, due: Due): Warning {
+  const autoEnabled = isAutoFoldEnabled(s)
+  const chosen = getBlockingLimit(s, settingsWindow)
+  const carried = due.kind == "unknown" && tokenUsage >= chosen && chosenBelowModel(s)
+  const line = autoEnabled || due.kind == "line" ? getAutoFoldThreshold(s) : 0
+  const lift = due.kind == "line" ? max(0, due.tokens - line) : 0
+  let ceiling = (autoEnabled ? line : getEffectiveContextWindowSize(s, settingsWindow)) + lift
+  if (carried) {
+    ceiling = autoEnabled ? getModelFoldThreshold(s, 0) : foldWindowLimits(s, modelMaxWindow(s), 0).effective
+  }
+  const warningThreshold = max(ceiling - WARNING_THRESHOLD_BUFFER_TOKENS, (ceiling * WARNING_MIN_CEILING_NUMERATOR + WARNING_MIN_CEILING_DENOMINATOR - 1) / WARNING_MIN_CEILING_DENOMINATOR)
+  const blockingLimit = carried ? getModelBlockingLimit(s) : lift > 0 ? min(getModelBlockingLimit(s), chosen + lift) : chosen
+  const left: float = ceiling - tokenUsage
+  const fullWindow: float = s.fullWindow
+  const pctLeft = s.fullWindow > 0 ? max(0, Math.round(left / fullWindow * 100.0)) : 0
+  if (tokenUsage >= blockingLimit) {
+    return { level: "blocked", pctLeft }
+  }
+  if (autoEnabled && tokenUsage >= ceiling) {
+    return { level: "compact", pctLeft }
   }
   if (tokenUsage >= warningThreshold) {
-    return "warn"
+    return { level: "warn", pctLeft }
   }
-  return "ok"
+  return { level: "ok", pctLeft }
 }

@@ -1,0 +1,22 @@
+type FlagKind = "default-on" | "opt-in" | "value"
+
+type FlagSpec = { env: string, kind: FlagKind, summary: string, off: string }
+
+type SwitchFlag = "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT"
+
+type Flag = "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_COMPACT_KEEP_TAIL" | "MERCURY_CTX_COMPACTION"
+
+const FLAG_REGISTRY: FlagSpec[] = [
+  { env: "MERCURY_COMPACT", kind: "default-on", summary: "compaction of every kind (the /compact command, the automatic fold, the overflow recovery); =0 turns all of it off", off: "=0 no compaction" },
+  { env: "MERCURY_COMPACT_KEEP_TAIL", kind: "value", summary: "autocompact verbatim recent-tail", off: "=0 drops the tail" },
+  { env: "MERCURY_AUTO_COMPACT", kind: "default-on", summary: "the automatic fold near the context limit; =0 keeps it off while /compact still works", off: "=0 no automatic fold" },
+  { env: "MERCURY_CTX_COMPACTION", kind: "value", summary: "read by substrateSnapshot", off: "see src/screen/cockpit-gauges/substrateSnapshot.ts" }
+]
+
+function flagEnv(env: Flag): string | null uses shell {
+  return shell.env(env)
+}
+
+function flagEnabled(env: SwitchFlag): bool uses shell {
+  return !flagOff.flagReadsOff(shell.env(env))
+}
