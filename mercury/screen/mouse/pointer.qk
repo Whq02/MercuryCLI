@@ -79,6 +79,10 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
   }
   if (m.action == "release" && p.down) {
     p.down = false
+    const at = pane.point(view, m.row, m.column)
+    if (p.selection.dragging && at != null) {
+      p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
+    }
     if (selection.slop(p.selection)) {
       p.selection = selection.idle()
       out.action = p.hover == p.pressed ? p.hover : ""

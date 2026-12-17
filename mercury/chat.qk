@@ -12,7 +12,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int }
 
 type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
@@ -561,7 +561,7 @@ door function begin(capture: bool): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + (capture ? keys.mouseOn() : ""))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "" }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "", turns: 0 }
   return true
 }
 
@@ -1035,9 +1035,10 @@ function paint(mut s: Screen, now: int) uses screen {
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
-  if (columns != s.columns || rows != s.rows) {
+  if (columns != s.columns || rows != s.rows || s.state.history.length < s.turns) {
     s.state.pointer.selection = selection.idle()
   }
+  s.turns = s.state.history.length
   const shown = FullscreenLayout.screen(s.state, columns, rows)
   const changed = compositor.draw(s.previous, shown.frame)
   if (changed != "") {
