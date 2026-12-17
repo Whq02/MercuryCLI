@@ -12,18 +12,5 @@ function platformOf(system: string): keysParser.DisplayPlatform {
 }
 
 function getShortcutDisplay(action: string, context: string, fallback: string, system: string): string {
-  let found: string | null = null
-  for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
-    if (block.context == context) {
-      for (const [pattern, bound] of block.bindings) {
-        if (bound == action) {
-          found = pattern
-        }
-      }
-    }
-  }
-  if (found == null) {
-    return fallback
-  }
-  return keysParser.chordToDisplayString(keysParser.parseChord(found), platformOf(system))
+  return keysResolver.getBindingDisplayText(action, context, KeybindingProviderSetup.bindings(system), platformOf(system)) ?? fallback
 }
