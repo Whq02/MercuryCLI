@@ -1,0 +1,323 @@
+function asked(args: string[]): bool {
+  if (args.length == 0 || args[0] != "build") {
+    return false
+  }
+  for (const arg of args) {
+    if (arg.endsWith(".qk")) {
+      return false
+    }
+  }
+  return true
+}
+
+function run(args: string[], runtime: string): int uses files, screen, shell, clock fails NotFound | Denied {
+  const ready = args.length == 4 && args[1] == "ready"
+  if (args.length != 1 && !ready) {
+    screen.error("usage: quick build | quick build ready FOLDER URL")
+    return 2
+  }
+  const host = targets.choose(files.target())
+  if (host == null) {
+    screen.error(`${files.target()}: this system has no target to build for`)
+    return 1
+  }
+  const end = host.system == "windows" ? ".exe" : ""
+  const quick = `.mercury/quick${end}`
+  folders(".mercury/bin")
+  if (!current(runtime, host, quick)) {
+    const climbed = climb(runtime, host, quick)
+    if (climbed != 0) {
+      return climbed
+    }
+    let again = `${local(host, quick)} build`
+    if (ready) {
+      again = `${again} ready ${quote(host, args[2])} ${quote(host, args[3])}`
+    }
+    return said(shell.run(again))
+  }
+  if (!ready) {
+    const app = `.mercury/bin/quicksilver${end}`
+    if (!made(app, sources(), runtime, host, false)) {
+      return 1
+    }
+    screen.print(`${here(host)}${local(host, "/" + app)}`)
+    return 0
+  }
+  const out = `${args[2]}/files`
+  folders(out)
+  const app = sources()
+  for (const target of targets.all()) {
+    const suffix = target.system == "windows" ? ".exe" : ""
+    const image = compiled(app, new Map(), runtime, target, false)
+    if (!made(`${out}/quick-${target.name}${suffix}`, compiler(), runtime, target, true) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
+      return 1
+    }
+  }
+  files.write(`${out}/LANGUAGE.md`, files.read("LANGUAGE.md"))
+  const download = `.mercury/bin/download${end}`
+  if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
+    return 1
+  }
+  const lines = shell.run(`${local(host, download)} ${quote(host, out)} ${quote(host, args[3])}`)
+  files.write(`${out}/install-lines.txt`, lines.stdout)
+  const code = said({ code: lines.code, stdout: "", stderr: lines.stderr })
+  if (code == 0) {
+    screen.print(out)
+  }
+  return code
+}
+
+function current(runtime: string, host: schema.Target, quick: string): bool uses files, clock fails NotFound | Denied {
+  const image = compiled(compiler(), new Map(), runtime, host, false)
+  if (image.error != "") {
+    return false
+  }
+  const kept = files.read(quick) catch {
+    return false
+  }
+  if (kept.length != image.size) {
+    return false
+  }
+  for (let i = 0; i < image.size; i += 1) {
+    if (kept.charCodeAt(i) != (image.words[i >> 2] >> ((i & 3) * 8) & 255)) {
+      return false
+    }
+  }
+  return true
+}
+
+function climb(runtime: string, host: schema.Target, quick: string): int uses files, screen, shell, clock fails NotFound | Denied {
+  const old = units(runtime)
+  if (old.size == 0) {
+    screen.error("this quick carries no runtime catalogue to climb from")
+    return 1
+  }
+  const fresh = catalogued(files.read("compiler/inputs.qk"))
+  let given: Map<string, string> = new Map()
+  for (const name of inputs.catalogue()) {
+    const text = old.get(name)
+    if (name != "layout" && text != null) {
+      given.set(`compiler/${name}.qk`, text)
+    }
+  }
+  for (const path of compiler()) {
+    const name = path.slice(9, path.length - 3)
+    if (name == "layout" || (!fresh.includes(name) && !old.has(name))) {
+      given.set(path, files.read(path))
+    }
+  }
+  const entry = given.get("compiler/main.qk")
+  const at = entry == null ? -1 : entry.indexOf("files.catalog()")
+  if (entry == null || at < 0 || entry.indexOf("files.catalog()", at + 1) >= 0) {
+    screen.error("compiler/main.qk no longer calls files.catalog() once")
+    return 1
+  }
+  given.set("compiler/main.qk", entry.slice(0, at) + "\"\"" + entry.slice(at + 15, entry.length))
+  let packed: string[] = []
+  for (const name of inputs.catalogue()) {
+    const text = name == "layout" ? given.get("compiler/layout.qk") : old.get(name)
+    if (text == null) {
+      screen.error(`compiler/${name}.qk is missing from the hybrid compiler`)
+      return 1
+    }
+    packed.push(`${text.length}:${text}`)
+  }
+  const end = host.system == "windows" ? ".exe" : ""
+  const place = `.mercury/climb.${clock.ticks()}`
+  folders(place)
+  const hybrid = `${place}/h1${end}`
+  const first = `${place}/g1${end}`
+  const second = `${place}/g2${end}`
+  let paths = given.keys()
+  paths.sort()
+  const image = compiled(paths, given, packed.join(""), host, false)
+  if (image.error != "") {
+    screen.error(image.error)
+    clear(place)
+    return 1
+  }
+  files.image(hybrid, image.words, image.size)
+  const list = compiler().join(" ")
+  const one = said(shell.run(`${local(host, hybrid)} ${first} ${list}`))
+  const two = one != 0 ? one : said(shell.run(`${local(host, first)} ${second} ${list}`))
+  if (two != 0) {
+    clear(place)
+    return two
+  }
+  if (files.read(first) != files.read(second)) {
+    screen.error("the compiler built by itself differs from the one that built it")
+    clear(place)
+    return 1
+  }
+  try {
+    files.rename(second, quick)
+  } catch (e: Denied) {
+    files.rename(quick, `${place}/old${end}`)
+    files.rename(second, quick)
+  }
+  keep()
+  clear(place)
+  return 0
+}
+
+function units(runtime: string): Map<string, string> {
+  let found: Map<string, string> = new Map()
+  if (!runtime.startsWith("QIR2")) {
+    return found
+  }
+  let r: shelf.Reader = { data: runtime, at: 4 }
+  shelf.pass(r, shelf.get(r))
+  shelf.get(r)
+  const size = shelf.get(r)
+  const raw = runtime.slice(r.at, r.at + size)
+  const pieces = inputs.carried(raw, 0)
+  const names = inputs.catalogue()
+  if (pieces.length != names.length) {
+    return found
+  }
+  for (let i = 0; i < names.length; i += 1) {
+    found.set(names[i], raw.slice(pieces[i].at, pieces[i].end))
+  }
+  return found
+}
+
+function catalogued(text: string): string[] {
+  const start = text.indexOf("\nfunction catalogue()")
+  const stop = text.indexOf("\n}", start + 1)
+  let names: string[] = []
+  if (start < 0 || stop < 0) {
+    return names
+  }
+  const quoted = text.slice(start, stop).split("\"")
+  for (let i = 1; i < quoted.length; i += 2) {
+    names.push(quoted[i])
+  }
+  return names
+}
+
+function keep() uses files fails NotFound | Denied {
+  const next = ".mercury/quick.next"
+  clear(next)
+  folders(next)
+  for (const path of compiler()) {
+    files.write(`${next}/${path.slice(9, path.length)}`, files.read(path))
+  }
+  clear(".mercury/quick.src")
+  files.rename(next, ".mercury/quick.src")
+}
+
+function made(path: string, paths: string[], runtime: string, target: schema.Target, carrying: bool): bool uses files, screen, clock fails NotFound | Denied {
+  return written(path, compiled(paths, new Map(), runtime, target, carrying))
+}
+
+function written(path: string, image: schema.Image): bool uses files, screen fails NotFound | Denied {
+  if (image.error != "") {
+    screen.error(image.error)
+    return false
+  }
+  files.image(path, image.words, image.size)
+  return true
+}
+
+function compiled(paths: string[], given: Map<string, string>, runtime: string, target: schema.Target, carrying: bool): schema.Image uses files, clock fails NotFound | Denied {
+  const built = build.program(paths, given, target, runtime, true, carrying, false, false, times.start(false))
+  if (built.error != "") {
+    return { words: [], size: 0, error: built.error }
+  }
+  return targets.build(built.program, target)
+}
+
+function compiler(): string[] uses files fails NotFound | Denied {
+  return listed("compiler", "")
+}
+
+function sources(): string[] uses files fails NotFound | Denied {
+  let found: string[] = []
+  walk("mercury", found)
+  walk("secure", found)
+  found.sort()
+  for (const path of listed("library", "download")) {
+    if (path != "library/models.qk") {
+      found.push(path)
+    }
+  }
+  for (const path of compiler()) {
+    if (path != "compiler/main.qk") {
+      found.push(path)
+    }
+  }
+  return found
+}
+
+function listed(folder: string, left: string): string[] uses files fails NotFound | Denied {
+  let found: string[] = []
+  for (const entry of files.list(folder)) {
+    if (entry.kind == "file" && entry.name.endsWith(".qk") && !entry.name.startsWith(".") && (left == "" || !entry.name.startsWith(left))) {
+      found.push(`${folder}/${entry.name}`)
+    }
+  }
+  return found
+}
+
+function walk(folder: string, mut found: string[]) uses files fails NotFound | Denied {
+  for (const entry of files.list(folder)) {
+    const path = `${folder}/${entry.name}`
+    if (entry.kind == "folder") {
+      walk(path, found)
+    } else if (entry.kind == "file" && entry.name.endsWith(".qk")) {
+      found.push(path)
+    }
+  }
+}
+
+function folders(path: string) uses files {
+  for (let i = 1; i <= path.length; i += 1) {
+    if (i == path.length || path[i] == "/" || path[i] == "\\") {
+      try {
+        files.mkdir(path.slice(0, i))
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  }
+}
+
+function clear(path: string) uses files {
+  try {
+    for (const entry of files.list(path)) {
+      const inner = `${path}/${entry.name}`
+      if (entry.kind == "folder") {
+        clear(inner)
+      } else {
+        files.remove(inner)
+      }
+    }
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function said(done: shell.Output): int uses screen {
+  screen.write(done.stdout)
+  const err = done.stderr.endsWith("\n") ? done.stderr.slice(0, done.stderr.length - 1) : done.stderr
+  if (err != "") {
+    screen.error(err)
+  }
+  return done.code
+}
+
+function here(host: schema.Target): string uses shell {
+  const text = shell.run(host.system == "windows" ? "cd" : "pwd -P").stdout
+  let end = text.length
+  while (end > 0 && (text.charCodeAt(end - 1) == 10 || text.charCodeAt(end - 1) == 13)) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function local(host: schema.Target, path: string): string {
+  return host.system == "windows" ? path.split("/").join("\\") : path
+}
+
+function quote(host: schema.Target, text: string): string {
+  return host.system == "windows" ? `"${text}"` : `'${text.split("'").join("'\\''")}'`
+}

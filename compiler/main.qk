@@ -1,8 +1,11 @@
-function main(args: string[]): int uses files, screen, clock fails NotFound | Denied {
+function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
   if (args.length == 1 && args[0] == "--lsp") {
     const host = targets.choose(files.target())
     return host == null ? 1 : langserver.serve(runtime, host)
+  }
+  if (make.asked(args)) {
+    return make.run(args, runtime)
   }
   let first = 0
   let name = files.target()
