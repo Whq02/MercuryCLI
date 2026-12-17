@@ -192,7 +192,9 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return optional ? t.nulls[typekey.INT] : typekey.INT
   }
   if (shape != typekey.NAMED) {
-    diag.reject(t, b, id, `${t.types[whole]} has no member ${name}`)
+    const counted = name == "length" || name == "size" || name == "count" || name == "len"
+    const size = shape == typekey.MAP ? ": write .size" : shape == typekey.STRING || shape == typekey.LIST ? ": write .length" : ""
+    diag.reject(t, b, id, `${t.types[whole]} has no member ${name}${counted ? size : ""}`)
     return 0
   }
   const arms = armsOf(t, b, id, ty)

@@ -185,7 +185,7 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return
   }
   if (actual == typekey.VOID || (declared == 0 && actual == typekey.NONE)) {
-    diag.reject(t, b, value, "annotate this local or give it a value with a type")
+    diag.reject(t, b, value, actual == typekey.VOID ? "call it as a statement: it gives nothing to keep" : `give ${t.nodes[id].text} a type, as in let ${t.nodes[id].text}: string | null = null`)
   }
   scopes.bind(t, b, s, id, ty)
   ast.convert(t, id, t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0)
@@ -283,7 +283,10 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   }
   const real = operand == typekey.FLOAT && (op == "+=" || op == "-=" || op == "*=" || op == "/=")
   if (op != "=" && !real && operand != typekey.INT && (op != "+=" || operand != typekey.STRING)) {
-    diag.reject(t, b, id, "use += on an int or a string, and -=, *=, /= or %= on an int")
+    const arithmetic = op == "+=" || op == "-=" || op == "*=" || op == "/="
+    const fix = t.forms[operand] == typekey.LIST && op == "+=" ? ": add to a list with xs.push(x), or xs.push(...ys) for a whole list" : ""
+    const takes = op == "+=" ? "an int, a float or a string" : arithmetic ? "an int or a float" : "an int"
+    diag.reject(t, b, id, `use ${op} on ${takes}, not ${t.types[operand]}${fix}`)
   }
   const value = t.nodes[id].kids[1]
   expressions.infer(t, b, s, value, operand)
@@ -543,7 +546,8 @@ function element(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int
   const stop = bindings.found(b, syntax.named(module, "stop"))
   if (next < 0 || !takes(t, next, ty) || !typekey.absent(t, t.nodes[next].ty)) {
     const shape = module == "" ? "" : `: a value whose file declares next(mut it: ${name.slice(module.length + 1, name.length)}): X | null`
-    diag.reject(t, b, t.nodes[id].kids[0], "loop with for of over a list, a string or an iterator" + shape)
+    const count = ty == typekey.INT ? ": count with range(n), as in for (const i of range(10))" : shape
+    diag.reject(t, b, t.nodes[id].kids[0], "loop with for of over a list, a string or an iterator" + count)
     return 0
   }
   t.nodes[id].ref = next
