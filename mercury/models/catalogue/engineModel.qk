@@ -91,3 +91,40 @@ function renderModelChip(model: string): string {
   }
   return hasContext1mSuffix(model) ? `${base} [1m]` : base
 }
+
+const ALIASES: Map<string, string> = {
+  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-5",
+  haiku: "claude-haiku-5-5",
+  haiku55: "claude-haiku-5-5",
+  fable: "claude-fable-5-2",
+  fable51: "claude-fable-5-1",
+  fable52: "claude-fable-5-2",
+  mythos: "claude-mythos-5-2",
+  sonnet5: "claude-sonnet-5",
+  sonnet55: "claude-sonnet-5-5",
+  opus5: "claude-opus-5",
+  opus55: "claude-opus-5-5",
+  best: "claude-fable-5-2",
+  gpt: "gpt-6.3-astra"
+}
+
+function parseUserSpecifiedModel(input: string): string {
+  const trimmed = input.trim()
+  const bare = normalizeModelStringForAPI(trimmed).trim()
+  const lowered = bare.toLowerCase()
+  const alias = ALIASES.get(lowered)
+  if (alias != null) {
+    return alias
+  }
+  for (const [id, name] of DISPLAY_NAMES) {
+    if (name.toLowerCase() == lowered) {
+      return id
+    }
+  }
+  const spelled = lowered.split(" ").join("-")
+  if (gptDisplayName(spelled) != null && lowered.startsWith("gpt")) {
+    return spelled
+  }
+  return bare
+}

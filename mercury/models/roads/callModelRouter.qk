@@ -1,0 +1,61 @@
+type Opened = { target: route.Target, selector: string, effort: string, label: string, adjustedFrom: string }
+
+type Refused = { kind: "model" | "effort" | "signin", model: string, effort: string, login: string }
+
+function declaredRouteOf(model: string): route.Target | null {
+  return route.pick(engineModel.parseUserSpecifiedModel(model))
+}
+
+function resolve(model: string, effort: string): Opened fails Refused {
+  const selector = engineModel.parseUserSpecifiedModel(model)
+  const target = route.pick(selector)
+  if (target == null) {
+    fail Refused { kind: "model", model: model.trim(), effort, login: "" }
+  }
+  let level = ""
+  if (effort.trim() != "") {
+    level = effortLadder.normalizeEffortLevelString(effort) ?? fail Refused { kind: "effort", model: selector, effort, login: "" }
+  }
+  const truth = modelEffort.resolveEffortTruth(target, level)
+  return { target, selector: target.family == "local" ? target.model : selector, effort: truth.wire, label: truth.supportsEffort ? truth.label : "", adjustedFrom: truth.adjustedFrom }
+}
+
+door function signedIn(target: route.Target): string uses secrets {
+  if (target.family == "local") {
+    return ""
+  }
+  const id = route.account(target)
+  if (id == null) {
+    return target.family
+  }
+  try {
+    const name = modelaccess.variable(id)
+    if ((name != null && secrets.env(name) != null) || secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed())) {
+      return ""
+    }
+  } catch {
+    return modelaccess.loginName(id)
+  }
+  return modelaccess.loginName(id)
+}
+
+door function open(model: string, effort: string): Opened uses secrets fails Refused {
+  const opened = resolve(model, effort)
+  const login = signedIn(opened.target)
+  if (login != "") {
+    fail Refused { kind: "signin", model: opened.selector, effort: opened.effort, login }
+  }
+  return opened
+}
+
+function words(refused: Refused): string {
+  switch (refused.kind) {
+    case "model":
+      return `Model ${refused.model} not found.`
+    case "effort":
+      return effortLadder.parseCliEffortRefusal(refused.effort)
+    case "signin":
+      return `${engineModel.renderModelName(refused.model)} cannot run: no ${refused.login} sign-in is saved. Run quicksilver login ${refused.login}, or /logins.`
+  }
+  return ""
+}

@@ -1,0 +1,90 @@
+const FIRST_PARTY_DEFAULT_LEVEL = "high"
+const NO_EFFORT_CONTROL_LABEL = "no effort control"
+const WIRE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+type EffortResolution = { supportsEffort: bool, selectable: string[], wire: string, label: string, adjustedFrom: string }
+
+function vocabulary(target: route.Target): string[] {
+  if (target.family == "local") {
+    return target.wire == "responses" ? effortLadder.EFFORT_LEVELS : []
+  }
+  let words: string[] = []
+  for (const word of target.variant.split("+")) {
+    if (WIRE_EFFORTS.includes(word)) {
+      words.push(word)
+    }
+  }
+  return words
+}
+
+function selectableEffortLevels(target: route.Target): string[] {
+  const words = vocabulary(target)
+  return effortLadder.EFFORT_LEVELS.filter(level => words.includes(level))
+}
+
+function nearestSupportedWireEffort(requested: string, supported: string[]): string | null {
+  const want = WIRE_EFFORTS.indexOf(requested)
+  if (want < 0) {
+    return null
+  }
+  let best: string | null = null
+  let lowest: string | null = null
+  for (const level of WIRE_EFFORTS) {
+    if (supported.includes(level)) {
+      lowest = lowest ?? level
+      if (WIRE_EFFORTS.indexOf(level) <= want) {
+        best = level
+      }
+    }
+  }
+  return best ?? lowest
+}
+
+const LAUNCH_FAMILIES = [["opus-4-7", "xhigh"], ["opus-4-8", "high"], ["fable", "high"], ["mythos-5", "high"], ["sonnet-5", "high"], ["opus-5", "high"]]
+const GPT_MEDIUM = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+
+function getDefaultEffortForModel(target: route.Target): string {
+  const words = vocabulary(target)
+  if (words.length == 0) {
+    return ""
+  }
+  if (target.family == "openai") {
+    const stated = GPT_MEDIUM.includes(target.model) ? "medium" : target.model == "gpt-5.2" ? "none" : FIRST_PARTY_DEFAULT_LEVEL
+    return nearestSupportedWireEffort(stated, words) ?? ""
+  }
+  if (target.family != "anthropic") {
+    return ""
+  }
+  for (const family of LAUNCH_FAMILIES) {
+    if (target.model.includes(family[0])) {
+      return family[1]
+    }
+  }
+  return "medium"
+}
+
+function resolveEffortTruth(target: route.Target, requested: string): EffortResolution {
+  const words = vocabulary(target)
+  const selectable = selectableEffortLevels(target)
+  if (words.length == 0) {
+    return { supportsEffort: false, selectable, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: requested }
+  }
+  const base = requested == "" ? getDefaultEffortForModel(target) : requested
+  if (base == "") {
+    return { supportsEffort: true, selectable, wire: "", label: "default", adjustedFrom: "" }
+  }
+  const wire = nearestSupportedWireEffort(base, words) ?? ""
+  return { supportsEffort: true, selectable, wire, label: wire == "" ? "default" : wire, adjustedFrom: requested != "" && wire != requested ? requested : "" }
+}
+
+function effortAdjustedReceiptLine(asked: string, name: string, sent: string): string {
+  return sent != "" ? `effort ${asked} is not served on ${name} today \u{2014} sent ${sent}` : `effort ${asked} is not served on ${name} today \u{2014} no effort key was sent (the model default applies)`
+}
+
+function getEffortSuffix(target: route.Target, requested: string): string {
+  if (requested == "") {
+    return ""
+  }
+  const resolution = resolveEffortTruth(target, requested)
+  return resolution.wire == "" ? "" : ` with ${resolution.label} effort`
+}
