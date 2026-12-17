@@ -9,7 +9,8 @@ type Order = { command: string, limit: int }
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
 function catalogue(): dialog.Tool[] uses shell {
-  return prompts.offered(LONGEST, debug.LONGEST, schedule.YEAR, timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength())
+  const browsing = opsSchema.browserToolEnabled()
+  return prompts.offered(LONGEST, debug.LONGEST, schedule.YEAR, timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength()).filter(tool => browsing || tool.name != namesBrowser.BROWSER_TOOL_NAME)
 }
 
 function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell, clock {

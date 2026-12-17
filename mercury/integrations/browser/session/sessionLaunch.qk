@@ -285,9 +285,35 @@ function attachedOf(w: sessionShapes.World, h: int): bool {
   return h >= 0 && w.holds[h].attached != null
 }
 
+function attachClaimed(mut w: sessionShapes.World, h: int, target: string): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const holdId = w.holds[h].id
+  w.holds[h].claiming.push(target)
+  try {
+    const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${cdp.quote(target)},"flatten":true}`)
+    unclaim(w, holdId, target)
+    return cdp.text(attachedTo, "sessionId")
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    unclaim(w, holdId, target)
+    fail e
+  }
+}
+
+function unclaim(mut w: sessionShapes.World, holdId: int, target: string) {
+  const h = cdp.hold(w, holdId)
+  if (h < 0) {
+    return
+  }
+  let kept: string[] = []
+  for (const claimed of w.holds[h].claiming) {
+    if (claimed != target) {
+      kept.push(claimed)
+    }
+  }
+  w.holds[h].claiming = kept
+}
+
 function armLate(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
-  const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${cdp.quote(target)},"flatten":true}`)
-  const session = cdp.text(attachedTo, "sessionId")
+  const session = attachClaimed(w, h, target)
   const baseline = w.holds[h].baseline
   const kit: sessionShapes.PageKit = { session, identity: baseline.identity, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
   const p = births.newPage(w, h, target, session, "about:blank", kit, null)
@@ -399,7 +425,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
         sandboxDowngraded: args.sandboxDowngraded, profileOrigin, profileDir, tempDir: launched.tempDir, logFile: launched.logFile, headless,
         proxy, networkRefusal: { count: 0, last: null }, baseline: { identity: null, languages: hostLang.languages, timeZone: hostTimeZone, locale: null, headers: null, touch: false },
         pages: [], front: "", watched: false, birthsAsked: opts.births, downloads: null, arriving: [], unwanted: [], launchArrivals: { origins: [], madeProfile },
-        creating: 0, product: "", userAgent: "", waits: [], frameTrees: []
+        creating: 0, product: "", userAgent: "", waits: [], frameTrees: [], claiming: []
       })
       h = w.holds.length - 1
       launchedHold = id
@@ -421,8 +447,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
         const created = cdp.call(w, h, "", "Target.createTarget", `{"url":"about:blank"}`)
         target = cdp.text(created, "targetId")
       }
-      const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${cdp.quote(target)},"flatten":true}`)
-      const session = cdp.text(attachedTo, "sessionId")
+      const session = attachClaimed(w, h, target)
       const kit: sessionShapes.PageKit = { session, identity: null, languages: hostLang.languages, timeZone: hostTimeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
       const p = births.newPage(w, h, target, session, "about:blank", kit, null)
       births.initPage(w, h, p)

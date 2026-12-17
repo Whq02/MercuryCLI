@@ -232,7 +232,7 @@ function initPage(mut w: sessionShapes.World, h: int, p: int) uses network, rand
 function pageAttached(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
   const info = cdp.field(params, "targetInfo")
   const session = cdp.text(params, "sessionId")
-  if (cdp.text(info, "type") != "page") {
+  if (cdp.text(info, "type") != "page" || w.holds[h].claiming.includes(cdp.text(info, "targetId"))) {
     return
   }
   if (cdpPage.pageAt(w, h, cdp.text(info, "targetId")) >= 0) {

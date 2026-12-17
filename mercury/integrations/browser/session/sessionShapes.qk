@@ -88,7 +88,7 @@ type Hold = {
   sandboxDowngraded: bool, profileOrigin: string | null, profileDir: string | null, tempDir: string, logFile: string, headless: bool,
   proxy: int, networkRefusal: NetworkRefusal, baseline: PagePresented, pages: Page[], front: string, watched: bool, birthsAsked: bool,
   downloads: DownloadHome | null, arriving: Arriving[], unwanted: string[], launchArrivals: LaunchArrivals | null, creating: int, product: string, userAgent: string,
-  waits: Wait[], frameTrees: int[]
+  waits: Wait[], frameTrees: int[], claiming: string[]
 }
 
 type Wait = { id: int, kind: string, target: string, session: string }
