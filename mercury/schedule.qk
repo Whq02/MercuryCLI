@@ -59,7 +59,7 @@ function check(id: string, args: Map<string, json.Value>): Entry fails tools.Ref
   const minutes = args.get("everyMinutes")
   if (minutes != null) {
     if (minutes.kind != "int" || minutes.int < 1 || minutes.int > YEAR) {
-      fail tools.Refused { why: prompts.everyRange() }
+      fail tools.Refused { why: prompts.everyRange(YEAR) }
     }
     every = minutes.int * MINUTE
   }
@@ -117,7 +117,7 @@ function fresh(): string uses files fails tools.Refused {
     fail tools.Refused { why: prompts.cannotRead(e.path) }
   }
   if (last < 0) {
-    fail tools.Refused { why: prompts.noCount() }
+    fail tools.Refused { why: prompts.noCount(COUNT) }
   }
   save(COUNT, `${last + 1}\n`)
   return `s${last + 1}`

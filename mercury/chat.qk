@@ -265,7 +265,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
 }
 
 function initial(selector: string): dialog.Request {
-  return { model: selector, instructions: prompts.SYSTEM, history: [], tools: prompts.offered(), maxOutput: 0, effort: "" }
+  return { model: selector, instructions: prompts.SYSTEM, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
 }
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {

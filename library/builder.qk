@@ -30,6 +30,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     }
     return said(shell.run(again))
   }
+  const door = build.read([], new Map(), host, runtime, "models. ", false, true, false, times.start(false))
+  if (door.error != "") {
+    screen.error(`compiler/inputs.qk: name in models() every file the models door stands on: ${door.error}`)
+    return 1
+  }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
     if (!made(app, sources(), runtime, host, false)) {

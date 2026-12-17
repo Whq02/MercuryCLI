@@ -10,7 +10,7 @@ let seats: Map<string, int> = new Map()
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
-  for (const tool of prompts.offered()) {
+  for (const tool of tools.catalogue()) {
     if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "search" || tool.name == "shell") {
       offered.push(tool)
     }
@@ -50,7 +50,7 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
 }
 
 function offer(request: dialog.Request): dialog.Request {
-  return { ...request, tools: request.tools.concat(prompts.crewing()) }
+  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST)) }
 }
 
 function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
@@ -146,7 +146,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   if (kept) {
     worktree.existing(name)
   }
-  const made = kept ? prompts.keptCopy(name) : worktree.make(args)
+  const made = kept ? prompts.keptCopy(name, HOME) : worktree.make(args)
   const start = lines(board(name)).length
   if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
     fail tools.Refused { why: prompts.cannotLaunch(name) }
@@ -180,7 +180,7 @@ function send(args: Map<string, json.Value>, crew: Crew): string uses files, scr
 function read(args: Map<string, json.Value>, mut crew: Crew): string uses files, clock fails tools.Refused {
   const limit = args.get("waitMs")
   if (limit == null || limit.kind != "int" || limit.int < 0 || limit.int > LONGEST) {
-    fail tools.Refused { why: prompts.waitRange() }
+    fail tools.Refused { why: prompts.waitRange(LONGEST) }
   }
   let found = lines(board(LEAD))
   if (crew.seen > found.length) {
@@ -329,7 +329,7 @@ function line(row: string): Line {
 }
 
 function asked(selector: string, name: string): dialog.Request {
-  return { model: selector, instructions: prompts.seat(name), history: [], tools: kit(), maxOutput: 0, effort: "" }
+  return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort: "" }
 }
 
 function seat(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
