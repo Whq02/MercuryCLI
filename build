@@ -1,10 +1,13 @@
 #!/bin/sh
 set -eu
 cd "${0%/*}"
-here=$(pwd -P)
-home=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 d=.mercury
-mkdir -p "$d/bin"
+mkdir -p "$d"
+
+if [ "$#" -ne 0 ] && { [ "$#" -ne 3 ] || [ "$1" != ready ]; }; then
+    echo 'usage: build | build ready FOLDER URL' >&2
+    exit 2
+fi
 
 lock=$d/building
 until mkdir "$lock" 2>/dev/null; do
@@ -18,96 +21,14 @@ done
 echo $$ > "$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
-catalogue() {
-    sed -n '/^function catalogue()/,/^}/p' "$1" | grep -o '"[^"]*"' | tr -d '"'
-}
-
-blank() {
-    if [ "$(grep -o 'files\.catalog()' "$1" | wc -l)" -ne 1 ]; then
-        echo "$1 no longer calls files.catalog() once" >&2
-        exit 1
-    fi
-    sed 's/files\.catalog()/""/' "$1" > "$1.blank"
-    mv "$1.blank" "$1"
-}
-
-keep() {
-    rm -rf "$d/quick.next"
-    mkdir "$d/quick.next"
-    cp compiler/*.qk "$d/quick.next/"
-    rm -rf "$d/quick.src"
-    mv "$d/quick.next" "$d/quick.src"
-}
-
-climb() {
-    w=$d/climb.$$
-    rm -rf "$w"
-    mkdir -p "$w/bare/compiler" "$w/hybrid/compiler"
-    cp "$d/quick.src"/*.qk "$w/bare/compiler/"
-    blank "$w/bare/compiler/main.qk"
-    (cd "$w/bare" && "$here/$d/quick" "$here/$w/q0" compiler/*.qk)
-    old=$(catalogue "$d/quick.src/inputs.qk")
-    new=$(catalogue compiler/inputs.qk)
-    for name in $(ls compiler "$d/quick.src" | sed -n 's/\.qk$//p' | sort -u); do
-        if [ "$name" != layout ] && printf '%s\n' "$old" | grep -qx "$name"; then
-            cp "$d/quick.src/$name.qk" "$w/hybrid/compiler/"
-        elif [ -f "compiler/$name.qk" ] && { [ "$name" = layout ] || ! printf '%s\n' "$new" | grep -qx "$name"; }; then
-            cp "compiler/$name.qk" "$w/hybrid/compiler/"
-        fi
-    done
-    blank "$w/hybrid/compiler/main.qk"
-    (cd "$w/hybrid" && "$here/$w/q0" "$here/$w/h1" compiler/*.qk)
-    "$w/h1" "$w/g1" compiler/*.qk
-    "$w/g1" "$w/g2" compiler/*.qk
-    if ! cmp -s "$w/g1" "$w/g2"; then
-        echo 'the compiler built by itself differs from the one that built it' >&2
-        exit 1
-    fi
-    mv "$w/g2" "$d/quick"
-    keep
-    rm -rf "$w"
-}
-
-if [ ! -x "$d/quick" ] || [ ! -d "$d/quick.src" ]; then
-    if [ "$here" != "$home" ] && [ -x "$home/$d/quick" ] && [ -d "$home/$d/quick.src" ]; then
-        cp "$home/$d/quick" "$d/quick"
-        rm -rf "$d/quick.src"
-        cp -R "$home/$d/quick.src" "$d/quick.src"
+quick=$d/quick
+if [ ! -f "$d/quick.src/make.qk" ]; then
+    home=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+    if [ -f "$home/$d/quick.src/make.qk" ]; then
+        quick=$home/$d/quick
     else
         seed/build
-        keep
+        quick=$d/seed/quick
     fi
 fi
-if ! diff -rq "$d/quick.src" compiler > /dev/null; then
-    climb
-fi
-
-sources() {
-    find mercury secure -name '*.qk' | sort
-    ls library/*.qk | grep -v -e '^library/download' -e '^library/models\.qk$'
-    ls compiler/*.qk | grep -v '^compiler/main\.qk$'
-}
-
-if [ "$#" -eq 0 ]; then
-    "$d/quick" "$d/bin/quicksilver" $(sources)
-    echo "$here/$d/bin/quicksilver"
-    exit 0
-fi
-
-if [ "$#" -ne 3 ] || [ "$1" != ready ]; then
-    echo 'usage: build | build ready FOLDER URL' >&2
-    exit 2
-fi
-out=$2/files
-mkdir -p "$out"
-for target in macos-arm64 linux-arm64 linux-x86-64 windows-arm64 windows-x86-64; do
-    end=
-    case $target in windows-*) end=.exe ;; esac
-    "$d/quick" --target "$target" "$out/quicksilver-$target$end" $(sources)
-    cp "$out/quicksilver-$target$end" "$out/mercury-$target$end"
-    "$d/quick" --carry --target "$target" "$out/quick-$target$end" compiler/*.qk
-done
-cp LANGUAGE.md "$out/"
-"$d/quick" "$d/bin/download" library/download.qk library/downloadunix.qk library/downloadwindows.qk secure/shash256.qk
-"$d/bin/download" "$out" "$3" > "$out/install-lines.txt"
-echo "$out"
+"$quick" build "$@"
