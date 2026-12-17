@@ -46,7 +46,7 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
-door function road(id: string): anthropicClient.Road uses files, shell, random, secrets {
+door function road(id: string, seat: string): anthropicClient.Road uses files, shell, random, secrets {
   if (selected == id) {
     return anthropicClient.keyRoad()
   }
@@ -54,7 +54,7 @@ door function road(id: string): anthropicClient.Road uses files, shell, random, 
     return { kind: "claude", session: oauthLifecycle.sessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid() }
   }
   if (id == "openai" && openaiAccounts.subscribed()) {
-    return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(oauthLifecycle.sessionId(), ""), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "" }
+    return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(oauthLifecycle.sessionId(), seat), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "" }
   }
   return anthropicClient.keyRoad()
 }

@@ -182,6 +182,10 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   if (first) {
     out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
+    const cacheKey = r.cacheKey ?? ""
+    if (cacheKey != "") {
+      put(out, ',"prompt_cache_key":', cacheKey)
+    }
   }
   if (r.maxOutput > 0) {
     out.push(',"max_output_tokens":' + String(r.maxOutput))

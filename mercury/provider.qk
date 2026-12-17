@@ -70,7 +70,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return problem("auth", "No request sent.")
     }
   }
-  const road = target.family == "local" || typed != null ? anthropicClient.keyRoad() : signin.road(account)
+  const road = target.family == "local" || typed != null ? anthropicClient.keyRoad() : signin.road(account, request.seat ?? "")
   if (road.kind == "claude") {
     oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(clock.now())
   }
@@ -82,7 +82,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind != "key" && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const claude = road.kind == "claude"
     const why = claude ? oauthLifecycle.handleOAuth401Error(clock.now()) : openaiAccounts.refresh(clock.now())
-    reply = attempt(target, request, show, account, typed, claude ? road : signin.road(account))
+    reply = attempt(target, request, show, account, typed, claude ? road : signin.road(account, request.seat ?? ""))
     fault = reply.fault
     if (fault != null && fault.kind == "auth") {
       const again = claude ? "Sign in to your Claude subscription again: quicksilver login anthropic." : `OpenAI rejected the ChatGPT subscription credential \u{2014} quicksilver login openai signs in to the ChatGPT account again.${why == "" ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."}`
@@ -97,6 +97,21 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     reply.fault = { kind: "auth", message: "Reply received, but sign-in was not saved.", retryMs: -1 }
   }
   return reply
+}
+
+function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {
+  let schemas: string[] = []
+  for (const tool of request.tools) {
+    schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
+  }
+  return cacheDomain.mintCacheDomainKey({
+    providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
+    servedModel: request.model,
+    projectPath: shell.env("PWD") ?? "",
+    behaviorContractDigest: cacheDomain.digest(request.instructions, 16),
+    toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
+    profileId: ""
+  })
 }
 
 door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
@@ -127,7 +142,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       return problem("auth", e.why)
     }
   }
-  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender, road)
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road)
   let newline = false
   while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "")) {
     const batch = driver.within(stream, GLANCE)

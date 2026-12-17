@@ -1,0 +1,18 @@
+const CACHE_DOMAIN_FORMAT_VERSION = 1
+const HEX = "0123456789abcdef"
+
+type CacheDomainInputs = { providerScope: string, servedModel: string, projectPath: string, behaviorContractDigest: string, toolSchemaDigest: string, profileId: string }
+
+function digest(text: string, digits: int): string {
+  const bytes = shash256.digest(text.bytes())
+  let hex = ""
+  for (let i = 0; i * 2 < digits; i += 1) {
+    hex += HEX[bytes[i] >> 4]
+    hex += HEX[bytes[i] & 15]
+  }
+  return hex.slice(0, digits)
+}
+
+function mintCacheDomainKey(i: CacheDomainInputs): string {
+  return `mercury-domain:${digest([`v${CACHE_DOMAIN_FORMAT_VERSION}`, i.providerScope, i.servedModel, digest(i.projectPath, 16), i.behaviorContractDigest, i.toolSchemaDigest, i.profileId].join("\0"), 24)}`
+}
