@@ -8,6 +8,8 @@ type Change = { whole: bool, from: Spot, to: Spot, text: string }
 
 type Message = { bad: bool, method: string, id: string, asked: bool, uri: string, text: string, spot: Spot, changes: Change[], root: string, uris: string[] }
 
+type Verdict = { error: string, lacks: string, claims: bool, found: probe.Found }
+
 type Frame = { body: string | null, rest: string }
 
 type Place = { path: string, line: int, column: int, message: string }
@@ -298,7 +300,7 @@ function summarize(mut s: Server) {
   s.stale = new Map()
 }
 
-function judged(mut s: Server, path: string, ask: probe.Ask): front.Front uses files, clock {
+function judged(mut s: Server, path: string, ask: probe.Ask): Verdict uses files, clock {
   summarize(s)
   if (!arena kept(s.held, s.all, path, s.texts, s.summaries)) {
     hold(s, arena sourceset.closure(s.all, path, s.summaries), "")
@@ -308,15 +310,17 @@ function judged(mut s: Server, path: string, ask: probe.Ask): front.Front uses f
     hold(s, s.held.sources, `${s.held.door}${built.lacks}. `)
     built = arena judge(s.held.tree, s.texts, ask)
   }
-  if (built.error != "" || !built.claims) {
-    return built
+  if (built.error == "" && built.claims) {
+    let t = s.held.tree
+    let named: string[] = []
+    try {
+      inputs.settle(t, named, s.runtime, s.held.pack, false)
+    } catch (e: NotFound | Denied) {
+      t.error = `${e.path}: cannot be read`
+    }
+    built.error = t.error
   }
-  let t = s.held.tree
-  try {
-    return build.settled(t, s.runtime, s.held.pack, built)
-  } catch (e: NotFound | Denied) {
-    return built
-  }
+  return built
 }
 
 function hold(mut s: Server, sources: string[], door: string) uses files {
@@ -356,10 +360,11 @@ function kept(held: Held, all: string[], path: string, texts: Map<string, string
   return held.tree.error == ""
 }
 
-function judge(tree: schema.Tree, texts: Map<string, string>, ask: probe.Ask): front.Front uses clock {
+function judge(tree: schema.Tree, texts: Map<string, string>, ask: probe.Ask): Verdict uses clock {
+  const nothing: probe.Found = { path: "", at: -1, shown: "" }
   let t = tree
   if (t.error != "") {
-    return { program: { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }, error: t.error, lacks: "", claims: false, meter: times.start(false), doors: [] }
+    return { error: t.error, lacks: "", claims: false, found: nothing }
   }
   for (let i = 0; i < t.files.length; i += 1) {
     if (t.files[i].supplied) {
@@ -370,7 +375,8 @@ function judge(tree: schema.Tree, texts: Map<string, string>, ask: probe.Ask): f
     }
   }
   t.whole = ask.path != ""
-  return front.examine(t, true, false, times.start(false), ask)
+  const built = front.examine(t, true, false, times.start(false), ask)
+  return { error: built.error, lacks: built.lacks, claims: built.claims, found: built.found ?? nothing }
 }
 
 function check(mut s: Server, path: string) uses files, screen, clock {
@@ -393,8 +399,7 @@ function check(mut s: Server, path: string) uses files, screen, clock {
 }
 
 function look(mut s: Server, path: string, at: int): probe.Found uses files, clock {
-  const nothing: probe.Found = { path: "", at: -1, shown: "" }
-  return judged(s, path, { path, at }).found ?? nothing
+  return judged(s, path, { path, at }).found
 }
 
 function publish(s: Server, path: string, diagnostics: string) uses screen {
