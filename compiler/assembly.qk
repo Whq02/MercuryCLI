@@ -122,7 +122,7 @@ function link(mut a: schema.Code, target: schema.Target) {
   const data = a.data
   bytebuf.run(a, data)
   for (const text of a.texts) {
-    for (const word of [0, 0, 1, 0, text.length, 0]) {
+    for (const word of [0, 0, layout.STATIC & 0xffffffff, layout.STATIC >> 32 & 0xffffffff, text.length, 0]) {
       a.words.push(word)
     }
     bytebuf.words(a, text)
