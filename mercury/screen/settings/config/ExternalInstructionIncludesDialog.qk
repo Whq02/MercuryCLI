@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function ExternalInstructionIncludesDialog() fails NotYet {
+  fail NotYet { asked: "the External-includes approval row of /config and its dialog: they wait for instruction files that include files outside the project" }
+}

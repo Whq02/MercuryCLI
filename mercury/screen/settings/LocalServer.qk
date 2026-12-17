@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function localServerConfigItems() fails NotYet {
+  fail NotYet { asked: "the local server rows of /config (Local server, Loaded models, Runner, Launch form, Loaded models at once, Parallel requests per model, Keep an idle model loaded, Default context length, Apply to the server): they wait for the local server's knobs and their apply dialog" }
+}

@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function Jev() fails NotYet {
+  fail NotYet { asked: "the JEV settings view and the JEV row of /config: they wait for JEV, the second-opinion road (models/jev)" }
+}

@@ -65,6 +65,7 @@ function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: 
 function configViewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   const tokens = kit.tokens
   let items: configItems.SettingsItem[] = []
+  items.push({ ...configItems.item("reducedMotion", "Reduced motion", "", "boolean", configItems.boolValue(configItems.isTrue(kit.config, ["view", "reducedMotion"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "reducedMotion"]) })
   const shown = !configItems.isFalse(kit.config, ["view", "accountIdentity"])
   items.push({ ...configItems.item("accountIdentity", "Account identity", "account identity email address username key tail hide hidden shown recording privacy", "boolean", color.paint(shown ? "shown" : "hidden", shown ? tokens.success : tokens.textSecondary)), setByYou: configItems.isSet(kit.config, ["view", "accountIdentity"]), warning: "Hide addresses, usernames and key tails for recording. Logins still show them." })
   items.push({ ...configItems.item("zen", "Zen mode \u{2014} rails hidden", "zen mode rails hidden lanes vitals full width chat", "boolean", configItems.boolValue(configItems.isTrue(kit.config, ["view", "zen"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "zen"]), warning: "Hide the side rails for full-width chat. /zen also toggles this." })
@@ -73,6 +74,11 @@ function configViewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
 
 function changeView(id: string, mut s: Config.ConfigState): bool {
   switch (id) {
+    case "reducedMotion":
+      const reduce = !configItems.isTrue(s.config, ["view", "reducedMotion"])
+      useConfigWrites.writeSource(s, "userSettings", ["view", "reducedMotion"], reduce ? true : null)
+      useConfigWrites.recordToggle(s, "reducedMotion", `set reduced motion to ${reduce ? "on" : "off"}`)
+      return true
     case "accountIdentity":
       const show = configItems.isFalse(s.config, ["view", "accountIdentity"])
       useConfigWrites.writeSource(s, "userSettings", ["view", "accountIdentity"], show ? null : false)

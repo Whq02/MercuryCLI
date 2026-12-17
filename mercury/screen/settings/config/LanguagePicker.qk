@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function LanguagePicker() fails NotYet {
+  fail NotYet { asked: "the Language row of /config and its picker: they wait for voice.language to be read where Mercury answers and speaks" }
+}

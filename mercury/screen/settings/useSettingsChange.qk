@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function useSettingsChange() fails NotYet {
+  fail NotYet { asked: "a settings change detector that tells a view when settings.json changes under it" }
+}

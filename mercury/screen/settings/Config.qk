@@ -28,7 +28,7 @@ type ConfigState = {
   geometry: settingsPopup.SettingsPopupGeometry
 }
 
-type Pressed = { close: bool, order: bool, verbose: bool }
+type Pressed = { close: bool, order: bool, verbose: bool, reduced: bool }
 
 type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool }
 
@@ -130,18 +130,18 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
   useConfigKeys.useConfigKeys(s, key, shown, geometry, kit, outside, now)
 }
 
-door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, outside: bool, now: int): Pressed {
+door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, reduced: bool, outside: bool, now: int): Pressed {
   if (view == null) {
-    return { close: true, order: false, verbose }
+    return { close: true, order: false, verbose, reduced }
   }
   view.verbose = verbose
   keyed(view, key, geometry, outside, now)
-  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
 }
 
-door function clickedRow(index: int, verbose: bool, now: int): Pressed {
+door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pressed {
   if (view == null) {
-    return { close: true, order: false, verbose }
+    return { close: true, order: false, verbose, reduced }
   }
   view.verbose = verbose
   const geometry = view.geometry
@@ -156,12 +156,12 @@ door function clickedRow(index: int, verbose: bool, now: int): Pressed {
       useConfigList.moveTo(view, shown, index, geometry)
     }
   }
-  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
 }
 
 door function clickedOption(index: int): Pressed {
   if (view == null || view.subMenu != "theme") {
-    return { close: false, order: false, verbose: false }
+    return { close: false, order: false, verbose: false, reduced: false }
   }
   const options = ConfigViews.themeOptions()
   if (index >= 0 && index < options.length) {
@@ -169,7 +169,7 @@ door function clickedOption(index: int): Pressed {
     useMercuryTokens.chooseTheme(options[index])
     view.writes.push({ path: ["theme"], value: options[index], prune: false })
   }
-  return { close: false, order: view.writes.length > 0, verbose: view.verbose }
+  return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
 }
 
 door function ripe(now: int): bool {
@@ -207,8 +207,9 @@ door function abandoned(): Drained {
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
-  const done = pressed(key, geometry, state.messages.expanded, outside, state.now)
+  const done = pressed(key, geometry, state.messages.expanded, state.motion.reducedMotion, outside, state.now)
   state.messages.expanded = done.verbose
+  state.motion = { ...state.motion, reducedMotion: done.reduced }
   if (done.order) {
     state.order = ORDER
   }
@@ -221,9 +222,10 @@ function clicked(mut state: AppStateStore.AppState, rest: string) {
     return
   }
   const index = parseInt(words[1]) ?? -1
-  const done = words[0] == "sub" ? clickedOption(index) : clickedRow(index, state.messages.expanded, state.now)
+  const done = words[0] == "sub" ? clickedOption(index) : clickedRow(index, state.messages.expanded, state.motion.reducedMotion, state.now)
   if (words[0] != "sub") {
     state.messages.expanded = done.verbose
+    state.motion = { ...state.motion, reducedMotion: done.reduced }
   }
   if (done.order) {
     state.order = ORDER

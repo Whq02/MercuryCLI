@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function useMediaConfig() fails NotYet {
+  fail NotYet { asked: "the media rows of /config (Local media, Media folder, Default image model, Default video model) and their pickers: they wait for local media generation" }
+}
