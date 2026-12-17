@@ -1,6 +1,8 @@
 type State = { selected: int, navigated: bool, dismissedFor: string | null }
 
-type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string }
+type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string, files: fileSuggestions.SuggestionItem[] }
+
+type Replaced = { text: string, at: int }
 
 type Accepted = { text: string, submit: bool }
 
@@ -8,11 +10,46 @@ function start(): State {
   return { selected: 0, navigated: false, dismissedFor: null }
 }
 
-function shown(state: State, input: string, cursor: int, mode: textInput.InputMode): Shown {
+function nothing(): Shown {
+  return { suggestions: [], argumentHint: "", files: [] }
+}
+
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string): Shown {
   if (state.dismissedFor == input) {
-    return { suggestions: [], argumentHint: "" }
+    return nothing()
   }
-  return typeaheadLadder.ladderCommands(input, cursor, mode, commands.builtinCommands())
+  if (typeaheadLadder.handlesCommands(input, cursor, mode)) {
+    return typeaheadLadder.ladderCommands(input, cursor, mode, commands.builtinCommands())
+  }
+  return { ...nothing(), files: typeaheadLadder.ladderPaths(input, cursor, mode, windows, home) }
+}
+
+function findLongestCommonPrefix(suggestions: fileSuggestions.SuggestionItem[]): string {
+  if (suggestions.length == 0) {
+    return ""
+  }
+  let prefix = suggestions[0].displayText
+  for (let i = 1; i < suggestions.length && prefix != ""; i += 1) {
+    const text = suggestions[i].displayText
+    let j = 0
+    while (j < min(prefix.length, text.length) && prefix.charCodeAt(j) == text.charCodeAt(j)) {
+      j += 1
+    }
+    prefix = prefix.slice(0, j)
+  }
+  return prefix
+}
+
+function acceptFile(input: string, cursor: int, list: fileSuggestions.SuggestionItem[], suggestion: fileSuggestions.SuggestionItem, mode: textInput.InputMode, viaEnter: bool): Replaced | null {
+  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
+  if (token == null) {
+    return null
+  }
+  const commonPrefix = findLongestCommonPrefix(list)
+  const whole = viaEnter || commonPrefix.length <= typeaheadTokens.extractSearchToken(token).length || list.length <= 1
+  const text = whole ? suggestion.displayText : commonPrefix
+  const value = typeaheadTokens.formatReplacementValue(text, mode, token.token.startsWith("@"), text.includes(" "), token.isQuoted, whole)
+  return { text: input.slice(0, token.startPos) + value + input.slice(token.startPos + token.token.length), at: token.startPos + value.length }
 }
 
 function moveSelection(state: State, count: int, delta: int): State {

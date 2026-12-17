@@ -48,3 +48,16 @@ function truncate(str: string, maxWidth: int, singleLine: bool): string {
   const line = str.slice(0, newline)
   return wrap.width(line) + 1 > maxWidth ? glyphs.truncateToWidth(line, maxWidth) : line + "\u{2026}"
 }
+
+function truncatePathMiddle(path: string, maxLength: int): string {
+  if (wrap.width(path) <= maxLength) {
+    return path
+  }
+  if (maxLength < 5) {
+    return glyphs.truncateToWidth(path, maxLength)
+  }
+  const split = max(0, max(path.lastIndexOf("/"), path.lastIndexOf("\\")))
+  const name = path.slice(split)
+  const room = maxLength - 1 - wrap.width(name)
+  return room <= 0 ? truncateStartToWidth(path, maxLength) : wrap.clip(path.slice(0, split), room, "") + "\u{2026}" + name
+}

@@ -42,3 +42,34 @@ function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSugges
   }
   return rows
 }
+
+function UnifiedRow(item: fileSuggestions.SuggestionItem, columns: int, selected: bool, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme): string {
+  const quiet = { ...style.plain(), dim: true }
+  const display = truncate.truncatePathMiddle(item.displayText, max(8, columns - 2 - 4 - 3 - (item.description == "" ? 0 : 20)))
+  const collapsed = item.description.split("\n").join(" ").trim()
+  const description = collapsed == "" ? "" : style.paint(` \u{2013} ${glyphs.truncateToWidth(collapsed, max(0, columns - 2 - glyphs.displayWidth(display) - 3 - 4))}`, quiet)
+  const text = `${glyphs.GLYPH.read} ${display}`
+  if (!selected) {
+    return style.paint(text, quiet) + description
+  }
+  return style.paint(text + description, { ...color.ink(theme.suggestion), bg: { kind: "rgb", value: tokens.selectionBand } })
+}
+
+function UnifiedSuggestions(suggestions: fileSuggestions.SuggestionItem[], selected: int, columns: int): string[] {
+  if (suggestions.length == 0) {
+    return []
+  }
+  const tokens = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const hasOverflow = suggestions.length > OVERLAY_MAX_ITEMS
+  const visibleCount = hasOverflow ? OVERLAY_MAX_ITEMS - 1 : OVERLAY_MAX_ITEMS
+  const start = max(0, min(max(0, selected) - visibleCount / 2, max(0, suggestions.length - visibleCount)))
+  let rows: string[] = []
+  for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
+    rows.push(click.zone(" \u{258f}" + UnifiedRow(suggestions[i], columns, i == selected, tokens, theme), `suggest ${i}`))
+  }
+  if (hasOverflow) {
+    rows.push(style.paint(`   ${min(max(1, selected + 1), suggestions.length)} of ${suggestions.length}`, { ...style.plain(), dim: true }))
+  }
+  return rows
+}

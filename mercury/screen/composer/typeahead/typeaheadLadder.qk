@@ -7,12 +7,28 @@ function progressiveHintOf(command: commands.Command | null, input: string, name
 
 function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[]): useTypeahead.Shown {
   if (mode != "prompt" || !input.startsWith("/") || cursor <= 0 || commandSuggestions.hasCommandArgs(input)) {
-    return { suggestions: [], argumentHint: "" }
+    return useTypeahead.nothing()
   }
   const spaceIndex = input.indexOf(" ")
   if (spaceIndex != -1) {
     const name = input.slice(1, spaceIndex)
-    return { suggestions: [], argumentHint: progressiveHintOf(list.find(command => command.name == name), input, name) }
+    return { ...useTypeahead.nothing(), argumentHint: progressiveHintOf(list.find(command => command.name == name), input, name) }
   }
-  return { suggestions: commandSuggestions.generateCommandSuggestions(input, list), argumentHint: "" }
+  return { ...useTypeahead.nothing(), suggestions: commandSuggestions.generateCommandSuggestions(input, list) }
+}
+
+function handlesCommands(input: string, cursor: int, mode: textInput.InputMode): bool {
+  return mode == "prompt" && input.startsWith("/") && cursor > 0 && !commandSuggestions.hasCommandArgs(input)
+}
+
+function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string): fileSuggestions.SuggestionItem[] {
+  if (mode == "bash") {
+    return []
+  }
+  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
+  if (token == null || !token.token.startsWith("@")) {
+    return []
+  }
+  const search = typeaheadTokens.extractSearchToken(token)
+  return pathCompletion.isPathLikeToken(search) ? [] : unifiedSuggestions.generateUnifiedSuggestions(search, false, windows, home)
 }

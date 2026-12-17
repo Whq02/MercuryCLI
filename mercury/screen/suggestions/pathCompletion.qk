@@ -1,0 +1,6 @@
+function isPathLikeToken(token: string): bool {
+  if (token == "") {
+    return false
+  }
+  return token == "~" || token == "." || token == ".." || token.startsWith("/") || token.startsWith("./") || token.startsWith(".\\") || token.startsWith("../") || token.startsWith("..\\") || token.startsWith("~/") || token.startsWith("~\\")
+}

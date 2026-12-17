@@ -21,11 +21,24 @@ function create(): Composer {
   return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
-function suggested(c: Composer): useTypeahead.Shown {
+function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
   if (c.input.history.at < c.input.history.entries.length) {
-    return { suggestions: [], argumentHint: "" }
+    return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home)
+}
+
+function completed(c: Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): Composer {
+  const replaced = useTypeahead.acceptFile(c.input.text, c.input.at, files, files[index], c.mode, viaEnter)
+  if (replaced == null) {
+    return { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } }
+  }
+  return { ...c, input: { ...c.input, text: replaced.text, at: replaced.at, goal: -1 }, typeahead: useTypeahead.start() }
+}
+
+function suggestionPicked(c: Composer, index: int, facts: Facts): Composer {
+  const files = suggested(c, facts).files
+  return index < 0 || index >= files.length ? c : completed(c, files, index, true)
 }
 
 function view(c: Composer, facts: Facts, width: int, height: int): View {
@@ -34,9 +47,9 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
   if (surface != null) {
     return { rows: [...lead, ...surface.rows], row: lead.length + surface.row, column: surface.column, overlay: [], raised: { top: lead.length, rows: surface.rows.length } }
   }
-  const shown = suggested(c)
+  const shown = suggested(c, facts)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
-  const overlay = ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
+  const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
   return { rows: [...lead, ...body.rows], row: covered(c) ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
 
@@ -119,7 +132,7 @@ function acted(c: Composer, action: string): Pressed {
 }
 
 function emptyPlainPrompt(c: Composer): bool {
-  return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help && suggested(c).suggestions.length == 0
+  return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help
 }
 
 function hovered(c: Composer, line: string): Composer {
@@ -216,19 +229,21 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
     return edited(ranged.composer)
   }
   c = ranged.composer
-  const suggestions = suggested(c).suggestions
-  if (suggestions.length > 0) {
+  const listed = suggested(c, facts)
+  const suggestions = listed.suggestions
+  const count = max(suggestions.length, listed.files.length)
+  if (count > 0) {
     if (key.name == "escape") {
       return edited({ ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } })
     }
     if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
-      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, suggestions.length, -1) })
+      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, -1) })
     }
     if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
-      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, suggestions.length, 1) })
+      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, 1) })
     }
     if ((key.name == "tab" && !key.shift) || (key.name == "enter" && !key.shift && !key.alt)) {
-      return accept(c, suggestions, key.name == "enter")
+      return suggestions.length > 0 ? accept(c, suggestions, key.name == "enter") : edited(completed(c, listed.files, useTypeahead.selectedOf(c.typeahead, count), key.name == "enter"))
     }
   }
   if (key.name == "escape") {

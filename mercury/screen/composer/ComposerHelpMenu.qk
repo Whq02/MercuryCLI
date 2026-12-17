@@ -15,7 +15,7 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
   const paletteShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+x p", system))
   const fileOpenShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:fileOpen", "Global", "ctrl+x f", system))
   const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
-  const groupPrefixes = ["! for shell mode", "/ for commands"]
+  const groupPrefixes = ["! for shell mode", "/ for commands", "@ for file paths"]
   const groupChat = ["double tap esc to clear input", composerConfig.getNewlineInstructions()]
   const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${modelPickerShortcut} to switch model`]
   const need3 = (fixedWidth ? 24 : widest(groupPrefixes)) + gap + (fixedWidth ? 35 : widest(groupChat)) + gap + widest(groupGlobal)

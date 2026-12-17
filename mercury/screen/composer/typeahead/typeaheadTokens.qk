@@ -1,0 +1,65 @@
+type Token = { token: string, startPos: int, isQuoted: bool }
+
+function blank(text: string, at: int): bool {
+  const c = text.charCodeAt(at)
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function tokenEnd(text: string, from: int): int {
+  let end = from
+  while (end < text.length && !blank(text, end)) {
+    end += 1
+  }
+  return end
+}
+
+function extractCompletionToken(text: string, cursorPos: int, includeAtSymbol: bool): Token | null {
+  if (text == "") {
+    return null
+  }
+  const clamped = max(0, min(cursorPos, text.length))
+  if (includeAtSymbol) {
+    let quoteStart = -1
+    for (let i = clamped - 1; i >= 0 && quoteStart < 0 && text.charCodeAt(i) != 10; i -= 1) {
+      if (text.slice(i, i + 2) == "@\"") {
+        quoteStart = i
+      }
+    }
+    if (quoteStart >= 0) {
+      const closeQuote = text.indexOf("\"", quoteStart + 2)
+      const endPos = closeQuote < 0 ? text.length : closeQuote + 1
+      if (endPos >= clamped) {
+        return { token: text.slice(quoteStart, endPos), startPos: quoteStart, isQuoted: true }
+      }
+    }
+    const lastAt = text.slice(0, clamped).lastIndexOf("@")
+    if (lastAt >= 0 && (lastAt == 0 || blank(text, lastAt - 1)) && tokenEnd(text, lastAt) >= clamped) {
+      return { token: text.slice(lastAt, tokenEnd(text, clamped)), startPos: lastAt, isQuoted: false }
+    }
+  }
+  let start = clamped
+  while (start > 0 && !blank(text, start - 1)) {
+    start -= 1
+  }
+  const end = tokenEnd(text, clamped)
+  return start == end ? null : { token: text.slice(start, end), startPos: start, isQuoted: false }
+}
+
+function extractSearchToken(t: Token): string {
+  if (!t.isQuoted) {
+    return t.token.startsWith("@") ? t.token.slice(1) : t.token
+  }
+  let inner = t.token.startsWith("@") ? t.token.slice(1) : t.token
+  if (inner.startsWith("\"")) {
+    inner = inner.slice(1)
+  }
+  return inner.endsWith("\"") ? inner.slice(0, inner.length - 1) : inner
+}
+
+function formatReplacementValue(displayText: string, mode: textInput.InputMode, hasAtPrefix: bool, needsQuotes: bool, isQuoted: bool, isComplete: bool): string {
+  const space = isComplete ? " " : ""
+  if (needsQuotes || isQuoted) {
+    return `${mode == "bash" ? "" : "@"}"${displayText}"${space}`
+  }
+  return `${hasAtPrefix ? "@" : ""}${displayText}${space}`
+}

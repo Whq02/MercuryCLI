@@ -208,6 +208,8 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       const taken = composer.tapped(state.composer, parseInt(rest) ?? -1, frame.facts(state))
       state.composer = taken.composer
       return taken.act == "submit" ? taken.text : null
+    case "suggest":
+      state.composer = composer.suggestionPicked(state.composer, parseInt(rest) ?? -1, frame.facts(state))
     case "dismiss":
       state.composer = composer.dismissed(state.composer)
     case "help", "helptab":

@@ -1,0 +1,8 @@
+const RESULT_CAP = 15
+
+function generateUnifiedSuggestions(query: string, showOnEmpty: bool, windows: bool, home: string): fileSuggestions.SuggestionItem[] {
+  if (query == "" && !showOnEmpty) {
+    return []
+  }
+  return fileSuggestions.generateFileSuggestions(query, showOnEmpty, windows, home).slice(0, RESULT_CAP)
+}
