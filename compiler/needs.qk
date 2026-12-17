@@ -336,7 +336,7 @@ function cover(t: schema.Tree, mut b: schema.Table, fn: int, id: int, failure: s
 
 function remedy(t: schema.Tree, fn: int, clause: string, word: string): string {
   if (t.nodes[fn].tag == tag.ARROW) {
-    return `give the arrow a function type with ${clause} ${word}`
+    return t.nodes[fn].text == "" ? `give the arrow a function type with ${clause} ${word}` : `put ${t.nodes[fn].text} where the function type has ${clause} ${word}`
   }
   const listed = clause == "uses" ? t.nodes[t.nodes[fn].kids[2]].kids.length : t.nodes[fn].kids.length - 4
   if (listed == 0) {

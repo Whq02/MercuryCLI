@@ -115,6 +115,7 @@ function reference(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope,
   const made = ast.add(t, tag.ARROW, "", tok, [ast.add(t, tag.PARAMS, "", tok, params), ast.add(t, tag.CALL, "", tok, args)])
   bindings.note(t, b)
   t.nodes[id] = t.nodes[made]
+  t.nodes[id].text = whole
   t.arrows[t.arrows.length - 1] = id
   const start = needs.begin(b, id)
   check(t, b, s, id, sig.params, sig.result)
