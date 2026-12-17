@@ -17,6 +17,8 @@ type Cell = { kind: int, n: int, k: int }
 type Stack = { cells: Cell[], used: int, clears: bool, live: bool, depths: int[], before: int[], stubs: string[], slows: int[], jumps: int[], targets: int[], marks: int[], hops: int[], lands: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+  const start = a.size + a.stage.length
+  dwarf.step(a, dwarf.UNDEFINED, 16, 0)
   out(a, 0x1f0e48348e58948)
   if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
@@ -42,6 +44,7 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   x64call.direct(a, "main.main")
   out(a, 0x150)
   x64call.direct(a, "rt_os.leave")
+  dwarf.routine(a, "start", start, 0, 0)
   let specs: string[] = []
   for (const f of program.functions) {
     piece(a, f, target, specs)
@@ -110,8 +113,11 @@ function through(mut a: schema.Code, slot: int, missing: int, test: int) {
 function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut specs: string[]) {
   const start = (a.size + a.stage.length)
   const patches = a.patches.length
+  const rows = a.rows.length
+  const steps = a.steps.length
   const s = body(a, f, target)
-  x64jump.shorten(a, s, start, patches)
+  x64jump.shorten(a, s, start, patches, rows, steps)
+  dwarf.routine(a, f.name, start, rows, steps)
   for (const spec of s.stubs) {
     specs.push(spec)
   }
@@ -123,6 +129,13 @@ function body(mut a: schema.Code, f: schema.Piece, target: schema.Target): Stack
     s.depths.push(-1)
   }
   assembly.enter(a, f.name, f.labels)
+  if (a.debug) {
+    out(a, 0x155)
+    dwarf.step(a, dwarf.CFA, 7, 16)
+    dwarf.step(a, dwarf.SAVED, 6, 16)
+    out(a, 0x1e58948)
+    dwarf.step(a, dwarf.REGISTER, 6, 0)
+  }
   stack(a, 8 * (f.argc - f.slots))
   a.depth = 0
   let i = 0
@@ -188,7 +201,7 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       address(a, s, assembly.named(a, text))
     case opcode.ADDR:
       const r = fresh(a, s)
-      form(a, 0x18d, r, slot(f, n))
+      form(a, 0x18d, r, slot(a, f, n))
       hold(s, r)
     case opcode.READ:
       if (n != 0) {
@@ -250,6 +263,8 @@ function step(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int, target:
       release(s, flagged)
     case opcode.CHECK:
       check(a, s, f, n)
+    case opcode.LINE:
+      dwarf.row(a, f, word)
     default:
       wrong(a, `x64: unknown op ${word & 127}`)
   }
@@ -303,7 +318,7 @@ function intrinsic(mut a: schema.Code, mut s: Stack, n: int, text: string, targe
 
 function local(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
   const n = f.ops[i] >> 32
-  const at = slot(f, n)
+  const at = slot(a, f, n)
   if (i + 3 < f.ops.length && (f.ops[i + 2] & 127) == opcode.BINARY && (f.ops[i + 3] & 127) == opcode.SAVE && f.ops[i + 3] >> 32 == n) {
     const next = f.ops[i + 1] & 127
     const m = ilist.value(f, f.ops[i + 1])
@@ -312,7 +327,7 @@ function local(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
     if (next == opcode.CONST && (digit > 8 || simple && wide(m)) || next == opcode.LOAD && simple) {
       detach(a, s, true, n)
       if (next == opcode.LOAD) {
-        fill(a, R11, slot(f, m))
+        fill(a, R11, slot(a, f, m))
       }
       operate(a, digit, at, next == opcode.LOAD ? cell(REG, R11) : cell(IMM, m))
       return 4
@@ -328,7 +343,7 @@ function save(mut a: schema.Code, mut s: Stack, f: schema.Piece, i: int): int {
   detach(a, s, true, n)
   const v = settle(a, s, c)
   if (v.kind != SLOT || v.n != n) {
-    store(a, v, slot(f, n), false)
+    store(a, v, slot(a, f, n), false)
   }
   if (mine(v) && i + 1 < f.ops.length && (f.ops[i + 1] & 127) == opcode.LOAD && f.ops[i + 1] >> 32 == n) {
     hold(s, v.n)
@@ -635,7 +650,13 @@ function leave(mut a: schema.Code, mut s: Stack, f: schema.Piece, r: int) {
 }
 
 function exit(mut a: schema.Code, f: schema.Piece) {
+  dwarf.step(a, dwarf.REMEMBER, 0, 0)
   stack(a, a.depth + 8 * (f.slots - f.argc))
+  if (a.debug) {
+    out(a, 0x15d)
+    dwarf.step(a, dwarf.CFA, 7, 8)
+    dwarf.step(a, dwarf.RESTORE, 6, 0)
+  }
   if (f.argc > 8191) {
     out(a, 0x15b41)
     stack(a, 8 * f.argc)
@@ -643,6 +664,7 @@ function exit(mut a: schema.Code, f: schema.Piece) {
   } else {
     out(a, f.argc > 0 ? 0x10000c2 + (8 * f.argc << 8) : 0x1c3)
   }
+  dwarf.step(a, dwarf.RECALL, 0, 0)
 }
 
 function check(mut a: schema.Code, mut s: Stack, f: schema.Piece, handler: int) {
@@ -851,8 +873,8 @@ function stack(mut a: schema.Code, delta: int) {
   }
 }
 
-function slot(f: schema.Piece, n: int): Cell {
-  return { kind: SLOT, n: n, k: n < f.argc ? 8 * (f.slots - n) : 8 * (f.slots - n - 1) }
+function slot(a: schema.Code, f: schema.Piece, n: int): Cell {
+  return { kind: SLOT, n: n, k: n < f.argc ? 8 * (f.slots - n) + (a.debug ? 8 : 0) : 8 * (f.slots - n - 1) }
 }
 
 function imm(mut a: schema.Code, value: int, size: int) {

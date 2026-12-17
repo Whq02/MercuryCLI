@@ -1,0 +1,291 @@
+const CFA = 1
+const REGISTER = 2
+const SAVED = 3
+const REMEMBER = 4
+const RESTORE = 5
+const RECALL = 6
+const UNDEFINED = 7
+
+type Section = { name: string, bytes: int[] }
+
+function index(mut t: schema.Tree) {
+  let all: int[][] = []
+  for (const file of t.files) {
+    let starts: int[] = []
+    let at = file.supplied ? 0 : -1
+    while (at >= 0) {
+      starts.push(at)
+      const next = file.text.indexOf("\n", at)
+      at = next < 0 ? -1 : next + 1
+    }
+    all.push(starts)
+  }
+  t.lines = all
+}
+
+function mark(t: schema.Tree, mut p: schema.Piece, site: int) {
+  if (site < 0) {
+    return
+  }
+  const file = syntax.unit(t, site)
+  if (file >= t.lines.length || t.lines[file].length == 0) {
+    return
+  }
+  const starts = t.lines[file]
+  const at = (site >> 3) - t.starts[file]
+  let lo = 0
+  let hi = starts.length
+  while (hi > lo + 1) {
+    const mid = (lo + hi) >> 1
+    if (starts[mid] <= at) {
+      lo = mid
+    } else {
+      hi = mid
+    }
+  }
+  ilist.op(p, opcode.LINE, lo + 1, t.files[file].path)
+}
+
+function row(mut a: schema.Code, p: schema.Piece, word: int) {
+  const path = ilist.text(p, word)
+  const known = a.places.get(path)
+  let file = a.sources.length
+  if (known == null) {
+    a.places.set(path, file)
+    a.sources.push(path)
+  } else {
+    file = known
+  }
+  a.rows.push(a.size + a.stage.length)
+  a.rows.push(file)
+  a.rows.push(ilist.value(p, word))
+}
+
+function step(mut a: schema.Code, kind: int, register: int, amount: int) {
+  if (a.debug) {
+    for (const v of [a.size + a.stage.length, kind, register, amount]) {
+      a.steps.push(v)
+    }
+  }
+}
+
+function routine(mut a: schema.Code, name: string, start: int, first: int, opened: int) {
+  if (a.debug) {
+    a.routines.push({ name: name, start: start, end: a.size + a.stage.length, first: first, last: a.rows.length, opened: opened, closed: a.steps.length })
+  }
+}
+
+function sections(a: schema.Code, base: int, chip: string): Section[] {
+  let low = -1
+  let high = 0
+  let unit = ""
+  for (const r of a.routines) {
+    low = low < 0 || r.start < low ? r.start : low
+    high = r.end > high ? r.end : high
+    if (r.last > r.first && (unit == "" || r.name == "main.main")) {
+      unit = a.sources[a.rows[r.first + 1]]
+    }
+  }
+  let abbrev: int[] = []
+  for (const v of [1, 0x11, 1, 0x25, 0x08, 0x13, 0x05, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0, 0]) { abbrev.push(v) }
+  for (const v of [2, 0x2e, 0, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0x3f, 0x19, 0, 0]) { abbrev.push(v) }
+  for (const v of [3, 0x2e, 0, 0x03, 0x08, 0x11, 0x01, 0x12, 0x06, 0x3a, 0x0f, 0x3b, 0x0f, 0x3f, 0x19, 0, 0, 0]) { abbrev.push(v) }
+  let info: int[] = []
+  bytebuf.u32(info, 0)
+  bytebuf.u16(info, 4)
+  bytebuf.u32(info, 0)
+  info.push(8)
+  info.push(1)
+  string(info, "quick")
+  bytebuf.u16(info, 0x0c)
+  string(info, unit)
+  bytebuf.u32(info, 0)
+  bytebuf.u64(info, base + (low < 0 ? 0 : low))
+  bytebuf.u64(info, low < 0 ? 0 : high - low)
+  for (const r of a.routines) {
+    info.push(r.last > r.first ? 3 : 2)
+    string(info, r.name)
+    bytebuf.u64(info, base + r.start)
+    bytebuf.u32(info, r.end - r.start)
+    if (r.last > r.first) {
+      uleb(info, a.rows[r.first + 1] + 1)
+      uleb(info, a.rows[r.first + 2])
+    }
+  }
+  info.push(0)
+  bytebuf.put32(info, 0, info.length - 4)
+  let line: int[] = []
+  bytebuf.u32(line, 0)
+  bytebuf.u16(line, 4)
+  bytebuf.u32(line, 0)
+  for (const v of [1, 1, 1, 0xfb, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0]) { line.push(v) }
+  for (const path of a.sources) {
+    string(line, path)
+    for (const v of [0, 0, 0]) { line.push(v) }
+  }
+  line.push(0)
+  bytebuf.put32(line, 6, line.length - 10)
+  for (const r of a.routines) {
+    if (r.last > r.first) {
+      sequence(line, a, r, base)
+    }
+  }
+  bytebuf.put32(line, 0, line.length - 4)
+  return [{ name: "debug_abbrev", bytes: abbrev }, { name: "debug_info", bytes: info }, { name: "debug_line", bytes: line }, { name: "debug_frame", bytes: frames(a, base, chip == "arm64") }]
+}
+
+function frames(a: schema.Code, base: int, arm: bool): int[] {
+  let out: int[] = []
+  bytebuf.u32(out, 0)
+  bytebuf.u32(out, 0xffffffff)
+  for (const v of [1, 0, 1, 0x78, arm ? 30 : 16, 0x0c, arm ? 31 : 7, arm ? 0 : 8]) { out.push(v) }
+  if (!arm) {
+    out.push(0x90)
+    out.push(1)
+  }
+  close(out, 0)
+  for (const r of a.routines) {
+    const head = out.length
+    bytebuf.u32(out, 0)
+    bytebuf.u32(out, 0)
+    bytebuf.u64(out, base + r.start)
+    bytebuf.u64(out, r.end - r.start)
+    let pc = r.start
+    for (let k = r.opened; k < r.closed; k += 4) {
+      advance(out, a.steps[k] - pc)
+      pc = a.steps[k]
+      instruction(out, a.steps[k + 1], a.steps[k + 2], a.steps[k + 3])
+    }
+    close(out, head)
+  }
+  return out
+}
+
+function close(mut out: int[], head: int) {
+  while ((out.length - head) % 8 != 0) {
+    out.push(0)
+  }
+  bytebuf.put32(out, head, out.length - head - 4)
+}
+
+function advance(mut out: int[], delta: int) {
+  if (delta == 0) {
+    return
+  }
+  if (delta < 64) {
+    out.push(0x40 | delta)
+  } else if (delta < 256) {
+    out.push(2)
+    out.push(delta)
+  } else if (delta < 65536) {
+    out.push(3)
+    bytebuf.u16(out, delta)
+  } else {
+    out.push(4)
+    bytebuf.u32(out, delta)
+  }
+}
+
+function instruction(mut out: int[], kind: int, register: int, amount: int) {
+  switch (kind) {
+    case CFA:
+      out.push(amount < 0 ? 0x12 : 0x0c)
+      uleb(out, register)
+      if (amount < 0) {
+        sleb(out, amount / -8)
+      } else {
+        uleb(out, amount)
+      }
+    case REGISTER:
+      out.push(0x0d)
+      uleb(out, register)
+    case SAVED:
+      out.push(0x80 | register)
+      uleb(out, amount / 8)
+    case REMEMBER:
+      out.push(0x0a)
+    case RESTORE:
+      out.push(0xc0 | register)
+    case RECALL:
+      out.push(0x0b)
+    case UNDEFINED:
+      out.push(0x07)
+      uleb(out, register)
+  }
+}
+
+function sequence(mut out: int[], a: schema.Code, r: schema.Routine, base: int) {
+  let at: int[] = [r.start]
+  let files: int[] = [a.rows[r.first + 1]]
+  let lines: int[] = [a.rows[r.first + 2]]
+  for (let k = r.first; k < r.last; k += 3) {
+    const n = at.length - 1
+    if (a.rows[k] == at[n]) {
+      files[n] = a.rows[k + 1]
+      lines[n] = a.rows[k + 2]
+    } else {
+      at.push(a.rows[k])
+      files.push(a.rows[k + 1])
+      lines.push(a.rows[k + 2])
+    }
+  }
+  const prologue = r.last - r.first > 3 ? a.rows[r.first + 3] : a.rows[r.first]
+  out.push(0)
+  out.push(9)
+  out.push(2)
+  bytebuf.u64(out, base + r.start)
+  let file = 0
+  let line = 1
+  let pc = r.start
+  for (let i = 0; i < at.length; i += 1) {
+    if (files[i] != file) {
+      out.push(4)
+      uleb(out, files[i] + 1)
+      file = files[i]
+    }
+    if (lines[i] != line) {
+      out.push(3)
+      sleb(out, lines[i] - line)
+      line = lines[i]
+    }
+    if (at[i] != pc) {
+      out.push(2)
+      uleb(out, at[i] - pc)
+      pc = at[i]
+    }
+    if (at[i] == prologue) {
+      out.push(10)
+    }
+    out.push(1)
+  }
+  out.push(2)
+  uleb(out, r.end - pc)
+  out.push(0)
+  out.push(1)
+  out.push(1)
+}
+
+function string(mut out: int[], value: string) {
+  bytebuf.text(out, value)
+  out.push(0)
+}
+
+function uleb(mut out: int[], value: int) {
+  let rest = value
+  while (rest >= 128) {
+    out.push((rest & 127) | 128)
+    rest = rest >> 7
+  }
+  out.push(rest)
+}
+
+function sleb(mut out: int[], value: int) {
+  let rest = value
+  let more = true
+  while (more) {
+    const low = rest & 127
+    rest = rest >> 7
+    more = !(rest == 0 && (low & 64) == 0 || rest == -1 && (low & 64) != 0)
+    out.push(more ? low | 128 : low)
+  }
+}

@@ -25,3 +25,4 @@ const SPAWN = 23
 const NAMED = 24
 const AWAIT = 25
 const FUNC = 26
+const LINE = 27

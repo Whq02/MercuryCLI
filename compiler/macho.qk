@@ -1,29 +1,55 @@
 const PAGE = 16384
 const BASE = 0x100000000
+const ROOM = 1104
 
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
-  const text = bytebuf.align(a.size, PAGE)
-  const signature = signing.size(text)
+  const code = a.size
+  const text = bytebuf.align(code, PAGE)
+  const debug = a.debug ? dwarf.sections(a, BASE, target.chip) : []
+  let span = 0
+  for (const section of debug) {
+    span += section.bytes.length
+  }
+  const edit = text + bytebuf.align(span, PAGE)
+  const signature = signing.size(edit)
   let out: int[] = []
-  words(out, [0xfeedfacf, 0x0100000c, 0, 2, 9, 496, 0x200085, 0])
+  words(out, [0xfeedfacf, 0x0100000c, 0, 2, debug.length > 0 ? 10 : 9, debug.length > 0 ? 568 + 80 * debug.length : 496, 0x200085, 0])
   segment(out, "__PAGEZERO", 0, 0, BASE, 0, 0, 0)
   segment(out, "__TEXT", 1, BASE, text, 0, text, 5)
   name(out, "__text")
   name(out, "__TEXT")
   bytebuf.u64(out, BASE + target.start)
-  bytebuf.u64(out, a.size - target.start)
+  bytebuf.u64(out, code - target.start)
   words(out, [target.start, 2, 0, 0, 0x80000400, 0, 0, 0])
-  segment(out, "__LINKEDIT", 0, BASE + text, bytebuf.align(signature, PAGE), text, signature, 1)
+  if (debug.length > 0) {
+    segment(out, "__DWARF", debug.length, BASE + text, edit - text, text, span, 1)
+    let at = text
+    for (const section of debug) {
+      name(out, "__" + section.name)
+      name(out, "__DWARF")
+      bytebuf.u64(out, BASE + at)
+      bytebuf.u64(out, section.bytes.length)
+      words(out, [at, 0, 0, 0, 0x02000000, 0, 0, 0])
+      at += section.bytes.length
+    }
+  }
+  segment(out, "__LINKEDIT", 0, BASE + edit, bytebuf.align(signature, PAGE), edit, signature, 1)
   command(out, 0x80000022, 48, [], "")
   command(out, 0xe, 32, [12], "/usr/lib/dyld")
   command(out, 0xc, 56, [24, 2, 0x10000, 0x10000], "/usr/lib/libSystem.B.dylib")
   command(out, 0x80000028, 24, [target.start], "")
   command(out, 0x32, 24, [1, 0xd0000, 0xd0000], "")
-  command(out, 0x1d, 16, [text, signature], "")
+  command(out, 0x1d, 16, [edit, signature], "")
   const error = bytebuf.front(a, out, target.start)
   while (a.size < text) {
     a.words.push(0)
     a.size += 4
+  }
+  for (const section of debug) {
+    bytebuf.run(a, section.bytes)
+  }
+  while (a.size < edit) {
+    bytebuf.byte(a, 0)
   }
   signing.blob(a)
   return { words: a.words, size: a.size, error: error }

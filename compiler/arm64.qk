@@ -16,7 +16,10 @@ const LATE = 0x200000
 type Stack = { name: string, items: int[], held: int, wide: int[], modes: int[], homes: int[], pinned: int, fixed: int, top: int, kept: int, made: int, above: int, frame: int, depth: int, base: int, clears: bool, exit: int, live: bool, sites: int[], spots: int[] }
 
 function emit(mut a: schema.Code, program: schema.Program, target: schema.Target) {
+  const start = a.size
+  dwarf.step(a, dwarf.UNDEFINED, 30, 0)
   entry(a, program, target)
+  dwarf.routine(a, "start", start, 0, 0)
   let codes: int[] = []
   for (const p of program.functions) { piece(a, p, target, codes, program.own) }
   arm64fast.stubs(a, codes)
@@ -122,15 +125,20 @@ function piece(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut c
   }
   const start = a.size
   const patches = a.patches.length
-  if (!body(a, p, target, codes, false)) {
+  const rows = a.rows.length
+  const steps = a.steps.length
+  if (!body(a, p, target, codes, a.debug)) {
     while (a.size > start) {
       a.words.pop()
       a.size -= 4
     }
     while (a.patches.length > patches) { a.patches.pop() }
+    while (a.rows.length > rows) { a.rows.pop() }
+    while (a.steps.length > steps) { a.steps.pop() }
     for (let k = 0; k < p.labels; k += 1) { a.labels[assembly.local(a, k)] = -1 }
     body(a, p, target, codes, true)
   }
+  dwarf.routine(a, p.name, a.labels[assembly.named(a, p.name)], rows, steps)
 }
 
 function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut codes: int[], framed: bool): bool {
@@ -148,7 +156,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       s.homes[n] = (s.homes[n] + 1) | SAVED
     } else if (code == opcode.ADDR) {
       s.homes[n] = LOST
-    } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE) {
+    } else if (code >= opcode.LABEL && code != opcode.RETURN && code != opcode.RAISE && code != opcode.LINE) {
       if (code == opcode.INTR && p.texts[op >> 8 & 0xffffff] == "syscall") { limit = 9 }
       if (leaf && (code > opcode.INTR || code > opcode.ZERO && arm64fast.takes(code, n, p.texts[op >> 8 & 0xffffff]))) { leaf = false }
       entry = entry && leaf && code > opcode.ZERO
@@ -187,9 +195,14 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
   if (framed || !leaf || s.kept + s.above > 0) {
     s.frame = 16 * (p.slots - s.above + cells(s.kept, s.base))
     if (s.frame > 512) { stack(a, 0xd1000000, s.frame) }
-    word(a, (s.frame > 512 ? 0xa90003e0 : 0xa98003e0 | ((((0 - s.frame) >> 3) & 0x7f) << 15)) | (saved(1, s.kept, s.base) << 10) | 30)
+    word(a, (s.frame > 512 ? 0xa90003e0 : 0xa98003e0 | ((((0 - s.frame) >> 3) & 0x7f) << 15)) | record(a, s))
+    dwarf.step(a, dwarf.CFA, 31, s.frame)
+    dwarf.step(a, dwarf.SAVED, 29, s.frame)
+    dwarf.step(a, dwarf.SAVED, 30, s.frame - 8)
     keep(a, s.kept, s.base, 0xa90003e0)
     if (s.base == 29) { word(a, 0x910003fd) }
+    dwarf.step(a, dwarf.REGISTER, 29, 0)
+    for (let j = 2; j < s.kept + 2; j += 1) { dwarf.step(a, dwarf.SAVED, saved(j, s.kept, s.base), s.frame - 8 * j) }
     for (let k = 0; k < p.argc; k += 1) {
       const to = s.homes[k]
       if (to > 7 && s.above > 0) { slot(a, 0xf9400000, to, home(s, k)) }
@@ -253,6 +266,7 @@ function body(mut a: schema.Code, p: schema.Piece, target: schema.Target, mut co
       case opcode.FLAG:
         const raised = take(a, s, 0)
         place(a, s, raised, 1)
+      case opcode.LINE: dwarf.row(a, p, op)
       default: a.error = `arm64: unknown op ${code}`
     }
   }
@@ -500,8 +514,13 @@ function cells(kept: int, base: int): int {
 
 function keep(mut a: schema.Code, kept: int, base: int, op: int) {
   for (let j = 2; j < kept + (base == 29 ? 2 : 1); j += 2) {
-    word(a, op | (j << 15) | (saved(j + 1, kept, base) << 10) | saved(j, kept, base))
+    const second = saved(j + 1, kept, base)
+    word(a, op | (j << 15) | ((a.debug && second == 31 ? 30 : second) << 10) | saved(j, kept, base))
   }
+}
+
+function record(a: schema.Code, s: Stack): int {
+  return a.debug ? (30 << 10) | 29 : (saved(1, s.kept, s.base) << 10) | 30
 }
 
 function unwind(mut a: schema.Code, base: int, depth: int) {
@@ -1010,13 +1029,19 @@ function settle(mut a: schema.Code, mut s: Stack, reg: int) {
 
 function leave(mut a: schema.Code, s: Stack) {
   const size = s.frame + 16 * s.above
+  dwarf.step(a, dwarf.REMEMBER, 0, 0)
   unwind(a, s.base, s.depth)
   if (s.frame != 0) {
     keep(a, s.kept, s.base, 0xa94003e0)
-    word(a, (size < 512 ? 0xa8c003e0 | (size << 12) : 0xa94003e0) | (saved(1, s.kept, s.base) << 10) | 30)
+    word(a, (size < 512 ? 0xa8c003e0 | (size << 12) : 0xa94003e0) | record(a, s))
     if (size >= 512) { stack(a, 0x91000000, size) }
   }
+  dwarf.step(a, dwarf.CFA, 31, -16 * s.above)
+  dwarf.step(a, dwarf.RESTORE, 29, 0)
+  dwarf.step(a, dwarf.RESTORE, 30, 0)
+  for (let j = 2; j < s.kept + 2; j += 1) { dwarf.step(a, dwarf.RESTORE, saved(j, s.kept, s.base), 0) }
   word(a, 0xd65f03c0)
+  dwarf.step(a, dwarf.RECALL, 0, 0)
 }
 
 function system(mut a: schema.Code, n: int, target: schema.Target) {

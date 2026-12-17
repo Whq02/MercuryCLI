@@ -1,10 +1,10 @@
 function all(): schema.Target[] {
   let list: schema.Target[] = []
-  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 528, iat: 0, slots: 0 })
-  list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, iat: 0, slots: 0 })
-  list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, iat: 0, slots: 0 })
-  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, iat: 0, slots: 0 })
-  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 0, iat: 0, slots: 0 })
+  list.push({ name: "macos-arm64", system: "macos", chip: "arm64", format: "macho", start: 528, iat: 0, slots: 0, debug: false })
+  list.push({ name: "linux-x86-64", system: "linux", chip: "x86-64", format: "elf", start: 120, iat: 0, slots: 0, debug: false })
+  list.push({ name: "linux-arm64", system: "linux", chip: "arm64", format: "elf", start: 120, iat: 0, slots: 0, debug: false })
+  list.push({ name: "windows-x86-64", system: "windows", chip: "x86-64", format: "pe", start: 0, iat: 0, slots: 0, debug: false })
+  list.push({ name: "windows-arm64", system: "windows", chip: "arm64", format: "pe", start: 0, iat: 0, slots: 0, debug: false })
   return list
 }
 
@@ -17,6 +17,10 @@ function choose(name: string): schema.Target | null {
   return null
 }
 
+function debugging(target: schema.Target): schema.Target {
+  return { ...target, start: target.format == "macho" ? macho.ROOM : target.start, debug: true }
+}
+
 function front(target: schema.Target): int {
   return target.format == "pe" ? target.start - pe.PAGE + pe.FILE : target.start
 }
@@ -24,11 +28,11 @@ function front(target: schema.Target): int {
 function build(program: schema.Program, chosen: schema.Target): schema.Image {
   let writes: elf.Span[] = []
   let status: int | null = null
-  if (chosen.format != "macho") { status = elf.direct(program, writes) }
+  if (chosen.format != "macho" && !chosen.debug) { status = elf.direct(program, writes) }
   let plan: pe.Plan | null = null
   if (chosen.format == "pe") { plan = pe.plan(program, status != null, writes.length > 0) }
   const target = plan == null ? chosen : pe.place(plan, chosen)
-  let a = assembly.begin(program, front(target))
+  let a = assembly.begin(program, front(target), target.debug)
   if (status != null) {
     elf.stream(a, target, writes, status)
   } else if (target.chip == "arm64") {

@@ -10,7 +10,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   let first = 0
   let name = files.target()
   let flags = ""
-  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--target")) {
+  while (first + 1 < args.length && (args[first] == "--copies" || args[first] == "--carry" || args[first] == "--times" || args[first] == "--debug" || args[first] == "--target")) {
     flags = flags + args[first]
     if (args[first] == "--target") {
       first += 1
@@ -19,7 +19,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     first += 1
   }
   if (args.length < first + 2) {
-    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] OUTPUT|--check PROGRAM.qk ...")
+    screen.error("usage: quick [--target NAME] [--copies] [--carry] [--times] [--debug] OUTPUT|--check PROGRAM.qk ...")
     return 1
   }
   let meter = times.start(flags.indexOf("--times") >= 0)
@@ -29,11 +29,12 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     screen.error(`${output}: OUTPUT ends in .qk like a source; name the program without .qk, before the sources`)
     return 1
   }
-  const target = targets.choose(name)
-  if (target == null) {
+  const chosen = targets.choose(name)
+  if (chosen == null) {
     screen.error(`--target ${name}: unknown target`)
     return 1
   }
+  const target = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
   const around = check && args.length == first + 3 && args[first + 1] == "--around"
   const sources = around ? sourceset.files(".", args[first + 2]) : args.slice(first + 1, args.length)
   const counting = flags.indexOf("--copies") >= 0
