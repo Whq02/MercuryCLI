@@ -274,11 +274,19 @@ function watched(id: string, child: int, limit: int): dialog.Part uses shell, cl
 }
 
 function gathered(child: int): shell.Output uses shell {
+  let out: string[] = []
+  let err: string[] = []
+  let code = -1
   try {
-    return shell.read(child, 1)
+    while (code == -1) {
+      const seen = shell.read(child, 1)
+      out.push(seen.stdout)
+      err.push(seen.stderr)
+      code = seen.code
+    }
   } catch (e: shell.TimedOut | shell.Closed) {
-    return { code: -1, stdout: "", stderr: "" }
   }
+  return { code, stdout: out.join(""), stderr: err.join("") }
 }
 
 function media(data: string): string {

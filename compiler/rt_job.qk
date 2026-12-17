@@ -40,6 +40,7 @@ const OPENED = 80
 const PROMPT = 88
 const OWNER = 96
 const PARK = 104
+const KEPT = 112
 
 const KIND = 0
 const HANDLE = 8
@@ -117,12 +118,16 @@ function pop(f: int): int {
 }
 
 function handles(h: int): int {
-  const state = load(h + STATE)
-  if (state == 0 || load(h + JOURNAL) == 0) {
+  if (!scoped(h)) {
     return h + 80
   }
-  const task = load(state + CURRENT)
+  const task = load(load(h + STATE) + CURRENT)
   return load(task + GROUP) + (load(task + ATOMIC) == 0 ? 24 : 32)
+}
+
+function scoped(h: int): bool {
+  const state = load(h + STATE)
+  return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + KEPT) == 0
 }
 
 function group(h: int): int {
@@ -133,9 +138,10 @@ function group(h: int): int {
 
 function create(h: int, f: int, g: int, inner: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 112)
+  const task = rt_heap.alloc(h, 120)
   store(task + PROMPT, 0)
   store(task + PARK, 0)
+  store(task + KEPT, 0)
   store(task + OWNER, load(state + CURRENT))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
@@ -600,8 +606,7 @@ function active(h: int): int {
 }
 
 function inside(h: int): int {
-  const state = load(h + STATE)
-  return state != 0 && load(h + JOURNAL) != 0 && load(load(state + CURRENT) + ATOMIC) != 0 ? INSIDE : 0
+  return scoped(h) && load(load(load(h + STATE) + CURRENT) + ATOMIC) != 0 ? INSIDE : 0
 }
 
 function hold(h: int, delta: int): int {
@@ -702,9 +707,11 @@ function detach(h: int, task: int): int {
     const other = rt_list.get(all, i)
     if (load(other + GROUP) == from && descends(other, task)) {
       move(state, other, g, 0)
+      store(other + KEPT, 1)
     }
   }
   move(state, task, g, 0)
+  store(task + KEPT, 1)
   return state + TOKENS
 }
 
