@@ -91,6 +91,10 @@ function placed(p: Pane, top: int, left: int, lead: int): Pane {
   return { ...p, top, left, lead: p.lead + lead }
 }
 
+function shifted(p: Pane, columns: int): Pane {
+  return { ...p, left: p.left + columns }
+}
+
 function holds(p: Pane, row: int, column: int): bool {
   return row >= p.top && row < p.top + p.lead + p.height && column >= p.left && column < p.left + p.width
 }
