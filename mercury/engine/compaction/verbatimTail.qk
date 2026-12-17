@@ -1,26 +1,10 @@
 const MIN_HEAD_ROUNDS = 2
-const DEFAULT_FOLD_TAIL_TOKENS = 30000
-const FOLD_TAIL_MAX_WINDOW_SHARE = 5
+const FOLD_TAIL_WINDOW_SHARE = 5
 
 type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string, closed: bool }
 
-function fourthRoot(n: int): int {
-  let low = 0
-  let high = 65535
-  while (low < high) {
-    const mid = (low + high + 1) / 2
-    if (mid * mid * mid * mid <= n) {
-      low = mid
-    } else {
-      high = mid - 1
-    }
-  }
-  return low
-}
-
 function getFoldTailTokenBudget(window: int): int {
-  const scaled = window >= 1000000 ? DEFAULT_FOLD_TAIL_TOKENS : DEFAULT_FOLD_TAIL_TOKENS * fourthRoot(window * 10000000000) / 10000
-  return min(scaled, window / FOLD_TAIL_MAX_WINDOW_SHARE)
+  return window / FOLD_TAIL_WINDOW_SHARE
 }
 
 function groupMessagesByApiRound(history: dialog.Turn[]): int[] {

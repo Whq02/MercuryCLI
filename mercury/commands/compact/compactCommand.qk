@@ -5,6 +5,7 @@ const NOTHING_TO_FOLD_YET_KEY = "Nothing to compact yet: "
 const ERROR_MESSAGE_USER_ABORT = "Compaction cancelled."
 const ERROR_MESSAGE_INCOMPLETE_RESPONSE = "Compaction interrupted before a summary arrived. Try /compact again."
 const ERROR_MESSAGE_NO_SUMMARY = "The summariser produced no summary"
+const ERROR_MESSAGE_PROMPT_TOO_LONG = "This conversation could not be compacted: too much context. Start fresh with /clear, or choose a larger context window and run /compact again."
 const ERROR_MESSAGE_INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
 const SUMMARISER_TURNS = 2
 
@@ -94,7 +95,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (stopped) {
     failure = ERROR_MESSAGE_USER_ABORT
   } else if (fault != null) {
-    failure = answered.text.trim() == "" && fault.kind == "incomplete" ? ERROR_MESSAGE_INCOMPLETE_RESPONSE : `Error during compaction: ${fault.message}`
+    failure = fault.kind == "context_length" ? ERROR_MESSAGE_PROMPT_TOO_LONG : fault.kind == "cut_off" ? ERROR_MESSAGE_INCOMPLETE_RESPONSE : `Error during compaction: ${fault.message}`
   } else if (answered.text.trim() == "") {
     failure = `Error during compaction: ${ERROR_MESSAGE_NO_SUMMARY}`
   }
@@ -102,6 +103,9 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const carried = history.slice(history.length - kept).map(turn => verbatimTail.carried(turn))
   const landed = fixed + roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: [dialog.text(prompts.foldSummaryMessage(answered.text))] }, ...carried])
   const facts: conversation.Fold = { rounds: tail.roundsKept, tail: tail.estimatedTokens, budget: tail.tokenBudget, reason: tail.reason, before: context, after: landed }
+  if (failure == "" && landed >= context) {
+    failure = `${NOTHING_TO_FOLD_YET_KEY}a summary would not shrink the ${formatTokens(context)} tokens.`
+  }
   if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept, facts)) {
     chat.settled(history, usage, now)
     return refused(chatting, failure == "" ? "Error during compaction: the record could not be written" : failure)
