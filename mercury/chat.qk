@@ -16,7 +16,9 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool, imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint }
+
+type Imaging = { kind: "chord" | "empty" | "paths", text: string }
 
 type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -437,7 +439,7 @@ function lined(allowCommands: bool, mut chatting: Chatting): int uses files, she
     if (ran == "close") {
       return chatting.status
     }
-    if (ran == "raw" && !entered(chatting.target, chatting.selector, allowCommands, chatting, line)) {
+    if (ran == "raw" && !entered(chatting.target, chatting.selector, allowCommands, chatting, line, [])) {
       return 70
     }
   }
@@ -488,6 +490,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       boarded(crew.boardLines())
     }
     let words = act.text
+    let images: dialog.Part[] = []
     const pastes = act.pastedContents
     if (act.kind == "submit" && pastes != null && pastes.size > 0) {
       const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), act.text, pastes)
@@ -497,6 +500,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
         continue
       }
       words = promptHistory.expandPastedTextRefs(act.text, resolved.pastedContents)
+      images = imageParts(resolved.pastedContents)
     }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(words, chatting) : commanded(chatting, words)
     if (ran == "close") {
@@ -510,7 +514,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       continue
     }
     began(words, act.kind == "submit", clock.now())
-    const alive = act.kind == "board" ? sent(chatting.target, chatting.selector, allowCommands, chatting, words, [dialog.text(words)]) : entered(chatting.target, chatting.selector, allowCommands, chatting, words)
+    const alive = act.kind == "board" ? sent(chatting.target, chatting.selector, allowCommands, chatting, words, [dialog.text(words)]) : entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
     if (!alive) {
       screen.error(end())
       return 70
@@ -554,6 +558,15 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (stashUsed()) {
       globalConfig.saveGlobalConfig("hasUsedStash", true)
     }
+    if (clipboardHintDue(clock.now()) && imagePaste.hasImageInClipboard()) {
+      clipboardHinted(clock.now())
+      repaint(clock.now())
+    }
+    const wanted = imaging()
+    if (wanted != null) {
+      pastedImages(wanted)
+      repaint(clock.now())
+    }
     const draft = editing()
     if (draft != null) {
       repaint(clock.now())
@@ -583,6 +596,56 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
   return 0
 }
 
+function pastedImages(wanted: Imaging) uses files, shell, clock, random {
+  try {
+    if (wanted.kind != "paths") {
+      const image = imagePaste.getImageFromClipboard()
+      if (image != null) {
+        imagePasted(image, null, null, clock.now())
+      } else {
+        noImage(wanted.kind == "chord", shell.env("SSH_TTY") != null, clock.now())
+      }
+      return
+    }
+    const windows = files.system() == "windows"
+    const candidates = useComposerAttachments.splitPasteCandidates(wanted.text)
+    let handled = 0
+    let remaining: string[] = []
+    for (const candidate of candidates) {
+      if (!imagePath.isImageFilePath(candidate, windows)) {
+        remaining.push(candidate)
+        continue
+      }
+      const found = imagePaste.tryReadImageFromPath(candidate)
+      if (found == null) {
+        remaining.push(candidate)
+        continue
+      }
+      handled += 1
+      imagePasted(found.image, paths.basename(windows ? "windows" : "posix", found.path), found.path, clock.now())
+    }
+    if (handled > 0) {
+      textPasted(remaining.join("\n"))
+      return
+    }
+    if (files.system() == "macos" && candidates.some(candidate => macScreenshot(candidate))) {
+      const image = imagePaste.getImageFromClipboard()
+      if (image != null) {
+        imagePasted(image, null, null, clock.now())
+        return
+      }
+    }
+    textPasted(wanted.text)
+  } catch (e: imagePaste.NotYet) {
+    imageFailed(`${e.asked} is not built yet`, clock.now())
+  }
+}
+
+function macScreenshot(candidate: string): bool {
+  const cleaned = imagePath.asImageFilePath(candidate, false)
+  return cleaned != null && cleaned.includes("/TemporaryItems/") && cleaned.toLowerCase().includes("screencaptureui")
+}
+
 function copy(text: string) uses files, shell, screen, clock {
   const system = files.system()
   const path = osc.getClipboardPath(system)
@@ -596,7 +659,24 @@ function copy(text: string) uses files, shell, screen, clock {
   }
 }
 
-function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string): bool uses files, shell, screen, network, clock, random, secrets {
+function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[] {
+  let ids: int[] = []
+  for (const [id, paste] of pastes) {
+    if (paste.type == "image" && paste.content != "") {
+      ids.push(id)
+    }
+  }
+  let parts: dialog.Part[] = []
+  for (const id of ids.sort((a, b) => a - b)) {
+    const paste = pastes.get(id)
+    if (paste != null) {
+      parts.push({ kind: "image", media: paste.mediaType ?? "image/png", data: paste.content })
+    }
+  }
+  return parts
+}
+
+function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string, images: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
   let parts: dialog.Part[] = []
   let sending = false
   if (line == "/image" || line.startsWith("/image ")) {
@@ -644,7 +724,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
     }
   } else if (line.length > 0) {
     if (!written(line)) {
-      parts = message(chatting.pending, line)
+      parts = [...message(chatting.pending, line), ...images]
       chatting.pending = null
     }
     sending = true
@@ -728,7 +808,7 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false, imaging: null, clipboardHint: useClipboardImageHint.idle() }
   return true
 }
 
@@ -828,6 +908,57 @@ door function hold(on: bool): bool {
   }
   app.away = on
   return true
+}
+
+door function clipboardHintDue(now: int): bool {
+  if (app == null || app.clipboardHint.dueAt == 0 || now < app.clipboardHint.dueAt) {
+    return false
+  }
+  const due = useClipboardImageHint.due(app.clipboardHint, now)
+  app.clipboardHint = { ...app.clipboardHint, dueAt: 0 }
+  return due
+}
+
+door function clipboardHinted(now: int) {
+  if (app != null) {
+    app.clipboardHint = { ...app.clipboardHint, lastShown: now }
+    app.state.composer.notice = { text: useClipboardImageHint.hintText(app.system), until: now + useClipboardImageHint.HINT_TIMEOUT_MS }
+  }
+}
+
+door function imaging(): Imaging | null {
+  if (app == null) {
+    return null
+  }
+  const wanted = app.imaging
+  app.imaging = null
+  return wanted
+}
+
+door function imagePasted(image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int) {
+  if (app != null) {
+    app.state.composer = useComposerAttachments.handleImagePaste(app.state.composer, image, filename, sourcePath, now)
+  }
+}
+
+door function imageFailed(message: string, now: int) {
+  if (app != null) {
+    app.state.composer = useComposerAttachments.handleImageError(app.state.composer, message, now)
+  }
+}
+
+door function noImage(told: bool, overSsh: bool, now: int) {
+  if (app != null) {
+    app.state.composer = told ? useComposerAttachments.noImage(app.state.composer, overSsh, now) : { ...app.state.composer, pasting: false }
+  }
+}
+
+door function textPasted(text: string) {
+  if (app != null) {
+    const before = app.state.composer
+    const after = text == "" ? { ...before, pasting: false } : useComposerAttachments.handleTextPaste(before, text, app.rows)
+    app.state.composer = composer.remembered(before, after, app.state.now, true)
+  }
 }
 
 door function stashUsed(): bool {
@@ -1408,6 +1539,7 @@ function press(mut s: Screen, bytes: string, now: int) {
     }
     if (heard.name == "focus" || heard.name == "blur") {
       let hand = s.state.pointer
+      s.clipboardHint = useClipboardImageHint.focused(s.clipboardHint, hand.focused, heard.name == "focus", now)
       if (pointer.focus(hand, heard.name == "focus", now)) {
         s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
       }
@@ -1550,6 +1682,12 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.editing = pressed.text
       case "stashed":
         s.stashed = true
+      case "clipboardImage":
+        s.imaging = { kind: "chord", text: "" }
+      case "clipboardPaste":
+        s.imaging = { kind: "empty", text: "" }
+      case "imagePaths":
+        s.imaging = { kind: "paths", text: pressed.text }
       case "cycleMode":
         s.state.permissionMode = getNextPermissionMode.cyclePermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
       case "other":

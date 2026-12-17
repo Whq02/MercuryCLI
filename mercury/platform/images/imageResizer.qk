@@ -1,0 +1,45 @@
+failure NotYet { asked: string }
+
+type ImageDimensions = { originalWidth?: int, originalHeight?: int, displayWidth?: int, displayHeight?: int }
+
+function detectImageFormatFromBuffer(b: string): string {
+  if (b.length < 4) {
+    return "image/png"
+  }
+  if (b.charCodeAt(0) == 0x89 && b.charCodeAt(1) == 0x50 && b.charCodeAt(2) == 0x4e && b.charCodeAt(3) == 0x47) {
+    return "image/png"
+  }
+  if (b.charCodeAt(0) == 0xff && b.charCodeAt(1) == 0xd8 && b.charCodeAt(2) == 0xff) {
+    return "image/jpeg"
+  }
+  if (b.charCodeAt(0) == 0x47 && b.charCodeAt(1) == 0x49 && b.charCodeAt(2) == 0x46) {
+    return "image/gif"
+  }
+  if (b.length >= 12 && b.startsWith("RIFF") && b.slice(8, 12) == "WEBP") {
+    return "image/webp"
+  }
+  return "image/png"
+}
+
+function maybeResizeAndDownsampleImageBuffer(byteLength: int, ext: string) fails NotYet {
+  fail NotYet { asked: `fitting a ${byteLength}-byte ${ext} image to the model's limits (today's imageResizer and its processor)` }
+}
+
+function describeAttachedImage(dims: ImageDimensions | null, bytes: int): string {
+  const size = textFormat.formatFileSize(bytes)
+  if (dims == null) {
+    return size
+  }
+  const width = dims.originalWidth ?? 0
+  const height = dims.originalHeight ?? 0
+  if (width == 0 || height == 0) {
+    return size
+  }
+  const original = `${width}x${height}`
+  const shownWidth = dims.displayWidth ?? 0
+  const shownHeight = dims.displayHeight ?? 0
+  if (shownWidth != 0 && shownHeight != 0 && (shownWidth != width || shownHeight != height)) {
+    return `${original} shrunk to ${shownWidth}x${shownHeight} \u{b7} ${size}`
+  }
+  return `${original} \u{b7} ${size}`
+}

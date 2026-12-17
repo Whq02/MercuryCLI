@@ -1,0 +1,87 @@
+failure NotYet { asked: string }
+
+type HeaderDimensions = { width: int, height: int, format: "png" | "jpeg" | "gif" | "webp" | "bmp" }
+
+function u16be(b: string, at: int): int {
+  return (b.charCodeAt(at) << 8) | b.charCodeAt(at + 1)
+}
+
+function u16le(b: string, at: int): int {
+  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
+}
+
+function u32be(b: string, at: int): int {
+  return (u16be(b, at) << 16) | u16be(b, at + 2)
+}
+
+function u32le(b: string, at: int): int {
+  return u16le(b, at) | (u16le(b, at + 2) << 16)
+}
+
+function i32le(b: string, at: int): int {
+  const v = u32le(b, at)
+  return v >= 2147483648 ? v - 4294967296 : v
+}
+
+function imageDimensionsFromHeader(b: string): HeaderDimensions | null {
+  if (b.length >= 24 && b.charCodeAt(0) == 0x89 && b.charCodeAt(1) == 0x50 && b.charCodeAt(2) == 0x4e && b.charCodeAt(3) == 0x47) {
+    return { width: u32be(b, 16), height: u32be(b, 20), format: "png" }
+  }
+  if (b.length >= 10 && b.charCodeAt(0) == 0x47 && b.charCodeAt(1) == 0x49 && b.charCodeAt(2) == 0x46) {
+    return { width: u16le(b, 6), height: u16le(b, 8), format: "gif" }
+  }
+  if (b.length >= 26 && b.charCodeAt(0) == 0x42 && b.charCodeAt(1) == 0x4d) {
+    if (u32le(b, 14) == 12) {
+      return { width: u16le(b, 18), height: u16le(b, 20), format: "bmp" }
+    }
+    const tall = i32le(b, 22)
+    return { width: i32le(b, 18), height: tall < 0 ? 0 - tall : tall, format: "bmp" }
+  }
+  if (b.length >= 30 && b.startsWith("RIFF") && b.slice(8, 12) == "WEBP") {
+    const chunk = b.slice(12, 16)
+    if (chunk == "VP8 ") {
+      return { width: u16le(b, 26) & 0x3fff, height: u16le(b, 28) & 0x3fff, format: "webp" }
+    }
+    if (chunk == "VP8L") {
+      const bits = u32le(b, 21)
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1, format: "webp" }
+    }
+    if (chunk == "VP8X") {
+      return { width: (b.charCodeAt(24) | (b.charCodeAt(25) << 8) | (b.charCodeAt(26) << 16)) + 1, height: (b.charCodeAt(27) | (b.charCodeAt(28) << 8) | (b.charCodeAt(29) << 16)) + 1, format: "webp" }
+    }
+    return null
+  }
+  if (b.length >= 4 && b.charCodeAt(0) == 0xff && b.charCodeAt(1) == 0xd8) {
+    let offset = 2
+    while (offset + 9 < b.length) {
+      if (b.charCodeAt(offset) != 0xff) {
+        offset += 1
+        continue
+      }
+      const marker = b.charCodeAt(offset + 1)
+      if (marker == 0xff) {
+        offset += 1
+        continue
+      }
+      if (marker == 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker == 0x01) {
+        offset += 2
+        continue
+      }
+      const length = u16be(b, offset + 2)
+      const isFrame = marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc
+      if (isFrame) {
+        return { height: u16be(b, offset + 5), width: u16be(b, offset + 7), format: "jpeg" }
+      }
+      if (marker == 0xda || marker == 0xd9) {
+        break
+      }
+      offset += 2 + length
+    }
+    return null
+  }
+  return null
+}
+
+function decodeToRgba(bytes: int) fails NotYet {
+  fail NotYet { asked: `the image processor's own decoding of ${bytes} bytes (PNG and JPEG to pixels, inflate, resize, encode)` }
+}

@@ -3,6 +3,9 @@ function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, col
   if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now) || useDoublePress.pending(c.exit, "Ctrl-D", facts.now)) {
     return ExitChordNotice.ExitChordNotice(c.exit.key)
   }
+  if (c.pasting) {
+    return footerLeftSideView.dim("pasting text\u{2026}")
+  }
   if (facts.compact) {
     return null
   }

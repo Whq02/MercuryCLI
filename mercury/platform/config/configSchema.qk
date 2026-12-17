@@ -1,6 +1,6 @@
 failure NotYet { asked: string }
 
-type PastedContent = { id: int, type: "text" | "image", content: string, contentHash?: string, mediaType?: string, filename?: string, sourcePath?: string }
+type PastedContent = { id: int, type: "text" | "image", content: string, contentHash?: string, mediaType?: string, filename?: string, dimensions?: imageResizer.ImageDimensions, sourcePath?: string }
 
 type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent> }
 

@@ -62,11 +62,71 @@ function insertAtomic(c: composer.Composer, text: string): composer.Composer {
   return insertAtCursor(c, text)
 }
 
-function handleImageError(c: composer.Composer, message: string, now: int): composer.Composer {
-  return { ...c, notice: { text: message, until: now + 10000, color: "warning" } }
+const IMAGE_ATTACHED_MS = 4000
+const IMAGE_FAILED_MS = 10000
+const NO_IMAGE_MS = 1000
+
+function handleImagePaste(c: composer.Composer, image: imagePaste.ImageWithDimensions, filename: string | null, sourcePath: string | null, now: int): composer.Composer {
+  const hadDeferredSpace = c.deferredSpace
+  const allocated = allocatePasteId({ ...c, mode: "prompt" })
+  const id = allocated.id
+  let pastes = allocated.composer.pastedContents
+  pastes.set(id, { id, type: "image", content: image.base64, mediaType: image.mediaType, filename: filename ?? `image-${id}.png`, dimensions: image.dimensions, sourcePath })
+  const before = { ...allocated.composer, pastedContents: pastes }
+  const clamped = max(0, min(before.input.at, before.input.text.length))
+  const headBefore = before.input.text.slice(0, clamped)
+  const imageRef = promptHistory.formatImageRef(id)
+  const spacedRef = hadDeferredSpace && composerSelection.range(before) == null && headBefore.length > 0 && !input.blank(headBefore.charCodeAt(headBefore.length - 1)) ? ` ${imageRef}` : imageRef
+  const inserted = insertAtomic(before, spacedRef)
+  return { ...inserted, deferredSpace: true, pasting: false, buffer: useInputUndo.pushAtomic(c.buffer, c.input.text, c.input.at, c.pastedContents), notice: { text: `${imageRef} attached \u{2014} ${imageResizer.describeAttachedImage(image.dimensions, image.byteLength)}`, until: now + IMAGE_ATTACHED_MS } }
 }
 
-function handleTextPaste(c: composer.Composer, raw: string, rows: int): composer.Composer {
+function handleImageError(c: composer.Composer, message: string, now: int): composer.Composer {
+  return { ...c, pasting: false, notice: { text: message, until: now + IMAGE_FAILED_MS, color: "warning" } }
+}
+
+function noImage(c: composer.Composer, overSsh: bool, now: int): composer.Composer {
+  const text = overSsh ? "no image in the clipboard (over SSH, transfer the file instead)" : "no image in the clipboard (copy one, then press the paste chord)"
+  return { ...c, pasting: false, notice: { text, until: now + NO_IMAGE_MS } }
+}
+
+function splitPasteCandidates(text: string): string[] {
+  let parts: string[] = []
+  for (const line of text.split("\r\n").join("\n").split("\r").join("\n").split("\n")) {
+    let start = 0
+    let i = 0
+    while (i < line.length) {
+      if (line[i] != " ") {
+        i += 1
+        continue
+      }
+      let end = i
+      while (end < line.length && line[end] == " ") {
+        end += 1
+      }
+      let at = end
+      if (at < line.length && (line[at] == "\"" || line[at] == "'")) {
+        at += 1
+      }
+      const rest = line.slice(at)
+      const pathStart = rest.startsWith("/") || rest.startsWith("\\\\") || (rest.length >= 3 && ((rest.charCodeAt(0) | 32) >= 97 && (rest.charCodeAt(0) | 32) <= 122) && rest[1] == ":" && (rest[2] == "\\" || rest[2] == "/"))
+      if (pathStart) {
+        parts.push(line.slice(start, i))
+        start = end
+      }
+      i = end
+    }
+    parts.push(line.slice(start))
+  }
+  return parts.filter(part => part.trim().length > 0)
+}
+
+function hasImageCandidate(text: string, windows: bool): bool {
+  return splitPasteCandidates(text).some(candidate => imagePath.isImageFilePath(candidate, windows))
+}
+
+function handleTextPaste(before: composer.Composer, raw: string, rows: int): composer.Composer {
+  const c = { ...before, deferredSpace: false, pasting: false }
   const stored = composerText.stripControls(composerDocument.normalizePastedLines(raw))
   const display = composerText.expandTabs(stored)
   const lineCount = promptHistory.getPastedTextRefNumLines(display)

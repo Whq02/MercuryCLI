@@ -1,0 +1,36 @@
+function cleanPath(text: string, windows: bool): string {
+  let cleaned = text.trim()
+  if (cleaned.length >= 2 && ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) || (cleaned.startsWith("'") && cleaned.endsWith("'")))) {
+    cleaned = cleaned.slice(1, cleaned.length - 1)
+  }
+  if (windows) {
+    return cleaned
+  }
+  let out = ""
+  let i = 0
+  while (i < cleaned.length) {
+    if (cleaned[i] == "\\" && i + 1 < cleaned.length) {
+      out += cleaned[i + 1]
+      i += 2
+    } else {
+      out += cleaned[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function isImageFilePath(text: string, windows: bool): bool {
+  return asImageFilePath(text, windows) != null
+}
+
+function asImageFilePath(text: string, windows: bool): string | null {
+  const path = cleanPath(text, windows)
+  const lower = path.toLowerCase()
+  for (const ending of [".png", ".jpg", ".jpeg", ".gif", ".webp"]) {
+    if (lower.endsWith(ending)) {
+      return path
+    }
+  }
+  return null
+}

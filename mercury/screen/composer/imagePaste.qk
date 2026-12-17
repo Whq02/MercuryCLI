@@ -1,15 +1,247 @@
 failure NotYet { asked: string }
 
 const PASTE_THRESHOLD = 800
+const HEX = "0123456789abcdef"
 
-function hasImageInClipboard(): bool fails NotYet {
-  fail NotYet { asked: "asking the clipboard whether it holds an image" }
+type ImageWithDimensions = { base64: string, mediaType: string, dimensions: imageResizer.ImageDimensions | null, byteLength: int }
+
+type PathImage = { image: ImageWithDimensions, path: string }
+
+let pasteSequence = 0
+let runId = ""
+
+function clipboardPlatform(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system == "windows" ? "win32" : "linux"
 }
 
-function getImageFromClipboard(): string fails NotYet {
-  fail NotYet { asked: "reading an image from the clipboard" }
+function tempDir(): string uses files, shell {
+  const override = flagRegistry.flagEnv("MERCURY_TMPDIR")
+  if (override != null && override != "") {
+    return override
+  }
+  if (clipboardPlatform() == "win32") {
+    const temp = shell.env("TEMP")
+    return temp == null || temp == "" ? "C:\\Temp" : temp
+  }
+  return "/tmp"
 }
 
-function tryReadImageFromPath(path: string): string fails NotYet {
-  fail NotYet { asked: `reading the image at ${path}` }
+function joined(dir: string, name: string): string uses files {
+  return files.system() == "windows" ? `${dir}\\${name}` : `${dir}/${name}`
+}
+
+function hexOf(bytes: int[]): string {
+  let out = ""
+  for (const b of bytes) {
+    out += HEX[b >> 4]
+    out += HEX[b & 15]
+  }
+  return out
+}
+
+door function nextSequence(fresh: string): int {
+  if (runId == "") {
+    runId = fresh
+  }
+  pasteSequence += 1
+  return pasteSequence
+}
+
+door function run(): string {
+  return runId
+}
+
+function pasteArtifactDir(): string uses files, shell {
+  return joined(tempDir(), `mercury-paste-${run()}`)
+}
+
+function nextPasteArtifactPath(): string uses files, shell, random {
+  const sequence = nextSequence(hexOf(random.bytes(4)))
+  return joined(pasteArtifactDir(), `paste-${sequence}-${hexOf(random.bytes(4))}.png`)
+}
+
+function quoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function powershellLiteral(text: string): string {
+  return text.split("'").join("''")
+}
+
+function succeeds(command: string): bool uses shell {
+  try {
+    return shell.run(command).code == 0
+  } catch {
+    return false
+  }
+}
+
+function hasImageInClipboard(): bool uses files, shell {
+  return checkClipboardImage(clipboardPlatform())
+}
+
+function hasImageType(text: string): bool {
+  const lower = text.toLowerCase()
+  for (const kind of ["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp"]) {
+    if (lower.includes(kind)) {
+      return true
+    }
+  }
+  return false
+}
+
+function checkClipboardImage(platform: string): bool uses shell {
+  if (platform == "darwin") {
+    return succeeds("osascript -e 'the clipboard as \u{ab}class PNGf\u{bb}' > /dev/null 2>&1")
+  }
+  if (platform == "win32") {
+    return succeeds("powershell -NoProfile -Command \"$img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; exit 0\"")
+  }
+  try {
+    const x = shell.run("xclip -selection clipboard -t TARGETS -o")
+    if (x.code == 0 && hasImageType(x.stdout)) {
+      return true
+    }
+  } catch {
+  }
+  try {
+    const wl = shell.run("wl-paste --list-types")
+    return wl.code == 0 && hasImageType(wl.stdout)
+  } catch {
+    return false
+  }
+}
+
+function saveClipboardImage(platform: string, path: string): bool uses files, shell {
+  if (platform == "darwin") {
+    return succeeds(`osascript -e ${quoted(`set theFile to open for access POSIX file "${path}" with write permission`)} -e 'write (the clipboard as \u{ab}class PNGf\u{bb}) to theFile' -e 'close access theFile'`)
+  }
+  if (platform == "win32") {
+    return succeeds(`powershell -NoProfile -Command "Add-Type -AssemblyName System.Drawing; $img = Get-Clipboard -Format Image; if ($null -eq $img) { exit 1 }; $img.Save('${powershellLiteral(path)}', [System.Drawing.Imaging.ImageFormat]::Png); exit 0"`)
+  }
+  for (const kind of ["image/png", "image/bmp"]) {
+    for (const command of [`xclip -selection clipboard -t ${kind} -o`, `wl-paste --type ${kind}`]) {
+      try {
+        const result = shell.run(command, { timeout: 2000 })
+        if (result.code != 0 || result.stdout.length == 0) {
+          continue
+        }
+        files.write(path, result.stdout)
+        return true
+      } catch {
+        continue
+      }
+    }
+  }
+  return false
+}
+
+function readClipboardPathText(platform: string): string | null uses shell {
+  try {
+    if (platform == "darwin") {
+      const result = shell.run("osascript -e 'POSIX path of (the clipboard as \u{ab}class furl\u{bb})'")
+      const trimmed = result.stdout.trim()
+      return result.code != 0 || trimmed == "" ? null : trimmed
+    }
+    if (platform == "win32") {
+      const result = shell.run("powershell -NoProfile -Command Get-Clipboard")
+      const trimmed = result.stdout.trim()
+      return result.code != 0 || trimmed == "" ? null : trimmed
+    }
+    const xText = shell.run("xclip -selection clipboard -t text/plain -o")
+    if (xText.code == 0 && xText.stdout.trim() != "") {
+      return xText.stdout.trim()
+    }
+    const wlText = shell.run("wl-paste")
+    if (wlText.code == 0 && wlText.stdout.trim() != "") {
+      return wlText.stdout.trim()
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function deleteArtifact(platform: string, path: string) uses shell {
+  if (platform == "win32") {
+    succeeds(`powershell -NoProfile -Command "Remove-Item -ErrorAction SilentlyContinue '${powershellLiteral(path)}'"`)
+    return
+  }
+  succeeds(`rm -f ${quoted(path)}`)
+}
+
+function normalizeBmp(raw: string): string fails NotYet {
+  if (raw.length >= 2 && raw.charCodeAt(0) == 0x42 && raw.charCodeAt(1) == 0x4d) {
+    fail NotYet { asked: "turning a BMP image from the clipboard into PNG" }
+  }
+  return raw
+}
+
+function described(raw: string): ImageWithDimensions {
+  const header = imageProcessorJs.imageDimensionsFromHeader(raw)
+  const dimensions: imageResizer.ImageDimensions | null = header == null ? null : { originalWidth: header.width, originalHeight: header.height, displayWidth: header.width, displayHeight: header.height }
+  return { base64: wirebase64.encode(raw.bytes()), mediaType: imageResizer.detectImageFormatFromBuffer(raw), dimensions, byteLength: raw.length }
+}
+
+function getImageFromClipboard(): ImageWithDimensions | null uses files, shell, random fails NotYet {
+  const platform = clipboardPlatform()
+  const path = nextPasteArtifactPath()
+  if (!checkClipboardImage(platform)) {
+    return null
+  }
+  try {
+    files.mkdir(tempDir())
+  } catch {
+  }
+  try {
+    files.mkdir(pasteArtifactDir())
+  } catch {
+  }
+  if (!saveClipboardImage(platform, path)) {
+    return null
+  }
+  const raw = files.read(path) catch {
+    deleteArtifact(platform, path)
+    return null
+  }
+  deleteArtifact(platform, path)
+  return described(normalizeBmp(raw))
+}
+
+function getImagePathFromClipboard(): string | null uses files, shell {
+  return readClipboardPathText(clipboardPlatform())
+}
+
+function tryReadImageFromPath(text: string): PathImage | null uses files, shell fails NotYet {
+  const windows = files.system() == "windows"
+  const path = imagePath.asImageFilePath(text, windows)
+  if (path == null) {
+    return null
+  }
+  const style: paths.Style = windows ? "windows" : "posix"
+  let source = path
+  if (!paths.isAbsolute(style, path)) {
+    source = paths.join(style, processState.getOriginalCwd(), path)
+    let present = true
+    try {
+      files.stat(source)
+    } catch {
+      present = false
+    }
+    if (!present) {
+      const clipboard = getImagePathFromClipboard()
+      if (clipboard == null || paths.basename(style, clipboard) != paths.basename(style, path)) {
+        return null
+      }
+      source = clipboard
+    }
+  }
+  const raw = files.read(source) catch {
+    return null
+  }
+  if (raw.length == 0) {
+    return null
+  }
+  return { image: described(normalizeBmp(raw)), path }
 }

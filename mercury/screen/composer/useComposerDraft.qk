@@ -19,7 +19,25 @@ function pruned(pastes: Map<int, configSchema.PastedContent>, text: string): Map
   return kept
 }
 
-function onChange(before: composer.Composer, after: composer.Composer, facts: composer.Facts): composer.Composer {
+function deferredSpaced(before: composer.Composer, after: composer.Composer): composer.Composer {
+  if (!after.deferredSpace) {
+    return after
+  }
+  const prevText = before.input.text
+  const next = after.input.text
+  const disarmed = { ...after, deferredSpace: false }
+  if (before.input.at != prevText.length || prevText.length == 0 || !next.startsWith(prevText)) {
+    return disarmed
+  }
+  const appended = next.slice(prevText.length)
+  if (utf8.next(appended, 0) != appended.length || input.blank(appended.charCodeAt(0))) {
+    return disarmed
+  }
+  return { ...disarmed, input: { ...after.input, text: `${prevText} ${appended}`, at: after.input.at + 1, goal: -1 } }
+}
+
+function onChange(before: composer.Composer, changed: composer.Composer, facts: composer.Facts): composer.Composer {
+  const after = deferredSpaced(before, changed)
   const prevText = before.input.text
   const actual = after.input.text
   let peak = max(after.peakLength, max(prevText.length, actual.length))
