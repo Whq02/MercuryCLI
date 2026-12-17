@@ -8,7 +8,7 @@ type Row =
   | { kind: "cut", why: string }
   | { kind: "thinking", text: string }
   | { kind: "reply", at: int | null, text: string, live: bool }
-  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool }
+  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null }
   | { kind: "output", text: string }
   | { kind: "fault", text: string }
@@ -88,7 +88,7 @@ function latest(state: AppStateStore.AppState, width: int, want: int): string[] 
   let count = 0
   let i = list.length - 1
   while (i >= 0 && count < want) {
-    const drawn = draw(tok, theme, state.zone, list, i, state.user, state.messages.expanded, width)
+    const drawn = draw(tok, theme, state.zone, list, i, state.user, state.messages.expanded, state.now, width)
     pieces.push(drawn)
     count += drawn.length
     i -= 1
@@ -161,7 +161,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
         } else if (part.kind == "call") {
           calls.set(part.id, part)
           turnReceipt.countToolUse(tally, part.name)
-          w.rows.push({ kind: "call", at: turn.at, call: part, result: results.get(part.id), running: live.running.includes(part.id) })
+          w.rows.push({ kind: "call", at: turn.at, call: part, result: results.get(part.id), running: live.running.includes(part.id), started: streamToScreen.since(live, part.id) })
         }
       }
     }
@@ -173,7 +173,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
       w.rows.push({ kind: "reply", at: null, text: block.text, live: true })
     } else {
       const result = results.get(block.id)
-      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null })
+      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id) })
     }
   }
   if (live.output != "") {
@@ -254,7 +254,7 @@ function isAssistantContinuationRow(list: Row[], index: int): bool {
   return agentSide(list[index]) && agentSide(list[index - 1]) && list[index - 1].kind == "reply"
 }
 
-function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtime.Zone, list: Row[], index: int, user: string, expanded: bool, width: int): string[] {
+function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtime.Zone, list: Row[], index: int, user: string, expanded: bool, now: int, width: int): string[] {
   const row = list[index]
   const addMargin = index > 0 && !(userSide(row) && userSide(list[index - 1]))
   const continuation = isAssistantContinuationRow(list, index)
@@ -276,7 +276,13 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtim
     }
     case "call": {
       const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, true, user, row.at)
-      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, row.call, row.result, row.running, plate, width)
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now }, plate, expanded, width)
+      const result = row.result
+      if (result != null) {
+        for (const line of UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, width)) {
+          body.push(line)
+        }
+      }
     }
     case "receipt":
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]

@@ -1,0 +1,29 @@
+const DISPLAY_LINE_CAP = 10
+const VIRTUAL_LIST_LINE_CAP = 25
+
+type Folded = { text: string, hidden: int }
+
+function truncateForDisplay(content: string, inVirtualList: bool): Folded {
+  const cap = inVirtualList ? VIRTUAL_LIST_LINE_CAP : DISPLAY_LINE_CAP
+  const lines = content.split("\n")
+  if (lines.length <= cap) {
+    return { text: content, hidden: 0 }
+  }
+  return { text: lines.slice(0, cap).join("\n"), hidden: lines.length - cap }
+}
+
+function OutputLine(content: string, verbose: bool, ink: int, width: int): string[] {
+  let text = wrap.plain(content).trim()
+  let hidden = 0
+  if (!verbose) {
+    const folded = truncateForDisplay(text, true)
+    text = folded.text
+    hidden = folded.hidden
+  }
+  const painted = ink < 0 ? text : color.paint(text, ink)
+  let out = MessageResponse.MessageResponse(painted, width, 0)
+  if (hidden > 0) {
+    out.push(`    ${style.paint(`\u{2026} +${hidden} lines`, style.role("dim"))}`)
+  }
+  return out
+}

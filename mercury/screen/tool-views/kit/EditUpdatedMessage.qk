@@ -1,0 +1,55 @@
+function basename(path: string): string {
+  const cut = max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return cut < 0 ? path : path.slice(cut + 1)
+}
+
+function summary(theme: themeTheme.Theme, added: int, removed: int): string {
+  let out = ""
+  if (added > 0) {
+    out += `Added ${color.bold(`${added}`, theme.text)} ${added > 1 ? "lines" : "line"}`
+  }
+  if (added > 0 && removed > 0) {
+    out += ", "
+  }
+  if (removed > 0) {
+    out += `${added == 0 ? "Removed " : "removed "}${color.bold(`${removed}`, theme.text)} ${removed > 1 ? "lines" : "line"}`
+  }
+  if (added == 0 && removed == 0) {
+    out += style.paint("No changes", style.role("dim"))
+  }
+  return out
+}
+
+function boxed(theme: themeTheme.Theme, title: string, rows: string[], inner: int): string[] {
+  const edge = theme.subtle
+  const label = glyphs.truncateToWidth(title, max(0, inner))
+  let out = [color.paint(`\u{250c}${label}${repeat("\u{2500}", max(0, inner - wrap.width(label))).join("")}\u{2510}`, edge)]
+  for (const row of rows) {
+    out.push(color.paint("\u{2502}", edge) + row + glyphs.padTo("", max(0, inner - wrap.width(row))) + color.paint("\u{2502}", edge))
+  }
+  out.push(color.paint(`\u{2514}${repeat("\u{2500}", inner).join("")}\u{2518}`, edge))
+  return out
+}
+
+function EditUpdatedMessage(theme: themeTheme.Theme, filePath: string, hunks: structuredDiffFallback.Hunk[], headSettles: bool, width: int): string[] {
+  const [added, removed] = StructuredDiffList.counts(hunks)
+  const hasChanges = added > 0 || removed > 0
+  const railed = width > 76
+  const inner = max(1, width - 4 - (railed ? 2 : 0))
+  let body: string[] = []
+  if (!(headSettles && hasChanges)) {
+    body.push(summary(theme, added, removed))
+  }
+  if (hasChanges) {
+    const diff = StructuredDiffList.StructuredDiffList(theme, hunks, false, inner)
+    for (const row of railed ? boxed(theme, ` diff \u{b7} ${basename(filePath)} `, diff, inner) : diff) {
+      body.push(row)
+    }
+  }
+  const connector = style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim"))
+  let out: string[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    out.push((i == 0 ? connector : "    ") + body[i])
+  }
+  return out
+}

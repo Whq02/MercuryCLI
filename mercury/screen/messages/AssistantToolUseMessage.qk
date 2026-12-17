@@ -1,29 +1,111 @@
-function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part | null, running: bool, plate: string, width: int): string[] {
+const ELAPSED_VISIBLE_MS = 10000
+const INLINE_SUMMARY_MAX_CELLS = 32
+const HEAD_RESERVATION_CELLS = 38
+
+type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int }
+
+function settledVerb(name: string, input: json.Value, result: string, displayName: string): string {
+  if (name == "replace") {
+    return toolViewsRegistry.field(input, "old") == "" ? "Created" : "Updated"
+  }
+  if (name == "write") {
+    return result.startsWith("wrote ") ? "Wrote" : displayName
+  }
+  return displayName
+}
+
+function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, use: ToolUse, plate: string, verbose: bool, width: int): string[] {
+  const call = use.call
   if (call.kind != "call") {
     return []
   }
+  const input = toolViewsRegistry.parsed(call.text)
+  const displayName = toolViewsRegistry.userFacingName(call.name, input)
+  if (displayName == "") {
+    return []
+  }
+  const result = use.result
+  const resolved = result != null && result.kind == "result"
   const errored = result != null && result.kind == "result" && result.failed
-  const lead = errored ? color.paint(`${glyphs.GLYPH.failed} `, tok.failure) : "  "
-  let head = lead + plate + style.paint(call.name, { ...style.plain(), bold: true })
-  const target = toolTarget(call.text)
+  const output = result != null && result.kind == "result" ? result.text : ""
+  const showCompactMeta = resolved && !errored && !verbose
+  const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)
+  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
+  let head = style.paint(showCompactMeta ? settledVerb(call.name, input, output, displayName) : displayName, { ...style.plain(), bold: true })
+  if (showCompactMeta && call.name == "write") {
+    const n = toolViewsRegistry.lineCount(toolViewsRegistry.field(input, "text"))
+    head += ` ${color.bold(`${n}`, theme.text)} ${n == 1 ? "line" : "lines"} to`
+  }
   if (target != "") {
     head += color.paint(` ${target}`, theme.subtle)
   }
-  if (running) {
-    head += style.paint(" \u{2026}", style.role("dim"))
+  if (use.running && use.now - use.startedAt >= ELAPSED_VISIBLE_MS && use.startedAt > 0) {
+    head += style.paint(` \u{b7} ${(use.now - use.startedAt) / 1000}s`, style.role("dim"))
   }
-  return [wrap.width(head) > width ? wrap.clip(head, width, "\u{2026}") : head]
-}
-
-function toolTarget(input: string): string {
-  const given = json.parse(input) catch {
-    return ""
-  }
-  for (const key of ["command", "path", "text", "name", "prompt", "action"]) {
-    const value = given[key]
-    if (value != null && value.kind == "string") {
-      return wrap.plain(value.string).split("\n")[0]
+  let editMeta = ""
+  if (showCompactMeta && call.name == "replace") {
+    const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(input))
+    if (added > 0 || removed > 0) {
+      editMeta = style.paint(" \u{b7} ", style.role("dim")) + color.paint(`+${added}`, tok.success) + style.paint("/", style.role("dim")) + color.paint(`-${removed}`, tok.failure)
     }
   }
-  return ""
+  const summary = showCompactMeta ? toolViewsRegistry.summarizeToolResult(call.name, output) : ""
+  const summaryWidth = wrap.width(summary)
+  const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
+  const tailText = editMeta + (showInlineSummary ? style.paint(` ${summary}`, style.role("dim")) : "")
+  const room = max(1, width - wrap.width(lead) - wrap.width(plate) - wrap.width(tailText))
+  let rows: string[] = []
+  if (verbose && target.includes("\n")) {
+    const lines = wrap.lines(head, max(1, width - wrap.width(lead) - wrap.width(plate)))
+    for (let i = 0; i < lines.length; i += 1) {
+      rows.push(i == 0 ? lead + plate + lines[i] : `  ${lines[i]}`)
+    }
+    if (tailText != "") {
+      rows[rows.length - 1] += tailText
+    }
+  } else {
+    rows.push(lead + plate + (wrap.width(head) > room ? truncateMiddle(head, room) : head) + tailText)
+  }
+  if (summary != "" && !showInlineSummary) {
+    for (const row of MessageResponse.MessageResponse(style.paint(summary, style.role("dim")), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  if (use.running && call.name == "shell") {
+    for (const row of MessageResponse.MessageResponse(style.paint(color.paint("running\u{2026}", mercuryPalette.FAINT), style.role("dim")), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
+  } else if (use.running) {
+    for (const row of MessageResponse.MessageResponse(style.paint("Running\u{2026}", style.role("dim")), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  if (use.queued) {
+    for (const row of MessageResponse.MessageResponse(style.paint("waiting for your answer", style.role("dim")), max(1, width - 2), 1)) {
+      rows.push(`  ${row}`)
+    }
+  }
+  return rows
+}
+
+function truncateMiddle(text: string, room: int): string {
+  if (room < 4) {
+    return wrap.clip(text, room, "")
+  }
+  const plain = wrap.plain(text)
+  const keepHead = (room - 1 + 1) / 2
+  const keepTail = room - 1 - keepHead
+  const headEnd = cells.fit(plain, 0, plain.length, keepHead)
+  let tailStart = plain.length
+  let used = 0
+  while (tailStart > headEnd) {
+    const before = grapheme.previous(plain, tailStart)
+    const w = cells.cluster(plain, before, tailStart)
+    if (used + w > keepTail) {
+      break
+    }
+    used += w
+    tailStart = before
+  }
+  return wrap.clip(text, keepHead, "") + "\u{2026}" + plain.slice(tailStart)
 }

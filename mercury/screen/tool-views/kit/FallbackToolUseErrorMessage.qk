@@ -1,0 +1,37 @@
+const ERROR_BODY_LINES = 4
+
+function deriveDisplayedError(text: string): string {
+  const trimmed = wrap.plain(text).trim()
+  if (trimmed == "") {
+    return "Tool execution failed"
+  }
+  if (trimmed.startsWith("Error: ") || trimmed.startsWith("Cancelled: ")) {
+    return trimmed
+  }
+  return `Error: ${trimmed}`
+}
+
+function FallbackToolUseErrorMessage(result: string, verbose: bool, tok: mercuryTokens.Tokens, width: int): string[] {
+  const error = deriveDisplayedError(result)
+  const lines = error.split("\n")
+  const head = color.bold(`${glyphs.GLYPH.warn} ${lines[0]}`, tok.warning)
+  if (verbose) {
+    return MessageResponse.MessageResponse(color.paint(`${glyphs.GLYPH.warn} ${error}`, tok.warning), width, 0)
+  }
+  let out = MessageResponse.MessageResponse(head, width, 0)
+  const shown = min(lines.length - 1, ERROR_BODY_LINES)
+  for (let i = 1; i <= shown; i += 1) {
+    for (const row of wrap.lines(color.paint(lines[i], tok.textMuted), max(1, width - 4))) {
+      out.push(`    ${row}`)
+    }
+  }
+  const hiddenLines = lines.length - 1 - shown
+  if (hiddenLines > 0) {
+    out.push(`    ${color.paint(`\u{2026} +${hiddenLines} ${hiddenLines == 1 ? "line" : "lines"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true)}`)
+  }
+  return out
+}
+
+function ShortErrorLine(text: string, tok: mercuryTokens.Tokens, width: int): string[] {
+  return MessageResponse.MessageResponse(color.paint(`${glyphs.GLYPH.warn} ${text}`, tok.warning), width, 0)
+}

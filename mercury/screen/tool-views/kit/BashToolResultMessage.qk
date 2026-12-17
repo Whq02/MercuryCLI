@@ -1,0 +1,39 @@
+type BashResultContent = { code: int, stdout: string, stderr: string, shaped: bool }
+
+function parse(text: string): BashResultContent {
+  const head = "status "
+  const out = "\nstdout:\n"
+  const err = "\nstderr:\n"
+  const first = text.indexOf(out)
+  if (!text.startsWith(head) || first < 0) {
+    return { code: 0, stdout: text, stderr: "", shaped: false }
+  }
+  const code = parseInt(text.slice(head.length, first)) ?? 0
+  const body = text.slice(first + out.length - 1)
+  const cut = body.lastIndexOf(err)
+  if (cut < 0) {
+    return { code, stdout: body.slice(1), stderr: "", shaped: true }
+  }
+  return { code, stdout: body.slice(1, cut), stderr: body.slice(cut + err.length), shaped: true }
+}
+
+function BashToolResultMessage(content: BashResultContent, verbose: bool, tok: mercuryTokens.Tokens, width: int): string[] {
+  const stdoutEmpty = content.stdout.trim() == ""
+  const stderrBlank = content.stderr.trim() == ""
+  let out: string[] = []
+  if (!stdoutEmpty) {
+    for (const row of OutputLine.OutputLine(content.stdout, verbose, -1, width)) {
+      out.push(row)
+    }
+  }
+  if (!stderrBlank) {
+    for (const row of OutputLine.OutputLine(content.stderr, verbose, tok.failure, width)) {
+      out.push(row)
+    }
+  }
+  if (stdoutEmpty && stderrBlank) {
+    const note = content.code == 0 ? "No output" : `Exited with code ${content.code}`
+    out = MessageResponse.MessageResponse(style.paint(color.paint(note, mercuryPalette.FAINT), style.role("dim")), width, 1)
+  }
+  return out
+}

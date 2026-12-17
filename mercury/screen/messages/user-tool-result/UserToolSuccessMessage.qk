@@ -1,0 +1,31 @@
+function hunksOf(input: json.Value): structuredDiffFallback.Hunk[] {
+  const before = toolViewsRegistry.field(input, "old")
+  const after = toolViewsRegistry.field(input, "new")
+  return StructuredDiffList.ofPatch(patch.make("", "", before, after, 3))
+}
+
+function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: string, verbose: bool, width: int): string[] {
+  if (call.kind != "call") {
+    return []
+  }
+  const input = toolViewsRegistry.parsed(call.text)
+  if (!verbose && toolViewsRegistry.summarizeToolResult(call.name, result) != "") {
+    return []
+  }
+  switch (call.name) {
+    case "shell":
+      return BashToolResultMessage.BashToolResultMessage(BashToolResultMessage.parse(result), verbose, tok, width)
+    case "replace":
+      return EditUpdatedMessage.EditUpdatedMessage(theme, toolViewsRegistry.field(input, "path"), hunksOf(input), !verbose, width)
+    case "write":
+      return toolViewsWrite.CreateResult(tok, toolViewsRegistry.field(input, "path"), toolViewsRegistry.field(input, "text"), verbose, width)
+    case "read", "search": {
+      const head = MessageResponse.MessageResponse(toolViewsRegistry.summarizeToolResult(call.name, result), width, 1)
+      return [...head, ...OutputLine.OutputLine(result, true, -1, width).map(row => `  ${row}`)]
+    }
+  }
+  if (result.trim() == "") {
+    return []
+  }
+  return OutputLine.OutputLine(result, verbose, -1, width)
+}

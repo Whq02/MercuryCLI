@@ -13,11 +13,12 @@ type Live = {
   fault: string,
   asked: dialog.Turn | null,
   running: string[],
+  starts: int[],
   results: dialog.Part[]
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, round: 0, blocks: [], output: "", fault: "", asked: null, running: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, round: 0, blocks: [], output: "", fault: "", asked: null, running: [], starts: [], results: [] }
 }
 
 function start(at: int): Live {
@@ -37,15 +38,25 @@ function output(mut l: Live, text: string) {
   l.output += text
 }
 
-function running(mut l: Live, call: dialog.Part) {
+function running(mut l: Live, call: dialog.Part, now: int) {
   if (call.kind == "call" && !l.running.includes(call.id)) {
     l.running.push(call.id)
+    l.starts.push(now)
   }
+}
+
+function since(l: Live, id: string): int {
+  const at = l.running.indexOf(id)
+  return at < 0 ? 0 : l.starts[at]
 }
 
 function finished(mut l: Live, result: dialog.Part) {
   if (result.kind == "result") {
-    l.running = l.running.filter(id => id != result.id)
+    const at = l.running.indexOf(result.id)
+    if (at >= 0) {
+      l.running = [...l.running.slice(0, at), ...l.running.slice(at + 1)]
+      l.starts = [...l.starts.slice(0, at), ...l.starts.slice(at + 1)]
+    }
     l.results.push(result)
   }
 }

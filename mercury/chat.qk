@@ -628,7 +628,7 @@ door function show(text: string) uses screen {
 door function running(call: dialog.Part) {
   if (app != null) {
     let live = app.state.live
-    streamToScreen.running(live, call)
+    streamToScreen.running(live, call, app.state.now)
     app.state.live = live
   }
 }

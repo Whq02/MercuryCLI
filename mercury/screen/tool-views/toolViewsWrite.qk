@@ -1,0 +1,33 @@
+const MAX_LINES_TO_RENDER = 10
+
+function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: string, verbose: bool, width: int): string[] {
+  const lines = toolViewsRegistry.lineCount(content)
+  const connector = style.paint(`  ${rowGlyphs.OUTPUT_CONNECTOR}`, style.role("dim"))
+  let body: string[] = []
+  if (verbose) {
+    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(filePath)}`)
+  }
+  if (content == "") {
+    body.push(color.paint("(empty file)", tok.textMuted))
+  } else {
+    let all = wrap.plain(content).split("\n")
+    if (all.length > 1 && all[all.length - 1] == "") {
+      all.pop()
+    }
+    const shown = verbose ? all : all.slice(0, MAX_LINES_TO_RENDER)
+    for (const line of shown) {
+      for (const row of wrap.lines(line == "" ? " " : line, max(1, width - 4))) {
+        body.push(row)
+      }
+    }
+    const hiddenLines = max(0, lines - MAX_LINES_TO_RENDER)
+    if (!verbose && hiddenLines > 0) {
+      body.push(`${color.paint(`+${hiddenLines} more ${hiddenLines == 1 ? "line" : "lines"}`, tok.textMuted)} ${CtrlOToExpand.CtrlOToExpand(true)}`)
+    }
+  }
+  let out: string[] = []
+  for (let i = 0; i < body.length; i += 1) {
+    out.push((i == 0 ? connector : "    ") + body[i])
+  }
+  return out
+}

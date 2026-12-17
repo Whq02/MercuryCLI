@@ -1,0 +1,178 @@
+const WORD_DIFF_MAX_CHANGED_PERCENT = 40
+
+type Hunk = { oldStart: int, newStart: int, lines: string[] }
+
+type LineObject = { code: string, kind: "add" | "remove" | "nochange", matched: int, lineNumber: int }
+
+type Cell = { text: string, emphasized: bool }
+
+function transformLinesToObjects(lines: string[]): LineObject[] {
+  let out: LineObject[] = []
+  for (const line of lines) {
+    if (line.startsWith("+")) {
+      out.push({ code: line.slice(1), kind: "add", matched: -1, lineNumber: 0 })
+    } else if (line.startsWith("-")) {
+      out.push({ code: line.slice(1), kind: "remove", matched: -1, lineNumber: 0 })
+    } else {
+      out.push({ code: line.slice(1), kind: "nochange", matched: -1, lineNumber: 0 })
+    }
+  }
+  return out
+}
+
+function processAdjacentLines(mut lines: LineObject[]) {
+  let i = 0
+  while (i < lines.length) {
+    if (lines[i].kind != "remove") {
+      i += 1
+      continue
+    }
+    const removals = i
+    while (i < lines.length && lines[i].kind == "remove") {
+      i += 1
+    }
+    const additions = i
+    while (i < lines.length && lines[i].kind == "add") {
+      i += 1
+    }
+    const paired = min(additions - removals, i - additions)
+    for (let k = 0; k < paired; k += 1) {
+      lines[removals + k].matched = additions + k
+      lines[additions + k].matched = removals + k
+    }
+  }
+}
+
+function numberDiffLines(mut lines: LineObject[], oldStart: int, newStart: int) {
+  let oldLine = oldStart
+  let newLine = newStart
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].kind == "remove") {
+      lines[i].lineNumber = oldLine
+      oldLine += 1
+    } else if (lines[i].kind == "add") {
+      lines[i].lineNumber = newLine
+      newLine += 1
+    } else {
+      lines[i].lineNumber = newLine
+      oldLine += 1
+      newLine += 1
+    }
+  }
+}
+
+function wordy(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 128
+}
+
+function blank(c: int): bool {
+  return c == 32 || c == 9
+}
+
+function words(text: string): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    let end = i + 1
+    if (wordy(c)) {
+      while (end < text.length && wordy(text.charCodeAt(end))) {
+        end += 1
+      }
+    } else if (blank(c)) {
+      while (end < text.length && blank(text.charCodeAt(end))) {
+        end += 1
+      }
+    }
+    out.push(text.slice(i, end))
+    i = end
+  }
+  return out
+}
+
+function wordCells(line: LineObject, other: LineObject): Cell[] | null {
+  const mine = words(line.code)
+  const theirs = words(other.code)
+  const adding = line.kind == "add"
+  const steps = adding ? difference.changes(theirs, mine) : difference.changes(mine, theirs)
+  let cells: Cell[] = []
+  let at = 0
+  let changed = 0
+  let total = 0
+  for (const w of mine) {
+    total += w.length
+  }
+  for (const w of theirs) {
+    total += w.length
+  }
+  for (const step of steps) {
+    const from = adding ? step.after : step.before
+    const count = adding ? step.added : step.removed
+    if (from > at) {
+      cells.push({ text: mine.slice(at, from).join(""), emphasized: false })
+    }
+    if (count > 0) {
+      cells.push({ text: mine.slice(from, from + count).join(""), emphasized: true })
+    }
+    at = from + count
+    for (const w of mine.slice(from, from + count)) {
+      changed += w.length
+    }
+    const otherFrom = adding ? step.before : step.after
+    const otherCount = adding ? step.removed : step.added
+    for (const w of theirs.slice(otherFrom, otherFrom + otherCount)) {
+      changed += w.length
+    }
+  }
+  if (at < mine.length) {
+    cells.push({ text: mine.slice(at).join(""), emphasized: false })
+  }
+  const common = total - changed
+  const denominator = common + changed
+  if (denominator > 0 && changed * 100 > WORD_DIFF_MAX_CHANGED_PERCENT * denominator) {
+    return null
+  }
+  return cells
+}
+
+function ground(text: string, ink: int, bg: int, dim: bool): string {
+  const look: style.Style = { ...color.ink(ink), bg: bg < 0 ? { kind: "default", value: 0 } : { kind: "rgb", value: bg }, dim }
+  return style.paint(text, look)
+}
+
+function StructuredDiffFallback(theme: themeTheme.Theme, patch: Hunk, dim: bool, width: int): string[] {
+  let lines = transformLinesToObjects(patch.lines)
+  processAdjacentLines(lines)
+  numberDiffLines(lines, patch.oldStart, patch.newStart)
+  let widest = 1
+  for (const line of lines) {
+    widest = max(widest, `${line.lineNumber}`.length)
+  }
+  const numberColumn = widest + 1
+  const contentWidth = max(1, width - numberColumn - 2)
+  let rows: string[] = []
+  for (const line of lines) {
+    const isAdd = line.kind == "add"
+    const isRemove = line.kind == "remove"
+    const sigil = isAdd ? "+" : isRemove ? "-" : " "
+    const rowBg = isAdd ? (dim ? theme.diffAddedDimmed : theme.diffAdded) : isRemove ? (dim ? theme.diffRemovedDimmed : theme.diffRemoved) : -1
+    const wordBg = isAdd ? theme.diffAddedWord : theme.diffRemovedWord
+    const numberText = `${glyphs.padStartTo(`${line.lineNumber}`, numberColumn - 1)} ${sigil}`
+    const cells = line.matched >= 0 && !dim ? wordCells(line, lines[line.matched]) : null
+    let painted = ""
+    if (cells == null) {
+      painted = ground(line.code == "" ? " " : wrap.plain(line.code), theme.text, rowBg, dim)
+    } else {
+      for (const cell of cells) {
+        painted += ground(wrap.plain(cell.text), theme.text, cell.emphasized ? wordBg : rowBg, false)
+      }
+    }
+    const found = wrap.lines(painted, contentWidth)
+    for (let k = 0; k < found.length; k += 1) {
+      const gutter = ground(k == 0 ? numberText : glyphs.padTo("", numberColumn + 1), theme.text, rowBg, line.kind == "nochange" || dim)
+      const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)
+      rows.push(gutter + found[k] + fill)
+    }
+  }
+  return rows
+}

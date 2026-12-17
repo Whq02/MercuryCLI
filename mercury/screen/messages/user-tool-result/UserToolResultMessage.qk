@@ -1,0 +1,9 @@
+function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part, verbose: bool, width: int): string[] {
+  if (result.kind != "result") {
+    return []
+  }
+  if (result.failed) {
+    return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result.text, verbose, tok, width)
+  }
+  return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result.text, verbose, width)
+}
