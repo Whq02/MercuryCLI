@@ -195,11 +195,11 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
     return named ? `: test ${x} != null first, or write ${x} ?? a fallback` : ": test it against null first, or put ?? and a fallback after it"
   }
   if (expected == typekey.STRING && (actual == typekey.INT || actual == typekey.FLOAT || actual == typekey.BOOL)) {
-    return named ? `: write String(${x}), or \${${x}} in a template` : ": wrap it in String(), or put it in a template"
+    return named ? ": write String(" + x + "), or ${" + x + "} in a template" : ": wrap it in String(), or put it in a template"
   }
   const base = typekey.base(t, actual)
   if (expected == typekey.STRING && t.forms[actual] == typekey.OPTIONAL && (base == typekey.INT || base == typekey.FLOAT || base == typekey.BOOL)) {
-    return named ? `: test ${x} != null first, or write \${${x}} in a template, which shows null as null` : ": test it against null first, or put it in a template, which shows null as null"
+    return named ? ": test " + x + " != null first, or write ${" + x + "} in a template, which shows null as null" : ": test it against null first, or put it in a template, which shows null as null"
   }
   return ""
 }

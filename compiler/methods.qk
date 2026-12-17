@@ -436,7 +436,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
 function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
   const form = t.forms[ty]
   const r = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : form == typekey.STRING ? "s" : form == typekey.LIST ? "xs" : form == typekey.MAP ? "m" : "x"
-  const instead = form == typekey.STRING ? texts(r, name) : form == typekey.LIST ? items(t, r, name, ty) : form == typekey.MAP ? keyed(r, name) : name == "toString" ? `\${${r}}` : ""
+  const instead = form == typekey.STRING ? texts(r, name) : form == typekey.LIST ? items(t, r, name, ty) : form == typekey.MAP ? keyed(r, name) : name == "toString" ? "${" + r + "}" : ""
   const head = `${t.types[ty]} has no ${name}`
   if (instead != "") {
     return `${head}: write ${instead}`
@@ -481,7 +481,7 @@ function items(t: schema.Tree, r: string, name: string, ty: int): string {
     case "unshift": return `${r} = [x, ...${r}]`
     case "splice": return `${r} = [...${r}.slice(0, at), ...${r}.slice(at + count)]`
     case "fill": return `repeat(x, count)`
-    case "toString": return `\${${r}}, or ${r}.join(",")`
+    case "toString": return "${" + r + "}, or " + r + ".join(\",\")"
     case "length":
     case "size":
     case "len": return `${r}.length, without ()`

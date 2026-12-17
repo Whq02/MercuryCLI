@@ -264,7 +264,7 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
 
 function foreign(key: string): string {
   const dot = key.indexOf(".")
-  const name = key.slice(dot + 1)
+  const name = key.slice(dot + 1, key.length)
   if (key.slice(0, dot) == "math") {
     switch (name) {
       case "abs": return `write x < 0 ? -x : x: there is no Math.abs`
