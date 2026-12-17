@@ -1,4 +1,5 @@
 const DEADLINE = 300000
+const GLANCE = 100
 
 function problem(kind: string, message: string): dialog.Reply {
   return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: kind, message: message, retryMs: -1 } }
@@ -120,7 +121,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender, road)
   let newline = false
   while (!stream.done && !acp.stopped() && !chat.stopped()) {
-    const batch = driver.next(stream)
+    const batch = driver.within(stream, GLANCE)
     if (!show) {
       continue
     }

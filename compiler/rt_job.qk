@@ -462,6 +462,10 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       return a > 0 && park(h, state, TIMER, -1, a, operation, a, b)
     case 13, 48:
       return load(b) > 0 && park(h, state, PROCESS, rt_heldprocess.launch(h, a, load(b + 16), load(b + 8)), load(b), operation, a, b)
+    case 38: {
+      const child = rt_heldprocess.held(h, a)
+      return child >= 0 && load(b) > 0 && rt_heldprocess.hush(load(child)) == 0 && park(h, state, PROCESS, child, load(b), operation, a, b)
+    }
     case 24:
       return !rt_screen.held(rt_screen.state(h)) && park(h, state, INPUT, 0, LONGEST, operation, a, b)
     case 56:
@@ -509,6 +513,8 @@ function settled(h: int, value: int): int {
       return 0
     case 13, 48:
       return rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48)
+    case 38:
+      store(b, limit)
     case 56:
       return rt_door.perform(h, operation, limit, b)
   }

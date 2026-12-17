@@ -1,6 +1,7 @@
 const LIMIT = 100000
 const MATCHES = 200
 const LONGEST = 10m
+const GLANCE = 100
 
 type Refused = { why: string }
 
@@ -239,18 +240,44 @@ function output(id: string, done: shell.Output): dialog.Part {
   return dialog.result(id, cut(prompts.output(done.code, done.stdout, done.stderr)), done.code != 0)
 }
 
-function execute(id: string, given: Order, confined: bool): dialog.Part uses files, shell {
+function execute(id: string, given: Order, confined: bool): dialog.Part uses files, shell, clock {
   const unread = files.system() == "windows" ? "" : shellread.refusal(given.command)
   if (unread != "") {
     return dialog.result(id, unread, true)
   }
   try {
-    const done = shell.run(given.command, { timeout: given.limit, env: new Map(), confine: confined })
-    return output(id, done)
-  } catch (e: shell.TimedOut) {
-    return dialog.result(id, prompts.stoppedAfter(given.limit), true)
+    return watched(id, shell.start(given.command, { env: new Map(), confine: confined }), given.limit)
   } catch (e: shell.NotStarted) {
     return dialog.result(id, prompts.NOT_STARTED, true)
+  }
+}
+
+function watched(id: string, child: int, limit: int): dialog.Part uses shell, clock {
+  const began = clock.now()
+  let left = limit
+  while (left > 0) {
+    try {
+      return output(id, shell.wait(child, left < GLANCE ? left : GLANCE))
+    } catch (e: shell.TimedOut) {
+      if (chat.stopped()) {
+        const seen = gathered(child)
+        shell.stop(child)
+        return output(id, seen)
+      }
+    } catch (e: shell.Closed) {
+      return dialog.result(id, prompts.NOT_STARTED, true)
+    }
+    left = limit - (clock.now() - began)
+  }
+  shell.stop(child)
+  return dialog.result(id, prompts.stoppedAfter(limit), true)
+}
+
+function gathered(child: int): shell.Output uses shell {
+  try {
+    return shell.read(child, 1)
+  } catch (e: shell.TimedOut | shell.Closed) {
+    return { code: -1, stdout: "", stderr: "" }
   }
 }
 

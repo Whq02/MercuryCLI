@@ -3,6 +3,7 @@ type Connection = {
   host: string,
   silence: int,
   began: int,
+  heard: int,
   deadline: int,
   read: tlsrecord.Keys,
   write: tlsrecord.Keys,
@@ -79,6 +80,7 @@ function again(mut c: Connection, host: string, method: string, path: string, he
   c.done = false
   c.silence = limitMs == 0 ? IDLE : limitMs
   c.began = network.now()
+  c.heard = c.began
   c.deadline = 0
   emit(c, message, 0, c.began + allowance(c))
   return true
@@ -98,6 +100,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
     host: "",
     silence: limitMs == 0 ? IDLE : limitMs,
     began: 0,
+    heard: 0,
     deadline: 0,
     read: tlsrecord.inactive(),
     write: tlsrecord.inactive(),
@@ -136,6 +139,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
   }
   const fresh = draw()
   c.began = network.now()
+  c.heard = c.began
   const budget = c.silence < CAP ? c.silence : CAP
   const deadline = c.began + budget
   network.beginDial(name, port, budget)
@@ -166,7 +170,7 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
   while (!c.done && !s.ready) {
     const wire = take(c)
     if (wire.length == 0) {
-      pull(c, deadline)
+      pull(c, deadline, 0)
     } else {
       let flight = tlshandshake.receive(s, wire, network.now(), deadline)
       const failed = s.error != "" || tlsrecord.size(wire) != wire.length
@@ -192,13 +196,19 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
 }
 
 function next(mut c: Connection): int[] uses network {
+  return within(c, 0)
+}
+
+function within(mut c: Connection, cap: int): int[] uses network {
   c.messages = []
   let body: int[] = []
   let r = c.http
   let stream = c.stream
   const shown = c.status
   const flowing = shown != "" && httpwire.streaming(r)
-  while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
+  const end = network.now() + cap
+  let waiting = true
+  while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
     const now = network.now()
     const left = remaining(c, flowing, now)
     if (left <= 0) {
@@ -208,7 +218,7 @@ function next(mut c: Connection): int[] uses network {
       if (wire.length > 0) {
         body = deliver(c, r, stream, wire, now + left)
       } else {
-        pull(c, now + left)
+        waiting = pull(c, now + left, cap < 1 ? 0 : end > now ? end - now : 1)
       }
     }
   }
@@ -219,7 +229,8 @@ function next(mut c: Connection): int[] uses network {
 
 function remaining(c: Connection, flowing: bool, now: int): int {
   const elapsed = now > c.began ? now - c.began : 0
-  const left = flowing ? c.silence : c.silence - elapsed
+  const quiet = now > c.heard ? now - c.heard : 0
+  const left = flowing ? c.silence - quiet : c.silence - elapsed
   if (c.deadline == 0) {
     return left
   }
@@ -300,20 +311,21 @@ function take(mut c: Connection): int[] {
 }
 
 function fill(mut c: Connection, wait: int) uses network {
-  pull(c, network.now() + wait)
+  pull(c, network.now() + wait, 0)
 }
 
-function pull(mut c: Connection, until: int) uses network {
+function pull(mut c: Connection, until: int, glance: int): bool uses network {
   const open = c.read.suite != 0
   const stage = open ? "before the response completed" : "during the TLS handshake"
   const cut = open ? "closed" : "unreachable"
   const wait = until - network.now()
   if (wait <= 0) {
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
-    return
+    return true
   }
+  const patient = glance > 0 && glance < wait
   try {
-    const got = network.receive(c.fd, RECEIVE, wait)
+    const got = network.receive(c.fd, RECEIVE, patient ? glance : wait)
     if (got.length == 0) {
       quit(c, 0, cut, `${c.host} closed the connection ${stage}`, until - network.now())
     } else if (c.at == c.inbox.length) {
@@ -323,11 +335,16 @@ function pull(mut c: Connection, until: int) uses network {
       c.inbox = [...c.inbox.slice(c.at, c.inbox.length), ...got]
       c.at = 0
     }
+    c.heard = network.now()
   } catch (e: network.TimedOut) {
+    if (patient) {
+      return false
+    }
     stop(c, -1, "timeout", `${c.host} timed out ${stage}`)
   } catch (e: network.Closed) {
     stop(c, -1, cut, `${c.host} reset the connection ${stage}`)
   }
+  return true
 }
 
 function write(mut c: Connection, wire: int[], limit: int) uses network {
