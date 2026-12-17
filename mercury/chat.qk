@@ -907,6 +907,16 @@ door function ordered(): string {
   return order
 }
 
+door function view(text: string) uses screen {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.viewed(live, text)
+    app.state.live = live
+  } else {
+    screen.write(text.endsWith("\n") ? text : `${text}\n`)
+  }
+}
+
 door function crewed(seats: helmLanesModelTypes.CrewSeat[]) {
   if (app != null) {
     app.state.crew = seats

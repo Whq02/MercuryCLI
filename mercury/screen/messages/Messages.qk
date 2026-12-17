@@ -12,6 +12,7 @@ type Row =
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null }
   | { kind: "output", text: string }
+  | { kind: "view", text: string }
   | { kind: "fault", text: string }
 
 type Piece = { index: int, rows: string[] }
@@ -265,6 +266,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
       w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id) })
     }
   }
+  if (live.view != "") {
+    w.rows.push({ kind: "view", text: live.view })
+  }
   if (live.output != "") {
     w.rows.push({ kind: "output", text: live.output })
   }
@@ -329,7 +333,7 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
 }
 
 function userSide(row: Row): bool {
-  return row.kind == "prompt" || row.kind == "cut" || row.kind == "output"
+  return row.kind == "prompt" || row.kind == "cut" || row.kind == "output" || row.kind == "view"
 }
 
 function agentSide(row: Row): bool {
@@ -341,6 +345,22 @@ function isAssistantContinuationRow(list: Row[], index: int): bool {
     return false
   }
   return agentSide(list[index]) && agentSide(list[index - 1]) && list[index - 1].kind == "reply"
+}
+
+function disclosed(theme: themeTheme.Theme, state: AppStateStore.AppState, body: string[], key: string, width: int): string[] {
+  if (key == "" || body.length == 0) {
+    return body
+  }
+  const action = `toggle ${key}`
+  let rows = body
+  if (pointer.open(state.pointer, key) && state.depth != "none" && state.depth != "mono") {
+    const on = celltint.ground(theme.userMessageBackgroundHover)
+    rows = [...body, ""].map(row => celltint.paint(compositor.fit(row, width), 0, width, on, "49"))
+  } else if (state.pointer.hover == action) {
+    rows = [color.paint(wrap.plain(body[0]), theme.text), ...body.slice(1)]
+  }
+  rows[0] = click.bare(rows[0], action)
+  return rows
 }
 
 function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int): string[] {
@@ -360,12 +380,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":
       body = FoldBoundaryMessage.FoldBoundaryMessage(row.text, state.messages.expanded, width)
-    case "thinking": {
-      body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.text, expanded, width)
-      if (body.length > 0) {
-        body[0] = click.zone(body[0], `toggle ${key}`)
-      }
-    }
+    case "thinking":
+      body = disclosed(theme, state, AssistantThinkingMessage.AssistantThinkingMessage(theme, row.text, expanded, width), key, width)
     case "reply": {
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
@@ -377,20 +393,20 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "call": {
       const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, true, user, row.at)
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now }, plate, expanded, width)
-      if (body.length > 0 && key != "") {
-        body[0] = click.zone(body[0], `toggle ${key}`)
-      }
       const result = row.result
       if (result != null) {
         for (const line of UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, width)) {
           body.push(line)
         }
       }
+      body = disclosed(theme, state, body, key, width)
     }
     case "receipt":
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
     case "output":
       body = MessageResponse.MessageResponse(wrap.plain(row.text).trimEnd(), width, 0)
+    case "view":
+      body = MessageResponse.MessageResponse(row.text.trimEnd(), width, 0)
     case "fault":
       body = AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
   }

@@ -105,6 +105,6 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const after = conversation.history(chatting.kept.record)
   chat.renewed(after, usage, now)
-  chat.show(manualFoldDisplayText(history.length - kept, context, fixed + roughTokenEstimation.roughTokenCountEstimationForMessages(after), kept))
+  chat.view(manualFoldDisplayText(history.length - kept, context, fixed + roughTokenEstimation.roughTokenCountEstimationForMessages(after), kept))
   return "done"
 }

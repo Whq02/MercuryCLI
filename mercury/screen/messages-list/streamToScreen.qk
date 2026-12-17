@@ -18,6 +18,7 @@ type Live = {
   round: int,
   blocks: Block[],
   output: string,
+  view: string,
   fault: string,
   label: string,
   asked: dialog.Turn | null,
@@ -27,7 +28,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", fault: "", label: "", asked: null, running: [], starts: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [] }
 }
 
 function start(at: int): Live {
@@ -49,6 +50,10 @@ function labelled(mut l: Live, text: string) {
 
 function output(mut l: Live, text: string) {
   l.output += text
+}
+
+function viewed(mut l: Live, text: string) {
+  l.view += text
 }
 
 function running(mut l: Live, call: dialog.Part, now: int) {

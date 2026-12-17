@@ -162,6 +162,6 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   const request = chat.offered(chatting)
   const data = analyzeContextUsage(history, request, useMercuryTokens.theme())
   const usage = providerUsage.activeSourceUsage(chatting.selector)
-  chat.show(ContextVisualization(data, usage.sourceKind == "none", max(20, screen.columns())))
+  chat.view(ContextVisualization(data, usage.sourceKind == "none", max(20, screen.columns())))
   return "done"
 }
