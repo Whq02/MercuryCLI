@@ -459,6 +459,10 @@ function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answ
   if (order.startsWith(ExportDialog.ORDER)) {
     return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   }
+  if (order.startsWith(keysCommand.ORDER)) {
+    keysCommand.obey(order.slice(keysCommand.ORDER.length))
+    return "done"
+  }
   if (order == Config.ORDER) {
     Config.obey()
     return "done"
@@ -1037,6 +1041,23 @@ door function editing(): string | null {
 door function externallyEdited(draft: string, result: promptEditor.EditorResult, now: int) {
   if (app != null) {
     app.state.composer = useComposerKeybindings.externalEdited(app.state.composer, draft, result, now)
+  }
+}
+
+door function surface(open: composerSurface.Open): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = { ...app.state.composer, surface: open, picker: null, popup: null, modal: null, help: false }
+  return true
+}
+
+door function atlasNoticed(text: string) {
+  if (app != null) {
+    const open = app.state.composer.surface
+    if (open != null && open.kind == "inputAtlas") {
+      app.state.composer.surface = { kind: "inputAtlas", atlas: MercuryInputAtlas.noticed(open.atlas, text) }
+    }
   }
 }
 
@@ -1762,6 +1783,8 @@ function press(mut s: Screen, bytes: string, now: int) {
         if (mercuryModel.pressed(key, beyond, useMercuryTokens.tokens()).order) {
           s.state.order = mercuryModel.ORDER
         }
+      case "order":
+        s.state.order = pressed.text
       case "command":
         const due = CommandPopupSlot.pressed(key)
         if (due != "") {

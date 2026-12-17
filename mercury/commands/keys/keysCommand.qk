@@ -1,0 +1,18 @@
+const ORDER = "keys "
+
+function call(command: commands.Command): processSlashCommand.Answer uses files, screen {
+  if (!chat.surface({ kind: "inputAtlas", atlas: MercuryInputAtlas.open(files.system()) })) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+  }
+  return "done"
+}
+
+function obey(order: string) uses files, shell, screen, clock {
+  const edit: writeBindings.BindingEdit = json.parse(order) catch {
+    return
+  }
+  const written = writeBindings.writeUserBinding(edit)
+  const notice = written.ok ? `${edit.chord} \u{2192} ${edit.action ?? "null"} written to ${filesPath.toTildePath(written.path)}` : written.error
+  KeybindingProviderSetup.load()
+  chat.atlasNoticed(notice)
+}

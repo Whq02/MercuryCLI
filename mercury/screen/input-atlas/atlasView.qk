@@ -1,0 +1,44 @@
+function atlasViewOf(s: MercuryInputAtlas.State, found: MercuryInputAtlas.Listed, sel: int, winStart: int, shown: atlas.AtlasRow[], current: atlas.AtlasRow | null, footer: string, columns: int, termRows: int, isCompact: bool, system: string): composerSurface.Surface {
+  const t = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const browsing = s.mode == "browse"
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, MercuryInputAtlas.QUERY_WIDTH, 1, MercuryInputAtlas.PLACEHOLDER, "", t.textPrimary, null, [])
+  let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, t.accent) + typed.rows[0]]
+  body.push(color.paint("  focus now: Atlas", t.textMuted))
+  if (s.mode == "lookup" || s.report != null) {
+    for (const line of MercuryInputAtlas.LookupView(s.report, s.pending, s.mode == "lookup", t)) {
+      body.push(line)
+    }
+  }
+  if (found.filtered.length == 0) {
+    body.push("")
+    for (const line of widgetsComponents.EmptyState("no actions match", `nothing in ${found.inspected} matches "${glyphs.truncateToWidth(s.query.text, 24)}" \u{2014} backspace to widen, tab for another context`, "idle", t)) {
+      body.push(line)
+    }
+  } else {
+    body.push("")
+    for (let i = 0; i < shown.length; i += 1) {
+      const row = shown[i]
+      const abs = winStart + i
+      const here = abs == sel
+      const lead = color.paint(here ? `${glyphs.GLYPH.cursor} ` : "  ", here ? t.accent : t.textMuted)
+      const chord = color.paint(glyphs.padTo(row.chord == "" ? "\u{2014}" : row.chord, MercuryInputAtlas.CHORD_WIDTH), MercuryInputAtlas.stateTone(row, t))
+      const name = color.paint(glyphs.padTo(glyphs.truncateToWidth(row.action ?? "(unbind)", MercuryInputAtlas.ACTION_WIDTH - 1), MercuryInputAtlas.ACTION_WIDTH), here ? t.textPrimary : t.textSecondary)
+      const line = compositor.fit(wrap.clip(lead + chord + name + color.paint(row.description, t.textMuted), inner, "\u{2026}"), inner)
+      body.push(click.zone(here ? color.ground(line, t.selectionBand) : line, `surface ${abs}`))
+    }
+  }
+  if (current != null) {
+    for (const line of MercuryInputAtlas.RowDetail(current, KeybindingProviderSetup.bindings(system), system, t)) {
+      body.push(line)
+    }
+  }
+  if (s.notice != "") {
+    body.push(color.paint(`  ${glyphs.GLYPH.spark} ${s.notice}`, t.info))
+  }
+  const subtitle = `${found.inspected}${found.inspected == "Global" ? "" : " + Global"}`
+  const center: widgetsComponents.Center = { view: "input atlas", subtitle, footer, footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const rows = widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, termRows, isCompact, t)
+  const edge = isCompact ? 0 : 1
+  return { rows, row: browsing ? edge + (isCompact && termRows <= 1 ? 0 : 1) + 1 + typed.row : -1, column: 2 * edge + 2 + typed.column }
+}

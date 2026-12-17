@@ -1,8 +1,8 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State }
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "inputAtlas", atlas: MercuryInputAtlas.State }
 
-type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action", text: string }
+type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order", text: string }
 
 type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
 
@@ -75,7 +75,14 @@ function press(open: Open, key: keys.Key, facts: composer.Facts, rows: int): Pre
       return inserted(MercuryFileOpen.press(open.fileOpen, key, files(open.fileOpen.query.text, facts), rows, !facts.compact))
     case "contentSearch":
       return grepped(MercuryContentSearch.press(open.contentSearch, key, rows, !facts.compact))
+    case "inputAtlas":
+      return atlased(MercuryInputAtlas.press(open.atlas, key, facts.system, rows, !facts.compact))
   }
+}
+
+function atlased(pressed: MercuryInputAtlas.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "inputAtlas", atlas: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
 }
 
 function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
@@ -93,6 +100,8 @@ function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
     case "contentSearch":
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
+    case "inputAtlas":
+      return { surface: { kind: "inputAtlas", atlas: MercuryInputAtlas.clicked(open.atlas, index, facts.system) }, act: "none", text: "" }
   }
 }
 
@@ -123,5 +132,7 @@ function composerSurface(c: composer.Composer, facts: composer.Facts, columns: i
       return MercuryFileOpen.MercuryFileOpen(open.fileOpen, files(open.fileOpen.query.text, facts), fileSuggestions.scanning(), columns, rows, !facts.compact, facts.compact)
     case "contentSearch":
       return MercuryContentSearch.MercuryContentSearch(open.contentSearch, columns, rows, !facts.compact, facts.compact)
+    case "inputAtlas":
+      return MercuryInputAtlas.MercuryInputAtlas(open.atlas, columns, rows, !facts.compact, facts.compact, facts.system)
   }
 }

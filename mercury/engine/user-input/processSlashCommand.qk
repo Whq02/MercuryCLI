@@ -95,7 +95,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "keybindings":
       return keybindingsCommand.call()
     case "keys":
-      return unbuilt(command)
+      return keysCommand.call(command)
     case "model":
       return modelCommand.call(args, chatting)
     case "title":

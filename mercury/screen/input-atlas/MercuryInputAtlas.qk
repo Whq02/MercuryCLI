@@ -1,0 +1,264 @@
+const CHORD_WIDTH = 16
+
+const ACTION_WIDTH = 26
+
+const QUERY_WIDTH = 44
+
+const MAX_ROWS = 14
+
+const MIN_ROWS = 4
+
+const HEIGHT_RESERVE = 20
+
+const PLACEHOLDER = "find an action by name or by what it does\u{2026}"
+
+const CAPTURE = "atlas"
+
+type Mode = "browse" | "lookup" | "rebind"
+
+type State = { query: input.Input, sel: int, mode: Mode, report: atlas.LookupReport | null, pending: keysTypes.ParsedKeystroke[], notice: string, contextIndex: int }
+
+type Pressed = { state: State | null, order: string }
+
+type Listed = { inspected: string, rows: atlas.AtlasRow[], filtered: atlas.AtlasRow[] }
+
+function allContexts(system: string): string[] {
+  let out: string[] = []
+  for (const name of keysSchema.KEYBINDING_CONTEXTS) {
+    if (!out.includes(name)) {
+      out.push(name)
+    }
+  }
+  for (const block of defaultBindings.DEFAULT_BINDINGS(system)) {
+    if (!out.includes(block.context)) {
+      out.push(block.context)
+    }
+  }
+  return out.sort()
+}
+
+function open(system: string): State {
+  return { query: input.create(history.create(0)), sel: 0, mode: "browse", report: null, pending: [], notice: "", contextIndex: max(0, allContexts(system).indexOf("Chat")) }
+}
+
+function inspectedOf(s: State, system: string): string {
+  const all = allContexts(system)
+  return s.contextIndex >= 0 && s.contextIndex < all.length ? all[s.contextIndex] : "Chat"
+}
+
+function contextsOf(inspected: string): string[] {
+  return inspected == "Global" ? ["Global"] : [inspected, "Global"]
+}
+
+function defaultCount(system: string): int {
+  return keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system)).length
+}
+
+function listed(s: State, system: string): Listed {
+  const inspected = inspectedOf(s, system)
+  const contexts = contextsOf(inspected)
+  const rows = atlas.buildAtlas(KeybindingProviderSetup.bindings(system), defaultCount(system), system).filter(r => contexts.includes(r.context))
+  return { inspected, rows, filtered: rows.filter(r => atlas.atlasMatches(r, s.query.text)) }
+}
+
+function rowCapOf(termRows: int, cockpit: bool): int {
+  return geometry.viewportRows(termRows, cockpit ? geometry.cockpitBottomSlotReserve(termRows) : HEIGHT_RESERVE, MIN_ROWS, MAX_ROWS)
+}
+
+function listRowsOf(count: int, rowCap: int): int {
+  return count > rowCap ? max(1, rowCap - 1) : rowCap
+}
+
+function capturing(): bool {
+  return keyCapture.currentKeyCapture() == CAPTURE
+}
+
+function leaveCapture(s: State): State {
+  keyCapture.releaseKeyCapture(CAPTURE)
+  return { ...s, mode: "browse", pending: [] }
+}
+
+function onLookupKey(s: State, key: keys.Key, system: string): State {
+  if (key.name == "escape" && s.pending.length == 0) {
+    return leaveCapture(s)
+  }
+  const bindings = KeybindingProviderSetup.bindings(system)
+  const contexts = contextsOf(inspectedOf(s, system))
+  const result = keysResolver.resolveKeyWithChordState(key, contexts, bindings, s.pending)
+  const report = atlas.explainResolution(key, contexts, bindings, s.pending, result, defaultCount(system), !keysResolver.unboundConsumes(key), system)
+  if (result.type == "chord_started") {
+    return { ...s, report, pending: result.pending }
+  }
+  return { ...leaveCapture(s), report }
+}
+
+function onRebindKey(s: State, key: keys.Key, system: string): Pressed {
+  if (key.name == "escape") {
+    return { state: { ...leaveCapture(s), notice: "rebind cancelled" }, order: "" }
+  }
+  const found = listed(s, system).filtered
+  if (s.sel < 0 || s.sel >= found.length) {
+    return { state: leaveCapture(s), order: "" }
+  }
+  const row = found[s.sel]
+  const action = row.action
+  if (action == null) {
+    return { state: leaveCapture(s), order: "" }
+  }
+  const bindings = KeybindingProviderSetup.bindings(system)
+  const contexts = contextsOf(inspectedOf(s, system))
+  const result = keysResolver.resolveKeyWithChordState(key, contexts, bindings, s.pending)
+  if (result.type == "chord_started") {
+    return { state: { ...s, pending: result.pending }, order: "" }
+  }
+  const explained = atlas.explainResolution(key, contexts, bindings, s.pending, result, defaultCount(system), false, system)
+  const left = leaveCapture(s)
+  const chord = explained.chord
+  if (chord == "" || chord == "\u{2026}") {
+    return { state: { ...left, notice: "that keystroke has no chord spelling Mercury can store" }, order: "" }
+  }
+  const reserved = explained.reserved
+  if (reserved != null && reserved.severity == "error") {
+    return { state: { ...left, notice: `${chord} is reserved \u{2014} ${reserved.reason}` }, order: "" }
+  }
+  const edit: writeBindings.BindingEdit = { context: row.context, chord, action }
+  return { state: left, order: `${keysCommand.ORDER}${json.stringify(edit)}` }
+}
+
+function atlasAction(key: keys.Key, system: string): string {
+  const result = keysResolver.resolveKeyWithChordState(key, ["Atlas"], KeybindingProviderSetup.bindings(system), [])
+  return result.type == "match" ? result.action : ""
+}
+
+function press(s: State, key: keys.Key, system: string, termRows: int, cockpit: bool): Pressed {
+  if (s.mode == "lookup") {
+    return { state: onLookupKey(s, key, system), order: "" }
+  }
+  if (s.mode == "rebind") {
+    return onRebindKey(s, key, system)
+  }
+  const found = listed(s, system).filtered
+  const sel = min(s.sel, max(0, found.length - 1))
+  if (key.name == "tab") {
+    const count = allContexts(system).length
+    return { state: { ...s, contextIndex: (s.contextIndex + (key.shift ? count - 1 : 1)) % count, sel: 0 }, order: "" }
+  }
+  const nav = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (nav == "cancel") {
+    return { state: null, order: "" }
+  }
+  if (nav != null && (nav == "movePrevious" || nav == "moveNext" || nav == "pagePrevious" || nav == "pageNext")) {
+    const target = navSemantics.applyNavMotion(nav, sel, found.length, 1, listRowsOf(found.length, rowCapOf(termRows, cockpit)))
+    return { state: target == null ? { ...s, sel } : { ...s, sel: target }, order: "" }
+  }
+  const action = atlasAction(key, system)
+  if (action == "atlas:lookup") {
+    keyCapture.claimKeyCapture(CAPTURE)
+    return { state: { ...s, sel, report: null, notice: "", mode: "lookup" }, order: "" }
+  }
+  if (action == "atlas:rebind") {
+    if (sel < found.length && found[sel].action != null) {
+      keyCapture.claimKeyCapture(CAPTURE)
+      return { state: { ...s, sel, notice: "", mode: "rebind" }, order: "" }
+    }
+    return { state: { ...s, sel, notice: "select an action first \u{2014} an unbind row has nothing to rebind" }, order: "" }
+  }
+  if (key.name == "mouse" || key.name == "enter") {
+    return { state: { ...s, sel }, order: "" }
+  }
+  const step = input.apply(s.query, key, QUERY_WIDTH, BaseTextInput.look(PLACEHOLDER, "", 1, useMercuryTokens.tokens().textPrimary))
+  const text = MercuryCommandPalette.capped(step.input.text)
+  if (text == s.query.text) {
+    return { state: { ...s, sel, query: { ...step.input, text, at: min(step.input.at, text.length) } }, order: "" }
+  }
+  return { state: { ...s, sel: 0, query: { ...step.input, text, at: min(step.input.at, text.length) } }, order: "" }
+}
+
+function clicked(s: State, index: int, system: string): State {
+  const found = listed(s, system).filtered
+  return index >= 0 && index < found.length && s.mode == "browse" ? { ...s, sel: index } : s
+}
+
+function noticed(s: State, text: string): State {
+  return { ...s, notice: text }
+}
+
+function stateTone(row: atlas.AtlasRow, t: mercuryTokens.Tokens): int {
+  if (row.state == "disabled") {
+    return t.warning
+  }
+  if (row.state == "unbound") {
+    return t.textMuted
+  }
+  return t.info
+}
+
+function RowDetail(row: atlas.AtlasRow, bindings: keysTypes.ParsedBinding[], system: string, t: mercuryTokens.Tokens): string[] {
+  let lines: string[] = [""]
+  if (row.state == "bound") {
+    lines.push(color.paint(`  ${row.chord} is ${row.origin == "user" ? "yours" : "Mercury's default"} in ${row.context}`, t.textSecondary))
+  } else if (row.state == "disabled") {
+    lines.push(color.paint(`  ${row.chord} is disabled in ${row.context} \u{2014} a printable key types instead of acting`, t.warning))
+  } else {
+    lines.push(color.paint(`  no chord reaches this action \u{2014} ${row.reason == "" ? "no default binding" : row.reason}`, t.textMuted))
+  }
+  for (const shadow of row.shadowed) {
+    lines.push(color.paint(`  shadows ${shadow.action ?? "an unbind"} (${shadow.origin} \u{b7} ${shadow.context})`, t.textMuted))
+  }
+  const reserved = row.reserved
+  if (reserved != null) {
+    lines.push(color.paint(`  ${glyphs.GLYPH.warn} ${reserved.reason}`, reserved.severity == "error" ? t.failure : t.warning))
+  }
+  const delivered = row.delivery
+  if (delivered != null && delivered.status == "aliases-to") {
+    const collides = row.collidesWith
+    const text = collides != null ? `${glyphs.GLYPH.warn} on this terminal these bytes arrive as ${collides.chord} \u{2014} pressing it fires ${collides.action ?? "that chord"}; use the portable chord instead` : `${glyphs.GLYPH.warn} this terminal cannot send this chord distinctly \u{2014} ${delivered.reason}`
+    lines.push(color.paint(`  ${text}`, t.warning))
+  }
+  if (row.state != "bound") {
+    const free = atlas.suggestFreeChords(bindings, row.context, 3, system)
+    if (free.length > 0) {
+      lines.push(color.paint(`  free here: ${free.join(" \u{b7} ")}`, t.textMuted))
+    }
+  }
+  return lines
+}
+
+function LookupView(report: atlas.LookupReport | null, pending: keysTypes.ParsedKeystroke[], live: bool, t: mercuryTokens.Tokens): string[] {
+  let lines: string[] = [""]
+  if (live && pending.length > 0) {
+    lines.push(color.paint(`  ${glyphs.GLYPH.inProgress} chord pending \u{2014} press the next key`, t.accent))
+  } else if (live) {
+    lines.push(color.paint(`  ${glyphs.GLYPH.cursor} listening \u{2014} press a chord`, t.accent))
+  }
+  if (report != null) {
+    lines.push(color.paint("  ", t.textMuted) + color.paint(glyphs.padTo(report.chord, CHORD_WIDTH), t.info) + color.paint(report.verdict, t.textPrimary))
+    if (report.context != "") {
+      lines.push(color.paint(`  owned by the ${report.context} context`, t.textMuted))
+    }
+    if (report.candidates.length > 1) {
+      lines.push(color.paint(`  beat ${report.candidates.slice(0, report.candidates.length - 1).map(c => `${c.action ?? "an unbind"} (${c.context})`).join(", ")}`, t.textMuted))
+    }
+    const reserved = report.reserved
+    if (reserved != null) {
+      lines.push(color.paint(`  ${glyphs.GLYPH.warn} ${reserved.reason}`, reserved.severity == "error" ? t.failure : t.warning))
+    }
+  }
+  return lines
+}
+
+function MercuryInputAtlas(s: State, columns: int, termRows: int, cockpit: bool, isCompact: bool, system: string): composerSurface.Surface {
+  const found = listed(s, system)
+  const sel = min(s.sel, max(0, found.filtered.length - 1))
+  const listRows = listRowsOf(found.filtered.length, rowCapOf(termRows, cockpit))
+  const winStart = paneWindow.paneWindow(found.filtered.length, sel, listRows).start
+  const shown = found.filtered.slice(winStart, winStart + listRows)
+  let current: atlas.AtlasRow | null = null
+  if (sel < found.filtered.length) {
+    current = found.filtered[sel]
+  }
+  const lookupChord = shortcutFormat.getShortcutDisplay("atlas:lookup", "Atlas", "ctrl+l", system)
+  const rebindChord = shortcutFormat.getShortcutDisplay("atlas:rebind", "Atlas", "ctrl+r", system)
+  const footer = s.mode == "lookup" ? "press the chord you want explained \u{b7} esc back" : s.mode == "rebind" ? "press the chord to assign \u{b7} esc cancel" : `${found.filtered.length} of ${found.rows.length} \u{b7} tab context \u{b7} ${lookupChord} look up \u{b7} ${rebindChord} rebind`
+  return atlasView.atlasViewOf(s, found, sel, winStart, shown, current, footer, columns, termRows, isCompact, system)
+}
