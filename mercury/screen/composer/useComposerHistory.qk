@@ -1,0 +1,4 @@
+function recallWidth(columns: int, isCompact: bool): int {
+  const inputWidth = isCompact ? columns : columns - 3
+  return max(1, inputWidth - 1)
+}

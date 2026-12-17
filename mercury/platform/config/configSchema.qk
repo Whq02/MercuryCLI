@@ -1,0 +1,15 @@
+failure NotYet { asked: string }
+
+type PastedContent = { id: int, type: "text" | "image", content: string, contentHash?: string, mediaType?: string, filename?: string, sourcePath?: string }
+
+type HistoryEntry = { display: string, pastedContents: Map<int, PastedContent> }
+
+const GLOBAL_CONFIG_KEYS = ["theme", "toolOutput", "shiftEnterKeyBindingInstalled", "editorMode", "hasUsedBackslashReturn", "autoCompactEnabled", "showTurnDuration", "tipsHistory", "showExpandedTasks", "fileCheckpointingEnabled", "terminalProgressBarEnabled", "copyOnSelect", "mouseCapture", "defaultCritter", "showCritter", "defaultProvider", "concourseEnabled", "backgroundSessionsLaunchCrewmates", "permissionExplainerEnabled", "prStatusFooterEnabled", "remoteControlAtStartup", "agents"]
+
+function isGlobalConfigKey(key: string): bool {
+  return GLOBAL_CONFIG_KEYS.includes(key)
+}
+
+function createDefaultGlobalConfig(): globalConfig.GlobalConfig fails NotYet {
+  fail NotYet { asked: "the default global config record" }
+}

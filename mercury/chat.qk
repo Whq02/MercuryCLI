@@ -463,6 +463,7 @@ function commanded(mut chatting: Chatting, line: string): processSlashCommand.An
 }
 
 function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+  promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   dressed(fresh(chatting, allowCommands), clock.now())
   entitled(conversation.past(chatting.kept.record).title)
   watch()
@@ -479,6 +480,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(act.text, chatting) : commanded(chatting, act.text)
     if (ran == "close") {
       end()
+      promptHistory.settle(clock.now())
       return chatting.status
     }
     if (ran == "done") {
@@ -841,6 +843,7 @@ function indexing(): int uses files, shell, screen, clock {
       MercuryContentSearch.search(wanted)
       repaint(clock.now())
     }
+    promptHistory.settle(clock.now())
     clock.sleep(INDEX)
   }
   return 0

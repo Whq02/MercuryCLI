@@ -1,0 +1,78 @@
+type Draft = { display: string, mode: textInput.InputMode, pastedContents: Map<int, configSchema.PastedContent> }
+
+type ArrowKeyHistory = { historyIndex: int, filter: textInput.InputMode | null, saved: Draft | null, searchHintShown: bool, entries: configSchema.HistoryEntry[] }
+
+type Recalled = { value: string, mode: textInput.InputMode, pastedContents: Map<int, configSchema.PastedContent>, cursor: int }
+
+type Step = { history: ArrowKeyHistory, recalled: Recalled | null, searchHint: bool }
+
+function start(): ArrowKeyHistory {
+  return { historyIndex: 0, filter: null, saved: null, searchHintShown: false, entries: [] }
+}
+
+function entryMode(entry: configSchema.HistoryEntry): textInput.InputMode {
+  return inputModes.getModeFromInput(entry.display)
+}
+
+function loadHistoryEntries(filter: textInput.InputMode | null): configSchema.HistoryEntry[] {
+  const all = promptHistory.getHistory()
+  if (filter == null) {
+    return all
+  }
+  return all.filter(entry => entryMode(entry) == filter)
+}
+
+function applyEntry(entry: configSchema.HistoryEntry, forceEndCursor: bool, maxOneRowWidth: int): Recalled {
+  const mode = entryMode(entry)
+  const value = mode == "bash" ? inputModes.getValueFromInput(entry.display) : entry.display
+  const fits = !value.includes("\n") && cells.width(value) <= maxOneRowWidth
+  return { value, mode, pastedContents: entry.pastedContents, cursor: forceEndCursor || fits ? value.length : 0 }
+}
+
+function onHistoryUp(h: ArrowKeyHistory, currentInput: string, pastedContents: Map<int, configSchema.PastedContent>, currentMode: textInput.InputMode, maxOneRowWidth: int): Step {
+  let next = h
+  if (h.historyIndex == 0) {
+    next.filter = currentMode == "bash" ? "bash" : null
+    next.saved = currentInput.trim() != "" ? { display: currentInput, mode: currentMode, pastedContents } : null
+    next.entries = loadHistoryEntries(next.filter)
+  }
+  const nextIndex = next.historyIndex + 1
+  if (nextIndex > next.entries.length) {
+    return { history: next, recalled: null, searchHint: false }
+  }
+  next.historyIndex = nextIndex
+  const recalled = applyEntry(next.entries[nextIndex - 1], false, maxOneRowWidth)
+  const searchHint = nextIndex >= 2 && !next.searchHintShown
+  if (searchHint) {
+    next.searchHintShown = true
+  }
+  return { history: next, recalled, searchHint }
+}
+
+function onHistoryDown(h: ArrowKeyHistory, maxOneRowWidth: int): Step {
+  if (h.historyIndex <= 0) {
+    return { history: h, recalled: null, searchHint: false }
+  }
+  let next = h
+  const nextIndex = h.historyIndex - 1
+  next.historyIndex = nextIndex
+  if (nextIndex == 0) {
+    const saved = h.saved
+    const restoreMode: textInput.InputMode = h.filter ?? "prompt"
+    next.saved = null
+    next.filter = null
+    next.entries = []
+    if (saved != null) {
+      return { history: next, recalled: { value: saved.display, mode: saved.mode, pastedContents: saved.pastedContents, cursor: saved.display.length }, searchHint: false }
+    }
+    return { history: next, recalled: { value: "", mode: restoreMode, pastedContents: new Map(), cursor: 0 }, searchHint: false }
+  }
+  if (nextIndex > h.entries.length) {
+    return { history: next, recalled: null, searchHint: false }
+  }
+  return { history: next, recalled: applyEntry(h.entries[nextIndex - 1], true, maxOneRowWidth), searchHint: false }
+}
+
+function resetHistory(h: ArrowKeyHistory): ArrowKeyHistory {
+  return { ...h, historyIndex: 0, filter: null, saved: null, entries: [] }
+}

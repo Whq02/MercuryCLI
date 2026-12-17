@@ -1,0 +1,456 @@
+const INLINE_PASTE_MAX_CHARS = 1024
+const READ_WINDOW = 100
+const FLUSH_RETRY_DELAY_MS = 500
+const FLUSH_MAX_RETRIES = 5
+const HISTORY_MAX_BYTES = 8388608
+const HISTORY_KEEP_BYTES = 4194304
+
+type StoredPaste = { id: int, type: "text" | "image", content?: string, contentHash?: string, mediaType?: string, filename?: string }
+
+type HistoryRecord = { display: string, pastedContents?: Map<string, StoredPaste>, timestamp: int, project: string, sessionId?: string }
+
+type Reference = { id: int, match: string, index: int }
+
+type Resolved = { pastedContents: Map<int, configSchema.PastedContent>, missing: string[] }
+
+type Unstored = { hash: string, content: string }
+
+type Found = { entry: configSchema.HistoryEntry, scanned: int }
+
+let home = ""
+let project = ""
+let session = ""
+let pendingEntries: HistoryRecord[] = []
+let unstored: Unstored[] = []
+let disk: HistoryRecord[] = []
+let readTo = 0
+let flushFailureStreak = 0
+let retryAt = 0
+let everFlushed = false
+
+function historyFilePath(folder: string, windows: bool): string {
+  return windows ? `${folder}\\history.jsonl` : `${folder}/history.jsonl`
+}
+
+door function opened(folder: string, root: string, id: string) {
+  home = folder
+  project = root
+  session = id
+}
+
+door function historyHome(): string {
+  return home
+}
+
+door function historyEverFlushedThisProcess(): bool {
+  return everFlushed
+}
+
+function toStoredPastes(pastedContents: Map<int, configSchema.PastedContent>, mut toStore: Unstored[]): Map<string, StoredPaste> {
+  let stored: Map<string, StoredPaste> = new Map()
+  for (const [key, paste] of pastedContents) {
+    if (paste.type == "image") {
+      continue
+    }
+    const hash = paste.contentHash
+    if (paste.content == "" && hash != null) {
+      stored.set(String(key), { id: paste.id, type: "text", contentHash: hash })
+      continue
+    }
+    if (paste.content.length <= INLINE_PASTE_MAX_CHARS) {
+      stored.set(String(key), { id: paste.id, type: "text", content: paste.content })
+      continue
+    }
+    const contentHash = hash ?? pasteStore.hashPastedText(paste.content)
+    toStore.push({ hash: contentHash, content: paste.content })
+    stored.set(String(key), { id: paste.id, type: "text", contentHash })
+  }
+  return stored
+}
+
+door function addToHistory(command: configSchema.HistoryEntry, now: int) {
+  let toStore: Unstored[] = []
+  const pastedContents = toStoredPastes(command.pastedContents, toStore)
+  for (const paste of toStore) {
+    unstored.push(paste)
+  }
+  pendingEntries.push({ display: command.display, pastedContents, timestamp: now, project, sessionId: session })
+  flushFailureStreak = 0
+  retryAt = 0
+}
+
+function recordLine(record: HistoryRecord): string {
+  let pastes: Map<string, json.Value> = new Map()
+  const stored = record.pastedContents
+  if (stored != null) {
+    for (const [key, paste] of stored) {
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("id", paste.id)
+      fields.set("type", paste.type)
+      const content = paste.content
+      if (content != null) {
+        fields.set("content", content)
+      }
+      const hash = paste.contentHash
+      if (hash != null) {
+        fields.set("contentHash", hash)
+      }
+      const mediaType = paste.mediaType
+      if (mediaType != null) {
+        fields.set("mediaType", mediaType)
+      }
+      const filename = paste.filename
+      if (filename != null) {
+        fields.set("filename", filename)
+      }
+      pastes.set(key, { kind: "map", map: fields })
+    }
+  }
+  let line: Map<string, json.Value> = new Map()
+  line.set("display", record.display)
+  line.set("pastedContents", { kind: "map", map: pastes })
+  line.set("timestamp", record.timestamp)
+  line.set("project", record.project)
+  const id = record.sessionId
+  if (id != null) {
+    line.set("sessionId", id)
+  }
+  return json.stringify({ kind: "map", map: line })
+}
+
+function compactHistoryIfOversized(path: string): bool uses files {
+  try {
+    const size = files.stat(path).size
+    if (size <= HISTORY_MAX_BYTES) {
+      return false
+    }
+    let slice = files.part(path, size - HISTORY_KEEP_BYTES, HISTORY_KEEP_BYTES)
+    const nl = slice.indexOf("\n")
+    if (nl >= 0 && nl + 1 < slice.length) {
+      slice = slice.slice(nl + 1)
+    }
+    files.write(path, slice)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function parsedLines(text: string, mut into: HistoryRecord[]) {
+  let at = 0
+  while (at < text.length) {
+    let end = text.indexOf("\n", at)
+    if (end < 0) {
+      end = text.length
+    }
+    const line = text.slice(at, end).trim()
+    at = end + 1
+    if (line == "") {
+      continue
+    }
+    const record = json.parse<HistoryRecord>(line) catch {
+      continue
+    }
+    into.push(record)
+  }
+}
+
+door function settle(now: int): bool uses files {
+  if (home == "") {
+    return false
+  }
+  const windows = files.system() == "windows"
+  const path = historyFilePath(home, windows)
+  for (const paste of unstored) {
+    pasteStore.storePastedText(home, paste.hash, paste.content)
+  }
+  unstored = []
+  let compacted = false
+  if (pendingEntries.length > 0 && flushFailureStreak <= FLUSH_MAX_RETRIES && now >= retryAt) {
+    let text = ""
+    for (const record of pendingEntries) {
+      text += recordLine(record)
+      text += "\n"
+    }
+    try {
+      files.mkdir(home)
+    } catch {
+    }
+    try {
+      files.append(path, text)
+      pendingEntries = []
+      flushFailureStreak = 0
+      everFlushed = true
+      compacted = compactHistoryIfOversized(path)
+    } catch {
+      flushFailureStreak += 1
+      retryAt = now + FLUSH_RETRY_DELAY_MS
+    }
+  }
+  const size = files.stat(path).size catch {
+    return false
+  }
+  if (compacted || size < readTo) {
+    disk = []
+    readTo = 0
+  }
+  if (size <= readTo) {
+    return compacted
+  }
+  const text = files.part(path, readTo, size - readTo) catch {
+    return compacted
+  }
+  const last = text.lastIndexOf("\n")
+  if (last < 0) {
+    return compacted
+  }
+  readTo += last + 1
+  parsedLines(text.slice(0, last + 1), disk)
+  return true
+}
+
+function resolveRecord(record: HistoryRecord): configSchema.HistoryEntry {
+  let pastedContents: Map<int, configSchema.PastedContent> = new Map()
+  const stored = record.pastedContents
+  if (stored != null) {
+    for (const [key, paste] of stored) {
+      const id = int(key)
+      if (id == null) {
+        continue
+      }
+      const content = paste.content
+      if (content != null && content != "") {
+        pastedContents.set(id, { id: paste.id, type: paste.type, content, mediaType: paste.mediaType, filename: paste.filename })
+        continue
+      }
+      const hash = paste.contentHash
+      if (hash != null && hash != "") {
+        pastedContents.set(id, { id: paste.id, type: paste.type, content: "", contentHash: hash, mediaType: paste.mediaType, filename: paste.filename })
+      }
+    }
+  }
+  return { display: record.display, pastedContents }
+}
+
+door function getHistory(): configSchema.HistoryEntry[] {
+  let current: configSchema.HistoryEntry[] = []
+  let other: configSchema.HistoryEntry[] = []
+  let taken = 0
+  for (let i = pendingEntries.length - 1; i >= 0 && taken < READ_WINDOW; i -= 1) {
+    if (pendingEntries[i].project != project) {
+      continue
+    }
+    taken += 1
+    if (pendingEntries[i].sessionId == session) {
+      current.push(resolveRecord(pendingEntries[i]))
+    } else {
+      other.push(resolveRecord(pendingEntries[i]))
+    }
+  }
+  for (let i = disk.length - 1; i >= 0 && taken < READ_WINDOW; i -= 1) {
+    if (disk[i].project != project) {
+      continue
+    }
+    taken += 1
+    if (disk[i].sessionId == session) {
+      current.push(resolveRecord(disk[i]))
+    } else {
+      other.push(resolveRecord(disk[i]))
+    }
+  }
+  return [...current, ...other]
+}
+
+door function corpusSize(): int {
+  return pendingEntries.length + disk.length
+}
+
+door function findInCorpus(query: string, from: int, seen: string[]): Found | null {
+  let scanned = from
+  const total = pendingEntries.length + disk.length
+  while (scanned < total) {
+    const i = scanned
+    scanned += 1
+    const display = i < pendingEntries.length ? pendingEntries[pendingEntries.length - 1 - i].display : disk[disk.length - 1 - (i - pendingEntries.length)].display
+    if (!display.includes(query) || seen.includes(display)) {
+      continue
+    }
+    return { entry: resolveRecord(i < pendingEntries.length ? pendingEntries[pendingEntries.length - 1 - i] : disk[disk.length - 1 - (i - pendingEntries.length)]), scanned }
+  }
+  return null
+}
+
+door function historyPasteHashes(): Map<string, bool> {
+  let hashes: Map<string, bool> = new Map()
+  for (const record of pendingEntries) {
+    noteHashes(record, hashes)
+  }
+  for (const record of disk) {
+    noteHashes(record, hashes)
+  }
+  return hashes
+}
+
+function noteHashes(record: HistoryRecord, mut hashes: Map<string, bool>) {
+  const stored = record.pastedContents
+  if (stored == null) {
+    return
+  }
+  for (const paste of stored.values()) {
+    const hash = paste.contentHash
+    if (hash != null && hash != "") {
+      hashes.set(hash, true)
+    }
+  }
+}
+
+function getPastedTextRefNumLines(text: string): int {
+  let lines = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 10) {
+      lines += 1
+    } else if (c == 13) {
+      lines += 1
+      if (i + 1 < text.length && text.charCodeAt(i + 1) == 10) {
+        i += 1
+      }
+    }
+  }
+  return lines
+}
+
+function formatPastedTextRef(id: int, numLines: int): string {
+  return numLines > 0 ? `[Pasted text #${id} +${numLines} lines]` : `[Pasted text #${id}]`
+}
+
+function formatImageRef(id: int): string {
+  return `[Image #${id}]`
+}
+
+function digitsEnd(input: string, at: int): int {
+  let end = at
+  while (end < input.length && input.charCodeAt(end) >= 48 && input.charCodeAt(end) <= 57) {
+    end += 1
+  }
+  return end
+}
+
+function referenceAt(input: string, start: int): Reference | null {
+  let at = start + 1
+  if (input.startsWith("...", at)) {
+    at += 3
+  }
+  let kind = ""
+  for (const word of ["Pasted text", "Image", "Truncated text"]) {
+    if (input.startsWith(word, at)) {
+      kind = word
+    }
+  }
+  if (kind == "" || !input.startsWith(" #", at + kind.length)) {
+    return null
+  }
+  at += kind.length + 2
+  const digits = at
+  at = digitsEnd(input, at)
+  if (at == digits) {
+    return null
+  }
+  const id = int(input.slice(digits, at)) ?? 0
+  if (input.startsWith(" +", at)) {
+    const count = digitsEnd(input, at + 2)
+    if (count > at + 2 && input.startsWith(" lines", count)) {
+      at = count + 6
+    }
+  }
+  while (at < input.length && input.charCodeAt(at) == 46) {
+    at += 1
+  }
+  if (at >= input.length || input.charCodeAt(at) != 93) {
+    return null
+  }
+  return { id, match: input.slice(start, at + 1), index: start }
+}
+
+function parseReferences(input: string): Reference[] {
+  let results: Reference[] = []
+  let at = input.indexOf("[")
+  while (at >= 0) {
+    const found = referenceAt(input, at)
+    if (found != null && found.id > 0) {
+      results.push(found)
+      at = input.indexOf("[", at + found.match.length)
+    } else {
+      at = input.indexOf("[", at + 1)
+    }
+  }
+  return results
+}
+
+function danglingReferences(input: string, pastedContents: Map<int, configSchema.PastedContent>): Reference[] {
+  let dangling: Reference[] = []
+  for (const ref of parseReferences(input)) {
+    const paste = pastedContents.get(ref.id)
+    const expectedType = ref.match.startsWith("[Image") ? "image" : "text"
+    if (paste == null || paste.type != expectedType) {
+      dangling.push(ref)
+    }
+  }
+  return dangling
+}
+
+function pasteUnavailableLine(reference: string): string {
+  return `${reference} is no longer available \u{2014} remove the reference or paste the content again`
+}
+
+function resolvePastedContents(folder: string, input: string, pastedContents: Map<int, configSchema.PastedContent>): Resolved uses files {
+  let resolved: Map<int, configSchema.PastedContent> = new Map()
+  for (const [key, paste] of pastedContents) {
+    resolved.set(key, paste)
+  }
+  let missing: string[] = []
+  for (const reference of parseReferences(input)) {
+    const paste = resolved.get(reference.id)
+    if (paste == null || paste.type != "text" || paste.content != "") {
+      continue
+    }
+    const hash = paste.contentHash
+    if (hash == null) {
+      continue
+    }
+    const body = pasteStore.retrievePastedText(folder, hash)
+    if (body == null) {
+      if (!missing.includes(reference.match)) {
+        missing.push(reference.match)
+      }
+      continue
+    }
+    resolved.set(reference.id, { ...paste, content: body })
+  }
+  return { pastedContents: resolved, missing }
+}
+
+function expandPastedTextRefs(input: string, pastedContents: Map<int, configSchema.PastedContent>): string {
+  const refs = parseReferences(input)
+  if (refs.length == 0) {
+    return input
+  }
+  let out = ""
+  let cursor = 0
+  for (const ref of refs) {
+    out += input.slice(cursor, ref.index)
+    cursor = ref.index + ref.match.length
+    if (ref.match.startsWith("[Image")) {
+      out += ref.match
+      continue
+    }
+    const paste = pastedContents.get(ref.id)
+    if (paste == null || paste.type != "text" || (paste.content == "" && paste.contentHash != null)) {
+      out += ref.match
+      continue
+    }
+    out += paste.content
+  }
+  out += input.slice(cursor)
+  return out
+}

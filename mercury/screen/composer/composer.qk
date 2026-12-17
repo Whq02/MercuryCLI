@@ -16,14 +16,14 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int, color?: "warning" }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, command: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, command: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State, recall: useArrowKeyHistory.ArrowKeyHistory, pastedContents: Map<int, configSchema.PastedContent> }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, command: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
+  return { input: input.create(history.create(0)), recall: useArrowKeyHistory.start(), pastedContents: new Map(), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, command: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
-  if (c.input.history.at < c.input.history.entries.length) {
+  if (c.recall.historyIndex != 0) {
     return useTypeahead.nothing()
   }
   return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now)
@@ -182,12 +182,12 @@ function chose(c: Composer, run: string): Pressed {
   return { composer: c, act: "submit", text: run }
 }
 
-function accept(c: Composer, suggestions: commandSuggestions.CommandSuggestionItem[], viaEnter: bool): Pressed {
+function accept(c: Composer, suggestions: commandSuggestions.CommandSuggestionItem[], viaEnter: bool, now: int): Pressed {
   const chosen = suggestions[useTypeahead.selectedOf(c.typeahead, suggestions.length)]
   const accepted = useTypeahead.acceptCommand(c.input.text, chosen, viaEnter, false, c.typeahead.navigated)
   if (accepted.submit) {
     const text = trimEnd(accepted.text)
-    return { composer: { ...c, input: input.take(c.input, text), typeahead: useTypeahead.start(), submits: c.submits + 1 }, act: "submit", text }
+    return { composer: taken({ ...c, typeahead: useTypeahead.start(), submits: c.submits + 1 }, text, now), act: "submit", text }
   }
   return edited({ ...c, input: input.insert(input.clear(c.input), accepted.text), typeahead: useTypeahead.start() })
 }
@@ -295,14 +295,14 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
       return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, 1) })
     }
     if ((key.name == "tab" && !key.shift) || (key.name == "enter" && !key.shift && !key.alt)) {
-      return suggestions.length > 0 ? accept(c, suggestions, key.name == "enter") : edited(completed(c, listed.files, useTypeahead.selectedOf(c.typeahead, count), key.name == "enter"))
+      return suggestions.length > 0 ? accept(c, suggestions, key.name == "enter", facts.now) : edited(completed(c, listed.files, useTypeahead.selectedOf(c.typeahead, count), key.name == "enter"))
     }
   }
   if (key.name == "escape") {
     return escape(c, facts)
   }
   if (key.name == "enter") {
-    return enter({ ...c, help: false }, key)
+    return enter({ ...c, help: false }, key, facts.now)
   }
   if (c.input.at == 0 && c.mode == "bash" && (key.name == "backspace" || key.name == "delete" || (key.name == "text" && key.ctrl && key.text == "u"))) {
     return edited({ ...c, mode: "prompt", help: false })
@@ -317,10 +317,10 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
     return edited({ ...c, mode: "bash", help: false })
   }
   if ((key.name == "up" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "p")) {
-    return edited(climb(c, width, shape))
+    return edited(climb(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact)))
   }
   if ((key.name == "down" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "n")) {
-    return edited(descend(c, width, shape))
+    return edited(descend(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact)))
   }
   const step = input.apply(c.input, key.name == "paste" ? { ...key, text: expandTabs(key.text) } : key, width, shape)
   if (step.act == "other") {
@@ -356,7 +356,7 @@ function interrupt(c: Composer, facts: Facts): Pressed {
   if (facts.busy) {
     return { composer: armed, act: "interrupt", text: "" }
   }
-  return edited(armed.input.text == "" || covered(c) ? armed : { ...armed, input: input.clear(armed.input) })
+  return edited(armed.input.text == "" || covered(c) ? armed : { ...armed, input: input.clear(armed.input), recall: useArrowKeyHistory.resetHistory(armed.recall) })
 }
 
 function exit(c: Composer, key: string, now: int): Pressed {
@@ -376,8 +376,8 @@ function escape(c: Composer, facts: Facts): Pressed {
   if (facts.busy && (c.mode == "prompt" || c.input.text != "")) {
     return { composer: c, act: "interrupt", text: "" }
   }
-  if (c.input.history.at < c.input.history.entries.length) {
-    return edited({ ...c, mode: "prompt", input: input.clear(c.input) })
+  if (c.recall.historyIndex != 0) {
+    return edited({ ...c, mode: "prompt", input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall) })
   }
   if (!useDoublePress.pending(c.escape, "Escape", facts.now)) {
     const window = useDoublePress.EXIT_CHORD_WINDOW_MS
@@ -388,20 +388,26 @@ function escape(c: Composer, facts: Facts): Pressed {
   if (c.input.text == "") {
     return edited({ ...cleared, notice: { text: "", until: 0 } })
   }
-  const kept = c.input.text.trim() != "" ? input.take(c.input, line(c)) : input.clear(c.input)
-  return edited({ ...cleared, input: kept, notice: { text: CLEARED_NOTIFICATION, until: facts.now + CLEARED_NOTIFICATION_MS } })
+  if (c.input.text.trim() != "") {
+    promptHistory.addToHistory({ display: c.input.text, pastedContents: new Map() }, facts.now)
+  }
+  return edited({ ...cleared, input: input.clear(c.input), recall: useArrowKeyHistory.resetHistory(c.recall), notice: { text: CLEARED_NOTIFICATION, until: facts.now + CLEARED_NOTIFICATION_MS } })
 }
 
-function enter(c: Composer, key: keys.Key): Pressed {
+function taken(c: Composer, text: string, now: int): Composer {
+  promptHistory.addToHistory({ display: c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + text : text, pastedContents: c.pastedContents }, now)
+  return { ...c, mode: "prompt", input: input.take(c.input, text), recall: useArrowKeyHistory.resetHistory(c.recall), pastedContents: new Map() }
+}
+
+function enter(c: Composer, key: keys.Key, now: int): Pressed {
   const broken = input.line(c.input, key.shift || key.alt)
   if (broken != null) {
     return edited(changed(c, broken))
   }
-  const text = trimEnd(line(c))
   if (c.input.text.trim() == "") {
     return edited(c)
   }
-  return { composer: { ...c, mode: "prompt", input: input.take(c.input, text), submits: c.submits + 1 }, act: "submit", text }
+  return { composer: taken({ ...c, submits: c.submits + 1 }, trimEnd(c.input.text), now), act: "submit", text: trimEnd(line(c)) }
 }
 
 function trimEnd(text: string): string {
@@ -412,36 +418,26 @@ function trimEnd(text: string): string {
   return text.slice(0, end)
 }
 
-function climb(c: Composer, width: int, shape: drawinput.Look): Composer {
+function climb(c: Composer, width: int, shape: drawinput.Look, recallWidth: int): Composer {
   const row = input.up(c.input, width, shape)
   if (row != null) {
     return { ...c, input: row }
   }
-  let h = c.input.history
-  const entry = history.older(h, line(c))
-  if (entry == null) {
-    return c
-  }
-  const recalled = recall(c, entry, h)
-  const l = drawinput.layout(recalled.input.text, recalled.input.text.length, width, shape)
-  return l.rows.length > 1 ? { ...recalled, input: { ...recalled.input, at: 0 } } : recalled
+  return recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, recallWidth))
 }
 
-function descend(c: Composer, width: int, shape: drawinput.Look): Composer {
+function descend(c: Composer, width: int, shape: drawinput.Look, recallWidth: int): Composer {
   const row = input.down(c.input, width, shape)
   if (row != null) {
     return { ...c, input: row }
   }
-  let h = c.input.history
-  const entry = history.newer(h, line(c))
-  if (entry == null) {
-    return c
-  }
-  return recall(c, entry, h)
+  return recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, recallWidth))
 }
 
-function recall(c: Composer, entry: string, h: history.History): Composer {
-  const mode = inputModes.getModeFromInput(entry)
-  const value = mode == "bash" ? inputModes.getValueFromInput(entry) : entry
-  return { ...c, mode, help: false, input: { text: value, at: value.length, goal: -1, cut: c.input.cut, history: h } }
+function recalled(c: Composer, step: useArrowKeyHistory.Step): Composer {
+  const entry = step.recalled
+  if (entry == null) {
+    return { ...c, recall: step.history }
+  }
+  return { ...c, recall: step.history, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
 }
