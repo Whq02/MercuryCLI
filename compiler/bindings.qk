@@ -255,10 +255,43 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
     if (b.error == "" && dot > 0 && (t.doors.spaces.has(key.slice(0, dot)) || t.index.faces.has(key.slice(0, dot)))) {
       b.lacks = key.slice(0, dot)
     }
-    diag.reject(t, b, id, `declare ${key} or fix the spelling: nothing outside the tree can be named`)
+    const instead = foreign(key)
+    diag.reject(t, b, id, instead != "" ? instead : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
   }
   return decl
+}
+
+function foreign(key: string): string {
+  const dot = key.indexOf(".")
+  const name = key.slice(dot + 1)
+  if (key.slice(0, dot) == "math") {
+    switch (name) {
+      case "abs": return `write x < 0 ? -x : x: there is no Math.abs`
+      case "pow": return `write a ** b: there is no Math.pow`
+      case "ceil": return `write -Math.floor(-x): there is no Math.ceil`
+      case "random": return `take random.bytes(n) in a function that uses random: there is no Math.random`
+    }
+    return `call Math.floor, Math.round, Math.trunc, Math.max or Math.min: there is no Math.${name}`
+  }
+  switch (name) {
+    case "console":
+    case "print": return `write screen.print(x), or screen.error(x) for standard error, in a function that uses screen: there is no ${name}`
+    case "Date": return `read the time with clock.now(), in epoch milliseconds, in a function that uses clock: there is no Date`
+    case "process": return `take arguments as main's parameters, read a variable with shell.env(name), and give the exit code as main's int result: there is no process`
+    case "setTimeout":
+    case "setInterval": return `wait with clock.sleep(ms) in a function that uses clock: there is no ${name}`
+    case "Object": return `take a map apart with for (const [key, value] of m), m.keys() or m.values(): Object gives only Object.keys`
+    case "Number": return `read text with parseInt(s), parseFloat(s) or Number(s): Number gives only Number.isNaN`
+    case "Array": return `copy a list with xs.slice(), or make one with repeat(x, n) or range(n): Array gives only Array.isArray`
+    case "Error": return `declare a failure of your own, as in type Broken = { message: string }, and fail Broken { message }: there is no Error`
+    case "Promise": return `spawn f(x) gives a Job<T>, and await gives its T: there is no Promise`
+    case "any":
+    case "unknown":
+    case "object": return `name the type the value has, or json.Value for any JSON: there is no ${name}`
+    case "fetch": return `call network.get(url) in a function that uses network: there is no fetch`
+  }
+  return ""
 }
 
 function found(b: schema.Table, key: string): int {
