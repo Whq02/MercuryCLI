@@ -611,6 +611,7 @@ function shown(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   const found = infer(t, b, s, id, 0)
   const ty = jsonform.shown(t, b, id, t.types[found]) == syntax.STRING ? typekey.STRING : found
   if (!lower.plain(t, b, ty)) {
-    diag.reject(t, b, id, `${verb} plain data, not ${t.types[ty]}`)
+    const job = t.forms[t.plains[ty]] == typekey.JOB
+    diag.reject(t, b, id, `${verb} plain data, not ${t.types[ty]}${job ? `: await it first, as in await ${t.nodes[id].tag == tag.NAME ? t.nodes[id].text : "job"}` : ""}`)
   }
 }
