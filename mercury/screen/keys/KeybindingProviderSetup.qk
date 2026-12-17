@@ -2,6 +2,10 @@ const CHORD_TIMEOUT_MS = 2000
 
 const CHORD_TIMEOUT_GRACE_MS = 2000
 
+const WARNING_NOTIFICATION_TIMEOUT_MS = 60000
+
+const WATCH_POLL_MS = 500
+
 type Chords = { pending: keysTypes.ParsedKeystroke[], until: int }
 
 type Intercepted = { chords: Chords, kind: "pass" | "consumed" | "action", action: string }
@@ -12,6 +16,8 @@ function idle(): Chords {
 
 let parsed: keysTypes.ParsedBinding[] = []
 let parsedFor = ""
+let warned: keysValidate.KeybindingWarning[] = []
+let noticed = ""
 
 door function bindings(system: string): keysTypes.ParsedBinding[] {
   if (parsed.length == 0 || parsedFor != system) {
@@ -19,6 +25,69 @@ door function bindings(system: string): keysTypes.ParsedBinding[] {
     parsedFor = system
   }
   return parsed
+}
+
+door function installed(result: loadUserBindings.KeybindingsLoadResult, system: string): string {
+  parsed = result.bindings
+  parsedFor = system
+  warned = result.warnings
+  const before = noticed
+  noticed = warningNotice(result.warnings)
+  return before
+}
+
+door function warnings(): keysValidate.KeybindingWarning[] {
+  return warned
+}
+
+function warningNotice(warnings: keysValidate.KeybindingWarning[]): string {
+  if (warnings.length == 0) {
+    return ""
+  }
+  const errors = warnings.filter(w => w.severity == "error").length
+  const rest = warnings.length - errors
+  let parts: string[] = []
+  if (errors > 0) {
+    parts.push(`${errors} keybinding error${errors == 1 ? "" : "s"}`)
+  }
+  if (rest > 0) {
+    parts.push(`${rest} keybinding warning${rest == 1 ? "" : "s"}`)
+  }
+  return `${parts.join(" and ")} found \u{2014} /health shows the details`
+}
+
+function load() uses files, shell, clock {
+  const result = loadUserBindings.loadKeybindingsSyncWithWarnings()
+  const before = installed(result, files.system())
+  const notice = warningNotice(result.warnings)
+  if (notice != "") {
+    chat.toast(notice, clock.now() + WARNING_NOTIFICATION_TIMEOUT_MS)
+  } else if (before != "") {
+    chat.untoast(before)
+  }
+}
+
+function KeybindingSetup(): int uses files, shell, screen, clock {
+  load()
+  return watch()
+}
+
+door function watch(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn watching())
+}
+
+function watching(): int uses files, shell, screen, clock {
+  let last = loadUserBindings.stamp()
+  while (chat.alive()) {
+    clock.sleep(WATCH_POLL_MS)
+    const now = loadUserBindings.stamp()
+    if (now != last) {
+      last = now
+      load()
+      chat.repaint(clock.now())
+    }
+  }
+  return 0
 }
 
 function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound: keysTypes.ParsedBinding[], now: int): Intercepted {

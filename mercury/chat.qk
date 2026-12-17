@@ -469,6 +469,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   follow()
   index()
   hint()
+  KeybindingProviderSetup.KeybindingSetup()
   boarded(crew.boardLines())
   while (true) {
     const act = await spawn asked()
@@ -777,6 +778,12 @@ door function followed(now: int): string {
 door function toast(text: string, until: int) {
   if (app != null) {
     app.state.composer.notice = { text, until }
+  }
+}
+
+door function untoast(text: string) {
+  if (app != null && app.state.composer.notice.text == text) {
+    app.state.composer.notice = { text: "", until: 0 }
   }
 }
 

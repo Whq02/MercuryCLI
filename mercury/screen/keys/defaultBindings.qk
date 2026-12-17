@@ -9,17 +9,17 @@ function hostChords(system: string): HostChords {
   return { modeCycle: "shift+tab", imagePaste: windows ? "alt+v" : "ctrl+v", copyRows }
 }
 
-function block(context: string, bindings: Map<string, string>): keysTypes.KeybindingBlock {
+function block(context: string, bindings: Map<string, string | null>): keysTypes.KeybindingBlock {
   return { context, bindings }
 }
 
-function selectList(): Map<string, string> {
+function selectList(): Map<string, string | null> {
   return { wheelup: "select:previous", wheeldown: "select:next", up: "select:previous", k: "select:previous", down: "select:next", j: "select:next", "ctrl+p": "select:previous", "ctrl+n": "select:next", home: "select:first", end: "select:last" }
 }
 
 function DEFAULT_BINDINGS(system: string): keysTypes.KeybindingBlock[] {
   const host = hostChords(system)
-  let chat: Map<string, string> = { escape: "chat:cancel", "ctrl+x ctrl+k": "chat:killAgents", "shift+b": "chat:backgroundShell" }
+  let chat: Map<string, string | null> = { escape: "chat:cancel", "ctrl+x ctrl+k": "chat:killAgents", "shift+b": "chat:backgroundShell" }
   chat.set(host.modeCycle, "chat:cycleMode")
   chat.set("meta+p", "chat:modelPicker")
   chat.set("meta+t", "chat:thinkingToggle")
@@ -30,8 +30,8 @@ function DEFAULT_BINDINGS(system: string): keysTypes.KeybindingBlock[] {
   chat.set("ctrl+s", "chat:stash")
   chat.set(host.imagePaste, "chat:imagePaste")
   chat.set("shift+up", "chat:messageActions")
-  let settings: Map<string, string> = { escape: "confirm:no", wheelup: "select:previous", wheeldown: "select:next", up: "select:previous", down: "select:next", k: "select:previous", j: "select:next", "ctrl+p": "select:previous", "ctrl+n": "select:next", home: "select:first", end: "select:last", space: "select:accept", r: "settings:retry" }
-  let scroll: Map<string, string> = { pageup: "scroll:pageUp", pagedown: "scroll:pageDown", wheelup: "scroll:lineUp", wheeldown: "scroll:lineDown", "ctrl+home": "scroll:top", "ctrl+end": "scroll:bottom", "alt+down": "scroll:bottom", "ctrl+shift+c": "selection:copy" }
+  let settings: Map<string, string | null> = { escape: "confirm:no", wheelup: "select:previous", wheeldown: "select:next", up: "select:previous", down: "select:next", k: "select:previous", j: "select:next", "ctrl+p": "select:previous", "ctrl+n": "select:next", home: "select:first", end: "select:last", space: "select:accept", r: "settings:retry" }
+  let scroll: Map<string, string | null> = { pageup: "scroll:pageUp", pagedown: "scroll:pageDown", wheelup: "scroll:lineUp", wheeldown: "scroll:lineDown", "ctrl+home": "scroll:top", "ctrl+end": "scroll:bottom", "alt+down": "scroll:bottom", "ctrl+shift+c": "selection:copy" }
   for (const [pattern, action] of host.copyRows) {
     scroll.set(pattern, action)
   }

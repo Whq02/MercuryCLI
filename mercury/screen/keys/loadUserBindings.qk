@@ -1,0 +1,308 @@
+const FILE_NAME = "keybindings.json"
+
+const WRAPPER_SHAPE = "{ \"bindings\": [ { \"context\": \"...\", \"bindings\": { ... } } ] }"
+
+const BOM = "\u{feff}"
+
+type KeybindingsLoadResult = { bindings: keysTypes.ParsedBinding[], warnings: keysValidate.KeybindingWarning[] }
+
+type Layer = "user" | "project"
+
+type ParsedLayer = { blocks: keysTypes.KeybindingBlock[] | null, raw: json.Value[], warnings: keysValidate.KeybindingWarning[] }
+
+type Cut = { from: int, to: int }
+
+type Scan = { end: int, cuts: Cut[] }
+
+type Stamp = { user: int, project: int }
+
+function isKeybindingCustomizationEnabled(): bool {
+  return true
+}
+
+function getKeybindingsPath(): string | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${home}\\${FILE_NAME}` : `${home}/${FILE_NAME}`
+}
+
+function getProjectKeybindingsPath(): string uses files {
+  return files.system() == "windows" ? `${projectConfig.MERCURY_PROJECT_DIR}\\${FILE_NAME}` : `${projectConfig.MERCURY_PROJECT_DIR}/${FILE_NAME}`
+}
+
+function stripBOM(raw: string): string {
+  return raw.startsWith(BOM) ? raw.slice(BOM.length) : raw
+}
+
+function refuse(message: string, suggestion: string): ParsedLayer {
+  return { blocks: null, raw: [], warnings: [{ type: "parse_error", severity: "error", message, suggestion }] }
+}
+
+function isBlockShape(value: json.Value): bool {
+  if (value == null || value.kind != "map") {
+    return false
+  }
+  const context = value.map.get("context")
+  const bindings = value.map.get("bindings")
+  return context != null && context.kind == "string" && bindings != null && bindings.kind == "map"
+}
+
+function blockOf(value: json.Value): keysTypes.KeybindingBlock {
+  let context = ""
+  let bindings: Map<string, string | null> = new Map()
+  if (value != null && value.kind == "map") {
+    const named = value.map.get("context")
+    if (named != null && named.kind == "string") {
+      context = named.string
+    }
+    const held = value.map.get("bindings")
+    if (held != null && held.kind == "map") {
+      for (const key of Object.keys(held.map)) {
+        const action = held.map.get(key)
+        if (action == null) {
+          bindings.set(key, null)
+        } else if (action.kind == "string") {
+          bindings.set(key, action.string)
+        } else {
+          bindings.set(key, json.stringify(action))
+        }
+      }
+    }
+  }
+  return { context, bindings }
+}
+
+function scanString(text: string, at: int): int {
+  let i = at + 1
+  while (i < text.length) {
+    const ch = text.charCodeAt(i)
+    if (ch == 92) {
+      i += 2
+    } else if (ch == 34) {
+      return i + 1
+    } else {
+      i += 1
+    }
+  }
+  return -1
+}
+
+function blankAt(text: string, at: int): int {
+  let i = at
+  while (i < text.length) {
+    const ch = text.charCodeAt(i)
+    if (ch != 32 && ch != 9 && ch != 10 && ch != 13) {
+      break
+    }
+    i += 1
+  }
+  return i
+}
+
+function scanValue(text: string, at: int, mut cuts: Cut[]): int {
+  const i = blankAt(text, at)
+  if (i >= text.length) {
+    return -1
+  }
+  const ch = text.charCodeAt(i)
+  if (ch == 34) {
+    return scanString(text, i)
+  }
+  if (ch == 123) {
+    return scanObject(text, i, cuts)
+  }
+  if (ch == 91) {
+    let p = blankAt(text, i + 1)
+    if (p < text.length && text.charCodeAt(p) == 93) {
+      return p + 1
+    }
+    while (true) {
+      p = scanValue(text, p, cuts)
+      if (p < 0) {
+        return -1
+      }
+      p = blankAt(text, p)
+      if (p >= text.length) {
+        return -1
+      }
+      if (text.charCodeAt(p) == 93) {
+        return p + 1
+      }
+      if (text.charCodeAt(p) != 44) {
+        return -1
+      }
+      p += 1
+    }
+  }
+  let p = i
+  while (p < text.length) {
+    const c = text.charCodeAt(p)
+    if (c == 44 || c == 125 || c == 93 || c == 32 || c == 9 || c == 10 || c == 13) {
+      break
+    }
+    p += 1
+  }
+  return p > i ? p : -1
+}
+
+function scanObject(text: string, at: int, mut cuts: Cut[]): int {
+  let starts: Map<string, int> = new Map()
+  let ends: Map<string, int> = new Map()
+  let p = blankAt(text, at + 1)
+  if (p < text.length && text.charCodeAt(p) == 125) {
+    return p + 1
+  }
+  let previous = ""
+  while (true) {
+    p = blankAt(text, p)
+    if (p >= text.length || text.charCodeAt(p) != 34) {
+      return -1
+    }
+    const keyEnd = scanString(text, p)
+    if (keyEnd < 0) {
+      return -1
+    }
+    const decoded = json.parse(text.slice(p, keyEnd)) catch {
+      return -1
+    }
+    const key = decoded != null && decoded.kind == "string" ? decoded.string : text.slice(p, keyEnd)
+    if (previous != "") {
+      ends.set(previous, p)
+    }
+    const earlier = starts.get(key)
+    if (earlier != null) {
+      cuts.push({ from: earlier, to: ends.get(key) ?? p })
+    }
+    starts.set(key, p)
+    previous = key
+    const colon = blankAt(text, keyEnd)
+    if (colon >= text.length || text.charCodeAt(colon) != 58) {
+      return -1
+    }
+    p = scanValue(text, colon + 1, cuts)
+    if (p < 0) {
+      return -1
+    }
+    p = blankAt(text, p)
+    if (p >= text.length) {
+      return -1
+    }
+    if (text.charCodeAt(p) == 125) {
+      return p + 1
+    }
+    if (text.charCodeAt(p) != 44) {
+      return -1
+    }
+    p += 1
+  }
+  return -1
+}
+
+function lastWins(text: string): string {
+  let cuts: Cut[] = []
+  if (scanValue(text, 0, cuts) < 0 || cuts.length == 0) {
+    return text
+  }
+  cuts.sort((a, b) => a.from - b.from)
+  let out = ""
+  let at = 0
+  for (const cut of cuts) {
+    if (cut.from < at) {
+      continue
+    }
+    out += text.slice(at, cut.from)
+    at = cut.to
+  }
+  return out + text.slice(at)
+}
+
+function parseLayer(raw: string, layer: Layer): ParsedLayer {
+  const shape = `Use the shape ${WRAPPER_SHAPE}`
+  const text = stripBOM(raw)
+  const value = json.parse(lastWins(text)) catch (e: json.BadJson) {
+    return refuse(`Invalid JSON in the ${layer} keybindings file: Unexpected token in JSON at position ${e.at}`, "Fix the JSON syntax or delete the file")
+  }
+  if (value == null || value.kind != "map" || !value.map.has("bindings")) {
+    return refuse(`The ${layer} keybindings file must have a "bindings" array`, shape)
+  }
+  const blocks = value.map.get("bindings")
+  if (blocks == null || blocks.kind != "list") {
+    return refuse(`The ${layer} keybindings file's "bindings" must be an array`, shape)
+  }
+  if (!blocks.list.every(isBlockShape)) {
+    return refuse(`The ${layer} keybindings file has an invalid block: every entry must be { "context": string, "bindings": object }`, shape)
+  }
+  return { blocks: blocks.list.map(blockOf), raw: blocks.list, warnings: keysValidate.checkDuplicateKeysInJson(raw) }
+}
+
+function assemble(user: ParsedLayer | null, project: ParsedLayer | null, system: string): KeybindingsLoadResult {
+  let bindings = keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
+  let warnings: keysValidate.KeybindingWarning[] = []
+  let userBlocks: keysTypes.KeybindingBlock[] = []
+  let rawBlocks: json.Value[] = []
+  for (const layer of [user, project]) {
+    if (layer == null) {
+      continue
+    }
+    for (const found of layer.warnings) {
+      warnings.push(found)
+    }
+    const blocks = layer.blocks
+    if (blocks != null) {
+      for (const binding of keysParser.parseBindings(blocks)) {
+        bindings.push(binding)
+      }
+      for (const block of blocks) {
+        userBlocks.push(block)
+      }
+      for (const block of layer.raw) {
+        rawBlocks.push(block)
+      }
+    }
+  }
+  if (userBlocks.length > 0) {
+    for (const found of keysValidate.validateBindings({ kind: "list", list: rawBlocks }, userBlocks, system)) {
+      warnings.push(found)
+    }
+  }
+  return { bindings, warnings }
+}
+
+function readErrorLayer(layer: Layer, path: string): ParsedLayer {
+  return { blocks: null, raw: [], warnings: [{ type: "parse_error", severity: "error", message: `Could not read the ${layer} keybindings file: EACCES: permission denied, open '${path}'` }] }
+}
+
+function readLayerSync(path: string | null, layer: Layer): ParsedLayer | null uses files {
+  if (path == null) {
+    return null
+  }
+  const raw = files.read(path) catch {
+    NotFound => return null
+    Denied => return readErrorLayer(layer, path)
+  }
+  return parseLayer(raw, layer)
+}
+
+function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult uses files, shell {
+  return assemble(readLayerSync(getKeybindingsPath(), "user"), readLayerSync(getProjectKeybindingsPath(), "project"), files.system())
+}
+
+function loadKeybindingsSync(): keysTypes.ParsedBinding[] uses files, shell {
+  return loadKeybindingsSyncWithWarnings().bindings
+}
+
+function modifiedOf(path: string | null): int uses files {
+  if (path == null) {
+    return -1
+  }
+  const stat = files.stat(path) catch {
+    return -1
+  }
+  return stat.modified
+}
+
+function stamp(): Stamp uses files, shell {
+  return { user: modifiedOf(getKeybindingsPath()), project: modifiedOf(getProjectKeybindingsPath()) }
+}

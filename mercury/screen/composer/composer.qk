@@ -270,7 +270,7 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
   if (surface != null) {
     return surfaced(c, composerSurface.press(surface, key, facts, rows))
   }
-  if (bound == "chat:modelPicker") {
+  if (bound == "chat:modelPicker" || bound.startsWith("command:") || composerSurface.opened(bound) != null) {
     return acted(c, bound)
   }
   const width = composerFrame.textColumnsOf(rows, columns)
