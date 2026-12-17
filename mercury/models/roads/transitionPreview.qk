@@ -1,0 +1,188 @@
+const MAX_PLAN_ITEMS = 200
+
+const TRANSITION_CARRIED_WORDS = "text and tool results carry over unchanged"
+
+type TransitionLossRow = { n: int, words: string }
+
+type Reconfirmed = { ok: bool, reason: "" | "stale-source" | "stale-capability", freshPlan?: modelTransition.TransitionPlan }
+
+function sha256Hex(data: string): string {
+  return cacheDomain.digest(data, 64)
+}
+
+function transitionSourceRevision(messages: dialog.Turn[]): string {
+  const last = messages.length == 0 ? 0 : messages[messages.length - 1].at ?? 0
+  return sha256Hex(`[${messages.length},${last}]`)
+}
+
+function transitionCapabilityEpoch(to: string | null, imagesSupported: bool, window: modelTransition.TransitionWindowFact | null): string {
+  const limits = window == null ? "" : `,${window.window},${window.limit}`
+  return sha256Hex(`["${modelTransition.providerFamilyOfSetting(to)}",${imagesSupported}${limits}]`)
+}
+
+function windowSourceOf(source: factsCapabilities.ContextSource): modelTransition.TransitionWindowSource {
+  switch (source) {
+    case "static-pin":
+      return "static-pin"
+    case "fallback":
+      return "fallback"
+  }
+}
+
+function transitionWindowFact(messages: dialog.Turn[], to: string | null): modelTransition.TransitionWindowFact | null uses files, shell {
+  const target = engineModel.parseUserSpecifiedModel(to ?? "best")
+  if (routeLaw.declaredRouteOf(target) == null) {
+    return null
+  }
+  const fenced = roughTokenEstimation.roughTokenCountEstimationForMessages(messages)
+  const anchored = messageContextFill.messageContextFill(messages)
+  const usageWins = anchored.source == "usage" && anchored.tokens >= fenced
+  const count = max(fenced, anchored.tokens)
+  const seated = autoFoldWindow.seated(target)
+  const foldLine = windowHold.knownFoldLine(seated, count)
+  const limit = foldLine == null ? autoFoldWindow.getModelBlockingLimit(seated) : autoFoldWindow.blockingLimitAt(seated, foldLine, null)
+  const window = autoFoldWindow.resolveAutoFoldWindow(seated, null).window
+  return {
+    count,
+    countSource: usageWins ? "usage" : "estimate",
+    window,
+    inputLimit: autoFoldWindow.autoFoldWindowIsInputLimit(seated, window) ? true : null,
+    windowSource: windowSourceOf(factsCapabilities.resolveContextWindow(target).source),
+    limit,
+    fits: count < limit
+  }
+}
+
+function defaultImagesSupported(targetRoute: string): bool {
+  return targetRoute == "anthropic" || targetRoute == "openai"
+}
+
+function buildTransitionPlan(messages: dialog.Turn[], from: string | null, to: string | null, now: int): modelTransition.TransitionPlan uses files, shell {
+  const targetRoute = modelTransition.providerFamilyOfSetting(to)
+  const crossProvider = modelTransition.providerFamilyOfSetting(from) != targetRoute
+  const imagesSupported = defaultImagesSupported(targetRoute)
+  let counts: Map<string, int> = { "carried-exact": 0, "tool-results-exact": 0, "thinking-continuity-reset": 0, "stateless-replay-reset": 0, "image-degraded": 0, "unknown-block-degraded": 0 }
+  let items: modelTransition.TransitionPlanItem[] = []
+  let itemsTruncated = false
+  for (let index = 0; index < messages.length; index += 1) {
+    const m = messages[index]
+    if (m.role != "user" && m.role != "assistant") {
+      continue
+    }
+    const ref = `${index}`
+    let lossless = true
+    if (m.role == "assistant") {
+      let thinkingBlocks = 0
+      for (const part of m.parts) {
+        if (part.kind == "thinking" && (targetRoute != "anthropic" || !part.binding.startsWith("anthropic/anthropic/"))) {
+          thinkingBlocks += 1
+        }
+      }
+      if (thinkingBlocks > 0) {
+        counts["thinking-continuity-reset"] += thinkingBlocks
+        if (items.length >= MAX_PLAN_ITEMS) {
+          itemsTruncated = true
+        } else {
+          items.push({ ref, disposition: "thinking-continuity-reset", detail: targetRoute != "anthropic" ? `${thinkingBlocks} thinking block(s) never round-trip to the ${targetRoute} wire` : `${thinkingBlocks} foreign (unsigned) thinking block(s) are dropped at the anthropic wire` })
+        }
+        lossless = false
+      }
+    }
+    for (const part of m.parts) {
+      if (part.kind == "call" || part.kind == "result") {
+        counts["tool-results-exact"] += 1
+      } else if (part.kind == "image" && targetRoute != "anthropic" && !imagesSupported) {
+        counts["image-degraded"] += 1
+        if (items.length >= MAX_PLAN_ITEMS) {
+          itemsTruncated = true
+        } else {
+          items.push({ ref, disposition: "image-degraded", detail: `image degrades to a '[image]' placeholder on the ${targetRoute} wire` })
+        }
+        lossless = false
+      }
+    }
+    if (lossless) {
+      counts["carried-exact"] += 1
+    }
+  }
+  const sourceRevision = transitionSourceRevision(messages)
+  const window = transitionWindowFact(messages, to)
+  const capabilityEpoch = transitionCapabilityEpoch(to, imagesSupported, window)
+  const needsChoice = modelTransition.MEANINGFUL_LOSS_CLASSES.some(cls => counts[cls] > 0) || (window != null && !window.fits)
+  const windowWords = window == null ? "null" : `[${window.count},${window.window},${window.limit},${window.fits}]`
+  const planDigest = sha256Hex(json.stringify({ kind: "list", list: [
+    { kind: "string", string: from ?? "" },
+    { kind: "string", string: to ?? "" },
+    { kind: "string", string: targetRoute },
+    { kind: "string", string: sourceRevision },
+    { kind: "string", string: capabilityEpoch },
+    { kind: "string", string: [...counts.keys()].sorted().map(key => `${key}=${counts[key]}`).join(",") },
+    { kind: "string", string: items.map(item => `${item.ref}:${item.disposition}`).join(",") },
+    { kind: "bool", bool: itemsTruncated },
+    { kind: "string", string: windowWords }
+  ] }))
+  return { v: 1, planDigest, from, to, crossProvider, targetRoute, sourceRevision, capabilityEpoch, counts, items, itemsTruncated, window, needsChoice, computedAt: now }
+}
+
+function previewForSelection(messages: dialog.Turn[], from: string | null, to: string | null, now: int): modelTransition.TransitionPlan uses files, shell {
+  return buildTransitionPlan(messages, from, to, now)
+}
+
+function reconfirmTransitionPlan(plan: modelTransition.TransitionPlan, messages: dialog.Turn[], now: int): Reconfirmed uses files, shell {
+  const imagesSupported = defaultImagesSupported(plan.targetRoute)
+  const verdict = modelTransition.confirmTransitionPlan(plan, { sourceRevision: transitionSourceRevision(messages), capabilityEpoch: transitionCapabilityEpoch(plan.to, imagesSupported, transitionWindowFact(messages, plan.to)) })
+  if (verdict.ok) {
+    return { ok: true, reason: "" }
+  }
+  return { ok: false, reason: verdict.reason, freshPlan: buildTransitionPlan(messages, plan.from, plan.to, now) }
+}
+
+function transitionLossRows(plan: modelTransition.TransitionPlan, toLabel: string): TransitionLossRow[] {
+  let rows: TransitionLossRow[] = []
+  const thinking = plan.counts["thinking-continuity-reset"] ?? 0
+  if (thinking > 0) {
+    rows.push({ n: thinking, words: `${thinking == 1 ? "thinking block stays" : "thinking blocks stay"} behind \u{2014} ${toLabel} never receives the earlier reasoning and re-plans from the text` })
+  }
+  const threads = plan.counts["stateless-replay-reset"] ?? 0
+  if (threads > 0) {
+    rows.push({ n: threads, words: `server-side ${threads == 1 ? "thread cannot" : "threads cannot"} continue \u{2014} the conversation is re-sent from the transcript` })
+  }
+  const images = plan.counts["image-degraded"] ?? 0
+  if (images > 0) {
+    rows.push({ n: images, words: `${images == 1 ? "image becomes" : "images become"} the words "[image]" \u{2014} ${toLabel} does not take images` })
+  }
+  const unknown = plan.counts["unknown-block-degraded"] ?? 0
+  if (unknown > 0) {
+    rows.push({ n: unknown, words: `${unknown == 1 ? "block" : "blocks"} ${toLabel} cannot read ${unknown == 1 ? "becomes a placeholder" : "become placeholders"}` })
+  }
+  return rows
+}
+
+function labelOf(plan: modelTransition.TransitionPlan): string {
+  const to = plan.to
+  return to == null ? "the new model" : engineModel.renderModelName(to)
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function transitionPlanSummary(plan: modelTransition.TransitionPlan): string {
+  if (!plan.needsChoice) {
+    return ""
+  }
+  let parts = transitionLossRows(plan, labelOf(plan)).map(row => `${row.n} ${row.words}`)
+  const window = plan.window
+  if (window != null && !window.fits) {
+    parts.push(`about ${grouped(window.count)} tokens by Mercury's count against the ${grouped(window.window)}-token ${(window.inputLimit ?? false) ? "input limit" : "window"} \u{2014} the conversation folds before the first request`)
+  }
+  return ` \u{b7} this switch: ${parts.join(" \u{b7} ")} \u{2014} ${TRANSITION_CARRIED_WORDS}`
+}
