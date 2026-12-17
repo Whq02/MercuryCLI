@@ -388,10 +388,13 @@ function check(mut s: Server, path: string) uses files, screen, clock {
     publish(s, place.path, diagnostic(s.texts.get(place.path) ?? "", place))
     shown.push(place.path)
   }
+  if (!shown.includes(path)) {
+    publish(s, path, "")
+  }
   for (const each of s.shown) {
-    if (!shown.includes(each) && (s.held.sources.includes(each) || each == path)) {
+    if (!shown.includes(each) && each != path && s.held.sources.includes(each)) {
       publish(s, each, "")
-    } else if (!shown.includes(each)) {
+    } else if (!shown.includes(each) && each != path) {
       shown.push(each)
     }
   }
