@@ -231,6 +231,11 @@ function handlers(mut t: schema.Tree, mut found: int[]) {
 
 function simple(mut t: schema.Tree): int {
   const start = t.cursor
+  const next = t.tokens[start + 1]
+  const instead = syntax.kind(t) == tokenkind.ID && (((next >> 24) & 7) == tokenkind.ID || (next & 16777215) == lex.LC) ? syntax.foreign(syntax.text(t)) : ""
+  if (instead != "") {
+    diag.bad(t, start, instead)
+  }
   const target = exprparse.expr(t, 0)
   const at = t.cursor
   const op = (t.tokens[at] & 16777215)

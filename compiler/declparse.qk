@@ -43,7 +43,8 @@ function declaration(mut t: schema.Tree): int {
   if (syntax.eat(t, lex.LET)) {
     return binding(t, tag.MEMORY)
   }
-  diag.bad(t, t.cursor, "start each top-level declaration with type, function, const or let")
+  const instead = syntax.foreign(syntax.text(t))
+  diag.bad(t, t.cursor, instead != "" ? instead : "start each top-level declaration with type, function, const or let")
   return -1
 }
 
@@ -233,6 +234,13 @@ function label(mut t: schema.Tree): int {
 function binding(mut t: schema.Tree, kind: int): int {
   const at = syntax.name(t)
   const annotation = syntax.eat(t, lex.COLON) ? typeName(t) : -1
+  if (t.error == "" && !syntax.sees(t, lex.ASSIGN)) {
+    const word = kind == tag.GLOBAL || kind == tag.CONST_DECL ? "const" : "let"
+    const name = syntax.at(t, at)
+    const spelled = annotation < 0 ? "" : t.nodes[annotation].text.split("|").join(" | ")
+    const typed = annotation < 0 ? "" : `: ${spelled}`
+    diag.bad(t, at, word == "const" ? `write const ${name}${typed} = and its value` : spelled.endsWith(" | null") ? `write let ${name}${typed} = null, or another first value` : `write let ${name}${typed} = and a first value, or let ${name}: ${annotation < 0 ? "T" : spelled} | null = null to give it one later`)
+  }
   syntax.want(t, lex.ASSIGN)
   return ast.word(t, kind, at, [annotation, exprparse.expr(t, 0)])
 }
