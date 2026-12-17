@@ -67,9 +67,49 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
+const ANTHROPIC_ROWS = ["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5"]
+const OPENAI_ROWS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.6-cyber", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.2-pro"]
+
+function familyRows(heading: string, ids: string[], signedIn: string, current: string): picker.Row[] {
+  let rows = [picker.heading(`\u{2500} ${heading} \u{2500}`)]
+  for (const id of ids) {
+    const target = route.pick(id)
+    if (target != null) {
+      const levels = modelEffort.selectableEffortLevels(target)
+      const dial = levels.length == 0 ? "no effort setting" : `effort ${levels[0]}\u{2026}${levels[levels.length - 1]}`
+      const row = picker.item(engineModel.renderModelName(id), `${id} \u{b7} ${dial}${signedIn == "" ? "" : ` \u{b7} ${signedIn}`}`, `/model ${id}`)
+      rows.push(id == current ? { ...row, state: "current" } : row)
+    }
+  }
+  return rows
+}
+
+door function signedInWords(family: string): string uses secrets {
+  const target = route.pick(family == "anthropic" ? ANTHROPIC_ROWS[0] : OPENAI_ROWS[0])
+  if (target == null) {
+    return ""
+  }
+  return callModelRouter.signedIn(target) == "" ? "" : `not signed in \u{2014} /logins ${family}`
+}
+
+function modelPicker(chatting: chat.Chatting): picker.Picker uses secrets {
+  let rows = familyRows("Anthropic", ANTHROPIC_ROWS, signedInWords("anthropic"), chatting.selector)
+  for (const row of familyRows("OpenAI", OPENAI_ROWS, signedInWords("openai"), chatting.selector)) {
+    rows.push(row)
+  }
+  if (chatting.target.family == "local") {
+    rows.push(picker.heading("\u{2500} this machine \u{2500}"))
+    rows.push({ ...picker.item(chatting.target.model, localfamily.name(chatting.target), `/model ${localfamily.name(chatting.target)}`), state: "current" })
+  }
+  return picker.at(picker.list("model", readout(current(chatting), chatting.effort), rows), `/model ${chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector}`)
+}
+
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
+  if (trimmed == "" && chat.pick(modelPicker(chatting))) {
+    return "done"
+  }
   if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
     chat.note(trimmed == "" ? `${readout(current(chatting), chatting.effort)} \u{b7} /model <modelName> sets the model` : readout(current(chatting), chatting.effort))
     return "done"

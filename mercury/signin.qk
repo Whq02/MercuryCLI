@@ -146,26 +146,28 @@ door function save(name: string): int uses files, screen, secrets, network {
   return store(id, key)
 }
 
+door function source(id: string): string uses secrets fails secrets.Exposed | secrets.Denied {
+  const variable = provider.variable(id)
+  let found = variable != null && secrets.env(variable) != null ? variable : ""
+  const saved = secrets.get(id) != null
+  const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
+  const first = plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : openaiAccounts.preferred()))
+  const named = id == "anthropic" ? "Claude subscription" : "ChatGPT subscription"
+  for (const each of [first ? named : "", saved ? "saved" : "", plan && !first ? named : ""]) {
+    if (each != "") {
+      found = found == "" ? each : `${found}, then ${each}`
+    }
+  }
+  return found
+}
+
 door function list(): int uses screen, secrets {
   let shown = 0
   try {
     for (const row of route.logins()) {
-      const variable = provider.variable(row[0])
-      let source = ""
-      if (variable != null && secrets.env(variable) != null) {
-        source = variable
-      }
-      const saved = secrets.get(row[0]) != null
-      const plan = row[0] == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : row[0] == "openai" && secrets.get(openaiAccounts.REFRESH) != null
-      const first = plan && !(saved && (row[0] == "anthropic" ? oauthLifecycle.preferred() : openaiAccounts.preferred()))
-      const named = row[0] == "anthropic" ? "Claude subscription" : "ChatGPT subscription"
-      for (const each of [first ? named : "", saved ? "saved" : "", plan && !first ? named : ""]) {
-        if (each != "") {
-          source = source == "" ? each : `${source}, then ${each}`
-        }
-      }
-      if (source != "") {
-        screen.print(`${provider.loginName(row[0])}: ${row[0] == "openai" && first ? openaiClient.OPENAI_CHATGPT_HOST : row[1]}, ${source}`)
+      const found = source(row[0])
+      if (found != "") {
+        screen.print(`${provider.loginName(row[0])}: ${found.startsWith("ChatGPT subscription") ? openaiClient.OPENAI_CHATGPT_HOST : row[1]}, ${found}`)
         shown += 1
       }
     }

@@ -82,7 +82,32 @@ function saved(): string uses files, shell {
   return effortLadder.normalizeEffortLevelString(settings.text("engine", "effort")) ?? ""
 }
 
+function effortPopupRows(target: route.Target, model: string): picker.Row[] {
+  const plain = model.startsWith("compat/")
+  let rows = [picker.item("auto", `The model's own default \u{2014} currently ${modelEffort.resolveEffortTruth(target, "").label}`, "/effort auto")]
+  for (const level of modelEffort.selectableEffortLevels(target)) {
+    rows.push(picker.item(level, plain ? getEffortLevelDescription(level).split(" \u{b7} ")[0] : getEffortLevelDescription(level), `/effort ${level}`))
+  }
+  return rows
+}
+
+function effortPopup(stored: string, target: route.Target, model: string): picker.Picker {
+  const truth = modelEffort.resolveEffortTruth(target, stored)
+  const levels = modelEffort.selectableEffortLevels(target)
+  const name = engineModel.renderModelName(model)
+  const title = levels.length > 0 ? `${name} \u{b7} effort ${levels[0]}\u{2026}${levels[levels.length - 1]} \u{b7} running ${truth.label}` : `${name} \u{b7} takes no effort setting`
+  const current = stored == "" ? "auto" : truth.wire
+  let rows: picker.Row[] = []
+  for (const row of effortPopupRows(target, model)) {
+    rows.push(row.label == current ? { ...row, state: "current" } : row)
+  }
+  return picker.at(picker.list("effort", title, rows), `/effort ${current}`)
+}
+
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+  if (args.trim() == "" && chat.pick(effortPopup(chatting.effort, chatting.target, chatting.selector))) {
+    return "done"
+  }
   const want = wanted(args)
   const model = engineModel.renderModelName(chatting.selector)
   const trouble = want == null ? "" : settings.updateSettingsForSource("engine", "effort", want == "" ? null : { kind: "string", string: want })

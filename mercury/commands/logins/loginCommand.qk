@@ -26,7 +26,7 @@ const FAMILY_LABELS: Map<string, string> = {
 }
 const FAMILY_ORDER = ["openai", "anthropic", "openrouter", "gemini", "huggingface", "moonshot", "zai", "deepseek", "xai", "meta", "mistral", "nous", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock", "zen"]
 
-type LoginFamilyRow = { label: string, value: string }
+type LoginFamilyRow = { label: string, value: string, id: string }
 
 let away = false
 
@@ -55,14 +55,14 @@ function loginFamilyRows(): LoginFamilyRow[] {
     for (const row of all) {
       const name = provider.loginName(row[0])
       if (familyOf(name) == family) {
-        rows.push({ label: labelOf(name, row[1]), value: name })
+        rows.push({ label: labelOf(name, row[1]), value: name, id: row[0] })
       }
     }
   }
   for (const row of all) {
     const name = provider.loginName(row[0])
     if (!FAMILY_ORDER.includes(familyOf(name))) {
-      rows.push({ label: labelOf(name, row[1]), value: name })
+      rows.push({ label: labelOf(name, row[1]), value: name, id: row[0] })
     }
   }
   return rows
@@ -89,13 +89,35 @@ door function flow(name: string): int uses files, shell, screen, network, random
   return status
 }
 
+door function signedIn(id: string): string uses secrets {
+  try {
+    return signin.source(id)
+  } catch {
+    return ""
+  }
+}
+
+function loginPicker(): picker.Picker uses secrets {
+  let rows: picker.Row[] = []
+  let count = 0
+  for (const row of loginFamilyRows()) {
+    const state = signedIn(row.id)
+    count += state == "" ? 0 : 1
+    rows.push({ ...picker.item(row.label, row.value, `/logins ${row.value}`), state })
+  }
+  return picker.list("logins", count == 0 ? "No sign-in is saved or set in the environment." : `${count} signed in \u{b7} /logout signs out of all of them`, rows)
+}
+
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, random, clock, secrets {
   const words = args.trim().split(" ").filter(word => word != "" && !word.startsWith("--"))
+  if (words.length == 0 && chat.pick(loginPicker())) {
+    return "done"
+  }
   const status = flow(words.length == 0 ? "" : words[0] == "console" ? "anthropic" : words[0] == "kimi" ? "moonshot/global" : words[0] == "glm" ? "zai" : words[0])
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
   if (status == 0) {
-    chat.note(loginSuccessReceipt(openaiAccounts.readAuthFile().email ?? ""))
+    chat.note(loginSuccessReceipt(words.length > 0 && words[0] == "openai" && openaiAccounts.subscribed() ? openaiAccounts.readAuthFile().email ?? "" : ""))
   } else {
     chatting.status = status < 0 ? 0 : 1
     chat.note(status < 0 ? CLOSED : "Sign-in unchanged \u{2014} /logins tries again")
