@@ -40,14 +40,20 @@ function run(name: string, given: json.Value, seat: string): string uses files, 
       return worktree.changes(only(given, 1))
     case "apply":
       return worktree.apply(only(given, 1))
-    case "Grep":
-      return GrepTool.mapGrepResultToBlock(grepCall.grepCall(GrepTool.read(given), seat))
-    case "Glob":
-      return GlobTool.globCall(GlobTool.read(given), seat)
+    case "Grep", "Glob":
+      return ported(name, given, seat)
     case "schedule":
       return schedule.call(given)
   }
   fail Refused { why: prompts.callOffered(offered(), name) }
+}
+
+function ported(name: string, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
+  try {
+    return name == "Grep" ? GrepTool.mapGrepResultToBlock(grepCall.grepCall(GrepTool.read(given), seat)) : GlobTool.globCall(GlobTool.read(given), seat)
+  } catch (e: Refused) {
+    fail Refused { why: prompts.toolUseError(e.why) }
+  }
 }
 
 function offered(): string {

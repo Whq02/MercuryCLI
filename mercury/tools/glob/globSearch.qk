@@ -96,7 +96,7 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
   const resolvedGlobs = globPattern.resolveSearchGlob(prefixed.pattern, rgCwd, false)
   const maxDepth = globPattern.globSearchDepth(resolvedGlobs)
   let sharedPrefix: string[] = ["--files"]
-  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_GLOB_HIDDEN") ?? "1")) {
+  if (flagRegistry.flagEnabled("MERCURY_GLOB_HIDDEN")) {
     sharedPrefix.push("--hidden")
   }
   if (maxDepth != null) {

@@ -281,6 +281,10 @@ function grouped(n: int): string {
   return out
 }
 
+function toolUseError(message: string): string {
+  return `<tool_use_error>${message}</tool_use_error>`
+}
+
 const NO_MATCHES_FOUND = "No matches found"
 
 const NO_FILES_FOUND = "No files found"
