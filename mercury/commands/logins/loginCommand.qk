@@ -80,6 +80,20 @@ door function states(): Map<string, string> uses secrets {
   return found
 }
 
+door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
+  let found: Map<string, signin.Slot[]> = new Map()
+  for (const row of route.logins()) {
+    try {
+      const held = signin.slots(row[0])
+      if (held.length > 0) {
+        found.set(row[0], held)
+      }
+    } catch {
+    }
+  }
+  return found
+}
+
 door function begin(id: string, name: string, way: string): int uses files, shell, screen, network, random, clock, secrets {
   return jobs.kept(spawn signingIn(id, name, way))
 }
@@ -89,7 +103,7 @@ function signingIn(id: string, name: string, first: string): int uses files, she
   let status = 1
   while (way != "") {
     status = way == "device" ? openaiLogin.runOpenaiDeviceLogin() : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
-    way = SignInFlow.ended(status, states())
+    way = SignInFlow.ended(status, states(), slots())
     chat.repaint(clock.now())
   }
   return status
@@ -101,7 +115,9 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   if (flag == "--start") {
     const want = SignInFlow.wanted()
     if (want.way == "key") {
-      SignInFlow.ended(signin.keep(want.id, want.key), states())
+      SignInFlow.ended(signin.keep(want.id, want.key), states(), slots())
+    } else if (want.way == "switch" || want.way.startsWith("remove ")) {
+      SignInFlow.told(want.way == "switch" ? signin.switched(want.id) : signin.forgot(want.id, want.way.slice(7)), states(), slots())
     } else if (want.way != "") {
       begin(want.id, want.name, want.way)
     }
@@ -126,7 +142,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   }
   const named = words.filter(word => !word.startsWith("--"))
   const focus = named.length == 0 ? "" : named[0] == "console" ? "anthropic" : named[0] == "kimi" ? "moonshot/global" : named[0] == "glm" ? "zai" : named[0]
-  SignInFlow.opened(focus, states())
+  SignInFlow.opened(focus, states(), slots())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1
     chat.note(processSlashCommand.unavailableCommandLine(command))

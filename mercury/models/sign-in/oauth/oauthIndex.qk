@@ -59,6 +59,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
       return 1
     }
     oauthLifecycle.preferKey(false)
+    signin.unselect("anthropic")
   } catch (e: secrets.Exposed) {
     authCodeListener.answer(got.fd, 200, "Sign-in was not saved. Return to the terminal.")
     SignInFlow.say("The sign-in store is not private.")

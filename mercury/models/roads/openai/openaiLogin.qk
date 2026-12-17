@@ -19,6 +19,7 @@ door function settle(fd: int, exchanged: openaiAccounts.Exchanged, device: bool)
   }
   const trouble = openaiAccounts.store(tokens, clock.now())
   if (trouble == "") {
+    signin.unselect("openai")
     try {
       openaiAccounts.preferKey(false)
     } catch {

@@ -12,11 +12,14 @@ const OPENAI_ARM_PICK_ROWS = [["ChatGPT subscription \u{2014} browser sign-in", 
 const ANTHROPIC_ARM_PICK_ROWS = [["Claude subscription \u{2014} browser sign-in", "browser"], ["Anthropic API key \u{2014} usage-based billing", "key"]]
 const OPENROUTER_ARM_PICK_ROWS = [["Sign in with the browser \u{2014} OAuth mints a scoped key", "browser"], ["Paste an API key (stored locally, mode 600)", "key"]]
 const LIST_CHROME = 5
+const RE_LOGIN = "Sign in / re-login"
+const SWITCH_SLOT = "Switch active slot"
+const CONFIRM_MS = 8000
 
 type Flow = {
   level: string, name: string, id: string, filter: string, cursor: int, offset: int, leg: int, way: string, next: string,
   lines: string[], offered: string, field: string, line: string, pending: string, note: string,
-  cancel: bool, running: bool, status: int, changed: string, states: Map<string, string>
+  cancel: bool, running: bool, status: int, changed: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int
 }
 
 type Asked = { cancel: bool, line: string }
@@ -25,13 +28,13 @@ type Wanted = { way: string, id: string, name: string, key: string }
 
 type Shot = {
   level: string, name: string, id: string, filter: string, cursor: int, offset: int, leg: int, way: string,
-  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>
+  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[]
 }
 
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", cursor: 0, offset: 0, leg: 0, way: "", next: "",
   lines: [], offered: "", field: "", line: "", pending: "", note: "",
-  cancel: false, running: false, status: -1, changed: "", states: new Map()
+  cancel: false, running: false, status: -1, changed: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0
 }
 
 function loginRowMatches(row: loginCommand.LoginFamilyRow, find: string): bool {
@@ -79,7 +82,26 @@ function stepped(cursor: int, total: int, key: keys.Key, page: int): int {
   return min(last, cursor)
 }
 
-door function opened(focus: string, states: Map<string, string>) {
+function removable(slots: signin.Slot[]): signin.Slot[] {
+  return slots.filter(slot => slot.kind != "env")
+}
+
+function switchable(slots: signin.Slot[]): bool {
+  return removable(slots).length == 2 && slots.length == 2
+}
+
+function choices(slots: signin.Slot[]): string[] {
+  let rows = [RE_LOGIN]
+  if (switchable(slots)) {
+    rows.push(SWITCH_SLOT)
+  }
+  for (const slot of removable(slots)) {
+    rows.push(`${slot.kind == "api-key" ? "Remove key" : "Sign out"} \u{2014} ${slot.identity != "" ? slot.identity : slot.label}`)
+  }
+  return rows
+}
+
+door function opened(focus: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
   const rows = loginCommand.loginFamilyRows()
   let cursor = 0
   for (let i = 0; i < rows.length; i += 1) {
@@ -87,7 +109,7 @@ door function opened(focus: string, states: Map<string, string>) {
       cursor = i
     }
   }
-  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states }
+  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "" }
 }
 
 door function inScreen(): bool {
@@ -124,16 +146,20 @@ door function wanted(): Wanted {
   const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" ? flow.field : "" }
   flow.pending = ""
   flow.field = ""
-  if (want.way != "") {
+  if (want.way == "key" || want.way == "browser" || want.way == "device") {
     flow = { ...flow, running: true, cancel: false, lines: [], offered: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
 }
 
-door function ended(status: int, states: Map<string, string>): string {
+door function told(outcome: signin.Outcome, states: Map<string, string>, slots: Map<string, signin.Slot[]>) {
+  flow = { ...flow, note: outcome.note, states, slots, leg: 0, changed: outcome.mutated ? outcome.note : flow.changed }
+}
+
+door function ended(status: int, states: Map<string, string>, slots: Map<string, signin.Slot[]>): string {
   const next = flow.next
   const last = flow.lines.length > 0 ? flow.lines[flow.lines.length - 1] : ""
-  flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, states, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
+  flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, states, slots, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
   if (next != "") {
     flow = { ...flow, lines: [], offered: "", way: next, line: "" }
   }
@@ -148,11 +174,11 @@ door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && flow.id == "anthropic")
   return {
     level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], typed: masked ? repeat("*", flow.field.length).join("") : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states
+    lines: [...flow.lines], typed: masked ? repeat("*", flow.field.length).join("") : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? []
   }
 }
 
-door function pressed(key: keys.Key, capacity: int): settingsPopup.Pressed {
+door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pressed {
   const typed = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
   const erase = key.name == "backspace" || key.name == "delete"
   const home = armsOf(flow.id).length > 0 ? "legs" : "idle"
@@ -169,7 +195,8 @@ door function pressed(key: keys.Key, capacity: int): settingsPopup.Pressed {
     if (key.name == "enter") {
       if (rows.length > 0) {
         const row = rows[max(0, min(flow.cursor, rows.length - 1))]
-        flow = { ...flow, name: row.value, id: row.id, leg: 0, field: "", note: "", level: armsOf(row.id).length > 0 ? "legs" : "key" }
+        const held = flow.slots.get(row.id) ?? []
+        flow = { ...flow, name: row.value, id: row.id, leg: 0, field: "", note: "", armed: "", level: held.length > 0 ? "account" : armsOf(row.id).length > 0 ? "legs" : "key" }
       }
       return { position: 0 }
     }
@@ -179,6 +206,35 @@ door function pressed(key: keys.Key, capacity: int): settingsPopup.Pressed {
     }
     const cursor = stepped(flow.cursor, rows.length, key, capacity)
     flow = { ...flow, cursor, offset: settingsPopup.settingsPopupWindow(cursor, flow.offset, rows.length, capacity).offset }
+    return { position: 0 }
+  }
+  if (flow.level == "account") {
+    const held = flow.slots.get(flow.id) ?? []
+    const rows = choices(held)
+    const at = max(0, min(flow.leg, rows.length - 1))
+    if (key.name == "escape") {
+      flow = { ...flow, level: "idle", note: "", armed: "" }
+      return { position: 0 }
+    }
+    if ((typed == "s" && switchable(held)) || (key.name == "enter" && rows[at] == SWITCH_SLOT)) {
+      flow = { ...flow, pending: "switch", armed: "" }
+      return { position: 0, run: START_LINE }
+    }
+    if (key.name == "enter") {
+      if (at == 0) {
+        flow = { ...flow, level: armsOf(flow.id).length > 0 ? "legs" : "key", leg: 0, note: "", armed: "" }
+        return { position: 0 }
+      }
+      const slot = removable(held)[at - (switchable(held) ? 2 : 1)]
+      if (flow.armed != slot.kind || now - flow.armedAt > CONFIRM_MS) {
+        flow = { ...flow, armed: slot.kind, armedAt: now, note: `Confirm again to remove ${titleOf(flow.name)} \u{b7} ${slot.identity != "" ? slot.identity : slot.label} (signs it out and drops the stored credential) \u{2014} any other row keeps it` }
+        return { position: 0 }
+      }
+      flow = { ...flow, pending: `remove ${slot.kind}`, armed: "" }
+      return { position: 0, run: START_LINE }
+    }
+    const leg = stepped(flow.leg, rows.length, key, rows.length)
+    flow = { ...flow, leg, armed: leg == flow.leg ? flow.armed : "" }
     return { position: 0 }
   }
   if (flow.level == "legs") {
@@ -321,6 +377,31 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     const drawn: settingsPopup.Body = { rows, line, hint }
     return view.filter.trim() == "" ? drawn : { ...drawn, subtitle: `${all.length} of ${total} match` }
   }
+  if (view.level == "account") {
+    const offered = choices(view.slots)
+    rows.push(title)
+    rows.push("")
+    for (const row of loginCommand.loginFamilyRows()) {
+      if (row.value == view.name) {
+        wrapped(rows, row.label, inner, tok.textPrimary)
+      }
+    }
+    rows.push("")
+    rows.push(`state: ${view.states.get(view.id) ?? "not signed in"}`)
+    for (const slot of view.slots) {
+      wrapped(rows, `\u{b7} ${slot.label} \u{2014} ${slot.identity != "" ? slot.identity : "present"}${slot.active ? " \u{b7} active" : ""}`, inner, tok.textSecondary)
+    }
+    rows.push("")
+    for (let i = 0; i < offered.length; i += 1) {
+      rows.push(chosen(offered[i], i == view.leg, tok))
+    }
+    if (view.note != "") {
+      wrapped(rows, view.note, inner, tok.textPrimary)
+    }
+    rows.push("")
+    rows.push(color.paint("esc back", tok.textMuted))
+    return { rows, line: "", hint: LOGINS_PICK_HINT }
+  }
   if (view.level == "legs") {
     const arms = armsOf(view.id)
     rows.push(title)
@@ -361,6 +442,6 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: "esc back" }
 }
 
-function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  return pressed(key, max(1, geometry.rowBudget - LIST_CHROME))
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {
+  return pressed(key, max(1, geometry.rowBudget - LIST_CHROME), now)
 }

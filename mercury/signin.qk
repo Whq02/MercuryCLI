@@ -161,6 +161,78 @@ door function save(name: string): int uses files, screen, clock, secrets, networ
   return store(id, key)
 }
 
+type Slot = { kind: string, label: string, identity: string, active: bool }
+
+type Outcome = { note: string, mutated: bool }
+
+door function unselect(id: string) {
+  if (selected == id) {
+    selected = ""
+  }
+}
+
+door function slots(id: string): Slot[] uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  const variable = provider.variable(id)
+  const env = variable != null && secrets.env(variable) != null
+  const saved = secrets.get(id) != null
+  const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
+  const keyFirst = saved && (!plan || selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : openaiAccounts.preferred()))
+  let found: Slot[] = []
+  if (env && variable != null) {
+    found.push({ kind: "env", label: variable, identity: "set in the environment", active: true })
+  }
+  if (plan) {
+    const file = openaiAccounts.readAuthFile()
+    found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: !env && !keyFirst })
+  }
+  if (saved) {
+    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst })
+  }
+  return found
+}
+
+door function forgot(id: string, kind: string): Outcome uses files, shell, secrets {
+  try {
+    if (kind == "api-key") {
+      if (secrets.get(id) != null) {
+        secrets.remove(id)
+      }
+      if (selected == id) {
+        selected = ""
+      }
+    } else if (id == "anthropic") {
+      oauthLifecycle.forget()
+    } else {
+      openaiAccounts.disconnectOpenaiSubscription()
+    }
+  } catch (e: secrets.Exposed) {
+    return { note: "Could not sign out: the sign-in store is not private.", mutated: false }
+  } catch (e: secrets.Denied) {
+    return { note: "Could not sign out: the sign-in store cannot be updated.", mutated: false }
+  }
+  return { note: kind == "api-key" ? `Removed the saved ${provider.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
+}
+
+door function switched(id: string): Outcome uses secrets {
+  const plan = id == "anthropic" ? "Claude subscription" : "ChatGPT subscription"
+  try {
+    const toKey = !(selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : openaiAccounts.preferred()))
+    if (id == "anthropic") {
+      oauthLifecycle.preferKey(toKey)
+    } else {
+      openaiAccounts.preferKey(toKey)
+    }
+    if (!toKey && selected == id) {
+      selected = ""
+    }
+    return { note: toKey ? `${provider.loginName(id)} requests now use the saved API key; the ${plan} stays signed in.` : `${provider.loginName(id)} requests now use the ${plan}; the API key stays saved.`, mutated: true }
+  } catch (e: secrets.Exposed) {
+    return { note: "Could not switch: the sign-in store is not private.", mutated: false }
+  } catch (e: secrets.Denied) {
+    return { note: "Could not switch: the sign-in store cannot be updated.", mutated: false }
+  }
+}
+
 door function source(id: string): string uses secrets fails secrets.Exposed | secrets.Denied {
   const variable = provider.variable(id)
   let found = variable != null && secrets.env(variable) != null ? variable : ""
