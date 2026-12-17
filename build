@@ -16,6 +16,26 @@ done
 echo $$ > "$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
+gate=/tmp/quicksilver-builds
+mkdir -p "$gate"
+slot=
+until [ -n "$slot" ]; do
+    n=0
+    while [ "$n" -lt "${QUICKSILVER_BUILDS:-2}" ]; do
+        if ln -s $$ "$gate/$n" 2>/dev/null; then
+            slot=$gate/$n
+            break
+        fi
+        holder=$(readlink "$gate/$n" 2>/dev/null || :)
+        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+            rm -f "$gate/$n"
+        fi
+        n=$((n + 1))
+    done
+    [ -n "$slot" ] || sleep 0.1
+done
+trap 'rm -rf "$lock"; rm -f "$slot"' EXIT
+
 quick=$d/quick
 from=$d/quick.src
 if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
