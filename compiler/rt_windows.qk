@@ -1299,12 +1299,22 @@ function arrived(h: int, cell: int, fd: int, ms: int): int {
 }
 
 function awaited(h: int, ms: int): int {
+  const input = handle(0)
+  const typed = (syscall(GET_CONSOLE_MODE, input, console(h) + SCRATCH, 0, 0, 0, 0) & 0xffffffff) != 0
+  const end = rt_clock.deadline(h, ms)
   let left = ms
-  while (left > 0 && waiting(h) == 0) {
-    syscall(SLEEP, left < 16 ? left : 16, 0, 0, 0, 0, 0)
-    left -= 16
+  while (waiting(h) == 0) {
+    if (left <= 0) {
+      return 0
+    }
+    if (typed) {
+      syscall(WAIT, input, left, 0, 0, 0, 0)
+    } else {
+      syscall(SLEEP, left < 16 ? left : 16, 0, 0, 0, 0, 0)
+    }
+    left = rt_clock.remaining(h, end)
   }
-  return waiting(h)
+  return 1
 }
 
 const MODULE_PATH = 86
