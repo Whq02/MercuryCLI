@@ -142,7 +142,7 @@ function inside(mut t: schema.Tree, through: int) {
       }
       push(t, tokenkind.PUNCT, mark, t.start + start)
       if (mark == 0 || mark == lex.LINE || mark == lex.BLOCK) {
-        diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? "remove the character " + src.slice(start, pos) : "remove the byte " + String(c))
+        diag.bad(t, t.ready - 1, mark != 0 ? "remove the comment" : c > 32 && c < 127 ? character(c, start > 0 && src.charCodeAt(start - 1) == 47, src.slice(start, pos)) : "remove the byte " + String(c))
         return
       }
       if (interpolation) {
@@ -262,4 +262,20 @@ function joins(src: string, start: int, at: int, c: int): bool {
 function word(c: int): bool {
   const lower = c | 32
   return lower >= 97 && lower <= 122 || c >= 48 && c <= 57 || c == 95
+}
+
+function character(c: int, regex: bool, text: string): string {
+  if (c == 92 && regex) {
+    return "write the pattern as a string, as in text.split(\" \"): there are no regex literals, and regex.compile(pattern, flags) in library/regex.qk takes one"
+  }
+  if (c == 64) {
+    return "remove the decorator: there are none"
+  }
+  if (c == 35) {
+    return "remove the #: every field of a record is plain"
+  }
+  if (c == 126) {
+    return "write x ^ -1 for ~x"
+  }
+  return "remove the character " + text
 }

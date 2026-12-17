@@ -207,6 +207,9 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
     }
     return ": \"" + t.nodes[id].text + "\" is none of its labels; write " + quoted.join(" or ")
   }
+  if (expected == typekey.BOOL && actual != typekey.BOOL) {
+    return ": write a ?? b for a fallback, since && and || take bool outside a condition"
+  }
   if (t.forms[actual] == typekey.JOB) {
     return ": await it first, as in await " + (named ? x : "job")
   }
