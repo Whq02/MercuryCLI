@@ -89,7 +89,7 @@ function owns(name: string): bool {
 }
 
 function who(crew: Crew): string {
-  return crew.name == LEAD ? "model" : `seat ${crew.name}`
+  return crew.name == LEAD ? "model" : `crewmate ${crew.name}`
 }
 
 function board(name: string): string {
@@ -301,7 +301,7 @@ function failed(crew: Crew, text: string) uses screen {
   if (crew.name == LEAD) {
     chat.failed(text)
   } else {
-    chat.told(crew.name, `seat ${crew.name}: ${text}`)
+    chat.told(crew.name, `crewmate ${crew.name}: ${text}`)
     blame(crew.name, text)
   }
 }
@@ -703,7 +703,7 @@ function close() uses files, shell, screen, network, clock, random, secrets {
     try {
       stop(name)
     } catch (e: tools.Refused) {
-      chat.say(`seat ${name}: ${e.why}`)
+      chat.say(`crewmate ${name}: ${e.why}`)
     }
   }
 }
@@ -892,7 +892,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
       try {
         status = chat.answer(on.target, request, session, session.crew.allowed)
       } catch (e) {
-        chat.told(name, `seat ${name}: its turn stopped`)
+        chat.told(name, `crewmate ${name}: its turn stopped`)
       }
       killShellTasks.killShellTasksForCrewmate(name)
       spoken(session.crew, request.history)
@@ -909,7 +909,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
           mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said, via: VIA_REPLY })
         }
       } catch (e: Interrupted) {
-        chat.told(name, `seat ${name}: its report was interrupted`)
+        chat.told(name, `crewmate ${name}: its report was interrupted`)
       }
     }
     if (ending) {

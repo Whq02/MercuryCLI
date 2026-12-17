@@ -10,7 +10,7 @@ function usage(): string {
     "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
     "       quicksilver [--secrets DIR] login [NAME [--browser | --device]]",
     "       quicksilver [--secrets DIR] logout NAME",
-    "       quicksilver prompt [local WIRE] MODEL [SEAT]"
+    "       quicksilver prompt [local WIRE] MODEL [CREWMATE]"
   ].join("\n")
 }
 
@@ -151,7 +151,7 @@ function help(): int uses screen {
   screen.print("/voice PATH transcribes a recording and sends the words. /speak PATH writes the last reply as AI speech, replacing any file there.")
   screen.print("schedule start chat|local RECORDS ... runs in the background in this project. schedule status checks it; schedule stop stops it after the current turn.")
   screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
-  screen.print("prompt MODEL, or prompt local WIRE MODEL for a loopback model, prints what a chat sends the model before any message: the system text, then each tool with its description and schema. With SEAT, what a crew seat of that name is sent. It needs no sign-in.")
+  screen.print("prompt MODEL, or prompt local WIRE MODEL for a loopback model, prints what a chat sends the model before any message: the system text, then each tool with its description and schema. With CREWMATE, what a crewmate of that name is sent. It needs no sign-in.")
   screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask the editor is asked only about commands the rules and the current session have not decided.")
   return 0
 }
@@ -171,7 +171,7 @@ function told(words: string[]): int uses files, shell, screen, random {
     return 2
   }
   const request = seat == "" ? crew.offer(chat.initial(model)) : crew.asked(model, seat, "")
-  screen.print(`${model}${seat == "" ? "" : `, seat ${seat}`}: the ${target.wire} wire to ${target.host}${target.path}`)
+  screen.print(`${model}${seat == "" ? "" : `, crewmate ${seat}`}: the ${target.wire} wire to ${target.host}${target.path}`)
   if (target.wire == "anthropic" && route.account(target) == "anthropic") {
     screen.print("")
     screen.print("system, a first block sent only on the Claude subscription road: the chat's first message sets the three hex digits after the version, and --say sends cc_entrypoint=headless")

@@ -6,7 +6,7 @@ function switched(on: bool, changed: bool): string {
   }
   return on
     ? "crewmates on for this session \u{2014} launch rejoins the model's tools from the next turn"
-    : "crewmates off for this session \u{2014} launch leaves the model's tools from the next turn; a seat already running finishes"
+    : "crewmates off for this session \u{2014} launch leaves the model's tools from the next turn; a crewmate already running finishes"
 }
 
 function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses screen {

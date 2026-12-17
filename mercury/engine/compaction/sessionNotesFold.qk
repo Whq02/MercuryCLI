@@ -5,5 +5,5 @@ function shouldUseSessionNotesFold(): bool uses shell {
 }
 
 function trySessionNotesFold(history: dialog.Turn[], seat: string, autoFoldThreshold: int, trigger: foldStatus.FoldTrigger): foldResult.FoldResult | null fails NotYet {
-  fail NotYet { asked: `a fold of ${history.length} turns from the session's notes (${trigger}${seat == "" ? "" : `, seat ${seat}`}, under ${autoFoldThreshold} tokens)` }
+  fail NotYet { asked: `a fold of ${history.length} turns from the session's notes (${trigger}${seat == "" ? "" : `, crewmate ${seat}`}, under ${autoFoldThreshold} tokens)` }
 }

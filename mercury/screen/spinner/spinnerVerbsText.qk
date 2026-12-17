@@ -724,7 +724,7 @@ const CREW = [
   "Shuttles out, warp taut", "Holding the center line", "Tending the shared weave", "Listening for check-ins", "Keeping the chorus tight", "Minding every outrider", "Weighing incoming notes", "Counting heads afield",
   "Balancing the benches", "Pacing the whole pack", "Steadying the tandem", "Keeping all irons warm", "Tracking every wing", "Tending every station", "Keeping the handoff warm", "Coordinating the spread",
   "Listening down the wire", "Holding the anchor end", "Watching the far ridge", "Eyes on every lane", "Listening for the bell", "Shoulders to the wheel", "Pulling on the same rope", "Moving on a shared beat",
-  "Working in lockstep", "Fan out, fold back", "Divide work, hold thread", "Branch wide, land whole", "Every seat on the clock", "No seat left idle", "All benches under load", "Full crew under way",
+  "Working in lockstep", "Fan out, fold back", "Divide work, hold thread", "Branch wide, land whole", "Every crewmate on the clock", "No crewmate left idle", "All benches under load", "Full crew under way",
   "Crew running in concert", "Mates working the flanks", "Partners on the wire", "Shared load, lighter pull", "Sharing the forge heat", "Many oars, straight wake", "All sails drawing wind", "Parallel hands at work",
   "Chorus of active tools", "Keeping cadence across", "Wide sweep, narrow focus", "Long reach, tight loop", "Fast relay, clean pass", "Clean split, tight join", "Sharp scouts, calm lead", "Fast wings, steady compass",
   "Three threads, one braid", "Twin vectors, one target", "Open flanks, steady core", "Braiding parallel work", "Weaving live returns", "Folding work in flight", "Gathering live threads", "Catching every relay",
