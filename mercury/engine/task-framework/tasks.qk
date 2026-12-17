@@ -1,0 +1,9 @@
+function sanitizePathComponent(input: string): string {
+  let out: string[] = []
+  for (let i = 0; i < input.length; i += 1) {
+    const c = input.charCodeAt(i)
+    const kept = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45
+    out.push(kept ? input.slice(i, i + 1) : "-")
+  }
+  return out.join("")
+}

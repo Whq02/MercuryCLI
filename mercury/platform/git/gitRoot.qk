@@ -1,0 +1,32 @@
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function kindOf(folder: string, name: string): string uses files {
+  try {
+    files.list(paths.join(style(), folder, name))
+    return "folder"
+  } catch (e: NotFound | Denied) {
+    try {
+      files.read(paths.join(style(), folder, name))
+      return "file"
+    } catch (f: NotFound | Denied) {
+      return ""
+    }
+  }
+}
+
+function findGitRoot(startPath: string): string | null uses files {
+  let folder = paths.normalize(style(), startPath)
+  while (true) {
+    if (kindOf(folder, ".git") != "") {
+      return folder
+    }
+    const parent = paths.dirname(style(), folder)
+    if (parent == folder || parent == "") {
+      return null
+    }
+    folder = parent
+  }
+  return null
+}

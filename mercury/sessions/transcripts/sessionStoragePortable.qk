@@ -1,0 +1,23 @@
+const MAX_SANITIZED_LENGTH = 200
+const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+function base36(value: int): string {
+  if (value == 0) {
+    return "0"
+  }
+  let digits: string[] = []
+  let rest = value
+  while (rest > 0) {
+    digits.push(BASE36.slice(rest % 36, rest % 36 + 1))
+    rest = rest / 36
+  }
+  return digits.reverse().join("")
+}
+
+function capSanitizedName(sanitized: string, original: string): string {
+  if (sanitized.length <= MAX_SANITIZED_LENGTH) {
+    return sanitized
+  }
+  const digest = hash.djb2Hash(original)
+  return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${base36(digest < 0 ? -digest : digest)}`
+}

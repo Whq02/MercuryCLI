@@ -1,6 +1,3 @@
-const FOLDER = ".quicksilver"
-const LINEAGE = ".quicksilver/lineage"
-const LEDGER = ".quicksilver/lineage/ledger.jsonl"
 const REQUEST_KEPT_BYTES = 800
 const STALE_LINES_KEPT = 32
 
@@ -22,8 +19,8 @@ type Entry = {
   handoff: Handoff | null
 }
 
-function readLedger(): Entry[] uses files {
-  const text = files.read(LEDGER) catch {
+function readLedger(path: string): Entry[] uses files {
+  const text = files.read(path) catch {
     return []
   }
   let order: string[] = []
@@ -54,7 +51,7 @@ function readLedger(): Entry[] uses files {
   }
   if (read > entries.length * 2 + STALE_LINES_KEPT) {
     try {
-      files.write(LEDGER, entries.map(entry => `${json.stringify(entry)}\n`).join(""))
+      files.write(path, entries.map(entry => `${json.stringify(entry)}\n`).join(""))
     } catch (e: NotFound | Denied) {
       return entries
     }
@@ -71,34 +68,41 @@ function ledgerEntryOf(entries: Entry[], sessionId: string): Entry | null {
   return null
 }
 
-function appendLine(entry: Entry): bool uses files {
-  for (const path of [FOLDER, LINEAGE]) {
-    try {
-      files.mkdir(path)
-    } catch (e: NotFound | Denied) {
-      continue
-    }
+function ensured(folder: string) uses files {
+  const style = gitRoot.style()
+  const parent = paths.dirname(style, folder)
+  if (parent != folder && parent != "" && gitRoot.kindOf(parent, paths.basename(style, folder)) == "") {
+    ensured(parent)
   }
   try {
-    files.append(LEDGER, `${json.stringify(entry)}\n`)
+    files.mkdir(folder)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function appendLine(path: string, entry: Entry): bool uses files {
+  ensured(paths.dirname(gitRoot.style(), path))
+  try {
+    files.append(path, `${json.stringify(entry)}\n`)
     return true
   } catch (e: NotFound | Denied) {
     return false
   }
 }
 
-function openEntry(sessionId: string, model: string, asked: bool, now: int): bool uses files {
-  const entries = readLedger()
+function openEntry(path: string, sessionId: string, model: string, asked: bool, now: int): bool uses files {
+  const entries = readLedger(path)
   const existing = ledgerEntryOf(entries, sessionId)
   if (existing == null) {
-    return appendLine({ ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: asked ? now : null, engines: [{ model, at: now }], outcome: null, ending: null, title: null, request: null, handoff: null })
+    return appendLine(path, { ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: asked ? now : null, engines: [{ model, at: now }], outcome: null, ending: null, title: null, request: null, handoff: null })
   }
   const same = existing.engines.length > 0 && existing.engines[existing.engines.length - 1].model == model
-  return appendLine({ ...existing, endedAt: null, outcome: null, askedAt: existing.askedAt == null && asked ? now : existing.askedAt, engines: same ? existing.engines : [...existing.engines, { model, at: now }] })
+  return appendLine(path, { ...existing, endedAt: null, outcome: null, askedAt: existing.askedAt == null && asked ? now : existing.askedAt, engines: same ? existing.engines : [...existing.engines, { model, at: now }] })
 }
 
-function recordAsked(sessionId: string, now: int): bool uses files {
-  const entry = ledgerEntryOf(readLedger(), sessionId)
+function recordAsked(path: string, sessionId: string, now: int): bool uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
   if (entry == null) {
     return false
   }
@@ -112,18 +116,18 @@ function recordAsked(sessionId: string, now: int): bool uses files {
   if (entry.askedAt == null) {
     next = { ...next, askedAt: now }
   }
-  return appendLine(next)
+  return appendLine(path, next)
 }
 
-function recordHandoff(sessionId: string, text: string, now: int): bool uses files {
-  const entry = ledgerEntryOf(readLedger(), sessionId)
+function recordHandoff(path: string, sessionId: string, text: string, now: int): bool uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
   if (entry == null || text.trim() == "") {
     return false
   }
-  if (!appendLine({ ...entry, handoff: { text, at: now, workedAfter: false } })) {
+  if (!appendLine(path, { ...entry, handoff: { text, at: now, workedAfter: false } })) {
     return false
   }
-  const kept = ledgerEntryOf(readLedger(), sessionId)
+  const kept = ledgerEntryOf(readLedger(path), sessionId)
   if (kept == null) {
     return false
   }
@@ -131,13 +135,13 @@ function recordHandoff(sessionId: string, text: string, now: int): bool uses fil
   return handoff != null && handoff.text == text
 }
 
-function closeEntry(sessionId: string, outcome: string, ending: string | null, title: string, request: string | null, now: int): bool uses files {
-  const entry = ledgerEntryOf(readLedger(), sessionId)
+function closeEntry(path: string, sessionId: string, outcome: string, ending: string | null, title: string, request: string | null, now: int): bool uses files {
+  const entry = ledgerEntryOf(readLedger(path), sessionId)
   if (entry == null) {
     return false
   }
   const asked = request == null ? entry.request : request.length > REQUEST_KEPT_BYTES ? request.slice(0, utf8.start(request, REQUEST_KEPT_BYTES)) : request
-  return appendLine({ ...entry, endedAt: now, outcome, ending: ending ?? entry.ending, title: title == "" ? entry.title : title, request: asked })
+  return appendLine(path, { ...entry, endedAt: now, outcome, ending: ending ?? entry.ending, title: title == "" ? entry.title : title, request: asked })
 }
 
 function lastThatAsked(entries: Entry[], sessionId: string): Entry | null {

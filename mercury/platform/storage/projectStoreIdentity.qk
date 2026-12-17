@@ -1,0 +1,34 @@
+failure NotYet { asked: string }
+
+type StoreDirectoryIdentity = { canonical: string, key: string, exists: bool }
+
+function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
+  const canonical = paths.normalize(gitRoot.style(), dir)
+  try {
+    files.list(canonical)
+    return { canonical, key: `path:${canonical}`, exists: true }
+  } catch (e: NotFound | Denied) {
+    return { canonical, key: `path:${canonical}`, exists: false }
+  }
+}
+
+function projectDirectoryIdentity(dir: string): StoreDirectoryIdentity uses files {
+  const first = resolveDirectoryIdentity(git.findCanonicalGitRoot(dir) ?? dir)
+  const canonical = git.findCanonicalGitRoot(first.canonical) ?? first.canonical
+  return canonical == first.canonical ? first : resolveDirectoryIdentity(canonical)
+}
+
+function olderSpellingStore(projects: string, candidate: string): string | null fails NotYet {
+  fail NotYet { asked: `a store in ${projects} kept for this folder under an older spelling than ${candidate}` }
+}
+
+function resolveProjectStore(projects: string, identity: StoreDirectoryIdentity, candidate: string): string uses files {
+  const own = paths.join(gitRoot.style(), projects, candidate)
+  if (!identity.exists || gitRoot.kindOf(projects, candidate) == "folder") {
+    return own
+  }
+  const older = olderSpellingStore(projects, candidate) catch (e: NotYet) {
+    return own
+  }
+  return older ?? own
+}

@@ -1,0 +1,31 @@
+function resolved(base: string, declared: string): string uses files {
+  const style = gitRoot.style()
+  const absolute = declared.startsWith("/") || (style == "windows" && declared.length > 1 && declared.charCodeAt(1) == 58)
+  return paths.normalize(style, absolute ? declared : paths.join(style, base, declared))
+}
+
+function findCanonicalGitRoot(startPath: string): string | null uses files {
+  const inputRoot = gitRoot.findGitRoot(startPath)
+  if (inputRoot == null) {
+    return null
+  }
+  const style = gitRoot.style()
+  try {
+    const gitEntry = files.read(paths.join(style, inputRoot, ".git")).trim()
+    if (!gitEntry.startsWith("gitdir:")) {
+      return inputRoot
+    }
+    const gitDir = resolved(inputRoot, gitEntry.slice(7).trim())
+    const commonDir = resolved(gitDir, files.read(paths.join(style, gitDir, "commondir")).trim())
+    if (paths.dirname(style, gitDir) != paths.join(style, commonDir, "worktrees")) {
+      return inputRoot
+    }
+    const backLink = files.read(paths.join(style, gitDir, "gitdir")).trim()
+    if (resolved(inputRoot, backLink) != paths.join(style, inputRoot, ".git")) {
+      return inputRoot
+    }
+    return paths.basename(style, commonDir) == ".git" ? paths.dirname(style, commonDir) : commonDir
+  } catch (e: NotFound | Denied) {
+    return inputRoot
+  }
+}

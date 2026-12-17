@@ -1,0 +1,31 @@
+function getMemoryBaseDir(): string | null uses files, shell {
+  return settings.home()
+}
+
+function mnemeProjectKeyFor(root: string): string | null uses files, shell {
+  const base = getMemoryBaseDir()
+  if (base == null) {
+    return null
+  }
+  const style = gitRoot.style()
+  const projects = paths.join(style, base, "projects")
+  const identity = projectStoreIdentity.projectDirectoryIdentity(root)
+  const uncapped = tasks.sanitizePathComponent(identity.canonical)
+  const capped = sessionStoragePortable.capSanitizedName(uncapped, identity.canonical)
+  const candidate = capped != uncapped && gitRoot.kindOf(projects, capped) == "" && gitRoot.kindOf(projects, uncapped) != "" ? uncapped : capped
+  return paths.basename(style, projectStoreIdentity.resolveProjectStore(projects, identity, candidate))
+}
+
+function mnemeProjectKey(): string | null uses files, shell {
+  return mnemeProjectKeyFor(shell.env("PWD") ?? ".")
+}
+
+function projectRecordsDir(projectKey: string): string | null uses files, shell {
+  const base = getMemoryBaseDir()
+  return base == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), base, "projects"), projectKey)
+}
+
+function lineagePath(projectKey: string): string | null uses files, shell {
+  const records = projectRecordsDir(projectKey)
+  return records == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), records, "lineage"), "ledger.jsonl")
+}
