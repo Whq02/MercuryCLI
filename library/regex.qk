@@ -5,13 +5,33 @@ type Regex = { names: string[], program: regexprog.Program | null, back: regexba
 const PATIENCE = 16
 const GRACE = 4096
 
+type Made = { kind: "made", regex: Regex } | { kind: "bad", at: int, reason: string } | { kind: "big", size: int, limit: int }
+
 function compile(pattern: string, flags: string): Regex fails regexparse.BadPattern | regexprog.TooBig {
-  const parsed = regexparse.parse(pattern, flags)
-  let program: regexprog.Program | null = null
-  if (regexprog.takes(parsed.root)) {
-    program = regexprog.compile(parsed.root)
+  const made = arena built(pattern, flags)
+  switch (made.kind) {
+    case "bad":
+      fail regexparse.BadPattern { at: made.at, reason: made.reason }
+    case "big":
+      fail regexprog.TooBig { size: made.size, limit: made.limit }
+    case "made":
+      return made.regex
   }
-  return { names: parsed.names, program: program, back: regexback.compile(parsed.root, parsed.names) }
+}
+
+function built(pattern: string, flags: string): Made {
+  try {
+    const parsed = regexparse.parse(pattern, flags)
+    let program: regexprog.Program | null = null
+    if (regexprog.takes(parsed.root)) {
+      program = regexprog.compile(parsed.root)
+    }
+    return { kind: "made", regex: { names: parsed.names, program: program, back: regexback.compile(parsed.root, parsed.names) } }
+  } catch (e: regexparse.BadPattern) {
+    return { kind: "bad", at: e.at, reason: e.reason }
+  } catch (e: regexprog.TooBig) {
+    return { kind: "big", size: e.size, limit: e.limit }
+  }
 }
 
 function test(re: Regex, text: string): bool {
