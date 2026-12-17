@@ -199,6 +199,12 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
   if (t.forms[actual] == typekey.OPTIONAL && t.forms[expected] != typekey.OPTIONAL && (typekey.base(t, actual) == expected || typekey.within(t, b, typekey.base(t, actual), expected))) {
     return named ? `: test ${x} != null first, or write ${x} ?? a fallback` : ": test it against null first, or put ?? and a fallback after it"
   }
+  if (t.forms[actual] == typekey.JOB) {
+    return ": await it first, as in await " + (named ? x : "job")
+  }
+  if (expected == typekey.INT && actual == typekey.BOOL) {
+    return ": a comparator gives an int, as in (a, b) => a - b, and a test becomes one with c ? 1 : 0"
+  }
   if (expected == typekey.INT && actual == typekey.FLOAT) {
     return named ? ": round it with Math.floor(" + x + "), Math.round(" + x + ") or Math.trunc(" + x + ")" : ": round it with Math.floor, Math.round or Math.trunc"
   }
