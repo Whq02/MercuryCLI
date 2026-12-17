@@ -1,7 +1,7 @@
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const arm = target.chip == "arm64"
   const size = a.size
-  const debug = a.debug ? dwarf.sections(a, 0, target.chip) : []
+  const debug = a.debug ? dwarf.sections(a, 0, target.chip, true) : []
   const table = debug.length > 0 ? sections(a, debug, target.start, size) : 0
   let out: int[] = [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   bytebuf.u16(out, 3)

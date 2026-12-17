@@ -7,7 +7,7 @@ const WORD = 0
 const TEXT = 1
 const ITEMS = 2
 const OBJECT = 3
-const SHOWN = 256
+const PAIRS = 4
 const FIRST = 20
 const NOWHERE = -0x7fffffffffffffff
 
@@ -15,7 +15,7 @@ type Member = { name: string, at: int, view: int }
 
 type View = { kind: int, name: string, code: int, size: int, refer: int, members: Member[] }
 
-type Local = { name: string, slot: int, param: bool, forwarded: bool, shape: int, view: int, title: string }
+type Local = { name: string, slot: int, param: bool, forwarded: bool, shape: int, view: int, title: string, second: int, named: string }
 
 type Table = { views: View[], known: Map<int, int>, letter: int, whole: int }
 
@@ -77,7 +77,7 @@ function note(t: schema.Tree, id: int, slots: int, mut found: Local[]) {
       return
     }
   }
-  found.push({ name: name, slot: slot, param: kind == tag.PARAM || kind == tag.MUT_PARAM, forwarded: kind == tag.MUT_PARAM, shape: WORD, view: 0, title: t.types[ty] })
+  found.push({ name: name, slot: slot, param: kind == tag.PARAM || kind == tag.MUT_PARAM, forwarded: kind == tag.MUT_PARAM, shape: WORD, view: 0, title: t.types[ty], second: 0, named: "" })
 }
 
 function local(mut t: schema.Tree, b: schema.Table, mut v: Table, given: Local): Local {
@@ -94,6 +94,13 @@ function local(mut t: schema.Tree, b: schema.Table, mut v: Table, given: Local):
     made.shape = ITEMS
     made.view = word(t, b, v, t.inner[plain])
     made.title = t.types[plain]
+  } else if (t.forms[plain] == typekey.MAP) {
+    v.whole = word(t, b, v, typekey.INT)
+    made.shape = PAIRS
+    made.view = word(t, b, v, t.inner[plain])
+    made.title = syntax.list(t.types[t.inner[plain]])
+    made.second = word(t, b, v, t.outer[plain])
+    made.named = syntax.list(t.types[t.outer[plain]])
   } else {
     const held = word(t, b, v, ty)
     const pointee = v.views[held].kind == POINTER ? v.views[held].refer : -1
@@ -156,8 +163,8 @@ function shaped(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
   const form = t.forms[ty]
   if (ty == typekey.STRING) {
     const whole = word(t, b, v, typekey.INT)
-    const text = add(v, ARRAY, "", 0, SHOWN, letter(v))
-    const object = add(v, STRUCT, "text", 0, 24 + SHOWN, -1)
+    const text = add(v, ARRAY, "", 0, -1, letter(v))
+    const object = add(v, STRUCT, "text", 0, 24, -1)
     member(v, object, "length", 16, whole)
     member(v, object, "text", 24, text)
     return object
@@ -221,6 +228,15 @@ function kept(t: schema.Tree, b: schema.Table, arm: int): int[] {
   return fields
 }
 
+function formatters(): int[] {
+  const record = [4, 116, 101, 120, 116, 0x10, 0, 12, 0x22, 4, 116, 101, 120, 116, 0x23, 0x12, 0x60, 0x23, 0, 0x60]
+  let out: int[] = [1, record.length]
+  for (const byte of record) {
+    out.push(byte)
+  }
+  return out
+}
+
 function abbrevs(mut out: int[]) {
   const forms = [
     [0x24, 0, 0x03, 0x08, 0x3e, 0x0b, 0x0b, 0x0b],
@@ -233,7 +249,8 @@ function abbrevs(mut out: int[]) {
     [0x16, 0, 0x03, 0x08, 0x49, 0x13],
     [0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18],
     [0x05, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18],
-    [0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18, 0x34, 0x19]
+    [0x34, 0, 0x03, 0x08, 0x49, 0x13, 0x02, 0x18, 0x34, 0x19],
+    [0x21, 0]
   ]
   for (let i = 0; i < forms.length; i += 1) {
     dwarf.uleb(out, FIRST + i)
@@ -273,8 +290,12 @@ function types(mut out: int[], v: Table): int[] {
     } else if (view.kind == ARRAY) {
       dwarf.uleb(out, FIRST + 4)
       refer(out, patches, view.refer)
-      dwarf.uleb(out, FIRST + 5)
-      dwarf.uleb(out, view.size)
+      if (view.size < 0) {
+        dwarf.uleb(out, FIRST + 11)
+      } else {
+        dwarf.uleb(out, FIRST + 5)
+        dwarf.uleb(out, view.size)
+      }
       out.push(0)
     } else {
       dwarf.uleb(out, FIRST + 7)
@@ -302,30 +323,43 @@ function variables(mut out: int[], locals: Local[], homes: int[], frame: int, of
       if (each.forwarded) {
         at.push(0x06)
       }
-      let ty = offsets[each.view]
-      if (each.shape == TEXT || each.shape == ITEMS) {
+      if (each.shape == WORD || each.shape == OBJECT) {
+        dwarf.uleb(out, each.param ? FIRST + 9 : FIRST + 8)
+        dwarf.string(out, each.name)
+        bytebuf.u32(out, offsets[each.view])
+        expression(out, at, each.shape == OBJECT ? [0x06] : [])
+      } else {
         const counted = out.length
         dwarf.uleb(out, FIRST + 10)
         dwarf.string(out, `__count_${each.slot}`)
         bytebuf.u32(out, offsets[v.whole])
         expression(out, at, [0x06, 0x23, 16])
-        const array = out.length
-        dwarf.uleb(out, FIRST + 4)
-        bytebuf.u32(out, ty)
-        dwarf.uleb(out, FIRST + 6)
-        bytebuf.u32(out, counted)
-        out.push(0)
-        ty = out.length
-        dwarf.uleb(out, FIRST + 7)
-        dwarf.string(out, each.title)
-        bytebuf.u32(out, array)
+        if (each.shape == PAIRS) {
+          listed(out, each, each.name + ".keys", offsets[each.view], each.title, counted, at, [0x06, 0x23, 32, 0x06])
+          listed(out, each, each.name + ".values", offsets[each.second], each.named, counted, at, [0x06, 0x23, 40, 0x06])
+        } else {
+          listed(out, each, each.name, offsets[each.view], each.title, counted, at, each.shape == TEXT ? [0x06, 0x23, 24] : [0x06, 0x23, 32, 0x06])
+        }
       }
-      dwarf.uleb(out, each.param ? FIRST + 9 : FIRST + 8)
-      dwarf.string(out, each.name)
-      bytebuf.u32(out, ty)
-      expression(out, at, each.shape == TEXT ? [0x06, 0x23, 24] : each.shape == ITEMS ? [0x06, 0x23, 32, 0x06] : each.shape == OBJECT ? [0x06] : [])
     }
   }
+}
+
+function listed(mut out: int[], each: Local, name: string, item: int, title: string, counted: int, at: int[], rest: int[]) {
+  const array = out.length
+  dwarf.uleb(out, FIRST + 4)
+  bytebuf.u32(out, item)
+  dwarf.uleb(out, FIRST + 6)
+  bytebuf.u32(out, counted)
+  out.push(0)
+  const named = out.length
+  dwarf.uleb(out, FIRST + 7)
+  dwarf.string(out, title)
+  bytebuf.u32(out, array)
+  dwarf.uleb(out, each.param ? FIRST + 9 : FIRST + 8)
+  dwarf.string(out, name)
+  bytebuf.u32(out, named)
+  expression(out, at, rest)
 }
 
 function expression(mut out: int[], at: int[], rest: int[]) {
