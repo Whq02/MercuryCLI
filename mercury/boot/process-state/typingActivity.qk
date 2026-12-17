@@ -1,0 +1,5 @@
+const TYPING_HOLD_MS = 1400
+
+function isTypingActive(markedAt: int, now: int): bool {
+  return markedAt > 0 && now - markedAt < TYPING_HOLD_MS
+}

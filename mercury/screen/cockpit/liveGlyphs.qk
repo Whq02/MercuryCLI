@@ -1,0 +1,68 @@
+const WORK_FRAMES = ["\u{25d0}", "\u{25d3}", "\u{25d1}", "\u{25d2}"]
+const WORK_TICK_MS = 160
+const FOCAL_TICK_MS = 80
+const DECOR_TICK_MS = 320
+const ATTENTION_PERIOD = 1800
+const ATTENTION_TICK_MS = 160
+const ATTENTION_BUCKETS = 5
+const READY_PERIOD = 3400
+const READY_TICK_MS = 160
+const READY_BUCKETS = 4
+const TWINKLE_CYCLE = 9200
+const TWINKLE_MS = 340
+const TWINKLE_TICK_MS = 320
+const REDUCED_TICK_MS = 250
+const PI = 3.141592653589793
+
+function workGlyphForTime(time: int): string {
+  const idx = (time / WORK_TICK_MS) % WORK_FRAMES.length
+  return WORK_FRAMES[idx < 0 ? 0 : idx]
+}
+
+function cosine(angle: float): float {
+  let x = angle
+  let sign = 1.0
+  if (x > PI / 2.0) {
+    x = PI - x
+    sign = -1.0
+  }
+  const x2 = x * x
+  let term = 1.0
+  let sum = 1.0
+  for (let n = 1; n <= 10; n += 1) {
+    term = 0.0 - term * x2 / (2 * n - 1) / (2 * n)
+    sum += term
+  }
+  return sign * sum
+}
+
+function wave(time: int, period: int): float {
+  const phase = ((time % period) + period) % period
+  const half = phase * 2 <= period ? phase : period - phase
+  return (1.0 - cosine(2.0 * PI * half / period)) / 2.0
+}
+
+function readyBucket(time: int): int {
+  return Math.round(wave(time, READY_PERIOD) * READY_BUCKETS)
+}
+
+function twinkleBright(time: int): bool {
+  const phase = ((time % TWINKLE_CYCLE) + TWINKLE_CYCLE) % TWINKLE_CYCLE
+  const at = TWINKLE_CYCLE / 2
+  return phase >= at && phase < at + TWINKLE_MS
+}
+
+function attentionBucket(time: int): int {
+  return Math.round(wave(time, ATTENTION_PERIOD) * ATTENTION_BUCKETS)
+}
+
+function liveGlyphsEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_LIVE_GLYPHS")
+}
+
+function glyphTickMs(level: string, fullTickMs: int): int | null {
+  if (level == "off") {
+    return null
+  }
+  return level == "reduced" ? max(fullTickMs, REDUCED_TICK_MS) : fullTickMs
+}

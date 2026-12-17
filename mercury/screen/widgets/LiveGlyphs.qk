@@ -1,0 +1,44 @@
+failure NotYet { asked: string }
+
+type Glyphs = { level: string, reducedMotion: bool, typing: bool, now: int }
+
+function sampled(now: int, tick: int): int {
+  return (now / tick) * tick
+}
+
+function WorkingGlyph(hue: int, active: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.WORK_TICK_MS)
+  if (!active || g.reducedMotion || tick == null) {
+    return color.paint(glyphs.GLYPH.inProgress, hue)
+  }
+  return color.paint(liveGlyphs.workGlyphForTime(sampled(g.now, tick) * liveGlyphs.WORK_TICK_MS / tick), hue)
+}
+
+function AttentionPulse(text: string, active: bool, bold: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.ATTENTION_TICK_MS)
+  const animate = active && !g.reducedMotion && tick != null
+  const shade = animate ? themeTheme.lerpHex(mercuryPalette.FAINT, mercuryPalette.AMBER, liveGlyphs.attentionBucket(sampled(g.now, tick ?? liveGlyphs.ATTENTION_TICK_MS)) * 100 / liveGlyphs.ATTENTION_BUCKETS) : mercuryPalette.AMBER
+  return style.paint(text, { ...color.ink(shade), bold })
+}
+
+function ReadyBreath(deep: int, to: int, text: string, active: bool, dim: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.READY_TICK_MS)
+  const animate = active && !g.reducedMotion && !g.typing && tick != null
+  const shade = animate ? themeTheme.lerpHex(deep, to, liveGlyphs.readyBucket(sampled(g.now, tick ?? liveGlyphs.READY_TICK_MS)) * 100 / liveGlyphs.READY_BUCKETS) : to
+  return style.paint(text, dim ? ThemedText.dim() : color.ink(shade))
+}
+
+function TwinkleSpark(hue: int, active: bool, g: Glyphs): string {
+  const tick = liveGlyphs.glyphTickMs(g.level, liveGlyphs.TWINKLE_TICK_MS)
+  const animate = active && !g.reducedMotion && !g.typing && tick != null
+  const glint = animate && liveGlyphs.twinkleBright(sampled(g.now, tick ?? liveGlyphs.TWINKLE_TICK_MS))
+  return glint ? style.paint(glyphs.GLYPH.sparkBright, color.ink(useMercuryTokens.tokens().accentSoft)) : color.paint(glyphs.GLYPH.spark, hue)
+}
+
+function ValueGlow(text: string, hue: int) fails NotYet {
+  fail NotYet { asked: `the value glow on ${text} (${hue})` }
+}
+
+function CursorCell(focused: bool, hue: int) fails NotYet {
+  fail NotYet { asked: `the cursor cell's landing nudge (${focused}, ${hue})` }
+}

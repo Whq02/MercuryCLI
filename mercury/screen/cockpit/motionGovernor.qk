@@ -1,0 +1,25 @@
+failure NotYet { asked: string }
+
+type Motion = { posture: string, glyphs: bool, reducedMotion: bool }
+
+function readMotion(): Motion uses files, shell {
+  const reduced = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "reducedMotion")
+  return { posture: motionSetting.readMotionSetting(), glyphs: liveGlyphs.liveGlyphsEnabled(), reducedMotion: reduced != null && reduced.kind == "bool" && reduced.bool }
+}
+
+function postureLevel(m: Motion): string {
+  return m.posture == "auto" ? "full" : m.posture
+}
+
+function governedMotionLevel(m: Motion, part: string): string {
+  const glyphs = m.glyphs ? postureLevel(m) : "off"
+  return part == "glyphs" ? glyphs : postureLevel(m)
+}
+
+function idleMotionLevel(m: Motion, part: string, focused: bool): string {
+  return focused ? governedMotionLevel(m, part) : "off"
+}
+
+function noteFrameCost(costMs: int) fails NotYet {
+  fail NotYet { asked: `the motion governor's frame budget (a frame of ${costMs} ms)` }
+}

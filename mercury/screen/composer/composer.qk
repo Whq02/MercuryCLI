@@ -4,7 +4,7 @@ const CLEARED_NOTIFICATION_MS = 1500
 const EDIT_HISTORY_NOTIFICATION_MS = 2000
 const DANGLING_NOTICE_MS = 8000
 
-type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null, tokenWarning: TokenWarning.Line | null }
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null, tokenWarning: TokenWarning.Line | null, motion: string, reducedMotion: bool }
 
 type Raised = { top: int, rows: int }
 
@@ -16,10 +16,10 @@ type Pressed = { composer: Composer, act: Act, text: string, pastedContents?: Ma
 
 type Notice = { text: string, until: int, color?: "warning" }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, command: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State, recall: useArrowKeyHistory.ArrowKeyHistory, pastedContents: Map<int, configSchema.PastedContent>, search: useHistorySearch.HistorySearch, nextPasteId: int, truncated: bool }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, command: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State, recall: useArrowKeyHistory.ArrowKeyHistory, pastedContents: Map<int, configSchema.PastedContent>, search: useHistorySearch.HistorySearch, nextPasteId: int, truncated: bool, typedAt: int }
 
 function create(): Composer {
-  return { input: input.create(history.create(0)), recall: useArrowKeyHistory.start(), pastedContents: new Map(), search: useHistorySearch.idle(), nextPasteId: 1, truncated: false, mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, command: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
+  return { input: input.create(history.create(0)), recall: useArrowKeyHistory.start(), pastedContents: new Map(), search: useHistorySearch.idle(), nextPasteId: 1, truncated: false, typedAt: 0, mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, command: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
@@ -53,7 +53,7 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
   const shown = suggested(c, facts)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
   const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
-  return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
+  return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching || c.input.text == "" ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
 
 function opened(c: Composer, p: picker.Picker): Composer {
@@ -152,6 +152,10 @@ function acted(c: Composer, action: string): Pressed {
   return edited(c)
 }
 
+function breathing(c: Composer, facts: Facts): bool {
+  return c.mode == "prompt" && !facts.busy && c.input.text == "" && facts.motion != "off" && !facts.reducedMotion
+}
+
 function emptyPlainPrompt(c: Composer): bool {
   return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help && !c.search.searching
 }
@@ -190,7 +194,7 @@ function accept(c: Composer, suggestions: commandSuggestions.CommandSuggestionIt
   const accepted = useTypeahead.acceptCommand(c.input.text, chosen, viaEnter, false, c.typeahead.navigated)
   if (accepted.submit) {
     const text = trimEnd(accepted.text)
-    return { composer: taken({ ...c, typeahead: useTypeahead.start(), submits: c.submits + 1 }, text, now), act: "submit", text }
+    return { composer: taken({ ...c, typeahead: useTypeahead.start() }, text, now), act: "submit", text }
   }
   return edited({ ...c, input: input.insert(input.clear(c.input), accepted.text), typeahead: useTypeahead.start() })
 }
@@ -241,7 +245,7 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
     return { ...out, composer: { ...out.composer, buffer: useInputUndo.clearBuffer() } }
   }
   const kept = remembered(c, out.composer, facts.now, c.surface != null || key.name == "paste")
-  return { ...out, composer: kept.input.text == c.input.text ? kept : useInputTruncation.useInputTruncation(kept) }
+  return { ...out, composer: kept.input.text == c.input.text ? kept : { ...useInputTruncation.useInputTruncation(kept), typedAt: facts.now } }
 }
 
 function searched(c: Composer, key: keys.Key, bound: string, facts: Facts, columns: int, rows: int): Pressed {
@@ -443,7 +447,7 @@ function submitted(c: Composer, now: int): Pressed {
   if (dangling.length > 0) {
     return edited({ ...c, notice: { text: promptHistory.pasteUnavailableLine(dangling[0].match), until: now + DANGLING_NOTICE_MS, color: "warning" } })
   }
-  return { composer: taken({ ...c, submits: c.submits + 1 }, trimEnd(c.input.text), now), act: "submit", text: trimEnd(line(c)), pastedContents: c.pastedContents }
+  return { composer: taken(c, trimEnd(c.input.text), now), act: "submit", text: trimEnd(line(c)), pastedContents: c.pastedContents }
 }
 
 function trimEnd(text: string): string {

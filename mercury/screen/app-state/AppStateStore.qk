@@ -44,7 +44,8 @@ type AppState = {
   pointer: pointer.Pointer,
   helm: helmFocus.Helm,
   vitals: HelmVitalsRail.State,
-  chrome: useLayoutTier.Latch
+  chrome: useLayoutTier.Latch,
+  motion: motionGovernor.Motion
 }
 
 function getDefaultAppState(): AppState {
@@ -94,6 +95,7 @@ function getDefaultAppState(): AppState {
     pointer: pointer.start(),
     helm: helmFocus.start(),
     vitals: HelmVitalsRail.start(),
-    chrome: useLayoutTier.start()
+    chrome: useLayoutTier.start(),
+    motion: { posture: "auto", glyphs: true, reducedMotion: false }
   }
 }

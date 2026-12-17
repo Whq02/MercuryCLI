@@ -13,6 +13,15 @@ function restoreDraft(mut state: AppStateStore.AppState, text: string) {
   state.composer.input = input.insert(input.clear(state.composer.input), restored)
 }
 
+function seatedInSession(text: string): bool {
+  if (!text.startsWith("/")) {
+    return true
+  }
+  const space = text.indexOf(" ")
+  const command = commands.findCommand(space < 0 ? text.slice(1) : text.slice(1, space), commands.builtinCommands())
+  return command != null && commands.commandSeat(command) == "session"
+}
+
 function sessionLine(text: string): bool {
   for (const word of ["/tool", "/image", "/voice", "/speak"]) {
     if (text == word || text.startsWith(`${word} `)) {

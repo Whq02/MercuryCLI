@@ -671,6 +671,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
+  state.motion = motionGovernor.readMotion()
   state.usage = providerUsage.activeSourceUsage(selector)
   return state
 }
@@ -1291,7 +1292,7 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
 function advance(mut s: Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   paint(s, now)
-  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : IDLE
+  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, frame.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE
 }
 
 function queued(mut s: Screen, line: string, fromKeybinding: bool) {
@@ -1304,6 +1305,9 @@ function queuedWith(mut s: Screen, line: string, fromKeybinding: bool, pastedCon
   s.state = state
   if (forward != null) {
     s.lines.push({ text: forward, pastedContents })
+    if (useComposerSubmit.seatedInSession(forward)) {
+      s.state.composer.submits += 1
+    }
   }
 }
 

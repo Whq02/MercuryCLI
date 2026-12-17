@@ -3,7 +3,7 @@ type Body = { rows: string[], row: int, column: int }
 function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry: composerFrame.Geometry, argumentHint: string): Body {
   const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits, facts.viewingCrewmateName, facts.redirected)
   const drawn = BaseTextInput.BaseTextInput(c.input.text, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, composerSelection.range(c))
-  const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, 2)
+  const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, c.input.text == "", 2, { level: facts.motion, reducedMotion: facts.reducedMotion, typing: typingActivity.isTypingActive(c.typedAt, facts.now), now: facts.now })
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {
     rows.push((i == 0 ? indicator : "  ") + click.field(compositor.fit(drawn.rows[i], geometry.textColumns), "input"))

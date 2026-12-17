@@ -1,6 +1,6 @@
 const POINTER = "\u{276f}"
 
-function ComposerModeIndicator(mode: textInput.InputMode, isLoading: bool, cells: int): string {
+function ComposerModeIndicator(mode: textInput.InputMode, isLoading: bool, inputEmpty: bool, cells: int, g: LiveGlyphs.Glyphs): string {
   if (cells == 0) {
     return ""
   }
@@ -8,5 +8,5 @@ function ComposerModeIndicator(mode: textInput.InputMode, isLoading: bool, cells
   if (mode == "bash") {
     return style.paint(`${inputModes.BASH_MODE_CHARACTER}${space}`, isLoading ? ThemedText.dim() : color.ink(useMercuryTokens.theme().bashBorder))
   }
-  return style.paint(`${POINTER}${space}`, isLoading ? ThemedText.dim() : color.ink(useMercuryTokens.tokens().accent))
+  return LiveGlyphs.ReadyBreath(mercuryPalette.CLAW, useMercuryTokens.tokens().accent, `${POINTER}${space}`, !isLoading && inputEmpty, isLoading, g)
 }
