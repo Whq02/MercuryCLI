@@ -18,10 +18,14 @@ function plan(state: AppStateStore.AppState): usagePlan.UsageSection[] {
   return usagePlan.orderUsageSections(usagePlan.usageSectionPlan(families(state)), routeLaw.declaredRouteOf(state.model))
 }
 
+function lookOf(state: AppStateStore.AppState, columns: usageCompact.Columns): usageLines.Look {
+  return { colW: columns.colW, meterW: columns.meterW, zone: state.zone, now: state.now, model: state.model, tok: useMercuryTokens.tokens() }
+}
+
 function layout(state: AppStateStore.AppState, width: int, rowBudget: int): Layout {
   const sections = plan(state)
   const columns = usageCompact.usageColumns(width, sections.length)
-  const look: usageLines.Look = { colW: columns.colW, meterW: columns.meterW, zone: state.zone, now: state.now, tok: useMercuryTokens.tokens() }
+  const look = lookOf(state, columns)
   let bands: usagePlan.UsageSection[][] = []
   let cards: string[][][] = []
   let heights: int[] = []
@@ -123,10 +127,10 @@ function line(state: AppStateStore.AppState): string {
   const sessionFamily = routeLaw.declaredRouteOf(state.model)
   for (const family of live) {
     if (family.id == sessionFamily) {
-      return usageLine.usagePopupLine(family.usage, subscriptions, state.now)
+      return usageLine.usagePopupLine(family.usage, subscriptions, state.model, state.now)
     }
   }
-  return usageLine.usagePopupLine(providerUsage.absent("unrecognised"), subscriptions, state.now)
+  return usageLine.usagePopupLine(providerUsage.absent("unrecognised"), subscriptions, state.model, state.now)
 }
 
 const USAGE_HINT = "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc or click outside closes"
@@ -148,7 +152,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
   if (!geometry.compact) {
     return { rows: UsageFull(state, geometry.inner, geometry.rowBudget, request.position), line: line(state), hint: USAGE_HINT }
   }
-  const lines = usageCompact.usageCompactLines(plan(state), state.zone, state.now)
+  const lines = usageCompact.usageCompactLines(plan(state), lookOf(state, usageCompact.usageColumns(geometry.inner, 1)))
   const rows = max(0, geometry.rowBudget)
   const view = folded(request, lines.length, rows)
   return {
@@ -160,7 +164,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
 }
 
 function foldedPress(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  const total = usageCompact.usageCompactLines(plan(state), state.zone, state.now).length
+  const total = usageCompact.usageCompactLines(plan(state), lookOf(state, usageCompact.usageColumns(geometry.inner, 1))).length
   const rows = max(0, geometry.rowBudget)
   const view = folded(request, total, rows)
   let cursor = view.cursor

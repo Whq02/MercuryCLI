@@ -20,9 +20,80 @@ const WEEKLY_POOL_CLAIMS = ["seven_day_fable", "seven_day_opus", "seven_day_sonn
 
 const WINDOW_CLAIMS = ["five_hour", "seven_day", "seven_day_fable", "seven_day_opus", "seven_day_sonnet"]
 
+type Verdict = { status: string, resetsAtMs?: int, claim?: string, onExtraUsage: bool, observedAtMs: int }
+
+const DEFAULT_WINDOW_TTL_SECONDS = 2820
+
+const VERDICT_HEADERS = ["status", "reset", "representative-claim", "overage-status"]
+
 let rawUtilization: Map<string, RawWindow> = new Map()
 let windowsAtMs = -1
 let endpointExtraUsage: AnthropicExtraUsageRecord | null = null
+let verdict: Verdict | null = null
+
+function getRateLimitDisplayName(claim: string): string {
+  switch (claim) {
+    case "five_hour":
+      return "session limit"
+    case "seven_day":
+      return "weekly limit"
+    case "seven_day_opus":
+      return "Opus limit"
+    case "seven_day_sonnet":
+      return "Sonnet limit"
+    case "seven_day_fable":
+      return "Fable limit"
+    case "overage":
+      return "extra usage limit"
+  }
+  return claim
+}
+
+function windowClaimBindsModel(claim: string | null, model: string): bool {
+  return claim == null || !WEEKLY_POOL_CLAIMS.includes(claim) || weeklyPoolClaimForModel(model) == claim
+}
+
+function unified(headers: Map<string, string>, name: string): string | null {
+  const value = headers.get(`anthropic-ratelimit-unified-${name}`)
+  return value == null || value == "" ? null : value
+}
+
+function computeNewLimitsFromHeaders(headers: Map<string, string>, observedAtMs: int): Verdict {
+  const status = unified(headers, "status") ?? "allowed"
+  const reset = parseFloat(unified(headers, "reset") ?? "")
+  const claim = unified(headers, "representative-claim")
+  const overage = unified(headers, "overage-status")
+  const resetsAtMs: int | null = finite(reset) && reset > 0.0 ? Math.round(reset * 1000.0) : null
+  const rateLimitType: string | null = claim == "seven_day_overage_included" ? "seven_day_fable" : claim
+  return {
+    status: status == "allowed_warning" ? "allowed" : status,
+    resetsAtMs,
+    claim: rateLimitType,
+    onExtraUsage: status == "rejected" && (overage == "allowed" || overage == "allowed_warning"),
+    observedAtMs
+  }
+}
+
+function recomputeRawUtilization(headers: Map<string, string>, observedAtMs: int): Map<string, RawWindow> | null {
+  let stated: Map<string, RawWindow> = new Map()
+  for (const pair of HEADER_WINDOWS) {
+    const utilizationText = headers.get(`anthropic-ratelimit-unified-${pair[1]}-utilization`)
+    const resetText = headers.get(`anthropic-ratelimit-unified-${pair[1]}-reset`)
+    if (utilizationText == null && resetText == null) {
+      continue
+    }
+    if (utilizationText == null || resetText == null || utilizationText.trim() == "" || resetText.trim() == "") {
+      return null
+    }
+    const utilization = parseFloat(utilizationText.trim())
+    const resets_at = parseFloat(resetText.trim())
+    if (!finite(utilization) || !finite(resets_at) || utilization < 0.0 || resets_at < 0.0) {
+      return null
+    }
+    stated.set(pair[0], { utilization, resets_at, source: "headers", observedAtMs })
+  }
+  return stated
+}
 
 function weeklyPoolClaimForModel(model: string): string | null {
   const id = model.toLowerCase()
@@ -197,28 +268,25 @@ function mergeUsageWindows(held: Map<string, RawWindow>, previous: int, stated: 
 }
 
 door function foldUtilizationFromHeaders(headers: Map<string, string>, observedAtMs: int): bool {
-  let stated: Map<string, RawWindow> = new Map()
-  for (const pair of HEADER_WINDOWS) {
-    const utilizationText = headers.get(`anthropic-ratelimit-unified-${pair[1]}-utilization`)
-    const resetText = headers.get(`anthropic-ratelimit-unified-${pair[1]}-reset`)
-    if (utilizationText == null && resetText == null) {
-      continue
-    }
-    if (utilizationText == null || resetText == null || utilizationText.trim() == "" || resetText.trim() == "") {
-      return false
-    }
-    const utilization = parseFloat(utilizationText.trim())
-    const resets_at = parseFloat(resetText.trim())
-    if (!finite(utilization) || !finite(resets_at) || utilization < 0.0 || resets_at < 0.0) {
-      return false
-    }
-    stated.set(pair[0], { utilization, resets_at, source: "headers", observedAtMs })
-  }
-  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated, -1)
+  const stated = recomputeRawUtilization(headers, observedAtMs)
+  const merged = mergeUsageWindows(rawUtilization, windowsAtMs, stated ?? new Map(), -1)
   if (merged.moved) {
     rawUtilization = merged.windows
   }
+  if (merged.moved || VERDICT_HEADERS.some(name => unified(headers, name) != null)) {
+    verdict = computeNewLimitsFromHeaders(headers, observedAtMs)
+  }
   return merged.moved
+}
+
+door function anthropicLimitedWindow(): providerUsage.UsageLimited | null {
+  const held = verdict
+  if (held == null || held.status != "rejected" || held.onExtraUsage) {
+    return null
+  }
+  const claim = held.claim
+  const windowName: string | null = claim == null ? null : getRateLimitDisplayName(claim)
+  return { resetsAtMs: held.resetsAtMs ?? held.observedAtMs + DEFAULT_WINDOW_TTL_SECONDS * 1000, claim, windowName }
 }
 
 door function foldUtilizationFromEndpoint(text: string, observedAtMs: int): bool {
@@ -255,6 +323,7 @@ door function resetLimitsForCredentialSwitch() {
   rawUtilization = new Map()
   windowsAtMs = -1
   endpointExtraUsage = null
+  verdict = null
 }
 
 door function getRawUtilization(): Map<string, RawWindow> {

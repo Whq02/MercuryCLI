@@ -9,7 +9,7 @@ const INACTIVE_SLOT_LINE = "not the active billing source this session"
 
 const SESSION_SPEND_LABEL = "This session"
 
-type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, tok: mercuryTokens.Tokens }
+type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, model: string, tok: mercuryTokens.Tokens }
 
 function dim(text: string, look: Look): string[] {
   return wrap.lines(text, look.colW).map(line => style.paint(line, { ...style.plain(), dim: true }))
@@ -34,7 +34,7 @@ function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | nul
     return null
   }
   const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
-  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${at.minute < 10 ? "0" : ""}${at.minute} ${at.hour < 12 ? "AM" : "PM"}`
+  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${two(at.minute)} ${at.hour < 12 ? "AM" : "PM"}`
 }
 
 function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: string | null, look: Look): string[] {
@@ -138,8 +138,28 @@ function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
   return ` \u{b7} ${carry.display}${age != null ? ` \u{b7} ${age}` : ""}`
 }
 
-function fullWindowLine(usage: providerUsage.ActiveSourceUsage, now: int): string | null {
-  return providerUsage.usageWindowReached(usage, now) == "full" ? `A usage window reads 100%${carryTail(usage, now)}.` : null
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function localeString(ms: int, zone: localtime.Zone): string {
+  const at = dates.civil(localtime.local(zone, ms))
+  if (at == null) {
+    return ""
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  return `${at.month}/${at.day}/${at.year}, ${hour}:${two(at.minute)}:${two(at.second)} ${at.hour < 12 ? "AM" : "PM"}`
+}
+
+function fullWindowLine(usage: providerUsage.ActiveSourceUsage, look: Look): string | null {
+  const reached = providerUsage.usageWindowReached(usage, look.now)
+  const limited = usage.limited
+  if (reached == "wall" && limited != null) {
+    const name = limited.windowName
+    const window = name != null ? `The ${name}` : "A usage window"
+    return `${window} is reached \u{2014} resets ${localeString(limited.resetsAtMs, look.zone)} \u{b7} ${providerUsage.limitBindsWords(limited.claim, look.model)}${carryTail(usage, look.now)}.`
+  }
+  return reached == "full" ? `A usage window reads 100%${carryTail(usage, look.now)}.` : null
 }
 
 function ObservedWindowMeter(w: providerUsage.UsageWindowView, title: string, look: Look): string[] {

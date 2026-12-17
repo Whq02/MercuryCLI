@@ -92,7 +92,7 @@ function compactWindowLine(w: providerUsage.UsageWindowView, title: string, zone
   return `  ${title} \u{b7} ${Math.floor(used)}%${reset != null ? ` \u{b7} ${reset}` : ""}`
 }
 
-function usageCompactLines(plan: usagePlan.UsageSection[], zone: localtime.Zone, now: int): UsageCompactLine[] {
+function usageCompactLines(plan: usagePlan.UsageSection[], look: usageLines.Look): UsageCompactLine[] {
   let lines: UsageCompactLine[] = []
   for (const section of plan) {
     const usage = section.family.usage
@@ -103,20 +103,20 @@ function usageCompactLines(plan: usagePlan.UsageSection[], zone: localtime.Zone,
     let windows: string[] = []
     if (section.id == "anthropic") {
       for (const w of usage.windows.filter(w => w.state == "live")) {
-        const line = compactWindowLine(w, w.key == "5h" ? "Current session" : (w.key == "7d" ? "Current week (all models)" : `Window (${w.label})`), zone)
+        const line = compactWindowLine(w, w.key == "5h" ? "Current session" : (w.key == "7d" ? "Current week (all models)" : `Window (${w.label})`), look.zone)
         if (line != null) {
           windows.push(line)
         }
       }
       for (const w of usage.pools.filter(w => w.state == "live")) {
-        const line = compactWindowLine(w, `Current week (${w.label})`, zone)
+        const line = compactWindowLine(w, `Current week (${w.label})`, look.zone)
         if (line != null) {
           windows.push(line)
         }
       }
     } else {
       for (const w of usage.windows) {
-        const line = compactWindowLine(w, w.label == "wk" ? "Current week" : (w.label == "7d" ? "Current week (7d)" : `Window (${w.label})`), zone)
+        const line = compactWindowLine(w, w.label == "wk" ? "Current week" : (w.label == "7d" ? "Current week (7d)" : `Window (${w.label})`), look.zone)
         if (line != null) {
           windows.push(line)
         }
@@ -129,11 +129,11 @@ function usageCompactLines(plan: usagePlan.UsageSection[], zone: localtime.Zone,
     if (windows.length == 0 && usage.shape == "subscription-windows" && absence != null) {
       lines.push({ text: `  ${absence}`, heading: false })
     }
-    const credits = usageLines.usageCreditsLine(usage.credits, now)
+    const credits = usageLines.usageCreditsLine(usage.credits, look.now)
     if (credits != null) {
       lines.push({ text: `  ${credits}`, heading: false })
     }
-    const full = usageLines.fullWindowLine(usage, now)
+    const full = usageLines.fullWindowLine(usage, look)
     if (full != null) {
       lines.push({ text: `  ${full}`, heading: false })
     }

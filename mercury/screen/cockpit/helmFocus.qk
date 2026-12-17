@@ -31,6 +31,8 @@ type Pressed = { handled: bool, run: string }
 
 const RAIL_ENTRY_BUFFER_MS = 150
 
+const PASSED_CHORDS = ["c", "d", "x"]
+
 function start(): Helm {
   return { focus: "prompt", enteredAt: 0, vitalsAvailable: true, lanes: { cursor: 0, sig: "", rows: [] }, vitals: { cursor: 0, sig: "", rows: [] } }
 }
@@ -138,6 +140,9 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, emptyPlainPromp
         return { handled: true, run: activated(state, rail.rows[rail.cursor], now) }
       }
     case "text":
+      if (key.ctrl && !key.alt && PASSED_CHORDS.includes(key.text)) {
+        return { handled: false, run: "" }
+      }
       if (!key.ctrl && !key.alt && key.text != "") {
         state.helm = setHelmFocus(h, "prompt", now)
         return { handled: false, run: "" }

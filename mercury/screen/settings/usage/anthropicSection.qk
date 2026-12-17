@@ -32,7 +32,7 @@ function subscription(family: providerUsage.ProviderFamilyPresence, loading: boo
       rows.push(row)
     }
   }
-  const full = usageLines.fullWindowLine(usage, look.now)
+  const full = usageLines.fullWindowLine(usage, look)
   if (full != null) {
     for (const row of usageLines.dim(full, look)) {
       rows.push(row)

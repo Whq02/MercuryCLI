@@ -225,6 +225,13 @@ function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRec
   return { state: "carries", display: `on extra usage \u{b7} ${figure.display}`, compact: `on extra usage ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
 }
 
+function limitBindsWords(claim: string | null, model: string): string {
+  if (claim == null || !anthropicLimits.WEEKLY_POOL_CLAIMS.includes(claim)) {
+    return `binds every model, ${model} among them`
+  }
+  return anthropicLimits.windowClaimBindsModel(claim, model) ? `binds ${model}` : `binds the ${poolLabel(claim)} models, not ${model}`
+}
+
 function worstLiveWindow(windows: UsageWindowView[]): UsageWindowView | null {
   let worst: UsageWindowView | null = null
   let most = -1.0
@@ -330,6 +337,7 @@ function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
     credits: anthropicExtraUsageCredits(record),
     carry: anthropicExtraUsageCarry(record),
     spend: noSpend(),
+    limited: anthropicLimits.anthropicLimitedWindow(),
     readerNoteCompact: anthropicUsageState.anthropicUsageReaderNote(0, true),
     absence: windows.length == 0 && pools.length == 0 && anthropicLimits.anthropicWindowsRead() ? usageFreshness.NO_WINDOWS_STATED : null
   }
