@@ -1,1 +1,20 @@
 type LocalServerKind = "ollama" | "lmstudio" | "vllm" | "llamacpp" | "mercury" | "openai-compatible"
+
+function ollamaTagRows(body: json.Value): json.Value[] | null {
+  const models = wirecore.at(body, "models")
+  if (models == null || models.kind != "list") {
+    return null
+  }
+  const rows = models.list.filter(row => row != null && row.kind == "map")
+  if (rows.length == 0) {
+    return rows
+  }
+  for (const row of rows) {
+    const digest = wirecore.at(row, "digest")
+    const details = wirecore.at(row, "details")
+    if ((digest != null && digest.kind == "string") || (details != null && (details.kind == "map" || details.kind == "list"))) {
+      return rows
+    }
+  }
+  return null
+}

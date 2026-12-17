@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type LocalContextSource = "served" | "modelfile" | "model-max"
 
 type LocalContextWindow = { tokens: int, source: LocalContextSource }
@@ -43,7 +41,29 @@ type LocalServerRecord = { kind: compatWire.LocalServerKind, root: string, baseU
 
 type LocalDiscoverySnapshot = { servers: LocalServerRecord[], probedAtMs: int, targetCount: int }
 
+type ProbeTarget = { kind: compatWire.LocalServerKind, root: string }
+
+type Asked = { ok: bool, body: json.Value }
+
+type OllamaServed = { tokens: int, bytes?: int }
+
+type LmStudioInstance = { id?: string, tokens?: int }
+
+type Probed = { record?: LocalServerRecord, answered: bool }
+
 const KINDS = ["ollama", "lmstudio", "vllm", "llamacpp", "mercury", "openai-compatible"]
+const DEFAULT_LOCAL_PROBE_TARGETS: ProbeTarget[] = [
+  { kind: "ollama", root: "http://127.0.0.1:11434" },
+  { kind: "lmstudio", root: "http://127.0.0.1:1234" },
+  { kind: "vllm", root: "http://127.0.0.1:8000" },
+  { kind: "llamacpp", root: "http://127.0.0.1:8080" }
+]
+const LOCAL_PROBE_TIMEOUT_MS = 900
+const OLLAMA_SHOW_BOUND = 32
+const LOCAL_DISCOVERY_TTL_MS = 60000
+const LOOPBACK = "http://127.0.0.1:"
+const LLAMACPP_DEFAULT_ROOT = "http://127.0.0.1:8080"
+const LLAMACPP_SECOND_ROOT = "http://127.0.0.1:9931"
 
 let cached: LocalDiscoverySnapshot | null = null
 
@@ -51,8 +71,626 @@ door function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
   return cached
 }
 
-function refreshLocalDiscovery(force: bool): LocalDiscoverySnapshot fails NotYet {
-  fail NotYet { asked: `the probe of the local servers on this machine${force ? " (asked for now)" : ""}` }
+function kindOf(word: string): compatWire.LocalServerKind | null {
+  switch (word) {
+    case "ollama": return "ollama"
+    case "lmstudio": return "lmstudio"
+    case "vllm": return "vllm"
+    case "llamacpp": return "llamacpp"
+    case "mercury": return "mercury"
+    case "openai-compatible": return "openai-compatible"
+  }
+  return null
+}
+
+function untrailed(root: string): string {
+  let end = root.length
+  while (end > 0 && root[end - 1] == "/") {
+    end -= 1
+  }
+  return root.slice(0, end)
+}
+
+function localProbeTargets(): ProbeTarget[] uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim()
+  let targets: ProbeTarget[] = []
+  if (pinned == "") {
+    targets = DEFAULT_LOCAL_PROBE_TARGETS.slice()
+  } else if (pinned.toLowerCase() != "none") {
+    for (const entry of pinned.split(",")) {
+      const cut = entry.indexOf("=")
+      const kind = kindOf((cut < 0 ? entry : entry.slice(0, cut)).trim().toLowerCase())
+      const root = cut < 0 ? "" : untrailed(entry.slice(cut + 1).trim())
+      if (kind != null && root != "") {
+        targets.push({ kind, root })
+      }
+    }
+  }
+  const override = (flagRegistry.flagEnv("MERCURY_LOCAL_BASE_URL") ?? "").trim()
+  if (override != "") {
+    const whole = untrailed(override)
+    const root = whole.endsWith("/v1") ? whole.slice(0, whole.length - 3) : whole
+    if (!targets.some(t => t.root == root)) {
+      targets.push({ kind: "openai-compatible", root })
+    }
+  }
+  return targets
+}
+
+function loopbackPort(url: string): int | null {
+  if (!url.startsWith(LOOPBACK)) {
+    return null
+  }
+  const rest = url.slice(LOOPBACK.length)
+  const slash = rest.indexOf("/")
+  const port = parseInt(slash < 0 ? rest : rest.slice(0, slash))
+  return port != null && port >= 1 && port <= 65535 ? port : null
+}
+
+function askJson(url: string, method: string, body: string): Asked | null uses network {
+  const port = loopbackPort(url)
+  if (port == null) {
+    return null
+  }
+  const rest = url.slice(LOOPBACK.length)
+  const slash = rest.indexOf("/")
+  let headers: Map<string, string> = { accept: "application/json" }
+  if (body != "") {
+    headers.set("content-type", "application/json")
+  }
+  let c = loophttp.request(port, method, slash < 0 ? "/" : rest.slice(slash), headers, body, LOCAL_PROBE_TIMEOUT_MS)
+  let parts: string[] = []
+  while (!c.done) {
+    const piece = loophttp.next(c)
+    if (piece.length > 0) {
+      parts.push(String.fromCharCode(...piece))
+    }
+  }
+  loophttp.close(c)
+  const status = c.http.code
+  if (status == 0) {
+    return null
+  }
+  return { ok: status >= 200 && status <= 299, body: wirecore.parse(parts.join("")) }
+}
+
+function answerOf(asked: Asked | null): json.Value {
+  if (asked != null && asked.ok) {
+    return asked.body
+  }
+  return null
+}
+
+function probeJson(url: string): json.Value uses network {
+  return answerOf(askJson(url, "GET", ""))
+}
+
+function text(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
+}
+
+function field(row: json.Value, key: string): string | null {
+  return text(wirecore.at(row, key))
+}
+
+function named(row: json.Value, key: string, other: string): string | null {
+  const first = field(row, key)
+  return first != null ? first : field(row, other)
+}
+
+function sized(row: json.Value, key: string, other: string): int | null {
+  const first = num(row, key)
+  return first != null ? first : num(row, other)
+}
+
+function num(row: json.Value, key: string): int | null {
+  return catalogueBody.positive(row, key)
+}
+
+function strList(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function parameterSizeWords(params: int): string {
+  const count: float = params
+  if (params >= 1000000000) {
+    const tenths = Math.round(count / 100000000)
+    return `${tenths / 10}.${tenths % 10}B`
+  }
+  return `${Math.round(count / 1000000)}M`
+}
+
+function ollamaServedMap(psBody: json.Value): Map<string, OllamaServed> {
+  let served: Map<string, OllamaServed> = new Map()
+  for (const loaded of wirecore.list(psBody, "models")) {
+    const name = named(loaded, "model", "name")
+    const ctx = num(loaded, "context_length")
+    if (name != null && ctx != null) {
+      served.set(name, { tokens: ctx, bytes: sized(loaded, "size", "size_vram") })
+    }
+  }
+  return served
+}
+
+function numCtxOf(parameters: string): int | null {
+  for (const line of parameters.split("\n")) {
+    const words = line.trim().split(" ").filter(word => word != "")
+    if (words.length >= 2 && words[0] == "num_ctx") {
+      const read = parseInt(words[1])
+      if (read != null && read > 0) {
+        return read
+      }
+    }
+  }
+  return null
+}
+
+function thinks(value: ThinkingValue): bool {
+  if (value.kind == "bool") {
+    return value
+  }
+  return true
+}
+
+function thinkingOf(body: json.Value): LocalThinking | null {
+  const values = wirecore.at(body, "values")
+  const stated = wirecore.at(body, "default")
+  if (values == null || values.kind != "list" || values.list.length == 0 || stated == null) {
+    return null
+  }
+  let read: ThinkingValue[] = []
+  for (const value of values.list) {
+    if (value != null && value.kind == "bool") {
+      read.push(value.bool)
+    } else if (value != null && value.kind == "string" && value.string.length > 0) {
+      read.push(value.string)
+    } else {
+      return null
+    }
+  }
+  if (stated.kind == "bool") {
+    return { values: read, byDefault: stated.bool }
+  }
+  if (stated.kind == "string") {
+    return { values: read, byDefault: stated.string }
+  }
+  return null
+}
+
+function probeOllama(root: string, tags: json.Value): LocalServerRecord | null uses network {
+  const listed = compatWire.ollamaTagRows(tags)
+  if (listed == null) {
+    return null
+  }
+  const version = field(probeJson(`${root}/api/version`), "version")
+  const served = ollamaServedMap(probeJson(`${root}/api/ps`))
+  const baseUrl = `${root}/v1`
+  let ids: string[] = []
+  for (const m of listed) {
+    const id = named(m, "model", "name")
+    if (id != null) {
+      ids.push(id)
+    }
+  }
+  let shown: string[] = []
+  for (const id of [...ids.filter(id => served.has(id)), ...ids]) {
+    if (shown.length < OLLAMA_SHOW_BOUND && !shown.includes(id)) {
+      shown.push(id)
+    }
+  }
+  let models: LocalModelRecord[] = []
+  for (const m of listed) {
+    const id = named(m, "model", "name")
+    if (id == null) {
+      continue
+    }
+    const details = wirecore.at(m, "details")
+    let show: json.Value = null
+    if (shown.includes(id)) {
+      const answer = askJson(`${root}/api/show`, "POST", json.stringify({ model: id }))
+      const body = answerOf(answer)
+      if (body != null && body.kind == "map") {
+        show = body
+      }
+    }
+    let capabilities = strList(wirecore.at(show, "capabilities"))
+    if (capabilities == null) {
+      capabilities = strList(wirecore.at(m, "capabilities"))
+    }
+    const thinking = thinkingOf(wirecore.at(show, "thinking"))
+    const info = wirecore.at(show, "model_info")
+    const arch = field(info, "general.architecture")
+    let record: LocalModelRecord = { id, server: "ollama", baseUrl, loaded: served.has(id) }
+    const remoteModel = field(m, "remote_model")
+    const remoteHost = field(m, "remote_host")
+    record.executionOrigin = remoteModel != null || remoteHost != null ? { kind: "remote", remoteModel, remoteHost } : { kind: "local" }
+    const params = field(show, "parameters")
+    let numCtx: int | null = null
+    if (params != null) {
+      numCtx = numCtxOf(params)
+    }
+    const servedCtx = served.get(id)
+    if (servedCtx != null) {
+      record.contextWindow = { tokens: servedCtx.tokens, source: "served" }
+      record.servedBytes = servedCtx.bytes
+    } else if (numCtx != null) {
+      record.contextWindow = { tokens: numCtx, source: "modelfile" }
+    }
+    record.modelfileContext = numCtx
+    if (arch != null) {
+      record.modelMaxContext = num(info, `${arch}.context_length`)
+    }
+    record.weightsBytes = num(m, "size")
+    if (capabilities != null) {
+      record.toolsDeclared = capabilities.includes("tools")
+      record.thinkingDeclared = capabilities.includes("thinking")
+      record.visionDeclared = capabilities.includes("vision")
+    }
+    if (thinking != null) {
+      record.thinking = thinking
+      record.thinkingDeclared = thinking.values.some(value => thinks(value))
+    }
+    record.family = field(details, "family")
+    record.parameterSize = field(details, "parameter_size")
+    record.quantization = field(details, "quantization_level")
+    if (show == null) {
+      record.factsUnread = true
+    }
+    models.push(record)
+  }
+  return { kind: "ollama", root, baseUrl, label: version != null ? `Ollama ${version}` : "Ollama", version, models }
+}
+
+function lmStudioInstancesOf(model: json.Value): LmStudioInstance[] {
+  let out: LmStudioInstance[] = []
+  for (const instance of wirecore.list(model, "loaded_instances")) {
+    out.push({ id: field(instance, "id"), tokens: num(wirecore.at(instance, "config"), "context_length") })
+  }
+  return out
+}
+
+function lmStudioInstanceInUse(id: string, instances: LmStudioInstance[]): LmStudioInstance | null {
+  const own = instances.find(instance => instance.id == id && instance.tokens != null)
+  return own != null ? own : instances.find(instance => instance.tokens != null)
+}
+
+function probeLmStudio(root: string): LocalServerRecord | null uses network {
+  const baseUrl = `${root}/v1`
+  const v1 = wirecore.at(probeJson(`${root}/api/v1/models`), "models")
+  if (v1 != null && v1.kind == "list") {
+    let models: LocalModelRecord[] = []
+    for (const m of v1.list) {
+      const id = field(m, "key")
+      if (id == null || field(m, "type") == "embedding") {
+        continue
+      }
+      const instances = lmStudioInstancesOf(m)
+      const using = lmStudioInstanceInUse(id, instances)
+      const servedCtx = using?.tokens
+      const modelMax = num(m, "max_context_length")
+      const caps = wirecore.at(m, "capabilities")
+      let reasoning = wirecore.at(m, "reasoning")
+      if (reasoning == null || reasoning.kind != "map") {
+        reasoning = wirecore.at(caps, "reasoning")
+      }
+      let record: LocalModelRecord = { id, displayName: field(m, "display_name"), server: "lmstudio", baseUrl, loaded: instances.length > 0 }
+      if (servedCtx != null) {
+        record.contextWindow = { tokens: servedCtx, source: "served" }
+      } else if (modelMax != null) {
+        record.contextWindow = { tokens: modelMax, source: "model-max" }
+      }
+      record.modelMaxContext = modelMax
+      record.weightsBytes = num(m, "size_bytes")
+      record.toolsDeclared = catalogueBody.flag(caps, "trained_for_tool_use")
+      record.visionDeclared = catalogueBody.flag(caps, "vision")
+      if (reasoning != null && reasoning.kind == "map") {
+        record.thinkingDeclared = true
+      }
+      record.instanceId = using?.id
+      record.family = field(m, "architecture")
+      record.parameterSize = field(m, "params_string")
+      record.quantization = field(wirecore.at(m, "quantization"), "name")
+      models.push(record)
+    }
+    return { kind: "lmstudio", root, baseUrl, label: "LM Studio", models }
+  }
+  const v0 = wirecore.at(probeJson(`${root}/api/v0/models`), "data")
+  if (v0 != null && v0.kind == "list") {
+    let models: LocalModelRecord[] = []
+    for (const m of v0.list) {
+      const id = field(m, "id")
+      if (id == null || field(m, "type") == "embeddings") {
+        continue
+      }
+      const modelMax = num(m, "max_context_length")
+      let record: LocalModelRecord = { id, server: "lmstudio", baseUrl, modelMaxContext: modelMax, family: field(m, "arch"), quantization: field(m, "quantization") }
+      if (modelMax != null) {
+        record.contextWindow = { tokens: modelMax, source: "model-max" }
+      }
+      const state = field(m, "state")
+      if (state != null) {
+        record.loaded = state == "loaded"
+      }
+      models.push(record)
+    }
+    return { kind: "lmstudio", root, baseUrl, label: "LM Studio", models }
+  }
+  return null
+}
+
+function openaiModelList(body: json.Value): json.Value[] | null {
+  const data = wirecore.at(body, "data")
+  if (data == null || data.kind != "list") {
+    return null
+  }
+  return data.list.filter(m => m != null && m.kind == "map")
+}
+
+function engineModelList(body: json.Value): json.Value[] | null {
+  const list = openaiModelList(body)
+  return list != null && list.length > 0 && list.every(m => field(m, "owned_by") == localEngineIdentity.ENGINE_OWNER) ? list : null
+}
+
+function probeMercuryEngine(root: string, listed: json.Value[] | null): LocalServerRecord | null uses network {
+  let list = listed
+  if (list == null) {
+    list = engineModelList(probeJson(`${root}/v1/models`))
+  }
+  if (list == null) {
+    return null
+  }
+  const baseUrl = `${root}/v1`
+  const health = probeJson(`${root}/health`)
+  const version = field(health, "version")
+  let models: LocalModelRecord[] = []
+  for (const m of list) {
+    const id = field(m, "id")
+    if (id == null) {
+      continue
+    }
+    const window = num(m, "context_length")
+    const reasoning = wirecore.at(m, "reasoning")
+    const thinks = reasoning != null && reasoning.kind == "map"
+    let record: LocalModelRecord = { id, server: "mercury", baseUrl, thinkingDeclared: thinks, loaded: true, servedBytes: num(wirecore.at(health, "memory"), "active"), enginePid: num(health, "pid") }
+    if (window != null) {
+      record.contextWindow = { tokens: window, source: "served" }
+    }
+    if (catalogueBody.flag(m, "separate_tool_template") ?? false) {
+      record.separateToolTemplate = true
+    }
+    if (thinks) {
+      record.efforts = strList(wirecore.at(reasoning, "supported_efforts")) ?? []
+    }
+    models.push(record)
+  }
+  return { kind: "mercury", root, baseUrl, label: version != null ? `${localEngineIdentity.ENGINE_WORDS} ${version}` : localEngineIdentity.ENGINE_WORDS, version, models }
+}
+
+function probeVllm(root: string, body: json.Value): LocalServerRecord | null uses network {
+  const engine = engineModelList(body)
+  if (engine != null) {
+    return probeMercuryEngine(root, engine)
+  }
+  const list = openaiModelList(body)
+  if (list == null) {
+    return null
+  }
+  const baseUrl = `${root}/v1`
+  let models: LocalModelRecord[] = []
+  for (const m of list) {
+    const id = field(m, "id")
+    if (id == null) {
+      continue
+    }
+    const served = num(m, "max_model_len")
+    let record: LocalModelRecord = { id, server: "vllm", baseUrl }
+    if (served != null) {
+      record.contextWindow = { tokens: served, source: "served" }
+    }
+    models.push(record)
+  }
+  return { kind: "vllm", root, baseUrl, label: "vLLM", models }
+}
+
+function probeLlamaCpp(root: string): Probed uses network {
+  const v1 = askJson(`${root}/v1/models`, "GET", "")
+  const stated = askJson(`${root}/props`, "GET", "")
+  const router = askJson(`${root}/models`, "GET", "")
+  const answered = v1 != null || stated != null || router != null
+  const v1Body = answerOf(v1)
+  const engine = engineModelList(v1Body)
+  if (engine != null) {
+    return { record: probeMercuryEngine(root, engine), answered }
+  }
+  const list = openaiModelList(v1Body)
+  let props = answerOf(stated)
+  if (props != null && props.kind != "map") {
+    props = null
+  }
+  if (list == null && props == null) {
+    return { answered }
+  }
+  const baseUrl = `${root}/v1`
+  const servedCtx = num(wirecore.at(props, "default_generation_settings"), "n_ctx")
+  const vision = catalogueBody.flag(wirecore.at(props, "modalities"), "vision")
+  const build = field(props, "build_info")
+  const caps = wirecore.at(props, "chat_template_caps")
+  const levels = (strList(wirecore.at(caps, "reasoning_effort_levels")) ?? []).map(level => level.trim().toLowerCase()).filter(level => level != "")
+  const preservesReasoning = catalogueBody.flag(caps, "supports_preserve_reasoning") ?? false
+  let models: LocalModelRecord[] = []
+  const routerRows = (openaiModelList(answerOf(router)) ?? []).filter(m => {
+    const status = wirecore.at(m, "status")
+    return status != null && status.kind == "map"
+  })
+  if (routerRows.length > 0) {
+    for (const m of routerRows) {
+      const id = field(m, "id")
+      if (id == null) {
+        continue
+      }
+      const status = field(wirecore.at(m, "status"), "value")
+      let record: LocalModelRecord = { id, server: "llamacpp", baseUrl, visionDeclared: vision }
+      if (status == "loaded" && servedCtx != null) {
+        record.contextWindow = { tokens: servedCtx, source: "served" }
+      }
+      if (status != null) {
+        record.loaded = status == "loaded"
+      }
+      models.push(record)
+    }
+  } else if (list != null) {
+    for (const m of list) {
+      const id = field(m, "id")
+      if (id == null) {
+        continue
+      }
+      const meta = wirecore.at(m, "meta")
+      let served = servedCtx
+      if (served == null) {
+        served = num(meta, "n_ctx")
+      }
+      const trained = num(meta, "n_ctx_train")
+      const params = num(meta, "n_params")
+      let record: LocalModelRecord = { id, server: "llamacpp", baseUrl, modelMaxContext: trained, weightsBytes: num(meta, "size"), loaded: meta != null && meta.kind == "map", visionDeclared: vision }
+      if (served != null) {
+        record.contextWindow = { tokens: served, source: "served" }
+      } else if (trained != null) {
+        record.contextWindow = { tokens: trained, source: "model-max" }
+      }
+      if (params != null) {
+        record.parameterSize = parameterSizeWords(params)
+      }
+      if (levels.length > 0) {
+        record.efforts = levels
+      }
+      if (preservesReasoning) {
+        record.preservesReasoning = true
+      }
+      if (localEngineIdentity.llamaSeparatesToolTemplate(props)) {
+        record.separateToolTemplate = true
+      }
+      models.push(record)
+    }
+  }
+  return { record: { kind: "llamacpp", root, baseUrl, label: build != null ? `llama.cpp ${build}` : "llama.cpp", version: build, models }, answered }
+}
+
+function probeOpenaiCompatible(root: string): LocalServerRecord | null uses network {
+  const v1Body = probeJson(`${root}/v1/models`)
+  const engine = engineModelList(v1Body)
+  if (engine != null) {
+    return probeMercuryEngine(root, engine)
+  }
+  const ollama = probeOllama(root, probeJson(`${root}/api/tags`))
+  if (ollama != null) {
+    return ollama
+  }
+  const lmstudio = probeLmStudio(root)
+  if (lmstudio != null) {
+    return lmstudio
+  }
+  const props = probeJson(`${root}/props`)
+  if (props != null && props.kind == "map") {
+    const llamacpp = probeLlamaCpp(root).record
+    if (llamacpp != null) {
+      return llamacpp
+    }
+  }
+  const list = openaiModelList(v1Body)
+  if (list == null) {
+    return null
+  }
+  if (list.some(m => field(m, "owned_by") == "vllm" || num(m, "max_model_len") != null)) {
+    return probeVllm(root, v1Body)
+  }
+  if (list.some(m => field(m, "owned_by") == "llamacpp")) {
+    return probeLlamaCpp(root).record
+  }
+  const baseUrl = `${root}/v1`
+  let models: LocalModelRecord[] = []
+  for (const m of list) {
+    const id = field(m, "id")
+    if (id != null) {
+      models.push({ id, server: "openai-compatible", baseUrl })
+    }
+  }
+  return { kind: "openai-compatible", root, baseUrl, label: "OpenAI-compatible server", models }
+}
+
+function probeTarget(target: ProbeTarget): LocalServerRecord | null uses network {
+  switch (target.kind) {
+    case "ollama":
+      const tags = probeJson(`${target.root}/api/tags`)
+      if (tags == null) {
+        return null
+      }
+      return compatWire.ollamaTagRows(tags) != null ? probeOllama(target.root, tags) : probeOpenaiCompatible(target.root)
+    case "lmstudio":
+      return probeLmStudio(target.root)
+    case "vllm":
+      return probeVllm(target.root, probeJson(`${target.root}/v1/models`))
+    case "llamacpp":
+      return probeLlamaCpp(target.root).record
+    case "mercury":
+      return probeMercuryEngine(target.root, null)
+    case "openai-compatible":
+      return probeOpenaiCompatible(target.root)
+  }
+}
+
+function discoverLocalServers(now: int): LocalDiscoverySnapshot uses shell, network {
+  const targets = localProbeTargets()
+  const pinned = (flagRegistry.flagEnv("MERCURY_LOCAL_PROBE_TARGETS") ?? "").trim() != ""
+  let targetCount = targets.length
+  let servers: LocalServerRecord[] = []
+  for (const target of targets) {
+    let found: LocalServerRecord | null = null
+    if (target.kind != "llamacpp" || target.root != LLAMACPP_DEFAULT_ROOT || pinned) {
+      found = probeTarget(target)
+    } else {
+      const first = probeLlamaCpp(target.root)
+      found = first.record
+      if (found == null && !first.answered) {
+        targetCount += 1
+        found = probeLlamaCpp(LLAMACPP_SECOND_ROOT).record
+      }
+    }
+    if (found != null) {
+      servers.push(found)
+    }
+  }
+  return { servers, probedAtMs: now, targetCount }
+}
+
+door function fresh(force: bool, now: int): bool {
+  return !force && cached != null && now - cached.probedAtMs < LOCAL_DISCOVERY_TTL_MS
+}
+
+door function settled(snapshot: LocalDiscoverySnapshot): bool {
+  const before = cached
+  cached = snapshot
+  return before == null || before.targetCount != snapshot.targetCount || before.servers != snapshot.servers
+}
+
+function refreshLocalDiscovery(force: bool, now: int): bool uses shell, network {
+  if (fresh(force, now)) {
+    return false
+  }
+  if (settled(discoverLocalServers(now))) {
+    catalogueEpoch.bumpCatalogueEpoch()
+    return true
+  }
+  return false
 }
 
 door function cachedLocalModels(): LocalModelRecord[] {

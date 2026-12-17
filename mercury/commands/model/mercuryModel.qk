@@ -74,7 +74,7 @@ door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens)
   }
   try {
     return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
-  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+  } catch (e: engineRows.NotYet) {
     return null
   }
 }

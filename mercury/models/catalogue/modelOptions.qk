@@ -679,6 +679,9 @@ function getModelOptions(): ModelOption[] {
   for (const row of keyLaneProviderRows()) {
     pushIfAbsent(options, row)
   }
+  for (const row of localCatalogue.getLocalModelOptions()) {
+    pushIfAbsent(options, row)
+  }
   try {
     for (const row of nousCatalogue.getNousModelOptions(accountSlots.credentialed("nous"))) {
       pushIfAbsent(options, row)

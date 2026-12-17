@@ -3,3 +3,54 @@ const ENGINE_OWNER = "mercury"
 const ENGINE_WORDS = "Mercury's engine"
 
 const ENGINE_SENTENCE = "served by Mercury's engine on this machine"
+
+const LLAMACPP_TOOL_TEMPLATE_BUILD = 12977
+
+function wordByte(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function blank(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function pipesToolToJson(template: string): bool {
+  let at = template.indexOf("tool")
+  while (at >= 0) {
+    let i = at + 4
+    if (at == 0 || !wordByte(template.charCodeAt(at - 1))) {
+      while (i < template.length && blank(template.charCodeAt(i))) {
+        i += 1
+      }
+      if (template.charAt(i) == "|") {
+        i += 1
+        while (i < template.length && blank(template.charCodeAt(i))) {
+          i += 1
+        }
+        if (template.slice(i, i + 6) == "tojson" && (i + 6 >= template.length || !wordByte(template.charCodeAt(i + 6)))) {
+          return true
+        }
+      }
+    }
+    at = template.indexOf("tool", at + 1)
+  }
+  return false
+}
+
+function llamaBuildOf(buildInfo: string): int | null {
+  const dash = buildInfo.indexOf("-")
+  if (!buildInfo.startsWith("b") || dash < 2) {
+    return null
+  }
+  return parseInt(buildInfo.slice(1, dash))
+}
+
+function llamaSeparatesToolTemplate(props: json.Value): bool {
+  const template = wirecore.text(props, "chat_template")
+  const caps = wirecore.at(props, "chat_template_caps")
+  const build = llamaBuildOf(wirecore.text(props, "build_info"))
+  const tools = wirecore.at(caps, "supports_tools")
+  const calls = wirecore.at(caps, "supports_tool_calls")
+  return build != null && build >= LLAMACPP_TOOL_TEMPLATE_BUILD && tools != null && tools.kind == "bool" && tools.bool && calls != null && calls.kind == "bool" && calls.bool
+    && template.includes("<|im_start|>system") && pipesToolToJson(template) && template.includes("<tool_call>") && template.includes("<args-json-object>") && template.includes("<tool_response>")
+}

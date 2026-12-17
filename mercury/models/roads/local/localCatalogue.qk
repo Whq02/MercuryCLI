@@ -107,6 +107,17 @@ function localRecordFor(model: string): localDiscovery.LocalModelRecord | null {
     const lower = name.toLowerCase()
     return localDiscovery.cachedLocalModels().find(record => helperRouteName(record).toLowerCase() == lower)
   }
+  const at = name.indexOf("@")
+  const slash = name.indexOf("/")
+  if (at > 0 && slash > at && name.slice(at + 1, at + 11) == "127.0.0.1:") {
+    const port = parseInt(name.slice(at + 11, slash))
+    if (port != null) {
+      const wired = localRecordAt(port, name.slice(slash + 1))
+      if (wired != null) {
+        return wired
+      }
+    }
+  }
   const endpoint = endpointRoute(name)
   if (endpoint != null) {
     const id = endpoint.id.toLowerCase()
@@ -188,4 +199,40 @@ function localDiscoverySummary(): DiscoverySummary {
     models += server.models.length
   }
   return { servers: snapshot.servers.length, models, labels: snapshot.servers.map(s => s.label) }
+}
+
+function localRouteName(record: localDiscovery.LocalModelRecord): string | null {
+  const port = localDiscovery.loopbackPort(record.baseUrl)
+  if (port == null) {
+    return null
+  }
+  return `${LOCAL_MODEL_PREFIX}${record.server == "ollama" ? "ollamachat" : "completions"}@127.0.0.1:${port}/${record.id}`
+}
+
+function localRecordAt(port: int, id: string): localDiscovery.LocalModelRecord | null {
+  return localDiscovery.cachedLocalModels().find(record => record.id == id && (localDiscovery.loopbackPort(record.baseUrl) ?? 0) == port)
+}
+
+function getLocalModelOptions(): modelOptions.ModelOption[] {
+  if (localDiscovery.getCachedLocalDiscovery() == null) {
+    return []
+  }
+  let rows: modelOptions.ModelOption[] = []
+  const all = localDiscovery.cachedLocalModels()
+  for (const record of all) {
+    const persisted = localModelIdOf(record, all)
+    const name = localDiscovery.localModelName(record, all)
+    const origin = record.executionOrigin
+    rows.push({
+      value: persisted,
+      label: record.displayName ?? name,
+      description: "",
+      descriptionForModel: origin != null && origin.kind == "remote"
+        ? `${name} \u{2014} ${origin.remoteModel ?? record.id} runs on ${origin.remoteHost ?? "an upstream host"} through ${localServerName(record.server)} at ${record.baseUrl}; pricing unknown; persisted as ${persisted}.`
+        : `${name} \u{2014} served locally by ${localServerName(record.server)} at ${record.baseUrl} (keyless, no metering); persisted as ${persisted}.${!(record.toolsDeclared ?? true) ? " The server declares no tool support \u{2014} its tools ride in the prompt." : ""}`,
+      group: LOCAL_MODEL_GROUP,
+      statedContextWindow: record.contextWindow?.tokens
+    })
+  }
+  return rows
 }
