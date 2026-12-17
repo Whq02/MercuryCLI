@@ -346,3 +346,75 @@ function cannotList(path: string): string {
 function cannotRemove(path: string): string {
   return `cannot remove ${path}`
 }
+
+const SCHEDULE_OBJECT = "pass one JSON object: {} lists, text adds, cancel removes"
+
+const CANCEL_ALONE = "pass cancel alone, with the ID a schedule was given"
+
+function scheduled(described: string): string {
+  return `scheduled ${described}`
+}
+
+function scheduleLine(id: string, soon: bool, at: string, cron: string, minutes: int, text: string): string {
+  const first = soon ? "at the runner's next look" : "at " + at
+  const repeat = cron != "" ? "cron " + cron : minutes == 0 ? "once" : minutes == 1 ? "every minute" : `every ${minutes} minutes`
+  return `${id} ${first}, ${repeat}: ${text}`
+}
+
+function scheduleField(key: string): string {
+  return `pass text, at, everyMinutes and cron, not ${key}`
+}
+
+const SCHEDULE_TEXT = "pass text: the message the model gets when the schedule runs"
+
+const SCHEDULE_AT = "pass at as an RFC 3339 instant such as 2026-12-17T09:00:00Z"
+
+function badAt(at: int, text: string): string {
+  return `pass at as an RFC 3339 instant such as 2026-12-17T09:00:00Z: byte ${at} of ${text} does not fit`
+}
+
+function everyRange(): string {
+  return `pass everyMinutes as a whole number from 1 to ${schedule.YEAR}`
+}
+
+const CRON_STRING = "pass cron as a string of five fields, such as \"30 9 * * 1-5\", and without everyMinutes"
+
+function cronNever(spec: string): string {
+  return `cron ${spec} comes at no instant`
+}
+
+function cronFields(spec: string): string {
+  return `pass cron as five fields, minute hour day month weekday, in UTC, not ${spec}`
+}
+
+function cronField(name: string, low: int, high: int, text: string): string {
+  return `pass the ${name} field of cron as numbers from ${low} to ${high} with *, -, / and commas, not ${text}`
+}
+
+function unreadableSchedule(id: string, why: string): string {
+  return `${id} cannot be read: ${why}`
+}
+
+const NO_OBJECT = "it holds no JSON object"
+
+function noJson(at: int): string {
+  return `byte ${at} is no JSON`
+}
+
+const NO_SCHEDULES = "no schedules"
+
+function scheduleId(id: string): string {
+  return `pass the ID a schedule was given, such as s1, not ${id}`
+}
+
+function noSchedule(id: string): string {
+  return `no schedule ${id}`
+}
+
+function cancelled(id: string): string {
+  return `cancelled ${id}`
+}
+
+function noCount(): string {
+  return `${schedule.COUNT} holds no count of schedules`
+}

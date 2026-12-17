@@ -15,13 +15,13 @@ type Cron = { minutes: int, hours: int, days: int, months: int, weekdays: int, a
 
 function call(given: json.Value): string uses files fails tools.Refused {
   if (given == null || given.kind != "map") {
-    fail tools.Refused { why: "pass one JSON object: {} lists, text adds, cancel removes" }
+    fail tools.Refused { why: prompts.SCHEDULE_OBJECT }
   }
   const args = given.map
   const cancel = args.get("cancel")
   if (cancel != null) {
     if (cancel.kind != "string" || args.size != 1) {
-      fail tools.Refused { why: "pass cancel alone, with the ID a schedule was given" }
+      fail tools.Refused { why: prompts.CANCEL_ALONE }
     }
     return remove(cancel.string)
   }
@@ -31,27 +31,27 @@ function call(given: json.Value): string uses files fails tools.Refused {
   const asked = check("", args)
   const made: Entry = { id: fresh(), at: asked.at, every: asked.every, cron: asked.cron, text: asked.text, soon: asked.soon, fault: "" }
   keep(made)
-  return `scheduled ${describe(made)}`
+  return prompts.scheduled(describe(made))
 }
 
 function check(id: string, args: Map<string, json.Value>): Entry fails tools.Refused {
   for (const key of args.keys()) {
     if (key != "text" && key != "at" && key != "everyMinutes" && key != "cron") {
-      fail tools.Refused { why: `pass text, at, everyMinutes and cron, not ${key}` }
+      fail tools.Refused { why: prompts.scheduleField(key) }
     }
   }
   const text = args.get("text")
   if (text == null || text.kind != "string" || text.string == "") {
-    fail tools.Refused { why: "pass text: the message the model gets when the schedule runs" }
+    fail tools.Refused { why: prompts.SCHEDULE_TEXT }
   }
   let at = 0
   const when = args.get("at")
   if (when != null) {
     if (when.kind != "string") {
-      fail tools.Refused { why: "pass at as an RFC 3339 instant such as 2026-12-17T09:00:00Z" }
+      fail tools.Refused { why: prompts.SCHEDULE_AT }
     }
     const parsed = dates.parse(when.string) catch (e) {
-      fail tools.Refused { why: `pass at as an RFC 3339 instant such as 2026-12-17T09:00:00Z: byte ${e.at} of ${when.string} does not fit` }
+      fail tools.Refused { why: prompts.badAt(e.at, when.string) }
     }
     at = parsed
   }
@@ -59,7 +59,7 @@ function check(id: string, args: Map<string, json.Value>): Entry fails tools.Ref
   const minutes = args.get("everyMinutes")
   if (minutes != null) {
     if (minutes.kind != "int" || minutes.int < 1 || minutes.int > YEAR) {
-      fail tools.Refused { why: `pass everyMinutes as a whole number from 1 to ${YEAR}` }
+      fail tools.Refused { why: prompts.everyRange() }
     }
     every = minutes.int * MINUTE
   }
@@ -67,12 +67,12 @@ function check(id: string, args: Map<string, json.Value>): Entry fails tools.Ref
   const table = args.get("cron")
   if (table != null) {
     if (table.kind != "string" || minutes != null) {
-      fail tools.Refused { why: "pass cron as a string of five fields, such as \"30 9 * * 1-5\", and without everyMinutes" }
+      fail tools.Refused { why: prompts.CRON_STRING }
     }
     crontab(table.string)
     const first = coming(table.string, when == null ? 0 : at)
     if (first == null) {
-      fail tools.Refused { why: `cron ${table.string} comes at no instant` }
+      fail tools.Refused { why: prompts.cronNever(table.string) }
     }
     spec = table.string
     at = when == null ? 0 : first
@@ -81,31 +81,29 @@ function check(id: string, args: Map<string, json.Value>): Entry fails tools.Ref
 }
 
 function describe(e: Entry): string {
-  const first = e.soon ? "at the runner's next look" : "at " + stamp(e.at)
-  const repeat = e.cron != "" ? "cron " + e.cron : e.every == 0 ? "once" : e.every == MINUTE ? "every minute" : `every ${e.every / MINUTE} minutes`
-  return `${e.id} ${first}, ${repeat}: ${quote(e.text)}`
+  return prompts.scheduleLine(e.id, e.soon, stamp(e.at), e.cron, e.every / MINUTE, quote(e.text))
 }
 
 function listing(): string uses files {
   let lines: string[] = []
   for (const e of entries()) {
-    lines.push(e.fault == "" ? describe(e) : `${e.id} cannot be read: ${e.fault}`)
+    lines.push(e.fault == "" ? describe(e) : prompts.unreadableSchedule(e.id, e.fault))
   }
-  return lines.length == 0 ? "no schedules" : lines.join("\n")
+  return lines.length == 0 ? prompts.NO_SCHEDULES : lines.join("\n")
 }
 
 function remove(id: string): string uses files fails tools.Refused {
   if (!named(id)) {
-    fail tools.Refused { why: `pass the ID a schedule was given, such as s1, not ${id}` }
+    fail tools.Refused { why: prompts.scheduleId(id) }
   }
   try {
     files.remove(`${SCHEDULES}/${id}`)
   } catch (e: NotFound) {
-    fail tools.Refused { why: `no schedule ${id}` }
+    fail tools.Refused { why: prompts.noSchedule(id) }
   } catch (e: Denied) {
-    fail tools.Refused { why: `cannot remove ${e.path}` }
+    fail tools.Refused { why: prompts.cannotRemove(e.path) }
   }
-  return `cancelled ${id}`
+  return prompts.cancelled(id)
 }
 
 function fresh(): string uses files fails tools.Refused {
@@ -116,10 +114,10 @@ function fresh(): string uses files fails tools.Refused {
   } catch (e: NotFound) {
     last = 0
   } catch (e: Denied) {
-    fail tools.Refused { why: `cannot read ${e.path}` }
+    fail tools.Refused { why: prompts.cannotRead(e.path) }
   }
   if (last < 0) {
-    fail tools.Refused { why: `${COUNT} holds no count of schedules` }
+    fail tools.Refused { why: prompts.noCount() }
   }
   save(COUNT, `${last + 1}\n`)
   return `s${last + 1}`
@@ -139,7 +137,7 @@ function save(path: string, text: string) uses files fails tools.Refused {
   try {
     files.write(path, text)
   } catch (e: NotFound | Denied) {
-    fail tools.Refused { why: `cannot write ${e.path}` }
+    fail tools.Refused { why: prompts.cannotWrite(e.path) }
   }
 }
 
@@ -167,13 +165,13 @@ function load(id: string): Entry uses files {
   try {
     const given = json.parse(files.read(`${SCHEDULES}/${id}`))
     if (given == null || given.kind != "map") {
-      return broken(id, "it holds no JSON object")
+      return broken(id, prompts.NO_OBJECT)
     }
     return check(id, given.map)
   } catch (e: NotFound | Denied) {
-    return broken(id, `cannot read ${e.path}`)
+    return broken(id, prompts.cannotRead(e.path))
   } catch (e: json.BadJson) {
-    return broken(id, `byte ${e.at} is no JSON`)
+    return broken(id, prompts.noJson(e.at))
   } catch (e: tools.Refused) {
     return broken(id, e.why)
   }
@@ -501,7 +499,7 @@ function same(kept: Entry, e: Entry): bool {
 function crontab(spec: string): Cron fails tools.Refused {
   const parts = spec.split(" ").filter((part) => part != "")
   if (parts.length != 5) {
-    fail tools.Refused { why: `pass cron as five fields, minute hour day month weekday, in UTC, not ${spec}` }
+    fail tools.Refused { why: prompts.cronFields(spec) }
   }
   const weekdays = field(parts[4], 0, 7, "weekday")
   return { minutes: field(parts[0], 0, 59, "minute"), hours: field(parts[1], 0, 23, "hour"), days: field(parts[2], 1, 31, "day"), months: field(parts[3], 1, 12, "month"), weekdays: (weekdays | (weekdays >> 7)) & 127, anyDay: parts[2] == "*", anyWeekday: parts[4] == "*" }
@@ -517,7 +515,7 @@ function field(text: string, low: int, high: int, name: string): int fails tools
     const first = range == "*" ? low : number(dash < 0 ? range : range.slice(0, dash))
     const last = range == "*" || (dash < 0 && slash >= 0) ? high : dash < 0 ? first : number(range.slice(dash + 1, range.length))
     if (step < 1 || first < low || last > high || first > last) {
-      fail tools.Refused { why: `pass the ${name} field of cron as numbers from ${low} to ${high} with *, -, / and commas, not ${text}` }
+      fail tools.Refused { why: prompts.cronField(name, low, high, text) }
     }
     for (let v = first; v <= last; v += step) {
       mask = mask | (1 << v)
