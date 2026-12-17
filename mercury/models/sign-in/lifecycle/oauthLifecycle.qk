@@ -89,9 +89,9 @@ door function accessToken(): string uses secrets fails Unsigned {
     }
     return token
   } catch (e: secrets.Exposed) {
-    fail Unsigned { why: "The sign-in store is not private." }
+    fail Unsigned { why: prompts.STORE_EXPOSED }
   } catch (e: secrets.Denied) {
-    fail Unsigned { why: "Cannot read the sign-in store." }
+    fail Unsigned { why: prompts.STORE_UNREADABLE }
   }
 }
 

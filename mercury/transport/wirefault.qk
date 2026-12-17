@@ -10,34 +10,34 @@ function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
     return null
   }
   let kind = "protocol"
-  let meaning = "this client does not handle that status"
+  let meaning = prompts.UNHANDLED_STATUS
   switch (code) {
     case 401:
     case 403:
       kind = "auth"
-      meaning = "the sign-in was refused"
+      meaning = prompts.SIGN_IN_REFUSED
     case 402:
       kind = "auth"
-      meaning = "the account needs payment"
+      meaning = prompts.NEEDS_PAYMENT
     case 408:
       kind = "overloaded"
-      meaning = "the request timed out"
+      meaning = prompts.REQUEST_TIMED_OUT
     case 413:
       kind = "context_length"
-      meaning = "the request is too large"
+      meaning = prompts.TOO_LARGE
     case 429:
       kind = "rate_limit"
-      meaning = "too many requests"
+      meaning = prompts.TOO_MANY
     default:
       if (code >= 500 && code <= 599) {
         kind = "overloaded"
-        meaning = "the service is overloaded or unavailable"
+        meaning = prompts.OVERLOADED
       } else if (code >= 400 && code <= 499) {
         kind = "bad_request"
-        meaning = "the request was rejected"
+        meaning = prompts.REJECTED
       }
   }
-  return { kind: kind, message: `The provider answered HTTP ${code}: ${meaning}.`, retryMs: delay(retryAfter, nowMs) }
+  return { kind: kind, message: prompts.httpAnswer(code, meaning), retryMs: delay(retryAfter, nowMs) }
 }
 
 function said(body: string): string {
@@ -57,7 +57,7 @@ function said(body: string): string {
 
 function transport(reason: string): dialog.Fault {
   if (reason == "cut_off") {
-    return { kind: "cut_off", message: "The reply ended before the provider finished it.", retryMs: -1 }
+    return { kind: "cut_off", message: prompts.CUT_OFF, retryMs: -1 }
   }
   let shown: string[] = []
   for (let i = 0; i < reason.length && shown.length < SHOWN; i += 1) {
@@ -66,7 +66,7 @@ function transport(reason: string): dialog.Fault {
       shown.push(reason[i])
     }
   }
-  return { kind: "transport", message: `The connection failed: ${shown.join("")}.`, retryMs: -1 }
+  return { kind: "transport", message: prompts.connectionFailed(shown.join("")), retryMs: -1 }
 }
 
 function delay(value: string, nowMs: int): int {

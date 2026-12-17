@@ -72,12 +72,12 @@ door function credential(id: string, preferred: bool): string uses secrets fails
     }
     const kept = secrets.get(id)
     if (kept == null) {
-      fail Unsigned { why: `Sign in with quicksilver login ${loginName(id)}. Use the same --secrets directory.` }
+      fail Unsigned { why: prompts.signInWith(loginName(id)) }
     }
     return kept
   } catch (e: secrets.Exposed) {
-    fail Unsigned { why: "The sign-in store is not private." }
+    fail Unsigned { why: prompts.STORE_EXPOSED }
   } catch (e: secrets.Denied) {
-    fail Unsigned { why: "Cannot read the sign-in store." }
+    fail Unsigned { why: prompts.STORE_UNREADABLE }
   }
 }

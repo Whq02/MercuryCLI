@@ -870,3 +870,37 @@ const CMD_EXPANSION = "cmd expansion"
 const OPEN_QUOTE = "open double quote"
 
 const LINE_CONTINUATION = "line continuation"
+
+function httpAnswer(code: int, meaning: string): string {
+  return `The provider answered HTTP ${code}: ${meaning}.`
+}
+
+const UNHANDLED_STATUS = "this client does not handle that status"
+
+const SIGN_IN_REFUSED = "the sign-in was refused"
+
+const NEEDS_PAYMENT = "the account needs payment"
+
+const REQUEST_TIMED_OUT = "the request timed out"
+
+const TOO_LARGE = "the request is too large"
+
+const TOO_MANY = "too many requests"
+
+const OVERLOADED = "the service is overloaded or unavailable"
+
+const REJECTED = "the request was rejected"
+
+const CUT_OFF = "The reply ended before the provider finished it."
+
+function connectionFailed(reason: string): string {
+  return `The connection failed: ${reason}.`
+}
+
+function signInWith(login: string): string {
+  return `Sign in with quicksilver login ${login}. Use the same --secrets directory.`
+}
+
+const STORE_EXPOSED = "The sign-in store is not private."
+
+const STORE_UNREADABLE = "Cannot read the sign-in store."
