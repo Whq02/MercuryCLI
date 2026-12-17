@@ -1,3 +1,46 @@
+const SPECTRAL_STOPS = 5
+
+const LINEAR = [
+  0, 2733928020015, 5467856040030, 8201784060045, 10935712080059, 13669640100074, 16403568120089, 19137496140104,
+  21871424160119, 24605352180134, 27339280200149, 30142914438557, 33115034029210, 36251428129543, 39554593446600, 43026971831237,
+  46670953379730, 50488879260050, 54483044295531, 58655699333863, 63009053425344, 67545275831026, 72266497878603, 77174814681601,
+  82272286735404, 87560941402022, 93042774294062, 98719750567132, 104593806128859, 110666848771797, 116940759236699, 123417392211947,
+  130098577274320, 136986119775777, 144081801680437, 151387382355559, 158904599319948, 166635168952886, 174580787166432, 182743130043645,
+  191123854445081, 199724598585711, 208546982584221, 217592608986479, 226863063264838, 236359914294785, 246084714810335, 256039001839457,
+  266224297120734, 276642107502350, 287293925324424, 298181228785650, 309305482295112, 320668136810083, 332270630160593, 344114387361453,
+  356200820912400, 368531331086989, 381107306210797, 393930122929487, 407001146467231, 420321730875970, 433893219275952, 447716944087965,
+  461794227257657, 476126380472316, 490714705370450, 505560493744495, 520665027736963, 536029580030318, 551655414030852, 567543784046829,
+  583695935461123, 600113104898610, 616796520388508, 633747401521883, 650966959604522, 668456397805353, 686216911300594, 704249687413794,
+  722555905751935, 741136738337739, 759993349738326, 779126897190362, 798538530721840, 818229393270586, 838200620799653, 858453342409677,
+  878988680448334, 899807750616977, 920911662074574, 942301517539016, 963978413385920, 985943439744972, 1008197680593926, 1030742213850325,
+  1053578111461015, 1076706439489536, 1100128258201450, 1123844622147672, 1147856580245884, 1172165175860068, 1196771446878236, 1221676425788408,
+  1246881139752892, 1272386610680914, 1298193855299657, 1324303885223743, 1350717707023229, 1377436322290132, 1404460727703541, 1431791915093368,
+  1459430871502749, 1487378579249165, 1515636015984296, 1544204154752655, 1573083964049035, 1602276407874800, 1631782445793056, 1661603032982721,
+  1691739120291543, 1722191654288080, 1752961577312670, 1784049827527427, 1815457338965280, 1847185041578087, 1879233861283841, 1911604720012994,
+  1944298535753931, 1977316222597596, 2010658690781312, 2044326846731796, 2078321593107418, 2112643828839672, 2147294449173948, 2182274345709557,
+  2217584406439059, 2253225515786922, 2289198554647485, 2325504400422301, 2362143927056815, 2399118005076429, 2436427501621971, 2474073280484556,
+  2512056202139864, 2550377123781876, 2589036899356018, 2628036379591804, 2667376412034924, 2707057841078812, 2747081507995736, 2787448250967360,
+  2828158905114846, 2869214302528472, 2910615272296782, 2952362640535306, 2994457230414804, 3036899862189100, 3079691353222486, 3122832518016702,
+  3166324168237521, 3210167112740924, 3254362157598894, 3298910106124821, 3343811758898530, 3389067913790956, 3434679365988440, 3480646908016692,
+  3526971329764391, 3573653418506456, 3620693958926992, 3668093733141886, 3715853520721119, 3763974098710730, 3812456241654501, 3861300721615326,
+  3910508308196290, 3960079768561454, 4010015867456367, 4060317367228281, 4110985027846114, 4162019606920129, 4213421859721350, 4265192539200738,
+  4317332396008083, 4369842178510674, 4422722632811714, 4475974502768481, 4529598530010290, 4583595453956171, 4637966011832375, 4692710938689616,
+  4747830967420104, 4803326828774379, 4859199251377903, 4915448961747474, 4972076684307418, 5029083141405573, 5086469053329102, 5144235138320081,
+  5202382112590923, 5260910690339591, 5319821583764640, 5379115503080077, 5438793156530035, 5498855250403276, 5559302489047531, 5620135574883643,
+  5681355208419576, 5742962088264237, 5804956911141139, 5867340371901921, 5930113163539685, 5993275977202203, 6056829502204963, 6120774426044056,
+  6185111434408941, 6249841211195031, 6314964438516175, 6380481796716970, 6446393964384945, 6512701618362614, 6579405433759387, 6646506083963362,
+  6714004240652976, 6781900573808519, 6850195751723556, 6918890441016183, 6987985306640201, 7057481011896133, 7127378218442149, 7197677586304871,
+  7268379773890044, 7339485437993119, 7410995233809710, 7482909814945935, 7555229833428674, 7627955939715689, 7701088782705656, 7774629009748102,
+  7848577266653211, 7922934197701563, 7997700445653745, 8072876651759883, 8148463455769073, 8224461495938690, 8300871409043668, 8377693830385621,
+  8454929393801894, 8532578731674548, 8610642474939217, 8689121253093910, 8768015694207710, 8847326424929382, 8927054070495922, 9007199254740992
+]
+
+type AgentAccent = { name: string, color: int }
+
+type SpectraGround = { top: int, bottom: int }
+
+type Spectral = { oasis: int[], terra: int[], dune: int[], amber: int[], crimson: int[] }
+
 type Tokens = {
   canvas: int,
   surface0: int,
@@ -12,61 +55,167 @@ type Tokens = {
   textInverse: int,
   accent: int,
   accentSoft: int,
+  focalRamp: int[],
+  spectraGround: SpectraGround,
   focus: int,
   selection: int,
+  selectionBand: int,
   info: int,
   infoText: int,
   success: int,
   warning: int,
+  cardBrown: int,
   failure: int,
   failureText: int,
   diffAddRow: int,
   diffAddWord: int,
   diffRemoveRow: int,
-  diffRemoveWord: int
+  diffRemoveWord: int,
+  spectral: Spectral,
+  agentAccents: AgentAccent[]
 }
 
-function mix(from: int, to: int, tenths: int): int {
-  let out = 0
-  for (const shift of [16, 8, 0]) {
-    const a = (from >> shift) & 255
-    const b = (to >> shift) & 255
-    out = out | (((a * 10 + (b - a) * tenths + 5) / 10) << shift)
+function channel(from: int, to: int, t: float): int {
+  const a = from & 255
+  const b = to & 255
+  return Math.round(a + (b - a) * t)
+}
+
+function mixAt(from: int, to: int, t: float): int {
+  return (channel(from >> 16, to >> 16, t) << 16) | (channel(from >> 8, to >> 8, t) << 8) | channel(from, to, t)
+}
+
+function deriveAccentSoft(accent: int, primaryInk: int): int {
+  return mixAt(accent, primaryInk, 0.4)
+}
+
+function deriveFocalRamp(accent: int, accentSoft: int, primaryInk: int): int[] {
+  return [accent, accentSoft, mixAt(accent, primaryInk, 0.7)]
+}
+
+function chan(v: int): float {
+  const level: float = LINEAR[v]
+  return level / 9007199254740992
+}
+
+function luminance(c: int): float {
+  return 0.2126 * chan((c >> 16) & 255) + 0.7152 * chan((c >> 8) & 255) + 0.0722 * chan(c & 255)
+}
+
+function contrast(la: float, lb: float): float {
+  return la >= lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05)
+}
+
+function contrastRatio(a: int, b: int): float {
+  return contrast(luminance(a), luminance(b))
+}
+
+function deriveSelectionBand(accent: int, ground: int, primaryInk: int, mutedInk: int): int {
+  const muted = luminance(mutedInk)
+  const primary = luminance(primaryInk)
+  for (let t = 0.55; t <= 0.96; t += 0.05) {
+    const candidate = mixAt(accent, ground, t)
+    const lit = luminance(candidate)
+    if (contrast(lit, muted) >= 3 && contrast(lit, primary) >= 6) {
+      return candidate
+    }
+  }
+  return mixAt(accent, ground, 0.95)
+}
+
+function deriveTextFloorInk(ink: int, primaryInk: int, ground: int, floor: float): int {
+  const under = luminance(ground)
+  for (let t = 0.0; t <= 1.0001; t += 0.05) {
+    const candidate = mixAt(ink, primaryInk, t)
+    if (contrast(luminance(candidate), under) >= floor) {
+      return candidate
+    }
+  }
+  return primaryInk
+}
+
+function spectralRamp(role: int, ground: int, stops: int, floor: float): int[] {
+  if (stops < 2) {
+    return [role]
+  }
+  const under = luminance(ground)
+  let tMin = 1.0
+  for (let t = 0.2; t <= 1.0001; t += 0.05) {
+    if (contrast(luminance(mixAt(ground, role, t)), under) >= floor) {
+      tMin = t
+      break
+    }
+  }
+  if (tMin >= 1) {
+    return [role]
+  }
+  let out: int[] = []
+  for (let i = 0; i < stops; i += 1) {
+    out.push(mixAt(ground, role, tMin + (1 - tMin) * i / (stops - 1)))
   }
   return out
 }
 
-function deriveAccentSoft(accent: int, primaryInk: int): int {
-  return mix(accent, primaryInk, 4)
+function agentAccentsOf(theme: themeTheme.Theme): AgentAccent[] {
+  return [
+    { name: "red", color: theme.red_FOR_SUBAGENTS_ONLY },
+    { name: "blue", color: theme.blue_FOR_SUBAGENTS_ONLY },
+    { name: "green", color: theme.green_FOR_SUBAGENTS_ONLY },
+    { name: "yellow", color: theme.yellow_FOR_SUBAGENTS_ONLY },
+    { name: "purple", color: theme.purple_FOR_SUBAGENTS_ONLY },
+    { name: "orange", color: theme.orange_FOR_SUBAGENTS_ONLY },
+    { name: "pink", color: theme.pink_FOR_SUBAGENTS_ONLY },
+    { name: "cyan", color: theme.cyan_FOR_SUBAGENTS_ONLY }
+  ]
+}
+
+function isDarkThemeFamily(name: string): bool {
+  return name == "dark" || name == "true-black"
 }
 
 function resolveMercuryTokens(themeName: string, accent: int): Tokens {
+  const theme = themeTheme.getTheme(themeName, accent)
   const ground = mercuryPalette.groundFamilyFor(themeName)
+  const ivory = mercuryPalette.IVORY
+  const spectraBottom = mixAt(ground.NIGHT, mercuryPalette.OASIS, 0.25)
+  const accentSoft = accent == mercuryPalette.TERRA ? mercuryPalette.BELLY : deriveAccentSoft(accent, ivory)
   return {
     canvas: ground.NIGHT,
+    spectraGround: { top: ground.NIGHT, bottom: spectraBottom },
     surface0: ground.NIGHT_SOFT,
     surface1: ground.ASH,
     surface2: ground.ASH_RAISED,
     borderSubtle: mercuryPalette.DUNE_FAINT,
     borderStrong: mercuryPalette.DUNE,
-    textPrimary: mercuryPalette.IVORY,
+    textPrimary: ivory,
     textSecondary: mercuryPalette.SECOND,
     textMuted: mercuryPalette.FAINT,
-    textInstruction: mercuryPalette.FAINT,
+    textInstruction: deriveTextFloorInk(mercuryPalette.FAINT, ivory, spectraBottom, 4.5),
     textInverse: ground.NIGHT,
     accent,
-    accentSoft: accent == mercuryPalette.TERRA ? mercuryPalette.BELLY : deriveAccentSoft(accent, mercuryPalette.IVORY),
+    accentSoft,
+    focalRamp: deriveFocalRamp(accent, accentSoft, ivory),
     focus: accent,
     selection: mercuryPalette.DUNE,
+    selectionBand: deriveSelectionBand(accent, ground.NIGHT, ivory, mercuryPalette.FAINT),
     info: mercuryPalette.OASIS,
-    infoText: mercuryPalette.OASIS,
+    infoText: deriveTextFloorInk(mercuryPalette.OASIS, ivory, spectraBottom, 4.5),
     success: mercuryPalette.TEAL,
     warning: mercuryPalette.AMBER,
+    cardBrown: theme.cardBrown,
     failure: mercuryPalette.CRIMSON,
-    failureText: mercuryPalette.CRIMSON,
+    failureText: deriveTextFloorInk(mercuryPalette.CRIMSON, ivory, spectraBottom, 4.5),
     diffAddRow: mercuryPalette.DIFF_ADD_BG,
     diffAddWord: mercuryPalette.DIFF_ADD_WORD,
     diffRemoveRow: mercuryPalette.DIFF_DEL_BG,
-    diffRemoveWord: mercuryPalette.DIFF_DEL_WORD
+    diffRemoveWord: mercuryPalette.DIFF_DEL_WORD,
+    spectral: {
+      oasis: spectralRamp(mercuryPalette.OASIS, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0),
+      terra: spectralRamp(accent, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0),
+      dune: spectralRamp(mercuryPalette.DUNE, ground.NIGHT_SOFT, SPECTRAL_STOPS, 1.5),
+      amber: spectralRamp(mercuryPalette.AMBER, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0),
+      crimson: spectralRamp(mercuryPalette.CRIMSON, ground.NIGHT_SOFT, SPECTRAL_STOPS, 3.0)
+    },
+    agentAccents: agentAccentsOf(theme)
   }
 }

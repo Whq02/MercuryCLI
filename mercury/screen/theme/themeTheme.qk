@@ -1,0 +1,207 @@
+type Theme = {
+  autoAccept: int,
+  bashBorder: int,
+  brand: int,
+  brandShimmer: int,
+  systemSpinner: int,
+  systemSpinnerShimmer: int,
+  permission: int,
+  permissionShimmer: int,
+  info: int,
+  infoShimmer: int,
+  ide: int,
+  promptBorder: int,
+  promptBorderShimmer: int,
+  promptBorderResting: int,
+  text: int,
+  inverseText: int,
+  inactive: int,
+  inactiveShimmer: int,
+  subtle: int,
+  suggestion: int,
+  remember: int,
+  background: int,
+  success: int,
+  error: int,
+  warning: int,
+  merged: int,
+  warningShimmer: int,
+  cardBrown: int,
+  diffAdded: int,
+  diffRemoved: int,
+  diffAddedDimmed: int,
+  diffRemovedDimmed: int,
+  diffAddedWord: int,
+  diffRemovedWord: int,
+  red_FOR_SUBAGENTS_ONLY: int,
+  blue_FOR_SUBAGENTS_ONLY: int,
+  green_FOR_SUBAGENTS_ONLY: int,
+  yellow_FOR_SUBAGENTS_ONLY: int,
+  purple_FOR_SUBAGENTS_ONLY: int,
+  orange_FOR_SUBAGENTS_ONLY: int,
+  pink_FOR_SUBAGENTS_ONLY: int,
+  cyan_FOR_SUBAGENTS_ONLY: int,
+  professionalBlue: int,
+  chromeYellow: int,
+  userMessageBackground: int,
+  userMessageBackgroundHover: int,
+  messageActionsBackground: int,
+  selectionBg: int,
+  bashMessageBackgroundColor: int,
+  memoryBackgroundColor: int,
+  rate_limit_fill: int,
+  rate_limit_empty: int,
+  briefLabelYou: int,
+  briefLabelAssistant: int
+}
+
+const THEME_NAMES = ["dark", "true-black", "mono"]
+
+const THEME_SETTINGS = ["auto", "dark", "true-black", "mono"]
+
+const REACHABLE_THEME_SETTINGS = ["dark", "true-black", "mono"]
+
+const DARK: Theme = {
+  autoAccept: 0xDBA13D,
+  bashBorder: 0x3F7E96,
+  brand: 0xDD4444,
+  brandShimmer: 0xE38681,
+  systemSpinner: 0x3F7E96,
+  systemSpinnerShimmer: 0x85A8B2,
+  permission: 0xDD4444,
+  permissionShimmer: 0xE38681,
+  info: 0x3F7E96,
+  infoShimmer: 0x85A8B2,
+  ide: 0x3F7E96,
+  promptBorder: 0xDD4444,
+  promptBorderShimmer: 0xE38681,
+  promptBorderResting: 0x2F4B52,
+  text: 0xEDE8DD,
+  inverseText: 0x0D181B,
+  inactive: 0x71807B,
+  inactiveShimmer: 0xA3AAA2,
+  subtle: 0xA9B4AC,
+  suggestion: 0xDD4444,
+  remember: 0x3F7E96,
+  background: 0x3F7E96,
+  success: 0x3FBFA0,
+  error: 0xE8556A,
+  warning: 0xDBA13D,
+  merged: 0x3F7E96,
+  warningShimmer: 0xE2BD7D,
+  cardBrown: 0xC8A882,
+  diffAdded: 0x082620,
+  diffRemoved: 0x301014,
+  diffAddedDimmed: 0x0A201E,
+  diffRemovedDimmed: 0x201417,
+  diffAddedWord: 0x0E4036,
+  diffRemovedWord: 0x501A20,
+  red_FOR_SUBAGENTS_ONLY: 0xE76F6F,
+  blue_FOR_SUBAGENTS_ONLY: 0x6BA6EF,
+  green_FOR_SUBAGENTS_ONLY: 0x78C790,
+  yellow_FOR_SUBAGENTS_ONLY: 0xE5C76B,
+  purple_FOR_SUBAGENTS_ONLY: 0xB08DE8,
+  orange_FOR_SUBAGENTS_ONLY: 0xEB9B5A,
+  pink_FOR_SUBAGENTS_ONLY: 0xE985B7,
+  cyan_FOR_SUBAGENTS_ONLY: 0x63CAD1,
+  professionalBlue: 0x3F7E96,
+  chromeYellow: 0xDBA13D,
+  userMessageBackground: 0x1A2C31,
+  userMessageBackgroundHover: 0x233A40,
+  messageActionsBackground: 0x2F4B52,
+  selectionBg: 0x142327,
+  bashMessageBackgroundColor: 0x101D21,
+  memoryBackgroundColor: 0x142327,
+  rate_limit_fill: 0x3F7E96,
+  rate_limit_empty: 0x233A40,
+  briefLabelYou: 0xA9B4AC,
+  briefLabelAssistant: 0xDD4444
+}
+
+function themeLabel(setting: string): string {
+  return match (setting) {
+    "dark" => "Oasis dark",
+    "true-black" => "True Black",
+    "mono" => "Black and white",
+    _ => setting
+  }
+}
+
+function isMonochromeTheme(themeName: string): bool {
+  return themeName == "mono"
+}
+
+function lerpHex(from: int, to: int, t: float): int {
+  return mercuryTokens.mixAt(from, to, t)
+}
+
+function base(themeName: string): Theme {
+  if (themeName != "true-black") {
+    return DARK
+  }
+  return {
+    ...DARK,
+    inverseText: 0x000000,
+    userMessageBackground: 0x0E181B,
+    userMessageBackgroundHover: 0x132023,
+    messageActionsBackground: 0x1A292D,
+    selectionBg: 0x0B1315,
+    bashMessageBackgroundColor: 0x080F11,
+    memoryBackgroundColor: 0x0B1315,
+    rate_limit_empty: 0x132023,
+    diffAddedDimmed: 0x041512,
+    diffRemovedDimmed: 0x1A090B
+  }
+}
+
+function getTheme(themeName: string, accent: int): Theme {
+  const ivory = mercuryPalette.IVORY
+  const oasis = mercuryPalette.OASIS
+  const accentShimmer = lerpHex(accent, ivory, 0.4)
+  const companionShimmer = lerpHex(oasis, ivory, 0.4)
+  const ground = mercuryPalette.groundFamilyFor(themeName)
+  return {
+    ...base(themeName),
+    brand: accent,
+    suggestion: accent,
+    permission: accent,
+    promptBorder: accent,
+    briefLabelYou: accent,
+    briefLabelAssistant: accent,
+    brandShimmer: accentShimmer,
+    permissionShimmer: accentShimmer,
+    promptBorderShimmer: accentShimmer,
+    info: oasis,
+    infoShimmer: companionShimmer,
+    systemSpinner: oasis,
+    systemSpinnerShimmer: companionShimmer,
+    bashBorder: oasis,
+    remember: oasis,
+    rate_limit_fill: oasis,
+    ide: oasis,
+    merged: oasis,
+    background: oasis,
+    professionalBlue: oasis,
+    chromeYellow: oasis,
+    autoAccept: mercuryPalette.AMBER,
+    success: mercuryPalette.TEAL,
+    error: mercuryPalette.CRIMSON,
+    warning: mercuryPalette.AMBER,
+    warningShimmer: lerpHex(mercuryPalette.AMBER, ivory, 0.4),
+    text: ivory,
+    subtle: mercuryPalette.SAND,
+    inactive: mercuryPalette.FAINT,
+    inactiveShimmer: lerpHex(mercuryPalette.FAINT, ivory, 0.4),
+    selectionBg: ground.ASH,
+    userMessageBackground: ground.ASH_RAISED,
+    userMessageBackgroundHover: ground.DUNE_FAINT,
+    messageActionsBackground: ground.DUNE,
+    promptBorderResting: mercuryPalette.DUNE,
+    diffAdded: mercuryPalette.DIFF_ADD_BG,
+    diffRemoved: mercuryPalette.DIFF_DEL_BG,
+    diffAddedWord: mercuryPalette.DIFF_ADD_WORD,
+    diffRemovedWord: mercuryPalette.DIFF_DEL_WORD,
+    diffAddedDimmed: lerpHex(mercuryPalette.DIFF_ADD_BG, ground.NIGHT, 0.45),
+    diffRemovedDimmed: lerpHex(mercuryPalette.DIFF_DEL_BG, ground.NIGHT, 0.45)
+  }
+}

@@ -1,3 +1,7 @@
 function tokens(): mercuryTokens.Tokens {
   return mercuryTokens.resolveMercuryTokens("dark", mercuryPalette.TERRA)
 }
+
+function theme(): themeTheme.Theme {
+  return themeTheme.getTheme("dark", mercuryPalette.TERRA)
+}
