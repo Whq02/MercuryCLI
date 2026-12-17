@@ -1,0 +1,15 @@
+function ink(rgb: int): style.Style {
+  return { ...style.plain(), fg: { kind: "rgb", value: rgb } }
+}
+
+function paint(text: string, rgb: int): string {
+  return style.paint(text, ink(rgb))
+}
+
+function bold(text: string, rgb: int): string {
+  return style.paint(text, { ...ink(rgb), bold: true })
+}
+
+function ground(text: string, rgb: int): string {
+  return style.paint(text, { ...style.plain(), bg: { kind: "rgb", value: rgb } })
+}

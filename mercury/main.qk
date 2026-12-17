@@ -113,6 +113,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     starting, scheduling, at, fixed
   }
   if (command == "--help" || command == "-h") { return args.length == 1 ? help() : invalid() }
+  if (command == "screen") { return args.length == 1 ? FullscreenLayout.show() : invalid() }
   if (command == "acp") { return editor(args, request) }
   if (command == "chat") { return talk(args, true, request) }
   if (command == "local") { return talk(args, false, request) }

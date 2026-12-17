@@ -1,0 +1,11 @@
+type State = { cursor: int }
+
+failure NotYet { asked: string }
+
+function start(): State {
+  return { cursor: 0 }
+}
+
+function rows(state: AppStateStore.AppState, width: int, height: int): string[] fails NotYet {
+  fail NotYet { asked: `rows for ${state.model} at ${width}x${height}` }
+}

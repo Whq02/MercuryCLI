@@ -1,0 +1,33 @@
+const TERRA = 0xDD4444
+const IVORY = 0xEDE8DD
+const SECOND = 0xA9B4AC
+const FAINT = 0x71807B
+const TEAL = 0x3FBFA0
+const AMBER = 0xDBA13D
+const CRIMSON = 0xE8556A
+const CLAW = 0x7B3232
+const OASIS = 0x3F7E96
+const BELLY = 0xE58484
+const DUNE = 0x2F4B52
+const SAND = 0xA9B4AC
+
+const NIGHT = 0x0D181B
+const NIGHT_SOFT = 0x101D21
+const ASH = 0x142327
+const ASH_RAISED = 0x1A2C31
+const DUNE_FAINT = 0x233A40
+
+const DIFF_ADD_BG = 0x082620
+const DIFF_ADD_WORD = 0x0E4036
+const DIFF_DEL_BG = 0x301014
+const DIFF_DEL_WORD = 0x501A20
+
+type GroundFamily = { NIGHT: int, NIGHT_SOFT: int, ASH: int, ASH_RAISED: int, DUNE_FAINT: int, DUNE: int }
+
+const OASIS_GROUND: GroundFamily = { NIGHT: 0x0D181B, NIGHT_SOFT: 0x101D21, ASH: 0x142327, ASH_RAISED: 0x1A2C31, DUNE_FAINT: 0x233A40, DUNE: 0x2F4B52 }
+
+const TRUE_BLACK_GROUND: GroundFamily = { NIGHT: 0x000000, NIGHT_SOFT: 0x080F11, ASH: 0x0B1315, ASH_RAISED: 0x0E181B, DUNE_FAINT: 0x132023, DUNE: 0x1A292D }
+
+function groundFamilyFor(themeName: string): GroundFamily {
+  return themeName == "true-black" ? TRUE_BLACK_GROUND : OASIS_GROUND
+}

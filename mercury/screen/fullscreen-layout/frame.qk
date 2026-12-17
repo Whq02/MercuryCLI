@@ -1,0 +1,96 @@
+type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
+
+function notYet(part: string): string {
+  return color.paint(`${part} \u{b7} not yet`, useMercuryTokens.tokens().textMuted)
+}
+
+function cards(labels: string[], width: int): string[] {
+  let out: string[] = []
+  for (const label of labels) {
+    for (const row of RailPanel.rows("\u{b7}", label, "", width, [notYet("card")])) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function lanes(state: AppStateStore.AppState, width: int, height: int): string[] {
+  const drawn = HelmLanesRail.rows(state, width, height) catch {
+    return cards(["workbench", "next", "files", "phone"], width)
+  }
+  return drawn
+}
+
+function vitals(state: AppStateStore.AppState, width: int, height: int): string[] {
+  const drawn = HelmVitalsRail.rows(state, width, height) catch {
+    return cards(["usage", "health"], width)
+  }
+  return drawn
+}
+
+function transcript(state: AppStateStore.AppState, width: int, height: int): string[] {
+  const drawn = Messages.rows(state, width, height) catch {
+    return [notYet("conversation")]
+  }
+  return drawn
+}
+
+function facts(state: AppStateStore.AppState): composer.Facts {
+  return {
+    model: state.model,
+    effort: state.effort,
+    folder: state.folder,
+    branch: state.branch,
+    permissionMode: state.permissionMode,
+    busy: state.busy,
+    status: state.status,
+    now: state.now
+  }
+}
+
+function bottom(state: AppStateStore.AppState, columns: int, rows: int): composer.View {
+  const tok = useMercuryTokens.tokens()
+  const drawn = composer.view(state.composer, facts(state), columns, rows) catch {
+    const edge = color.ink(state.permissionMode == "default" ? tok.borderStrong : tok.accent)
+    const box = compositor.box([notYet("composer")], columns, 3, edge, 1)
+    return { rows: [...box, ""], row: 1, column: min(2, max(0, columns - 1)), overlay: [] }
+  }
+  return drawn
+}
+
+function centre(a: Args, width: int, height: int): string[] {
+  if (!a.cockpit) {
+    return compositor.block(transcript(a.state, width, height), width, height)
+  }
+  const inner = max(0, height - 2)
+  const drawn = transcript(a.state, max(1, width - 4), inner)
+  const padded = drawn.length < inner ? ["", ...drawn] : drawn
+  return compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1)
+}
+
+function fullscreenFrame(a: Args): compositor.Frame {
+  const band = MercuryFrame.rows(a.state, a.columns)
+  const below = bottom(a.state, a.columns, a.rows)
+  const foot = [...band, ...below.rows]
+  const height = max(0, a.rows - foot.length)
+  const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
+  const vitalsW = a.cockpit && a.plan.vitals ? a.plan.vitalsW : 0
+  let columns: string[][] = []
+  if (lanesW > 0) {
+    columns.push(compositor.block(lanes(a.state, lanesW, height), lanesW, height))
+  }
+  columns.push(centre(a, a.columns - lanesW - vitalsW, height))
+  if (vitalsW > 0) {
+    columns.push(compositor.block(vitals(a.state, vitalsW, height), vitalsW, height))
+  }
+  let rows = compositor.beside(columns)
+  const lifted = min(below.overlay.length, rows.length)
+  for (let i = 0; i < lifted; i += 1) {
+    rows[rows.length - lifted + i] = below.overlay[below.overlay.length - lifted + i]
+  }
+  for (const row of foot) {
+    rows.push(row)
+  }
+  const row = below.row < 0 ? -1 : height + band.length + below.row
+  return compositor.frame(rows, a.columns, a.rows, row, below.column)
+}

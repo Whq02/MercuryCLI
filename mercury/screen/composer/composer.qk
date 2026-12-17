@@ -1,0 +1,21 @@
+type Composer = { input: input.Input }
+
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, now: int }
+
+type View = { rows: string[], row: int, column: int, overlay: string[] }
+
+type Pressed = { composer: Composer, act: "edit" | "submit" | "close" | "interrupt" | "other", text: string }
+
+failure NotYet { asked: string }
+
+function create(): Composer {
+  return { input: input.create(history.create(1000)) }
+}
+
+function view(c: Composer, facts: Facts, width: int, height: int): View fails NotYet {
+  fail NotYet { asked: `view of ${c.input.text.length} bytes for ${facts.model} at ${width}x${height}` }
+}
+
+function press(c: Composer, key: keys.Key, width: int, now: int): Pressed fails NotYet {
+  fail NotYet { asked: `press ${key.name} on ${c.input.text.length} bytes at width ${width}, ${now}` }
+}

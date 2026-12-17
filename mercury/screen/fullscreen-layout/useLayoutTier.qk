@@ -1,0 +1,39 @@
+type Breakpoints = { frameQuotaMin: int, compactMax: int, cockpitMin: int, deckTwoColMin: int, fleetSideBySideMin: int, deckMinRows: int, cockpitMinRows: int }
+
+const LAYOUT_BREAKPOINTS: Breakpoints = { frameQuotaMin: 64, compactMax: 80, cockpitMin: 100, deckTwoColMin: 110, fleetSideBySideMin: 118, deckMinRows: 22, cockpitMinRows: 26 }
+
+const COCKPIT_EXIT_HYST_COLS = 3
+
+type ChromeMode = "inline" | "deck-strip" | "cockpit"
+
+type Latch = { cockpit: bool, bothRails: bool }
+
+type Chrome = { chrome: ChromeMode, isCompact: bool, zen: bool }
+
+type LayoutTier = { columns: int, rows: int, showFrameQuota: bool, numberOnlyGauges: bool, show7dGauge: bool, branchMax: int, deckTwoCol: bool, fleetSideBySide: bool }
+
+function start(): Latch {
+  return { cockpit: false, bothRails: false }
+}
+
+function latched(held: Latch, columns: int, rows: int): Latch {
+  const cockpit = rows >= LAYOUT_BREAKPOINTS.cockpitMinRows && columns >= LAYOUT_BREAKPOINTS.cockpitMin - (held.cockpit ? COCKPIT_EXIT_HYST_COLS : 0)
+  return { cockpit, bothRails: helmGeometry.bothRails(columns, held.bothRails) }
+}
+
+function layoutChromeLive(held: Latch): Chrome {
+  return { chrome: held.cockpit ? "cockpit" : "inline", isCompact: !held.cockpit, zen: false }
+}
+
+function layoutTier(columns: int, rows: int): LayoutTier {
+  return {
+    columns,
+    rows,
+    showFrameQuota: columns >= LAYOUT_BREAKPOINTS.frameQuotaMin,
+    numberOnlyGauges: columns < LAYOUT_BREAKPOINTS.compactMax,
+    show7dGauge: columns >= LAYOUT_BREAKPOINTS.cockpitMin,
+    branchMax: columns < LAYOUT_BREAKPOINTS.compactMax ? 8 : columns < LAYOUT_BREAKPOINTS.cockpitMin ? 16 : 28,
+    deckTwoCol: columns >= LAYOUT_BREAKPOINTS.deckTwoColMin,
+    fleetSideBySide: columns >= LAYOUT_BREAKPOINTS.fleetSideBySideMin
+  }
+}
