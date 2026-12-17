@@ -1,3 +1,5 @@
+const STEP = "main.main$step"
+
 function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
   if (!t.spawning) {
     return false
@@ -57,6 +59,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
+  functions.push(stepper(codes))
   for (let i = 0; i < functions.length; i += 1) {
     for (let k = 0; k < functions[i].ops.length; k += 1) {
       const word = functions[i].ops[k]
@@ -231,6 +234,31 @@ function settle(mut q: schema.Piece, words: int, below: int, handler: int) {
   ilist.read(q)
 }
 
+function stepper(codes: Map<string, int>): schema.Piece {
+  let q = lower.piece(STEP, 1, 2)
+  const top = ilist.label(q)
+  const done = ilist.label(q)
+  let stops: int[] = []
+  ilist.load(q, 0)
+  ilist.read(q)
+  ilist.save(q, 1)
+  ilist.jump(q, top)
+  for (const name of codes.keys()) {
+    stops.push(ilist.label(q))
+    ilist.here(q, stops[stops.length - 1])
+    ilist.load(q, 0)
+    ilist.call(q, name + "#", 1)
+    ilist.drop(q)
+    ilist.jump(q, done)
+  }
+  ilist.here(q, top)
+  route(q, stops, 0, stops.length - 1)
+  ilist.here(q, done)
+  ilist.number(q, 0)
+  ilist.finish(q)
+  return q
+}
+
 function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
   if (low == high) {
     ilist.jump(q, stops[low])
@@ -344,6 +372,10 @@ function driver(t: schema.Tree, b: schema.Table, codes: Map<string, int>, words:
   ilist.call(q, "rt_job.begin", 6)
   ilist.drop(q)
   jobemit.shapes(t, q)
+  ilist.heap(q)
+  ilist.func(q, STEP)
+  ilist.call(q, "rt_job.stepper", 2)
+  ilist.drop(q)
   ilist.jump(q, top)
   for (const name of codes.keys()) {
     stops.push(ilist.label(q))

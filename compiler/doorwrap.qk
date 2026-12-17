@@ -80,15 +80,25 @@ function wrap(t: schema.Tree, b: schema.Table, decl: int, symbol: string, body: 
   ilist.raise(p)
   ilist.here(p, success)
   ilist.finish(p)
+  const named = memory.named(t, b, decl)
   ilist.here(p, fresh)
+  if (named) {
+    hold(p, 1)
+  }
   invoke(p, body, failure)
+  if (named) {
+    hold(p, -1)
+  }
   seal(p, heap, 0)
   ilist.finish(p)
   ilist.here(p, failure)
+  if (named) {
+    hold(p, -1)
+  }
   seal(p, 1, 1)
   ilist.raise(p)
   ilist.here(p, direct)
-  if (memory.named(t, b, decl)) {
+  if (named) {
     const released = ilist.label(p)
     hold(p, 1)
     invoke(p, body, released)

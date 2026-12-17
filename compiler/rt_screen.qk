@@ -15,6 +15,8 @@ function line(h: int): int {
     store(state + 16, CHUNK)
     store(state + 24, rt_heap.alloc(h, CHUNK))
   }
+  while (rt_job.aside(h) && !held(state) && rt_os.waiting(h) == 0 && rt_job.step(h) != 0) {
+  }
   let start = load(state)
   let end = load(state + 8)
   let at = start
@@ -136,13 +138,16 @@ function capture(h: int, saved: int): int {
   return text
 }
 
-function ready(h: int): int {
-  const state = rt_screen.state(h)
+function held(state: int): bool {
   const data = load(state + 24)
   for (let at = load(state); at < load(state + 8); at += 1) {
     if (load8(data + at) == 10) {
-      return 1
+      return true
     }
   }
-  return rt_os.waiting(h)
+  return false
+}
+
+function ready(h: int): int {
+  return held(rt_screen.state(h)) ? 1 : rt_os.waiting(h)
 }

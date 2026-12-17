@@ -16,7 +16,8 @@ const INNER = 80
 const HOLD = 88
 const TOKENS = 96
 const ASIDE = 104
-const POOL = 112
+const STEPPER = 112
+const POOL = 120
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -317,6 +318,49 @@ function next(h: int): int {
   store(state + CURRENT, task)
   store(h + JOURNAL, load(load(task + GROUP)))
   return load(task + FRAME)
+}
+
+function stepper(h: int, address: int): int {
+  store(load(h + STATE) + STEPPER, address)
+  return 0
+}
+
+function aside(h: int): bool {
+  const state = load(h + STATE)
+  return state != 0 && load(state + ASIDE) != 0 && load(state + HOLD) == 0
+}
+
+function step(h: int): int {
+  if (!aside(h)) {
+    return 0
+  }
+  const state = load(h + STATE)
+  let before = 0
+  let task = load(state + HEAD)
+  while (task != 0 && load(load(task + GROUP) + APART) == 0) {
+    before = task
+    task = load(task + NEXT)
+  }
+  if (task == 0) {
+    return 0
+  }
+  const rest = load(task + NEXT)
+  if (before == 0) {
+    store(state + HEAD, rest)
+  } else {
+    store(before + NEXT, rest)
+  }
+  if (rest == 0) {
+    store(state + TAIL, before)
+  }
+  const current = load(state + CURRENT)
+  const journal = load(h + JOURNAL)
+  store(state + CURRENT, task)
+  store(h + JOURNAL, load(load(task + GROUP)))
+  invoke(load(state + STEPPER), load(task + FRAME))
+  store(state + CURRENT, current)
+  store(h + JOURNAL, journal)
+  return 1
 }
 
 function plan(h: int, prompt: int): int {
