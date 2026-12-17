@@ -5,11 +5,11 @@ type Launch = {
 
 function usage(): string {
   return [
-    "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--seat-models] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
-    "       quicksilver [--secrets DIR] [--ask] [--confine] [--seat-models] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
+    "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
+    "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
     "       quicksilver [--secrets DIR] login [NAME [--browser]]",
     "       quicksilver [--secrets DIR] logout NAME",
-    "       quicksilver [--seat-models] prompt [local WIRE] MODEL [SEAT]"
+    "       quicksilver prompt [local WIRE] MODEL [SEAT]"
   ].join("\n")
 }
 
@@ -66,11 +66,6 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (confining) {
     first += 1
   }
-  const choosing = first < argv.length && argv[first] == "--seat-models"
-  if (choosing) {
-    first += 1
-    crew.choose()
-  }
   const ruling = first < argv.length && argv[first] == "--rules"
   const book = first + 1
   if (ruling) {
@@ -104,7 +99,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   const args = scheduling ? words.slice(fixed ? 3 : starting ? 2 : 1, words.length) : words
   if (args.length == 0) { return invalid() }
   const command = args[0]
-  if (first > 0 && command != "chat" && command != "local" && command != "acp" && !(choosing && first == 1 && command == "prompt")) {
+  if (first > 0 && command != "chat" && command != "local" && command != "acp") {
     return invalid()
   }
   if (ruling) {
@@ -140,7 +135,6 @@ function help(): int uses screen {
   screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
   screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
   screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
-  screen.print("--seat-models lets the model give each crew seat it launches a model and an effort of its own, named as MODEL is here; without it every seat runs on the chat's model.")
   screen.print("--rules FILE: one rule per line: deny or grant, then read, write, shell or door, then a pattern (* matches any text). A grant makes an exception. Under --ask a command runs unasked only if the whole line and every simple command are granted. A door rule can only narrow what quick may use.")
   screen.print("Shell commands run without asking. --ask asks first: y runs one, a runs the rest of this chat. --allow-commands is the old spelling of the default.")
   screen.print("RECORD keeps the conversation for any later build: a turn cut off is not sent again, and one in flight under another build is reported interrupted.")

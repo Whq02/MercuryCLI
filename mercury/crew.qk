@@ -7,11 +7,10 @@ const INTERRUPTED = "interrupted"
 
 type Line = { from: string, to: string, kind: string, text: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Chosen = { target: route.Target, selector: string, effort: string, label: string }
+type Chosen = { target: route.Target, selector: string, effort: string, label: string, stepped: string }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string }
 
 let seats: Map<string, int> = new Map()
-let choosing = false
 let roster: helmLanesModelTypes.CrewSeat[] = []
 
 function kit(): dialog.Tool[] {
@@ -56,15 +55,7 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
 }
 
 function offer(request: dialog.Request): dialog.Request {
-  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST, chooses())) }
-}
-
-door function choose() {
-  choosing = true
-}
-
-door function chooses(): bool {
-  return choosing
+  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST)) }
 }
 
 function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
@@ -145,7 +136,7 @@ function act(name: string, given: json.Value, mut crew: Crew): string uses files
 }
 
 function named(given: json.Value): int {
-  if (given == null || given.kind != "map" || !chooses()) {
+  if (given == null || given.kind != "map") {
     return 0
   }
   return (given.map.has("model") ? 1 : 0) + (given.map.has("effort") ? 1 : 0)
@@ -153,14 +144,15 @@ function named(given: json.Value): int {
 
 function chosen(args: Map<string, json.Value>, crew: Crew): Chosen uses secrets fails tools.Refused {
   if (!args.has("model") && !args.has("effort")) {
-    return { target: crew.target, selector: crew.selector, effort: "", label: "" }
+    return { target: crew.target, selector: crew.selector, effort: "", label: "", stepped: "" }
   }
   const model = args.has("model") ? tools.field(args, "model") : crew.target.family == "local" ? localfamily.name(crew.target) : crew.selector
   try {
     const opened = callModelRouter.open(model, args.has("effort") ? tools.field(args, "effort") : "")
-    return { target: opened.target, selector: opened.selector, effort: opened.effort, label: opened.label }
+    const stepped = opened.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(opened.adjustedFrom, engineModel.renderModelName(opened.selector), opened.effort)
+    return { target: opened.target, selector: opened.selector, effort: opened.effort, label: opened.label, stepped }
   } catch (e: callModelRouter.Refused) {
-    fail tools.Refused { why: e.kind == "model" ? prompts.noModel(e.model) : e.kind == "effort" ? prompts.EFFORT : prompts.seatSignIn(e.model, e.login) }
+    fail tools.Refused { why: e.kind == "model" ? prompts.noModel(e.model) : e.kind == "effort" ? prompts.EFFORT : prompts.seatSignIn(engineModel.renderModelName(e.model), e.login) }
   }
 }
 
@@ -265,7 +257,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   }
   hold(name, begin(on, name, crew.allowed, start))
   chat.crewed(enrol(name, engineModel.renderModelName(on.selector), on.label))
-  return prompts.launched(name, made)
+  return prompts.launched(name, made, on.stepped)
 }
 
 function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen fails tools.Refused {
