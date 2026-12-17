@@ -1,0 +1,133 @@
+type Ask = { path: string, at: int }
+
+type Found = { path: string, at: int, shown: string }
+
+function answer(t: schema.Tree, ask: Ask): Found {
+  const nothing: Found = { path: "", at: -1, shown: "" }
+  let file = -1
+  for (let i = 0; i < t.files.length && i < t.starts.length; i += 1) {
+    if (t.files[i].path == ask.path) {
+      file = i
+    }
+  }
+  if (file < 0) {
+    return nothing
+  }
+  const text = t.files[file].text
+  let start = ask.at
+  if (start > text.length) {
+    start = text.length
+  }
+  while (start > 0 && word(text.charCodeAt(start - 1))) {
+    start -= 1
+  }
+  let end = start
+  while (end < text.length && word(text.charCodeAt(end))) {
+    end += 1
+  }
+  const site = t.starts[file] + start
+  let use = -1
+  let decl = -1
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if ((t.nodes[id].tok >> 3) == site) {
+      const ref = t.nodes[id].ref
+      if (use < 0 && ref >= 0 && ref < t.nodes.length && declares(t.nodes[ref].tag)) {
+        use = id
+      }
+      if (decl < 0 && declares(t.nodes[id].tag)) {
+        decl = id
+      }
+    }
+  }
+  const name = text.slice(start, end)
+  if (use < 0 && decl < 0 && end < text.length && text.charCodeAt(end) == 46 && t.spaces.has(name)) {
+    const space = t.spaces.get(name)
+    if (space != null) {
+      return { path: t.files[space].path, at: 0, shown: t.files[space].path }
+    }
+  }
+  let target = decl
+  if (use >= 0) {
+    target = t.nodes[use].ref
+  } else if (decl < 0) {
+    target = typed(t, file, text, start, name)
+  }
+  if (target < 0) {
+    return nothing
+  }
+  const home = syntax.unit(t, t.nodes[target].tok)
+  return { path: t.files[home].path, at: (t.nodes[target].tok >> 3) - t.starts[home], shown: shown(t, target, use) }
+}
+
+function word(c: int): bool {
+  return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
+}
+
+function declares(kind: int): bool {
+  return kind == tag.FN || kind == tag.PARAM || kind == tag.MUT_PARAM || kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.GLOBAL || kind == tag.MEMORY || kind == tag.FIELD || kind == tag.FOR_OF || kind == tag.TYPE_DECL
+}
+
+function shown(t: schema.Tree, target: int, use: int): string {
+  const node = t.nodes[target]
+  let ty = ""
+  if (node.ty > 0) {
+    ty = ": " + t.types[node.ty]
+  } else if (use >= 0 && t.nodes[use].ty > 0) {
+    ty = ": " + t.types[t.nodes[use].ty]
+  }
+  if (node.tag == tag.FN || node.tag == tag.TYPE_DECL) {
+    return heading(t, target)
+  }
+  if (node.tag == tag.CONST_DECL || node.tag == tag.GLOBAL) {
+    return "const " + node.text + ty
+  }
+  if (node.tag == tag.LET_DECL || node.tag == tag.MEMORY) {
+    return "let " + node.text + ty
+  }
+  if (node.tag == tag.MUT_PARAM) {
+    return "mut " + node.text + ty
+  }
+  return node.text + ty
+}
+
+function heading(t: schema.Tree, target: int): string {
+  const home = syntax.unit(t, t.nodes[target].tok)
+  const text = t.files[home].text
+  const at = (t.nodes[target].tok >> 3) - t.starts[home]
+  let first = at
+  while (first > 0 && text.charCodeAt(first - 1) != 10) {
+    first -= 1
+  }
+  let end = at
+  while (end < text.length && text.charCodeAt(end) != 10) {
+    end += 1
+  }
+  while (end > first && (text.charCodeAt(end - 1) == 32 || text.charCodeAt(end - 1) == 123 || text.charCodeAt(end - 1) == 13)) {
+    end -= 1
+  }
+  return text.slice(first, end)
+}
+
+function typed(t: schema.Tree, file: int, text: string, start: int, name: string): int {
+  let home = file
+  if (start > 1 && text.charCodeAt(start - 1) == 46) {
+    let from = start - 1
+    while (from > 0 && word(text.charCodeAt(from - 1))) {
+      from -= 1
+    }
+    const space = t.spaces.get(text.slice(from, start - 1))
+    home = -1
+    if (space != null) {
+      home = space
+    }
+  }
+  if (home < 0 || home >= t.starts.length) {
+    return -1
+  }
+  for (let id = 0; id < t.nodes.length; id += 1) {
+    if (t.nodes[id].tag == tag.TYPE_DECL && t.nodes[id].text == name && syntax.unit(t, t.nodes[id].tok) == home) {
+      return id
+    }
+  }
+  return -1
+}

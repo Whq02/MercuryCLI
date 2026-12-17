@@ -1,0 +1,16 @@
+function main(args: string[]): int uses files, screen, clock {
+  const runtime = files.catalog()
+  const target = targets.choose(files.target())
+  if (target == null) {
+    screen.error(`quickls: ${files.target()} is no target quick builds for`)
+    return 1
+  }
+  if (args.length == 0 || args.length == 1 && args[0] == "--stdio") {
+    return langserver.serve(runtime, target)
+  }
+  if (args.length == 2 && args[0] == "--check") {
+    return langserver.verdict(runtime, target, args[1])
+  }
+  screen.error("usage: quickls | quickls --check FILE.qk")
+  return 2
+}

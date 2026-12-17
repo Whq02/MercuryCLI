@@ -1,10 +1,15 @@
-type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[] }
+type Front = { program: schema.Program, error: string, lacks: string, claims: bool, meter: times.Meter, doors: string[], found?: probe.Found }
 
 type Outcome = { pieces: schema.Piece[], whole: bool, shared: int[], fresh: int[], claims: bool }
 
 const UNIT = 65536
 
 function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter): Front uses clock {
+  const plain: probe.Ask = { path: "", at: 0 }
+  return examine(t, check, counting, meter, plain)
+}
+
+function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, ask: probe.Ask): Front uses clock {
   let tree = t
   let timing = meter
   let b = bindings.empty()
@@ -21,7 +26,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   if (!tree.whole && (tree.error != "" || tree.generic || leads(tree))) {
     let again = t
     again.whole = true
-    return compile(again, check, counting, timing)
+    return examine(again, check, counting, timing, ask)
   }
   let program: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
   if (tree.error != "") {
@@ -39,7 +44,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   if (!tree.whole && b.error != "") {
     let again = t
     again.whole = true
-    return compile(again, check, counting, timing)
+    return examine(again, check, counting, timing, ask)
   }
   if (!tree.whole) {
     lower.place(tree, b)
@@ -77,7 +82,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
       if (o.whole) {
         let again = t
         again.whole = true
-        return compile(again, check, counting, timing)
+        return examine(again, check, counting, timing, ask)
       }
       next = last
       for (const piece of o.pieces) {
@@ -112,13 +117,13 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     let again = t
     again.changing = tree.changing
     again.waits = tree.waits
-    return compile(again, check, counting, timing)
+    return examine(again, check, counting, timing, ask)
   }
   const site = b.misfit < 0 ? -1 : floats.place(tree, b, b.misfit, b.wanted)
   if (site >= 0 && !t.floated.has(site)) {
     let again = t
     again.floated.set(site, tree.nodes[b.misfit].tok)
-    return compile(again, check, counting, timing)
+    return examine(again, check, counting, timing, ask)
   }
   if (b.error == "" && b.deferred < 0) {
     memory.check(tree, b)
@@ -136,7 +141,7 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
         again.inferred.set(site, held == null ? added : `${held} or ${added}`)
       }
     }
-    return compile(again, check, counting, timing)
+    return examine(again, check, counting, timing, ask)
   }
   if (b.error == "") {
     arenas.verify(tree, b)
@@ -158,6 +163,9 @@ function compile(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     times.mark(timing, "lower")
   }
   if (b.error != "" || check) {
+    if (ask.path != "") {
+      return { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [], found: probe.answer(tree, ask) }
+    }
     return { program: program, error: b.error, lacks: b.lacks, claims: b.claims, meter: timing, doors: [] }
   }
   program = reachable.program(tree, b, counting ? copies.mark(tree, lowered) : lowered)
