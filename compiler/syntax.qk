@@ -47,7 +47,7 @@ function name(mut t: schema.Tree): int {
   const at = t.cursor
   const word = (t.tokens[at] & 16777215)
   if (((t.tokens[at] >> 24) & 7) != tokenkind.ID || word >= lex.IF && word <= lex.FUNCTION) {
-    diag.bad(t, at, `write a name instead of ${seen(t)}`)
+    diag.bad(t, at, ((t.tokens[at] >> 24) & 7) == tokenkind.ID ? `rename ${text(t)}: it is a keyword` : `write a name instead of ${seen(t)}`)
     return take(t)
   }
   advance(t, 1)
