@@ -3,17 +3,98 @@ const OPENAI_MODEL_GROUP = "Mercury \u{2014} OpenAI models"
 const ANTHROPIC_ROWS = ["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5"]
 const OPENAI_ROWS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.6-cyber", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.2-pro"]
 
-type ModelOption = { value: string, label: string, group: string }
+const GPT_CONNECT_OPTION_VALUE = "__hermes_gpt_connect__"
+const ANTHROPIC_CONNECT_OPTION_VALUE = "__mercury_anthropic_connect__"
+const KEY_CONNECT_PREFIX = "__mercury_connect__:"
+const KEY_LANES = ["zai", "moonshot", "deepseek", "xai", "meta", "compat", "mistral", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+type CatalogueDoor = { family: string, total: int }
+
+type ModelOption = {
+  value: string,
+  label: string,
+  description: string,
+  descriptionForModel?: string,
+  group?: string,
+  unavailable?: string,
+  cataloguePending?: bool,
+  statedContextWindow?: int,
+  catalogueDoor?: CatalogueDoor,
+  liveUnknown?: bool
+}
 
 function getModelOptions(): ModelOption[] {
   let options: ModelOption[] = []
   for (const id of ANTHROPIC_ROWS) {
-    options.push({ value: id, label: engineModel.renderModelName(id), group: ANTHROPIC_MODEL_GROUP })
+    options.push({ value: id, label: engineModel.renderModelName(id), description: "", group: ANTHROPIC_MODEL_GROUP })
   }
   for (const id of OPENAI_ROWS) {
-    options.push({ value: id, label: engineModel.renderModelName(id), group: OPENAI_MODEL_GROUP })
+    options.push({ value: id, label: engineModel.renderModelName(id), description: "", group: OPENAI_MODEL_GROUP })
   }
   return options
+}
+
+function slug(text: string, longest: int): bool {
+  if (text.length == 0 || text.length > longest) {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function wrapped(value: string, tail: string): string | null {
+  if (!value.startsWith("__mercury_") || !value.endsWith(tail)) {
+    return null
+  }
+  const name = value.slice(10, value.length - tail.length)
+  return slug(name, name.length) ? name : null
+}
+
+function isSentinelValue(v: string): bool {
+  return v.startsWith("__") || v.includes(":")
+}
+
+function parseKeyConnectValue(value: string): string | null {
+  if (!value.startsWith(KEY_CONNECT_PREFIX)) {
+    return null
+  }
+  const provider = value.slice(KEY_CONNECT_PREFIX.length)
+  if (provider.startsWith("compat/") && slug(provider.slice(7), 32)) {
+    return provider
+  }
+  return KEY_LANES.includes(provider) ? provider : null
+}
+
+function signInFamilyOfRow(value: string): string | null {
+  if (value == GPT_CONNECT_OPTION_VALUE) {
+    return "openai"
+  }
+  const keyLane = parseKeyConnectValue(value)
+  if (keyLane != null) {
+    return keyLane == "compat" ? null : keyLane
+  }
+  return wrapped(value, "_connect__")
+}
+
+function isCatalogueDoorRow(value: string): bool {
+  return wrapped(value, "_expand__") != null
+}
+
+function isProviderActionRow(value: string): bool {
+  return value == GPT_CONNECT_OPTION_VALUE || value.startsWith(KEY_CONNECT_PREFIX) || wrapped(value, "_connect__") != null || isCatalogueDoorRow(value)
+}
+
+function namedByTheUser(id: string): bool {
+  return localCatalogue.isLocalModelId(id) || id.trim().toLowerCase().startsWith("compat/")
+}
+
+function optionNameOf(opt: ModelOption): string {
+  return namedByTheUser(opt.value) ? opt.label : liveModelName.deriveLiveModelName(opt.value, liveModelName.providerDisplayNameFromOption({ value: opt.value, label: opt.label, descriptionForModel: opt.descriptionForModel }))
 }
 
 function withContext1m(value: string): string {

@@ -1,6 +1,6 @@
 const MODEL_CONTEXT_WINDOW_DEFAULT = 200000
 
-type ContextSource = "static-pin" | "fallback"
+type ContextSource = "operator" | "suffix-1m" | "live-current" | "static-pin" | "capability" | "beta-header" | "fallback"
 
 type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool }
 
@@ -30,11 +30,81 @@ function modelIsNatively1M(model: string): bool {
   return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || family.includes("opus-4-7") || family.includes("opus-4-8")
 }
 
-function resolveContextWindow(model: string): ContextResolution {
+function modelNeeds1MHeader(model: string): bool {
+  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical == "claude-sonnet-4-5" || canonical == "claude-sonnet-4"
+}
+
+function withoutFirst1m(model: string): string {
+  const at = model.toLowerCase().indexOf("[1m]")
+  return at < 0 ? model : model.slice(0, at) + model.slice(at + 4)
+}
+
+function context1mNeedsUnsentHeader(model: string): bool {
+  return modelNeeds1MHeader(withoutFirst1m(model))
+}
+
+function modelSupports1M(model: string, disabled: bool): bool {
+  if (disabled || idSpaces.isCarrierShapedId(model)) {
+    return false
+  }
+  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("claude-sonnet-4") || canonical.includes("opus-4-6") || canonical.includes("fable-5")
+}
+
+function normalizeForEnginePins(model: string): string {
+  const lowered = model.trim().toLowerCase()
+  let out = ""
+  let inside = false
+  for (let i = 0; i < lowered.length; i += 1) {
+    if (!inside && lowered[i] == "[" && lowered.indexOf("]", i) >= 0) {
+      inside = true
+    } else if (inside && lowered[i] == "]") {
+      inside = false
+    } else if (!inside) {
+      out += lowered[i]
+    }
+  }
+  return out
+}
+
+function clamped(window: int, source: ContextSource, pinAwaitingLive: bool, disabled: bool): ContextResolution {
+  return { effectiveWindow: window > MODEL_CONTEXT_WINDOW_DEFAULT && disabled ? MODEL_CONTEXT_WINDOW_DEFAULT : window, source, pinAwaitingLive }
+}
+
+function enginePinnedWindow(model: string): int | null {
+  const id = normalizeForEnginePins(model)
+  if (bedrockPins.isBedrockModelId(id)) {
+    return bedrockPins.bedrockDisplayPin(id)?.contextWindow
+  }
+  return null
+}
+
+function resolveContextWindowWith(model: string, disabled: bool): ContextResolution {
+  if (has1mContext(model, disabled)) {
+    const unsuffixed = withoutFirst1m(model)
+    if (!idSpaces.isCarrierShapedId(model) && modelSupports1M(unsuffixed, disabled) && !context1mNeedsUnsentHeader(unsuffixed)) {
+      return { effectiveWindow: 1000000, source: "suffix-1m", pinAwaitingLive: false }
+    }
+    return resolveContextWindowWith(unsuffixed, disabled)
+  }
   if (modelIsNatively1M(model)) {
-    return { effectiveWindow: 1000000, source: "static-pin", pinAwaitingLive: false }
+    return clamped(1000000, "static-pin", false, disabled)
+  }
+  const gptPin = gptPins.gptDisplayPin(model)
+  const gptWindow = gptPin?.contextWindow
+  if (gptWindow != null) {
+    return clamped(gptWindow, "static-pin", true, disabled)
+  }
+  const pinned = enginePinnedWindow(model)
+  if (pinned != null) {
+    return clamped(pinned, "static-pin", false, disabled)
   }
   return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false }
+}
+
+function resolveContextWindow(model: string): ContextResolution {
+  return resolveContextWindowWith(model, false)
 }
 
 const MAX_OUTPUT_TOKENS_DEFAULT = 32000

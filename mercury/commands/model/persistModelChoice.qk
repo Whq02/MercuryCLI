@@ -1,0 +1,55 @@
+const NOT_SAVED = " \u{b7} not saved as your default \u{2014} try again"
+
+type ModelChoiceOutcome = "saved" | "session" | "overridden" | "refused" | "cleared" | "unchanged"
+
+type PersistedModelChoice = { outcome: ModelChoiceOutcome, sentence: string, replacedDefault: string | null, previous: string | null, wrote: bool }
+
+type PersistedEffortChoice = { outcome: "saved" | "refused", sentence: string }
+
+function persistEffortChoice(level: string): PersistedEffortChoice uses files, shell {
+  if (settings.updateSettingsForSource("engine", "effort", { kind: "string", string: level }) != "") {
+    return { outcome: "refused", sentence: NOT_SAVED }
+  }
+  return { outcome: "saved", sentence: " \u{b7} saved as your default for future sessions" }
+}
+
+function written(setting: string | null): bool uses files, shell {
+  return settings.updateSettingsForSource("engine", "model", setting == null ? null : { kind: "string", string: setting }) == ""
+}
+
+function persistModelChoice(setting: string | null): PersistedModelChoice uses files, shell {
+  const stored = settings.text("engine", "model")
+  const saved: string | null = stored == "" ? null : stored
+  let previousDefault: string | null = null
+  if (saved != null) {
+    previousDefault = engineModel.parseUserSpecifiedModel(saved)
+  }
+  let nextDefault: string | null = null
+  if (setting != null) {
+    nextDefault = engineModel.parseUserSpecifiedModel(setting)
+  }
+  let replacedDefault: string | null = null
+  if (previousDefault != null && previousDefault != nextDefault) {
+    replacedDefault = previousDefault
+  }
+  const wrote = saved != setting
+  if (wrote && !written(setting)) {
+    return { outcome: "refused", sentence: NOT_SAVED, replacedDefault: null, previous: saved, wrote: false }
+  }
+  if (setting == null) {
+    return saved == null
+      ? { outcome: "unchanged", sentence: "", replacedDefault: null, previous: saved, wrote }
+      : { outcome: "cleared", sentence: " \u{b7} your saved default model is cleared, new sessions start on the family default", replacedDefault: null, previous: saved, wrote }
+  }
+  const env = shell.env("MERCURY_MODEL")
+  if (env != null && env != "" && env != setting) {
+    return { outcome: "overridden", sentence: ` \u{b7} saved as your default, but MERCURY_MODEL=${env} overrides it at boot`, replacedDefault, previous: saved, wrote }
+  }
+  return { outcome: "saved", sentence: " \u{b7} saved as your default", replacedDefault, previous: saved, wrote }
+}
+
+function restoreModelChoice(choice: PersistedModelChoice) uses files, shell {
+  if (choice.wrote) {
+    written(choice.previous)
+  }
+}

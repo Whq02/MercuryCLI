@@ -1,0 +1,23 @@
+const MODEL_GROUP_FAMILIES: string[][] = [
+  ["Mercury \u{2014} Anthropic models", "anthropic"],
+  ["Mercury \u{2014} OpenAI models", "openai"],
+  ["Mercury \u{2014} local models", "local"]
+]
+
+function familyOfModelGroup(group: string): string | null {
+  for (const row of MODEL_GROUP_FAMILIES) {
+    if (row[0] == group) {
+      return row[1]
+    }
+  }
+  return null
+}
+
+function groupOfFamily(family: string): string | null {
+  for (const row of MODEL_GROUP_FAMILIES) {
+    if (row[1] == family) {
+      return row[0]
+    }
+  }
+  return null
+}

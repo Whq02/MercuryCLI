@@ -22,8 +22,18 @@ function transitionCapabilityEpoch(to: string | null, imagesSupported: bool, win
 
 function windowSourceOf(source: factsCapabilities.ContextSource): modelTransition.TransitionWindowSource {
   switch (source) {
+    case "operator":
+      return "operator"
+    case "suffix-1m":
+      return "suffix-1m"
+    case "live-current":
+      return "live-current"
     case "static-pin":
       return "static-pin"
+    case "capability":
+      return "capability"
+    case "beta-header":
+      return "beta-header"
     case "fallback":
       return "fallback"
   }

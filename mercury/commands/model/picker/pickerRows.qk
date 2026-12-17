@@ -1,0 +1,154 @@
+failure NotYet { asked: string }
+
+function fmtCtx(windowSize: int, local: bool): string {
+  if (windowSize == 0) {
+    return ""
+  }
+  return `${modelPickerChoice.fmtCtx(windowSize, local)} ctx`
+}
+
+function resolveCurrentRowId(models: modelPickerChoice.ModelChoice[], served: string, no1m: bool): string {
+  if (models.some(m => m.id == served)) {
+    return served
+  }
+  const local = localCatalogue.localRecordFor(served)
+  if (local != null) {
+    const id = localCatalogue.localModelIdOf(local, localDiscovery.cachedLocalModels())
+    if (models.some(m => m.id == id)) {
+      return id
+    }
+  }
+  const target = modelOptions.stripContext1m(engineModel.parseUserSpecifiedModel(served))
+  const rows = models.filter(m => !(m.gated ?? false) && !(m.pending ?? false) && !(m.action ?? false))
+  for (const exact of [true, false]) {
+    for (const m of rows) {
+      const resolved = engineModel.parseUserSpecifiedModel(m.id)
+      if (modelOptions.stripContext1m(resolved) != target) {
+        continue
+      }
+      if (exact && factsCapabilities.has1mContext(resolved, no1m) != factsCapabilities.has1mContext(served, no1m)) {
+        continue
+      }
+      return m.id
+    }
+  }
+  return served
+}
+
+function gate(opt: modelOptions.ModelOption, row: modelPickerChoice.ModelChoice): modelPickerChoice.ModelChoice {
+  const why = opt.unavailable
+  if (why == null) {
+    return row
+  }
+  return (opt.cataloguePending ?? false) ? { ...row, pending: true, gatedReason: why } : { ...row, gated: true, gatedReason: why }
+}
+
+function windowOf(model: string, no1m: bool): int {
+  return factsCapabilities.resolveContextWindowWith(model, no1m).effectiveWindow
+}
+
+function modelChoiceOf(opt: modelOptions.ModelOption, no1m: bool): modelPickerChoice.ModelChoice {
+  const group = opt.group ?? modelOptions.ANTHROPIC_MODEL_GROUP
+  if (modelOptions.isProviderActionRow(opt.value)) {
+    const door = opt.catalogueDoor
+    const action: modelPickerChoice.ModelChoice = { id: opt.value, name: opt.label, tag: opt.description, ctx: "", group, action: true }
+    return door == null ? action : { ...action, expand: { group, family: door.family, total: door.total } }
+  }
+  const displayName = modelOptions.optionNameOf(opt)
+  if (opt.unavailable != null && gptPins.parseGptModelId(opt.value) != null) {
+    return gate(opt, { id: opt.value, name: displayName, tag: opt.description, ctx: "", group })
+  }
+  const stated = opt.statedContextWindow
+  if ((opt.liveUnknown ?? false) || stated != null || idSpaces.qualifiedIdSpaceOf(opt.value)?.qualifiedPrefix != null) {
+    return gate(opt, { id: opt.value, name: displayName, tag: opt.description, ctx: stated == null ? "" : fmtCtx(stated, localCatalogue.isLocalModelId(opt.value)), group })
+  }
+  const v = opt.value
+  const pairs = modelOptions.focusedOptionSupports1m(v)
+  const shown = pairs && !factsCapabilities.has1mContext(v, no1m) ? modelOptions.withContext1m(v) : v
+  const windowProbe = factsCapabilities.has1mContext(shown, no1m)
+    ? modelOptions.withContext1m(engineModel.parseUserSpecifiedModel(modelOptions.stripContext1m(shown)))
+    : engineModel.parseUserSpecifiedModel(shown)
+  let row: modelPickerChoice.ModelChoice = { id: opt.value, name: displayName, tag: opt.description, ctx: fmtCtx(windowOf(windowProbe, no1m), false), group }
+  if (pairs) {
+    const pairBase = engineModel.parseUserSpecifiedModel(modelOptions.stripContext1m(v))
+    row.ctxBase = fmtCtx(windowOf(pairBase, no1m), false)
+    row.ctx1m = fmtCtx(windowOf(modelOptions.withContext1m(pairBase), no1m), false)
+  }
+  return gate(opt, row)
+}
+
+function expandRowsOf(group: string): modelPickerChoice.ModelChoice[] fails NotYet {
+  fail NotYet { asked: `the whole catalogue behind ${modelPickerGroups.providerNameOfGroup(group)}'s door row` }
+}
+
+function pickLabelOf(options: modelOptions.ModelOption[], id: string): string {
+  const opt = options.find(o => o.value == id)
+  if (opt != null) {
+    return modelOptions.isProviderActionRow(opt.value) ? opt.label : modelOptions.optionNameOf(opt)
+  }
+  return id
+}
+
+function slotSwitchOf(group: string): string | null fails NotYet {
+  if (group != modelOptions.ANTHROPIC_MODEL_GROUP && group != modelOptions.OPENAI_MODEL_GROUP) {
+    return null
+  }
+  fail NotYet { asked: "the switch between two signed-in accounts of one provider" }
+}
+
+function seatGroupOf(models: modelPickerChoice.ModelChoice[], currentRowId: string): string | null {
+  const own = models.find(model => model.id == currentRowId)
+  if (own != null) {
+    return own.group
+  }
+  const family = modelTransition.providerFamilyOfSetting(currentRowId)
+  return family == "unrecognised" ? null : pickerHeadings.groupOfFamily(family)
+}
+
+function recentOf(ledger: Map<string, modelUseLedger.ModelUseRecord>): Map<string, int> {
+  let recentAt: Map<string, int> = new Map()
+  for (const [family, record] of ledger) {
+    const group = pickerHeadings.groupOfFamily(family)
+    if (group != null) {
+      recentAt.set(group, record.at)
+    }
+  }
+  return recentAt
+}
+
+function orderedModelChoices(models: modelPickerChoice.ModelChoice[], currentRowId: string, ledger: Map<string, modelUseLedger.ModelUseRecord>): modelPickerChoice.ModelChoice[] {
+  return liveModelName.normalizePickerRows(modelPickerGroups.orderPickerRows(models, { top: seatGroupOf(models, currentRowId), recentAt: recentOf(ledger) }), id => modelOptions.namedByTheUser(id))
+}
+
+function noteModelUse(setting: string, door: string | null, now: int) uses files, shell {
+  const family = modelTransition.providerFamilyOfSetting(setting)
+  if (family == "unrecognised") {
+    return
+  }
+  modelUseLedger.recordModelUse(family, setting, door, now)
+}
+
+function modelChoiceRowOf(options: modelOptions.ModelOption[], id: string): modelOptions.ModelOption | null {
+  const wanted = engineModel.normalizeModelStringForAPI(engineModel.parseUserSpecifiedModel(id)).toLowerCase()
+  return options.find(option => !option.value.startsWith("__") && !modelOptions.isProviderActionRow(option.value) && engineModel.normalizeModelStringForAPI(engineModel.parseUserSpecifiedModel(option.value)).toLowerCase() == wanted)
+}
+
+function modelChoiceLabel(id: string): string {
+  const options = modelOptions.getModelOptions()
+  const direct = pickLabelOf(options, id)
+  if (direct != id) {
+    return direct
+  }
+  return modelChoiceRowOf(options, id)?.label ?? engineModel.renderModelName(id)
+}
+
+function modelChoiceRow(id: string): string {
+  if (id == "") {
+    return id
+  }
+  const options = modelOptions.getModelOptions()
+  if (options.some(option => option.value == id)) {
+    return id
+  }
+  return modelChoiceRowOf(options, id)?.value ?? id
+}
