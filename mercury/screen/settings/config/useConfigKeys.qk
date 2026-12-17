@@ -30,6 +30,11 @@ function useConfigKeys(mut s: Config.ConfigState, key: keys.Key, shown: configIt
     }
     return
   }
+  const wheel = key.mouse?.action
+  if (wheel == "wheelup" || wheel == "wheeldown") {
+    useConfigList.moveTo(s, shown, s.selected + (wheel == "wheelup" ? -1 : 1), geometry)
+    return
+  }
   const paged = popupList.usePopupListPaging(key, s.selected, shown.length, useConfigList.windowFor(s, shown, s.selected, geometry))
   if (paged != null) {
     useConfigList.moveTo(s, shown, paged, geometry)

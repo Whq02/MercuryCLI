@@ -36,11 +36,12 @@ function subMenuKeys(mut s: Config.ConfigState, key: keys.Key, themeSetting: str
     s.subMenu = ""
     return ""
   }
-  if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+  const wheel = key.mouse?.action
+  if (key.name == "up" || wheel == "wheelup" || (key.name == "text" && key.ctrl && key.text == "p")) {
     s.subCursor = max(0, focused - 1)
     return ""
   }
-  if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+  if (key.name == "down" || wheel == "wheeldown" || (key.name == "text" && key.ctrl && key.text == "n")) {
     s.subCursor = min(options.length - 1, focused + 1)
     return ""
   }
