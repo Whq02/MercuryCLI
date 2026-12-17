@@ -204,7 +204,7 @@ function replied(crew: Crew, usage: dialog.Usage) {
 door function spent(name: string, input: int, output: int): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], tokens: input + output, input, output, spent: roster[i].spent + input + output, streamed: 0 }
+      roster[i] = { ...roster[i], tokens: input + output, input: roster[i].input + input, output: roster[i].output + output, spent: roster[i].spent + input + output, streamed: 0 }
     }
   }
   return roster

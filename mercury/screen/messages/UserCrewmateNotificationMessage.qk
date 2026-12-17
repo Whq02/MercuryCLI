@@ -1,0 +1,19 @@
+function statusColor(tok: mercuryTokens.Tokens, status: string): int {
+  switch (status) {
+    case "completed":
+      return tok.success
+    case "failed":
+      return tok.failure
+    case "killed":
+      return tok.warning
+  }
+  return tok.accent
+}
+
+function UserCrewmateNotificationMessage(tok: mercuryTokens.Tokens, zone: localtime.Zone, block: noticeRows.TaskNotice, completedAt: int | null, deliveredAt: int | null, expanded: bool, width: int): string[] {
+  const column = TranscriptNameplate.clockColumnOf(zone, { at: completedAt, agent: false, queued: false })
+  const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
+  const late = completedAt != null && deliveredAt != null && deliveredAt - completedAt >= noticeRows.ROW_SECOND_CLOCK_GAP_MS
+  const deliveredClock: string | null = late ? TranscriptNameplate.formatClock(zone, deliveredAt) : null
+  return UserNoticeMessage.UserNoticeMessage(clock, block, deliveredClock, expanded, [{ text: block.plate, color: null }], statusColor(tok, block.status), width)
+}

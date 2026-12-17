@@ -2,7 +2,7 @@ const ELAPSED_VISIBLE_MS = 10000
 const INLINE_SUMMARY_MAX_CELLS = 32
 const HEAD_RESERVATION_CELLS = 38
 
-type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int }
+type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string }
 
 function settledVerb(name: string, input: json.Value, result: string, displayName: string): string {
   if (name == "replace") {
@@ -52,7 +52,8 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const summary = showCompactMeta ? toolViewsRegistry.summarizeToolResult(call.name, output) : ""
   const summaryWidth = wrap.width(summary)
   const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
-  const tailText = editMeta + (showInlineSummary ? ThemedText.dimColor(` ${summary}`) : "")
+  const tag = toolViewsRegistry.renderToolUseTag(call.name, input, use.sessionModel)
+  const tailText = editMeta + (showInlineSummary ? ThemedText.dimColor(` ${summary}`) : "") + (tag == "" ? "" : ` ${tag}`)
   const room = max(1, width - wrap.width(lead) - wrap.width(plate) - wrap.width(tailText))
   let rows: string[] = []
   if (verbose && target.includes("\n")) {
@@ -76,7 +77,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       rows.push(`  ${row}`)
     }
   } else if (use.running) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor("Running\u{2026}"), max(1, width - 2), 1)) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(call.name == "launch" ? toolViewsCrewmate.INITIALIZING_WORDS : "Running\u{2026}"), max(1, width - 2), 1)) {
       rows.push(`  ${row}`)
     }
   }

@@ -4,7 +4,7 @@ function hunksOf(input: json.Value): structuredDiffFallback.Hunk[] {
   return StructuredDiffList.ofPatch(patch.make("", "", before, after, 3))
 }
 
-function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: string, verbose: bool, width: int): string[] {
+function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: string, verbose: bool, isTranscriptMode: bool, width: int): string[] {
   if (call.kind != "call") {
     return []
   }
@@ -13,6 +13,8 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
     return []
   }
   switch (call.name) {
+    case "launch":
+      return toolViewsCrewmate.renderToolResultMessage(theme, input, isTranscriptMode, width)
     case "shell":
       return BashToolResultMessage.BashToolResultMessage(BashToolResultMessage.parse(result), verbose, tok, width)
     case "replace":

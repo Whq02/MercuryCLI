@@ -1,0 +1,47 @@
+const SEAT_SIDE_JOIN = " \u{b7} "
+const SEAT_PLATE_COLUMNS = 24
+const SEAT_SIDE_FLOOR = 12
+const SEAT_STARTING_WORDS = "initialising\u{2026}"
+
+type SeatSide = { counts: string[], words: string, after: string[] }
+
+function seatSideOf(facts: crewFacts.CrewmateFacts, nowMs: int): SeatSide {
+  if (facts.running) {
+    let counts: string[] = []
+    const context = crewFacts.crewTokensLabel(facts)
+    if (context != null) {
+      counts.push(context)
+    }
+    const flow = crewFacts.crewTokensBreakdown(facts)
+    if (flow != null) {
+      counts.push(flow)
+    }
+    return { counts, words: crewFacts.crewPhaseWords(facts) ?? (counts.length == 0 ? SEAT_STARTING_WORDS : ""), after: [] }
+  }
+  const context = crewFacts.crewTokensLabel(facts)
+  return { counts: [], words: crewFacts.crewTimeWords(facts, nowMs), after: context == null ? [] : [context] }
+}
+
+function joined(side: SeatSide, counts: string[], after: string[]): string {
+  return [...counts, side.words, ...after].filter(part => part != "").join(SEAT_SIDE_JOIN)
+}
+
+function fitSeatSide(side: SeatSide, room: int): string | null {
+  let fullest: string[] = []
+  for (let dropped = 0; dropped < side.after.length; dropped += 1) {
+    fullest.push(joined(side, side.counts, side.after.slice(0, side.after.length - dropped)))
+  }
+  for (let dropped = 0; dropped <= side.counts.length; dropped += 1) {
+    fullest.push(joined(side, side.counts.slice(0, side.counts.length - dropped), []))
+  }
+  fullest = fullest.filter(candidate => candidate != "")
+  for (const candidate of fullest) {
+    if (wrap.width(candidate) <= room) {
+      return candidate
+    }
+  }
+  if (fullest.length == 0 || room < SEAT_SIDE_FLOOR) {
+    return null
+  }
+  return glyphs.truncateToWidth(fullest[fullest.length - 1], room)
+}

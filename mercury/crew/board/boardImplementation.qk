@@ -96,11 +96,11 @@ function owns(key: string, id: string): bool {
   return key == id || key.startsWith(`${id}-`)
 }
 
-function detailOf(entries: boardChat.ChatRow[], width: int, nameWidth: int, timeWidth: int, minutes: Map<string, int>, tokens: mercuryTokens.Tokens): string[] {
+function detailOf(entries: boardChat.ChatRow[], width: int, nameWidth: int, timeWidth: int, tokens: mercuryTokens.Tokens): string[] {
   let out: string[] = []
   for (const entry of entries) {
     const indent = entry.reply ? "      " : "  "
-    for (const drawn of row(entry, false, false, width, nameWidth, timeWidth, (minutes.get(stamp(entry.at).slice(0, 16)) ?? 0) > 1, tokens)) {
+    for (const drawn of row(entry, false, false, width, nameWidth, timeWidth, entry.crowded, tokens)) {
       out.push(drawn.text)
     }
     for (const text of bodyLines(entry.text, max(1, width - indent.length))) {
@@ -114,16 +114,11 @@ function view(all: boardChat.ChatRow[], state: State, width: int, height: int, t
   const thread = state.thread
   const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
   const index = indexOf(entries, state)
-  let nameWidth = 2
-  let minutes: Map<string, int> = new Map()
+  let nameWidth = wrap.width(`[${crew.LEAD}]`)
+  let timeWidth = 5
   for (const entry of all) {
     nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
-    const minute = stamp(entry.at).slice(0, 16)
-    minutes.set(minute, (minutes.get(minute) ?? 0) + 1)
-  }
-  let timeWidth = 5
-  for (const count of minutes.values()) {
-    if (count > 1) {
+    if (entry.crowded) {
       timeWidth = 8
     }
   }
@@ -135,7 +130,7 @@ function view(all: boardChat.ChatRow[], state: State, width: int, height: int, t
       if (i > 0 && entries[i - 1].thread != entries[i].thread) {
         timeline.push({ key: `gap-${entries[i].id}`, text: "" })
       }
-      for (const drawn of row(entries[i], i == index, true, width, nameWidth, timeWidth, (minutes.get(stamp(entries[i].at).slice(0, 16)) ?? 0) > 1, tokens)) {
+      for (const drawn of row(entries[i], i == index, true, width, nameWidth, timeWidth, entries[i].crowded, tokens)) {
         timeline.push(drawn)
       }
     }
@@ -166,7 +161,7 @@ function view(all: boardChat.ChatRow[], state: State, width: int, height: int, t
     }
     body = timeline.slice(from, from + room).map(drawn => drawn.text)
   } else {
-    const detailLines = detailOf(entries, width, nameWidth, timeWidth, minutes, tokens)
+    const detailLines = detailOf(entries, width, nameWidth, timeWidth, tokens)
     const detailStart = min(state.scroll, max(0, detailLines.length - room))
     body = detailLines.slice(detailStart, detailStart + room)
   }
@@ -197,15 +192,12 @@ function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width:
     return false
   }
   if (thread != null) {
-    let nameWidth = 2
-    let minutes: Map<string, int> = new Map()
+    let nameWidth = wrap.width(`[${crew.LEAD}]`)
     for (const entry of all) {
       nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
-      const minute = stamp(entry.at).slice(0, 16)
-      minutes.set(minute, (minutes.get(minute) ?? 0) + 1)
     }
     const room = max(1, height - 2)
-    const end = max(0, detailOf(entries, width, nameWidth, 8, minutes, tokens).length - room)
+    const end = max(0, detailOf(entries, width, nameWidth, 8, tokens).length - room)
     const offset = min(state.scroll, end)
     const step = wheel == "wheelup" || wheel == "wheeldown" ? composerFloor.WHEEL_STEP_ROWS : 1
     if (up) {

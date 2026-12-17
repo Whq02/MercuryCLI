@@ -1,0 +1,43 @@
+const LAUNCHED_WORDS = "Crewmate launched in the background"
+const INITIALIZING_WORDS = "Initializing crewmate\u{2026}"
+
+function ExpandHint(parens: bool): string {
+  return KeyboardShortcutHint.KeyboardShortcutHint("ctrl+o", "expand", parens)
+}
+
+function CrewmatePromptDisplay(theme: themeTheme.Theme, prompt: string, width: int): string[] {
+  let rows = [style.paint("Prompt:", { ...style.plain(), bold: true })]
+  for (const row of messagesMarkdown.Markdown(theme, prompt, "", theme.text, max(1, width - 2))) {
+    rows.push(`  ${row}`)
+  }
+  return rows
+}
+
+function renderToolUseMessage(input: json.Value): string {
+  const description = toolViewsRegistry.field(input, "description")
+  return wrap.plain(description == "" ? toolViewsRegistry.field(input, "name") : description)
+}
+
+function renderToolUseTag(input: json.Value, sessionModel: string): string {
+  const model = toolViewsRegistry.field(input, "model")
+  if (model == "" || model == sessionModel) {
+    return ""
+  }
+  return ThemedText.dimColor(engineModel.renderModelName(model.slice(model.lastIndexOf("/") + 1)))
+}
+
+function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, isTranscriptMode: bool, width: int): string[] {
+  const prompt = toolViewsRegistry.field(input, "task")
+  let rows = MessageResponse.MessageResponse(LAUNCHED_WORDS, width, 1)
+  if (prompt == "") {
+    return rows
+  }
+  if (!isTranscriptMode) {
+    rows.push(ExpandHint(false))
+    return rows
+  }
+  for (const row of MessageResponse.MessageResponse(CrewmatePromptDisplay(theme, prompt, max(1, width - 4)).join("\n"), width, 0)) {
+    rows.push(row)
+  }
+  return rows
+}

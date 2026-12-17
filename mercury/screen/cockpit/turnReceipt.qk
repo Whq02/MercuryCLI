@@ -95,12 +95,18 @@ function countToolUse(mut c: TurnReceiptCounts, name: string) {
       c.searches += 1
     case "shell":
       c.commands += 1
-    case "write", "replace":
+    case "write", "replace", "launch":
       return
-    case "launch":
-      c.agents += 1
     default:
       c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
+  }
+}
+
+function countDelegatedResult(mut c: TurnReceiptCounts, name: string, failed: bool) {
+  if (failed) {
+    c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
+  } else {
+    c.agents += 1
   }
 }
 

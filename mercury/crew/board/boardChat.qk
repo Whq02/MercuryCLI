@@ -1,4 +1,4 @@
-type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool }
+type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool, crowded: bool }
 
 function parkedWords(event: string): string {
   return `parked \u{b7} waiting on ${event}`
@@ -11,6 +11,12 @@ function chatSeatSlot(seats: string[], agent: string): int | null {
 }
 
 function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string, string>): ChatRow[] {
+  let minutes: Map<string, int> = new Map()
+  for (const line of lines) {
+    if (line.kind != "") {
+      minutes.set(minuteOf(line.at), (minutes.get(minuteOf(line.at)) ?? 0) + 1)
+    }
+  }
   let rows: ChatRow[] = []
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]
@@ -23,10 +29,14 @@ function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string,
       id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, name),
       kind: line.via == crew.VIA_REPLY ? "notice" : line.via == crew.VIA_MESSAGE ? "message" : line.kind,
       text: line.via == crew.VIA_REPLY ? noticeRows.crewmateSummary(descriptions.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) : said,
-      thread: `${i}`, reply: false, traffic: line.via != ""
+      thread: `${i}`, reply: false, traffic: line.via != "", crowded: (minutes.get(minuteOf(line.at)) ?? 0) > 1
     })
   }
   return rows.sorted((a, b) => a.at - b.at)
+}
+
+function minuteOf(at: int): string {
+  return (dates.format(at) ?? "").slice(0, 16)
 }
 
 function chatNameColor(name: string, tokens: mercuryTokens.Tokens, slot: int | null): int {

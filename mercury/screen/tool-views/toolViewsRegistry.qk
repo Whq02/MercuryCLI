@@ -27,8 +27,14 @@ function userFacingName(name: string, input: json.Value): string {
       return "Search"
     case "debug":
       return "Debug"
+    case "launch":
+      return metaCrewmate.GENERIC_CREWMATE_LABEL
   }
   return name
+}
+
+function renderToolUseTag(name: string, input: json.Value, sessionModel: string): string {
+  return name == "launch" ? toolViewsCrewmate.renderToolUseTag(input, sessionModel) : ""
 }
 
 function oneLineCommandDisplay(command: string): string {
@@ -54,6 +60,8 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     }
     case "read", "write", "replace":
       return wrap.plain(field(input, "path"))
+    case "launch":
+      return toolViewsCrewmate.renderToolUseMessage(input)
     case "Grep", "Glob": {
       const path = field(input, "path")
       const text = wrap.plain(field(input, "pattern"))

@@ -1,0 +1,25 @@
+type PlateRun = { text: string, color: int | null }
+
+function inked(text: string, ink: int | null): string {
+  return ink == null ? ThemedText.dimColor(text) : color.paint(text, ink)
+}
+
+function UserNoticeMessage(clock: string, block: noticeRows.TaskNotice, deliveredAt: string | null, expanded: bool, plateRuns: PlateRun[], outcomeColor: int | null, width: int): string[] {
+  const outcome = block.outcome == "" ? "" : ThemedText.dimColor(" \u{b7} ") + inked(block.outcome, outcomeColor)
+  const count = block.lines.length
+  const counted = ` \u{b7} ${count} line${count == 1 ? "" : "s"}`
+  const delivery = deliveredAt == null ? "" : ` \u{b7} delivered ${deliveredAt}`
+  const tail = `${delivery}${count > 0 ? (expanded ? " \u{2304}" : " \u{203a}") : ""}`
+  const plate = plateRuns.map(run => inked(run.text, run.color)).join("")
+  if (!expanded) {
+    const room = max(0, width - wrap.width(clock) - wrap.width(outcome) - wrap.width(counted) - wrap.width(tail))
+    return [clock + wrap.clip(plate, room, "\u{2026}") + outcome + ThemedText.dimColor(counted) + ThemedText.dimColor(tail)]
+  }
+  let rows = wrap.flowed(clock + plate + outcome + ThemedText.dimColor(counted + tail), max(1, width))
+  for (const line of block.lines) {
+    for (const row of wrap.flowed(ThemedText.dimColor(`  ${line}`), max(1, width))) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
