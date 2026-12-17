@@ -31,7 +31,8 @@ function found(query: string, system: string): Found {
   const bindings = KeybindingProviderSetup.bindings(system)
   const platform = shortcutFormat.platformOf(system)
   const items = MercuryCommandPalette.commandItems(commands.builtinCommands())
-  return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), MercuryCommandPalette.graphItems(bindings, platform)) }
+  const graph: MercuryCommandPalette.PaletteItem[] = query.trim() == "" ? [] : MercuryCommandPalette.graphItems(bindings, platform)
+  return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), graph) }
 }
 
 function files(query: string, facts: composer.Facts): fileSuggestions.SuggestionItem[] {
