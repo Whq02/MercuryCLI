@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { RELEASE_TARGETS, buildPlatformOf, isReleaseTarget, releaseTargetFor, type ReleaseTarget } from '../../src/platform/update-channel/releaseTarget.ts'
-import { integrityOf, lockedPackage, platformPackagesCacheDir, platformPackagesFor, registryTarballUrl, resolvePlatformPackage, type LockedPackage } from './platformPackages.ts'
+import { lockedPackage, platformPackagesCacheDir, platformPackagesFor, registryTarballUrl, resolvePlatformPackage, type LockedPackage } from './platformPackages.ts'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK_PATH = join(ROOT, 'bun.lock')
@@ -83,27 +84,17 @@ function cacheInvalidReason(cacheDir: string, manifest: CacheManifest | null, pk
   return null
 }
 
-async function secureTarball(pkg: LockedPackage): Promise<Buffer> {
-  const url = registryTarballUrl(pkg)
-  console.log(`fetch-platform-packages: downloading ${url}`)
-  const res = await fetch(url)
-  if (!res.ok) fail(`download failed for ${pkg.name}: HTTP ${res.status} ${res.statusText}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  const got = integrityOf(buf)
-  if (got !== pkg.integrity) fail(`integrity mismatch for ${pkg.name}@${pkg.version}: got ${got.slice(0, 24)}…, the lock pins ${pkg.integrity.slice(0, 24)}… — refusing (artifact identity changed)`)
-  console.log(`fetch-platform-packages: verified ${pkg.integrity.slice(0, 20)}… (${buf.byteLength} bytes)`)
-  return buf
-}
-
-function installPackage(cacheDir: string, pkg: LockedPackage, tarball: Buffer): PackageRecord {
+async function installPackage(cacheDir: string, pkg: LockedPackage): Promise<PackageRecord> {
   const dest = join(cacheDir, 'node_modules', ...pkg.name.split('/'))
   const tmp = `${dest}.tmp-${process.pid}`
-  const archive = `${dest}.tgz-${process.pid}`
+  const download = `${dest}.tgz-${process.pid}`
+  const url = registryTarballUrl(pkg)
+  const got = await downloadPinnedFile({ file: url.slice(url.lastIndexOf('/') + 1), url, integrity: pkg.integrity }, download).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-platform-packages: ${pkg.name}@${pkg.version} verified, ${pinnedDownloadWords(got)}`)
   rmSync(tmp, { recursive: true, force: true })
   mkdirSync(tmp, { recursive: true })
-  writeFileSync(archive, tarball)
-  const tar = extractTarGz({ tarballPath: archive, destDir: tmp, stripComponents: 1 })
-  rmSync(archive, { force: true })
+  const tar = extractTarGz({ tarballPath: got.path, destDir: tmp, stripComponents: 1 })
+  rmSync(download, { recursive: true, force: true })
   if (!tar.ok) {
     rmSync(tmp, { recursive: true, force: true })
     fail(`tar extraction failed for ${pkg.name}: ${tar.message}`)
@@ -145,8 +136,7 @@ async function main(): Promise<void> {
       console.log(`fetch-platform-packages: cache already valid for ${pkg.name}@${pkg.version} (${target}) — nothing to do (--force re-fetches)`)
       continue
     }
-    const tarball = await secureTarball(pkg)
-    records[pkg.name] = installPackage(cacheDir, pkg, tarball)
+    records[pkg.name] = await installPackage(cacheDir, pkg)
     const written: CacheManifest = { target, platform, arch, packages: records }
     writeFileSync(join(cacheDir, '.vendor-manifest.json'), JSON.stringify(written, null, 2) + '\n')
     console.log(`fetch-platform-packages: installed ${pkg.name}@${pkg.version} → vendor/platform-packages/${platform}-${arch}/node_modules/${pkg.name} (treeDigest ${records[pkg.name]!.treeDigest.slice(0, 12)}…)`)

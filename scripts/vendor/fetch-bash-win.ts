@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, renameSync, rmSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import { BASH_PACK_NAME, BASH_PACK_PATH, bashPackPlatform } from '../../src/platform/shell/bashPack.ts'
 import { RELEASE_TARGETS, buildPlatformOf, isReleaseTarget } from '../../src/platform/update-channel/releaseTarget.ts'
 import {
@@ -8,7 +9,6 @@ import {
   bashWinPackFault,
   bashWinPlatforms,
   layBashWinPack,
-  measureFile,
   pinnedBashWinFiles,
   pinnedFileFault,
   readBashWinLock,
@@ -30,8 +30,6 @@ const offline = argv.includes('--offline')
 const withSources = argv.includes('--sources')
 const PACK_ROOT = resolve(valueOf('--out') ?? join(ROOT, ...BASH_PACK_PATH.split('/')))
 const CACHE_DIR = resolve(valueOf('--cache') ?? join(PACK_ROOT, 'archive', 'msys2'))
-const DOWNLOAD_TRIES = 3
-const DOWNLOAD_LIMIT_MS = 300_000
 
 function fail(msg: string): never {
   console.error(`fetch-bash-win: ${msg}`)
@@ -66,43 +64,12 @@ function selectPlatforms(lock: BashWinLock): string[] {
 }
 
 async function secure(pinned: PinnedFile): Promise<void> {
-  const standing = measureFile(pinned.path)
-  if (standing !== null && standing.bytes === pinned.bytes && standing.sha256 === pinned.sha256) {
-    console.log(`fetch-bash-win: ok ${pinned.file}  ${pinned.bytes} bytes  sha256 ${pinned.sha256}  (in the cache, verified)`)
-    return
+  if (offline) {
+    const fault = pinnedFileFault(pinned)
+    if (fault !== null) fail(fault)
   }
-  if (offline) fail(pinnedFileFault(pinned) ?? `${pinned.file} is not usable`)
-  if (standing !== null) console.log(`fetch-bash-win: ${pinned.file} in the cache does not match the lock — downloading it again`)
-  console.log(`fetch-bash-win: downloading ${pinned.url}`)
-  mkdirSync(resolve(pinned.path, '..'), { recursive: true })
-  const tmp = `${pinned.path}.tmp-${process.pid}`
-  await download(pinned, tmp)
-  const measured = measureFile(tmp)
-  if (measured === null || measured.bytes !== pinned.bytes || measured.sha256 !== pinned.sha256) {
-    rmSync(tmp, { force: true })
-    fail(`${pinned.file} from ${pinned.url} is ${String(measured?.bytes)} bytes with sha256 ${String(measured?.sha256)}; the lock pins ${pinned.bytes} bytes and ${pinned.sha256} — refusing (the package changed at its address: read vendor/bash.lock.json's msys2 block against MSYS2's package database again)`)
-  }
-  renameSync(tmp, pinned.path)
-  console.log(`fetch-bash-win: ok ${pinned.file}  ${pinned.bytes} bytes  sha256 ${pinned.sha256}  (downloaded, verified)`)
-}
-
-async function download(pinned: PinnedFile, tmp: string): Promise<void> {
-  let fault = ''
-  for (let attempt = 1; attempt <= DOWNLOAD_TRIES; attempt++) {
-    try {
-      const response = await fetch(pinned.url, { signal: AbortSignal.timeout(DOWNLOAD_LIMIT_MS) })
-      if (response.ok) {
-        await Bun.write(tmp, response)
-        return
-      }
-      fault = `HTTP ${response.status} ${response.statusText}`
-    } catch (error) {
-      fault = error instanceof Error ? error.message : String(error)
-    }
-    rmSync(tmp, { force: true })
-    if (attempt < DOWNLOAD_TRIES) console.log(`fetch-bash-win: ${pinned.file} did not arrive (${fault}); try ${attempt + 1} of ${DOWNLOAD_TRIES}`)
-  }
-  fail(`download failed for ${pinned.file} after ${DOWNLOAD_TRIES} tries: ${fault}`)
+  const got = await downloadPinnedFile(pinned, dirname(pinned.path)).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-bash-win: ok ${pinned.file}  ${pinned.bytes} bytes  sha256 ${pinned.sha256}  (verified, ${pinnedDownloadWords(got)})`)
 }
 
 async function main(): Promise<void> {

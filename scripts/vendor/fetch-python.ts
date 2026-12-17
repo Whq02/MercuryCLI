@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { createHash } from 'node:crypto'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import {
@@ -242,30 +243,9 @@ function installSelected(lock: Lock, platform: PythonPackPlatform, archivePath: 
 
 async function secureArchive(lock: Lock, platform: PythonPackPlatform): Promise<string> {
   const pinned = lock.platforms[platform]!
-  mkdirSync(ARCHIVE_DIR, { recursive: true })
-  const archivePath = join(ARCHIVE_DIR, pinned.archive)
-  if (existsSync(archivePath) && !force) {
-    const local = readFileSync(archivePath)
-    if (local.byteLength === pinned.sizeBytes && sha256(local) === pinned.sha256) {
-      console.log(`fetch-python: reusing verified local archive (${pinned.archive})`)
-      return archivePath
-    }
-    console.log(`fetch-python: local archive ${pinned.archive} does not match the lock — re-downloading`)
-  }
-  console.log(`fetch-python: downloading ${pinned.url}`)
-  const res = await fetch(pinned.url)
-  if (!res.ok) fail(`download failed for ${platform}: HTTP ${res.status} ${res.statusText}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  if (buf.byteLength !== pinned.sizeBytes) {
-    fail(`size mismatch for ${pinned.archive}: got ${buf.byteLength} bytes, lock pins ${pinned.sizeBytes} — refusing (artifact identity changed)`)
-  }
-  const digest = sha256(buf)
-  if (digest !== pinned.sha256) {
-    fail(`sha256 mismatch for ${pinned.archive}: got ${digest.slice(0, 24)}…, lock pins ${pinned.sha256.slice(0, 24)}… — refusing (artifact identity changed)`)
-  }
-  writeFileSync(archivePath, buf)
-  console.log(`fetch-python: verified sha256 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  return archivePath
+  const got = await downloadPinnedFile({ file: pinned.archive, url: pinned.url, bytes: pinned.sizeBytes, sha256: pinned.sha256 }, ARCHIVE_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-python: ${pinned.archive} verified, ${pinnedDownloadWords(got)}`)
+  return got.path
 }
 
 async function main(): Promise<void> {

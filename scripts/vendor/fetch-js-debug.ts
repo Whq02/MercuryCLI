@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import {
   existsSync,
   mkdirSync,
@@ -47,7 +48,6 @@ function fail(msg: string): never {
 }
 
 const sha256 = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex')
-const sha512 = (b: Buffer): string => createHash('sha512').update(b).digest('hex')
 
 function readLock(): Lock {
   if (!existsSync(LOCK_PATH)) fail(`lock file missing: ${LOCK_PATH}`)
@@ -143,33 +143,10 @@ async function main(): Promise<void> {
     process.exit(0)
   }
 
-  mkdirSync(TARBALL_DIR, { recursive: true })
-  const tarballPath = join(TARBALL_DIR, lock.tarball)
-  let bytes: Buffer | null = null
-  if (existsSync(tarballPath) && !force) {
-    const local = readFileSync(tarballPath)
-    if (sha512(local) === lock.sha512) {
-      bytes = local
-      console.log(`fetch-js-debug: reusing verified local tarball (${lock.tarball})`)
-    } else {
-      console.log('fetch-js-debug: local tarball does not match the lock — re-downloading')
-    }
-  }
-  if (!bytes) {
-    console.log(`fetch-js-debug: downloading ${lock.url}`)
-    const res = await fetch(lock.url)
-    if (!res.ok) fail(`download failed: HTTP ${res.status} ${res.statusText}`)
-    const buf = Buffer.from(await res.arrayBuffer())
-    const digest = sha512(buf)
-    if (digest !== lock.sha512) {
-      fail(`sha512 mismatch: got ${digest.slice(0, 24)}…, lock pins ${lock.sha512.slice(0, 24)}… — refusing (artifact identity changed)`)
-    }
-    writeFileSync(tarballPath, buf)
-    bytes = buf
-    console.log(`fetch-js-debug: verified sha512 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  }
+  const got = await downloadPinnedFile({ file: lock.tarball, url: lock.url, sha512: lock.sha512 }, TARBALL_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-js-debug: ${lock.tarball} verified, ${pinnedDownloadWords(got)}`)
 
-  extractTarball(lock, tarballPath)
+  extractTarball(lock, got.path)
 
   console.log(`fetch-js-debug: DONE — js-debug ${lock.version} ready for the build (bun run build.ts)`)
 }

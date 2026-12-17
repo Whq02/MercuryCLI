@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 
 interface QueryLock {
   name: string
@@ -105,16 +106,14 @@ export async function fetchJsonQuery(root: string, archives: Record<string, stri
   try {
     for (const [key, archive] of Object.entries(lock.archives)) {
       const cached = join(cache, `${key}.tgz`)
-      let bytes: Buffer
-      if (archives[key]) bytes = readFileSync(archives[key])
-      else if (existsSync(cached) && digest(readFileSync(cached)) === archive.sha256) bytes = readFileSync(cached)
-      else {
-        const response = await fetch(archive.url)
-        if (!response.ok) throw new Error(`JSON query pack download: HTTP ${response.status}`)
-        bytes = Buffer.from(await response.arrayBuffer())
+      if (archives[key]) {
+        const bytes = readFileSync(archives[key])
+        if (digest(bytes) !== archive.sha256 || (archive.integrity !== undefined && `sha512-${createHash('sha512').update(bytes).digest('base64')}` !== archive.integrity)) throw new Error(`JSON query archive digest differs: ${key}`)
+        writeFileSync(cached, bytes)
+      } else {
+        const got = await downloadPinnedFile({ file: `${key}.tgz`, ...archive }, cache)
+        console.log(`fetch-json-query: ${key}.tgz verified, ${pinnedDownloadWords(got)}`)
       }
-      if (digest(bytes) !== archive.sha256 || (archive.integrity !== undefined && `sha512-${createHash('sha512').update(bytes).digest('base64')}` !== archive.integrity)) throw new Error(`JSON query archive digest differs: ${key}`)
-      writeFileSync(cached, bytes)
       const unpacked = join(stage, key)
       mkdirSync(unpacked)
       const extraction = extractTarGz({ tarballPath: cached, destDir: unpacked, stripComponents: 1 })

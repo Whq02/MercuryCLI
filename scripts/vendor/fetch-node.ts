@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { extractTarGz } from './tarExtract.ts'
 import { tarFileMembers } from './tarMembers.ts'
 import { withRunpath } from './elfRunpath.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, posix, relative, resolve } from 'node:path'
 import { NODE_PACK_PLATFORMS, nodePackPlatform, packMembersFor, runtimeBinaryFor, type NodePackPlatform } from '../../src/platform/update-channel/vendoredRuntime.ts'
@@ -360,56 +361,19 @@ function installSelected(lock: Lock, platform: NodePackPlatform, archivePath: st
 
 async function secureArchive(lock: Lock, platform: NodePackPlatform): Promise<string> {
   const pinned = lock.platforms[platform]!
-  mkdirSync(ARCHIVE_DIR, { recursive: true })
-  const archivePath = join(ARCHIVE_DIR, pinned.archive)
-  if (existsSync(archivePath) && !force) {
-    const local = readFileSync(archivePath)
-    if (sha256(local) === pinned.sha256) {
-      console.log(`fetch-node: reusing verified local archive (${pinned.archive})`)
-      return archivePath
-    }
-    console.log(`fetch-node: local archive ${pinned.archive} does not match the lock — re-downloading`)
-  }
-  console.log(`fetch-node: downloading ${pinned.url}`)
-  const res = await fetch(pinned.url)
-  if (!res.ok) fail(`download failed for ${platform}: HTTP ${res.status} ${res.statusText}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  const digest = sha256(buf)
-  if (digest !== pinned.sha256) {
-    fail(`sha256 mismatch for ${pinned.archive}: got ${digest.slice(0, 24)}…, lock pins ${pinned.sha256.slice(0, 24)}… — refusing (artifact identity changed)`)
-  }
-  writeFileSync(archivePath, buf)
-  console.log(`fetch-node: verified sha256 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  return archivePath
+  const got = await downloadPinnedFile({ file: pinned.archive, url: pinned.url, sha256: pinned.sha256 }, ARCHIVE_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-node: ${pinned.archive} verified, ${pinnedDownloadWords(got)}`)
+  return got.path
 }
 
 async function secureLibrary(carried: CarriedLibrary): Promise<Uint8Array> {
   const { pinned, path } = carried
-  mkdirSync(ARCHIVE_DIR, { recursive: true })
-  const packagePath = join(ARCHIVE_DIR, decodeURIComponent(basename(new URL(pinned.urls[0]!).pathname)))
-  let deb: Buffer | null = existsSync(packagePath) && !force ? readFileSync(packagePath) : null
-  if (deb !== null && sha256(deb) !== pinned.packageSha256) deb = null
-  const refused: string[] = []
-  for (const url of pinned.urls) {
-    if (deb !== null) break
-    console.log(`fetch-node: downloading ${url}`)
-    const res = await fetch(url).catch((error: unknown) => error as Error)
-    if (res instanceof Error || !res.ok) {
-      refused.push(`${url}: ${res instanceof Error ? res.message : `HTTP ${res.status}`}`)
-      continue
-    }
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (sha256(buf) !== pinned.packageSha256) {
-      refused.push(`${url}: sha256 ${sha256(buf).slice(0, 24)}… is not the lock's ${pinned.packageSha256.slice(0, 24)}…`)
-      continue
-    }
-    writeFileSync(packagePath, buf)
-    deb = buf
-  }
-  if (deb === null) fail(`no address gave the pinned package for ${path}: ${refused.join('; ')}`)
-  const body = debMember(deb, pinned.member)
-  if (typeof body === 'string') fail(`${basename(packagePath)}: ${body}`)
-  if (sha256(body) !== pinned.sha256) fail(`${pinned.member} in ${basename(packagePath)} does not match the lock's sha256 for ${path}`)
+  const file = decodeURIComponent(basename(new URL(pinned.urls[0]!).pathname))
+  const got = await downloadPinnedFile({ file, url: pinned.urls, sha256: pinned.packageSha256 }, ARCHIVE_DIR, { force }).catch((error: unknown) => fail(`no address gave the pinned package for ${path}: ${error instanceof Error ? error.message : String(error)}`))
+  console.log(`fetch-node: ${file} verified, ${pinnedDownloadWords(got)}`)
+  const body = debMember(readFileSync(got.path), pinned.member)
+  if (typeof body === 'string') fail(`${file}: ${body}`)
+  if (sha256(body) !== pinned.sha256) fail(`${pinned.member} in ${file} does not match the lock's sha256 for ${path}`)
   return body
 }
 

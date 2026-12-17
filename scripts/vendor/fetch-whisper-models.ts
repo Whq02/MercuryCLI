@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import {
   WHISPER_DEFAULT_MODEL,
   WHISPER_MODELS,
   WHISPER_MODELS_VENDOR_PATH,
   checkWhisperModel,
-  downloadWhisperModel,
   mbWords,
   whisperDownloadDeadlineMs,
   whisperModelByName,
@@ -54,9 +54,9 @@ async function main(): Promise<void> {
       console.log(`fetch-whisper-models: cache already valid for ${row.name} — nothing to do (--force re-fetches)`)
       continue
     }
-    console.log(`fetch-whisper-models: downloading ${row.url} (${mbWords(row.bytes)})`)
+    console.log(`fetch-whisper-models: fetching ${row.file} (${mbWords(row.bytes)})`)
     let lastMark = 0
-    const result = await downloadWhisperModel(row, CACHE_DIR, {
+    const result = await downloadPinnedFile(row, CACHE_DIR, {
       force,
       deadlineMs: whisperDownloadDeadlineMs(row),
       onProgress: (received, total) => {
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
         }
       },
     }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
-    console.log(`fetch-whisper-models: verified sha256 ${result.sha256.slice(0, 12)}… (${result.bytes} bytes${result.reused ? ', reused' : ''}) → ${WHISPER_MODELS_VENDOR_PATH}/${row.file}`)
+    console.log(`fetch-whisper-models: verified sha256 ${result.sha256.slice(0, 12)}… (${result.bytes} bytes, ${pinnedDownloadWords(result)}) → ${WHISPER_MODELS_VENDOR_PATH}/${row.file}`)
     console.log(`fetch-whisper-models: DONE — ${row.name} ready for transcription (${statSync(result.path).size} bytes)`)
   }
   if (!existsSync(CACHE_DIR)) fail(`${WHISPER_MODELS_VENDOR_PATH} was not created`)

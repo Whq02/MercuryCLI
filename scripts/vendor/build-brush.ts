@@ -16,6 +16,8 @@ import {
 } from '../../src/platform/shell/brushPack.ts'
 import { RELEASE_TARGETS, buildPlatformOf, isReleaseTarget } from '../../src/platform/update-channel/releaseTarget.ts'
 import { layRustStd, rustcRelease, rustStdUnrecorded } from './rustStd.ts'
+import { brushCrateUrl } from './pinnedInputs.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK_PATH = join(ROOT, 'vendor', 'brush.lock.json')
@@ -170,16 +172,9 @@ async function prepareWindowsSource(entry: LockBuildEntry, installRoot: string):
   if (entry.crate !== 'brush-shell' || entry.crateVersion !== '0.4.0' || entry.crateSha256 === null) fail('the Windows patch requires the pinned brush-shell 0.4.0 archive')
   const leaf = entry.crate + '-' + entry.crateVersion + '.crate'
   const cached = registryFind('cache', leaf)
-  let bytes: Buffer
-  if (cached !== null) bytes = readFileSync(cached)
-  else {
-    const response = await fetch('https://static.crates.io/crates/' + entry.crate + '/' + leaf)
-    if (!response.ok) fail('crate download failed: HTTP ' + response.status)
-    bytes = Buffer.from(await response.arrayBuffer())
-  }
-  if (sha256(bytes) !== entry.crateSha256) fail('crate archive sha256 mismatch before extraction')
-  const archive = join(installRoot, leaf)
-  writeFileSync(archive, bytes)
+  if (cached !== null) copyFileSync(cached, join(installRoot, leaf))
+  const got = await downloadPinnedFile({ file: leaf, url: brushCrateUrl(entry.crate, entry.crateVersion), sha256: entry.crateSha256 }, installRoot).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`build-brush: ${leaf} verified, ${pinnedDownloadWords(got)}`)
   const unpack = run(tarBinary(), ['-xf', leaf], { capture: true, cwd: installRoot })
   if (unpack.status !== 0) fail('crate extraction failed: ' + (unpack.error?.message ?? unpack.stderr))
   const source = join(installRoot, entry.crate + '-' + entry.crateVersion)

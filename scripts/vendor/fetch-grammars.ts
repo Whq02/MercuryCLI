@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto'
 import { extractTarGz } from './tarExtract.ts'
 import { GRAMMAR_ZSTD_LEVEL, grammarWasmNames, prepackGrammars } from './grammarZstd.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 
@@ -52,7 +53,6 @@ function fail(msg: string): never {
 }
 
 const sha256 = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex')
-const sha512 = (b: Buffer): string => createHash('sha512').update(b).digest('hex')
 
 function readLock(): Lock {
   if (!existsSync(LOCK_PATH)) fail(`lock file missing: ${LOCK_PATH}`)
@@ -80,30 +80,15 @@ function readLock(): Lock {
   return lock
 }
 
-function sourceTarballPath(g: LockGrammar): string {
-  return join(TARBALL_DIR, `${g.sourceSha512!.slice(0, 16)}-${basename(new URL(g.sourceUrl!).pathname)}`)
+function sourceTarballName(g: LockGrammar): string {
+  return `${g.sourceSha512!.slice(0, 16)}-${basename(new URL(g.sourceUrl!).pathname)}`
 }
 
 async function ensureSourceTarball(g: LockGrammar): Promise<string> {
-  const cachePath = sourceTarballPath(g)
-  if (existsSync(cachePath) && !force) {
-    if (sha512(readFileSync(cachePath)) === g.sourceSha512) {
-      console.log(`fetch-grammars: reusing verified source tarball (${basename(cachePath)})`)
-      return cachePath
-    }
-    console.log(`fetch-grammars: cached source tarball for ${g.wasm} does not match the lock — re-downloading`)
-  }
-  console.log(`fetch-grammars: downloading ${g.sourceUrl}`)
-  const res = await fetch(g.sourceUrl!)
-  if (!res.ok) fail(`source tarball download failed for ${g.wasm}: HTTP ${res.status} ${res.statusText}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  const digest = sha512(buf)
-  if (digest !== g.sourceSha512) {
-    fail(`source tarball sha512 mismatch for ${g.wasm}: got ${digest.slice(0, 24)}…, lock pins ${g.sourceSha512!.slice(0, 24)}… — refusing (artifact identity changed)`)
-  }
-  writeFileSync(cachePath, buf)
-  console.log(`fetch-grammars: verified source tarball sha512 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  return cachePath
+  const name = sourceTarballName(g)
+  const got = await downloadPinnedFile({ file: name, url: g.sourceUrl!, sha512: g.sourceSha512! }, TARBALL_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-grammars: source tarball ${name} verified, ${pinnedDownloadWords(got)}`)
+  return got.path
 }
 
 function readSourceMember(g: LockGrammar, tarballPath: string): Buffer {
@@ -138,27 +123,9 @@ async function ensureOverrideArtifacts(lock: Lock): Promise<Map<string, Buffer>>
       out.set(g.wasm, member)
       continue
     }
-    const cachePath = join(TARBALL_DIR, g.wasm)
-    if (existsSync(cachePath) && !force) {
-      const local = readFileSync(cachePath)
-      if (sha256(local) === g.sha256) {
-        out.set(g.wasm, local)
-        console.log(`fetch-grammars: reusing verified override artifact (${g.wasm})`)
-        continue
-      }
-      console.log(`fetch-grammars: cached override ${g.wasm} does not match the lock — re-downloading`)
-    }
-    console.log(`fetch-grammars: downloading ${g.sourceUrl}`)
-    const res = await fetch(g.sourceUrl)
-    if (!res.ok) fail(`override download failed for ${g.wasm}: HTTP ${res.status} ${res.statusText}`)
-    const buf = Buffer.from(await res.arrayBuffer())
-    const digest = sha256(buf)
-    if (digest !== g.sha256) {
-      fail(`override sha256 mismatch for ${g.wasm}: got ${digest.slice(0, 16)}…, lock pins ${g.sha256.slice(0, 16)}… — refusing (artifact identity changed)`)
-    }
-    writeFileSync(cachePath, buf)
-    out.set(g.wasm, buf)
-    console.log(`fetch-grammars: verified override sha256 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
+    const got = await downloadPinnedFile({ file: g.wasm, url: g.sourceUrl, sha256: g.sha256 }, TARBALL_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+    console.log(`fetch-grammars: override ${g.wasm} verified, ${pinnedDownloadWords(got)}`)
+    out.set(g.wasm, readFileSync(got.path))
   }
   return out
 }
@@ -293,34 +260,11 @@ async function main(): Promise<void> {
     process.exit(0)
   }
 
-  mkdirSync(TARBALL_DIR, { recursive: true })
-  const tarballPath = join(TARBALL_DIR, lock.tarball)
-  let bytes: Buffer | null = null
-  if (existsSync(tarballPath) && !force) {
-    const local = readFileSync(tarballPath)
-    if (sha512(local) === lock.sha512) {
-      bytes = local
-      console.log(`fetch-grammars: reusing verified local tarball (${lock.tarball})`)
-    } else {
-      console.log('fetch-grammars: local tarball does not match the lock — re-downloading')
-    }
-  }
-  if (!bytes) {
-    console.log(`fetch-grammars: downloading ${lock.url}`)
-    const res = await fetch(lock.url)
-    if (!res.ok) fail(`download failed: HTTP ${res.status} ${res.statusText}`)
-    const buf = Buffer.from(await res.arrayBuffer())
-    const digest = sha512(buf)
-    if (digest !== lock.sha512) {
-      fail(`sha512 mismatch: got ${digest.slice(0, 24)}…, lock pins ${lock.sha512.slice(0, 24)}… — refusing (artifact identity changed)`)
-    }
-    writeFileSync(tarballPath, buf)
-    bytes = buf
-    console.log(`fetch-grammars: verified sha512 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  }
+  const got = await downloadPinnedFile({ file: lock.tarball, url: lock.url, sha512: lock.sha512 }, TARBALL_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-grammars: ${lock.tarball} verified, ${pinnedDownloadWords(got)}`)
 
   const overrides = await ensureOverrideArtifacts(lock)
-  extractSelected(lock, tarballPath, overrides)
+  extractSelected(lock, got.path, overrides)
 
   prepackForTheBuild(lock)
   console.log(`fetch-grammars: DONE — ${lock.grammars.length} grammars ready for the build (bun run build.ts)`)

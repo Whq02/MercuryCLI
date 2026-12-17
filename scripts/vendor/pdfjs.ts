@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 
 const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
 function files(dir: string, base = dir): Record<string, string> {
@@ -39,16 +40,14 @@ export async function fetchPdfjs(root: string, archive?: string): Promise<void> 
   const dest = join(cache, 'extracted')
   mkdirSync(cache, { recursive: true })
   const tarball = join(cache, 'pdfjs.tgz')
-  let bytes: Buffer
-  if (archive) bytes = readFileSync(archive)
-  else if (existsSync(tarball) && hash(readFileSync(tarball)) === lock.sha256) bytes = readFileSync(tarball)
-  else {
-    const response = await fetch(lock.url)
-    if (!response.ok) throw new Error(`PDF.js download: HTTP ${response.status}`)
-    bytes = Buffer.from(await response.arrayBuffer())
+  if (archive) {
+    const bytes = readFileSync(archive)
+    if (hash(bytes) !== lock.sha256 || `sha512-${createHash('sha512').update(bytes).digest('base64')}` !== lock.integrity) throw new Error('PDF.js tarball digest does not match its lock')
+    writeFileSync(tarball, bytes)
+  } else {
+    const got = await downloadPinnedFile({ file: 'pdfjs.tgz', url: lock.url, sha256: lock.sha256, integrity: lock.integrity }, cache)
+    console.log(`fetch-pdfjs: pdfjs.tgz verified, ${pinnedDownloadWords(got)}`)
   }
-  if (hash(bytes) !== lock.sha256 || `sha512-${createHash('sha512').update(bytes).digest('base64')}` !== lock.integrity) throw new Error('PDF.js tarball digest does not match its lock')
-  writeFileSync(tarball, bytes)
   const stage = join(cache, 'stage')
   rmSync(stage, { recursive: true, force: true })
   mkdirSync(stage)

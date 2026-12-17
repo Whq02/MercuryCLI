@@ -232,5 +232,3 @@ export function memoryRecallModeWords(): string {
 export function memoryRecallModeLine(): string {
   return `Recall ranks by ${memoryRecallModeWords()}.`
 }
-
-export { downloadPinnedFile as downloadEmbedModel } from '../../platform/network/pinnedDownload.js'

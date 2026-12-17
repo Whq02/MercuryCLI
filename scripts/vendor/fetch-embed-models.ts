@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import {
   EMBED_MODELS,
   EMBED_MODELS_VENDOR_PATH,
   checkEmbedModel,
-  downloadEmbedModel,
   embedDefaultModel,
   embedModelByName,
   mbWords,
@@ -55,9 +55,9 @@ async function main(): Promise<void> {
       console.log(`fetch-embed-models: cache already valid for ${row.name} — nothing to do (--force re-fetches)`)
       continue
     }
-    console.log(`fetch-embed-models: downloading ${row.url} (${mbWords(row.bytes)})`)
+    console.log(`fetch-embed-models: fetching ${row.file} (${mbWords(row.bytes)})`)
     let lastMark = 0
-    const result = await downloadEmbedModel(row, CACHE_DIR, {
+    const result = await downloadPinnedFile(row, CACHE_DIR, {
       force,
       onProgress: (received, total) => {
         const mark = Math.floor((received / total) * 10)
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
         }
       },
     }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
-    console.log(`fetch-embed-models: verified sha256 ${result.sha256.slice(0, 12)}… (${result.bytes} bytes${result.reused ? ', reused' : ''}) → ${EMBED_MODELS_VENDOR_PATH}/${row.file}`)
+    console.log(`fetch-embed-models: verified sha256 ${result.sha256.slice(0, 12)}… (${result.bytes} bytes, ${pinnedDownloadWords(result)}) → ${EMBED_MODELS_VENDOR_PATH}/${row.file}`)
     console.log(`fetch-embed-models: DONE — ${row.name} ready for transcription (${statSync(result.path).size} bytes)`)
   }
   if (!existsSync(CACHE_DIR)) fail(`${EMBED_MODELS_VENDOR_PATH} was not created`)

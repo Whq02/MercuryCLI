@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { debugpyDebugSymbols } from './debugpyPack.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK_PATH = join(ROOT, 'vendor', 'debugpy.lock.json')
@@ -198,36 +199,10 @@ async function main(): Promise<void> {
     process.exit(0)
   }
 
-  mkdirSync(WHEEL_DIR, { recursive: true })
-  const wheelPath = join(WHEEL_DIR, lock.wheel)
-  let wheelBytes: Buffer | null = null
-  if (existsSync(wheelPath) && !force) {
-    const local = readFileSync(wheelPath)
-    if (local.byteLength === lock.sizeBytes && sha256Of(local) === lock.sha256) {
-      wheelBytes = local
-      console.log(`fetch-debugpy: reusing verified local wheel (${lock.wheel})`)
-    } else {
-      console.log('fetch-debugpy: local wheel does not match the lock — re-downloading')
-    }
-  }
-  if (!wheelBytes) {
-    console.log(`fetch-debugpy: downloading ${lock.url}`)
-    const res = await fetch(lock.url)
-    if (!res.ok) fail(`download failed: HTTP ${res.status} ${res.statusText}`)
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.byteLength !== lock.sizeBytes) {
-      fail(`size mismatch: got ${buf.byteLength} bytes, lock pins ${lock.sizeBytes} — refusing (artifact identity changed)`)
-    }
-    const digest = sha256Of(buf)
-    if (digest !== lock.sha256) {
-      fail(`sha256 mismatch: got ${digest}, lock pins ${lock.sha256} — refusing (artifact identity changed)`)
-    }
-    writeFileSync(wheelPath, buf)
-    wheelBytes = buf
-    console.log(`fetch-debugpy: verified sha256 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  }
+  const got = await downloadPinnedFile({ file: lock.wheel, url: lock.url, bytes: lock.sizeBytes, sha256: lock.sha256 }, WHEEL_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-debugpy: ${lock.wheel} verified, ${pinnedDownloadWords(got)}`)
 
-  extractWheel(lock, wheelPath)
+  extractWheel(lock, got.path)
 
   console.log(`fetch-debugpy: DONE — debugpy ${lock.version} ready for the build (bun run build.ts)`)
 }

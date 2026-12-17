@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { unzipSync } from 'fflate'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import lock from '../../vendor/rope.lock.json'
 
 const cache = resolve(import.meta.dir, '../../vendor/rope')
@@ -41,9 +42,8 @@ if (import.meta.main) {
     const temp = mkdtempSync(`${cache}-`)
     try {
       for (const artifact of artifacts) {
-        const response = await fetch(artifact.url)
-        if (!response.ok) throw new Error(`Cannot fetch ${artifact.file}: HTTP ${response.status}`)
-        writeFileSync(join(temp, artifact.file), verified(artifact, new Uint8Array(await response.arrayBuffer())))
+        const got = await downloadPinnedFile(artifact, temp)
+        console.log(`fetch-rope: ${artifact.file} verified, ${pinnedDownloadWords(got)}`)
       }
       renameSync(temp, cache)
     } finally {

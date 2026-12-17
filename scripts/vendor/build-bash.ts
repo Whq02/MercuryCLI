@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, closeSync, re
 import { availableParallelism, release } from 'node:os'
 import { join, resolve } from 'node:path'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import {
   BASH_PACK_BINARY,
   BASH_PACK_MANIFEST_FILE,
@@ -25,8 +26,6 @@ const ROOT = resolve(import.meta.dir, '..', '..')
 const LOCK_PATH = join(ROOT, 'vendor', 'bash.lock.json')
 const PACK_ROOT = join(ROOT, ...BASH_PACK_PATH.split('/'))
 const ARCHIVE_DIR = join(PACK_ROOT, 'archive')
-const DOWNLOAD_TRIES = 3
-const DOWNLOAD_LIMIT_MS = 300_000
 
 interface PinnedFile {
   file: string
@@ -187,32 +186,9 @@ function expectedLicenceFiles(lock: Lock, platform: BashPackPlatform): string[] 
 }
 
 async function secure(pinned: PinnedFile): Promise<string> {
-  mkdirSync(ARCHIVE_DIR, { recursive: true })
-  const path = join(ARCHIVE_DIR, pinned.file)
-  if (existsSync(path) && sha256(readFileSync(path)) === pinned.sha256) return path
-  console.log(`build-bash: downloading ${pinned.url}`)
-  const bytes = await download(pinned)
-  const digest = sha256(bytes)
-  if (digest !== pinned.sha256) fail(`sha256 mismatch for ${pinned.file}: got ${digest.slice(0, 24)}…, lock pins ${pinned.sha256.slice(0, 24)}… — refusing (the source changed)`)
-  const tmp = `${path}.tmp-${process.pid}`
-  writeFileSync(tmp, bytes)
-  renameSync(tmp, path)
-  return path
-}
-
-async function download(pinned: PinnedFile): Promise<Buffer> {
-  let fault = ''
-  for (let attempt = 1; attempt <= DOWNLOAD_TRIES; attempt++) {
-    try {
-      const res = await fetch(pinned.url, { signal: AbortSignal.timeout(DOWNLOAD_LIMIT_MS) })
-      if (res.ok) return Buffer.from(await res.arrayBuffer())
-      fault = `HTTP ${res.status} ${res.statusText}`
-    } catch (error) {
-      fault = error instanceof Error ? error.message : String(error)
-    }
-    if (attempt < DOWNLOAD_TRIES) console.log(`build-bash: ${pinned.file} did not arrive (${fault}); try ${attempt + 1} of ${DOWNLOAD_TRIES}`)
-  }
-  fail(`download failed for ${pinned.file} after ${DOWNLOAD_TRIES} tries: ${fault}`)
+  const got = await downloadPinnedFile(pinned, ARCHIVE_DIR).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  if (got.from !== 'disk') console.log(`build-bash: ${pinned.file} verified, ${pinnedDownloadWords(got)}`)
+  return got.path
 }
 
 function skipReason(lock: Lock, platform: BashPackPlatform): string | null {

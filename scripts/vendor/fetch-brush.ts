@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { extractTarGz } from './tarExtract.ts'
+import { downloadPinnedFile, pinnedDownloadWords } from '../../src/platform/network/pinnedDownload.ts'
 import {
   BRUSH_PACK_MANIFEST_FILE,
   BRUSH_PACK_NAME,
@@ -193,27 +194,9 @@ function installSelected(lock: Lock, platform: BrushPackPlatform, archivePath: s
 async function secureArchive(lock: Lock, platform: BrushPackPlatform): Promise<string> {
   const pinned = lock.platforms[platform]!
   if (isBuildEntry(pinned)) fail(`${platform} is a build entry — never fetched`)
-  mkdirSync(ARCHIVE_DIR, { recursive: true })
-  const archivePath = join(ARCHIVE_DIR, pinned.archive)
-  if (existsSync(archivePath) && !force) {
-    const local = readFileSync(archivePath)
-    if (sha256(local) === pinned.sha256) {
-      console.log(`fetch-brush: reusing verified local archive (${pinned.archive})`)
-      return archivePath
-    }
-    console.log(`fetch-brush: local archive ${pinned.archive} does not match the lock — re-downloading`)
-  }
-  console.log(`fetch-brush: downloading ${pinned.url}`)
-  const res = await fetch(pinned.url)
-  if (!res.ok) fail(`download failed for ${platform}: HTTP ${res.status} ${res.statusText}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  const digest = sha256(buf)
-  if (digest !== pinned.sha256) {
-    fail(`sha256 mismatch for ${pinned.archive}: got ${digest.slice(0, 24)}…, lock pins ${pinned.sha256.slice(0, 24)}… — refusing (artifact identity changed)`)
-  }
-  writeFileSync(archivePath, buf)
-  console.log(`fetch-brush: verified sha256 ${digest.slice(0, 12)}… (${buf.byteLength} bytes)`)
-  return archivePath
+  const got = await downloadPinnedFile({ file: pinned.archive, url: pinned.url, sha256: pinned.sha256 }, ARCHIVE_DIR, { force }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  console.log(`fetch-brush: ${pinned.archive} verified, ${pinnedDownloadWords(got)}`)
+  return got.path
 }
 
 async function main(): Promise<void> {

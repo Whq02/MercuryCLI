@@ -111,7 +111,7 @@ export async function prepareLocalTranscriber(): Promise<PreparedTranscriber> {
     if (pin.kind === 'catalogue') {
       try {
         const got = await downloadWhisperModel(pin.row, whisperModelsDir(), { deadlineMs: whisperDownloadDeadlineMs(pin.row) })
-        if (!got.reused) downloaded = { file: pin.row.file, bytes: got.bytes }
+        if (got.from !== 'disk') downloaded = { file: pin.row.file, bytes: got.bytes }
       } catch (error) {
         throw new Error(`download failed — ${error instanceof Error ? error.message : String(error)}`)
       }

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { PLATFORM_PACKAGES_PATH, platformKey, ripgrepPackageFor } from '../../src/platform/update-channel/releaseTarget.ts'
@@ -40,8 +39,4 @@ export function lockedPackage(lockText: string, name: string): LockedPackage | n
 export function registryTarballUrl(pkg: LockedPackage): string {
   const stem = pkg.name.includes('/') ? pkg.name.slice(pkg.name.indexOf('/') + 1) : pkg.name
   return `https://registry.npmjs.org/${pkg.name}/-/${stem}-${pkg.version}.tgz`
-}
-
-export function integrityOf(bytes: Buffer): string {
-  return `sha512-${createHash('sha512').update(bytes).digest('base64')}`
 }
