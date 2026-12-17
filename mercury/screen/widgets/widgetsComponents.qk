@@ -94,6 +94,8 @@ function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: in
   return parts.join("")
 }
 
+const USAGE_METER_CELLS = 4
+
 function usageMeterCompact(t: mercuryTokens.Tokens, window: string, value: float | null, resetIn: string | null): string {
   if (value == null || Number.isNaN(value)) {
     const s = widgetsTheme.stateStyleOf(t, "unavailable")
@@ -101,5 +103,5 @@ function usageMeterCompact(t: mercuryTokens.Tokens, window: string, value: float
   }
   const pct = Math.round((value < 0.0 ? 0.0 : value) / 100.0 * 100.0)
   const tail = resetIn == null || resetIn == "" ? "" : color.paint(` ${resetIn}`, t.textMuted)
-  return color.paint(`${window} `, t.textMuted) + progressBar(t, value, 100, 4, false) + color.paint(` ${pct}%`, t.textMuted) + tail
+  return color.paint(`${window} `, t.textMuted) + progressBar(t, value, 100, USAGE_METER_CELLS, false) + color.paint(` ${pct}%`, t.textMuted) + tail
 }

@@ -31,24 +31,36 @@ const SESSION_WORD = " session"
 
 const RAIL_PANEL_CHROME = 3
 
-function meterTail(w: providerUsage.UsageWindowView, pool: bool, readNow: int): string | null {
+function meterTails(w: providerUsage.UsageWindowView, pool: bool, readNow: int): string[] {
   const age = usageFreshness.usageAgeTail(providerUsage.windowFacts(w), readNow)
   if (age != null && providerUsage.usageViewIsStale(w, readNow)) {
-    return age
+    return [age]
   }
   const resets = w.resetsAtMs
-  let parts: string[] = []
-  if (resets != null) {
-    parts.push(pool ? quota.formatCountdownCoarse(resets - readNow) : quota.formatCountdown(resets - readNow))
+  if (resets == null) {
+    return age == null ? [] : [age]
   }
-  if (age != null) {
-    parts.push(age)
+  const coarse = quota.formatCountdownCoarse(resets - readNow)
+  const reset = pool ? coarse : quota.formatCountdown(resets - readNow)
+  let tails: string[] = age == null ? [reset] : [`${reset} ${age}`, reset]
+  if (coarse != reset) {
+    tails.push(coarse)
   }
-  return parts.length == 0 ? null : parts.join(" ")
+  return tails
 }
 
 function muted(mut rows: VitalsRowSpec[], key: string, text: string, fixed: bool, tok: mercuryTokens.Tokens) {
   rows.push({ kind: "text", key, text: `  ${text}`, color: tok.textMuted, fixed })
+}
+
+function identityLine(mut rows: VitalsRowSpec[], key: string, identity: string, rowW: int, tok: mercuryTokens.Tokens) {
+  const at = identity.indexOf("@")
+  if (2 + wrap.width(identity) <= rowW || at <= 0 || at > rowW - 2 || identity.length - at > rowW - 2) {
+    muted(rows, key, identity, false, tok)
+    return
+  }
+  muted(rows, `${key}:0`, identity.slice(0, at), true, tok)
+  muted(rows, `${key}:1`, identity.slice(at), true, tok)
 }
 
 function wrapped(mut rows: VitalsRowSpec[], key: string, text: string, color: int, rowW: int) {
@@ -58,17 +70,60 @@ function wrapped(mut rows: VitalsRowSpec[], key: string, text: string, color: in
   }
 }
 
-function meterRowsOf(mut rows: VitalsRowSpec[], source: providerUsage.ActiveSourceUsage, keyPrefix: string, readNow: int) {
+function meterRowsOf(mut rows: VitalsRowSpec[], mut tails: Map<string, string[]>, source: providerUsage.ActiveSourceUsage, keyPrefix: string, readNow: int) {
   for (const w of source.windows) {
     if (w.state == "live") {
-      rows.push({ kind: "meter", key: `${keyPrefix}${w.key}`, window: w.label, value: w.usedPct, resetIn: meterTail(w, false, readNow) })
+      tails.set(`${keyPrefix}${w.key}`, meterTails(w, false, readNow))
+      rows.push({ kind: "meter", key: `${keyPrefix}${w.key}`, window: w.label, value: w.usedPct, resetIn: null })
     }
   }
   for (const w of source.pools) {
     if (w.state == "live") {
-      rows.push({ kind: "meter", key: `${keyPrefix}${w.key}`, window: w.label, value: w.usedPct, resetIn: meterTail(w, true, readNow) })
+      tails.set(`${keyPrefix}${w.key}`, meterTails(w, true, readNow))
+      rows.push({ kind: "meter", key: `${keyPrefix}${w.key}`, window: w.label, value: w.usedPct, resetIn: null })
     }
   }
+}
+
+function fitted(rows: VitalsRowSpec[], tails: Map<string, string[]>, rowW: int, tok: mercuryTokens.Tokens): VitalsRowSpec[] {
+  let labelW = 0
+  for (const row of rows) {
+    if (row.kind == "meter") {
+      labelW = max(labelW, wrap.width(row.window))
+    }
+  }
+  let out: VitalsRowSpec[] = []
+  for (const row of rows) {
+    switch (row.kind) {
+      case "meter": {
+        const value = row.value
+        const shown = value == null || Number.isNaN(value) ? 1 : `${Math.round(value < 0.0 ? 0.0 : value)}%`.length
+        const room = rowW - 2 - labelW - 1 - widgetsComponents.USAGE_METER_CELLS - 1 - shown - 1
+        let tail: string | null = null
+        for (const candidate of tails.get(row.key) ?? []) {
+          if (tail == null && wrap.width(candidate) <= room) {
+            tail = candidate
+          }
+        }
+        out.push({ kind: "meter", key: row.key, window: glyphs.padTo(row.window, labelW), value, resetIn: tail })
+      }
+      case "text":
+        if (row.fixed || wrap.width(row.text) <= rowW) {
+          out.push(row)
+        } else {
+          wrapped(out, row.key, row.text.trimStart(), row.color, rowW)
+        }
+      case "empty":
+        if (2 + wrap.width(row.text) <= rowW) {
+          out.push(row)
+        } else {
+          wrapped(out, row.key, row.text, tok.textMuted, rowW)
+        }
+      default:
+        out.push(row)
+    }
+  }
+  return out
 }
 
 function creditsOf(mut rows: VitalsRowSpec[], source: providerUsage.ActiveSourceUsage, key: string, now: int, rowW: int, tok: mercuryTokens.Tokens) {
@@ -103,10 +158,11 @@ function usageRowsOf(input: VitalsInput, rowW: int): VitalsRowSpec[] {
   const now = input.now
   const readNow = input.readNow
   let rows: VitalsRowSpec[] = []
+  let tails: Map<string, string[]> = new Map()
   const usageEmpty = usage.shape != "api-spend" && !anyLive(usage)
   const spendFigure: string | null = usage.spend.models > 0 ? spendSpelling.formatLaneSpend(usage.spend) : null
   muted(rows, "usage:source", usage.label, false, tok)
-  muted(rows, "usage:account", usage.identity, false, tok)
+  identityLine(rows, "usage:account", usage.identity, rowW, tok)
   const absence = usage.absence
   if (usage.provider == "zai" && absence != null) {
     wrapped(rows, "usage:absence", absence, tok.textMuted, rowW)
@@ -124,7 +180,7 @@ function usageRowsOf(input: VitalsInput, rowW: int): VitalsRowSpec[] {
   } else if (usageEmpty) {
     rows.push({ kind: "empty", key: "usage:none", text: `${usageFreshness.NO_USAGE_READ_WORDS} fills after first reply` })
   } else {
-    meterRowsOf(rows, usage, "usage:", readNow)
+    meterRowsOf(rows, tails, usage, "usage:", readNow)
   }
   creditsOf(rows, usage, "usage:credits", now, rowW, tok)
   const note = usage.readerNoteCompact
@@ -151,8 +207,8 @@ function usageRowsOf(input: VitalsInput, rowW: int): VitalsRowSpec[] {
   }
   for (const other of input.otherUsages) {
     muted(rows, `usage:other:${other.provider}`, other.label, false, tok)
-    muted(rows, `usage:other:${other.provider}:account`, other.identity, false, tok)
-    meterRowsOf(rows, other, `usage:${other.provider}:`, readNow)
+    identityLine(rows, `usage:other:${other.provider}:account`, other.identity, rowW, tok)
+    meterRowsOf(rows, tails, other, `usage:${other.provider}:`, readNow)
     creditsOf(rows, other, `usage:other:${other.provider}:credits`, now, rowW, tok)
   }
   const ctx = input.ctx
@@ -170,7 +226,7 @@ function usageRowsOf(input: VitalsInput, rowW: int): VitalsRowSpec[] {
       tailColor: turns != null && turns <= 2 ? ctxColor : tok.textMuted
     })
   }
-  return rows
+  return fitted(rows, tails, rowW, tok)
 }
 
 function healthRowOf(cert: cockpitTypes.Snapshot<healthCertCore.CertChip>): VitalsRowSpec {
