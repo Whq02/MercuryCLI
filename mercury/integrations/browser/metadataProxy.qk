@@ -581,13 +581,17 @@ function forward(id: int, fd: int, head: Head) uses network, clock {
     network.close(up)
     return
   }
-  let lines: string[] = [`${head.method} ${parsed.path}${parsed.query == "" ? "" : `?${parsed.query}`} ${head.version}`]
+  let lines: string[] = [`${head.method} ${parsed.path}${parsed.query == "" ? "" : `?${parsed.query}`} HTTP/1.1`]
   for (const line of head.lines) {
-    const lower = line.toLowerCase()
-    if (lower.startsWith("proxy-") || !upgrade && lower.startsWith("connection:")) {
-      continue
+    const colon = line.indexOf(":")
+    const name = colon < 0 ? line.toLowerCase() : line.slice(0, colon).toLowerCase()
+    if (upgrade) {
+      if (!name.startsWith("proxy-")) {
+        lines.push(line)
+      }
+    } else if (name != "proxy-authorization" && name != "proxy-connection" && name != "connection") {
+      lines.push(colon < 0 ? name : `${name}: ${line.slice(colon + 1).trim()}`)
     }
-    lines.push(line)
   }
   if (!upgrade) {
     lines.push("Connection: close")
@@ -598,7 +602,184 @@ function forward(id: int, fd: int, head: Head) uses network, clock {
     hangUp(id, up)
     return
   }
-  relay(id, fd, up)
+  if (upgrade) {
+    relay(id, fd, up)
+    return
+  }
+  const back = spawn pipe(id, fd, up)
+  answer(id, up, fd)
+  await back
+}
+
+function answer(id: int, up: int, down: int) uses network, clock {
+  let buffer: int[] = []
+  let text = ""
+  while (text.indexOf("\r\n\r\n") < 0 && buffer.length <= HEAD_LIMIT && !closing(id)) {
+    try {
+      const got = network.receive(up, SLICE, 600000)
+      if (got.length == 0) {
+        break
+      }
+      for (const b of got) {
+        buffer.push(b)
+      }
+      text += String.fromCharCode(...got)
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+  }
+  const end = text.indexOf("\r\n")
+  let first: string[] = []
+  if (end >= 0) {
+    first = text.slice(0, end).split(" ")
+  }
+  if (first.length >= 2 && first[0].startsWith("HTTP/")) {
+    const said = `HTTP/1.1 ${first[1]} ${statusPhrase(parseInt(first[1]) ?? 0)}`
+    buffer = said.bytes().concat(buffer.slice(end))
+  }
+  if (buffer.length > 0) {
+    try {
+      network.send(down, buffer)
+    } catch (e: network.Closed) {
+      hangUp(id, up)
+      hangUp(id, down)
+      return
+    }
+  }
+  pipe(id, up, down)
+}
+
+function statusPhrase(code: int): string {
+  switch (code) {
+    case 100:
+      return "Continue"
+    case 101:
+      return "Switching Protocols"
+    case 102:
+      return "Processing"
+    case 103:
+      return "Early Hints"
+    case 200:
+      return "OK"
+    case 201:
+      return "Created"
+    case 202:
+      return "Accepted"
+    case 203:
+      return "Non-Authoritative Information"
+    case 204:
+      return "No Content"
+    case 205:
+      return "Reset Content"
+    case 206:
+      return "Partial Content"
+    case 207:
+      return "Multi-Status"
+    case 208:
+      return "Already Reported"
+    case 226:
+      return "IM Used"
+    case 300:
+      return "Multiple Choices"
+    case 301:
+      return "Moved Permanently"
+    case 302:
+      return "Found"
+    case 303:
+      return "See Other"
+    case 304:
+      return "Not Modified"
+    case 305:
+      return "Use Proxy"
+    case 307:
+      return "Temporary Redirect"
+    case 308:
+      return "Permanent Redirect"
+    case 400:
+      return "Bad Request"
+    case 401:
+      return "Unauthorized"
+    case 402:
+      return "Payment Required"
+    case 403:
+      return "Forbidden"
+    case 404:
+      return "Not Found"
+    case 405:
+      return "Method Not Allowed"
+    case 406:
+      return "Not Acceptable"
+    case 407:
+      return "Proxy Authentication Required"
+    case 408:
+      return "Request Timeout"
+    case 409:
+      return "Conflict"
+    case 410:
+      return "Gone"
+    case 411:
+      return "Length Required"
+    case 412:
+      return "Precondition Failed"
+    case 413:
+      return "Payload Too Large"
+    case 414:
+      return "URI Too Long"
+    case 415:
+      return "Unsupported Media Type"
+    case 416:
+      return "Range Not Satisfiable"
+    case 417:
+      return "Expectation Failed"
+    case 418:
+      return "I'm a Teapot"
+    case 421:
+      return "Misdirected Request"
+    case 422:
+      return "Unprocessable Entity"
+    case 423:
+      return "Locked"
+    case 424:
+      return "Failed Dependency"
+    case 425:
+      return "Too Early"
+    case 426:
+      return "Upgrade Required"
+    case 428:
+      return "Precondition Required"
+    case 429:
+      return "Too Many Requests"
+    case 431:
+      return "Request Header Fields Too Large"
+    case 451:
+      return "Unavailable For Legal Reasons"
+    case 500:
+      return "Internal Server Error"
+    case 501:
+      return "Not Implemented"
+    case 502:
+      return "Bad Gateway"
+    case 503:
+      return "Service Unavailable"
+    case 504:
+      return "Gateway Timeout"
+    case 505:
+      return "HTTP Version Not Supported"
+    case 506:
+      return "Variant Also Negotiates"
+    case 507:
+      return "Insufficient Storage"
+    case 508:
+      return "Loop Detected"
+    case 509:
+      return "Bandwidth Limit Exceeded"
+    case 510:
+      return "Not Extended"
+    case 511:
+      return "Network Authentication Required"
+  }
+  return "unknown"
 }
 
 function relay(id: int, down: int, up: int) uses network, clock {

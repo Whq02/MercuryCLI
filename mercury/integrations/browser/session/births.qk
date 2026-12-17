@@ -1,6 +1,6 @@
 const FIRST_HINTS = ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"]
 
-const DEFAULT_VIEWPORT: sessionShapes.Viewport = { width: 1280, height: 800, deviceScaleFactor: 1.0, isMobile: false, hasTouch: false, isLandscape: false }
+const DEFAULT_VIEWPORT: sessionShapes.Viewport = { width: 1280, height: 800, deviceScaleFactor: 0.0, isMobile: false, hasTouch: false, isLandscape: false }
 
 function quoted(value: string): string {
   return `"${value.split("\\").join("\\\\").split("\"").join("\\\"")}"`

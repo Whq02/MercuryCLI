@@ -59,7 +59,12 @@ type Frame = { id: string, parent: string, url: string, name: string, loader: st
 
 type Context = { id: int, frame: string, world: string, session: string, util: string }
 
-type Request = { id: string, frame: string, loader: string, url: string, method: string, type: string, navigation: bool, status: int, statusText: string, fromCache: bool, contentType: string | null, done: bool, failure: string }
+type Extra = { status: int, text: string }
+
+type Request = {
+  id: string, frame: string, loader: string, url: string, method: string, type: string, navigation: bool, status: int, statusText: string, fromCache: bool,
+  contentType: string | null, done: bool, failure: string, base: int, baseText: string, wantsExtra: bool, extras: Extra[], extraHops: int
+}
 
 type Viewport = { width: int, height: int, deviceScaleFactor: float, isMobile: bool, hasTouch: bool, isLandscape: bool }
 

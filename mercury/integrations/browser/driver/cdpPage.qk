@@ -232,10 +232,15 @@ function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
       const kind = cdp.text(params, "type")
       const entry: sessionShapes.Request = {
         id, frame: cdp.text(params, "frameId"), loader: cdp.text(params, "loaderId"), url: cdp.text(request, "url"), method: cdp.text(request, "method"),
-        type: kind, navigation: id == cdp.text(params, "loaderId") && kind == "Document", status: 0, statusText: "", fromCache: false, contentType: null, done: false, failure: ""
+        type: kind, navigation: id == cdp.text(params, "loaderId") && kind == "Document", status: 0, statusText: "", fromCache: false, contentType: null, done: false, failure: "",
+        base: 0, baseText: "", wantsExtra: false, extras: [], extraHops: 0
       }
       const at = requestAt(w, h, p, id)
       if (at >= 0) {
+        if (cdp.field(params, "redirectResponse") != null) {
+          entry.extras = w.holds[h].pages[p].requests[at].extras
+          entry.extraHops = w.holds[h].pages[p].requests[at].extraHops + (cdp.flag(params, "redirectHasExtraInfo") ? 1 : 0)
+        }
         w.holds[h].pages[p].requests[at] = entry
       } else {
         w.holds[h].pages[p].requests.push(entry)
@@ -254,10 +259,10 @@ function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
       const at = requestAt(w, h, p, cdp.text(params, "requestId"))
       if (at >= 0) {
         const response = cdp.field(params, "response")
-        w.holds[h].pages[p].requests[at].status = cdp.whole(response, "status")
-        if (w.holds[h].pages[p].requests[at].statusText == "") {
-          w.holds[h].pages[p].requests[at].statusText = cdp.text(response, "statusText")
-        }
+        w.holds[h].pages[p].requests[at].base = cdp.whole(response, "status")
+        w.holds[h].pages[p].requests[at].baseText = cdp.text(response, "statusText")
+        w.holds[h].pages[p].requests[at].wantsExtra = cdp.flag(params, "hasExtraInfo")
+        settleStatus(w, h, p, at)
         if (cdp.flag(response, "fromDiskCache") || cdp.flag(response, "fromPrefetchCache")) {
           w.holds[h].pages[p].requests[at].fromCache = true
         }
@@ -266,9 +271,9 @@ function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
     }
     case "Network.responseReceivedExtraInfo": {
       const at = requestAt(w, h, p, cdp.text(params, "requestId"))
-      const said = statusLine(cdp.text(params, "headersText"))
-      if (at >= 0 && said != "") {
-        w.holds[h].pages[p].requests[at].statusText = said
+      if (at >= 0) {
+        w.holds[h].pages[p].requests[at].extras.push({ status: cdp.whole(params, "statusCode"), text: statusLine(cdp.text(params, "headersText")) })
+        settleStatus(w, h, p, at)
       }
     }
     case "Network.loadingFinished": {
@@ -304,13 +309,32 @@ function header(headers: json.Value, name: string): string | null {
   return null
 }
 
+function settleStatus(mut w: sessionShapes.World, h: int, p: int, at: int) {
+  const r = w.holds[h].pages[p].requests[at]
+  if (r.base == 0) {
+    return
+  }
+  if (r.wantsExtra && r.extras.length > r.extraHops) {
+    const extra = r.extras[r.extraHops]
+    w.holds[h].pages[p].requests[at].status = extra.status
+    w.holds[h].pages[p].requests[at].statusText = extra.text != "" ? extra.text : r.baseText
+    return
+  }
+  w.holds[h].pages[p].requests[at].status = r.base
+  w.holds[h].pages[p].requests[at].statusText = r.baseText
+}
+
 function statusLine(text: string): string {
-  const first = text.split("\r\n")[0]
-  const parts = first.split(" ")
-  if (parts.length < 3 || !parts[0].startsWith("HTTP/")) {
+  const first = text.split("\r")[0]
+  if (first.length > 1000) {
     return ""
   }
-  return parts.slice(2).join(" ")
+  const one = first.indexOf(" ")
+  const two = one < 0 ? -1 : first.indexOf(" ", one + 1)
+  if (two < 0) {
+    return ""
+  }
+  return first.slice(two + 1)
 }
 
 function requestAt(w: sessionShapes.World, h: int, p: int, id: string): int {
@@ -344,7 +368,8 @@ function isolate(mut w: sessionShapes.World, h: int, p: int, frame: string) uses
 function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random {
   const session = w.holds[h].pages[p].session
   const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
-  cdp.post(w, h, session, "Emulation.setDeviceMetricsOverride", `{"mobile":${v.isMobile},"width":${v.width},"height":${v.height},"deviceScaleFactor":${v.deviceScaleFactor},"screenOrientation":${orientation}}`)
+  const scale = v.deviceScaleFactor == 0.0 ? "1" : cdp.floatText(v.deviceScaleFactor)
+  cdp.post(w, h, session, "Emulation.setDeviceMetricsOverride", `{"mobile":${v.isMobile},"width":${v.width},"height":${v.height},"deviceScaleFactor":${scale},"screenOrientation":${orientation}}`)
   cdp.post(w, h, session, "Emulation.setTouchEmulationEnabled", `{"enabled":${v.hasTouch}}`)
   w.holds[h].pages[p].viewport = v
 }

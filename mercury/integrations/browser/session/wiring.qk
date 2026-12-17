@@ -469,16 +469,20 @@ function consoleValue(mut w: sessionShapes.World, h: int, p: int, id: int, respo
 }
 
 function finishConsole(mut w: sessionShapes.World, h: int, p: int) uses clock {
-  while (w.holds[h].pages[p].consoleWaits.length > 0) {
-    const first = w.holds[h].pages[p].consoleWaits[0]
-    for (const id of first.asked) {
-      if (id != -1) {
-        return
-      }
+  const waits = w.holds[h].pages[p].consoleWaits
+  let kept: sessionShapes.ConsoleWait[] = []
+  let ready: sessionShapes.ConsoleWait[] = []
+  for (const wait of waits) {
+    if (wait.asked.every(id => id == -1)) {
+      ready.push(wait)
+    } else {
+      kept.push(wait)
     }
-    w.holds[h].pages[p].consoleWaits = w.holds[h].pages[p].consoleWaits.slice(1)
-    const rendered = first.parts.join(" ")
-    said(w, h, p, first.kind, `${rendered.trim() != "" ? rendered : first.text}${first.where}`, first.shown)
+  }
+  w.holds[h].pages[p].consoleWaits = kept
+  for (const wait of ready) {
+    const rendered = wait.parts.join(" ")
+    said(w, h, p, wait.kind, `${rendered.trim() != "" ? rendered : wait.text}${wait.where}`, wait.shown)
   }
 }
 
