@@ -7,7 +7,6 @@ const INTERRUPTED = "interrupted"
 
 type Line = { from: string, to: string, kind: string, text: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Chosen = { target: route.Target, selector: string, effort: string, label: string, stepped: string }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string }
 
 let seats: Map<string, int> = new Map()
@@ -142,15 +141,10 @@ function named(given: json.Value): int {
   return (given.map.has("model") ? 1 : 0) + (given.map.has("effort") ? 1 : 0)
 }
 
-function chosen(args: Map<string, json.Value>, crew: Crew): Chosen uses secrets fails tools.Refused {
-  if (!args.has("model") && !args.has("effort")) {
-    return { target: crew.target, selector: crew.selector, effort: "", label: "", stepped: "" }
-  }
+function chosen(args: Map<string, json.Value>, crew: Crew): callModelRouter.Opened uses secrets fails tools.Refused {
   const model = args.has("model") ? tools.field(args, "model") : crew.target.family == "local" ? localfamily.name(crew.target) : crew.selector
   try {
-    const opened = callModelRouter.open(model, args.has("effort") ? tools.field(args, "effort") : "")
-    const stepped = opened.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(opened.adjustedFrom, engineModel.renderModelName(opened.selector), opened.effort)
-    return { target: opened.target, selector: opened.selector, effort: opened.effort, label: opened.label, stepped }
+    return callModelRouter.open(model, args.has("effort") ? tools.field(args, "effort") : "")
   } catch (e: callModelRouter.Refused) {
     fail tools.Refused { why: e.kind == "model" ? prompts.noModel(e.model) : e.kind == "effort" ? prompts.EFFORT : prompts.seatSignIn(engineModel.renderModelName(e.model), e.login) }
   }
@@ -256,8 +250,9 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
   hold(name, begin(on, name, crew.allowed, start))
-  chat.crewed(enrol(name, engineModel.renderModelName(on.selector), on.label))
-  return prompts.launched(name, made, on.stepped)
+  const shown = engineModel.renderModelName(on.selector)
+  chat.crewed(enrol(name, shown, on.label))
+  return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort))
 }
 
 function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen fails tools.Refused {
@@ -365,7 +360,7 @@ door function names(): string[] {
   return found
 }
 
-door function begin(on: Chosen, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
+door function begin(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
   return jobs.kept(spawn seat(on, name, allowed, start))
 }
 
@@ -438,7 +433,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request {
   return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort }
 }
 
-function seat(on: Chosen, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
+function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
   const target = on.target
   let request = asked(on.selector, name, on.effort)
   let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector: on.selector, allowed, seen: 0 } }
