@@ -32,7 +32,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   }
   if (!ready) {
     const app = `.mercury/bin/quicksilver${end}`
-    if (!made(app, sources(), runtime, host, false)) {
+    if (!made(app, sources(), runtime, host, false) || !made(`.mercury/bin/quickls${end}`, server(), runtime, host, false)) {
       return 1
     }
     screen.print(`${here(host)}${local(host, "/" + app)}`)
@@ -41,10 +41,11 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
   const out = `${args[1]}/files`
   folders(out)
   const app = sources()
+  const lsp = server()
   for (const target of targets.all()) {
     const suffix = target.system == "windows" ? ".exe" : ""
     const image = compiled(app, new Map(), runtime, target, false)
-    if (!made(`${out}/quick-${target.name}${suffix}`, compiler(), runtime, target, true) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
+    if (!made(`${out}/quick-${target.name}${suffix}`, compiler(), runtime, target, true) || !made(`${out}/quickls-${target.name}${suffix}`, lsp, runtime, target, false) || !written(`${out}/quicksilver-${target.name}${suffix}`, image) || !written(`${out}/mercury-${target.name}${suffix}`, image)) {
       return 1
     }
   }
@@ -245,6 +246,10 @@ function sources(): string[] uses files fails NotFound | Denied {
     }
   }
   return found.concat(tools())
+}
+
+function server(): string[] uses files fails NotFound | Denied {
+  return listed("editor/langserver", "").concat(tools())
 }
 
 function tools(): string[] uses files fails NotFound | Denied {
