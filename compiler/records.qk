@@ -43,7 +43,7 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     const name = t.nodes[entry].text
     const field = find(t, t.nodes[arm].kids, name)
     if (field < 0 || find(t, entries, name) != entry) {
-      diag.reject(t, b, entry, field < 0 ? `${t.types[ty]} has no field ${name}; use one of ${fields(t, [arm], [], false)}` : `give ${name} once`)
+      diag.reject(t, b, entry, field < 0 ? `${t.types[ty]} has no field ${name}${closest(t, [arm], name)}; use one of ${fields(t, [arm], [], false)}` : `give ${name} once`)
       return 0
     }
     const value = t.nodes[entry].kids[0]
@@ -223,7 +223,7 @@ function member(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return typekey.id(t, b, made)
   }
   if (found < 0) {
-    diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}; use one of ${fields(t, arms, [], false)}`)
+    diag.reject(t, b, id, t.types[ty] == "shell.Output" && name == "timedOut" ? "catch shell.TimedOut instead: a command past its limit fails, so shell.Output has no field timedOut" : `${t.types[ty]} has no field ${name}${closest(t, arms, name)}; use one of ${fields(t, arms, [], false)}`)
     return 0
   }
   t.nodes[id].ref = found
@@ -462,6 +462,22 @@ function find(t: schema.Tree, ids: int[], name: string): int {
     }
   }
   return -1
+}
+
+function closest(t: schema.Tree, arms: int[], name: string): string {
+  let near = ""
+  let best = 3
+  for (const arm of arms) {
+    for (const field of t.nodes[arm].kids) {
+      const each = t.nodes[field].text
+      const apart = (name == "exitCode" || name == "exit_code" || name == "status") && each == "code" || name == "lines" && each == "body" || name == "body" && each == "lines" ? 0 : bindings.distance(name, each)
+      if (apart < best) {
+        best = apart
+        near = each
+      }
+    }
+  }
+  return near == "" ? "" : `: write ${near}`
 }
 
 function fields(t: schema.Tree, arms: int[], entries: int[], required: bool): string {
