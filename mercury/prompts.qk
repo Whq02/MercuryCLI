@@ -600,3 +600,151 @@ function downloadStatus(status: int): string {
 }
 
 const NOT_MP4 = "its download is not an MP4 video"
+
+const NOT_KEPT = "The adapter could not be kept. Launch again."
+
+const PROGRAM = "pass program, the path of the program to debug"
+
+const ADAPTER = "pass the command of an installed debug adapter"
+
+function adapterNotStarted(code: int, command: string): string {
+  return `the adapter did not start (status ${code}): ${command}`
+}
+
+const DEBUG_OBJECT = "pass one JSON object with the fields the tool lists"
+
+function debugJson(at: int): string {
+  return `pass the arguments as JSON: byte ${at} does not fit`
+}
+
+function wholeRange(name: string, least: int, most: int): string {
+  return `pass ${name} as a whole number from ${least} to ${most}`
+}
+
+function asStrings(name: string): string {
+  return `pass ${name} as a list of strings`
+}
+
+const BREAKPOINTS = "pass breakpoints as a list of { path, line }"
+
+const BREAKPOINT = "pass each breakpoint as { path, line } with a line from 1"
+
+const NOT_DEBUGGING = "No program is being debugged. launch one first."
+
+const BREAK_PATH = "pass path, the source file whose breakpoints to set"
+
+const LINES = "pass lines as a list of line numbers, or [] to clear the breakpoints"
+
+const LINES_FROM_ONE = "pass lines as a list of line numbers from 1"
+
+const EXPRESSION = "pass expression, the expression to evaluate"
+
+function action(given: string): string {
+  return `call launch, break, continue, next, stepIn, stepOut, frames, locals, evaluate or stop, not ${given}`
+}
+
+function debugStopped(ended: string): string {
+  return ended == "" ? "The program and the adapter are stopped." : `${ended}. The adapter is stopped.`
+}
+
+function noAnswer(why: string): string {
+  return `The adapter did not answer: ${why} It is stopped.`
+}
+
+function launchAgain(ended: string): string {
+  return `${ended}. launch it again to debug it.`
+}
+
+const RUNNING_PROGRAM = "The program is running, not stopped. Wait for a breakpoint or stop it."
+
+function printed(output: string): string {
+  return `program output:\n${output}`
+}
+
+function programEnded(ended: string): string {
+  return `${ended}.`
+}
+
+function stoppedBy(why: string): string {
+  return `stopped: ${why}`
+}
+
+const NO_FRAMES = "The program is not stopped, so it has no frames to show."
+
+function frame(index: int, name: string, where: string, line: int): string {
+  return where == "" ? `#${index} ${name}` : `#${index} ${name} at ${where}:${line}`
+}
+
+function frames(shown: string[]): string {
+  return shown.length == 0 ? "no frames" : `frames:\n${shown.join("\n")}`
+}
+
+function frameRange(last: int): string {
+  return `pass frame from 0 to ${last}`
+}
+
+function local(kind: string, name: string, value: string): string {
+  return `${kind == "" ? name : `${kind} ${name}`} = ${value}`
+}
+
+function locals(shown: string[]): string {
+  return shown.length == 0 ? "locals: none" : `locals:\n${shown.join("\n")}`
+}
+
+function evaluated(kind: string, result: string): string {
+  return kind == "" ? result : `(${kind}) ${result}`
+}
+
+function breakpoint(path: string, line: int, verified: bool, pending: bool, why: string): string {
+  if (verified) {
+    return `breakpoint ${path}:${line} set`
+  }
+  if (pending) {
+    return `breakpoint ${path}:${line} pending until the program loads its code`
+  }
+  return why == "" ? `breakpoint ${path}:${line} not set` : `breakpoint ${path}:${line} not set: ${why}`
+}
+
+function noBreakpoints(path: string): string {
+  return `no breakpoints in ${path}`
+}
+
+function adapterRefused(command: string, why: string, detail: string): string {
+  return `the adapter refused ${command}${why == "" ? "" : ": " + why}${detail == "" ? "" : " (" + detail + ")"}`
+}
+
+function exited(status: int): string {
+  return `The program exited with status ${status}`
+}
+
+const PROGRAM_ENDED = "The program ended"
+
+const LONG_HEADER = "the adapter sent a header longer than 8192 bytes"
+
+function adapterJson(at: int): string {
+  return `the adapter sent a message that is not JSON at byte ${at}`
+}
+
+function adapterEnded(status: int, said: string): string {
+  return `the adapter ended with status ${status}.${said}`
+}
+
+function adapterSilent(ms: int, said: string): string {
+  return `the adapter did not answer within ${ms} ms.${said}`
+}
+
+const LARGE_MESSAGE = "the adapter sent a message larger than 16 MiB"
+
+const NO_LENGTH = "the adapter sent a message without Content-Length"
+
+function adapterDeaf(said: string): string {
+  return `the adapter stopped reading what it was sent.${said}`
+}
+
+function adapterGone(said: string): string {
+  return `the adapter is gone.${said}`
+}
+
+function adapterSaid(errors: string): string {
+  return ` It said:\n${errors}`
+}

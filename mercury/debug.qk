@@ -49,7 +49,7 @@ door function pause(scope: string, state: Session) uses shell fails Refused {
     const token = shell.kept(s.child)
     if (token < 0) {
       halt(s)
-      fail Refused { why: "The adapter could not be kept. Launch again." }
+      fail Refused { why: prompts.NOT_KEPT }
     }
     s.child = -1
     tokens.set(scope, token)
@@ -74,12 +74,12 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
     if (action == "launch") {
       const program = word(given, "program", "")
       if (program == "") {
-        fail Refused { why: "pass program, the path of the program to debug" }
+        fail Refused { why: prompts.PROGRAM }
       }
       const system = files.system()
       const adapter = word(given, "adapter", system == "macos" ? "xcrun lldb-dap" : system == "linux" ? "if command -v lldb-dap > /dev/null; then exec lldb-dap; else exec gdb -q -i=dap; fi" : "lldb-dap")
       if (adapter.trim() == "") {
-        fail Refused { why: "pass the command of an installed debug adapter" }
+        fail Refused { why: prompts.ADAPTER }
       }
       const check = rules.command(adapter)
       if (check.refusal != "") {
@@ -118,7 +118,7 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
   } catch (e: Refused) {
     return dialog.result(part.id, e.why, true)
   } catch (e: shell.NotStarted) {
-    return dialog.result(part.id, `the adapter did not start (status ${e.code}): ${e.command}`, true)
+    return dialog.result(part.id, prompts.adapterNotStarted(e.code, e.command), true)
   }
 }
 
@@ -126,11 +126,11 @@ function order(text: string): Map<string, json.Value> fails Refused {
   try {
     const given = json.parse(text)
     if (given == null || given.kind != "map") {
-      fail Refused { why: "pass one JSON object with the fields the tool lists" }
+      fail Refused { why: prompts.DEBUG_OBJECT }
     }
     return given.map
   } catch (e: json.BadJson) {
-    fail Refused { why: `pass the arguments as JSON: byte ${e.at} does not fit` }
+    fail Refused { why: prompts.debugJson(e.at) }
   }
 }
 
@@ -140,7 +140,7 @@ function word(given: Map<string, json.Value>, name: string, fallback: string): s
     return fallback
   }
   if (value.kind != "string") {
-    fail Refused { why: `pass ${name} as a string` }
+    fail Refused { why: prompts.asString(name) }
   }
   return value.string
 }
@@ -151,7 +151,7 @@ function number(given: Map<string, json.Value>, name: string, fallback: int, lea
     return fallback
   }
   if (value.kind != "int" || value.int < least || value.int > most) {
-    fail Refused { why: `pass ${name} as a whole number from ${least} to ${most}` }
+    fail Refused { why: prompts.wholeRange(name, least, most) }
   }
   return value.int
 }
@@ -163,11 +163,11 @@ function texts(given: Map<string, json.Value>, name: string): string[] fails Ref
     return found
   }
   if (value.kind != "list") {
-    fail Refused { why: `pass ${name} as a list of strings` }
+    fail Refused { why: prompts.asStrings(name) }
   }
   for (const item of value.list) {
     if (item == null || item.kind != "string") {
-      fail Refused { why: `pass ${name} as a list of strings` }
+      fail Refused { why: prompts.asStrings(name) }
     }
     found.push(item.string)
   }
@@ -181,13 +181,13 @@ function marks(given: Map<string, json.Value>): Mark[] fails Refused {
     return found
   }
   if (value.kind != "list") {
-    fail Refused { why: "pass breakpoints as a list of { path, line }" }
+    fail Refused { why: prompts.BREAKPOINTS }
   }
   for (const item of value.list) {
     const path = member(item, "path")
     const line = member(item, "line")
     if (path == null || path.kind != "string" || line == null || line.kind != "int" || line.int < 1) {
-      fail Refused { why: "pass each breakpoint as { path, line } with a line from 1" }
+      fail Refused { why: prompts.BREAKPOINT }
     }
     found.push({ path: path.string, line: line.int })
   }
@@ -275,21 +275,21 @@ function configure(mut s: Session, wanted: Mark[], mut set: string[]) uses shell
 
 function act(mut s: Session, action: string, given: Map<string, json.Value>): string uses shell fails Refused {
   if (s.child < 0) {
-    fail Refused { why: "No program is being debugged. launch one first." }
+    fail Refused { why: prompts.NOT_DEBUGGING }
   }
   if (action == "break") {
     const path = word(given, "path", "")
     if (path == "") {
-      fail Refused { why: "pass path, the source file whose breakpoints to set" }
+      fail Refused { why: prompts.BREAK_PATH }
     }
     let lines: int[] = []
     const values = given.get("lines")
     if (values == null || values.kind != "list") {
-      fail Refused { why: "pass lines as a list of line numbers, or [] to clear the breakpoints" }
+      fail Refused { why: prompts.LINES }
     }
     for (const item of values.list) {
       if (item == null || item.kind != "int" || item.int < 1) {
-        fail Refused { why: "pass lines as a list of line numbers from 1" }
+        fail Refused { why: prompts.LINES_FROM_ONE }
       }
       lines.push(item.int)
     }
@@ -307,14 +307,14 @@ function act(mut s: Session, action: string, given: Map<string, json.Value>): st
   if (action == "evaluate") {
     const expression = word(given, "expression", "")
     if (expression == "") {
-      fail Refused { why: "pass expression, the expression to evaluate" }
+      fail Refused { why: prompts.EXPRESSION }
     }
     return evaluate(s, expression, frame(s, number(given, "frame", 0, 0, FRAMES)))
   }
   if (action == "stop") {
     return finish(s)
   }
-  fail Refused { why: `call launch, break, continue, next, stepIn, stepOut, frames, locals, evaluate or stop, not ${action}` }
+  fail Refused { why: prompts.action(action) }
 }
 
 function halt(mut s: Session) uses shell {
@@ -324,7 +324,7 @@ function halt(mut s: Session) uses shell {
 }
 
 function finish(mut s: Session): string uses shell {
-  let said = s.ended == "" ? "The program and the adapter are stopped." : `${s.ended}. The adapter is stopped.`
+  let said = prompts.debugStopped(s.ended)
   s.stopped = ""
   s.frames = []
   if (s.limit > 1000) {
@@ -333,7 +333,7 @@ function finish(mut s: Session): string uses shell {
   try {
     ask(s, "disconnect", "{\"terminateDebuggee\":true}")
   } catch (e: Refused) {
-    said = `The adapter did not answer: ${e.why} It is stopped.`
+    said = prompts.noAnswer(e.why)
   }
   shell.stop(s.child)
   s.child = -1
@@ -342,10 +342,10 @@ function finish(mut s: Session): string uses shell {
 
 function step(mut s: Session, command: string): string uses shell fails Refused {
   if (s.ended != "") {
-    fail Refused { why: `${s.ended}. launch it again to debug it.` }
+    fail Refused { why: prompts.launchAgain(s.ended) }
   }
   if (s.stopped == "") {
-    fail Refused { why: "The program is running, not stopped. Wait for a breakpoint or stop it." }
+    fail Refused { why: prompts.RUNNING_PROGRAM }
   }
   const thread = s.thread
   s.stopped = ""
@@ -364,14 +364,14 @@ function settle(mut s: Session) uses shell fails Refused {
 function report(mut s: Session): string uses shell fails Refused {
   let out: string[] = []
   if (s.printed != "") {
-    out.push(`program output:\n${s.printed}`)
+    out.push(prompts.printed(s.printed))
     s.printed = ""
   }
   if (s.ended != "") {
-    out.push(`${s.ended}.`)
+    out.push(prompts.programEnded(s.ended))
     return out.join("\n")
   }
-  out.push(`stopped: ${s.stopped}`)
+  out.push(prompts.stoppedBy(s.stopped))
   out.push(stack(s))
   out.push(locals(s, frame(s, 0)))
   return out.join("\n")
@@ -379,7 +379,7 @@ function report(mut s: Session): string uses shell fails Refused {
 
 function stack(mut s: Session): string uses shell fails Refused {
   if (s.stopped == "") {
-    fail Refused { why: "The program is not stopped, so it has no frames to show." }
+    fail Refused { why: prompts.NO_FRAMES }
   }
   const body = ask(s, "stackTrace", `{"threadId":${s.thread},"startFrame":0,"levels":${FRAMES}}`)
   let out: string[] = []
@@ -390,9 +390,9 @@ function stack(mut s: Session): string uses shell fails Refused {
     const path = text(member(source, "path"))
     const where = path != "" ? path : text(member(source, "name"))
     const line = count(member(each, "line"))
-    out.push(where == "" ? `#${s.frames.length - 1} ${text(member(each, "name"))}` : `#${s.frames.length - 1} ${text(member(each, "name"))} at ${where}:${line}`)
+    out.push(prompts.frame(s.frames.length - 1, text(member(each, "name")), where, line))
   }
-  return out.length == 0 ? "no frames" : `frames:\n${out.join("\n")}`
+  return prompts.frames(out)
 }
 
 function frame(mut s: Session, index: int): int uses shell fails Refused {
@@ -400,7 +400,7 @@ function frame(mut s: Session, index: int): int uses shell fails Refused {
     stack(s)
   }
   if (index >= s.frames.length) {
-    fail Refused { why: `pass frame from 0 to ${s.frames.length - 1}` }
+    fail Refused { why: prompts.frameRange(s.frames.length - 1) }
   }
   return s.frames[index]
 }
@@ -421,13 +421,12 @@ function locals(mut s: Session, id: int): string uses shell fails Refused {
       for (const variable of items(member(ask(s, "variables", `{"variablesReference":${reference}}`), "variables"))) {
         if (out.length < VARIABLES) {
           const kind = text(member(variable, "type"))
-          const named = kind == "" ? text(member(variable, "name")) : `${kind} ${text(member(variable, "name"))}`
-          out.push(`${named} = ${text(member(variable, "value"))}`)
+          out.push(prompts.local(kind, text(member(variable, "name")), text(member(variable, "value"))))
         }
       }
     }
   }
-  return out.length == 0 ? "locals: none" : `locals:\n${out.join("\n")}`
+  return prompts.locals(out)
 }
 
 function evaluate(mut s: Session, expression: string, id: int): string uses shell fails Refused {
@@ -436,7 +435,7 @@ function evaluate(mut s: Session, expression: string, id: int): string uses shel
   out.push(`,"frameId":${id},"context":"watch"}`)
   const body = ask(s, "evaluate", out.join(""))
   const kind = text(member(body, "type"))
-  return kind == "" ? text(member(body, "result")) : `(${kind}) ${text(member(body, "result"))}`
+  return prompts.evaluated(kind, text(member(body, "result")))
 }
 
 function placed(mut s: Session, path: string, lines: int[]): string uses shell fails Refused {
@@ -447,16 +446,9 @@ function placed(mut s: Session, path: string, lines: int[]): string uses shell f
     const verified = member(mark, "verified")
     const given = count(member(mark, "line"))
     const line = given > 0 || i >= lines.length ? given : lines[i]
-    if (verified != null && verified.kind == "bool" && verified.bool) {
-      out.push(`breakpoint ${path}:${line} set`)
-    } else if (text(member(mark, "reason")) == "pending") {
-      out.push(`breakpoint ${path}:${line} pending until the program loads its code`)
-    } else {
-      const why = text(member(mark, "message"))
-      out.push(why == "" ? `breakpoint ${path}:${line} not set` : `breakpoint ${path}:${line} not set: ${why}`)
-    }
+    out.push(prompts.breakpoint(path, line, verified != null && verified.kind == "bool" && verified.bool, text(member(mark, "reason")) == "pending", text(member(mark, "message"))))
   }
-  return out.length == 0 ? `no breakpoints in ${path}` : out.join("\n")
+  return out.length == 0 ? prompts.noBreakpoints(path) : out.join("\n")
 }
 
 function ask(mut s: Session, command: string, arguments: string): json.Value uses shell fails Refused {
@@ -481,7 +473,7 @@ function answer(mut s: Session, seq: int, command: string): json.Value uses shel
   if (success == null || success.kind != "bool" || !success.bool) {
     const why = text(member(reply, "message"))
     const detail = text(member(member(member(reply, "body"), "error"), "format"))
-    fail Refused { why: `the adapter refused ${command}${why == "" ? "" : ": " + why}${detail == "" ? "" : " (" + detail + ")"}` }
+    fail Refused { why: prompts.adapterRefused(command, why, detail) }
   }
   return member(reply, "body")
 }
@@ -538,10 +530,10 @@ function note(mut s: Session, m: json.Value) uses shell fails Refused {
   } else if (event == "continued") {
     s.stopped = ""
   } else if (event == "exited") {
-    s.ended = `The program exited with status ${count(member(body, "exitCode"))}`
+    s.ended = prompts.exited(count(member(body, "exitCode")))
   } else if (event == "terminated") {
     if (s.ended == "") {
-      s.ended = "The program ended"
+      s.ended = prompts.PROGRAM_ENDED
     }
   } else if (event == "output") {
     const category = text(member(body, "category"))
@@ -558,7 +550,7 @@ function message(mut s: Session): json.Value uses shell fails Refused {
   while (true) {
     const head = s.buffer.indexOf("\r\n\r\n")
     if (head > 8192 || head < 0 && s.buffer.length > 8192) {
-      fail Refused { why: "the adapter sent a header longer than 8192 bytes" }
+      fail Refused { why: prompts.LONG_HEADER }
     }
     if (head >= 0) {
       const size = length(s.buffer.slice(0, head))
@@ -569,19 +561,19 @@ function message(mut s: Session): json.Value uses shell fails Refused {
         try {
           return json.parse(body)
         } catch (e: json.BadJson) {
-          fail Refused { why: `the adapter sent a message that is not JSON at byte ${e.at}` }
+          fail Refused { why: prompts.adapterJson(e.at) }
         }
       }
     }
     try {
       const got = shell.read(s.child, s.limit)
       if (got.code >= 0) {
-        fail Refused { why: `the adapter ended with status ${got.code}.${said(s)}` }
+        fail Refused { why: prompts.adapterEnded(got.code, said(s)) }
       }
       s.buffer += got.stdout
       keep(s, got.stderr)
     } catch (e: shell.TimedOut) {
-      fail Refused { why: `the adapter did not answer within ${s.limit} ms.${said(s)}` }
+      fail Refused { why: prompts.adapterSilent(s.limit, said(s)) }
     } catch (e: shell.Closed) {
       fail Refused { why: gone(s) }
     }
@@ -599,12 +591,12 @@ function length(head: string): int fails Refused {
   while (i < head.length && head.charCodeAt(i) >= 48 && head.charCodeAt(i) <= 57) {
     size = size * 10 + head.charCodeAt(i) - 48
     if (size > 16777216) {
-      fail Refused { why: "the adapter sent a message larger than 16 MiB" }
+      fail Refused { why: prompts.LARGE_MESSAGE }
     }
     i += 1
   }
   if (at < 0 || i == start) {
-    fail Refused { why: "the adapter sent a message without Content-Length" }
+    fail Refused { why: prompts.NO_LENGTH }
   }
   return size
 }
@@ -613,11 +605,11 @@ function gone(mut s: Session): string uses shell {
   try {
     const done = shell.wait(s.child, 1000)
     keep(s, done.stderr)
-    return `the adapter ended with status ${done.code}.${said(s)}`
+    return prompts.adapterEnded(done.code, said(s))
   } catch (e: shell.TimedOut) {
-    return `the adapter stopped reading what it was sent.${said(s)}`
+    return prompts.adapterDeaf(said(s))
   } catch (e: shell.Closed) {
-    return `the adapter is gone.${said(s)}`
+    return prompts.adapterGone(said(s))
   }
 }
 
@@ -629,7 +621,7 @@ function keep(mut s: Session, errors: string) {
 }
 
 function said(s: Session): string {
-  return s.errors == "" ? "" : ` It said:\n${s.errors}`
+  return s.errors == "" ? "" : prompts.adapterSaid(s.errors)
 }
 
 function member(v: json.Value | null, name: string): json.Value | null {
