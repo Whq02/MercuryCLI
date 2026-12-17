@@ -228,11 +228,6 @@ function opened(mut s: Session, launch: string, wanted: Mark[]): string uses she
     s.printed = ""
   }
   let set: string[] = []
-  const ready = s.initialized
-  if (ready) {
-    configure(s, wanted, set)
-    s.printed = ""
-  }
   const started = send(s, "launch", launch)
   let launched = false
   while (!s.initialized) {
@@ -243,9 +238,7 @@ function opened(mut s: Session, launch: string, wanted: Mark[]): string uses she
       note(s, message(s))
     }
   }
-  if (!ready) {
-    configure(s, wanted, set)
-  }
+  configure(s, wanted, set)
   if (!launched) {
     answer(s, started, "launch")
   }
