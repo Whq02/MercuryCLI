@@ -63,9 +63,9 @@ function clip(text: string, columns: int, tail: string): string {
   const stop = newline < 0 ? source.length : newline
   const trailing = width(tail)
   if (trailing > room || (newline < 0 || newline + 1 == source.length) && extent(source, 0, stop) <= room) {
-    return cut(source, stop, room)
+    return cut(source, stop, room, "")
   }
-  return cut(source, stop, room - trailing) + clip(tail, trailing, "")
+  return cut(source, stop, room - trailing, clip(tail, trailing, ""))
 }
 
 function drop(text: string, columns: int): string {
@@ -101,7 +101,7 @@ function drop(text: string, columns: int): string {
     }
   }
   const opened = style.open(held)
-  const rest = cut(source.slice(at, stop), stop - at, stop - at)
+  const rest = cut(source.slice(at, stop), stop - at, stop - at, "")
   const over = used > columns ? BLANKS.slice(0, used - columns) : ""
   return opened + link + over + rest + (link != "" ? UNLINK : "") + (opened != "" ? RESET : "")
 }
@@ -485,7 +485,7 @@ function chop(mut f: Flow, from: int, to: int) {
   }
 }
 
-function cut(source: string, stop: int, limit: int): string {
+function cut(source: string, stop: int, limit: int, tail: string): string {
   let f = flow(source, limit)
   let at = 0
   while (at < stop) {
@@ -514,6 +514,11 @@ function cut(source: string, stop: int, limit: int): string {
       f.drawn = true
       at = end
     }
+  }
+  if (tail != "") {
+    flush(f)
+    f.parts.push(tail)
+    f.drawn = true
   }
   finish(f)
   return f.rows[0]

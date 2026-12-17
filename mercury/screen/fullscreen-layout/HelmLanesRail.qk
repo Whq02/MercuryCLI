@@ -97,7 +97,7 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   if (verbT != "") {
     row += ` ${color.paint(verbT, spec.verbColor ?? tok.textMuted)}`
   }
-  return tinted(glyphs.truncateToWidth(row, width), width, spec.tint)
+  return tinted(glyphs.truncateToWidth(row, width), width, spec.selected ? null : spec.tint)
 }
 
 function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, selected: bool, tok: mercuryTokens.Tokens): string[] {
@@ -142,8 +142,11 @@ function direct(spec: helmLanesModelTypes.LanesRowSpec): bool {
   return spec.kind == "rail" && (spec.directActivate ?? false)
 }
 
-function zoned(lines: string[], action: string, width: int): string[] {
-  return action == "" ? lines : lines.map(line => click.zone(glyphs.padTo(line, width), action))
+function zoned(lines: string[], action: string, width: int, selected: bool): string[] {
+  if (action == "") {
+    return lines
+  }
+  return lines.map(line => selected ? click.bare(glyphs.padTo(line, width), action) : click.zone(glyphs.padTo(line, width), action))
 }
 
 function banded(lines: string[], width: int, tok: mercuryTokens.Tokens): string[] {
@@ -205,19 +208,20 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn {
       if (row != null) {
         published.push(row)
       }
-      for (const line of zoned(selected ? banded(lines, model.rowW, tok) : lines, row == null ? "" : helmFocus.zone("lanes", direct(spec), row), model.rowW)) {
+      for (const line of zoned(selected ? banded(lines, model.rowW, tok) : lines, row == null ? "" : helmFocus.zone("lanes", direct(spec), row), model.rowW, selected)) {
         body.push(line)
       }
     }
+    const open = openAction(s.open)
     if (model.boxed) {
-      for (const row of RailPanel.rows(s.glyph, s.label, s.count ?? "", width, body, openAction(s.open))) {
+      for (const row of RailPanel.rows(s.glyph, s.label, s.count ?? "", width, body, open, state.pointer.hover == open)) {
         out.push(row)
       }
     } else {
       if (i > 0 || s.marginAlways) {
         out.push("")
       }
-      for (const line of zoned([sectionHeader(s.label, s.count, model.rowW, tok)], openAction(s.open), model.rowW)) {
+      for (const line of zoned([sectionHeader(s.label, s.count, model.rowW, tok)], open, model.rowW, false)) {
         out.push(line)
       }
       for (const line of body) {

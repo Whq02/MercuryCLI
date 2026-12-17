@@ -110,10 +110,12 @@ function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLane
       const selected = helmFocus.helmRowSig(row) == cursor
       const painted = glyphs.padTo(paintRow(spec, model.rowW, selected, tok), model.rowW)
       published.push(row)
-      body.push(click.zone(selected ? color.ground(painted, tok.selectionBand) : painted, helmFocus.zone("vitals", false, row)))
+      const action = helmFocus.zone("vitals", false, row)
+      body.push(selected ? click.bare(color.ground(painted, tok.selectionBand), action) : click.zone(painted, action))
     }
     const glyph = section.key == "usage" ? glyphs.SPARK[5] : section.glyph
-    for (const row of RailPanel.rows(glyph, section.label, section.count, width, body, `run ${section.open}`)) {
+    const open = `run ${section.open}`
+    for (const row of RailPanel.rows(glyph, section.label, section.count, width, body, open, state.pointer.hover == open)) {
       out.push(row)
     }
   }

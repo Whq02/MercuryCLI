@@ -57,6 +57,7 @@ function paint(text: string, s: Style): string {
   body = reopen(body, "29", s.strike ? "9" : "")
   body = reopen(body, "39", fg)
   body = reopen(body, "49", bg)
+  body = reopen(body, "0", opened)
   let parts = [sgr(opened), body]
   if (bg != "") {
     parts.push(sgr("49"))
