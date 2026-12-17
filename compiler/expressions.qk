@@ -359,7 +359,7 @@ function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
   const start = b.needed.length
   const ty = infer(t, b, s, t.nodes[id].kids[1], 0)
   if (t.forms[ty] != typekey.MAP) {
-    diag.reject(t, b, id, `put a map after in, not ${t.types[ty]}`)
+    diag.reject(t, b, id, `put a map after in, not ${t.types[ty]}${t.forms[ty] == typekey.LIST ? ": ask a list with xs.includes(x)" : ""}`)
   } else {
     const split = b.needed.length
     infer(t, b, s, left, t.nodes[left].tag == tag.STRING_LIT ? typekey.key(t, ty) : t.plains[typekey.key(t, ty)])
@@ -384,7 +384,10 @@ function belongs(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
       t.nodes[id].target = t.types[want]
     }
   } else if (want != 0) {
-    diag.reject(t, b, id, `test a string against a label type with is, not ${t.types[ty]} against ${t.types[want]}`)
+    const kind = want == typekey.STRING ? "string" : want == typekey.INT || want == typekey.FLOAT ? "number" : want == typekey.BOOL ? "boolean" : ""
+    const left = t.nodes[id].kids[0]
+    const x = t.nodes[left].tag == tag.NAME ? t.nodes[left].text : "x"
+    diag.reject(t, b, id, jsonform.raw(t.types[ty]) && kind != "" ? `test a json value's kind with typeof ${x} == "${kind}": is takes a label type or a record type` : `test a string against a label type with is, not ${t.types[ty]} against ${t.types[want]}`)
   }
 }
 

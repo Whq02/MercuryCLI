@@ -70,6 +70,9 @@ function stray(t: schema.Tree): string {
   if ((here == "++" || here == "--") && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID) {
     return `write ${at(t, t.cursor + 1)} ${here == "++" ? "+=" : "-="} 1 on its own line`
   }
+  if (here == "instanceof") {
+    return "test a list with Array.isArray(x), or a json value's kind with typeof x == \"object\": there is no instanceof"
+  }
   if (here == "as" || here == "satisfies") {
     return `remove ${here} and the type after it: a value keeps the type it was given, and there are no casts`
   }
