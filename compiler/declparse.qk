@@ -116,10 +116,29 @@ function fields(mut t: schema.Tree, params: bool): int {
   let items: int[] = []
   while (t.error == "" && !syntax.eat(t, close)) {
     const kind = !params ? tag.FIELD : syntax.eat(t, lex.MUT) ? tag.MUT_PARAM : tag.PARAM
+    if (params && syntax.sees(t, lex.SPREAD)) {
+      diag.bad(t, t.cursor, "take the list whole, as xs: int[], and have callers pass a list: there are no rest parameters")
+    } else if (params && (syntax.sees(t, lex.LB) || syntax.sees(t, lex.LC))) {
+      diag.bad(t, t.cursor, `take one named parameter and take it apart in the body, as in const ${syntax.sees(t, lex.LB) ? "[a, b]" : "{ x, y }"} = p`)
+    }
     const at = syntax.name(t)
     const absent = !params && syntax.eat(t, lex.QUESTION)
+    if (params && syntax.sees(t, lex.QUESTION)) {
+      const mark = t.cursor
+      syntax.advance(t, 1)
+      syntax.want(t, lex.COLON)
+      const given = typeName(t)
+      diag.bad(t, mark, `write ${syntax.at(t, at)}: ${t.nodes[given].text.split("|").join(" | ")} | null and have callers pass null: a parameter is never left out`)
+    }
     syntax.want(t, lex.COLON)
     const ty = !params && !absent && syntax.kind(t) == tokenkind.STRING && syntax.at(t, t.cursor + 1) != "|" ? label(t) : typeName(t)
+    if (t.error == "" && params && syntax.sees(t, lex.ASSIGN)) {
+      const end = syntax.at(t, t.cursor + 2)
+      const given = end == ")" || end == "," ? syntax.at(t, t.cursor + 1) : "the default"
+      diag.bad(t, t.cursor, `take ${syntax.at(t, at)}: ${t.nodes[ty].text.split("|").join(" | ")} | null and read ${syntax.at(t, at)} ?? ${given}: a parameter has no default`)
+    } else if (t.error == "" && !params && syntax.sees(t, lex.SEMI)) {
+      diag.bad(t, t.cursor, "separate fields with , not ;")
+    }
     if (absent) {
       t.nodes[ty].text = syntax.optional(t.nodes[ty].text)
     } else if (params && t.inferred.size > 0) {
