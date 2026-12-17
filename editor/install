@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+cd "${0%/*}/.."
+here=$(pwd -P)
+[ -x .mercury/quick ] || ./build > /dev/null
+extensions=$HOME/.vscode/extensions
+case $(uname) in
+    Darwin) user="$HOME/Library/Application Support/Code/User" ;;
+    *) user=${XDG_CONFIG_HOME:-$HOME/.config}/Code/User ;;
+esac
+mkdir -p "$extensions" "$user"
+rm -rf "$extensions"/quicksilver.quicksilver-*
+ln -s "$here/editor/vscode" "$extensions/quicksilver.quicksilver-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' editor/vscode/package.json)"
+task='    { "label": "quick --check", "type": "process", "command": "'$here'/.mercury/quick", "args": ["--check", "--around", "${file}"], "options": { "cwd": "${fileWorkspaceFolder}" }, "problemMatcher": "$quick", "presentation": { "reveal": "never", "echo": false, "showReuseMessage": false, "clear": true }, "runOptions": { "instancePolicy": "terminateOldest" } }'
+tasks=$user/tasks.json
+if [ ! -f "$tasks" ]; then
+    printf '{\n  "version": "2.0.0",\n  "tasks": [\n%s\n  ]\n}\n' "$task" > "$tasks"
+elif grep -v '"label": "quick --check"' "$tasks" | awk -v task="$task" '
+    found == 1 && !/^[ \t]*$/ { print (/^[ \t]*\]/ ? task : task ","); found = 2 }
+    { print }
+    found == 0 && /"tasks"[ \t]*:[ \t]*\[[ \t]*$/ { found = 1 }
+    END { exit found == 2 ? 0 : 1 }' > "$tasks.new"; then
+    mv "$tasks.new" "$tasks"
+else
+    rm -f "$tasks.new"
+    printf 'put this task first in the "tasks" list of %s:\n%s\n' "$tasks" "$task" >&2
+    exit 1
+fi
+echo "Quicksilver is in VS Code: open it again, and a .qk file is coloured and checked by quick each time you save it."

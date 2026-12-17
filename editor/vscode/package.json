@@ -1,0 +1,56 @@
+{
+  "name": "quicksilver",
+  "displayName": "Quicksilver",
+  "description": "Colours for .qk files, and quick's own errors on save.",
+  "publisher": "quicksilver",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.77.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "quicksilver",
+        "aliases": ["Quicksilver", "qk"],
+        "extensions": [".qk"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "quicksilver",
+        "scopeName": "source.quicksilver",
+        "path": "./syntaxes/quicksilver.tmLanguage.json"
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "quick",
+        "owner": "quick",
+        "source": "quick",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^(.+?):(\\d+):(\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "message": 4
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "editorLangId == quicksilver",
+        "command": "runCommands",
+        "args": {
+          "commands": [
+            "workbench.action.files.save",
+            { "command": "workbench.action.tasks.runTask", "args": "quick --check" }
+          ]
+        }
+      }
+    ]
+  }
+}
