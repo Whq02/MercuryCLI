@@ -15,7 +15,7 @@ function sized(popup: PopupGutter.PopupGeometry): SettingsPopupPlacement {
 
 function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host: PopupGutter.PopupBounds, terminalRows: int): PopupGutter.PopupGeometry {
   const available = PopupGutter.popupWidth(host.columns, host.columns)
-  const geometry = PopupGutter.popupGeometry(host, min(request.width, available), request.rows)
+  const geometry = PopupGutter.popupGeometry(host, min(request.width, available), request.rows, null, true)
   return { ...geometry, top: PopupGutter.popupTop(host, geometry.rows, centredTop(geometry.rows, terminalRows)) }
 }
 

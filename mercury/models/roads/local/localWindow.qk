@@ -1,0 +1,116 @@
+failure NotYet { asked: string }
+
+type LocalWindowSetting = { kind: "server" } | { kind: "max" } | { kind: "tokens", tokens: int }
+
+type LocalWindowApplication = "request" | "load" | "server-start" | "none"
+
+type LocalWindowNoticeKind = "refusal" | "warning"
+
+type Span = { start: int, end: int }
+
+const LOCAL_WINDOW_CHOICE_TOKENS = [32768, 65536, 131072]
+
+function isLocalWindowChoice(setting: LocalWindowSetting): bool {
+  return setting.kind != "tokens" || LOCAL_WINDOW_CHOICE_TOKENS.includes(setting.tokens)
+}
+
+function localWindowChoices(): LocalWindowSetting[] {
+  return [{ kind: "server" }, { kind: "tokens", tokens: 32768 }, { kind: "tokens", tokens: 65536 }, { kind: "tokens", tokens: 131072 }, { kind: "max" }]
+}
+
+function parseLocalWindowSetting(raw: string): LocalWindowSetting | null {
+  if (raw == "server") {
+    return { kind: "server" }
+  }
+  if (raw == "max") {
+    return { kind: "max" }
+  }
+  const text = raw.trim()
+  let end = 0
+  while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) {
+    end += 1
+  }
+  if (end == 0) {
+    return null
+  }
+  const rest = text.slice(end).trim()
+  if (rest != "" && rest != "k" && rest != "K") {
+    return null
+  }
+  const digits = parseInt(text.slice(0, end))
+  if (digits == null) {
+    return null
+  }
+  const n = digits * (rest == "" ? 1 : 1024)
+  return n >= 1024 ? { kind: "tokens", tokens: n } : null
+}
+
+function localWindowSettingOf(record: localDiscovery.LocalModelRecord): LocalWindowSetting | null fails NotYet {
+  fail NotYet { asked: `the window setting kept for ${record.id}` }
+}
+
+function localWindowApplication(record: localDiscovery.LocalModelRecord): LocalWindowApplication {
+  switch (record.server) {
+    case "ollama":
+      return "request"
+    case "lmstudio":
+      return "load"
+    case "vllm", "llamacpp", "mercury":
+      return "server-start"
+    case "openai-compatible":
+      return "none"
+  }
+}
+
+function nextLocalWindowSetting(current: LocalWindowSetting | null, direction: int): LocalWindowSetting | null {
+  const choices = localWindowChoices()
+  let at = 0
+  if (current != null) {
+    for (let i = 0; i < choices.length; i += 1) {
+      if (choices[i] == current) {
+        at = i + 1
+        break
+      }
+    }
+  }
+  const next = (at + direction + choices.length + 1) % (choices.length + 1)
+  return next == 0 ? null : choices[next - 1]
+}
+
+function localWindowChoiceLine(record: localDiscovery.LocalModelRecord, wide: bool, typing: string | null): string fails NotYet {
+  if (typing != null) {
+    return `window \u{b7} type the tokens (49152 or 48k) \u{b7} \u{21b5} sets \u{b7} esc cancels \u{b7} ${typing}\u{258d}`
+  }
+  fail NotYet { asked: `the window choices of ${record.id}${wide ? "" : " (narrow)"}` }
+}
+
+function localWindowRefusalSpan(line: string): Span | null {
+  const open = line.indexOf("[")
+  let from = open
+  while (from >= 0) {
+    const close = line.indexOf("]", from + 1)
+    const end = close < 0 ? line.length : close
+    const dash = line.indexOf(" \u{2014} ", from + 1)
+    if (dash >= 0 && dash < end) {
+      return { start: from, end: close < 0 ? line.length : close + 1 }
+    }
+    from = close < 0 ? -1 : line.indexOf("[", close + 1)
+  }
+  let best = -1
+  const upto = open < 0 ? line.length : open
+  for (const word of ["fits]", "GiB]", "room]"]) {
+    const at = line.indexOf(word)
+    if (at >= 0 && at <= upto && (best < 0 || at + word.length < best)) {
+      best = at + word.length
+    }
+  }
+  return best < 0 ? null : { start: 0, end: best }
+}
+
+function localWindowNoticeKind(line: string): LocalWindowNoticeKind | null {
+  const span = localWindowRefusalSpan(line)
+  if (span == null) {
+    return null
+  }
+  return line.slice(span.start, span.end).includes(" leaves ") ? "warning" : "refusal"
+}

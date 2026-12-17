@@ -66,7 +66,7 @@ function fullscreenFrame(a: Args): Shown {
   let raised: PopupGutter.PopupGeometry | null = null
   if (open != null) {
     const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
-    const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length)
+    const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)
     rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
     raised = placed
   } else if (request != null) {
