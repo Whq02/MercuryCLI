@@ -107,6 +107,12 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   if (t.target.debug) {
     p.locals = dwarfvalues.collect(t, fn, p.slots)
   }
+  if (start && t.target.limit != 0) {
+    ilist.heap(p)
+    ilist.number(p, t.target.limit < 0 ? 0 : t.target.limit)
+    ilist.call(p, "rt_heap.limited", 2)
+    ilist.drop(p)
+  }
   if (start) {
     adapt(t, b, p, params)
   }

@@ -42,6 +42,11 @@ function apply() uses files, shell, memory {
   memory.limit(wanted ?? memory.installed())
 }
 
+function built(): int uses files, shell {
+  const wanted = chosen(wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "memoryLimit"))
+  return wanted == null ? 0 : wanted == 0 ? -1 : wanted
+}
+
 function facts(): Facts uses shell, memory {
   return { installed: memory.installed(), used: memory.used(), outside: shell.env("QUICKSILVER_MEMORY") ?? "" }
 }

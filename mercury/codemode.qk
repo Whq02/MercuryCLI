@@ -4,10 +4,11 @@ function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell,
   const order = tools.order(part, "program") catch (e) {
     return dialog.result(part.id, e.why, true)
   }
-  const target = targets.choose(files.target())
-  if (target == null) {
+  const host = targets.choose(files.target())
+  if (host == null) {
     return dialog.result(part.id, prompts.NO_TARGET, true)
   }
+  const target = targets.limited(host, memoryLimit.built())
   const image = `.quick-${clock.ticks()}${target.system == "windows" ? ".exe" : ""}`
   const refusal = make(image, order.command, target) catch (e) {
     return dialog.result(part.id, prompts.notBuilt(e.path), true)
