@@ -95,11 +95,23 @@ function writeUserBinding(edit: BindingEdit): Written uses files, shell {
   if (!next.ok) {
     return { ok: false, path, error: next.error }
   }
-  try {
-    files.write(path, next.content)
-  } catch (e: files.NotFound) {
-    files.mkdir(parentOf(path))
-    files.write(path, next.content)
+  if (!written(path, next.content)) {
+    return { ok: false, path, error: `could not write ${path}` }
   }
   return { ok: true, path, error: "" }
+}
+
+function written(path: string, text: string): bool uses files {
+  try {
+    files.write(path, text)
+    return true
+  } catch {
+  }
+  try {
+    files.mkdir(parentOf(path))
+    files.write(path, text)
+    return true
+  } catch {
+  }
+  return false
 }

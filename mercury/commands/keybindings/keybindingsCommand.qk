@@ -18,14 +18,8 @@ function openKeybindings(): string uses files, shell, screen, clock, random {
   } catch {
     exists = false
   }
-  if (!exists) {
-    const template = keysTemplate.generateKeybindingsTemplate(files.system())
-    try {
-      files.write(path, template)
-    } catch (e: files.NotFound) {
-      files.mkdir(writeBindings.parentOf(path))
-      files.write(path, template)
-    }
+  if (!exists && !writeBindings.written(path, keysTemplate.generateKeybindingsTemplate(files.system()))) {
+    return `EACCES: permission denied, open '${path}'`
   }
   const shown = filesPath.toTildePath(path)
   const resolved = externalEditor.resolveExternalEditor()
@@ -36,7 +30,9 @@ function openKeybindings(): string uses files, shell, screen, clock, random {
     return externalEditor.editorRefusalLine(resolved)
   }
   const named = resolved.variable == "default" ? externalEditor.editorDisplayName(resolved.executable) : `${resolved.variable}=${externalEditor.shownEditorValue(resolved.editor, QUICK_RETURN_SHOWN_MAX)}`
-  const before = files.read(path)
+  const before = files.read(path) catch {
+    return `EACCES: permission denied, open '${path}'`
+  }
   const startedAt = clock.now()
   const result = promptEditor.editFileInEditor(path)
   const content = result.content
