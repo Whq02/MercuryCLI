@@ -9,3 +9,96 @@ function AssistantTextMessage(theme: themeTheme.Theme, text: string, leadingPlat
   }
   return messagesMarkdown.Markdown(theme, text, leadingPlate, theme.text, width)
 }
+
+const API_ERROR_MESSAGE_PREFIX = "API Error"
+const ERROR_CARD_TRUNCATE = 1000
+const DECODED_DIAGNOSIS_CAP = 240
+
+type Split = { head: string, rest: string }
+
+function blobAt(text: string, from: int): int {
+  let at = text.indexOf("{", from)
+  while (at >= 0) {
+    let next = at + 1
+    while (next < text.length && (text[next] == " " || text[next] == "\n" || text[next] == "\t" || text[next] == "\r")) {
+      next += 1
+    }
+    if (next < text.length && text[next] == "\"") {
+      return at
+    }
+    at = text.indexOf("{", at + 1)
+  }
+  return -1
+}
+
+function splitErrorBody(body: string): Split {
+  let at = -1
+  const sentence = body.indexOf(". ")
+  if (sentence >= 0) {
+    at = sentence + 1
+  }
+  const newline = body.indexOf("\n")
+  if (newline >= 0 && (at < 0 || newline < at)) {
+    at = newline
+  }
+  const blob = blobAt(body, 0)
+  if (blob > 0 && (at < 0 || blob < at)) {
+    at = blob
+  }
+  if (at < 0) {
+    return { head: body, rest: "" }
+  }
+  return { head: body.slice(0, at).trimEnd(), rest: body.slice(at).trimStart() }
+}
+
+function decodedMessage(blob: string): string {
+  const parsed = json.parse(blob) catch {
+    return ""
+  }
+  for (const value of [parsed["message"], parsed["error"]["message"], parsed["error"]]) {
+    if (value != null && value.kind == "string" && value.string != "") {
+      return value.string
+    }
+  }
+  return ""
+}
+
+function foldJsonBlobs(rest: string, shownElsewhere: string): Split {
+  const at = blobAt(rest, 0)
+  if (at < 0) {
+    return { head: rest, rest: "" }
+  }
+  const blob = rest.slice(at)
+  const before = rest.slice(0, at)
+  const note = `[${blob.length} characters of error detail]`
+  const decoded = decodedMessage(blob)
+  if (decoded != "" && !`${shownElsewhere} ${before}`.includes(decoded)) {
+    const capped = decoded.length > DECODED_DIAGNOSIS_CAP ? `${decoded.slice(0, utf8.start(decoded, DECODED_DIAGNOSIS_CAP))}\u{2026}` : decoded
+    return { head: `${before}${capped} ${note}`, rest: "folded" }
+  }
+  return { head: `${before}${note}`, rest: "folded" }
+}
+
+function ErrorCard(tok: mercuryTokens.Tokens, text: string, verbose: bool, width: int): string[] {
+  let body = wrap.plain(text)
+  let truncated = false
+  if (!verbose && body.length > ERROR_CARD_TRUNCATE) {
+    body = `${body.slice(0, utf8.start(body, ERROR_CARD_TRUNCATE))}\u{2026}`
+    truncated = true
+  }
+  if (body.trim() == API_ERROR_MESSAGE_PREFIX) {
+    body = `${API_ERROR_MESSAGE_PREFIX}: wait a moment, then try again.`
+  }
+  const split = splitErrorBody(body)
+  const folded: Split = verbose ? { head: split.rest, rest: "" } : foldJsonBlobs(split.rest, split.head)
+  let out = wrap.lines(color.bold(split.head, tok.failure), width)
+  if (folded.head != "") {
+    for (const row of wrap.lines(style.paint(folded.head, style.role("dim")), width)) {
+      out.push(row)
+    }
+  }
+  if (!verbose && (folded.rest != "" || truncated)) {
+    out.push(CtrlOToExpand.CtrlOToExpand(true))
+  }
+  return out
+}

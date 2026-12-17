@@ -10,16 +10,27 @@ type Live = {
   round: int,
   blocks: Block[],
   output: string,
+  fault: string,
+  asked: dialog.Turn | null,
   running: string[],
   results: dialog.Part[]
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, round: 0, blocks: [], output: "", running: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, round: 0, blocks: [], output: "", fault: "", asked: null, running: [], results: [] }
 }
 
 function start(at: int): Live {
   return { ...idle(), busy: true, began: at }
+}
+
+function ended(l: Live): Live {
+  return { ...idle(), fault: l.fault, asked: l.asked }
+}
+
+function failed(mut l: Live, text: string, asked: dialog.Turn | null) {
+  l.fault = text
+  l.asked = asked
 }
 
 function output(mut l: Live, text: string) {

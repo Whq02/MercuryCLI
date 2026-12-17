@@ -11,6 +11,7 @@ type Row =
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null }
   | { kind: "output", text: string }
+  | { kind: "fault", text: string }
 
 type Walk = {
   rows: Row[],
@@ -155,10 +156,30 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
   if (live.output != "") {
     w.rows.push({ kind: "output", text: live.output })
   }
+  if (live.fault != "") {
+    const asked = live.asked
+    if (asked != null && !kept(history, asked)) {
+      for (const part of asked.parts) {
+        if (part.kind == "text" && part.text.trim() != "") {
+          w.rows.push({ kind: "prompt", at: asked.at, text: part.text })
+        }
+      }
+    }
+    w.rows.push({ kind: "fault", text: live.fault })
+  }
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
   }
   return w.rows
+}
+
+function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "user" && isTurnBoundary(history[i])) {
+      return history[i].parts == turn.parts
+    }
+  }
+  return false
 }
 
 function isTurnBoundary(turn: dialog.Turn): bool {
@@ -200,7 +221,7 @@ function userSide(row: Row): bool {
 }
 
 function agentSide(row: Row): bool {
-  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call"
+  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "fault"
 }
 
 function isAssistantContinuationRow(list: Row[], index: int): bool {
@@ -238,6 +259,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, list: Row[], i
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
     case "output":
       body = MessageResponse.MessageResponse(wrap.plain(row.text).trimEnd(), width, 0)
+    case "fault":
+      body = AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
   }
   if (body.length == 0) {
     return []

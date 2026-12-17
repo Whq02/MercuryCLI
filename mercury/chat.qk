@@ -225,7 +225,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           return 130
         }
         const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
-        say(`${fault.message}${retry}`)
+        failed(`${fault.message}${retry}`)
         return 1
       }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage })
@@ -504,6 +504,22 @@ door function stopped(): bool {
   return app != null && app.stopping
 }
 
+door function failed(text: string) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else {
+    let live = app.state.live
+    let asked: dialog.Turn | null = null
+    for (const turn of app.state.history) {
+      if (turn.role == "user") {
+        asked = turn
+      }
+    }
+    streamToScreen.failed(live, text, asked)
+    app.state.live = live
+  }
+}
+
 door function say(text: string) uses screen {
   if (app == null) {
     screen.error(text)
@@ -559,7 +575,7 @@ door function settled(history: dialog.Turn[], now: int) uses screen {
 
 function finish(mut s: Screen, history: dialog.Turn[], now: int) uses screen {
   s.state.history = history
-  s.state.live = streamToScreen.idle()
+  s.state.live = streamToScreen.ended(s.state.live)
   s.state.busy = false
   s.previous = compositor.start()
   paint(s, now)
