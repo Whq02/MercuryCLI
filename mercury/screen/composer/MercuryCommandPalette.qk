@@ -15,7 +15,7 @@ type PaletteAction = { label: string, detail: string, run: string, kind: ActionK
 
 type State = { query: input.Input, sel: int, unreachable: string }
 
-type Pressed = { state: State | null, act: "none" | "insert" | "run", text: string }
+type Pressed = { state: State | null, act: "none" | "insert" | "run" | "action", text: string }
 
 type Drawn = { rows: string[], row: int, column: int }
 
@@ -150,7 +150,7 @@ function chosen(s: State, found: PaletteItem[], index: int): Pressed {
     return { state: null, act: "insert", text: `/${item.name} ` }
   }
   if (item.run.startsWith("action ")) {
-    return { state: { ...s, unreachable: item.run.slice(7) }, act: "none", text: "" }
+    return { state: s, act: "action", text: item.run.slice(7) }
   }
   return { state: null, act: "run", text: item.run }
 }

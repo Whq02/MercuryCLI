@@ -1167,6 +1167,8 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.closing = true
       case "interrupt":
         s.stopping = true
+      case "redraw":
+        s.previous = compositor.start()
       case "other":
         let messages = s.state.messages
         if (Messages.press(messages, key, height)) {

@@ -2,7 +2,7 @@ type Surface = { rows: string[], row: int, column: int }
 
 type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State }
 
-type Pressed = { surface: Open | null, act: "none" | "insert" | "run", text: string }
+type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action", text: string }
 
 type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
 
@@ -47,6 +47,10 @@ function ran(pressed: MercuryCommandPalette.Pressed): Pressed {
     }
   }
   return { surface: state == null ? null : { kind: "commandPalette", palette: state }, act: pressed.act, text: pressed.text }
+}
+
+function unreachable(open: Open | null, action: string): Open | null {
+  return open != null && open.kind == "commandPalette" ? { kind: "commandPalette", palette: { ...open.palette, unreachable: action } } : open
 }
 
 function inserted(pressed: MercuryFileOpen.Pressed): Pressed {
