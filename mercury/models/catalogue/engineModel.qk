@@ -1,0 +1,93 @@
+const CONTEXT_SUFFIX = "[1m]"
+
+const DISPLAY_NAMES: Map<string, string> = {
+  "claude-fable-5": "Fable 5",
+  "claude-fable-5-1": "Fable 5.1",
+  "claude-fable-5-2": "Fable 5.2",
+  "claude-mythos-5": "Mythos 5",
+  "claude-mythos-5-1": "Mythos 5.1",
+  "claude-mythos-5-2": "Mythos 5.2",
+  "claude-opus-5-5": "Opus 5.5",
+  "claude-opus-5": "Opus 5",
+  "claude-opus-4-8": "Opus 4.8",
+  "claude-opus-4-7": "Opus 4.7",
+  "claude-opus-4-6": "Opus 4.6",
+  "claude-opus-4-5-20251101": "Opus 4.5",
+  "claude-opus-4-1-20250805": "Opus 4.1",
+  "claude-sonnet-5-5": "Sonnet 5.5",
+  "claude-sonnet-5": "Sonnet 5",
+  "claude-sonnet-4-6": "Sonnet 4.6",
+  "claude-sonnet-4-5-20250929": "Sonnet 4.5",
+  "claude-haiku-5-5": "Haiku 5.5",
+  "claude-haiku-4-5-20251001": "Haiku 4.5"
+}
+
+const GPT_PINS: Map<string, string> = {
+  "gpt-5.5-cyber-preview": "GPT-5.5 Cyber",
+  "gpt-5.4-nano": "GPT-5.4 nano"
+}
+
+function hasContext1mSuffix(model: string): bool {
+  return model.toLowerCase().endsWith(CONTEXT_SUFFIX)
+}
+
+function normalizeModelStringForAPI(model: string): string {
+  return hasContext1mSuffix(model) ? model.slice(0, model.length - CONTEXT_SUFFIX.length) : model
+}
+
+function digits(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] < "0" || text[i] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function gptDisplayName(id: string): string | null {
+  const trimmed = id.trim().toLowerCase()
+  const pinned = GPT_PINS.get(trimmed)
+  if (pinned != null) {
+    return pinned
+  }
+  if (!trimmed.startsWith("gpt-")) {
+    return null
+  }
+  const rest = trimmed.slice(4)
+  const dash = rest.indexOf("-")
+  const number = dash < 0 ? rest : rest.slice(0, dash)
+  const variant = dash < 0 ? "" : rest.slice(dash + 1)
+  const dot = number.indexOf(".")
+  const major = dot < 0 ? number : number.slice(0, dot)
+  const minor = dot < 0 ? "" : number.slice(dot + 1)
+  if (!digits(major) || (dot >= 0 && !digits(minor)) || (dash >= 0 && variant == "")) {
+    return null
+  }
+  const shownMinor = minor == "" || Number(minor) == 0 ? "" : `.${Number(minor)}`
+  const shownVariant = variant == "" ? "" : ` ${variant.charAt(0).toUpperCase()}${variant.slice(1)}`
+  return `GPT-${Number(major)}${shownMinor}${shownVariant}`
+}
+
+function getPublicModelDisplayName(model: string): string | null {
+  const bare = normalizeModelStringForAPI(model)
+  const base = DISPLAY_NAMES.get(bare)
+  if (base != null) {
+    return hasContext1mSuffix(model) ? `${base} (1M context)` : base
+  }
+  return gptDisplayName(bare)
+}
+
+function renderModelName(model: string): string {
+  return getPublicModelDisplayName(model) ?? model
+}
+
+function renderModelChip(model: string): string {
+  const base = getPublicModelDisplayName(normalizeModelStringForAPI(model))
+  if (base == null) {
+    return model
+  }
+  return hasContext1mSuffix(model) ? `${base} [1m]` : base
+}
