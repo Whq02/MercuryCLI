@@ -23,11 +23,11 @@ function read(line: string): Reading {
 function reading(line: string, nest: int): Reading {
   let r: Reader = { line: line, at: 0, commands: [], fault: "", spot: -1, sure: true, soft: 0, docs: [], first: -1, depth: 0, nest: nest, subs: 0, vague: line.indexOf("\\\n") >= 0, unclear: "", known: true }
   if (r.vague) {
-    r.unclear = "line continuation"
+    r.unclear = prompts.LINE_CONTINUATION
   }
   body(r, "")
   if (r.fault == "" && r.at < line.length) {
-    fault(r, r.at, `${shown(r)} at ${place(line, r.at)} is not expected here`)
+    fault(r, r.at, prompts.unexpected(shown(r), place(line, r.at)))
   }
   return { commands: r.commands, fault: r.fault, at: r.spot, sure: r.sure, first: r.first < 0 ? line.length + 1 : r.first, unclear: r.unclear, windows: false }
 }
@@ -37,7 +37,7 @@ function refusal(line: string): string {
   if (reading.fault == "" || !reading.sure || reading.at >= reading.first) {
     return ""
   }
-  return `the shell cannot read this command: ${reading.fault}. Nothing ran.`
+  return prompts.shellCannot(reading.fault)
 }
 
 function commands(line: string): string[] {
@@ -66,7 +66,7 @@ function unknown(line: string): string {
 
 function reason(line: string, reading: Reading): string {
   if (reading.fault != "") {
-    return `the reader cannot read this command: ${reading.fault}`
+    return prompts.readerCannot(reading.fault)
   }
   if (reading.unclear != "") {
     return reading.unclear
@@ -75,7 +75,7 @@ function reason(line: string, reading: Reading): string {
     for (const word of command.words) {
       if (reading.windows || !assignment(line, word)) {
         if (!word.known) {
-          return `${spelling(line, word)} at ${place(line, word.at)} decides what runs`
+          return prompts.decides(spelling(line, word), place(line, word.at))
         }
         break
       }
@@ -86,7 +86,7 @@ function reason(line: string, reading: Reading): string {
 
 function uncertain(mut r: Reader, what: string) {
   if (r.unclear == "") {
-    r.unclear = `${what} at ${place(r.line, r.at)}`
+    r.unclear = prompts.unclear(what, place(r.line, r.at))
   }
 }
 
@@ -124,7 +124,7 @@ function body(mut r: Reader, stops: string): int {
     if (op == ";" || op == "&") {
       r.at += 1
     } else if (op != "\n" && r.at < r.line.length && !ended(r, stops) && r.fault == "") {
-      fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+      fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
     }
   }
   return count
@@ -157,7 +157,7 @@ function andor(mut r: Reader) {
     r.at += 2
     space(r, 1)
     if (r.at >= r.line.length) {
-      fault(r, at, `${op} at ${place(r.line, at)} has no command after it`)
+      fault(r, at, prompts.nothingAfter(op, place(r.line, at)))
       return
     }
     pipeline(r)
@@ -196,7 +196,7 @@ function piped(mut r: Reader) {
     space(r, 0)
     const op = operator(r)
     if (op == "&&" || op == "||" || op == "&" || op == "|" || op == "|&") {
-      fault(r, bang, `! at ${place(r.line, bang)} has no command after it`)
+      fault(r, bang, prompts.nothingAfter("!", place(r.line, bang)))
       return
     }
     if (r.at >= r.line.length || stopper(op)) {
@@ -215,9 +215,9 @@ function piped(mut r: Reader) {
     space(r, 1)
     r.soft += op == "|&" ? 1 : 0
     if (r.at >= r.line.length) {
-      fault(r, at, `${op} at ${place(r.line, at)} has no command after it`)
+      fault(r, at, prompts.nothingAfter(op, place(r.line, at)))
     } else if (keyword(r) == "!") {
-      fault(r, r.at, `! at ${place(r.line, r.at)} is not expected here`)
+      fault(r, r.at, prompts.unexpected("!", place(r.line, r.at)))
     } else {
       command(r)
     }
@@ -244,7 +244,7 @@ function deep(mut r: Reader): bool {
     return false
   }
   r.soft += 1
-  fault(r, r.at, `the command nests more than ${NEST} deep at ${place(r.line, r.at)}`)
+  fault(r, r.at, prompts.nests(NEST, place(r.line, r.at)))
   r.soft -= 1
   return true
 }
@@ -255,7 +255,7 @@ function compound(mut r: Reader) {
   if (op == "(") {
     let nested = true
     if (r.line.startsWith("((", at)) {
-      uncertain(r, "arithmetic or nested command")
+      uncertain(r, prompts.ARITHMETIC_OR_NESTED)
       r.soft += 1
       r.at += 2
       nested = !arith(r, at, "((")
@@ -267,7 +267,7 @@ function compound(mut r: Reader) {
       const count = body(r, " ) ")
       r.depth -= 1
       if (r.fault == "" && count == 0 && r.at < r.line.length) {
-        fault(r, at, `the ( at ${place(r.line, at)} holds no command`)
+        fault(r, at, prompts.holdsNothing(place(r.line, at)))
       }
       close(r, at, "(")
     }
@@ -275,7 +275,7 @@ function compound(mut r: Reader) {
     return
   }
   if (stopper(op)) {
-    fault(r, at, `a command is missing before ${shown(r)} at ${place(r.line, at)}`)
+    fault(r, at, prompts.missingBefore(shown(r), place(r.line, at)))
     return
   }
   const key = keyword(r)
@@ -336,7 +336,7 @@ function compound(mut r: Reader) {
   } else if (key == "[[") {
     test(r, at)
   } else if (key != "" && CLOSERS.indexOf(` ${key} `) >= 0) {
-    fault(r, at, `${key} at ${place(r.line, at)} is not expected here`)
+    fault(r, at, prompts.unexpected(key, place(r.line, at)))
   } else {
     simple(r)
   }
@@ -347,7 +347,7 @@ function block(mut r: Reader, stops: string) {
   const count = body(r, stops)
   r.depth -= 1
   if (r.fault == "" && count == 0 && r.at < r.line.length) {
-    fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} comes before any command`)
+    fault(r, r.at, prompts.beforeAny(shown(r), place(r.line, r.at)))
   }
 }
 
@@ -358,9 +358,9 @@ function expect(mut r: Reader, word: string, at: int, opener: string) {
   if (keyword(r) == word) {
     r.at += word.length
   } else if (r.at >= r.line.length) {
-    fault(r, at, `the ${opener} at ${place(r.line, at)} has no ${word}`)
+    fault(r, at, prompts.hasNo(opener, place(r.line, at), word))
   } else {
-    fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+    fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
   }
 }
 
@@ -371,7 +371,7 @@ function close(mut r: Reader, at: int, opener: string) {
   if (r.at < r.line.length && r.line[r.at] == ")") {
     r.at += 1
   } else {
-    fault(r, at, `the ${opener} at ${place(r.line, at)} is never closed`)
+    fault(r, at, prompts.neverClosed(opener, place(r.line, at)))
   }
 }
 
@@ -385,11 +385,11 @@ function loop(mut r: Reader, at: int, key: string) {
     const closed = arith(r, from, "((")
     r.soft -= 1
     if (!closed) {
-      fault(r, from, `the (( at ${place(r.line, from)} is never closed`)
+      fault(r, from, prompts.neverClosed("((", place(r.line, from)))
     }
   } else {
     if (r.at >= r.line.length || operator(r) != "") {
-      fault(r, at, `the ${key} at ${place(r.line, at)} has no name`)
+      fault(r, at, prompts.noName(key, place(r.line, at)))
       return
     }
     word(r)
@@ -427,16 +427,16 @@ function choice(mut r: Reader, at: int) {
   r.at += 4
   space(r, 0)
   if (r.at >= r.line.length || operator(r) != "") {
-    fault(r, at, `the case at ${place(r.line, at)} has no word`)
+    fault(r, at, prompts.noWord(place(r.line, at)))
     return
   }
   word(r)
   space(r, 1)
   if (!bare(r, "in")) {
     if (r.at >= r.line.length) {
-      fault(r, at, `the case at ${place(r.line, at)} has no in`)
+      fault(r, at, prompts.hasNo("case", place(r.line, at), "in"))
     } else {
-      fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+      fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
     }
     return
   }
@@ -449,7 +449,7 @@ function choice(mut r: Reader, at: int) {
       return
     }
     if (r.at >= r.line.length) {
-      fault(r, at, `the case at ${place(r.line, at)} has no esac`)
+      fault(r, at, prompts.hasNo("case", place(r.line, at), "esac"))
       return
     }
     if (r.line[r.at] == "(") {
@@ -460,7 +460,7 @@ function choice(mut r: Reader, at: int) {
       const from = r.at
       word(r)
       if (r.at == from) {
-        fault(r, from, `a pattern is missing at ${place(r.line, from)}`)
+        fault(r, from, prompts.noPattern(place(r.line, from)))
         return
       }
       space(r, 0)
@@ -474,9 +474,9 @@ function choice(mut r: Reader, at: int) {
     }
     if (r.at >= r.line.length || r.line[r.at] != ")") {
       if (r.at >= r.line.length) {
-        fault(r, at, `the case at ${place(r.line, at)} has no esac`)
+        fault(r, at, prompts.hasNo("case", place(r.line, at), "esac"))
       } else {
-        fault(r, r.at, `${shown(r)} at ${place(r.line, r.at)} is not expected here`)
+        fault(r, r.at, prompts.unexpected(shown(r), place(r.line, r.at)))
       }
       return
     }
@@ -497,7 +497,7 @@ function test(mut r: Reader, at: int) {
   while (r.fault == "") {
     space(r, 1)
     if (r.at >= r.line.length) {
-      fault(r, at, `the [[ at ${place(r.line, at)} has no ]]`)
+      fault(r, at, prompts.hasNo("[[", place(r.line, at), "]]"))
       break
     }
     if (r.line.startsWith("]]", r.at) && delimits(r.line, r.at + 2)) {
@@ -540,7 +540,7 @@ function simple(mut r: Reader) {
     }
     const op = operator(r)
     if (op == "(" && c.words.length == 1 && c.redirects.length == 0) {
-      uncertain(r, "function definition")
+      uncertain(r, prompts.FUNCTION_DEFINITION)
       defined(r)
       return
     }
@@ -561,17 +561,17 @@ function defined(mut r: Reader) {
   r.at += 1
   space(r, 0)
   if (r.at >= r.line.length || r.line[r.at] != ")") {
-    fault(r, at, `the ( at ${place(r.line, at)} needs ) to define a function`)
+    fault(r, at, prompts.functionParen(place(r.line, at)))
     return
   }
   r.at += 1
   space(r, 1)
   if (r.at >= r.line.length) {
-    fault(r, at, `the function at ${place(r.line, at)} has no body`)
+    fault(r, at, prompts.noBody(place(r.line, at)))
     return
   }
   if (keyword(r) == "!") {
-    fault(r, r.at, `! at ${place(r.line, r.at)} is not expected here`)
+    fault(r, r.at, prompts.unexpected("!", place(r.line, r.at)))
     return
   }
   command(r)
@@ -608,14 +608,14 @@ function redirect(mut r: Reader, mut c: Command): bool {
   if (r.at >= r.line.length || operator(r) != "" || descriptor) {
     const vague = descriptor ? digits > r.at + 1 || op == ">&" || op == "<&" : op == "&>" || op == "&>>" || op == "<<<"
     r.soft += vague ? 1 : 0
-    fault(r, at, `${op} at ${place(r.line, at)} has no file after it`)
+    fault(r, at, prompts.noTarget(op, place(r.line, at)))
     r.soft -= vague ? 1 : 0
     return true
   }
   const target = word(r)
   c.redirects.push({ op: op, target: target })
   if (op == "<<" || op == "<<-") {
-    uncertain(r, "here-document")
+    uncertain(r, prompts.HERE_DOCUMENT)
     const raw = r.line.slice(target.at, target.end)
     r.docs.push({ end: unquoted(r.line, target.at, target.end), strip: op == "<<-", expand: raw.indexOf("'") < 0 && raw.indexOf("\"") < 0 && raw.indexOf("\\") < 0 })
   }
@@ -695,7 +695,7 @@ function single(mut r: Reader) {
   const at = r.at
   const end = r.line.indexOf("'", at + 1)
   if (end < 0) {
-    fault(r, at, `the ' at ${place(r.line, at)} is never closed`)
+    fault(r, at, prompts.neverClosed("'", place(r.line, at)))
     r.at = r.line.length
     return
   }
@@ -721,7 +721,7 @@ function double(mut r: Reader) {
       r.at += 1
     }
   }
-  fault(r, at, `the " at ${place(r.line, at)} is never closed`)
+  fault(r, at, prompts.neverClosed("\"", place(r.line, at)))
 }
 
 function dollar(mut r: Reader) {
@@ -739,7 +739,7 @@ function expansion(mut r: Reader) {
   if (r.line.startsWith("$((", at)) {
     r.at += 3
     if (!arith(r, at, "$((")) {
-      uncertain(r, "arithmetic or subshell")
+      uncertain(r, prompts.ARITHMETIC_OR_SUBSHELL)
       r.at = at + 2
       comsub(r, at)
     }
@@ -822,7 +822,7 @@ function arith(mut r: Reader, at: int, opener: string): bool {
       r.at += 1
     }
   }
-  fault(r, at, `the ${opener} at ${place(r.line, at)} is never closed`)
+  fault(r, at, prompts.neverClosed(opener, place(r.line, at)))
   r.soft -= 1
   return true
 }
@@ -850,7 +850,7 @@ function brace(mut r: Reader, at: int) {
       r.at += 1
     }
   }
-  fault(r, at, "the $" + `{ at ${place(r.line, at)} is never closed`)
+  fault(r, at, prompts.neverClosed("$" + "{", place(r.line, at)))
   r.soft -= 1
 }
 
@@ -866,7 +866,7 @@ function quoted(mut r: Reader, at: int) {
     }
     r.at += c == "\\" ? 2 : 1
   }
-  fault(r, at, `the $' at ${place(r.line, at)} is never closed`)
+  fault(r, at, prompts.neverClosed("$'", place(r.line, at)))
   r.soft -= 1
 }
 
@@ -903,7 +903,7 @@ function array(mut r: Reader) {
       r.at += 1
     }
   }
-  fault(r, at, `the ( at ${place(r.line, at)} is never closed`)
+  fault(r, at, prompts.neverClosed("(", place(r.line, at)))
   r.soft -= 1
 }
 
@@ -932,7 +932,7 @@ function backquote(mut r: Reader) {
         r.commands.push({ words: words, redirects: redirects, at: at })
       }
       if (inner.fault != "" && r.fault == "") {
-        r.fault = `in the \` at ${place(r.line, at)}, ${inner.fault}`
+        r.fault = prompts.inBackquote(place(r.line, at), inner.fault)
         r.spot = at
         r.sure = false
       }
@@ -949,7 +949,7 @@ function backquote(mut r: Reader) {
       i += 1
     }
   }
-  fault(r, at, `the \` at ${place(r.line, at)} is never closed`)
+  fault(r, at, prompts.neverClosed("`", place(r.line, at)))
   r.at = r.line.length
 }
 
@@ -1068,7 +1068,7 @@ function operatorAt(line: string, at: int): string {
 function shown(r: Reader): string {
   const op = operator(r)
   if (op == "\n") {
-    return "the line's end"
+    return prompts.LINE_END
   }
   if (op != "") {
     return op
