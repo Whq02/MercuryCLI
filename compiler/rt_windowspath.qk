@@ -57,9 +57,6 @@ function record(h: int, path: int): int {
   if (dir < 0) {
     return dir
   }
-  if (unowned(h, block, dir)) {
-    return shut(dir, REFUSED)
-  }
   const kept = guard(h)
   const name = path + layout.TEXT + cut
   const length = load(path + layout.LENGTH) - cut
@@ -73,13 +70,23 @@ function record(h: int, path: int): int {
   }
   store(block + ATTRIBUTES + 32, rt_winstore.descriptor(h, owner, 0))
   const fd = journal(block, dir, name, length)
-  rt_os.close(dir)
   if (fd < 0) {
-    return fd
+    return shut(dir, fd)
   }
-  if (!matches(block, fd, load(block + STATUS + 8) == 2) || rt_winstore.private(h, fd) < 0) {
-    return shut(fd, REFUSED)
+  const made = load(block + STATUS + 8) == 2
+  const fits = matches(block, fd, made)
+  if (!fits || !listless(h, fd) && rt_winstore.private(h, fd) < 0) {
+    rt_os.close(fd)
+    if (fits) {
+      const why = literal("record: the record would let another account in; give the record a folder elsewhere\n")
+      rt_stream.send(2, why + layout.TEXT, load(why + layout.LENGTH))
+    }
+    if (made && fits) {
+      discard(h, dir, name, length, serial(block), index(block))
+    }
+    return shut(dir, REFUSED)
   }
+  rt_os.close(dir)
   rt_list.push(h, load(kept + RECORDS), path)
   rt_list.push(h, load(kept + MARKS), serial(block))
   rt_list.push(h, load(kept + MARKS), index(block))
@@ -91,22 +98,22 @@ function released(h: int, fd: int): int {
   return describe(block, fd) ? rt_safeopen.unmark(load(guard(h) + MARKS), serial(block), index(block)) : 0
 }
 
-function unowned(h: int, block: int, dir: int): bool {
-  const facts = rt_heap.alloc(h, 64)
-  if ((syscall(QUERY_VOLUME, dir, block + STATUS, facts, 64, 5, 0) & 0xffffffff) >= 0x80000000) {
-    return false
+function listless(h: int, fd: int): bool {
+  const facts = rt_heap.alloc(h, 80)
+  return (syscall(QUERY_VOLUME, fd, facts + 64, facts, 64, 5, 0) & 0xffffffff) < 0x80000000 && (load(facts) & 8) == 0
+}
+
+function discard(h: int, dir: int, name: int, length: int, volume: int, file: int) {
+  const block = rt_heap.alloc(h, BLOCK)
+  const fd = openAt(block, dir, name, length, 0x110080, 0x200060, 1)
+  if (fd < 0) {
+    return
   }
-  const units = (load(facts + 8) & 0xffffffff) / 2
-  const kind = rt_text.make(h, units)
-  for (let i = 0; i < units; i += 1) {
-    store8(kind + layout.TEXT + i, load8(facts + 12 + 2 * i))
+  if (describe(block, fd) && serial(block) == volume && index(block) == file) {
+    store(block + TAG, 1)
+    syscall(SET, fd, block + STATUS, block + TAG, 1, 13, 0)
   }
-  if (rt_text.alike(kind, literal("FAT")) == 0 && rt_text.alike(kind, literal("FAT32")) == 0 && rt_text.alike(kind, literal("exFAT")) == 0) {
-    return false
-  }
-  const line = rt_text.join(h, rt_text.join(h, literal("record: the record is on "), kind), literal(", which keeps no owners; give the record a folder elsewhere\n"))
-  rt_stream.send(2, line + layout.TEXT, load(line + layout.LENGTH))
-  return true
+  rt_os.close(fd)
 }
 
 function journal(block: int, dir: int, name: int, length: int): int {
@@ -616,7 +623,7 @@ function look(block: int, dir: int, name: int, length: int): int {
   if (fd < 0) {
     return fd
   }
-  const known = (syscall(QUERY, fd, 9, block + TAG, 8, 0, 0) & 0xffffffff) != 0 && describe(block, fd)
+  const known = tagged(block, fd, block + TAG) && describe(block, fd)
   rt_os.close(fd)
   if (!known) {
     return REFUSED
@@ -626,6 +633,17 @@ function look(block: int, dir: int, name: int, length: int): int {
   store(block + SEEN + 16, serial(block))
   store(block + SEEN + 24, index(block))
   return 0
+}
+
+function tagged(block: int, fd: int, at: int): bool {
+  if ((syscall(QUERY, fd, 9, at, 8, 0, 0) & 0xffffffff) != 0) {
+    return true
+  }
+  if (!describe(block, fd) || (load(block + INFO) & 0x400) != 0) {
+    return false
+  }
+  store(at, load(block + INFO) & 0xffffffff)
+  return true
 }
 
 function describe(block: int, fd: int): bool {
@@ -658,7 +676,7 @@ function openAt(block: int, parent: int, name: int, length: int, access: int, op
   if ((options & 0x200000) != 0) {
     return fd
   }
-  if ((syscall(QUERY, fd, 9, block + INFO, 8, 0, 0) & 0xffffffff) == 0 || (load(block + INFO) & 0x400) != 0 && (load(block + INFO + 4) & 0x20000000) != 0) {
+  if (!tagged(block, fd, block + INFO) || (load(block + INFO) & 0x400) != 0 && (load(block + INFO + 4) & 0x20000000) != 0) {
     return shut(fd, REFUSED)
   }
   return fd

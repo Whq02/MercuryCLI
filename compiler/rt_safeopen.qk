@@ -88,9 +88,6 @@ function record(h: int, linux: int, path: int): int {
   if (dir < 0) {
     return dir
   }
-  if (rt_posixstore.unowned(h, linux, dir, literal("record: the record is on "), literal(", which keeps no owners; give the record a folder elsewhere\n"))) {
-    return shut(dir, REFUSED)
-  }
   const name = path + layout.TEXT + cut
   const block = guard(h)
   const seen = look(h, linux, dir, name)
@@ -98,14 +95,24 @@ function record(h: int, linux: int, path: int): int {
     return shut(dir, REFUSED)
   }
   const fd = journal(linux, dir, name, seen == MISSING)
-  rt_os.close(dir)
   if (fd < 0) {
-    return fd
+    return shut(dir, fd)
   }
   const found = describe(h, linux, fd)
-  if (found < 0 || !plain(linux, found) || rt_posixstore.check(h, linux, fd, FILE << 12) < 0 || (seen >= 0 && (device(linux, found) != device(linux, seen) || inode(linux, found) != inode(linux, seen)))) {
+  const judged = rt_posixstore.check(h, linux, fd, FILE << 12)
+  if (found < 0 || !plain(linux, found) || judged < 0 || (seen >= 0 && (device(linux, found) != device(linux, seen) || inode(linux, found) != inode(linux, seen)))) {
+    if (found >= 0 && plain(linux, found) && judged == -1) {
+      const why = literal("record: the record would let another account in; give the record a folder elsewhere\n")
+      rt_stream.send(2, why + layout.TEXT, load(why + layout.LENGTH))
+    }
+    const left = seen == MISSING && found >= 0 ? look(h, linux, dir, name) : MISSING
+    if (left >= 0 && device(linux, left) == device(linux, found) && inode(linux, left) == inode(linux, found)) {
+      retry(linux == 0 ? MAC_UNLINK_AT : LINUX_UNLINK_AT, dir, name, 0, 0, 0)
+    }
+    rt_os.close(dir)
     return shut(fd, REFUSED)
   }
+  rt_os.close(dir)
   rt_list.push(h, load(block + RECORDS), path)
   rt_list.push(h, load(block + MARKS), device(linux, found))
   rt_list.push(h, load(block + MARKS), inode(linux, found))

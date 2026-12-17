@@ -145,7 +145,7 @@ function read(h: int, linux: int, dir: int, name: int): int {
   if (fd < 0) {
     return fd == -3 ? 0 : fd
   }
-  const size = judged(h, linux, fd, 0x8000)
+  const size = check(h, linux, fd, 0x8000)
   const text = size < 0 ? size : size > rt_secrets.LARGEST ? -2 : contents(h, fd, size)
   rt_os.close(fd)
   return text
@@ -192,7 +192,7 @@ function opened(h: int, linux: int, dir: int, name: int): int {
   if (fd < 0) {
     return fd == -3 && rt_safeopen.vaulted(h) ? -1 : fd
   }
-  const kind = judged(h, linux, fd, 0x4000)
+  const kind = check(h, linux, fd, 0x4000)
   if (kind < 0 || !rt_safeopen.kept(h, linux, fd)) {
     rt_os.close(fd)
     return kind < 0 ? kind : -1
@@ -208,28 +208,6 @@ function open(linux: int, at: int, path: int, flags: int): int {
   return fd == -2 ? -3 : fd == (linux == 0 ? -62 : -40) ? -1 : -2
 }
 
-function judged(h: int, linux: int, fd: int, kind: int): int {
-  const size = check(h, linux, fd, kind)
-  if (size == -1) {
-    unowned(h, linux, fd, literal("secrets: the store is on "), literal(", which keeps no owners; give --secrets a folder elsewhere\n"))
-  }
-  return size
-}
-
-function unowned(h: int, linux: int, fd: int, who: int, remedy: int): bool {
-  const place = ownerless(h, linux, fd)
-  if (place > 0) {
-    tell(who)
-    tell(place)
-    tell(remedy)
-  }
-  return place != 0
-}
-
-function tell(text: int): int {
-  return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
-}
-
 function check(h: int, linux: int, fd: int, kind: int): int {
   const area = rt_heap.alloc(h, 264)
   store(area + 144, 44)
@@ -238,28 +216,22 @@ function check(h: int, linux: int, fd: int, kind: int): int {
   }
   const mode = load(area + (linux == 0 ? 4 : 28)) & 0xffff
   const owner = load(area + (linux == 0 ? 16 : 20)) & 0xffffffff
-  if ((mode & 0xf000) != kind || (mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) {
+  if ((mode & 0xf000) != kind || ((mode & 63) != 0 || owner != call(linux, 25, 0xaf006b, 0, 0, 0, 0, 0) || (linux == 0 && load(area + 144) > 44)) && !ownerless(h, linux, fd)) {
     return -1
   }
-  const volume = owned(h, linux, fd)
-  return volume < 0 ? volume : load(area + (linux == 0 ? 96 : 40))
+  return load(area + (linux == 0 ? 96 : 40))
 }
 
-function owned(h: int, linux: int, fd: int): int {
-  const place = ownerless(h, linux, fd)
-  return place > 0 ? -1 : place
-}
-
-function ownerless(h: int, linux: int, fd: int): int {
+function ownerless(h: int, linux: int, fd: int): bool {
   const facts = rt_heap.alloc(h, 2168)
   if (call(linux, 346, 0x2c008a, fd, facts, 0, 0, 0) < 0) {
-    return -2
+    return false
   }
   if (linux == 0) {
-    return (load(facts + 64) & 0x200000) == 0 ? 0 : rt_text.join(h, rt_text.join(h, rt_text.join(h, rt_text.from(h, facts + 88, rt_bytes.strlen(facts + 88)), literal(" (")), rt_text.from(h, facts + 72, rt_bytes.strlen(facts + 72))), literal(", mounted noowners)"))
+    return (load(facts + 64) & 0x200000) != 0
   }
   const kind = load(facts)
-  return kind == 0x6a656a63 ? literal("fakeowner") : kind == 0x65735546 ? literal("FUSE") : kind == 0x1021997 ? literal("9p") : kind == 0x4d44 ? literal("FAT") : kind == 0x2011bab0 ? literal("exFAT") : 0
+  return kind == 0x6a656a63 || kind == 0x65735546 || kind == 0x1021997 || kind == 0x4d44 || kind == 0x2011bab0
 }
 
 function contents(h: int, fd: int, size: int): int {
@@ -336,7 +308,7 @@ function replace(h: int, linux: int, folder: int, name: int, value: int): int {
   if (fd < 0) {
     return -2
   }
-  const fresh = judged(h, linux, fd, 0x8000)
+  const fresh = check(h, linux, fd, 0x8000)
   const sent = fresh < 0 ? fresh : rt_stream.send(fd, value + layout.TEXT, load(value + layout.LENGTH))
   const synced = sent < 0 ? sent : flush(linux, fd)
   const closed = rt_os.close(fd)
