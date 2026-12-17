@@ -16,6 +16,7 @@ const ADVANCED: Section[] = [
     head: "quick-open (the ctrl+x suite)",
     rows: [
       { action: "app:fileOpen", context: "Global", fallback: "ctrl+x f", label: "file open (@path)" },
+      { action: "app:contentSearch", context: "Global", fallback: "ctrl+x g", label: "content search (@file#L)" },
       { action: "command:copy", context: "Global", fallback: "ctrl+x y", label: "copy the last reply (/copy)" }
     ]
   }

@@ -1,0 +1,195 @@
+type SearchMatch = { file: string, line: int, text: string }
+
+type State = { query: input.Input, sel: int }
+
+type Pressed = { state: State | null, text: string }
+
+type Drawn = { rows: string[], row: int, column: int }
+
+type Held = { matches: SearchMatch[], searching: bool }
+
+const MAX_MATCHES = 200
+const MAX_PER_FILE = 4
+const MIN_QUERY = 2
+const FILE_WIDTH = 34
+const QUERY_WIDTH = 56
+const MAX_ROWS = 12
+const HEIGHT_RESERVE = 26
+const MIN_ROWS = 4
+const MOST = 8388608
+const PLACEHOLDER = "grep the working tree for\u{2026}"
+
+let wantedQuery = ""
+let doneQuery = ""
+let matches: SearchMatch[] = []
+let running = false
+
+door function asked(query: string): Held {
+  wantedQuery = query
+  return doneQuery == query ? { matches, searching: false } : { matches: [], searching: true }
+}
+
+door function claimed(): string | null {
+  if (running || wantedQuery == doneQuery || wantedQuery.length < MIN_QUERY) {
+    return null
+  }
+  running = true
+  return wantedQuery
+}
+
+door function stale(query: string): bool {
+  return wantedQuery != query
+}
+
+door function settled(query: string, found: SearchMatch[]) {
+  running = false
+  if (wantedQuery == query) {
+    doneQuery = query
+    matches = found
+  }
+}
+
+door function forgotten() {
+  wantedQuery = ""
+  doneQuery = ""
+  matches = []
+}
+
+function open(): State {
+  forgotten()
+  return { query: input.create(history.create(0)), sel: 0 }
+}
+
+function hidden(path: string): bool {
+  return path.startsWith(".") || path.includes("/.")
+}
+
+function scan(mut found: SearchMatch[], file: string, body: string, needle: string) {
+  let line = 1
+  let start = 0
+  let kept = 0
+  while (start < body.length && kept < MAX_PER_FILE && found.length < MAX_MATCHES) {
+    const cut = body.indexOf("\n", start)
+    const end = cut < 0 ? body.length : cut
+    const text = body.slice(start, end)
+    if (text.toLowerCase().includes(needle)) {
+      found.push({ file, line, text: text.endsWith("\r") ? text.slice(0, text.length - 1) : text })
+      kept += 1
+    }
+    line += 1
+    start = end + 1
+  }
+}
+
+function search(query: string) uses files, clock {
+  if (fileSuggestions.scanning()) {
+    settled("", [])
+    return
+  }
+  const needle = query.toLowerCase()
+  let found: SearchMatch[] = []
+  let read = 0
+  for (const file of fileSuggestions.files()) {
+    if (found.length >= MAX_MATCHES || stale(query)) {
+      break
+    }
+    if (hidden(file) || file.endsWith("/")) {
+      continue
+    }
+    const body = textfile.read(file, MOST) catch {
+      continue
+    }
+    if (body != null) {
+      scan(found, file, body, needle)
+    }
+    read += 1
+    if (read % 64 == 0) {
+      clock.sleep(1)
+    }
+  }
+  settled(query, found)
+}
+
+function listRowsOf(count: int, termRows: int, cockpit: bool): int {
+  const rowCap = geometry.viewportRows(termRows, cockpit ? geometry.cockpitBottomSlotReserve(termRows) : HEIGHT_RESERVE, MIN_ROWS, MAX_ROWS)
+  return count > rowCap ? max(1, rowCap - 1) : rowCap
+}
+
+function held(s: State): Held {
+  const q = s.query.text.trim()
+  return q.length < MIN_QUERY ? { matches: [], searching: false } : asked(q)
+}
+
+function picked(s: State, listed: SearchMatch[], index: int): Pressed {
+  if (index < 0 || index >= listed.length) {
+    return { state: s, text: "" }
+  }
+  return { state: null, text: `@${listed[index].file}#L${listed[index].line} ` }
+}
+
+function press(s: State, key: keys.Key, termRows: int, cockpit: bool): Pressed {
+  const all = held(s).matches
+  const listed = all.slice(0, listRowsOf(all.length, termRows, cockpit))
+  const sel = min(s.sel, max(0, listed.length - 1))
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
+  if (action == "cancel") {
+    return { state: null, text: "" }
+  }
+  if (action != null && (action == "movePrevious" || action == "moveNext")) {
+    return { state: { ...s, sel: navSemantics.applyNavMotion(action, sel, listed.length, 1, 1) ?? sel }, text: "" }
+  }
+  if (key.name == "enter") {
+    return picked({ ...s, sel }, listed, sel)
+  }
+  if (key.name == "mouse") {
+    return { state: s, text: "" }
+  }
+  const step = input.apply(s.query, key, QUERY_WIDTH, BaseTextInput.look(PLACEHOLDER, "", 1, 0))
+  const text = step.input.text.split("\r\n").join(" ").split("\n").join(" ").split("\r").join(" ").split("\t").join(" ")
+  const query = { ...step.input, text, at: min(step.input.at, text.length) }
+  return { state: text == s.query.text ? { ...s, query } : { query, sel: 0 }, text: "" }
+}
+
+function HighlightHit(text: string, query: string, here: bool, tokens: mercuryTokens.Tokens): string {
+  const base = here ? tokens.textPrimary : tokens.textSecondary
+  const idx = query == "" ? -1 : text.toLowerCase().indexOf(query.toLowerCase())
+  if (idx < 0) {
+    return color.paint(text, base)
+  }
+  return color.paint(text.slice(0, idx), base) + color.bold(text.slice(idx, idx + query.length), here ? tokens.accent : tokens.textPrimary) + color.paint(text.slice(idx + query.length), base)
+}
+
+function row(match: SearchMatch, query: string, here: bool, tokens: mercuryTokens.Tokens): string {
+  const loc = `${glyphs.truncateToWidth(match.file, FILE_WIDTH)}:${match.line}`
+  const lead = color.paint(here ? `${glyphs.GLYPH.prompt} ` : "  ", here ? tokens.accent : tokens.textMuted)
+  return lead + color.paint(loc, here ? tokens.textPrimary : tokens.textSecondary) + compositor.spaces(max(0, FILE_WIDTH + 6 - wrap.width(loc))) + HighlightHit(glyphs.truncateToWidth(match.text.trimStart(), 40), query, here, tokens)
+}
+
+function MercuryContentSearch(s: State, columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
+  const tokens = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, null)
+  const q = s.query.text.trim()
+  const tooShort = q.length < MIN_QUERY
+  const found = held(s)
+  const listed = found.matches.slice(0, listRowsOf(found.matches.length, termRows, cockpit))
+  const sel = min(s.sel, max(0, listed.length - 1))
+  let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, tokens.accent) + typed.rows[0], ""]
+  if (tooShort) {
+    body.push(color.paint("keep typing \u{2014} content search needs at least 2 characters", tokens.textMuted))
+  } else if (found.searching) {
+    body.push(color.paint("scanning file contents\u{2026}", tokens.textMuted))
+  } else if (listed.length == 0) {
+    body.push(color.paint(`no matches for "${glyphs.truncateToWidth(s.query.text, 30)}" \u{2014} backspace to widen`, tokens.textMuted))
+  } else {
+    for (let i = 0; i < listed.length; i += 1) {
+      body.push(click.zone(wrap.clip(row(listed[i], q, i == sel, tokens), inner, ""), `surface ${i}`))
+    }
+  }
+  const hitCount = found.matches.length
+  const footer = tooShort ? "type \u{2265}2 chars to grep file contents" : (found.searching ? "searching\u{2026}" : `${hitCount}${hitCount >= MAX_MATCHES ? "+" : ""} ${hitCount == 1 ? "hit" : "hits"} \u{b7} \u{2191}\u{2193} move \u{b7} \u{21b5} insert @file#L`)
+  const center: widgetsComponents.Center = { view: "search", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  const rows = widgetsComponents.CommandCenter(center, body, columns, termRows, isCompact, tokens)
+  const edge = isCompact ? 0 : 1
+  return { rows, row: edge + (isCompact && termRows <= 1 ? 0 : 1) + 1 + typed.row, column: 2 * edge + 2 + typed.column }
+}

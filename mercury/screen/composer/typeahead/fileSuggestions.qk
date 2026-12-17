@@ -75,6 +75,10 @@ door function scanning(): bool {
   return index == null
 }
 
+door function files(): string[] {
+  return indexedFiles
+}
+
 door function startBackgroundCacheRefresh(now: int): bool {
   if (!wanted || refreshInFlight || (index != null && now - lastRefreshAt < REFRESH_FLOOR_MS)) {
     return false

@@ -1,6 +1,6 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State }
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State }
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run", text: string }
 
@@ -9,6 +9,7 @@ type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
 function actions(): MercuryCommandPalette.PaletteAction[] {
   return [
     { label: "open a file", detail: "", run: "app:fileOpen", kind: "open", action: "app:fileOpen", context: "Global" },
+    { label: "search file contents", detail: "", run: "app:contentSearch", kind: "open", action: "app:contentSearch", context: "Global" },
     { label: "open the model picker", detail: "", run: "/model", kind: "open", action: "chat:modelPicker", context: "Chat" }
   ]
 }
@@ -19,6 +20,8 @@ function opened(action: string): Open | null {
       return { kind: "commandPalette", palette: MercuryCommandPalette.open() }
     case "app:fileOpen":
       return { kind: "fileOpen", fileOpen: MercuryFileOpen.open() }
+    case "app:contentSearch":
+      return { kind: "contentSearch", contentSearch: MercuryContentSearch.open() }
     default:
       return null
   }
@@ -51,12 +54,19 @@ function inserted(pressed: MercuryFileOpen.Pressed): Pressed {
   return { surface: state == null ? null : { kind: "fileOpen", fileOpen: state }, act: pressed.text == "" ? "none" : "insert", text: pressed.text }
 }
 
+function grepped(pressed: MercuryContentSearch.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "contentSearch", contentSearch: state }, act: pressed.text == "" ? "none" : "insert", text: pressed.text }
+}
+
 function press(open: Open, key: keys.Key, facts: composer.Facts, rows: int): Pressed {
   switch (open.kind) {
     case "commandPalette":
       return ran(MercuryCommandPalette.press(open.palette, key, found(open.palette.query.text, facts.system).items, rows, !facts.compact))
     case "fileOpen":
       return inserted(MercuryFileOpen.press(open.fileOpen, key, files(open.fileOpen.query.text, facts), rows, !facts.compact))
+    case "contentSearch":
+      return grepped(MercuryContentSearch.press(open.contentSearch, key, rows, !facts.compact))
   }
 }
 
@@ -73,6 +83,8 @@ function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
       return ran(MercuryCommandPalette.chosen(open.palette, listed, index))
     case "fileOpen":
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
+    case "contentSearch":
+      return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
   }
 }
 
@@ -87,5 +99,7 @@ function composerSurface(c: composer.Composer, facts: composer.Facts, columns: i
       return MercuryCommandPalette.MercuryCommandPalette(open.palette, listed.total, listed.items, columns, rows, !facts.compact, facts.compact)
     case "fileOpen":
       return MercuryFileOpen.MercuryFileOpen(open.fileOpen, files(open.fileOpen.query.text, facts), fileSuggestions.scanning(), columns, rows, !facts.compact, facts.compact)
+    case "contentSearch":
+      return MercuryContentSearch.MercuryContentSearch(open.contentSearch, columns, rows, !facts.compact, facts.compact)
   }
 }

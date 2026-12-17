@@ -728,6 +728,11 @@ function indexing(): int uses files, shell, screen, clock {
       fileSuggestions.refresh()
       repaint(clock.now())
     }
+    const wanted = MercuryContentSearch.claimed()
+    if (wanted != null) {
+      MercuryContentSearch.search(wanted)
+      repaint(clock.now())
+    }
     clock.sleep(INDEX)
   }
   return 0
