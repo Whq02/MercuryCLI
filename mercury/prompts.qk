@@ -999,7 +999,7 @@ function sectionBrief(): string {
 }
 
 function foldPrompt(customInstructions: string): string {
-  const brief = `Write the running record of this conversation: what the next stretch needs to carry the work on, and nothing it can read again.\n\n${sectionBrief()}\n\n${EXTRA_INSTRUCTIONS_NOTE}`
+  const brief = `Write the running record of this conversation: what the next stretch needs to carry the work on, and nothing it can read again.\n\n${sectionBrief()}\n\n${RULES_ASK}\n\n${EXTRA_INSTRUCTIONS_NOTE}`
   const body = `${NO_TOOLS_PREAMBLE}\n\n${brief}`
   const instructions = customInstructions.trim()
   return `${instructions == "" ? body : `${body}\n\n## Additional instructions\n${instructions}`}\n\n${NO_TOOLS_TRAILER}`
@@ -1010,7 +1010,7 @@ const TURNOVER_INTRO = "The context window turned over; this session carries on 
 const SUMMARY_STYLE_NOTE = "The summary is terse by design. That style is the summary's alone: write to the operator in normal prose."
 
 function cleanedSummary(summary: string): string {
-  let text = summary
+  let text = withoutRules(summary)
   const opened = text.indexOf("<analysis>")
   const closed = text.indexOf("</analysis>")
   if (opened >= 0 && closed > opened) {
@@ -1074,4 +1074,47 @@ function repetition(repeated: int, sentences: int): string {
   const some = countInWords(repeated)
   const count = repeated == sentences ? (sentences == 2 ? "Both of your sentences" : `All ${countInWords(sentences)} of your sentences`) : `${some.slice(0, 1).toUpperCase()}${some.slice(1)} of your ${countInWords(sentences)} sentences`
   return `${count} are already on record (the previous note).`
+}
+
+const RULES_ASK = "After the summary, list the operator's rules:\n<rules>\n- [one rule a line]\n</rules>\nA rule is anything the operator told you to do, told you not to do, or decided, that still holds. Write each in the operator's exact words, copied from the operator's messages or from the rules block in this conversation, without the talk around them. Where a newer rule changes an older one, write only the newer. Write no rule of your own and none from anyone else."
+
+const RULES_HEADING = "The user's rules still in force, in the user's own words:"
+
+function ruleLine(text: string, said: int): string {
+  return said > 1 ? `- "${text}" (said ${said} times)` : `- "${text}"`
+}
+
+function rulesBlock(lines: string[]): string {
+  return `${RULES_HEADING}\n${lines.join("\n")}`
+}
+
+function rulesIn(answer: string): string[] | null {
+  const from = answer.indexOf("<rules>")
+  const to = answer.indexOf("</rules>")
+  if (from < 0 || to < from) {
+    return null
+  }
+  let lines: string[] = []
+  for (const raw of answer.slice(from + 7, to).split("\n")) {
+    let line = raw.trim()
+    if (line.startsWith("- ")) {
+      line = line.slice(2).trim()
+    }
+    if (line.length >= 2 && line.startsWith("\"") && line.endsWith("\"")) {
+      line = line.slice(1, line.length - 1).trim()
+    }
+    if (line != "") {
+      lines.push(line)
+    }
+  }
+  return lines
+}
+
+function withoutRules(answer: string): string {
+  const from = answer.indexOf("<rules>")
+  const to = answer.indexOf("</rules>")
+  if (from < 0 || to < from) {
+    return answer
+  }
+  return `${answer.slice(0, from).trimEnd()}${answer.slice(to + 8)}`
 }

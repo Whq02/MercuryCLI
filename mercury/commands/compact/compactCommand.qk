@@ -67,7 +67,8 @@ function refused(mut chatting: chat.Chatting, line: string): processSlashCommand
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
-  const history = conversation.history(chatting.kept.record)
+  const past = conversation.past(chatting.kept.record)
+  const history = past.history
   if (history.length == 0) {
     return refused(chatting, NO_MESSAGES_TO_FOLD)
   }
@@ -87,7 +88,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   chat.working(FOLD_ROW_HEAD, clock.now())
   const asking: dialog.Request = { ...request, history: [...history, { role: "user", parts: [dialog.text(prompts.foldPrompt(args))] }], effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
-  const answered = sideQuestion.ask(chatting.target, asking, prompts.FOLD_CALL_REFUSAL, SUMMARISER_TURNS)
+  const answered = sideQuestion.ask(chatting.target, asking, prompts.FOLD_CALL_REFUSAL, SUMMARISER_TURNS, conversation.block(past.rules))
   const stopped = chat.stopped()
   const usage = providerUsage.activeSourceUsage(chatting.selector)
   const fault = answered.reply.fault
@@ -109,6 +110,10 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept, facts)) {
     chat.settled(history, usage, now)
     return refused(chatting, failure == "" ? "Error during compaction: the record could not be written" : failure)
+  }
+  const offered = prompts.rulesIn(answered.text)
+  if (offered != null) {
+    conversation.ruled(chatting.kept, now, operatorRules.checked(offered, past.rules, history, history.length - kept))
   }
   chat.renewed(conversation.past(chatting.kept.record), usage, now)
   chat.view(manualFoldDisplayText(history.length - kept, context, landed, kept))

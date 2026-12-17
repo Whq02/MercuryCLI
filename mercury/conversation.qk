@@ -6,12 +6,15 @@ type Note =
   | { kind: "clear", at: int }
   | { kind: "fold", at: int, summary: string, folded: int, kept: int, rounds?: int, tail?: int, budget?: int, reason?: string, before?: int, after?: int }
   | { kind: "title", at: int, title: string }
+  | { kind: "rules", at: int, rules: Rule[] }
 
 type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
 
+type Rule = { text: string, said: int }
+
 type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int }
 
-type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null }
+type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null, rules: Rule[] }
 
 type Kept = { record: string, setting: string, status: int, last: string, effort: string }
 
@@ -278,7 +281,7 @@ function sent(record: string): string[] uses files {
 }
 
 function recall(before: string): Past fails json.BadJson | json.Mismatch {
-  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null }
+  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [] }
   for (const text of before.split("\n")) {
     if (text != "") {
       const note: Note = json.parse(text)
@@ -296,6 +299,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
           past.title = ""
           past.began = note.at
           past.fold = null
+          past.rules = []
         case "fold": {
           const tail = past.history.slice(max(0, past.history.length - note.kept)).map(turn => verbatimTail.carried(turn))
           past.history = [{ role: "user", parts: [dialog.text(prompts.foldSummaryMessage(note.summary))], at: note.at }, ...tail]
@@ -303,6 +307,8 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
         }
         case "title":
           past.title = note.title
+        case "rules":
+          past.rules = note.rules
       }
     }
   }
@@ -310,7 +316,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
 }
 
 function past(record: string): Past uses files {
-  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null }
+  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [] }
   const text = files.notes(record) catch (e) {
     return empty
   }
@@ -334,6 +340,23 @@ function folded(kept: Kept, at: int, summary: string, count: int, tail: int, fac
   text("reason", facts.reason, out)
   out.push(`,"before":${facts.before},"after":${facts.after}}`)
   return keep(kept.record, out.join(""))
+}
+
+function ruled(kept: Kept, at: int, rules: Rule[]): bool uses files, screen {
+  return keep(kept.record, json.stringify({ kind: "rules", at, rules }))
+}
+
+function block(rules: Rule[]): string {
+  return rules.length == 0 ? "" : prompts.rulesBlock(rules.map(rule => prompts.ruleLine(rule.text, rule.said)))
+}
+
+function tailed(request: dialog.Request, rules: string): dialog.Request {
+  const count = request.history.length
+  if (rules == "" || count == 0 || request.history[count - 1].role != "user") {
+    return request
+  }
+  const last = request.history[count - 1]
+  return { ...request, history: [...request.history.slice(0, count - 1), { ...last, parts: [...last.parts, dialog.text(rules)] }] }
 }
 
 function titled(kept: Kept, at: int, title: string): bool uses files, screen {

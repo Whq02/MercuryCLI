@@ -95,6 +95,8 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
       return modelCommand.call(args, chatting)
     case "title":
       return titleCommand.call(args, chatting)
+    case "rules":
+      return rulesCommand.call(chatting)
     case "usage":
       return usageCommand.call(command, chatting)
     case "permissions":

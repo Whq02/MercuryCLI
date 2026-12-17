@@ -9,13 +9,13 @@ const INDEX = 100
 const PASTE = 1048576
 const NOTICE = 4000
 
-type Session = { user: int, model: int, crew: crew.Crew }
+type Session = { user: int, model: int, crew: crew.Crew, rules: string }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int }
 
-type Act = { kind: "none" | "submit" | "board" | "export" | "close", text: string }
+type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string }
 
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 
@@ -215,7 +215,8 @@ function direct(line: string, mut request: dialog.Request, mut session: Session,
 function answer(target: route.Target, mut request: dialog.Request, mut session: Session, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     try {
-      const reply = session.crew.name == crew.LEAD ? provider.ask(target, request) : provider.receive(target, request, false)
+      const asking = conversation.tailed(request, session.rules)
+      const reply = session.crew.name == crew.LEAD ? provider.ask(target, asking) : provider.receive(target, asking, false)
       const fault = reply.fault
       if (fault != null) {
         let partial: dialog.Part[] = []
@@ -296,7 +297,7 @@ function left(record: string, status: int) uses files, clock {
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   let request = crew.offer(initial(selector))
-  let session: Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands) }
+  let session: Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "" }
   request.history.push({ role: "user", parts: [dialog.text(text)] })
   const status = answer(target, request, session, allowCommands)
   crew.close()
@@ -312,7 +313,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
   let request = briefed(selector)
   const past = conversation.recall(before)
   const note: conversation.Begin = json.parse(begun)
-  let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed) }
+  let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: conversation.block(past.rules) }
   request.history = past.history
   request.effort = note.effort ?? ""
   const prior = request.history.length
@@ -384,6 +385,13 @@ function lined(allowCommands: bool, mut chatting: Chatting): int uses files, she
   }
 }
 
+function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
+  if (order.startsWith(ExportDialog.ORDER)) {
+    return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
+  }
+  return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
+}
+
 function commanded(mut chatting: Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   if (written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
     return "raw"
@@ -399,7 +407,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   index()
   while (true) {
     const act = await spawn asked()
-    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "export" ? exportCommand.obey(act.text, chatting) : commanded(chatting, act.text)
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(act.text, chatting) : commanded(chatting, act.text)
     if (ran == "close") {
       end()
       return chatting.status
@@ -794,10 +802,10 @@ door function taken(): Act {
   if (app == null || app.closing) {
     return { kind: "close", text: "" }
   }
-  const order = app.state.exportOrder
+  const order = app.state.order
   if (order != "") {
-    app.state.exportOrder = ""
-    return { kind: "export", text: order }
+    app.state.order = ""
+    return { kind: "order", text: order }
   }
   if (app.lines.length == 0) {
     return { kind: "none", text: "" }

@@ -1,6 +1,7 @@
 const VIEW = "export"
 const WIDTH = 78
 const ROWS = 11
+const ORDER = "export "
 const CANCELLED = "cancel"
 const CLIPBOARD = "clipboard"
 const FILE = "file "
@@ -66,7 +67,7 @@ function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPop
 
 function chosen(mut state: AppStateStore.AppState, h: Held, option: int): settingsPopup.Pressed {
   if (option == 0) {
-    state.exportOrder = CLIPBOARD
+    state.order = `${ORDER}${CLIPBOARD}`
     return { position: 0, close: true }
   }
   return { position: 1, note: kept({ ...h, step: "filename", cursor: h.filename.length }) }
@@ -77,7 +78,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   const at = request.position
   if (h.step == "method") {
     if (key.name == "escape") {
-      state.exportOrder = CANCELLED
+      state.order = `${ORDER}${CANCELLED}`
       return { position: at, close: true }
     }
     if (key.name == "up" || key.name == "down") {
@@ -96,7 +97,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     return { position: at, note: kept({ ...h, step: "method" }) }
   }
   if (key.name == "enter") {
-    state.exportOrder = `${FILE}${h.filename}`
+    state.order = `${ORDER}${FILE}${h.filename}`
     return { position: at, close: true }
   }
   if (key.name == "left") {

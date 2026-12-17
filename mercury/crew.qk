@@ -589,7 +589,7 @@ function asked(selector: string, name: string, effort: string): dialog.Request {
 function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
   const target = on.target
   let request = asked(on.selector, name, on.effort)
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector: on.selector, allowed, seen: 0 } }
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector: on.selector, allowed, seen: 0 }, rules: "" }
   let seen = start
   while (true) {
     clock.sleep(PAUSE)

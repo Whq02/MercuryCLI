@@ -18,6 +18,7 @@ const COMMANDS: Command[] = [
   { type: "local-jsx", name: "keys", aliases: [], description: "Input atlas \u{2014} the effective keyboard map: look up a chord, see what shadows what, rebind", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "model", aliases: ["models"], description: "Choose the AI model", argumentHint: "[model]", immediate: false, isHidden: false },
   { type: "local-jsx", name: "title", aliases: [], description: "Title the focused session (no words: the model writes one)", argumentHint: "[words]", immediate: true, isHidden: false },
+  { type: "local-jsx", name: "rules", aliases: [], description: "Your rules in your own words \u{2014} sent at the end of every request; change, delete or add a line", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "usage", aliases: [], description: "Show usage per provider \u{2014} every family, honest absence included", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "permissions", aliases: [], description: "Shape the permission rules \u{2014} what runs free, what asks first", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "export", aliases: [], description: "Save text or JSON (.json), with secrets masked, tool results trimmed and thinking left out", argumentHint: "[filename.txt|filename.json]", immediate: true, isHidden: false },

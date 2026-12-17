@@ -1,0 +1,63 @@
+function normal(text: string): string {
+  let words: string[] = []
+  for (const line of text.split("\n")) {
+    for (const tabbed of line.split("\t")) {
+      for (const word of tabbed.split(" ")) {
+        const clean = word.trim()
+        if (clean != "") {
+          words.push(clean)
+        }
+      }
+    }
+  }
+  return words.join(" ")
+}
+
+function ownMessages(history: dialog.Turn[]): string[] {
+  let said: string[] = []
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "text" || part.text.startsWith(prompts.TURNOVER_INTRO) || part.text.startsWith(prompts.RULES_HEADING) || part.text.startsWith(prompts.INTERRUPT_MESSAGE.slice(0, prompts.INTERRUPT_MESSAGE.length - 1)) || crew.posted(part.text) || turnCut.turnCutOfText(part.text) != null) {
+        continue
+      }
+      said.push(normal(part.text))
+    }
+  }
+  return said
+}
+
+function holding(messages: string[], line: string): int {
+  let count = 0
+  for (const message of messages) {
+    if (message.includes(line)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function checked(offered: string[], previous: conversation.Rule[], history: dialog.Turn[], folded: int): conversation.Rule[] {
+  const head = ownMessages(history.slice(0, folded))
+  const whole = ownMessages(history)
+  let rules: conversation.Rule[] = []
+  for (const raw of offered) {
+    const line = normal(raw)
+    if (line == "" || rules.some(rule => rule.text == line)) {
+      continue
+    }
+    let before = -1
+    for (const rule of previous) {
+      if (normal(rule.text) == line) {
+        before = rule.said
+      }
+    }
+    if (before < 0 && holding(whole, line) == 0) {
+      continue
+    }
+    rules.push({ text: line, said: max(0, before) + holding(head, line) })
+  }
+  return rules
+}

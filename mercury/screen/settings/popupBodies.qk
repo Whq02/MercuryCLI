@@ -8,6 +8,8 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
       return CrewView.body(request, state, geometry)
     case "export":
       return ExportDialog.body(request, geometry)
+    case "rules":
+      return RulesView.body(request, geometry)
     default:
       return { rows: [] }
   }
@@ -23,6 +25,8 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       return CrewView.press(request, state, geometry, key)
     case "export":
       return ExportDialog.press(request, state, key)
+    case "rules":
+      return RulesView.press(request, state, key)
     default:
       return { position: request.position }
   }

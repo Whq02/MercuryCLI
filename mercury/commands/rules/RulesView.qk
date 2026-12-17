@@ -1,0 +1,128 @@
+const VIEW = "rules"
+const WIDTH = 110
+const ROWS = 22
+const ORDER = "rules "
+const HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} change the line \u{b7} a add \u{b7} d delete \u{b7} esc keep and close"
+const EDIT_HINT = "\u{21b5} keep the line \u{b7} esc leave it as it was"
+
+type Held = { rules: conversation.Rule[], editing: bool, fresh: bool, draft: string, cursor: int, changed: bool }
+
+function kept(h: Held): string {
+  return json.stringify(h)
+}
+
+function held(note: string): Held {
+  const h: Held = json.parse(note) catch {
+    return { rules: [], editing: false, fresh: false, draft: "", cursor: 0, changed: false }
+  }
+  return h
+}
+
+function request(rules: conversation.Rule[]): settingsPopup.SettingsPopupRequest {
+  return { ...settingsPopup.request(VIEW, summary(rules.length), HINT, WIDTH, ROWS), bodyOwnsEscape: true, note: kept({ rules, editing: false, fresh: false, draft: "", cursor: 0, changed: false }) }
+}
+
+function summary(count: int): string {
+  return count == 0 ? "no rules yet \u{b7} /compact gathers them from your own messages, or add one with a" : `${count} rule${count == 1 ? "" : "s"} in your own words \u{b7} the last thing in every request`
+}
+
+function field(text: string, cursor: int): string {
+  const at = min(max(0, cursor), text.length)
+  const end = at < text.length ? utf8.next(text, at) : at
+  return text.slice(0, at) + style.paint(at < text.length ? text.slice(at, end) : " ", { ...style.plain(), inverse: true }) + text.slice(end)
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const theme = useMercuryTokens.theme()
+  const h = held(request.note)
+  let rows: string[] = []
+  for (let i = 0; i < h.rules.length; i += 1) {
+    const chosen = i == request.position
+    const lead = chosen ? color.paint("\u{276f} ", theme.suggestion) : "  "
+    const said = h.rules[i].said > 1 ? style.paint(` (said ${h.rules[i].said} times)`, style.role("dim")) : ""
+    const text = chosen && h.editing ? field(h.draft, h.cursor) : h.rules[i].text + said
+    const found = wrap.flowed(text, max(1, geometry.inner - 2))
+    for (let k = 0; k < found.length; k += 1) {
+      rows.push((k == 0 ? lead : "  ") + found[k])
+    }
+  }
+  const from = max(0, min(request.position, rows.length - geometry.rowBudget))
+  return { rows: rows.slice(from, from + geometry.rowBudget), line: summary(h.rules.length), hint: h.editing ? EDIT_HINT : HINT }
+}
+
+function closed(mut state: AppStateStore.AppState, h: Held, at: int): settingsPopup.Pressed {
+  if (h.changed) {
+    state.order = `${ORDER}${json.stringify(h.rules)}`
+  }
+  return { position: at, close: true }
+}
+
+function typing(h: Held, key: keys.Key, at: int): settingsPopup.Pressed {
+  const cursor = min(max(0, h.cursor), h.draft.length)
+  if (key.name == "escape") {
+    const rules = h.fresh ? h.rules.filter(rule => rule.text != "") : h.rules
+    return { position: min(at, max(0, rules.length - 1)), note: kept({ ...h, rules, editing: false, fresh: false }) }
+  }
+  if (key.name == "enter") {
+    const text = operatorRules.normal(h.draft)
+    let rules: conversation.Rule[] = []
+    for (let i = 0; i < h.rules.length; i += 1) {
+      if (i != at) {
+        rules.push(h.rules[i])
+      } else if (text != "") {
+        rules.push({ text, said: text == h.rules[i].text ? h.rules[i].said : 0 })
+      }
+    }
+    return { position: min(at, max(0, rules.length - 1)), note: kept({ ...h, rules, editing: false, fresh: false, changed: true }) }
+  }
+  if (key.name == "left") {
+    return { position: at, note: kept({ ...h, cursor: cursor > 0 ? utf8.previous(h.draft, cursor) : 0 }) }
+  }
+  if (key.name == "right") {
+    return { position: at, note: kept({ ...h, cursor: cursor < h.draft.length ? utf8.next(h.draft, cursor) : cursor }) }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { position: at, note: kept({ ...h, cursor: key.name == "home" ? 0 : h.draft.length }) }
+  }
+  if (key.name == "backspace" && cursor > 0) {
+    const from = utf8.previous(h.draft, cursor)
+    return { position: at, note: kept({ ...h, draft: h.draft.slice(0, from) + h.draft.slice(cursor), cursor: from }) }
+  }
+  if (key.name == "delete" && cursor < h.draft.length) {
+    return { position: at, note: kept({ ...h, draft: h.draft.slice(0, cursor) + h.draft.slice(utf8.next(h.draft, cursor)) }) }
+  }
+  if ((key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt && key.text != "") {
+    const typed = key.text.split("\n").join(" ")
+    return { position: at, note: kept({ ...h, draft: h.draft.slice(0, cursor) + typed + h.draft.slice(cursor), cursor: cursor + typed.length }) }
+  }
+  return { position: at }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  const h = held(request.note)
+  const at = min(max(0, request.position), max(0, h.rules.length - 1))
+  if (h.editing) {
+    return typing(h, key, at)
+  }
+  if (key.name == "escape") {
+    return closed(state, h, at)
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { position: min(max(0, at + (key.name == "up" ? -1 : 1)), max(0, h.rules.length - 1)) }
+  }
+  if (key.name == "enter" && h.rules.length > 0) {
+    return { position: at, note: kept({ ...h, editing: true, fresh: false, draft: h.rules[at].text, cursor: h.rules[at].text.length }) }
+  }
+  if (key.name == "delete" || (key.name == "text" && !key.ctrl && !key.alt && key.text == "d")) {
+    if (h.rules.length == 0) {
+      return { position: at }
+    }
+    const rules = h.rules.filter(rule => rule.text != h.rules[at].text)
+    return { position: min(at, max(0, rules.length - 1)), note: kept({ ...h, rules, changed: true }) }
+  }
+  if (key.name == "text" && !key.ctrl && !key.alt && key.text == "a") {
+    const added: conversation.Rule = { text: "", said: 0 }
+    return { position: h.rules.length, note: kept({ ...h, rules: [...h.rules, added], editing: true, fresh: true, draft: "", cursor: 0 }) }
+  }
+  return { position: at }
+}

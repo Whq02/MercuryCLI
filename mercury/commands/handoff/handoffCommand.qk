@@ -44,12 +44,14 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     chat.note(NOTHING_ASKED)
     return "done"
   }
-  const history = conversation.history(record)
+  const past = conversation.past(record)
+  const history = past.history
   chat.working(WRITING_THE_NOTE, clock.now())
   const request = chat.offered(chatting)
   const ask: dialog.Turn = { role: "user", parts: [dialog.text(prompts.HANDOFF_ASK)] }
+  const rules = conversation.block(past.rules)
   const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.resolveEffortTruth(chatting.target, "low").wire }
-  const first = sideQuestion.ask(chatting.target, asking, prompts.HANDOFF_TOOLS, HANDOFF_TURNS)
+  const first = sideQuestion.ask(chatting.target, asking, prompts.HANDOFF_TOOLS, HANDOFF_TURNS, rules)
   if (chat.stopped()) {
     return unkept(chatting, history, STOPPED)
   }
@@ -60,7 +62,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   const measure = handoffNovelty.measureNovelty(text, lineage.previousNote())
   if (measure.reask) {
     const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))] }] }
-    const second = sideQuestion.ask(chatting.target, again, prompts.HANDOFF_TOOLS, HANDOFF_TURNS)
+    const second = sideQuestion.ask(chatting.target, again, prompts.HANDOFF_TOOLS, HANDOFF_TURNS, rules)
     if (chat.stopped()) {
       return unkept(chatting, history, STOPPED)
     }
