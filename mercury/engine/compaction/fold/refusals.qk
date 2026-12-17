@@ -1,0 +1,74 @@
+const FOLD_WINDOW_REFUSAL_KEY = "compaction cannot run on this model's window"
+
+const PAIRING_COMPLAINTS = [
+  "\\bno tool output found for function call\\b",
+  "\\bno tool call found for function call output\\b",
+  "\\btool_use\\b[^.]{0,80}\\bwithout\\b[^.]{0,80}\\btool_result\\b",
+  "\\btool_result\\b[^.]{0,80}\\bwithout\\b[^.]{0,80}\\btool_use\\b",
+  "\\bunexpected\\b[^.]{0,40}\\btool_use_id\\b",
+  "\\btool_use\\b[^.]{0,40}\\bids? must be unique\\b",
+  "\\btool_call_ids?\\b[^.]{0,120}\\b(?:did not have|without)\\b[^.]{0,80}\\bresponse",
+  "\\brole 'tool'\\b[^.]{0,80}\\bmust be a response to\\b",
+  "\\bduplicate\\b[^.]{0,60}\\b(?:call_id|call id|function call id|tool_call_id)\\b"
+]
+
+type Sentence = { words: string, status: int | null }
+
+function isOverflowAnswer(fault: dialog.Fault, family: string): bool {
+  return fault.kind == "context_length" || overflowSignal.classifyOverflowFault({ family, status: null, code: "", message: fault.message, measured: null }) != null || fault.message.startsWith(overflowRecovery.PROMPT_TOO_LONG_ERROR_MESSAGE)
+}
+
+function providerSentenceOf(text: string): Sentence {
+  const prefix = `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: `
+  let words = text.startsWith(prefix) ? text.slice(prefix.length) : text
+  let status: int | null = null
+  const spelled = overflowSignal.found("^(\\d{3})\\s+", words)
+  if (spelled != null) {
+    status = parseInt(words.slice(0, 3))
+    words = words.slice(spelled.end)
+  }
+  const body = words.indexOf("{")
+  if (body >= 0) {
+    const parsed = json.parse(words.slice(body)) catch {
+      return { words, status }
+    }
+    const message = wirecore.text(wirecore.at(parsed, "error"), "message")
+    const top = wirecore.text(parsed, "message")
+    if (message.trim() != "") {
+      words = message
+    } else if (top.trim() != "") {
+      words = top
+    }
+  }
+  return { words, status }
+}
+
+function malformedHistoryRefusalOf(fault: dialog.Fault, family: string): string | null {
+  if (isOverflowAnswer(fault, family)) {
+    return null
+  }
+  const sentence = providerSentenceOf(fault.message)
+  const invalidRequest = fault.kind == "bad_request" || overflowSignal.says("\\binvalid_request_error\\b", fault.message) || (sentence.status ?? 0) == 400
+  if (!invalidRequest) {
+    return null
+  }
+  for (const pattern of PAIRING_COMPLAINTS) {
+    if (overflowSignal.says(pattern, sentence.words)) {
+      return sentence.words
+    }
+  }
+  return null
+}
+
+function foldRefusedForHistoryText(providerWords: string, nonInteractive: bool): string {
+  const remedy = nonInteractive ? "Start a fresh run, or pass --model with a larger window." : "/compact tries again after the history heals, /clear starts fresh, or /model picks a model with a larger window."
+  return `Compaction was refused for a malformed history \u{2014} ${providerWords} ${remedy}`
+}
+
+function foldPausedForHistoryText(providerWords: string, nonInteractive: bool): string {
+  return `${foldRefusedForHistoryText(providerWords, nonInteractive)} Automatic compaction is paused for the rest of this run.`
+}
+
+function foldWindowRefusalText(window: int, sourceWords: string, estTokens: int, remedy: string): string {
+  return `${FOLD_WINDOW_REFUSAL_KEY} (${overflowSignal.fmt(window)} tokens, ${sourceWords}): its own request (\u{2248}${(estTokens + 500) / 1000}k tokens) does not fit and the server would silently truncate it. ${remedy}.`
+}

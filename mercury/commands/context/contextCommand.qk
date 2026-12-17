@@ -18,30 +18,6 @@ function toolTokens(tools: dialog.Tool[]): int {
   return tokens
 }
 
-function formatNumber(n: int): string {
-  if (n >= 1000000) {
-    return `${fixed(n, 1000000)}m`
-  }
-  if (n >= 1000) {
-    return `${fixed(n, 1000)}k`
-  }
-  return `${n}`
-}
-
-function fixed(n: int, unit: int): string {
-  const tenths = (n * 10 + unit / 2) / unit
-  return `${tenths / 10}.${tenths % 10}`
-}
-
-function formatModelWindow(tokens: int): string {
-  const thousands = (tokens + 500) / 1000
-  if (thousands >= 1000) {
-    const hundredths = (tokens + 5000) / 10000
-    return hundredths % 100 == 0 ? `${hundredths / 100}M` : hundredths % 10 == 0 ? `${hundredths / 100}.${(hundredths % 100) / 10}M` : `${hundredths / 100}.${hundredths % 100 < 10 ? "0" : ""}${hundredths % 100}M`
-  }
-  return `${thousands}k`
-}
-
 function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, theme: themeTheme.Theme): ContextData {
   const window = factsCapabilities.resolveContextWindow(request.model).effectiveWindow
   const systemPromptTokens = rough(dialog.instructions(request))
@@ -127,7 +103,7 @@ function ContextVisualization(data: ContextData, signedOut: bool, columns: int):
   const theme = useMercuryTokens.theme()
   const dim = style.role("dim")
   let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
-  lines.push(style.paint(data.model, { ...style.plain(), bold: true }) + style.paint(` ${formatNumber(data.totalTokens)}/${formatModelWindow(data.maxTokens)} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
+  lines.push(style.paint(data.model, { ...style.plain(), bold: true }) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, false)} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
   if (signedOut) {
     lines.push(style.paint("not logged in \u{2014} /logins connects", dim))
   }
@@ -138,16 +114,16 @@ function ContextVisualization(data: ContextData, signedOut: bool, columns: int):
   const grid = buildContextGrid(data, theme, columns < 80)
   let side = [style.paint("Breakdown", { ...style.plain(), bold: true })]
   for (const category of data.categories) {
-    side.push(color.paint("\u{25a0} ", category.tint) + category.name + style.paint(` ${formatNumber(category.tokens)} (${percent(category.tokens, data.maxTokens)})`, dim))
+    side.push(color.paint("\u{25a0} ", category.tint) + category.name + style.paint(` ${textFormat.formatNumber(category.tokens)} (${percent(category.tokens, data.maxTokens)})`, dim))
   }
   if (data.categories.length == 0) {
     side.push(style.paint(data.countsAvailable ? "nothing measured yet" : "unmeasured", dim))
   }
   if (data.free > 0) {
-    side.push(style.paint("\u{b7} ", dim) + FREE_SPACE_NAME + style.paint(` ${formatNumber(data.free)}`, dim))
+    side.push(style.paint("\u{b7} ", dim) + FREE_SPACE_NAME + style.paint(` ${textFormat.formatNumber(data.free)}`, dim))
   }
   if (data.reserve > 0) {
-    side.push(style.paint("\u{2592} ", dim) + RESERVE_NAME + style.paint(` ${formatNumber(data.reserve)}`, dim))
+    side.push(style.paint("\u{2592} ", dim) + RESERVE_NAME + style.paint(` ${textFormat.formatNumber(data.reserve)}`, dim))
   }
   const gridWidth = wrap.width(grid[0])
   for (let i = 0; i < max(grid.length, side.length); i += 1) {

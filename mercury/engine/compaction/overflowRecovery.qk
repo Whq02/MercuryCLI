@@ -1,0 +1,116 @@
+const PROMPT_TOO_LONG_ERROR_MESSAGE = "Prompt is too long"
+const PRUNE_COVER_MARGIN_TENTHS = 12
+
+type OverflowEpisode = { pruned: bool, folded: bool }
+
+type FoldAvailability = { available: bool, why: string, detail: string | null }
+
+type OverflowDecision = { kind: "recover" | "refuse", rung: string, why: string, detail: string | null }
+
+type Pruned = { cleared: int, tokensSaved: int }
+
+function freshOverflowEpisode(): OverflowEpisode {
+  return { pruned: false, folded: false }
+}
+
+function unavailable(why: string, detail: string | null): FoldAvailability {
+  return { available: false, why, detail }
+}
+
+function foldAvailability(tracking: autoFold.AutoFoldTrackingState | null, headFold: string, headFoldDetail: string | null, hasHistory: bool, compactFlag: bool): FoldAvailability {
+  if (!compactFlag) {
+    return unavailable("compaction-off", null)
+  }
+  if (tracking != null && tracking.rapidRefillPaused) {
+    return unavailable("breaker", "rapid-refill")
+  }
+  if (tracking != null && !foldPolicy.foldBreakerAllows(tracking.consecutiveFailures)) {
+    return unavailable("breaker", null)
+  }
+  if (headFold == "failed") {
+    return unavailable("fold-failed", headFoldDetail)
+  }
+  if (headFold == "did-not-land") {
+    return unavailable("fold-did-not-land", null)
+  }
+  if (!hasHistory) {
+    return unavailable("single-message", null)
+  }
+  return { available: true, why: "", detail: null }
+}
+
+function decideOverflowRecovery(episode: OverflowEpisode, gapTokens: int | null, pruneSavingTokens: int, pruneAllowed: bool, fold: FoldAvailability): OverflowDecision {
+  if (!episode.folded && fold.available) {
+    return { kind: "recover", rung: "fold", why: "", detail: null }
+  }
+  if (pruneAllowed && !episode.pruned && (fold.available || fold.why != "compaction-off") && gapTokens != null && pruneSavingTokens > 0 && pruneSavingTokens * 10 >= gapTokens * PRUNE_COVER_MARGIN_TENTHS) {
+    return { kind: "recover", rung: "prune", why: "", detail: null }
+  }
+  if (episode.folded || fold.available) {
+    return { kind: "refuse", rung: "", why: "retry-overflowed", detail: null }
+  }
+  return { kind: "refuse", rung: "", why: fold.why, detail: fold.detail }
+}
+
+function plainDetail(detail: string | null): string {
+  if (detail == null) {
+    return ""
+  }
+  const prefix = `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: `
+  return (detail.startsWith(prefix) ? detail.slice(prefix.length) : detail).trim()
+}
+
+function overflowRecoveryNotice(signal: overflowSignal.OverflowSignal, rung: string, pruned: Pruned | null): string {
+  const head = `context overflowed (${overflowSignal.overflowWhoClause(signal)})`
+  if (rung == "fold") {
+    return `${head} \u{2014} folding the conversation and retrying`
+  }
+  const n = pruned == null ? 0 : pruned.cleared
+  const saved = pruned == null ? 0 : pruned.tokensSaved
+  return `${head} \u{2014} pruned ${n} superseded tool-result bod${n == 1 ? "y" : "ies"} (about ${overflowSignal.fmt(saved)} tokens by Mercury's estimate, net of placeholders; no summary written, nothing moved to memory) and retrying`
+}
+
+function overWindowWords(facts: windowHold.OverWindowFacts, nonInteractive: bool, seat: string): string {
+  const who = `${seat != "" ? `Crewmate "${seat}"` : "This conversation"} (about ${overflowSignal.fmt(facts.tokens)} tokens)`
+  const held = `${seat != "" ? "its" : "the"} model's own ${overflowSignal.fmt(facts.own)}-token ${facts.inputLimit ? "input limit" : "window"}`
+  const next = seat != "" ? " /config changes the window." : nonInteractive ? "" : " /config changes the window; /clear starts fresh."
+  return `${who} no longer fits the ${overflowSignal.fmt(facts.chosen)}-token auto-compact window with room for a reply, and could not be folded to fit, so it carries on under ${held}.${next}`
+}
+
+function tried(why: string, detail: string | null, nonInteractive: bool): string {
+  const byHand = nonInteractive ? "" : " /compact folds the conversation by hand;"
+  switch (why) {
+    case "retry-overflowed":
+      return "the conversation was folded and the request retried once, and it still overflows."
+    case "compaction-off":
+      return "compaction is disabled (MERCURY_COMPACT=0), so nothing could fold."
+    case "breaker":
+      return detail == "rapid-refill" ? autoFold.rapidRefillPauseText(nonInteractive) : autoFold.foldBreakerText(nonInteractive)
+    case "fold-failed": {
+      const plain = plainDetail(detail)
+      if (plain.startsWith(autoFold.FOLD_PAUSED_KEY)) {
+        return plain
+      }
+      if (plain.startsWith(refusals.FOLD_WINDOW_REFUSAL_KEY)) {
+        return `${plain}${byHand}`
+      }
+      return `the fold failed${plain != "" ? ` (${plain})` : ""}. The conversation is kept whole; nothing moved.${byHand}`
+    }
+    case "fold-did-not-land":
+      return `the fold did not bring the conversation under the window; it is kept whole and nothing moved.${byHand}`
+  }
+  return "this message alone is larger than the window \u{2014} shorten or split it."
+}
+
+function overflowRefusalText(signal: overflowSignal.OverflowSignal, why: string, detail: string | null, nonInteractive: bool, s: autoFoldWindow.Seated): string {
+  const who = overflowSignal.overflowWhoClause(signal)
+  const refusedBy = signal.source == "estimate" ? `the request is over the window (${who})` : `the request overflowed the window (${who})`
+  const remedy = nonInteractive ? "Start a fresh run, or pass --model with a larger window." : "/clear starts fresh, or /model picks a model with a larger window."
+  const off = autoFoldWindow.autoFoldDisabledReason(s)
+  const settings = off != "" && why != "compaction-off" ? ` ${autoFoldWindow.foldSettingsText(s)}.` : ""
+  return `${PROMPT_TOO_LONG_ERROR_MESSAGE} \u{2014} ${refusedBy}: ${tried(why, detail, nonInteractive)}${settings} ${remedy}`
+}
+
+function overflowGapFor(signal: overflowSignal.OverflowSignal): int | null {
+  return overflowSignal.overflowGapTokens(signal)
+}

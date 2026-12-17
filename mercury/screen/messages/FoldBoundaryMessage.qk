@@ -1,15 +1,11 @@
 const ROUND_REASONS = [["available-rounds", "all there were"], ["request-budget", "the request budget"], ["no-room", "no room left for a turn"], ["no-complete-tail", "no complete round"], ["disabled", "tail disabled"]]
 
-function formatTokens(n: int): string {
-  return compactCommand.formatTokens(n)
-}
-
 function roundWords(fold: conversation.Fold): string {
   let why = fold.reason
   if (fold.reason == "tail-budget") {
-    why = `${formatTokens(fold.tail)} of ${formatTokens(fold.budget)} tokens`
+    why = `${textFormat.formatTokens(fold.tail)} of ${textFormat.formatTokens(fold.budget)} tokens`
   } else if (fold.reason == "over-budget") {
-    why = `${formatTokens(fold.tail)} tokens, over the ${formatTokens(fold.budget)} tail`
+    why = `${textFormat.formatTokens(fold.tail)} tokens, over the ${textFormat.formatTokens(fold.budget)} tail`
   } else {
     for (const known of ROUND_REASONS) {
       if (known[0] == fold.reason) {
@@ -30,11 +26,11 @@ function foldReceiptWords(fold: conversation.Fold, landing: int): string[] {
   let words = [roundWords(fold), "nothing pruned"]
   if (fold.before > 0) {
     if (landing > 0) {
-      words.push(`${formatTokens(fold.before)} \u{2192} ${formatTokens(landing)} tokens (provider)`)
+      words.push(`${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(landing)} tokens (provider)`)
     } else if (fold.after >= 0) {
-      words.push(`${formatTokens(fold.before)} \u{2192} ${formatTokens(fold.after)} tokens (estimate)`)
+      words.push(`${textFormat.formatTokens(fold.before)} \u{2192} ${textFormat.formatTokens(fold.after)} tokens (estimate)`)
     } else {
-      words.push(`folded ${formatTokens(fold.before)} tokens of history`)
+      words.push(`folded ${textFormat.formatTokens(fold.before)} tokens of history`)
     }
   }
   return words

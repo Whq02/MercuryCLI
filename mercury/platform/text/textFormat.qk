@@ -17,3 +17,29 @@ function formatModelWindow(tokens: int, local: bool): string {
   }
   return `${whole}.${rest < 10 ? "0" : ""}${rest}M`
 }
+
+const COMPACT_UNITS = [1000, 1000000, 1000000000, 1000000000000]
+const COMPACT_SUFFIXES = ["k", "m", "b", "t"]
+
+function formatNumber(n: int): string {
+  const size = n < 0 ? -n : n
+  if (size < 1000) {
+    return `${n}`
+  }
+  let at = 0
+  while (at + 1 < COMPACT_UNITS.length && size >= COMPACT_UNITS[at + 1]) {
+    at += 1
+  }
+  let tenths = (size * 10 + COMPACT_UNITS[at] / 2) / COMPACT_UNITS[at]
+  if (tenths >= 10000 && at + 1 < COMPACT_UNITS.length) {
+    at += 1
+    tenths = (size * 10 + COMPACT_UNITS[at] / 2) / COMPACT_UNITS[at]
+  }
+  return `${n < 0 ? "-" : ""}${tenths / 10}.${tenths % 10}${COMPACT_SUFFIXES[at]}`
+}
+
+function formatTokens(n: int): string {
+  const text = formatNumber(n)
+  const at = text.indexOf(".0")
+  return at < 0 ? text : text.slice(0, at) + text.slice(at + 2)
+}

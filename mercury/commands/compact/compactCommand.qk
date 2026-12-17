@@ -9,11 +9,6 @@ const ERROR_MESSAGE_PROMPT_TOO_LONG = "This conversation could not be compacted:
 const ERROR_MESSAGE_INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
 const SUMMARISER_TURNS = 2
 
-function formatTokens(n: int): string {
-  const text = contextCommand.formatNumber(n)
-  return text.split(".0").join("")
-}
-
 function isRefold(history: dialog.Turn[]): bool {
   if (history.length == 0 || history[0].role != "user") {
     return false
@@ -27,13 +22,13 @@ function isRefold(history: dialog.Turn[]): bool {
 }
 
 function nothingToFoldLine(context: int, history: dialog.Turn[], tail: verbatimTail.Tail | null, budget: int): string {
-  const tokens = formatTokens(context)
+  const tokens = textFormat.formatTokens(context)
   const refold = isRefold(history)
   if (refold) {
     if (tail == null || verbatimTail.workingRounds(history) == 0) {
       return `${NOTHING_TO_FOLD_KEY}the last fold already holds this conversation (${tokens} tokens)`
     }
-    return `${NOTHING_TO_FOLD_YET_KEY}the last fold holds what came before, and the recent turns hold ${formatTokens(tail.estimatedTokens)} of the ${tokens} tokens. A fold keeps up to ${formatTokens(budget)} tokens of the newest turns whole and needs at least two model replies older than those.`
+    return `${NOTHING_TO_FOLD_YET_KEY}the last fold holds what came before, and the recent turns hold ${textFormat.formatTokens(tail.estimatedTokens)} of the ${tokens} tokens. A fold keeps up to ${textFormat.formatTokens(budget)} tokens of the newest turns whole and needs at least two model replies older than those.`
   }
   if (tail != null && tail.keep > 0 && tail.estimatedTokens * 2 >= context) {
     return `${NOTHING_TO_FOLD_YET_KEY}the recent turns are kept whole and hold most of the ${tokens} tokens.`
@@ -91,7 +86,7 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, chec
     facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
   }
   if (pre > 0 && post >= 0) {
-    facts.push(`context ${formatTokens(pre)} \u{2192} ${formatTokens(post)} tokens`)
+    facts.push(`context ${textFormat.formatTokens(pre)} \u{2192} ${textFormat.formatTokens(post)} tokens`)
   }
   if (kept > 0) {
     facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
@@ -169,7 +164,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const landed = fixed + roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: [dialog.text(foldEntries.recap(entries, parts.now == "" ? past.now : parts.now))] }, ...carried])
   const facts: conversation.Fold = { rounds: tail.roundsKept, tail: tail.estimatedTokens, budget: tail.tokenBudget, reason: tail.reason, before: context, after: landed }
   if (failure == "" && landed >= context) {
-    failure = `${NOTHING_TO_FOLD_YET_KEY}a summary would not shrink the ${formatTokens(context)} tokens.`
+    failure = `${NOTHING_TO_FOLD_YET_KEY}a summary would not shrink the ${textFormat.formatTokens(context)} tokens.`
   }
   if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept, facts, from, to)) {
     chat.settled(history, usage, now)

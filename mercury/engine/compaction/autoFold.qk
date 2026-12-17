@@ -1,0 +1,38 @@
+const MAX_CONSECUTIVE_FAILURES = 3
+const RAPID_REFILL_TURN_WINDOW = 2
+const RAPID_REFILL_LIMIT = 3
+const FOLD_PAUSED_KEY = "automatic compaction failed"
+
+type AutoFoldTrackingState = {
+  folded: bool,
+  turnCounter: int,
+  turnId: string,
+  consecutiveFailures: int | null,
+  consecutiveRapidRefills: int | null,
+  rapidRefillPaused: bool
+}
+
+function foldBreakerText(nonInteractive: bool): string {
+  const byHand = nonInteractive ? "The" : "/compact folds the conversation by hand; the"
+  const next = nonInteractive ? "prompt" : "message"
+  return `${FOLD_PAUSED_KEY} ${MAX_CONSECUTIVE_FAILURES} times in a row and is paused for the rest of this run. ${byHand} next ${next} makes a fresh automatic attempt.`
+}
+
+function autoFoldThrashMessage(): string {
+  return `Auto-compaction is looping: the context refilled within ${RAPID_REFILL_TURN_WINDOW - 1} turn of each fold ${RAPID_REFILL_LIMIT} times in a row \u{2014} each turn brings in more than a fold can free, a file read or a tool output larger than the room a fold leaves.`
+}
+
+function rapidRefillPauseText(nonInteractive: bool): string {
+  const remedy = nonInteractive ? "read in smaller pieces, or start a fresh run" : "read in smaller pieces, /compact folds the conversation by hand, and the next message makes a fresh automatic attempt"
+  return `Automatic compaction is paused for the rest of this run; ${remedy}.`
+}
+
+function rapidRefillCount(tracking: AutoFoldTrackingState | null): int {
+  if (tracking == null) {
+    return 0
+  }
+  if (tracking.folded && tracking.turnCounter < RAPID_REFILL_TURN_WINDOW) {
+    return (tracking.consecutiveRapidRefills ?? 0) + 1
+  }
+  return 0
+}
