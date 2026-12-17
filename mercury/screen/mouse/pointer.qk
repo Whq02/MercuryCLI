@@ -61,8 +61,9 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.selection = at == null ? selection.idle() : selection.begun(at, p.clicks == 1 ? "cell" : p.clicks == 2 ? "word" : "line", span(view, m.row, m.column, p.clicks == 2))
     return out
   }
-  if (p.gesture != "" && p.down && (m.action == "release" || (m.action == "move" && m.button == "left"))) {
-    const released = m.action == "release"
+  const lost = m.action == "move" && m.button == "none" && p.down
+  const released = m.action == "release" || lost
+  if (p.gesture != "" && p.down && (released || (m.action == "move" && m.button == "left"))) {
     out.gesture = local(zones, p.gesture, released ? "release" : "drag", m.row, m.column, p.clicks)
     if (released) {
       p.gesture = ""
@@ -71,23 +72,23 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     }
     return out
   }
-  if (m.action == "move") {
+  if (m.action == "move" && !lost) {
     const at = pane.point(view, m.row, m.column)
     if (m.button == "left" && p.down && p.selection.dragging && at != null) {
       p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
     }
     return out
   }
-  if (m.action == "release" && p.down) {
+  if (released && p.down) {
     p.down = false
     const at = pane.point(view, m.row, m.column)
-    if (p.selection.dragging && at != null) {
+    if (p.selection.dragging && at != null && !lost) {
       p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
     }
     if (selection.slop(p.selection)) {
       p.selection = selection.idle()
-      out.action = p.hover == p.pressed ? p.hover : ""
-      out.tapped = p.hover == "" && p.pressed == ""
+      out.action = !lost && p.hover == p.pressed ? p.hover : ""
+      out.tapped = !lost && p.hover == "" && p.pressed == ""
     } else {
       p.selection.dragging = false
       out.copy = true
