@@ -131,6 +131,9 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     const payload = ilist.temp(p)
     ilist.here(p, p.handler)
     ilist.save(p, payload)
+    ilist.heap(p)
+    ilist.call(p, "rt_screen.cooked", 1)
+    ilist.drop(p)
     dispatch(t, p, failures, payload, true)
   }
   return p
