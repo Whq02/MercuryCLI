@@ -1660,6 +1660,12 @@ function press(mut s: Screen, bytes: string, now: int) {
       s.backgrounding = true
       continue
     }
+    if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && s.lines.length > 0 && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
+      const line = s.lines[s.lines.length - 1]
+      s.lines = s.lines.slice(0, s.lines.length - 1)
+      s.state.composer = useComposerHistory.recallQueuedSend(s.state.composer, line)
+      continue
+    }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {

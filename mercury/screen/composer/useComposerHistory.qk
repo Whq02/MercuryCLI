@@ -2,3 +2,10 @@ function recallWidth(columns: int, isCompact: bool): int {
   const inputWidth = isCompact ? columns : columns - 3
   return max(1, inputWidth - 1)
 }
+
+function recallQueuedSend(c: composer.Composer, line: useComposerSubmit.Line): composer.Composer {
+  const mode = inputModes.getModeFromInput(line.text)
+  const value = mode == "bash" ? inputModes.getValueFromInput(line.text) : line.text
+  const next = c.input.text.length > 0 ? value + c.input.text : value
+  return { ...c, mode, pastedContents: line.pastedContents, input: { ...c.input, text: next, at: next.length, goal: -1 } }
+}
