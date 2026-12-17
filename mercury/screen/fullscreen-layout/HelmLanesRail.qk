@@ -106,11 +106,13 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
   const phone = catch phoneGlance.readPhoneGlance()
   let glance: helmLanesModelTypes.GlanceReads | null = null
   if (merged) {
+    const usage = HelmVitalsRail.sourceUsage(state)
+    const pricing = usage.spend.pricing
     glance = {
       sessionModel: state.model,
-      usage: HelmVitalsRail.sourceUsage(state),
-      focusedSpendUSD: 0.0,
-      focusedUnpriced: 0,
+      usage,
+      focusedSpendUSD: usage.spend.costUSD,
+      focusedUnpriced: pricing == null ? 0 : pricing.unpricedTurns,
       ctx: contextUsageLive.getLiveContextUsage(state.history, state.model),
       chip: HelmVitalsRail.certSnapshot().data,
       nowMs: state.now

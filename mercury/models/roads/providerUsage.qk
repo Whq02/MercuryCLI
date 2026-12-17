@@ -60,6 +60,16 @@ type ActiveSourceUsage = {
 
 const NO_ACCOUNT_WORDS = "no account"
 
+const API_KEY_USAGE_ABSENCE_NOTE = "no usage endpoint is read for an API key on this lane \u{2014} the provider console is the view"
+
+const EXTRA_USAGE_NOT_READ_WORDS = "not read yet \u{2014} /usage samples the usage endpoint"
+
+const CREDITS_UNREPORTED_WORDS = "not reported by the provider"
+
+const CARRY_UNSTATED_WORDS = "the provider states nothing about what carries requests past the window"
+
+const CARRY_UNSTATED_COMPACT = "past window: not stated"
+
 function noSpend(): ProviderSessionSpend {
   return { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 }
 }
@@ -70,6 +80,58 @@ function absent(provider: string): ActiveSourceUsage {
   }
   const title = routeLaw.providerDisplayName(provider)
   return { provider, sourceKind: "none", label: `${title} usage`, identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: `not connected \u{2014} /logins connects ${title}` }
+}
+
+door function keyed(account: string): bool uses secrets {
+  try {
+    const name = modelaccess.variable(account)
+    return (name != null && secrets.env(name) != null) || secrets.get(account) != null
+  } catch {
+    return false
+  }
+}
+
+door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
+  const target = route.pick(model)
+  if (target == null) {
+    return absent("unrecognised")
+  }
+  const provider = target.family
+  const title = routeLaw.providerDisplayName(provider)
+  if (provider == "anthropic" && oauthLifecycle.subscribed()) {
+    return {
+      provider,
+      sourceKind: "subscription-oauth",
+      label: "Anthropic usage",
+      identity: "Claude subscription",
+      shape: "subscription-windows",
+      windows: [],
+      pools: [],
+      credits: { state: "unreported", reason: EXTRA_USAGE_NOT_READ_WORDS, compact: "not read yet" },
+      carry: { state: "unstated", display: `extra usage ${EXTRA_USAGE_NOT_READ_WORDS}`, compact: "extra usage not read yet" },
+      spend: noSpend(),
+      absence: usageFreshness.NO_USAGE_READ_WORDS
+    }
+  }
+  const account = route.account(target)
+  if (account == null || !keyed(account)) {
+    return absent(provider)
+  }
+  return {
+    provider,
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: `${title} API key`,
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: provider == "anthropic"
+      ? { state: "unreported", reason: "Anthropic publishes no balance for an API key \u{2014} the Claude Console billing page shows it", compact: "console only" }
+      : { state: "unreported", reason: CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    carry: { state: "unstated", display: CARRY_UNSTATED_WORDS, compact: CARRY_UNSTATED_COMPACT },
+    spend: noSpend(),
+    absence: API_KEY_USAGE_ABSENCE_NOTE
+  }
 }
 
 function windowFacts(w: UsageWindowView): usageFreshness.UsageFreshnessFacts {

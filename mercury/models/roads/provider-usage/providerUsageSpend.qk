@@ -1,0 +1,14 @@
+function spendForRoute(history: dialog.Turn[]): providerUsage.ProviderSessionSpend {
+  let input = 0
+  let output = 0
+  let turns = 0
+  for (const turn of history) {
+    const usage = messageContextFill.getTokenUsage(turn)
+    if (usage != null) {
+      input += usage.input
+      output += max(0, usage.output)
+      turns += 1
+    }
+  }
+  return { inputTokens: input, outputTokens: output, costUSD: 0.0, models: turns > 0 ? 1 : 0, pricing: { estimatedModels: 0, unpricedModels: turns > 0 ? 1 : 0, unpricedTurns: turns } }
+}
