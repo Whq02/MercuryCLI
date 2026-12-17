@@ -2,7 +2,114 @@ const READ = "@const:"
 
 function table(t: schema.Tree, value: int): bool {
   const kind = t.nodes[value].tag
-  return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.ARROW
+  return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.ARROW || kind == tag.CALL
+}
+
+function named(t: schema.Tree, b: schema.Table, unit: int, id: int): int {
+  const kind = t.nodes[id].tag
+  const file = kind == tag.NAME ? unit : kind == tag.MEMBER && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME ? bindings.meant(t, t.nodes[id].kids[0]) : -1
+  if (file < 0) {
+    return -1
+  }
+  const decl = b.globals.get(file * bindings.SPAN + ast.key(t, id))
+  return decl == null ? -1 : decl
+}
+
+function callable(t: schema.Tree, decl: int): bool {
+  return t.nodes[decl].tag == tag.FN || t.nodes[decl].tag == tag.GENERIC && t.nodes[t.nodes[decl].kids[0]].tag == tag.FN
+}
+
+function reaching(t: schema.Tree, named: int): string {
+  if (!callable(t, named)) {
+    return "is no function"
+  }
+  const decl = t.nodes[named].tag == tag.GENERIC ? t.nodes[named].kids[0] : named
+  const doors = t.nodes[t.nodes[decl].kids[2]].kids
+  if (ast.isDoor(t, decl) || doors.length > 0) {
+    return doors.length > 0 ? `uses ${t.nodes[doors[0]].text}` : "is a door function"
+  }
+  return ""
+}
+
+function failing(t: schema.Tree, b: schema.Table, id: int, mut found: int[]) {
+  const fn = t.nodes[id].tag == tag.CALL ? t.nodes[id].ref : -1
+  if (fn >= 0 && t.nodes[fn].tag == tag.FN) {
+    for (const failed of ast.tail(t, fn, 4)) {
+      const decl = b.symbols.get(t.types[t.nodes[failed].ty])
+      if (decl != null && found.indexOf(decl) < 0) {
+        found.push(decl)
+      }
+    }
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && t.nodes[id].tag != tag.ARROW) {
+      failing(t, b, kid, found)
+    }
+  }
+}
+
+function refusal(t: schema.Tree, b: schema.Table, unit: int, wrong: int): string {
+  const shape = "a top-level const is a literal, another top-level const, or a call of a named function that uses no door"
+  if (t.nodes[wrong].tag != tag.CALL) {
+    return `write a literal, a top-level const or a call of a named function here: ${shape}`
+  }
+  const callee = named(t, b, unit, t.nodes[wrong].kids[0])
+  if (callee < 0) {
+    return `call a named function here, as in const WORD = words.read("a b"): ${shape}`
+  }
+  return `call a function that uses no door here: ${t.nodes[callee].text} ${reaching(t, callee)}`
+}
+
+function ordered(mut t: schema.Tree, mut b: schema.Table): int[] {
+  let state: Map<int, int> = new Map()
+  for (const id of b.initializers) {
+    state.set(id, 0)
+  }
+  let out: int[] = []
+  for (const id of b.initializers) {
+    settle(t, b, state, out, id)
+  }
+  return out
+}
+
+function pending(state: Map<int, int>, id: int): bool {
+  const known = state.get(id)
+  if (known == null) {
+    return false
+  }
+  return known == 1
+}
+
+function settle(mut t: schema.Tree, mut b: schema.Table, mut state: Map<int, int>, mut out: int[], id: int) {
+  const known = state.get(id)
+  if (known == null) {
+    return
+  }
+  if (known != 0) {
+    return
+  }
+  state.set(id, 1)
+  if (t.nodes[id].tag == tag.GLOBAL) {
+    const unit = syntax.unit(t, t.nodes[id].tok)
+    let nodes = [t.nodes[id].kids[1]]
+    for (let k = 0; k < nodes.length; k += 1) {
+      const node = nodes[k]
+      const decl = named(t, b, unit, node)
+      if (decl >= 0 && pending(state, decl)) {
+        diag.reject(t, b, node, `give ${t.nodes[id].text} a value that does not name ${t.nodes[decl].text}: ${t.nodes[decl].text} is made from ${t.nodes[id].text}`)
+      } else if (decl >= 0 && t.nodes[decl].tag == tag.GLOBAL) {
+        settle(t, b, state, out, decl)
+      } else if (decl < 0 && t.nodes[node].tag != tag.ARROW) {
+        for (const kid of t.nodes[node].kids) {
+          if (kid >= 0) {
+            nodes.push(kid)
+          }
+        }
+      }
+    }
+  }
+  state.set(id, 2)
+  out.push(id)
 }
 
 function number(mut t: schema.Tree, b: schema.Table) {
@@ -15,13 +122,69 @@ function number(mut t: schema.Tree, b: schema.Table) {
   }
 }
 
+function computed(t: schema.Tree, id: int): bool {
+  const kind = t.nodes[id].tag
+  if (kind == tag.CALL || kind == tag.ARROW) {
+    return kind == tag.CALL
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && computed(t, kid)) {
+      return true
+    }
+  }
+  return false
+}
+
+function verify(mut t: schema.Tree, mut b: schema.Table) {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.GLOBAL && computed(t, t.nodes[root].kids[1])) {
+      circular(t, b, root)
+    }
+  }
+}
+
+function circular(mut t: schema.Tree, mut b: schema.Table, root: int) {
+  let seen: Map<int, bool> = new Map()
+  let nodes = [t.nodes[root].kids[1]]
+  for (let k = 0; k < nodes.length; k += 1) {
+    const node = nodes[k]
+    const kind = t.nodes[node].tag
+    const ref = kind == tag.NAME || kind == tag.MEMBER || kind == tag.CALL || kind == tag.FOR_OF ? t.nodes[node].ref : -1
+    if (ref == root) {
+      diag.reject(t, b, t.nodes[root].kids[1], `compute ${t.nodes[root].text} without reading ${t.nodes[root].text}: what this calls reads it while it is being made`)
+      return
+    }
+    if (ref >= 0 && !seen.has(ref)) {
+      seen.set(ref, true)
+      const made = t.nodes[ref].tag == tag.FN ? t.nodes[ref].kids[3] : t.nodes[ref].tag == tag.GLOBAL ? t.nodes[ref].kids[1] : -1
+      if (made >= 0) {
+        nodes.push(made)
+      }
+    }
+    for (const kid of t.nodes[node].kids) {
+      if (kid >= 0) {
+        nodes.push(kid)
+      }
+    }
+  }
+}
+
 function read(t: schema.Tree, mut p: schema.Piece, decl: int): bool {
   const at = ast.home(t, decl)
   if (at < 0) {
     return false
   }
   ilist.call(p, READ + String(at), 0)
+  if (boxed(t, decl)) {
+    ilist.number(p, 0)
+    ilist.call(p, "rt_list.get", 2)
+  }
   return true
+}
+
+function boxed(t: schema.Tree, decl: int): bool {
+  const ty = t.nodes[decl].ty
+  return typekey.scalar(ty) || ty == typekey.NONE || typekey.absent(t, ty)
 }
 
 function pieces(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
@@ -39,6 +202,11 @@ function pieces(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) 
 function reader(t: schema.Tree, b: schema.Table, decl: int, count: int): schema.Piece {
   const at = ast.home(t, decl)
   let p = lower.piece(READ + String(at), 0, 0)
+  let raised: int[] = []
+  failing(t, b, t.nodes[decl].kids[1], raised)
+  if (raised.length > 0) {
+    p.handler = ilist.label(p)
+  }
   const build = ilist.label(p)
   ilist.heap(p)
   ilist.fetch(p, layout.CONSTS)
@@ -55,8 +223,39 @@ function reader(t: schema.Tree, b: schema.Table, decl: int, count: int): schema.
   ilist.call(p, "rt_arena.pause", 1)
   ilist.number(p, at)
   ilist.number(p, count)
-  emitexpr.value(t, b, p, t.nodes[decl].kids[1])
+  if (boxed(t, decl)) {
+    const held = typekey.heap(t.nodes[decl].ty)
+    ilist.heap(p)
+    ilist.number(p, held ? 1 : 0)
+    ilist.number(p, 1)
+    ilist.call(p, "rt_list.make", 3)
+    holds.made(p)
+    ilist.dup(p)
+    ilist.number(p, layout.ITEMS)
+    ilist.binary(p, "+")
+    emitexpr.value(t, b, p, t.nodes[decl].kids[1])
+    if (held) {
+      holds.keep(t, p, t.nodes[decl].kids[1])
+    }
+    ilist.put(p)
+    ilist.dup(p)
+    ilist.number(p, layout.LENGTH)
+    ilist.binary(p, "+")
+    ilist.number(p, 1)
+    ilist.put(p)
+  } else {
+    emitexpr.value(t, b, p, t.nodes[decl].kids[1])
+  }
   ilist.call(p, "rt_constants.keep", 5)
   ilist.finish(p)
+  if (raised.length > 0) {
+    const payload = ilist.temp(p)
+    ilist.here(p, p.handler)
+    ilist.save(p, payload)
+    ilist.heap(p)
+    ilist.call(p, "rt_screen.cooked", 1)
+    ilist.drop(p)
+    lower.dispatch(t, p, raised, payload, true, true)
+  }
   return p
 }

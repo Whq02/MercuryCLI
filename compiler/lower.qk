@@ -136,7 +136,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     ilist.heap(p)
     ilist.call(p, "rt_screen.cooked", 1)
     ilist.drop(p)
-    dispatch(t, p, failures, payload, true)
+    dispatch(t, p, failures, payload, true, false)
   }
   return p
 }
@@ -247,7 +247,7 @@ function adapt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, params: int
   ilist.here(p, ready)
 }
 
-function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, top: bool) {
+function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, top: bool, leaves: bool) {
   let arms: int[] = []
   let owners: int[] = []
   for (const decl of decls) {
@@ -266,7 +266,7 @@ function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, 
       ilist.binary(p, "==")
       ilist.zero(p, next)
     }
-    record(t, p, arms[k], owners[k], slot, top)
+    record(t, p, arms[k], owners[k], slot, top, leaves)
     if (next >= 0) {
       ilist.here(p, next)
     }
@@ -277,7 +277,7 @@ function dispatch(t: schema.Tree, mut p: schema.Piece, decls: int[], slot: int, 
   }
 }
 
-function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool) {
+function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: int, top: bool, leaves: bool) {
   const fields = t.nodes[arm].kids
   const made = !top && fields.length > 0 && t.nodes[fields[0]].tok == t.nodes[arm].tok
   const pair = made && t.nodes[fields[0]].text == "0"
@@ -310,6 +310,9 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
     ilist.call(p, "rt_door.call", 4)
     ilist.drop(p)
     ilist.number(p, 1)
+  }
+  if (leaves) {
+    ilist.call(p, "rt_os.leave", 1)
   }
   ilist.finish(p)
 }
@@ -386,7 +389,7 @@ function shown(t: schema.Tree, b: schema.Table, ty: int): schema.Piece {
     ilist.data(p, "null")
     ilist.finish(p)
   } else if (shape == typekey.NAMED) {
-    dispatch(t, p, tagged.decls(t, b, t.types[ty]), 0, false)
+    dispatch(t, p, tagged.decls(t, b, t.types[ty]), 0, false, false)
   } else if (shape == typekey.STRING) {
     ilist.load(p, 0)
     show(t, p, shape)

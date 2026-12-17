@@ -10,6 +10,23 @@ function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
   b.needed = []
 }
 
+function excuse(t: schema.Tree, mut b: schema.Table, start: int) {
+  let kept = b.needed.slice(0, start)
+  let i = start
+  while (i < b.needed.length) {
+    const id = b.needed[i]
+    const kind = t.nodes[id].tag
+    const size = kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch" ? 2 + b.needed[i + 1] : 1
+    if (kind != tag.CALL) {
+      for (let k = i; k < i + size; k += 1) {
+        kept.push(b.needed[k])
+      }
+    }
+    i += size
+  }
+  b.needed = kept
+}
+
 function publish(mut t: schema.Tree, mut b: schema.Table) {
   if (b.effectError != "") {
     b.error = b.effectError

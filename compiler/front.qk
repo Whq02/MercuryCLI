@@ -136,6 +136,7 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   }
   if (b.error == "") {
     arenas.verify(tree, b)
+    constants.verify(tree, b)
     times.mark(timing, "check")
   }
   if (b.error == "") {
@@ -173,7 +174,7 @@ function doors(t: schema.Tree, b: schema.Table): string[] {
 
 function leads(t: schema.Tree): bool {
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root)) {
+    if (t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root) || t.nodes[root].tag == tag.GLOBAL && constants.computed(t, t.nodes[root].kids[1])) {
       return true
     }
   }

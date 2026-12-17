@@ -110,7 +110,7 @@ function finish(t: schema.Tree, b: schema.Table, mut p: schema.Piece) {
       ilist.shape(p, arm)
       ilist.binary(p, "==")
       ilist.zero(p, next)
-      lower.record(t, p, arm, decl, lost, true)
+      lower.record(t, p, arm, decl, lost, true, false)
       ilist.here(p, next)
     }
   }

@@ -1,19 +1,24 @@
 function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
   typekey.settle(t, b)
   let memories = 0
-  for (const id of b.initializers) {
+  for (const id of constants.ordered(t, b)) {
     if (b.error != "") {
       return
     }
     const kids = t.nodes[id].kids
-    const wrong = literal(t, b, syntax.unit(t, t.nodes[id].tok), kids[1])
+    const unit = syntax.unit(t, t.nodes[id].tok)
     const fixed = t.nodes[id].tag == tag.GLOBAL
+    const wrong = literal(t, b, unit, kids[1], fixed)
     if (wrong >= 0) {
-      diag.reject(t, b, wrong, fixed ? "write a literal here: a top-level const holds only literals" : "write a literal here: a top-level let starts as a literal")
+      diag.reject(t, b, wrong, fixed ? constants.refusal(t, b, unit, wrong) : "write a literal here: a top-level let starts as a literal")
       return
     }
-    let s = scopes.empty(t, id, syntax.unit(t, t.nodes[id].tok))
+    let s = scopes.empty(t, id, unit)
+    const needed = b.needed.length
     statements.declare(t, b, s, id, 0)
+    if (fixed) {
+      needs.excuse(t, b, needed)
+    }
     if (!fixed) {
       ast.locate(t, id, memories)
       memories += 1
@@ -66,34 +71,31 @@ function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) 
   ilist.number(p, 0)
 }
 
-function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int): int {
+function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed: bool): int {
   if (t.nodes[id].tag == tag.NAME && t.nodes[id].text == "undefined") {
     t.nodes[id].tag = tag.NONE_LIT
   }
   const kind = t.nodes[id].tag
-  if (kind == tag.ARROW || callable(t, b, unit, id)) {
+  const decl = constants.named(t, b, unit, id)
+  if (kind == tag.ARROW || decl >= 0 && (constants.callable(t, decl) || fixed && t.nodes[decl].tag == tag.GLOBAL)) {
     return -1
   }
-  if ((kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
+  if (fixed && kind == tag.CALL) {
+    const callee = constants.named(t, b, unit, t.nodes[id].kids[0])
+    if (callee < 0 || constants.reaching(t, callee) != "") {
+      return id
+    }
+  } else if ((kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
     return id
   }
-  for (const kid of t.nodes[id].kids) {
-    const wrong = literal(t, b, unit, kid)
+  const kids = t.nodes[id].kids
+  for (let k = kind == tag.CALL ? 1 : 0; k < kids.length; k += 1) {
+    const wrong = literal(t, b, unit, kids[k], fixed)
     if (wrong >= 0) {
       return wrong
     }
   }
   return -1
-}
-
-function callable(t: schema.Tree, b: schema.Table, unit: int, id: int): bool {
-  const kind = t.nodes[id].tag
-  const file = kind == tag.NAME ? unit : kind == tag.MEMBER && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME ? bindings.meant(t, t.nodes[id].kids[0]) : -1
-  if (file < 0) {
-    return false
-  }
-  const decl = b.globals.get(file * bindings.SPAN + ast.key(t, id))
-  return decl != null && (t.nodes[decl].tag == tag.FN || t.nodes[decl].tag == tag.GENERIC && t.nodes[t.nodes[decl].kids[0]].tag == tag.FN)
 }
 
 function isMain(t: schema.Tree, id: int): bool {
