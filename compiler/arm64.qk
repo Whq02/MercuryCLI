@@ -101,6 +101,7 @@ function entry(mut a: schema.Code, program: schema.Program, target: schema.Targe
   }
   call(a, "rt_heap.begin")
   word(a, 0xaa0003fc)
+  if (target.system == "windows") { call(a, "rt_os.begin") }
   const arguments = reachable.arguments(program)
   if (arguments) {
     word(a, 0xaa1303e1)

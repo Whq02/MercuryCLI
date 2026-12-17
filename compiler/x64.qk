@@ -23,6 +23,10 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   if (target.slots > 0) { lazy(a, target) }
   x64call.direct(a, "rt_heap.begin")
   out(a, 0x1c78949)
+  if (target.system == "windows") {
+    out(a, 0x150)
+    x64call.direct(a, "rt_os.begin")
+  }
   const arguments = reachable.arguments(program)
   if (arguments) {
     out(a, 0x150)

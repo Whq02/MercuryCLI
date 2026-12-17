@@ -28,7 +28,9 @@ const READ_CONSOLE = 83
 const PEEK_CONSOLE_INPUT = 84
 const READ_CONSOLE_INPUT = 90
 const WRITE_CONSOLE = 93
+const GET_STARTUP_INFO = 121
 const SCRATCH = 8192
+const GUARDIAN = 0x2164726175677371
 const CREATE_WIDE_FILE = 54
 const CREATE_DIRECTORY = 55
 const GET_FILE_ATTRIBUTES = 56
@@ -970,12 +972,16 @@ function low(h: int): int {
 }
 
 function shield(h: int): int {
+  return closed(h, 0x101001)
+}
+
+function closed(h: int, rights: int): int {
   const guard = rt_heap.alloc(h, 72)
   store(guard, 0x90040001)
   store(guard + 8, 0)
   store(guard + 16, 0x30000200000014)
   store(guard + 24, 0x14000000000002)
-  store(guard + 32, 0x10100101001)
+  store(guard + 32, 0x10100000000 | rights)
   store(guard + 40, 0x403000000)
   store(guard + 48, 0x1fffff00140000)
   store(guard + 56, 0x500000000000101)
@@ -1192,11 +1198,73 @@ function window(h: int): int {
 }
 
 function guard(h: int, saved: int, leave: int): int {
-  return 0
+  const size = load(leave + layout.LENGTH) < 0xff00 ? load(leave + layout.LENGTH) : 0xff00
+  const told = rt_heap.alloc(h, size + 32)
+  store(told, GUARDIAN)
+  store(told + 8, load(saved) & 0xffffffff)
+  store(told + 16, load(saved + 8))
+  store(told + 24, size)
+  rt_bytes.copy(told + 32, leave + layout.TEXT, size)
+  const app = rt_heap.alloc(h, 65536)
+  const length = syscall(MODULE_PATH, 0, app, 32768, 0, 0, 0) & 0xffffffff
+  const cell = rt_heap.alloc(h, 144)
+  for (let at = 0; at < 144; at += 8) {
+    store(cell + at, 0)
+  }
+  if (length == 0 || length >= 32768 || (syscall(CREATE_PIPE, cell, cell + 8, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    return 0
+  }
+  store(cell + 16, 104)
+  store(cell + 72, 0x100 << 32)
+  store(cell + 80, size + 32 << 16)
+  store(cell + 88, told)
+  store(cell + 96, load(cell))
+  const made = (syscall(SET_HANDLE_INFORMATION, load(cell), 1, 1, 0, 0, 0) & 0xffffffff) != 0 && (syscall(CREATE_PROCESS, app, 0, 0, 0, 1, 0, 0, 0, cell + 16, cell + 120) & 0xffffffff) != 0
+  close(load(cell))
+  if (!made) {
+    close(load(cell + 8))
+    return 0
+  }
+  close(load(cell + 120))
+  close(load(cell + 128))
+  return load(cell + 8)
 }
 
 function unguard(h: int, held: int): int {
-  return 0
+  if (held == 0) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 8)
+  write(held, cell, 1)
+  return close(held)
+}
+
+function begin(h: int): int {
+  const info = rt_heap.alloc(h, 104)
+  syscall(GET_STARTUP_INFO, info, 0, 0, 0, 0, 0)
+  const told = load(info + 72)
+  if ((load(info + 64) >> 16 & 0xffff) >= 32 && told != 0 && load(told) == GUARDIAN) {
+    guardian(h, told)
+  }
+  return h
+}
+
+function guardian(h: int, told: int) {
+  closed(h, 0x101000)
+  const cell = rt_heap.alloc(h, 8)
+  if (read(0, cell, 1) <= 0) {
+    const out = syscall(CREATE_WIDE_FILE, widen(h, literal("CONOUT$") + layout.TEXT), 0xc0000000, 3, 0, 3, 0, 0)
+    let sent = 0
+    while (sent < load(told + 24)) {
+      const wrote = shown(out, console(h), told + 32 + sent, load(told + 24) - sent)
+      sent = wrote <= 0 ? load(told + 24) : sent + wrote
+    }
+    if (load(told + 16) != 0) {
+      syscall(SET_CONSOLE_MODE, out, load(told + 16) & 0xffffffff, 0, 0, 0, 0)
+    }
+    syscall(SET_CONSOLE_MODE, syscall(CREATE_WIDE_FILE, widen(h, literal("CONIN$") + layout.TEXT), 0xc0000000, 3, 0, 3, 0, 0), load(told + 8), 0, 0, 0, 0)
+  }
+  syscall(EXIT_PROCESS, 0, 0, 0, 0, 0, 0)
 }
 
 function arrived(h: int, cell: int, fd: int, ms: int): int {

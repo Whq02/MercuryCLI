@@ -9,6 +9,9 @@ function program(mut t: schema.Tree, b: schema.Table, lowered: schema.Program): 
     w.doors.push(number(w, name, false))
   }
   number(w, "rt_heap.begin", true)
+  if (t.target.system == "windows") {
+    number(w, "rt_os.begin", true)
+  }
   if (arguments(lowered)) {
     number(w, "rt_os.args", true)
   }
