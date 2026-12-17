@@ -283,7 +283,7 @@ function remote(s: Server, path: string): string {
   }
   let uri = path.startsWith("/") ? "file://" : "file:///"
   for (const c of path.bytes()) {
-    const safe = c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 47 || c == 45 || c == 46 || c == 95 || c == 126
+    const safe = c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 47 || c == 45 || c == 46 || c == 58 || c == 95 || c == 126
     uri += safe ? fromCharCode(c) : c == 92 ? "/" : `%${"0123456789ABCDEF"[c >> 4]}${"0123456789ABCDEF"[c & 15]}`
   }
   return uri
