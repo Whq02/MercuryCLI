@@ -13,7 +13,7 @@ function mnemeProjectKeyFor(root: string): string | null uses files, shell {
   }
   const style = gitRoot.style()
   const projects = paths.join(style, base, "projects")
-  const identity = projectStoreIdentity.projectDirectoryIdentity(root, "memory")
+  const identity = projectStoreIdentity.projectDirectoryIdentity(root, foldMemoryRoot)
   const uncapped = tasks.sanitizePathComponent(identity.canonical)
   const capped = sessionStoragePortable.capSanitizedName(uncapped, identity.canonical)
   const candidate = capped != uncapped && gitRoot.kindOf(projects, capped) == "" && gitRoot.kindOf(projects, uncapped) != "" ? uncapped : capped

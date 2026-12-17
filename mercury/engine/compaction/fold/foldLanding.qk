@@ -20,7 +20,7 @@ function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.N
   const room = n.landing == null ? n.ceiling : n.landing
   const widest = landed
   while (room != null && choice.foldTarget == null && landed.truePostFoldTokenCount >= room && landed.rounds > max(1, splitRounds)) {
-    const narrower = verbatimTail.computeVerbatimRecentTail(history, { tokenBudget: n.tokenBudget, maxRounds: landed.rounds - 1, ask: n.ask, fit: null })
+    const narrower = n.selectTail({ maxRounds: landed.rounds - 1 })
     if (narrower == null) {
       break
     }

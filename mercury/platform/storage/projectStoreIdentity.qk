@@ -12,15 +12,9 @@ function resolveDirectoryIdentity(dir: string): StoreDirectoryIdentity uses file
   }
 }
 
-type StoreFold = "memory" | "project"
-
-function folded(rule: StoreFold, dir: string): string uses files {
-  return rule == "memory" ? mnemePaths.foldMemoryRoot(dir) : sessionStoragePortable.foldProjectConfigHomeTail(dir)
-}
-
-function projectDirectoryIdentity(dir: string, fold: StoreFold): StoreDirectoryIdentity uses files {
-  const first = resolveDirectoryIdentity(folded(fold, dir))
-  const canonical = folded(fold, first.canonical)
+function projectDirectoryIdentity(dir: string, fold: (dir: string) => string uses files): StoreDirectoryIdentity uses files {
+  const first = resolveDirectoryIdentity(fold(dir))
+  const canonical = fold(first.canonical)
   return canonical == first.canonical ? first : resolveDirectoryIdentity(canonical)
 }
 

@@ -1,21 +1,27 @@
-type Cleanup = "cache-clock"
+type Cleanup = () => void uses files, clock, random
 
-let cleanupFunctions: Cleanup[] = []
+let cleanupFunctions: Map<int, Cleanup> = new Map()
+let registrations = 0
 
-door function registerCleanup(fn: Cleanup) {
-  if (!cleanupFunctions.includes(fn)) {
-    cleanupFunctions.push(fn)
+door function registerCleanup(fn: Cleanup): () => void {
+  registrations += 1
+  const id = registrations
+  cleanupFunctions.set(id, fn)
+  return () => {
+    unregister(id)
   }
 }
 
+door function unregister(id: int) {
+  cleanupFunctions.delete(id)
+}
+
 door function registered(): Cleanup[] {
-  return cleanupFunctions
+  return cleanupFunctions.values()
 }
 
 function runCleanupFunctions() uses files, clock, random {
   for (const fn of registered()) {
-    if (fn == "cache-clock") {
-      cacheClock.flushCacheClockNow()
-    }
+    fn()
   }
 }

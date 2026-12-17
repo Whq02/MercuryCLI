@@ -62,6 +62,19 @@ function turnsListed(asked: conversation.Asked[], from: int, zone: localtime.Zon
   return lines
 }
 
+type FitsParams = { messages: dialog.Turn[], turnAsk: verbatimTail.Ask | null, count: (rows: dialog.Turn[]) => int }
+
+function makeFitsUnder(params: FitsParams): foldTail.FitsUnder {
+  const { messages, turnAsk, count } = params
+  return (limit, resultsFolded, base) => keep => {
+    if (limit == null) {
+      return true
+    }
+    const candidateTail = resultsFolded ? verbatimTail.allFolded(keep) : keep
+    return base + verbatimTail.askTokens(turnAsk, messages.length - keep.length) + count(candidateTail) < limit
+  }
+}
+
 function recapTurn(entries: foldEntries.Entry[], now: string, closes: string, ask: dialog.Part[], at: int | null): dialog.Turn {
   return { role: "user", parts: [dialog.text(foldEntries.recap(entries, now, closes)), ...ask], at }
 }
@@ -121,7 +134,9 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const keepTail = verbatimTail.isMercuryFoldKeepTailEnabled()
   const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
   const start = firstWorking(history)
-  const provisional = keepTail ? verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: null, ask, fit: null }) : null
+  const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, count: verbatimTail.verbatimTailTokens })
+  const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: opts.maxRounds, fits: opts.fits, ask })
+  const provisional = keepTail ? selectTail({}) : null
   const provisionalCut = history.length - (provisional == null ? 0 : provisional.keep)
   const listedFrom = provisionalCut > start ? history[start].at ?? 0 : 0
   const promptText = prompts.foldPrompt(input.instructions, turnsListed(input.asked, listedFrom, input.zone))
@@ -135,7 +150,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     promptText,
     overflow: overflow != null,
     preFoldTokenCount,
-    tail: { keepTail, tokenBudget, ask, base: priorBase, landing, ceiling, wall },
+    tail: { keepTail, tokenBudget, ask, selectTail, fitsUnder, base: priorBase, landing, ceiling, wall },
     instructed
   })
   let answer = summarised.rawSummary
@@ -160,8 +175,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null)
   const sample = entryPage.stampLocal(input.zone, clock.now())
   const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry }], now, closes, [], null)])
-  const wants: foldTail.Needs = { keepTail, tokenBudget, ask, base, landing, ceiling, wall }
-  const choice = foldTail.chooseFoldTail(history, wants) catch (e: foldLimits.Failed) {
+  const wants: foldTail.Needs = { keepTail, tokenBudget, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
+  const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
   }
   const landed = foldLanding.landFold(history, choice, wants, meter.before, summarised.splitRounds)

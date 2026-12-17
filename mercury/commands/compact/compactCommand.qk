@@ -42,10 +42,13 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const meter = foldMeasure.createFoldMeter(history, [], fixed)
   const ceiling = autoFoldWindow.getAutoFoldThreshold(seated)
   const refold = projection.isRefold(history)
+  const tokenBudget = autoFoldWindow.getFoldTailTokenBudget(seated, null)
   const projected = projection.projectManualFold(history, meter, past.entries, past.now, {
     keepTail: verbatimTail.isMercuryFoldKeepTailEnabled(),
-    tokenBudget: autoFoldWindow.getFoldTailTokenBudget(seated, null),
+    tokenBudget,
     ask: null,
+    selectTail: opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: opts.maxRounds, fits: opts.fits }),
+    fitsUnder: foldConversation.makeFitsUnder({ messages: history, turnAsk: null, count: verbatimTail.verbatimTailTokens }),
     base: 0,
     landing: verbatimTail.foldLandingCeiling(ceiling, history, autoFoldWindow.getTurnReserveTokens(seated)),
     ceiling,

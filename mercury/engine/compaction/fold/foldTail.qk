@@ -1,11 +1,31 @@
 type Choice = { tail: verbatimTail.Tail | null, foldTarget: int | null }
 
-type Needs = { keepTail: bool, tokenBudget: int, ask: verbatimTail.Ask | null, base: int, landing: int | null, ceiling: int | null, wall: int | null }
+type TailChoice = { maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool }
+
+type TailSelector = (opts: TailChoice) => verbatimTail.Tail | null fails foldLimits.Failed
+
+type FitsUnder = (limit: int | null, resultsFolded: bool, base: int) => (keep: dialog.Turn[]) => bool
+
+type Needs = {
+  keepTail: bool,
+  tokenBudget: int,
+  ask: verbatimTail.Ask | null,
+  selectTail: TailSelector,
+  fitsUnder: FitsUnder,
+  base: int,
+  landing: int | null,
+  ceiling: int | null,
+  wall: int | null
+}
 
 type Probe = { limit: int | null, resultsFolded: bool, target: int | null }
 
-function probes(n: Needs): Probe[] {
-  let out: Probe[] = [
+function chooseFoldTail(n: Needs): Choice fails foldLimits.Failed {
+  if (!n.keepTail) {
+    return { tail: null, foldTarget: null }
+  }
+  const fits = (limit: int | null, resultsFolded: bool) => n.fitsUnder(limit, resultsFolded, n.base)
+  let probes: Probe[] = [
     { limit: n.landing, resultsFolded: false, target: null },
     { limit: n.ceiling, resultsFolded: false, target: null },
     { limit: n.landing, resultsFolded: true, target: n.landing },
@@ -13,28 +33,16 @@ function probes(n: Needs): Probe[] {
   ]
   const wall = n.wall
   if (wall != null) {
-    out.push({ limit: wall, resultsFolded: false, target: null })
-    out.push({ limit: wall, resultsFolded: true, target: wall })
+    probes.push({ limit: wall, resultsFolded: false, target: null })
+    probes.push({ limit: wall, resultsFolded: true, target: wall })
   }
-  return out
-}
-
-function selected(history: dialog.Turn[], n: Needs, probe: Probe, maxRounds: int | null): verbatimTail.Tail | null fails foldLimits.Failed {
-  const limit = probe.limit
-  return verbatimTail.computeVerbatimRecentTail(history, { tokenBudget: n.tokenBudget, maxRounds, ask: n.ask, fit: limit == null ? null : { limit, base: n.base, resultsFolded: probe.resultsFolded } })
-}
-
-function chooseFoldTail(history: dialog.Turn[], n: Needs): Choice fails foldLimits.Failed {
-  if (!n.keepTail) {
-    return { tail: null, foldTarget: null }
-  }
-  const all = probes(n)
-  for (let at = 0; at < all.length; at += 1) {
+  for (let at = 0; at < probes.length; at += 1) {
+    const { limit, resultsFolded, target } = probes[at]
     try {
-      return { tail: selected(history, n, all[at], null), foldTarget: all[at].target }
+      return { tail: n.selectTail({ fits: fits(limit, resultsFolded) }), foldTarget: target }
     } catch (e: foldLimits.Failed) {
-      if (n.landing == null || at == all.length - 1) {
-        fail foldLimits.Failed { message: e.message, cause: e.cause }
+      if (n.landing == null || at == probes.length - 1) {
+        fail e
       }
     }
   }

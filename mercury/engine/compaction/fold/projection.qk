@@ -52,7 +52,7 @@ function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter,
   const recap: dialog.Turn = { role: "user", parts: [dialog.text(foldEntries.recap([...entries, { from: "", to: "", text: standInEntry() }], now, ""))] }
   const recapTokens = roughTokenEstimation.roughTokenCountEstimationForMessages([recap])
   const wants: foldTail.Needs = { ...tail, base: meter.fixed + meter.carry + recapTokens, wall: null }
-  const choice = foldTail.chooseFoldTail(history, wants) catch (e: foldLimits.Failed) {
+  const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     return null
   }
   const chosen = choice.tail

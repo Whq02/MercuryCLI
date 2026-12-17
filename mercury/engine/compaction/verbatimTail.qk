@@ -7,9 +7,7 @@ const NO_ROOM_FOR_ROUND = "The latest complete round does not fit with the fold 
 
 type Ask = { at: int, parts: dialog.Part[] }
 
-type Fit = { limit: int, base: int, resultsFolded: bool }
-
-type TailOpts = { tokenBudget: int, maxRounds: int | null, ask: Ask | null, fit: Fit | null }
+type TailOpts = { tokenBudget: int, maxRounds?: int, fits?: (keep: dialog.Turn[]) => bool, ask?: Ask }
 
 type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string }
 
@@ -158,14 +156,6 @@ function allFolded(keep: dialog.Turn[]): dialog.Turn[] {
   return withFoldedResults(keep, replacements)
 }
 
-function fits(keep: dialog.Turn[], from: int, opts: TailOpts): bool {
-  const fit = opts.fit
-  if (fit == null) {
-    return true
-  }
-  return fit.base + askTokens(opts.ask, from) + verbatimTailTokens(fit.resultsFolded ? allFolded(keep) : keep) < fit.limit
-}
-
 function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail | null fails foldLimits.Failed {
   const budget = max(0, opts.tokenBudget)
   const groups = groupByApiRound.groupMessagesByApiRound(history)
@@ -194,7 +184,7 @@ function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail
     if (!closedTail(keep)) {
       fail foldLimits.Failed { message: INCOMPLETE_ROUND, cause: "error" }
     }
-    if (!fits(keep, from, opts)) {
+    if (opts.fits?.(keep) == false) {
       continue
     }
     const estimatedTokens = verbatimTailTokens(keep) + askTokens(ask, from)

@@ -557,6 +557,10 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     fit(t, b, left, ty, t.nulls[bare])
     fit(t, b, right, other, t.nulls[bare])
     t.nodes[id].target = builtin.SAME
+  } else if (typekey.scalar(bare) && typekey.base(t, other) == bare && (ty != bare || other != bare)) {
+    fit(t, b, left, ty, t.nulls[bare])
+    fit(t, b, right, other, t.nulls[bare])
+    t.nodes[id].target = builtin.SAME
   } else if (ty == typekey.INT && other == typekey.FLOAT) {
     fit(t, b, left, ty, other)
   } else if (typekey.scalar(ty)) {

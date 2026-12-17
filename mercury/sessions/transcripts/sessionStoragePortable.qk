@@ -66,6 +66,6 @@ function getProjectDir(projectDir: string): string | null uses files, shell {
     return null
   }
   const projects = getProjectsDir(home)
-  const identity = projectStoreIdentity.projectDirectoryIdentity(projectDir, "project")
+  const identity = projectStoreIdentity.projectDirectoryIdentity(projectDir, foldProjectConfigHomeTail)
   return projectStoreIdentity.resolveProjectStore(projects, identity, projectSlug(identity.canonical))
 }

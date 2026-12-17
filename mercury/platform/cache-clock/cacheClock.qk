@@ -66,6 +66,7 @@ type Gate = { eligible: bool, reason: string | null }
 
 let clock: ClockState | null = null
 let health: FlushHealth = { streak: 0, lastFailure: null, lastRollupOkAt: null }
+let rollupTeardownRegistered = false
 
 function iso(ms: int): string {
   return dates.format(ms) ?? String(ms)
@@ -336,7 +337,10 @@ door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | n
   }
   const sessionId = processState.getSessionId()
   let state = clock ?? freshState(sessionId)
-  cleanupRegistry.registerCleanup("cache-clock")
+  if (!rollupTeardownRegistered) {
+    rollupTeardownRegistered = true
+    cleanupRegistry.registerCleanup(flushCacheClockNow)
+  }
   let owner: OwnerClock = found(state.owners, args.ownerKey) ?? { decision: null, ineligible: null, escalatedAtIso: null, lastStart: null, lastEligibleStart: null, prefixKey: null, baseline: cacheClockCore.newSimCacheState("5m") }
   const pin = resolvePin()
   const lastStart = owner.lastStart

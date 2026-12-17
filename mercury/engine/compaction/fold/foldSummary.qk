@@ -20,7 +20,7 @@ function splitFor(n: SummaryNeeds, fit: summariserFit.SummariserFit): summariser
     return null
   }
   const standIn: foldTail.Needs = { ...n.tail, base: n.tail.base + standInFor(n, fit) }
-  const choice = foldTail.chooseFoldTail(n.messages, standIn) catch (e: foldLimits.Failed) {
+  const choice = foldTail.chooseFoldTail(standIn) catch (e: foldLimits.Failed) {
     return null
   }
   const tail = choice.tail
