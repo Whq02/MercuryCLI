@@ -158,7 +158,7 @@ function link(mut a: schema.Code, target: schema.Target) {
 
 function reach(mut a: schema.Code, at: int, distance: int, bits: int): int {
   if (a.error == "" && (distance < 0 - (1 << bits) || distance >= 1 << bits)) {
-    a.error = `split ${owner(a, at)}: a branch in it jumps farther than one instruction reaches`
+    a.error = `split ${owner(a, at).split("[local")[0]}: a branch in it jumps farther than one instruction reaches`
   }
   return distance
 }
