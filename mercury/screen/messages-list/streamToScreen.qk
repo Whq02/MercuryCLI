@@ -1,33 +1,29 @@
 type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-input" | "tool-use"
 
-type Block = { kind: "thinking" | "text" | "call", index: int, id: string, name: string, text: string }
+type Block = { kind: "thinking" | "text" | "call", round: int, index: int, id: string, name: string, text: string }
 
 type Live = {
   busy: bool,
   began: int,
   mode: SpinnerMode,
   received: int,
+  round: int,
   blocks: Block[],
+  output: string,
   running: string[],
   results: dialog.Part[]
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, blocks: [], running: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, round: 0, blocks: [], output: "", running: [], results: [] }
 }
 
 function start(at: int): Live {
   return { ...idle(), busy: true, began: at }
 }
 
-function request(mut l: Live) {
-  l.mode = "requesting"
-  l.blocks = []
-}
-
-function settled(mut l: Live) {
-  l.mode = "tool-use"
-  l.blocks = []
+function output(mut l: Live, text: string) {
+  l.output += text
 }
 
 function running(mut l: Live, call: dialog.Part) {
@@ -52,7 +48,7 @@ function handle(mut l: Live, e: dialog.Event) {
       grow(l, "text", e.index, e.text)
       l.mode = "responding"
     case "call_start":
-      l.blocks.push({ kind: "call", index: e.index, id: e.id, name: e.name, text: "" })
+      l.blocks.push({ kind: "call", round: l.round, index: e.index, id: e.id, name: e.name, text: "" })
       l.mode = "tool-input"
     case "arguments": {
       const at = call(l, e.index, e.id)
@@ -69,23 +65,24 @@ function handle(mut l: Live, e: dialog.Event) {
     }
     case "stop":
       l.mode = "tool-use"
+      l.round += 1
   }
 }
 
 function grow(mut l: Live, kind: "thinking" | "text", index: int, piece: string) {
   l.received += piece.length
   const last = l.blocks.length - 1
-  if (last >= 0 && l.blocks[last].kind == kind && (l.blocks[last].index == index || index < 0 || l.blocks[last].index < 0)) {
+  if (last >= 0 && l.blocks[last].kind == kind && l.blocks[last].round == l.round && (l.blocks[last].index == index || index < 0 || l.blocks[last].index < 0)) {
     l.blocks[last].text += piece
     return
   }
-  l.blocks.push({ kind, index, id: "", name: "", text: piece })
+  l.blocks.push({ kind, round: l.round, index, id: "", name: "", text: piece })
 }
 
 function call(l: Live, index: int, id: string): int {
   for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
     const b = l.blocks[i]
-    if (b.kind == "call" && ((id != "" && b.id == id) || (id == "" && b.index == index))) {
+    if (b.kind == "call" && b.round == l.round && ((id != "" && b.id == id) || (id == "" && b.index == index))) {
       return i
     }
   }

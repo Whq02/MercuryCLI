@@ -506,7 +506,9 @@ door function say(text: string) uses screen {
 
 door function show(text: string) uses screen {
   if (app != null) {
-    app.state.live += text
+    let live = app.state.live
+    streamToScreen.output(live, text)
+    app.state.live = live
   } else {
     screen.write(text)
     if (!text.endsWith("\n")) {
@@ -518,7 +520,7 @@ door function show(text: string) uses screen {
 door function began(line: string, now: int) {
   if (app != null) {
     app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
-    app.state.live = ""
+    app.state.live = streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true
     app.stopping = false
@@ -533,7 +535,7 @@ door function settled(history: dialog.Turn[], now: int) uses screen {
 
 function finish(mut s: Screen, history: dialog.Turn[], now: int) uses screen {
   s.state.history = history
-  s.state.live = ""
+  s.state.live = streamToScreen.idle()
   s.state.busy = false
   s.previous = compositor.start()
   paint(s, now)
@@ -554,9 +556,9 @@ function advance(mut s: Screen, bytes: string, now: int): Act uses screen {
 }
 
 function heard(mut s: Screen, event: dialog.Event, now: int) uses screen {
-  if (event.kind == "text") {
-    s.state.live += event.text
-  }
+  let live = s.state.live
+  streamToScreen.handle(live, event)
+  s.state.live = live
   const bytes = screen.keys(0)
   if (bytes == null) {
     s.closing = true

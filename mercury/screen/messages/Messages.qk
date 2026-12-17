@@ -10,6 +10,7 @@ type Row =
   | { kind: "reply", at: int | null, text: string, live: bool }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null }
+  | { kind: "output", text: string }
 
 type Walk = {
   rows: Row[],
@@ -147,8 +148,12 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
     } else if (block.kind == "text") {
       w.rows.push({ kind: "reply", at: null, text: block.text, live: true })
     } else {
-      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result: null, running: true })
+      const result = results.get(block.id)
+      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null })
     }
+  }
+  if (live.output != "") {
+    w.rows.push({ kind: "output", text: live.output })
   }
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
@@ -191,7 +196,7 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
 }
 
 function userSide(row: Row): bool {
-  return row.kind == "prompt" || row.kind == "cut"
+  return row.kind == "prompt" || row.kind == "cut" || row.kind == "output"
 }
 
 function agentSide(row: Row): bool {
@@ -231,6 +236,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, list: Row[], i
     }
     case "receipt":
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
+    case "output":
+      body = MessageResponse.MessageResponse(wrap.plain(row.text).trimEnd(), width, 0)
   }
   if (body.length == 0) {
     return []
