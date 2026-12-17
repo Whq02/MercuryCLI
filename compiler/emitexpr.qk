@@ -259,7 +259,7 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     }
   } else if (decl == tag.FIELD) {
     field(t, b, p, id, -1)
-  } else if (named || decl == tag.MUT_PARAM || decl == tag.MEMORY) {
+  } else if (named || decl == tag.MUT_PARAM || decl == tag.MEMORY || closures.shared(t, ref)) {
     emitwrite.current(t, p, id)
     if (target == builtin.HELD) {
       raw(p, layout.FIELDS + 8)

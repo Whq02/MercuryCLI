@@ -71,6 +71,9 @@ function expr(mut t: schema.Tree, floor: int): int {
         const offset = expr(t, 0)
         syntax.want(t, lex.RB)
         left = ast.branch(t, tag.INDEX, tok, [left, offset])
+      } else if (op == lex.OPTION && syntax.eat(t, lex.LP)) {
+        const kids = atoms.items(t, lex.RP, left)
+        left = ast.put(t, tag.CALL, closures.MAYBE, -1, t.nodes[left].tok, kids)
       } else {
         const field = syntax.name(t)
         left = ast.word(t, op == lex.OPTION ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])

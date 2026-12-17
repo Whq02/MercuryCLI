@@ -186,9 +186,15 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, value, actual == typekey.VOID ? "call it as a statement: it gives nothing to keep" : `give ${t.nodes[id].text} a type, as in let ${t.nodes[id].text}: string | null = null`)
   }
   scopes.bind(t, b, s, id, ty)
-  ast.convert(t, id, t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0)
+  const cell = t.changing.size > 0 && t.changing.has(t.nodes[id].tok) && closures.shares(t, id)
+  ast.convert(t, id, !cell && t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0)
   if ((t.nodes[id].m & 15) != 0) {
     ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
+  }
+  if (cell) {
+    t.nodes[id].target = closures.CELL
+    t.sharing = true
+    ast.convert(t, id, typekey.heap(ty) ? builtin.SHARED : 0)
   }
   hold(t, s, id, declared, value)
 }

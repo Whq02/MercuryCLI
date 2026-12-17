@@ -48,6 +48,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       if (t.nodes[id].target == builtin.TO_NUMBER || t.nodes[id].target == closures.ARROW || t.nodes[id].ref >= 0 && !needs.quiet(t, s, t.nodes[id].ref)) {
         needs.prepend(b, start, id)
       }
+      if (t.sharing && (t.nodes[id].ref >= 0 || t.nodes[id].target == closures.ARROW || b.needed.length > start)) {
+        closures.forget(t, s)
+      }
     case tag.BINARY:
       actual = t.nodes[id].text == "??" ? coalesce(t, b, s, id, expected) : binary(t, b, s, id)
     case tag.INDEX:
@@ -97,6 +100,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       if (t.nodes[id].text == "spawn" || t.nodes[id].text == "await") {
         b.needed.push(id)
         actual = jobtypes.infer(t, b, s, id)
+        closures.forget(t, s)
       } else if (t.nodes[id].text == "arena") {
         actual = arenas.check(t, b, s, id)
       } else if (t.nodes[id].text == "typeof") {

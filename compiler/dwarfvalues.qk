@@ -77,7 +77,7 @@ function note(t: schema.Tree, id: int, slots: int, mut found: Local[]) {
       return
     }
   }
-  found.push({ name: name, slot: slot, param: kind == tag.PARAM || kind == tag.MUT_PARAM, forwarded: kind == tag.MUT_PARAM, shape: WORD, view: 0, title: t.types[ty], second: 0, named: "" })
+  found.push({ name: name, slot: slot, param: kind == tag.PARAM || kind == tag.MUT_PARAM, forwarded: kind == tag.MUT_PARAM || closures.shared(t, id), shape: WORD, view: 0, title: t.types[ty], second: 0, named: "" })
 }
 
 function local(mut t: schema.Tree, b: schema.Table, mut v: Table, given: Local): Local {

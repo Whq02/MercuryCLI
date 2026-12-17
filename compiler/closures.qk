@@ -1,5 +1,27 @@
 const ARROW = "=>"
 const INVOKE = "invoke"
+const MAYBE = "?."
+const CELL = "&"
+
+function shared(t: schema.Tree, decl: int): bool {
+  return t.nodes[decl].target == CELL
+}
+
+function shares(t: schema.Tree, decl: int): bool {
+  const kind = t.nodes[decl].tag
+  return (kind == tag.LET_DECL || kind == tag.CONST_DECL) && t.nodes[decl].kids.length == 2 && t.nodes[decl].kids[1] >= 0
+}
+
+function forget(t: schema.Tree, mut s: schema.Scope) {
+  if (!t.sharing || s.narrow.size == 0) {
+    return
+  }
+  for (const each of s.narrow.keys()) {
+    if (shared(t, each >= 0 ? each : (-1 - each) % nulls.SPAN)) {
+      s.narrow.delete(each)
+    }
+  }
+}
 
 function captured(t: schema.Tree, fn: int, decl: int): bool {
   const slot = ast.home(t, decl)
@@ -9,13 +31,53 @@ function captured(t: schema.Tree, fn: int, decl: int): bool {
 
 function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, expected: int): int {
   const wanted = typekey.base(t, expected)
-  if (t.forms[wanted] != typekey.FUNCTION) {
-    diag.reject(t, b, id, "pass the arrow where its function type is known, as in const f: (x: int) => int = x => x + 1")
+  const params = t.nodes[t.nodes[id].kids[0]].kids
+  let types: int[] = []
+  for (const param of params) {
+    if (t.nodes[param].kids[0] >= 0) {
+      types.push(typekey.resolve(t, b, t.nodes[param].kids[0], s.module))
+    }
+  }
+  const written = t.nodes[id].kids.length < 3 ? 0 : t.nodes[t.nodes[id].kids[2]].text == syntax.VOID ? typekey.VOID : typekey.resolve(t, b, t.nodes[id].kids[2], s.module)
+  if (b.error != "") {
     return 0
   }
+  if (t.forms[wanted] != typekey.FUNCTION) {
+    if (types.length < params.length) {
+      diag.reject(t, b, id, "give each parameter a type, as in (x: int) => x + 1, or pass the arrow where its function type is known, as in const f: (x: int) => int = x => x + 1")
+      return 0
+    }
+    return own(t, b, s, id, types, written)
+  }
   const sig = t.sigs[t.outer[wanted]]
-  check(t, b, s, id, sig.params, sig.result)
+  if (types.length > 0 && types.length == params.length && sig.params.length == params.length) {
+    for (let i = 0; i < types.length; i += 1) {
+      if (types[i] != sig.params[i]) {
+        diag.reject(t, b, params[i], `take ${t.types[sig.params[i]]} here, not ${t.types[types[i]]}: the arrow goes where ${t.types[wanted]} is wanted`)
+        return 0
+      }
+    }
+  }
+  if (written != 0 && written != sig.result && sig.result != typekey.VOID) {
+    diag.reject(t, b, t.nodes[id].kids[2], `give ${t.types[sig.result]} here, not ${t.types[written]}: the arrow goes where ${t.types[wanted]} is wanted`)
+    return 0
+  }
+  check(t, b, s, id, sig.params, written != 0 && sig.result == typekey.VOID ? written : sig.result)
   return wanted
+}
+
+function own(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, types: int[], written: int): int {
+  const start = b.needed.length
+  const found = written != 0 ? written : result(t, b, s, id, types)
+  if (b.error != "" || found == 0) {
+    return 0
+  }
+  if (written == 0) {
+    while (b.needed.length > start) { b.needed.pop() }
+  }
+  check(t, b, s, id, types, found)
+  const effects = needs.effects(t, b, start)
+  return typekey.callable(t, b, { params: types, result: found, doors: effects.doors, failures: effects.failures })
 }
 
 function reference(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, found: int, expected: int): int {
@@ -180,6 +242,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
     }
   }
   const base = ast.home(t, s.fn) < 0 ? 0 : ast.home(t, s.fn)
+  forget(t, inner)
   inner.fn = id
   inner.loops = 0
   inner.switches = 0
@@ -198,7 +261,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
     }
   }
   for (const each of captures(t, b, id)) {
-    ast.convert(t, each, 0)
+    if (!shared(t, each)) {
+      ast.convert(t, each, 0)
+    }
   }
 }
 
@@ -215,14 +280,22 @@ function returns(t: schema.Tree, id: int, mut found: int[]) {
 }
 
 function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {
-  const ty = expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
+  const callee = t.nodes[id].kids[0]
+  const maybe = t.nodes[id].text == MAYBE
+  const given = expressions.infer(t, b, s, callee, 0)
+  const ty = maybe ? typekey.base(t, given) : given
   const args = ast.tail(t, id, 1)
   if (t.forms[ty] != typekey.FUNCTION) {
     if (b.error == "") {
-      diag.reject(t, b, id, t.forms[typekey.base(t, ty)] == typekey.FUNCTION ? "test the function against null before calling it: it may be null here" : `call a function, not ${t.types[ty]}`)
+      diag.reject(t, b, id, t.forms[typekey.base(t, ty)] == typekey.FUNCTION ? "test the function against null before calling it, or call it with ?.( ): it may be null here" : `call a function, not ${t.types[ty]}`)
     }
     return 0
   }
+  if (maybe && given == ty) {
+    diag.reject(t, b, id, "call it with ( ): this function is never null")
+    return 0
+  }
+  t.nodes[callee].ty = ty
   const sig = t.sigs[t.outer[ty]]
   if (args.length != sig.params.length) {
     diag.reject(t, b, id, `pass ${sig.params.length} arguments`)
@@ -232,7 +305,7 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     expressions.infer(t, b, s, args[i], sig.params[i])
   }
   t.nodes[id].target = ARROW
-  return sig.result
+  return maybe && sig.result != typekey.VOID ? t.nulls[sig.result] : sig.result
 }
 
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -251,8 +324,28 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
         ilist.read(p)
       }
-      holds.lent(p, t.nodes[held[i - 1]].ty)
+      if (!shared(t, held[i - 1])) {
+        holds.lent(p, t.nodes[held[i - 1]].ty)
+      }
     }
+    ilist.put(p)
+  }
+}
+
+function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
+  const heap = typekey.heap(t.nodes[id].ty)
+  if (heap) {
+    holds.keep(t, p, t.nodes[id].kids[1])
+  }
+  ilist.heap(p)
+  ilist.number(p, 8)
+  ilist.call(p, "rt_heap.alloc", 2)
+  ilist.dup(p)
+  ilist.save(p, ast.home(t, id))
+  ilist.swap(p)
+  if (heap) {
+    holds.put(p)
+  } else {
     ilist.put(p)
   }
 }
@@ -260,7 +353,12 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const callee = t.nodes[id].kids[0]
   const args = ast.tail(t, id, 1)
+  const absent = t.nodes[id].text == MAYBE ? ilist.label(p) : -1
   emitexpr.value(t, b, p, callee)
+  if (absent >= 0) {
+    ilist.dup(p)
+    ilist.zero(p, absent)
+  }
   ilist.dup(p)
   emitexpr.raw(p, layout.FIELDS)
   ilist.swap(p)
@@ -274,6 +372,12 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const sig = t.sigs[t.outer[t.nodes[callee].ty]]
   if (sig.failures.length > 0 || sig.doors.length > 0) {
     ilist.check(p, p.handler)
+  }
+  if (absent >= 0) {
+    if (typekey.scalar(sig.result)) {
+      emitexpr.box(p)
+    }
+    ilist.here(p, absent)
   }
 }
 
@@ -290,7 +394,7 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
       let heap: bool[] = [false]
       for (const decl of held) {
         keys.push(decl)
-        heap.push(typekey.heap(t.nodes[decl].ty))
+        heap.push(!shared(t, decl) && typekey.heap(t.nodes[decl].ty))
       }
       shapes.push({ id: id, keys: keys, heap: heap })
       functions.push(entry(t, b, id, held))

@@ -339,7 +339,7 @@ function rebind(t: schema.Tree, mut p: schema.Piece, id: int) {
 
 function forwarded(t: schema.Tree, id: int): bool {
   const kind = t.nodes[t.nodes[id].ref].tag
-  return kind == tag.MUT_PARAM || kind == tag.MEMORY
+  return kind == tag.MUT_PARAM || kind == tag.MEMORY || closures.shared(t, t.nodes[id].ref)
 }
 
 function pointer(t: schema.Tree, mut p: schema.Piece, id: int) {

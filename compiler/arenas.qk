@@ -46,7 +46,21 @@ function verify(mut t: schema.Tree, mut b: schema.Table) {
     if (doors) {
       reach(t, b, call, t.nodes[call].ref)
     }
+    if (t.sharing) {
+      plain(t, b, call, t.nodes[call].ref)
+    }
     t.nodes[id].target = t.spawning ? "" : RUNTIME
+  }
+}
+
+function plain(mut t: schema.Tree, mut b: schema.Table, call: int, fn: int) {
+  let seen: Map<int, bool> = new Map()
+  let held = memory.callable(t, b, t.nodes[fn].ty, seen)
+  for (const param of t.nodes[t.nodes[fn].kids[0]].kids) {
+    held = held || memory.callable(t, b, t.nodes[param].ty, seen)
+  }
+  if (held) {
+    diag.reject(t, b, call, `call ${t.nodes[call].target} without arena: it takes or gives a function, and a function may share a local an arena would free`)
   }
 }
 
