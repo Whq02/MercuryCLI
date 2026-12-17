@@ -762,21 +762,18 @@ function start(h: int, command: int, env: int, confined: int): int {
   if (units == 0) {
     return failure()
   }
-  const line = rt_heap.alloc(h, 2 * units + 48)
-  store(line, 0x2e0064006d0063)
-  store(line + 8, 0x20006500780065)
-  store(line + 16, 0x2f00200064002f)
-  store(line + 24, 0x63002f00200073)
-  store(line + 32, 0x220020)
-  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, line + 36, units)
-  store(line + 34 + 2 * units, 0x22)
   const app = rt_heap.alloc(h, 520)
   const size = syscall(GET_SYSTEM_DIRECTORY, app, 240, 0, 0, 0, 0) & 0xffffffff
-  const shelter = confined == 0 ? 0 : temp(h)
-  const vars = env == 0 || size == 0 || size >= 240 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? variable(h, literal("TEMP")) : shelter)
-  if (size == 0 || size >= 240 || vars < 0) {
-    return size == 0 ? failure() : vars < 0 ? vars : -206
+  if (size == 0 || size >= 240) {
+    return size == 0 ? failure() : -206
   }
+  const given = order(h, command, units)
+  const shelter = confined == 0 ? 0 : temp(h)
+  const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? variable(h, literal("TEMP")) : shelter, given)
+  if (vars < 0) {
+    return vars
+  }
+  const line = outer(h, app, size)
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
   store(app + 2 * size + 16, 0)
@@ -788,6 +785,10 @@ function start(h: int, command: int, env: int, confined: int): int {
   const after = shelter == 0 ? 0 : variable(h, literal("TMP"))
   if (shelter != 0) {
     point(h, shelter, shelter)
+  }
+  const prior = vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
+  if (vars == 0) {
+    syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
   }
   const process = rt_heap.alloc(h, 72)
   for (let at = 0; at < 72; at += 8) {
@@ -813,6 +814,9 @@ function start(h: int, command: int, env: int, confined: int): int {
   if (shelter != 0) {
     point(h, before, after)
   }
+  if (vars == 0) {
+    syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
+  }
   if (token != 0) {
     close(token)
   }
@@ -834,6 +838,23 @@ function start(h: int, command: int, env: int, confined: int): int {
     return failed
   }
   return process
+}
+
+function order(h: int, command: int, units: int): int {
+  const head = literal("\"set \"QUICKSILVER_COMMAND=\" & ")
+  const given = rt_heap.alloc(h, 2 * units + 2 * load(head + layout.LENGTH) + 16)
+  const at = rt_args.piece(given, 0, head)
+  syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, given + at, units)
+  store(given + at + 2 * units - 2, 0x22)
+  return given
+}
+
+function outer(h: int, system: int, size: int): int {
+  const line = rt_heap.alloc(h, 4 * size + 256)
+  const chcp = rt_args.copied(line, rt_args.piece(line, 0, literal("cmd.exe /d /v:on /s /c \"\"")), system, 2 * size)
+  const inner = rt_args.copied(line, rt_args.piece(line, chcp, literal("\\chcp.com\" 65001 >nul 2>nul & \"")), system, 2 * size)
+  store(line + rt_args.piece(line, inner, literal("\\cmd.exe\" /d /s /c !QUICKSILVER_COMMAND!\"")), 0)
+  return line
 }
 
 function confine(h: int): int {
