@@ -20,7 +20,7 @@ const CONFIRM_MS = 8000
 
 type Flow = {
   level: string, name: string, id: string, filter: string, cursor: int, offset: int, leg: int, way: string, next: string,
-  lines: string[], offered: string, field: string, line: string, pending: string, note: string,
+  lines: string[], offered: string, receipt: string, field: string, line: string, pending: string, note: string,
   cancel: bool, running: bool, status: int, changed: string, states: Map<string, string>, slots: Map<string, signin.Slot[]>, armed: string, armedAt: int
 }
 
@@ -35,7 +35,7 @@ type Shot = {
 
 let flow: Flow = {
   level: "idle", name: "", id: "", filter: "", cursor: 0, offset: 0, leg: 0, way: "", next: "",
-  lines: [], offered: "", field: "", line: "", pending: "", note: "",
+  lines: [], offered: "", receipt: "", field: "", line: "", pending: "", note: "",
   cancel: false, running: false, status: -1, changed: "", states: new Map(), slots: new Map(), armed: "", armedAt: 0
 }
 
@@ -134,6 +134,12 @@ door function offer(text: string) {
   }
 }
 
+door function settled(receipt: string) {
+  if (flow.running && !flow.cancel) {
+    flow.receipt = receipt
+  }
+}
+
 door function offered(): string {
   return flow.offered
 }
@@ -149,7 +155,7 @@ door function wanted(): Wanted {
   flow.pending = ""
   flow.field = ""
   if (want.way == "key" || want.way == "browser" || want.way == "device") {
-    flow = { ...flow, running: true, cancel: false, lines: [], offered: "", status: -1, way: want.way, line: "", next: "" }
+    flow = { ...flow, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
 }
@@ -160,10 +166,10 @@ door function told(outcome: signin.Outcome, states: Map<string, string>, slots: 
 
 door function ended(status: int, states: Map<string, string>, slots: Map<string, signin.Slot[]>): string {
   const next = flow.next
-  const last = flow.lines.length > 0 ? flow.lines[flow.lines.length - 1] : ""
+  const last = flow.receipt != "" ? flow.receipt : flow.lines.length > 0 ? flow.lines[flow.lines.length - 1] : ""
   flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, states, slots, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
   if (next != "") {
-    flow = { ...flow, lines: [], offered: "", way: next, line: "" }
+    flow = { ...flow, lines: [], offered: "", receipt: "", way: next, line: "" }
   }
   return next
 }

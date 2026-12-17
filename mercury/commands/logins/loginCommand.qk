@@ -1,4 +1,5 @@
 const CLOSED = "/logins closed \u{2014} no credential changed"
+const OPENAI_KEY_RECEIPT = "OpenAI API key stored (auth-scoped, mode 600). Requests ride api.openai.com under usage-based billing."
 const ANTHROPIC_FAMILY_ROW_LABEL = "Anthropic \u{2014} Claude subscription or API key"
 const FAMILY_LABELS: Map<string, string> = {
   openai: "OpenAI \u{2014} ChatGPT subscription or API key",
@@ -119,7 +120,9 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   if (flag == "--start") {
     const want = SignInFlow.wanted()
     if (want.way == "key") {
-      SignInFlow.ended(signin.keep(want.id, want.key), states(), slots())
+      const status = signin.keep(want.id, want.key)
+      SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))
+      SignInFlow.ended(status, states(), slots())
     } else if (want.way == "switch" || want.way.startsWith("remove ")) {
       SignInFlow.told(want.way == "switch" ? signin.switched(want.id) : signin.forgot(want.id, want.way.slice(7)), states(), slots())
     } else if (want.way != "") {

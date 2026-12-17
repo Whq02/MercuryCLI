@@ -72,6 +72,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   const who = tokens.email == "" ? "" : ` as ${tokens.email}`
   const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
   authCodeListener.answer(got.fd, 200, `Signed in to your ${plan}${who}. Return to the terminal.`)
+  SignInFlow.settled(loginCommand.loginSuccessReceipt(tokens.email))
   SignInFlow.say(`Signed in to your ${plan}${who}. Requests to Claude models now use it.`)
   return 0
 }
