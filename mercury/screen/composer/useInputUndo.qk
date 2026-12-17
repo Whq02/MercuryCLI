@@ -1,0 +1,47 @@
+type InputUndoEntry = { text: string, cursorOffset: int }
+
+type Buffer = { undoStack: InputUndoEntry[], redoStack: InputUndoEntry[], lastPushTime: int }
+
+type Restored = { buffer: Buffer, entry: InputUndoEntry | null }
+
+const UNDO_BUFFER_SIZE = 50
+const UNDO_DEBOUNCE_MS = 1000
+
+function clearBuffer(): Buffer {
+  return { undoStack: [], redoStack: [], lastPushTime: -1 }
+}
+
+function pushBounded(stack: InputUndoEntry[], entry: InputUndoEntry): InputUndoEntry[] {
+  const grown = [...stack, entry]
+  return grown.length > UNDO_BUFFER_SIZE ? grown.slice(grown.length - UNDO_BUFFER_SIZE) : grown
+}
+
+function pushToBuffer(b: Buffer, text: string, cursorOffset: int, now: int): Buffer {
+  if (b.lastPushTime >= 0 && now - b.lastPushTime < UNDO_DEBOUNCE_MS) {
+    return { ...b, lastPushTime: now }
+  }
+  if (b.undoStack.length > 0 && b.undoStack[b.undoStack.length - 1].text == text) {
+    return { ...b, redoStack: [] }
+  }
+  return { undoStack: pushBounded(b.undoStack, { text, cursorOffset }), redoStack: [], lastPushTime: now }
+}
+
+function pushAtomic(b: Buffer, text: string, cursorOffset: int): Buffer {
+  return { undoStack: pushBounded(b.undoStack, { text, cursorOffset }), redoStack: [], lastPushTime: -1 }
+}
+
+function undo(b: Buffer, current: InputUndoEntry): Restored {
+  if (b.undoStack.length == 0) {
+    return { buffer: { ...b, lastPushTime: -1 }, entry: null }
+  }
+  const last = b.undoStack.length - 1
+  return { buffer: { undoStack: b.undoStack.slice(0, last), redoStack: pushBounded(b.redoStack, current), lastPushTime: -1 }, entry: b.undoStack[last] }
+}
+
+function redo(b: Buffer, current: InputUndoEntry): Restored {
+  if (b.redoStack.length == 0) {
+    return { buffer: { ...b, lastPushTime: -1 }, entry: null }
+  }
+  const last = b.redoStack.length - 1
+  return { buffer: { undoStack: pushBounded(b.undoStack, current), redoStack: b.redoStack.slice(0, last), lastPushTime: -1 }, entry: b.redoStack[last] }
+}

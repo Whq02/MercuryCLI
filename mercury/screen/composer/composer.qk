@@ -1,6 +1,7 @@
 const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
 const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
 const CLEARED_NOTIFICATION_MS = 1500
+const EDIT_HISTORY_NOTIFICATION_MS = 2000
 const SHORT_SHELL_PASTE_MAX = 800
 
 type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool }
@@ -15,10 +16,10 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
@@ -184,15 +185,40 @@ function line(c: Composer): string {
   return c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + c.input.text : c.input.text
 }
 
+function rewound(c: Composer, back: bool, now: int): Pressed {
+  const current: useInputUndo.InputUndoEntry = { text: c.input.text, cursorOffset: c.input.at }
+  const restored = back ? useInputUndo.undo(c.buffer, current) : useInputUndo.redo(c.buffer, current)
+  const entry = restored.entry
+  if (entry == null) {
+    return edited({ ...c, buffer: restored.buffer })
+  }
+  return edited({ ...c, buffer: restored.buffer, input: { ...c.input, text: entry.text, at: entry.cursorOffset, goal: -1 }, typeahead: useTypeahead.start(), notice: { text: back ? "undid the last edit" : "redid the last edit", until: now + EDIT_HISTORY_NOTIFICATION_MS } })
+}
+
+function noted(before: Composer, after: Composer, now: int): Composer {
+  if (after.input.text == before.input.text) {
+    return after
+  }
+  return { ...after, buffer: before.surface == null ? useInputUndo.pushToBuffer(before.buffer, before.input.text, before.input.at, now) : useInputUndo.pushAtomic(before.buffer, before.input.text, before.input.at) }
+}
+
 function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int): Pressed {
   const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
   c = { ...c, chords: chord.chords }
   if (chord.kind == "consumed") {
     return edited(c)
   }
-  if (chord.kind == "action") {
-    return acted(c, chord.action)
+  if (!covered(c) && (chord.action == "chat:undo" || chord.action == "chat:redo")) {
+    return rewound(c, chord.action == "chat:undo", facts.now)
   }
+  const out = chord.kind == "action" ? acted(c, chord.action) : keyed(c, key, chord.action, facts, columns, rows)
+  if (out.act == "submit" && out.composer.input.text != c.input.text) {
+    return { ...out, composer: { ...out.composer, buffer: useInputUndo.clearBuffer() } }
+  }
+  return { ...out, composer: noted(c, out.composer, facts.now) }
+}
+
+function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns: int, rows: int): Pressed {
   if (key.name == "text" && key.ctrl && key.text == "c") {
     return interrupt(c, facts)
   }
@@ -220,8 +246,8 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
   if (surface != null) {
     return surfaced(c, composerSurface.press(surface, key, facts, rows))
   }
-  if (chord.action == "chat:modelPicker") {
-    return acted(c, chord.action)
+  if (bound == "chat:modelPicker") {
+    return acted(c, bound)
   }
   const width = composerFrame.textColumnsOf(rows, columns)
   const shape = BaseTextInput.look("", "", composerFrame.maxVisibleLinesOf(rows), 0)

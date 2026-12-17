@@ -1112,7 +1112,9 @@ function press(mut s: Screen, bytes: string, now: int) {
       }
       if (did.action != "") {
         let state = s.state
+        const before = state.composer
         const line = pointer.clicked(state, did.action)
+        state.composer = composer.noted(before, state.composer, now)
         s.state = state
         if (line != null) {
           s.lines.push(line)
