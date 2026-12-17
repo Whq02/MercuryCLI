@@ -1,6 +1,6 @@
 type LocalShellTaskState = {
   id: string, command: string, description: string, seat: string, toolUseId: string,
-  frame: string, confined: bool, pump: bool, outputFile: string,
+  frame: string, confined: bool, pump: bool, outputFile: string, markFile: string,
   status: string, backgrounded: bool, notified: bool,
   startTime: int, endTime: int, code: int,
   timeout: int, capAt: int, stop: string, killedBy: string
@@ -13,7 +13,6 @@ let notices: string[] = []
 let owners: string[] = []
 let lifetime = "session"
 let standing = ""
-let asked = false
 
 door function enrol(task: LocalShellTaskState) {
   tasks.set(task.id, task)
@@ -21,6 +20,12 @@ door function enrol(task: LocalShellTaskState) {
 
 door function look(id: string): LocalShellTaskState | null {
   return tasks.get(id)
+}
+
+door function forget(id: string): LocalShellTaskState | null {
+  const task = tasks.get(id)
+  tasks.delete(id)
+  return task
 }
 
 door function glance(id: string): Glance | null {
@@ -128,14 +133,4 @@ door function stood(): string {
 
 door function stand(path: string) {
   standing = path
-}
-
-door function wanted(): bool {
-  const was = asked
-  asked = false
-  return was
-}
-
-door function want() {
-  asked = true
 }

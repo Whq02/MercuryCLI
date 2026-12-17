@@ -16,7 +16,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState }
 
 type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string }
 
@@ -45,8 +45,8 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
         if (part.name == "quick") {
           return quick(part)
         }
-        if (part.name == "shell") {
-          return guarded(part, allowed, seat)
+        if (part.name == "Bash") {
+          return guarded(part, allowed, seat, offers(offered, "TaskStop"))
         }
         if (part.name == "image") {
           return images.invoke(part, target)
@@ -64,20 +64,33 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
-door function guarded(part: dialog.Part, allowed: bool, seat: string): dialog.Part uses files, shell, screen, clock {
-  const order = tools.order(part, "command") catch (e) {
-    return dialog.result(part.id, e.why, true)
+function offers(offered: dialog.Tool[], name: string): bool {
+  for (const tool of offered) {
+    if (tool.name == name) {
+      return true
+    }
   }
-  const check = rules.command(order.command)
-  if (check.refusal != "") {
-    told(seat, visible(order.command))
-    return dialog.result(part.id, check.refusal, true)
+  return false
+}
+
+door function guarded(part: dialog.Part, allowed: bool, seat: string, stopOffered: bool): dialog.Part uses files, shell, screen, clock, random {
+  try {
+    const input = BashTool.read(json.parse(part.text))
+    const check = rules.command(input.command)
+    if (check.refusal != "") {
+      told(seat, visible(input.command))
+      return dialog.result(part.id, check.refusal, true)
+    }
+    const refusal = prompt(input.command, allowed || check.granted, files.system(), seat)
+    if (refusal != "") {
+      return dialog.result(part.id, refusal, true)
+    }
+    return shellCall.bashCall(part.id, input, confined(), seat, stopOffered)
+  } catch (e: tools.Refused) {
+    return dialog.result(part.id, prompts.toolUseError(e.why), true)
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
   }
-  const refusal = prompt(order.command, allowed || check.granted, files.system(), seat)
-  if (refusal != "") {
-    return dialog.result(part.id, refusal, true)
-  }
-  return tools.execute(part.id, order, confined(), seat)
 }
 
 door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
@@ -184,7 +197,7 @@ function command(line: string, id: string): dialog.Part | null {
       return null
     }
     const quoted = json.stringify({ kind: "string", string: line.slice(1) })
-    return dialog.call(id, "shell", `{"command":${quoted},"timeoutMs":120000}`)
+    return dialog.call(id, "Bash", `{"command":${quoted}}`)
   }
   if (line.length <= 6) {
     return null
@@ -267,15 +280,12 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       for (const part of reply.parts) {
         if (part.kind == "call") {
           session.model += 1
-          const input = crew.local(part, session.crew.name)
           if (halted) {
             results.push(dialog.result(part.id, prompts.STOPPED_BEFORE, true))
-          } else if (input.kind == "result") {
-            results.push(input)
           } else {
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
-            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.seat ?? "")
+            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.seat ?? "")
             crew.finished(session.crew, result)
             results.push(result)
           }
@@ -283,6 +293,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       }
       if (results.length == 0) {
         return 0
+      }
+      for (const notice of shellTask.taken(request.seat ?? "")) {
+        results.push(dialog.text(notice))
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
       crew.spoken(session.crew, request.history)
@@ -298,16 +311,16 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
 }
 
-function initial(selector: string): dialog.Request uses random {
+function initial(selector: string): dialog.Request uses shell, random {
   return { model: selector, systemPrompt: defaultSystemPrompt.getSystemPrompt(null, processState.getSessionId()), history: [], tools: tools.catalogue(), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
-function briefed(selector: string): dialog.Request uses random {
+function briefed(selector: string): dialog.Request uses shell, random {
   const entry = lineage.page()
   return { ...crew.offer(initial(selector)), systemPrompt: defaultSystemPrompt.getSystemPrompt(entry == "" ? null : entry, processState.getSessionId()) }
 }
 
-function offered(chatting: Chatting): dialog.Request uses random {
+function offered(chatting: Chatting): dialog.Request uses shell, random {
   return briefed(chatting.selector)
 }
 
@@ -323,6 +336,7 @@ function left(record: string, status: int) uses files, clock {
 }
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
+  shellTaskState.live("turn")
   let request = crew.offer(initial(selector))
   let session: Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands), rules: "", fold: makeRequest.unrecorded() }
   request.history.push({ role: "user", parts: [dialog.text(text)] })
@@ -348,11 +362,19 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
   if (note.parts.length == 0 && written(note.line)) {
     status = direct(note.line, request, session, allowed, target)
   } else {
-    request.history.push({ role: "user", parts: note.parts, at: clock.now() })
+    const ended = shellTaskState.drain("")
+    let parts: dialog.Part[] = []
+    for (const raw of ended) {
+      parts.push(dialog.text(prompts.backgroundFinished(raw)))
+    }
+    request.history.push({ role: "user", parts: parts.concat(note.parts), at: clock.now() })
     makeRequest.opened(session, request.history)
     status = answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
       request.history.pop()
+      for (const raw of ended) {
+        shellTaskState.queue("", raw)
+      }
     }
   }
   return [...session.fold.notes, conversation.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)].join("\n")
@@ -367,6 +389,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
     return opened.status
   }
   opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.session()).wire
+  shellTaskState.live("turn")
   crew.attach(record)
   joined(record, selector)
   lineage.asked(text, clock.now())
@@ -484,6 +507,10 @@ function asked(): Act uses files, clock {
       const lines = crew.news()
       if (lines != "") {
         return { kind: "board", text: lines }
+      }
+      const ended = shellTask.taken("")
+      if (ended.length > 0) {
+        return { kind: "board", text: ended.join("\n") }
       }
     }
     act = taken()
@@ -659,7 +686,7 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs) }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs) }
   return true
 }
 
@@ -891,6 +918,14 @@ door function relay(event: dialog.Event): bool uses screen, clock {
 
 door function stopped(): bool {
   return app != null && app.stopping
+}
+
+door function backgroundAsked(): bool {
+  if (app == null || !app.backgrounding) {
+    return false
+  }
+  app.backgrounding = false
+  return true
 }
 
 door function failed(text: string) uses screen {
@@ -1373,6 +1408,10 @@ function press(mut s: Screen, bytes: string, now: int) {
       let state = s.state
       interruptKeys.interrupt(state)
       s.state = state
+    }
+    if (!covered && !viewing && key.name == "text" && key.ctrl && key.text == "b" && !key.alt && s.state.live.running.length > 0 && composer.emptyPlainPrompt(s.state.composer)) {
+      s.backgrounding = true
+      continue
     }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer

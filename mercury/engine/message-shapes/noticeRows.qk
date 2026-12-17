@@ -40,3 +40,43 @@ function crewmateSummary(description: string, status: string, said: string): str
 function taskNoticeBlock(description: string, status: string, result: string): TaskNotice {
   return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: noticeLines(result) }
 }
+
+function tagged(text: string, name: string): string {
+  const open = `<${name}>`
+  const from = text.indexOf(open)
+  const to = from < 0 ? -1 : text.indexOf(`</${name}>`, from + open.length)
+  return to < 0 ? "" : text.slice(from + open.length, to).trim()
+}
+
+function backgroundNoticeBlocks(text: string): TaskNotice[] {
+  const head = "Background command \""
+  let found: TaskNotice[] = []
+  for (const piece of text.split("<task-notification>").slice(1)) {
+    const summary = tagged(piece, "summary")
+    if (summary == "") {
+      continue
+    }
+    const status = tagged(piece, "status")
+    let named = -1
+    for (let at = head.length; summary.startsWith(head) && named < 0 && at < summary.length; at += 1) {
+      const rest = summary.slice(at + 1)
+      if (summary[at] == "\"" && !rest.includes("\n") && (rest == "" || rest.startsWith(" "))) {
+        named = at
+      }
+    }
+    let details: string[] = [summary]
+    for (const name of ["command", "output-file"]) {
+      const value = tagged(piece, name)
+      if (value != "") {
+        details.push(value)
+      }
+    }
+    const said = named < 0 ? "" : summary.slice(named + 1).trim()
+    found.push({
+      plate: named < 0 ? summary.split("\n")[0] : `[Background] ${summary.slice(head.length, named)}`,
+      outcome: named < 0 ? "" : status == "completed" ? "done" : status == "killed" ? "stopped" : status != "" ? status : said,
+      status, lines: noticeLines(details.join("\n"))
+    })
+  }
+  return found
+}

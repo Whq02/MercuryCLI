@@ -1,6 +1,6 @@
 const HARD_CAP_MULTIPLIER = 10
 const SIZE_WATCHDOG_INTERVAL_MS = 5000
-const GLANCE = 100
+const GLANCE = 1
 
 door function begin(id: string): int uses files, shell, clock {
   return jobs.kept(spawn watched(id))
@@ -16,7 +16,7 @@ function watched(id: string): int uses files, shell, clock {
   try {
     child = shell.start(task.frame, { confine: confined })
   } catch (e: shell.NotStarted) {
-    shellTaskState.settle(id, 126, "unstarted", clock.now())
+    shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
   }
   shellTaskState.running(id)
@@ -35,6 +35,8 @@ function watched(id: string): int uses files, shell, clock {
       }
     } catch (e: shell.TimedOut) {
       const now = clock.now()
+      const ran = now - task.startTime
+      clock.sleep(ran < 100 ? 1 : ran < 2000 ? 5 : ran < 60000 ? 25 : 100)
       const state = shellTaskState.glance(id)
       let stop = state == null ? "operator" : state.stop
       if (stop == "" && state != null && state.capAt > 0 && now >= state.capAt) {
@@ -62,6 +64,12 @@ function watched(id: string): int uses files, shell, clock {
   }
   const settled = shellTaskState.settle(id, code, killedBy, clock.now())
   if (settled != null && settled.backgrounded) {
+    if (task.markFile != "") {
+      try {
+        files.remove(task.markFile)
+      } catch (e: NotFound | Denied) {
+      }
+    }
     shellTask.settleEndedShell(id)
   }
   return 0

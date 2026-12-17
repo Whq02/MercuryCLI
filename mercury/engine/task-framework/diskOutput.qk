@@ -1,5 +1,6 @@
 const MAX_TASK_OUTPUT_BYTES = 5368709120
 const MAX_TASK_OUTPUT_BYTES_DISPLAY = "5GB"
+const SUFFIX = ".output"
 const ASK = 5s
 
 let folder = ""
@@ -46,5 +47,5 @@ function getTaskOutputDir(): string uses files, shell, random {
 }
 
 function getTaskOutputPath(taskId: string): string uses files, shell, random {
-  return `${getTaskOutputDir()}${files.system() == "windows" ? "\\" : "/"}${taskId}.output`
+  return `${getTaskOutputDir()}${files.system() == "windows" ? "\\" : "/"}${taskId}${SUFFIX}`
 }

@@ -57,7 +57,7 @@ function toolRun(head: string): Classified {
   const space = head.indexOf(" ")
   const name = space < 0 ? head : head.slice(0, space)
   const input = space < 0 ? "" : head.slice(space + 1)
-  if (name == "shell") {
+  if (name == "Bash") {
     const parsed = json.parse(input) catch {
       return { mode: "slash", text: `/tool ${head}` }
     }

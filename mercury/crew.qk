@@ -30,41 +30,15 @@ let talks: Map<string, Kept> = new Map()
 let inked: Map<string, int> = new Map()
 let recorded = ""
 
-function kit(): dialog.Tool[] {
+function kit(): dialog.Tool[] uses shell {
   let offered: dialog.Tool[] = []
   for (const tool of tools.catalogue()) {
-    if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "Grep" || tool.name == "Glob" || tool.name == "shell") {
+    if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "Grep" || tool.name == "Glob" || tool.name == "Bash" || tool.name == "TaskStop") {
       offered.push(tool)
     }
   }
   offered.push(prompts.seatPost())
   return offered
-}
-
-function local(part: dialog.Part, name: string): dialog.Part uses files {
-  if (name == LEAD || owns(part.name)) {
-    return part
-  }
-  const root = `${HOME}/${name}/work`
-  try {
-    const given = json.parse(part.text)
-    if (given.kind != "map") {
-      return part
-    }
-    let args = given.map
-    if (part.name == "shell") {
-      const command = tools.field(args, "command")
-      const enter = files.system() == "windows" ? `cd /d .crew\\${name}\\work && ` : `cd ${root} || exit 1\n`
-      args.set("command", { kind: "string", string: enter + command })
-    } else {
-      return part
-    }
-    return { kind: "call", name: part.name, id: part.id, text: json.stringify({ kind: "map", map: args }) }
-  } catch (e: tools.Refused) {
-    return dialog.result(part.id, e.why, true)
-  } catch (e: json.BadJson) {
-    return dialog.result(part.id, prompts.unreadable(e.at), true)
-  }
 }
 
 function offer(request: dialog.Request): dialog.Request {
@@ -857,7 +831,7 @@ function boardLines(): Line[] uses files {
   return all
 }
 
-function asked(selector: string, name: string, effort: string): dialog.Request {
+function asked(selector: string, name: string, effort: string): dialog.Request uses shell {
   return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
@@ -919,6 +893,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
       } catch (e) {
         chat.told(name, `seat ${name}: its turn stopped`)
       }
+      killShellTasks.killShellTasksForCrewmate(name)
       spoken(session.crew, request.history)
       const why = blamed(name)
       const spoke = report(request, status)

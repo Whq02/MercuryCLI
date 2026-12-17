@@ -153,7 +153,7 @@ function help(): int uses screen {
   return 0
 }
 
-function told(words: string[]): int uses screen, random {
+function told(words: string[]): int uses shell, screen, random {
   const loopback = words.length > 0 && words[0] == "local"
   const given = loopback ? words.slice(1, words.length) : words
   const named = loopback ? 2 : 1

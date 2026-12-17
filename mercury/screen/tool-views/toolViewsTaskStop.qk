@@ -1,0 +1,13 @@
+const MAX_COMMAND_LINES = 2
+const MAX_COMMAND_COLUMNS = 160
+
+function renderToolResultMessage(output: json.Value, verbose: bool, width: int): string[] {
+  const command = toolViewsRegistry.field(output, "command")
+  let shown = command
+  if (!verbose) {
+    shown = wrap.clip(command.split("\n").slice(0, MAX_COMMAND_LINES).join("\n"), MAX_COMMAND_COLUMNS, "").trim()
+  }
+  const cut = shown != command ? "\u{2026}" : ""
+  const ended = toolViewsRegistry.field(output, "already_finished")
+  return MessageResponse.MessageResponse(ended != "" ? `${shown}${cut} already ${ended}` : `${shown}${cut} stopped`, width, 0)
+}

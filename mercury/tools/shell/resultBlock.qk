@@ -1,0 +1,31 @@
+function mapResultToBlock(output: BashTool.Out): string {
+  let stdout = shellTask.clean(output.stdout)
+  if (output.persistedOutputPath != "") {
+    let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+    o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+    o.totalBytes = output.persistedOutputSize
+    o.noun = "output"
+    o.path = output.persistedOutputPath
+    stdout = prompts.persistedOutput(textFormat.formatFileSize(output.persistedOutputSize), output.persistedOutputPath, cutOutput.readFileCall(output.persistedOutputPath), cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.cut(stdout, o).text)
+  }
+  let parts: string[] = []
+  for (const part of [stdout, wrap.plain(output.stderr).trimEnd(), output.exitNote, output.timeoutClampNotice, output.backgroundTaskId == "" ? "" : backgroundNoticeFor(output)]) {
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  return parts.length == 0 ? prompts.noOutput("Bash") : parts.join("\n")
+}
+
+function backgroundNoticeFor(output: BashTool.Out): string {
+  const id = output.backgroundTaskId
+  const outputPath = output.backgroundOutputPath
+  if (output.backgroundedByUser) {
+    return prompts.movedByOperator(id, outputPath)
+  }
+  if (output.timeoutAutoBackgroundedAfterMs != 0) {
+    const after = output.timeoutAutoBackgroundedAfterMs
+    return prompts.movedByTimeout(textFormat.formatTimeLimit(after), id, output.stdout.trim() != "", output.backgroundOutputIsTail, outputPath, shellProcess.HARD_CAP_MULTIPLIER, textFormat.formatTimeLimit(shellProcess.HARD_CAP_MULTIPLIER * after), output.stopOffered, output.backgroundLifetime)
+  }
+  return prompts.runningInBackground(id, outputPath, output.stopOffered, output.backgroundLifetime)
+}

@@ -128,7 +128,7 @@ function absolute(path: string): bool {
   return path.startsWith("/") || path.startsWith("\\\\") || path.length > 2 && path[1] == ":" && (path[2] == "\\" || path[2] == "/")
 }
 
-function create(m: Message, selector: string, mut state: State): string uses screen, random {
+function create(m: Message, selector: string, mut state: State): string uses shell, screen, random {
   const servers = wirecore.at(m.params, "mcpServers")
   if (!absolute(wirecore.text(m.params, "cwd")) || servers == null || servers.kind != "list") {
     return deny(m, -32602, "Invalid params: session/new takes an absolute cwd and an mcpServers list")
@@ -223,6 +223,9 @@ function turn(target: route.Target, m: Message, allowed: bool, first: int, mut s
     if (results.length == 0) {
       return answer(m.id, cancelled ? STOPPED : `{"stopReason":"${reason(reply.stop)}"}`)
     }
+    for (const notice of shellTask.taken("")) {
+      results.push(dialog.text(notice))
+    }
     session.request.history.push({ role: "user", parts: results })
     if (cancelled || stopped()) {
       return answer(m.id, STOPPED)
@@ -245,14 +248,14 @@ function run(target: route.Target, id: string, name: string, text: string, allow
   const given = wirecore.parse(text)
   const path = wirecore.text(given, "path")
   const where = path == "" ? "" : wirecore.quote(tools.reach(path, "").path)
-  const detail = name == "shell" ? wirecore.text(given, "command") : path
+  const detail = name == "Bash" ? wirecore.text(given, "command") : path
   const title = detail == "" ? name : `${name} ${detail}`
   const raw = given == null ? wirecore.quote(text) : json.stringify(given)
   const places = where == "" ? "" : `,"locations":[{"path":${where}}]`
   screen.print(update(session.id, `{"sessionUpdate":"tool_call","toolCallId":${ref},"title":${wirecore.quote(title)},"kind":"${kind(name)}","status":"pending","rawInput":${raw}${places}}`))
-  if (!allowed && !session.always && (name == "shell" || name == "debug" && debug.needs(wirecore.text(given, "action")))) {
+  if (!allowed && !session.always && (name == "Bash" || name == "debug" && debug.needs(wirecore.text(given, "action")))) {
     let granted = false
-    if (name == "shell") {
+    if (name == "Bash") {
       const rule = rules.command(detail)
       if (rule.refusal != "") {
         const denied = dialog.result(id, rule.refusal, true)
@@ -312,7 +315,7 @@ function kind(name: string): string {
       return "search"
     case "changes":
       return "read"
-    case "shell":
+    case "Bash":
       return "execute"
   }
   return "other"

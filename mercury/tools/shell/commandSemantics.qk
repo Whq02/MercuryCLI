@@ -1,0 +1,146 @@
+type Interpretation = { isError: bool, message: string }
+
+const WHICH_LONG_FLAGS = ["--all", "--read-alias", "--skip-alias", "--read-functions", "--skip-functions", "--skip-dot", "--skip-tilde", "--show-dot", "--show-tilde", "--tty-only"]
+
+function semantic(word: string, exitCode: int): Interpretation {
+  if (exitCode == 0) {
+    return { isError: false, message: "" }
+  }
+  const message = prompts.exitOneMessage(word)
+  if (exitCode == 1 && message != "") {
+    return { isError: false, message }
+  }
+  return { isError: true, message: prompts.failedWithExitCode(exitCode) }
+}
+
+function assignmentWord(word: string): bool {
+  const equals = word.indexOf("=")
+  if (equals <= 0) {
+    return false
+  }
+  for (let i = 0; i < equals; i += 1) {
+    const c = word.charCodeAt(i)
+    if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (i > 0 && c >= 48 && c <= 57))) {
+      return false
+    }
+  }
+  return true
+}
+
+function wordsOf(stage: string): string[] {
+  let words: string[] = []
+  for (const word of stage.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  return words
+}
+
+function commandWord(stage: string): string {
+  const words = wordsOf(stage)
+  let i = 0
+  while (i < words.length && assignmentWord(words[i])) {
+    i += 1
+  }
+  if (i < words.length && words[i] == "env") {
+    i += 1
+    while (i < words.length && (assignmentWord(words[i]) || words[i].startsWith("-"))) {
+      i += 1
+    }
+  }
+  if (i + 1 < words.length && words[i] == "command" && (words[i + 1] == "-v" || words[i + 1] == "-V")) {
+    return "command -v"
+  }
+  return i < words.length ? words[i] : ""
+}
+
+function lastStage(command: string, windows: bool): string {
+  if (windows) {
+    return command
+  }
+  const stages = shellread.commands(command)
+  return stages.length == 0 ? command : stages[stages.length - 1]
+}
+
+function firstStage(command: string, windows: bool): string {
+  if (windows) {
+    return command
+  }
+  const reading = shellread.read(command)
+  if (reading.fault != "" || reading.commands.length == 0 || reading.commands[0].words.length == 0) {
+    return command
+  }
+  const first = reading.commands[0]
+  return command.slice(first.words[0].at, first.words[first.words.length - 1].end)
+}
+
+function shortFlags(arg: string): bool {
+  if (arg.length < 2) {
+    return false
+  }
+  for (let i = 1; i < arg.length; i += 1) {
+    if (arg[i] != "a" && arg[i] != "s") {
+      return false
+    }
+  }
+  return true
+}
+
+function whichOperandCount(stage: string): int {
+  const argv = wordsOf(stage)
+  let i = 0
+  while (i < argv.length && assignmentWord(argv[i])) {
+    i += 1
+  }
+  if (i < argv.length && argv[i] == "env") {
+    i += 1
+    while (i < argv.length) {
+      if (argv[i] == "-u") {
+        i += 2
+      } else if (assignmentWord(argv[i]) || argv[i].startsWith("-")) {
+        i += 1
+      } else {
+        break
+      }
+    }
+  }
+  if (i >= argv.length || argv[i] != "which") {
+    return 0
+  }
+  let operands = 0
+  let optionsEnded = false
+  for (let k = i + 1; k < argv.length; k += 1) {
+    const arg = argv[k]
+    if (!optionsEnded && arg == "--") {
+      optionsEnded = true
+    } else if (!optionsEnded && arg.startsWith("-")) {
+      if (!WHICH_LONG_FLAGS.includes(arg) && !shortFlags(arg)) {
+        return 0
+      }
+    } else {
+      operands += 1
+    }
+  }
+  return operands
+}
+
+function interpretCommandResult(command: string, exitCode: int, windows: bool): Interpretation {
+  if (exitCode == 0) {
+    return { isError: false, message: "" }
+  }
+  const stage = lastStage(command, windows)
+  const base = commandWord(stage)
+  if (base == "which" && exitCode > 1 && exitCode < 126 && exitCode <= whichOperandCount(stage)) {
+    return { isError: false, message: prompts.exitOneMessage("which") }
+  }
+  if (prompts.exitOneMessage(base) != "") {
+    return semantic(base, exitCode)
+  }
+  return { isError: true, message: prompts.failedWithExitCode(exitCode) }
+}
+
+function exitLine(exitCode: int, diedOnItsOwn: bool, signalsCount: bool): string {
+  const words = diedOnItsOwn && signalsCount ? prompts.exitSignal(exitCode) : ""
+  return words == "" ? prompts.exitedWithCode(exitCode) : words
+}

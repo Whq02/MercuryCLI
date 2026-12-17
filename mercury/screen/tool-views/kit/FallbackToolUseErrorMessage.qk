@@ -1,7 +1,11 @@
 const ERROR_BODY_LINES = 4
 
 function deriveDisplayedError(text: string): string {
-  const trimmed = wrap.plain(text).trim()
+  const plain = wrap.plain(text)
+  const open = plain.indexOf(prompts.TOOL_USE_ERROR_OPEN)
+  const close = open < 0 ? -1 : plain.indexOf(prompts.TOOL_USE_ERROR_CLOSE, open)
+  const extracted = close < 0 ? plain : plain.slice(open + prompts.TOOL_USE_ERROR_OPEN.length, close)
+  const trimmed = extracted.split("<error>").join("").split("</error>").join("").trim()
   if (trimmed == "") {
     return "Tool execution failed"
   }

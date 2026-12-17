@@ -4,7 +4,7 @@ function seat(name: string, home: string): string {
   return `${SYSTEM} You are seat ${name} of a crew that main leads, working at the same time as the other seats. Your copy of the project is ${home}/${name}/work: your file paths are relative to this copy and your commands start there. Change nothing outside it. Lines posted to you arrive as user messages. End each turn with a short report of what you did and what is unresolved: it is posted to main.`
 }
 
-function offered(longest: int, debugging: int, year: int): dialog.Tool[] {
+function offered(longest: int, debugging: int, year: int, shellDefault: int, shellMax: int, shellOutput: int): dialog.Tool[] {
   return [
     { name: "quick", description: "Build a Quicksilver program from its text and run it in the project folder, answering its status, stdout and stderr, or why it did not build. It is one file with `function main(): int uses screen`; main may use the screen, clock, random, files, shell and network doors, as a program of the user's own does. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"program":{"type":"string","minLength":1},"timeoutMs":{"type":"integer","minimum":1,"maximum":${longest}}},"required":["program","timeoutMs"],"additionalProperties":false}` },
     { name: "read", description: "Read a text file. path is absolute, or relative to the project folder; ~ is the user's home folder.", schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}' },
@@ -18,7 +18,8 @@ function offered(longest: int, debugging: int, year: int): dialog.Tool[] {
     { name: "Grep", description: 'Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.', schema: '{"type":"object","properties":{"pattern":{"type":"string","description":"The ripgrep regular expression to search for; lookaround and backreferences fall back to PCRE2"},"path":{"description":"The file or directory to search; the current working directory when omitted.","type":"string"},"glob":{"description":"Search only files matching this glob (rg --glob)","type":"string"},"output_mode":{"description":"What comes back: \\"files_with_matches\\" (the default) lists the paths that match, declarations and documents among them; \\"content\\" prints each matching line with its path — the mode for reading or counting call sites; \\"count\\" tallies matches per file.","type":"string","enum":["content","files_with_matches","count"]},"-B":{"description":"Context lines printed before each hit (rg -B; \\"content\\" mode only).","type":"number"},"-A":{"description":"Context lines printed after each hit (rg -A; \\"content\\" mode only).","type":"number"},"-C":{"description":"Context lines printed both sides of each hit (rg -C; \\"content\\" mode only).","type":"number"},"context":{"description":"Same as -C.","type":"number"},"-n":{"description":"Prefix output with line numbers (rg -n; \\"content\\" mode only). On by default.","type":"boolean"},"-i":{"description":"Match case-insensitively (rg -i)","type":"boolean"},"type":{"description":"Search only one file type (rg --type): js, py, rust, go and the like.","type":"string"},"head_limit":{"description":"Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.","type":"number"},"offset":{"description":"Skip this many lines/entries before the head_limit window applies (paging). Default 0.","type":"number"},"multiline":{"description":"Let patterns span line boundaries, with . matching newlines (rg -U --multiline-dotall). Off by default.","type":"boolean"},"literal":{"description":"Match the pattern as exact text, not a regex (rg -F). Off by default.","type":"boolean"}},"required":["pattern"],"additionalProperties":false}' },
     { name: "Glob", description: 'Finds files by glob pattern and returns the matching paths, newest modification first. Ignore files apply; the result ends with a count of the matches they hid, and naming an ignored folder as the path searches inside it.', schema: '{"type":"object","properties":{"pattern":{"type":"string","description":"The glob expression files must match"},"path":{"description":"The directory to search; the current working directory when omitted.","type":"string"}},"required":["pattern"],"additionalProperties":false}' },
     { name: "video", description: "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}' },
-    { name: "shell", description: "Run a shell command in the project folder and answer its status, stdout and stderr. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"command":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${longest}}},"required":["command","timeoutMs"],"additionalProperties":false}` },
+    { name: "Bash", description: `Runs one shell command and returns its output, stdout and stderr merged in the order written. The output comes back to you; the operator sees at most a folded preview.\n\nUp to ${shellOutput} characters come back inline; a longer output is saved to a file, and the result carries its path with about 4000 characters from its start and end. A non-zero exit comes back as an error ending \`Exited with code N\`, except exit 1 when the last command is grep, rg, find, diff, cmp, pgrep, test, \`[\`, which or \`command -v\`: a result labelled with what the exit means, such as \`no matches found (exit code 1)\`.\n\nIn the main conversation the working directory persists between calls (a crewmate's does not); shell variables, functions and options never do, and no call carries the aliases, functions or options of your profile (bash) in this session.`, schema: `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"command":{"type":"string","description":"The command to execute"},"timeout":{"description":"Milliseconds the call waits (default ${shellDefault}, max ${shellMax}). When it passes, the command moves to the background and keeps running, and the result names the task id TaskStop takes; a \`sleep\`-first command is killed instead.","type":"number"},"description":{"description":"A few words naming what the command does, shown to the operator.","type":"string"},"run_in_background":{"description":"Start the command and return at once with a task id and an output file. A notice with its exit code reaches you when it ends; the command is stopped when the run that started it ends.","type":"boolean"}},"required":["command"],"additionalProperties":false}` },
+    { name: "TaskStop", description: 'Stops a running background task by id and reports whether the stop landed. A task that has already finished is not an error: the answer says how and when it ended and where its output file is, and nothing is stopped.', schema: '{"type":"object","properties":{"task_id":{"description":"The id of the background task to stop","type":"string"},"shell_id":{"description":"Deprecated: use task_id instead. The id of the background shell to stop.","type":"string"}},"additionalProperties":false}' },
     { name: "image", description: "Make one image from a text prompt with this chat's provider and save it in the project. Choose a new path: an existing file is refused, never replaced. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
   ]
 }
@@ -285,8 +286,11 @@ function readFileCall(quoted: string): string {
   return `read(path: ${quoted})`
 }
 
+const TOOL_USE_ERROR_OPEN = "<tool_use_error>"
+const TOOL_USE_ERROR_CLOSE = "</tool_use_error>"
+
 function toolUseError(message: string): string {
-  return `<tool_use_error>${message}</tool_use_error>`
+  return `${TOOL_USE_ERROR_OPEN}${message}${TOOL_USE_ERROR_CLOSE}`
 }
 
 const NO_MATCHES_FOUND = "No matches found"
@@ -417,11 +421,9 @@ function searchOverflowed(megabytes: int, kept: int): string {
 
 const EMPTY_COMMAND_REFUSAL = "Nothing to run: the command is empty. Pass the command to execute."
 
-function shellCommandFailed(code: int, interrupted: bool): string {
-  return !interrupted && code != 0 ? `Shell command failed (exit code ${code})` : "Shell command failed"
+function shellCommandFailed(code: int): string {
+  return code != 0 ? `Shell command failed (exit code ${code})` : "Shell command failed"
 }
-
-const COMMAND_FAILED_SILENTLY = "The command failed and produced no output."
 
 function exitedWithCode(code: int): string {
   return `Exited with code ${code}`
@@ -461,8 +463,6 @@ function exitNote(message: string, code: int): string {
 function noOutput(tool: string): string {
   return `(The ${tool} tool completed successfully with no output)`
 }
-
-const COMMAND_ABORTED = "<error>The command was aborted before completion.</error>"
 
 function commandTimedOut(limit: string): string {
   return `Command timed out after ${limit}.`
@@ -506,10 +506,6 @@ function persistedOutput(size: string, path: string, road: string, chars: int, p
 
 function fullOutputSaved(path: string, road: string, preview: string): string {
   return `Full output saved to: ${path} (${road})\n\n${preview}`
-}
-
-function pathMissing(folder: string): string {
-  return `Path "${folder}" does not exist`
 }
 
 const SHELL_ENDED_UNREAD = "The shell ended before it read this command, so nothing ran. A file the shell reads when it starts can end it or hand it to another program: BASH_ENV names such a file."
@@ -556,8 +552,14 @@ function taskNotification(id: string, toolUseId: string, command: string, path: 
   return lines.join("\n")
 }
 
+function isBackgroundNotice(line: string): bool {
+  return line.startsWith("Running in the background (ID: ") || line.startsWith("The operator moved this command to the background as task ") || line.startsWith("Command timed out after ") && line.includes(" and was moved to the background with ID: ")
+}
+
+const BACKGROUND_FINISHED_HEAD = "<system-reminder>\nA background command finished; its status, output and output file follow:\n"
+
 function backgroundFinished(raw: string): string {
-  return `<system-reminder>\nA background command finished; its status, output and output file follow:\n${raw}\n</system-reminder>`
+  return `${BACKGROUND_FINISHED_HEAD}${raw}\n</system-reminder>`
 }
 
 const TASK_ID_REQUIRED = "Either task_id or shell_id is required."
@@ -566,10 +568,6 @@ const OWN_COMMAND_ONLY = "A crewmate can stop only its own background command."
 
 function noTaskFound(id: string): string {
   return `No task found with id ${id}`
-}
-
-function taskNotRunning(id: string, status: string): string {
-  return `Task ${id} is not running (status: ${status})`
 }
 
 function stoppedTask(id: string, command: string): string {

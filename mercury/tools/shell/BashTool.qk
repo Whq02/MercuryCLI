@@ -1,0 +1,29 @@
+type Input = { command: string, timeout: GrepTool.Count, description: string, run_in_background: bool }
+
+type Out = {
+  stdout: string, stderr: string,
+  backgroundTaskId: string, backgroundOutputPath: string, backgroundLifetime: string, stopOffered: bool,
+  backgroundOutputIsTail: bool, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
+  exitNote: string, timeoutClampNotice: string, persistedOutputPath: string, persistedOutputSize: int
+}
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (!["command", "timeout", "description", "run_in_background"].includes(key)) {
+      fail tools.Refused { why: prompts.FIELDS }
+    }
+  }
+  const command = tools.field(args, "command")
+  if (command.trim() == "") {
+    fail tools.Refused { why: prompts.EMPTY_COMMAND_REFUSAL }
+  }
+  return { command, timeout: GrepTool.semanticNumber(args, "timeout"), description: GrepTool.optional(args, "description"), run_in_background: GrepTool.semanticBoolean(args, "run_in_background", false) }
+}
+
+function blank(): Out {
+  return { stdout: "", stderr: "", backgroundTaskId: "", backgroundOutputPath: "", backgroundLifetime: "", stopOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0, exitNote: "", timeoutClampNotice: "", persistedOutputPath: "", persistedOutputSize: 0 }
+}

@@ -1,0 +1,21 @@
+function stripEmptyLines(content: string): string {
+  const lines = content.split("\r\n").join("\n").split("\r").join("\n").split("\n")
+  let start = 0
+  while (start < lines.length && lines[start].trim() == "") {
+    start += 1
+  }
+  let end = lines.length - 1
+  while (end >= start && lines[end].trim() == "") {
+    end -= 1
+  }
+  return start > end ? "" : lines.slice(start, end + 1).join("\n")
+}
+
+function formatOutput(content: string, preExcerpted: bool, maxLength: int): string {
+  if (content.length <= maxLength || preExcerpted) {
+    return content
+  }
+  let o = cutOutput.options(maxLength, outputLimits.OUTPUT_HEAD_SHARE)
+  o.noun = "output"
+  return cutOutput.cut(content, o).text
+}

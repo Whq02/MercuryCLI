@@ -1,39 +1,29 @@
-type BashResultContent = { code: int, stdout: string, stderr: string, shaped: bool }
+type BashResultContent = { stdout: string, inBackground: bool, emptied: bool }
 
 function parse(text: string): BashResultContent {
-  const head = "status "
-  const out = "\nstdout:\n"
-  const err = "\nstderr:\n"
-  const first = text.indexOf(out)
-  if (!text.startsWith(head) || first < 0) {
-    return { code: 0, stdout: text, stderr: "", shaped: false }
+  if (text == prompts.noOutput("Bash")) {
+    return { stdout: "", inBackground: false, emptied: true }
   }
-  const code = parseInt(text.slice(head.length, first)) ?? 0
-  const body = text.slice(first + out.length - 1)
-  const cut = body.lastIndexOf(err)
-  if (cut < 0) {
-    return { code, stdout: body.slice(1), stderr: "", shaped: true }
+  const cut = text.lastIndexOf("\n")
+  if (prompts.isBackgroundNotice(text.slice(cut + 1))) {
+    return { stdout: cut < 0 ? "" : text.slice(0, cut), inBackground: true, emptied: false }
   }
-  return { code, stdout: body.slice(1, cut), stderr: body.slice(cut + err.length), shaped: true }
+  return { stdout: text, inBackground: false, emptied: false }
 }
 
-function BashToolResultMessage(content: BashResultContent, verbose: bool, tok: mercuryTokens.Tokens, width: int): string[] {
-  const stdoutEmpty = content.stdout.trim() == ""
-  const stderrBlank = content.stderr.trim() == ""
+function BashToolResultMessage(content: BashResultContent, verbose: bool, width: int): string[] {
   let out: string[] = []
-  if (!stdoutEmpty) {
+  if (content.stdout.trim() != "") {
     for (const row of OutputLine.OutputLine(content.stdout, verbose, -1, width)) {
       out.push(row)
     }
   }
-  if (!stderrBlank) {
-    for (const row of OutputLine.OutputLine(content.stderr, verbose, tok.failure, width)) {
+  if (content.inBackground) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("Running in the background", mercuryPalette.FAINT)), width, 1)) {
       out.push(row)
     }
-  }
-  if (stdoutEmpty && stderrBlank) {
-    const note = content.code == 0 ? "No output" : `Exited with code ${content.code}`
-    out = MessageResponse.MessageResponse(ThemedText.dimColor(color.paint(note, mercuryPalette.FAINT)), width, 1)
+  } else if (out.length == 0) {
+    out = MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("No output", mercuryPalette.FAINT)), width, 1)
   }
   return out
 }

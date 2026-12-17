@@ -85,7 +85,7 @@ function lastToolKind(l: streamToScreen.Live): string {
           return "reading"
         case "write", "replace", "apply":
           return "editing"
-        case "shell", "quick", "debug":
+        case "Bash", "quick", "debug":
           return "shell"
         case "launch", "post", "board", "stop", "crew":
           return "crew"

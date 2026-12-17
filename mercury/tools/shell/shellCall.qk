@@ -1,0 +1,254 @@
+const QUIET_WINDOW_MS = 2000
+const FRAME_UNREAD = "the shell has not read this command\n"
+
+type Plan = { id: string, output: string, mark: string, folder: string, effective: int, clamp: string, auto: bool, lifetime: string, stopOffered: bool, launched: int, seat: string, windows: bool }
+
+type Seen = { stdout: string, isTail: bool }
+
+function quote(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function firstCommandWord(command: string, windows: bool): string {
+  const words = commandSemantics.wordsOf(commandSemantics.firstStage(command, windows))
+  return words.length == 0 ? "" : words[0]
+}
+
+function runFolder(seat: string, mut notes: string[]): string uses files, shell {
+  if (seat != "") {
+    return filesCwd.getCwd(seat)
+  }
+  const original = filesCwd.getOriginalCwd()
+  const kept = shellTaskState.stood()
+  if (kept == "") {
+    return original
+  }
+  try {
+    files.stat(kept)
+  } catch (e: NotFound) {
+    shellTaskState.stand("")
+    notes.push(prompts.shellDirectoryIsNow(original, kept))
+    return original
+  } catch (e: Denied) {
+    return kept
+  }
+  return kept
+}
+
+function framed(command: string, p: Plan): string {
+  if (p.windows) {
+    return `cd /d "${p.folder}" && ${command}`
+  }
+  const mark = quote(p.mark)
+  return `{ : >| ${mark}; } 2>/dev/null; exec </dev/null >${quote(p.output)} 2>&1; cd -- ${quote(p.folder)} && eval ${quote(command)} && { { pwd -P >| ${mark}; } 2>/dev/null || true; }`
+}
+
+function dropped(path: string) uses files {
+  try {
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, stopOffered: bool): dialog.Part uses files, shell, clock, random {
+  const windows = files.system() == "windows"
+  const cap = timeouts.getMaxBashTimeoutMs()
+  const asked = input.timeout
+  const wanted = asked.given && asked.whole != 0 ? asked.whole : timeouts.getDefaultBashTimeoutMs()
+  const clamp = asked.given && asked.whole > cap ? prompts.timeoutClamped(textFormat.formatTimeLimit(asked.whole), textFormat.formatTimeLimit(cap)) : ""
+  let notes: string[] = []
+  const folder = runFolder(seat, notes)
+  const id = taskBase.generateTaskId("b")
+  const output = diskOutput.getTaskOutputPath(id)
+  const p: Plan = {
+    id, output, mark: `${output.slice(0, output.length - diskOutput.SUFFIX.length)}.cwd`, folder, effective: wanted < cap ? wanted : cap, clamp,
+    auto: firstCommandWord(input.command, windows) != "sleep", lifetime: seat != "" ? "crewmate" : shellTaskState.lives(), stopOffered, launched: clock.now(), seat, windows
+  }
+  if (!windows) {
+    try {
+      files.write(p.mark, FRAME_UNREAD)
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  shellTaskState.enrol({
+    id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
+    frame: framed(input.command, p), confined, pump: windows, outputFile: output, markFile: windows ? "" : p.mark,
+    status: "starting", backgrounded: false, notified: false, startTime: p.launched, endTime: 0, code: 0,
+    timeout: p.effective, capAt: 0, stop: "", killedBy: ""
+  })
+  shellProcess.begin(id)
+  if (input.run_in_background) {
+    let state = shellTaskState.glance(id)
+    while (state != null && state.status == "starting") {
+      clock.sleep(1)
+      state = shellTaskState.glance(id)
+    }
+    if (shellTaskState.background(id, 0)) {
+      return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, "", false, false, 0)), false)
+    }
+  }
+  return awaited(toolUseId, input.command, p, notes)
+}
+
+function moved(p: Plan, stdout: string, isTail: bool, byUser: bool, afterMs: int): BashTool.Out {
+  let out = BashTool.blank()
+  out.stdout = stdout
+  out.backgroundTaskId = p.id
+  out.backgroundOutputPath = p.output
+  out.backgroundLifetime = p.lifetime
+  out.stopOffered = p.stopOffered
+  out.backgroundOutputIsTail = isTail
+  out.backgroundedByUser = byUser
+  out.timeoutAutoBackgroundedAfterMs = afterMs
+  out.timeoutClampNotice = afterMs == 0 ? "" : p.clamp
+  return out
+}
+
+function awaited(toolUseId: string, command: string, p: Plan, notes: string[]): dialog.Part uses files, shell, clock {
+  if (p.seat == "") {
+    chat.backgroundAsked()
+  }
+  while (true) {
+    const state = shellTaskState.glance(p.id)
+    if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
+      return finished(toolUseId, command, p, notes)
+    }
+    const now = clock.now()
+    const elapsed = now - p.launched
+    if (p.effective > 0 && elapsed >= p.effective) {
+      if (!p.auto) {
+        shellTaskState.stopping(p.id, "timeout")
+      } else if (shellTaskState.background(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
+        const seen = readOutputSoFar(p.output)
+        return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, seen.stdout, seen.isTail, false, p.effective)), false)
+      }
+    } else if (p.seat == "" && chat.backgroundAsked()) {
+      if (shellTaskState.background(p.id, 0)) {
+        return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, readOutputSoFar(p.output).stdout, false, true, 0)), false)
+      }
+    } else if (elapsed >= QUIET_WINDOW_MS && crew.halted(p.seat)) {
+      if (shellTaskState.background(p.id, 0)) {
+        return dialog.result(toolUseId, resultBlock.mapResultToBlock(moved(p, readOutputSoFar(p.output).stdout, false, false, 0)), false)
+      }
+    }
+    clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
+  }
+}
+
+function readOutputSoFar(path: string): Seen uses files, shell {
+  const cap = outputLimits.getMaxOutputLength()
+  const size = shellProcess.sized(path)
+  if (size == 0) {
+    return { stdout: "", isTail: false }
+  }
+  try {
+    const text = size <= cap ? files.read(path) : files.part(path, size - cap, cap)
+    return { stdout: shellOutput.formatOutput(shellOutput.stripEmptyLines(text), false, cap), isTail: size > cap }
+  } catch (e: NotFound | Denied) {
+    return { stdout: "", isTail: false }
+  }
+}
+
+function failure(code: int, text: string, windowed: bool): string {
+  const headline = prompts.shellCommandFailed(code)
+  const combined = (text == "" ? headline : `${headline}\n${text}`).trim()
+  if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS || windowed) {
+    return prompts.toolUseError(combined)
+  }
+  let o = cutOutput.options(cutOutput.ERROR_SPILL_THRESHOLD_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+  o.noun = "error output"
+  return prompts.toolUseError(cutOutput.cut(combined, o).text)
+}
+
+function finished(toolUseId: string, command: string, p: Plan, notes: string[]): dialog.Part uses files, shell {
+  const task = shellTaskState.forget(p.id)
+  if (task == null || task.killedBy == "unstarted") {
+    dropped(p.mark)
+    return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false), true)
+  }
+  let code = task.code
+  let own: string[] = []
+  const policy = shellProcess.policyNoticeFor(task.killedBy, p.effective)
+  if (policy != "") {
+    own.push(policy)
+  }
+  for (const note of notes) {
+    own.push(note)
+  }
+  if (!p.windows) {
+    let left = ""
+    try {
+      left = files.read(p.mark)
+    } catch (e: NotFound | Denied) {
+    }
+    if (left == FRAME_UNREAD) {
+      own.push(prompts.SHELL_ENDED_UNREAD)
+      code = code == 0 ? 126 : code
+    } else if (p.seat == "" && left.trim() != "" && left.trim() != p.folder) {
+      shellTaskState.stand(left.trim())
+    }
+    dropped(p.mark)
+  }
+  const cap = outputLimits.getMaxOutputLength()
+  const size = shellProcess.sized(p.output)
+  let stdout = ""
+  let kept = false
+  try {
+    if (size > cap) {
+      const tail = max(4096, cap * (100 - outputLimits.OUTPUT_HEAD_SHARE) / 100)
+      let o = cutOutput.options(cap, outputLimits.OUTPUT_HEAD_SHARE)
+      o.noun = "output"
+      o.path = p.output
+      o.totalBytes = size
+      stdout = cutOutput.cutFileHeadAndTail(files.part(p.output, 0, cap), files.part(p.output, size - tail, tail), o).text
+      kept = true
+    } else if (size > 0) {
+      stdout = files.read(p.output)
+    }
+  } catch (e: NotFound | Denied) {
+  }
+  const said = own.join("\n")
+  let out = `${stdout.trimEnd()}\n`
+  if (said != "") {
+    out += `${said}\n`
+  }
+  if (task.killedBy == "timeout") {
+    out += `${prompts.SLEEP_TIMEOUT_WHY}\n`
+  }
+  const read = commandSemantics.interpretCommandResult(command, code, p.windows)
+  if (read.isError) {
+    out += `\n${commandSemantics.exitLine(code, said == "", !p.windows)}`
+  }
+  let persisted = kept
+  if (!kept && read.isError && out.length > cutOutput.ERROR_SPILL_THRESHOLD_CHARS) {
+    try {
+      files.write(p.output, out)
+      persisted = true
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  if (!persisted) {
+    dropped(p.output)
+  }
+  const bytes = kept ? size : out.length
+  if (read.isError) {
+    if (!persisted) {
+      return dialog.result(toolUseId, failure(code, out, false), true)
+    }
+    let o = cutOutput.options(cutOutput.PERSISTED_PREVIEW_CHARS, cutOutput.PERSISTED_PREVIEW_HEAD_SHARE)
+    o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+    o.totalBytes = bytes
+    o.noun = "error output"
+    o.path = p.output
+    return dialog.result(toolUseId, failure(code, prompts.fullOutputSaved(p.output, cutOutput.readFileCall(p.output), cutOutput.cut(out, o).text), true), true)
+  }
+  let result = BashTool.blank()
+  result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), kept, cap)
+  result.exitNote = code != 0 && read.message != "" ? prompts.exitNote(read.message, code) : ""
+  result.timeoutClampNotice = p.clamp
+  if (kept) {
+    result.persistedOutputPath = p.output
+    result.persistedOutputSize = size
+  }
+  return dialog.result(toolUseId, resultBlock.mapResultToBlock(result), false)
+}

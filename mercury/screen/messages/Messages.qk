@@ -277,6 +277,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           } else if (part.text.startsWith(prompts.TURNOVER_INTRO)) {
             w.rows.push({ kind: "fold", text: part.text, landing: landing(history) })
             break
+          } else if (part.text.startsWith(prompts.BACKGROUND_FINISHED_HEAD)) {
+            for (const block of noticeRows.backgroundNoticeBlocks(part.text)) {
+              w.rows.push({ kind: "task", at: turn.at, delivered: null, block })
+            }
           } else if (board != null && crew.posted(part.text)) {
             heard(w, board, part.text, turn.at)
           } else if (part.text.trim() != "") {

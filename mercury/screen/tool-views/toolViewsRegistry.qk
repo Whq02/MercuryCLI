@@ -15,8 +15,8 @@ function field(input: json.Value, key: string): string {
 
 function userFacingName(name: string, input: json.Value): string {
   switch (name) {
-    case "shell":
-      return "Bash"
+    case "TaskStop":
+      return "Stop Task"
     case "read":
       return "Read"
     case "write":
@@ -54,10 +54,12 @@ function oneLineCommandDisplay(command: string): string {
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string {
   switch (name) {
-    case "shell": {
+    case "Bash": {
       const command = wrap.plain(field(input, "command"))
       return verbose ? command : oneLineCommandDisplay(command)
     }
+    case "TaskStop":
+      return ""
     case "read", "write", "replace":
       return wrap.plain(field(input, "path"))
     case "launch":
@@ -109,9 +111,9 @@ function found(name: string, result: string): string {
 
 function summarizeToolResult(name: string, result: string): string {
   switch (name) {
-    case "shell": {
+    case "Bash": {
       const out = BashToolResultMessage.parse(result)
-      if (!out.shaped || out.stderr.trim() != "") {
+      if (out.inBackground) {
         return ""
       }
       const text = wrap.plain(out.stdout).trim()
@@ -132,7 +134,7 @@ function summarizeToolResult(name: string, result: string): string {
 
 function toolVerbFor(name: string, input: json.Value): string {
   switch (name) {
-    case "shell": {
+    case "Bash": {
       const command = field(input, "command")
       return command == "" ? "Running a command" : `Running ${clip(command)}`
     }

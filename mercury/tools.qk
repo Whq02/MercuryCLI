@@ -8,8 +8,8 @@ type Order = { command: string, limit: int }
 
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
-function catalogue(): dialog.Tool[] {
-  return prompts.offered(LONGEST, debug.LONGEST, schedule.YEAR)
+function catalogue(): dialog.Tool[] uses shell {
+  return prompts.offered(LONGEST, debug.LONGEST, schedule.YEAR, timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength())
 }
 
 function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell, clock {
@@ -40,7 +40,7 @@ function run(name: string, given: json.Value, seat: string): string uses files, 
       return worktree.changes(only(given, 1))
     case "apply":
       return worktree.apply(only(given, 1))
-    case "Grep", "Glob":
+    case "Grep", "Glob", "TaskStop":
       return ported(name, given, seat)
     case "schedule":
       return schedule.call(given)
@@ -50,13 +50,19 @@ function run(name: string, given: json.Value, seat: string): string uses files, 
 
 function ported(name: string, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
   try {
-    return name == "Grep" ? GrepTool.mapGrepResultToBlock(grepCall.grepCall(GrepTool.read(given), seat)) : GlobTool.globCall(GlobTool.read(given), seat)
+    switch (name) {
+      case "Grep":
+        return GrepTool.mapGrepResultToBlock(grepCall.grepCall(GrepTool.read(given), seat))
+      case "Glob":
+        return GlobTool.globCall(GlobTool.read(given), seat)
+    }
+    return TaskStopTool.taskStopCall(given, seat)
   } catch (e: Refused) {
     fail Refused { why: prompts.toolUseError(e.why) }
   }
 }
 
-function offered(): string {
+function offered(): string uses shell {
   let names: string[] = []
   for (const t of catalogue()) {
     names.push(t.name)
