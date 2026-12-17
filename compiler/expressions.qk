@@ -199,6 +199,14 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
   if (t.forms[actual] == typekey.OPTIONAL && t.forms[expected] != typekey.OPTIONAL && (typekey.base(t, actual) == expected || typekey.within(t, b, typekey.base(t, actual), expected))) {
     return named ? `: test ${x} != null first, or write ${x} ?? a fallback` : ": test it against null first, or put ?? and a fallback after it"
   }
+  const labels = t.nodes[id].tag == tag.STRING_LIT ? typekey.labels(t, b, typekey.base(t, expected)) : []
+  if (labels.length > 0) {
+    let quoted: string[] = []
+    for (const label of labels) {
+      quoted.push("\"" + label + "\"")
+    }
+    return ": \"" + t.nodes[id].text + "\" is none of its labels; write " + quoted.join(" or ")
+  }
   if (t.forms[actual] == typekey.JOB) {
     return ": await it first, as in await " + (named ? x : "job")
   }
