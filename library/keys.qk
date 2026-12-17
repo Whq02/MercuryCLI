@@ -20,6 +20,8 @@ const REPORTING = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
 const UNREPORTING = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l"
 const FOCUSING = "\x1b[?1004h"
 const UNFOCUSING = "\x1b[?1004l"
+const SCROLLING = "\x1b[?1007h"
+const UNSCROLLING = "\x1b[?1007l"
 
 function start(limit: int): Reader {
   return { pending: "", pasting: false, pasted: [], size: 0, limit: limit }
@@ -39,6 +41,14 @@ function focusOn(): string {
 
 function focusOff(): string {
   return UNFOCUSING
+}
+
+function scrollOn(): string {
+  return SCROLLING
+}
+
+function scrollOff(): string {
+  return UNSCROLLING
 }
 
 function feed(mut r: Reader, bytes: string): Key[] {

@@ -13,7 +13,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState }
 
 type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string }
 
@@ -354,7 +354,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   }
   let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
   joined(record, selector)
-  if (begin(mouseCapture.isMouseCaptureEnabled())) {
+  if (begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
     const status = shown(allowCommands, chatting)
     left(record, chatting.kept.status)
     crew.leave()
@@ -606,12 +606,12 @@ function headed(head: string): string {
   return at.startsWith("ref: refs/heads/") ? at.slice(16) : at.slice(0, 7)
 }
 
-door function begin(capture: bool): bool uses screen {
-  if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
+door function begin(capture: bool, system: string, xtermJs: bool): bool uses screen {
+  if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keys.scrollOff() + keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
     return false
   }
-  screen.write(compositor.enter() + paste.on() + keys.focusOn() + (capture ? keys.mouseOn() : ""))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0 }
+  screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs) }
   return true
 }
 
@@ -668,8 +668,8 @@ door function suspend(): bool uses screen {
 }
 
 door function resume() uses screen {
-  if (app != null && screen.raw(pointer.POINTER_SHAPE_RESET + keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
-    screen.write(compositor.enter() + paste.on() + keys.focusOn() + (app.capture ? keys.mouseOn() : ""))
+  if (app != null && screen.raw(pointer.POINTER_SHAPE_RESET + keys.scrollOff() + keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
+    screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(app.capture, app.system))
     app.previous = compositor.start()
     app.mark = ""
     app.shape = ""
@@ -686,7 +686,7 @@ door function capture(word: string): mouseCapture.Switched uses screen {
   }
   app.capture = next
   app.state.pointer = { ...app.state.pointer, down: false, pressed: "", hover: "", gesture: "", selection: selection.idle() }
-  screen.write(next ? keys.mouseOn() : keys.mouseOff())
+  screen.write(mouseCapture.switchScrollInput(next, app.system))
   return { text: next ? mouseCapture.ON : mouseCapture.OFF, changed: true, on: next }
 }
 
@@ -1030,6 +1030,7 @@ function press(mut s: Screen, bytes: string, now: int) {
   const height = s.pane.height
   let notches = 0
   let dragged = 0
+  let rolled = 0
   let scrolled = false
   for (const heard of found) {
     if (heard.name == "mouse") {
@@ -1047,6 +1048,13 @@ function press(mut s: Screen, bytes: string, now: int) {
       continue
     }
     const covered = composer.covered(s.state.composer)
+    if (!s.capture && !covered && !Messages.holds(s.state.messages) && ScrollKeybindingHandler.isPlainArrow(heard)) {
+      let accel = s.accel
+      const step = ScrollKeybindingHandler.computeWheelStep(accel, heard.name == "up" ? -1 : 1, now)
+      s.accel = accel
+      rolled += heard.name == "up" ? step : -step
+      continue
+    }
     const key = covered && pointer.outside(heard, s.popup) ? ESCAPE : heard
     if (key.name == "mouse" && !(covered && Messages.notch(key) != 0)) {
       const m = key.mouse
@@ -1156,10 +1164,10 @@ function press(mut s: Screen, bytes: string, now: int) {
   let hand = s.state.pointer
   dragged += pointer.drift(hand, s.pane, now)
   s.state.pointer = hand
-  if (notches != 0 || dragged != 0 || scrolled) {
+  if (notches != 0 || dragged != 0 || rolled != 0 || scrolled) {
     let messages = s.state.messages
     Messages.wheel(messages, notches, height)
-    messages.scroll = max(0, messages.scroll + dragged)
+    messages.scroll = max(0, messages.scroll + dragged + rolled)
     s.state.messages = messages
     s.state.messages.scroll = pane.reach(s.state, s.pane.width, height)
   }

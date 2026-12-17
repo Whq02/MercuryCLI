@@ -1,0 +1,133 @@
+const NATIVE_HALFLIFE_MS = 150
+const NATIVE_DISENGAGE_GAP_MS = 1500
+const FLIP_WINDOW_MS = 200
+const CADENCE_MIN_GAP_MS = 30
+const CADENCE_MAX_GAP_MS = 400
+const SAME_BATCH_GAP_MS = 5
+const TRACKPAD_WINDOW_MS = 40
+const NEVER = 1_099_511_627_776
+const LN2 = 0.6931471805599453
+
+type WheelAccelState = { time: int, mult: float, dir: int, xtermJs: bool, frac: float, base: float, pendingFlip: int, wheelMode: bool, burstCount: int, cadenceCount: int }
+
+function initWheelAccel(xtermJs: bool): WheelAccelState {
+  return { time: 0, mult: 1.0, dir: 0, xtermJs, frac: 0.0, base: 1.0, pendingFlip: 0, wheelMode: false, burstCount: 0, cadenceCount: 0 }
+}
+
+function isPlainArrow(key: keys.Key): bool {
+  return (key.name == "up" || key.name == "down") && !key.ctrl && !key.alt && !key.shift
+}
+
+function computeWheelStep(mut state: WheelAccelState, dir: int, now: int): int {
+  const dt = state.time == 0 ? NEVER : now - state.time
+  if (state.xtermJs) {
+    if (dir == state.dir && dt < SAME_BATCH_GAP_MS) {
+      state.time = now
+      return 1
+    }
+    if (dir != state.dir || dt > 500) {
+      state.dir = dir
+      state.mult = 2.0
+      state.frac = 0.0
+      state.time = now
+      return 2
+    }
+    const decay = halved(dt)
+    state.mult = least(dt >= 80 ? 3.0 : 6.0, 1 + (state.mult - 1) * decay + 5 * decay)
+    state.time = now
+    const total = state.mult + state.frac
+    const step = Math.floor(total)
+    state.frac = total - step
+    return step
+  }
+  if (state.wheelMode && dt > NATIVE_DISENGAGE_GAP_MS) {
+    state.wheelMode = false
+    state.burstCount = 0
+    state.cadenceCount = 0
+    state.mult = state.base
+  }
+  if (state.pendingFlip != 0) {
+    if (dir == state.pendingFlip) {
+      state.dir = dir
+      state.pendingFlip = 0
+      state.mult = state.base
+      state.cadenceCount = 0
+      state.burstCount = 0
+      state.time = now
+      return Math.floor(state.mult)
+    }
+    if (dt <= FLIP_WINDOW_MS) {
+      state.pendingFlip = 0
+      state.wheelMode = true
+      state.cadenceCount = 0
+    } else {
+      state.dir = state.pendingFlip
+      state.pendingFlip = dir
+      state.time = now
+      return 0
+    }
+  } else if (state.dir != 0 && dir != state.dir) {
+    state.pendingFlip = dir
+    state.time = now
+    return 0
+  } else {
+    state.dir = dir
+  }
+  if (!state.wheelMode) {
+    if (dt > CADENCE_MIN_GAP_MS && dt < CADENCE_MAX_GAP_MS) {
+      state.cadenceCount += 1
+      if (state.cadenceCount >= 3) {
+        state.wheelMode = true
+      }
+    } else {
+      state.cadenceCount = 0
+    }
+  }
+  if (!state.wheelMode) {
+    state.mult = dt > TRACKPAD_WINDOW_MS ? state.base : least(most(6.0, state.base * 2), state.mult + 0.3)
+    state.time = now
+    return Math.floor(state.mult)
+  }
+  if (dt < SAME_BATCH_GAP_MS) {
+    state.burstCount += 1
+    if (state.burstCount >= 5) {
+      state.wheelMode = false
+      state.burstCount = 0
+      state.cadenceCount = 0
+      state.mult = state.base
+    }
+    state.time = now
+    return 1
+  }
+  state.burstCount = 0
+  const decay = halved(dt)
+  state.mult = least(most(15.0, state.base * 2), least(state.mult + 3, 1 + (state.mult - 1) * decay + 15 * decay))
+  state.time = now
+  return Math.floor(state.mult)
+}
+
+function halved(dt: int): float {
+  const whole = dt / NATIVE_HALFLIFE_MS
+  if (whole >= 64) {
+    return 0.0
+  }
+  const part = (dt - whole * NATIVE_HALFLIFE_MS) * LN2 / NATIVE_HALFLIFE_MS
+  let term = 1.0
+  let sum = 1.0
+  for (let k = 1; k <= 14; k += 1) {
+    term = term * (0.0 - part) / k
+    sum += term
+  }
+  for (let i = 0; i < whole; i += 1) {
+    sum = sum / 2
+  }
+  return sum
+}
+
+function least(a: float, b: float): float {
+  return a < b ? a : b
+}
+
+function most(a: float, b: float): float {
+  return a > b ? a : b
+}

@@ -3,6 +3,20 @@ const OFF = "mouse capture OFF: native terminal select/copy works now (native se
 
 type Switched = { text: string, changed: bool, on: bool }
 
+function armScrollInput(mouseTracking: bool, system: string): string {
+  if (!mouseTracking) {
+    return keys.scrollOn()
+  }
+  return system == "windows" ? keys.scrollOff() + keys.mouseOn() : keys.mouseOn() + keys.scrollOn()
+}
+
+function switchScrollInput(mouseTracking: bool, system: string): string {
+  if (mouseTracking) {
+    return (system == "windows" ? keys.scrollOff() : "") + keys.mouseOn()
+  }
+  return keys.mouseOff() + (system == "windows" ? keys.scrollOn() : "")
+}
+
 function isMouseCaptureEnabled(): bool uses files, shell {
   const held = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "mouseCapture")
   return !(held != null && held.kind == "bool" && !held.bool)
