@@ -13,6 +13,16 @@ function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceU
   return { ...read, spend: providerUsageSpend.spendForRoute(state.history) }
 }
 
+function otherWindowUsages(state: AppStateStore.AppState, primary: string): providerUsage.ActiveSourceUsage[] {
+  let others: providerUsage.ActiveSourceUsage[] = []
+  for (const family of state.usageFamilies) {
+    if (family.id != primary && helmVitalsModel.anyLive(family.usage)) {
+      others.push(family.usage)
+    }
+  }
+  return others
+}
+
 function certSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> {
   const read = catch healthCertSnapshot.healthCertSnapshot()
   if (read.ok) {
@@ -72,12 +82,13 @@ function rowOf(spec: helmVitalsModel.VitalsRowSpec): helmFocus.HelmRow | null {
 function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn {
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
+  const usage = sourceUsage(state)
   const model = helmVitalsModel.buildVitalsModel({
     width,
     availRows: height,
     sessionModel: state.model,
-    usage: sourceUsage(state),
-    otherUsages: [],
+    usage,
+    otherUsages: otherWindowUsages(state, usage.provider),
     ctx,
     ctxTurns: ctx.window > 0 ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
     cert: certSnapshot(),
