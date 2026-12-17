@@ -490,6 +490,9 @@ function items(t: schema.Tree, r: string, name: string, ty: int): string {
     case "add": return `${r}.push(x)`
     case "last": return `${r}.at(-1)`
     case "first": return `${r}.at(0)`
+    case "entries": return `for (let i = 0; i < ${r}.length; i += 1) and read ${r}[i]`
+    case "keys": return `range(${r}.length)`
+    case "values": return r
     case "flat":
       const item = typekey.element(t, ty)
       return t.forms[item] == typekey.LIST ? `let all: ${t.types[item]} = [], then for (const x of ${r}) all.push(...x)` : ""

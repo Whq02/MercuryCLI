@@ -38,9 +38,24 @@ function want(mut t: schema.Tree, word: int): int {
   if ((t.tokens[at] & 16777215) == word) {
     advance(t, 1)
   } else {
-    diag.bad(t, at, `write ${t.words[word]} before ${seen(t)}`)
+    const instead = stray(t)
+    diag.bad(t, at, instead != "" ? instead : `write ${t.words[word]} before ${seen(t)}`)
   }
   return at
+}
+
+function stray(t: schema.Tree): string {
+  const here = text(t)
+  if (here == "!" && t.cursor > 0 && kind(t) == tokenkind.PUNCT) {
+    return "remove the !: test the value != null first, or put ?? and a fallback after it"
+  }
+  if (here == "as" || here == "satisfies") {
+    return `remove ${here} and the type after it: a value keeps the type it was given, and there are no casts`
+  }
+  if (here == "<" && t.cursor > 0 && at(t, t.cursor - 1) == "Map") {
+    return "write the types on the name, as in const m: Map<string, int> = new Map()"
+  }
+  return ""
 }
 
 function name(mut t: schema.Tree): int {
@@ -56,7 +71,8 @@ function name(mut t: schema.Tree): int {
 
 function end(mut t: schema.Tree) {
   if (!eat(t, lex.SEMI) && more(t)) {
-    diag.bad(t, t.cursor, `put ; or a new line before ${seen(t)}`)
+    const instead = stray(t)
+    diag.bad(t, t.cursor, instead != "" ? instead : `put ; or a new line before ${seen(t)}`)
   }
 }
 
