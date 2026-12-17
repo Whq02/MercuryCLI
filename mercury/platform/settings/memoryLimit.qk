@@ -1,0 +1,42 @@
+const MOST = 0x1000000000000
+
+function stated(): string uses files, shell {
+  const value = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "memoryLimit")
+  if (value != null && value.kind == "int") {
+    return `${value.int}`
+  }
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function bytes(text: string): int | null {
+  const word = text.trim().toLowerCase()
+  if (word == "off") {
+    return 0
+  }
+  let at = 0
+  let value = 0
+  while (at < word.length && word.charCodeAt(at) >= 48 && word.charCodeAt(at) <= 57) {
+    if (value < MOST) {
+      value = value * 10 + word.charCodeAt(at) - 48
+    }
+    at += 1
+  }
+  const shift = match (word.slice(at).trim()) {
+    "" => 0,
+    "k" | "kb" | "kib" => 10,
+    "m" | "mb" | "mib" => 20,
+    "g" | "gb" | "gib" => 30,
+    _ => -1
+  }
+  if (at == 0 || shift < 0) {
+    return null
+  }
+  return value >= (MOST >> shift) ? 0 : value << shift
+}
+
+function apply() uses files, shell, memory {
+  const wanted = bytes(stated())
+  if (wanted != null) {
+    memory.limit(wanted)
+  }
+}

@@ -283,9 +283,12 @@ function full(h: int, size: int): int {
   }
   const line = h + layout.SCRATCH
   let at = amount(words(line, literal("out of memory: ")), held, 32)
-  at = amount(words(at, literal(" in use, ")), size, 32)
-  at = amount(words(at, literal(" more would pass its ")), cap, 32)
-  at = amount(words(at, literal(" limit; set QUICKSILVER_MEMORY=")), more, 0)
+  if (size == 0) {
+    at = words(at, literal(" in use is past its "))
+  } else {
+    at = words(amount(words(at, literal(" in use, ")), size, 32), literal(" more would pass its "))
+  }
+  at = amount(words(amount(at, cap, 32), literal(" limit; set QUICKSILVER_MEMORY=")), more, 0)
   at = words(at, literal(" to raise it\n"))
   rt_stream.send(2, line, at - line)
   return rt_os.leave(71)
@@ -341,7 +344,7 @@ function limited(h: int, bytes: int): int {
   if (load(h + layout.GIVEN) == 0) {
     store(h + layout.CAP, bytes == 0 ? NONE : bytes)
   }
-  return 0
+  return room(h) < 0 ? full(h, 0) : 0
 }
 
 function used(h: int): int {

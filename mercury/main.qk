@@ -58,8 +58,9 @@ function enroll(): bool uses files, screen {
   return true
 }
 
-function main(argv: string[]): int uses files, shell, screen, network, clock, random, secrets {
+function main(argv: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
   startupMenu.applyBootMenuEnv()
+  memoryLimit.apply()
   const asking = argv.length > 0 && argv[0] == "--ask"
   const flagged = asking || (argv.length > 0 && argv[0] == "--allow-commands")
   let first = flagged ? 1 : 0
