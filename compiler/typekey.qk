@@ -286,6 +286,9 @@ function qualifiedName(t: schema.Tree, b: schema.Table, module: string, spelling
   if (spelling == "files.Entry") {
     return "rt_fileops.Entry"
   }
+  if (spelling == "files.Stat") {
+    return "rt_fileops.Stat"
+  }
   if (spelling == "secrets.Exposed" || spelling == "secrets.Denied") {
     return syntax.named("rt_secrets", spelling.slice(dot + 1, spelling.length))
   }

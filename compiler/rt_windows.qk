@@ -1115,6 +1115,25 @@ function permission(h: int, path: int): int {
   return 0
 }
 
+function stat(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0, 7, 0, 3, 0x2000000))
+  if (fd < 0) {
+    return fd
+  }
+  const info = rt_heap.alloc(h, 56)
+  const read = syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff
+  close(fd)
+  if (read == 0) {
+    return -13
+  }
+  const size = (load(info + 32) & 0xffffffff) << 32 | load(info + 36) & 0xffffffff
+  return rt_fileops.known(h, (load(info) & 0x10) != 0 ? 4 : 8, size, (load(info + 20) - 116444736000000000) * 100)
+}
+
 function mode(fd: int, bits: int): int {
   return 0
 }

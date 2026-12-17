@@ -1,4 +1,5 @@
 type Entry = { name: string, kind: string }
+type Stat = { kind: string, size: int, modified: int }
 
 const STATE = 8192
 
@@ -49,6 +50,31 @@ function entries(packed: string): Entry[] {
     at = end + 1
   }
   return found
+}
+
+function stat(h: int, path: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.stat(h, path + layout.TEXT)
+}
+
+function known(h: int, kind: int, size: int, modified: int): int {
+  const packed = rt_text.make(h, 17)
+  store8(packed + layout.TEXT, kind)
+  store(packed + layout.TEXT + 1, size)
+  store(packed + layout.TEXT + 9, modified)
+  return packed
+}
+
+function facts(packed: string): Stat {
+  const code = packed.charCodeAt(0)
+  return { kind: code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : "other", size: word(packed, 1), modified: word(packed, 9) }
+}
+
+function word(packed: string, at: int): int {
+  let value = 0
+  for (let i = 7; i >= 0; i -= 1) {
+    value = value << 8 | packed.charCodeAt(at + i)
+  }
+  return value
 }
 
 function append(h: int, path: int, text: int): int {
