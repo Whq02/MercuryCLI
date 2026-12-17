@@ -10,16 +10,18 @@ function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry
   let highlights = useComposerHighlights.filterHighlights(useComposerHighlights.useComposerHighlights(c), focused, c.input.at)
   let value = c.input.text
   let selected = composerSelection.range(c)
+  let ghosted: [int, int] | null = null
   if (ghost != null && focused && ghost.insertPosition == c.input.at) {
     const at = c.input.at
     const by = ghost.text.length
     value = value.slice(0, at) + ghost.text + value.slice(at)
-    highlights = [...highlights.map(h => shifted(h, at, by)), { start: at, end: at + by, color: useMercuryTokens.theme().inactive, dimColor: true, priority: 30 }]
+    highlights = highlights.map(h => shifted(h, at, by))
+    ghosted = [at, at + by]
     if (selected != null) {
       selected = [selected[0] >= at ? selected[0] + by : selected[0], selected[1] > at ? selected[1] + by : selected[1]]
     }
   }
-  const drawn = BaseTextInput.BaseTextInput(value, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, selected, highlights)
+  const drawn = BaseTextInput.BaseTextInput(value, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, selected, highlights, ghosted)
   const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, c.input.text == "", 2, { level: facts.motion, reducedMotion: facts.reducedMotion, typing: typingActivity.isTypingActive(c.typedAt, facts.now), now: facts.now })
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {

@@ -24,12 +24,12 @@ function highlightOn(h: textHighlighting.TextHighlight): string {
   return `38;2;${(shade >> 16) & 255};${(shade >> 8) & 255};${shade & 255}`
 }
 
-function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, selectionHighlight: [int, int] | null, highlights: textHighlighting.TextHighlight[]): Drawn {
+function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, selectionHighlight: [int, int] | null, highlights: textHighlighting.TextHighlight[], ghost: [int, int] | null): Drawn {
   const shape = look(placeholder, hint, maxVisibleLines, userTextColor)
   const l = drawinput.layout(value, cursorOffset, columns, shape)
   const f = drawinput.frame(l, shape, { ...drawinput.start(), top: max(0, l.rows.length - shape.rows) })
   const ranges = textHighlighting.buildRanges(value.length, highlights)
-  if (selectionHighlight == null && ranges.length == 0) {
+  if (selectionHighlight == null && ranges.length == 0 && ghost == null) {
     return { rows: f.rows, row: f.row, column: f.column }
   }
   const selectionBg = celltint.ground(useMercuryTokens.theme().selectionBg)
@@ -43,6 +43,13 @@ function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibl
       const end = min(r.end, h.end)
       if (start < end) {
         row = celltint.paint(row, cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), highlightOn(h), (h.inverse ?? false) ? "27" : "39")
+      }
+    }
+    if (ghost != null) {
+      const start = max(from, ghost[0])
+      const end = min(r.end, ghost[1])
+      if (start < end) {
+        row = celltint.paint(row, cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), "2", "22")
       }
     }
     if (selectionHighlight != null) {

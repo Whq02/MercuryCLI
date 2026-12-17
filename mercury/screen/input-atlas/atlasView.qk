@@ -2,7 +2,7 @@ function atlasViewOf(s: MercuryInputAtlas.State, found: MercuryInputAtlas.Listed
   const t = useMercuryTokens.tokens()
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
   const browsing = s.mode == "browse"
-  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, MercuryInputAtlas.QUERY_WIDTH, 1, MercuryInputAtlas.PLACEHOLDER, "", t.textPrimary, null, [])
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, MercuryInputAtlas.QUERY_WIDTH, 1, MercuryInputAtlas.PLACEHOLDER, "", t.textPrimary, null, [], null)
   let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, t.accent) + typed.rows[0]]
   body.push(color.paint("  focus now: Atlas", t.textMuted))
   if (s.mode == "lookup" || s.report != null) {
