@@ -1,0 +1,9 @@
+failure NotYet { asked: string }
+
+function storeImage(content: configSchema.PastedContent): string fails NotYet {
+  fail NotYet { asked: `keeping pasted image #${content.id} in the image cache for later requests and a resumed chat` }
+}
+
+function cacheImagePath(content: configSchema.PastedContent): string fails NotYet {
+  fail NotYet { asked: `the image cache's path for pasted image #${content.id}` }
+}
