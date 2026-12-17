@@ -1,0 +1,39 @@
+const CHORD_TIMEOUT_MS = 2000
+
+const CHORD_TIMEOUT_GRACE_MS = 2000
+
+type Chords = { pending: keysTypes.ParsedKeystroke[], until: int }
+
+type Intercepted = { chords: Chords, kind: "pass" | "consumed" | "action", action: string }
+
+function idle(): Chords {
+  return { pending: [], until: 0 }
+}
+
+function bindings(system: string): keysTypes.ParsedBinding[] {
+  return keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
+}
+
+function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound: keysTypes.ParsedBinding[], now: int): Intercepted {
+  const live = held.pending.length > 0 && now < held.until
+  const byGrace = held.pending.length > 0 && !live && now - held.until <= CHORD_TIMEOUT_GRACE_MS
+  const pending = live || byGrace ? held.pending : []
+  const wheel = key.mouse?.action
+  if ((wheel == "wheelup" || wheel == "wheeldown") && !live) {
+    return { chords: held, kind: "pass", action: "" }
+  }
+  const result = keysResolver.resolveKeyWithChordState(key, contexts, bound, pending)
+  const inChord = pending.length > 0
+  switch (result.type) {
+    case "chord_started":
+      return { chords: { pending: result.pending, until: now + CHORD_TIMEOUT_MS }, kind: "consumed", action: "" }
+    case "match":
+      return { chords: idle(), kind: inChord ? "action" : "pass", action: result.action }
+    case "chord_cancelled":
+      return { chords: idle(), kind: byGrace ? "pass" : "consumed", action: "" }
+    case "unbound":
+      return { chords: idle(), kind: inChord || keysResolver.unboundConsumes(key) ? "consumed" : "pass", action: "" }
+    case "none":
+      return { chords: idle(), kind: "pass", action: "" }
+  }
+}

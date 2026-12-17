@@ -1,3 +1,5 @@
 type ParsedKeystroke = { key: string, ctrl: bool, alt: bool, shift: bool, meta: bool, super: bool }
 
 type KeybindingBlock = { context: string, bindings: Map<string, string> }
+
+type ParsedBinding = { chord: ParsedKeystroke[], action: string | null, context: string }

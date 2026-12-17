@@ -1,3 +1,7 @@
+type Center = { view: string, subtitle: string, footer: string, footerWarning: string, captureInput: bool, closeKeys: footerHint.FooterCloseKeys }
+
+const CENTER_CLOSE = "dismiss"
+
 function ProductLockup(view: string, subtitle: string, separator: string, plain: bool, t: mercuryTokens.Tokens): string {
   const title = `Mercury${separator}${view}`
   if (plain) {
@@ -13,8 +17,31 @@ function SectionHeader(children: string, count: int, width: int, t: mercuryToken
   return head + " " + color.paint(repeat("\u{2500}", rule).join(""), t.borderSubtle)
 }
 
-function EmptyState(title: string, hint: string, t: mercuryTokens.Tokens): string[] {
-  return [color.paint(`${glyphs.GLYPH.warn} `, t.warning) + color.paint(title, t.textSecondary), color.paint(hint, t.textMuted)]
+function EmptyState(title: string, hint: string, tone: "idle" | "gated" | "danger", t: mercuryTokens.Tokens): string[] {
+  const ink = tone == "danger" ? t.failure : (tone == "gated" ? t.warning : t.textMuted)
+  const glyph = tone == "danger" ? glyphs.GLYPH.failed : (tone == "gated" ? glyphs.GLYPH.warn : glyphs.GLYPH.pending)
+  const head = color.paint(`${glyph} `, ink) + color.paint(title, t.textSecondary)
+  return hint == "" ? [head] : [head, color.paint(hint, t.textMuted)]
+}
+
+function CommandCenter(center: Center, body: string[], columns: int, slotRows: int, isCompact: bool, t: mercuryTokens.Tokens): string[] {
+  const warnPrefix = center.footerWarning == "" ? "" : `${center.footerWarning} \u{b7} `
+  const footerBudget = max(0, columns - 4)
+  const footerWords = footerHint.composeFooterHint(center.footer, center.closeKeys, center.captureInput)
+  const fullKeyGuide = footerWords.includes("pgup/pgdn")
+  const footerText = fullKeyGuide ? footerWords : footerHint.packFooter(footerWords, max(0, footerBudget - wrap.width(warnPrefix)))
+  const room = isCompact ? max(1, columns) : max(1, footerBudget)
+  const drawn = (center.footerWarning == "" ? "" : color.paint(center.footerWarning, t.warning) + (footerText == "" ? "" : color.paint(" \u{b7} ", t.textMuted))) + color.paint(footerText, t.textMuted)
+  const guide = (fullKeyGuide ? wrap.lines(drawn, room) : [wrap.clip(drawn, room, "\u{2026}")]).map(row => center.closeKeys == "none" ? row : click.bare(row, CENTER_CLOSE))
+  const lockup = ProductLockup(center.view, center.subtitle, " \u{2014} ", isCompact, t)
+  if (isCompact) {
+    const headRows = slotRows > 1 ? 1 : 0
+    const footRows = slotRows > 2 ? min(guide.length, slotRows - 2) : 0
+    const head: string[] = headRows > 0 ? [lockup] : []
+    return [...head, ...body.slice(0, max(0, slotRows - headRows - footRows)), ...guide.slice(0, footRows)]
+  }
+  const lines = [lockup, ...body, "", ...guide]
+  return compositor.box(lines, columns, lines.length + 2, color.ink(t.borderStrong), 1)
 }
 
 function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: int, showPct: bool): string {

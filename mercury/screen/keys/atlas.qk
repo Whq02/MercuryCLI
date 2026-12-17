@@ -1,0 +1,26 @@
+type ActionAffordance = { kind: "bound" | "disabled" | "unbound", chord: string, reason: string }
+
+function actionAffordance(action: string, context: string, bindings: keysTypes.ParsedBinding[], platform: keysParser.DisplayPlatform): ActionAffordance {
+  let own: keysTypes.ParsedBinding | null = null
+  for (const binding of bindings) {
+    if (binding.action == action && binding.context == context) {
+      own = binding
+    }
+  }
+  if (own == null) {
+    const meta = actionGraph.metaOf(action)
+    return { kind: "unbound", chord: "", reason: meta == null || meta.rebindOnly == "" ? "no binding in this context" : meta.rebindOnly }
+  }
+  const chord = keysParser.chordToDisplayString(own.chord, platform)
+  let winner: keysTypes.ParsedBinding | null = null
+  for (const binding of bindings) {
+    if (binding.context == context && keysParser.chordToDisplayString(binding.chord, platform) == chord) {
+      winner = binding
+    }
+  }
+  if (winner != null && winner.action != action) {
+    const taken = winner.action
+    return { kind: "disabled", chord, reason: taken == null ? "your configuration unbinds this chord" : `your configuration gives ${chord} to ${taken}` }
+  }
+  return { kind: "bound", chord, reason: "" }
+}

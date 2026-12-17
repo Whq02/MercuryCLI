@@ -70,6 +70,10 @@ function fullscreenFrame(a: Args): Shown {
   for (const row of foot) {
     rows.push(row)
   }
+  const surface = below.raised
+  if (surface != null) {
+    raised = { left: 0, top: height + below.overlay.length + band.length + surface.top, width: a.columns, rows: surface.rows }
+  }
   const row = below.row < 0 ? -1 : height + below.overlay.length + band.length + below.row
   const tokens = useMercuryTokens.tokens()
   const drawn = click.read(rows)

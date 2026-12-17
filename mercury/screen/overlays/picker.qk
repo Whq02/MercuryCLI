@@ -189,7 +189,7 @@ function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
   labelColumn = min(labelColumn, max(8, inner / 2))
   let body: string[] = []
   if (found.length == 0) {
-    body = widgetsComponents.EmptyState("No command matches", "esc / \u{2190} close \u{b7} backspace to widen the query", tok)
+    body = widgetsComponents.EmptyState("No command matches", "esc / \u{2190} close \u{b7} backspace to widen the query", "gated", tok)
   } else {
     const room = max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 2 - head.length - foot.length)
     const win = paneWindow.paneWindow(found.length, p.cursor, room)

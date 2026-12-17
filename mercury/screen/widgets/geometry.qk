@@ -70,6 +70,12 @@ function shedToFit(parts: Part[], budget: int, sep: string): Part[] {
   return kept
 }
 
+function viewportRows(rows: int, reserve: int, least: int, cap: int): int {
+  const available = max(0, max(0, rows) - max(0, reserve))
+  const aspiration = min(min(max(0, least), available), cap)
+  return max(aspiration, min(cap, available))
+}
+
 function cockpitBottomSlotReserve(termRows: int): int {
   return (termRows + 1) / 2 + 12
 }

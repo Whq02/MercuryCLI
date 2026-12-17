@@ -73,3 +73,38 @@ function spellStroke(stroke: keysTypes.ParsedKeystroke, platform: DisplayPlatfor
 function chordToDisplayString(chord: keysTypes.ParsedKeystroke[], platform: DisplayPlatform): string {
   return chord.map(stroke => spellStroke(stroke, platform)).join(" ")
 }
+
+function keystrokeToString(stroke: keysTypes.ParsedKeystroke): string {
+  let parts: string[] = []
+  if (stroke.ctrl) {
+    parts.push("ctrl")
+  }
+  if (stroke.alt) {
+    parts.push("alt")
+  }
+  if (stroke.shift) {
+    parts.push("shift")
+  }
+  if (stroke.meta) {
+    parts.push("meta")
+  }
+  if (stroke.super) {
+    parts.push("cmd")
+  }
+  parts.push(displayKey(stroke.key))
+  return parts.join("+")
+}
+
+function chordToString(chord: keysTypes.ParsedKeystroke[]): string {
+  return chord.map(keystrokeToString).join(" ")
+}
+
+function parseBindings(blocks: keysTypes.KeybindingBlock[]): keysTypes.ParsedBinding[] {
+  let out: keysTypes.ParsedBinding[] = []
+  for (const block of blocks) {
+    for (const [pattern, action] of block.bindings) {
+      out.push({ chord: parseChord(pattern), action, context: block.context })
+    }
+  }
+  return out
+}

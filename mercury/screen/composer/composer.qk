@@ -5,7 +5,9 @@ const SHORT_SHELL_PASTE_MAX = 800
 
 type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, compact: bool }
 
-type View = { rows: string[], row: int, column: int, overlay: string[] }
+type Raised = { top: int, rows: int }
+
+type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
 type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup"
 
@@ -13,10 +15,10 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, selection: composerSelection.State }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, palette: MercuryCommandPalette.State | null, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, selection: composerSelection.idle() }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, palette: null, chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer): useTypeahead.Shown {
@@ -27,27 +29,73 @@ function suggested(c: Composer): useTypeahead.Shown {
 }
 
 function view(c: Composer, facts: Facts, width: int, height: int): View {
+  const lead: string[] = facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, width)]
+  const surface = composerSurface.composerSurface(c, facts, width, height)
+  if (surface != null) {
+    return { rows: [...lead, ...surface.rows], row: lead.length + surface.row, column: surface.column, overlay: [], raised: { top: lead.length, rows: surface.rows.length } }
+  }
   const shown = suggested(c)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
   const overlay = ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
-  const hidden = covered(c)
-  if (facts.compact) {
-    return { rows: body.rows, row: hidden ? -1 : body.row, column: body.column, overlay }
-  }
-  const status = SwitchboardTagBar.FocusedSessionStatusRow(facts, width)
-  return { rows: [status, ...body.rows], row: hidden ? -1 : 1 + body.row, column: body.column, overlay }
+  return { rows: [...lead, ...body.rows], row: covered(c) ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
 
 function opened(c: Composer, p: picker.Picker): Composer {
-  return { ...c, picker: p, popup: null, help: false }
+  return { ...c, picker: p, popup: null, palette: null, help: false }
 }
 
 function popped(c: Composer, request: settingsPopup.SettingsPopupRequest): Composer {
-  return { ...c, picker: null, popup: request, help: false }
+  return { ...c, picker: null, popup: request, palette: null, help: false }
 }
 
 function covered(c: Composer): bool {
-  return c.picker != null || c.popup != null
+  return c.picker != null || c.popup != null || c.palette != null
+}
+
+function dismissed(c: Composer): Composer {
+  return { ...c, palette: null }
+}
+
+function paletted(c: Composer, index: int, system: string): Pressed {
+  const open = c.palette
+  if (open == null) {
+    return edited(c)
+  }
+  const listed = composerSurface.found(open.query.text, system).items
+  if (index < 0 || index >= listed.length) {
+    return edited(c)
+  }
+  if (index != min(open.sel, listed.length - 1)) {
+    return edited({ ...c, palette: { ...open, sel: index, unreachable: "" } })
+  }
+  return surfaced(c, MercuryCommandPalette.chosen(open, listed, index))
+}
+
+function surfaced(c: Composer, pressed: MercuryCommandPalette.Pressed): Pressed {
+  const next = { ...c, palette: pressed.state }
+  if (pressed.act == "insert") {
+    return edited(changed(next, input.insert(next.input, pressed.text)))
+  }
+  if (pressed.act == "run") {
+    return { composer: next, act: "submit", text: pressed.text }
+  }
+  return edited(next)
+}
+
+function acted(c: Composer, action: string): Pressed {
+  if (covered(c)) {
+    return edited(c)
+  }
+  if (action == "app:commandPalette") {
+    return edited({ ...c, palette: MercuryCommandPalette.open(), help: false })
+  }
+  if (action == "chat:modelPicker") {
+    return { composer: c, act: "submit", text: "/model" }
+  }
+  if (action.startsWith("command:")) {
+    return { composer: c, act: "submit", text: `/${action.slice(8)}` }
+  }
+  return edited(c)
 }
 
 function picked(c: Composer, index: int): Pressed {
@@ -88,6 +136,14 @@ function line(c: Composer): string {
 }
 
 function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int): Pressed {
+  const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
+  c = { ...c, chords: chord.chords }
+  if (chord.kind == "consumed") {
+    return edited(c)
+  }
+  if (chord.kind == "action") {
+    return acted(c, chord.action)
+  }
   if (key.name == "text" && key.ctrl && key.text == "c") {
     return interrupt(c, facts)
   }
@@ -106,6 +162,13 @@ function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int
       return edited({ ...c, popup: null })
     }
     return { composer: c, act: "popup", text: "" }
+  }
+  const palette = c.palette
+  if (palette != null) {
+    return surfaced(c, MercuryCommandPalette.press(palette, key, composerSurface.found(palette.query.text, facts.system).items, rows, !facts.compact))
+  }
+  if (chord.action == "chat:modelPicker") {
+    return acted(c, chord.action)
   }
   const width = composerFrame.textColumnsOf(rows, columns)
   const shape = BaseTextInput.look("", "", composerFrame.maxVisibleLinesOf(rows), 0)

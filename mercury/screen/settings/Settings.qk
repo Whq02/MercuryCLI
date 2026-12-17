@@ -45,7 +45,14 @@ function head(request: settingsPopup.SettingsPopupRequest, body: settingsPopup.B
   return compositor.fit(left, max(0, geometry.inner - wrap.width(marker) - 1)) + " " + color.paint(marker, tok.textMuted)
 }
 
+function framed(geometry: SettingsPopupSlot.SettingsPopupPlacement): settingsPopup.SettingsPopupGeometry {
+  return { width: geometry.width, inner: max(0, geometry.width - 2), rowBudget: max(1, geometry.rows - 2), compact: compactOf(geometry) }
+}
+
 function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): string[] {
+  if (request.bodyOwnsFrame) {
+    return compositor.block(popupBodies.body(request, state, framed(geometry)).rows, geometry.width, geometry.rows)
+  }
   const tok = useMercuryTokens.tokens()
   const inner = geometry.inner
   const found = laid(request, state, geometry)
@@ -82,7 +89,7 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGu
     return ""
   }
   const geometry = SettingsPopupSlot.sized(raised)
-  const pressed = popupBodies.press(request, state, bodyGeometry(geometry, laid(request, state, geometry).chrome.budget), key)
+  const pressed = popupBodies.press(request, state, request.bodyOwnsFrame ? framed(geometry) : bodyGeometry(geometry, laid(request, state, geometry).chrome.budget), key)
   state.composer.popup = (pressed.close ?? false) ? null : { ...request, position: pressed.position, note: pressed.note ?? request.note }
   return pressed.run ?? ""
 }

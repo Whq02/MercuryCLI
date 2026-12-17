@@ -1,0 +1,82 @@
+type ChordResolveResult = { type: "match", action: string } | { type: "none" } | { type: "unbound" } | { type: "chord_cancelled" } | { type: "chord_started", pending: keysTypes.ParsedKeystroke[] }
+
+function chordOf(key: keys.Key, pending: keysTypes.ParsedKeystroke[]): keysTypes.ParsedKeystroke[] | null {
+  const name = keysMatch.getKeyName(key)
+  if (name == null) {
+    return null
+  }
+  const alt = name != "escape" && key.alt
+  return [...pending, { key: name, ctrl: key.ctrl, alt, shift: key.shift, meta: alt, super: false }]
+}
+
+function startsWithChord(chord: keysTypes.ParsedKeystroke[], prefix: keysTypes.ParsedKeystroke[]): bool {
+  if (chord.length < prefix.length) {
+    return false
+  }
+  for (let i = 0; i < prefix.length; i += 1) {
+    const a = prefix[i]
+    const b = chord[i]
+    if (a.key != b.key || a.ctrl != b.ctrl || a.shift != b.shift || a.super != b.super || (a.alt || a.meta) != (b.alt || b.meta)) {
+      return false
+    }
+  }
+  return true
+}
+
+function resolveKeyWithChordState(key: keys.Key, activeContexts: string[], bindings: keysTypes.ParsedBinding[], pending: keysTypes.ParsedKeystroke[]): ChordResolveResult {
+  const inChord = pending.length > 0
+  if (inChord && key.name == "escape") {
+    return { type: "chord_cancelled" }
+  }
+  const chord = chordOf(key, pending)
+  if (chord == null) {
+    return inChord ? { type: "chord_cancelled" } : { type: "none" }
+  }
+  let exact: keysTypes.ParsedBinding | null = null
+  let longer: string[] = []
+  for (const binding of bindings) {
+    if (!activeContexts.includes(binding.context) || !startsWithChord(binding.chord, chord)) {
+      continue
+    }
+    if (binding.chord.length == chord.length) {
+      exact = binding
+    } else {
+      const spelling = keysParser.chordToString(binding.chord)
+      longer = longer.filter(held => held != spelling)
+      if (binding.action != null) {
+        longer.push(spelling)
+      }
+    }
+  }
+  if (longer.length > 0) {
+    return { type: "chord_started", pending: chord }
+  }
+  if (exact == null) {
+    return inChord ? { type: "chord_cancelled" } : { type: "none" }
+  }
+  const action = exact.action
+  return action == null ? { type: "unbound" } : { type: "match", action }
+}
+
+function unboundConsumes(key: keys.Key): bool {
+  if (key.ctrl || key.alt || key.name != "text" || key.text == "") {
+    return true
+  }
+  for (let i = 0; i < key.text.length; i += 1) {
+    const code = key.text.charCodeAt(i)
+    if (code < 32 || code == 127) {
+      return true
+    }
+  }
+  return false
+}
+
+function getBindingDisplayText(action: string, context: string, bindings: keysTypes.ParsedBinding[], platform: keysParser.DisplayPlatform): string | null {
+  let found: keysTypes.ParsedBinding | null = null
+  for (const binding of bindings) {
+    if (binding.action == action && binding.context == context) {
+      found = binding
+    }
+  }
+  return found == null ? null : keysParser.chordToDisplayString(found.chord, platform)
+}

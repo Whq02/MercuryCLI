@@ -1,0 +1,238 @@
+const NAME_WIDTH = 22
+const QUERY_WIDTH = 56
+const QUERY_MAX_LENGTH = 200
+const MAX_ROWS = 12
+const GRAPH_ROWS = 5
+const HEIGHT_RESERVE = 26
+const MIN_ROWS = 4
+const PLACEHOLDER = "run a command \u{2014} fuzzy by name or what it does\u{2026}"
+
+type ActionKind = "" | "open" | "insert" | "toggle" | "switch"
+
+type PaletteItem = { name: string, desc: string, run: string, kind: ActionKind, keychord: string, unavailable: string }
+
+type PaletteAction = { label: string, detail: string, run: string, kind: ActionKind, action: string, context: string }
+
+type State = { query: input.Input, sel: int, unreachable: string }
+
+type Pressed = { state: State | null, act: "none" | "insert" | "run", text: string }
+
+type Drawn = { rows: string[], row: int, column: int }
+
+function open(): State {
+  return { query: input.create(history.create(0)), sel: 0, unreachable: "" }
+}
+
+function matchPositions(s: string, q: string): int[] {
+  let out: int[] = []
+  if (q == "") {
+    return out
+  }
+  const sl = s.toLowerCase()
+  const ql = q.toLowerCase()
+  let qi = 0
+  for (let i = 0; i < sl.length && qi < ql.length; i += 1) {
+    if (sl.charCodeAt(i) == ql.charCodeAt(qi)) {
+      out.push(i)
+      qi += 1
+    }
+  }
+  return qi == ql.length ? out : []
+}
+
+function NameHighlight(name: string, query: string, here: bool, tokens: mercuryTokens.Tokens): string {
+  const nm = glyphs.truncateToWidth(name, NAME_WIDTH)
+  const hits = matchPositions(nm, query.trim())
+  const base = here ? tokens.textPrimary : tokens.textSecondary
+  const hi = here ? tokens.accent : tokens.textPrimary
+  let parts: string[] = []
+  let at = 0
+  while (at < nm.length) {
+    const end = grapheme.next(nm, at)
+    parts.push(hits.includes(at) ? color.bold(nm.slice(at, end), hi) : color.paint(nm.slice(at, end), base))
+    at = end
+  }
+  return parts.join("") + compositor.spaces(max(0, NAME_WIDTH - wrap.width(nm)))
+}
+
+function squeezed(text: string): string {
+  return text.split("\n").join(" ").split("\r").join(" ").split("\t").join(" ").split(" ").filter(word => word != "").join(" ")
+}
+
+function commandItems(list: commands.Command[]): PaletteItem[] {
+  let seen: string[] = []
+  let out: PaletteItem[] = []
+  for (const command of list) {
+    const name = commands.getCommandName(command)
+    if (command.isHidden || name == "" || seen.includes(name)) {
+      continue
+    }
+    seen.push(name)
+    out.push({ name, desc: squeezed(command.description), run: "", kind: "", keychord: "", unavailable: "" })
+  }
+  return out
+}
+
+function reached(item: PaletteItem, action: string, context: string, bindings: keysTypes.ParsedBinding[], platform: keysParser.DisplayPlatform): PaletteItem {
+  const reach = atlas.actionAffordance(action, context, bindings, platform)
+  return reach.kind == "bound" ? { ...item, keychord: reach.chord } : { ...item, unavailable: reach.reason }
+}
+
+function actionItems(actions: PaletteAction[], bindings: keysTypes.ParsedBinding[], platform: keysParser.DisplayPlatform): PaletteItem[] {
+  return actions.map(a => {
+    const item: PaletteItem = { name: a.label, desc: a.detail, run: a.run, kind: a.kind, keychord: "", unavailable: "" }
+    return a.action == "" ? item : reached(item, a.action, a.context == "" ? "Chat" : a.context, bindings, platform)
+  })
+}
+
+function graphItems(bindings: keysTypes.ParsedBinding[], platform: keysParser.DisplayPlatform): PaletteItem[] {
+  return actionGraph.ACTION_GRAPH.map(meta => reached({ name: meta.action, desc: meta.description, run: `action ${meta.action}`, kind: "switch", keychord: "", unavailable: "" }, meta.action, meta.contexts.length > 0 ? meta.contexts[0] : "Global", bindings, platform))
+}
+
+function holds(item: PaletteItem, ql: string): bool {
+  return item.name.toLowerCase().includes(ql) || item.desc.toLowerCase().includes(ql)
+}
+
+function filtered(query: string, items: PaletteItem[], acts: PaletteItem[], graph: PaletteItem[]): PaletteItem[] {
+  const q = query.trim()
+  if (q == "") {
+    return [...acts, ...items.sorted((a, b) => a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))]
+  }
+  const ql = q.toLowerCase()
+  let byName: Map<string, PaletteItem> = new Map()
+  for (const item of items) {
+    byName.set(item.name, item)
+  }
+  let nameHits: PaletteItem[] = []
+  let seen: string[] = []
+  for (const hit of fuzzyMatch.fuzzySearch(items.map(item => item.name), q, 60)) {
+    const item = byName.get(hit.path)
+    if (item != null) {
+      nameHits.push(item)
+      seen.push(item.name)
+    }
+  }
+  const descHits = items.filter(item => !seen.includes(item.name) && item.desc.toLowerCase().includes(ql))
+  return [...acts.filter(a => holds(a, ql)), ...nameHits, ...descHits, ...graph.filter(g => holds(g, ql)).slice(0, GRAPH_ROWS)]
+}
+
+function rowCapOf(termRows: int, cockpit: bool): int {
+  return geometry.viewportRows(termRows, cockpit ? geometry.cockpitBottomSlotReserve(termRows) : HEIGHT_RESERVE, MIN_ROWS, MAX_ROWS)
+}
+
+function listRowsOf(count: int, rowCap: int): int {
+  return count > rowCap ? max(1, rowCap - 1) : rowCap
+}
+
+function shape(tokens: mercuryTokens.Tokens): drawinput.Look {
+  return BaseTextInput.look(PLACEHOLDER, "", 1, tokens.textPrimary)
+}
+
+function capped(text: string): string {
+  const flat = text.split("\r\n").join(" ").split("\n").join(" ").split("\r").join(" ").split("\t").join(" ")
+  let end = 0
+  while (end < flat.length) {
+    const next = grapheme.next(flat, end)
+    if (next > QUERY_MAX_LENGTH) {
+      break
+    }
+    end = next
+  }
+  return flat.slice(0, end)
+}
+
+function chosen(s: State, found: PaletteItem[], index: int): Pressed {
+  if (found.length == 0) {
+    return { state: s, act: "none", text: "" }
+  }
+  const item = found[min(max(0, index), found.length - 1)]
+  if (item.run == "") {
+    return { state: null, act: "insert", text: `/${item.name} ` }
+  }
+  if (item.run.startsWith("action ")) {
+    return { state: { ...s, unreachable: item.run.slice(7) }, act: "none", text: "" }
+  }
+  return { state: null, act: "run", text: item.run }
+}
+
+function press(s: State, key: keys.Key, found: PaletteItem[], termRows: int, cockpit: bool): Pressed {
+  const sel = min(s.sel, max(0, found.length - 1))
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    return { state: null, act: "none", text: "" }
+  }
+  if (action != null && (action == "movePrevious" || action == "moveNext" || action == "pagePrevious" || action == "pageNext")) {
+    const target = navSemantics.applyNavMotion(action, sel, found.length, 1, listRowsOf(found.length, rowCapOf(termRows, cockpit)))
+    return { state: target == null || target == sel ? s : { ...s, sel: target, unreachable: "" }, act: "none", text: "" }
+  }
+  if (key.name == "enter") {
+    return chosen({ ...s, sel }, found, sel)
+  }
+  if (key.name == "mouse") {
+    return { state: s, act: "none", text: "" }
+  }
+  const step = input.apply(s.query, key, QUERY_WIDTH, shape(useMercuryTokens.tokens()))
+  const text = capped(step.input.text)
+  if (text == s.query.text) {
+    return { state: { ...s, query: { ...step.input, text, at: min(step.input.at, text.length) } }, act: "none", text: "" }
+  }
+  return { state: { query: { ...step.input, text, at: min(step.input.at, text.length) }, sel: 0, unreachable: "" }, act: "none", text: "" }
+}
+
+function row(item: PaletteItem, query: string, here: bool, tokens: mercuryTokens.Tokens): string {
+  const lead = color.paint(here ? `${glyphs.GLYPH.prompt} ` : "  ", here ? tokens.accent : tokens.textMuted)
+  const mark = item.run != "" ? color.paint(glyphs.GLYPH.handoff, here ? tokens.accent : tokens.success) : color.paint("/", here ? tokens.accent : tokens.textSecondary)
+  const kind = item.kind == "" ? "" : color.paint(`${item.kind} `, here ? tokens.textPrimary : tokens.textMuted)
+  const tailed = item.keychord != "" || item.unavailable != ""
+  const desc = item.desc == "" ? "" : color.paint(glyphs.truncateToWidth(item.desc, tailed ? 36 : 46), tokens.textMuted)
+  const chord = item.keychord == "" ? "" : color.paint(`  ${item.keychord}`, tokens.textMuted)
+  const unavailable = item.unavailable == "" ? "" : color.paint(`  no key \u{2014} ${glyphs.truncateToWidth(item.unavailable, 34)}`, tokens.warning)
+  return lead + mark + NameHighlight(item.name, query, here, tokens) + "  " + kind + desc + chord + unavailable
+}
+
+function footerOf(total: int, count: int, verb: string): string {
+  if (total == 0) {
+    return "no commands"
+  }
+  return `${count} ${count == 1 ? "command" : "commands"} \u{b7} \u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} ${verb}`
+}
+
+function MercuryCommandPalette(s: State, total: int, found: PaletteItem[], columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
+  const tokens = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const sel = min(s.sel, max(0, found.length - 1))
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, null)
+  let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, tokens.accent) + typed.rows[0], ""]
+  if (total == 0) {
+    for (const line of widgetsComponents.EmptyState("no commands", "no slash commands were available to the palette", "idle", tokens)) {
+      body.push(line)
+    }
+  } else if (found.length == 0) {
+    for (const line of widgetsComponents.EmptyState("no matches", `nothing matches "${glyphs.truncateToWidth(s.query.text, 30)}" \u{2014} backspace to widen`, "idle", tokens)) {
+      body.push(line)
+    }
+  } else {
+    const listRows = listRowsOf(found.length, rowCapOf(termRows, cockpit))
+    const win = paneWindow.paneWindow(found.length, sel, listRows)
+    const scrolls = win.above > 0 || win.below > 0
+    const room = scrolls ? inner - 1 : inner
+    for (let i = win.start; i < win.end; i += 1) {
+      const here = i == sel
+      const drawn = compositor.fit(wrap.clip(row(found[i], s.query.text, here, tokens), room, "\u{2026}"), room)
+      const banded = here ? celltint.paint(drawn, 0, room, celltint.ground(tokens.selectionBand), "49") : drawn
+      const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
+      body.push(click.zone(banded, `palette ${i}`) + (scrolls ? style.paint(mark, { ...style.plain(), dim: true }) : ""))
+    }
+    if (found.length > listRows) {
+      body.push(color.paint(`  ${sel + 1}/${found.length} \u{b7} \u{2191}\u{2193} walks the full list`, tokens.textMuted))
+    }
+    if (s.unreachable != "") {
+      body.push(color.paint(wrap.clip(`  ${s.unreachable} has no owner on screen right now \u{2014} open the surface that owns it first`, inner, "\u{2026}"), tokens.warning))
+    }
+  }
+  const verb = found.length > 0 && found[sel].run != "" ? "run" : "insert"
+  const center: widgetsComponents.Center = { view: "command palette", subtitle: "", footer: footerOf(total, found.length, verb), footerWarning: "", captureInput: false, closeKeys: "esc-arrow" }
+  const rows = widgetsComponents.CommandCenter(center, body, columns, termRows, isCompact, tokens)
+  const edge = isCompact ? 0 : 1
+  return { rows, row: edge + (isCompact && termRows <= 1 ? 0 : 1) + 1 + typed.row, column: 2 * edge + 2 + typed.column }
+}

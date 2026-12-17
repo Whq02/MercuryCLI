@@ -1,0 +1,34 @@
+function getKeyName(key: keys.Key): string | null {
+  switch (key.name) {
+    case "escape", "enter", "tab", "backspace", "delete", "up", "down", "left", "right", "pageup", "pagedown", "home", "end":
+      return key.name
+    case "mouse":
+      const action = key.mouse?.action
+      return action == "wheelup" ? "wheelup" : (action == "wheeldown" ? "wheeldown" : null)
+    case "text":
+      return textName(key.text)
+    default:
+      return null
+  }
+}
+
+function textName(input: string): string | null {
+  if (input == "") {
+    return null
+  }
+  const first = grapheme.next(input, 0)
+  if (first == input.length) {
+    return input.toLowerCase()
+  }
+  const code = input.charCodeAt(0)
+  if (code < 32 || code == 127) {
+    return null
+  }
+  const one = input.slice(0, first)
+  for (let at = first; at < input.length; at += first) {
+    if (input.slice(at, at + first) != one) {
+      return null
+    }
+  }
+  return one.toLowerCase()
+}

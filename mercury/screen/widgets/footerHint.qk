@@ -1,0 +1,92 @@
+type FooterCloseKeys = "esc-arrow" | "esc" | "none"
+
+type Word = { text: string, at: int }
+
+const CLOSE_VERBS = ["close", "cancel", "keep", "dismiss", "back", "exit", "quit", "later", "clear", "clears"]
+
+function wordsOf(text: string): Word[] {
+  let out: Word[] = []
+  let start = -1
+  for (let i = 0; i <= text.length; i += 1) {
+    const c = i < text.length ? text.charCodeAt(i) : 32
+    const inside = (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95
+    if (inside && start < 0) {
+      start = i
+    }
+    if (!inside && start >= 0) {
+      out.push({ text: text.slice(start, i).toLowerCase(), at: start })
+      start = -1
+    }
+  }
+  return out
+}
+
+function closeKeyAt(seg: string): int {
+  const arrow = seg.indexOf("\u{2190}")
+  let at = arrow
+  for (const word of wordsOf(seg)) {
+    if (word.text == "esc" && (at < 0 || word.at < at)) {
+      at = word.at
+    }
+  }
+  return at
+}
+
+function advertisesClose(seg: string): bool {
+  const key = closeKeyAt(seg)
+  return key >= 0 && wordsOf(seg).some(word => word.at > key && CLOSE_VERBS.includes(word.text))
+}
+
+function footerAdvertisesClose(footer: string): bool {
+  return footer.split("\u{b7}").some(advertisesClose)
+}
+
+function composeFooterHint(base: string, closeKeys: FooterCloseKeys, captureInput: bool): string {
+  if (closeKeys == "none" || footerAdvertisesClose(base)) {
+    return base
+  }
+  return base + (closeKeys != "esc" && captureInput ? " \u{b7} esc / \u{2190} close" : " \u{b7} esc close")
+}
+
+function closeProjection(seg: string, budget: int): string {
+  const words = wordsOf(seg)
+  const key = words.some(word => word.text == "esc") ? "esc" : "\u{2190}"
+  const verb = words.find(word => CLOSE_VERBS.includes(word.text))
+  let ladder = [seg]
+  if (verb != null) {
+    ladder.push(`${key} ${verb.text}`)
+  }
+  ladder.push(key)
+  for (const rung of ladder) {
+    if (wrap.width(rung) <= budget) {
+      return rung
+    }
+  }
+  return ""
+}
+
+function packFooter(footer: string, budget: int): string {
+  const segs = footer.split(" \u{b7} ").map(seg => seg.trim()).filter(seg => seg != "")
+  if (segs.length == 0 || budget <= 0) {
+    return ""
+  }
+  let closeIdx = -1
+  for (let i = 0; i < segs.length && closeIdx < 0; i += 1) {
+    if (advertisesClose(segs[i])) {
+      closeIdx = i
+    }
+  }
+  if (closeIdx < 0) {
+    return geometry.packHints(segs, budget, " \u{b7} ")
+  }
+  const close = closeProjection(segs[closeIdx], budget)
+  if (close == "") {
+    return ""
+  }
+  const rest = [...segs.slice(0, closeIdx), ...segs.slice(closeIdx + 1)]
+  if (rest.length == 0) {
+    return close
+  }
+  const packed = geometry.packHints(rest, max(0, budget - wrap.width(close) - 3), " \u{b7} ")
+  return packed == "" ? close : `${packed} \u{b7} ${close}`
+}

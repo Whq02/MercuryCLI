@@ -1,0 +1,99 @@
+type NavAction = "movePrevious" | "moveNext" | "moveLeft" | "moveRight" | "pagePrevious" | "pageNext" | "first" | "last" | "enterChild" | "leaveChild" | "activate" | "toggle" | "cancel" | "focusNext" | "focusPrevious"
+
+type NavOrientation = "vertical" | "horizontal" | "grid"
+
+type NavDecodeOptions = { orientation: NavOrientation, hierarchy: bool, leftCloses: bool, spaceToggles: bool, pageKeys: bool, tabFocus: bool }
+
+function vertical(pageKeys: bool): NavDecodeOptions {
+  return { orientation: "vertical", hierarchy: false, leftCloses: false, spaceToggles: false, pageKeys, tabFocus: false }
+}
+
+function decodeNavKey(key: keys.Key, opts: NavDecodeOptions): NavAction | null {
+  const upright = opts.orientation != "horizontal"
+  const level = opts.orientation != "vertical"
+  const typed = key.name == "text" ? key.text : ""
+  const wheel = key.mouse?.action
+  if (key.name == "escape") {
+    return "cancel"
+  }
+  if (key.name == "tab" && opts.tabFocus) {
+    return key.shift ? "focusPrevious" : "focusNext"
+  }
+  if (key.name == "enter") {
+    return "activate"
+  }
+  if (opts.spaceToggles && typed == " " && !key.ctrl && !key.alt) {
+    return "toggle"
+  }
+  if (key.name == "up") {
+    return upright ? "movePrevious" : null
+  }
+  if (key.name == "down") {
+    return upright ? "moveNext" : null
+  }
+  if (wheel == "wheelup" || wheel == "wheeldown") {
+    return upright ? (wheel == "wheelup" ? "movePrevious" : "moveNext") : null
+  }
+  if (key.name == "left") {
+    if (level) {
+      return "moveLeft"
+    }
+    if (opts.hierarchy) {
+      return "leaveChild"
+    }
+    return opts.leftCloses ? "cancel" : null
+  }
+  if (key.name == "right") {
+    if (level) {
+      return "moveRight"
+    }
+    return opts.hierarchy ? "enterChild" : null
+  }
+  if (key.ctrl && typed == "p") {
+    return upright ? "movePrevious" : null
+  }
+  if (key.ctrl && typed == "n") {
+    return upright ? "moveNext" : null
+  }
+  if (key.name == "home") {
+    return "first"
+  }
+  if (key.name == "end") {
+    return "last"
+  }
+  if (opts.pageKeys && key.name == "pageup") {
+    return "pagePrevious"
+  }
+  if (opts.pageKeys && key.name == "pagedown") {
+    return "pageNext"
+  }
+  return null
+}
+
+function applyNavMotion(action: NavAction, index: int, length: int, rowStride: int, pageSize: int): int | null {
+  if (length <= 0) {
+    return null
+  }
+  const stride = max(1, rowStride)
+  const page = max(1, pageSize)
+  switch (action) {
+    case "movePrevious":
+      return min(max(0, index - stride), length - 1)
+    case "moveNext":
+      return min(max(0, index + stride), length - 1)
+    case "moveLeft":
+      return min(max(0, index - 1), length - 1)
+    case "moveRight":
+      return min(max(0, index + 1), length - 1)
+    case "pagePrevious":
+      return min(max(0, index - page), length - 1)
+    case "pageNext":
+      return min(max(0, index + page), length - 1)
+    case "first":
+      return 0
+    case "last":
+      return length - 1
+    default:
+      return null
+  }
+}

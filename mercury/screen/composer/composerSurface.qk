@@ -1,0 +1,23 @@
+type Surface = { rows: string[], row: int, column: int }
+
+type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
+
+function actions(): MercuryCommandPalette.PaletteAction[] {
+  return [{ label: "open the model picker", detail: "", run: "/model", kind: "open", action: "chat:modelPicker", context: "Chat" }]
+}
+
+function found(query: string, system: string): Found {
+  const bindings = KeybindingProviderSetup.bindings(system)
+  const platform = shortcutFormat.platformOf(system)
+  const items = MercuryCommandPalette.commandItems(commands.builtinCommands())
+  return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), MercuryCommandPalette.graphItems(bindings, platform)) }
+}
+
+function composerSurface(c: composer.Composer, facts: composer.Facts, columns: int, rows: int): Surface | null {
+  const palette = c.palette
+  if (palette == null) {
+    return null
+  }
+  const listed = found(palette.query.text, facts.system)
+  return MercuryCommandPalette.MercuryCommandPalette(palette, listed.total, listed.items, columns, rows, !facts.compact, facts.compact)
+}
