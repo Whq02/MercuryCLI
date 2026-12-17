@@ -1,0 +1,32 @@
+function useComposerHighlights(c: composer.Composer): textHighlighting.TextHighlight[] {
+  const theme = useMercuryTokens.theme()
+  const display = c.input.text
+  let spans: textHighlighting.TextHighlight[] = []
+  const s = c.search
+  if (s.searching && !s.failed && s.match != null && s.query.length > 0) {
+    const end = min(s.query.length, display.length)
+    if (end > 0) {
+      spans.push({ start: 0, end, color: theme.permission, priority: 20 })
+    }
+  }
+  for (const ref of promptHistory.parseReferences(display)) {
+    if (ref.index == c.input.at) {
+      spans.push({ start: ref.index, end: ref.index + ref.match.length, inverse: true, priority: 8 })
+    }
+  }
+  const known = commands.builtinCommands()
+  for (const pos of commandSuggestions.findSlashCommandPositions(display)) {
+    const bareName = display.slice(pos.start + 1, pos.end)
+    if (known.some(command => command.name == bareName || command.aliases.includes(bareName))) {
+      spans.push({ start: pos.start, end: pos.end, color: theme.suggestion, priority: 5 })
+    }
+  }
+  return spans
+}
+
+function filterHighlights(highlights: textHighlighting.TextHighlight[], cursorShown: bool, cursorOffset: int): textHighlighting.TextHighlight[] {
+  if (!cursorShown) {
+    return highlights
+  }
+  return highlights.filter(h => (h.dimColor ?? false) || cursorOffset < h.start || cursorOffset >= h.end)
+}

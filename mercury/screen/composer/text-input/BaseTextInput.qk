@@ -16,11 +16,20 @@ function look(placeholder: string, hint: string, maxVisibleLines: int, userTextC
   return { prompt: "", indent: "", placeholder, hint, rows: maxVisibleLines, accent: style.plain(), ink: color.ink(userTextColor), quiet }
 }
 
-function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, selectionHighlight: [int, int] | null): Drawn {
+function highlightOn(h: textHighlighting.TextHighlight): string {
+  if ((h.inverse ?? false)) {
+    return "7"
+  }
+  const shade = h.color ?? useMercuryTokens.theme().inactive
+  return `38;2;${(shade >> 16) & 255};${(shade >> 8) & 255};${shade & 255}`
+}
+
+function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibleLines: int, placeholder: string, hint: string, userTextColor: int, selectionHighlight: [int, int] | null, highlights: textHighlighting.TextHighlight[]): Drawn {
   const shape = look(placeholder, hint, maxVisibleLines, userTextColor)
   const l = drawinput.layout(value, cursorOffset, columns, shape)
   const f = drawinput.frame(l, shape, { ...drawinput.start(), top: max(0, l.rows.length - shape.rows) })
-  if (selectionHighlight == null) {
+  const ranges = textHighlighting.buildRanges(value.length, highlights)
+  if (selectionHighlight == null && ranges.length == 0) {
     return { rows: f.rows, row: f.row, column: f.column }
   }
   const selectionBg = celltint.ground(useMercuryTokens.theme().selectionBg)
@@ -28,9 +37,22 @@ function BaseTextInput(value: string, cursorOffset: int, columns: int, maxVisibl
   for (let i = 0; i < f.rows.length; i += 1) {
     const r = l.rows[f.top + i]
     const from = r.start + r.lead
-    const start = max(from, selectionHighlight[0])
-    const end = min(r.end, selectionHighlight[1])
-    rows.push(start < end ? celltint.paint(f.rows[i], cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), selectionBg, "49") : f.rows[i])
+    let row = f.rows[i]
+    for (const h of ranges) {
+      const start = max(from, h.start)
+      const end = min(r.end, h.end)
+      if (start < end) {
+        row = celltint.paint(row, cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), highlightOn(h), (h.inverse ?? false) ? "27" : "39")
+      }
+    }
+    if (selectionHighlight != null) {
+      const start = max(from, selectionHighlight[0])
+      const end = min(r.end, selectionHighlight[1])
+      if (start < end) {
+        row = celltint.paint(row, cells.columns(l.shown, from, start), cells.columns(l.shown, from, end), selectionBg, "49")
+      }
+    }
+    rows.push(row)
   }
   return { rows, row: f.row, column: f.column }
 }

@@ -233,3 +233,29 @@ function isNameAnchoredSuggestion(input: string, suggestion: CommandSuggestionIt
 function nameParts(name: string): string[] {
   return name.split(":").join("-").split("_").join("-").split("-").filter(part => part != "")
 }
+
+type Position = { start: int, end: int }
+
+function commandNameByte(c: int, first: bool): bool {
+  const letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+  return first ? letter : letter || (c >= 48 && c <= 57) || c == 58 || c == 95 || c == 45
+}
+
+function findSlashCommandPositions(text: string): Position[] {
+  let positions: Position[] = []
+  let at = text.indexOf("/")
+  while (at >= 0) {
+    const before = at == 0 ? 32 : text.charCodeAt(at - 1)
+    if ((before == 32 || (before >= 9 && before <= 13)) && at + 1 < text.length && commandNameByte(text.charCodeAt(at + 1), true)) {
+      let end = at + 2
+      while (end < text.length && commandNameByte(text.charCodeAt(end), false)) {
+        end += 1
+      }
+      positions.push({ start: at, end })
+      at = text.indexOf("/", end)
+    } else {
+      at = text.indexOf("/", at + 1)
+    }
+  }
+  return positions
+}
