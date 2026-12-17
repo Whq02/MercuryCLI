@@ -1,0 +1,22 @@
+const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
+
+function isEffortLevel(v: string): bool {
+  return EFFORT_LEVELS.includes(v)
+}
+
+function normalizeEffortLevelString(input: string): string | null {
+  let collapsed = ""
+  for (const word of input.trim().toLowerCase().split(" ")) {
+    for (const piece of word.split("_").join("-").split("-")) {
+      if (piece != "effort") {
+        collapsed += piece
+      }
+    }
+  }
+  const level = collapsed == "med" ? "medium" : collapsed == "maximum" ? "max" : collapsed == "extrahigh" ? "xhigh" : collapsed
+  return isEffortLevel(level) ? level : null
+}
+
+function parseCliEffortRefusal(input: string): string {
+  return `Unrecognised effort level "${input}". Valid values: ${EFFORT_LEVELS.join(", ")}.`
+}
