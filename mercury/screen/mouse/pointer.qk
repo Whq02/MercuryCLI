@@ -1,6 +1,7 @@
 const MULTI_CLICK_WINDOW_MS = 500
 const MULTI_CLICK_TOLERANCE_CELLS = 1
 const REFOCUS_CLICK_WINDOW_MS = 200
+const POINTER_SHAPE_RESET = "\x1b]22;\x07"
 const AUTOSCROLL_STEP_ROWS = 2
 const AUTOSCROLL_TICK_MS = 50
 const AUTOSCROLL_MAX_TICKS = 200
@@ -94,6 +95,18 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.pressed = ""
   }
   return out
+}
+
+function pointerShapeSeq(shape: string): string {
+  return `\x1b]22;${shape}\x07`
+}
+
+function shape(p: Pointer, zones: click.Zone[], view: pane.Pane): string {
+  const under = click.spot(zones, p.row, p.column)
+  if (under >= 0 && zones[under].field) {
+    return "text"
+  }
+  return pane.selectable(view, p.row, p.column) ? "text" : "default"
 }
 
 function focus(mut p: Pointer, gained: bool, now: int): bool {

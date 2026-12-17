@@ -109,6 +109,15 @@ function point(p: Pane, row: int, column: int): selection.Point | null {
   return { item: p.items[y], line: p.lines[y], column: above ? 0 : below ? p.width - 1 : max(0, min(p.width - 1, column - p.left)) }
 }
 
+function selectable(p: Pane, row: int, column: int): bool {
+  const y = row - p.top - p.lead
+  if (!holds(p, row, column) || y < 0 || y >= p.rows.length) {
+    return false
+  }
+  const x = column - p.left
+  return x >= click.gutter(p.rows[y]) && x < wrap.width(p.rows[y])
+}
+
 function link(p: Pane, row: int, column: int): string {
   const y = row - p.top - p.lead
   return holds(p, row, column) && y >= 0 && y < p.rows.length ? links.at(p.rows[y], column - p.left) : ""
