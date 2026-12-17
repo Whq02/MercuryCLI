@@ -8,12 +8,15 @@ function popupWidth(requested: int, columns: int): int {
   return max(0, min(requested, columns - 2 * POPUP_GUTTER))
 }
 
+function popupTop(host: PopupBounds, rows: int, preferredTop: int): int {
+  return max(host.top + POPUP_GUTTER, min(preferredTop, host.top + host.rows - POPUP_GUTTER - rows))
+}
+
 function popupGeometry(host: PopupBounds, width: int, rows: int): PopupGeometry {
   const wide = popupWidth(width, host.columns)
   const tall = max(0, min(rows, host.rows - 2 * POPUP_GUTTER))
   const left = host.left + max(POPUP_GUTTER, (host.columns - wide) / 2)
-  const top = max(host.top + POPUP_GUTTER, min(host.top + (host.rows - tall + 1) / 2, host.top + host.rows - POPUP_GUTTER - tall))
-  return { left, top, width: wide, rows: tall }
+  return { left, top: popupTop(host, tall, host.top + (host.rows - tall + 1) / 2), width: wide, rows: tall }
 }
 
 function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry): string[] {

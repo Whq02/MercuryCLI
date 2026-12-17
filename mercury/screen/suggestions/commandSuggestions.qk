@@ -1,6 +1,13 @@
 type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string }
 
-type Ranked = { command: commands.Command, tier: int, tieBreak: int, order: int }
+type Ranked = { command: commands.Command, tier: int, tieBreak: int, score: float, order: int }
+
+const EPSILON = 2.220446049250313e-16
+const THRESHOLD = 0.3
+const DISTANCE = 100
+const NAME_WEIGHT = 6
+const PART_WEIGHT = 4
+const WORD_WEIGHT = 1
 
 function isCommandInput(input: string): bool {
   return input.startsWith("/")
@@ -37,23 +44,139 @@ function toSuggestionItem(command: commands.Command, typedQuery: string, command
   return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description: commands.formatDescriptionWithSource(command), name }
 }
 
-function rankOf(command: commands.Command, query: string, order: int): Ranked {
+function ratio(a: int, b: int): float {
+  const top: float = a
+  return top / b
+}
+
+function errorsAt(pattern: string, text: string, start: int): int {
+  const m = pattern.length
+  let row: int[] = []
+  for (let i = 0; i <= m; i += 1) {
+    row.push(i)
+  }
+  let best = m
+  for (let j = start; j < text.length && j - start < 2 * m; j += 1) {
+    let diagonal = row[0]
+    row[0] = j - start + 1
+    for (let i = 1; i <= m; i += 1) {
+      const above = row[i]
+      const cost = pattern.charCodeAt(i - 1) == text.charCodeAt(j) ? 0 : 1
+      row[i] = min(min(above + 1, row[i - 1] + 1), diagonal + cost)
+      diagonal = above
+    }
+    best = min(best, row[m])
+  }
+  return best
+}
+
+function bitapScore(pattern: string, text: string): float | null {
+  if (pattern == text) {
+    return 0
+  }
+  let best: float | null = null
+  for (let start = 0; start < text.length && start * 100 <= 30 * DISTANCE; start += 1) {
+    const score = ratio(errorsAt(pattern, text, start), pattern.length) + ratio(start, DISTANCE)
+    if (score <= THRESHOLD && (best == null || score < best)) {
+      best = score
+    }
+  }
+  if (best == null) {
+    return null
+  }
+  return best < 0.001 ? 0.001 : best
+}
+
+function power(score: float, exponent: int): float {
+  const base = score == 0 ? EPSILON : score
+  let out: float = 1
+  for (let i = 0; i < exponent; i += 1) {
+    out = out * base
+  }
+  return out
+}
+
+function root(product: float): float {
+  let low: float = 0
+  let high: float = 1
+  for (let i = 0; i < 80; i += 1) {
+    const middle = (low + high) / 2
+    if (power(middle, 15) < product) {
+      low = middle
+    } else {
+      high = middle
+    }
+  }
+  return high
+}
+
+function descriptionWords(description: string): string[] {
+  let words: string[] = []
+  let word = ""
+  for (let i = 0; i <= description.length; i += 1) {
+    const c = i < description.length ? description.charCodeAt(i) : 32
+    const lower = c >= 65 && c <= 90 ? c + 32 : c
+    if (c == 32 || (c >= 9 && c <= 13)) {
+      if (word != "") {
+        words.push(word)
+      }
+      word = ""
+    } else if ((lower >= 97 && lower <= 122) || (lower >= 48 && lower <= 57)) {
+      word += String.fromCharCode(lower)
+    }
+  }
+  return words
+}
+
+function fuseScore(command: commands.Command, query: string): float | null {
+  const name = commands.getCommandName(command).toLowerCase()
+  const parts = nameParts(name)
+  let product: float = 1
+  let matched = false
+  const named = bitapScore(query, name)
+  if (named != null) {
+    product = product * power(named, NAME_WEIGHT)
+    matched = true
+  }
+  for (const value of [...(parts.length > 1 ? parts : []), ...command.aliases.map(alias => alias.toLowerCase())]) {
+    const hit = bitapScore(query, value)
+    if (hit != null) {
+      product = product * power(hit, PART_WEIGHT)
+      matched = true
+    }
+  }
+  for (const value of descriptionWords(command.description)) {
+    const hit = bitapScore(query, value)
+    if (hit != null) {
+      product = product * power(hit, WORD_WEIGHT)
+      matched = true
+    }
+  }
+  return matched ? root(product) : null
+}
+
+function rankOf(command: commands.Command, query: string, score: float, order: int): Ranked {
   const name = commands.getCommandName(command).toLowerCase()
   const aliases = command.aliases.map(alias => alias.toLowerCase())
   if (name == query) {
-    return { command, tier: 0, tieBreak: 0, order }
+    return { command, tier: 0, tieBreak: 0, score, order }
   }
   if (aliases.includes(query)) {
-    return { command, tier: 1, tieBreak: 0, order }
+    return { command, tier: 1, tieBreak: 0, score, order }
   }
   if (name.startsWith(query)) {
-    return { command, tier: 2, tieBreak: name.length, order }
+    return { command, tier: 2, tieBreak: name.length, score, order }
   }
   const matchingAlias = aliases.find(alias => alias.startsWith(query))
   if (matchingAlias != null) {
-    return { command, tier: 3, tieBreak: matchingAlias.length, order }
+    return { command, tier: 3, tieBreak: matchingAlias.length, score, order }
   }
-  return { command, tier: 4, tieBreak: 0, order }
+  return { command, tier: 4, tieBreak: 0, score, order }
+}
+
+function near(a: float, b: float): bool {
+  const apart = a - b
+  return apart < 0.1 && apart > -0.1
 }
 
 function sortByName(list: commands.Command[]): commands.Command[] {
@@ -71,12 +194,13 @@ function generateCommandSuggestions(input: string, list: commands.Command[]): Co
   }
   let ranked: Ranked[] = []
   for (let i = 0; i < visible.length; i += 1) {
-    const hit = rankOf(visible[i], query, i)
-    if (hit.tier < 4) {
-      ranked.push(hit)
+    const score = fuseScore(visible[i], query)
+    if (score != null) {
+      ranked.push(rankOf(visible[i], query, score, i))
     }
   }
-  ranked.sort((a, b) => a.tier != b.tier ? a.tier - b.tier : (a.tieBreak != b.tieBreak ? a.tieBreak - b.tieBreak : a.order - b.order))
+  ranked.sort((a, b) => a.score < b.score ? -1 : (a.score > b.score ? 1 : a.order - b.order))
+  ranked.sort((a, b) => a.tier != b.tier ? a.tier - b.tier : (a.tieBreak != b.tieBreak ? a.tieBreak - b.tieBreak : (near(a.score, b.score) ? 0 : (a.score < b.score ? -1 : 1))))
   let found = ranked.map(hit => hit.command)
   if (!found.some(command => commands.getCommandName(command).toLowerCase() == query)) {
     const hiddenExact = list.find(command => command.isHidden && commands.getCommandName(command).toLowerCase() == query)

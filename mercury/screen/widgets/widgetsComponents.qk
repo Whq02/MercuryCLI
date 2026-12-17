@@ -1,5 +1,10 @@
-function ProductLockup(view: string, t: mercuryTokens.Tokens): string {
-  return focalRamp.rampSegments(`Mercury \u{2014} ${view}`, t.focalRamp, 0, 0).map(segment => color.bold(segment.text, segment.color)).join("")
+function ProductLockup(view: string, subtitle: string, separator: string, plain: bool, t: mercuryTokens.Tokens): string {
+  const title = `Mercury${separator}${view}`
+  if (plain) {
+    return color.bold(subtitle == "" ? title : `${title} \u{b7} ${subtitle}`, t.textPrimary)
+  }
+  const lockup = t.focalRamp.length > 1 ? focalRamp.rampSegments(title, t.focalRamp, 0, 0).map(segment => color.bold(segment.text, segment.color)).join("") : assets.Wordmark("") + color.paint(`${separator}${view}`, t.textMuted)
+  return subtitle == "" ? lockup : lockup + color.paint(" \u{b7} ", t.textMuted) + color.paint(subtitle, t.textPrimary)
 }
 
 function SectionHeader(children: string, count: int, width: int, t: mercuryTokens.Tokens): string {

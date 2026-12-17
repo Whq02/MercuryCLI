@@ -16,6 +16,8 @@ type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reade
 
 type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
+const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
+
 let always = false
 let confining = false
 let app: Screen | null = null
@@ -565,6 +567,14 @@ door function pick(p: picker.Picker): bool {
   return true
 }
 
+door function popup(request: settingsPopup.SettingsPopupRequest): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.popped(app.state.composer, request)
+  return true
+}
+
 door function repaint(now: int) uses screen {
   if (app != null) {
     paint(app, now)
@@ -862,17 +872,14 @@ function press(mut s: Screen, bytes: string, now: int) {
   let notches = 0
   let dragged = 0
   let scrolled = false
-  for (const key of found) {
-    if (key.name == "mouse") {
+  for (const heard of found) {
+    const covered = composer.covered(s.state.composer)
+    const key = covered && pointer.outside(heard, s.popup) ? ESCAPE : heard
+    if (key.name == "mouse" && !(covered && Messages.notch(key) != 0)) {
       const m = key.mouse
-      const popup = s.popup
-      if (m != null && popup != null && m.action == "press" && m.button == "left" && (m.row < popup.top || m.row >= popup.top + popup.rows || m.column < popup.left || m.column >= popup.left + popup.width)) {
-        s.state.composer = composer.press(s.state.composer, { name: "escape", text: "", ctrl: false, alt: false, shift: false }, frame.facts(s.state), s.columns, s.rows).composer
-        continue
-      }
       notches += Messages.notch(key)
       let hand = s.state.pointer
-      const did = pointer.heard(hand, s.zones, s.state.composer.picker == null ? s.pane : pane.idle(), key, now)
+      const did = pointer.heard(hand, s.zones, covered ? pane.idle() : s.pane, key, now)
       s.state.pointer = hand
       const moved = did.gesture
       if (moved != null) {
@@ -923,7 +930,7 @@ function press(mut s: Screen, bytes: string, now: int) {
         continue
       }
     }
-    if (Messages.holds(s.state.messages) || (key.name == "up" && key.shift)) {
+    if (!covered && (Messages.holds(s.state.messages) || (key.name == "up" && key.shift))) {
       let state = s.state
       const steered = Messages.steer(state, key, s.pane.width, height)
       s.state = state
@@ -946,6 +953,13 @@ function press(mut s: Screen, bytes: string, now: int) {
           scrolled = true
         }
         s.state.messages = messages
+      case "popup":
+        let state = s.state
+        const line = Settings.press(state, key, s.popup)
+        s.state = state
+        if (line != "") {
+          s.lines.push(line)
+        }
       case "edit":
     }
   }

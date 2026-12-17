@@ -1,0 +1,17 @@
+function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  switch (request.view) {
+    case "usage":
+      return Usage.body(request, state, geometry)
+    default:
+      return { rows: [] }
+  }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  switch (request.view) {
+    case "usage":
+      return Usage.press(request, state, geometry, key)
+    default:
+      return { position: request.position }
+  }
+}

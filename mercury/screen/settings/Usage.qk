@@ -128,3 +128,23 @@ function line(state: AppStateStore.AppState): string {
   }
   return usageLine.usagePopupLine(providerUsage.absent("unrecognised"), subscriptions, state.now)
 }
+
+function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  return { rows: UsageFull(state, geometry.inner, geometry.rowBudget, request.position), line: line(state) }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const l = layout(state, max(1, geometry.inner), geometry.rowBudget)
+  const view = windowOf(l, request.position)
+  if (key.name == "up") {
+    return { position: view.previous }
+  }
+  if (key.name == "down") {
+    return { position: view.next }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    const last = max(1, totalRows(l) - l.capacity + 1) - 1
+    return { position: max(0, min(last, view.offset + (key.name == "pageup" ? -l.capacity : l.capacity))) }
+  }
+  return { position: request.position }
+}

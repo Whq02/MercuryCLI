@@ -4,7 +4,7 @@ const PANEL_MIN = 20
 
 type Row = { label: string, state: string, description: string, run: string, heading: bool }
 
-type Picker = { view: string, title: string, section: string, hint: string[], rows: Row[], filter: bool, query: string, cursor: int }
+type Picker = { view: string, title: string, section: string, hint: string[], rows: Row[], filter: bool, grouped: bool, query: string, cursor: int }
 
 type Pressed = { picker: Picker | null, run: string }
 
@@ -19,11 +19,15 @@ function heading(label: string): Row {
 }
 
 function list(view: string, title: string, rows: Row[]): Picker {
-  return settled({ view, title, section: "", hint: [], rows, filter: false, query: "", cursor: 0 })
+  return settled({ view, title, section: "", hint: [], rows, filter: false, grouped: false, query: "", cursor: 0 })
 }
 
 function search(view: string, section: string, rows: Row[]): Picker {
-  return settled({ view, title: "", section, hint: [], rows, filter: true, query: "", cursor: 0 })
+  return settled({ view, title: "", section, hint: [], rows, filter: true, grouped: false, query: "", cursor: 0 })
+}
+
+function grouped(view: string, section: string, rows: Row[]): Picker {
+  return settled({ view, title: "", section, hint: [], rows, filter: true, grouped: true, query: "", cursor: 0 })
 }
 
 function at(p: Picker, run: string): Picker {
@@ -46,7 +50,7 @@ function results(p: Picker): int[] {
     for (let i = 0; i < p.rows.length; i += 1) {
       all.push(i)
     }
-    return p.filter ? all.sorted((a, b) => p.rows[a].label < p.rows[b].label ? -1 : (p.rows[a].label > p.rows[b].label ? 1 : 0)).slice(0, MAX_VISIBLE) : all
+    return p.filter && !p.grouped ? all.sorted((a, b) => p.rows[a].label < p.rows[b].label ? -1 : (p.rows[a].label > p.rows[b].label ? 1 : 0)).slice(0, MAX_VISIBLE) : all
   }
   let byName: Map<string, int> = new Map()
   let stack: string[] = []
@@ -90,13 +94,14 @@ function moved(p: Picker, delta: int): Picker {
 
 function press(p: Picker, key: keys.Key): Pressed {
   const found = results(p)
-  if (key.name == "escape" || (key.name == "left" && p.query == "") || (key.name == "text" && key.ctrl && key.text == "c")) {
+  if (key.name == "escape" || (key.name == "left" && p.query == "")) {
     return { picker: null, run: "" }
   }
-  if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+  const wheel = key.mouse?.action
+  if (key.name == "up" || wheel == "wheelup" || (key.name == "text" && key.ctrl && key.text == "p")) {
     return { picker: moved(p, -1), run: "" }
   }
-  if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+  if (key.name == "down" || wheel == "wheeldown" || (key.name == "text" && key.ctrl && key.text == "n")) {
     return { picker: moved(p, 1), run: "" }
   }
   if (key.name == "home" || key.name == "end") {
@@ -150,12 +155,12 @@ function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: merc
   return click.zone(wrap.clip(lead + name + state + description, inner, ""), `pick ${index}`)
 }
 
-function draw(p: Picker, hostColumns: int, hostRows: int): Drawn {
+function draw(p: Picker, hostColumns: int, hostRows: int, plain: bool): Drawn {
   const tok = useMercuryTokens.tokens()
   const width = PopupGutter.popupWidth(panelWidth(hostColumns), hostColumns)
   const inner = max(1, width - 4)
   const found = results(p)
-  let head: string[] = [widgetsComponents.ProductLockup(p.view, tok)]
+  let head: string[] = [widgetsComponents.ProductLockup(p.view, "", " \u{2014} ", plain, tok)]
   if (p.filter) {
     head.push("")
     const shownQuery = glyphs.truncateToWidth(p.query, max(8, inner - 4))
@@ -167,7 +172,7 @@ function draw(p: Picker, hostColumns: int, hostRows: int): Drawn {
   }
   if (p.section != "") {
     head.push("")
-    head.push(widgetsComponents.SectionHeader(p.section, found.length, inner, tok))
+    head.push(widgetsComponents.SectionHeader(p.section, found.filter(index => !p.rows[index].heading).length, inner, tok))
   } else if (p.title != "") {
     head.push("")
   }

@@ -52,13 +52,19 @@ function fullscreenFrame(a: Args): Shown {
   }
   let rows = compositor.beside(columns)
   const open = a.state.composer.picker
+  const request = a.state.composer.popup
+  const inset = a.cockpit ? 1 : 0
+  const host: PopupGutter.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
   let raised: PopupGutter.PopupGeometry | null = null
   if (open != null) {
-    const host: PopupGutter.PopupBounds = { left: lanesW, top: 0, columns: centreW, rows: height }
-    const popup = picker.draw(open, host.columns, host.rows)
+    const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
     const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length)
     rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
     raised = placed
+  } else if (request != null) {
+    const slot = SettingsPopupSlot.SettingsPopupSlot(rows, request, a.state, host, a.rows, a.isCompact)
+    rows = slot.rows
+    raised = slot.popup
   }
   for (const row of foot) {
     rows.push(row)

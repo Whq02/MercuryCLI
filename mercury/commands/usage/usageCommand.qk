@@ -9,7 +9,9 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     families.push({ id, title: routeLaw.providerDisplayName(id), usage: id == active.provider ? active : providerUsage.usageForProvider(id, chatting.selector) })
   }
   const line = usageLine.usagePopupLine(active, oauthLifecycle.subscribed() ? 1 : 0, now)
-  chat.show(settingsUsage.usageRows(line, families, active.provider, localtime.load(), now).join("\n"))
+  if (!chat.popup(settingsPopup.request("usage", line, "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc or click outside closes", 150, 29))) {
+    chat.show(settingsUsage.usageRows(line, families, active.provider, localtime.load(), now).join("\n"))
+  }
   chat.metered(read, now)
   return "done"
 }

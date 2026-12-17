@@ -1,0 +1,83 @@
+type SettingsPopupGeometry = { width: int, inner: int, rowBudget: int, compact: bool }
+
+type SettingsPopupRequest = { view: string, width: int, rows: int, line: string, hint: string, bodyOwnsEscape: bool, position: int, note: string }
+
+type Body = { rows: string[], line?: string, hint?: string, warning?: string, marker?: string, subtitle?: string }
+
+type Pressed = { position: int, note?: string, run?: string, close?: bool }
+
+type Window = { cursor: int, offset: int }
+
+const SETTINGS_POPUP_COMPACT_BELOW_ROWS = 8
+
+const SETTINGS_POPUP_COMPACT_HINT = "esc closes"
+
+const SETTINGS_POPUP_COMPACT_PAGE_HINT = "pgup/pgdn page \u{b7} esc closes"
+
+const SETTINGS_POPUP_MOUSE_CLAUSE = " or click outside closes"
+
+const SETTINGS_POPUP_HINT_SEPARATOR = " \u{b7} "
+
+function request(view: string, line: string, hint: string, width: int, rows: int): SettingsPopupRequest {
+  return { view, width, rows, line, hint, bodyOwnsEscape: false, position: 0, note: "" }
+}
+
+function settingsPopupHintText(hint: string, inner: int): string {
+  if (wrap.width(hint) > inner && hint.endsWith(SETTINGS_POPUP_MOUSE_CLAUSE)) {
+    return hint.slice(0, hint.length - SETTINGS_POPUP_MOUSE_CLAUSE.length) + " closes"
+  }
+  return hint
+}
+
+function wrapSettingsPopupHint(hint: string, columns: int): string[] {
+  const width = max(1, columns)
+  if (wrap.width(hint) <= width) {
+    return [hint]
+  }
+  let lines: string[] = []
+  let line = ""
+  for (const label of hint.split(SETTINGS_POPUP_HINT_SEPARATOR)) {
+    const joined = line == "" ? label : line + SETTINGS_POPUP_HINT_SEPARATOR + label
+    if (wrap.width(joined) <= width) {
+      line = joined
+      continue
+    }
+    if (line != "") {
+      lines.push(line)
+    }
+    if (wrap.width(label) <= width) {
+      line = label
+      continue
+    }
+    const parts = wrap.lines(label, width).map(part => part.trimEnd())
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      lines.push(parts[i])
+    }
+    line = parts.length > 0 ? parts[parts.length - 1] : ""
+  }
+  if (line != "") {
+    lines.push(line)
+  }
+  return lines.length > 0 ? lines : [""]
+}
+
+function settingsPopupCompact(fullBodyRows: int): bool {
+  return fullBodyRows < SETTINGS_POPUP_COMPACT_BELOW_ROWS
+}
+
+function settingsPopupMarker(position: int, total: int): string {
+  return total > 0 ? `${max(1, min(position, total))} of ${total}` : ""
+}
+
+function settingsPopupWindow(cursor: int, offset: int, total: int, size: int): Window {
+  const rows = max(1, size)
+  const at = max(0, min(cursor, total - 1))
+  let top = offset
+  if (at < top) {
+    top = at
+  }
+  if (at >= top + rows) {
+    top = at - rows + 1
+  }
+  return { cursor: at, offset: max(0, min(top, max(0, total - rows))) }
+}

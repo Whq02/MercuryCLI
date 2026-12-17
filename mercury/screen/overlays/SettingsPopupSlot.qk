@@ -1,0 +1,25 @@
+type SettingsPopupPlacement = { width: int, inner: int, rowBudget: int, compact: bool, left: int, top: int, rows: int }
+
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+
+function centredTop(height: int, terminalRows: int): int {
+  return max(0, (terminalRows - min(height, terminalRows) + 1) / 2)
+}
+
+function sized(popup: PopupGutter.PopupGeometry): SettingsPopupPlacement {
+  const fullBudget = max(0, popup.rows - settingsPopupChrome.SETTINGS_POPUP_CHROME_ROWS)
+  const compact = settingsPopup.settingsPopupCompact(fullBudget)
+  const rowBudget = compact ? max(0, popup.rows - settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS) : fullBudget
+  return { width: popup.width, inner: max(0, popup.width - 4), rowBudget, compact, left: popup.left, top: popup.top, rows: popup.rows }
+}
+
+function settingsPopupGeometry(request: settingsPopup.SettingsPopupRequest, host: PopupGutter.PopupBounds, terminalRows: int): PopupGutter.PopupGeometry {
+  const available = PopupGutter.popupWidth(host.columns, host.columns)
+  const geometry = PopupGutter.popupGeometry(host, min(request.width, available), request.rows)
+  return { ...geometry, top: PopupGutter.popupTop(host, geometry.rows, centredTop(geometry.rows, terminalRows)) }
+}
+
+function SettingsPopupSlot(under: string[], request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, host: PopupGutter.PopupBounds, terminalRows: int, plain: bool): Raised {
+  const popup = settingsPopupGeometry(request, host, terminalRows)
+  return { rows: PopupGutter.PopupGutter(under, Settings.Settings(request, sized(popup), state, plain), popup), popup }
+}

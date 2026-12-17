@@ -1,0 +1,20 @@
+function cutToWidth(text: string, width: int): string {
+  return wrap.width(text) <= width ? text : wrap.clip(text, width, "")
+}
+
+function wholeToWidth(text: string, width: int): string {
+  if (wrap.width(text) <= width) {
+    return text
+  }
+  for (const gap of [" \u{b7} ", " "]) {
+    let parts = text.split(gap)
+    while (parts.length > 1) {
+      parts = parts.slice(0, parts.length - 1)
+      const head = parts.join(gap)
+      if (wrap.width(head) <= width) {
+        return head
+      }
+    }
+  }
+  return cutToWidth(text, width)
+}

@@ -7,16 +7,16 @@ type Facts = { model: string, effort: string, folder: string, branch: string, pe
 
 type View = { rows: string[], row: int, column: int, overlay: string[] }
 
-type Act = "edit" | "submit" | "close" | "interrupt" | "other"
+type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup"
 
 type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, selection: composerSelection.State }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, selection: composerSelection.State }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, selection: composerSelection.idle() }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer): useTypeahead.Shown {
@@ -30,7 +30,7 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
   const shown = suggested(c)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
   const overlay = ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
-  const hidden = c.picker != null
+  const hidden = covered(c)
   if (facts.compact) {
     return { rows: body.rows, row: hidden ? -1 : body.row, column: body.column, overlay }
   }
@@ -39,7 +39,15 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
 }
 
 function opened(c: Composer, p: picker.Picker): Composer {
-  return { ...c, picker: p, help: false }
+  return { ...c, picker: p, popup: null, help: false }
+}
+
+function popped(c: Composer, request: settingsPopup.SettingsPopupRequest): Composer {
+  return { ...c, picker: null, popup: request, help: false }
+}
+
+function covered(c: Composer): bool {
+  return c.picker != null || c.popup != null
 }
 
 function picked(c: Composer, index: int): Pressed {
@@ -80,21 +88,28 @@ function line(c: Composer): string {
 }
 
 function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int): Pressed {
+  if (key.name == "text" && key.ctrl && key.text == "c") {
+    return interrupt(c, facts)
+  }
+  if (key.name == "text" && key.ctrl && key.text == "d" && (c.input.text == "" || covered(c))) {
+    return exit(c, "Ctrl-D", facts.now)
+  }
   const open = c.picker
   if (open != null) {
     const chosen = picker.press(open, key)
     const closed = { ...c, picker: chosen.picker }
     return chosen.run == "" ? edited(closed) : chose(closed, chosen.run)
   }
+  const request = c.popup
+  if (request != null) {
+    if (key.name == "escape" && !request.bodyOwnsEscape) {
+      return edited({ ...c, popup: null })
+    }
+    return { composer: c, act: "popup", text: "" }
+  }
   const width = composerFrame.textColumnsOf(rows, columns)
   const shape = BaseTextInput.look("", "", composerFrame.maxVisibleLinesOf(rows), 0)
   const typed = key.name == "text" && !key.ctrl && !key.alt
-  if (key.name == "text" && key.ctrl && key.text == "c") {
-    return interrupt(c, facts)
-  }
-  if (key.name == "text" && key.ctrl && key.text == "d" && c.input.text == "") {
-    return exit(c, "Ctrl-D", facts.now)
-  }
   const ranged = composerSelection.key(c, key)
   if (ranged.done) {
     return edited(ranged.composer)
@@ -173,7 +188,7 @@ function interrupt(c: Composer, facts: Facts): Pressed {
   if (facts.busy) {
     return { composer: armed, act: "interrupt", text: "" }
   }
-  return edited(armed.input.text == "" ? armed : { ...armed, input: input.clear(armed.input) })
+  return edited(armed.input.text == "" || covered(c) ? armed : { ...armed, input: input.clear(armed.input) })
 }
 
 function exit(c: Composer, key: string, now: int): Pressed {

@@ -123,6 +123,14 @@ function gestured(mut state: AppStateStore.AppState, g: Gesture, columns: int, r
   return ""
 }
 
+function outside(key: keys.Key, popup: PopupGutter.PopupGeometry | null): bool {
+  const m = key.mouse
+  if (m == null || popup == null || m.action != "press" || m.button != "left") {
+    return false
+  }
+  return m.row < popup.top || m.row >= popup.top + popup.rows || m.column < popup.left || m.column >= popup.left + popup.width
+}
+
 function near(a: int, b: int): bool {
   return a - b <= MULTI_CLICK_TOLERANCE_CELLS && b - a <= MULTI_CLICK_TOLERANCE_CELLS
 }
