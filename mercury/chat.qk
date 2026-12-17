@@ -4,12 +4,13 @@ const TICK = 16
 const HELD = 30
 const IDLE = 250
 const PASTE = 1048576
+const NOTICE = 4000
 
 type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { kept: conversation.Kept, status: int, pending: dialog.Part | null }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool }
 
 type Act = { kind: "none" | "submit" | "close", text: string, wait: int }
 
@@ -362,7 +363,12 @@ function shown(target: route.Target, selector: string, allowCommands: bool, mut 
 function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string): bool uses files, shell, screen, network, clock, random, secrets {
   let parts: dialog.Part[] = []
   let sending = false
-  if (line == "/image" || line.startsWith("/image ")) {
+  if (line == "/mouse" || line.startsWith("/mouse ")) {
+    if (!capture(line.slice(6).trim().toLowerCase(), clock.now())) {
+      say("mouse capture works only on the full screen")
+    }
+    chatting.status = 0
+  } else if (line == "/image" || line.startsWith("/image ")) {
     chatting.pending = null
     if (line.length <= 7) {
       say("No image attached. Use /image PATH to attach one.")
@@ -469,7 +475,7 @@ door function begin(): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0 }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true }
   return true
 }
 
@@ -497,9 +503,24 @@ door function suspend(): bool uses screen {
 
 door function resume() uses screen {
   if (app != null && screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
-    screen.write(compositor.enter() + paste.on() + keys.mouseOn())
+    screen.write(compositor.enter() + paste.on() + (app.capture ? keys.mouseOn() : ""))
     app.previous = compositor.start()
   }
+}
+
+door function capture(word: string, now: int): bool uses screen {
+  if (app == null) {
+    return false
+  }
+  const next = word == "on" ? true : word == "off" ? false : !app.capture
+  const text = next == app.capture ? `mouse capture already ${next ? "on" : "off"}` :
+    next ? "mouse capture on: the wheel scrolls the conversation \u{b7} /mouse off to select text" : "mouse capture off: the terminal selects and scrolls \u{b7} /mouse on for the wheel"
+  if (next != app.capture) {
+    app.capture = next
+    screen.write(next ? keys.mouseOn() : keys.mouseOff())
+  }
+  app.state.composer.notice = { text, until: now + NOTICE }
+  return true
 }
 
 door function pass(bytes: string | null, now: int): Act uses screen {
