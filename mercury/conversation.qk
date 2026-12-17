@@ -70,8 +70,14 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
 }
 
 function read(record: string): Read | null uses files, screen {
-  const found = files.notes(record) catch (e) {
-    chat.say("cannot open the record")
+  let found: string | null = ""
+  try {
+    found = files.notes(record)
+  } catch (e: NotFound) {
+    chat.say(`cannot open the record: the folder for ${record} does not exist`)
+    return null
+  } catch (e: Denied) {
+    chat.say(`cannot open the record: keep ${record} outside the project folder, in a file only you may read and write`)
     return null
   }
   let text = ""
