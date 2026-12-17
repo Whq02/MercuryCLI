@@ -1,0 +1,20 @@
+function thinkingConfigOf(thinkingOpt: string | null): thinking.ThinkingConfig uses files, shell {
+  if (thinkingOpt == "enabled" || thinkingOpt == "adaptive") {
+    return { type: "adaptive" }
+  }
+  if (thinkingOpt == "disabled") {
+    return { type: "disabled" }
+  }
+  const envTokens = flagRegistry.flagEnv("MERCURY_THINKING_BUDGET")
+  let budget: int | null = null
+  if (envTokens != null) {
+    budget = thinking.parseInt10(envTokens)
+  }
+  if (budget != null && budget > 0) {
+    return { type: "enabled", budgetTokens: budget }
+  }
+  if (budget != null && budget == 0) {
+    return { type: "disabled" }
+  }
+  return thinking.shouldEnableThinkingByDefault() ? { type: "adaptive" } : { type: "disabled" }
+}

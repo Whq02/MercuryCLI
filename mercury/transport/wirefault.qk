@@ -37,7 +37,7 @@ function http(code: int, retryAfter: string, nowMs: int): dialog.Fault | null {
         meaning = prompts.REJECTED
       }
   }
-  return { kind: kind, message: prompts.httpAnswer(code, meaning), retryMs: delay(retryAfter, nowMs) }
+  return { kind: kind, message: prompts.httpAnswer(code, meaning), retryMs: delay(retryAfter, nowMs), status: code }
 }
 
 function said(body: string): string {

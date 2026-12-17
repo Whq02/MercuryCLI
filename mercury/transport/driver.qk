@@ -107,6 +107,11 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       wired.set("x-app", "cli")
       wired.set("anthropic-dangerous-direct-browser-access", "true")
       anthropicClient.headers(road, target.model, wired)
+      const betas = request.betas
+      if (betas != null && betas != "") {
+        const sent = wired.get("anthropic-beta")
+        wired.set("anthropic-beta", sent == null || sent == "" ? betas : `${sent},${betas}`)
+      }
       body = permits(target, request.effort) ? anthropic.body(request, road) : null
     case "responses":
       openaiClient.headers(road, wired)
@@ -251,7 +256,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     done = p.done
   }
   const said = wirefault.said(parts.join(""))
-  return said == "" ? fault : { kind: fault.kind, message: `${fault.message} ${said}`, retryMs: fault.retryMs }
+  return said == "" ? fault : { kind: fault.kind, message: `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status }
 }
 
 function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {

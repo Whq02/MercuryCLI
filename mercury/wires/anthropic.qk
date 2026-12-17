@@ -52,6 +52,10 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     out.push("}")
   }
   out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput}`)
+  const thinking = r.thinking
+  if (thinking != null && thinking != "") {
+    out.push(`,"thinking":${thinking}`)
+  }
   if (r.effort != "") {
     out.push(",\"output_config\":{\"effort\":")
     json.quote(r.effort, out)

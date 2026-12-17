@@ -3,6 +3,8 @@ const TOP = 1000000000
 
 type State = { scroll: int, expanded: bool, cursor: string }
 
+type Notice = { at: int, level: "info" | "warning" | "error", text: string }
+
 type Row =
   | { kind: "prompt", at: int | null, text: string }
   | { kind: "cut", why: string }
@@ -14,6 +16,7 @@ type Row =
   | { kind: "output", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
+  | { kind: "notice", level: "info" | "warning" | "error", text: string }
 
 type Piece = { index: int, rows: string[] }
 
@@ -105,7 +108,7 @@ function holds(s: State): bool {
 }
 
 function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
-  const list = compose(state.history, state.live)
+  const list = compose(state.history, state.live, state.notices)
   let at = -1
   for (let i = list.length - 1; i >= 0 && at < 0; i -= 1) {
     if (keyOf(list, i) == state.messages.cursor) {
@@ -177,7 +180,7 @@ function latest(state: AppStateStore.AppState, width: int, want: int): string[] 
 function pieces(state: AppStateStore.AppState, width: int, want: int, first: int): Piece[] {
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
-  const list = compose(state.history, state.live)
+  const list = compose(state.history, state.live, state.notices)
   let found: Piece[] = []
   let count = 0
   let i = list.length - 1
@@ -200,7 +203,7 @@ function landing(history: dialog.Turn[]): int {
   return -1
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[]): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
@@ -219,7 +222,13 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
   let calls: Map<string, dialog.Part> = new Map()
   let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false }
   let tally = turnReceipt.emptyCounts()
-  for (const turn of history) {
+  let noticed = 0
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    while (noticed < notices.length && notices[noticed].at <= at) {
+      w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
+      noticed += 1
+    }
     if (turn.role == "user") {
       if (isTurnBoundary(turn)) {
         settle(w, tally)
@@ -265,6 +274,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
         }
       }
     }
+  }
+  for (let rest = noticed; rest < notices.length; rest += 1) {
+    w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
   }
   for (const block of live.blocks) {
     if (block.kind == "thinking") {
@@ -419,6 +431,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = MessageResponse.MessageResponse(row.text.trimEnd(), width, 0)
     case "fault":
       body = AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
+    case "notice":
+      body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
   }
   if (body.length == 0) {
     return []

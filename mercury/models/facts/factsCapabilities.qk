@@ -91,3 +91,44 @@ function getModelMaxOutputTokens(model: string): OutputTokens {
   }
   return pinned ?? familyOutputTokens(model)
 }
+
+function getMaxThinkingTokensForModel(model: string): int {
+  return getModelMaxOutputTokens(model).upperLimit - 1
+}
+
+function modelSupportsThinking(model: string): bool {
+  return !getCanonicalName(model).includes("claude-3-")
+}
+
+function modelSupportsAdaptiveThinking(model: string): bool {
+  const canonical = getCanonicalName(model)
+  if (canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical.includes("opus-4-6") || canonical.includes("sonnet-4-6")) {
+    return true
+  }
+  if (canonical.includes("opus") || canonical.includes("sonnet") || canonical.includes("haiku")) {
+    return false
+  }
+  return true
+}
+
+function modelThinkingOffIsBetweenTools(model: string, effort: string): bool {
+  if (getCanonicalName(model) != "claude-sonnet-5-5") {
+    return false
+  }
+  return effort == "" || effort == "low" || effort == "medium" || effort == "high"
+}
+
+function modelNarratesInThinkingBlocks(model: string): bool {
+  const firstParty = model.toLowerCase()
+  const canonical = getCanonicalName(firstParty)
+  if (canonical == "claude-fable-5") {
+    return !firstParty.includes("mythos")
+  }
+  return canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1"
+}
+
+function modelThinkingDisplayDefaultsOmitted(model: string): bool {
+  const firstParty = model.toLowerCase()
+  const canonical = getCanonicalName(firstParty)
+  return canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1" || canonical == "claude-fable-5" || canonical == "claude-opus-5-5" || canonical == "claude-opus-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-sonnet-5" || canonical == "claude-haiku-5-5" || firstParty.includes("claude-opus-4-8") || firstParty.includes("claude-opus-4-7")
+}

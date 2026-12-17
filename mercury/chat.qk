@@ -237,6 +237,10 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         crew.failed(session.crew, `${fault.message}${retry}`)
         return 1
       }
+      const summaries = session.crew.name == crew.LEAD ? thinkingDisplay.takeThinkingSummaryNotice() : null
+      if (summaries != null) {
+        warned(summaries, request.history.length)
+      }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage })
       crew.replied(session.crew, reply.usage)
       const halted = crew.halted(request.seat ?? "")
@@ -866,6 +870,7 @@ door function failed(text: string) uses screen {
 door function renewed(past: conversation.Past, usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   if (app != null) {
     app.state.messages = Messages.start()
+    app.state.notices = []
     app.state.live = streamToScreen.idle()
     app.state.fold = past.fold
     finish(app, past.history, usage, now)
@@ -926,6 +931,14 @@ door function note(text: string) uses screen {
     screen.error(text)
   } else {
     app.noted = text
+  }
+}
+
+door function warned(text: string, at: int) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else {
+    app.state.notices.push({ at, level: "warning", text })
   }
 }
 
