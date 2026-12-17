@@ -43,7 +43,7 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     const name = t.nodes[entry].text
     const field = find(t, t.nodes[arm].kids, name)
     if (field < 0 || find(t, entries, name) != entry) {
-      diag.reject(t, b, entry, field < 0 ? `${t.types[ty]} has no field ${name}${closest(t, [arm], name)}; use one of ${fields(t, [arm], [], false)}` : `give ${name} once`)
+      diag.reject(t, b, entry, field < 0 ? `${t.types[ty]} has no field ${name}${closest(t, [arm], name)}; use one of ${fields(t, [arm], [], false)}${namesake(t, b, ty)}` : `give ${name} once`)
       return 0
     }
     const value = t.nodes[entry].kids[0]
@@ -62,7 +62,7 @@ function literal(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   if (entries.length < t.nodes[arm].kids.length) {
     const missing = fields(t, [arm], entries, true)
     if (missing != "{}") {
-      diag.reject(t, b, id, `add ${missing} to this ${t.types[ty]}`)
+      diag.reject(t, b, id, `add ${missing} to this ${t.types[ty]}${namesake(t, b, ty)}`)
       return 0
     }
   }
@@ -462,6 +462,22 @@ function find(t: schema.Tree, ids: int[], name: string): int {
     }
   }
   return -1
+}
+
+function namesake(t: schema.Tree, b: schema.Table, ty: int): string {
+  const whole = t.types[ty]
+  if (!whole.startsWith("rt_") && !whole.startsWith("faults.")) {
+    return ""
+  }
+  const short = whole.slice(whole.indexOf(".") + 1, whole.length)
+  for (const file of t.files) {
+    const key = syntax.named(file.name, short)
+    const decl = bindings.found(b, key)
+    if (file.supplied && !file.name.startsWith("rt_") && decl >= 0 && t.nodes[decl].tag == tag.TYPE_DECL) {
+      return `; for the ${short} ${file.name}.qk declares, write ${key}`
+    }
+  }
+  return ""
 }
 
 function closest(t: schema.Tree, arms: int[], name: string): string {
