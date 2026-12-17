@@ -1,17 +1,10 @@
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets {
-  providerUsage.refreshProviderUsage(chatting.selector, "operator")
-  const now = clock.now()
-  const spend = providerUsageSpend.spendForRoute(conversation.history(chatting.kept.record))
-  const read = providerUsage.activeSourceUsage(chatting.selector)
-  const active: providerUsage.ActiveSourceUsage = { ...read, spend, readerNote: read.provider == "anthropic" ? anthropicUsageState.anthropicUsageReaderNote(now, false) : null }
-  let families: settingsUsage.Presence[] = []
-  for (const id of routeLaw.SIGN_IN_FAMILIES) {
-    families.push({ id, title: routeLaw.providerDisplayName(id), usage: id == active.provider ? active : providerUsage.usageForProvider(id, chatting.selector) })
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  const line = chat.surveyed(providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, chatting.selector), clock.now())
+  if (line == null) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+    return "done"
   }
-  const line = usageLine.usagePopupLine(active, oauthLifecycle.subscribed() ? 1 : 0, now)
-  if (!chat.popup(settingsPopup.request("usage", line, "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc or click outside closes", 150, 29))) {
-    chat.show(settingsUsage.usageRows(line, families, active.provider, localtime.load(), now).join("\n"))
-  }
-  chat.metered(read, now)
+  chat.popup(settingsPopup.request("usage", line, Usage.USAGE_HINT, 150, 29))
+  anthropicUsageState.want("operator")
   return "done"
 }

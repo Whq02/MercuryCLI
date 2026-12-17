@@ -4,7 +4,7 @@ const LISTEN = 500
 const TICK = 16
 const HELD = 30
 const IDLE = 250
-const METER = 1000
+const METER = 250
 const PASTE = 1048576
 const NOTICE = 4000
 
@@ -641,21 +641,30 @@ door function watch(): int uses files, shell, screen, clock {
   return jobs.kept(spawn looking())
 }
 
-door function follow(): int uses screen, network, clock, secrets {
+door function follow(): int uses files, shell, screen, network, clock, secrets {
   return jobs.kept(spawn metering())
 }
 
-function metering(): int uses screen, network, clock, secrets {
-  let model = metered(null, clock.now())
+function metering(): int uses files, shell, screen, network, clock, secrets {
+  let model = metered(null, [], clock.now())
   while (model != null) {
     const reason = anthropicUsageState.claimed()
     if (reason != null && providerUsage.refreshProviderUsage(model, reason)) {
-      metered(providerUsage.activeSourceUsage(model), clock.now())
+      metered(providerUsage.activeSourceUsage(model), providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, model), clock.now())
     }
     clock.sleep(METER)
-    model = metered(null, clock.now())
+    model = metered(null, [], clock.now())
   }
   return 0
+}
+
+door function surveyed(families: providerUsage.ProviderFamilyPresence[], now: int): string | null {
+  if (app == null) {
+    return null
+  }
+  app.state.usageFamilies = families
+  app.state.now = now
+  return Usage.line(app.state)
 }
 
 door function zen(on: bool) {
@@ -664,12 +673,13 @@ door function zen(on: bool) {
   }
 }
 
-door function metered(usage: providerUsage.ActiveSourceUsage | null, now: int): string | null uses screen {
+door function metered(usage: providerUsage.ActiveSourceUsage | null, families: providerUsage.ProviderFamilyPresence[], now: int): string | null uses screen {
   if (app == null) {
     return null
   }
   if (usage != null) {
     app.state.usage = usage
+    app.state.usageFamilies = families
     paint(app, now)
   }
   return app.state.model

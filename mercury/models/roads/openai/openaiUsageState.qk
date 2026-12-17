@@ -1,0 +1,57 @@
+type Reason = "open" | "operator" | "sign-in"
+
+let nextReadAtMs = 0
+let readerNote = ""
+let readerWait = false
+let inFlight = false
+
+door function openaiUsageReaderNote(): string | null {
+  return readerNote == "" ? null : readerNote
+}
+
+door function openaiUsageReaderWait(): bool {
+  return readerWait
+}
+
+door function reading(): bool {
+  return inFlight
+}
+
+door function admitted(reason: Reason, at: int): bool {
+  if (reason == "sign-in") {
+    openaiLimitState.forgetOpenaiSubscription()
+    nextReadAtMs = 0
+    readerNote = ""
+    readerWait = false
+  }
+  if (inFlight || (reason != "operator" && at < nextReadAtMs)) {
+    return false
+  }
+  inFlight = true
+  return true
+}
+
+door function settled(read: openaiUsageFetch.Fetched, now: int) {
+  inFlight = false
+  nextReadAtMs = now + usageFreshness.USAGE_POLL_TTL_MS
+  readerWait = false
+  switch (read.kind) {
+    case "token":
+      readerNote = "usage read unavailable \u{2014} /logins openai reconnects"
+    case "http":
+      readerWait = read.status == 429
+      readerNote = `usage read ${readerWait ? "waiting" : "failed"} \u{b7} HTTP ${read.status}`
+    case "unreachable":
+      readerNote = "usage read failed \u{b7} endpoint unreachable"
+    case "ok":
+      readerNote = openaiLimitState.recordOpenaiUsageResponse(read.body, now) ? "" : "usage read failed \u{b7} invalid reply"
+  }
+}
+
+function refreshOpenaiUsage(reason: Reason): bool uses files, shell, network, secrets, clock {
+  if (!openaiAccounts.subscribed() || !admitted(reason, clock.now())) {
+    return false
+  }
+  settled(openaiUsageFetch.fetchUsage(clock.now()), clock.now())
+  return true
+}

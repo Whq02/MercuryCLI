@@ -91,20 +91,8 @@ function IdentityLine(usage: providerUsage.ActiveSourceUsage, look: Look): strin
   return rows
 }
 
-function grouped(n: int): string {
-  const digits = `${n}`
-  let out = ""
-  for (let i = 0; i < digits.length; i += 1) {
-    if (i > 0 && (digits.length - i) % 3 == 0) {
-      out += ","
-    }
-    out += digits[i]
-  }
-  return out
-}
-
 function tokensLine(label: string, spend: providerUsage.ProviderSessionSpend, withCost: bool): string {
-  return `${label}: ${grouped(spend.inputTokens)} input \u{b7} ${grouped(spend.outputTokens)} output tokens${withCost ? ` \u{b7} ${spendSpelling.formatLaneSpend(spend)}` : ""}`
+  return `${label}: ${providerUsage.groupedDigits(`${spend.inputTokens}`)} input \u{b7} ${providerUsage.groupedDigits(`${spend.outputTokens}`)} output tokens${withCost ? ` \u{b7} ${spendSpelling.formatLaneSpend(spend)}` : ""}`
 }
 
 function SlotSpend(active: bool, spend: providerUsage.ProviderSessionSpend, withCost: bool, look: Look): string[] {
