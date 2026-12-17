@@ -1,0 +1,42 @@
+function thinkingOn(config: Map<string, json.Value>): bool {
+  return !configItems.isFalse(config, ["engine", "reasoning"])
+}
+
+function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  let items: configItems.SettingsItem[] = []
+  const applicability = kit.facts.thinking
+  const on = thinkingOn(kit.config)
+  let warning = "the model reasons before it answers; on is the default \u{b7} off asks the model not to \u{2014} Sonnet 5.5 keeps thinking on at xhigh and max effort, Opus 5.5 at every effort \u{b7} engine.reasoning in settings"
+  if (!applicability.applies) {
+    warning = applicability.refuseNote
+  } else if (kit.thinkingWarning && kit.facts.assistantTurn) {
+    warning = "Thinking raises latency and can reduce quality mid-conversation."
+  }
+  items.push({ ...configItems.item("thinking", "Thinking", "thinking reasoning think reason extended", "boolean", applicability.applies ? configItems.boolValue(on, tokens) : color.paint(applicability.naText, tokens.textSecondary)), setByYou: settings.valueAt(kit.config, ["engine", "reasoning"]) != null, warning })
+  items.push({ ...configItems.item("toolOutput", "Tool output", "", "enum", kit.verbose ? "full" : "compact"), setByYou: kit.verbose })
+  return items
+}
+
+function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "thinking":
+      if (!s.facts.thinking.applies) {
+        return true
+      }
+      const next = !thinkingOn(s.config)
+      useConfigWrites.writeSource(s, "userSettings", ["engine", "reasoning"], next ? null : false)
+      useConfigWrites.recordToggle(s, "thinking", `set thinking to ${next ? "on" : "off"}`)
+      if (s.facts.assistantTurn) {
+        s.thinkingWarning = next != s.facts.initialThinking
+      }
+      return true
+    case "toolOutput":
+      const level = configItems.cycleIn(["compact", "full"], s.verbose ? "full" : "compact", direction)
+      s.undo.push({ source: "app", path: ["verbose"], previous: s.verbose })
+      s.verbose = level == "full"
+      useConfigWrites.recordToggle(s, "toolOutput", `set tool output to ${level}`)
+      return true
+  }
+  return false
+}

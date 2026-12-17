@@ -1,0 +1,31 @@
+function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, shell, secrets {
+  const model = chatting.target.model
+  const route = chatting.target.family
+  const past = conversation.past(chatting.kept.record)
+  return {
+    model,
+    route,
+    pointer: configRowFacts.mainLoopPointerText(chatting.selector, model, route),
+    seated: autoFoldWindow.seated(chatting.selector),
+    providers: configRowFacts.configProviderRows(providerUsage.providerFamilyPresences(configRowFacts.CONFIG_PROVIDER_ORDER, chatting.selector), mercuryModel.identityShown()),
+    folder: configLayout.configPopupFolder(),
+    assistantTurn: past.history.some(turn => turn.role == "assistant"),
+    initialThinking: thinking.shouldEnableThinkingByDefault(),
+    thinking: configRowFacts.thinkingRowApplicability(model, route)
+  }
+}
+
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  const stored = settings.getInitialSettings()
+  let config: Map<string, json.Value> = new Map()
+  if (stored != null && stored.kind == "map") {
+    config = stored.map
+  }
+  Config.opened(facts(chatting), config, useMercuryTokens.themeSetting())
+  if (!chat.popup(Config.request())) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+    return "done"
+  }
+  Config.watch()
+  return "done"
+}

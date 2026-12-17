@@ -1,0 +1,133 @@
+const LABEL_CELLS = 36
+
+function themeOptions(): string[] {
+  return themeTheme.REACHABLE_THEME_SETTINGS
+}
+
+function themeRows(s: Config.ConfigState, themeSetting: string, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] {
+  const options = themeOptions()
+  const focused = s.subCursor < 0 ? max(0, options.indexOf(themeSetting)) : s.subCursor
+  let rows: string[] = []
+  for (let i = 0; i < options.length; i += 1) {
+    const current = options[i] == themeSetting
+    const label = `${i + 1}. ${configItems.THEME_LABELS(options[i])}`
+    const mark = current ? ` ${color.paint("\u{2713}", tokens.success)}` : ""
+    if (i == focused) {
+      const line = compositor.fit(`${color.paint("\u{276f}", tokens.accent)} ${color.paint(label, tokens.accent)}${mark}`, geometry.inner)
+      rows.push(click.bare(color.ground(line, tokens.selectionBand), `config sub ${i}`))
+    } else {
+      rows.push(click.zone(compositor.fit(`  ${current ? color.paint(label, tokens.success) : label}${mark}`, geometry.inner), `config sub ${i}`))
+    }
+  }
+  return rows
+}
+
+function configSubMenuView(s: Config.ConfigState, themeSetting: string, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] | null {
+  if (s.subMenu == "theme") {
+    return themeRows(s, themeSetting, geometry, tokens)
+  }
+  return null
+}
+
+function subMenuKeys(mut s: Config.ConfigState, key: keys.Key, themeSetting: string): string {
+  const options = themeOptions()
+  const focused = s.subCursor < 0 ? max(0, options.indexOf(themeSetting)) : s.subCursor
+  if (key.name == "escape") {
+    s.subMenu = ""
+    return ""
+  }
+  if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+    s.subCursor = max(0, focused - 1)
+    return ""
+  }
+  if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+    s.subCursor = min(options.length - 1, focused + 1)
+    return ""
+  }
+  if (key.name == "enter" || (key.name == "text" && key.text == " " && !key.ctrl && !key.alt)) {
+    s.subMenu = ""
+    return options[focused]
+  }
+  if (key.name == "text" && !key.ctrl && !key.alt && key.text.length == 1) {
+    const digit = key.text.charCodeAt(0) - 48
+    if (digit >= 1 && digit <= options.length) {
+      s.subMenu = ""
+      return options[digit - 1]
+    }
+  }
+  return ""
+}
+
+function searchBox(query: string, focused: bool, tokens: mercuryTokens.Tokens): string {
+  const prefix = focused ? "/ " : ThemedText.dimColor("/ ")
+  if (query.length == 0) {
+    const placeholder = configLayout.CONFIG_SEARCH_PLACEHOLDER
+    if (focused) {
+      const first = utf8.next(placeholder, 0)
+      return prefix + ThemedText.dimColor(style.paint(placeholder.slice(0, first), { ...style.plain(), inverse: true }) + placeholder.slice(first))
+    }
+    return prefix + ThemedText.dimColor(placeholder)
+  }
+  if (focused) {
+    return prefix + query + style.paint(" ", { ...style.plain(), inverse: true })
+  }
+  return prefix + color.paint(query, tokens.textPrimary)
+}
+
+function valueOnOneLine(value: string, width: int): string {
+  return wrap.clip(value, max(0, width), "\u{2026}")
+}
+
+function rowLine(item: configItems.SettingsItem, isSelected: bool, band: int, tokens: mercuryTokens.Tokens): string {
+  const mark = isSelected ? `${configLayout.CONFIG_ROW_MARK()} ` : "  "
+  const label = compositor.fit(wrap.clip(isSelected ? color.bold(mark + item.label, tokens.textPrimary) : color.paint(mark + item.label, tokens.textSecondary), LABEL_CELLS, "\u{2026}"), LABEL_CELLS)
+  const valueWidth = max(0, band - 2 - LABEL_CELLS)
+  return " " + label + compositor.fit(valueOnOneLine(item.value, valueWidth), valueWidth) + " "
+}
+
+function configListView(s: Config.ConfigState, shown: configItems.SettingsItem[], win: configLayout.ConfigListWindow, visibleCount: int, geometry: settingsPopup.SettingsPopupGeometry, tokens: mercuryTokens.Tokens): string[] {
+  const width = geometry.inner
+  const compact = geometry.compact
+  const scrolls = win.off > 0 || win.hiddenBelow > 0
+  const band = scrolls ? width : width + 2
+  let rows: string[] = []
+  if (useConfigList.searchRowUp(s, compact)) {
+    rows.push(" " + compositor.fit(searchBox(s.query, s.searchMode, tokens), width) + " ")
+  }
+  if (!compact) {
+    rows.push(compositor.fit("", width + 2))
+  }
+  const visible = shown.slice(win.off, win.off + visibleCount)
+  let body: string[] = []
+  for (let index = 0; index < visible.length; index += 1) {
+    const item = visible[index]
+    const at = win.off + index
+    const isSelected = !s.searchMode && at == win.sel
+    const line = rowLine(item, isSelected, band, tokens)
+    body.push(isSelected ? click.bare(color.ground(line, tokens.selectionBand), `config row ${at}`) : click.zone(line, `config row ${at}`))
+    const warning = item.warning
+    if (isSelected && !compact && warning != null) {
+      for (const part of wrap.lines(`  ${warning}`, max(1, scrolls ? width - 1 : width))) {
+        body.push(scrolls ? " " + compositor.fit(color.paint(part, tokens.warning), width - 1) : " " + compositor.fit(color.paint(part, tokens.warning), width) + " ")
+      }
+    }
+  }
+  if (scrolls) {
+    let marked: string[] = []
+    for (let i = 0; i < body.length; i += 1) {
+      const sign = i == 0 && win.off > 0 ? "\u{2191}" : i == body.length - 1 && win.hiddenBelow > 0 ? "\u{2193}" : " "
+      marked.push(compositor.fit(body[i], width) + color.paint(sign, tokens.textMuted) + " ")
+    }
+    body = marked
+  }
+  for (const row of body) {
+    rows.push(row)
+  }
+  if (shown.length == 0) {
+    rows.push(" " + compositor.fit(color.paint(`no settings match \u{201c}${s.query}\u{201d}`, tokens.textMuted), width) + " ")
+  }
+  if (!compact) {
+    rows.push(" " + compositor.fit(color.paint(configLayout.configMoreRow(win.hiddenBelow), tokens.textMuted), width) + " ")
+  }
+  return rows
+}

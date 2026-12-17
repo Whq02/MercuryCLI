@@ -453,6 +453,10 @@ function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answ
   if (order.startsWith(ExportDialog.ORDER)) {
     return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   }
+  if (order == Config.ORDER) {
+    Config.obey()
+    return "done"
+  }
   if (order.startsWith(caching.ORDER)) {
     return caching.obey(order.slice(caching.ORDER.length))
   }
@@ -467,6 +471,8 @@ function commanded(mut chatting: Chatting, line: string): processSlashCommand.An
 }
 
 function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+  useMercuryTokens.loadTheme()
+  derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   dressed(fresh(chatting, allowCommands), clock.now())
   entitled(conversation.past(chatting.kept.record).title)
@@ -851,6 +857,14 @@ door function externallyEdited(draft: string, result: promptEditor.EditorResult,
   if (app != null) {
     app.state.composer = useComposerKeybindings.externalEdited(app.state.composer, draft, result, now)
   }
+}
+
+door function popupOpen(view: string): bool {
+  if (app == null) {
+    return false
+  }
+  const open = app.state.composer.popup
+  return open != null && open.view == view
 }
 
 door function held(): bool {
@@ -1430,7 +1444,7 @@ function press(mut s: Screen, bytes: string, now: int) {
         let state = s.state
         const marked = pointer.gestured(state, moved, s.columns, s.rows)
         s.state = state
-        if (marked != "") {
+        if (marked != "" && derived.isCopyOnSelectEnabled()) {
           s.copying = marked
         }
         continue
@@ -1444,7 +1458,7 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.opening = pane.link(s.pane, m.row, m.column)
         s.opens = now + pointer.MULTI_CLICK_WINDOW_MS
       }
-      if (did.copy) {
+      if (did.copy && derived.isCopyOnSelectEnabled()) {
         s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
       }
       if (did.action != "") {
@@ -1560,7 +1574,7 @@ function press(mut s: Screen, bytes: string, now: int) {
           CrewView.press(state, key, slot.width - CrewViewSlot.CREW_VIEW_CHROME, slot.rows)
           s.state = state
         } else {
-          const line = Settings.press(state, key, s.popup)
+          const line = Settings.press(state, key, s.popup, beyond)
           s.state = state
           if (line != "") {
             queued(s, line, true)

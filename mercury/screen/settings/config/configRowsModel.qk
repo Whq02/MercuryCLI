@@ -1,0 +1,9 @@
+function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  let items: configItems.SettingsItem[] = []
+  items.push({ ...configItems.item("model", "Model (main loop)", "model provider main loop", "info", kit.facts.pointer), setByYou: settings.valueAt(kit.config, ["engine", "model"]) != null })
+  for (const row of kit.facts.providers) {
+    items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
+  }
+  return items
+}

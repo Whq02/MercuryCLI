@@ -1,0 +1,54 @@
+type ConfigUndoSource = "global" | "localSettings" | "userSettings" | "app"
+
+type ConfigUndo = { source: ConfigUndoSource, path: string[], previous: json.Value }
+
+function same(a: json.Value, b: json.Value): bool {
+  return json.stringify(a) == json.stringify(b)
+}
+
+function configObject(value: json.Value): bool {
+  return value != null && value.kind == "map"
+}
+
+function keysOf(value: json.Value): string[] {
+  return value != null && value.kind == "map" ? Object.keys(value.map) : []
+}
+
+function child(value: json.Value, key: string): json.Value {
+  return value != null && value.kind == "map" ? value.map.get(key) : null
+}
+
+function configUndoLeaves(source: ConfigUndoSource, before: json.Value, after: json.Value, path: string[], partial: bool): ConfigUndo[] {
+  if (same(before, after)) {
+    return []
+  }
+  if ((configObject(before) || before == null) && (configObject(after) || after == null)) {
+    let keys: string[] = []
+    if (partial && after != null) {
+      keys = keysOf(after)
+    } else {
+      for (const key of keysOf(before)) {
+        keys.push(key)
+      }
+      for (const key of keysOf(after)) {
+        if (!keys.includes(key)) {
+          keys.push(key)
+        }
+      }
+    }
+    let out: ConfigUndo[] = []
+    for (const key of keys) {
+      for (const leaf of configUndoLeaves(source, child(before, key), child(after, key), [...path, key], partial)) {
+        out.push(leaf)
+      }
+    }
+    return out
+  }
+  return [{ source, path, previous: before }]
+}
+
+function restoreConfigLeaf(current: Map<string, json.Value>, path: string[], previous: json.Value): Map<string, json.Value> {
+  let restored = current
+  settings.setAt(restored, path, previous, true)
+  return restored
+}

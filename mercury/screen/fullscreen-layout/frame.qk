@@ -26,7 +26,8 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     viewedLive: viewedCrewmate == null ? null : useCrewmateView.crewmateLive(viewedCrewmate),
     tokenWarning: state.tokenWarning,
     motion: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused),
-    reducedMotion: state.motion.reducedMotion
+    reducedMotion: state.motion.reducedMotion,
+    selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != ""
   }
 }
 

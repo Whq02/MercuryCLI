@@ -20,26 +20,5 @@ function hasUsedStash(): bool uses files, shell {
 }
 
 function saveGlobalConfig(key: string, value: json.Value): string uses files, shell {
-  const folder = settings.home()
-  const path = settings.settingsPath()
-  if (folder == null || path == null) {
-    return "no home folder is set"
-  }
-  let whole: Map<string, json.Value> = new Map()
-  const kept = settings.getInitialSettings()
-  if (kept != null && kept.kind == "map") {
-    whole = kept.map
-  }
-  whole.set(key, value)
-  const body = `${json.stringify({ kind: "map", map: whole })}\n`
-  try {
-    files.mkdir(folder)
-  } catch {
-  }
-  try {
-    files.write(path, body)
-  } catch (e: Denied | NotFound) {
-    return `cannot write ${path}`
-  }
-  return ""
+  return settings.updateSettingsAt([key], value, false)
 }

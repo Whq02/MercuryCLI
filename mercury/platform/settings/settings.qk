@@ -70,3 +70,66 @@ function updateSettingsForSource(section: string, key: string, value: json.Value
   }
   return ""
 }
+
+function setAt(mut m: Map<string, json.Value>, path: string[], value: json.Value, prune: bool) {
+  if (path.length == 0) {
+    return
+  }
+  if (path.length == 1) {
+    if (value == null) {
+      m.delete(path[0])
+    } else {
+      m.set(path[0], value)
+    }
+    return
+  }
+  const had = m.get(path[0])
+  let inner: Map<string, json.Value> = new Map()
+  if (had != null && had.kind == "map") {
+    inner = had.map
+  }
+  setAt(inner, path.slice(1), value, prune)
+  if (prune && inner.size == 0) {
+    m.delete(path[0])
+  } else {
+    m.set(path[0], { kind: "map", map: inner })
+  }
+}
+
+function valueAt(m: Map<string, json.Value>, path: string[]): json.Value {
+  let here: json.Value = { kind: "map", map: m }
+  for (const key of path) {
+    if (here == null || here.kind != "map") {
+      return null
+    }
+    here = here.map.get(key)
+  }
+  return here
+}
+
+function updateSettingsAt(path: string[], value: json.Value, prune: bool): string uses files, shell {
+  const folder = home()
+  const path0 = settingsPath()
+  if (folder == null || path0 == null) {
+    return "no home folder is set"
+  }
+  let whole: Map<string, json.Value> = new Map()
+  const kept = getInitialSettings()
+  if (kept != null && kept.kind == "map") {
+    whole = kept.map
+  }
+  setAt(whole, path, value, prune)
+  const body = `${json.stringify({ kind: "map", map: whole })}\n`
+  try {
+    files.write(path0, body)
+    return ""
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path0, body)
+  } catch (e: Denied | NotFound) {
+    return `cannot write ${path0}`
+  }
+  return ""
+}

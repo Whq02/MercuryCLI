@@ -1,3 +1,18 @@
+let copyOnSelect = true
+
+door function isCopyOnSelectEnabled(): bool {
+  return copyOnSelect
+}
+
+door function noteCopyOnSelect(on: bool) {
+  copyOnSelect = on
+}
+
+function loadCopyOnSelect() uses files, shell {
+  const stored = wirecore.at(settings.getInitialSettings(), "copyOnSelect")
+  noteCopyOnSelect(stored == null || stored.kind != "bool" || stored.bool)
+}
+
 function isMercurySubstrateProfileOn(): bool uses shell {
   return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SUBSTRATE"))
 }

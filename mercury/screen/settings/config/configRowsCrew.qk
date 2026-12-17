@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function configCrewRows() fails NotYet {
+  fail NotYet { asked: "the crewmate rows: a default effort, a default model, crewmates at once and crewmates while backgrounded, which wait for the crew to read agents.defaultEffort, agents.defaultModel, agents.maxConcurrent and backgrounded launches" }
+}

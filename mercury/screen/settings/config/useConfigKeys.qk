@@ -1,0 +1,78 @@
+function printable(key: keys.Key): bool {
+  if (key.name != "text" || key.ctrl || key.alt || key.text == "") {
+    return false
+  }
+  const c = key.text.charCodeAt(0)
+  return c >= 32 && c != 127
+}
+
+function useConfigKeys(mut s: Config.ConfigState, key: keys.Key, shown: configItems.SettingsItem[], geometry: settingsPopup.SettingsPopupGeometry, kit: configItems.ConfigRowKit, outside: bool, now: int) {
+  if (key.name == "escape") {
+    useConfigExits.escape(s, outside)
+    return
+  }
+  if (s.searchMode) {
+    if (key.name == "enter" || key.name == "down") {
+      s.searchMode = false
+      useConfigList.moveTo(s, shown, 0, geometry)
+      return
+    }
+    if (key.name == "backspace" || key.name == "delete") {
+      s.query = s.query.slice(0, max(0, utf8.previous(s.query, s.query.length)))
+      return
+    }
+    if (key.name == "paste") {
+      s.query += key.text.split("\n").join(" ")
+      return
+    }
+    if (printable(key)) {
+      s.query += key.text
+    }
+    return
+  }
+  const paged = popupList.usePopupListPaging(key, s.selected, shown.length, useConfigList.windowFor(s, shown, s.selected, geometry))
+  if (paged != null) {
+    useConfigList.moveTo(s, shown, paged, geometry)
+    return
+  }
+  if (key.name == "enter") {
+    useConfigExits.saveAndClose(s, kit.themeSetting)
+    return
+  }
+  if (key.name == "up") {
+    if (s.selected == 0) {
+      s.searchMode = true
+    } else {
+      useConfigList.moveTo(s, shown, s.selected - 1, geometry)
+    }
+    return
+  }
+  if (key.name == "down") {
+    useConfigList.moveTo(s, shown, s.selected + 1, geometry)
+    return
+  }
+  if (key.name == "left" || key.name == "right" || key.name == "tab") {
+    if (s.selected < 0 || s.selected >= shown.length) {
+      return
+    }
+    const item = shown[s.selected]
+    if (item.kind == "managed-enum" && item.open != "") {
+      useConfigExits.activate(s, shown, s.selected, kit, now)
+    } else if (item.changes) {
+      Config.change(s, item.id, key.name == "left" ? -1 : 1, kit, now)
+    }
+    return
+  }
+  if (key.name == "text" && key.text == " " && !key.ctrl && !key.alt) {
+    useConfigExits.activate(s, shown, s.selected, kit, now)
+    return
+  }
+  if (key.name == "text" && key.text == "/" && !key.ctrl && !key.alt) {
+    s.searchMode = true
+    return
+  }
+  if (printable(key)) {
+    s.searchMode = true
+    s.query = key.text
+  }
+}

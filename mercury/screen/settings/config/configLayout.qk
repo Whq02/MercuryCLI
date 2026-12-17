@@ -1,0 +1,47 @@
+const CONFIG_POPUP_WIDTH = 110
+
+const CONFIG_POPUP_ROWS = 44
+
+const CONFIG_POPUP_HINT = "\u{2191}\u{2193} select \u{b7} pgup/pgdn page \u{b7} \u{2190}/\u{2192} change \u{b7} \u{21b5} save \u{b7} / search \u{b7} esc or click outside closes"
+
+const CONFIG_SEARCH_PLACEHOLDER = "Search settings\u{2026}"
+
+const CONFIG_LIST_CHROME_ROWS = 3
+
+type ConfigListWindow = { sel: int, off: int, hiddenBelow: int, overflows: bool }
+
+function CONFIG_ROW_MARK(): string {
+  return glyphs.GLYPH.chevronRight
+}
+
+function configPopupLine(folder: string, count: int, setByYou: int): string {
+  return `${folder} \u{b7} ${count} setting${count == 1 ? "" : "s"} \u{b7} ${setByYou} set by you`
+}
+
+function configPopupFolder(): string uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  const name = paths.basename(filesPath.style(), cwd)
+  return name == "" ? cwd : name
+}
+
+function configMoreRow(hiddenBelow: int): string {
+  return hiddenBelow > 0 ? `\u{2193} ${hiddenBelow} more` : ""
+}
+
+function configWarningRows(warning: string, width: int): int {
+  return max(1, wrap.lines(`  ${warning}`, max(1, width)).length)
+}
+
+function configListWindow(selected: int, offset: int, total: int, windowSize: int): ConfigListWindow {
+  const size = max(1, windowSize)
+  const sel = max(0, min(selected, total - 1))
+  let off = offset
+  if (sel < off) {
+    off = sel
+  }
+  if (sel >= off + size) {
+    off = sel - size + 1
+  }
+  off = max(0, min(off, max(0, total - size)))
+  return { sel, off, hiddenBelow: max(0, total - off - size), overflows: total > size }
+}

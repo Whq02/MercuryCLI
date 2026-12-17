@@ -4,7 +4,7 @@ const CLEARED_NOTIFICATION_MS = 1500
 const EDIT_HISTORY_NOTIFICATION_MS = 2000
 const DANGLING_NOTICE_MS = 8000
 
-type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null, tokenWarning: TokenWarning.Line | null, motion: string, reducedMotion: bool }
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null, tokenWarning: TokenWarning.Line | null, motion: string, reducedMotion: bool, selected: bool }
 
 type Raised = { top: int, rows: int }
 

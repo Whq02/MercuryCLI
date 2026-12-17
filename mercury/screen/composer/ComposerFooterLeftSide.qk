@@ -16,6 +16,9 @@ function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, col
     const cancelChord = shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system)
     parts.push(KeyboardShortcutHint.KeyboardShortcutHint(cancelChord, "interrupt", false))
   }
+  if (facts.selected && !derived.isCopyOnSelectEnabled()) {
+    parts.push(KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("selection:copy", "Scroll", "ctrl+shift+c", facts.system), "copy", false))
+  }
   const noticeText = facts.now < c.notice.until ? c.notice.text : ""
   const noticeStands = noticeText != ""
   return footerLeftSideView.footerClusterOf({

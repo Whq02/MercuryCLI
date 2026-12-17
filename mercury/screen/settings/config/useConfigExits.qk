@@ -1,0 +1,70 @@
+function composeSummary(s: Config.ConfigState, theme: string): string {
+  let lines: string[] = []
+  for (const [, text] of s.changes) {
+    lines.push(text)
+  }
+  if (theme != s.themeAtOpen) {
+    lines.push(`set theme to ${theme}`)
+  }
+  return lines.join("\n")
+}
+
+function saveAndClose(mut s: Config.ConfigState, theme: string) {
+  usePendingWindow.apply(s)
+  s.receipt = composeSummary(s, theme)
+  s.closing = true
+}
+
+function revert(mut s: Config.ConfigState) {
+  usePendingWindow.drop(s)
+  while (s.undo.length > 0) {
+    const undo = s.undo[s.undo.length - 1]
+    if (undo.source == "app") {
+      s.verbose = undo.previous != null && undo.previous.kind == "bool" && undo.previous.bool
+    } else {
+      let config = s.config
+      settings.setAt(config, undo.path, undo.previous, true)
+      s.config = config
+      s.writes.push({ path: undo.path, value: undo.previous, prune: true })
+    }
+    s.undo.pop()
+  }
+  s.changes = new Map()
+  s.dirty = false
+  s.thinkingWarning = false
+}
+
+function escape(mut s: Config.ConfigState, outside: bool) {
+  if (outside) {
+    if (s.dirty || s.windowHeld) {
+      revert(s)
+    }
+    s.closing = true
+    return
+  }
+  if (s.searchMode && s.query != "") {
+    s.query = ""
+    return
+  }
+  if (s.searchMode) {
+    s.searchMode = false
+  }
+  if (s.dirty || s.windowHeld) {
+    revert(s)
+    return
+  }
+  s.closing = true
+}
+
+function activate(mut s: Config.ConfigState, shown: configItems.SettingsItem[], index: int, kit: configItems.ConfigRowKit, now: int) {
+  if (index < 0 || index >= shown.length) {
+    return
+  }
+  const item = shown[index]
+  if (item.kind == "managed-enum" && item.open != "") {
+    s.subMenu = item.open
+    s.subCursor = -1
+  } else if (item.changes) {
+    Config.change(s, item.id, 1, kit, now)
+  }
+}

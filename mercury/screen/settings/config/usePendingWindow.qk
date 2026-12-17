@@ -1,0 +1,60 @@
+const WINDOW_REST_MS = 20000
+
+const WINDOW_STEP = 100000
+
+const WINDOW_TOP = 1000000
+
+function windowWords(rung: int | null): string {
+  return rung == null ? "auto" : textFormat.formatTokens(rung)
+}
+
+function windowRungBeside(restsOn: int | null, direction: int): int | null {
+  if (direction > 0) {
+    if (restsOn == null) {
+      return WINDOW_STEP
+    }
+    return restsOn >= WINDOW_TOP ? restsOn : (restsOn / WINDOW_STEP + 1) * WINDOW_STEP
+  }
+  if (restsOn == null || restsOn <= WINDOW_STEP) {
+    return null
+  }
+  return min(WINDOW_TOP, ((restsOn + WINDOW_STEP - 1) / WINDOW_STEP - 1) * WINDOW_STEP)
+}
+
+function step(mut s: Config.ConfigState, value: int | null, saved: int | null, now: int) {
+  if (configItems.sameWhole(value, saved)) {
+    s.windowHeld = false
+    s.windowValue = null
+    return
+  }
+  s.windowHeld = true
+  s.windowValue = value
+  s.windowSince = now
+}
+
+function heldValue(value: int | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return value
+}
+
+function apply(mut s: Config.ConfigState) {
+  if (!s.windowHeld) {
+    return
+  }
+  const rested = s.windowValue
+  s.windowHeld = false
+  s.windowValue = null
+  useConfigWrites.writeGlobal(s, "autoCompactWindow", heldValue(rested))
+  useConfigWrites.recordSet(s, "autoCompactWindow", `set the auto-compact window to ${windowWords(rested)}`)
+}
+
+function drop(mut s: Config.ConfigState) {
+  s.windowHeld = false
+  s.windowValue = null
+}
+
+function due(s: Config.ConfigState, now: int): bool {
+  return s.windowHeld && now - s.windowSince >= WINDOW_REST_MS
+}

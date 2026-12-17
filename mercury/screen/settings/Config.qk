@@ -1,0 +1,273 @@
+const VIEW = "config"
+
+const ORDER = "config"
+
+const WATCH_MS = 500
+
+type ConfigState = {
+  facts: configItems.ConfigFacts,
+  config: Map<string, json.Value>,
+  verbose: bool,
+  searchMode: bool,
+  query: string,
+  selected: int,
+  offset: int,
+  subMenu: configItems.SubMenu,
+  subCursor: int,
+  undo: configUndo.ConfigUndo[],
+  changes: Map<string, string>,
+  dirty: bool,
+  thinkingWarning: bool,
+  windowHeld: bool,
+  windowValue: int | null,
+  windowSince: int,
+  writes: useConfigWrites.Write[],
+  themeAtOpen: string,
+  receipt: string,
+  closing: bool,
+  geometry: settingsPopup.SettingsPopupGeometry
+}
+
+type Pressed = { close: bool, order: bool, verbose: bool }
+
+type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool }
+
+let view: ConfigState | null = null
+
+function request(): settingsPopup.SettingsPopupRequest uses files, shell {
+  return { ...settingsPopup.request(VIEW, configLayout.configPopupFolder(), configLayout.CONFIG_POPUP_HINT, configLayout.CONFIG_POPUP_WIDTH, configLayout.CONFIG_POPUP_ROWS), bodyOwnsEscape: true }
+}
+
+door function opened(facts: configItems.ConfigFacts, config: Map<string, json.Value>, theme: string) {
+  view = { facts, config, verbose: false, searchMode: false, query: "", selected: 0, offset: 0, subMenu: "", subCursor: -1, undo: [], changes: new Map(), dirty: false, thinkingWarning: false, windowHeld: false, windowValue: null, windowSince: 0, writes: [], themeAtOpen: theme, receipt: "", closing: false, geometry: { width: configLayout.CONFIG_POPUP_WIDTH, inner: configLayout.CONFIG_POPUP_WIDTH - 4, rowBudget: configLayout.CONFIG_POPUP_ROWS - 8, compact: false } }
+}
+
+door function isOpen(): bool {
+  return view != null && !view.closing
+}
+
+function kitOf(s: ConfigState, tokens: mercuryTokens.Tokens): configItems.ConfigRowKit {
+  return { config: s.config, facts: s.facts, tokens, verbose: s.verbose, thinkingWarning: s.thinkingWarning, windowHeld: s.windowHeld, windowRests: s.windowValue, themeSetting: useMercuryTokens.themeSetting() }
+}
+
+function items(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  let out: configItems.SettingsItem[] = []
+  for (const row of configRowsView.configFoldRows(kit)) {
+    out.push(row)
+  }
+  for (const row of configRowsView.configViewRows(kit)) {
+    out.push(row)
+  }
+  for (const row of configRowsEngine.configEngineRows(kit)) {
+    out.push(row)
+  }
+  for (const row of configRowsMemory.configMemoryRows(kit.themeSetting)) {
+    out.push(row)
+  }
+  for (const row of configRowsModel.configModelRows(kit)) {
+    out.push(row)
+  }
+  for (const row of configRowsView.configSessionRows(kit)) {
+    out.push(row)
+  }
+  return out
+}
+
+function change(mut s: ConfigState, id: string, direction: int, kit: configItems.ConfigRowKit, now: int) {
+  if (configRowsView.changeFold(id, direction, s, kit, now)) {
+    return
+  }
+  if (configRowsView.changeView(id, s)) {
+    return
+  }
+  if (configRowsEngine.changeEngine(id, direction, s)) {
+    return
+  }
+  configRowsView.changeSession(id, s)
+}
+
+door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool): settingsPopup.Body {
+  if (view == null) {
+    return { rows: [] }
+  }
+  view.geometry = geometry
+  const s = view
+  const tokens = useMercuryTokens.tokens()
+  const kit = { ...kitOf(s, tokens), verbose }
+  const all = items(kit)
+  const line = useConfigList.line(all, s.facts.folder)
+  const sub = ConfigViews.configSubMenuView(s, kit.themeSetting, geometry, tokens)
+  if (sub != null) {
+    return { rows: sub, line }
+  }
+  const shown = useConfigList.filtered(all, s.query)
+  const win = useConfigList.windowOf(s, shown, geometry)
+  const rows = ConfigViews.configListView(s, shown, win, useConfigList.windowFor(s, shown, win.sel, geometry), geometry, tokens)
+  if (geometry.compact && shown.length > 0) {
+    return { rows, line, marker: settingsPopup.settingsPopupMarker(win.sel + 1, shown.length), bleed: true }
+  }
+  return { rows, line, bleed: true }
+}
+
+function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, outside: bool, now: int) {
+  const tokens = useMercuryTokens.tokens()
+  const kit = kitOf(s, tokens)
+  if (s.subMenu != "") {
+    if (outside) {
+      s.subMenu = ""
+      useConfigExits.escape(s, true)
+      return
+    }
+    const chosen = ConfigViews.subMenuKeys(s, key, kit.themeSetting)
+    if (chosen != "") {
+      useMercuryTokens.chooseTheme(chosen)
+      s.writes.push({ path: ["theme"], value: chosen, prune: false })
+    }
+    return
+  }
+  const shown = useConfigList.filtered(items(kit), s.query)
+  useConfigList.settle(s, shown, geometry)
+  useConfigKeys.useConfigKeys(s, key, shown, geometry, kit, outside, now)
+}
+
+door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, outside: bool, now: int): Pressed {
+  if (view == null) {
+    return { close: true, order: false, verbose }
+  }
+  view.verbose = verbose
+  keyed(view, key, geometry, outside, now)
+  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose }
+}
+
+door function clickedRow(index: int, verbose: bool, now: int): Pressed {
+  if (view == null) {
+    return { close: true, order: false, verbose }
+  }
+  view.verbose = verbose
+  const geometry = view.geometry
+  const tokens = useMercuryTokens.tokens()
+  const kit = kitOf(view, tokens)
+  const shown = useConfigList.filtered(items(kit), view.query)
+  if (index >= 0 && index < shown.length) {
+    if (!view.searchMode && index == view.selected) {
+      useConfigExits.activate(view, shown, index, kit, now)
+    } else {
+      view.searchMode = false
+      useConfigList.moveTo(view, shown, index, geometry)
+    }
+  }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose }
+}
+
+door function clickedOption(index: int): Pressed {
+  if (view == null || view.subMenu != "theme") {
+    return { close: false, order: false, verbose: false }
+  }
+  const options = ConfigViews.themeOptions()
+  if (index >= 0 && index < options.length) {
+    view.subMenu = ""
+    useMercuryTokens.chooseTheme(options[index])
+    view.writes.push({ path: ["theme"], value: options[index], prune: false })
+  }
+  return { close: false, order: view.writes.length > 0, verbose: view.verbose }
+}
+
+door function ripe(now: int): bool {
+  if (view == null || !usePendingWindow.due(view, now)) {
+    return false
+  }
+  usePendingWindow.apply(view)
+  return true
+}
+
+door function drained(): Drained {
+  if (view == null) {
+    return { writes: [], receipt: "", closed: true }
+  }
+  const out: Drained = { writes: view.writes, receipt: view.receipt, closed: view.closing }
+  view.writes = []
+  view.receipt = ""
+  if (view.closing) {
+    view = null
+  }
+  return out
+}
+
+door function abandoned(): Drained {
+  if (view == null) {
+    return { writes: [], receipt: "", closed: true }
+  }
+  let s = view
+  if (s.windowHeld) {
+    const rested = s.windowValue
+    s.writes.push({ path: ["autoCompactWindow"], value: usePendingWindow.heldValue(rested), prune: false })
+  }
+  view = null
+  return { writes: s.writes, receipt: "", closed: true }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
+  const done = pressed(key, geometry, state.messages.expanded, outside, state.now)
+  state.messages.expanded = done.verbose
+  if (done.order) {
+    state.order = ORDER
+  }
+  return { position: request.position, close: done.close }
+}
+
+function clicked(mut state: AppStateStore.AppState, rest: string) {
+  const words = rest.split(" ")
+  if (words.length < 2) {
+    return
+  }
+  const index = parseInt(words[1]) ?? -1
+  const done = words[0] == "sub" ? clickedOption(index) : clickedRow(index, state.messages.expanded, state.now)
+  if (words[0] != "sub") {
+    state.messages.expanded = done.verbose
+  }
+  if (done.order) {
+    state.order = ORDER
+  }
+  if (done.close) {
+    state.composer.popup = null
+  }
+}
+
+function settled(found: Drained) uses files, shell, screen {
+  const failure = useConfigWrites.applied(found.writes)
+  if (failure != "") {
+    chat.note(failure)
+  }
+  if (found.receipt == "") {
+    return
+  }
+  const lines = found.receipt.split("\n").filter(line => line.trim() != "")
+  if (lines.length == 1) {
+    chat.note(lines[0])
+  } else if (lines.length > 1) {
+    chat.show(`${found.receipt}\n`)
+  }
+}
+
+function obey() uses files, shell, screen {
+  settled(drained())
+}
+
+door function watch(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn watching())
+}
+
+function watching(): int uses files, shell, screen, clock {
+  while (isOpen() && chat.alive()) {
+    clock.sleep(WATCH_MS)
+    if (!chat.popupOpen(VIEW)) {
+      settled(abandoned())
+      return 0
+    }
+    if (ripe(clock.now())) {
+      settled(drained())
+      chat.repaint(clock.now())
+    }
+  }
+  return 0
+}

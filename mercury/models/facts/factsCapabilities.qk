@@ -210,3 +210,43 @@ function modelThinkingDisplayDefaultsOmitted(model: string): bool {
   const canonical = getCanonicalName(firstParty)
   return canonical == "claude-fable-5-2" || canonical == "claude-fable-5-1" || canonical == "claude-fable-5" || canonical == "claude-opus-5-5" || canonical == "claude-opus-5" || canonical == "claude-sonnet-5-5" || canonical == "claude-sonnet-5" || canonical == "claude-haiku-5-5" || firstParty.includes("claude-opus-4-8") || firstParty.includes("claude-opus-4-7")
 }
+
+function modelThinkingAlwaysOn(model: string): bool {
+  if (metaPins.isMetaModelId(model)) {
+    return metaPins.metaDisplayPin(model) != null
+  }
+  if (mistralPins.isMistralModelId(model)) {
+    return false
+  }
+  if (groqPins.isGroqModelId(model)) {
+    const pin = groqPins.groqDisplayPin(model)
+    return pin != null && pin.reasoning != "none" && !pin.efforts.includes("none")
+  }
+  if (cerebrasPins.isCerebrasModelId(model)) {
+    const pin = cerebrasPins.cerebrasDisplayPin(model)
+    return pin != null && pin.reasoning != "none" && !pin.efforts.includes("none")
+  }
+  if (fireworksPins.isFireworksModelId(model)) {
+    const pin = fireworksPins.fireworksDisplayPin(model)
+    return pin != null && pin.reasoning != "none" && !pin.efforts.includes("none")
+  }
+  if (meliousCatalogue.isMeliousModelId(model)) {
+    const listed = meliousCatalogue.meliousListedModel(model)
+    return listed != null && listed.reasoningType == "reasoning"
+  }
+  if (minimaxPins.isMinimaxModelId(model)) {
+    const pin = minimaxPins.minimaxDisplayPin(model)
+    return pin == null || pin.thinking != "toggle"
+  }
+  if (togetherPins.isTogetherModelId(model) || coherePins.isCohereModelId(model)) {
+    return false
+  }
+  if (bedrockPins.isBedrockModelId(model)) {
+    return true
+  }
+  if (idSpaces.isCarrierShapedId(model)) {
+    return false
+  }
+  const canonical = getCanonicalName(builtInModelTable.familyDefaultsModel(model))
+  return canonical.includes("fable-5") || canonical.includes("mythos-5") || canonical == "claude-opus-5-5" || canonical == "claude-sonnet-5-5"
+}

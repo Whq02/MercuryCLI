@@ -1,0 +1,3 @@
+function configMemoryRows(themeSetting: string): configItems.SettingsItem[] {
+  return [{ ...configItems.item("theme", "Theme", "", "managed-enum", configItems.THEME_LABELS(themeSetting)), setByYou: themeSetting != storedThemeSetting.DEFAULT_THEME_SETTING, open: "theme" }]
+}

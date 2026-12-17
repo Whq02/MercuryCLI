@@ -63,33 +63,38 @@ function Settings(request: settingsPopup.SettingsPopupRequest, geometry: Setting
     return compositor.block(geometry.rows < 3 ? [top, hints[0]] : [top, wants, hints[0]], geometry.width, geometry.rows)
   }
   const compact = compactOf(geometry)
-  let lines: string[] = [top]
+  const bleed = found.body.bleed ?? false
+  let lines: string[] = [padded(top, inner, bleed)]
   if (!compact) {
-    lines.push(color.paint(wrap.clip(menuFold.wholeToWidth(found.body.line ?? request.line, inner), inner, "\u{2026}"), tok.textMuted))
-    lines.push("")
+    lines.push(padded(color.paint(wrap.clip(menuFold.wholeToWidth(found.body.line ?? request.line, inner), inner, "\u{2026}"), tok.textMuted), inner, bleed))
+    lines.push(padded("", inner, bleed))
   }
-  for (const row of compositor.block(found.body.rows, inner, found.chrome.budget)) {
+  for (const row of compositor.block(found.body.rows, bleed ? inner + 2 : inner, found.chrome.budget)) {
     lines.push(row)
   }
   for (const text of found.chrome.warningLines) {
-    lines.push(color.paint(text, tok.warning))
+    lines.push(padded(color.paint(text, tok.warning), inner, bleed))
   }
   if (!compact) {
-    lines.push("")
+    lines.push(padded("", inner, bleed))
     for (const text of hints) {
-      lines.push(text)
+      lines.push(padded(text, inner, bleed))
     }
   }
-  return compositor.box(lines, geometry.width, geometry.rows, color.ink(tok.borderStrong), 1)
+  return compositor.box(lines, geometry.width, geometry.rows, color.ink(tok.borderStrong), bleed ? 0 : 1)
 }
 
-function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGutter.PopupGeometry | null): string {
+function padded(line: string, inner: int, bleed: bool): string {
+  return bleed ? ` ${compositor.fit(line, inner)} ` : line
+}
+
+function press(mut state: AppStateStore.AppState, key: keys.Key, raised: PopupGutter.PopupGeometry | null, outside: bool): string {
   const request = state.composer.popup
   if (request == null || raised == null) {
     return ""
   }
   const geometry = SettingsPopupSlot.sized(raised)
-  const pressed = popupBodies.press(request, state, request.bodyOwnsFrame ? framed(geometry) : bodyGeometry(geometry, laid(request, state, geometry).chrome.budget), key)
+  const pressed = popupBodies.press(request, state, request.bodyOwnsFrame ? framed(geometry) : bodyGeometry(geometry, laid(request, state, geometry).chrome.budget), key, outside)
   state.composer.popup = (pressed.close ?? false) ? null : { ...request, position: pressed.position, note: pressed.note ?? request.note }
   return pressed.run ?? ""
 }

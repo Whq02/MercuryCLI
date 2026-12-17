@@ -10,12 +10,14 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
       return RulesView.body(request, geometry)
     case "caching":
       return caching.body(request, geometry)
+    case "config":
+      return Config.body(geometry, state.messages.expanded)
     default:
       return { rows: [] }
   }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, outside: bool): settingsPopup.Pressed {
   switch (request.view) {
     case "logins":
       return SignInFlow.press(geometry, key, state.now)
@@ -27,6 +29,8 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       return RulesView.press(request, state, key)
     case "caching":
       return caching.press(request, state, geometry, key)
+    case "config":
+      return Config.press(request, state, geometry, key, outside)
     default:
       return { position: request.position }
   }

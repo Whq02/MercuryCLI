@@ -1,0 +1,76 @@
+type SubMenu = "" | "theme" | "agent-model" | "external-includes" | "language" | "local-server-apply" | "media-root" | "media-image" | "media-video"
+
+type ItemKind = "boolean" | "enum" | "managed-enum" | "info"
+
+type SettingsItem = { id: string, label: string, searchText: string, kind: ItemKind, value: string, warning: string | null, open: SubMenu, setByYou: bool, changes: bool }
+
+type ConfigFacts = { model: string, route: string, pointer: string, seated: autoFoldWindow.Seated, providers: configRowFacts.ConfigProviderRow[], folder: string, assistantTurn: bool, initialThinking: bool, thinking: configRowFacts.Applicability }
+
+type ConfigRowKit = { config: Map<string, json.Value>, facts: ConfigFacts, tokens: mercuryTokens.Tokens, verbose: bool, thinkingWarning: bool, windowHeld: bool, windowRests: int | null, themeSetting: string }
+
+const SESSION_CEILING_LADDER = [1, 2, 4, 8, 12, 16, 24, 32]
+
+function THEME_LABELS(setting: string): string {
+  return setting == "auto" ? "auto" : themeTheme.themeLabel(setting)
+}
+
+function item(id: string, label: string, searchText: string, kind: ItemKind, value: string): SettingsItem {
+  return { id, label, searchText, kind, value, warning: null, open: "", setByYou: false, changes: kind != "info" }
+}
+
+function cycleIn(list: string[], current: string, direction: int): string {
+  const at = list.indexOf(current)
+  const base = at < 0 ? 0 : at
+  return list[(base + direction + list.length) % list.length]
+}
+
+function nextSessionCeiling(current: int, direction: int): int {
+  if (direction == 1) {
+    for (const rung of SESSION_CEILING_LADDER) {
+      if (rung > current) {
+        return rung
+      }
+    }
+    return SESSION_CEILING_LADDER[0]
+  }
+  for (let i = SESSION_CEILING_LADDER.length - 1; i >= 0; i -= 1) {
+    if (SESSION_CEILING_LADDER[i] < current) {
+      return SESSION_CEILING_LADDER[i]
+    }
+  }
+  return SESSION_CEILING_LADDER[SESSION_CEILING_LADDER.length - 1]
+}
+
+function validated(list: string[], value: json.Value, fallback: string): string {
+  return value != null && value.kind == "string" && list.includes(value.string) ? value.string : fallback
+}
+
+function isFalse(config: Map<string, json.Value>, path: string[]): bool {
+  const value = settings.valueAt(config, path)
+  return value != null && value.kind == "bool" && !value.bool
+}
+
+function isTrue(config: Map<string, json.Value>, path: string[]): bool {
+  const value = settings.valueAt(config, path)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function isSet(config: Map<string, json.Value>, path: string[]): bool {
+  return settings.valueAt(config, path) != null
+}
+
+function whole(config: Map<string, json.Value>, path: string[]): int | null {
+  const value = settings.valueAt(config, path)
+  return value != null && value.kind == "int" ? value.int : null
+}
+
+function boolValue(on: bool, tokens: mercuryTokens.Tokens): string {
+  return color.paint(on ? "on" : "off", on ? tokens.success : tokens.textSecondary)
+}
+
+function sameWhole(a: int | null, b: int | null): bool {
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  return a == b
+}

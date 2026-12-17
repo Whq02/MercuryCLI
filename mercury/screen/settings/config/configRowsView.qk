@@ -1,0 +1,114 @@
+const FOLD_TAIL_STEP_TOKENS = 5000
+
+function sessionSeated(kit: configItems.ConfigRowKit): autoFoldWindow.Seated {
+  return { ...kit.facts.seated, autoCompactWindow: configItems.whole(kit.config, ["autoCompactWindow"]), compactTailTokens: configItems.whole(kit.config, ["compactTailTokens"]), autoCompactEnabled: !configItems.isFalse(kit.config, ["autoCompactEnabled"]) }
+}
+
+function sessionTail(kit: configItems.ConfigRowKit): int {
+  const seated = sessionSeated(kit)
+  return autoFoldWindow.foldTailBudgetAt(autoFoldWindow.resolveAutoFoldWindow(seated, null).window, autoFoldWindow.resolveFoldTailSetting(seated, null))
+}
+
+function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  const off = configItems.isFalse(kit.config, ["autoCompactEnabled"])
+  let items: configItems.SettingsItem[] = []
+  items.push({ ...configItems.item("autoCompact", "Auto-compact", "", "boolean", configItems.boolValue(!off, tokens)), setByYou: off })
+  const savedWindow = configItems.whole(kit.config, ["autoCompactWindow"])
+  const restsOn = kit.windowHeld ? kit.windowRests : savedWindow
+  const windowValue = kit.windowHeld ? usePendingWindow.windowWords(restsOn) + color.paint(` \u{b7} applies on \u{21b5} or in ${usePendingWindow.WINDOW_REST_MS / 1000}s`, tokens.textSecondary) : usePendingWindow.windowWords(savedWindow)
+  const windowWarning = kit.windowHeld ? `not applied yet \u{2014} \u{21b5} or ${usePendingWindow.WINDOW_REST_MS / 1000}s without a step applies ${usePendingWindow.windowWords(restsOn)}; esc keeps ${usePendingWindow.windowWords(savedWindow)}` : `the window auto-compact aims for; ${savedWindow == null ? "auto picks one tuned to the model" : "a manual override can cost more tokens on long sessions"}`
+  items.push({ ...configItems.item("autoCompactWindow", "Auto-compact window", "auto compact window context tokens condense threshold", "enum", windowValue), setByYou: savedWindow != null, warning: windowWarning })
+  const tail = configItems.whole(kit.config, ["compactTailTokens"])
+  const session = sessionTail(kit)
+  const tailText = tail == null ? "auto" : textFormat.formatTokens(tail)
+  const tailValue = tail != null && session == tail ? tailText : tailText + color.paint(` \u{b7} this session: ${textFormat.formatTokens(session)}`, tokens.textSecondary)
+  items.push({ ...configItems.item("compactTailTokens", "Recent turns kept on compact", "compact tail recent turns rounds kept verbatim word for word tokens fold summary", "enum", tailValue), setByYou: tail != null, warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds \u{b7} a fifth of the window by default, and never more \u{b7} a larger tail refills the context sooner after each compact \u{b7} \u{2190}/\u{2192} move it by ${textFormat.formatTokens(FOLD_TAIL_STEP_TOKENS)}` })
+  return items
+}
+
+function tailBeside(tail: int | null, session: int, direction: int): int | null {
+  const from = tail ?? session
+  const rung = direction > 0 ? from / FOLD_TAIL_STEP_TOKENS + 1 : (from + FOLD_TAIL_STEP_TOKENS - 1) / FOLD_TAIL_STEP_TOKENS - 1
+  const next = min(autoFoldWindow.MAX_FOLD_TAIL_TOKENS, max(autoFoldWindow.MIN_FOLD_TAIL_TOKENS, rung * FOLD_TAIL_STEP_TOKENS))
+  if (direction > 0 && (tail == null || next >= session)) {
+    return null
+  }
+  return next
+}
+
+function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: configItems.ConfigRowKit, now: int): bool {
+  switch (id) {
+    case "autoCompact":
+      const off = configItems.isFalse(s.config, ["autoCompactEnabled"])
+      useConfigWrites.writeGlobal(s, "autoCompactEnabled", off)
+      useConfigWrites.recordToggle(s, "autoCompact", `set auto-compact to ${off ? "on" : "off"}`)
+      return true
+    case "autoCompactWindow":
+      const saved = configItems.whole(s.config, ["autoCompactWindow"])
+      const restsOn = s.windowHeld ? s.windowValue : saved
+      usePendingWindow.step(s, usePendingWindow.windowRungBeside(restsOn, direction), saved, now)
+      return true
+    case "compactTailTokens":
+      const tail = configItems.whole(s.config, ["compactTailTokens"])
+      const next = tailBeside(tail, sessionTail(kit), direction)
+      if (configItems.sameWhole(next, tail)) {
+        return true
+      }
+      useConfigWrites.writeGlobal(s, "compactTailTokens", usePendingWindow.heldValue(next))
+      useConfigWrites.recordSet(s, "compactTailTokens", next == null ? "set the turns kept on compact to auto" : `set the turns kept on compact to ${textFormat.formatTokens(next)} tokens`)
+      return true
+  }
+  return false
+}
+
+function configViewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  let items: configItems.SettingsItem[] = []
+  const shown = !configItems.isFalse(kit.config, ["view", "accountIdentity"])
+  items.push({ ...configItems.item("accountIdentity", "Account identity", "account identity email address username key tail hide hidden shown recording privacy", "boolean", color.paint(shown ? "shown" : "hidden", shown ? tokens.success : tokens.textSecondary)), setByYou: configItems.isSet(kit.config, ["view", "accountIdentity"]), warning: "Hide addresses, usernames and key tails for recording. Logins still show them." })
+  items.push({ ...configItems.item("zen", "Zen mode \u{2014} rails hidden", "zen mode rails hidden lanes vitals full width chat", "boolean", configItems.boolValue(configItems.isTrue(kit.config, ["view", "zen"]), tokens)), setByYou: configItems.isSet(kit.config, ["view", "zen"]), warning: "Hide the side rails for full-width chat. /zen also toggles this." })
+  return items
+}
+
+function changeView(id: string, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "accountIdentity":
+      const show = configItems.isFalse(s.config, ["view", "accountIdentity"])
+      useConfigWrites.writeSource(s, "userSettings", ["view", "accountIdentity"], show ? null : false)
+      useConfigWrites.recordToggle(s, "accountIdentity", `set account identity to ${show ? "shown" : "hidden"}`)
+      return true
+    case "zen":
+      const on = !configItems.isTrue(s.config, ["view", "zen"])
+      useConfigWrites.writeSource(s, "userSettings", ["view", "zen"], on ? true : null)
+      useConfigWrites.recordToggle(s, "zen", `set zen mode to ${on ? "on" : "off"}`)
+      return true
+  }
+  return false
+}
+
+function configSessionRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  let items: configItems.SettingsItem[] = []
+  const copyOff = configItems.isFalse(kit.config, ["copyOnSelect"])
+  items.push({ ...configItems.item("copyOnSelect", "Copy on select", "", "boolean", configItems.boolValue(!copyOff, tokens)), setByYou: copyOff })
+  const captureOff = configItems.isFalse(kit.config, ["view", "mouseCapture"])
+  items.push({ ...configItems.item("mouseCapture", "Mouse capture", "", "boolean", configItems.boolValue(!captureOff, tokens)), setByYou: captureOff })
+  return items
+}
+
+function changeSession(id: string, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "copyOnSelect":
+      const copy = configItems.isFalse(s.config, ["copyOnSelect"])
+      useConfigWrites.writeGlobal(s, "copyOnSelect", copy)
+      useConfigWrites.recordToggle(s, "copyOnSelect", `set copy-on-select to ${copy ? "on" : "off"}`)
+      return true
+    case "mouseCapture":
+      const next = configItems.isFalse(s.config, ["view", "mouseCapture"])
+      useConfigWrites.writeSource(s, "userSettings", ["view", "mouseCapture"], next)
+      useConfigWrites.recordToggle(s, "mouseCapture", `set mouse capture to ${next ? "on" : "off"}`)
+      return true
+  }
+  return false
+}
