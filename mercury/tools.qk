@@ -12,12 +12,8 @@ function invoke(part: dialog.Part): dialog.Part uses files {
   } catch (e: Refused) {
     return dialog.result(part.id, cut(e.why), true)
   } catch (e: json.BadJson) {
-    return dialog.result(part.id, unreadable(e.at), true)
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
   }
-}
-
-function unreadable(at: int): string {
-  return `pass the arguments as JSON with whole numbers only: byte ${at} does not fit`
 }
 
 door function fileCall(part: dialog.Part): string uses files fails Refused | json.BadJson {
@@ -43,7 +39,7 @@ function run(name: string, given: json.Value): string uses files fails Refused {
     case "schedule":
       return schedule.call(given)
   }
-  fail Refused { why: `call ${offered()}, not ${name}` }
+  fail Refused { why: prompts.callOffered(offered(), name) }
 }
 
 function offered(): string {
@@ -56,7 +52,7 @@ function offered(): string {
 
 function only(given: json.Value, count: int): Map<string, json.Value> fails Refused {
   if (given == null || given.kind != "map" || given.map.size != count) {
-    fail Refused { why: "pass one JSON object with exactly the fields the tool lists" }
+    fail Refused { why: prompts.FIELDS }
   }
   return given.map
 }
@@ -64,7 +60,7 @@ function only(given: json.Value, count: int): Map<string, json.Value> fails Refu
 function field(args: Map<string, json.Value>, name: string): string fails Refused {
   const value = args.get(name)
   if (value == null || value.kind != "string") {
-    fail Refused { why: `pass ${name} as a string` }
+    fail Refused { why: prompts.asString(name) }
   }
   return value.string
 }
@@ -77,7 +73,7 @@ function place(path: string): string fails Refused {
     const edge = c == 47 || c == 92
     const name = edge ? path.slice(start, i) : ""
     if (c == 0 || c == 58 || (edge && (i == 0 || name == ".."))) {
-      fail Refused { why: `pass a path inside the project, not ${path}` }
+      fail Refused { why: prompts.outside(path) }
     }
     if (edge) {
       if (name != "" && name != ".") {
@@ -100,7 +96,7 @@ function narrow(verb: string, path: string): string fails Refused {
 function file(path: string): string fails Refused {
   const inside = place(path)
   if (inside == "") {
-    fail Refused { why: `pass a file inside the project, not ${path}` }
+    fail Refused { why: prompts.notFile(path) }
   }
   return inside
 }
@@ -113,9 +109,9 @@ function content(path: string): string uses files fails Refused {
   try {
     return files.readIn(".", path)
   } catch (e: NotFound) {
-    fail Refused { why: `no file at ${e.path}` }
+    fail Refused { why: prompts.noFile(e.path) }
   } catch (e: Denied) {
-    fail Refused { why: `cannot read ${e.path}` }
+    fail Refused { why: prompts.cannotRead(e.path) }
   }
 }
 
@@ -125,18 +121,18 @@ function vacant(path: string) uses files fails Refused {
   } catch (e: files.NotFound) {
     return
   } catch (e: files.Denied) {
-    fail Refused { why: `cannot check ${path}: choose a new file in a writable project folder` }
+    fail Refused { why: prompts.cannotCheck(path) }
   }
-  fail Refused { why: `${path} already exists: choose a new file` }
+  fail Refused { why: prompts.exists(path) }
 }
 
 function create(path: string, body: string) uses files fails Refused {
   try {
     files.createIn(".", path, body)
   } catch (e: files.NotFound) {
-    fail Refused { why: `no folder for ${e.path}` }
+    fail Refused { why: prompts.noFolder(e.path) }
   } catch (e: files.Denied) {
-    fail Refused { why: `cannot create ${path}: the name is taken or the folder is not writable. No file was replaced.` }
+    fail Refused { why: prompts.cannotCreate(path) }
   }
 }
 
@@ -144,9 +140,9 @@ function save(path: string, body: string) uses files fails Refused {
   try {
     files.writeIn(".", path, body)
   } catch (e: NotFound) {
-    fail Refused { why: `no folder for ${e.path}` }
+    fail Refused { why: prompts.noFolder(e.path) }
   } catch (e: Denied) {
-    fail Refused { why: `cannot write ${e.path}` }
+    fail Refused { why: prompts.cannotWrite(e.path) }
   }
 }
 
@@ -155,18 +151,18 @@ function write(args: Map<string, json.Value>): string uses files fails Refused {
   const body = field(args, "text")
   worktree.parents(path)
   save(path, body)
-  return `wrote ${body.length} bytes to ${path}`
+  return prompts.wrote(body.length, path)
 }
 
 function replace(args: Map<string, json.Value>): string uses files fails Refused {
   const path = target(field(args, "path"))
   try {
     save(path, edit.replace(content(path), field(args, "old"), field(args, "new")))
-    return `replaced old in ${path}`
+    return prompts.replaced(path)
   } catch (e: edit.NoMatch) {
-    fail Refused { why: `${path} does not contain old` }
+    fail Refused { why: prompts.noOld(path) }
   } catch (e: edit.Ambiguous) {
-    fail Refused { why: `${path} contains old on lines ${e.first} and ${e.second}: pass more of the text around it` }
+    fail Refused { why: prompts.twoOld(path, e.first, e.second) }
   }
 }
 
@@ -175,16 +171,16 @@ function seek(args: Map<string, json.Value>): string uses files fails Refused {
   const given = field(args, "path")
   const root = place(given)
   if (needle == "" || needle.indexOf("\n") >= 0) {
-    fail Refused { why: "pass text as one line to look for" }
+    fail Refused { why: prompts.ONE_LINE }
   }
   let found: string[] = []
   if (!folder(root, needle, found) && !lines(root, needle, found)) {
-    fail Refused { why: `nothing readable at ${given}` }
+    fail Refused { why: prompts.unreadablePath(given) }
   }
   if (found.length == MATCHES) {
-    found.push(`stopped at ${MATCHES} lines`)
+    found.push(prompts.stoppedAt())
   }
-  return found.length == 0 ? "no line contains it" : found.join("\n")
+  return found.length == 0 ? prompts.NO_LINE : found.join("\n")
 }
 
 function folder(path: string, needle: string, mut found: string[]): bool uses files {
@@ -216,7 +212,7 @@ function lines(path: string, needle: string, mut found: string[]): bool uses fil
       for (const line of body.split("\n")) {
         row += 1
         if (found.length < MATCHES && line.indexOf(needle) >= 0) {
-          found.push(`${path}:${row}: ${line}`)
+          found.push(prompts.match(path, row, line))
         }
       }
     }
@@ -231,16 +227,16 @@ function order(part: dialog.Part, name: string): Order fails Refused {
     const args = only(json.parse(part.text), 2)
     const limit = args.get("timeoutMs")
     if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
-      fail Refused { why: `pass timeoutMs as a whole number from 1 to ${LONGEST}` }
+      fail Refused { why: prompts.timeoutRange() }
     }
     return { command: field(args, name), limit: limit.int }
   } catch (e: json.BadJson) {
-    fail Refused { why: unreadable(e.at) }
+    fail Refused { why: prompts.unreadable(e.at) }
   }
 }
 
 function output(id: string, done: shell.Output): dialog.Part {
-  return dialog.result(id, cut(`status ${done.code}\nstdout:\n${done.stdout}\nstderr:\n${done.stderr}`), done.code != 0)
+  return dialog.result(id, cut(prompts.output(done.code, done.stdout, done.stderr)), done.code != 0)
 }
 
 function execute(id: string, given: Order, confined: bool): dialog.Part uses files, shell {
@@ -252,9 +248,9 @@ function execute(id: string, given: Order, confined: bool): dialog.Part uses fil
     const done = shell.run(given.command, { timeout: given.limit, env: new Map(), confine: confined })
     return output(id, done)
   } catch (e: shell.TimedOut) {
-    return dialog.result(id, `stopped after ${given.limit} ms`, true)
+    return dialog.result(id, prompts.stoppedAfter(given.limit), true)
   } catch (e: shell.NotStarted) {
-    return dialog.result(id, "the shell did not start", true)
+    return dialog.result(id, prompts.NOT_STARTED, true)
   }
 }
 
@@ -288,5 +284,5 @@ function cut(text: string): string {
   while (end > 0 && end < text.length && text.charCodeAt(end) >> 6 == 2) {
     end -= 1
   }
-  return end < text.length ? `${text.slice(0, end)}\ncut: ${text.length - end} more bytes` : text
+  return end < text.length ? prompts.cut(text.slice(0, end), text.length - end) : text
 }

@@ -45,7 +45,7 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
   } catch (e: tools.Refused) {
     return dialog.result(part.id, e.why, true)
   } catch (e: json.BadJson) {
-    return dialog.result(part.id, tools.unreadable(e.at), true)
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
   }
 }
 
@@ -105,7 +105,7 @@ function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dia
       } catch (e: tools.Refused) {
         return dialog.result(part.id, e.why, true)
       } catch (e: json.BadJson) {
-        return dialog.result(part.id, tools.unreadable(e.at), true)
+        return dialog.result(part.id, prompts.unreadable(e.at), true)
       } catch (e: Interrupted) {
         return dialog.result(part.id, prompts.crewInterrupted(part.name), true)
       }

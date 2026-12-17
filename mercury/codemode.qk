@@ -6,11 +6,11 @@ function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell,
   }
   const target = targets.choose(files.target())
   if (target == null) {
-    return dialog.result(part.id, "this system has no target to build for", true)
+    return dialog.result(part.id, prompts.NO_TARGET, true)
   }
   const image = `.quick-${clock.ticks()}${target.system == "windows" ? ".exe" : ""}`
   const refusal = make(image, order.command, target) catch (e) {
-    return dialog.result(part.id, `the program was not built: ${e.path} could not be written`, true)
+    return dialog.result(part.id, prompts.notBuilt(e.path), true)
   }
   if (refusal != "") {
     return dialog.result(part.id, tools.cut(refusal), true)
@@ -27,17 +27,17 @@ function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell,
 door function launch(id: string, image: string, limit: int): dialog.Part uses files, shell {
   const child = shell.image(image) catch (e) {
     discard(image)
-    return dialog.result(id, "the shell did not start", true)
+    return dialog.result(id, prompts.NOT_STARTED, true)
   }
   discard(image)
   try {
     return tools.output(id, shell.wait(child, limit))
   } catch (e: shell.TimedOut) {
     shell.stop(child)
-    return dialog.result(id, `stopped after ${limit} ms`, true)
+    return dialog.result(id, prompts.stoppedAfter(limit), true)
   } catch (e: shell.Closed) {
     shell.stop(child)
-    return dialog.result(id, "the shell did not start", true)
+    return dialog.result(id, prompts.NOT_STARTED, true)
   }
 }
 
@@ -76,5 +76,5 @@ function make(image: string, text: string, target: schema.Target): string uses f
 }
 
 function refused(door: string): string {
-  return `${door} is not handed to a program here: main may use only ${HANDED.join(", ")}`
+  return prompts.notHanded(door, HANDED.join(", "))
 }

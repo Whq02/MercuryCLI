@@ -102,7 +102,7 @@ function invoke(part: dialog.Part, chat: route.Target): dialog.Part uses files, 
   } catch (e: tools.Refused) {
     return dialog.result(part.id, tools.cut(e.why), true)
   } catch (e: json.BadJson) {
-    return dialog.result(part.id, tools.unreadable(e.at), true)
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
   }
 }
 

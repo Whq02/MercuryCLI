@@ -254,7 +254,7 @@ function command(args: string[]): int uses files, screen, shell, clock {
     screen.error(e.why)
     return 1
   } catch (e: json.BadJson) {
-    screen.error(tools.unreadable(e.at))
+    screen.error(prompts.unreadable(e.at))
     return 1
   }
 }
