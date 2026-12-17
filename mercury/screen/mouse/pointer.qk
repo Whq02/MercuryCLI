@@ -187,7 +187,7 @@ function span(view: pane.Pane, row: int, column: int, worded: bool): [int, int] 
 function entered(mut state: AppStateStore.AppState, action: string) {
   const cut = action.indexOf(" ")
   if (cut > 0 && action.slice(0, cut) == "type") {
-    state.composer = composer.hovered(state.composer, action.slice(cut + 1))
+    state.composer = composer.hovered(state.composer, action.slice(cut + 1), frame.facts(state))
   }
 }
 
