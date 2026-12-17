@@ -359,7 +359,7 @@ function kept(held: Held, all: string[], path: string, texts: Map<string, string
 function judge(tree: schema.Tree, texts: Map<string, string>, ask: probe.Ask): front.Front uses clock {
   let t = tree
   if (t.error != "") {
-    return { program: { functions: [], shapes: [], scheduled: false, own: false }, error: t.error, lacks: "", claims: false, meter: times.start(false), doors: [] }
+    return { program: { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }, error: t.error, lacks: "", claims: false, meter: times.start(false), doors: [] }
   }
   for (let i = 0; i < t.files.length; i += 1) {
     if (t.files[i].supplied) {
