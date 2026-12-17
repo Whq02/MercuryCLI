@@ -52,6 +52,10 @@ function findCommand(name: string, list: Command[]): Command | null {
   return list.find(command => command.name == name || command.aliases.includes(name))
 }
 
+function hasCommand(name: string): bool {
+  return findCommand(name.startsWith("/") ? name.slice(1) : name, COMMANDS) != null
+}
+
 function formatDescriptionWithSource(command: Command): string {
   return command.description
 }

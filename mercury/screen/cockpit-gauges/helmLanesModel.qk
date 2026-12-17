@@ -137,14 +137,14 @@ function shedCommandOf(key: string): string {
 }
 
 function shedPointerOf(shed: string[]): string {
-  let commands: string[] = []
+  let named: string[] = []
   for (const key of shed) {
     const command = shedCommandOf(key)
-    if (!commands.includes(command)) {
-      commands.push(command)
+    if (!named.includes(command) && commands.hasCommand(command)) {
+      named.push(command)
     }
   }
-  return `  more: ${commands.join(" ")}`
+  return named.length == 0 ? "" : `  more: ${named.join(" ")}`
 }
 
 function costOf(s: helmLanesModelTypes.LanesSectionSpec, chrome: int): int {
@@ -258,6 +258,12 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
     }
     sections = kept
   }
-  const pointer: string | null = shedSet.length > 0 && (!boxed || paintedRows < shedCeiling) ? shedPointerOf(shedSet) : null
+  let pointer: string | null = null
+  if (shedSet.length > 0 && (!boxed || paintedRows < shedCeiling)) {
+    const words = shedPointerOf(shedSet)
+    if (words != "") {
+      pointer = words
+    }
+  }
   return { boxed, rowW, solo, density, sections, shed: shedSet, paintedRows, pointer }
 }

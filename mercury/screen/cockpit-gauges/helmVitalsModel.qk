@@ -246,12 +246,13 @@ function buildVitalsModel(input: VitalsInput): VitalsModel {
   const healthRows = [healthRowOf(input.cert)]
   const shedCeiling = input.availRows
   const spentRows = usageRows.length + RAIL_PANEL_CHROME
-  const healthShed = spentRows + healthRows.length + RAIL_PANEL_CHROME > shedCeiling
+  const healthBuilt = commands.hasCommand("/health")
+  const healthShed = healthBuilt && spentRows + healthRows.length + RAIL_PANEL_CHROME > shedCeiling
   let shedPointers: string[] = healthShed ? ["/health"] : []
   const certChip = input.cert
   const count = certChip.state == "live" && certChip.data.verdict != null ? certChip.data.ageLabel.split(" ago").join("") : ""
   let sections: VitalsSectionSpec[] = [{ key: "usage", glyph: "", label: "usage", count: "", open: "/usage", rows: usageRows }]
-  if (!healthShed) {
+  if (healthBuilt && !healthShed) {
     sections.push({ key: "health", glyph: glyphs.GLYPH.check, label: "health", count, open: "/health", rows: healthRows })
   }
   let paintedRows = 0

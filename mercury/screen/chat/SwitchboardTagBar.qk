@@ -91,9 +91,7 @@ function statusLine(facts: composer.Facts): string {
 }
 
 function escBackHint(facts: composer.Facts): string {
-  const hint = escRung.escRungHint(escRung.escRungOf(facts.busy, false, false))
-  const back = keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system)
-  return hint != "" ? `${hint} \u{b7} ${back}` : back
+  return escRung.escRungHint(escRung.escRungOf(facts.busy, false, false))
 }
 
 function FocusedSessionStatusRow(facts: composer.Facts, columns: int): string {
@@ -118,7 +116,9 @@ function FocusedSessionStatusRow(facts: composer.Facts, columns: int): string {
   if (plan.right != "") {
     right = (plan.folderShown ? color.paint(` ${facts.folder}`, t.textMuted) : "") + (plan.branchShown ? color.paint(` ${glyphs.branchChip(facts.branch)}`, t.textSecondary) : "") + " "
   }
-  right += color.paint(` ${backHint} `, t.textMuted)
+  if (backHint != "") {
+    right += color.paint(` ${backHint} `, t.textMuted)
+  }
   const room = max(0, columns - wrap.width(right))
   const shown = wrap.clip(left, room, "\u{2026}")
   return shown + glyphs.padTo("", room - wrap.width(shown)) + right
