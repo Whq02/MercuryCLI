@@ -97,6 +97,8 @@ function countToolUse(mut c: TurnReceiptCounts, name: string) {
       c.commands += 1
     case "write", "replace":
       return
+    case "launch":
+      c.agents += 1
     default:
       c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
   }

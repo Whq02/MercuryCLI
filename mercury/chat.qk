@@ -332,7 +332,12 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     return 70
   }
   let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
-  const status = begin(mouseCapture.isMouseCaptureEnabled()) ? shown(allowCommands, chatting) : lined(allowCommands, chatting)
+  if (begin(mouseCapture.isMouseCaptureEnabled())) {
+    const status = shown(allowCommands, chatting)
+    crew.leave()
+    return status
+  }
+  const status = lined(allowCommands, chatting)
   crew.close()
   return status
 }

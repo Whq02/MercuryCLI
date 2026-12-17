@@ -432,6 +432,13 @@ function stop(name: string): string uses files, shell, screen, network, clock, r
   return prompts.stoppedSeat(name, why != "" ? why : posted ? prompts.SEAT_KEPT : prompts.SEAT_UNCONFIRMED)
 }
 
+function leave() uses files, shell, screen, network, clock, random, secrets {
+  for (const name of names()) {
+    halt(name)
+  }
+  close()
+}
+
 function close() uses files, shell, screen, network, clock, random, secrets {
   for (const name of names()) {
     try {
