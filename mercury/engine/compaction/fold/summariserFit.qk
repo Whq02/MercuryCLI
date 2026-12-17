@@ -33,10 +33,7 @@ function measure(rows: dialog.Turn[]): int {
 }
 
 function shapedResultPreview(text: string): string {
-  const cut = cutOutput.cutForModel(text, foldLimits.SHAPED_RESULT_PREVIEW_CHARS, 0.6, SHAPED_RESULT_NOTE) catch (e: cutOutput.NotYet) {
-    return text
-  }
-  return cut
+  return cutOutput.cutForModel(text, foldLimits.SHAPED_RESULT_PREVIEW_CHARS, 0.6, SHAPED_RESULT_NOTE)
 }
 
 function capOlderToolResults(messages: dialog.Turn[]): dialog.Turn[] {

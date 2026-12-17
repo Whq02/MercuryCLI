@@ -115,10 +115,6 @@ door function drain(seat: string): string[] {
   return taken
 }
 
-door function pending(seat: string): bool {
-  return owners.includes(seat)
-}
-
 door function lives(): string {
   return lifetime
 }

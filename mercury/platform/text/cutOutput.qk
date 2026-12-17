@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 const CREWMATE_RESULT_CAP_CHARS = 16000
 const BG_SHELL_OUTPUT_CAP_CHARS = 4000
 const BG_SHELL_OUTPUT_HEAD_SHARE = 30
@@ -9,8 +7,6 @@ const PERSISTED_PREVIEW_HEAD_SHARE = 30
 const PERSISTED_PREVIEW_LINE_CAP_CHARS = 400
 const ERROR_SPILL_THRESHOLD_CHARS = 10000
 const READ_SAFE_WHOLE_BYTES = 262144
-
-type CutPointInfo = { headEndIndex: int, tailStartIndex: int, headLines: int, tailLines: int, totalLines: int, omittedChars: int, omittedLines: int, omittedBytes: int, shownChars: int, totalChars: int }
 
 type Options = { maxChars: int, headShare: int, maxLineChars: int, noun: string, path: string, note: string, totalBytes: int }
 
@@ -231,14 +227,6 @@ function clampLinesInBlock(text: string, maxLineChars: int): Clamped {
   return omittedChars > 0 ? { text: lines.join("\n"), omittedChars, firstClampedLine } : { text, omittedChars: 0, firstClampedLine: -1 }
 }
 
-function completeHeadLines(source: string, head: string, firstClampedLine: int): int {
-  if (firstClampedLine >= 0) {
-    return firstClampedLine
-  }
-  const atBreak = source.charAt(head.length) == "\n" || source.startsWith("\r\n", head.length)
-  return atBreak ? lineCountOf(head) : countNewlines(head)
-}
-
 function road(o: Options): string {
   return o.path == "" ? "" : readFileCall(o.path)
 }
@@ -322,10 +310,7 @@ function fileWindow(headChunk: string, tailChunk: string, o: Options, room: int)
   return { text: tailOut == "" ? `${headOut}\n${marker}` : `${headOut}\n${marker}\n${tailOut}`, head: headOut, tail: tailOut, cut: true, headEndIndex: headTrimmed.length - head.omittedChars, tailStartIndex: total - (tailTrimmed.length - tail.omittedChars), shownChars: shownBytes, omittedChars: omittedBytes, omittedLines: 0, totalChars: total, totalLines: headLines + tailLines, marker }
 }
 
-function cutForModel(text: string, maxChars: int, headShare: float, note: string): string fails NotYet {
-  if (maxChars < 1) {
-    fail NotYet { asked: `a cut of ${text.length} characters to ${maxChars}` }
-  }
+function cutForModel(text: string, maxChars: int, headShare: float, note: string): string {
   return cut(text, { maxChars, headShare: Math.round(headShare * 100), maxLineChars: 0, noun: "", path: "", note, totalBytes: -1 }).text
 }
 
