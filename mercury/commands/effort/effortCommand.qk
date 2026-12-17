@@ -1,0 +1,79 @@
+const OPTION_LIST = "low|medium|high|xhigh|max|auto"
+const HELP_TOKENS = ["help", "-h", "--help"]
+const INFO_TOKENS = ["", "status", "current"]
+
+type EffortCommandResult = { message: string, changed: bool, value: string }
+
+function getEffortLevelDescription(level: string): string {
+  switch (level) {
+    case "low": return "Fastest and lightest \u{2014} the smallest amount of work that answers"
+    case "medium": return "The middle road \u{2014} a normal implementation plus the tests that go with it"
+    case "high": return "Thorough \u{2014} implementation with substantial test coverage and written documentation"
+    case "xhigh": return "Extra depth of reasoning \u{2014} the right pick for difficult coding and long agentic runs"
+    case "max": return "The model's fullest capability and deepest reasoning"
+  }
+  return ""
+}
+
+function getEffortValueDescription(value: string, model: string): string {
+  const description = getEffortLevelDescription(value)
+  return value == "high" && model.toLowerCase().includes("opus") ? `${description}. This tier burns fastest; medium handles most tasks` : description
+}
+
+function helpText(): string {
+  let lines = [`Usage: /effort [${OPTION_LIST}]`]
+  for (const level of effortLadder.EFFORT_LEVELS) {
+    lines.push(`  ${level}: ${getEffortLevelDescription(level)}`)
+  }
+  lines.push("  auto: the model's own default")
+  return lines.join("\n")
+}
+
+function showCurrentEffort(stored: string, target: route.Target, model: string): string {
+  const truth = modelEffort.resolveEffortTruth(target, stored)
+  if (!truth.supportsEffort) {
+    return stored == "" ? `Effort is automatic \u{2014} ${model} takes no effort setting.` : `Effort is ${stored} \u{2014} ${model} takes no effort setting, so nothing is sent; the setting applies to the next effort-capable model.`
+  }
+  if (stored == "") {
+    return `Effort is automatic \u{2014} currently ${truth.label} on ${model}.`
+  }
+  const clause = truth.wire == "" ? ` ${model} runs its provider default this session.` : truth.label != stored ? ` It runs ${truth.label} on ${model}.` : ""
+  return `Effort is ${stored} \u{2014} ${getEffortValueDescription(stored, model)}.${clause}`
+}
+
+function executeEffort(args: string, stored: string, target: route.Target, model: string, saved: string): EffortCommandResult {
+  const lower = args.trim().toLowerCase()
+  if (HELP_TOKENS.includes(lower)) {
+    return { message: helpText(), changed: false, value: stored }
+  }
+  if (INFO_TOKENS.includes(lower)) {
+    return { message: showCurrentEffort(stored, target, model), changed: false, value: stored }
+  }
+  if (lower == "auto" || lower == "unset") {
+    return { message: saved != "" ? `Could not clear the effort settings: ${saved}` : "Effort is now automatic.", changed: saved == "", value: "" }
+  }
+  const level = effortLadder.normalizeEffortLevelString(lower)
+  if (level == null) {
+    return { message: `Valid options: ${OPTION_LIST} \u{2014} "${args.trim()}" is not an effort option.`, changed: false, value: stored }
+  }
+  if (saved != "") {
+    return { message: `Could not save the effort level: ${saved}`, changed: false, value: stored }
+  }
+  const truth = modelEffort.resolveEffortTruth(target, level)
+  if (!truth.supportsEffort) {
+    return { message: `${model} takes no effort setting \u{2014} your choice of ${level} was saved as your default and will apply to the next effort-capable model.`, changed: true, value: level }
+  }
+  if (truth.wire == "") {
+    return { message: `${model} applies its provider default this session (no live effort vocabulary to resolve against); ${level} was saved as your default for effort-capable models.`, changed: true, value: level }
+  }
+  const trailing = truth.label != level ? ` (${model} runs ${truth.label}, the nearest tier in its effort vocabulary)` : ""
+  return { message: `Effort set to ${level} \u{2014} saved as your default for future sessions.${trailing}`, changed: true, value: level }
+}
+
+function wanted(args: string): string | null {
+  const lower = args.trim().toLowerCase()
+  if (lower == "auto" || lower == "unset") {
+    return ""
+  }
+  return effortLadder.normalizeEffortLevelString(lower)
+}

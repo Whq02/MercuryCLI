@@ -1,0 +1,58 @@
+const COMMON_INFO_ARGS = ["list", "show", "display", "current", "view", "get", "check", "describe", "print", "version", "about", "status", "?"]
+const COMMON_HELP_ARGS = ["help", "-h", "--help"]
+const USAGE = "Run /model with no argument to open the model selection menu, or /model <modelName> to set the model directly."
+
+type ModelCommandResult = { message: string, changed: bool, opened: callModelRouter.Opened }
+
+function renderModelLabel(opened: callModelRouter.Opened): string {
+  return opened.target.family == "local" ? localfamily.name(opened.target) : engineModel.renderModelName(opened.selector)
+}
+
+function effortParenthetical(opened: callModelRouter.Opened, requested: string): string {
+  if (requested == "") {
+    return ""
+  }
+  const truth = modelEffort.resolveEffortTruth(opened.target, requested)
+  if (!truth.supportsEffort) {
+    return ` (effort: ${requested} \u{2014} ${opened.target.model} takes no effort setting)`
+  }
+  if (truth.wire == "") {
+    return ` (effort: ${requested} \u{2014} not sent; the provider default applies)`
+  }
+  if (truth.wire != requested) {
+    return ` (effort: ${requested} \u{2014} runs at ${truth.label})`
+  }
+  return ` (effort: ${requested})`
+}
+
+function crossProviderNote(from: route.Target, next: route.Target): string {
+  if (from.family == next.family) {
+    return ""
+  }
+  if (next.family == "openai") {
+    return " \u{b7} cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)"
+  }
+  if (next.family == "zai") {
+    return " \u{b7} cross-provider: turns move to the native Z.AI transport"
+  }
+  if (next.family == "anthropic") {
+    return " \u{b7} cross-provider: turns return to the Anthropic transport"
+  }
+  return ""
+}
+
+function readout(current: callModelRouter.Opened, requested: string): string {
+  return `Current model: ${renderModelLabel(current)}${effortParenthetical(current, requested)}`
+}
+
+function same(a: route.Target, b: route.Target): bool {
+  return a.family == b.family && a.wire == b.wire && a.host == b.host && a.port == b.port && a.path == b.path && a.model == b.model
+}
+
+function settled(current: callModelRouter.Opened, next: callModelRouter.Opened, requested: string): ModelCommandResult {
+  const label = renderModelLabel(next)
+  if (same(current.target, next.target)) {
+    return { message: `Already on ${label} \u{2014} nothing to change.`, changed: false, opened: current }
+  }
+  return { message: `Model set to ${label}${crossProviderNote(current.target, next.target)}${effortParenthetical(next, requested)}`, changed: true, opened: next }
+}

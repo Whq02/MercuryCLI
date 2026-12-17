@@ -1,0 +1,72 @@
+const FILE = "settings.json"
+
+function home(): string | null uses files, shell {
+  if (files.system() == "windows") {
+    const local = shell.env("LOCALAPPDATA")
+    return local == null || local == "" ? null : `${local}\\Quicksilver`
+  }
+  const base = shell.env("HOME")
+  return base == null || base == "" ? null : `${base}/.quicksilver`
+}
+
+function settingsPath(): string | null uses files, shell {
+  const folder = home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${FILE}` : `${folder}/${FILE}`
+}
+
+function getInitialSettings(): json.Value uses files, shell {
+  const path = settingsPath()
+  if (path == null) {
+    return null
+  }
+  try {
+    const value = json.parse(files.read(path))
+    return value != null && value.kind == "map" ? value : null
+  } catch {
+    return null
+  }
+}
+
+function text(section: string, key: string): string uses files, shell {
+  return wirecore.text(wirecore.at(getInitialSettings(), section), key)
+}
+
+function updateSettingsForSource(section: string, key: string, value: json.Value): string uses files, shell {
+  const folder = home()
+  const path = settingsPath()
+  if (folder == null || path == null) {
+    return "no home folder is set"
+  }
+  let whole: Map<string, json.Value> = new Map()
+  const kept = getInitialSettings()
+  if (kept != null && kept.kind == "map") {
+    whole = kept.map
+  }
+  let part: Map<string, json.Value> = new Map()
+  const had = whole.get(section)
+  if (had != null && had.kind == "map") {
+    part = had.map
+  }
+  if (value == null) {
+    part.delete(key)
+  } else {
+    part.set(key, value)
+  }
+  whole.set(section, { kind: "map", map: part })
+  const body = `${json.stringify({ kind: "map", map: whole })}\n`
+  try {
+    files.write(path, body)
+    return ""
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return `cannot write ${path}`
+  }
+  return ""
+}
