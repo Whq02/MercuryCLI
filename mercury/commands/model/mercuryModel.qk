@@ -33,6 +33,13 @@ type Held = {
 type Outcome = { open: bool, order: bool }
 
 let held: Held | null = null
+let ledgerEpoch = 0
+
+door function moved(epoch: int): bool {
+  const changed = epoch != ledgerEpoch
+  ledgerEpoch = epoch
+  return changed
+}
 
 door function raise(next: Held) {
   held = next
@@ -173,6 +180,11 @@ function identityShown(): bool uses files, shell {
 
 function facts() uses files, shell, secrets {
   accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  if (moved(accountSlots.signInLedgerEpoch())) {
+    anthropicCatalogue.forget()
+    openaiCatalogue.forget()
+    compatRoadCatalogue.forget()
+  }
   modelOptions.read()
 }
 
