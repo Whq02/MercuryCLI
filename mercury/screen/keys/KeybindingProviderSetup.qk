@@ -10,8 +10,15 @@ function idle(): Chords {
   return { pending: [], until: 0 }
 }
 
-function bindings(system: string): keysTypes.ParsedBinding[] {
-  return keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
+let parsed: keysTypes.ParsedBinding[] = []
+let parsedFor = ""
+
+door function bindings(system: string): keysTypes.ParsedBinding[] {
+  if (parsed.length == 0 || parsedFor != system) {
+    parsed = keysParser.parseBindings(defaultBindings.DEFAULT_BINDINGS(system))
+    parsedFor = system
+  }
+  return parsed
 }
 
 function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound: keysTypes.ParsedBinding[], now: int): Intercepted {
