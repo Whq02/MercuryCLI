@@ -36,6 +36,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   if (lets.length > 0) {
     functions.push(made(t, b, lets))
   }
+  constants.pieces(t, b, functions)
   for (const arm of t.arms) {
     if (t.nodes[arm].ty != 0) {
       let keys: int[] = []

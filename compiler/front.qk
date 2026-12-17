@@ -39,6 +39,7 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
   }
   if (b.error == "") {
     entry.finish(tree, b, !check)
+    constants.number(tree, b)
     times.mark(timing, "declare")
   }
   if (!tree.whole && b.error != "") {

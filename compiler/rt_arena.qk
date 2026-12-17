@@ -340,3 +340,46 @@ function copied(h: int, s: int, v: int, shape: int, kind: int): int {
   store(v + layout.SHARED, q)
   return q
 }
+
+function pause(h: int): int {
+  const c = load(h + layout.ARENA)
+  const r = c == 0 ? 0 : load(c + CURRENT)
+  if (r == 0) {
+    return 0
+  }
+  const token = rt_heap.alloc(h, 32)
+  const outer = outermost(r)
+  store(token, r)
+  store(token + 8, load(h + layout.NEXT))
+  store(token + 16, load(h + layout.LIMIT))
+  store(token + 24, load(h + layout.FREE))
+  store(c + CURRENT, 0)
+  jump(h, load(outer + SAVED_NEXT), load(outer + SAVED_NEXT))
+  store(h + layout.LIMIT, load(outer + SAVED_LIMIT))
+  store(h + layout.FREE, load(outer + SAVED_FREE))
+  return token
+}
+
+function resume(h: int, token: int): int {
+  if (token == 0) {
+    return 0
+  }
+  const r = load(token)
+  const outer = outermost(r)
+  store(outer + SAVED_NEXT, load(h + layout.NEXT))
+  store(outer + SAVED_LIMIT, load(h + layout.LIMIT))
+  store(outer + SAVED_FREE, load(h + layout.FREE))
+  store(load(h + layout.ARENA) + CURRENT, r)
+  jump(h, load(token + 8), load(token + 8))
+  store(h + layout.LIMIT, load(token + 16))
+  store(h + layout.FREE, load(token + 24))
+  return 0
+}
+
+function outermost(r: int): int {
+  let outer = r
+  while (load(outer + PARENT) != 0) {
+    outer = load(outer + PARENT)
+  }
+  return outer
+}

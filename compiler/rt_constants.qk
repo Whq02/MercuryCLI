@@ -1,0 +1,50 @@
+function keep(h: int, token: int, at: int, count: int, value: int): int {
+  let roots = load(h + layout.CONSTS)
+  if (roots == 0) {
+    roots = rt_heap.alloc(h, count * 8)
+    for (let i = 0; i < count; i += 1) {
+      store(roots + i * 8, 0)
+    }
+    store(h + layout.CONSTS, roots)
+  }
+  fix(value)
+  store(roots + at * 8, value)
+  rt_arena.resume(h, token)
+  return value
+}
+
+function fix(value: int): int {
+  if (value == 0) {
+    return 0
+  }
+  const shape = load(value + layout.SHAPE)
+  if (shape == 0 || load(value + layout.SHARED) == layout.STATIC) {
+    return 0
+  }
+  store(value + layout.SHARED, layout.STATIC)
+  const kind = load(shape)
+  if (kind > 0) {
+    for (let i = 0; i < kind; i += 1) {
+      if (load(shape + 16 + i * 16) != 0) {
+        fix(load(value + layout.FIELDS + i * 8))
+      }
+    }
+  } else if (kind == layout.REFS_TAG) {
+    each(load(value + layout.DATA), load(value + layout.LENGTH))
+  } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+    if (load(value + layout.STRING_KEYS) != 0) {
+      each(load(value + layout.DATA), load(value + layout.LENGTH))
+    }
+    if (kind == layout.MAP_REFS_TAG) {
+      each(load(value + layout.VALUES), load(value + layout.LENGTH))
+    }
+  }
+  return 0
+}
+
+function each(at: int, count: int): int {
+  for (let i = 0; i < count; i += 1) {
+    fix(load(at + i * 8))
+  }
+  return 0
+}

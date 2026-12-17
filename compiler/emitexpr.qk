@@ -226,7 +226,9 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
   }
   const decl = named && (target == builtin.LENGTH || target == builtin.SIZE) ? tag.FIELD : t.nodes[ref].tag
   if (decl == tag.GLOBAL) {
-    value(t, b, p, t.nodes[ref].kids[1])
+    if (!constants.read(t, p, ref)) {
+      value(t, b, p, t.nodes[ref].kids[1])
+    }
   } else if (decl == tag.FIELD) {
     field(t, b, p, id, -1)
   } else if (named || decl == tag.MUT_PARAM || decl == tag.MEMORY) {

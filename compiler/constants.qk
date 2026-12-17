@@ -1,0 +1,62 @@
+const READ = "@const:"
+
+function table(t: schema.Tree, value: int): bool {
+  const kind = t.nodes[value].tag
+  return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT
+}
+
+function number(mut t: schema.Tree, b: schema.Table) {
+  let count = 0
+  for (const id of b.initializers) {
+    if (t.nodes[id].tag == tag.GLOBAL && table(t, t.nodes[id].kids[1])) {
+      ast.locate(t, id, count)
+      count += 1
+    }
+  }
+}
+
+function read(t: schema.Tree, mut p: schema.Piece, decl: int): bool {
+  const at = ast.home(t, decl)
+  if (at < 0) {
+    return false
+  }
+  ilist.call(p, READ + String(at), 0)
+  return true
+}
+
+function pieces(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
+  let found: int[] = []
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.GLOBAL && ast.home(t, root) >= 0) {
+      found.push(root)
+    }
+  }
+  for (const root of found) {
+    functions.push(reader(t, b, root, found.length))
+  }
+}
+
+function reader(t: schema.Tree, b: schema.Table, decl: int, count: int): schema.Piece {
+  const at = ast.home(t, decl)
+  let p = lower.piece(READ + String(at), 0, 0)
+  const build = ilist.label(p)
+  ilist.heap(p)
+  ilist.fetch(p, layout.CONSTS)
+  ilist.dup(p)
+  ilist.zero(p, build)
+  ilist.fetch(p, 8 * at)
+  ilist.dup(p)
+  ilist.zero(p, build)
+  ilist.finish(p)
+  ilist.here(p, build)
+  ilist.drop(p)
+  ilist.heap(p)
+  ilist.heap(p)
+  ilist.call(p, "rt_arena.pause", 1)
+  ilist.number(p, at)
+  ilist.number(p, count)
+  emitexpr.value(t, b, p, t.nodes[decl].kids[1])
+  ilist.call(p, "rt_constants.keep", 5)
+  ilist.finish(p)
+  return p
+}
