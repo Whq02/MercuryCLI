@@ -74,5 +74,5 @@ function fullscreenFrame(a: Args): Shown {
   const tokens = useMercuryTokens.tokens()
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
-  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.placed(middle.pane, middle.pane.top, middle.pane.left + lanesW, middle.pane.lead), popup: raised }
+  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.placed(middle.pane, middle.pane.top, middle.pane.left + lanesW, 0), popup: raised }
 }

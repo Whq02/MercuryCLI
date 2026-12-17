@@ -128,7 +128,7 @@ function drifting(p: Pointer, view: pane.Pane): int {
   if (!p.down || !p.selection.dragging || view.items.length == 0) {
     return 0
   }
-  return p.row < view.top ? 1 : p.row >= view.top + view.height ? -1 : 0
+  return p.row < view.top ? 1 : p.row >= view.top + view.lead + view.height ? -1 : 0
 }
 
 function drift(mut p: Pointer, view: pane.Pane, now: int): int {

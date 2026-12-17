@@ -92,7 +92,7 @@ function placed(p: Pane, top: int, left: int, lead: int): Pane {
 }
 
 function holds(p: Pane, row: int, column: int): bool {
-  return row >= p.top && row < p.top + p.height && column >= p.left && column < p.left + p.width
+  return row >= p.top && row < p.top + p.lead + p.height && column >= p.left && column < p.left + p.width
 }
 
 function spot(p: Pane, row: int): int {
