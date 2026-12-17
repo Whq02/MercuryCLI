@@ -2,12 +2,7 @@
 set -eu
 cd "${0%/*}"
 d=.mercury
-mkdir -p "$d"
-
-if [ "$#" -ne 0 ] && { [ "$#" -ne 3 ] || [ "$1" != ready ]; }; then
-    echo 'usage: build | build ready FOLDER URL' >&2
-    exit 2
-fi
+mkdir -p "$d/bin"
 
 lock=$d/building
 until mkdir "$lock" 2>/dev/null; do
@@ -22,13 +17,20 @@ echo $$ > "$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
 quick=$d/quick
-if [ ! -f "$d/quick.src/make.qk" ]; then
-    home=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-    if [ -f "$home/$d/quick.src/make.qk" ]; then
+from=$d/quick.src
+if [ ! -x "$quick" ] || [ ! -d "$from" ]; then
+    home=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+    if [ -n "$home" ] && [ -x "$home/$d/quick" ] && [ -d "$home/$d/quick.src" ]; then
         quick=$home/$d/quick
+        from=$home/$d/quick.src
+    elif command -v quick > /dev/null; then
+        quick=quick
+        from=compiler
     else
         seed/build
         quick=$d/seed/quick
+        from=compiler
     fi
 fi
-"$quick" build "$@"
+"$quick" "$d/bin/builder" library/builder.qk $(ls "$from"/*.qk | grep -v '/main\.qk$')
+"$d/bin/builder" "$@"

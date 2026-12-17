@@ -1,8 +1,5 @@
-function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
+function main(args: string[]): int uses files, screen, clock fails NotFound | Denied {
   const runtime = files.catalog()
-  if (make.asked(args)) {
-    return make.run(args, runtime)
-  }
   let first = 0
   let name = files.target()
   let flags = ""

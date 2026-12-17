@@ -1,19 +1,8 @@
-function asked(args: string[]): bool {
-  if (args.length == 0 || args[0] != "build") {
-    return false
-  }
-  for (const arg of args) {
-    if (arg.endsWith(".qk")) {
-      return false
-    }
-  }
-  return true
-}
-
-function run(args: string[], runtime: string): int uses files, screen, shell, clock fails NotFound | Denied {
-  const ready = args.length == 4 && args[1] == "ready"
-  if (args.length != 1 && !ready) {
-    screen.error("usage: quick build | quick build ready FOLDER URL")
+function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
+  const runtime = files.catalog()
+  const ready = args.length == 3 && args[0] == "ready"
+  if (args.length != 0 && !ready) {
+    screen.error("usage: build | build ready FOLDER URL")
     return 2
   }
   const host = targets.choose(files.target())
@@ -29,9 +18,15 @@ function run(args: string[], runtime: string): int uses files, screen, shell, cl
     if (climbed != 0) {
       return climbed
     }
-    let again = `${local(host, quick)} build`
+    const next = `.mercury/climb/builder${end}`
+    folders(".mercury/climb")
+    const rebuilt = said(shell.run(`${local(host, quick)} ${next} library/builder.qk ${tools().join(" ")}`))
+    if (rebuilt != 0) {
+      return rebuilt
+    }
+    let again = local(host, next)
     if (ready) {
-      again = `${again} ready ${quote(host, args[2])} ${quote(host, args[3])}`
+      again = `${again} ready ${quote(host, args[1])} ${quote(host, args[2])}`
     }
     return said(shell.run(again))
   }
@@ -43,7 +38,7 @@ function run(args: string[], runtime: string): int uses files, screen, shell, cl
     screen.print(`${here(host)}${local(host, "/" + app)}`)
     return 0
   }
-  const out = `${args[2]}/files`
+  const out = `${args[1]}/files`
   folders(out)
   const app = sources()
   for (const target of targets.all()) {
@@ -58,7 +53,7 @@ function run(args: string[], runtime: string): int uses files, screen, shell, cl
   if (!made(download, ["library/download.qk", "library/downloadunix.qk", "library/downloadwindows.qk", "secure/shash256.qk"], runtime, host, false)) {
     return 1
   }
-  const lines = shell.run(`${local(host, download)} ${quote(host, out)} ${quote(host, args[3])}`)
+  const lines = shell.run(`${local(host, download)} ${quote(host, out)} ${quote(host, args[2])}`)
   files.write(`${out}/install-lines.txt`, lines.stdout)
   const code = said({ code: lines.code, stdout: "", stderr: lines.stderr })
   if (code == 0) {
@@ -150,12 +145,7 @@ function climb(runtime: string, host: schema.Target, quick: string): int uses fi
     clear(place)
     return 1
   }
-  try {
-    files.rename(second, quick)
-  } catch (e: Denied) {
-    files.rename(quick, `${place}/old${end}`)
-    files.rename(second, quick)
-  }
+  files.rename(second, quick)
   keep()
   clear(place)
   return 0
@@ -238,16 +228,15 @@ function sources(): string[] uses files fails NotFound | Denied {
   walk("secure", found)
   found.sort()
   for (const path of listed("library", "download")) {
-    if (path != "library/models.qk") {
+    if (path != "library/models.qk" && path != "library/builder.qk") {
       found.push(path)
     }
   }
-  for (const path of compiler()) {
-    if (path != "compiler/main.qk") {
-      found.push(path)
-    }
-  }
-  return found
+  return found.concat(tools())
+}
+
+function tools(): string[] uses files fails NotFound | Denied {
+  return compiler().filter(path => path != "compiler/main.qk")
 }
 
 function listed(folder: string, left: string): string[] uses files fails NotFound | Denied {
