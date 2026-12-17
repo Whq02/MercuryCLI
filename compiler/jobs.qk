@@ -4,6 +4,16 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   if (!t.spawning) {
     return false
   }
+  let asks: string[][] = []
+  for (let i = 0; i < functions.length; i += 1) {
+    asks.push(asked(functions[i]))
+    for (const word of functions[i].ops) {
+      const index = word >> 8 & 0xffffff
+      if ((word & 127) == opcode.INTR && functions[i].texts[index].startsWith(closures.INVOKE)) {
+        functions[i].texts[index] = closures.INVOKE
+      }
+    }
+  }
   let codes: Map<string, int> = new Map()
   let sizes: Map<string, int> = new Map()
   let gives: Map<string, int> = new Map()
@@ -33,20 +43,33 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     on.push(codes.has(p.name))
     calls.push(on[on.length - 1] || p.name.startsWith("rt_") ? [] : waits(p, codes, index))
   }
+  let values: Map<string, int> = new Map()
+  for (const id of t.arrows) {
+    if (t.forms[t.nodes[id].ty] == typekey.FUNCTION) {
+      values.set(closures.ARROW + String(id), t.nodes[id].ty)
+    }
+  }
+  let waiting: Map<string, bool> = new Map()
   let grew = true
   while (grew) {
     grew = false
     for (let i = 0; i < functions.length; i += 1) {
-      if (!on[i] && coded(calls[i], on)) {
+      if (!on[i] && (coded(calls[i], on) || paused(asks[i], waiting))) {
         codes.set(functions[i].name, codes.size)
         on[i] = true
         grew = true
+        const held = values.get(functions[i].name)
+        if (held != null) {
+          waiting.set(closures.shape(t, held, false), true)
+          waiting.set(closures.shape(t, held, true), true)
+        }
       }
     }
   }
-  for (const id of t.arrows) {
-    if (codes.has(closures.ARROW + String(id))) {
-      diag.reject(t, b, id, "write a declared function for this arrow: in a program that spawns, only a declared function waits or uses a door")
+  for (const order of t.orders) {
+    const ty = t.nodes[order].ty
+    if (t.nodes[order].tag == tag.ARROW ? codes.has(closures.ARROW + String(order)) : t.forms[ty] == typekey.FUNCTION && waiting.has(closures.shape(t, ty, false))) {
+      diag.reject(t, b, order, "order with a comparator that does not wait: sort calls it between two items, where no job can pause")
     }
   }
   for (const piece of functions) {
@@ -61,7 +84,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   }
   for (let i = 0; i < functions.length; i += 1) {
     if (codes.has(functions[i].name)) {
-      functions[i] = step(functions[i], codes, sizes, gives)
+      functions[i] = step(functions[i], codes, sizes, gives, asks[i], waiting)
     }
   }
   functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
@@ -69,13 +92,42 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
   for (let i = 0; i < functions.length; i += 1) {
     for (let k = 0; k < functions[i].ops.length; k += 1) {
       const word = functions[i].ops[k]
-      const at = word >> 8 & 0xffffff
+      const index = word >> 8 & 0xffffff
       if ((word & 127) == opcode.CALL) {
-        functions[i].texts[at] = target(opcode.CALL, functions[i].texts[at])
+        functions[i].texts[index] = target(opcode.CALL, functions[i].texts[index])
+      } else if ((word & 127) == opcode.FUNC && codes.has(functions[i].texts[index])) {
+        const name = functions[i].texts[index]
+        const packed = -1 - (at(codes, name) | at(sizes, name) << 24)
+        if (packed << 32 >> 32 == packed) {
+          functions[i].ops[k] = opcode.CONST | packed << 32
+        } else {
+          functions[i].ops[k] = opcode.CONST | 128 | functions[i].wide.length << 32
+          functions[i].wide.push(packed)
+        }
       }
     }
   }
   return true
+}
+
+function asked(p: schema.Piece): string[] {
+  let shapes: string[] = []
+  for (const word of p.ops) {
+    const text = ilist.text(p, word)
+    if ((word & 127) == opcode.INTR && text.length > closures.INVOKE.length && text.startsWith(closures.INVOKE)) {
+      shapes.push(text.slice(closures.INVOKE.length + 1, text.length))
+    }
+  }
+  return shapes
+}
+
+function paused(shapes: string[], waiting: Map<string, bool>): bool {
+  for (const shape of shapes) {
+    if (waiting.has(shape)) {
+      return true
+    }
+  }
+  return false
 }
 
 function target(code: int, text: string): string {
@@ -281,9 +333,10 @@ function route(mut q: schema.Piece, stops: int[], low: int, high: int) {
   route(q, stops, middle, high)
 }
 
-function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>): schema.Piece {
+function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>, gives: Map<string, int>, shapes: string[], waiting: Map<string, bool>): schema.Piece {
   const levels = depths(p)
   const words = at(sizes, p.name)
+  let asks = 0
   let q = lower.piece(p.name + "#", 1, 2)
   q.shows = p.shows
   q.labels = p.labels
@@ -308,7 +361,38 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>,
     if (handler == exit || code == opcode.RAISE) {
       raised = true
     }
-    if (to != "") {
+    const value = code == opcode.INTR && text == closures.INVOKE
+    if (value) {
+      asks += 1
+    }
+    if (value && waiting.has(shapes[asks - 1])) {
+      const direct = ilist.label(q)
+      const done = ilist.label(q)
+      const from = words - depth + n - 1
+      enter(q, words, depth)
+      cell(q, from)
+      ilist.read(q)
+      ilist.dup(q)
+      ilist.number(q, 0)
+      ilist.binary(q, "<")
+      ilist.zero(q, direct)
+      ilist.number(q, n - 1)
+      pause(q, stops, "rt_job.call", 5)
+      settle(q, words, depth - n + 1, handler)
+      ilist.swap(q)
+      ilist.drop(q)
+      ilist.jump(q, done)
+      ilist.here(q, direct)
+      ilist.drop(q)
+      ilist.drop(q)
+      ilist.drop(q)
+      unpark(q, words, depth)
+      ilist.copy(q, p, word)
+      if (handler >= 0) {
+        ilist.check(q, handler)
+      }
+      ilist.here(q, done)
+    } else if (to != "") {
       enter(q, words, depth)
       ilist.number(q, at(codes, text))
       ilist.number(q, n)

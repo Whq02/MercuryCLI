@@ -1,4 +1,5 @@
 const ARROW = "=>"
+const INVOKE = "invoke"
 
 function captured(t: schema.Tree, fn: int, decl: int): bool {
   const slot = ast.home(t, decl)
@@ -269,11 +270,16 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.hold(t, p, args[i])
     }
   }
-  ilist.intr(p, "invoke", args.length + 2)
+  ilist.intr(p, t.spawning ? `${INVOKE} ${shape(t, t.nodes[callee].ty, false)}` : INVOKE, args.length + 2)
   const sig = t.sigs[t.outer[t.nodes[callee].ty]]
   if (sig.failures.length > 0 || sig.doors.length > 0) {
     ilist.check(p, p.handler)
   }
+}
+
+function shape(t: schema.Tree, ty: int, bare: bool): string {
+  const sig = t.sigs[t.outer[ty]]
+  return `${typekey.texts(t, sig.params).join(",")}=>${bare ? syntax.VOID : t.types[sig.result]}`
 }
 
 function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mut shapes: schema.Shape[]) {

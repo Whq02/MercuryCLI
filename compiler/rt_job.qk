@@ -225,6 +225,11 @@ function enter(h: int, f: int, code: int, count: int, words: int, pc: int): int 
   return again(h, f, pc)
 }
 
+function call(h: int, f: int, word: int, count: int, pc: int): int {
+  const packed = -1 - word
+  return enter(h, f, packed & 0xffffff, count, packed >> 24, pc)
+}
+
 function launch(h: int, f: int, code: int, count: int, words: int, gives: int, pc: int): int {
   const parent = load(load(h + STATE) + CURRENT)
   const child = frame(h, code, words, 0)

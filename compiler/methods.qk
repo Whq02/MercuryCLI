@@ -414,6 +414,9 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
           diag.reject(t, b, id, `pass ${name} a comparator (a, b) => int to order ${t.types[item]} items`)
         }
         const compare = typekey.callable(t, b, { params: [item, item], result: typekey.INT, doors: [], failures: [] })
+        if (t.nodes[id].kids.length == 2) {
+          t.orders.push(t.nodes[id].kids[1])
+        }
         return overloads.resolve(t, b, s, id, name, [compare], 0, builtin.SORT, ty)
       case "indexOf":
       case "includes":
