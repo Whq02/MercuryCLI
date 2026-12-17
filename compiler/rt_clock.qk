@@ -4,7 +4,8 @@ function sleep(h: int, ms: int): int {
   const end = rt_os.steady(h) / 1000000 + ms
   let left = ms
   while (left > 0) {
-    left = rt_job.step(h) != 0 ? end - rt_os.steady(h) / 1000000 : end - rt_os.pause(h, left < LONGEST ? left : LONGEST)
+    const wait = rt_job.slice(h, left < LONGEST ? left : LONGEST)
+    left = wait == 0 ? end - rt_os.steady(h) / 1000000 : end - rt_os.pause(h, wait)
   }
   return 0
 }

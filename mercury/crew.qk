@@ -336,13 +336,8 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
   let request = asked(selector, name)
   let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seen: 0 } }
   let seen = start
-  let polled = 0
   while (true) {
-    const now = moment()
-    if (now - polled < PAUSE) {
-      continue
-    }
-    polled = now
+    clock.sleep(PAUSE)
     const mail = mailbox.read(name) catch (e: Interrupted) {
       continue
     }
@@ -378,10 +373,6 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
       return goodbye(name)
     }
   }
-}
-
-function moment(): int uses clock {
-  return clock.now()
 }
 
 function goodbye(name: string): int uses files, screen {

@@ -210,6 +210,13 @@ function awaited(h: int, ms: int): int {
   return retrying(POLL, cell, 1, span(h, ms, 1000000), 0) > 0 ? 1 : 0
 }
 
+function arrived(h: int, cell: int, fd: int, ms: int): int {
+  store(cell, fd | READABLE)
+  store(cell + 8, ms / 1000)
+  store(cell + 16, ms % 1000 * 1000000)
+  return retrying(POLL, cell, 1, cell + 8, 0) != 0 ? 1 : 0
+}
+
 function close(fd: int): int {
   return syscall(CLOSE, fd, 0, 0, 0, 0, 0)
 }

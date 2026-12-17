@@ -1199,6 +1199,16 @@ function unguard(h: int, held: int): int {
   return 0
 }
 
+function arrived(h: int, cell: int, fd: int, ms: int): int {
+  if (fd == 0) {
+    return awaited(h, ms)
+  }
+  store(cell, 1)
+  store(cell + 8, fd)
+  store(cell + 16, ms / 1000 | ms % 1000 * 1000 << 32)
+  return moved(syscall(SELECT, 0, cell, 0, 0, cell + 16, 0)) != 0 ? 1 : 0
+}
+
 function awaited(h: int, ms: int): int {
   let left = ms
   while (left > 0 && waiting(h) == 0) {

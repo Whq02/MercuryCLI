@@ -343,6 +343,9 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>)
         ilist.load(q, 0)
         pause(q, stops, "rt_job.again", 3)
         unpark(q, words, depth - 3)
+        ilist.heap(q)
+        ilist.swap(q)
+        ilist.call(q, "rt_job.settled", 2)
       }
     }
   }

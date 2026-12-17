@@ -7,11 +7,34 @@ function run(h: int, command: int, limit: int, vars: int, confined: int, keep: b
   if (limit < 1) {
     return keep ? pack(h, EXPIRED, rt_text.make(h, 0), rt_text.make(h, 0)) : EXPIRED
   }
+  return conclude(h, begin(h, command, vars, confined), limit, keep)
+}
+
+function launch(h: int, command: int, vars: int, confined: int): int {
   const child = begin(h, command, vars, confined)
+  if (child >= 0) {
+    hush(load(child))
+  }
+  return child
+}
+
+function progress(h: int, child: int, wait: int): int {
+  const process = load(child)
+  let got = rt_os.output(h, process, wait)
+  while (got > 0) {
+    if (load(got + layout.LENGTH) > 0) {
+      rt_list.push(h, load(child + 8 * load(process + 24)), got)
+    }
+    got = rt_os.output(h, process, 0)
+  }
+  return got == EXPIRED ? 0 : 1
+}
+
+function conclude(h: int, child: int, limit: int, keep: bool): int {
   if (child < 0) {
     return child
   }
-  const result = gather(h, child, limit)
+  const result = limit > 0 ? gather(h, child, limit) : EXPIRED
   if (result < 0) {
     rt_os.finish(h, load(child))
   }
@@ -162,12 +185,17 @@ function held(h: int, id: int): int {
   return -native
 }
 
-function gather(h: int, child: int, limit: int): int {
-  const process = load(child)
+function hush(process: int): int {
   if (load(process + 40) >= 0) {
     rt_os.close(load(process + 40))
     store(process + 40, -1)
   }
+  return 0
+}
+
+function gather(h: int, child: int, limit: int): int {
+  const process = load(child)
+  hush(process)
   if (limit < 1) {
     return EXPIRED
   }
@@ -188,7 +216,7 @@ function next(h: int, process: int, begun: int, limit: int): int {
   let got = EXPIRED
   let rest = left(h, begun, limit)
   while ((got > 0 || got == EXPIRED) && rest > 0) {
-    got = rt_os.output(h, process, rest)
+    got = rt_os.output(h, process, rt_job.slice(h, rest))
     if (got > 0 && load(got + layout.LENGTH) > 0) {
       return got
     }
@@ -202,7 +230,7 @@ function reap(h: int, child: int, begun: int, limit: int): int {
   let exited = 0
   let rest = left(h, begun, limit)
   while (exited == 0 && rest > 0) {
-    exited = rt_os.ended(h, process, rest)
+    exited = rt_os.ended(h, process, rt_job.slice(h, rest))
     rest = left(h, begun, limit)
   }
   if (exited != 1) {

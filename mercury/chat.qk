@@ -12,7 +12,7 @@ type Chatting = { kept: conversation.Kept, status: int, pending: dialog.Part | n
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string }
 
-type Act = { kind: "none" | "submit" | "close", text: string, wait: int }
+type Act = { kind: "none" | "submit" | "close", text: string }
 
 let always = false
 let confining = false
@@ -20,6 +20,10 @@ let app: Screen | null = null
 
 door function confine() {
   confining = true
+}
+
+door function confined(): bool {
+  return confining
 }
 
 function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target): dialog.Part uses files, shell, screen, network, clock, random, secrets {
@@ -65,11 +69,11 @@ door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files,
   if (refusal != "") {
     return dialog.result(part.id, refusal, true)
   }
-  return tools.execute(part.id, order, confining)
+  return tools.execute(part.id, order, confined())
 }
 
 door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
-  return debug.invoke(part, allowed, confining, acp.current())
+  return debug.invoke(part, allowed, confined(), acp.current())
 }
 
 door function approve(command: string, allowed: bool): string uses screen {
@@ -104,7 +108,7 @@ door function prompt(command: string, allowed: bool, system: string): string use
 }
 
 door function quick(part: dialog.Part): dialog.Part uses files, shell, clock {
-  return codemode.call(part, confining)
+  return codemode.call(part, confined())
 }
 
 function visible(command: string): string {
@@ -339,25 +343,38 @@ function lined(target: route.Target, selector: string, allowCommands: bool, mut 
 
 function shown(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
   dressed(fresh(selector, allowCommands, chatting.kept.record), clock.now())
-  let wait = 0
+  watch()
   while (true) {
-    const act = pass(await spawn keyed(wait), clock.now())
+    const act = await spawn asked()
     if (act.kind == "close") {
       end()
       return chatting.status
     }
-    wait = act.wait
-    if (act.kind == "submit") {
-      began(act.text, clock.now())
-      const alive = entered(target, selector, allowCommands, chatting, act.text)
-      if (!alive) {
-        screen.error(end())
-        return 70
-      }
-      settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(selector), clock.now())
-      wait = 0
+    began(act.text, clock.now())
+    const alive = entered(target, selector, allowCommands, chatting, act.text)
+    if (!alive) {
+      screen.error(end())
+      return 70
     }
+    settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(selector), clock.now())
   }
+}
+
+function asked(): Act uses clock {
+  let act = taken()
+  while (act.kind == "none") {
+    clock.sleep(NAP)
+    act = taken()
+  }
+  return act
+}
+
+function looking(): int uses screen, clock {
+  let wait = 0
+  while (wait >= 0) {
+    wait = pass(screen.keys(wait), clock.now())
+  }
+  return 0
 }
 
 function entered(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string): bool uses files, shell, screen, network, clock, random, secrets {
@@ -523,11 +540,32 @@ door function capture(word: string, now: int): bool uses screen {
   return true
 }
 
-door function pass(bytes: string | null, now: int): Act uses screen {
-  if (app == null || bytes == null) {
-    return { kind: "close", text: "", wait: 0 }
+door function watch(): int uses screen, clock {
+  return jobs.kept(spawn looking())
+}
+
+door function pass(bytes: string | null, now: int): int uses screen {
+  if (app == null) {
+    return -1
+  }
+  if (bytes == null) {
+    app.closing = true
+    app.stopping = true
+    return -1
   }
   return advance(app, bytes, now)
+}
+
+door function taken(): Act {
+  if (app == null || app.closing) {
+    return { kind: "close", text: "" }
+  }
+  if (app.lines.length == 0) {
+    return { kind: "none", text: "" }
+  }
+  const text = app.lines[0]
+  app.lines = app.lines.slice(1)
+  return { kind: "submit", text }
 }
 
 door function relay(event: dialog.Event): bool uses screen, clock {
@@ -628,32 +666,17 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
   paint(s, now)
 }
 
-function advance(mut s: Screen, bytes: string, now: int): Act uses screen {
+function advance(mut s: Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   paint(s, now)
-  if (s.closing) {
-    return { kind: "close", text: "", wait: 0 }
-  }
-  if (s.lines.length > 0) {
-    const text = s.lines[0]
-    s.lines = s.lines.slice(1)
-    return { kind: "submit", text, wait: 0 }
-  }
-  return { kind: "none", text: "", wait: s.reader.pending != "" ? HELD : s.state.busy ? TICK : IDLE }
+  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 ? TICK : IDLE
 }
 
 function heard(mut s: Screen, event: dialog.Event, now: int) uses screen {
   let live = s.state.live
   streamToScreen.handle(live, event)
   s.state.live = live
-  const bytes = screen.keys(0)
-  if (bytes == null) {
-    s.closing = true
-    s.stopping = true
-  } else {
-    press(s, bytes, now)
-  }
-  if (bytes != "" || now - s.painted >= TICK) {
+  if (now - s.painted >= TICK) {
     paint(s, now)
   }
 }
@@ -731,10 +754,6 @@ function typed(): string | null uses screen, clock {
     await spawn nap()
   }
   return screen.readLine()
-}
-
-function keyed(wait: int): string | null uses screen {
-  return screen.keys(wait)
 }
 
 function nap(): int uses clock {

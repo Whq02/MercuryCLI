@@ -17,7 +17,9 @@ const HOLD = 88
 const TOKENS = 96
 const ASIDE = 104
 const STEPPER = 112
-const POOL = 120
+const PARKED = 120
+const TURNS = 128
+const POOL = 136
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -37,6 +39,25 @@ const ATOMIC = 72
 const OPENED = 80
 const PROMPT = 88
 const OWNER = 96
+const PARK = 104
+
+const KIND = 0
+const HANDLE = 8
+const END = 16
+const CALL = 24
+const FIRST = 32
+const SECOND = 40
+const SCRATCH = 64
+const RECORD = 128
+
+const SOCKET = 1
+const TIMER = 2
+const INPUT = 3
+const PROCESS = 4
+const SLICE = 10
+const LONGEST = 0x7fffffff
+const NEVER = 0x7fffffffffffffff
+const ROUSE = 8
 
 const PC = 8
 const PARENT = 16
@@ -112,8 +133,9 @@ function group(h: int): int {
 
 function create(h: int, f: int, g: int, inner: int): int {
   const state = load(h + STATE)
-  const task = rt_heap.alloc(h, 104)
+  const task = rt_heap.alloc(h, 112)
   store(task + PROMPT, 0)
+  store(task + PARK, 0)
   store(task + OWNER, load(state + CURRENT))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
@@ -162,8 +184,19 @@ function ready(state: int, task: int): int {
 
 function again(h: int, f: int, pc: int): int {
   const state = load(h + STATE)
+  const task = load(state + CURRENT)
   store(f + PC, pc)
-  return ready(state, load(state + CURRENT))
+  if (parked(task)) {
+    store(task + NEXT, load(state + PARKED))
+    store(state + PARKED, task)
+    return 0
+  }
+  return ready(state, task)
+}
+
+function parked(task: int): bool {
+  const record = load(task + PARK)
+  return record != 0 && load(record + KIND) != 0
 }
 
 function arguments(f: int, child: int, count: int): int {
@@ -281,17 +314,45 @@ function leave(h: int, f: int, failure: int, value: int): int {
 function next(h: int): int {
   rt_lifetime.quiet(h)
   const state = load(h + STATE)
+  if (load(state + PARKED) != 0 && load(state + HOLD) == 0) {
+    const turns = load(state + TURNS) + 1
+    store(state + TURNS, turns < ROUSE ? turns : 0)
+    if (turns >= ROUSE) {
+      rouse(h, state)
+    }
+  }
+  let task = pick(state)
+  while (task == 0 && load(state + HOLD) == 0 && idle(h, state) != 0) {
+    task = pick(state)
+  }
+  if (task == 0) {
+    return 0
+  }
+  store(state + CURRENT, task)
+  store(h + JOURNAL, load(load(task + GROUP)))
+  return load(task + FRAME)
+}
+
+function apart(task: int): bool {
+  return load(load(task + GROUP) + APART) != 0
+}
+
+function ended(state: int): bool {
+  return load(state + ASIDE) != 0 && load(load(state + ROOT) + FRAME) == 0
+}
+
+function pick(state: int): int {
   const open = load(state + OPEN)
   const aside = load(state + ASIDE) != 0
   const root = load(state + ROOT)
-  const ended = aside && load(root + FRAME) == 0
+  const over = ended(state)
   let before = 0
   let task = load(state + HEAD)
-  while (task != 0 && (open != 0 && load(task + ATOMIC) == 0 || ended && load(load(task + GROUP) + APART) != 0)) {
+  while (task != 0 && (open != 0 && load(task + ATOMIC) == 0 && !apart(task) || over && apart(task))) {
     before = task
     task = load(task + NEXT)
   }
-  if (aside && task != 0 && load(load(task + GROUP) + APART) != 0) {
+  if (aside && task != 0 && apart(task)) {
     let ahead = before
     let at = task
     while (at != 0 && at != root) {
@@ -315,9 +376,143 @@ function next(h: int): int {
   if (rest == 0) {
     store(state + TAIL, before)
   }
-  store(state + CURRENT, task)
-  store(h + JOURNAL, load(load(task + GROUP)))
-  return load(task + FRAME)
+  return task
+}
+
+function rouse(h: int, state: int): int {
+  let woke = 0
+  let before = 0
+  let task = load(state + PARKED)
+  while (task != 0) {
+    const rest = load(task + NEXT)
+    if (check(h, load(task + PARK), 0)) {
+      if (before == 0) {
+        store(state + PARKED, rest)
+      } else {
+        store(before + NEXT, rest)
+      }
+      ready(state, task)
+      woke += 1
+    } else {
+      before = task
+    }
+    task = rest
+  }
+  return woke
+}
+
+function idle(h: int, state: int): int {
+  const over = ended(state)
+  while (true) {
+    let soonest = 0
+    let count = 0
+    let chosen = 0
+    let task = load(state + PARKED)
+    while (task != 0) {
+      if (!over || !apart(task)) {
+        const record = load(task + PARK)
+        if (count == 0 || load(record + END) < soonest) {
+          soonest = load(record + END)
+        }
+        if (chosen == 0 || load(chosen + KIND) == TIMER) {
+          chosen = record
+        }
+        count += 1
+      }
+      task = load(task + NEXT)
+    }
+    if (count == 0) {
+      return 0
+    }
+    const left = rt_clock.remaining(h, soonest)
+    const wait = left < 0 ? 0 : count == 1 || left < SLICE ? left : SLICE
+    check(h, chosen, wait)
+    if (rouse(h, state) != 0) {
+      return 1
+    }
+  }
+  return 0
+}
+
+function check(h: int, record: int, wait: int): bool {
+  const kind = load(record + KIND)
+  const handle = load(record + HANDLE)
+  let ready = false
+  if (kind == SOCKET || kind == INPUT) {
+    ready = rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
+  } else if (kind == PROCESS) {
+    ready = handle < 0 || rt_heldprocess.progress(h, handle, wait) != 0
+  } else if (wait > 0) {
+    rt_os.pause(h, wait)
+  }
+  return ready || rt_os.steady(h) >= load(record + END)
+}
+
+function parks(h: int, operation: int, a: int, b: int): bool {
+  const state = load(h + STATE)
+  if (state == 0 || load(state + HOLD) != 0 || load(state + CURRENT) == 0) {
+    return false
+  }
+  switch (operation) {
+    case 9: {
+      const native = rt_network.connection(h, a)
+      return native >= 0 && load(b + 8) > 0 && park(h, state, SOCKET, native, load(b + 8), operation, a, b)
+    }
+    case 12:
+      return a > 0 && park(h, state, TIMER, -1, a, operation, a, b)
+    case 13, 48:
+      return load(b) > 0 && park(h, state, PROCESS, rt_heldprocess.launch(h, a, load(b + 16), load(b + 8)), load(b), operation, a, b)
+    case 24:
+      return !rt_screen.held(rt_screen.state(h)) && park(h, state, INPUT, 0, LONGEST, operation, a, b)
+    case 56:
+      return a > 0 && !rt_screen.buffered(h) && park(h, state, INPUT, 0, a, operation, a, b)
+  }
+  return false
+}
+
+function park(h: int, state: int, kind: int, handle: int, limit: int, operation: int, a: int, b: int): bool {
+  const task = load(state + CURRENT)
+  let record = load(task + PARK)
+  if (record == 0) {
+    record = rt_heap.alloc(h, RECORD)
+    store(task + PARK, record)
+  }
+  store(record + KIND, kind)
+  store(record + HANDLE, handle)
+  store(record + END, limit < LONGEST ? rt_clock.deadline(h, limit) : NEVER)
+  store(record + CALL, operation)
+  store(record + FIRST, a)
+  store(record + SECOND, b)
+  if ((kind == SOCKET || kind == INPUT) && check(h, record, 0)) {
+    store(record + KIND, 0)
+    return false
+  }
+  return true
+}
+
+function settled(h: int, value: int): int {
+  const task = load(load(h + STATE) + CURRENT)
+  if (!parked(task)) {
+    return value
+  }
+  const record = load(task + PARK)
+  store(record + KIND, 0)
+  const operation = load(record + CALL)
+  const a = load(record + FIRST)
+  const b = load(record + SECOND)
+  const left = load(record + END) == NEVER ? LONGEST : rt_clock.remaining(h, load(record + END))
+  const limit = left > 0 ? left : 0
+  switch (operation) {
+    case 9:
+      store(b + 8, limit)
+    case 12:
+      return 0
+    case 13, 48:
+      return rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48)
+    case 56:
+      return rt_door.perform(h, operation, limit, b)
+  }
+  return rt_door.perform(h, operation, a, b)
 }
 
 function stepper(h: int, address: int): int {
@@ -330,6 +525,16 @@ function aside(h: int): bool {
   return state != 0 && load(state + ASIDE) != 0 && load(state + HOLD) == 0
 }
 
+function slice(h: int, ms: int): int {
+  if (!aside(h)) {
+    return ms
+  }
+  if (step(h) != 0) {
+    return 0
+  }
+  return load(load(h + STATE) + PARKED) != 0 && ms > SLICE ? SLICE : ms
+}
+
 function step(h: int): int {
   if (!aside(h)) {
     return 0
@@ -337,12 +542,12 @@ function step(h: int): int {
   const state = load(h + STATE)
   let before = 0
   let task = load(state + HEAD)
-  while (task != 0 && load(load(task + GROUP) + APART) == 0) {
+  while (task != 0 && !apart(task)) {
     before = task
     task = load(task + NEXT)
   }
   if (task == 0) {
-    return 0
+    return load(state + PARKED) != 0 && rouse(h, state) != 0 ? step(h) : 0
   }
   const rest = load(task + NEXT)
   if (before == 0) {
@@ -355,12 +560,24 @@ function step(h: int): int {
   }
   const current = load(state + CURRENT)
   const journal = load(h + JOURNAL)
-  store(state + CURRENT, task)
-  store(h + JOURNAL, load(load(task + GROUP)))
-  invoke(load(state + STEPPER), load(task + FRAME))
+  turn(h, state, task)
+  while (load(state + HOLD) != 0 && load(state + HEAD) != 0) {
+    const held = load(state + HEAD)
+    store(state + HEAD, load(held + NEXT))
+    if (load(state + HEAD) == 0) {
+      store(state + TAIL, 0)
+    }
+    turn(h, state, held)
+  }
   store(state + CURRENT, current)
   store(h + JOURNAL, journal)
   return 1
+}
+
+function turn(h: int, state: int, task: int): int {
+  store(state + CURRENT, task)
+  store(h + JOURNAL, load(load(task + GROUP)))
+  return invoke(load(state + STEPPER), load(task + FRAME))
 }
 
 function plan(h: int, prompt: int): int {
@@ -392,7 +609,7 @@ function hold(h: int, delta: int): int {
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
-    return rt_door.perform(h, operation & 63, a, b)
+    return parks(h, operation & 63, a, b) ? 0 : rt_door.perform(h, operation & 63, a, b)
   }
   const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
   const pending = load(state + PENDING)
@@ -514,11 +731,8 @@ function descends(task: int, top: int): bool {
 function live(h: int, state: int): int {
   const all = rt_list.make(h, 0, 16)
   rt_list.push(h, all, load(state + CURRENT))
-  let task = load(state + HEAD)
-  while (task != 0) {
-    rt_list.push(h, all, task)
-    task = load(task + NEXT)
-  }
+  gather(h, all, load(state + HEAD))
+  gather(h, all, load(state + PARKED))
   for (let i = 0; i < load(all + layout.LENGTH); i += 1) {
     let waiter = load(rt_list.get(all, i) + WAITING)
     while (waiter != 0) {
@@ -527,6 +741,15 @@ function live(h: int, state: int): int {
     }
   }
   return all
+}
+
+function gather(h: int, all: int, first: int): int {
+  let task = first
+  while (task != 0) {
+    rt_list.push(h, all, task)
+    task = load(task + NEXT)
+  }
+  return 0
 }
 
 function tokens(h: int): int {

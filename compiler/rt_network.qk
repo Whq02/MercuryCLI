@@ -204,8 +204,18 @@ function receive(h: int, fd: int, max: int, limit: int): int {
     return -110
   }
   const room = max < CHUNK ? max : CHUNK
-  const raw = rt_heap.alloc(h, room)
-  const got = rt_os.netRead(h, native, raw, room, limit < LONGEST ? limit : LONGEST)
+  const raw = rt_heap.alloc(h, room < 64 ? 64 : room)
+  const end = rt_clock.deadline(h, limit < LONGEST ? limit : LONGEST)
+  let left = rt_clock.remaining(h, end)
+  let wait = rt_job.slice(h, left)
+  while (wait < left && rt_os.arrived(h, raw, native, wait) == 0) {
+    left = rt_clock.remaining(h, end)
+    if (left <= 0) {
+      return -110
+    }
+    wait = rt_job.slice(h, left)
+  }
+  const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 1)
   if (got < 0) {
     return got
   }

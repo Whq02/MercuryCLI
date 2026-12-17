@@ -1,4 +1,5 @@
 const CHUNK = 65536
+const NEVER = 0x7fffffff
 
 function state(h: int): int {
   let current = load(h + layout.SCREEN)
@@ -15,7 +16,7 @@ function line(h: int): int {
     store(state + 16, CHUNK)
     store(state + 24, rt_heap.alloc(h, CHUNK))
   }
-  while (rt_job.aside(h) && !held(state) && rt_os.waiting(h) == 0 && rt_job.step(h) != 0) {
+  while (rt_job.aside(h) && !held(state) && rt_os.awaited(h, rt_job.slice(h, NEVER)) == 0) {
   }
   let start = load(state)
   let end = load(state + 8)
@@ -148,6 +149,11 @@ function held(state: int): bool {
   return false
 }
 
+function buffered(h: int): bool {
+  const state = load(h + layout.SCREEN)
+  return state != 0 && load(state + 8) > load(state)
+}
+
 function ready(h: int): int {
   return held(rt_screen.state(h)) ? 1 : rt_os.waiting(h)
 }
@@ -202,7 +208,7 @@ function keys(h: int, limit: int): int {
     if (left <= 0) {
       return rt_text.from(h, data, 0)
     }
-    waiting = rt_os.awaited(h, rt_job.step(h) != 0 ? 0 : left)
+    waiting = rt_os.awaited(h, rt_job.slice(h, left))
   }
   const got = rt_os.read(0, data, CHUNK)
   return got <= 0 ? 0 : rt_text.from(h, data, got)
