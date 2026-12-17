@@ -117,6 +117,59 @@ function window(h: int): int {
   return retry(54, 1, 0x40087468, cell) < 0 ? 0 : load(cell)
 }
 
+function guard(h: int, saved: int, leave: int): int {
+  const ends = pair(h)
+  if (ends < 0) {
+    return 0
+  }
+  const mine = ends & 0xffffffff
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, 1)
+  syscall(105, mine, 0xffff, 0x1022, cell, 4, 0)
+  const me = syscall(20, 0, 0, 0, 0, 0, 0)
+  const pid = syscall(2, 0, 0, 0, 0, 0, 0)
+  if (syscall(20, 0, 0, 0, 0, 0, 0) != me) {
+    guardian(h, ends >> 32, saved, leave)
+  }
+  close(ends >> 32)
+  if (pid < 0) {
+    close(mine)
+    return 0
+  }
+  return mine | pid << 32
+}
+
+function guardian(h: int, fd: int, saved: int, leave: int) {
+  const cell = rt_heap.alloc(h, 32)
+  store(cell, 1)
+  let signals = 0x1615120f0d030201
+  while (signals != 0) {
+    syscall(46, signals & 0xff, cell, 0, 0, 0, 0)
+    signals = signals >> 8
+  }
+  const last = syscall(89, 0, 0, 0, 0, 0, 0)
+  for (let other = 2; other < last; other += 1) {
+    if (other != fd) {
+      close(other)
+    }
+  }
+  if (read(fd, cell, 1) == 0) {
+    write(1, leave + layout.TEXT, load(leave + layout.LENGTH))
+    retry(54, 0, 0x80487414, saved)
+  }
+  syscall(1, 0, 0, 0, 0, 0, 0)
+}
+
+function unguard(h: int, held: int): int {
+  if (held == 0) {
+    return 0
+  }
+  const cell = rt_heap.alloc(h, 8)
+  write(held & 0xffffffff, cell, 1)
+  close(held & 0xffffffff)
+  return retry(7, held >> 32, cell, 0)
+}
+
 function awaited(h: int, ms: int): int {
   const cell = rt_heap.alloc(h, 8)
   store(cell, 1 << 32)

@@ -1109,6 +1109,14 @@ function window(h: int): int {
   return 0
 }
 
+function guard(h: int, saved: int, leave: int): int {
+  return 0
+}
+
+function unguard(h: int, held: int): int {
+  return 0
+}
+
 function awaited(h: int, ms: int): int {
   let left = ms
   while (left > 0 && waiting(h) == 0) {
