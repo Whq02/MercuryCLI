@@ -18,3 +18,21 @@ function wholeToWidth(text: string, width: int): string {
   }
   return cutToWidth(text, width)
 }
+
+const FOLD_OPEN_LEAD = "\u{25be} "
+const FOLD_CLOSED_LEAD = "\u{25b8} "
+
+function foldLead(selected: bool, folder: bool, open: bool): string {
+  if (selected) {
+    return `${glyphs.GLYPH.prompt} `
+  }
+  if (folder) {
+    return open ? FOLD_OPEN_LEAD : FOLD_CLOSED_LEAD
+  }
+  return "  "
+}
+
+function MenuFilterLine(focused: bool, text: string, placeholder: string, accent: int, muted: int, primary: int, width: int, action: string): string {
+  const line = wrap.clip(color.paint("/ ", focused ? accent : muted) + (text != "" ? color.paint(text, primary) : color.paint(placeholder, muted)), width, "\u{2026}")
+  return action == "" ? line : click.bare(glyphs.padTo(line, width), action)
+}

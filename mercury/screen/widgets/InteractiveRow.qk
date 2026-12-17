@@ -1,0 +1,37 @@
+type Spec = {
+  selected: bool,
+  focused: bool,
+  unavailable: bool,
+  reasonUnavailable: string,
+  directActivate: bool,
+  selectionBand: bool,
+  tint: int | null,
+  hoverStyle: "chrome-ink" | "row-fill" | "",
+  renders: bool
+}
+
+function row(selected: bool, unavailable: bool): Spec {
+  return { selected, focused: true, unavailable, reasonUnavailable: "", directActivate: false, selectionBand: true, tint: null, hoverStyle: "", renders: false }
+}
+
+function bandPainted(spec: Spec): bool {
+  return spec.selectionBand && spec.selected && spec.focused && !spec.unavailable && !spec.directActivate && !spec.renders
+}
+
+function hoverFills(spec: Spec, action: string): bool {
+  return !spec.unavailable && action != "" && (spec.hoverStyle == "row-fill" || (spec.hoverStyle == "" && !spec.renders))
+}
+
+function InteractiveRow(lines: string[], width: int, spec: Spec, action: string, tokens: mercuryTokens.Tokens): string[] {
+  const banded = bandPainted(spec)
+  const fills = hoverFills(spec, action)
+  let out: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const reason = spec.unavailable && spec.reasonUnavailable != "" && i == lines.length - 1 ? color.paint(` \u{2014} ${spec.reasonUnavailable}`, tokens.textMuted) : ""
+    const padded = glyphs.padTo(wrap.clip(lines[i] + reason, width, "\u{2026}"), width)
+    const tint = spec.tint
+    const grounded = banded ? color.ground(padded, tokens.selectionBand) : tint != null ? color.ground(padded, tint) : padded
+    out.push(spec.unavailable || action == "" ? grounded : banded || !fills ? click.bare(grounded, action) : click.zone(grounded, action))
+  }
+  return out
+}

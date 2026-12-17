@@ -1,0 +1,38 @@
+const POPUP_PAGE_HINT = "pgup/pgdn page"
+
+function popupListWindow(total: int, cursor: int, rows: int): paneWindow.PaneWindow {
+  return paneWindow.paneWindow(total, cursor, max(1, rows))
+}
+
+function popupListMotion(key: keys.Key, cursor: int, total: int, rows: int): int | null {
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == null) {
+    return null
+  }
+  const origin = cursor < 0 && action == "movePrevious" ? total : cursor
+  return navSemantics.applyNavMotion(action, origin, total, 1, max(1, rows))
+}
+
+function PopupListViewport(body: string[], width: int, above: int, below: int): string[] {
+  if (above <= 0 && below <= 0) {
+    return body
+  }
+  const height = max(1, body.length)
+  let out: string[] = []
+  for (let index = 0; index < height; index += 1) {
+    const mark = index == 0 && above > 0 ? "\u{2191}" : index == height - 1 && below > 0 ? "\u{2193}" : " "
+    out.push(compositor.fit(index < body.length ? body[index] : "", max(0, width - 1)) + style.paint(mark, { ...style.plain(), dim: true }))
+  }
+  return out
+}
+
+function usePopupListNavigation(key: keys.Key, cursor: int, total: int, rows: int, pagesOnly: bool): int | null {
+  if (pagesOnly && key.name != "pageup" && key.name != "pagedown") {
+    return null
+  }
+  return popupListMotion(key, cursor, total, rows)
+}
+
+function usePopupListPaging(key: keys.Key, cursor: int, total: int, rows: int): int | null {
+  return usePopupListNavigation(key, cursor, total, rows, true)
+}

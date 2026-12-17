@@ -61,7 +61,7 @@ function fitStatusLine(line: string, columns: int, fixedWidth: int): string {
   if (wrap.width(line) <= budget || !line.includes(" \u{2014} ")) {
     return line
   }
-  return truncate.truncateKeepingTail(line, budget)
+  return truncate.truncateKeepingTail(line, budget, null)
 }
 
 function statusDuration(ms: int): string {

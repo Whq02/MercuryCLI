@@ -1,0 +1,48 @@
+type PickerCell = { text: string, tone?: RowCard.CardTone }
+
+type PickerCells = { id: PickerCell, state: PickerCell, tail: PickerCell, dim?: bool }
+
+type PickerAct = { value: string, words: string }
+
+type PickerWords = { search: string, searching: string, open: string, exit: string }
+
+type PickerFrame = {
+  width: int,
+  rows: int,
+  words: PickerWords,
+  columns: modelPickerGroups.PickerColumns,
+  groups: string[],
+  folded?: string[],
+  landing?: string,
+  note?: string,
+  chords?: Map<string, PickerAct>
+}
+
+type ModelChoice = {
+  id: string,
+  name: string,
+  tag: string,
+  ctx: string,
+  ctxBase?: string,
+  ctx1m?: string,
+  group: string,
+  door?: string,
+  gated?: bool,
+  pending?: bool,
+  enableFlag?: string,
+  gatedReason?: string,
+  action?: bool,
+  searchableAction?: bool,
+  expand?: modelPickerGroups.CatalogueDoorFacet,
+  choice?: string,
+  rest?: bool,
+  key?: string,
+  foundBy?: string,
+  engine?: engineRows.EngineChoice,
+  cells?: PickerCells,
+  enter?: string
+}
+
+function fmtCtx(tokens: int, local: bool): string {
+  return textFormat.formatModelWindow(tokens, local)
+}

@@ -33,6 +33,12 @@ function innerWidth(total: int, border: bool, paddingX: int, marginX: int): int 
   return max(0, total - (border ? 2 : 0) - 2 * paddingX - 2 * marginX)
 }
 
+function panelWidth(columns: int, cap: int | null, reserve: int | null, least: int | null): int {
+  const cols = max(0, columns)
+  const usable = max(0, cols - max(0, reserve ?? 2))
+  return min(cols, max(max(0, least ?? 0), cap == null ? usable : min(cap, usable)))
+}
+
 function packHints(segments: string[], budget: int, sep: string): string {
   if (budget <= 0) {
     return ""

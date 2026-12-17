@@ -23,7 +23,7 @@ function truncateStartToWidth(text: string, maxWidth: int): string {
   return maxWidth <= 1 ? ELLIPSIS : ELLIPSIS + takeCells(text, maxWidth - 1, true)
 }
 
-function truncateKeepingTail(text: string, maxWidth: int): string {
+function truncateKeepingTail(text: string, maxWidth: int, keepTail: int | null): string {
   if (wrap.width(text) <= maxWidth) {
     return text
   }
@@ -31,7 +31,7 @@ function truncateKeepingTail(text: string, maxWidth: int): string {
     return ELLIPSIS
   }
   const split = text.lastIndexOf(" \u{2014} ")
-  const tail = split < 0 ? "" : text.slice(split)
+  const tail = keepTail != null ? takeCells(text, keepTail, true) : split < 0 ? "" : text.slice(split)
   const room = maxWidth - wrap.width(tail) - 1
   if (room <= 0) {
     return truncateStartToWidth(ELLIPSIS + tail, maxWidth)

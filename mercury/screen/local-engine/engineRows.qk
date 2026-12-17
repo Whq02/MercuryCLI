@@ -1,0 +1,138 @@
+failure NotYet { asked: string }
+
+type EngineCell = { text: string, tone: RowCard.CardTone }
+
+type EngineRowAct =
+  | { phase: "pulling", percent?: int, words?: string }
+  | { phase: "starting", seconds?: int }
+  | { phase: "refused", line: string, window?: int, asked?: int, strip?: string }
+
+type EngineInstallFacts = { state?: "installing" | "unavailable", commands: string[], progress?: string, needs?: string, replaces?: string }
+
+type EnginePortNote = { port: int, taken: int, by: string }
+
+type EngineDisk = { into: string, freeBytes?: int }
+
+type EngineFree = { bytes: int, on: string }
+
+type EnginePickerFacts = {
+  rows: localEngineContracts.EngineModelRow[],
+  best?: string,
+  served: localEngineContracts.EngineServed[],
+  acts: Map<string, EngineRowAct>,
+  install?: EngineInstallFacts,
+  port?: EnginePortNote,
+  disk?: EngineDisk,
+  free?: EngineFree,
+  engineWords: string
+}
+
+type EngineAct =
+  | { kind: "serve", row: localEngineContracts.EngineModelRow, window: int }
+  | { kind: "stop", row: localEngineContracts.EngineModelRow }
+  | { kind: "install" }
+  | { kind: "switch", id: string }
+
+type EnginePickerUi = { current?: string, windows: Map<string, int>, confirmStop?: string }
+
+type EngineEnter = { words: string, act: EngineAct }
+
+type EngineWindow = { rungs: int[], at: int, repo: string }
+
+type EngineStopKey = { words: string, act: EngineAct, confirm: bool }
+
+type EngineKeys = { enter?: EngineEnter, window?: EngineWindow, stop?: EngineStopKey, legend?: string[] }
+
+type CardPart =
+  | { kind: "kv", key: string, value: string, tone: RowCard.CardTone }
+  | { kind: "line", segs: RowCard.CardSeg[] }
+  | { kind: "run", lines: string[], glyph: string }
+
+type EngineChoice = { words?: string, state?: EngineCell, memory?: EngineCell, card: CardPart[], keys: EngineKeys }
+
+const KEY = 10
+
+function seg(text: string, tone: RowCard.CardTone): RowCard.CardSeg {
+  return { text, tone, bold: false }
+}
+
+function pad(key: string): string {
+  return key.length >= KEY ? key : key + repeat(" ", KEY - key.length).join("")
+}
+
+function wrapCells(text: string, width: int): string[] {
+  let out: string[] = []
+  let line = ""
+  let words: string[] = []
+  for (const word of text.split(" ")) {
+    let rest = word
+    while (wrap.width(rest) > width) {
+      const fitted = cells.fit(rest, 0, rest.length, width)
+      const cut = fitted > 0 ? fitted : grapheme.next(rest, 0)
+      words.push(rest.slice(0, cut))
+      rest = rest.slice(cut)
+    }
+    words.push(rest)
+  }
+  for (const word of words) {
+    const next = line == "" ? word : `${line} ${word}`
+    if (wrap.width(next) <= width || line == "") {
+      line = next
+    } else {
+      out.push(line)
+      line = word
+    }
+  }
+  if (line != "") {
+    out.push(line)
+  }
+  return out
+}
+
+function kv(key: string, value: string, width: int, tone: RowCard.CardTone): RowCard.CardSeg[][] {
+  let out: RowCard.CardSeg[][] = []
+  const lines = wrapCells(value, max(10, width - KEY))
+  for (let at = 0; at < lines.length; at += 1) {
+    out.push([seg(at == 0 ? pad(key) : repeat(" ", KEY).join(""), "faint"), seg(lines[at], tone)])
+  }
+  return out
+}
+
+function willRun(lines: string[], width: int, glyph: string): RowCard.CardSeg[][] {
+  let out: RowCard.CardSeg[][] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const body = glyph != "" && index == 0 ? `${glyph} ${lines[index]}` : lines[index]
+    const wrapped = wrapCells(body, max(10, width - KEY - 2))
+    for (let at = 0; at < wrapped.length; at += 1) {
+      out.push([seg(index == 0 && at == 0 ? pad("will run") : at == 0 ? repeat(" ", KEY).join("") : repeat(" ", KEY + 2).join(""), "faint"), seg(wrapped[at], "info")])
+    }
+  }
+  return out
+}
+
+function card(parts: CardPart[], width: int): RowCard.CardSeg[][] {
+  let out: RowCard.CardSeg[][] = []
+  for (const part of parts) {
+    switch (part.kind) {
+      case "kv":
+        for (const line of kv(part.key, part.value, width, part.tone)) {
+          out.push(line)
+        }
+      case "line":
+        out.push(part.segs)
+      case "run":
+        for (const line of willRun(part.lines, width, part.glyph)) {
+          out.push(line)
+        }
+    }
+  }
+  return out
+}
+
+function enginePickerRows(facts: EnginePickerFacts, ui: EnginePickerUi): modelPickerChoice.ModelChoice[] fails NotYet {
+  fail NotYet { asked: `the local engine's rows (${facts.rows.length} models, ${ui.windows.size} windows chosen)` }
+}
+
+function localHeadingWithEngine(given: modelPickerGroups.ProviderHeading | null, listed: modelPickerChoice.ModelChoice[], nothingServedWords: string): modelPickerGroups.ProviderHeading fails NotYet {
+  fail NotYet { asked: `the local heading with the engine's rows (${given?.name ?? nothingServedWords}, ${listed.length} rows)` }
+}

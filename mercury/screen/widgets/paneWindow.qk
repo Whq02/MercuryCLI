@@ -10,3 +10,44 @@ function paneWindow(total: int, sel: int, span: int): PaneWindow {
   const start = min(max(0, clampedSel - (s >> 1)), n - s)
   return { start, end: start + s, above: start, below: n - start - s }
 }
+
+function scrolledWindow(total: int, start: int, span: int): PaneWindow {
+  const n = max(0, total)
+  const s = max(1, span)
+  if (n <= s) {
+    return { start: 0, end: n, above: 0, below: 0 }
+  }
+  const st = min(max(0, start), n - s)
+  return { start: st, end: st + s, above: st, below: n - (st + s) }
+}
+
+function fitGroupedWindow(total: int, budget: int, windowFor: (span: int) => PaneWindow, groupOf: (index: int) => string): PaneWindow {
+  let span = max(0, min(total, budget))
+  let win = windowFor(span)
+  while (span > 1 && win.end - win.start + groupedChrome(win, groupOf) > budget) {
+    span -= 1
+    win = windowFor(span)
+  }
+  return win
+}
+
+function groupedChrome(w: PaneWindow, groupOf: (index: int) => string): int {
+  let groups: string[] = []
+  for (let i = w.start; i < w.end; i += 1) {
+    const group = groupOf(i)
+    if (!groups.includes(group)) {
+      groups.push(group)
+    }
+  }
+  return groups.length + (w.above > 0 || w.below > 0 ? 1 : 0)
+}
+
+function fitMeasuredWindow(total: int, budget: int, windowFor: (span: int) => PaneWindow, measure: (w: PaneWindow) => int): PaneWindow {
+  let span = max(0, min(total, max(1, budget)))
+  let win = windowFor(span)
+  while (span > 1 && measure(win) > budget) {
+    span -= 1
+    win = windowFor(span)
+  }
+  return win
+}

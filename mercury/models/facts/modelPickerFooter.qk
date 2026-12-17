@@ -1,0 +1,121 @@
+type ModelPickerFooterHeading = { fold: "folded" | "open" }
+
+type ModelPickerFooterKeys = { action?: string, window: bool, stop?: string, legend?: string[] }
+
+type FramedHeading = { fold: "folded" | "open", act?: string }
+
+type FramedLegend = { words: modelPickerChoice.PickerWords, enter?: string, heading?: FramedHeading, more?: bool, filterFocus: bool, filtering: bool, chords: string[] }
+
+type FooterFacts = { gated: bool, pending?: bool, enableFlag?: string, heading?: ModelPickerFooterHeading, more?: bool, filterFocus?: bool, filtering?: bool, keys?: ModelPickerFooterKeys }
+
+type Segment = { text: string, show: bool, drop: int }
+
+const SEARCH_SELECT = "\u{2191}\u{2193} select"
+const SEARCH_TYPING = "type to search"
+const SEARCH_TO_SEARCH = "tab to search"
+const SEARCH_TO_ROWS = "tab back to the rows"
+const SEARCH_CLEARS = "esc clears the search"
+
+const MODEL_PICKER_EXIT_WORDS = "esc or click outside closes"
+const MODEL_PICKER_SHORT_EXIT_WORDS = "esc closes"
+const MODEL_PICKER_WINDOW_WORDS = "\u{2190}\u{2192} window"
+
+function units(text: string): int {
+  let count = 0
+  for (const ch of text) {
+    count += ch.codePointAt(0) > 0xffff ? 2 : 1
+  }
+  return count
+}
+
+function framedPickerLegend(opts: FramedLegend): string {
+  const heading = opts.heading
+  const fold = heading != null && heading.fold == "folded" ? "unfold" : "fold"
+  let enter: string | null = null
+  if (heading != null) {
+    enter = heading.act ?? (opts.filtering ? null : fold)
+  } else if (opts.more ?? false) {
+    enter = "unfold"
+  } else {
+    enter = opts.enter ?? opts.words.open
+  }
+  let parts = [SEARCH_SELECT]
+  if (opts.filterFocus) {
+    parts.push(SEARCH_TYPING)
+  }
+  if (enter != null) {
+    parts.push(`\u{21b5} ${enter}`)
+  }
+  if (!opts.filtering) {
+    parts.push("\u{2192} \u{2190} fold")
+  }
+  parts.push(opts.filterFocus ? SEARCH_TO_ROWS : SEARCH_TO_SEARCH)
+  for (const chord of opts.chords) {
+    parts.push(chord)
+  }
+  parts.push(opts.filtering ? SEARCH_CLEARS : opts.words.exit)
+  parts.push("pgup/pgdn page")
+  return parts.join(" \u{b7} ")
+}
+
+function joined(head: string, shown: Segment[], exit: string): string {
+  return [head, ...shown.map(s => s.text), exit].join(" \u{b7} ")
+}
+
+function modelPickerFooter(opts: FooterFacts, innerWidth: int): string {
+  const heading = opts.heading
+  const filterFocus = opts.filterFocus ?? false
+  const filtering = opts.filtering ?? false
+  const more = opts.more ?? false
+  const keys = heading == null && !filterFocus ? opts.keys : null
+  const legend = keys?.legend
+  if (legend != null) {
+    return legend.join(" \u{b7} ")
+  }
+  const head = SEARCH_SELECT
+  const tail = filtering ? SEARCH_CLEARS : MODEL_PICKER_EXIT_WORDS
+  const flag = opts.enableFlag ?? ""
+  const action = heading != null
+    ? (heading.fold == "folded" ? "\u{21b5} unfold" : "\u{21b5} fold")
+    : more
+      ? "\u{21b5} unfold"
+      : opts.gated
+        ? `gated${flag != "" ? ` (${flag})` : ""}`
+        : "\u{21b5} switch"
+  let middle: Segment[] = []
+  if (keys != null) {
+    middle = [
+      { text: keys.action ?? "", show: keys.action != null, drop: 0 },
+      { text: MODEL_PICKER_WINDOW_WORDS, show: keys.window, drop: 1 },
+      { text: keys.stop ?? "", show: keys.stop != null, drop: 2 },
+      { text: SEARCH_TO_SEARCH, show: true, drop: 4 }
+    ]
+  } else {
+    middle = [
+      { text: SEARCH_TYPING, show: filterFocus, drop: 0 },
+      { text: action, show: !(opts.pending ?? false), drop: 1 },
+      { text: modelPickerGroups.MODEL_PICKER_CONTEXT_WORDS, show: !filterFocus && !more, drop: 3 },
+      { text: "\u{2192} \u{2190} fold", show: !filterFocus, drop: 2 },
+      { text: SEARCH_TO_SEARCH, show: !filterFocus, drop: 4 },
+      { text: SEARCH_TO_ROWS, show: filterFocus, drop: 2 }
+    ]
+  }
+  const shortenBelow = keys != null && tail == MODEL_PICKER_EXIT_WORDS ? 4 : -1
+  let shown = middle.filter(s => s.show)
+  let exit = tail
+  while (units(joined(head, shown, exit)) > innerWidth && shown.length > 0) {
+    let victim = 0
+    for (let k = 1; k < shown.length; k += 1) {
+      if (shown[k].drop > shown[victim].drop) {
+        victim = k
+      }
+    }
+    if (shown[victim].drop < shortenBelow && exit == MODEL_PICKER_EXIT_WORDS) {
+      exit = MODEL_PICKER_SHORT_EXIT_WORDS
+      continue
+    }
+    shown = [...shown.slice(0, victim), ...shown.slice(victim + 1)]
+  }
+  const line = joined(head, shown, exit)
+  return units(line) <= innerWidth || filterFocus ? line : joined(head, shown, MODEL_PICKER_SHORT_EXIT_WORDS)
+}
