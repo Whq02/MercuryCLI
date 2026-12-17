@@ -124,29 +124,7 @@ function file(path: string): string fails Refused {
 }
 
 function target(path: string): string fails Refused {
-  const inside = file(path)
-  for (const name of inside.split("/")) {
-    if (repository(name)) {
-      fail Refused { why: `pass a path outside .git, not ${path}: .git holds the repository itself, and only git changes it` }
-    }
-  }
-  return narrow("write", inside)
-}
-
-function repository(name: string): bool {
-  const stem = filenames.fold(name)
-  if (stem == ".git") {
-    return true
-  }
-  if (stem.length < 5 || !stem.startsWith("git~")) {
-    return false
-  }
-  for (const digit of stem.slice(4)) {
-    if (digit < "0" || digit > "9") {
-      return false
-    }
-  }
-  return true
+  return narrow("write", file(path))
 }
 
 function content(path: string): string uses files fails Refused {
