@@ -1,0 +1,33 @@
+function landedWords(account: openaiCatalogue.OpenaiAccount): string {
+  const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+  const failed = snapshot?.lastError
+  if (snapshot != null && snapshot.models.length > 0 && failed == null) {
+    return `GPT catalogue landed: ${snapshot.models.length} model(s) from the ${account.label} \u{2014} pick one above`
+  }
+  return `GPT catalogue unavailable \u{2014} \u{21b5} retries \u{b7} /logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
+}
+
+function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets {
+  for (const door of anthropicCatalogue.anthropicDoors()) {
+    const before = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+    if (!anthropicCatalogue.refreshAnthropicCatalogue(door, true, clock.now())) {
+      continue
+    }
+    const after = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+    const changed = before != null && before.models.length > 0 && after != null && after.lastError == null && before.models != after.models
+    mercuryModel.refit(changed ? `${anthropicCatalogue.doorLabel(door)} \u{2014} the live list changed; rows updated` : null)
+    chat.repaint(clock.now())
+  }
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account != null) {
+    const before = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+    const moved = openaiCatalogue.refreshOpenaiCatalogue(account.kind, true, clock.now())
+    const after = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+    const changed = moved && before != null && before.models.length > 0 && after != null && after.lastError == null && openaiCatalogue.byPriority(before.models) != openaiCatalogue.byPriority(after.models)
+    if (moved || announce) {
+      mercuryModel.refit(announce ? landedWords(account) : changed ? "GPT \u{2014} the live list changed; rows updated" : null)
+      chat.repaint(clock.now())
+    }
+  }
+  return 0
+}

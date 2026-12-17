@@ -4,12 +4,24 @@ type Ask = { notice: string, filter: string }
 
 type Confirm = { value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string }
 
+type Facts = { served: string, seated: bool, no1m: bool, identityShown: bool, ledger: Map<string, modelUseLedger.ModelUseRecord> }
+
+type Listing = {
+  options: modelOptions.ModelOption[],
+  models: modelPickerChoice.ModelChoice[],
+  current: string,
+  headings: Map<string, modelPickerGroups.ProviderHeading>,
+  topGroup: string | null,
+  gpt: Map<string, modelPickerFocus.GptWindow>
+}
+
 type Held = {
   props: MercuryModelPicker.Props,
   state: MercuryModelPicker.State,
   slot: MercuryModelPicker.Slot,
   events: MercuryModelPicker.Event[],
   options: modelOptions.ModelOption[],
+  facts: Facts,
   centred: bool,
   seat: string,
   address: string,
@@ -164,16 +176,44 @@ function facts() uses files, shell, secrets {
   modelOptions.read()
 }
 
-function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets {
-  const no1m = factsCapabilities.is1mContextDisabled()
-  facts()
+function listing(facts: Facts): Listing {
   let options: modelOptions.ModelOption[] = []
   for (const option of modelOptions.getModelOptions()) {
-    if (seat == null || !modelOptions.isProviderActionRow(option.value) || modelOptions.isCatalogueDoorRow(option.value)) {
+    if (!facts.seated || !modelOptions.isProviderActionRow(option.value) || modelOptions.isCatalogueDoorRow(option.value)) {
       options.push(option)
     }
   }
+  const listed = options.map(opt => pickerRows.modelChoiceOf(opt, facts.no1m))
+  const current = pickerRows.resolveCurrentRowId(listed, facts.served, facts.no1m)
+  const models = pickerRows.orderedModelChoices(listed, current, facts.ledger)
+  let gpt: Map<string, modelPickerFocus.GptWindow> = new Map()
+  for (const row of models) {
+    const window = modelPickerGroups.isModelRow(row) ? modelPickerFocus.gptWindowOf(row.id, openaiCatalogue.liveGptContextWindow(row.id), openaiCatalogue.liveGptContextCeiling(row.id)) : null
+    if (window != null) {
+      gpt.set(row.id, window)
+    }
+  }
+  return { options, models, current, headings: pickerHeadings.providerHeadingsOf(facts.identityShown), topGroup: pickerRows.seatGroupOf(listed, current), gpt }
+}
+
+door function refit(notice: string | null) {
+  if (held == null) {
+    return
+  }
+  const fresh = listing(held.facts)
+  const after: MercuryModelPicker.Props = { ...held.props, models: fresh.models, current: fresh.current, headings: fresh.headings, topGroup: fresh.topGroup, gpt: fresh.gpt, notice: notice ?? held.props.notice }
+  try {
+    held.state = MercuryModelPicker.refreshed(held.state, held.props, after, held.slot)
+  } catch (e: engineRows.NotYet) {
+  }
+  held.props = after
+  held.options = fresh.options
+}
+
+function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets {
+  facts()
   const served = seat != null ? seat.model : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
+  const known: Facts = { served, seated: seat != null, no1m: factsCapabilities.is1mContextDisabled(), identityShown: identityShown(), ledger: modelUseLedger.readModelUseLedger() }
   const target = seat != null ? route.pick(seat.model) : chatting.target
   let efforts: string[] = []
   let effort = ""
@@ -181,36 +221,26 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     efforts = modelEffort.selectableEffortLevels(target)
     effort = modelEffort.resolveEffortTruth(target, seat != null ? seat.effort : chatting.effort).label
   }
-  const listed = options.map(opt => pickerRows.modelChoiceOf(opt, no1m))
-  const current = pickerRows.resolveCurrentRowId(listed, served, no1m)
-  const ledger = modelUseLedger.readModelUseLedger()
-  const models = pickerRows.orderedModelChoices(listed, current, ledger)
-  let gpt: Map<string, modelPickerFocus.GptWindow> = new Map()
-  for (const row of models) {
-    const window = modelPickerGroups.isModelRow(row) ? modelPickerFocus.gptWindowOf(row.id, null, null) : null
-    if (window != null) {
-      gpt.set(row.id, window)
-    }
-  }
+  const fresh = listing(known)
   const props: MercuryModelPicker.Props = {
-    models,
-    current,
+    models: fresh.models,
+    current: fresh.current,
     ctxPct: seat != null ? seat.contextPercent : chat.gauge(),
     efforts,
     effort,
     selects: true,
     notice: ask?.notice,
     pendingNext: null,
-    headings: pickerHeadings.providerHeadingsOf(identityShown()),
-    topGroup: pickerRows.seatGroupOf(listed, current),
+    headings: fresh.headings,
+    topGroup: fresh.topGroup,
     expand: null,
     initialFilter: ask?.filter ?? "",
     engine: null,
-    recentAt: pickerRows.recentOf(ledger),
+    recentAt: pickerRows.recentOf(known.ledger),
     hint: null,
     frame: null,
-    gpt,
-    no1m
+    gpt: fresh.gpt,
+    no1m: known.no1m
   }
   const slot: MercuryModelPicker.Slot = { rows: max(ModelPickerPopupSlot.MODEL_PICKER_POPUP_MIN_ROWS, screen.rows() - ModelPickerPopupSlot.MODEL_PICKER_POPUP_SPARE_ROWS), columns: screen.columns(), width: null }
   let state: MercuryModelPicker.State = MercuryModelPicker.closed()
@@ -218,10 +248,14 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
     state = MercuryModelPicker.open(props, slot)
   } catch (e: engineRows.NotYet) {
   }
-  return { props, state, slot, events: [], options, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
+  return { props, state, slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
 }
 
-function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell, screen, secrets {
+door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets {
+  return jobs.kept(spawn pickerRoads.refreshing(announce))
+}
+
+function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell, screen, network, clock, secrets {
   if (!chat.screened()) {
     return false
   }
@@ -230,6 +264,7 @@ function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell,
     lower()
     return false
   }
+  refresh(false)
   return true
 }
 
@@ -273,6 +308,13 @@ function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: 
     return routed(pickerSelect.connectClaude(), chatting)
   }
   if (id == modelOptions.GPT_CONNECT_OPTION_VALUE) {
+    const why = openaiCatalogue.getGptSeatAvailability().why
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    if (account != null && (why == "catalogue-pending" || why == "catalogue-error")) {
+      say(`GPT \u{2014} refreshing the live catalogue from the ${account.label}\u{2026}`)
+      refresh(true)
+      return "done"
+    }
     return routed(pickerSelect.connectGpt(), chatting)
   }
   const keyLane = modelOptions.parseKeyConnectValue(id)

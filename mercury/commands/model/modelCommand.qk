@@ -67,7 +67,7 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
   mercuryModel.facts()
