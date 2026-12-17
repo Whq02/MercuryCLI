@@ -1,0 +1,75 @@
+const ASK = 5s
+
+let standing = ""
+let real = ""
+
+door function known(): string {
+  return standing
+}
+
+door function keep(folder: string) {
+  standing = folder
+}
+
+function getOriginalCwd(): string uses files, shell {
+  const had = known()
+  if (had != "") {
+    return had
+  }
+  const windows = files.system() == "windows"
+  let folder = shell.env("PWD") ?? "."
+  try {
+    const said = shell.run(windows ? "cd" : "pwd", ASK)
+    const line = said.stdout.split("\r").join("").split("\n")[0]
+    if (said.code == 0 && paths.isAbsolute(windows ? "windows" : "posix", line)) {
+      folder = line
+    }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+  }
+  keep(folder)
+  return folder
+}
+
+door function physically(): string {
+  return real
+}
+
+door function settle(folder: string) {
+  real = folder
+}
+
+function physical(): string uses files, shell {
+  const had = physically()
+  if (had != "") {
+    return had
+  }
+  let folder = getOriginalCwd()
+  if (files.system() != "windows") {
+    try {
+      const said = shell.run("pwd -P", ASK)
+      const line = said.stdout.split("\n")[0]
+      if (said.code == 0 && paths.isAbsolute("posix", line)) {
+        folder = line
+      }
+    } catch (e: shell.TimedOut | shell.NotStarted) {
+    }
+  }
+  settle(folder)
+  return folder
+}
+
+function inside(path: string): string | null uses files, shell {
+  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  for (const folder of [getOriginalCwd(), physical()]) {
+    const rel = paths.relative(system, folder, path)
+    if (rel != null && rel != ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !paths.isAbsolute(system, rel)) {
+      return rel == "." ? "" : rel.split("\\").join("/")
+    }
+  }
+  return null
+}
+
+function getCwd(seat: string): string uses files, shell {
+  const folder = getOriginalCwd()
+  return seat == "" ? folder : paths.join(files.system() == "windows" ? "windows" : "posix", folder, `.crew/${seat}/work`)
+}

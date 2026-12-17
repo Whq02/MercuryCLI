@@ -1,0 +1,53 @@
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function homedir(): string uses files, shell {
+  return shell.env(files.system() == "windows" ? "USERPROFILE" : "HOME") ?? ""
+}
+
+function hasNulByte(path: string): bool {
+  return path.includes("\0")
+}
+
+function hasControlCharacter(path: string): bool {
+  for (let i = 0; i < path.length; i += 1) {
+    const c = path.charCodeAt(i)
+    if (c < 32 || c == 127) {
+      return true
+    }
+  }
+  return false
+}
+
+function controlCharacterPathRefusal(path: string | null): string | null {
+  if (path == null) {
+    return null
+  }
+  if (hasNulByte(path)) {
+    return prompts.NUL_PATH_MESSAGE
+  }
+  return hasControlCharacter(path) ? prompts.CONTROL_PATH_MESSAGE : null
+}
+
+function expandPath(path: string, baseDir: string): string uses files, shell {
+  const text = path.trim()
+  if (text == "") {
+    return paths.normalize(style(), baseDir)
+  }
+  if (text == "~") {
+    return homedir()
+  }
+  if (text.startsWith("~/")) {
+    return paths.join(style(), homedir(), text.slice(2))
+  }
+  return paths.join(style(), baseDir, text)
+}
+
+function toRelativePath(absolutePath: string, baseDir: string): string uses files {
+  const rel = paths.relative(style(), baseDir, absolutePath)
+  if (rel == null || rel.startsWith("..")) {
+    return absolutePath
+  }
+  return rel
+}

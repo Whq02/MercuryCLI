@@ -52,7 +52,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
         if (part.name == "video") {
           return video.call(part, target)
         }
-        return tools.invoke(part)
+        return tools.invoke(part, seat)
       } catch (e: Interrupted) {
         return dialog.result(part.id, prompts.interrupted(tool.name), true)
       }

@@ -69,6 +69,10 @@ function decide(book: Rule[], file: string, verb: string, subject: string): Deci
   return { refusal: why, granted: false }
 }
 
+door function active(): bool {
+  return held.length > 0
+}
+
 door function judge(verb: string, subject: string): string {
   return held.length == 0 ? "" : decide(held, named, verb, key(verb, subject)).refusal
 }

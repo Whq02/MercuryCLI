@@ -244,8 +244,7 @@ function run(target: route.Target, id: string, name: string, text: string, allow
   const ref = wirecore.quote(id == "" ? `call-${session.calls}` : id)
   const given = wirecore.parse(text)
   const path = wirecore.text(given, "path")
-  const inside = path == "" ? "" : located(path)
-  const where = inside == "" ? "" : wirecore.quote(join(session.cwd, inside))
+  const where = path == "" ? "" : wirecore.quote(tools.reach(path, "").path)
   const detail = name == "shell" ? wirecore.text(given, "command") : path
   const title = detail == "" ? name : `${name} ${detail}`
   const raw = given == null ? wirecore.quote(text) : json.stringify(given)
@@ -279,7 +278,7 @@ function run(target: route.Target, id: string, name: string, text: string, allow
   if (where != "" && name == "replace") {
     change = `{"type":"diff","path":${where},"oldText":${wirecore.quote(wirecore.text(given, "old"))},"newText":${wirecore.quote(wirecore.text(given, "new"))}},`
   } else if (where != "" && name == "write") {
-    change = `{"type":"diff","path":${where},"oldText":${earlier(inside)},"newText":${wirecore.quote(wirecore.text(given, "text"))}},`
+    change = `{"type":"diff","path":${where},"oldText":${earlier(path)},"newText":${wirecore.quote(wirecore.text(given, "text"))}},`
   }
   screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"in_progress"}`))
   const done = chat.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target, "")
@@ -287,28 +286,12 @@ function run(target: route.Target, id: string, name: string, text: string, allow
   return done
 }
 
-function located(path: string): string {
+function earlier(path: string): string uses files, shell {
   try {
-    return tools.place(path)
-  } catch (e: tools.Refused) {
-    return ""
-  }
-}
-
-function earlier(inside: string): string uses files {
-  try {
-    return wirecore.quote(tools.content(inside))
+    return wirecore.quote(tools.text(tools.reach(path, "")))
   } catch (e: tools.Refused) {
     return "null"
   }
-}
-
-function join(folder: string, inside: string): string {
-  if (folder.startsWith("/")) {
-    return folder.endsWith("/") ? `${folder}${inside}` : `${folder}/${inside}`
-  }
-  const base = folder.endsWith("\\") ? folder : `${folder}\\`
-  return `${base}${inside.split("/").join("\\")}`
 }
 
 function finish(ref: string, session: Session, done: dialog.Part, change: string) uses screen {
