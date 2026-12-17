@@ -273,8 +273,24 @@ function initial(selector: string): dialog.Request {
   return { model: selector, instructions: prompts.SYSTEM, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
 }
 
+function briefed(selector: string): dialog.Request {
+  const request = crew.offer(initial(selector))
+  const entry = lineage.page()
+  return entry == "" ? request : { ...request, instructions: `${request.instructions}\n\n${entry}` }
+}
+
 function offered(chatting: Chatting): dialog.Request {
-  return crew.offer(initial(chatting.selector))
+  return briefed(chatting.selector)
+}
+
+function joined(record: string, selector: string) uses files, shell, clock {
+  const past = conversation.past(record)
+  const lines = past.history.length > 0 ? conversation.sent(record) : []
+  lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
+}
+
+function left(record: string, status: int) uses files, clock {
+  lineage.close(status, conversation.past(record).title, clock.now())
 }
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
@@ -292,7 +308,7 @@ function written(line: string): bool {
 }
 
 function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
-  let request = crew.offer(initial(selector))
+  let request = briefed(selector)
   const past = conversation.recall(before)
   const note: conversation.Begin = json.parse(begun)
   let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed) }
@@ -321,8 +337,11 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
     return opened.status
   }
   opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.saved()).wire
+  joined(record, selector)
+  lineage.asked(text, clock.now())
   const kept = conversation.run(target, selector, allowCommands, opened, text, [dialog.text(text)])
   crew.close()
+  left(record, kept == null ? 70 : kept.status)
   return kept == null ? 70 : kept.status
 }
 
@@ -332,13 +351,16 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     return 70
   }
   let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
+  joined(record, selector)
   if (begin(mouseCapture.isMouseCaptureEnabled())) {
     const status = shown(allowCommands, chatting)
+    left(record, chatting.kept.status)
     crew.leave()
     return status
   }
   const status = lined(allowCommands, chatting)
   crew.close()
+  left(record, chatting.kept.status)
   return status
 }
 
@@ -502,7 +524,11 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
     }
     sending = true
   }
-  return !sending || sent(target, selector, allowCommands, chatting, line, parts)
+  if (!sending) {
+    return true
+  }
+  lineage.asked(line, clock.now())
+  return sent(target, selector, allowCommands, chatting, line, parts)
 }
 
 function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
@@ -781,6 +807,10 @@ door function working(label: string, now: int) {
     app.state.busy = true
     app.stopping = false
   }
+}
+
+door function screened(): bool {
+  return app != null
 }
 
 door function entitled(title: string) {

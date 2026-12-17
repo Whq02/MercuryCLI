@@ -1034,3 +1034,7 @@ function foldSummaryMessage(summary: string): string {
 }
 
 const TITLE_SYSTEM = "Write a concise title for this coding session: three to seven words, sentence case, capturing the main topic or goal. It must be clear enough to recognise in a list of sessions. Capitalise only the first word and proper nouns. Respond with JSON containing a single \"title\" field.\nGood examples: \"Fix flaky auth integration tests\", \"Refactor billing webhook retries\", \"Add CSV export to reports\".\nBad examples: \"Coding session\" (too vague), \"Fixing the bug where the login page throws a 500 error when the session cookie expires\" (too long), \"Fix Flaky Auth Integration Tests\" (wrongly cased)."
+
+function enginesBefore(parts: string[]): string {
+  return `Engines before this session: ${parts.join("; ")}.`
+}

@@ -1,0 +1,101 @@
+const TITLE_CAP = 80
+const REQUEST_LABEL_CAP = 200
+
+function pad(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function stampLocal(zone: localtime.Zone, ms: int): string {
+  const offset = localtime.offset(zone, ms) / 60
+  const c = dates.civil(localtime.local(zone, ms))
+  if (c == null) {
+    return `${ms}`
+  }
+  const abs = offset < 0 ? -offset : offset
+  return `${c.year}-${pad(c.month)}-${pad(c.day)} ${pad(c.hour)}:${pad(c.minute)} (UTC${offset >= 0 ? "+" : "-"}${pad(abs / 60)}:${pad(abs % 60)})`
+}
+
+function stampToday(zone: localtime.Zone, ms: int, now: int): string {
+  const c = dates.civil(localtime.local(zone, ms))
+  const today = dates.civil(localtime.local(zone, now))
+  if (c == null || today == null) {
+    return `${ms}`
+  }
+  const time = `${pad(c.hour)}:${pad(c.minute)}`
+  return c.year == today.year && c.month == today.month && c.day == today.day ? time : `${c.year}-${pad(c.month)}-${pad(c.day)} ${time}`
+}
+
+function quoted(text: string, cap: int): string {
+  const points = utf8.decode(text) catch {
+    return json.stringify({ kind: "string", string: text })
+  }
+  if (points.length <= cap) {
+    return json.stringify({ kind: "string", string: text })
+  }
+  const head = utf8.encode(points.slice(0, cap)) catch {
+    return json.stringify({ kind: "string", string: text })
+  }
+  return `${json.stringify({ kind: "string", string: `${head.trim()}\u{2026}` })} (clipped)`
+}
+
+function endingOf(ending: string | null): string {
+  if (ending == null) {
+    return ""
+  }
+  return ending == "completed" ? ", done" : ending == "failed" ? ", failed" : ending == "interrupted" ? ", stopped by the person" : `, ended on ${ending}`
+}
+
+function lastSessionLines(last: ledger.Entry, zone: localtime.Zone): string[] {
+  const ended = last.endedAt
+  const when = ended == null ? "never closed its entry" : `ended ${stampLocal(zone, ended)}`
+  let lines = [prompts.lastSession(last.ordinal, `${when}${endingOf(last.ending)}`)]
+  const title = last.title
+  const request = last.request
+  const titled = title == null || title.trim() == "" ? "" : quoted(title, TITLE_CAP)
+  const asked = request == null || request.trim() == "" ? "" : quoted(request, REQUEST_LABEL_CAP)
+  if (titled != "" || asked != "") {
+    lines.push(prompts.lastTitled(titled, asked))
+  }
+  return lines
+}
+
+function enginesLine(previous: ledger.Entry[], zone: localtime.Zone): string {
+  let seen: Map<string, bool> = new Map()
+  let parts: string[] = []
+  for (const entry of previous) {
+    for (const engine of entry.engines) {
+      if (!seen.has(engine.model)) {
+        seen.set(engine.model, true)
+        parts.push(`${engine.model} from ${stampLocal(zone, engine.at)} (session ${entry.ordinal})`)
+      }
+    }
+  }
+  return parts.length == 0 ? "" : prompts.enginesBefore(parts)
+}
+
+function composeEntryPage(entries: ledger.Entry[], sessionId: string, zone: localtime.Zone, folder: string): string {
+  const own = ledger.ledgerEntryOf(entries, sessionId)
+  const previous = entries.filter(entry => entry.sessionId != sessionId)
+  if (previous.length == 0) {
+    return `${prompts.ENTRY_PAGE_HEADING}\n${prompts.FIRST_SESSION_LINE}`
+  }
+  const ordinal = own == null ? entries.length + 1 : own.ordinal
+  const unclosed = previous.filter(entry => entry.endedAt == null).length
+  let lines = [prompts.ENTRY_PAGE_HEADING, prompts.sessionCount(ordinal, previous.length, unclosed, folder)]
+  const engines = enginesLine(previous, zone)
+  if (engines != "") {
+    lines.push(engines)
+  }
+  const last = ledger.lastThatAsked(entries, sessionId)
+  if (last != null) {
+    for (const line of lastSessionLines(last, zone)) {
+      lines.push(line)
+    }
+    const note = ledger.noteGivenBy(last)
+    if (note != null) {
+      lines.push("")
+      lines.push(prompts.noteLeft(last.ordinal, stampLocal(zone, note.at), note.text))
+    }
+  }
+  return lines.join("\n")
+}

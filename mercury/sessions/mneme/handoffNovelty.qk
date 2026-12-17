@@ -1,0 +1,36 @@
+const NOVELTY_REASK_MIN_REPEATED = 2
+const PREVIOUS_NOTE_LABEL = "the previous note"
+
+type NoveltyMeasure = { sentences: int, repeated: int, reask: bool }
+
+function shinglesOf(text: string): Map<string, bool> {
+  return mnemeText.shingles(mnemeText.contentStems(mnemeText.wordsOf(text)), 2)
+}
+
+function measureNovelty(note: string, previousNote: string | null): NoveltyMeasure {
+  const sentences = mnemeText.sentencesOf(note)
+  let repeated = 0
+  if (previousNote != null) {
+    const record = shinglesOf(previousNote)
+    for (const sentence of sentences) {
+      const own = shinglesOf(sentence)
+      if (own.size > 0 && mnemeText.shared(own, record) * 2 > own.size) {
+        repeated += 1
+      }
+    }
+  }
+  return { sentences: sentences.length, repeated, reask: repeated >= NOVELTY_REASK_MIN_REPEATED && repeated * 2 > sentences.length }
+}
+
+function capital(words: string): string {
+  return words.slice(0, 1).toUpperCase() + words.slice(1)
+}
+
+function repetitionInWords(measure: NoveltyMeasure): string {
+  const count = measure.repeated == measure.sentences ? (measure.sentences == 2 ? "Both of your sentences" : `All ${mnemeText.countInWords(measure.sentences)} of your sentences`) : `${capital(mnemeText.countInWords(measure.repeated))} of your ${mnemeText.countInWords(measure.sentences)} sentences`
+  return `${count} are already on record (${PREVIOUS_NOTE_LABEL}).`
+}
+
+function handoffReask(measure: NoveltyMeasure): string {
+  return prompts.handoffReask(repetitionInWords(measure))
+}
