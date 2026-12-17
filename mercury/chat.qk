@@ -751,6 +751,11 @@ function indexing(): int uses files, shell, screen, clock {
       fileSuggestions.refresh()
       repaint(clock.now())
     }
+    const folder = pathCompletion.claimed()
+    if (folder != null) {
+      pathCompletion.settled(folder, pathCompletion.listDirectoryEntries(folder), clock.now())
+      repaint(clock.now())
+    }
     const wanted = MercuryContentSearch.claimed()
     if (wanted != null) {
       MercuryContentSearch.search(wanted)

@@ -64,9 +64,16 @@ function UnifiedSuggestions(suggestions: fileSuggestions.SuggestionItem[], selec
   const hasOverflow = suggestions.length > OVERLAY_MAX_ITEMS
   const visibleCount = hasOverflow ? OVERLAY_MAX_ITEMS - 1 : OVERLAY_MAX_ITEMS
   const start = max(0, min(max(0, selected) - visibleCount / 2, max(0, suggestions.length - visibleCount)))
+  let widestName = 0
+  for (const item of suggestions) {
+    widestName = max(widestName, glyphs.displayWidth(item.displayText))
+  }
+  const nameColumn = min(columns * 2 / 5, widestName + 5)
   let rows: string[] = []
   for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
-    rows.push(click.zone(" \u{258f}" + UnifiedRow(suggestions[i], columns, i == selected, tokens, theme), `suggest ${i}`))
+    const item = suggestions[i]
+    const drawn = item.id.startsWith("file-") ? UnifiedRow(item, columns, i == selected, tokens, theme) : StandardRow({ id: item.id, commandInput: "", displayText: item.displayText, description: item.description, name: "" }, columns, nameColumn, i == selected, tokens, theme)
+    rows.push(click.zone(" \u{258f}" + drawn, `suggest ${i}`))
   }
   if (hasOverflow) {
     rows.push(style.paint(`   ${min(max(1, selected + 1), suggestions.length)} of ${suggestions.length}`, { ...style.plain(), dim: true }))

@@ -21,7 +21,7 @@ function handlesCommands(input: string, cursor: int, mode: textInput.InputMode):
   return mode == "prompt" && input.startsWith("/") && cursor > 0 && !commandSuggestions.hasCommandArgs(input)
 }
 
-function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string): fileSuggestions.SuggestionItem[] {
+function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int): fileSuggestions.SuggestionItem[] {
   if (mode == "bash") {
     return []
   }
@@ -30,5 +30,5 @@ function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, wind
     return []
   }
   const search = typeaheadTokens.extractSearchToken(token)
-  return pathCompletion.isPathLikeToken(search) ? [] : unifiedSuggestions.generateUnifiedSuggestions(search, false, windows, home)
+  return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : unifiedSuggestions.generateUnifiedSuggestions(search, false, windows, home)
 }

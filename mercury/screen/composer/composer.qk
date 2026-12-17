@@ -25,15 +25,17 @@ function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
   if (c.input.history.at < c.input.history.entries.length) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now)
 }
 
 function completed(c: Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): Composer {
-  const replaced = useTypeahead.acceptFile(c.input.text, c.input.at, files, files[index], c.mode, viaEnter)
+  const indexed = files[index].id.startsWith("file-")
+  const replaced = indexed ? useTypeahead.acceptFile(c.input.text, c.input.at, files, files[index], c.mode, viaEnter) : useTypeahead.acceptDirectory(c.input.text, c.input.at, files[index])
   if (replaced == null) {
     return { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } }
   }
-  return { ...c, input: { ...c.input, text: replaced.text, at: replaced.at, goal: -1 }, typeahead: useTypeahead.start() }
+  const typeahead = !indexed && viaEnter ? { ...useTypeahead.start(), dismissedFor: replaced.text } : useTypeahead.start()
+  return { ...c, input: { ...c.input, text: replaced.text, at: replaced.at, goal: -1 }, typeahead }
 }
 
 function suggestionPicked(c: Composer, index: int, facts: Facts): Composer {

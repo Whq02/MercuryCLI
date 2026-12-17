@@ -14,14 +14,14 @@ function nothing(): Shown {
   return { suggestions: [], argumentHint: "", files: [] }
 }
 
-function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string): Shown {
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int): Shown {
   if (state.dismissedFor == input) {
     return nothing()
   }
   if (typeaheadLadder.handlesCommands(input, cursor, mode)) {
     return typeaheadLadder.ladderCommands(input, cursor, mode, commands.builtinCommands())
   }
-  return { ...nothing(), files: typeaheadLadder.ladderPaths(input, cursor, mode, windows, home) }
+  return { ...nothing(), files: typeaheadLadder.ladderPaths(input, cursor, mode, windows, home, now) }
 }
 
 function findLongestCommonPrefix(suggestions: fileSuggestions.SuggestionItem[]): string {
@@ -49,6 +49,16 @@ function acceptFile(input: string, cursor: int, list: fileSuggestions.Suggestion
   const whole = viaEnter || commonPrefix.length <= typeaheadTokens.extractSearchToken(token).length || list.length <= 1
   const text = whole ? suggestion.displayText : commonPrefix
   const value = typeaheadTokens.formatReplacementValue(text, mode, token.token.startsWith("@"), text.includes(" "), token.isQuoted, whole)
+  return { text: input.slice(0, token.startPos) + value + input.slice(token.startPos + token.token.length), at: token.startPos + value.length }
+}
+
+function acceptDirectory(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const token = typeaheadTokens.extractCompletionToken(input, cursor, true)
+  if (token == null) {
+    return null
+  }
+  const isDirectory = suggestion.id.endsWith("/")
+  const value = isDirectory ? `@${suggestion.id}` : `@${suggestion.id} `
   return { text: input.slice(0, token.startPos) + value + input.slice(token.startPos + token.token.length), at: token.startPos + value.length }
 }
 

@@ -1,6 +1,98 @@
+type PathEntry = { name: string, kind: "file" | "directory" }
+
+type Listed = { entries: PathEntry[], at: int }
+
+type Split = { prefix: string, namePrefix: string }
+
+const SCAN_CAP = 100
+const DEFAULT_MAX_RESULTS = 10
+const CACHE_TTL_MS = 300000
+const CACHE_MAX = 500
+
+let pathCache: Map<string, Listed> = new Map()
+let wantedDir = ""
+let listing = false
+
+door function cached(dir: string, now: int): PathEntry[] {
+  const held = pathCache.get(dir)
+  if (held != null && now - held.at < CACHE_TTL_MS) {
+    return held.entries
+  }
+  wantedDir = dir
+  return []
+}
+
+door function claimed(): string | null {
+  if (listing || wantedDir == "") {
+    return null
+  }
+  listing = true
+  return wantedDir
+}
+
+door function settled(dir: string, entries: PathEntry[], now: int) {
+  if (pathCache.size >= CACHE_MAX) {
+    pathCache = new Map()
+  }
+  pathCache.set(dir, { entries, at: now })
+  listing = false
+  if (wantedDir == dir) {
+    wantedDir = ""
+  }
+}
+
 function isPathLikeToken(token: string): bool {
   if (token == "") {
     return false
   }
   return token == "~" || token == "." || token == ".." || token.startsWith("/") || token.startsWith("./") || token.startsWith(".\\") || token.startsWith("../") || token.startsWith("..\\") || token.startsWith("~/") || token.startsWith("~\\")
+}
+
+function splitPartialPath(partialPath: string, windows: bool): Split {
+  if (partialPath == "~") {
+    return { prefix: "~/", namePrefix: "" }
+  }
+  const lastSep = max(partialPath.lastIndexOf("/"), windows ? partialPath.lastIndexOf("\\") : -1)
+  return { prefix: partialPath.slice(0, lastSep + 1), namePrefix: partialPath.slice(lastSep + 1) }
+}
+
+function expandPath(prefix: string, home: string): string {
+  const raw = prefix.startsWith("~\\") ? prefix.split("\\").join("/") : prefix
+  if (raw.startsWith("~/")) {
+    return `${home}${raw.slice(1)}`
+  }
+  return raw == "" ? "." : raw
+}
+
+function listDirectoryEntries(dirPath: string): PathEntry[] uses files {
+  const listed = files.list(dirPath) catch {
+    return []
+  }
+  let entries: PathEntry[] = []
+  for (const entry of listed) {
+    if (entry.name.startsWith(".")) {
+      continue
+    }
+    entries.push({ name: entry.name, kind: entry.kind == "folder" ? "directory" : "file" })
+    if (entries.length >= SCAN_CAP) {
+      break
+    }
+  }
+  return entries.sorted((a, b) => a.kind != b.kind ? (a.kind == "directory" ? -1 : 1) : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0)))
+}
+
+function getPathCompletions(partialPath: string, maxResults: int, windows: bool, home: string, now: int): fileSuggestions.SuggestionItem[] {
+  const split = splitPartialPath(partialPath, windows)
+  const lowerPrefix = split.namePrefix.toLowerCase()
+  let out: fileSuggestions.SuggestionItem[] = []
+  for (const entry of cached(expandPath(split.prefix, home), now)) {
+    if (out.length >= maxResults) {
+      break
+    }
+    if (entry.name.toLowerCase().startsWith(lowerPrefix)) {
+      const shown = entry.kind == "directory" ? `${split.prefix}${entry.name}/` : `${split.prefix}${entry.name}`
+      out.push({ id: shown, displayText: shown, description: "" })
+    }
+  }
+  return out
 }
