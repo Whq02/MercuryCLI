@@ -13,10 +13,10 @@ function begin(): int {
   store(h + layout.MAP_REFS_SHAPE, layout.MAP_REFS_TAG)
   store(h + layout.BOX_SHAPE, layout.BOX_TAG)
   store(h + layout.EMPTY_INTS, h + layout.INTS_SHAPE)
-  store(h + layout.EMPTY_INTS + layout.SHARED, 1)
+  store(h + layout.EMPTY_INTS + layout.SHARED, layout.STATIC)
   store(h + layout.EMPTY_INTS + layout.DATA, h + layout.EMPTY_INTS + layout.ITEMS)
   store(h + layout.EMPTY_REFS, h + layout.REFS_SHAPE)
-  store(h + layout.EMPTY_REFS + layout.SHARED, 1)
+  store(h + layout.EMPTY_REFS + layout.SHARED, layout.STATIC)
   store(h + layout.EMPTY_REFS + layout.DATA, h + layout.EMPTY_REFS + layout.ITEMS)
   return h
 }

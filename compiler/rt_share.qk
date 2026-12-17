@@ -5,6 +5,16 @@ function mark(ptr: int): int {
   return ptr
 }
 
+function gain(ptr: int): int {
+  if (ptr != 0) {
+    const held = load(ptr + layout.SHARED)
+    if (held >= 0) {
+      store(ptr + layout.SHARED, held + 1)
+    }
+  }
+  return ptr
+}
+
 function kind(ptr: int): int {
   const shape = load(ptr + layout.SHAPE)
   return shape == 0 ? layout.STRING_TAG : load(shape)

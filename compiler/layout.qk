@@ -25,6 +25,7 @@ const REFS_TAG = -3
 const MAP_INTS_TAG = -4
 const MAP_REFS_TAG = -5
 const BOX_TAG = -6
+const STATIC = -1
 const PENDING_LOOKUP = 104
 const WORKSPACE = 128
 const WATCH = 136
