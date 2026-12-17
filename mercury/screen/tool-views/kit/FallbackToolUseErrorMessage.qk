@@ -27,7 +27,7 @@ function FallbackToolUseErrorMessage(result: string, verbose: bool, tok: mercury
   }
   const hiddenLines = lines.length - 1 - shown
   if (hiddenLines > 0) {
-    out.push(`    ${color.paint(`\u{2026} +${hiddenLines} ${hiddenLines == 1 ? "line" : "lines"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true)}`)
+    out.push(`    ${color.paint(`\u{2026} +${hiddenLines} ${hiddenLines == 1 ? "line" : "lines"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true, false)}`)
   }
   return out
 }

@@ -1,6 +1,6 @@
-function CtrlOToExpand(inVirtualList: bool): string {
+function CtrlOToExpand(inVirtualList: bool, open: bool): string {
   if (inVirtualList) {
-    return ThemedText.dimColor(glyphs.GLYPH.chevronDown)
+    return ThemedText.dimColor(open ? glyphs.GLYPH.foldOpen : glyphs.GLYPH.chevronDown)
   }
   return ThemedText.dimColor("(ctrl+o to expand)")
 }

@@ -1,0 +1,3 @@
+function AssistantRedactedThinkingMessage(theme: themeTheme.Theme): string[] {
+  return [thinkingGrammar.ThinkingLabel(theme, 0, "")]
+}

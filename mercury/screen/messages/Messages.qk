@@ -10,10 +10,10 @@ type Row =
   | { kind: "queued", text: string }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
-  | { kind: "thinking", text: string }
-  | { kind: "reply", at: int | null, text: string, live: bool }
-  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int }
-  | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null }
+  | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool }
+  | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool }
+  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
+  | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
   | { kind: "output", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
@@ -27,7 +27,10 @@ type Walk = {
   replied: bool,
   previousPrompt: int,
   turnPrompt: int,
-  baselineUnknown: bool
+  baselineUnknown: bool,
+  withheld: bool,
+  answer: int,
+  work: int
 }
 
 function start(): State {
@@ -234,7 +237,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     }
   }
   let calls: Map<string, dialog.Part> = new Map()
-  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false }
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false, withheld: false, answer: -1, work: -1 }
   let tally = turnReceipt.emptyCounts()
   let noticed = 0
   for (let at = 0; at < history.length; at += 1) {
@@ -272,19 +275,21 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
-          if (part.text != "") {
-            w.rows.push({ kind: "thinking", text: part.text })
-          }
+          thought(w, wirethought.read(part))
         } else if (part.kind == "text") {
-          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false })
+          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false })
           const said = part.text.trim()
+          if (said != "") {
+            w.answer = w.rows.length - 1
+          }
           if (said != "" && said != AssistantTextMessage.NO_RESPONSE_REQUESTED) {
             w.replied = true
           }
         } else if (part.kind == "call") {
           calls.set(part.id, part)
           turnReceipt.countToolUse(tally, part.name)
-          w.rows.push({ kind: "call", at: turn.at, call: part, result: results.get(part.id), running: live.running.includes(part.id), started: streamToScreen.since(live, part.id) })
+          w.rows.push({ kind: "call", at: turn.at, call: part, result: results.get(part.id), running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
+          w.work = w.rows.length - 1
         }
       }
     }
@@ -294,12 +299,12 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   }
   for (const block of live.blocks) {
     if (block.kind == "thinking") {
-      w.rows.push({ kind: "thinking", text: block.text })
+      w.rows.push({ kind: "thinking", texts: [block.text], signed: false, redacted: false, live: true })
     } else if (block.kind == "text") {
-      w.rows.push({ kind: "reply", at: null, text: block.text, live: true })
+      w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false })
     } else {
       const result = results.get(block.id)
-      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id) })
+      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
     }
   }
   if (live.view != "") {
@@ -323,6 +328,54 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     settle(w, tally)
   }
   return w.rows
+}
+
+function thought(mut w: Walk, read: wirethought.Thought) {
+  if (read.kind == "redacted") {
+    w.rows.push({ kind: "thinking", texts: [], signed: false, redacted: true, live: false })
+    return
+  }
+  if (read.kind != "thinking") {
+    return
+  }
+  if (read.text.trim() == "") {
+    w.withheld = w.withheld || read.signed
+    return
+  }
+  let lead = w.rows.length - 1
+  while (lead >= 0) {
+    const before = w.rows[lead]
+    if (before.kind != "thinking" || before.texts.length > 0) {
+      break
+    }
+    lead -= 1
+  }
+  if (lead >= 0) {
+    const run = w.rows[lead]
+    if (run.kind == "thinking" && !run.live && !run.redacted) {
+      w.rows[lead] = { kind: "thinking", texts: [...run.texts, read.text], signed: run.signed, redacted: false, live: false }
+      return
+    }
+  }
+  w.rows.push({ kind: "thinking", texts: [read.text], signed: read.signed, redacted: false, live: false })
+}
+
+function disclose(mut w: Walk, target: int) {
+  if (target < 0 || target >= w.rows.length) {
+    w.rows.push({ kind: "thinking", texts: [], signed: true, redacted: false, live: false })
+    return
+  }
+  const row = w.rows[target]
+  switch (row.kind) {
+    case "reply":
+      w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true }
+    case "call":
+      w.rows[target] = { kind: "call", at: row.at, call: row.call, result: row.result, running: row.running, started: row.started, withheld: true }
+    case "receipt":
+      w.rows[target] = { kind: "receipt", counts: row.counts, delta: row.delta, withheld: true }
+    default:
+      w.rows.push({ kind: "thinking", texts: [], signed: true, redacted: false, live: false })
+  }
 }
 
 function kept(history: dialog.Turn[], turn: dialog.Turn): bool {
@@ -361,9 +414,17 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
   if ((w.replied || active) && w.previousPrompt < 0) {
     w.baselineUnknown = true
   }
+  let receipt = -1
   if (active || (w.replied && w.anchored)) {
-    w.rows.push({ kind: "receipt", counts: tally, delta })
+    w.rows.push({ kind: "receipt", counts: tally, delta, withheld: false })
+    receipt = w.rows.length - 1
   }
+  if (w.withheld) {
+    disclose(w, w.answer >= 0 ? w.answer : receipt >= 0 ? receipt : w.work)
+  }
+  w.withheld = false
+  w.answer = -1
+  w.work = -1
   tally = turnReceipt.emptyCounts()
   w.replied = false
 }
@@ -383,20 +444,22 @@ function isAssistantContinuationRow(list: Row[], index: int): bool {
   return agentSide(list[index]) && agentSide(list[index - 1]) && list[index - 1].kind == "reply"
 }
 
-function disclosed(theme: themeTheme.Theme, state: AppStateStore.AppState, body: string[], key: string, width: int): string[] {
-  if (key == "" || body.length == 0) {
-    return body
+function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: string[], key: string, clickable: bool, grounded: bool, lead: int, skip: int, width: int): string[] {
+  if (rows.length == 0) {
+    return rows
   }
   const action = `toggle ${key}`
-  let rows = body
-  if (pointer.open(state.pointer, key) && state.depth != "none" && state.depth != "mono") {
+  let out = rows
+  if (grounded && key != "" && pointer.open(state.pointer, key) && state.depth != "none" && state.depth != "mono") {
     const on = celltint.ground(theme.userMessageBackgroundHover)
-    rows = [...body, ""].map(row => celltint.paint(compositor.fit(row, width), 0, width, on, "49"))
-  } else if (state.pointer.hover == action) {
-    rows = [color.paint(wrap.plain(body[0]), theme.text), ...body.slice(1)]
+    out = [...rows, ""].map(row => celltint.paint(compositor.fit(row, width), 0, width, on, "49"))
+  } else if (clickable && state.pointer.hover == action) {
+    out = []
+    for (let i = 0; i < rows.length; i += 1) {
+      out.push(celltint.relit(rows[i], i == lead ? skip : 0, width, theme.inactive, theme.text))
+    }
   }
-  rows[0] = click.bare(rows[0], action)
-  return rows
+  return clickable ? out.map(row => click.bare(compositor.fit(row, width), action)) : out
 }
 
 function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStateStore.AppState, list: Row[], index: int, width: int): string[] {
@@ -405,10 +468,16 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const user = state.user
   const now = state.now
   const key = keyOf(list, index)
-  const expanded = state.messages.expanded || (key != "" && pointer.open(state.pointer, key))
+  const verbose = state.messages.expanded
+  const opened = key != "" && pointer.open(state.pointer, key)
+  const expanded = verbose || opened
   const addMargin = index > 0 && !(userSide(row) && userSide(list[index - 1]))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
+  let under: string[] = []
+  let clickable = false
+  let underClickable = false
+  let skip = 0
   switch (row.kind) {
     case "prompt":
       body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, crew.posted(row.text) ? "crew" : user, state.crewmatePlate), row.text, width)
@@ -419,25 +488,32 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "fold":
       body = FoldBoundaryMessage.FoldBoundaryMessage(row.text, state.fold, row.landing, state.messages.expanded, width)
     case "thinking":
-      body = disclosed(theme, state, AssistantThinkingMessage.AssistantThinkingMessage(theme, row.text, expanded, width), key, width)
+      if (row.redacted) {
+        body = expanded ? AssistantRedactedThinkingMessage.AssistantRedactedThinkingMessage(theme) : []
+      } else if (row.texts.length > 1) {
+        body = AssistantThinkingMessage.AssistantThinkingRun(theme, row.texts, expanded, opened && !verbose, width)
+      } else {
+        body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.texts.length == 1 ? row.texts[0] : "", row.signed, expanded, opened && !verbose, width)
+      }
+      clickable = !verbose && !row.live && (row.texts.length > 0 || row.signed)
     case "reply": {
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
       } else {
         const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
         body = AssistantTextMessage.AssistantTextMessage(theme, row.text, plate, width)
+        skip = wrap.width(plate)
       }
     }
     case "call": {
       const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now }, plate, expanded, width)
+      skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {
-        for (const line of UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, width)) {
-          body.push(line)
-        }
+        under = UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, width)
+        underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result)
       }
-      body = disclosed(theme, state, body, key, width)
     }
     case "receipt":
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
@@ -450,13 +526,25 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "notice":
       body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
   }
-  if (body.length == 0) {
+  const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "receipt") && row.withheld
+  const disclosure = withheld ? AssistantThinkingMessage.AssistantThinkingMessage(theme, "", true, expanded, false, width) : []
+  if (withheld && !verbose) {
+    clickable = true
+  }
+  if (body.length == 0 && under.length == 0 && disclosure.length == 0) {
     return []
   }
   if (key != "" && key == state.messages.cursor) {
-    for (let i = 0; i < body.length; i += 1) {
-      body[i] = color.ground(glyphs.padTo(body[i], width), theme.messageActionsBackground)
-    }
+    body = body.map(line => color.ground(glyphs.padTo(line, width), theme.messageActionsBackground))
+    under = under.map(line => color.ground(glyphs.padTo(line, width), theme.messageActionsBackground))
   }
-  return addMargin ? ["", ...body] : body
+  let top: string[] = disclosure.length > 0 ? ["", ...disclosure] : []
+  if (addMargin && body.length > 0) {
+    top.push("")
+  }
+  let out = item(theme, state, [...top, ...body], key, clickable, row.kind != "receipt", top.length, skip, width)
+  for (const line of item(theme, state, under, key, underClickable, true, -1, 0, width)) {
+    out.push(line)
+  }
+  return out
 }

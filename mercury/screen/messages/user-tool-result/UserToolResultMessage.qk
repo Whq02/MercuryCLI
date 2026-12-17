@@ -7,3 +7,21 @@ function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Them
   }
   return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result.text, verbose, width)
 }
+
+function isResultTruncated(call: dialog.Part, result: dialog.Part): bool {
+  if (call.kind != "call" || result.kind != "result") {
+    return false
+  }
+  if (result.failed) {
+    return true
+  }
+  switch (call.name) {
+    case "shell": {
+      const out = BashToolResultMessage.parse(result.text)
+      return truncatedOutput.isOutputLineTruncated(out.stdout) || truncatedOutput.isOutputLineTruncated(out.stderr)
+    }
+    case "write":
+      return toolViewsRegistry.lineCount(toolViewsRegistry.field(toolViewsRegistry.parsed(call.text), "text")) > toolViewsWrite.MAX_LINES_TO_RENDER
+  }
+  return false
+}

@@ -98,7 +98,7 @@ function ErrorCard(tok: mercuryTokens.Tokens, text: string, verbose: bool, width
     }
   }
   if (!verbose && (folded.rest != "" || truncated)) {
-    out.push(CtrlOToExpand.CtrlOToExpand(true))
+    out.push(CtrlOToExpand.CtrlOToExpand(true, false))
   }
   return out
 }

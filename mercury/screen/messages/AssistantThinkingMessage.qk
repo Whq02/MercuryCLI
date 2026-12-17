@@ -1,13 +1,36 @@
-function AssistantThinkingMessage(theme: themeTheme.Theme, thinking: string, expanded: bool, width: int): string[] {
+function thinkingTextWithheld(thinking: string, signed: bool): bool {
+  return thinking == "" && signed
+}
+
+function AssistantThinkingMessage(theme: themeTheme.Theme, thinking: string, signed: bool, verbose: bool, opened: bool, width: int): string[] {
   if (thinking == "") {
-    return []
+    if (!thinkingTextWithheld(thinking, signed) || !verbose) {
+      return []
+    }
+    return wrap.flowed(thinkingGrammar.ThinkingLabel(theme, 0, ` \u{2014} ${thinkingGrammar.WITHHELD_THINKING_WORDS}`), max(1, width))
   }
-  if (!expanded) {
-    return [thinkingGrammar.ThinkingLabel(theme, 0, " " + CtrlOToExpand.CtrlOToExpand(true))]
+  if (!verbose) {
+    return [thinkingGrammar.ThinkingLabel(theme, 0, " " + CtrlOToExpand.CtrlOToExpand(true, false))]
   }
-  let out = [thinkingGrammar.ThinkingLabel(theme, 0, "")]
+  let out = [thinkingGrammar.ThinkingLabel(theme, 0, opened ? " " + CtrlOToExpand.CtrlOToExpand(true, true) : "")]
   for (const row of messagesMarkdown.Markdown(theme, thinking, "", theme.subtle, max(1, width - 2))) {
     out.push(`  ${row}`)
+  }
+  return out
+}
+
+function AssistantThinkingRun(theme: themeTheme.Theme, thoughts: string[], verbose: bool, opened: bool, width: int): string[] {
+  if (!verbose) {
+    return [thinkingGrammar.ThinkingLabel(theme, thoughts.length, " " + CtrlOToExpand.CtrlOToExpand(true, false))]
+  }
+  let out = [thinkingGrammar.ThinkingLabel(theme, thoughts.length, opened ? " " + CtrlOToExpand.CtrlOToExpand(true, true) : "")]
+  for (let i = 0; i < thoughts.length; i += 1) {
+    if (i > 0) {
+      out.push("")
+    }
+    for (const row of messagesMarkdown.Markdown(theme, thoughts[i], "", theme.subtle, max(1, width - 2))) {
+      out.push(`  ${row}`)
+    }
   }
   return out
 }

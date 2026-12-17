@@ -22,7 +22,7 @@ function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: stri
     }
     const hiddenLines = max(0, lines - MAX_LINES_TO_RENDER)
     if (!verbose && hiddenLines > 0) {
-      body.push(`${color.paint(`+${hiddenLines} more ${hiddenLines == 1 ? "line" : "lines"}`, tok.textMuted)} ${CtrlOToExpand.CtrlOToExpand(true)}`)
+      body.push(`${color.paint(`+${hiddenLines} more ${hiddenLines == 1 ? "line" : "lines"}`, tok.textMuted)} ${CtrlOToExpand.CtrlOToExpand(true, false)}`)
     }
   }
   let out: string[] = []
