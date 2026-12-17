@@ -6,6 +6,8 @@ type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action"
 
 type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
 
+const EXTERNAL_EDITOR_TEXT = "editing in your external editor \u{2014} save and close to continue"
+
 function actions(): MercuryCommandPalette.PaletteAction[] {
   return [
     { label: "open a file", detail: "", run: "app:fileOpen", kind: "open", action: "app:fileOpen", context: "Global" },
@@ -94,7 +96,21 @@ function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
   }
 }
 
+function externalEditorBox(facts: composer.Facts, columns: int, rows: int): Surface {
+  const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, "prompt", "x")
+  const words = glyphs.truncateToWidth(EXTERNAL_EDITOR_TEXT, columns)
+  const pad = max(0, (columns - glyphs.displayWidth(words)) / 2)
+  const line = repeat(" ", pad).join("") + style.paint(words, { ...ThemedText.dim(), italic: true })
+  if (!geometry.bordered) {
+    return { rows: [line], row: -1, column: 0 }
+  }
+  return { rows: [line, style.paint(repeat("\u{2500}", columns).join(""), { ...color.ink(geometry.borderColor), dim: geometry.borderDim })], row: -1, column: 0 }
+}
+
 function composerSurface(c: composer.Composer, facts: composer.Facts, columns: int, rows: int): Surface | null {
+  if (c.externalEditorActive) {
+    return externalEditorBox(facts, columns, rows)
+  }
   const open = c.surface
   if (open == null) {
     return null
